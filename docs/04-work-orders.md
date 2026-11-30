@@ -23,56 +23,58 @@
 
 | WO | 제목 | Phase | Epic | 선행 | 상태 |
 |---|---|---|---|---|---|
-| WO-00 | 저장소 골격 + 오픈소스 골격 | 0 | - | 미결 12~15 확정 | TODO |
-| WO-01 | 샘플 앱 세트 + ext-stub + 부하 생성기 | 0 | - | WO-00 | TODO |
-| WO-02 | 에이전트 PoC (P-1·P-2·P-3·P-6) | 0 | - | WO-00, WO-01 | TODO |
-| WO-03 | 저장소 PoC (P-4, Q1~Q20) | 0 | - | WO-00 | TODO |
-| WO-04 | XLog 캔버스 PoC (P-5) | 0 | - | WO-00 | TODO |
-| WO-05 | 측정·테스트 하네스 기반 | 0 | - | WO-00, WO-01 | TODO |
-| WO-10 | 에이전트 코어 정식화 | 1 | A | Gate 0 | TODO |
-| WO-11 | 프로토콜(proto) + 전송 | 1 | A | WO-10 | TODO |
-| WO-12 | servlet·spring-webmvc·servletasync 계측 | 1 | A | WO-10 | TODO |
-| WO-13 | jdbc·pool 계측 | 1 | A | WO-10 | TODO |
-| WO-14 | httpclient 6종 + 분산 전파 | 1 | A | WO-12 | TODO |
-| WO-15 | executor 비동기 전파 + 가상 스레드 | 1 | A | WO-12 | TODO |
-| WO-16 | 메트릭 수집기 + 전수 통계 집계기 | 1 | A | WO-11, WO-13 | TODO |
-| WO-17 | 원격 명령·동적 설정·킬 스위치 | 1 | A | WO-11 | TODO |
-| WO-18 | scheduler·logging·custom 계측 | 1 | A | WO-12, WO-13 | TODO |
-| WO-19 | 느린 스택·`--check`·AgentBye·태그·매트릭스 연동 | 1 | A | WO-11~WO-18 | TODO |
-| WO-20 | 서버 골격·설정·마이그레이션 러너 | 1 | B | Gate 0 | TODO |
-| WO-21 | gRPC 수집·상한·WAL·중복 제거·배치 라이터 | 1 | B | WO-20, WO-11 | TODO |
-| WO-22 | 세션·인스턴스 상태·등록 정책·실시간 버스·WebSocket | 1 | B | WO-21 | TODO |
-| WO-23 | 조회 API(OpenAPI·소스 선택·봉투) | 1 | B | WO-21 | TODO |
-| WO-24 | 인증·세션·CSRF·설정 토큰·RBAC·레이트 리밋 | 1 | B | WO-20 | TODO |
-| WO-25 | 알림 엔진·채널·템플릿 | 1 | B | WO-22, WO-23 | TODO |
-| WO-26 | 토큰 서비스·명령 라우팅·설정 변경 통제·킬 스위치 | 1 | B | WO-22, WO-24 | TODO |
-| WO-27 | 전수 통계·롤업·야간 정합·재구축·에러 지문·Apdex | 1 | B | WO-21 | TODO |
-| WO-28 | 감사·비밀값 암호화·삭제 API·저장소 상태·자기 메트릭·`argos-admin` | 1 | B | WO-24, WO-27 | TODO |
-| WO-29 | 서버 부하 테스트·메모리 예산 실측 | 1 | B | WO-21~WO-28 | TODO |
-| WO-30 | UI 골격(라우팅·URL 상태·시간 범위·인증·i18n·클라이언트·WS·공통 컴포넌트·E2E 프레임) | 1 | C | WO-23, WO-24 | TODO |
-| WO-31 | 전체 현황 | 1 | C | WO-30 | TODO |
-| WO-32 | 앱 대시보드 + 인스턴스 비교 표 | 1 | C | WO-30 | TODO |
-| WO-33 | XLog + 트랜잭션 목록 | 1 | C | WO-30, WO-04 | TODO |
-| WO-34 | 트랜잭션 상세 + 트레이스 뷰 | 1 | C | WO-33 | TODO |
-| WO-35 | 액티브 트랜잭션 | 1 | C | WO-30 | TODO |
-| WO-36 | 통계 4종(서비스·SQL·외부 호출·에러) | 1 | C | WO-30, WO-27 | TODO |
-| WO-37 | 인스턴스 상세·스레드 덤프 뷰어 | 1 | C | WO-30, WO-26 | TODO |
-| WO-38 | 알림 화면(규칙·채널·이력) | 1 | C | WO-30, WO-25 | TODO |
-| WO-39 | 관리·검색 | 1 | C | WO-30, WO-26, WO-28 | TODO |
-| WO-40 | Docker Compose·env-init·smoke·설치 가이드 | 1 | D | WO-20 | TODO |
-| WO-41 | 데모 프로파일(이미지·부하·60초) | 1 | D | WO-40, WO-01 | TODO |
-| WO-42 | 도그푸딩 배포·운영 체크리스트 | 1 | D | WO-19, WO-29, WO-39, WO-40 | TODO |
-| WO-43 | 운영 스크립트(backup·restore·diag·compose 래퍼) | 1 | D | WO-28, WO-40 | TODO |
-| WO-44 | 릴리스 파이프라인 0.x(서명·SBOM·GHCR) | 1 | E | WO-00 | TODO |
-| WO-45 | 프로젝트 파일 세트·거버넌스·compatibility·dev-setup | 1 | E | WO-00 | TODO |
-| WO-46 | 보안 테스트 스위트·PII/XSS 시드·위협 모델 초안 | 1 | F | WO-24, WO-26, WO-30 | TODO |
-| WO-47 | 공급망 CI(SBOM 스캔·gitleaks·CodeQL·Dependabot·러너 격리) | 1 | F | WO-00 | TODO |
-| WO-50 | 호환성 매트릭스 러너(nightly) | 1 | G | WO-05, WO-19 | TODO |
-| WO-51 | 오버헤드 벤치 하네스 정식·주간 보고서 | 1 | G | WO-05, WO-11 | TODO |
-| WO-52 | 카오스·72시간 soak | 1 | G | WO-21, WO-50 | TODO |
-| WO-53 | 추적성 보고서·테스트 카탈로그 동기화 | 1 | G | WO-50 | TODO |
+| WO-00 | 저장소 골격 + 오픈소스 골격 | 0 | - | 미결 12~15 확정 | DONE (783ebfe) |
+| WO-01 | 샘플 앱 세트 + ext-stub + 부하 생성기 | 0 | - | WO-00 | DONE (d348b72) |
+| WO-02 | 에이전트 PoC (P-1·P-2·P-3·P-6) | 0 | - | WO-00, WO-01 | DONE (7abd0d3) |
+| WO-03 | 저장소 PoC (P-4, Q1~Q20) | 0 | - | WO-00 | DONE (ca2fec8, 후속 WO-03F 6ae3689) |
+| WO-04 | XLog 캔버스 PoC (P-5) | 0 | - | WO-00 | DONE (b16922a) |
+| WO-05 | 측정·테스트 하네스 기반 | 0 | - | WO-00, WO-01 | DONE (fc8f3f6) |
+| WO-10 | 에이전트 코어 정식화 | 1 | A | Gate 0 | DONE (ca961aa) |
+| WO-11 | 프로토콜(proto) + 전송 | 1 | A | WO-10 | DONE (0ba2856) |
+| WO-12 | servlet·spring-webmvc·servletasync 계측 | 1 | A | WO-10 | DONE (7ef6cf9) |
+| WO-13 | jdbc·pool 계측 | 1 | A | WO-10 | DONE (52b1727) |
+| WO-14 | httpclient 6종 + 분산 전파 | 1 | A | WO-12 | DONE (4ae4304) |
+| WO-15 | executor 비동기 전파 + 가상 스레드 | 1 | A | WO-12 | DONE (c63c40f) |
+| WO-16 | 메트릭 수집기 + 전수 통계 집계기 | 1 | A | WO-11, WO-13 | DONE (4ae4304) |
+| WO-17 | 원격 명령·동적 설정·킬 스위치 | 1 | A | WO-11 | DONE (c63c40f) |
+| WO-18 | scheduler·logging·custom 계측 | 1 | A | WO-12, WO-13 | DONE (eb9693b) |
+| WO-19 | 느린 스택·`--check`·AgentBye·태그·매트릭스 연동 | 1 | A | WO-11~WO-18 | DONE (eb9693b) |
+| WO-20 | 서버 골격·설정·마이그레이션 러너 | 1 | B | Gate 0 | DONE (ca961aa) |
+| WO-21 | gRPC 수집·상한·WAL·중복 제거·배치 라이터 | 1 | B | WO-20, WO-11 | DONE (7ef6cf9) |
+| WO-22 | 세션·인스턴스 상태·등록 정책·실시간 버스·WebSocket | 1 | B | WO-21 | DONE (4ae4304) |
+| WO-23 | 조회 API(OpenAPI·소스 선택·봉투) | 1 | B | WO-21 | DONE (52b1727) |
+| WO-24 | 인증·세션·CSRF·설정 토큰·RBAC·레이트 리밋 | 1 | B | WO-20 | DONE (0ba2856) |
+| WO-25 | 알림 엔진·채널·템플릿 | 1 | B | WO-22, WO-23 | DONE (4ae4304) |
+| WO-26 | 토큰 서비스·명령 라우팅·설정 변경 통제·킬 스위치 | 1 | B | WO-22, WO-24 | DONE (c63c40f) |
+| WO-27 | 전수 통계·롤업·야간 정합·재구축·에러 지문·Apdex | 1 | B | WO-21 | DONE (4ae4304) |
+| WO-28 | 감사·비밀값 암호화·삭제 API·저장소 상태·자기 메트릭·`argos-admin` | 1 | B | WO-24, WO-27 | DONE (eb9693b) |
+| WO-29 | 서버 부하 테스트·메모리 예산 실측 | 1 | B | WO-21~WO-28 | DONE (373ea23) |
+| WO-30 | UI 골격(라우팅·URL 상태·시간 범위·인증·i18n·클라이언트·WS·공통 컴포넌트·E2E 프레임) | 1 | C | WO-23, WO-24 | DONE (52b1727) |
+| WO-31 | 전체 현황 | 1 | C | WO-30 | DONE (4ae4304) |
+| WO-32 | 앱 대시보드 + 인스턴스 비교 표 | 1 | C | WO-30 | DONE (4ae4304) |
+| WO-33 | XLog + 트랜잭션 목록 | 1 | C | WO-30, WO-04 | DONE (4ae4304) |
+| WO-34 | 트랜잭션 상세 + 트레이스 뷰 | 1 | C | WO-33 | DONE (4ae4304) |
+| WO-35 | 액티브 트랜잭션 | 1 | C | WO-30 | DONE (4ae4304) |
+| WO-36 | 통계 4종(서비스·SQL·외부 호출·에러) | 1 | C | WO-30, WO-27 | DONE (4ae4304) |
+| WO-37 | 인스턴스 상세·스레드 덤프 뷰어 | 1 | C | WO-30, WO-26 | DONE (c63c40f) |
+| WO-38 | 알림 화면(규칙·채널·이력) | 1 | C | WO-30, WO-25 | DONE (4ae4304) |
+| WO-39 | 관리·검색 | 1 | C | WO-30, WO-26, WO-28 | DONE (eb9693b) |
+| WO-40 | Docker Compose·env-init·smoke·설치 가이드 | 1 | D | WO-20 | DONE (52b1727) |
+| WO-41 | 데모 프로파일(이미지·부하·60초) | 1 | D | WO-40, WO-01 | DONE (373ea23) |
+| WO-42 | 도그푸딩 배포·운영 체크리스트 | 1 | D | WO-19, WO-29, WO-39, WO-40 | DONE (373ea23) |
+| WO-43 | 운영 스크립트(backup·restore·diag·compose 래퍼) | 1 | D | WO-28, WO-40 | DONE (373ea23) |
+| WO-44 | 릴리스 파이프라인 0.x(서명·SBOM·GHCR) | 1 | E | WO-00 | DONE (373ea23) |
+| WO-45 | 프로젝트 파일 세트·거버넌스·compatibility·dev-setup | 1 | E | WO-00 | DONE (373ea23) |
+| WO-46 | 보안 테스트 스위트·PII/XSS 시드·위협 모델 초안 | 1 | F | WO-24, WO-26, WO-30 | DONE (373ea23, 조건부: C-250 → C-251 해소) |
+| WO-47 | 공급망 CI(SBOM 스캔·gitleaks·CodeQL·Dependabot·러너 격리) | 1 | F | WO-00 | DONE (373ea23, 조건부: C-253 → C-254 해소) |
+| WO-50 | 호환성 매트릭스 러너(nightly) | 1 | G | WO-05, WO-19 | DONE (373ea23) |
+| WO-51 | 오버헤드 벤치 하네스 정식·주간 보고서 | 1 | G | WO-05, WO-11 | DONE (373ea23) |
+| WO-52 | 카오스·72시간 soak | 1 | G | WO-21, WO-50 | DONE (373ea23, 조건부: C-259 → C-260 해소) |
+| WO-53 | 추적성 보고서·테스트 카탈로그 동기화 | 1 | G | WO-50 | DONE (373ea23) |
 | WO-60~67 | 공개 베타 준비 | 2a | - | Gate 1 | TODO |
 | WO-70~83 | 공개 베타 운영 → 1.0 | 2b | - | Gate 1.5 | TODO |
+
+Phase 1 구현 종료(ADR-0010 C-260, 2026-11-27): Phase 1 WO 42개 모두 PM 판정(PASS_WITH_NOTES, 일부 조건부)으로 수락되어 커밋되었다(괄호 안은 그 WO가 들어간 커밋, 마지막은 373ea23). 조건부였던 WO-46·WO-47·WO-52는 조건을 각 쌍 마무리에서 해소했다(C-251·C-254·C-260). 각 판정의 '사람 확인' 항목(전용 장비 성능·72시간 soak·full 카오스·argos-matrix nightly·사내 DB 등)은 Gate 1 판정 몫으로 남는다(아래 Gate 1 판정, `docs/gates/gate1-evidence.md`). WO-60 이후(Phase 2a·2b)는 사람의 Gate 1 판정 전까지 TODO다.
 
 ---
 
@@ -320,7 +322,7 @@
 **WO-15 executor 비동기 전파 + 가상 스레드**
 - 목표: 10 §6.6(허용목록 Executor·필드 주입 `ContextStore`·약참조 폴백·실행 측 `run/call/exec` Advice·래핑 금지·Netty·Reactor·`ArgosThread` 제외), `CompletableFuture.*Async`, Spring `@Async`, §8 가상 스레드(인식 `MethodHandle` 캐시·CPU/alloc 결측·`ThreadNames` 정규화·사전 상한 1,000·`ActiveRegistry` 키 = TraceContext·약참조 Thread), `ThreadPerTaskExecutor`.
 - 입력: 10 §6.6·§8·DSN-10-05·13, 02 DSN-02-05, C-4, 01 F-A07·A30, D-23.
-- 수락 기준: T-AG-051(허용목록 밖 미변환·`remove()`·`cancel()` 보존·병렬 스트림·ThreadPerTaskExecutor), T-AG-052(CF·@Async 결합·오염 0), T-AG-054(VT 모드 4항), T-ACC-23(측정 불가 → 결측), 변환 베이스라인에 Executor 구현체 외 클래스 없음(T-AG-005).
+- 수락 기준: T-AG-051(허용목록 밖 미변환·`remove()`·`cancel()` 보존·병렬 스트림·ThreadPerTaskExecutor), T-AG-052(CF·@Async 결합·오염 0), T-AG-054(VT 모드 4항), T-ACC-23(측정 불가 → 결측), 변환 베이스라인에 허용목록 밖 Executor와 생성 클래스(`$$Lambda`·CGLIB·프록시)가 없음(T-AG-005, 18의 취지). 실행 측 앱 `Runnable`/`Callable` 구현체(Hikari·Spring/Boot·Jackson·MySQL·OkHttp·H2·Hibernate·cglib 등)가 베이스라인에 더해지는 것은 설계상 정상이다(ADR-0010 C-232 (2)).
 - 확인 작업: 10 U-1(VT CPU·alloc -1), U-12(`CompletableFuture` 내부 필드 8~25), U-16(`tomcat-handler-` 접두).
 
 **WO-16 메트릭 수집기 + 전수 통계 집계기**
@@ -344,8 +346,8 @@
 **WO-19 느린 스택·`--check`·AgentBye·태그·매트릭스 연동**
 - 목표: 10 §13.1(SlowStackWatcher 1초 감시·사이클당 10·일괄 `getThreadInfo`·깊이 64·VT 폴백·비용 자가 진단 → STACK step), §13.3(`--check` CLI 표·종료 코드: 연결·TLS·토큰·시계·JDK·호환성 표 대조), AgentBye·기동/종료 이벤트, `app.version`(설정·매니페스트)·`app.env` 필수, 기동 배너 1줄, OverheadMonitor 자동 샘플링 하향, 에이전트 모듈 README(대상 버전 범위·witness) 전수, 매트릭스 러너(WO-50)에 넘길 조합 파라미터 정리.
 - 입력: 10 §13·§14 OverheadMonitor, 17 §17 요구(`--check` 형식·`token-file`·`ca-file`·로그 0700·배너), 01 F-A19·A21·A25·A26·A27, N-30.
-- 수락 기준: T-AG-064(느린 스택 상한·깊이·일괄·비용), T-AG-066(버전·env 태그), T-AG-067(AgentBye), T-AG-068(`--check` 표·종료 코드 5항), premain ≤ 500ms 로그 단언(T-NFR-30), 모듈 README 존재 린트, 벤치 재측정(T-NFR-01~04·26~30 Gate 1 수치 생성).
-- 확인 작업: 10 U-13(VT `getStackTrace` 비용).
+- 수락 기준: T-AG-064(느린 스택 상한·깊이·일괄·비용), T-AG-066(버전·env 태그), T-AG-067(AgentBye), T-AG-068(`--check` 표·종료 코드 5항), premain ≤ 500ms 로그 단언(T-NFR-30), 모듈 README 존재 린트(T-BLD-017, C-240 (8)), 벤치 재측정(T-NFR-01~04·26~30 Gate 1 수치 생성).
+- 확인 작업: 가상 스레드 `getStackTrace` 비용(10 §13.1 VT 폴백의 참고 측정, `VirtualThreadStackCostTest`). 10 미결 표의 U-13은 Log4j2 `injectContextData` 시그니처로 WO-18 몫이며, 예전 문구의 'U-13'은 오기다(ADR-0010 C-240 (8)).
 
 ### Epic B: 수집 서버 (12 문서)
 
@@ -658,7 +660,7 @@
 | 보안(MVP) | WO-24·26·28·46·47(SEC M 전부, 위협 모델 초안, 권한 매트릭스 녹색), WO-40(기본 자격증명 없음·포트) |
 | 정확성 D-01~D-26 | WO-10·12~18·21·22·27·23(T-ACC-01~26), WO-27 야간 정합 0(WO-42 기록) |
 | 매트릭스 | WO-50(유효 조합표·VT·JDBC 5종) |
-| NFR | WO-51(N-01~04·26~30), WO-29(N-06·18), WO-23(N-07·24), WO-21(N-15), WO-25(N-23), WO-26(N-25) → `docs/bench/gate1.md`(WO-53 취합) |
+| NFR | WO-51(N-01~04·26~30), WO-52(N-05: 카오스 보고서 T-NFR-05 행, ADR-0010 C-258 (7)), WO-29(N-06·18), WO-23(N-07·24), WO-21(N-15), WO-25(N-23), WO-26(N-25) → `docs/bench/gate1.md`(WO-53 취합) |
 | 도그푸딩 | WO-42(2개 시스템 2주, 비공개 기록·익명화 요약) |
 | 장시간·카오스 | WO-52 |
 | 설치 | WO-40(비참여자 Compose 설치) |

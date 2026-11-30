@@ -206,7 +206,7 @@ for svc in server clickhouse postgres; do
   services_table="$services_table
 | $svc | $state | ${health:-none} | $started | $restarts |"
   if [ "$state" != running ]; then
-    act "$svc is $state. See docs/17 section 12 (server OOM and restart) and record the outage."
+    act "$svc is $state. See docs/ops/runbook.md section 4.12 (server out of memory or restarting) and record the outage."
   elif [ "${health:-}" != healthy ]; then
     act "$svc is ${health:-without a health check}, not healthy: ./argos-compose.sh status, ./argos-compose.sh logs $svc."
   fi
@@ -361,7 +361,7 @@ if $pg_ok; then
     fi
     case $s_result in
       clean | repaired) ;;
-      *) act "The consistency check of $checked_day ended '$s_result' (not clean or repaired): see docs/ops/admin-cli.md and docs/17 section 12 (nightly consistency mismatch)." ;;
+      *) act "The consistency check of $checked_day ended '$s_result' (not clean or repaired): see docs/ops/admin-cli.md and docs/ops/runbook.md section 4.13 (nightly consistency mismatch)." ;;
     esac
     if [ "$s_d12" != 0 ]; then
       act "D-12 (statement counts against the SQL and external call statistics) differed for $s_d12 application(s) on $checked_day: recorded only; note it in the operating log."
@@ -399,7 +399,7 @@ EOF
   [ "$i_down" = 0 ] || act "$i_down instance(s) DOWN and not archived: expected only for an application that was stopped on purpose; otherwise check it."
   [ "$i_drops" = 0 ] || act "$i_drops instance(s) report agent drops: open the instance's self-diagnosis; record it in the issue log."
   [ "$i_modules" = 0 ] || act "$i_modules instance(s) have an automatically disabled module: open the instance's self-diagnosis; record it in the issue log."
-  [ "$i_skew" = 0 ] || act "$i_skew instance(s) have a clock skew warning: fix NTP on the application host (docs/17 section 12)."
+  [ "$i_skew" = 0 ] || act "$i_skew instance(s) have a clock skew warning: fix NTP on the application host (docs/ops/runbook.md section 4.5)."
   if [ "$i_warn" != 0 ] && [ "$i_drops" = 0 ] && [ "$i_modules" = 0 ] && [ "$i_skew" = 0 ]; then
     act "$i_warn instance(s) WARN for another condition (for example an old agent version): open the instance list and the instance's self-diagnosis."
   fi
@@ -436,7 +436,7 @@ $frows"
   fi
   [ "$a_firing" = 0 ] || act "$a_firing alert(s) FIRING: open Alerts, decide whether the agent is involved, acknowledge or fix; record agent-related ones in the issue log."
   [ "$c_failed" = 0 ] && [ "$c_failing" = 0 ] \
-    || act "Alert channels: $c_failed failed deliveries in 24 h, $c_failing channel(s) failing. Send a test message from the channel page (docs/17 section 12, alert channel failure)."
+    || act "Alert channels: $c_failed failed deliveries in 24 h, $c_failing channel(s) failing. Send a test message from the channel page (docs/ops/runbook.md section 4.7, alert channel failures)."
   [ "$t_30" = 0 ] || act "$t_30 agent token(s) expire within $EXPIRY_WARN_DAYS days ($t_7 within 7): rotate them (argos-admin token rotate, docs/ops/admin-cli.md)."
 fi
 
@@ -574,10 +574,10 @@ if $prom_ok; then
 - argos_wal_bytes: $wal; argos_ch_parts_active (largest): $parts; argos_sessions_active: $sessions
 - argos_reconcile_mismatch_minutes (last nightly run, sum over applications): $gauge in $gauge_apps application(s)"
   if [ "$lag_p99" != - ] && gt "$lag_p99" "$LAG_LIMIT_S"; then
-    act "Ingest lag p99 $lag_p99 s is above $LAG_LIMIT_S s: docs/17 section 12 (ingest lag rising)."
+    act "Ingest lag p99 $lag_p99 s is above $LAG_LIMIT_S s: docs/ops/runbook.md section 4.1 (ingest lag rises)."
   fi
   if [ "$drop" != - ] && gt "$drop" 0; then
-    act "The server dropped $drop item(s) since its start (argos_collector_dropped_total): compare with yesterday's value; a rise means quota or WAL full (docs/17 section 12)."
+    act "The server dropped $drop item(s) since its start (argos_collector_dropped_total): compare with yesterday's value; a rise means quota or WAL full (docs/ops/runbook.md sections 4.6 and 5.4)."
   fi
   if [ "$dead" != - ] && gt "$dead" 0; then
     act "$dead dead-letter block(s) (argos_writer_dead_letter_blocks): ClickHouse refused data; record it in the issue log."
@@ -605,7 +605,7 @@ if dc exec -T clickhouse df -P /var/lib/clickhouse </dev/null >"$work/df.txt" 2>
   if [ -n "$ch_percent" ]; then
     section_ok clickhouse_disk "df -P /var/lib/clickhouse in the clickhouse container"
     [ "$ch_percent" -lt "$CH_DISK_WARN_PERCENT" ] \
-      || act "The ClickHouse data volume is $ch_percent% full: docs/17 section 9.2 and section 12 (disk full)."
+      || act "The ClickHouse data volume is $ch_percent% full: docs/ops/runbook.md section 4.3 (disk full)."
   else
     ch_percent='?'
     section_failed clickhouse_disk "unexpected df output"

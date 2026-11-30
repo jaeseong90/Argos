@@ -123,7 +123,7 @@
 
 | 저장소 | 내용 | 접근 |
 |---|---|---|
-| ClickHouse DB `argos` | `xlog`, `profile_step`, `metric`, `sql_stat_raw`·`ext_stat_raw`(10초 창, 15구간 히스토그램 `buckets` 포함), 롤업 `app_stat_1m/1h`, `service_stat_1m/1h`, `instance_stat_1m`, `sql_stat_1m/1h`, `ext_stat_1m/1h`, `error_stat_1m`, `metric_1m/1h`. 서버 자기 메트릭은 `metric`에 `app_id = 0`으로도 기록 | `argos_writer`(INSERT), `argos_reader`(readonly, 쿼리 상한), `argos_migrator`(DDL). timezone UTC. 상세는 13 문서 |
+| ClickHouse DB `argos` | `xlog`, `profile_step`, `metric`, `sql_stat_raw`·`ext_stat_raw`(10초 창, 15구간 히스토그램 `buckets` 포함), 롤업 `app_stat_1m/1h`, `service_stat_1m/1h`, `instance_stat_1m/1h`(1h는 WO-27, ADR-0010 C-212 (1)), `sql_stat_1m/1h`, `ext_stat_1m/1h`, `error_stat_1m`, `metric_1m/1h`. 서버 자기 메트릭은 `metric`에 `app_id = 0`으로도 기록 | `argos_writer`(INSERT), `argos_reader`(readonly, 쿼리 상한), `argos_migrator`(DDL). timezone UTC. 상세는 13 문서 |
 | PostgreSQL 스키마 `argos` | `users`, `user_sessions`, `user_permissions`(pii.view 등), `roles`, `apps`, `instances`, `pending_registrations`(승인 대기), `agent_tokens`(해시), `dictionary`(원문, kind, hash64, norm_version), `error_groups`, `alert_rules`(+`alert_rule_revisions`, `alert_states`), `alert_events`, `mutes`, `notification_channels`(암호화), `notification_deliveries`, `webhook_signing_keys`, `commands`, `command_results`(암호화), `events`(배포·자동 이벤트), `config_changes`·`config_change_results`, `privacy_jobs`, `reconcile_results`, `service_apdex_overrides`, `audit_logs`(앱 역할은 INSERT·SELECT만), `settings`, `ch_schema_history` | 앱·감사 기록·백업·마이그레이션 계정 분리, Flyway. 상세는 13·16 문서 |
 | 서버 로컬 디스크 | WAL(`data/wal`, 상한 10GiB), 설정 토큰, 마스터 키 | 0600/0700 |
 

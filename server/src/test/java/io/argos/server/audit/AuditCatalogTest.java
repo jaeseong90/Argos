@@ -184,8 +184,8 @@ class AuditCatalogTest {
   @Test
   @DisplayName(
       "T-SV-044a the catalogue differs from the 16 §11.1 table exactly by the pending corrections"
-          + " (CONFIG_CHANGE_ROLLED_BACK removed; EVENT_*, RETENTION_EMERGENCY_DROP and the"
-          + " operations events added)")
+          + " (none since the 8th correction: the table lists every event, CONFIG_CHANGE_ROLLED_BACK"
+          + " is gone)")
   void documentDifferencesArePending() throws IOException {
     Set<String> documented =
         documentedEvents(Files.readAllLines(securityDoc(), StandardCharsets.UTF_8));
@@ -201,7 +201,10 @@ class AuditCatalogTest {
     assertThat(notInCatalog)
         .as("names of 16 §11.1 that are not events (pending - lines)")
         .isEqualTo(s.removed());
-    assertThat(s.removed()).containsExactly("CONFIG_CHANGE_ROLLED_BACK");
+    // ADR-0010 C-238 (5), 8th correction: the table now equals the catalogue.
+    assertThat(s.added()).as("pending + lines").isEmpty();
+    assertThat(s.removed()).as("pending - lines").isEmpty();
+    assertThat(documented).doesNotContain("CONFIG_CHANGE_ROLLED_BACK");
     assertThat(catalog).contains("CONFIG_ROLLBACK", "EXPORT_CSV").doesNotContain("EXPORT");
   }
 

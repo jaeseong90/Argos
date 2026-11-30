@@ -803,7 +803,8 @@ SHA-256 hash, so keep the output on the screen until you store the token
 ([Store the token](#store-the-token)). An application can have at most 5 active tokens; a sixth is
 refused with exit code 4. A token writes only to its own application, and to other environments of
 the same application name that its agents register (at most 8). Each issued token is recorded in the
-audit log.
+audit log (`TOKEN_ISSUED`), and so is a refused sixth attempt (result `rejected`, reason
+`token_limit`).
 
 ### Get the agent jar
 

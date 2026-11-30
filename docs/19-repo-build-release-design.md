@@ -145,7 +145,7 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 - 모든 `AbstractArchiveTask`: 타임스탬프 제거·순서 고정·권한 고정. `SOURCE_DATE_EPOCH`는 커밋 시각(CI가 주입).
 - `dependencyLocking { lockAllConfigurations() }` + `gradle.lockfile` 커밋. 갱신은 Dependabot PR 또는 `--write-locks`.
 - `gradle/verification-metadata.xml`: 체크섬 검증(`sha256`), 서명 검증은 1.x(키 서버 폐쇄망 문제). 불일치 시 빌드 실패. 갱신 절차를 CONTRIBUTING에.
-- 재현성 검사 태스크 `verifyReproducible`: 릴리스 게이트에서 clean 빌드 2회 → `argos-agent.jar`·`argos-server.jar`의 엔트리별 해시 비교(jar 전체 해시가 아니라 내용물 diff, O-R08 1.0 기준).
+- 재현성 검사 `test/release/verify-reproducible.sh`(T-BLD-009): `run`은 같은 커밋을 `--no-build-cache --rerun-tasks`로 2회 빌드(`releaseArtifacts`, `--images`면 jibBuildTar 3종도)하고, 비교는 Gradle 태스크 `compareReleaseOutputs`가 한다(파일 SHA-256, 다르면 jar·tar·이미지 레이어의 엔트리 이름·순서·시각·모드·소유자·내용 diff와 추정 원인. jar 전체 해시가 아니라 내용물 diff, O-R08 1.0 기준). `compare <dirA> <dirB>`는 `release.yml`의 두 러너 빌드를 비교한다. 종료 0 같음, 1 다름, 2 사용법.
 
 ## 4. pnpm·UI 빌드
 
@@ -218,12 +218,12 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 
 | 파일 | 트리거 | 러너 | 내용 |
 |---|---|---|---|
-| `pr.yml` | `pull_request`(모든 브랜치), `push`(main·release/*) | GitHub-hosted(ubuntu-latest, 필요 시 macOS는 없음) | §6.2 필수 검사 전부. 잡 분리: `build-java`, `build-ui`, `lint`, `license`, `agent-dist-checks`, `integration`, `security-light`, `openapi-diff`, `changelog`, `dco` |
+| `pr.yml` | `pull_request`(모든 브랜치), `push`(main·release/*) | GitHub-hosted(ubuntu-latest, 필요 시 macOS는 없음) | §6.2 필수 검사 전부. 잡 분리: `build-java`, `build-ui`, `lint`, `license`, `traceability`, `agent-dist-checks`, `integration`, `e2e`(4샤드), `security-light`, `sbom-scan`, `openapi-diff`, `changelog`, `dco` |
 | `codeql.yml` | `pull_request`, `push`, 주간 | GitHub-hosted | CodeQL Java·TypeScript |
 | `secrets-scan.yml` | `pull_request`, `push` | GitHub-hosted | gitleaks(전체 이력은 주간) |
-| `nightly.yml` | `schedule`(매일), `workflow_dispatch` | **self-hosted**(`[self-hosted, argos-matrix]`) | `matrixTest` 전체, JDBC 9종(상용 DB는 사내 컨테이너), WAR 재배포, 공존, 가상 스레드, JDK 25 deny, `securityTest` 전체, 데모 60초 측정, egress 0(월 1회) |
-| `bench.yml` | `schedule`(주 1회), `workflow_dispatch` | self-hosted(`argos-bench`, 측정 전용 2대) | `benchTest`(7.3 프로토콜), 결과를 `docs/bench/<date>-<sha>.md`로 PR 생성(사람이 머지) |
-| `release.yml` | `push: tags: ['v*']` | GitHub-hosted(빌드·서명·배포) + self-hosted(전체 게이트) | §7.2 |
+| `nightly.yml` | `schedule`(매일), `workflow_dispatch`, `push`(main·release/**) | **self-hosted**(`[self-hosted, linux, argos-matrix]`) + GitHub-hosted(`plan`·`publish`) | §6.3: `matrixTest` 전체(`test/matrix/matrix.yaml` 그룹별: JDBC·사내 DB, WAR 재배포, 공존, 가상 스레드, JDK 25 deny 등), 서버 nightly, `securityTest` 전체, 샘플 스모크, Compose 스모크, 데모 60초 측정, `docs/compatibility-matrix.md` 보고·PR |
+| `bench.yml` | `schedule`(주 1회), `workflow_dispatch` | self-hosted(`argos-bench-app`, 측정 전용 2대) | §6.4. 결과를 `docs/bench/<날짜>-<커밋7>.md`로 PR 생성(GitHub-hosted publish 잡, 사람이 머지) |
+| `release.yml` | `push: tags: ['v*']` | GitHub-hosted만(0.x는 self-hosted 전체 게이트 없음, §6.5) | §7.2 |
 | `docs.yml` | `push`(main, 태그) | GitHub-hosted | 문서 사이트 빌드·배포(1.0부터), 영문 요약 검사 |
 | `dependabot.yml`(설정) | 주간 | - | Gradle·pnpm·Actions·Docker 베이스 이미지 그룹 업데이트, 보안은 즉시 |
 | `labeler.yml`(설정) | PR | - | 경로 기반 `area/*`, 핵심 경로 `needs-matrix` 자동 부여(§6.8) |
@@ -243,35 +243,42 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 | OpenAPI 호환 | `oasdiff breaking docs/api/openapi.yaml(base) (head)` | breaking 변경인데 `breaking-change` 라벨 없음 |
 | CHANGELOG | `CHANGELOG.md` `Unreleased` 절 변경 또는 `no-changelog` 라벨 | 둘 다 없음 |
 | DCO | DCO GitHub App(또는 액션) | `Signed-off-by` 누락 |
+| 추적성 | `traceability` 잡: `checkTraceability traceabilityReport gate1Report`(결과 파일 없이 깨끗한 체크아웃에서, 전부 NOT RUN은 실패 아님) | 카탈로그·18 §16 대응표 불일치, 필수 요구(D-01~D-26·N-xx·06 단계 M SEC)의 시험·등록 증거 누락 1건 |
 | i18n | `check-i18n-keys.mjs` | en 누락·ko 고아 키 |
 | 외부 리소스 | `check-no-external.mjs` | 1건 |
 
 PR 전체 목표 시간 25분 이내(Gradle 빌드 캐시·pnpm 캐시, 모듈별 병렬 잡).
 
+필수 검사는 단계적으로 적용한다. 브랜치 보호는 `.github/scripts/branch-protection.sh`(ruleset `argos-protected-branches`)가 만들며, 존재하지 않는 검사 이름을 필수로 두면 PR이 막히므로 각 잡의 첫 녹색 실행 뒤 메인테이너가 적용한다. `traceability`는 기본 필수 목록에 있고, `sbom-scan`과 `e2e (1/4)`~`(4/4)`는 첫 녹색 뒤 `--include-sbom-scan`·`--include-e2e`로 넣는다. 그 전에도 릴리스는 `release.yml`의 자체 `sbom-scan` 게이트로 막힌다(§6.5).
+
 ### 6.3 nightly (신뢰 브랜치·self-hosted)
 
-- 트리거는 `schedule`과 `workflow_dispatch`뿐. `on: pull_request`를 두지 않는다. 체크아웃은 `main`·`release/*`의 커밋만.
-- 잡: `matrix`(02 문서 유효 조합표를 `strategy.matrix`로, toolchain 자동 다운로드는 사내 미러), `jdbc-matrix`(Testcontainers + 사내 Oracle·Tibero·Altibase·CUBRID 컨테이너는 러너 라벨 `argos-db`), `webapp-redeploy`, `coexistence`, `virtual-threads`, `jdk25-deny`, `security-full`, `demo-first-5-minutes`(60초 측정), `egress-zero`(월 1회, 격리 VM).
-- 결과: 실패 시 Discussions가 아니라 메인테이너 알림(이메일·Slack), `docs/compat/matrix-status.md` 자동 갱신 PR(검증·미검증 표).
+- 트리거는 `schedule`·`workflow_dispatch`·`push`(main·release/**)뿐(§6.6 W8). `on: pull_request`를 두지 않는다. 체크아웃은 `main`·`release/*`의 커밋만.
+- 잡: `plan`(GitHub-hosted, `test/matrix/matrix.yaml` 그룹 읽기), `matrix`(그룹별 `matrixTest -Pmatrix.group=<group>`, max-parallel 4. JDBC·WAR 재배포·공존·가상 스레드·JDK 25 deny 등은 `matrix.yaml` 그룹으로 이 잡 안에서 돈다), `server-nightly`, `security-full`, `sample-smoke`, `compose-smoke`, `demo-first`(60초 측정), `report`, `publish`. 사내 DB 행(Oracle 19c·Tibero·Altibase·CUBRID·DB2)은 별도 `argos-db` 라벨이 아니라 `argos-matrix` 러너에서 Environment `trusted`의 비밀(`ARGOS_TEST_<DB>_*`)로 돈다. `egress-zero`(월 1회, 격리 VM)는 WO-63(egress 0 패킷 캡처와 함께)이 만든다.
+- 결과: 실패 시 Discussions가 아니라 메인테이너 알림(이메일·Slack). 결과 문서는 `docs/compatibility-matrix.md` 하나(생성본, `matrixReport`)이며 `publish` 잡이 갱신 PR을 연다(`matrix-status.md`는 두지 않는다).
 
 ### 6.4 주간 벤치
 
-`benchTest`를 측정 전용 self-hosted 2대(부하기·앱 서버)에서 실행. 01 문서 7.3 절차(워밍업·A-B-A-B-A-B·CV 검사)를 스크립트가 수행하고 `docs/bench/<date>-<sha>.md`를 생성해 PR로 올린다. 기준 미달이면 PR 본문에 빨간 표시, 사람이 판단. OTel javaagent 참조 측정을 같은 세트로 함께 실행(비교 기준).
+`bench.yml`(토요일 18:00 UTC + `workflow_dispatch`, `pull_request` 없음)이 측정 전용 self-hosted 2대(`argos-bench-app` 앱 서버, `argos-bench-load` 부하기)에서 01 문서 7.3 절차(워밍업·A-B-A-B-A-B·CV 검사, `test/bench/bench-protocol.sh --baseline auto --latest`)를 수행한다. 주간 세트는 `main`·`startup`뿐이고, `container`·`vt`·`worst`·`otel`(OTel javaagent 참조 측정)·`grpc`는 `workflow_dispatch`의 세트 입력으로만(릴리스 후보마다) 돌린다. GitHub-hosted `publish` 잡만 쓰기 권한으로 `docs/bench/<날짜>-<커밋7>.md`(와 포인터 `latest.md`·trend) PR을 연다. 기준 미달이면 PR 본문에 빨간 표시, 사람이 판단하고 승인본은 `"approved": true`로 다음 기준선이 된다. `GITHUB_TOKEN`으로 연 이 PR에 `pr.yml`이 돌지 않는 것은 수용한다(`docs/bench`만 바뀜).
 
 ### 6.5 릴리스 전 전체 게이트
 
 `release.yml` 첫 단계. nightly 전체 + `benchTest` + 72시간 테스트(별도 트리거, 결과 아티팩트 존재 확인) + 카오스 + 재현성 검사 + 업그레이드 경로 테스트(17 문서) + 에어갭 egress 0. 하나라도 실패하면 릴리스 중단.
 
+0.x 릴리스 게이트는 이 중 일부다: 태그 커밋의 `pr.yml` 성공(push 실행) + `securityTest`(`gate` 잡) + 재현성 검사(`reproducibility` 잡) + SBOM 스캔(`sbom-scan` 잡). 나머지(nightly 전체·벤치·72시간 soak·카오스·업그레이드 경로·에어갭 egress 0)는 전용 러너의 유효 실행이 생길 때까지 릴리스 노트에 '미실행'으로 적는다(`release.yml`의 `gate` 잡이 그 목록을 출력).
+
 ### 6.6 러너 격리 규칙 (O-S05, DSN-19-06)
 
 | 규칙 | 구현 |
 |---|---|
-| 포크 PR은 GitHub-hosted만 | `pr.yml`의 모든 잡 `runs-on: ubuntu-latest`. self-hosted 라벨은 `nightly`·`bench`·`release`에만 |
+| 포크 PR은 GitHub-hosted만 | `pr.yml`의 모든 잡 `runs-on: ubuntu-latest`(W2). self-hosted 잡(`nightly.yml`·`bench.yml`·`chaos.yml`·`soak.yml`. `release.yml`은 GitHub-hosted만)은 `schedule`·`workflow_dispatch`·`push`(main·release/**·태그 `v*`)로만 시작하고 `release` 이벤트·`pull_request`는 금지, 잡마다 표준 신뢰 ref 가드(`if:`)·`persist-credentials: false`·비밀은 Environment `trusted`·쓰기 권한 없음(W8, `check-workflows.sh`). 쓰기(PR 열기)는 GitHub-hosted 후속 잡이 한다. 새 self-hosted 라벨은 `.github/actionlint.yaml`에도 |
 | `pull_request_target` 금지 | 워크플로 린트(`actionlint` + 커스텀 grep)가 PR 검사에서 실패 처리 |
 | self-hosted 러너는 조직 수준 러너 그룹 `argos-trusted`에 등록, 저장소 설정 "Require approval for all outside collaborators"(포크 PR 워크플로 승인 필수) | GitHub 설정, GOVERNANCE에 기록 |
 | self-hosted 러너는 사내망 격리 VLAN, 비밀값은 러너 환경변수가 아니라 GitHub Environment(`trusted`) 비밀로만, 작업 디렉터리는 잡마다 초기화(ephemeral runner) | 17 문서 사내 환경 |
 | 워크플로 권한 | `permissions: contents: read` 기본. 릴리스 잡만 `contents: write, packages: write, id-token: write, attestations: write` |
 | Actions 고정 | 모든 `uses:`는 SHA. Dependabot `github-actions`가 갱신 PR |
+
+공급망 CI 전체(러너 격리 규칙 W1~W8과 시뮬레이션, Dependabot PR 절차, Dependabot이 읽지 않는 핀의 월간 수동 갱신, GitHub 설정)는 `docs/security/supply-chain.md`에 있다. Dependabot이 없는 폐쇄망 CI의 주간 수동 갱신 절차(16 §10.2)도 그 문서의 "Pins outside Dependabot" 목록을 따른다.
 
 ### 6.7 캐시
 
@@ -279,7 +286,7 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 
 ### 6.8 `needs-matrix` 자동 라벨 (O-Q03)
 
-`labeler.yml` 경로 패턴: `agent/agent-bootstrap/**`, `agent/agent-core/**`(전송·클래스로더·컨텍스트·버퍼), `agent/agent-dist/**`, `proto/**`, `server/src/main/java/io/argos/server/collector/**`, `.../storage/**`(WAL·라이터·마이그레이션), `.../security/**`, `.../admin/token/**`, `.../command/**`, `.../privacy/**`(마스킹·정규화), `.../alert/channel/**`(웹훅 전송), `deploy/clickhouse/schema/**`. 라벨이 붙은 PR은 메인테이너가 신뢰 브랜치로 가져와 nightly·벤치 통과 후 머지(절차는 CONTRIBUTING·GOVERNANCE).
+`labeler.yml` 경로 패턴(`.github/labeler.yml`, 같은 경로가 `.github/CODEOWNERS`의 핵심 경로이며 `.github/scripts/test/repo-config.test.sh`가 두 집합의 일치를 검사): `agent/agent-bootstrap/**`, `agent/agent-core/**`(전송·클래스로더·컨텍스트·버퍼), `agent/agent-dist/**`, `proto/**`, `server/src/main/java/io/argos/server/collector/**`, `.../storage/**`(라이터·마이그레이션), `.../wal/**`, `.../auth/**`, `.../web/security/**`, `.../secrets/**`, `.../admin/token/**`, `.../admin/command/**`, `.../privacy/**`(마스킹·정규화), `.../alert/channel/**`(웹훅 전송), `server/src/main/resources/db/**`, `deploy/clickhouse/schema/**`. `needs-matrix`는 에이전트 호환성용이라 서버 `ingest/`는 넣지 않는다. CODEOWNERS는 이 밖에 `.github/`·`build-logic/`·`gradle/`·`LICENSE`·`NOTICE`·`docs/licenses/`·`docs/adr/`·`keys/`·`scripts/`·`deploy/verify-release.sh`·`test/release/`도 메인테이너 소유로 둔다. 라벨이 붙은 PR은 메인테이너가 신뢰 브랜치로 가져와 nightly·벤치 통과 후 머지(절차는 CONTRIBUTING·GOVERNANCE).
 
 ## 7. 릴리스 엔지니어링
 
@@ -294,17 +301,17 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 
 | # | 단계 | 러너 | 산출 |
 |---|---|---|---|
-| 1 | 전체 게이트(§6.5) | self-hosted + hosted | 통과 보고 |
-| 2 | 빌드(`-Pversion=X.Y.Z`, `SOURCE_DATE_EPOCH`=태그 커밋 시각) | hosted | agent jar, server jar, tar, UI dist, 데모 이미지 |
-| 3 | 재현성 검사(`verifyReproducible`: 2회 빌드 내용물 diff 0) | hosted | 보고 |
+| 1 | 게이트(§6.5. 0.x는 태그 커밋의 `pr.yml` 성공 + `securityTest`, 나머지는 릴리스 노트의 '미실행' 목록) | hosted | 통과 보고 |
+| 2 | 빌드(`./gradlew releaseArtifacts -Pversion=X.Y.Z`, `SOURCE_DATE_EPOCH`=태그 커밋 시각, 두 러너에서 1회씩) | hosted | agent jar, server jar, tar, UI dist, 데모 이미지(0.x는 jar·SBOM만, 데모 이미지는 6단계) |
+| 3 | 재현성 검사(`test/release/verify-reproducible.sh compare`: 두 러너 빌드를 `compareReleaseOutputs`로 비교, 내용물 diff 0) | hosted | 보고 |
 | 4 | SBOM 3종(agent·server·ui) + SBOM 스캔 Critical·High 0(예외 문서 대조) | hosted | `*.cdx.json` |
-| 5 | 체크섬 `SHA256SUMS` | hosted | |
-| 6 | 서명: GPG 분리 서명(`SHA256SUMS.asc`, 각 자산 `.asc`; 키는 GitHub Environment 비밀, 조직 명의 릴리스 키), cosign keyless(`cosign sign-blob --yes` → `.sig`·`.pem`), `actions/attest-build-provenance`(SLSA provenance) | hosted(`id-token: write`) | 서명 파일, attestation |
-| 7 | 컨테이너: Jib 멀티아키 푸시 `ghcr.io/<org>/argos-server:X.Y.Z`·`X.Y`·(GA만)`latest`, 데모 이미지, `cosign sign` + attestation, 다이제스트를 `compose.yaml`에 기록해 자산에 포함 | hosted | 이미지, 다이제스트 |
+| 5 | 체크섬 `SHA256SUMS`(7단계에서 나중 자산까지 덮도록 다시 씀) | hosted | |
+| 6 | 컨테이너: Jib 멀티아키 푸시 `ghcr.io/<org>/argos-server:X.Y.Z`·`X.Y`·(GA만)`latest`, 데모 이미지, `cosign sign` + attestation, 다이제스트를 담은 Compose 자산을 만들어 자산에 포함 | hosted | 이미지, 다이제스트, Compose 자산 |
+| 7 | 서명: 6단계 Compose 자산까지 포함한 `SHA256SUMS`에 GPG 분리 서명(`SHA256SUMS.asc`, 각 자산 `.asc`; 키는 GitHub Environment 비밀, 조직 명의 릴리스 키), cosign keyless(`cosign sign-blob --yes --bundle` → cosign v3 번들 `<asset>.sigstore.json`), `actions/attest-build-provenance`(SLSA provenance). 이미지를 먼저 푸시해야 다이제스트를 담은 Compose 자산이 `SHA256SUMS`·서명 안에 들어가므로 6 → 7 순서다 | hosted(`id-token: write`) | 서명 파일, attestation |
 | 8 | 에어갭 번들 조립(`docker save`, 패키지, 문서, 체크섬·서명·공개키·지문) | hosted(큰 디스크) | `argos-airgap-X.Y.Z-<arch>.tar` |
 | 9 | GitHub Release **초안** 생성: 자산 전부 + 릴리스 노트(CHANGELOG 절 + Upgrade notes) + 검증 명령 | hosted | 초안 |
 | 10 | Maven Central: `agent-dist` 발행(Sonatype Central Portal, GPG 서명, sources·javadoc) — rc·GA만, beta는 GitHub Release만 | hosted | `<groupId>:argos-agent:X.Y.Z` |
-| 11 | 문서 사이트 버전 추가(1.0부터), `docs/compat/matrix-status.md` 스냅샷 | hosted | |
+| 11 | 문서 사이트 버전 추가(1.0부터), `docs/compatibility-matrix.md` 스냅샷 | hosted | |
 | 12 | **사람**이 Release 초안 검토 → 발행(GA는 `latest` 표시, pre-release는 체크) → Discussions Announcements | 수동 | |
 
 실패 시 어느 단계든 중단, 이미 푸시된 이미지는 태그 `X.Y.Z-failed`로 바꾸고 다음 시도에서 덮어쓴다(다이제스트 고정이라 사용자에게 영향 없음).
@@ -357,7 +364,7 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 
 ### 7.11 `RELEASING.md` 체크리스트
 
-사전: 마일스톤 이슈 0, CHANGELOG `Unreleased` → 버전 절 이동, `docs/upgrade/X.Y.md` 작성, 호환 범위 표 갱신, nightly 7일 녹색, 벤치 최신, 72시간·카오스 아티팩트 존재, 스크린샷 갱신(마이너). 실행: `release/X.Y` 브랜치 → 태그 push → 워크플로 감시 → Release 초안 검토(자산·서명·노트) → 발행 → Announcements → `main` 버전 범프. 사후: 이슈 템플릿 버전 목록 갱신, 지원 종료 마이너 공지. 체크리스트 수행은 Claude Code가 WO로 할 수 있고 태그 push와 발행은 사람이 한다(O-R11).
+사전: 마일스톤 이슈 0, CHANGELOG `Unreleased` → 버전 절 이동, `docs/upgrade/X.Y.md` 작성, 호환 범위 표 갱신, nightly 7일 녹색, 벤치 최신, 72시간·카오스 아티팩트 존재, 스크린샷 갱신(마이너). 실행: `release/X.Y` 브랜치 → 태그 push → 워크플로 감시 → Release 초안 검토(자산·서명·노트) → 발행 → Announcements. 버전 범프 커밋은 없다(`gradle.properties` 기본값은 모든 브랜치에서 `0.0.0-SNAPSHOT`이고 릴리스 빌드가 태그에서 읽은 `-Pversion=X.Y.Z`를 준다). 사후: 이슈 템플릿 버전 목록 갱신, 지원 종료 마이너 공지. 체크리스트 수행은 Claude Code가 WO로 할 수 있고 태그 push와 발행은 사람이 한다(O-R11).
 
 ## 8. 프로젝트 파일 세트 (WO-00 산출)
 
@@ -367,8 +374,8 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 | `NOTICE` | `Argos APM` / `Copyright <year> <저작권자(미결 13)>` / 차용 코드 출처 목록(O-L05, 파일별 원 프로젝트·라이선스) / 셰이딩 포함 라이브러리의 NOTICE는 생성물 `THIRD-PARTY-NOTICES` 참조 |
 | `README.md`(en) · `README.ko.md` | 한 문단 정의, 스크린샷 3장(Gate 1.5부터), 빠른 시작(`docker compose --profile demo up`), 에이전트 붙이기 3줄, 호환성 요약, 상태 배지(pre-release), 문서·커뮤니티·보안·라이선스 링크, "Telemetry: none" |
 | `CONTRIBUTING.md` | 로컬 빌드(`docs/dev-setup.md`), 이슈 선행 원칙, DCO(`git commit -s`), 코드 규약·린트, 테스트 요구(03 문서 공통 DoD 기계 검증 부분 축약 체크리스트), PR 크기, CHANGELOG 작성, 계측 모듈 추가 가이드(패키지 1 = PR 1, README·경계 버전 테스트·fail-safe·witness), 차용 규칙, AI 생성 코드 정책(O-L08), `needs-matrix` 절차, 응답 기대치 7일 |
-| `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1 + 집행 연락처(조직 이메일) |
-| `SECURITY.md` | 16 문서 초안: 지원 버전 표, 비공개 신고 채널, 기한, 권고 발행 위치, 범위·비범위, 릴리스 서명 공개키·지문 |
+| `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1 + 집행 연락처: GitHub로 메인테이너에게 비공개 연락이 1차 경로, `conduct@<project-domain>`은 조직 도메인이 생길 때까지 자리표시(사람 확인) |
+| `SECURITY.md` | 16 문서 초안: 지원 버전 표, 비공개 신고 채널(1차 GitHub Private Vulnerability Reporting, `security@<project-domain>`은 조직 도메인이 생길 때까지 자리표시), 기한, 권고 발행 위치, 범위·비범위, 릴리스 서명 공개키·지문 |
 | `GOVERNANCE.md` | 단일 메인테이너 모델, 추가·제거 기준, ADR, "라이선스 불변", 개발 방식(사람 기획·검수 + AI 구현) 공개, 러너·비밀값 접근 규칙, 승계(소유자 2인) |
 | `ROADMAP.md` | 01 문서 11장 요약 + 마일스톤 링크 |
 | `RELEASING.md` | §7.11 |
@@ -379,7 +386,7 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 | `.github/dependabot.yml` | gradle·npm·github-actions·docker, 주간 그룹, 보안 즉시 |
 | `.github/labeler.yml` | `area/*`, `needs-matrix` |
 | 라벨 체계 | `area/agent|server|ui|deploy|docs`, `kind/bug|feature|compat-report|security`, `good first issue`, `help wanted`, `needs-matrix`, `needs-info`, `breaking-change`, `no-changelog`, `backport/X.Y` |
-| 브랜치 보호 | main·release/*: PR 필수, 승인 1, 필수 검사(§6.2), 선형 이력, 관리자 포함, 서명 커밋 권장(DCO 필수) |
+| 브랜치 보호 | ruleset `argos-protected-branches`(main·release/*, `.github/scripts/branch-protection.sh`): PR 필수, 기본 승인 1 + 코드 오너 리뷰, bypass 없음(관리자 포함), 필수 검사(§6.2, 단계 적용), 선형 이력, 서명 커밋 권장(DCO 필수). 단일 메인테이너 기간에는 `--approvals 0`(코드 오너 리뷰도 꺼짐) |
 | Discussions | Announcements, Q&A, Ideas, Show and tell, 한국어 |
 | `docs/licenses/dev-only.md` | 테스트·샘플 전용 비호환 라이선스 의존성 목록(MySQL Connector/J, MariaDB, ojdbc, Tibero·Altibase·CUBRID 드라이버, H2, k6)과 "배포물 미포함" 근거 |
 | `docs/adr/` | `0000-template.md`, `0001-license-apache-2.0.md`, `0002-identifiers.md`(미결 14 확정 시) 영문 1페이지 |
@@ -393,21 +400,21 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 |---|---|
 | 버전 정책 | SemVer, 0.x 예외, 사전 릴리스 |
 | 에이전트↔서버 | 서버 `X.Y` ↔ 에이전트 `X.(Y-2)`~`X.Y`, 메이저 전환 1마이너 유예, 거부 동작 |
-| 공개 계약 목록(O-R03) | `argos-agent.yml` 키, 서버 설정 키·환경변수(별칭 포함), REST `/api/v1` 스키마(필드 추가만), WebSocket 프레임, 메트릭 이름(OpenMetrics), 웹훅 페이로드(`schema_version`), CLI 인자, 디렉터리 규약, MDC 키, `tracestate` 키 |
+| 공개 계약 목록(O-R03) | `argos-agent.yml` 키, 서버 설정 키·환경변수(별칭 포함), REST `/api/v1` 스키마(필드 추가만), WebSocket 프레임, 메트릭 이름(OpenMetrics), 웹훅 페이로드(`schema_version`), CLI 인자, 디렉터리 규약, MDC 키, `tracestate` 키(`argos`) |
 | 폐기 절차 | CHANGELOG Deprecated + WARN + 문서 → 2마이너 → 메이저 제거. 알 수 없는 키는 WARN |
 | 스키마 | 전진 전용, 지원 마이너 전체에서 현재로, 롤백 직전 마이너 |
-| 지원 범위 | 01 문서 8장 매트릭스 요약 + `docs/compat/matrix-status.md`(nightly 자동) |
+| 지원 범위 | 01 문서 8장 매트릭스 요약 + `docs/compatibility-matrix.md`(생성본, `matrixReport`, nightly `publish` 잡이 갱신 PR) |
 | 검증 | 설정 키 스냅샷 테스트(`config-keys.snapshot`), OpenAPI diff, 메트릭 이름 스냅샷, 웹훅 페이로드 스키마 테스트 — 변경은 PR에서 실패 |
 
 ## 10. 개발 환경(`docs/dev-setup.md`) 개요
 
-1. 요구: JDK 8(Temurin, 에이전트 테스트 실행용)과 JDK 21, Gradle은 wrapper, Node LTS + pnpm(corepack), Docker 24+(Testcontainers·Compose), git. toolchain 자동 다운로드(Foojay 플러그인) 허용.
-2. `git clone` → `./gradlew build`(첫 빌드 목표 30분 이내, 캐시 후 5분) → `pnpm -C ui install && pnpm -C ui dev`.
-3. 로컬 실행: `docker compose -f deploy/compose/compose.yaml --profile demo up`(또는 `./gradlew :server:bootRun` + 로컬 ClickHouse·PostgreSQL 컨테이너 `deploy/compose/compose.dev.yaml`).
-4. 샘플 앱 + 에이전트: `./gradlew :sample-apps:shop-boot3:bootRun -Pagent=true`(agent-dist jar를 `-javaagent`로 붙임).
-5. 테스트: `./gradlew test`, `integrationTest`, 특정 모듈 `:agent:agent-instrumentation:jdbc:test`. `matrixTest`는 로컬에서 조합 지정 `-Pmatrix=boot3:21`.
-6. IDE: IntelliJ 권장(Gradle 임포트, Error Prone 플러그인), VS Code(UI).
-7. 규칙 요약·링크(CONTRIBUTING, 03 문서, CLAUDE.md).
+1. 요구: JDK 21(Gradle 실행·전 모듈 컴파일, 에이전트는 `--release 8`), JDK 8·11·17·25는 toolchain 자동 다운로드(Foojay)로 필요할 때 받음, Gradle은 wrapper, Node 24.x(24.14 이상, 25 미지원) + pnpm(Corepack, `ui/package.json` `packageManager`), Docker 24+·Compose v2.24+(Testcontainers·Compose 설치·E2E 스택), git, Windows는 Git Bash.
+2. `git clone` → `corepack install -g …` → `./gradlew build`(UI 포함 전체 `check`, 첫 빌드 목표 30분 이내, 캐시 후 5분. Java만 빠르게는 `-Pargos.ui.skip=true`) → `pnpm -C ui install --frozen-lockfile && pnpm -C ui build && pnpm -C ui test`. `pnpm -C ui dev`(Vite)는 Argos 서버로의 프록시가 없다(실서버 프록시는 Phase 1 뒤 백로그).
+3. 로컬 실행: `./gradlew :server:jibDockerBuild` → `deploy/compose`에서 `./argos-env-init.sh` → `./argos-compose.sh up` → `./smoke.sh`(Compose 설치, `docs/install/compose.md`). 데모는 데모 이미지 3종 빌드 후 `./argos-env-init.sh --demo && docker compose --profile demo up -d`. 개발용 Compose 파일(`compose.dev.yaml`)은 두지 않는다. UI 작업용으로는 시드된 E2E 스택 `pnpm -C ui e2e:stack:up`.
+4. 샘플 앱 + 에이전트: `./gradlew :agent:agent-dist:agentJar :sample-apps:shop-boot3:sampleAppJar :agent:agent-testing:fakeCollectorJar` 후 FakeCollector를 띄우고 `java -javaagent:<agent jar> -Dargos.… -jar sample-apps/shop-boot3/build/sample-app/shop-boot3.jar`(또는 실서버에 `argos-compose.sh token create`로 만든 토큰).
+5. 테스트: `./gradlew test`, `archTest`, `contractTest`, `integrationTest`(Docker), `securityTest`, 특정 모듈 `:agent:agent-instrumentation:jdbc:test`. `matrixTest`는 로컬에서 조합 지정 `-Pmatrix.combo=<T-MX-ID>` 또는 그룹 `-Pmatrix.group=<group>`(조합 정의 `test/matrix/matrix.yaml`).
+6. IDE: IntelliJ 권장(Gradle 임포트, Gradle JVM 21, Error Prone은 빌드가 설정), VS Code(UI).
+7. 규칙 요약·링크(CONTRIBUTING, 03 문서, CLAUDE.md), 공유 작업 트리 락(`test/lock/argos-lock.sh`).
 
 ## 11. 테스트 포인트 (03 문서 2장·3.1 대응)
 
@@ -423,7 +430,7 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 | CHANGELOG·breaking 라벨 | §6.2 | PR 필수 |
 | 비밀 스캔 0 | gitleaks | PR 필수 |
 | SBOM 생성·동봉·스캔 | §3.3 5, §4, §6.2 | PR 필수 |
-| 재현 빌드 | `verifyReproducible` | 릴리스 게이트 |
+| 재현 빌드 | `test/release/verify-reproducible.sh` + `compareReleaseOutputs`(§3.7) | 릴리스 게이트 |
 | 서명·검증 스크립트 | §7.2·7.3, `deploy/verify-release.sh` | 릴리스 게이트 |
 | 매트릭스 nightly | §6.3 | nightly |
 | 벤치 보고서 | §6.4 | 주간 |
@@ -465,9 +472,9 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 | 1 | GitHub 조직명·저장소명·groupId·도메인(미결 14) | `argos-apm/argos`, `io.github.argos-apm`, 패키지 `io.argos` | WO-00 전(사람) |
 | 2 | 저작권자 표기(미결 13) | NOTICE·SPDX 저작권 줄에 `Argos APM contributors` 또는 회사명 | WO-00 전(사람) |
 | 3 | Maven Central 발행 플러그인 | `com.vanniktech.maven.publish` 우선, JReleaser 대안. Central Portal 네임스페이스 검증 절차 최신 문서 확인 | WO-00 |
-| 4 | Shadow 플러그인 좌표·버전(`com.gradleup.shadow`)과 `minimize()`가 gRPC 리플렉션 로딩 클래스를 제거하지 않도록 하는 exclude 목록 | P-3에서 확정 | Phase 0 |
+| 4 | Shadow 플러그인 좌표·버전(`com.gradleup.shadow`)과 `minimize()`가 gRPC 리플렉션 로딩 클래스를 제거하지 않도록 하는 exclude 목록 | `com.gradleup.shadow` 채택, `minimize` 루트는 ADR-0005 결정 5 | 확정 |
 | 5 | protobuf-javalite 채택(A-1) | P-3 비교 후 | Phase 0 |
-| 6 | 프로퍼티 문자열 relocate 처리 방식(`io.netty.noUnsafe` 등) | 10 문서가 "relocate된 이름으로 설정"을 택하면 `checkRelocatedStrings`는 relocate됨을 단언, 반대면 제외 패턴 단언 | 10 문서 |
+| 6 | 프로퍼티 문자열 relocate 처리 방식(`io.netty.noUnsafe` 등) | relocate된 이름으로 설정(ADR-0008 RELOCATED). `checkRelocatedStrings`는 relocate됨을 단언 | 확정 |
 | 7 | Flyway community 모듈 라이선스 | `flyway-core`·`flyway-database-postgresql` Apache-2.0. 버전 고정 시 재확인 | WO-00 |
 | 8 | ArchUnit의 Advice 바이트코드 수준 검사(람다 `invokedynamic`) 가능 여부 | ArchUnit은 메서드 호출 그래프를 제공. `invokedynamic` 감지는 ASM 기반 커스텀 테스트로 보완 | WO-00 |
 | 9 | DCO 검사 수단 | DCO GitHub App(조직 설치) 우선, 불가 시 액션 | WO-00 |

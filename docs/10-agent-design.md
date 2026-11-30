@@ -105,12 +105,19 @@ public interface Tracer {
   void setHttp(TraceContext ctx, String method, String path, String remoteIp, String userId);
   void setStatus(TraceContext ctx, int status);
   void recordSqlStat(long sqlId, int dbId, long elapsedNanos, boolean error, long rows);    // 전수 통계(D-12)
+  void recordSqlFetch(TraceContext ctx, long sqlId, long dbId, long fetchNanos, long rows); // ResultSet 1개의 fetch 행·시간을 전수 통계 키에 합산(C-229 (3))
   void recordExtStat(long hostId, long elapsedNanos, int failureKind);                       // 0 ok,1 timeout,2 connect_fail,3 http5xx,4 other
+  void connectionWait(TraceContext ctx, boolean waiting);            // 최외곽 getConnection enter true / exit false → 액티브 IN_DBC_WAIT(C-229 (3))
   long dict(int kind, String text);                                   // xxh3_64 + 사전 캐시 등록(미등록이면 전송 예약)
   int  dbId(String jdbcUrl);                                          // DbIdentity 캐시
-  String traceparent(TraceContext ctx, long childSpanId);            // 전파 헤더 생성
-  String tracestate(TraceContext ctx, String incoming);              // Argos 엔트리 추가/보존
-  boolean shouldPropagate(String host);                              // exclude-hosts
+  TraceContext begin(int kind, String entryName, long startNanos, String traceparent, String tracestate); // 수신 W3C 컨텍스트 채택(8장)
+  String[] outgoingHeaders(TraceContext ctx, String host, String existingTraceparent, String existingTracestate); // [traceparent, tracestate] 또는 null(컨텍스트 없음·exclude-hosts). 6.5·8장
+  long hostId(String scheme, String host, int port);                 // HOST 사전 id, 텍스트 scheme://host:port(C-142)
+  int  httpStart(TraceContext ctx, long hostId, String method, String hostPort, String rawPath, String preservedTraceparent, long startNanos); // HTTP step 시작, seq 또는 -1
+  void httpEnd(TraceContext ctx, int seq, long hostId, int status, Throwable error, long startNanos, long endNanos); // 실패 분류(6.5) + ext 합계 + recordExtStat
+  String traceparent(TraceContext ctx, long childSpanId);            // WO-02 호환용. 새 코드는 outgoingHeaders
+  String tracestate(TraceContext ctx, String incoming);              // WO-02 호환용. 새 코드는 outgoingHeaders
+  boolean shouldPropagate(String host);                              // WO-02 호환용(exclude-hosts). 새 코드는 outgoingHeaders
   long newSpanId();
   void moduleError(int moduleId, Throwable t);                        // 카운터 → 임계 초과 시 비활성
   void countIgnored(String reason);                                   // 제외 요청 카운터(D-19)
@@ -163,6 +170,10 @@ public final class ModuleHealth {
 ```
 
 `CaptureConfig`(bootstrap, 불변 스냅샷): `queryStringMode`, `headerWhitelist`, `remoteIpMode`, `trustedProxies`, `userIdMode`, `userIdSource`, `sqlParamMode`, `sqlParamWhitelistColumns`, `errorMessageMax`, `stackDepth`. 동적 설정 적용 시 새 객체로 교체(volatile).
+
+`FetchState`(bootstrap, `ResultSet` store 값, 숫자만): `seq`·`txId`(SQL step), `sqlId`·`dbId`(그 실행의 전수 통계 키, `recordSqlFetch`에 넘긴다, C-229 (3)), `rows`, `firstNextNanos`.
+
+HTTP 클라이언트 모듈은 `outgoingHeaders`·`hostId`·`httpStart`·`httpEnd`만 쓴다. W3C 파서, `propagation.*` 호스트 글롭, HOST 텍스트, 실패 분류기가 core 한 곳에 있어 모든 클라이언트가 같은 방식으로 기록·전파한다(B-2, C-223).
 
 ## 4. 패키징·기동
 
@@ -228,7 +239,7 @@ argos-agent.jar
 
 1. `nameStartsWith("io.argos.")` (shaded 포함), `isSynthetic()`, `AgentClassLoader`가 로드한 클래스 전부(`isLoadedBy`).
 2. 생성 클래스: `$$Lambda`, `$Proxy`, `$$SpringCGLIB$$`, `$$EnhancerBy`, `$HibernateProxy$`, `ByteBuddy$`, `$$FastClassBy`, `_$$_jvst`.
-3. `java.*`, `javax.*`(단 `javax.servlet.*`·`javax.sql.*`는 허용), `jdk.*`, `sun.*`, `com.sun.*`, `jakarta.*`(단 `jakarta.servlet.*` 허용) → **단, JDK 허용목록 명시 클래스는 ignore에서 제외**: `java.net.HttpURLConnection` 하위(`sun.net.www.protocol.http.HttpURLConnection`, `sun.net.www.protocol.https.*`), `java.util.concurrent.ThreadPoolExecutor`, `ScheduledThreadPoolExecutor`, `ForkJoinPool`, `ForkJoinTask`, `FutureTask`, `CompletableFuture` 및 내부 클래스(`$AsyncSupply`, `$AsyncRun`, `$Uni*`), `java.util.concurrent.ThreadPerTaskExecutor`, `jdk.internal.net.http.HttpClientImpl`.
+3. `java.*`, `javax.*`(단 `javax.servlet.*`·`javax.sql.*`는 허용), `jdk.*`, `sun.*`, `com.sun.*`, `jakarta.*`(단 `jakarta.servlet.*` 허용) → **단, JDK 허용목록 명시 클래스는 ignore에서 제외**: `java.net.HttpURLConnection` 하위(`sun.net.www.protocol.http.HttpURLConnection`, `sun.net.www.protocol.https.*`), `java.util.concurrent.ThreadPoolExecutor`, `ScheduledThreadPoolExecutor`, `ForkJoinPool`, `ForkJoinTask`(어댑터 `$Adapted*`·`$RunnableExecuteAction` 포함), `FutureTask`, `AbstractExecutorService`, `ScheduledThreadPoolExecutor$ScheduledFutureTask`, `CompletableFuture` 및 내부 클래스(`$AsyncSupply`, `$AsyncRun`, `$Uni*`), `java.util.concurrent.ThreadPerTaskExecutor`(`$TaskRunner`·`$ThreadBoundFuture` 포함, 6.6, C-232 (1)), `jdk.internal.net.http.HttpClientImpl`, `jdk.internal.net.http.MultiExchange`(`sendAsync` 완료 지점, 6.5, C-223). 목록의 원본은 `IgnoreMatchers.JDK_ALLOWLIST`·`JDK_ALLOWLIST_PREFIXES`.
 4. 다른 에이전트·툴: `org.jacoco.*`, `io.opentelemetry.javaagent.*`, `net.bytebuddy.*`(앱 것), `org.groovy.*`, `org.codehaus.groovy.*`, `kotlin.reflect.jvm.internal.*`.
 5. 로깅 프레임워크 내부(logging 모듈 대상 클래스 제외): `ch.qos.logback.*`, `org.apache.logging.log4j.*`, `org.slf4j.*`.
 
@@ -288,6 +299,8 @@ public interface TypeInstrumentation {
 
 helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다루는 클래스다. `HelperInjector`가 CL별 1회 `defineClass`하며, helper는 `bootstrap.*`만 참조한다. helper 안에서 `Tracer`를 호출해 core로 넘긴다. helper에 상태를 두지 않는다(정적 필드 금지, CL마다 사본이 생긴다).
 
+Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstrap 타입, 같은 모듈의 helper만 쓴다(archTest ADV-04b, C-223 (8)). 라이브러리 타입(`HttpRequest`, `Interceptor.Chain` 등)이 Advice 시그니처에 있으면 에이전트 jar의 TypePool이 그 타입을 보지 못해 변환이 `NoSuchTypeException`으로 실패하고, witness 클래스가 없는 앱에서는 링크도 깨진다. 그래서 Advice는 앱 값을 `Object`로 받아 helper에 넘기고 helper가 캐스트한다(WO-14 통합 발견: apache4·apache5·okhttp).
+
 ## 6. 계측 모듈 사양
 
 공통: 모든 Advice 첫 줄 `Argos.skip(MODULE_ID)`. 시간은 `System.nanoTime()`. 예외는 억제 후 `Tracer.moduleError()`.
@@ -346,28 +359,30 @@ helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다�
 
 ### 6.5 httpclient-* (F-A05, F-A06, F-A32, F-A33)
 
-공통 helper 흐름: `host = URL 호스트`; `shouldPropagate(host)`면 `traceparent`(기존 헤더 있으면 **보존**, F-A32)·`tracestate`(Argos 엔트리는 `propagation.argos-state.hosts` 매칭 시만) 주입; `seq = stepStart(HTTP, dict(HOST, host), 0)`; exit에서 상태·실패 분류(`SocketTimeoutException`·`HttpTimeoutException`→TIMEOUT, `ConnectException`·`UnknownHostException`·`NoRouteToHost`→CONNECT_FAIL, status≥500→HTTP5XX, 그 외 예외→OTHER) → `stepEnd` + `stepDetail("METHOD host/path")`(쿼리 제거) + `recordExtStat`.
+공통 helper 흐름(3장 WO-14 API): `headers = outgoingHeaders(ctx, host, 앱의 traceparent, 앱의 tracestate)`가 null이 아니면(컨텍스트 있음, `propagation.exclude-hosts` 밖) `traceparent`(앱 값이 있으면 **보존**, F-A32)·`tracestate`(Argos 엔트리는 `propagation.argos-state.hosts` 매칭 시만) 주입; `hostId = hostId(scheme, host, port)`(HOST 사전 `scheme://host:port`, C-142); `seq = httpStart(ctx, hostId, method, hostPort, rawPath, 보존한 traceparent, now)` — step 이름·target = hostId, detail = `METHOD host[:port]/path`(쿼리·`;` 경로 매개변수 제거, 보존한 앱 `traceparent`를 뒤에 붙임); 종료 시 `httpEnd(ctx, seq, hostId, status, error, …)`가 실패 분류·`stepEnd`·트랜잭션 `ext_count`·`ext_time_ms`·`recordExtStat`을 한 번에 한다. 따라간 리다이렉트·재시도는 최종 상태의 step 1개.
+
+실패 분류는 core `HttpFailures` 한 곳에서 원인 기준으로 한다(C-223 (3)): 원인 사슬 앞 8개 링크(각 링크는 상위 클래스까지)에서 처음 맞는 것이 결정한다. 연결·응답을 가리지 않고 시간 초과는 TIMEOUT(`SocketTimeoutException`, `java.net.http.HttpTimeoutException`(`HttpConnectTimeoutException` 포함), Netty `io.netty.handler.timeout.TimeoutException`(`ReadTimeoutException`), Netty `ConnectTimeoutException`(`ConnectException` 하위지만 먼저 검사), `java.util.concurrent.TimeoutException`), 거부·도달 불가는 CONNECT_FAIL(그 밖의 `ConnectException`, `UnknownHostException`, `NoRouteToHostException`), 그 외 예외는 OTHER, 예외 없이 status ≥ 500이면 HTTP_5XX. 클래스 이름으로만 비교해 앱·JDK 모듈 클래스를 로드하지 않는다. 외부 호출 통계 키는 host이고 경로 패턴은 저장하지 않는다(C-223 (5), C-178 (3)).
 
 | 모듈 | 대상 | 비고 |
 |---|---|---|
 | jdk | `safeHasSuperType(named("java.net.HttpURLConnection"))`(실제 `sun.net.www.protocol.http(s).HttpURLConnection`)의 `connect()`, `getOutputStream()`, `getInputStream()`, `getResponseCode()`, `getErrorStream()`. `ContextStore<HttpURLConnection, HttpUrlState>` 상태 머신(미시작→헤더 주입+step 시작(최초 호출 시 `connected`가 false일 때 `setRequestProperty`)→응답 수신(`getResponseCode` 또는 `getInputStream` 성공/예외)→종료 1회) | JDK 클래스: read edge, 이미 로드됐을 수 있어 폴백 맵. `CallDepth(HTTP_CLIENT)` |
-| apache4 | `org.apache.http.impl.client.CloseableHttpClient.doExecute(HttpHost, HttpRequest, HttpContext)` | 단일 관문. `HttpRequest.setHeader`. 4.5.x |
-| apache5 | `org.apache.hc.client5.http.impl.classic.CloseableHttpClient.doExecute(HttpHost, ClassicHttpRequest, HttpContext)` | 동기만. async는 1.x |
-| okhttp | `okhttp3.OkHttpClient$Builder.build()` enter → `builder.interceptors().add(0, new ArgosOkHttpInterceptor())`(helper, `okhttp3.Interceptor` 구현). 인터셉터 안에서 헤더 주입·step·분류. 이미 추가됐으면 중복 방지 | OkHttp 3.x·4.x. `enqueue`는 콜백 스레드가 다르므로 인터셉터 실행 스레드의 컨텍스트는 호출 스레드가 아닐 수 있다 → 인터셉터 생성 시점이 아니라 `Call` 생성 시(`RealCall.<init>` exit)에 `ContextStore<Call, TraceContext>`로 컨텍스트를 붙이고 인터셉터는 `chain.call()`에서 꺼낸다 |
-| jdk11 | `jdk.internal.net.http.HttpClientImpl.send(HttpRequest, BodyHandler)`·`sendAsync(HttpRequest, BodyHandler, PushPromiseHandler)` enter: `@Argument(0, readOnly=false)`(allowlist)로 `HttpRequest`를 헤더 추가 래퍼(`ArgosHttpRequestWrapper extends HttpRequest`, 원본 위임 + headers 합성)로 교체. 응답은 `send` exit / `sendAsync`는 반환 `CompletableFuture`에 `whenComplete`를 걸지 않고(반환값 변경 금지) `ContextStore<HttpRequest, seq>`를 두고 `jdk.internal.net.http.MultiExchange.responseAsync…` 완료 지점 계측(착수 시 확인) | `java.net.http` 모듈 read edge. 유일한 인자 교체 예외 |
-| reactornetty | 범위는 F-A33: Servlet MVC 안의 WebClient. (1) `reactor.netty.http.client.HttpClientConnect$MonoHttpConnect.subscribe(CoreSubscriber)` enter: `ctx = tracer.current()`(호출 스레드 = `block()/toFuture()/subscribe()` 호출자) → 이 subscribe가 만드는 `HttpClientHandler`에 `ContextStore<HttpClientHandler, TraceContext>`로 붙인다(생성 지점 `HttpClientHandler.<init>` exit에서 ThreadLocal 읽기 — subscribe와 같은 스레드). (2) `HttpClientHandler.requestWithBody(HttpClientOperations)` enter(이벤트 루프): store에서 ctx → `ops.requestHeaders().set(...)` 주입, `seq = stepStart`(ctx에 `activate` 없이 직접 ctx 전달). (3) `HttpClientConnect$HttpObserver.onStateChange(Connection, State)`: `RESPONSE_RECEIVED`→status, `onUncaughtException`→분류 → `stepEnd`. WebFlux 서버 앱은 서블릿 트랜잭션이 없어 ctx=null → 아무것도 하지 않는다(메트릭만) | reactor-netty 1.0~1.2 내부 클래스. witness로 메서드 존재 확인, 없으면 모듈 비활성 + WARN. 착수 시 소스 확인 필수 |
+| apache4 | `org.apache.http.impl.client.CloseableHttpClient.doExecute(HttpHost, HttpRequest, HttpContext)`(구현 `InternalHttpClient`·`MinimalHttpClient`·`AbstractHttpClient` 계열에 이름으로) | 단일 관문. `HttpRequest.setHeader`. 위임 클라이언트 중첩은 `CallDepth`로 1회. 4.5.x |
+| apache5 | `org.apache.hc.client5.http.impl.classic.CloseableHttpClient.doExecute(HttpHost, ClassicHttpRequest, HttpContext)`(`InternalHttpClient`·`MinimalHttpClient`) | 동기만. async는 1.x. 대상 호스트가 없으면 요청 URI에서 |
+| okhttp | (1) `okhttp3.OkHttpClient$Builder` 생성자 exit와 `build()` enter → 인터셉터 목록 0번에 `OkHttpInterceptorHelper`(helper, `okhttp3.Interceptor` 구현)를 정확히 1개 둔다(`new OkHttpClient()`는 `build()` 없이 `new Builder()`로 만들므로 생성자도 필요, `newBuilder()` 복사 중복 제거). (2) `RealCall.<init>` exit(3.x `okhttp3.RealCall`, 4.x `okhttp3.internal.connection.RealCall`): 생성 스레드의 컨텍스트를 `ContextStore<Call, TraceContext>`로 붙이고, 인터셉터는 `chain.call()`에서 꺼낸다(꺼내면 제거). 인터셉터가 헤더 주입(`Request.newBuilder().header`)·step·분류를 한다 | OkHttp 3.10~4.12(`Chain.call()`은 3.10+). `enqueue`는 디스패처 스레드에서도 호출 트랜잭션에 기록(U-11 확인). 재시도·리다이렉트 전 1회라 최종 상태. `callTimeout`은 취소된 호출 + `Call.timeout()` 설정 + 경과 ≥ timeout − min(20ms, timeout/2)이면 TIMEOUT, 앱 예외는 불변(C-224 (1)·C-229 (2)) |
+| jdk11 | `jdk.internal.net.http.HttpClientImpl.send(HttpRequest, BodyHandler)`·`sendAsync(HttpRequest, BodyHandler)`·`sendAsync(HttpRequest, BodyHandler, PushPromiseHandler)` enter(스레드 최외곽, `CallDepth.HTTP_CLIENT`): `@Argument(0, readOnly=false)`(allowlist)로 `HttpRequest`를 헤더 추가 래퍼(`Jdk11RequestHelper extends HttpRequest`, 원본 위임 + `headers()` 합성)로 교체. 래퍼가 step 상태(ctx·seq·hostId·시작)를 인스턴스 필드로 들고 있어 ContextStore를 쓰지 않는다. `send`는 exit에서 종료. `sendAsync`는 반환 `CompletableFuture`를 건드리지 않고(반환값 변경 금지) `jdk.internal.net.http.MultiExchange.responseAsync(Executor)` exit(`MultiExchangeAdvice`)에서 내부 future를 래퍼에 넘기고, 래퍼가 그 future에 `whenComplete`를 두 번(MultiExchange 쪽과 `sendAsync` exit) 등록해 먼저 실행되는 쪽에서 step을 1회 닫는다. 앱이 `join()`한 시점에는 step이 닫혀 있다(U-10 확인, C-230 (2)) | `java.net.http`는 플랫폼 CL: helper를 플랫폼 CL에 주입하고 `java.net.http`에 helper·bootstrap 모듈 read edge. 유일한 인자 교체 예외. 컴파일은 ADR-0003(C-223 (4)): JDK 8에서는 witness 실패로 모듈 비활성 |
+| reactornetty | 범위는 F-A33: Servlet MVC 안의 WebClient. (1) `HttpClientConnect$HttpClientHandler.<init>` exit: `MonoHttpConnect.subscribe`가 구독 스레드(= `block()/toFuture()/subscribe()` 호출자)에서 handler를 만들므로 그 스레드의 ctx와 시작 시각을 `ContextStore<HttpClientHandler, …>`로 붙인다. (2) `HttpClientHandler.requestWithBody(HttpClientOperations)` **exit**(이벤트 루프): `HttpClientRequest.requestHeaders().set(...)`로 전파 헤더 주입(entry에서는 이 메서드가 기본 헤더를 `HttpHeaders.set(HttpHeaders)`로 통째로 덮어 사라진다), 첫 요청에서 step 시작(ctx에 `activate` 없이 직접 전달), 리다이렉트 요청은 자기 호스트 기준으로 헤더 재주입. (3) `HttpClientConnect$HttpObserver.onStateChange(Connection, State)` entry, `RESPONSE_RECEIVED` → 최종 status로 `httpEnd`. (4) `HttpClientHandler.test(Throwable)` exit가 false(오류가 앱에 전달됨) → 그 오류로 `httpEnd`(요청을 못 쓴 연결 거부·연결 타임아웃이면 step을 먼저 연다). true(따라간 리다이렉트, 재사용 연결 재시도 1회)면 step 유지. `onUncaughtException`은 연결 실패를 보지 못해 쓰지 않는다. WebFlux 서버 앱·Reactor 스케줄러 스레드 구독은 ctx=null → 아무것도 하지 않는다(메트릭만) | reactor-netty 1.0~1.3 내부 클래스(검증 1.2.18·1.3.8, U-9). witness가 클래스 파일을 읽어(로드 없음) 바인딩 메서드·필드 존재를 확인, 없으면 그 CL은 모듈 비활성 + WARN 1회. 알려진 제약(C-223 (6)): 앱이 `ClientRequest`에 넣은 `traceparent`·`tracestate`는 Spring이 에이전트 뒤에 적용해 앱 값이 그대로 나가고(`argos` 엔트리 없음 → 피호출 `caller_app_id` 없음), 응답 전에 취소된 요청(`Mono.timeout` 등)은 step이 닫히지 않는다. 헤더 커밋 지점 계측은 Phase 1 범위 밖 |
 | 공통 테스트 | 클라이언트 6종 각각 step 1개·헤더 주입·기존 traceparent 보존·exclude-hosts 미주입·실패 분류 4종·`recordExtStat` 호출; shop-boot3→shop-boot3 trace 결합 |
 
 ### 6.6 executor (F-A07, DSN-02-05)
 
 | 항목 | 내용 |
 |---|---|
-| 제출 측 대상(허용목록) | `java.util.concurrent.ThreadPoolExecutor`(`execute`), `ScheduledThreadPoolExecutor`(`schedule*`, `execute`), `ForkJoinPool`(`execute/submit/invoke`), `ForkJoinTask.fork()`, `ThreadPerTaskExecutor`(`execute/submit`, JDK 21+), `java.util.concurrent.AbstractExecutorService.submit(Runnable|Callable)`(위 클래스들에 한해), Spring `org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor`·`SimpleAsyncTaskExecutor`(`execute/submit/submitListenable`), Tomcat `org.apache.tomcat.util.threads.ThreadPoolExecutor.execute` |
-| 제출 동작 | `ctx = tracer.current()`; ctx≠null이고 task가 `ArgosThread` 소유가 아니면 `ContextStore<Runnable|Callable|ForkJoinTask, TraceContext>.put(task, ctx)`. **래핑 없음.** Netty `EventExecutor`, Reactor `Scheduler`, 에이전트 스레드는 ignore 목록·`Argos.skip()`으로 제외 |
-| 실행 측 대상 | `safeImplements(named("java.lang.Runnable")).and(not(isInterface()))`.`run()`, `safeImplements(named("java.util.concurrent.Callable"))`.`call()`, `java.util.concurrent.ForkJoinTask.exec()`, `java.util.concurrent.FutureTask.run()`. ignore 목록이 JDK 내부·프레임워크 내부 Runnable을 걸러 변환 수를 제한한다(베이스라인으로 감시) |
-| 실행 동작 | enter: `ctx = store.remove(this)`; ctx≠null → `scope = activate(ctx)`; `stepStart(ASYNC, dict(CLASS, 클래스명), 0)`는 `async.step=true`(기본 false — 비용)일 때만. exit: `scope.close()`. CPU·alloc은 스레드가 바뀌었으므로 결측(D-23) |
-| CompletableFuture | `supplyAsync/runAsync/thenApplyAsync/thenAcceptAsync/thenRunAsync/thenComposeAsync/whenCompleteAsync/handleAsync` enter: 사용자 함수 객체(`$$Lambda`, 필드 주입 불가 → 약참조 맵)에 ctx 저장; `CompletableFuture$AsyncSupply/AsyncRun/Uni*.<init>` exit: 내부 `fn`에서 ctx를 꺼내 `this`로 이전; 각 `run()/tryFire()` enter/exit에서 복원·해제. 1.0 범위: `*Async` 계열. 동기 `thenApply`는 호출 스레드라 전파 불필요 |
-| 필드 주입 | 아직 로드되지 않은 앱 Runnable 구현체: `argos$ctx` 필드 + 접근자 인터페이스 주입. JDK 타입(`FutureTask` 등)·이미 로드된 타입: `WeakConcurrentMap`(weak-lock-free, 셰이딩) 폴백 |
+| 제출 측 대상(허용목록) | `java.util.concurrent.ThreadPoolExecutor`(`execute`; `submit`·`invokeAll`·`CompletableFuture.*Async(.., pool)`은 `execute`를 거친다), `ForkJoinPool`(`execute/submit/invoke`의 `ForkJoinTask`), `ForkJoinTask.fork()`, Spring `SimpleAsyncTaskExecutor`(`execute`), Tomcat `org.apache.tomcat.util.threads.ThreadPoolExecutor.execute`. Spring `ThreadPoolTaskExecutor`는 자기가 만든 JDK `ThreadPoolExecutor`에 위임하므로 별도 제출 Advice가 없다. **생성자 exit에서 붙이는 대상**(C-232 (1)(c)): `ScheduledThreadPoolExecutor$ScheduledFutureTask`(`schedule*`·`execute`·`submit`), `ForkJoinTask$Adapted*`·`$RunnableExecuteAction`(`ForkJoinPool`에 `Runnable`/`Callable`, `ForkJoinTask.adapt`), `ThreadPerTaskExecutor$TaskRunner`·`$ThreadBoundFuture`(JDK 21+) |
+| 제출 동작 | `ctx = tracer.current()`; ctx≠null이고 task가 `ArgosThread` 소유가 아니면 작업 저장소 하나(`ContextStore.of(Runnable, TraceContext)`, 키는 `Runnable`·`Callable`·`ForkJoinTask`)에 `put(task, ctx)`. **래핑 없음.** 작업(함수) 클래스가 `java.lang.`·`jdk.`·`sun.`·`io.netty.`·`reactor.`·`io.argos.agent.`(에이전트 자신. 샘플 앱 `io.argos.sample.`은 앱이므로 전파 대상, C-232 (1)(e))·컨테이너(`org.apache.tomcat.`·`org.apache.coyote.`·`org.apache.catalina.`)면 붙이지 않는다. Netty `EventExecutor`, Reactor `Scheduler`, 그 밖의 `Executor`는 허용목록 밖이라 변환하지 않는다 |
+| 실행 측 대상 | `FutureTask.run()`, `ForkJoinTask.doExec()`(모든 fork/join 작업, JDK 8~25), `CompletableFuture$AsyncSupply/AsyncRun.run()`, `CompletableFuture$Uni*.tryFire(int)`의 `ASYNC`(1) 모드만, `ThreadPerTaskExecutor$TaskRunner/ThreadBoundFuture.run()`, 앱 `Runnable`/`Callable` 구현 클래스(인터페이스 제외)의 `run()`/`call()`, 람다 작업용으로 JDK·Tomcat `ThreadPoolExecutor`와 Spring `ThreadPoolTaskExecutor`·`ThreadPoolTaskScheduler`의 풀(Spring 6.1+는 `super` 없이 오버라이드) `beforeExecute`/`afterExecute` 훅(숨은 클래스인 람다는 계측할 수 없다)(C-232 (1)(b)). 바깥 실행 지점이 먼저 컨텍스트를 꺼내면 안쪽 지점은 빈 저장소를 보므로 작업은 1회만 활성화되고, `super`를 부르는 훅 오버라이드의 중첩은 `CallDepth.EXECUTOR` 깊이로 무시한다. ignore 목록이 JDK 내부·프레임워크 내부 Runnable을 걸러 변환 수를 제한한다(베이스라인으로 감시) |
+| 실행 동작 | enter: `ctx = store.remove(this)`; ctx≠null이고 종료되지 않았으면 `scope = activate(ctx)`; `stepStart(ASYNC, dict(CLASS, 클래스명), 0)`는 `async.step=true`(기본 false — 비용)일 때만. exit: `scope.close()`. CPU·alloc은 스레드가 바뀌었으므로 결측(D-23) |
+| CompletableFuture | `supplyAsync/runAsync/completeAsync`: `$AsyncSupply/$AsyncRun.<init>` exit에서 스테이지에 붙인다(허용목록 밖 실행기에서도 동작). `thenApplyAsync/thenAcceptAsync/thenRunAsync/thenComposeAsync/whenCompleteAsync/handleAsync` enter는 사용자 함수 객체 대신 스레드 1회용 표지(`CallDepth.EXECUTOR` 값 슬롯)를 세우고, 그 호출이 만드는 첫 `Uni*` 스테이지(`<init>` exit)가 ctx를 가져간다. 공유 비캡처 람다에 붙이면 두 트랜잭션이 섞이므로 함수 객체에는 붙이지 않는다(C-232 (1)(a)). 복원은 `run()`·`tryFire(ASYNC)`. 1.0 범위: 단일 소스 `*Async` 계열(`thenCombineAsync` 등 두 소스는 범위 밖). 동기 `thenApply`는 호출 스레드라 표지를 세우지 않는다 |
+| 필드 주입 | 아직 로드되지 않은 앱 작업 클래스: `argos$ctx` 필드 + 접근자 인터페이스 주입. 제외(C-232 (1)(d)): `Serializable`·record·enum·인터페이스·named module 클래스, 플랫폼/bootstrap 로더 클래스, `java.`·`jdk.`·`sun.`·`com.sun.`·`io.argos.` 접두. 제외 대상·JDK 타입(`FutureTask` 등)·이미 로드된 타입·람다는 `WeakContextStore`(약참조 identity 맵) 폴백 |
 | 테스트 | 허용목록 밖 Executor 미변환(베이스라인), `remove()`·`ScheduledFuture.cancel()` 보존, 풀 스레드 재사용 시 오염 0, `commonPool` 병렬 스트림, `ThreadPerTaskExecutor`, 1만 작업 후 폴백 맵 GC 후 0 |
 
 ### 6.7 servletasync (F-A07, F-A34)
@@ -384,7 +399,7 @@ helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다�
 
 | 대상 | 트랜잭션 |
 |---|---|
-| Spring `org.springframework.scheduling.support.ScheduledMethodRunnable.run()` | `begin(BATCH, "BATCH " + target.getClass().getName() + "#" + method.getName())`, exit에서 `end`. 서비스 이름 fix |
+| Spring `org.springframework.scheduling.support.ScheduledMethodRunnable.run()` | `begin(BATCH, "BATCH " + <사용자 클래스> + "#" + method.getName())`, exit에서 `end`. 서비스 이름 fix. 사용자 클래스는 프록시를 걷어 낸 이름이다: CGLIB 하위 클래스(`$$SpringCGLIB$$0`, `$$EnhancerBySpringCGLIB$$…`)는 `$$` 앞에서 자르고, JDK 프록시는 메서드의 선언 클래스로 바꾼다(프록시가 서비스 이름을 늘리지 않게, C-237 (7)) |
 | Quartz `safeImplements(named("org.quartz.Job"))`.`execute(JobExecutionContext)` | `"BATCH " + jobDetail.getKey()`(group.name) |
 | Spring Batch `org.springframework.batch.core.step.AbstractStep.execute(StepExecution)` | `"BATCH " + jobName + "." + stepName`. 청크 반복으로 step 상한(1,000) 초과 시 `StepBuffer`가 **요약 모드**로 전환: name_id별 (count, sum) 집계 step 1개씩만 유지 |
 | 설정 루트(`instrumentation.custom-methods[].as-transaction: true`, C) | `"BATCH <class#method>"` |
@@ -396,8 +411,10 @@ helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다�
 | 프레임워크 | 대상 | 방식 |
 |---|---|---|
 | Logback | `ch.qos.logback.classic.spi.LoggingEvent.getMDCPropertyMap()` exit | `@Return(readOnly=false)`(allowlist): 반환 맵에 `argos.trace_id`(32 hex)·`argos.tx_id`(16 hex)가 없으면 두 키를 추가한 새 `Map`(원본 + 2)으로 교체. 컨텍스트 없으면 그대로. `LoggingEvent.getMdc()`(구버전) 동일 |
-| Log4j2 | `org.apache.logging.log4j.core.impl.ThreadContextDataInjector$ForDefaultThreadContextMap.injectContextData(List, StringMap)` 및 `ForGarbageFreeThreadContextMap`·`ForCopyOnWriteThreadContextMap` 동명 메서드 exit | 인자 `StringMap`은 가변: `putValue("argos.trace_id", …)`. 반환값 변경 없음 |
+| Logback(AsyncAppender) | `ch.qos.logback.classic.spi.LoggingEvent.prepareForDeferredProcessing()` entry | 읽기 전용(C-237 (3)): `AsyncAppender`는 로깅 스레드에서 이벤트 맵을 스냅숏하고 컨텍스트 없는 워커 스레드에서 포맷하므로, entry에서 로깅 스레드의 컨텍스트를 이벤트에 붙인다(`ContextStore`, 약한 키, 상한). 워커의 `getMDCPropertyMap()`이 거기서 찾는다 |
+| Log4j2 | `org.apache.logging.log4j.core.impl.ThreadContextDataInjector$ForDefaultThreadContextMap.injectContextData(List, StringMap)` 및 `ForGarbageFreeThreadContextMap`·`ForCopyOnWriteThreadContextMap` 동명 메서드 exit | 반환된 `StringMap`이 가변일 때만 `putValue("argos.trace_id", …)`. frozen 맵은 바꾸지 않는다. 기본 컨텍스트 맵(2.17 CopyOnWrite, 2.25 Default, 웹앱 모드 Default)은 frozen 맵을 돌려주므로 키가 들어가지 않고, garbage-free 맵(`log4j2.garbagefree.threadContextMap=true`)에서만 키가 찍힌다(U-13). 반환값을 복사본으로 바꾸는 exit advice(`@Return` 쓰기)는 앱 반환값 변경이라 승인하지 않는다. 1.0에서 T-AG-065 Log4j2는 garbage-free 맵으로 충족하고, 기본 맵에서 상관 키가 없음과 설정 방법은 `docs/agent-config.md`에 적는다. `ContextDataProvider` 등록 방식은 1.x에 별도 ADR(C-237 (1)) |
 | Log4j 1.x / reload4j | `org.apache.log4j.spi.LoggingEvent.<init>(…)` exit | `getMDCCopy()` 호출 후 `@FieldValue("mdcCopy", readOnly=false)`(allowlist)에 두 키를 추가한 `Hashtable` 설정 |
+| user_id `mdc:<key>` | 이벤트 생성 시점에 읽기만(Logback은 생성자 exit에서 helper의 `org.slf4j.MDC.get`, Log4j2는 주입된 context data(frozen이어도), Log4j1은 `mdcCopy`) | 앱 MDC를 바꾸지 않고 로그를 쓰지 않는다. 트랜잭션의 첫 유효 값 우선, 끝날 때까지 없으면 user_id 없음 + `argos_agent_user_id_skipped_total{reason="mdc_absent"}`(C-237 (4), C-125 (3)) |
 | 공통 | 앱이 `MDC.clear()`를 해도 영향 없음(이벤트 생성 시점 주입). 가상·비동기 스레드도 활성 컨텍스트 기준. `CallDepth(LOGGING)`로 재진입 방지. 키 이름은 공개 계약 |
 | 테스트 | 3 프레임워크 × 패턴 `%X{argos.trace_id}` 출력 단언, `MDC.clear()` 후에도 출력, 비동기 스레드 로그, 컨텍스트 없을 때 키 없음 |
 
@@ -443,8 +460,8 @@ helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다�
 | 서블릿 비동기 | 6.7 |
 | Executor·CompletableFuture | 6.6. 필드 주입 → 폴백 약참조 맵 |
 | 가상 스레드(F-A30) | `VirtualThreads.isVirtual(Thread)`: 기동 시 `MethodHandles.lookup().findVirtual(Thread.class, "isVirtual", …)` 1회 조회·캐시(JDK 8 타겟). 가상이면 `cpuStartNanos=allocStartBytes=-1`(결측, D-23). `ActiveRegistry`·`SlowStackWatcher`는 스레드가 아니라 `TraceContext`를 키로 하고 `WeakReference<Thread>`만 보관. 스레드 이름은 `ThreadNames.normalize()`: 끝의 `-\d+`·UUID·16진 8자 이상 제거(`tomcat-handler-1234` → `tomcat-handler-`), 사전 상한 1,000 초과는 `_other_`. `Thread.startVirtualThread`·`Thread.ofVirtual()` 직접 생성은 전파하지 않는다(문서화) |
-| 분산(F-A06, F-A32) | 들어오는 `traceparent`가 유효하면 `traceId`를 채택하고 `parentSpanId`=수신 span, 새 `spanId`. 없으면 `TraceIds.newTraceId()`(상위 4B Unix 초 + 12B 랜덤). 나가는 요청: 이미 `traceparent`가 있으면 **보존**하고 그 값을 step detail에 기록; 없으면 `00-<traceId>-<childSpanId>-01`. `tracestate`: 들어온 값 보존 + `argos=<app_id>:<instance_id>:<service_id>` 엔트리는 `propagation.argos-state.hosts` 매칭 호스트에만(기본 비어 있음 = 미주입). `propagation.exclude-hosts` 글롭에 맞으면 둘 다 미주입. 호출자 식별은 서버가 `tracestate`에서 읽는다(12 문서) |
-| WebClient | 6.5 reactornetty. WebFlux 서버·코루틴은 비지원(메트릭만) |
+| 분산(F-A06, F-A32) | 서블릿 REQUEST 디스패치에서 `begin(kind, name, now, traceparent, tracestate)`. 들어오는 `traceparent`가 유효하면(55자, 버전 `00`, 소문자 hex, trace id·parent id가 전부 0이 아님) `traceId`를 채택하고 `parentSpanId`=수신 span, 새 `spanId`. 아니면 무시하고 `TraceIds.newTraceId()`(상위 4B Unix 초 + 12B 랜덤). 들어온 `tracestate`는 512자·32개 엔트리 이하이고 W3C 형식일 때만 보관(아니면 통째로 버림, 유효한 `traceparent` 없이는 무시)하고, 형식이 맞는 `argos=` 엔트리에서 `callerAppId`를 얻는다. 나가는 요청: 앱이 이미 `traceparent`를 넣었으면 **보존**(`propagation.preserve-incoming`)하고 그 값을 step detail에 기록; 없으면 `00-<traceId>-<spanId>-01`이며 parent-id는 **호출자 트랜잭션 자신의 span id**다. 외부 호출 step은 span이 아니다(C-223 (2)). `tracestate`: 앱 값, 없으면 들어온 값 + `argos=<app_id>:<instance_id>:<service_id>` 엔트리는 `propagation.argos-state.hosts` 매칭 호스트에만 맨 앞에(기본 비어 있음 = 미주입, 기존 `argos` 엔트리는 교체). `propagation.exclude-hosts` 글롭에 맞으면 둘 다 미주입. 호출자 식별은 서버가 `tracestate`의 `caller_app_id`로 하고, 기본 설정처럼 `caller_app_id = 0`이면 서버가 피호출 트랜잭션의 `parent_span_id` = 호출자 트랜잭션 span id로 트리를 잇는다(C-223 (1), 12 문서) |
+| WebClient | 6.5 reactornetty. WebFlux 서버·코루틴은 비지원(메트릭만). 앱이 `ClientRequest`에 넣은 전파 헤더가 에이전트 값을 덮는 한계는 6.5(C-223 (6)) |
 | 보관 타입(A-9) | `TraceContext`·store 값은 bootstrap 타입·primitive·String·`long[]`·`WeakReference`만. `HttpServletRequest`·`Connection`·앱 객체 참조 금지(독립 Tomcat 재배포 누수 방지, F-A36) |
 
 ## 9. 데이터 모델·샘플링·통계·정규화
@@ -540,12 +557,12 @@ helper는 대상 라이브러리 타입(`HttpServletRequest` 등)을 직접 다�
 |---|---|---|
 | JVM 메모리 | `jvm_memory_used_bytes{area="heap|nonheap"}`, `jvm_memory_max_bytes{area}`, `jvm_memory_pool_used_bytes{pool}`, `jvm_memory_pool_max_bytes{pool}`, `jvm_buffer_memory_used_bytes{buffer="direct|mapped"}` | `MemoryMXBean`, `MemoryPoolMXBean`, `BufferPoolMXBean` |
 | GC | `jvm_gc_collection_count_total{gc,gc_type}`, `jvm_gc_collection_seconds_total{gc,gc_type}`, `jvm_gc_pause_seconds_total{gc}`(pause 계열만) | `GarbageCollectorMXBean` + `GcNameMapper`(아래 표) |
-| 스레드·클래스 | `jvm_threads_live`, `jvm_threads_daemon`, `jvm_threads_peak`, `jvm_threads_virtual_started_total`(JDK 21+, `jdk.management.VirtualThreadSchedulerMXBean` 가용 시), `jvm_classes_loaded`, `jvm_classes_unloaded_total` | `ThreadMXBean`, `ClassLoadingMXBean` |
+| 스레드·클래스 | `jvm_threads_live`, `jvm_threads_daemon`, `jvm_threads_peak`, `jvm_classes_loaded`, `jvm_classes_unloaded_total`. `jvm_threads_virtual_started_total`은 원천 MXBean이 없어 Phase 1에서 뺐다(C-229 (3)) | `ThreadMXBean`, `ClassLoadingMXBean` |
 | CPU·FD | `process_cpu_usage_ratio`, `system_cpu_usage_ratio`, `process_open_fds`, `process_max_fds`, `jvm_uptime_seconds` | `OperatingSystemMXBean`(com.sun), `UnixOperatingSystemMXBean` |
 | Tomcat | `tomcat_threads_busy{connector}`, `tomcat_threads_current{connector}`, `tomcat_threads_max{connector}`, `tomcat_connections_current{connector}`, `tomcat_connections_max{connector}` | `TomcatRegistry` |
-| 풀 | `jdbc_pool_active{pool}`, `jdbc_pool_idle{pool}`, `jdbc_pool_waiting{pool}`, `jdbc_pool_max{pool}` | `PoolRegistry` |
-| 시스템(Linux) | `system_cpu_usage_ratio`(cgroup 한도 분모), `system_memory_used_bytes`, `system_memory_total_bytes`(한도), `system_disk_used_bytes{mount}`, `system_disk_total_bytes{mount}`, `system_network_receive_bytes_total{iface}`, `system_network_transmit_bytes_total{iface}`, `container_cpu_limit_cores`, `container_memory_limit_bytes`, `container_cpu_throttled_seconds_total` | `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`; cgroup v2 `/sys/fs/cgroup/cpu.max`·`cpu.stat`·`memory.max`·`memory.current`, v1 `cpu/cpu.cfs_quota_us`·`cpu.cfs_period_us`·`cpuacct.usage`·`memory/memory.limit_in_bytes`·`memory.usage_in_bytes`. 한도 없으면 호스트 값. 인스턴스 메타 `cgroup=v1|v2|none`. Windows는 1.x |
-| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms` | 내부 카운터 |
+| 풀 | `jdbc_pool_active{pool}`, `jdbc_pool_idle{pool}`, `jdbc_pool_waiting{pool}`, `jdbc_pool_max{pool}`, `jdbc_pool_wait_count_total{pool}`, `jdbc_pool_wait_seconds_total{pool}`(DBC step의 커넥션 대기 건수·시간, C-229 (3)) | `PoolRegistry`, DBC step(`PoolWaitCounters`) |
+| 시스템(Linux) | `system_cpu_usage_ratio`(cgroup 한도 분모), `system_memory_used_bytes`(컨테이너는 작업 집합: v2 `memory.current` − `memory.stat` `inactive_file`, v1 `memory.usage_in_bytes` − `total_inactive_file`. 페이지 캐시로 한도 가까이 보이는 것을 막는다, C-229 (8)), `system_memory_total_bytes`(한도), `system_disk_used_bytes{mount}`, `system_disk_total_bytes{mount}`, `system_network_receive_bytes_total{iface}`, `system_network_transmit_bytes_total{iface}`, `container_cpu_limit_cores`, `container_memory_limit_bytes`, `container_cpu_throttled_seconds_total` | `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`; cgroup v2 `/sys/fs/cgroup/cpu.max`·`cpu.stat`·`memory.max`·`memory.current`·`memory.stat`, v1 `cpu/cpu.cfs_quota_us`·`cpu.cfs_period_us`·`cpuacct.usage`·`memory/memory.limit_in_bytes`·`memory.usage_in_bytes`·`memory.stat`. 한도 없으면 호스트 값. 인스턴스 메타 `cgroup=v1|v2|none`. Windows는 1.x |
+| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
 
 GC 이름 매핑(`GcNameMapper`)
 
@@ -559,7 +576,7 @@ GC 이름 매핑(`GcNameMapper`)
 | `Shenandoah Pauses` / `Shenandoah Cycles` | shenandoah | pause / cycle | Pauses만 |
 | 그 외 | 원문 | unknown | 제외, WARN 1회 |
 
-`ActiveSnapshotter`(5초): `ActiveRegistry`의 진행 중 트랜잭션 → `ActiveTransactionSnapshot{tx_id, service_id, kind, elapsed_ms, state(SQL|HTTP|DBC|METHOD|IDLE), state_name_id, thread_name_id, user_id, remote_ip, start_ts}` (11 문서).
+`ActiveSnapshotter`(5초): `ActiveRegistry`의 진행 중 트랜잭션 → `ActiveTransactionSnapshot{tx_id, service_id, kind, elapsed_ms, state(11 `ActiveState`: IN_METHOD|IN_SQL|IN_DBC_WAIT|IN_HTTP|IN_ASYNC), state_name_id, thread_name_id, user_id, remote_ip, start_ts}` (11 문서, C-229 (3)).
 
 ## 12. 원격 명령·동적 설정 (F-A12, F-A13, SEC-20~25)
 
@@ -569,7 +586,7 @@ GC 이름 매핑(`GcNameMapper`)
 
 | 종류 | 동작 | 상한·쿨다운 |
 |---|---|---|
-| THREAD_DUMP | JDK ≤20: `ThreadMXBean.getThreadInfo(getAllThreadIds(), 64)` → 텍스트 포맷(이름·상태·락·스택 ≤64). JDK 21+: `com.sun.management.HotSpotDiagnosticMXBean.dumpThreads(path, JSON)`(리플렉션)로 `log.dir/td-<id>.json`에 쓴 뒤 읽고 즉시 삭제(가상 스레드 포함). 결과에 진행 중 트랜잭션의 `tx_id↔thread` 매핑 첨부 | 1MB 초과 시 절단 + `truncated`. 인스턴스당 동시 1건, 쿨다운 5초(`commands.thread-dump.cooldown-seconds`) |
+| THREAD_DUMP | 모든 JDK: 플랫폼 스레드는 `ThreadMXBean.getThreadInfo(ids, lockedMonitors, lockedSynchronizers)`(이름·상태·락·스택 ≤64, 데드락 순환 포함). JDK 21+: 가상 스레드를 더하려고 `com.sun.management.HotSpotDiagnosticMXBean.dumpThreads(path, JSON)`(리플렉션)로 `log.dir/td-<id>.json`에 쓴 뒤 읽고 즉시 삭제. 결과(JSON)의 `virtual_threads_source`는 `dumpThreads`(JDK 21·25에서 확인) / `unavailable`(JDK 8·11·17, 가상 스레드 출처 없음) / `failed`(JDK 덤프를 쓰거나 읽지 못함, 플랫폼 스레드는 보고)(U-2 결과, C-235 (10)). 결과에 진행 중 트랜잭션의 `tx_id↔thread` 매핑 첨부 | 1MB 초과 시 절단 + `truncated`. 인스턴스당 동시 1건, 쿨다운 5초(`commands.thread-dump.cooldown-seconds`) |
 | THREAD_STACK | `ActiveRegistry.find(tx_id)` → `WeakReference<Thread>` → `getStackTrace()`(가상 스레드도 동일) | 깊이 64, 쿨다운 1초 |
 | SELF_DIAG | JSON: 버전·커밋·프로토콜, 업타임, 설정 해시·유효 설정(출처 포함, 토큰 마스킹), `remote-config.allow`, 캡처 모드, 모듈 상태·에러 카운터, 변환 클래스 수, 큐 길이·드롭, 사전 크기·오버플로, 에이전트 CPU(ArgosThread 합)·추정 힙, 스레드 목록(6), 느린 스택 캡처 비용, 시계 오프셋, 가상 스레드·cgroup 여부 | 256KB |
 | RELOAD_CONFIG | yml 재로딩 → 로컬 키 전부 적용(로컬은 하드 캡 대상 아님) → `ConfigApplyResult` | 분당 1회 |
@@ -582,7 +599,7 @@ GC 이름 매핑(`GcNameMapper`)
 
 1. 키가 `remote-config.allow` 글롭에 매칭되지 않으면 거부(`reason=not_allowed`). 기본 allow: `sampling.*`, `instrumentation.disabled`, `instrumentation.ignore-paths`, `instrumentation.ignore-extensions`, `instrumentation.ignore-user-agents`, `log.level`, `enabled`, `transaction.slow-stack.*`.
 2. 기본 불허(allow에 명시해야만 가능): `capture.sql-parameters`, `capture.http-headers`, `capture.user-id.*`, `capture.query-string`, `capture.remote-ip`, `instrumentation.custom-methods`, `server.*`, `app.*`, `remote-config.*`, `agent.disabled`.
-3. 값 검증 실패 → `reason=invalid`. 적용 → 새 `AgentConfig`·`CaptureConfig`·`IgnoreRules`를 volatile 교체, `ConfigHash` 재계산.
+3. 값 검증 실패 → `reason=invalid`. 실행 중 반영기가 없는 키는 allow 목록에 있어도 `NOT_ALLOWED` `restart_required: read only at agent start`로 거부한다(적용됐다고 보고하지 않는다, C-235 (1)): `instrumentation.exclude-classes`, `instrumentation.service-dictionary-max`, `instrumentation.error-threshold`·`.transform-error-threshold`, `propagation.*`, `buffer.*`·`sender.*`·`sql.*`·`stats.*` 등, 그리고 시작 때 꺼져 설치되지 않은 모듈을 켜는 `instrumentation.disabled` 변경. 실행 중 반영 키와 시작 시만 읽는 키의 목록 원본은 `docs/agent-config.md`("Keys applied while the agent runs"). `instrumentation.app-packages`는 WO-19부터 실행 중 반영한다(이후 끝나는 에러부터, C-237 (6)). 적용 → 새 `AgentConfig`·`CaptureConfig`·`IgnoreRules`를 volatile 교체, `ConfigHash` 재계산.
 4. `instrumentation.custom-methods` 변경은 retransform: 매칭 클래스 ≤50/명령, 분당 1회, 초과는 `reason=retransform_limit`.
 5. `ConfigApplyResult{change_id, applied_keys[], rejected[{key, reason}], effective_hash, retransformed_classes, duration_ms}` 응답 + 로그 INFO(거부는 WARN).
 
@@ -592,7 +609,7 @@ GC 이름 매핑(`GcNameMapper`)
 
 ### 13.1 SlowStackWatcher (F-A19)
 
-`argos-watch` 스레드 1초 틱. `ActiveRegistry` 순회: `elapsed ≥ slowThreshold(service)`(서비스별 `sampling.profile.slow-threshold-ms`, 기본 1,000)이고 `captures < max-captures`(5)이고 마지막 캡처 후 `interval-ms`(3,000) 경과한 트랜잭션을 모은다 → 플랫폼 스레드는 `ThreadMXBean.getThreadInfo(ids[], depth=64)` **1회 일괄**, 가상 스레드는 `Thread.getStackTrace()` 개별 → 각 트랜잭션에 `STACK` step(`stepStack`, 프레임은 `dict(FRAME, "class.method(file:line)")` id 배열 ≤64). 사이클당 최대 `max-threads-per-cycle`(10). 소요 ms를 `argos_agent_stack_capture_seconds_total`에 더하고, 10사이클 연속 50ms 초과면 자동 비활성 + WARN(`transaction.slow-stack.enabled=false`로 복귀 가능). 같은 틱에서 `max-duration-ms` 초과 트랜잭션 강제 종료(6.7)와 `OverheadMonitor`(ArgosThread CPU 합산, 1분 창 1% 초과 시 `normal-rate` 자동 1/2, 복귀는 5분 후)도 수행한다.
+`argos-watch` 스레드 1초 틱. `ActiveRegistry` 순회: `elapsed ≥ slowThreshold(service)`(서비스별 `sampling.profile.slow-threshold-ms`, 기본 1,000)이고 `captures < max-captures`(5)이고 마지막 캡처 후 `interval-ms`(3,000) 경과한 트랜잭션을 모은다 → 플랫폼 스레드는 `ThreadMXBean.getThreadInfo(ids[], depth=64)` **1회 일괄**, 가상 스레드는 `Thread.getStackTrace()` 개별 → 각 트랜잭션에 `STACK` step(`stepStack`, 프레임은 `dict(FRAME, "class.method(file:line)")` id 배열 ≤64). 사이클당 최대 `max-threads-per-cycle`(10). 소요 ms를 `argos_agent_stack_capture_seconds_total`에 더하고, 10사이클 연속 50ms 초과면 자동 비활성 + WARN. 설정이 다시 켤 때 복귀한다(C-240 (2)): `transaction.slow-stack.enabled`를 `false`로 본 뒤 `true`로 보거나, 원격 `transaction.slow-stack.enabled=true`를 싣는 새 원격 설정 상태(`ConfigPush` 재지정)가 오면. 원격 overlay에 `true`가 남아 있으면 상관없는 키의 push로도 재활성되는 한계는 1.0에서 수용한다. 같은 틱에서 `max-duration-ms` 초과 트랜잭션 강제 종료(6.7)와 `OverheadMonitor`(ArgosThread CPU 합산, 1분 창 1% 초과 시 `normal-rate` 자동 1/2, 복귀는 5분 후)도 수행한다.
 
 ### 13.2 MDC 주입
 
@@ -810,7 +827,7 @@ GC 이름 매핑(`GcNameMapper`)
 | U-10 | jdk11 `HttpClientImpl.sendAsync` 응답 완료 지점 계측 방법 | `MultiExchange` 또는 반환 CF 완료 콜백 없이 가능 | 착수 시 OTel 소스 참고 |
 | U-11 | OkHttp `enqueue` 콜백 스레드에서 인터셉터 실행 시 `Call`→컨텍스트 매핑의 안정성 | `RealCall.<init>`에서 붙이면 안정 | 통합 테스트 |
 | U-12 | `CompletableFuture` 내부 클래스 이름·필드(`fn`)가 JDK 8~25에서 동일한지 | 동일 | 매트릭스 |
-| U-13 | `Log4j2 ThreadContextDataInjector` 구현 3종의 `injectContextData` 시그니처(2.17~2.24) | 동일 | 테스트 |
+| U-13 | `Log4j2 ThreadContextDataInjector` 구현 3종의 `injectContextData` 시그니처(2.17~2.24) | 동일 | 테스트. 결과(WO-18): 2.17.2·2.25.5에서 시그니처 동일. 단 기본 컨텍스트 맵(2.17 CopyOnWrite, 2.25 Default, 웹앱 Default)은 frozen 맵을 돌려줘 키가 들어가지 않고 garbage-free 맵에서만 들어간다. 반환값 교체는 불승인, 1.0은 garbage-free 맵으로 충족(6.9, C-237 (1)) |
 | U-14 | 세대형 ZGC MXBean 이름 | `ZGC Major/Minor Pauses|Cycles` | JDK 21·25 실측 |
 | U-15 | `-XX:+BytecodeVerificationLocal` product 플래그 유지(JDK 25) | 유지 | `PrintFlagsFinal` |
 | U-16 | Spring Boot 가상 스레드 Tomcat 스레드 이름 접두 | `tomcat-handler-` | 소스 |

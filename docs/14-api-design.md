@@ -123,8 +123,8 @@
 | 로그인·리프레시·설정 토큰 | 분당 20 | IP |
 | 일반 API | 초당 50 | 사용자 |
 | 무거운 조회(텍스트 검색, 트레이스 30일, CSV, 알림 미리보기, 삭제 API) | 분당 10 | 사용자 |
-| 명령 요청 | 분당 10 | 인스턴스(SEC-24) + 사용자 |
-| WebSocket 구독 변경 | 초당 5 | 연결 |
+| 명령 요청 | 분당 10, 인스턴스당 동시 1건 | 인스턴스(SEC-24). 사용자 구분 없음(인스턴스당 동시 1건이 더 엄격, C-231 (3)) |
+| WebSocket 구독 | 토큰 버킷 용량 20, 초당 1 보충(`subscribe`만 차감, `unsubscribe`·`ping`은 차감 없음) | 연결(C-213 (3)) |
 
 응답 헤더 `X-RateLimit-Limit`, `X-RateLimit-Remaining`, 초과 시 429 + `Retry-After`(초).
 
@@ -162,7 +162,7 @@
 - **마지막 2분은 항상 원본**에서 계산해 롤업과 병합한다(늦은 도착 보정). 병합 응답은 `source: mixed`.
 - **분 경계(D-03)**: 롤업을 쓰는 요청에서 `from`·`to`가 분 경계가 아니면 양 끝의 부분 분을 원본에서 계산해 더한다. 원본이 보존 밖이면 그 부분은 롤업 분 전체로 대체하고 `retention_exceeded: true`.
 - 실시간 UI는 자동 갱신 시 최근 5분을 다시 조회한다(D-03). API는 `from`을 5분 전으로 잡은 요청을 캐시하지 않는다.
-- 소스 선택은 `source` 파라미터로 강제할 수 없다(일관성). 단, 테스트·정합 검사용으로 `admin` 역할만 `X-Argos-Debug-Source` 헤더를 쓸 수 있다.
+- 소스 선택은 `source` 파라미터로 강제할 수 없다(일관성). 단, 테스트·정합 검사용으로 `admin` 역할만 `X-Argos-Debug-Source` 헤더를 쓸 수 있다(값 `raw`\|`1m`\|`1h`, 다른 역할은 무시). 강제한 수준은 범위 전체를 그 수준에서 읽고, 범위가 그 수준 경계에 맞지 않으면 400 `range_invalid`(`not_aligned`), 보존 규칙은 적용하지 않는다. 인스턴스 축 조회(대시보드 `instance[]`·`exclude_instance[]`)는 `instance_stat_1m/1h`를 쓴다(C-212 (1)). 시간 롤업이 없는 계열(`error_stat_1m`)은 7일을 넘어도 `*_1m`에 머문다.
 - 범위 상한·행 제한·타임아웃은 4장 각 표의 "제한" 열. ClickHouse 쿼리는 `argos_reader`로 `max_execution_time=10`, `max_rows_to_read`, `max_result_rows`를 전달한다. 초과는 504 `query_timeout` 또는 `truncated`.
 
 캐시: 롤업 소스(≤7일·>7일) 응답은 `Cache-Control: private, max-age=30`, 원본·실시간 범위는 `no-store`. 모든 API 응답은 `Vary: Cookie`.
@@ -175,7 +175,7 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
-| `GET /setup/status` | public | - | `{ needs_setup, server_version }` | 관리자 존재 시 `needs_setup: false` |
+| `GET /setup/status` | public | - | `{ needs_setup, server_version, demo_mode }` | 관리자 존재 시 `needs_setup: false`. `demo_mode`는 데모 모드(`argos.demo.enabled`, Compose 데모 프로파일) 여부로, UI가 로그인 전 화면부터 데모 배너를 띄운다(C-243 (2)(4)) |
 | `POST /setup/admin` (A) | public + 설정 토큰 | `{ setup_token, username, password, ip_mode: full\|masked\|off }` | 201 `{ user }` + 로그인 세션 | 토큰 30분·1회. 관리자 존재 시 404. SEC-47·SEC-31 |
 | `GET /auth/csrf` | public | - | `{ csrf_token }` + `argos_csrf` 쿠키 | |
 | `POST /auth/login` (A) | public | `{ username, password }` | `{ user, roles, must_change_password, session_expires_at }` + 쿠키 | 423 잠금, 분당 20/IP |
@@ -195,11 +195,12 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
-| `GET /apps` | viewer | `env`, `group`, `q` | `[{ app_id, name, env, group, instances_total, instances_up, registration_policy, recommended_rules_applied, last_seen_at, apdex_t_ms }]` | 500 |
+| `GET /apps` | viewer | `env`, `group`, `q` | `[{ app_id, name, env, group, instances_total, instances_up, registration_policy, recommended_rules_applied, last_seen_at, apdex_t_ms, tokens_active }]` | 500. `tokens_active`는 쓸 수 있는 토큰 수(active + 유예 중 rotating, 개수만, C-241 (1)) |
 | `POST /apps` (A) | admin | `{ name, env, group?, apdex_t_ms?=500, registration_policy?: auto\|approval }` | 201 | (name, env) 중복 409 |
 | `GET /apps/{appId}` | viewer | - | 앱 + 설정 요약 | |
 | `PATCH /apps/{appId}` (A) | admin | `{ group?, apdex_t_ms?, registration_policy?, app_packages?[] }` | 200 | Apdex T 변경은 이후부터(D-17), 이벤트 마커 생성 |
-| `DELETE /apps/{appId}` (A) | admin | `?confirm=<name>` | 202 | 토큰 폐기·세션 종료·데이터는 TTL. 이름 확인 필수 |
+| `DELETE /apps/{appId}` (A) | admin | `?confirm=<name>` | 202 `{ app_id, tokens_revoked, sessions_closed, rules_deleted }` | 토큰 폐기·세션 5초 내 종료·규칙 삭제·인스턴스 보관·데이터는 TTL. 이름 확인 필수. soft delete(`apps.deleted_at`, 이름 뒤 `#deleted-<id>`로 같은 이름 재등록 가능, 감사 로그의 옛 이름 유지, C-231 (5)) |
+| `PUT /apps/{appId}/services/{serviceId}/apdex` (A) · `DELETE` (A) | admin | `{ apdex_t_ms }`(1~65535) | 200 | 서비스 Apdex T 오버라이드(D-17). 이후 수신분부터, 이벤트 마커 생성, 과거는 `argos-admin apdex reapply`. 앱당 1,000개 초과 409 `invalid_state`. DELETE는 앱 T로 복귀(C-220 (1)·C-231 (6)) |
 | `GET /apps/{appId}/instances` | viewer | `state`, `archived=false` | `[{ instance_id, name, host, pid, state, agent_version, compat: ok\|old\|unsupported, config_hash, config_drift, last_heartbeat_at, clock_skew_ms, drops_24h, modules_disabled[], ip_mode, virtual_threads, cgroup, started_at, version }]` | 1,000 |
 | `GET /instances/{instanceId}` | viewer | - | 인스턴스 메타 전체(05 문서 2.7 상단 항목) | |
 | `POST /instances/{instanceId}/archive` (A) | operator | - | 204 | |
@@ -210,7 +211,7 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /apps/{appId}/dashboard` | viewer | `from`, `to`, `kind`, `step?`, `baseline?: 1d\|7d`, `instance[]` | `data.tiles: { tps, avg_ms, p95_ms, p99_ms, error_rate, active, delta: {basis: prev\|7d, tps, p95_ms, error_rate} }`, `data.series: { ts[], tps[], avg_ms[], p95_ms[], p99_ms[], error_rate[], active[], heap_used[], heap_max[], gc_pause_ms[], cpu[], tomcat_busy_ratio[], pool_usage_ratio: {pool: []}, ext_time_ms[], ext_errors[] }`, `data.baseline?: 같은 구조(offset 적용)`, `data.instances[]`(타일), `data.firing[]`, `data.collection: { agent_drops, server_drops, server_drops_quota, ingest_lag_s, clock_skew_instances, excluded, late, batch_running }`, `data.events[]`(4.12 스키마), `data.outages[]: [{from, to, reason}]`(D-18) | `app_stat_*`, `metric*`, 세션·알림·이벤트 | 범위 ≤ 1년, 버킷 ≤ 720 |
+| `GET /apps/{appId}/dashboard` | viewer | `from`, `to`, `kind`, `step?`, `baseline?: 1d\|7d`, `instance[]`, `exclude_instance[]`(≤ 100, `instance`와 같은 id면 400) | `data.tiles: { tps, avg_ms, p95_ms, p99_ms, error_rate, active, count, delta: {basis: prev\|7d, tps, avg_ms, p95_ms, p99_ms, error_rate, active} }`, `data.series: { ts[], count[], tps[], avg_ms[], p95_ms[], p99_ms[], error_rate[], active[], heap_used[], heap_max[], gc_pause_ms[], cpu[], system_cpu[], tomcat_busy_ratio[], pool_usage_ratio: {pool: []}, ext_time_ms[], ext_errors[] }`, `data.baseline?: 같은 구조(offset 적용)`, `data.instances[]`(타일), `data.firing[]`, `data.collection: { agent_drops, server_drops, server_drops_quota, ingest_lag_s, clock_skew_instances, excluded, late, batch_running }`, `data.events[]`(4.12 스키마), `data.outages[]: [{from, to, reason}]`(D-18) | `app_stat_*`(`instance[]`·`exclude_instance[]`가 있으면 `instance_stat_1m/1h`), `metric*`, 세션·알림·이벤트 | 범위 ≤ 1년, 버킷 ≤ 720. 증감: tps·avg_ms·p95_ms·p99_ms는 비교 구간 같은 타일 대비 상대값, error_rate는 절대 차, active는 비교 구간 `series.active` 평균 대비 상대값. `series.cpu`·`system_cpu`는 버킷별 인스턴스 평균의 평균(C-212 (1)·C-220 (5)) |
 | `GET /apps/{appId}/instances/compare` | viewer | `from`, `to`, `kind` | `[{ instance_id, name, state, tps, p95_ms, error_rate, active, heap_ratio, cpu, pool_usage_ratio, uptime_s, outlier: { p95, error_rate, cpu }(앱 평균 대비 2σ) }]` | `service_stat_*` 인스턴스 축(13 문서에 `instance_stat_1m` 요청), `metric_1m` | |
 
 ### 4.5 XLog (F-U02)
@@ -265,17 +266,19 @@
 |---|---|---|---|---|---|
 | `GET /traces/{traceId}` | viewer | `ts?`(힌트), `window?: 1h\|24h\|7d\|30d`(기본 24h, 힌트 있으면 ±1h) | `{ trace_id, root_tx_id, nodes: [{ tx_id, app, env, service, instance, ts, elapsed_ms, status, error, version, parent_tx_id, caller_step: {elapsed_ms, network_wait_ms}, profile_state }], external_nodes: [{ host, path_pattern, elapsed_ms, status, caller_tx_id }], missing: [{ parent_tx_id, reason: not_instrumented\|not_yet_collected }], critical_path: tx_id[] }` | `xlog`(bloom `trace_id`, 상위 4B 시각 힌트) + `profile_step`(HTTP step) | 트랜잭션 ≤ 500, 30일은 "무거운 조회" 버킷 |
 
+호출자 판정(`parent_tx_id`): 수신 트레이스 컨텍스트의 `parent_span_id`와 같은 `span_id`를 가진 트랜잭션을 먼저 쓰고(`caller_app_id`가 있으면 그 앱의 트랜잭션만), 그런 트랜잭션이 없고 `caller_app_id`가 있을 때만 호출자 앱 트랜잭션 중 시작 시각을 덮는(시간 겹침) 것을 고른다. 둘 다 없으면 `missing[]`(C-242 (2)).
+
 ### 4.8 통계 (F-U05~F-U07, F-U11)
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
 | `GET /apps/{appId}/services/stats` | viewer | `from`, `to`, `kind`, `sort(count\|error_rate\|avg_ms\|p95_ms\|p99_ms\|max_ms\|apdex\|sum_ms)`, `limit≤500`, `split_version?`, `compare_prev?` | `[{ service_id, service, version?, count, errors, error_rate, avg_ms, p50_ms, p95_ms, p99_ms, max_ms, apdex, sum_ms, sql_time_ratio, ext_time_ratio, delta?: {count, p95_ms, error_rate} }]` | `service_stat_1m/1h` | 1초 |
 | `GET /apps/{appId}/services/{serviceId}` | viewer | `from`, `to`, `kind`, `step?` | `{ service, series: {ts[], count[], p95_ms[], p99_ms[], error_rate[]}, by_version[], by_instance[], top_sql[](10), top_external[](10), top_error_groups[](10) }` | 롤업 + `sql_stat_*`(서비스 축은 13 문서 요청) | |
-| `GET /apps/{appId}/sql/stats` | viewer | `from`, `to`, `kind`, `db_id?`, `sort(sum_ms\|count\|avg_ms\|max_ms\|errors)`, `limit≤500`, `compare_prev?` | `[{ sql_id, sql_normalized(2KB), db: {db_id, vendor, host, name}, count, errors, sum_ms, avg_ms, max_ms, fetch_rows, delta? }]` | `sql_stat_1m/1h`(전수, D-12) | 1초 |
+| `GET /apps/{appId}/sql/stats` | viewer | `from`, `to`, `kind`, `db_id?`, `sort(sum_ms\|count\|avg_ms\|max_ms\|errors\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ sql_id, sql_normalized(2KB), db: {db_id, vendor, host, name}, count, errors, sum_ms, avg_ms, max_ms, p50_ms, p95_ms, p99_ms, fetch_rows, delta? }]`. 백분위는 버킷 추정(`estimated: true`, C-14), `sort=p95_ms`는 응답의 추정 p95 순(C-222 (3)) | `sql_stat_1m/1h`(전수, D-12) | 1초 |
 | `GET /apps/{appId}/sql/{sqlId}` | viewer | `from`, `to` | `{ sql_normalized, sql_text(64KB, truncated), norm_version, series, by_db[], by_service[](count·share), by_instance[], wait_ms_total, related_tx: {note: "profiled only", items[]} }` | `sql_stat_*`, 사전, `xlog.sql_ids`(A-10) | |
-| `GET /apps/{appId}/external/stats` | viewer | `from`, `to`, `sort`, `limit≤500` | `[{ host_id, host, path_pattern?, count, p50_ms, p95_ms, errors, timeouts, connect_failures, delta? }]` | `ext_stat_1m/1h` | |
-| `GET /apps/{appId}/external/{hostId}` | viewer | `from`, `to` | `{ host, series, by_service[], related_tx[] }` | | |
-| `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `sort(count\|first_seen\|last_seen)`, `limit≤500` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[] }]` | `error_stat_1m` + PG `error_groups` | |
+| `GET /apps/{appId}/external/stats` | viewer | `from`, `to`, `sort(sum_ms\|count\|errors\|timeouts\|avg_ms\|max_ms\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ host_id, host, path_pattern?, count, p50_ms, p95_ms, errors, timeouts, connect_failures, delta? }]`. `sort=p95_ms`는 추정 p95 순(C-222 (3)) | `ext_stat_1m/1h` | |
+| `GET /apps/{appId}/external/{hostId}` | viewer | `from`, `to` | `{ host, series: {ts[], count[], errors[], timeouts[], connect_failures[], …}(버킷별 timeouts·connect_failures, C-222 (7)), by_service[], related_tx[] }` | | |
+| `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `sort(count\|first_seen\|last_seen)`, `limit≤500`, `compare_prev?` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[], delta?: {count(직전 구간 0이면 null), p95_ms: null, error_rate: null} }]`(C-222 (3)) | `error_stat_1m` + PG `error_groups` | |
 | `GET /apps/{appId}/errors/groups/{groupId}` | viewer | `from`, `to` | `{ ...group, sample_stack[](앱 프레임 표시), series, by_version[], by_instance[], by_service[], recent_tx[](10) }` | + `xlog.error_group_id` | |
 | `GET /apps/{appId}/map` | viewer | `from`, `to`, `kind` | `{ nodes: [{ id, type: app\|db\|external, name, env?, calls, error_rate, p95_ms }], edges: [{ from, to, calls, error_rate, p95_ms }] }` | `xlog.caller_app_id`, `sql_stat`, `ext_stat` | S(F-U11) |
 
@@ -283,7 +286,7 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /apps/{appId}/active` | viewer | `instance[]`, `kind`, `state?`, `min_elapsed_ms?` | `{ snapshot_at, per_instance: [{instance_id, count, max_elapsed_ms, buckets: [n<1s, n1_3s, n3_8s, n8s+]}], items: [{ instance_id, tx_id, service, elapsed_ms, state: SQL\|HTTP\|DBC\|METHOD, state_detail(sql 요약·호스트·풀), thread, user_id?, remote_ip?, kind, started_at }] }` | 메모리(5초 스냅샷) | 2,000행. WS `active` 토픽과 동일 스키마 |
+| `GET /apps/{appId}/active` | viewer | `instance[]`, `kind`, `state?`, `min_elapsed_ms?` | `{ snapshot_at, per_instance: [{instance_id, count, max_elapsed_ms, buckets: [n<1s, n1_3s, n3_8s, n8s+]}], items: [{ instance_id, tx_id, service, elapsed_ms, state: SQL\|HTTP\|DBC\|METHOD\|ASYNC(11 IN_ASYNC, 화면 'Async wait', C-225 (5)), state_detail(sql 요약·호스트·DB 대상(가능하면 풀 이름), C-225 (2)), thread, user_id?, remote_ip?, kind, started_at }], default_thresholds_ms: [1000, 3000, 8000] }`. `default_thresholds_ms`는 운영자 공용 경과 색 임계(`argos.ui.active-thresholds-ms`, C-241 (1)) | 메모리(5초 스냅샷) | 2,000행. WS `active` 토픽과 동일 스키마(단 `default_thresholds_ms`는 REST 전용, push에는 없음) |
 
 ### 4.10 인스턴스 메트릭·명령 (F-U08, F-A12)
 
@@ -316,12 +319,12 @@
 |---|---|---|---|---|
 | `GET /alerts/rules` | viewer | `app?`, `env?`, `enabled?` | 규칙 목록(아래 규칙 스키마) | 1,000 |
 | `POST /alerts/rules` (A) | operator | 규칙 | 201 | 템플릿 변수 검증(SEC-39) → 422 `template_variable_forbidden` |
-| `GET /alerts/rules/{ruleId}` | viewer | - | 규칙 + 변경 이력 요약 | |
+| `GET /alerts/rules/{ruleId}` | viewer | - | 규칙 + 변경 이력 요약 `history: [{ version, changed_at, changed_by, changed_by_name(untrusted, 서버·삭제 사용자는 null) }]` | C-228 (2) |
 | `PUT /alerts/rules/{ruleId}` (A) | operator | 규칙 | 200 | 채널 URL 변경 불가(채널 선택만) |
 | `DELETE /alerts/rules/{ruleId}` (A) | operator | - | 204 | |
 | `POST /alerts/rules/{ruleId}/enable` · `/disable` (A) | operator | - | 204 | |
 | `POST /alerts/rules/{ruleId}/clone` (A) | operator | `{ app, env }` | 201 | |
-| `POST /alerts/rules/preview` | operator | `{ rule(저장 전 가능), days: 7 }` | `{ firings: [{ts_start, ts_end, peak_value}], count, max_duration_s, series: {ts[], value[]} }` | 무거운 조회 버킷 |
+| `POST /alerts/rules/preview` | operator | `{ rule(저장 전 가능), days: 7 }` | `{ firings: [{ts_start, ts_end, peak_value}], count, max_duration_s, series: {ts[], value[]} }` | 무거운 조회 버킷. 현재 데이터(1분 롤업)로 규칙을 평가해 발화 단위만 돌려준다. 알림 상태·통지는 만들지 않는다(C-226 (7)) |
 | `GET /alerts/templates` | viewer | - | 부록 A 템플릿 14종 `{ key, name, defaults, applies_when }` | |
 | `POST /alerts/templates/apply` (A) | operator | `{ app, env, keys[]?(기본 전부) }` | `{ created: [rule_id], skipped: [{key, reason}] }` | 앱 등록 시 UI가 호출 |
 | `GET /alerts/channels` | viewer | - | `[{ channel_id, type: email\|slack\|webhook, name, target_masked, last_success_at, last_failure_at, consecutive_failures, signing_enabled }]` | URL은 항상 마스킹(SEC-52) |
@@ -329,8 +332,8 @@
 | `PUT /alerts/channels/{id}` (A) | admin | 재입력 필드만 | 200 | |
 | `DELETE /alerts/channels/{id}` (A) | admin | - | 204 | 규칙이 참조 중이면 409 |
 | `POST /alerts/channels/{id}/test` (A) | admin | - | `{ delivered, status_code, duration_ms }` | 같은 목적지 검증. 응답 본문 비노출 |
-| `GET /alerts/events` | viewer | `from`, `to`, `app?`, `env?`, `severity?`, `state?`, `rule?`, `delivery?: failed`, `cursor`, `limit≤500` | `[{ event_id, ts, app, env, target: {type, id, name}, rule: {id, name}, severity, state: PENDING\|FIRING\|ACKED\|RESOLVED\|NO_DATA, value, threshold, duration_s, deliveries: [{channel_id, status, attempts, last_error_code}], acked_by?, acked_at?, note?, deeplink }]` | 전 앱은 `/overview/alerts` |
-| `POST /alerts/events/{eventId}/ack` (A) | operator | `{ note?(1KB) }` | 200 | FIRING만 → 409 |
+| `GET /alerts/events` | viewer | `from`, `to`, `app?`, `env?`, `severity?`, `state?`, `rule?`, `delivery?: failed`, `cursor`, `limit≤500` | `[{ event_id, ts, app, env, target: {type, id, name}, rule: {id, name, metric, unit}, severity, from_state?, state: PENDING\|FIRING\|ACKED\|RESOLVED\|NO_DATA, reason?: condition\|cleared\|escalated\|acked\|resolved\|target_gone\|rule_disabled\|rule_deleted\|no_data\|data_returned, value, threshold, duration_s, deliveries: [{channel_id, status, attempts, last_error_code}], acked_by?, acked_at?, note?, deeplink }]` | 전 앱은 `/overview/alerts`. `reason`은 전이 사유(닫힌 목록, `alert_events.reason` V009, 그 이전 행은 null, C-227 (3)·C-228 (2)). `rule` {id, name, metric, unit}은 이벤트·`/overview/alerts`·대시보드 `firing[]`·WS `alert` push 공통(C-228 (2)·C-230 (5)) |
+| `POST /alerts/events/{eventId}/ack` (A) | operator | `{ note?(512자, UTF-8 1KB 이내) }` | 200 | FIRING만 → 409. 메모는 `alert_events.ack_note` VARCHAR(512)(C-226 (7)) |
 | `GET /alerts/mutes` · `POST /alerts/mutes` (A) · `DELETE /alerts/mutes/{id}` (A) | operator | `{ target: {app?, env?, instance?, rule?}, from, to, reason }` | | 최대 30일 |
 | `GET /alerts/stats` | viewer | `days: 7\|30`, `app?` | `[{ rule_id, name, firings, avg_duration_s, avg_time_to_ack_s, avg_time_to_resolve_s }]` | 노이즈 규칙 식별용 |
 
@@ -353,6 +356,8 @@
 }
 ```
 
+`metric`은 F-S31 지표 이름 문자열이다(oasdiff 호환을 위해 열거형이 아니라 string, C-228 (2)). `AlertRuleRef.metric`·`unit`(ms\|seconds\|days\|ratio\|score\|count\|per_second\|state)은 표시 전용이다.
+
 허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `link`, `runbook`, `rule`. 그 외 참조는 422.
 
 ### 4.14 관리
@@ -360,14 +365,14 @@
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
 | `GET /admin/pending-registrations` | admin | `env?` | `[{ id, name, env, host, first_attempt_at, last_attempt_at, attempts }]` | F-S30 |
-| `POST /admin/pending-registrations/{id}/approve` (A) | admin | `{ group?, apdex_t_ms? }` | 201 `{ app, token(1회) }` | |
+| `POST /admin/pending-registrations/{id}/approve` (A) | admin | `{ group?, apdex_t_ms? }` | 201 `{ app, token(1회) }` | 앱 토큰 한도(활성 5개)에 걸리면 승인은 반영된 채 409 `invalid_state`("approved, but no token was issued", details `approval: applied`·`token: not_issued`)(C-231 (8)·C-233 (2)) |
 | `POST /admin/pending-registrations/{id}/reject` (A) | admin | - | 204 | |
-| `GET /admin/apps/{appId}/tokens` | admin | - | `[{ token_id, prefix(8), created_by, created_at, expires_at, last_used_at, state: active\|rotating\|revoked, instances_using }]` | 원문 없음(SEC-02) |
-| `POST /admin/apps/{appId}/tokens` (A: `token.create`) | admin | `{ expires_in_days?: 365 }` | 201 `{ token_id, token: "argos_..." }` **1회만** | 앱당 활성 5개 → 409 |
-| `POST /admin/tokens/{tokenId}/rotate` (A) | admin | `{ grace_days?: 7 }` | 201 새 토큰 1회 + 구 토큰 `rotating`(만료 시각) | SEC-04 |
-| `POST /admin/tokens/{tokenId}/revoke` (A) | admin | `{ reason }` | 204 | 활성 세션 5초 내 종료 |
+| `GET /admin/apps/{appId}/tokens` | admin | - | `[{ token_id, prefix(14자: argos_ + 8), created_by, created_at, expires_at, grace_until, revoked_at, last_used_at, state: active\|rotating\|revoked\|expired, instances_using }]` | 원문 없음(SEC-02). 토큰에 이름 없음(C-231 (1)) |
+| `POST /admin/apps/{appId}/tokens` (A: `token.create`) | admin | `{ expires_in_days?: 365 }` | 201 `{ token_id, token: "argos_..." }` **1회만** | 앱당 활성 5개(rotating 포함) → 409 |
+| `POST /admin/tokens/{tokenId}/rotate` (A) | admin | `{ grace_days?: 7 }` | 201 새 토큰 1회 + 구 토큰 `rotating`(만료 시각) | SEC-04. 새 토큰은 이전 토큰의 만료를 이어받는다. 활성 5개면 회전도 409(C-231 (1)) |
+| `POST /admin/tokens/{tokenId}/revoke` (A) | admin | `{ reason }` | 204 | 활성 세션 5초 내 종료. 이미 폐기된 토큰 재폐기 409. 만료 잡이 닫는 세션의 종료 사유도 `TOKEN_REVOKED_CLOSE`(프로토콜에 만료 사유 없음, C-231 (1)) |
 | `GET /admin/apps/{appId}/config` | admin | - | `{ remote_allowed_keys[](교집합·인스턴스별 차이), current: {key: value}, drift: [{instance_id, key, value}] }` | F-S29 |
-| `POST /admin/apps/{appId}/config/changes` (A) | admin | `{ reason(필수, 1KB), changes: {key: value}, targets: {all: true} \| {instance_ids[]} }` | 201 `{ change_id, preview: {diff: [{key, before, after}], rejected_keys_by_instance: [{instance_id, keys[]}]} , status: previewed }` | 하드 캡 밖 키는 미리보기에서 경고, 적용 시 거부로 기록(SEC-23) |
+| `POST /admin/apps/{appId}/config/changes` (A) | admin | `{ reason(필수, 1KB), changes: {key: value}, targets: {all: true} \| {instance_ids[]} }` | 201 `{ change_id, preview: {diff: [{key, before, after}], rejected_keys_by_instance: [{instance_id, keys[]}]} , status: previewed }` | 하드 캡 밖 키는 미리보기에서 경고, 적용 시 거부로 기록(SEC-23). 오류 코드(C-231 (4)·C-233 (1)): 어느 대상의 `remote-config.allow`에도 없는 키는 422 `remote_key_not_allowed`(키별·대상별 details), 일부 대상만 허용하는 키는 `rejected_keys_by_instance`에 적고 그 대상에는 푸시하지 않음. 원격 변경 자체가 불가한 키(`server.*`·`remote-config.*`·`app.*` 등)·알 수 없는 키·값 오류는 한 400 `invalid_request` 응답에 모은다 |
 | `POST /admin/config/changes/{changeId}/apply` (A) | admin | - | 202 `{ status: applying }` | N-25 10초 내 결과 |
 | `GET /admin/config/changes/{changeId}` | admin | - | `{ ...change, results: [{ instance_id, status: applied\|rejected\|offline\|pending, rejected_keys[], applied_at }] }` | WS `admin` 토픽으로도 푸시 |
 | `POST /admin/config/changes/{changeId}/revert` (A) | admin | `{ reason }` | 201 새 change(이전값) | 한 번의 동작 |
@@ -378,13 +383,13 @@
 | `POST /admin/users/{id}/sessions/revoke` (A) · `/password/reset` (A) · `/unlock` (A) | admin | | 204 | |
 | `GET /admin/audit` | admin | `from`, `to`, `actor?`, `action?`, `target_type?`, `target_id?`, `cursor`, `limit≤500` | `[{ ts, actor: {type: user\|system\|agent, id, name}, ip, user_agent, action, target: {type, id, name}, result, before?, after?, request_id, pii_subject? }]` | 읽기 전용(SEC-82). PUT·PATCH·DELETE 없음 |
 | `GET /admin/audit/export` (A: `audit.export`) | admin | 같은 필터, `format=csv` | CSV | 분당 10 |
-| `DELETE /admin/privacy/subjects` (A: `privacy.delete`) | admin | `?user_id=…` 또는 `?ip=…`, `from`, `to`(필수, ≤ 30일) | 202 `{ job_id }` | SEC-33. 롤업 제외 명시 |
+| `POST /admin/privacy/deletions` (A: `privacy.delete`) | admin | 본문 `{ user_id \| ip(정확히 하나), from, to(필수, ≤ 30일), app_id? }` | 202 `{ job_id, status, subject_kind, from, to, app_id, rollups_excluded, notices }` | SEC-33. 대상 값은 요청 본문으로만 받는다(URL·쿼리스트링 금지: 액세스 로그 노출 방지). `DELETE /admin/privacy/subjects`는 제거(1.0 전, 하위 호환 없음, C-241 (3)·C-242 (1)). 롤업 제외 명시. 사용자당 시간당 5회 |
 | `GET /admin/privacy/jobs/{jobId}` | admin | - | `{ status: queued\|running\|done\|failed, tables: [{name, mutation_id, done}], rows_affected }` | |
 | `GET /admin/settings/retention` · `PUT` (A) | admin | `{ xlog_days, profile_days, stat_raw_days, metric_raw_days, rollup_1m_days, rollup_1h_days }` | | 적용은 다음 TTL 주기 + 러너(N-08). 단축은 확인 필드 |
 | `GET /admin/settings/privacy` · `PUT` (A) | admin | `{ default_ip_mode, mask_patterns[], query_string_mode, trusted_proxies[] }` | | 서버 기본값. 에이전트 로컬 설정이 우선(하드 캡) |
-| `GET /admin/storage/health` | operator | - | `{ disk: {used_ratio, free_bytes}, parts: [{table, partition, active}], merges, delayed_inserts, rejected_inserts, oldest_unmerged_part_age_s, ttl_last_run_at, dictionary_unresolved, wal: {bytes, segments}, emergency_retention_active }` | F-S23 |
-| `GET /about/licenses` | viewer | - | `{ server: [...], ui: [...], agent: [...] }`(이름·버전·라이선스) | O-L04 |
-| `GET /about` | viewer | - | `{ version, commit, protocol_version, agent_versions: {ver: count}, uptime_s }` | O-R12 |
+| `GET /admin/storage/health` | operator | - | `{ disk: {used_ratio, free_bytes}, parts: [{table, partition, active}], merges, delayed_inserts, rejected_inserts, oldest_unmerged_part_age_s, ttl_last_run_at, dictionary_unresolved, wal: {bytes, segments}, emergency_retention_active, dead_letter: {blocks, bytes} }` | F-S23. dead-letter 경보는 자기 메트릭 `argos_collector_dropped_total{reason=dead_letter}`(C-238 (6)) |
+| `GET /about/licenses` | viewer | - | `{ server, ui, agent }` 각 섹션 `{ available, reason?: not_generated\|unreadable, truncated, components: [{name, version, license}] }` | O-L04. 빌드의 목록 파일(`META-INF/argos/licenses/<part>.json`)만 읽고 네트워크 없음. 섹션당 5,000개 상한(C-241 (1)) |
+| `GET /about` | viewer | - | `{ version, commit, protocol_version, agent_versions: [{version, count}](많은 순, ≤ 1,000, version null = 보고 없음), uptime_s, support_policy_url }` | O-R12. C-241 (1) |
 
 ### 4.15 수집 상태 (F-S10)
 
@@ -443,13 +448,17 @@
  "dict": {"service": {"17": "GET /api/orders/{id}"}}, "dropped": 0}
 {"op": "push",  "id": "s2", "topic": "counter", "t": "...", "data": {"tps": 412.4, "avg_ms": 83, "p95_ms": 410, "p99_ms": 1200, "error_rate": 0.012, "active": 37, "heap_used": .., "gc_pause_ms": .., "cpu": .., "per_instance": [{"instance_id": 12, "active": 9, "state": "UP"}]}}
 {"op": "push",  "id": "s3", "topic": "active",  "t": "...", "data": { "snapshot_at": "...", "per_instance": [..], "items": [..] }}
-{"op": "push",  "id": "s4", "topic": "alert",   "t": "...", "data": { "event": { ...4.13 알림 이벤트 스키마 } }}
+{"op": "push",  "id": "s4", "topic": "alert",   "t": "...", "data": { "event": { ...4.13 알림 이벤트 스키마(reason, rule {id, name, metric, unit} 포함) } }}
 {"op": "push",  "id": "s5", "topic": "overview","t": "...", "data": { "apps": [ { "app_id": 3, "status": "WARN", "tps": .., "p95_ms": .., "error_rate": .., "active": .., "firing": {..} } ] }}
 {"op": "push",  "id": "s6", "topic": "admin",   "t": "...", "data": { "change_id": "...", "instance_id": 12, "status": "applied" }}
 {"op": "error", "id": "s9", "code": "forbidden|limit_exceeded|invalid_params|topic_unknown", "message": "..."}
 {"op": "pong",  "t": 1729645323456, "server_t": "2026-10-23T01:02:03.700Z"}
 {"op": "notice", "code": "backpressure", "topic": "xlog", "dropped": 1250}
+{"op": "reauth"}
 ```
+
+- `counter`의 `heap_used`(인스턴스 평균 힙 사용의 합, 바이트)·`gc_pause_ms`(GC 정지 증가분 합, ms)·`cpu`(인스턴스 평균 `process_cpu_usage_ratio`의 평균)는 마지막으로 닫힌 5초 창(`ts` 기준)의 JVM 값이며 4.4 `series`와 같은 정의다. 창에 실시간으로 도착한 표본이 없으면 null(늦은 행·WAL 복구분은 push하지 않음, D-15). `kind`와 무관하다(C-212 (1)).
+- `reauth`는 서버 → 클라이언트 프레임이다. 업그레이드 뒤 세션이 만료·폐기되면 서버가 보내고 close `4401`로 닫는다. 클라이언트가 보낸 `reauth`는 `invalid_params`로 답한다(C-213 (1)(2)).
 
 ### 5.3 토픽 규칙
 
@@ -458,15 +467,15 @@
 | `xlog` | 100ms 묶음 | 종료 트랜잭션 점(컬럼형, 4.5와 동일 필드). 도착이 `ts + 60s`를 넘는 행은 제외(D-15) | viewer |
 | `counter` | 5초 | 앱 카운터(대시보드 타일·시계열 마지막 점·인스턴스별 액티브·상태) | viewer |
 | `active` | 5초 | 액티브 스냅샷(4.9와 동일) | viewer |
-| `alert` | 즉시 | 알림 상태 전이·전송 결과 | viewer |
-| `overview` | 5초 | 전체 현황 행 변동분 | viewer |
+| `alert` | 즉시 | 알림 상태 전이·전송 결과. 모든 전이에 이력과 같은 `reason`을 싣고, `rule`은 REST와 같은 {id, name, metric, unit}(C-228 (2)·C-230 (5)) | viewer |
+| `overview` | 5초 | 추적 앱 전체 행(latest-only, 행 수는 추적 앱 수로 묶임, C-213 (3)) | viewer |
 | `admin` | 즉시 | 설정 변경 적용 결과, 킬 스위치 결과, 명령 상태 전이(`command_id`) | admin(명령 상태는 요청자) |
 
 - 백프레셔: 구독자 송신 버퍼가 1MB를 넘으면 가장 오래된 `xlog` 묶음부터 버리고 `notice backpressure`로 드롭 수를 알린다. `counter`·`active`는 최신 1건만 유지.
 - 서버 측 시간 `t`는 묶음 생성 시각. 클라이언트는 `ping/pong`으로 왕복 지연을 측정해 "N초 전 기준" 표시에 쓴다.
 - 재접속: 클라이언트는 지수 백오프(1s→30s)로 재접속하고, 마지막 수신 `t`부터 현재까지를 REST(`/xlog`, `/dashboard`)로 보충한다(2.0 공통 규칙). 서버는 재전송하지 않는다.
 - 하트비트: 클라이언트 `ping` 30초, 서버는 60초 무응답 시 close `4408`.
-- close 코드: `4401` 미인증·세션 폐기, `4403` Origin 불일치, `4408` 타임아웃, `4429` 연결 수 초과, `1012` 서버 재시작.
+- close 코드: `4401` 세션 폐기(업그레이드 뒤 세션이 만료·폐기되면 서버 → 클라이언트 `{"op": "reauth"}` 프레임 뒤 close), `4408` 타임아웃, `4413` 수신 메시지 4KB 초과, `4429` 연결 수 초과, `1003` 바이너리 메시지, `1011` 송신 실패, `1012` 서버 재시작. 핸드셰이크 실패는 WS close 코드가 아니라 HTTP 401(세션 없음·위조)·403(교차 Origin)이다(C-213 (1)).
 
 ## 6. 딥링크 URL 상태 ↔ API 매핑 (DSN-14-17, F-U14, SEC-64)
 

@@ -29,7 +29,7 @@
 | DSN-17-11 | 에어갭 반입 검증은 **GPG 분리 서명 + SHA-256**으로 한다. cosign keyless는 온라인 환경 보조 수단. 공개키 지문은 번들·문서·저장소 세 곳에 게시한다 | cosign만 | 폐쇄망에서 Sigstore 인프라에 닿을 수 없다. O-R06·SEC-72 | SEC-72 |
 | DSN-17-12 | 에이전트 설치는 "jar 1개 + yml 1개 + `-javaagent` 1줄"을 유지하고, 토큰은 `server.token-file`로 배포하는 것을 기본 패턴으로 문서화한다 | 환경변수 토큰 | 파일 권한으로 보호, 진단 번들 마스킹과 일관. SEC-06 | O-A08 |
 | DSN-17-13 | 서버 자기 메트릭은 `/actuator/prometheus`를 **별도 관리 포트(기본 8081, 127.0.0.1 바인딩)**로 노출하고, 원격 스크랩은 베어러 토큰 + IP 허용 목록으로 연다. `health`는 상세 숨김 | 8080 공용 | SEC-55 | SEC-55 |
-| DSN-17-14 | 운영 작업(보존 변경, 정리, 재구축, 백업 트리거)은 `argos-admin` CLI(서버 jar의 서브커맨드)로 수행하고 모두 감사 로그에 남긴다 | DB 직접 조작 | 절차를 코드로 고정, 감사 가능 | F-S22, SEC-80 |
+| DSN-17-14 | 운영 작업(보존 변경, 정리, 재구축·정합 검사·소급, 토큰·비밀값·TLS)은 `argos-admin` CLI(서버 jar의 서브커맨드)로 수행하고 읽기 전용(`version`·`retention show`)을 뺀 모두 감사 로그에 남긴다. 백업·복원은 스크립트(`backup.sh`·`restore.sh`, §4.4)가 수행하고 전용 감사 이벤트를 두지 않는다. 그 감사 근거는 스크립트가 부르는 `argos-admin secrets verify`의 `ADMIN_COMMAND_EXECUTED`(purpose=backup|restore)와 `migrate`·`consistency check` 행이다(복원 검증 행은 이름 교체가 성공할 때만 라이브에 남는다) | DB 직접 조작 | 절차를 코드로 고정, 감사 가능 | F-S22, SEC-80 |
 
 ## 2. 설치 형태 개요
 
@@ -40,7 +40,7 @@
 | Docker Compose | 평가, 소규모 운영, Docker 허용 조직 | argos-server 이미지, ClickHouse·PostgreSQL 공식 이미지(다이제스트 고정), `.env` 생성 스크립트 | Docker 24+, Compose v2 | 10분(N-11 30분 이내), 데모 프로파일 5분(N-16) |
 | tar + systemd | 컨테이너 금지 조직, 베어메탈·VM 운영 | `argos-server.jar`, `bin/*.sh`, systemd 유닛, 설정 템플릿, ClickHouse·PostgreSQL 설정 조각 | JDK 21, ClickHouse·PostgreSQL OS 패키지(온라인) 또는 외부 DB | 30분 |
 | 에어갭 번들 | 폐쇄망 | 위 두 형태 + 이미지 tar + DB deb/rpm + 체크섬·서명·공개키 지문 + 오프라인 문서 | USB·내부 저장소 반입 | 30분 + 반입 검증 |
-| 데모 프로파일 | 첫 5분 | Compose + 샘플 앱(에이전트 부착) + 부하 생성기 | Docker | 60초 내 XLog 점 |
+| 데모 프로파일 | 첫 5분 | Compose + 데모 오버레이 `compose.demo.yaml`(샘플 앱 2개(에이전트 부착)·데모 DB·부하 생성기) | Docker(데모 메모리 최소 7,396MiB) | 60초 내 XLog 점 |
 
 ### 2.2 공통 구성도(S 토폴로지)
 
@@ -58,7 +58,7 @@
 |---|---|---|
 | `argos-server-X.Y.Z.jar`(부트 jar) | `:server:bootJar` | tar: `/opt/argos/lib/`, 이미지: `/app/argos-server.jar` |
 | `ghcr.io/<org>/argos-server:X.Y.Z` | jib multi-arch | Compose |
-| `ghcr.io/<org>/argos-demo-app:X.Y.Z`, `argos-demo-load:X.Y.Z` | sample-apps jib | Compose demo 프로파일 |
+| `ghcr.io/<org>/argos-demo-app:X.Y.Z`, `argos-demo-load:X.Y.Z` | sample-apps jib | Compose 데모 오버레이(`compose.demo.yaml`, demo 프로필) |
 | `argos-agent-X.Y.Z.jar` | `:agent:agent-dist` | 계측 대상 서버 임의 경로(권장 `/opt/argos-agent/`) |
 | `argos-server-X.Y.Z.tar.gz` | `:deploy:tarDist` | `/opt/argos/` |
 | `argos-airgap-X.Y.Z-<arch>.tar` | `:deploy:airgapBundle` | 반입 후 임시 디렉터리 |
@@ -69,7 +69,8 @@
 
 | 파일 | 내용 |
 |---|---|
-| `compose.yaml` | 기본 서비스 3개(server, clickhouse, postgres), 프로파일 `demo`(sample-app-a, sample-app-b, load-generator) |
+| `compose.yaml` | 기본 서비스 3개(server, clickhouse, postgres). 데모 서비스는 넣지 않는다 |
+| `compose.demo.yaml` | 데모 오버레이(§3.9): 서버 데모 모드·부트스트랩 앱 파일, 프로필 `demo`의 demo-db·sample-app-a·sample-app-b·load-generator. `argos-env-init.sh --demo`가 `.env`에 `COMPOSE_FILE`(이 파일 포함)·`COMPOSE_PROFILES=demo`를 써서 일반 `docker compose` 명령이 데모를 쓴다. 운영 설치에는 넣지 않는다 |
 | `compose.proxy.yaml` | 선택 오버레이: Caddy 또는 nginx 리버스 프록시(443, 자동 인증서 또는 사용자 인증서) |
 | `.env.example` | 모든 변수 이름과 설명, **값은 비움** |
 | `argos-env-init.sh` | `.env`·`secrets/` 생성(§3.7) |
@@ -77,7 +78,7 @@
 | `config/server/application-compose.yaml` | 컨테이너 전용 서버 설정 오버레이(호스트명·경로) |
 | `config/clickhouse/config.d/argos.xml`, `users.d/argos.xml` | 13 문서가 정의한 서버·사용자 설정. 설치 스크립트가 RAM 값만 치환 |
 | `config/postgres/init/01-argos.sql` | 스키마 `argos`·사용자 생성(비밀번호는 환경변수에서) |
-| `config/demo/argos-agent.yml` | 데모 에이전트 설정(토큰 파일 참조) |
+| `config/demo/argos-agent.yml`, `config/demo/bootstrap-apps.yaml` | 데모 에이전트 설정(토큰 파일 참조), 데모 앱 2개의 부트스트랩 파일(`argos.bootstrap.apps-file`) |
 | `smoke.sh` | 설치 후 검증: 포트 집합, `.env` 권한, health, 설정 토큰 접근 제어 |
 
 ### 3.2 `compose.yaml` 스케치
@@ -162,7 +163,7 @@ services:
     networks: [back]                           # 호스트 포트 없음
     mem_limit: ${ARGOS_PG_MEM:-1536m}
 
-  # ---- demo 프로파일 ----
+  # ---- demo 프로필: 실제로는 compose.yaml이 아니라 오버레이 compose.demo.yaml에 있다(§3.9) ----
   sample-app-a:
     profiles: [demo]
     image: ghcr.io/<org>/argos-demo-app:${ARGOS_VERSION}@sha256:<digest>
@@ -207,7 +208,7 @@ networks:
 규칙
 
 - `server`만 `front`·`back` 양쪽, DB·데모 앱은 `back`(internal)만. 알림 채널(SMTP·Slack·웹훅)은 `server`가 `front`로 나간다.
-- 데모 프로파일의 에이전트 토큰은 `argos-env-init.sh --demo`가 생성해 서버 무인 설치 시 `demo` 앱 2개와 함께 등록한다(12 문서의 `ARGOS_BOOTSTRAP_APPS` 파일 형식).
+- 데모 프로파일의 에이전트 토큰은 `argos-env-init.sh --demo`가 앱마다 하나씩(`secrets/demo_order_api_token`·`demo_payment_api_token`) 생성하고, 서버가 기동마다 부트스트랩 앱 파일(`argos.bootstrap.apps-file`, YAML `apps[].name/env/token-file`, 멱등)로 `demo` 환경 앱 2개와 함께 등록한다.
 - 데모 모드(`ARGOS_DEMO_MODE=true`)에서만 `collector.allow-plaintext=true`이며 UI 상단에 데모 배너를 표시한다. 운영 설치 스크립트는 이 변수를 쓰지 않는다.
 
 ### 3.3 네트워크·포트 정책
@@ -264,7 +265,7 @@ networks:
 | `ARGOS_MGMT_EXPOSE` | `false` | `true`면 `127.0.0.1:8081` 노출 |
 | `ARGOS_SERVER_MEM`, `ARGOS_CH_MEM`, `ARGOS_PG_MEM` | 산출 | 컨테이너 메모리 상한 |
 | `ARGOS_SERVER_JAVA_OPTS` | `-Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxDirectMemorySize=512m -XX:+ExitOnOutOfMemoryError` | JVM 옵션 |
-| `ARGOS_DEMO_MODE` | `false` | 데모 배너·평문 gRPC 허용·데모 앱 자동 등록 |
+| `ARGOS_DEMO_MODE` | `false` | 데모 배너·평문 gRPC 기본값. `argos-env-init.sh --demo`만 `true`로 쓴다. 데모 앱 등록은 `ARGOS_BOOTSTRAP_APPS_FILE`(§3.9) |
 | `ARGOS_START_PERIOD` | `60s` | 서버 healthcheck 유예 |
 | `ARGOS_LOG_LEVEL` | `INFO` | 서버 로그 레벨 |
 | `ARGOS_TZ_DISPLAY` | `UTC` | 알림 메시지 표시 시간대(저장은 항상 UTC) |
@@ -274,9 +275,10 @@ networks:
 
 ### 3.9 데모 프로파일
 
+- 데모는 `compose.yaml`의 프로필이 아니라 오버레이 `compose.demo.yaml`이다. `argos-env-init.sh --demo`(무인 설치 + IP `masked` + 게시 주소 기본 `127.0.0.1`)가 `.env`에 `ARGOS_DEMO_MODE=true`·`COMPOSE_FILE`(`compose.yaml:compose.unattended.yaml:compose.demo.yaml`)·`COMPOSE_PROFILES=demo`를 쓰고, 데모 앱 토큰 2개와 데모 DB 비밀번호를 `secrets/`(0600)에 만든다. 데모 앱은 Argos PostgreSQL이 아닌 별도 `demo-db`(PostgreSQL)를 쓴다. 메모리 계획은 데모 서비스 예약 1,536MiB를 먼저 빼고(최소 7,396MiB), healthcheck 간격 3초는 데모 오버레이에서만 쓴다.
 - `docker compose --profile demo up -d` → 이미지 다운로드 제외 60초 내 XLog에 점이 흐른다(N-16). 부하 생성기는 50 TPS 기본, 믹스는 정상 70% / 느림(300ms~3초) 10% / 에러(5xx·예외) 5% / N+1(SQL 20개) 5% / 분산 호출(order → payment) 10%, 그리고 샘플 앱의 `@Scheduled` 배치가 2분마다 실행된다(S-01·S-03·S-05·S-09 재현).
 - 샘플 앱 이미지는 `sample-apps/shop-boot3` + 에이전트 jar 동봉(`-javaagent:/opt/argos-agent/argos-agent.jar`). 데모 에이전트 설정은 `capture.sql-parameters: masked`, IP `masked` 등 **운영 기본값과 동일**해 데모가 곧 기본 설정 시연이 된다.
-- 서버는 데모 모드에서 `demo` 환경의 앱 2개와 토큰, 권장 알림 규칙을 자동 등록한다. UI 상단에 "DEMO MODE: plaintext gRPC enabled, sample traffic" 배너.
+- 서버는 데모 모드에서 평문 gRPC 기본값만 공급하고(운영 Compose에는 평문이 없음을 시험으로 보장) 기동마다 WARN을 남긴다. `demo` 환경의 앱 2개와 토큰은 부트스트랩 앱 파일로, 권장 알림 규칙과 함께 등록된다. UI는 공개 `/setup/status`의 `demo_mode`로 "DEMO MODE: plaintext gRPC enabled, sample traffic" 배너를 띄운다(셸 main 첫 요소 sticky, 로그인·설정 화면 상단, 키오스크 제외. 15 §3).
 - 데모 종료: `docker compose --profile demo down -v`.
 
 ### 3.10 리버스 프록시(443) 가이드 개요
@@ -353,14 +355,16 @@ WantedBy=multi-user.target
 
 ### 4.4 운영 스크립트 사양
 
+Compose 설치는 같은 사양을 `deploy/compose/`의 `backup.sh`·`restore.sh`·`diag-bundle.sh`와 `argos-compose.sh backup|restore|diag|upgrade`로 구현한다(POSIX sh, 절차 `docs/ops/backup-restore.md`). tar 설치의 `bin/` 스크립트와, Compose 경로에 없는 upgrade ⑧단계(설정 템플릿 diff)·`diag --include-config`는 WO-76(tar + systemd)에서 만든다.
+
 | 스크립트 | 입력 | 동작 | 출력·종료 코드 |
 |---|---|---|---|
-| `upgrade.sh <tar.gz>` | 새 릴리스 tar, `--yes` | ① `verify-release.sh` ② 호환 범위 검사(현재 X.Y → 새 X'.Y': 지원 중 마이너에서만, 메이저 건너뛰기 거부) ③ 접속 에이전트 버전 분포 조회 → 새 서버 호환 범위 밖 에이전트 수 경고 ④ PostgreSQL 덤프(백업 §10) ⑤ `releases/<old>/`에 jar·conf 보관 ⑥ `systemctl stop` ⑦ jar 교체·링크 ⑧ 설정 템플릿 diff 표시(새 키 추가만 자동, 변경은 수동) ⑨ `migrate` ⑩ `start` + health ⑪ 실패 시 자동 롤백 제안 | 단계별 로그, 소요 시간(목표 10분), 0/8(롤백 필요) |
-| `backup.sh [--clickhouse]` | 대상 디렉터리(기본 `/var/backups/argos`, 외부 마운트 권장), `--encrypt <age 공개키|gpg id>` | PostgreSQL `pg_dump -Fc`(스키마 `argos`) → 0600 → 선택 암호화 → 7일 초과 삭제. `--clickhouse`면 13 문서의 `BACKUP ... TO Disk('backups')` 증분(외부 대상 필수, 같은 디스크면 거부) | 산출물 경로·크기·체크섬, 0/1 |
-| `restore.sh <pg dump> [--clickhouse <backup>]` | 덤프 파일, 마스터 키 파일 | 서버 정지 → PostgreSQL 복원 → (선택) ClickHouse 복원 → 마스터 키 검증(채널 비밀값 복호화 시도) → `migrate`(복원본이 구버전이면 전진) → 기동 → 정합 검사 트리거 | 0/1, 시점 불일치 경고 |
-| `diag-bundle.sh` | `--since 24h`, `--include-config` | 서버 로그(기간), `journalctl`, `application.yml`(비밀값 참조만), 유효 설정 덤프(`argos-admin config effective`, 비밀값 마스킹), 버전·`/actuator/info`, 자기 메트릭 스냅샷, `system.parts`·디스크·메모리, 접속 에이전트 요약, 마이그레이션 이력. **토큰·비밀번호·마스터 키·채널 URL은 `****`로 마스킹**(SEC-06·26) | `argos-diag-<host>-<ts>.tar.gz`(0600) |
-| `verify-release.sh <dir>` | 릴리스 자산 디렉터리 | `SHA256SUMS` 검증 → `SHA256SUMS.asc` GPG 서명 검증(공개키 지문을 스크립트에 내장, 문서와 대조) → (온라인) `cosign verify-blob` 선택 → 결과 표 | 0(전부 통과)/1 |
-| `argos-admin` | 서브커맨드 | `migrate`, `config effective|check`, `retention show|apply`, `rollup rebuild --date`, `consistency check --date`, `cleanup instances|dictionary|commands`, `token issue|revoke|rotate`, `setup-token regenerate`, `master-key rotate`, `tls reload`, `version`. 모두 감사 로그 | 표 출력, JSON(`--json`) |
+| `upgrade.sh <tar.gz>` (Compose: `argos-compose.sh upgrade --image <ref> [--yes]`, `upgrade --rollback`) | 새 릴리스 tar(Compose는 이미지 참조), `--yes` | ① `verify-release.sh`(tar) ② 호환 범위 검사(현재 X.Y → 새 X'.Y': 지원 중 마이너에서만, 다운그레이드·메이저 건너뛰기 거부) ③ 접속 에이전트 버전 분포 조회 → 새 서버 호환 범위 밖 에이전트 수 경고 ④ PostgreSQL 덤프(백업 §10, `--label pre-upgrade-<from>-<to>`) ⑤ `releases/<old>/`에 jar·conf 보관(Compose는 `upgrade-state.json`과 `.env`의 `ARGOS_SERVER_IMAGE`) ⑥ `systemctl stop` ⑦ jar 교체·링크 ⑧ 설정 템플릿 diff 표시(새 키 추가만 자동, 변경은 수동. tar만) ⑨ `migrate` ⑩ `start` + health ⑪ 어제(UTC) `consistency check`(오늘은 진행 중인 날이라 판정 불가) ⑫ 실패 시 롤백 안내 | 단계별 로그, 소요 시간(목표 10분). 0 성공(이미 같은 버전 포함), 2 다운그레이드·메이저 건너뛰기·사전 조건 미충족(무변경), 1 백업 실패(무변경), 8 서버를 멈추거나 교체한 뒤 실패(롤백 필요) |
+| `backup.sh [--clickhouse]` | 대상 디렉터리(Compose `ARGOS_BACKUP_DIR`, 기본 `./backups`, 0700. tar `/var/backups/argos`. 외부 마운트 권장), `--encrypt age:<recipient>|gpg:<key id>`, `--keep-days N`, `--label L`, `--json` | PostgreSQL `pg_dump -Fc --schema=argos`(`argos_backup`) + `manifest.json`(서버 이미지·버전, Flyway 버전, 마스터 키 kid, 파일별 SHA-256, CH 백업 이름)을 세트 디렉터리 `argos-backup-<UTC>[-L]`(0700, 파일 0600)에 → 선택 암호화(`age` 우선, GPG 대안. 호스트에 이미 설치된 도구만 쓰고 내려받지 않으며, 없으면 종료 2. 평문 사본을 남기지 않음) → 보존 기간(기본 7일, `ARGOS_BACKUP_KEEP_DAYS`) 초과 세트 삭제. 남은 CH 증분 백업이 기대는 세트는 지우지 않아 세트가 최대 약 2주 남을 수 있다. `--clickhouse`면 13 문서의 `BACKUP ... TO Disk('backups')` 증분을 `ARGOS_CH_BACKUP_DIR`(`compose.chbackup.yaml`, 다른 디스크의 외부 마운트 디렉터리만)로. 같은 디스크면 거부. 일정은 문서화한 호스트 cron(cron 컨테이너 없음) | 세트 경로·크기·체크섬. 0 완료, 1 실패(새 세트를 남기지 않음, 같은 디스크 대상 포함), 2 사전 조건·사용법 오류 |
+| `restore.sh <세트 디렉터리>` | 세트 디렉터리, `--clickhouse`, `--master-key <file>`(세트에 맞는 키가 `secrets/master_key`가 아닐 때, 이전 키는 `master_key.pre-restore-<time>` 0600으로 보관), `--decrypt-identity <file>`(age), `--yes` | ① manifest·파일별 SHA-256·복호화·마스터 키 kid를 manifest와 사전 비교(어떤 docker 호출보다 먼저. 하나라도 틀리면 무변경) ② 서버 정지 ③ 스테이징 DB `argos_restore`에 복원 ④ `argos-admin secrets verify`로 저장된 비밀값 복호화 확인 ⑤ 원자적 이름 교체(이 전까지 라이브 DB 불변. 틀린 키면 상태·감사 행·서버·키 파일 불변, 스테이징 잔여 없음) ⑥ (선택) ClickHouse `DROP` + `RESTORE` ⑦ ID 시퀀스 보정: CH 1h 롤업의 최대 app/instance id를 `argos_reader`로 읽어 시퀀스가 그 id를 다시 줄 때만 `setval`(읽기 실패는 WARN. 원본 보존이 1h 롤업 보존보다 길면 원본에만 있는 id는 고려되지 않는다, 기본값에서는 해당 없음. 서버도 기동 때 같은 규칙으로 확인) ⑧ `migrate`(복원본이 구버전이면 전진) ⑨ 기동 ⑩ 백업 이후 날의 정합 검사(경고만) | 0 복원(시점 불일치는 WARN), 1 실패(메시지가 무엇이 바뀌었는지 말함), 2 사전 조건·사용법 오류(무변경) |
+| `diag-bundle.sh` (Compose: `argos-compose.sh diag [--since 24h] [--out dir]`) | `--since 24h`, `--include-config`(tar, WO-76) | 서버 로그(기간), `journalctl`, `application.yml`(비밀값 참조만), 유효 설정 덤프(`argos-admin config effective`, 비밀값 마스킹), 버전·`/actuator/info`, 자기 메트릭 스냅샷, `system.parts`·디스크·메모리, 접속 에이전트 요약, 마이그레이션 이력. Compose는 서버 컨테이너의 `argos-admin bundle` + `compose ps`·이미지 다이제스트·마스킹한 `.env`·CH/PG 로그. **토큰·비밀번호·마스터 키·채널 URL은 `****`로 마스킹**(SEC-06·26) | `argos-diag-<host>-<ts>.tar.gz`(Compose `argos-diag-compose-<host>-<UTC>.tar.gz`, 0600) |
+| `verify-release.sh [--offline] [--key <asc>] [--fingerprint <FPR>] [--repo <owner/name>] [<version>] <dir>` | 릴리스 자산 디렉터리, 공개키(기본 `<dir>/ARGOS-RELEASE-KEY.asc`, 없으면 저장소 `keys/ARGOS-RELEASE-KEY.asc`), 기대 지문(기본은 스크립트 상수 = `keys/ARGOS-RELEASE-KEY.fingerprint`·`SECURITY.md`. 조직 키가 생기기 전에는 자리표시라 `--fingerprint` 필수) | `SHA256SUMS` 검증 → 임시 GNUPGHOME에 공개키 가져와 지문 대조 → `SHA256SUMS.asc`·각 `<asset>.asc` GPG 서명 검증 → (온라인, `--offline`이 아닐 때) `cosign verify-blob`(`<asset>.sigstore.json` 번들)·이미지 `cosign verify`·`gh attestation verify`, 도구가 없으면 SKIPPED → 결과 표 | 0(전부 통과, SKIPPED·WARN 허용)/1(검사 실패)/2(사용법) |
+| `argos-admin` | 서브커맨드 | `migrate`, `config effective [--changed]|check`, `retention show|apply`, `rollup rebuild --date [--table]`, `consistency check --date [--rebuild]`, `apdex reapply --app [--service] --from --to`, `cleanup instances|dictionary|commands`, `token create`(= `issue`)`|revoke|rotate`, `setup-token regenerate`, `secrets rekey`(정식 명령. `master-key rotate --new-key-file`은 별칭)`|verify`, `tls reload`, `bundle`, `version`(전체 사용법 `docs/ops/admin-cli.md`). 읽기 전용인 `version`·`retention show`를 뺀 모두 감사 로그(전용 이벤트가 없으면 `ADMIN_COMMAND_EXECUTED`, 재구축·정합·소급은 `ROLLUP_REBUILT`·`CONSISTENCY_CHECKED`·`APDEX_REAPPLIED`) | 표 출력, JSON(`--json`). 0 성공, 1 실패, 2 인자 오류, 4 한도(활성 토큰 5개) |
 
 ## 5. 에어갭 번들
 
@@ -452,7 +456,7 @@ log:
 | 서버 일반 설정(`application.yml`) | 파일 수정 → `argos-admin config check` → `systemctl restart`(또는 `docker compose up -d`). 계획 정지 1분 | 기동 로그에 설정 해시 |
 | 보존(`argos.retention.*`) | 파일 수정 → 재기동 시 러너가 `ALTER TABLE ... MODIFY TTL`(연장, 재물질화 없음) 또는 단축 안내(다음 TTL 주기). 또는 `argos-admin retention apply`로 무중단 적용 | 감사 로그 `retention.changed`(전후값) |
 | TLS 인증서 교체 | 파일 교체 → 자동 감지(파일 변경 감시) 또는 `argos-admin tls reload`. 재기동 없음(SEC-09) | `tls.reloaded` |
-| 마스터 키 교체 | `argos-admin master-key rotate --new <file>`: 채널 비밀값·명령 결과 재암호화 → 설정 파일 경로 교체 → 재기동 | `master-key.rotated` |
+| 마스터 키 교체 | 정식 명령 `argos-admin secrets rekey [--new-key <file>]`(별칭 `master-key rotate --new-key-file`). 문서화한 절차: 새 키를 `argos.master-key-file`, 이전 키를 `argos.security.master-key.previous-file`로 두고 재기동 → `secrets rekey`(채널 비밀값·서명 키·명령 결과·앱 user_id 솔트 재암호화) → 이전 키 설정 제거 → 재기동 | `MASTER_KEY_ROTATED`(키 id·행 수만) |
 | 에이전트 동적 설정 | UI 관리 화면(사유·diff·결과·되돌리기, F-S29). 에이전트 `remote-config.allow` 밖 키는 거부 | `agent-config.pushed` |
 | 에이전트 정적 설정 | 앱 소유자가 yml 수정 + 재기동(또는 `설정 리로드` 명령으로 허용 키만) | 인스턴스 설정 해시 변경 이벤트 |
 
@@ -533,7 +537,7 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 | T-1일 | 릴리스 노트·업그레이드 가이드(`docs/upgrade/X.Y.md`) 확인, `verify-release.sh`, 호환 범위 밖 에이전트 수 확인(관리 화면 "에이전트 버전 분포") | |
 | T-10분 | 알림 일시 중지(점검, 서버 자기 규칙 포함) | 수집 중단 구간은 D-18로 표시된다 |
 | T+0 | `upgrade.sh`(Compose: `argos-compose.sh upgrade`) 시작: 백업 → 정지 → 교체 → 마이그레이션 → 기동 | 에이전트는 큐(120초분)에 쌓고 재접속 백오프 |
-| T+5 | health 통과, `argos-admin consistency check --date today` 트리거, 관리 화면에서 세션 수 복귀 확인 | |
+| T+5 | health 통과, 스크립트가 어제(UTC) 날짜로 `argos-admin consistency check --date <어제>` 실행(오늘은 진행 중인 날이라 판정 불가), 관리 화면에서 세션 수 복귀 확인 | 종료 코드: 0 성공, 2 다운그레이드·메이저 건너뛰기·사전 조건 미충족(무변경), 1 백업 실패(무변경), 8 서버를 멈추거나 교체한 뒤 실패(§8.4 롤백) |
 | T+10 | 알림 재개, 완료 기록 | 10분 초과 시 마이그레이션 소요가 원인이면 N-22 위반으로 기록 |
 
 ### 8.3 마이그레이션 실행 순서
@@ -544,7 +548,7 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 
 ### 8.4 롤백
 
-- 대상: 직전 마이너까지. `upgrade.sh --rollback`은 `releases/<old>/`의 jar·conf를 복원하고 PostgreSQL을 **업그레이드 직전 덤프로 복원**한다(그 사이 수집된 메타데이터는 유실, 감사 로그에 기록). ClickHouse 스키마는 되돌리지 않는다(추가 컬럼·테이블은 구버전이 무시).
+- 대상: 직전 마이너까지. `upgrade.sh --rollback`(Compose: `argos-compose.sh upgrade --rollback`, 업그레이드 전 백업을 `restore.sh`로 복원)은 `releases/<old>/`의 jar·conf를 복원하고 PostgreSQL을 **업그레이드 직전 덤프로 복원**한다(그 사이 수집된 메타데이터는 유실, 감사 로그에 기록). ClickHouse 스키마는 되돌리지 않는다(추가 컬럼·테이블은 구버전이 무시).
 - 롤백 전 조건: 새 버전이 추가한 MV로의 읽기 전환이 끝났다면 구버전은 구 MV를 그대로 읽으므로 안전. 러너는 "읽기 전환 후 구 MV 삭제"를 **다음 마이너**에서 하도록 지연해 롤백 창을 보장한다.
 
 ### 8.5 베타 → GA 경로
@@ -568,49 +572,58 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 
 ### 9.2 디스크 임계 동작(서버 자동, F-S23)
 
+기준은 가장 찬 ClickHouse 디스크의 사용률이고, 저장소 상태 잡(`argos.ops.storage-health-interval`, 1분)이 판정한다. DROP 순서·대상의 정본은 13 §8이다.
+
 | 사용률 | 동작 | 표시 |
 |---|---|---|
-| 80% | 경고 알림(기본 자기 규칙), 수집 상태 패널 경고 | 노랑 |
-| 90% | **비상 보존 단축**: 가장 오래된 `profile_step` 파티션부터, 그다음 `xlog` 파티션 순으로 DROP(한 번에 1일, 85% 아래까지). 심각 알림 | 빨강, "비상 보존 단축 N일" 배지 |
-| 95% | ClickHouse insert 중단, WAL만 기록(상한 10GiB). WAL 초과분은 서버 드롭으로 카운트. 심각 알림 | 수집 중단 음영(D-18) |
-| 복구 | 디스크 확보 후 WAL 재적재 → 정합 검사 트리거 | |
+| 80% | 경고 로그와 경고 알림(기본 자기 규칙 "서버 디스크") | 전체 현황 "수집 서버" 패널 디스크 사용률 |
+| 90% | **비상 보존 단축**: 원본 테이블의 가장 오래된 일 파티션을 `profile_step` → `metric`·`sql_stat_raw`·`ext_stat_raw` → `xlog` 순으로 한 번에 하나씩(분당 `argos.ops.emergency.drops-per-minute`, 기본 1) 85% 아래가 될 때까지 DROP. 오늘(UTC) 파티션과 롤업은 지우지 않는다. DROP마다 `events(type='retention_emergency')`, 감사 `RETENTION_EMERGENCY_DROP`, `argos_retention_emergency_drops_total{table}`. 심각 알림 | 서버 로그 1줄/파티션, 이벤트 |
+| 95% | ClickHouse insert 중단, WAL만 기록(상한 10GiB). WAL 초과분은 서버 드롭으로 카운트. 93% 아래에서 insert 재개(재개 시 WAL 자동 재적재). 심각 알림 | 수집 중단 음영(D-18) |
+| 복구 | 디스크 확보 후 WAL 재적재 → 정합 검사(야간 잡 또는 수동) | |
 
-운영자 조치 순서: 디스크 추가 또는 보존 단축(§9.1) → `argos-admin retention show`로 확인 → 비상 단축 배지 해제.
+- DROP 뒤에도 ClickHouse `old_parts_lifetime`(480초) 동안 디스크가 바로 줄지 않아 추가 DROP이 날 수 있다. 1.0은 이 동작을 운영 문서(`docs/ops`)에 적는 것으로 대응하고, 예상 회수량을 보고 DROP을 멈추는 판정은 1.x다.
+- 1.0에는 저장소 상태 화면이 없다. 상태(디스크, parts, 비상 보존 단축 여부, dead-letter 등)는 `GET /api/v1/admin/storage/health`(operator)와 자기 메트릭으로 본다. 저장소 상태 패널은 Phase 2 계획에서 WO를 배정한다.
+
+운영자 조치 순서: 디스크 추가 또는 보존 단축(§9.1) → `argos-admin retention show`로 확인 → 사용률이 85% 아래로 내려가 비상 보존 단축이 멈췄는지 서버 로그·`/admin/storage/health`로 확인.
 
 ### 9.3 정리 작업 스케줄(서버 내장, `argos.ops.*`)
 
 | 작업 | 기본 시각 | 내용 |
 |---|---|---|
-| 정합 검사·재구축 | 매일 02:00(서버 로컬) | 전날 D-03·D-12 검사, 불일치 날 재구축, 결과를 수집 상태 패널 |
+| 정합 검사·재구축 | 매일 03:00(서버 시각, `argos.ops.reconcile.cron` 기본 `0 0 3 * * *`, `.enabled` 기본 true) | 전날(UTC) D-03·원본 대 1m·1m 대 1h 검사(D-12는 기록만), 불일치 날 재구축 후 재검사. 결과는 PG `reconcile_results`와 게이지 `argos_reconcile_mismatch_minutes{app}`(첫 검사의 불일치 분 수). 수동 실행 `argos-admin consistency check --date` |
 | 인스턴스 보관·정리 | 매일 03:00 | 7일 미접속 → 보관(숨김), 30일 → 삭제(SEC-14) |
-| 사전 정리 | 매일 03:30 | `last_seen` 90일 초과 사전 항목 삭제(SEC-13) |
+| 사전 정리 | 매일 03:30(`argos.ops.dictionary-cleanup.cron` 기본 `0 30 3 * * *`, `.enabled` 기본 true) | `last_seen` 90일 초과 사전 항목 삭제(SEC-13). `last_seen`은 `DictionaryEntries` 수신 때만 갱신되므로 90일 넘게 도는 에이전트의 사용 중 항목이 지워질 수 있고, 다음 `DictionaryRequest`로 복구된다. CLI `cleanup dictionary`는 실행 중 서버·다른 노드의 캐시를 비우지 못한다(둘 다 `docs/ops`에 명시) |
+| 에러 그룹 정리 | 매일 03:45(`argos.ops.error-group-cleanup.cron` 기본 `0 45 3 * * *`, `.enabled` 기본 true) | `last_seen` 90일 넘게 발생하지 않은 `error_groups` 삭제. 이후 재발생하면 새 그룹으로 다시 만든다 |
 | 명령 결과 만료 | 매일 04:00 | 30일 초과 `command_results` 삭제(SEC-22) |
 | 감사 로그 만료 | 매일 04:30 | 보존(기본 1년) 초과 삭제, 별도 계정(SEC-82) |
 | 알림 이력 정리 | 매일 05:00 | 1년 초과 `alert_events` 삭제 |
 | 토큰·인증서 만료 점검 | 매시 | 30일·7일 전 알림(SEC-03·09) |
-| PostgreSQL 백업 | 매일 01:00(systemd timer 또는 Compose cron 컨테이너) | §10 |
+| PostgreSQL 백업 | 매일 01:00(서버 내장이 아님: tar는 systemd timer, Compose는 문서화한 호스트 cron으로 `argos-compose.sh backup`. cron 컨테이너 없음) | §10 |
 
 ## 10. 백업·복구 (N-20, SEC-84)
 
 | 항목 | PostgreSQL(필수) | ClickHouse(선택) |
 |---|---|---|
 | 내용 | 사용자·세션, 앱·인스턴스, 토큰 해시, 사전 원문, 에러 그룹, 규칙·채널(암호문), 명령·결과(암호문), 이벤트, 감사, 마이그레이션 이력 | 트랜잭션·프로파일·메트릭·통계·롤업 |
-| 방법 | `pg_dump -Fc --schema=argos`, 0600, 선택 `age`/GPG 암호화 | `BACKUP DATABASE argos TO Disk('backups', '<ts>') SETTINGS base_backup = ...`(증분), 외부 마운트·S3 호환 대상만. 같은 디스크면 스크립트가 거부 |
-| 주기·보관 | 일 1회, 7일 | 일 1회, 7일 |
+| 방법 | `pg_dump -Fc --schema=argos`(`argos_backup` 계정) + `manifest.json`, 세트 디렉터리 0700·파일 0600, 선택 `age`(우선)/GPG 암호화(호스트에 이미 있는 도구만) | `BACKUP DATABASE argos TO Disk('backups', '<ts>') SETTINGS base_backup = ...`(증분), 대상은 외부 마운트 디렉터리(`ARGOS_CH_BACKUP_DIR`, Compose `compose.chbackup.yaml`, `backups.allowed_disk`)만. 같은 디스크면 스크립트가 거부. S3 호환 대상은 1.x |
+| 위치·주기·보관 | `ARGOS_BACKUP_DIR`(Compose 기본 `./backups`, 다른 디스크 권장), 문서화한 호스트 cron으로 일 1회(cron 컨테이너 없음), 7일(`ARGOS_BACKUP_KEEP_DAYS`) | 같은 세트에 포함, 일 1회, 7일. 남은 증분이 기대는 세트는 지우지 않아 최대 약 2주 남을 수 있다 |
 | RPO / RTO | 24시간 / 30분 | 24시간 / 데이터 크기 의존 |
 | 함께 보관해야 하는 것 | `conf/master.key`(없으면 채널 비밀값·명령 결과 복호화 불가), `conf/secrets.env`, `conf/tls/` | - |
 | 복구 리허설 | Gate 2 전 1회, 이후 분기 1회. `restore.sh`로 비참여자가 1시간 안에 | 포함 |
-| 시점 불일치 | PG가 CH보다 오래되면 "알 수 없는 인스턴스(id)"로 표시, 사전 키는 내용 해시라 에이전트 재접속 시 자가 복구. CH가 더 오래되면 조회 공백만 생긴다 | |
+| 시점 불일치 | PG가 CH보다 오래되면 백업 뒤 만든 앱·인스턴스의 CH 행은 어느 앱에도 속하지 않는 id로 남고(에이전트는 새 id로 등록), 백업 뒤 발급한 토큰은 다시 발급해야 한다. `restore.sh`와 서버 기동이 CH 1h 롤업의 최대 app/instance id로 PG 시퀀스를 올려(필요할 때만 `setval`) 새 앱·인스턴스가 그 id를 재사용하지 않게 한다. 원본 보존이 1h 롤업 보존보다 길면 원본에만 있는 id는 고려되지 않는다(기본값에서는 해당 없음). 사전 키는 내용 해시라 에이전트 재접속 시 자가 복구. CH가 더 오래되면 조회 공백만 생긴다 | |
 
 운영 매뉴얼에 "백업에는 개인정보 가능 필드(IP·user_id·SQL 원문·명령 결과)가 포함된다"를 명시한다.
+
+백업·복원 전용 감사 이벤트는 두지 않는다(감사 카탈로그 닫힌 목록 유지). 백업·복원의 감사 근거는 `argos-admin secrets verify`의 `ADMIN_COMMAND_EXECUTED`(purpose=backup|restore)와 `migrate`·`consistency check` 행이며, 복원 검증 행은 이름 교체가 성공할 때만 라이브 DB에 남는다.
 
 ## 11. 자기 모니터링·로그
 
 ### 11.1 메트릭 노출
 
-- `/actuator/prometheus`는 관리 포트 8081에서만. 로컬 스크랩(127.0.0.1)은 무인증, 원격은 `argos.security.management.token-file`의 베어러 토큰 + `allow-cidrs`. `/actuator/health`는 상세 숨김, `env`·`heapdump`·`threaddump`·`loggers` 비활성(SEC-55).
+- `/actuator/prometheus`(와 `/actuator/info`)는 관리 포트 8081에서만, 로컬 스크랩(127.0.0.1)도 포함해 항상 `argos.metrics.token-file`(Compose `secrets/metrics_token`)의 베어러 토큰(`Authorization: Bearer`)과 `argos.metrics.allow-cidrs` 안의 클라이언트를 요구한다. `/actuator/health`는 상세 숨김, `env`·`heapdump`·`threaddump`·`loggers` 비활성(SEC-55).
 - Prometheus 연동 예시(`prometheus.yml` job `argos-server`, `bearer_token_file`)와 Grafana 대시보드 JSON(서버 자기 상태)을 `deploy/monitoring/`에 제공한다.
-- 핵심 자기 메트릭(12·13 문서 정의): `argos_ingest_lag_seconds`, `argos_collector_rejected_total{reason}`, `argos_server_dropped_total{reason}`, `argos_wal_bytes`, `argos_sessions`, `argos_ch_parts_active{table}`, `argos_ch_delayed_inserts_total`, `argos_disk_usage_ratio{mount}`, `argos_notification_failures_total{channel}`, `argos_server_tls_cert_expiry_seconds`, `argos_agent_tokens_expiring`, `argos_consistency_mismatch_minutes`.
+- 핵심 자기 메트릭(12 §9.4 정의, 이름은 구현 기준): `argos_ingest_lag_seconds`, `argos_collector_rejected_total{reason}`, `argos_collector_dropped_total{reason}`(`quota`·`wal_full`·`dead_letter`), `argos_wal_bytes`, `argos_sessions_active`, `argos_instances{state}`(UP·WARN·STALE·DOWN), `argos_ch_parts_active{table}`, `argos_ch_delayed_inserts_total`, `argos_server_disk_usage_ratio{mount}`, `argos_notification_failures_total{channel}`, `argos_server_tls_cert_expiry_seconds`, `argos_agent_token_expiry_seconds`, `argos_reconcile_mismatch_minutes{app}`, `argos_commands_finished_total{type,status}`·`argos_commands_refused_total{type,reason}`, `argos_config_pushes_total{kind}`.
+- `argos_ingest_lag_seconds`는 percentile histogram이라 `/actuator/prometheus`에 quantile 시리즈가 없다. 외부 계약은 버킷(`_bucket`)이며 백분위는 PromQL로 계산한다(노드 간 합산 가능). 예: `histogram_quantile(0.99, sum by (le) (rate(argos_ingest_lag_seconds_bucket[5m])))`. 서버 내부 p99(전체 현황 패널·알림)는 Timer를 직접 읽는다.
 
 ### 11.2 기본 자기 알림 규칙(설치 시 생성, 01 문서 부록 A)
 
@@ -630,19 +643,19 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 
 | 증상 | 가능 원인 | 확인 | 조치 |
 |---|---|---|---|
-| 적재 지연 상승(`argos_ingest_lag_seconds` > 5) | ClickHouse merge 지연, DelayedInserts, 디스크 느림, 쿼리 과부하 | 저장소 상태 패널(parts·merges), `system.query_log` p99, 디스크 I/O | 무거운 조회 중단, `max_concurrent_queries` 확인, parts 폭증이면 §9.1 보존 단축·디스크 확장. 에이전트 쿼터(SEC-12) 조정 |
-| parts 폭증(파티션당 300 초과) | 늦은 도착 데이터로 과거 파티션 다수 생성, insert 주기 과소, 머지 스레드 부족 | `system.parts` 파티션별, 수집 상태 "늦은 도착" 수 | 시계 차이 큰 인스턴스 확인(D-15 가드), 13 문서 `background_pool_size`, 일시적으로 `OPTIMIZE TABLE ... PARTITION` |
-| 디스크 풀 | 보존 과다, 비상 단축 미동작, WAL 누적 | `argos_disk_usage_ratio`, `argos-admin retention show` | §9.2. 디스크 추가 또는 보존 단축. WAL은 ClickHouse 복구 후 자동 재적재 |
+| 적재 지연 상승(`argos_ingest_lag_seconds` p99 > 5초, 버킷에서 `histogram_quantile`로 계산) | ClickHouse merge 지연, DelayedInserts, 디스크 느림, 쿼리 과부하 | 전체 현황 "수집 서버" 패널, 저장소 상태 API `GET /api/v1/admin/storage/health`(parts·merges, 1.0은 화면 없음), `argos_ch_query_p99_seconds`, 디스크 I/O | 무거운 조회 중단, `max_concurrent_queries` 확인, parts 폭증이면 §9.1 보존 단축·디스크 확장. 에이전트 쿼터(SEC-12) 조정 |
+| parts 폭증(파티션당 300 초과) | 늦은 도착 데이터로 과거 파티션 다수 생성, insert 주기 과소, 머지 스레드 부족 | `system.parts` 파티션별(또는 `/admin/storage/health`), 대시보드 수집 품질 "늦은 도착" 수 | 시계 차이 큰 인스턴스 확인(D-15 가드), 13 문서 `background_pool_size`, 일시적으로 `OPTIMIZE TABLE ... PARTITION` |
+| 디스크 풀 | 보존 과다, 비상 단축으로 더 지울 것 없음, WAL 누적 | `argos_server_disk_usage_ratio{mount}`, `argos-admin retention show`, `/admin/storage/health`(비상 보존 단축 여부) | §9.2. 디스크 추가 또는 보존 단축. WAL은 ClickHouse 복구 후 자동 재적재 |
 | 에이전트 접속 거부 | 토큰 폐기·만료, 앱 미등록(승인 대기), 버전 호환 범위 밖, TLS 호스트명 불일치, 평문 접속 | 서버 로그 `UNAUTHENTICATED/PERMISSION_DENIED/FAILED_PRECONDITION` 사유, 관리 화면 승인 대기·버전 분포, 에이전트 로그 | `--check`로 재현. 토큰 재발급, 앱 승인, 에이전트 버전 교체, `ca-file`·SAN 확인 |
-| 시계 차이 경고(WARN) | 앱 서버 NTP 미동작 | 인스턴스 상세 시계 차이 값 | 앱 서버 chrony 수정. 서버 시계가 틀리면 전 인스턴스 WARN이므로 서버 먼저 |
-| WAL 복구 | 서버 비정상 종료, ClickHouse 장기 중단 | 기동 로그 "WAL replay N segments", `argos_wal_bytes` | 자동. 재적재 후 `consistency check` 결과 확인. WAL 손상 세그먼트는 격리(`data/wal/corrupt/`)·드롭 카운트 |
+| 시계 차이 경고(인스턴스 상태 WARN) | 앱 서버 NTP 미동작 | 인스턴스 상세 시계 차이 값(1초 이상이면 WARN). WARN은 UP이면서 경고 사유(시계 차이, 최근 5분 드롭, 최저 수용 에이전트 버전, 꺼진 모듈, 킬 스위치, 설정 drift, 컨텍스트 누수)가 하나 이상인 상태이며 `argos_instances{state="WARN"}`로도 센다 | 앱 서버 chrony 수정. 서버 시계가 틀리면 전 인스턴스 WARN이므로 서버 먼저 |
+| WAL 복구 | 서버 비정상 종료, ClickHouse 장기 중단 | 기동 로그 `WAL recovery scan finished in <n> ms: <n> segments, ...`(잘린 꼬리는 `WAL segment <n> cut at offset ...`), `argos_wal_bytes` | 자동(에이전트 포트를 열기 전에 재적재, ClickHouse 필요). 재적재 후 `consistency check` 결과 확인. 1.0은 손상 세그먼트 격리(`data/wal/corrupt/`)를 구현하지 않는다(비영속 꼬리만 자르고 손실 레코드를 로그로 알림). 격리는 Phase 2 계획에서 WO 배정 |
 | 알림 채널 실패 | SMTP 다운, 웹훅 URL 폐기, 목적지 검증 거부, TLS | 알림 이력 "전송 실패만", `argos_notification_failures_total` | 채널 테스트 전송(같은 검증), URL·인증서 교체. 채널 실패 자기 알림은 다른 채널로 간다 |
-| 세션 폭주·거부 | 자동 스케일 재기동 반복, 토큰 공유, 공격 | `argos_sessions`, `argos_collector_rejected_total{reason=rate_limit}` | 인스턴스 등록 상한·레이트 리밋(SEC-05·14) 확인, 문제 토큰 폐기 |
+| 세션 폭주·거부 | 자동 스케일 재기동 반복, 토큰 공유, 공격 | `argos_sessions_active`, `argos_collector_rejected_total{reason}`, `argos_ratelimit_rejections_total` | 인스턴스 등록 상한·레이트 리밋(SEC-05·14) 확인, 문제 토큰 폐기 |
 | 인증서 만료 임박·만료 | 갱신 누락 | `argos_server_tls_cert_expiry_seconds`, 에이전트 로그 핸드셰이크 실패 | 파일 교체 → 자동 리로드 또는 `argos-admin tls reload`. 만료 후에는 모든 에이전트 수집 중단이므로 심각 알림 7일 전 |
-| 마스터 키 분실 | 백업 누락 | 채널 전송 실패(복호화 불가), 명령 결과 열람 불가 | 복구 불가. `argos-admin master-key reset`으로 새 키 생성 후 채널 비밀값 **재입력**, 기존 명령 결과 폐기. 감사 로그 |
+| 마스터 키 분실 | 백업 누락 | 기동 거부(키 없음·형식 오류·권한), 채널 테스트·명령 결과 `secret_unavailable`, `argos-admin secrets verify` | 따로 보관한 키 사본 복원(키 id는 백업 manifest). 키 없이 저장 비밀값을 되살리거나 키를 재설정하는 명령(`master-key reset`)은 없다. 사본이 없으면 새 키를 쓰는 대신 저장 비밀값 전부를 잃는다(채널 설정·서명 키 **재입력**, 이전 명령 결과 열람 불가, 앱 user_id 솔트 소실). 키가 있을 때의 교체는 `argos-admin secrets rekey`(§6.3) |
 | 설정 토큰 분실·만료 | 30분 경과 | `/setup` 403 | `argos-admin setup-token regenerate`(관리자 없을 때만) |
 | 서버 OOM·재시작 | 힙 부족, ClickHouse 메모리 초과 | `dmesg`, 힙 덤프, `MemoryTracking` | §7 예산 재산출, 쿼리 상한 확인 |
-| 야간 정합 불일치 | 중복·누락, MV 실패 | 수집 상태 패널 "정합", `argos_consistency_mismatch_minutes` | 자동 재구축 결과 확인. 반복되면 WAL·dedup 토큰 로그 조사(버그 보고) |
+| 야간 정합 불일치 | 중복·누락, MV 실패 | `argos_reconcile_mismatch_minutes{app}`, PG `reconcile_results`, `ops-report.sh` "Nightly consistency check" 구획 | 자동 재구축 결과 확인. 반복되면 WAL·dedup 토큰 로그 조사(버그 보고) |
 
 ## 13. 1.x 자리
 
@@ -703,11 +716,11 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 | 1 | ClickHouse 고정 버전 | 착수 시점 LTS | WO-03(13 문서) |
 | 2 | ClickHouse 공식 이미지의 `CLICKHOUSE_SKIP_USER_SETUP`·users.d 파일 참조 방식(`password_sha256_hex` 파일 포함 가능 여부) | 가능. 불가 시 entrypoint 스크립트로 치환 | WO-40 |
 | 3 | 서버 베이스 이미지 | Eclipse Temurin 21 JRE(Ubuntu 기반), 비루트 | WO-00/40 |
-| 4 | tar 설치의 PostgreSQL 버전 | 16(PGDG), 15도 지원 | WO-40 |
+| 4 | tar 설치의 PostgreSQL 버전 | 16(PGDG), 15도 지원 | WO-76(tar + systemd) |
 | 5 | 에어갭 번들의 DB 패키지 동봉 범위 | RHEL/Rocky 8·9, Ubuntu 20.04·22.04·24.04의 deb/rpm. 번들 크기 약 1GB/arch | Gate 1.5 |
 | 6 | Compose `internal` 네트워크에서 서버의 알림 아웃바운드 | `front` 네트워크로 나간다. 데모 앱은 egress 없음 | WO-40 |
 | 7 | 리버스 프록시 예시 | Caddy(자동 인증서는 온라인 전제)와 nginx 둘 다 | Gate 1.5 |
-| 8 | 백업 암호화 도구 | `age` 우선(단일 바이너리), GPG 대안 | WO-40 |
+| 8 | 백업 암호화 도구 | `age` 우선(단일 바이너리), GPG 대안. 둘 다 호스트에 이미 설치된 것만 쓰고 내려받지 않으며, 없으면 `backup.sh`가 종료 2(WO-43) | 확정 |
 | 9 | 메모리 비율(0.47/0.25/0.03) | 16GB 경험값. WO-27 부하 테스트 RSS 실측 후 조정 | Gate 1 |
 | 10 | 비상 보존 단축의 DROP 단위·속도 | 1일 파티션, 85%까지, 분당 1개 | WO-23/28 |
 | 11 | 관리 포트 8081 분리와 Spring Actuator `management.server.port` | 가능 | WO-20 |

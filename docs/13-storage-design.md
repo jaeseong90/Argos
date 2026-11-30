@@ -454,7 +454,9 @@ GROUP BY app_id, env, instance_id, name, kind, minute;
 
 ### 4.7 `instance_stat_1m` (추가 롤업)
 
-인스턴스 비교 표(F-U20)와 인스턴스 타일은 인스턴스별 TPS·p95·에러율이 필요하다. `service_stat`에는 인스턴스가 없으므로 `(app_id, instance_id, kind, minute)` 키의 롤업을 하나 더 둔다. 컬럼은 `app_stat_1m`과 동일(`instance_id` 추가), `rollups/instance_stat_1m.sql`은 `GROUP BY app_id, env, instance_id, kind, minute`. 1h는 두지 않는다(비교는 단기 조회). 이로써 `xlog` insert당 1m MV는 app·service·instance·error 4개다.
+인스턴스 비교 표(F-U20)와 인스턴스 타일은 인스턴스별 TPS·p95·에러율이 필요하다. `service_stat`에는 인스턴스가 없으므로 `(app_id, instance_id, kind, minute)` 키의 롤업을 하나 더 둔다. 컬럼은 `app_stat_1m`과 동일(`instance_id` 추가), `rollups/instance_stat_1m.sql`은 `GROUP BY app_id, env, instance_id, kind, minute`. 이로써 `xlog` insert당 1m MV는 app·service·instance·error 4개다.
+
+`instance_stat_1h`(스키마 V003): 대시보드 인스턴스 필터·인스턴스 타일·비교가 1m 보존보다 오래된 시간을 읽도록 `app_stat_1h`와 같은 방식의 시간 롤업을 둔다. 컬럼은 `instance_stat_1m`에서 `minute` 대신 `hour`, `q_elapsed`는 1m 상태를 병합(`quantilesDDMergeState`), `PARTITION BY toYYYYMM(hour)`, `ORDER BY (app_id, instance_id, kind, hour)`, 보존은 다른 1h 테이블과 같다. MV `instance_stat_1h_mv`는 `instance_stat_1m`에서 캐스케이드한다(`rollups/instance_stat_1h.sql`). V003 이전에 쓰인 시간은 1h 행이 없으므로 업그레이드한 설치는 롤업 재구축 CLI로 날짜별로 채운다.
 
 ## 5. 중복 제거(D-13)
 
@@ -608,17 +610,38 @@ FROM {db}.{p}xlog
 WHERE app_id = {app} AND ts >= {from} AND ts < {to} AND has(sql_ids, {sql_id})
 ORDER BY ts DESC LIMIT 1000;
 
--- (13) D-03 정합 검사(전날, 야간 ops). 결과 0행이 정상.
-SELECT m, a, s
-FROM (SELECT toStartOfMinute(ts) AS m, count() AS c FROM {db}.{p}xlog WHERE toDate(ts) = {d} AND kind='HTTP' GROUP BY m) x
-FULL JOIN (SELECT minute AS m, sum(count) AS a FROM {db}.{p}app_stat_1m WHERE toDate(minute) = {d} AND kind='HTTP' GROUP BY m) y USING m
-FULL JOIN (SELECT minute AS m, sum(count) AS s FROM {db}.{p}service_stat_1m WHERE toDate(minute) = {d} AND kind='HTTP' GROUP BY m) z USING m
-WHERE x.c != y.a OR x.c != z.s;
+-- (13) D-03 정합 검사(전날, 야간 ops). 결과 0행이 정상. 전 kind, 롤업마다 따로, 분 × 롤업 키(시간을 뺀 GROUP BY 열) 단위.
+--      app_stat_1m(키 env, kind)·service_stat_1m(env, kind, service_id, app_version_id)·instance_stat_1m(env, instance_id, kind)이 D-03이고,
+--      같은 형태로 다른 1m 롤업 대 원본(error/sql/ext/metric, rollup_1m)과 1h 롤업 대 1m 원천(시 단위, rollup_1h)도 본다.
+--      구현은 비교마다 쿼리 1개로 전체 앱을 훑어 차이 있는 앱만 돌려준다(서버 ConsistencyChecks). 아래는 app_stat_1m 예.
+SELECT app_id, b, env, kind, sum(s0) AS s, sum(r0) AS r
+FROM (SELECT app_id, toStartOfMinute(ts) AS b, env, kind, count() AS s0, 0 AS r0
+      FROM {db}.{p}xlog WHERE toDate(ts) = {d} GROUP BY app_id, b, env, kind
+      UNION ALL
+      SELECT app_id, minute AS b, env, kind, 0 AS s0, sum(count) AS r0
+      FROM {db}.{p}app_stat_1m WHERE toDate(minute) = {d} GROUP BY app_id, b, env, kind)
+GROUP BY app_id, b, env, kind
+HAVING s != r;
 
--- (14) D-12 정합 검사(전날).
-SELECT sum(sql_count) AS x, (SELECT sum(count) FROM {db}.{p}sql_stat_1m WHERE toDate(minute) = {d}) AS s
-FROM {db}.{p}xlog WHERE toDate(ts) = {d}
-HAVING x != s;
+-- (14) D-12 정합 검사(전날). Σ xlog.sql_count 대 Σ sql_stat_raw.count(ext_count 대 ext_stat_raw도), 앱·분 단위.
+--      에이전트는 문장을 끝난 10초 창에, 트랜잭션을 시작한 분에 넣으므로(C-57) 분 경계를 넘는 트랜잭션의 문장만큼 차이가 정상이다.
+--      분마다 |x − s|가 그 분에 걸치고 분 경계를 넘는 트랜잭션의 수(c)를 넘을 때만 불일치로 센다. 일 단위(자정을 넘는 트랜잭션 수 상한) 판정은
+--      reconcile_results.detail에 둔다. 기록만 하고 재구축하지 않는다(서로 다른 스트림).
+SELECT app_id, b, sum(x0) AS x, sum(s0) AS s, sum(c0) AS c
+FROM (SELECT app_id, toStartOfMinute(ts) AS b, sum(sql_count) AS x0, 0 AS s0, 0 AS c0
+      FROM {db}.{p}xlog WHERE toDate(ts) = {d} GROUP BY app_id, b
+      UNION ALL
+      SELECT app_id, toStartOfMinute(ts) AS b, 0, sum(count), 0
+      FROM {db}.{p}sql_stat_raw WHERE toDate(ts) = {d} GROUP BY app_id, b
+      UNION ALL
+      SELECT app_id, b, 0, 0, sum(sql_count)          -- 시작 분 ~ 끝 분에 걸친 각 분(끝 분 > 시작 분인 트랜잭션, 전날 시작분 포함)
+      FROM (SELECT app_id, sql_count, arrayJoin(arrayMap(i -> addMinutes(sm, i), range(dateDiff('minute', sm, em) + 1))) AS b
+            FROM (SELECT app_id, sql_count, toStartOfMinute(ts) AS sm, toStartOfMinute(addMilliseconds(ts, elapsed_ms)) AS em
+                  FROM {db}.{p}xlog WHERE toDate(ts) BETWEEN {d} - 1 AND {d} AND sql_count > 0)
+            WHERE em > sm)
+      WHERE toDate(b) = {d} GROUP BY app_id, b)
+GROUP BY app_id, b
+HAVING abs(x - s) > c;
 ```
 
 모든 조회는 `argos_reader`로 실행하고 쿼리 설정(`max_execution_time=10`, `max_rows_to_read`, `max_result_rows`, `max_memory_usage`)을 쿼리마다 넘긴다. 범위 상한·행 제한은 API 계층이 거부한다.
@@ -716,7 +739,9 @@ HAVING x != s;
       <profile>argos_migrator_profile</profile>
       <networks><ip>::/0</ip></networks>
       <grants>
-        <query>GRANT CREATE, DROP, ALTER, INSERT, SELECT ON {db}.*</query>   <!-- 마이그레이션·재구축·삭제 뮤테이션·비상 DROP -->
+        <query>GRANT CREATE DATABASE, CREATE TABLE, CREATE VIEW, DROP DATABASE, DROP TABLE, DROP VIEW, ALTER, INSERT, SELECT, BACKUP ON {db}.*</query>   <!-- 마이그레이션·재구축·삭제 뮤테이션·비상 DROP·CH 백업 -->
+        <query>GRANT SELECT ON system.mutations</query>   <!-- 삭제 작업이 자기 뮤테이션 완료를 폴링 -->
+        <query>GRANT READ, WRITE ON DISK</query>          <!-- BACKUP/RESTORE … Disk('backups', …). 필터 없는 권한, 범위는 backups.allowed_disk로 제한 -->
       </grants>
     </argos_migrator>
   </users>
@@ -724,6 +749,8 @@ HAVING x != s;
 ```
 
 비밀번호는 설치 시 CSPRNG로 생성해 `.env`에 쓰고(SEC-74) 해시로 주입한다. 서버의 야간 정합·재구축·삭제 API·비상 보존 단축은 `argos_migrator` 연결을 쓰고, 일반 적재는 `argos_writer`, 조회는 `argos_reader`만 쓴다(SEC-76).
+
+ClickHouse 백업·복원(10장)도 `argos_migrator`로 한다. ClickHouse 26.8은 `BACKUP`/`RESTORE … Disk(...)`를 디스크 이름으로 필터한 권한이 아니라 필터 없는 원천 권한으로 검사하므로(`DISK('backups')` 필터 권한은 거부된다) `READ, WRITE ON DISK`는 필터 없이 주고, 백업이 쓸 수 있는 디스크는 서버 설정 `backups.allowed_disk`(Compose `config/clickhouse/backups.xml`: 디스크 `backups`만)로 제한한다. `FILE`·`URL`·`S3`의 READ·WRITE는 주지 않아 `file()`·`url()`·`s3()`는 계속 거부된다.
 
 ### 7.4 적재 규칙(12 서버 라이터가 준수)
 
@@ -769,7 +796,8 @@ HAVING x != s;
 ## 9. 개인정보 삭제(SEC-33, F-S32)
 
 ```
-DELETE /admin/privacy/subjects?user_id=…|ip=…&from&to   (관리자, 감사 로그)
+POST /admin/privacy/deletions  본문 {user_id | ip, from, to, app_id?}   (관리자, 감사 로그. 대상 값은 본문으로만 받는다:
+                                                                     쿼리스트링은 서버·프록시 액세스 로그에 남으므로 DELETE /admin/privacy/subjects는 없다)
   1. 대상 일 파티션 목록 = [from, to] ∩ 보존 범위
   2. 파티션마다 뮤테이션 발행(argos_migrator):
        ALTER TABLE {db}.{p}xlog         DELETE WHERE toDate(ts) = :d AND app_id = :app AND user_id = :uid   (또는 remote_ip = :ip)
@@ -790,12 +818,12 @@ DELETE /admin/privacy/subjects?user_id=…|ip=…&from&to   (관리자, 감사 �
 | 대상 | 방식 | 주기·보존 | RPO/RTO |
 |---|---|---|---|
 | PostgreSQL | `pg_dump -Fc` → `age`(또는 GPG) 암호화 옵션 → `backup/pg/`(0600) | 일 1회, 7일 | 24h / 30분 |
-| ClickHouse(선택, 기본 off) | `BACKUP DATABASE {db} TO Disk('backups', '{date}') SETTINGS base_backup = Disk('backups', '{prev}')` 증분, 대상은 외부 디스크(NAS·S3 호환 `S3(...)`) | 일 1회, 7일 | 24h / 데이터량 비례 |
+| ClickHouse(선택, 기본 off) | `BACKUP DATABASE {db} TO Disk('backups', '{date}') SETTINGS base_backup = Disk('backups', '{prev}')` 증분. 대상은 외부 마운트 디렉터리(`ARGOS_CH_BACKUP_DIR`를 Compose 오버레이 `compose.chbackup.yaml`이 디스크 `backups`로 마운트)만이며, 데이터 디스크와 같은 장치면 `backup.sh`가 거부한다. S3 대상은 1.x | 일 1회, 7일 | 24h / 데이터량 비례 |
 | WAL | 백업 대상 아님(복구 후 에이전트 재접속으로 자가 복구) | | |
 | 마스터 키·설정 토큰 | `conf/master.key`를 PG 백업과 **별도 경로**에 보관(같은 묶음이면 암호문이 무의미) | | |
 
 - 같은 디스크에 백업하지 않는다(DSN-13-16). ClickHouse 백업이 꺼진 상태의 복구는 "PG 복원 → 서버 기동 → 에이전트 재접속 → 통계는 재수집부터"다. 운영 매뉴얼에 "ClickHouse 데이터는 재구축 가능한 텔레메트리이며 기본 백업 대상이 아니다"를 명시한다.
-- 복구 시점 불일치: PG가 CH보다 과거면 새로 생긴 `apps.id`·`instances.id`를 모르는 행이 CH에 있다 → UI는 "알 수 없는 앱/인스턴스(id)"로 표시한다. 사전은 내용 해시라 에이전트 재접속 시 미해결 id를 다시 받아 채운다(DSN-13-09). CH가 PG보다 과거면 롤업 재구축 CLI로 보존 내 날짜를 다시 만든다.
+- 복구 시점 불일치: PG가 CH보다 과거면 새로 생긴 `apps.id`·`instances.id`를 모르는 행이 CH에 있다 → UI는 "알 수 없는 앱/인스턴스(id)"로 표시한다. 시퀀스가 되감겨 새 앱·인스턴스가 CH에 남은 id를 다시 쓰지 않도록 `restore.sh`(와 서버 기동 단계 `id-sequence-guard`)가 CH 1h 롤업의 최대 app/instance id를 `argos_reader`로 읽어 필요할 때만 `setval`한다(읽기 실패는 WARN). 원본 보존이 1h 롤업 보존보다 길면 원본에만 있는 id는 고려되지 않는다(기본 보존값에서는 해당 없음). 사전은 내용 해시라 에이전트 재접속 시 미해결 id를 다시 받아 채운다(DSN-13-09). CH가 PG보다 과거면 롤업 재구축 CLI로 보존 내 날짜를 다시 만든다.
 - 복구 리허설(Gate 2): 비참여자가 문서대로 PG 복원 + (켜져 있다면) CH 복원 + 마스터 키 복구를 1시간 안에.
 
 ## 11. 확장 경로
@@ -828,7 +856,9 @@ CREATE TABLE users (
   kiosk_allowed BOOLEAN NOT NULL DEFAULT FALSE,   -- F-U21 긴 세션 허용(관리자 승인)
   kiosk_ip_allowlist CIDR[],
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at    TIMESTAMPTZ                       -- soft delete(V012): 행은 남기고(agent_tokens·commands 참조) 같은 문장에서 익명화
+                                                  -- username 'deleted-<id>', 비밀번호 해시 교체, 비활성, 세션 폐기. 감사 로그는 옛 이름 유지
 );
 
 CREATE TABLE user_sessions (                      -- SEC-42
@@ -856,6 +886,8 @@ CREATE TABLE apps (
   auto_register BOOLEAN NOT NULL DEFAULT FALSE,
   recommended_rules_applied BOOLEAN NOT NULL DEFAULT FALSE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at    TIMESTAMPTZ,                       -- soft delete(V012): 토큰 폐기·세션 종료, 데이터는 TTL에 맡김. 이름 뒤에 '#deleted-<id>'를 붙여
+                                                   -- (name, env)를 새 앱에 내준다. 삭제된 앱은 목록·조회·쓰기·Hello 매칭에서 빠진다
   UNIQUE (name, env)                               -- DSN-02-14
 );
 
@@ -1054,6 +1086,7 @@ Flyway. `server/src/main/resources/db/pg/V{N}__{desc}.sql`. 기동 시 `argos_mi
 | 멱등 | 모든 DDL은 `CREATE … IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, `DROP … IF EXISTS`. 러너가 정규식으로 검사해 위반 스크립트는 거부 |
 | 플레이스홀더 | `{db}`, `{p}`, `{where}`, `{retention.*}`만 허용 |
 | MV 교체 4단계 | (1) 새 롤업 테이블·MV를 `_v2` 접미로 생성 → (2) 원본 보존 내 날짜를 재구축 CLI로 백필(하루 단위, 진행률 기록) → (3) `settings.rollup_alias` 갱신으로 조회를 `_v2`로 전환 → (4) 다음 마이너에서 구 MV·테이블 DROP. 단계는 `M` 절차 파일의 `steps:`로 선언하고 각 단계가 `ch_schema_history`에 기록된다 |
+| 1h 캐스케이드 | 1h MV는 1m 테이블을 읽으므로(`instance_stat_1h`는 V003부터), 1m 테이블에 행을 직접 INSERT(백필 포함)하면 그 행이 1h에 다시 더해진다(1m 파티션을 DROP한 뒤에도). 백필·재구축은 스테이징 테이블 + `REPLACE PARTITION`(MV를 거치지 않음)으로 1m 일 파티션을 바꾼 뒤 같은 달 1h 파티션을 1m에서 같은 방식으로 다시 만든다. 뒤의 `V` 스크립트가 1h MV를 만든 1m 테이블(V003 이후 `instance_stat_1m`)은 러너의 순서 규칙(`V` 스크립트는 절차가 DROP하는 객체를 참조하지 않는다, 그 객체를 만든 첫 `V` 스크립트만 예외)에 걸려 지금의 4단계 절차로 교체할 수 없다. 교체하려면 그 규칙을 먼저 확장한다(`deploy/clickhouse/migrations/README.md`) |
 | 대용량 ALTER | `ADD COLUMN`은 메타데이터 변경(즉시). `MODIFY COLUMN` 타입 변경·`MODIFY ORDER BY`는 금지(새 테이블 + 4단계). `MODIFY TTL`은 `materialize_ttl_after_modify=0` 필수 |
 | 롤백 | 직전 마이너만. 롤백 스크립트 `U{NNN}__`은 컬럼·MV 추가의 역만 지원. 데이터 파괴 롤백은 없음 |
 | 테스트 | CI 두 경로: 빈 DB → 전부 적용 / "이전 마이너 스키마 + 1/100 데이터" → 증분 적용. 각 스크립트 소요 ≤ 10분(1/100 데이터), 적용 후 D-03·D-12 정합 쿼리 0 |

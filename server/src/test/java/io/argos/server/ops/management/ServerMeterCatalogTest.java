@@ -83,8 +83,7 @@ class ServerMeterCatalogTest {
           .isEqualTo(e.prometheus());
     }
     assertThat(SelfMeterCatalog.DOCUMENTED.stream().filter(Entry::mapped).map(Entry::prometheus))
-        .containsExactlyInAnyOrder(
-            "argos_commands_total", "argos_config_changes_total", "argos_auth_failures_total");
+        .containsExactlyInAnyOrder("argos_auth_failures_total");
   }
 
   @Test

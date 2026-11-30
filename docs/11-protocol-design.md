@@ -176,6 +176,8 @@ message AgentHello {
   uint64 agent_epoch = 22;             // 프로세스 시작 시 생성한 랜덤 64비트. 배치 중복 제거 키의 일부
   int64 process_start_ms = 23;         // 기동 유예(F-S25) 계산용
   repeated string instrumentation_modules = 24;  // 활성 모듈 이름 목록
+  optional bool plaintext = 25;        // 가산(C-101): server.tls=false로 접속하면 true. 서버는 연결 자체로도 판정(§5 검사 3)
+  optional bool check_only = 26;       // 가산(C-240 (1)·C-244 (2)): `--check` 전용 Hello. 등록·세션 없음(§5 "check-only Hello"). 일반 에이전트는 넣지 않는다
 }
 
 message ServerHello {
@@ -420,7 +422,7 @@ message StatBatch {
   int64 window_start_ms = 2; uint32 window_len_s = 3;   // 10
   repeated SqlStat sql = 4;            // ≤ 5,000
   repeated ExtStat ext = 5;            // ≤ 1,000
-  repeated CounterDelta counters = 6;  // 제외·고아 step 등 창 단위 카운터(D-19·D-20)
+  repeated CounterDelta counters = 6;  // 1.0 에이전트는 비워 보낸다. 자기 카운터는 MetricBatch로만(§4.4, C-229 (5))
 }
 message SqlStat {
   uint64 sql_id = 1; uint64 db_id = 2; TransactionKind kind = 3;
@@ -463,6 +465,7 @@ enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_D
 | 식별자 | `tx_id`·`span_id` u64, `trace_id` 16B, 사전 키 u64 ≠ 0. `hash = 0`인 레코드는 `INVALID_ARGUMENT` |
 | 문자열 상한 | `Limits` 값. 에이전트가 먼저 자르고 서버가 다시 검사한다. 초과 메시지는 배치 전체 거부(SEC-11) |
 | 반복 상한 | `records` 5,000, `profiles` 전체 step 50,000, `series` 500, `sql` 5,000, `ext` 1,000, `items` 500, `headers` 10, `sql_ids` 64, `frame_ids` 30/64, `entries` 1,000 |
+| 에이전트 자기 카운터 | 제외·고아 step·드롭 등 에이전트 자기 카운터(D-19·D-20)는 `MetricBatch`의 counter 시리즈(10 §11 "에이전트 자기")로만 보낸다. `StatBatch.counters`는 필드 호환을 위해 남기되 1.0 에이전트는 비워 보내고 서버는 적재에 쓰지 않는다(C-229 (5)) |
 | 알 수 없는 enum | 수신 측은 `*_UNSPECIFIED`로 취급하고 `argos_collector_unknown_enum_total{field}`로 센다. 거부하지 않는다 |
 | 알 수 없는 필드 | 보존·무시(proto3 기본). 양쪽 모두 |
 | 개인정보 | `remote_ip`·`user_id`·`headers`·`url_path`·`detail`·`error_message`는 에이전트가 모드·마스킹을 적용한 뒤에만 채운다(SEC-30~3A). 서버는 모드를 `AgentHello`로 알고 인스턴스 메타에 기록한다 |
@@ -499,6 +502,10 @@ enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_D
 | 7 | 같은 (app, instance_name)의 활성 세션이 있으면 구 세션에 `SessionClose{REPLACED}` 후 새 세션 수락 | — |
 
 `instance_id`는 (app_id, instance_name)이 기존에 있으면 같은 값을 재사용하고(재기동 연속성), 없으면 새로 발급한다. `session_id`는 매 세션 새 UUID다.
+
+이름 병합(C-158 (2)·C-215 (3)): 포트를 모르는 채 임시 이름 `host:pid`로 등록한 인스턴스가 `InstanceUpdate`로 `host:port`가 되었는데 그 이름의 인스턴스가 활성 세션 없이 이미 있으면(재기동 전 같은 JVM), 병합은 서버만으로 한다. 서버는 현재 세션을 `SessionClose{reason = CLOSE_REASON_UNSPECIFIED}`로 닫고 임시 인스턴스를 상태 이벤트 없이 보관한다. 에이전트는 매 Hello에 현재 이름을 싣고 곧바로 재접속하므로 기존 인스턴스(같은 `instance_id`)로 이어진다. 에이전트·프로토콜 변경은 없고, 전용 사유 `INSTANCE_MERGED`는 다음 프로토콜 개정 후보다(Phase 1 범위 밖). 그 이름의 인스턴스에 활성 세션이 있으면 검사 7(REPLACED)대로다.
+
+check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전트 `--check`)면 서버는 검사 1~5와 Hello 상한, 검사 6 중 토큰별 신규 세션 레이트(`session_rate`, 이 Hello도 센다)만 수행한다. 수락 응답은 `app_id`, `instance_id = 0`, `session_id` 없음, 서버·프로토콜 버전, 서버 시각, 간격·`Limits`, 빈 `config`이고, 서버는 스트림을 정상 종료한다. 인스턴스 등록, 앱 변형 자동 생성, 승인 대기 등록, 세션 레지스트리(서버 전체·토큰당 세션 상한), 인스턴스 상태 추적, 알림 평가를 하지 않는다. 앱이 없는데 `auto-register[env]`가 켜져 있으면 아무것도 만들지 않고 `app_id = 0`으로 수락하고, 꺼져 있으면 승인 대기 행 없이 `APP_NOT_REGISTERED`다. 거부는 일반 Hello와 같이 감사한다. 에이전트는 check-only 세션에 `AgentBye`를 보내지 않는다.
 
 버전 규칙(O-R01·R02): 프로토콜 정수 `1`. 서버는 `[1, 1]`로 시작한다. 메시지·필드·enum 값 추가는 프로토콜 버전을 올리지 않는다. 기존 필드 의미 변경이나 새 필수 동작은 `current + 1`로 올리고 서버는 직전 버전을 최소 두 마이너 동안 지원한다. 에이전트 SemVer는 서버 `X.Y` 기준 `X.(Y-2)`~`X.Y`를 수용하며, 더 새 에이전트는 거부하고(`AGENT_VERSION_TOO_NEW`) 관리 화면에 경고를 남긴다.
 
@@ -614,7 +621,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`(RejectReason 이
 | F-A26 / F-S28 | `AgentBye`·`Heartbeat`·`InstanceState` |
 | F-A30 / D-23 | `virtual_threads`·`optional cpu_time_us`·`alloc_bytes` |
 | F-S01 / SEC-01~08 | 2장 전송, 5장 검사 순서, 10장 코드 |
-| F-S10 / D-06 / D-19 / D-20 | `Ack.dropped_items`, `Heartbeat.dropped_total`, `CounterDelta`, `AgentEvent` |
+| F-S10 / D-06 / D-19 / D-20 | `Ack.dropped_items`, `Heartbeat.dropped_total`, `MetricBatch` 에이전트 자기 카운터(`CounterDelta`는 1.0 미사용, §4.4), `AgentEvent` |
 | F-S33 / SEC-11~15 | `Limits`, 4.4 상한, 6장 쿼터·`RESOURCE_EXHAUSTED` |
 | D-02 | 9장 |
 | D-11 | `tx_id` u64(시간 접두), `start_ts_ms` 병행 |

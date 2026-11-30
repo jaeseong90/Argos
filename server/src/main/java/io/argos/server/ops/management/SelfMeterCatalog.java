@@ -233,19 +233,25 @@ public final class SelfMeterCatalog {
               Meter.Type.COUNTER,
               Appears.ON_EVENT,
               "WO-25"),
-          mapped(
-              "argos_commands_total",
-              "argos_commands_finished_total{type,status}, argos_commands_refused_total{type,reason}",
-              "WO-26 implemented the result split as two counters (finished: completed, failed,"
-                  + " expired; refused: rejection reason); same principle as ADR-0010 C-159 (3)"
-                  + " (the implemented name is canonical). PM decision requested for the 12 §9.4"
-                  + " correction (WO-28 report)."),
-          mapped(
-              "argos_config_changes_total",
-              "argos_config_pushes_total{kind}",
-              "WO-26 counts the configuration pushes per change kind (config, kill_switch); the"
-                  + " result of each change is in config_changes and the CONFIG_CHANGE_APPLIED"
-                  + " audit. PM decision requested for the 12 §9.4 correction (WO-28 report)."),
+          // ADR-0010 C-238 (9): 12 §9.4 now lists the implemented WO-26 names.
+          meter(
+              "argos_commands_finished_total",
+              "argos.commands.finished",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "WO-26"),
+          meter(
+              "argos_commands_refused_total",
+              "argos.commands.refused",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "WO-26"),
+          meter(
+              "argos_config_pushes_total",
+              "argos.config.pushes",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "WO-26"),
           mapped(
               "argos_auth_failures_total",
               "argos_collector_rejected_total{reason=\"token_*\"}",
@@ -293,6 +299,12 @@ public final class SelfMeterCatalog {
               Appears.AT_START,
               "WO-28 B"),
           meter(
+              "argos_ch_memory_tracking_bytes",
+              "argos.ch.memory.tracking.bytes",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "WO-28 B, C-238 (13), C-239 (1)"),
+          meter(
               "argos_server_disk_usage_ratio",
               "argos.server.disk.usage.ratio",
               Meter.Type.GAUGE,
@@ -320,12 +332,6 @@ public final class SelfMeterCatalog {
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =
       List.of(
-          meter(
-              "argos_ch_memory_tracking_bytes",
-              "argos.ch.memory.tracking.bytes",
-              Meter.Type.GAUGE,
-              Appears.AT_START,
-              "C-238 (13): 12 §9.2 MemoryTracking, 12 §9.4 in its 8th correction"),
           meter(
               "argos_audit_dropped_total",
               "argos.audit.dropped",

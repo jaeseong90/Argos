@@ -50,6 +50,7 @@ conflict with this ADR, this ADR wins until the maintainer confirms or overrides
 다음은 결정이 아니라 담당 WO 지정이다.
 
 - httpclient-jdk11 모듈과 `--release 8`의 충돌(`java.net.http` 컴파일 불가)은 WO-14에서 (a) 모듈 단위 `-source 8 -target 8` + Java 9+ API 참조 바이트코드 검사, (b) compileOnly 스텁 중 하나를 골라 이 표에 덧붙인다. 어느 쪽이든 Java 8 런타임에서 그 모듈이 로드되지 않음(witness 실패로 비활성)을 테스트로 고정한다.
+  - 결정(WO-14, ADR-0010 C-223 (4)): (a)를 택한다. httpclient-jdk11은 빌드 JDK(21) javac로 `--release` 없이 `-source 8 -target 8`(클래스 파일 major 52)로 컴파일한다. `--release 8`의 보장을 대신하는 보완 검사로 JDK 8 바이트코드 참조 검사(`Jdk11ModuleOnJdk8Test`, testJdk8)와 JDK 8 witness 비활성 고정, JDK 11(`test`)·JDK 21(`testJdk21`) 실행 시험을 둔다(`agent/agent-instrumentation/httpclient-jdk11/build.gradle.kts`).
 - SRV-01(`@PreAuthorize` vs 12 DSN-12-11 `@RequiresRole`, storage 경유 규칙과 MigrationRunner·AuditSink)은 서버 코드가 생기는 WO-20·WO-24에서 12 문서를 기준으로 정한다.
 - ByteBuddy의 `sun.misc.Unsafe` 참조 클래스는 WO-02가 `minimize`/exclude로 jar에서 제거하는 것을 우선한다. `unsafe-allowlist.txt`에 넣으려면 그 클래스가 런타임에 로드되지 않음을 증명하고 이 ADR에 근거를 덧붙인다.
 - jk1 license-report의 구성 캐시 비호환은 WO-47에서 구성 캐시 호환 대안을 검토한다.

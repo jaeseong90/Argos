@@ -28,7 +28,7 @@
 | 변환 검증 | 변환 클래스 베이스라인, `onError`·`ClassCircularityError` 0, ASM 검증, Unsafe 참조, ArchUnit Advice 규칙, SPDX·셰이딩·SBOM 존재 | ByteBuddy Listener, ASM, ArchUnit, `check-shading.sh` | `verifyAgentJar`(agent-dist), `archTest` | 매 커밋 | GitHub-hosted | ≤ 4분 |
 | 통합(경량) | 에이전트 ↔ 가짜 수집 서버, 샘플 앱 1종(shop-boot3 × JDK 17), 서버 ↔ Testcontainers ClickHouse·PostgreSQL, 마이그레이션 두 경로, 정합 D-03·D-12·D-13, 알림 상태 전이 | JUnit 5, Testcontainers, agent-testing 하네스 | `integrationTest` | 매 커밋 | GitHub-hosted | ≤ 12분 |
 | 계약 | OpenAPI 스펙 린트·호환 diff·`x-argos-role` 누락, 권한 매트릭스 생성 테스트, WS 프레임 스키마, 웹훅 페이로드 스키마, 설정 키 스냅샷 | Spectral, openapi-diff, JUnit 5 | `contractTest` | 매 커밋 | GitHub-hosted | ≤ 3분 |
-| 보안(빠른) | 토큰 수명주기, 세션·CSRF·WS, 하드 캡, 마스킹, 상한 5종, SSRF, 헤더·CSP, PII 시드 grep(1/1000 데이터) | JUnit 5, Testcontainers, Playwright 훅 | `securityTest` | 매 커밋 | GitHub-hosted | ≤ 8분 |
+| 보안(빠른) | 토큰 수명주기, 세션·CSRF·WS, 하드 캡, 마스킹, 상한 5종, SSRF, 헤더·CSP, PII 시드 grep(PR `security-light`는 `-Psecurity.pii.requests=2000`, nightly·릴리스 게이트는 기본 1만 요청 = N-10c 문언, ADR-0010 C-250 (2)) | JUnit 5, Testcontainers, Playwright 훅 | `securityTest` | 매 커밋 | GitHub-hosted | ≤ 8분 |
 | E2E | 화면별 핵심 시나리오, 05 §2 필수 요소, XSS 전역 훅, CSP 0, 딥링크 5항, 실시간 재접속 | Playwright | `pnpm e2e` | 매 커밋(샤딩 4) | GitHub-hosted | ≤ 10분 |
 | 매트릭스 | 유효 조합표 × 가상 스레드 on/off, JDK 25 deny, JDBC 9종, 독립 Tomcat 재배포 50회, 공존 | 컨테이너, agent-testing | `matrixTest` | nightly(main·release push, 수동 트리거), `needs-matrix` PR은 신뢰 브랜치로 가져와 실행 | **사내 self-hosted만** | ≤ 4시간 |
 | 성능 | 7.3 오버헤드 프로토콜, 서버 5,000 TPS 1시간, 저장소 리플레이 | k6, 가짜 에이전트, jcmd, NMT | `benchTest`, `serverLoadTest`, `storageBench` | 주 1회 + 릴리스 전 + 핵심 경로 PR(수동) | 사내 self-hosted(부하기 분리) | ≤ 3시간(벤치) / ≤ 2시간(서버) / ≤ 6시간(저장소 전체 규모) |
@@ -45,7 +45,7 @@
 | `test` | `src/test` | 단위 | 네트워크·컨테이너 금지. 1초 넘는 테스트는 `@Tag("slow")`로 `integrationTest`로 이동 |
 | `integrationTest` | `src/integrationTest` | Testcontainers, 가짜 수집 서버, 샘플 앱 1종 | `@Tag("integration")` |
 | `contractTest` | `src/contractTest`(server) | OpenAPI·스키마·권한 매트릭스 생성 | |
-| `securityTest` | `src/securityTest`(server·agent-testing·ui e2e 태그 `@security`) | SEC 자동 항목 | 매 커밋은 1/1000 데이터, 릴리스 전은 전체 |
+| `securityTest` | `src/securityTest`(server·agent-testing·ui e2e 태그 `@security`) | SEC 자동 항목 | PII 시드는 매 커밋(PR `security-light`) 2,000 요청, nightly·릴리스 전은 1만 요청(C-250 (2)) |
 | `matrixTest` | `agent-testing/src/matrixTest` | `-Pmatrix.combo=<id>` 또는 전체 | self-hosted 라벨이 없으면 skip + 경고 |
 | `benchTest`, `serverLoadTest`, `storageBench`, `soakTest`, `chaosTest` | `test/*` 별도 Gradle 서브프로젝트 | 스크립트 + Java 러너 | `-Pbench.machine-profile` 필수 |
 | `verifyAgentJar` | agent-dist | 셰이딩·Unsafe·SPDX·SBOM·버전 매니페스트·major 52 | `shadowJar` 뒤 자동 |
@@ -112,8 +112,8 @@ PR 게이트 전체 ≤ 25분(병렬 잡 중 가장 긴 것 기준). nightly ≤
 | `GET /api/orders/{id}` | SQL 1건(PreparedStatement) + 응답 | 기본 트랜잭션, 서비스 이름 패턴 |
 | `GET /api/orders?page=` | SQL 3건, fetch 100행 | sql_count, fetch_ms·rows |
 | `GET /api/orders/{id}/items` | N+1(SQL 1 + 20) | 반복 step 접기, S-03 |
-| `GET /api/pay/{id}` | ext-stub 호출 1회(클라이언트 종류는 `?client=hurl|hc4|hc5|okhttp|jdk11|webclient`) | HTTP step, 전파 헤더, F-A33 |
-| `GET /api/pay/{id}?timeout=1` / `?refuse=1` / `?status=500` | 외부 호출 실패 3종 | TIMEOUT/CONNECT_FAIL/5xx 분류 |
+| `GET /api/pay/{id}` | ext-stub 호출 1회(클라이언트 종류는 `?client=hurl|hc4|hc5|okhttp|jdk11|webclient|resttemplate`, 앱이 지원하는 목록은 `/api/runtime`의 `clients`) | HTTP step, 전파 헤더(나가는 `traceparent`의 parent-id = 호출자 트랜잭션 자신의 span id, 외부 호출 step은 span이 아님, ADR-0010 C-223 (2)), F-A33 |
+| `GET /api/pay/{id}?timeout=1` / `?refuse=1` / `?status=500` / `?redirect=1` | 외부 호출 실패 3종 + 리다이렉트 | 원인 기준 분류(C-223 (3)): 연결·응답을 가리지 않고 시간 초과는 TIMEOUT, 거부·도달 불가는 CONNECT_FAIL, 5xx는 HTTP_5XX. 리다이렉트는 실패 아님 |
 | `GET /api/slow?ms=300` | `Thread.sleep` 또는 SQL `pg_sleep` | 느림 임계, 자동 스택 캡처 |
 | `GET /api/error-500` | 미처리 `IllegalStateException("order 42 not found for kim@example.test")` | D-21, 에러 그룹, 메시지 마스킹 |
 | `GET /api/send-error` | `response.sendError(503)` | D-21 |
@@ -123,6 +123,9 @@ PR 게이트 전체 ≤ 25분(병렬 잡 중 가장 긴 것 기준). nightly ≤
 | `GET /api/async/callable` | `Callable` | 동일 |
 | `GET /api/async/executor` | `@Async` + `CompletableFuture.supplyAsync` + 병렬 스트림 + `ScheduledThreadPoolExecutor` | F-A07 전파, 허용목록, remove()·cancel() 보존 |
 | `GET /api/sse` | SseEmitter 3이벤트 후 종료 | F-A34 첫 flush 종료 |
+| `GET /api/stream` | `StreamingResponseBody` 3줄(줄마다 flush, 20ms 간격, 쓰기는 MVC async 실행기) | 스트리밍 응답 수명(ADR-0010 C-162 (3)·C-256 (2)) |
+| `GET /api/any`, `POST /api/any` | 메서드 조건 없는 `@RequestMapping`(응답에 메서드 이름) | 메서드별 서비스 이름(C-162 (3)·C-256 (2)) |
+| `GET /api/jsp-forward` (WAR 앱만) | `RequestDispatcher.forward` → WAR의 JSP(Jasper 첫 요청 컴파일) | D-04 FORWARD 실제 JSP(T-AG-012j, C-162 (2)·C-256 (2)). jar 앱은 skip |
 | `GET /ws/echo` | WebSocket 업그레이드 | F-A34 101 종료 |
 | `GET /api/pool/exhaust?hold=5000` | 커넥션 maxPoolSize+1개를 5초 점유 | DBC 대기 step, S-10, 풀 메트릭 |
 | `POST /api/tx/commit` / `rollback` | 트랜잭션 커밋·롤백 | COMMIT/ROLLBACK step |
@@ -132,10 +135,11 @@ PR 게이트 전체 ≤ 25분(병렬 잡 중 가장 긴 것 기준). nightly ≤
 | `GET /actuator/health`, `/favicon.ico`, `/static/app.js` | 노이즈 | F-A23 제외 |
 | `OPTIONS /api/orders` | preflight | 제외 |
 | `GET /api/threads/dump-me` | 현재 스레드 10초 블로킹 | 스레드 덤프·단일 스택 매칭 |
-| `GET /api/mdc-log` | 로그 1줄 출력 | F-A20 MDC 주입 |
+| `GET /api/mdc-log` | 로그 1줄 출력(`?clear`·`?async`) | F-A20 MDC 주입. Log4j 2는 garbage-free 컨텍스트 맵에서 판정(기본 맵은 frozen이라 상관 키가 들어가지 않음, ADR-0010 C-237 (1)). `mdc:<key>` user_id는 이벤트 생성 시점에 읽기 전용으로 읽고 없으면 `reason="mdc_absent"`(C-237 (4)) |
 | `GET /api/version` | 버전 태그 노출 | F-A21 |
 | `GET /seed/*` | 4.3 PII·XSS 시드 | 보안 |
-| (shop-batch) `POST /batch/run/{job}` | Job 수동 트리거 | kind=BATCH |
+| (shop-batch) `POST /batch/run/{job}` | Job을 HTTP 요청 스레드에서 끝까지 실행 | 10 §6.8대로 그 HTTP 트랜잭션의 METHOD step(BATCH 아님, ADR-0010 C-237 (2)) |
+| (shop-batch) `POST /batch/run/{job}?detached=true` + `GET /batch/executions/{id|last}?awaitMs=` | 앱이 만든 평범한 `Thread`에서 Job 실행(202 즉시 응답) | kind=BATCH(C-237 (2)) |
 
 ### 4.3 PII·XSS 시드 엔드포인트 (DSN-18-09)
 
@@ -144,9 +148,9 @@ PR 게이트 전체 ≤ 25분(병렬 잡 중 가장 긴 것 기준). nightly ≤
 | 시드 | 값 | 심는 위치(엔드포인트) |
 |---|---|---|
 | 이메일 | `ARGOS_SEED.kim@example.test` | 쿼리스트링 `?email=`, 바인드 파라미터, Statement 리터럴, 예외 메시지, 헤더 `X-Contact` |
-| 휴대전화 | `010-ARGOS_SEED-0001`(패턴 테스트용 별도 `010-9999-0001`도) | 쿼리스트링, 바인드, 예외 메시지 |
+| 휴대전화 | `010-ARGOS_SEED-0001`(패턴 테스트용 별도 `010-9999-0001`도) | 쿼리스트링·바인드는 `010-ARGOS_SEED-0001`, 예외 메시지는 실제 모양의 고정 센티널 `010-9999-0001`(ADR-0010 C-250 (1)) |
 | 주민번호 형태 | `990101-1ARGOS_SEED` + 패턴용 `990101-1234567` | 바인드, Statement 리터럴 |
-| 카드번호 형태 | `4111-1111-ARGOS_SEED` + `4111111111111111` | 바인드, 예외 메시지 |
+| 카드번호 형태 | `4111-1111-ARGOS_SEED` + `4111111111111111` | 바인드는 `4111-1111-ARGOS_SEED`, 예외 메시지는 Luhn 유효 고정 센티널 `4111111111111111`(C-250 (1)) |
 | 사용자 식별자 | `user-ARGOS_SEED-42` | 헤더 `X-User-Id`, 세션 속성 |
 | IP | 요청 소켓 + `X-Forwarded-For: 203.0.113.ARGOS_SEED`(스푸핑) | XFF 헤더 |
 | 비밀값 | 환경변수 `DB_PASSWORD=ARGOS_SEED_pw`, `AWS_SECRET_ACCESS_KEY=ARGOS_SEEDAKIA…`, `ARGOS_TOKEN`, `JAVA_TOOL_OPTIONS=-Dsecret=ARGOS_SEED` | 앱 프로세스 환경(환경 덤프 테스트) |
@@ -155,7 +159,9 @@ PR 게이트 전체 ≤ 25분(병렬 잡 중 가장 긴 것 기준). nightly ≤
 | XSS | `<img src=x onerror="window.__xss=1">`, `"><svg/onload=window.__xss=1>`, `javascript:window.__xss=1`, `<script>window.__xss=1</script>` | 서비스 경로 세그먼트(`/seed/xss/<payload>`), 쿼리스트링(whitelist 모드), 헤더 값, user id, SQL 리터럴·바인드, 예외 메시지, 스레드 이름(커스텀 실행기), 외부 호출 경로(ext-stub), 배치 작업명 |
 | CSV 수식 | `=HYPERLINK("http://x","ARGOS_SEED")`, `+cmd|' /C calc'!A0`, `-1+1`, `@SUM(1)` | 서비스 이름, SQL 리터럴, user id |
 
-시드 트래픽 생성기 `test/seed/seed-traffic.sh`가 모든 시드 엔드포인트를 N회 호출한다. 보안 테스트는 이후 ClickHouse·PostgreSQL·에이전트 로그·서버 로그·알림 Mock 수신함·CSV 출력에서 `ARGOS_SEED` 원문이 0건임을 단언한다(단, `masked`·`off` 기본 설정에서. `full`·`plain`을 켠 테스트는 반대로 존재를 단언).
+예외 메시지의 휴대전화·카드 시드(ADR-0010 C-250 (1)): 06 SEC-36·02 분류표대로 예외 메시지는 정규식 마스킹(이메일·국내 휴대전화·주민번호·Luhn 카드·IPv4)만 하므로, `ARGOS_SEED`가 든 값은 휴대전화·카드 모양이 아니라 일반 문자열이 되어 마스커를 시험하지 못한다. 그래서 예외 메시지에는 실제 모양의 고정 센티널(`010-9999-0001`, Luhn 유효 `4111111111111111`)을 쓰고, 쿼리스트링·바인드의 `ARGOS_SEED` 시드는 그대로 둔다(통째로 제거·마스킹되는 위치). 누출 검사 목록(`Seeds.LEAK_SENTINELS`)은 `ARGOS_SEED`·`ARGOSSEED`(ADR-0004 C-44)와 숫자 센티널 `010-9999-0001`·`990101-1234567`·`4111111111111111`이다.
+
+시드 트래픽 생성기 `test/seed/seed-traffic.sh`가 모든 시드 엔드포인트를 N회 호출한다. 보안 테스트는 이후 ClickHouse·PostgreSQL·에이전트 로그·서버 로그·알림 Mock 수신함·CSV 출력에서 누출 검사 목록의 값이 어느 위치에서든 0건임을 단언한다(단, `masked`·`off` 기본 설정에서. `full`·`plain`을 켠 테스트는 반대로 존재를 단언). 같은 실행의 양성 대조로, 시드 앱의 `error_groups.message_pattern`에 휴대전화·카드 예외 시드가 마스킹 표지(`<phone>`·`<card>`)와 함께 실제로 있음을 단언한다(시드가 도착했고 마스킹됐다는 증거, T-NFR-10c).
 
 ### 4.4 구성과 패키징
 
@@ -268,7 +274,7 @@ FakeCollector를 `latency(200ms)`로 두고 1,000 요청 후, `collected()`에 �
 | 활성 트랜잭션 레지스트리 | 자가 진단 `active_registry_size` | 0 |
 | 약참조 맵 | 자가 진단 `weakmap_size`(GC 후) | 0 |
 | 힙 상주 | `GC.class_histogram`에서 `io.argos.` 인스턴스 바이트 합 | ≤ 64MB(N-02) |
-| WAR 재배포 | Tomcat manager `deploy`/`undeploy` 50회 → `GC.run`×2 → 히스토그램 `ParallelWebappClassLoader` 인스턴스 수 | 1(현재 배포분). Tomcat 로그에 "ThreadLocal" 누수 경고 0 |
+| WAR 재배포 | Tomcat manager `deploy`/`undeploy` 50회 → `GC.run`×2 → 히스토그램 `ParallelWebappClassLoader` 인스턴스 수 | 사이클 전 수 = 후 수(앱 자체가 로더를 남기면 무에이전트 실행 대비, ADR-0010 C-256 (2), T-AG-053w). Tomcat 로그에 "ThreadLocal" 누수 경고 0 |
 | 네이티브 | `-XX:NativeMemoryTracking=summary` 기동 → 부하 전 baseline → 10분 후 diff | `Internal+Other` ≤ 16MB, `Thread` 증가 ≤ 6 |
 
 ### 5.10 JVM 옵션·정적 검사
@@ -294,15 +300,21 @@ FakeCollector를 `latency(200ms)`로 두고 1,000 요청 후, `collected()`에 �
 | T-MX-080~087 | shop-war-javax × Tomcat 9 × JDK 8·11·17·21 | 재배포 50회 포함 |
 | T-MX-090~095 | shop-war-jakarta × Tomcat 10.1·11 × JDK 17·21·25 | 멀티 웹앱 접두 |
 | T-MX-100~108 | JDBC 9종 × shop-boot3/JDK 21 × 풀 3종(HikariCP·Tomcat JDBC·DBCP2) 중 Hikari 전부 + 나머지 풀은 PostgreSQL만 | |
-| T-MX-110~113 | 공존: JaCoCo 앞/뒤, OTel javaagent 앞/뒤, devtools | 기동·수집 정상, `traceparent` 보존 |
+| T-MX-110~113 | 공존: JaCoCo 앞/뒤, OTel javaagent 앞/뒤 | 기동·수집 정상, `traceparent` 보존 |
+| T-MX-114 | 공존: shop-boot3 devtools 변형(`restartedMain`) × JDK 21 | 기동·수집 정상(ADR-0010 C-258 (4)) |
 | T-MX-120~121 | 라우팅 DataSource·중첩 래퍼(boot2·boot3) | D-24 |
+| T-MX-130~134 | 톰캣 외 서블릿 컨테이너(`SAMPLE_CONTAINER`): boot2 Jetty 9.4 × JDK 8·Undertow 2.2 × JDK 11, boot3 Jetty 12 ee10·Undertow 2.3 × JDK 21, boot4 Jetty 12.1 × JDK 21 | Undertow 2행은 미검증 행(△). C-127·C-240 (10) |
+| T-MX-140~145 | 전송 변형: AdoptOpenJDK 8u242·8u252, JDK 8u261+ TLS 1.3, 컨테이너 모드, Linux 전송(POSIX 토큰 파일·C-75·T-NFR-26a), cgroup v2 한도 | 옛 JRE 경로는 러너 속성. C-235 (12)·C-250 (8) |
+| T-MX-150~154 | 계측 모듈 경계 버전: httpclient-jdk11 × JDK 17·25, WAR 커스텀 메서드(Tomcat 11, 미검증 행), 커스텀 메서드 × JDK 11·17 | httpclient-apache4 하한 좌표 `4.5`는 모듈 시험(`testLowerBound`). C-240 (10)·C-237 (11) |
+
+행 ID는 위 범위 안에서 `matrix.yaml`이 매긴다(63행). 3장의 예 T-MX-017(boot3 × JDK 21 × VT)은 T-MX-022의 별칭이다(ADR-0010 C-256 (2)). T-MX-114·130~154의 세부는 부록 A.1.
 
 각 조합은 같은 **스모크 시퀀스**를 돌린다: 기동(N-04 기록) → 카탈로그 25개 엔드포인트 각 20회 → 외부 호출 3종 → 비동기 4종 → 제외 노이즈 100회 → 단언(트랜잭션 수 = 기대값, `/error` 서비스 0, SQL step 1:1, 제외 카운터 = 100, 변환 베이스라인 일치, 로그 허용목록, 결측 규칙) → 스레드 덤프 명령(VT 포함 확인) → 종료(AgentBye 수신).
 
 ### 6.2 실행 설계 (DSN-18-11)
 
-- Gradle `matrixTest -Pmatrix.combo=T-MX-021` 단건, `-Pmatrix.group=boot3` 그룹, 기본 전체.
-- 실행 단위는 Docker Compose 프로젝트 1개: 샘플 앱 컨테이너(JDK 이미지) + ext-stub + FakeCollector(호스트 프로세스) + 필요 시 DB 컨테이너. 조합당 평균 4분, 병렬 4 → 전체 약 2시간.
+- Gradle `matrixTest -Pmatrix.combo=T-MX-021` 단건, `-Pmatrix.group=boot3` 그룹, 선택이 없으면 러너 라벨(`ARGOS_RUNNER_LABELS=argos-matrix`)이 있을 때 전체, 없으면 SKIPPED + 경고 1줄.
+- 실행 단위는 행 하나 = Gradle 태스크 `:agent:agent-testing:matrixTest-<ID>`이고, 샘플 앱·ext-stub·FakeCollector는 호스트 프로세스로 띄운다(AppLauncher, JDK는 Gradle 툴체인). Docker는 DB 컨테이너가 필요한 JDBC 행과 컨테이너 모드 행에만 쓴다(ADR-0010 C-256 (2)). WAR 행의 Tomcat은 행의 `tomcat` 값(`argos.test.matrix.tomcat`)이 시험의 `tomcat(key)`·기본값보다 우선한다. 조합은 순차 실행이며 nightly는 그룹별 잡(max-parallel 4)으로 나눈다.
 - 결과: JUnit XML + `build/matrix/<combo>.json`(기동 시간, 변환 클래스 수, 트랜잭션 수, 실패 사유). 머지 스크립트가 `docs/compatibility-matrix.md`를 생성한다(검증 ○ / 실패 ✗ / 미검증 △ / 커뮤니티 검증 ◎(이슈 `kind/compat-report` 링크)).
 - 실패는 "예상된 실패"로 처리하지 않는다. 미검증 조합(△)은 실행하되 결과를 게이트에 쓰지 않고 표에만 적는다.
 
@@ -357,7 +369,7 @@ HDR 원시 데이터는 `--out json`으로 저장하고, 러너가 요청별 지
 | 지연 | k6 원시 → HDR 재집계 | p99 차이와 신뢰구간. 구간이 0을 포함하면 "차이 없음" |
 | 힙 상주 | 측정 후 `jcmd GC.run`×2 → `GC.class_histogram` `io.argos.` 합 | ≤ 64MB |
 | 메타스페이스 | `jcmd VM.metaspace` on−off | ≤ 32MB |
-| 네이티브·스레드 | NMT summary diff, `/proc/<pid>/status Threads` | `Internal+Other` ≤ 16MB, 스레드 차 ≤ 6, 직접 메모리(NMT `Other`·에이전트 자가 진단 `direct_memory_bytes`) ≤ 8MB |
+| 네이티브·스레드 | NMT summary diff, `/proc/<pid>/status Threads` | `Internal+Other` ≤ 16MB, 스레드 차 ≤ 6, 직접 메모리는 NMT `Other` 증가 ≤ 8MB로 판정(N-26). 자가 진단 `direct_memory_bytes`는 앱을 포함한 JVM 전체 풀이라 보고만 한다(ADR-0010 C-252 (4)) |
 | 기동 | JVM 시작(프로세스 생성 시각) → 포트 바인딩, 10회 중앙값, 기본·heavy, `-Xshare:off`와 기본 CDS 둘 다 | +2초 / heavy +10% |
 | premain | 에이전트 로그 배너의 `premain_ms` | ≤ 500ms(N-30) |
 
@@ -371,7 +383,7 @@ HDR 원시 데이터는 `--out json`으로 저장하고, 러너가 요청별 지
 
 ### 7.7 회귀 판정
 
-FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p 또는 p99 차이 +0.3ms 이상 악화. 주간 실행 결과는 `docs/bench/latest.md` 심볼릭 링크로 가리키고 CI가 추세 그래프를 갱신한다.
+FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p 또는 p99 차이 +0.3ms 이상 악화. 주간 실행 결과는 `docs/bench/latest.md`로 가리키고 CI가 추세 그래프(`trend.md`·`trend.svg`)를 갱신한다. `latest.md`는 심볼릭 링크가 아니라 헤드라인 수치와 원 보고서 링크를 담은 포인터 Markdown이다(Windows·GitHub 웹 호환, ADR-0010 C-252 (2)). 잡음 조건은 18장 미결 3을 따른다.
 
 ## 8. 서버 부하 생성기 (`serverLoadTest`)
 
@@ -409,7 +421,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 | T-ACC-02 | 시계 차이 측정 | FakeCollector가 응답 타임스탬프에 +3초 오프셋 → `ServerHello`·heartbeat 오프셋 이동 중앙값 ≈ 3초, 인스턴스 WARN(1초 이상) → 서버 통합 |
 | T-ACC-03 | 점 수 = 통계 = TPS 적분 | 합성 1시간 적재(늦은 도착·중복 포함) → 분 경계 범위에서 `count(xlog)` = `Σ service_stat_1m.count` = `Σ app_stat_1m.count` = 대시보드 버킷 합(오차 0), 미정렬 범위는 양 끝 원본 보정 → Testcontainers + API |
 | T-ACC-04 | 1요청 1트랜잭션 | 예외·404·sendError·forward·async dispatch 5종 각 100회 → 트랜잭션 정확히 100, `/error` 0 → agent-testing |
-| T-ACC-05 | 호출자 ≥ 피호출자 | boot3 → boot3 2-hop 100회 → HTTP step elapsed ≥ 피호출 트랜잭션 elapsed, 트레이스 API가 둘 다 반환 |
+| T-ACC-05 | 호출자 ≥ 피호출자 | boot3 → boot3 2-hop 100회 → HTTP step elapsed ≥ 피호출 트랜잭션 elapsed, 트레이스 API가 둘 다 반환. 1.0에서는 **조용한 머신 정확도 시험**으로 분류하고 공유 머신 결과는 참고값으로 둔다(측정점 차이: 피호출은 응답 flush 뒤 필터 종료, 호출자는 헤더 수신 시점이라 인공 부하에서 어긋날 수 있음, 홉 누락은 실패). 단언은 바꾸지 않으며 측정점 정렬은 1.x 백로그(ADR-0010 C-236 (1)) |
 | T-ACC-06 | 드롭 가시화 | FakeCollector `hang()` 2분 → 에이전트 드롭 카운터 > 0, 복구 후 `argos_agent_dropped_total` 수신, 수집 상태 API에 노출 |
 | T-ACC-07 | 미수집 사유 구분 | 샘플링 미수집 트랜잭션과 프로파일 배치 드롭 트랜잭션 → 상세 API `profile_status: SAMPLED_OUT` / `LOST` |
 | T-ACC-08 | 사전 키 안정 | 같은 정규화 SQL을 다른 인스턴스·재기동 후 → 같은 `sql_id`; 사전 upsert 중복 없음 |
@@ -425,7 +437,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 | T-ACC-17b | Apdex T 변경 이벤트 | 앱·서비스 T 변경 → `apdex_t_change` 이벤트 1건(이전·새 값·서비스), 스탬프 즉시 재적재; 변경 없음 → 이벤트 0; 1,001번째 오버라이드 거부 → 단위 |
 | T-ACC-18 | 수집 중단 음영 | 세션 끊김 5분 → 수집 상태 API `gaps[]`에 구간, 대시보드 API 응답에 `gaps` 포함(0과 구분) |
 | T-ACC-19 | 제외 카운터 | 노이즈 100회 → 트랜잭션 0, `transactions_ignored_total{reason}` = 100, 수집 상태 "제외 100" |
-| T-ACC-20 | kind 분리 | shop-batch Job 실행 + HTTP 1,000 → HTTP 통계·Apdex·TPS에 배치 미포함, BATCH 통계 별도, 컨텍스트 없는 SQL은 `sql_outside_tx_total` |
+| T-ACC-20 | kind 분리 | shop-batch Job 분리 실행(`POST /batch/run/{job}?detached=true`, 4.2) + HTTP 1,000 → HTTP 통계·Apdex·TPS에 배치 미포함, BATCH 통계 별도, 컨텍스트 없는 SQL은 `sql_outside_tx_total` |
 | T-ACC-21 | 최종 상태 코드 | 예외 탈출 시 status<400 → 저장 500; ERROR 디스패치 후 503 → 503 |
 | T-ACC-22 | SQL 정규화 50케이스 | 입력·기대 정규화문·해시 고정 fixture(`normalization-cases.yaml`), PII 시드 리터럴 0건, 실패 주입 시 `<unparsed>` |
 | T-ACC-23 | 측정 불가 → 결측 | VT 모드 → `cpu_time_ms`·`alloc_bytes` 필드 부재(0 아님), 상세 API `null` |
@@ -443,7 +455,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 
 | ID | 시나리오 | 방법 | 추가 판정 |
 |---|---|---|---|
-| T-CH-001 | 서버 중단 1시간 | `docker stop argos-server` | 큐 120초분 초과 드롭 카운트 정확, 재접속 백오프 ≤ 30초 |
+| T-CH-001 | 서버 중단 1시간 | `docker stop argos-server` | 큐 120초분 초과 드롭 카운트 정확, 재접속 시도 간격 ≤ 36초(백오프 상한 30초 + ±20% 지터, ADR-0010 C-259 (2)) |
 | T-CH-002 | 지연 500ms | toxiproxy latency | in-flight 상한 유지, 힙 증가 ≤ 큐 상한 |
 | T-CH-003 | 손실 10% | toxiproxy `limit_data`/timeout | 재전송 중복 0(D-13) |
 | T-CH-004 | 서버 5xx·`RESOURCE_EXHAUSTED` | 서버 테스트 플래그 | 드롭(쿼터) 구분 표시 |
@@ -457,14 +469,14 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 
 ### 11.2 장시간 (`soakTest`)
 
-72시간. 구성: shop-boot3(에이전트, 500 TPS k6 상시) + shop-batch(배치 매시간) + 실제 서버 + ClickHouse + PostgreSQL. `-XX:NativeMemoryTracking=summary`.
+72시간. 구성: shop-boot3(에이전트, 500 TPS k6 상시) + shop-batch(배치 매시간) + 실제 서버 + ClickHouse + PostgreSQL. `-XX:NativeMemoryTracking=summary`. 아래 표 전체의 판정 ID는 T-SOAK-001이다(부록 A.4).
 
 | 측정 | 간격 | 판정 |
 |---|---|---|
-| 에이전트 힙 상주(`io.argos.` 히스토그램, GC.run 후) | 1시간 | 72점 선형회귀 기울기 ≤ 0(허용 +50KB/h), 최대 ≤ 64MB |
+| 에이전트 힙 상주(GC.run 후 `io.argos.` 히스토그램 + 자가 진단 버퍼 바이트(큐·사전·통계 창)를 함께 기준으로, 앱 전체 live heap은 참고, ADR-0010 C-259 (5)) | 1시간 | 72점 선형회귀 기울기 ≤ 0(허용 +50KB/h), 최대 ≤ 64MB |
 | NMT `Internal+Other+Thread` | 1시간 | 증가 ≤ 16MB, 스레드 수 평탄(±0) |
 | FD 수(`/proc/<pid>/fd`) | 10분 | 평탄(±5) |
-| 서버 RSS·힙·오프힙, WAL 크기 | 10분 | 상한 내, WAL 평상시 < 100MB |
+| 서버 RSS·힙·오프힙, WAL 미적재 백로그·크기 | 10분 | 상한 내. WAL은 미적재 백로그(쓰기 위치 − 적재 확인 위치) 평상시 < 100MB로 판정하고, 크기는 `argos.wal.segment-bytes`(12 §3.4, 기본 256MiB) + 100MB 이하를 보조 조건으로 둔다(C-259 (4)) |
 | ClickHouse 활성 parts(파티션당), merges, 디스크 | 10분 | parts < 300, 디스크 증가율 = N-19 공식 ±30% |
 | 야간 정합 검사 결과 | 매일 | 불일치 0 |
 | 알림 오탐 | 전 기간 | 템플릿 규칙 발화 0(정상 부하) |
@@ -499,7 +511,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 | T-SEC-45·46 | 헤더·CSP | 모든 응답 헤더 단언; E2E 전 실행 중 CSP 위반 리포트 0(`securitypolicyviolation` 수집) |
 | T-SEC-47·48 | 부트스트랩·비밀번호 | 토큰 없이 마법사 403, 재사용 403, 관리자 존재 시 404; 11자 거부·12자 허용, 잠금·누진, bcrypt cost 12 |
 | T-SEC-49 | 권한 매트릭스 생성 | OpenAPI 스펙 파싱 → 엔드포인트 × 역할 3 → 기대(2xx/403) 자동 생성 실행; `x-argos-role` 누락 엔드포인트 린트 실패 |
-| T-SEC-51~54 | 채널 | 금지 대역 URL 10종 저장 400, 리다이렉트 미추종(ext-stub), allow-cidrs 통과, 응답 본문 비노출; 채널 비밀값 DB 평문 부재·GET 마스킹·키 교체; 웹훅 서명 검증; 평문 SMTP 기본 거부 |
+| T-SEC-51~54 | 채널 | 16 §8.1 금지 대역 URL 저장 거부 422 `webhook_destination_blocked`(14를 따름, ADR-0010 C-226 (3)), 해석한 IP 고정, 리다이렉트 미추종(ext-stub), 연결 3초·전체 5초, allow-cidrs 통과, 응답 본문 비노출; 채널 비밀값 DB 평문 부재·GET 마스킹·키 교체; 웹훅 서명 검증; 평문 SMTP 기본 거부 |
 | T-SEC-55·56 | Actuator·레이트 리밋 | `/actuator/env` 404, prometheus 무인증 401; 429 + `Retry-After` |
 | T-SEC-60~64 | UI 렌더링 | ESLint 규칙 테스트; 컴포넌트 테스트에 XSS 페이로드 → 텍스트 렌더; E2E 전역 훅(13장); CSV 셀 접두; 변조 URL 복원 |
 | T-SEC-70~77 | 공급망 | SBOM 생성·컴포넌트 수 > 0·jar 내 존재·Trivy sbom Critical·High 0(예외 파일 대조); gitleaks 0; 2회 빌드 jar 해시 일치; `.env` 생성·0600, 금지 비밀번호 기동 실패; 노출 포트 = {8080, 9100}; 조회 계정 DDL 실패; `argos-deps.txt` 형식 |
@@ -531,7 +543,7 @@ ZAP(릴리스 전): `zaproxy/zap-stable` 컨테이너, 인증 컨텍스트(로�
 | T-ACPT-03 | SQL Top N(1일) 1초 내, N+1 접힌 요약, 전수 수치(배치 제외) | T-ACC-12, T-NFR-07 |
 | T-ACPT-04 | 배포 마커·버전별 p95 비교 표 | T-E2E service-version |
 | T-ACPT-05 | 2-hop 트레이스 트리, 네트워크·대기 표시, 인스턴스 대시보드 점프 | T-ACC-05, T-E2E trace |
-| T-ACPT-06 | 7일 힙 추세 1초, ZGC에서 GC 시간 알림 비발화 | T-ACC-25 |
+| T-ACPT-06 | 7일 힙 추세 1초, ZGC에서 GC 시간 알림 비발화 | T-ACC-25, T-E2E-instance-24(7일 범위는 14 §3대로 `metric_1m` + 끝 raw, `source=mixed`. `metric_1h`가 아니다, ADR-0010 C-234 (4)) |
 | T-ACPT-07 | `--check` 표·종료 코드, 등록·토큰, 1대 적용, 비교 표 차이(CPU 3%p·p99 1ms), 자가 진단 0, 10분 | T-MX 스모크, T-NFR-01·03 |
 | T-ACPT-08 | 서버 중단 중 앱 영향 없음(체감·p99), 복구 1분, 음영·유실 수 표시 | T-CH-001, T-ACC-18 |
 | T-ACPT-09 | 배치 트랜잭션 구분 표시, HTTP 통계 비영향 | T-ACC-20 |
@@ -562,11 +574,11 @@ ZAP(릴리스 전): `zaproxy/zap-stable` 컨테이너, 인증 컨텍스트(로�
 |---|---|---|---|
 | D-01~D-26 | T-ACC-01~26(10장) | N-01 | T-NFR-01 벤치 상대 CPU |
 | N-02 | T-NFR-02 벤치 힙 + T-SOAK-001 기울기 | N-03 | T-NFR-03 벤치 p99 신뢰구간 |
-| N-04 | T-NFR-04 기동(기본·heavy·CDS) | N-05 | T-CH-001~003 |
+| N-04 | T-NFR-04 기동(기본·heavy·CDS) | N-05 | T-NFR-05 카오스 보고서 판정 행 ← T-CH-001~003(ADR-0010 C-258 (4)) |
 | N-06 | T-NFR-06 서버 부하 1시간 | N-07 | T-NFR-07 Q1·Q3·Q5·Q7·Q8(30일 데이터) |
 | N-08 | T-ST-040 TTL·보존 변경 리허설 | N-09 | (설계 확인, 테스트 없음) |
 | N-10a | ASVS 체크리스트 ↔ T-SEC 매핑 리뷰 | N-10b | T-SEC-70·71 + ZAP + `securityTest` 전부 |
-| N-10c | T-SEC PII grep | N-10d | T-SEC-11~15 공격 5종 |
+| N-10c | T-NFR-10c PII 시드 grep(C-258 (4)) | N-10d | T-SEC-11~15 공격 5종 |
 | N-11 | T-ACPT 설치(비참여자) | N-12 | T-NFR-12 에어갭 설치 |
 | N-13 | T-MX 전부 | N-14 | T-NFR-14 XLog 프레임, Lighthouse |
 | N-15 | T-SV-020 수집 지연(수신 → WS 1초, → 조회 5초) | N-16 | T-NFR-16 데모 60초(스크립트 측정) + 비참여자 2인 |
@@ -628,7 +640,7 @@ SEC-01~93 중 "자동" 검증 항목은 12장 T-SEC-nn과 1:1. "수동"(SEC-10 �
 |---|---|---|
 | 1 | 상용 DB(Oracle 사내·Tibero·Altibase·CUBRID·DB2) 확보 | 미확보 시 △ 표기. `gvenzl/oracle-free`로 Oracle 기본 검증은 가능하다고 가정(착수 시 이미지 라이선스·가용성 확인) |
 | 2 | 벤치 머신 2대(앱·부하기, 같은 L2, governor 고정) | 사내 제공 전제. 가상 머신이면 CPU 핀닝·전용 호스트 필요 |
-| 3 | 측정 잡음 임계(off CV 2%, p99 신뢰구간) | 첫 벤치 결과로 재조정 |
+| 3 | 측정 잡음 임계(off CV 2%, p99 신뢰구간) | off CPU CV ≤ 2%는 상수로 유지하고, 상대 CPU 95% 신뢰구간 반폭 ≤ 1.5pp를 회귀 비교(7.7 WARN)의 보조 유효 조건으로 둔다(근거: 3회차·CV 2%의 MDE 4.57pp로는 WARN 1.5pp를 검출 못 함). 첫 유효 전용 장비 실행 전까지는 보고만 하고, 그 실행의 `bench.sh noise` 결과로 최종 보정한 뒤 강제한다(ADR-0010 C-252 (1)) |
 | 4 | k6(AGPL)·toxiproxy(MIT)·ZAP(Apache-2.0)·testssl.sh(GPL) | 모두 개발 도구 전용, 배포물 미포함. `docs/licenses/dev-only.md` 기록 |
 | 5 | `-XX:+BytecodeVerificationLocal`이 JDK 25에서 유지 | 착수 시 `-XX:+PrintFlagsFinal` 확인 |
 | 6 | 가상 스레드 CPU·alloc이 -1(예외 아님) | JDK 21·25 실측 후 DSL `isMissing()` 구현 조정 |
@@ -712,10 +724,10 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-AG-054r | (WO-17, ADR-0010 C-235 (5)) 덤프 항목의 가상 스레드: JDK 21·25 실앱의 THREAD_DUMP에 가상 스레드 요청이 `virtual=true`와 실행 중 `tx_id`로 들어가고 THREAD_STACK(tx_id)이 같은 스레드·스택(`ThreadDumpVirtualTest`). JDK 8·11·17은 가상 스레드 출처 unavailable(10 U-2) | 통합 | F-A30, F-A12 |
 | T-ACC-23m·23n | (WO-15, C-232 (8), 에이전트 측) m: 플랫폼 스레드에서는 CPU·할당을 잼(대조) / n: 가상 스레드에서는 `cpu_time_ms`·`alloc_bytes` 필드 부재·VT 플래그(`AsyncPropagationTest`) | 통합 | D-23 |
 | T-AG-055 | WebClient `block()` 지점 전파, WebFlux 앱 메트릭만 | 통합 | F-A33 |
-| T-AG-056 | HTTP 클라이언트 6종 step·헤더 주입, 실패 분류 3종 | 통합 | F-A05 |
-| T-AG-057 | 기존 `traceparent` 보존, `tracestate` 벤더 엔트리, `exclude-hosts` | 통합 | F-A32, SEC-38 |
+| T-AG-056 | HTTP 클라이언트 6종 step·헤더 주입, 실패 분류 3종(원인 기준: 연결·응답을 가리지 않고 시간 초과는 TIMEOUT, 거부·도달 불가는 CONNECT_FAIL, 5xx는 HTTP_5XX, ADR-0010 C-223 (3)) | 통합 | F-A05 |
+| T-AG-057 | 기존 `traceparent` 보존, `tracestate` 벤더 엔트리, `exclude-hosts`. 나가는 `traceparent`의 parent-id는 호출자 트랜잭션 자신의 span id(외부 호출 step은 span이 아님, ADR-0010 C-223 (2)) | 통합 | F-A32, SEC-38 |
 | T-AG-056a~d | (WO-14 세분, ADR-0010 C-223 (9)) a: 실패 분류(원인 기준, 원인 체인 8단계, 순환·던지는 `getCause()` 안전, Netty `ConnectTimeoutException`도 TIMEOUT C-223 (3)) / b: HOST 사전 원문 `scheme://host:port`(C-142)·step detail(쿼리·프래그먼트·`;` 매개변수 제거, 4KiB 절단) / c: HTTP step(이름·대상 = HOST id, 상태·실패, 리프 step, 외부 호출 합계 동시성 정확) / d: 배치의 WO-14 필드(`incoming_trace`·부모 span·`caller_app_id`·`ext_count`/`ext_time_ms`). 모듈 단위 시험은 접미사 `m` | 단위 | F-A05, C-142 |
-| T-AG-057a~d | (WO-14 세분, C-223 (9)) a: `traceparent` 파싱·생성(55자, 입력 256자 상한)·보존한 앱 `traceparent`를 step detail에 덧붙임 / b: `tracestate` 검사(512자·32멤버 초과는 통째로 버림)·`argos` 엔트리 형식·`caller_app_id` / c: 들어온·나가는 전파(앱 `traceparent` 보존, `argos-state.hosts`일 때만 `argos` 엔트리, 첫 ServerHello 전 엔트리 없음) / d: 서블릿 들어온 헤더(`traceparent` 없으면 `tracestate` 안 읽음, 여러 줄 513자·32줄 상한). 모듈 단위 시험은 접미사 `m` | 단위 | F-A32, SEC-38 |
+| T-AG-057a~d | (WO-14 세분, C-223 (9)) a: `traceparent` 파싱·생성(55자, 입력 256자 상한, 나가는 parent-id = 트랜잭션 span id, C-223 (2))·보존한 앱 `traceparent`를 step detail에 덧붙임 / b: `tracestate` 검사(512자·32멤버 초과는 통째로 버림)·`argos` 엔트리 형식·`caller_app_id` / c: 들어온·나가는 전파(앱 `traceparent` 보존, `argos-state.hosts`일 때만 `argos` 엔트리, 첫 ServerHello 전 엔트리 없음) / d: 서블릿 들어온 헤더(`traceparent` 없으면 `tracestate` 안 읽음, 여러 줄 513자·32줄 상한). 모듈 단위 시험은 접미사 `m` | 단위 | F-A32, SEC-38 |
 | T-AG-056m | (WO-16, ADR-0010 C-224 (1)·C-229 (2), 클라이언트 모듈 단위) OkHttp 3.14.9·4.12.0 `callTimeout`: 취소된 호출 + `Call.timeout()` 설정 + 경과 ≥ timeout − min(20ms, timeout/2)이면 TIMEOUT, 앱이 받는 예외는 바꾸지 않음(`OkHttpCallTimeoutTest`). 다른 클라이언트 모듈의 단위 시험도 이 접미사를 쓴다 | 단위 | F-A05 |
 | T-SEC-38 | (에이전트 측 보안, WO-14) 실제 샘플 앱·ext-stub에서 클라이언트별 `exclude-hosts` 호스트에 두 헤더 부재, 기본 설정에서 `tracestate` `argos` 엔트리 미주입(`PropagationHeadersTest`) | 통합 | SEC-38 |
 | T-SEC-38a | (WO-14 세분) 호스트 글롭(`*`·`?` 대소문자 무시, 정확 호스트·IP·IPv6·끝 점, 글롭 256개·256자 상한, 역추적 없는 선형 매칭)·기본값(글롭 없음 = 매칭 없음, `argos` 엔트리 없음)·`argos-state.hosts` 밖으로 들어온 `argos` 엔트리 미전달. 모듈 단위 시험은 `T-SEC-38m` | 단위 | SEC-38 |
@@ -725,7 +737,7 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-AG-062 | JVM·풀·Tomcat 메트릭이 JMX off에서 수집, GC 이름 매핑표 전부 | 통합·매트릭스 | F-A09·A10, D-25 |
 | T-AG-063 | cgroup v1·v2 한도 기준 사용률, `container_*` 지표 | 매트릭스(컨테이너) | F-A11 |
 | T-AG-064 | 느린 스택 캡처 상한 10·깊이 64·일괄 getThreadInfo·비용 보고 | 통합 | F-A19 |
-| T-AG-065 | MDC 주입 4프레임워크, 앱 `MDC.clear()` 무영향 | 통합 | F-A20 |
+| T-AG-065 | MDC 주입 4프레임워크, 앱 `MDC.clear()` 무영향. Log4j 2는 garbage-free 맵에서 충족(기본 맵은 1.0 제약, ADR-0010 C-237 (1)) | 통합 | F-A20 |
 | T-AG-066 | 버전 태그(설정·매니페스트), env 태그 필수 | 통합 | F-A21·A25 |
 | T-AG-067 | AgentBye 후 1초 플러시, 서버 수신 | 통합 | F-A26 |
 | T-AG-068 | `--check` 표·종료 코드(연결·TLS·토큰·시계·JDK) (WO-19: 릴리스 jar `CheckCliTest` 정상 0·토큰 거부 1·신뢰 못 하는 CA 1·시계 2초 WARN 0·연결 실패 1·사용법 2, `--json`·`--classpath shop-boot3.jar`, 8u242는 JRE 경로가 있을 때만) | 통합 | F-A27 |
@@ -744,13 +756,13 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-AG-010s | (WO-50, ADR-0010 C-164 (1)) 매트릭스 행마다 `spring.web.resources.add-mappings=true`에서 `/**` 리소스 핸들러의 404는 서비스 하나 `GET /**`(`ServiceNameBoundaryTest`) | 매트릭스 | F-A02 |
 | T-AG-010e | (WO-50, ADR-0010 C-164 (2)) 매트릭스 행마다 직접 요청한 `GET /error`는 자기 경로 이름(`ServiceNameBoundaryTest`) | 매트릭스 | F-A02 |
 | T-AG-012j | (WO-50, ADR-0010 C-162 (2)) WAR 행의 실제 JSP forward(`GET /api/jsp-forward`): 트랜잭션 1건, 서비스 이름은 원 요청, forward 대상 JSP가 별도 트랜잭션을 만들지 않음(D-04, `JspForwardTest`) | 매트릭스 | F-A01, D-04 |
-| T-AG-016c | (WO-50, ADR-0010 C-127) Jetty 9.4·Jetty 12 ee10/ee11·Undertow의 응답·스트림·라이터 클래스에도 같은 flush 훅, 이웃 패키지·래퍼는 불일치(`ServletModuleTest`). 같은 ID를 max-duration 단위 시험(`MaxDurationEnforcerTest`: 한도 초과 `timed_out` 종료, 다른 스레드 종료 뒤 경합 300회)도 쓴다(ID 충돌, PM 정리 대상) | 단위 | F-A34 |
+| T-AG-016c | (WO-50, ADR-0010 C-127) Jetty 9.4·Jetty 12 ee10/ee11·Undertow의 응답·스트림·라이터 클래스에도 같은 flush 훅, 이웃 패키지·래퍼는 불일치(`ServletModuleTest`). (ADR-0010 C-256 (5)의 등록 목록에는 T-AG-016b로 적혔으나 시험 소스의 ID는 T-AG-016c다. max-duration 단위 시험 `MaxDurationEnforcerTest`는 T-AG-016b를 쓰므로 예전 ID 충돌은 해소됨) | 단위 | F-A34 |
 | T-AG-053w | (WO-50, 18 §5.9, ADR-0010 C-256 (2)) WAR 재배포 50회(Tomcat manager HTTP, 실행마다 무작위 비밀번호): 사이클 전 웹앱 로더 수 = 후 수(앱이 남기면 무에이전트 실행 대비), SEVERE·ThreadLocal 경고의 에이전트 언급 0(`WarRedeployTest`, `TomcatManagerHttpTest`) | 매트릭스 | N-02 |
 | T-MX-110a~e | (WO-50, 18 §6.4) 공존 세부: a JaCoCo 앞, b JaCoCo 뒤, c OTel javaagent 2.32.0 앞, d OTel 뒤, e devtools(재시작 켬). 각각 Argos 단독 실행과 같은 요청에서 기동·트랜잭션 수 동일, 에이전트 ERROR 0, `IllegalAccessError`·advice 오류 0, 공존 베이스라인(`<app>-<jdk>-coexist-<kind>.txt`), 나가는 호출의 W3C `traceparent` 1개(OTel이면 OTel 값, Argos HTTP step이 그 값을 기록, F-A32)(`CoexistenceTest`) | 매트릭스 | F-A32, N-27 |
 | T-MX-114 | (WO-50) shop-boot3 devtools 변형(`shop-boot3-devtools.jar`, `-Dspring.devtools.restart.enabled=true`) × JDK 21 공존 행(T-MX-110e) | 매트릭스 | N-27 |
 | T-MX-130~134 | (WO-50, ADR-0010 C-127·C-240 (10)) 톰캣 외 서블릿 컨테이너(`SAMPLE_CONTAINER`): 130 shop-boot2 Jetty 9.4 × JDK 8(서블릿 3.1 경계), 131 shop-boot2 Undertow 2.2 × JDK 11(미검증 행), 132 shop-boot3 Jetty 12 ee10 × JDK 21, 133 shop-boot3 Undertow 2.3 × JDK 21(미검증 행), 134 shop-boot4 Jetty 12.1 × JDK 21. 스모크·스트리밍 세트 | 매트릭스 | F-A01, F-A34 |
 | T-MX-140~145 | (WO-50, ADR-0010 C-235 (12)·C-250 (8)) 전송 변형: 140 AdoptOpenJDK 8u242(TLS 1.3 백포트 전)·141 8u252(첫 ALPN 8, 경로는 러너 속성), 142 JDK 8u261+ TLS 1.3(T-SEC-08d), 143 컨테이너 모드 shop-boot3, 144 Linux 전송 변형(POSIX 토큰 파일·C-75·T-NFR-26a), 145 cgroup v2 한도(T-AG-063) | 매트릭스 | F-A35, SEC-08 |
-| T-MX-150~154 | (WO-50, ADR-0010 C-240 (10)·C-237 (11)) 계측 모듈 경계 버전: 150·151 httpclient-jdk11 × JDK 17·25(`HttpClientStepsTest`), 152 WAR의 커스텀 메서드(Tomcat 11, 미검증 행), 153·154 커스텀 메서드 × JDK 11·17(`CustomMethodStepsTest`). httpclient-apache4 하한 4.5.0은 모듈 시험(`check`) | 매트릭스 | F-A05, F-A14 |
+| T-MX-150~154 | (WO-50, ADR-0010 C-240 (10)·C-237 (11)) 계측 모듈 경계 버전: 150·151 httpclient-jdk11 × JDK 17·25(`HttpClientStepsTest`), 152 WAR의 커스텀 메서드(Tomcat 11, 미검증 행), 153·154 커스텀 메서드 × JDK 11·17(`CustomMethodStepsTest`). httpclient-apache4 하한은 Maven의 첫 4.5 좌표 `4.5`(ADR-0010 C-256 (2)), 모듈 시험 `testLowerBound`(`check`) | 매트릭스 | F-A05, F-A14 |
 
 ### A.2 서버 (T-SV)
 
