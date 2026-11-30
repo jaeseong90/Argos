@@ -174,6 +174,32 @@ The ClickHouse and PostgreSQL images are referenced by tag and digest, the same 
 `deploy/clickhouse/image.properties` and `deploy/postgres/image.properties`. Docker downloads them
 at the first start.
 
+### A host without Internet access
+
+`deploy/compose/offline-bundle.sh` moves everything by file instead. On the build machine (Docker,
+Internet access, a git checkout, after `./gradlew :server:jibDockerBuild :agent:agent-dist:agentJar`):
+
+```sh
+deploy/compose/offline-bundle.sh save
+```
+
+It writes `build/offline-bundle/argos-offline-<version>/`: the server image, the ClickHouse,
+PostgreSQL and nginx images pinned by digest (linux/amd64), `deploy.tar` (the committed `deploy/`
+directory), the agent jar and `SHA256SUMS`, about 650 MB. Copy the whole directory to the Argos
+host and run there:
+
+```sh
+sudo ./offline-bundle.sh load            # unpacks into /opt/argos; --dest <dir> to change
+cd /opt/argos/deploy/compose
+```
+
+`load` checks the checksums, loads the images and checks that every pinned reference resolves
+without a pull. It needs Docker Engine with the containerd image store (the default of a new Docker
+Engine 29 installation; `docker info -f '{{.DriverStatus}}'` shows `io.containerd.snapshotter`).
+With the classic image store it stops before loading anything and prints how to switch: the pinned
+digests would not survive `docker load` there. Then continue with section 4 in
+`/opt/argos/deploy/compose`.
+
 ## 4. Prepare the gRPC certificate
 
 Agents connect to port `9100` over TLS and verify the server certificate, including the host name.

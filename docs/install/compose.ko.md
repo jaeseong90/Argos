@@ -169,6 +169,30 @@ Compose 프로젝트 이름이 `argos`(`.env`의 `COMPOSE_PROJECT_NAME`으로 �
 ClickHouse와 PostgreSQL 이미지는 `deploy/clickhouse/image.properties`, `deploy/postgres/image.properties`와
 같은 태그와 다이제스트로 참조합니다. Docker가 첫 기동 때 내려받습니다.
 
+### 인터넷이 없는 호스트
+
+`deploy/compose/offline-bundle.sh`로 모든 것을 파일로 옮깁니다. 빌드 장비(Docker, 인터넷 접근, git
+체크아웃, `./gradlew :server:jibDockerBuild :agent:agent-dist:agentJar` 실행 뒤)에서:
+
+```sh
+deploy/compose/offline-bundle.sh save
+```
+
+`build/offline-bundle/argos-offline-<version>/`에 서버 이미지, 다이제스트로 고정된 ClickHouse·
+PostgreSQL·nginx 이미지(linux/amd64), `deploy.tar`(커밋된 `deploy/` 디렉터리), 에이전트 jar,
+`SHA256SUMS`를 씁니다(약 650 MB). 디렉터리 전체를 Argos 호스트로 복사한 뒤 그곳에서 실행합니다.
+
+```sh
+sudo ./offline-bundle.sh load            # /opt/argos에 풀기, 바꾸려면 --dest <dir>
+cd /opt/argos/deploy/compose
+```
+
+`load`는 체크섬을 검사하고, 이미지를 불러오고, 고정된 참조가 모두 pull 없이 풀리는지 확인합니다.
+containerd 이미지 저장소를 쓰는 Docker Engine이 필요합니다(Docker Engine 29 신규 설치의 기본값,
+`docker info -f '{{.DriverStatus}}'`에 `io.containerd.snapshotter`가 보임). 기존(classic) 이미지
+저장소에서는 고정 다이제스트가 `docker load` 뒤에 남지 않으므로, 아무것도 불러오기 전에 멈추고 전환
+방법을 출력합니다. 그다음 `/opt/argos/deploy/compose`에서 4장부터 진행하세요.
+
 ## 4. gRPC 인증서 준비
 
 에이전트는 TLS로 포트 `9100`에 접속하고, 호스트 이름을 포함해 서버 인증서를 검증합니다. 서버는
