@@ -29,10 +29,12 @@ never committed.
 
 ## Differences from 11 §4
 
-The `.proto` files follow 11 §4 except for the decisions below. 11 §4 is corrected by the maintainer
-later (ADR-0010 "결과"); until then this table and the decisions win.
+The `.proto` files departed from the original 11 §4 in the decisions below. Since the correction of
+2026-12-01 (ADR-0010 "결과") 11 §4 follows them, enum numbers included; the column "11 §4 before"
+keeps the original text for reference. Where 11 §4 and a `.proto` file still disagree, the `.proto`
+file and the decision win.
 
-| Item | 11 §4 | `.proto` | Decision |
+| Item | 11 §4 before | `.proto` | Decision |
 |---|---|---|---|
 | `StepType` numbers | `SQL=1 HTTP_CALL=2 METHOD=3 ASYNC=4 ERROR=5 MESSAGE_STEP=6 STACK=7 DBC=8 COMMIT=9 ROLLBACK=10` | `SQL=1 DBC=2 COMMIT=3 ROLLBACK=4 HTTP_CALL=5 METHOD=6 ASYNC=7 ERROR=8 STACK=9 MESSAGE_STEP=10 SUMMARY=11` (agent `StepType`, ClickHouse `Enum8`) | 02 §7, C-1 |
 | `DictionaryKind` numbers | `... FRAME=7 DB_TARGET=8 APP_VERSION=9` | `SERVICE=1 SQL_TEXT=2 CLASS=3 METHOD_NAME=4 THREAD=5 HOST=6 FRAME=7 METRIC=8 ERROR_GROUP=9 DB_TARGET=10 APP_VERSION=11` (agent `DictKind`) | C-16 |

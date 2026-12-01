@@ -82,8 +82,10 @@ class ServerMeterCatalogTest {
           .as(e.micrometer())
           .isEqualTo(e.prometheus());
     }
+    // ADR-0010 C-159 (3): 12 §9.4 names argos_collector_rejected_total{reason="token_*"} for token
+    // failures, so no documented name is exposed under another name any more.
     assertThat(SelfMeterCatalog.DOCUMENTED.stream().filter(Entry::mapped).map(Entry::prometheus))
-        .containsExactlyInAnyOrder("argos_auth_failures_total");
+        .isEmpty();
   }
 
   @Test

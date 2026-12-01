@@ -23,6 +23,8 @@ agent/
 ├─ agent-bootstrap/   JDK 8 타겟, 의존성 0. jar 루트에 .class로 배치 → bootstrap 클래스로더
 │   io.argos.agent.AgentPremain              premain/agentmain/main(--check) 진입. 20줄. 리플렉션으로 AgentBootstrap 호출
 │   io.argos.agent.bootstrap.AgentBootstrap  AgentClassLoader 생성, core 기동 위임
+│   io.argos.agent.bootstrap.AgentClassLoader  inst/**.classdata 로더(package-private. 코어를 싣는 로더라 코어 패키지에 둘 수 없다, C-93)
+│   io.argos.agent.bootstrap.AgentControl    core → bootstrap 상태(tracer·킬 스위치·모듈 상태·CaptureConfig) 변경의 유일한 통로. AgentBootstrap만 만든다(C-93)
 │   io.argos.agent.bootstrap.Argos           정적 홀더: tracer(), enabled(), skip()
 │   io.argos.agent.bootstrap.Tracer          Advice·helper가 쓰는 유일한 API(인터페이스)
 │   io.argos.agent.bootstrap.TraceContext    트랜잭션 핸들(final). bootstrap 타입·primitive·String만 보관
@@ -31,12 +33,14 @@ agent/
 │   io.argos.agent.bootstrap.ArgosThread     에이전트 스레드 마커(extends Thread)
 │   io.argos.agent.bootstrap.KillSwitch      enabled 플래그(volatile)
 │   io.argos.agent.bootstrap.ContextStore    필드 주입 + 약참조 맵 폴백 추상(VirtualField 상당)
-│   io.argos.agent.bootstrap.StepType        int 상수: SQL=1 DBC=2 COMMIT=3 ROLLBACK=4 HTTP=5 METHOD=6 ASYNC=7 ERROR=8 STACK=9 MESSAGE=10
+│   io.argos.agent.bootstrap.StepType        int 상수: SQL=1 DBC=2 COMMIT=3 ROLLBACK=4 HTTP=5 METHOD=6 ASYNC=7 ERROR=8 STACK=9 MESSAGE=10 SUMMARY=11
 │   io.argos.agent.bootstrap.Kind            int 상수: HTTP=1 BATCH=2 MESSAGE=3
-│   io.argos.agent.bootstrap.DictKind        int 상수: SERVICE=1 SQL=2 CLASS=3 METHOD=4 THREAD=5 HOST=6 FRAME=7 METRIC=8 ERROR_GROUP=9
+│   io.argos.agent.bootstrap.DictKind        int 상수: SERVICE=1 SQL=2 CLASS=3 METHOD=4 THREAD=5 HOST=6 FRAME=7 METRIC=8 ERROR_GROUP=9 DB_TARGET=10 APP_VERSION=11 POOL=12(C-101)
+│   io.argos.agent.bootstrap.CaptureConfig   수집 모드 불변 스냅샷(3장)
+│   io.argos.agent.bootstrap.SqlState·FetchState·DbInfo·PoolKind  JDBC store 값(숫자·String만)과 풀 종류 상수(6.3·6.4, C-184)
 │   io.argos.agent.bootstrap.ModuleHealth    모듈별 활성 플래그·에러 카운터(volatile boolean[], AtomicIntegerArray)
 ├─ agent-core/        JDK 8 타겟. inst/**.classdata → AgentClassLoader
-│   io.argos.agent.core.boot        AgentStarter, AgentClassLoader, ModuleReadEdgeListener, IgnoreMatchers, PoolStrategyCache
+│   io.argos.agent.core.boot        AgentStarter, ModuleReadEdgeListener, IgnoreMatchers, PoolStrategyCache
 │   io.argos.agent.core.trace       TracerImpl, Transaction, StepBuffer, ActiveRegistry, Sampler, ServiceNameResolver, IgnoreRules, TxIdGenerator, TraceIds
 │   io.argos.agent.core.stats       StatsAggregator, StatWindow(SQL), StatWindow(EXT)
 │   io.argos.agent.core.sql         SqlNormalizer, SqlTokenizer, BindParameterCapturer, JdbcUrlParser, DbIdentity
@@ -96,20 +100,30 @@ public interface Tracer {
   TraceContext current();                                             // 현재 스레드 컨텍스트(없으면 null)
   TraceContext begin(int kind, String entryName, long startNanos);   // 새 트랜잭션 생성 + 현재 스레드 바인딩
   void end(TraceContext ctx, int status, String errorClass, String errorMessage, Throwable error, long endNanos);
+  void endStreaming(TraceContext ctx, int status, Throwable error, long endNanos); // 스트리밍 응답 첫 flush·101로 종료(6.7). 이긴 end만 streaming 표시(C-161 (4))
   Scope activate(TraceContext ctx);                                   // 비동기 복원. close()로 이전 상태
-  int  stepStart(TraceContext ctx, int type, long nameId, int targetId, long startNanos); // seq 또는 -1(상한)
+  int  stepStart(TraceContext ctx, int type, long nameId, long targetId, long startNanos); // seq 또는 -1(상한). targetId는 long 사전 id(C-93)
   void stepEnd(TraceContext ctx, int seq, int status, boolean error, long rows, long endNanos);
+  void stepFetch(TraceContext ctx, int seq, long rows, long fetchNanos);  // ResultSet fetch 행·시간을 SQL step에 더함(6.3)
+  void stepBatch(TraceContext ctx, int seq, int batchSize);            // executeBatch 건수 = ProfileStep.batch_size(C-184)
   void stepDetail(TraceContext ctx, int seq, String detail);          // 4KB 상한, 마스킹은 호출자가
   void stepStack(TraceContext ctx, int seq, StackTraceElement[] frames, int maxDepth);
   void setServiceName(TraceContext ctx, String name, boolean fix);   // fix=true면 이후 변경 불가
   void setHttp(TraceContext ctx, String method, String path, String remoteIp, String userId);
+  void setHttpRequest(TraceContext ctx, String method, String requestUri, String queryString, String socketAddress, String forwardedFor); // 원값을 넘기면 core가 모드 적용(C-161 (4))
+  void setUserId(TraceContext ctx, String rawUserId);                   // core가 capture.user-id.mode 적용, 첫 값 유지(C-161 (4))
+  void setHeaders(TraceContext ctx, String[] namesAndValues);           // 화이트리스트 헤더 ≤10쌍(C-161 (4))
+  void setRequestId(TraceContext ctx, String value);                    // capture.request-id-header 값, 128B 절단(C-124)
+  void countUnanchored();                                               // 앵커 없는 비REQUEST 디스패치(7.1, C-161 (4))
   void setStatus(TraceContext ctx, int status);
-  void recordSqlStat(long sqlId, int dbId, long elapsedNanos, boolean error, long rows);    // 전수 통계(D-12)
+  void recordSqlStat(long sqlId, long dbId, long elapsedNanos, boolean error, long rows);   // 전수 통계(D-12). dbId는 long 사전 id(C-93)
   void recordSqlFetch(TraceContext ctx, long sqlId, long dbId, long fetchNanos, long rows); // ResultSet 1개의 fetch 행·시간을 전수 통계 키에 합산(C-229 (3))
   void recordExtStat(long hostId, long elapsedNanos, int failureKind);                       // 0 ok,1 timeout,2 connect_fail,3 http5xx,4 other
   void connectionWait(TraceContext ctx, boolean waiting);            // 최외곽 getConnection enter true / exit false → 액티브 IN_DBC_WAIT(C-229 (3))
-  long dict(int kind, String text);                                   // xxh3_64 + 사전 캐시 등록(미등록이면 전송 예약)
-  int  dbId(String jdbcUrl);                                          // DbIdentity 캐시
+  long dict(int kind, String text);                                   // xxh3_64 + 사전 캐시 등록(미등록이면 전송 예약). kind=SQL이면 원문을 core가 정규화한 뒤 해시(9.4, C-93)
+  long dbId(String jdbcUrl);                                          // DB_TARGET 사전 id, DbIdentity 캐시(C-93)
+  long sqlId(String rawSql, long dbId);                               // 대상 방언으로 core가 정규화한 SQL id(9.4, C-183)
+  void sqlParam(SqlState state, int index, Object value, String setter); // 바인드 값을 모드대로 렌더링해 state에 보관(6.3, C-184)
   TraceContext begin(int kind, String entryName, long startNanos, String traceparent, String tracestate); // 수신 W3C 컨텍스트 채택(8장)
   String[] outgoingHeaders(TraceContext ctx, String host, String existingTraceparent, String existingTracestate); // [traceparent, tracestate] 또는 null(컨텍스트 없음·exclude-hosts). 6.5·8장
   long hostId(String scheme, String host, int port);                 // HOST 사전 id, 텍스트 scheme://host:port(C-142)
@@ -120,8 +134,12 @@ public interface Tracer {
   boolean shouldPropagate(String host);                              // WO-02 호환용(exclude-hosts). 새 코드는 outgoingHeaders
   long newSpanId();
   void moduleError(int moduleId, Throwable t);                        // 카운터 → 임계 초과 시 비활성
+  String ignoreReason(String method, String path, String userAgent);  // 제외 규칙(7.2) 판정. 규칙은 core에 있어 helper는 이것으로 묻는다(B-2, C-93)
   void countIgnored(String reason);                                   // 제외 요청 카운터(D-19)
   void countOrphan(int stepType);                                     // 컨텍스트 없는 step(D-20)
+  void registerPool(Object pool, int poolKind);                       // 풀 생성 Advice가 등록(6.4, 약참조·getter만, C-184)
+  long poolNameId(Object dataSourceOrPool);                           // DBC step name_id = POOL 사전 id, 모르면 0(6.3, C-184)
+  void registerConnector(Object endpoint);                            // Tomcat 커넥터 등록 → 메트릭·InstanceUpdate(6.4, C-184)
   CaptureConfig capture();                                            // 현재 수집 모드(volatile 스냅샷)
 }
 
@@ -132,11 +150,13 @@ public final class TraceContext {
   public volatile String serviceName; public volatile boolean serviceFixed;
   public volatile int status; public volatile boolean error;
   public volatile int dispatchDepth;          // servlet 중첩 깊이
-  public volatile boolean asyncStarted, streaming, ended;
+  public volatile boolean asyncStarted, streaming, timedOut, asyncTimedOut;
+  public boolean markEnded();                 // 첫 end만 true(CAS). ended 상태는 private(C-93)
   public final java.lang.ref.WeakReference<Thread> thread;   // 느린 스택 캡처용
   public final boolean virtualThread;
   public final long cpuStartNanos, allocStartBytes;           // -1이면 측정 불가(D-23)
   public int sqlCount, extCount; public long sqlNanos, extNanos;
+  public volatile long dbcNanos;              // 커넥션 대기 합 → dbc_wait_ms(C-184)
   public volatile Object coreRef;             // core의 Transaction(스텝 버퍼). bootstrap은 열지 않는다
 }
 
@@ -146,7 +166,10 @@ public final class CallDepth {                // 키는 기동 시 등록된 작
   public static final int JDBC_STATEMENT=0, JDBC_CONNECTION=1, JDBC_DATASOURCE=2, HTTP_CLIENT=3, SERVLET=4, EXECUTOR=5, LOGGING=6;
   public static int enter(int key);           // 증가 후 값 반환(1이면 최외곽)
   public static int exit(int key);            // 감소 후 값
-  // 구현: ThreadLocal<int[8]>; 가상 스레드에서도 ThreadLocal 동작
+  public static int depth(int key);
+  public static boolean outsideJdbc();        // JDBC 키 3개의 깊이가 모두 0(앱 자신의 JDBC 호출, 6.3, C-184)
+  public static long value(int key); public static void setValue(int key, long value);  // 키별 값 슬롯(6.6 표지 등, C-184)
+  // 구현: ThreadLocal<long[16]>(깊이 8 + 값 슬롯 8); 가상 스레드에서도 ThreadLocal 동작
 }
 
 public class ArgosThread extends Thread {     // 모든 에이전트 스레드의 공통 상위. ThreadFactory도 제공
@@ -169,7 +192,9 @@ public final class ModuleHealth {
 }
 ```
 
-`CaptureConfig`(bootstrap, 불변 스냅샷): `queryStringMode`, `headerWhitelist`, `remoteIpMode`, `trustedProxies`, `userIdMode`, `userIdSource`, `sqlParamMode`, `sqlParamWhitelistColumns`, `errorMessageMax`, `stackDepth`. 동적 설정 적용 시 새 객체로 교체(volatile).
+`CaptureConfig`(bootstrap, 불변 스냅샷): `queryStringMode`, `queryStringWhitelist`, `headerWhitelist`, `remoteIpMode`, `trustedProxies`, `userIdMode`, `userIdSource`(파싱한 `userIdSourceType`·`userIdSourceKey`), `userIdMaxLength`(128), `sqlParamMode`, `sqlParamWhitelistColumns`, `errorMessageMax`, `stackDepth`, `asyncStep`(executor Advice가 bootstrap 상태만 읽을 수 있어서, C-93), `requestIdHeader`(C-124). 동적 설정 적용 시 core가 `AgentControl.setCapture`로 새 객체로 교체(volatile, C-93).
+
+`SqlState`(bootstrap, `Statement` store 값): 원문 SQL 참조(정규화 전까지), `sqlId`·`dbId`, core가 렌더링한 바인드 값(상한), 배치 건수, 실행 시작·seq, 마지막 `FetchState`. `DbInfo`(`Connection`·`DataSource` store 값): `dbId`와 해석 여부. `PoolKind`: HIKARI=1, TOMCAT_JDBC=2, DBCP2=3(C-184).
 
 `FetchState`(bootstrap, `ResultSet` store 값, 숫자만): `seq`·`txId`(SQL step), `sqlId`·`dbId`(그 실행의 전수 통계 키, `recordSqlFetch`에 넘긴다, C-229 (3)), `rows`, `firstNextNanos`.
 
@@ -311,8 +336,8 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 |---|---|
 | 대상 | `javax.servlet.http.HttpServlet.service(ServletRequest, ServletResponse)` / `jakarta.…`; `safeImplements(named("javax.servlet.Filter")).and(not(isInterface()))`의 `doFilter(ServletRequest, ServletResponse, FilterChain)` / `jakarta.…`. 두 네임스페이스는 helper 두 벌(`ServletHelperJavax`, `ServletHelperJakarta`), Advice 공통 로직은 helper에 |
 | witness | `hasClassesNamed("javax.servlet.http.HttpServlet")` 또는 jakarta |
-| enter | `ctx = request.getAttribute("argos.tx")`; 없고 `getDispatcherType()==REQUEST`이면: `IgnoreRules.test(method, path, extension, userAgent)` → 제외면 `countIgnored(reason)` + 속성 `argos.ignored`=TRUE 후 return; 아니면 `ctx = tracer.begin(HTTP, method+" "+path, now)`, 속성 저장, `setHttp(method, path(쿼리스트링 제거·모드), remoteIp(모드·trusted-proxies), userId(모드·source))`, 헤더 화이트리스트 수집, `dispatchDepth=1`. 있으면 `dispatchDepth++` + `activate(ctx)`(스레드가 다를 수 있음: ASYNC 디스패치) |
-| exit | `dispatchDepth--`; 0이고 `!request.isAsyncStarted()`이면: 상태 = `response.getStatus()`; `@Thrown`이 있고 status<400이면 500(D-21); 서비스 이름 미확정이면 `ServiceNameResolver.resolve(request)`(6.2 → `HttpServletMapping.getPattern()`(Servlet 4+) → 폴백); `tracer.end(...)`, 속성 제거. `isAsyncStarted()`면 servletasync 모듈에 넘긴다(6.10). ERROR·FORWARD·INCLUDE 디스패치 종료는 `dispatchDepth`만 줄인다 |
+| enter | `ctx = request.getAttribute("argos.tx")`; 없고 `getDispatcherType()==REQUEST`이면: `tracer.ignoreReason(method, path, userAgent)`(규칙은 core `IgnoreRules`, C-93) → 제외면 `countIgnored(reason)` + 속성 `argos.ignored`=TRUE 후 return; 아니면 `ctx = tracer.begin(HTTP, method+" "+path, now)`, 속성 저장, `setHttpRequest(method, requestUri, queryString, remoteAddr, XFF)`(원값을 넘기고 core가 쿼리스트링·IP 모드와 trusted-proxies를 적용)·`setUserId`·`setHeaders`(화이트리스트)·`setRequestId`(C-161 (4)), `dispatchDepth=1`. 있으면 `dispatchDepth++` + `activate(ctx)`(스레드가 다를 수 있음: ASYNC 디스패치) |
+| exit | `dispatchDepth--`; 0이고 `!request.isAsyncStarted()`이면: 상태 = `response.getStatus()`; `@Thrown`이 있고 status<400이면 500(D-21); 서비스 이름 미확정이면 `ServiceNameResolver.resolve(request)`(6.2 → `HttpServletMapping.getPattern()`(Servlet 4+) → 폴백); `tracer.end(...)`, 속성 제거. `isAsyncStarted()`면 이 바깥 exit에서 `AsyncListener`를 등록하고(servlet-async 스위치를 따른다. 이름 매칭(5.1)과 B-2 아래에서 컨테이너 독립인 유일한 지점, C-161 (1)) 종료는 6.7을 따른다. ERROR·FORWARD·INCLUDE 디스패치 종료는 `dispatchDepth`만 줄인다 |
 | 금지 | `getParameter*`, `getReader`, `getInputStream`, `getSession(true)`, `getSession()` 호출 금지(D-26). user-id source가 session이면 `getSession(false)`가 null이 아닐 때만 |
 | 수집 항목 | method, path(≤2KB), status, elapsed, remote_ip, user_id, 헤더(화이트리스트, 값 ≤1KB), dispatch 횟수, streaming·timeout 플래그 |
 | 설정 | `instrumentation.ignore-paths/-extensions/-user-agents/-methods`, `capture.query-string`, `capture.remote-ip`, `capture.trusted-proxies`, `capture.user-id.*`, `capture.http-headers`, `transaction.max-duration-ms` |
@@ -323,9 +348,9 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | `safeImplements(named("org.springframework.web.servlet.HandlerAdapter"))`의 `handle(HttpServletRequest, HttpServletResponse, Object)` enter |
+| 대상 | Spring 어댑터 5종을 **이름으로** 매칭(5.1, WO-02 D-5, C-123): `org.springframework.web.servlet.mvc.method.AbstractHandlerMethodAdapter`, `…mvc.HttpRequestHandlerAdapter`, `…mvc.SimpleControllerHandlerAdapter`, `…handler.SimpleServletHandlerAdapter`, `…function.support.HandlerFunctionAdapter`의 `handle(HttpServletRequest, HttpServletResponse, Object)` enter. 서브타입 매칭(`safeImplements(HandlerAdapter)`)은 하지 않으므로 커스텀 `HandlerAdapter`는 폴백 이름(F-A29)을 받는다(모듈 README) |
 | 동작 | `pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)`("org.springframework.web.servlet.HandlerMapping.bestMatchingPattern"); 있으면 `setServiceName(ctx, method+" "+contextPath접두?+pattern, fix=true)`; 없고 handler가 `HandlerMethod`면 `Controller#method`로 fix=false(종료 시 폴백 재시도). `@RequestMapping`에 메서드 제한이 없어도 실제 요청 메서드를 쓴다. 멀티 웹앱이면 `contextPath`를 접두(`/shop GET /api/orders/{id}`, F-A36) |
-| 폴백(F-A29) | 패턴 없음(404·필터 거부·정적): `METHOD + path`에서 세그먼트가 숫자·UUID·16진 32자 이상이면 `{*}`. 앱당 서비스 사전 10,000 상한, 초과는 `_other_` + `service_dictionary_overflow_total` |
+| 폴백(F-A29) | 패턴 없음(404·필터 거부): `METHOD + path`에서 세그먼트가 숫자·UUID·16진 32자 이상이면 `{*}`. 앱당 서비스 사전 10,000 상한, 초과는 `_other_` + `service_dictionary_overflow_total`. Spring Boot 기본 `spring.web.resources.add-mappings=true`에서는 정적 핸들러(`ResourceHttpRequestHandler`)가 처리한 요청과 404도 패턴 `/**`를 받아 동작 행대로 `GET /**`로 묶인다(카디널리티 방지, C-164 (1)) |
 | 버전 | Framework 5.3·6.x·7.x. 7.x에서 속성 유지 여부 착수 시 확인 |
 | 테스트 | 패턴 서비스명, 메서드 제한 없는 매핑, 404 폴백 정규화, 사전 상한, 컨텍스트 경로 접두, FORWARD 후 이름 불변 |
 
@@ -333,15 +358,15 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | `safeImplements(named("javax.sql.DataSource"))`.`getConnection()`/`(String,String)`; `safeImplements(named("java.sql.Connection"))`.`prepareStatement(String,…)`·`prepareCall(String,…)`·`commit()`·`rollback()`; `safeImplements(named("java.sql.Statement"))`.`execute*(String…)`·`executeBatch()`·`addBatch(String)`; `safeImplements(named("java.sql.PreparedStatement"))`.`execute()`·`executeQuery()`·`executeUpdate()`·`executeLargeUpdate()`·`addBatch()`·`clearParameters()`·`set*(int, …)`; `safeImplements(named("java.sql.ResultSet"))`.`next()`·`close()`. 제외: `nameStartsWith("com.sun.proxy")`, `nameStartsWith("jdk.proxy")`(JDK Proxy), `io.argos.` |
-| ContextStore | `Connection→DbInfo(dbId)`, `Statement→SqlInfo(rawSqlRef, sqlId, dbId, params, batchCount, execStartNanos, seq)`, `ResultSet→FetchInfo(rows, firstNextNanos)` |
-| getConnection | `CallDepth.enter(JDBC_DATASOURCE)==1`일 때만 DBC step(name = 풀 이름 사전 id, `PoolRegistry.nameOf(dataSource)` 없으면 클래스명). exit에서 Connection에 `DbInfo` 지연 설정(아래) |
-| DbInfo | 최초 `prepareStatement`/`execute` 시 `connection.getMetaData().getURL()`을 **1회** 호출(CallDepth 가드, 예외 시 dbId=0) → `JdbcUrlParser`(벤더·호스트·포트·DB명; Oracle thin/TNS, MySQL/MariaDB, PostgreSQL, SQL Server, Tibero, Altibase, CUBRID, DB2, H2) → `dbId = dict(HOST, "<vendor>://<host>:<port>/<db>")` |
+| 대상 | `safeImplements(named("javax.sql.DataSource"))`.`getConnection()`/`(String,String)`; `safeImplements(named("java.sql.Connection"))`.`prepareStatement(String,…)`·`prepareCall(String,…)`·`commit()`·`rollback()`; `safeImplements(named("java.sql.Statement"))`.`execute*(String…)`·`executeBatch()`·`addBatch(String)`; `safeImplements(named("java.sql.PreparedStatement"))`.`execute()`·`executeQuery()`·`executeUpdate()`·`executeLargeUpdate()`·`addBatch()`·`clearParameters()`·`set*(int, …)`; `safeImplements(named("java.sql.ResultSet"))`.`next()`·`close()`. C-184 (3)로 더한 것: `Statement.getResultSet()`(MyBatis식 `execute()` 결과 연결)·`clearBatch()`·`executeLargeBatch()`, `Connection.setAutoCommit(boolean)`(`AutoCommitGuardAdvice`: step 없이 중첩만 표시해 드라이버의 복원 `commit()`을 COMMIT으로 세지 않음), Tomcat JDBC `org.apache.tomcat.jdbc.pool.DataSourceProxy.getConnection()`(이름 매칭, `javax.sql.DataSource` 미구현). 제외: `nameStartsWith("com.sun.proxy")`, `nameStartsWith("jdk.proxy")`(JDK Proxy), `io.argos.` |
+| ContextStore | `Connection→DbInfo`, `DataSource→DbInfo`, `Statement→SqlState`(원문 참조·sqlId·dbId·바인드 값·batchCount·execStartNanos·seq), `ResultSet→FetchState`(rows·firstNextNanos). 값 타입은 3장 bootstrap 클래스(C-184) |
+| getConnection | `CallDepth.enter(JDBC_DATASOURCE)==1`일 때만 DBC step(name = `tracer.poolNameId(dataSource)`의 POOL 사전 id(C-101, C-143 (4)), 없으면 클래스명; target = 그 DataSource에서 마지막으로 읽은 DB_TARGET, 전에는 0). 풀을 모르는 체인이 돌려준 JDK 프록시 커넥션(Spring `LazyConnectionDataSourceProxy` 등 지연 핸들)은 DBC step을 만들지 않고 첫 사용 때의 풀 획득이 DBC step이다(C-184 (3)). exit에서 Connection에 `DbInfo` 지연 설정(아래) |
+| DbInfo | 최초 `prepareStatement`/`execute` 시 `connection.getMetaData().getURL()`을 **1회** 호출(CallDepth 가드, 예외 시 dbId=0) → `JdbcUrlParser`(벤더·호스트·포트·DB명; Oracle thin/TNS, MySQL/MariaDB, PostgreSQL, SQL Server, Tibero, Altibase, CUBRID, DB2, H2) → `dbId = tracer.dbId(url)`(DB_TARGET 사전 `"<vendor>://<host>:<port>/<db>"`, C-93). `SqlState`가 없는 평문 Statement는 대상을 알려고 `Statement.getConnection()`을 객체당 1회 부른다(`JDBC_CONNECTION` 가드 안, 예외면 dbId 0, C-184 (1)) |
 | prepareStatement | exit: `SqlInfo.raw = sql`(참조만, 정규화 지연) |
-| execute* | `CallDepth.enter(JDBC_STATEMENT)==1`일 때만(최외곽, D-24): `sqlId = SqlNormalizer.idOf(raw 또는 인자 sql)`(LRU 캐시 raw→(sqlId, normalized) 10,000), `seq = stepStart(SQL, sqlId, dbId)`; exit: `stepEnd(seq, status, error, rows=0)`, `recordSqlStat(sqlId, dbId, elapsed, error, rows)`(전수, 컨텍스트 없어도 호출? → 컨텍스트 없으면 `countOrphan`만, 통계는 **트랜잭션 내 SQL만**(D-20). 1.x에 백그라운드 SQL 통계), 파라미터 모드≠masked면 `stepDetail(마스킹된 파라미터 문자열)`. executeBatch는 `batchCount` detail |
+| execute* | `CallDepth.enter(JDBC_STATEMENT)==1`이고 `CallDepth.outsideJdbc()`일 때만(최외곽, D-24, C-184): `sqlId = tracer.sqlId(raw 또는 인자 sql, dbId)`(대상 방언으로 core 정규화, 9.4, C-183. LRU 캐시 raw→(sqlId, normalized) 10,000), `seq = stepStart(SQL, sqlId, dbId)`; exit: `stepEnd(seq, status, error, rows=0)`, `recordSqlStat(sqlId, dbId, elapsed, error, rows)`(전수, 컨텍스트 없어도 호출? → 컨텍스트 없으면 `countOrphan`만, 통계는 **트랜잭션 내 SQL만**(D-20). 1.x에 백그라운드 SQL 통계), 파라미터 모드≠masked면 `stepDetail(마스킹된 파라미터 문자열)`. executeBatch는 `stepBatch`로 `batch_size`(C-184) |
 | ResultSet | `next()` enter: `FetchInfo.rows++`(ThreadLocal 접근 없음, 주입 필드 int 증가), 첫 호출 시각 기록; `close()` 또는 같은 Statement의 다음 execute에서 `fetch_ms`·`rows`를 직전 SQL step에 합산(`stepEnd`의 rows 갱신 API: `tracer.stepFetch(ctx, seq, rows, fetchNanos)` — 11 문서에 `fetch_ms` 필드 요구) |
 | commit/rollback | `CallDepth.enter(JDBC_CONNECTION)==1`일 때 COMMIT/ROLLBACK step(name = dbId 호스트) |
-| 바인드 파라미터 | `set*(int idx, …)` Advice는 항상 설치, `capture().sqlParamMode==MASKED`면 즉시 return. 허용 타입: `String`, `Number`, `Boolean`, `java.util.Date`·`java.sql.Date/Time/Timestamp`, `java.time.*`, `UUID`, `byte[]`(길이만). 그 외(`InputStream`·`Reader`·`Blob`·`Clob`·`Array`·엔티티)는 `<type>`. 임의 `toString()` 금지. 값 ≤256자, 인덱스 ≤64, 배치는 첫 세트만. `partial`: 컬럼 화이트리스트(정규화 SQL의 `col = ?` 패턴에서 추출 가능할 때) 외는 마스킹 + `Masker` 정규식. `full`: 그대로(서버가 `pii.view` 권한으로만 노출) |
+| 바인드 파라미터 | `set*(int idx, …)` Advice는 항상 설치, `capture().sqlParamMode==MASKED`면 즉시 return. 렌더링은 core `tracer.sqlParam(state, idx, value, setter)`(C-184). 허용 타입: `String`, `Number`, `Boolean`, `java.util.Date`·`java.sql.Date/Time/Timestamp`, `java.time.*`, `UUID`, `byte[]`(길이만). 그 외(`InputStream`·`Reader`·`Blob`·`Clob`·`Array`·엔티티)는 `<type>`. 임의 `toString()` 금지. 값 ≤256자, 인덱스 ≤64, 배치는 첫 세트만. `partial`: 컬럼 화이트리스트(정규화 SQL의 `col = ?` 패턴에서 추출 가능할 때) 외는 마스킹 + `Masker` 정규식. `full`: 그대로(서버가 `pii.view` 권한으로만 노출) |
 | 설정 | `capture.sql-parameters`, `capture.sql-parameters.whitelist-columns`, `capture.mask-patterns`, `sql.max-length`(65536) |
 | 버전 | JDBC 4.0~4.3. 드라이버: MySQL 8, MariaDB 3, PostgreSQL 42, MSSQL 12, Oracle 19/21/23, Tibero 6/7, Altibase 7, CUBRID 10/11, DB2 11, H2(테스트) |
 | 테스트 | Hikari+드라이버별 SQL 1회 = step 1, `sql_count` 1; 라우팅 DataSource 중첩 `getConnection` DBC 1개; 정규화 50케이스(D-22 + PII 시드); 실패 안전(`<unparsed>`); 파라미터 3모드·타입 화이트리스트·LOB 비접근; fetch 분리; 트랜잭션 밖 SQL 고아 카운터 |
@@ -354,7 +379,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | pool/tomcatjdbc | `org.apache.tomcat.jdbc.pool.ConnectionPool.<init>` exit | `getActive/getIdle/getWaitCount/getSize`, `getPoolProperties().getMaxActive()` |
 | pool/dbcp2 | `org.apache.commons.dbcp2.BasicDataSource.createDataSource()` exit(풀 생성 시점) | `getNumActive/getNumIdle/getMaxTotal`, waiting은 결측 |
 | tomcat | `org.apache.tomcat.util.net.AbstractEndpoint.start()` exit | `TomcatRegistry.register(endpoint)`; `getCurrentThreadsBusy/getCurrentThreadCount/getMaxThreads/getConnectionCount/getMaxConnections`, 커넥터 이름 `getName()`. 가상 스레드 실행기면 `maxThreads` 결측 |
-| 공통 | 약참조 레지스트리(GC되면 자동 제거), 풀 이름 없으면 `<클래스 단순명>-<순번>`, 풀당 시리즈 4개, JMX 비사용. DataSource→풀 이름 역매핑(`PoolRegistry.nameOf`)은 `HikariDataSource.getPool()`·Tomcat `DataSourceProxy.getPool()`로 |
+| 공통 | 약참조 레지스트리(GC되면 자동 제거), 풀 이름 없으면 `<클래스 단순명>-<순번>`, 풀당 시리즈 4개, JMX 비사용. Advice는 `tracer.registerPool(pool, PoolKind)`로 등록한다. DataSource→풀 이름 역매핑(`PoolRegistry.nameOf`, `tracer.poolNameId`)은 호출 없이 동일성으로 한다: Hikari는 풀의 `config`(= 그 풀을 만든 `HikariDataSource`) 별칭, Tomcat JDBC는 `DataSourceProxy.getPoolProperties()`(필드 읽기)와 풀 속성 객체의 동일성. Tomcat `getPool()`은 풀을 만드는 부작용이 있어 쓰지 않는다(C-184 (2)) |
 | 테스트 | Spring Boot 기본(MBean off)에서 수집, 풀 2개 이름 구분, 재기동 풀 재등록 |
 
 ### 6.5 httpclient-* (F-A05, F-A06, F-A32, F-A33)
@@ -389,10 +414,10 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | `ServletRequest.startAsync()`/`(ServletRequest, ServletResponse)` exit → `asyncContext.addListener(new ArgosAsyncListener(ctx))`(helper, javax/jakarta 두 벌), `ctx.asyncStarted=true`; `AsyncContext.start(Runnable)` enter → `ContextStore<Runnable, TraceContext>.put`; `AsyncContext.dispatch*()`는 ASYNC 디스패치로 servlet 모듈이 참여 |
-| 종료 | `onComplete/onTimeout/onError` 중 먼저 오는 것에서 상태 결정 후 `tracer.end()`(한 번만, `ended` CAS). `DeferredResult`·`Callable` 반환은 Spring이 startAsync를 쓰므로 자동 커버 |
-| 스트리밍(F-A34) | 응답 101(`response.getStatus()==101` 또는 `Upgrade` 헤더)이면 즉시 종료 + `streaming` 플래그. `SseEmitter`·`StreamingResponseBody`·`ResponseBodyEmitter`: startAsync 후 첫 `response.flushBuffer()`/`getOutputStream().flush()`(servlet 모듈이 `ServletResponse.flushBuffer` 계측) 또는 `onTimeout/onComplete` 중 먼저 → 종료, `streaming=true` |
-| 상한 | `SlowStackWatcher`가 `transaction.max-duration-ms`(3,600,000) 초과 트랜잭션을 `timeout=true`로 강제 종료하고 레지스트리에서 제거 |
+| 대상 | 컨테이너 구현 클래스를 이름으로 매칭(5.1, C-127): `org.apache.catalina.connector.Request.startAsync(ServletRequest, ServletResponse)` exit → `ctx.asyncStarted=true`, 응답 상태 보존; `org.apache.catalina.core.AsyncContextImpl.start(Runnable)` enter → `ContextStore<Runnable, TraceContext>.put`(래핑 없음); `AsyncContext.dispatch*()`는 ASYNC 디스패치로 servlet 모듈이 참여. 종료용 `AsyncListener`(helper, javax/jakarta 두 벌)는 요청을 비동기로 남긴 디스패치의 servlet 모듈 바깥 exit에서 등록하고 이 모듈의 스위치를 따른다(6.1, C-161 (1)) |
+| 종료 | `onComplete/onError` 중 먼저 오는 것에서 상태 결정 후 `tracer.end()`(한 번만, `markEnded()` CAS). `onTimeout`은 표시만 하고(`asyncTimedOut`) 컨테이너의 ERROR 디스패치 exit 또는 `onComplete`에서 끝내며, 그때 상태가 400 미만이면 500이다. servlet-async를 끄고 에러 페이지도 없으면 `max-duration`까지 열려 있는 것은 문서화된 한계다(C-161 (3)). `DeferredResult`·`Callable` 반환은 Spring이 startAsync를 쓰므로 자동 커버 |
+| 스트리밍(F-A34) | 응답 101(`response.getStatus()==101` 또는 `Upgrade` 헤더)이면 즉시 종료 + `streaming` 플래그. `SseEmitter`·`StreamingResponseBody`·`ResponseBodyEmitter`: startAsync 후 첫 `response.flushBuffer()`/`getOutputStream().flush()` 또는 `onTimeout/onComplete` 중 먼저 → 종료(`endStreaming`), `streaming=true`. flush는 servlet 모듈이 서브타입이 아니라 **컨테이너 구현 클래스 이름**으로 계측한다(C-127): Tomcat 9·10.1·11 `org.apache.catalina.connector.ResponseFacade.flushBuffer()`·`CoyoteOutputStream.flush()`·`CoyoteWriter.flush()`, WO-50이 더한 Jetty 9.4·12(ee10·ee11)·Undertow 2.2·2.3의 응답·출력 스트림·writer 클래스. 목록에 없는 컨테이너에서는 `onComplete/onTimeout`에서 끝나고(F-A34 S 등급) `max-duration`이 상한이다(모듈 README) |
+| 상한 | `core.watch.MaxDurationEnforcer`가 `argos-watch` 틱(1초)마다 `transaction.max-duration-ms`(3,600,000) 초과 트랜잭션을 `timed_out=true`·leaked 플래그로 강제 종료하고 레지스트리에서 제거(C-161 (2)) |
 | 테스트 | `DeferredResult`·`Callable`·`SseEmitter`·`StreamingResponseBody`·WebSocket 업그레이드 각각 트랜잭션 1건·수명 규칙, 타임아웃 시 상태 |
 
 ### 6.8 scheduler (F-A24, D-20)
@@ -436,9 +461,9 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 |---|---|---|
 | NONE | 요청 도착 | `REQUEST` 디스패치 + 제외 아님 → ACTIVE(dispatchDepth=1). 제외 → IGNORED(속성 `argos.ignored`, 이후 디스패치 모두 무시). REQUEST가 아닌데 속성 없음(필터 체인 밖에서 들어온 ERROR) → 무시 + 카운터 `transactions_unanchored_total` |
 | ACTIVE | 필터·서블릿 중첩, FORWARD·INCLUDE·ERROR·ASYNC 디스패치 | 각 enter에서 depth++, exit에서 depth--. depth==0 & !asyncStarted → ENDING. `startAsync` → ASYNC_PENDING |
-| ASYNC_PENDING | 요청 스레드 반환 | `AsyncListener.onComplete/onTimeout/onError` → ENDING. `dispatch()` → ACTIVE(ASYNC 디스패치 참여) |
+| ASYNC_PENDING | 요청 스레드 반환 | `AsyncListener.onComplete/onError` → ENDING. `onTimeout`은 표시만 하고, 이어지는 컨테이너 ERROR 디스패치의 exit 또는 `onComplete`에서 ENDING(상태 < 400이면 500, C-161 (3)). `dispatch()` → ACTIVE(ASYNC 디스패치 참여) |
 | ENDING | 최종 상태 결정 | status = `response.getStatus()`; thrown & status<400 → 500; 서비스 이름 fix(6.2 폴백); `end()`; 속성 제거; ThreadLocal 정리 |
-| ENDED | - | 레지스트리 제거. 두 번째 end는 무시(`ended` CAS) |
+| ENDED | - | 레지스트리 제거. 두 번째 end는 무시(`TraceContext.markEnded()` CAS, C-93) |
 
 잔존 컨텍스트: REQUEST 디스패치 enter 시 ThreadLocal에 다른 트랜잭션이 남아 있으면(이전 요청 누수) 그것을 `status=599, error=true, flag=leaked`로 강제 종료하고 `transactions_leaked_total` 카운트 후 진행.
 
@@ -448,7 +473,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 2. 경로가 `ignore-paths` 글롭(기본 `/actuator/health`, `/actuator/health/**`, `/health`, `/healthz`, `/ready`, `/favicon.ico`) → `path`
 3. 확장자 ∈ `ignore-extensions`(기본 `css js map png jpg jpeg gif svg ico woff woff2 ttf eot`) → `extension`
 4. `User-Agent`가 `ignore-user-agents` 글롭(기본 비어 있음; 예 `kube-probe/*`, `ELB-HealthChecker/*`) → `user_agent`
-5. 통과 → 트랜잭션 생성. 제외는 `transactions_ignored_total{reason}`로 5초 메트릭에 포함. "XLog 100%"는 제외 규칙 밖의 100%다.
+5. 통과 → 트랜잭션 생성. 제외는 `argos_agent_ignored_total{reason}`로 5초 메트릭에 포함. "XLog 100%"는 제외 규칙 밖의 100%다.
 
 규칙은 `IgnoreRules`(불변, volatile 교체)로 컴파일되고 동적 설정(`instrumentation.ignore-paths` 등은 기본 allow)으로 바뀐다.
 
@@ -499,6 +524,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 |---|---|
 | 입력 | 원문 ≤ `sql.max-length`(65,536자, 초과는 절단 + `truncated` 플래그), 1ms 시간 예산(문자 수 상한으로 보장, 정규식 미사용) |
 | 토크나이저 상태 | DEFAULT, SQUOTE(`'…'`, `''` 이스케이프, `\'`는 `sql.backslash-escape`(기본 true, MySQL)일 때), DQUOTE 식별자(`"…"`, 보존), BACKTICK 식별자(보존), BRACKET 식별자 `[…]`(보존), LINE_COMMENT(`--`, `#`(MySQL)), BLOCK_COMMENT(`/* */`, Oracle 힌트 `/*+ */`도 제거. `sql.keep-hints=false`), DOLLAR_QUOTE(PostgreSQL `$tag$…$tag$`), NUMBER |
+| 방언(C-183) | JDBC 대상 벤더(`JdbcUrlParser`)로 `core.sql.SqlDialect`를 정하고 DB 기본 세션 설정을 가정한다. `Tracer.sqlId(raw, dbId)`가 대상 방언으로 정규화한다. MYSQL(MySQL·MariaDB): `"…"`는 문자열, `#`는 주석, `--`는 뒤가 ASCII 공백·제어 문자일 때만 주석. UNKNOWN(대상 모름): MySQL식으로 읽되 `--`는 항상 주석이고, 문자열 안 홀수 백슬래시 뒤 따옴표, 공백 조건 밖이면서 따옴표·`$`·`/*`를 품은 `#`·`--` 주석은 `<unparsed>`. POSTGRESQL: `"…"` 식별자, `#` 연산자, `$1` 마커 보존은 이 방언만, 문자열 안 따옴표 앞 백슬래시가 홀수 개면 `<unparsed>`(`standard_conforming_strings=off` 대비 안 B). ORACLE(Oracle·Tibero)·SQLSERVER·ANSI(H2·DB2·Altibase)·CUBRID: `"…"` 식별자, 백슬래시는 일반 문자. SQL Server `[…]`는 무엇을 담든 식별자, `$<숫자>`는 money 상수로 `?`(UNKNOWN은 소수부가 있을 때만). SQL Server·CUBRID에서 내용이 식별자 꼴(영문자·`_`로 시작, 이후 영숫자·`_`·`$`·`#`, 128자 이하)이 아닌 `"…"`는 리터럴로 보고 `?`(`QUOTED_IDENTIFIER OFF`·`ansi_quotes=no` 대비. 식별자 꼴 한 단어가 남을 수 있는 잔여 위험은 `docs/agent-config.md` Known limitations). UNKNOWN·ANSI·CUBRID fail-safe: SQL Server식 `[…]`의 `]`를 가로지르는 리터럴·주석, 백틱 안 따옴표·달러 인용 시작·숫자 앞 `$`는 `<unparsed>`. 같은 벤더의 같은 문장은 항상 같은 텍스트다(D-22) |
 | 치환 | 문자열 리터럴 → `?`; 숫자 리터럴(정수·소수·지수·16진 `0x…`, 앞 부호는 직전 토큰이 연산자·`(`·`,`일 때만 포함) → `?`; `N'…'`·`E'…'`·`X'…'` 접두 리터럴 → `?`; 바인드 마커 `?`, `:name`, `:1`, `$1`, `@p1`, `@name`은 보존; `IN (` 뒤 요소가 모두 `?`이면 `IN (?)`로 축약(VALUES 다중 행 `(?,?),(?,?)` → `(?,?)`); 주석 제거; 공백·개행·탭 연속 → 공백 1개; 식별자 안 숫자(`col1`, `t_2024`) 보존; 대소문자 보존; `{call proc(?)}`·PL/SQL `BEGIN … END;` 블록은 내부 리터럴만 치환 |
 | 출력 | `normalized`, `sqlId = Xxh3.hash64(normalized)`, `norm_version = 1`. 캐시 raw→(sqlId, normalized) LRU 10,000(식별자 동일성 키 + 해시) |
 | 실패 안전 | 예외·상한 초과·미지원 상태 → `sqlId = dict(SQL, "<unparsed>")`, 원문 미전송, `sql_unparsed_total` |
@@ -529,9 +555,9 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 |---|---|
 | 스레드 | `argos-sender` 1개. 루프: 100ms(`sender.flush-interval-ms`) 또는 500건(`sender.batch-size`) 도달 시 `BatchAssembler`가 큐별 배치(proto) 생성 |
 | RPC | 배치 단위 unary: `SendTransactions`, `SendProfiles`, `SendStats`, `SendMetrics`, `SendActiveSnapshot`(11 문서). deadline 5초(`server.deadline-ms`). in-flight ≤ `sender.max-in-flight`(4, 세마포어). 상한 도달 시 배치는 큐에 남긴다(큐 드롭 정책이 적용) |
-| 멱등 | `batch_seq`: 인스턴스 기동 시 `(startEpochMs << 20)`에서 시작하는 단조 증가 `AtomicLong`(세션 재수립과 무관). `Ack{last_seq}` 미수신 배치만 재전송(최대 1회, 그 뒤 드롭 + 카운터). 서버는 `(instance_id, batch_seq)` 윈도로 중복 제거(12 문서) |
+| 멱등 | `seq`: 배치 종류별 `AtomicLong`, 1부터 단조 증가(프로세스 수명, 세션 재수립과 무관). 모든 `BatchHeader`에 `agent_epoch`(프로세스마다 `SecureRandom` u64). 일시 실패(`UNAVAILABLE`·`DEADLINE_EXCEEDED` 등)는 같은 배치·같은 seq로 최대 3회(200ms → 1s → 3s) 재전송하고 그 뒤 드롭 + 카운터(11 §6·§16, C-105). 서버는 `(instance_id, agent_epoch, 종류, seq)` 창으로 중복 제거(11 §6, 12 문서) |
 | 압축 | gRPC `gzip`(`sender.compression`). 배치 직렬화 후 4MB 초과 시 반으로 분할 |
-| 재접속 | `Backoff` 1s→2s→…→30s + 지터. 접속 전·끊김 중에도 큐는 쌓이고 정책대로 드롭. 세션 끊김 시 in-flight 배치는 실패 처리 |
+| 재접속 | `Backoff` 1s→2s→…→30s + 지터. 접속 전·끊김 중에도 큐는 쌓이고 정책대로 드롭. 세션 끊김 시 in-flight 배치는 실패 처리. `UNAUTHENTICATED`·Hello `TOKEN_*` 거부·`SessionClose{TOKEN_REVOKED_CLOSE}`는 `retry_after_s`와 무관하게 5분 고정(지터 없음, WARN 시간당 1회, C-102·C-140 (1)). `SessionClose{REPLACED}`를 받으면 재접속하지 않고 중복 기동 WARN 1회 후 재시작까지 전송을 멈춘다(C-140 (2), 12 §16) |
 | 종료 훅 | `Runtime.addShutdownHook(ArgosThread)`: `AgentBye`(deadline 1초) → 큐에 남은 배치를 최대 1초 동안 **훅 스레드에서** 직접 전송(블로킹 호출 없이 deadline으로) → `channel.shutdownNow()`. 앱 훅과 동시 실행되므로 앱 객체에 접근하지 않는다 |
 
 ### 10.3 gRPC·Netty 고정 설정 (F-A35, N-26)
@@ -539,15 +565,15 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | 항목 | 값 |
 |---|---|
 | 채널 | `NettyChannelBuilder.forTarget(server.address)`, `channelType(NioSocketChannel)`, `eventLoopGroup(new NioEventLoopGroup(1, ArgosThread.factory("argos-io")))`, `executor(directExecutor)`, `maxInboundMessageSize(4MB)`, `keepAliveTime(60s)`, `keepAliveWithoutCalls(true)`, `idleTimeout(Long.MAX)` |
-| TLS | `GrpcSslContexts.forClient().sslProvider(SslProvider.JDK)`; `server.tls.ca-file`가 있으면 `trustManager(file)`, 없으면 JDK 기본 신뢰 저장소. 호스트명 검증은 gRPC 기본(HTTPS 엔드포인트 식별) 유지. `insecure-skip-verify: true`면 `InsecureTrustManagerFactory` + 접속마다 WARN(SEC-08). `server.tls: false`면 `usePlaintext()` + WARN; 서버가 `allow-plaintext`가 아니면 Hello가 거부된다. Java 8은 8u252+(ALPN) 필수, 미달이면 기동 시 ERROR 1줄 + 전송 비활성(계측은 유지) |
+| TLS | `GrpcSslContexts.forClient().sslProvider(SslProvider.JDK)`; `server.tls.ca-file`가 있으면 `trustManager(file)`, 없으면 JDK 기본 신뢰 저장소. 호스트명 검증은 gRPC 기본(HTTPS 엔드포인트 식별) 유지. `insecure-skip-verify: true`면 `InsecureTrustManagerFactory` + 접속마다 WARN(SEC-08). `server.tls: false`면 `usePlaintext()` + 접속마다 WARN(skip-verify와 같이 매 접속, C-102); 서버가 `allow-plaintext`가 아니면 Hello가 거부된다. Java 8은 8u252+(ALPN) 필수, 미달이면 기동 시 ERROR 1줄 + 전송 비활성(계측은 유지) |
 | Netty 시스템 프로퍼티(클래스 로딩 전 설정) | `noUnsafe=true`, `allocator.type=unpooled`, `noPreferDirect=true`, `maxDirectMemory=8388608`, `tryReflectionSetAccessible=false`, `eventLoopThreads=1`, `allocator.numDirectArenas=0`. **셰이딩이 프로퍼티 문자열을 relocate하므로 실제 키는 `io.argos.agent.shaded.io.netty.noUnsafe` 형태가 될 수 있다** → 19 문서 빌드가 relocate 여부를 확정하고 상수 클래스 `NettyProps`에 반영(P-3 확인) |
 | 인증 | `CallCredentials`로 모든 RPC 메타데이터에 `authorization: Bearer <token>` |
 | 스레드 총수 | argos-sender, argos-metrics, argos-watch, argos-io(Netty 1), argos-logger, argos-command = 6 |
-| 직접 메모리 | ≤ 8MB(unpooled + maxDirectMemory). 초과는 `OutOfMemoryError: Direct buffer` → `moduleError`가 아니라 전송 비활성 + ERROR 1줄 |
+| 직접 메모리 | ≤ 8MB(unpooled + maxDirectMemory). Unsafe를 끈 Netty에서는 정확히 셀 수 없으므로 상한은 구조로 지킨다: in-flight 4 × ≤ 1 MiB, 인바운드 4 MiB, 세션 대기 4 MiB(실측 최대 375,513 B). `OutOfMemoryError: Direct buffer`가 나면 `moduleError`가 아니라 전송 비활성 + ERROR 1줄. 자기 진단 `direct_memory_bytes`는 JVM 전체 풀 값이다(C-145 (1)) |
 
 ### 10.4 세션·시계·사전 (11 문서 참조)
 
-`SessionClient`(argos-io 루프 위 비동기 스트림): `AgentHello{agent_version, protocol_version, jvm, os, host, pid, app.name, app.env, app.version, instance_name, config_hash, remote_config_allow[], capture_modes, virtual_threads, cgroup, sent_at}` → `ServerHello{accepted, reason, app_id, instance_id, clock_offset_ms, config_push[], min_agent_version}`. 거부 사유(버전·토큰·미등록·상한)는 ERROR 1줄 + 백오프 재시도(미등록은 60초 간격). heartbeat 30초마다 `sent_at/received_at`으로 NTP식 오프셋 측정 → 이동 중앙값(5개) → `ClockSync.offsetMs`(에이전트는 자기 시계로 ts를 찍고 서버가 보정·표시, D-02). `DictionaryCache`: kind별 LRU(서비스 10,000 / SQL 10,000 / 클래스·메서드 20,000 / 호스트 1,000 / 스레드 1,000 / 프레임 50,000), 신규 항목은 `DictionaryEntry` 배치로 선전송, 서버 `DictionaryRequest`에 재전송. `InstanceUpdate`: 포트 확정(Tomcat `AbstractEndpoint.start`), 가상 스레드 감지, 버전 변경, 모듈 상태 변화.
+`SessionClient`(argos-io 루프 위 비동기 스트림): `AgentHello{agent_version, protocol_version, jvm, os, host, pid, app.name, app.env, app.version, instance_name, config_hash, remote_config_allow[], capture_modes, virtual_threads, cgroup, sent_at}` → `ServerHello{accepted, reason, app_id, instance_id, clock_offset_ms, config_push[], min_agent_version}`. 거부 사유(버전·토큰·미등록·상한)는 ERROR 1줄 + `retry_after_s` 뒤 재시도(0이면 전송 중지; 미등록은 서버가 300초, 상한은 60초를 준다). `TOKEN_*`는 5분 고정, `REPLACED`는 재접속 안 함(10.2, C-140). 수락되면 Hello에 없는 커넥터와 Hello를 쓴 뒤 바뀐 필드를 담은 `InstanceUpdate`를 최대 1개 곧바로 보낸다(11 §4.2, 서버는 멱등 처리, C-146 (1)). heartbeat 30초마다 `sent_at/received_at`으로 NTP식 오프셋 측정 → 이동 중앙값(5개) → `ClockSync.offsetMs`(에이전트는 자기 시계로 ts를 찍고 서버가 보정·표시, D-02). `DictionaryCache`: kind별 LRU(서비스 10,000 / SQL 10,000 / 클래스·메서드 20,000 / 호스트 1,000 / 스레드 1,000 / 프레임 50,000), 신규 항목은 `DictionaryEntry` 배치로 선전송, 서버 `DictionaryRequest`에 재전송. `InstanceUpdate`: 포트 확정(Tomcat `AbstractEndpoint.start`), 가상 스레드 감지, 버전 변경, 모듈 상태 변화.
 
 ## 11. 메트릭 수집기 (F-A09~F-A11, D-16, D-25)
 
@@ -562,7 +588,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | Tomcat | `tomcat_threads_busy{connector}`, `tomcat_threads_current{connector}`, `tomcat_threads_max{connector}`, `tomcat_connections_current{connector}`, `tomcat_connections_max{connector}` | `TomcatRegistry` |
 | 풀 | `jdbc_pool_active{pool}`, `jdbc_pool_idle{pool}`, `jdbc_pool_waiting{pool}`, `jdbc_pool_max{pool}`, `jdbc_pool_wait_count_total{pool}`, `jdbc_pool_wait_seconds_total{pool}`(DBC step의 커넥션 대기 건수·시간, C-229 (3)) | `PoolRegistry`, DBC step(`PoolWaitCounters`) |
 | 시스템(Linux) | `system_cpu_usage_ratio`(cgroup 한도 분모), `system_memory_used_bytes`(컨테이너는 작업 집합: v2 `memory.current` − `memory.stat` `inactive_file`, v1 `memory.usage_in_bytes` − `total_inactive_file`. 페이지 캐시로 한도 가까이 보이는 것을 막는다, C-229 (8)), `system_memory_total_bytes`(한도), `system_disk_used_bytes{mount}`, `system_disk_total_bytes{mount}`, `system_network_receive_bytes_total{iface}`, `system_network_transmit_bytes_total{iface}`, `container_cpu_limit_cores`, `container_memory_limit_bytes`, `container_cpu_throttled_seconds_total` | `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`; cgroup v2 `/sys/fs/cgroup/cpu.max`·`cpu.stat`·`memory.max`·`memory.current`·`memory.stat`, v1 `cpu/cpu.cfs_quota_us`·`cpu.cfs_period_us`·`cpuacct.usage`·`memory/memory.limit_in_bytes`·`memory.usage_in_bytes`·`memory.stat`. 한도 없으면 호스트 값. 인스턴스 메타 `cgroup=v1|v2|none`. Windows는 1.x |
-| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
+| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_bytes_estimated{queue}`(큐별 추정 바이트), `argos_agent_dictionary_bytes_estimated`(사전 문자열 추정 바이트), `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_scope_chain_cut_total`(한 스레드에서 끝나지 않은 activate 64개에서 체인 절단)·`argos_agent_transactions_leaked_total`·`argos_agent_transactions_unanchored_total`·`argos_agent_service_dictionary_overflow_total`·`argos_agent_profile_dropped_total`(C-122), `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
 
 GC 이름 매핑(`GcNameMapper`)
 
@@ -597,8 +623,8 @@ GC 이름 매핑(`GcNameMapper`)
 
 `ConfigPush{change_id, entries[{key, value}], issued_by}` → `RemoteConfigGate`:
 
-1. 키가 `remote-config.allow` 글롭에 매칭되지 않으면 거부(`reason=not_allowed`). 기본 allow: `sampling.*`, `instrumentation.disabled`, `instrumentation.ignore-paths`, `instrumentation.ignore-extensions`, `instrumentation.ignore-user-agents`, `log.level`, `enabled`, `transaction.slow-stack.*`.
-2. 기본 불허(allow에 명시해야만 가능): `capture.sql-parameters`, `capture.http-headers`, `capture.user-id.*`, `capture.query-string`, `capture.remote-ip`, `instrumentation.custom-methods`, `server.*`, `app.*`, `remote-config.*`, `agent.disabled`.
+1. 키가 `remote-config.allow` 글롭에 매칭되지 않으면 거부(`reason=not_allowed`). 기본 allow는 15장 `remote-config.allow` 기본값 목록이다(06 SEC-23의 5패턴 `sampling.*`·`instrumentation.disabled`·`instrumentation.ignore-paths`·`log.level`·`enabled`를 포함, C-92·C-242 (3)). 운영자는 로컬 `remote-config.allow`로 좁히거나 넓힌다.
+2. 기본 불허(allow에 명시해야만 가능): `capture.sql-parameters`, `capture.http-headers`, `capture.user-id.*`, `capture.query-string`, `capture.remote-ip`, `capture.request-id-header`(C-124), `instrumentation.custom-methods`, `server.*`, `app.*`, `remote-config.*`, `agent.disabled`.
 3. 값 검증 실패 → `reason=invalid`. 실행 중 반영기가 없는 키는 allow 목록에 있어도 `NOT_ALLOWED` `restart_required: read only at agent start`로 거부한다(적용됐다고 보고하지 않는다, C-235 (1)): `instrumentation.exclude-classes`, `instrumentation.service-dictionary-max`, `instrumentation.error-threshold`·`.transform-error-threshold`, `propagation.*`, `buffer.*`·`sender.*`·`sql.*`·`stats.*` 등, 그리고 시작 때 꺼져 설치되지 않은 모듈을 켜는 `instrumentation.disabled` 변경. 실행 중 반영 키와 시작 시만 읽는 키의 목록 원본은 `docs/agent-config.md`("Keys applied while the agent runs"). `instrumentation.app-packages`는 WO-19부터 실행 중 반영한다(이후 끝나는 에러부터, C-237 (6)). 적용 → 새 `AgentConfig`·`CaptureConfig`·`IgnoreRules`를 volatile 교체, `ConfigHash` 재계산.
 4. `instrumentation.custom-methods` 변경은 retransform: 매칭 클래스 ≤50/명령, 분당 1회, 초과는 `reason=retransform_limit`.
 5. `ConfigApplyResult{change_id, applied_keys[], rejected[{key, reason}], effective_hash, retransformed_classes, duration_ms}` 응답 + 로그 INFO(거부는 WARN).
@@ -640,10 +666,10 @@ GC 이름 매핑(`GcNameMapper`)
 | 변환 실패 | `TransformErrorListener.onError(typeName, cl, module, throwable)`: 모듈별 카운터 ≥10 → `ModuleHealth.disable(moduleId, "transform_errors")`. `instrumentation.exclude-classes`(글롭)로 특정 클래스를 변환에서 제외(현장 우회). `VerifyError`는 정의 시점이라 런타임 포착 불가 → 통합 테스트 `-XX:+BytecodeVerificationLocal`(18 문서) |
 | Advice 예외 | `suppress`로 억제 → `Tracer.moduleError()` → 카운터 ≥100 → 모듈 비활성 + WARN 1회 + `InstanceUpdate` |
 | 상한 | 모든 큐·캐시·사전·문자열(detail 4KB, 메시지 1KB, 경로 2KB, 헤더 값 1KB)·스택(30/64)·step(1,000)·시리즈(500)·통계 키(5,000) |
-| 로그 | `AgentLogger`: 비동기(`argos-logger`), 파일 `log.dir/argos-agent.log` 10MB×5(`log.max-file-mb`, `log.max-files`), 디렉터리 0700 생성. 디렉터리 쓰기 불가 → stderr 폴백 **분당 10줄**, 같은 메시지 분당 1회. INFO 이하에서 수집 데이터(SQL·파라미터·헤더·URL 쿼리·user_id) 출력 금지(정적 검사: 로그 호출 인자 타입 allowlist). DEBUG는 문서에 PII 경고. 토큰은 항상 `argos_****`. 정상 운영에서 stdout/stderr 출력 0(F-A35) |
+| 로그 | `AgentLogger`: 비동기(`argos-logger`), 파일 `log.dir/argos-agent.log` 10MB×5(`log.max-file-mb`, `log.max-files`), 디렉터리 0700 생성. 디렉터리 쓰기 불가 → stderr 폴백 **분당 10줄**, 같은 메시지 분당 1회. INFO 이하에서 수집 데이터(SQL·파라미터·헤더·URL 쿼리·user_id) 출력 금지(정적 검사: 로그 호출 인자 타입 allowlist). DEBUG는 문서에 PII 경고. 토큰은 항상 `argos_****`. 정상 운영에서 stdout/stderr 출력 0(F-A35). 비동기 대기열(`LogPipeline`)은 건수 상한과 함께 대기 중 텍스트 합계 1MiB 바이트 상한을 두고, 넘으면 버리고 `argos_agent_log_dropped_total`로 센다(C-120 (3)) |
 | 로그 디렉터리 기본 | `log.dir` 미설정 시 jar 위치의 `../logs`가 쓰기 가능하면 그곳, 아니면 `java.io.tmpdir/argos-agent-<pid>`(0700) |
 | 스레드 예산(6) | `argos-sender`(배치·전송), `argos-metrics`(메트릭·통계 플러시·액티브 스냅샷·사전 선전송), `argos-watch`(느린 스택·max-duration·오버헤드 모니터·모듈 상태), `argos-io`(Netty NIO 1), `argos-logger`, `argos-command`. 모두 데몬·`ArgosThread` |
-| 힙 예산(≤64MB) | 큐 32MB + 프로파일 16MB(겹침 포함 최대 40MB로 조정: `buffer.max-bytes`는 두 큐 합산 상한), 사전 캐시 8MB, TypePool 캐시 8MB(5분 후 축소), 기타 8MB |
+| 힙 예산(≤64MB) | 큐 32MB + 프로파일 16MB(겹침 포함 최대 40MB로 조정: `buffer.max-bytes`는 두 큐 합산 상한), 사전 캐시 8MB, TypePool 캐시 8MB(5분 후 축소), 기타 12MB(측정 추정에 맞춤, C-120 (2)). N-02 64MB 전체 추정은 52.1MB |
 | 비힙(N-26) | 직접 메모리 ≤8MB(unpooled), 메타스페이스 증가 ≤32MB(셰이딩 클래스 수 상한을 19 문서가 minimize로 관리), 스레드 6 |
 | Unsafe | 셰이딩 의존성 설정으로 `sun.misc.Unsafe` 메모리 접근 미사용(Netty `noUnsafe`, JCTools `atomic` 큐, protobuf-javalite 또는 `UnsafeUtil` 비활성). `javap` 검사 테스트(03 문서 3.1). JDK 25 `--sun-misc-unsafe-memory-access=deny` 통과 |
 | CDS | bootstrap 검색 경로 추가로 앱 CDS가 비활성되고 JVM 경고가 날 수 있다(JVM 출력, 에이전트 출력 아님). "알려진 제약"에 문서화, N-04는 CDS on/off 병기 |
@@ -682,6 +708,7 @@ GC 이름 매핑(`GcNameMapper`)
 | `capture.mask-patterns` | regex list | 기본 세트(이메일·휴대전화·주민번호·카드·IPv4) + 추가 | N | 예외 메시지·partial 파라미터 공용 |
 | `capture.error-message-max-length` | int | 1024 | Y | |
 | `capture.stack-depth` | int | 30 | Y | ERROR step 스택 |
+| `capture.request-id-header` | string | (없음 = 수집 안 함) | N | 요청 ID 헤더 이름 1개. 값은 128B에서 잘라 `request_id`로만 보낸다(C-124) |
 | `instrumentation.disabled` | list | [] | Y | 모듈 id |
 | `instrumentation.exclude-classes` | glob list | [] | Y | 변환 제외(현장 우회) |
 | `instrumentation.ignore-paths` | glob list | `/actuator/health`, `/actuator/health/**`, `/health`, `/healthz`, `/ready`, `/favicon.ico` | Y | |
@@ -709,7 +736,7 @@ GC 이름 매핑(`GcNameMapper`)
 | `sql.max-length` / `sql.backslash-escape` / `sql.keep-hints` | int/bool/bool | 65536 / true / false | N | |
 | `commands.env-dump.mask-patterns` | regex list | 기본 세트 + 추가 | N | 제거 불가 |
 | `commands.thread-dump.cooldown-seconds` / `.max-bytes` | int | 5 / 1048576 | N | |
-| `remote-config.allow` | glob list | `sampling.*`, `instrumentation.disabled`, `instrumentation.ignore-*`, `log.level`, `enabled`, `transaction.slow-stack.*`, `capture.error-message-max-length`, `capture.stack-depth`, `instrumentation.app-packages`, `async.step`, `active.snapshot-interval-seconds`, `metrics.interval-seconds`, `transaction.max-duration-ms` | - | 하드 캡 |
+| `remote-config.allow` | glob list | `sampling.**`, `instrumentation.disabled`, `instrumentation.ignore-*`, `log.level`, `enabled`, `transaction.slow-stack.*`, `capture.error-message-max-length`, `capture.stack-depth`, `instrumentation.app-packages`, `async.step`, `active.snapshot-interval-seconds`, `metrics.interval-seconds`, `transaction.max-duration-ms` | - | 하드 캡 |
 | `log.level` / `log.dir` / `log.max-file-mb` / `log.max-files` | string/path/int/int | INFO / 자동 / 10 / 5 | Y / - / - / - | |
 | `debug.transform-timing` | bool | false | - | 클래스별 매칭·변환 시간 로그 |
 
@@ -829,9 +856,9 @@ GC 이름 매핑(`GcNameMapper`)
 | U-12 | `CompletableFuture` 내부 클래스 이름·필드(`fn`)가 JDK 8~25에서 동일한지 | 동일 | 매트릭스 |
 | U-13 | `Log4j2 ThreadContextDataInjector` 구현 3종의 `injectContextData` 시그니처(2.17~2.24) | 동일 | 테스트. 결과(WO-18): 2.17.2·2.25.5에서 시그니처 동일. 단 기본 컨텍스트 맵(2.17 CopyOnWrite, 2.25 Default, 웹앱 Default)은 frozen 맵을 돌려줘 키가 들어가지 않고 garbage-free 맵에서만 들어간다. 반환값 교체는 불승인, 1.0은 garbage-free 맵으로 충족(6.9, C-237 (1)) |
 | U-14 | 세대형 ZGC MXBean 이름 | `ZGC Major/Minor Pauses|Cycles` | JDK 21·25 실측 |
-| U-15 | `-XX:+BytecodeVerificationLocal` product 플래그 유지(JDK 25) | 유지 | `PrintFlagsFinal` |
+| U-15 | `-XX:+BytecodeVerificationLocal` product 플래그 유지(JDK 25) | 유지 | 닫힘: JDK 25에서는 진단 플래그라 `-XX:+UnlockDiagnosticVMOptions`가 앞에 필요하다. 하네스가 함께 넣는다(C-27, C-122) |
 | U-16 | Spring Boot 가상 스레드 Tomcat 스레드 이름 접두 | `tomcat-handler-` | 소스 |
-| U-17 | xxh3_64 자체 구현 vs `zero-allocation-hashing` 셰이딩(Apache-2.0, Unsafe 사용 여부) | ZAH는 Unsafe 사용 가능성 → 자체 구현 우선 | 라이브러리 소스 확인 |
+| U-17 | xxh3_64 자체 구현 vs `zero-allocation-hashing` 셰이딩(Apache-2.0, Unsafe 사용 여부) | ZAH는 Unsafe 사용 가능성 → 자체 구현 우선 | 닫힘: `core.hash.Xxh3` 자체 구현, Unsafe 없음(C-122) |
 | U-18 | Tomcat 멀티 웹앱에서 `contextPath` 접두 시 서비스 사전 상한과의 상호작용 | 웹앱 수 × 서비스 수 ≤ 10,000 | 도그푸딩 |
 | U-19 | Spring Batch `AbstractStep.execute` 계측 단위가 청크 수천 개 배치에서 요약 모드로 충분한지 | 충분 | 사내 배치 검증 |
 | U-20 | `instrumentation.app-packages` 자동 추정(main 클래스 패키지) 정확도 | 대부분 맞음 | 도그푸딩 |
@@ -841,7 +868,7 @@ GC 이름 매핑(`GcNameMapper`)
 | 대상 | 요구 | 이유 |
 |---|---|---|
 | 11 프로토콜 | `AgentHello`에 `remote_config_allow[]`, `capture_modes{remote_ip, user_id, query_string, sql_parameters}`, `virtual_threads`, `cgroup`, `config_hash`, `app.version`, `app.group`; `ServerHello`에 `clock_offset_ms`, `config_push[]`, `reject_reason` enum(VERSION, TOKEN, UNREGISTERED, LIMIT, PLAINTEXT_DENIED); `TransactionRecord`에 `kind`, `env`, `version_id`, `error_group 입력(error_class_id, error_message, top_frame_id)`, `flags(streaming, timeout, leaked, profile_captured, summarized)`, `cpu_time_ms`·`alloc_bytes`는 -1 결측 표현; `Step`에 `fetch_ms`, `rows`, `target_id`, `stack[]`(frame id), `SummaryStep`; `StatsBatch{window_ts, kind, sql[], ext[{host_id, count, errors, sum_ms, max_ms, timeouts, connect_fails}]}`; `DictionaryEntry{kind, hash64, text, norm_version, truncated}`; `ConfigPush`/`ConfigApplyResult{rejected[{key, reason}], retransformed_classes}`; `Command{ttl_ms, issued_at}`/`CommandResult{status enum(OK, FAILED, EXPIRED, THROTTLED), truncated}`; `InstanceUpdate{port, virtual_threads, version, module_states[]}`; `AgentBye{reason}`; `Ack{last_seq}` | 10장·12장 |
-| 12 서버 | `(instance_id, batch_seq)` 중복 제거 윈도 1,000; Hello 거부 사유·재시도 간격 안내; `tracestate` `argos=` 엔트리에서 `caller_app_id` 추출; `kind=BATCH` 통계 분리; 명령 권한·TTL·동시 1건은 서버가 강제(에이전트는 쿨다운만); 모듈 자동 비활성·누수 카운터를 인스턴스 WARN 사유에 포함; `transactions_ignored_total`·`orphan`·`leaked`·`unanchored`를 수집 상태 패널에 | 12장·7장 |
+| 12 서버 | `(instance_id, batch_seq)` 중복 제거 윈도 1,000; Hello 거부 사유·재시도 간격 안내; `tracestate` `argos=` 엔트리에서 `caller_app_id` 추출; `kind=BATCH` 통계 분리; 명령 권한·TTL·동시 1건은 서버가 강제(에이전트는 쿨다운만); 모듈 자동 비활성·누수 카운터를 인스턴스 WARN 사유에 포함; `argos_agent_ignored_total`·`orphan`·`leaked`·`unanchored`를 수집 상태 패널에 | 12장·7장 |
 | 13 저장소 | 사전 `kind`에 FRAME(7)·METRIC(8)·ERROR_GROUP(9) 추가, `norm_version`·`truncated` 컬럼; `profile_step.type`에 DBC·COMMIT·ROLLBACK 추가(Enum8 재정의: SQL=1 DBC=2 COMMIT=3 ROLLBACK=4 HTTP=5 METHOD=6 ASYNC=7 ERROR=8 STACK=9 MESSAGE=10 SUMMARY=11), `fetch_ms` 컬럼, `xlog.flags` 비트 컬럼, `cpu_time_ms`·`alloc_bytes` Nullable 또는 -1 규약 | 9장 |
 | 16 보안 | `EnvMasker` 기본 패턴 세트와 `Masker` 정규식 세트의 최종 목록·테스트 케이스 30건; `token-file` 권한 검사 정책 | 12.1, 9.1 |
 | 18 테스트 | `agent-testing` 하네스: 샘플 앱 기동(JDK×Boot 매트릭스), 수집 결과 JSONL/가짜 서버 단언 DSL, 변환 목록 베이스라인 녹화·diff, fail-safe 주입용 테스트 모듈, `BytecodeVerificationLocal`, 재배포 50회, 가짜 gRPC 서버(지연·거부·명령 발행), 벤치 러너(01 문서 7.3) | 16.2 |

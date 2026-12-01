@@ -68,10 +68,6 @@ public final class SelfMeterCatalog {
     return new Entry(prometheus, micrometer, type, appears, owner, null, null);
   }
 
-  private static Entry mapped(String prometheus, String mappedTo, String note) {
-    return new Entry(prometheus, null, Meter.Type.OTHER, Appears.ON_EVENT, "-", mappedTo, note);
-  }
-
   /** The names listed in 12 §9.4, in its order. */
   public static final List<Entry> DOCUMENTED =
       List.of(
@@ -99,6 +95,13 @@ public final class SelfMeterCatalog {
               Meter.Type.COUNTER,
               Appears.ON_EVENT,
               "WO-21"),
+          // ADR-0010 C-159 (6): 12 §9.4 now lists the session message counter.
+          meter(
+              "argos_collector_session_messages_total",
+              "argos.collector.session.messages",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "WO-21"),
           meter(
               "argos_sessions_active",
               "argos.sessions.active",
@@ -110,6 +113,13 @@ public final class SelfMeterCatalog {
           meter(
               "argos_wal_segments",
               "argos.wal.segments",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "WO-21"),
+          // ADR-0010 C-157 (6): 12 §9.4 now lists the writer queue gauge.
+          meter(
+              "argos_wal_queued_bytes",
+              "argos.wal.queued.bytes",
               Meter.Type.GAUGE,
               Appears.AT_START,
               "WO-21"),
@@ -252,10 +262,6 @@ public final class SelfMeterCatalog {
               Meter.Type.COUNTER,
               Appears.ON_EVENT,
               "WO-26"),
-          mapped(
-              "argos_auth_failures_total",
-              "argos_collector_rejected_total{reason=\"token_*\"}",
-              "ADR-0010 C-159 (3): the implemented name is canonical; 12 §9.4 is corrected."),
           meter(
               "argos_ratelimit_rejections_total",
               "argos.ratelimit.rejections",

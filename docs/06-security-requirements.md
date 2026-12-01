@@ -38,7 +38,7 @@
 
 | ID | 요구 | 기본값·수치 | 검증 | 단계 |
 |---|---|---|---|---|
-| SEC-01 | 에이전트 토큰은 **앱 단위**로만 발급한다. 전역 토큰 개념을 제거한다. 토큰은 서버에서 32바이트 CSPRNG로 생성하고 `argos_` 접두사 + base64url로 표시한다 | 토큰 1개 = 앱 1개. 앱당 활성 토큰 최대 5개 | 자동: 다른 앱 이름으로 Hello 시 `PERMISSION_DENIED`. 접두사·길이 단위 테스트 | M |
+| SEC-01 | 에이전트 토큰은 **앱 단위**로만 발급한다. 전역 토큰 개념을 제거한다. 토큰은 서버에서 32바이트 CSPRNG로 생성하고 `argos_` 접두사 + base64url로 표시한다 | 토큰 1개 = 홈 앱 1개와 그 홈 앱에서 자동 등록된 env 변형 앱(홈 앱당 8개 미만, 16 §2.1·ADR-0010 C-155). 앱당 활성 토큰 최대 5개 | 자동: 다른 앱 이름으로 Hello 시 `PERMISSION_DENIED`. 접두사·길이 단위 테스트 | M |
 | SEC-02 | 서버는 토큰 원문을 저장하지 않는다. `agent_tokens`에는 SHA-256 해시, 앞 8자(식별용), 발급자, 발급·만료·마지막 사용 시각, 상태만 둔다. 원문은 발급 응답에 1회만 포함한다 | | 자동: 발급 후 DB에 원문 부재, 재조회 API에 원문 없음. 정적: 토큰 로그 출력 금지 린트 | M |
 | SEC-03 | 토큰에 만료일을 둘 수 있고(기본 무기한, 권장 1년), 만료 30일 전부터 관리 화면 경고와 알림 규칙(`agent_token_expiring`)을 제공한다 | UI 발급 폼 기본 365일 | 자동: 만료 토큰 접속 거부, 경고 메트릭 | G2 |
 | SEC-04 | **회전**: 새 토큰 발급 후 구 토큰에 유예 기간을 두어 두 토큰이 동시에 유효하다. **폐기**: 폐기 즉시 그 토큰의 모든 세션을 `UNAUTHENTICATED`로 종료하고 재접속을 거부한다 | 유예 기본 7일 | 자동: 폐기 → 활성 세션 5초 내 종료 → 재접속 거부. 회전 중 두 토큰 동시 접속 성공 | M |
@@ -90,7 +90,7 @@
 | SEC-37 | `X-Forwarded-For`는 `capture.trusted-proxies`(CIDR)가 설정됐을 때만 사용하고, 오른쪽에서부터 신뢰 프록시를 제거한 뒤 마지막 비신뢰 홉을 택한다. 미설정 시 소켓 주소 | 미설정 | 자동: 스푸핑 XFF → 소켓 IP 저장 | G2 |
 | SEC-38 | `tracestate` Argos 엔트리는 `propagation.argos-state.hosts`(글롭 허용 목록)에 맞는 호스트에만, `traceparent`는 모든 호출에 주입하되 `propagation.exclude-hosts`로 제외 가능. 문서에 "외부 제3자 API 호출 시 전파 헤더가 나간다" 명시 | 기본: Argos 엔트리 미주입 | 자동: 허용 외 호스트 헤더 부재 | G2 |
 | SEC-39 | 알림 템플릿 변수는 집계값·이름·임계치·시각·딥링크만(앱·인스턴스·서비스 이름, 메트릭 값, 임계치, 기간, URL, 런북). SQL 원문·파라미터·user_id·IP·예외 메시지·스택은 제공하지 않는다 | | 자동: 변수 집합 스냅샷, 금지 변수 참조 시 저장 거부 | M |
-| SEC-3A | 바인드 파라미터(F-A04) 마스킹: 기본 **전체 마스킹**(`?` 자리에 타입·길이만 `[String(11)]`). `capture.sql-parameters: masked | partial | full`. `partial`은 컬럼 화이트리스트 + SEC-36 정규식. `full`은 관리자 전용 조회 권한(`pii.view`)이 있어야 UI 표시, 열람은 감사 로그 | 기본 `masked` | 자동: 세 모드 저장값·화면 노출·감사 로그 | G2 |
+| SEC-3A | 바인드 파라미터(F-A04) 마스킹: 기본 **전체 마스킹**(`masked`: 값·타입·길이 모두 전송 안 함. 타입·길이 `[String(11)]`는 `partial`의 화이트리스트 밖 위치에만, ADR-0010 C-181). `capture.sql-parameters`: `masked`·`partial`·`full`. `partial`은 컬럼 화이트리스트 + SEC-36 정규식. `full`은 관리자 전용 조회 권한(`pii.view`)이 있어야 UI 표시, 열람은 감사 로그 | 기본 `masked` | 자동: 세 모드 저장값·화면 노출·감사 로그 | G2 |
 
 ### F. 서버·UI 인증과 세션
 
@@ -102,7 +102,7 @@
 | SEC-43 | CSRF: 상태 변경 요청은 더블 서브밋 토큰 또는 커스텀 헤더 필수 + `Origin`/`Sec-Fetch-Site` 검사. 로그인 성공 시 세션 식별자 재발급 | | 자동: CSRF 토큰 없는 POST 403, 교차 Origin 403, 로그인 전후 세션 id 상이 | M |
 | SEC-44 | WebSocket: 핸드셰이크에서 쿠키 세션 검증 + `Origin` 일치. 구독마다 권한 검사. 세션 폐기 시 WS 1초 내 종료. 연결당 구독 수·메시지 크기 상한, 미인증은 close(4401) | 구독 20개, 수신 4KB | 자동: 무인증 close 코드, 교차 Origin 거부, 로그아웃 후 WS 종료 | M |
 | SEC-45 | 보안 헤더(값 명시): `Strict-Transport-Security: max-age=31536000; includeSubDomains`(TLS 시), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`(카메라·마이크·지오 비허용), API 응답 `Cache-Control: no-store` | | 자동: 모든 응답 헤더 단언, ZAP 헤더 경고 0 | G2 |
-| SEC-46 | CSP: `default-src 'self'; script-src 'self' 'nonce-…'; style-src 'self' 'unsafe-inline'`(컴포넌트 라이브러리 제약 시, 사유 문서화)`; img-src 'self' data:; connect-src 'self' wss://<host>; object-src 'none'; base-uri 'self'; form-action 'self'`. `report-uri`로 위반 기록, E2E 전체 실행 중 위반 0 | | 자동: E2E 중 CSP 위반 0건 | G2 |
+| SEC-46 | CSP: 정책 값은 16 §9.9가 정본이다(`default-src 'self'`, `script-src`는 요청별 nonce + `'strict-dynamic'`, `style-src`는 nonce 1차·컴포넌트 라이브러리 제약 시 `'unsafe-inline'` 폴백(사유 문서화), `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'` 등). `report-uri`·`report-to`로 위반 기록, E2E 전체 실행 중 위반 0 | | 자동: E2E 중 CSP 위반 0건 | G2 |
 | SEC-47 | **초기 관리자 부트스트랩**: 관리자가 없을 때만 설치 마법사를 연다. 기동 시 1회용 설정 토큰(32바이트)을 로그와 `conf/setup-token`(0600)에 기록, 마법사는 이 토큰 입력 후만 진행. 30분 또는 관리자 생성 즉시 무효. `ARGOS_ADMIN_PASSWORD_FILE`로 무인 설치 | | 자동: 토큰 없이 403, 재사용 403, 관리자 존재 시 404 | M |
 | SEC-48 | 비밀번호: 최소 12자, 최대 128자, 금지 목록(흔한 비밀번호 1만 + 사용자명 포함 금지), 복잡도 규칙 강제 없음(NIST 800-63B). bcrypt cost 12(또는 Argon2id). 실패 10회 15분 잠금, 누진(30분·60분), 관리자 해제. 최초 로그인 강제 변경. 비밀번호·토큰 로그 출력 금지(정적 린트) | | 자동: 경계 테스트, 잠금·누진, 해시 cost | M |
 | SEC-49 | **권한 매트릭스**를 문서로 고정하고 테스트로 재현한다. 관리자 전용: 사용자·역할, 토큰 발급·회전·폐기, 앱 삭제, 알림 채널 URL·비밀값 변경, 환경 덤프, 동적 설정 변경, 킬 스위치, 바인드 파라미터 `full` 열람(`pii.view`), 감사 로그 조회, 개인정보 삭제 API, 보존·개인정보 설정. 운영자: 조회 + 스레드 덤프·자가 진단 + 알림 규칙·음소거·ACK + 채널 선택(URL 변경 불가). 조회자: 조회만, CSV 내보내기는 감사 로그 | | 자동: OpenAPI `x-argos-role` 확장 필드에서 엔드포인트 × 역할 매트릭스 테스트 생성, 누락 시 린트 실패 | M |

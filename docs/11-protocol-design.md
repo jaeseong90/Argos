@@ -65,7 +65,7 @@ AgentService
 
 ## 4. 메시지 정의 (proto3)
 
-파일은 `proto/argos/v1/{common,session,data}.proto` 셋이며 모두 아래 헤더를 공유한다. 생성 코드는 에이전트(Java 8, `protobuf-javalite` 또는 `protobuf-java` — P-3에서 결정)와 서버(Java 21)가 각각 만든다.
+파일은 `proto/argos/v1/{common,session,data}.proto` 셋이며 모두 아래 헤더를 공유한다. 생성 코드는 `:proto` 모듈 한 곳에서 protobuf-java(full)·gRPC 스텁으로 만든다(Java 8 타겟). 서버는 `project(":proto")`로 쓰고, 에이전트 jar는 `io.argos.proto`를 `io.argos.agent.shaded.io.argos.proto`로 relocate해 싣는다(ADR-0010 C-104, C-72). 필드·번호의 정본은 `proto/src/main/proto/argos/v1/*.proto`이고, 이 절의 enum 번호는 정본과 같다(`StepType`은 C-1, `DictionaryKind`는 C-16 번호). 그 밖의 차이(필드 추가·제거, 파일 구성 등)는 각 파일 머리 주석과 `proto/README.md` "Differences from 11 §4"에 결정과 함께 적는다. C-101의 추가형 optional 필드(`AgentHello.plaintext`, `ServerHello.user_id_salt`, `SqlStat`·`ExtStat`의 `buckets`, `SqlStat.sum_exec_us`·`sum_fetch_us`, `DictionaryKind.POOL`)는 아래 정의에 표시했다.
 
 ```proto
 syntax = "proto3";
@@ -82,17 +82,20 @@ option java_multiple_files = true;
 
 enum TransactionKind { TRANSACTION_KIND_UNSPECIFIED = 0; HTTP = 1; BATCH = 2; MESSAGE = 3; }
 
+// 번호는 02 §7·C-1(에이전트 bootstrap StepType·ClickHouse profile_step.type Enum8과 같은 번호)
 enum StepType {
   STEP_TYPE_UNSPECIFIED = 0;
-  SQL = 1; HTTP_CALL = 2; METHOD = 3; ASYNC = 4; ERROR = 5; MESSAGE_STEP = 6; STACK = 7;
-  DBC = 8;      // DataSource.getConnection 대기
-  COMMIT = 9; ROLLBACK = 10;
+  SQL = 1;
+  DBC = 2;      // DataSource.getConnection 대기
+  COMMIT = 3; ROLLBACK = 4;
+  HTTP_CALL = 5; METHOD = 6; ASYNC = 7; ERROR = 8; STACK = 9; MESSAGE_STEP = 10;
+  SUMMARY = 11;  // 요약 모드의 집계 step(10 §9.1). 필드 재사용은 §4.3 ProfileStep 주석(C-141)
 }
 
 // 외부 호출 실패 분류(F-A05)
 enum FailureKind { FAILURE_NONE = 0; TIMEOUT = 1; CONNECT_FAIL = 2; HTTP_5XX = 3; OTHER_ERROR = 4; }
 
-// 사전 종류(DSN-02-10). 해시는 전부 xxh3_64(UTF-8 원문).
+// 사전 종류(DSN-02-10). 해시는 전부 xxh3_64(UTF-8 원문). 번호는 C-16(에이전트 DictKind·PostgreSQL 사전 kind와 같은 번호)
 enum DictionaryKind {
   DICTIONARY_KIND_UNSPECIFIED = 0;
   SERVICE = 1;      // 서비스 이름 "GET /api/orders/{id}", "BATCH Job.Step"
@@ -100,10 +103,13 @@ enum DictionaryKind {
   CLASS = 3;        // 예외 클래스 등 FQCN
   METHOD_NAME = 4;  // Class#method
   THREAD = 5;       // 정규화된 스레드 이름(숫자 접미 제거)
-  HOST = 6;         // 외부 호출 "host:port"
+  HOST = 6;         // 외부 호출 "scheme://host:port"(C-142): scheme·host 소문자, 기본 포트도 표기, IPv6는 대괄호, userinfo·경로·쿼리 없음. HTTP 밖 호출은 프로토콜 이름이 scheme
   FRAME = 7;        // 스택 프레임 "Class.method(File:line)" → line은 제외한 "Class.method(File)"
-  DB_TARGET = 8;    // JDBC 대상 "vendor://host:port/db"
-  APP_VERSION = 9;  // app.version 문자열
+  METRIC = 8;       // 메트릭 이름(C-16, 10 §2)
+  ERROR_GROUP = 9;  // 에러 그룹(C-16, 10 §2)
+  DB_TARGET = 10;   // JDBC 대상 "vendor://host:port/db"
+  APP_VERSION = 11; // app.version 문자열
+  POOL = 12;        // 가산(C-101): DBC step의 커넥션 풀 이름(10 §6.3)
 }
 
 enum MetricKind { METRIC_KIND_UNSPECIFIED = 0; GAUGE = 1; COUNTER = 2; }
@@ -114,6 +120,7 @@ enum QueryStringMode { QUERY_STRING_MODE_UNSPECIFIED = 0; QS_OFF = 1; QS_WHITELI
 enum SqlParamMode { SQL_PARAM_MODE_UNSPECIFIED = 0; SQL_PARAM_MASKED = 1; SQL_PARAM_PARTIAL = 2; SQL_PARAM_FULL = 3; }
 
 // 명령 폐쇄 목록(SEC-21·24). 여기 없는 값은 에이전트가 REJECTED로 응답한다. 코드·클래스·스크립트를 받는 타입은 영원히 없다.
+// 설정 변경·킬 스위치·커스텀 메서드 retransform은 명령이 아니라 ConfigPush로 보내고 에이전트 allow 하드 캡을 거친다(C-103).
 enum CommandType {
   COMMAND_TYPE_UNSPECIFIED = 0;
   THREAD_DUMP = 1;        // 전체 스레드 덤프(가상 스레드 포함). 운영자 이상
@@ -184,7 +191,7 @@ message ServerHello {
   bool accepted = 1;
   RejectReason reject_reason = 2;      // accepted=false일 때
   string reject_message = 3;           // 사람이 읽는 사유(영어). 토큰 값은 절대 포함하지 않는다
-  uint32 retry_after_s = 4;            // 거부 시 재시도 권고. 0이면 재시도 금지(버전 불일치 등)
+  uint32 retry_after_s = 4;            // 거부 시 재시도 권고. 0이면 재시도 금지(버전 불일치 등). TOKEN_* 거부는 이 값과 무관하게 5분 고정 재시도(서버는 300을 보낸다, C-102·C-140)
   uint32 app_id = 5; uint32 instance_id = 6;
   string session_id = 7;               // UUID. 데이터 RPC 메타데이터에 실린다
   string server_version = 8; uint32 protocol_version = 9;
@@ -195,6 +202,7 @@ message ServerHello {
   uint32 active_snapshot_interval_s = 15;  // 기본 5
   uint32 stat_window_s = 16;           // 기본 10
   Limits limits = 17;                  // 에이전트가 배치를 만들 때 지킬 상한
+  bytes user_id_salt = 18;             // 가산(C-101, 16 §6.3): `capture.user-id.mode: hashed`용 앱 솔트 32B. TLS로만, 에이전트는 메모리에만 두고 로그에 쓰지 않는다. hashed가 아니면 빈 값
 }
 
 enum RejectReason {
@@ -232,7 +240,7 @@ message HeartbeatAck {
   int64 t1_ms = 1;                     // 에코
   int64 t2_ms = 2;                     // 서버 수신 시각
   int64 t3_ms = 3;                     // 서버 송신 시각
-  int32 clock_offset_ms = 4;           // 서버가 계산한 최신 오프셋(에이전트 − 서버). 정보용
+  int32 clock_offset_ms = 4;           // 서버가 계산한 최신 오프셋(서버 − 에이전트, §9 공식. 서버 시계가 3초 앞서면 +3000, C-139). 정보용
   InstanceState state = 5;             // 서버가 본 인스턴스 상태(UP/WARN). 에이전트 자가 진단 표시용
 }
 enum InstanceState { INSTANCE_STATE_UNSPECIFIED = 0; UP = 1; STALE = 2; DOWN = 3; WARN = 4; }
@@ -284,6 +292,7 @@ message CommandResult {
 }
 enum CommandStatus { COMMAND_STATUS_UNSPECIFIED = 0; OK = 1; REJECTED = 2; EXPIRED = 3; FAILED = 4; COOLDOWN = 5; }
 
+// 세션이 수립되면(ServerHello accepted) 에이전트는 최대 1개를 곧바로 보낸다: Hello에 없는 connectors와, Hello를 쓴 뒤 바뀌어 세션이 없어 못 보낸 필드. 서버는 멱등하게 처리한다(C-146 (1))
 message InstanceUpdate {
   optional string instance_name = 1;   // 커넥터 포트 확정 후 "host:port"
   optional bool virtual_threads = 2;
@@ -364,7 +373,7 @@ message TransactionRecord {
   string error_message = 16;           // 마스킹 후 ≤ 1 KiB(SEC-36). 서버가 지문 계산(F-S19)
   uint64 error_top_frame_id = 17;      // FRAME 사전(앱 패키지 최상위 프레임)
   bytes remote_ip = 18;                // 4B 또는 16B. IP_OFF면 비움. IP_MASKED는 에이전트가 마스킹 후
-  string user_id = 19;                 // ≤ 128B. OFF면 비움. HASHED면 16자 hex
+  string user_id = 19;                 // ≤ 128B. OFF면 비움. HASHED면 base64url(HMAC-SHA256(앱 솔트, 정규화 id)) 앞 16자(16 §6.3, C-163)
   uint32 sql_count = 20; uint32 sql_time_ms = 21;
   uint32 ext_count = 22; uint32 ext_time_ms = 23;
   uint32 dbc_wait_ms = 24;             // 커넥션 획득 대기 합계(F-A03)
@@ -389,8 +398,12 @@ message TransactionProfile {
   repeated ProfileStep steps = 3;
   bool truncated = 4;                  // step 상한(1,000) 초과로 뒤를 요약
   uint32 total_steps = 5;              // 실제 발생 수
+  TransactionKind kind = 6;            // 가산(C-138): 트랜잭션 kind(= TransactionRecord.kind), profile_step.kind의 원천. 에이전트가 채운다
 }
 
+// SUMMARY step(C-141): 기록된 step 뒤에 (step 종류, 이름)마다 1개. parent_seq 0, name_id = 요약한 이름, status = 요약한 step 종류(C-1 번호),
+// repeat_count = step 수, elapsed_us = 합계, fetch_us = 최댓값, rows = 실패 수, error = 실패가 하나라도 있음. start_offset_us·target_id·failure는 0.
+// 규범은 proto/README.md profile_step 표다
 message ProfileStep {
   uint32 seq = 1; uint32 parent_seq = 2;   // 루트는 parent_seq = 0, seq ≥ 1
   StepType type = 3;
@@ -429,14 +442,18 @@ message SqlStat {
   uint32 count = 4; uint32 error_count = 5;
   uint64 sum_us = 6; uint32 max_us = 7;
   uint64 fetch_rows = 8;
-  uint64 dbc_wait_sum_us = 9;          // 이 창에서 이 DB 대상의 커넥션 대기 합
+  reserved 9;                          // dbc_wait_sum_us 삭제(ADR-0007 C-68: 커넥션 대기는 풀 메트릭·xlog.dbc_wait_ms)
+  repeated uint32 buckets = 10;        // 가산(C-101, 13 §18): 지연 버킷 정확히 15개(경계는 proto 주석, DSN-13-03)
+  optional uint64 sum_exec_us = 11;    // 가산(C-101): 실행 시간 합. 없으면 미보고
+  optional uint64 sum_fetch_us = 12;   // 가산(C-101): fetch 시간 합. 없으면 미보고
 }
 message ExtStat {
   uint64 host_id = 1; TransactionKind kind = 2;
   uint32 count = 3; uint32 error_count = 4; uint32 timeout_count = 5; uint32 connect_fail_count = 6;
   uint64 sum_us = 7; uint32 max_us = 8;
+  repeated uint32 buckets = 9;         // 가산(C-101): 지연 버킷 15개
 }
-message CounterDelta { string name = 1; uint64 delta = 2; }   // "transactions_ignored_total{reason=\"health\"}"
+message CounterDelta { string name = 1; uint64 delta = 2; }   // "argos_agent_ignored_total{reason=\"health\"}"
 
 message ActiveTransactionSnapshot {
   BatchHeader header = 1;
@@ -460,13 +477,13 @@ enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_D
 
 | 규칙 | 내용 |
 |---|---|
-| 결측 | `optional` 필드(`cpu_time_us`, `alloc_bytes`, `InstanceUpdate.*`, `Throttle.*`)만 "없음"을 표현한다. 서버는 미설정이면 NULL로 저장한다(D-23). 그 외 숫자 0은 값 0이다 |
+| 결측 | `optional` 필드(`cpu_time_us`, `alloc_bytes`, `SqlStat.sum_exec_us`·`sum_fetch_us`, `InstanceUpdate.*`, `Throttle.*`)만 "없음"을 표현한다. 서버는 미설정이면 NULL로 저장한다(D-23). 예외(C-143 (2)): `sum_exec_us`·`sum_fetch_us`는 저장 뒤 `sum_exec_ms + sum_fetch_ms = sum_ms`가 되게 채운다. 하나만 오면 다른 하나는 나머지(0 미만은 0), 둘 다 없으면 exec = sum·fetch = 0, 반올림은 `exec_ms = sum_ms − fetch_ms`로 맞춘다. 그 외 숫자 0은 값 0이다 |
 | 시간 | 벽시계는 `*_ms`(에이전트 시계, D-02). 길이는 `*_us` 또는 `*_ms`. 저장 시 µs → ms 반올림 |
 | 식별자 | `tx_id`·`span_id` u64, `trace_id` 16B, 사전 키 u64 ≠ 0. `hash = 0`인 레코드는 `INVALID_ARGUMENT` |
 | 문자열 상한 | `Limits` 값. 에이전트가 먼저 자르고 서버가 다시 검사한다. 초과 메시지는 배치 전체 거부(SEC-11) |
-| 반복 상한 | `records` 5,000, `profiles` 전체 step 50,000, `series` 500, `sql` 5,000, `ext` 1,000, `items` 500, `headers` 10, `sql_ids` 64, `frame_ids` 30/64, `entries` 1,000 |
+| 반복 상한 | `records` 5,000, `profiles` 전체 step 50,000, `series` 500, `sql` 5,000, `ext` 1,000, `items` 500, `headers` 10, `sql_ids` 64, `frame_ids` 30/64, `entries` 1,000, `StatBatch.counters` 500, `AgentHello.remote_config_allow` 256, `AgentHello.instrumentation_modules` 256, `InstanceUpdate.connectors` 256(C-157 (2), 서버 상수). 넘으면 메시지 전체 거부(C-130 (2)) |
 | 에이전트 자기 카운터 | 제외·고아 step·드롭 등 에이전트 자기 카운터(D-19·D-20)는 `MetricBatch`의 counter 시리즈(10 §11 "에이전트 자기")로만 보낸다. `StatBatch.counters`는 필드 호환을 위해 남기되 1.0 에이전트는 비워 보내고 서버는 적재에 쓰지 않는다(C-229 (5)) |
-| 알 수 없는 enum | 수신 측은 `*_UNSPECIFIED`로 취급하고 `argos_collector_unknown_enum_total{field}`로 센다. 거부하지 않는다 |
+| 알 수 없는 enum | 수신 측은 `*_UNSPECIFIED`로 취급하고 `argos_collector_unknown_enum_total{field}`로 센다. 배치를 거부하지 않는다(C-143 (1)): 필수 enum(`xlog.kind`·`profile_step.type`·`metric.kind`·통계 `kind`)이 UNSPECIFIED나 모르는 값이면 그 항목만 버리고 분당 1회 WARN, Ack는 `ACK_PARTIAL_DROP`과 버린 수다. 세션의 `ip_mode`·`user_id_mode`가 UNSPECIFIED나 모르는 값이면 그 세션 레코드의 `remote_ip`·`user_id`를 저장하지 않고 모드는 `off`로 기록한다. `FailureKind`의 모르는 값은 `OTHER_ERROR`(4)로 저장한다 |
 | 알 수 없는 필드 | 보존·무시(proto3 기본). 양쪽 모두 |
 | 개인정보 | `remote_ip`·`user_id`·`headers`·`url_path`·`detail`·`error_message`는 에이전트가 모드·마스킹을 적용한 뒤에만 채운다(SEC-30~3A). 서버는 모드를 `AgentHello`로 알고 인스턴스 메타에 기록한다 |
 | 비밀값 | 어떤 메시지에도 토큰·비밀번호를 넣지 않는다. `ENV_DUMP` payload는 에이전트 마스킹 후(SEC-20) |
@@ -493,13 +510,15 @@ enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_D
 
 | 순서 | 검사 | 실패 시 |
 |---|---|---|
-| 1 | 메타데이터 토큰 → SHA-256 → `agent_tokens` 조회(캐시 60초). 없음/만료/폐기 | `UNAUTHENTICATED` + `ServerHello{rejected, TOKEN_*}`, `retry_after_s = 0`(폐기·무효) / `3600`(만료) |
-| 2 | 토큰의 앱 이름 == `hello.app_name` | `PERMISSION_DENIED` + `APP_MISMATCH`, `retry_after_s = 0` |
+| 1 | 메타데이터 토큰 → SHA-256 → `agent_tokens` 조회(캐시 60초). 없음/만료/폐기 | `UNAUTHENTICATED` + `ServerHello{rejected, TOKEN_*}`, `retry_after_s = 300`. 에이전트는 이 값과 무관하게 5분 고정으로 재시도한다(C-102·C-140 (1)) |
+| 2 | 토큰의 앱(**홈 앱**) 이름 == `hello.app_name`(C-155 (1)) | `PERMISSION_DENIED` + `APP_MISMATCH`, `retry_after_s = 0` |
 | 3 | 평문 연결인데 서버 `allow-plaintext=false` | `FAILED_PRECONDITION` + `PLAINTEXT_NOT_ALLOWED`, 0 |
 | 4 | `protocol_version ∈ [min, current]`, `agent_version ∈ [X.(Y-2), X.Y]` | `FAILED_PRECONDITION` + `PROTOCOL_UNSUPPORTED`/`AGENT_VERSION_TOO_*`, 0. 메시지에 서버 버전·허용 범위 |
-| 5 | (name, env) 앱 존재 또는 `auto-register[env]=true`. 아니면 승인 대기 등록 | `ServerHello{rejected, APP_NOT_REGISTERED}`, `retry_after_s = 300`. 승인되면 다음 재시도에 수락 |
+| 5 | (name, env) 앱이 홈 앱이거나 홈 앱에서 자동 등록된 env 변형(`apps.registered_from_app_id = 홈 앱`)이면 통과. 다른 앱(관리자가 만든 다른 env 앱 등)이면 거부(C-155 (2)). 없으면 `auto-register[env]`가 켜져 있고 홈 앱의 변형이 8개 미만일 때 홈 앱의 변형으로 만든다(홈 앱 행을 잠가 동시 Hello에도 정확, C-155 (3)). 아니면 승인 대기 등록 | 다른 앱: `PERMISSION_DENIED` + `APP_MISMATCH`, 0. 미등록·변형 상한: `ServerHello{rejected, APP_NOT_REGISTERED}`, `retry_after_s = 300`. 승인되면 다음 재시도에 수락 |
 | 6 | 앱당 인스턴스 수·시간당 신규 인스턴스·토큰당 동시 세션·분당 신규 세션(SEC-05·14) | `RESOURCE_EXHAUSTED` + `INSTANCE_LIMIT`/`RATE_LIMITED`, `retry_after_s = 60` |
 | 7 | 같은 (app, instance_name)의 활성 세션이 있으면 구 세션에 `SessionClose{REPLACED}` 후 새 세션 수락 | — |
+
+토큰 범위(C-155): 토큰이 쓸 수 있는 앱은 홈 앱과 그 env 변형뿐이다. env는 자르지 않으며 32B를 넘으면 Hello 상한으로 거부한다(C-155 (4)). 토큰을 회전해도 홈 앱이 같으므로 변형 앱을 계속 쓰고, 홈 앱이 지워지면 변형 앱은 자기 토큰으로만 쓴다(C-155 (5)).
 
 `instance_id`는 (app_id, instance_name)이 기존에 있으면 같은 값을 재사용하고(재기동 연속성), 없으면 새로 발급한다. `session_id`는 매 세션 새 UUID다.
 
@@ -518,10 +537,10 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
 | in-flight | 종류 합계 ≤ 4. 상한에 닿으면 큐에 머문다. 큐가 차면 가장 오래된 배치부터 드롭하고 `argos_agent_dropped_total{queue}` 증가(D-06) |
 | deadline | 데이터 5초, 액티브 3초. 초과·`UNAVAILABLE`은 재시도 |
 | 재시도 | 같은 배치·같은 seq로 최대 3회, 백오프 200ms → 1s → 3s. 그 뒤 드롭(카운트). 재시도 중에도 큐 상한은 유지된다 |
-| 재시도 금지 | `INVALID_ARGUMENT`(형식 오류 — 드롭 + 카운트 + 에이전트 WARN 1회/분), `PERMISSION_DENIED`, `UNAUTHENTICATED`(세션 재수립으로 해결 시도, 토큰 폐기면 재접속 백오프 상한 5분) |
+| 재시도 금지 | `INVALID_ARGUMENT`(형식 오류 — 드롭 + 카운트 + 에이전트 WARN 1회/분), `PERMISSION_DENIED`, `UNAUTHENTICATED`(배치는 드롭, 세션은 5분 고정 간격으로 다시 수립, C-102) |
 | 세션 없음 | `FAILED_PRECONDITION(SESSION_REQUIRED)` → 세션 재수립 → 같은 배치 재전송 |
 | 쿼터 | 서버가 일부 항목을 버리면 `ACK_PARTIAL_DROP + dropped_items`. 에이전트는 재전송하지 않고 서버 드롭으로 센다. `Throttle` 힌트가 있으면 적용 |
-| 중복 | 서버가 이미 WAL에 기록한 키면 `ACK_DUPLICATE + last_seq`. 재기록하지 않는다(D-13) |
+| 중복 | 서버가 이미 WAL에 기록한 키면 `ACK_DUPLICATE + last_seq`. 재기록하지 않는다(D-13). 서버 재기동 뒤에도 WAL에서 복원한 중복 제거 창과 같은 `instance_id`로 판정한다(계약 벡터, C-159 (2)) |
 | 서버 드롭 | WAL 상한(10 GiB) 초과 시 서버는 WAL에 쓰지 않고도 `ACK_OK`를 돌려주되 `dropped_items = 전체`로 표시하고 `argos_collector_dropped_total{reason="wal_full"}`로 센다. 에이전트가 재전송해 봐야 소용없기 때문이다 |
 | 순서 | 종류 안에서 에이전트는 seq 순으로 보낸다. 서버는 순서를 가정하지 않는다(중복 제거 윈도 1,000) |
 | 백프레셔 | `Ack.throttle.send_backoff_ms`가 있으면 다음 배치까지 그만큼 쉰다(큐는 계속 찬다). 스트리밍 RPC를 쓰지 않으므로 gRPC 내부 버퍼가 무제한으로 자라지 않는다 |
@@ -531,7 +550,7 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
 
 ## 7. 사전 교환
 
-1. 에이전트는 사전 종류별 LRU 캐시(기본 SERVICE 10,000 / SQL_TEXT 20,000 / 그 외 5,000)를 가진다. 새 해시가 처음 생기면 `DictionaryEntries`에 모아 **같은 배치의 데이터 RPC보다 먼저 또는 100ms 안에** 세션 스트림으로 보낸다(선전송). 캐시 적중이면 보내지 않는다.
+1. 에이전트는 사전 종류별 LRU 캐시(SERVICE 10,000 / SQL_TEXT 10,000 / CLASS·METHOD_NAME 20,000 / HOST 1,000 / THREAD 1,000 / FRAME 50,000, 10 §10.4, C-105)를 가진다. 새 해시가 처음 생기면 `DictionaryEntries`에 모아 **같은 배치의 데이터 RPC보다 먼저 또는 100ms 안에** 세션 스트림으로 보낸다(선전송). 캐시 적중이면 보내지 않는다.
 2. 서버는 `(app_id, kind, hash)`를 PostgreSQL `dictionary`에 비동기 upsert하고 메모리 캐시에 둔다. 데이터 적재는 사전 해석을 기다리지 않는다(id만 저장).
 3. 서버가 조회 시 모르는 id를 만나면 `DictionaryRequest{refs}`를 그 앱의 활성 세션 중 하나(가장 최근 heartbeat)에 보낸다. 에이전트는 캐시에 있으면 `DictionaryEntries`로 응답하고, 없으면(캐시 축출) 응답하지 않는다. 서버는 3회 요청 후 `<unknown:hash>`로 표시하고 `argos_dictionary_unresolved`로 센다.
 4. 시간당 신규 항목 상한(10,000/인스턴스, SEC-13)을 넘으면 서버는 `<overflow>` 항목으로 매핑하고 `AgentEvent`가 아니라 서버 알림으로 경고한다. 에이전트 측에서는 서비스 사전 상한(10,000/앱, F-A29) 초과 시 `_other_` 서비스로 보낸다.
@@ -542,7 +561,7 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
 ### 8.1 ConfigPush
 
 - 서버는 `AgentHello.remote_config_allow`에 **있는 키만** 푸시한다. 그래도 에이전트는 수신 시 다시 allow 목록·금지 패턴(SEC-25)·값 범위를 검사하고 거부 키를 `ConfigApplyResult.rejected`로 돌려준다(이중 검사).
-- 기본 allow: `sampling.*`, `instrumentation.disabled`, `instrumentation.ignore-paths`, `log.level`, `argos.enabled`. 기본 불허: `capture.sql-parameters`, `capture.http-headers`, `capture.user-id`, `capture.query-string`, `capture.remote-ip`, `instrumentation.custom-methods`(SEC-23).
+- 기본 allow: 10 §15 `remote-config.allow` 기본값(SEC-23의 `sampling.*`, `instrumentation.disabled`, `instrumentation.ignore-paths`, `log.level`, `enabled`를 포함, C-92·C-242 (3)). 기본 불허: `capture.sql-parameters`, `capture.http-headers`, `capture.user-id`, `capture.query-string`, `capture.remote-ip`, `capture.request-id-header`(C-124), `instrumentation.custom-methods`(SEC-23).
 - 적용은 원자적이다: 전부 검증 후 적용하거나(부분 적용 없음) 거부 키가 있어도 허용 키는 적용한다 — **허용 키는 적용, 거부 키만 보고**를 채택한다(운영자가 한 번에 여러 키를 바꿀 때 전체 실패보다 유용). `applied_keys`·`rejected`로 결과가 명확하므로 혼동이 없다.
 - `revert = true`는 서버가 보관한 이전 값 세트를 담은 일반 푸시다. 에이전트에 특별한 동작은 없다.
 - 커스텀 메서드 변경은 retransform을 수반한다: 명령당 클래스 50개·분당 1회 상한, 결과 `retransformed_classes`·`duration_ms`.
@@ -567,25 +586,25 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
            서버: (t2, t3)를 prev_t1로 찾아 offset = ((t2 − t1) + (t3 − t4)) / 2,  rtt = (t4 − t1) − (t3 − t2)
 ```
 
-- 서버는 인스턴스별 최근 5개 offset의 이동 중앙값을 보관하고(`instances.clock_offset_ms`), rtt가 중앙값의 3배를 넘는 라운드는 버린다.
+- 서버는 인스턴스별 최근 5개 offset의 이동 중앙값을 보관하고(`instances.clock_offset_ms`), rtt가 중앙값의 3배를 넘는 라운드는 버린다. rtt 중앙값은 버린 라운드를 포함한 최근 5라운드로 계산한다(수락 라운드만 쓰면 rtt가 계속 바뀔 때 추정이 멈춘다, C-139 (2)). offset 부호는 서버 − 에이전트다(C-139 (1)).
 - 1차 추정은 `ServerHello.server_time_ms − AgentHello.sent_at_ms`(rtt 미보정). 첫 heartbeat 라운드가 끝나면 교체한다.
 - |offset| ≥ 1,000ms면 인스턴스 WARN(F-S28). |offset| ≥ 7일이면 세션을 수락하되 모든 레코드가 D-15 가드에 걸리므로 관리 화면에 "시계 설정 확인" 경고를 띄운다.
-- 저장되는 타임스탬프는 **보정하지 않는다**(에이전트 시계 그대로, D-02). 오프셋은 표시·경고용이다.
+- 저장되는 타임스탬프는 **보정하지 않는다**(에이전트 시계 그대로, D-02). 오프셋은 표시·경고용이다. 예외는 앞선 시계다(C-129): 에이전트 시계가 서버보다 5초 넘게 앞선 세션(offset 이동 중앙값 < −5,000ms, 첫 heartbeat 라운드 전에는 Hello 1차 추정)은 그 차이를 10초 단위로 반올림한 보정량을 xlog `ts`·`profile_step.ts`·통계 `window_start`·메트릭 `ts`에서 똑같이 뺀다. 보정량은 수신 때 정해 WAL 레코드 헤더 `ts_correction_ms`에 기록하고 복구·재적재는 다시 계산하지 않는다. D-15 가드는 보정한 값에 적용하며, 뒤처진 시계(offset > 0)는 보정하지 않고 `tx_id`도 바꾸지 않는다(12 §3.4·§3.5).
 
 ## 10. 상태 코드 사용 규칙
 
 | gRPC 코드 | 서버가 쓰는 경우 | 에이전트 동작 |
 |---|---|---|
 | `OK` | 정상. `Ack.status`로 세부 | — |
-| `UNAUTHENTICATED` | 토큰 없음·형식 오류·해시 불일치·만료·폐기. 세션 중 폐기 시 `SessionClose{TOKEN_REVOKED_CLOSE}` 후 스트림 종료 | 재접속 백오프(1s → 5분 상한), 매 실패 WARN 1회/분. 데이터는 큐에서 드롭 |
+| `UNAUTHENTICATED` | 토큰 없음·형식 오류·해시 불일치·만료·폐기. 세션 중 폐기 시 `SessionClose{TOKEN_REVOKED_CLOSE}` 후 스트림 종료 | 5분 고정 간격으로 재접속(지터 없음), WARN은 시간당 1회(C-102, 16 §2.4). 데이터는 큐에서 드롭 |
 | `PERMISSION_DENIED` | 토큰 앱 ≠ 요청 앱, 인스턴스가 토큰 앱 소속 아님 | 재시도 안 함. ERROR 1회, 세션 재수립 시도 |
 | `FAILED_PRECONDITION` | `SESSION_REQUIRED`, 버전 불일치, 평문 불허, 모르는 명령 타입(에이전트 측) | SESSION_REQUIRED는 재수립 후 재전송. 나머지는 재시도 안 함 |
-| `RESOURCE_EXHAUSTED` | 메시지·배치 상한 초과(디코드 전 거부), 쿼터, 레이트 리밋, 인스턴스 상한, 사전 상한. trailer `argos-retry-after-ms` | 상한 초과 배치는 분할 1회 시도 후 드롭. 쿼터·레이트는 `retry-after` 뒤 재시도 |
-| `INVALID_ARGUMENT` | 해시 0, 음수 길이, enum 범위 밖 필수값, ts가 가드 밖(−7일 이전) | 드롭 + 카운트 + WARN 1회/분 |
+| `RESOURCE_EXHAUSTED` | 메시지·배치 상한 초과(디코드 전 거부), 쿼터, 레이트 리밋, 인스턴스 상한, 사전 상한, Hello 문자열 상한 초과(`REJECT_REASON_UNSPECIFIED`, C-159 (6)). trailer `argos-retry-after-ms` | 상한 초과 배치는 분할 1회 시도 후 드롭. 쿼터·레이트는 `retry-after` 뒤 재시도 |
+| `INVALID_ARGUMENT` | 해시 0, 음수 길이, ts가 가드 밖(−7일 이전). 모르는 enum 값은 거부 사유가 아니다(§4.4, C-143 (1)) | 드롭 + 카운트 + WARN 1회/분 |
 | `UNAVAILABLE` | 서버 종료 중, 과부하(WAL fsync 지연 > 1초) | 재시도(백오프). `SessionClose{SERVER_SHUTDOWN, retry_after_s}` 수신 시 그 뒤 재접속 |
 | `DEADLINE_EXCEEDED` | (클라이언트 측) | 재시도 3회 후 드롭 |
 
-trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`(RejectReason 이름). 본문·메시지에 토큰 값은 절대 포함하지 않는다.
+trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`. `argos-reject-reason`은 서버 `argos_collector_rejected_total{reason}`과 같은 소문자 사유 토큰이다(상한 위반·`auth_blocked` 등, C-159 (6)). 구현에서 Hello 거부와 데이터 RPC의 토큰 거부는 `RejectReason` 이름(`TOKEN_INVALID`·`TOKEN_EXPIRED`·`TOKEN_REVOKED` 등, 계약 벡터)을 싣는다. 본문·메시지에 토큰 값은 절대 포함하지 않는다.
 
 ## 11. 보안 고려
 
@@ -608,6 +627,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`(RejectReason 이
 - enum은 `*_UNSPECIFIED = 0`을 두고 새 값은 끝에 추가한다. 수신 측은 모르는 값을 UNSPECIFIED로 처리하고 센다.
 - 새 RPC 추가는 호환 변경이다. 기존 RPC 제거는 메이저에서만.
 - `Limits`는 서버가 Hello로 내려주므로 상한 변경은 프로토콜 변경이 아니다.
+- WO-11 종료 뒤 proto 변경은 추가형(optional 필드·enum 값 추가)만 PM 승인으로 한다(C-101). 승인한 추가는 proto 파일 주석과 `proto/README.md`에 결정 번호와 함께 남긴다.
 - proto 파일은 `proto/` 모듈에서 단일 소스로 관리하고, 생성 코드는 커밋하지 않는다(19 문서). CI는 `buf breaking`(또는 동등한 검사)으로 호환성 위반을 막는다.
 
 ## 13. 요구 ID 대응표
@@ -653,7 +673,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`(RejectReason 이
 | # | 항목 | 가정 | 확인 |
 |---|---|---|---|
 | 1 | grpc-java `maxInboundMessageSize`가 압축 해제 후 크기에 적용되는지, gzip 스트리밍 해제 중 메모리 특성 | 해제 후 적용 | 12 문서 gzip 폭탄 테스트(SEC-11)로 실측. 아니면 서버 측 `Decompressor` 래핑으로 해제 바이트 카운트 |
-| 2 | 에이전트 측 `protobuf-javalite` 채택 여부(크기 1/3) | P-3에서 결정 | javalite는 `map`·`optional` 지원 확인 |
+| 2 | 에이전트 측 `protobuf-javalite` 채택 여부(크기 1/3) | 닫힘: 불채택. `:proto`에서 protobuf-java(full)를 한 번 생성하고 에이전트는 relocate해 싣는다 | ADR-0010 C-104, C-72(A-14) |
 | 3 | 전송 스택(grpc-netty vs grpc-okhttp vs 자체 HTTP/1.1+protobuf) | grpc-netty NIO·JDK TLS | A-1, P-3. 자체 스택으로 가면 이 문서의 RPC 모델은 유지하고 프레이밍만 바뀐다 |
 | 4 | Java 8u252 ALPN 내장 여부와 8u261 TLS 1.3 | 8u252 ALPN, 8u261 TLS 1.3 | 릴리스 노트 확인. 설치 문서에 하한 명시 |
 | 5 | `tracestate` 엔트리 길이(W3C: 키 ≤ 256, 값 ≤ 256, 총 32개) 안에서 `argos=<app>:<inst>:<svc>` | 16진 u32·u32·u64 ≈ 40자 | 문제없음. 10 문서에서 포맷 확정 |
@@ -667,8 +687,8 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`(RejectReason 이
 | 10 에이전트 | `BatchHeader.seq`를 종류별 `AtomicLong`으로, `agent_epoch`를 기동 시 `SecureRandom` u64로. in-flight ≤ 4·재시도 3회·백오프 200ms/1s/3s·큐 시간 기반(120초분) 구현. Hello의 `remote_config_allow`·모드 필드를 유효 설정에서 채움. `prev_t1/prev_t4` 기록. `DictionaryEntries` 선전송 LRU. `CommandType` 폐쇄 처리·`COOLDOWN`·마스킹 | 6~9장 |
 | 10 에이전트 | `ProfileStep.repeat_count`(연속 반복 접기)와 `TransactionProfile.truncated/total_steps`를 step 빌더에서 계산 | DSN-11-03 |
 | 12 서버 | 5장 검사 순서·코드, 6장 중복 제거 윈도(종류별 1,000)·WAL 상한 응답, 9장 오프셋 계산·보관, `Limits` 값 설정화, trailer 키 | 5·6·9·10장 |
-| 13 저장소 | `StepType`에 DBC=8·COMMIT=9·ROLLBACK=10 추가(ClickHouse `Enum8`), `profile_step.fetch_us → fetch_ms`, `repeat_count`, `batch_size` 컬럼. `xlog.dbc_wait_ms`, `request_id`, `dispatch_count`, `streaming`, `timed_out`, `incoming_trace` 컬럼. `app_version_id` UInt64(사전 해시). `sql_stat_raw.kind`·`dbc_wait_sum_us`, `ext_stat_raw.timeout_count`·`connect_fail_count`·`kind`. `dictionary.kind`에 DB_TARGET·APP_VERSION 추가 | 4.3 |
+| 13 저장소 | `StepType`에 DBC=2·COMMIT=3·ROLLBACK=4 추가(C-1 번호, ClickHouse `Enum8`), `profile_step.fetch_us → fetch_ms`, `repeat_count`, `batch_size` 컬럼. `xlog.dbc_wait_ms`, `request_id`, `dispatch_count`, `streaming`, `timed_out`, `incoming_trace` 컬럼. `app_version_id` UInt64(사전 해시). `sql_stat_raw.kind`·`dbc_wait_sum_us`, `ext_stat_raw.timeout_count`·`connect_fail_count`·`kind`. `dictionary.kind`에 DB_TARGET·APP_VERSION 추가 | 4.3 |
 | 14 API | 인스턴스 메타에 `ip_mode`·`user_id_mode`·`query_string_mode`·`sql_param_mode`·`virtual_threads`·`cgroup`·`clock_offset_ms`·`remote_config_allow`·`instrumentation_modules` 노출 | Hello 필드 |
 | 16 보안 | 토큰 해시 조회·캐시 무효화 이벤트, IP 기준 Hello 실패 차단, `reject_message` 내용 규칙 검토 | 5·10·11장 |
 | 18 테스트 | 가짜 서버·가짜 에이전트가 이 문서의 코드·상한·중복 제거·시계 계산을 그대로 재현하는 계약 테스트. `buf breaking` CI | 12장 |
-| 19 빌드 | `proto/` 모듈, 에이전트(Java 8)·서버(Java 21) 각각 생성, 생성 코드 미커밋, `buf` 린트·breaking | 12장 |
+| 19 빌드 | `proto/` 모듈 한 곳에서 생성(Java 8 타겟, 서버는 `project(":proto")`, 에이전트는 relocate, C-104), 생성 코드 미커밋, `buf` 린트·breaking | 12장 |

@@ -225,7 +225,7 @@ public interface RunningApp extends AutoCloseable {
 ### 5.3 FakeCollector
 
 - gRPC `AgentService` 전체를 구현하고 모든 배치를 `(instance, seq, 수신 시각, 바디)`로 기록한다. 11 문서의 proto 스텁 아티팩트에 의존한다.
-- `FaultInjector`: `latency(Duration)`, `failNext(int n, Status s)`, `hang()`(응답 안 함), `rejectAuth()`, `closeStream()`, `serverRestart(newInstanceId)`, `tlsCertificate(wrongHostCert)`, `plaintextOnly()`.
+- `FaultInjector`: `latency(Duration)`, `failNext(int n, Status s)`, `hang()`(응답 안 함), `rejectAuth()`, `closeStream()`, `serverRestart(newInstanceId)`, `serverRestart()`(세션만 잊고 instance id·중복 제거 창은 유지, ADR-0010 C-159 (2)), `tlsCertificate(wrongHostCert)`, `plaintextOnly()`.
 - `ConfigPush(key, value)`·`Command(type)`를 보내고 `ConfigApplyResult`·`CommandResult`를 받는 API.
 - 수신 상한 검사·쿼터는 **하지 않는다**(서버의 책임). 에이전트가 보낸 그대로를 기록해 "보낸 수"의 기준값이 된다.
 
@@ -272,15 +272,15 @@ FakeCollector를 `latency(200ms)`로 두고 1,000 요청 후, `collected()`에 �
 |---|---|---|
 | ThreadLocal 잔존 | 1만 요청 후 `jcmd GC.run`×2 → 자가 진단 `threadlocal_contexts_live`(10 문서 요구: 활성 스레드 순회 카운트) | 0 |
 | 활성 트랜잭션 레지스트리 | 자가 진단 `active_registry_size` | 0 |
-| 약참조 맵 | 자가 진단 `weakmap_size`(GC 후) | 0 |
+| 약참조 맵 | 자가 진단 `weakmap_size`(TraceContext·Scope 값 저장소 항목 수, GC 후)와 `weakmap_entries`(Connection·Statement·Thread 등 장수 키 캐시 포함 전체 항목 수, SqlState·FetchState·DbInfo 항목은 여기에만 잡힘, ADR-0010 C-121 (2)·C-185 (3)) | `weakmap_size` 0, `weakmap_entries`는 두 부하 묶음 사이 비증가 |
 | 힙 상주 | `GC.class_histogram`에서 `io.argos.` 인스턴스 바이트 합 | ≤ 64MB(N-02) |
-| WAR 재배포 | Tomcat manager `deploy`/`undeploy` 50회 → `GC.run`×2 → 히스토그램 `ParallelWebappClassLoader` 인스턴스 수 | 사이클 전 수 = 후 수(앱 자체가 로더를 남기면 무에이전트 실행 대비, ADR-0010 C-256 (2), T-AG-053w). Tomcat 로그에 "ThreadLocal" 누수 경고 0 |
+| WAR 재배포 | Tomcat manager `deploy`/`undeploy` 50회 → `GC.run`×2 → 히스토그램 `ParallelWebappClassLoader` 인스턴스 수 | 사이클 전 수 = 후 수(앱 자체가 로더를 남기면 무에이전트 실행 대비, ADR-0010 C-256 (2), T-AG-053w). Tomcat 로그에 "ThreadLocal" 누수 경고 0. 'SEVERE 0'은 에이전트 언급 0(줄·스택) + 무에이전트 실행 대비 추가 SEVERE·누수 0으로 판정한다(샘플 앱 자체 SEVERE는 기준선, ADR-0010 C-162 (1)) |
 | 네이티브 | `-XX:NativeMemoryTracking=summary` 기동 → 부하 전 baseline → 10분 후 diff | `Internal+Other` ≤ 16MB, `Thread` 증가 ≤ 6 |
 
 ### 5.10 JVM 옵션·정적 검사
 
 - 모든 통합·매트릭스 테스트는 `-XX:+BytecodeVerificationLocal`을 켠다(코어 클래스 변환 검증). JDK 25 조합은 `--sun-misc-unsafe-memory-access=deny`.
-- `UnsafeScanner`: `javap -c -p`로 jar 안 모든 클래스의 `sun/misc/Unsafe` 참조를 찾아 허용 목록(`fixtures/unsafe-allowlist.txt`, 기본 비어 있음) 밖 0건(T-BLD-004).
+- `UnsafeScanner`: `javap -c -p`로 jar 안 모든 클래스의 `sun/misc/Unsafe` 참조를 찾아 허용 목록(`fixtures/unsafe-allowlist.txt`, C-74 증명을 갖춘 셰이딩 Netty 항목만, ADR-0010 C-145 (2)) 밖 0건(T-BLD-004).
 - `AgentLogAssert`: 정상 시나리오 로그를 `fixtures/log-allowlist/agent-info.txt`(정규식 줄)와 대조. ERROR 0, 허용목록 밖 WARN 0, stdout/stderr 캡처 0바이트(T-AG-060). PII 시드 센티널 0건(T-SEC-26). 토큰 원문 0건(T-SEC-06).
 - ArchUnit(`archTest`, agent-instrumentation): Advice 클래스(`@Advice.OnMethodEnter/Exit`가 있는 클래스)에 람다·`invokedynamic`·`synchronized`·`Thread.sleep`·`BlockingQueue.put/take`·`Class.forName`·`Method.invoke`·`new Throwable()` 금지, `skipOn`·`readOnly=false` 속성 금지, `MethodDelegation` 참조 금지, `java.*` 필드 타입 외 앱 타입 보관 금지(T-AG-001~004).
 
@@ -322,14 +322,16 @@ FakeCollector를 `latency(200ms)`로 두고 1,000 요청 후, `collected()`에 �
 
 | DB | 소스 | 비고 |
 |---|---|---|
-| MySQL 8 | Testcontainers `mysql:8` | Connector/J 8·9 두 버전 |
-| MariaDB 11 | `mariadb:11` | |
-| PostgreSQL 16 | `postgres:16` | 달러 쿼팅·배열 리터럴 정규화 케이스 |
-| MS SQL 2022 | `mcr.microsoft.com/mssql/server:2022-latest` | `@p1` 마커 |
-| Oracle | `gvenzl/oracle-free`(컨테이너) + 사내 Oracle 19c(`ARGOS_TEST_ORACLE_URL`) | PL/SQL 블록·`{call}`·`:1` 마커, `OraclePreparedStatementWrapper` 중첩 |
-| Tibero, Altibase, CUBRID, DB2 | 사내 호스트 `ARGOS_TEST_<DB>_URL/USER/PASSWORD`, 드라이버 jar `test/jdbc-drivers/`(저장소 밖, 러너 로컬) | 미설정 시 `@EnabledIfEnvironmentVariable` skip → 표에 △ |
+| MySQL 8.4 | Testcontainers `mysql:8.4`(다이제스트 고정) | Connector/J 8·9 두 버전 |
+| MariaDB 11.4 | `mariadb:11.4`(다이제스트 고정) | |
+| PostgreSQL 16 | `postgres:16`(서버와 같은 다이제스트 고정 이미지) | 달러 쿼팅·배열 리터럴 정규화 케이스 |
+| MS SQL 2022 | `mcr.microsoft.com/mssql/server:2022-latest`(다이제스트 고정) | `@p1` 마커 |
+| Oracle | `gvenzl/oracle-free`(컨테이너, 다이제스트 고정, FUTC라 `docs/licenses/dev-only.md` 행) + 사내 Oracle 19c(`ARGOS_TEST_ORACLE_URL`) | PL/SQL 블록·`{call}`·`:1` 마커, `OraclePreparedStatementWrapper` 중첩 |
+| Tibero, Altibase, CUBRID, DB2 | 사내 호스트 `ARGOS_TEST_<DB>_URL/USER/PASSWORD`, 드라이버 jar 폴더 `ARGOS_TEST_JDBC_DRIVER_DIR`(저장소 밖, 러너 로컬, 앱에는 `SAMPLE_JDBC_DRIVER_DIR`) | 미설정 시 `@EnabledIfEnvironmentVariable` skip → 표에 △ |
 
 각 DB에서: SQL 1회 = step 1개(D-24), `getConnection` DBC step, 정규화 결과 동일 해시(D-22), JDBC URL 파서가 벤더·호스트·DB명을 올바르게 추출, 바인드 파라미터 `masked` 기본에서 시드 0건.
+
+실행 단계(ADR-0010 C-149): (1) PR 기본 `integrationTest`에는 DB 컨테이너 매트릭스를 넣지 않는다. 샘플 앱의 기본 DB 경로(H2)로 실제 JDBC 드라이버 1종이 기본에서 돈다. (2) DB 컨테이너(MySQL·MariaDB·PostgreSQL·MS SQL)는 명시 플래그 `-Pagent.jdbc.containers=true`(또는 `postgres,mysql`처럼 목록)의 nightly·수동 실행이다. 한 번에 1개, 무작위 비밀번호. (3) Oracle 컨테이너는 별도 플래그 `-Pagent.jdbc.oracle=true`다. (4) 사내 Oracle 19c·Tibero·Altibase·CUBRID·DB2는 사람 확인 항목이다(값이 없으면 사유와 함께 skip).
 
 ### 6.4 공존 테스트
 
@@ -423,7 +425,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 | T-ACC-04 | 1요청 1트랜잭션 | 예외·404·sendError·forward·async dispatch 5종 각 100회 → 트랜잭션 정확히 100, `/error` 0 → agent-testing |
 | T-ACC-05 | 호출자 ≥ 피호출자 | boot3 → boot3 2-hop 100회 → HTTP step elapsed ≥ 피호출 트랜잭션 elapsed, 트레이스 API가 둘 다 반환. 1.0에서는 **조용한 머신 정확도 시험**으로 분류하고 공유 머신 결과는 참고값으로 둔다(측정점 차이: 피호출은 응답 flush 뒤 필터 종료, 호출자는 헤더 수신 시점이라 인공 부하에서 어긋날 수 있음, 홉 누락은 실패). 단언은 바꾸지 않으며 측정점 정렬은 1.x 백로그(ADR-0010 C-236 (1)) |
 | T-ACC-06 | 드롭 가시화 | FakeCollector `hang()` 2분 → 에이전트 드롭 카운터 > 0, 복구 후 `argos_agent_dropped_total` 수신, 수집 상태 API에 노출 |
-| T-ACC-07 | 미수집 사유 구분 | 샘플링 미수집 트랜잭션과 프로파일 배치 드롭 트랜잭션 → 상세 API `profile_status: SAMPLED_OUT` / `LOST` |
+| T-ACC-07 | 미수집 사유 구분 | 샘플링 미수집 트랜잭션과 프로파일 배치 드롭 트랜잭션 → 상세 API `profile.state`가 `sampled_out` / `lost`(수집된 것은 `captured`, 14 §4.6, ADR-0010 C-154) |
 | T-ACC-08 | 사전 키 안정 | 같은 정규화 SQL을 다른 인스턴스·재기동 후 → 같은 `sql_id`; 사전 upsert 중복 없음 |
 | T-ACC-09 | 메트릭 결측 | 에이전트 60초 정지(SIGSTOP) → 해당 버킷 null(0 아님) → 메트릭 API |
 | T-ACC-10 | 에러 판정 | 4xx 100회 → error=0, 5xx·예외 → error=1 |
@@ -436,7 +438,7 @@ FAIL: N-xx 목표 초과. WARN: 직전 승인 보고서 대비 상대 CPU +1.5%p
 | T-ACC-17 | Apdex T 기록 | T 500→1000 변경 → 이전 분 불변, 이후 분 새 T, 재구축 소급 옵션, API 마커 |
 | T-ACC-17b | Apdex T 변경 이벤트 | 앱·서비스 T 변경 → `apdex_t_change` 이벤트 1건(이전·새 값·서비스), 스탬프 즉시 재적재; 변경 없음 → 이벤트 0; 1,001번째 오버라이드 거부 → 단위 |
 | T-ACC-18 | 수집 중단 음영 | 세션 끊김 5분 → 수집 상태 API `gaps[]`에 구간, 대시보드 API 응답에 `gaps` 포함(0과 구분) |
-| T-ACC-19 | 제외 카운터 | 노이즈 100회 → 트랜잭션 0, `transactions_ignored_total{reason}` = 100, 수집 상태 "제외 100" |
+| T-ACC-19 | 제외 카운터 | 노이즈 100회 → 트랜잭션 0, `argos_agent_ignored_total{reason}` = 100(ADR-0010 C-165 (1)), 수집 상태 "제외 100" |
 | T-ACC-20 | kind 분리 | shop-batch Job 분리 실행(`POST /batch/run/{job}?detached=true`, 4.2) + HTTP 1,000 → HTTP 통계·Apdex·TPS에 배치 미포함, BATCH 통계 별도, 컨텍스트 없는 SQL은 `sql_outside_tx_total` |
 | T-ACC-21 | 최종 상태 코드 | 예외 탈출 시 status<400 → 저장 500; ERROR 디스패치 후 503 → 503 |
 | T-ACC-22 | SQL 정규화 50케이스 | 입력·기대 정규화문·해시 고정 fixture(`normalization-cases.yaml`), PII 시드 리터럴 0건, 실패 주입 시 `<unparsed>` |
@@ -525,10 +527,10 @@ ZAP(릴리스 전): `zaproxy/zap-stable` 컨테이너, 인증 컨텍스트(로�
 ## 13. E2E (Playwright) (DSN-18-10)
 
 - 구조: `ui/e2e/specs/<screen>.spec.ts`(화면별), `ui/e2e/required/<screen>.yaml`(05 §2 필수 요소를 항목 ID·셀렉터·검증 방법으로 코드화 → 데이터 주도 테스트 `T-E2E-<screen>-<n>`), `ui/e2e/fixtures/`(auth, seedData, clock, ws).
-- 픽스처: `auth`(API 로그인 → 쿠키, 역할별 3계정), `seedData`(저장소 생성기 1/1000 + 시드 트래픽 결과를 전역 셋업에서 1회 적재, 범위 고정 `2026-01-15T00:00~01:00Z`), `clock`(브라우저 `Date` 고정은 하지 않음. URL 절대 범위로 결정성 확보), `ws`(toxiproxy 토글로 끊김·재접속).
+- 픽스처: `auth`(API 로그인 → 쿠키, 역할별 3계정), `seedData`(저장소 생성기 1/1000 + 시드 트래픽 결과를 전역 셋업에서 1회 적재. 고정 날짜 대신 생성기 기준일(오늘 UTC)에 앵커를 두고 절대 범위는 매니페스트 `ui/e2e/.stack/seed-manifest.json`으로 테스트에 넘긴다. xlog 보존 30일 밖으로 밀려나지 않게 하려는 것, ADR-0010 C-170), `clock`(브라우저 `Date` 고정은 하지 않음. URL 절대 범위로 결정성 확보), `ws`(`page.routeWebSocket`으로 `/ws`를 가로챈다. 기본 `wsMode: 'stub'`은 14 §5 스텁이 응답하고 끊김·재접속·`reauth`는 스텁 제어(`drop()`·`close(code)`·`pause(ms)`·`reauth()`)로 만든다(ADR-0010 C-167 (3)). `test.use({ wsMode: 'server' })`인 spec만 실제 `/ws`로 프레임 단위 중계하며, 양방향 모두 클라이언트 프레임은 14 §5.2로, 서버 프레임은 UI 파서로 검사한다. `ui/e2e/README.md` WebSocket 절).
 - 공통 훅: `page.addInitScript`로 `securitypolicyviolation` 이벤트 수집 배열과 `window.__xss` 감시. 모든 테스트 `afterEach`에서 `__xss === undefined`, CSP 위반 0 단언(T-SEC-62·46). 콘솔 에러 0.
 - 필수 테스트 그룹: 로그인·전체 현황 기본 화면, 딥링크 5항(비로그인 복귀, 알림 링크 고정 범위·실시간 아님, 대상 필터, 마커, 1주 뒤 동일 데이터), 시간 범위 전역 상태(차트 드래그 → URL 변경 → 다른 화면 유지), 표 값 클릭 필터 칩, XLog 드래그 → 요약 → 목록 → 상세 → SQL 통계 이동(S-01 자동 부분), 트랜잭션 상세 필수 요소 전수, 액티브·인스턴스·스레드 덤프, 알림 규칙 편집·미리보기·템플릿, 알림 이력·ACK, 관리 화면(토큰 1회 표시·설정 변경 diff·되돌리기·킬 스위치 확인), 실시간 끊김 배지·재접속·로그아웃 시 WS 종료, i18n en/ko 전환(하드코딩 문자열 0은 린트), 키보드 조작(시간 이동·목록·상세), 1366×768 가로 스크롤 없음(모든 화면 `scrollWidth <= clientWidth`).
-- 스크린샷 비교: 로딩·빈 상태·에러 상태 3종 × 화면, 핵심 화면 6종, 1366×768, 임계 0.1%, 폰트 고정(번들 폰트).
+- 스크린샷 비교: 로딩·빈 상태·에러 상태 3종 × 화면, 핵심 화면 6종, 1366×768, 임계 0.1%, 폰트는 번들하지 않고 다이제스트 고정 Linux Playwright 이미지(`e2e:docker`)의 `system-ui` 스택으로 결정성을 얻는다(ADR-0010 C-169 (1)).
 - 성능: XLog 10만 점 렌더 프레임 측정은 E2E가 아니라 `ui/perf/xlog-frame.spec.ts`(Chrome tracing, 16ms 이하, T-NFR-14), Lighthouse 초기 로드 2초.
 - 샤딩 4, 재시도 0(15장), 트레이스·비디오는 실패 시만.
 
@@ -655,8 +657,9 @@ SEC-01~93 중 "자동" 검증 항목은 12장 T-SEC-nn과 1:1. "수동"(SEC-10 �
 
 | 대상 문서 | 요구 | 이유 |
 |---|---|---|
-| 10 에이전트 | 테스트 전용 프로퍼티 네임스페이스 `argos.test.*`(릴리스 빌드 무시): `exporter=file:<dir>|noop|grpc`, `faults=<spec>`(advice-throw·transform-error·helper-nocdef), `debug.transform-log=<file>`(변환 클래스·onError·ClassCircularityError 기록) | 5.4·5.6·5.7 |
-| 10 에이전트 | 자가 진단 결과에 `threadlocal_contexts_live`, `active_registry_size`, `weakmap_size`, `agent_threads_cpu_seconds_total`, `direct_memory_bytes`, `premain_ms`, 모듈별 `disabled`·에러 카운트, 드롭·제외·orphan 카운터 | 5.9, 7.4, T-ACC |
+| 10 에이전트 | 테스트 전용 프로퍼티 네임스페이스 `argos.test.*`(릴리스 빌드 무시): `exporter=file:<dir>|noop|grpc`, `faults=<spec>`(advice-throw·transform-error·helper-nocdef), `debug.transform-log=<file>`(변환 클래스·onError·ClassCircularityError 기록), `selfdiag-file=<file>`(개발 빌드에서만 자가 진단 스냅샷을 그 파일에 씀, WO-17 뒤에는 하네스가 `SELF_DIAG` 명령 경로도 씀, ADR-0010 C-95) | 5.4·5.6·5.7·5.9 |
+| 10 에이전트 | 자가 진단 결과에 `threadlocal_contexts_live`, `active_registry_size`, `weakmap_size`·`weakmap_entries`(C-121 (2)), `agent_threads_cpu_seconds_total`, `direct_memory_bytes`, `premain_ms`, 모듈별 `disabled`·에러 카운트, 드롭·제외·orphan 카운터 | 5.9, 7.4, T-ACC |
+| 10 에이전트 | 10 §11 '에이전트 자기' 메트릭에 다음을 등록: `argos_agent_scope_chain_cut_total`(한 스레드 미종료 activate 64개에서 체인 절단)·`argos_agent_sql_outside_tx_total`·`argos_agent_transactions_leaked_total`·`argos_agent_transactions_unanchored_total`·`argos_agent_service_dictionary_overflow_total`·`argos_agent_profile_dropped_total`(ADR-0010 C-122), 전송·로그 자기 카운터 `argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`·`argos_agent_clock_offset_ms`·`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`(WO-11), `argos_agent_user_id_skipped_total{reason}`(C-165 (3)·C-237 (4)), `argos_agent_registry_overflow_total{registry}`·`argos_agent_registry_getter_errors_total{registry}`(C-185 (4)) | 5.8·5.9·10장 |
 | 10 에이전트 | 에이전트 스레드 이름 접두 `argos-` 고정, `ArgosThread` 서브클래스 | 5.8 |
 | 10 에이전트 | 결측 값은 proto optional 부재로 표현(0 금지) | DSL `isMissing()` |
 | 11 프로토콜 | proto 스텁을 별도 Gradle 아티팩트(`argos-proto`)로 발행해 FakeCollector·가짜 에이전트가 의존 | 5.3, 8장 |
@@ -675,7 +678,7 @@ SEC-01~93 중 "자동" 검증 항목은 12장 T-SEC-nn과 1:1. "수동"(SEC-10 �
 
 ## 부록 A. 테스트 카탈로그 (ID 예약)
 
-WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시 세부 케이스는 `T-AG-031a`처럼 접미사로 늘린다. 10·12·13·14·15 문서가 자기 영역의 ID를 추가·세분할 수 있고, 이 부록은 PM이 통합 시 갱신한다.
+WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시 세부 케이스는 `T-AG-031a`처럼 접미사로 늘린다. 카탈로그 ID가 대문자로 끝나면(`T-SEC-3A`) 접미는 소문자 한 글자를 더 붙이고(`T-SEC-3Aa`), 번호 부분의 문법은 `[0-9]+[A-Z]?[a-z]?`이며 소문자 접미를 떼어 카탈로그 ID를 찾는다(ADR-0010 C-182). 10·12·13·14·15 문서가 자기 영역의 ID를 추가·세분할 수 있고, 이 부록은 PM이 통합 시 갱신한다.
 
 카탈로그 규칙(WO-53, `./gradlew checkTraceability`, test/README.md 6장): 시험 소스·결과·`test/traceability/evidence.yaml`에 쓰인 테스트 ID는 모두 이 문서 표의 첫 열에 있어야 한다(R1). 첫 열은 ID 하나, `~` 범위(`T-ST-001~020`, 시작 번호의 자릿수 유지), `·` 목록(`T-SEC-01·02`), 접미 문자 범위·목록(`T-SV-010a~v`, `T-AG-052a~k·p~s`), 화면 이름이 있는 E2E ID(`T-E2E-stats-1~10`), 쉼표 목록(`T-NFR-01~04, 26~30`)으로 쓰고, ID 뒤 괄호(`T-NFR-30 (부착 시험)`)는 같은 ID의 변형 표기다. 접미 ID(ADR-0010 C-122·C-182)는 자기 행이 있어야 한다. **분할 표시**: 내용 열이 `(분할)`로 시작하는 행은 그 접미 ID들이 카탈로그 ID 하나를 나눠 덮는다는 뜻이다. 그 행의 접미 ID가 마지막 결과에서 모두 PASSED이면 카탈로그 ID를 전체(full (split))로, 하나라도 아니면 부분으로 센다. `(분할)`이 없는 접미 ID는 언제나 부분 검사다. 셸 스위트(run-all.sh 4종·`deploy/test/verify-release.test.sh`)의 결과는 WO-53부터 TAP 파일로 traceabilityReport가 읽는다. `composeSmoke`·`demoSmoke` 안의 검사는 여전히 보고서 밖(사람 확인 기록)이다.
 
@@ -745,6 +748,7 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-AG-070 | JDK 17·21·25 `HttpURLConnection`·`ThreadPoolExecutor`·`CompletableFuture` 계측 `IllegalAccessError` 0 | 매트릭스 | F-A31 |
 | T-AG-071 | 전송: in-flight ≤ 4, `isReady` 백프레셔, 큐 초과 드롭·카운터, `batch_seq` 단조, 8u252 TLS | 통합 | DSN-02-11 |
 | T-AG-072 | 환경 덤프 마스킹 30케이스 + 시드 0건 | 통합 | SEC-20 |
+| T-AG-073 | (WO-11, ADR-0010 C-147) 11 §16 프로토콜 계약 스위트 `ProtocolContractTest`: 계약 벡터(`contract/argos-v1-vectors.json`)로 스크립트 에이전트 대 FakeCollector(세션 순서·seq·중복 제거·ack·시계·상태 코드·트레일러). 시험 소스는 아직 ID 태그 없이 `req:DSN-11-01·02` | 통합 | DSN-11-01, DSN-11-02 |
 | T-AG-053a | (쌍 15 마무리, ADR-0010 C-240 (6)) 모든 `ContextStore`가 약한 맵 항목 예산 하나를 나눠 쓴다(기본 100,000 = 측정값 74 B/항목으로 약 7.06 MiB, 10 §14 기타 12 MB 안): 예산을 넘는 새 키는 어느 저장소에서든 버리고 저장소·예산 양쪽에 셈, 저장소별 상한 유지, 값 교체는 새 단위를 쓰지 않고 제거·정리는 단위를 돌려준다(`ContextStoreTest`) | 단위 | N-02 |
 | T-AG-059a~d | (WO-19, ADR-0010 C-222 (1)·C-237 (6)) a: 예외로 끝난 트랜잭션에 최상위 ERROR step 하나(CLASS 이름, 요약 모드에서는 없음, `getStackTrace` 실패에도 트랜잭션 종료, `ErrorStepTest`) / b: ERROR step 프레임은 `capture.stack-depth` 앞쪽, 30개 상한(`ErrorFrameAssemblerTest`) / c: `error_top_frame_id` = 첫 앱 프레임(줄 번호 없는 FRAME id, 전체 스택 탐색, 에이전트 자신 제외, 패키지 접두는 세그먼트 단위, 원격 `instrumentation.app-packages` 즉시 적용, `TopFrameTest`·`AppPackagesPushTest`) / d: Throwable 없는 에러 상태(sendError 500·에러 클래스 문자열)는 ERROR step 없이 에러 표시, 실앱(`ErrorStackE2eTest` boot3@21·boot2@8) | 단위·통합 | F-A06, F-U07 |
 | T-AG-064a~g | (WO-19, ADR-0010 C-240) a: 사이클당 트랜잭션 ≤ 10, 트랜잭션당 표본 ≤ 5, 간격(`transaction.slow-stack.interval-ms`) 뒤에만 새 표본 / b: 플랫폼 스레드는 사이클당 일괄 `getThreadInfo(long[], depth)` 1회 / c: 깊이 64(`transaction.slow-stack.depth`), STACK step은 요약하지 않음 / d: 가상 스레드는 배치 밖에서 `Thread.getStackTrace`로 하나씩(`SlowStackVirtualThreadTest` JDK 21·25) / e: 사이클 비용 → `argos_agent_stack_capture_seconds_total`, 원격 `enabled=false` 다음 틱 정지·비용 초과 자동 비활성(`SlowStackWatcherTest`, 실앱 `SlowStackE2eTest` boot3@21 SAMPLE_VT) / f: 에이전트 스레드 CPU가 1분 창에서 호스트의 1% 초과 → `normal-rate` 절반·`SELF_CPU_HIGH` 1회·WARN, 5분 평온 뒤 복귀, 서버 스로틀과 낮은 쪽 우선(`OverheadMonitorTest`) / g: (쌍 15 마무리, C-240 (3)) 개발 빌드 전용 키 `argos.test.overhead-monitor=off`는 OverheadMonitor를 argos-watch 작업에서 뺀다, 릴리스 빌드는 모든 출처에서 T-BLD-010 WARN과 함께 버린다(`ConfigLoaderTest`·`OverheadMonitorTest`), 하네스는 `normal-rate=1.0` 전제 실행에만 켠다(`HarnessPartsTest`) | 단위·통합 | F-A19, N-01, DSN-18-15 |
@@ -881,13 +885,13 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 |---|---|---|
 | T-ST-001~020 | Q1~Q20(13 문서 소유 기준값) | N-07, Gate 0 |
 | T-ST-030~033 | 1/100 CI: 생성·적재·Q12·Q13·Q15·Q16 정합 0 | D-03·12·13 |
-| T-ST-040 | TTL 동작·보존 변경 리허설(연장 MODIFY TTL, 단축 DROP PARTITION) | N-08 |
+| T-ST-040 | (WO-28, ADR-0010 C-99: WO-20 러너는 생성 시 `{retention.*}` 렌더링만) TTL 동작·보존 변경 리허설(연장 MODIFY TTL, 단축 DROP PARTITION) | N-08 |
 | T-ST-041 | 코덱·압축률 테이블별 기준 | N-19 |
 | T-ST-042 | 백분위 상태 병합 값 오차(1m·1h·1d). 적재 데이터 p99는 버킷별로 꼬리 표본(n × 0.01) 100 미만이면 순위 오차 ≤ 0.5pp, 이상이면 값 오차 ≤ 5%, 값 판정 버킷 0개면 실패(C-219). ci 프로파일은 모든 버킷을 순위 오차 ≤ 0.5pp로 판정하고 값 오차는 기록만(C-221) | A-11 |
 | T-ST-050 | 행당 바이트 실측 vs 공식 ±30% | N-19 |
 | T-ST-051 | ClickHouse 이전 LTS → 현재 업그레이드, 롤업 읽기 정상 | N-21 |
 | T-ST-052 | 마이그레이션 두 경로·MV 4단계 교체 | N-22 |
-| T-ST-053 | `argos_reader` 쿼리 상한·`system.query_log` 검증 | 03 3.2 |
+| T-ST-053 | `argos_reader` 쿼리 상한·`system.query_log` 검증: user = argos_reader, SETTINGS 절의 상한, 조회 문마다 `query_id = <요청 id>-<n>`(내부 probe는 `internal-` 접두)로 API 요청과 상관(`log_comment`는 쓰지 않음, ADR-0010 C-174) | 03 3.2 |
 | T-ST-054 | 삭제 뮤테이션 소요(일 파티션) | SEC-33 |
 | T-ST-040a~f | (WO-28, C-112·C-238 (3)(12)) a: 보존 대상 테이블 → 보존 키(sql/ext_stat_raw는 stat, metric은 metric), 스테이징 제외 / b: 마지막 행이 오늘 시작(UTC) 전에 만료된 파티션만 보존 밖, 오늘은 제외 / c: API 값이 설정 파일보다 우선, 필드별 단축 감지, 범위 밖 거부(`RetentionPlannerTest`) / d: 기동 시 stat ≠ metric TTL 적용, RETENTION_CHANGED(system) / e: 연장은 MODIFY TTL, part 재작성 0 / f: 단축은 confirm 없으면 400, 있으면 TTL 변경 + 보존 밖 파티션 DROP(분당 10개 상한, `RetentionApplyIT`) | N-08 |
 | T-ST-040g | (WO-39, ADR-0010 C-238 (3)) `PUT /admin/settings/retention` 뒤 재기동 없이 조회 경계가 바뀐다(xlog 30 → 3일: 5일 전 범위가 경계 밖), 모든 계열의 원본·롤업 보존이 유효값, 읽을 수 없는 저장값은 마지막 값 유지(`RetentionQueryBoundaryIT`·`QuerySourcesTest`) | N-08 |

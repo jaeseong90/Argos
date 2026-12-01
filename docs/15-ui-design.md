@@ -36,7 +36,7 @@ UI 설계 원칙(01 문서 5.2 원칙 7 "사용성"의 구체화)
 | 라우팅 | React Router(data router, `createBrowserRouter`) | | 로더로 URL 스키마 검증·초기 데이터 프리페치 |
 | 서버 상태 | TanStack Query | | 캐시 키 = URL 상태. 실시간 토픽은 `setQueryData`로 병합 |
 | 클라이언트 상태 | Zustand(일시 상태 전용: WS 연결 상태, 사이드바 접힘, 토스트) | | URL에 있는 것은 Zustand에 두지 않는다 |
-| 컴포넌트 | Ant Design 5 (`ConfigProvider` + `csp={{ nonce }}`) | | 폼·모달·메뉴·관리 화면. 데이터 표는 자체 `DataTable`(TanStack Table) |
+| 컴포넌트 | Ant Design 6 (`ConfigProvider` + `csp={{ nonce }}`) | 6.7.0(React 19 공식 지원 최신 메이저, MIT, C-169 (2)·C-193 (1)) | 폼·모달·메뉴·관리 화면. 데이터 표는 자체 `DataTable`(TanStack Table) |
 | 표 | TanStack Table + TanStack Virtual | | 정렬·열 필터·열 선택·값 클릭 필터·가상 스크롤을 한 컴포넌트로 |
 | 시계열 차트 | uPlot | | 10만 점 시계열, 커서 동기화(`sync` 키), 플러그인으로 마커·음영·기준선 |
 | 산점도 | 자체 Canvas 2D(`xlog/`) | | 10만 점 16ms, 드래그 선택·히트 테스트·실시간 스크롤은 범용 차트로 불가 |
@@ -44,9 +44,9 @@ UI 설계 원칙(01 문서 5.2 원칙 7 "사용성"의 구체화)
 | 스키마 검증 | zod | | URL 상태 복원·WS 프레임·API 응답(생성 클라이언트 보조) |
 | API 클라이언트 | OpenAPI 생성(`openapi-typescript` + `openapi-fetch`) | | `fetch` 직접 호출 금지(03 문서 3.3) |
 | i18n | i18next + react-i18next, `Intl` 포맷 | | en 원본, ko 번역 |
-| 테스트 | Vitest + Testing Library, Playwright | | 03 문서 3.3 |
+| 테스트 | Vitest + Testing Library, Playwright, axe-core(E2E 접근성 검사) | axe-core는 MPL-2.0 개발 전용(배포물 제외, `docs/licenses/dev-only.md` `npm:` 행, C-169 (3)) | 03 문서 3.3 |
 | 린트 | ESLint(`react/no-danger` error, `i18next/no-literal-string`, 자체 규칙), Prettier | | |
-| 폰트·아이콘 | 번들 포함(가변 폰트 1종 + 아이콘 세트), 외부 로드 0 | | O-P03 |
+| 폰트·아이콘 | 폰트는 번들하지 않고 `system-ui` 스택(OFL-1.1은 허용 목록 밖, C-169 (1)), 아이콘 세트는 번들. 외부 로드 0 | | O-P03. 시각 회귀의 결정성은 다이제스트 고정 Linux Playwright 이미지(`e2e:docker`)로 얻는다 |
 
 ### 2.2 폴더 구조
 
@@ -74,11 +74,12 @@ ui/
     charts/                       TimeSeriesChart(uPlot 래퍼), 플러그인(markers, gapShading, baseline, clickMenu, cursorSync)
     xlog/                         XLogCanvas, XLogBuffer(TypedArray), renderer, hitIndex, selectionSummary
     realtime/                     WsManager, topics, 병합 리듀서, 연결 상태 스토어
-    api/                          생성 클라이언트(generated/), 래퍼(csrf·401·에러 정규화), 쿼리 키 팩토리, zod 응답 보조
+    api/                          생성 타입(generated/schema.ts만), 손코드 래퍼(openapi-fetch + csrf·401·에러 정규화), 쿼리 키 팩토리, zod 응답 보조, exportCsv.ts
     state/                        urlState(스키마·파서·직렬화·훅), timeRange, uiStore(Zustand)
     i18n/                         설정, locales/en/*.json(원본), locales/ko/*.json, 용어표 적용 가이드
     styles/                       tokens.css(디자인 토큰), antd-theme.ts(토큰 매핑), global.css
-    utils/                        format(숫자·시간·바이트·기간), ids(tx_id → ts 복원), csv(요청만), shortcuts
+    utils/                        format(숫자·시간·바이트·기간), ids(tx_id → ts 복원), shortcuts
+                                  (CSV 요청은 api/exportCsv.ts, 서버 내보내기만, C-193 (1))
   e2e/                            Playwright: fixtures(데모 시드), specs/<screen>.spec.ts, hooks(xss·csp·console), screenshots/
   public/                         없음(모든 자산은 번들). favicon은 inline data
 ```
@@ -96,7 +97,8 @@ ui/
 | `/` → `/overview` | 전체 현황(F-U17) | 조회자+ | 로그인 후 기본 화면 |
 | `/apps/:appId/dashboard` | 앱 대시보드(F-U01, F-U20) | 조회자+ | |
 | `/apps/:appId/xlog` | XLog + 목록(F-U02) | 조회자+ | `sel=` 선택 영역 |
-| `/apps/:appId/transactions/:txId` | 트랜잭션 상세(F-U02) | 조회자+ | `?ts=` 힌트 선택, `tab=` |
+| `/apps/:appId/transactions/:txId` | 트랜잭션 상세(F-U02) | 조회자+ | `?ts=` 힌트 선택, `tab=`. 앱 범위 경로가 정본(C-166) |
+| `/tx/:txId` | 트랜잭션 딥링크 별칭 | 조회자+ | 트랜잭션의 앱을 조회해 `/apps/:appId/transactions/:txId`로 바꾼다(`ts`·`tab`·`compare`와 전역 키 유지, C-166) |
 | `/traces/:traceId` | 트레이스 뷰(F-U03) | 조회자+ | `?ts=` 힌트(없으면 최근 24h) |
 | `/apps/:appId/active` | 액티브 트랜잭션(F-U04) | 조회자+ | 항상 실시간 |
 | `/apps/:appId/stats/services`, `/services/:serviceId` | 서비스 통계·상세(F-U05) | 조회자+ | |
@@ -129,7 +131,7 @@ ui/
 
 | 요소 | 동작 |
 |---|---|
-| 앱 선택 | 앱 라우트에서만 활성. 선택 시 같은 화면·같은 시간 범위로 `appId` 교체. 환경별 그룹 표시 |
+| 앱 선택 | 앱 라우트에서만 활성(슬라이스 동안의 전역 라우트 활성 예외는 WO-31의 `/overview`로 끝남, C-189 (2)). 선택 시 같은 화면·같은 시간 범위로 `appId` 교체. 환경별 그룹 표시 |
 | 환경 선택 | 전체 현황·전 앱 알림에서는 필터(`?env=`), 앱 라우트에서는 앱의 env를 표시(변경 = 같은 이름의 다른 env 앱으로 이동) |
 | 시간 범위 선택기 | 5장. 프리셋·절대·이전·다음·확대·축소·지금 |
 | 실시간 토글 | `live=1`. 과거 범위를 드래그하면 자동 해제되고 "실시간 재개" 버튼이 선택기 옆에 나타난다 |
@@ -144,7 +146,7 @@ ui/
 
 ### 3.4 상황판 모드 (F-U21)
 
-`?kiosk=1`: 상단 바·메뉴 숨김, 우측 상단에 "실시간 · 마지막 갱신 N초 전" 배지와 환경·앱 이름만. 전체 현황·대시보드·액티브에서 지원. 자동 갱신은 실시간 토픽 + 5초 폴링 보충. 세션 만료는 서버 정책(SEC-42)을 따르며 UI는 만료 10분 전 배지로 경고하고 만료 시 로그인 화면이 아니라 "세션 만료, 재로그인 필요" 전체 화면 안내(상황판 TV에 로그인 폼이 뜨지 않게)로 바꾼다.
+`?kiosk=1`: 상단 바·메뉴 숨김, 우측 상단에 "실시간 · 마지막 갱신 N초 전" 배지와 환경·앱 이름만. 전체 현황·대시보드·액티브에서만 지원한다. 다른 화면에서는 키를 무시하고(일반 셸 유지) URL에는 남겨 두어, 지원 화면으로 돌아가면 상황판 모드가 복원된다(C-189 (3)). 자동 갱신은 실시간 토픽 + 5초 폴링 보충. 세션 만료는 서버 정책(SEC-42)을 따르며 UI는 만료 10분 전 배지로 경고하고 만료 시 로그인 화면이 아니라 "세션 만료, 재로그인 필요" 전체 화면 안내(상황판 TV에 로그인 폼이 뜨지 않게)로 바꾼다.
 
 ### 3.5 데모 모드 배너
 
@@ -162,6 +164,18 @@ ui/
 | 사용자 선호 | 언어, 열 선택·너비, 접힘 | `localStorage`(try/catch, 실패 시 기본값). 공유되지 않는다 |
 
 ### 4.2 URL 쿼리 스키마 (zod)
+
+쿼리 문법의 정본은 14 §6 DSN-14-17이다(C-166). UI가 쓰는 형식은 다음뿐이다.
+
+| 키 | 형식 |
+|---|---|
+| 시간 범위 | `from=now-15m`(지금까지의 상대 범위, `to` 생략), `from=now/d`(오늘), `from=now-1d/d&to=now/d`(어제), `from=<ISO-8601 UTC>&to=<ISO>`(절대) |
+| `kind` | `HTTP`·`BATCH`·`MESSAGE`·`ALL`(대문자로 쓰고 읽을 때는 대소문자 무시, 기본 `HTTP`는 생략) |
+| 필터 | `f.<field>=값`(같음, 같은 필드 여러 값은 그중 하나), `f.<field>=!값`(제외), `f.<field>.<op>=값`(`op`는 `gt`·`gte`·`lt`·`lte`·`contains`, 열 범위·텍스트 필터, C-189 (1)). `!`·`\`로 시작하는 같음 값은 앞에 `\`를 붙인다 |
+| `sel` | `ms:<min>-<max>,ts:<from>-<to>`(XLog 선택, 경과 ms와 epoch ms) |
+| 그 밖 | `live=1`, `kiosk=1`, `env`, `tab` 등 14 §6 |
+
+아래 zod 스케치의 옛 형식(`range=<preset>`, epoch ms `from`·`to`, `f=<field>:<op>:<value>`, `sel=<t1>,<t2>,<y1>,<y2>`, 소문자 `kind`)은 읽을 때만 받아 위 형식으로 정규화하고, 쓰지 않는다.
 
 ```ts
 // state/urlState.ts
@@ -199,8 +213,8 @@ export const AlertsQ = CommonQ.extend({ state: z.enum(['firing','acked','resolve
 
 규칙
 
-- 라우트 로더가 쿼리를 파싱한다. 검증 실패 항목은 **기본값으로 복원**하고 상단에 1회 안내("링크의 일부 조건을 적용하지 못해 기본값으로 열었습니다")를 띄운다(SEC-64). 전체 URL 길이 상한 8KB.
-- 필터 인코딩 `f=service:eq:GET%20%2Fapi%2Forders%2F%7Bid%7D`. 값은 `encodeURIComponent`. 복원 시 zod `Filter`로 재검증.
+- 라우트 로더가 쿼리를 파싱한다. 검증 실패 항목은 **기본값으로 복원**하고 상단에 1회 안내("링크의 일부 조건을 적용하지 못해 기본값으로 열었습니다")를 띄운다(SEC-64). 읽는 쿼리 상한 8KB(넘으면 전체 무시), 쓰는 URL 상한 2KB(14 §6·§7.2).
+- 필터 인코딩 `f.service=GET%20%2Fapi%2Forders%2F%7Bid%7D`. 값은 `encodeURIComponent`. 복원 시 zod `Filter`로 재검증(값 1,024 UTF-8 바이트, 최대 20개).
 - 상태 변경은 `useUrlState()` 훅의 `set(partial, { replace })`로만 한다. 시간 범위·live 변경은 `replace: true`(히스토리 오염 방지), 화면·필터·선택 변경은 push.
 - URL → 쿼리 키: `['xlog', appId, from, to, kind, filters, sel]`처럼 정규화된 값으로 만든다. 상대 범위는 로더에서 절대값으로 해석하되 캐시 키에는 "해석 시각을 10초 단위로 내림한 절대값"을 써서 폴링 재사용을 가능하게 한다.
 
@@ -336,7 +350,7 @@ export class XLogBuffer {
 }
 ```
 
-서버 응답은 바이너리(`application/x-argos-xlog`, 14 문서에 요구) 또는 열 지향 JSON `{ts:number[], elapsed:number[], ...}`로 받아 TypedArray에 바로 복사한다. 행 단위 객체 배열은 쓰지 않는다(GC 비용).
+서버 응답은 열 지향 JSON + gzip(`GET /apps/{appId}/xlog`의 `data: {tx_id[], ts[], elapsed_ms[], status[], instance_id[], service_id[], kind[]}` + 로컬 사전, 14 §4.5·DSN-14-08)이고 WS `xlog` push도 같은 열이다. 이것을 TypedArray에 바로 복사한다(`features/xlog/data/columns.ts`, 64비트 키는 10진 문자열에서 상·하위 32비트로 파싱). 행 단위 객체 배열은 쓰지 않는다(GC 비용). 바이너리(`application/x-argos-xlog`)는 1.x 예약이고 구현하지 않았다.
 
 ### 7.2 렌더러 (`xlog/renderer.ts`)
 
@@ -359,7 +373,7 @@ export class XLogBuffer {
 
 ### 7.4 선택 영역 요약 (`xlog/selectionSummary.ts`)
 
-클라이언트 계산(모든 점이 메모리에 있음): 선택 점 수, 서비스별 상위 10(건수·평균·최대·에러 수), 인스턴스별 분포, HTTP 상태별 분포, 에러 클래스별 분포(에러 클래스 id가 점에 포함될 때만; 없으면 "목록에서 확인"). 서비스·인스턴스 이름은 로컬 사전(응답에 포함)으로 해석. 샘플링된 응답이면 요약 상단에 "표시된 점 기준" 표기. 요약 행 클릭 → 목록 필터(`f=service:eq:…`).
+클라이언트 계산(모든 점이 메모리에 있음): 선택 점 수, 서비스별 상위 10(건수·평균·최대·에러 수), 인스턴스별 분포, 상태(정상·지연·에러) 분포. 점 데이터는 `GET /apps/{appId}/xlog`의 열(ts·elapsed_ms·status·kind·service_id·instance_id·tx_id·로컬 사전)만 쓰고 점에 에러 클래스·HTTP 상태 열은 없다. HTTP 상태별·에러 클래스별 분포는 `POST /apps/{appId}/xlog/summary`의 `by_status`·`by_error_class`(서버 계산, 화면에 "서버 집계"로 표기)로 보인다(C-202 (1)). 서비스·인스턴스 이름은 로컬 사전(응답에 포함)으로 해석. 샘플링된 응답이면 클라이언트 계산 부분에 "표시된 점 기준"을 표기하고 서버의 영역 건수를 함께 보인다. 요약 행 클릭은 화면 공통 `f=` 필터를 토글한다(산점도와 목록이 함께 필터되고 선택 영역 `sel`은 유지, C-202 (2)).
 
 트랜잭션 목록은 `sel`을 서버 검색 API(`transactions/search`, 영역 + 필터, ≤ 1,000행, 응답시간 내림차순)로 조회한다. 선택 점이 1,000개 넘으면 "상위 1,000건" 표기.
 
@@ -466,7 +480,7 @@ timeline(기본) · tree · sql(대기/실행 합계 분리, 풀 이름, 정규�
 
 ### 9.4 트랜잭션 상세 `/apps/:appId/transactions/:txId` (05 §2.2)
 
-8장 설계. 데이터: 트랜잭션 상세 API(헤더·step·사전 해석·stack 프레임 해석·같은 서비스 p50/p95·백분위 위치·호출자·`profileStatus: 'captured'|'sampled_out'|'lost'`), 정상 요청 1건 API(같은 서비스·기간·정상 중 중앙값 근처). 체크표: 05 §2.2 11개 항목 → SummaryBar(필드 17개), PercentilePosition, CompareButton, Timeline(selfTime·stackIcon), TreeTab(collapse), SqlTab(대기/실행 분리·풀 이름·링크), ExtTab(failKind 배지·링크), ErrorTab(그룹 링크), StackView, ProfileStatusBanner(D-07), CallerLink, LogLink(F-U18), ExportJson, CopyLink.
+8장 설계. 데이터: 트랜잭션 상세 API(헤더·step·사전 해석·stack 프레임 해석·같은 서비스 p50/p95·백분위 위치·호출자·`profileStatus: 'captured'|'sampled_out'|'lost'`), 정상 요청 1건 API(같은 서비스·기간·정상 중 중앙값 근처). 체크표: 05 §2.2 11개 항목 → SummaryBar(05 §2.2 상단 요약 열거 항목 전부, 개수가 아니라 그 열거로 판정, C-207 (4)), PercentilePosition, CompareButton, Timeline(selfTime·stackIcon), TreeTab(collapse), SqlTab(대기/실행 분리·풀 이름·링크), ExtTab(failKind 배지·링크), ErrorTab(그룹 링크), StackView, ProfileStatusBanner(D-07), CallerLink, LogLink(F-U18), ExportJson, CopyLink.
 
 ### 9.5 트레이스 뷰 `/traces/:traceId` (05 §2.8)
 
@@ -546,15 +560,16 @@ class WsManager {
   // 내부: 토픽+params 키로 참조 카운트. 첫 구독 시 sub 프레임, 마지막 해제 시 unsub 프레임
   // 재접속: 1s → 2 → 4 … 30s 상한, 지터 ±20%. 복구 시 활성 구독 전부 재전송 + 각 토픽 onResync(lastTs) 호출(REST 보충)
   // visibilitychange: hidden 30초 후 전체 unsub(연결 유지), visible 시 재구독 + 보충
-  // close 4401(세션 만료·폐기): 재접속하지 않고 authStore.expire() → 로그인 복귀(상황판은 안내 화면)
+  // close 4401 또는 서버 → 클라이언트 reauth 프레임(세션 만료·폐기, C-167 (2)): 재접속하지 않고 authStore.expire()
+  //   → 현재 URL을 보존한 채 /login 복귀(상황판은 안내 화면)
   // ping/pong 30초, 10초 내 pong 없으면 끊고 재접속
 }
-type Topic = 'xlog' | 'counter' | 'active' | 'overview' | 'alerts' | 'config_apply';
+type Topic = 'xlog' | 'counter' | 'active' | 'alert' | 'overview' | 'admin';   // 14 §5.3
 ```
 
-연결 상태 스토어: `{ status: 'connecting'|'open'|'closed', lastMessageAt }`. 실시간 화면은 `lastMessageAt`가 10초 넘으면 "갱신 중단 N초" 배지, 30초 넘으면 폴링 보충 시작. 프레임 포맷(JSON, `{t:'data', topic, params, ts, items:[...]}` 등)은 12 문서가 확정하며 UI는 zod로 검증한다(검증 실패 프레임은 버리고 카운트).
+연결 상태 스토어: `{ status: 'connecting'|'open'|'closed', lastMessageAt }`. 실시간 화면은 `lastMessageAt`가 10초 넘으면 "갱신 중단 N초" 배지, 30초 넘으면 폴링 보충 시작. 프레임·토픽·종료 코드의 정본은 14 §5다(`subscribe`·`unsubscribe`·`ping` / `ack`·`push`·`error`·`pong`·`notice`·`reauth`, C-167 (1)). UI는 서버 프레임을 zod로 검증한다(검증 실패 프레임은 버리고 카운트).
 
-토픽 병합 규칙: `xlog` → XLogBuffer append(중복 tx_id 제거). `counter` → 대시보드 쿼리 캐시에 최신 버킷 append(분 경계 재조회는 D-03의 "최근 5분 재조회" 규칙으로 60초마다). `active` → 스냅샷 교체. `overview` → 앱 요약 병합. `alerts` → 발생 중 목록·배지. `config_apply` → 설정 적용 결과 표 갱신.
+토픽 병합 규칙: `xlog` → XLogBuffer append(중복 tx_id 제거). `counter` → 대시보드 쿼리 캐시에 최신 버킷 append(분 경계 재조회는 D-03의 "최근 5분 재조회" 규칙으로 60초마다). `active` → 스냅샷 교체. `overview` → 앱 요약 병합. `alert` → 발생 중 목록·배지. `admin` → 설정 적용 결과 표 갱신(admin 전용 토픽).
 
 ## 11. 인증·보안 구현
 
@@ -568,7 +583,7 @@ type Topic = 'xlog' | 'counter' | 'active' | 'overview' | 'alerts' | 'config_app
 | XSS | SafeText/SafeLink만으로 수집 데이터 렌더. ESLint `react/no-danger: error`, `no-restricted-syntax`로 `innerHTML`·`eval`·`new Function`·`document.write` 금지. 예외는 파일 allowlist(`eslint-allow.json`) + 사유 주석 |
 | XSS 시드 E2E | 데모 시드(18 문서)에 심은 페이로드가 모든 화면에서 텍스트로 보이는지: Playwright 전역 훅이 각 페이지 로드 후 `window.__xss === undefined`와 `dialog` 이벤트 0을 단언 |
 | CSP | 서버가 `index.html`에 요청별 nonce를 주입(`<script nonce>`·`<meta property="csp-nonce">`). AntD `ConfigProvider csp={{ nonce }}`로 CSS-in-JS 스타일 태그에 nonce 부여 → `style-src 'self' 'nonce-…'` 가능 목표. uPlot CSS는 번들 CSS 파일. `securitypolicyviolation` 이벤트를 전역에서 잡아 서버 report 엔드포인트와 콘솔에 기록(E2E는 0건 단언) |
-| 외부 리소스 | 폰트·아이콘·스크립트 전부 번들. 빌드 후 `index.html`·CSS·JS에 `http(s)://` 참조가 없음을 19 문서 CI가 검사 |
+| 외부 리소스 | 아이콘·스크립트 전부 번들. 폰트는 번들하지 않고 `system-ui` 스택(C-169 (1)). 빌드 후 `index.html`·CSS·JS에 `http(s)://` 참조가 없음을 19 문서 CI가 검사 |
 | 딥링크 검증 | 4.2 zod 스키마, 길이 상한, 실패 시 기본값 + 안내 |
 | CSV | 서버 내보내기 API만 사용(감사·수식 방지는 서버). UI는 다운로드 링크 처리 |
 | 민감 표시 | 바인드 파라미터 `full`은 `pii.view` 권한 + 열람 시 서버가 감사 기록. UI는 "열람 기록됨" 안내 배지 |
@@ -592,13 +607,14 @@ type Topic = 'xlog' | 'counter' | 'active' | 'overview' | 'alerts' | 'config_app
 /* styles/tokens.css (AntD theme token과 antd-theme.ts에서 동기화) */
 :root {
   --color-bg: #ffffff; --color-surface: #f7f8fa; --color-border: #e2e5ea; --color-text: #1f2328; --color-text-muted: #6b7280;
+  --color-border-strong: #878e99;   /* 컨트롤 경계: --color-bg·--color-surface 대비 3:1 이상(WCAG 1.4.11, C-192 (2)) */
   --color-primary: #2f6feb;
   --status-up: #1a7f37; --status-stale: #b58900; --status-down: #c62828; --status-warn: #e65100;
   --point-normal: #3b82f6; --point-slow: #f59e0b; --point-error: #dc2626;
   --sev-warn: #d97706; --sev-critical: #b91c1c;
   --step-sql: #2563eb; --step-dbc: #0ea5e9; --step-http: #7c3aed; --step-method: #64748b; --step-async: #0d9488; --step-error: #dc2626;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
-  --font-sans: 'ArgosSans', system-ui, sans-serif; --font-mono: 'ArgosMono', ui-monospace, monospace;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', …, sans-serif; --font-mono: ui-monospace, …, monospace;   /* 폰트 번들 없음(C-169 (1)) */
   --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 15px; --fs-xl: 20px;
   --radius: 6px; --row-h: 28px; --row-h-dense: 20px;
 }
@@ -615,13 +631,15 @@ type Topic = 'xlog' | 'counter' | 'active' | 'overview' | 'alerts' | 'config_app
 
 | 항목 | 예산 | 수단 |
 |---|---|---|
-| 초기 로드(로그인 → 전체 현황 표시) | 2초(사내망, 캐시 없음) | 라우트 lazy, 셸+전체 현황 청크 ≤ 350KB gzip, 벤더(React·AntD 핵심) 분리, AntD 트리셰이킹, 폰트 subset |
+| 초기 로드(로그인 → 전체 현황 표시) | 2초(사내망, 캐시 없음) | 라우트 lazy, 셸+전체 현황 청크 ≤ 350KB gzip, 벤더(React·AntD 핵심) 분리, AntD 트리셰이킹, 폰트 번들 없음(C-169 (1)), 서버 응답 압축·정적 자산 캐시(아래) |
 | XLog 렌더 | 16ms/프레임, 10만 점 | 7장. Performance 측정 E2E(`performance.measure`) |
 | 대시보드 | 초기 1.5초, 차트 9개 동시 | 서버 버킷 ≤ 720점, 단일 API로 묶음 조회, uPlot |
 | 표 | 1,000행 스크롤 60fps | 가상화, 셀 메모 |
 | 실시간 | 메시지 처리 ≤ 2ms/묶음 | TypedArray append, 배치 setState(묶음당 1회) |
 | 메모리 | 탭 1시간 사용 후 힙 ≤ 300MB | 링 버퍼 상한, 쿼리 캐시 gcTime 5분, 화면 이탈 시 구독 해제 |
 | 번들 전체 | ≤ 2.5MB gzip | CI 번들 크기 검사(19 문서), `rollup-plugin-visualizer` 리포트 |
+
+정적 자산 전송(C-190): 서버가 UI 정적 자산을 압축해 보낸다(Spring Boot 응답 압축, MIME `text/html`·`text/css`·`text/javascript`·`application/javascript`·`image/svg+xml`, 2KB 이상). 조회 API JSON은 이 설정으로 압축하지 않는다(BREACH류 위험을 늘리지 않음, XLog 점 응답은 자체 gzip). 해시 파일명 `/assets/**`는 `Cache-Control: public, max-age=31536000, immutable`, nonce를 주입하는 `index.html`과 API는 `no-store`(SEC-45, 14 §3). 사전 압축 파일(.gz/.br)과 새 의존성은 쓰지 않는다. 번들 크기 보고에는 압축 전송 크기를 함께 적는다.
 
 ## 15. 테스트 전략
 
@@ -698,25 +716,25 @@ type Topic = 'xlog' | 'counter' | 'active' | 'overview' | 'alerts' | 'config_app
 
 | # | 항목 | 가정 | 확인 방법 |
 |---|---|---|---|
-| 1 | Ant Design 5 `ConfigProvider csp.nonce`가 사용하는 모든 컴포넌트의 스타일 주입에 nonce를 붙이는지(일부 Portal·Motion 스타일 포함) | 붙인다고 가정. 안 되면 `style-src 'unsafe-inline'` 타협 + 사유 문서화 | WO-30 골격에서 CSP 위반 리포트 0 확인 |
+| 1 | Ant Design 6(6.7.0, C-193 (1)) `ConfigProvider csp.nonce`가 사용하는 모든 컴포넌트의 스타일 주입에 nonce를 붙이는지(일부 Portal·Motion 스타일 포함) | 붙인다고 가정. 안 되면 `style-src 'unsafe-inline'` 타협 + 사유 문서화 | WO-30 골격에서 CSP 위반 리포트 0 확인 |
 | 2 | 색별 `rect` 누적 fill 방식이 10만 점에서 16ms 이내인지(저사양 노트북 기준) | 8ms 예상 | WO-04 PoC(P-5) 측정. 미달 시 `ImageData` 픽셀 플롯으로 전환 |
-| 3 | XLog 점 응답 포맷(바이너리 vs 열 지향 JSON) | 14 문서가 바이너리(`application/x-argos-xlog`)를 제공한다고 가정, JSON 폴백 | 14 문서 확정 |
+| 3 | XLog 점 응답 포맷(바이너리 vs 열 지향 JSON) | 종결(14 DSN-14-08): 1.0은 열 지향 JSON + gzip만 쓴다(REST·WS 같은 열, 7.1). 바이너리(`application/x-argos-xlog`)는 1.x 예약. WO-33 정식 화면 실측(공유 노트북, INVALID 참고)에서 비표본 약 10만 점 창 gzip 1,231KB·JSON 파싱 21~27ms(`docs/poc/xlog-ui.md`) | 14 §4.5 |
 | 4 | 트랜잭션 상세 응답에 사전(서비스·SQL·프레임)이 해석되어 오는지 | 해석되어 온다고 가정(UI 사전 조회 왕복 없음) | 14 문서 확정 |
-| 5 | 선택 영역 요약을 클라이언트에서 계산해도 되는지(에러 클래스 id가 점에 포함되는지) | 점에 `errorClassId`가 포함되지 않으면 요약에서 제외하고 목록에서 확인 | 14 문서 |
+| 5 | 선택 영역 요약을 클라이언트에서 계산해도 되는지(에러 클래스 id가 점에 포함되는지) | 종결(C-202 (1)): 점에 에러 클래스 열을 더하지 않는다(14 §4.5 개정 없음). HTTP 상태·에러 클래스 분포는 `POST /xlog/summary`의 서버 집계, 나머지는 클라이언트 계산(7.4) | 14 문서 |
 | 6 | TanStack Virtual과 AntD 레이아웃의 중첩 스크롤 간섭 | 화면 단위 스크롤 1개 규칙으로 회피 | WO-30 골격 |
 | 7 | 상황판 긴 세션의 만료 안내 UX와 서버 정책(SEC-42) 결합 | 서버가 세션 만료 시각을 `/auth/me`에 내려준다고 가정 | 16 문서 |
 | 8 | 브라우저 지원: Chrome·Edge 최신 2개(01 문서 8장), Firefox·Safari는 미검증 | `OffscreenCanvas` 미사용(호환), `ResizeObserver` 사용 | |
 | 9 | 애플리케이션 맵(F-U11, S) 렌더링 라이브러리 | 1.0 후반 WO에서 결정(ELK 레이아웃 + SVG 후보) | 이 문서 개정 |
-| 10 | 폰트: 한글 포함 subset 가변 폰트 번들 크기 | 한글 subset ≤ 1.2MB woff2 | 19 문서 번들 검사 |
+| 10 | 폰트: 한글 포함 subset 가변 폰트 번들 크기 | 종결(C-169 (1)): 폰트를 번들하지 않고 `system-ui` 스택을 쓴다 | - |
 
 ## 19. 다른 설계 문서에 요구하는 것
 
 | 대상 문서 | 요구 | 이유 |
 |---|---|---|
-| 14 API | 엔드포인트와 응답 필드: 전체 현황(앱별 요약·스파크라인·발생 알림·서버 상태), 대시보드 시계열(`series`에 p99 포함, `source`, `baseline` 옵션, `events`, `gaps`), 인스턴스 요약·비교 표, XLog 점(바이너리·열 지향, `shown/total`, 로컬 사전), 트랜잭션 검색(영역 `sel` + 필터 `f` + 정렬, ≤1,000), 트랜잭션 상세(사전·프레임 해석, `profileStatus`, 같은 서비스 p50/p95·백분위 위치, 호출자, `logUrl`), 정상 요청 1건, 트레이스(`missing` 표기), 액티브 스냅샷, 서비스·SQL·외부 호출·에러 통계(백분위, `compare=prev` 변화율, 버전 분리, 교차 뷰), 인스턴스 상세(메타·유효 설정·출처·모듈 상태·자가 진단), 명령 요청·결과·덤프 원문 다운로드, 알림 규칙·채널·이력·통계·ACK·음소거·미리보기, 템플릿 목록, 관리 CRUD·토큰 발급(원문 1회)·회전·폐기, 설정 변경(유효 설정·diff·적용·결과·되돌리기), 킬 스위치, 사용자·감사·개인정보 삭제·라이선스·버전, 검색(ID 판정), **CSV 내보내기 엔드포인트**(감사·수식 방지), `/auth/{login,logout,refresh,me}`·CSRF 쿠키, 설치 마법사(설정 토큰). 모든 목록 응답에 `limit·truncated`, 에러 본문 표준 |
+| 14 API | 엔드포인트와 응답 필드: 전체 현황(앱별 요약·스파크라인·발생 알림·서버 상태), 대시보드 시계열(`series`에 p99 포함, `source`, `baseline` 옵션, `events`, `gaps`), 인스턴스 요약·비교 표, XLog 점(열 지향 JSON, `shown/total`, 로컬 사전. 바이너리는 1.x 예약, DSN-14-08), 트랜잭션 검색(영역 `sel` + 필터 `f` + 정렬, ≤1,000), 트랜잭션 상세(사전·프레임 해석, `profileStatus`, 같은 서비스 p50/p95·백분위 위치, 호출자, `logUrl`), 정상 요청 1건, 트레이스(`missing` 표기), 액티브 스냅샷, 서비스·SQL·외부 호출·에러 통계(백분위, `compare=prev` 변화율, 버전 분리, 교차 뷰), 인스턴스 상세(메타·유효 설정·출처·모듈 상태·자가 진단), 명령 요청·결과·덤프 원문 다운로드, 알림 규칙·채널·이력·통계·ACK·음소거·미리보기, 템플릿 목록, 관리 CRUD·토큰 발급(원문 1회)·회전·폐기, 설정 변경(유효 설정·diff·적용·결과·되돌리기), 킬 스위치, 사용자·감사·개인정보 삭제·라이선스·버전, 검색(ID 판정), **CSV 내보내기 엔드포인트**(감사·수식 방지), `/auth/{login,logout,refresh,me}`·CSRF 쿠키, 설치 마법사(설정 토큰). 모든 목록 응답에 `limit·truncated`, 에러 본문 표준 |
 | 12 서버 | WebSocket 프레임 JSON 스키마(`sub/unsub/data/ping/pong/error`), 토픽 6종과 params, 100ms 묶음 규칙, 느린 구독자 드롭 표기, close 코드 4401, 연결당 구독 상한 20 |
 | 16 보안 | `index.html` nonce 주입 방식(서버 템플릿)과 CSP 헤더 값(`style-src` nonce 또는 unsafe-inline 결정), 쿠키 이름(`argos_at`·`argos_rt`·`argos_csrf`)·속성, `/auth/me`에 세션 만료 시각·권한 키 목록, 상황판 긴 세션 정책 |
 | 13 저장소 / 12 | 스택 프레임 사전·서비스·SQL 원문 해석을 API 응답 시점에 서버가 수행(UI 왕복 없음) |
 | 18 테스트 | 데모 시드에 XSS 페이로드 심기(서비스 경로·SQL 리터럴·예외 메시지·헤더·user_id·스레드 이름), E2E 공통 fixture(로그인·시드·전역 훅), 시각 회귀 기준 이미지 관리, 성능 측정 스크립트 |
-| 19 빌드 | pnpm workspace `ui`, Vite 빌드, OpenAPI 클라이언트 생성 태스크와 diff 검사, ESLint 자체 규칙 패키지, 번들 크기 CI 검사(≤ 2.5MB gzip, 셸 청크 ≤ 350KB), 외부 URL 참조 0 검사, en·ko 키 diff 검사, 폰트 subset 빌드 |
+| 19 빌드 | pnpm workspace `ui`, Vite 빌드, OpenAPI 클라이언트 생성 태스크와 diff 검사, ESLint 자체 규칙 패키지, 번들 크기 CI 검사(≤ 2.5MB gzip, 셸 청크 ≤ 350KB), 외부 URL 참조 0 검사, en·ko 키 diff 검사(폰트는 번들하지 않으므로 폰트 subset 빌드 없음, C-169 (1)) |
 | 01 기획(PM) | F-U16에 "CSV는 서버 내보내기"를 명시(현재 "표 CSV"로만 적힘). F-U14 전역 검색 결과 화면 라우트 `/search` 추가 명시. 5.6 S-12에 "user_id 해시 모드면 입력값을 해시해 검색"은 서버 책임임을 명확히 |

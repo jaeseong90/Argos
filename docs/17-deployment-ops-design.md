@@ -69,135 +69,179 @@
 
 | 파일 | 내용 |
 |---|---|
-| `compose.yaml` | 기본 서비스 3개(server, clickhouse, postgres). 데모 서비스는 넣지 않는다 |
+| `compose.yaml` | 기본 서비스 3개(server, clickhouse, postgres). 데모 서비스는 넣지 않는다. 서버 이미지는 `ARGOS_SERVER_IMAGE`(기본은 로컬 `jibDockerBuild` 태그, 릴리스 다이제스트 고정은 WO-44), ClickHouse·PostgreSQL 참조는 `deploy/clickhouse/image.properties`·`deploy/postgres/image.properties`의 사본(ADR-0010 C-171 (1)) |
 | `compose.demo.yaml` | 데모 오버레이(§3.9): 서버 데모 모드·부트스트랩 앱 파일, 프로필 `demo`의 demo-db·sample-app-a·sample-app-b·load-generator. `argos-env-init.sh --demo`가 `.env`에 `COMPOSE_FILE`(이 파일 포함)·`COMPOSE_PROFILES=demo`를 써서 일반 `docker compose` 명령이 데모를 쓴다. 운영 설치에는 넣지 않는다 |
-| `compose.proxy.yaml` | 선택 오버레이: Caddy 또는 nginx 리버스 프록시(443, 자동 인증서 또는 사용자 인증서) |
+| `compose.unattended.yaml` | 무인 설치 오버레이(`ARGOS_ADMIN_PASSWORD_FILE`·`ARGOS_IP_MODE` 필수). `.env`의 `ARGOS_UNATTENDED=true`일 때 `argos-compose.sh`가 더한다 |
+| `compose.mgmt.yaml` | 관리 포트 `127.0.0.1:8081` 게시 오버레이. `ARGOS_MGMT_EXPOSE=true`일 때만 더한다(§3.3, C-114) |
+| `compose.chbackup.yaml` | ClickHouse 백업 대상 디렉터리(`ARGOS_CH_BACKUP_DIR`, 다른 디스크) 마운트 오버레이(§10, WO-43) |
+| `compose.proxy.yaml` | 선택 오버레이: nginx 리버스 프록시(443, 사용자 인증서 `tls/proxy.*`, `ARGOS_PROXY=true`). 자동 인증서(ACME)는 인터넷이 필요해 이 버전에 없다 |
 | `.env.example` | 모든 변수 이름과 설명, **값은 비움** |
 | `argos-env-init.sh` | `.env`·`secrets/` 생성(§3.7) |
-| `argos-compose.sh` | `up`·`down`·`upgrade`·`backup`·`diag` 래퍼(권한·사전 검사 포함) |
+| `argos-compose.sh` | `up`·`down`·`status`·`logs`·`token create`(C-173·C-199)·`files`·`backup`·`restore`·`diag`·`upgrade` 래퍼(권한·사전 검사 포함, 오버레이는 `.env` 스위치로 고름). `backup`·`restore`·`diag`는 같은 디렉터리의 `backup.sh`·`restore.sh`·`diag-bundle.sh`를 부른다(WO-43). 미지 명령은 종료 코드 2 |
 | `config/server/application-compose.yaml` | 컨테이너 전용 서버 설정 오버레이(호스트명·경로) |
-| `config/clickhouse/config.d/argos.xml`, `users.d/argos.xml` | 13 문서가 정의한 서버·사용자 설정. 설치 스크립트가 RAM 값만 치환 |
-| `config/postgres/init/01-argos.sql` | 스키마 `argos`·사용자 생성(비밀번호는 환경변수에서) |
+| `../clickhouse/config.d/argos.xml`, `../clickhouse/users.d/argos.xml` | 13 문서가 정의한 서버·사용자 설정(`deploy/clickhouse/`, 복사하지 않고 **단일 파일**로 읽기 전용 마운트. 디렉터리째 마운트하면 이미지의 `docker_related_config.xml`이 가려져 127.0.0.1에만 리슨한다). RAM 값과 비밀번호 해시는 `from_env` 변수로 받는다: 메모리는 `.env`, 해시는 `secrets/clickhouse.env`(`env_file`, ADR-0010 C-171 (2)·C-195 (2)) |
+| `config/postgres/argos-entrypoint.sh`, `config/postgres/init/10-argos-roles.sh` | entrypoint 래퍼가 비밀번호 파일과 `deploy/postgres/roles.sql`을 컨테이너 안 tmpfs에 준비하고, 첫 초기화의 init 셸이 부트스트랩 슈퍼유저 `postgres`로 소유자 `argos`·`argos_app`·`argos_audit`·`argos_backup`을 만든다(C-11, ADR-0010 C-171 (3)·C-195 (1)) |
+| `config/clickhouse/backups.xml`, `config/proxy/nginx.conf` | 백업 디스크 선언(`compose.chbackup.yaml`), 프록시 설정(`compose.proxy.yaml`) |
 | `config/demo/argos-agent.yml`, `config/demo/bootstrap-apps.yaml` | 데모 에이전트 설정(토큰 파일 참조), 데모 앱 2개의 부트스트랩 파일(`argos.bootstrap.apps-file`) |
 | `smoke.sh` | 설치 후 검증: 포트 집합, `.env` 권한, health, 설정 토큰 접근 제어 |
+| `backup.sh`, `restore.sh`, `diag-bundle.sh`, `ops-report.sh`, `offline-bundle.sh` | 백업·복구(§10, WO-43), 진단 번들, 읽기 전용 일일 점검(WO-42), 인터넷 없는 호스트용 이미지 번들 |
+
+설치 가이드는 `docs/install/compose.md`(영어 원본)와 `docs/install/compose.ko.md`다(ADR-0010 C-171 (6)).
 
 ### 3.2 `compose.yaml` 스케치
+
+구현이 정본이다(ADR-0010 C-171·C-195). 아래는 줄인 스케치이고 전체는 `deploy/compose/compose.yaml`·`compose.demo.yaml`이다.
 
 ```yaml
 name: argos
 services:
   server:
-    image: ghcr.io/<org>/argos-server:${ARGOS_VERSION}@sha256:<digest>   # 릴리스마다 다이제스트 고정
+    image: ${ARGOS_SERVER_IMAGE:-argos-server:<버전>}   # 로컬 jibDockerBuild 태그. 릴리스는 다이제스트 고정(WO-44)
     restart: unless-stopped
     depends_on:
       postgres:    { condition: service_healthy }
       clickhouse:  { condition: service_healthy }
-    ports:
+    ports:                                     # 호스트 쪽 게시 주소(C-113). 서버는 컨테이너 안 모든 인터페이스에서 듣는다
       - "${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080"
       - "${ARGOS_GRPC_BIND:-0.0.0.0}:9100:9100"
-      # 8081(관리)은 노출하지 않는다. 스크랩은 ARGOS_MGMT_EXPOSE=true일 때만 127.0.0.1:8081
+      # 8081(관리)은 compose.mgmt.yaml(ARGOS_MGMT_EXPOSE=true)일 때만 127.0.0.1:8081로 게시(C-114)
     environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/conf/server/application-compose.yaml
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0       # 컨테이너 안. 베어러 토큰은 계속 필수
+      ARGOS_WEB_PUBLIC_URL: ${ARGOS_WEB_PUBLIC_URL:-}          # env-init --public-url(C-197 (1))
       ARGOS_PG_URL: jdbc:postgresql://postgres:5432/argos
-      ARGOS_PG_USER: argos
-      ARGOS_PG_PASSWORD_FILE: /run/secrets/pg_password
+      ARGOS_PG_USER: argos_app                 # 런타임. Flyway는 소유자 argos(C-11)
+      ARGOS_PG_PASSWORD_FILE: /run/secrets/pg_app_password
+      ARGOS_PG_OWNER_USER: argos
+      ARGOS_PG_OWNER_PASSWORD_FILE: /run/secrets/pg_owner_password
       ARGOS_CH_URL: http://clickhouse:8123
       ARGOS_CH_WRITER_PASSWORD_FILE: /run/secrets/ch_writer_password
       ARGOS_CH_READER_PASSWORD_FILE: /run/secrets/ch_reader_password
+      ARGOS_CH_MIGRATOR_PASSWORD_FILE: /run/secrets/ch_migrator_password
       ARGOS_MASTER_KEY_FILE: /run/secrets/master_key
-      ARGOS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password     # 무인 설치. 없으면 설정 토큰 마법사
-      ARGOS_TLS_CERT_FILE: /conf/tls/server.crt                   # 없으면 collector.allow-plaintext 검사
+      ARGOS_METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      ARGOS_METRICS_ALLOW_CIDRS: ${ARGOS_METRICS_ALLOW_CIDRS:-127.0.0.1/32,::1/128,172.16.0.0/12,192.168.0.0/16}
+      ARGOS_TLS_CERT_FILE: /conf/tls/server.crt # 없으면 기동 거부(평문은 데모 모드만)
       ARGOS_TLS_KEY_FILE: /conf/tls/server.key
-      ARGOS_DEMO_MODE: ${ARGOS_DEMO_MODE:-false}
-      JAVA_TOOL_OPTIONS: ${ARGOS_SERVER_JAVA_OPTS}
+      ARGOS_RETENTION_XLOG_DAYS: ${ARGOS_RETENTION_XLOG_DAYS:-30}   # 나머지 ARGOS_RETENTION_*도 같은 꼴
+      ARGOS_SECURITY_COOKIE_SECURE: ${ARGOS_SECURITY_COOKIE_SECURE:-true}
+      JAVA_TOOL_OPTIONS: ${ARGOS_SERVER_JAVA_OPTS:--Xms4096m -Xmx4096m}   # 힙만. 나머지 JVM 옵션은 이미지(§7.2)
+      # 무인 설치의 ARGOS_ADMIN_PASSWORD_FILE·ARGOS_IP_MODE는 compose.unattended.yaml
     volumes:
-      - argos-data:/data            # WAL, setup-token, 스풀
+      - argos-data:/data            # WAL, setup-token, JWT 키, 임시 파일(이미지에서 10001:10001 0700)
       - argos-logs:/logs
-      - ./config/server:/conf:ro
-      - ./tls:/conf/tls:ro
-    secrets: [pg_password, ch_writer_password, ch_reader_password, master_key, admin_password]
+      - ./config/server:/conf/server:ro
+      - ./tls/server.crt:/conf/tls/server.crt:ro   # 인증서·키 단일 파일만(CA 키는 들이지 않음, C-195 (3))
+      - ./tls/server.key:/conf/tls/server.key:ro
+    secrets: [pg_owner_password, pg_app_password, pg_audit_password, ch_writer_password, ch_reader_password, ch_migrator_password, master_key, metrics_token]
+    read_only: true                            # C-195 (3)
+    tmpfs: ["/tmp:size=16m,mode=0700,uid=10001,gid=10001"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/actuator/health"]
       interval: 10s
       timeout: 3s
       retries: 12
-      start_period: 60s
+      start_period: ${ARGOS_START_PERIOD:-60s}
     networks: [front, back]
-    mem_limit: ${ARGOS_SERVER_MEM:-5g}
+    mem_limit: ${ARGOS_SERVER_MEM:-5120m}      # env-init 산출(§7.3)
 
   clickhouse:
-    image: clickhouse/clickhouse-server:<pinned LTS>@sha256:<digest>
+    image: clickhouse/clickhouse-server:<pinned LTS>@sha256:<digest>   # deploy/clickhouse/image.properties 사본
     restart: unless-stopped
     ulimits: { nofile: { soft: 262144, hard: 262144 } }
     environment:
-      CLICKHOUSE_SKIP_USER_SETUP: "1"          # default 사용자 비활성, users.d에서 argos_writer/argos_reader만
+      CLICKHOUSE_SKIP_USER_SETUP: "1"          # default 사용자 없음, users.d의 argos_writer·argos_reader·argos_migrator만
+      ARGOS_CH_MAX_SERVER_MEMORY_USAGE: ${ARGOS_CH_MAX_SERVER_MEMORY_USAGE:-<바이트>}   # 0.9 × ARGOS_CH_MEM(C-198)
+      ARGOS_CH_WRITER_MAX_MEMORY_USAGE: ${ARGOS_CH_WRITER_MAX_MEMORY_USAGE:-<바이트>}
+      ARGOS_CH_READER_MAX_MEMORY_USAGE: ${ARGOS_CH_READER_MAX_MEMORY_USAGE:-<바이트>}
+    env_file:
+      - { path: ./secrets/clickhouse.env, required: false }   # ARGOS_CH_*_PASSWORD_SHA256(해시만, .env에는 없음, C-171 (2))
     volumes:
       - clickhouse-data:/var/lib/clickhouse
-      - ./config/clickhouse/config.d:/etc/clickhouse-server/config.d:ro
-      - ./config/clickhouse/users.d:/etc/clickhouse-server/users.d:ro
-      - ./secrets:/run/argos-secrets:ro         # users.d가 password_sha256_hex 파일 참조
+      - ../clickhouse/config.d/argos.xml:/etc/clickhouse-server/config.d/argos.xml:ro   # 단일 파일(C-195 (2))
+      - ../clickhouse/users.d/argos.xml:/etc/clickhouse-server/users.d/argos.xml:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8123/ping"]
       interval: 10s
       timeout: 3s
       retries: 12
+      start_period: 30s
     networks: [back]                           # 호스트 포트 없음
-    mem_limit: ${ARGOS_CH_MEM:-8g}
+    mem_limit: ${ARGOS_CH_MEM:-8152m}
 
   postgres:
-    image: postgres:<pinned 16.x>@sha256:<digest>
+    image: postgres:<pinned 16.x>@sha256:<digest>   # deploy/postgres/image.properties 사본
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/argos/config/argos-entrypoint.sh"]   # 비밀번호·roles.sql을 tmpfs에 준비 → docker-entrypoint.sh(C-195 (1))
+    command: ["postgres", "-c", "shared_buffers=${ARGOS_PG_SHARED_BUFFERS:-491MB}", "-c", "effective_cache_size=${ARGOS_PG_EFFECTIVE_CACHE_SIZE:-982MB}", "-c", "work_mem=16MB", "-c", "max_connections=100"]
     environment:
+      POSTGRES_USER: postgres                  # 부트스트랩 슈퍼유저. init 셸이 소유자 argos와 argos_app·argos_audit·argos_backup을 만든다
       POSTGRES_DB: argos
-      POSTGRES_USER: argos
-      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
-    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB", "-c", "max_connections=100"]
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./config/postgres/init:/docker-entrypoint-initdb.d:ro
-    secrets: [pg_password]
+      - ./config/postgres:/argos/config:ro      # argos-entrypoint.sh, init/10-argos-roles.sh
+      - ../postgres/roles.sql:/argos/roles.sql:ro
+    tmpfs: ["/run/argos-init:size=64k,mode=0700"]
+    secrets: [pg_superuser_password, pg_owner_password, pg_app_password, pg_audit_password, pg_backup_password]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U argos -d argos"]
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "argos"]
       interval: 10s
       timeout: 3s
       retries: 12
+      start_period: 30s
     networks: [back]                           # 호스트 포트 없음
-    mem_limit: ${ARGOS_PG_MEM:-1536m}
+    mem_limit: ${ARGOS_PG_MEM:-1473m}
 
-  # ---- demo 프로필: 실제로는 compose.yaml이 아니라 오버레이 compose.demo.yaml에 있다(§3.9) ----
+  # ---- demo 프로필: compose.yaml이 아니라 오버레이 compose.demo.yaml에 있다(§3.9) ----
+  demo-db:                                     # 데모 앱 전용 PostgreSQL(Argos PostgreSQL과 분리)
+    profiles: [demo]
+    image: postgres:<pinned 16.x>@sha256:<digest>
+    environment: { POSTGRES_USER: demo, POSTGRES_DB: demo, POSTGRES_PASSWORD_FILE: /run/secrets/demo_db_password }
+    secrets: [demo_db_password]
+    networks: [back]
+    mem_limit: 256m
   sample-app-a:
     profiles: [demo]
-    image: ghcr.io/<org>/argos-demo-app:${ARGOS_VERSION}@sha256:<digest>
+    image: ${ARGOS_DEMO_APP_IMAGE:-argos-demo-app:<버전>}
     environment:
+      ARGOS_CONFIG: /conf/demo/argos-agent.yml
       ARGOS_APP_NAME: order-api
       ARGOS_APP_ENV: demo
       ARGOS_SERVER_ADDRESS: server:9100
       ARGOS_SERVER_TLS: "false"                # 데모 전용. 서버는 ARGOS_DEMO_MODE에서만 allow-plaintext
-      ARGOS_TOKEN_FILE: /run/secrets/demo_agent_token
+      ARGOS_SERVER_TOKEN_FILE: /run/secrets/demo_order_api_token   # 10 §15 규칙의 이름(C-119 (5))
+      DEMO_ROLE: order
       PEER_URL: http://sample-app-b:8080       # 분산 호출(S-05)
-    depends_on: { server: { condition: service_healthy } }
-    secrets: [demo_agent_token]
+    depends_on: { server: { condition: service_healthy }, demo-db: { condition: service_healthy } }
+    secrets: [demo_order_api_token, demo_db_password]
     networks: [back]
-  sample-app-b:
-    profiles: [demo]
-    image: ghcr.io/<org>/argos-demo-app:${ARGOS_VERSION}@sha256:<digest>
-    environment: { ARGOS_APP_NAME: payment-api, ARGOS_APP_ENV: demo, ARGOS_SERVER_ADDRESS: server:9100, ARGOS_SERVER_TLS: "false", ARGOS_TOKEN_FILE: /run/secrets/demo_agent_token }
-    depends_on: { server: { condition: service_healthy } }
-    secrets: [demo_agent_token]
+    mem_limit: 512m
+  sample-app-b:                                # 같은 이미지, DEMO_ROLE=payment, ARGOS_APP_NAME=payment-api,
+    profiles: [demo]                           # ARGOS_SERVER_TOKEN_FILE=/run/secrets/demo_payment_api_token
+    image: ${ARGOS_DEMO_APP_IMAGE:-argos-demo-app:<버전>}
     networks: [back]
   load-generator:
     profiles: [demo]
-    image: ghcr.io/<org>/argos-demo-load:${ARGOS_VERSION}@sha256:<digest>
-    environment: { TARGET_URL: http://sample-app-a:8080, RATE: "50", MIX: "default" }   # 느림·에러·N+1·분산·배치 포함
-    depends_on: [sample-app-a, sample-app-b]
+    image: ${ARGOS_DEMO_LOAD_IMAGE:-argos-demo-load:<버전>}
+    environment: { TARGET_URL: http://sample-app-a:8080, RATE: "50", MIX: demo }   # 느림·에러·N+1·분산·배치 포함
+    depends_on: { sample-app-a: { condition: service_healthy }, sample-app-b: { condition: service_healthy } }
     networks: [back]
 
-secrets:
-  pg_password:          { file: ./secrets/pg_password }
-  ch_writer_password:   { file: ./secrets/ch_writer_password }
-  ch_reader_password:   { file: ./secrets/ch_reader_password }
-  master_key:           { file: ./secrets/master_key }
-  admin_password:       { file: ./secrets/admin_password }
-  demo_agent_token:     { file: ./secrets/demo_agent_token }
+secrets:                                       # 모두 ./secrets/<이름> 파일(0600)
+  pg_superuser_password: { file: ./secrets/pg_superuser_password }
+  pg_owner_password:     { file: ./secrets/pg_owner_password }
+  pg_app_password:       { file: ./secrets/pg_app_password }
+  pg_audit_password:     { file: ./secrets/pg_audit_password }
+  pg_backup_password:    { file: ./secrets/pg_backup_password }
+  ch_writer_password:    { file: ./secrets/ch_writer_password }
+  ch_reader_password:    { file: ./secrets/ch_reader_password }
+  ch_migrator_password:  { file: ./secrets/ch_migrator_password }
+  master_key:            { file: ./secrets/master_key }
+  metrics_token:         { file: ./secrets/metrics_token }
+  # admin_password는 compose.unattended.yaml, demo_*는 compose.demo.yaml
 
 volumes: { argos-data: {}, argos-logs: {}, clickhouse-data: {}, postgres-data: {} }
 networks:
@@ -215,11 +259,13 @@ networks:
 
 | 포트 | 서비스 | 노출 | 바인드 변수 | 비고 |
 |---|---|---|---|---|
-| 8080 | UI/API | 호스트 | `ARGOS_HTTP_BIND`(기본 0.0.0.0) | 리버스 프록시 뒤면 127.0.0.1 권장 |
+| 8080 | UI/API | 호스트 | `ARGOS_HTTP_BIND`(기본 0.0.0.0) | 리버스 프록시 뒤면 127.0.0.1 권장(`ARGOS_PROXY=true`면 필수) |
 | 9100 | gRPC(TLS) | 호스트 | `ARGOS_GRPC_BIND` | 에이전트 접속 |
-| 8081 | 관리(health·prometheus·info) | 비노출 | `ARGOS_MGMT_EXPOSE=true`면 127.0.0.1만 | Prometheus 사이드카 또는 호스트 스크랩 |
+| 8081 | 관리(health·prometheus·info) | 기본 비노출 | `ARGOS_MGMT_EXPOSE=true`면 `compose.mgmt.yaml`이 `127.0.0.1:8081`로만 게시 | 서버는 컨테이너 안 `0.0.0.0:8081`에서 듣는다(`MANAGEMENT_SERVER_ADDRESS`). 스크랩은 베어러 토큰(`secrets/metrics_token`) 필수이고 클라이언트는 `ARGOS_METRICS_ALLOW_CIDRS`(기본 루프백 + Docker 브리지 대역) 안이어야 한다. Prometheus 사이드카(`front`) 또는 호스트 스크랩(ADR-0010 C-114·C-115 (b)) |
 | 8123, 9000 | ClickHouse | 비노출 | - | `back` 내부만 |
 | 5432 | PostgreSQL | 비노출 | - | `back` 내부만 |
+
+`ARGOS_HTTP_BIND`·`ARGOS_GRPC_BIND`는 Compose의 **호스트 쪽 게시 주소**(`ports:` 보간)이고 서버는 읽지 않는다. 컨테이너 안 리슨 주소는 정식 키(`server.address`, `argos.collector.bind`, 기본 모든 인터페이스)다(ADR-0010 C-113). 비컨테이너 설치의 관리 포트는 127.0.0.1 그대로다.
 
 `smoke.sh`는 `docker compose ps --format json`과 `ss -ltn`으로 호스트 리슨 포트 집합이 `{8080, 9100}`(관리 노출 시 `+ 127.0.0.1:8081`)과 같음을 단언한다(SEC-75).
 
@@ -227,16 +273,16 @@ networks:
 
 | 볼륨 | 내용 | 백업 | 권한 |
 |---|---|---|---|
-| `argos-data` | `wal/`(≤10GiB), `setup-token`, `spool/`(1.x) | WAL은 백업 대상 아님(재접속 시 에이전트가 재전송) | 0700, uid 10001(argos) |
+| `argos-data` | `wal/`(≤10GiB), `setup-token`, JWT 서명 키, `tmp/`, `spool/`(1.x) | WAL은 백업 대상 아님(재접속 시 에이전트가 재전송) | 0700, uid 10001(argos) |
 | `argos-logs` | 서버 로그 JSON Lines, 로테이션 100MB×10 | 선택 | 0700 |
 | `clickhouse-data` | 데이터·메타 | 선택(§10) | 컨테이너 기본 |
 | `postgres-data` | 메타데이터 | **필수**(§10) | 컨테이너 기본 |
 | `./secrets/` | 비밀값 파일 | 운영자 보관(복구에 필요, 특히 `master_key`) | 디렉터리 0700, 파일 0600 |
-| `./tls/` | 서버 인증서·키·CA | 운영자 보관 | 0600 |
+| `./tls/` | 서버 인증서·키·CA. 컨테이너에는 `server.crt`·`server.key` 단일 파일만 `/conf/tls`로 들어간다(C-195 (3)) | 운영자 보관 | 0600 |
 
 ### 3.5 healthcheck·기동 순서
 
-`postgres`·`clickhouse` healthy → `server` 기동(마이그레이션 → 리스너) → `server` healthy(start_period 60초, 마이그레이션 긴 경우 `ARGOS_START_PERIOD`로 연장) → demo 앱 → load-generator. 서버 `/actuator/health`는 상세 숨김(`show-details: never`)이며 liveness/readiness 그룹을 분리한다(readiness는 PG·CH 연결·마이그레이션 완료).
+`postgres`·`clickhouse` healthy → `server` 기동(마이그레이션 → 리스너) → `server` healthy(start_period 60초, 마이그레이션 긴 경우 `ARGOS_START_PERIOD`로 연장) → demo 앱 → load-generator. 서버 `/actuator/health`는 상세 숨김(`show-details: never`)이며 liveness/readiness 그룹을 분리한다(readiness는 기동 순서(마이그레이션·WAL 복구) 완료, PG 런타임 풀 응답(`db`), ClickHouse reader `SELECT 1` 2초 안 응답(`clickhouse`), WAL → ClickHouse 적재 디스패처가 실패로 멈추지 않음(`ingest`, 12 §3.9, ADR-0010 C-159 (4)). liveness는 DB와 무관하다).
 
 ### 3.6 이미지 고정·multi-arch
 
@@ -248,23 +294,25 @@ networks:
 
 | 단계 | 동작 | 실패 시 |
 |---|---|---|
-| 1 | 사전 검사: Docker 24+, Compose v2, `openssl` 또는 `/dev/urandom`, 디스크 여유(권장 100GB, 최소 20GB), RAM | 종료 코드 2, 부족 항목 출력 |
-| 2 | RAM 측정 → `ARGOS_SERVER_MEM`·`ARGOS_CH_MEM`·`ARGOS_PG_MEM`·`ARGOS_SERVER_JAVA_OPTS` 산출(§7.3) | - |
-| 3 | `secrets/` 0700 생성. `pg_password`·`ch_writer_password`·`ch_reader_password`: 32바이트 CSPRNG base64url. `master_key`: 32바이트 hex(AES-256). `admin_password`: `--unattended`일 때만 24자 생성, 아니면 생성하지 않음(설정 토큰 마법사). `demo_agent_token`: `--demo`일 때 `argos_` + 32바이트 base64url | 기존 파일이 있으면 덮어쓰지 않음(`--force` 필요) |
-| 4 | ClickHouse `users.d/argos.xml`용 `password_sha256_hex` 파일 2개 생성(`secrets/ch_writer_sha256`, `ch_reader_sha256`) | - |
-| 5 | `.env` 생성(0600): 버전, 바인드, 메모리, 데모 플래그. 비밀값은 `.env`에 쓰지 않는다(파일 참조만) | - |
-| 6 | 금지 목록 검사: 생성·입력된 비밀번호가 `changeme`·`password`·`argos`·`admin`·`postgres`·`clickhouse`·8자 미만이면 거부(서버도 기동 시 같은 검사, SEC-74) | 종료 코드 3 |
-| 7 | 요약 출력: 다음 명령(`docker compose up -d`), 설정 토큰 확인 방법(`docker compose logs server | grep setup-token` 또는 `argos-data/setup-token`), 보관해야 할 파일(`secrets/`, `tls/`) | - |
+| 1 | 사전 검사: Docker Engine 24+(rootful. rootless Docker와 SELinux `:z` 재라벨은 0.x 미지원, ADR-0010 C-196 (2)), Compose v2.24+, `openssl` 또는 `/dev/urandom`, SHA-256 도구, 디스크 여유(권장 100GB, 최소 20GB), RAM. Linux Docker Engine에서는 root(sudo)로 실행한다(비밀값 파일을 uid 10001 0600으로 넘김) | 종료 코드 2, 부족 항목 출력 |
+| 2 | RAM 측정 → `ARGOS_SERVER_MEM`·`ARGOS_CH_MEM`·`ARGOS_PG_MEM`·`ARGOS_SERVER_JAVA_OPTS`(힙만)·ClickHouse 메모리 바이트·PostgreSQL `shared_buffers` 산출(§7.3) | 하한으로도 0.9 × RAM을 넘으면 종료 코드 2 |
+| 3 | `secrets/` 0700 생성, 파일마다 0600. `pg_superuser_password`·`pg_owner_password`·`pg_app_password`·`pg_audit_password`·`pg_backup_password`·`ch_writer_password`·`ch_reader_password`·`ch_migrator_password`·`metrics_token`: 32바이트 CSPRNG base64url. `master_key`: 32바이트 hex(AES-256). `admin_password`: `--unattended`일 때만 24자 생성, 아니면 생성하지 않음(설정 토큰 마법사). `--demo`일 때 `demo_order_api_token`·`demo_payment_api_token`(`argos_` + 32바이트 base64url)·`demo_db_password`(ADR-0010 C-195 (3)) | 기존 파일이 있으면 덮어쓰지 않음(`--force` 필요, 이 프로젝트의 Docker 볼륨이 있으면 `--force`도 거부) |
+| 4 | ClickHouse `users.d/argos.xml`의 `from_env`용 해시 파일 하나 `secrets/clickhouse.env`(0600, `ARGOS_CH_{WRITER,READER,MIGRATOR}_PASSWORD_SHA256`) 생성. 매번 다시 쓴다(ADR-0010 C-171 (2)·C-195 (2)) | - |
+| 5 | `.env` 생성(0600): 서버 이미지, 바인드, 공개 URL(`--public-url` → `ARGOS_WEB_PUBLIC_URL`, §6.4), 메모리, 오버레이 스위치(`ARGOS_UNATTENDED`·`ARGOS_MGMT_EXPOSE` 등), 데모 플래그. 비밀값은 `.env`에 쓰지 않는다(파일 참조만) | - |
+| 6 | 금지 목록 검사: 생성·입력된 비밀번호가 `changeme`·`password`·`argos`·`admin`·`postgres`·`clickhouse`·`123456`·`qwerty`·`default`(17과 서버 목록의 합집합, 대소문자·앞뒤 공백 무시)이거나 **12자 미만**이면 거부(서버 CredentialPolicy·`roles.sql`과 같은 길이, 서버도 기동 시 같은 검사, SEC-74, ADR-0010 C-196 (1)). 단계 3 전에 검사한다 | 종료 코드 3 |
+| 7 | 요약 출력: 다음 명령(`./argos-compose.sh up`), 설정 토큰 확인 방법(서버 데이터 디렉터리의 setup-token 파일, 설치 가이드), 보관해야 할 파일(`secrets/`, `tls/`). 평문 http 공개 URL의 호스트가 localhost·127.0.0.1이 아니면 Secure 쿠키 때문에 다른 컴퓨터에서 로그인이 안 된다는 경고와 선택지를 출력한다(ADR-0010 C-197 (2)) | - |
 
 ### 3.8 환경변수 목록
 
 | 변수 | 기본 | 설명 |
 |---|---|---|
-| `ARGOS_VERSION` | 릴리스 버전 | 이미지 태그(다이제스트와 함께) |
-| `ARGOS_HTTP_BIND`, `ARGOS_GRPC_BIND` | `0.0.0.0` | 호스트 바인드 주소 |
-| `ARGOS_MGMT_EXPOSE` | `false` | `true`면 `127.0.0.1:8081` 노출 |
+| `ARGOS_VERSION` | 릴리스 버전 | 설치 버전(서버 이미지 태그) |
+| `ARGOS_SERVER_IMAGE` | 로컬 `argos-server:<버전>` | 서버 이미지 참조(릴리스는 `태그@sha256`, C-171 (1)) |
+| `ARGOS_HTTP_BIND`, `ARGOS_GRPC_BIND` | `0.0.0.0` | Compose 호스트 쪽 게시 주소. 서버는 읽지 않는다(C-113) |
+| `ARGOS_MGMT_EXPOSE` | `false` | `true`면 `compose.mgmt.yaml`로 `127.0.0.1:8081` 게시(C-114) |
+| `ARGOS_WEB_PUBLIC_URL` | `http://<호스트명>:8080` | 브라우저 주소. 딥링크·쿠키·CSRF Origin 검사(env-init `--public-url`, C-197 (1)) |
 | `ARGOS_SERVER_MEM`, `ARGOS_CH_MEM`, `ARGOS_PG_MEM` | 산출 | 컨테이너 메모리 상한 |
-| `ARGOS_SERVER_JAVA_OPTS` | `-Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxDirectMemorySize=512m -XX:+ExitOnOutOfMemoryError` | JVM 옵션 |
+| `ARGOS_SERVER_JAVA_OPTS` | `-Xms4096m -Xmx4096m`(산출) | `JAVA_TOOL_OPTIONS`로 넘기는 힙. 나머지 JVM 옵션은 이미지에 있다(§7.2) |
 | `ARGOS_DEMO_MODE` | `false` | 데모 배너·평문 gRPC 기본값. `argos-env-init.sh --demo`만 `true`로 쓴다. 데모 앱 등록은 `ARGOS_BOOTSTRAP_APPS_FILE`(§3.9) |
 | `ARGOS_START_PERIOD` | `60s` | 서버 healthcheck 유예 |
 | `ARGOS_LOG_LEVEL` | `INFO` | 서버 로그 레벨 |
@@ -283,7 +331,7 @@ networks:
 
 ### 3.10 리버스 프록시(443) 가이드 개요
 
-`compose.proxy.yaml`은 Caddy(자동 인증서는 인터넷이 있을 때만) 또는 nginx 예시를 제공한다. 요구: TLS 종단, `X-Forwarded-Proto` 전달(쿠키 `Secure` 판단), WebSocket 업그레이드 통과(`/ws`), 요청 본문 상한 10MB, 타임아웃 65초 이상(WS keepalive), 보안 헤더는 서버가 붙이므로 프록시는 중복 추가하지 않는다. gRPC(9100)는 프록시를 거치지 않고 서버가 직접 TLS 종단한다(HTTP/2 프록시 설정 오류를 피한다).
+`compose.proxy.yaml`은 nginx 예시 하나를 제공한다(운영자 인증서, Caddy 자동 인증서는 인터넷 전제라 넣지 않음, §16 #7). 요구: TLS 종단, `X-Forwarded-Proto` 전달(쿠키 `Secure` 판단), WebSocket 업그레이드 통과(`/ws`), 요청 본문 상한 10MB, 타임아웃 65초 이상(WS keepalive), 보안 헤더는 서버가 붙이므로 프록시는 중복 추가하지 않는다. gRPC(9100)는 프록시를 거치지 않고 서버가 직접 TLS 종단한다(HTTP/2 프록시 설정 오류를 피한다).
 
 ## 4. tar + systemd 설치
 
@@ -401,27 +449,32 @@ Compose 설치는 같은 사양을 `deploy/compose/`의 `backup.sh`·`restore.sh
 
 ### 6.1 서버 설정 트리 (`application.yml` `argos.*`)
 
-키의 전체 목록·기본값·설명은 12 문서(서버)와 13 문서(저장소 설정)가 정의하고 설정 레퍼런스 문서로 생성된다. 여기서는 최상위 구조와 운영 관점 규칙만 정한다.
+키 체계의 기준은 **12 §10 설정 레퍼런스 트리**다(서버 `ArgosProperties`, ADR-0010 C-96). 12에 없던 키(PostgreSQL 소유자 계정, ClickHouse migrator 계정, 테이블 접두 등)도 같은 트리에 있다. 0.x에는 호환 약속이 없고 키 스냅샷(T-API-009, `:server:contractTest`의 `ConfigKeySnapshotTest`·`ConfigEnvAliasSnapshotTest`)으로 고정한다. 여기서는 최상위 구조와 운영 관점 규칙만 정한다.
 
-| 최상위 키 | 내용 | 환경변수 접두 |
+| 최상위 키 | 내용 | 환경변수 |
 |---|---|---|
-| `argos.server` | 바인드 주소·포트(http 8080, grpc 9100, management 8081), 외부 URL(딥링크·알림용), 표시 시간대 | `ARGOS_SERVER_*` |
-| `argos.tls` | gRPC·HTTP 인증서·키·CA 파일, 최소 버전, 암호군, 리로드 감시 | `ARGOS_TLS_*` |
-| `argos.collector` | 상한·쿼터(SEC-11~15), `allow-plaintext`, WAL 경로·상한, 배치 주기 | `ARGOS_COLLECTOR_*` |
-| `argos.storage.clickhouse` | URL, writer·reader 자격증명(파일 참조), DB 이름, 테이블 접두(A-7) | `ARGOS_CH_*` |
-| `argos.storage.postgres` | URL, 자격증명, 풀 | `ARGOS_PG_*` |
-| `argos.retention` | xlog·profile·raw-stat·metric·1m·1h 일수 | `ARGOS_RETENTION_*` |
-| `argos.security` | 마스터 키 파일, 세션 수명, 비밀번호 정책, 레이트 리밋, 관리 포트 인증(베어러 토큰 파일·IP 허용 목록), 설정 토큰 TTL | `ARGOS_SECURITY_*` |
-| `argos.alert` | 평가 주기, 채널 기본값(SMTP, 웹훅 allow-cidrs·allow-http), 템플릿 | `ARGOS_ALERT_*` |
-| `argos.agent` | 자동 등록 정책(환경별), 호환 범위, 명령 TTL·상한 | `ARGOS_AGENT_*` |
-| `argos.privacy` | IP 모드 기본(마법사가 저장), 마스킹 패턴 추가분, 삭제 API 활성 | `ARGOS_PRIVACY_*` |
-| `argos.ops` | 디스크 임계(80/90/95), 정리 스케줄, 정합 검사 시각, 인스턴스 보관 일수 | `ARGOS_OPS_*` |
-| `argos.ui` | 로그 링크 템플릿, 기본 언어, 상황판 계정 허용 목록 | `ARGOS_UI_*` |
-| `argos.demo` | 데모 모드 | `ARGOS_DEMO_*` |
+| `server.port`·`server.address`, `management.server.port` | HTTP 8080·리슨 주소(Spring 키), 관리 포트 8081(C-7) | Spring 규칙 |
+| `argos.server` | 표시 시간대(`timezone`, 기본 UTC, C-115 (a)) | `ARGOS_TZ_DISPLAY` |
+| `argos.collector` | gRPC 포트 9100·리슨 주소(`bind`)·TLS 인증서·키·리로드, `allow-plaintext`, 상한·쿼터(SEC-11~15)·세션·인증 실패 차단 | `ARGOS_TLS_CERT_FILE`·`ARGOS_TLS_KEY_FILE` 등 |
+| `argos.wal`, `argos.writer` | WAL 경로·상한, ClickHouse 기록기 배치·dead letter | Spring 규칙 |
+| `argos.clickhouse` | URL, DB 이름, writer·reader·migrator 자격증명(파일 참조), 테이블 접두(A-7) | `ARGOS_CH_*` |
+| `argos.postgres` | URL, 런타임(`argos_app`)·소유자(`owner`) 자격증명, 풀 | `ARGOS_PG_*` |
+| `argos.master-key-file`, `argos.jwt-key-file`, `argos.admin-*` | 마스터 키, JWT 서명 키, 무인 설치 관리자 | `ARGOS_MASTER_KEY_FILE`·`ARGOS_ADMIN_PASSWORD_FILE` 등 |
+| `argos.web`, `argos.auth`, `argos.security`, `argos.ratelimit` | 공개 URL·CSP, 세션 수명·비밀번호 정책·잠금, 마스터 키 권한 검사·쿠키 Secure·키오스크, 레이트 리밋 | `ARGOS_WEB_PUBLIC_URL`·`ARGOS_SECURITY_COOKIE_SECURE` 등 |
+| `argos.metrics` | 관리 포트 인증(베어러 토큰 파일·IP 허용 목록, bearer만, C-115 (c)) | `ARGOS_METRICS_TOKEN_FILE`·`ARGOS_METRICS_ALLOW_CIDRS` |
+| `argos.alert` | 평가 주기, 채널 기본값(SMTP, 웹훅 allow-cidrs·allow-http), 권장 규칙 | Spring 규칙 |
+| `argos.agent`, `argos.instance`, `argos.commands` | 자동 등록 정책(환경별), 인스턴스 보관, 명령 TTL·상한 | Spring 규칙 |
+| `argos.retention` | xlog·profile·stat·metric·1m·1h 일수 | `ARGOS_RETENTION_*` |
+| `argos.privacy` | IP 모드 기본(마법사가 저장), 삭제 API | `ARGOS_IP_MODE` |
+| `argos.ops` | 디스크 임계(80/90/95), 정리 스케줄, 정합 검사 시각 | Spring 규칙 |
+| `argos.audit` | 감사 싱크, 폴백 파일 | Spring 규칙 |
+| `argos.ui` | 로그 링크 템플릿, 기본 언어, 액티브 임계 | Spring 규칙 |
+| `argos.demo`, `argos.bootstrap` | 데모 모드, 부트스트랩 앱 파일 | `ARGOS_DEMO_MODE`·`ARGOS_BOOTSTRAP_APPS_FILE` |
+| `argos.testing` | 개발 빌드 전용 시험 키(릴리스 빌드 무시) | - |
 
 규칙
 
-- 환경변수 매핑은 Spring 관대한 바인딩(`argos.storage.clickhouse.url` ↔ `ARGOS_STORAGE_CLICKHOUSE_URL`)을 쓰되, Compose·문서에서는 §3.8의 **짧은 별칭**(`ARGOS_CH_URL` 등)을 쓴다. 별칭은 `application.yml`의 플레이스홀더로 매핑한다(둘 다 공개 계약).
+- 환경변수 매핑은 Spring 관대한 바인딩(`argos.clickhouse.url` ↔ `ARGOS_CLICKHOUSE_URL`)을 쓰되, Compose·문서에서는 §3.8의 **짧은 별칭**(`ARGOS_CH_URL` 등)을 쓴다. 별칭은 서버의 환경변수 별칭 표(`EnvironmentAliases`)가 정식 키로 매핑하고(둘 다 공개 계약), Compose 전용 변수(`ARGOS_HTTP_BIND`·`ARGOS_GRPC_BIND`·`ARGOS_*_MEM` 등)는 서버가 읽지 않는다(C-96·C-113).
 - 비밀값 키는 반드시 `*_FILE`(파일 경로) 또는 `${file:/path}` 참조를 지원하며, 평문 값이 설정에 있으면 기동 시 WARN(운영 설치에서는 `install.sh`가 절대 평문을 쓰지 않는다).
 - 알 수 없는 `argos.*` 키는 WARN이지 실패가 아니다(O-R03). `argos-admin config check`가 키 유효성·폐기 키·값 범위를 검사해 표로 출력한다.
 - 유효 설정과 출처는 `argos-admin config effective`와 UI 관리 화면에서 조회한다(비밀값 마스킹).
@@ -438,14 +491,16 @@ server:
 app:
   name: order-api
   env: prod
-  version: ${APP_VERSION:}                      # 비우면 매니페스트 Implementation-Version
+  # version: 생략하면 매니페스트 Implementation-Version. 배포 파이프라인은 환경변수 ARGOS_APP_VERSION으로 준다
+  #          (자리표시자는 server.token: ${ARGOS_TOKEN}만 지원, ADR-0010 C-119 (4))
 remote-config:
-  allow: [sampling.*, instrumentation.disabled, instrumentation.ignore-paths, log.level, argos.enabled]
+  allow: [sampling.**, instrumentation.disabled, instrumentation.ignore-paths, log.level, enabled]   # 16 §5.5 glob(C-118 (1))
 log:
   dir: /opt/argos-agent/logs                    # 0700, 10MB×5
 ```
 
 - JVM 옵션 1줄: `-javaagent:/opt/argos-agent/argos-agent.jar=config=/opt/argos-agent/argos-agent.yml`. 문서는 Spring Boot `bootRun`, Dockerfile(`COPY argos-agent.jar`, `JAVA_TOOL_OPTIONS`), Tomcat `setenv.sh`, systemd `Environment=` 네 가지 스니펫을 제공한다(O-A08).
+- 키 이름과 형식의 기준은 10 §15·`docs/agent-config.md`다(ADR-0010 C-119). 토큰 파일 환경변수는 `ARGOS_SERVER_TOKEN_FILE`(별칭 없음), 로컬 출처 우선순위는 env > 시스템 속성 > 파일, 원격 푸시는 `remote-config.allow`에 든 키에 한해 로컬 값을 이긴다(키를 고정하려면 allow에서 뺀다, C-118 (2)(3)).
 - 배포 전 `java -jar argos-agent.jar --check --config argos-agent.yml`(F-A27). 변경 통제 절차는 01 문서 9.5.
 - 다수 서버 배포는 조직의 형상 관리 도구(Ansible 등) 몫이며, Argos는 설정 파일·토큰 파일 두 개와 권한만 요구한다. Kubernetes init-container 패턴은 1.x.
 
@@ -463,13 +518,15 @@ log:
 ### 6.4 설정 토큰 부트스트랩 운영 절차 (SEC-47)
 
 1. 서버 최초 기동 시 관리자가 없으면 32바이트 토큰을 생성해 **서버 로그 1줄**과 `data/setup-token`(0600)에 기록한다. TTL 30분(만료 시 재기동 또는 `argos-admin setup-token regenerate`).
-2. 운영자가 `http://<host>:8080/setup`에 토큰 입력 → 관리자 계정(비밀번호 정책 SEC-48) → **IP 수집 모드 선택(필수, 기본 선택 `masked`)** → 외부 URL(딥링크용) → 완료. 토큰 즉시 무효, 파일 삭제.
+2. 운영자가 `http://<host>:8080/setup`에 토큰 입력 → 관리자 계정(비밀번호 정책 SEC-48) → **IP 수집 모드 선택(필수, 기본 선택 `masked`)** → 완료. 토큰 즉시 무효, 파일 삭제. 공개 URL(딥링크·쿠키·CSRF Origin)은 마법사 단계가 아니라 설치 때 `argos-env-init.sh --public-url`이 쓰는 `.env`의 `ARGOS_WEB_PUBLIC_URL`로 정한다(바꾸면 재기동). 마법사 문구는 설정 토큰 위치를 '서버 데이터 디렉터리의 setup-token 파일(설치 가이드 참고)'로 안내하고 설치 방식에 묶인 명령은 넣지 않는다(ADR-0010 C-197 (1)(4)).
 3. 무인 설치: `ARGOS_ADMIN_PASSWORD_FILE` + `ARGOS_IP_MODE`(+ 선택 `ARGOS_BOOTSTRAP_APPS_FILE`). 설정 토큰은 생성되지 않고 마법사는 404.
 4. 관리자가 존재하면 `/setup`은 404. 관리자 비밀번호 분실 시 `argos-admin user reset-password <name>`(로컬 셸 권한 = 관리 권한, 감사 로그).
 
 ## 7. 자원 예산·용량
 
 ### 7.1 S 토폴로지(16GB) 메모리 예산
+
+이 표는 16GB 목표 장비의 설계 예산이며 서버 부하 시험 full 프로필(`serverLoadTest`, 18 §8)과 조회 API 벤치 enforce가 이 값(ClickHouse 7.5GiB·PostgreSQL 1.5GiB·`-Xmx4g`)으로 컨테이너를 띄운다. Compose 설치는 이 표가 아니라 §7.3 규칙으로 호스트 메모리를 나눈다(`argos-env-init.sh`: 컨테이너 상한 합 ≤ 0.9 × RAM, ClickHouse 자체 상한 = 0.9 × 컨테이너, 16GB 호스트에서 ClickHouse 컨테이너 약 7.96GiB·상한 약 7.16GiB, C-198). 두 수치가 다른 것은 의도다.
 
 | 구성 요소 | 예산 | 설정 |
 |---|---|---|
@@ -481,24 +538,28 @@ log:
 ### 7.2 서버 JVM 옵션(기본)
 
 ```
--Xms{heap} -Xmx{heap} -XX:+UseG1GC -XX:MaxGCPauseMillis=200
--XX:MaxDirectMemorySize=512m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/opt/argos/logs
--Xlog:gc*:file=/opt/argos/logs/server/gc.log:time,uptime:filecount=5,filesize=20m
--Djava.security.egd=file:/dev/urandom -Dfile.encoding=UTF-8 -Duser.timezone=UTC
+# 서버 이미지 entrypoint의 플래그(build-logic ServerImage.JVM_FLAGS)
+-XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:MaxDirectMemorySize=512m -XX:+ExitOnOutOfMemoryError
+-Dfile.encoding=UTF-8 -Duser.timezone=UTC -Djava.io.tmpdir=/data/tmp -Duser.home=/data
+# 힙은 설치 스크립트가 RAM으로 산출해(§7.3) JAVA_TOOL_OPTIONS로 넘긴다
+-Xms{heap} -Xmx{heap}
 ```
+
+힙 덤프(`HeapDumpOnOutOfMemoryError`)·GC 로그 파일(`-Xlog:gc*:file=…`)·`java.security.egd`는 이미지 기본값에 넣지 않는다. 힙 덤프에는 비밀값과 수집 데이터가 들어 있고 힙만큼 크며, `-Xlog` 파일은 디렉터리가 없으면 JVM이 기동하지 않는다. 운영자가 `JAVA_TOOL_OPTIONS`로 더할 수 있고 설치 가이드는 힙 덤프의 민감성을 경고한다(ADR-0010 C-195 (5)).
 
 ### 7.3 RAM 비율 산출(설치 스크립트)
 
 | 항목 | 식 | 하한 | 상한 |
 |---|---|---|---|
-| ClickHouse `max_server_memory_usage` | RAM × 0.47 | 3 GiB | 64 GiB(그 이상은 수동) |
+| ClickHouse 컨테이너 상한 | RAM × 0.47 / 0.9(약 0.52 × RAM) | 3 GiB | 72,818 MiB |
+| ClickHouse `max_server_memory_usage` | ClickHouse 컨테이너 상한 × 0.9(컨테이너 안 여유) | | 64 GiB(그 이상은 수동) |
 | 서버 힙 | RAM × 0.25 | 2 GiB | 16 GiB |
 | 서버 컨테이너 상한 | 힙 + 1 GiB | | |
 | PostgreSQL `shared_buffers` | RAM × 0.03 | 256 MB | 4 GB |
 | PostgreSQL 컨테이너 상한 | `shared_buffers` × 3 | 1 GiB | |
-| 검사 | 합계 ≤ RAM × 0.9, 미달이면 ClickHouse부터 줄인다 | | |
+| 검사 | 컨테이너 상한으로 센다: 서버 컨테이너 + PostgreSQL 컨테이너 + ClickHouse 컨테이너 ≤ RAM × 0.9. 넘으면 ClickHouse 컨테이너부터 줄인다(하한 3 GiB). 하한으로도 넘으면 지원 최소 사양 안내와 함께 실패한다(종료 코드 2, ADR-0010 C-198) | | |
 
-RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치 스크립트가 "평가용 구성, 운영은 16GB 권장"을 경고한다.
+예: RAM 16GB는 서버 4+1 / PostgreSQL 1.44 / ClickHouse 컨테이너 7.96 GiB(`max_server_memory_usage` 7.17 GiB)로 합계가 정확히 0.9 × RAM이다. RAM 8GB(8,192MiB)는 서버 2+1 / PostgreSQL 1 / ClickHouse 컨테이너 3.2 GiB(`max_server_memory_usage` 2.9 GiB)이며 설치 스크립트가 "평가용 구성, 운영은 16GB 권장"을 경고한다. Docker가 8 GB 호스트를 7.5~7.9 GiB로 보이는 경우를 위해 7,168MiB부터는 최소 사양 단계로 ClickHouse 컨테이너를 2.5 GiB까지, 그다음 서버 힙을 1.5 GiB까지 줄이고 경고하며, 7,168MiB 미만은 거부한다(ADR-0010 C-201 (1)). 데모 프로파일은 데모 서비스 1,536MiB를 먼저 뺀다(§3.9).
 
 ### 7.4 디스크 권장과 용량 공식 (N-19)
 
@@ -620,7 +681,7 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 
 ### 11.1 메트릭 노출
 
-- `/actuator/prometheus`(와 `/actuator/info`)는 관리 포트 8081에서만, 로컬 스크랩(127.0.0.1)도 포함해 항상 `argos.metrics.token-file`(Compose `secrets/metrics_token`)의 베어러 토큰(`Authorization: Bearer`)과 `argos.metrics.allow-cidrs` 안의 클라이언트를 요구한다. `/actuator/health`는 상세 숨김, `env`·`heapdump`·`threaddump`·`loggers` 비활성(SEC-55).
+- `/actuator/prometheus`(와 `/actuator/info`)는 관리 포트 8081에서만, 로컬 스크랩(127.0.0.1)도 포함해 항상 `argos.metrics.token-file`(Compose `secrets/metrics_token`)의 베어러 토큰(`Authorization: Bearer`)과 `argos.metrics.allow-cidrs` 안의 클라이언트를 요구한다. `/actuator/health`는 상세 숨김, `env`·`heapdump`·`threaddump`·`loggers` 비활성(SEC-55). 로컬 무인증 스크랩은 두지 않는다(ADR-0010 C-115 (b)). 컨테이너 설치에서 서버는 컨테이너 안 `0.0.0.0:8081`에서 듣고 호스트에는 `ARGOS_MGMT_EXPOSE=true`일 때만 `127.0.0.1:8081`로 게시하며, 비컨테이너 설치는 127.0.0.1에서 듣는다(§3.3, C-114).
 - Prometheus 연동 예시(`prometheus.yml` job `argos-server`, `bearer_token_file`)와 Grafana 대시보드 JSON(서버 자기 상태)을 `deploy/monitoring/`에 제공한다.
 - 핵심 자기 메트릭(12 §9.4 정의, 이름은 구현 기준): `argos_ingest_lag_seconds`, `argos_collector_rejected_total{reason}`, `argos_collector_dropped_total{reason}`(`quota`·`wal_full`·`dead_letter`), `argos_wal_bytes`, `argos_sessions_active`, `argos_instances{state}`(UP·WARN·STALE·DOWN), `argos_ch_parts_active{table}`, `argos_ch_delayed_inserts_total`, `argos_server_disk_usage_ratio{mount}`, `argos_notification_failures_total{channel}`, `argos_server_tls_cert_expiry_seconds`, `argos_agent_token_expiry_seconds`, `argos_reconcile_mismatch_minutes{app}`, `argos_commands_finished_total{type,status}`·`argos_commands_refused_total{type,reason}`, `argos_config_pushes_total{kind}`.
 - `argos_ingest_lag_seconds`는 percentile histogram이라 `/actuator/prometheus`에 quantile 시리즈가 없다. 외부 계약은 버킷(`_bucket`)이며 백분위는 PromQL로 계산한다(노드 간 합산 가능). 예: `histogram_quantile(0.99, sum by (le) (rate(argos_ingest_lag_seconds_bucket[5m])))`. 서버 내부 p99(전체 현황 패널·알림)는 Timer를 직접 읽는다.
@@ -714,14 +775,14 @@ RAM 8GB(최소)에서는 CH 3.5 / 서버 2+1 / PG 1 / OS 0.5GiB가 되며 설치
 | # | 항목 | 가정 | 확인 시점 |
 |---|---|---|---|
 | 1 | ClickHouse 고정 버전 | 착수 시점 LTS | WO-03(13 문서) |
-| 2 | ClickHouse 공식 이미지의 `CLICKHOUSE_SKIP_USER_SETUP`·users.d 파일 참조 방식(`password_sha256_hex` 파일 포함 가능 여부) | 가능. 불가 시 entrypoint 스크립트로 치환 | WO-40 |
+| 2 | ClickHouse 공식 이미지의 `CLICKHOUSE_SKIP_USER_SETUP`·users.d 파일 참조 방식(`password_sha256_hex` 파일 포함 가능 여부) | 확정(WO-40): `users.d/argos.xml`은 `from_env`로 해시를 받고, 해시는 `secrets/clickhouse.env`(`env_file`) 하나다. `config.d`·`users.d`는 단일 파일로 마운트한다(디렉터리째 마운트하면 이미지의 `docker_related_config.xml`이 가려져 127.0.0.1에만 리슨, ADR-0010 C-195 (2)) | 확정 |
 | 3 | 서버 베이스 이미지 | Eclipse Temurin 21 JRE(Ubuntu 기반), 비루트 | WO-00/40 |
 | 4 | tar 설치의 PostgreSQL 버전 | 16(PGDG), 15도 지원 | WO-76(tar + systemd) |
 | 5 | 에어갭 번들의 DB 패키지 동봉 범위 | RHEL/Rocky 8·9, Ubuntu 20.04·22.04·24.04의 deb/rpm. 번들 크기 약 1GB/arch | Gate 1.5 |
 | 6 | Compose `internal` 네트워크에서 서버의 알림 아웃바운드 | `front` 네트워크로 나간다. 데모 앱은 egress 없음 | WO-40 |
-| 7 | 리버스 프록시 예시 | Caddy(자동 인증서는 온라인 전제)와 nginx 둘 다 | Gate 1.5 |
+| 7 | 리버스 프록시 예시 | 이 버전은 nginx 예시 하나(`compose.proxy.yaml`, 사용자 인증서, `docker compose config` 검증까지). Caddy 자동 인증서는 온라인 전제라 넣지 않았다 | Gate 1.5 |
 | 8 | 백업 암호화 도구 | `age` 우선(단일 바이너리), GPG 대안. 둘 다 호스트에 이미 설치된 것만 쓰고 내려받지 않으며, 없으면 `backup.sh`가 종료 2(WO-43) | 확정 |
-| 9 | 메모리 비율(0.47/0.25/0.03) | 16GB 경험값. WO-27 부하 테스트 RSS 실측 후 조정 | Gate 1 |
+| 9 | 메모리 비율(0.47/0.25/0.03) | 16GB 경험값. 예산은 컨테이너 상한으로 센다(§7.3, ADR-0010 C-198). WO-27 부하 테스트 RSS 실측 후 조정 | Gate 1 |
 | 10 | 비상 보존 단축의 DROP 단위·속도 | 1일 파티션, 85%까지, 분당 1개 | WO-23/28 |
 | 11 | 관리 포트 8081 분리와 Spring Actuator `management.server.port` | 가능 | WO-20 |
 | 12 | 설치 스크립트 언어 | POSIX sh + 최소 의존(`openssl`, `curl`, `tar`, `systemctl`). Windows 서버 설치는 비범위 | WO-40 |

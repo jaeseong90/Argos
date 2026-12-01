@@ -47,7 +47,7 @@ argos/                                   # 저장소명 미결 14 (예: argos-ap
 │       ├── argos.java-agent.gradle.kts          # toolchain 8, --release 8, 금지 의존성, 셰이딩 규칙
 │       ├── argos.java-server.gradle.kts         # toolchain 21, Spring Boot BOM
 │       ├── argos.integration-test.gradle.kts    # integrationTest 소스셋·태스크
-│       ├── argos.protobuf.gradle.kts            # proto 생성
+│       ├── argos.protobuf.gradle.kts            # proto 생성(`:proto`에만 적용, ADR-0010 C-104)
 │       └── argos.publishing.gradle.kts          # Maven Central 메타·서명
 ├── proto/                               # argos.v1 protobuf, PROTOCOL_VERSION
 ├── agent/
@@ -91,7 +91,7 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 
 - `rootProject.name = "argos"`, `includeBuild("build-logic")`, 모듈 `include(":proto", ":agent:agent-bootstrap", … , ":server", ":ui", ":sample-apps:shop-boot3", … , ":deploy")`.
 - `dependencyResolutionManagement { repositories { mavenCentral() } }` 외 저장소 금지(사내 미러는 `init.gradle`로 러너에서만).
-- `libs.versions.toml`에 모든 라이브러리·플러그인 버전. 주요 항목: `bytebuddy`, `grpc`, `protobuf`(javalite 여부 A-1 후), `netty`, `jctools`, `spring-boot`, `clickhouse-client`, `postgresql`, `flyway`, `testcontainers`, `archunit`, `junit`, `assertj`, `errorprone`, `spotless`, `shadow`(`com.gradleup.shadow`), `cyclonedx`(`org.cyclonedx.bom`), `license-report`, `jib`.
+- `libs.versions.toml`에 모든 라이브러리·플러그인 버전. 주요 항목: `bytebuddy`, `grpc`, `protobuf`(protobuf-java full, javalite 불채택, ADR-0010 C-104), `netty`, `jctools`, `spring-boot`, `clickhouse-client`, `postgresql`, `flyway`, `testcontainers`, `archunit`, `junit`, `assertj`, `errorprone`, `spotless`, `shadow`(`com.gradleup.shadow`), `cyclonedx`(`org.cyclonedx.bom`), `license-report`, `jib`.
 - `gradle.properties`: `org.gradle.caching=true`, `org.gradle.parallel=true`, `org.gradle.configuration-cache=true`, `version=0.0.0-SNAPSHOT`(태그 빌드에서 `-Pversion=`로 치환), `argos.protocolVersion` 읽기는 `proto/PROTOCOL_VERSION` 파일.
 
 ### 3.2 컨벤션 플러그인
@@ -102,7 +102,7 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 | `argos.java-agent` | agent-* , 계측 모듈 | toolchain `languageVersion=8`(실행도 8로 테스트), `options.release=8`, 금지 의존성 규칙(`org.slf4j`, `log4j`, `commons-logging`, `jakarta.*`/`javax.servlet` 구현체는 `compileOnly`만), `agent-bootstrap`은 `dependencies` 0 검사, 모듈 README 존재 검사, ArchUnit 규칙은 `agent-testing`에서 전체 스캔 |
 | `argos.java-server` | server | toolchain 21, Spring Boot BOM, `bootJar`(레이어드), Flyway 리소스 검증(파일명 규칙), OpenAPI 스펙 생성 태스크(`generateOpenApi` → `docs/api/openapi.yaml` 커밋, CI가 diff 검사) |
 | `argos.integration-test` | server, agent-testing, deploy | `integrationTest` 소스셋·태스크(Testcontainers), `matrixTest`·`securityTest`·`benchTest` 태스크 정의(기본 `check`에 미포함) |
-| `argos.protobuf` | proto, agent-core, server | `com.google.protobuf` 플러그인, Java 생성(에이전트 `lite` 또는 `full`은 A-1 후 플래그), gRPC 스텁 |
+| `argos.protobuf` | proto | `com.google.protobuf` 플러그인, Java 생성(protobuf-java full), gRPC 스텁. 생성은 `:proto` 한 곳이고 서버는 `project(":proto")`, 에이전트 jar는 `io.argos.proto`를 relocate해 싣는다(ADR-0010 C-104) |
 | `argos.publishing` | agent-dist(Maven Central), 1.x에 proto | `maven-publish` + 서명(GPG, CI 비밀), POM 메타(이름·설명·URL·라이선스·개발자·SCM), `sources`·`javadoc` jar(에이전트 javadoc은 bootstrap API만), Sonatype Central Portal 업로드(플러그인은 WO-00에서 `com.vanniktech.maven.publish` 또는 JReleaser 중 확정) |
 
 ### 3.3 에이전트 단일 jar 조립 (`:agent:agent-dist`)
@@ -122,7 +122,7 @@ sample-apps/* ──(runtime: agent-dist jar)──▶ agent-testing(matrixTest)
 
 ### 3.4 protobuf 생성
 
-`proto/src/main/proto/argos/v1/*.proto`(11 문서). `argos.protobuf` 플러그인이 Java 코드를 생성한다. 에이전트는 `protobuf-javalite`(크기 1/3) 채택 여부를 A-1(P-3)에서 결정하므로 플러그인에 `argos.proto.lite=true|false` 플래그를 두고 서버는 항상 full. 생성 코드는 커밋하지 않는다(빌드 산출물). `PROTOCOL_VERSION` 파일 값은 `AgentHello`와 서버 상수 양쪽에 주입된다.
+`proto/src/main/proto/argos/v1/*.proto`(11 문서). `:proto` 모듈에만 적용한 `argos.protobuf` 플러그인이 protobuf-java(full)·gRPC 스텁을 한 번 생성하고, 서버는 `project(":proto")`로 쓰며 에이전트 jar는 `io.argos.proto`를 `io.argos.agent.shaded.io.argos.proto`로 relocate한다(ADR-0010 C-104, C-72). javalite는 채택하지 않았으므로 lite 플래그는 없다. 생성 코드는 커밋하지 않는다(빌드 산출물). `PROTOCOL_VERSION` 파일 값은 `AgentHello`와 서버 상수 양쪽에 주입된다.
 
 ### 3.5 서버 부트 jar·이미지
 
@@ -473,7 +473,7 @@ Gradle: `gradle/actions/setup-gradle`(읽기 전용 캐시는 PR, 쓰기는 main
 | 2 | 저작권자 표기(미결 13) | NOTICE·SPDX 저작권 줄에 `Argos APM contributors` 또는 회사명 | WO-00 전(사람) |
 | 3 | Maven Central 발행 플러그인 | `com.vanniktech.maven.publish` 우선, JReleaser 대안. Central Portal 네임스페이스 검증 절차 최신 문서 확인 | WO-00 |
 | 4 | Shadow 플러그인 좌표·버전(`com.gradleup.shadow`)과 `minimize()`가 gRPC 리플렉션 로딩 클래스를 제거하지 않도록 하는 exclude 목록 | `com.gradleup.shadow` 채택, `minimize` 루트는 ADR-0005 결정 5 | 확정 |
-| 5 | protobuf-javalite 채택(A-1) | P-3 비교 후 | Phase 0 |
+| 5 | protobuf-javalite 채택(A-1) | 불채택: protobuf-java(full)를 `:proto`에서 한 번 생성(ADR-0010 C-104, C-72) | 확정 |
 | 6 | 프로퍼티 문자열 relocate 처리 방식(`io.netty.noUnsafe` 등) | relocate된 이름으로 설정(ADR-0008 RELOCATED). `checkRelocatedStrings`는 relocate됨을 단언 | 확정 |
 | 7 | Flyway community 모듈 라이선스 | `flyway-core`·`flyway-database-postgresql` Apache-2.0. 버전 고정 시 재확인 | WO-00 |
 | 8 | ArchUnit의 Advice 바이트코드 수준 검사(람다 `invokedynamic`) 가능 여부 | ArchUnit은 메서드 호출 그래프를 제공. `invokedynamic` 감지는 ASM 기반 커스텀 테스트로 보완 | WO-00 |

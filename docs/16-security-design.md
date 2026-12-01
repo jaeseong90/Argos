@@ -136,7 +136,7 @@
 | 생성 | 서버 `SecureRandom.getInstanceStrong()` 폴백 `new SecureRandom()`. 생성 직후 해시만 저장하고 원문은 발급 응답 1회(`POST /api/v1/admin/apps/{appId}/tokens` 응답 `token` 필드)에만 포함. 응답은 `Cache-Control: no-store` |
 | 식별 접두 | 원문 앞 14자(`argos_` + 다음 8자)를 `token_prefix`로 저장·표시(`argos_AbCdEfGh…`, 14 §4.14 목록 `prefix`, C-231 (1)). 충돌은 허용(조회는 해시로, prefix는 표시·감사용) |
 | 해시 | `SHA-256(token 원문 UTF-8)` 32바이트. 비교는 `MessageDigest.isEqual`(상수 시간) |
-| 범위 | 토큰 1개 = 앱(`app_id`) 1개. 전역 토큰 없음. 앱당 활성(`active`·`rotating`) 토큰 최대 5개 |
+| 범위 | 토큰 1개 = **홈 앱**(`app_id`) 1개와 그 홈 앱에서 자동 등록된 env 변형 앱(`apps.registered_from_app_id` = 홈 앱, 홈 앱당 8개 미만일 때만 자동 생성, 관리자 승인은 상한 없음). 전역 토큰 없음. 다른 앱 이름, 또는 홈 앱도 그 변형도 아닌 (name, env) 앱으로의 Hello는 `PERMISSION_DENIED`(`APP_MISMATCH`). 회전 뒤에도 같은 홈 앱이라 변형 앱을 계속 쓰고, 홈 앱이 지워지면 변형 앱은 자기 토큰으로만 쓴다(ADR-0010 C-155). 앱당 활성(`active`·`rotating`) 토큰 최대 5개 |
 
 ### 2.2 저장 스키마 (PostgreSQL `argos.agent_tokens`)
 
@@ -195,7 +195,7 @@ CLI    argos-admin token create|issue --app --env [--expires-days n](생략 시 
 | 입력 | 메타데이터 `authorization: Bearer argos_…`. 없거나 형식 불일치 → `UNAUTHENTICATED` |
 | 조회 | `TokenCache`(Caffeine, 키 = SHA-256 해시, TTL 60초, 최대 10,000)에서 `TokenRecord{id, appId, status, expiresAt, graceUntil}` → 미스 시 DB(prefix 인덱스 → 해시 비교) |
 | 판정 | status ∈ {active, rotating(grace_until 미경과)} 그리고 expires_at 미경과 → 통과. 그 외 `UNAUTHENTICATED`(사유 코드: token_revoked / token_expired / token_unknown). 사유는 서버 로그·감사에만, 에이전트에는 코드만 |
-| 컨텍스트 | 통과 시 `Context`에 `tokenId`, `appId`, `peerIp` 저장. Session RPC의 Hello는 `app.name`이 토큰의 앱과 일치해야 하며 불일치는 `PERMISSION_DENIED`(SEC-01) |
+| 컨텍스트 | 통과 시 `Context`에 `tokenId`, `appId`, `peerIp` 저장. Session RPC의 Hello는 `app.name`이 토큰의 홈 앱과 일치하고 (name, env) 앱이 홈 앱 또는 그 변형이어야 하며 불일치는 `PERMISSION_DENIED`(`APP_MISMATCH`, SEC-01, 2.1·C-155) |
 | 폐기 전파 | `TokenRevokedEvent(tokenId)` → `TokenCache.invalidate` + `SessionRegistry.closeAll(tokenId)`: 해당 토큰으로 수립된 모든 Session 스트림을 `Status.UNAUTHENTICATED.withDescription("token_revoked")`로 종료하고 in-flight Send*는 거부. 단일 노드라 이벤트는 프로세스 내 동기 호출 |
 | 에이전트 측 | `UNAUTHENTICATED`를 받으면 지수 백오프를 **5분 고정**으로 전환하고 WARN 1회/시간(토큰 회전 안내 메시지). 재접속 성공 시 복귀 |
 
@@ -206,7 +206,7 @@ CLI    argos-admin token create|issue --app --env [--expires-days n](생략 시 
 | 서버 전체 동시 세션 5,000(상수 `HelloService.MAX_SESSIONS`, 설정 불가) | 서버 | `SessionRegistry` 크기 비교(Hello 시). 활성 세션이 있는 인스턴스의 재접속은 교체(REPLACED)라 상한과 무관하게 받는다. 세션당 힙 약 14.6KiB(5,000개 약 71MiB, 공유 머신 INVALID 실측)로 상수를 유지한다(C-157 (1), C-244 (5)) | `RESOURCE_EXHAUSTED`(retry-after 60초), 메트릭 `argos_collector_rejected_total{reason="server_sessions"}`, 감사 AGENT_SESSION_REJECTED |
 | 토큰당 동시 세션 100(`argos.collector.session.max-per-token`) | tokenId | `SessionRegistry`의 토큰별 활성 세션 수 비교(Hello 시) | `RESOURCE_EXHAUSTED`(session_limit), 메트릭 `argos_collector_rejected_total{reason="session_limit"}`, 감사 AGENT_SESSION_REJECTED |
 | 토큰당 분당 신규 세션 60(`argos.collector.session.new-per-minute`) | tokenId | 슬라이딩 윈도 카운터(Caffeine, 1분 버킷 2개). `check_only` Hello(`--check`)도 센다. `check_only` Hello는 세션 레지스트리에 들어가지 않으므로 서버 전체·토큰당 동시 세션에는 세지 않는다(C-244 (2)) | 위와 같음(reason=session_rate) |
-| IP당 인증 실패 분당 20 → 10분 차단 | peerIp | 실패 카운터(1분 윈도) → 임계 도달 시 `blockedUntil` 기록. 차단 중에는 토큰 조회 없이 즉시 `UNAUTHENTICATED` | 메트릭 `argos_collector_auth_blocked_total`, 감사 AGENT_AUTH_BLOCKED(IP) |
+| IP당 인증 실패 분당 20 → 10분 차단 | peerIp | 실패 카운터(1분 윈도) → 임계 도달 시 `blockedUntil` 기록(`argos.collector.auth-fail.per-ip-per-minute`·`block-minutes`). 차단 중에는 토큰 조회 없이 즉시 `RESOURCE_EXHAUSTED` + 트레일러 `argos-retry-after-ms`(남은 차단 시간)·`argos-reject-reason: auth_blocked`. 차단은 레이트 제한이라 `UNAUTHENTICATED`를 쓰지 않는다(NAT 뒤 정상 에이전트가 토큰 거부 WARN·5분 고정 백오프를 받지 않게, ADR-0010 C-156) | 메트릭 `argos_collector_auth_blocked_total`·`argos_collector_rejected_total{reason="auth_blocked"}`, 감사 AGENT_AUTH_BLOCKED(IP) |
 | 인스턴스 처리량 쿼터 | instanceId | 4.3 | |
 
 차단 상태는 메모리에만 둔다(서버 재시작 시 초기화 허용). 관리 화면 "수집 상태"에 차단 IP 목록 표시.
@@ -227,14 +227,12 @@ CLI    argos-admin token create|issue --app --env [--expires-days n](생략 시 
 
 | 키(`argos.collector.tls.*`) | 기본값 | 의미 |
 |---|---|---|
-| `enabled` | `true` | false면 평문 리스너. `allow-plaintext`와 함께 true여야 에이전트 평문 접속 허용(3.4) |
-| `cert-file` / `key-file` | `conf/tls/server.crt`, `conf/tls/server.key` | PEM. 설치 스크립트가 자체 서명 인증서를 생성해 두고 WARN("self-signed, replace before production") |
-| `key-password-file` | 없음 | 암호화된 키 사용 시 |
-| `min-version` | `TLSv1.2` | `TLSv1.3`으로 올릴 수 있다. 1.1 이하 불가 |
-| `cipher-suites` | 3.2 목록 | 명시 목록. 비어 있으면 기동 거부 |
-| `provider` | `JDK` | `OPENSSL`(tcnative)은 선택. 서버 측만 허용, 에이전트는 항상 JDK |
-| `reload.watch` | `true` | 인증서·키 파일 변경 감지(`WatchService`, 5초 디바운스) 후 `SslContext` 교체. 기존 연결은 유지, 새 핸드셰이크부터 적용. 관리 API `POST /admin/tls/reload`로 수동 리로드 |
-| `allow-plaintext` | `false` | 평문 리스너 허용(3.4) |
+| `enabled` | `true` | false면 평문 리스너. `argos.collector.allow-plaintext`와 함께 true여야 에이전트 평문 접속 허용(3.4) |
+| `cert-file` / `key-file` | `conf/tls/server.crt`, `conf/tls/server.key` | PEM. 서버도 설치 스크립트도 인증서를 만들지 않는다: 운영자가 설치 가이드의 `openssl` 명령으로 만든다(C-172 (1)). 평가 전용으로 `argos-env-init.sh --self-signed-tls <host>`가 자체 서명 인증서를 만들 수 있다(기본값 아님, 평가 전용 WARN). Compose는 `/conf/tls`에 단일 파일로 마운트한다(ADR-0010 C-195 (3)(4)) |
+| `key-password-file` | 없음 | 암호화된 키 사용 시(WO-28 CertReloader, C-158 (5)) |
+| `reload.watch` | `true` | 인증서·키 파일 변경 감지(`WatchService`, 5초 디바운스) 후 `SslContext` 교체. 기존 연결은 유지, 새 핸드셰이크부터 적용. 관리 API `POST /admin/tls/reload`·`argos-admin tls reload`로 수동 리로드 |
+
+프로토콜·암호군·공급자는 1.0에서 설정 키로 노출하지 않는다(`min-version`·`cipher-suites`·`provider` 없음, ADR-0010 C-158 (5)): TLS 1.3·1.2만, 3.2 고정 목록, JDK 공급자. 평문 허용은 `tls.*` 밖의 `argos.collector.allow-plaintext`(기본 `false`, 3.4)다.
 
 HTTP(UI/API) TLS는 `argos.server.http.tls.*`로 같은 구조(`enabled` 기본 false, 리버스 프록시 443 종단을 권장. 17 문서 가이드). 서버가 직접 종단하면 같은 암호군 규칙을 적용한다.
 
@@ -283,7 +281,7 @@ NettyServerBuilder.forPort(9100)
   .sslContext(...)                                  // 3.1
   .maxInboundMessageSize(4 MiB)                     // 압축 해제 후 크기(grpc-java 기준)
   .maxInboundMetadataSize(8 KiB)
-  .maxConcurrentCallsPerConnection(16)
+  .maxConcurrentCallsPerConnection(8)               // 에이전트: 데이터 호출 4(sender.max-in-flight) + 세션 1 (C-130 (3))
   .permitKeepAliveTime(1, MINUTES).permitKeepAliveWithoutCalls(false)
   .handshakeTimeout(10, SECONDS)
   .intercept(ConnectionLimitInterceptor)            // 0. 연결당 상태, peer IP 추출
@@ -292,44 +290,48 @@ NettyServerBuilder.forPort(9100)
   .intercept(QuotaInterceptor)                      // 3. 4.3 인스턴스 처리량 쿼터
   .intercept(AuditInterceptor)                      // 4. 거부 사유 카운터·감사
   .addService(agentService)
-// 리플렉션 서비스 미등록(ProtoReflectionService 의존성 자체를 제외)
+// 리플렉션 서비스 미등록(ProtoReflectionService 의존성 자체를 제외). gRPC health 서비스도 등록하지 않는다(HTTP health는 관리 포트 8081, C-130 (5))
 ```
 
 | 인터셉터 | 거부 코드 | 메트릭 reason |
 |---|---|---|
 | ConnectionLimit | `UNAVAILABLE` | `connection_limit` |
 | AgentAuth | `UNAUTHENTICATED` / `PERMISSION_DENIED` | `auth_failed` / `app_mismatch` |
-| MessageLimit | `RESOURCE_EXHAUSTED` 또는 `INVALID_ARGUMENT` | `message_size` / `batch_count` / `field_length` |
-| Quota | `RESOURCE_EXHAUSTED` | `quota_tx` / `quota_step` / `quota_metric` / `dictionary_rate` / `instance_limit` |
+| MessageLimit | `RESOURCE_EXHAUSTED`(상한) 또는 `INVALID_ARGUMENT`(형식), 메시지 전체 거부 | `message_size` / `batch_items` / `string_length` / `repeated_length` / `format` |
+| Quota | 거부 없음: 뒤쪽 항목 제거 + `ACK_PARTIAL_DROP`(4.3) | `argos_collector_dropped_total{reason="quota"}` |
 
 압축 해제 후 크기: grpc-java의 `maxInboundMessageSize`는 해제된 메시지에 적용된다(착수 시 확인, 15장). 추가로 `MessageLimitInterceptor`가 디코드된 배치의 항목 수와 문자열 필드 길이를 검사한다. gzip 폭탄 테스트(`ST-11-1`)는 1MB → 1GB 메시지가 메모리 증가 없이 거부됨을 서버 RSS로 확인한다.
 
 ### 4.2 상한 표
 
+수치는 11 §4.4(`ProtocolLimits`)를 따른다. 에이전트가 먼저 자르므로 초과는 비정상 에이전트이고, 서버의 상한 위반은 **메시지(배치) 전체 거부**다(부분 수용·서버 측 절단 없음, ADR-0010 C-130 (2)). 상한은 `RESOURCE_EXHAUSTED`, 형식 오류는 `INVALID_ARGUMENT`.
+
 | 대상 | 상한 | 설정 키 | 초과 동작 |
 |---|---|---|---|
-| 메시지(압축 해제 후) | 4 MiB | `argos.collector.limits.max-message-bytes` | 디코드 전 거부 |
-| 트랜잭션 배치 | 5,000건 | `…max-transactions-per-batch` | 배치 전체 거부(부분 수용 없음) |
-| 프로파일 배치 | 50,000 step | `…max-steps-per-batch` | 거부 |
-| 메트릭 배치 | 20,000 샘플 | `…max-metrics-per-batch` | 거부 |
-| 통계 배치 | 20,000행 | `…max-stats-per-batch` | 거부 |
-| step `detail` | 4 KiB | 에이전트 측 절단 + 서버 검증 | 서버는 초과 시 절단 + `truncated` 플래그(거부 아님) |
-| 문자열 필드(서비스명·URL·메시지·사전 항목) | 2 KiB(사전 8 KiB) | | 절단 + 플래그 |
-| 스택 프레임 | 30(ERROR) / 64(STACK·덤프) | | 절단 |
-| 스레드 덤프 결과 | 1 MiB | | 절단 + `truncated` |
-| 트랜잭션당 step | 1,000 | 에이전트 | 요약 전환(10 문서) |
+| 메시지(압축 해제 후) | 4 MiB(설정 최대 63 MiB, -Xmx4g 기준 권장 ≤ 16 MiB, C-157 (5)) | `argos.collector.max-message-bytes` | 디코드 전 거부 |
+| 트랜잭션 배치 | 5,000건 | `argos.collector.limits.max-transactions-per-batch` | 배치 전체 거부 |
+| 프로파일 배치 | 50,000 step | `…max-steps-per-batch` | 배치 전체 거부 |
+| 메트릭 배치 | 시리즈 500 | `…max-series-per-instance` | 배치 전체 거부 |
+| 통계 배치 | SqlStat 5,000 + ExtStat 1,000, counters 500(C-157 (2)) | 고정 | 배치 전체 거부 |
+| Hello·InstanceUpdate 목록 | `remote_config_allow`·`instrumentation_modules`·`connectors` 각 256(C-157 (2)) | 고정 | 메시지 전체 거부 |
+| step `detail` | 4 KiB | `…max-detail-bytes`(에이전트가 먼저 절단) | 배치 전체 거부 |
+| 문자열 필드(필드별 상한 없는 것) | 2 KiB(사전 항목 8 KiB, SQL 원문 64 KiB) | `…max-string-bytes` | 배치 전체 거부 |
+| 스택 프레임 | 30(ERROR) / 64(STACK·덤프) | `…max-error-frames` / `…max-stack-frames` | 배치 전체 거부 |
+| 액티브 스냅샷 항목 | 500 | `…max-active-items` | 거부 |
+| 스레드 덤프 결과 | 1 MiB(청크 256 KiB) | 고정 | 에이전트가 절단 + `truncated` |
+| 트랜잭션당 step | 1,000 | 에이전트 | 요약 전환(10 문서), `truncated` |
 | Hello 재시도 | 핸드셰이크 10초 | | 연결 종료 |
 
 ### 4.3 처리량 쿼터
 
 | 쿼터(인스턴스별, SEC-12) | 기본 | 알고리즘 |
 |---|---|---|
-| 트랜잭션 | 2,000/s | 토큰 버킷(용량 = 2× 초당 한도, 보충 = 한도/s). 배치 수신 시 `tryConsume(n)`; 부족하면 **배치 전체를 드롭하고 ack는 반환**(에이전트 재전송 방지) + `argos_server_dropped_total{reason="quota_tx"}` + 수집 상태 패널 "서버 드롭(쿼터)" |
-| step | 20,000/s | 동일 |
-| 메트릭 | 1,000/5s | 동일 |
-| 통계 행 | 5,000/10s | 동일 |
+| 트랜잭션 | 2,000/s(`argos.collector.quota.tx-per-second`) | 토큰 버킷(용량 = 쿼터 한 주기의 2배, 보충 = 한도/주기, 새 버킷은 가득 참). 배치 수신 시 버킷이 덮는 가장 긴 앞부분만 받고 **나머지를 배치 뒤쪽부터 제거**한 뒤 `ACK_PARTIAL_DROP`(제거 수)로 답한다(배치 거부 아님, 에이전트 재전송 없음, DSN-12-04) + `argos_collector_dropped_total{reason="quota"}` + 수집 상태 패널 "서버 드롭(쿼터)". WAL에 쓰지 못한 배치의 토큰은 돌려준다(ADR-0010 C-130 (1)) |
+| step | 20,000/s(`…steps-per-second`) | 동일 |
+| 메트릭 | 1,000/5s(`…metrics-per-5s`, 통계 배치의 counter delta 포함) | 동일 |
+| 통계 행 | 6,000/10s(`…stats-per-10s`, 버킷 12,000. StatBatch 하나의 합법 최대 SqlStat 5,000 + ExtStat 1,000이 매 창 잘리지 않게) | 동일(C-130 (4), C-157 (3)) |
 
-쿼터 드롭은 데이터 손실이므로 D-06에 따라 가시화하고 기본 알림 규칙 "수집 상태"가 잡는다. 쿼터는 앱별 오버라이드(`apps.quota_multiplier`)를 둔다.
+쿼터 드롭은 데이터 손실이므로 D-06에 따라 가시화하고 기본 알림 규칙 "수집 상태"(서버 자기 지표 `argos_collector_dropped_total` 증가분)가 잡는다. 앱별 쿼터 오버라이드는 0.x에 없다(쿼터 값은 12 §10 `argos.collector.*`).
 
 ### 4.4 사전·인스턴스 상한
 
@@ -345,13 +347,13 @@ NettyServerBuilder.forPort(9100)
 
 ### 4.5 거부 코드·카운터·알림
 
-- 모든 거부는 `argos_collector_rejected_total{reason}`(거부) 또는 `argos_server_dropped_total{reason}`(수용 후 드롭)로 센다.
+- 모든 거부는 `argos_collector_rejected_total{reason}`(거부) 또는 `argos_collector_dropped_total{reason}`(수용 후 드롭: `quota`·`wal_full`·`dead_letter`)로 센다(C-130 (1)).
 - 인증 실패·세션 상한·쿼터 드롭은 감사 이벤트(11장)와 수집 상태 패널에 남는다.
 - 기본 규칙 "수집 상태"(01 부록 A)가 드롭 ≥ 1을 경고한다.
 
 ### 4.6 gRPC 서버 하드닝 설정
 
-리플렉션 서비스 미등록(의존성 제외), `permitKeepAliveTime` 1분·`permitKeepAliveWithoutCalls` false, 연결당 동시 호출 16, 핸드셰이크 타임아웃 10초, `maxConnectionIdle` 10분, `maxConnectionAge` 24시간(+ grace 5분, 재접속 유도로 설정 재협상), 메타데이터 8 KiB. 미인증 호출은 1번 인터셉터에서 끝나므로 서비스 코드에 도달하지 않는다(`ST-15-1`, `ST-15-2`).
+리플렉션 서비스 미등록(의존성 제외), `permitKeepAliveTime` 1분·`permitKeepAliveWithoutCalls` false, 연결당 동시 호출 8(C-130 (3)), 핸드셰이크 타임아웃 10초, `maxConnectionIdle` 10분, `maxConnectionAge` 24시간(+ grace 5분, 재접속 유도로 설정 재협상), 메타데이터 8 KiB. 미인증 호출은 1번 인터셉터에서 끝나므로 서비스 코드에 도달하지 않는다(`ST-15-1`, `ST-15-2`).
 
 ## 5. 원격 명령·동적 설정 보안
 
@@ -363,12 +365,12 @@ NettyServerBuilder.forPort(9100)
 | THREAD_STACK | ○ | ○ | × | 요청자·관리자 |
 | SELF_DIAGNOSTICS | ○ | ○ | × | 요청자·관리자(결과는 자가 진단 화면에 공개 요약도 표시) |
 | CONFIG_RELOAD | ○ | × | × | 관리자 |
-| CONFIG_PUSH | ○ | × | × | 관리자 |
 | ENV_DUMP | ○ | × | × | 관리자(열람 감사 SENSITIVE_VIEW) |
-| KILL_SWITCH | ○ | × | × | 관리자 |
-| CUSTOM_METHOD_RETRANSFORM | ○ | × | × | 관리자 |
+| `ConfigPush`: 설정 변경(F-S29)·되돌리기 | ○ | × | × | 관리자(적용 결과) |
+| `ConfigPush`: 킬 스위치(`enabled`) | ○ | × | × | 관리자 |
+| `ConfigPush`: `instrumentation.custom-methods`(retransform) | ○ | × | × | 관리자 |
 
-서버 `CommandService.request(type, instanceId, principal)`가 매트릭스를 검사하고(`@PreAuthorize` + 스펙 `x-argos-role`), 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
+명령은 1.4의 `CommandType` 5종뿐이다. 설정 변경·킬 스위치·커스텀 메서드 retransform은 명령이 아니라 설정 변경 API(`/admin/apps/{appId}/config/changes`·`/admin/apps/{appId}/kill-switch`, 관리자 전용)가 만드는 `ConfigPush`이고 에이전트의 `remote-config.allow` 하드 캡(5.5)을 그대로 거친다(ADR-0010 C-103). 서버는 명령 요청 API(`POST /instances/{instanceId}/commands`, `@RequiresRole` 운영자 + 스펙 `x-argos-role`) 안에서 명령별 최소 역할(`CommandKind`: 스레드 덤프·스택·자가 진단은 운영자, 설정 재읽기·환경 덤프는 관리자)을 검사하고, 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
 
 ### 5.2 명령 수명주기
 
@@ -442,7 +444,7 @@ remote-config:
 4. 값 검증(타입·범위, 예: `sampling.profile.normal-rate` ∈ [0,1]) 실패 → `rejected(invalid_value)`.
 5. 통과 키를 원자적으로 적용(설정 스냅샷 교체), `config_hash` 재계산, `ConfigApplyResult{change_id, applied_keys, rejected_keys{key: reason}, config_hash}` 반환.
 6. 거부가 하나라도 있으면 에이전트 WARN 1줄(`remote config rejected keys: capture.sql-parameters(not_allowed)`), 서버는 감사 CONFIG_PUSH에 거부 목록을 남기고 UI 적용 결과에 표시한다.
-7. `CONFIG_RELOAD`는 로컬 yml을 다시 읽으며 allow 목록도 갱신된다. 로컬 yml이 서버 푸시 값보다 우선한다(출처 표시: file > env > remote).
+7. `CONFIG_RELOAD`는 로컬 yml을 다시 읽으며 allow 목록도 갱신된다. 로컬 출처끼리의 우선순위는 env > 시스템 속성 > 파일(10 §15·02 §7)이고, 원격 푸시는 `remote-config.allow`에 든 키에 한해 로컬 값을 이긴다. allow 목록이 운영자의 하드 캡이므로 키를 로컬 값으로 고정하려면 allow에서 뺀다(ADR-0010 C-118 (2)(3)).
 
 ### 5.6 커스텀 메서드 금지 접두사·상한
 
@@ -460,11 +462,11 @@ COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EX
 |---|---|---|---|---|
 | remote_ip | `capture.remote-ip` | 설치 마법사 선택(권장 `masked`) | `full` / `masked` / `off` | 인스턴스 메타 `ip_mode` 기록, UI "IP 마스킹됨" |
 | X-Forwarded-For | `capture.trusted-proxies` | 비어 있음 | CIDR 목록이 있을 때만 XFF 사용 | |
-| user_id | `capture.user-id.mode`, `.source`(header:<name> \| session:<attr> \| mdc:<key>), `.max-length`(128) | `off` | `off` / `plain` / `hashed` | 해시 모드면 검색 시 서버가 같은 HMAC 적용(앱 솔트 보관) |
+| user_id | `capture.user-id.mode`, `.source`(header:<name> \| session:<attr> \| mdc:<key>). 길이는 키 없이 128 고정(C-119 (1)) | `off` | `off` / `plain` / `hashed` | 해시 모드면 검색 시 서버가 같은 HMAC 적용(앱 솔트 보관) |
 | URL 쿼리스트링 | `capture.query-string`, `.whitelist`(파라미터 이름) | `off` | `off` / `whitelist` / `full`, 경로 2 KiB | 서비스 이름에는 절대 미포함 |
 | HTTP 헤더 | `capture.http-headers`(이름 목록) | 비어 있음 | 목록의 헤더만, 값 1 KiB | |
-| SQL 바인드 파라미터 | `capture.sql-parameters`, `.columns-whitelist` | `masked` | `masked` / `partial` / `full` | `full` 열람은 `pii.view` + 감사 |
-| 예외 메시지 | `capture.exception-message.max-length`(1024), `capture.mask-patterns` | 기본 세트 on | 6.6 정규식 마스킹 후 전송 | 지문은 마스킹 후 메시지로 |
+| SQL 바인드 파라미터 | `capture.sql-parameters`, `capture.sql-parameters.whitelist-columns` | `masked` | `masked` / `partial` / `full` | `full` 열람은 `pii.view` + 감사 |
+| 예외 메시지 | `capture.error-message-max-length`(1024), `capture.mask-patterns` | 기본 세트 on | 6.6 정규식 마스킹 후 전송 | 지문은 마스킹 후 메시지로 |
 | SQL 원문 | (정규화기) | 정규화 성공분만 | 실패 시 미전송(`<unparsed>`) | 사전 64 KiB·90일 미참조 정리·관리자 삭제 |
 | 스레드·환경 덤프 | 5장 | 명령 시만 | 마스킹(환경), 암호화 저장, 30일 | |
 
@@ -483,9 +485,10 @@ XFF 처리(SEC-37): `trusted-proxies`가 비어 있으면 소켓 주소. 있으�
 ### 6.3 user_id HMAC
 
 - 앱 생성 시 서버가 32바이트 솔트를 생성해 `apps.user_id_salt`(8.3 봉투 암호화)에 보관하고, `ServerHello.user_id_salt`로 에이전트에 전달(TLS 안에서만). 에이전트는 메모리에만 둔다.
-- `hashed` = `base64url(HMAC-SHA256(salt, user_id))[0:16]`. 같은 앱의 모든 인스턴스가 같은 솔트를 쓰므로 D-08처럼 안정적이다.
+- `hashed` = `base64url(HMAC-SHA256(salt, 정규화 user_id))[0:16]`(패딩 없는 base64url 16자, 16진 아님). 같은 앱의 모든 인스턴스가 같은 솔트를 쓰므로 D-08처럼 안정적이다. 솔트를 받기 전에는 user_id를 기록하지 않는다(평문으로 강등 없음).
+- 정규화(`plain`·`hashed` 공통): ISO 제어 문자 제거 → 128자 절단 → 앞뒤 공백 trim → UTF-8 인코딩(`CaptureBoundsTest`가 고정). 검색·삭제 API(plain 검색, 6.8 삭제)는 입력값에 같은 정규화를 적용한 뒤 비교한다. hashed 검색은 솔트가 생기기 전까지 422다(ADR-0010 C-163 (1)(2), C-152).
 - 검색(S-12): UI가 평문 user_id를 입력하면 서버가 해당 앱 솔트로 HMAC을 계산해 조회한다(`hashed` 앱만). 솔트 교체는 과거 데이터 검색 불가를 뜻하므로 관리자 확인 대화상자 + 감사.
-- `plain` 모드는 길이 128 절단, 제어 문자 제거.
+- `plain` 모드는 위 정규화 결과를 그대로 저장한다.
 
 ### 6.4 쿼리스트링
 
@@ -508,17 +511,19 @@ PII 시드 케이스(50케이스 중 PII 관련 20, `ST-35-1`): 한글 문자열
 | ipv4 | `\b(?:\d{1,3}\.){3}\d{1,3}\b` | `<ip>` |
 | jwt | 5.4와 동일 | `<jwt>` |
 
-적용 순서는 표 순서. 길이 상한 1,024자 절단은 마스킹 후. 사용자 패턴(`capture.mask-patterns`, 이름·정규식·치환)은 기본 세트 뒤에 추가. 같은 세트를 바인드 파라미터 `partial` 모드와 `detail` 필드에 적용한다. 에러 그룹 지문은 마스킹된 메시지에서 숫자·따옴표 문자열을 추가로 `?`로 치환한 "메시지 패턴"으로 계산한다(`ST-36-2`: 마스킹 전 값이 달라도 같은 그룹).
+적용 순서는 표 순서. 길이 상한 1,024자(`capture.error-message-max-length`) 절단은 마스킹 후. 사용자 패턴(`capture.mask-patterns`)은 정규식 목록(최대 32개)이고 기본 세트 뒤에 추가되며, 치환은 `<masked>`로 고정이다(이름·치환 지정 없음, ADR-0010 C-119 (3)). 같은 세트를 바인드 파라미터 `partial` 모드와 `detail` 필드에 적용한다. 에러 그룹 지문은 마스킹된 메시지에서 숫자·따옴표 문자열을 추가로 `?`로 치환한 "메시지 패턴"으로 계산한다(`ST-36-2`: 마스킹 전 값이 달라도 같은 그룹).
 
 ### 6.7 바인드 파라미터 3모드와 `pii.view`
 
 | 모드 | 에이전트 전송 | 서버 저장 | UI 표시 |
 |---|---|---|---|
-| `masked` | `[String(11)]`처럼 타입·길이만 | detail | 그대로 |
-| `partial` | 컬럼 화이트리스트에 해당하는 값은 6.6 마스킹 후 평문, 나머지는 타입·길이 | detail | 그대로 |
-| `full` | 값 평문(6.6 마스킹은 적용) | detail(8.3 봉투 암호화, AAD `profile_step:`+tx_id. ClickHouse `detail_enc` 컬럼) | `pii.view` 권한 사용자에게만 복호화 표시, 열람 시 감사 SENSITIVE_VIEW(type=sql_params_full, tx_id) |
+| `masked`(기본) | 아무것도 보내지 않는다(값·타입·길이 모두 없음, set* Advice는 즉시 돌아감. 길이도 정보가 될 수 있다, ADR-0010 C-181) | 없음 | 바인드 값 없음 |
+| `partial` | `<컬럼> = ?` 위치 중 컬럼이 `capture.sql-parameters.whitelist-columns`에 있으면 6.6 마스킹 후 값, 나머지 위치는 `[String(11)]`처럼 타입·길이 | detail | 그대로 |
+| `full` | 값 평문(6.6 마스킹은 적용) | detail(8.3 봉투 암호화, AAD `profile_step:`+tx_id. ClickHouse `detail_enc` 컬럼, WO-71). 그 전까지는 아래 0.x 동작 | `pii.view` 권한 사용자에게만 복호화 표시, 열람 시 감사 SENSITIVE_VIEW(type=sql_params_full, tx_id) |
 
-`pii.view`는 1.0에서 관리자 역할에 고정 포함되는 권한 이름이다(1.x 세분 권한 대비). 컬럼 화이트리스트 매칭은 정규화 SQL의 `col = ?` 패턴에서 위치별 컬럼명을 추출할 수 있을 때만 적용하고, 추출 불가 위치는 마스킹한다.
+0.x `full` 동작(ADR-0010 C-148): 봉투 암호화(`detail_enc`)가 생기기 전까지 서버는 Hello의 `sql_param_mode`가 `SQL_PARAM_FULL`이거나 지정 안 됨·미지 값인 세션에서(fail closed) 바인드 값을 담는 step의 `detail`을 **수신 시점, WAL에 쓰기 전에 비운다**(디스크에 평문이 남지 않음). Ack는 바뀌지 않고(항목 드롭 아님), 지운 step 수는 `argos_collector_redacted_total{reason="full_detail_unencrypted"}`, 세션당 WARN 1회. 화면은 "암호화 저장 전까지 full 값 미저장"을 안내한다. 평문 저장으로 강등하지 않는다(02 §5.2).
+
+`pii.view`는 역할에 묶이지 않고 관리자별로 부여하는 추가 권한이다(`user_permissions`, 기본 미부여, ADR-0010 C-106 (6)). 컬럼 화이트리스트 매칭은 정규화 SQL의 `col = ?` 패턴에서 위치별 컬럼명을 추출할 수 있을 때만 적용하고, 추출 불가 위치는 타입·길이만 보낸다.
 
 ### 6.8 삭제 요청 API (SEC-33, F-S32)
 
@@ -536,7 +541,7 @@ GET    /api/v1/admin/privacy/jobs/{job_id}  → 상태(QUEUED|RUNNING|DONE|FAILE
 
 ### 6.10 설치 마법사 IP 모드 강제
 
-설치 마법사 2단계 "데이터 수집 기본값"에서 IP 모드를 **선택해야만** 다음으로 진행한다(기본 선택 `masked`, 각 모드의 의미·법적 고려 안내 문구). 선택값은 `settings.default_ip_mode`에 저장되어 관리 화면의 에이전트 설치 안내 yml 스니펫에 반영된다. 에이전트 yml에 `capture.remote-ip`가 없으면 에이전트는 Hello 응답의 `default_ip_mode`를 따른다(서버 기본값 전달은 "축소 방향"만 허용: 서버가 `off`를 보내도 에이전트 로컬이 `full`이면 로컬 우선. 상충 시 로컬 우선 + WARN). 무인 설치는 `ARGOS_IP_CAPTURE_MODE` 환경변수 필수.
+설치 마법사 2단계 "데이터 수집 기본값"에서 IP 모드를 **선택해야만** 다음으로 진행한다(기본 선택 `masked`, 각 모드의 의미·법적 고려 안내 문구). 선택값은 `settings.default_ip_mode`에 저장되어 관리 화면의 에이전트 설치 안내 yml 스니펫에 반영된다. 서버는 이 값을 에이전트에 보내지 않는다(`ServerHello.default_ip_mode` 없음: 서버가 수집 범위를 넓히는 경로가 되어 SEC-23·DSN-16-06과 어긋남, ADR-0010 C-101). 에이전트 yml에 `capture.remote-ip`가 없으면 에이전트 기본값 `masked`를 쓴다. 무인 설치는 `ARGOS_IP_MODE` 환경변수 필수(C-106 (10)).
 
 ### 6.11 알림 템플릿 허용 변수
 
@@ -548,7 +553,7 @@ GET    /api/v1/admin/privacy/jobs/{job_id}  → 상태(QUEUED|RUNNING|DONE|FAILE
 
 | 항목 | 설계 |
 |---|---|
-| 액세스 쿠키 | `argos_at`; `HttpOnly; Secure; SameSite=Strict; Path=/api`; Max-Age 900 |
+| 액세스 쿠키 | `argos_at`; `HttpOnly; Secure; SameSite=Strict; Path=/`; Max-Age 900. Path는 보안 경계가 아니며 WebSocket `/ws` 핸드셰이크도 이 쿠키를 받아야 하므로 `/`다(ADR-0010 C-107) |
 | 리프레시 쿠키 | `argos_rt`; `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/refresh`; Max-Age 86400 |
 | CSRF 쿠키 | `argos_csrf`; `Secure; SameSite=Strict; Path=/`(JS 읽기 가능, httpOnly 아님) |
 | `Secure` | 항상. `argos.security.cookie.secure=false`는 비운영용으로만 허용되며 기동 시 WARN. localhost는 브라우저가 보안 컨텍스트로 취급하므로 데모는 영향 없음 |
@@ -588,7 +593,7 @@ CREATE TABLE user_sessions (
 CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at IS NULL;
 ```
 
-검사 지점: (1) 모든 API 요청: JWT 서명·exp 검증 후 `sid`를 `SessionStateCache`(Caffeine, 키 sid, 값 active|revoked, TTL 60초, 무효화 이벤트로 즉시 갱신)에서 확인. revoked면 401. (2) 리프레시: 7.2. (3) WebSocket: 7.7. 단일 노드이므로 캐시 무효화는 프로세스 내 이벤트로 즉시 반영된다(`ST-42-1`: 역할 강등 후 다음 요청 403).
+검사 지점: (1) 모든 API 요청: JWT 서명·exp 검증 후 `sid`를 `SessionStateCache`(Caffeine, 키 sid, 값 active|revoked, TTL 5초(DSN-12-10), `SessionRevokedEvent` 무효화 이벤트로 즉시 갱신, ADR-0010 C-106 (4))에서 확인. revoked면 401. (2) 리프레시: 7.2. (3) WebSocket: 7.7. 단일 노드이므로 캐시 무효화는 프로세스 내 이벤트로 즉시 반영된다(`ST-42-1`: 역할 강등 후 다음 요청 403).
 
 ### 7.4 무효화 훅
 
@@ -611,7 +616,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 
 ### 7.6 CSRF와 세션 고정
 
-- 상태 변경 메서드(POST·PUT·PATCH·DELETE)는 `X-Argos-CSRF` 헤더 == `argos_csrf` 쿠키(더블 서브밋) **그리고** `Origin`(없으면 `Referer`)이 설정된 공개 오리진(`argos.server.public-origin`)과 일치해야 한다. `Sec-Fetch-Site`가 `cross-site`면 거부. 실패 403 `csrf_failed`.
+- 상태 변경 메서드(POST·PUT·PATCH·DELETE)는 `X-Argos-CSRF` 헤더 == `argos_csrf` 쿠키(더블 서브밋) **그리고** `Origin`(없으면 `Referer`)이 설정된 공개 오리진(`argos.server.public-origin`)과 일치해야 한다. `Sec-Fetch-Site`가 `cross-site`면 거부. 실패 403 `csrf_invalid`(C-106 (2)).
 - 로그인 성공 시 CSRF 쿠키와 세션(sid)을 새로 발급한다(세션 고정 방지, `ST-43-3`).
 - 로그인 엔드포인트 자체는 CSRF 토큰 대신 Origin 검사만 적용(쿠키 없는 첫 요청).
 
@@ -625,14 +630,16 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 ### 7.8 설정 토큰 부트스트랩
 
 ```
-서버 기동 → users 테이블에 ADMIN 없음?
-  예 → setupToken = base64url(32B) → 로그 "Setup token: argos_setup_…(30분 유효)" + conf/setup-token(0600) 기록
-       → GET /setup 화면 활성, POST /api/v1/setup {setup_token, admin_username, admin_password, ip_mode}
-         헤더 X-Argos-Setup-Token 또는 본문 token 검증(상수 시간), 30분 경과 시 401 → 재기동으로 재발급
-       → 성공 시 관리자 생성(비밀번호 정책 적용, must_change=false), setup-token 파일 삭제, 메모리 토큰 폐기,
-         감사 SETUP_COMPLETED → 이후 /setup은 404
-  무인: ARGOS_ADMIN_USERNAME + ARGOS_ADMIN_PASSWORD_FILE(0600) + ARGOS_IP_CAPTURE_MODE가 있으면
-        기동 시 관리자 생성(must_change=true), 마법사 비활성
+서버 기동 → 활성 ADMIN 없음?
+  예 → setupToken = base64url(32B, 접두 없음) → WARN 로그 1줄 "Setup token (one use, valid for 30 minutes until …): <토큰>" + conf/setup-token(0600) 기록
+       (`argos.auth.setup-token-file`·`setup-token-ttl`), 서버는 SHA-256만 보관
+       → GET /api/v1/setup/status, POST /api/v1/setup/admin {setup_token, admin_username, admin_password, ip_mode}
+         헤더 X-Argos-Setup-Token 또는 본문 setup_token 검증(상수 시간). 토큰 없음·틀림·만료·재사용은 모두 403(T-SEC-47).
+         만료 뒤에는 재기동 또는 `argos-admin setup-token regenerate`로 재발급
+       → 성공 시 관리자 생성(비밀번호 정책 적용, must_change=false), setup-token 파일 삭제, 토큰 종료,
+         감사 SETUP_COMPLETED → 이후 POST /setup/admin은 404(ADR-0010 C-106 (1))
+  무인: ARGOS_ADMIN_USERNAME + ARGOS_ADMIN_PASSWORD_FILE(0600) + ARGOS_IP_MODE가 있으면
+        기동 시 관리자 생성(must_change=true), 마법사 비활성(C-106 (10))
 ```
 
 ### 7.9 비밀번호 정책
@@ -642,22 +649,22 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 길이 | 12~128자(유니코드 코드포인트 기준), 앞뒤 공백 제거 없음 |
 | 금지 목록 | 번들 `passwords-denylist.txt`(흔한 비밀번호 1만, MIT 라이선스 소스에서 생성, 빌드 시 SHA-256 해시 집합으로 변환) + 사용자명·"argos" 포함 금지(대소문자 무시) |
 | 복잡도 규칙 | 없음(NIST 800-63B) |
-| 해시 | `BCryptPasswordEncoder(12)`. 기본값. `argos.security.password.encoder=argon2id`(m=64MiB, t=3, p=1) 선택 가능. 업그레이드 시 로그인 성공 때 재해시 |
+| 해시 | `BCryptPasswordEncoder(12)`. 0.x는 bcrypt만 구현한다(SEC-48 충족). Argon2id 선택 인코더(m=64MiB, t=3, p=1, 로그인 성공 때 재해시)는 암호 라이브러리 추가가 필요해 후속 WO로 미룬다(ADR-0010 C-108) |
 | 잠금 | 실패 10회 → 15분, 이후 연속 잠금마다 30분·60분(최대). 성공 시 카운터 초기화. 관리자 해제 API. 잠금·해제는 감사 |
 | 강제 변경 | `must_change_password`(초기화·무인 설치 생성) 시 비밀번호 변경 API 외 모든 API 403 `password_change_required` |
 | 로그 | 비밀번호·토큰 필드는 `@Sensitive` 어노테이션 → 로깅·toString 제외(ArchUnit `ST-48-4`) |
 
 ### 7.10 권한 매트릭스
 
-역할: `ADMIN` ⊃ `OPERATOR` ⊃ `VIEWER`. 권한 `pii.view`는 1.0에서 ADMIN에 고정. OpenAPI 각 operation에 `x-argos-role: admin|operator|viewer`(+ `x-argos-permission: pii.view` 선택)를 표기하고, 스펙 린트는 누락 시 실패, 테스트 생성기는 (operation × 역할 3) 요청을 만들어 허용·거부를 단언한다(`ST-49-1`).
+역할: `ADMIN` ⊃ `OPERATOR` ⊃ `VIEWER`. 권한 `pii.view`는 관리자별로 부여하는 추가 권한이다(`user_permissions`, 기본 미부여, ADR-0010 C-106 (6)). OpenAPI 각 operation에 `x-argos-role: admin|operator|viewer`(+ 개인정보 표시 operation은 `x-argos-pii: view`)를 표기하고, 스펙 린트는 누락 시 실패, 테스트 생성기는 (operation × 역할 3) 요청을 만들어 허용·거부를 단언한다(`ST-49-1`).
 
 | 엔드포인트 그룹 | 조회자 | 운영자 | 관리자 |
 |---|---|---|---|
 | 조회 API(전체 현황·대시보드·XLog·트랜잭션·트레이스·통계·인스턴스·메트릭·알림 이력 조회) | ○ | ○ | ○ |
 | CSV 내보내기 | ○(감사) | ○(감사) | ○(감사) |
-| 바인드 파라미터 `full` 복호화 표시 | × | × | ○(`pii.view`, 감사) |
+| 바인드 파라미터 `full` 복호화 표시 | × | × | `pii.view`를 부여받은 관리자만(감사) |
 | 명령: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS | × | ○ | ○ |
-| 명령: ENV_DUMP·CONFIG_RELOAD·CONFIG_PUSH·KILL_SWITCH·RETRANSFORM | × | × | ○ |
+| 명령: ENV_DUMP·CONFIG_RELOAD | × | × | ○ |
 | 명령 결과 조회 | × | 본인 요청분 | 전부 |
 | 알림 규칙 생성·수정·삭제·비활성, 음소거, ACK | × | ○ | ○ |
 | 알림 채널 생성·URL/비밀값 변경·삭제·테스트 전송 | × | × | ○ |
@@ -665,14 +672,14 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 앱 등록 승인·앱 그룹·Apdex T·등록 정책 | × | × | ○ |
 | 앱 삭제 | × | × | ○ |
 | 토큰 발급·회전·폐기 | × | × | ○ |
-| 설정 변경(F-S29)·되돌리기 | × | × | ○ |
+| 설정 변경(F-S29)·되돌리기·킬 스위치·커스텀 메서드(모두 `ConfigPush`, 5.1·C-103) | × | × | ○ |
 | 사용자·역할·세션 강제 종료·잠금 해제 | × | × | ○ |
 | 감사 로그 조회·내보내기 | × | × | ○(감사) |
 | 개인정보 삭제 API·개인정보 설정 | × | × | ○ |
 | 보존 설정·TLS 리로드·마스터 키 상태 | × | × | ○ |
 | 자기 계정(비밀번호 변경·세션 목록·로그아웃) | ○ | ○ | ○ |
 | `/actuator/health` | 무인증 | | |
-| `/actuator/prometheus` | 메트릭 토큰 또는 베이직 + IP 허용 목록 | | |
+| `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
 
 ### 7.11 객체 수준 권한
 
@@ -680,7 +687,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 
 ### 7.12 Actuator
 
-`management.endpoints.web.exposure.include=health,info,prometheus`, 나머지 비활성(`env`·`heapdump`·`threaddump`·`loggers`·`mappings` 404, `ST-55-1`). `health`는 `show-details: never`, 무인증. `prometheus`는 `argos.metrics.auth: bearer|basic`(기본 bearer, 토큰은 설치 시 생성 `ARGOS_METRICS_TOKEN`) + `argos.metrics.allowed-cidrs`(기본 비어 있음 = 전부 거부 → 설치 스크립트가 로컬·사설 대역 안내). `info`는 버전만.
+`management.endpoints.web.exposure.include=health,info,prometheus`, 나머지 비활성(`env`·`heapdump`·`threaddump`·`loggers`·`mappings` 404, `ST-55-1`). `health`는 `show-details: never`, 무인증. Actuator는 관리 포트 8081에만 있다(C-7). `prometheus`·`info`는 베어러 토큰만 받는다(basic 없음, 무인증 로컬 스크랩 없음, ADR-0010 C-115 (b)(c)): 토큰 `argos.metrics.token`·`argos.metrics.token-file`(Compose는 설치 시 생성한 `secrets/metrics_token`) + `argos.metrics.allow-cidrs`(기본 비어 있음 = 전부 거부 → 설치기가 루프백과 Compose 네트워크 대역을 넣는다, C-114). `info`는 버전만.
 
 ### 7.13 API 레이트 리밋
 
@@ -692,7 +699,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 개인정보 삭제 API | 5/시간 | 사용자 | 동일 |
 | WebSocket 구독 변경 | 60/분 | 연결 | |
 
-초과: `429` + `Retry-After` + 본문 `{code:"rate_limited"}`. 메트릭 `argos_api_rate_limited_total{group}`.
+초과: `429` + `Retry-After` + 본문 `{code:"rate_limited"}`. 메트릭 `argos_ratelimit_rejections_total{scope}`(12 §9.4, ADR-0010 C-106 (8)).
 
 ### 7.14 에러 응답 마스킹
 
@@ -800,7 +807,7 @@ javascript:window.__xss=1
 <iframe srcdoc="<script>parent.__xss=1</script>">
 %3Cscript%3Ewindow.__xss%3D1%3C/script%3E (이중 인코딩)
 ```
-Playwright 전역 훅(`ui/e2e/global.setup.ts`): 모든 테스트의 `page` 생성 시 `page.on('dialog', fail)`, `page.on('pageerror', fail)`, 각 내비게이션·상호작용 후 `expect(await page.evaluate(() => window.__xss)).toBeUndefined()`; CSP 위반은 서버 `/api/v1/csp-report` 카운터(`argos_csp_violations_total`)를 테스트 시작·종료에 비교해 증가 0 단언(`ST-62-1`, `ST-46-1`). 시드 데이터 세트는 매 E2E 실행 전에 적재한다.
+Playwright 전역 훅(`ui/e2e/global.setup.ts`): 모든 테스트의 `page` 생성 시 `page.on('dialog', fail)`, `page.on('pageerror', fail)`, 각 내비게이션·상호작용 후 `expect(await page.evaluate(() => window.__xss)).toBeUndefined()`; CSP 위반 0 판정(`ST-62-1`, `ST-46-1`)은 서버 카운터가 아니라 브라우저 `securitypolicyviolation` 이벤트로 한다(모든 spec, 실서버 nonce 아래). 서버는 `report-uri`와 `report-to csp` + `Reporting-Endpoints`를 함께 보내지만 Chromium의 Reporting API는 보고를 묶어 늦게 보내고 컨텍스트를 닫으면 버릴 수 있어 E2E 판정에 맞지 않기 때문이다. 대조 시험은 일부러 위반을 일으켜 브라우저 이벤트가 잡히는지 확인하고(`csp-report.spec.ts`), 서버 수신·카운터(`argos_csp_violations_total`)는 서버 테스트가 두 형식(`application/csp-report`, `application/reports+json`) 모두 카운터를 올리는지로 확인한다. `ST-46-1`은 이 셋으로 대체한다(ADR-0010 C-188). 시드 데이터 세트는 매 E2E 실행 전에 적재한다.
 
 ### 9.6 CSV 수식 주입 방지
 
@@ -822,6 +829,7 @@ URL 상태는 zod 스키마(`ui/src/state/urlSchema.ts`)로 파싱한다: 앱 id
 | `Cache-Control`(API) | `no-store` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Reporting-Endpoints`(UI 페이지, CSP와 함께) | `csp="/api/v1/csp-report"`(9.9 `report-to csp`의 그룹) |
 
 ### 9.9 CSP
 
@@ -891,7 +899,7 @@ ARGOS_METRICS_TOKEN(32B) 를 /dev/urandom 기반으로 생성 → .env (umask 07
 
 ### 10.7 포트·바인드 정책
 
-Compose: `argos-server`만 `8080:8080`, `9100:9100` 바인딩. ClickHouse·PostgreSQL은 `ports:` 없음(내부 네트워크 `argos-net`). tar: ClickHouse `<listen_host>127.0.0.1</listen_host>`, PostgreSQL `listen_addresses='localhost'`. 서버 바인드 주소 `argos.server.http.bind`·`argos.collector.bind`(기본 `0.0.0.0`). 스모크 테스트가 기동 후 `ss -ltn`/`docker compose ps`로 노출 포트 집합 = {8080, 9100}을 단언(`ST-75-1`).
+Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND:-0.0.0.0}:9100:9100`을 게시한다. `ARGOS_HTTP_BIND`·`ARGOS_GRPC_BIND`는 Compose의 **호스트 쪽 게시 주소**이고 서버는 읽지 않는다. 컨테이너 안 리슨 주소는 정식 키 `server.address`·`argos.collector.bind`(기본 모든 인터페이스)다(ADR-0010 C-113). ClickHouse·PostgreSQL은 `ports:` 없음(내부 네트워크 `back`, `internal: true`). 관리 포트 8081은 컨테이너 안 `0.0.0.0:8081`에서 듣고(`MANAGEMENT_SERVER_ADDRESS`) 기본으로 호스트에 게시하지 않으며, `.env`의 `ARGOS_MGMT_EXPOSE=true`일 때만 `compose.mgmt.yaml`이 `127.0.0.1:8081:8081`로 게시한다. 베어러 토큰은 계속 필수다(7.12, C-114). 비컨테이너 설치의 관리 포트는 127.0.0.1 그대로다. tar: ClickHouse `<listen_host>127.0.0.1</listen_host>`, PostgreSQL `listen_addresses='localhost'`. 스모크 테스트(`smoke.sh`)가 기동 후 `ss -ltn`/`docker compose ps`로 노출 포트 집합 = {8080, 9100}(+ `ARGOS_MGMT_EXPOSE`면 127.0.0.1:8081)을 단언(`ST-75-1`).
 
 ### 10.8 DB 계정 최소 권한
 
@@ -956,12 +964,12 @@ CREATE TABLE audit_logs (
 ### 11.3 불변성·보존
 
 - `argos_app` 계정은 `audit_logs`에 INSERT·SELECT만. UPDATE·DELETE 권한 없음(`ST-82-2`). API에 PUT/PATCH/DELETE 경로가 없음을 OpenAPI 린트로 고정(`ST-82-1`).
-- 보존 `argos.audit.retention-days`(기본 365, 미결 20). 만료는 PG `argos_audit`(10.8)가 월 파티션 DROP(야간). 보존 단축은 RETENTION_CHANGED로 기록.
+- 보존 `argos.retention.audit`(기본 `365d`, 미결 20, 검증 하한 90일. DB 함수 `audit_logs_maintain_partitions`도 90일 안의 파티션 DROP을 거부, ADR-0010 C-116). 만료는 PG `argos_audit`(10.8)가 월 파티션 DROP(야간). 보존 단축은 RETENTION_CHANGED로 기록.
 - 기록 실패(DB 다운)는 요청을 실패시키지 않되 `argos_audit_write_failures_total`을 올리고 로컬 JSONL 폴백에 쓴다.
 
 ### 11.4 출력 포맷
 
-`argos.audit.sink`: `db`(기본), `+jsonl`(`logs/audit.jsonl`, 롤링), `+syslog`(RFC 5424, TLS 선택, 구조화 데이터 `[argos@XXXXX event="…" actor="…" …]`). JSONL 한 줄 = 11.2 레코드의 JSON. SIEM 연동 가이드는 17 문서.
+`argos.audit.sinks`(목록): `postgres`(필수), `file:<경로>`(JSONL, 100MiB × 10 롤링, 0600), `syslog://<host>:514`(UDP)·`syslog+tcp://`·`syslog+tls://`(RFC 5424, 구조화 데이터 SD-ID `argos@32473`). 싱크 실패 기록은 `argos.audit.fallback-file`(11.3). JSONL 한 줄 = 11.2 레코드의 JSON. SIEM 연동 가이드는 17 문서.
 
 ### 11.5 조회·내보내기
 
@@ -1179,11 +1187,11 @@ Gradle 소스셋 `securityTest`(서버)·`ui/e2e/security/`(UI). 매 PR 실행, 
 
 | 대상 | 요구 | 이유 |
 |---|---|---|
-| 10 에이전트 | `remote-config.allow` 평가기(5.5), `EnvDumpMasker`(5.4), 금지 접두사 정책(5.6), 명령 열거형 처리기·쿨다운(1.4·5.2), 토큰 보관 3방식·마스킹(2.6), TLS 설정 키·호스트명 검증·평문 플래그(3.4), 6.1~6.7의 capture 설정 키와 모드별 동작, `SqlNormalizer` 실패 안전·PII 케이스(6.5), 메시지 마스킹 세트(6.6), 로그 디렉터리 0700·INFO PII 금지(SEC-26), `UNAUTHENTICATED` 시 백오프 5분 고정(2.4), 동적 코드 로딩 API 미사용(ArchUnit 대상), Hello에 `plaintext`·`ip_mode`·`remote_config_allow` 필드 전송 | A 경계 보안의 구현처 |
-| 11 프로토콜 | `CommandType` 열거형(1.4 8종), `ConfigPush{change_id, entries}`·`ConfigApplyResult{applied_keys, rejected_keys{key:reason}, config_hash}`, `AgentHello.plaintext/ip_mode/remote_config_allow/token 메타데이터 규약`, `ServerHello.user_id_salt`·`default_ip_mode`·거부 사유 코드, 상한 수치(4.2)를 proto 주석에, 배치별 ack 의미(쿼터 드롭도 ack) | 메시지 계약 |
+| 10 에이전트 | `remote-config.allow` 평가기(5.5), `EnvDumpMasker`(5.4), 금지 접두사 정책(5.6), 명령 열거형 처리기·쿨다운(1.4·5.2), 토큰 보관 3방식·마스킹(2.6), TLS 설정 키·호스트명 검증·평문 플래그(3.4), 6.1~6.7의 capture 설정 키와 모드별 동작, `SqlNormalizer` 실패 안전·PII 케이스(6.5), 메시지 마스킹 세트(6.6), 로그 디렉터리 0700·INFO PII 금지(SEC-26), `UNAUTHENTICATED` 시 백오프 5분 고정·WARN 시간당 1회(2.4, C-102), 동적 코드 로딩 API 미사용(ArchUnit 대상), Hello에 `plaintext`·`ip_mode`·`remote_config_allow` 필드 전송 | A 경계 보안의 구현처 |
+| 11 프로토콜 | `CommandType` 열거형(1.4의 5종, 설정 변경·킬 스위치·커스텀 메서드는 `ConfigPush`, C-103), `ConfigPush{change_id, entries}`·`ConfigApplyResult{applied_keys, rejected_keys{key:reason}, config_hash}`, `AgentHello.plaintext/ip_mode/remote_config_allow/token 메타데이터 규약`, `ServerHello.user_id_salt`·거부 사유 코드(`ServerHello.default_ip_mode`는 두지 않음, C-101), 상한 수치(4.2)를 proto 주석에, 배치별 ack 의미(쿼터 드롭은 `ACK_PARTIAL_DROP`, C-130 (1)) | 메시지 계약 |
 | 12 서버 | 인터셉터 체인·설정 키(4.1~4.6), `TokenCache`·`SessionRegistry.closeAll`·레이트 리밋(2.4·2.5), 명령 서비스 권한·TTL·결과 암호화(5.1~5.3), 세션 레코드·폐기 캐시·리프레시 회전(7.1~7.4), CSRF·Origin 필터(7.6), WS 핸드셰이크·레지스트리(7.7), 설정 토큰 부트스트랩(7.8), 비밀번호 정책(7.9), Actuator·레이트 리밋·에러 어드바이스(7.12~7.14), 웹훅 검증기·HttpClient 설정·서명(8.1·8.4), `EnvelopeCipher`·`AttributeConverter`·rekey CLI(8.2·8.3), SMTP(8.5), CSV writer(9.6), CSP nonce 컨트롤러·리포트 엔드포인트(9.9), 감사 서비스·싱크(11), 삭제 API 작업(6.8), 자격증명 기동 검사(10.6), 메트릭 토큰 인증(7.12) | C 경계 구현처 |
 | 13 저장소 | `agent_tokens`(2.2), `user_sessions`(7.3), `audit_logs` 월 파티션·권한(11.2·11.3), `command_results.ciphertext`, `notification_channels.*_enc`, `apps.user_id_salt_enc`, `privacy_jobs`, `profile_step.detail_enc`(또는 detail 암호문 저장 방식) 컬럼, DB 계정 3+3 권한 부여 스크립트(10.8), 사전 90일 정리·`<overflow>` 해시 상수, 삭제 뮤테이션 패턴·측정 항목(P-4에 "뮤테이션 소요·암호화 컬럼 압축률" 추가) | 스키마·권한 |
-| 14 API | 모든 operation에 `x-argos-role`(+`x-argos-permission`), 7.10 매트릭스 반영, 7.11 UUID 경로, 7.13 레이트 리밋 그룹 표기, 7.14 표준 에러 스키마, 인증 엔드포인트(`/auth/login|refresh|logout|sessions`), `/setup`, `/admin/privacy/*`, `/admin/audit`, `/csp-report`, `/admin/tls/reload`, 채널 응답의 비밀값 마스킹 스키마, WS 구독·`reauth`·close 코드(4401·4413) | 계약 |
+| 14 API | 모든 operation에 `x-argos-role`(+ 개인정보 표시 operation은 `x-argos-pii: view`, C-106 (6)), 7.10 매트릭스 반영, 7.11 UUID 경로, 7.13 레이트 리밋 그룹 표기, 7.14 표준 에러 스키마, 인증 엔드포인트(`/auth/login|refresh|logout|sessions`), `/setup`, `/admin/privacy/*`, `/admin/audit`, `/csp-report`, `/admin/tls/reload`, 채널 응답의 비밀값 마스킹 스키마, WS 구독·`reauth`·close 코드(4401·4413) | 계약 |
 | 15 UI | 쿠키 기반 클라이언트(credentials include, CSRF 헤더), 9.1 목록·9.2 린트·9.3 컴포넌트·`safeHref`·zod URL 스키마, XSS 시드 E2E 전역 훅, antd `csp.nonce`, 설치 마법사 IP 모드 강제 단계, `pii.view` 조건부 표시·열람 감사 트리거, 상황판 모드와 kiosk 세션 구분, 토큰 1회 표시 UX, 채널 비밀값 재입력 UX, 감사 로그·개인정보 설정 화면 | E 경계 구현처 |
 | 17 배포·운영 | `init-env.sh`(10.6), 포트·바인드 템플릿(10.7), 자체 서명 인증서 생성·자체 CA 가이드(3.5), 인증서 교체 절차, 마스터 키·JWT 키·메트릭 토큰 생성·보관·교체 런북, 백업 암호화·권한·복구 리허설(10.9), 진단 번들 마스킹(2.6), syslog 연동 가이드(11.4), 에어갭 번들의 KEYS·검증 스크립트 동봉(10.3), 리버스 프록시 443 가이드, DB 계정 생성 스크립트 | 운영 절차 |
 | 18 테스트 | `securityTest` 소스셋·`ST-xx` id 체계(12.6), gzip 폭탄 RSS 측정, 매트릭스 생성 테스트(스펙 → 테스트), PII 시드 앱·grep 하네스(N-10c), XSS 시드 적재·전역 훅, testssl.sh 러너, ZAP 자동화 설정(12.7), ArchUnit 규칙 세트(동적 로딩 금지·`@Sensitive` 로그 금지·Advice 규칙), 2회 빌드 재현성 검사 | 검증 |

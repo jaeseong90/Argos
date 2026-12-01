@@ -36,13 +36,13 @@
 
 | 항목 | 규칙 |
 |---|---|
-| 세션 | `argos_at`(액세스 15분), `argos_rt`(리프레시, 8시간 비활동·24시간 절대) 쿠키. `HttpOnly; Secure; SameSite=Strict; Path=/api`. `Secure`는 TLS 종단이 서버 앞에 있어도 유지(리버스 프록시 가이드) |
+| 세션 | `argos_at`(액세스 15분), `argos_rt`(리프레시, 8시간 비활동·24시간 절대) 쿠키. 둘 다 `HttpOnly; Secure; SameSite=Strict`. `argos_at`은 `Path=/`(WebSocket `/ws`도 받아야 한다, C-107), `argos_rt`는 `Path=/api/v1/auth/refresh`·`Max-Age=86400`(C-106 (3)). `Secure`는 TLS 종단이 서버 앞에 있어도 유지(리버스 프록시 가이드) |
 | CSRF | 더블 서브밋: `GET /auth/csrf`가 `argos_csrf` 쿠키(HttpOnly 아님, SameSite=Strict)를 내리고, 상태 변경 요청(POST·PUT·PATCH·DELETE)은 `X-Argos-CSRF` 헤더에 같은 값을 보낸다. 서버는 쿠키·헤더 일치 + `Origin`(또는 `Sec-Fetch-Site: same-origin`) 검사. 불일치는 403 `csrf_invalid` |
 | 로그인 | `POST /auth/login` 성공 시 세션 식별자 재발급(세션 고정 방지). 실패 10회 → 423 `account_locked`(15분, 누진) |
 | 리프레시 | `POST /auth/refresh`는 `argos_rt`를 회전한다. 구 리프레시 재사용 감지 → 그 사용자 모든 세션 폐기 + 401 `session_revoked` |
-| 즉시 무효화 | 서버 측 `user_sessions` 레코드를 매 요청 확인(캐시 5초). 로그아웃·비밀번호 변경·역할 변경·강제 종료 시 다음 요청부터 401 |
+| 즉시 무효화 | 서버 측 `user_sessions` 레코드를 매 요청 확인(캐시 5초, 세션 폐기 이벤트가 그 캐시 항목을 즉시 비운다, C-106 (4)). 로그아웃·비밀번호 변경·역할 변경·강제 종료 시 다음 요청부터 401 |
 | 토큰 인증(예외) | `POST /events`(배포 마커)만 `Authorization: Bearer argos_...`(앱 단위 에이전트 토큰)를 대안으로 허용한다. 토큰의 앱과 요청 `app`이 다르면 403. 그 외 모든 엔드포인트는 쿠키 세션만 |
-| Actuator | `/actuator/health` 무인증(상세 숨김), `/actuator/prometheus`는 서버 설정의 베이직 또는 전용 베어러 토큰 + IP 허용 목록, 나머지 비활성(SEC-55) |
+| Actuator | `/actuator/health` 무인증(상세 숨김), `/actuator/prometheus`는 관리 포트에서 전용 베어러 토큰(`argos.metrics.token-file` 또는 `ARGOS_METRICS_TOKEN`) + IP 허용 목록(`argos.metrics.allow-cidrs`), 나머지 비활성(SEC-55) |
 
 ### 2.3 공통 쿼리 파라미터 (DSN-14-03)
 
@@ -106,7 +106,7 @@
 | 401 | 미인증·세션 만료·폐기 | `unauthenticated`, `session_expired`, `session_revoked` |
 | 403 | 권한 부족·CSRF·객체 소유 | `forbidden`, `csrf_invalid`, `not_owner`, `pii_view_required` |
 | 404 | 없음 | `not_found`(존재 여부를 권한으로 숨겨야 하면 403 대신 404) |
-| 409 | 상태 충돌 | `already_exists`, `invalid_state`(예: 이미 ACK) |
+| 409 | 상태 충돌 | `already_exists`, `invalid_state`(예: 이미 ACK), `instance_offline`(명령 대상에 세션 없음), `secret_unavailable`(마스터 키 없음·암호기 없음, C-226·C-231 (3)) |
 | 422 | 의미 검증 실패 | `webhook_destination_blocked`, `password_policy`, `template_variable_forbidden`, `remote_key_not_allowed` |
 | 423 | 계정 잠금 | `account_locked` |
 | 429 | 레이트 리밋 | `rate_limited` + `Retry-After` |
@@ -114,7 +114,7 @@
 | 503 | 저장소 불가·시작 중 | `storage_unavailable`, `starting` |
 | 504 | 쿼리 타임아웃 | `query_timeout`(UI "범위를 좁히세요") |
 
-에러 본문에 스택·내부 경로·SQL·호스트명을 넣지 않는다. 모든 에러는 `request_id`를 포함하고 서버 로그와 대조된다.
+에러 본문에 스택·내부 경로·SQL·호스트명을 넣지 않는다. 모든 에러는 `request_id`를 포함하고 서버 로그와 대조된다. ClickHouse 조회 문은 `query_id = <request_id>-<n>`(내부 probe는 `internal-` 접두)으로 API 요청과 상관하며 `system.query_log`에서 찾는다. `log_comment`는 쓰지 않는다(C-174).
 
 ### 2.7 레이트 리밋 (DSN-14-14, SEC-56)
 
@@ -122,7 +122,8 @@
 |---|---|---|
 | 로그인·리프레시·설정 토큰 | 분당 20 | IP |
 | 일반 API | 초당 50 | 사용자 |
-| 무거운 조회(텍스트 검색, 트레이스 30일, CSV, 알림 미리보기, 삭제 API) | 분당 10 | 사용자 |
+| 무거운 조회(HEAVY, 14 §2.7 ∪ 16 §7.13, ADR-0010 C-176 (2)): 전역 검색 `GET /search`(ID 조회·텍스트 검색), 트랜잭션 검색 `POST /apps/{appId}/transactions/search`(JSON·CSV), 단건 내보내기 `GET /transactions/{txId}/export`, CSV 내보내기(`format=csv`의 서비스·SQL·외부 호출·에러 그룹 통계와 인스턴스 비교, `GET /admin/audit/export`), 트레이스 `window=30d`, 알림 규칙 미리보기 `POST /alerts/rules/preview`, 채널 테스트 전송 `POST /alerts/channels/{id}/test` | 분당 10 | 사용자 |
+| 개인정보 삭제 API(`POST /admin/privacy/deletions`) | 시간당 5 | 사용자(16 §7.13, HEAVY와 별도 버킷) |
 | 명령 요청 | 분당 10, 인스턴스당 동시 1건 | 인스턴스(SEC-24). 사용자 구분 없음(인스턴스당 동시 1건이 더 엄격, C-231 (3)) |
 | WebSocket 구독 | 토큰 버킷 용량 20, 초당 1 보충(`subscribe`만 차감, `unsubscribe`·`ping`은 차감 없음) | 연결(C-213 (3)) |
 
@@ -133,7 +134,7 @@
 | 확장 | 값 | 의미 |
 |---|---|---|
 | `x-argos-role` | `public` \| `viewer` \| `operator` \| `admin` | 최소 역할. 상위 역할 포함. **모든 operation 필수**(린트) |
-| `x-argos-audit` | 이벤트 이름(예: `token.create`) | 감사 로그 이벤트 카탈로그(SEC-80)와 1:1. 상태 변경·민감 열람 operation 필수 |
+| `x-argos-audit` | 16 §11.1 카탈로그 이벤트 이름(예: `TOKEN_ISSUED`), 여러 개면 쉼표로 결합, 감사하지 않는 상태 변경 operation은 `none` | 감사 로그 이벤트 카탈로그(SEC-80)와 1:1(C-106 (7), C-132 (3)). 상태 변경·민감 열람 operation 필수 |
 | `x-argos-pii` | `view` | 바인드 파라미터 `full`·환경 덤프 등 추가 권한 `pii.view` 필요 |
 | `x-argos-untrusted` | true(스키마 속성) | 수집 유래 문자열. 클라이언트는 텍스트로만 렌더 |
 | `x-argos-csv` | true | `format=csv` 지원 |
@@ -142,9 +143,9 @@
 
 ### 2.9 호환성 diff 린트
 
-- 스펙은 코드에서 생성해 `server/openapi/argos-v1.yaml`로 커밋한다(8장).
+- 스펙은 코드에서 생성해 `docs/api/openapi.yaml`로 커밋한다(8장, C-28·C-151·C-193 (1)).
 - CI: `oasdiff breaking <main> <PR>`이 breaking을 보고하면 PR에 `breaking-change` 라벨이 없을 때 실패. 라벨이 있으면 CHANGELOG `Changed`·업그레이드 가이드 항목 존재를 확인한다.
-- Spectral 규칙: `x-argos-role` 누락 실패, 상태 변경 operation의 `x-argos-audit` 누락 실패, 2xx 응답 스키마 누락 실패, `operationId`는 `<resource>_<verb>`(예: `transactions_search`), 수집 유래 문자열 속성의 `x-argos-untrusted` 누락 경고.
+- 린트 규칙은 Spectral이 아니라 `check`에 들어가는 JUnit 계약 테스트(`:server:contractTest`)로 구현한다(Java만 빌드할 때도 돈다, 0.x에 Spectral 미도입, C-151): `x-argos-role` 누락 실패, 상태 변경 operation의 `x-argos-audit` 누락 실패(값은 카탈로그 이름의 쉼표 결합 또는 `none`), 2xx 응답 스키마 누락 실패, `operationId`는 `<resource>_<verb>`(예: `transactions_search`), 수집 유래 문자열 속성의 `x-argos-untrusted` 누락 실패, 64비트 키 속성·파라미터가 `type: string`·`pattern: '^[0-9]{1,20}$'`이 아니면 실패(C-175 (2)).
 - `/admin/audit`에 DELETE·PUT·PATCH operation이 있으면 실패(SEC-82).
 
 ### 2.10 신뢰할 수 없는 문자열 (DSN-14-13)
@@ -165,7 +166,7 @@
 - 소스 선택은 `source` 파라미터로 강제할 수 없다(일관성). 단, 테스트·정합 검사용으로 `admin` 역할만 `X-Argos-Debug-Source` 헤더를 쓸 수 있다(값 `raw`\|`1m`\|`1h`, 다른 역할은 무시). 강제한 수준은 범위 전체를 그 수준에서 읽고, 범위가 그 수준 경계에 맞지 않으면 400 `range_invalid`(`not_aligned`), 보존 규칙은 적용하지 않는다. 인스턴스 축 조회(대시보드 `instance[]`·`exclude_instance[]`)는 `instance_stat_1m/1h`를 쓴다(C-212 (1)). 시간 롤업이 없는 계열(`error_stat_1m`)은 7일을 넘어도 `*_1m`에 머문다.
 - 범위 상한·행 제한·타임아웃은 4장 각 표의 "제한" 열. ClickHouse 쿼리는 `argos_reader`로 `max_execution_time=10`, `max_rows_to_read`, `max_result_rows`를 전달한다. 초과는 504 `query_timeout` 또는 `truncated`.
 
-캐시: 롤업 소스(≤7일·>7일) 응답은 `Cache-Control: private, max-age=30`, 원본·실시간 범위는 `no-store`. 모든 API 응답은 `Vary: Cookie`.
+캐시: 모든 API 응답은 소스와 무관하게 `Cache-Control: no-store`다(SEC-45, 롤업 응답 캐시 예외 없음, C-106 (9)). 예외는 UI 정적 자산뿐이다: 해시 파일명 `/assets/**`는 `Cache-Control: public, max-age=31536000, immutable`, nonce를 주입하는 `index.html`은 `no-store`(C-190).
 
 ## 4. 엔드포인트
 
@@ -176,7 +177,7 @@
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
 | `GET /setup/status` | public | - | `{ needs_setup, server_version, demo_mode }` | 관리자 존재 시 `needs_setup: false`. `demo_mode`는 데모 모드(`argos.demo.enabled`, Compose 데모 프로파일) 여부로, UI가 로그인 전 화면부터 데모 배너를 띄운다(C-243 (2)(4)) |
-| `POST /setup/admin` (A) | public + 설정 토큰 | `{ setup_token, username, password, ip_mode: full\|masked\|off }` | 201 `{ user }` + 로그인 세션 | 토큰 30분·1회. 관리자 존재 시 404. SEC-47·SEC-31 |
+| `POST /setup/admin` (A) | public + 설정 토큰 | `{ setup_token, username, password, ip_mode: full\|masked\|off }`(토큰은 본문 또는 `X-Argos-Setup-Token` 헤더) | 201 `{ user }` + 로그인 세션 | 토큰 30분·1회. 토큰 없음·틀림·만료·재사용은 모두 403 `forbidden`(관리자를 만든 토큰의 재사용은 관리자 존재 판정보다 먼저 403), 그 밖에 관리자 존재 시 404(C-106 (1)). SEC-47·SEC-31 |
 | `GET /auth/csrf` | public | - | `{ csrf_token }` + `argos_csrf` 쿠키 | |
 | `POST /auth/login` (A) | public | `{ username, password }` | `{ user, roles, must_change_password, session_expires_at }` + 쿠키 | 423 잠금, 분당 20/IP |
 | `POST /auth/refresh` | public(쿠키) | - | `{ session_expires_at }` + 쿠키 회전 | 재사용 감지 → 401 `session_revoked` |
@@ -211,15 +212,17 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /apps/{appId}/dashboard` | viewer | `from`, `to`, `kind`, `step?`, `baseline?: 1d\|7d`, `instance[]`, `exclude_instance[]`(≤ 100, `instance`와 같은 id면 400) | `data.tiles: { tps, avg_ms, p95_ms, p99_ms, error_rate, active, count, delta: {basis: prev\|7d, tps, avg_ms, p95_ms, p99_ms, error_rate, active} }`, `data.series: { ts[], count[], tps[], avg_ms[], p95_ms[], p99_ms[], error_rate[], active[], heap_used[], heap_max[], gc_pause_ms[], cpu[], system_cpu[], tomcat_busy_ratio[], pool_usage_ratio: {pool: []}, ext_time_ms[], ext_errors[] }`, `data.baseline?: 같은 구조(offset 적용)`, `data.instances[]`(타일), `data.firing[]`, `data.collection: { agent_drops, server_drops, server_drops_quota, ingest_lag_s, clock_skew_instances, excluded, late, batch_running }`, `data.events[]`(4.12 스키마), `data.outages[]: [{from, to, reason}]`(D-18) | `app_stat_*`(`instance[]`·`exclude_instance[]`가 있으면 `instance_stat_1m/1h`), `metric*`, 세션·알림·이벤트 | 범위 ≤ 1년, 버킷 ≤ 720. 증감: tps·avg_ms·p95_ms·p99_ms는 비교 구간 같은 타일 대비 상대값, error_rate는 절대 차, active는 비교 구간 `series.active` 평균 대비 상대값. `series.cpu`·`system_cpu`는 버킷별 인스턴스 평균의 평균(C-212 (1)·C-220 (5)) |
-| `GET /apps/{appId}/instances/compare` | viewer | `from`, `to`, `kind` | `[{ instance_id, name, state, tps, p95_ms, error_rate, active, heap_ratio, cpu, pool_usage_ratio, uptime_s, outlier: { p95, error_rate, cpu }(앱 평균 대비 2σ) }]` | `service_stat_*` 인스턴스 축(13 문서에 `instance_stat_1m` 요청), `metric_1m` | |
+| `GET /apps/{appId}/dashboard` | viewer | `from`, `to`, `kind`, `step?`, `baseline?: 1d\|7d`, `instance[]`, `exclude_instance[]`(≤ 100, `instance`와 같은 id면 400) | `data.tiles: { tps, avg_ms, p95_ms, p99_ms, error_rate, active, count, delta: {basis: prev\|7d, tps, avg_ms, p95_ms, p99_ms, error_rate, active} }`, `data.series: { ts[], count[], tps[], avg_ms[], p95_ms[], p99_ms[], error_rate[], active[], heap_used[], heap_max[], gc_pause_ms[], cpu[], system_cpu[], tomcat_busy_ratio[], pool_usage_ratio: {pool: []}, ext_time_ms[], ext_errors[] }`, `data.baseline?: 같은 구조(offset 적용)`, `data.instances[]`(타일), `data.firing[]`, `data.collection: { agent_drops, server_drops, server_drops_quota, ingest_lag_s, clock_skew_instances, excluded, late, batch_running }`, `data.events[]`(4.12 스키마), `data.outages[]: [{from, to, reason}]`(D-18) | `app_stat_*`(`instance[]`·`exclude_instance[]`가 있으면 `instance_stat_1m/1h`), `metric*`, 세션·알림·이벤트 | 범위 ≤ 1년, 버킷 ≤ 720. 증감: tps·avg_ms·p95_ms·p99_ms는 비교 구간 같은 타일 대비 상대값, error_rate는 절대 차, active는 비교 구간 `series.active` 평균 대비 상대값. `series.cpu`·`system_cpu`는 버킷별 인스턴스 평균의 평균(C-212 (1)·C-220 (5)). `series.active`는 서버가 액티브 스냅샷마다 기록하는 인스턴스별 게이지 `argos_active_transactions`(metric 경로)의 버킷 평균을 인스턴스 합한 값이고, 스냅샷 없는 버킷은 null(C-178 (1)) |
+| `GET /apps/{appId}/instances/compare` | viewer | `from`, `to`, `kind` | `[{ instance_id, name, state, tps, p95_ms, error_rate, active, heap_ratio, cpu, pool_usage_ratio, uptime_s, outlier: { p95, error_rate, cpu } }]`. `outlier`는 leave-one-out 2σ: 인스턴스 i마다 나머지 인스턴스 값의 평균 μ₋ᵢ와 표본 표준편차 σ₋ᵢ를 구해, 값이 있는 인스턴스가 3개 이상이고 abs(xᵢ − μ₋ᵢ) > 2 × max(σ₋ᵢ, 0.05 × abs(μ₋ᵢ))이면 true, 값이 있는 인스턴스가 2개 이하면 항상 false, 값이 없으면 null(C-177) | `instance_stat_1m/1h`(C-212 (1)), `metric*` | |
 
 ### 4.5 XLog (F-U02)
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /apps/{appId}/xlog` | viewer | `from`, `to`, `kind`, `service[]`, `instance[]`, `error?`, `min_ms?`, `max_ms?`, `limit≤100000`, `color_by?: status\|instance\|service` | **컬럼형 JSON**: `data: { tx_id: string[](u64 문자열), ts: number[](epoch ms), elapsed_ms: number[], status: number[](0 정상 1 지연 2 에러), instance_id: number[], service_id: number[], kind: number[] }`, `data.dictionary: { service: {id: name}, instance: {id: name} }`, `meta.shown/total/sampling`, `meta.slow_threshold_ms`, `meta.outages[]` | `xlog` | 범위 ≤ 24h. 10만 점 초과 시 A-5 샘플링(결정적). 응답 gzip. 2초(N-07) |
+| `GET /apps/{appId}/xlog` | viewer | `from`, `to`, `kind`, `service[]`, `instance[]`, `error?`, `min_ms?`, `max_ms?`, `limit≤100000`, `color_by?: status\|instance\|service` | **컬럼형 JSON**: `data: { tx_id: string[](u64 문자열), ts: number[](epoch ms), elapsed_ms: number[], status: number[](0 정상 1 지연 2 에러), instance_id: number[], service_id: string[](u64 문자열), kind: number[] }`, `data.dictionary: { service: {id: name}, instance: {id: name} }`, `meta.shown/total/sampling`, `meta.slow_threshold_ms`, `meta.outages[]` | `xlog` | 범위 ≤ 24h. 10만 점 초과 시 A-5 샘플링(결정적). 응답 gzip. 2초(N-07) |
 | `POST /apps/{appId}/xlog/summary` | viewer | `{ from, to, min_ms, max_ms, kind, service[], instance[] }`(드래그 영역) | `{ count, by_service: [{service_id, name, count, avg_ms, max_ms, errors}](상위 10), by_instance[], by_error_class[], by_status[] }` | `xlog` | 범위 ≤ 24h, 1초 |
+
+부호 없는 64비트 키(`tx_id`와 xxh3_64 사전 키 `service_id`·`sql_id`·`host_id`·`db_id`·에러 그룹 키 등)는 REST·WS·CSV·URL 모두 부호 없는 10진 문자열이다(OpenAPI `type: string`, `pattern: '^[0-9]{1,20}$'`). 2^53 안쪽 정수 키(`app_id`·`instance_id` 등)는 number다. UI는 64비트 키를 불투명 문자열로 다루고 `Number()`로 바꾸지 않는다(C-175 (1)).
 
 `format=binary`(application/x-argos-xlog, 32바이트 고정 레코드)는 1.x 예약. 1.0은 컬럼형 JSON + gzip으로 N-07을 만족한다(PoC P-5에서 10만 점 전송·파싱 시간 측정).
 
@@ -230,7 +233,7 @@
 | `POST /apps/{appId}/transactions/search` | viewer | `{ from, to, kind, filters: { service_id[], instance_id[], http_status[], error?, error_class_id[], error_group_id?, min_ms, max_ms, remote_ip?(모드 masked면 /24), user_id?, request_id?, sql_id?(SQL 포함, A-10), version_id[], has_profile?, trace_id? }, sort: elapsed_ms:desc\|ts:desc, cursor, limit≤1000 }` | `[{ tx_id, ts, service, elapsed_ms, http_status, error_class, instance, sql_count, sql_time_ms, ext_count, ext_time_ms, user_id?, has_profile, kind, version }]` | `xlog`(+ bloom `tx_id`·`trace_id`·`sql_ids`) | 범위 ≤ 24h. `user_id`·`request_id` 검색은 1시간 3초(N-24). 텍스트 필터 각 1KB |
 | `GET /transactions/{txId}` | viewer | `ts?`(힌트) | 상세(아래 스키마) | `xlog` 1행(ts는 `tx_id >> 23`으로 복원) + `profile_step` + 사전 | 0.5초. 없으면 404 |
 | `GET /transactions/{txId}/baseline` | viewer | - | `{ service_p50_ms, service_p95_ms, percentile_of_this, sample_normal_tx_id }` | `service_stat_1m`(±30분), `xlog` | 같은 서비스·같은 인스턴스 우선 |
-| `GET /transactions/{txId}/export` (A: `transaction.export`) | viewer | - | 상세 JSON 파일(`Content-Disposition`) | | 분당 10 |
+| `GET /transactions/{txId}/export` (A: `EXPORT_CSV`(detail `format=json`)·`SENSITIVE_VIEW`) | viewer | - | 상세 JSON 파일(`Content-Disposition`) | | 분당 10. 감사 이름은 16 §11.1 카탈로그(C-176 (1)) |
 
 트랜잭션 상세 스키마(요지)
 
@@ -256,7 +259,7 @@
 }
 ```
 
-- `params`는 모드에 따라 `masked`(타입만) / `partial` / `full`(응답에 `x-argos-pii`, 요청자가 `pii.view` 없으면 `masked`로 강등하고 `params_mode: "masked_by_role"`). `full` 열람은 감사 `pii.view`.
+- `params`는 모드에 따라 `masked`(타입만) / `partial` / `full`(응답에 `x-argos-pii`, 요청자가 `pii.view` 없으면 `masked`로 강등하고 `params_mode: "masked_by_role"`). `full` 열람은 감사 `SENSITIVE_VIEW`(C-106 (7)).
 - `measured.cpu/alloc=false`면 UI는 "측정 불가"(D-23).
 - 연속 반복 step은 서버가 접지 않는다. UI가 `sql_id`·`parent_seq` 동일 연속 구간을 접는다(15 문서).
 
@@ -275,8 +278,8 @@
 | `GET /apps/{appId}/services/stats` | viewer | `from`, `to`, `kind`, `sort(count\|error_rate\|avg_ms\|p95_ms\|p99_ms\|max_ms\|apdex\|sum_ms)`, `limit≤500`, `split_version?`, `compare_prev?` | `[{ service_id, service, version?, count, errors, error_rate, avg_ms, p50_ms, p95_ms, p99_ms, max_ms, apdex, sum_ms, sql_time_ratio, ext_time_ratio, delta?: {count, p95_ms, error_rate} }]` | `service_stat_1m/1h` | 1초 |
 | `GET /apps/{appId}/services/{serviceId}` | viewer | `from`, `to`, `kind`, `step?` | `{ service, series: {ts[], count[], p95_ms[], p99_ms[], error_rate[]}, by_version[], by_instance[], top_sql[](10), top_external[](10), top_error_groups[](10) }` | 롤업 + `sql_stat_*`(서비스 축은 13 문서 요청) | |
 | `GET /apps/{appId}/sql/stats` | viewer | `from`, `to`, `kind`, `db_id?`, `sort(sum_ms\|count\|avg_ms\|max_ms\|errors\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ sql_id, sql_normalized(2KB), db: {db_id, vendor, host, name}, count, errors, sum_ms, avg_ms, max_ms, p50_ms, p95_ms, p99_ms, fetch_rows, delta? }]`. 백분위는 버킷 추정(`estimated: true`, C-14), `sort=p95_ms`는 응답의 추정 p95 순(C-222 (3)) | `sql_stat_1m/1h`(전수, D-12) | 1초 |
-| `GET /apps/{appId}/sql/{sqlId}` | viewer | `from`, `to` | `{ sql_normalized, sql_text(64KB, truncated), norm_version, series, by_db[], by_service[](count·share), by_instance[], wait_ms_total, related_tx: {note: "profiled only", items[]} }` | `sql_stat_*`, 사전, `xlog.sql_ids`(A-10) | |
-| `GET /apps/{appId}/external/stats` | viewer | `from`, `to`, `sort(sum_ms\|count\|errors\|timeouts\|avg_ms\|max_ms\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ host_id, host, path_pattern?, count, p50_ms, p95_ms, errors, timeouts, connect_failures, delta? }]`. `sort=p95_ms`는 추정 p95 순(C-222 (3)) | `ext_stat_1m/1h` | |
+| `GET /apps/{appId}/sql/{sqlId}` | viewer | `from`, `to` | `{ sql_normalized, sql_text(64KB, truncated), norm_version, series, by_db[], by_service[](count·share), by_instance[], wait_ms_total, related_tx: {note: "profiled only", items[]} }`. `wait_ms_total`은 측정하지 않는다(SQL 문에 연결 대기를 귀속하는 경로 없음, 1.x 백로그): 항상 null(C-178 (2)) | `sql_stat_*`, 사전, `xlog.sql_ids`(A-10) | |
+| `GET /apps/{appId}/external/stats` | viewer | `from`, `to`, `sort(sum_ms\|count\|errors\|timeouts\|avg_ms\|max_ms\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ host_id, host, path_pattern?, count, p50_ms, p95_ms, errors, timeouts, connect_failures, delta? }]`. `sort=p95_ms`는 추정 p95 순(C-222 (3)). 경로는 저장하지 않아 통계 키는 호스트이고 `path_pattern`은 항상 null(C-178 (3)·C-223 (5)) | `ext_stat_1m/1h` | |
 | `GET /apps/{appId}/external/{hostId}` | viewer | `from`, `to` | `{ host, series: {ts[], count[], errors[], timeouts[], connect_failures[], …}(버킷별 timeouts·connect_failures, C-222 (7)), by_service[], related_tx[] }` | | |
 | `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `sort(count\|first_seen\|last_seen)`, `limit≤500`, `compare_prev?` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[], delta?: {count(직전 구간 0이면 null), p95_ms: null, error_rate: null} }]`(C-222 (3)) | `error_stat_1m` + PG `error_groups` | |
 | `GET /apps/{appId}/errors/groups/{groupId}` | viewer | `from`, `to` | `{ ...group, sample_stack[](앱 프레임 표시), series, by_version[], by_instance[], by_service[], recent_tx[](10) }` | + `xlog.error_group_id` | |
@@ -294,22 +297,22 @@
 |---|---|---|---|---|---|
 | `GET /instances/{instanceId}/metrics` | viewer | `names[]`(≤50), `from`, `to`, `step?` | `{ series: [{ name, labels, kind: gauge\|counter, unit, ts[], value[](null 결측) }] }` | `metric`/`metric_1m`/`metric_1h` | 시리즈 50, 포인트 2,000/시리즈 |
 | `GET /instances/{instanceId}/metrics/names` | viewer | - | 이름·라벨·종류·단위 목록 | 레지스트리 | |
-| `POST /instances/{instanceId}/commands` (A: `command.request`) | operator / admin | `{ type: thread_dump\|thread_stack\|self_diagnosis\|reload_config\|env_dump, args?: { thread_id?, tx_id? } }` | 202 `{ command_id(UUID), status: queued, ttl_s: 60 }` | PG `commands` → 세션 스트림 | `env_dump`·`reload_config`는 admin(SEC-21). 분당 10/인스턴스. 인스턴스 DOWN이면 409 `instance_offline` |
-| `GET /commands/{commandId}` | 요청자 또는 admin | - | `{ command_id, type, instance_id, requested_by, requested_at, status: queued\|sent\|done\|failed\|expired, duration_ms, result_size, error? }` | | 타인 조회 403(SEC-50) |
-| `GET /commands/{commandId}/result` (A: `command.result.view`) | 요청자 또는 admin | `format?: json\|text` | 스레드 덤프 파싱 결과 `{ threads: [{ id, name, state, virtual, locks_held[], waiting_on, frames[], tx_id? }], deadlocks[], truncated }` 또는 원문 다운로드 | PG(복호화) | `env_dump` 결과는 마스킹된 상태로만 존재(SEC-20) |
+| `POST /instances/{instanceId}/commands` (A: `COMMAND_REQUESTED`·`COMMAND_REJECTED`) | operator / admin | `{ type: thread_dump\|thread_stack\|self_diagnosis\|reload_config\|env_dump, args?: { thread_id?, tx_id? } }` | 202 `{ command_id(UUID), status: queued, ttl_s: 60 }` | PG `commands` → 세션 스트림 | `env_dump`·`reload_config`는 admin(SEC-21). 분당 10/인스턴스(초과 429). 세션이 없으면 409 `instance_offline`, 그 인스턴스의 다른 명령이 진행 중이면 409 `invalid_state`, 마스터 키(암호기)가 없으면 409 `secret_unavailable`(결과는 암호화 저장, C-231 (3)) |
+| `GET /commands/{commandId}` | 요청자 또는 admin | - | `{ command_id, type, instance_id, requested_by, requested_at, status: queued\|sent\|done\|failed\|expired, duration_ms, result_size, error? }` | | 타인 조회 403(SEC-50). 종료 규칙(C-231 (3)): queued 60초 → `expired`(error `ttl`), sent 120초 → `expired`(`timeout`), 세션 종료 → `expired`(`session_ended`), 에이전트 REJECTED·COOLDOWN → `failed`(`rejected`·`cooldown`) |
+| `GET /commands/{commandId}/result` (A: `COMMAND_RESULT_VIEWED`·`SENSITIVE_VIEW`) | 요청자 또는 admin | `format?: json\|text` | 스레드 덤프 파싱 결과 `{ threads: [{ id, name, state, virtual, locks_held[], waiting_on, frames[], tx_id? }], deadlocks[], truncated }` 또는 원문(`format=text`, JSON 봉투 안의 텍스트) | PG(복호화) | `env_dump` 결과는 마스킹된 상태로만 존재(SEC-20). 결과 보존은 `argos.retention.command-results`(12 §10, 기본 30일, C-231 (3)) |
 | `GET /instances/{instanceId}/commands` | operator | `limit≤100` | 명령 이력 | | |
 
 ### 4.11 전역 검색 (F-U14)
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /search` | viewer | `q`(≤1KB), `type?: auto\|tx\|trace\|user\|request\|service\|sql\|instance`, `app?`, `env?`, `from?`, `to?` | `{ matches: [{ type, label, target: {route, params} , score }] }`. `auto`: 숫자 19~20자리 → tx, 32 hex → trace, 그 외 텍스트 | ID 조회(M): `xlog` bloom / 텍스트(S): PG `dictionary` `pg_trgm` | `user`·`request`는 `from/to` 필수(1시간 3초, N-24). 텍스트는 분당 10 |
+| `GET /search` | viewer | `q`(≤1KB), `type?: auto\|tx\|trace\|user\|request\|service\|sql\|instance`, `app?`, `env?`, `from?`, `to?` | `{ matches: [{ type, label, target: {route, params} , score }] }`. `auto`: 숫자 15~20자리이고 C-121 epoch 기준으로 복원한 시각이 타당하면(미래가 아님) → tx(2026년 tx_id는 18자리), 32 hex → trace, 그 외 텍스트(C-175 (3)). `type=tx`는 부호 없는 64비트 10진이면 받는다 | ID 조회(M): `xlog` bloom / 텍스트(S): PG `dictionary` `pg_trgm` | `user`·`request`는 `from/to` 필수(1시간 3초, N-24). 텍스트는 분당 10 |
 
 ### 4.12 이벤트 (F-S18)
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
-| `POST /events` (A: `event.create`) | operator 또는 **앱 토큰 Bearer** | `{ app(또는 app_id), env, type: deploy\|custom, title(256), version?, detail?(2KB), ts?(기본 now) }` | 201 `{ event_id }` | 토큰 인증 시 토큰의 앱만. 분당 60/앱 |
+| `POST /events` (A: `EVENT_CREATED`) | operator 또는 **앱 토큰 Bearer** | `{ app(또는 app_id), env, type: deploy\|custom, title(256), version?, detail?(2KB), ts?(기본 now) }` | 201 `{ event_id }` | 토큰 인증 시 토큰의 앱만. 분당 60/앱 |
 | `GET /apps/{appId}/events` | viewer | `from`, `to`, `type[]` | `[{ event_id, ts, type: deploy\|start\|stop\|config\|state\|apdex\|custom, title, version, detail, instance_id?, actor? }]` | 1,000행. 자동 이벤트(기동·종료·설정 변경·상태 전이)는 서버가 생성 |
 | `DELETE /events/{eventId}` (A) | admin | - | 204 | `custom`·`deploy`만 |
 
@@ -368,7 +371,7 @@
 | `POST /admin/pending-registrations/{id}/approve` (A) | admin | `{ group?, apdex_t_ms? }` | 201 `{ app, token(1회) }` | 앱 토큰 한도(활성 5개)에 걸리면 승인은 반영된 채 409 `invalid_state`("approved, but no token was issued", details `approval: applied`·`token: not_issued`)(C-231 (8)·C-233 (2)) |
 | `POST /admin/pending-registrations/{id}/reject` (A) | admin | - | 204 | |
 | `GET /admin/apps/{appId}/tokens` | admin | - | `[{ token_id, prefix(14자: argos_ + 8), created_by, created_at, expires_at, grace_until, revoked_at, last_used_at, state: active\|rotating\|revoked\|expired, instances_using }]` | 원문 없음(SEC-02). 토큰에 이름 없음(C-231 (1)) |
-| `POST /admin/apps/{appId}/tokens` (A: `token.create`) | admin | `{ expires_in_days?: 365 }` | 201 `{ token_id, token: "argos_..." }` **1회만** | 앱당 활성 5개(rotating 포함) → 409 |
+| `POST /admin/apps/{appId}/tokens` (A: `TOKEN_ISSUED`) | admin | `{ expires_in_days?: 365 }` | 201 `{ token_id, token: "argos_..." }` **1회만** | 앱당 활성 5개(rotating 포함) → 409 |
 | `POST /admin/tokens/{tokenId}/rotate` (A) | admin | `{ grace_days?: 7 }` | 201 새 토큰 1회 + 구 토큰 `rotating`(만료 시각) | SEC-04. 새 토큰은 이전 토큰의 만료를 이어받는다. 활성 5개면 회전도 409(C-231 (1)) |
 | `POST /admin/tokens/{tokenId}/revoke` (A) | admin | `{ reason }` | 204 | 활성 세션 5초 내 종료. 이미 폐기된 토큰 재폐기 409. 만료 잡이 닫는 세션의 종료 사유도 `TOKEN_REVOKED_CLOSE`(프로토콜에 만료 사유 없음, C-231 (1)) |
 | `GET /admin/apps/{appId}/config` | admin | - | `{ remote_allowed_keys[](교집합·인스턴스별 차이), current: {key: value}, drift: [{instance_id, key, value}] }` | F-S29 |
@@ -382,8 +385,8 @@
 | `PATCH /admin/users/{id}` (A) | admin | `{ roles?, enabled?, permissions?: ["pii.view"], kiosk_session?: {allowed, ip_cidrs[]} }` | 200 | 역할 변경 시 세션 폐기 |
 | `POST /admin/users/{id}/sessions/revoke` (A) · `/password/reset` (A) · `/unlock` (A) | admin | | 204 | |
 | `GET /admin/audit` | admin | `from`, `to`, `actor?`, `action?`, `target_type?`, `target_id?`, `cursor`, `limit≤500` | `[{ ts, actor: {type: user\|system\|agent, id, name}, ip, user_agent, action, target: {type, id, name}, result, before?, after?, request_id, pii_subject? }]` | 읽기 전용(SEC-82). PUT·PATCH·DELETE 없음 |
-| `GET /admin/audit/export` (A: `audit.export`) | admin | 같은 필터, `format=csv` | CSV | 분당 10 |
-| `POST /admin/privacy/deletions` (A: `privacy.delete`) | admin | 본문 `{ user_id \| ip(정확히 하나), from, to(필수, ≤ 30일), app_id? }` | 202 `{ job_id, status, subject_kind, from, to, app_id, rollups_excluded, notices }` | SEC-33. 대상 값은 요청 본문으로만 받는다(URL·쿼리스트링 금지: 액세스 로그 노출 방지). `DELETE /admin/privacy/subjects`는 제거(1.0 전, 하위 호환 없음, C-241 (3)·C-242 (1)). 롤업 제외 명시. 사용자당 시간당 5회 |
+| `GET /admin/audit/export` (A: `AUDIT_LOG_EXPORTED`) | admin | 같은 필터, `format=csv` | CSV | 분당 10 |
+| `POST /admin/privacy/deletions` (A: `PRIVACY_DELETE_REQUESTED`) | admin | 본문 `{ user_id \| ip(정확히 하나), from, to(필수, ≤ 30일), app_id? }` | 202 `{ job_id, status, subject_kind, from, to, app_id, rollups_excluded, notices }` | SEC-33. 대상 값은 요청 본문으로만 받는다(URL·쿼리스트링 금지: 액세스 로그 노출 방지). `DELETE /admin/privacy/subjects`는 제거(1.0 전, 하위 호환 없음, C-241 (3)·C-242 (1)). 롤업 제외 명시. 사용자당 시간당 5회 |
 | `GET /admin/privacy/jobs/{jobId}` | admin | - | `{ status: queued\|running\|done\|failed, tables: [{name, mutation_id, done}], rows_affected }` | |
 | `GET /admin/settings/retention` · `PUT` (A) | admin | `{ xlog_days, profile_days, stat_raw_days, metric_raw_days, rollup_1m_days, rollup_1h_days }` | | 적용은 다음 TTL 주기 + 러너(N-08). 단축은 확인 필드 |
 | `GET /admin/settings/privacy` · `PUT` (A) | admin | `{ default_ip_mode, mask_patterns[], query_string_mode, trusted_proxies[] }` | | 서버 기본값. 에이전트 로컬 설정이 우선(하드 캡) |
@@ -403,8 +406,8 @@
 | 경로 | 인증 | 내용 |
 |---|---|---|
 | `GET /actuator/health` | 없음 | `{ status }`만(`show-details: never`) |
-| `GET /actuator/info` | viewer 세션 | 버전·커밋·프로토콜 |
-| `GET /actuator/prometheus` | 베이직 또는 전용 베어러(`argos.metrics.token`) + IP 허용 목록 | OpenMetrics. 02 §7 명명 규약 |
+| `GET /actuator/info` | 관리 포트(8081, 127.0.0.1), `/actuator/prometheus`와 같은 베어러 메트릭 토큰(`argos.metrics.token` 또는 `argos.metrics.token-file`) + IP 허용 목록(`argos.metrics.allow-cidrs`). 허용 목록 밖 403, 토큰 없음·불일치 401(`ManagementAccessFilter`) | `{ version, commit, protocol }`만(기본 contributor 끔) |
+| `GET /actuator/prometheus` | 관리 포트(`management.server.port`), 전용 베어러(`argos.metrics.token-file` 또는 `ARGOS_METRICS_TOKEN`) + IP 허용 목록(`argos.metrics.allow-cidrs`) | OpenMetrics. 02 §7 명명 규약 |
 | 그 외 | 비활성(404) | env·heapdump·threaddump·loggers |
 
 ### 4.17 CSV 내보내기 (DSN-14-12, SEC-63)
@@ -413,13 +416,13 @@
 - 응답 `text/csv; charset=utf-8`, UTF-8 BOM, `Content-Disposition: attachment; filename="argos-<resource>-<from>-<to>.csv"`.
 - 모든 셀을 큰따옴표로 감싸고, 값이 `=`, `+`, `-`, `@`, 탭, CR로 시작하면 `'`를 접두한다. 개행은 `\n`으로 치환.
 - 행 상한 10,000(초과 시 400 `limit_exceeded`, UI 안내). 시각은 `tz` 파라미터가 있으면 그 시간대 + 오프셋 표기, 없으면 UTC.
-- 감사 이벤트 `export.csv`(화면·필터·행 수)를 남긴다(SEC-80). 분당 10/사용자.
+- 감사 이벤트 `EXPORT_CSV`(화면·필터·행 수, C-106 (7))를 남긴다(SEC-80). 분당 10/사용자.
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
 ### 5.1 연결
 
-- 경로 `wss://<host>/ws`(TLS 종단에 따라 `ws://`는 서버 설정 `allow-insecure-ws`일 때만). 핸드셰이크에서 `argos_at` 쿠키 세션을 검증하고 `Origin`이 서버 외부 URL(`argos.server.external-url`)과 일치해야 한다. 실패는 HTTP 401/403으로 핸드셰이크 거부.
+- 경로 `wss://<host>/ws`(UI는 페이지 프로토콜을 따르므로 평문 http 설치에서는 `ws://`). 핸드셰이크에서 `argos_at` 쿠키 세션을 검증하고 `Origin`이 서버 공개 URL(`argos.web.public-url`, 12 §10, C-96)의 origin과 일치해야 한다. 실패는 HTTP 401/403으로 핸드셰이크 거부.
 - 연결당 구독 ≤ 20, 수신 메시지 ≤ 4KB, 사용자당 연결 ≤ 5. 초과는 `error` 프레임 후 유지 또는 close.
 - 세션 폐기(로그아웃·역할 변경·만료) 시 서버가 1초 내 close `4401`(unauthenticated). 역할 강등으로 구독 권한을 잃으면 해당 구독만 `error` + 해지.
 - 액세스 토큰 만료 전 UI는 `/auth/refresh`를 호출한다. WS 자체는 재인증하지 않으며, 세션 레코드가 유효한 동안 유지된다.
@@ -469,7 +472,7 @@
 | `active` | 5초 | 액티브 스냅샷(4.9와 동일) | viewer |
 | `alert` | 즉시 | 알림 상태 전이·전송 결과. 모든 전이에 이력과 같은 `reason`을 싣고, `rule`은 REST와 같은 {id, name, metric, unit}(C-228 (2)·C-230 (5)) | viewer |
 | `overview` | 5초 | 추적 앱 전체 행(latest-only, 행 수는 추적 앱 수로 묶임, C-213 (3)) | viewer |
-| `admin` | 즉시 | 설정 변경 적용 결과, 킬 스위치 결과, 명령 상태 전이(`command_id`) | admin(명령 상태는 요청자) |
+| `admin` | 즉시 | 설정 변경 적용 결과, 킬 스위치 결과, 명령 상태 전이(`command_id`) | admin 전용. 운영자는 명령 상태를 `GET /commands/{commandId}`로 폴링한다(C-231 (3)) |
 
 - 백프레셔: 구독자 송신 버퍼가 1MB를 넘으면 가장 오래된 `xlog` 묶음부터 버리고 `notice backpressure`로 드롭 수를 알린다. `counter`·`active`는 최신 1건만 유지.
 - 서버 측 시간 `t`는 묶음 생성 시각. 클라이언트는 `ping/pong`으로 왕복 지연을 측정해 "N초 전 기준" 표시에 쓴다.
@@ -487,33 +490,37 @@
 | `env` | string | `env` | 전체 현황·알림 |
 | `from`, `to` | ISO-8601 UTC 또는 상대(`now-1h`) | `from`, `to` | 상대값은 UI가 절대값으로 변환. 알림 딥링크는 절대값 |
 | `live` | `1` | - | 실시간 모드. 알림 딥링크에는 없음 |
-| `kind` | `HTTP\|BATCH\|MESSAGE\|ALL` | `kind` | 기본 HTTP |
-| `f.<field>` | 값 또는 `!값`(제외) | 각 엔드포인트 필터 | 예: `f.service=17`, `f.status=!200`, `f.user=abc`. 자유 텍스트 필터 1KB |
+| `kind` | `HTTP\|BATCH\|MESSAGE\|ALL` | `kind` | 기본 HTTP. URL에는 대문자로 쓰고 읽을 때는 대소문자를 무시한다(C-166) |
+| `f.<field>` | 값 또는 `!값`(제외) | 각 엔드포인트 필터 | 예: `f.service=17`, `f.status=!200`, `f.user=abc`. 자유 텍스트 필터 1KB. 같은 필드의 값 여러 개는 그중 하나. `!`·`\`로 시작하는 값은 앞에 `\`를 붙인다 |
+| `f.<field>.<op>` | 값(`op`는 `gt`·`gte`·`lt`·`lte`·`contains`) | 각 엔드포인트 필터 | 열 범위·텍스트 필터(C-189 (1)). 서버가 만드는 딥링크(WO-25)도 쓸 수 있다. 같음·제외는 항상 `f.<field>`(`값`·`!값`) |
 | `sel` | `ms:<min>-<max>,ts:<from>-<to>` | XLog 요약·검색 | 드래그 선택 |
 | `tab` | 문자열 | - | 상세 화면 탭 |
 | `baseline` | `1d\|7d` | `baseline` | |
 | `kiosk` | `1` | - | 상황판 모드 |
 
-라우트별 매핑
+라우트별 매핑(구현 정본 `ui/src/routes/screens.ts`·`routeTree.tsx`, 키는 `ui/src/state/urlState.ts` 라우트 스키마. 15 §3.1과 같다)
 
 | 라우트 | 추가 키 | 호출 API |
 |---|---|---|
 | `/overview` | `group` | `GET /overview`, WS `overview`·`alert` |
-| `/apps/:appId/dashboard` | `baseline`, `f.instance` | `GET /dashboard`, `/instances/compare`, WS `counter` |
-| `/apps/:appId/xlog` | `sel`, `color`, `f.*` | `GET /xlog`, `POST /xlog/summary`, `POST /transactions/search`, WS `xlog` |
-| `/tx/:txId` | `ts`, `tab`, `compare=<txId>` | `GET /transactions/{txId}`, `/baseline` |
+| `/apps/:appId/dashboard` | `baseline`(`none`·`1d`·`7d`), `tileRef`(`prev`·`7d`), `f.instance` | `GET /dashboard`, `/instances/compare`, WS `counter` |
+| `/apps/:appId/xlog` | `sel`, `color`, `y`(`lin`·`log`), `f.*` | `GET /xlog`, `POST /xlog/summary`, `POST /transactions/search`, WS `xlog` |
+| `/apps/:appId/transactions/:txId`(정본). `/tx/:txId`는 딥링크 별칭으로, 앱을 조회해 앱 범위 경로로 바꾼다(C-166) | `ts`, `tab`, `compare=<txId>`, `back`(목록 복귀 경로, C-206 (1)) | `GET /transactions/{txId}`, `/baseline` |
 | `/traces/:traceId` | `ts`, `window` | `GET /traces/{traceId}` |
 | `/apps/:appId/active` | `f.instance`, `f.state` | `GET /active`, WS `active` |
-| `/apps/:appId/services[/:serviceId]` | `sort`, `split=version`, `compare=prev` | `GET /services/stats`, `/services/{id}` |
-| `/apps/:appId/sql[/:sqlId]`, `/external[/:hostId]`, `/errors[/:groupId]` | `sort`, `new=1` | 4.8 |
+| `/apps/:appId/stats/services[/:serviceId]` | 목록 `sort`, `limit`, `split=1`(버전별), 상세 `tab`(`sql`·`external`·`errors`) | `GET /services/stats`, `/services/{id}` |
+| `/apps/:appId/stats/sql[/:sqlId]`, `/stats/external[/:hostId]`, `/stats/errors[/:groupId]` | 목록 `sort`, `limit`, 에러 목록 `new=1` | 4.8 |
+| `/apps/:appId/instances[/:instanceId]` | 상세 `tab`(`metrics`·`env`·`commands`·`dumps`), `cmd`(명령 id), `q`(덤프 검색), `baseline=1` | `GET /apps/{appId}/instances`, `/instances/{id}`, `/metrics`, `/commands` |
 | `/apps/:appId/map` | - | `GET /map` |
-| `/instances/:instanceId` | `tab`, `metric[]` | `GET /instances/{id}`, `/metrics`, `/commands` |
-| `/alerts/rules[/:ruleId]`, `/alerts/channels`, `/alerts/events`, `/alerts/stats` | `f.severity`, `f.state`, `f.delivery` | 4.13 |
-| `/admin/*` | 리소스별 | 4.14 |
+| `/alerts` | `state`, `severity`, `failedOnly`, `app`, `rule`, `tab`(`history`·`stats`), `days`(`7`·`30`) | `GET /alerts/events`, `/overview/alerts`, `/alerts/stats`, WS `alert` |
+| `/alerts/rules`, `/alerts/rules/new`, `/alerts/rules/:ruleId`, `/alerts/channels` | 규칙 목록 `app`, `enabled`, 편집기 `app`, `template` | 4.13 |
+| `/admin/apps`·`pending`·`instances`·`tokens`·`config`·`users`·`audit`·`privacy` | 리소스별(`app`, `q`, `tab`, `archived`, `change`, `job`, 감사 필터) | 4.14 |
+| `/admin/licenses`, `/admin/about` | - | `GET /about/licenses`, `/about` |
 | `/search` | `q`, `type` | `GET /search` |
+| `/account` | - | `GET /auth/me`, `/auth/sessions` |
 
 - URL 길이 상한 2KB, 개별 필터 값 1KB. UI는 복원 시 스키마 검증(15 문서, zod) 후 실패한 키만 기본값으로 바꾸고 안내한다.
-- 알림 딥링크 생성 규약(서버가 메시지에 넣는 URL): `<external-url>/apps/{appId}/dashboard?env=&from=<발화-15m>&to=<발화+15m>&f.<target>=…&alert=<eventId>`. `alert` 키가 있으면 UI는 그 이벤트 마커를 강조하고 실시간을 끈다(05 문서 2.0 딥링크 기준 2~4).
+- 알림 딥링크 생성 규약(서버가 메시지에 넣는 URL): `<public-url>/apps/{appId}/dashboard?env=&from=<발화-15m>&to=<발화+15m>&f.<target>=…&alert=<eventId>`. `alert` 키가 있으면 UI는 그 이벤트 마커를 강조하고 실시간을 끈다(05 문서 2.0 딥링크 기준 2~4).
 
 ## 7. 보안 처리
 
@@ -522,7 +529,7 @@
 | 엔드포인트 그룹 | viewer | operator | admin |
 |---|---|---|---|
 | 조회(전체 현황·대시보드·XLog·검색·상세·트레이스·통계·액티브·메트릭·이벤트 조회·알림 조회·수집 상태·about·licenses) | ○ | ○ | ○ |
-| 바인드 파라미터 `full` 열람 | - | - | ○ + `pii.view` |
+| 바인드 파라미터 `full` 열람 | - | - | ○ + `pii.view`(관리자별 부여, `user_permissions`, 기본 미부여, C-106 (6)) |
 | CSV 내보내기 | ○(감사) | ○(감사) | ○(감사) |
 | 명령: 스레드 덤프·단일 스레드 스택·자가 진단 | - | ○ | ○ |
 | 명령: 환경 덤프·설정 리로드 | - | - | ○ |
@@ -537,7 +544,7 @@
 | 사용자·역할·세션·감사 로그·개인정보 삭제·보존·개인정보 설정 | - | - | ○ |
 | 설정 토큰 부트스트랩 | public(토큰) | | |
 
-- 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 역할 표기 없는 operation은 린트 실패(SEC-49).
+- 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 원천은 springdoc 런타임 스펙과 커밋된 `docs/api/openapi.yaml` 둘 다다(C-110). 역할 표기 없는 operation은 린트 실패(SEC-49).
 - 객체 수준: 명령·명령 결과는 `requested_by == me OR admin`. 알림 ACK는 operator 이상 누구나. 세션 리소스는 본인 또는 admin.
 
 ### 7.2 입력 상한
@@ -558,7 +565,7 @@
 
 | 필드 | 노출 규칙 |
 |---|---|
-| 바인드 파라미터 | 저장 모드(`masked`/`partial`/`full`) 그대로 반환하되 `full`은 `pii.view`가 없으면 `masked`로 강등. `full` 반환 시 감사 `pii.view`(tx_id, 사용자) |
+| 바인드 파라미터 | 저장 모드(`masked`/`partial`/`full`) 그대로 반환하되 `full`은 `pii.view`가 없으면 `masked`로 강등. `full` 반환 시 감사 `SENSITIVE_VIEW`(tx_id, 사용자, C-106 (7)) |
 | 환경 덤프 결과 | 에이전트 측 마스킹된 내용만 존재. admin만. 열람 감사 |
 | 스레드 덤프 결과 | operator 이상, 요청자·admin. 열람 감사 |
 | 토큰 | 생성·회전 응답에만 1회 |
@@ -569,18 +576,18 @@
 
 ### 7.4 보안 헤더
 
-모든 API 응답: `Cache-Control: no-store`(롤업 캐시 허용 응답 제외), `X-Content-Type-Options: nosniff`, `Content-Type: application/json; charset=utf-8`. 정적 UI 응답은 SEC-45·46의 헤더·CSP(16 문서).
+모든 API 응답: `Cache-Control: no-store`(예외 없음, 3장, C-106 (9)), `X-Content-Type-Options: nosniff`, `Content-Type: application/json; charset=utf-8`. 정적 UI 응답은 SEC-45·46의 헤더·CSP(16 문서).
 
 ## 8. OpenAPI 산출 규약
 
 | 항목 | 규칙 |
 |---|---|
-| 생성 | springdoc-openapi로 컨트롤러 애너테이션에서 생성. 확장 필드는 커스텀 애너테이션(`@ArgosRole`, `@ArgosAudit`, `@ArgosPii`, `@ArgosCsv`, `@ArgosLimits`)이 `OperationCustomizer`로 주입 |
-| 커밋 | `./gradlew :server:generateOpenApi` → `server/openapi/argos-v1.yaml`. CI는 생성본과 커밋본 diff가 0인지 확인 |
-| 클라이언트 | `pnpm -C ui gen:api` → `openapi-typescript`로 타입, 얇은 fetch 래퍼(`credentials: include`, `X-Argos-CSRF` 자동 주입, 401 시 refresh 1회 재시도, 봉투 언래핑)를 `ui/src/api/generated/`에 생성. 수정 금지 |
-| 린트 | Spectral 커스텀 룰셋(2.9) + `oasdiff breaking` |
+| 생성 | springdoc-openapi로 컨트롤러 애너테이션에서 생성. 확장 필드는 역할 `@RequiresRole`(실행 시 권한 검사와 같은 답)과 커스텀 애너테이션(`@ArgosAudit`, `@ArgosPii`, `@ArgosCsv`, `@ArgosLimits`, `@ArgosSource`)을 `OperationCustomizer`가 주입 |
+| 커밋 | `./gradlew :server:generateOpenApi` → `docs/api/openapi.yaml`(생성본, 손 편집 금지, C-28). `:server:contractTest`가 생성본과 커밋본 diff가 0인지 확인 |
+| 클라이언트 | `pnpm -C ui gen:api` → `openapi-typescript`로 타입만 `ui/src/api/generated/schema.ts`에 생성(수정 금지, `check:api`가 재생성 diff 0 검사). fetch 래퍼(`openapi-fetch` 위에 `credentials: include`, `X-Argos-CSRF` 자동 주입, 401 시 refresh 1회 재시도, 봉투 언래핑)는 `ui/src/api`의 손코드(C-193 (1)) |
+| 린트 | JUnit 계약 테스트(`:server:contractTest`, `check` 포함, 2.9, Spectral 없음, C-151) + `oasdiff breaking` |
 | 문서 | 문서 사이트에 Redoc 렌더(1.0). `/api/v1/openapi.yaml`은 viewer 세션으로 제공 |
-| 예시 | 각 operation에 `examples` 1개 이상(아래 샘플이 원본) |
+| 예시 | 각 operation에 `examples` 1개 이상(아래 샘플이 원본). 슬라이스 수락 기준이 아니라 권고이며, examples와 그 린트 규칙은 WO-61(API 레퍼런스)이 Gate 1.5 전에 넣는다(C-176 (3)) |
 
 예시 1: 로그인
 
@@ -590,8 +597,8 @@ X-Argos-CSRF: 7f3c...
 {"username": "ops", "password": "••••••••••••"}
 
 200 OK
-Set-Cookie: argos_at=...; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=900
-Set-Cookie: argos_rt=...; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=28800
+Set-Cookie: argos_at=...; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=900
+Set-Cookie: argos_rt=...; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/refresh; Max-Age=86400
 {"data": {"user": {"id": "u1", "username": "ops", "roles": ["operator"], "permissions": []}, "must_change_password": false, "session_expires_at": "2026-10-23T09:02:03Z"}, "meta": {"request_id": "01J..."}}
 ```
 
@@ -619,7 +626,7 @@ GET /api/v1/apps/3/xlog?from=2026-10-23T00:50:00Z&to=2026-10-23T01:00:00Z&kind=H
 Accept-Encoding: gzip
 
 200 OK
-{"data": {"tx_id": ["7312000000000001", "..."], "ts": [1761180600123, ...], "elapsed_ms": [83, ...], "status": [0, 1, 2, ...], "instance_id": [12, ...], "service_id": [17, ...], "kind": [1, ...],
+{"data": {"tx_id": ["7312000000000001", "..."], "ts": [1761180600123, ...], "elapsed_ms": [83, ...], "status": [0, 1, 2, ...], "instance_id": [12, ...], "service_id": ["17", ...], "kind": [1, ...],
           "dictionary": {"service": {"17": "GET /api/orders/{id}"}, "instance": {"12": "web-01:8080"}}},
  "meta": {"shown": 100000, "total": 143210, "sampling": {"applied": true, "rule": "error OR slow OR cityHash64(tx_id) % 2 = 0"}, "slow_threshold_ms": 1000, "outages": [], "source": "raw"}}
 ```
@@ -736,11 +743,11 @@ GET /api/v1/commands/a3f1...-uuid
 | 3 | XLog 바이너리 포맷 | 1.x 예약. PoC P-5에서 컬럼형 JSON+gzip의 10만 점 전송·파싱 시간이 N-07을 만족하는지 측정 |
 | 4 | `GET /traces/{traceId}` 30일 조회 비용 | bloom 파라미터는 WO-03 Q6 결과에 따른다. 기본 24h 유지 |
 | 5 | 상대 시간(`now-1h`) 파싱 | UI에서만 처리. 서버는 절대 시각만 받는다 |
-| 6 | WebSocket 프록시 환경 | `Origin` 비교 대상 `argos.server.external-url` 설정 필수. 설치 가이드에 리버스 프록시 WS 업그레이드 설정 포함(17 문서) |
+| 6 | WebSocket 프록시 환경 | `Origin` 비교 대상 `argos.web.public-url`(C-96) 설정 필수. 설치 가이드에 리버스 프록시 WS 업그레이드 설정 포함(17 문서) |
 | 7 | 배포 마커 API의 앱 토큰 인증 | 에이전트 토큰 재사용은 범위 최소화를 위해 `POST /events`로 한정. 16 문서가 별도 "이벤트 전용 토큰"이 낫다고 판단하면 변경 |
 | 8 | 상황판(kiosk) 긴 세션 | `/auth/me`의 `kiosk_allowed`로 UI가 자동 갱신 모드 허용 여부를 안다. 세션 수명 연장 메커니즘은 16 문서 |
 | 9 | OpenAPI 생성 도구 | springdoc-openapi 가정. Spring Boot 버전 확정 후 호환 버전 확인(착수 시 확인) |
-| 10 | `oasdiff`·Spectral 버전 | 착수 시 확인. 대안 `openapi-diff` |
+| 10 | `oasdiff`·Spectral 버전 | 닫힘(ADR-0010 C-151): Spectral은 쓰지 않고 2.9 린트는 JUnit 계약 테스트 `:server:contractTest`(`check` 포함)로 구현했다. `oasdiff`는 유지: `tufin/oasdiff:v1.33.0`(다이제스트 고정, `.github/scripts/check-openapi-diff.sh`, `oasdiff breaking --fail-on ERR`) |
 
 ## 13. 다른 설계 문서에 요구하는 것
 
@@ -752,5 +759,5 @@ GET /api/v1/commands/a3f1...-uuid
 | 16 보안 | 쿠키 속성·세션 레코드·리프레시 회전 구현, CSRF 필터, Origin 검사, 설정 토큰 생성·만료, `pii.view` 권한 모델, 배포 마커 토큰 인증 범위 검토, Actuator 인증 설정, 레이트 리밋 저장소(인메모리 vs PG), kiosk 세션 정책 | 2.2·7장의 구현 |
 | 18 테스트 | 9장 테스트 포인트 전부. 특히 스펙 생성 기반 권한 매트릭스 테스트 생성기, 계약 테스트 하네스, WS 테스트 클라이언트, N-07·N-24 측정 스크립트 | 03 문서 3.2·3.5 |
 | 11 프로토콜 | 명령 타입 열거(`thread_dump`·`thread_stack`·`self_diagnosis`·`reload_config`·`env_dump`)와 결과 포맷(스레드 덤프 JSON 구조)이 4.10 응답과 일치, `ConfigApplyResult.rejected_keys`, `InstanceUpdate` 필드가 4.3 인스턴스 메타와 일치 | 서버가 변환 없이 전달 |
-| 17 배포·운영 | `argos.server.external-url`, Actuator 인증·IP 허용 목록, 리버스 프록시(443·WS 업그레이드) 가이드, CSV `tz` 기본값 설정 | 운영 설정 |
+| 17 배포·운영 | `argos.web.public-url`, Actuator 인증·IP 허용 목록, 리버스 프록시(443·WS 업그레이드) 가이드, CSV `tz` 기본값 설정 | 운영 설정 |
 | 02 아키텍처(PM) | 변경 요청 없음. 단, 02 §4.3 PostgreSQL 목록에 `pending_registrations`, `privacy_jobs`, `mutes`, `user_permissions` 추가를 13 문서가 반영하도록 PM이 조정 | 4.14 리소스 |

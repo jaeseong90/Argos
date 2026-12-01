@@ -26,9 +26,9 @@
 | DSN-13-08 | 1m 롤업은 원본에 건 MV, 1h 롤업은 1m 테이블에 건 MV(캐스케이드). 롤업 SELECT는 `deploy/clickhouse/rollups/*.sql` 한 벌을 MV 생성과 재구축 CLI가 공유 | 원본에 1m·1h MV 둘 다 | insert당 parts 수를 절반으로. 같은 SELECT라야 재구축이 바이트 단위 동일(D-14) | D-14, F-S22 |
 | DSN-13-09 | 사전 키는 전부 xxh3_64(UInt64). 원문은 PostgreSQL `dictionary`에 비동기 upsert, 64KB 상한·절단 플래그·`norm_version` | 서버 발급 순번 | DSN-02-10. 적재 경로가 사전 왕복에 묶이지 않음 | D-08, D-22 |
 | DSN-13-10 | `tx_id`는 Snowflake형. 단건 조회는 `tx_id >> 23`으로 복원한 시각 ±2초 범위로 파티션·정렬 키를 좁히고 bloom 인덱스로 보강. `trace_id` Argos 생성분은 상위 4B Unix 초로 힌트 복원 | URL에 ts 필수 | DSN-02-09. URL ts는 선택 힌트 | D-11, A-6 |
-| DSN-13-11 | 멀티테넌시는 컬럼이 아니라 설정값 `argos.storage.clickhouse.database`(기본 `argos`)와 `table-prefix`(기본 빈 문자열)로 예약. 모든 DDL·쿼리는 `{db}.{prefix}xlog` 형식의 플레이스홀더 | `tenant_id` 컬럼 | 정렬 키 밖 컬럼은 테넌시에 쓸 수 없다. DB 분리가 ClickHouse 정석 | A-7 |
+| DSN-13-11 | 멀티테넌시는 컬럼이 아니라 설정값 `argos.clickhouse.database`(기본 `argos`)와 `argos.clickhouse.table-prefix`(기본 빈 문자열)로 예약(키는 12 §10 트리, ADR-0010 C-96). 모든 DDL·쿼리는 `{db}.{prefix}xlog` 형식의 플레이스홀더 | `tenant_id` 컬럼 | 정렬 키 밖 컬럼은 테넌시에 쓸 수 없다. DB 분리가 ClickHouse 정석 | A-7 |
 | DSN-13-12 | ClickHouse 계정 3개: `argos_writer`(INSERT), `argos_reader`(readonly=1, 쿼리 상한), `argos_migrator`(DDL, 마이그레이션 시에만 사용). `default` 사용자는 비밀번호 설정 + 네트워크 제한 | 단일 계정 | SEC-74·76, 최소 권한 | SEC-74, SEC-76 |
-| DSN-13-13 | PostgreSQL 계정 2개: `argos_app`(DML + `audit_logs`는 INSERT·SELECT만), `argos_migrator`(DDL·Flyway). 감사 로그 삭제는 `argos_migrator`로 도는 보존 작업만 | 단일 계정 | SEC-82 불변성 | SEC-80~82 |
+| DSN-13-13 | PostgreSQL 계정 분리(C-11, ADR-0010 C-97): `argos_app`(서버 런타임, DML + `audit_logs`는 INSERT·SELECT만), `argos_audit`(감사 로그 파티션 보존 작업만, 12 §8.1), `argos_backup`(읽기 전용 덤프, 10장), 마이그레이션은 DB·스키마 소유자 계정(기본 `argos`, `argos.postgres.owner.*`, 기동 중에만). 기준 SQL은 `deploy/postgres/roles.sql`(설치기가 실행, 서버는 실행하지 않음). 감사 로그 삭제는 `argos_audit`로 도는 보존 작업만 | 단일 계정 | SEC-82 불변성 | SEC-80~82 |
 | DSN-13-14 | 보존은 TTL(원본)과 `DROP PARTITION`(단축·비상)으로만 지운다. `ttl_only_drop_parts=1`로 TTL이 재작성 머지를 일으키지 않게 한다 | 기본 TTL 머지 | 야간 I/O 급증 방지, 단축 즉시 반영 | N-08, DSN-02-13 |
 | DSN-13-15 | 개인정보 삭제는 `ALTER TABLE … DELETE` 비동기 뮤테이션을 **일 파티션 단위**로 발행하고 `system.mutations`로 상태를 추적. 롤업은 대상 밖임을 API 응답에 명시 | 경량 `DELETE FROM` | 버전 의존성 회피, 파티션 한정으로 비용 통제 | SEC-33, F-S32 |
 | DSN-13-16 | 백업: PostgreSQL `pg_dump` 일 1회 필수. ClickHouse는 기본 "재구축 가능 텔레메트리, 백업 선택", 켜면 외부 대상(NAS·S3 호환)으로 `BACKUP … SETTINGS base_backup` 증분 | CH 전체 백업 필수 | 같은 디스크에 7일분 전체 백업은 물리적으로 불가(N-20) | N-20, SEC-84 |
@@ -49,7 +49,7 @@
 | `env` | `apps.env` 값을 비정규화한 LowCardinality(String) |
 | `kind` | `Enum8('HTTP'=1, 'BATCH'=2, 'MESSAGE'=3)` |
 | 결측 | `cpu_time_ms Int32`, `alloc_bytes Int64`는 -1이 결측. API가 null로 변환(D-23) |
-| 플레이스홀더 | DDL·쿼리의 `{db}`는 설정 `argos.storage.clickhouse.database`(기본 `argos`), `{p}`는 `argos.storage.clickhouse.table-prefix`(기본 ``) |
+| 플레이스홀더 | DDL·쿼리의 `{db}`는 설정 `argos.clickhouse.database`(기본 `argos`), `{p}`는 `argos.clickhouse.table-prefix`(기본 빈 문자열, C-96) |
 | 계정 | `argos_writer`, `argos_reader`, `argos_migrator`(7장) |
 | 히스토그램 경계(ms) | `[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000, +∞]` → 15 버킷. 에이전트·서버·API가 상수 `LATENCY_BUCKETS_MS`를 공유(11 문서) |
 
@@ -559,6 +559,8 @@ WITH toDateTime64((bitShiftRight({tx}, 23) + 1767225600000) / 1000, 3, 'UTC') AS
 SELECT * FROM {db}.{p}xlog
 WHERE [app_id = {app} AND] ts BETWEEN t0 - INTERVAL 2 SECOND AND t0 + INTERVAL 2 SECOND AND tx_id = {tx}
 LIMIT 2;                                     -- 2행이면 충돌 감지(실질적 불가)
+-- 0행이면 toDate(ts) BETWEEN toDate(t0) - 1 AND toDate(t0) AND tx_id = {tx}로 한 번 더(ADR-0007 C-50), 그래도 없으면 범위 없는 조회 없이 404.
+-- 서버가 시계를 보정한 세션(12 §3.5 (3))의 행은 ts가 보정량만큼 tx_id 복원 시각보다 이르고 tx_id는 바꾸지 않으므로 이 폴백으로 찾는다(ADR-0010 C-129 (6)).
 SELECT * FROM {db}.{p}profile_step WHERE app_id = {app} AND tx_id = {tx} ORDER BY seq;
 
 -- (6) trace_id. Argos 생성 id는 상위 4B Unix 초 → ±1시간 힌트. 외부 id는 24시간.
@@ -750,6 +752,8 @@ HAVING abs(x - s) > c;
 
 비밀번호는 설치 시 CSPRNG로 생성해 `.env`에 쓰고(SEC-74) 해시로 주입한다. 서버의 야간 정합·재구축·삭제 API·비상 보존 단축은 `argos_migrator` 연결을 쓰고, 일반 적재는 `argos_writer`, 조회는 `argos_reader`만 쓴다(SEC-76).
 
+위 XML은 발췌다. 실제 `deploy/clickhouse/users.d/argos.xml`은 writer 프로필에 바꿀 수 없는 설정(`const`)을, reader 프로필에 쿼리가 낮추기만 할 수 있는 상한 6종(`max_execution_time`·`max_memory_usage`·`max_threads`·`max_rows_to_read`·`max_bytes_to_read`·`max_result_rows`, `changeable_in_readonly` 제약, ADR-0007 C-58)을 둔다. 조회 문은 `query_id = <요청 id>-<n>`(내부 probe는 `internal-<n>`)으로 API 요청과 상관하고 `log_comment`는 쓰지 않는다(`readonly = 1`인 reader는 바꿀 수 없다). T-ST-053은 `system.query_log`의 user `argos_reader`·SETTINGS 절·`query_id`로 확인한다(ADR-0010 C-174).
+
 ClickHouse 백업·복원(10장)도 `argos_migrator`로 한다. ClickHouse 26.8은 `BACKUP`/`RESTORE … Disk(...)`를 디스크 이름으로 필터한 권한이 아니라 필터 없는 원천 권한으로 검사하므로(`DISK('backups')` 필터 권한은 거부된다) `READ, WRITE ON DISK`는 필터 없이 주고, 백업이 쓸 수 있는 디스크는 서버 설정 `backups.allowed_disk`(Compose `config/clickhouse/backups.xml`: 디스크 `backups`만)로 제한한다. `FILE`·`URL`·`S3`의 READ·WRITE는 주지 않아 `file()`·`url()`·`s3()`는 계속 거부된다.
 
 ### 7.4 적재 규칙(12 서버 라이터가 준수)
@@ -782,14 +786,17 @@ ClickHouse 백업·복원(10장)도 `argos_migrator`로 한다. ClickHouse 26.8�
 
 | 테이블 | 기본 보존 | 설정 키 |
 |---|---|---|
-| `xlog` | 30일 | `argos.storage.retention.xlog-days` |
-| `profile_step` | 7일 | `argos.storage.retention.profile-days` |
-| `metric`, `sql_stat_raw`, `ext_stat_raw` | 14일 | `argos.storage.retention.raw-days` |
-| `*_1m`(`instance_stat_1m` 포함) | 90일 | `argos.storage.retention.rollup-1m-days` |
-| `*_1h` | 365일 | `argos.storage.retention.rollup-1h-days` |
+| `xlog` | 30일 | `argos.retention.xlog` |
+| `profile_step` | 7일 | `argos.retention.profile` |
+| `metric` | 14일 | `argos.retention.metric` |
+| `sql_stat_raw`, `ext_stat_raw` | 14일 | `argos.retention.stat` |
+| `*_1m`(`instance_stat_1m` 포함) | 90일 | `argos.retention.rollup-1m` |
+| `*_1h` | 365일 | `argos.retention.rollup-1h` |
+
+키는 12 §10 트리(ADR-0010 C-96)이고 값은 기간(`30d`)이다. 환경변수 별칭은 `ARGOS_RETENTION_XLOG_DAYS` 등(17 §3.8).
 
 - TTL 삭제는 `merge_with_ttl_timeout=14400`(4시간) 주기로 `ttl_only_drop_parts=1`에 따라 part 단위 drop으로만 일어난다. 하루 파티션이므로 TTL 경계와 part 경계가 맞아 재작성이 없다.
-- **보존 변경 절차**(설정 파일 변경 → 서버 기동 시 러너 적용 → `audit_logs`): 연장은 `ALTER TABLE … MODIFY TTL … SETTINGS materialize_ttl_after_modify = 0`(기존 part 재작성 없음), 단축은 `MODIFY TTL` 뒤 새 보존 밖 파티션을 `ALTER TABLE … DROP PARTITION`으로 즉시 제거. 러너는 변경 전후 값을 `ch_schema_history`에 `retention_change`로 기록한다.
+- **보존 변경 절차**(WO-28, ADR-0010 C-99): 유효 보존은 설정 파일 `argos.retention.*`에 `PUT /api/v1/admin/settings/retention`이 저장한 PG `settings.retention` 값을 덮어쓴 것이다(API 값 우선, C-238 (3)). 서버는 CH 마이그레이션 뒤 기동 단계와 보존 변경 때 TTL이 다른 테이블에 적용한다(CH 러너는 생성 시 `{retention.*}` 렌더링만 하고 기존 테이블의 TTL을 바꾸지 않는다). 연장은 `ALTER TABLE … MODIFY TTL … SETTINGS materialize_ttl_after_modify = 0`(기존 part 재작성 없음), 단축은 `MODIFY TTL` 뒤 새 보존 밖 파티션을 `ALTER TABLE … DROP PARTITION`으로 제거한다(분당 10개 상한, C-238 (12)). 변경은 감사 `RETENTION_CHANGED`(전후 일수)로 남기고 `ch_schema_history`에는 쓰지 않는다. CLI는 `argos-admin retention show|apply`.
 - **디스크 임계**(F-S23): 80% 경고(알림 템플릿 "서버 디스크"). 90% 비상 보존 단축: `profile_step` 가장 오래된 파티션 → `metric`·`*_stat_raw` 가장 오래된 파티션 → `xlog` 가장 오래된 파티션 순으로 85% 아래가 될 때까지 DROP하고, 수집 상태 패널·알림에 "비상 보존 단축(테이블·날짜)"을 표시하며 `events(type='retention_emergency')`를 남긴다. 95% 이상이면 ClickHouse insert를 멈추고 WAL만 쓴다(상한 10GiB), WAL 초과분은 서버 드롭으로 센다(D-06).
 - **원본 보존 밖 롤업**: 31~90일 구간은 롤업만 있다. API는 `rawRetentionExceeded`를 응답에 넣고 UI는 "원본 보존 기간 경과: 상세·관련 트랜잭션 없음"을 표시한다(D-03 적용 범위).
 
@@ -973,12 +980,13 @@ CREATE TABLE alert_rules (
 CREATE TABLE alert_rule_history (rule_id UUID, version INT, spec JSONB, changed_by UUID, changed_at TIMESTAMPTZ, PRIMARY KEY (rule_id, version));
 
 CREATE TABLE alert_events (                        -- 상태 전이만 기록(평가 틱 아님)
-  id UUID PRIMARY KEY, rule_id UUID NOT NULL REFERENCES alert_rules(id), app_id INT, env VARCHAR(32),
+  id UUID NOT NULL, rule_id UUID NOT NULL REFERENCES alert_rules(id), app_id INT, env VARCHAR(32),
   target_kind VARCHAR(16), target_id BIGINT, target_name VARCHAR(256),
   from_state VARCHAR(10), to_state VARCHAR(10),    -- OK|PENDING|FIRING|ACKED|RESOLVED|NO_DATA
   severity VARCHAR(8), value DOUBLE PRECISION, threshold DOUBLE PRECISION, duration_s INT,
   acked_by UUID, ack_note VARCHAR(512),
-  ts TIMESTAMPTZ NOT NULL
+  ts TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (id, ts)                             -- PG 16 파티션 테이블은 PK에 파티션 키가 있어야 한다(ADR-0010 C-111 (1))
 ) PARTITION BY RANGE (ts);                         -- 월 파티션, 보존 365일
 CREATE INDEX ix_alert_events_rule_ts ON alert_events(rule_id, ts DESC);
 CREATE INDEX ix_alert_events_app_ts  ON alert_events(app_id, ts DESC);
@@ -990,8 +998,8 @@ CREATE TABLE notification_channels (
   signing_key_enc BYTEA,                           -- 웹훅 서명 키(SEC-53)
   enabled BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
 );
-CREATE TABLE notification_deliveries (             -- F-S27 채널별 전송 결과
-  id UUID PRIMARY KEY, alert_event_id UUID REFERENCES alert_events(id), channel_id UUID REFERENCES notification_channels(id),
+CREATE TABLE notification_deliveries (             -- F-S27 채널별 전송 결과. 일반 테이블(C-111 (2))
+  id UUID PRIMARY KEY, alert_event_id UUID, channel_id UUID REFERENCES notification_channels(id),   -- alert_event_id는 FK 없는 논리 참조(C-111 (1))
   attempt INT, status VARCHAR(8), http_status INT, error VARCHAR(512), sent_at TIMESTAMPTZ
 );
 CREATE INDEX ix_deliveries_channel_sent ON notification_deliveries(channel_id, sent_at DESC);
@@ -1058,16 +1066,19 @@ CREATE TABLE ch_schema_history (                   -- 13장
 );
 ```
 
+위 DDL의 기준은 V001(이 절 + C-11·C-16)이다(ADR-0010 C-98). 이 절에 없는 테이블은 그것을 쓰는 WO가 V002 이후 마이그레이션으로 더했다: `user_permissions`·`login_failures_unknown`(V002), `reconcile_results`(V005), `service_apdex_overrides`(V006), `alert_states`·`mutes`(V007), `webhook_signing_keys`(V008), `app_config`(V011). 역할은 별도 테이블이 아니라 `users.role` 열이다. 뒤 V 파일이 더한 열은 주석에 버전을 적고, 한 번 만든 V 파일은 다른 WO가 고치지 않는다. 전체 목록은 `server/src/main/resources/db/pg/`.
+
 | 테이블 | 보존·정리 작업(서버 ops 스케줄러) |
 |---|---|
 | `dictionary` | `last_seen < now() - 90d` 야간 삭제(SEC-13). 앱당 상한 100만 행 초과 시 신규를 `<overflow>`로 매핑 |
 | `error_groups` | 90일 미발생 그룹 삭제 |
-| `alert_events`, `notification_deliveries` | 월 파티션, 365일 지난 파티션 DETACH·DROP |
+| `alert_events` | 월 파티션, 365일 지난 파티션 DETACH·DROP |
+| `notification_deliveries` | 일반 테이블, 365일 지난 행을 일 단위 배치 DELETE(정리 잡 WO-25, ADR-0010 C-111 (2)) |
 | `command_results` | 30일 또는 인스턴스당 최근 100건 |
 | `commands` | 90일 |
 | `config_changes` | 365일(되돌리기 대상이므로 최근 20건은 유지) |
 | `events` | 365일 |
-| `audit_logs` | 월 파티션, 설정 기간(기본 365일) 지난 파티션을 `argos_migrator` 작업으로만 DROP |
+| `audit_logs` | 월 파티션, 설정 기간(`argos.retention.audit`, 기본 365일, 최소 90일) 지난 파티션을 `argos_audit` 계정의 보존 작업으로만 DROP(C-97, 12 §8.1) |
 | `user_sessions` | 만료·폐기 7일 후 삭제 |
 | `instances` | 7일 미접속 `archived_at`, 30일 후 삭제(참조 CH 데이터는 TTL이 처리) |
 
@@ -1075,7 +1086,7 @@ CREATE TABLE ch_schema_history (                   -- 13장
 
 ### 13.1 PostgreSQL
 
-Flyway. `server/src/main/resources/db/pg/V{N}__{desc}.sql`. 기동 시 `argos_migrator` 자격으로 `migrate`, 이후 애플리케이션은 `argos_app`으로 접속. `flyway.validateOnMigrate=true`, 체크섬 불일치 시 기동 거부.
+Flyway. `server/src/main/resources/db/pg/V{N}__{desc}.sql`. 기동 시 PG 소유자 계정(`argos.postgres.owner.*`, 기본 `argos`) 자격으로 `migrate`, 이후 애플리케이션은 `argos_app`으로 접속(ADR-0010 C-115 (e)(f)·C-97). `flyway.validateOnMigrate=true`, 체크섬 불일치 시 기동 거부.
 
 ### 13.2 ClickHouse 자체 러너
 
