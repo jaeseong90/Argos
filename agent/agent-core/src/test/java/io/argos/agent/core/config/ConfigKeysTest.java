@@ -56,7 +56,7 @@ class ConfigKeysTest {
     {"capture.error-message-max-length", "1024", "Y"},
     {"capture.stack-depth", "30", "Y"},
     {"instrumentation.disabled", "", "Y"},
-    {"instrumentation.exclude-classes", "", "Y"},
+    {"instrumentation.exclude-classes", "", "N"},
     {
       "instrumentation.ignore-paths",
       "/actuator/health, /actuator/health/**, /health, /healthz, /ready, /favicon.ico",

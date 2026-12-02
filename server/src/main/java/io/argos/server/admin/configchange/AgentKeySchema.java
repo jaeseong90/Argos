@@ -175,7 +175,7 @@ public final class AgentKeySchema {
     key("capture.stack-depth", "int [0, 64]", "Y");
     // Instrumentation
     key("instrumentation.disabled", "list (<= 64 items)", "Y");
-    key("instrumentation.exclude-classes", "list (<= 256 items)", "Y");
+    key("instrumentation.exclude-classes", "list (<= 256 items)", "N");
     key("instrumentation.ignore-paths", "list (<= 256 items)", "Y");
     key("instrumentation.ignore-extensions", "list (<= 128 items)", "Y");
     key("instrumentation.ignore-user-agents", "list (<= 64 items)", "Y");

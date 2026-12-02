@@ -88,8 +88,8 @@ class RemoteConfigGateTest {
   @Test
   @DisplayName(
       "T-SEC-23a C-240 (4): the default list is the 10 §15 list: its keys apply by default, every"
-          + " key it reaches has the Remote column Y, a Y key outside it"
-          + " (instrumentation.exclude-classes) needs the local list")
+          + " key it reaches has the Remote column Y and every Y key is in it (C-261:"
+          + " instrumentation.exclude-classes is N and needs the local list)")
   void defaultListIsTheDesignList() {
     for (String[] change :
         Arrays.asList(
@@ -108,12 +108,16 @@ class RemoteConfigGateTest {
           .isEqualTo(Decision.APPLY);
     }
     for (KeySpec spec : ConfigKeys.all()) {
-      if (!spec.isFamily() && AllowList.DEFAULT.matches(spec.name())) {
-        assertThat(spec.remote()).as(spec.name()).isEqualTo(KeySpec.Remote.Y);
+      if (spec.isFamily()) {
+        continue;
       }
+      // ADR-0010 C-261: the Remote column Y means "in the default list", both ways (10 §15).
+      assertThat(AllowList.DEFAULT.matches(spec.name()))
+          .as(spec.name() + " (Remote " + spec.remote() + ")")
+          .isEqualTo(spec.remote() == KeySpec.Remote.Y);
     }
     assertThat(ConfigKeys.spec("instrumentation.exclude-classes").remote())
-        .isEqualTo(KeySpec.Remote.Y);
+        .isEqualTo(KeySpec.Remote.N);
     assertThat(DEFAULTS.evaluate("instrumentation.exclude-classes", "com.x.*", AllowList.DEFAULT))
         .isEqualTo(Decision.NOT_ALLOWED);
     AllowList local = AllowList.of(Arrays.asList("instrumentation.exclude-classes"));

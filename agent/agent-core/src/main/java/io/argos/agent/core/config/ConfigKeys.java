@@ -230,9 +230,9 @@ public final class ConfigKeys {
    * The default of {@code remote-config.allow}: the 10 §15 list (ADR-0010 C-240 (4); every key it
    * names is inside the remote hard cap of 16 §5.5: none is immutable, none is a default-deny key
    * of SEC-23), with {@code sampling.*} written {@code sampling.**} so that it reaches the {@code
-   * sampling.profile.*} keys (C-118). It widens the five SEC-23 patterns of C-92 by the keys whose
-   * Remote column is {@code Y}; {@code instrumentation.exclude-classes} (Y) is not in 10 §15 and
-   * needs the local list.
+   * sampling.profile.*} keys (C-118). It widens the five SEC-23 patterns of C-92 to exactly the
+   * keys whose Remote column is {@code Y}; {@code instrumentation.exclude-classes} is {@code N} and
+   * needs the local list (ADR-0010 C-261).
    */
   public static final String REMOTE_CONFIG_ALLOW_DEFAULT =
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
@@ -427,7 +427,7 @@ public final class ConfigKeys {
         list(INSTRUMENTATION_EXCLUDE_CLASSES, "", "Class globs never transformed (field bypass).")
             .format(KeySpec.Format.CLASS_GLOB)
             .items(256, 512)
-            .remote(KeySpec.Remote.Y));
+            .remote(KeySpec.Remote.N));
     add(
         list(
                 INSTRUMENTATION_IGNORE_PATHS,

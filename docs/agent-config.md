@@ -175,8 +175,7 @@ one WARN listing the rejected keys:
    a push that leaves out a current pattern is rejected, even when its other patterns are invalid.
 5. `invalid_value`: the value fails the same checks as a local value.
 
-The default list names the keys whose "Remote" column is `Y`, apart from
-`instrumentation.exclude-classes`:
+The default list names exactly the keys whose "Remote" column is `Y`:
 
 ```yaml
 remote-config:
@@ -814,7 +813,7 @@ start.
 | Key | Type | Default | Remote | Description |
 |---|---|---|---|---|
 | `instrumentation.disabled` | list (<= 64 items) | `[]` | Y | Instrumentation module ids to turn off (`jdbc`, `executor`, ...). |
-| `instrumentation.exclude-classes` | list (<= 256 items) | `[]` | Y | Class name globs that are never transformed (a field workaround). |
+| `instrumentation.exclude-classes` | list (<= 256 items) | `[]` | N | Class name globs that are never transformed (a field workaround). Read at agent start: a remote change, once the local `remote-config.allow` names the key, is rejected with `restart_required`. |
 | `instrumentation.ignore-paths` | list (<= 256 items) | `/actuator/health, /actuator/health/**, /health, /healthz, /ready, /favicon.ico` | Y | Request path globs that are not recorded. |
 | `instrumentation.ignore-extensions` | list (<= 128 items) | `css, js, map, png, jpg, jpeg, gif, svg, ico, woff, woff2, ttf, eot` | Y | Request path extensions that are not recorded. |
 | `instrumentation.ignore-user-agents` | list (<= 64 items) | `[]` | Y | User-Agent globs that are not recorded. |

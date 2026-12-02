@@ -710,7 +710,7 @@ GC 이름 매핑(`GcNameMapper`)
 | `capture.stack-depth` | int | 30 | Y | ERROR step 스택 |
 | `capture.request-id-header` | string | (없음 = 수집 안 함) | N | 요청 ID 헤더 이름 1개. 값은 128B에서 잘라 `request_id`로만 보낸다(C-124) |
 | `instrumentation.disabled` | list | [] | Y | 모듈 id |
-| `instrumentation.exclude-classes` | glob list | [] | Y | 변환 제외(현장 우회) |
+| `instrumentation.exclude-classes` | glob list | [] | N | 변환 제외(현장 우회). 기본 allow 밖, 기동 때만 읽어 실행 중 원격 변경은 `restart_required`(C-242 (3), C-235 (1), ADR-0010 C-261) |
 | `instrumentation.ignore-paths` | glob list | `/actuator/health`, `/actuator/health/**`, `/health`, `/healthz`, `/ready`, `/favicon.ico` | Y | |
 | `instrumentation.ignore-extensions` | list | css js map png jpg jpeg gif svg ico woff woff2 ttf eot | Y | |
 | `instrumentation.ignore-user-agents` | glob list | [] | Y | |

@@ -52,7 +52,7 @@ instrumentation.custom-methods	list	""	N	public	ARGOS_INSTRUMENTATION_CUSTOM_MET
 instrumentation.custom-methods.max-classes-per-pattern	int	500	N	public	ARGOS_INSTRUMENTATION_CUSTOM_METHODS_MAX_CLASSES_PER_PATTERN
 instrumentation.disabled	list	""	Y	public	ARGOS_INSTRUMENTATION_DISABLED
 instrumentation.error-threshold	int	100	N	public	ARGOS_INSTRUMENTATION_ERROR_THRESHOLD
-instrumentation.exclude-classes	list	""	Y	public	ARGOS_INSTRUMENTATION_EXCLUDE_CLASSES
+instrumentation.exclude-classes	list	""	N	public	ARGOS_INSTRUMENTATION_EXCLUDE_CLASSES
 instrumentation.ignore-extensions	list	css, js, map, png, jpg, jpeg, gif, svg, ico, woff, woff2, ttf, eot	Y	public	ARGOS_INSTRUMENTATION_IGNORE_EXTENSIONS
 instrumentation.ignore-methods	list	OPTIONS	Y	public	ARGOS_INSTRUMENTATION_IGNORE_METHODS
 instrumentation.ignore-paths	list	/actuator/health, /actuator/health/**, /health, /healthz, /ready, /favicon.ico	Y	public	ARGOS_INSTRUMENTATION_IGNORE_PATHS

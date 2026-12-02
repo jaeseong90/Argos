@@ -1138,6 +1138,10 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Changed
 
+- Agent configuration key `instrumentation.exclude-classes` now shows `N` in its "Remote" column
+  (it was `Y`). Behaviour is unchanged: the key was never in the default `remote-config.allow`; a
+  collector may change it only when the local list names it, and the running agent answers such a
+  change with `restart_required`. The "Remote" column `Y` now means exactly "in the default list".
 - Alert windows use far less heap: a one-second slot keeps its non-empty latency buckets as packed
   numbers instead of an HdrHistogram object each, with the same percentiles. Measured for one
   application at 1/30 of 5,000 transactions per second over 500 services and a full 15-minute
