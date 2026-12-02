@@ -170,7 +170,7 @@ export function AdminAuditPage() {
         row.target.type === null && row.target.id === null && row.target.name === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
         ) : (
-          <span>
+          <span className="admin-cell-line">
             {row.target.type === null ? null : (
               <span className="admin-muted">{row.target.type} </span>
             )}

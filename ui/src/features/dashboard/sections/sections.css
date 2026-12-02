@@ -52,8 +52,9 @@
   padding: var(--space-2, 8px) var(--space-3, 12px);
   border: 1px solid var(--color-border);
   border-left: 4px solid var(--status-unknown);
-  border-radius: var(--radius, 4px);
-  background: var(--color-surface);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
   color: var(--color-text);
   text-decoration: none;
 }
@@ -162,8 +163,9 @@
   min-width: 0;
   padding: var(--space-3, 12px);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius, 4px);
-  background: var(--color-surface);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .dashboard-panel .dashboard-sections__title {

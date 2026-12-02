@@ -1138,6 +1138,18 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Changed
 
+- Web UI visual refresh: the brand block and the side menu form one dark navigation column with
+  the Argos mark, screens sit on a light canvas with charts, tables and panels as white cards,
+  screen titles share one size, and dashboard tile values are larger. Every side menu item has an
+  icon, so the collapsed menu is an icon rail with the screen name in the tooltip; the collapse
+  toggle is pinned to the bottom of the menu. The menu's scrollbar is thin and its width is
+  reserved, as is the page scrollbar's, so moving between screens no longer shifts the menu, the
+  top bar or the content sideways.
+- Sign-in page: centred card with the product mark, a show/hide control for the password and a
+  Caps Lock notice.
+- Administration screens: row actions stay visible in a column pinned to the right of the table,
+  filters sit in one bar, the privacy forms use an even grid, and the audit log target fits one
+  line. A disabled primary button now reads as unavailable (neutral grey) everywhere.
 - Agent configuration key `instrumentation.exclude-classes` now shows `N` in its "Remote" column
   (it was `Y`). Behaviour is unchanged: the key was never in the default `remote-config.allow`; a
   collector may change it only when the local list names it, and the running agent answers such a
@@ -1302,6 +1314,10 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- Web UI: screens with a chart (XLog, dashboard and others) no longer scroll far past their
+  content into an empty area; the hidden data table that screen readers use kept its full height.
+- Web UI: a chart tooltip flipped to the left of the cursor stays inside its chart instead of
+  covering the side menu or the next card.
 - Agent: classes that another Java agent changed first (for example the OpenTelemetry Java agent,
   listed before Argos) are instrumented again. Types that the other agent defines at run time
   without a class file (its interfaces on `Runnable`, `Callable`, servlet filters or JDBC

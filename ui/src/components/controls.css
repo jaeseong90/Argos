@@ -42,6 +42,13 @@
   background: var(--color-primary-text);
 }
 
+/* A disabled primary action reads as unavailable: neutral, never muted text on the primary blue. */
+.control-button--primary:disabled {
+  border-color: var(--color-border);
+  background: var(--color-hover);
+  color: var(--color-text-muted);
+}
+
 .popup {
   position: absolute;
   top: calc(100% + 4px);

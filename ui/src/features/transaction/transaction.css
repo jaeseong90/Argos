@@ -182,10 +182,11 @@
 
 .tx-summary__grid {
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .tx-totals {
@@ -263,9 +264,11 @@
 .tx-baseline,
 .tx-compare {
   min-width: 0;
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .tx-baseline__body {
@@ -363,8 +366,18 @@
 }
 
 /* Tabs */
+/* The tabs and their content (timeline, call tree, tables) form one card on the canvas. */
 .tx-tabs {
   min-width: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.tx-tabs .data-table__scroll {
+  box-shadow: none;
 }
 
 .tx-tabs__list {
@@ -601,8 +614,9 @@
   padding: var(--space-3);
   overflow-y: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .tx-panel__head {

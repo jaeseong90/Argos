@@ -209,6 +209,7 @@ export function AdminTokensPage() {
     },
     {
       id: 'actions',
+      pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
       width: 180,

@@ -19,6 +19,17 @@
   --color-focus: #2f6feb;
   --color-hover: #eef2f7;
   --color-selected: #e6eefc;
+  /* Page canvas behind the shell's cards */
+  --color-canvas: #eef1f5;
+  /* Navigation chrome (brand block and side menu) */
+  --color-ink: #15233d;
+  --color-ink-hover: #1f3050;
+  --color-ink-active: #273e66;
+  --color-ink-border: #2a3a5c;
+  --color-ink-text: #c9d2e1;
+  --color-ink-text-strong: #ffffff;
+  --color-ink-muted: #8f9cb3;
+  --color-ink-accent: #79a6ff;
 
   /* Notices */
   --color-info-bg: #eef4ff;
@@ -123,6 +134,8 @@
 
   /* Shape */
   --radius: 6px;
+  --radius-card: 8px;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 5%);
   --row-h: 28px;
   --row-h-dense: 20px;
 

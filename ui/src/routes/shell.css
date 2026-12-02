@@ -24,11 +24,49 @@
   overflow: visible;
 }
 
+/* The brand block tops the side menu: same width and colour, so the navigation reads as one dark
+   column; the controls after it start on the content's left edge. */
 .topbar__brand {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: 10px;
+  width: var(--layout-menu-w);
+  margin: 0 var(--space-2) -1px calc(-1 * var(--space-4));
+  padding: 0 var(--space-4);
+  background: var(--color-ink);
+  color: var(--color-ink-text-strong);
+  font-size: var(--fs-lg);
   font-weight: 700;
-  color: var(--color-text);
+  letter-spacing: -0.01em;
   text-decoration: none;
+  white-space: nowrap;
+}
+
+.topbar__brand:focus-visible {
+  outline: 2px solid var(--color-ink-accent);
+  outline-offset: -4px;
+}
+
+.topbar__brand-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.argos-shell--menu-collapsed .topbar__brand {
+  justify-content: center;
+  width: var(--layout-menu-w-collapsed);
+  padding: 0;
+}
+
+.argos-shell--menu-collapsed .topbar__brand-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
 
@@ -159,67 +197,147 @@
   white-space: nowrap;
 }
 
-/* Side menu. */
+/* Side menu. The menu scrolls on its own when it is taller than the window; its scrollbar is thin,
+   shown on hover or focus, and its gutter is always reserved, so the items keep the same width
+   whether or not the current screen's menu overflows. */
 .side-menu {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 0;
+  color: var(--color-ink-text);
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: transparent transparent;
 }
 
-.side-menu__toggle {
-  align-self: flex-end;
-  margin: 0 var(--space-2);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-bg);
-  color: var(--color-text);
-  cursor: pointer;
+.side-menu:hover,
+.side-menu:focus-within {
+  scrollbar-color: var(--color-ink-border) transparent;
+}
+
+.side-menu__group + .side-menu__group {
+  margin-top: var(--space-1);
 }
 
 .side-menu__heading {
   margin: 0;
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text-muted);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--color-ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 16px;
 }
 
 .side-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--space-2);
   list-style: none;
 }
 
 .side-menu__link {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text);
+  gap: 10px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--color-ink-text);
   text-decoration: none;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.side-menu__link:hover {
+  background: var(--color-ink-hover);
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__link:focus-visible {
+  outline: 2px solid var(--color-ink-accent);
+  outline-offset: -2px;
+}
+
+/* The current screen: lighter row with an accent edge, so it holds when the icons are alone. */
+.side-menu__link--active,
+.side-menu__link--active:hover {
+  background: var(--color-ink-active);
+  box-shadow: inset 3px 0 0 var(--color-ink-accent);
+  color: var(--color-ink-text-strong);
+  font-weight: 600;
+}
+
+.side-menu__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink-muted);
+  font-size: 15px;
+}
+
+.side-menu__link:hover .side-menu__icon {
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__link--active .side-menu__icon {
+  color: var(--color-ink-accent);
+}
+
+.side-menu__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.side-menu__link:hover {
-  background: var(--color-hover);
+/* The collapse toggle: the menu's last row, pinned to the bottom of the window. */
+.side-menu__toggle {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  margin-top: auto;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--color-ink-border);
+  background: var(--color-ink);
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
 }
 
-.side-menu__link--active {
-  background: var(--color-selected);
-  color: var(--color-primary-text);
-  font-weight: 600;
+/* Keeps a gap between the last group and the toggle when the menu scrolls under it. */
+.side-menu__group:last-of-type {
+  padding-bottom: var(--space-2);
 }
 
-.side-menu__initial {
-  display: none;
-  width: 24px;
-  text-align: center;
-  font-weight: 600;
+.side-menu__toggle:hover {
+  background: var(--color-ink-hover);
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__toggle:hover .side-menu__icon {
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__toggle:focus-visible {
+  outline: 2px solid var(--color-ink-accent);
+  outline-offset: -2px;
+}
+
+/* Collapsed: an icon rail. Names stay in the accessibility tree (visually hidden) and in the
+   tooltip; groups are separated by a rule; no scrollbar beside the icons (wheel and keyboard
+   still scroll). */
+.side-menu[data-collapsed='true'] {
+  scrollbar-width: none;
 }
 
 .side-menu[data-collapsed='true'] .side-menu__heading,
@@ -232,12 +350,26 @@
   white-space: nowrap;
 }
 
-.side-menu[data-collapsed='true'] .side-menu__initial {
-  display: inline-block;
+.side-menu[data-collapsed='true'] .side-menu__group + .side-menu__group::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 2px 14px var(--space-1);
+  background: var(--color-ink-border);
 }
 
+.side-menu[data-collapsed='true'] .side-menu__link,
 .side-menu[data-collapsed='true'] .side-menu__toggle {
-  align-self: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.side-menu[data-collapsed='true'] .side-menu__link {
+  height: 32px;
+}
+
+.side-menu[data-collapsed='true'] .side-menu__icon {
+  font-size: 16px;
 }
 
 /* Notices under the top bar. */

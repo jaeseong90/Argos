@@ -6,7 +6,7 @@
 .admin-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-4, 16px);
   min-width: 0;
 }
 
@@ -20,30 +20,43 @@
   min-width: 0;
 }
 
+.admin-page__header {
+  padding-bottom: var(--space-3, 12px);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Filters and pickers of a list sit in one quiet bar above the table. */
 .admin-toolbar {
   justify-content: flex-start;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .admin-page__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .admin-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-3, 12px);
   min-width: 0;
-  padding: var(--space-3, 12px);
+  padding: var(--space-4, 16px);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius-card, 8px);
   background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .admin-panel__title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-lg, 15px);
   font-weight: 600;
 }
 
@@ -103,7 +116,7 @@
 
 .admin-input,
 .admin-select {
-  min-height: 28px;
+  min-height: 32px;
   padding: 0 var(--space-2, 8px);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius, 6px);
@@ -111,6 +124,28 @@
   color: var(--color-text);
   font: inherit;
   max-width: 100%;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.admin-input:hover,
+.admin-select:hover {
+  border-color: var(--color-text-muted);
+}
+
+.admin-input:focus,
+.admin-select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-selected);
+  outline: none;
+}
+
+.admin-input:disabled,
+.admin-select:disabled {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
 }
 
 .admin-input--mono {
@@ -119,8 +154,8 @@
 
 .admin-badge {
   display: inline-block;
-  padding: 0 var(--space-1, 4px);
-  border-radius: var(--radius, 6px);
+  padding: 1px var(--space-2, 8px);
+  border-radius: 999px;
   font-size: var(--fs-sm, 12px);
   white-space: nowrap;
 }
@@ -145,26 +180,35 @@
   color: var(--color-warning-text);
 }
 
+/* View switch (instances / collection health) as one segmented control. */
 .admin-tabs {
   display: inline-flex;
-  gap: var(--space-1, 4px);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius, 6px);
+  background: var(--color-surface);
 }
 
 .admin-tab {
   padding: var(--space-1, 4px) var(--space-3, 12px);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg);
-  color: var(--color-text);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
   font: inherit;
   cursor: pointer;
 }
 
+.admin-tab:hover {
+  color: var(--color-text);
+}
+
 .admin-tab--on {
-  border-color: var(--color-primary);
-  background: var(--color-selected);
-  color: var(--color-primary-text);
+  background: var(--color-bg);
+  color: var(--color-text);
   font-weight: 600;
+  box-shadow: 0 1px 2px rgb(31 35 40 / 12%);
 }
 
 .admin-secret {
@@ -237,4 +281,67 @@
   margin: 0;
   font-size: var(--fs-lg, 15px);
   font-weight: 600;
+}
+
+/* One line in a fixed-height table row; the full value is in the title tooltip. */
+.admin-cell-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Row actions inside a table row: compact buttons that fit the row height. */
+.data-table__cell .admin-actions {
+  flex-wrap: nowrap;
+}
+
+.admin-page .data-table__cell .control-button {
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: var(--fs-sm, 12px);
+}
+
+/* A form of several fields: label above the input, help below, columns that wrap evenly. */
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-3, 12px) var(--space-4, 16px);
+  align-items: start;
+}
+
+.admin-form-grid .admin-input,
+.admin-form-grid .admin-select {
+  width: 100%;
+}
+
+/* Inputs and selects inside a table row (new config values, user roles) keep to the row height. */
+.data-table__cell .admin-input,
+.data-table__cell .admin-select {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--fs-sm, 12px);
+}
+
+.data-table__cell .admin-input:focus,
+.data-table__cell .admin-select:focus {
+  box-shadow: 0 0 0 2px var(--color-selected);
+}
+
+.data-table__grid--dense .data-table__cell .admin-input,
+.data-table__grid--dense .data-table__cell .admin-select {
+  min-height: 18px;
+  height: 18px;
+}
+
+/* The new-value input fills its cell next to the optional "Unset" button. */
+.data-table__cell .admin-actions .admin-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.data-table__cell .admin-actions:has(> .admin-input) {
+  display: flex;
+  width: 100%;
 }

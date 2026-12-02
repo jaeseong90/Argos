@@ -14,6 +14,7 @@ import { isApiError } from '../api/errors';
 import { queryKeys } from '../api/queryKeys';
 import { untrusted } from '../api/untrusted';
 import { AppSelect } from '../components/AppSelect';
+import { BrandMark } from '../components/BrandMark';
 import { EnvSelect } from '../components/EnvSelect';
 import { KindFilter } from '../components/KindFilter';
 import { Popup } from '../components/Popup';
@@ -429,7 +430,8 @@ export function TopBar() {
         to={hrefFor(screenById('overview'))}
         aria-label={t('shell:topbar.home')}
       >
-        {t('app.name')}
+        <BrandMark className="topbar__brand-mark" />
+        <span className="topbar__brand-name">{t('app.name')}</span>
       </Link>
       <AppAndEnv />
       <GlobalTimeRange liveAvailable={screen?.live === true} />

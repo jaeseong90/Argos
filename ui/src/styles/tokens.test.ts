@@ -68,6 +68,15 @@ const TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ['color-primary-text', 'color-surface'],
   ['color-primary-text', 'color-hover'],
   ['color-on-primary', 'color-primary'],
+  // Text that sits straight on the page canvas (titles, notes, links between the cards).
+  ['color-text', 'color-canvas'],
+  ['color-text-muted', 'color-canvas'],
+  ['color-primary-text', 'color-canvas'],
+  // Navigation chrome: menu items, group headings and the brand on the dark column.
+  ['color-ink-text', 'color-ink'],
+  ['color-ink-text', 'color-ink-hover'],
+  ['color-ink-text-strong', 'color-ink-active'],
+  ['color-ink-muted', 'color-ink'],
   ['color-info-text', 'color-info-bg'],
   ['color-warning-text', 'color-warning-bg'],
   ['color-error-text', 'color-error-bg'],
@@ -108,6 +117,8 @@ const NON_TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ['sev-critical', 'color-bg'],
   ['color-focus', 'color-bg'],
   ['color-focus', 'color-surface'],
+  ['color-ink-accent', 'color-ink'],
+  ['color-ink-accent', 'color-ink-active'],
   // Boundaries of inputs, selects and other controls (ADR-0010 C-192 (2)).
   ['color-border-strong', 'color-bg'],
   ['color-border-strong', 'color-surface'],

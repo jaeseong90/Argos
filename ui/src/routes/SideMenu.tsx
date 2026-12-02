@@ -4,10 +4,11 @@
 // statistics, instances, map), global screens (overview, alerts, administration by role, about).
 // Items the user's role cannot open are hidden (useCan; the server enforces regardless). Links
 // carry the global state (docs/15 §5). The collapsed state is a browser preference
-// ('argos.ui.sidebar').
+// ('argos.ui.sidebar'): the menu then shows each screen's icon only, its name in the tooltip.
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 
+import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
 import { useUiStore } from '../state/uiStore';
@@ -61,20 +62,6 @@ export function SideMenu() {
       data-testid="side-menu"
       data-collapsed={collapsed}
     >
-      <button
-        type="button"
-        className="side-menu__toggle"
-        aria-expanded={!collapsed}
-        onClick={() => {
-          setCollapsed(!collapsed);
-        }}
-        data-testid="side-menu-toggle"
-      >
-        <span aria-hidden="true">{collapsed ? '»' : '«'}</span>
-        <span className="visually-hidden">
-          {collapsed ? t('shell:menu.expand') : t('shell:menu.collapse')}
-        </span>
-      </button>
       {GROUPS.map((group) => {
         const items = menuItems(group, appId, allowed);
         if (items.length === 0) {
@@ -98,8 +85,8 @@ export function SideMenu() {
                       title={collapsed ? label : undefined}
                       data-testid={`side-menu-${screen.id}`}
                     >
-                      <span className="side-menu__initial" aria-hidden="true">
-                        {label.slice(0, 1)}
+                      <span className="side-menu__icon" aria-hidden="true">
+                        {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
                       </span>
                       <span className="side-menu__label">{label}</span>
                     </NavLink>
@@ -110,6 +97,24 @@ export function SideMenu() {
           </section>
         );
       })}
+      {/* Last in the menu and pinned to its bottom edge, so it stays in place on every screen. */}
+      <button
+        type="button"
+        className="side-menu__toggle"
+        aria-expanded={!collapsed}
+        title={collapsed ? t('shell:menu.expand') : undefined}
+        onClick={() => {
+          setCollapsed(!collapsed);
+        }}
+        data-testid="side-menu-toggle"
+      >
+        <span className="side-menu__icon" aria-hidden="true">
+          <NavIcon name={collapsed ? 'menu-expand' : 'menu-collapse'} />
+        </span>
+        <span className="side-menu__label">
+          {collapsed ? t('shell:menu.expand') : t('shell:menu.collapse')}
+        </span>
+      </button>
     </nav>
   );
 }

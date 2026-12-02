@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Parts of the Argos mark (BrandMark.tsx); the caller sizes the svg through its own class. */
+.brand-mark__bg {
+  fill: var(--color-primary);
+}
+
+.brand-mark__axis {
+  fill: none;
+  stroke: var(--color-on-primary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+
+.brand-mark__dot {
+  fill: var(--color-on-primary);
+}
+
+.brand-mark__dot--hot {
+  fill: var(--point-slow);
+}

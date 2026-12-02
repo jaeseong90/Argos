@@ -4,38 +4,93 @@
    style attributes (CSP style-src without 'unsafe-inline', docs/16 §9.9). */
 
 .auth-page {
+  position: relative;
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
   min-height: 100vh;
   padding: var(--space-6) var(--space-4);
-  background: var(--color-surface);
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--color-surface) 0%, var(--color-hover) 100%);
 }
 
-.auth-page__panel {
+/* Decorative XLog scatter along the bottom of the page (aria-hidden, never takes pointer input). */
+.auth-page__backdrop {
+  position: absolute;
+  inset: auto 0 0;
   width: 100%;
-  max-width: 480px;
-  padding: var(--space-6);
+  height: 46vh;
+  pointer-events: none;
+}
+
+.auth-page__dot {
+  opacity: 0.22;
+}
+
+.auth-page__dot--normal {
+  fill: var(--point-normal);
+}
+
+.auth-page__dot--slow {
+  fill: var(--point-slow);
+  opacity: 0.32;
+}
+
+.auth-page__dot--error {
+  fill: var(--point-error);
+  opacity: 0.32;
+}
+
+/* margin: auto centres the card and still lets the long setup wizard grow and scroll. */
+.auth-page__panel {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+  padding: 32px;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgb(31 35 40 / 6%),
+    0 12px 32px rgb(31 35 40 / 10%);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.auth-brand__mark {
+  flex: none;
+  width: 36px;
+  height: 36px;
 }
 
 .auth-page__header h1 {
   margin: 0;
-  font-size: var(--fs-xl);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
-.auth-page__header p,
-.auth-page__notice,
-.auth-page__version {
-  margin: var(--space-1) 0 0;
+.auth-page__header p {
+  margin: var(--space-2) 0 0;
   color: var(--color-text-muted);
 }
 
 .auth-page__notice {
-  margin-top: var(--space-3);
+  display: inline-block;
+  margin: var(--space-4) 0 0;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
   font-size: var(--fs-sm);
+}
+
+.auth-page__version {
+  margin: 0;
+  color: var(--color-text-muted);
 }
 
 .auth-page__footer {
@@ -44,38 +99,49 @@
   align-items: center;
   gap: var(--space-3);
   margin-top: var(--space-6);
-  padding-top: var(--space-3);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
   font-size: var(--fs-sm);
 }
 
+/* Language switch as one segmented control. */
 .auth-page__languages {
-  display: flex;
-  gap: var(--space-2);
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
 }
 
 .auth-page__languages button {
-  padding: 2px var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  background: var(--color-bg);
-  color: var(--color-text);
+  padding: 2px var(--space-3);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
   font: inherit;
   cursor: pointer;
 }
 
+.auth-page__languages button:hover {
+  color: var(--color-text);
+}
+
 .auth-page__languages button[aria-pressed='true'] {
-  background: var(--color-selected);
-  border-color: var(--color-primary);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(31 35 40 / 12%);
 }
 
 .auth-section {
-  margin-top: var(--space-4);
+  margin-top: var(--space-6);
 }
 
 .auth-section h2 {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .auth-section h3 {
@@ -86,7 +152,7 @@
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .auth-form__field {
@@ -95,18 +161,82 @@
   gap: var(--space-1);
 }
 
-.auth-form__field span {
+.auth-form__field span,
+.auth-form__field > label {
   font-weight: 600;
 }
 
 .auth-form__field input {
-  height: 32px;
-  padding: 0 var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
   font: inherit;
+  font-size: 14px;
   color: var(--color-text);
   background: var(--color-bg);
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.auth-form__field input:hover {
+  border-color: var(--color-text-muted);
+}
+
+.auth-form__field input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-selected);
+  outline: none;
+}
+
+/* Password with the show / hide button inside the field. */
+.auth-form__password {
+  position: relative;
+  display: flex;
+}
+
+.auth-form__password input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 44px;
+}
+
+.auth-form__reveal {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.auth-form__reveal:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.auth-form__reveal-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.auth-form__caps {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: var(--fs-sm);
 }
 
 .auth-form__hint {
@@ -158,6 +288,19 @@
   border: 1px solid var(--color-primary);
   background: var(--color-primary);
   color: var(--color-on-primary);
+  font-weight: 600;
+}
+
+.auth-form__submit:hover:not(:disabled) {
+  border-color: var(--color-primary-text);
+  background: var(--color-primary-text);
+}
+
+/* The sign-in button: a full-width primary action as tall as the fields. */
+.auth-form > .auth-form__submit {
+  height: 40px;
+  margin-top: var(--space-1);
+  font-size: 14px;
 }
 
 .auth-form__submit:disabled {
@@ -352,4 +495,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* A message placed straight under the pre-release badge (setup status failure) keeps its distance. */
+.auth-page__panel > .auth-form__error,
+.auth-page__panel > .auth-form__info {
+  margin-top: var(--space-4);
 }

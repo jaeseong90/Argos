@@ -43,6 +43,11 @@
   gap: var(--space-2, 8px) var(--space-3, 12px);
   margin: 0;
   min-width: 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .instance-header__item {
@@ -211,6 +216,11 @@
   flex-direction: column;
   gap: var(--space-1, 4px);
   min-width: 0;
+  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-2, 8px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .instance-metrics__title {
@@ -237,6 +247,11 @@
   flex-direction: column;
   gap: var(--space-2, 8px);
   min-width: 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .instance-section__title {

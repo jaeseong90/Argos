@@ -26,6 +26,17 @@ export const colorTokens = {
   'color-focus': '#2f6feb',
   'color-hover': '#eef2f7',
   'color-selected': '#e6eefc',
+  // Page canvas behind the cards of the shell (charts, tables and panels sit on color-bg).
+  'color-canvas': '#eef1f5',
+  // Navigation chrome: the brand block and the side menu, one dark column (docs/15 §3.3).
+  'color-ink': '#15233d',
+  'color-ink-hover': '#1f3050',
+  'color-ink-active': '#273e66',
+  'color-ink-border': '#2a3a5c',
+  'color-ink-text': '#c9d2e1',
+  'color-ink-text-strong': '#ffffff',
+  'color-ink-muted': '#8f9cb3',
+  'color-ink-accent': '#79a6ff',
   // Notice backgrounds and their text (banners, partial-result strip, error state).
   'color-info-bg': '#eef4ff',
   'color-info-text': '#1f4fae',

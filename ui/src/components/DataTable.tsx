@@ -142,6 +142,11 @@ export interface DataTableColumn<Row> {
   readonly defaultHidden?: boolean;
   /** Initial width in px (user widths in localStorage override it). */
   readonly width?: number;
+  /**
+   * `end`: the column stays at the right edge of the table box while the rest scrolls sideways
+   * (row actions stay in reach when the columns are wider than the screen).
+   */
+  readonly pin?: 'end';
   /** Change column next to the value (05 §2.5): relative ratio and its good direction. */
   readonly delta?: {
     readonly value: (row: Row) => number | null | undefined;
@@ -1048,7 +1053,7 @@ export function DataTable<Row extends object>({
                 return (
                   <th
                     key={column.id}
-                    className={`data-table__th${numeric ? ' data-table__th--num' : ''}`}
+                    className={`data-table__th${numeric ? ' data-table__th--num' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
                     aria-sort={
                       sorted === null ? undefined : sorted.desc ? 'descending' : 'ascending'
                     }
@@ -1228,7 +1233,7 @@ export function DataTable<Row extends object>({
                     return (
                       <td
                         key={column.id}
-                        className={`data-table__cell${isNumericKind(column.kind) ? ' data-table__cell--num' : ''}${menuOpen ? ' data-table__cell--menu' : ''}${focusCell ? ' data-table__cell--focus' : ''}`}
+                        className={`data-table__cell${isNumericKind(column.kind) ? ' data-table__cell--num' : ''}${menuOpen ? ' data-table__cell--menu' : ''}${focusCell ? ' data-table__cell--focus' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
                         aria-current={focusCell ? 'true' : undefined}
                         onContextMenu={
                           canFilter

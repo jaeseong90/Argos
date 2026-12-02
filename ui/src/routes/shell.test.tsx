@@ -33,6 +33,7 @@ import {
 } from '../../test/renderApp';
 import { createQueryClient } from '../api/queryClient';
 import { queryKeys } from '../api/queryKeys';
+import { hasNavIcon } from '../components/NavIcon';
 import { transactionDetailFixture } from '../features/transaction/data/testing/fixtures';
 import { createI18n } from '../i18n';
 import enShell from '../locales/en/shell.json';
@@ -161,6 +162,28 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     await user.click(screen.getByTestId('side-menu-toggle'));
     expect(screen.getByTestId('side-menu')).toHaveAttribute('data-collapsed', 'true');
     expect(localStorage.getItem('argos.ui.sidebar')).toBe('collapsed');
+  });
+
+  it('gives every menu screen an icon, so the collapsed menu shows one per item', async () => {
+    const menuScreens = SCREENS.filter((s) => s.menu !== null).map((s) => s.id);
+    expect(menuScreens.filter((id) => !hasNavIcon(id))).toEqual([]);
+    const user = userEvent.setup();
+    await shellAt('/apps/1/dashboard', ['admin']);
+    await user.click(screen.getByTestId('side-menu-toggle'));
+    const menu = screen.getByTestId('side-menu');
+    const links = within(menu).getAllByRole('link');
+    expect(links.length).toBeGreaterThan(0);
+    // The glyphs are a lazy chunk (NavIcon.tsx): they arrive after the first render.
+    await waitFor(() => {
+      for (const link of links) {
+        expect(link.querySelector('.side-menu__icon[aria-hidden="true"] svg')).not.toBeNull();
+      }
+    }, FIND);
+    for (const link of links) {
+      // The icon is decorative; the link keeps its name (visually hidden label) and a tooltip.
+      expect(link).toHaveAttribute('title', link.textContent);
+    }
+    expect(screen.getByTestId('side-menu-toggle')).toHaveAccessibleName(enShell.menu.expand);
   });
 
   it('carries time, live, kind and env to other screens and drops sel, color and tab (docs/15 §5)', async () => {

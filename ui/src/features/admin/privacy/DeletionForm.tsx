@@ -109,8 +109,8 @@ export function DeletionForm({ apps, defaultAppId, onQueued }: DeletionFormProps
         {t('admin:privacy.delete.title')}
       </h2>
       <p className="admin-note">{t('admin:privacy.delete.help')}</p>
-      <div className="admin-toolbar">
-        <label className="admin-field admin-field--inline">
+      <div className="admin-form-grid">
+        <label className="admin-field">
           <span className="admin-field__label">{t('admin:privacy.delete.kind')}</span>
           <select
             className="admin-select"
@@ -124,7 +124,7 @@ export function DeletionForm({ apps, defaultAppId, onQueued }: DeletionFormProps
             <option value="ip">{t('admin:privacy.delete.kindIp')}</option>
           </select>
         </label>
-        <span className="admin-field admin-field--inline">
+        <span className="admin-field">
           <label className="admin-field__label" htmlFor={valueId}>
             {kind === 'ip'
               ? t('admin:privacy.delete.valueIp')
@@ -143,7 +143,7 @@ export function DeletionForm({ apps, defaultAppId, onQueued }: DeletionFormProps
             data-testid="admin-privacy-delete-value"
           />
         </span>
-        <label className="admin-field admin-field--inline">
+        <label className="admin-field">
           <span className="admin-field__label">{t('admin:privacy.delete.app')}</span>
           <select
             className="admin-select"
@@ -162,7 +162,7 @@ export function DeletionForm({ apps, defaultAppId, onQueued }: DeletionFormProps
             ))}
           </select>
         </label>
-        <label className="admin-field admin-field--inline">
+        <label className="admin-field">
           <span className="admin-field__label">{t('admin:privacy.delete.from')}</span>
           <input
             className="admin-input"
@@ -174,7 +174,7 @@ export function DeletionForm({ apps, defaultAppId, onQueued }: DeletionFormProps
             data-testid="admin-privacy-delete-from"
           />
         </label>
-        <label className="admin-field admin-field--inline">
+        <label className="admin-field">
           <span className="admin-field__label">{t('admin:privacy.delete.to')}</span>
           <input
             className="admin-input"

@@ -554,6 +554,15 @@ export function TimeSeriesChart({
   };
 
   const overWidth = over?.clientWidth ?? 0;
+  // Right of the cursor; flipped to its left near the right edge, but never past the chart's own
+  // left edge (the y axis, offsetLeft of the plot area): a tooltip flipped out of a narrow chart
+  // would cover the side menu or the next card.
+  const tooltipLeft =
+    cursor === null
+      ? 0
+      : cursor.left + 12 + TOOLTIP_WIDTH > overWidth && overWidth > 0
+        ? Math.max(-(over?.offsetLeft ?? 0), cursor.left - TOOLTIP_WIDTH - 12)
+        : cursor.left + 12;
   const tooltip =
     cursor === null || menu !== null || ts[cursor.index] === undefined ? null : (
       <div
@@ -561,10 +570,7 @@ export function TimeSeriesChart({
         role="tooltip"
         data-testid="chart-tooltip"
         style={{
-          left:
-            cursor.left + 12 + TOOLTIP_WIDTH > overWidth && overWidth > 0
-              ? cursor.left - TOOLTIP_WIDTH - 12
-              : cursor.left + 12,
+          left: tooltipLeft,
           top: Math.max(0, cursor.top - 8),
         }}
       >

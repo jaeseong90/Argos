@@ -202,6 +202,27 @@ describe('DataTable sorting (docs/15 §6.3)', () => {
   });
 });
 
+describe('DataTable pinned column', () => {
+  it('keeps a pin: end column at the right edge: its header and every cell carry the pin class', () => {
+    const columns: readonly DataTableColumn<Row>[] = [
+      ...COLUMNS,
+      { id: 'actions', header: 'Actions', value: () => null, pin: 'end', sortable: false },
+    ];
+    render(
+      <DataTable tableId="t" caption="Services" columns={columns} rows={ROWS} rowKey={rowKey} />,
+      { wrapper },
+    );
+    const table = screen.getByRole('table', { name: 'Services' });
+    expect(table.querySelectorAll('thead .data-table__pin-end')).toHaveLength(1);
+    expect(table.querySelector('thead [data-column="actions"]')).toHaveClass('data-table__pin-end');
+    const cells = table.querySelectorAll('tbody .data-table__pin-end');
+    expect(cells).toHaveLength(ROWS.length);
+    for (const cell of cells) {
+      expect(cell).toHaveAttribute('data-column', 'actions');
+    }
+  });
+});
+
 describe('DataTable filters (05 §2.0-4)', () => {
   it('T-UI-004 emits text, range and select column filters', async () => {
     const user = userEvent.setup();

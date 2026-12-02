@@ -190,14 +190,14 @@ export function AdminUsersPage() {
       id: 'username',
       header: t('admin:users.column.username'),
       value: (row) => row.username,
-      width: 180,
+      width: 160,
       render: (row) => <SafeText value={row.username} data-testid="admin-user-name" />,
     },
     {
       id: 'roles',
       header: t('admin:users.column.roles'),
       value: (row) => roleOf(row),
-      width: 150,
+      width: 130,
       render: (row) => (
         <select
           className="admin-select"
@@ -224,14 +224,14 @@ export function AdminUsersPage() {
       id: 'enabled',
       header: t('admin:users.column.enabled'),
       value: (row) => (row.enabled ? 1 : 0),
-      width: 90,
+      width: 70,
       render: (row) => <YesNo value={row.enabled} />,
     },
     {
       id: 'locked',
       header: t('admin:users.column.locked'),
       value: (row) => row.locked_until,
-      width: 170,
+      width: 150,
       render: (row) =>
         isLocked(row, now) ? (
           <span className="admin-badge admin-badge--warn" data-locked="true">
@@ -279,9 +279,10 @@ export function AdminUsersPage() {
     },
     {
       id: 'actions',
+      pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: 420,
+      width: 300,
       hideable: false,
       sortable: false,
       render: (row) => {

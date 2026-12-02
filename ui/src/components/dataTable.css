@@ -40,7 +40,9 @@
   min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .data-table__scroll--virtual {
@@ -252,4 +254,26 @@
   max-width: 280px;
   padding: var(--space-1) var(--space-2);
   white-space: normal;
+}
+
+/* A column pinned to the right edge (DataTableColumn.pin 'end', row actions): it stays in view while
+   the other columns scroll sideways, over them, with a divider on its left. */
+.data-table__pin-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--color-bg);
+  box-shadow: inset 1px 0 0 var(--color-border);
+}
+
+.data-table__head .data-table__pin-end {
+  background: var(--color-surface);
+}
+
+.data-table__body .data-table__row:hover > .data-table__pin-end {
+  background: var(--color-hover);
+}
+
+.data-table__row--focused > .data-table__pin-end {
+  background: var(--color-selected);
 }

@@ -118,9 +118,9 @@ export function RetentionPanel() {
         {t('admin:retention.title')}
       </h2>
       <p className="admin-note">{t('admin:retention.help')}</p>
-      <div className="admin-toolbar">
+      <div className="admin-form-grid">
         {RETENTION_FIELDS.map((field) => (
-          <label key={field} className="admin-field admin-field--inline">
+          <label key={field} className="admin-field">
             <span className="admin-field__label">{retentionFieldLabel(t, field)}</span>
             <input
               className="admin-input"

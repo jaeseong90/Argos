@@ -55,6 +55,19 @@
   min-width: 0;
 }
 
+/* The selection summary and the transaction list are cards on the canvas, like the chart. */
+.xlog-page__results > * {
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.xlog-page__results .data-table__scroll {
+  box-shadow: none;
+}
+
 @media (min-width: 1280px) {
   .xlog-page__results {
     grid-template-columns: minmax(420px, 2fr) minmax(0, 3fr);

@@ -159,6 +159,7 @@ export function AdminPendingPage() {
     },
     {
       id: 'actions',
+      pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
       width: 190,

@@ -108,7 +108,14 @@ describe('App', () => {
       expect(versionLine).not.toBeNull();
       expect(versionLine?.textContent).toBe(versionText(en.app.version, payload));
       expect(versionLine?.children).toHaveLength(0);
-      expect(container.querySelector('img, svg, script, iframe, b')).toBeNull();
+      expect(container.querySelector('img, script, iframe, b')).toBeNull();
+      // The only SVG elements are the page's own three decorative icons (backdrop, brand mark,
+      // password reveal); an injected <svg> would carry none of these classes.
+      const ownSvg = ['auth-page__backdrop', 'auth-brand__mark', 'auth-form__reveal-icon'];
+      const svgClasses = Array.from(container.querySelectorAll('svg'), (el) =>
+        el.getAttribute('class'),
+      );
+      expect(svgClasses).toEqual(ownSvg);
       expect(Reflect.get(window, '__xss')).toBeUndefined();
     },
   );

@@ -104,21 +104,21 @@ export function AdminAppsPage() {
       id: 'name',
       header: t('admin:apps.column.name'),
       value: (row) => row.name,
-      width: 200,
+      width: 160,
       render: (row) => <SafeText value={row.name} data-testid="admin-app-name" />,
     },
     {
       id: 'env',
       header: t('admin:apps.column.env'),
       value: (row) => row.env,
-      width: 110,
+      width: 90,
       render: (row) => <SafeText value={row.env} />,
     },
     {
       id: 'group',
       header: t('admin:apps.column.group'),
       value: (row) => row.group,
-      width: 120,
+      width: 90,
       render: (row) => <SafeText value={row.group} />,
     },
     {
@@ -126,7 +126,7 @@ export function AdminAppsPage() {
       header: t('admin:apps.column.instances'),
       value: (row) => row.instances_total,
       kind: 'count',
-      width: 110,
+      width: 100,
       render: (row) => (
         <span data-up={String(row.instances_up)} data-total={String(row.instances_total)}>
           {t('admin:apps.instancesUp', { up: row.instances_up, total: row.instances_total })}
@@ -138,13 +138,13 @@ export function AdminAppsPage() {
       header: t('admin:apps.column.tokens'),
       value: (row) => tokensActive(row),
       kind: 'count',
-      width: 90,
+      width: 70,
     },
     {
       id: 'registration_policy',
       header: t('admin:apps.column.registration_policy'),
       value: (row) => row.registration_policy,
-      width: 170,
+      width: 148,
       render: (row) => (
         <span data-policy={row.registration_policy}>
           {row.registration_policy === 'approval'
@@ -162,7 +162,7 @@ export function AdminAppsPage() {
       id: 'recommended_rules',
       header: t('admin:apps.column.recommended_rules'),
       value: (row) => (row.recommended_rules_applied ? 1 : 0),
-      width: 130,
+      width: 90,
       render: (row) =>
         row.recommended_rules_applied ? (
           <span data-applied="true">{t('admin:apps.rulesApplied')}</span>
@@ -176,14 +176,15 @@ export function AdminAppsPage() {
       id: 'last_seen',
       header: t('admin:apps.column.last_seen'),
       value: (row) => row.last_seen_at,
-      width: 170,
+      width: 150,
       render: (row) => <TimeCell iso={row.last_seen_at} />,
     },
     {
       id: 'actions',
+      pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: canManage ? 250 : 130,
+      width: canManage ? 210 : 130,
       hideable: false,
       sortable: false,
       render: (row) => (

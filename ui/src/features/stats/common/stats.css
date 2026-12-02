@@ -172,6 +172,11 @@
 
 .stats-trend__chart {
   min-width: 0;
+  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-2, 8px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .stats-trend__caption {
