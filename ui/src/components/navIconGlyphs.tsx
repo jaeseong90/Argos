@@ -13,12 +13,15 @@ import {
   DashboardOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
+  DiffOutlined,
   DotChartOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  FilterOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
   KeyOutlined,
+  LayoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   NotificationOutlined,
@@ -33,6 +36,9 @@ import type { ComponentType } from 'react';
 import type { NavIconName } from './NavIcon';
 
 const ICONS = {
+  dashboards: LayoutOutlined,
+  explore: FilterOutlined,
+  compare: DiffOutlined,
   dashboard: DashboardOutlined,
   xlog: DotChartOutlined,
   active: ThunderboltOutlined,

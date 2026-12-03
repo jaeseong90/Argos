@@ -287,6 +287,10 @@ export function errorGroupRow(overrides: Partial<ErrorGroup> = {}): ErrorGroup {
     services: [breakdown('11', 'GET /api/orders/{id}', { count: 30 })],
     versions: [{ version_id: '42', version: untrusted('1.5.0') }],
     delta: { count: null, p95_ms: null, error_rate: null },
+    // Issue status (ADR-0010 C-266): never set.
+    status: 'open',
+    regressed: false,
+    issue: null,
     ...overrides,
   };
 }
@@ -338,6 +342,7 @@ export function errorGroupDetail(overrides: Partial<ErrorGroupDetail> = {}): Err
     by_instance: [breakdown('7', 'web-1', { count: 40, share: 1 })],
     by_service: [breakdown('11', 'GET /api/orders/{id}', { count: 40, share: 1 })],
     raw_window: { from: FROM_ISO, to: TO_ISO },
+    history: [],
     recent_tx: [
       {
         tx_id: BIG_ID,

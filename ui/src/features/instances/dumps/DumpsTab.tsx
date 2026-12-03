@@ -6,7 +6,9 @@
 // the URL (`cmd`; `q` is the viewer's search). A dump that is still running (just requested here
 // or from the active transactions screen) is followed every second until it is done. The download
 // is the dump's text (GET result?format=text), saved by the browser as a .txt file named after the
-// instance id and the time only. Comparing two dumps is a later version (the slot is shown).
+// instance id and the time only. "Compare two dumps" (docs/15 §9.8, ADR-0010 C-266) switches the
+// main area to the comparison of two readable dumps (DumpCompare, computed in the browser; page
+// state, the list selection is the later side by default).
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,6 +38,7 @@ import { CommandFeedback, commandErrorText } from '../commands/CommandFeedback';
 import { RunCommandButton } from '../commands/RunCommandButton';
 import { useCommandAccess, useCommandRun } from '../commands/useCommands';
 
+import { DumpCompare } from './DumpCompare';
 import { dumpFileName } from './links';
 import { ThreadDumpViewer, type DumpSearch } from './ThreadDumpViewer';
 
@@ -74,8 +77,12 @@ export function DumpsTab({ appId, instance }: DumpsTabProps) {
     refetchMs: runner.inFlight ? 2_000 : false,
   });
   const dumps = useMemo(() => recentDumps(history.data ?? []), [history.data]);
-  const firstReadable = dumps.find((view) => access.canRead(view)) ?? null;
+  const canRead = access.canRead;
+  const readable = useMemo(() => dumps.filter((view) => canRead(view)), [dumps, canRead]);
+  const firstReadable = readable[0] ?? null;
   const selected = state.cmd ?? firstReadable?.command_id ?? null;
+  const [comparing, setComparing] = useState(false);
+  const canCompare = readable.length >= 2;
 
   const select = useCallback(
     (commandId: string) => {
@@ -113,16 +120,25 @@ export function DumpsTab({ appId, instance }: DumpsTabProps) {
         <button
           type="button"
           className="control-button"
-          aria-disabled="true"
-          title={t('commands:dumps.compareLater')}
+          aria-pressed={comparing && canCompare}
+          aria-disabled={canCompare ? undefined : 'true'}
+          title={canCompare ? undefined : t('commands:dumps.compareNeedTwo')}
           onClick={(event) => {
-            event.preventDefault();
+            if (!canCompare) {
+              event.preventDefault();
+              return;
+            }
+            setComparing(!comparing);
           }}
           data-testid="dumps-compare"
         >
-          {t('commands:dumps.compare')}
+          {comparing && canCompare ? t('commands:dumps.compareClose') : t('commands:dumps.compare')}
         </button>
-        <span className="cmd-muted">{t('commands:dumps.compareLater')}</span>
+        {canCompare ? null : (
+          <span className="cmd-muted" data-testid="dumps-compare-hint">
+            {t('commands:dumps.compareNeedTwo')}
+          </span>
+        )}
       </div>
       {runner.requestError === null ? null : (
         <CommandFeedback
@@ -142,7 +158,14 @@ export function DumpsTab({ appId, instance }: DumpsTabProps) {
           canRead={access.canRead}
         />
         <div className="dump-tab__main">
-          {selected === null ? (
+          {comparing && canCompare ? (
+            <DumpCompare
+              key={selected ?? 'none'}
+              appId={appId}
+              dumps={readable}
+              selected={selected}
+            />
+          ) : selected === null ? (
             history.isPending ? null : (
               <EmptyState
                 compact

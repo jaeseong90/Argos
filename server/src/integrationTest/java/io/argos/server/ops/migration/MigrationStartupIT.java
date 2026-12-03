@@ -52,12 +52,13 @@ class MigrationStartupIT {
    * alert_events.reason}, ADR-0010 C-227 (3), WO-38), V010 (agent token revocation columns), V011
    * (commands and config changes) and V012 (app management: {@code apps.app_packages}, soft delete,
    * WO-26), V013 (audit query indexes, application salts, WO-28), V014 (privacy job columns, audit
-   * partition floor, WO-28).
+   * partition floor, WO-28), V015 ({@code dashboards}, user-defined dashboards, ADR-0010 C-266),
+   * V016 ({@code error_issue_status} and {@code error_issue_history}, error issue status, C-266).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014");
+          "014", "015", "016");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21) and V003
@@ -69,7 +70,9 @@ class MigrationStartupIT {
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
    * login_failures_unknown} of V002 (WO-24), {@code reconcile_results} of V005 and {@code
    * service_apdex_overrides} of V006 (WO-27), {@code alert_states} and {@code mutes} of V007 and
-   * {@code webhook_signing_keys} of V008 (WO-25) and {@code app_config} of V011 (WO-26).
+   * {@code webhook_signing_keys} of V008 (WO-25), {@code app_config} of V011 (WO-26), {@code
+   * dashboards} of V015 and {@code error_issue_status} and {@code error_issue_history} of V016
+   * (ADR-0010 C-266).
    */
   static final List<String> PG_TABLES =
       List.of(
@@ -86,8 +89,11 @@ class MigrationStartupIT {
           "commands",
           "config_change_results",
           "config_changes",
+          "dashboards",
           "dictionary",
           "error_groups",
+          "error_issue_history",
+          "error_issue_status",
           "events",
           "instances",
           "login_failures_unknown",
@@ -276,11 +282,17 @@ class MigrationStartupIT {
             "ix_config_change_results_awaiting",
             "ix_config_change_results_instance",
             "ix_config_changes_app_requested",
+            // V015 (C-266): user-defined dashboards.
+            "ix_dashboards_owner_updated",
+            "ix_dashboards_shared_updated",
             "ix_deliveries_channel_sent",
             "ix_deliveries_event",
             "ix_deliveries_sent",
             "ix_dictionary_last_seen",
             "ix_dictionary_text_trgm",
+            // V016 (C-266): error issue status and its history.
+            "ix_error_issue_history_group",
+            "ix_error_issue_status_app_status",
             "ix_events_app_ts",
             "ix_instances_app_status",
             "ix_login_failures_unknown_last_failed",

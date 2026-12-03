@@ -1,19 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Actions of the transaction detail (05 §2.2-10, docs/15 §8.6, §9.3): back to the list and
-// previous / next in its order (ADR-0010 C-206), the calling transaction (`caller.tx_id`, C-207
-// (2)), the trace view, the log search link (`links.logs`, F-U18; only a configured template gives
-// one, opened through SafeLink), the JSON export (the server's audited GET
-// /transactions/{txId}/export, C-176 (1), saved under its Content-Disposition name) and the
-// canonical link with `ts` to the clipboard. An action that cannot be offered stays visible,
-// disabled, with its reason shown next to it (a disabled button takes no focus, so the reason is
-// visible text, also referenced by aria-describedby).
-import { useState } from 'react';
+// Navigation and actions of the transaction detail (05 §2.2-10, docs/15 §8.6, §9.3, §9.13).
+//
+// DetailNav: back to the list the detail was opened from (the XLog list or the transaction explorer,
+// ADR-0010 C-206, C-265 (2)), the position in it and previous / next in its order, and the
+// transaction id. A previous/next that cannot be offered stays visible, disabled, with its reason
+// shown next to it (a disabled button takes no focus, so the reason is visible text, also referenced
+// by aria-describedby).
+//
+// HeaderActions (the header card's toolbar, docs/15 §9.13): the trace view as the screen's one
+// primary action, the log search link (`links.logs`, F-U18; only a configured template gives one,
+// opened through SafeLink), copy the canonical link with `ts`, and a "more" menu with the JSON export
+// (the server's audited GET /transactions/{txId}/export, C-176 (1), saved under its
+// Content-Disposition name) and copying the transaction id. No explanatory sentences between the
+// buttons: an unavailable trace or log action is an aria-disabled button with a tooltip, and its
+// reason is also its accessible description.
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isApiError } from '../../api/errors';
+import { Hint } from '../../components/Hint';
+import { Popup } from '../../components/Popup';
 import { safeHref } from '../../components/safeHref';
 import { SafeLink } from '../../components/SafeLink';
+import { SafeText } from '../../components/SafeText';
 import type { TxDetailState } from '../../state/urlState';
 
 import type { BackLink } from './data/listContext';
@@ -22,26 +32,9 @@ import {
   exportHref,
   type TransactionDetail,
 } from './data/transactionApi';
-import { callerHref, canonicalHref, type DetailLinks } from './model/links';
-import { CopyButton } from './parts';
+import { canonicalHref, type DetailLinks } from './model/links';
+import { CopyButton, useCopy } from './parts';
 import type { AdjacentState, Neighbour } from './useAdjacent';
-
-export interface DetailActionsProps {
-  readonly detail: TransactionDetail;
-  readonly tab: TxDetailState['tab'];
-  readonly back: BackLink | null;
-  readonly adjacent: AdjacentState;
-  readonly links: DetailLinks;
-  readonly onNavigate: (path: string) => void;
-  /** Opens a neighbour of the list. */
-  readonly onAdjacent: (neighbour: Neighbour) => void;
-}
-
-type ExportState =
-  | { readonly status: 'idle' }
-  | { readonly status: 'busy' }
-  | { readonly status: 'done'; readonly fileName: string }
-  | { readonly status: 'error'; readonly retryAfter: number | null; readonly rateLimited: boolean };
 
 /** The reason text key of an unavailable previous/next. */
 function adjacentReasonKey(adjacent: AdjacentState, which: 'previous' | 'next') {
@@ -67,40 +60,177 @@ function adjacentReasonKey(adjacent: AdjacentState, which: 'previous' | 'next') 
     : ('tx:actions.adjacent.last' as const);
 }
 
-export function DetailActions({
-  detail,
-  tab,
-  back,
-  adjacent,
-  links,
-  onNavigate,
-  onAdjacent,
-}: DetailActionsProps) {
+/** The label of the way back: the explorer, the XLog, or another list. */
+function backLabelKey(back: BackLink) {
+  if (back.xlog === null) {
+    return 'tx:notFound.backToList' as const;
+  }
+  return back.xlog.screen === 'explore'
+    ? ('tx:nav.backToExplorer' as const)
+    : ('tx:nav.backToXlog' as const);
+}
+
+export interface DetailNavProps {
+  readonly detail: TransactionDetail;
+  readonly back: BackLink | null;
+  readonly adjacent: AdjacentState;
+  readonly onNavigate: (path: string) => void;
+  /** Opens a neighbour of the list. */
+  readonly onAdjacent: (neighbour: Neighbour) => void;
+}
+
+/** The row above the header card: way back, position, previous / next, transaction id. */
+export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: DetailNavProps) {
   const { t } = useTranslation(['common', 'tx']);
-  const [exportState, setExportState] = useState<ExportState>({ status: 'idle' });
   const previous = adjacent.status === 'ready' ? adjacent.previous : null;
   const next = adjacent.status === 'ready' ? adjacent.next : null;
   const adjacentNote =
     previous !== null && next !== null
       ? null
-      : previous === null && next === null
+      : previous === null
         ? t(adjacentReasonKey(adjacent, 'previous'))
-        : previous === null
-          ? t(adjacentReasonKey(adjacent, 'previous'))
-          : t(adjacentReasonKey(adjacent, 'next'));
-  const caller = callerHref(detail.caller, links.context);
+        : t(adjacentReasonKey(adjacent, 'next'));
+  return (
+    <nav className="tx-nav" aria-label={t('tx:nav.label')} data-testid="transaction-nav">
+      {back === null ? null : (
+        <SafeLink
+          href={back.href}
+          onNavigate={onNavigate}
+          className="tx-nav__back"
+          data-testid="transaction-back-to-list"
+        >
+          <span aria-hidden="true">← </span>
+          {t(backLabelKey(back))}
+        </SafeLink>
+      )}
+      {adjacent.status === 'ready' ? (
+        <span className="tx-nav__position" data-testid="transaction-adjacent-position">
+          {adjacent.total === null
+            ? t('tx:actions.adjacent.position', { n: adjacent.index + 1 })
+            : t('tx:actions.adjacent.positionOf', {
+                n: adjacent.index + 1,
+                total: adjacent.total,
+              })}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className="control-button control-button--icon tx-nav__step"
+        disabled={previous === null}
+        aria-label={t('tx:nav.previous')}
+        aria-describedby={previous === null ? 'tx-adjacent-reason' : undefined}
+        onClick={() => {
+          if (previous !== null) {
+            onAdjacent(previous);
+          }
+        }}
+        data-testid="transaction-prev"
+        data-target={previous?.txId ?? ''}
+      >
+        <span aria-hidden="true">‹</span>
+      </button>
+      <button
+        type="button"
+        className="control-button control-button--icon tx-nav__step"
+        disabled={next === null}
+        aria-label={t('tx:nav.next')}
+        aria-describedby={next === null ? 'tx-adjacent-reason' : undefined}
+        onClick={() => {
+          if (next !== null) {
+            onAdjacent(next);
+          }
+        }}
+        data-testid="transaction-next"
+        data-target={next?.txId ?? ''}
+      >
+        <span aria-hidden="true">›</span>
+      </button>
+      {adjacentNote === null ? null : (
+        <span
+          id="tx-adjacent-reason"
+          className="tx-nav__reason"
+          data-testid="transaction-adjacent-reason"
+          data-state={adjacent.status === 'unavailable' ? adjacent.reason : adjacent.status}
+        >
+          {adjacentNote}
+        </span>
+      )}
+      <span className="tx-nav__id">
+        <span>{t('tx:nav.id')}</span>
+        <SafeText value={detail.tx_id} mono data-testid="transaction-id" />
+      </span>
+    </nav>
+  );
+}
+
+type ActionStatus =
+  | { readonly status: 'idle' }
+  | { readonly status: 'busy' }
+  | { readonly status: 'done'; readonly fileName: string }
+  | { readonly status: 'error'; readonly retryAfter: number | null; readonly rateLimited: boolean };
+
+export interface HeaderActionsProps {
+  readonly detail: TransactionDetail;
+  readonly tab: TxDetailState['tab'];
+  readonly links: DetailLinks;
+  readonly onNavigate: (path: string) => void;
+}
+
+/** An action that cannot be used here: aria-disabled (focusable, so its tooltip can be read). */
+function UnavailableAction({
+  label,
+  reason,
+  reasonId,
+  testId,
+  reasonTestId,
+  primary = false,
+}: {
+  readonly label: string;
+  readonly reason: string;
+  readonly reasonId: string;
+  readonly testId: string;
+  readonly reasonTestId: string;
+  readonly primary?: boolean;
+}) {
+  return (
+    <>
+      <Hint title={reason}>
+        <button
+          type="button"
+          className={`control-button tx-action tx-action--unavailable${primary ? ' tx-action--primary-off' : ''}`}
+          aria-disabled="true"
+          aria-describedby={reasonId}
+          data-testid={testId}
+        >
+          {label}
+        </button>
+      </Hint>
+      <span id={reasonId} className="visually-hidden" data-testid={reasonTestId}>
+        {reason}
+      </span>
+    </>
+  );
+}
+
+/** The header card's toolbar. */
+export function HeaderActions({ detail, tab, links, onNavigate }: HeaderActionsProps) {
+  const { t } = useTranslation(['common', 'tx']);
+  const [status, setStatus] = useState<ActionStatus>({ status: 'idle' });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const idCopy = useCopy();
   const logs = detail.links.logs;
   const copyText = `${window.location.origin}${canonicalHref(detail.app.app_id, detail.tx_id, detail.ts, tab)}`;
 
   const runExport = (): void => {
-    setExportState({ status: 'busy' });
+    setStatus({ status: 'busy' });
     downloadTransactionExport(detail.tx_id, detail.ts).then(
       (fileName) => {
-        setExportState({ status: 'done', fileName });
+        setStatus({ status: 'done', fileName });
       },
       (error: unknown) => {
         const rateLimited = isApiError(error) && error.status === 429;
-        setExportState({
+        setStatus({
           status: 'error',
           rateLimited,
           retryAfter: isApiError(error) ? error.retryAfterSeconds : null,
@@ -109,6 +239,21 @@ export function DetailActions({
     );
   };
 
+  let statusText = '';
+  if (status.status === 'done') {
+    statusText = t('tx:actions.exported', { name: status.fileName });
+  } else if (status.status === 'error') {
+    statusText = status.rateLimited
+      ? status.retryAfter === null
+        ? t('common:component.error.rateLimitedNow')
+        : t('common:component.error.rateLimited', { seconds: status.retryAfter })
+      : t('tx:actions.exportFailed');
+  } else if (idCopy.state === 'copied') {
+    statusText = t('tx:head.idCopied');
+  } else if (idCopy.state === 'failed') {
+    statusText = t('tx:head.idCopyFailed');
+  }
+
   return (
     <div
       className="tx-actions"
@@ -116,169 +261,111 @@ export function DetailActions({
       aria-label={t('tx:actions.label')}
       data-testid="transaction-actions"
     >
-      <div className="tx-actions__group">
-        {back === null ? null : (
-          <SafeLink
-            href={back.href}
-            onNavigate={onNavigate}
-            className="control-button"
-            data-testid="transaction-back-to-list"
-          >
-            {t('tx:notFound.backToList')}
-          </SafeLink>
-        )}
-        <button
-          type="button"
-          className="control-button"
-          disabled={previous === null}
-          aria-describedby={previous === null ? 'tx-adjacent-reason' : undefined}
-          onClick={() => {
-            if (previous !== null) {
-              onAdjacent(previous);
-            }
-          }}
-          data-testid="transaction-prev"
-          data-target={previous?.txId ?? ''}
-        >
-          {t('tx:actions.previous')}
-        </button>
-        <button
-          type="button"
-          className="control-button"
-          disabled={next === null}
-          aria-describedby={next === null ? 'tx-adjacent-reason' : undefined}
-          onClick={() => {
-            if (next !== null) {
-              onAdjacent(next);
-            }
-          }}
-          data-testid="transaction-next"
-          data-target={next?.txId ?? ''}
-        >
-          {t('tx:actions.next')}
-        </button>
-        {adjacent.status === 'ready' ? (
-          <span className="tx-muted" data-testid="transaction-adjacent-position">
-            {adjacent.total === null
-              ? t('tx:actions.adjacent.position', { n: adjacent.index + 1 })
-              : t('tx:actions.adjacent.positionOf', {
-                  n: adjacent.index + 1,
-                  total: adjacent.total,
-                })}
-          </span>
-        ) : null}
-        {adjacentNote === null ? null : (
-          <span
-            id="tx-adjacent-reason"
-            className="tx-muted"
-            data-testid="transaction-adjacent-reason"
-            data-state={adjacent.status === 'unavailable' ? adjacent.reason : adjacent.status}
-          >
-            {adjacentNote}
-          </span>
-        )}
-      </div>
-      <div className="tx-actions__group">
-        {caller === null ? (
-          <>
-            <button
-              type="button"
-              className="control-button"
-              disabled
-              aria-describedby="tx-caller-reason"
-              data-testid="transaction-caller"
-            >
-              {t('tx:actions.caller')}
-            </button>
-            <span
-              id="tx-caller-reason"
-              className="tx-muted"
-              data-testid="transaction-caller-reason"
-            >
-              {detail.caller === null
-                ? detail.flags.incoming_trace
-                  ? t('tx:actions.callerUnknown')
-                  : t('tx:actions.callerNone')
-                : t('tx:actions.callerNotFound')}
-            </span>
-          </>
-        ) : (
-          <SafeLink
-            href={caller}
-            onNavigate={onNavigate}
-            className="control-button"
-            data-testid="transaction-caller"
-          >
-            {t('tx:actions.caller')}
-          </SafeLink>
-        )}
-        {links.trace === null ? null : (
-          <SafeLink
-            href={links.trace}
-            onNavigate={onNavigate}
-            className="control-button"
-            data-testid="transaction-trace-link"
-          >
-            {t('tx:actions.trace')}
-          </SafeLink>
-        )}
-        {logs === null ? (
-          <>
-            <button
-              type="button"
-              className="control-button"
-              disabled
-              aria-describedby="tx-logs-reason"
-              data-testid="transaction-logs-unavailable"
-            >
-              {t('tx:actions.logs')}
-            </button>
-            <span id="tx-logs-reason" className="tx-muted" data-testid="transaction-logs-reason">
-              {t('tx:actions.logsUnavailable')}
-            </span>
-          </>
-        ) : (
-          <SafeLink href={logs} className="control-button" data-testid="transaction-logs">
-            {t('tx:actions.logs')}
-          </SafeLink>
-        )}
-        <a
-          className="control-button"
-          href={safeHref(exportHref(detail.tx_id, detail.ts))}
-          download
-          aria-disabled={exportState.status === 'busy' ? true : undefined}
-          onClick={(event) => {
-            event.preventDefault();
-            if (exportState.status !== 'busy') {
-              runExport();
-            }
-          }}
-          data-testid="transaction-export"
-          data-state={exportState.status}
-        >
-          {t('tx:actions.export')}
-        </a>
-        <CopyButton
-          text={copyText}
-          label={t('tx:actions.copyLink')}
-          data-testid="transaction-copy-link"
+      {links.trace === null ? (
+        <UnavailableAction
+          label={t('tx:actions.trace')}
+          reason={t('tx:head.noTrace')}
+          reasonId="tx-trace-reason"
+          testId="transaction-trace-unavailable"
+          reasonTestId="transaction-trace-reason"
+          primary
         />
-      </div>
+      ) : (
+        <SafeLink
+          href={links.trace}
+          onNavigate={onNavigate}
+          className="control-button control-button--primary tx-action"
+          data-testid="transaction-trace-link"
+        >
+          {t('tx:actions.trace')}
+        </SafeLink>
+      )}
+      {logs === null ? (
+        <UnavailableAction
+          label={t('tx:actions.logs')}
+          reason={t('tx:actions.logsUnavailable')}
+          reasonId="tx-logs-reason"
+          testId="transaction-logs-unavailable"
+          reasonTestId="transaction-logs-reason"
+        />
+      ) : (
+        <SafeLink href={logs} className="control-button tx-action" data-testid="transaction-logs">
+          {t('tx:actions.logs')}
+        </SafeLink>
+      )}
+      <CopyButton
+        text={copyText}
+        label={t('tx:actions.copyLink')}
+        data-testid="transaction-copy-link"
+      />
+      <span className="tx-more">
+        <button
+          ref={moreRef}
+          type="button"
+          className="control-button control-button--icon tx-action"
+          aria-label={t('tx:head.more')}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => {
+            setMenuOpen((open) => !open);
+          }}
+          data-testid="transaction-more"
+        >
+          <span className="tx-more__dots" aria-hidden="true" />
+        </button>
+        <Popup
+          open={menuOpen}
+          onClose={() => {
+            setMenuOpen(false);
+          }}
+          label={t('tx:head.more')}
+          triggerRef={moreRef}
+          role="menu"
+          align="end"
+          className="tx-menu"
+          data-testid="transaction-more-menu"
+        >
+          <a
+            role="menuitem"
+            tabIndex={0}
+            className="tx-menu__item"
+            href={safeHref(exportHref(detail.tx_id, detail.ts))}
+            download
+            aria-disabled={status.status === 'busy' ? true : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              setMenuOpen(false);
+              if (status.status !== 'busy') {
+                runExport();
+              }
+            }}
+            data-testid="transaction-export"
+            data-state={status.status}
+          >
+            {t('tx:actions.export')}
+          </a>
+          <button
+            type="button"
+            role="menuitem"
+            className="tx-menu__item"
+            onClick={() => {
+              setMenuOpen(false);
+              setStatus({ status: 'idle' });
+              idCopy.copy(detail.tx_id);
+            }}
+            data-testid="transaction-copy-id"
+          >
+            {t('tx:head.copyId')}
+          </button>
+        </Popup>
+      </span>
       <p
         className="tx-actions__status"
         role="status"
         aria-live="polite"
         data-testid="transaction-export-status"
       >
-        {exportState.status === 'done'
-          ? t('tx:actions.exported', { name: exportState.fileName })
-          : exportState.status === 'error'
-            ? exportState.rateLimited
-              ? exportState.retryAfter === null
-                ? t('common:component.error.rateLimitedNow')
-                : t('common:component.error.rateLimited', { seconds: exportState.retryAfter })
-              : t('tx:actions.exportFailed')
-            : ''}
+        {statusText}
       </p>
     </div>
   );

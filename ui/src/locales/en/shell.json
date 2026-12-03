@@ -34,7 +34,8 @@
       "page": "My account",
       "language": "Language",
       "logout": "Log out"
-    }
+    },
+    "context": "Application and environment"
   },
   "role": {
     "viewer": "Viewer",
@@ -47,13 +48,14 @@
     "collapse": "Collapse menu",
     "expand": "Expand menu",
     "group": {
-      "app": "Application",
-      "stats": "Statistics",
-      "global": "All applications",
+      "global": "All",
+      "monitor": "Monitoring",
+      "analysis": "Analysis",
       "alerts": "Alerts",
       "admin": "Administration",
       "about": "About"
-    }
+    },
+    "appRequired": "Choose an application to open these screens"
   },
   "screen": {
     "overview": "$t(common:term.overview)",
@@ -88,7 +90,12 @@
     "licenses": "Open source licenses",
     "about": "About",
     "search": "Search",
-    "account": "My account"
+    "account": "My account",
+    "customDashboards": "My dashboards",
+    "customDashboard": "Custom dashboard",
+    "globalMap": "Application map (all)",
+    "explore": "Transaction explorer",
+    "compare": "Compare periods"
   },
   "pending": {
     "title": "{{screen}} is not available yet",

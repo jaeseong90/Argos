@@ -60,6 +60,13 @@ public class XlogService {
   /** Groups per dimension of the summary (14 §4.5: top 10). */
   static final int TOP = 10;
 
+  /**
+   * Most transactions of a summary whose percentiles are exact (nearest rank, {@code
+   * quantilesExact}: 4 bytes a transaction in ClickHouse memory); above it t-digest estimates
+   * (ADR-0010 C-270).
+   */
+  public static final long EXACT_PERCENTILE_ROWS = 2_000_000L;
+
   private static final long UINT32_MAX = 0xFFFF_FFFFL;
 
   private final QueryExecutor executor;
@@ -285,7 +292,26 @@ public class XlogService {
       statuses.add(
           new XlogSummary.StatusGroup((int) r.getLong("k"), r.getLong("c"), r.getLong("errors")));
     }
-    return ResponseEnvelope.builder(new XlogSummary(total, services, instances, classes, statuses))
+    Long p50 = null;
+    Long p95 = null;
+    boolean estimated = total > EXACT_PERCENTILE_ROWS;
+    if (total > 0) {
+      QueryParams params = filter.params();
+      String template = "xlog/summary_percentiles_estimated";
+      if (!estimated) {
+        params =
+            params
+                .float64("l50", nearestRankLevel(50, total))
+                .float64("l95", nearestRankLevel(95, total));
+        template = "xlog/summary_percentiles";
+      }
+      double[] q =
+          executor.query(template, params, QueryOptions.defaults()).single().getDoubleArray("q");
+      p50 = percentile(q, 0);
+      p95 = percentile(q, 1);
+    }
+    return ResponseEnvelope.builder(
+            new XlogSummary(total, services, instances, classes, statuses, p50, p95, estimated))
         .range(filter.from(), filter.to())
         .source(Source.RAW)
         .truncated(false)
@@ -316,6 +342,23 @@ public class XlogService {
         .instances(instances)
         .forEach((k, v) -> instanceNames.put(Integer.toString(k), name(v.name())));
     return new XlogPoints.Dictionary(serviceNames, instanceNames);
+  }
+
+  /**
+   * The {@code quantileExact} level that selects the nearest-rank value: index {@code ceil(percent
+   * * n / 100) - 1} of the sorted values, as {@code floor(level * n)}. The rank is integer
+   * arithmetic (no rounding of 0.95 * n); the level keeps half a rank of margin.
+   */
+  static double nearestRankLevel(int percent, long n) {
+    long rank = Math.max(1, (percent * n + 99) / 100);
+    return (rank - 0.5) / n;
+  }
+
+  private static Long percentile(double[] q, int index) {
+    if (q == null || q.length <= index || !Double.isFinite(q[index])) {
+      return null;
+    }
+    return Math.round(q[index]);
   }
 
   private static double avg(QueryRow r) {

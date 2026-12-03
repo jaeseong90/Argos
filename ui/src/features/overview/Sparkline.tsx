@@ -58,10 +58,38 @@ export interface SparklineProps {
   readonly unit: ValueUnit;
   /** Translated name of the series ("TPS, last hour"). */
   readonly label: string;
+  /**
+   * 'inline' (default): the fixed 36×14 table sparkline. 'fill': the width of its box (the tile
+   * trends, docs/15 §9.13), drawn in a 200-unit wide view box stretched to the box; 'area' adds a
+   * faint fill under the line.
+   */
+  readonly variant?: 'inline' | 'fill' | 'area';
+  /** Height of a 'fill' or 'area' sparkline in CSS px (default 14). */
+  readonly height?: number;
+  readonly className?: string;
   readonly 'data-testid'?: string;
 }
 
-export function Sparkline({ values, unit, label, 'data-testid': testId }: SparklineProps) {
+/** View box width of the stretched variants (only the ratio to the height matters). */
+const FILL_WIDTH = 200;
+
+/** A closed polygon under one polyline segment (the 'area' variant). */
+function areaPoints(segment: string, height: number): string {
+  const points = segment.split(' ');
+  const first = points[0]?.split(',')[0] ?? '0';
+  const last = points.at(-1)?.split(',')[0] ?? '0';
+  return `${first},${String(height)} ${segment} ${last},${String(height)}`;
+}
+
+export function Sparkline({
+  values,
+  unit,
+  label,
+  variant = 'inline',
+  height: fillHeight = SPARK_HEIGHT,
+  className,
+  'data-testid': testId,
+}: SparklineProps) {
   const { t } = useTranslation(['common', 'overview']);
   const present = values.map(finite).filter((v): v is number => v !== null);
   const min = present.length === 0 ? null : Math.min(...present);
@@ -78,13 +106,18 @@ export function Sparkline({ values, unit, label, 'data-testid': testId }: Sparkl
     present.length === 0
       ? t('overview:spark.empty', { label })
       : t('overview:spark.summary', { label, min: minText, max: maxText, last: lastText });
-  const segments = sparkSegments(values);
+  const stretched = variant !== 'inline';
+  const width = stretched ? FILL_WIDTH : SPARK_WIDTH;
+  const height = stretched ? fillHeight : SPARK_HEIGHT;
+  const segments = sparkSegments(values, width, height);
+  const classes = `overview-spark${stretched ? ' overview-spark--fill' : ''}${className === undefined ? '' : ` ${className}`}`;
   return (
     <svg
-      className="overview-spark"
-      width={SPARK_WIDTH}
-      height={SPARK_HEIGHT}
-      viewBox={`0 0 ${String(SPARK_WIDTH)} ${String(SPARK_HEIGHT)}`}
+      className={classes}
+      width={stretched ? undefined : SPARK_WIDTH}
+      height={height}
+      viewBox={`0 0 ${String(width)} ${String(height)}`}
+      preserveAspectRatio={stretched ? 'none' : undefined}
       role="img"
       aria-label={name}
       data-points={present.length}
@@ -92,9 +125,25 @@ export function Sparkline({ values, unit, label, 'data-testid': testId }: Sparkl
       data-testid={testId}
     >
       <title>{name}</title>
+      {variant === 'area'
+        ? segments
+            .filter((points) => points.includes(' '))
+            .map((points, index) => (
+              <polygon
+                key={`area-${String(index)}`}
+                className="overview-spark__area"
+                points={areaPoints(points, height)}
+              />
+            ))
+        : null}
       {segments.map((points, index) =>
         points.includes(' ') ? (
-          <polyline key={index} className="overview-spark__line" points={points} />
+          <polyline
+            key={index}
+            className="overview-spark__line"
+            points={points}
+            vectorEffect={stretched ? 'non-scaling-stroke' : undefined}
+          />
         ) : (
           // A lone minute between gaps: a dot, so it is not invisible.
           <circle

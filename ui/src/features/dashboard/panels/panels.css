@@ -1,0 +1,234 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The dashboard's second row (docs/15 §9.13, §13.1): the XLog panel and the active transactions
+   panel, white cards of the same height. Colours: XLog points (--point-*), elapsed bands (the
+   status colours, always with their range in text), severity of nothing else. */
+.dashboard-xlog-panel,
+.dashboard-active-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border: 1px solid var(--color-border, #e2e5ea);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg, #ffffff);
+  box-shadow: var(--shadow-card);
+}
+
+.dashboard-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1, 4px) var(--space-3, 12px);
+  min-width: 0;
+}
+
+.dashboard-panel__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dashboard-panel__hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-panel__spacer {
+  flex: 1 1 0;
+}
+
+.dashboard-panel__head .dashboard-panel__link {
+  align-self: baseline;
+  color: var(--color-primary-text, #1f5bd1);
+  font-size: var(--fs-sm, 12px);
+}
+
+.dashboard-panel__note,
+.dashboard-panel__muted {
+  margin: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm, 12px);
+}
+
+/* XLog panel: the chart fills the card's width; the empty note sits over the empty plot. */
+.dashboard-xlog-panel__chart {
+  position: relative;
+  min-width: 0;
+}
+
+.dashboard-panel__overlay-note {
+  position: absolute;
+  top: 40%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm, 12px);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Active panel. */
+.dashboard-active__total {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-active__slow {
+  color: var(--status-down-text, #c62828);
+  font-size: var(--fs-sm, 12px);
+  font-weight: 600;
+}
+
+.dashboard-active__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1, 4px) var(--space-3, 12px);
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+  list-style: none;
+}
+
+.dashboard-active__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+}
+
+.dashboard-active__swatch {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.dashboard-active__swatch--0 {
+  background: var(--status-up, #1a7f37);
+}
+
+.dashboard-active__swatch--1 {
+  background: var(--status-stale, #b58900);
+}
+
+.dashboard-active__swatch--2 {
+  background: var(--status-warn, #e65100);
+}
+
+.dashboard-active__swatch--3 {
+  background: var(--status-down, #c62828);
+}
+
+.dashboard-active__bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-active__bar {
+  display: grid;
+  grid-template-columns: minmax(64px, 30%) minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  color: var(--color-text, #1f2328);
+  font-size: var(--fs-sm, 12px);
+  text-decoration: none;
+}
+
+.dashboard-active__bar:hover .dashboard-active__name {
+  text-decoration: underline;
+}
+
+.dashboard-active__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-active__track {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-canvas, #eef1f5);
+}
+
+.dashboard-active__segment {
+  display: block;
+  width: 0;
+  height: 12px;
+  border-radius: 0;
+}
+
+.dashboard-active__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+.dashboard-active__longest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  margin: 0;
+  padding: var(--space-2, 8px) 0 0;
+  border-top: 1px solid var(--color-border, #e2e5ea);
+  list-style: none;
+}
+
+.dashboard-active__row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  font-size: var(--fs-sm, 12px);
+}
+
+.dashboard-active__elapsed {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.dashboard-active__elapsed--0 {
+  color: var(--status-up-text, #1a7f37);
+}
+
+.dashboard-active__elapsed--1 {
+  color: var(--status-stale-text, #6f5400);
+}
+
+.dashboard-active__elapsed--2 {
+  color: var(--status-warn-text, #a33a00);
+}
+
+.dashboard-active__elapsed--3 {
+  color: var(--status-down-text, #c62828);
+}
+
+.dashboard-active__service {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-active__state {
+  color: var(--color-text-muted, #5f6774);
+  text-align: right;
+  white-space: nowrap;
+}

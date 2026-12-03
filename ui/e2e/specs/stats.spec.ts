@@ -630,7 +630,8 @@ test.describe('visual', () => {
 
   /**
    * Per-run values: the range label, the chart plots (clock times on the axes, the seed is anchored
-   * on the run day), first and last occurrence times, the raw window and request ids.
+   * on the run day), first and last occurrence times, the raw window and request ids, and the SQL
+   * list's "running now" card (the live active snapshot, docs/15 §9.13).
    */
   function masks(page: Page) {
     return [
@@ -641,6 +642,7 @@ test.describe('visual', () => {
       page.locator('[data-column="last_seen"]'),
       page.getByTestId('stats-raw-window'),
       page.getByTestId('error-state-request-id'),
+      page.getByTestId('stats-sql-running'),
     ];
   }
 

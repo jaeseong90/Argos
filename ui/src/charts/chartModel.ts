@@ -25,6 +25,13 @@ export interface ChartSeries {
 export interface ChartBaseline {
   readonly offset: '1d' | '7d';
   readonly values: Readonly<Record<string, readonly (number | null | undefined)[]>>;
+  /**
+   * The legend suffix instead of the offset's "1 day ago" / "7 days ago" (the period comparison
+   * names its comparison period, docs/15 §9.16).
+   */
+  readonly label?: string;
+  /** One colour for every baseline line instead of its series colour (grey comparison, §9.16). */
+  readonly color?: string;
 }
 
 /** Event types of docs/14 §4.12 plus alert transitions (docs/15 §6.1). */

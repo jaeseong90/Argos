@@ -1,0 +1,114 @@
+{
+  "title": {
+    "app": "$t(common:term.applicationMap)",
+    "env": "$t(common:term.applicationMap)"
+  },
+  "subtitle": {
+    "app": "Callers on the left, callees on the right",
+    "env": "Every application of the environment, its databases and the hosts it calls",
+    "allEnvs": "Every application, its databases and the hosts it calls",
+    "envLabel": "Environment"
+  },
+  "depth": {
+    "label": "Hops from this application",
+    "one": "1 hop",
+    "two": "2 hops"
+  },
+  "controls": {
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to view",
+    "resetLayout": "Reset layout",
+    "resetLayoutHint": "Put the moved nodes back where the layout places them",
+    "canvas": "Map of applications, databases and hosts. Tab moves between nodes, Enter opens the details, Shift and an arrow key move the focused node.",
+    "zoomGroup": "Zoom"
+  },
+  "type": {
+    "app": "Application",
+    "db": "Database",
+    "external": "External host"
+  },
+  "metric": {
+    "tps": "TPS",
+    "p95": "p95",
+    "errorRate": "Errors",
+    "calls": "Calls",
+    "transactions": "Transactions",
+    "executions": "Executions",
+    "callsPerMin": "Calls/min",
+    "sqlTime": "SQL time",
+    "timeoutRate": "Timeouts",
+    "avg": "Average",
+    "timeShare": "Share of caller time",
+    "estimated": "p95 is estimated from latency buckets"
+  },
+  "unit": {
+    "perMin": "{{value}}/min"
+  },
+  "node": {
+    "centre": "This application",
+    "notInstrumented": "Not instrumented",
+    "aria": {
+      "app": "Application, {{status}}",
+      "db": "Database",
+      "external": "External host, not instrumented"
+    }
+  },
+  "edge": {
+    "aria": "Call, {{rate}} per minute, error rate {{errors}}. Enter opens the details.",
+    "callsPerMin": "{{value}}/min"
+  },
+  "panel": {
+    "close": "Close details",
+    "region": "Details",
+    "open": "Open",
+    "dashboard": "Dashboard",
+    "services": "Services",
+    "sql": "SQL statistics",
+    "external": "External calls",
+    "centre": "Map of this application",
+    "callers": "Called by",
+    "callees": "Calls",
+    "none": "None in this range",
+    "reachedAs": "Called through",
+    "notInstrumented": "Argos does not monitor this host. The numbers are the callers' outgoing calls.",
+    "edgeTitle": "Call",
+    "from": "From",
+    "to": "To",
+    "basis": {
+      "client": "From the caller's complete call statistics over the range.",
+      "trace": "From distributed traces in the last hour of the range at most."
+    },
+    "callerSql": "SQL statistics of the caller",
+    "callerExternal": "External calls of the caller",
+    "calleeServices": "Services of the callee",
+    "hostDetail": "This host in the caller's external calls"
+  },
+  "legend": {
+    "title": "Legend",
+    "app": "Application",
+    "db": "Database",
+    "external": "External host",
+    "width": "Line width: calls per minute",
+    "ok": "Errors below 1%",
+    "warn": "Errors 1% to 5%",
+    "critical": "Errors 5% or more",
+    "trace": "Dashed: from traces"
+  },
+  "empty": {
+    "title": "No applications or calls in this range.",
+    "description": "Widen the time range or choose another kind of transaction.",
+    "titleNoApps": "No applications in this environment.",
+    "descriptionNoApps": "Register an application and attach the agent, or choose another environment."
+  },
+  "notice": {
+    "truncated": "Showing the {{shown}} busiest of {{total}} nodes. Open one application's map to see the others.",
+    "traceWindow": "Calls between applications that come from traces cover the last {{minutes}} minutes of the range.",
+    "noTraceWindow": "Raw transactions of this range are no longer kept: calls between applications come only from outgoing call statistics.",
+    "retention": "Part of this range is older than the raw data retention.",
+    "refreshing": "Updating the map…"
+  },
+  "loading": {
+    "label": "Loading the map"
+  }
+}

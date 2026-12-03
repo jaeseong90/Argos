@@ -249,7 +249,7 @@ test.describe('layout and accessibility as operator', () => {
   test.use({ role: 'operator' });
 
   test(
-    'T-E2E-087 1366x768: the ready dashboard scrolls only vertically, tiles and the first chart row on the first screen',
+    'T-E2E-087 1366x768: the ready dashboard scrolls only vertically, the key metrics card and the XLog and active panels (second row, docs/15 §9.13) on the first screen',
     { annotation: req('F-U16') },
     async ({ page, seed }) => {
       expect(page.viewportSize()).toEqual({ width: 1366, height: 768 });
@@ -263,10 +263,15 @@ test.describe('layout and accessibility as operator', () => {
         expect(box, `tile ${id}`).not.toBeNull();
         expect((box?.y ?? 9999) + (box?.height ?? 0), `tile ${id} bottom`).toBeLessThanOrEqual(768);
       }
-      for (const id of ['tps', 'response', 'error-rate'] as const) {
-        const top = (await chart(page, id).boundingBox())?.y ?? 9999;
-        expect(top, `chart ${id} starts on the first screen`).toBeLessThan(768);
+      // Second row (docs/15 §9.13, C-264 (2)): the XLog and active panels start on the first
+      // screen; the charts follow below them (one vertical scroll).
+      for (const id of ['dashboard-xlog-panel', 'dashboard-active-panel']) {
+        const top = (await page.getByTestId(id).boundingBox())?.y ?? 9999;
+        expect(top, `${id} starts on the first screen`).toBeLessThan(768);
       }
+      const panelTop = (await page.getByTestId('dashboard-xlog-panel').boundingBox())?.y ?? 9999;
+      const chartTop = (await chart(page, 'tps').boundingBox())?.y ?? 0;
+      expect(chartTop, 'the charts follow the second row').toBeGreaterThan(panelTop);
     },
   );
 

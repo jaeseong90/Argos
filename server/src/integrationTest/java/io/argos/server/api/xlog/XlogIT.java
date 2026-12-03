@@ -534,4 +534,51 @@ class XlogIT {
     }
     assertThat(statusSum).isLessThanOrEqualTo(d.path("count").asLong());
   }
+
+  @Test
+  @Tag("req:F-U02")
+  @DisplayName(
+      "T-API-018b summary p50 and p95 = the nearest-rank values (rank ceil(p * n)) of the"
+          + " rectangle's elapsed times, read independently from ClickHouse; exact below the row"
+          + " limit")
+  void summaryPercentiles() {
+    String filter = " AND elapsed_ms BETWEEN 200 AND 5000";
+    Map<String, Object> body =
+        Map.of("from", from.toString(), "to", to.toString(), "min_ms", 200, "max_ms", 5000);
+    ApiResponse r = viewer.post("/api/v1/apps/" + busiest.appId() + "/xlog/summary", body);
+    assertThat(r.status()).as(r.toString()).isEqualTo(200);
+    JsonNode d = r.json().path("data");
+    long n = d.path("count").asLong();
+    assertThat(n).isPositive().isLessThanOrEqualTo(XlogService.EXACT_PERCENTILE_ROWS);
+    assertThat(d.path("percentiles_estimated").asBoolean()).isFalse();
+    // The sorted elapsed times of the rectangle; 1-based element ceil(p * n / 100) is the nearest
+    // rank (integer arithmetic, as the API).
+    String sorted =
+        httpCount(busiest.appId(), filter)
+            .replace("SELECT count()", "SELECT arraySort(groupArray(elapsed_ms)) AS a");
+    List<String> expected =
+        TxApiFixture.reader(
+                "SELECT a[intDiv(50 * length(a) + 99, 100)], a[intDiv(95 * length(a) + 99, 100)]"
+                    + " FROM ("
+                    + sorted
+                    + ")")
+            .get(0);
+    assertThat(d.path("p50_ms").asLong()).isEqualTo(Long.parseLong(expected.get(0)));
+    assertThat(d.path("p95_ms").asLong()).isEqualTo(Long.parseLong(expected.get(1)));
+    assertThat(d.path("p50_ms").asLong()).isLessThanOrEqualTo(d.path("p95_ms").asLong());
+  }
+
+  @Test
+  @DisplayName("T-API-018b an empty rectangle: count 0, p50 and p95 null")
+  void summaryPercentilesEmpty() {
+    Map<String, Object> body =
+        Map.of(
+            "from", from.toString(), "to", to.toString(), "min_ms", 4_000_000, "max_ms", 4_000_001);
+    ApiResponse r = viewer.post("/api/v1/apps/" + busiest.appId() + "/xlog/summary", body);
+    assertThat(r.status()).as(r.toString()).isEqualTo(200);
+    JsonNode d = r.json().path("data");
+    assertThat(d.path("count").asLong()).isZero();
+    assertThat(d.path("p50_ms").isNull()).isTrue();
+    assertThat(d.path("p95_ms").isNull()).isTrue();
+  }
 }

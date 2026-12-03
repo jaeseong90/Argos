@@ -1,0 +1,114 @@
+{
+  "title": {
+    "app": "$t(common:term.applicationMap)",
+    "env": "$t(common:term.applicationMap)"
+  },
+  "subtitle": {
+    "app": "왼쪽은 부르는 쪽, 오른쪽은 불리는 쪽",
+    "env": "이 환경의 모든 애플리케이션과 쓰는 데이터베이스·외부 호스트",
+    "allEnvs": "모든 애플리케이션과 쓰는 데이터베이스·외부 호스트",
+    "envLabel": "환경"
+  },
+  "depth": {
+    "label": "이 애플리케이션에서 몇 단계까지",
+    "one": "1단계",
+    "two": "2단계"
+  },
+  "controls": {
+    "zoomIn": "확대",
+    "zoomOut": "축소",
+    "fit": "화면에 맞추기",
+    "resetLayout": "배치 되돌리기",
+    "resetLayoutHint": "옮긴 노드를 자동 배치 자리로 되돌립니다",
+    "canvas": "애플리케이션·데이터베이스·외부 호스트 맵. Tab으로 노드를 옮겨 다니고 Enter로 상세를 엽니다. Shift와 방향키로 선택한 노드를 옮깁니다.",
+    "zoomGroup": "확대·축소"
+  },
+  "type": {
+    "app": "애플리케이션",
+    "db": "데이터베이스",
+    "external": "외부 호스트"
+  },
+  "metric": {
+    "tps": "TPS",
+    "p95": "p95",
+    "errorRate": "에러",
+    "calls": "호출",
+    "transactions": "트랜잭션",
+    "executions": "실행",
+    "callsPerMin": "분당 호출",
+    "sqlTime": "SQL 시간",
+    "timeoutRate": "타임아웃",
+    "avg": "평균",
+    "timeShare": "호출한 쪽 시간 비중",
+    "estimated": "p95는 응답시간 구간으로 추정한 값입니다"
+  },
+  "unit": {
+    "perMin": "{{value}}/분"
+  },
+  "node": {
+    "centre": "이 애플리케이션",
+    "notInstrumented": "미계측",
+    "aria": {
+      "app": "애플리케이션, {{status}}",
+      "db": "데이터베이스",
+      "external": "외부 호스트, 미계측"
+    }
+  },
+  "edge": {
+    "aria": "호출, 분당 {{rate}}, 에러율 {{errors}}. Enter로 상세를 엽니다.",
+    "callsPerMin": "{{value}}/분"
+  },
+  "panel": {
+    "close": "상세 닫기",
+    "region": "상세",
+    "open": "열기",
+    "dashboard": "대시보드",
+    "services": "서비스",
+    "sql": "SQL 통계",
+    "external": "외부 호출",
+    "centre": "이 애플리케이션의 맵",
+    "callers": "부르는 쪽",
+    "callees": "부르는 대상",
+    "none": "이 범위에는 없습니다",
+    "reachedAs": "불린 주소",
+    "notInstrumented": "Argos가 모니터링하지 않는 호스트입니다. 수치는 부르는 쪽의 외부 호출 통계입니다.",
+    "edgeTitle": "호출",
+    "from": "부르는 쪽",
+    "to": "불리는 쪽",
+    "basis": {
+      "client": "부르는 쪽의 전수 호출 통계(선택 범위 전체)입니다.",
+      "trace": "분산 트레이스(범위의 마지막 1시간 이내)에서 계산했습니다."
+    },
+    "callerSql": "부르는 쪽 SQL 통계",
+    "callerExternal": "부르는 쪽 외부 호출",
+    "calleeServices": "불리는 쪽 서비스",
+    "hostDetail": "부르는 쪽 외부 호출에서 이 호스트"
+  },
+  "legend": {
+    "title": "범례",
+    "app": "애플리케이션",
+    "db": "데이터베이스",
+    "external": "외부 호스트",
+    "width": "선 굵기: 분당 호출",
+    "ok": "에러 1% 미만",
+    "warn": "에러 1~5%",
+    "critical": "에러 5% 이상",
+    "trace": "점선: 트레이스 기준"
+  },
+  "empty": {
+    "title": "이 범위에는 애플리케이션 호출이 없습니다.",
+    "description": "시간 범위를 넓히거나 트랜잭션 종류를 바꿔 보세요.",
+    "titleNoApps": "이 환경에는 애플리케이션이 없습니다.",
+    "descriptionNoApps": "애플리케이션을 등록하고 에이전트를 붙이거나 다른 환경을 고르세요."
+  },
+  "notice": {
+    "truncated": "노드 {{total}}개 중 호출이 많은 {{shown}}개만 보입니다. 나머지는 애플리케이션 하나의 맵에서 보세요.",
+    "traceWindow": "트레이스로 계산한 애플리케이션 사이 호출은 범위의 마지막 {{minutes}}분입니다.",
+    "noTraceWindow": "이 범위의 원본 트랜잭션은 보존 기간이 지났습니다. 애플리케이션 사이 호출은 외부 호출 통계로만 보입니다.",
+    "retention": "범위 일부가 원본 보존 기간보다 오래되었습니다.",
+    "refreshing": "맵을 갱신하는 중…"
+  },
+  "loading": {
+    "label": "맵을 불러오는 중"
+  }
+}

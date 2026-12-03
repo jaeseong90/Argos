@@ -588,6 +588,57 @@ test.describe('XSS seed locations', () => {
 type SweptApp = 'primary' | 'traffic' | 'xss';
 
 /** The route parameters of a swept application, from the API (ids of rows with payloads first). */
+/**
+ * One shared user-defined dashboard per sweep run whose title, description and note widget carry
+ * the payload (C-266, docs/15 §9.14): its list row and its page render those strings as text.
+ */
+const dashboards = new Map<string, Promise<string>>();
+
+function payloadDashboard(seed: SeedManifest, api: ApiSession): Promise<string> {
+  const existing = dashboards.get(seed.run_id);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const payload = '<img src=x onerror="window.__xss=1">ARGOS_SEED';
+  const created = api
+    .request<{ data: { dashboard_id: string } }>('POST', '/dashboards', {
+      body: {
+        title: `${payload} dashboard`,
+        description: `${payload} description`,
+        visibility: 'shared',
+        definition: {
+          version: 1,
+          variables: { apps: [seed.primary_app_id], env: null, instance: null },
+          widgets: [
+            {
+              id: 'w1',
+              type: 'note',
+              title: `${payload} note title`,
+              x: 0,
+              y: 0,
+              w: 12,
+              h: 1,
+              options: {
+                text: `${payload}
+<script>window.__xss=1</script>`,
+              },
+            },
+          ],
+        },
+      },
+    })
+    .then((response) => {
+      // The sweep must open the payload dashboard itself, never a not-found page.
+      const id = response.body?.data.dashboard_id;
+      if (id === undefined) {
+        throw new Error('POST /dashboards: no dashboard_id in the response');
+      }
+      return id;
+    });
+  dashboards.set(seed.run_id, created);
+  return created;
+}
+
 async function routeParams(
   seed: SeedManifest,
   api: ApiSession,
@@ -657,6 +708,7 @@ async function routeParams(
     traceId: seed.tx.trace_root_two_apps.trace_id,
     traceTs: new Date(Date.parse(seed.tx.trace_root_two_apps.ts)).toISOString(),
     ruleId: seed.alert?.rule_id ?? '0',
+    dashboardId: await payloadDashboard(seed, api),
     from: app.from,
     to: app.to,
   };

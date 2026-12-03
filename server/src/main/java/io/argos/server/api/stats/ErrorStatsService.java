@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,7 +31,10 @@ import org.springframework.stereotype.Service;
 /**
  * Error groups (14 §4.8, F-U07, F-S19): counts from {@code error_stat_1m} (no hour rollup, so the
  * plan stays on minutes; raw rows for the tail and edges), the group texts from PostgreSQL {@code
- * error_groups}, the related transactions from {@code xlog.error_group_id}.
+ * error_groups}, the related transactions from {@code xlog.error_group_id}, the issue status and
+ * its regression from {@link ErrorIssueService} (ADR-0010 C-266): the list's {@code status} filter
+ * narrows the ClickHouse statement itself (groups to keep or to leave out), so {@code limit} and
+ * {@code truncated} keep their meaning.
  */
 @Service
 public class ErrorStatsService {
@@ -48,11 +52,14 @@ public class ErrorStatsService {
   private final StatsSupport support;
   private final TimeQueries queries;
   private final CatalogRepository catalog;
+  private final ErrorIssueService issues;
 
-  public ErrorStatsService(StatsSupport support, CatalogRepository catalog) {
+  public ErrorStatsService(
+      StatsSupport support, CatalogRepository catalog, ErrorIssueService issues) {
     this.support = support;
     this.queries = support.queries();
     this.catalog = catalog;
+    this.issues = issues;
   }
 
   /**
@@ -73,26 +80,52 @@ public class ErrorStatsService {
       List<long[]> services,
       List<Long> versions) {}
 
-  /** The error groups of a range. */
+  /**
+   * The error groups of a range.
+   *
+   * @param status the issue status filter ({@link ErrorIssueRules#parseFilter})
+   */
   public ListAnswer list(
       int appId,
       Instant from,
       Instant to,
       QueryLimits.TxKind kind,
       boolean newOnly,
+      Set<ErrorIssueRules.Filter> status,
       StatsSupport.Sort sort,
       int limit,
       boolean comparePrev,
       HttpServletRequest request) {
     SourcePlan plan = plan(from, to, request);
+    ErrorIssueService.Index index = issues.index(appId);
+    ErrorIssueService.Selection selection = index.select(status);
     List<Long> groups = List.of();
+    List<Long> excluded = List.of();
     if (newOnly) {
       groups = catalog.newErrorGroups(appId, from, to, MAX_NEW_GROUPS);
+    }
+    if (selection.only()) {
+      if (newOnly) {
+        Set<Long> keep = new HashSet<>(selection.groups());
+        groups = groups.stream().filter(keep::contains).toList();
+      } else {
+        groups = selection.groups();
+      }
       if (groups.isEmpty()) {
         return new ListAnswer(List.of(), false, plan);
       }
+    } else if (!selection.none()) {
+      if (newOnly) {
+        Set<Long> drop = new HashSet<>(selection.groups());
+        groups = groups.stream().filter(g -> !drop.contains(g)).toList();
+      } else {
+        excluded = selection.groups();
+      }
     }
-    List<Raw> raws = read(appId, kind, plan, groups, List.of(), sort, limit + 1);
+    if (newOnly && groups.isEmpty()) {
+      return new ListAnswer(List.of(), false, plan);
+    }
+    List<Raw> raws = read(appId, kind, plan, groups, excluded, List.of(), sort, limit + 1);
     boolean truncated = raws.size() > limit;
     if (truncated) {
       raws = raws.subList(0, limit);
@@ -111,13 +144,14 @@ public class ErrorStatsService {
                 plan(from.minus(length), from, request),
                 ids,
                 List.of(),
+                List.of(),
                 sort,
                 ids.size() + 1)) {
           previous.put(p.groupId(), p.count());
         }
       }
     }
-    return new ListAnswer(rows(appId, raws, from, previous), truncated, plan);
+    return new ListAnswer(rows(appId, raws, from, previous, index), truncated, plan);
   }
 
   /** The top error groups of one service (service detail, 14 §4.8). */
@@ -133,6 +167,7 @@ public class ErrorStatsService {
             appId,
             kind,
             plan(from, to, request),
+            List.of(),
             List.of(),
             List.of(serviceId),
             new StatsSupport.Sort("count", "sort_count", 1),
@@ -185,6 +220,7 @@ public class ErrorStatsService {
             plan,
             List.of(groupId),
             List.of(),
+            List.of(),
             new StatsSupport.Sort("count", "sort_count", 1),
             1);
     if (raws.isEmpty() && !meta.containsKey(groupId)) {
@@ -192,7 +228,12 @@ public class ErrorStatsService {
     }
     Raw found =
         raws.isEmpty() ? new Raw(groupId, 0, null, null, List.of(), List.of()) : raws.get(0);
-    StatsViews.ErrorGroupRow group = rows(appId, List.of(found), from, null).get(0);
+    ErrorIssueService.Entry issue = issues.entry(appId, groupId);
+    ErrorIssueService.Index index =
+        issue == null
+            ? ErrorIssueService.Index.EMPTY
+            : new ErrorIssueService.Index(Map.of(groupId, issue));
+    StatsViews.ErrorGroupRow group = rows(appId, List.of(found), from, null, index).get(0);
 
     QueryParams params = QueryParams.create().uint32("app", appId).uint64("group", groupId);
     TimeQueries.kinds(params, kind);
@@ -215,6 +256,8 @@ public class ErrorStatsService {
             .uint32("app", appId)
             .int64("all_groups", 0)
             .uint64Array("groups", groupId)
+            .int64("no_exclude", 1)
+            .uint64Array("exclude_groups")
             .int64("all_services", 1)
             .uint64Array("services");
     TimeQueries.kinds(dims, kind);
@@ -278,7 +321,15 @@ public class ErrorStatsService {
     }
     return new DetailAnswer(
         new StatsViews.ErrorGroupDetail(
-            group, stack, series, versions, instances, services, recent, window),
+            group,
+            stack,
+            series,
+            versions,
+            instances,
+            services,
+            recent,
+            window,
+            issues.history(appId, groupId)),
         plan);
   }
 
@@ -296,11 +347,15 @@ public class ErrorStatsService {
         from, to, null, QueryLimits.SERIES_RANGE_MAX, sources.transactionsMinuteOnly(), request);
   }
 
+  /**
+   * Groups of a plan: {@code groups} empty reads every group, {@code excluded} leaves groups out.
+   */
   private List<Raw> read(
       int appId,
       QueryLimits.TxKind kind,
       SourcePlan plan,
       List<Long> groups,
+      List<Long> excluded,
       List<Long> services,
       StatsSupport.Sort sort,
       int limit) {
@@ -309,6 +364,8 @@ public class ErrorStatsService {
             .uint32("app", appId)
             .int64("all_groups", groups.isEmpty() ? 1 : 0)
             .uint64Array("groups", groups)
+            .int64("no_exclude", excluded.isEmpty() ? 1 : 0)
+            .uint64Array("exclude_groups", excluded)
             .int64("all_services", services.isEmpty() ? 1 : 0)
             .uint64Array("services", services)
             .identifier("sort", sort.column())
@@ -342,10 +399,14 @@ public class ErrorStatsService {
 
   /**
    * The rows of {@code raws}; {@code previous} (group to count in the previous range) adds the
-   * {@code delta}, null omits it.
+   * {@code delta}, null omits it; {@code index} gives the issue status of each.
    */
   private List<StatsViews.ErrorGroupRow> rows(
-      int appId, List<Raw> raws, Instant from, Map<Long, Long> previous) {
+      int appId,
+      List<Raw> raws,
+      Instant from,
+      Map<Long, Long> previous,
+      ErrorIssueService.Index index) {
     Map<Long, ErrorGroupRecord> meta =
         catalog.errorGroups(appId, raws.stream().map(Raw::groupId).toList());
     Set<Long> services = new LinkedHashSet<>();
@@ -377,6 +438,8 @@ public class ErrorStatsService {
         vs.add(new StatsViews.VersionRef(Values.id(v), versionNames.get(v)));
       }
       Instant firstEver = g == null ? null : g.firstSeen();
+      ErrorIssueService.Entry issue = index.entry(r.groupId());
+      ErrorIssueRules.Effective effective = index.effective(r.groupId());
       out.add(
           new StatsViews.ErrorGroupRow(
               Values.id(r.groupId()),
@@ -392,7 +455,10 @@ public class ErrorStatsService {
               firstEver != null && !firstEver.isBefore(from),
               top,
               vs,
-              previous == null ? null : delta(r.count(), previous.get(r.groupId()))));
+              previous == null ? null : delta(r.count(), previous.get(r.groupId())),
+              effective.status().api(),
+              effective.regressed(),
+              issue == null ? null : issue.view()));
     }
     return out;
   }

@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Overview /overview (docs/15 §9.1, 05 §2.10, F-U17, WO-31): every application of the environment
-// and group filter with its status (worst instance), instances up/total, TPS, p95, error rate,
-// active and running batches, firing alerts by severity, last deploy and one-hour sparklines; the
-// all-application firing panel and the collection server panel on the right. The screen after
+// Overview /overview (docs/15 §9.1, §9.13, 05 §2.10, F-U17, WO-31, ADR-0010 C-264 (1)): every
+// application of the environment and group filter with its status (worst instance), instances
+// up/total, TPS, p95, error rate, active and running batches, firing alerts by severity, last
+// deploy and one-hour trends, as tiles or as the dense table; the status summary pills; the
+// all-application firing panel, the running batches and the collection server on the right; the
+// recent events (deploys, restarts, configuration changes, alert transitions). The screen after
 // sign-in (route `/`), also the kiosk status board (`?kiosk=1`, F-U21).
+//
+// Views: without a stored choice the tiles show up to 12 visible applications and the table above
+// (viewPreference.ts); a click on the view switch is remembered per browser. The table keeps the
+// 1366×768 rule of 30 rows without any scroll (T-E2E-090): it has no header row of its own, so the
+// status summary sits at the top of the right column and the recent events below the server panel
+// (the newest 3); the tile view has the header row (title, summary) and the events strip below.
 //
 // Data: `GET /overview` (last 5 minutes and the last hour per minute; the API takes no time range)
 // every 10 s while the tab is visible, and in live mode or kiosk the `overview` topic every 5 s on
 // top of it (mergeLive, ADR-0010 C-213 (3)), with exactly the parameters of the shell's own live
 // subscription (routes/liveStatus.ts), so WsManager shares one server subscription. Abnormal
-// applications are pinned on top whatever the sort (sortOverview). A row or card opens the
+// applications are pinned on top whatever the sort (sortOverview). A row or tile opens the
 // application's dashboard with the global keys (time range, live, kind, env, kiosk). Shared state
-// is URL state (OverviewQ: env, group, kind, sort); the card/table choice is a browser preference.
+// is URL state (OverviewQ: env, group, kind, sort); the tile/table choice is a browser preference.
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -25,7 +33,7 @@ import { queryKeys } from '../../api/queryKeys';
 import { untrusted } from '../../api/untrusted';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
-import { LoadingState } from '../../components/LoadingState';
+import { LoadingState, SLOW_LOADING_MS } from '../../components/LoadingState';
 import type { PushFrame } from '../../realtime/frames';
 import { useTopic } from '../../realtime/hooks';
 import { hrefWithState } from '../../routes/navigation';
@@ -34,11 +42,14 @@ import { AlertsQ, carriedState, defaultState, OverviewQ, writeQuery } from '../.
 import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 
+import { BatchPanel } from './BatchPanel';
 import { FiringPanel } from './FiringPanel';
 import { GroupSelect } from './GroupSelect';
 import { mergeLive, parseOverviewPush, type OverviewPush } from './mergeLive';
+import { finite, statusSummary } from './model';
 import { OverviewCards } from './OverviewCards';
 import { OverviewTable } from './OverviewTable';
+import { RecentEvents, useRecentEvents } from './RecentEvents';
 import { ServerHealthPanel } from './ServerHealthPanel';
 import {
   DEFAULT_OVERVIEW_SORT,
@@ -49,12 +60,18 @@ import {
   type OverviewSort,
   type OverviewSortId,
 } from './sortOverview';
-import { readOverviewView, writeOverviewView, type OverviewView } from './viewPreference';
+import { StatusSummary } from './StatusSummary';
+import {
+  defaultOverviewView,
+  readOverviewView,
+  writeOverviewView,
+  type OverviewView,
+} from './viewPreference';
 
 import './overviewPage.css';
 
-/** The two views of the overview, table first (the default). */
-const VIEW_OPTIONS = ['table', 'cards'] as const satisfies readonly OverviewView[];
+/** The two views of the overview, tiles first (the default for up to 12 applications). */
+const VIEW_OPTIONS = ['cards', 'table'] as const satisfies readonly OverviewView[];
 
 const SORT_ASC_MARK = '▲';
 const SORT_DESC_MARK = '▼';
@@ -65,6 +82,9 @@ const SORT_LABEL_KEYS = {
   p95: 'overview:sort.p95',
   firing: 'overview:sort.firing',
 } as const satisfies Record<OverviewSortId, string>;
+
+/** Tiles of the loading skeleton (two lines at 1366 px). */
+const SKELETON_TILES = 6;
 
 /** Testid suffix of a sort field (error_rate → error-rate). */
 export function sortTestId(id: OverviewSortId): string {
@@ -138,10 +158,15 @@ export function OverviewPage() {
   const urlSort = overviewSortFromUrl(state.sort);
   const sort: OverviewSort = urlSort ?? DEFAULT_OVERVIEW_SORT;
   const rows = useMemo(() => sortOverview(apps, urlSort), [apps, urlSort]);
+  const ordered = useMemo(() => rows.map((row) => row.app), [rows]);
+  const summary = useMemo(() => statusSummary(apps), [apps]);
 
-  const [view, setView] = useState<OverviewView>(readOverviewView);
+  // The stored choice, else the default for the number of visible applications (C-264 (1)).
+  const [stored, setStored] = useState<OverviewView | null>(readOverviewView);
+  const view: OverviewView =
+    stored ?? (data === undefined ? 'cards' : defaultOverviewView(rows.length));
   const chooseView = (next: OverviewView): void => {
-    setView(next);
+    setStored(next);
     writeOverviewView(next);
   };
 
@@ -155,6 +180,11 @@ export function OverviewPage() {
   // Links carry the global keys (docs/15 §5): time range, live, kind, env, kiosk.
   const hrefOf = useCallback(
     (appId: number) => hrefWithState(screenPath(screenById('dashboard'), appId), state),
+    [state],
+  );
+  const activeHref = useCallback(
+    (appId: number) =>
+      hrefWithState(screenPath(screenById('active'), appId), { ...state, kind: 'BATCH' }),
     [state],
   );
   const openApp = useCallback(
@@ -181,16 +211,55 @@ export function OverviewPage() {
     },
     [state],
   );
+  // An alert transition of the events opens that event in the full history (any state).
+  const eventAlertHref = useCallback(
+    (alertId: string) => {
+      const alert = AlertsQ.alert.schema.safeParse(alertId).success ? alertId : undefined;
+      const search = writeQuery(AlertsQ, {
+        ...defaultState(AlertsQ),
+        ...carriedState(state),
+        alert,
+      });
+      return `/alerts?${search}`;
+    },
+    [state],
+  );
 
   // GroupSelect offers only names of the URL pattern and FiringPanel sends the environment as a
   // query parameter only: both are passed as plain strings (like the top bar's EnvSelect).
   const groupValue: string | null = group ?? null;
   const envParam: string | undefined = env;
 
+  // Alert transitions only while the server evaluates alerts (the firing total is not null).
+  const events = useRecentEvents(
+    ordered,
+    envParam,
+    finite(data?.data.alerts_firing_total) !== null,
+  );
+
   const filtered = env !== undefined || group !== undefined;
   const clearFilters = (): void => {
     set({ env: undefined, group: undefined }, { replace: false });
   };
+
+  const viewSwitch = (
+    <div className="segmented" role="group" aria-label={t('overview:view.label')}>
+      {VIEW_OPTIONS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`segmented__option${view === option ? ' segmented__option--checked' : ''}`}
+          aria-pressed={view === option}
+          onClick={() => {
+            chooseView(option);
+          }}
+          data-testid={`overview-view-${option}`}
+        >
+          {option === 'table' ? t('overview:view.table') : t('overview:view.cards')}
+        </button>
+      ))}
+    </div>
+  );
 
   const toolbar = (
     <div className="overview-toolbar">
@@ -231,22 +300,7 @@ export function OverviewPage() {
           })}
         </span>
       </div>
-      <div className="segmented" role="group" aria-label={t('overview:view.label')}>
-        {VIEW_OPTIONS.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={`segmented__option${view === option ? ' segmented__option--checked' : ''}`}
-            aria-pressed={view === option}
-            onClick={() => {
-              chooseView(option);
-            }}
-            data-testid={`overview-view-${option}`}
-          >
-            {option === 'table' ? t('overview:view.table') : t('overview:view.cards')}
-          </button>
-        ))}
-      </div>
+      {view === 'table' ? viewSwitch : null}
     </div>
   );
 
@@ -263,8 +317,10 @@ export function OverviewPage() {
         onClearFilters={filtered ? clearFilters : undefined}
         data-testid="overview-error"
       />
-    ) : (
+    ) : view === 'table' ? (
       <LoadingState variant="table" rows={12} slowHint="wait" data-testid="overview-loading" />
+    ) : (
+      <TileSkeleton />
     );
   } else if (rows.length === 0) {
     pageState = 'empty';
@@ -302,18 +358,31 @@ export function OverviewPage() {
       );
   }
 
+  const ready = data !== undefined;
   return (
     <section
       className="overview-page"
       data-testid="overview-page"
       data-state={pageState}
       data-view={view}
+      data-view-source={stored === null ? 'default' : 'stored'}
       data-live={push === null ? undefined : new Date(push.t).toISOString()}
       aria-labelledby="overview-title"
     >
-      <h1 id="overview-title" className="visually-hidden">
-        {t('overview:page.title')}
-      </h1>
+      {view === 'cards' ? (
+        <header className="overview-page__header">
+          <h1 id="overview-title" className="overview-page__title">
+            {t('overview:page.title')}
+          </h1>
+          {ready ? <StatusSummary summary={summary} /> : null}
+          <span className="overview-page__spacer" />
+          {viewSwitch}
+        </header>
+      ) : (
+        <h1 id="overview-title" className="visually-hidden">
+          {t('overview:page.title')}
+        </h1>
+      )}
       <div className="overview-page__main">
         {data !== undefined && query.isError ? (
           <ErrorState
@@ -333,6 +402,9 @@ export function OverviewPage() {
         {body}
       </div>
       <aside className="overview-page__side">
+        {view === 'table' && ready ? (
+          <StatusSummary summary={summary} className="overview-summary--side" />
+        ) : null}
         <p
           className="overview-page__basis"
           title={t('overview:page.basisTitle')}
@@ -340,17 +412,102 @@ export function OverviewPage() {
         >
           {t('overview:page.basis')}
         </p>
-        {data === undefined ? null : (
+        {data === undefined ? (
+          query.isError ? null : (
+            <PanelSkeleton />
+          )
+        ) : (
           <>
             <FiringPanel
               total={data.data.alerts_firing_total}
               env={envParam}
               historyHref={historyHref}
             />
+            <BatchPanel apps={ordered} activeHref={activeHref} />
             <ServerHealthPanel server={data.data.server} />
+            {view === 'table' ? (
+              <RecentEvents
+                data={events}
+                variant="panel"
+                appHref={hrefOf}
+                alertHref={eventAlertHref}
+                now={now}
+              />
+            ) : null}
           </>
         )}
       </aside>
+      {view === 'cards' && ready && rows.length > 0 ? (
+        <div className="overview-page__events">
+          <RecentEvents
+            data={events}
+            variant="strip"
+            appHref={hrefOf}
+            alertHref={eventAlertHref}
+            now={now}
+          />
+        </div>
+      ) : null}
     </section>
+  );
+}
+
+/**
+ * Loading tiles in the shape of the tile view (docs/15 §13.1 "카드 모양 그대로의 스켈레톤"), with
+ * the "still loading" hint after 2 s like the shared LoadingState (the overview has no range to
+ * narrow, ADR-0010 C-218 (4)).
+ */
+function TileSkeleton() {
+  const { t } = useTranslation(['common', 'overview']);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSlow(true);
+    }, SLOW_LOADING_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div
+      className="overview-tile-loading"
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      data-testid="overview-loading"
+      data-slow={slow ? 'true' : undefined}
+    >
+      <span className="visually-hidden">{t('component.loading.label')}</span>
+      <div className="overview-cards" aria-hidden="true">
+        {Array.from({ length: SKELETON_TILES }, (_, index) => (
+          <div key={index} className="overview-card overview-card--skeleton">
+            <span className="overview-skeleton overview-skeleton--pill" />
+            <span className="overview-skeleton overview-skeleton--name" />
+            <span className="overview-skeleton overview-skeleton--values" />
+            <span className="overview-skeleton overview-skeleton--trend" />
+          </div>
+        ))}
+      </div>
+      {slow ? (
+        <p className="state__hint" data-testid="loading-state-slow">
+          {t('component.loading.slowWait')}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Loading panels of the right column. */
+function PanelSkeleton() {
+  return (
+    <>
+      {[0, 1].map((index) => (
+        <div key={index} className="overview-panel overview-panel--skeleton" aria-hidden="true">
+          <span className="overview-skeleton overview-skeleton--title" />
+          <span className="overview-skeleton overview-skeleton--line" />
+          <span className="overview-skeleton overview-skeleton--line" />
+        </div>
+      ))}
+    </>
   );
 }

@@ -41,6 +41,7 @@ import {
   expectViewerOf,
   fakeCommandId,
   fixedDumpResult,
+  fixedDumpView,
   historyRows,
   maskedEntries,
   olderDumps,
@@ -437,6 +438,72 @@ test.describe('the operator', () => {
       );
       await expect(page.getByTestId('dump-truncated')).toHaveText(t('commands:viewer.truncated'));
       expect(expectedDump(fixedDumpResult(target.instanceId, cmd, true)).truncated).toBe(true);
+    },
+  );
+
+  test(
+    'T-E2E-dumps-50 two dumps compared (C-266, stub answers, runs in e2e:docker too): state counts and changes = the two results, same-stack threads emphasised, new and gone threads, lock changes, 1366x768 without horizontal scroll',
+    { annotation: req('05-2.7-5', 'C-266') },
+    async ({ page, seed, apiAs: as }, testInfo) => {
+      const target = trafficInstance(seed);
+      const operator = await as('operator');
+      const me = await userIdOf(operator);
+      const earlierId = fakeCommandId(0x50);
+      const laterId = fakeCommandId(0x51);
+      const earlier = fixedDumpResult(target.instanceId, earlierId, false);
+      const base = fixedDumpResult(target.instanceId, laterId, false);
+      // The later dump: one extra thread, one thread gone (the last one of the earlier dump).
+      const kept = (base.threads ?? []).slice(0, -1);
+      const extra = { ...(kept[0] ?? {}), id: 990, name: 'compare-new-thread' };
+      const later = { ...base, threads: [...kept, extra] as typeof base.threads };
+      const views = [
+        {
+          ...fixedDumpView(target.instanceId, laterId, me, false),
+          finished_at: '2030-01-01T09:00:30.000Z',
+        },
+        fixedDumpView(target.instanceId, earlierId, me, false),
+      ];
+      await page.route(
+        `**/api/v1/instances/${String(target.instanceId)}/commands**`,
+        async (route) => {
+          if (route.request().method() !== 'GET') {
+            await route.continue();
+            return;
+          }
+          await route.fulfill({ json: envelope(views) });
+        },
+      );
+      for (const [id, result, view] of [
+        [laterId, later, views[0]],
+        [earlierId, earlier, views[1]],
+      ] as const) {
+        await page.route(`**/api/v1/commands/${id}**`, async (route) => {
+          const url = new URL(route.request().url());
+          await route.fulfill({ json: envelope(url.pathname.endsWith('/result') ? result : view) });
+        });
+      }
+      await openDump(page, target.appId, target.instanceId, laterId);
+      await page.getByTestId('dumps-compare').click();
+      const compared = page.getByTestId('dump-compare-result');
+      await expect(compared).toHaveAttribute('data-earlier', earlierId, { timeout: 30_000 });
+      await expect(compared).toHaveAttribute('data-later', laterId);
+      await expect(compared).toHaveAttribute('data-appeared', '1');
+      await expect(compared).toHaveAttribute('data-disappeared', '1');
+      const total = (r: typeof earlier) => (r.threads ?? []).length;
+      await expect(page.getByTestId('dump-compare-state-total')).toHaveAttribute(
+        'data-change',
+        String(total(later) - total(earlier)),
+      );
+      const suspects = Number(
+        await page.getByTestId('dump-compare-suspects').getAttribute('data-count'),
+      );
+      expect(suspects, 'same-stack running, blocked or transaction threads').toBeGreaterThan(0);
+      expect(page.viewportSize()).toEqual({ width: 1366, height: 768 });
+      const overflow = await horizontalOverflow(page);
+      expect(overflow.scrollWidth, 'compare: scrollWidth <= clientWidth').toBeLessThanOrEqual(
+        overflow.clientWidth,
+      );
+      await expectNoCriticalA11y(page, testInfo, 'dump-compare');
     },
   );
 

@@ -20,6 +20,7 @@ import {
   type Kind,
   type TxDetailState,
 } from '../../../state/urlState';
+import { sqlTransactionsHref } from '../../explore/model/links';
 import type { BackLink } from '../data/listContext';
 import type { TransactionCaller, TransactionDetail } from '../data/transactionApi';
 
@@ -120,6 +121,11 @@ export function traceHref(traceId: string, ts: string, ctx: LinkContext): string
   });
 }
 
+/** The instance detail (`/apps/:appId/instances/:instanceId`, docs/15 §9.8) in the context's range. */
+export function instanceHref(appId: number, instanceId: number, ctx: LinkContext): string {
+  return withQuery(`/apps/${String(appId)}/instances/${String(instanceId)}`, ctx);
+}
+
 /** The links the tabs and the side panel offer for one detail. */
 export interface DetailLinks {
   readonly appId: number;
@@ -127,6 +133,10 @@ export interface DetailLinks {
   readonly sqlStats: (sqlId: string) => string;
   readonly hostStats: (hostId: string) => string;
   readonly errorGroup: (groupId: string) => string;
+  /** The transaction explorer of the transactions that ran a SQL statement (C-265 (2)). */
+  readonly sqlTransactions: (sqlId: string) => string;
+  /** The instance that ran the transaction. */
+  readonly instance: string;
   /** The trace view, null without a trace id. */
   readonly trace: string | null;
 }
@@ -140,6 +150,8 @@ export function detailLinks(detail: TransactionDetail, context: LinkContext): De
     sqlStats: (sqlId) => sqlStatsHref(appId, sqlId, context),
     hostStats: (hostId) => hostStatsHref(appId, hostId, context),
     errorGroup: (groupId) => errorGroupHref(appId, groupId, context),
+    sqlTransactions: (sqlId) => sqlTransactionsHref(appId, sqlId, context.state),
+    instance: instanceHref(appId, detail.instance.instance_id, context),
     trace: detail.trace_id === null ? null : traceHref(detail.trace_id, detail.ts, context),
   };
 }

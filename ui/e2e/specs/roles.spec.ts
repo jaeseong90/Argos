@@ -20,6 +20,9 @@ import { credentialFile } from '../stack/paths';
 /** Menu items every signed-in user sees (an application selected). */
 const VIEWER_MENU = [
   'overview',
+  'dashboards',
+  'explore',
+  'compare',
   'alerts',
   'dashboard',
   'xlog',

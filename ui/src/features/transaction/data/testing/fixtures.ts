@@ -158,7 +158,7 @@ export function baselineFixture(overrides: Partial<TransactionBaseline> = {}): T
     service_count: 420,
     service_p50_ms: 35,
     service_p95_ms: 180,
-    percentile_of_this: 0.71,
+    percentile_of_this: 71.4,
     sample_normal_tx_id: '7312345678900000001',
     sample_normal_ts: '2026-11-14T00:00:00.500Z',
     sample_same_instance: true,

@@ -4,7 +4,8 @@
 // `data-state="loading|empty|error|ready"` (the WO-36 data-testid contract), the title, header
 // links, controls that stay visible in every state, and the state bodies whose text names the next
 // action (`<root>-loading`, `<root>-empty`, `<root>-error` with request id and retry). A failed
-// refresh over shown data is a compact notice above the data.
+// refresh over shown data is a compact notice above the data. A detail may add a location trail
+// above the title and facts next to it; a list may add a lead block above its state body.
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,12 +44,23 @@ export interface StatsScreenProps {
   readonly refreshing?: boolean;
   /** Links next to the title (back to the list, open XLog). */
   readonly headerActions?: ReactNode;
+  /** The location trail above the title (application › list › item), shown in every state. */
+  readonly trail?: ReactNode;
+  /** Facts right after the title (status pills of a detail), shown in every state. */
+  readonly titleAside?: ReactNode;
+  /**
+   * A block between the controls and the state body, shown in every state (the SQL list's
+   * "running now" card: what runs now does not depend on the Top N answer).
+   */
+  readonly lead?: ReactNode;
   /** Controls shown in every state (sort, Top N, toggles). */
   readonly controls?: ReactNode;
   /** The data of the ready state. */
   readonly children?: ReactNode;
   /** Kind of loading skeleton. */
   readonly loadingVariant?: 'table' | 'chart' | 'block';
+  /** A skeleton in the shape of the screen's own cards, instead of the generic one. */
+  readonly skeleton?: ReactNode;
 }
 
 export function StatsScreen({
@@ -62,16 +74,28 @@ export function StatsScreen({
   empty,
   refreshing = false,
   headerActions,
+  trail,
+  titleAside,
+  lead,
   controls,
   children,
   loadingVariant = 'table',
+  skeleton,
 }: StatsScreenProps) {
   const { t } = useTranslation(['common', 'stats']);
   const titleId = `${testId}-title`;
   let body: ReactNode;
   switch (state) {
     case 'loading':
-      body = <LoadingState variant={loadingVariant} data-testid={`${testId}-loading`} />;
+      body =
+        skeleton === undefined ? (
+          <LoadingState variant={loadingVariant} data-testid={`${testId}-loading`} />
+        ) : (
+          <div role="status" aria-busy="true" data-testid={`${testId}-loading`}>
+            <span className="visually-hidden">{t('stats:hub.loading')}</span>
+            {skeleton}
+          </div>
+        );
       break;
     case 'error':
       body = (
@@ -111,15 +135,20 @@ export function StatsScreen({
       data-range-from={range.from}
       data-range-to={range.to}
     >
+      {trail === undefined ? null : trail}
       <header className="stats-page__header">
-        <h1 id={titleId} className="stats-page__title">
-          {title}
-        </h1>
+        <div className="stats-page__heading">
+          <h1 id={titleId} className="stats-page__title">
+            {title}
+          </h1>
+          {titleAside === undefined ? null : titleAside}
+        </div>
         {headerActions === undefined ? null : (
           <div className="stats-page__actions">{headerActions}</div>
         )}
       </header>
       {controls === undefined ? null : <div className="stats-page__controls">{controls}</div>}
+      {lead === undefined ? null : lead}
       {state === 'ready' && error !== null && error !== undefined ? (
         <ErrorState
           compact

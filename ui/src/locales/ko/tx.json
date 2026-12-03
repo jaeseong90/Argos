@@ -44,8 +44,8 @@
     "copyLink": "링크 복사",
     "adjacent": {
       "pending": "목록 순서를 불러오는 중…",
-      "noList": "이전·다음은 이 트랜잭션을 연 목록이 있어야 합니다. $t(common:term.xlog) 목록에서 여세요.",
-      "notXlog": "이전·다음은 $t(common:term.xlog) 목록에서 연 트랜잭션에서 쓸 수 있습니다.",
+      "noList": "이전·다음은 이 트랜잭션을 연 목록이 있어야 합니다. $t(common:term.xlog) 목록이나 트랜잭션 탐색에서 여세요.",
+      "notXlog": "이전·다음은 $t(common:term.xlog) 목록이나 트랜잭션 탐색에서 연 트랜잭션에서 쓸 수 있습니다.",
       "listEmpty": "이 트랜잭션을 연 목록에 트랜잭션이 없습니다.",
       "notInList": "이 트랜잭션은 연 목록의 처음 1,000행 안에 없습니다.",
       "listError": "목록을 불러오지 못해 이전·다음을 쓸 수 없습니다.",
@@ -141,7 +141,9 @@
     "compare": "정상 요청 1건 나란히 보기",
     "noSample": "비교할 이 서비스의 정상 요청이 없습니다.",
     "sampleSameInstance": "정상 요청은 같은 인스턴스에서 실행되었습니다.",
-    "sampleOtherInstance": "정상 요청은 다른 인스턴스에서 실행되었습니다."
+    "sampleOtherInstance": "정상 요청은 다른 인스턴스에서 실행되었습니다.",
+    "titleShort": "같은 서비스, 전후 30분",
+    "slowerThan": "그중 {{percentile}}%보다 느림"
   },
   "compare": {
     "title": "정상 요청과 비교",
@@ -181,7 +183,11 @@
     "startTip": "시작",
     "elapsedTip": "소요",
     "selfTip": "self time",
-    "uninstrumentedTip": "단계가 덮지 않는 시간:"
+    "uninstrumentedTip": "단계가 덮지 않는 시간:",
+    "critical": "임계 경로 강조",
+    "criticalHint": "임계 경로는 요청이 끝나는 시점을 정한 단계의 사슬입니다.",
+    "nPlusOne": "N+1",
+    "nPlusOneTip_other": "같은 SQL이 이 요청에서 {{count, number}}번 실행됐습니다(N+1 의심)."
   },
   "tree": {
     "label": "호출 트리",
@@ -211,7 +217,20 @@
     "summaryCount": "단계 수",
     "summaryTotal": "합계 시간",
     "summaryMax": "최장",
-    "summaryFailures": "실패"
+    "summaryFailures": "실패",
+    "emptyTitle": "선택한 단계 없음",
+    "emptyHint": "타임라인의 행을 고르면 SQL·시간·에러를 볼 수 있습니다.",
+    "groupTitle": "접힌 반복 실행",
+    "nPlusOne_other": "같은 SQL이 이 요청에서 {{count, number}}번 실행됐습니다(N+1 의심). 합계 {{total}}, 응답시간의 {{share}}입니다.",
+    "executions": "실행 수",
+    "avgMax": "1회 평균 · 최대",
+    "total": "합계",
+    "rowsPerCall": "행(첫 실행)",
+    "db": "DB",
+    "bindMode": "바인드 값",
+    "exploreSql": "이 SQL을 실행한 트랜잭션",
+    "error": "에러",
+    "errorSteps_other": "{{count, number}}건 실패"
   },
   "params": {
     "title": "바인드 파라미터",
@@ -315,5 +334,47 @@
     "empty": "이 트랜잭션에서 수집된 헤더가 없습니다.",
     "name": "헤더",
     "value": "값"
+  },
+  "nav": {
+    "label": "목록 이동",
+    "backToXlog": "$t(common:term.xlog)로 돌아가기",
+    "backToExplorer": "트랜잭션 탐색으로 돌아가기",
+    "previous": "이전 트랜잭션",
+    "next": "다음 트랜잭션",
+    "id": "ID"
+  },
+  "head": {
+    "label": "트랜잭션 요약",
+    "statusError": "에러",
+    "statusOk": "정상",
+    "noTrace": "이 요청은 분산 트레이스에 속하지 않아 열 트레이스가 없습니다.",
+    "more": "더 보기",
+    "copyId": "트랜잭션 ID 복사",
+    "idCopied": "트랜잭션 ID를 복사했습니다.",
+    "idCopyFailed": "트랜잭션 ID를 복사하지 못했습니다."
+  },
+  "facts": {
+    "label": "핵심 정보",
+    "ipMode": {
+      "full": "전체",
+      "masked": "마스킹",
+      "off": "수집 안 함",
+      "unknown": "모드 모름"
+    }
+  },
+  "composition": {
+    "title": "시간 구성",
+    "sql": "SQL",
+    "ext": "외부 호출",
+    "wait": "커넥션 대기",
+    "code": "코드",
+    "calls_other": "{{count, number}}회",
+    "statements_other": "{{count, number}}종",
+    "aria": "시간 구성: {{parts}}",
+    "part": "{{name}} {{value}}({{share}})",
+    "none": "나눌 응답시간이 없습니다."
+  },
+  "details": {
+    "title": "요청 상세"
   }
 }

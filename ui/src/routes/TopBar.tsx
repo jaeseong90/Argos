@@ -174,7 +174,7 @@ function AppAndEnv() {
   // EnvSelect renders every name through SafeText; the names are passed as plain strings.
   const envValue: string | null = current !== null ? current.env : (state.env ?? null);
   return (
-    <>
+    <div className="topbar__context" role="group" aria-label={t('shell:topbar.context')}>
       {/*
         docs/15 §3.2: the application selector is active on application routes only (ADR-0010
         C-189 (2)). On global routes the overview's rows and cards open an application.
@@ -197,7 +197,7 @@ function AppAndEnv() {
       {appId !== null && current === null && !loading && (
         <span className="visually-hidden">{t('shell:topbar.app.globalHint')}</span>
       )}
-    </>
+    </div>
   );
 }
 

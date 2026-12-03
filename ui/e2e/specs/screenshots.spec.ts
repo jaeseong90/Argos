@@ -60,18 +60,21 @@ test.describe('signed out', () => {
 });
 
 test(
-  'T-E2E-055a visual: the shell with a placeholder screen',
+  'T-E2E-055a visual: the shell with the application map screen',
   { annotation: VISUAL },
   async ({ page, seed }) => {
     // A relative range: its label ("Last 1 hour") has the same width every day, unlike an
-    // absolute one, whose width would move the controls next to the mask. The dashboard (WO-32),
-    // active transactions (WO-35) and the instance screens (WO-37) are screens now: the
-    // application map is the placeholder shown.
+    // absolute one, whose width would move the controls next to the mask. The application map
+    // (C-266, F-U11) is a screen now: the shell is shown around it, the drawing itself (seeded
+    // numbers and positions that move with the clock) is masked.
     await page.goto(`/apps/${String(seed.primary_app_id)}/map?from=now-1h`);
     await expectShell(page);
-    await expect(page.getByTestId('route-pending')).toBeVisible();
+    const map = page.getByTestId('map-page');
+    await expect(map).toHaveAttribute('data-state', /^(ready|empty)$/);
     await expect(page.getByTestId('time-range-preset')).toHaveAttribute('data-range', '1h');
-    await expect(page).toHaveScreenshot('shell-placeholder.png', { mask: masks(page) });
+    await expect(page).toHaveScreenshot('shell-map.png', {
+      mask: [...masks(page), page.locator('.map-card--canvas'), page.locator('.map-notice')],
+    });
   },
 );
 

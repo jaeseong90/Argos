@@ -81,8 +81,10 @@ test(
     await expectRange(from + length, to + length, 'next');
     await page.getByTestId('time-range-prev').click();
     await expectRange(from, to, 'prev');
+    await page.getByTestId('time-range-preset').click();
     await page.getByTestId('time-range-zoom-in').click();
     await expectRange(from + length / 4, to - length / 4, 'zoom in (half, same centre)');
+    await page.getByTestId('time-range-preset').click();
     await page.getByTestId('time-range-zoom-out').click();
     await expectRange(from, to, 'zoom out (double, same centre)');
     await focusPage(page);
@@ -102,6 +104,7 @@ test(
     await page.keyboard.press('l');
     await expectUrl(page, (x) => !x.live, 'shortcut l: live off');
     await openAbsolute(page, seed.primary_app_id, iso(from), iso(to));
+    await page.getByTestId('time-range-preset').click();
     await page.getByTestId('time-range-now').click();
     s = await expectUrl(page, (x) => x.time.kind === 'relative', 'now button');
     expect(s.time).toEqual({ kind: 'relative', range: `${String(length / MINUTE)}m` });

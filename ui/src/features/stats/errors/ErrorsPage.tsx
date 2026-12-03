@@ -6,7 +6,9 @@
 // range, the sort switch (count, first seen, last seen), Top N, the "new" filter (`new=1` →
 // new_only=true: groups first seen ever inside the range), value include/exclude of an exception
 // class, column filters within the received rows, the server CSV and the XLog. The class, message
-// pattern (masked by the agent) and top frame are collected text: SafeText only.
+// pattern (masked by the agent) and top frame are collected text: SafeText only. Issue status
+// (docs/15 §9.7, ADR-0010 C-266): the status filter (`status`, default open: open groups with the
+// regressed ones; the API's `status`), a status pill per row and the status actions of operators.
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -21,7 +23,7 @@ import type { Untrusted } from '../../../api/untrusted';
 import type { FilterValueLabel } from '../../../components/FilterChipBar';
 import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
-import { carriedState, ErrorsQ } from '../../../state/urlState';
+import { carriedState, ERROR_STATUS_FILTERS, ErrorsQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
 import { statsKey, useStatsQuery } from '../common/data';
 import { errorGroupHref, xlogHref } from '../common/links';
@@ -31,6 +33,9 @@ import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
 import { ERROR_ACCESSORS, errorColumns, errorRowKey } from './errorColumns';
+import { useCanSetIssueStatus } from './issue/issueModel';
+
+import './issue/issue.css';
 
 const EMPTY_ROWS: readonly ErrorGroup[] = [];
 
@@ -42,21 +47,23 @@ export function ErrorsPage() {
   const { appId, state, range, limit } = list;
   const errorsUrl = useUrlState(ErrorsQ);
   const newOnly = errorsUrl.state.new;
+  const status = errorsUrl.state.status;
   const setUrl = errorsUrl.set;
+  const canSetStatus = useCanSetIssueStatus();
   const kind = state.kind;
   const urlSort = state.sort;
   const filters = state.filters;
 
   const request = useMemo<ErrorGroupsRequest | null>(
-    () => (appId === null ? null : { appId, range, kind, sort: urlSort, limit, newOnly }),
-    [appId, range, kind, urlSort, limit, newOnly],
+    () => (appId === null ? null : { appId, range, kind, sort: urlSort, limit, newOnly, status }),
+    [appId, range, kind, urlSort, limit, newOnly, status],
   );
   const query = useStatsQuery<ErrorGroup[]>(
     statsKey('errors', {
       appId,
       range,
       kind,
-      extra: { sort: apiSort('errors', urlSort) ?? null, limit, newOnly },
+      extra: { sort: apiSort('errors', urlSort) ?? null, limit, newOnly, status },
     }),
     (signal) => {
       if (request === null) {
@@ -88,8 +95,10 @@ export function ErrorsPage() {
         },
         locale,
         showDelta,
+        appId: appId ?? 0,
+        canSetStatus,
       }),
-    [t, detailHref, navigate, locale, showDelta],
+    [t, detailHref, navigate, locale, showDelta, appId, canSetStatus],
   );
 
   // The shell's chips name f.error_group, f.service and f.version keys from the response.
@@ -144,14 +153,45 @@ export function ErrorsPage() {
       list={list}
       sortOptions={sortOptions}
       extraControls={
-        <ToggleButton
-          label={t('stats:errors.newOnly')}
-          pressed={newOnly}
-          onToggle={(pressed) => {
-            setUrl({ new: pressed });
-          }}
-          data-testid="stats-errors-new"
-        />
+        <>
+          <span className="issue-filter">
+            <span id="stats-errors-status-label">{t('stats:errors.issue.filterLabel')}</span>
+            <span
+              className="segmented"
+              role="radiogroup"
+              aria-labelledby="stats-errors-status-label"
+              data-testid="stats-errors-status"
+              data-value={status}
+            >
+              {ERROR_STATUS_FILTERS.map((value) => {
+                const checked = value === status;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={checked}
+                    className={`segmented__option${checked ? ' segmented__option--checked' : ''}`}
+                    onClick={() => {
+                      setUrl({ status: value });
+                    }}
+                    data-testid={`stats-errors-status-${value}`}
+                  >
+                    {t(`stats:errors.issue.filter.${value}`)}
+                  </button>
+                );
+              })}
+            </span>
+          </span>
+          <ToggleButton
+            label={t('stats:errors.newOnly')}
+            pressed={newOnly}
+            onToggle={(pressed) => {
+              setUrl({ new: pressed });
+            }}
+            data-testid="stats-errors-new"
+          />
+        </>
       }
       headerActions={
         appId === null ? undefined : (
@@ -170,16 +210,26 @@ export function ErrorsPage() {
       filtered={filtered}
       columns={columns}
       rowKey={errorRowKey}
-      rowAttributes={(row) => ({ 'data-new': row.is_new ? 'true' : undefined })}
+      rowAttributes={(row) => ({
+        'data-new': row.is_new ? 'true' : undefined,
+        'data-status': row.status,
+        'data-regressed': row.regressed ? 'true' : undefined,
+      })}
       onRowOpen={(row) => {
         void navigate(detailHref(row));
       }}
       csv={request === null ? null : { endpoint: 'errors', request }}
       empty={{
-        title: newOnly ? t('stats:errors.emptyNewTitle') : t('stats:errors.emptyTitle'),
+        title: newOnly
+          ? t('stats:errors.emptyNewTitle')
+          : status === 'all'
+            ? t('stats:errors.emptyTitle')
+            : t(`stats:errors.issue.empty.${status}`),
         description: newOnly
           ? t('stats:errors.emptyNewDescription')
-          : t('stats:state.emptyDescription'),
+          : status === 'all'
+            ? t('stats:state.emptyDescription')
+            : t('stats:errors.issue.emptyDescription'),
       }}
     />
   );

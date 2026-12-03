@@ -971,7 +971,7 @@ export interface paths {
     };
     /**
      * Error groups
-     * @description Per error group of [from, to) from error_stat_1m (raw rows for the tail and edges): count, first and last occurrence in the range, top 5 services and versions, with the class, masked message pattern (at most 1 KB) and top frame of error_groups. is_new: first seen ever inside the range; new_only=true lists only those. sort: count (default), first_seen or last_seen. limit at most 500 (default 100). compare_prev=true adds delta against the previous range of the same length: count relative (null when the group had no occurrence there), p95_ms and error_rate always null. Also as CSV (format=csv, tz). meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
+     * @description Per error group of [from, to) from error_stat_1m (raw rows for the tail and edges): count, first and last occurrence in the range, top 5 services and versions, with the class, masked message pattern (at most 1 KB) and top frame of error_groups. is_new: first seen ever inside the range; new_only=true lists only those. sort: count (default), first_seen or last_seen. limit at most 500 (default 100). compare_prev=true adds delta against the previous range of the same length: count relative (null when the group had no occurrence there), p95_ms and error_rate always null. Every row carries its issue status (status, regressed, issue; ADR-0010 C-266): a resolved group that occurred again after the change (in resolved_in_version or a later version when one is set, else by time) is regressed and open. status filters by comma-separated open (regressed included), regressed, resolved (not regressed), ignored or all; absent: everything except ignored. Also as CSV (format=csv, tz). meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
      */
     get: operations['error_groups_list'];
     put?: never;
@@ -991,10 +991,30 @@ export interface paths {
     };
     /**
      * One error group
-     * @description The group with its sample stack (masked, one frame per element), series, versions and services of [from, to) (error_stat_1m), instances and the latest 10 transactions (xlog.error_group_id) of raw_window. 404 for a group that is neither known nor in the range. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
+     * @description The group with its sample stack (masked, one frame per element), series, versions and services of [from, to) (error_stat_1m), instances and the latest 10 transactions (xlog.error_group_id) of raw_window, its issue status (status, regressed, issue) and the latest 50 status changes (history, newest first). 404 for a group that is neither known nor in the range. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
      */
     get: operations['error_groups_get'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/errors/groups/{groupId}/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set an error group's issue status
+     * @description Operators and administrators. status open, resolved or ignored; resolved_in_version (resolved only, 1 to 128 characters) limits the regression to occurrences in that version or a later one; note at most 500 characters. Every change is kept in the group's history (latest 100). A resolved group that occurs again after the change reads as regressed and open in the list and detail until a new status is set. 400 invalid_request with a detail per field (status required or invalid, resolved_in_version not_allowed, too_long, control_character; note too_long, control_character); 404 for an application or a group it never had.
+     */
+    put: operations['error_groups_status_put'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1094,6 +1114,26 @@ export interface paths {
      * @description Per instance over [from, to) (at most 1 year): transactions from instance_stat_1m/1h (raw rows for the live tail and unaligned edges; ADR-0010 C-212 (1)), heap ratio, CPU and pool usage averages from metric*, and outlier flags (p95, error rate, CPU) by leave-one-out (ADR-0010 C-177): for each instance, mean and sample standard deviation of the other instances' values; the instance is an outlier when at least 3 instances have the value and |value - mean| > 2 x max(standard deviation, 0.05 x |mean|) (strict). With 2 or fewer instances with the value the flag is false; null without a value. exclude_instance leaves instances out (no row, not part of the outlier statistics). Also as CSV (format=csv, tz). Instance states (12 §4.2): UP, STALE (60 s without a heartbeat), DOWN (180 s without one, or 5 minutes after the agent's shutdown message) or WARN (up with a WARN condition).
      */
     get: operations['instances_compare'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/map': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Application map of one application
+     * @description The application with the applications that call it and that it calls within depth hops (1, the default, or 2; both directions), and the databases and hosts of the applications within depth - 1 hops, in the application's environment. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller's transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller's outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host's statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.
+     */
+    get: operations['app_map_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1458,6 +1498,78 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/dashboards': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Custom dashboards
+     * @description The caller's own dashboards and every shared one, newest change first, at most 500 (meta.truncated at the limit), without definitions.
+     */
+    get: operations['custom_dashboards_list'];
+    put?: never;
+    /**
+     * Create a custom dashboard
+     * @description The caller owns it. 400 invalid_request with one detail per invalid field (unknown fields included), limit_exceeded above 50 widgets, payload_too_large above 256 KB; 409 invalid_state (detail dashboards: too_many) when the caller owns 100 dashboards.
+     */
+    post: operations['custom_dashboards_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/dashboards/{dashboardId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One custom dashboard
+     * @description 404 not_found when it does not exist or is another user's private dashboard (administrators included: existence stays hidden).
+     */
+    get: operations['custom_dashboards_get'];
+    /**
+     * Replace a custom dashboard
+     * @description The owner or an administrator (403 not_owner otherwise). The whole dashboard with the revision it was read at; 409 invalid_state (detail revision: conflict) when it changed since, nothing is changed then. Validation as for create.
+     */
+    put: operations['custom_dashboards_update'];
+    post?: never;
+    /**
+     * Delete a custom dashboard
+     * @description The owner or an administrator (403 not_owner otherwise).
+     */
+    delete: operations['custom_dashboards_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/dashboards/{dashboardId}/duplicate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Duplicate a custom dashboard
+     * @description Any dashboard the caller can read; the copy is the caller's and private. The body is optional ({title}); 409 invalid_state when the caller owns 100 dashboards.
+     */
+    post: operations['custom_dashboards_duplicate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/events': {
     parameters: {
       query?: never;
@@ -1618,6 +1730,26 @@ export interface paths {
      * @description The series (names with labels, kind, unit) the instance reported in the last 30 days, by name, at most 2,000 (meta.truncated when cut).
      */
     get: operations['metric_names_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/map': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Application map of an environment
+     * @description Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller's transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller's outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host's statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.
+     */
+    get: operations['map_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2472,6 +2604,72 @@ export interface components {
       /** Format: int32 */
       tokens_revoked: number;
     };
+    AppMap: {
+      /** Format: int32 */
+      center_app_id: number | null;
+      /** Format: int32 */
+      depth: number | null;
+      edges: components['schemas']['AppMapEdge'][];
+      env: Untrusted | null;
+      nodes: components['schemas']['AppMapNode'][];
+      /** Format: int32 */
+      nodes_total: number;
+      /** Format: double */
+      range_minutes: number;
+      trace_window: components['schemas']['RawWindow'] | null;
+    };
+    AppMapEdge: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** @enum {string} */
+      basis: 'client' | 'trace';
+      /** Format: int64 */
+      calls: number;
+      /** Format: double */
+      calls_per_min: number | null;
+      /** Format: double */
+      error_rate: number | null;
+      estimated: boolean;
+      from: string;
+      /** Format: double */
+      p95_ms: number | null;
+      /** Format: double */
+      time_share: number | null;
+      /** Format: double */
+      timeout_rate: number | null;
+      to: string;
+    };
+    AppMapNode: {
+      /** Format: int32 */
+      app_id: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** Format: double */
+      calls_per_min: number | null;
+      db_id: string | null;
+      env: Untrusted | null;
+      /** Format: double */
+      error_rate: number | null;
+      estimated: boolean;
+      host_id: string | null;
+      hosts: Untrusted[];
+      id: string;
+      instrumented: boolean;
+      name: Untrusted;
+      /** Format: double */
+      p95_ms: number | null;
+      /** Format: int64 */
+      sql_time_ms: number | null;
+      /** @enum {string|null} */
+      status: 'UP' | 'WARN' | 'STALE' | 'DOWN' | null;
+      /** Format: double */
+      timeout_rate: number | null;
+      /** Format: double */
+      tps: number | null;
+      /** @enum {string} */
+      type: 'app' | 'db' | 'external';
+      vendor: Untrusted | null;
+    };
     AppPatchRequest: {
       /** Format: int32 */
       apdex_t_ms?: number;
@@ -2770,6 +2968,89 @@ export interface components {
     CsrfResponse: {
       csrf_token: string;
     };
+    CustomDashboard: {
+      /** @description The caller may change and delete it (owner or administrator) */
+      can_edit: boolean;
+      /** Format: date-time */
+      created_at: string;
+      dashboard_id: string;
+      /** @description The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance. */
+      definition: {
+        [key: string]: unknown;
+      };
+      /** Format: int32 */
+      definition_version: number;
+      description: Untrusted | null;
+      owner_id: string;
+      owner_name: Untrusted;
+      /**
+       * Format: int32
+       * @description Raised by every update; send it back with PUT
+       */
+      revision: number;
+      title: Untrusted;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name: Untrusted | null;
+      /** @enum {string} */
+      visibility: 'private' | 'shared';
+      /** Format: int32 */
+      widget_count: number;
+    };
+    CustomDashboardCreateRequest: {
+      /** @description The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance. */
+      definition: {
+        [key: string]: unknown;
+      };
+      /** @description Line breaks allowed; blank is none */
+      description?: string;
+      title: string;
+      /**
+       * @description private (default): the owner only; shared: every signed-in user
+       * @enum {string}
+       */
+      visibility?: 'private' | 'shared';
+    };
+    CustomDashboardDuplicateRequest: {
+      /** @description The copy's title; absent: the source's title */
+      title?: string;
+    };
+    CustomDashboardSummary: {
+      /** @description The caller may change and delete it (owner or administrator) */
+      can_edit: boolean;
+      /** Format: date-time */
+      created_at: string;
+      dashboard_id: string;
+      description: Untrusted | null;
+      owner_id: string;
+      owner_name: Untrusted;
+      /** Format: int32 */
+      revision: number;
+      title: Untrusted;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name: Untrusted | null;
+      /** @enum {string} */
+      visibility: 'private' | 'shared';
+      /** Format: int32 */
+      widget_count: number;
+    };
+    CustomDashboardUpdateRequest: {
+      /** @description The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance. */
+      definition: {
+        [key: string]: unknown;
+      };
+      /** @description Line breaks allowed; blank or absent is none */
+      description?: string;
+      /**
+       * Format: int32
+       * @description The revision the client read; 409 invalid_state (detail revision: conflict) when the dashboard changed since
+       */
+      revision: number;
+      title: string;
+      /** @enum {string} */
+      visibility: 'private' | 'shared';
+    };
     Dashboard: {
       baseline?: components['schemas']['DashboardBaseline'];
       collection: components['schemas']['DashboardCollection'];
@@ -3022,8 +3303,16 @@ export interface components {
       data: components['schemas']['CsrfResponse'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeCustomDashboard: {
+      data: components['schemas']['CustomDashboard'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeDeletionAccepted: {
       data: components['schemas']['DeletionAccepted'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeErrorIssueStatus: {
+      data: components['schemas']['ErrorIssueStatus'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeEventCreated: {
@@ -3064,6 +3353,10 @@ export interface components {
     };
     EnvelopeListCommandView: {
       data: components['schemas']['CommandView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListCustomDashboardSummary: {
+      data: components['schemas']['CustomDashboardSummary'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListEffectiveConfigEntry: {
@@ -3141,10 +3434,19 @@ export interface components {
       first_seen_ever: string | null;
       group_id: string;
       is_new: boolean;
+      /** @description The status a user last set; null when none was ever set */
+      issue: components['schemas']['ErrorIssue'] | null;
       /** Format: date-time */
       last_seen: string;
       message_pattern: Untrusted | null;
+      /** @description The group was resolved and occurred again after that (in the resolved version or a later one when one is set); it is open again */
+      regressed: boolean;
       services: components['schemas']['StatsBreakdown'][];
+      /**
+       * @description The issue status on read: open (also without a stored status and for a regressed group), resolved or ignored
+       * @enum {string}
+       */
+      status: 'open' | 'resolved' | 'ignored';
       top_frame: Untrusted | null;
       versions: components['schemas']['VersionRef'][];
     };
@@ -3153,10 +3455,45 @@ export interface components {
       by_service: components['schemas']['StatsBreakdown'][];
       by_version: components['schemas']['StatsBreakdown'][];
       group: components['schemas']['ErrorGroup'];
+      /** @description Status changes of the group, newest first, at most 50 */
+      history: components['schemas']['ErrorIssueChange'][];
       raw_window: components['schemas']['RawWindow'] | null;
       recent_tx: components['schemas']['RelatedTransaction'][];
       sample_stack: Untrusted[] | null;
       series: components['schemas']['StatsSeries'];
+    };
+    ErrorIssue: {
+      /** Format: date-time */
+      changed_at: string;
+      changed_by_name: Untrusted | null;
+      note: Untrusted | null;
+      resolved_in_version: Untrusted | null;
+      /** @enum {string} */
+      stored_status: 'open' | 'resolved' | 'ignored';
+    };
+    ErrorIssueChange: {
+      /** Format: date-time */
+      changed_at: string;
+      changed_by_name: Untrusted | null;
+      note: Untrusted | null;
+      resolved_in_version: Untrusted | null;
+      /** @enum {string} */
+      status: 'open' | 'resolved' | 'ignored';
+    };
+    ErrorIssueStatus: {
+      group_id: string;
+      issue: components['schemas']['ErrorIssue'];
+      regressed: boolean;
+      /** @enum {string} */
+      status: 'open' | 'resolved' | 'ignored';
+    };
+    ErrorIssueStatusRequest: {
+      /** @description At most 500 characters, line breaks allowed */
+      note?: string;
+      /** @description With resolved only: the application version that carries the fix (1 to 128 characters). Then only occurrences in this version or a later one count as a regression. */
+      resolved_in_version?: string;
+      /** @enum {string} */
+      status: 'open' | 'resolved' | 'ignored';
     };
     Event: {
       actor: Untrusted | null;
@@ -3637,6 +3974,10 @@ export interface components {
     };
     ResponseEnvelopeApp: {
       data: components['schemas']['App'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeAppMap: {
+      data: components['schemas']['AppMap'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeCollectionHealth: {
@@ -4502,6 +4843,11 @@ export interface components {
       by_status: components['schemas']['XlogSummaryStatus'][];
       /** Format: int64 */
       count: number;
+      /** Format: int64 */
+      p50_ms: number | null;
+      /** Format: int64 */
+      p95_ms: number | null;
+      percentiles_estimated: boolean;
     };
     XlogSummaryErrorClass: {
       /** Format: int64 */
@@ -6089,6 +6435,8 @@ export interface operations {
         to: string;
         kind?: string;
         new_only?: boolean;
+        /** @description Issue status filter: comma-separated open, regressed, resolved, ignored or all; absent: everything except ignored */
+        status?: string;
         /** @description field:asc|desc */
         sort?: string;
         limit?: number;
@@ -6141,6 +6489,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeErrorGroupDetail'];
+        };
+      };
+    };
+  };
+  error_groups_status_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        appId: number;
+        /** @description Group key (unsigned decimal) */
+        groupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ErrorIssueStatusRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeErrorIssueStatus'];
         };
       };
     };
@@ -6289,6 +6665,35 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListInstanceComparison'];
           'text/csv': string;
+        };
+      };
+    };
+  };
+  app_map_get: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        /** @description HTTP (default), BATCH, MESSAGE or ALL */
+        kind?: string;
+        /** @description Hops from the application: 1 (default) or 2 */
+        depth?: number;
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeAppMap'];
         };
       };
     };
@@ -6799,6 +7204,144 @@ export interface operations {
       };
     };
   };
+  custom_dashboards_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListCustomDashboardSummary'];
+        };
+      };
+    };
+  };
+  custom_dashboards_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CustomDashboardCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCustomDashboard'];
+        };
+      };
+    };
+  };
+  custom_dashboards_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dashboardId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCustomDashboard'];
+        };
+      };
+    };
+  };
+  custom_dashboards_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dashboardId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CustomDashboardUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCustomDashboard'];
+        };
+      };
+    };
+  };
+  custom_dashboards_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dashboardId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  custom_dashboards_duplicate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dashboardId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['CustomDashboardDuplicateRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCustomDashboard'];
+        };
+      };
+    };
+  };
   events_create: {
     parameters: {
       query?: never;
@@ -7025,6 +7568,33 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListMetricName'];
+        };
+      };
+    };
+  };
+  map_get: {
+    parameters: {
+      query: {
+        /** @description Environment (every environment when absent) */
+        env?: string;
+        from: string;
+        to: string;
+        /** @description HTTP (default), BATCH, MESSAGE or ALL */
+        kind?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeAppMap'];
         };
       };
     };

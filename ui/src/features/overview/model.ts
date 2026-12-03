@@ -81,3 +81,90 @@ export function isAbnormal(
 export function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
+
+/** Counts of the status summary in the header (docs/15 §9.13 "상태 요약 알약"). */
+export interface StatusSummary {
+  /** Visible applications. */
+  readonly apps: number;
+  readonly up: number;
+  readonly warn: number;
+  readonly down: number;
+  readonly stale: number;
+  /** Applications whose status the UI does not know (counted in `apps` only). */
+  readonly unknown: number;
+  /** Σ instances.up (UP or WARN instances, docs/14 §4.2). */
+  readonly instancesUp: number;
+  /** Σ instances.total (instances that are not archived). */
+  readonly instancesTotal: number;
+}
+
+/** The status summary of the visible applications. */
+export function statusSummary(
+  apps: readonly Pick<OverviewApp, 'status' | 'instances'>[],
+): StatusSummary {
+  let up = 0;
+  let warn = 0;
+  let down = 0;
+  let stale = 0;
+  let unknown = 0;
+  let instancesUp = 0;
+  let instancesTotal = 0;
+  for (const app of apps) {
+    switch (normalizeStatus(app.status)) {
+      case 'UP':
+        up += 1;
+        break;
+      case 'WARN':
+        warn += 1;
+        break;
+      case 'DOWN':
+        down += 1;
+        break;
+      case 'STALE':
+        stale += 1;
+        break;
+      case 'UNKNOWN':
+        unknown += 1;
+        break;
+    }
+    instancesUp += Math.max(0, finite(app.instances.up) ?? 0);
+    instancesTotal += Math.max(0, finite(app.instances.total) ?? 0);
+  }
+  return { apps: apps.length, up, warn, down, stale, unknown, instancesUp, instancesTotal };
+}
+
+/** An application with running batch transactions (the right column's "running batches"). */
+export interface RunningBatch {
+  readonly app: OverviewApp;
+  readonly count: number;
+}
+
+/**
+ * The applications with running batches, most first (then by name): `batch_running` of
+ * `GET /overview`. `available` is false when no application reports the value (null everywhere),
+ * so the panel says "not available" instead of "none running" (T-UI-007).
+ */
+export function runningBatches(apps: readonly OverviewApp[]): {
+  readonly available: boolean;
+  readonly rows: readonly RunningBatch[];
+} {
+  let available = false;
+  const rows: RunningBatch[] = [];
+  for (const app of apps) {
+    const count = finite(app.batch_running);
+    if (count === null) {
+      continue;
+    }
+    available = true;
+    if (count > 0) {
+      rows.push({ app, count });
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.app.name.localeCompare(b.app.name, undefined, { numeric: true, sensitivity: 'base' }) ||
+      a.app.app_id - b.app.app_id,
+  );
+  return { available, rows };
+}

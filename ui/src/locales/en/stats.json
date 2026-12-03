@@ -181,6 +181,220 @@
     "appFramesBold": "Application frames are in bold.",
     "byService": "Affected services",
     "recent": "Last 10 transactions",
-    "recentEmpty": "No transactions of this group in the raw data window. Widen the range or open the XLog."
+    "recentEmpty": "No transactions of this group in the raw data window. Widen the range or open the XLog.",
+    "issue": {
+      "title": "Issue status",
+      "column": "Status",
+      "actionsColumn": "Actions",
+      "filterLabel": "Status",
+      "filter": {
+        "open": "Open",
+        "regressed": "Regressed",
+        "resolved": "Resolved",
+        "ignored": "Ignored",
+        "all": "All"
+      },
+      "status": {
+        "open": "Open",
+        "regressed": "Regressed",
+        "resolved": "Resolved",
+        "ignored": "Ignored"
+      },
+      "empty": {
+        "open": "No open error groups in the selected range.",
+        "regressed": "No regressed error groups in the selected range.",
+        "resolved": "No resolved error groups in the selected range.",
+        "ignored": "No ignored error groups in the selected range."
+      },
+      "emptyDescription": "Choose another status or All, or widen the range.",
+      "neverSet": "Nobody set a status yet: the group is open.",
+      "changedTo": {
+        "open": "Reopened",
+        "resolved": "Resolved",
+        "ignored": "Ignored"
+      },
+      "resolvedIn": "Resolved in",
+      "regressedNote": "This group was resolved and occurred again after that, so it is open again. Resolve it again once a new fix is out, or keep it open.",
+      "history": "Status history",
+      "historyEmpty": "No status changes yet.",
+      "action": {
+        "resolve": "Resolve",
+        "ignore": "Ignore",
+        "reopen": "Reopen",
+        "keepOpen": "Keep open",
+        "unignore": "Stop ignoring"
+      },
+      "dialog": {
+        "resolve": "Resolve this error group",
+        "ignore": "Ignore this error group",
+        "reopen": "Reopen this error group",
+        "keepOpen": "Keep this error group open",
+        "unignore": "Stop ignoring this error group"
+      },
+      "submit": {
+        "resolve": "Mark resolved",
+        "ignore": "Ignore group",
+        "reopen": "Reopen group",
+        "keepOpen": "Keep open",
+        "unignore": "Stop ignoring"
+      },
+      "explain": {
+        "resolve": "If the group occurs again after this, it is marked regressed and opens again. With a version, only occurrences in that version or a later one count.",
+        "ignore": "Ignored groups are hidden from the list unless you choose Ignored or All. They never regress.",
+        "reopen": "The group is listed as open again.",
+        "keepOpen": "The group stays open and is no longer marked regressed.",
+        "unignore": "The group is listed as open again."
+      },
+      "versionLabel": "Resolved in version (optional)",
+      "versionHint": "The application version that carries the fix, for example 1.4.3.",
+      "noteLabel": "Note (optional)",
+      "noteCount": "{{used, number}}/{{max, number}} characters",
+      "cancel": "Cancel",
+      "error": {
+        "forbidden": "Only operators and administrators can change the status.",
+        "notFound": "This error group is not known to the server any more. Reload the page.",
+        "invalid": "The status was not saved: check the version and the note (at most 128 and 500 characters).",
+        "failed": "The status was not saved. Try again in a moment."
+      }
+    }
+  },
+  "hub": {
+    "loading": "Loading the service…",
+    "trail": {
+      "label": "Location",
+      "services": "Services"
+    },
+    "pills": {
+      "errorRate": "Error rate {{value}}",
+      "apdex": "Apdex {{value}}",
+      "versions_one": "{{count}} version",
+      "versions_other": "{{count}} versions",
+      "noDeploy": "no deploy in the range",
+      "deployed": "deployed {{when}}"
+    },
+    "explore": "Explore slow requests",
+    "signals": {
+      "label": "Key signals",
+      "requests": "Requests",
+      "requestsLegend": "Calls per bucket",
+      "requestsTotal": "{{value}} requests",
+      "sparkLabel": "{{name}} over the selected range; dashed lines mark deploys",
+      "errorRate": "Error rate",
+      "errorsUnknown": "Failed requests not reported",
+      "errorsTotal": "{{value}} failed",
+      "latency": "Response time",
+      "p95Prefix": "p95",
+      "composition": "Time composition",
+      "compositionFoot": "Shares of the average request over the range",
+      "deployLine_one": "Dashed line: deploy at {{time}}",
+      "deployLine_other": "Dashed lines: {{count}} deploys, latest at {{time}}"
+    },
+    "time": {
+      "title": "Where the time went",
+      "avg": "Average request {{value}}",
+      "avgUnknown": "Average request —",
+      "sql": "SQL",
+      "ext": "External calls",
+      "rest": "Rest",
+      "restLong": "Rest (application code and waits)",
+      "unknown": "No time breakdown for this range: the service has no row in the services list.",
+      "barLabel": "SQL {{sql}}%, external calls {{ext}}%, rest {{rest}}% of the average request",
+      "overlap": "SQL and external calls overlap (asynchronous work), so the shares add up to more than the request time."
+    },
+    "versions": {
+      "title": "Version comparison",
+      "subtitle": "Each version over the selected range, in deploy order",
+      "deployed": "Deployed",
+      "beforeRange": "Before the range"
+    },
+    "histogram": {
+      "title": "Latency distribution",
+      "window": "Requests of this service in the selected range",
+      "windowClipped": "Requests of this service in the last 24 hours of the range",
+      "label": "Latency distribution: p50 {{p50}}, p95 {{p95}}, {{slow}} requests of 1s or more",
+      "p50": "p50 {{value}}",
+      "p95": "p95 {{value}}",
+      "open": "≥ {{value}}",
+      "binRange": "{{from}} to {{to}}",
+      "bin": "Response time",
+      "normal": "Normal",
+      "slow": "Slow",
+      "slowFrom": "Slow (≥ {{value}})",
+      "errors": "Failed",
+      "approx": "≈{{value}}",
+      "slowLink": "1s or slower: {{value}} · Explore",
+      "empty": "No requests of this service in this window. Widen the range or check the kind.",
+      "sampled": "Estimated from a sample: the server kept every failed and slow request and 1 in N of the others.",
+      "truncated": "Too many requests for one answer: normal requests are undercounted. Narrow the range for an exact distribution."
+    },
+    "tabs": {
+      "instances": "Instances",
+      "transactions": "Representative transactions"
+    },
+    "sql": {
+      "share": "Share of requests",
+      "transactions": "Transactions",
+      "avgPerExec": "Avg per execution",
+      "rowsPerExec": "Rows per execution",
+      "moreDbs_one": "+{{count}}",
+      "moreDbs_other": "+{{count}}",
+      "note": "Statements of this service's transactions. Average and rows are per execution over all services: executions per request are not recorded per service.",
+      "noteFailed": "Statements of this service's transactions. The databases and per-execution figures could not be loaded; open a statement for its details."
+    },
+    "external": {
+      "note": "From profiled transactions (a sample), not from every call."
+    },
+    "representative": {
+      "title": "Representative transactions",
+      "note": "The slowest, the latest failed and a typical request near p50, from the raw data window.",
+      "which": "Example",
+      "slowest": "Slowest",
+      "error": "Failed",
+      "typical": "Near p50",
+      "composition": "SQL / external / rest",
+      "compositionLabel": "SQL {{sql}}, external calls {{ext}}",
+      "status": "HTTP",
+      "empty": "No transactions of this service in the raw data window."
+    },
+    "deps": {
+      "title": "Dependencies",
+      "callers": "Calls this service",
+      "callersNone": "Callers are not recorded per service.",
+      "openMap": "See the application map",
+      "callees": "This service calls",
+      "calleesNone": "No databases or outgoing calls recorded in the raw data window.",
+      "database": "Database",
+      "host": "External host",
+      "statements_one": "{{count}} statement",
+      "statements_other": "{{count}} statements",
+      "sqlTime": "SQL time {{value}}",
+      "extTime": "External time {{value}}",
+      "calls": "{{value}} calls (sample)",
+      "flagErrors": "{{value}} errors",
+      "flagSlowSql": "Slow SQL {{value}}",
+      "flagErrorRate": "Errors {{value}}",
+      "flagSlowCalls": "Slow calls {{value}}"
+    }
+  },
+  "sqlRunning": {
+    "title": "Running now",
+    "subtitle": "Statements the application's requests are running, from the 5-second snapshot",
+    "asOf_one": "{{requests}} request running SQL · as of {{seconds}}s ago",
+    "asOf_other": "{{requests}} requests running SQL · as of {{seconds}}s ago",
+    "stale": "Updates stopped {{seconds}}s ago",
+    "openActive": "Open active transactions",
+    "count": "Running",
+    "longest": "Longest",
+    "instances": "Instances",
+    "moreInstances_one": "+{{count}}",
+    "moreInstances_other": "+{{count}}",
+    "signal": "Signal",
+    "lockWait": "Possible lock wait",
+    "lockWaitTip": "3 or more requests wait on the same statement for 3s or more. Locks and sessions inside the database are database monitoring and are not shown by Argos.",
+    "noText": "(statement text not reported)",
+    "emptyTitle": "No SQL statement is running right now.",
+    "emptyDescription": "Statements that run longer than the 5-second snapshot show here. Open the active transactions to see every running request.",
+    "moreStatements_one": "{{count}} more statement on the active transactions screen",
+    "moreStatements_other": "{{count}} more statements on the active transactions screen"
   }
 }

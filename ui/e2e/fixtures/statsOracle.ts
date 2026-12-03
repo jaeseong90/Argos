@@ -288,6 +288,11 @@ export interface ListQuery {
   readonly split_version?: boolean;
   readonly new_only?: boolean;
   readonly db_id?: string;
+  /**
+   * The error list's issue status filter (ADR-0010 C-266): the screen always sends it (`status` of
+   * the URL, default open), so the oracle asks the same question.
+   */
+  readonly status?: string;
 }
 
 export interface ListAnswer<Row> {
@@ -312,6 +317,7 @@ export async function apiStatsList<S extends StatsScreen>(
     split_version: q.split_version === true ? 'true' : undefined,
     new_only: q.new_only === true ? 'true' : undefined,
     db_id: q.db_id,
+    status: q.status,
   });
   return { data: answer.data, meta: answer.meta };
 }
@@ -380,6 +386,10 @@ export function listQueryOf(address: string): ListQuery {
     limit: limit === null ? DEFAULT_LIMIT : Number(limit),
     ...(flag(s.params, 'split') ? { split_version: true } : {}),
     ...(flag(s.params, 'new') ? { new_only: true } : {}),
+    // The error list sends its issue status filter (default open, ADR-0010 C-266).
+    ...(/\/stats\/errors$/.test(new URL(address, 'http://x').pathname)
+      ? { status: s.params.get('status') ?? 'open' }
+      : {}),
   };
 }
 

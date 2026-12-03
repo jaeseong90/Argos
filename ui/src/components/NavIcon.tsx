@@ -9,6 +9,9 @@
 import { lazy, Suspense } from 'react';
 
 export const NAV_ICON_NAMES = [
+  'dashboards',
+  'explore',
+  'compare',
   'dashboard',
   'xlog',
   'active',

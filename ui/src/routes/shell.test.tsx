@@ -73,21 +73,26 @@ async function shellAt(path: string, roles: string[] = ['viewer']) {
 }
 
 describe('shell: route tree and placeholders (docs/15 §3.1)', () => {
-  it('renders the shell: top bar, side menu and the placeholder of a later screen', async () => {
-    // The administration screens got their components (WO-39); the application map (F-U11) is
-    // still a placeholder.
-    await shellAt('/apps/1/map', ['admin']);
-    expect(screen.getByTestId('topbar')).toBeInTheDocument();
-    expect(screen.getByTestId('side-menu')).toBeInTheDocument();
-    const pending = await screen.findByTestId('route-pending', {}, FIND);
-    expect(pending).toHaveAttribute('data-owner', 'F-U11 (S)');
-    // Placeholders show no data: only the empty state with the next action.
-    expect(within(pending).getByTestId('empty-state')).toBeInTheDocument();
-    expect(screen.getByTestId('time-range-picker')).toBeInTheDocument();
-    expect(screen.getByTestId('kind-filter')).toBeInTheDocument();
-    expect(screen.getByTestId('global-search')).toBeInTheDocument();
-    expect(screen.getByTestId('account-menu')).toBeInTheDocument();
-  });
+  // A screen without its component yet (the application map got one with C-266 F-U11); the
+  // shell part of the test needs no placeholder when every screen has been built.
+  const placeholder = SCREENS.find((s) => s.load === undefined);
+  it.skipIf(placeholder === undefined)(
+    'renders the shell: top bar, side menu and the placeholder of a later screen',
+    async () => {
+      const def = placeholder ?? screenById('dashboard');
+      await shellAt(screenPath(def, 1).replace(/:[A-Za-z]+/g, '7'), ['admin']);
+      expect(screen.getByTestId('topbar')).toBeInTheDocument();
+      expect(screen.getByTestId('side-menu')).toBeInTheDocument();
+      const pending = await screen.findByTestId('route-pending', {}, FIND);
+      expect(pending).toHaveAttribute('data-owner', def.owner);
+      // Placeholders show no data: only the empty state with the next action.
+      expect(within(pending).getByTestId('empty-state')).toBeInTheDocument();
+      expect(screen.getByTestId('time-range-picker')).toBeInTheDocument();
+      expect(screen.getByTestId('kind-filter')).toBeInTheDocument();
+      expect(screen.getByTestId('global-search')).toBeInTheDocument();
+      expect(screen.getByTestId('account-menu')).toBeInTheDocument();
+    },
+  );
 
   // Screens with a component (`load`: /account, the WO-34 detail and trace) are not placeholders.
   it.each(SCREENS.filter((s) => s.load === undefined).map((s) => [s.id, s] as const))(

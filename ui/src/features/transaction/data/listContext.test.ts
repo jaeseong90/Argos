@@ -72,7 +72,20 @@ describe('parseBack (C-206 (2): back to the list, previous/next from the same li
     });
     expect(back?.xlog?.state.filters).toEqual([{ field: 'service', op: 'eq', value: '17' }]);
     expect(back?.xlog?.state.sort).toBe('elapsed_ms:desc');
+    expect(back?.xlog?.screen).toBe('xlog');
     expect(adjacentUnavailable(back)).toBeNull();
+  });
+
+  it('T-UI-072 a transaction explorer back is a list with the same schema (C-265 (2))', () => {
+    const href = XLOG_BACK.replace('/apps/3/xlog', '/apps/3/explore');
+    const back = parseBack(href);
+    expect(back?.href).toBe(href);
+    expect(back?.xlog?.screen).toBe('explore');
+    expect(back?.xlog?.appId).toBe(3);
+    expect(back?.xlog?.state.filters).toEqual([{ field: 'service', op: 'eq', value: '17' }]);
+    expect(adjacentUnavailable(back)).toBeNull();
+    // Not a list: an explorer path with more segments.
+    expect(parseBack('/apps/3/explore/x')?.xlog).toBeNull();
   });
 
   it('keeps another same-origin page as a way back, without a list to re-query', () => {

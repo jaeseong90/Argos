@@ -1,37 +1,58 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Service detail /apps/:appId/stats/services/:serviceId (docs/15 §9.7, 05 §2.5-2, WO-36): the
-// trend of the range (count and error rate; average, p95 and p99) with the event markers (deploy
-// markers among them) and outage shading, the per-version table with p95 to compare releases
-// (T-ACPT-04), the instance distribution (raw window), the cross view (the service's SQL, external
-// calls and error groups Top N, each row opening its detail; `tab=`), and the related transactions
-// in the XLog with `f.service`. No baseline series: services/{id} has none and 05 §2.5 does not
-// ask for one (WO-36 plan, PM question 3).
-import { useCallback, useMemo, type ReactNode } from 'react';
+// Service detail /apps/:appId/stats/services/:serviceId as the hub of the analysis flow (docs/15
+// §9.13 "서비스 상세(허브)", ADR-0010 C-265 (1); 05 §2.5-2, WO-36):
+//
+// - head: the location trail (application › services › name), the title, pills (error rate,
+//   Apdex, version and deploy time), the links back to the list and to the XLog, and the primary
+//   button "Explore slow requests" (the explorer with this service and ≥ 1 s);
+// - four key signal cards (requests, error rate, p50/p95/p99, time composition) with deploys;
+// - "where the time went" (SQL / external / rest of the average request) with the version
+//   comparison (`stats-by-version`, T-ACPT-04) and the latency distribution from XLog points;
+// - tabs (`tab=`): SQL, external calls, error groups, instances, representative transactions, and
+//   on the right the dependencies (databases and hosts the service calls);
+// - the trend (`stats-trend`, `stats-trend-latency`) with the event markers, outage shading, drag →
+//   range and point → XLog.
+//
+// The detail answer decides the page state; every side request (services list row, SQL list,
+// XLog points, searches, instances) fails on its own inside its card. No baseline series:
+// services/{id} has none (WO-36 plan, PM question 3).
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { listApps } from '../../../api/apps';
+import { queryKeys } from '../../../api/queryKeys';
 import { getServiceStats, type ServiceDetail, type StatsBreakdown } from '../../../api/stats';
+import type { TransactionSearchRow } from '../../../api/transactionSearch';
 import { untrusted } from '../../../api/untrusted';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
 import { SafeText } from '../../../components/SafeText';
 import { useAppId } from '../../../routes/navigation';
 import {
+  buildUrl,
+  carriedQuery,
   carriedState,
-  SERVICE_DETAIL_TABS,
+  defaultState,
   ServiceDetailQ,
+  StatsListQ,
   type Filter,
 } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
-import { BreakdownTable } from '../common/BreakdownTable';
 import { statsKey, useEventMarkers, useStatsQuery, useStatsRange } from '../common/data';
-import { DetailLinks, RawWindowNote, routeKey } from '../common/DetailParts';
+import { DetailLinks, routeKey } from '../common/DetailParts';
+import { useInstanceNames } from '../common/instances';
 import {
   errorGroupHref,
+  exploreHref,
   externalHref,
+  instanceHref,
+  mapHref,
   servicesHref,
   sqlHref,
+  transactionHref,
   xlogAtRangeHref,
   xlogHref,
 } from '../common/links';
@@ -40,12 +61,33 @@ import { xlogFilters } from '../common/model';
 import { StatsScreen, type StatsScreenState } from '../common/StatsScreen';
 import { TrendChart } from '../common/TrendChart';
 
-type CrossTab = (typeof SERVICE_DETAIL_TABS)[number];
+import { Dependencies } from './hub/Dependencies';
+import {
+  rawRange,
+  useLatencyHistogram,
+  useRepresentativeTx,
+  useServiceRow,
+  useWindowSqlRows,
+} from './hub/hubData';
+import { ExploreButton, HubPills, HubTrail } from './hub/HubHeader';
+import {
+  databaseDependencies,
+  headerVersion,
+  hostDependencies,
+  hubSqlRows,
+  requestRate,
+  seriesTotal,
+  SLOW_REQUEST_MS,
+  timeComposition,
+  versionComparison,
+} from './hub/hubModel';
+import { HubSkeleton } from './hub/HubSkeleton';
+import { HubTabs, type HubTab } from './hub/HubTabs';
+import { LatencyHistogramCard } from './hub/LatencyHistogramCard';
+import { SignalCards } from './hub/SignalCards';
+import { TimeBreakdown } from './hub/TimeBreakdown';
 
-/** Total calls of the series (0: nothing in the range). */
-function totalCount(detail: ServiceDetail): number {
-  return detail.series.count.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-}
+import './hub/serviceHub.css';
 
 export function ServiceDetailPage() {
   const { t } = useTranslation(['common', 'stats']);
@@ -58,6 +100,7 @@ export function ServiceDetailPage() {
   const range = useStatsRange(state.time);
   const kind = state.kind;
   const enabled = appId !== null && serviceId !== null;
+  const tab: HubTab = state.tab;
 
   const query = useStatsQuery<ServiceDetail>(
     statsKey('service', { appId, range, kind, extra: { serviceId } }),
@@ -67,6 +110,31 @@ export function ServiceDetailPage() {
   );
   const markers = useEventMarkers(appId, range);
   const detail = query.data;
+  const rawSpan = useMemo(() => rawRange(detail?.raw_window), [detail?.raw_window]);
+
+  // Side requests: each fails on its own (the card shows '—' or a compact notice).
+  const service = useServiceRow(appId, range, kind, serviceId);
+  const row = service.row;
+  const sqlList = useWindowSqlRows(appId, rawSpan, kind, (detail?.top_sql.length ?? 0) > 0);
+  const histogram = useLatencyHistogram(appId, serviceId, rawSpan, kind);
+  const p50 = row?.p50_ms ?? histogram.data?.p50 ?? null;
+  const representative = useRepresentativeTx(
+    appId,
+    serviceId,
+    rawSpan,
+    kind,
+    p50,
+    tab === 'transactions',
+  );
+  const instanceNames = useInstanceNames(appId);
+  const apps = useQuery({
+    queryKey: queryKeys.apps.list(),
+    queryFn: () => listApps(),
+    staleTime: 60_000,
+    enabled: appId !== null,
+  });
+  const app = appId === null ? undefined : apps.data?.data.find((a) => a.app_id === appId);
+
   const carried = useMemo(() => carriedState(state), [state]);
   const ownFilter = useMemo<Filter[]>(
     () => (serviceId === null ? [] : [{ field: 'service', op: 'eq', value: untrusted(serviceId) }]),
@@ -75,7 +143,7 @@ export function ServiceDetailPage() {
   const filters = useMemo(() => xlogFilters(ownFilter, state.filters), [ownFilter, state.filters]);
   const env = state.env;
   const xlogAt = useCallback(
-    (window: ChartRange) => xlogAtRangeHref(appId ?? 0, window, { kind, env }, filters),
+    (span: ChartRange) => xlogAtRangeHref(appId ?? 0, span, { kind, env }, filters),
     [appId, kind, env, filters],
   );
   const onZoom = useCallback(
@@ -86,72 +154,86 @@ export function ServiceDetailPage() {
   );
   const id = appId ?? 0;
   const versionHref = useCallback(
-    (row: StatsBreakdown) =>
-      xlogHref(id, carried, [...filters, { field: 'version', op: 'eq', value: untrusted(row.id) }]),
+    (version: StatsBreakdown) =>
+      xlogHref(id, carried, [
+        ...filters,
+        { field: 'version', op: 'eq', value: untrusted(version.id) },
+      ]),
     [id, carried, filters],
   );
+
+  // Figures of the range (the detail series is the source of the counts).
+  const count = detail === null ? 0 : seriesTotal(detail.series.count);
+  const errors =
+    detail === null || detail.series.errors === null ? null : seriesTotal(detail.series.errors);
+  const errorRate = row?.error_rate ?? (errors === null || count <= 0 ? null : errors / count);
+  const composition = useMemo(() => timeComposition(row), [row]);
+  const versions = useMemo(
+    () => versionComparison(detail?.by_version ?? [], markers),
+    [detail?.by_version, markers],
+  );
+  const version = useMemo(
+    () => headerVersion(detail?.by_version ?? [], markers),
+    [detail?.by_version, markers],
+  );
+  const sqlRows = useMemo(
+    () => hubSqlRows(detail?.top_sql ?? [], sqlList.data),
+    [detail?.top_sql, sqlList.data],
+  );
+  const databases = useMemo(
+    () => databaseDependencies(detail?.top_sql ?? [], sqlList.data, row?.sql_time_ratio ?? null),
+    [detail?.top_sql, sqlList.data, row?.sql_time_ratio],
+  );
+  const hosts = useMemo(
+    () => hostDependencies(detail?.top_external ?? [], row?.ext_time_ratio ?? null),
+    [detail?.top_external, row?.ext_time_ratio],
+  );
+
+  // The histogram's window is the raw window; when it is shorter than the range, the explorer
+  // link carries that window so that its count is the one shown.
+  const clipped = rawSpan !== null && (rawSpan.from > range.from || rawSpan.to < range.to);
+  const slowHref =
+    serviceId === null
+      ? ''
+      : exploreHref(id, carried, serviceId, {
+          minMs: SLOW_REQUEST_MS,
+          ...(clipped
+            ? { time: { kind: 'absolute' as const, from: rawSpan.from, to: rawSpan.to } }
+            : {}),
+        });
+  const explore =
+    serviceId === null ? null : exploreHref(id, carried, serviceId, { minMs: SLOW_REQUEST_MS });
+
+  const links = useMemo(
+    () => ({
+      sql: (sqlId: string) => sqlHref(id, sqlId, carried),
+      external: (hostId: string) => externalHref(id, hostId, carried),
+      errorGroup: (groupId: string) => errorGroupHref(id, groupId, carried),
+      instance: (instanceId: number) => instanceHref(id, instanceId, carried),
+      transaction: (tx: TransactionSearchRow) => transactionHref(id, tx.tx_id, tx.ts),
+    }),
+    [id, carried],
+  );
+  const databaseHref = useCallback(
+    (dbId: string) =>
+      buildUrl(`/apps/${String(id)}/stats/sql`, StatsListQ, {
+        ...defaultState(StatsListQ),
+        ...carried,
+        filters: [{ field: 'db', op: 'eq', value: untrusted(dbId) }],
+      }),
+    [id, carried],
+  );
+  const appQuery = carriedQuery(carried);
+  const appHref = `/apps/${String(id)}/dashboard${appQuery === '' ? '' : `?${appQuery}`}`;
 
   let pageState: StatsScreenState;
   if (!enabled) {
     pageState = 'empty';
   } else if (query.status === 'ready' && detail !== null) {
-    pageState = totalCount(detail) === 0 ? 'empty' : 'ready';
+    pageState = count === 0 ? 'empty' : 'ready';
   } else {
     pageState = query.status === 'error' ? 'error' : 'loading';
   }
-
-  const tab: CrossTab = state.tab;
-  let crossView: ReactNode = null;
-  if (detail !== null) {
-    switch (tab) {
-      case 'sql':
-        crossView = (
-          <BreakdownTable
-            tableId="stats-top-sql"
-            title={t('stats:services.cross.sql')}
-            nameHeader={t('stats:columns.sql')}
-            rows={detail.top_sql}
-            href={(row) => sqlHref(id, row.id, carried)}
-            mono
-            emptyText={t('stats:services.cross.sqlEmpty')}
-          />
-        );
-        break;
-      case 'external':
-        crossView = (
-          <BreakdownTable
-            tableId="stats-top-external"
-            title={t('stats:services.cross.external')}
-            nameHeader={t('stats:columns.host')}
-            rows={detail.top_external}
-            href={(row) => externalHref(id, row.id, carried)}
-            mono
-            emptyText={t('stats:services.cross.externalEmpty')}
-          />
-        );
-        break;
-      case 'errors':
-        crossView = (
-          <BreakdownTable
-            tableId="stats-top-errors"
-            title={t('stats:services.cross.errors')}
-            nameHeader={t('stats:columns.errorGroup')}
-            rows={detail.top_error_groups}
-            metrics={['count', 'share']}
-            href={(row) => errorGroupHref(id, row.id, carried)}
-            mono
-            emptyText={t('stats:services.cross.errorsEmpty')}
-          />
-        );
-        break;
-    }
-  }
-  const tabLabel = (value: CrossTab): string =>
-    value === 'sql'
-      ? t('stats:services.cross.sqlTab')
-      : value === 'external'
-        ? t('stats:services.cross.externalTab')
-        : t('stats:services.cross.errorsTab');
 
   return (
     <StatsScreen
@@ -163,6 +245,26 @@ export function ServiceDetailPage() {
           <SafeText value={detail.service} mono data-testid="stats-service-name" />
         )
       }
+      trail={
+        enabled ? (
+          <HubTrail
+            app={<SafeText value={app?.name ?? String(id)} />}
+            appHref={appHref}
+            listHref={servicesHref(id, carried)}
+            current={<SafeText value={detail?.service ?? null} mono />}
+          />
+        ) : undefined
+      }
+      titleAside={
+        detail === null || pageState !== 'ready' ? undefined : (
+          <HubPills
+            row={row}
+            errorRate={errorRate}
+            version={version}
+            versionCount={detail.by_version.length}
+          />
+        )
+      }
       state={pageState}
       range={range}
       error={query.error}
@@ -172,11 +274,15 @@ export function ServiceDetailPage() {
       }}
       refreshing={query.refreshing}
       loadingVariant="chart"
+      skeleton={<HubSkeleton />}
       headerActions={
-        <DetailLinks
-          backHref={servicesHref(id, carried)}
-          xlogHref={enabled ? xlogHref(id, carried, filters) : null}
-        />
+        <>
+          <DetailLinks
+            backHref={servicesHref(id, carried)}
+            xlogHref={enabled ? xlogHref(id, carried, filters) : null}
+          />
+          {explore === null ? null : <ExploreButton href={explore} />}
+        </>
       }
       empty={
         enabled
@@ -196,63 +302,67 @@ export function ServiceDetailPage() {
       {detail === null ? null : (
         <>
           <SourceNote meta={query.meta} />
-          <TrendChart
+          <SignalCards
             series={detail.series}
-            meta={query.meta}
             range={range}
+            row={row}
             markers={markers}
-            estimated={false}
-            volume={['count', 'error_rate']}
-            latency={['avg_ms', 'p95_ms', 'p99_ms']}
-            xlogAt={xlogAt}
-            onZoom={onZoom}
+            composition={composition}
+            count={count}
+            errors={errors}
+            requestRate={requestRate(count, range)}
+            errorRate={errorRate}
           />
-          <div className="stats-grid">
-            <BreakdownTable
-              tableId="stats-by-version"
-              title={t('stats:breakdown.byVersion')}
-              nameHeader={t('stats:columns.version')}
-              rows={detail.by_version}
-              href={versionHref}
-              mono
-              emptyText={t('stats:breakdown.empty')}
+          <div className="hub-pair">
+            <TimeBreakdown
+              composition={composition}
+              versions={versions}
+              versionHref={versionHref}
+              loading={service.query.status === 'loading'}
             />
-            <div className="stats-section">
-              <RawWindowNote window={detail.raw_window} />
-              <BreakdownTable
-                tableId="stats-by-instance"
-                title={t('stats:breakdown.byInstance')}
-                nameHeader={t('stats:columns.instance')}
-                rows={detail.by_instance}
-                emptyText={t('stats:breakdown.rawEmpty')}
-              />
-            </div>
+            <LatencyHistogramCard
+              query={histogram}
+              window={rawSpan}
+              clipped={clipped}
+              slowHref={slowHref}
+            />
           </div>
-          <section className="stats-section" aria-label={t('stats:services.cross.label')}>
-            <div
-              className="segmented stats-tabs"
-              role="group"
-              aria-label={t('stats:services.cross.label')}
-            >
-              {SERVICE_DETAIL_TABS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={value === tab}
-                  className={`segmented__option${value === tab ? ' segmented__option--checked' : ''}`}
-                  onClick={() => {
-                    if (value !== tab) {
-                      set({ tab: value });
-                    }
-                  }}
-                  data-testid={`stats-cross-tab-${value}`}
-                >
-                  {tabLabel(value)}
-                </button>
-              ))}
-            </div>
-            {crossView}
-          </section>
+          <div className="hub-main">
+            <HubTabs
+              appId={id}
+              detail={detail}
+              tab={tab}
+              onTab={(next) => {
+                set({ tab: next });
+              }}
+              sqlRows={sqlRows}
+              sqlStatus={detail.top_sql.length === 0 || rawSpan === null ? 'ready' : sqlList.status}
+              instanceNames={instanceNames}
+              representative={representative}
+              links={links}
+            />
+            <Dependencies
+              databases={databases}
+              hosts={hosts}
+              loadingDatabases={sqlList.status === 'loading' && detail.top_sql.length > 0}
+              mapHref={mapHref(id, carried)}
+              databaseHref={databaseHref}
+              hostHref={links.external}
+            />
+          </div>
+          <div className="hub-trend">
+            <TrendChart
+              series={detail.series}
+              meta={query.meta}
+              range={range}
+              markers={markers}
+              estimated={false}
+              volume={['count', 'error_rate']}
+              latency={['avg_ms', 'p95_ms', 'p99_ms']}
+              xlogAt={xlogAt}
+              onZoom={onZoom}
+            />
+          </div>
         </>
       )}
     </StatsScreen>

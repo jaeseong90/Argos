@@ -11,7 +11,21 @@ import type { OverviewApp } from '../../api/overview';
 
 import { firingAlerts } from './firingAlerts';
 import { mergeLive, parseOverviewPush, type OverviewPush } from './mergeLive';
-import { firingCounts, firingTotal, isAbnormal, statusRank, worseStatus } from './model';
+import {
+  firingCounts,
+  firingTotal,
+  isAbnormal,
+  runningBatches,
+  statusRank,
+  statusSummary,
+  worseStatus,
+} from './model';
+import {
+  alertEventItems,
+  appEventItems,
+  mergeRecentEvents,
+  rowDeployItems,
+} from './recentEventsModel';
 import {
   nextOverviewSort,
   overviewSortFromUrl,
@@ -20,6 +34,7 @@ import {
 } from './sortOverview';
 import { sparkSegments } from './Sparkline';
 import { overviewApp } from './testing/fixtures';
+import { defaultOverviewView, TILE_VIEW_MAX_APPS } from './viewPreference';
 
 export const REQ = { type: 'req', description: 'F-U17' };
 
@@ -293,5 +308,99 @@ describe('overview: firing panel rows and sparkline geometry', () => {
     expect(sparkSegments([5, 5], 10, 14)).toEqual(['0.0,7.0 10.0,7.0']);
     // The highest value is at the top (inset), the lowest at the bottom.
     expect(sparkSegments([0, 10], 10, 14)).toEqual(['0.0,12.5 10.0,1.5']);
+  });
+});
+
+describe('overview: views, status summary, batches and recent events (docs/15 §9.13)', () => {
+  it('T-UI-004 defaults to tiles for up to 12 visible applications and to the table above', () => {
+    expect(TILE_VIEW_MAX_APPS).toBe(12);
+    expect(defaultOverviewView(0)).toBe('cards');
+    expect(defaultOverviewView(12)).toBe('cards');
+    expect(defaultOverviewView(13)).toBe('table');
+  });
+
+  it('T-UI-007 counts statuses and instances; an unknown status counts as an application only', () => {
+    const summary = statusSummary([
+      overviewApp(1, 'a'),
+      overviewApp(2, 'b', { status: 'down', instances: { up: 0, total: 3 } }),
+      overviewApp(3, 'c', { status: 'STALE', instances: { up: 1, total: 2 } }),
+      overviewApp(4, 'd', { status: 'WARN' }),
+      overviewApp(5, 'e', { status: 'MAINTENANCE', instances: { up: 0, total: 0 } }),
+    ]);
+    expect(summary).toEqual({
+      apps: 5,
+      up: 1,
+      warn: 1,
+      down: 1,
+      stale: 1,
+      unknown: 1,
+      instancesUp: 5,
+      instancesTotal: 9,
+    });
+  });
+
+  it('T-UI-007 running batches: most first, zero left out, null everywhere is not available', () => {
+    const result = runningBatches([
+      overviewApp(1, 'a', { batch_running: 1 }),
+      overviewApp(2, 'b', { batch_running: 0 }),
+      overviewApp(3, 'c', { batch_running: 4 }),
+      overviewApp(4, 'd', { batch_running: null }),
+    ]);
+    expect(result.available).toBe(true);
+    expect(result.rows.map((row) => [row.app.app_id, row.count])).toEqual([
+      [3, 4],
+      [1, 1],
+    ]);
+    expect(runningBatches([overviewApp(1, 'a', { batch_running: null })])).toEqual({
+      available: false,
+      rows: [],
+    });
+  });
+
+  it('merges the sources newest first, lists a deploy once and keeps only FIRING and RESOLVED alerts', () => {
+    const app = overviewApp(1, 'order-api', {
+      last_deploy: { ts: '2026-11-23T09:00:00.000Z', version: null },
+    });
+    const other = overviewApp(2, 'billing', {
+      last_deploy: { ts: '2026-11-23T08:00:00.000Z', version: null },
+    });
+    const base = {
+      title: null,
+      version: null,
+      detail: null,
+      detail_truncated: false,
+      instance_id: null,
+      actor: null,
+    };
+    const own = appEventItems(app, [
+      { ...base, event_id: 'd1', ts: '2026-11-23T09:00:00.000Z', type: 'deploy' },
+      { ...base, event_id: 's1', ts: '2026-11-23T09:30:00.000Z', type: 'stop' },
+      { ...base, event_id: 'x1', ts: '2026-11-23T09:31:00.000Z', type: 'apdex' },
+      { ...base, event_id: 'bad', ts: 'not a time', type: 'config' },
+    ]);
+    const from = Date.parse('2026-11-22T10:00:00.000Z');
+    const to = Date.parse('2026-11-23T10:00:00.000Z');
+    const deploys = rowDeployItems([app, other], from, to);
+    const alertBase = {
+      app: { id: 2, name: 'billing' },
+      rule: { id: 'r', name: 'p95 high', metric: 'p95_ms', unit: 'ms' },
+      severity: 'warn',
+    };
+    const alerts = alertEventItems([
+      { ...alertBase, event_id: 'a1', ts: '2026-11-23T09:45:00.000Z', state: 'FIRING' },
+      { ...alertBase, event_id: 'a2', ts: '2026-11-23T09:50:00.000Z', state: 'RESOLVED' },
+      { ...alertBase, event_id: 'a3', ts: '2026-11-23T09:55:00.000Z', state: 'ACKED' },
+    ] as never);
+    const merged = mergeRecentEvents(own, deploys, alerts, 8);
+    expect(merged.map((event) => event.id)).toEqual([
+      'a2',
+      'a1',
+      's1',
+      'd1',
+      `deploy:2:${String(Date.parse('2026-11-23T08:00:00.000Z'))}`,
+    ]);
+    expect(merged[0]?.kind).toBe('resolved');
+    expect(merged[0]?.alertId).toBe('a2');
+    expect(mergeRecentEvents(own, deploys, alerts, 2)).toHaveLength(2);
   });
 });

@@ -6,7 +6,10 @@
 // result, ×N for identical stacks, deadlock and virtual-thread badges, search written to `q`, the
 // transaction link, truncation and depth-cut notices, the .txt download equal to the format=text
 // result with a file name from the instance id and time only, collected strings as text (SEC-60),
-// and a 5,000-thread dump rendered collapsed (time as a reference).
+// and a 5,000-thread dump rendered collapsed (time as a reference). T-UI-041 (docs/15 §9.8,
+// ADR-0010 C-266): two readable dumps compared in the browser (state counts and changes, threads
+// that kept the same stack emphasised, new and gone threads, lock holder and waiter changes), the
+// button closed with the reason when fewer than two dumps are readable, collected strings as text.
 // Requirements (test/README.md §5): { type: 'req', description: 'F-U05' }, { type: 'req', description: 'SEC-50' }, { type: 'req', description: 'SEC-61' }
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -163,8 +166,200 @@ describe('dumps tab: access and list', () => {
       'aria-current',
       'true',
     );
-    // 'Compare two dumps' is a later version: the slot is there, it does nothing.
-    expect(screen.getByTestId('dumps-compare')).toHaveAttribute('aria-disabled', 'true');
+    // Two or more readable dumps: 'Compare two dumps' is available (T-UI-041).
+    expect(screen.getByTestId('dumps-compare')).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByTestId('dumps-compare-hint')).not.toBeInTheDocument();
+  });
+});
+
+describe('two dumps compared (T-UI-041, docs/15 §9.8)', () => {
+  const LOCK = untrusted('<0x00000000000000c3> (a java.util.concurrent.locks.ReentrantLock)');
+  const STUCK = frames(
+    'java.net.SocketInputStream.socketRead0(Native Method)',
+    'com.shop.PaymentClient.charge(PaymentClient.java:42)',
+  );
+
+  function earlierDump(id: string) {
+    return dumpResult(
+      [
+        thread({ id: 10, name: 'http-1', tx_id: '7312000000000101', frames: STUCK }),
+        thread({
+          id: 11,
+          name: 'http-2',
+          state: untrusted('BLOCKED'),
+          waiting_on: LOCK,
+          frames: frames('com.shop.Cart.add(Cart.java:7)'),
+        }),
+        thread({
+          id: 12,
+          name: 'holder',
+          locks_held: [LOCK],
+          frames: frames('com.shop.Cart.save(Cart.java:9)'),
+        }),
+        thread({ id: 13, name: 'pool-1', state: untrusted('WAITING'), frames: POOL }),
+        thread({ id: 14, name: 'gone-worker', frames: frames('com.shop.Job.run(Job.java:1)') }),
+      ],
+      { command_id: id },
+    );
+  }
+
+  function laterDump(id: string) {
+    return dumpResult(
+      [
+        thread({ id: 10, name: 'http-1', tx_id: '7312000000000101', frames: STUCK }),
+        thread({
+          id: 11,
+          name: 'http-2',
+          state: untrusted('BLOCKED'),
+          waiting_on: LOCK,
+          frames: frames('com.shop.Cart.add(Cart.java:7)'),
+        }),
+        thread({
+          id: 15,
+          name: 'http-3',
+          state: untrusted('BLOCKED'),
+          waiting_on: LOCK,
+          frames: frames('com.shop.Cart.add(Cart.java:7)'),
+        }),
+        thread({
+          id: 12,
+          name: 'holder',
+          locks_held: [LOCK],
+          frames: frames('com.shop.Cart.save(Cart.java:9)'),
+        }),
+        thread({ id: 13, name: 'pool-1', state: untrusted('WAITING'), frames: POOL }),
+      ],
+      { command_id: id },
+    );
+  }
+
+  it('compares the selected dump with the one before it: counts, same stacks, new, gone, locks', async () => {
+    const later = commandView({ finished_at: '2026-11-24T10:00:30.000Z' });
+    const earlier = commandView({
+      requested_at: '2026-11-24T09:59:50.000Z',
+      finished_at: '2026-11-24T10:00:00.000Z',
+    });
+    stub.on(`GET /api/v1/commands/${later.command_id}`, () => envelope(later));
+    stub.on(`GET /api/v1/commands/${later.command_id}/result`, () =>
+      envelope(laterDump(later.command_id)),
+    );
+    stub.on(`GET /api/v1/commands/${earlier.command_id}`, () => envelope(earlier));
+    stub.on(`GET /api/v1/commands/${earlier.command_id}/result`, () =>
+      envelope(earlierDump(earlier.command_id)),
+    );
+    open('operator', [later, earlier]);
+    await screen.findByTestId('dump-viewer', {}, FIND);
+    fireEvent.click(screen.getByTestId('dumps-compare'));
+    expect(screen.getByTestId('dumps-compare')).toHaveAttribute('aria-pressed', 'true');
+    const result = await screen.findByTestId('dump-compare-result', {}, FIND);
+    expect(result).toHaveAttribute('data-earlier', earlier.command_id);
+    expect(result).toHaveAttribute('data-later', later.command_id);
+    expect(screen.getByTestId('dump-compare-span')).toHaveTextContent('30s apart');
+
+    const blocked = screen.getByTestId('dump-compare-state-BLOCKED');
+    expect(blocked).toHaveAttribute('data-before', '1');
+    expect(blocked).toHaveAttribute('data-after', '2');
+    expect(screen.getByTestId('dump-compare-change-BLOCKED')).toHaveAttribute('data-tone', 'bad');
+    expect(screen.getByTestId('dump-compare-change-BLOCKED')).toHaveTextContent('+1');
+    expect(screen.getByTestId('dump-compare-state-RUNNABLE')).toHaveAttribute('data-change', '-1');
+    expect(screen.getByTestId('dump-compare-state-total')).toHaveAttribute('data-change', '0');
+
+    // Same stacks: the blocked thread and the two running ones (one with the same transaction)
+    // are emphasised; the idle pool thread is only counted.
+    const suspects = screen.getAllByTestId('dump-compare-suspect');
+    expect(suspects.map((s) => s.getAttribute('data-reason'))).toEqual([
+      'blocked',
+      'transaction',
+      'runnable',
+    ]);
+    expect(within(suspects[1] as HTMLElement).getByTestId('dump-compare-tx-link')).toHaveAttribute(
+      'href',
+      '/apps/3/transactions/7312000000000101',
+    );
+    expect(screen.getByTestId('dump-compare-suspect-pill')).toBeInTheDocument();
+    expect(screen.getByTestId('dump-compare-unchanged')).toHaveTextContent('1 waiting thread');
+
+    const lock = screen.getByTestId('dump-compare-lock');
+    expect(lock).toHaveAttribute('data-lock', '0x00000000000000c3');
+    expect(lock).toHaveAttribute('data-persistent', 'true');
+    expect(lock).toHaveAttribute('data-kind', 'waiters');
+    expect(lock).toHaveTextContent('1 → 2');
+
+    expect(screen.getByTestId('dump-compare-appeared')).toHaveAttribute('data-count', '1');
+    expect(screen.getByTestId('dump-compare-disappeared')).toHaveAttribute('data-count', '1');
+    fireEvent.click(within(screen.getByTestId('dump-compare-appeared')).getByRole('button'));
+    expect(screen.getByTestId('dump-compare-appeared-thread')).toHaveTextContent('http-3');
+
+    // Picking the later dump as the first side keeps the time order.
+    fireEvent.change(screen.getByTestId('dump-compare-first'), {
+      target: { value: later.command_id },
+    });
+    expect(await screen.findByTestId('dump-compare-same', {}, FIND)).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('dump-compare-second'), {
+      target: { value: earlier.command_id },
+    });
+    const swapped = await screen.findByTestId('dump-compare-result', {}, FIND);
+    expect(swapped).toHaveAttribute('data-earlier', earlier.command_id);
+
+    fireEvent.click(screen.getByTestId('dumps-compare'));
+    expect(await screen.findByTestId('dump-viewer', {}, FIND)).toBeInTheDocument();
+  });
+
+  it('keeps the button closed with the reason when fewer than two dumps are readable', async () => {
+    const mine = commandView();
+    const theirs = commandView({ requested_by: OTHER });
+    stub.on(`GET /api/v1/commands/${mine.command_id}`, () => envelope(mine));
+    stub.on(`GET /api/v1/commands/${mine.command_id}/result`, () =>
+      envelope(richDump(mine.command_id)),
+    );
+    open('operator', [mine, theirs]);
+    await screen.findByTestId('dump-viewer', {}, FIND);
+    const button = screen.getByTestId('dumps-compare');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('dumps-compare-hint')).toHaveTextContent(
+      enCommands.dumps.compareNeedTwo,
+    );
+    fireEvent.click(button);
+    expect(screen.queryByTestId('dump-compare')).not.toBeInTheDocument();
+  });
+
+  it('T-UI-005 renders XSS seeds of both dumps as text', async () => {
+    const later = commandView({ finished_at: '2026-11-24T10:00:30.000Z' });
+    const earlier = commandView({ finished_at: '2026-11-24T10:00:00.000Z' });
+    const seeded = (id: string, extra: boolean) =>
+      dumpResult(
+        [
+          ...XSS_PAYLOADS.map((payload, i) =>
+            thread({
+              id: i,
+              name: payload,
+              state: untrusted('BLOCKED'),
+              frames: [untrusted(payload)],
+              locks_held: [untrusted(`<0x${String(i)}> ${payload}`)],
+              waiting_on: untrusted(`<0x${String(i + 1)}> ${payload}`),
+            }),
+          ),
+          ...(extra ? [thread({ id: 999, name: XSS_PAYLOADS[0] ?? 'x' })] : []),
+        ],
+        { command_id: id },
+      );
+    stub.on(`GET /api/v1/commands/${later.command_id}`, () => envelope(later));
+    stub.on(`GET /api/v1/commands/${later.command_id}/result`, () =>
+      envelope(seeded(later.command_id, true)),
+    );
+    stub.on(`GET /api/v1/commands/${earlier.command_id}/result`, () =>
+      envelope(seeded(earlier.command_id, false)),
+    );
+    const { container } = open('operator', [later, earlier]);
+    await screen.findByTestId('dump-viewer', {}, FIND);
+    fireEvent.click(screen.getByTestId('dumps-compare'));
+    await screen.findByTestId('dump-compare-result', {}, FIND);
+    fireEvent.click(within(screen.getByTestId('dump-compare-appeared')).getByRole('button'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(findInjectedMarkup(container)).toEqual([]);
+    expect(xssFired()).toBe(false);
   });
 });
 

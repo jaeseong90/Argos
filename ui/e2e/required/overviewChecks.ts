@@ -150,12 +150,29 @@ export async function expectOverviewState(
   return root;
 }
 
-/** Opens `path` and waits for the shell and the ready (or `expected`) overview. */
+/**
+ * Opens `path` and waits for the shell and the ready (or `expected`) overview. The checks read the
+ * table rows, so the table is stored as the viewer's choice unless the page already has one (the
+ * seeded stack has 12 applications or fewer, which open in the tile view by default, C-264 (1));
+ * `view: 'default'` leaves the choice to the page (overviewViewToggle).
+ */
 export async function openOverview(
   page: Page,
   path: string,
   expected: 'loading' | 'error' | 'empty' | 'ready' = 'ready',
+  view: 'table' | 'default' = 'table',
 ) {
+  if (view === 'table') {
+    await page.addInitScript(() => {
+      try {
+        if (localStorage.getItem('argos.ui.overviewView') === null) {
+          localStorage.setItem('argos.ui.overviewView', 'table');
+        }
+      } catch {
+        // Storage disabled: the page falls back to its default view.
+      }
+    });
+  }
   await page.goto(path);
   if (!path.includes('kiosk=1')) {
     await expectShell(page);
@@ -759,30 +776,48 @@ export const overviewFilters: OverviewCheck = async ({ page, seed, apiAs, testIn
   await page.unroute(isAppsApi);
 };
 
-/** 2.10-1: card and table views, the choice kept across a reload (browser preference). */
+/** Most visible applications that open in the tile view without a stored choice (C-264 (1)). */
+export const TILE_VIEW_MAX_APPS = 12;
+
+/**
+ * 2.10-1: tile and table views (docs/15 §9.13): without a stored choice the view follows the number
+ * of applications of the answer (tiles up to 12), a click is the viewer's choice and survives a
+ * reload (browser preference); the tiles carry every item of the answer like the rows.
+ */
 export const overviewViewToggle: OverviewCheck = async ({ page }) => {
   const recorder = recordOverview(page);
-  const root = await openOverview(page, '/overview');
-  await expect(root).toHaveAttribute('data-view', 'table');
-  await expect(page.getByTestId('overview-table')).toBeVisible();
-  await expect(page.getByTestId('overview-view-table')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('overview-view-cards').click();
-  await expect(root).toHaveAttribute('data-view', 'cards');
-  await expect(page.getByTestId('overview-cards')).toBeVisible();
-  await expect(page.getByTestId('overview-table')).toHaveCount(0);
-  await expect(page.getByTestId('overview-view-cards')).toHaveAttribute('aria-pressed', 'true');
+  const root = await openOverview(page, '/overview', 'ready', 'default');
+  const count = recorder.last().body.data.apps.length;
+  const initial = count <= TILE_VIEW_MAX_APPS ? 'cards' : 'table';
+  const other = initial === 'cards' ? 'table' : 'cards';
+  const shown = (view: string) => (view === 'cards' ? 'overview-cards' : 'overview-table');
+  await expect(root).toHaveAttribute('data-view', initial);
+  await expect(root).toHaveAttribute('data-view-source', 'default');
+  await expect(page.getByTestId(shown(initial))).toBeVisible();
+  await expect(page.getByTestId(`overview-view-${initial}`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expectRowsEqualAnswer(page, recorder);
+  await page.getByTestId(`overview-view-${other}`).click();
+  await expect(root).toHaveAttribute('data-view', other);
+  await expect(root).toHaveAttribute('data-view-source', 'stored');
+  await expect(page.getByTestId(shown(other))).toBeVisible();
+  await expect(page.getByTestId(shown(initial))).toHaveCount(0);
+  await expect(page.getByTestId(`overview-view-${other}`)).toHaveAttribute('aria-pressed', 'true');
   await expectRowsEqualAnswer(page, recorder);
   await page.reload();
   await expectOverviewState(page);
-  await expect(root).toHaveAttribute('data-view', 'cards');
-  await expect(page.getByTestId('overview-cards')).toBeVisible();
+  await expect(root).toHaveAttribute('data-view', other);
+  await expect(page.getByTestId(shown(other))).toBeVisible();
   await expectRowsEqualAnswer(page, recorder);
-  await page.getByTestId('overview-view-table').click();
-  await expect(root).toHaveAttribute('data-view', 'table');
+  await page.getByTestId(`overview-view-${initial}`).click();
+  await expect(root).toHaveAttribute('data-view', initial);
   await page.reload();
   await expectOverviewState(page);
-  await expect(root).toHaveAttribute('data-view', 'table');
-  await expect(page.getByTestId('overview-table')).toBeVisible();
+  await expect(root).toHaveAttribute('data-view', initial);
+  await expect(root).toHaveAttribute('data-view-source', 'stored');
+  await expect(page.getByTestId(shown(initial))).toBeVisible();
 };
 
 /** 2.10-1 (F-U21): ?kiosk=1 is the status board: no top bar or menu, the badge and the rows. */

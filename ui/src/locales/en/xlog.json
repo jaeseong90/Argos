@@ -173,7 +173,8 @@
       "count": "Count",
       "unavailable": "The points carry no error class. Check the list.",
       "none": "No errors in the selection."
-    }
+    },
+    "openExplorer": "Open in explorer"
   },
   "list": {
     "title": "Selected transactions",

@@ -173,7 +173,8 @@
   "dumps": {
     "take": "Take thread dump",
     "compare": "Compare two dumps",
-    "compareLater": "Comparing two dumps comes in a later version.",
+    "compareNeedTwo": "Two readable dumps of this instance are needed to compare.",
+    "compareClose": "Close comparison",
     "recent_one": "Last {{count, number}} dump",
     "recent_other": "Last {{count, number}} dumps",
     "listEmpty": "No thread dump of this instance yet.",
@@ -255,5 +256,47 @@
       "other": "The thread no longer runs transaction {{txId}}: it has moved on to another one.",
       "unknown": "The agent did not report which transaction the thread runs; it may have finished {{txId}}."
     }
+  },
+  "diff": {
+    "title": "Compare two dumps",
+    "first": "Dump",
+    "second": "Compared with",
+    "needTwo": "Two readable thread dumps of this instance are needed. Take another dump to compare.",
+    "same": "Pick two different dumps.",
+    "span": "From {{from}} to {{to}}",
+    "gap": "({{seconds}}s apart)",
+    "truncated": "One of the dumps was cut (size or stack depth limit): the comparison covers only the threads and frames it holds.",
+    "byState": "Threads by state",
+    "state": "State",
+    "before": "Earlier",
+    "after": "Later",
+    "change": "Change",
+    "total": "Total",
+    "deadlocks": "Deadlock cycles: {{before, number}} earlier, {{after, number}} later",
+    "suspectPill": "Possibly stuck",
+    "suspects_one": "{{count, number}} thread kept the same stack",
+    "suspects_other": "{{count, number}} threads kept the same stack",
+    "suspectsNote": "Blocked or running threads, and threads that serve the same transaction in both dumps, with exactly the same frames: check what they wait for.",
+    "reason": {
+      "blocked": "Blocked in both",
+      "runnable": "Running the same code",
+      "transaction": "Same transaction"
+    },
+    "unchanged_one": "{{count, number}} waiting thread also kept its stack (usually an idle pool thread).",
+    "unchanged_other": "{{count, number}} waiting threads also kept their stacks (usually idle pool threads).",
+    "locks_one": "{{count, number}} lock waited for",
+    "locks_other": "{{count, number}} locks waited for",
+    "holderBefore": "Holder, earlier",
+    "holderAfter": "Holder, later",
+    "waiters": "Waiters",
+    "lasting": "Same holder, still waited for",
+    "moved_one": "{{count, number}} thread changed state or stack",
+    "moved_other": "{{count, number}} threads changed state or stack",
+    "appeared_one": "{{count, number}} new thread",
+    "appeared_other": "{{count, number}} new threads",
+    "disappeared_one": "{{count, number}} thread gone",
+    "disappeared_other": "{{count, number}} threads gone",
+    "more_one": "and {{count, number}} more",
+    "more_other": "and {{count, number}} more"
   }
 }

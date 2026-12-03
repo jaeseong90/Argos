@@ -676,10 +676,12 @@ export async function expectServiceDetail(
     .poll(() => markerTotal(trend), { message: 'trend markers = GET /events of the range' })
     .toBe(events.length);
   await expectBreakdown(page, 'stats-by-version', detail.by_version, ['count', 'p95_ms']);
-  await expectBreakdown(page, 'stats-by-instance', detail.by_instance, ['count']);
   if (detail.raw_window !== null) {
     await expect(root.getByTestId('stats-raw-window')).toBeVisible();
   }
+  // The hub (docs/15 §9.13) shows the instance distribution in its own tab.
+  await root.getByTestId('stats-cross-tab-instances').click();
+  await expectBreakdown(page, 'stats-by-instance', detail.by_instance, ['count']);
   const cross = [
     ['sql', 'stats-top-sql', detail.top_sql, 'sql'],
     ['external', 'stats-top-external', detail.top_external, 'external'],

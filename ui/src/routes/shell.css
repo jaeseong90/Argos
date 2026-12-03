@@ -70,6 +70,33 @@
   white-space: nowrap;
 }
 
+/* Application and environment: one joined control (docs/15 §3.2, ADR-0010 C-263). */
+.topbar__context {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+}
+
+.topbar__context .app-select__select,
+.topbar__context .app-select__select .ant-select-selector {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.topbar__context .env-select {
+  margin-left: -1px;
+}
+
+.topbar__context .env-select__select,
+.topbar__context .env-select__select .ant-select-selector {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.topbar__context .env-select__select {
+  min-width: 110px;
+}
+
 /* The selectors keep their own minimum width (controls.css): shrinking their wrapper below it
    would let the select overlap the next control. The search box gives way first. */
 .topbar .app-select,
@@ -293,6 +320,75 @@
   text-overflow: ellipsis;
 }
 
+/* The administration heading folds its group. */
+.side-menu__fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.side-menu__fold:hover {
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__fold:focus-visible {
+  outline: 2px solid var(--color-ink-accent);
+  outline-offset: 2px;
+}
+
+/* A small chevron: down when open, right when folded. */
+.side-menu__fold-mark {
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.side-menu__fold-mark[data-folded='true'] {
+  transform: rotate(-45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-menu__fold-mark {
+    transition: none;
+  }
+}
+
+/* Application screens on a global route: in place, not links, until an application is chosen. */
+.side-menu__hint {
+  margin: 0 var(--space-2) var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--color-ink-border);
+  border-radius: var(--radius);
+  color: var(--color-ink-muted);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+}
+
+.side-menu__link--unavailable,
+.side-menu__link--unavailable:hover {
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: default;
+}
+
+.side-menu__link--unavailable .side-menu__icon,
+.side-menu__link--unavailable:hover .side-menu__icon {
+  color: var(--color-ink-muted);
+  opacity: 0.7;
+}
+
 /* The collapse toggle: the menu's last row, pinned to the bottom of the window. */
 .side-menu__toggle {
   position: sticky;
@@ -341,6 +437,7 @@
 }
 
 .side-menu[data-collapsed='true'] .side-menu__heading,
+.side-menu[data-collapsed='true'] .side-menu__hint,
 .side-menu[data-collapsed='true'] .side-menu__label {
   position: absolute;
   width: 1px;

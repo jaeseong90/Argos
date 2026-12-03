@@ -28,12 +28,15 @@ import {
   resetShellState,
   signedIn,
 } from '../../../test/renderApp';
+import { untrusted } from '../../api/untrusted';
 import { findInjectedMarkup, xssFired } from '../../components/testing/xssPayloads';
 import enDashboard from '../../locales/en/dashboard.json';
 import koDashboard from '../../locales/ko/dashboard.json';
 import { DashboardQ, parseUrl, XLogQ } from '../../state/urlState';
+import { scenario } from '../active/testing/fixtures';
 
 import { PANEL_IDS } from './charts/panels';
+import { xlogSelectionUrl } from './panels/XLogPanel';
 import {
   dashboardBody,
   dashboardMeta,
@@ -505,6 +508,238 @@ describe('dashboard: live (docs/14 §5.2 counter, docs/15 §10)', () => {
     const page = await ready();
     expect(page).toHaveAttribute('data-live', 'false');
     expect(sockets.sockets).toHaveLength(0);
+  });
+});
+
+describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-264 (2))', () => {
+  const INSTANCES = 'GET /api/v1/apps/1/instances';
+  const EVENTS = 'GET /api/v1/apps/1/events';
+  const XLOG = 'GET /api/v1/apps/1/xlog';
+  const ACTIVE = 'GET /api/v1/apps/1/active';
+
+  function instance(id: number, state: string, version: string | null) {
+    return { instance_id: id, name: `web-${String(id)}`, state, version, archived_at: null };
+  }
+
+  it('T-UI-007 the header names the application and states its status with the reason, instances up, version and last deploy', async () => {
+    const deployTs = new Date(Math.floor(Date.now() / MIN) * MIN - 2 * 60 * MIN).toISOString();
+    answerDashboard();
+    stub.on(INSTANCES, () =>
+      envelope([
+        instance(12, 'UP', '1.4.2'),
+        instance(13, 'DOWN', '1.4.2'),
+        instance(14, 'UP', '1.5.0-rc1'),
+        { ...instance(15, 'UP', '0.9'), archived_at: '2026-11-01T00:00:00.000Z' },
+      ]),
+    );
+    stub.on(EVENTS, () =>
+      envelope([
+        {
+          event_id: 'ev-cfg',
+          ts: new Date(Date.now() - 30 * MIN).toISOString(),
+          type: 'config',
+          title: null,
+          version: null,
+          detail: null,
+          detail_truncated: false,
+          instance_id: null,
+          actor: null,
+        },
+        {
+          event_id: 'ev-dep',
+          ts: deployTs,
+          type: 'deploy',
+          title: null,
+          version: '1.4.2',
+          detail: null,
+          detail_truncated: false,
+          instance_id: null,
+          actor: null,
+        },
+      ]),
+    );
+    await openDashboard(RANGE_QUERY);
+    await ready();
+    const header = screen.getByTestId('dashboard-header');
+    const title = within(header).getByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('order-api');
+    expect(title).toHaveTextContent('Dashboard');
+    // Fixture instances: web-01 UP, web-02 DOWN → the worst is DOWN, 1 of 2 up.
+    const status = within(header).getByTestId('dashboard-header-status');
+    expect(status).toHaveAttribute('data-value', 'DOWN');
+    expect(status).toHaveTextContent('Down');
+    expect(status).toHaveTextContent('1 instance not up');
+    expect(within(header).getByTestId('dashboard-header-instances')).toHaveTextContent(
+      'Instances 1/2 up',
+    );
+    // The running version most instances report, the other running one counted, archived ignored.
+    await waitFor(() => {
+      expect(within(header).getByTestId('dashboard-header-version')).toHaveTextContent(
+        '1.4.2 (+1 other version)',
+      );
+    }, FIND);
+    await waitFor(() => {
+      expect(within(header).getByTestId('dashboard-header-deploy')).toHaveAttribute(
+        'data-value',
+        deployTs,
+      );
+    }, FIND);
+    expect(within(header).getByTestId('dashboard-header-deploy')).toHaveTextContent('Deployed');
+    // The last deploy is asked over the last 30 days through the events API.
+    const call = stub.calls(EVENTS).at(-1);
+    const from = Date.parse(call?.query.get('from') ?? '');
+    const to = Date.parse(call?.query.get('to') ?? '');
+    expect(to - from).toBe(30 * 24 * 60 * MIN);
+    // The page's controls stay in the header.
+    expect(within(header).getByTestId('dashboard-tile-ref')).toBeInTheDocument();
+    expect(within(header).getByTestId('dashboard-baseline')).toBeInTheDocument();
+  });
+
+  it('T-UI-007 the six key metrics are the cells of one card; the baseline draws dashed behind the transaction metrics', async () => {
+    answerDashboard();
+    await openDashboard(`${RANGE_QUERY}&baseline=7d`);
+    await ready();
+    const card = document.querySelector('.dashboard-kpis');
+    expect(card).not.toBeNull();
+    const cells = [...(card?.querySelectorAll(':scope > [data-testid^="dashboard-tile-"]') ?? [])];
+    expect(cells.map((cell) => cell.getAttribute('data-testid'))).toEqual([
+      'dashboard-tile-tps',
+      'dashboard-tile-avg',
+      'dashboard-tile-p95',
+      'dashboard-tile-p99',
+      'dashboard-tile-error-rate',
+      'dashboard-tile-active',
+    ]);
+    for (const id of ['tps', 'avg', 'p95', 'p99', 'error-rate']) {
+      expect(
+        within(screen.getByTestId(`dashboard-tile-${id}`)).getByTestId('dashboard-kpi-baseline'),
+      ).toBeInTheDocument();
+    }
+    // The active count has no baseline series (docs/14 §4.4).
+    expect(
+      within(screen.getByTestId('dashboard-tile-active')).queryByTestId('dashboard-kpi-baseline'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('T-UI-002 past range: the XLog panel shows the last five minutes of the range, the active panel subscribes nothing', async () => {
+    answerDashboard();
+    stub.on(XLOG, () =>
+      envelope(
+        {
+          tx_id: ['733415239876543210', '733415239876543211'],
+          ts: [Date.parse(TO_ISO) - 120_000, Date.parse(TO_ISO) - 30_000],
+          elapsed_ms: [120, 2400],
+          status: [0, 1],
+          instance_id: [12, 13],
+          service_id: ['17', '17'],
+          kind: [1, 1],
+          dictionary: { service: { '17': 'GET /orders' }, instance: { '12': 'web-01' } },
+        },
+        { from: FROM_ISO, to: TO_ISO, shown: 2, total: 2, slow_threshold_ms: 1000 },
+      ),
+    );
+    await openDashboard(RANGE_QUERY);
+    await ready();
+    const panel = await screen.findByTestId('dashboard-xlog-panel', {}, FIND);
+    await waitFor(() => {
+      expect(panel).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    expect(panel).toHaveAttribute('data-live', 'false');
+    expect(panel).toHaveAttribute('data-point-count', '2');
+    const [request] = stub.calls(XLOG);
+    expect(request?.query.get('to')).toBe(TO_ISO);
+    expect(request?.query.get('from')).toBe(new Date(Date.parse(TO_ISO) - 5 * MIN).toISOString());
+    // The header link opens the XLog of that window, live off.
+    const open = within(panel).getByTestId('dashboard-xlog-open').getAttribute('href') ?? '';
+    const state = parseUrl(XLogQ, open.slice(open.indexOf('?'))).state;
+    expect(open.startsWith('/apps/1/xlog?')).toBe(true);
+    expect(state.time).toEqual({
+      kind: 'absolute',
+      from: Date.parse(TO_ISO) - 5 * MIN,
+      to: Date.parse(TO_ISO),
+    });
+    expect(state.live).toBe(false);
+    // Running requests exist only now: the active panel says so and asks nothing.
+    expect(screen.getByTestId('dashboard-active-panel')).toHaveAttribute('data-state', 'past');
+    expect(stub.calls(ACTIVE)).toHaveLength(0);
+    expect(sockets.sockets).toHaveLength(0);
+  });
+
+  it('live: both panels subscribe on the shared socket; the active panel draws the bars and the 4 longest requests of the kind', async () => {
+    answerDashboard({}, Math.floor(Date.now() / MIN) * MIN - 10 * MIN);
+    stub.on(ACTIVE, () => envelope(scenario(), { generated_at: new Date().toISOString() }));
+    await openDashboard('live=1');
+    await ready();
+    const socket = sockets.last();
+    act(() => {
+      socket.serverOpen();
+    });
+    await waitFor(() => {
+      const topics = socket.framesOf('subscribe').map((frame) => frame.topic);
+      expect(topics).toContain('xlog');
+      expect(topics).toContain('active');
+    }, FIND);
+    const subscriptions = socket.framesOf('subscribe');
+    expect(subscriptions.find((frame) => frame.topic === 'active')?.params).toEqual({
+      app: 1,
+      kind: 'ALL',
+    });
+    expect(subscriptions.find((frame) => frame.topic === 'xlog')?.params).toMatchObject({
+      app: 1,
+      kind: 'HTTP',
+    });
+    const panel = screen.getByTestId('dashboard-active-panel');
+    await waitFor(() => {
+      expect(panel).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    expect(panel).toHaveAttribute('data-live', 'true');
+    expect(within(panel).getByTestId('dashboard-active-total')).toHaveTextContent('6');
+    expect(within(panel).getByTestId('dashboard-active-bar-1')).toHaveAttribute(
+      'data-buckets',
+      '1,1,1,1',
+    );
+    expect(within(panel).getByTestId('dashboard-active-bar-1').getAttribute('href')).toMatch(
+      /^\/apps\/1\/active\?.*f\.instance=1/,
+    );
+    // HTTP kind (the dashboard's): the BATCH request is not listed; longest first.
+    const rows = within(panel).getAllByTestId('dashboard-active-row');
+    expect(rows.map((row) => row.getAttribute('data-elapsed'))).toEqual([
+      '12500',
+      '9000',
+      '5000',
+      '2000',
+    ]);
+    expect(rows[0]).toHaveTextContent('/api/orders');
+    expect(rows[0]).toHaveTextContent('Running SQL');
+    expect(rows[0]).toHaveAttribute('data-state', 'SQL');
+  });
+});
+
+describe('dashboard: XLog panel links (docs/15 §9.13)', () => {
+  it('T-UI-002 a drag opens the XLog of the window with the selection, live off, kind, env and filters kept', () => {
+    const url = xlogSelectionUrl(
+      1,
+      { from: FROM + 0.4, to: FROM + 5 * MIN + 0.6 },
+      { msMin: 100, msMax: 2000, tsFrom: FROM + MIN, tsTo: FROM + 2 * MIN },
+      {
+        kind: 'BATCH',
+        env: 'prod',
+        filters: [{ field: 'instance', op: 'eq', value: untrusted('12') }],
+      },
+    );
+    expect(url.startsWith('/apps/1/xlog?')).toBe(true);
+    const { state } = parseUrl(XLogQ, url.slice(url.indexOf('?')));
+    expect(state.time).toEqual({ kind: 'absolute', from: FROM, to: FROM + 5 * MIN + 1 });
+    expect(state.live).toBe(false);
+    expect(state.sel).toEqual({
+      msMin: 100,
+      msMax: 2000,
+      tsFrom: FROM + MIN,
+      tsTo: FROM + 2 * MIN,
+    });
+    expect(state.kind).toBe('BATCH');
+    expect(state.env).toBe('prod');
+    expect(state.filters).toEqual([{ field: 'instance', op: 'eq', value: '12' }]);
   });
 });
 

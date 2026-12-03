@@ -6,6 +6,8 @@
 // switch (total time, count, average, p95, errors), Top N, value include/exclude (SQL key, JDBC
 // target key: one target goes to the server as `db_id`), column filters within the received rows,
 // the server CSV and the XLog with `f.sql`. The statement is collected text: SafeText only.
+// Above the Top N, the "running now" card (docs/15 §9.13, ADR-0010 C-265 (4)): the statements the
+// application's requests are running right now, from the active snapshot (RunningSqlCard).
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -23,6 +25,7 @@ import { applyClientFilters, singleEqValue, xlogFilters } from '../common/model'
 import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
+import { RunningSqlCard } from './RunningSqlCard';
 import { SQL_ACCESSORS, sqlColumns, sqlRowKeys } from './sqlColumns';
 
 const EMPTY_ROWS: readonly SqlStats[] = [];
@@ -131,6 +134,7 @@ export function SqlPage() {
           </SafeLink>
         )
       }
+      lead={appId === null ? undefined : <RunningSqlCard appId={appId} carried={carried} />}
       query={query}
       filtered={filtered}
       serverApplied={serverApplied}

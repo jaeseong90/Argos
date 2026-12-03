@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Transaction detail /apps/:appId/transactions/:txId (docs/15 §8, §9.4, 05 §2.2): the profile
-// status, the summary of every docs/05 §2.2 item, the position among the same service's requests
-// with the comparison to a normal request, and the tabs timeline, tree, sql, ext, error, stack and
-// headers with a side panel for the selected step; the actions go back to the list, to the previous
-// and next transaction of that list, to the caller, the trace and the logs, export the server's JSON
-// and copy the canonical link. States: loading skeleton, not found with the ADR-0007 C-50 guidance
+// Transaction detail /apps/:appId/transactions/:txId (docs/15 §8, §9.4, §9.13, 05 §2.2, ADR-0010
+// C-265 (3)): the list navigation (back to the XLog list or the explorer, previous / next in its
+// order), the profile status, the header card (status, service, trace / logs / copy link / more,
+// the facts row, the time composition and the position among the same service's requests with the
+// comparison to a normal request), the tabs timeline (critical path highlight, N+1 badges), tree,
+// sql, ext, error, stack and headers beside the side panel of the selected step or folded run, and
+// the request details card with the rest of the docs/05 §2.2 items and "Go to caller". States:
+// loading skeleton in the shape of the page, not found with the ADR-0007 C-50 guidance
 // (open it from the list or with a time hint, plus the XLog of that time), any other error through
 // ErrorState (403, 504, ...). A transaction of another application moves to that application's route
 // (C-166). Data only through the generated client (data/); collected strings through SafeText,
@@ -17,7 +19,6 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { useAppPackages } from '../../api/apps';
 import { EmptyState, type StateAction } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
-import { LoadingState } from '../../components/LoadingState';
 import { SafeText } from '../../components/SafeText';
 import { useAppId } from '../../routes/navigation';
 import {
@@ -40,16 +41,32 @@ import {
   useTransactionBaseline,
   type TransactionState,
 } from './data/useTransaction';
-import { DetailActions } from './DetailActions';
+import { DetailNav, HeaderActions } from './DetailActions';
+import { DetailSkeleton } from './DetailSkeleton';
 import { DetailTabs, type DetailTab } from './DetailTabs';
+import { HeaderCard } from './HeaderCard';
 import { errorSteps, extRows, sqlRows } from './model/calls';
-import { detailLinks, linkContext, transactionPath, xlogHref, xlogWindowHref } from './model/links';
+import { criticalPath, sqlExecutions } from './model/criticalPath';
+import {
+  callerHref,
+  detailLinks,
+  linkContext,
+  transactionPath,
+  xlogHref,
+  xlogWindowHref,
+} from './model/links';
 import { nodeSelfTime } from './model/selfTime';
 import { stackCaptures } from './model/stacks';
-import { allStepNodes, profileTree, setExpanded, type TreeNode } from './model/tree';
+import {
+  allStepNodes,
+  profileTree,
+  setExpanded,
+  type GroupNode,
+  type TreeNode,
+} from './model/tree';
 import { PercentilePosition } from './PercentilePosition';
 import { ProfileStatusBanner } from './ProfileStatusBanner';
-import { StepPanel } from './StepPanel';
+import { GroupPanel, PanelPlaceholder, StepPanel } from './StepPanel';
 import { SummaryBar } from './SummaryBar';
 import { ErrorTab } from './tabs/ErrorTab';
 import { ExtTab } from './tabs/ExtTab';
@@ -106,14 +123,23 @@ interface DetailViewProps {
   readonly refetch: () => void;
 }
 
+/** What the side panel shows: a step (by seq) or a folded run (by key). */
+type Selection =
+  | { readonly kind: 'step'; readonly seq: number }
+  | { readonly kind: 'group'; readonly key: string }
+  | null;
+
 /** A loaded transaction (keyed by tx id: selection and expansion start fresh per transaction). */
 function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewProps) {
   const { t } = useTranslation(['common', 'tx']);
   const navigate = useNavigate();
   const location = useLocation();
   const [roots] = useState<TreeNode[]>(() => profileTree(detail.profile.steps));
+  const [critical] = useState(() => criticalPath(detail.profile.steps, detail.elapsed_ms));
+  const [executions] = useState(() => sqlExecutions(detail.profile.steps));
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [showCritical, setShowCritical] = useState(true);
   const baseline = useTransactionBaseline(detail.tx_id, detail.ts);
   const adjacent = useAdjacent(back, detail.tx_id);
   const links = detailLinks(detail, linkContext(detail, url, back, location.search));
@@ -125,13 +151,18 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
   const onToggle = (node: TreeNode, expanded: boolean): void => {
     setToggled((current) => setExpanded(current, node, expanded));
   };
+  const selectStep = (seq: number | null): void => {
+    setSelection(seq === null ? null : { kind: 'step', seq });
+  };
   const tab = url.tab;
   const steps = detail.profile.steps;
+  const selectedSeq = selection?.kind === 'step' ? selection.seq : null;
   const selected = selectedSeq === null ? undefined : steps.find((s) => s.seq === selectedSeq);
   const selectedNode =
     selected === undefined
       ? undefined
       : allStepNodes(roots).find((n) => n.step.seq === selected.seq);
+  const selectedGroup = selection?.kind === 'group' ? findGroup(roots, selection.key) : undefined;
   const compareTs =
     baseline.state.status === 'success' &&
     baseline.state.baseline.sample_normal_tx_id === url.compare
@@ -142,22 +173,29 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
   const stackCount = stackCaptures(steps).length;
   const errorCount = errorSteps(steps).length;
   const marked = new Set<DetailTab>(detail.error ? ['error'] : []);
+  const profiled = hasSteps(detail.profile);
 
   let content;
   switch (tab) {
     case 'timeline':
-      content = hasSteps(detail.profile) ? (
+      content = profiled ? (
         <TimelineView
           detail={detail}
           roots={roots}
           toggled={toggled}
           onToggle={onToggle}
           selectedSeq={selectedSeq}
+          selectedGroupKey={selection?.kind === 'group' ? selection.key : null}
           onSelect={(step) => {
-            setSelectedSeq(step === null ? null : step.seq);
+            selectStep(step === null ? null : step.seq);
           }}
+          onSelectGroup={(group) => {
+            setSelection({ kind: 'group', key: group.key });
+          }}
+          critical={showCritical ? critical : null}
+          sqlExecutions={executions}
           label={t('tx:timeline.label')}
-          labelWidth={selected === undefined ? 360 : 280}
+          labelWidth={300}
         />
       ) : (
         <EmptyState
@@ -169,7 +207,7 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
       );
       break;
     case 'tree':
-      content = hasSteps(detail.profile) ? (
+      content = profiled ? (
         <TreeTab
           detail={detail}
           roots={roots}
@@ -177,7 +215,7 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
           onToggle={onToggle}
           selectedSeq={selectedSeq}
           onSelect={(step) => {
-            setSelectedSeq(step.seq);
+            selectStep(step.seq);
           }}
         />
       ) : (
@@ -191,12 +229,12 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
       break;
     case 'sql':
       content = (
-        <SqlTab detail={detail} links={links} onNavigate={onNavigate} onSelect={setSelectedSeq} />
+        <SqlTab detail={detail} links={links} onNavigate={onNavigate} onSelect={selectStep} />
       );
       break;
     case 'ext':
       content = (
-        <ExtTab detail={detail} links={links} onNavigate={onNavigate} onSelect={setSelectedSeq} />
+        <ExtTab detail={detail} links={links} onNavigate={onNavigate} onSelect={selectStep} />
       );
       break;
     case 'error':
@@ -211,27 +249,54 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
       content = <HeadersTab detail={detail} />;
       break;
   }
+  // The timeline and the call tree always keep the panel column (a hint until a row is chosen);
+  // the SQL and external tabs show it once a row is chosen.
+  const alwaysPanel = profiled && (tab === 'timeline' || tab === 'tree');
   const panelTabs: readonly DetailTab[] = ['timeline', 'tree', 'sql', 'ext'];
-  const showPanel = selected !== undefined && panelTabs.includes(tab);
+  let panel = null;
+  if (panelTabs.includes(tab)) {
+    if (selected !== undefined) {
+      panel = (
+        <StepPanel
+          detail={detail}
+          step={selected}
+          selfMs={
+            selectedNode !== undefined && selectedNode.children.length > 0
+              ? nodeSelfTime(selectedNode)
+              : null
+          }
+          links={links}
+          sqlExecutions={executions}
+          onNavigate={onNavigate}
+          onClose={() => {
+            setSelection(null);
+          }}
+        />
+      );
+    } else if (selectedGroup !== undefined && alwaysPanel) {
+      panel = (
+        <GroupPanel
+          detail={detail}
+          group={selectedGroup}
+          links={links}
+          sqlExecutions={executions}
+          onNavigate={onNavigate}
+          onClose={() => {
+            setSelection(null);
+          }}
+        />
+      );
+    } else if (alwaysPanel) {
+      panel = <PanelPlaceholder />;
+    }
+  }
 
   return (
     <>
-      <header className="tx-page__header">
-        <h1 className="tx-page__title">
-          <span>{t('tx:page.title')}</span>
-          <SafeText value={detail.service} data-testid="transaction-service" />
-        </h1>
-        <p className="tx-page__id">
-          <span>{t('tx:page.id')}</span>{' '}
-          <SafeText value={detail.tx_id} mono data-testid="transaction-id" />
-        </p>
-      </header>
-      <DetailActions
+      <DetailNav
         detail={detail}
-        tab={tab}
         back={back}
         adjacent={adjacent}
-        links={links}
         onNavigate={onNavigate}
         onAdjacent={(neighbour) => {
           const appId = back?.xlog?.appId ?? detail.app.app_id;
@@ -239,20 +304,22 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
         }}
       />
       <ProfileStatusBanner detail={detail} onRefresh={refetch} refreshing={fetching} />
-      <SummaryBar
+      <HeaderCard
         detail={detail}
-        onShowHeaders={() => {
-          set({ tab: 'headers' }, { replace: true });
-        }}
-      />
-      <PercentilePosition
-        detail={detail}
-        state={baseline.state}
-        onRetry={baseline.refetch}
-        comparing={url.compare !== undefined}
-        onCompare={(id) => {
-          set({ compare: id });
-        }}
+        instanceHref={links.instance}
+        onNavigate={onNavigate}
+        actions={<HeaderActions detail={detail} tab={tab} links={links} onNavigate={onNavigate} />}
+        position={
+          <PercentilePosition
+            detail={detail}
+            state={baseline.state}
+            onRetry={baseline.refetch}
+            comparing={url.compare !== undefined}
+            onCompare={(id) => {
+              set({ compare: id });
+            }}
+          />
+        }
       />
       {url.compare === undefined ? null : (
         <CompareView
@@ -266,42 +333,64 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
           }}
         />
       )}
-      <DetailTabs
-        active={tab}
-        onChange={(next) => {
-          set({ tab: next }, { replace: true });
+      <div className={`tx-workspace${panel === null ? '' : ' tx-workspace--panel'}`}>
+        <DetailTabs
+          active={tab}
+          onChange={(next) => {
+            set({ tab: next }, { replace: true });
+          }}
+          counts={{
+            sql: sqlCount,
+            ext: extCount,
+            stack: stackCount,
+            error: errorCount,
+            headers: Object.keys(detail.headers).length,
+          }}
+          marked={marked}
+          tools={
+            tab === 'timeline' && profiled ? (
+              <label className="tx-toggle" title={t('tx:timeline.criticalHint')}>
+                <input
+                  type="checkbox"
+                  checked={showCritical}
+                  onChange={(event) => {
+                    setShowCritical(event.target.checked);
+                  }}
+                  data-testid="transaction-critical-toggle"
+                />
+                <span>{t('tx:timeline.critical')}</span>
+              </label>
+            ) : null
+          }
+        >
+          {content}
+        </DetailTabs>
+        {panel}
+      </div>
+      <SummaryBar
+        detail={detail}
+        callerHref={callerHref(detail.caller, links.context)}
+        onNavigate={onNavigate}
+        onShowHeaders={() => {
+          set({ tab: 'headers' }, { replace: true });
         }}
-        counts={{
-          sql: sqlCount,
-          ext: extCount,
-          stack: stackCount,
-          error: errorCount,
-          headers: Object.keys(detail.headers).length,
-        }}
-        marked={marked}
-      >
-        <div className={`tx-body${showPanel ? ' tx-body--panel' : ''}`}>
-          <div className="tx-body__main">{content}</div>
-          {showPanel ? (
-            <StepPanel
-              detail={detail}
-              step={selected}
-              selfMs={
-                selectedNode !== undefined && selectedNode.children.length > 0
-                  ? nodeSelfTime(selectedNode)
-                  : null
-              }
-              links={links}
-              onNavigate={onNavigate}
-              onClose={() => {
-                setSelectedSeq(null);
-              }}
-            />
-          ) : null}
-        </div>
-      </DetailTabs>
+      />
     </>
   );
+}
+
+/** The folded run with `key` anywhere in the tree. */
+function findGroup(roots: readonly TreeNode[], key: string): GroupNode | undefined {
+  for (const node of roots) {
+    if (node.kind === 'group' && node.key === key) {
+      return node;
+    }
+    const found = findGroup(node.children, key);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 export function TransactionPage() {
@@ -322,7 +411,7 @@ export function TransactionPage() {
   let body;
   switch (state.status) {
     case 'pending':
-      body = <LoadingState variant="block" data-testid="loading-state" />;
+      body = <DetailSkeleton />;
       break;
     case 'invalid':
     case 'not_found': {

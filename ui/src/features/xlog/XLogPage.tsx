@@ -39,6 +39,7 @@ import { useUrlState } from '../../state/useUrlState';
 import type { SamplingInfo } from '../../xlog/sampling';
 import { DEFAULT_CAPACITY, XLogBuffer } from '../../xlog/XLogBuffer';
 import { XLogCanvas, type XLogCanvasHandle, type XLogSelection } from '../../xlog/XLogCanvas';
+import type { ExploreLinkState } from '../explore/model/links';
 
 import { SelectionAnnouncer } from './a11y/SelectionAnnouncer';
 import { mergeErrorClassNames, xlogFilterValueLabel, type ErrorClassNames } from './chipLabels';
@@ -241,6 +242,18 @@ export function XLogPage() {
     [state.sel],
   );
   const back = `${location.pathname}${location.search}`;
+  // The transaction explorer with the same question (docs/15 §9.13, ADR-0010 C-265 (2)).
+  const exploreLink = useMemo<ExploreLinkState>(
+    () => ({
+      time: state.time,
+      kind: state.kind,
+      env: state.env,
+      filters: state.filters,
+      sort: state.sort,
+      sel: state.sel,
+    }),
+    [state.time, state.kind, state.env, state.filters, state.sort, state.sel],
+  );
   // The list previews a new selection from these points while its server search runs (C-204):
   // only when they are the points of the current range, kind and filters, all applied by the
   // points API.
@@ -562,6 +575,10 @@ export function XLogPage() {
             }}
             onClear={() => {
               dispatch({ type: 'clearSelection' });
+            }}
+            explore={exploreLink}
+            onNavigate={(path) => {
+              void navigate(path);
             }}
             onComputed={onComputed}
             announce={false}

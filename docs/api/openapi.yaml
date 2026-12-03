@@ -1757,7 +1757,7 @@ paths:
       - memory:alerts
   /api/v1/apps/{appId}/errors/groups:
     get:
-      description: 'Per error group of [from, to) from error_stat_1m (raw rows for the tail and edges): count, first and last occurrence in the range, top 5 services and versions, with the class, masked message pattern (at most 1 KB) and top frame of error_groups. is_new: first seen ever inside the range; new_only=true lists only those. sort: count (default), first_seen or last_seen. limit at most 500 (default 100). compare_prev=true adds delta against the previous range of the same length: count relative (null when the group had no occurrence there), p95_ms and error_rate always null. Also as CSV (format=csv, tz). meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.'
+      description: 'Per error group of [from, to) from error_stat_1m (raw rows for the tail and edges): count, first and last occurrence in the range, top 5 services and versions, with the class, masked message pattern (at most 1 KB) and top frame of error_groups. is_new: first seen ever inside the range; new_only=true lists only those. sort: count (default), first_seen or last_seen. limit at most 500 (default 100). compare_prev=true adds delta against the previous range of the same length: count relative (null when the group had no occurrence there), p95_ms and error_rate always null. Every row carries its issue status (status, regressed, issue; ADR-0010 C-266): a resolved group that occurred again after the change (in resolved_in_version or a later version when one is set, else by time) is regressed and open. status filters by comma-separated open (regressed included), regressed, resolved (not regressed), ignored or all; absent: everything except ignored. Also as CSV (format=csv, tz). meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.'
       operationId: error_groups_list
       parameters:
       - in: path
@@ -1787,6 +1787,12 @@ paths:
         schema:
           default: false
           type: boolean
+      - description: 'Issue status filter: comma-separated open, regressed, resolved, ignored or all; absent: everything except ignored'
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
       - description: field:asc|desc
         in: query
         name: sort
@@ -1844,9 +1850,10 @@ paths:
       - error_stat_1m
       - postgres:error_groups
       - postgres:dictionary
+      - postgres:error_issue_status
   /api/v1/apps/{appId}/errors/groups/{groupId}:
     get:
-      description: The group with its sample stack (masked, one frame per element), series, versions and services of [from, to) (error_stat_1m), instances and the latest 10 transactions (xlog.error_group_id) of raw_window. 404 for a group that is neither known nor in the range. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
+      description: The group with its sample stack (masked, one frame per element), series, versions and services of [from, to) (error_stat_1m), instances and the latest 10 transactions (xlog.error_group_id) of raw_window, its issue status (status, regressed, issue) and the latest 50 status changes (history, newest first). 404 for a group that is neither known nor in the range. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.
       operationId: error_groups_get
       parameters:
       - in: path
@@ -1901,6 +1908,43 @@ paths:
       - error_stat_1m
       - postgres:error_groups
       - postgres:dictionary
+      - postgres:error_issue_status
+      - postgres:error_issue_history
+  /api/v1/apps/{appId}/errors/groups/{groupId}/status:
+    put:
+      description: Operators and administrators. status open, resolved or ignored; resolved_in_version (resolved only, 1 to 128 characters) limits the regression to occurrences in that version or a later one; note at most 500 characters. Every change is kept in the group's history (latest 100). A resolved group that occurs again after the change reads as regressed and open in the list and detail until a new status is set. 400 invalid_request with a detail per field (status required or invalid, resolved_in_version not_allowed, too_long, control_character; note too_long, control_character); 404 for an application or a group it never had.
+      operationId: error_groups_status_put
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - description: Group key (unsigned decimal)
+        in: path
+        name: groupId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ErrorIssueStatusRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeErrorIssueStatus'
+          description: OK
+      summary: Set an error group's issue status
+      tags:
+      - error-issues-controller
+      x-argos-audit: none
+      x-argos-role: operator
   /api/v1/apps/{appId}/events:
     get:
       description: Deploy markers and the automatic events (start, stop, config, state, apdex) of [from, to), newest first, at most 1,000 (meta.truncated when there are more). type filters by deploy, start, stop, config, state, apdex or custom. The automatic state events are written by the instance state machine (WO-22).
@@ -2208,6 +2252,68 @@ paths:
       - metric_1m
       - metric_1h
       - memory:sessions
+  /api/v1/apps/{appId}/map:
+    get:
+      description: 'The application with the applications that call it and that it calls within depth hops (1, the default, or 2; both directions), and the databases and hosts of the applications within depth - 1 hops, in the application''s environment. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
+      operationId: app_map_get
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      - description: HTTP (default), BATCH, MESSAGE or ALL
+        in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+      - description: 'Hops from the application: 1 (default) or 2'
+        in: query
+        name: depth
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeAppMap'
+          description: OK
+      summary: Application map of one application
+      tags:
+      - map-controller
+      x-argos-limits:
+        range_max: 1y
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - xlog
+      - app_stat_1m
+      - app_stat_1h
+      - sql_stat_raw
+      - sql_stat_1m
+      - sql_stat_1h
+      - ext_stat_raw
+      - ext_stat_1m
+      - ext_stat_1h
+      - postgres:apps
+      - postgres:instances
+      - postgres:dictionary
   /api/v1/apps/{appId}/services/stats:
     get:
       description: 'Per service of [from, to) from service_stat_1m/1h with raw rows for the live tail and unaligned edges; percentiles merge the DD states (C-53). sort: count, error_rate, avg_ms, p95_ms, p99_ms, max_ms, apdex or sum_ms (default sum_ms:desc). limit at most 500 (default 100; meta.truncated when more exist). split_version=true: one row per service and application version. compare_prev=true adds delta against the previous range of the same length (count and p95_ms relative, error_rate absolute). apdex counts HTTP and MESSAGE transactions only: a service with only BATCH transactions in the range has apdex null (D-20). Also as CSV (format=csv, tz). meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (service_id, sql_id, db_id, host_id, group_id, version_id) are unsigned decimal strings.'
@@ -2943,6 +3049,144 @@ paths:
       - csp-report-controller
       x-argos-audit: none
       x-argos-role: public
+  /api/v1/dashboards:
+    get:
+      description: The caller's own dashboards and every shared one, newest change first, at most 500 (meta.truncated at the limit), without definitions.
+      operationId: custom_dashboards_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListCustomDashboardSummary'
+          description: OK
+      summary: Custom dashboards
+      tags:
+      - custom-dashboards-controller
+      x-argos-limits:
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:dashboards
+    post:
+      description: 'The caller owns it. 400 invalid_request with one detail per invalid field (unknown fields included), limit_exceeded above 50 widgets, payload_too_large above 256 KB; 409 invalid_state (detail dashboards: too_many) when the caller owns 100 dashboards.'
+      operationId: custom_dashboards_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomDashboardCreateRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCustomDashboard'
+          description: Created
+      summary: Create a custom dashboard
+      tags:
+      - custom-dashboards-controller
+      x-argos-audit: none
+      x-argos-role: viewer
+  /api/v1/dashboards/{dashboardId}:
+    delete:
+      description: The owner or an administrator (403 not_owner otherwise).
+      operationId: custom_dashboards_delete
+      parameters:
+      - in: path
+        name: dashboardId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a custom dashboard
+      tags:
+      - custom-dashboards-controller
+      x-argos-audit: none
+      x-argos-role: viewer
+    get:
+      description: '404 not_found when it does not exist or is another user''s private dashboard (administrators included: existence stays hidden).'
+      operationId: custom_dashboards_get
+      parameters:
+      - in: path
+        name: dashboardId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCustomDashboard'
+          description: OK
+      summary: One custom dashboard
+      tags:
+      - custom-dashboards-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:dashboards
+    put:
+      description: 'The owner or an administrator (403 not_owner otherwise). The whole dashboard with the revision it was read at; 409 invalid_state (detail revision: conflict) when it changed since, nothing is changed then. Validation as for create.'
+      operationId: custom_dashboards_update
+      parameters:
+      - in: path
+        name: dashboardId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomDashboardUpdateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCustomDashboard'
+          description: OK
+      summary: Replace a custom dashboard
+      tags:
+      - custom-dashboards-controller
+      x-argos-audit: none
+      x-argos-role: viewer
+  /api/v1/dashboards/{dashboardId}/duplicate:
+    post:
+      description: Any dashboard the caller can read; the copy is the caller's and private. The body is optional ({title}); 409 invalid_state when the caller owns 100 dashboards.
+      operationId: custom_dashboards_duplicate
+      parameters:
+      - in: path
+        name: dashboardId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomDashboardDuplicateRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCustomDashboard'
+          description: Created
+      summary: Duplicate a custom dashboard
+      tags:
+      - custom-dashboards-controller
+      x-argos-audit: none
+      x-argos-role: viewer
   /api/v1/events:
     post:
       description: 'The application is app_id, or app (name) with env. type deploy or custom, title 1 to 256 characters, version at most 128, detail at most 2 KB (stored as {"text": detail}), ts default now (400 days ago to 1 hour ahead). At most 60 events per application a minute (429 rate_limited with Retry-After). Instead of a session, a deploy pipeline may send ''Authorization: Bearer argos_...'' with an agent token of the application (no CSRF header then): the token writes only its home application (403 otherwise, the home application when app_id and app are absent), an invalid, expired or revoked token is 401, and the audit records the token''s prefix.'
@@ -3225,6 +3469,61 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - metric_1h
+  /api/v1/map:
+    get:
+      description: 'Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
+      operationId: map_get
+      parameters:
+      - description: Environment (every environment when absent)
+        in: query
+        name: env
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      - description: HTTP (default), BATCH, MESSAGE or ALL
+        in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeAppMap'
+          description: OK
+      summary: Application map of an environment
+      tags:
+      - map-controller
+      x-argos-limits:
+        range_max: 1y
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - xlog
+      - app_stat_1m
+      - app_stat_1h
+      - sql_stat_raw
+      - sql_stat_1m
+      - sql_stat_1h
+      - ext_stat_raw
+      - ext_stat_1m
+      - ext_stat_1h
+      - postgres:apps
+      - postgres:instances
+      - postgres:dictionary
   /api/v1/overview:
     get:
       description: 'At most 500 applications (meta.truncated when there are more) with instance counts, status, the TPS, p95 and error rate of the last 5 minutes, the last hour per minute (app_stat_1m with the raw live tail), live active and batch counts, the last deploy marker and the server summary. Cached for 5 s per filter. status is the worst state of the application''s instances that are not archived (DOWN, then STALE, then WARN, then UP; DOWN without instances), each state as in GET /apps/{appId}/instances (12 §4.2); instances.up counts the instances in UP or WARN, instances.total those that are not archived. firing counts the application''s active alerts (FIRING and ACKED) by severity and alerts_firing_total the rows of GET /overview/alerts with the same env (server self alerts included), both from the alert engine now (ADR-0010 C-212 (2)); server.channel_failures_24h counts the deliveries that failed in the last 24 h; server.disk_usage_ratio is the largest used ratio of the write-ahead log and ClickHouse disks and server.cert_expiry_days the days until the collector''s TLS certificate expires, each null until the server has measured it (no TLS: no certificate).'
@@ -5337,6 +5636,222 @@ components:
       - sessions_closed
       - tokens_revoked
       type: object
+    AppMap:
+      properties:
+        center_app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        depth:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        edges:
+          items:
+            $ref: '#/components/schemas/AppMapEdge'
+          type: array
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        nodes:
+          items:
+            $ref: '#/components/schemas/AppMapNode'
+          type: array
+        nodes_total:
+          format: int32
+          type: integer
+        range_minutes:
+          format: double
+          type: number
+        trace_window:
+          anyOf:
+          - $ref: '#/components/schemas/RawWindow'
+          - type: 'null'
+      required:
+      - center_app_id
+      - depth
+      - edges
+      - env
+      - nodes
+      - nodes_total
+      - range_minutes
+      - trace_window
+      type: object
+    AppMapEdge:
+      properties:
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        basis:
+          enum:
+          - client
+          - trace
+          type: string
+        calls:
+          format: int64
+          type: integer
+        calls_per_min:
+          format: double
+          type:
+          - number
+          - 'null'
+        error_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        estimated:
+          type: boolean
+        from:
+          type: string
+        p95_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        time_share:
+          format: double
+          type:
+          - number
+          - 'null'
+        timeout_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        to:
+          type: string
+      required:
+      - avg_ms
+      - basis
+      - calls
+      - calls_per_min
+      - error_rate
+      - estimated
+      - from
+      - p95_ms
+      - time_share
+      - timeout_rate
+      - to
+      type: object
+    AppMapNode:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        calls:
+          format: int64
+          type: integer
+        calls_per_min:
+          format: double
+          type:
+          - number
+          - 'null'
+        db_id:
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        error_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        estimated:
+          type: boolean
+        host_id:
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        hosts:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        id:
+          type: string
+        instrumented:
+          type: boolean
+        name:
+          type: string
+          x-argos-untrusted: true
+        p95_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        sql_time_ms:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        status:
+          enum:
+          - UP
+          - WARN
+          - STALE
+          - DOWN
+          - null
+          type:
+          - string
+          - 'null'
+        timeout_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        tps:
+          format: double
+          type:
+          - number
+          - 'null'
+        type:
+          enum:
+          - app
+          - db
+          - external
+          type: string
+        vendor:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - calls
+      - calls_per_min
+      - db_id
+      - env
+      - error_rate
+      - estimated
+      - host_id
+      - hosts
+      - id
+      - instrumented
+      - name
+      - p95_ms
+      - sql_time_ms
+      - status
+      - timeout_rate
+      - tps
+      - type
+      - vendor
+      type: object
     AppPatchRequest:
       properties:
         apdex_t_ms:
@@ -6195,6 +6710,189 @@ components:
       required:
       - csrf_token
       type: object
+    CustomDashboard:
+      properties:
+        can_edit:
+          description: The caller may change and delete it (owner or administrator)
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        dashboard_id:
+          type: string
+        definition:
+          additionalProperties: {}
+          description: 'The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance.'
+          type: object
+        definition_version:
+          format: int32
+          type: integer
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        owner_id:
+          type: string
+        owner_name:
+          type: string
+          x-argos-untrusted: true
+        revision:
+          description: Raised by every update; send it back with PUT
+          format: int32
+          type: integer
+        title:
+          type: string
+          x-argos-untrusted: true
+        updated_at:
+          format: date-time
+          type: string
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        visibility:
+          enum:
+          - private
+          - shared
+          type: string
+        widget_count:
+          format: int32
+          type: integer
+      required:
+      - can_edit
+      - created_at
+      - dashboard_id
+      - definition
+      - definition_version
+      - description
+      - owner_id
+      - owner_name
+      - revision
+      - title
+      - updated_at
+      - updated_by_name
+      - visibility
+      - widget_count
+      type: object
+    CustomDashboardCreateRequest:
+      properties:
+        definition:
+          additionalProperties: {}
+          description: 'The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance.'
+          type: object
+        description:
+          description: Line breaks allowed; blank is none
+          maxLength: 500
+          type: string
+        title:
+          maxLength: 120
+          minLength: 1
+          type: string
+        visibility:
+          description: 'private (default): the owner only; shared: every signed-in user'
+          enum:
+          - private
+          - shared
+          type: string
+      required:
+      - definition
+      - title
+      type: object
+    CustomDashboardDuplicateRequest:
+      properties:
+        title:
+          description: 'The copy''s title; absent: the source''s title'
+          maxLength: 120
+          type: string
+      type: object
+    CustomDashboardSummary:
+      properties:
+        can_edit:
+          description: The caller may change and delete it (owner or administrator)
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        dashboard_id:
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        owner_id:
+          type: string
+        owner_name:
+          type: string
+          x-argos-untrusted: true
+        revision:
+          format: int32
+          type: integer
+        title:
+          type: string
+          x-argos-untrusted: true
+        updated_at:
+          format: date-time
+          type: string
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        visibility:
+          enum:
+          - private
+          - shared
+          type: string
+        widget_count:
+          format: int32
+          type: integer
+      required:
+      - can_edit
+      - created_at
+      - dashboard_id
+      - description
+      - owner_id
+      - owner_name
+      - revision
+      - title
+      - updated_at
+      - updated_by_name
+      - visibility
+      - widget_count
+      type: object
+    CustomDashboardUpdateRequest:
+      properties:
+        definition:
+          additionalProperties: {}
+          description: 'The layout and widgets (15 §9.14): {version: 1, variables: {apps: [app id], env, instance}, widgets: [{id, type: timeseries|number|toplist|table|xlog|active|alerts|note, title, x 0-11, y, w 2-12 (x + w <= 12), h 1-4, options}]}. At most 50 widgets and 256 KB of compact JSON; unknown fields are refused. Widget data comes from the collected catalogue: dashboard API series, instance metric names and statistics sort fields (no query language). Applications and instances are ids or the variables $apps and $instance.'
+          type: object
+        description:
+          description: Line breaks allowed; blank or absent is none
+          maxLength: 500
+          type: string
+        revision:
+          description: 'The revision the client read; 409 invalid_state (detail revision: conflict) when the dashboard changed since'
+          format: int32
+          minimum: 1
+          type: integer
+        title:
+          maxLength: 120
+          minLength: 1
+          type: string
+        visibility:
+          enum:
+          - private
+          - shared
+          type: string
+      required:
+      - definition
+      - revision
+      - title
+      - visibility
+      type: object
     Dashboard:
       properties:
         baseline:
@@ -6975,10 +7673,30 @@ components:
       - data
       - meta
       type: object
+    EnvelopeCustomDashboard:
+      properties:
+        data:
+          $ref: '#/components/schemas/CustomDashboard'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeDeletionAccepted:
       properties:
         data:
           $ref: '#/components/schemas/DeletionAccepted'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeErrorIssueStatus:
+      properties:
+        data:
+          $ref: '#/components/schemas/ErrorIssueStatus'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -7094,6 +7812,18 @@ components:
         data:
           items:
             $ref: '#/components/schemas/CommandView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListCustomDashboardSummary:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/CustomDashboardSummary'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -7292,6 +8022,11 @@ components:
           type: string
         is_new:
           type: boolean
+        issue:
+          anyOf:
+          - $ref: '#/components/schemas/ErrorIssue'
+          - type: 'null'
+          description: The status a user last set; null when none was ever set
         last_seen:
           format: date-time
           type: string
@@ -7300,10 +8035,20 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        regressed:
+          description: The group was resolved and occurred again after that (in the resolved version or a later one when one is set); it is open again
+          type: boolean
         services:
           items:
             $ref: '#/components/schemas/StatsBreakdown'
           type: array
+        status:
+          description: 'The issue status on read: open (also without a stored status and for a regressed group), resolved or ignored'
+          enum:
+          - open
+          - resolved
+          - ignored
+          type: string
         top_frame:
           type:
           - string
@@ -7320,9 +8065,12 @@ components:
       - first_seen_ever
       - group_id
       - is_new
+      - issue
       - last_seen
       - message_pattern
+      - regressed
       - services
+      - status
       - top_frame
       - versions
       type: object
@@ -7342,6 +8090,11 @@ components:
           type: array
         group:
           $ref: '#/components/schemas/ErrorGroup'
+        history:
+          description: Status changes of the group, newest first, at most 50
+          items:
+            $ref: '#/components/schemas/ErrorIssueChange'
+          type: array
         raw_window:
           anyOf:
           - $ref: '#/components/schemas/RawWindow'
@@ -7365,10 +8118,115 @@ components:
       - by_service
       - by_version
       - group
+      - history
       - raw_window
       - recent_tx
       - sample_stack
       - series
+      type: object
+    ErrorIssue:
+      properties:
+        changed_at:
+          format: date-time
+          type: string
+        changed_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        note:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        resolved_in_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        stored_status:
+          enum:
+          - open
+          - resolved
+          - ignored
+          type: string
+      required:
+      - changed_at
+      - changed_by_name
+      - note
+      - resolved_in_version
+      - stored_status
+      type: object
+    ErrorIssueChange:
+      properties:
+        changed_at:
+          format: date-time
+          type: string
+        changed_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        note:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        resolved_in_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        status:
+          enum:
+          - open
+          - resolved
+          - ignored
+          type: string
+      required:
+      - changed_at
+      - changed_by_name
+      - note
+      - resolved_in_version
+      - status
+      type: object
+    ErrorIssueStatus:
+      properties:
+        group_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        issue:
+          $ref: '#/components/schemas/ErrorIssue'
+        regressed:
+          type: boolean
+        status:
+          enum:
+          - open
+          - resolved
+          - ignored
+          type: string
+      required:
+      - group_id
+      - issue
+      - regressed
+      - status
+      type: object
+    ErrorIssueStatusRequest:
+      properties:
+        note:
+          description: At most 500 characters, line breaks allowed
+          type: string
+        resolved_in_version:
+          description: 'With resolved only: the application version that carries the fix (1 to 128 characters). Then only occurrences in this version or a later one count as a regression.'
+          type: string
+        status:
+          enum:
+          - open
+          - resolved
+          - ignored
+          type: string
+      required:
+      - status
       type: object
     Event:
       properties:
@@ -8740,6 +9598,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/App'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeAppMap:
+      properties:
+        data:
+          $ref: '#/components/schemas/AppMap'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -11172,12 +12040,27 @@ components:
         count:
           format: int64
           type: integer
+        p50_ms:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        p95_ms:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        percentiles_estimated:
+          type: boolean
       required:
       - by_error_class
       - by_instance
       - by_service
       - by_status
       - count
+      - p50_ms
+      - p95_ms
+      - percentiles_estimated
       type: object
     XlogSummaryErrorClass:
       properties:

@@ -6,11 +6,18 @@
 // and a statement include on the client (scope note, XLog f.sql), unique row keys for a statement
 // on two targets, the server CSV with db_id (T-UI-004) and statements and targets as text
 // (T-UI-005).
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { envelope, installApiStub, uninstallApiStub, type ApiStub } from '../../../../test/apiStub';
+import {
+  envelope,
+  errorBody,
+  installApiStub,
+  uninstallApiStub,
+  type ApiStub,
+} from '../../../../test/apiStub';
+import type { FakeSocket, FakeSockets } from '../../../../test/fakeWebSocket';
 import {
   PRELOAD_TIMEOUT_MS,
   preloadRoutes,
@@ -24,7 +31,8 @@ import {
   XSS_PAYLOADS,
   xssFired,
 } from '../../../components/testing/xssPayloads';
-import { parseUrl, StatsListQ, XLogQ } from '../../../state/urlState';
+import { CommonQ, parseUrl, StatsListQ, XLogQ } from '../../../state/urlState';
+import { activeInstance, activeItem, activeSnapshot } from '../../active/testing/fixtures';
 import { FROM_ISO, RANGE_QUERY, sqlRow, sqlRows, TO_ISO } from '../testing/fixtures';
 
 /** Requirements of every titled test in this file (test/README.md §5). */
@@ -34,8 +42,10 @@ export const REQ_XSS = { type: 'req', description: 'SEC-61' };
 
 const FIND = { timeout: 5000 };
 const LIST = 'GET /api/v1/apps/1/sql/stats';
+const ACTIVE = 'GET /api/v1/apps/1/active';
 
 let stub: ApiStub;
+let sockets: FakeSockets;
 
 function jsonCalls() {
   return stub.calls(LIST).filter((call) => call.query.get('format') !== 'csv');
@@ -82,7 +92,7 @@ function cell(rowKey: string, column: string): HTMLElement {
 beforeAll(preloadRoutes, PRELOAD_TIMEOUT_MS);
 
 beforeEach(() => {
-  resetShellState();
+  sockets = resetShellState();
   stub = installApiStub();
 });
 
@@ -243,5 +253,136 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
     }
     expect(findInjectedMarkup(screen.getByTestId('stats-sql'))).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+});
+
+const SELECT = 'SELECT qty FROM stock WHERE item = ? FOR UPDATE';
+const UPDATE = 'UPDATE orders SET status = ? WHERE id = ?';
+
+function sqlItem(instance: number, tx: string, elapsed: number, text: string) {
+  return activeItem(instance, tx, elapsed, { state: 'SQL', state_detail: untrusted(text) });
+}
+
+/** Three requests on one statement (the longest 4.1 s), one on another, one in a method. */
+function runningSnapshot() {
+  return activeSnapshot(
+    [activeInstance(1, 'order-1'), activeInstance(2, 'order-2')],
+    [
+      sqlItem(1, '101', 3200, SELECT),
+      sqlItem(2, '201', 900, SELECT),
+      sqlItem(2, '202', 4100, SELECT),
+      sqlItem(1, '102', 500, UPDATE),
+      activeItem(1, '103', 9000),
+    ],
+  );
+}
+
+function runningRows(): HTMLElement[] {
+  const element = document.querySelector<HTMLElement>('[data-table-id="stats-sql-running"]');
+  return element === null ? [] : within(element).getAllByTestId('data-table-row');
+}
+
+/** Opens the socket and acknowledges the `active` subscription; returns its id. */
+async function activeSubscription(): Promise<{ socket: FakeSocket; id: string }> {
+  const socket = sockets.last();
+  act(() => {
+    socket.serverOpen();
+  });
+  await waitFor(() => {
+    expect(socket.framesOf('subscribe').some((frame) => frame.topic === 'active')).toBe(true);
+  }, FIND);
+  act(() => {
+    socket.ackAll();
+  });
+  const frame = socket.framesOf('subscribe').find((f) => f.topic === 'active');
+  return { socket, id: String(frame?.id) };
+}
+
+describe('T-UI-053 running now (docs/15 §9.13, ADR-0010 C-265 (4))', () => {
+  it('T-UI-053 groups the requests running SQL above the Top N with the lock wait badge', async () => {
+    stub.on(LIST, () => envelope(sqlRows()));
+    stub.on(ACTIVE, () =>
+      envelope(runningSnapshot(), { generated_at: '2026-11-23T10:00:02.000Z' }),
+    );
+    await open(RANGE_QUERY);
+    const card = screen.getByTestId('stats-sql-running');
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    expect(stub.calls(ACTIVE)[0]?.query.get('kind')).toBe('ALL');
+    expect(card).toHaveAttribute('data-requests', '4');
+    // The card comes before the Top N table.
+    expect(card.compareDocumentPosition(table()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = runningRows();
+    expect(
+      rows.map((row) => [row.getAttribute('data-count'), row.getAttribute('data-longest')]),
+    ).toEqual([
+      ['3', '4100'],
+      ['1', '500'],
+    ]);
+    expect(rows.map((row) => row.getAttribute('data-lock-wait'))).toEqual(['true', 'false']);
+    const badge = within(rows[0] as HTMLElement).getByTestId('stats-sql-lock-wait');
+    expect(badge).toHaveTextContent('Possible lock wait');
+    expect(badge).toHaveTextContent('not shown by Argos');
+    expect(within(rows[1] as HTMLElement).queryByTestId('stats-sql-lock-wait')).toBeNull();
+    expect(
+      within(rows[0] as HTMLElement).getByTestId('stats-sql-running-instances'),
+    ).toHaveTextContent('order-2, order-1');
+    expect(within(rows[0] as HTMLElement).getByTitle(SELECT)).toBeInTheDocument();
+    expect(screen.getByTestId('stats-sql-running-as-of')).toHaveTextContent(
+      '4 requests running SQL',
+    );
+  });
+
+  it('T-UI-053 a push replaces the snapshot; a group opens the active screen filtered to state SQL', async () => {
+    stub.on(LIST, () => envelope(sqlRows()));
+    stub.on(ACTIVE, () =>
+      envelope(activeSnapshot([activeInstance(1, 'order-1')], [activeItem(1, '101', 4000)]), {
+        generated_at: '2026-11-23T10:00:02.000Z',
+      }),
+    );
+    const user = userEvent.setup();
+    const app = await open(RANGE_QUERY);
+    const card = screen.getByTestId('stats-sql-running');
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-state', 'empty');
+    }, FIND);
+    expect(within(card).getByTestId('stats-sql-running-empty')).toHaveTextContent(
+      'No SQL statement is running right now.',
+    );
+    const { socket, id } = await activeSubscription();
+    act(() => {
+      socket.serverSend({
+        op: 'push',
+        id,
+        topic: 'active',
+        t: '2026-11-23T10:00:07.000Z',
+        data: runningSnapshot(),
+      });
+    });
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    expect(runningRows()).toHaveLength(2);
+    const openLink = within(card).getByTestId('stats-sql-running-open');
+    expect(
+      parseUrl(CommonQ, openLink.getAttribute('href')?.split('?')[1] ?? '').state.filters,
+    ).toEqual([{ field: 'state', op: 'eq', value: 'SQL' }]);
+    await user.click(runningRows()[0] as HTMLElement);
+    await waitFor(() => {
+      expect(app.router.state.location.pathname).toBe('/apps/1/active');
+    }, FIND);
+    expect(parseUrl(CommonQ, app.router.state.location.search).state.filters).toEqual([
+      { field: 'state', op: 'eq', value: 'SQL' },
+    ]);
+  });
+
+  it('T-UI-053 a failed snapshot fails the card only', async () => {
+    stub.on(LIST, () => envelope(sqlRows()));
+    stub.on(ACTIVE, () => errorBody(500, 'internal', { requestId: 'req-active' }));
+    await open(RANGE_QUERY);
+    const error = await screen.findByTestId('stats-sql-running-error', {}, FIND);
+    expect(error).toHaveTextContent('req-active');
+    expect(screen.getByTestId('stats-sql')).toHaveAttribute('data-state', 'ready');
   });
 });

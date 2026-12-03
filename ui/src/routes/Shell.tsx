@@ -147,7 +147,7 @@ export function Shell() {
         <UrlNotices />
         {/* The screen may name the keys of its filter values for the chips (filterLabels.tsx). */}
         <FilterLabelProvider>
-          <UrlFilterChips />
+          {screen?.ownsFilterChips === true ? null : <UrlFilterChips />}
           <Outlet />
         </FilterLabelProvider>
       </main>

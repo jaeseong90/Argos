@@ -32,7 +32,7 @@ items:
       - check: overviewFilters
 
   - id: 2.10-1
-    title: card and table views, the choice kept across a reload
+    title: tile and table views (tiles by default for up to 12 applications, docs/15 §9.13), the choice kept across a reload
     req: [F-U17]
     owner: WO-31
     route: /overview

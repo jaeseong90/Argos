@@ -54,7 +54,15 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/apps/:appId/stats/errors/:groupId', kind: 'screen', role: 'viewer' },
   { pattern: '/apps/:appId/instances', kind: 'screen', role: 'viewer' },
   { pattern: '/apps/:appId/instances/:instanceId', kind: 'screen', role: 'viewer' },
-  { pattern: '/apps/:appId/map', kind: 'placeholder', role: 'viewer' },
+  // User-defined dashboards (C-266, F-U15): the list and one dashboard.
+  { pattern: '/dashboards', kind: 'screen', role: 'viewer' },
+  { pattern: '/dashboards/:dashboardId', kind: 'screen', role: 'viewer' },
+  // Transaction explorer (C-265) and period comparison (C-266, F-U12).
+  { pattern: '/apps/:appId/explore', kind: 'screen', role: 'viewer' },
+  { pattern: '/apps/:appId/compare', kind: 'screen', role: 'viewer' },
+  // The application map (C-266, F-U11): one application's map and the map of an environment.
+  { pattern: '/apps/:appId/map', kind: 'screen', role: 'viewer' },
+  { pattern: '/map', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */

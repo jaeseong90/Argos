@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import type { RelatedTransaction } from '../../../api/stats';
+import { untrusted, type Untrusted } from '../../../api/untrusted';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { formatDateTime } from '../../../utils/format';
 
@@ -25,6 +26,8 @@ export interface RelatedTxListProps {
   /** Shows the "profiled transactions only" note. */
   readonly profiledOnly: boolean;
   readonly emptyText: string;
+  /** Instance names by id (the instance column falls back to the id). */
+  readonly instanceNames?: ReadonlyMap<number, Untrusted>;
 }
 
 export function RelatedTxList({
@@ -34,6 +37,7 @@ export function RelatedTxList({
   rows,
   profiledOnly,
   emptyText,
+  instanceNames,
 }: RelatedTxListProps) {
   const { t, i18n } = useTranslation(['common', 'stats']);
   const locale = i18n.resolvedLanguage ?? 'en';
@@ -71,11 +75,11 @@ export function RelatedTxList({
       {
         id: 'instance_id',
         header: t('stats:related.instance'),
-        value: (row) => String(row.instance_id),
-        width: 110,
+        value: (row) => instanceNames?.get(row.instance_id) ?? untrusted(String(row.instance_id)),
+        width: 140,
       },
     ],
-    [appId, locale, t, navigate],
+    [appId, locale, t, navigate, instanceNames],
   );
   const titleId = `${tableId}-title`;
   return (

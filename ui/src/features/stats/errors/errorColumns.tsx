@@ -6,7 +6,9 @@
 // change against the previous range (relative, the WO-36 `compare_prev` of the error list), the
 // first and last occurrence in the range, the top 5 services and the versions. Value
 // include/exclude: `f.error_class=<class>` (client side). URL filters `f.error_group`, `f.service`
-// and `f.version` (the XLog vocabulary) also narrow the received rows.
+// and `f.version` (the XLog vocabulary) also narrow the received rows. The issue status (ADR-0010
+// C-266): a status pill per row (open, regressed, resolved, ignored, as the server reports it) and,
+// for operators and administrators, the status actions at the right edge.
 import type { TFunction } from 'i18next';
 
 import { isSortField, type ErrorGroup } from '../../../api/stats';
@@ -16,6 +18,8 @@ import { SafeText } from '../../../components/SafeText';
 import { formatDateTime } from '../../../utils/format';
 import { numberColumn } from '../common/columns';
 import type { FilterAccessors } from '../common/model';
+
+import { IssueActions, IssueStatusPill } from './issue/IssueStatus';
 
 /** Row key of the error list: the group key (the WO-36 data-testid contract). */
 export function errorRowKey(row: ErrorGroup): string {
@@ -65,15 +69,19 @@ export interface ErrorColumnsOptions {
   readonly locale: string;
   /** Show the change of the count (the response carries `delta`). */
   readonly showDelta: boolean;
+  /** The application (the status actions write to it). */
+  readonly appId: number;
+  /** The user may set statuses (operator or administrator): adds the actions column. */
+  readonly canSetStatus: boolean;
 }
 
 /** The columns of the error groups list. */
 export function errorColumns(
   t: TFunction<['common', 'stats']>,
-  { href, onNavigate, locale, showDelta }: ErrorColumnsOptions,
+  { href, onNavigate, locale, showDelta, appId, canSetStatus }: ErrorColumnsOptions,
 ): DataTableColumn<ErrorGroup>[] {
   const sortable = (field: string): boolean => isSortField('errors', field);
-  return [
+  const columns: DataTableColumn<ErrorGroup>[] = [
     {
       id: 'error_class',
       header: t('stats:columns.error_class'),
@@ -96,6 +104,14 @@ export function errorColumns(
           ) : null}
         </>
       ),
+    },
+    {
+      id: 'issue_status',
+      header: t('stats:errors.issue.column'),
+      value: (row) => (row.regressed ? 'regressed' : row.status),
+      sortable: false,
+      width: 120,
+      render: (row) => <IssueStatusPill state={{ status: row.status, regressed: row.regressed }} />,
     },
     {
       id: 'message_pattern',
@@ -183,4 +199,24 @@ export function errorColumns(
       ),
     },
   ];
+  if (canSetStatus) {
+    columns.push({
+      id: 'issue_actions',
+      header: t('stats:errors.issue.actionsColumn'),
+      value: () => null,
+      sortable: false,
+      hideable: false,
+      pin: 'end',
+      width: 190,
+      render: (row) => (
+        <IssueActions
+          appId={appId}
+          groupId={row.group_id}
+          state={{ status: row.status, regressed: row.regressed }}
+          compact
+        />
+      ),
+    });
+  }
+  return columns;
 }

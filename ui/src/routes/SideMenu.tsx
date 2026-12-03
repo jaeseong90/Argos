@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Side menu (docs/15 §3.3): application screens on app routes (dashboard, XLog, active, the four
-// statistics, instances, map), global screens (overview, alerts, administration by role, about).
+// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, alerts,
+// administration (foldable) and about. Application screens keep their place on global routes and
+// are shown unavailable until an application is chosen.
 // Items the user's role cannot open are hidden (useCan; the server enforces regardless). Links
 // carry the global state (docs/15 §5). The collapsed state is a browser preference
 // ('argos.ui.sidebar'): the menu then shows each screen's icon only, its name in the tooltip.
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 
@@ -17,32 +19,49 @@ import { useAppId, useCarriedNavigation } from './navigation';
 import { SCREENS, type MenuGroup, type ScreenDef } from './screens';
 
 const GROUPS: readonly Exclude<MenuGroup, null>[] = [
-  'app',
-  'stats',
   'global',
+  'monitor',
+  'analysis',
   'alerts',
   'admin',
   'about',
 ];
 const GROUP_KEYS = {
-  app: 'shell:menu.group.app',
-  stats: 'shell:menu.group.stats',
   global: 'shell:menu.group.global',
+  monitor: 'shell:menu.group.monitor',
+  analysis: 'shell:menu.group.analysis',
   alerts: 'shell:menu.group.alerts',
   admin: 'shell:menu.group.admin',
   about: 'shell:menu.group.about',
 } as const;
 
-/** Screens of a menu group the user may open (app groups only with an application). */
+/** Browser preference 'argos.ui.menu.adminFolded': the administration group folded (open by default). */
+function readAdminFolded(): boolean {
+  try {
+    return window.localStorage.getItem('argos.ui.menu.adminFolded') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeAdminFolded(folded: boolean): void {
+  try {
+    window.localStorage.setItem('argos.ui.menu.adminFolded', folded ? '1' : '0');
+  } catch {
+    // A preference only: ignore storage failures (private mode, quota).
+  }
+}
+
+/**
+ * Screens of a menu group the user may open. Application screens are listed on global routes too
+ * (shown unavailable until an application is chosen), so the menu keeps the same items in the same
+ * places on every screen (docs/15 §3.3, ADR-0010 C-263).
+ */
 export function menuItems(
   group: Exclude<MenuGroup, null>,
-  appId: number | null,
   allowed: (screen: ScreenDef) => boolean,
 ): ScreenDef[] {
-  return SCREENS.filter(
-    (screen) =>
-      screen.menu === group && (screen.scope === 'global' || appId !== null) && allowed(screen),
-  );
+  return SCREENS.filter((screen) => screen.menu === group && allowed(screen));
 }
 
 export function SideMenu() {
@@ -55,6 +74,8 @@ export function SideMenu() {
   const { hrefFor } = useCarriedNavigation();
   const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted);
 
+  const [adminFolded, setAdminFolded] = useState(readAdminFolded);
+
   return (
     <nav
       className="argos-shell__menu side-menu"
@@ -63,18 +84,67 @@ export function SideMenu() {
       data-collapsed={collapsed}
     >
       {GROUPS.map((group) => {
-        const items = menuItems(group, appId, allowed);
+        const items = menuItems(group, allowed);
         if (items.length === 0) {
           return null;
         }
+        const needsApp = appId === null && items.some((screen) => screen.scope === 'app');
+        // The administration group folds (the icon rail always shows its items).
+        const foldable = group === 'admin';
+        const folded = foldable && adminFolded && !collapsed;
         return (
           <section key={group} className="side-menu__group" aria-labelledby={`side-menu-${group}`}>
-            <h2 id={`side-menu-${group}`} className="side-menu__heading">
-              {t(GROUP_KEYS[group])}
-            </h2>
-            <ul className="side-menu__list">
+            {foldable ? (
+              <h2 id={`side-menu-${group}`} className="side-menu__heading">
+                <button
+                  type="button"
+                  className="side-menu__fold"
+                  aria-expanded={!folded}
+                  aria-controls={`side-menu-list-${group}`}
+                  onClick={() => {
+                    setAdminFolded(!adminFolded);
+                    writeAdminFolded(!adminFolded);
+                  }}
+                  data-testid="side-menu-fold-admin"
+                >
+                  <span>{t(GROUP_KEYS[group])}</span>
+                  <span className="side-menu__fold-mark" data-folded={folded} aria-hidden="true" />
+                </button>
+              </h2>
+            ) : (
+              <h2 id={`side-menu-${group}`} className="side-menu__heading">
+                {t(GROUP_KEYS[group])}
+              </h2>
+            )}
+            {needsApp && (
+              <p className="side-menu__hint" data-testid={`side-menu-hint-${group}`}>
+                {t('shell:menu.appRequired')}
+              </p>
+            )}
+            <ul id={`side-menu-list-${group}`} className="side-menu__list" hidden={folded}>
               {items.map((screen) => {
                 const label = t(`shell:screen.${screen.label}`);
+                const icon = (
+                  <span className="side-menu__icon" aria-hidden="true">
+                    {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
+                  </span>
+                );
+                if (screen.scope === 'app' && appId === null) {
+                  // Not a link: the screen needs an application (docs/15 §3.3).
+                  return (
+                    <li key={screen.id}>
+                      <span
+                        className="side-menu__link side-menu__link--unavailable"
+                        aria-disabled="true"
+                        title={collapsed ? `${label} · ${t('shell:menu.appRequired')}` : undefined}
+                        data-testid={`side-menu-${screen.id}-unavailable`}
+                      >
+                        {icon}
+                        <span className="side-menu__label">{label}</span>
+                      </span>
+                    </li>
+                  );
+                }
                 return (
                   <li key={screen.id}>
                     <NavLink
@@ -85,9 +155,7 @@ export function SideMenu() {
                       title={collapsed ? label : undefined}
                       data-testid={`side-menu-${screen.id}`}
                     >
-                      <span className="side-menu__icon" aria-hidden="true">
-                        {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
-                      </span>
+                      {icon}
                       <span className="side-menu__label">{label}</span>
                     </NavLink>
                   </li>

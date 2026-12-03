@@ -154,8 +154,12 @@ const presetsAndShortcuts: Check = async ({ page }) => {
   // The same moves with the buttons.
   await page.getByTestId('time-range-next').click();
   await expectUrl(page, (x) => x.time.kind === 'absolute', 'next button: absolute range');
+  // Zoom and "now" are at the top of the range panel (docs/15 §3.2, ADR-0010 C-263).
+  await page.getByTestId('time-range-preset').click();
   await page.getByTestId('time-range-zoom-in').click();
+  await page.getByTestId('time-range-preset').click();
   await page.getByTestId('time-range-zoom-out').click();
+  await page.getByTestId('time-range-preset').click();
   await page.getByTestId('time-range-now').click();
   await expectUrl(page, (x) => x.time.kind === 'relative', 'now button: relative range');
   await choosePreset(page, '1h');

@@ -195,7 +195,14 @@ describe('statistics oracle helpers', () => {
       sort: 'first_seen:desc',
       limit: 10,
       new_only: true,
+      // The error list always sends its issue status filter (default open, ADR-0010 C-266).
+      status: 'open',
     });
+    expect(
+      listQueryOf(
+        '/apps/3/stats/errors?from=2030-01-01T00:00:00Z&to=2030-01-01T01:00:00Z&status=ignored',
+      ).status,
+    ).toBe('ignored');
     expect(
       listQueryOf(
         '/apps/3/stats/services?from=2030-01-01T00:00:00Z&to=2030-01-01T01:00:00Z&split=1',

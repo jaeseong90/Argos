@@ -67,7 +67,7 @@
   "view": {
     "label": "View",
     "table": "Table",
-    "cards": "Cards"
+    "cards": "Tiles"
   },
   "panel": {
     "firing": {
@@ -91,6 +91,51 @@
       "days_other": "{{count, number}} days",
       "notAvailable": "Not available",
       "notAvailableTitle": "This server does not measure this value yet."
+    },
+    "batches": {
+      "title": "Running batches",
+      "unavailable": "Not available: this server does not report running batches.",
+      "none": "No batch jobs are running.",
+      "running_one": "{{count, number}} running",
+      "running_other": "{{count, number}} running",
+      "more_one": "+{{count, number}} more application",
+      "more_other": "+{{count, number}} more applications"
     }
+  },
+  "status": {
+    "up": "Up",
+    "warn": "Warning",
+    "down": "Down",
+    "stale": "Not responding",
+    "unknown": "Unknown"
+  },
+  "summary": {
+    "label": "Status summary",
+    "apps": "Applications",
+    "instances": "Instances",
+    "instancesCount": "{{up, number}}/{{total, number}} up"
+  },
+  "tile": {
+    "notUp_one": "{{count, number}} instance not up",
+    "notUp_other": "{{count, number}} instances not up",
+    "trend": "TPS · 1 h",
+    "instances": "Instances",
+    "batches": "Batches",
+    "critical": "Critical {{count, number}}",
+    "warn": "Warning {{count, number}}"
+  },
+  "events": {
+    "title": "Recent events",
+    "kinds": "Deploys · restarts · configuration changes · alerts",
+    "failed": "Recent events could not be loaded. They are asked again in a minute.",
+    "empty": "No deploys, restarts, configuration changes or alert transitions in the last 24 hours.",
+    "partial": "Restarts and configuration changes of the first {{count, number}} applications, deploys of all.",
+    "deployed": "Deployed",
+    "deployedNoVersion": "Deployed",
+    "started": "Instance started",
+    "stopped": "Instance stopped",
+    "config": "Configuration changed",
+    "firing": "Alert firing:",
+    "resolved": "Alert resolved:"
   }
 }

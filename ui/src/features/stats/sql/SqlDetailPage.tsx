@@ -25,6 +25,7 @@ import { BreakdownTable } from '../common/BreakdownTable';
 import { numberColumn } from '../common/columns';
 import { statsKey, useEventMarkers, useStatsQuery, useStatsRange } from '../common/data';
 import { DetailLinks, RawWindowNote, routeKey, SummaryItem } from '../common/DetailParts';
+import { useNamedInstanceRows } from '../common/instances';
 import { serviceHref, sqlListHref, xlogAtRangeHref, xlogHref } from '../common/links';
 import { SourceNote } from '../common/ListControls';
 import { xlogFilters } from '../common/model';
@@ -59,6 +60,7 @@ export function SqlDetailPage() {
     [sqlId],
   );
   const filters = useMemo(() => xlogFilters(ownFilter, state.filters), [ownFilter, state.filters]);
+  const instances = useNamedInstanceRows(appId, detail?.by_instance);
   const env = state.env;
   const xlogAt = useCallback(
     (window: ChartRange) => xlogAtRangeHref(appId ?? 0, window, { kind, env }, filters),
@@ -240,7 +242,7 @@ export function SqlDetailPage() {
                 tableId="stats-by-instance"
                 title={t('stats:breakdown.byInstance')}
                 nameHeader={t('stats:columns.instance')}
-                rows={detail.by_instance}
+                rows={instances.rows}
                 metrics={['count', 'share', 'avg_ms']}
                 emptyText={t('stats:breakdown.rawEmpty')}
               />
@@ -284,6 +286,7 @@ export function SqlDetailPage() {
             rows={detail.related_tx.items}
             profiledOnly
             emptyText={t('stats:related.empty')}
+            instanceNames={instances.names}
           />
           <p className="stats-note">
             <button

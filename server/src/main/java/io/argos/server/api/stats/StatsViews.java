@@ -380,6 +380,11 @@ public final class StatsViews {
    * @param delta changes ({@code compare_prev=true}): {@code count} relative to the previous range
    *     of the same length (null when it had none), {@code p95_ms} and {@code error_rate} always
    *     null (a group has neither); absent otherwise and in the group detail
+   * @param status the issue status on read (ADR-0010 C-266): {@code open} (also without a stored
+   *     status and for a regressed group), {@code resolved} or {@code ignored}
+   * @param regressed whether the group was resolved and occurred again after that (in the resolved
+   *     version or a later one when one is set; 15 §9.7)
+   * @param issue the status a user last set, or null when none was ever set
    */
   @Schema(name = "ErrorGroup")
   public record ErrorGroupRow(
@@ -394,7 +399,72 @@ public final class StatsViews {
       @JsonProperty("is_new") boolean isNew,
       List<Breakdown> services,
       List<VersionRef> versions,
-      @JsonInclude(JsonInclude.Include.NON_NULL) Delta delta) {}
+      @JsonInclude(JsonInclude.Include.NON_NULL) Delta delta,
+      @Schema(
+              allowableValues = {"open", "resolved", "ignored"},
+              description =
+                  "The issue status on read: open (also without a stored status and for a"
+                      + " regressed group), resolved or ignored")
+          String status,
+      @Schema(
+              description =
+                  "The group was resolved and occurred again after that (in the resolved version or"
+                      + " a later one when one is set); it is open again")
+          boolean regressed,
+      @Schema(description = "The status a user last set; null when none was ever set")
+          @Nullable ErrorIssue issue) {}
+
+  /**
+   * The status a user last set on an error group (15 §9.7, ADR-0010 C-266; PG {@code
+   * error_issue_status}).
+   *
+   * @param storedStatus the stored status ({@code open}, {@code resolved} or {@code ignored}); a
+   *     regressed group keeps {@code resolved} here
+   * @param resolvedInVersion the version that carries the fix, or null
+   * @param note the user's note (user content, at most 500 characters), or null
+   * @param changedByName the display name (else user name) of the user, or null
+   * @param changedAt the time of the change
+   */
+  @Schema(name = "ErrorIssue")
+  public record ErrorIssue(
+      @Schema(allowableValues = {"open", "resolved", "ignored"}) @JsonProperty("stored_status")
+          String storedStatus,
+      @JsonProperty("resolved_in_version") @ArgosUntrusted @Nullable String resolvedInVersion,
+      @ArgosUntrusted @Nullable String note,
+      @JsonProperty("changed_by_name") @ArgosUntrusted @Nullable String changedByName,
+      @JsonProperty("changed_at") Instant changedAt) {}
+
+  /**
+   * One status change of an error group (PG {@code error_issue_history}).
+   *
+   * @param status the status set
+   * @param resolvedInVersion the version given with {@code resolved}, or null
+   * @param note the note (user content), or null
+   * @param changedByName the display name (else user name) of the user, or null
+   * @param changedAt the time of the change
+   */
+  @Schema(name = "ErrorIssueChange")
+  public record ErrorIssueChange(
+      @Schema(allowableValues = {"open", "resolved", "ignored"}) String status,
+      @JsonProperty("resolved_in_version") @ArgosUntrusted @Nullable String resolvedInVersion,
+      @ArgosUntrusted @Nullable String note,
+      @JsonProperty("changed_by_name") @ArgosUntrusted @Nullable String changedByName,
+      @JsonProperty("changed_at") Instant changedAt) {}
+
+  /**
+   * An error group's status after {@code PUT .../errors/groups/{groupId}/status}.
+   *
+   * @param groupId the group
+   * @param status the status on read (a status just set never regresses: {@code regressed} false)
+   * @param regressed always false right after a change
+   * @param issue the stored status
+   */
+  @Schema(name = "ErrorIssueStatus")
+  public record ErrorIssueStatus(
+      @JsonProperty("group_id") String groupId,
+      @Schema(allowableValues = {"open", "resolved", "ignored"}) String status,
+      boolean regressed,
+      ErrorIssue issue) {}
 
   /**
    * An application version.
@@ -417,6 +487,7 @@ public final class StatsViews {
    * @param byService per service
    * @param recentTx the latest transactions of the group (raw window), at most 10
    * @param rawWindow the raw window of by_instance and recent_tx
+   * @param history the status changes of the group, newest first, at most 50 (ADR-0010 C-266)
    */
   @Schema(name = "ErrorGroupDetail")
   public record ErrorGroupDetail(
@@ -427,5 +498,7 @@ public final class StatsViews {
       @JsonProperty("by_instance") List<Breakdown> byInstance,
       @JsonProperty("by_service") List<Breakdown> byService,
       @JsonProperty("recent_tx") List<RelatedTx> recentTx,
-      @JsonProperty("raw_window") @Nullable RawWindow rawWindow) {}
+      @JsonProperty("raw_window") @Nullable RawWindow rawWindow,
+      @Schema(description = "Status changes of the group, newest first, at most 50")
+          List<ErrorIssueChange> history) {}
 }

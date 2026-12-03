@@ -8,7 +8,11 @@
 // that expand with Right / Enter; a step row opens the side panel. A SUMMARY step (summary mode,
 // ADR-0010 C-141) is no interval of the time axis: its row has no bar (variant `none`), the kind
 // and count are in its name, and the count, total and longest of the summarized steps follow it.
-// The compare view reuses it with a shared scale.
+// The redesign of docs/15 §9.13 (ADR-0010 C-265 (3)) adds the critical path highlight (the steps of
+// model/criticalPath.ts drawn with the bold outline and their time in bold, a folded run when one of
+// its members is on the path), the `×N` count of a folded run as a chip and the N+1 badge on a run
+// (or an agent-folded step) of a statement that ran 10 times or more in the request; activating a
+// folded run also selects it for the side panel. The compare view reuses it with a shared scale.
 import { useTranslation } from 'react-i18next';
 
 import { SafeText } from '../../components/SafeText';
@@ -24,9 +28,10 @@ import {
 } from '../../components/waterfall';
 
 import type { TransactionDetail, TransactionStep } from './data/transactionApi';
+import { isNPlusOne } from './model/criticalPath';
 import { isPointEventType, nodeSelfTime, type Interval } from './model/selfTime';
 import { isSummaryStep, profileTotal, timelineItems, type TimelineItem } from './model/timeline';
-import type { TreeNode } from './model/tree';
+import type { GroupNode, TreeNode } from './model/tree';
 import { StepName, StepTypeBadge } from './parts';
 
 export interface TimelineViewProps {
@@ -39,11 +44,34 @@ export interface TimelineViewProps {
   readonly selectedSeq?: number | null;
   /** A step row was activated (Enter or click); null for the transaction row. */
   readonly onSelect?: (step: TransactionStep | null) => void;
+  /** A folded run was activated (it also expands or collapses). */
+  readonly onSelectGroup?: (group: GroupNode) => void;
+  /** Key of the selected folded run (`g<first>-<last>`). */
+  readonly selectedGroupKey?: string | null;
+  /** Steps on the critical path (seq); null or absent: no highlight. */
+  readonly critical?: ReadonlySet<number> | null;
+  /** Executions per SQL statement in the request, for the N+1 badge. */
+  readonly sqlExecutions?: ReadonlyMap<string, number>;
   /** Accessible name of the list. */
   readonly label: string;
   readonly maxHeight?: number;
   readonly labelWidth?: number;
   readonly 'data-testid'?: string;
+}
+
+/** The N+1 badge of a row (a statement run 10 times or more in the request). */
+function NPlusOneBadge({ count }: { readonly count: number }) {
+  const { t } = useTranslation(['common', 'tx']);
+  return (
+    <span
+      className="tx-badge tx-badge--warn"
+      title={t('tx:timeline.nPlusOneTip', { count })}
+      data-testid="transaction-n-plus-one"
+      data-count={count}
+    >
+      {t('tx:timeline.nPlusOne')}
+    </span>
+  );
 }
 
 function selfSegments(gaps: readonly Interval[]): WaterfallSegment[] {
@@ -58,6 +86,10 @@ export function TimelineView({
   totalMs,
   selectedSeq = null,
   onSelect,
+  onSelectGroup,
+  selectedGroupKey = null,
+  critical = null,
+  sqlExecutions,
   label,
   maxHeight,
   labelWidth,
@@ -68,6 +100,13 @@ export function TimelineView({
   const total = totalMs ?? profileTotal(detail);
   const stackLabel = t('tx:timeline.stackMarker');
   const errorLabel = t('tx:timeline.errorMarker');
+  const onPath = (seq: number): boolean => critical?.has(seq) === true;
+  const nPlusOneOf = (step: TransactionStep): number | null =>
+    sqlExecutions !== undefined &&
+    step.type.toUpperCase() === 'SQL' &&
+    isNPlusOne(sqlExecutions, step.sql_id)
+      ? (sqlExecutions.get(step.sql_id ?? '') ?? null)
+      : null;
 
   const renderRow = (item: TimelineItem) => {
     if (item.kind === 'root') {
@@ -103,18 +142,26 @@ export function TimelineView({
       const errorRun = node.type === 'ERROR';
       const markerKind = errorRun ? 'error' : 'stack';
       const markerLabel = errorRun ? errorLabel : stackLabel;
+      const groupCritical = !point && node.children.some((member) => onPath(member.step.seq));
+      const groupNPlusOne = nPlusOneOf(node.first);
       return (
         <WaterfallRow
           depth={depth + 1}
           icon={<StepTypeBadge type={node.type} />}
           name={
-            <span className="tx-group-name" data-testid="transaction-group" data-count={node.count}>
+            <span
+              className="tx-group-name"
+              data-testid="transaction-group"
+              data-count={node.count}
+              data-critical={groupCritical ? 'true' : undefined}
+            >
+              <StepName step={node.first} />
               {point ? null : (
-                <span className="tx-group-name__count">
-                  {t('tx:tree.groupCount', { count: node.count })}
+                <span className="tx-badge tx-badge--count tx-group-name__count">
+                  {t('tx:tree.groupCount', { count: node.executions })}
                 </span>
               )}
-              <StepName step={node.first} />
+              {groupNPlusOne === null ? null : <NPlusOneBadge count={groupNPlusOne} />}
             </span>
           }
           trailing={
@@ -123,9 +170,14 @@ export function TimelineView({
                 {t('tx:tree.groupCount', { count: node.count })}
               </span>
             ) : (
-              <ValueText value={node.sumMs} unit="ms" />
+              <ValueText
+                value={node.sumMs}
+                unit="ms"
+                className={groupCritical ? 'tx-critical-time' : undefined}
+              />
             )
           }
+          emphasis={groupCritical ? 'critical' : undefined}
           startMs={node.startMs}
           elapsedMs={point ? 0 : node.elapsedMs}
           totalMs={total}
@@ -184,21 +236,35 @@ export function TimelineView({
         />
       );
     }
+    const stepCritical = onPath(step.seq);
+    const stepNPlusOne = step.repeat > 1 ? nPlusOneOf(step) : null;
     return (
       <WaterfallRow
         depth={depth + 1}
         icon={<StepTypeBadge type={step.type} />}
-        name={<StepName step={step} />}
+        name={
+          <span className="tx-step-name" data-critical={stepCritical ? 'true' : undefined}>
+            <StepName step={step} />
+            {stepNPlusOne === null ? null : <NPlusOneBadge count={stepNPlusOne} />}
+          </span>
+        }
         trailing={
           isStack ? undefined : (
             <span className="tx-pair">
               {step.repeat > 1 ? (
-                <span>{t('tx:panel.repeatValue', { count: step.repeat })}</span>
+                <span className="tx-badge tx-badge--count">
+                  {t('tx:panel.repeatValue', { count: step.repeat })}
+                </span>
               ) : null}
-              <ValueText value={step.elapsed_ms} unit="ms" />
+              <ValueText
+                value={step.elapsed_ms}
+                unit="ms"
+                className={stepCritical ? 'tx-critical-time' : undefined}
+              />
             </span>
           )
         }
+        emphasis={stepCritical ? 'critical' : undefined}
         startMs={step.start_offset_ms}
         elapsedMs={step.elapsed_ms}
         totalMs={total}
@@ -304,7 +370,10 @@ export function TimelineView({
         return {
           level: row.depth + 2,
           expanded: row.hasChildren ? row.expanded : undefined,
-          selected: row.node.kind === 'step' && row.node.step.seq === selectedSeq,
+          selected:
+            row.node.kind === 'step'
+              ? row.node.step.seq === selectedSeq
+              : row.node.key === selectedGroupKey,
         };
       }}
       onActivate={(item) => {
@@ -315,6 +384,7 @@ export function TimelineView({
         const node = item.row.node;
         if (node.kind === 'group') {
           onToggle(node, !item.row.expanded);
+          onSelectGroup?.(node);
         } else {
           onSelect?.(node.step);
         }

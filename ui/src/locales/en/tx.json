@@ -44,8 +44,8 @@
     "copyLink": "Copy link",
     "adjacent": {
       "pending": "Loading the list order…",
-      "noList": "Previous and next need the list this transaction was opened from. Open it from the $t(common:term.xlog) list.",
-      "notXlog": "Previous and next are available when the transaction is opened from the $t(common:term.xlog) list.",
+      "noList": "Previous and next need the list this transaction was opened from. Open it from the $t(common:term.xlog) list or the transaction explorer.",
+      "notXlog": "Previous and next are available when the transaction is opened from the $t(common:term.xlog) list or the transaction explorer.",
       "listEmpty": "The list this transaction was opened from has no transactions.",
       "notInList": "This transaction is not in the first 1,000 rows of the list it was opened from.",
       "listError": "The list could not be loaded, so previous and next are not available.",
@@ -143,7 +143,9 @@
     "compare": "Compare with a normal request",
     "noSample": "No normal request of this service is available to compare with.",
     "sampleSameInstance": "The normal request ran on the same instance.",
-    "sampleOtherInstance": "The normal request ran on another instance."
+    "sampleOtherInstance": "The normal request ran on another instance.",
+    "titleShort": "Same service, ±30 minutes",
+    "slowerThan": "Slower than {{percentile}}% of them"
   },
   "compare": {
     "title": "Comparison with a normal request",
@@ -185,7 +187,12 @@
     "startTip": "Starts at",
     "elapsedTip": "Takes",
     "selfTip": "Self time",
-    "uninstrumentedTip": "Not covered by steps:"
+    "uninstrumentedTip": "Not covered by steps:",
+    "critical": "Highlight the critical path",
+    "criticalHint": "The critical path is the chain of steps that decided when the request ended.",
+    "nPlusOne": "N+1",
+    "nPlusOneTip_one": "The same SQL ran {{count, number}} time in this request (N+1 suspect).",
+    "nPlusOneTip_other": "The same SQL ran {{count, number}} times in this request (N+1 suspect)."
   },
   "tree": {
     "label": "Call tree",
@@ -218,7 +225,22 @@
     "summaryCount": "Steps",
     "summaryTotal": "Total time",
     "summaryMax": "Longest",
-    "summaryFailures": "Failures"
+    "summaryFailures": "Failures",
+    "emptyTitle": "No step selected",
+    "emptyHint": "Select a row of the timeline to see its SQL, timing and errors.",
+    "groupTitle": "Folded repeats",
+    "nPlusOne_one": "The same SQL ran {{count, number}} time in this request (N+1 suspect): {{total}} in total, {{share}} of the response time.",
+    "nPlusOne_other": "The same SQL ran {{count, number}} times in this request (N+1 suspect): {{total}} in total, {{share}} of the response time.",
+    "executions": "Executions",
+    "avgMax": "Per call: average · longest",
+    "total": "Total",
+    "rowsPerCall": "Rows (first call)",
+    "db": "DB",
+    "bindMode": "Bind values",
+    "exploreSql": "Transactions that ran this SQL",
+    "error": "Error",
+    "errorSteps_one": "{{count, number}} failed",
+    "errorSteps_other": "{{count, number}} failed"
   },
   "params": {
     "title": "Bind parameters",
@@ -323,5 +345,49 @@
     "empty": "No headers were collected for this transaction.",
     "name": "Header",
     "value": "Value"
+  },
+  "nav": {
+    "label": "List navigation",
+    "backToXlog": "Back to $t(common:term.xlog)",
+    "backToExplorer": "Back to the transaction explorer",
+    "previous": "Previous transaction",
+    "next": "Next transaction",
+    "id": "ID"
+  },
+  "head": {
+    "label": "Transaction summary",
+    "statusError": "Error",
+    "statusOk": "OK",
+    "noTrace": "This request is not part of a distributed trace, so there is no trace to open.",
+    "more": "More actions",
+    "copyId": "Copy transaction ID",
+    "idCopied": "Transaction ID copied.",
+    "idCopyFailed": "The transaction ID could not be copied."
+  },
+  "facts": {
+    "label": "Key facts",
+    "ipMode": {
+      "full": "full",
+      "masked": "masked",
+      "off": "not collected",
+      "unknown": "mode unknown"
+    }
+  },
+  "composition": {
+    "title": "Where the time went",
+    "sql": "SQL",
+    "ext": "External calls",
+    "wait": "Connection wait",
+    "code": "Code",
+    "calls_one": "{{count, number}} call",
+    "calls_other": "{{count, number}} calls",
+    "statements_one": "{{count, number}} statement",
+    "statements_other": "{{count, number}} statements",
+    "aria": "Time composition: {{parts}}",
+    "part": "{{name}} {{value}} ({{share}})",
+    "none": "No response time to split."
+  },
+  "details": {
+    "title": "Request details"
   }
 }

@@ -1,64 +1,61 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The top summary of the transaction detail: every item of the docs/05 §2.2 first bullet
-// (ADR-0010 C-207 (4)) as label/value pairs, in the order of that list (the request URL as stored,
-// HTTP method and `url` of docs/14 §4.6, a collected string of docs/05 §2.0, follows the service;
-// the dash when the server sent none): service, response time,
-// status, time, instance, environment, version, kind, thread, CPU time and allocated memory ("Not
-// measurable" when the agent could not measure them, e.g. on a virtual thread: D-23, T-UI-007,
-// T-ACC-23), SQL count and time, connection wait total, external call count and time, error, trace
-// id (copy), user id and remote address as stored with their collection mode, the collected
-// headers and request id, and the calling application, service and instance. The flags of the row
-// (streaming, cut at the max duration, virtual thread, late, leaked, summary mode) and the
-// uninstrumented time (docs/15 §8.3, highlighted from 20 %) follow. Collected strings render through
-// SafeText only (SEC-60); a value the server did not send is the dash, never 0.
+// The request details card of the transaction detail. Every item of the docs/05 §2.2 first bullet
+// (ADR-0010 C-207 (4)) is on the screen: the status, response time, time, instance, version, thread,
+// trace id and remote IP are in the header card (HeaderCard.tsx, docs/15 §9.13), and this card holds
+// the rest as label/value pairs in the order of that list: service with the request URL as stored
+// (HTTP method and `url` of docs/14 §4.6, a collected string of docs/05 §2.0; the dash when the
+// server sent none), environment, kind, CPU time and allocated memory ("Not measurable" when the
+// agent could not measure them, e.g. on a virtual thread: D-23, T-UI-007, T-ACC-23), SQL count and
+// time, connection wait total, external call count and time, error, user id as stored with its
+// collection mode, the collected headers and request id, and the calling application, service and
+// instance with "Go to caller" (`caller.tx_id`, C-207 (2); disabled with its visible reason when the
+// calling transaction is not known). The flags of the row (streaming, cut at the max duration,
+// virtual thread, late, leaked, summary mode) and the uninstrumented time (docs/15 §8.3, highlighted
+// from 20 %) follow. Collected strings render through SafeText only (SEC-60); a value the server did
+// not send is the dash, never 0.
 import { useTranslation } from 'react-i18next';
 
+import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
 import { ValueText } from '../../components/ValueText';
-import { parseInstant } from '../../state/urlState';
-import { formatDateTime, formatDateTimeWithOffset } from '../../utils/format';
 
 import type { TransactionDetail } from './data/transactionApi';
-import { allocatedBytes, cpuTime, ipMode, userIdMode } from './data/transactionModel';
+import { allocatedBytes, cpuTime, userIdMode } from './data/transactionModel';
 import { kindOf } from './model/links';
 import { uninstrumentedTime } from './model/selfTime';
-import { CopyButton, Field } from './parts';
+import { Field } from './parts';
 
 export interface SummaryBarProps {
   readonly detail: TransactionDetail;
   /** Opens the headers tab (the summary lists the collected header names). */
   readonly onShowHeaders?: () => void;
+  /** The calling transaction's detail (callerHref), null when it is not known. */
+  readonly callerHref?: string | null;
+  readonly onNavigate?: (path: string) => void;
 }
 
-/** The time of the transaction in the browser zone, the UTC offset and ISO instant as tooltip. */
-function TimeValue({ ts }: { readonly ts: string }) {
-  const { i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? 'en';
-  const ms = parseInstant(ts) ?? Date.parse(ts);
-  if (!Number.isFinite(ms)) {
-    return <SafeText value={ts} mono />;
-  }
-  return (
-    <time
-      dateTime={ts}
-      title={`${formatDateTimeWithOffset(ms, locale)} · ${ts}`}
-      data-testid="transaction-time-value"
-      data-ts={ts}
-    >
-      {formatDateTime(ms, locale)}
-    </time>
-  );
-}
-
-export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
+export function SummaryBar({
+  detail,
+  onShowHeaders,
+  callerHref = null,
+  onNavigate,
+}: SummaryBarProps) {
   const { t } = useTranslation(['common', 'tx']);
   const cpu = cpuTime(detail);
   const alloc = allocatedBytes(detail);
-  const ip = ipMode(detail.ip_mode);
   const user = userIdMode(detail.user_id_mode);
   const kind = kindOf(detail);
   const headerNames = Object.keys(detail.headers);
+  // Why "Go to caller" is unavailable: no caller, an unknown caller, or no calling transaction found.
+  const callerReason =
+    callerHref !== null
+      ? null
+      : detail.caller === null
+        ? detail.flags.incoming_trace
+          ? t('tx:summary.callerUnknown')
+          : t('tx:summary.callerNone')
+        : t('tx:actions.callerNotFound');
   const uninstrumented = uninstrumentedTime(detail);
   const flags = detail.flags;
   const activeFlags = (
@@ -78,8 +75,8 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
       aria-labelledby="tx-summary-title"
       data-testid="transaction-summary"
     >
-      <h2 id="tx-summary-title" className="visually-hidden">
-        {t('tx:summary.title')}
+      <h2 id="tx-summary-title" className="tx-card-title">
+        {t('tx:details.title')}
       </h2>
       <dl className="tx-summary__grid">
         <Field label={t('tx:summary.service')} data-testid="transaction-field-service">
@@ -93,29 +90,8 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
             <SafeText value={detail.url} mono data-testid="transaction-url-value" />
           </span>
         </Field>
-        <Field
-          label={t('tx:summary.elapsed')}
-          value={detail.elapsed_ms}
-          data-testid="transaction-field-elapsed"
-        >
-          <ValueText value={detail.elapsed_ms} unit="ms" data-testid="transaction-elapsed-value" />
-        </Field>
-        <Field label={t('tx:summary.status')} data-testid="transaction-field-status">
-          <span data-testid="transaction-status-value" data-status={detail.http_status}>
-            {detail.http_status > 0 ? String(detail.http_status) : t('tx:summary.noStatus')}
-          </span>
-        </Field>
-        <Field label={t('tx:summary.time')} data-testid="transaction-field-time">
-          <TimeValue ts={detail.ts} />
-        </Field>
-        <Field label={t('tx:summary.instance')} data-testid="transaction-field-instance">
-          <SafeText value={detail.instance.name} />
-        </Field>
         <Field label={t('tx:summary.env')} data-testid="transaction-field-env">
           <SafeText value={detail.app.env} />
-        </Field>
-        <Field label={t('tx:summary.version')} data-testid="transaction-field-version">
-          <SafeText value={detail.version} />
         </Field>
         <Field label={t('tx:summary.kind')} data-testid="transaction-field-kind">
           <span data-testid="transaction-kind-value" data-kind={kind}>
@@ -123,9 +99,6 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
               `common:term.kind.${kind === 'BATCH' ? 'batch' : kind === 'MESSAGE' ? 'message' : 'http'}`,
             )}
           </span>
-        </Field>
-        <Field label={t('tx:summary.thread')} data-testid="transaction-field-thread">
-          <SafeText value={detail.thread} mono />
         </Field>
         <Field
           label={t('tx:summary.cpu')}
@@ -198,20 +171,6 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
             {detail.error ? <SafeText value={detail.error_class} mono /> : null}
           </span>
         </Field>
-        <Field label={t('tx:summary.traceId')} data-testid="transaction-field-trace-id">
-          {detail.trace_id === null ? (
-            <SafeText value={null} />
-          ) : (
-            <span className="tx-pair">
-              <SafeText value={detail.trace_id} mono data-testid="transaction-trace-id" />
-              <CopyButton
-                text={detail.trace_id}
-                label={t('tx:summary.copyTraceId')}
-                data-testid="transaction-copy-trace-id"
-              />
-            </span>
-          )}
-        </Field>
         <Field
           label={t('tx:summary.userId')}
           data-testid="transaction-field-user-id"
@@ -225,21 +184,6 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
             <span className="tx-muted">{t('tx:summary.notCollected')}</span>
           ) : (
             <SafeText value={detail.user_id} mono data-testid="transaction-user-id" />
-          )}
-        </Field>
-        <Field
-          label={t('tx:summary.remoteIp')}
-          data-testid="transaction-field-remote-ip"
-          note={
-            <span data-testid="transaction-ip-mode" data-mode={ip}>
-              {t(`tx:summary.ipMode.${ip}`)}
-            </span>
-          }
-        >
-          {ip === 'off' && detail.remote_ip === null ? (
-            <span className="tx-muted">{t('tx:summary.notCollected')}</span>
-          ) : (
-            <SafeText value={detail.remote_ip} mono data-testid="transaction-remote-ip" />
           )}
         </Field>
         <Field label={t('tx:summary.headers')} data-testid="transaction-field-headers">
@@ -273,11 +217,11 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
           label={t('tx:summary.caller')}
           data-testid="transaction-field-caller"
           note={
-            detail.caller === null
-              ? detail.flags.incoming_trace
-                ? t('tx:summary.callerUnknown')
-                : t('tx:summary.callerNone')
-              : undefined
+            callerReason === null ? undefined : (
+              <span id="tx-caller-reason" data-testid="transaction-caller-reason">
+                {callerReason}
+              </span>
+            )
           }
         >
           {detail.caller === null ? (
@@ -292,6 +236,26 @@ export function SummaryBar({ detail, onShowHeaders }: SummaryBarProps) {
                   : t('tx:summary.instanceId', { id: detail.caller.instance_id })}
               </span>
             </span>
+          )}
+          {callerHref === null ? (
+            <button
+              type="button"
+              className="control-button tx-caller__go"
+              disabled
+              aria-describedby="tx-caller-reason"
+              data-testid="transaction-caller"
+            >
+              {t('tx:actions.caller')}
+            </button>
+          ) : (
+            <SafeLink
+              href={callerHref}
+              onNavigate={onNavigate}
+              className="control-button tx-caller__go"
+              data-testid="transaction-caller"
+            >
+              {t('tx:actions.caller')}
+            </SafeLink>
           )}
         </Field>
         <Field

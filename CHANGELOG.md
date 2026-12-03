@@ -13,6 +13,37 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Application map (F-U11): `/apps/{id}/map` (one application, one or two hops) and `/map` (every
+  application of an environment) with applications, databases and external hosts, calls per minute,
+  p95 and error rate on the edges, a detail panel and draggable nodes. API
+  `GET /api/v1/apps/{appId}/map` and `GET /api/v1/map`; application-to-application edges come from
+  distributed traces (last hour of the range) and from outgoing calls to hosts that resolve to an
+  instrumented application.
+- Transaction explorer `/apps/{id}/explore`: condition chips (service, response time, status,
+  HTTP status, instance, error class, kind), a facet panel with counts, a summary (count, p50, p95,
+  errors, average time composition), a list with a per-row time composition bar, grouping by
+  instance or error, CSV, and saved views. XLog selections and the service detail's "explore slow
+  requests" open it with their conditions; transaction details opened from it step through its
+  order. When the list does not determine p50 and p95, they come from the XLog summary, whose
+  response (`POST /api/v1/apps/{appId}/xlog/summary`) now has `p50_ms`, `p95_ms` (nearest rank)
+  and `percentiles_estimated` (t-digest above two million matches).
+- Period comparison `/apps/{id}/compare` (F-U12): the range against the same time yesterday, last
+  week, the hour before the last deploy or a custom range, with key numbers and their changes,
+  overlaid charts, services sorted by p95 change, SQL and external host changes, and new and gone
+  error groups.
+- Two thread dumps compared: per-state counts, threads that kept an identical stack (possibly
+  stuck), new and gone threads, state and lock holder/waiter changes.
+- Error issue status: open, resolved (optionally in a version) or ignored per error group, with a
+  note and history; a resolved group that occurs again shows as regressed and open. API
+  `PUT /api/v1/apps/{appId}/errors/groups/{groupId}/status` (operator or admin) and `status`,
+  `regressed` in the error group responses (PostgreSQL tables `error_issue_status`,
+  `error_issue_history`, migration V016).
+- User-defined dashboards (F-U15): `/dashboards` and `/dashboards/{id}` with a 12-column grid,
+  drag-and-resize editing (also by keyboard), variables (applications, environment, instance),
+  eight widget types (time series, number, top list, table, XLog, active bars, alert status, note),
+  three templates, private or shared visibility and duplication. Widget data is chosen from the
+  metrics Argos collects (no query language). API `/api/v1/dashboards` (PostgreSQL table
+  `dashboards`, migration V015).
 - Repository skeleton: Gradle (Kotlin DSL) monorepo with convention plugins, JDK toolchains
   (agent modules target Java 8, server Java 21), dependency verification, and the React + TypeScript UI
   workspace built with pnpm.
@@ -1138,6 +1169,31 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Changed
 
+- Web UI shell (ADR-0010 C-263): the application and environment selectors form one joined
+  control; zoom in, zoom out and "now" moved into the time range panel (and stay on the `+`, `-`
+  and `n` keys). The side menu is grouped as All, Monitoring, Analysis, Alerts, Administration
+  (foldable) and About; on screens without an application the application screens stay in place,
+  shown unavailable with a hint, so the menu no longer changes shape between screens.
+- Overview: a tile view (status pill, key numbers, 1-hour trend, instances, last deploy; down and
+  warning tiles tinted) next to the table, the default when 12 or fewer applications are shown;
+  status summary pills, a running batches panel and a recent events strip (deploys, restarts,
+  configuration changes, alert transitions).
+- Application dashboard: a header with status and its reason, instances, version and last deploy;
+  the six key numbers in one card; a live XLog panel and an active transactions panel (per-instance
+  bars, longest running requests) under them. Instance tiles show their state with a tint instead
+  of a coloured side band.
+- Service detail is a hub: location trail, status pills, four key-signal cards with deploy markers,
+  where the time went (SQL, external, rest), version comparison, a latency histogram with p50 and
+  p95, tabs for SQL, external calls, error groups, instances and representative transactions, and
+  the service's dependencies.
+- Transaction detail: a header card (status, service, open trace as the one primary action, open
+  logs, copy link, more), a row of seven facts, a time composition bar (SQL, external, connection
+  wait, code), type badges, folded repeats with an N+1 mark, a critical path highlight, and the
+  selected step in the side panel. Unavailable actions are disabled with their reason as a tooltip
+  instead of sentences between the buttons.
+- SQL statistics: a "Running now" card groups the requests currently executing SQL, with a
+  "possible lock wait" mark when the same statement runs 3 or more times at once for 3 seconds or
+  longer (database-internal locks are database monitoring and not shown).
 - Web UI visual refresh: the brand block and the side menu form one dark navigation column with
   the Argos mark, screens sit on a light canvas with charts, tables and panels as white cards,
   screen titles share one size, and dashboard tile values are larger. Every side menu item has an
@@ -1313,6 +1369,20 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   `noop`, `drop`), which release builds ignore.
 
 ### Fixed
+
+- Transaction detail: "Slower than N% of them" multiplied the server's 0 to 100 value by 100 again
+  (for example 9892%); it now shows the server's value rounded down.
+- SQL, error and external call details: the per-instance table and the related transactions show
+  instance names and shares instead of the dash or the numeric id.
+- Transaction explorer: the HTTP status facet showed the dash instead of the status codes; the HTTP
+  column no longer cuts the code.
+- Custom dashboard list: the title and description share one line instead of being cut in two.
+- XLog chart: the last time label of a narrow chart is no longer cut at the right edge.
+- Code blocks (SQL text) no longer indent from the content's left edge.
+- Service detail: the p50 and p95 labels of the latency distribution no longer overlap, the version
+  and SQL tables fit their cards, and both trend charts carry a title; a single trend chart (error
+  detail) takes the full width.
+- Application map: the "Not instrumented" tag stays inside its node.
 
 - Web UI: screens with a chart (XLog, dashboard and others) no longer scroll far past their
   content into an empty area; the hidden data table that screen readers use kept its full height.

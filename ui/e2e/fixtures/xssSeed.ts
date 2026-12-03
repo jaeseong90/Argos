@@ -185,6 +185,15 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/apps/:appId/instances': { scope: 'per-app' },
   '/apps/:appId/instances/:instanceId': { scope: 'per-app', tabs: INSTANCE_TABS },
   '/apps/:appId/map': { scope: 'per-app' },
+  // The map of an environment (C-266, F-U11): every application of the swept environments.
+  '/map': { scope: 'once' },
+  // User-defined dashboards (C-266): the list, and a dashboard id that may not exist (the page's
+  // not-found state); the collected names reach them through the widgets of a saved dashboard.
+  '/dashboards': { scope: 'once' },
+  '/dashboards/:dashboardId': { scope: 'once' },
+  // Transaction explorer (C-265) and period comparison (C-266) show collected names per app.
+  '/apps/:appId/explore': { scope: 'per-app' },
+  '/apps/:appId/compare': { scope: 'per-app' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -214,6 +223,8 @@ export interface RouteParams {
   readonly traceId: string;
   readonly traceTs: string;
   readonly ruleId: string;
+  /** A user-defined dashboard whose title, description and note carry a payload (C-266). */
+  readonly dashboardId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -234,6 +245,7 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     groupId: p.groupId,
     traceId: p.traceId,
     ruleId: p.ruleId,
+    dashboardId: p.dashboardId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

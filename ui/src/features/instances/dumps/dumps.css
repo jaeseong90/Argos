@@ -279,3 +279,75 @@
 .dump-stack__match--unknown {
   color: var(--color-warning-text, #6f5400);
 }
+
+/* Two dumps compared (docs/15 §9.8, ADR-0010 C-266) under docs/15 §13.1: threads that kept the
+   same stack are a WARN signal (pale tint and border, status pill with its label; no colour band),
+   numbers are tabular, nothing scrolls sideways at 1366 px. */
+.dump-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.dump-compare__pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.dump-compare__pick select {
+  max-width: min(320px, 100%);
+}
+
+.dump-compare__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+.dump-compare__table {
+  width: 100%;
+  font-size: var(--fs-sm, 12px);
+  font-variant-numeric: tabular-nums;
+}
+
+.dump-compare__num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dump-compare__suspects {
+  border-color: #f3c9a8;
+  background: #fffaf5;
+}
+
+.dump-compare__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  padding: 0 var(--space-2, 8px);
+  border-radius: 999px;
+  background: var(--color-bg, #ffffff);
+  color: var(--status-warn-text, #a33a00);
+  font-size: var(--fs-xs, 11px);
+  font-weight: 700;
+}
+
+.dump-compare__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-warn, #e65100);
+}
+
+.dump-compare__row--warn {
+  background: #fffaf5;
+}
+
+.dump-compare__list li {
+  align-items: center;
+}

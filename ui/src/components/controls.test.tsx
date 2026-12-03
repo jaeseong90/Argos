@@ -57,8 +57,12 @@ describe('TimeRangePicker (docs/15 §5, §6.5)', () => {
     expect(screen.queryByTestId('time-range-absolute')).toBeNull();
     await user.click(screen.getByTestId('time-range-prev'));
     await user.click(screen.getByTestId('time-range-next'));
+    // Zoom and "now" sit at the top of the range panel (docs/15 §3.2, ADR-0010 C-263).
+    await user.click(screen.getByTestId('time-range-preset'));
     await user.click(screen.getByTestId('time-range-zoom-in'));
+    await user.click(screen.getByTestId('time-range-preset'));
     await user.click(screen.getByTestId('time-range-zoom-out'));
+    await user.click(screen.getByTestId('time-range-preset'));
     await user.click(screen.getByTestId('time-range-now'));
     await user.click(screen.getByTestId('live-toggle'));
     expect(props.onShift).toHaveBeenNthCalledWith(1, -1);

@@ -669,6 +669,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 알림 규칙 생성·수정·삭제·비활성, 음소거, ACK | × | ○ | ○ |
 | 알림 채널 생성·URL/비밀값 변경·삭제·테스트 전송 | × | × | ○ |
 | 알림 채널 선택(규칙에 연결) | × | ○ | ○ |
+| 에러 이슈 상태 변경(열림·해결·무시, `PUT /apps/{appId}/errors/groups/{groupId}/status`, 14 §4.8, C-266). 조회자는 목록·상세에서 상태와 이력을 읽기만 한다. 감사 이벤트 없음(`x-argos-audit: none`, 11.1 닫힌 목록, 변경 기록은 PG `error_issue_history`) | × | ○ | ○ |
 | 앱 등록 승인·앱 그룹·Apdex T·등록 정책 | × | × | ○ |
 | 앱 삭제 | × | × | ○ |
 | 토큰 발급·회전·폐기 | × | × | ○ |
@@ -678,12 +679,14 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 개인정보 삭제 API·개인정보 설정 | × | × | ○ |
 | 보존 설정·TLS 리로드·마스터 키 상태 | × | × | ○ |
 | 자기 계정(비밀번호 변경·세션 목록·로그아웃) | ○ | ○ | ○ |
+| 사용자 정의 대시보드 목록·조회·생성·복제(14 §4.18, C-266) | ○ | ○ | ○ |
+| 사용자 정의 대시보드 수정·삭제 | 소유자 | 소유자 | ○(읽을 수 있는 것만: 자기 것·공유된 것) |
 | `/actuator/health` | 무인증 | | |
 | `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
 
 ### 7.11 객체 수준 권한
 
-식별자형 리소스(명령·명령 결과·세션·토큰·채널·개인정보 작업·설정 변경)는 UUIDv4. `GET /commands/{id}`·`/commands/{id}/result`는 `requested_by == principal` 또는 ADMIN(`ST-50-1`). 앱 범위 조회는 `app_id` 필수이며 1.x 앱 권한은 `AppAccessPolicy.check(principal, appId)` 한 지점에서 필터한다(1.0은 항상 허용).
+식별자형 리소스(명령·명령 결과·세션·토큰·채널·개인정보 작업·설정 변경·사용자 정의 대시보드)는 UUIDv4. 사용자 정의 대시보드(C-266)는 비공개면 소유자만 읽고 그 밖에는 관리자에게도 404(존재를 숨김), 공유면 로그인 사용자 모두 읽으며, 수정·삭제는 `ObjectAccessPolicy.requireOwnerOrAdmin`(그 밖은 403 `not_owner`). `GET /commands/{id}`·`/commands/{id}/result`는 `requested_by == principal` 또는 ADMIN(`ST-50-1`). 앱 범위 조회는 `app_id` 필수이며 1.x 앱 권한은 `AppAccessPolicy.check(principal, appId)` 한 지점에서 필터한다(1.0은 항상 허용).
 
 ### 7.12 Actuator
 

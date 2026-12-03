@@ -42,8 +42,10 @@ a.safe-link:hover {
   color: var(--color-text);
 }
 
+/* A figure element: margin 0 keeps it on the content's left edge (the browser default is 40px). */
 .code-block {
   position: relative;
+  margin: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);

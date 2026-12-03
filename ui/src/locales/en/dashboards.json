@@ -1,0 +1,319 @@
+{
+  "list": {
+    "title": "Dashboards",
+    "subtitle": "Your own dashboards and the ones others share with everyone.",
+    "templates": "Start a new dashboard",
+    "mine": "My dashboards",
+    "shared": "Shared with me",
+    "emptyMine": {
+      "title": "You have no dashboards yet.",
+      "description": "Start from a template or an empty layout; widgets show data Argos already collects."
+    },
+    "emptyShared": "Nobody has shared a dashboard yet.",
+    "columns": {
+      "title": "Name",
+      "owner": "Owner",
+      "visibility": "Sharing",
+      "widgets": "Widgets",
+      "updated": "Last saved",
+      "actions": "Actions"
+    }
+  },
+  "actions": {
+    "new": "New dashboard",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "copyTitle": "{{title}} (copy)"
+  },
+  "visibility": {
+    "private": "Private",
+    "shared": "Shared",
+    "privateHelp": "Only you can see it.",
+    "sharedHelp": "Everyone who can sign in can see it; only you and administrators can change it."
+  },
+  "templates": {
+    "empty": {
+      "name": "Empty dashboard",
+      "description": "A blank 12-column layout to fill with widgets."
+    },
+    "app": {
+      "name": "Application monitoring",
+      "description": "Throughput, response time, error rate, XLog, slow services and alerts."
+    },
+    "db": {
+      "name": "Database connections",
+      "description": "Connection pool usage, running requests and the SQL that takes the most time."
+    },
+    "external": {
+      "name": "External calls",
+      "description": "Time spent in external calls, the slowest hosts and their errors and timeouts."
+    },
+    "widgets": {
+      "tps": "TPS",
+      "p95": "p95 response time",
+      "errorRate": "Error rate",
+      "active": "Active transactions",
+      "throughput": "Throughput",
+      "responseTime": "Response time",
+      "xlog": "XLog",
+      "slowServices": "Slowest services (p95)",
+      "alerts": "Firing alerts",
+      "poolUsage": "Connection pool usage",
+      "activeRequests": "Running requests",
+      "sqlTime": "SQL by total time",
+      "slowSql": "Slowest SQL (p95)",
+      "extTime": "External call time and errors",
+      "slowHosts": "Slowest hosts (p95)",
+      "hostErrors": "Hosts by errors"
+    }
+  },
+  "settings": {
+    "createTitle": "New dashboard",
+    "editTitle": "Name and sharing",
+    "name": "Name",
+    "description": "Description",
+    "visibility": "Who can see it",
+    "start": "Start from",
+    "appsHelp": "Widgets that use $apps show these applications; you can change them later in the variables bar.",
+    "titleRequired": "Enter a name for the dashboard.",
+    "create": "Create dashboard",
+    "apply": "Apply"
+  },
+  "delete": {
+    "title": "Delete this dashboard?",
+    "body": "The dashboard is deleted for good. Collected data is not affected.",
+    "bodyShared": "Everyone it is shared with loses it too. Collected data is not affected."
+  },
+  "errors": {
+    "ownerLimit": "You already own 100 dashboards. Delete one to create another.",
+    "actionFailed": "That did not work. Try again in a moment."
+  },
+  "view": {
+    "fallbackTitle": "Dashboard",
+    "back": "All dashboards",
+    "owner": "Owner",
+    "savedAt": "Saved {{when}}",
+    "readOnly": "Only the owner or an administrator can change it.",
+    "settings": "Change name and sharing",
+    "editing": "Editing",
+    "saved": "Dashboard saved.",
+    "saveFailed": "The dashboard was not saved. Check your connection and try again.",
+    "conflict": "Someone else saved this dashboard while you were editing it. Reload to see their version; your changes are not saved.",
+    "reload": "Reload",
+    "notFound": {
+      "title": "This dashboard does not exist.",
+      "description": "It was deleted, or its owner has not shared it with you."
+    },
+    "unreadable": {
+      "title": "This dashboard was saved by a newer version of Argos.",
+      "description": "Open it after this server is upgraded."
+    },
+    "empty": {
+      "title": "This dashboard has no widgets yet.",
+      "description": "Choose Edit, then add widgets from the panel on the right.",
+      "readOnly": "Its owner has not added widgets yet."
+    },
+    "emptyEdit": "Pick a widget type and its data on the right, then choose Add to layout."
+  },
+  "unsaved": {
+    "title": "Leave without saving?",
+    "body": "Your changes to this dashboard are not saved yet.",
+    "stay": "Keep editing",
+    "leave": "Leave without saving"
+  },
+  "variables": {
+    "label": "Variables",
+    "apps": "Applications",
+    "env": "Environment",
+    "instance": "Instance",
+    "appsPlaceholder": "Choose applications",
+    "allEnvs": "All environments",
+    "allInstances": "All instances",
+    "hint": "Widgets that use $apps or $instance follow these choices.",
+    "editHint": "Drag a widget by its title to move it and by its corner to resize it. The choices here are saved as the defaults."
+  },
+  "grid": {
+    "label": "Widgets",
+    "position": "column {{x}}, row {{y}}, {{w}} columns by {{h}} rows",
+    "handle": "Move or resize {{type}} widget {{title}}, {{position}}",
+    "keys": "Arrow keys move the widget one cell. Shift and arrow keys change its size. Delete removes it. Enter opens its settings.",
+    "configure": "Settings of {{title}}",
+    "remove": "Remove {{title}}",
+    "moved": "{{title}} moved to column {{x}}, row {{y}}.",
+    "resized": "{{title}} is now {{w}} columns wide and {{h}} rows high.",
+    "removed": "{{title}} removed.",
+    "added": "{{title}} added at column {{x}}, row {{y}}.",
+    "full": "A dashboard holds at most 50 widgets."
+  },
+  "types": {
+    "timeseries": "Time series",
+    "number": "Number",
+    "toplist": "Top list",
+    "table": "Table",
+    "xlog": "XLog",
+    "active": "Active bars",
+    "alerts": "Alert status",
+    "note": "Note"
+  },
+  "panel": {
+    "addTitle": "Add widget",
+    "editTitle": "Widget settings",
+    "close": "Close widget settings",
+    "type": "Widget type",
+    "data": "Data: {{type}}",
+    "title": "Title",
+    "titlePlaceholder": "Optional",
+    "catalogHint": "Data comes from what Argos collects. There is no query language.",
+    "add": "Add to layout",
+    "apply": "Apply",
+    "remove": "Remove widget",
+    "source": "Source",
+    "sources": {
+      "app": "Application",
+      "instance": "Instance metrics"
+    },
+    "app": "Application",
+    "allApps": "All applications",
+    "appVariable": "$apps (variables bar)",
+    "oneApp": "With $apps, the first chosen application is shown.",
+    "series": "Series (up to {{max}})",
+    "instance": "Instance",
+    "allInstances": "All instances",
+    "instanceVariable": "$instance (variables bar)",
+    "metrics": "Metrics (up to {{max}})",
+    "metricsNeedInstance": "Choose an instance in the variables bar or above to list its metrics.",
+    "metricsLoading": "Loading the instance's metrics…",
+    "metricsEmpty": "This instance reported no metrics in the last 30 days.",
+    "metric": "Value",
+    "warn": "Warning threshold{{unit}}",
+    "critical": "Critical threshold{{unit}}",
+    "direction": "Bad when the value is",
+    "directions": {
+      "above": "At or above the threshold",
+      "below": "At or below the threshold"
+    },
+    "stats": "List",
+    "statsOptions": {
+      "services": "Services",
+      "sql": "SQL",
+      "external": "External hosts",
+      "errors": "Error groups"
+    },
+    "sort": "Rank by",
+    "limit": "Rows",
+    "text": "Text",
+    "textHint": "Plain text. Formatting and links are shown as typed.",
+    "invalid": {
+      "series": "Choose at least one series.",
+      "metrics": "Choose at least one metric.",
+      "thresholds": "The warning threshold must be reached before the critical one."
+    },
+    "metricsSearch": "Search metrics",
+    "metricsNone": "No metric matches.",
+    "instanceId": "Instance {{id}}"
+  },
+  "series": {
+    "tps": "TPS",
+    "count": "Requests",
+    "avg_ms": "Average response time",
+    "p95_ms": "p95 response time",
+    "p99_ms": "p99 response time",
+    "error_rate": "Error rate",
+    "active": "Active transactions",
+    "cpu": "Process CPU",
+    "system_cpu": "System CPU",
+    "heap_used": "Heap used",
+    "heap_max": "Heap max",
+    "gc_pause_ms": "GC pause",
+    "tomcat_busy_ratio": "Tomcat thread usage",
+    "pool_usage_ratio": "Connection pool usage",
+    "ext_time_ms": "External call time",
+    "ext_errors": "External call errors"
+  },
+  "sorts": {
+    "sum_ms": "Total time",
+    "count": "Count",
+    "avg_ms": "Average",
+    "p95_ms": "p95",
+    "p99_ms": "p99",
+    "max_ms": "Max",
+    "apdex": "Apdex",
+    "error_rate": "Error rate",
+    "errors": "Errors",
+    "timeouts": "Timeouts",
+    "first_seen": "First seen",
+    "last_seen": "Last seen"
+  },
+  "widget": {
+    "unknownApp": "Application {{id}}",
+    "firstApp": "First chosen application:",
+    "openXlog": "Open XLog",
+    "openActive": "Open active transactions",
+    "moreLines": "Showing {{shown}} of {{total}} series.",
+    "emptyNote": "This note is empty.",
+    "empty": {
+      "noApp": {
+        "title": "No application chosen.",
+        "description": "Choose applications in the variables bar."
+      },
+      "noInstance": {
+        "title": "No instance chosen.",
+        "description": "Choose an instance in the variables bar."
+      },
+      "noData": {
+        "title": "No data in this range.",
+        "description": "Widen the time range or choose another application."
+      },
+      "noMetrics": {
+        "title": "No metrics chosen.",
+        "description": "Edit the widget and choose the metrics to draw."
+      }
+    },
+    "number": {
+      "warnAt": "Warning {{value}}",
+      "criticalAt": "Critical {{value}}",
+      "state": {
+        "warn": "Warning",
+        "critical": "Critical"
+      }
+    },
+    "table": {
+      "app": "Application",
+      "name": {
+        "services": "Service",
+        "sql": "SQL",
+        "external": "Host",
+        "errors": "Error"
+      },
+      "caption": {
+        "services": "Services",
+        "sql": "SQL statements",
+        "external": "External hosts",
+        "errors": "Error groups"
+      }
+    },
+    "alerts": {
+      "none": "No alerts are firing.",
+      "server": "Argos server",
+      "acked": "Acknowledged",
+      "severity": {
+        "warn": "Warning",
+        "critical": "Critical"
+      }
+    }
+  },
+  "picker": {
+    "count_one": "{{count, number}} application",
+    "count_other": "{{count, number}} applications",
+    "more_one": "+{{count, number}} more",
+    "more_other": "+{{count, number}} more",
+    "search": "Search by name or environment",
+    "none": "No application matches.",
+    "full": "At most {{max}} applications.",
+    "chosen_one": "{{count, number}} chosen",
+    "chosen_other": "{{count, number}} chosen"
+  }
+}

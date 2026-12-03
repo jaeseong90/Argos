@@ -20,7 +20,7 @@ items:
     title: top summary - service, response time, status, time, instance, environment, version, kind, thread, CPU time and allocated memory, SQL count and time, connection wait, external calls, error, trace id, user id, remote IP, headers, request id, caller
     req: [F-U02, D-23, SEC-60]
     owner: WO-34
-    coverage: E2E (T-E2E-transaction-1); component SummaryBar.test.tsx (T-UI-007, T-ACC-23 display, T-UI-005)
+    coverage: E2E (T-E2E-transaction-1; since docs/15 §9.13 the status, response time, time, instance, version, thread, trace id and remote IP are in the header card, the rest in the request details card); component SummaryBar.test.tsx (T-UI-007, T-ACC-23 display, T-UI-005) and TransactionPage.redesign.test.tsx (T-UI-072 header card)
     route: /apps/{tx.captured_sql_stack.app_id}/transactions/{tx.captured_sql_stack.tx_id}?ts={tx.captured_sql_stack.ts}
     assert:
       - visible: transaction-summary
@@ -40,7 +40,7 @@ items:
     title: timeline - bars, indentation and share, uninstrumented time in grey, highlight from 20 %, stack capture icons
     req: [F-U02, DSN-15-11]
     owner: WO-34
-    coverage: E2E (T-E2E-transaction-3, uninstrumented time = the grey time of the transaction row); component TimelineView.test.tsx and model/selfTime.test.ts (union, async overlap, past the end, orphans, 20 % boundary, server value named when it differs)
+    coverage: E2E (T-E2E-transaction-3, uninstrumented time = the grey time of the transaction row); component TimelineView.test.tsx and model/selfTime.test.ts (union, async overlap, past the end, orphans, 20 % boundary, server value named when it differs); critical path, N+1 badge and folded-run panel TransactionPage.redesign.test.tsx and model/criticalPath.test.ts (T-UI-072)
     route: /apps/{tx.captured_sql_stack.app_id}/transactions/{tx.captured_sql_stack.tx_id}?ts={tx.captured_sql_stack.ts}
     assert:
       - visible: transaction-timeline
@@ -110,7 +110,7 @@ items:
     title: go to the calling transaction, open logs (F-U18), JSON export, copy the URL
     req: [F-U02, F-U18]
     owner: WO-34
-    coverage: E2E (T-E2E-transaction-10, caller navigation and the callee summary with the caller instance); component TransactionPage.actions.test.tsx (export name, 429, clipboard, SafeLink blocking javascript:)
+    coverage: E2E (T-E2E-transaction-10, caller navigation from the request details card and the callee summary with the caller instance, logs unavailable as an aria-disabled header action with its tooltip, JSON export from the header's more menu); component TransactionPage.actions.test.tsx (export name, 429, clipboard, SafeLink blocking javascript:)
     route: /apps/{tx.trace_root_two_apps.app_id}/transactions/{tx.trace_root_two_apps.tx_id}?ts={tx.trace_root_two_apps.ts}
     assert:
       - visible: transaction-actions

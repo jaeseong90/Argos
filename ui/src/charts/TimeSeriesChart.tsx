@@ -242,9 +242,11 @@ export function TimeSeriesChart({
     [baseline, series],
   );
   const offsetLabel =
-    baseline?.offset === '7d'
+    baseline?.label ??
+    (baseline?.offset === '7d'
       ? t('component.chart.baseline.sevenDays')
-      : t('component.chart.baseline.oneDay');
+      : t('component.chart.baseline.oneDay'));
+  const baselineColor = baseline?.color ?? null;
 
   // Values normalised once per input (null for gaps, never 0): uPlot data, tooltip and the table.
   const normalized = useMemo(() => {
@@ -276,6 +278,8 @@ export function TimeSeriesChart({
     ]),
     baseline: baselineSeries.map((entry) => entry.item.key),
     offset: baseline?.offset ?? null,
+    offsetLabel: baseline?.label ?? null,
+    baselineColor,
     height,
     syncKey: syncKey ?? null,
     locale,
@@ -298,6 +302,7 @@ export function TimeSeriesChart({
     series,
     baselineSeries,
     offsetLabel,
+    baselineColor,
     height,
     syncKey,
     locale,
@@ -310,6 +315,7 @@ export function TimeSeriesChart({
       series,
       baselineSeries,
       offsetLabel,
+      baselineColor,
       height,
       syncKey,
       locale,
@@ -328,6 +334,7 @@ export function TimeSeriesChart({
       series,
       baselineSeries,
       offsetLabel,
+      baselineColor,
       height,
       syncKey,
       locale,
@@ -397,7 +404,7 @@ export function TimeSeriesChart({
       ...baselineSeries.map((entry) =>
         baselineSeriesOptions(
           `${entry.item.label} (${offsetLabel})`,
-          seriesColor(entry.item, entry.index, container),
+          baselineColor ?? seriesColor(entry.item, entry.index, container),
           yScaleKey(entry.item.unit),
         ),
       ),
@@ -844,7 +851,9 @@ export function TimeSeriesChart({
               >
                 <span
                   className="chart-swatch chart-swatch--dashed"
-                  style={{ borderColor: seriesColor(entry.item, entry.index, over) }}
+                  style={{
+                    borderColor: baselineColor ?? seriesColor(entry.item, entry.index, over),
+                  }}
                   aria-hidden="true"
                 />
                 <SafeText value={entry.item.label} />

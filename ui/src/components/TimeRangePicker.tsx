@@ -206,120 +206,136 @@ export function TimeRangePicker({
       aria-label={t('component.timeRange.label')}
       data-testid="time-range-picker"
     >
-      <button
-        type="button"
-        className="control-button control-button--icon"
-        aria-label={t('component.timeRange.prev')}
-        title={t('component.timeRange.prev')}
-        onClick={() => {
-          onShift(-1);
-        }}
-        data-testid="time-range-prev"
-      >
-        <LeftOutlined aria-hidden="true" />
-      </button>
-      <span className="time-range__anchor">
+      {/* Previous, the range and next form one control (docs/15 §3.2, ADR-0010 C-263). */}
+      <span className="time-range__joined">
         <button
-          ref={triggerRef}
           type="button"
-          className="control-button time-range__trigger"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          title={title}
+          className="control-button control-button--icon"
+          aria-label={t('component.timeRange.prev')}
+          title={t('component.timeRange.prev')}
           onClick={() => {
-            setOpen((current) => !current);
+            onShift(-1);
           }}
-          data-testid="time-range-preset"
-          data-range={value.kind === 'relative' ? value.range : 'absolute'}
+          data-testid="time-range-prev"
         >
-          <ClockCircleOutlined aria-hidden="true" />
-          <span className="time-range__label">{label}</span>
+          <LeftOutlined aria-hidden="true" />
         </button>
-        <Popup
-          open={open}
-          onClose={() => {
-            setOpen(false);
+        <span className="time-range__anchor">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="control-button time-range__trigger"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            title={title}
+            onClick={() => {
+              setOpen((current) => !current);
+            }}
+            data-testid="time-range-preset"
+            data-range={value.kind === 'relative' ? value.range : 'absolute'}
+          >
+            <ClockCircleOutlined aria-hidden="true" />
+            <span className="time-range__label">{label}</span>
+          </button>
+          <Popup
+            open={open}
+            onClose={() => {
+              setOpen(false);
+            }}
+            label={t('component.timeRange.label')}
+            triggerRef={triggerRef}
+            className="time-range__popup"
+          >
+            <div className="time-range__panel">
+              {/* Zoom and "now" live here and on the keys + - n (docs/15 §13). */}
+              <div className="time-range__steps">
+                <button
+                  type="button"
+                  className="control-button"
+                  title={t('component.timeRange.zoomIn')}
+                  onClick={() => {
+                    onZoom('in');
+                    close();
+                  }}
+                  data-testid="time-range-zoom-in"
+                >
+                  <ZoomInOutlined aria-hidden="true" />
+                  {t('component.timeRange.zoomIn')}
+                </button>
+                <button
+                  type="button"
+                  className="control-button"
+                  title={t('component.timeRange.zoomOut')}
+                  onClick={() => {
+                    onZoom('out');
+                    close();
+                  }}
+                  data-testid="time-range-zoom-out"
+                >
+                  <ZoomOutOutlined aria-hidden="true" />
+                  {t('component.timeRange.zoomOut')}
+                </button>
+                <button
+                  type="button"
+                  className="control-button"
+                  onClick={() => {
+                    onNow();
+                    close();
+                  }}
+                  data-testid="time-range-now"
+                >
+                  {t('component.timeRange.now')}
+                </button>
+              </div>
+              <ul className="time-range__presets" aria-label={t('component.timeRange.presets')}>
+                {presets.map((range) => (
+                  <li key={range}>
+                    <button
+                      type="button"
+                      className={`time-range__preset${
+                        value.kind === 'relative' && value.range === range
+                          ? ' time-range__preset--current'
+                          : ''
+                      }`}
+                      aria-current={
+                        value.kind === 'relative' && value.range === range ? 'true' : undefined
+                      }
+                      onClick={() => {
+                        onPreset(range);
+                        close();
+                      }}
+                      data-testid={`time-range-preset-${range}`}
+                    >
+                      {presetLabel(range)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <AbsoluteForm
+                from={resolved.from}
+                to={resolved.to}
+                onApply={(from, to) => {
+                  onAbsolute(from, to);
+                  close();
+                }}
+                onCancel={close}
+              />
+            </div>
+          </Popup>
+        </span>
+        <button
+          type="button"
+          className="control-button control-button--icon"
+          aria-label={t('component.timeRange.next')}
+          title={t('component.timeRange.next')}
+          onClick={() => {
+            onShift(1);
           }}
-          label={t('component.timeRange.label')}
-          triggerRef={triggerRef}
-          className="time-range__popup"
+          data-testid="time-range-next"
         >
-          <div className="time-range__panel">
-            <ul className="time-range__presets" aria-label={t('component.timeRange.presets')}>
-              {presets.map((range) => (
-                <li key={range}>
-                  <button
-                    type="button"
-                    className={`time-range__preset${
-                      value.kind === 'relative' && value.range === range
-                        ? ' time-range__preset--current'
-                        : ''
-                    }`}
-                    aria-current={
-                      value.kind === 'relative' && value.range === range ? 'true' : undefined
-                    }
-                    onClick={() => {
-                      onPreset(range);
-                      close();
-                    }}
-                    data-testid={`time-range-preset-${range}`}
-                  >
-                    {presetLabel(range)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <AbsoluteForm
-              from={resolved.from}
-              to={resolved.to}
-              onApply={(from, to) => {
-                onAbsolute(from, to);
-                close();
-              }}
-              onCancel={close}
-            />
-          </div>
-        </Popup>
+          <RightOutlined aria-hidden="true" />
+        </button>
       </span>
-      <button
-        type="button"
-        className="control-button control-button--icon"
-        aria-label={t('component.timeRange.next')}
-        title={t('component.timeRange.next')}
-        onClick={() => {
-          onShift(1);
-        }}
-        data-testid="time-range-next"
-      >
-        <RightOutlined aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="control-button control-button--icon"
-        aria-label={t('component.timeRange.zoomIn')}
-        title={t('component.timeRange.zoomIn')}
-        onClick={() => {
-          onZoom('in');
-        }}
-        data-testid="time-range-zoom-in"
-      >
-        <ZoomInOutlined aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="control-button control-button--icon"
-        aria-label={t('component.timeRange.zoomOut')}
-        title={t('component.timeRange.zoomOut')}
-        onClick={() => {
-          onZoom('out');
-        }}
-        data-testid="time-range-zoom-out"
-      >
-        <ZoomOutOutlined aria-hidden="true" />
-      </button>
-      <button type="button" className="control-button" onClick={onNow} data-testid="time-range-now">
-        {t('component.timeRange.now')}
-      </button>
       <button
         type="button"
         className={`control-button live-toggle${live ? ' live-toggle--on' : ''}`}

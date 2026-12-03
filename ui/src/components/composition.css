@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* CompositionBar (docs/15 §9.13, §13.1): step type tokens for the parts, neutral grey for the rest. */
+.composition {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.composition__track {
+  display: flex;
+  min-width: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-surface);
+}
+
+.composition--sm .composition__track {
+  height: 8px;
+  border-radius: 2px;
+}
+
+.composition--md .composition__track {
+  height: 10px;
+}
+
+.composition--lg .composition__track {
+  height: 14px;
+  border-radius: 4px;
+}
+
+.composition__part {
+  flex: none;
+  height: 100%;
+}
+
+.composition__part--sql {
+  background: var(--step-sql);
+}
+
+.composition__part--ext {
+  background: var(--step-http);
+}
+
+.composition__part--wait {
+  background: var(--step-dbc);
+}
+
+.composition__part--rest {
+  background: var(--color-border-strong);
+}
+
+.composition__swatch {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}

@@ -220,7 +220,7 @@
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
 | `GET /apps/{appId}/xlog` | viewer | `from`, `to`, `kind`, `service[]`, `instance[]`, `error?`, `min_ms?`, `max_ms?`, `limit≤100000`, `color_by?: status\|instance\|service` | **컬럼형 JSON**: `data: { tx_id: string[](u64 문자열), ts: number[](epoch ms), elapsed_ms: number[], status: number[](0 정상 1 지연 2 에러), instance_id: number[], service_id: string[](u64 문자열), kind: number[] }`, `data.dictionary: { service: {id: name}, instance: {id: name} }`, `meta.shown/total/sampling`, `meta.slow_threshold_ms`, `meta.outages[]` | `xlog` | 범위 ≤ 24h. 10만 점 초과 시 A-5 샘플링(결정적). 응답 gzip. 2초(N-07) |
-| `POST /apps/{appId}/xlog/summary` | viewer | `{ from, to, min_ms, max_ms, kind, service[], instance[] }`(드래그 영역) | `{ count, by_service: [{service_id, name, count, avg_ms, max_ms, errors}](상위 10), by_instance[], by_error_class[], by_status[] }` | `xlog` | 범위 ≤ 24h, 1초 |
+| `POST /apps/{appId}/xlog/summary` | viewer | `{ from, to, min_ms, max_ms, kind, service[], instance[] }`(드래그 영역) | `{ count, by_service: [{service_id, name, count, avg_ms, max_ms, errors}](상위 10), by_instance[], by_error_class[], by_status[], p50_ms, p95_ms, percentiles_estimated }`. `p50_ms`·`p95_ms`는 영역의 `elapsed_ms` 최근접 순위(정렬한 값의 `ceil(p·n)`번째, 건수 0이면 null), 200만 건 초과는 t-digest 추정으로 `percentiles_estimated: true`(ADR-0010 C-270) | `xlog` | 범위 ≤ 24h, 1초 |
 
 부호 없는 64비트 키(`tx_id`와 xxh3_64 사전 키 `service_id`·`sql_id`·`host_id`·`db_id`·에러 그룹 키 등)는 REST·WS·CSV·URL 모두 부호 없는 10진 문자열이다(OpenAPI `type: string`, `pattern: '^[0-9]{1,20}$'`). 2^53 안쪽 정수 키(`app_id`·`instance_id` 등)는 number다. UI는 64비트 키를 불투명 문자열로 다루고 `Number()`로 바꾸지 않는다(C-175 (1)).
 
@@ -281,9 +281,15 @@
 | `GET /apps/{appId}/sql/{sqlId}` | viewer | `from`, `to` | `{ sql_normalized, sql_text(64KB, truncated), norm_version, series, by_db[], by_service[](count·share), by_instance[], wait_ms_total, related_tx: {note: "profiled only", items[]} }`. `wait_ms_total`은 측정하지 않는다(SQL 문에 연결 대기를 귀속하는 경로 없음, 1.x 백로그): 항상 null(C-178 (2)) | `sql_stat_*`, 사전, `xlog.sql_ids`(A-10) | |
 | `GET /apps/{appId}/external/stats` | viewer | `from`, `to`, `sort(sum_ms\|count\|errors\|timeouts\|avg_ms\|max_ms\|p95_ms)`, `limit≤500`, `compare_prev?` | `[{ host_id, host, path_pattern?, count, p50_ms, p95_ms, errors, timeouts, connect_failures, delta? }]`. `sort=p95_ms`는 추정 p95 순(C-222 (3)). 경로는 저장하지 않아 통계 키는 호스트이고 `path_pattern`은 항상 null(C-178 (3)·C-223 (5)) | `ext_stat_1m/1h` | |
 | `GET /apps/{appId}/external/{hostId}` | viewer | `from`, `to` | `{ host, series: {ts[], count[], errors[], timeouts[], connect_failures[], …}(버킷별 timeouts·connect_failures, C-222 (7)), by_service[], related_tx[] }` | | |
-| `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `sort(count\|first_seen\|last_seen)`, `limit≤500`, `compare_prev?` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[], delta?: {count(직전 구간 0이면 null), p95_ms: null, error_rate: null} }]`(C-222 (3)) | `error_stat_1m` + PG `error_groups` | |
-| `GET /apps/{appId}/errors/groups/{groupId}` | viewer | `from`, `to` | `{ ...group, sample_stack[](앱 프레임 표시), series, by_version[], by_instance[], by_service[], recent_tx[](10) }` | + `xlog.error_group_id` | |
-| `GET /apps/{appId}/map` | viewer | `from`, `to`, `kind` | `{ nodes: [{ id, type: app\|db\|external, name, env?, calls, error_rate, p95_ms }], edges: [{ from, to, calls, error_rate, p95_ms }] }` | `xlog.caller_app_id`, `sql_stat`, `ext_stat` | S(F-U11) |
+| `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `status?`(쉼표 목록 `open`(회귀 포함)·`regressed`·`resolved`(회귀 아님)·`ignored`·`all`, 없으면 무시 제외 전부, 모르는 값 400 `filter_invalid`, C-266), `sort(count\|first_seen\|last_seen)`, `limit≤500`, `compare_prev?` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[], delta?: {count(직전 구간 0이면 null), p95_ms: null, error_rate: null}, status(읽을 때의 상태 open\|resolved\|ignored, 회귀면 open), regressed, issue: {stored_status, resolved_in_version, note, changed_by_name, changed_at}\|null }]`(C-222 (3)). `status` 필터는 ClickHouse 문 자체를 좁힌다(남길 그룹 또는 뺄 그룹 목록, `limit`·`truncated` 의미 유지). CSV는 `status`·`regressed` 열을 끝에 더한다 | `error_stat_1m` + PG `error_groups`·`error_issue_status` | |
+| `GET /apps/{appId}/errors/groups/{groupId}` | viewer | `from`, `to` | `{ ...group(status·regressed·issue 포함), sample_stack[](앱 프레임 표시), series, by_version[], by_instance[], by_service[], recent_tx[](10), history[](상태 변경 최신순 50개: status, resolved_in_version, note, changed_by_name, changed_at) }` | + `xlog.error_group_id`, PG `error_issue_history` | |
+| `PUT /apps/{appId}/errors/groups/{groupId}/status` (A: `none`) | operator | `{ status: open\|resolved\|ignored, resolved_in_version?(resolved만, 1~128자, 제어 문자 거부), note?(≤500자, 줄바꿈·탭 허용) }` | `{ group_id, status, regressed: false, issue }` | PG `error_issue_status`(현재)·`error_issue_history`(변경마다 1행, 그룹당 최근 100개 유지) | 필드별 400 `invalid_request`(`status` required·invalid, `resolved_in_version` not_allowed·too_long·control_character, `note` too_long·control_character), 앱이나 그 앱의 `error_groups`에 없는 그룹 404. 조회자 403(C-266) |
+| `GET /apps/{appId}/map` | viewer | `from`, `to`, `kind`, `depth?: 1\|2`(기본 1) | `data: { center_app_id, depth, env, nodes[], edges[], nodes_total, range_minutes, trace_window: {from, to}\|null }`. 노드 `{ id(app:<app_id>\|db:<db_id>\|ext:<host_id>), type: app\|db\|external, app_id?, name, env?, status?(UP\|WARN\|STALE\|DOWN), db_id?, vendor?, host_id?, hosts[](이 앱으로 해석된 외부 호출 호스트, ≤ 5), instrumented, calls, calls_per_min, tps?, p95_ms, error_rate, timeout_rate?, sql_time_ms?, estimated }`, 간선 `{ from, to, basis: client\|trace, calls, calls_per_min, avg_ms, p95_ms, error_rate, timeout_rate?, time_share?, estimated }`(형이 다른 필드는 null). 그 앱 기준 `depth` 홉(양방향)의 앱과 `depth − 1` 홉 앱의 DB·외부 호스트, 그 사이 간선 전부. 후보 앱은 중심 앱의 환경 | `xlog`·`app_stat_1m/1h`(앱 노드), `sql_stat_raw/1m/1h`(앱→DB), `ext_stat_raw/1m/1h`(앱→외부), `xlog`(앱→앱, 트레이스), PG `apps`·`instances`·`dictionary` | 범위 ≤ 1년, 노드 ≤ 200(`meta.truncated`, `nodes_total`), 집계 행 ≤ 10,000, 10초. S(F-U11, C-266) |
+| `GET /map` | viewer | `env?`(없으면 전 환경), `from`, `to`, `kind` | 위와 같은 구조(`center_app_id`·`depth` null). 환경의 모든 앱(트래픽 없는 앱 포함)과 그 DB·외부 호스트·호출 | 위와 같음 | 위와 같음 |
+
+에러 이슈 상태(15 §9.7, C-266): 상태가 저장된 적 없는 그룹은 열림이다. **회귀**는 저장하지 않고 읽을 때마다 계산한다(서버는 읽기에서 쓰지 않는다). 저장된 상태가 `resolved`이고 그룹이 상태를 정한 뒤 다시 발생했으면(`error_groups.last_seen > changed_at`) `regressed: true`, `status: open`이며, 사용자가 새 상태를 정할 때까지 저장된 상태(`issue.stored_status = resolved`)와 이력은 그대로다. `resolved_in_version`이 있으면 변경 뒤 발생의 버전(`error_stat_1m`의 그룹·버전별 `max(last_ts) > changed_at`, 그런 그룹만 앱당 ClickHouse 문 1개)이 해결 버전과 같거나 뒤일 때만 회귀다. 버전 순서는 ① 같은 문자열 ② 숫자 버전(`v` 선택, 점으로 나눈 숫자 1~6개 + 한정자: 숫자가 다르면 숫자 순, 같으면 알려진 한정자 alpha < beta < milestone < rc < snapshot < 릴리스(없음·final·ga·release) < sp와 끝 번호, `+` 뒤 빌드 메타데이터는 무시) ③ 그 밖은 앱이 두 버전을 처음 본 시각(PG `dictionary` kind `app_version`의 `first_seen`, 배포 순)으로 정하고, 정할 수 없으면(버전 미보고, 미지 문자열, 같은 시각) **시간만으로** 판정해 회귀로 본다(고친 줄 알았던 문제를 숨기지 않는 쪽). `ignored`는 다시 발생해도 무시 그대로다. 앱의 저장 상태는 최근 변경 순 10,000행까지 읽는다(사람이 그룹마다 정하는 값이라 상한에 닿지 않는다). 상태 변경은 수집·알림·접근을 바꾸지 않아 감사하지 않는다(`x-argos-audit: none`, 16 §11.1 닫힌 목록, 변경 기록은 `error_issue_history`). 시각은 서버 시계(`changed_at`)와 에이전트 시계(`last_seen`)를 비교하므로 에이전트 시계가 늦으면 상태를 정한 직후 몇 초의 발생은 회귀로 세지 않을 수 있다.
+
+애플리케이션 맵(15 §9.15, C-266)의 수치 출처: 앱 노드는 범위의 앱 통계(14 §3 소스 규칙, 백분위는 DD 병합). 앱→DB·앱→외부 간선은 호출한 앱의 전수 SQL·외부 호출 통계(`basis: client`, 백분위는 버킷 추정 C-14, `time_share` = 호출 시간 ÷ 호출한 앱의 트랜잭션 시간 합). 앱→앱 간선은 원본 `xlog`의 분산 트레이스 부모·자식 관계(`basis: trace`): 피호출 트랜잭션이 `caller_app_id`(Argos tracestate, `propagation.argos-state.hosts`일 때만)로 호출 앱을 밝히면 그 값을, 아니면(기본 설정) 수신 `parent_span_id`와 같은 `span_id`를 가진 같은 트레이스의 트랜잭션 앱을 호출 앱으로 센다(4.7 호출자 판정과 같은 규칙). 이 조인은 ClickHouse에서 쌍마다 집계하며(호출 수·에러·평균·DD 백분위는 피호출 트랜잭션 기준, `kind`는 피호출 트랜잭션에 적용), 롤업에 호출 앱 차원이 없어 범위의 마지막 1시간 이내 원본 구간(`trace_window`, 원본 보존 안)만 읽는다. `calls_per_min`은 간선마다 자기 구간(통계는 `range_minutes`, 트레이스는 `trace_window`)으로 나눈다. 외부 호출 호스트(`scheme://host:port`)는 하나의 앱만 가리킬 때 그 앱 노드가 된다: 보관되지 않은 인스턴스 이름이 `host:port`, 인스턴스의 보고 호스트 이름 = `host`이고 이름이 `:port`로 끝남, 같은 환경의 앱 이름 = `host` 순(포트가 없으면 http 80·https 443). 그 호출은 `client` 간선이 되고 같은 쌍의 `trace` 간선보다 우선한다(범위 전체·전수·타임아웃 포함). 로드 밸런서·별칭·루프백 주소는 외부 노드로 남는다(앱→앱 트레이스 간선은 따로 보인다). 노드 200개 상한은 중심 앱 다음 `calls` 큰 순, 잘린 노드로 가는 간선은 뺀다. 한 요청은 ClickHouse 문 4개(트레이스 간선·외부 호출·SQL·앱 노드)로 끝난다.
 
 ### 4.9 액티브 트랜잭션 (F-U04)
 
@@ -418,6 +424,31 @@
 - 행 상한 10,000(초과 시 400 `limit_exceeded`, UI 안내). 시각은 `tz` 파라미터가 있으면 그 시간대 + 오프셋 표기, 없으면 UTC.
 - 감사 이벤트 `EXPORT_CSV`(화면·필터·행 수, C-106 (7))를 남긴다(SEC-80). 분당 10/사용자.
 
+### 4.18 사용자 정의 대시보드 (F-U15, C-266)
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /dashboards` | viewer | - | `[{ dashboard_id, title, description, visibility: private\|shared, owner_id, owner_name, can_edit, revision, widget_count, created_at, updated_at, updated_by_name }]` 수정 최신순 | 내 것 + 공유된 것만(남의 비공개는 관리자에게도 안 보임), 500행(`meta.truncated`). 정의는 싣지 않음. 소스 PG `dashboards` |
+| `POST /dashboards` (A: `none`) | viewer | `{ title(1~120), description?(≤500, 줄바꿈 허용), visibility?: private(기본)\|shared, definition }` | 201 대시보드(아래 `GET` 구조) | 소유자 = 호출자. 사용자당 100개(넘으면 409 `invalid_state`, detail `dashboards: too_many`) |
+| `GET /dashboards/{dashboardId}` | viewer | - | `{ ...목록 행, definition_version, definition }` | id는 UUIDv4(형식 오류 400 `invalid_request` detail `invalid_format`). 없거나 남의 비공개면 404 `not_found`(관리자 포함, 존재를 숨김) |
+| `PUT /dashboards/{dashboardId}` (A: `none`) | viewer(객체: 소유자·admin) | `{ title, description?, visibility, definition, revision }` 전체 교체 | 200 대시보드(`revision` + 1) | 소유자도 관리자도 아니면 403 `not_owner`. 읽은 뒤 다른 저장이 먼저면 409 `invalid_state`(detail `revision: conflict`)이고 아무것도 바꾸지 않는다(낙관적 동시성) |
+| `DELETE /dashboards/{dashboardId}` (A: `none`) | viewer(객체: 소유자·admin) | - | 204 | 403 `not_owner`, 404 |
+| `POST /dashboards/{dashboardId}/duplicate` (A: `none`) | viewer | `{ title? }`(본문 생략 가능, 없으면 원본 제목) | 201 사본(호출자 소유, 비공개, revision 1) | 읽을 수 있는 대시보드만(404). 사용자당 100개 |
+
+정의(`definition`, 15 §9.14) 형식 1: `{ version: 1, variables: { apps: [app_id](≤20, 중복 없음), env: string|null, instance: instance_id|null }, widgets: [{ id([A-Za-z0-9_-]{1,32}, 유일), type, title(≤120), x(0~11), y(0~199), w(2~12, x + w ≤ 12), h(1~4), options }] }`. 위젯 ≤ 50(넘으면 400 `limit_exceeded`), 압축 UTF-8 JSON ≤ 256 KiB(넘으면 400 `payload_too_large`; 요청 본문 상한도 256 KB, 7.2). `options`는 종류마다 닫힌 필드 집합이며 모르는 필드·종류·값은 필드별 detail의 400 `invalid_request`(경로 표기 `definition.widgets[2].options.series`):
+
+| 종류 | `options` |
+|---|---|
+| `timeseries` | `{ source: app, app, series: [](1~4, 4.4 `data.series` 이름: tps·count·avg_ms·p95_ms·p99_ms·error_rate·active·cpu·system_cpu·heap_used·heap_max·gc_pause_ms·tomcat_busy_ratio·pool_usage_ratio·ext_time_ms·ext_errors), instance? }` 또는 `{ source: instance, instance, metrics: [](1~8, 4.10 이름 목록의 시리즈 이름, ≤256자) }` |
+| `number` | `{ app, metric(4.4 `data.tiles`: tps·count·avg_ms·p95_ms·p99_ms·error_rate·active), warn?, critical?, direction?: above(기본)\|below }`(나쁜 방향으로 warn이 critical보다 먼저) |
+| `toplist` | `{ app, stats: services\|sql\|external, sort(4.8 그 목록의 정렬 필드), limit(1~20) }` |
+| `table` | `{ app, stats: services\|sql\|external\|errors, sort, limit(1~50) }` |
+| `xlog`·`active` | `{ app }`(앱 하나, `$apps`면 첫 앱) |
+| `alerts` | `{ app?: …\|null }`(null = 모든 앱, 환경 변수를 필터로) |
+| `note` | `{ text(≤2,000, 일반 텍스트) }` |
+
+`app`은 앱 id 또는 변수 `$apps`, `instance`는 인스턴스 id 또는 `$instance`다. 위젯 데이터는 기존 조회 API(4.4·4.5·4.8·4.9·4.10·4.13 `/overview/alerts`)를 그대로 부르며 자유 쿼리 언어는 없다(01 §6.4). 앱·인스턴스 id의 존재는 검사하지 않는다(삭제된 앱의 위젯은 데이터 없음으로 보인다). 정의의 모든 문자열과 `title`·`description`·`owner_name`은 사용자 입력이므로 클라이언트는 텍스트로만 렌더한다(`x-argos-untrusted`, 16 §9). 대시보드는 수집·알림·접근을 바꾸지 않는 보기라 변경은 감사하지 않는다(`x-argos-audit: none`, 16 §11.1 닫힌 목록, C-238 (5)).
+
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
 ### 5.1 연결
@@ -511,7 +542,8 @@
 | `/apps/:appId/stats/services[/:serviceId]` | 목록 `sort`, `limit`, `split=1`(버전별), 상세 `tab`(`sql`·`external`·`errors`) | `GET /services/stats`, `/services/{id}` |
 | `/apps/:appId/stats/sql[/:sqlId]`, `/stats/external[/:hostId]`, `/stats/errors[/:groupId]` | 목록 `sort`, `limit`, 에러 목록 `new=1` | 4.8 |
 | `/apps/:appId/instances[/:instanceId]` | 상세 `tab`(`metrics`·`env`·`commands`·`dumps`), `cmd`(명령 id), `q`(덤프 검색), `baseline=1` | `GET /apps/{appId}/instances`, `/instances/{id}`, `/metrics`, `/commands` |
-| `/apps/:appId/map` | - | `GET /map` |
+| `/apps/:appId/map`, `/map` | 공통 키만(깊이 1·2, 선택, 확대는 화면 상태, 옮긴 노드 위치는 뷰어 `localStorage` `argos.ui.mapPositions`) | `GET /apps/{appId}/map`, `GET /map?env=` |
+| `/dashboards`, `/dashboards/:dashboardId` | 공통 키만(`time`·`live`·`kind`). 변수(앱·환경·인스턴스)는 화면 상태(편집 중 저장하면 정의의 기본값), 편집 모드는 URL에 남지 않음 | `GET /dashboards`, `/dashboards/{id}`(4.18), 위젯마다 4.4·4.5·4.8·4.9·4.10·`/overview/alerts` |
 | `/alerts` | `state`, `severity`, `failedOnly`, `app`, `rule`, `tab`(`history`·`stats`), `days`(`7`·`30`) | `GET /alerts/events`, `/overview/alerts`, `/alerts/stats`, WS `alert` |
 | `/alerts/rules`, `/alerts/rules/new`, `/alerts/rules/:ruleId`, `/alerts/channels` | 규칙 목록 `app`, `enabled`, 편집기 `app`, `template` | 4.13 |
 | `/admin/apps`·`pending`·`instances`·`tokens`·`config`·`users`·`audit`·`privacy` | 리소스별(`app`, `q`, `tab`, `archived`, `change`, `job`, 감사 필터) | 4.14 |
@@ -536,16 +568,19 @@
 | 명령 결과 조회 | 요청자 | 요청자 | ○ |
 | 이벤트 생성(배포 마커) | - | ○ (또는 앱 토큰) | ○ |
 | 알림 규칙 CRUD·미리보기·템플릿 적용·ACK·음소거 | - | ○ | ○ |
+| 에러 이슈 상태 변경(열림·해결·무시, `PUT /apps/{appId}/errors/groups/{groupId}/status`, C-266) | - | ○ | ○ |
 | 알림 채널 생성·URL 변경·테스트 전송 | - | - | ○ |
 | 인스턴스 보관 | - | ○ | ○ |
 | 유효 설정 조회 | - | ○ | ○ |
 | 저장소 상태 | - | ○ | ○ |
 | 앱 생성·수정·삭제, 승인 대기, 토큰, 설정 변경·되돌리기, 킬 스위치 | - | - | ○ |
 | 사용자·역할·세션·감사 로그·개인정보 삭제·보존·개인정보 설정 | - | - | ○ |
+| 사용자 정의 대시보드 목록·조회·생성·복제(4.18) | ○ | ○ | ○ |
+| 사용자 정의 대시보드 수정·삭제(4.18) | 소유자 | 소유자 | ○(읽을 수 있는 것: 자기 것·공유된 것) |
 | 설정 토큰 부트스트랩 | public(토큰) | | |
 
 - 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 원천은 springdoc 런타임 스펙과 커밋된 `docs/api/openapi.yaml` 둘 다다(C-110). 역할 표기 없는 operation은 린트 실패(SEC-49).
-- 객체 수준: 명령·명령 결과는 `requested_by == me OR admin`. 알림 ACK는 operator 이상 누구나. 세션 리소스는 본인 또는 admin.
+- 객체 수준: 명령·명령 결과는 `requested_by == me OR admin`. 알림 ACK는 operator 이상 누구나. 세션 리소스는 본인 또는 admin. 사용자 정의 대시보드는 비공개면 소유자만 읽고(그 밖은 관리자도 404), 공유면 모두 읽으며, 수정·삭제는 소유자 또는 admin(그 밖은 403 `not_owner`, 4.18).
 
 ### 7.2 입력 상한
 
@@ -558,6 +593,8 @@
 | `limit` | 엔드포인트별(4장) |
 | 시간 범위 | 원본 조회 24h, 시계열 1년, 삭제 API 30일 |
 | 규칙 이름·채널 이름 | 128자, 메시지 템플릿 2KB, 사유 1KB |
+| 사용자 정의 대시보드 | 제목 120자, 설명 500자, 정의 256 KiB(압축 JSON)·위젯 50개, 사용자당 100개(4.18) |
+| 에러 이슈 상태 | 메모 500자, 해결 버전 128자, 그룹당 이력 100개(4.8) |
 
 초과는 400 `payload_too_large` 또는 `limit_exceeded`. 서버는 `maxHttpRequestHeaderSize` 16KB, 본문 1MB로 Tomcat 커넥터를 제한한다.
 

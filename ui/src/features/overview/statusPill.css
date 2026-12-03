@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Status pill (docs/15 §13.1 "상태 알약(● 라벨)"): dot and label on the faint tone of the status.
+   The tints are local values (docs/15 §13.1 examples); the text colours are the status -text tokens,
+   at least 4.5:1 on their tint. A neutral pill (a count without a signal) is white with a border. */
+.status-pill {
+  --pill-fg: var(--status-unknown-text, #4b5563);
+  --pill-bg: var(--color-surface, #f7f8fa);
+  --pill-dot: var(--status-unknown, #6b7280);
+
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-2, 8px);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--pill-fg);
+  font-size: var(--fs-sm, 12px);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.status-pill--up {
+  --pill-fg: var(--status-up-text, #1a7f37);
+  --pill-bg: #edf7f0;
+  --pill-dot: var(--status-up, #1a7f37);
+}
+
+.status-pill--warn {
+  --pill-fg: var(--status-warn-text, #a33a00);
+  --pill-bg: #fff3e8;
+  --pill-dot: var(--status-warn, #e65100);
+}
+
+.status-pill--down {
+  --pill-fg: var(--color-error-text, #a61b1b);
+  --pill-bg: var(--color-error-bg, #fdecea);
+  --pill-dot: var(--status-down, #c62828);
+}
+
+.status-pill--stale {
+  --pill-fg: var(--status-stale-text, #6f5400);
+  --pill-bg: var(--color-warning-bg, #fff8e1);
+  --pill-dot: var(--status-stale, #b58900);
+}
+
+.status-pill--neutral {
+  --pill-fg: var(--color-text, #1f2328);
+  --pill-bg: var(--color-bg, #ffffff);
+
+  border-color: var(--color-border, #e2e5ea);
+}
+
+.status-pill__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-dot);
+}
+
+.status-pill__label {
+  font-weight: 700;
+}
+
+.status-pill__reason {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}

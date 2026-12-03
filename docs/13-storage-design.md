@@ -513,6 +513,7 @@ WAL 레코드:   RECORD{seq, instance_id, batch_seq, table, payload}            
 | `GET /apps/{id}/external/stats`, `/external/{host_id}` | `ext_stat_raw/1m/1h` | Top N ≤ 500 |
 | `GET /apps/{id}/errors/stats`, `/errors/{group_id}` | `error_stat_1m`, 메타는 PG `error_groups`, 관련 트랜잭션은 `xlog.error_group_id` | |
 | `GET /instances/{id}/metrics` | `metric` / `metric_1m` / `metric_1h` | 시리즈 ≤ 50, 포인트 ≤ 2,000/시리즈 |
+| `GET /apps/{id}/map`, `GET /map` (애플리케이션 맵, C-266) | 앱 노드 6.1 규칙으로 `xlog` / `app_stat_1m` / `app_stat_1h`, 앱→DB `sql_stat_raw/1m/1h`(앱·`db_id`), 앱→외부 `ext_stat_raw/1m/1h`(앱·`host_id`), 앱→앱 원본 `xlog`의 트레이스 관계(`caller_app_id`, 없으면 수신 `parent_span_id` = 같은 트레이스의 `span_id` 조인, 범위 마지막 1시간 이내). 템플릿 `server/src/main/resources/sql/map/*` | 노드 ≤ 200, 집계 행 ≤ 10,000, 쌍마다 ClickHouse 집계(문 4개) |
 | `GET /apps/{id}/instances/compare` | `xlog`(≤6h) 또는 `service_stat_1m`를 인스턴스로 재집계할 수 없으므로 **`instance_stat_1m`**(4.7) | |
 | `GET /admin/storage/health` | `system.parts`, `system.merges`, `system.events`, `system.mutations`, 디스크 | 관리자 |
 
@@ -1066,7 +1067,7 @@ CREATE TABLE ch_schema_history (                   -- 13장
 );
 ```
 
-위 DDL의 기준은 V001(이 절 + C-11·C-16)이다(ADR-0010 C-98). 이 절에 없는 테이블은 그것을 쓰는 WO가 V002 이후 마이그레이션으로 더했다: `user_permissions`·`login_failures_unknown`(V002), `reconcile_results`(V005), `service_apdex_overrides`(V006), `alert_states`·`mutes`(V007), `webhook_signing_keys`(V008), `app_config`(V011). 역할은 별도 테이블이 아니라 `users.role` 열이다. 뒤 V 파일이 더한 열은 주석에 버전을 적고, 한 번 만든 V 파일은 다른 WO가 고치지 않는다. 전체 목록은 `server/src/main/resources/db/pg/`.
+위 DDL의 기준은 V001(이 절 + C-11·C-16)이다(ADR-0010 C-98). 이 절에 없는 테이블은 그것을 쓰는 WO가 V002 이후 마이그레이션으로 더했다: `user_permissions`·`login_failures_unknown`(V002), `reconcile_results`(V005), `service_apdex_overrides`(V006), `alert_states`·`mutes`(V007), `webhook_signing_keys`(V008), `app_config`(V011), `dashboards`(V015, 사용자 정의 대시보드 F-U15, C-266: `id UUID`(v4), `owner_id → users ON DELETE CASCADE`, `title VARCHAR(120)`, `description VARCHAR(500)`, `visibility private|shared`, `definition JSONB`(서버가 검증한 정의, ≤ 256 KiB·위젯 ≤ 50, 14 §4.18), `definition_version`, `revision`(낙관적 동시성, 수정마다 + 1), `created_at`·`updated_at`·`updated_by`, 색인 `(owner_id, updated_at DESC)`와 공유 행의 `(updated_at DESC)`, `argos_app` DML·`argos_backup` SELECT), `error_issue_status`·`error_issue_history`(V016, 에러 이슈 상태 C-266: 앱·에러 그룹마다 현재 상태 1행 `(app_id → apps, group_id)` PK, `status open|resolved|ignored`, `resolved_in_version VARCHAR(128)`(resolved일 때만, CHECK), `note VARCHAR(500)`(사용자 입력, 텍스트로만 렌더), `changed_by UUID`(FK 없음, 사용자는 익명화될 뿐), `changed_at`, 색인 `(app_id, status) WHERE status <> 'open'`. `error_groups`에 FK를 두지 않는다: 90일 미발생 정리(C-255 (5)) 뒤 다시 나타난 해결 그룹도 회귀로 보이도록 상태를 남긴다. 이력은 변경마다 1행 `id BIGSERIAL`, 같은 열, 색인 `(app_id, group_id, changed_at DESC, id DESC)`, 그룹당 최근 100행을 변경 트랜잭션 안에서 남기고 지운다. 회귀는 저장하지 않고 읽을 때 계산한다(14 §4.8). `argos_app` DML·시퀀스 USAGE, `argos_backup` SELECT). 역할은 별도 테이블이 아니라 `users.role` 열이다. 뒤 V 파일이 더한 열은 주석에 버전을 적고, 한 번 만든 V 파일은 다른 WO가 고치지 않는다. 전체 목록은 `server/src/main/resources/db/pg/`.
 
 | 테이블 | 보존·정리 작업(서버 ops 스케줄러) |
 |---|---|
@@ -1081,6 +1082,9 @@ CREATE TABLE ch_schema_history (                   -- 13장
 | `audit_logs` | 월 파티션, 설정 기간(`argos.retention.audit`, 기본 365일, 최소 90일) 지난 파티션을 `argos_audit` 계정의 보존 작업으로만 DROP(C-97, 12 §8.1) |
 | `user_sessions` | 만료·폐기 7일 후 삭제 |
 | `instances` | 7일 미접속 `archived_at`, 30일 후 삭제(참조 CH 데이터는 TTL이 처리) |
+| `dashboards` | 정리 작업 없음(사용자가 삭제). 사용자당 100개 상한(서버). 사용자는 익명화될 뿐 지워지지 않으므로(V012) 삭제된 사용자의 행도 남는다 |
+| `error_issue_status` | 정리 작업 없음. 사람이 `error_groups`에 있는 그룹에만 정하므로(없는 그룹은 API 404) 행 수는 사람이 정한 그룹 수다. 그룹이 90일 정리로 지워져도 남는다(다시 나타나면 회귀 판정에 쓴다). 앱 삭제는 소프트 삭제라 행이 남고 API로는 닿지 않는다(C-266) |
+| `error_issue_history` | 그룹당 최근 100행(상태 변경 트랜잭션이 넘는 행을 지움) |
 
 ## 13. 마이그레이션 러너(N-22, N-21)
 

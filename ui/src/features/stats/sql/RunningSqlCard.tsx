@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// "Running now" card above the SQL Top N (docs/15 §9.13 "SQL 통계", ADR-0010 C-265 (4)): the
+// requests of the application's latest active snapshot that are running a SQL statement, grouped by
+// statement (runningSql.ts), with how many run it, the longest elapsed time and the instances, and
+// the "possible lock wait" badge (≥ 3 concurrent requests and ≥ 3 s) whose tooltip says that
+// database-internal locks are database monitoring and not shown by Argos. Data as on the active
+// screen (useActiveSnapshot): `GET /apps/{appId}/active?kind=ALL` first, then every `active` push
+// replaces it (5 s), REST polling while the socket is silent. A group opens the active screen
+// filtered to state SQL. The statement is collected text: SafeText only.
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+
+import { errorInfo } from '../../../api/errors';
+import { untrusted } from '../../../api/untrusted';
+import { DataTable, type DataTableColumn } from '../../../components/DataTable';
+import { EmptyState } from '../../../components/EmptyState';
+import { ErrorState } from '../../../components/ErrorState';
+import { Hint } from '../../../components/Hint';
+import { NavIcon } from '../../../components/NavIcon';
+import { SafeLink } from '../../../components/SafeLink';
+import { SafeText } from '../../../components/SafeText';
+import { useFormat } from '../../../i18n/format';
+import type { CommonState } from '../../../state/urlState';
+import { asOfSeconds } from '../../active/model';
+import { useActiveSnapshot } from '../../active/useActiveSnapshot';
+import { StatusPill } from '../../overview/StatusPill';
+import { activeStateHref } from '../common/links';
+
+import {
+  RUNNING_SQL_MAX_GROUPS,
+  RUNNING_SQL_STATE,
+  runningSql,
+  type RunningSqlGroup,
+} from './runningSql';
+
+import '../services/hub/serviceHub.css';
+
+export interface RunningSqlCardProps {
+  readonly appId: number;
+  /** The carried keys of the SQL list (range, kind, environment, kiosk). */
+  readonly carried: Partial<CommonState>;
+}
+
+/** Instances of a group: up to two names, then "+N". */
+const SHOWN_INSTANCES = 2;
+
+export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
+  const { t } = useTranslation(['common', 'stats']);
+  const format = useFormat();
+  const navigate = useNavigate();
+  const snapshot = useActiveSnapshot(appId);
+  const shown = snapshot.latest;
+  const running = useMemo(() => runningSql(shown?.data), [shown]);
+  const href = activeStateHref(appId, carried, RUNNING_SQL_STATE);
+  const groups = running.groups.slice(0, RUNNING_SQL_MAX_GROUPS);
+  const more = running.groups.length - groups.length;
+
+  const columns = useMemo<DataTableColumn<RunningSqlGroup>[]>(
+    () => [
+      {
+        id: 'sql',
+        header: t('stats:columns.sql'),
+        value: (group) => group.sql ?? t('stats:sqlRunning.noText'),
+        mono: true,
+        maxLines: 1,
+        hideable: false,
+        render: (group) => <SafeText value={group.sql ?? t('stats:sqlRunning.noText')} mono />,
+      },
+      {
+        id: 'count',
+        header: t('stats:sqlRunning.count'),
+        kind: 'count',
+        value: (group) => group.count,
+        width: 96,
+      },
+      {
+        id: 'longest_ms',
+        header: t('stats:sqlRunning.longest'),
+        kind: 'ms',
+        value: (group) => group.longestMs,
+        width: 110,
+      },
+      {
+        id: 'instances',
+        header: t('stats:sqlRunning.instances'),
+        value: (group) => group.instances.length,
+        width: 200,
+        render: (group) => {
+          const named = group.instances.slice(0, SHOWN_INSTANCES);
+          const rest = group.instances.length - named.length;
+          return (
+            <span className="running-sql__instances" data-testid="stats-sql-running-instances">
+              {named.map((instance, index) => (
+                <span key={instance.instanceId}>
+                  {index > 0 ? ', ' : null}
+                  <SafeText value={instance.name ?? untrusted(String(instance.instanceId))} />
+                </span>
+              ))}
+              {rest > 0 ? (
+                <span>{t('stats:sqlRunning.moreInstances', { count: rest })}</span>
+              ) : null}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'lock_wait',
+        header: t('stats:sqlRunning.signal'),
+        value: (group) => (group.lockWait ? t('stats:sqlRunning.lockWait') : null),
+        width: 170,
+        render: (group) =>
+          group.lockWait ? (
+            <Hint title={t('stats:sqlRunning.lockWaitTip')}>
+              <span className="running-sql__lock" data-testid="stats-sql-lock-wait">
+                <StatusPill
+                  tone="warn"
+                  label={t('stats:sqlRunning.lockWait')}
+                  description={t('stats:sqlRunning.lockWaitTip')}
+                />
+              </span>
+            </Hint>
+          ) : null,
+      },
+    ],
+    [t],
+  );
+
+  let state: 'loading' | 'error' | 'empty' | 'ready';
+  if (shown === null) {
+    state = snapshot.query.isError ? 'error' : 'loading';
+  } else {
+    state = running.groups.length === 0 ? 'empty' : 'ready';
+  }
+  const age = shown === null ? null : asOfSeconds(shown, snapshot.now);
+  const onNavigate = (path: string): void => {
+    void navigate(path);
+  };
+
+  let body;
+  switch (state) {
+    case 'loading':
+      body = (
+        <div className="hub-skeleton" aria-hidden="true" data-testid="stats-sql-running-loading">
+          <span className="hub-skeleton__bar hub-skeleton__bar--row" />
+          <span className="hub-skeleton__bar hub-skeleton__bar--row" />
+        </div>
+      );
+      break;
+    case 'error':
+      body = (
+        <ErrorState
+          compact
+          error={errorInfo(snapshot.query.error)}
+          onRetry={() => {
+            void snapshot.query.refetch();
+          }}
+          data-testid="stats-sql-running-error"
+        />
+      );
+      break;
+    case 'empty':
+      body = (
+        <EmptyState
+          compact
+          icon={<NavIcon name="sql" />}
+          title={t('stats:sqlRunning.emptyTitle')}
+          description={t('stats:sqlRunning.emptyDescription')}
+          actions={[
+            {
+              label: t('stats:sqlRunning.openActive'),
+              onClick: () => {
+                onNavigate(href);
+              },
+              'data-testid': 'stats-sql-running-empty-open',
+            },
+          ]}
+          data-testid="stats-sql-running-empty"
+        />
+      );
+      break;
+    case 'ready':
+      body = (
+        <>
+          <DataTable
+            tableId="stats-sql-running"
+            caption={t('stats:sqlRunning.title')}
+            columns={columns}
+            rows={groups}
+            rowKey={(group) => group.sql ?? ''}
+            dataComplete
+            density="dense"
+            onRowOpen={() => {
+              onNavigate(href);
+            }}
+            openOnClick
+            rowAttributes={(group) => ({
+              'data-count': String(group.count),
+              'data-longest': String(group.longestMs),
+              'data-lock-wait': group.lockWait ? 'true' : 'false',
+            })}
+          />
+          {more > 0 ? (
+            <p className="hub-muted" data-testid="stats-sql-running-more">
+              {t('stats:sqlRunning.moreStatements', { count: more })}
+            </p>
+          ) : null}
+        </>
+      );
+      break;
+  }
+
+  return (
+    <section
+      className="hub-card running-sql"
+      aria-labelledby="stats-sql-running-title"
+      data-testid="stats-sql-running"
+      data-state={state}
+      data-requests={running.requests}
+    >
+      <div className="hub-card__head">
+        <div>
+          <h2 id="stats-sql-running-title" className="hub-card__title">
+            {t('stats:sqlRunning.title')}
+          </h2>
+          <p className="hub-card__subtitle" data-testid="stats-sql-running-as-of">
+            {snapshot.staleSeconds !== null
+              ? t('stats:sqlRunning.stale', { seconds: format.number(snapshot.staleSeconds) })
+              : age === null
+                ? t('stats:sqlRunning.subtitle')
+                : t('stats:sqlRunning.asOf', {
+                    count: running.requests,
+                    requests: format.number(running.requests),
+                    seconds: format.number(age),
+                  })}
+          </p>
+        </div>
+        <SafeLink
+          href={href}
+          onNavigate={onNavigate}
+          className="hub-card__link"
+          data-testid="stats-sql-running-open"
+        >
+          {t('stats:sqlRunning.openActive')}
+        </SafeLink>
+      </div>
+      {body}
+    </section>
+  );
+}

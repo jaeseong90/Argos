@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Facts of the dashboard header (docs/15 §9.13 "머리: 앱 이름·상태 알약(사유)·인스턴스 UP·버전·최근
+// 배포"), all from existing answers (nothing is guessed):
+//   - status: the worst state of the dashboard's instances (DOWN > STALE > WARN > UP, docs/14 §4.2
+//     "최악 기준"; no instance: none), and its reason: the server's WARN reasons of the WARN
+//     instances (`warn_reasons`, ADR-0010 C-216 (2)) or the number of instances that are not up;
+//   - instances up of total: UP and WARN instances count as up (the overview's rule);
+//   - version: the application version the running instances report (`GET /apps/{id}/instances`
+//     `version`), the most common one and how many other versions run beside it;
+//   - last deploy: the newest deploy event of the last 30 days (`GET /apps/{id}/events`);
+//   - firing: the FIRING and ACKED alerts of the response (`firing[]`), critical first.
+import type { DashboardInstance } from '../../../api/dashboard';
+import type { Instance, InstanceEvent } from '../../../api/instances';
+import { untrusted, type Untrusted } from '../../../api/untrusted';
+import { normalizeStatus, type InstanceStatus } from '../../../components/StatusBadge';
+import type { FiringRow } from '../sections/sectionsModel';
+
+/** Window of the "last deploy" question. */
+export const LAST_DEPLOY_WINDOW_MS = 30 * 24 * 60 * 60_000;
+
+const RANK: Readonly<Record<InstanceStatus | 'UNKNOWN', number>> = {
+  DOWN: 0,
+  STALE: 1,
+  WARN: 2,
+  UNKNOWN: 3,
+  UP: 4,
+};
+
+export interface HeaderStatus {
+  readonly status: InstanceStatus | 'UNKNOWN';
+  /** WARN reason codes of the WARN instances (distinct, in order of appearance). */
+  readonly warnReasons: readonly string[];
+  /** Instances in DOWN or STALE. */
+  readonly notUp: number;
+  readonly up: number;
+  readonly total: number;
+}
+
+/** The status of the dashboard's instances, or null without instances. */
+export function headerStatus(instances: readonly DashboardInstance[]): HeaderStatus | null {
+  if (instances.length === 0) {
+    return null;
+  }
+  let worst: InstanceStatus | 'UNKNOWN' = 'UP';
+  let up = 0;
+  const reasons: string[] = [];
+  for (const instance of instances) {
+    const status = normalizeStatus(instance.state);
+    if (RANK[status] < RANK[worst]) {
+      worst = status;
+    }
+    if (status === 'UP' || status === 'WARN') {
+      up += 1;
+    }
+    if (status === 'WARN') {
+      for (const reason of instance.warn_reasons) {
+        if (!reasons.includes(reason)) {
+          reasons.push(reason);
+        }
+      }
+    }
+  }
+  const notUp = instances.filter((instance) => {
+    const status = normalizeStatus(instance.state);
+    return status === 'DOWN' || status === 'STALE';
+  }).length;
+  return { status: worst, warnReasons: reasons, notUp, up, total: instances.length };
+}
+
+export interface HeaderVersion {
+  readonly version: Untrusted;
+  /** Other versions running beside it (a rolling deploy). */
+  readonly others: number;
+}
+
+/**
+ * The application version of the running instances (not archived; UP or WARN when any is, else
+ * all): the most common one (ties: the first in the list), or null when none reports one.
+ */
+export function headerVersion(instances: readonly Instance[]): HeaderVersion | null {
+  const live = instances.filter((instance) => instance.archived_at === null);
+  const running = live.filter((instance) => {
+    const status = normalizeStatus(instance.state);
+    return status === 'UP' || status === 'WARN';
+  });
+  const counts = new Map<string, number>();
+  for (const instance of running.length > 0 ? running : live) {
+    const version = instance.version;
+    if (version !== null && version !== '') {
+      counts.set(version, (counts.get(version) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [version, count] of counts) {
+    if (count > bestCount) {
+      best = version;
+      bestCount = count;
+    }
+  }
+  return best === null ? null : { version: untrusted(best), others: counts.size - 1 };
+}
+
+export interface HeaderDeploy {
+  readonly ts: number;
+  readonly version: Untrusted | null;
+  readonly title: Untrusted | null;
+}
+
+/** The newest deploy of the events (the API answers newest first; sorted again to be sure). */
+export function lastDeploy(events: readonly InstanceEvent[]): HeaderDeploy | null {
+  let best: HeaderDeploy | null = null;
+  for (const event of events) {
+    if (event.type !== 'deploy') {
+      continue;
+    }
+    const ts = Date.parse(event.ts);
+    if (!Number.isFinite(ts) || (best !== null && ts <= best.ts)) {
+      continue;
+    }
+    best = { ts, version: event.version, title: event.title };
+  }
+  return best;
+}
+
+export interface HeaderFiring {
+  readonly critical: number;
+  readonly warn: number;
+  /** The first firing row (critical first, then the newest): its rule and deep link. */
+  readonly top: FiringRow | null;
+}
+
+/** Counts by severity and the most severe firing row, or null when the server sends none. */
+export function headerFiring(rows: readonly FiringRow[] | null): HeaderFiring | null {
+  if (rows === null) {
+    return null;
+  }
+  const critical = rows.filter((row) => row.severity === 'critical').length;
+  const warn = rows.length - critical;
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1) ||
+      (b.since ?? 0) - (a.since ?? 0),
+  );
+  return { critical, warn, top: ordered[0] ?? null };
+}

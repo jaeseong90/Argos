@@ -11,13 +11,18 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The summary of a dragged XLog rectangle (14 §4.5 {@code POST /apps/{appId}/xlog/summary}): the
- * count and the largest groups by service, instance, exception class and HTTP status (10 each).
+ * count, the largest groups by service, instance, exception class and HTTP status (10 each), and
+ * p50 and p95 of the elapsed time (ADR-0010 C-270).
  *
  * @param count transactions in the rectangle
  * @param byService the services with the most transactions
  * @param byInstance the instances with the most transactions
  * @param byErrorClass the exception classes of the failed transactions
  * @param byStatus HTTP statuses
+ * @param p50Ms median elapsed of the rectangle, null without transactions (ADR-0010 C-270)
+ * @param p95Ms 95th percentile elapsed, null without transactions
+ * @param percentilesEstimated false: nearest rank over every transaction of the rectangle; true:
+ *     t-digest estimates (more than {@link XlogService#EXACT_PERCENTILE_ROWS} transactions)
  */
 @Schema(name = "XlogSummary")
 public record XlogSummary(
@@ -29,7 +34,11 @@ public record XlogSummary(
     @JsonProperty("by_error_class") @Schema(requiredMode = RequiredMode.REQUIRED)
         List<ErrorClassGroup> byErrorClass,
     @JsonProperty("by_status") @Schema(requiredMode = RequiredMode.REQUIRED)
-        List<StatusGroup> byStatus) {
+        List<StatusGroup> byStatus,
+    @JsonProperty("p50_ms") @Nullable Long p50Ms,
+    @JsonProperty("p95_ms") @Nullable Long p95Ms,
+    @JsonProperty("percentiles_estimated") @Schema(requiredMode = RequiredMode.REQUIRED)
+        boolean percentilesEstimated) {
 
   /**
    * The rectangle.

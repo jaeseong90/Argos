@@ -20,6 +20,7 @@ import {
   AlertRulesQ,
   AlertsQ,
   CommonQ,
+  CompareQ,
   DashboardQ,
   ErrorsQ,
   InstanceQ,
@@ -67,10 +68,19 @@ export type ScreenLabel =
   | 'licenses'
   | 'about'
   | 'search'
-  | 'account';
+  | 'account'
+  | 'customDashboards'
+  | 'customDashboard'
+  | 'globalMap'
+  | 'explore'
+  | 'compare';
 
-/** Side menu groups of docs/15 §3.3 (null: not in the menu). */
-export type MenuGroup = 'app' | 'stats' | 'global' | 'alerts' | 'admin' | 'about' | null;
+/**
+ * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
+ * (one application at a glance), analysis (from a service to the cause), alerts, administration
+ * and about.
+ */
+export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'alerts' | 'admin' | 'about' | null;
 
 export interface ScreenDef {
   /** Stable id (route id, menu key). */
@@ -87,6 +97,11 @@ export interface ScreenDef {
   readonly owner: string;
   /** The screen supports live mode (docs/15 §3.2 live toggle). */
   readonly live?: boolean;
+  /**
+   * The screen shows the URL filters as its own conditions (the transaction explorer), so the
+   * shell does not repeat them in its filter chip bar.
+   */
+  readonly ownsFilterChips?: boolean;
   /**
    * Loads the screen's component (a separate chunk, docs/15 §14). The screen's work order adds
    * this line; without it the route shows the placeholder (route-pending).
@@ -107,6 +122,47 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'WO-31',
     live: true,
     load: () => import('../features/overview').then((m) => m.OverviewPage),
+  },
+  {
+    id: 'dashboards',
+    path: 'dashboards',
+    scope: 'global',
+    label: 'customDashboards',
+    schema: CommonQ,
+    menu: 'global',
+    permission: 'view',
+    owner: 'C-266 (F-U15)',
+    load: () =>
+      import('../features/custom-dashboards/CustomDashboardsPage').then(
+        (m) => m.CustomDashboardsPage,
+      ),
+  },
+  {
+    id: 'custom-dashboard',
+    path: 'dashboards/:dashboardId',
+    scope: 'global',
+    label: 'customDashboard',
+    schema: CommonQ,
+    menu: null,
+    permission: 'view',
+    owner: 'C-266 (F-U15)',
+    // Widgets follow the global range; live mode moves it with the clock (docs/15 §9.14).
+    live: true,
+    load: () =>
+      import('../features/custom-dashboards/CustomDashboardPage').then(
+        (m) => m.CustomDashboardPage,
+      ),
+  },
+  {
+    id: 'global-map',
+    path: 'map',
+    scope: 'global',
+    label: 'globalMap',
+    schema: CommonQ,
+    menu: null,
+    permission: 'view',
+    owner: 'C-266 (F-U11)',
+    load: () => import('../features/map').then((m) => m.GlobalMapPage),
   },
   {
     id: 'alerts',
@@ -319,7 +375,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'dashboard',
     schema: DashboardQ,
-    menu: 'app',
+    menu: 'monitor',
     permission: 'view',
     owner: 'WO-32',
     live: true,
@@ -331,7 +387,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'xlog',
     schema: XLogQ,
-    menu: 'app',
+    menu: 'monitor',
     permission: 'view',
     owner: 'WO-33',
     live: true,
@@ -354,7 +410,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'active',
     schema: CommonQ,
-    menu: 'app',
+    menu: 'monitor',
     permission: 'view',
     owner: 'WO-35',
     live: true,
@@ -366,10 +422,22 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'services',
     schema: StatsListQ,
-    menu: 'stats',
+    menu: 'analysis',
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/services/ServicesPage').then((m) => m.ServicesPage),
+  },
+  {
+    id: 'explore',
+    path: 'explore',
+    scope: 'app',
+    label: 'explore',
+    schema: XLogQ,
+    menu: 'analysis',
+    permission: 'view',
+    owner: 'C-265',
+    ownsFilterChips: true,
+    load: () => import('../features/explore').then((m) => m.ExplorePage),
   },
   {
     id: 'service',
@@ -389,7 +457,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'sql',
     schema: StatsListQ,
-    menu: 'stats',
+    menu: 'analysis',
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/sql/SqlPage').then((m) => m.SqlPage),
@@ -411,7 +479,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'external',
     schema: StatsListQ,
-    menu: 'stats',
+    menu: 'analysis',
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/external/ExternalPage').then((m) => m.ExternalPage),
@@ -434,10 +502,21 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'errors',
     schema: ErrorsQ,
-    menu: 'stats',
+    menu: 'analysis',
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/errors/ErrorsPage').then((m) => m.ErrorsPage),
+  },
+  {
+    id: 'compare',
+    path: 'compare',
+    scope: 'app',
+    label: 'compare',
+    schema: CompareQ,
+    menu: 'analysis',
+    permission: 'view',
+    owner: 'C-266 (F-U12)',
+    load: () => import('../features/compare').then((m) => m.ComparePage),
   },
   {
     id: 'error-detail',
@@ -456,7 +535,7 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'instances',
     schema: CommonQ,
-    menu: 'app',
+    menu: 'monitor',
     permission: 'view',
     owner: 'WO-37',
     load: () => import('../features/instances/InstancesPage').then((m) => m.InstancesPage),
@@ -478,9 +557,10 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'map',
     schema: CommonQ,
-    menu: 'app',
+    menu: 'monitor',
     permission: 'view',
     owner: 'F-U11 (S)',
+    load: () => import('../features/map').then((m) => m.MapPage),
   },
 ];
 

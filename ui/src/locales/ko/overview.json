@@ -65,7 +65,7 @@
   "view": {
     "label": "보기",
     "table": "표",
-    "cards": "카드"
+    "cards": "타일"
   },
   "panel": {
     "firing": {
@@ -87,6 +87,48 @@
       "days_other": "{{count, number}}일",
       "notAvailable": "사용할 수 없음",
       "notAvailableTitle": "이 서버는 아직 이 값을 측정하지 않습니다."
+    },
+    "batches": {
+      "title": "진행 중 배치",
+      "unavailable": "사용할 수 없음: 이 서버는 진행 중 배치 수를 보내지 않습니다.",
+      "none": "진행 중인 배치가 없습니다.",
+      "running_other": "{{count, number}}건 진행 중",
+      "more_other": "+앱 {{count, number}}개 더"
     }
+  },
+  "status": {
+    "up": "정상",
+    "warn": "경고",
+    "down": "장애",
+    "stale": "응답 없음",
+    "unknown": "알 수 없음"
+  },
+  "summary": {
+    "label": "상태 요약",
+    "apps": "앱",
+    "instances": "인스턴스",
+    "instancesCount": "{{up, number}}/{{total, number}} UP"
+  },
+  "tile": {
+    "notUp_other": "인스턴스 {{count, number}}대 응답 없음",
+    "trend": "TPS · 1시간",
+    "instances": "인스턴스",
+    "batches": "배치",
+    "critical": "심각 {{count, number}}",
+    "warn": "경고 {{count, number}}"
+  },
+  "events": {
+    "title": "최근 이벤트",
+    "kinds": "배포 · 재기동 · 설정 변경 · 알림 전이",
+    "failed": "최근 이벤트를 불러오지 못했습니다. 1분 뒤 다시 조회합니다.",
+    "empty": "최근 24시간 동안 배포·재기동·설정 변경·알림 전이가 없습니다.",
+    "partial": "재기동·설정 변경은 앞의 앱 {{count, number}}개, 배포는 모든 앱 기준입니다.",
+    "deployed": "배포",
+    "deployedNoVersion": "배포",
+    "started": "인스턴스 기동",
+    "stopped": "인스턴스 종료",
+    "config": "설정 변경",
+    "firing": "알림 발생:",
+    "resolved": "알림 해제:"
   }
 }

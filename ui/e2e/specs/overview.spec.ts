@@ -80,7 +80,7 @@ test(
 );
 
 test(
-  'T-E2E-092 card and table views; the choice survives a reload',
+  'T-E2E-092 tile and table views (tiles by default for up to 12 applications); the choice survives a reload',
   { annotation: req('05-2.10-1') },
   async ({ page, seed, apiAs }, testInfo) => {
     await overviewViewToggle({ page, seed, apiAs, testInfo });

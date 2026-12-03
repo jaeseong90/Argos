@@ -111,8 +111,13 @@ export function TrendChart({
   return (
     <section className="stats-trend" aria-label={t('stats:trend.title')}>
       <h2 className="stats-section__title">{t('stats:trend.title')}</h2>
-      <div className="stats-trend__charts">
+      <div
+        className={`stats-trend__charts${latencySeries.length === 0 ? ' stats-trend__charts--single' : ''}`}
+      >
         <div className="stats-trend__chart">
+          <p className="stats-trend__caption">
+            <span>{t('stats:trend.volumeTitle')}</span>
+          </p>
           <TimeSeriesChart
             title={t('stats:trend.volumeTitle')}
             ts={ts}

@@ -122,6 +122,9 @@ beforeAll(preloadRoutes, PRELOAD_TIMEOUT_MS);
 
 beforeEach(() => {
   sockets = resetShellState();
+  // The tests below read the table rows: a stored table choice (without one, five applications open
+  // in the tile view, which the 'tile and table views' tests cover).
+  localStorage.setItem('argos.ui.overviewView', 'table');
   stub = installApiStub();
 });
 
@@ -348,15 +351,35 @@ describe('overview: filters (05 §2.10 "환경·앱 그룹 필터")', () => {
   });
 });
 
-describe('overview: card and table views (05 §2.10 "카드/표 전환")', () => {
-  it('switches to cards and remembers the choice in this browser', async () => {
-    const user = userEvent.setup();
+describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15 §9.13, C-264 (1))', () => {
+  it('T-UI-004 opens in tiles for up to 12 visible applications and in the table above, until the viewer chooses', async () => {
+    localStorage.removeItem('argos.ui.overviewView');
     answer();
     const first = await openOverview();
-    await user.click(screen.getByTestId('overview-view-cards'));
+    expect(first.page).toHaveAttribute('data-view', 'cards');
+    expect(first.page).toHaveAttribute('data-view-source', 'default');
+    expect(screen.getByTestId('overview-cards')).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-table')).not.toBeInTheDocument();
+    // The default is not remembered: only a click stores a choice.
+    expect(localStorage.getItem('argos.ui.overviewView')).toBeNull();
+    first.app.unmount();
+    // 13 applications: the table (it keeps the 1366x768 30-row rule, T-E2E-090).
+    answer(
+      Array.from({ length: 13 }, (_, index) => overviewApp(index + 1, `app-${String(index)}`)),
+    );
+    const second = await openOverview();
+    expect(second.page).toHaveAttribute('data-view', 'table');
+    expect(screen.getByTestId('overview-table')).toBeInTheDocument();
+  });
+
+  it('switches between tiles and table and remembers the choice in this browser', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem('argos.ui.overviewView');
+    answer();
+    const first = await openOverview();
     expect(first.page).toHaveAttribute('data-view', 'cards');
     const cards = screen.getByTestId('overview-cards');
-    // Same order, same pinning, same cells.
+    // Same order, same pinning, same cells as the table.
     expect(
       [...cards.querySelectorAll('[data-testid^="overview-card-"]')].map((card) =>
         card.getAttribute('data-app-id'),
@@ -364,21 +387,21 @@ describe('overview: card and table views (05 §2.10 "카드/표 전환")', () =>
     ).toEqual(['2', '3', '4', '5', '1']);
     expect(screen.getByTestId('overview-card-2')).toHaveAttribute('data-pinned', 'true');
     expect(screen.getByTestId('overview-cell-tps-1')).toHaveAttribute('data-value', '12.5');
-    expect(screen.getByTestId('overview-card-1').getAttribute('href')).toMatch(
-      /^\/apps\/1\/dashboard/,
-    );
-    expect(screen.queryByTestId('overview-table')).not.toBeInTheDocument();
-    expect(localStorage.getItem('argos.ui.overviewView')).toBe('cards');
-    // A new page (reload) opens in cards.
-    first.app.unmount();
-    const second = await openOverview();
-    expect(second.page).toHaveAttribute('data-view', 'cards');
     await user.click(screen.getByTestId('overview-view-table'));
+    expect(first.page).toHaveAttribute('data-view', 'table');
+    expect(first.page).toHaveAttribute('data-view-source', 'stored');
     expect(screen.getByTestId('overview-table')).toBeInTheDocument();
     expect(localStorage.getItem('argos.ui.overviewView')).toBe('table');
+    // A new page (reload) opens in the stored view.
+    first.app.unmount();
+    const second = await openOverview();
+    expect(second.page).toHaveAttribute('data-view', 'table');
+    await user.click(screen.getByTestId('overview-view-cards'));
+    expect(screen.getByTestId('overview-cards')).toBeInTheDocument();
+    expect(localStorage.getItem('argos.ui.overviewView')).toBe('cards');
   });
 
-  it('falls back to the table and still switches when storage throws', async () => {
+  it('falls back to the default view and still switches when storage throws', async () => {
     const user = userEvent.setup();
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage disabled');
@@ -388,10 +411,229 @@ describe('overview: card and table views (05 §2.10 "카드/표 전환")', () =>
     });
     answer();
     const { page } = await openOverview();
-    expect(page).toHaveAttribute('data-view', 'table');
-    await user.click(screen.getByTestId('overview-view-cards'));
     expect(page).toHaveAttribute('data-view', 'cards');
-    expect(screen.getByTestId('overview-cards')).toBeInTheDocument();
+    await user.click(screen.getByTestId('overview-view-table'));
+    expect(page).toHaveAttribute('data-view', 'table');
+    expect(screen.getByTestId('overview-table')).toBeInTheDocument();
+  });
+
+  it('T-UI-008 a tile shows every required item; DOWN, WARN and STALE tiles take their status tone and link to the dashboard with the range', async () => {
+    localStorage.removeItem('argos.ui.overviewView');
+    answer();
+    await openOverview('from=2026-11-23T08:00:00.000Z&to=2026-11-23T09:00:00.000Z&kind=ALL');
+    // search: STALE with 1 of 2 instances up, the reason stated from the counts.
+    const stale = screen.getByTestId('overview-card-3');
+    expect(stale).toHaveClass('overview-card--stale');
+    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('Not responding');
+    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('1 instance not up');
+    expect(screen.getByTestId('overview-card-2')).toHaveClass('overview-card--down');
+    expect(screen.getByTestId('overview-card-4')).toHaveClass('overview-card--warn');
+    expect(screen.getByTestId('overview-card-1')).not.toHaveClass('overview-card--pinned');
+    // payments: alerts by severity as badges, running batches as a chip.
+    const payments = screen.getByTestId('overview-card-4');
+    const firing = within(payments).getByTestId('overview-cell-firing-4');
+    expect(firing).toHaveAttribute('data-state', 'firing');
+    expect(firing).toHaveTextContent('Critical 1');
+    expect(firing).toHaveTextContent('Warning 2');
+    expect(within(payments).getByTestId('overview-cell-batches-4')).toHaveAttribute(
+      'data-value',
+      '2',
+    );
+    expect(
+      within(payments).getByTestId('overview-cell-batches-4').closest('.overview-card__batches'),
+    ).not.toBeNull();
+    // order-api: firing null is "n/a", never 0; batches null stays the dash (read by assistive
+    // technology only), p95 0 is a value; the three trends of the response.
+    const order = screen.getByTestId('overview-card-1');
+    expect(within(order).getByTestId('overview-cell-firing-1')).toHaveTextContent('n/a');
+    expect(within(order).getByTestId('overview-cell-batches-1')).toHaveTextContent(MISSING_DASH);
+    expect(
+      within(order).getByTestId('overview-cell-batches-1').closest('.visually-hidden'),
+    ).not.toBeNull();
+    expect(within(order).getByTestId('overview-cell-p95-1')).toHaveAttribute('data-value', '0');
+    expect(within(order).getByTestId('overview-cell-deploy-1')).toHaveTextContent('1.4.2');
+    expect(within(order).getByTestId('overview-cell-instances-1')).toHaveTextContent('2/2');
+    for (const series of ['tps', 'p95', 'err']) {
+      expect(within(order).getByTestId(`overview-spark-${series}-1`)).toHaveAttribute(
+        'data-points',
+        '60',
+      );
+    }
+    // A tile is one link to the dashboard that keeps the range and the kind.
+    const href = order.getAttribute('href') ?? '';
+    expect(href).toMatch(/^\/apps\/1\/dashboard\?/);
+    const params = new URLSearchParams(href.split('?')[1]);
+    expect(params.get('from')).toBe('2026-11-23T08:00:00.000Z');
+    expect(params.get('to')).toBe('2026-11-23T09:00:00.000Z');
+    expect(params.get('kind')).toBe('ALL');
+  });
+
+  it('T-UI-007 the status summary counts the visible applications and instances (header in tiles, right column in the table)', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem('argos.ui.overviewView');
+    answer();
+    const { page } = await openOverview();
+    const summary = screen.getByTestId('overview-summary');
+    expect(summary.closest('.overview-page__header')).not.toBeNull();
+    const value = (id: string) => screen.getByTestId(`overview-summary-${id}`);
+    expect(value('apps')).toHaveAttribute('data-value', '5');
+    expect(value('up')).toHaveAttribute('data-value', '2');
+    expect(value('warn')).toHaveAttribute('data-value', '1');
+    expect(value('down')).toHaveAttribute('data-value', '1');
+    expect(value('stale')).toHaveAttribute('data-value', '1');
+    // 2 + 0 + 1 + 2 + 2 of 2 + 2 + 2 + 2 + 2 instances.
+    expect(value('instances')).toHaveAttribute('data-value', '7/10');
+    expect(value('instances')).toHaveTextContent('7/10 up');
+    expect(value('down')).toHaveAttribute('data-tone', 'down');
+    expect(screen.queryByTestId('overview-summary-unknown')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('overview-view-table'));
+    expect(page).toHaveAttribute('data-view', 'table');
+    expect(screen.getByTestId('overview-summary').closest('.overview-page__side')).not.toBeNull();
+  });
+
+  it('T-UI-007 a status count of 0 carries no colour', async () => {
+    localStorage.removeItem('argos.ui.overviewView');
+    answer([overviewApp(1, 'order-api'), overviewApp(2, 'billing')]);
+    await openOverview();
+    expect(screen.getByTestId('overview-summary-up')).toHaveAttribute('data-tone', 'up');
+    for (const id of ['warn', 'down', 'stale']) {
+      expect(screen.getByTestId(`overview-summary-${id}`)).toHaveAttribute('data-value', '0');
+      expect(screen.getByTestId(`overview-summary-${id}`)).toHaveAttribute('data-tone', 'neutral');
+    }
+  });
+});
+
+describe('overview: running batches and recent events (docs/15 §9.13)', () => {
+  const EVENTS = 'GET /api/v1/alerts/events';
+
+  function appEvents(appId: number, events: Record<string, unknown>[]): void {
+    stub.on(`GET /api/v1/apps/${String(appId)}/events`, () => envelope(events));
+  }
+
+  function event(id: string, ts: string, type: string, extra: Record<string, unknown> = {}) {
+    return {
+      event_id: id,
+      ts,
+      type,
+      title: null,
+      version: null,
+      detail: null,
+      detail_truncated: false,
+      instance_id: null,
+      actor: null,
+      ...extra,
+    };
+  }
+
+  it('T-UI-007 lists the applications with running batches and links them to their batch transactions; null everywhere is "not available"', async () => {
+    answer();
+    const first = await openOverview('env=prod');
+    const panel = screen.getByTestId('overview-batch-panel');
+    expect(panel).toHaveAttribute('data-state', 'list');
+    const row = within(panel).getByTestId('overview-batch-4');
+    expect(row).toHaveAttribute('data-value', '2');
+    expect(row).toHaveTextContent('payments');
+    expect(row).toHaveTextContent('2 running');
+    const href = row.getAttribute('href') ?? '';
+    expect(href).toMatch(/^\/apps\/4\/active\?/);
+    expect(new URLSearchParams(href.split('?')[1]).get('kind')).toBe('BATCH');
+    expect(new URLSearchParams(href.split('?')[1]).get('env')).toBe('prod');
+    first.app.unmount();
+    answer([overviewApp(1, 'order-api', { batch_running: null })]);
+    const second = await openOverview();
+    expect(screen.getByTestId('overview-batch-panel')).toHaveAttribute('data-state', 'unavailable');
+    second.app.unmount();
+    answer([overviewApp(1, 'order-api', { batch_running: 0 })]);
+    await openOverview();
+    expect(screen.getByTestId('overview-batch-panel')).toHaveAttribute('data-state', 'none');
+  });
+
+  it('merges deploys, restarts, configuration changes and alert transitions newest first, each linked to its screen', async () => {
+    localStorage.removeItem('argos.ui.overviewView');
+    answer(apps(), { alerts_firing_total: 1 });
+    appEvents(1, [
+      event('ev-deploy-1', '2026-11-22T10:00:00.000Z', 'deploy', { version: '1.4.2' }),
+      event('ev-config-1', '2026-11-23T09:30:00.000Z', 'config', { title: 'sampling 10% → 30%' }),
+    ]);
+    appEvents(3, [event('ev-start-3', '2026-11-23T09:40:00.000Z', 'start', { instance_id: 31 })]);
+    stub.on(EVENTS, () =>
+      envelope([
+        {
+          event_id: 'al-firing-4',
+          ts: '2026-11-23T09:50:00.000Z',
+          app: { id: 4, name: 'payments' },
+          env: 'prod',
+          target: { type: 'app', id: null, name: null },
+          rule: { id: 'r-1', name: 'error rate > 5%', metric: 'error_rate', unit: 'ratio' },
+          severity: 'critical',
+          state: 'FIRING',
+          from_state: 'PENDING',
+          deeplink: 'http://argos.example/apps/4/dashboard',
+        },
+        {
+          event_id: 'al-pending-4',
+          ts: '2026-11-23T09:49:00.000Z',
+          app: { id: 4, name: 'payments' },
+          env: 'prod',
+          target: { type: 'app', id: null, name: null },
+          rule: { id: 'r-1', name: 'error rate > 5%', metric: 'error_rate', unit: 'ratio' },
+          severity: 'critical',
+          state: 'PENDING',
+          deeplink: 'http://argos.example/apps/4/dashboard',
+        },
+      ]),
+    );
+    await openOverview();
+    const strip = await screen.findByTestId('overview-events', {}, FIND);
+    await waitFor(() => {
+      expect(within(strip).getAllByTestId('overview-event')).toHaveLength(4);
+    }, FIND);
+    const items = within(strip).getAllByTestId('overview-event');
+    // Newest first; PENDING is not an event of the strip; the row's deploy is listed once.
+    expect(items.map((item) => item.getAttribute('data-kind'))).toEqual([
+      'firing',
+      'start',
+      'config',
+      'deploy',
+    ]);
+    expect(items[0]).toHaveTextContent('error rate > 5%');
+    expect(items[0]).toHaveTextContent('payments');
+    expect(items[0]?.querySelector('a')?.getAttribute('href')).toMatch(
+      /^\/alerts\?.*alert=al-firing-4/,
+    );
+    expect(items[2]).toHaveTextContent('sampling 10% → 30%');
+    expect(items[3]).toHaveTextContent('Deployed 1.4.2');
+    expect(items[3]?.querySelector('a')?.getAttribute('href')).toMatch(/^\/apps\/1\/dashboard/);
+    // The events window is the last 24 hours, per application through the events API.
+    const call = stub.calls('GET /api/v1/apps/1/events')[0];
+    expect(call?.query.getAll('type')).toEqual(['deploy', 'start', 'stop', 'config']);
+    const from = Date.parse(call?.query.get('from') ?? '');
+    const to = Date.parse(call?.query.get('to') ?? '');
+    expect(to - from).toBe(24 * 60 * 60_000);
+  });
+
+  it('says when nothing happened and, in the table view, shows the newest 3 in the right column', async () => {
+    answer([overviewApp(1, 'order-api')]);
+    appEvents(1, []);
+    await openOverview();
+    const panel = await screen.findByTestId('overview-events', {}, FIND);
+    expect(panel).toHaveAttribute('data-variant', 'panel');
+    expect(panel.closest('.overview-page__side')).not.toBeNull();
+    await waitFor(() => {
+      expect(within(panel).getByTestId('overview-events-empty')).toBeInTheDocument();
+    }, FIND);
+  });
+
+  it('T-UI-007 says the events could not be loaded when every source fails', async () => {
+    localStorage.removeItem('argos.ui.overviewView');
+    answer([overviewApp(1, 'order-api')]);
+    stub.on('GET /api/v1/apps/1/events', () => errorBody(500, 'internal'));
+    await openOverview();
+    const strip = await screen.findByTestId('overview-events', {}, FIND);
+    await waitFor(() => {
+      expect(strip).toHaveAttribute('data-state', 'failed');
+    }, FIND);
+    expect(within(strip).getByTestId('overview-events-failed')).toBeInTheDocument();
   });
 });
 

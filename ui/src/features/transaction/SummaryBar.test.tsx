@@ -5,7 +5,10 @@
 // memory "Not measurable" when measured=false (virtual threads, T-UI-007 / T-ACC-23 display) and
 // never 0; null values the dash; collection modes of user id and remote IP shown; the request URL
 // (HTTP method + url, docs/14 §4.6) next to the service; collected strings with the XSS seed
-// payloads rendered as text (T-UI-005, SEC-60).
+// payloads rendered as text (T-UI-005, SEC-60). Since the redesign (docs/15 §9.13, ADR-0010 C-265
+// (3)) the status, response time, time, instance, version, thread, trace id and remote IP are in the
+// header card (StatusPill, FactsRow) and the rest in the request details card: the enumeration is
+// judged on the two together.
 // Requirements (test/README.md §5): { type: 'req', description: 'D-23' }, { type: 'req', description: 'SEC-60' }, { type: 'req', description: 'F-U02' }
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,12 +21,20 @@ import enTx from '../../locales/en/tx.json';
 
 import { profileFixture, stepFixture, transactionDetailFixture } from './data/testing/fixtures';
 import type { TransactionDetail } from './data/transactionApi';
+import { FactsRow, StatusPill } from './HeaderCard';
 import { SummaryBar } from './SummaryBar';
 
 const wrapper = withI18n('en');
 
 function renderSummary(detail: TransactionDetail) {
-  return render(<SummaryBar detail={detail} />, { wrapper });
+  return render(
+    <>
+      <StatusPill detail={detail} />
+      <FactsRow detail={detail} />
+      <SummaryBar detail={detail} />
+    </>,
+    { wrapper },
+  );
 }
 
 function field(name: string): HTMLElement {
@@ -106,7 +117,15 @@ describe('SummaryBar (05 §2.2-1)', () => {
     expect(screen.getByTestId('transaction-trace-id')).toHaveTextContent(detail.trace_id ?? '');
     expect(screen.getByTestId('transaction-user-id')).toHaveTextContent('user-42');
     expect(screen.getByTestId('transaction-remote-ip')).toHaveTextContent('10.0.1.0');
-    expect(screen.getByTestId('transaction-ip-mode')).toHaveTextContent(enTx.summary.ipMode.masked);
+    // The facts row names the mode briefly; the full sentence is its tooltip.
+    expect(screen.getByTestId('transaction-ip-mode')).toHaveTextContent(
+      `(${enTx.facts.ipMode.masked})`,
+    );
+    expect(screen.getByTestId('transaction-ip-mode')).toHaveAttribute(
+      'title',
+      enTx.summary.ipMode.masked,
+    );
+    expect(screen.getByTestId('transaction-field-status')).toHaveTextContent(enTx.head.statusError);
     expect(screen.getByTestId('transaction-header-names')).toHaveAttribute('data-count', '1');
     expect(field('headers')).toHaveTextContent('X-Request-Id');
     expect(screen.getByTestId('transaction-request-id-value')).toHaveTextContent('req-7f3a');

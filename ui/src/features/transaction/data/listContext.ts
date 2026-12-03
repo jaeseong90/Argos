@@ -4,11 +4,12 @@
 // query they came from. Back-to-list returns to it; previous/next re-query that list
 // (`transactions_search` with its `sel`, `f` and sort, through toTransactionSearchRequest of
 // src/api/transactionSearch.ts, owned by WO-33). This module only reads `back`: a same-origin path,
-// and when it is an XLog URL its state parsed with WO-30's XLogQ schema.
+// and when it is an XLog URL or a transaction explorer URL (`/apps/:appId/explore`, ADR-0010 C-265
+// (2): the same XLogQ schema and the same search) its state parsed with WO-30's XLogQ schema.
 import { parseUrl, safeNextPath, XLogQ, type XLogState } from '../../../state/urlState';
 
-/** `/apps/<appId>/xlog` (docs/15 §3.1, C-166). */
-const XLOG_PATH = /^\/apps\/([1-9]\d{0,9})\/xlog$/;
+/** `/apps/<appId>/xlog` (docs/15 §3.1, C-166) and `/apps/<appId>/explore` (C-265 (2)). */
+const LIST_PATH = /^\/apps\/([1-9]\d{0,9})\/(xlog|explore)$/;
 
 export interface XLogListContext {
   readonly appId: number;
@@ -16,6 +17,8 @@ export interface XLogListContext {
   readonly state: XLogState;
   /** Items of `back` that did not parse (they fell back to defaults). */
   readonly issueCount: number;
+  /** The screen of the list: the XLog list or the transaction explorer (same query schema). */
+  readonly screen: 'xlog' | 'explore';
 }
 
 export interface BackLink {
@@ -37,14 +40,19 @@ export function parseBack(back: string | null | undefined): BackLink | null {
   const queryAt = href.indexOf('?');
   const path = queryAt < 0 ? href : href.slice(0, queryAt);
   const search = queryAt < 0 ? '' : href.slice(queryAt + 1);
-  const match = XLOG_PATH.exec(path.split('#')[0] ?? path);
+  const match = LIST_PATH.exec(path.split('#')[0] ?? path);
   if (match === null) {
     return { href, xlog: null };
   }
   const parsed = parseUrl(XLogQ, search.split('#')[0] ?? search);
   return {
     href,
-    xlog: { appId: Number(match[1]), state: parsed.state, issueCount: parsed.issues.length },
+    xlog: {
+      appId: Number(match[1]),
+      state: parsed.state,
+      issueCount: parsed.issues.length,
+      screen: match[2] === 'explore' ? 'explore' : 'xlog',
+    },
   };
 }
 

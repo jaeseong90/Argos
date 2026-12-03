@@ -1,0 +1,270 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Error issue status (docs/15 §9.7, ADR-0010 C-266) under docs/15 §13.1: a status pill (● label)
+   on the faint tone of its signal (regressed = DOWN tint, resolved = UP tint, open and ignored
+   neutral), controls 32 px high (22 px in a table row), spacing in steps of 4, notes as text with
+   their line breaks, a dialog rendered in place (no portal, CSP-safe). The tints are the §13.1
+   example values (local, like statusPill.css). */
+
+.issue-pill {
+  --issue-fg: var(--color-text, #1f2328);
+  --issue-bg: var(--color-bg, #ffffff);
+  --issue-dot: var(--status-unknown, #6b7280);
+  --issue-border: var(--color-border, #e2e5ea);
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  padding: 0 var(--space-2, 8px);
+  border: 1px solid var(--issue-border);
+  border-radius: 999px;
+  background: var(--issue-bg);
+  color: var(--issue-fg);
+  font-size: var(--fs-sm, 12px);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.issue-pill--open {
+  --issue-dot: var(--color-primary, #2f6feb);
+}
+
+.issue-pill--regressed {
+  --issue-fg: var(--color-error-text, #a61b1b);
+  --issue-bg: #fff6f5;
+  --issue-dot: var(--status-down, #c62828);
+  --issue-border: #f0b4ae;
+
+  font-weight: 700;
+}
+
+.issue-pill--resolved {
+  --issue-fg: var(--status-up-text, #1a7f37);
+  --issue-bg: #edf7f0;
+  --issue-dot: var(--status-up, #1a7f37);
+  --issue-border: transparent;
+}
+
+.issue-pill--ignored {
+  --issue-fg: var(--color-text-muted, #5f6774);
+  --issue-bg: var(--color-surface, #f7f8fa);
+  --issue-dot: var(--status-unknown, #6b7280);
+  --issue-border: transparent;
+}
+
+.issue-pill__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--issue-dot);
+}
+
+.issue-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.issue-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.issue-actions .control-button {
+  min-height: 32px;
+}
+
+.issue-actions--compact {
+  flex-wrap: nowrap;
+  gap: var(--space-1, 4px);
+}
+
+.issue-actions--compact .issue-actions__button {
+  min-height: 22px;
+  padding: 0 var(--space-1, 4px);
+  font-size: var(--fs-xs, 11px);
+}
+
+.issue-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border: 1px solid var(--color-border, #e2e5ea);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg, #ffffff);
+  box-shadow: var(--shadow-card, 0 1px 2px rgb(16 24 40 / 5%));
+}
+
+.issue-panel--regressed {
+  border-color: #f0b4ae;
+  background: #fff6f5;
+}
+
+.issue-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+}
+
+.issue-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.issue-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+}
+
+.issue-note {
+  max-width: 720px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md, 13px);
+}
+
+.issue-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue-history > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  padding-bottom: var(--space-2, 8px);
+  border-bottom: 1px solid var(--color-border, #e2e5ea);
+}
+
+.issue-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-size: var(--fs-sm, 12px);
+}
+
+.issue-history__time {
+  color: var(--color-text-muted, #5f6774);
+  font-variant-numeric: tabular-nums;
+}
+
+.issue-history__version {
+  display: inline-flex;
+  gap: var(--space-1, 4px);
+  color: var(--color-text-muted, #5f6774);
+}
+
+.issue-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1040;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4, 16px);
+  background: rgb(0 0 0 / 35%);
+}
+
+.issue-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  width: min(460px, 100%);
+  max-height: calc(100vh - 32px);
+  padding: var(--space-4, 16px);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg, #ffffff);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  color: var(--color-text, #1f2328);
+  overflow-y: auto;
+}
+
+.issue-dialog__title {
+  margin: 0;
+  font-size: var(--fs-lg, 15px);
+  font-weight: 700;
+}
+
+.issue-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+.issue-dialog__body p {
+  margin: 0;
+}
+
+.issue-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2, 8px);
+}
+
+.issue-dialog__footer .control-button {
+  min-height: 32px;
+}
+
+.issue-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  font-size: var(--fs-md, 13px);
+}
+
+.issue-field > label {
+  font-size: var(--fs-sm, 12px);
+  font-weight: 600;
+}
+
+.issue-input {
+  min-height: 32px;
+  padding: var(--space-1, 4px) var(--space-2, 8px);
+  border: 1px solid var(--color-border-strong, #878e99);
+  border-radius: var(--radius, 6px);
+  background: var(--color-bg, #ffffff);
+  color: var(--color-text, #1f2328);
+  font: inherit;
+}
+
+.issue-input:focus-visible {
+  outline: 3px solid var(--color-selected, #e6eefc);
+  outline-offset: 0;
+  border-color: var(--color-primary, #2f6feb);
+}
+
+.issue-input--note {
+  resize: vertical;
+}
+
+.issue-error {
+  margin: 0;
+  color: var(--color-error-text, #a61b1b);
+  font-size: var(--fs-sm, 12px);
+}
+
+.issue-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-size: var(--fs-sm, 12px);
+}

@@ -892,9 +892,10 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
     ctx.fillText(input.formatDuration(value), left - 6, y);
   }
 
-  // X labels.
-  ctx.textAlign = 'center';
+  // X labels: centred on their tick, except a label that would cross the canvas edge (a narrow
+  // panel's last tick), which ends at the edge instead of being cut.
   ctx.textBaseline = 'top';
+  const labelRight = input.layout.width - 2;
   for (const t of input.xTicks) {
     const x = Math.round(left + xOf(scale, t)) + 0.5;
     ctx.strokeStyle = AXIS;
@@ -903,7 +904,15 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
     ctx.lineTo(x, bottom + 4);
     ctx.stroke();
     ctx.fillStyle = AXIS_TEXT;
-    ctx.fillText(input.formatTime(t), x, bottom + 6);
+    const label = input.formatTime(t);
+    const half = ctx.measureText(label).width / 2;
+    if (x + half > labelRight) {
+      ctx.textAlign = 'right';
+      ctx.fillText(label, labelRight, bottom + 6);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x, bottom + 6);
+    }
   }
 
   // Axes.

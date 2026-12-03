@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Dashboard layout (docs/15 §9.2, §13): title and toggles, the six tiles on one line, the nine
-   charts in three columns from the 1366 px minimum up, then the instance and collection parts.
-   One vertical scroll; the page never scrolls sideways (panels shrink, charts follow their box). */
+/* Dashboard layout (docs/15 §9.2, §9.13, §13.1): the header (application, status, facts, controls),
+   the six key metrics as the cells of one card, the second row with the XLog (3/5) and active (2/5)
+   panels, the nine charts in three columns from the 1366 px minimum up, then the instance and
+   collection parts. One vertical scroll; the page never scrolls sideways (panels shrink, charts
+   follow their box). Colour marks only status, severity, deltas and series. */
 .dashboard-page {
   display: flex;
   flex-direction: column;
@@ -10,7 +12,8 @@
   min-width: 0;
 }
 
-.dashboard-page__header {
+/* Header. */
+.dashboard-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -19,10 +22,91 @@
   min-width: 0;
 }
 
-.dashboard-page__title {
+.dashboard-header__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px) var(--space-3, 12px);
+  min-width: 0;
+}
+
+.dashboard-header__title {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-header__facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1, 4px);
+  min-width: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-md, 13px);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-header__fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1, 4px);
+  min-width: 0;
+}
+
+.dashboard-header__sep {
+  color: var(--color-text-muted, #5f6774);
+}
+
+.dashboard-header__short {
+  color: var(--status-warn-text, #a33a00);
   font-weight: 600;
+}
+
+.dashboard-header__firing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  min-width: 0;
+  max-width: 320px;
+  color: var(--color-text, #1f2328);
+  font-size: var(--fs-sm, 12px);
+  text-decoration: none;
+}
+
+.dashboard-header__firing:hover .dashboard-header__rule {
+  text-decoration: underline;
+}
+
+.dashboard-header__badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: var(--fs-xs, 11px);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.dashboard-header__badge--critical {
+  background: var(--sev-critical, #b91c1c);
+}
+
+.dashboard-header__badge--warn {
+  background: var(--sev-warn-text, #9c4a00);
+}
+
+.dashboard-header__rule {
+  min-width: 0;
+}
+
+.dashboard-header__controls {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .dashboard-page__toggles {
@@ -61,23 +145,195 @@
   gap: var(--space-2, 8px);
 }
 
-.dashboard-tiles {
+/* Key metrics: one card, six cells separated by vertical rules (docs/15 §9.13). */
+.dashboard-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-2, 8px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  min-width: 0;
   margin: 0;
   padding: 0;
+  border: 1px solid var(--color-border, #e2e5ea);
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-bg, #ffffff);
+  box-shadow: var(--shadow-card);
   list-style: none;
+  overflow: hidden;
 }
 
-.dashboard-tiles__tile {
+.dashboard-kpi {
   display: flex;
   min-width: 0;
 }
 
-.dashboard-tiles__tile > .stat-tile {
+.dashboard-kpi + .dashboard-kpi {
+  border-left: 1px solid var(--color-border, #e2e5ea);
+}
+
+.dashboard-kpi__button {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px) var(--space-2, 8px);
+  border: 0;
+  background: transparent;
+  color: var(--color-text, #1f2328);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-kpi__button:hover {
+  background: var(--color-hover, #eef2f7);
+}
+
+.dashboard-kpi__button:focus-visible {
+  outline: var(--focus-ring-w, 2px) solid var(--color-focus, #2f6feb);
+  outline-offset: -2px;
+}
+
+.dashboard-kpi__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2, 8px);
+  min-width: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm, 12px);
+}
+
+.dashboard-kpi__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-kpi__head .delta {
+  font-weight: 600;
+}
+
+.dashboard-kpi__value {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.dashboard-kpi__value .value-text--missing {
+  color: var(--color-text-muted, #5f6774);
+}
+
+.dashboard-kpi__trend {
+  display: block;
+  width: 100%;
+  height: 24px;
+}
+
+.dashboard-kpi__line {
+  fill: none;
+  stroke: var(--series-1, #2f6feb);
+  stroke-width: 1.5;
+}
+
+/* Series colours of docs/15 §13.1: TPS and average --series-1, p95 --series-2, p99 --series-4,
+   error rate --status-down; active --series-3. */
+.dashboard-kpi--p95 .dashboard-kpi__line {
+  stroke: var(--series-2, #c2410c);
+}
+
+.dashboard-kpi--p99 .dashboard-kpi__line {
+  stroke: var(--series-4, #7c3aed);
+}
+
+.dashboard-kpi--error-rate .dashboard-kpi__line {
+  stroke: var(--status-down, #c62828);
+}
+
+.dashboard-kpi--active .dashboard-kpi__line {
+  stroke: var(--series-3, #15803d);
+}
+
+.dashboard-kpi__baseline {
+  fill: none;
+  stroke: #b8c0cc;
+  stroke-dasharray: 3 3;
+  stroke-width: 1.2;
+}
+
+/* Second row: XLog 3/5, active 2/5 (docs/15 §9.13). */
+.dashboard-live-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: stretch;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+/* Skeletons in the shape of the content (docs/15 §13.1): grey bars with a subtle 1.2 s pulse,
+   still under prefers-reduced-motion. */
+.dashboard-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.dashboard-skeleton__bar {
+  display: block;
+  min-height: 12px;
+  border-radius: var(--radius, 6px);
+  background: var(--color-hover, #eef2f7);
+  animation: dashboard-pulse 1.2s ease-in-out infinite;
+}
+
+.dashboard-skeleton__bar--label {
+  width: 40%;
+  height: 12px;
+}
+
+.dashboard-skeleton__bar--value {
+  width: 60%;
+  height: 24px;
+}
+
+.dashboard-skeleton__bar--trend {
+  height: 20px;
+}
+
+.dashboard-skeleton--xlog .dashboard-skeleton__bar {
+  height: 260px;
+}
+
+.dashboard-skeleton--active .dashboard-skeleton__bar {
+  height: 16px;
+}
+
+.dashboard-kpi--skeleton {
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+}
+
+@keyframes dashboard-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-skeleton__bar {
+    animation: none;
+  }
 }
 
 /* Three columns at 1366 px (content about 1,100 px): each panel keeps the chart's 320 px minimum

@@ -5,8 +5,12 @@ import type enAlerts from '../locales/en/alerts.json';
 import enAuth from '../locales/en/auth.json';
 import type enCommands from '../locales/en/commands.json';
 import enCommon from '../locales/en/common.json';
+import type enCompare from '../locales/en/compare.json';
 import type enDashboard from '../locales/en/dashboard.json';
+import type enDashboards from '../locales/en/dashboards.json';
+import type enExplore from '../locales/en/explore.json';
 import type enInstance from '../locales/en/instance.json';
+import type enMap from '../locales/en/map.json';
 import type enOverview from '../locales/en/overview.json';
 import type enSearch from '../locales/en/search.json';
 import enShell from '../locales/en/shell.json';
@@ -58,14 +62,18 @@ interface LazyCatalogs {
   tx: typeof enTx;
   trace: typeof enTrace;
   dashboard: typeof enDashboard;
+  dashboards: typeof enDashboards;
   overview: typeof enOverview;
   stats: typeof enStats;
   active: typeof enActive;
   alerts: typeof enAlerts;
   instance: typeof enInstance;
+  map: typeof enMap;
   commands: typeof enCommands;
   admin: typeof enAdmin;
   search: typeof enSearch;
+  explore: typeof enExplore;
+  compare: typeof enCompare;
 }
 
 /** Screen namespaces, loaded with the route that renders them (routeNamespaces.ts). */
@@ -76,14 +84,18 @@ export const lazyNamespaces = [
   'tx',
   'trace',
   'dashboard',
+  'dashboards',
   'overview',
   'stats',
   'active',
   'alerts',
   'instance',
+  'map',
   'commands',
   'admin',
   'search',
+  'explore',
+  'compare',
 ] as const satisfies readonly LazyNamespace[];
 
 /** English source catalogs of every namespace: the typed keys of i18next.d.ts. */

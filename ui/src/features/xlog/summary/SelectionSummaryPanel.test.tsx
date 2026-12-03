@@ -6,6 +6,7 @@
 // summary of the same bounds, labelled "server aggregate"; the client path is used when the points
 // carry those columns. Sampled data says "based on the points shown" and shows the server count.
 // Row clicks toggle f= filters by key (sel kept). Collected names render as text (T-UI-005).
+// "Open in explorer" carries the same query to the transaction explorer (T-UI-073, C-265 (2)).
 // Requirements (test/README.md §5): { type: 'req', description: 'F-U02' }, { type: 'req', description: 'SEC-61' }
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -144,6 +145,8 @@ function renderPanel(
           onClear={onClear}
           onComputed={onComputed}
           {...(props.clientColumns === undefined ? {} : { clientColumns: props.clientColumns })}
+          {...(props.explore === undefined ? {} : { explore: props.explore })}
+          {...(props.onNavigate === undefined ? {} : { onNavigate: props.onNavigate })}
         />
       </QueryClientProvider>
     </I18n>,
@@ -420,5 +423,37 @@ describe('SelectionSummaryPanel', () => {
         String(before + 1),
       );
     });
+  });
+});
+
+describe('T-UI-073 open in explorer (docs/15 §9.13, ADR-0010 C-265 (2))', () => {
+  it('links the transaction explorer with the selection and the conditions', async () => {
+    const user = userEvent.setup();
+    stub.on(SUMMARY, () => serverSummary(100));
+    const onNavigate = vi.fn<(path: string) => void>();
+    const filters: Filter[] = [
+      { field: 'service', op: 'eq', value: untrusted('18446744073709551610') },
+    ];
+    renderPanel({
+      q: query({ filters }),
+      explore: { ...query({ filters }), kind: 'ALL' },
+      onNavigate,
+    });
+    const link = await screen.findByTestId('xlog-summary-explore');
+    const url = new URL(link.getAttribute('href') ?? '', 'http://x');
+    expect(url.pathname).toBe('/apps/7/explore');
+    expect(url.searchParams.get('sel')).toBe(
+      `ms:${String(SEL.msMin)}-${String(SEL.msMax)},ts:${String(SEL.tsFrom)}-${String(SEL.tsTo)}`,
+    );
+    expect(url.searchParams.get('f.service')).toBe('18446744073709551610');
+    expect(url.searchParams.get('kind')).toBe('ALL');
+    await user.click(link);
+    expect(onNavigate).toHaveBeenCalledWith(`${url.pathname}${url.search}`);
+  });
+
+  it('shows no link when the page gives no explorer conditions', () => {
+    stub.on(SUMMARY, () => serverSummary(100));
+    renderPanel({});
+    expect(screen.queryByTestId('xlog-summary-explore')).not.toBeInTheDocument();
   });
 });

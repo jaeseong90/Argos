@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -602,19 +603,36 @@ public class StatsController {
               + " those. sort: count (default), first_seen or last_seen. limit at most 500"
               + " (default 100). compare_prev=true adds delta against the previous range of the same"
               + " length: count relative (null when the group had no occurrence there), p95_ms and"
-              + " error_rate always null. Also as CSV (format=csv, tz)."
+              + " error_rate always null. Every row carries its issue status (status, regressed,"
+              + " issue; ADR-0010 C-266): a resolved group that occurred again after the change (in"
+              + " resolved_in_version or a later version when one is set, else by time) is"
+              + " regressed and open. status filters by comma-separated open (regressed included),"
+              + " regressed, resolved (not regressed), ignored or all; absent: everything except"
+              + " ignored. Also as CSV (format=csv, tz)."
               + RANGE
               + IDS)
   @ArgosCsv
   @ArgosAudit(AuditEvent.EXPORT_CSV)
   @ArgosLimits(rangeMax = "1y", rowsMax = StatsSupport.MAX_ROWS, timeoutS = 10)
-  @ArgosSource({"xlog", "error_stat_1m", "postgres:error_groups", "postgres:dictionary"})
+  @ArgosSource({
+    "xlog",
+    "error_stat_1m",
+    "postgres:error_groups",
+    "postgres:dictionary",
+    "postgres:error_issue_status"
+  })
   public ResponseEnvelope<List<StatsViews.ErrorGroupRow>> errorGroups(
       @PathVariable("appId") int appId,
       @RequestParam("from") String from,
       @RequestParam("to") String to,
       @RequestParam(value = "kind", required = false) String kind,
       @RequestParam(value = "new_only", required = false, defaultValue = "false") boolean newOnly,
+      @Parameter(
+              description =
+                  "Issue status filter: comma-separated open, regressed, resolved, ignored or all;"
+                      + " absent: everything except ignored")
+          @RequestParam(value = "status", required = false)
+          String status,
       @Parameter(description = "field:asc|desc") @RequestParam(value = "sort", required = false)
           String sort,
       @RequestParam(value = "limit", required = false) Integer limit,
@@ -627,7 +645,7 @@ public class StatsController {
     CsvExport.zone(tz);
     int rows = QueryLimits.limit("limit", limit, StatsSupport.DEFAULT_ROWS, StatsSupport.MAX_ROWS);
     ErrorStatsService.ListAnswer a =
-        errorList(appId, from, to, kind, newOnly, sort, rows, comparePrev, request);
+        errorList(appId, from, to, kind, newOnly, status, sort, rows, comparePrev, request);
     return ResponseEnvelope.builder(a.rows()).plan(a.plan()).truncated(a.truncated()).build();
   }
 
@@ -643,6 +661,7 @@ public class StatsController {
       @RequestParam("to") String to,
       @RequestParam(value = "kind", required = false) String kind,
       @RequestParam(value = "new_only", required = false, defaultValue = "false") boolean newOnly,
+      @RequestParam(value = "status", required = false) String status,
       @RequestParam(value = "sort", required = false) String sort,
       @RequestParam(value = "limit", required = false) Integer limit,
       @RequestParam(value = "compare_prev", required = false, defaultValue = "false")
@@ -654,7 +673,7 @@ public class StatsController {
     ZoneId zone = CsvExport.zone(tz);
     int rows = CsvExport.limit(limit);
     ErrorStatsService.ListAnswer a =
-        errorList(appId, from, to, kind, newOnly, sort, rows, comparePrev, request);
+        errorList(appId, from, to, kind, newOnly, status, sort, rows, comparePrev, request);
     overflow(a.truncated(), limit);
     CsvTable table =
         new CsvTable(
@@ -669,7 +688,9 @@ public class StatsController {
             "is_new",
             "services",
             "versions",
-            "delta_count");
+            "delta_count",
+            "status",
+            "regressed");
     for (StatsViews.ErrorGroupRow r : a.rows()) {
       table.add(
           r.groupId(),
@@ -687,10 +708,13 @@ public class StatsController {
           r.versions().stream()
               .map(v -> v.version() == null ? v.versionId() : v.version())
               .collect(Collectors.joining("; ")),
-          r.delta() == null ? null : r.delta().count());
+          r.delta() == null ? null : r.delta().count(),
+          r.status(),
+          r.regressed());
     }
     Map<String, Object> filters = filters(kind, sort);
     filters.put("new_only", newOnly);
+    filters.put("status", status == null ? null : status.strip());
     filters.put("compare_prev", comparePrev);
     csv.write(
         request, response, table, "errors", a.plan().from(), a.plan().to(), zone, appId, filters);
@@ -702,6 +726,7 @@ public class StatsController {
       String to,
       String kind,
       boolean newOnly,
+      String status,
       String sort,
       int rows,
       boolean comparePrev,
@@ -709,9 +734,13 @@ public class StatsController {
     Instant f = QueryLimits.time("from", from);
     Instant t = QueryLimits.time("to", to);
     QueryLimits.TxKind k = QueryLimits.kind(kind);
+    Set<ErrorIssueRules.Filter> issueFilter = ErrorIssueRules.parseFilter(status);
+    if (issueFilter == null) {
+      throw new ApiException(ErrorCode.FILTER_INVALID).detail("status", "invalid");
+    }
     StatsSupport.Sort s = StatsSupport.sort(sort, ErrorStatsService.SORT, "count");
     int app = scope.app(appId).id();
-    return errors.list(app, f, t, k, newOnly, s, rows, comparePrev, request);
+    return errors.list(app, f, t, k, newOnly, issueFilter, s, rows, comparePrev, request);
   }
 
   /** One error group (14 §4.8). */
@@ -722,12 +751,20 @@ public class StatsController {
       description =
           "The group with its sample stack (masked, one frame per element), series, versions and"
               + " services of [from, to) (error_stat_1m), instances and the latest 10 transactions"
-              + " (xlog.error_group_id) of raw_window. 404 for a group that is neither known nor"
-              + " in the range."
+              + " (xlog.error_group_id) of raw_window, its issue status (status, regressed, issue)"
+              + " and the latest 50 status changes (history, newest first). 404 for a group that is"
+              + " neither known nor in the range."
               + RANGE
               + IDS)
   @ArgosLimits(rangeMax = "1y", timeoutS = 10)
-  @ArgosSource({"xlog", "error_stat_1m", "postgres:error_groups", "postgres:dictionary"})
+  @ArgosSource({
+    "xlog",
+    "error_stat_1m",
+    "postgres:error_groups",
+    "postgres:dictionary",
+    "postgres:error_issue_status",
+    "postgres:error_issue_history"
+  })
   public ResponseEnvelope<StatsViews.ErrorGroupDetail> errorGroup(
       @PathVariable("appId") int appId,
       @Parameter(description = "Group key (unsigned decimal)") @PathVariable("groupId")

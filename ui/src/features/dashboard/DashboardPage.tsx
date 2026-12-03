@@ -8,7 +8,7 @@
 // in live mode or kiosk on a range that ends now, the `counter` topic every 5 s on top of it
 // (data/useDashboard.ts). Drag on a chart sets the global absolute range (live off); a point click
 // opens the XLog around that time. All shared state is URL state (DashboardQ).
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
@@ -27,20 +27,26 @@ import { useRegisterFilterLabels } from '../../routes/filterLabels';
 import { useAppId } from '../../routes/navigation';
 import { useCan } from '../../state/permissions';
 import { endsNow } from '../../state/timeRange';
-import { DashboardQ } from '../../state/urlState';
+import { buildUrl, carriedState, CommonQ, DashboardQ, defaultState } from '../../state/urlState';
 import { useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { collectionRankingUrl } from '../admin/collection/links';
 
 import { DashboardCharts, panelElementId } from './charts/DashboardCharts';
 import type { PanelId } from './charts/panels';
-import { xlogAtRange } from './data/links';
+import { alertHistoryUrl, xlogAtRange } from './data/links';
 import { useDashboard } from './data/useDashboard';
+import { DashboardHeader } from './header/DashboardHeader';
+import { ActivePanel } from './panels/ActivePanel';
 import { DashboardSections } from './sections/DashboardSections';
 import { Segmented } from './Segmented';
 import { DashboardTiles } from './tiles/DashboardTiles';
 
 import './dashboardPage.css';
+import './panels/panels.css';
+
+// The XLog panel (docs/15 §9.13) brings the canvas engine: loaded in its own chunk, after the page.
+const XLogPanel = lazy(() => import('./panels/XLogPanel'));
 
 const OP_SYMBOLS: Readonly<Record<string, string>> = {
   eq: '=',
@@ -145,6 +151,30 @@ export function DashboardPage() {
   );
   useRegisterFilterLabels(chipLabel);
 
+  // The header's firing badge and the active panel's links keep the global keys (docs/15 §5).
+  const urlTime = state.time;
+  const live = state.live;
+  const kiosk = state.kiosk;
+  const historyHref = useCallback(
+    (alertId: string | null) => alertHistoryUrl(appId, { time: urlTime, kind, env }, alertId),
+    [appId, urlTime, kind, env],
+  );
+  const activeHref = useCallback(
+    (instanceId: number | null) =>
+      buildUrl(`/apps/${String(appId)}/active`, CommonQ, {
+        ...defaultState(CommonQ),
+        ...carriedState({ time: urlTime, live, kind, env, kiosk }),
+        filters:
+          instanceId === null
+            ? []
+            : [{ field: 'instance', op: 'eq', value: untrusted(String(instanceId)) }],
+      }),
+    [appId, urlTime, live, kind, env, kiosk],
+  );
+  const rangeEndsNow = endsNow(state.time);
+  // The environment goes to the XLog panel as a topic and query parameter only (never rendered).
+  const envParam: string | undefined = env;
+
   const empty = model !== null && model.count === 0;
   const pageState = data.status === 'ready' ? (empty ? 'empty' : 'ready') : data.status;
 
@@ -168,10 +198,7 @@ export function DashboardPage() {
           data-testid="dashboard-error"
         />
       ) : (
-        <div className="dashboard-page__loading" data-testid="dashboard-loading">
-          <LoadingState variant="tiles" />
-          <LoadingState variant="chart" />
-        </div>
+        <DashboardSkeleton />
       );
   } else {
     const excluded = model.collection.excluded;
@@ -223,9 +250,32 @@ export function DashboardPage() {
           </div>
         ) : null}
         {data.tilesPending ? (
-          <LoadingState variant="tiles" data-testid="dashboard-tiles-loading" />
+          <KpiSkeleton data-testid="dashboard-tiles-loading" />
         ) : (
           <DashboardTiles model={model} onOpenPanel={onOpenPanel} />
+        )}
+        {appIdOrNull === null ? null : (
+          // Second row (docs/15 §9.13, C-264 (2)): the last five minutes of requests and the
+          // requests running now, both on the dashboard's realtime state.
+          <div className="dashboard-live-row" data-testid="dashboard-live-row">
+            <Suspense fallback={<PanelSkeleton className="dashboard-xlog-panel" />}>
+              <XLogPanel
+                appId={appIdOrNull}
+                realtime={realtime}
+                rangeTo={data.queryRange.to}
+                env={envParam}
+                kind={kind}
+                filters={filters}
+              />
+            </Suspense>
+            <ActivePanel
+              appId={appIdOrNull}
+              realtime={realtime}
+              endsNow={rangeEndsNow}
+              kind={kind}
+              activeHref={activeHref}
+            />
+          </div>
         )}
         <AlertOverlay
           request={alertRequest}
@@ -267,38 +317,40 @@ export function DashboardPage() {
       data-range-from={Math.round(range.from)}
       data-range-to={Math.round(range.to)}
     >
-      <header className="dashboard-page__header">
-        <h1 id="dashboard-page-title" className="dashboard-page__title">
-          {t('dashboard:page.title')}
-        </h1>
-        <div className="dashboard-page__toggles">
-          <Segmented
-            label={t('dashboard:tileRef.label')}
-            value={state.tileRef}
-            options={[
-              { value: 'prev', label: t('dashboard:tileRef.prev') },
-              { value: '7d', label: t('dashboard:tileRef.sevenDays') },
-            ]}
-            onChange={(tileRef) => {
-              set({ tileRef }, { replace: true });
-            }}
-            data-testid="dashboard-tile-ref"
-          />
-          <Segmented
-            label={t('dashboard:baseline.label')}
-            value={state.baseline}
-            options={[
-              { value: 'none', label: t('dashboard:baseline.none') },
-              { value: '1d', label: t('dashboard:baseline.oneDay') },
-              { value: '7d', label: t('dashboard:baseline.sevenDays') },
-            ]}
-            onChange={(baseline) => {
-              set({ baseline }, { replace: true });
-            }}
-            data-testid="dashboard-baseline"
-          />
-        </div>
-      </header>
+      <DashboardHeader
+        appId={appIdOrNull}
+        model={model}
+        historyHref={historyHref}
+        controls={
+          <div className="dashboard-page__toggles">
+            <Segmented
+              label={t('dashboard:tileRef.label')}
+              value={state.tileRef}
+              options={[
+                { value: 'prev', label: t('dashboard:tileRef.prev') },
+                { value: '7d', label: t('dashboard:tileRef.sevenDays') },
+              ]}
+              onChange={(tileRef) => {
+                set({ tileRef }, { replace: true });
+              }}
+              data-testid="dashboard-tile-ref"
+            />
+            <Segmented
+              label={t('dashboard:baseline.label')}
+              value={state.baseline}
+              options={[
+                { value: 'none', label: t('dashboard:baseline.none') },
+                { value: '1d', label: t('dashboard:baseline.oneDay') },
+                { value: '7d', label: t('dashboard:baseline.sevenDays') },
+              ]}
+              onChange={(baseline) => {
+                set({ baseline }, { replace: true });
+              }}
+              data-testid="dashboard-baseline"
+            />
+          </div>
+        }
+      />
       {data.unapplied.length > 0 ? (
         <p className="dashboard-page__note" data-testid="dashboard-unapplied">
           {t('dashboard:page.unapplied')}{' '}
@@ -326,5 +378,53 @@ export function DashboardPage() {
       ) : null}
       {body}
     </section>
+  );
+}
+
+/** The key metrics card while its values load (docs/15 §13.1 skeleton in the shape of the card). */
+function KpiSkeleton({ 'data-testid': testId }: { readonly 'data-testid'?: string }) {
+  const { t } = useTranslation(['common', 'dashboard']);
+  return (
+    <div
+      className="dashboard-kpis dashboard-kpis--skeleton"
+      role="status"
+      aria-busy="true"
+      data-testid={testId}
+    >
+      <span className="visually-hidden">{t('component.loading.label')}</span>
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <span key={index} className="dashboard-kpi dashboard-kpi--skeleton" aria-hidden="true">
+          <span className="dashboard-skeleton__bar dashboard-skeleton__bar--label" />
+          <span className="dashboard-skeleton__bar dashboard-skeleton__bar--value" />
+          <span className="dashboard-skeleton__bar dashboard-skeleton__bar--trend" />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A panel of the second row while it loads. */
+function PanelSkeleton({ className }: { readonly className: string }) {
+  return (
+    <div className={`dashboard-panel ${className}`} aria-hidden="true">
+      <span className="dashboard-skeleton__bar dashboard-skeleton__bar--label" />
+      <div className="dashboard-skeleton dashboard-skeleton--xlog">
+        <span className="dashboard-skeleton__bar" />
+      </div>
+    </div>
+  );
+}
+
+/** The whole page while the first answer loads: key metrics, the second row and a chart row. */
+function DashboardSkeleton() {
+  return (
+    <div className="dashboard-page__loading" data-testid="dashboard-loading">
+      <KpiSkeleton />
+      <div className="dashboard-live-row">
+        <PanelSkeleton className="dashboard-xlog-panel" />
+        <PanelSkeleton className="dashboard-active-panel" />
+      </div>
+      <LoadingState variant="chart" />
+    </div>
   );
 }

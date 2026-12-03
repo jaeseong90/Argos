@@ -912,18 +912,53 @@ export const StatsListQ = {
   split: flagField('split'),
 } as const satisfies UrlSchema;
 
-/** The error groups list: the statistics list keys plus the "new" filter (`new=1` → new_only). */
+/** Issue status filters of the error groups list (docs/15 §9.7, ADR-0010 C-266). */
+export const ERROR_STATUS_FILTERS = ['open', 'regressed', 'resolved', 'ignored', 'all'] as const;
+
+/**
+ * The error groups list: the statistics list keys plus the "new" filter (`new=1` → new_only) and
+ * the issue status filter (`status`, default `open`: open groups with the regressed ones, ADR-0010
+ * C-266; the API's `status`).
+ */
 export const ErrorsQ = {
   ...StatsListQ,
   new: flagField('new'),
+  status: enumField('status', ERROR_STATUS_FILTERS, 'open'),
 } as const satisfies UrlSchema;
 
-/** Cross-view tabs of the service detail (05 §2.5-2: SQL, external calls, error groups Top N). */
-export const SERVICE_DETAIL_TABS = ['sql', 'external', 'errors'] as const;
+/**
+ * Tabs of the service detail (05 §2.5-2 cross view: SQL, external calls, error groups Top N; the
+ * hub of docs/15 §9.13 adds the instance distribution and representative transactions).
+ */
+export const SERVICE_DETAIL_TABS = [
+  'sql',
+  'external',
+  'errors',
+  'instances',
+  'transactions',
+] as const;
 
 export const ServiceDetailQ = {
   ...CommonQ,
   tab: enumField('tab', SERVICE_DETAIL_TABS, 'sql'),
+} as const satisfies UrlSchema;
+
+/**
+ * Comparison periods of the period comparison (docs/15 §9.16, F-U12): the same time yesterday,
+ * the same time last week, the hour before the last deploy, or a custom range.
+ */
+export const COMPARE_PERIODS = ['1d', '7d', 'deploy', 'custom'] as const;
+
+/**
+ * Period comparison `/apps/:appId/compare` (docs/15 §9.16, F-U12, ADR-0010 C-266): the base period
+ * is the global range (CommonQ time); `cmp` picks the comparison period (default the same time
+ * yesterday) and `cfrom`/`cto` hold a custom one (ISO-8601 UTC or epoch ms, both needed).
+ */
+export const CompareQ = {
+  ...CommonQ,
+  cmp: enumField('cmp', COMPARE_PERIODS, '1d'),
+  cfrom: instantField('cfrom'),
+  cto: instantField('cto'),
 } as const satisfies UrlSchema;
 
 // ---------------------------------------------------------------------------------------------
@@ -1016,6 +1051,7 @@ export const AdminUsersQ = {
 export type CommonState = UrlStateOf<typeof CommonQ>;
 export type StatsListState = UrlStateOf<typeof StatsListQ>;
 export type ErrorsState = UrlStateOf<typeof ErrorsQ>;
+export type CompareState = UrlStateOf<typeof CompareQ>;
 export type ServiceDetailState = UrlStateOf<typeof ServiceDetailQ>;
 export type XLogState = UrlStateOf<typeof XLogQ>;
 export type TxDetailState = UrlStateOf<typeof TxDetailQ>;

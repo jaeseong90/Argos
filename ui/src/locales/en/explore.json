@@ -1,0 +1,155 @@
+{
+  "page": {
+    "title": "Transaction explorer",
+    "fromSelection": "Opened with the region selected in $t(common:term.xlog)",
+    "fromRange": "Transactions of the selected time range",
+    "backToXlog": "Back to $t(common:term.xlog)",
+    "rangeLimit": {
+      "title": "The explorer searches at most 24 hours at a time.",
+      "description": "Choose a shorter range to list its transactions.",
+      "last24h": "Last 24 hours of this range",
+      "last1h": "Last 1 hour"
+    }
+  },
+  "conditions": {
+    "label": "Conditions",
+    "add": "Add condition",
+    "kind": "Kind",
+    "selection": "Selected region",
+    "removeSelection": "Remove the selected region",
+    "limit": "At most {{max}} conditions fit in a link. Remove one first.",
+    "field": {
+      "service": "Service",
+      "elapsed_ms": "Response time",
+      "error": "Status",
+      "status": "HTTP",
+      "instance": "Instance",
+      "error_class": "Error class",
+      "version": "Version",
+      "user": "User ID",
+      "request": "Request ID",
+      "trace": "Trace ID",
+      "sql": "SQL",
+      "error_group": "Error group",
+      "remote_ip": "Remote IP",
+      "profile": "Profile"
+    },
+    "errorValue": {
+      "true": "Errors",
+      "false": "No errors"
+    },
+    "editor": {
+      "title": "Add a condition",
+      "field": "Condition",
+      "value": "Value",
+      "min": "At least (ms)",
+      "max": "At most (ms)",
+      "status": "HTTP status code",
+      "noValues": "No values seen in this range yet. Widen the range or remove a condition.",
+      "add": "Add",
+      "invalidRange": "Enter whole milliseconds; the upper bound cannot be below the lower bound.",
+      "invalidStatus": "Enter an HTTP status code from 100 to 599."
+    },
+    "unapplied_one": "{{count, number}} condition cannot be searched and is ignored: the search takes neither exclusions nor these fields.",
+    "unapplied_other": "{{count, number}} conditions cannot be searched and are ignored: the search takes neither exclusions nor these fields."
+  },
+  "facets": {
+    "label": "Facets",
+    "status": "Status",
+    "service": "Service",
+    "instance": "Instance",
+    "http": "HTTP status",
+    "error_class": "Error class",
+    "errors": "Errors",
+    "ok": "No errors",
+    "noHttp": "No HTTP status",
+    "unknownClass": "Unknown class",
+    "top": "The 10 largest groups of each kind.",
+    "partial_one": "Counts ignore {{count, number}} condition the summary cannot apply.",
+    "partial_other": "Counts ignore {{count, number}} conditions the summary cannot apply.",
+    "userNotCollected": "User ID: this application does not collect it.",
+    "emptyTitle": "No groups to show",
+    "emptyHint": "No transaction matches these conditions in this range.",
+    "share": "{{count, number}} transactions, {{share}}"
+  },
+  "summary": {
+    "label": "Summary",
+    "count": "Transactions",
+    "p50": "p50",
+    "p95": "p95",
+    "errors": "Errors",
+    "composition": "Average time composition",
+    "compositionListed": "Average time composition of the listed rows",
+    "sql": "SQL",
+    "ext": "External",
+    "rest": "Code",
+    "percentileUnknown": "Not known for these conditions: narrow them to fewer transactions.",
+    "estimated": "Estimated",
+    "estimatedTooltip": "Estimated with a t-digest: more than two million transactions match.",
+    "compositionAria": "Average time composition: {{parts}}",
+    "part": "{{name}} {{share}}"
+  },
+  "list": {
+    "title": "Transactions",
+    "groupBy": "Group by",
+    "group": {
+      "list": "List",
+      "instance": "By instance",
+      "error": "By error"
+    },
+    "order": {
+      "elapsed": "Slowest first",
+      "ts": "Latest first"
+    },
+    "countTop": "{{order}} · {{shown, number}} of {{total, number}}",
+    "countAll_one": "{{order}} · {{count, number}} transaction",
+    "countAll_other": "{{order}} · {{count, number}} transactions",
+    "truncated": "Only the first {{shown, number}} rows are listed. Narrow the conditions to see the rest; the CSV export holds up to 10,000 rows.",
+    "caption": "Transactions matching the conditions",
+    "columns": {
+      "time": "Time",
+      "elapsed": "Response time · composition",
+      "service": "Service",
+      "http": "HTTP",
+      "instance": "Instance",
+      "error": "Error",
+      "sqlCount": "SQL",
+      "sqlTime": "SQL time",
+      "extCount": "External",
+      "extTime": "External time",
+      "version": "Version",
+      "txId": "Transaction ID"
+    },
+    "rowComposition": "SQL {{sql}}, external {{ext}}, code {{rest}}",
+    "noError": "No error",
+    "unknownError": "Unknown error class",
+    "groupStats": "{{count, number}} · avg {{avg}} · max {{max}}",
+    "groupErrors_one": "{{count, number}} error",
+    "groupErrors_other": "{{count, number}} errors",
+    "groupFilter": "Show only {{name}}",
+    "groupsLabel": "Groups",
+    "noMatch": {
+      "title": "No transaction matches these conditions",
+      "description": "Remove a condition or widen the time range.",
+      "impossible": "The conditions cannot all hold at once. Remove one of them."
+    },
+    "csvError": {
+      "limit": "The CSV export holds at most 10,000 rows. Narrow the conditions and try again.",
+      "rateLimited": "Too many exports right now. Try again in {{seconds}} s.",
+      "other": "The CSV export failed (status {{status}}). Try again."
+    }
+  },
+  "views": {
+    "save": "Save view",
+    "title": "Saved views",
+    "name": "View name",
+    "saveAction": "Save",
+    "none": "No saved views for this application yet.",
+    "delete": "Delete view",
+    "saved": "View saved:",
+    "storageFailed": "This browser did not keep the view; it is available until you leave the page.",
+    "dropped": "User ID and remote IP conditions are not saved.",
+    "nameRequired": "Enter a name for the view.",
+    "note": "Views are kept in this browser only."
+  }
+}

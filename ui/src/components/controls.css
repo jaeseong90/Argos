@@ -180,6 +180,38 @@
   min-width: 460px;
 }
 
+/* Previous, the range and next read as one control. */
+.time-range__joined {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.time-range__joined > .control-button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.time-range__joined > .control-button:last-child {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.time-range__joined .time-range__trigger {
+  margin-left: -1px;
+  border-radius: 0;
+}
+
+/* Zoom and "now" at the top of the panel. */
+.time-range__steps {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
 .time-range__panel {
   display: grid;
   grid-template-columns: 160px 1fr;
@@ -225,7 +257,13 @@
 
 .live-toggle--on {
   border-color: var(--status-up);
+  background: color-mix(in srgb, var(--status-up) 9%, var(--color-bg));
   color: var(--status-up-text);
+  font-weight: 600;
+}
+
+.live-toggle--on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-up) 15%, var(--color-bg));
 }
 
 .live-toggle--on .live-toggle__dot {
@@ -236,6 +274,7 @@
 /* KindFilter (segmented radio group) */
 .segmented {
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
@@ -254,9 +293,17 @@
   cursor: pointer;
 }
 
+.segmented__option:hover:not(.segmented__option--checked) {
+  color: var(--color-text);
+  background: var(--color-hover);
+}
+
+/* The chosen option: a raised white pill (docs/15 §13.1). */
 .segmented__option--checked {
   background: var(--color-bg);
-  box-shadow: 0 0 0 1px var(--color-border-strong);
+  box-shadow:
+    0 0 0 1px var(--color-border),
+    0 1px 2px rgb(31 35 40 / 14%);
   font-weight: 600;
 }
 

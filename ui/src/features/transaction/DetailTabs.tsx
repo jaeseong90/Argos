@@ -3,7 +3,9 @@
 // The tab strip of the transaction detail (docs/15 §8.6, `tab=` of docs/14 §6, SEC-64 validated by
 // TxDetailQ): timeline (default), tree, sql, ext, error, stack, headers, with the count of what each
 // holds. WAI-ARIA tabs with automatic activation: Left/Right move and select, Home/End go to the
-// first and last tab, and only the selected tab is in the tab order (docs/15 §13).
+// first and last tab, and only the selected tab is in the tab order (docs/15 §13). Controls of the
+// active tab (the timeline's critical path toggle, docs/15 §9.13) sit at the end of the strip,
+// outside the tablist.
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -29,6 +31,8 @@ export interface DetailTabsProps {
   readonly counts: Partial<Record<DetailTab, number>>;
   /** Tabs to mark (the error tab of a failed transaction). */
   readonly marked?: ReadonlySet<DetailTab>;
+  /** Controls at the end of the tab strip (not tabs). */
+  readonly tools?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -40,7 +44,7 @@ export function panelId(tab: DetailTab): string {
   return `tx-tabpanel-${tab}`;
 }
 
-export function DetailTabs({ active, onChange, counts, marked, children }: DetailTabsProps) {
+export function DetailTabs({ active, onChange, counts, marked, tools, children }: DetailTabsProps) {
   const { t } = useTranslation(['common', 'tx']);
   const refs = useRef(new Map<DetailTab, HTMLButtonElement | null>());
   const move = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -74,39 +78,44 @@ export function DetailTabs({ active, onChange, counts, marked, children }: Detai
   };
   return (
     <div className="tx-tabs">
-      <div
-        role="tablist"
-        aria-label={t('tx:tabs.label')}
-        className="tx-tabs__list"
-        data-testid="transaction-tabs"
-      >
-        {DETAIL_TABS.map((tab) => {
-          const selected = tab === active;
-          const count = counts[tab];
-          return (
-            <button
-              key={tab}
-              ref={(element) => {
-                refs.current.set(tab, element);
-              }}
-              type="button"
-              role="tab"
-              id={tabId(tab)}
-              aria-selected={selected}
-              aria-controls={selected ? panelId(tab) : undefined}
-              tabIndex={selected ? 0 : -1}
-              className={`tx-tabs__tab${selected ? ' tx-tabs__tab--active' : ''}${marked?.has(tab) === true ? ' tx-tabs__tab--marked' : ''}`}
-              onClick={() => {
-                onChange(tab);
-              }}
-              onKeyDown={move}
-              data-testid={`transaction-tab-${tab}`}
-            >
-              {t(`tx:tabs.${tab}`)}
-              {count === undefined ? null : <span className="tx-tabs__count">{count}</span>}
-            </button>
-          );
-        })}
+      <div className="tx-tabs__bar">
+        <div
+          role="tablist"
+          aria-label={t('tx:tabs.label')}
+          className="tx-tabs__list"
+          data-testid="transaction-tabs"
+        >
+          {DETAIL_TABS.map((tab) => {
+            const selected = tab === active;
+            const count = counts[tab];
+            return (
+              <button
+                key={tab}
+                ref={(element) => {
+                  refs.current.set(tab, element);
+                }}
+                type="button"
+                role="tab"
+                id={tabId(tab)}
+                aria-selected={selected}
+                aria-controls={selected ? panelId(tab) : undefined}
+                tabIndex={selected ? 0 : -1}
+                className={`tx-tabs__tab${selected ? ' tx-tabs__tab--active' : ''}${marked?.has(tab) === true ? ' tx-tabs__tab--marked' : ''}`}
+                onClick={() => {
+                  onChange(tab);
+                }}
+                onKeyDown={move}
+                data-testid={`transaction-tab-${tab}`}
+              >
+                {t(`tx:tabs.${tab}`)}
+                {count === undefined ? null : <span className="tx-tabs__count">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {tools === undefined || tools === null ? null : (
+          <div className="tx-tabs__tools">{tools}</div>
+        )}
       </div>
       <div
         role="tabpanel"

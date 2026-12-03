@@ -121,6 +121,8 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
       to: TO_ISO,
       limit: '10',
       compare_prev: 'true',
+      // The issue status filter's default (open, with the regressed groups; ADR-0010 C-266).
+      status: 'open',
     });
     expect(rowKeys()).toEqual(['61', BIG_ID]);
     expect(cell('61', 'error_class')).toHaveTextContent('java.lang.IllegalStateException');

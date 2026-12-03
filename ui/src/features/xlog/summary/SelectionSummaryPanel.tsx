@@ -7,7 +7,8 @@
 // carry no such columns, C-202 (1)). On a sampled response the browser part says "based on the
 // points shown" and the server count of the region is shown next to it. Clicking a service,
 // instance, error status, HTTP status or error class row toggles the matching f= filter (the scatter
-// and the list follow; the selection is kept, C-202 (2)). Names are collected data and render
+// and the list follow; the selection is kept, C-202 (2)). "Open in explorer" opens the transaction
+// explorer with the same query (ADR-0010 C-265 (2)). Names are collected data and render
 // through SafeText only (SEC-60). The counts are announced politely (aria-live, WO-04 C-12).
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -21,6 +22,7 @@ import {
   type XLogSearchQuery,
 } from '../../../api/transactionSearch';
 import { ErrorState } from '../../../components/ErrorState';
+import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import type { Filter } from '../../../state/urlState';
 import { FILTER_MAX } from '../../../state/urlState';
@@ -32,6 +34,7 @@ import {
   STATUS_SLOW,
   type XLogBuffer,
 } from '../../../xlog/XLogBuffer';
+import { exploreHref, type ExploreLinkState } from '../../explore/model/links';
 import { selectionKey } from '../list/TxListPanel';
 import { UnappliedFilters } from '../list/UnappliedFilters';
 
@@ -60,6 +63,12 @@ export interface SelectionSummaryPanelProps {
   readonly onFilter: (filters: Filter[]) => void;
   /** Clears the selection (shows the "Clear selection" button). */
   readonly onClear?: () => void;
+  /**
+   * The conditions of the transaction explorer link with the same query (docs/15 §9.13, ADR-0010
+   * C-265 (2)): shows the "Open in explorer" link; `onNavigate` follows it inside the app.
+   */
+  readonly explore?: ExploreLinkState;
+  readonly onNavigate?: (path: string) => void;
   /** Columns the points carry besides the API's (none per C-202). */
   readonly clientColumns?: ClientColumns;
   /**
@@ -154,6 +163,8 @@ export function SelectionSummaryPanel({
   sampling,
   onFilter,
   onClear,
+  explore,
+  onNavigate,
   clientColumns = NO_CLIENT_COLUMNS,
   onComputed,
   announce = true,
@@ -319,6 +330,16 @@ export function SelectionSummaryPanel({
             </p>
           )}
         </div>
+        {explore === undefined ? null : (
+          <SafeLink
+            href={exploreHref(appId, explore)}
+            onNavigate={onNavigate}
+            className="control-button xlog-summary__explore"
+            data-testid="xlog-summary-explore"
+          >
+            {t('xlog:summary.openExplorer')}
+          </SafeLink>
+        )}
         {onClear === undefined ? null : (
           <button
             type="button"

@@ -163,7 +163,7 @@ describe('compare with a normal request (05 §2.2-2)', () => {
     );
     expect(screen.getByTestId('transaction-baseline-p95')).toHaveAttribute('data-value', '180');
     expect(screen.getByTestId('transaction-baseline-percentile')).toHaveTextContent(
-      'percentile 71',
+      'Slower than 71%',
     );
     await user.click(screen.getByTestId('transaction-compare-open'));
     await waitFor(() => {
@@ -311,6 +311,8 @@ describe('actions (05 §2.2-10)', () => {
       saved.name = this.download;
     });
     await loaded(PATH);
+    // The export is in the header's "more" menu (docs/15 §9.13).
+    await user.click(screen.getByTestId('transaction-more'));
     const link = screen.getByTestId('transaction-export');
     expect(link.getAttribute('href')).toBe(
       `/api/v1/transactions/${FIXTURE_TX_ID}/export?ts=${encodeURIComponent(FIXTURE_TS)}`,
@@ -331,6 +333,7 @@ describe('actions (05 §2.2-10)', () => {
     stub.on(DETAIL, () => envelope(transactionDetailFixture()));
     stub.on(EXPORT, () => errorBody(429, 'rate_limited', { headers: { 'Retry-After': '30' } }));
     await loaded(PATH);
+    await user.click(screen.getByTestId('transaction-more'));
     await user.click(screen.getByTestId('transaction-export'));
     await waitFor(() => {
       expect(screen.getByTestId('transaction-export-status')).toHaveTextContent(
@@ -388,10 +391,10 @@ describe('actions (05 §2.2-10)', () => {
     stub.on(DETAIL, () => envelope(transactionDetailFixture()));
     await loaded(PATH);
     expect(screen.getByTestId('transaction-caller')).toBeDisabled();
-    // The reason is visible text next to the disabled button (it takes no focus), and the button
-    // refers to it for screen readers.
+    // The reason is visible text in the caller field next to the disabled button (it takes no
+    // focus), and the button refers to it for screen readers.
     const callerReason = screen.getByTestId('transaction-caller-reason');
-    expect(callerReason).toHaveTextContent(enTx.actions.callerNone);
+    expect(callerReason).toHaveTextContent(enTx.summary.callerNone);
     expect(callerReason).not.toHaveClass('visually-hidden');
     expect(callerReason).toBeVisible();
     expect(screen.getByTestId('transaction-caller')).toHaveAttribute(
@@ -422,17 +425,24 @@ describe('actions (05 §2.2-10)', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('without a log link template the action is disabled and says so', async () => {
+  it('without a log link template the action is unavailable with its reason as tooltip and description', async () => {
+    const user = userEvent.setup();
     stub.on(DETAIL, () => envelope(transactionDetailFixture()));
-    await loaded(PATH);
-    expect(screen.getByTestId('transaction-logs-unavailable')).toBeDisabled();
+    const app = await loaded(PATH);
+    // No sentence between the header buttons (docs/15 §9.13): aria-disabled keeps the button
+    // focusable so its tooltip can be read; the reason is its accessible description.
+    const logs = screen.getByTestId('transaction-logs-unavailable');
+    expect(logs).toHaveAttribute('aria-disabled', 'true');
     const logsReason = screen.getByTestId('transaction-logs-reason');
     expect(logsReason).toHaveTextContent(enTx.actions.logsUnavailable);
-    expect(logsReason).not.toHaveClass('visually-hidden');
-    expect(logsReason).toBeVisible();
-    expect(screen.getByTestId('transaction-logs-unavailable')).toHaveAttribute(
-      'aria-describedby',
-      logsReason.id,
+    expect(logsReason).toHaveClass('visually-hidden');
+    expect(logs).toHaveAttribute('aria-describedby', logsReason.id);
+    const before = app.url();
+    await user.click(logs);
+    expect(app.url()).toBe(before);
+    await user.hover(logs);
+    expect(await screen.findByRole('tooltip', {}, FIND)).toHaveTextContent(
+      enTx.actions.logsUnavailable,
     );
   });
 });

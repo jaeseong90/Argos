@@ -1,0 +1,79 @@
+{
+  "title": "Period comparison",
+  "base": "Base",
+  "period": "{{from}} – {{to}}",
+  "presetLabel": "Compare with",
+  "preset": {
+    "1d": "Same time yesterday",
+    "7d": "Same time last week",
+    "deploy": "Hour before last deploy",
+    "custom": "Custom"
+  },
+  "customFrom": "From",
+  "customTo": "To",
+  "customApply": "Compare",
+  "customNeeded": "Choose the start and end of the comparison period, then select Compare.",
+  "noDeploy": {
+    "title": "No deploy in the 30 days before the range end.",
+    "description": "Record deploys with the events API, or compare with another period."
+  },
+  "scaled": "The two periods differ in length: counts and time totals of the comparison period are scaled to the base period's length before they are compared.",
+  "empty": {
+    "title": "No transactions in either period.",
+    "description": "Widen the range or pick another kind."
+  },
+  "kpi": {
+    "title": "Key figures",
+    "caption": "Base period, then {{name}}, and the change",
+    "versus": "vs",
+    "tps": "TPS",
+    "count": "Requests",
+    "avg_ms": "Average",
+    "p95_ms": "p95",
+    "p99_ms": "p99",
+    "error_rate": "Error rate"
+  },
+  "trend": {
+    "title": "Over time",
+    "caption": "Base period in colour, {{name}} in grey dashes on the same time axis"
+  },
+  "services": {
+    "title": "Services",
+    "caption": "Both periods (base above, comparison below), largest p95 change first",
+    "empty": "No service had transactions in either period.",
+    "service": "Service",
+    "count": "Requests",
+    "p95": "p95",
+    "errorRate": "Error rate",
+    "change": "Change",
+    "new": "New",
+    "gone": "Gone"
+  },
+  "sql": {
+    "title": "SQL with the largest change",
+    "caption": "Time spent, base minus comparison, top 10",
+    "empty": "No SQL time changed between the periods."
+  },
+  "external": {
+    "title": "External calls with the largest change",
+    "caption": "Time spent per host, base minus comparison, top 10",
+    "empty": "No external call time changed between the periods."
+  },
+  "changes": {
+    "time": "Time",
+    "count": "Calls",
+    "p95": "p95"
+  },
+  "errors": {
+    "title": "Error groups",
+    "caption": "Groups that occur in only one of the two periods",
+    "new_one": "New in the base period ({{count, number}})",
+    "new_other": "New in the base period ({{count, number}})",
+    "gone_one": "Gone since the comparison period ({{count, number}})",
+    "gone_other": "Gone since the comparison period ({{count, number}})",
+    "noneNew": "No new error groups.",
+    "noneGone": "No error group disappeared.",
+    "more_one": "and {{count, number}} more",
+    "more_other": "and {{count, number}} more"
+  }
+}

@@ -21,6 +21,7 @@ import { useUrlState } from '../../../state/useUrlState';
 import { BreakdownTable } from '../common/BreakdownTable';
 import { statsKey, useEventMarkers, useStatsQuery, useStatsRange } from '../common/data';
 import { DetailLinks, RawWindowNote, routeKey, SummaryItem } from '../common/DetailParts';
+import { useInstanceNames } from '../common/instances';
 import { externalListHref, serviceHref, xlogAtRangeHref, xlogHref } from '../common/links';
 import { SourceNote } from '../common/ListControls';
 import { RelatedTxList } from '../common/RelatedTxList';
@@ -54,6 +55,7 @@ export function ExternalDetailPage() {
   );
   const markers = useEventMarkers(appId, range);
   const detail = query.data;
+  const instanceNames = useInstanceNames(appId);
   const id = appId ?? 0;
   const carried = useMemo(() => carriedState(state), [state]);
   const env = state.env;
@@ -185,6 +187,7 @@ export function ExternalDetailPage() {
             rows={detail.related_tx.items}
             profiledOnly
             emptyText={t('stats:related.empty')}
+            instanceNames={instanceNames}
           />
         </>
       )}

@@ -36,6 +36,8 @@ export interface StatsListShellProps<Row extends object> {
   /** Toggles of the screen (split by version, new only). */
   readonly extraControls?: ReactNode;
   readonly headerActions?: ReactNode;
+  /** A block above the list shown in every state (StatsScreen `lead`). */
+  readonly lead?: ReactNode;
   readonly query: StatsQueryResult<Row[]>;
   /** The response rows after the URL filters (applyClientFilters). */
   readonly filtered: ClientFilterResult<Row>;
@@ -59,6 +61,7 @@ export function StatsListShell<Row extends object>({
   sortOptions,
   extraControls,
   headerActions,
+  lead,
   query,
   filtered,
   serverApplied = [],
@@ -102,6 +105,7 @@ export function StatsListShell<Row extends object>({
       onNarrowRange={list.narrowRange}
       refreshing={query.refreshing}
       headerActions={headerActions}
+      lead={lead}
       empty={{
         title: filteredEmpty ? t('stats:state.filteredTitle') : empty.title,
         description: filteredEmpty ? t('stats:state.filteredDescription') : empty.description,

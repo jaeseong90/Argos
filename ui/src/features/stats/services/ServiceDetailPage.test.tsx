@@ -24,13 +24,16 @@ import {
   resetShellState,
   signedIn,
 } from '../../../../test/renderApp';
+import type { TransactionSearchRow } from '../../../api/transactionSearch';
 import { untrusted } from '../../../api/untrusted';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
   xssFired,
 } from '../../../components/testing/xssPayloads';
-import { parseUrl, ServiceDetailQ, XLogQ } from '../../../state/urlState';
+import { parseUrl, ServiceDetailQ, StatsListQ, XLogQ } from '../../../state/urlState';
+import { instanceBody } from '../../instances/testing/fixtures';
+import { transactionHref } from '../common/links';
 import {
   breakdown,
   deployEvent,
@@ -38,6 +41,8 @@ import {
   FROM_ISO,
   RANGE_QUERY,
   serviceDetail,
+  serviceRow,
+  sqlRow,
   TO,
   TO_ISO,
 } from '../testing/fixtures';
@@ -54,6 +59,11 @@ export const REQ_XSS = { type: 'req', description: 'SEC-61' };
 const FIND = { timeout: 5000 };
 const DETAIL = 'GET /api/v1/apps/1/services/11';
 const EVENTS = 'GET /api/v1/apps/1/events';
+const SERVICES = 'GET /api/v1/apps/1/services/stats';
+const SQL_LIST = 'GET /api/v1/apps/1/sql/stats';
+const XLOG = 'GET /api/v1/apps/1/xlog';
+const SEARCH = 'POST /api/v1/apps/1/transactions/search';
+const INSTANCES = 'GET /api/v1/apps/1/instances';
 
 let stub: ApiStub;
 
@@ -167,21 +177,39 @@ describe('service detail (05 §2.5-2)', () => {
   });
 
   it('T-UI-007 shows the instance distribution with null p95 as the dash', async () => {
-    answer();
-    await open(RANGE_QUERY);
-    expect(rowKeys('stats-by-instance')).toEqual(['7', '8']);
+    answer(
+      serviceDetail({
+        by_instance: [breakdown('7', 'web-1'), breakdown('8', null, { p95_ms: null })],
+      }),
+    );
+    stub.on(INSTANCES, () =>
+      envelope([instanceBody({ instance_id: 8, name: untrusted('web-2-from-list') })]),
+    );
+    await open(`${RANGE_QUERY}&tab=instances`);
+    await waitFor(() => {
+      expect(rowKeys('stats-by-instance')).toEqual(['7', '8']);
+    }, FIND);
     const missing = tableOf('stats-by-instance').querySelector(
       '[data-row-key="8"] [data-column="p95_ms"] [data-testid="stats-value"]',
     );
     expect(missing).toHaveAttribute('data-missing', 'true');
     expect(missing).toHaveTextContent('—');
+    // A server row without a name takes the instance list's name; each opens the instance.
+    await waitFor(() => {
+      expect(tableOf('stats-by-instance')).toHaveTextContent('web-2-from-list');
+    }, FIND);
+    expect(
+      within(tableOf('stats-by-instance'))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')?.split('?')[0]),
+    ).toEqual(['/apps/1/instances/7', '/apps/1/instances/8']);
   });
 
   it('switches the cross view by URL tab and links each row to its detail with the range', async () => {
     answer();
     const user = userEvent.setup();
     const app = await open(RANGE_QUERY);
-    expect(screen.getByTestId('stats-cross-tab-sql')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('stats-cross-tab-sql')).toHaveAttribute('aria-selected', 'true');
     const sqlLink = within(tableOf('stats-top-sql')).getByRole('link');
     expect(sqlLink.getAttribute('href')).toBe(`/apps/1/stats/sql/21?from=${FROM_ISO}&to=${TO_ISO}`);
     await user.click(screen.getByTestId('stats-cross-tab-external'));
@@ -189,7 +217,8 @@ describe('service detail (05 §2.5-2)', () => {
       expect(parseUrl(ServiceDetailQ, app.router.state.location.search).state.tab).toBe('external');
       expect(document.querySelector('[data-table-id="stats-top-external"]')).not.toBeNull();
     }, FIND);
-    expect(screen.getByTestId('stats-cross-tab-external')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('stats-cross-tab-external')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('stats-cross-tab-sql')).toHaveAttribute('aria-selected', 'false');
     expect(within(tableOf('stats-top-external')).getByRole('link').getAttribute('href')).toBe(
       `/apps/1/stats/external/51?from=${FROM_ISO}&to=${TO_ISO}`,
     );
@@ -255,13 +284,19 @@ describe('service detail (05 §2.5-2)', () => {
         service: untrusted(XSS_PAYLOADS[0] ?? ''),
         by_version: XSS_PAYLOADS.map((payload, index) => breakdown(String(100 + index), payload)),
         top_sql: XSS_PAYLOADS.map((payload, index) => breakdown(String(300 + index), payload)),
+        top_external: XSS_PAYLOADS.map((payload, index) => breakdown(String(500 + index), payload)),
       }),
     );
     await open(RANGE_QUERY);
     for (const payload of XSS_PAYLOADS) {
       expect(within(tableOf('stats-by-version')).getAllByTitle(payload).length).toBeGreaterThan(0);
       expect(within(tableOf('stats-top-sql')).getAllByTitle(payload).length).toBeGreaterThan(0);
+      expect(within(screen.getByTestId('service-hub-deps')).getAllByTitle(payload).length).toBe(1);
     }
+    // The trail repeats the service name as text.
+    expect(
+      within(screen.getByTestId('service-hub-trail')).getByTitle(XSS_PAYLOADS[0] ?? ''),
+    ).toBeInTheDocument();
     expect(findInjectedMarkup(screen.getByTestId('stats-service-detail'))).toEqual([]);
     expect(xssFired()).toBe(false);
   });
@@ -294,5 +329,371 @@ describe('service detail (05 §2.5-2)', () => {
     expect(
       stub.requests.some((request) => request.path.startsWith('/api/v1/apps/1/services/')),
     ).toBe(false);
+  });
+});
+
+/** XLog points of the service: 16 normal, 2 slow (1.5 s) and 2 failed (2.5 s). */
+function points() {
+  const elapsed = [
+    ...Array.from({ length: 10 }, () => 100),
+    ...Array.from({ length: 6 }, () => 300),
+    1500,
+    1500,
+    2500,
+    2500,
+  ];
+  const status = elapsed.map((ms) => (ms === 1500 ? 1 : ms === 2500 ? 2 : 0));
+  return {
+    dictionary: { service: { '11': 'GET /api/orders/{id}' }, instance: { '7': 'web-1' } },
+    elapsed_ms: elapsed,
+    status,
+    instance_id: elapsed.map(() => 7),
+    kind: elapsed.map(() => 0),
+    service_id: elapsed.map(() => '11'),
+    ts: elapsed.map((_, i) => FROM + i * 1000),
+    tx_id: elapsed.map((_, i) => String(1000 + i)),
+  };
+}
+
+function searchRow(txId: string, elapsed: number, overrides: Partial<TransactionSearchRow> = {}) {
+  return {
+    tx_id: txId,
+    ts: '2026-11-20T03:30:00.000Z',
+    elapsed_ms: elapsed,
+    error: false,
+    error_class: null,
+    error_class_id: null,
+    ext_count: 1,
+    ext_time_ms: Math.round(elapsed / 4),
+    has_profile: true,
+    http_status: 200,
+    instance: untrusted('web-1'),
+    instance_id: 7,
+    kind: 'HTTP',
+    service: untrusted('GET /api/orders/{id}'),
+    service_id: '11',
+    sql_count: 3,
+    sql_time_ms: Math.round(elapsed / 2),
+    user_id: null,
+    user_id_mode: null,
+    version: null,
+    version_id: null,
+    ...overrides,
+  };
+}
+
+/** The hub's side requests answered: the services row, the SQL list and the XLog points. */
+function hubAnswers(xlogMeta: Record<string, unknown> = {}): void {
+  stub.on(SERVICES, () => envelope([serviceRow({ service_id: '12' }), serviceRow()]));
+  stub.on(SQL_LIST, () => envelope([sqlRow()]));
+  stub.on(XLOG, () =>
+    envelope(points(), { shown: 20, total: 20, slow_threshold_ms: 1000, ...xlogMeta }),
+  );
+}
+
+function dataValue(testId: string, root: HTMLElement = document.body): number {
+  return Number(within(root).getByTestId(testId).getAttribute('data-value'));
+}
+
+async function histogramShown(): Promise<HTMLElement> {
+  return screen.findByTestId('service-hub-histogram', {}, FIND);
+}
+
+describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
+  it('T-UI-051 asks the services row (Top 500), the SQL list and the XLog points of the raw window, no search yet', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    await histogramShown();
+    const services = Object.fromEntries(stub.calls(SERVICES)[0]?.query.entries() ?? []);
+    expect(services).toMatchObject({
+      from: FROM_ISO,
+      to: TO_ISO,
+      limit: '500',
+      compare_prev: 'true',
+    });
+    expect(services.split_version).toBeUndefined();
+    await waitFor(() => {
+      expect(stub.calls(SQL_LIST)).toHaveLength(1);
+    }, FIND);
+    expect(Object.fromEntries(stub.calls(SQL_LIST)[0]?.query.entries() ?? [])).toMatchObject({
+      from: FROM_ISO,
+      to: TO_ISO,
+      limit: '500',
+    });
+    const xlog = stub.calls(XLOG)[0]?.query;
+    expect(xlog?.getAll('service')).toEqual(['11']);
+    expect(xlog?.get('limit')).toBe('100000');
+    expect(xlog?.get('from')).toBe(FROM_ISO);
+    expect(xlog?.get('to')).toBe(TO_ISO);
+    expect(stub.calls(SEARCH)).toHaveLength(0);
+  });
+
+  it('T-UI-051 shows the trail, the pills and the primary explore button with the service and ≥ 1 s', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    const trail = screen.getByTestId('service-hub-trail');
+    await waitFor(() => {
+      expect(within(trail).getByTestId('service-hub-trail-app')).toHaveTextContent('order-api');
+    }, FIND);
+    expect(within(trail).getByTestId('service-hub-trail-app').getAttribute('href')).toBe(
+      `/apps/1/dashboard?from=${FROM_ISO}&to=${TO_ISO}`,
+    );
+    expect(within(trail).getByTestId('service-hub-trail-list').getAttribute('href')).toBe(
+      `/apps/1/stats/services?from=${FROM_ISO}&to=${TO_ISO}`,
+    );
+    const rate = await screen.findByTestId('service-hub-pill-error-rate', {}, FIND);
+    await waitFor(() => {
+      expect(rate).toHaveAttribute('data-value', '0.01');
+    }, FIND);
+    expect(rate).toHaveAttribute('data-tone', 'warn');
+    expect(rate).toHaveTextContent('Error rate 1%');
+    const apdex = screen.getByTestId('service-hub-pill-apdex');
+    expect(apdex).toHaveAttribute('data-tone', 'neutral');
+    expect(apdex).toHaveTextContent('Apdex 0.93');
+    const version = screen.getByTestId('service-hub-pill-version');
+    expect(version).toHaveTextContent('1.5.1');
+    expect(version).toHaveAttribute('data-value', String(Date.parse('2026-11-20T03:40:00.000Z')));
+    const explore = screen.getByTestId('service-hub-explore');
+    const href = explore.getAttribute('href') ?? '';
+    expect(href.split('?')[0]).toBe('/apps/1/explore');
+    const state = parseUrl(XLogQ, search(href)).state;
+    expect(state.filters).toEqual([
+      { field: 'service', op: 'eq', value: '11' },
+      { field: 'elapsed_ms', op: 'gte', value: '1000' },
+    ]);
+    expect(state.time).toEqual({ kind: 'absolute', from: FROM, to: TO });
+  });
+
+  it('T-UI-051 shows the four key signals with their changes and the deploys as dashed lines', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    await waitFor(() => {
+      expect(screen.getByTestId('service-hub-p95')).toHaveAttribute('data-value', '450');
+    }, FIND);
+    // Series count 100 + 101 + 103 + 104 + 105 (one bucket null) over one hour.
+    expect(screen.getByTestId('service-hub-count')).toHaveAttribute('data-value', '513');
+    expect(dataValue('service-hub-rate')).toBeCloseTo(513 / 3600);
+    expect(dataValue('service-hub-error-rate')).toBe(0.01);
+    expect(dataValue('service-hub-p50')).toBe(80);
+    expect(dataValue('service-hub-p99')).toBe(900);
+    expect(dataValue('service-hub-sql-share')).toBe(0.4);
+    const requests = screen.getByTestId('service-hub-signal-requests');
+    expect(within(requests).getByTestId('stats-delta-count')).toHaveAttribute('data-value', '0.12');
+    expect(
+      within(screen.getByTestId('service-hub-signal-errors')).getByTestId('stats-delta-error_rate'),
+    ).toHaveAttribute('data-value', '0.004');
+    expect(
+      within(screen.getByTestId('service-hub-signal-latency')).getByTestId('stats-delta-p95_ms'),
+    ).toHaveAttribute('data-value', '-0.05');
+    for (const spark of ['requests', 'errors', 'latency']) {
+      const svg = screen.getByTestId(`service-hub-spark-${spark}`);
+      expect(within(svg).getAllByTestId('service-hub-spark-deploy')).toHaveLength(2);
+    }
+    expect(requests).toHaveTextContent('Dashed lines: 2 deploys');
+  });
+
+  it('T-UI-051 splits the average request into SQL, external and rest and compares the newest version', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    await waitFor(() => {
+      expect(screen.queryByTestId('service-hub-time-bar')).not.toBeNull();
+    }, FIND);
+    const part = (key: string, selector: string): number =>
+      Number(
+        screen
+          .getByTestId(`service-hub-time-${key}`)
+          .querySelector(selector)
+          ?.getAttribute('data-value'),
+      );
+    expect(part('sql', '.hub-breakdown__ms')).toBeCloseTo(48);
+    expect(part('sql', '.hub-breakdown__share')).toBeCloseTo(0.4);
+    expect(part('ext', '.hub-breakdown__ms')).toBeCloseTo(12);
+    expect(part('rest', '.hub-breakdown__share')).toBeCloseTo(0.5);
+    expect(screen.getByTestId('service-hub-time-avg')).toHaveAttribute('data-value', '120');
+    // 1.4.0 ran before the range, 1.5.0 was deployed at 03:20: the newest is compared with it.
+    const newest = tableOf('stats-by-version').querySelector('[data-row-key="42"]');
+    expect(newest).toHaveAttribute('data-newest', 'true');
+    expect(
+      Number(
+        newest?.querySelector('[data-testid="stats-delta-p95_ms"]')?.getAttribute('data-value'),
+      ),
+    ).toBeCloseTo(310 / 520 - 1);
+    expect(
+      Number(
+        newest?.querySelector('[data-testid="stats-delta-error_rate"]')?.getAttribute('data-value'),
+      ),
+    ).toBeCloseTo(1 / 800 - 1 / 400);
+    expect(
+      tableOf('stats-by-version').querySelector('[data-row-key="41"] [data-column="deployed"]'),
+    ).toHaveTextContent('Before the range');
+  });
+
+  it('T-UI-051 draws the latency histogram of the XLog points with p50, p95 and the ≥ 1 s link', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    const histogram = await histogramShown();
+    const bins = within(histogram).getAllByTestId('service-hub-histogram-bin');
+    expect(bins).toHaveLength(25);
+    expect(bins.reduce((sum, bin) => sum + Number(bin.getAttribute('data-count')), 0)).toBe(20);
+    expect(bins.reduce((sum, bin) => sum + Number(bin.getAttribute('data-errors')), 0)).toBe(2);
+    expect(screen.getByTestId('service-hub-histogram-p50')).toHaveAttribute('data-value', '100');
+    expect(screen.getByTestId('service-hub-histogram-p95')).toHaveAttribute('data-value', '2500');
+    expect(screen.getByTestId('service-hub-slow-count')).toHaveAttribute('data-value', '4');
+    const link = screen.getByTestId('service-hub-slow-link');
+    expect(link).toHaveTextContent('1s or slower: 4');
+    const state = parseUrl(XLogQ, search(link.getAttribute('href'))).state;
+    expect(state.filters).toContainEqual({ field: 'elapsed_ms', op: 'gte', value: '1000' });
+    expect(screen.queryByTestId('service-hub-histogram-sampled')).toBeNull();
+    // The hidden table names every bin for assistive technology.
+    expect(
+      within(screen.getByTestId('service-hub-histogram-table')).getAllByRole('row'),
+    ).toHaveLength(26);
+  });
+
+  it('T-UI-051 weights a sampled answer and says the figures are estimates', async () => {
+    answer();
+    // 250,000 matching points for a limit of 100,000: a normal point stands for 3 requests.
+    hubAnswers({ sampling: { applied: true, rule: 'A-5' }, total: 250_000 });
+    await open(RANGE_QUERY);
+    await histogramShown();
+    const bins = screen.getAllByTestId('service-hub-histogram-bin');
+    expect(bins.reduce((sum, bin) => sum + Number(bin.getAttribute('data-count')), 0)).toBe(52);
+    expect(screen.getByTestId('service-hub-slow-link')).toHaveTextContent('≈4');
+    expect(screen.getByTestId('service-hub-histogram-sampled')).toBeInTheDocument();
+  });
+
+  it('T-UI-051 lists the statements with their database and per-execution figures, and the dependencies', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    await waitFor(() => {
+      expect(
+        tableOf('stats-top-sql').querySelector('[data-row-key="21"] [data-column="db"]'),
+      ).toHaveTextContent('shop');
+    }, FIND);
+    const value = (column: string): string | null | undefined =>
+      tableOf('stats-top-sql')
+        .querySelector(`[data-row-key="21"] [data-column="${column}"] [data-testid="stats-value"]`)
+        ?.getAttribute('data-value');
+    expect(value('share')).toBe('0.5');
+    expect(value('count')).toBe('100');
+    expect(value('avg_ms')).toBe('5');
+    expect(value('rows')).toBe('1');
+    expect(screen.queryByTestId('estimated-badge')).toBeNull();
+    const deps = screen.getByTestId('service-hub-deps');
+    const db = within(deps).getByTestId('service-hub-dep-db');
+    expect(db).toHaveTextContent('shop');
+    expect(db).toHaveTextContent('postgresql');
+    // The only database and the only host: their time shares are exact.
+    expect(db).toHaveTextContent('SQL time 40%');
+    expect(db).toHaveTextContent('3 errors');
+    expect(parseUrl(StatsListQ, search(db.getAttribute('href'))).state.filters).toEqual([
+      { field: 'db', op: 'eq', value: '31' },
+    ]);
+    const host = within(deps).getByTestId('service-hub-dep-host');
+    expect(host).toHaveTextContent('payments.example:443');
+    expect(host).toHaveTextContent('External time 10%');
+    expect(host).toHaveTextContent('Errors 1%');
+    expect(host.getAttribute('href')?.split('?')[0]).toBe('/apps/1/stats/external/51');
+    expect(within(deps).getByTestId('service-hub-callers')).toHaveTextContent(
+      'Callers are not recorded per service.',
+    );
+    expect(within(deps).getByTestId('service-hub-map-link').getAttribute('href')).toBe(
+      `/apps/1/map?from=${FROM_ISO}&to=${TO_ISO}`,
+    );
+  });
+
+  it('T-UI-051 asks the representative transactions only when their tab opens and links each to its detail', async () => {
+    answer();
+    hubAnswers();
+    stub.on(SEARCH, (request) => {
+      const body = request.body as { sort: string; filters: { error?: boolean } };
+      if (body.filters.error === true) {
+        return envelope([searchRow('901', 2100, { error: true, http_status: 500 })]);
+      }
+      return envelope(
+        body.sort === 'elapsed_ms:desc' ? [searchRow('900', 4800)] : [searchRow('902', 80)],
+      );
+    });
+    const user = userEvent.setup();
+    const app = await open(RANGE_QUERY);
+    expect(stub.calls(SEARCH)).toHaveLength(0);
+    await user.click(screen.getByTestId('stats-cross-tab-transactions'));
+    await waitFor(() => {
+      expect(rowKeys('stats-representative-tx')).toEqual([
+        'slowest:900',
+        'error:901',
+        'typical:902',
+      ]);
+    }, FIND);
+    expect(parseUrl(ServiceDetailQ, app.router.state.location.search).state.tab).toBe(
+      'transactions',
+    );
+    const bodies = stub.calls(SEARCH).map((call) => call.body as Record<string, unknown>);
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).toMatchObject({
+      from: FROM_ISO,
+      to: TO_ISO,
+      kind: 'HTTP',
+      limit: 3,
+      sort: 'elapsed_ms:desc',
+      filters: { service_id: ['11'] },
+    });
+    expect(bodies[1]).toMatchObject({
+      sort: 'ts:desc',
+      filters: { service_id: ['11'], error: true },
+    });
+    // p50 80 ms of the services row → 72..88 ms.
+    expect(bodies[2]).toMatchObject({
+      filters: { service_id: ['11'], error: false, min_ms: 72, max_ms: 88 },
+    });
+    const link = within(tableOf('stats-representative-tx')).getAllByRole('link')[0];
+    expect(link?.getAttribute('href')).toBe(transactionHref(1, '900', '2026-11-20T03:30:00.000Z'));
+    expect(
+      within(tableOf('stats-representative-tx')).getAllByTestId('service-hub-tx-composition'),
+    ).toHaveLength(3);
+  });
+
+  it('T-UI-051 a failed side request leaves its card at the dash and the page ready', async () => {
+    answer();
+    stub.on(SERVICES, () => errorBody(500, 'internal'));
+    stub.on(SQL_LIST, () => errorBody(500, 'internal'));
+    stub.on(XLOG, () => errorBody(500, 'internal', { requestId: 'req-xlog' }));
+    await open(RANGE_QUERY);
+    await screen.findByTestId('service-hub-histogram-error', {}, FIND);
+    expect(screen.getByTestId('stats-service-detail')).toHaveAttribute('data-state', 'ready');
+    // Without the services row the error rate comes from the series (6 failed of 513).
+    expect(dataValue('service-hub-pill-error-rate')).toBeCloseTo(6 / 513);
+    expect(screen.getByTestId('service-hub-pill-apdex')).toHaveTextContent('Apdex —');
+    expect(screen.getByTestId('service-hub-p95')).toHaveAttribute('data-value', '');
+    await screen.findByTestId('service-hub-time-unknown', {}, FIND);
+    await waitFor(() => {
+      expect(screen.getByTestId('service-hub-sql-note')).toHaveTextContent('could not be loaded');
+    }, FIND);
+    expect(
+      tableOf('stats-top-sql').querySelector(
+        '[data-row-key="21"] [data-column="avg_ms"] [data-testid="stats-value"]',
+      ),
+    ).toHaveAttribute('data-missing', 'true');
+    expect(
+      within(screen.getByTestId('service-hub-deps')).getByTestId('service-hub-dep-host'),
+    ).toBeInTheDocument();
+  });
+
+  it('T-UI-051 shows a skeleton in the shape of the hub while the detail loads', async () => {
+    stub.on(DETAIL, () => new Promise<Response>(() => undefined));
+    stub.on(EVENTS, () => envelope([]));
+    signedIn(stub);
+    renderApp(`/apps/1/stats/services/11?${RANGE_QUERY}`);
+    const loading = await screen.findByTestId('stats-service-detail-loading', {}, FIND);
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(loading.querySelectorAll('.hub-signal')).toHaveLength(4);
+    expect(loading.querySelectorAll('.hub-skeleton__bar').length).toBeGreaterThan(10);
+    expect(loading).toHaveTextContent('Loading the service');
   });
 });

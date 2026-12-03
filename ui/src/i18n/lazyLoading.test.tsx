@@ -153,10 +153,9 @@ describe('T-UI-006 application instance (createAppI18n)', () => {
   it('T-UI-006 a route without screen catalogs loads nothing', async () => {
     const { loaders, calls } = countingLoaders();
     const i18n = appI18n('ko', loaders);
+    // The account page renders the bundled catalogs only (the application map has its own
+    // catalog since C-266 F-U11).
     await loadRouteNamespaces('account', i18n);
-    // The administration screens have their catalog since WO-39; the application map (F-U11)
-    // is still a placeholder without one.
-    await loadRouteNamespaces('map', i18n);
     expect(calls).toEqual([]);
   });
 

@@ -869,6 +869,31 @@ describe('drawOverlay', () => {
     expect(ctx.count('arc')).toBe(1);
   });
 
+  it('ends a time label that would cross the right edge at the edge', () => {
+    const ctx = new RecordingContext();
+    drawOverlay(ctx, {
+      layout: { width: 400, height: 200, dpr: 1 },
+      scale: createScale(FROM, TO, 320, 160, 2000, 'linear'),
+      xTicks: [FROM + 500, TO],
+      formatTime: (t) => (t === TO ? '00:06:00' : 'mid'),
+      formatDuration: () => 'd',
+      threshold: null,
+      thresholdLabel: 'limit',
+      selection: null,
+      drag: null,
+      hover: null,
+    });
+    const labels = ctx
+      .named('fillText')
+      .filter((c) => c.args[0] === 'mid' || c.args[0] === '00:06:00');
+    // 'mid' stays centred on its tick; the last label (48 px wide at the mock's 6 px per character)
+    // would end at 408 px on a 400 px canvas, so it ends 2 px inside the edge.
+    expect(labels.map((c) => c.args.slice(0, 2))).toEqual([
+      ['mid', 224.5],
+      ['00:06:00', 398],
+    ]);
+  });
+
   it('hides the threshold line above the axis maximum', () => {
     const ctx = new RecordingContext();
     drawOverlay(ctx, {

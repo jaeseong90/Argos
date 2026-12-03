@@ -111,6 +111,11 @@ export interface SqlStatsRequest extends StatsListRequest {
 export interface ErrorGroupsRequest extends StatsListRequest {
   /** Only groups first seen inside the range (`new_only=true`). */
   readonly newOnly: boolean;
+  /**
+   * The issue status filter (`status`, ADR-0010 C-266): open (regressed included), regressed,
+   * resolved, ignored or all; undefined sends none (the server default: all but ignored).
+   */
+  readonly status?: 'open' | 'regressed' | 'resolved' | 'ignored' | 'all' | undefined;
 }
 
 /** Parameters of a detail request (`step` left to the server). */
@@ -187,6 +192,7 @@ export function externalStatsQuery(request: StatsListRequest): ListQuery {
 
 export interface ErrorGroupsQuery extends ListQuery {
   new_only?: boolean;
+  status?: string;
 }
 
 /**
@@ -197,6 +203,9 @@ export function errorGroupsQuery(request: ErrorGroupsRequest): ErrorGroupsQuery 
   const query: ErrorGroupsQuery = { ...listQuery('errors', request), compare_prev: true };
   if (request.newOnly) {
     query.new_only = true;
+  }
+  if (request.status !== undefined) {
+    query.status = request.status;
   }
   return query;
 }

@@ -51,7 +51,6 @@
   min-width: 0;
   padding: var(--space-2, 8px) var(--space-3, 12px);
   border: 1px solid var(--color-border);
-  border-left: 4px solid var(--status-unknown);
   border-radius: var(--radius-card, 8px);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
@@ -68,21 +67,25 @@
   outline-offset: 1px;
 }
 
+/* State: the status badge names it; the card adds a faint tint of the status colour (docs/15
+   §13.1, ADR-0010 C-262), no coloured side band. WARN keeps its orange border (C-8). */
 .dashboard-instance-tile--up {
-  border-left-color: var(--status-up);
+  border-color: color-mix(in srgb, var(--status-up) 22%, var(--color-border));
 }
 
 .dashboard-instance-tile--stale {
-  border-left-color: var(--status-stale);
+  border-color: color-mix(in srgb, var(--status-stale) 45%, var(--color-bg));
+  background: color-mix(in srgb, var(--status-stale) 5%, var(--color-bg));
 }
 
 .dashboard-instance-tile--down {
-  border-left-color: var(--status-down);
+  border-color: color-mix(in srgb, var(--status-down) 40%, var(--color-bg));
+  background: color-mix(in srgb, var(--status-down) 5%, var(--color-bg));
 }
 
 .dashboard-instance-tile--warn {
   border: 2px solid var(--status-warn);
-  border-left: 4px solid var(--status-up);
+  background: color-mix(in srgb, var(--status-warn) 5%, var(--color-bg));
 }
 
 .dashboard-instance-tile__head {

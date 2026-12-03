@@ -123,5 +123,67 @@
     "reasonsLabel_one": "{{count, number}} request excluded: show the reasons",
     "reasonsLabel_other": "{{count, number}} requests excluded: show the reasons",
     "warning": "Needs attention"
+  },
+  "kpi": {
+    "tps": "TPS",
+    "avg": "Avg response",
+    "p95": "p95",
+    "p99": "p99",
+    "errorRate": "Error rate",
+    "active": "Active"
+  },
+  "header": {
+    "status": {
+      "up": "Up",
+      "warn": "Warning",
+      "down": "Down",
+      "stale": "Not responding",
+      "unknown": "Unknown"
+    },
+    "notUp_one": "{{count, number}} instance not up",
+    "notUp_other": "{{count, number}} instances not up",
+    "instances": "Instances {{up, number}}/{{total, number}} up",
+    "otherVersions_one": "(+{{count, number}} other version)",
+    "otherVersions_other": "(+{{count, number}} other versions)",
+    "deployed": "Deployed {{time}}",
+    "noDeploy": "No deploy in the last 30 days",
+    "critical": "Critical {{count, number}}",
+    "warn": "Warning {{count, number}}"
+  },
+  "xlogPanel": {
+    "title": "XLog",
+    "hintLive": "One point per request · last 5 minutes, live",
+    "hintRange": "One point per request · the last 5 minutes of the range",
+    "open": "Open XLog",
+    "empty": "No requests in these 5 minutes.",
+    "impossible": "The instance filters match no request."
+  },
+  "activePanel": {
+    "title": "Active transactions",
+    "open": "View all",
+    "bars": "Running requests per instance",
+    "longest": "Longest running requests",
+    "unnamed": "Instance {{id}}",
+    "moreInstances_one": "+{{count, number}} more instance",
+    "moreInstances_other": "+{{count, number}} more instances",
+    "slow_one": "{{count, number}} at {{threshold}} s or more",
+    "slow_other": "{{count, number}} at {{threshold}} s or more",
+    "empty": "No request is running now.",
+    "past": "Running requests exist only now: choose a range that ends now, or open the active transactions.",
+    "noService": "Service not known yet",
+    "band": {
+      "legend": "Elapsed time bands",
+      "first": "Under {{to}} s",
+      "middle": "{{from}}–{{to}} s",
+      "last": "{{from}} s or more"
+    },
+    "state": {
+      "SQL": "Running SQL",
+      "HTTP": "Calling out",
+      "DBC": "Connection wait",
+      "METHOD": "Running method",
+      "ASYNC": "Async wait",
+      "unknown": "Unknown state"
+    }
   }
 }

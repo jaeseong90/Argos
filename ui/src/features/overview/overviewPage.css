@@ -1,15 +1,61 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Overview layout (docs/15 §9.1, §13): the application table on the left, the firing and server
-   panels in a right column. At 1366x768 the table shows 30 applications without a page scroll:
-   rows 20 px (--row-h-dense), header 28 px, the filter/sort/view controls in the table's own
-   toolbar row, no visible page title (the h1 is for assistive technology). Nothing scrolls
-   sideways: fixed column widths fit the 1366 px content box next to the 232 px side column. */
+/* Overview layout (docs/15 §9.1, §9.13, §13.1). Two views:
+   - Tiles: the header row (title, status summary, view switch) across the page, the tiles and a
+     300 px right column side by side, the recent events strip below. The page may scroll.
+   - Table: the application table and a 232 px right column. At 1366x768 the table shows 30
+     applications without any scroll: rows 20 px (--row-h-dense), header 28 px, the filter/sort/view
+     controls in the table's own toolbar row and no header row above it (the h1 is for assistive
+     technology; the status summary is the first block of the right column). Nothing scrolls
+     sideways: fixed column widths fit the 1366 px content box next to the side column.
+   Data blocks are white cards on the page canvas; colour only marks status, severity and series. */
 .overview-page {
+  --overview-side-w: 232px;
+
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 232px;
+  grid-template-areas: 'main side';
+  grid-template-columns: minmax(0, 1fr) var(--overview-side-w);
   align-items: start;
   gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+.overview-page[data-view='cards'] {
+  --overview-side-w: 300px;
+
+  grid-template-areas:
+    'head head'
+    'main side'
+    'events events';
+}
+
+.overview-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: head;
+  align-items: center;
+  gap: var(--space-2, 8px) var(--space-3, 12px);
+  min-width: 0;
+}
+
+.overview-page__title {
+  margin: 0;
+}
+
+.overview-page__spacer {
+  flex: 1 1 0;
+}
+
+.overview-page__main {
+  grid-area: main;
+}
+
+.overview-page__side {
+  grid-area: side;
+}
+
+.overview-page__events {
+  grid-area: events;
   min-width: 0;
 }
 
@@ -19,6 +65,11 @@
   flex-direction: column;
   gap: var(--space-2, 8px);
   min-width: 0;
+}
+
+.overview-page[data-view='cards'] .overview-page__main,
+.overview-page[data-view='cards'] .overview-page__side {
+  gap: var(--space-3, 12px);
 }
 
 .overview-page__basis,
@@ -33,6 +84,45 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.overview-page[data-view='cards'] .overview-page__basis {
+  line-height: 18px;
+}
+
+/* Status summary pills (header row in the tile view, first block of the side column in the table
+   view, where they wrap to the column's width). */
+.overview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1, 4px) 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-summary__item {
+  display: flex;
+  min-width: 0;
+}
+
+.overview-summary .status-pill {
+  line-height: 22px;
+}
+
+.overview-summary--side .status-pill {
+  line-height: 20px;
+}
+
+.status-pill--count .status-pill__label {
+  font-weight: 400;
+}
+
+.overview-summary__count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Toolbar: one row; the group select gives way before anything wraps. */
@@ -105,30 +195,35 @@
   line-height: 14px;
 }
 
-/* Pinned rows (status not UP or firing alerts): a bar in the status colour on the left edge. */
-.overview-table .data-table__row[data-pinned='true'],
-.overview-card--pinned {
-  box-shadow: inset 3px 0 0 var(--status-unknown, #6b7280);
+/* Pinned rows (status not UP or firing alerts) take the faint tone of their status (docs/15 §13.1
+   "상태 강조": no coloured edge); an UP row pinned for its alerts takes the warning tone. */
+.overview-table .data-table__row[data-pinned='true']:not(:hover):not(.data-table__row--focused) {
+  background: var(--color-surface, #f7f8fa);
 }
 
-.overview-table .data-table__row[data-pinned='true'][data-status='DOWN'],
-.overview-card--pinned.overview-card--down {
-  box-shadow: inset 3px 0 0 var(--status-down, #c62828);
+.overview-table
+  .data-table__row[data-pinned='true'][data-status='DOWN']:not(:hover):not(
+    .data-table__row--focused
+  ) {
+  background: #fff6f5;
 }
 
-.overview-table .data-table__row[data-pinned='true'][data-status='STALE'],
-.overview-card--pinned.overview-card--stale {
-  box-shadow: inset 3px 0 0 var(--status-stale, #b58900);
+.overview-table
+  .data-table__row[data-pinned='true'][data-status='STALE']:not(:hover):not(
+    .data-table__row--focused
+  ) {
+  background: #fffdf5;
 }
 
-.overview-table .data-table__row[data-pinned='true'][data-status='WARN'],
-.overview-card--pinned.overview-card--warn {
-  box-shadow: inset 3px 0 0 var(--status-warn, #e65100);
-}
-
-.overview-table .data-table__row[data-pinned='true'][data-status='UP'],
-.overview-card--pinned.overview-card--up {
-  box-shadow: inset 3px 0 0 var(--sev-critical, #b91c1c);
+.overview-table
+  .data-table__row[data-pinned='true'][data-status='WARN']:not(:hover):not(
+    .data-table__row--focused
+  ),
+.overview-table
+  .data-table__row[data-pinned='true'][data-status='UP']:not(:hover):not(
+    .data-table__row--focused
+  ) {
+  background: #fffaf5;
 }
 
 .overview-name {
@@ -235,22 +330,54 @@
   overflow: visible;
 }
 
+/* Series colours of docs/15 §13.1: TPS --series-1, p95 --series-2, error rate --status-down. */
 .overview-spark__line {
   fill: none;
-  stroke: var(--color-primary, #2f6feb);
+  stroke: var(--series-1, #2f6feb);
   stroke-width: 1.2;
   stroke-linejoin: round;
 }
 
 .overview-spark__dot {
-  fill: var(--color-primary, #2f6feb);
+  fill: var(--series-1, #2f6feb);
 }
 
-/* Cards. */
+[data-testid^='overview-spark-p95-'] .overview-spark__line {
+  stroke: var(--series-2, #c2410c);
+}
+
+[data-testid^='overview-spark-p95-'] .overview-spark__dot {
+  fill: var(--series-2, #c2410c);
+}
+
+[data-testid^='overview-spark-err-'] .overview-spark__line {
+  stroke: var(--status-down, #c62828);
+}
+
+[data-testid^='overview-spark-err-'] .overview-spark__dot {
+  fill: var(--status-down, #c62828);
+}
+
+.overview-spark--fill {
+  display: block;
+  width: 100%;
+}
+
+.overview-spark--fill .overview-spark__line {
+  stroke-width: 1.5;
+}
+
+.overview-spark__area {
+  fill: var(--series-1, #2f6feb);
+  fill-opacity: 0.1;
+  stroke: none;
+}
+
+/* Tiles (docs/15 §9.13): white cards; DOWN, WARN and STALE take the faint tone of their status. */
 .overview-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--space-2, 8px);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-3, 12px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -265,41 +392,118 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-2, 8px);
   min-width: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-3, 12px) var(--space-4, 16px);
   border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius-card, 8px);
   background: var(--color-bg, #ffffff);
+  box-shadow: var(--shadow-card);
   color: var(--color-text, #1f2328);
   font-size: var(--fs-sm, 12px);
   text-decoration: none;
 }
 
 .overview-card:hover {
-  background: var(--color-hover, #eef2f7);
+  border-color: var(--color-border-strong, #878e99);
+}
+
+.overview-card:focus-visible {
+  outline: var(--focus-ring-w, 2px) solid var(--color-focus, #2f6feb);
+  outline-offset: 2px;
+}
+
+.overview-card--down {
+  border-color: #f0b4ae;
+  background: #fff6f5;
+}
+
+.overview-card--warn {
+  border-color: #f3c9a8;
+  background: #fffaf5;
+}
+
+.overview-card--stale {
+  border-color: #ead9a0;
+  background: #fffdf5;
+}
+
+.overview-card--down:hover {
+  border-color: var(--status-down, #c62828);
+}
+
+.overview-card--warn:hover {
+  border-color: var(--status-warn, #e65100);
+}
+
+.overview-card--stale:hover {
+  border-color: var(--status-stale, #b58900);
 }
 
 .overview-card__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2, 8px);
+  gap: var(--space-1, 4px);
+  min-width: 0;
+  min-height: 22px;
+}
+
+.overview-card__head > :first-child {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.overview-card__firing {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1, 4px);
+  margin-left: auto;
+}
+
+.overview-card__firing--unavailable {
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+}
+
+.overview-card__badge {
+  padding: 0 6px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: var(--fs-xs, 11px);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.overview-card__badge--critical {
+  background: var(--sev-critical, #b91c1c);
+}
+
+.overview-card__badge--warn {
+  background: var(--sev-warn-text, #9c4a00);
+}
+
+.overview-card__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
 }
 
 .overview-card__name {
   min-width: 0;
-  font-size: var(--fs-md, 13px);
-  font-weight: 600;
+  font-size: var(--fs-lg, 15px);
+  font-weight: 700;
 }
 
 .overview-card__env {
   display: flex;
+  flex: 0 1 auto;
   gap: var(--space-1, 4px);
   min-width: 0;
   color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-sm, 12px);
 }
 
 .overview-card__group::before {
@@ -308,40 +512,130 @@
 
 .overview-card__values {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px var(--space-2, 8px);
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: var(--space-1, 4px) var(--space-2, 8px);
   margin: 0;
+}
+
+.overview-card__value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .overview-card__values dt {
   color: var(--color-text-muted, #5f6774);
   font-size: var(--fs-xs, 11px);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .overview-card__values dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
   margin: 0;
+  font-size: var(--fs-lg, 15px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.overview-card__values .value-text--missing {
+  color: var(--color-text-muted, #5f6774);
+  font-weight: 400;
+}
+
+.overview-card__mini {
+  min-width: 36px;
+}
+
+.overview-card__trend {
+  position: relative;
+  display: block;
   min-width: 0;
 }
 
-/* Side panels. */
+.overview-card__trend-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+  line-height: 1;
+}
+
+.overview-card__foot {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+}
+
+.overview-card__foot .overview-deploy {
+  margin-left: auto;
+  overflow: hidden;
+}
+
+.overview-card__instances,
+.overview-card__batches {
+  white-space: nowrap;
+}
+
+.overview-card__instances .overview-instances,
+.overview-card__batches [data-testid^='overview-cell-'] {
+  color: var(--color-text, #1f2328);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-card__instances .overview-instances--short {
+  color: var(--status-warn-text, #a33a00);
+}
+
+/* Side panels: white cards (docs/15 §13.1 "카드"). */
 .overview-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-1, 4px);
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-3, 12px);
   border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius-card, 8px);
   background: var(--color-bg, #ffffff);
+  box-shadow: var(--shadow-card);
   font-size: var(--fs-sm, 12px);
+}
+
+.overview-page[data-view='cards'] .overview-panel {
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+}
+
+.overview-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  min-width: 0;
 }
 
 .overview-panel__title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.overview-panel__hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .overview-panel__note,
@@ -403,4 +697,252 @@
 .overview-server-panel__value--missing {
   color: var(--color-text-muted, #5f6774);
   font-weight: 400;
+}
+
+/* Running batches. */
+.overview-batch-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-batch-panel__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  color: var(--color-text, #1f2328);
+  text-decoration: none;
+}
+
+.overview-batch-panel__row:hover .overview-batch-panel__name {
+  text-decoration: underline;
+}
+
+.overview-batch-panel__name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1, 4px);
+  min-width: 0;
+}
+
+.overview-batch-panel__env {
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+}
+
+.overview-batch-panel__count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Recent events: a strip of four columns under the tiles, a list in the table view's column. */
+.overview-events__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-events--strip .overview-events__list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3, 12px);
+}
+
+.overview-event {
+  min-width: 0;
+}
+
+.overview-event__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  color: var(--color-text, #1f2328);
+  text-decoration: none;
+}
+
+a.overview-event__body:hover .overview-event__title {
+  text-decoration: underline;
+}
+
+.overview-event__mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius, 6px);
+  background: var(--color-surface, #f7f8fa);
+  color: var(--color-text-muted, #5f6774);
+}
+
+.overview-event--deploy .overview-event__mark {
+  background: var(--color-selected, #e6eefc);
+  color: var(--color-primary-text, #1f5bd1);
+}
+
+.overview-event--firing .overview-event__mark {
+  background: #fff3e8;
+  color: var(--sev-warn-text, #9c4a00);
+}
+
+.overview-event--firing.overview-event--critical .overview-event__mark {
+  background: var(--color-error-bg, #fdecea);
+  color: var(--sev-critical-text, #b91c1c);
+}
+
+.overview-event--resolved .overview-event__mark {
+  background: #edf7f0;
+  color: var(--status-up-text, #1a7f37);
+}
+
+.overview-event__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Flex items drop the spaces around the " · " separator: the gap keeps them apart. */
+.overview-event__meta {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs, 11px);
+  white-space: nowrap;
+}
+
+.overview-event__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-md, 13px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In the table view's right column every event is one line (the column must fit 1366x768 next to
+   the 30 rows): a smaller mark, time and application, then the event text cut with an ellipsis. */
+.overview-events--panel .overview-events__list {
+  gap: var(--space-1, 4px);
+}
+
+.overview-events--panel .overview-event__body {
+  align-items: center;
+}
+
+.overview-events--panel .overview-event__mark {
+  width: 20px;
+  height: 20px;
+}
+
+.overview-events--panel .overview-event__text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1, 4px);
+}
+
+.overview-events--panel .overview-event__meta {
+  flex: 0 1 auto;
+  max-width: 65%;
+  text-overflow: ellipsis;
+}
+
+.overview-events--panel .overview-event__title {
+  font-size: var(--fs-sm, 12px);
+}
+
+/* Loading skeletons in the shape of the content (docs/15 §13.1): grey bars with a subtle 1.2 s
+   pulse, still under prefers-reduced-motion. */
+.overview-skeleton {
+  display: block;
+  border-radius: var(--radius, 6px);
+  background: var(--color-hover, #eef2f7);
+  animation: overview-pulse 1.2s ease-in-out infinite;
+}
+
+.overview-skeleton--pill {
+  width: 64px;
+  height: 20px;
+  border-radius: 999px;
+}
+
+.overview-skeleton--name {
+  width: 60%;
+  height: 18px;
+}
+
+.overview-skeleton--values {
+  height: 34px;
+}
+
+.overview-skeleton--trend {
+  height: 32px;
+}
+
+.overview-skeleton--title {
+  width: 50%;
+  height: 16px;
+}
+
+.overview-skeleton--line {
+  height: 14px;
+}
+
+.overview-skeleton--event {
+  height: 36px;
+}
+
+.overview-events__skeleton {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3, 12px);
+}
+
+.overview-events--panel .overview-events__skeleton {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2, 8px);
+}
+
+.overview-tile-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.overview-card--skeleton:hover {
+  border-color: var(--color-border, #e2e5ea);
+}
+
+.overview-panel--skeleton {
+  gap: var(--space-2, 8px);
+}
+
+@keyframes overview-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-skeleton {
+    animation: none;
+  }
 }

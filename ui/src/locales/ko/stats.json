@@ -181,6 +181,213 @@
     "appFramesBold": "애플리케이션 프레임은 굵게 표시합니다.",
     "byService": "영향받은 서비스",
     "recent": "최근 트랜잭션 10건",
-    "recentEmpty": "원본 데이터 기간에 이 그룹의 트랜잭션이 없습니다. 기간을 넓히거나 XLog를 여세요."
+    "recentEmpty": "원본 데이터 기간에 이 그룹의 트랜잭션이 없습니다. 기간을 넓히거나 XLog를 여세요.",
+    "issue": {
+      "title": "이슈 상태",
+      "column": "상태",
+      "actionsColumn": "동작",
+      "filterLabel": "상태",
+      "filter": {
+        "open": "열림",
+        "regressed": "회귀",
+        "resolved": "해결됨",
+        "ignored": "무시",
+        "all": "전체"
+      },
+      "status": {
+        "open": "열림",
+        "regressed": "회귀",
+        "resolved": "해결됨",
+        "ignored": "무시"
+      },
+      "empty": {
+        "open": "선택한 범위에 열린 에러 그룹이 없습니다.",
+        "regressed": "선택한 범위에 회귀한 에러 그룹이 없습니다.",
+        "resolved": "선택한 범위에 해결된 에러 그룹이 없습니다.",
+        "ignored": "선택한 범위에 무시한 에러 그룹이 없습니다."
+      },
+      "emptyDescription": "다른 상태나 전체를 고르거나 범위를 넓히세요.",
+      "neverSet": "아직 아무도 상태를 정하지 않았습니다. 열린 그룹입니다.",
+      "changedTo": {
+        "open": "다시 엶",
+        "resolved": "해결함",
+        "ignored": "무시함"
+      },
+      "resolvedIn": "해결 버전",
+      "regressedNote": "해결한 뒤 다시 발생해서 다시 열린 그룹입니다. 새 수정을 배포하면 다시 해결로 바꾸거나 열린 상태로 두세요.",
+      "history": "상태 이력",
+      "historyEmpty": "아직 상태 변경이 없습니다.",
+      "action": {
+        "resolve": "해결",
+        "ignore": "무시",
+        "reopen": "다시 열기",
+        "keepOpen": "열림으로 두기",
+        "unignore": "무시 해제"
+      },
+      "dialog": {
+        "resolve": "이 에러 그룹 해결",
+        "ignore": "이 에러 그룹 무시",
+        "reopen": "이 에러 그룹 다시 열기",
+        "keepOpen": "이 에러 그룹을 열림으로 두기",
+        "unignore": "이 에러 그룹 무시 해제"
+      },
+      "submit": {
+        "resolve": "해결로 표시",
+        "ignore": "그룹 무시",
+        "reopen": "그룹 다시 열기",
+        "keepOpen": "열림으로 두기",
+        "unignore": "무시 해제"
+      },
+      "explain": {
+        "resolve": "이후에 다시 발생하면 회귀로 표시되고 다시 열립니다. 버전을 적으면 그 버전과 이후 버전의 발생만 셉니다.",
+        "ignore": "무시한 그룹은 무시나 전체를 고르지 않으면 목록에 나오지 않습니다. 회귀로 바뀌지 않습니다.",
+        "reopen": "그룹이 다시 열림으로 나옵니다.",
+        "keepOpen": "그룹을 열림으로 두고 회귀 표시를 지웁니다.",
+        "unignore": "그룹이 다시 열림으로 나옵니다."
+      },
+      "versionLabel": "해결 버전(선택)",
+      "versionHint": "수정이 들어간 애플리케이션 버전입니다. 예: 1.4.3",
+      "noteLabel": "메모(선택)",
+      "noteCount": "{{used, number}}/{{max, number}}자",
+      "cancel": "취소",
+      "error": {
+        "forbidden": "상태는 운영자와 관리자만 바꿀 수 있습니다.",
+        "notFound": "서버가 이 에러 그룹을 더 이상 알지 못합니다. 페이지를 새로 고치세요.",
+        "invalid": "상태를 저장하지 못했습니다. 버전과 메모를 확인하세요(최대 128자, 500자).",
+        "failed": "상태를 저장하지 못했습니다. 잠시 뒤 다시 시도하세요."
+      }
+    }
+  },
+  "hub": {
+    "loading": "서비스를 불러오는 중…",
+    "trail": {
+      "label": "위치",
+      "services": "서비스"
+    },
+    "pills": {
+      "errorRate": "에러율 {{value}}",
+      "apdex": "Apdex {{value}}",
+      "versions_other": "버전 {{count}}개",
+      "noDeploy": "기간 안 배포 없음",
+      "deployed": "{{when}} 배포"
+    },
+    "explore": "느린 요청 탐색",
+    "signals": {
+      "label": "핵심 신호",
+      "requests": "요청 수",
+      "requestsLegend": "구간별 호출",
+      "requestsTotal": "요청 {{value}}건",
+      "sparkLabel": "선택 기간의 {{name}}, 점선은 배포",
+      "errorRate": "에러율",
+      "errorsUnknown": "실패 건수 없음",
+      "errorsTotal": "실패 {{value}}건",
+      "latency": "응답시간",
+      "p95Prefix": "p95",
+      "composition": "시간 구성",
+      "compositionFoot": "기간 전체에서 요청 1건 평균 시간의 비중",
+      "deployLine_other": "점선: 배포 {{count}}회, 마지막 {{time}}"
+    },
+    "time": {
+      "title": "시간은 어디에 쓰였나",
+      "avg": "요청 1건 평균 {{value}}",
+      "avgUnknown": "요청 1건 평균 —",
+      "sql": "SQL",
+      "ext": "외부 호출",
+      "rest": "나머지",
+      "restLong": "나머지(애플리케이션 코드·대기)",
+      "unknown": "이 기간의 시간 구성이 없습니다. 서비스 목록에 이 서비스의 행이 없습니다.",
+      "barLabel": "요청 1건 평균 시간 중 SQL {{sql}}%, 외부 호출 {{ext}}%, 나머지 {{rest}}%",
+      "overlap": "SQL과 외부 호출이 겹쳐 실행되어(비동기 작업) 비중의 합이 요청 시간보다 큽니다."
+    },
+    "versions": {
+      "title": "버전 비교",
+      "subtitle": "선택 기간의 버전별 수치, 배포 순서",
+      "deployed": "배포",
+      "beforeRange": "기간 이전"
+    },
+    "histogram": {
+      "title": "응답시간 분포",
+      "window": "선택 기간의 이 서비스 요청",
+      "windowClipped": "기간 마지막 24시간의 이 서비스 요청",
+      "label": "응답시간 분포: p50 {{p50}}, p95 {{p95}}, 1초 이상 요청 {{slow}}건",
+      "p50": "p50 {{value}}",
+      "p95": "p95 {{value}}",
+      "open": "≥ {{value}}",
+      "binRange": "{{from}} ~ {{to}}",
+      "bin": "응답시간",
+      "normal": "정상",
+      "slow": "느림",
+      "slowFrom": "느림(≥ {{value}})",
+      "errors": "실패",
+      "approx": "약 {{value}}",
+      "slowLink": "1초 이상 {{value}}건 탐색",
+      "empty": "이 구간에 이 서비스의 요청이 없습니다. 기간을 넓히거나 종류를 확인하세요.",
+      "sampled": "표본으로 추정한 값입니다. 서버가 실패·느린 요청은 모두, 나머지는 N건 중 1건을 남겼습니다.",
+      "truncated": "한 번에 받기에는 요청이 너무 많아 정상 요청이 적게 셉니다. 정확한 분포는 기간을 좁혀 보세요."
+    },
+    "tabs": {
+      "instances": "인스턴스",
+      "transactions": "대표 트랜잭션"
+    },
+    "sql": {
+      "share": "요청 비중",
+      "transactions": "트랜잭션",
+      "avgPerExec": "실행당 평균",
+      "rowsPerExec": "실행당 행 수",
+      "moreDbs_other": "+{{count}}",
+      "note": "이 서비스 트랜잭션의 SQL입니다. 평균·행 수는 모든 서비스의 실행당 값입니다. 요청당 실행 수는 서비스별로 기록하지 않습니다.",
+      "noteFailed": "이 서비스 트랜잭션의 SQL입니다. 데이터베이스와 실행당 수치를 불러오지 못했습니다. SQL을 열어 상세를 보세요."
+    },
+    "external": {
+      "note": "프로파일 수집 트랜잭션(표본)에서 센 값이며 모든 호출이 아닙니다."
+    },
+    "representative": {
+      "title": "대표 트랜잭션",
+      "note": "원본 데이터 구간에서 가장 느린 요청, 최근 실패 요청, p50 근처의 보통 요청입니다.",
+      "which": "예",
+      "slowest": "가장 느림",
+      "error": "실패",
+      "typical": "p50 근처",
+      "composition": "SQL / 외부 / 나머지",
+      "compositionLabel": "SQL {{sql}}, 외부 호출 {{ext}}",
+      "status": "HTTP",
+      "empty": "원본 데이터 구간에 이 서비스의 트랜잭션이 없습니다."
+    },
+    "deps": {
+      "title": "의존성",
+      "callers": "이 서비스를 부르는 곳",
+      "callersNone": "부르는 곳은 서비스별로 기록하지 않습니다.",
+      "openMap": "애플리케이션 맵 보기",
+      "callees": "이 서비스가 부르는 곳",
+      "calleesNone": "원본 데이터 구간에 기록된 데이터베이스나 외부 호출이 없습니다.",
+      "database": "데이터베이스",
+      "host": "외부 호스트",
+      "statements_other": "SQL {{count}}개",
+      "sqlTime": "SQL 시간 {{value}}",
+      "extTime": "외부 호출 시간 {{value}}",
+      "calls": "호출 {{value}}건(표본)",
+      "flagErrors": "에러 {{value}}건",
+      "flagSlowSql": "느린 SQL {{value}}",
+      "flagErrorRate": "에러 {{value}}",
+      "flagSlowCalls": "느린 호출 {{value}}"
+    }
+  },
+  "sqlRunning": {
+    "title": "지금 실행 중인 SQL",
+    "subtitle": "애플리케이션 요청이 실행 중인 SQL, 5초 스냅샷 기준",
+    "asOf_other": "SQL 실행 중 요청 {{requests}}건 · {{seconds}}초 전 기준",
+    "stale": "{{seconds}}초 전부터 갱신 멈춤",
+    "openActive": "액티브 트랜잭션 열기",
+    "count": "실행 중",
+    "longest": "최장 경과",
+    "instances": "인스턴스",
+    "moreInstances_other": "+{{count}}",
+    "signal": "신호",
+    "lockWait": "락 대기 의심",
+    "lockWaitTip": "같은 SQL에서 요청 3건 이상이 3초 이상 기다리고 있습니다. 데이터베이스 내부의 락·세션은 데이터베이스 모니터링 범위라 Argos에서 보여 주지 않습니다.",
+    "noText": "(SQL 문장 없음)",
+    "emptyTitle": "지금 실행 중인 SQL이 없습니다.",
+    "emptyDescription": "5초 스냅샷보다 오래 실행되는 SQL이 여기에 나타납니다. 실행 중인 모든 요청은 액티브 트랜잭션에서 보세요.",
+    "moreStatements_other": "액티브 트랜잭션 화면에 SQL {{count}}개 더 있음"
   }
 }

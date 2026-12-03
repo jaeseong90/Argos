@@ -6,15 +6,23 @@
 // of api/transactionSearch.ts); a chart point opens the XLog around that time (absolute window,
 // live off); a related transaction opens its detail with `ts` (the C-50 lookup hint, ADR-0010
 // C-206 (1)). 64-bit keys stay decimal strings (C-175) and are percent-encoded in paths.
+//
+// The service hub (docs/15 §9.13, ADR-0010 C-265) also links to the transaction explorer with the
+// XLog URL schema (`f.service`, `f.elapsed_ms.gte`, time, kind: the explorer reads XLogQ), to the
+// active transactions filtered to one state (`f.state=SQL`), to an instance and to the map.
+import { untrusted } from '../../../api/untrusted';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
 import {
   buildUrl,
   carriedQuery,
   carriedState,
+  CommonQ,
   defaultState,
+  InstanceQ,
   XLogQ,
   type CommonState,
   type Filter,
+  type TimeRange,
 } from '../../../state/urlState';
 import { canonicalHref } from '../../transaction/model/links';
 
@@ -119,4 +127,57 @@ export function xlogAtRangeHref(
  */
 export function transactionHref(appId: number, txId: string, ts: string): string {
   return canonicalHref(appId, txId, ts);
+}
+
+/**
+ * The transaction explorer (`/apps/:appId/explore`, ADR-0010 C-265 (2)) with the XLog URL schema:
+ * the service filter, `f.elapsed_ms.gte=<minMs>` when given, and the carried keys. `time` replaces
+ * the carried range (absolute, live off) when the caller's numbers cover another window.
+ */
+export function exploreHref(
+  appId: number,
+  current: Partial<CommonState>,
+  serviceId: string,
+  options: { readonly minMs?: number; readonly time?: TimeRange } = {},
+): string {
+  const filters: Filter[] = [{ field: 'service', op: 'eq', value: untrusted(serviceId) }];
+  if (options.minMs !== undefined) {
+    filters.push({ field: 'elapsed_ms', op: 'gte', value: untrusted(String(options.minMs)) });
+  }
+  return buildUrl(appPath(appId, 'explore'), XLogQ, {
+    ...defaultState(XLogQ),
+    ...carriedState(current),
+    ...(options.time === undefined ? {} : { time: options.time, live: false }),
+    filters,
+  });
+}
+
+/** The active transactions of an application filtered to one state (`f.state=SQL`). */
+export function activeStateHref(
+  appId: number,
+  current: Partial<CommonState>,
+  state: string,
+): string {
+  return buildUrl(appPath(appId, 'active'), CommonQ, {
+    ...defaultState(CommonQ),
+    ...carriedState(current),
+    filters: [{ field: 'state', op: 'eq', value: untrusted(state) }],
+  });
+}
+
+/** An instance detail (`/apps/:appId/instances/:instanceId`) with the carried keys. */
+export function instanceHref(
+  appId: number,
+  instanceId: number,
+  current: Partial<CommonState>,
+): string {
+  return buildUrl(appPath(appId, `instances/${String(instanceId)}`), InstanceQ, {
+    ...defaultState(InstanceQ),
+    ...carriedState(current),
+  });
+}
+
+/** The application map (`/apps/:appId/map`) with the carried keys. */
+export function mapHref(appId: number, current: Partial<CommonState>): string {
+  return withQuery(appPath(appId, 'map'), current);
 }

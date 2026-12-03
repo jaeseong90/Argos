@@ -172,7 +172,8 @@
   "dumps": {
     "take": "스레드 덤프 받기",
     "compare": "두 덤프 비교",
-    "compareLater": "두 덤프 비교는 다음 버전에서 제공합니다.",
+    "compareNeedTwo": "비교하려면 이 인스턴스의 열람 가능한 덤프가 두 개 있어야 합니다.",
+    "compareClose": "비교 닫기",
     "recent_other": "최근 덤프 {{count, number}}개",
     "listEmpty": "이 인스턴스의 스레드 덤프가 아직 없습니다.",
     "notYours": "요청자와 관리자만",
@@ -241,5 +242,40 @@
       "other": "이 스레드는 더 이상 트랜잭션 {{txId}}을(를) 실행하지 않습니다: 다른 트랜잭션으로 넘어갔습니다.",
       "unknown": "에이전트가 이 스레드의 트랜잭션을 알려 주지 않았습니다. {{txId}}은(는) 끝났을 수 있습니다."
     }
+  },
+  "diff": {
+    "title": "두 덤프 비교",
+    "first": "덤프",
+    "second": "비교 대상",
+    "needTwo": "이 인스턴스의 열람 가능한 스레드 덤프가 두 개 있어야 합니다. 덤프를 하나 더 받아 비교하세요.",
+    "same": "서로 다른 두 덤프를 고르세요.",
+    "span": "{{from}}부터 {{to}}까지",
+    "gap": "({{seconds}}초 간격)",
+    "truncated": "덤프 하나가 잘렸습니다(크기 또는 스택 깊이 상한). 비교는 남아 있는 스레드와 프레임만 다룹니다.",
+    "byState": "상태별 스레드",
+    "state": "상태",
+    "before": "앞",
+    "after": "뒤",
+    "change": "변화",
+    "total": "합계",
+    "deadlocks": "데드락 순환: 앞 {{before, number}}개, 뒤 {{after, number}}개",
+    "suspectPill": "멈춤 의심",
+    "suspects_other": "같은 스택으로 남은 스레드 {{count, number}}개",
+    "suspectsNote": "차단되었거나 실행 중인 스레드, 그리고 두 덤프에서 같은 트랜잭션을 처리하는 스레드가 프레임까지 똑같습니다. 무엇을 기다리는지 확인하세요.",
+    "reason": {
+      "blocked": "두 번 모두 차단",
+      "runnable": "같은 코드 실행 중",
+      "transaction": "같은 트랜잭션"
+    },
+    "unchanged_other": "대기 중인 스레드 {{count, number}}개도 스택이 그대로입니다(대개 쉬고 있는 풀 스레드).",
+    "locks_other": "대기 대상 락 {{count, number}}개",
+    "holderBefore": "앞 보유자",
+    "holderAfter": "뒤 보유자",
+    "waiters": "대기자",
+    "lasting": "같은 보유자, 계속 대기",
+    "moved_other": "상태나 스택이 바뀐 스레드 {{count, number}}개",
+    "appeared_other": "새 스레드 {{count, number}}개",
+    "disappeared_other": "사라진 스레드 {{count, number}}개",
+    "more_other": "외 {{count, number}}개"
   }
 }

@@ -8,7 +8,9 @@
 // instance (raw window) and by service, the last 10 transactions opening their detail with `ts`
 // (C-206 (1)), and the XLog with `f.error_group`. Frames of the application's packages
 // (`app_packages` of GET /apps/{appId}, ADR-0010 C-207 (3)) are bold; while none are set, none are
-// bold and the screen says so: the client never guesses them.
+// bold and the screen says so: the client never guesses them. The issue status (docs/15 §9.7,
+// ADR-0010 C-266): the status pill with the regressed badge, who set it when, the resolved version
+// and the note, the status actions of operators and administrators, and the history of changes.
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
@@ -27,6 +29,7 @@ import { FrameList } from '../../transaction/FrameList';
 import { BreakdownTable } from '../common/BreakdownTable';
 import { statsKey, useEventMarkers, useStatsQuery, useStatsRange } from '../common/data';
 import { DetailLinks, RawWindowNote, routeKey, SummaryItem } from '../common/DetailParts';
+import { useNamedInstanceRows } from '../common/instances';
 import { errorsListHref, serviceHref, xlogAtRangeHref, xlogHref } from '../common/links';
 import { SourceNote } from '../common/ListControls';
 import { xlogFilters } from '../common/model';
@@ -35,6 +38,9 @@ import { StatsScreen, type StatsScreenState } from '../common/StatsScreen';
 import { TrendChart } from '../common/TrendChart';
 
 import { NewBadge } from './errorColumns';
+import { IssueActions, IssueHistory, IssueStatusPill, IssueSummary } from './issue/IssueStatus';
+
+import './issue/issue.css';
 
 /** A date-time figure of the summary with its raw ISO value. */
 function TimeItem({
@@ -112,6 +118,7 @@ export function ErrorDetailPage() {
     [id, carried, filters],
   );
   const frames = useMemo(() => ({ frames: detail?.sample_stack ?? [] }), [detail]);
+  const instances = useNamedInstanceRows(appId, detail?.by_instance);
 
   let pageState: StatsScreenState;
   if (!enabled) {
@@ -133,7 +140,11 @@ export function ErrorDetailPage() {
             <SafeText value={detail.group.error_class} mono data-testid="stats-error-class" />
             {detail.group.is_new ? (
               <NewBadge label={t('stats:errors.newBadge')} title={t('stats:errors.newTooltip')} />
-            ) : null}
+            ) : null}{' '}
+            <IssueStatusPill
+              state={{ status: detail.group.status, regressed: detail.group.regressed }}
+              data-testid="issue-status-title"
+            />
           </>
         )
       }
@@ -196,6 +207,33 @@ export function ErrorDetailPage() {
               data-testid="stats-error-first-seen-ever"
             />
           </dl>
+          <section
+            className={`issue-panel${detail.group.regressed ? ' issue-panel--regressed' : ''}`}
+            aria-labelledby="issue-panel-title"
+            data-testid="issue-panel"
+            data-status={detail.group.status}
+            data-regressed={String(detail.group.regressed)}
+          >
+            <div className="issue-panel__head">
+              <h2 id="issue-panel-title" className="issue-panel__title">
+                {t('stats:errors.issue.title')}
+                <IssueStatusPill
+                  state={{ status: detail.group.status, regressed: detail.group.regressed }}
+                />
+              </h2>
+              <IssueActions
+                appId={id}
+                groupId={detail.group.group_id}
+                state={{ status: detail.group.status, regressed: detail.group.regressed }}
+              />
+            </div>
+            {detail.group.regressed ? (
+              <p className="stats-note" data-testid="issue-regressed-note">
+                {t('stats:errors.issue.regressedNote')}
+              </p>
+            ) : null}
+            <IssueSummary issue={detail.group.issue} />
+          </section>
           <section className="stats-section" aria-labelledby="stats-error-message-title">
             <h2 id="stats-error-message-title" className="stats-section__title">
               {t('stats:errors.message')}
@@ -255,7 +293,7 @@ export function ErrorDetailPage() {
               tableId="stats-by-instance"
               title={t('stats:breakdown.byInstance')}
               nameHeader={t('stats:columns.instance')}
-              rows={detail.by_instance}
+              rows={instances.rows}
               metrics={['count', 'share']}
               emptyText={t('stats:breakdown.rawEmpty')}
             />
@@ -267,7 +305,9 @@ export function ErrorDetailPage() {
             rows={detail.recent_tx}
             profiledOnly={false}
             emptyText={t('stats:errors.recentEmpty')}
+            instanceNames={instances.names}
           />
+          <IssueHistory history={detail.history} />
         </>
       )}
     </StatsScreen>

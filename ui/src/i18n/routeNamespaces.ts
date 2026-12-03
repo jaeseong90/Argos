@@ -15,11 +15,18 @@ import type { LazyNamespace } from './resources';
  */
 export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>> = {
   overview: ['overview'],
-  dashboard: ['dashboard'],
+  // User-defined dashboards (ADR-0010 C-266): the list, and a dashboard whose XLog and active
+  // widgets draw with the XLog canvas and the active bars (their texts are in xlog and active).
+  dashboards: ['dashboards'],
+  'custom-dashboard': ['dashboards', 'xlog', 'active'],
+  // The XLog panel of the dashboard (docs/15 §9.13) draws with the XLog canvas and its texts.
+  dashboard: ['dashboard', 'xlog'],
   xlog: ['xlog'],
   transaction: ['tx'],
   // The trace model labels spans with the transaction detail's step names.
   trace: ['trace', 'tx'],
+  // Transaction explorer (ADR-0010 C-265 (2)).
+  explore: ['explore'],
   // Statistics screens (WO-36).
   services: ['stats'],
   service: ['stats'],
@@ -30,12 +37,17 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   errors: ['stats'],
   // The representative stack reuses the transaction detail's FrameList (its texts are in tx).
   'error-detail': ['stats', 'tx'],
+  // Period comparison (C-266, F-U12).
+  compare: ['compare'],
   // Active transactions (WO-35); the stack and dump actions use the command texts (WO-37).
   active: ['active', 'commands'],
   // Instance list and detail (WO-37).
   instances: ['instance'],
   // The commands, environment dump and thread dump parts use the command texts (lane C).
   instance: ['instance', 'commands'],
+  // Application map (C-266, F-U11): the application's map and the map of an environment.
+  map: ['map'],
+  'global-map': ['map'],
   // Alert screens (WO-38).
   alerts: ['alerts'],
   'alert-rules': ['alerts'],

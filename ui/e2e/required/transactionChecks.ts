@@ -1298,8 +1298,9 @@ const txActions: TxCheck = async (ctx) => {
   ctx.testInfo.slow();
   const { page } = ctx;
   const root = ctx.seed.tx.trace_root_two_apps;
-  // The root of the trace has no caller: disabled with the reason shown next to it (not only to
-  // screen readers: a disabled button takes no focus).
+  // The root of the trace has no caller: "Go to caller" in the request details card is disabled
+  // with the reason shown in the caller field (not only to screen readers: a disabled button takes
+  // no focus; docs/15 §9.13 moved it out of the header).
   const r = await apiDetail(ctx, root.tx_id, root.ts);
   await openDetail(page, detailPath(root));
   await expect(page.getByTestId('transaction-caller')).toBeDisabled();
@@ -1308,7 +1309,7 @@ const txActions: TxCheck = async (ctx) => {
     await expect(reason).toBeVisible();
     await expect(reason).not.toHaveClass(/visually-hidden/);
     await expect(reason).toHaveText(
-      t(r.flags.incoming_trace ? 'tx:actions.callerUnknown' : 'tx:actions.callerNone'),
+      t(r.flags.incoming_trace ? 'tx:summary.callerUnknown' : 'tx:summary.callerNone'),
     );
   }
   const found = await calleeWithCaller(ctx);
@@ -1354,11 +1355,16 @@ const txActions: TxCheck = async (ctx) => {
   const d = await apiDetail(ctx, tx.tx_id, tx.ts);
   await openDetail(page, detailPath(tx));
   if (d.links.logs === null) {
-    await expect(page.getByTestId('transaction-logs-unavailable')).toBeDisabled();
+    // No sentence between the header buttons (docs/15 §9.13): aria-disabled (focusable, so the
+    // tooltip can be read), the reason as tooltip and accessible description.
+    const logs = page.getByTestId('transaction-logs-unavailable');
+    await expect(logs).toHaveAttribute('aria-disabled', 'true');
     const reason = page.getByTestId('transaction-logs-reason');
-    await expect(reason).toBeVisible();
-    await expect(reason).not.toHaveClass(/visually-hidden/);
+    await expect(reason).toHaveClass(/visually-hidden/);
     await expect(reason).toHaveText(t('tx:actions.logsUnavailable'));
+    await expect(logs).toHaveAccessibleDescription(t('tx:actions.logsUnavailable'));
+    await logs.hover();
+    await expect(page.getByRole('tooltip')).toHaveText(t('tx:actions.logsUnavailable'));
   } else {
     await expect(page.getByTestId('transaction-logs')).toHaveAttribute('href', d.links.logs);
   }
@@ -1370,6 +1376,8 @@ const txActions: TxCheck = async (ctx) => {
 export async function expectExportDownload(ctx: TxCheckContext, d: ApiDetail): Promise<void> {
   const { page } = ctx;
   const download = page.waitForEvent('download');
+  // The export is in the header's "more" menu (docs/15 §9.13).
+  await page.getByTestId('transaction-more').click();
   await page.getByTestId('transaction-export').click();
   const file = await download;
   const path = await file.path();
