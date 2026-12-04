@@ -442,7 +442,7 @@ and the attach JDKs), and each runs alone with its package filter.
   `build/reports/agent-e2e/wo19-*`. [matrix-parameters.md](matrix-parameters.md) maps the 18 §6.1
   matrix ranges (T-MX) to these switches and suites for the matrix runner (WO-50).
 
-## Messaging suite (package `messaging`, ADR-0010 C-279 A)
+## Messaging suite (package `messaging`, ADR-0010 C-279 A, C-281)
 
 `messaging.MessagingE2eTest` (T-AG-081j) runs the first `shop-messaging` combination of
 `-Pagent.e2e` (none in the default matrix, so it is skipped with the reason) with the release agent
@@ -460,6 +460,23 @@ minutes after the agent jar and the app are built; the agent log and console are
 
 ```sh
 ./gradlew :agent:agent-testing:integrationTest -Pagent.e2e=shop-messaging@21 --tests '*messaging*'
+```
+
+`messaging.MongoE2eTest` (T-AG-083m~n) and `messaging.RabbitE2eTest` (T-AG-083o~q, ADR-0010
+C-281) run the same `shop-messaging` combination with one service container each, pinned by
+digest and limited to 512 MiB (development only): `mongo:8.0.17` (Spring Data MongoDB on the sync
+driver 5.5.2: `insert`, `aggregate` and `find` of `orders` as external-call steps of
+`mongodb://host:port`, and a document and filter value sentinel `ARGOS_SEED_MONGO_c281` absent from
+everything the collector received and from the agent log) and `rabbitmq:4.1.7-alpine` (Spring AMQP
+3.2: a `RabbitTemplate` send `(default)/shop.orders` joining the `@RabbitListener` transaction
+`rabbitmq:shop.orders` into one trace, a send through the direct exchange `shop.events` to the
+plain `MessageListener` of `rabbitmq:shop.audit`, and a batch listener as one transaction per
+batch). The agent log and console are kept as `c281-mongo-*` and `c281-rabbit-*`. With
+`--tests '*messaging*'` the three classes run one after the other (the Redis and Kafka containers
+of `MessagingE2eTest` first).
+
+```sh
+./gradlew :agent:agent-testing:integrationTest -Pagent.e2e=shop-messaging@21 --tests '*MongoE2e*' --tests '*RabbitE2e*'
 ```
 
 ## FakeCollector (`collector`, 18 §5.3)

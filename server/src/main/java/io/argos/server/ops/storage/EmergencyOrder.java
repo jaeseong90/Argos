@@ -12,11 +12,11 @@ import java.util.regex.Pattern;
 /**
  * Which partition the emergency retention drops next (13 §8; PM question 1 assumption): the raw
  * tables in three groups, {@code logs} (ADR-0010 C-280) and {@code profile_step} first, then {@code
- * metric}, {@code sql_stat_raw} and {@code ext_stat_raw}, then {@code xlog}. The first group that
- * still has a droppable partition gives its oldest day partition (within a group the oldest day
- * wins, ties in the order above). Droppable means a day partition ({@code yyyyMMdd}) strictly
- * before today (UTC): today's partition, future days and every other table (rollups) are never
- * chosen.
+ * metric}, {@code gc_events} (ADR-0010 C-282 (1)), {@code sql_stat_raw} and {@code ext_stat_raw},
+ * then {@code xlog}. The first group that still has a droppable partition gives its oldest day
+ * partition (within a group the oldest day wins, ties in the order above). Droppable means a day
+ * partition ({@code yyyyMMdd}) strictly before today (UTC): today's partition, future days and
+ * every other table (rollups) are never chosen.
  */
 public final class EmergencyOrder {
 
@@ -24,7 +24,7 @@ public final class EmergencyOrder {
   public static final List<List<String>> GROUPS =
       List.of(
           List.of("logs", "profile_step"),
-          List.of("metric", "sql_stat_raw", "ext_stat_raw"),
+          List.of("metric", "gc_events", "sql_stat_raw", "ext_stat_raw"),
           List.of("xlog"));
 
   private static final Pattern DAY = Pattern.compile("[0-9]{8}");

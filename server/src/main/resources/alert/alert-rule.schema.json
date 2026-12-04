@@ -77,7 +77,8 @@
         "agent_token_expiry_days",
         "instance_state",
         "error_group_new",
-        "log_errors"
+        "log_errors",
+        "jvm_crashes"
       ]
     },
     "window": { "$ref": "#/$defs/duration", "default": "1m", "description": "5s to 24h; longer than 15m reads the minute rollups." },

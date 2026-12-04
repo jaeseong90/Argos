@@ -81,6 +81,10 @@ argos.v1.CommandType.THREAD_STACK = 2
 argos.v1.CommandType.SELF_DIAGNOSTICS = 3
 argos.v1.CommandType.CONFIG_RELOAD = 4
 argos.v1.CommandType.ENV_DUMP = 5
+argos.v1.CommandType.HEAP_HISTOGRAM = 10
+argos.v1.CommandType.GC_RUN = 11
+argos.v1.CommandType.LOADED_CLASSES = 12
+argos.v1.CommandType.HEAP_DUMP = 13
 argos.v1.CommandType reserved 6..9
 message argos.v1.KeyValue
 argos.v1.KeyValue.key = 1, string, singular
@@ -133,6 +137,7 @@ argos.v1.AgentEventType.KILL_SWITCH_ON = 4
 argos.v1.AgentEventType.KILL_SWITCH_OFF = 5
 argos.v1.AgentEventType.SELF_CPU_HIGH = 6
 argos.v1.AgentEventType.CONFIG_FILE_RELOADED = 7
+argos.v1.AgentEventType.PROFILING_ENDED = 8
 enum argos.v1.CloseReason
 argos.v1.CloseReason.CLOSE_REASON_UNSPECIFIED = 0
 argos.v1.CloseReason.TOKEN_REVOKED_CLOSE = 1
@@ -149,6 +154,16 @@ argos.v1.AgentMessage.command_result = 5, message argos.v1.CommandResult, oneof 
 argos.v1.AgentMessage.instance_update = 6, message argos.v1.InstanceUpdate, oneof body
 argos.v1.AgentMessage.bye = 7, message argos.v1.AgentBye, oneof body
 argos.v1.AgentMessage.event = 8, message argos.v1.AgentEvent, oneof body
+argos.v1.AgentMessage.crash_report = 9, message argos.v1.CrashReport, oneof body
+message argos.v1.CrashReport
+argos.v1.CrashReport.file_name = 1, string, singular
+argos.v1.CrashReport.file_size = 2, uint64, singular
+argos.v1.CrashReport.file_mtime_ms = 3, int64, singular
+argos.v1.CrashReport.crash_ts_ms = 4, int64, singular
+argos.v1.CrashReport.pid = 5, uint32, singular
+argos.v1.CrashReport.summary = 6, string, singular
+argos.v1.CrashReport.body = 7, string, singular
+argos.v1.CrashReport.truncated = 8, bool, singular
 message argos.v1.ServerMessage
 argos.v1.ServerMessage.hello = 1, message argos.v1.ServerHello, oneof body
 argos.v1.ServerMessage.heartbeat_ack = 2, message argos.v1.HeartbeatAck, oneof body
@@ -184,6 +199,7 @@ argos.v1.AgentHello.process_start_ms = 23, int64, singular
 argos.v1.AgentHello.instrumentation_modules = 24, string, repeated
 argos.v1.AgentHello.plaintext = 25, bool, optional
 argos.v1.AgentHello.check_only = 26, bool, optional
+argos.v1.AgentHello.log_batches = 27, bool, optional
 message argos.v1.ServerHello
 argos.v1.ServerHello.accepted = 1, bool, singular
 argos.v1.ServerHello.reject_reason = 2, enum argos.v1.RejectReason, singular
@@ -311,6 +327,11 @@ argos.v1.ActiveState.IN_SQL = 2
 argos.v1.ActiveState.IN_DBC_WAIT = 3
 argos.v1.ActiveState.IN_HTTP = 4
 argos.v1.ActiveState.IN_ASYNC = 5
+enum argos.v1.LogLevel
+argos.v1.LogLevel.LOG_LEVEL_UNSPECIFIED = 0
+argos.v1.LogLevel.LOG_LEVEL_ERROR = 1
+argos.v1.LogLevel.LOG_LEVEL_WARN = 2
+argos.v1.LogLevel.LOG_LEVEL_INFO = 3
 message argos.v1.BatchHeader
 argos.v1.BatchHeader.instance_id = 1, uint32, singular
 argos.v1.BatchHeader.agent_epoch = 2, uint64, singular
@@ -393,6 +414,25 @@ message argos.v1.MetricBatch
 argos.v1.MetricBatch.header = 1, message argos.v1.BatchHeader, singular
 argos.v1.MetricBatch.series = 2, message argos.v1.MetricSeries, repeated
 argos.v1.MetricBatch.samples = 3, message argos.v1.MetricSample, repeated
+argos.v1.MetricBatch.gc_events = 4, message argos.v1.GcEvent, repeated
+message argos.v1.GcEvent
+argos.v1.GcEvent.start_ms = 1, int64, singular
+argos.v1.GcEvent.duration_ms = 2, uint32, singular
+argos.v1.GcEvent.collector = 3, string, singular
+argos.v1.GcEvent.gc = 4, string, singular
+argos.v1.GcEvent.gc_type = 5, string, singular
+argos.v1.GcEvent.pause = 6, bool, singular
+argos.v1.GcEvent.action = 7, string, singular
+argos.v1.GcEvent.cause = 8, string, singular
+argos.v1.GcEvent.major = 9, bool, singular
+argos.v1.GcEvent.heap_before_bytes = 10, uint64, singular
+argos.v1.GcEvent.heap_after_bytes = 11, uint64, singular
+argos.v1.GcEvent.pools = 12, message argos.v1.GcPoolUsage, repeated
+argos.v1.GcEvent.gc_id = 13, uint64, singular
+message argos.v1.GcPoolUsage
+argos.v1.GcPoolUsage.name = 1, string, singular
+argos.v1.GcPoolUsage.before_bytes = 2, uint64, singular
+argos.v1.GcPoolUsage.after_bytes = 3, uint64, singular
 message argos.v1.MetricSeries
 argos.v1.MetricSeries.index = 1, uint32, singular
 argos.v1.MetricSeries.name = 2, string, singular
@@ -455,7 +495,53 @@ argos.v1.ActiveTransaction.thread_id = 9, int64, singular
 argos.v1.ActiveTransaction.virtual_thread = 10, bool, singular
 argos.v1.ActiveTransaction.user_id = 11, string, singular
 argos.v1.ActiveTransaction.remote_ip = 12, bytes, singular
-file argos/v1/service.proto: package argos.v1, java_package io.argos.proto.v1, java_multiple_files true, java_outer_classname ServiceProto, imports [argos/v1/data.proto, argos/v1/session.proto]
+message argos.v1.LogBatch
+argos.v1.LogBatch.header = 1, message argos.v1.BatchHeader, singular
+argos.v1.LogBatch.records = 2, message argos.v1.LogRecord, repeated
+message argos.v1.LogRecord
+argos.v1.LogRecord.ts_ms = 1, int64, singular
+argos.v1.LogRecord.level = 2, enum argos.v1.LogLevel, singular
+argos.v1.LogRecord.logger = 3, string, singular
+argos.v1.LogRecord.thread = 4, string, singular
+argos.v1.LogRecord.message = 5, string, singular
+argos.v1.LogRecord.tx_id = 6, uint64, singular
+argos.v1.LogRecord.trace_id = 7, bytes, singular
+argos.v1.LogRecord.span_id = 8, uint64, singular
+argos.v1.LogRecord.exception_class = 9, string, singular
+argos.v1.LogRecord.stack = 10, string, singular
+argos.v1.LogRecord.truncated = 11, bool, singular
+argos.v1.LogRecord.mdc = 12, message argos.v1.KeyValue, repeated
+file argos/v1/artifact.proto: package argos.v1, java_package io.argos.proto.v1, java_multiple_files true, java_outer_classname ArtifactProto, imports []
+enum argos.v1.ArtifactKind
+argos.v1.ArtifactKind.ARTIFACT_KIND_UNSPECIFIED = 0
+argos.v1.ArtifactKind.ARTIFACT_KIND_HEAP_DUMP = 1
+enum argos.v1.ArtifactEnd
+argos.v1.ArtifactEnd.ARTIFACT_END_UNSPECIFIED = 0
+argos.v1.ArtifactEnd.ARTIFACT_END_COMPLETE = 1
+argos.v1.ArtifactEnd.ARTIFACT_END_TOO_LARGE = 2
+argos.v1.ArtifactEnd.ARTIFACT_END_FAILED = 3
+message argos.v1.ArtifactChunk
+argos.v1.ArtifactChunk.header = 1, message argos.v1.ArtifactHeader, oneof part
+argos.v1.ArtifactChunk.data = 2, message argos.v1.ArtifactData, oneof part
+argos.v1.ArtifactChunk.trailer = 3, message argos.v1.ArtifactTrailer, oneof part
+message argos.v1.ArtifactHeader
+argos.v1.ArtifactHeader.command_id = 1, string, singular
+argos.v1.ArtifactHeader.kind = 2, enum argos.v1.ArtifactKind, singular
+argos.v1.ArtifactHeader.content_encoding = 3, string, singular
+argos.v1.ArtifactHeader.source_bytes = 4, uint64, singular
+argos.v1.ArtifactHeader.file_name = 5, string, singular
+message argos.v1.ArtifactData
+argos.v1.ArtifactData.data = 1, bytes, singular
+argos.v1.ArtifactData.source_offset = 2, uint64, singular
+message argos.v1.ArtifactTrailer
+argos.v1.ArtifactTrailer.end = 1, enum argos.v1.ArtifactEnd, singular
+argos.v1.ArtifactTrailer.encoded_bytes = 2, uint64, singular
+argos.v1.ArtifactTrailer.sha256 = 3, bytes, singular
+argos.v1.ArtifactTrailer.local_path = 4, string, singular
+argos.v1.ArtifactTrailer.detail = 5, string, singular
+message argos.v1.ArtifactAck
+argos.v1.ArtifactAck.stored_bytes = 1, uint64, singular
+file argos/v1/service.proto: package argos.v1, java_package io.argos.proto.v1, java_multiple_files true, java_outer_classname ServiceProto, imports [argos/v1/artifact.proto, argos/v1/data.proto, argos/v1/session.proto]
 service argos.v1.AgentService
 rpc argos.v1.AgentService.Session(stream argos.v1.AgentMessage) returns (stream argos.v1.ServerMessage)
 rpc argos.v1.AgentService.SendTransactions(argos.v1.TransactionBatch) returns (argos.v1.Ack)
@@ -463,3 +549,5 @@ rpc argos.v1.AgentService.SendProfiles(argos.v1.ProfileBatch) returns (argos.v1.
 rpc argos.v1.AgentService.SendMetrics(argos.v1.MetricBatch) returns (argos.v1.Ack)
 rpc argos.v1.AgentService.SendStats(argos.v1.StatBatch) returns (argos.v1.Ack)
 rpc argos.v1.AgentService.SendActiveSnapshot(argos.v1.ActiveTransactionSnapshot) returns (argos.v1.Ack)
+rpc argos.v1.AgentService.SendLogs(argos.v1.LogBatch) returns (argos.v1.Ack)
+rpc argos.v1.AgentService.UploadArtifact(stream argos.v1.ArtifactChunk) returns (argos.v1.ArtifactAck)

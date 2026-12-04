@@ -100,6 +100,10 @@ class ConfigKeysTest {
     {"metrics.max-series", "500", "N"},
     {"metrics.micrometer.enabled", "true", "Y"},
     {"metrics.micrometer.max-series", "200", "N"},
+    // ADR-0010 C-282 (1), (2): GC events and JVM crash logs.
+    {"metrics.gc-events.enabled", "true", "Y"},
+    {"diagnostics.crash-log.enabled", "true", "Y"},
+    {"diagnostics.crash-log.paths", "", "-"},
     {"stats.window-seconds", "10", "N"},
     {"stats.max-keys", "5000", "N"},
     {"active.snapshot-interval-seconds", "5", "Y"},
@@ -109,6 +113,12 @@ class ConfigKeysTest {
     {"commands.env-dump.mask-patterns", "", "N"},
     {"commands.thread-dump.cooldown-seconds", "5", "N"},
     {"commands.thread-dump.max-bytes", "1048576", "N"},
+    // ADR-0010 C-282 (3): heap dumps, local only.
+    {"diagnostics.heap-dump.enabled", "false", "-"},
+    {"diagnostics.heap-dump.dir", null, "-"},
+    {"diagnostics.heap-dump.max-bytes", "2GB", "-"},
+    {"diagnostics.heap-dump.max-rate", "8MB", "-"},
+    {"diagnostics.heap-dump.keep-local", "false", "-"},
     // ADR-0010 C-280: application log collection.
     {"logs.enabled", "false", "Y"},
     {"logs.level", "WARN", "Y"},
@@ -125,7 +135,8 @@ class ConfigKeysTest {
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
-          + " metrics.micrometer.enabled",
+          + " metrics.micrometer.enabled, metrics.gc-events.enabled,"
+          + " diagnostics.crash-log.enabled",
       "-"
     },
     {"log.level", "INFO", "Y"},

@@ -97,6 +97,7 @@ import org.springframework.util.unit.DataSize;
  * @param demo demo mode of the Compose demo profile (17 §3.2, §3.9; WO-41)
  * @param bootstrap applications and agent tokens registered at start (17 §3.8, §6.4; WO-41)
  * @param logs the log intake of collected application log lines (ADR-0010 C-280)
+ * @param artifacts stored heap dumps (ADR-0010 C-282 (3))
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -132,6 +133,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Demo demo,
     @Valid @DefaultValue Bootstrap bootstrap,
     @Valid @DefaultValue Logs logs,
+    @Valid @DefaultValue Artifacts artifacts,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -209,6 +211,8 @@ public record ArgosProperties(
         + bootstrap
         + ", logs="
         + logs
+        + ", artifacts="
+        + artifacts
         + ", testing="
         + testing
         + "]";
@@ -416,6 +420,8 @@ public record ArgosProperties(
    * @param reports PostgreSQL {@code reports} with their deliveries (365 days, ADR-0010 C-275)
    * @param logs ClickHouse {@code logs}, collected application log lines (7 days, 1 to 90; ADR-0010
    *     C-280)
+   * @param heapDumpsDays days a stored heap dump is kept after its upload, key {@code
+   *     heap-dumps-days} (7, 1 to 30; ADR-0010 C-282 (3), SEC-94)
    */
   public record Retention(
       @DefaultValue("30d") Duration xlog,
@@ -428,7 +434,29 @@ public record ArgosProperties(
       @DefaultValue("365d") Duration audit,
       @DefaultValue("365d") Duration alertEvents,
       @DefaultValue("365d") Duration reports,
-      @DefaultValue("7d") Duration logs) {}
+      @DefaultValue("7d") Duration logs,
+      @DefaultValue("7") int heapDumpsDays) {
+
+    public Retention {
+      if (heapDumpsDays < 1 || heapDumpsDays > 30) {
+        throw new IllegalArgumentException(
+            "argos.retention.heap-dumps-days must be between 1 and 30");
+      }
+    }
+  }
+
+  /**
+   * Stored diagnostic artifacts: heap dumps uploaded by agents (ADR-0010 C-282 (3), SEC-94). Files
+   * are AES-256-GCM encrypted in segments with a random key per artifact, wrapped by the master key
+   * ({@code heap_dumps.key_enc}); the directory is 0700 and the files 0600 on POSIX.
+   *
+   * @param dir directory of the encrypted files
+   * @param maxTotalBytes all stored files together at most: an upload that would pass it is refused
+   *     ({@code storage_full})
+   */
+  public record Artifacts(
+      @NotBlank @DefaultValue("data/artifacts") String dir,
+      @NotNull @DefaultValue("10GB") DataSize maxTotalBytes) {}
 
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------

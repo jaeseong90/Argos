@@ -50,7 +50,8 @@ AgentService
 ├─ SendMetrics(MetricBatch)                  returns (Ack)      // 카운터(5초 격자) + 에이전트 자기 메트릭
 ├─ SendStats(StatBatch)                      returns (Ack)      // 전수 SQL·외부 호출 10초 창 통계(D-12)
 ├─ SendLogs(LogBatch)                        returns (Ack)      // 애플리케이션 로그 줄(가산, ADR-0010 C-280)
-└─ SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack)  // 진행 중 트랜잭션 5초 스냅샷
+├─ SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack)  // 진행 중 트랜잭션 5초 스냅샷
+└─ UploadArtifact(stream ArtifactChunk) returns (ArtifactAck)    // 힙 덤프 산출물(클라이언트 스트리밍, 가산, ADR-0010 C-282 (3))
 ```
 
 | 구분 | 방향·형태 | 주기·트리거 | deadline |
@@ -62,6 +63,7 @@ AgentService
 | SendStats | unary | 10초 창 종료마다 1회 | 5초 |
 | SendActiveSnapshot | unary | 5초마다 1회(진행 중 0건이면 `total_active=0`로 전송) | 3초 |
 | SendLogs | unary | 1초 틱마다(줄이 있을 때), 배치 ≤ 1,000줄·약 1 MiB. `AgentHello.log_batches = true`인 에이전트만. 이전 서버의 `UNIMPLEMENTED`면 에이전트는 그 세션 동안 로그 배치를 버리고 센다 | 5초 |
+| UploadArtifact | 클라이언트 스트리밍(`artifact.proto`: 헤더 → `ArtifactData` ≤ 1 MiB → 트레일러), 데이터 호출과 같은 메타데이터·인증 | `HEAP_DUMP` 명령의 덤프가 끝난 뒤 1회, `diagnostics.heap-dump.max-rate`(8 MiB/s) 이하·흐름 제어, 이어 보내기 없음. 서버는 그 세션 인스턴스의 대기 명령에만·명령 id당 1회 받고, 없으면 `FAILED_PRECONDITION`, 상한 초과 `RESOURCE_EXHAUSTED`, 60초 무메시지 `DEADLINE_EXCEEDED`, 크기·SHA-256 불일치 `INVALID_ARGUMENT`. 이전 서버는 `UNIMPLEMENTED` | 없음(서버 유휴 60초) |
 
 데이터 RPC는 `Session`이 `ServerHello.accepted = true`로 수립된 뒤에만 허용된다. 서버가 세션을 모르면(서버 재시작 등) `FAILED_PRECONDITION`(detail `SESSION_REQUIRED`)을 돌려주고, 에이전트는 세션을 다시 수립한 뒤 **같은 배치를 같은 `seq`로** 재전송한다.
 
@@ -134,6 +136,7 @@ enum CommandType {
   HEAP_HISTOGRAM = 10;    // 상위 100 클래스(GC.class_histogram, 전체 GC 선행). 관리자, 10분 쿨다운
   GC_RUN = 11;            // 명시적 GC 1회. 관리자, 10분 쿨다운
   LOADED_CLASSES = 12;    // args "prefix"(패키지 접두, 선택), 이름 ≤ 5,000. 운영자 이상
+  HEAP_DUMP = 13;         // 힙 덤프(UploadArtifact로 올림). 관리자, 30분 쿨다운, 에이전트 로컬 diagnostics.heap-dump.enabled 필요 (C-282 (3))
 }
 
 message KeyValue { string key = 1; string value = 2; }   // key ≤ 128B, value ≤ 1 KiB
@@ -154,7 +157,21 @@ message AgentMessage {
     InstanceUpdate instance_update = 6;
     AgentBye bye = 7;
     AgentEvent event = 8;                           // 모듈 자동 비활성, 킬 스위치 등
+    CrashReport crash_report = 9;                   // 가산(ADR-0010 C-282 (2)): 이전 프로세스의 hs_err, 시작당 ≤ 5
   }
+}
+
+// 가산(ADR-0010 C-282 (2), 10 §12.3): JVM 비정상 종료 로그 하나. 서버는 (instance, file_name, file_size,
+// file_mtime_ms)로 중복 제거하고 body를 봉투 암호화해 저장(12 §4.6). 허용 구획만, 에이전트가 SEC-20 규칙으로 마스킹
+message CrashReport {
+  string file_name = 1;        // 파일 이름만(디렉터리 없음), ≤ 256 B. '/'·'\'가 있으면 형식 오류
+  uint64 file_size = 2;
+  int64 file_mtime_ms = 3;
+  int64 crash_ts_ms = 4;       // 파일의 Time: 줄, 모르면 0(서버는 file_mtime_ms)
+  uint32 pid = 5;              // 파일 이름의 pid
+  string summary = 6;          // 머리의 첫 오류 줄, 마스킹, ≤ 1 KiB
+  string body = 7;             // 허용 구획, 마스킹, ≤ 256 KiB
+  bool truncated = 8;
 }
 
 message ServerMessage {
@@ -434,7 +451,22 @@ message MetricBatch {
   BatchHeader header = 1;
   repeated MetricSeries series = 2;    // 배치 내 사전. ≤ 500
   repeated MetricSample samples = 3;
+  repeated GcEvent gc_events = 4;      // 가산(ADR-0010 C-282 (1)): 직전 배치 이후의 GC, ≤ 1,000(에이전트 상한 분당 120). 샘플 없이 이벤트만인 배치 허용
 }
+// GC 한 번(10 §11.2, ClickHouse gc_events 한 행). 문자열은 JVM 상수(앱 데이터 없음)
+message GcEvent {
+  int64 start_ms = 1; uint32 duration_ms = 2;
+  string collector = 3;                // MXBean 이름 ≤ 64 B
+  string gc = 4; string gc_type = 5;   // D-25 라벨(jvm_gc_* 메트릭과 같음) ≤ 64 B
+  bool pause = 6;                      // D-25 pause 분류
+  string action = 7;                   // ≤ 64 B
+  string cause = 8;                    // ≤ 128 B
+  bool major = 9;
+  uint64 heap_before_bytes = 10; uint64 heap_after_bytes = 11;
+  repeated GcPoolUsage pools = 12;     // GC 전 used 상위 힙 풀 ≤ 4
+  uint64 gc_id = 13;
+}
+message GcPoolUsage { string name = 1; uint64 before_bytes = 2; uint64 after_bytes = 3; }   // name ≤ 64 B
 message MetricSeries { uint32 index = 1; string name = 2; MetricKind kind = 3; }   // name = OpenMetrics "jvm_memory_used_bytes{area=\"heap\"}" ≤ 256B
 message MetricSample { uint32 series_index = 1; int64 ts_ms = 2; double value = 3; }   // ts는 5초 격자
 
@@ -504,7 +536,7 @@ enum LogLevel { LOG_LEVEL_UNSPECIFIED = 0; LOG_LEVEL_ERROR = 1; LOG_LEVEL_WARN =
 | 시간 | 벽시계는 `*_ms`(에이전트 시계, D-02). 길이는 `*_us` 또는 `*_ms`. 저장 시 µs → ms 반올림 |
 | 식별자 | `tx_id`·`span_id` u64, `trace_id` 16B, 사전 키 u64 ≠ 0. `hash = 0`인 레코드는 `INVALID_ARGUMENT` |
 | 문자열 상한 | `Limits` 값. 에이전트가 먼저 자르고 서버가 다시 검사한다. 초과 메시지는 배치 전체 거부(SEC-11) |
-| 반복 상한 | `records` 5,000, `profiles` 전체 step 50,000, `series` 500, `sql` 5,000, `ext` 1,000, `items` 500, `headers` 10, `sql_ids` 64, `frame_ids` 30/64, `entries` 1,000, `StatBatch.counters` 500, `AgentHello.remote_config_allow` 256, `AgentHello.instrumentation_modules` 256, `InstanceUpdate.connectors` 256(C-157 (2), 서버 상수). 넘으면 메시지 전체 거부(C-130 (2)) |
+| 반복 상한 | `records` 5,000, `profiles` 전체 step 50,000, `series` 500, `sql` 5,000, `ext` 1,000, `items` 500, `headers` 10, `sql_ids` 64, `frame_ids` 30/64, `entries` 1,000, `StatBatch.counters` 500, `AgentHello.remote_config_allow` 256, `AgentHello.instrumentation_modules` 256, `InstanceUpdate.connectors` 256(C-157 (2), 서버 상수), `MetricBatch.gc_events` 1,000·`GcEvent.pools` 4(C-282 (1)). `CrashReport`는 `body` 256 KiB·`summary` 1 KiB·`file_name` 256 B, 넘거나 이름에 경로 구분자가 있으면 그 메시지만 버리고 센다(세션 메시지, C-282 (2)). 넘으면 메시지 전체 거부(C-130 (2)) |
 | 에이전트 자기 카운터 | 제외·고아 step·드롭 등 에이전트 자기 카운터(D-19·D-20)는 `MetricBatch`의 counter 시리즈(10 §11 "에이전트 자기")로만 보낸다. `StatBatch.counters`는 필드 호환을 위해 남기되 1.0 에이전트는 비워 보내고 서버는 적재에 쓰지 않는다(C-229 (5)) |
 | 알 수 없는 enum | 수신 측은 `*_UNSPECIFIED`로 취급하고 `argos_collector_unknown_enum_total{field}`로 센다. 배치를 거부하지 않는다(C-143 (1)): 필수 enum(`xlog.kind`·`profile_step.type`·`metric.kind`·통계 `kind`)이 UNSPECIFIED나 모르는 값이면 그 항목만 버리고 분당 1회 WARN, Ack는 `ACK_PARTIAL_DROP`과 버린 수다. 세션의 `ip_mode`·`user_id_mode`가 UNSPECIFIED나 모르는 값이면 그 세션 레코드의 `remote_ip`·`user_id`를 저장하지 않고 모드는 `off`로 기록한다. `FailureKind`의 모르는 값은 `OTHER_ERROR`(4)로 저장한다 |
 | 알 수 없는 필드 | 보존·무시(proto3 기본). 양쪽 모두 |
@@ -597,6 +629,7 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
 - 권한은 서버가 집행한다(운영자: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS, 관리자: CONFIG_RELOAD·ENV_DUMP). 에이전트는 권한을 모른다.
 - `ENV_DUMP` payload는 에이전트가 키·값 패턴 마스킹을 적용한 뒤 보낸다. 마스킹을 끄는 설정은 없다(SEC-20).
 - 결과는 청크(≤ 256 KiB)로 나눠 보내고 합 ≤ 1 MiB. 초과는 `truncated = true`. 스레드 덤프는 스레드당 깊이 64로 먼저 줄인다.
+- `HEAP_DUMP`(C-282 (3)): 에이전트는 검사(로컬 설정·HotSpot·전송·실행 중 여부·여유 공간)만 하고 곧바로 `OK {"state":"dumping", ...}`로 답한 뒤, 덤프·압축·`UploadArtifact`를 `argos-artifact` 스레드에서 한다. 거부 사유 접두는 `disabled`(로컬 설정 꺼짐)·`unsupported`·`insufficient_space`·`busy`이고 서버 `error_code`로 그대로 남는다(`busy`는 `rejected`). 진행·결과는 명령 결과가 아니라 `UploadArtifact`의 데이터 오프셋과 트레일러(`COMPLETE`·`TOO_LARGE`+경로·`FAILED`+사유)로 서버에 알린다.
 
 ## 9. 시계 동기화 (D-02)
 

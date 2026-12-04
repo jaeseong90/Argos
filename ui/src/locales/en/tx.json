@@ -27,6 +27,9 @@
     "message": "Message",
     "redis": "Redis",
     "kafka": "Kafka",
+    "mongodb": "MongoDB",
+    "rabbitmq": "RabbitMQ",
+    "grpc": "gRPC",
     "summary": "Summary",
     "unknown": "Other"
   },

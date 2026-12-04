@@ -7,6 +7,7 @@ import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FileDescriptor;
+import io.argos.proto.v1.ArtifactProto;
 import io.argos.proto.v1.CommonProto;
 import io.argos.proto.v1.DataProto;
 import io.argos.proto.v1.ServiceProto;
@@ -41,6 +42,7 @@ class EnumZeroValueTest {
           CommonProto.getDescriptor(),
           SessionProto.getDescriptor(),
           DataProto.getDescriptor(),
+          ArtifactProto.getDescriptor(),
           ServiceProto.getDescriptor());
 
   @Test
@@ -66,7 +68,7 @@ class EnumZeroValueTest {
   }
 
   @Test
-  @DisplayName("the enum walk covers top-level and nested enums of all four argos.v1 files")
+  @DisplayName("the enum walk covers top-level and nested enums of all five argos.v1 files")
   void walkCoversEveryFile() {
     List<String> names = new ArrayList<>();
     for (EnumDescriptor type : allEnums()) {
@@ -82,7 +84,8 @@ class EnumZeroValueTest {
             "argos.v1.RejectReason",
             "argos.v1.AgentEventType",
             "argos.v1.AckStatus",
-            "argos.v1.ActiveState");
+            "argos.v1.ActiveState",
+            "argos.v1.ArtifactEnd");
     assertThat(names).doesNotHaveDuplicates();
   }
 

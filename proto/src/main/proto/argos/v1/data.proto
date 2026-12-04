@@ -194,6 +194,47 @@ message MetricBatch {
   // Series dictionary of this batch, <= 500.
   repeated MetricSeries series = 2;
   repeated MetricSample samples = 3;
+  // Additive (ADR-0010 C-282 (1), 11 §4.3, protocol_version stays 1): the garbage collections the
+  // JVM notified since the previous batch, after the agent's cap of 120 per instance and minute
+  // (the longest and the major ones kept). <= 1,000. A batch may carry events and no samples.
+  repeated GcEvent gc_events = 4;
+}
+
+// One garbage collection (GarbageCollectionNotificationInfo, ADR-0010 C-282 (1); ClickHouse
+// gc_events row). No collected application data: collector, action and cause are JVM constants.
+message GcEvent {
+  // Agent clock, epoch milliseconds of the start (JVM start + GcInfo.startTime).
+  int64 start_ms = 1;
+  // GcInfo.duration: of the pause for a pause bean, of the whole cycle for a cycle bean.
+  uint32 duration_ms = 2;
+  // The GarbageCollectorMXBean name ("G1 Young Generation"), <= 64 B.
+  string collector = 3;
+  // D-25 labels of the collector (10 §11 GC name table): gc ("g1") and gc_type ("young", "old",
+  // "concurrent", "pause", "cycle" or "unknown"), each <= 64 B.
+  string gc = 4;
+  string gc_type = 5;
+  // The collector's time is stop-the-world time (the D-25 pause classification).
+  bool pause = 6;
+  // GcInfo action ("end of minor GC", "end of major GC", ...), <= 64 B.
+  string action = 7;
+  // GcInfo cause ("G1 Evacuation Pause", "Allocation Failure", "System.gc()", ...), <= 128 B.
+  string cause = 8;
+  // The action names a major collection, or gc_type is "old".
+  bool major = 9;
+  // Used bytes of all heap pools before and after the collection.
+  uint64 heap_before_bytes = 10;
+  uint64 heap_after_bytes = 11;
+  // The heap pools with the most used bytes before the collection, <= 4.
+  repeated GcPoolUsage pools = 12;
+  // GcInfo.id: the collector's own collection number.
+  uint64 gc_id = 13;
+}
+
+// Used bytes of one heap memory pool around a collection. name <= 64 B ("G1 Eden Space").
+message GcPoolUsage {
+  string name = 1;
+  uint64 before_bytes = 2;
+  uint64 after_bytes = 3;
 }
 
 // name: OpenMetrics "jvm_memory_used_bytes{area=\"heap\"}", <= 256 B.

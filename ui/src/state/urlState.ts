@@ -876,7 +876,7 @@ const COMMAND_ID_PATTERN =
  */
 export const InstanceQ = {
   ...CommonQ,
-  tab: enumField('tab', ['metrics', 'env', 'commands', 'dumps', 'profiling'], 'metrics'),
+  tab: enumField('tab', ['metrics', 'env', 'commands', 'dumps', 'profiling', 'crashes'], 'metrics'),
   cmd: stringField('cmd', z.string().regex(COMMAND_ID_PATTERN)),
   q: textField('q'),
   baseline: flagField('baseline'),

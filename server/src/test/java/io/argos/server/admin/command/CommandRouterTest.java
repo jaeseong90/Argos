@@ -194,7 +194,8 @@ class CommandRouterTest {
     assertThat(audit.rows.stream().filter(r -> r.event() == AuditEvent.COMMAND_REJECTED))
         .hasSize(5 + 2)
         .allSatisfy(r -> assertThat(r.result().reason()).isEqualTo("forbidden"));
-    assertThatThrownBy(() -> issue(admin, INSTANCE, "heap_dump"))
+    // heap_dump is a command since ADR-0010 C-282 (3); a type outside the closed list is 400.
+    assertThatThrownBy(() -> issue(admin, INSTANCE, "core_dump"))
         .satisfies(t -> assertThat(code(t)).isEqualTo(ErrorCode.INVALID_REQUEST));
     assertThatThrownBy(() -> issue(admin, INSTANCE, null))
         .satisfies(t -> assertThat(code(t)).isEqualTo(ErrorCode.INVALID_REQUEST));

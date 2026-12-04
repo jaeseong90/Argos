@@ -36,6 +36,7 @@ public final class CommandEnv {
   private final LongSupplier clockOffsetMillis;
   private final Supplier<Map<String, Object>> extras;
   private final Instrumentation instrumentation;
+  private final ArtifactUploader artifacts;
 
   private CommandEnv(Builder b) {
     this.info = b.info;
@@ -49,6 +50,7 @@ public final class CommandEnv {
     this.clockOffsetMillis = b.clockOffsetMillis;
     this.extras = b.extras;
     this.instrumentation = b.instrumentation;
+    this.artifacts = b.artifacts;
   }
 
   public static Builder builder() {
@@ -117,6 +119,14 @@ public final class CommandEnv {
     return instrumentation;
   }
 
+  /**
+   * The {@code UploadArtifact} calls of the transport ({@code HEAP_DUMP}, ADR-0010 C-282 (3)), or
+   * null (unit tests, no transport).
+   */
+  public ArtifactUploader artifacts() {
+    return artifacts;
+  }
+
   /** Extra values (names to numbers, strings or booleans); empty when none. Never throws. */
   public Map<String, Object> extras() {
     Map<String, Object> values = get(extras);
@@ -147,6 +157,7 @@ public final class CommandEnv {
     private LongSupplier clockOffsetMillis;
     private Supplier<Map<String, Object>> extras;
     private Instrumentation instrumentation;
+    private ArtifactUploader artifacts;
 
     Builder() {}
 
@@ -202,6 +213,11 @@ public final class CommandEnv {
 
     public Builder instrumentation(Instrumentation value) {
       this.instrumentation = value;
+      return this;
+    }
+
+    public Builder artifacts(ArtifactUploader value) {
+      this.artifacts = value;
       return this;
     }
 

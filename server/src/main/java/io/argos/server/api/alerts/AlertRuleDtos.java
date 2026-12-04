@@ -353,7 +353,8 @@ final class AlertRuleDtos {
       String key,
       String name,
       int version,
-      @Schema(allowableValues = {"always", "batch", "server"}) @JsonProperty("applies_when")
+      @Schema(allowableValues = {"always", "batch", "server", "manual"})
+          @JsonProperty("applies_when")
           String appliesWhen,
       @Schema(description = "The rules the template creates (two for a template of two metrics)")
           List<TemplatePart> defaults) {
@@ -383,6 +384,7 @@ final class AlertRuleDtos {
                 "exists",
                 "server_scope",
                 "no_batch_transactions",
+                "manual_only",
                 "unknown_template"
               })
           String reason) {}

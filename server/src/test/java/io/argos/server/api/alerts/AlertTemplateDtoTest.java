@@ -16,7 +16,8 @@ class AlertTemplateDtoTest {
       "T-SV-033 every part of GET /alerts/templates carries the template's key and version in"
           + " defaults (C-228 (6)), like a rule made from it")
   void partsNameTheirTemplate() {
-    assertThat(DefaultTemplates.standard().all()).hasSize(14);
+    // 14 of 01 Appendix A and the JVM crash template (ADR-0010 C-282 (2)).
+    assertThat(DefaultTemplates.standard().all()).hasSize(15);
     for (DefaultTemplates.Template t : DefaultTemplates.standard().all()) {
       AlertRuleDtos.Template dto = AlertRuleDtos.Template.of(t);
       assertThat(dto.defaults()).as(t.key()).isNotEmpty();

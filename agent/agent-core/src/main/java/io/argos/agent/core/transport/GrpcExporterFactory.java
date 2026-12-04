@@ -116,7 +116,9 @@ public final class GrpcExporterFactory implements ExporterFactory {
                 public Map<String, Object> get() {
                   return sessionExtras(transportCounters);
                 }
-              });
+              },
+              // ADR-0010 C-282 (3): HEAP_DUMP uploads on calls of their own.
+              transport.artifactUploader());
       parts.dispatcher = remote.dispatcher();
       parts.sampling = remote.sampling();
     } catch (RuntimeException | LinkageError e) {

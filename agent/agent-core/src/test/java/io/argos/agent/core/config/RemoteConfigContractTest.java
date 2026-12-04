@@ -41,7 +41,10 @@ class RemoteConfigContractTest {
             "logs.max-per-second",
             "logs.mask-keys",
             "logs.capture-stdout",
-            "metrics.micrometer.enabled");
+            "metrics.micrometer.enabled",
+            // GC events and JVM crash logs (ADR-0010 C-282 (1), (2)).
+            "metrics.gc-events.enabled",
+            "diagnostics.crash-log.enabled");
     assertThat(AllowList.DEFAULT.matches("enabled")).isTrue();
     assertThat(AllowList.DEFAULT.matches("argos.enabled")).isTrue();
     assertThat(AllowList.DEFAULT.matches("log.level")).isTrue();
@@ -59,8 +62,44 @@ class RemoteConfigContractTest {
     assertThat(AllowList.DEFAULT.matches("server.address")).isFalse();
     // logs.mdc-keys is local only (C-280 (12)): MDC values may hold personal data.
     assertThat(AllowList.DEFAULT.matches("logs.mdc-keys")).isFalse();
+    // The crash log directories are local only (C-282 (2)): the agent reads files there.
+    assertThat(AllowList.DEFAULT.matches("diagnostics.crash-log.paths")).isFalse();
+    assertThat(AllowList.DEFAULT.matches("diagnostics.crash-log.enabled")).isTrue();
     assertThat(AllowList.of(Arrays.asList("argos.enabled", " ", "log.level")).patterns())
         .containsExactly("enabled", "log.level");
+  }
+
+  @Test
+  @Tag("req:SEC-23")
+  @Tag("req:SEC-94")
+  @DisplayName(
+      "T-AG-086b the heap dump keys are local only: not in the default allow list, Remote '-',"
+          + " and IMMUTABLE even when a local allow list names them (ADR-0010 C-282 (3))")
+  void heapDumpKeysAreNeverRemote() {
+    String[] keys = {
+      ConfigKeys.HEAP_DUMP_ENABLED,
+      ConfigKeys.HEAP_DUMP_DIR,
+      ConfigKeys.HEAP_DUMP_MAX_BYTES,
+      ConfigKeys.HEAP_DUMP_MAX_RATE,
+      ConfigKeys.HEAP_DUMP_KEEP_LOCAL
+    };
+    AllowList everything =
+        AllowList.of(Arrays.asList("**", "diagnostics.**", "diagnostics.heap-dump.*"));
+    RemoteConfigGate gate = RemoteConfigGate.of(AgentConfig.defaults());
+    for (String key : keys) {
+      assertThat(AllowList.DEFAULT.matches(key)).as(key).isFalse();
+      assertThat(ConfigKeys.spec(key).remote()).as(key).isEqualTo(KeySpec.Remote.NONE);
+      assertThat(gate.evaluate(key, "true", everything))
+          .as(key)
+          .isEqualTo(RemoteConfigGate.Decision.IMMUTABLE);
+      assertThat(gate.evaluate("argos." + key, "true", everything))
+          .as("argos." + key)
+          .isEqualTo(RemoteConfigGate.Decision.IMMUTABLE);
+    }
+    // A key that does not exist yet under the prefix is immutable too (16 §5.5 step 1).
+    assertThat(gate.evaluate("diagnostics.heap-dump.future", "1", everything))
+        .isEqualTo(RemoteConfigGate.Decision.IMMUTABLE);
+    assertThat(AgentConfig.defaults().heapDumpEnabled()).isFalse();
   }
 
   @Test

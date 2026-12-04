@@ -424,3 +424,61 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* GC events (ADR-0010 C-282 (1)): the table under the charts. */
+.gc-events {
+  margin-top: 16px;
+}
+
+.gc-events__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gc-events__duration {
+  font-variant-numeric: tabular-nums;
+}
+
+.gc-events__kind {
+  color: var(--color-text-muted);
+}
+
+.gc-events__badge {
+  margin-left: 6px;
+  color: var(--sev-critical-text);
+  font-weight: 600;
+}
+
+.gc-events .data-table__row[data-long-pause='true'] {
+  box-shadow: inset 3px 0 0 var(--sev-critical);
+}
+
+/* JVM crash reports (ADR-0010 C-282 (2)): list and body. */
+.crashes-tab {
+  display: grid;
+  gap: 16px;
+}
+
+.crashes-tab__summary {
+  color: var(--sev-critical-text);
+}
+
+.crashes-tab__meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+}
+
+.crashes-tab__meta dt {
+  color: var(--color-text-muted);
+}
+
+.crashes-tab__meta dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}

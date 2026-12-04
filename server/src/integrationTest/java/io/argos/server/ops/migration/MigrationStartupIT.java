@@ -58,18 +58,20 @@ class MigrationStartupIT {
    * alert_policy_history}, C-274), V018 (reports: {@code report_schedules}, {@code reports}, {@code
    * report_deliveries}, C-275), V019 (per-application user permissions: {@code users.app_scope},
    * {@code user_app_grants}, C-276), V020 (diagnostic command types and {@code profiling_sessions},
-   * C-279).
+   * C-279), V021 ({@code crash_reports}, C-282 (2)), V022 ({@code heap_dumps} and the heap dump
+   * command type, C-282 (3)).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016", "017", "018", "019", "020");
+          "014", "015", "016", "017", "018", "019", "020", "021", "022");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
-   * ({@code instance_stat_1h}, C-212 (1), WO-27) and V004 ({@code logs}, C-280).
+   * ({@code instance_stat_1h}, C-212 (1), WO-27), V004 ({@code logs}, C-280) and V005 ({@code
+   * gc_events}, C-282 (1)).
    */
-  static final List<String> CH_VERSIONS = List.of("V001", "V002", "V003", "V004");
+  static final List<String> CH_VERSIONS = List.of("V001", "V002", "V003", "V004", "V005");
 
   /**
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
@@ -95,12 +97,14 @@ class MigrationStartupIT {
           "commands",
           "config_change_results",
           "config_changes",
+          "crash_reports",
           "dashboards",
           "dictionary",
           "error_groups",
           "error_issue_history",
           "error_issue_status",
           "events",
+          "heap_dumps",
           "inhibition_rules",
           "instances",
           "login_failures_unknown",
@@ -297,6 +301,9 @@ class MigrationStartupIT {
             "ix_config_change_results_awaiting",
             "ix_config_change_results_instance",
             "ix_config_changes_app_requested",
+            // V021 (C-282 (2)): crash reports per application and per instance.
+            "ix_crash_reports_app",
+            "ix_crash_reports_instance",
             // V015 (C-266): user-defined dashboards.
             "ix_dashboards_owner_updated",
             "ix_dashboards_shared_updated",
@@ -309,6 +316,9 @@ class MigrationStartupIT {
             "ix_error_issue_history_group",
             "ix_error_issue_status_app_status",
             "ix_events_app_ts",
+            // V022 (C-282 (3)): heap dumps per instance and the open ones.
+            "ix_heap_dumps_instance",
+            "ix_heap_dumps_open",
             "ix_instances_app_status",
             "ix_login_failures_unknown_last_failed",
             "ix_mutes_ends",
@@ -447,9 +457,9 @@ class MigrationStartupIT {
     assertThat(expected)
         .as(
             "5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003,"
-                + " logs of V004")
-        .hasSize(32)
-        .contains("instance_stat_1h", "instance_stat_1h_mv", "logs");
+                + " logs of V004, gc_events of V005")
+        .hasSize(33)
+        .contains("instance_stat_1h", "instance_stat_1h_mv", "logs", "gc_events");
     ClickHouseHttp migrator = env.clickHouse(Account.MIGRATOR);
     Set<String> actual = new LinkedHashSet<>();
     for (List<String> row :
@@ -589,8 +599,8 @@ class MigrationStartupIT {
                 env, "SELECT count() FROM system.tables WHERE database = 'argos'"))
         .as(
             "V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view;"
-                + " V004: logs")
-        .isEqualTo(32);
+                + " V004: logs; V005: gc_events")
+        .isEqualTo(33);
     assertThat(pg(env, PgAccount.APP, "SELECT version FROM argos.ch_schema_history ORDER BY 1"))
         .isEqualTo(before);
   }

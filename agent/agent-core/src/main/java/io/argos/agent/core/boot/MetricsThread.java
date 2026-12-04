@@ -4,6 +4,7 @@ package io.argos.agent.core.boot;
 import io.argos.agent.bootstrap.ArgosThread;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.config.RuntimeConfig;
+import io.argos.agent.core.crash.CrashLogTask;
 import io.argos.agent.core.guard.SelfDiagnosticsCollector;
 import io.argos.agent.core.log.AgentLogger;
 import io.argos.agent.core.metric.ActiveSnapshotter;
@@ -72,6 +73,14 @@ final class MetricsThread {
   private boolean statsFailed;
   private boolean activeFailed;
   private boolean logsFailed;
+  private boolean crashFailed;
+
+  /** The agent start (this thread's construction in premain P7), for the crash log delay. */
+  private final long startMs = System.currentTimeMillis();
+
+  /** Built at the first tick on this thread (never premain, ADR-0009 C-79). */
+  private CrashLogTask crashLogs;
+
   private ActiveTask active;
   private boolean activeUnavailable;
 
@@ -160,6 +169,29 @@ final class MetricsThread {
       stats(nowMs);
       logs(false);
       active(nowMs);
+      crashLogs(nowMs);
+    }
+  }
+
+  /**
+   * The JVM crash logs of earlier processes (ADR-0010 C-282 (2)): scanned once 60 s after the agent
+   * start and sent once a session is up ({@link CrashLogTask}).
+   */
+  private void crashLogs(long nowMs) {
+    if (crashFailed) {
+      return;
+    }
+    try {
+      if (crashLogs == null) {
+        if (nowMs - startMs < CrashLogTask.DELAY_MS) {
+          return;
+        }
+        crashLogs = CrashLogTask.create(startMs);
+      }
+      crashLogs.tick(nowMs, current());
+    } catch (Throwable t) {
+      crashFailed = true;
+      AgentLogger.warn("crash log report failed: {}", t.getClass());
     }
   }
 
@@ -204,7 +236,8 @@ final class MetricsThread {
         return;
       }
       MetricBatch batch = c.collect(gridTs);
-      if (batch != null && batch.getSamplesCount() > 0) {
+      // A batch of GC events only (ADR-0010 C-282 (1)) is sent too.
+      if (batch != null && (batch.getSamplesCount() > 0 || batch.getGcEventsCount() > 0)) {
         runtime.queues().metric().offer(PreparedBatch.metrics(batch));
       }
     } catch (Throwable t) {

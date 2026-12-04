@@ -8,6 +8,7 @@ import io.argos.server.session.api.AgentEventSink;
 import io.argos.server.session.api.CommandResultSink;
 import io.argos.server.session.api.ConfigApplyResultFilter;
 import io.argos.server.session.api.ConfigApplyResultSink;
+import io.argos.server.session.api.CrashReportSink;
 import io.argos.server.session.api.HelloConfigSource;
 import io.argos.server.session.api.SessionEndListener;
 import org.springframework.beans.factory.ObjectProvider;
@@ -23,8 +24,9 @@ import org.springframework.stereotype.Component;
  * {@code ServerHello.config} of the {@link HelloService}. The unique {@link
  * ConfigApplyResultFilter} bean ({@code ProfilingService}, ADR-0010 C-279 (6)) sees every {@code
  * ConfigApplyResult} first and the unique {@link AgentEventSink} bean receives the {@code
- * AgentEvent}s. A missing bean (a context without the administration services) leaves its part
- * unwired.
+ * AgentEvent}s; the unique {@link CrashReportSink} bean ({@code CrashReportService}, C-282 (2))
+ * receives the {@code CrashReport}s. A missing bean (a context without the administration services)
+ * leaves its part unwired.
  */
 @Component
 public class AdminSessionWiring implements SmartInitializingSingleton {
@@ -38,6 +40,7 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
   private final ObjectProvider<HelloConfigSource> helloConfig;
   private final ObjectProvider<ConfigApplyResultFilter> resultFilter;
   private final ObjectProvider<AgentEventSink> agentEvents;
+  private final ObjectProvider<CrashReportSink> crashReports;
 
   public AdminSessionWiring(
       ObjectProvider<SessionHandler> handler,
@@ -48,7 +51,8 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
       ObjectProvider<HelloService> hellos,
       ObjectProvider<HelloConfigSource> helloConfig,
       ObjectProvider<ConfigApplyResultFilter> resultFilter,
-      ObjectProvider<AgentEventSink> agentEvents) {
+      ObjectProvider<AgentEventSink> agentEvents,
+      ObjectProvider<CrashReportSink> crashReports) {
     this.handler = handler;
     this.registry = registry;
     this.commandResults = commandResults;
@@ -58,6 +62,7 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
     this.helloConfig = helloConfig;
     this.resultFilter = resultFilter;
     this.agentEvents = agentEvents;
+    this.crashReports = crashReports;
   }
 
   @Override
@@ -83,6 +88,11 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
       AgentEventSink e = agentEvents.getIfUnique();
       if (e != null) {
         h.agentEvents(e);
+      }
+      // ADR-0010 C-282 (2): the crash reports of the instances.
+      CrashReportSink crash = crashReports.getIfUnique();
+      if (crash != null) {
+        h.crashReports(crash);
       }
     }
     HelloService hello = hellos.getIfAvailable();

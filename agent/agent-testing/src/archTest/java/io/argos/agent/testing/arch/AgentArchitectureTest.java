@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
@@ -81,6 +82,8 @@ class AgentArchitectureTest {
   void productionLayoutIsComplete() {
     AgentLayout layout = AgentLayout.production();
     assertThat(layout.relocatedPackages()).contains("net.bytebuddy", "io.netty", "io.grpc");
+    // ADR-0010 C-281 (3): only the grpc module uses an application library the agent shades.
+    assertThat(layout.appLibraries()).containsExactly(Map.entry("grpc", List.of("io.grpc")));
     assertThat(layout.entryPoints()).containsExactly("io.argos.agent.AgentPremain");
     assertThat(layout.guardHolder()).isEqualTo("io.argos.agent.bootstrap.Argos");
     // Approved 1.0 entries (10 §5.3 A-5): httpclient-jdk11 (WO-14), logging/logback @Return and

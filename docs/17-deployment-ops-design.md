@@ -49,7 +49,7 @@
                                                    │  :8081 관리(127.0.0.1, Prometheus 스크랩)
                                                    ├── PostgreSQL :5432 (내부 네트워크 / 127.0.0.1)
                                                    └── ClickHouse  :8123/:9000 (내부 네트워크 / 127.0.0.1)
- 디스크: data/wal(≤10GiB), ClickHouse 데이터(보존 공식), PostgreSQL, 로그, 백업(외부 대상 권장)
+ 디스크: data/wal(≤10GiB), data/artifacts(힙 덤프, ≤10GiB, 쓸 때만), ClickHouse 데이터(보존 공식), PostgreSQL, 로그, 백업(외부 대상 권장)
 ```
 
 ### 2.3 배포 산출물과 경로
@@ -276,7 +276,7 @@ networks:
 
 | 볼륨 | 내용 | 백업 | 권한 |
 |---|---|---|---|
-| `argos-data` | `wal/`(≤10GiB), `setup-token`, JWT 서명 키, `tmp/`, `spool/`(1.x) | WAL은 백업 대상 아님(재접속 시 에이전트가 재전송) | 0700, uid 10001(argos) |
+| `argos-data` | `wal/`(≤10GiB), `artifacts/`(암호화한 힙 덤프, ≤ `argos.artifacts.max-total-bytes` 10GiB, 7일, C-282 (3)), `setup-token`, JWT 서명 키, `tmp/`, `spool/`(1.x) | WAL은 백업 대상 아님(재접속 시 에이전트가 재전송). `artifacts/`도 백업 대상 아님(7일 진단 파일, 데이터 키는 PG `heap_dumps.key_enc`에 있어 PG 백업만으로는 파일을 되살리지 못한다) | 0700, uid 10001(argos) |
 | `argos-logs` | 서버 로그 JSON Lines, 로테이션 100MB×10 | 선택 | 0700 |
 | `clickhouse-data` | 데이터·메타 | 선택(§10) | 컨테이너 기본 |
 | `postgres-data` | 메타데이터 | **필수**(§10) | 컨테이너 기본 |

@@ -106,7 +106,8 @@ public final class AlertViews {
                 "agent_token_expiry_days",
                 "instance_state",
                 "error_group_new",
-                "log_errors"
+                "log_errors",
+                "jvm_crashes"
               })
           String metric,
       @Schema(

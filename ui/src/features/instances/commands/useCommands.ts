@@ -30,6 +30,7 @@ export const COMMAND_PERMISSION: Readonly<Record<CommandType, Permission>> = {
   heap_histogram: 'commands.heap-histogram',
   gc_run: 'commands.gc-run',
   loaded_classes: 'commands.loaded-classes',
+  heap_dump: 'commands.heap-dump',
 };
 
 export interface CommandAccess {

@@ -200,6 +200,8 @@ remote-config:
     - logs.mask-keys
     - logs.capture-stdout
     - metrics.micrometer.enabled
+    - metrics.gc-events.enabled
+    - diagnostics.crash-log.enabled
 ```
 
 None of the `N` keys is in it: `capture.error-message-max-length` and `capture.stack-depth` only
@@ -235,6 +237,8 @@ remote-config:
     - logs.mask-keys
     - logs.capture-stdout
     - metrics.micrometer.enabled
+    - metrics.gc-events.enabled
+    - diagnostics.crash-log.enabled
     - instrumentation.exclude-classes
 ```
 
@@ -365,7 +369,7 @@ The kill switch has two stages:
 
 ## Commands
 
-A collector can ask a connected agent to run one of eight commands, which an operator or
+A collector can ask a connected agent to run one of nine commands, which an operator or
 administrator starts from the server. The list is closed: the agent rejects any other command
 type, and no command runs code that the collector sends.
 
@@ -379,6 +383,7 @@ type, and no command runs code that the collector sends.
 | Heap histogram | JSON: the 100 classes with the most heap bytes (instances, bytes, module), totals. The JVM runs a full GC first (HotSpot `GC.class_histogram`). | 600 s | 1 MiB |
 | GC run | JSON: heap used before and after one explicit GC, freed bytes, duration, collections | 600 s | - |
 | Loaded classes | JSON: the number of loaded classes and the names under an optional package prefix, sorted, at most 5,000 | 5 s | 1 MiB |
+| Heap dump | JSON acknowledgement (`{"state":"dumping", ...}`); the dump itself is uploaded separately, see [Heap dumps](#heap-dumps). Off unless `diagnostics.heap-dump.enabled: true` in the local configuration. | 1,800 s | `diagnostics.heap-dump.max-bytes` (2 GiB compressed) |
 
 - The agent runs one command at a time and queues at most 8; a further command is rejected
   `busy`. A command that waits longer than its time to live (60 seconds unless the collector says
@@ -405,12 +410,90 @@ type, and no command runs code that the collector sends.
   that creates the JVM's platform MBean server (at the time of the request, never at start).
 - The thread dump on JDK 21 and later writes the JVM's own dump to a file in the agent log
   directory (owner-only where the file system allows) and deletes it as soon as it is read.
+- An agent whose local `diagnostics.heap-dump.enabled` is false (the default) answers a heap dump
+  `REJECTED` with a `disabled: ...` reason that names the key; the screen shows it.
 - The configuration reload reads the same sources as at start. Changed keys that can change while
   the agent runs take effect (local keys are not limited by `remote-config.allow`); the others
   keep their running value and are listed as needing a restart (`server.*`, the token, `app.*`,
   `log.dir`, `agent.disabled`, custom methods and every key read only at start). The refreshed
   `remote-config.allow` applies at once: a remote value it no longer allows goes back to the local
   value. The agent sends the collector a `CONFIG_FILE_RELOADED` event.
+
+## GC events and JVM crash logs
+
+**GC events** (`metrics.gc-events.enabled`, on by default). The agent listens to the JVM's
+garbage collection notifications (`GarbageCollectorMXBean`, on the JVM's own notification thread,
+never on an application thread) and sends one event per collection with the metric batch: start,
+duration, collector with its `gc` and `gc_type` labels (the same as the `jvm_gc_*` metrics), whether
+it is a stop-the-world pause, whether it is a major collection, the JVM's cause (`G1 Evacuation
+Pause`, `Allocation Failure`, `System.gc()`, ...), the used heap before and after, and the four
+fullest heap pools. At most 120 events an instance and minute are sent: major collections and
+pauses of 1 s or more first, then the longest; the rest is counted in
+`argos_agent_gc_events_dropped_total` (the GC metrics stay complete). A JVM without these
+notifications logs one INFO line and sends no events. GC log files are not read. The instance
+screen shows the events under the GC charts and marks major collections and long pauses on them.
+
+**JVM crash logs** (`diagnostics.crash-log.enabled`, on by default). 60 seconds after it starts,
+the agent looks for `hs_err_pid<pid>.log` files of earlier processes: in the directory of
+`-XX:ErrorFile` (its name with `%p` as the pid), the working directory, `java.io.tmpdir` and the
+directories of `diagnostics.crash-log.paths`. It takes regular files only (never a symbolic link),
+modified in the last 7 days, not of the current process, at most 5, newest first, and sends each
+once on the session; the server keeps one report per file (instance, name, size, modification
+time). The original files are only read, never changed or deleted.
+
+Only these sections of a crash log leave the JVM: the summary header (error, signal, problematic
+frame, JRE and VM version), the `Command Line`, `Host` and `Time` lines, the crashing thread with
+its native and Java frames and `siginfo`, the heap summary, the `VM Arguments` lines (`jvm_args`,
+`java_command`, `java_class_path`, `Launcher Type`) and the system summary (OS, `uname`, `libc`,
+CPU, memory, `vm_info`). Registers, top of stack, instructions, memory mappings, the thread list,
+event logs, global flags, environment variables, signal handlers and dynamic libraries are never
+sent. Every kept line is masked with the environment dump rules (see [Masking](#masking)): a key
+such as `password`, `token` or `secret` hides its value in `-Dkey=value`, `--key=value` and
+`key=value`, and JWTs, URL credentials, AWS key ids and long base64 or hex runs are masked. A
+report is cut at 256 KiB. The server stores the body encrypted and keeps reports 90 days; viewers
+see the list, operators the body.
+
+## Heap dumps
+
+A heap dump holds every value the application has in memory: passwords, tokens, keys, personal
+data. It cannot be masked. Argos therefore takes one only when all of these hold (ADR-0010 C-282
+(3), SEC-94):
+
+- the agent's **local** configuration says `diagnostics.heap-dump.enabled: true`. The
+  `diagnostics.heap-dump.*` keys are never changed remotely, whatever `remote-config.allow` says: a
+  collector cannot turn heap dumps on. With the key off (the default) the command is answered
+  `REJECTED` (`disabled`).
+- an administrator asks for it on the instance screen (Commands tab, "Heap dump"), within their
+  application scope, after a warning: the application pauses for seconds to tens of seconds while
+  the JVM writes the dump, and the file is as large as the used heap.
+- the JVM is HotSpot (`com.sun.management.HotSpotDiagnosticMXBean`); OpenJ9 and other JVMs answer
+  `REJECTED` (`unsupported`).
+- the dump directory has at least the used heap × 1.5 of usable space; otherwise `REJECTED`
+  (`insufficient_space`).
+
+The agent answers the command at once and then works on a thread of its own (`argos-artifact`,
+only while a dump runs): it writes the live objects (`dumpHeap(live=true)`, a full GC first) to
+`argos-heap-<command id>.hprof` in `diagnostics.heap-dump.dir` (default
+`<java.io.tmpdir>/argos-heapdumps`; the directory is created 0700 and the file made 0600 on POSIX
+file systems), then compresses it with gzip while it uploads it to the collector over a call of its
+own (`UploadArtifact`) in pieces of at most 1 MiB, at most `diagnostics.heap-dump.max-rate` bytes
+per second (8 MiB/s), following the call's flow control, so transactions, metrics and the session
+keep flowing meanwhile. There is no resume: when an upload fails, ask again.
+
+- After the collector acknowledged the upload the local file is deleted, unless
+  `diagnostics.heap-dump.keep-local: true`. A failed dump or upload deletes the file too.
+- When the compressed dump passes `diagnostics.heap-dump.max-bytes` (2 GiB) the upload stops,
+  the file stays on the application server and the screen shows its path; copy it by hand.
+- A heap dump cools down 30 minutes per instance, on the agent and on the server.
+- If the JVM stops during a dump or an upload, the file may stay in the directory; delete it by
+  hand.
+- Analyse the downloaded `.hprof.gz` with Eclipse MAT or VisualVM (gunzip it first if the tool
+  asks). Argos does not analyse heap dumps.
+
+The server keeps the dump encrypted (AES-256-GCM with a random key per dump, wrapped by the
+server's master key) for `argos.retention.heap-dumps-days` (7 days), at most
+`argos.artifacts.max-total-bytes` (10 GiB) in all; only administrators download it, and every
+request, download and deletion is audited.
 
 ## Masking
 
@@ -562,6 +645,66 @@ Four more modules record the data stores and messaging of an application (F-A16)
   series, inside `metrics.max-series`; `metrics.micrometer.enabled: false` stops them (also
   remotely).
 - Turn a module off with `instrumentation.disabled`, for example `[redis-jedis, kafka]`.
+
+## MongoDB and RabbitMQ
+
+Two modules record MongoDB commands and RabbitMQ messaging (F-A37):
+
+| Module | Library | What it records |
+|---|---|---|
+| `mongodb` | MongoDB Java sync driver 4.0 to 5.8 (also under Spring Data MongoDB) | every command the driver sends as an external call of `mongodb://host:port`, the server it went to |
+| `rabbitmq` | Spring AMQP (`spring-rabbit`) 2.4 to 4.1, amqp-client 5.14 to 5.31 | `RabbitTemplate` sends as external calls of `amqp://host:port`; every Spring AMQP listener invocation (`@RabbitListener`, `MessageListener`, `ChannelAwareMessageListener`) as a transaction of kind `MESSAGE` |
+
+- MongoDB: the operation is the command and its collection (`find orders`, `insert orders`), the
+  command name alone without a collection (`ping`). Filters, documents, values and the bodies of
+  authentication and user management commands are never read. When no server answers, each wait
+  for one that times out (`serverSelectionTimeoutMS`) is one failed call `(server selection)` of
+  the first host of the connection string (connect failure). The reactive streams driver and the 3.x driver are
+  not recorded.
+- RabbitMQ sends: the operation is `<exchange>/<routing key>`, `(default)/<routing key>` for the
+  default exchange. The message gets `traceparent` and `tracestate` headers by the HTTP client
+  rules (`propagation.exclude-hosts` against the broker host, an application's own `traceparent`
+  kept). The step times the hand-over to the channel, not a publisher confirm. A send that cannot
+  connect to the broker is one failed call of the connection factory's host.
+- RabbitMQ consumption: one listener invocation is one transaction (a batch listener: one per
+  batch), service name `rabbitmq:<queue>`, adopting the message's `traceparent`. Message bodies are
+  never read. A plain amqp-client `Consumer` without Spring and a plain `Channel.basicPublish`
+  are not recorded.
+- Turn a module off with `instrumentation.disabled`, for example `[mongodb, rabbitmq]` (also
+  remotely, like every module).
+
+## gRPC
+
+The `grpc` module records grpc-java calls (F-A37), client and server:
+
+| Module | Library | What it records |
+|---|---|---|
+| `grpc` | grpc-java 1.36 to 1.85 (any transport: Netty, Netty shaded, OkHttp, in-process) | every client call as an external call of `grpc://<authority>`; every server call as a transaction of kind `HTTP` with method `GRPC` and service name `GRPC /<package>.<Service>/<Method>` |
+
+- Client calls: the operation is the full method name (`demo.Greeter/SayHello`), followed by the
+  status code when it is not OK and, for streaming calls, the message counts
+  (`(sent 1, received 5)`). Blocking, future and async stubs alike: the call is recorded in the
+  transaction that made it, until the call closes. A non-OK status fails the call:
+  `DEADLINE_EXCEEDED` is a timeout, `UNAVAILABLE` caused by a refused or unresolvable connection
+  a connect failure, any other code an error. The call gets `traceparent` and `tracestate`
+  metadata by the HTTP client rules (`propagation.exclude-hosts` against the authority's host, an
+  application's own `traceparent` kept).
+- Server calls: one call is one transaction, from its start to its close; a streaming call too.
+  The incoming `traceparent` is adopted, so the calling transaction and this one form one trace.
+  The status is the HTTP status of the gRPC code (OK 200, INVALID_ARGUMENT, FAILED_PRECONDITION
+  and OUT_OF_RANGE 400, UNAUTHENTICATED 401, PERMISSION_DENIED 403, NOT_FOUND 404,
+  ALREADY_EXISTS and ABORTED 409, RESOURCE_EXHAUSTED 429, CANCELLED 499, UNIMPLEMENTED 501,
+  UNAVAILABLE 503, DEADLINE_EXCEEDED 504, any other 500). Only a status of 500 or more
+  (`UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE`, `DATA_LOSS`) makes
+  the transaction an error, with the error class `grpc.<CODE>` and the status description as
+  message; a 4xx or 499 status (`NOT_FOUND`, `CANCELLED`, ...) is kept as the status only, like an
+  HTTP 404. On the client side every status but OK fails the call. `instrumentation.ignore-paths` applies to
+  the path `/<package>.<Service>/<Method>` (for example `/grpc.health.v1.Health/*` for health
+  checks), `instrumentation.ignore-methods` to `GRPC`.
+- Messages and metadata values are never read (`user-agent` is read for the exclusion rules
+  only). The agent's own connection to the collector is never recorded.
+- Turn the module off with `instrumentation.disabled`, for example `[grpc]` (also remotely, like
+  every module).
 
 ## Log correlation
 
@@ -1072,6 +1215,7 @@ on for a limited time when you need to see where executor tasks start.
 | `metrics.max-series` | int [1, 500] | `500` | N | Metric series per instance. |
 | `metrics.micrometer.enabled` | bool | `true` | Y | Sends the application's Micrometer meters as `app_` series. |
 | `metrics.micrometer.max-series` | int [0, 500] | `200` | N | Micrometer (`app_`) series at most, inside `metrics.max-series`. |
+| `metrics.gc-events.enabled` | bool | `true` | Y | Sends one event per garbage collection (cause, pause, heap before and after). See [GC events and JVM crash logs](#gc-events-and-jvm-crash-logs). |
 | `stats.window-seconds` | int [1, 3600] | `10` | N | Seconds of one statistics window. |
 | `stats.max-keys` | int [1, 5000] | `5000` | N | SQL statements per statistics window; further ones are counted as `_other_`. |
 | `active.snapshot-interval-seconds` | int [1, 3600] | `5` | Y | Seconds between active transaction snapshots. |
@@ -1091,6 +1235,23 @@ on for a limited time when you need to see where executor tasks start.
 | `commands.env-dump.mask-patterns` | list (<= 64 items) | `[]` | N | Added masking regular expressions of the environment dump; the built-in set cannot be removed. |
 | `commands.thread-dump.cooldown-seconds` | int [1, 3600] | `5` | N | Seconds between two thread dumps. |
 | `commands.thread-dump.max-bytes` | int [1024, 1048576] | `1048576` | N | Bytes of a thread dump result before it is truncated. |
+
+### Heap dumps
+
+| Key | Type | Default | Remote | Description |
+|---|---|---|---|---|
+| `diagnostics.heap-dump.enabled` | bool | `false` | - | Allows the heap dump command. Local file only, never remote: a heap dump holds every value in memory. See [Heap dumps](#heap-dumps). |
+| `diagnostics.heap-dump.dir` | path | (automatic) | - | Directory of the heap dump files (created 0700); `<java.io.tmpdir>/argos-heapdumps` when unset. |
+| `diagnostics.heap-dump.max-bytes` | bytes [1048576, 2147483648] | `2GB` | - | Compressed bytes uploaded at most; a larger dump stays on this host and its path is reported. |
+| `diagnostics.heap-dump.max-rate` | bytes [65536, 1073741824] | `8MB` | - | Upload rate of a heap dump in bytes per second. |
+| `diagnostics.heap-dump.keep-local` | bool | `false` | - | Keeps the heap dump file on this host after a successful upload. |
+
+### JVM crash logs
+
+| Key | Type | Default | Remote | Description |
+|---|---|---|---|---|
+| `diagnostics.crash-log.enabled` | bool | `true` | Y | Reports JVM crash logs (`hs_err_pid*.log`) of earlier processes, allowed sections only. See [GC events and JVM crash logs](#gc-events-and-jvm-crash-logs). |
+| `diagnostics.crash-log.paths` | list (<= 16 items) | `[]` | - | Extra directories searched for `hs_err_pid*.log` files. Local file only. |
 
 ### Application logs
 

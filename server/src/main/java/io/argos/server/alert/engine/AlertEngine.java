@@ -14,6 +14,7 @@ import io.argos.server.alert.metric.AlertSampleIntake;
 import io.argos.server.alert.metric.ClickHouseProvider;
 import io.argos.server.alert.metric.CounterProvider;
 import io.argos.server.alert.metric.LogErrorsProvider;
+import io.argos.server.alert.metric.MetricProvider;
 import io.argos.server.alert.metric.MetricRequest;
 import io.argos.server.alert.metric.MetricRouter;
 import io.argos.server.alert.metric.MetricValue;
@@ -394,6 +395,14 @@ public final class AlertEngine implements SmartLifecycle {
           }
           return eventStore.find(eventId).isPresent() ? AckResult.NOT_FIRING : AckResult.NOT_FOUND;
         });
+  }
+
+  /**
+   * The source of the alert metric {@code jvm_crashes} (ADR-0010 C-282 (2)); set once when the
+   * server starts ({@code CrashReportService}).
+   */
+  public void crashCounts(MetricProvider provider) {
+    router.crashes(provider);
   }
 
   /** Reloads the rules after a change (resolving the alerts of removed or disabled rules). */

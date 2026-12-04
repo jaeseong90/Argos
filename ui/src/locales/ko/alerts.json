@@ -450,7 +450,8 @@
       "agent_token_expiry_days": "에이전트 토큰 만료",
       "instance_state": "인스턴스 장애",
       "error_group_new": "새 에러 그룹",
-      "log_errors": "분당 에러 로그 수"
+      "log_errors": "분당 에러 로그 수",
+      "jvm_crashes": "JVM 비정상 종료 수"
     },
     "targetType": {
       "app": "애플리케이션",

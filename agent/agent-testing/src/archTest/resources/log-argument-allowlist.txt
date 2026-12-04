@@ -49,3 +49,5 @@ site io.argos.agent.core.command.ConfigPushApplier#warnRejected  16 §5.5 step 6
 site io.argos.agent.core.command.RuntimeApplier#logModule  a module id of the agent jar's module index (installed module names, 10 §5.1) and a constant (WO-17)
 site io.argos.agent.core.command.ReloadCommand#reportConfiguration  CONFIG_RELOAD: notes, warnings and errors of ConfigLoader, as at start (key names, sources, value checks; never the token, ConfigLoader contract; WO-17)
 site io.argos.agent.core.command.CustomMethodPolicy#warnItem  SEC-25: a constant origin, the key name, an item position and a constant reason (with a prefix of CustomMethodPolicy.FORBIDDEN_PREFIXES, or STEP_TYPE_SUFFIX_TEXT, C-237 (5)); never the item text (WO-17)
+producer io.argos.agent.core.command.ArtifactUploader$Outcome#code  the gRPC status code name of an UploadArtifact call (OK, FAILED_PRECONDITION, ...), never its description (ADR-0010 C-282 (3))
+site io.argos.agent.core.command.HeapDumpJob#work  HEAP_DUMP: constants ("reported", "not reported", "nothing") and the gRPC status code name of the upload call; sizes and times as numbers, never a path or heap content (ADR-0010 C-282 (3))

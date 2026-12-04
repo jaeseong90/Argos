@@ -71,6 +71,7 @@ describe('XSS sweep plan', () => {
       'commands',
       'dumps',
       'profiling',
+      'crashes',
     ]);
   });
 });

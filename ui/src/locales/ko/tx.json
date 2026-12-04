@@ -27,6 +27,9 @@
     "message": "메시지",
     "redis": "Redis",
     "kafka": "Kafka",
+    "mongodb": "MongoDB",
+    "rabbitmq": "RabbitMQ",
+    "grpc": "gRPC",
     "summary": "요약",
     "unknown": "기타"
   },

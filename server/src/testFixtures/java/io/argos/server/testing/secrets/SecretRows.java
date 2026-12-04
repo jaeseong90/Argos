@@ -37,6 +37,11 @@ import java.util.zip.GZIPOutputStream;
  * @param commandBody the command result text
  * @param channelMarker a secret part of the channel URL
  * @param signingSecret the signing secret
+ * @param heapDumpId the heap dump row whose data key is {@link #heapDumpKeyHex} (ADR-0010 C-282
+ *     (3))
+ * @param heapDumpKeyHex the heap dump's 32-byte data key, hex
+ * @param crashId the crash report whose body is {@link #crashBody} (ADR-0010 C-282 (2))
+ * @param crashBody the crash report's stored sections
  */
 public record SecretRows(
     int appId,
@@ -47,7 +52,11 @@ public record SecretRows(
     String saltHex,
     String commandBody,
     String channelMarker,
-    String signingSecret) {
+    String signingSecret,
+    UUID heapDumpId,
+    String heapDumpKeyHex,
+    long crashId,
+    String crashBody) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -147,6 +156,39 @@ public record SecretRows(
         SecretField.stored(
             SecretField.WEBHOOK_SIGNING_KEY.encryptString(
                 cipher, secret, channelId + "/" + keyId)));
+    UUID heapDumpId = UUID.randomUUID();
+    byte[] dataKey = randomBytes(32);
+    update(
+        app,
+        "INSERT INTO argos.heap_dumps (command_id, app_id, instance_id, requested_by, status,"
+            + " key_enc, requested_at) VALUES (?, ?, ?, ?, 'available', ?, now())",
+        heapDumpId,
+        appId,
+        instanceId,
+        REQUESTER,
+        SecretField.stored(
+            SecretField.HEAP_DUMP_KEY.encrypt(cipher, dataKey, heapDumpId.toString())));
+    long crashId;
+    try (PreparedStatement ps =
+        app.prepareStatement("SELECT nextval('argos.crash_reports_id_seq')")) {
+      try (java.sql.ResultSet rs = ps.executeQuery()) {
+        rs.next();
+        crashId = rs.getLong(1);
+      }
+    }
+    String crashBody = "#  SIGSEGV (0xb) rekey-crash-body " + token();
+    update(
+        app,
+        "INSERT INTO argos.crash_reports (id, app_id, instance_id, file_name, file_size,"
+            + " file_mtime, crash_ts, body_enc, body_size) VALUES (?, ?, ?, 'hs_err_pid1.log', 1,"
+            + " now(), now(), ?, ?)",
+        crashId,
+        appId,
+        instanceId,
+        SecretField.stored(
+            SecretField.CRASH_REPORT.encrypt(
+                cipher, gzip(crashBody.getBytes(StandardCharsets.UTF_8)), Long.toString(crashId))),
+        crashBody.length());
     return new SecretRows(
         appId,
         instanceId,
@@ -156,7 +198,11 @@ public record SecretRows(
         HexFormat.of().formatHex(salt),
         body,
         marker,
-        secret);
+        secret,
+        heapDumpId,
+        HexFormat.of().formatHex(dataKey),
+        crashId,
+        crashBody);
   }
 
   /** The application's salt. */
@@ -170,6 +216,8 @@ public record SecretRows(
         commandBody,
         channelMarker,
         signingSecret,
+        heapDumpKeyHex,
+        crashBody,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -194,6 +242,12 @@ public record SecretRows(
             "SELECT key_enc FROM argos.webhook_signing_keys WHERE channel_id = ? AND key_id = ?",
             channelId,
             keyId));
+    out.put(
+        SecretField.HEAP_DUMP_KEY,
+        text(c, "SELECT key_enc FROM argos.heap_dumps WHERE command_id = ?", heapDumpId));
+    out.put(
+        SecretField.CRASH_REPORT,
+        text(c, "SELECT body_enc FROM argos.crash_reports WHERE id = ?", crashId));
     return out;
   }
 
@@ -204,6 +258,8 @@ public record SecretRows(
       case COMMAND_RESULT -> commandId.toString();
       case CHANNEL_CONFIG -> channelId.toString();
       case WEBHOOK_SIGNING_KEY -> channelId + "/" + keyId;
+      case HEAP_DUMP_KEY -> heapDumpId.toString();
+      case CRASH_REPORT -> Long.toString(crashId);
     };
   }
 

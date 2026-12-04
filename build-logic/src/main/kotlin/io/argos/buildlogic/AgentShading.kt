@@ -201,6 +201,19 @@ object AgentShading {
       )
       .map { "inst/io/argos/agent/core/transport/NettyProps.classdata: $PREFIX.$it" }
 
+  /**
+   * Instrumentation packages whose classes use an application library that the agent also ships
+   * relocated for itself (ADR-0010 C-281 (3)): the gRPC module's helpers implement the
+   * application's `io.grpc.ClientInterceptor` and `ServerInterceptor`, while the agent's own
+   * transport uses `io.argos.agent.shaded.io.grpc`. Stage 1 relocates every reference, so
+   * `restoreAppLibraryReferences` (agent-dist) puts the library's original names back into the
+   * classes of these packages (class names, descriptors, signatures, string constants) and
+   * `checkAppLibraryReferences` verifies the jar. The archTest rule B-4 lets exactly these modules
+   * refer to these packages. Key: package of the module, value: relocated packages it may use.
+   */
+  val APP_LIBRARY_REFERENCES: Map<String, List<String>> =
+    mapOf("io.argos.agent.instrumentation.grpc" to listOf("io.grpc"))
+
   /** Entries removed from the shaded jar (signatures, JPMS and multi-release metadata). */
   val EXCLUDED_ENTRIES =
     listOf(

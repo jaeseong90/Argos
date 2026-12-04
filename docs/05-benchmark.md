@@ -35,7 +35,7 @@
 
 | 기능 | Datadog | Jennifer | Prometheus/Grafana | Argos 1.0 목표 | 비고 |
 |---|---|---|---|---|---|
-| 자동 계측 라이브러리 범위 | Java 라이브러리 100종 이상 | WAS·JDBC·외부 호출 중심, 상용 WAS 다수 | 해당 없음(exporter 방식) | **부분** | Servlet, Spring MVC, JDBC, HTTP 클라이언트 6종, 비동기, 풀, Redis(Lettuce·Jedis)·Kafka·JMS(F-A16, 1.0으로 당김, C-279 A). 목표는 "Spring Boot 앱 요청 경로의 95% 커버". MongoDB·gRPC는 1.x |
+| 자동 계측 라이브러리 범위 | Java 라이브러리 100종 이상 | WAS·JDBC·외부 호출 중심, 상용 WAS 다수 | 해당 없음(exporter 방식) | **부분** | Servlet, Spring MVC, JDBC, HTTP 클라이언트 6종, 비동기, 풀, Redis(Lettuce·Jedis)·Kafka·JMS(F-A16, 1.0으로 당김, C-279 A), MongoDB 동기 드라이버·RabbitMQ(Spring AMQP)·gRPC(grpc-java 클라이언트·서버)(F-A37, C-281). 목표는 "Spring Boot 앱 요청 경로의 95% 커버" |
 | 트랜잭션 전수 기록 | 라이브 검색은 전수(15분), 보존은 샘플·필터 | X-View 전수 | 해당 없음 | **동등(Jennifer)** | XLog 100%(제외 규칙 밖). 프로파일만 조건부 |
 | 요청 제외 규칙 | ignore resources | 제외 URL | 해당 없음 | **동등** | F-A23. 헬스체크·정적 리소스 기본 제외, 제외 수 가시화 |
 | 비HTTP 진입점(배치·스케줄러) | 커스텀 스팬·배치 모니터링 | 제한적 | 해당 없음 | **동등 이상** | F-A24. `@Scheduled`·Quartz·Spring Batch가 `kind=BATCH` 트랜잭션. 메시지 컨슈머(`@KafkaListener`·JMS 리스너)는 `kind=MESSAGE` 트랜잭션, 송신 쪽과 트레이스로 이어짐(F-A16, 1.0으로 당김, C-279 A) |

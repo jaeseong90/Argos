@@ -31,6 +31,11 @@ public final class ModuleIds {
   public static final int MICROMETER = 21;
   // System.out / System.err capture of log collection (ADR-0010 C-280 (11)).
   public static final int CONSOLE = 22;
+  // MongoDB sync driver and RabbitMQ (Spring AMQP), ADR-0010 C-281 (1), (2).
+  public static final int MONGODB = 23;
+  public static final int RABBITMQ = 24;
+  // gRPC client and server, grpc-java (ADR-0010 C-281 (3)).
+  public static final int GRPC = 25;
 
   /** First ID reserved for test-only modules of agent-testing (never in a release jar). */
   public static final int TEST_FIRST = 60;

@@ -126,7 +126,7 @@ class AdminCliSecretsIT {
     EnvelopeCipher only = SecretRows.cipher(key.hex());
     try (Connection c = env.connect(PgAccount.APP)) {
       Map<SecretField, String> envelopes = rows.envelopes(c);
-      assertThat(envelopes).hasSize(4);
+      assertThat(envelopes).hasSize(SecretField.values().length);
       for (Map.Entry<SecretField, String> e : envelopes.entrySet()) {
         assertThat(SecretField.kidOf(e.getValue())).as(e.getKey().name()).isEqualTo(kid(key));
         byte[] plain = e.getKey().decrypt(only, e.getValue(), rows.rowId(e.getKey()));
@@ -137,6 +137,10 @@ class AdminCliSecretsIT {
           case CHANNEL_CONFIG ->
               assertThat(new String(plain, StandardCharsets.UTF_8)).contains(rows.channelMarker());
           case COMMAND_RESULT -> assertThat(plain).isNotEmpty();
+          case HEAP_DUMP_KEY ->
+              assertThat(java.util.HexFormat.of().formatHex(plain))
+                  .isEqualTo(rows.heapDumpKeyHex());
+          case CRASH_REPORT -> assertThat(plain).isNotEmpty();
         }
       }
     }
@@ -162,7 +166,7 @@ class AdminCliSecretsIT {
   }
 
   private static void assertColumns(JsonNode json, long each) {
-    assertThat(json.path("columns")).hasSize(4);
+    assertThat(json.path("columns")).hasSize(SecretField.values().length);
     List<String> names = new ArrayList<>();
     for (JsonNode c : json.path("columns")) {
       names.add(c.path("column").asString());
@@ -170,12 +174,10 @@ class AdminCliSecretsIT {
       assertThat(c.path("failed").asLong()).isZero();
       assertThat(c.path("changed").asLong()).isZero();
     }
+    // Every secret column, in SecretField order (heap_dumps.key_enc: ADR-0010 C-282 (3)).
     assertThat(names)
-        .containsExactly(
-            "notification_channels.config_enc",
-            "webhook_signing_keys.key_enc",
-            "command_results.body_enc",
-            "apps.user_id_salt_enc");
+        .containsExactlyElementsOf(
+            java.util.Arrays.stream(SecretField.values()).map(SecretField::qualifiedName).toList());
   }
 
   @Test
@@ -205,7 +207,7 @@ class AdminCliSecretsIT {
     assertThat(json.path("target_kid").asString()).isEqualTo(kid(next));
     assertThat(json.path("decrypt_kids")).extracting(JsonNode::asString).containsExactly(kid(old));
     assertColumns(json, 1);
-    assertThat(json.path("reencrypted").asLong()).isEqualTo(4);
+    assertThat(json.path("reencrypted").asLong()).isEqualTo(SecretField.values().length);
     assertThat(json.path("failed").asLong()).isZero();
     assertThat(r.err()).contains("re-encrypting under key id " + kid(next));
     assertUnder(next);
@@ -281,6 +283,8 @@ class AdminCliSecretsIT {
               case WEBHOOK_SIGNING_KEY ->
                   "channel_id = '" + other.channelId() + "' AND key_id = '" + other.keyId() + "'";
               case COMMAND_RESULT -> "FALSE";
+              case HEAP_DUMP_KEY -> "command_id = '" + other.heapDumpId() + "'";
+              case CRASH_REPORT -> "id = " + other.crashId();
             };
         try (PreparedStatement ps =
             c.prepareStatement(

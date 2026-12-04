@@ -95,7 +95,12 @@ public enum AlertMetric {
    * ERROR log lines per minute over the window (ADR-0010 C-280 (8)): the collected lines of the
    * {@code logs} table (an application without {@code logs.enabled} has none, value 0).
    */
-  LOG_ERRORS(Source.LOG, Unit.PER_MINUTE, false, Aggregation.SUM, Targets.APP_INSTANCE);
+  LOG_ERRORS(Source.LOG, Unit.PER_MINUTE, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /**
+   * JVM crash reports whose crash time is in the window (ADR-0010 C-282 (2)): the {@code
+   * crash_reports} rows of the application or the instance (0 when none, never missing data).
+   */
+  JVM_CRASHES(Source.CRASH, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE);
 
   private final Source source;
   private final Unit unit;
@@ -177,6 +182,8 @@ public enum AlertMetric {
     SELF,
     /** The {@code logs} table in ClickHouse (ADR-0010 C-280). */
     LOG,
+    /** The {@code crash_reports} table in PostgreSQL (ADR-0010 C-282 (2)). */
+    CRASH,
     /** Transitions decided outside the evaluation loop. */
     EVENT,
     /** Not computable in this version. */

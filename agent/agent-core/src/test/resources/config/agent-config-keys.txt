@@ -46,6 +46,13 @@ commands.thread-dump.max-bytes	int	1048576	N	public	ARGOS_COMMANDS_THREAD_DUMP_M
 debug.transform-list	path	(none)	-	diagnostic	ARGOS_DEBUG_TRANSFORM_LIST
 debug.transform-log	path	(none)	-	diagnostic	ARGOS_DEBUG_TRANSFORM_LOG
 debug.transform-timing	bool	false	-	diagnostic	ARGOS_DEBUG_TRANSFORM_TIMING
+diagnostics.crash-log.enabled	bool	true	Y	public	ARGOS_DIAGNOSTICS_CRASH_LOG_ENABLED
+diagnostics.crash-log.paths	list	""	-	public	ARGOS_DIAGNOSTICS_CRASH_LOG_PATHS
+diagnostics.heap-dump.dir	path	(none)	-	public	ARGOS_DIAGNOSTICS_HEAP_DUMP_DIR
+diagnostics.heap-dump.enabled	bool	false	-	public	ARGOS_DIAGNOSTICS_HEAP_DUMP_ENABLED
+diagnostics.heap-dump.keep-local	bool	false	-	public	ARGOS_DIAGNOSTICS_HEAP_DUMP_KEEP_LOCAL
+diagnostics.heap-dump.max-bytes	bytes	2GB	-	public	ARGOS_DIAGNOSTICS_HEAP_DUMP_MAX_BYTES
+diagnostics.heap-dump.max-rate	bytes	8MB	-	public	ARGOS_DIAGNOSTICS_HEAP_DUMP_MAX_RATE
 enabled	bool	true	Y	public	ARGOS_ENABLED
 instrumentation.app-packages	list	(none)	Y	public	ARGOS_INSTRUMENTATION_APP_PACKAGES
 instrumentation.custom-methods	list	""	N	public	ARGOS_INSTRUMENTATION_CUSTOM_METHODS
@@ -72,6 +79,7 @@ logs.level	enum(ERROR|WARN|INFO)	WARN	Y	public	ARGOS_LOGS_LEVEL
 logs.mask-keys	list	""	Y	public	ARGOS_LOGS_MASK_KEYS
 logs.max-per-second	int	200	Y	public	ARGOS_LOGS_MAX_PER_SECOND
 logs.mdc-keys	list	""	N	public	ARGOS_LOGS_MDC_KEYS
+metrics.gc-events.enabled	bool	true	Y	public	ARGOS_METRICS_GC_EVENTS_ENABLED
 metrics.interval-seconds	int	5	Y	public	ARGOS_METRICS_INTERVAL_SECONDS
 metrics.max-series	int	500	N	public	ARGOS_METRICS_MAX_SERIES
 metrics.micrometer.enabled	bool	true	Y	public	ARGOS_METRICS_MICROMETER_ENABLED
@@ -80,7 +88,7 @@ propagation.argos-state.hosts	list	""	N	public	ARGOS_PROPAGATION_ARGOS_STATE_HOS
 propagation.exclude-hosts	list	""	N	public	ARGOS_PROPAGATION_EXCLUDE_HOSTS
 propagation.preserve-incoming	bool	true	N	public	ARGOS_PROPAGATION_PRESERVE_INCOMING
 redis.capture-key	bool	false	N	public	ARGOS_REDIS_CAPTURE_KEY
-remote-config.allow	list	sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled	-	public	ARGOS_REMOTE_CONFIG_ALLOW
+remote-config.allow	list	sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled, metrics.gc-events.enabled, diagnostics.crash-log.enabled	-	public	ARGOS_REMOTE_CONFIG_ALLOW
 sampling.profile.max-steps	int	1000	Y	public	ARGOS_SAMPLING_PROFILE_MAX_STEPS
 sampling.profile.normal-rate	double	0.1	Y	public	ARGOS_SAMPLING_PROFILE_NORMAL_RATE
 sampling.profile.slow-threshold-ms	int	1000	Y	public	ARGOS_SAMPLING_PROFILE_SLOW_THRESHOLD_MS

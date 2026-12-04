@@ -276,6 +276,8 @@ public final class ServerTestEnvironment implements AutoCloseable {
     p.put("argos.wal.dir", path(walDirectory()));
     // WO-28: the writer's dead-letter area too (ADR-0010 C-158 (3)).
     p.put("argos.writer.dead-letter.dir", path(secretsDir.resolve("dead-letter")));
+    // ADR-0010 C-282 (3): stored heap dumps too, never data/artifacts of the working directory.
+    p.put("argos.artifacts.dir", path(secretsDir.resolve("artifacts")));
     return p;
   }
 

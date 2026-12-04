@@ -24,8 +24,8 @@ public final class CommandDtos {
    * {@code POST /instances/{instanceId}/commands}.
    *
    * @param type {@code thread_dump}, {@code thread_stack}, {@code self_diagnosis}, {@code
-   *     loaded_classes}, {@code reload_config}, {@code env_dump}, {@code heap_histogram} or {@code
-   *     gc_run} (the last four: admin)
+   *     loaded_classes}, {@code reload_config}, {@code env_dump}, {@code heap_histogram}, {@code
+   *     gc_run} or {@code heap_dump} (the last five: admin)
    * @param args {@code thread_stack}: exactly one of {@code thread_id}, {@code tx_id} (digits);
    *     {@code loaded_classes}: an optional {@code prefix}
    */

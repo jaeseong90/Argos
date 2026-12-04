@@ -22,8 +22,8 @@ import org.jspecify.annotations.Nullable;
  * <p>A key may be changed remotely when its Remote column is {@code Y} or {@code N} (the agent's
  * local {@code remote-config.allow} decides which, SEC-23); {@code -} keys and the immutable
  * prefixes of 16 §5.5 step 1 ({@code server.*}, {@code remote-config.*}, {@code app.*}, {@code
- * log.dir}, {@code agent.disabled}) never are. Keys are canonical: a leading {@code argos.} is
- * removed ({@code argos.enabled} = {@code enabled}, the kill switch).
+ * log.dir}, {@code agent.disabled}, {@code diagnostics.heap-dump.*}) never are. Keys are canonical:
+ * a leading {@code argos.} is removed ({@code argos.enabled} = {@code enabled}, the kill switch).
  *
  * <p>{@link #check} mirrors the agent's checks 1, 2 and 5 of docs/agent-config.md "Remote
  * configuration" (immutable, unknown key, invalid value); check 3 ({@code not_allowed}) is the
@@ -214,6 +214,7 @@ public final class AgentKeySchema {
     key("metrics.max-series", "int [1, 500]", "N");
     key("metrics.micrometer.enabled", "bool", "Y");
     key("metrics.micrometer.max-series", "int [0, 500]", "N");
+    key("metrics.gc-events.enabled", "bool", "Y");
     key("stats.window-seconds", "int [1, 3600]", "N");
     key("stats.max-keys", "int [1, 5000]", "N");
     key("active.snapshot-interval-seconds", "int [1, 3600]", "Y");
@@ -225,6 +226,15 @@ public final class AgentKeySchema {
     key("commands.env-dump.mask-patterns", "list (<= 64 items)", "N");
     key("commands.thread-dump.cooldown-seconds", "int [1, 3600]", "N");
     key("commands.thread-dump.max-bytes", "int [1024, 1048576]", "N");
+    // Heap dumps (ADR-0010 C-282 (3)): local only, and an immutable prefix
+    key("diagnostics.heap-dump.enabled", "bool", "-");
+    key("diagnostics.heap-dump.dir", "path", "-");
+    key("diagnostics.heap-dump.max-bytes", "bytes [1048576, 2147483648]", "-");
+    key("diagnostics.heap-dump.max-rate", "bytes [65536, 1073741824]", "-");
+    key("diagnostics.heap-dump.keep-local", "bool", "-");
+    // JVM crash logs (ADR-0010 C-282 (2))
+    key("diagnostics.crash-log.enabled", "bool", "Y");
+    key("diagnostics.crash-log.paths", "list (<= 16 items)", "-");
     // Application logs (ADR-0010 C-280)
     key("logs.enabled", "bool", "Y");
     key("logs.level", "enum: ERROR, WARN, INFO", "Y");
@@ -284,11 +294,15 @@ public final class AgentKeySchema {
     return k.startsWith(PREFIX) ? k.substring(PREFIX.length()) : k;
   }
 
-  /** 16 §5.5 step 1: never changed remotely, known key or not. */
+  /**
+   * 16 §5.5 step 1: never changed remotely, known key or not (with the heap dump keys of ADR-0010
+   * C-282 (3), SEC-94).
+   */
   public static boolean immutablePrefix(String canonicalKey) {
     return canonicalKey.startsWith("server.")
         || canonicalKey.startsWith("remote-config.")
         || canonicalKey.startsWith("app.")
+        || canonicalKey.startsWith("diagnostics.heap-dump.")
         || canonicalKey.equals("log.dir")
         || canonicalKey.equals("agent.disabled");
   }

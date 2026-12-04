@@ -61,8 +61,12 @@ public class CommandsController {
       summary = "Request a command of an instance",
       description =
           "Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis,"
-              + " loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run: admin,"
-              + " 403 otherwise) and sends it on the instance's agent session. thread_stack takes"
+              + " loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run,"
+              + " heap_dump: admin, 403 otherwise) and sends it on the instance's agent session."
+              + " heap_dump cools down 30 minutes per instance, is refused by an agent without"
+              + " diagnostics.heap-dump.enabled (failed, error disabled) and is followed through GET"
+              + " /instances/{instanceId}/heap-dumps (409 invalid_state with details.artifacts"
+              + " storage_full when the heap dump storage is full). thread_stack takes"
               + " exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional"
               + " args.prefix (a package prefix); the others take no args. heap_histogram and"
               + " gc_run cool down 10 minutes per instance (429 rate_limited with details.type"

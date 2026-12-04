@@ -15,7 +15,8 @@
     "env": "환경",
     "commands": "명령",
     "dumps": "스레드 덤프",
-    "profiling": "프로파일링"
+    "profiling": "프로파일링",
+    "crashes": "비정상 종료"
   },
   "header": {
     "app": "애플리케이션",
@@ -235,6 +236,46 @@
       "active": "액티브",
       "cpu": "CPU",
       "heap": "힙"
+    }
+  },
+  "gcEvents": {
+    "title": "GC 이벤트",
+    "caption": "선택한 범위의 가비지 컬렉션, 최근 것부터",
+    "longOnly": "긴 정지만 ({{ms}} ms 이상)",
+    "summary": "이벤트 {{events}}개 · 최장 정지 {{maxPause}} · 총 정지 {{pause}} · 회수 {{reclaimed}} · 1초 이상 정지 {{longPauses}}회",
+    "pause": "정지",
+    "cycle": "사이클",
+    "longPause": "긴 정지",
+    "empty": "이 범위에는 GC 이벤트가 없습니다.",
+    "emptyHint": "에이전트는 가비지 컬렉션마다 이벤트 하나를 보냅니다(분당 최대 120개). 범위를 넓히거나 metrics.gc-events.enabled가 켜져 있는지 확인하세요.",
+    "column": {
+      "ts": "시작",
+      "collector": "수집기",
+      "cause": "원인",
+      "duration": "소요",
+      "reclaimed": "회수량",
+      "heapAfter": "GC 후 힙"
+    }
+  },
+  "crashes": {
+    "title": "JVM 비정상 종료",
+    "caption": "이 인스턴스의 이전 프로세스가 남긴 JVM 비정상 종료 로그, 최근 것부터",
+    "intro": "이 인스턴스의 JVM이 치명적 오류로 끝나면 다음 기동 후 약 1분 뒤에 비정상 종료 로그(hs_err_pid*.log)를 보고합니다. 보고는 90일 보관합니다.",
+    "empty": "보고된 JVM 비정상 종료가 없습니다.",
+    "emptyHint": "-XX:ErrorFile 디렉터리, 작업 디렉터리, 임시 디렉터리에 최근 7일 안에 쓰인 비정상 종료 로그를 다음 에이전트 기동이 한 번 보고합니다.",
+    "detailTitle": "비정상 종료 로그",
+    "modified": "파일 수정 시각",
+    "received": "수신 시각",
+    "truncated": "비정상 종료 로그가 256 KiB보다 길어 잘렸습니다.",
+    "operatorOnly": "비정상 종료 로그는 운영자 또는 관리자 역할이 필요합니다.",
+    "bodyLabel": "비정상 종료 로그 구획",
+    "never": "레지스터, 메모리 내용, 환경 변수, 라이브러리 목록은 수집하지 않으며 VM 인수의 비밀값은 에이전트가 가립니다.",
+    "column": {
+      "ts": "종료 시각",
+      "summary": "오류",
+      "pid": "PID",
+      "file": "파일",
+      "size": "크기"
     }
   }
 }

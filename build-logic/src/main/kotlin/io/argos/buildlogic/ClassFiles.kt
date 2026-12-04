@@ -93,4 +93,66 @@ object ClassFiles {
     }
     return stringRefs.mapNotNull { utf8.getOrNull(it) }
   }
+
+  /**
+   * Every CONSTANT_Utf8 entry of a class file: class names, member names, descriptors, signatures
+   * and the texts of string literals.
+   */
+  fun utf8Constants(bytes: ByteArray): List<String> {
+    val found = mutableListOf<String>()
+    mapUtf8Constants(bytes) { value -> value.also { found += it } }
+    return found
+  }
+
+  /**
+   * [bytes] with every CONSTANT_Utf8 entry replaced by [transform] (modified UTF-8 as in the class
+   * file format, at most 65,535 bytes each). Everything after the constant pool is copied
+   * unchanged: class file structures refer to constant pool entries by index, never by byte offset,
+   * so entries may change length. Returns [bytes] itself when no entry changes.
+   */
+  fun mapUtf8Constants(bytes: ByteArray, transform: (String) -> String): ByteArray {
+    val input = DataInputStream(ByteArrayInputStream(bytes))
+    val buffer = java.io.ByteArrayOutputStream(bytes.size + 256)
+    val out = java.io.DataOutputStream(buffer)
+    if (input.readInt() != 0xCAFEBABE.toInt()) throw IOException("not a class file")
+    out.writeInt(0xCAFEBABE.toInt())
+    out.writeShort(input.readUnsignedShort()) // minor
+    out.writeShort(input.readUnsignedShort()) // major
+    val count = input.readUnsignedShort()
+    out.writeShort(count)
+    var changed = false
+    var index = 1
+    while (index < count) {
+      val tag = input.readUnsignedByte()
+      out.writeByte(tag)
+      when (tag) {
+        1 -> {
+          val value = input.readUTF()
+          val mapped = transform(value)
+          if (mapped != value) changed = true
+          out.writeUTF(mapped)
+        }
+        3, 4 -> copy(input, out, 4)
+        5, 6 -> {
+          copy(input, out, 8)
+          index++ // long and double take two slots
+        }
+        7, 8, 16, 19, 20 -> copy(input, out, 2)
+        9, 10, 11, 12, 17, 18 -> copy(input, out, 4)
+        15 -> copy(input, out, 3)
+        else -> throw IOException("unknown constant pool tag $tag")
+      }
+      index++
+    }
+    if (!changed) return bytes
+    input.copyTo(out)
+    out.flush()
+    return buffer.toByteArray()
+  }
+
+  private fun copy(input: DataInputStream, out: java.io.DataOutputStream, length: Int) {
+    val chunk = ByteArray(length)
+    input.readFully(chunk)
+    out.write(chunk)
+  }
 }

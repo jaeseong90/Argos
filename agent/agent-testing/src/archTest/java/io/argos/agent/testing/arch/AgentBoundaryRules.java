@@ -122,7 +122,10 @@ public final class AgentBoundaryRules {
 
   /**
    * B-4: advice and helper classes never use shaded (relocated) libraries. The ByteBuddy Advice
-   * annotations are the exception: they are metadata for the transformer, not inlined code.
+   * annotations are the exception: they are metadata for the transformer, not inlined code. A
+   * module listed in {@link AgentLayout#appLibraries} may use the original classes of its library
+   * (the application's gRPC for the grpc module, ADR-0010 C-281 (3)): agent-dist restores those
+   * references after relocation and checkAppLibraryReferences verifies the jar.
    */
   public static ArchRule adviceAndHelpersUseNoShadedLibraries(AgentLayout layout) {
     DescribedPredicate<JavaClass> adviceOrHelper =
@@ -136,7 +139,8 @@ public final class AgentBoundaryRules {
                 for (Dependency dependency : item.getDirectDependenciesFromSelf()) {
                   JavaClass target = base(dependency.getTargetClass());
                   if (layout.isShadedLibrary(target.getName())
-                      && !isAdviceMetadata(dependency, target)) {
+                      && !isAdviceMetadata(dependency, target)
+                      && !layout.isAppLibraryOf(item.getName(), target.getName())) {
                     events.add(
                         SimpleConditionEvent.violated(dependency, dependency.getDescription()));
                   }

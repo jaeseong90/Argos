@@ -69,6 +69,7 @@ counter argos_agent_scope_chain_cut_total{}
 counter argos_agent_user_id_skipped_total{reason}
 counter argos_agent_log_dropped_total{}
 counter argos_agent_library_log_suppressed_total{}
+counter argos_agent_gc_events_dropped_total{}
 counter argos_agent_batches_sent_total{kind}
 counter argos_agent_batch_retries_total{kind}
 counter argos_agent_batches_dropped_total{kind}

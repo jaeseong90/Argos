@@ -3,7 +3,7 @@ package io.argos.server.audit;
 
 /**
  * The audit event catalogue (16 §11.1 and §5.7; names per ADR-0010 C-106 (7); final list of WO-28:
- * 74 events, ADR-0010 C-231 (4), C-176 (1), C-220 (3)).
+ * 74 events, ADR-0010 C-231 (4), C-176 (1), C-220 (3); the heap dump events of C-282 (3)).
  *
  * <p>Differences from the 16 §11.1 table, pending its correction (fixed by {@code
  * AuditCatalogTest}, T-SV-044a): {@code CONFIG_CHANGE_ROLLED_BACK} is not an event (a rollback is
@@ -134,6 +134,15 @@ public enum AuditEvent {
   COMMAND_EXPIRED,
   /** A command's result was viewed (requester or administrator). */
   COMMAND_RESULT_VIEWED,
+  /**
+   * A heap dump was requested (ADR-0010 C-282 (3), SEC-94): instance, command id; besides {@link
+   * #COMMAND_REQUESTED}.
+   */
+  HEAP_DUMP_REQUESTED,
+  /** A stored heap dump was downloaded (decrypted): instance, command id, bytes. */
+  HEAP_DUMP_DOWNLOADED,
+  /** A stored heap dump was deleted by an administrator (its file and data key are destroyed). */
+  HEAP_DUMP_DELETED,
   /**
    * A configuration change was pushed ({@code apply()}): keys, before and after (secret-like values
    * masked), the instances that are not sent a key because their allow list does not name it.

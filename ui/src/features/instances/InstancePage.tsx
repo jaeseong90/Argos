@@ -2,8 +2,9 @@
 //
 // Instance detail /apps/:appId/instances/:instanceId (docs/15 §9.8, 05 §2.7, F-U08, WO-37): the
 // header with every item of 05 §2.7-1 and the four links of 05 §2.7-6, then the tabs of `tab=`
-// (InstanceQ): metrics (05 §2.7-2), environment (05 §2.7-3), commands (05 §2.7-4) and thread
-// dumps (05 §2.7-5). Commands and thread dumps need the operator role; other roles see a notice.
+// (InstanceQ): metrics (05 §2.7-2), environment (05 §2.7-3), commands (05 §2.7-4), thread
+// dumps (05 §2.7-5), profiling and JVM crash reports (ADR-0010 C-282 (2)). Commands and thread
+// dumps need the operator role; other roles see a notice.
 //
 // Data: `GET /instances/{id}` (refreshed every 30 s), the application's deploy/start/stop/config
 // events of the selected range (restart count, chart markers), and the tabs' own queries. An
@@ -26,6 +27,7 @@ import { useClock, useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 
 import { CommandsTab } from './commands';
+import { CrashesTab } from './crashes/CrashesTab';
 import { DumpsTab } from './dumps';
 import { EnvTab } from './env/EnvTab';
 import { InstanceHeader } from './header/InstanceHeader';
@@ -211,6 +213,10 @@ export function InstancePage() {
         ) : (
           operatorOnly
         );
+        break;
+      case 'crashes':
+        // Viewers see the list; the body needs the operator role (ADR-0010 C-282 (2)).
+        panel = <CrashesTab instanceId={instance.instance_id} />;
         break;
     }
     body = (

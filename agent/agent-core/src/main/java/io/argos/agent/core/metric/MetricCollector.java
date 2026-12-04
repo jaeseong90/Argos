@@ -11,11 +11,13 @@ import io.argos.agent.core.log.AgentLogger;
 import io.argos.agent.core.log.JulLogger;
 import io.argos.agent.core.trace.TraceRuntime;
 import io.argos.agent.core.trace.TracerImpl;
+import io.argos.proto.v1.GcEvent;
 import io.argos.proto.v1.MetricBatch;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,6 +81,7 @@ public final class MetricCollector {
   private final boolean linux;
   private final OsBean osOverride;
   private final GcNameMapper gcNames;
+  private GcEvents gc;
   private final AtomicReferenceArray<CounterSource> sources =
       new AtomicReferenceArray<CounterSource>(MAX_COUNTER_SOURCES);
   private volatile SelfDiagnosticsCollector diagnostics;
@@ -184,9 +187,11 @@ public final class MetricCollector {
       jvm.collect(registry, nowNanos);
       poolsAndConnectors();
       system.collect(registry, nowNanos);
+      List<GcEvent> events = gcEvents(gridTsMs);
       self();
       micrometer();
-      return registry.drain(gridTsMs);
+      MetricBatch batch = registry.drain(gridTsMs);
+      return events.isEmpty() ? batch : batch.toBuilder().addAllGcEvents(events).build();
     } catch (Throwable t) {
       if (!failedOnce) {
         failedOnce = true;
@@ -200,6 +205,42 @@ public final class MetricCollector {
         return null;
       }
     }
+  }
+
+  // --- GC events (ADR-0010 C-282 (1)) ---------------------------------------------------------
+
+  /**
+   * The GC events of this collection ({@link GcEvents}): the listener is installed at the first
+   * collection with {@code metrics.gc-events.enabled} (read from the configuration in force each
+   * time), the waiting events go through the minute cap. Never throws.
+   */
+  private List<GcEvent> gcEvents(long gridTsMs) {
+    try {
+      AgentConfig config = micrometerConfig();
+      boolean enabled = config == null || config.gcEventsEnabled();
+      GcEvents events = gc;
+      if (events == null) {
+        if (!enabled) {
+          return new ArrayList<GcEvent>(0);
+        }
+        events = new GcEvents(gcNames);
+        gc = events;
+      }
+      events.enabled(enabled);
+      if (enabled && !events.installed() && !events.unavailable()) {
+        events.install();
+      }
+      long intervalMs =
+          (config == null ? 5L : Math.max(1, config.metricsIntervalSeconds())) * 1000L;
+      return events.drain(gridTsMs, intervalMs);
+    } catch (Throwable t) {
+      return new ArrayList<GcEvent>(0);
+    }
+  }
+
+  /** The GC event recorder (null until the first collection with GC events on; tests). */
+  GcEvents gcEventRecorder() {
+    return gc;
   }
 
   // --- Micrometer meters of the application (ADR-0010 C-279 A (4)) ------------------------------
@@ -345,6 +386,12 @@ public final class MetricCollector {
     Double cpu = agentThreadsCpuSeconds();
     if (cpu != null) {
       registry.counter(AGENT_CPU, cpu);
+    }
+    GcEvents events = gc;
+    if (events != null && events.installed()) {
+      // C-282 (1): GC events over the minute cap or a full queue (not in dropped_total: the cap is
+      // a bound of the event detail, the GC metrics stay complete).
+      registry.counter(GcEvents.DROPPED, events.dropped());
     }
     if (tracer != null) {
       // WO-19: the slow-stack sampler's cost (10 §11, §13.1), seconds with sub-second resolution.

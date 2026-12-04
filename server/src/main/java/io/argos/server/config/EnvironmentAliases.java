@@ -60,6 +60,7 @@ public final class EnvironmentAliases {
     m.put("ARGOS_RETENTION_XLOG_DAYS", "argos.retention.xlog");
     m.put("ARGOS_RETENTION_PROFILE_DAYS", "argos.retention.profile");
     m.put("ARGOS_RETENTION_LOGS_DAYS", "argos.retention.logs");
+    m.put("ARGOS_RETENTION_HEAP_DUMPS_DAYS", "argos.retention.heap-dumps-days");
     m.put("ARGOS_RETENTION_RAW_STAT_DAYS", "argos.retention.stat");
     m.put("ARGOS_RETENTION_METRIC_DAYS", "argos.retention.metric");
     m.put("ARGOS_RETENTION_ROLLUP_1M_DAYS", "argos.retention.rollup-1m");

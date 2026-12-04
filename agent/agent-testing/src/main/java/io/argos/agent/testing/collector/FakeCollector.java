@@ -501,12 +501,33 @@ public final class FakeCollector implements AutoCloseable {
       tlsMaterial.delete();
       tlsMaterial = null;
     }
+    if (artifactDir != null) {
+      deleteTree(artifactDir);
+      artifactDir = null;
+    }
     for (CompletableFuture<ConfigApplyOutcome> pending : configResults.values()) {
       pending.completeExceptionally(new IllegalStateException("FakeCollector closed"));
     }
     configSentNanos.clear();
     for (CommandAccumulator pending : commandResults.values()) {
       pending.future.completeExceptionally(new IllegalStateException("FakeCollector closed"));
+    }
+  }
+
+  private static void deleteTree(Path dir) {
+    try (java.util.stream.Stream<Path> paths = java.nio.file.Files.walk(dir)) {
+      paths
+          .sorted(java.util.Comparator.reverseOrder())
+          .forEach(
+              p -> {
+                try {
+                  java.nio.file.Files.deleteIfExists(p);
+                } catch (IOException e) {
+                  // a file still open on Windows: the temp directory cleaner removes it later
+                }
+              });
+    } catch (IOException e) {
+      // nothing more to do
     }
   }
 
@@ -930,6 +951,174 @@ public final class FakeCollector implements AutoCloseable {
           "expected exactly one open agent session, found " + open.size());
     }
     return open.get(0);
+  }
+
+  // --- artifacts (UploadArtifact, ADR-0010 C-282 (3)) -------------------------------------------
+
+  private final List<ReceivedArtifact> artifacts = new CopyOnWriteArrayList<>();
+  private final Map<String, ArtifactUpload> artifactUploads = new ConcurrentHashMap<>();
+  private Path artifactDir;
+
+  /** Every finished {@code UploadArtifact} call, in arrival order. */
+  public List<ReceivedArtifact> artifacts() {
+    return List.copyOf(artifacts);
+  }
+
+  /** The finished upload of {@code commandId}, waiting at most {@code timeout}; null when none. */
+  public ReceivedArtifact awaitArtifact(String commandId, Duration timeout)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    while (true) {
+      for (ReceivedArtifact artifact : artifacts) {
+        if (artifact.commandId().equals(commandId)) {
+          return artifact;
+        }
+      }
+      if (System.nanoTime() >= deadline) {
+        return null;
+      }
+      Thread.sleep(50);
+    }
+  }
+
+  /** Data bytes received so far by the running upload of {@code commandId} (0 when none). */
+  public long artifactBytesInFlight(String commandId) {
+    ArtifactUpload upload = artifactUploads.get(commandId);
+    return upload == null ? 0L : upload.bytes.get();
+  }
+
+  /** True while an upload of {@code commandId} runs. */
+  public boolean artifactUploading(String commandId) {
+    return artifactUploads.containsKey(commandId);
+  }
+
+  private synchronized Path artifactDir() throws IOException {
+    if (artifactDir == null) {
+      artifactDir = java.nio.file.Files.createTempDirectory("argos-fake-artifacts");
+    }
+    return artifactDir;
+  }
+
+  /**
+   * The header of an {@code UploadArtifact} call: a sink for its data, or null when the call names
+   * no accepted session (the protocol answers {@code FAILED_PRECONDITION}).
+   */
+  public ArtifactUpload onArtifactStart(
+      CollectorProtocol.CallMetadata metadata,
+      String commandId,
+      String kind,
+      String contentEncoding,
+      long sourceBytes,
+      String fileName) {
+    if (session(metadata) == null) {
+      return null;
+    }
+    try {
+      Path file = java.nio.file.Files.createTempFile(artifactDir(), "artifact-", ".bin");
+      ArtifactUpload upload =
+          new ArtifactUpload(
+              commandId,
+              kind,
+              contentEncoding,
+              sourceBytes,
+              fileName,
+              file,
+              java.nio.file.Files.newOutputStream(file));
+      artifactUploads.put(commandId, upload);
+      return upload;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The data and end of one {@code UploadArtifact} call (one gRPC thread at a time). */
+  public final class ArtifactUpload {
+    private final String commandId;
+    private final String kind;
+    private final String contentEncoding;
+    private final long sourceBytes;
+    private final String fileName;
+    private final Path file;
+    private final java.io.OutputStream out;
+    private final AtomicLong bytes = new AtomicLong();
+    private int messages;
+    private int largest;
+    private long lastSourceOffset;
+    private Instant first;
+    private Instant last;
+    private boolean finished;
+
+    ArtifactUpload(
+        String commandId,
+        String kind,
+        String contentEncoding,
+        long sourceBytes,
+        String fileName,
+        Path file,
+        java.io.OutputStream out) {
+      this.commandId = commandId;
+      this.kind = kind;
+      this.contentEncoding = contentEncoding;
+      this.sourceBytes = sourceBytes;
+      this.fileName = fileName;
+      this.file = file;
+      this.out = out;
+    }
+
+    /** One {@code ArtifactData}. */
+    public void data(ByteString data, long sourceOffset) {
+      try {
+        data.writeTo(out);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      Instant now = Instant.now();
+      if (first == null) {
+        first = now;
+      }
+      last = now;
+      messages++;
+      largest = Math.max(largest, data.size());
+      lastSourceOffset = sourceOffset;
+      bytes.addAndGet(data.size());
+    }
+
+    /**
+     * The trailer ({@code end} = {@code ArtifactEnd} name) or the end of a call without one ({@code
+     * NONE}).
+     */
+    public void end(
+        String end, long encodedBytes, String sha256Hex, String localPath, String detail) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      try {
+        out.close();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      artifactUploads.remove(commandId, this);
+      artifacts.add(
+          new ReceivedArtifact(
+              commandId,
+              kind,
+              contentEncoding,
+              sourceBytes,
+              fileName,
+              file,
+              bytes.get(),
+              messages,
+              largest,
+              lastSourceOffset,
+              end,
+              encodedBytes,
+              sha256Hex,
+              localPath,
+              detail,
+              first,
+              last));
+    }
   }
 
   // --- protocol callbacks (CollectorProtocol implementations) -----------------------------------

@@ -325,6 +325,8 @@
         "alert": "알림 상태 변화",
         "state": "상태 변경",
         "apdex": "Apdex 변화",
+        "crash": "JVM 비정상 종료",
+        "gc": "긴 GC 또는 major GC",
         "custom": "이벤트"
       },
       "companion": "점선: 최대값",

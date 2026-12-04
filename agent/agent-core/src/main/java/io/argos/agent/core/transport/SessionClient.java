@@ -10,6 +10,7 @@ import io.argos.proto.v1.ByeReason;
 import io.argos.proto.v1.CloseReason;
 import io.argos.proto.v1.Command;
 import io.argos.proto.v1.ConfigPush;
+import io.argos.proto.v1.CrashReport;
 import io.argos.proto.v1.DictionaryEntries;
 import io.argos.proto.v1.DictionaryRequest;
 import io.argos.proto.v1.Heartbeat;
@@ -362,6 +363,29 @@ final class SessionClient implements SessionLink {
             }
           }
         });
+  }
+
+  /**
+   * Writes {@code report} ({@code CrashReport}, ADR-0010 C-282 (2)) when a session is established:
+   * true when it was handed to the loop, false (nothing kept) without a session. Any thread, never
+   * blocks.
+   */
+  boolean crashReport(final CrashReport report) {
+    if (!established()) {
+      return false;
+    }
+    loop.execute(
+        new Runnable() {
+          @Override
+          public void run() {
+            if (established) {
+              write(AgentMessage.newBuilder().setCrashReport(report).build());
+            } else {
+              dropped(AgentMessage.newBuilder().setCrashReport(report).build());
+            }
+          }
+        });
+    return true;
   }
 
   /**

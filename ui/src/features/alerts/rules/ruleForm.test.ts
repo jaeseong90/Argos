@@ -258,9 +258,10 @@ describe('message template (docs/16 §6.11, ADR-0010 C-226 (6))', () => {
 
 describe('metric catalog (12 §5.3, server AlertMetric)', () => {
   it('knows every metric with its unit and target types', () => {
-    // 31 + log_errors (ADR-0010 C-280 (8)).
-    expect(ALERT_METRICS).toHaveLength(32);
+    // 31 + log_errors (ADR-0010 C-280 (8)) + jvm_crashes (C-282 (2)).
+    expect(ALERT_METRICS).toHaveLength(33);
     expect(METRIC_CATALOG.log_errors).toMatchObject({ unit: 'per_minute', preview: false });
+    expect(METRIC_CATALOG.jvm_crashes).toMatchObject({ unit: 'count', preview: false });
     expect(METRIC_CATALOG.error_rate).toMatchObject({
       unit: 'ratio',
       request: true,

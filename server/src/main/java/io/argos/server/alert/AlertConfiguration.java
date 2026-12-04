@@ -4,10 +4,12 @@ package io.argos.server.alert;
 import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.metric.AlertSampleIntake;
+import io.argos.server.alert.metric.JvmCrashesProvider;
 import io.argos.server.alert.routing.RoutingService;
 import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.config.ArgosProperties;
+import io.argos.server.crash.CrashReportService;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
@@ -71,24 +73,32 @@ public class AlertConfiguration {
       TemplateService templates,
       ObjectProvider<NotificationSink> sinks,
       ObjectProvider<RealtimeBus> bus,
-      ObjectProvider<RoutingRepository> routing) {
-    return new AlertEngine(
-        properties,
-        clock,
-        meters,
-        rules,
-        states,
-        events,
-        mutes,
-        apps,
-        names,
-        sessions,
-        queries.getIfAvailable(),
-        intake,
-        templates,
-        sinks.orderedStream().toList(),
-        bus,
-        routing.getIfAvailable());
+      ObjectProvider<RoutingRepository> routing,
+      ObjectProvider<CrashReportService> crashes) {
+    AlertEngine engine =
+        new AlertEngine(
+            properties,
+            clock,
+            meters,
+            rules,
+            states,
+            events,
+            mutes,
+            apps,
+            names,
+            sessions,
+            queries.getIfAvailable(),
+            intake,
+            templates,
+            sinks.orderedStream().toList(),
+            bus,
+            routing.getIfAvailable());
+    // ADR-0010 C-282 (2): jvm_crashes counts the crash reports of PostgreSQL.
+    CrashReportService crashReports = crashes.getIfAvailable();
+    if (crashReports != null) {
+      engine.crashCounts(new JvmCrashesProvider(crashReports::count));
+    }
+    return engine;
   }
 
   /** Notification policies, inhibition rules and the routing preview (ADR-0010 C-274, REST). */

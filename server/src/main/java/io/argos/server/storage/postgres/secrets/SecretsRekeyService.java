@@ -359,6 +359,20 @@ public final class SecretsRekeyService {
                 "user_id_salt_enc",
                 "UPDATE argos.apps SET user_id_salt_enc = ? WHERE id = CAST(? AS INTEGER) AND"
                     + " user_id_salt_enc = ?");
+        case HEAP_DUMP_KEY ->
+            new Column(
+                field,
+                "command_id::text",
+                "key_enc",
+                "UPDATE argos.heap_dumps SET key_enc = ? WHERE command_id = ?::uuid AND"
+                    + " key_enc = ?");
+        case CRASH_REPORT ->
+            new Column(
+                field,
+                "id::text",
+                "body_enc",
+                "UPDATE argos.crash_reports SET body_enc = ? WHERE id = CAST(? AS BIGINT) AND"
+                    + " body_enc = ?");
       };
     }
 

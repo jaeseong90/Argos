@@ -371,7 +371,7 @@ public final class ClickHouseBatchWriter implements ClickHouseWriter, WalCoverag
     return switch (type) {
       case TX -> List.of(Table.XLOG);
       case PROFILE -> List.of(Table.PROFILE_STEP);
-      case METRIC -> List.of(Table.METRIC);
+      case METRIC -> List.of(Table.METRIC, Table.GC_EVENTS);
       case STAT -> List.of(Table.SQL_STAT_RAW, Table.EXT_STAT_RAW, Table.METRIC);
       case BLOCK_INTENT, BLOCK_COMMIT -> List.of();
     };

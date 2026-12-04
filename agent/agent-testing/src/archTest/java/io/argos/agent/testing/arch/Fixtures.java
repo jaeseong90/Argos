@@ -62,7 +62,8 @@ final class Fixtures {
         layout.entryPoints(),
         layout.relocatedPackages(),
         layout.instrumentationModules(),
-        allowlist);
+        allowlist,
+        layout.appLibraries());
   }
 
   /** An allow-list from lines in the argos-advice-allowlist.txt format. */

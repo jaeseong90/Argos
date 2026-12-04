@@ -10,6 +10,7 @@ import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FileDescriptor;
 import com.google.protobuf.Descriptors.MethodDescriptor;
 import com.google.protobuf.Descriptors.ServiceDescriptor;
+import io.argos.proto.v1.ArtifactProto;
 import io.argos.proto.v1.CommonProto;
 import io.argos.proto.v1.DataProto;
 import io.argos.proto.v1.ServiceProto;
@@ -28,12 +29,13 @@ final class FieldSnapshot {
 
   private FieldSnapshot() {}
 
-  /** The four argos.v1 files in dependency order. */
+  /** The five argos.v1 files in dependency order (artifact.proto: ADR-0010 C-282 (3)). */
   static List<FileDescriptor> files() {
     List<FileDescriptor> files = new ArrayList<>();
     files.add(CommonProto.getDescriptor());
     files.add(SessionProto.getDescriptor());
     files.add(DataProto.getDescriptor());
+    files.add(ArtifactProto.getDescriptor());
     files.add(ServiceProto.getDescriptor());
     return files;
   }

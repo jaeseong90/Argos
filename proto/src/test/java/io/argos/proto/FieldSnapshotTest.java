@@ -92,6 +92,7 @@ class FieldSnapshotTest {
             "argos/v1/common.proto",
             "argos/v1/session.proto",
             "argos/v1/data.proto",
+            "argos/v1/artifact.proto",
             "argos/v1/service.proto");
     assertThat(readSnapshot()).isNotEmpty();
   }

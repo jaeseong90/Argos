@@ -133,7 +133,8 @@ export function warnReasons(instance: Instance): string[] {
 
 /**
  * Chart markers of the instance screen (docs/15 §6.1): the application's deploys and this
- * instance's start, stop and config events; events of other instances are left out.
+ * instance's start, stop, config and crash events (a crash in the critical colour, ADR-0010
+ * C-282 (2)); events of other instances are left out.
  */
 export function instanceMarkers(
   events: readonly InstanceEvent[] | null | undefined,
@@ -150,13 +151,23 @@ export function instanceMarkers(
         ? 'deploy'
         : event.instance_id !== instanceId
           ? null
-          : event.type === 'start' || event.type === 'stop' || event.type === 'config'
+          : event.type === 'start' ||
+              event.type === 'stop' ||
+              event.type === 'config' ||
+              event.type === 'crash'
             ? event.type
             : null;
     if (type === null) {
       continue;
     }
-    markers.push({ id: event.event_id, ts, type, title: event.title, version: event.version });
+    markers.push({
+      id: event.event_id,
+      ts,
+      type,
+      title: event.title,
+      version: event.version,
+      ...(type === 'crash' ? { severity: 'critical' as const } : {}),
+    });
   }
   return markers;
 }

@@ -18,12 +18,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The 14 default alert rule templates of 01 Appendix A (F-S24, 12 §5.6) as code constants. A
- * template has a key, a version, a scope and one or more parts; a part is one rule (one metric). A
- * template whose row of Appendix A names two metrics has two parts (connection pool waiting and
- * usage, agent and server drops, certificate and token expiry), told apart by the metric. Rules
- * made from a template record {@code template_key} and {@code template_version}; when the version
- * here rises, the rule shows its differences ({@link TemplateDiff}) and is never overwritten.
+ * The 14 default alert rule templates of 01 Appendix A (F-S24, 12 §5.6) and the JVM crash template
+ * of ADR-0010 C-282 (2) as code constants. A template has a key, a version, a scope and one or more
+ * parts; a part is one rule (one metric). A template whose row of Appendix A names two metrics has
+ * two parts (connection pool waiting and usage, agent and server drops, certificate and token
+ * expiry), told apart by the metric. Rules made from a template record {@code template_key} and
+ * {@code template_version}; when the version here rises, the rule shows its differences ({@link
+ * TemplateDiff}) and is never overwritten.
  *
  * <p>Thresholds are the starting points of Appendix A ("임계치는 출발점이며 7일 미리보기로 조정"); every rule has
  * the 3-minute warm-up grace and a recovery threshold. Where Appendix A gives two durations for two
@@ -74,6 +75,12 @@ public final class DefaultTemplates {
   /** Certificate and token expiry (server self rule). */
   public static final String CERT_TOKEN_EXPIRY = "cert_token_expiry";
 
+  /**
+   * JVM crash (ADR-0010 C-282 (2)): a crash report of an instance. Applied only when an operator
+   * chooses it ({@code applies_when} {@code manual}): never one of the recommended rules.
+   */
+  public static final String JVM_CRASH = "jvm_crash";
+
   /** Where a template part applies. */
   public enum Scope {
     /** Per application. */
@@ -96,8 +103,8 @@ public final class DefaultTemplates {
    * @param key the template key
    * @param name the English name (the UI translates by key)
    * @param version the template version
-   * @param appliesWhen when it is created: {@code always}, {@code batch} (first BATCH transaction)
-   *     or {@code server} (first server start)
+   * @param appliesWhen when it is created: {@code always}, {@code batch} (first BATCH transaction),
+   *     {@code server} (first server start) or {@code manual} (only when chosen, C-282 (2))
    * @param parts its rules
    */
   public record Template(
@@ -422,7 +429,23 @@ public final class DefaultTemplates {
                     Duration.ofHours(1),
                     Duration.ZERO,
                     new Condition(Operator.LTE, 30.0, 7.0),
-                    new Recover(31.0, Duration.ZERO)))));
+                    new Recover(31.0, Duration.ZERO)))),
+        new Template(
+            JVM_CRASH,
+            "JVM crash",
+            1,
+            "manual",
+            List.of(
+                app(
+                    "JVM crash",
+                    "jvm_crashes",
+                    TargetType.APP,
+                    EvaluationUnit.INSTANCE,
+                    Duration.ofMinutes(10),
+                    Duration.ZERO,
+                    new Condition(Operator.GTE, null, 1.0),
+                    null,
+                    0))));
   }
 
   private static Part app(

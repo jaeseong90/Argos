@@ -95,7 +95,9 @@ class CommandSecurityTest {
           "env_dump",
           "heap_histogram",
           "gc_run",
-          "loaded_classes");
+          "loaded_classes",
+          // ADR-0010 C-282 (3), SEC-94: administrators only.
+          "heap_dump");
   private static final Map<Role, Set<String>> ALLOWED =
       Map.of(
           Role.VIEWER, Set.of(),
@@ -218,7 +220,7 @@ class CommandSecurityTest {
   @Test
   @Order(1)
   @DisplayName(
-      "T-SEC-21/T-SEC-21f permission matrix 3 roles × 8 commands with real login sessions:"
+      "T-SEC-21/T-SEC-21f/T-SEC-94a permission matrix 3 roles × 9 commands with real login sessions:"
           + " allowed → 202 and delivered, refused → 403 and never delivered nor stored")
   void permissionMatrix() throws Exception {
     FakeAgent agent = agent("matrix", CommandReplies::rejected);
@@ -243,7 +245,7 @@ class CommandSecurityTest {
       // At most 10 commands per instance per minute: the next role starts in a new minute.
       CLOCK.advance(Duration.ofSeconds(61));
     }
-    assertThat(allowed).isEqualTo(12);
+    assertThat(allowed).isEqualTo(13);
     int expected = allowed;
     Awaitility.await()
         .atMost(WAIT.toMillis(), TimeUnit.MILLISECONDS)
@@ -255,8 +257,9 @@ class CommandSecurityTest {
     assertThat(
             AuditLog.rows(env, "COMMAND_REJECTED").stream()
                 .filter(row -> "forbidden".equals(row.reason())))
-        .as("operator env_dump, reload_config, heap_histogram and gc_run refusals audited")
-        .hasSizeGreaterThanOrEqualTo(4);
+        .as(
+            "operator env_dump, reload_config, heap_histogram, gc_run and heap_dump refusals audited")
+        .hasSizeGreaterThanOrEqualTo(5);
   }
 
   @Test

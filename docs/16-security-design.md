@@ -95,7 +95,7 @@
 
 ### 1.4 에이전트 원격 명령 폐쇄 목록과 "임의 코드 실행 불가" 보증
 
-에이전트가 서버 메시지로 수행할 수 있는 동작은 아래뿐이다. 명령은 1.0 proto의 **열거형** `CommandType` 8종(`THREAD_DUMP`·`THREAD_STACK`·`SELF_DIAGNOSTICS`·`CONFIG_RELOAD`·`ENV_DUMP`와 ADR-0010 C-279 (5)의 진단 명령 `HEAP_HISTOGRAM`·`GC_RUN`·`LOADED_CLASSES` = 10~12, 6~9는 v1부터 예약)이고, 설정 변경·킬 스위치·커스텀 메서드는 명령이 아니라 `ConfigPush`의 설정 키다(C-250 (3)). 에이전트가 모르는 명령 타입은 실행하지 않고 `REJECTED`('rejected: unknown command type')로 답하며 서버가 감사에 남긴다. 구현 기준 서술은 `docs/security/threat-model.md` 1.4.
+에이전트가 서버 메시지로 수행할 수 있는 동작은 아래뿐이다. 명령은 1.0 proto의 **열거형** `CommandType` 9종(`THREAD_DUMP`·`THREAD_STACK`·`SELF_DIAGNOSTICS`·`CONFIG_RELOAD`·`ENV_DUMP`와 ADR-0010 C-279 (5)의 진단 명령 `HEAP_HISTOGRAM`·`GC_RUN`·`LOADED_CLASSES` = 10~12, C-282 (3)의 `HEAP_DUMP` = 13, 6~9는 v1부터 예약)이고, 설정 변경·킬 스위치·커스텀 메서드는 명령이 아니라 `ConfigPush`의 설정 키다(C-250 (3)). 에이전트가 모르는 명령 타입은 실행하지 않고 `REJECTED`('rejected: unknown command type')로 답하며 서버가 감사에 남긴다. 구현 기준 서술은 `docs/security/threat-model.md` 1.4.
 
 | 서버 메시지 | 에이전트 동작 | 입력 | 출력 상한 | 역할 |
 |---|---|---|---|---|
@@ -104,6 +104,7 @@
 | `Command SELF_DIAGNOSTICS` | 큐·드롭·모듈 상태·오버헤드·설정 해시 보고 | 없음 | 64KB | 운영자 |
 | `Command CONFIG_RELOAD` | 로컬 yml 재읽기(allow 목록 포함) | 없음 | 적용 결과 | 관리자 |
 | `Command ENV_DUMP` | 환경변수·시스템 프로퍼티·JVM 옵션을 5.4 마스킹 후 전송 | 없음 | 256KB | 관리자 |
+| `Command HEAP_DUMP`(C-282 (3), 5.8) | 로컬 `diagnostics.heap-dump.enabled`가 true일 때만 HotSpot `dumpHeap(live=true)`를 로컬 파일로 쓰고 gzip해 `UploadArtifact`로 올림 | 없음 | 압축본 2 GiB(넘으면 올리지 않음) | 관리자 |
 | `ConfigPush` | 5.5 알고리즘으로 허용 키만 적용 | 키·값 목록 | 적용·거부 키 목록 | 관리자 |
 | `ConfigPush enabled=false/true`(킬 스위치) | 수집 끄기·켜기 | on/off | 결과 | 관리자 |
 | `ConfigPush instrumentation.custom-methods`(로컬 allow에 있을 때만, 기본 없음) | 패턴 추가·제거 후 미리 컴파일된 METHOD Advice로 retransform(클래스 50·분당 1회) | 패턴 목록 | 변환 클래스 수·소요 | 관리자 |
@@ -369,12 +370,13 @@ NettyServerBuilder.forPort(9100)
 | HEAP_HISTOGRAM(C-279 (5), 전체 GC 선행, 10분 쿨다운) | ○ | × | × | 관리자 |
 | GC_RUN(C-279 (5), 10분 쿨다운) | ○ | × | × | 관리자 |
 | LOADED_CLASSES(C-279 (5)) | ○ | ○ | × | 요청자·관리자 |
+| HEAP_DUMP(C-282 (3), 30분 쿨다운, 에이전트 로컬 설정으로만 켬, 5.8) | ○ | × | × | 관리자(+ 앱 범위, 내려받기 감사 HEAP_DUMP_DOWNLOADED) |
 | `ConfigPush`: 설정 변경(F-S29)·되돌리기 | ○ | × | × | 관리자(적용 결과) |
 | `ConfigPush`: 킬 스위치(`enabled`) | ○ | × | × | 관리자 |
 | `ConfigPush`: `instrumentation.custom-methods`(retransform) | ○ | × | × | 관리자 |
 | `ConfigPush`: 프로파일링 세션 `instrumentation.profiling.*`(retransform, TTL 자동 해제, C-279 (6)) | ○ | × | × | 운영자·관리자(세션·요약 조회) |
 
-명령은 1.4의 `CommandType` 8종뿐이다. 설정 변경·킬 스위치·커스텀 메서드 retransform·프로파일링 세션은 명령이 아니라 설정 변경 API(`/admin/apps/{appId}/config/changes`·`/admin/apps/{appId}/kill-switch`, 관리자 전용)가 만드는 `ConfigPush`이고 에이전트의 `remote-config.allow` 하드 캡(5.5)을 그대로 거친다(ADR-0010 C-103). 서버는 명령 요청 API(`POST /instances/{instanceId}/commands`, `@RequiresRole` 운영자 + 스펙 `x-argos-role`) 안에서 명령별 최소 역할(`CommandKind`: 스레드 덤프·스택·자가 진단·로드된 클래스는 운영자, 설정 재읽기·환경 덤프·힙 히스토그램·GC 실행은 관리자)을 검사하고, 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
+명령은 1.4의 `CommandType` 9종뿐이다. 설정 변경·킬 스위치·커스텀 메서드 retransform·프로파일링 세션은 명령이 아니라 설정 변경 API(`/admin/apps/{appId}/config/changes`·`/admin/apps/{appId}/kill-switch`, 관리자 전용)가 만드는 `ConfigPush`이고 에이전트의 `remote-config.allow` 하드 캡(5.5)을 그대로 거친다(ADR-0010 C-103). 서버는 명령 요청 API(`POST /instances/{instanceId}/commands`, `@RequiresRole` 운영자 + 스펙 `x-argos-role`) 안에서 명령별 최소 역할(`CommandKind`: 스레드 덤프·스택·자가 진단·로드된 클래스는 운영자, 설정 재읽기·환경 덤프·힙 히스토그램·GC 실행·힙 덤프는 관리자)을 검사하고, 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
 
 ### 5.2 명령 수명주기
 
@@ -384,9 +386,9 @@ NettyServerBuilder.forPort(9100)
 | TTL | 60초(`ttl`) | `commands.expires_at` 경과 시 상태 `EXPIRED`, 에이전트에 미전달. 전달 후 응답 없으면 `TIMEOUT`(120초) |
 | 인스턴스당 동시 | 1(`max-inflight-per-instance`) | 큐에 `PENDING`/`SENT`가 있으면 `409 CONFLICT` |
 | 인스턴스당 분당 | 10(`max-per-minute-per-instance`) | 초과 `429` |
-| 에이전트 쿨다운 | 스레드 덤프 5초, 환경 덤프 60초, 힙 히스토그램·GC 실행 600초, 로드된 클래스 5초, retransform 60초 | 에이전트가 `RESOURCE_EXHAUSTED(cooldown)` 결과 반환 |
-| 서버 쿨다운(C-279 (5)) | 힙 히스토그램·GC 실행: 에이전트가 시작한 마지막 같은 종류 명령에서 10분 | `429`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown` |
-| 실행 불가 JVM | HotSpot DiagnosticCommand 없음·명시적 GC 비활성·Instrumentation 없음 | 에이전트 `REJECTED` `unsupported: ...` → `failed`(`unsupported`), 쿨다운 시작 안 함 |
+| 에이전트 쿨다운 | 스레드 덤프 5초, 환경 덤프 60초, 힙 히스토그램·GC 실행 600초, 로드된 클래스 5초, 힙 덤프 1,800초, retransform 60초 | 에이전트가 `RESOURCE_EXHAUSTED(cooldown)` 결과 반환 |
+| 서버 쿨다운(C-279 (5), C-282 (3)) | 힙 히스토그램·GC 실행: 에이전트가 시작한 마지막 같은 종류 명령에서 10분, 힙 덤프 30분 | `429`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown` |
+| 실행 불가 JVM | HotSpot DiagnosticCommand 없음·명시적 GC 비활성·Instrumentation 없음·HotSpot 아닌 JVM의 힙 덤프 | 에이전트 `REJECTED` `unsupported: ...` → `failed`(`unsupported`), 쿨다운 시작 안 함. 힙 덤프는 로컬 설정이 꺼져 있으면 `disabled: ...` → `disabled`, 여유 디스크 부족은 `insufficient_space: ...` → `insufficient_space`(C-282 (3)) |
 | 감사 | 요청(COMMAND_REQUESTED)·결과 수신(COMMAND_COMPLETED)·거부(COMMAND_REJECTED)·열람(COMMAND_RESULT_VIEWED, ENV_DUMP는 SENSITIVE_VIEW) | 11장 |
 
 ### 5.3 결과 암호화·보존
@@ -444,7 +446,7 @@ remote-config:
 기본 allow는 10 §15 목록을 따른다(C-242 (3)). 그 결과 서버가 `capture.error-message-max-length`(최대 65,536)를 기본 설정으로 바꿀 수 있지만 예외 메시지 마스킹(6.6)은 그대로이고, 운영자는 로컬 allow로 좁힐 수 있다. `instrumentation.exclude-classes`는 기본 목록 밖이다. allow에 있어도 실행 중 반영기가 없는 키(`buffer.*`·`propagation.*`·`instrumentation.exclude-classes` 등, 목록은 `docs/agent-config.md`)는 `restart_required: read only at agent start`로 거부한다(C-235 (1)).
 
 알고리즘(`RemoteConfigGate.apply(ConfigPush push)`):
-1. `server.*`, `remote-config.*`, `log.dir`는 어떤 allow에도 **절대 불가**(하드코딩 거부, 이유 `immutable`).
+1. `server.*`, `remote-config.*`, `log.dir`, `app.*`, `agent.disabled`, `diagnostics.heap-dump.*`(C-282 (3), 5.8)는 어떤 allow에도 **절대 불가**(하드코딩 거부, 이유 `immutable`; 서버 `AgentKeySchema`도 같은 접두를 푸시 전에 거부).
 2. 각 키에 대해 allow 패턴(글롭, `*`는 한 세그먼트, `**`는 이하 전부)과 매칭. 불일치 → `rejected_keys[key]=not_allowed`.
 3. `capture.mask-patterns`는 allow에 있어도 **추가만** 허용(기존 패턴 제거 시도 → `rejected(reduce_masking)`).
 4. 값 검증(타입·범위, 예: `sampling.profile.normal-rate` ∈ [0,1]) 실패 → `rejected(invalid_value)`.
@@ -460,7 +462,21 @@ remote-config:
 
 ### 5.7 감사 이벤트(명령·설정)
 
-COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EXPIRED, COMMAND_RESULT_VIEWED, SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full), CONFIG_PUSH(키·전후값·거부 목록), CONFIG_ROLLBACK, KILL_SWITCH(on|off), CUSTOM_METHOD_CHANGED(프로파일링 세션의 시작·중지·종료도 이 이벤트로, target `profiling_session`, `after.profiling = start|stop|end`, C-279 (6): 11.1 닫힌 목록에 새 이벤트를 넣지 않음).
+COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EXPIRED, COMMAND_RESULT_VIEWED, HEAP_DUMP_REQUESTED, HEAP_DUMP_DOWNLOADED(bytes), HEAP_DUMP_DELETED(C-282 (3), 5.8, target `heap_dump` = command id), SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full), CONFIG_PUSH(키·전후값·거부 목록), CONFIG_ROLLBACK, KILL_SWITCH(on|off), CUSTOM_METHOD_CHANGED(프로파일링 세션의 시작·중지·종료도 이 이벤트로, target `profiling_session`, `after.profiling = start|stop|end`, C-279 (6): 11.1 닫힌 목록에 새 이벤트를 넣지 않음).
+
+### 5.8 힙 덤프(SEC-94, ADR-0010 C-282 (3))
+
+힙 덤프는 앱 JVM 메모리 전체(비밀번호·토큰·세션·개인정보)라 마스킹할 수 없다. 그래서 다른 명령보다 경계를 하나 더 둔다.
+
+| 단계 | 통제 |
+|---|---|
+| 켜기 | 에이전트 로컬 `diagnostics.heap-dump.enabled`(기본 false)만. `diagnostics.heap-dump.*`는 5.5 1단계 불변 접두라 로컬 allow가 이름을 줘도 원격으로 켤 수 없고, 서버 `AgentKeySchema`도 푸시 전에 `immutable`로 거부. 꺼져 있으면 `REJECTED disabled: ... diagnostics.heap-dump.enabled ...`, 쿨다운 시작 안 함 |
+| 요청 | 관리자 + 앱 범위(`AppScope`, C-276), 실행 전 경고(멈춤·크기·비밀 포함), 인스턴스당 30분 쿨다운(서버·에이전트), 저장 공간이 `argos.artifacts.max-total-bytes`에 닿았으면 `409 invalid_state`(`artifacts: storage_full`). 감사 COMMAND_REQUESTED + HEAP_DUMP_REQUESTED |
+| 에이전트 | HotSpot만, 여유 공간 ≥ 사용 중 힙 × 1.5, `argos-artifact` 스레드(앱 스레드 아님)에서 덤프. 파일은 `diagnostics.heap-dump.dir`(0700)의 `argos-heap-<command id>.hprof`(0600). gzip(BEST_SPEED)하며 1 MiB 메시지·8 MiB/s·흐름 제어로 전송, 압축본 2 GiB 초과면 중단하고 경로만 보고. 확인 응답 뒤(실패해도) 로컬 파일 삭제(`keep-local` 제외, 너무 큰 덤프는 남김). 로그에는 크기·시간·상태 코드만 |
+| 전송 | `UploadArtifact`(클라이언트 스트리밍)도 데이터 호출과 같은 토큰·세션 인터셉터(4.1)를 거치고, 호출 세션의 인스턴스에 대기 중인 그 명령(`requested`·`dumping`)에만, 명령 id당 1회 받는다. 메시지 1 MiB(+ 수집기 4 MiB 디코드 상한), 산출물 2 GiB, 전체 상한, 60초 무메시지면 `DEADLINE_EXCEEDED`, 트레일러의 크기·SHA-256이 받은 바이트와 다르면 `INVALID_ARGUMENT`로 버림 |
+| 저장 | 파일마다 무작위 256비트 데이터 키로 AES-256-GCM 세그먼트(64 KiB) 암호화: 헤더(매직·세그먼트 크기·nonce 접두 8 B) + 세그먼트마다 nonce = 접두‖순번, AAD = 헤더‖`command_id`‖순번‖마지막 여부(순서 바꿈·잘라냄·다른 행으로 복사 탐지). 평문은 디스크에 닿지 않는다. 데이터 키는 8.3 봉투(`heap_dumps.key_enc`, AAD `heap_dumps:key_enc:<command_id>`)로만 저장되어 `argos-admin secrets rekey`가 키만 다시 감싸고(파일은 재암호화하지 않음) `secrets verify`가 검사한다. 마스터 키를 잃으면 힙 덤프도 읽을 수 없다. `argos.artifacts.dir` 0700·파일 0600 |
+| 내려받기 | 관리자 + 앱 범위, 세그먼트마다 인증한 뒤 스트리밍 복호화(`application/gzip`, `Content-Disposition: attachment; filename="heapdump-<instance>-<UTC>.hprof.gz"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`), HEAVY 레이트 리밋, 감사 HEAP_DUMP_DOWNLOADED. 분석은 Eclipse MAT·VisualVM(Argos는 분석하지 않음) |
+| 보존·삭제 | `argos.retention.heap-dumps-days`(7일, 1~30) 뒤 파일·키 삭제(`expired`), 관리자 삭제(HEAP_DUMP_DELETED). 대기 15분 넘은 요청은 `no_upload`, 서버 재기동 중 끊긴 업로드는 `server_restarted`로 실패 처리하고 남은 조각 파일을 지운다 |
 
 ## 6. 개인정보 구현
 
@@ -771,7 +787,7 @@ API에서 1~5의 거부는 14를 따라 `422 webhook_destination_blocked`(detail
 | 소스 | `argos.master-key`(`ARGOS_MASTER_KEY`) 우선, 없으면 `argos.master-key-file`(기본 `conf/master.key`, 0600). 키는 32바이트를 hex 64자 또는 base64(base64url, 패딩 선택)로 적는다(C-226 (2)). 둘 다 없거나 형식이 틀리면 **기동 거부**(설치 스크립트가 생성) |
 | 권한 검사 | 파일이 그룹·타인 읽기 가능하면 기동 거부(`argos.security.master-key.permissive=true`로만 우회 + WARN) |
 | 키 id | `kid = SHA-256(key)[0:8]`(8바이트, hex 16자). 봉투에 기록 |
-| 교체 | 정식 명령 `argos-admin secrets rekey [--new-key <path>] [--batch n]`(별칭 `argos-admin master-key rotate --new-key-file <path>`, C-238 (2)): 새 키 로드 → 모든 암호화 컬럼(`notification_channels.config_enc`, `webhook_signing_keys.key_enc`, `command_results.body_enc`, `apps.user_id_salt_enc`. profile_step detail_enc는 ClickHouse라 제외·보존 7일로 자연 만료) 재암호화 → 완료 후 구 키 제거, 감사 MASTER_KEY_ROTATED. 실행 중 서버는 두 kid를 모두 복호화 가능(`argos.security.master-key.previous`·`previous-file`). `argos-admin secrets verify`는 현재·이전 키로 복호화만 시도하는 읽기 전용 검사다(백업·복원 전 확인) |
+| 교체 | 정식 명령 `argos-admin secrets rekey [--new-key <path>] [--batch n]`(별칭 `argos-admin master-key rotate --new-key-file <path>`, C-238 (2)): 새 키 로드 → 모든 암호화 컬럼(`notification_channels.config_enc`, `webhook_signing_keys.key_enc`, `command_results.body_enc`, `apps.user_id_salt_enc`, `crash_reports.body_enc`(JVM 비정상 종료 로그, C-282 (2)). profile_step detail_enc는 ClickHouse라 제외·보존 7일로 자연 만료) 재암호화 → 완료 후 구 키 제거, 감사 MASTER_KEY_ROTATED. 실행 중 서버는 두 kid를 모두 복호화 가능(`argos.security.master-key.previous`·`previous-file`). `argos-admin secrets verify`는 현재·이전 키로 복호화만 시도하는 읽기 전용 검사다(백업·복원 전 확인) |
 | 메모리 | `byte[]`로 보관하고 종료 시 0으로 덮어씀. 로그·toString 금지 |
 
 ### 8.3 봉투 암호화 포맷
@@ -779,7 +795,9 @@ API에서 1~5의 거부는 14를 따라 `422 webhook_destination_blocked`(detail
 ```
 v1:<kid 16hex>:<base64url(nonce 12B)>:<base64url(ciphertext||tag 16B)>
 ```
-AES-256-GCM, nonce는 CSPRNG 12바이트(행마다 새로), AAD = `<table>:<column>:<row id>`(열 바꿔치기 방지). 복호화 실패는 `DecryptionException` → 500이 아니라 `409 secret_unavailable`(키 교체 중 안내). 구현 클래스 `io.argos.server.secrets.EnvelopeCipher`(C-226 (2)). 암호화 대상 컬럼은 `*_enc` 접미로 통일하고 JPA `AttributeConverter`로 투명 처리한다.
+AES-256-GCM, nonce는 CSPRNG 12바이트(행마다 새로), AAD = `<table>:<column>:<row id>`(열 바꿔치기 방지). 복호화 실패는 `DecryptionException` → 500이 아니라 `409 secret_unavailable`(키 교체 중 안내). 구현 클래스 `io.argos.server.secrets.EnvelopeCipher`(C-226 (2)). 암호화 대상 컬럼은 `*_enc` 접미로 통일하고 JPA `AttributeConverter`로 투명 처리한다. 힙 덤프 파일은 이 봉투에 담기에 커서, 파일마다의 데이터 키만 `heap_dumps.key_enc`에 봉투로 두고 파일은 5.8의 세그먼트 형식으로 암호화한다(C-282 (3)).
+
+JVM 비정상 종료 로그(ADR-0010 C-282 (2)): `crash_reports.body_enc`는 명령 결과와 같은 봉투(gzip 후 암호화, AAD `crash_reports:body_enc:<id>`, `SecretField.CRASH_REPORT`)다. 에이전트는 hs_err 파일에서 허용 구획만 읽고(레지스터·스택 상단·명령어·메모리 맵·환경 변수·동적 라이브러리·이벤트 로그·스레드 목록 제외) 남는 줄을 SEC-20 환경 덤프 규칙으로 마스킹한 뒤 보낸다(대시 없는 `key=value`도 키 규칙). 파일은 심볼릭 링크를 따라가지 않고(`NOFOLLOW_LINKS`) 읽기만 한다. 서버는 본문을 운영자 이상에게만 복호화해 주고 `SENSITIVE_VIEW`(type `crash_report`)로 감사하며 목록(오류 첫 줄·파일 이름)은 viewer 이상·앱 범위다. 보존 90일.
 
 ### 8.4 웹훅 HMAC 서명
 
@@ -954,7 +972,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 
 ### 11.1 이벤트 카탈로그
 
-열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 75개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
+열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 78개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
 
 | 그룹 | 이벤트 | 단계 | 대상·추가 필드 |
 |---|---|---|---|
@@ -968,6 +986,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 | 개인정보·보존 | PRIVACY_SETTING_CHANGED, RETENTION_CHANGED, RETENTION_EMERGENCY_DROP(table, partition, disk ratio, 13 §8), PRIVACY_DELETE_REQUESTED(subject type, value hash, range), PRIVACY_DELETE_COMPLETED(rows) | M | |
 | 민감 열람 | SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full, tx_id?, command id?) | G2 | |
 | 내보내기 | EXPORT_CSV(view, filters, rows, `format`은 csv 또는 json: 목록·단건 내보내기 전부, 별도 EXPORT 이름 없음), AUDIT_LOG_VIEWED, AUDIT_LOG_EXPORTED | G2 | |
+| 힙 덤프(C-282 (3), 5.8) | HEAP_DUMP_REQUESTED, HEAP_DUMP_DOWNLOADED(bytes), HEAP_DUMP_DELETED | M | heap_dump(command id), instance, app |
 | 시스템 | SETUP_COMPLETED, TLS_RELOADED, MASTER_KEY_ROTATED, SERVER_STARTED(version), MIGRATION_APPLIED(version) | M | |
 | 운영(argos-admin·야간 잡) | ROLLUP_REBUILT(date, tables, digests), CONSISTENCY_CHECKED, APDEX_REAPPLIED(C-220 (3)), ADMIN_COMMAND_EXECUTED(전용 이벤트가 없는 argos-admin 서브커맨드, target 유형 `cli`·이름 = 서브커맨드. 읽기 전용 `version`·`retention show`는 감사 생략, C-238 (10)) | M | |
 

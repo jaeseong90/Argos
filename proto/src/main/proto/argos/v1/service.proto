@@ -15,6 +15,7 @@ syntax = "proto3";
 
 package argos.v1;
 
+import "argos/v1/artifact.proto";
 import "argos/v1/data.proto";
 import "argos/v1/session.proto";
 
@@ -38,4 +39,10 @@ service AgentService {
   // Additive (ADR-0010 C-280): application log lines (logs.enabled), every 1 s or 1,000 records,
   // deadline 5 s. An older server answers UNIMPLEMENTED; the agent then drops log batches.
   rpc SendLogs(LogBatch) returns (Ack);
+  // Additive (ADR-0010 C-282 (3)): one diagnostic artifact (a HEAP_DUMP heap dump) of a pending
+  // command, header then data then trailer (artifact.proto). Data-call metadata like the batches;
+  // the server refuses a call without a matching pending command (FAILED_PRECONDITION), beyond its
+  // caps (RESOURCE_EXHAUSTED) or idle too long (DEADLINE_EXCEEDED). An older server answers
+  // UNIMPLEMENTED. No deadline; the agent caps the rate.
+  rpc UploadArtifact(stream ArtifactChunk) returns (ArtifactAck);
 }

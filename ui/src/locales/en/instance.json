@@ -15,7 +15,8 @@
     "env": "Environment",
     "commands": "Commands",
     "dumps": "Thread dumps",
-    "profiling": "Profiling"
+    "profiling": "Profiling",
+    "crashes": "Crashes"
   },
   "header": {
     "app": "Application",
@@ -238,6 +239,46 @@
       "active": "Active",
       "cpu": "CPU",
       "heap": "Heap"
+    }
+  },
+  "gcEvents": {
+    "title": "GC events",
+    "caption": "Garbage collections of the selected range, newest first",
+    "longOnly": "Long pauses only ({{ms}} ms or more)",
+    "summary": "{{events}} events · longest pause {{maxPause}} · total pause {{pause}} · {{reclaimed}} reclaimed · {{longPauses}} pauses of 1 s or more",
+    "pause": "pause",
+    "cycle": "cycle",
+    "longPause": "Long pause",
+    "empty": "No GC events in this range.",
+    "emptyHint": "The agent reports one event per garbage collection (at most 120 a minute). Widen the range, or check that metrics.gc-events.enabled is on.",
+    "column": {
+      "ts": "Start",
+      "collector": "Collector",
+      "cause": "Cause",
+      "duration": "Duration",
+      "reclaimed": "Reclaimed",
+      "heapAfter": "Heap after"
+    }
+  },
+  "crashes": {
+    "title": "JVM crashes",
+    "caption": "JVM crash logs of earlier processes of this instance, newest first",
+    "intro": "When a JVM of this instance ended with a fatal error, its next start reports the crash log (hs_err_pid*.log) about a minute later. Reports are kept for 90 days.",
+    "empty": "No JVM crash reported.",
+    "emptyHint": "Crash logs written in the last 7 days in the -XX:ErrorFile directory, the working directory or the temporary directory are reported once by the next agent start.",
+    "detailTitle": "Crash log",
+    "modified": "File modified",
+    "received": "Received",
+    "truncated": "The crash log was longer than 256 KiB and was cut.",
+    "operatorOnly": "The crash log needs the operator or administrator role.",
+    "bodyLabel": "Crash log sections",
+    "never": "Registers, memory contents, environment variables and libraries are never collected; secrets in VM arguments are masked by the agent.",
+    "column": {
+      "ts": "Crash time",
+      "summary": "Error",
+      "pid": "PID",
+      "file": "File",
+      "size": "Size"
     }
   }
 }

@@ -81,6 +81,8 @@
         "alert": "알림",
         "state": "상태 변화",
         "apdex": "Apdex 변화",
+        "crash": "JVM 비정상 종료",
+        "gc": "긴 GC 또는 major GC",
         "custom": "이벤트"
       }
     },

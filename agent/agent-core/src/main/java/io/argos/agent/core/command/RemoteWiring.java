@@ -72,6 +72,19 @@ public final class RemoteWiring {
       ExporterContext context,
       LongSupplier clockOffsetMillis,
       Supplier<Map<String, Object>> extras) {
+    return create(context, clockOffsetMillis, extras, null);
+  }
+
+  /**
+   * {@link #create(ExporterContext, LongSupplier, Supplier)} with the transport's {@code
+   * UploadArtifact} calls for {@code HEAP_DUMP} (ADR-0010 C-282 (3)); null: heap dumps are refused
+   * as unsupported.
+   */
+  public static RemoteWiring create(
+      ExporterContext context,
+      LongSupplier clockOffsetMillis,
+      Supplier<Map<String, Object>> extras,
+      ArtifactUploader artifacts) {
     LoadedConfig loaded = context.loaded();
     if (loaded == null) {
       loaded =
@@ -196,6 +209,7 @@ public final class RemoteWiring {
             .clockOffsetMillis(clockOffsetMillis)
             .extras(allExtras)
             .instrumentation(context.instrumentation())
+            .artifacts(artifacts)
             .build();
     Map<CommandType, CommandHandler> handlers =
         new EnumMap<CommandType, CommandHandler>(CommandType.class);

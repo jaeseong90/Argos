@@ -22,6 +22,7 @@ import {
   isCommandType,
   isTerminal,
   OPERATOR_COMMANDS,
+  PANEL_COMMANDS,
   requesterName,
   useCommandCooldowns,
   useCommandResult,
@@ -45,6 +46,7 @@ import { ThreadStackView } from '../dumps/ThreadStackModal';
 
 import { CommandFeedback, commandStatusText } from './CommandFeedback';
 import { GcRunView, HeapHistogramView, LoadedClassesView } from './DiagnosticViews';
+import { HeapDumpPanel } from './HeapDumpPanel';
 import { auditHref, dumpTabHref } from './links';
 import { EnvDumpView, SelfDiagnosisView } from './ResultViews';
 import { RunCommandButton } from './RunCommandButton';
@@ -79,7 +81,10 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
     refetchMs: runner.inFlight ? HISTORY_REFRESH_MS : false,
   });
   const allowedTypes = useMemo(
-    () => [...OPERATOR_COMMANDS, ...ADMIN_COMMANDS].filter((type) => access.canRun(type)),
+    () =>
+      [...OPERATOR_COMMANDS, ...ADMIN_COMMANDS].filter(
+        (type) => access.canRun(type) && !PANEL_COMMANDS.includes(type),
+      ),
     [access],
   );
   const cooldowns = useCommandCooldowns(
@@ -276,6 +281,10 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
           </div>
         )}
       </section>
+
+      {access.canRun('heap_dump') ? (
+        <HeapDumpPanel instance={instance} availableAt={availableAt('heap_dump')} />
+      ) : null}
 
       <section className="cmd-panel" aria-labelledby={historyId} data-testid="command-history">
         <div className="cmd-panel__head">

@@ -15,7 +15,8 @@ import java.util.Objects;
  *
  * <ol>
  *   <li>{@link Decision#IMMUTABLE}: {@code server.*}, {@code remote-config.*}, {@code log.dir},
- *       {@code app.*} and {@code agent.disabled} whatever the allow list says and whether the key
+ *       {@code app.*}, {@code agent.disabled} and {@code diagnostics.heap-dump.*} (ADR-0010 C-282
+ *       (3), SEC-94: a heap dump cannot be masked) whatever the allow list says and whether the key
  *       exists or not (16 §5.5 step 1, 10 §12.2 step 2).
  *   <li>{@link Decision#UNKNOWN_KEY}: not in {@link ConfigKeys} (a blank or null key included).
  *   <li>{@link Decision#IMMUTABLE}: a known key whose "원격" column is "-" ({@link
@@ -113,12 +114,14 @@ public final class RemoteConfigGate {
   /**
    * 16 §5.5 step 1 and 10 §12.2 step 2: never changed remotely whatever the allow list says, known
    * key or not ({@code server.*}, {@code remote-config.*}, {@code app.*}, {@code log.dir}, {@code
-   * agent.disabled}).
+   * agent.disabled}, and the heap dump keys {@code diagnostics.heap-dump.*} of ADR-0010 C-282 (3):
+   * a collector can never turn heap dumps on, SEC-94).
    */
   static boolean isImmutable(String key) {
     return key.startsWith("server.")
         || key.startsWith("remote-config.")
         || key.startsWith("app.")
+        || key.startsWith(ConfigKeys.HEAP_DUMP_PREFIX)
         || key.equals(ConfigKeys.LOG_DIR)
         || key.equals(ConfigKeys.AGENT_DISABLED);
   }

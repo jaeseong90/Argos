@@ -25,6 +25,10 @@ import io.argos.proto.v1.AgentEventType;
 import io.argos.proto.v1.AgentHello;
 import io.argos.proto.v1.AgentMessage;
 import io.argos.proto.v1.AgentServiceGrpc;
+import io.argos.proto.v1.ArtifactAck;
+import io.argos.proto.v1.ArtifactChunk;
+import io.argos.proto.v1.ArtifactHeader;
+import io.argos.proto.v1.ArtifactTrailer;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.CloseReason;
 import io.argos.proto.v1.Command;
@@ -341,6 +345,100 @@ public final class V1Protocol implements CollectorProtocol {
     @Override
     public void sendLogs(LogBatch request, StreamObserver<Ack> response) {
       unary(BatchKind.LOGS, request.getHeader(), request, request.getRecordsCount(), response);
+    }
+
+    /**
+     * {@code UploadArtifact} (ADR-0010 C-282 (3)): the header must name an accepted session's call
+     * ({@code FAILED_PRECONDITION} otherwise); data goes to a file; the trailer ends the call with
+     * an {@code ArtifactAck}. Nothing is checked beyond that (the server's checks are its own).
+     */
+    @Override
+    public StreamObserver<ArtifactChunk> uploadArtifact(StreamObserver<ArtifactAck> response) {
+      CallMetadata metadata = METADATA.get();
+      return new StreamObserver<>() {
+        private FakeCollector.ArtifactUpload upload;
+        private boolean closed;
+
+        @Override
+        public void onNext(ArtifactChunk chunk) {
+          if (closed) {
+            return;
+          }
+          switch (chunk.getPartCase()) {
+            case HEADER -> {
+              ArtifactHeader header = chunk.getHeader();
+              upload =
+                  collector.onArtifactStart(
+                      metadata,
+                      header.getCommandId(),
+                      header.getKind().name(),
+                      header.getContentEncoding(),
+                      header.getSourceBytes(),
+                      header.getFileName());
+              if (upload == null) {
+                fail(io.grpc.Status.FAILED_PRECONDITION.withDescription("SESSION_REQUIRED"));
+              }
+            }
+            case DATA -> {
+              if (upload == null) {
+                fail(io.grpc.Status.INVALID_ARGUMENT.withDescription("data before the header"));
+                return;
+              }
+              upload.data(chunk.getData().getData(), chunk.getData().getSourceOffset());
+            }
+            case TRAILER -> {
+              if (upload == null) {
+                fail(io.grpc.Status.INVALID_ARGUMENT.withDescription("trailer before the header"));
+                return;
+              }
+              ArtifactTrailer t = chunk.getTrailer();
+              StringBuilder hex = new StringBuilder();
+              for (byte b : t.getSha256().toByteArray()) {
+                hex.append(String.format("%02x", b & 0xff));
+              }
+              upload.end(
+                  t.getEnd().name(),
+                  t.getEncodedBytes(),
+                  hex.toString(),
+                  t.getLocalPath(),
+                  t.getDetail());
+              closed = true;
+              response.onNext(
+                  ArtifactAck.newBuilder()
+                      .setStoredBytes(
+                          t.getEnd() == io.argos.proto.v1.ArtifactEnd.ARTIFACT_END_COMPLETE
+                              ? t.getEncodedBytes()
+                              : 0L)
+                      .build());
+              response.onCompleted();
+            }
+            default -> fail(io.grpc.Status.INVALID_ARGUMENT.withDescription("empty message"));
+          }
+        }
+
+        private void fail(io.grpc.Status status) {
+          if (upload != null) {
+            upload.end("NONE", 0L, "", "", status.getDescription());
+          }
+          closed = true;
+          response.onError(status.asRuntimeException());
+        }
+
+        @Override
+        public void onError(Throwable t) {
+          if (upload != null) {
+            upload.end("NONE", 0L, "", "", "cancelled");
+          }
+          closed = true;
+        }
+
+        @Override
+        public void onCompleted() {
+          if (!closed) {
+            fail(io.grpc.Status.INVALID_ARGUMENT.withDescription("no trailer"));
+          }
+        }
+      };
     }
 
     private void unary(

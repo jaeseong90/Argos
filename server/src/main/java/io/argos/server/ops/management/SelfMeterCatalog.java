@@ -370,7 +370,20 @@ public final class SelfMeterCatalog {
               "argos.logs.queue.bytes",
               Meter.Type.GAUGE,
               Appears.AT_START,
-              "C-280"));
+              "C-280"),
+          // Heap dumps (12 §6.4, ADR-0010 C-282 (3)).
+          meter(
+              "argos_heap_dumps_total",
+              "argos.heap.dumps",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "C-282"),
+          meter(
+              "argos_artifacts_stored_bytes",
+              "argos.artifacts.stored.bytes",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-282"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

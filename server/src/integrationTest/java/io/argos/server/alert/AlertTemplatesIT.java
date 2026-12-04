@@ -150,17 +150,26 @@ class AlertTemplatesIT {
             appId)) {
       keys.add((String) r.get(0));
     }
+    // The 14 recommended templates; the JVM crash template (C-282 (2)) is applied only when chosen.
     assertThat(keys).hasSize(14);
     assertThat(keys)
         .containsExactlyInAnyOrderElementsOf(
-            DefaultTemplates.standard().all().stream().map(Template::key).toList());
+            DefaultTemplates.standard().all().stream()
+                .filter(t -> !t.appliesWhen().equals("manual"))
+                .map(Template::key)
+                .toList());
 
     TemplateService.ApplyResult again =
         stack.server.bean(AlertRuleService.class).applyTemplates(appId, "prod", null, null);
     assertThat(again.created()).isEmpty();
     assertThat(again.skipped())
         .filteredOn(s -> !s.reason().equals("server_scope"))
-        .allMatch(s -> s.reason().equals("exists"));
+        .allMatch(s -> s.reason().equals("exists") || s.reason().equals("manual_only"));
+    // ADR-0010 C-282 (2): the JVM crash template is never part of the recommended rules.
+    assertThat(again.skipped())
+        .filteredOn(s -> s.key().equals("jvm_crash"))
+        .extracting(TemplateService.Skipped::reason)
+        .containsExactly("manual_only");
     assertThat(again.skipped()).extracting(TemplateService.Skipped::key).contains("error_rate");
   }
 

@@ -58,7 +58,8 @@ public final class TemplateService {
    * One skipped template.
    *
    * @param key the template key
-   * @param reason {@code exists}, {@code server_scope}, {@code no_batch_transactions} or {@code
+   * @param reason {@code exists}, {@code server_scope}, {@code no_batch_transactions}, {@code
+   *     manual_only} (a template applied only when chosen, ADR-0010 C-282 (2)) or {@code
    *     unknown_template}
    */
   public record Skipped(String key, String reason) {}
@@ -102,6 +103,11 @@ public final class TemplateService {
       boolean appPart = t.parts().stream().anyMatch(p -> p.scope() == Scope.APP);
       if (!appPart) {
         skipped.add(new Skipped(t.key(), "server_scope"));
+        continue;
+      }
+      if (t.appliesWhen().equals("manual") && keys == null) {
+        // ADR-0010 C-282 (2): never a recommended rule; created only when chosen.
+        skipped.add(new Skipped(t.key(), "manual_only"));
         continue;
       }
       if (t.appliesWhen().equals("batch") && keys == null && !hasBatch) {

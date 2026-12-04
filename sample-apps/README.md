@@ -30,7 +30,8 @@ against the allow list (`ArgosProject.PUBLISHED_SAMPLE_APPS`, T-BLD-007):
 | `shop-boot4` | Spring Boot 4.1, Framework 7, jakarta 6.1, Tomcat 11, Hibernate 7 | Java 17 (built and smoked on 21) | 17, 21, 25 | Spring Boot jar | shop |
 | `shop-heavy` | `shop-boot3` + Spring Cloud, Hibernate and Jackson modules, QueryDSL, springdoc, POI, AWS SDK (≥ 200 jars, ≥ 30,000 classes) | Java 17 | 17, 21, 25 | Spring Boot jar | shop |
 | `shop-batch` | Spring Boot 3.5, `@Scheduled` ×3, Quartz ×2, Spring Batch (Tasklet + chunk of 5,000), one shared DataSource | Java 17 | 17, 21, 25 | Spring Boot jar | batch |
-| `shop-messaging` | Spring Boot 3.5, Spring Data Redis (Lettuce) and Jedis, Spring Kafka (`@KafkaListener` record and batch), Spring JMS on an embedded Artemis (`@JmsListener`, a plain `MessageListener`), Micrometer application meters (ADR-0010 C-279 A); Redis and Kafka from the environment | Java 17 | 17, 21 | Spring Boot jar | none |
+| `shop-messaging` | Spring Boot 3.5, Spring Data Redis (Lettuce) and Jedis, Spring Kafka (`@KafkaListener` record and batch), Spring JMS on an embedded Artemis (`@JmsListener`, a plain `MessageListener`), Micrometer application meters (ADR-0010 C-279 A), Spring Data MongoDB (sync driver) and Spring AMQP (`RabbitTemplate`, `@RabbitListener` record and batch, a plain `MessageListener`, C-281); Redis, Kafka, MongoDB and RabbitMQ from the environment | Java 17 | 17, 21 | Spring Boot jar | none |
+| `shop-grpc` | Spring Boot 4.1, grpc-java 1.85 server and client on Netty 4.2 without code generation (service `demo.Greeter`: unary, server streaming, slow, failing), the client target from the environment so that two instances call each other (ADR-0010 C-281 (3)) | Java 17 | 21 | Spring Boot jar | none |
 | `shop-war-javax` | `shop-boot2` code as a WAR on a standalone Tomcat 9 | Java 8 | 8, 11, 17, 21 | WAR | shop |
 | `shop-war-jakarta` | `shop-boot3` code as a WAR on a standalone Tomcat 10.1 or 11, deployed twice (`/shop-a`, `/shop-b`) | Java 17 | 17, 21, 25 | WAR | shop |
 | `load` | Demo load generator (fixed arrival rate, own code, allow-listed licenses only; image `argos-demo-load`) and the k6 benchmark scenario `bench.js` with its runner `run-bench.sh` | Java 17 | 17+ | `java -jar`, Jib image | – |
@@ -40,7 +41,7 @@ The WAR apps use the names of docs/18 §4.1 (`shop-war-*`; docs/04 says `war-*`)
 
 Each app has its own README with the stack details, its smoke variants and what was measured:
 [shop-boot2](shop-boot2/README.md), [shop-boot4](shop-boot4/README.md),
-[shop-heavy](shop-heavy/README.md), [shop-batch](shop-batch/README.md), [shop-messaging](shop-messaging/README.md),
+[shop-heavy](shop-heavy/README.md), [shop-batch](shop-batch/README.md), [shop-messaging](shop-messaging/README.md), [shop-grpc](shop-grpc/README.md),
 [shop-war-javax](shop-war-javax/README.md), [shop-war-jakarta](shop-war-jakarta/README.md),
 [load](load/README.md), [demo-app](demo-app/README.md); the seed traffic script is described in [test/seed](../test/seed/README.md).
 `shop-boot3` is the reference app and is described in this file.

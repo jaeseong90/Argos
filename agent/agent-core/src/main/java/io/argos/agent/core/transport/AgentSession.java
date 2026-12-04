@@ -5,6 +5,7 @@ import io.argos.proto.ProtocolLimits;
 import io.argos.proto.v1.AgentEvent;
 import io.argos.proto.v1.AgentEventType;
 import io.argos.proto.v1.AgentHello;
+import io.argos.proto.v1.CrashReport;
 import io.argos.proto.v1.InstanceUpdate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -197,6 +198,15 @@ public final class AgentSession {
             .setDetail(detail == null ? "" : Utf8.cut(detail, MAX_EVENT_DETAIL_BYTES))
             .setAtMs(System.currentTimeMillis())
             .build());
+  }
+
+  /**
+   * One {@code CrashReport} (ADR-0010 C-282 (2)): handed to the session's event loop when a session
+   * is established (true), otherwise neither sent nor kept (false; the caller keeps it). Any
+   * thread, no blocking or network.
+   */
+  public boolean crashReport(CrashReport report) {
+    return report != null && session.crashReport(report);
   }
 
   /**

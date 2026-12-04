@@ -34,11 +34,16 @@ class GeneratedCodeTest {
 
   @Test
   @Tag("req:DSN-11-01")
-  @DisplayName("AgentService: one bidirectional Session stream and five unary batch RPCs (11 §3)")
+  @DisplayName(
+      "AgentService: one bidirectional Session stream, six unary batch RPCs (11 §3, SendLogs of"
+          + " C-280) and the client-streaming UploadArtifact (C-282 (3))")
   void serviceMethods() {
     ServiceDescriptor service = AgentServiceGrpc.getServiceDescriptor();
     assertThat(service.getName()).isEqualTo("argos.v1.AgentService");
-    assertThat(service.getMethods()).hasSize(6);
+    assertThat(service.getMethods()).hasSize(8);
+    assertThat(AgentServiceGrpc.getSendLogsMethod().getType()).isEqualTo(MethodType.UNARY);
+    assertThat(AgentServiceGrpc.getUploadArtifactMethod().getType())
+        .isEqualTo(MethodType.CLIENT_STREAMING);
     assertThat(AgentServiceGrpc.getSessionMethod().getType()).isEqualTo(MethodType.BIDI_STREAMING);
     assertThat(AgentServiceGrpc.getSessionMethod().getFullMethodName())
         .isEqualTo("argos.v1.AgentService/Session");

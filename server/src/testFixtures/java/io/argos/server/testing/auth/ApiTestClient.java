@@ -292,6 +292,61 @@ public final class ApiTestClient {
     return last;
   }
 
+  /** A binary response ({@link #getBinary}): status, headers and the body bytes. */
+  public static final class BinaryResponse {
+    private final int status;
+    private final java.net.http.HttpHeaders headers;
+    private final byte[] body;
+
+    BinaryResponse(int status, java.net.http.HttpHeaders headers, byte[] body) {
+      this.status = status;
+      this.headers = headers;
+      this.body = body;
+    }
+
+    /** HTTP status. */
+    public int status() {
+      return status;
+    }
+
+    /** The body as received (a copy). */
+    public byte[] body() {
+      return body.clone();
+    }
+
+    /** The first value of a header. */
+    public java.util.Optional<String> header(String name) {
+      return headers.firstValue(name);
+    }
+  }
+
+  /**
+   * {@code GET path} with the cookies of this client, the body kept as bytes (downloads such as a
+   * heap dump, ADR-0010 C-282 (3)).
+   */
+  public BinaryResponse getBinary(String path) {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(base.resolve(path)).timeout(timeout).header("User-Agent", userAgent);
+    String cookies = jar.header(path, crossSite);
+    if (cookies != null) {
+      request.header("Cookie", cookies);
+    }
+    if (secFetchSite != null) {
+      request.header("Sec-Fetch-Site", secFetchSite);
+    }
+    extraHeaders.forEach(request::setHeader);
+    try {
+      HttpResponse<byte[]> response =
+          http.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+      return new BinaryResponse(response.statusCode(), response.headers(), response.body());
+    } catch (IOException e) {
+      throw new UncheckedIOException("GET " + path + " failed", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("GET " + path + " interrupted", e);
+    }
+  }
+
   /** {@code GET /api/v1/auth/csrf}: stores the {@value #CSRF_COOKIE} cookie. */
   public ApiResponse fetchCsrf() {
     return get(CSRF_PATH);

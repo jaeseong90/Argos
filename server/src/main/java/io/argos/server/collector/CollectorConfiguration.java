@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.collector;
 
+import io.argos.server.artifacts.HeapDumpConfiguration;
+import io.argos.server.collector.api.ArtifactReceiver;
 import io.argos.server.collector.api.DedupWindow;
 import io.argos.server.collector.api.TokenLookup;
 import io.argos.server.collector.auth.IpAuthFailureLimiter;
@@ -317,8 +319,18 @@ public class CollectorConfiguration {
       CollectorState state,
       CollectorMetrics metrics,
       Clock clock,
-      ObjectProvider<CertReloader> certificates) {
+      ObjectProvider<CertReloader> certificates,
+      ObjectProvider<ArtifactReceiver> artifacts,
+      ObjectProvider<HeapDumpConfiguration.ArtifactTimer> artifactTimer) {
     ArgosProperties.Collector c = properties.collector();
+    // ADR-0010 C-282 (3): UploadArtifact when the heap dump store is there.
+    ArtifactReceiver receiver = artifacts.getIfAvailable();
+    HeapDumpConfiguration.ArtifactTimer timer = artifactTimer.getIfAvailable();
+    ArtifactUploadCall uploads =
+        receiver == null || timer == null
+            ? null
+            : new ArtifactUploadCall(
+                receiver, metrics, timer.executor(), ArtifactUploadCall.IDLE_TIMEOUT);
     CertReloader tls = certificates.getIfAvailable(() -> CertReloader.standalone(properties));
     return new CollectorLifecycle(
         c.bind(),
@@ -328,7 +340,7 @@ public class CollectorConfiguration {
         tls::grpcContext,
         c.allowPlaintext(),
         ServerInterceptors.interceptForward(
-            AgentServiceDefinition.of(service, sessions, c.maxMessageBytes()),
+            AgentServiceDefinition.of(service, sessions, c.maxMessageBytes(), uploads),
             limiter,
             new TokenAuthInterceptor(tokens, limiter, clock, metrics),
             new SessionInterceptor(registry, state, metrics),

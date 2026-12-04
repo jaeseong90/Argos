@@ -61,6 +61,12 @@ val instrumentationModules =
     "micrometer",
     // System.out / System.err capture of log collection (ADR-0010 C-280 (11)): java.io.PrintStream.
     "console",
+    // MongoDB sync driver commands and RabbitMQ (Spring AMQP) sends and listeners (ADR-0010 C-281
+    // (1), (2)).
+    "mongodb",
+    "rabbitmq",
+    // gRPC client calls and server calls of grpc-java (ADR-0010 C-281 (3)).
+    "grpc",
   )
 
 instrumentationModules.forEach { include(":agent:agent-instrumentation:$it") }
@@ -99,6 +105,8 @@ val sampleApps =
     // shop-messaging: Redis (Lettuce, Jedis), Kafka, JMS (embedded Artemis), Micrometer meters
     // (ADR-0010 C-279 A)
     "shop-messaging",
+    // shop-grpc: grpc-java server and client without code generation (ADR-0010 C-281 (3))
+    "shop-grpc",
     "load",
     // demo-app: the public argos-demo-app image (WO-41, ADR-0004 C-43; shipped, so checkLicenses)
     "demo-app",

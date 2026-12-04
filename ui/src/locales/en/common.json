@@ -328,6 +328,8 @@
         "alert": "Alert transition",
         "state": "Status change",
         "apdex": "Apdex change",
+        "crash": "JVM crash",
+        "gc": "Long or major GC",
         "custom": "Event"
       },
       "companion": "Dashed line: maximum",

@@ -47,7 +47,12 @@ class SecretFieldTest {
             "notification_channels.config_enc",
             "webhook_signing_keys.key_enc",
             "command_results.body_enc",
-            "apps.user_id_salt_enc");
+            "apps.user_id_salt_enc",
+            "heap_dumps.key_enc",
+            "crash_reports.body_enc");
+    assertThat(SecretField.HEAP_DUMP_KEY.aad(id.toString())).isEqualTo("heap_dumps:key_enc:" + id);
+    // ADR-0010 C-282 (2): a crash report body, row id the report id.
+    assertThat(SecretField.CRASH_REPORT.aad("42")).isEqualTo("crash_reports:body_enc:42");
   }
 
   @Test

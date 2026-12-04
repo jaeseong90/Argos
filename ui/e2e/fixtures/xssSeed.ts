@@ -145,7 +145,7 @@ export interface RouteVisitPlan {
 export const TRANSACTION_TABS = ['timeline', 'tree', 'sql', 'ext', 'error', 'stack', 'headers'];
 
 /** The instance detail tabs (src/features/instances/InstanceTabs.tsx INSTANCE_TABS). */
-export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling'];
+export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling', 'crashes'];
 
 /** What the sweep does on every shell route (e2e/specs/routes.ts SHELL_ROUTES). */
 export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {

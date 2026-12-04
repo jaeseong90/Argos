@@ -4,7 +4,9 @@ package io.argos.agent.testing.arch;
 import com.tngtech.archunit.core.domain.JavaClass;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -20,13 +22,18 @@ import java.util.Optional;
  * @param instrumentationModules Gradle project names of the instrumentation modules
  *     (settings.gradle.kts), e.g. {@code httpclient-jdk11}; the allow-list uses these names
  * @param allowlist readOnly=false / AssignReturned allow-list (10 §5.3 A-5)
+ * @param appLibraries instrumentation package key ({@link #moduleOf}) -> relocated packages whose
+ *     original (application) classes the module's advice and helpers may use, because agent-dist
+ *     restores those references after relocation (AgentShading.APP_LIBRARY_REFERENCES, ADR-0010
+ *     C-281 (3): {@code grpc -> io.grpc})
  */
 public record AgentLayout(
     String root,
     List<String> entryPoints,
     List<String> relocatedPackages,
     List<String> instrumentationModules,
-    AdviceAllowlist allowlist) {
+    AdviceAllowlist allowlist,
+    Map<String, List<String>> appLibraries) {
 
   /** Agent root package in production. */
   public static final String PRODUCTION_ROOT = "io.argos.agent";
@@ -42,6 +49,17 @@ public record AgentLayout(
     relocatedPackages = List.copyOf(relocatedPackages);
     instrumentationModules = List.copyOf(instrumentationModules);
     Objects.requireNonNull(allowlist, "allowlist");
+    appLibraries = Map.copyOf(appLibraries);
+  }
+
+  /** A layout whose modules use no relocated application library. */
+  public AgentLayout(
+      String root,
+      List<String> entryPoints,
+      List<String> relocatedPackages,
+      List<String> instrumentationModules,
+      AdviceAllowlist allowlist) {
+    this(root, entryPoints, relocatedPackages, instrumentationModules, allowlist, Map.of());
   }
 
   /**
@@ -56,7 +74,36 @@ public record AgentLayout(
         List.of(PRODUCTION_ROOT + ".AgentPremain"),
         listProperty("argos.archunit.relocatedPackages"),
         listProperty("argos.archunit.instrumentationModules"),
-        AdviceAllowlist.read(allowlist));
+        AdviceAllowlist.read(allowlist),
+        mapProperty("argos.archunit.appLibraries"));
+  }
+
+  /** {@code key=a,b;key2=c} (an empty value is an empty map). */
+  private static Map<String, List<String>> mapProperty(String name) {
+    String value = System.getProperty(name, "");
+    Map<String, List<String>> map = new LinkedHashMap<>();
+    for (String item : value.split(";", -1)) {
+      int eq = item.indexOf('=');
+      if (eq <= 0) {
+        continue;
+      }
+      map.put(
+          item.substring(0, eq).trim(),
+          Arrays.stream(item.substring(eq + 1).split(",", -1))
+              .map(String::trim)
+              .filter(s -> !s.isEmpty())
+              .toList());
+    }
+    return map;
+  }
+
+  /**
+   * True when {@code target} is a class of a relocated package that the module of {@code origin}
+   * uses as the application's library ({@link #appLibraries}).
+   */
+  public boolean isAppLibraryOf(String origin, String target) {
+    List<String> libraries = moduleOf(origin).map(appLibraries::get).orElse(null);
+    return libraries != null && libraries.stream().anyMatch(p -> inPackage(target, p));
   }
 
   static String requiredProperty(String name) {

@@ -1181,7 +1181,7 @@ export interface paths {
     };
     /**
      * Events of an application
-     * @description Deploy markers and the automatic events (start, stop, config, state, apdex) of [from, to), newest first, at most 1,000 (meta.truncated when there are more). type filters by deploy, start, stop, config, state, apdex or custom. The automatic state events are written by the instance state machine (WO-22).
+     * @description Deploy markers and the automatic events (start, stop, config, state, apdex, crash) of [from, to), newest first, at most 1,000 (meta.truncated when there are more). type filters by deploy, start, stop, config, state, apdex, crash or custom. The automatic state events are written by the instance state machine (WO-22); crash events by the JVM crash reports (at the crash time, C-282 (2)).
      */
     get: operations['events_list'];
     put?: never;
@@ -1840,6 +1840,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/heap-dumps/{commandId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A heap dump
+     * @description One heap dump by its command id (UUIDv4). Administrators only, 404 outside their application scope.
+     */
+    get: operations['heap_dumps_get'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a heap dump
+     * @description Deletes the stored file and its data key of an available, too_large or failed heap dump; the record stays as deleted. 409 invalid_state while it is requested, dumping or uploading, or when already deleted or expired. Recorded as HEAP_DUMP_DELETED.
+     */
+    delete: operations['heap_dumps_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/heap-dumps/{commandId}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download a heap dump
+     * @description The available heap dump, decrypted while it streams, as a gzip-compressed HPROF file (application/gzip, Content-Disposition attachment *.hprof.gz, Cache-Control no-store). Open it in Eclipse MAT or VisualVM; it holds every value the application had in memory (passwords, tokens, personal data). Recorded as HEAP_DUMP_DOWNLOADED. 409 invalid_state unless available, 409 secret_unavailable without the master key of its data key.
+     */
+    get: operations['heap_dumps_download'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/instances/{instanceId}': {
     parameters: {
       query?: never;
@@ -1899,7 +1943,7 @@ export interface paths {
     put?: never;
     /**
      * Request a command of an instance
-     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run: admin, 403 otherwise) and sends it on the instance's agent session. thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); the others take no args. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
+     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run, heap_dump: admin, 403 otherwise) and sends it on the instance's agent session. heap_dump cools down 30 minutes per instance, is refused by an agent without diagnostics.heap-dump.enabled (failed, error disabled) and is followed through GET /instances/{instanceId}/heap-dumps (409 invalid_state with details.artifacts storage_full when the heap dump storage is full). thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); the others take no args. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
      */
     post: operations['commands_create'];
     delete?: never;
@@ -1928,6 +1972,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/instances/{instanceId}/crashes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * JVM crash reports of an instance
+     * @description The JVM fatal error logs (hs_err_pid*.log) of earlier processes that the instance's agent found and reported, newest crash first, at most 100 (kept 90 days): crash time, file name, size and modification time, pid and the first error line. The body needs the operator role (crashes/{crashId}).
+     */
+    get: operations['crashes_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/instances/{instanceId}/crashes/{crashId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One JVM crash report with its body
+     * @description The report and its stored sections as text: summary header, crashing thread with its native and Java frames, VM arguments and java_command (secrets masked by the agent), heap summary and system summary. Registers, memory, environment variables and libraries are never collected. Decrypted on read (409 secret_unavailable when the key that encrypted it is not loaded); audited SENSITIVE_VIEW type crash_report.
+     */
+    get: operations['crash_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/instances/{instanceId}/effective-config': {
     parameters: {
       query?: never;
@@ -1940,6 +2024,46 @@ export interface paths {
      * @description Every agent key a collector may change, with remote_allowed (the instance's remote-config.allow names it), the app's server-held value (server_value, secret-like values ****) and the instance's state of it (server_status applied, pending, rejected, not_allowed). value and source = server only for a server-held value the instance runs: the agent never sends its default, file or environment values, so they are unknown here (null).
      */
     get: operations['instances_effective_config'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/instances/{instanceId}/gc-events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * GC events of an instance
+     * @description The garbage collections that started in [from, to) (at most 7 days), newest first: start, duration, collector with its gc and gc_type labels (D-25), pause, major, cause, heap used before and after, bytes reclaimed and at most 4 heap pools. min_ms keeps the events of at least that duration (default 0); limit default 500, at most 2,000 (meta.truncated when the range has more). summary holds the totals of the whole range. The agent sends at most 120 events an instance and minute, the longest and the major ones first (argos_agent_gc_events_dropped_total counts the rest).
+     */
+    get: operations['gc_events_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/instances/{instanceId}/heap-dumps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Heap dumps of an instance
+     * @description The newest heap dumps of the instance (limit default 20, at most 100) with their state (requested, dumping, uploading with progress, available, too_large, failed with error_code, deleted, expired) and the storage figures (used_bytes, max_total_bytes, retention_days). Administrators only, within their application scope (404 otherwise).
+     */
+    get: operations['heap_dumps_list'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3049,7 +3173,8 @@ export interface components {
         | 'agent_token_expiry_days'
         | 'instance_state'
         | 'error_group_new'
-        | 'log_errors';
+        | 'log_errors'
+        | 'jvm_crashes';
       name: Untrusted;
       /**
        * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN
@@ -3141,7 +3266,7 @@ export interface components {
     };
     AlertTemplate: {
       /** @enum {string} */
-      applies_when: 'always' | 'batch' | 'server';
+      applies_when: 'always' | 'batch' | 'server' | 'manual';
       /** @description The rules the template creates (two for a template of two metrics) */
       defaults: components['schemas']['AlertTemplatePart'][];
       key: string;
@@ -3172,7 +3297,8 @@ export interface components {
     AlertTemplateSkipped: {
       key: string;
       /** @enum {string} */
-      reason: 'exists' | 'server_scope' | 'no_batch_transactions' | 'unknown_template';
+      reason:
+        'exists' | 'server_scope' | 'no_batch_transactions' | 'manual_only' | 'unknown_template';
     };
     AlertTemplatesApplied: {
       created: string[];
@@ -3607,6 +3733,31 @@ export interface components {
       all: boolean;
       instance_ids: number[];
     };
+    CrashReport: {
+      /** Format: int32 */
+      body_size: number;
+      /** Format: int64 */
+      crash_id: number;
+      /** Format: date-time */
+      file_modified_at: string;
+      file_name: Untrusted;
+      /** Format: int64 */
+      file_size: number;
+      /** Format: int32 */
+      instance_id: number;
+      /** Format: int64 */
+      pid: number;
+      /** Format: date-time */
+      received_at: string;
+      summary: Untrusted;
+      truncated: boolean;
+      /** Format: date-time */
+      ts: string;
+    };
+    CrashReportDetail: {
+      body: Untrusted;
+      report: components['schemas']['CrashReport'];
+    };
     CreateChannelRequest: {
       /** @description Allow a plain http URL; needs argos.alert.webhook.allow-http=true on the server */
       allow_http?: boolean;
@@ -3977,6 +4128,10 @@ export interface components {
       data: components['schemas']['ConfigChange'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeCrashReportDetail: {
+      data: components['schemas']['CrashReportDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeCreateUserResponse: {
       data: components['schemas']['CreateUserResponse'];
       meta: components['schemas']['QueryMeta'];
@@ -4003,6 +4158,14 @@ export interface components {
     };
     EnvelopeEventCreated: {
       data: components['schemas']['EventCreated'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHeapDump: {
+      data: components['schemas']['HeapDump'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHeapDumpList: {
+      data: components['schemas']['HeapDumpList'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeIssuedTokenResponse: {
@@ -4051,6 +4214,10 @@ export interface components {
     };
     EnvelopeListCommandView: {
       data: components['schemas']['CommandView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListCrashReport: {
+      data: components['schemas']['CrashReport'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListCustomDashboardSummary: {
@@ -4298,9 +4465,97 @@ export interface components {
       /** Format: int32 */
       warn: number;
     };
+    GcEvent: {
+      action: Untrusted;
+      cause: Untrusted;
+      collector: Untrusted;
+      /** Format: int64 */
+      duration_ms: number;
+      gc: Untrusted;
+      /** Format: int64 */
+      gc_id: number;
+      gc_type: Untrusted;
+      /** Format: int64 */
+      heap_after_bytes: number;
+      /** Format: int64 */
+      heap_before_bytes: number;
+      major: boolean;
+      pause: boolean;
+      pools: components['schemas']['GcPoolUsage'][];
+      /** Format: int64 */
+      reclaimed_bytes: number;
+      /** Format: date-time */
+      ts: string;
+    };
+    GcEventSummary: {
+      /** Format: int64 */
+      events: number;
+      /** Format: int64 */
+      long_pauses: number;
+      /** Format: int64 */
+      max_pause_ms: number;
+      /** Format: int64 */
+      pause_ms: number;
+      /** Format: int64 */
+      reclaimed_bytes: number;
+    };
+    GcEvents: {
+      events: components['schemas']['GcEvent'][];
+      summary: components['schemas']['GcEventSummary'];
+    };
+    GcPoolUsage: {
+      /** Format: int64 */
+      after_bytes: number;
+      /** Format: int64 */
+      before_bytes: number;
+      name: Untrusted;
+    };
     HealthSeries: {
       ts: string[];
       value: (number | null)[];
+    };
+    HeapDump: {
+      agent_path: Untrusted | null;
+      /** Format: int32 */
+      app_id: number;
+      /** Format: uuid */
+      command_id: string;
+      /** Format: date-time */
+      completed_at: string | null;
+      /** Format: date-time */
+      deleted_at: string | null;
+      error_code: string | null;
+      /** Format: date-time */
+      expires_at: string | null;
+      /** Format: int32 */
+      instance_id: number;
+      instance_name: Untrusted | null;
+      /** Format: double */
+      progress: number | null;
+      /** Format: int64 */
+      received_source_bytes: number | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string | null;
+      requested_by_name: Untrusted | null;
+      sha256: string | null;
+      /** Format: int64 */
+      source_bytes: number | null;
+      status: string;
+      /** Format: int64 */
+      stored_bytes: number | null;
+      /** Format: date-time */
+      upload_started_at: string | null;
+    };
+    HeapDumpList: {
+      items: components['schemas']['HeapDump'][];
+      /** Format: int64 */
+      max_total_bytes: number;
+      /** Format: int32 */
+      retention_days: number;
+      /** Format: int64 */
+      used_bytes: number;
     };
     Instance: {
       agent_version: Untrusted | null;
@@ -5159,6 +5414,10 @@ export interface components {
     };
     ResponseEnvelopeExternalDetail: {
       data: components['schemas']['ExternalDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeGcEvents: {
+      data: components['schemas']['GcEvents'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeInstance: {
@@ -7967,7 +8226,7 @@ export interface operations {
       query: {
         from: string;
         to: string;
-        /** @description deploy, start, stop, config, state, apdex or custom */
+        /** @description deploy, start, stop, config, state, apdex, crash or custom */
         type?: string[];
       };
       header?: never;
@@ -8937,6 +9196,72 @@ export interface operations {
       };
     };
   };
+  heap_dumps_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHeapDump'];
+        };
+      };
+    };
+  };
+  heap_dumps_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHeapDump'];
+        };
+      };
+    };
+  };
+  heap_dumps_download: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The .hprof.gz file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/gzip': string;
+        };
+      };
+    };
+  };
   instances_get: {
     parameters: {
       query?: never;
@@ -9072,6 +9397,51 @@ export interface operations {
       };
     };
   };
+  crashes_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListCrashReport'];
+        };
+      };
+    };
+  };
+  crash_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        instanceId: number;
+        crashId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCrashReportDetail'];
+        };
+      };
+    };
+  };
   instances_effective_config: {
     parameters: {
       query?: never;
@@ -9090,6 +9460,60 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeListEffectiveConfigEntry'];
+        };
+      };
+    };
+  };
+  gc_events_list: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        /** @description Shortest duration in ms, 0 to 3,600,000 (default 0) */
+        min_ms?: number;
+        /** @description Rows, 1 to 2,000 (default 500) */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeGcEvents'];
+        };
+      };
+    };
+  };
+  heap_dumps_list: {
+    parameters: {
+      query?: {
+        /** @description Rows, at most 100 (default 20) */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHeapDumpList'];
         };
       };
     };

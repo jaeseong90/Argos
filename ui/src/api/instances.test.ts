@@ -121,7 +121,7 @@ describe('listInstanceEvents', () => {
     stub.on('GET /api/v1/apps/1/events', () => envelope([]));
     await listInstanceEvents(1, { from: FROM, to: TO });
     const call = stub.calls('GET /api/v1/apps/1/events')[0];
-    expect(call?.query.getAll('type')).toEqual(['deploy', 'start', 'stop', 'config']);
+    expect(call?.query.getAll('type')).toEqual(['deploy', 'start', 'stop', 'config', 'crash']);
     expect(call?.query.get('from')).toBe(new Date(FROM).toISOString());
   });
 });

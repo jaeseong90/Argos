@@ -160,7 +160,17 @@ export interface ChartBaseline {
 
 /** Event types of docs/14 §4.12 plus alert transitions (docs/15 §6.1). */
 export type MarkerType =
-  'deploy' | 'start' | 'stop' | 'config' | 'alert' | 'state' | 'apdex' | 'custom';
+  | 'deploy'
+  | 'start'
+  | 'stop'
+  | 'config'
+  | 'alert'
+  | 'state'
+  | 'apdex'
+  // A JVM crash report of the instance and a long or major GC (ADR-0010 C-282).
+  | 'crash'
+  | 'gc'
+  | 'custom';
 
 export interface ChartMarker {
   readonly id: string;
@@ -239,8 +249,10 @@ export function markerShape(type: MarkerType): MarkerShape {
       return 'diamond';
     case 'alert':
     case 'apdex':
+    case 'crash':
       return 'asterisk';
     case 'state':
+    case 'gc':
     case 'custom':
       return 'square';
   }

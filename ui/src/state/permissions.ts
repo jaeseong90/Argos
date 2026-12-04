@@ -18,6 +18,8 @@ const ROLE_PERMISSIONS = {
   'commands.loaded-classes': 'operator',
   // Profiling sessions of an instance (ADR-0010 C-279 (6)): operators read them.
   'profiling.view': 'operator',
+  // The body of a JVM crash report (stack, VM arguments; ADR-0010 C-282 (2)).
+  'crashes.view-body': 'operator',
   'events.create': 'operator',
   'alerts.rules.edit': 'operator',
   'alerts.ack': 'operator',
@@ -33,6 +35,8 @@ const ROLE_PERMISSIONS = {
   // Diagnostic commands that load the JVM (C-279 (5)).
   'commands.heap-histogram': 'admin',
   'commands.gc-run': 'admin',
+  // Heap dumps hold every value in memory (ADR-0010 C-282 (3), SEC-94).
+  'commands.heap-dump': 'admin',
   // Starting and stopping a profiling session changes bytecode (C-279 (6)).
   'profiling.manage': 'admin',
   'channels.edit-url': 'admin',

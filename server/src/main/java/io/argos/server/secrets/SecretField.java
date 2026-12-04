@@ -28,7 +28,20 @@ public enum SecretField {
   COMMAND_RESULT("command_results", "body_enc"),
 
   /** {@code apps.user_id_salt_enc}: an application's 32-byte user id salt (16 §6.3). */
-  APP_USER_ID_SALT("apps", "user_id_salt_enc");
+  APP_USER_ID_SALT("apps", "user_id_salt_enc"),
+
+  /**
+   * {@code heap_dumps.key_enc}: the random 256-bit data key of a stored heap dump file (ADR-0010
+   * C-282 (3), SEC-94); row id {@code <command id>}. The file is encrypted with this key and is not
+   * touched by a rekey: only the key is re-encrypted.
+   */
+  HEAP_DUMP_KEY("heap_dumps", "key_enc"),
+
+  /**
+   * {@code crash_reports.body_enc}: a JVM crash log's allowed sections, gzip-compressed (ADR-0010
+   * C-282 (2)); row id the report id.
+   */
+  CRASH_REPORT("crash_reports", "body_enc");
 
   private final String table;
   private final String column;

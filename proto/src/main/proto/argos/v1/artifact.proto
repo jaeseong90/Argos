@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// argos.v1 artifact upload (ADR-0010 C-282 (3)): the messages of the client-streaming RPC
+// AgentService.UploadArtifact. An artifact is a large diagnostic file the agent produced for one
+// server command (today only the HEAP_DUMP heap dump). It travels on its own call, never on the
+// session stream, so that the session and the data batches are not held up by it; the agent caps
+// its rate (diagnostics.heap-dump.max-rate, 8 MiB/s by default) and follows the call's flow
+// control. There is no resume: a failed upload is requested again.
+//
+// One call = one artifact: the first message is the header, then data messages, then one trailer.
+// The server accepts a call only for a pending command of the calling session's instance (the
+// command id of the header), once per command id; it refuses a message larger than its
+// max-message-bytes, data beyond its per-artifact and total caps, and a call idle for too long.
+// Secrets: no message carries a token (the token travels in the call metadata, 11 §2).
+
+syntax = "proto3";
+
+package argos.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ArtifactProto";
+option java_package = "io.argos.proto.v1";
+
+// One message of an UploadArtifact call.
+message ArtifactChunk {
+  oneof part {
+    // First message only.
+    ArtifactHeader header = 1;
+    // After the header; zero or more.
+    ArtifactData data = 2;
+    // Last message only; the agent half-closes after it.
+    ArtifactTrailer trailer = 3;
+  }
+}
+
+// What the artifact is and for which command.
+message ArtifactHeader {
+  // The command that asked for it (UUIDv4, Command.command_id).
+  string command_id = 1;
+  ArtifactKind kind = 2;
+  // The encoding of ArtifactData.data: "gzip" (the only value today).
+  string content_encoding = 3;
+  // Bytes of the source file before compression (the .hprof file), for progress.
+  uint64 source_bytes = 4;
+  // The local file name without a directory ("argos-heap-<command id>.hprof"). <= 255 B.
+  string file_name = 5;
+}
+
+enum ArtifactKind {
+  ARTIFACT_KIND_UNSPECIFIED = 0;
+  // A HotSpot heap dump (.hprof), gzip-compressed.
+  ARTIFACT_KIND_HEAP_DUMP = 1;
+}
+
+// A piece of the encoded artifact.
+message ArtifactData {
+  // <= 1 MiB.
+  bytes data = 1;
+  // Source bytes (before compression) read once this piece was produced: progress only.
+  uint64 source_offset = 2;
+}
+
+// How the agent ended the call.
+message ArtifactTrailer {
+  ArtifactEnd end = 1;
+  // Encoded bytes sent in ArtifactData (all of them for ARTIFACT_END_COMPLETE).
+  uint64 encoded_bytes = 2;
+  // SHA-256 of the encoded bytes (32 bytes); set with ARTIFACT_END_COMPLETE.
+  bytes sha256 = 3;
+  // The file's path on the application server when the agent keeps it there
+  // (ARTIFACT_END_TOO_LARGE, or diagnostics.heap-dump.keep-local). <= 4 KiB.
+  string local_path = 4;
+  // English reason of ARTIFACT_END_FAILED (no collected data). <= 1 KiB.
+  string detail = 5;
+}
+
+enum ArtifactEnd {
+  ARTIFACT_END_UNSPECIFIED = 0;
+  // Every byte was sent; sha256 is set.
+  ARTIFACT_END_COMPLETE = 1;
+  // The encoded size passed diagnostics.heap-dump.max-bytes: not uploaded, local_path is set.
+  ARTIFACT_END_TOO_LARGE = 2;
+  // The agent could not produce or read the artifact (detail says why).
+  ARTIFACT_END_FAILED = 3;
+}
+
+// The answer of a call the server accepted to its end.
+message ArtifactAck {
+  // Encoded bytes stored (0 unless the trailer was ARTIFACT_END_COMPLETE).
+  uint64 stored_bytes = 1;
+}

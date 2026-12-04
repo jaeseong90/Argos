@@ -44,6 +44,9 @@ agent-servlet-javax-api = "3.1.0"
 # compiled in its own source set; every other javax helper stays on 3.1 (WO-12).
 agent-servlet-javax-api4 = "4.0.1"
 agent-servlet-jakarta-api = "5.0.0"
+# grpc-java 1.36.0: the first line whose ManagedChannelImplBuilder and ServerImplBuilder hold the
+# interceptor lists the gRPC module adds to (ADR-0010 C-281 (3)); its lower-bound module tests.
+agent-grpc = "1.36.0"
 # --- build tools ---
 errorprone = "2.51.0"
 # 1.37.0 exists but fails inside Spotless 8.10.4 (NoSuchMethodError on
@@ -185,6 +188,14 @@ agent-hc5 = { module = "org.apache.httpcomponents.client5:httpclient5", version 
 agent-hc5-latest = { module = "org.apache.httpcomponents.client5:httpclient5", version = "5.6.5" }
 agent-reactor-netty-http = { module = "io.projectreactor.netty:reactor-netty-http", version = "1.2.18" }
 agent-reactor-netty-http-latest = { module = "io.projectreactor.netty:reactor-netty-http", version = "1.3.8" }
+# gRPC instrumentation (ADR-0010 C-281 (3)): compileOnly and the lower-bound module tests at
+# agent-grpc, non-transitive (guava and perfmark come from the entries the agent already uses); the
+# upper bound is the agent's own grpc line (grpc-netty, grpc-stub, grpc-inprocess).
+agent-grpc-api = { module = "io.grpc:grpc-api", version.ref = "agent-grpc" }
+agent-grpc-context = { module = "io.grpc:grpc-context", version.ref = "agent-grpc" }
+agent-grpc-core = { module = "io.grpc:grpc-core", version.ref = "agent-grpc" }
+agent-grpc-stub = { module = "io.grpc:grpc-stub", version.ref = "agent-grpc" }
+agent-grpc-perfmark = { module = "io.perfmark:perfmark-api", version = "0.27.0" }
 # build tools (resolved by convention plugins, never shipped)
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 google-java-format = { module = "com.google.googlejavaformat:google-java-format", version.ref = "google-java-format" }
@@ -261,6 +272,18 @@ sample-micrometer-core = { module = "io.micrometer:micrometer-core" }
 sample-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
 sample-starter-artemis = { module = "org.springframework.boot:spring-boot-starter-artemis" }
 sample-artemis-jakarta-server = { module = "org.apache.activemq:artemis-jakarta-server" }
+# MongoDB and RabbitMQ instrumentation (F-A37, ADR-0010 C-281 (1), (2)): compileOnly APIs of the
+# module helpers and the libraries of their module tests and of shop-messaging, never shipped.
+# Versions from the Boot BOMs (Boot 2.7: spring-amqp 2.4.17, amqp-client 5.14.3; Boot 3.5: mongodb
+# 5.5.2, spring-amqp 3.2.12, amqp-client 5.25.0; Boot 4.1: mongodb 5.8.1, spring-amqp 4.1.2,
+# amqp-client 5.30.0, which spring-rabbit 4.1.2 raises to 5.31.0), except the lower boundary of
+# the MongoDB sync driver, 4.0.6 (the last 4.0 release), pinned here for the mongodb module's
+# compileOnly API and its JDK 8 tests.
+sample-mongodb-sync = { module = "org.mongodb:mongodb-driver-sync" }
+agent-mongodb-sync-min = { module = "org.mongodb:mongodb-driver-sync", version = "4.0.6" }
+sample-spring-data-mongodb = { module = "org.springframework.data:spring-data-mongodb" }
+sample-spring-rabbit = { module = "org.springframework.amqp:spring-rabbit" }
+sample-starter-amqp = { module = "org.springframework.boot:spring-boot-starter-amqp" }
 sample-hc4 ={ module = "org.apache.httpcomponents:httpclient" }
 # Lower boundary of the httpclient-apache4 module (WO-50, ADR-0010 C-240 (10)): the first 4.5
 # release (published as "4.5", the 4.5.0 of C-240) and the httpcore it was released with, module

@@ -899,6 +899,10 @@ export function TimeSeriesChart({
         return t('component.chart.marker.state');
       case 'apdex':
         return t('component.chart.marker.apdex');
+      case 'crash':
+        return t('component.chart.marker.crash');
+      case 'gc':
+        return t('component.chart.marker.gc');
       case 'custom':
         return t('component.chart.marker.custom');
     }

@@ -32,8 +32,9 @@ import tools.jackson.databind.JsonNode;
  *       response, except the envelope's {@code meta} (server values) and request bodies (input);
  *   <li>no PUT, PATCH or DELETE under {@code /api/v1/admin/audit} (SEC-82);
  *   <li>a 2xx response declares {@code application/json} (14 §7.4) or {@code text/csv} (14 §4.17)
- *       content only, never {@code *}{@code /*}; an operation with {@code x-argos-csv: true} has a
- *       {@code text/csv} content in a 2xx response;
+ *       content only, never {@code *}{@code /*} (except the binary downloads of {@link
+ *       #BINARY_DOWNLOADS}, each with its one media type); an operation with {@code x-argos-csv:
+ *       true} has a {@code text/csv} content in a 2xx response;
  *   <li>every object schema reachable from a 2xx response (component schemas with properties, the
  *       envelope's {@code meta} included) has a {@code required} list: oasdiff reports the removal
  *       of a required response property only (O-R03), so an object without one could lose any
@@ -62,6 +63,14 @@ public final class OpenApiLint {
 
   /** The media types of 2xx response content (rule 7). */
   static final Set<String> RESPONSE_MEDIA_TYPES = Set.of("application/json", "text/csv");
+
+  /**
+   * The binary downloads, each with the one media type it may answer (rule 7 exception): the heap
+   * dump file of ADR-0010 C-282 (3) ({@code .hprof.gz}, streamed, never JSON). A new entry is a
+   * reviewed decision like a new rule.
+   */
+  static final Map<String, String> BINARY_DOWNLOADS =
+      Map.of("GET /api/v1/heap-dumps/{commandId}/download", "application/gzip");
 
   /** Roles of {@code x-argos-role}. */
   static final Set<String> ROLES = Set.of("public", "viewer", "operator", "admin");
@@ -238,7 +247,8 @@ public final class OpenApiLint {
           success = true;
           JsonNode content = response.getValue().path("content");
           for (Map.Entry<String, JsonNode> media : content.properties()) {
-            if (!RESPONSE_MEDIA_TYPES.contains(media.getKey())) {
+            if (!RESPONSE_MEDIA_TYPES.contains(media.getKey())
+                && !media.getKey().equals(BINARY_DOWNLOADS.get(key))) {
               problems.add(
                   key
                       + ": response "

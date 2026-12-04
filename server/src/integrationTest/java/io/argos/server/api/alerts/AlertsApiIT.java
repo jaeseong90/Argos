@@ -240,12 +240,14 @@ class AlertsApiIT {
   @Test
   @Order(3)
   @DisplayName(
-      "T-SV-033 GET /alerts/templates lists the 14 templates; apply creates the application"
+      "T-SV-033 GET /alerts/templates lists the 15 templates (14 + JVM crash); apply creates the"
+          + " application"
           + " rules once and skips them the second time")
   void templates() throws Exception {
     ApiResponse list = viewer.get("/api/v1/alerts/templates");
     assertThat(list.status()).isEqualTo(200);
-    assertThat(list.json().path("data")).hasSize(14);
+    // 14 of 01 Appendix A and the JVM crash template (ADR-0010 C-282 (2)).
+    assertThat(list.json().path("data")).hasSize(15);
     JsonNode errorRate = find(list.json().path("data"), "key", "error_rate");
     assertThat(errorRate).isNotNull();
     assertThat(errorRate.path("defaults").get(0).path("rule").path("metric").asString())

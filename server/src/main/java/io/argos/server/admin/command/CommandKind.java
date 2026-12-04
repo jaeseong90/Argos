@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * names): nothing outside this enum can be requested or sent (SEC-91). The role is the minimum to
  * request the command (operator: thread dump, thread stack, self diagnosis, loaded classes;
  * administrator: config reload, environment dump, heap histogram, GC run, SEC-21, ADR-0010 C-279
- * (5)).
+ * (5); heap dump, SEC-94, C-282 (3)).
  */
 public enum CommandKind {
   /** Full thread dump. */
@@ -30,13 +30,24 @@ public enum CommandKind {
   /** One explicit garbage collection. */
   GC_RUN("gc_run", CommandType.GC_RUN, Role.ADMIN, null),
   /** The loaded class count and names under a package prefix ({@code prefix}), at most 5,000. */
-  LOADED_CLASSES("loaded_classes", CommandType.LOADED_CLASSES, Role.OPERATOR, null);
+  LOADED_CLASSES("loaded_classes", CommandType.LOADED_CLASSES, Role.OPERATOR, null),
+  /**
+   * A heap dump (ADR-0010 C-282 (3)): the result is the agent's acknowledgement only; the dump
+   * travels over {@code UploadArtifact} into {@code heap_dumps}.
+   */
+  HEAP_DUMP("heap_dump", CommandType.HEAP_DUMP, Role.ADMIN, null);
 
   /**
    * The server-side cooldown of the commands that stop or load the JVM (ADR-0010 C-279 (5): heap
    * histogram and GC run, 10 minutes per instance; the agent enforces the same).
    */
   public static final Duration HEAVY_COOLDOWN = Duration.ofMinutes(10);
+
+  /**
+   * The server-side cooldown of the heap dump (ADR-0010 C-282 (3): 30 minutes per instance; the
+   * agent enforces the same).
+   */
+  public static final Duration HEAP_DUMP_COOLDOWN = Duration.ofMinutes(30);
 
   private final String wire;
   private final CommandType proto;
@@ -75,10 +86,13 @@ public enum CommandKind {
 
   /**
    * The cooldown the server checks per instance before sending ({@link #HEAVY_COOLDOWN} for the
-   * heap histogram and the GC run), {@link Duration#ZERO} for the others (the agent's own cooldowns
-   * apply, 16 §5.2).
+   * heap histogram and the GC run, {@link #HEAP_DUMP_COOLDOWN} for the heap dump), {@link
+   * Duration#ZERO} for the others (the agent's own cooldowns apply, 16 §5.2).
    */
   public Duration cooldown() {
+    if (this == HEAP_DUMP) {
+      return HEAP_DUMP_COOLDOWN;
+    }
     return this == HEAP_HISTOGRAM || this == GC_RUN ? HEAVY_COOLDOWN : Duration.ZERO;
   }
 

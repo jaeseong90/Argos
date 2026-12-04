@@ -23,6 +23,7 @@ import io.argos.server.ingest.api.DictionaryIntake;
 import io.argos.server.session.api.AgentEventSink;
 import io.argos.server.session.api.CommandResultSink;
 import io.argos.server.session.api.ConfigApplyResultSink;
+import io.argos.server.session.api.CrashReportSink;
 import io.grpc.Status;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.ServerCalls;
@@ -119,6 +120,7 @@ public final class SessionHandler
   private volatile CommandResultSink commandResults;
   private volatile ConfigApplyResultSink configApplyResults;
   private volatile AgentEventSink agentEvents;
+  private volatile CrashReportSink crashReports;
 
   /** The handler without instance states (every heartbeat is acknowledged {@code UP}). */
   public SessionHandler(
@@ -227,6 +229,14 @@ public final class SessionHandler
   }
 
   /**
+   * Sets the receiver of {@code CrashReport} messages (ADR-0010 C-282 (2) crash reports); null
+   * drops them. Set once at startup, before the collector listener starts.
+   */
+  public void crashReports(CrashReportSink sink) {
+    this.crashReports = sink;
+  }
+
+  /**
    * Whether a session last active at {@code lastActivityNanos} is idle at {@code nowNanos}: no
    * agent message for {@code timeout} or longer (the boundary is idle).
    */
@@ -328,6 +338,7 @@ public final class SessionHandler
         }
         case CONFIG_APPLY_RESULT -> configApplyResult(message);
         case COMMAND_RESULT -> commandResult(message);
+        case CRASH_REPORT -> crashReport(message);
         case BODY_NOT_SET -> metrics.sessionMessage("unknown");
       }
     }
@@ -476,6 +487,32 @@ public final class SessionHandler
         metrics.sessionMessage("command_result_failed");
         LOG.warn(
             "A CommandResult of {} was not processed: {}", session, e.getClass().getSimpleName());
+      }
+    }
+
+    /**
+     * Hands a {@code CrashReport} (ADR-0010 C-282 (2)) that passes its caps to the sink with this
+     * session's instance; a violating one is dropped and counted like any session message. Never
+     * throws; the payload is collected data, so only the exception type is logged.
+     */
+    private void crashReport(AgentMessage message) {
+      metrics.sessionMessage("crash_report");
+      Violation v = limits.check(message.getCrashReport());
+      if (v != null) {
+        metrics.rejected(v.reason());
+        return;
+      }
+      CrashReportSink sink = crashReports;
+      if (sink == null) {
+        return;
+      }
+      try {
+        sink.onReport(
+            session.appId(), session.app().env(), session.instanceId(), message.getCrashReport());
+      } catch (RuntimeException e) {
+        metrics.sessionMessage("crash_report_failed");
+        LOG.warn(
+            "A CrashReport of {} was not processed: {}", session, e.getClass().getSimpleName());
       }
     }
 

@@ -10,12 +10,15 @@
 // lines. Each panel keeps a short summary of its series values as the API answered them
 // (`instance-chart-<panel>-values`, data-summary) and its baseline series count
 // (`data-baseline-series`) for tests and tooling. The baseline toggle is the `baseline=1` URL key.
-import { useMemo } from 'react';
+// Under the charts, the GC events of the range (ADR-0010 C-282 (1), GcEventsPanel); their major
+// collections and pauses of 1 s or more are markers on the GC count and GC pause charts.
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { errorInfo } from '../../../api/errors';
 import { useMetricNames, useMetricSeries, type InstanceRange } from '../../../api/instances';
+import { LONG_PAUSE_MS, useGcEvents } from '../../../api/postmortem';
 import { untrusted } from '../../../api/untrusted';
 import type { ChartMarker, TimeRange as ChartRange } from '../../../charts/chartModel';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
@@ -28,6 +31,7 @@ import { buildUrl, carriedState, defaultState, InstanceQ, XLogQ } from '../../..
 import { useUrlState } from '../../../state/useUrlState';
 import type { CarriedState } from '../links';
 
+import { gcEventMarkers, gcEventsError, GcEventsPanel } from './GcEventsPanel';
 import {
   BASELINE_OFFSET_MS,
   buildPanels,
@@ -88,6 +92,12 @@ export function MetricsTab({
     [range.from, range.to],
   );
   const baselineQuery = useMetricSeries(instanceId, names, baselineRange, baselineOn);
+  // GC events (ADR-0010 C-282 (1)): the table under the charts and markers on the GC charts.
+  const [longPausesOnly, setLongPausesOnly] = useState(false);
+  const gcQuery = useGcEvents(instanceId, range, longPausesOnly ? LONG_PAUSE_MS : 0);
+  const gcAnswer = gcQuery.data?.data ?? null;
+  const gcMarkers = useMemo(() => gcEventMarkers(gcAnswer?.events), [gcAnswer]);
+  const gcChartMarkers = useMemo(() => [...markers, ...gcMarkers], [markers, gcMarkers]);
 
   const answer = seriesQuery.data ?? null;
   const ts = useMemo(() => gridMs(answer?.data), [answer]);
@@ -348,7 +358,9 @@ export function MetricsTab({
                         ? t('instance:charts.companionTotal')
                         : t('instance:charts.companionMax')
                     }
-                    markers={markers}
+                    markers={
+                      panel.id === 'gc-pause' || panel.id === 'gc-count' ? gcChartMarkers : markers
+                    }
                     // Full markers (restarts, deploys) on the heap chart, quiet ticks elsewhere.
                     markerStyle={panel.id === 'heap' ? 'full' : 'quiet'}
                     source={answer?.meta.source ?? null}
@@ -415,6 +427,16 @@ export function MetricsTab({
           )}
         </>
       )}
+      <GcEventsPanel
+        answer={gcAnswer}
+        truncated={gcQuery.data?.meta.truncated === true}
+        error={gcQuery.isError ? gcEventsError(gcQuery.error) : null}
+        onRetry={() => {
+          void gcQuery.refetch();
+        }}
+        longOnly={longPausesOnly}
+        onLongOnlyChange={setLongPausesOnly}
+      />
     </div>
   );
 }

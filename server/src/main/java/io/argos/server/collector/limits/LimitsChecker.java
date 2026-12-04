@@ -9,10 +9,12 @@ import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.AgentHello;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.CounterDelta;
+import io.argos.proto.v1.CrashReport;
 import io.argos.proto.v1.DictionaryEntries;
 import io.argos.proto.v1.DictionaryEntry;
 import io.argos.proto.v1.DictionaryKind;
 import io.argos.proto.v1.ExtStat;
+import io.argos.proto.v1.GcEvent;
 import io.argos.proto.v1.InstanceUpdate;
 import io.argos.proto.v1.KeyValue;
 import io.argos.proto.v1.LogBatch;
@@ -136,7 +138,63 @@ public final class LimitsChecker {
         return v;
       }
     }
+    // ADR-0010 C-282 (1): GC events.
+    if (batch.getGcEventsCount() > ProtocolLimits.MAX_GC_EVENTS_PER_BATCH) {
+      return items("gc_events", batch.getGcEventsCount(), ProtocolLimits.MAX_GC_EVENTS_PER_BATCH);
+    }
+    for (GcEvent e : batch.getGcEventsList()) {
+      v = gcEvent(e);
+      if (v != null) {
+        return v;
+      }
+    }
     return null;
+  }
+
+  private static Violation gcEvent(GcEvent e) {
+    int name = ProtocolLimits.MAX_GC_NAME_BYTES;
+    Violation v = string("gc_events.collector", e.getCollectorBytes(), name);
+    if (v == null) {
+      v = string("gc_events.gc", e.getGcBytes(), name);
+    }
+    if (v == null) {
+      v = string("gc_events.gc_type", e.getGcTypeBytes(), name);
+    }
+    if (v == null) {
+      v = string("gc_events.action", e.getActionBytes(), name);
+    }
+    if (v == null) {
+      v = string("gc_events.cause", e.getCauseBytes(), ProtocolLimits.MAX_GC_CAUSE_BYTES);
+    }
+    if (v == null) {
+      v = repeated("gc_events.pools", e.getPoolsCount(), ProtocolLimits.MAX_GC_EVENT_POOLS);
+    }
+    for (int i = 0; v == null && i < e.getPoolsCount(); i++) {
+      v = string("gc_events.pools.name", e.getPools(i).getNameBytes(), name);
+    }
+    return v;
+  }
+
+  /**
+   * {@code CrashReport} on the session stream (ADR-0010 C-282 (2)): file name, summary and body
+   * caps; a file name with a path separator is a format error.
+   */
+  public Violation check(CrashReport report) {
+    Violation v =
+        string("file_name", report.getFileNameBytes(), ProtocolLimits.MAX_CRASH_FILE_NAME_BYTES);
+    if (v == null) {
+      v = string("summary", report.getSummaryBytes(), ProtocolLimits.MAX_CRASH_SUMMARY_BYTES);
+    }
+    if (v == null) {
+      v = string("body", report.getBodyBytes(), ProtocolLimits.MAX_CRASH_BODY_BYTES);
+    }
+    if (v == null) {
+      String name = report.getFileName();
+      if (name.isEmpty() || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+        v = Violation.format("file_name must be a file name without a directory");
+      }
+    }
+    return v;
   }
 
   /** {@code SendStats}. */

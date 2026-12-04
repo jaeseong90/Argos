@@ -35,7 +35,36 @@ message AgentMessage {
     AgentBye bye = 7;
     // Module auto-disable, kill switch, ...
     AgentEvent event = 8;
+    // Additive (ADR-0010 C-282 (2)): a JVM crash log (hs_err_pid*.log) of an earlier process,
+    // found by the agent 60 s after its start; at most 5 per agent start.
+    CrashReport crash_report = 9;
   }
+}
+
+// A JVM fatal error log of an earlier process on the same host (ADR-0010 C-282 (2), 11 §4.2).
+// The server deduplicates by (instance, file_name, file_size, file_mtime_ms) and stores body
+// encrypted (16 §8.3). body holds only the allowed sections of the file (summary header, the
+// crashing thread and its Java and native stack, VM Arguments with java_command masked by the
+// SEC-20 key=value rules, heap summary, system summary); registers, top of stack, instructions,
+// memory map, environment variables and dynamic libraries never leave the agent.
+message CrashReport {
+  // The file name only, no directory ("hs_err_pid1234.log"), <= 256 B.
+  string file_name = 1;
+  // Size and last modification of the original file (the deduplication key with file_name).
+  uint64 file_size = 2;
+  int64 file_mtime_ms = 3;
+  // The crash time read from the file ("Time:" line), epoch ms; 0 when the file has none (the
+  // server then uses file_mtime_ms).
+  int64 crash_ts_ms = 4;
+  // The pid of the crashed process (from the file name).
+  uint32 pid = 5;
+  // The first error line of the summary header ("SIGSEGV (0xb) at pc=..., pid=..., tid=..." or
+  // "Out of Memory Error (...)"), masked, <= 1 KiB.
+  string summary = 6;
+  // The allowed sections, masked, <= 256 KiB (cut at the cap, see truncated).
+  string body = 7;
+  // The file or body was cut at 256 KiB.
+  bool truncated = 8;
 }
 
 // Server -> agent message on the session stream.

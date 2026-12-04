@@ -9,6 +9,7 @@ import io.argos.proto.v1.CounterDelta;
 import io.argos.proto.v1.DictionaryKind;
 import io.argos.proto.v1.ExtStat;
 import io.argos.proto.v1.FailureKind;
+import io.argos.proto.v1.GcEvent;
 import io.argos.proto.v1.KeyValue;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricKind;
@@ -167,8 +168,14 @@ public final class RecordDecoder {
           }
         }
         case METRIC -> {
-          if (tables.contains(Table.METRIC)) {
-            metrics(c, MetricBatch.parseFrom(payload.batch()));
+          if (tables.contains(Table.METRIC) || tables.contains(Table.GC_EVENTS)) {
+            MetricBatch batch = MetricBatch.parseFrom(payload.batch());
+            if (tables.contains(Table.METRIC)) {
+              metrics(c, batch);
+            }
+            if (tables.contains(Table.GC_EVENTS)) {
+              gcEvents(c, batch);
+            }
           }
         }
         case STAT -> stats(c, StatBatch.parseFrom(payload.batch()), tables);
@@ -485,6 +492,60 @@ public final class RecordDecoder {
     out.i32((int) seconds(tsMs));
     out.f64(value);
     out.f64(delta);
+  }
+
+  // --- GC events (ADR-0010 C-282 (1)) -------------------------------------------------------
+
+  private void gcEvents(Context c, MetricBatch batch) {
+    if (batch.getGcEventsCount() == 0) {
+      return;
+    }
+    RowBinaryBuffer out = c.buffer(Table.GC_EVENTS, batch.getGcEventsCount() * 160);
+    for (GcEvent e : batch.getGcEventsList()) {
+      c.item(Table.GC_EVENTS, () -> gcEvent(c, out, e));
+    }
+  }
+
+  /** One gc_events row (or none: rejected by the timestamp guard). */
+  private void gcEvent(Context c, RowBinaryBuffer out, GcEvent e) {
+    SessionContext s = c.session;
+    TimestampGuard.Result t =
+        TimestampGuard.guard(
+            e.getStartMs(), s.tsCorrectionMs(), s.receivedAtMs(), TimestampGuard.GRID_MS);
+    c.count(t);
+    if (t.rejected()) {
+      return;
+    }
+    int pools = Math.min(e.getPoolsCount(), ProtocolLimits.MAX_GC_EVENT_POOLS);
+    out.i32(s.appId());
+    out.string(s.env());
+    out.i32(s.instanceId());
+    out.i64(t.tsMs());
+    out.i32(e.getDurationMs());
+    out.string(e.getCollector());
+    out.string(e.getGc());
+    out.string(e.getGcType());
+    out.u8(e.getPause() ? 1 : 0);
+    out.u8(e.getMajor() ? 1 : 0);
+    out.string(e.getAction());
+    out.string(e.getCause());
+    out.i64(e.getHeapBeforeBytes());
+    out.i64(e.getHeapAfterBytes());
+    out.varint(pools);
+    for (int i = 0; i < pools; i++) {
+      out.string(e.getPools(i).getName());
+    }
+    out.varint(pools);
+    for (int i = 0; i < pools; i++) {
+      out.i64(e.getPools(i).getBeforeBytes());
+    }
+    out.varint(pools);
+    for (int i = 0; i < pools; i++) {
+      out.i64(e.getPools(i).getAfterBytes());
+    }
+    out.i64(e.getGcId());
+    out.u8(t.late() ? 1 : 0);
+    c.rows(Table.GC_EVENTS);
   }
 
   // --- statistics ---------------------------------------------------------------------------

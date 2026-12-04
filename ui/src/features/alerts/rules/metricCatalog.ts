@@ -84,6 +84,7 @@ export const ALERT_METRICS = [
   'instance_state',
   'error_group_new',
   'log_errors',
+  'jvm_crashes',
 ] as const;
 
 export type AlertMetricName = (typeof ALERT_METRICS)[number];
@@ -122,6 +123,8 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   error_group_new: m('count', APP_ONLY, { available: false }),
   // ADR-0010 C-280 (8): ERROR log lines per minute (the logs table; no 7-day preview).
   log_errors: m('per_minute', APP_INSTANCE),
+  // ADR-0010 C-282 (2): JVM crash reports in the window (PostgreSQL; no 7-day preview).
+  jvm_crashes: m('count', APP_INSTANCE),
 };
 
 // Compile-time checks against the contract (ADR-0010 C-227 (4)): the metric enum of

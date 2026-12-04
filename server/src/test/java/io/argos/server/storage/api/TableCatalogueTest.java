@@ -107,9 +107,11 @@ class TableCatalogueTest {
     }
     assertThat(Table.XLOG.columnNames()).hasSize(42).startsWith("app_id", "env", "instance_id");
     assertThat(Table.fromCode(0)).isEmpty();
-    // Code 6 is the log lines of ADR-0010 C-280; the next code is free.
+    // Code 6 is the log lines of ADR-0010 C-280, 7 the GC events of C-282 (1); the next is free.
     assertThat(Table.fromCode(6)).hasValue(Table.LOGS);
-    assertThat(Table.fromCode(7)).isEmpty();
+    assertThat(Table.fromCode(7)).hasValue(Table.GC_EVENTS);
+    assertThat(Table.GC_EVENTS.walFed()).isTrue();
+    assertThat(Table.fromCode(8)).isEmpty();
   }
 
   @Test

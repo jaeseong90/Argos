@@ -3,6 +3,8 @@
 // Agent single jar assembly (DSN-19-03, 19 §3.3, 10 §4.1):
 //   1. shadowJar     agent-core + instrumentation modules + their runtime dependencies, external
 //                    packages relocated below io.argos.agent.shaded -> build/shadow/agent-inst.jar
+//   1b. restoreAppLibraryReferences  the application-library references of the gRPC module put
+//                    back after relocation (ADR-0010 C-281 (3)) -> build/app-library-references
 //   2. classdataJar  *.class -> inst/**/*.classdata (AgentClassLoader contract) -> build/classdata
 //   3. agentJar      agent-bootstrap classes at the root + inst/ + META-INF (LICENSE, NOTICE,
 //                    THIRD-PARTY-NOTICES, argos-deps.txt, sbom/agent.cdx.json) + manifest
@@ -25,6 +27,7 @@ import com.github.jengelman.gradle.plugins.shadow.transformers.ApacheLicenseReso
 import com.github.jengelman.gradle.plugins.shadow.transformers.ApacheNoticeResourceTransformer
 import io.argos.buildlogic.AgentShading
 import io.argos.buildlogic.ArgosProject
+import io.argos.buildlogic.CheckAppLibraryReferences
 import io.argos.buildlogic.CheckJulBridge
 import io.argos.buildlogic.CheckLicenses
 import io.argos.buildlogic.CheckMajorVersion
@@ -36,6 +39,7 @@ import io.argos.buildlogic.CheckThirdPartyNotices
 import io.argos.buildlogic.GenerateDepsManifest
 import io.argos.buildlogic.GenerateThirdPartyNotices
 import io.argos.buildlogic.NormalizeSbom
+import io.argos.buildlogic.RestoreAppLibraryReferences
 import io.argos.buildlogic.argosBash
 import io.argos.buildlogic.argosGitCommit
 import io.argos.buildlogic.argosProtocolVersion
@@ -158,6 +162,18 @@ shadowJar {
   exclude("**/*.proto")
 }
 
+// Stage 1b (ADR-0010 C-281 (3)): the gRPC module's helpers use the application's io.grpc, which
+// stage 1 relocated like every reference; their classes get the original names back
+// (AgentShading.APP_LIBRARY_REFERENCES) and replace the stage 1 copies in stage 2.
+val appLibraryPackages = AgentShading.APP_LIBRARY_REFERENCES
+val restoreAppLibraryReferences =
+  tasks.register<RestoreAppLibraryReferences>("restoreAppLibraryReferences") {
+    jar = shadowJar.flatMap { it.archiveFile }
+    prefix = AgentShading.PREFIX
+    packages = appLibraryPackages
+    outputDir = layout.buildDirectory.dir("app-library-references")
+  }
+
 // Stage 2.
 val classdataJar =
   tasks.register<Sync>("classdataJar") {
@@ -166,8 +182,13 @@ val classdataJar =
     into(layout.buildDirectory.dir("classdata"))
     from(zipTree(shadowJar.flatMap { it.archiveFile })) {
       exclude("META-INF/MANIFEST.MF")
+      exclude(appLibraryPackages.keys.map { it.replace('.', '/') + "/**" })
       // The notice transformer always writes META-INF/NOTICE, empty when nothing was merged.
       eachFile { if (size == 0L) exclude() }
+      rename("""^(.*)\.class$""", "\$1.classdata")
+      into("inst")
+    }
+    from(restoreAppLibraryReferences.flatMap { it.outputDir }) {
       rename("""^(.*)\.class$""", "\$1.classdata")
       into("inst")
     }
@@ -426,6 +447,16 @@ val checkOwnRelocatedLiterals =
     reportFile = layout.buildDirectory.file("reports/agent-jar/own-relocated-literals.txt")
   }
 
+// ADR-0010 C-281 (3), T-AG-084m: the gRPC module of the jar names the application's io.grpc and no
+// relocated io.argos.agent.shaded.io.grpc (stage 1b ran and restored every reference).
+val checkAppLibraryReferences =
+  tasks.register<CheckAppLibraryReferences>("checkAppLibraryReferences") {
+    jar = agentJarFile
+    prefix = AgentShading.PREFIX
+    packages = appLibraryPackages
+    reportFile = layout.buildDirectory.file("reports/agent-jar/app-library-references.txt")
+  }
+
 // ADR-0005 decision 4, AGT-02: no class references java.util.logging.Logger or LogManager, and
 // every call the shaded libraries make on the JUL bridge exists in it.
 val checkJulBridge =
@@ -450,11 +481,12 @@ val verifyAgentJar =
   tasks.register("verifyAgentJar") {
     group = "verification"
     description =
-      "Verifies the agent jar: shading, relocated strings (library and own), major version, manifest version, module index, JUL bridge, third-party notices (18 §2.2)."
+      "Verifies the agent jar: shading, relocated strings (library and own), application-library references, major version, manifest version, module index, JUL bridge, third-party notices (18 §2.2)."
     dependsOn(
       checkShading,
       checkRelocatedStrings,
       checkOwnRelocatedLiterals,
+      checkAppLibraryReferences,
       checkJulBridge,
       checkMajorVersion,
       checkManifestVersion,

@@ -45,7 +45,14 @@ export const PANEL_IDS: readonly string[] = PANELS.map((p) => p.id);
 /** Panels a JVM agent always reports (the real agent of the traffic seed: WO-16 metrics). */
 export const JVM_PANELS = ['heap', 'gc-count', 'threads', 'classes', 'cpu'] as const;
 /** The tabs of the instance detail (InstanceQ.tab). */
-export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling'] as const;
+export const INSTANCE_TABS = [
+  'metrics',
+  'env',
+  'commands',
+  'dumps',
+  'profiling',
+  'crashes',
+] as const;
 export type InstanceTab = (typeof INSTANCE_TABS)[number];
 /** Commands of each role (SEC-21, docs/16 §5). */
 export const OPERATOR_COMMANDS = [

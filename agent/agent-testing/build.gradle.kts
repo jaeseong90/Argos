@@ -90,6 +90,13 @@ tasks.named<Test>("archTest") {
   val modules = agentModulePaths.map { rootProject.project(it).argosArchivesName() }
   systemProperty("argos.archunit.agentModules", modules.joinToString(","))
   systemProperty("argos.archunit.relocatedPackages", AgentShading.RELOCATED_PACKAGES.joinToString(","))
+  // B-4 exception (ADR-0010 C-281 (3)): module package key -> application libraries it may use.
+  systemProperty(
+    "argos.archunit.appLibraries",
+    AgentShading.APP_LIBRARY_REFERENCES.entries.joinToString(";") { (pkg, libraries) ->
+      pkg.removePrefix("io.argos.agent.instrumentation.") + "=" + libraries.joinToString(",")
+    },
+  )
   // Gradle names of the instrumentation modules: the module column of the allow-list.
   val instrumentation = rootProject.project(":agent:agent-instrumentation")
   systemProperty("argos.archunit.instrumentationModules", instrumentation.childProjects.keys.sorted().joinToString(","))
@@ -399,7 +406,8 @@ val warTomcats = mapOf("shop-war-javax" to listOf("tomcat9"), "shop-war-jakarta"
 
 /** Apps the launcher can start: jar apps directly, WAR apps in a staged standalone Tomcat. */
 val e2eApps =
-  listOf("shop-boot2", "shop-boot3", "shop-boot4", "shop-heavy", "shop-batch", "shop-messaging") + warTomcats.keys
+  listOf("shop-boot2", "shop-boot3", "shop-boot4", "shop-heavy", "shop-batch", "shop-messaging", "shop-grpc") +
+    warTomcats.keys
 
 /** `<app>@<jdk>,...` of -Pagent.e2e (or a matrix row); "none" and blanks are dropped. */
 fun parseE2eCombos(value: String, source: String): List<String> =

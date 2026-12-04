@@ -24,7 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 class SchemaRendererTest {
 
   private static final List<String> RAW_TABLES =
-      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs");
+      List.of(
+          "xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs", "gc_events");
   private static final List<String> ROLLUP_TABLES =
       List.of(
           "app_stat_1m",
@@ -54,14 +55,15 @@ class SchemaRendererTest {
   @Test
   @DisplayName(
       "V001 renders to 1 database + 17 tables + 12 views, V002 to 2 ADD COLUMN statements (C-144),"
-          + " V003 to instance_stat_1h and its view (C-212), every placeholder resolved")
+          + " V003 to instance_stat_1h and its view (C-212), V004 to logs (C-280), V005 to"
+          + " gc_events (C-282 (1)), every placeholder resolved")
   void rendersEveryObject() {
     List<String> statements = renderer.renderAll(SchemaParameters.defaults());
 
     assertThat(renderer.render(renderer.migrations().get(0), SchemaParameters.defaults()))
         .hasSize(30);
     // V002 (ADR-0010 C-144, WO-21) only appends columns: one ALTER TABLE per table it changes.
-    assertThat(statements).hasSize(34);
+    assertThat(statements).hasSize(36);
     assertThat(statements.subList(30, 32))
         .allMatch(s -> s.contains("ADD COLUMN IF NOT EXISTS"))
         .anyMatch(s -> s.startsWith("ALTER TABLE argos.xlog ADD COLUMN IF NOT EXISTS url_path "))
@@ -76,6 +78,11 @@ class SchemaRendererTest {
             "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.instance_stat_1h_mv TO"
                 + " argos.instance_stat_1h\n")
         .contains("FROM argos.instance_stat_1m\n");
+    // V004 (ADR-0010 C-280) and V005 (C-282 (1)): one raw table each.
+    assertThat(statements.get(34)).startsWith("CREATE TABLE IF NOT EXISTS argos.logs\n");
+    assertThat(statements.get(35))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.gc_events\n")
+        .contains("TTL toDateTime(ts) + INTERVAL 14 DAY");
     assertThat(statements.get(0)).isEqualTo("CREATE DATABASE IF NOT EXISTS argos ENGINE = Atomic");
     for (String table : RAW_TABLES) {
       assertThat(statements)

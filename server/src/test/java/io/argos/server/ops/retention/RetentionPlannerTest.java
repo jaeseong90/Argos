@@ -38,6 +38,8 @@ class RetentionPlannerTest {
     assertThat(RetentionPlanner.fieldOf("sql_stat_raw")).contains("stat_raw_days");
     assertThat(RetentionPlanner.fieldOf("ext_stat_raw")).contains("stat_raw_days");
     assertThat(RetentionPlanner.fieldOf("metric")).contains("metric_raw_days");
+    // ADR-0010 C-282 (1): GC events are kept like the raw metrics.
+    assertThat(RetentionPlanner.fieldOf("gc_events")).contains("metric_raw_days");
     for (String t :
         List.of(
             "app_stat_1m",

@@ -105,6 +105,12 @@ public final class ProtocolLimits {
   /** {@code LogRecord.stack} causes after the logged throwable (ADR-0010 C-280). */
   public static final int MAX_LOG_STACK_CAUSES = 3;
 
+  /** {@code MetricBatch.gc_events} (ADR-0010 C-282 (1); the agent sends at most 120 a minute). */
+  public static final int MAX_GC_EVENTS_PER_BATCH = 1_000;
+
+  /** {@code GcEvent.pools} (ADR-0010 C-282 (1): the top 4 heap pools). */
+  public static final int MAX_GC_EVENT_POOLS = 4;
+
   // --- 11 §4 field caps (bytes) ----------------------------------------------------------------
 
   /** {@code KeyValue.key}. */
@@ -166,6 +172,24 @@ public final class ProtocolLimits {
 
   /** {@code LogRecord.thread} (ADR-0010 C-280). */
   public static final int MAX_LOG_THREAD_BYTES = 128;
+
+  /**
+   * {@code GcEvent.collector}, {@code gc}, {@code gc_type}, {@code action} and {@code
+   * GcPoolUsage.name} (ADR-0010 C-282 (1)).
+   */
+  public static final int MAX_GC_NAME_BYTES = 64;
+
+  /** {@code GcEvent.cause} (ADR-0010 C-282 (1)). */
+  public static final int MAX_GC_CAUSE_BYTES = 128;
+
+  /** {@code CrashReport.file_name} (ADR-0010 C-282 (2)). */
+  public static final int MAX_CRASH_FILE_NAME_BYTES = 256;
+
+  /** {@code CrashReport.summary} (ADR-0010 C-282 (2)). */
+  public static final int MAX_CRASH_SUMMARY_BYTES = 1_024;
+
+  /** {@code CrashReport.body}: the allowed sections of one file (ADR-0010 C-282 (2)). */
+  public static final int MAX_CRASH_BODY_BYTES = 256 * 1024;
 
   /** {@code TransactionRecord.trace_id} length. */
   public static final int TRACE_ID_BYTES = 16;

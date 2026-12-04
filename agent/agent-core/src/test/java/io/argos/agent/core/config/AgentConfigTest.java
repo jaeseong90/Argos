@@ -66,7 +66,10 @@ class AgentConfigTest {
             "logs.max-per-second",
             "logs.mask-keys",
             "logs.capture-stdout",
-            "metrics.micrometer.enabled");
+            "metrics.micrometer.enabled",
+            // GC events and JVM crash logs (ADR-0010 C-282 (1), (2)).
+            "metrics.gc-events.enabled",
+            "diagnostics.crash-log.enabled");
     assertThat(config.instrumentationAppPackages()).isEmpty();
     assertThat(config.serverToken().isPresent()).isFalse();
     assertThat(config.missingRequired()).containsExactly("server.address", "app.name");

@@ -41,6 +41,10 @@ function useMarkerTypeLabel(): (type: MarkerType) => string {
         return t('xlog:chart.markers.type.state');
       case 'apdex':
         return t('xlog:chart.markers.type.apdex');
+      case 'crash':
+        return t('xlog:chart.markers.type.crash');
+      case 'gc':
+        return t('xlog:chart.markers.type.gc');
       case 'custom':
         return t('xlog:chart.markers.type.custom');
     }

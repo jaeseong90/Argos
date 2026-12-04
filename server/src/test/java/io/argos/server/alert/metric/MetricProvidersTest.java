@@ -113,6 +113,7 @@ class MetricProvidersTest {
     assertThat(values.get(AlertMetric.LOG_ERRORS).value())
         .as("30 ERROR lines in the 60-second window")
         .isEqualTo(30.0);
+    assertThat(values.get(AlertMetric.JVM_CRASHES).value()).isEqualTo(2.0);
   }
 
   @Test
@@ -269,6 +270,8 @@ class MetricProvidersTest {
       router =
           new MetricRouter(
               windows, counters, registry, null, self, retention, new LogErrorsProvider(logLines));
+      // ADR-0010 C-282 (2): two crash reports of the application in the window.
+      router.crashes(new JvmCrashesProvider((app, instance, from, to) -> 2));
     }
 
     MetricRequest request(AlertMetric m) {

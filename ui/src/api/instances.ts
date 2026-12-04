@@ -210,11 +210,14 @@ export async function getEffectiveConfig(
   );
 }
 
-/** Event types the instance screen draws (deploy markers and the instance's own events). */
-export const INSTANCE_EVENT_TYPES = ['deploy', 'start', 'stop', 'config'] as const;
+/**
+ * Event types the instance screen draws (deploy markers and the instance's own events; crash:
+ * JVM crash reports, ADR-0010 C-282 (2)).
+ */
+export const INSTANCE_EVENT_TYPES = ['deploy', 'start', 'stop', 'config', 'crash'] as const;
 
 /**
- * `GET /apps/{appId}/events?type=deploy,start,stop,config` of a range (newest first, at most
+ * `GET /apps/{appId}/events?type=deploy,start,stop,config,crash` of a range (newest first, at most
  * 1,000; meta.truncated when cut). The screen keeps the app's deploys and this instance's events.
  */
 export async function listInstanceEvents(

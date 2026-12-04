@@ -43,17 +43,18 @@ public class EventsController {
       operationId = "events_list",
       summary = "Events of an application",
       description =
-          "Deploy markers and the automatic events (start, stop, config, state, apdex) of [from,"
-              + " to), newest first, at most 1,000 (meta.truncated when there are more). type"
-              + " filters by deploy, start, stop, config, state, apdex or custom. The automatic"
-              + " state events are written by the instance state machine (WO-22).")
+          "Deploy markers and the automatic events (start, stop, config, state, apdex, crash) of"
+              + " [from, to), newest first, at most 1,000 (meta.truncated when there are more)."
+              + " type filters by deploy, start, stop, config, state, apdex, crash or custom. The"
+              + " automatic state events are written by the instance state machine (WO-22); crash"
+              + " events by the JVM crash reports (at the crash time, C-282 (2)).")
   @ArgosLimits(rangeMax = "1y", rowsMax = EventService.MAX_EVENTS)
   @ArgosSource({"postgres:events"})
   public ResponseEnvelope<List<EventViews.Event>> list(
       @PathVariable("appId") int appId,
       @RequestParam("from") String from,
       @RequestParam("to") String to,
-      @Parameter(description = "deploy, start, stop, config, state, apdex or custom")
+      @Parameter(description = "deploy, start, stop, config, state, apdex, crash or custom")
           @RequestParam(value = "type", required = false)
           List<String> type) {
     Instant f = QueryLimits.time("from", from);

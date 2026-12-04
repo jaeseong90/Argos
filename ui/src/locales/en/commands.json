@@ -8,7 +8,8 @@
     "unknown": "Other command",
     "heap_histogram": "Heap histogram",
     "gc_run": "Run GC",
-    "loaded_classes": "Loaded classes"
+    "loaded_classes": "Loaded classes",
+    "heap_dump": "Heap dump"
   },
   "impact": {
     "thread_dump": "The agent pauses the application's threads briefly (usually a few milliseconds, longer with thousands of threads) to record every thread's state, locks and up to 64 frames.",
@@ -18,7 +19,8 @@
     "env_dump": "The agent sends the JVM arguments, environment variables and system properties. Values of secret-like keys are masked by the agent before they leave the server.",
     "heap_histogram": "The JVM counts the objects of every class on the heap and the agent sends the 100 classes that take the most memory. The JVM runs a full garbage collection first.",
     "gc_run": "The agent asks the JVM for one explicit garbage collection and reports the heap before and after it.",
-    "loaded_classes": "The agent counts the classes the JVM has loaded and lists their names, optionally only those under a package prefix (at most 5,000). The application is not affected."
+    "loaded_classes": "The agent counts the classes the JVM has loaded and lists their names, optionally only those under a package prefix (at most 5,000). The application is not affected.",
+    "heap_dump": "The JVM writes every live object of the heap to a file (a full garbage collection first) and the agent uploads it compressed. The application stops for seconds to tens of seconds."
   },
   "visibility": {
     "thread_dump": "Only you and administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
@@ -28,7 +30,8 @@
     "env_dump": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
     "heap_histogram": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
     "gc_run": "Only administrators can read the result. The request is audited.",
-    "loaded_classes": "Only you and administrators can read the result. It is stored encrypted for 30 days."
+    "loaded_classes": "Only you and administrators can read the result. It is stored encrypted for 30 days.",
+    "heap_dump": "Only administrators can download it. It is stored encrypted and every download is audited."
   },
   "status": {
     "queued": "Waiting to be sent",
@@ -49,7 +52,9 @@
     "agent_expired": "the agent dropped it as expired",
     "invalid_result": "the agent's result could not be read",
     "unknown": "reason not known to this version",
-    "unsupported": "this JVM cannot run it"
+    "unsupported": "this JVM cannot run it",
+    "disabled": "heap dumps are off in the agent's configuration",
+    "insufficient_space": "not enough free disk space on the application server"
   },
   "error": {
     "instance_offline": "The instance is not connected. Commands can be sent only while its agent is online.",
@@ -411,5 +416,76 @@
       "emptyHint": "Steps appear once profiled transactions call the methods. A session that was refused has none."
     },
     "methodsPlaceholder": "com.example.order.OrderService#place*\ncom.example.order.*Repository#find*"
+  },
+  "heapDump": {
+    "title": "Heap dump",
+    "intro": "A heap dump is a file of every object in the application's memory, used to find memory leaks and what fills the heap. Download the .hprof.gz file and open it in Eclipse MAT or VisualVM; Argos does not analyse heap dumps.",
+    "take": "Take heap dump",
+    "dialogTitle": "Take a heap dump?",
+    "warningPause": "The application stops for seconds to tens of seconds while the JVM writes the dump (a full garbage collection runs first). Take it outside peak load.",
+    "warningSize": "The file is about as large as the used heap. The agent needs free disk space of 1.5 times the used heap and uploads the compressed file at no more than 8 MiB/s.",
+    "warningSecrets": "A heap dump holds every value in memory, including passwords, tokens and personal data, and cannot be masked. Only administrators can download it; it is stored encrypted for {{days}} days and every request, download and deletion is audited.",
+    "cooldown": "One heap dump per instance every 30 minutes.",
+    "confirm": "Take heap dump",
+    "running": "A heap dump of this instance is in progress.",
+    "storage": "Stored heap dumps: {{used}} of {{max}}, kept {{days}} days",
+    "storageFull": "The heap dump storage is full. Delete heap dumps you no longer need before taking another.",
+    "requestFailed": "The heap dump could not be requested.",
+    "empty": "No heap dumps of this instance.",
+    "emptyHint": "Heap dumps you take appear here until they expire.",
+    "caption": "Heap dumps of this instance",
+    "column": {
+      "requestedAt": "Requested",
+      "requester": "Requested by",
+      "state": "State",
+      "size": "Size",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "status": {
+      "requested": "Requested",
+      "dumping": "Writing the dump",
+      "uploading": "Uploading",
+      "uploadingPercent": "Uploading {{percent}}",
+      "available": "Available",
+      "too_large": "Too large to upload",
+      "failed": "Failed",
+      "deleted": "Deleted",
+      "expired": "Expired"
+    },
+    "error": {
+      "disabled": "off in the agent's configuration",
+      "unsupported": "this JVM cannot write a heap dump",
+      "insufficient_space": "not enough free disk space",
+      "rejected": "the agent refused it",
+      "cooldown": "the agent asks to wait",
+      "agent_failed": "the agent could not run it",
+      "agent_expired": "the agent dropped it as expired",
+      "ttl": "not sent in time",
+      "timeout": "no answer in time",
+      "session_ended": "the instance's session ended",
+      "invalid_result": "the agent's answer could not be read",
+      "no_upload": "no upload arrived",
+      "dump_failed": "the JVM could not write the dump",
+      "upload_failed": "the upload broke off",
+      "upload_timeout": "the upload stalled",
+      "storage_full": "the heap dump storage is full",
+      "too_large_for_server": "larger than the server accepts",
+      "invalid_upload": "the upload was damaged",
+      "server_restarted": "the server restarted during the upload",
+      "unknown": "reason not known to this version"
+    },
+    "download": "Download",
+    "delete": "Delete",
+    "deleteTitle": "Delete this heap dump?",
+    "deleteBody": "The encrypted file and its key are destroyed; it cannot be downloaded again. The record stays in the list as deleted.",
+    "deleteConfirm": "Delete",
+    "deleteFailed": "The heap dump could not be deleted.",
+    "disabledNotice": "Heap dumps are off on this agent. To allow them, set diagnostics.heap-dump.enabled: true in the agent's local configuration file (argos-agent.yml) and restart the application. This setting cannot be changed from the server.",
+    "unsupportedNotice": "This JVM cannot write a heap dump: only HotSpot JVMs are supported (OpenJ9 and others are not).",
+    "spaceNotice": "The agent's heap dump directory has too little free space (it needs 1.5 times the used heap). Free disk space or point diagnostics.heap-dump.dir at a larger disk.",
+    "tooLargeNotice": "The compressed dump passed the agent's limit (diagnostics.heap-dump.max-bytes) and was not uploaded. It stays on the application server at this path:",
+    "keptLocal": "Also kept on the application server at:",
+    "analysis": "Open the downloaded file in Eclipse MAT or VisualVM (gunzip it first if the tool asks)."
   }
 }

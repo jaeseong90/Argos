@@ -607,6 +607,21 @@ public final class AgentConfig {
     return getInt(ConfigKeys.METRICS_MICROMETER_MAX_SERIES);
   }
 
+  /** {@code metrics.gc-events.enabled}: one GC event per collection (ADR-0010 C-282 (1)). */
+  public boolean gcEventsEnabled() {
+    return getBoolean(ConfigKeys.METRICS_GC_EVENTS_ENABLED);
+  }
+
+  /** {@code diagnostics.crash-log.enabled}: JVM crash logs of earlier processes (C-282 (2)). */
+  public boolean crashLogEnabled() {
+    return getBoolean(ConfigKeys.CRASH_LOG_ENABLED);
+  }
+
+  /** {@code diagnostics.crash-log.paths}: extra directories searched for crash logs. */
+  public List<String> crashLogPaths() {
+    return getList(ConfigKeys.CRASH_LOG_PATHS);
+  }
+
   /** {@code redis.capture-key}: the first key name of a Redis command in its operation text. */
   public boolean redisCaptureKey() {
     return getBoolean(ConfigKeys.REDIS_CAPTURE_KEY);
@@ -688,6 +703,33 @@ public final class AgentConfig {
 
   public int threadDumpMaxBytes() {
     return getInt(ConfigKeys.THREAD_DUMP_MAX_BYTES);
+  }
+
+  // --- diagnostics.heap-dump.* (ADR-0010 C-282 (3)) ------------------------------------------
+
+  /** {@code diagnostics.heap-dump.enabled}: the HEAP_DUMP command may run (off by default). */
+  public boolean heapDumpEnabled() {
+    return getBoolean(ConfigKeys.HEAP_DUMP_ENABLED);
+  }
+
+  /** {@code diagnostics.heap-dump.dir}, or null for {@code <java.io.tmpdir>/argos-heapdumps}. */
+  public String heapDumpDir() {
+    return getString(ConfigKeys.HEAP_DUMP_DIR);
+  }
+
+  /** {@code diagnostics.heap-dump.max-bytes}: compressed bytes uploaded at most. */
+  public long heapDumpMaxBytes() {
+    return getLong(ConfigKeys.HEAP_DUMP_MAX_BYTES);
+  }
+
+  /** {@code diagnostics.heap-dump.max-rate}: upload bytes per second. */
+  public long heapDumpMaxRate() {
+    return getLong(ConfigKeys.HEAP_DUMP_MAX_RATE);
+  }
+
+  /** {@code diagnostics.heap-dump.keep-local}: the file stays after a successful upload. */
+  public boolean heapDumpKeepLocal() {
+    return getBoolean(ConfigKeys.HEAP_DUMP_KEEP_LOCAL);
   }
 
   // --- remote-config.*, log.* -----------------------------------------------------------------

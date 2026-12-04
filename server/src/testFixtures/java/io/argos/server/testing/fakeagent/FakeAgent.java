@@ -554,6 +554,110 @@ public final class FakeAgent implements AutoCloseable {
     }
   }
 
+  // --- UploadArtifact (ADR-0010 C-282 (3)) ---
+
+  /** An {@code UploadArtifact} call with the agent's token and session metadata. */
+  public ArtifactCall uploadArtifact() {
+    return uploadArtifact(CallSpec.defaults());
+  }
+
+  /** An {@code UploadArtifact} call with {@code spec}'s metadata (no deadline). */
+  public ArtifactCall uploadArtifact(CallSpec spec) {
+    Metadata headers = new Metadata();
+    String bearer = spec.tokenOverride() != null ? spec.tokenOverride() : token;
+    if (spec.withToken() && bearer != null) {
+      headers.put(AUTHORIZATION, "Bearer " + bearer);
+    }
+    if (spec.withSessionMetadata()) {
+      int instance = spec.instanceIdOverride() != null ? spec.instanceIdOverride() : instanceId();
+      String sessionIdValue =
+          spec.sessionIdOverride() != null ? spec.sessionIdOverride() : sessionId();
+      headers.put(INSTANCE_ID, Integer.toUnsignedString(instance));
+      if (sessionIdValue != null) {
+        headers.put(SESSION_ID, sessionIdValue);
+      }
+    }
+    Channel intercepted =
+        ClientInterceptors.intercept(channel, MetadataUtils.newAttachHeadersInterceptor(headers));
+    ArtifactCall call = new ArtifactCall();
+    call.requests =
+        ClientCalls.asyncClientStreamingCall(
+            intercepted.newCall(AgentServiceGrpc.getUploadArtifactMethod(), CallOptions.DEFAULT),
+            call.responses);
+    return call;
+  }
+
+  /** One {@code UploadArtifact} call: send messages, then {@link #complete} and {@link #await}. */
+  public static final class ArtifactCall {
+    private final java.util.concurrent.CompletableFuture<ArtifactResult> done =
+        new java.util.concurrent.CompletableFuture<>();
+    private final AtomicReference<io.argos.proto.v1.ArtifactAck> ack = new AtomicReference<>();
+    private StreamObserver<io.argos.proto.v1.ArtifactChunk> requests;
+    private final StreamObserver<io.argos.proto.v1.ArtifactAck> responses =
+        new StreamObserver<>() {
+          @Override
+          public void onNext(io.argos.proto.v1.ArtifactAck value) {
+            ack.set(value);
+          }
+
+          @Override
+          public void onError(Throwable t) {
+            done.complete(new ArtifactResult(Status.fromThrowable(t), null));
+          }
+
+          @Override
+          public void onCompleted() {
+            done.complete(new ArtifactResult(Status.OK, ack.get()));
+          }
+        };
+
+    /** Sends one message (ignored once the call ended). */
+    public ArtifactCall send(io.argos.proto.v1.ArtifactChunk chunk) {
+      if (!done.isDone()) {
+        requests.onNext(chunk);
+      }
+      return this;
+    }
+
+    /** Ends the agent's side. */
+    public ArtifactCall complete() {
+      if (!done.isDone()) {
+        requests.onCompleted();
+      }
+      return this;
+    }
+
+    /** Cancels the call. */
+    public void cancel() {
+      requests.onError(Status.CANCELLED.withDescription("test cancel").asRuntimeException());
+    }
+
+    /** Whether the server ended the call. */
+    public boolean ended() {
+      return done.isDone();
+    }
+
+    /** The server's answer within {@code timeout}. */
+    public ArtifactResult await(Duration timeout) {
+      try {
+        return done.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        throw new IllegalStateException("no answer to the artifact upload", e);
+      }
+    }
+  }
+
+  /**
+   * The end of an {@code UploadArtifact} call.
+   *
+   * @param status the call's status
+   * @param ack the {@code ArtifactAck} of an accepted upload, else null
+   */
+  public record ArtifactResult(Status status, io.argos.proto.v1.ArtifactAck ack) {}
+
   private CallResult call(BatchKind kind, byte[] payload, long seq, boolean gzip, CallSpec spec) {
     Metadata headers = new Metadata();
     String bearer = spec.tokenOverride() != null ? spec.tokenOverride() : token;

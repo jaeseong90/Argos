@@ -671,7 +671,7 @@ describe('overview: running batches and recent events (docs/15 §9.13)', () => {
     expect(items[3]?.querySelector('a')?.getAttribute('href')).toMatch(/^\/apps\/1\/dashboard/);
     // The events window is the last 24 hours, per application through the events API.
     const call = stub.calls('GET /api/v1/apps/1/events')[0];
-    expect(call?.query.getAll('type')).toEqual(['deploy', 'start', 'stop', 'config']);
+    expect(call?.query.getAll('type')).toEqual(['deploy', 'start', 'stop', 'config', 'crash']);
     const from = Date.parse(call?.query.get('from') ?? '');
     const to = Date.parse(call?.query.get('to') ?? '');
     expect(to - from).toBe(24 * 60 * 60_000);

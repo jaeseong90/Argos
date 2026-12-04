@@ -19,6 +19,7 @@ public final class MetricRouter implements MetricProvider {
   private final SelfProvider self;
   private final Duration retention;
   private final LogErrorsProvider logs;
+  private volatile MetricProvider crashes;
 
   public MetricRouter(
       WindowProvider windows,
@@ -62,8 +63,17 @@ public final class MetricRouter implements MetricProvider {
       case REGISTRY -> registry.read(r);
       case SELF -> self.read(r);
       case LOG -> logs != null ? logs.read(r) : MetricValue.unavailable();
+      case CRASH -> {
+        MetricProvider c = crashes;
+        yield c != null ? c.read(r) : MetricValue.unavailable();
+      }
       case EVENT, NONE -> MetricValue.unavailable();
     };
+  }
+
+  /** The source of {@code jvm_crashes} (ADR-0010 C-282 (2)); set once when the server starts. */
+  public void crashes(MetricProvider provider) {
+    this.crashes = provider;
   }
 
   private static MetricValue larger(MetricValue a, MetricValue b) {

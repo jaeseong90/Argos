@@ -24,8 +24,9 @@ class DefaultTemplatesTest {
 
   @Test
   @DisplayName(
-      "T-SV-033 14 templates in Appendix A order; 10 for applications (batch only with BATCH"
-          + " transactions), 4 server self rules; every part is a valid rule with the 3m warm-up")
+      "T-SV-033 14 templates in Appendix A order and the JVM crash template (C-282 (2), manual"
+          + " only); 10 for applications (batch only with BATCH transactions), 4 server self rules;"
+          + " every part is a valid rule with the 3m warm-up")
   void fourteenTemplates() {
     List<Template> all = DefaultTemplates.standard().all();
     assertThat(all)
@@ -44,8 +45,12 @@ class DefaultTemplatesTest {
             "server_disk",
             "ingest_lag",
             "channel_failure",
-            "cert_token_expiry");
+            "cert_token_expiry",
+            "jvm_crash");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("server"))).hasSize(4);
+    assertThat(all.stream().filter(t -> t.appliesWhen().equals("manual")))
+        .extracting(Template::key)
+        .containsExactly("jvm_crash");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("batch"))).hasSize(1);
     for (Template t : all) {
       assertThat(t.version()).isEqualTo(1);

@@ -162,6 +162,10 @@ enum CommandType {
   GC_RUN = 11;
   // Loaded class names (arg: "prefix", a package prefix), <= 5,000 names. Operator or above.
   LOADED_CLASSES = 12;
+  // Heap dump (HotSpotDiagnosticMXBean.dumpHeap, live objects), uploaded gzip-compressed over
+  // AgentService.UploadArtifact (ADR-0010 C-282 (3)). Administrator, 30-minute cooldown. The agent
+  // refuses it unless its local diagnostics.heap-dump.enabled is true (never remotely settable).
+  HEAP_DUMP = 13;
 }
 
 // key <= 128 B, value <= 1 KiB.

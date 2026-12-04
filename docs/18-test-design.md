@@ -1252,3 +1252,95 @@ WO-53 추적성 보고서에서 결과는 있으나 시험 ID가 하나도 없�
 | T-SV-063g | (C-280) 실서버(`LogsIngestIT`, 실제 PG·CH·gRPC TLS·FakeAgent): `SendLogs` → `logs` 행(서버 재마스킹), 검색(토큰·부분 문자열·레벨·로거)·막대·로거·트레이스 로그 API 값 = 보낸 줄, 다른 앱 범위 404 | 통합 | F-S13 |
 | T-API-022a | (C-280 (7)) 로그 API 요청 규칙(`LogsServiceTest`): 검색어 ClickHouse 토큰 ≤ 8·구두점 분리, 레벨·방식·막대 간격 | 단위 | F-S13 |
 | T-UI-087 | (C-280 (7)(10)) 로그 화면(`LogsPage.test.tsx`): URL 범위로 묻고 행·건수·레벨 막대, 필터 = API 필터, 행 상세(메시지·스택·MDC·트랜잭션 링크), 커서 다음 페이지, 빈 상태, 수집 텍스트는 텍스트로(XSS 시드 무력), 트랜잭션 로그 탭 | 단위 | F-S13, SEC-62 |
+
+### A.11 gRPC 계측 (F-A37, ADR-0010 C-281 (3))
+
+grpc 모듈(10 §6.16)과 agent-dist의 재배치 복원(`restoreAppLibraryReferences`·`checkAppLibraryReferences`)의 시험. 모듈 단위는 `:agent:agent-instrumentation:grpc:check`(`test` grpc-java 1.36.0 in-process, `testLatest` 1.85.1 in-process와 Netty, 둘 다 JDK 8), 종단은 `-Pagent.e2e=shop-grpc@21 --tests 'io.argos.agent.testing.grpc.*'`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-084a | (C-281 (3)) 클라이언트 단위(`GrpcClientTest`): 트랜잭션 안 blocking·future·async 단항 호출이 각각 외부 호출 step 하나(이름 `grpc://<authority>`, detail `demo.Greeter/SayHello`, 상태 200, `ext_count`), async는 gRPC 스레드에서 닫혀도 호출한 트랜잭션에, 서버가 받은 traceparent = 트랜잭션 trace·span. 트랜잭션 밖 호출은 step·헤더 없음(서버 트랜잭션은 새 트레이스), 빌더 하나로 채널 두 개를 만들어도 인터셉터 하나 | 단위 | F-A37 |
+| T-AG-084b | (C-281 (3)) 클라이언트 실패 분류(`GrpcClientTest`): DEADLINE_EXCEEDED → TIMEOUT·504·detail에 코드, NOT_FOUND → OTHER·404, 연결 실패 아닌 UNAVAILABLE(in-process 이름 없음) → OTHER·503, 앱이 받는 상태는 그대로 | 단위 | F-A37 |
+| T-AG-084c | (C-281 (3), C-142) 전파 규칙(`GrpcClientTest`): `propagation.exclude-hosts`면 헤더 없음(step은 기록), 앱의 traceparent 보존·연산에 덧붙임, `propagation.argos-state.hosts`면 `tracestate` `argos=` 엔트리 | 단위 | F-A37, F-A32 |
+| T-AG-084d | (C-281 (3)) 스트리밍 클라이언트(`GrpcClientTest`): 서버 스트리밍 5개·클라이언트 스트리밍 3개가 각 step 하나, 스트림 끝에 닫히고 detail에 `(sent n, received m)` | 단위 | F-A37 |
+| T-AG-084e | (C-281 (3)) 서버 트랜잭션 단위(`GrpcServerTest`): 호출 하나 = `kind=HTTP`, 서비스 이름 `GRPC /demo.Greeter/SayHello`(fix), 메서드 `GRPC`, 경로 `/demo.Greeter/SayHello`, 상태 200, 호출자 traceparent 채택(parent span = 호출 트랜잭션 span), 서버 스레드의 서비스 메서드에서 현재 트랜잭션. 서버·클라이언트 스트리밍은 각각 시작~종료 트랜잭션 하나 | 단위 | F-A37 |
+| T-AG-084f | (C-281 (3)) 서버 상태 대응(`GrpcServerTest`, 표 전체는 T-AG-084g): NOT_FOUND 404·RESOURCE_EXHAUSTED 429는 상태만(오류 아님·에러 클래스·ERROR step 없음), UNAVAILABLE 503은 오류 + 에러 클래스 `grpc.<CODE>`·메시지 = description, 서비스 메서드 예외 → 500 `grpc.UNKNOWN`·예외 메시지·ERROR step, 실행 중 기한이 지나면 504 `grpc.DEADLINE_EXCEEDED`(메서드가 뒤에 OK로 닫아도) | 단위 | F-A37 |
+| T-AG-084g | (C-281 (3)) 상태 표 단위(`GrpcStatusTest`): gRPC 코드 17개 전부의 HTTP 상태, 서버 오류·에러 클래스는 500 이상 6개(UNKNOWN·DEADLINE_EXCEEDED·UNIMPLEMENTED·INTERNAL·UNAVAILABLE·DATA_LOSS)만, 모르는 코드 500, authority 파서(host:port·[v6]:port·host·사용자 정보), 닫힌 step detail 형식 | 단위 | F-A37 |
+| T-AG-084h | (C-281 (3)) 모듈 단위(`GrpcModuleTest`): id `grpc`·모듈 id 25·helper 7개 순서, witness, `ManagedChannelImplBuilder`·`ServerImplBuilder`의 `build()`만 일치(인터셉터 목록 필드가 없는 전달 빌더·in-process 빌더 불일치) | 단위 | F-A37 |
+| T-AG-084i | (C-281 (3)) Netty 전송(`GrpcNettyTest`, `testLatest`만): loopback Netty에서 step 이름 `grpc://127.0.0.1:<port>`, 서버 트랜잭션이 호출 트랜잭션의 자식, 클라이언트 주소 기록. 거부된 연결(UNAVAILABLE + ConnectException) → CONNECT_FAIL·503 | 단위 | F-A37 |
+| T-AG-084j | (C-281 (3)) 제외 규칙(`GrpcServerTest`): `instrumentation.ignore-paths`의 `/demo.Greeter/Say*`에 맞는 서버 호출은 트랜잭션 없음 | 단위 | F-A37, F-A23 |
+| T-AG-084k | (C-281 (3)) 종단(`grpc.GrpcE2eTest`, shop-grpc 두 JVM + 릴리스 에이전트 + JVM마다 TLS FakeCollector, grpc-java 1.85.1·Netty 4.2, `-Pagent.e2e=shop-grpc@21`): A의 blocking·future·async 호출이 A의 외부 호출 step·통계 `grpc://127.0.0.1:<port>`, B의 `GRPC /demo.Greeter/SayHello` 트랜잭션이 같은 트레이스(parent span = A span, `incoming_trace`), 서버 스트리밍 5개는 step 하나(`(sent 1, received 5)`)·B 트랜잭션 하나, DEADLINE_EXCEEDED는 A TIMEOUT·504·B 504 `grpc.DEADLINE_EXCEEDED`, 거부된 연결은 CONNECT_FAIL step·통계, B에서 NOT_FOUND는 404·오류 아님, INTERNAL은 500 `grpc.INTERNAL` | 통합 | F-A37 |
+| T-AG-084l | (C-281 (3)) 에이전트 자신의 gRPC 비계측(`grpc.GrpcE2eTest`): 두 JVM의 변환 목록에서 grpc 모듈 변환은 `io.grpc.internal.ManagedChannelImplBuilder`·`ServerImplBuilder`뿐, `io.argos.agent.shaded.` 클래스 변환 0, 수집기 세션의 트랜잭션·step 0 | 통합 | F-A37, F-A35 |
+| T-AG-084m | (C-281 (3), C-23) 재배치 복원(`AppLibraryReferencesTest`, build-logic): 상수 풀 Utf8 재작성(길이 변경, 클래스 파일 유효), `io.grpc` 내부 이름·디스크립터·문자열만 복원(다른 셰이딩 패키지·비슷한 이름 그대로), `restoreAppLibraryReferences`가 모듈 클래스만 쓰고 `checkAppLibraryReferences`가 재배치 참조·복원 누락·모듈 없음을 거부. archTest B-4 예외는 `appLibraries`에 적힌 모듈만(`AgentBoundaryRulesTest`), 운영 레이아웃은 `grpc → io.grpc`뿐(`AgentArchitectureTest`). agent-dist `verifyAgentJar`의 `checkAppLibraryReferences`가 실제 jar 검사 | 단위 | F-A37, F-A31 |
+| T-UI-091 | (C-281 (3)) gRPC 라벨(`features/transaction/model/stepLabel.test.ts`): 외부 호출 step의 호스트가 `grpc://`면 배지 "gRPC"(다른 종류·호스트 이름에 단어만 있으면 그대로), 트레이스 외부 노드 `grpc://` "gRPC", 피호출 서비스 `GRPC /…`인 호출 행 "gRPC call to"(대소문자 다른 이름·`GET /grpc/…`는 HTTP 호출) | 단위 | F-A37 |
+
+### A.12 MongoDB·RabbitMQ 계측 (F-A37, ADR-0010 C-281 (1), (2))
+
+mongodb·rabbitmq 모듈(10 §6.15)의 시험. 모듈 단위는 `:agent:agent-instrumentation:{mongodb,rabbitmq}:test`(하한, JDK 8)·`testModern`(상한, JDK 17), 종단은 `:agent:agent-testing:integrationTest -Pagent.e2e=shop-messaging@21 --tests '*MongoE2e*' --tests '*RabbitE2e*'`(다이제스트 고정 컨테이너, 한 번에 하나).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-083a~f | (C-281 (1)) MongoDB 모듈 단위(`MongoAdviceTest`·`MongoModuleTest`, 시험용 wire 프로토콜 서버 `FakeMongoServer`(OP_MSG·OP_QUERY), 동기 드라이버 4.0.6(`test`, JDK 8)·5.8.1(`testModern`, JDK 17), 실제 tracer). a: insert·find·ping이 `mongodb://127.0.0.1:<port>` 외부 호출(HTTP) step 3개, 연산 `insert orders`·`find orders`·`ping`, ext_count 3 / b: 문서·필터 값(센티널)이 step detail·사전 텍스트에 없음 / c: 서버 오류 응답 OTHER, 소켓 읽기 시간 초과 TIMEOUT, 닫힌 포트는 시간 초과된 서버 대기마다 `(server selection)` 실패 step(4.0.6 1개, 5.8.1 1~2개, 첫 시드 호스트, CONNECT_FAIL), 드라이버 예외는 앱에 그대로 / d: 두 번 `build()`·복사한 설정도 에이전트 리스너 하나, 앱 자신의 리스너는 유지되고 모든 명령을 받음 / e: 트랜잭션 밖·모듈 원격 끄기면 기록 없음 / f: 식별·helper·witness(4.0+ `internal.connection.Cluster`)·매처(빌더 `build()`와 `commandListeners` 필드, `BaseCluster`·`SingleServerCluster`의 `selectServer` 하나, 인터페이스 제외)·연산 텍스트(제어 문자·255자) | 단위 | F-A37 |
+| T-AG-083g~l | (C-281 (2)) RabbitMQ 모듈 단위(`RabbitAdviceTest`·`RabbitModuleTest`, Spring AMQP 2.4.17·amqp-client 5.14.3(`test`, JDK 8)·4.1.2·5.31.0(`testModern`, JDK 17), 브로커 없음: 시험 채널(JDK 프록시)·거부 포트, 실제 tracer). g: `convertAndSend`가 `amqp://broker.internal:5671` MESSAGE step(연산 `(default)/shop.orders`·`shop.events/audit`, 이름 없는 송신은 템플릿 기본 exchange·routing key), 메시지에 트랜잭션의 traceparent, 트랜잭션 밖은 기록·헤더 없음 / h: `propagation.exclude-hosts`는 헤더 없음, 앱 traceparent 보존 + 연산에 덧붙임 / i: 연결이 거부된 송신은 연결 팩토리 호스트의 실패 step 하나(CONNECT_FAIL), `AmqpConnectException`은 앱에 그대로 / j: `MessageListener`·`ChannelAwareMessageListener` 호출 = MESSAGE 트랜잭션 `rabbitmq:<queue>`(fix, status 0, traceparent 채택), 위임 사슬은 하나, 예외는 error + 그대로, 다른 트랜잭션 안은 추가 없음 / k: 배치 리스너는 배치 하나(첫 메시지의 큐·traceparent) / l: 식별·witness·매처(`doSend`·`send` 각 하나, 어댑터의 `onMessage`·`onMessageBatch`, `RabbitTemplate`·인터페이스 제외)·연산·호스트 텍스트(역조회 없음)·연결 실패 판정 | 단위 | F-A37 |
+| T-AG-083m~n | (C-281 (1)) MongoDB 종단(`messaging.MongoE2eTest`, shop-messaging + 릴리스 에이전트 + TLS FakeCollector, `mongo:8.0.17` 컨테이너 다이제스트 고정·512 MiB, Spring Data MongoDB·드라이버 5.5.2, `-Pagent.e2e=shop-messaging@21`). m: `/api/mongo/orders`의 insert·count·find가 `mongodb://host:port` step(`insert orders`·`aggregate orders`·`find orders`)과 외부 호출 통계 / n: 문서·필터 값 센티널 `ARGOS_SEED_MONGO_c281`이 수집기가 받은 바이트·사전·세션 메시지·에이전트 로그에 0 | 통합 | F-A37 |
+| T-AG-083o~q | (C-281 (2)) RabbitMQ 종단(`messaging.RabbitE2eTest`, `rabbitmq:4.1.7-alpine` 컨테이너 다이제스트 고정·512 MiB, Spring AMQP 3.2.12, `-Pagent.e2e=shop-messaging@21`). o: `RabbitTemplate` 송신 MESSAGE step `(default)/shop.orders` → `@RabbitListener` 트랜잭션 `rabbitmq:shop.orders`가 같은 트레이스·부모 span = 송신 트랜잭션, 외부 호출 통계 / p: direct exchange `shop.events`·routing key `audit` → 일반 `MessageListener`의 `rabbitmq:shop.audit`가 같은 트레이스 / q: 배치 리스너 호출 수 = `rabbitmq:shop.orders.batch` 트랜잭션 수, 5건 수신 | 통합 | F-A37 |
+| T-UI-090 | (C-281) step 배지·트레이스 라벨(`features/transaction/model/stepLabel.test.ts`): 외부 호출(HTTP) step의 `mongodb://`(`mongodb+srv://`) 호스트는 "MongoDB", MESSAGE step의 `amqp://`(`amqps://`) 호스트는 "RabbitMQ", 다른 종류·이름만 든 호스트는 종류 그대로, 트레이스 외부 노드 MongoDB·RabbitMQ, 피호출 서비스 `rabbitmq:<queue>`는 "RabbitMQ message to" | 단위 | F-A37 |
+
+### A.13 GC 이벤트·JVM 비정상 종료 로그 (F-A38, ADR-0010 C-282 (1), (2))
+
+GC 이벤트(10 §11.2, 11 §4.3, 12 §3.5, 13 §3.7, 14 §4.10, 15 §9.8)와 비정상 종료 로그(10 §12.3, 11 §4.2, 12 §4.5, 13 §12, 16 §8.3)의 시험이다. 에이전트 단위는 `./gradlew :agent:agent-core:test --tests '*GcEventsTest*' --tests '*CrashLogTest*'`, 종단은 `./gradlew :agent:agent-testing:integrationTest --tests '*PostmortemE2eTest*'`(기본 shop-boot3@21, 크래시 검색 60초 대기 포함 약 2분), 서버는 `./gradlew :server:test --tests '*PostmortemLimitsTest*' --tests '*JvmCrashesProviderTest*'`와 `./gradlew :server:integrationTest --tests 'io.argos.server.crash.*'`, UI는 `corepack pnpm vitest run src/features/instances/metrics/GcEventsPanel.test.tsx src/features/instances/crashes/CrashesTab.test.tsx`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-085a | (C-282 (1)) 실행 중인 JDK의 `System.gc()` → JMX 알림 → `GcEvent` 하나(`GcEventsTest`): D-25 라벨이 `GcNameMapper`와 같음, 원인 `System.gc()`, 시작 시각, 힙 전후, 힙 풀 1~4개(전 used 내림차순, 합 ≤ 힙 전) | 단위 | F-A38, D-25 |
+| T-AG-085b | (C-282 (1)) 알림 → 이벤트 대응: 힙 합계는 힙 풀만(Metaspace 제외), 상위 4개 풀, major = action의 major 또는 `gc_type=old`, cycle 빈은 pause 아님 | 단위 | F-A38, D-25 |
+| T-AG-085c | (C-282 (1)) 알림 큐 상한 512: 넘치면 버리고 셈(막지 않음), 꺼지면 큐를 비우고 보내지 않음 | 단위 | F-A38, D-13 |
+| T-AG-085d | (C-282 (1)) 분당 120개 상한(`GcEventSelector`): major·1초 이상 정지가 먼저, 나머지는 긴 것부터 분의 남은 몫 ÷ 남은 수집 횟수, 분 초반 폭주 뒤에도 30초의 major 통과, 분 합계 ≤ 120, 새 분은 다시 시작 | 단위 | F-A38, D-13 |
+| T-AG-085e | (C-282 (1)) 상한을 넘은 이벤트가 `argos_agent_gc_events_dropped_total`에 더해짐 | 단위 | F-A38, D-13 |
+| T-AG-085f | (C-282 (1)) `MetricCollector`: 첫 수집에 리스너 설치, 그 주기 이벤트가 `MetricBatch.gc_events`로, 드롭 카운터 시리즈, `metrics.gc-events.enabled=false`면 설치·전송 없음 | 단위 | F-A38 |
+| T-AG-085g | (C-282 (2)) JDK 17 hs_err 허용 구획(`CrashLogTest`): 머리·Command Line·Host·Time·현재 스레드·Native/Java frames·siginfo·Heap·VM Arguments·OS·CPU·Memory·vm_info만, 레지스터·스택 상단·명령어·환경 변수·동적 라이브러리·이벤트 로그·스레드 목록·전역 플래그·시그널·meminfo·cpuinfo의 센티널 0, VM 인수·java_command·대시 없는 `key=value`의 비밀 키 마스킹, 충돌 시각 | 단위 | F-A38, SEC-20 |
+| T-AG-085h | (C-282 (2)) JDK 8(Windows) hs_err: 같은 허용·마스킹, 영역 없는 `time:`은 JVM 시간대 | 단위 | F-A38, SEC-20 |
+| T-AG-085i | (C-282 (2)) 상한: 본문 256 KiB(`truncated`), 줄 4,096자, 모르는 구획 버림, 읽을 수 없는 시각은 0 | 단위 | F-A38 |
+| T-AG-085j | (C-282 (2)) 검색: 작업 디렉터리·tmpdir·`-XX:ErrorFile`(%p)·설정 경로, 현재 pid 제외, 7일 초과 제외, 심볼릭 링크 제외(만들 수 있는 OS), 최신 5개, 크기·수정 시각·pid, 원본 유지 | 단위 | F-A38 |
+| T-AG-085k | (C-282 (2)) 작업: 시작 60초 뒤 한 번 검색(꺼져 있으면 기다림), 세션이 있을 때 한 번씩 전송, 30분 뒤 포기 | 단위 | F-A38 |
+| T-AG-085l | (C-282 (1), (2)) 종단(`metric.PostmortemE2eTest`, shop 앱 + 릴리스 에이전트 + TLS FakeCollector): `GC_RUN` 뒤 `System.gc()` 원인 `GcEvent`, 작업 디렉터리에 미리 둔 hs_err가 약 60초 뒤 `CrashReport` 한 번(허용 구획만, 센티널 0, 원본 유지) | 통합 | F-A38, SEC-20 |
+| T-SV-068a | (C-282 (1)) 수신 상한(`PostmortemLimitsTest`): `gc_events` 1,000·풀 4·이름 64 B·원인 128 B | 단위 | F-A38, SEC-11 |
+| T-SV-068b | (C-282 (2)) `CrashReport` 상한: 본문 256 KiB·요약 1 KiB·이름 256 B, 디렉터리가 든 이름은 형식 오류 | 단위 | F-A38, SEC-11 |
+| T-SV-068c | (C-282 (1)) 실서버(`crash.PostmortemIT`, 실제 PG·CH·gRPC TLS·FakeAgent): `MetricBatch.gc_events` → `gc_events` → `GET /instances/{id}/gc-events` 필드·최신순·회수량·풀·요약 합계·`min_ms`, 7일 넘는 범위 400 | 통합 | F-A38 |
+| T-SV-068d | (C-282 (2)) 실서버: `CrashReport` → `crash_reports` 한 행(재전송은 같은 행), PG 텍스트·봉투에 센티널 0(봉투 암호화), `events` `crash`가 충돌 시각에, `jvm_crashes` 수 | 통합 | F-A38, SEC-22 |
+| T-SV-068e | (C-282 (2)) 보존: 수신 후 90일 지난 보고 삭제 | 통합 | F-A38 |
+| T-SV-068f | (C-282 (2)) 알림 지표 `jvm_crashes`(`JvmCrashesProviderTest`): 앱·인스턴스 창 수, 0은 값, 실패는 no data, 10초 캐시. 템플릿 `jvm_crash`는 manual(`DefaultTemplatesTest`, 권장 적용에서 빠짐: `AlertTemplatesIT`) | 단위 | F-A38, F-S24 |
+| T-API-024a | (C-282 (2)) 권한(`crash.PostmortemIT`): 목록 viewer, 본문 viewer 403·운영자 200(복호화)·`SENSITIVE_VIEW` `crash_report` 감사, 없는 id 404. 앱 범위는 `AppScopeSweepContractTest`가 새 경로 3개를 자동 포함 | 통합 | F-A38, SEC-21 |
+| T-UI-092a | (C-282 (1)) GC 표식(`GcEventsPanel.test.tsx`): major·1초 이상 정지만, 긴 정지는 위험 색, 최대 200개 긴 것부터 | 단위 | F-A38 |
+| T-UI-092b | (C-282 (1)) GC 이벤트 표: 요약 줄, 행, 1초 이상 정지 강조·배지, 수집된 원인은 텍스트, '긴 정지만' 스위치 | 단위 | F-A38, SEC-61 |
+| T-UI-092c | (C-282 (2)) 비정상 종료 탭(`CrashesTab.test.tsx`): viewer는 목록만(본문 요청 0), 운영자는 본문 CodeBlock(수집된 `<script>`는 텍스트), 다른 보고 선택, 빈 상태 | 단위 | F-A38, SEC-61 |
+| T-UI-092d | (C-282 (2)) 크래시 이벤트는 그 인스턴스의 위험 색 차트 표식(`instanceMarkers`) | 단위 | F-A38 |
+
+### A.14 힙 덤프 (F-A39, ADR-0010 C-282 (3), SEC-94)
+
+`HEAP_DUMP` 명령·`UploadArtifact`·암호화 저장·내려받기의 시험. 에이전트 단위는 `:agent:agent-core:test --tests '*HeapDumpCommandTest*' --tests '*RemoteConfigContractTest*'`, 전송 통합은 `:agent:agent-core:integrationTest --tests '*ArtifactUploadIntegrationTest*'`, 종단은 `:agent:agent-testing:integrationTest --tests '*HeapDumpE2eTest*'`(shop-boot3, JDK 21, 약 2분), 서버는 `:server:integrationTest --tests '*HeapDumpIT'`·`:server:securityTest --tests '*HeapDumpSecurityTest'`, UI는 `HeapDumpPanel.test.tsx`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-086a | (C-282 (3)) 기본 꺼짐(`HeapDumpCommandTest`): `diagnostics.heap-dump.enabled` 기본 false, 명령은 `REJECTED disabled: … diagnostics.heap-dump.enabled …`, 두 번 연속 거부(쿨다운 시작 안 함), 덤프·업로드 0 | 단위 | F-A39, SEC-94 |
+| T-AG-086b | (C-282 (3)) 원격으로 켤 수 없음(`RemoteConfigContractTest`): 다섯 키 모두 기본 allow 밖·Remote `-`, 로컬 allow가 `**`·`diagnostics.**`·`diagnostics.heap-dump.*`여도 `immutable`(`argos.` 접두 포함), 없는 하위 키도 불변 | 단위 | SEC-94, SEC-23 |
+| T-AG-086c | (C-282 (3)) 거부(`HeapDumpCommandTest`): HotSpot 아님 `unsupported`, 여유 공간 < 사용 힙 × 1.5 `insufficient_space`(슬롯 해제), 전송 없음 `unsupported`, 덤프 0 | 단위 | F-A39 |
+| T-AG-086e | (C-282 (3)) 스트리머(`HeapDumpCommandTest`): gzip `ArtifactData` ≤ 1 MiB·진행 오프셋·SHA-256·gunzip 원문 일치, 8 MiB/s 상한 페이싱(가상 시계), 흐름 제어가 멈추면 끝없이 기다리지 않음 | 단위 | F-A39 |
+| T-AG-086g | (C-282 (3)) 작업(`HeapDumpCommandTest`): 즉시 `OK dumping`, `argos-artifact` 스레드, 0700 디렉터리의 `argos-heap-<id>.hprof`, 헤더·데이터·`COMPLETE` 트레일러, 확인 뒤 로컬 파일 삭제, `keep-local`은 남기고 경로 보고, 서버 거부·덤프 실패는 삭제(`FAILED` 트레일러), `max-bytes` 초과는 `TOO_LARGE`·경로·파일 유지 | 단위 | F-A39, SEC-94 |
+| T-AG-086h | (C-282 (3)) 에이전트 쿨다운 1,800초, 핸들러 설치 | 단위 | F-A39, SEC-24 |
+| T-AG-086i | (C-282 (3)) 실제 HotSpot 덤프(`HeapDumpCommandTest`, 테스트 JVM): 올린 gzip을 풀면 `JAVA PROFILE 1.0.2`, 로컬 파일 없음 | 단위 | F-A39 |
+| T-AG-086j | (C-282 (3)) 종단(`command.HeapDumpE2eTest`, shop-boot3 `-Xmx256m` + 릴리스 에이전트 + TLS FakeCollector, 로컬 설정으로 켬, 2 MiB/s): `OK dumping` → 유효한 gzip HPROF(헤더·앱 힙의 센티널), 메시지 ≤ 1 MiB, 속도 상한, 업로드 중 트랜잭션 배치 계속 도착, 로컬 파일 삭제 | 통합 | F-A39 |
+| T-AG-086k | (C-282 (3)) 전송(`ArtifactUploadIntegrationTest`, 실제 grpc-netty): 24 MiB 비압축 데이터를 8 MiB/s로 올리는 동안 같은 연결의 트랜잭션 배치가 모두 1초 안에 응답, 서버가 전부 받음·세션 메타데이터 | 통합 | F-A39 |
+| T-SV-069a | (C-282 (3)) 왕복(`HeapDumpIT`, 실제 PG·gRPC TLS·FakeAgent): 관리자 요청 → `dumping` → 업로드 → `available`, 저장 파일에 센티널·HPROF·gzip 매직 없음, 크기 = 세그먼트 암호문 크기, `key_enc`는 `v1:` 봉투, 0700·0600, 내려받기 = 올린 바이트(센티널은 gunzip 뒤에만)·`application/gzip`·attachment·no-store, 감사 REQUESTED·DOWNLOADED·DELETED, 삭제 뒤 파일·키 없음·409 | 통합 | F-A39, SEC-94 |
+| T-SV-069b | (C-282 (3)) 업로드 거부(`HeapDumpIT`): 대기 명령 없음·다른 인스턴스의 명령·같은 명령 두 번은 `FAILED_PRECONDITION`, 1 MiB 넘는 메시지·트레일러 SHA-256 불일치는 `INVALID_ARGUMENT`·`invalid_upload`, 디스크에 남는 것 없음 | 통합 | SEC-94 |
+| T-SV-069c | (C-282 (3)) 저장 상한(`HeapDumpIT`, 상한 4 MiB): 넘는 업로드 `RESOURCE_EXHAUSTED`·`storage_full`, 상한에 닿으면 요청 409 `storage_full`, 삭제하면 다시 202 | 통합 | F-A39 |
+| T-SV-069d | (C-282 (3)) 보존(`HeapDumpIT`, 시계 이동): 7일 뒤 `expired`(파일·키 삭제), 업로드 없는 요청 15분 뒤 `no_upload`, `TOO_LARGE` 트레일러는 `too_large`와 에이전트 경로 | 통합 | F-A39, SEC-94 |
+| T-SV-069e | (C-282 (3)) 에이전트 거부(`HeapDumpIT`): `REJECTED disabled: …` → 명령 `disabled`·힙 덤프 `failed disabled`, 쿨다운 없음 | 통합 | F-A39 |
+| T-SEC-94a | (C-282 (3)) 요청 권한(`HeapDumpSecurityTest`, 실제 로그인 세션): viewer·operator 403·미전달·COMMAND_REJECTED forbidden, 관리자 202·HEAP_DUMP_REQUESTED | 보안 | SEC-94, SEC-21 |
+| T-SEC-94b | (C-282 (3)) 업로드는 그 인스턴스 세션만: 다른 앱 토큰의 세션 `FAILED_PRECONDITION`, 남의 세션 id `PERMISSION_DENIED`, 토큰 없음 `UNAUTHENTICATED`, 자기 세션은 저장되고 파일에 센티널 0 | 보안 | SEC-94, SEC-01 |
+| T-SEC-94c | (C-282 (3)) API 권한: viewer·operator는 목록·조회·내려받기·삭제 403, 관리자 200·no-store·nosniff·attachment·HEAP_DUMP_DOWNLOADED, 없는 id 404, UUIDv4 아님 400 | 보안 | SEC-94 |
+| T-SEC-94d | (C-282 (3)) 키 교체: `SecretsRekeyService`가 `heap_dumps.key_enc`를 새 kid로 다시 감싸고(파일 불변) 새 키만 가진 서버가 같은 바이트를 내려줌 | 보안 | SEC-94, SEC-52 |
+| T-SV-069f | (C-282 (3)) 세그먼트 암호화(`SegmentedAeadTest`): 0·1바이트·세그먼트 경계·여러 세그먼트 왕복, 크기 = 헤더 + 평문 + 세그먼트당 태그, 파일에 평문(센티널) 없음, 바이트 변경·세그먼트 제거·순서 바꿈·잘라냄·다른 산출물 id·다른 키는 인증 실패 | 단위 | SEC-94 |
+| T-API-025a~c | (C-282 (3)) API 표현(`HeapDumpApiTest`): a 진행률은 uploading일 때만 0~1로 자름, b `heap_dump`는 관리자·서버 쿨다운 30분·CommandType 13, c 내려받기 파일 이름은 인스턴스 이름을 `[A-Za-z0-9._-]` ≤ 64자로 줄임(경로·따옴표·마크업 없음) | 단위 | F-A39, SEC-94 |
+| T-UI-093 | (C-282 (3)) 힙 덤프 패널 묶음(`HeapDumpPanel.test.tsx`, 아래 a~f) | 컴포넌트 | F-A39 |
+| T-UI-093a~f | (C-282 (3)) 힙 덤프 패널(`HeapDumpPanel.test.tsx`): a 관리자만(운영자는 패널·목록 호출 없음) / b 확인 창의 멈춤·크기·비밀 경고 뒤 `heap_dump` 요청 / c 진행률·내려받기 링크·`disabled` 사유와 켜는 방법 / d 너무 큰 덤프의 경로는 텍스트만(title·HTML 없음) / e 삭제 확인 뒤 DELETE, 쿨다운 동안 버튼 비활성 / f 저장 공간 가득 참 | 컴포넌트 | F-A39, SEC-94, SEC-61 |

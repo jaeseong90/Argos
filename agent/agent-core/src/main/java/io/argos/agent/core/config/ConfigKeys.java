@@ -173,6 +173,16 @@ public final class ConfigKeys {
 
   public static final String METRICS_MICROMETER_MAX_SERIES = "metrics.micrometer.max-series";
 
+  /** One GC event per collection in the metric batch (ADR-0010 C-282 (1)). */
+  public static final String METRICS_GC_EVENTS_ENABLED = "metrics.gc-events.enabled";
+
+  // --- diagnostics.crash-log.* (JVM crash logs, ADR-0010 C-282 (2)) ---------------------------
+  /** Reports hs_err_pid*.log files of earlier processes 60 s after the start. */
+  public static final String CRASH_LOG_ENABLED = "diagnostics.crash-log.enabled";
+
+  /** Directories searched in addition to -XX:ErrorFile, the working directory and the tmpdir. */
+  public static final String CRASH_LOG_PATHS = "diagnostics.crash-log.paths";
+
   public static final String STATS_WINDOW_SECONDS = "stats.window-seconds";
   public static final String STATS_MAX_KEYS = "stats.max-keys";
   public static final String ACTIVE_SNAPSHOT_INTERVAL_SECONDS = "active.snapshot-interval-seconds";
@@ -186,6 +196,19 @@ public final class ConfigKeys {
   public static final String ENV_DUMP_MASK_PATTERNS = "commands.env-dump.mask-patterns";
   public static final String THREAD_DUMP_COOLDOWN_SECONDS = "commands.thread-dump.cooldown-seconds";
   public static final String THREAD_DUMP_MAX_BYTES = "commands.thread-dump.max-bytes";
+
+  // --- diagnostics.heap-dump.* (HEAP_DUMP command, ADR-0010 C-282 (3), SEC-94) ----------------
+  /**
+   * Prefix of the heap dump keys: never changed remotely, whatever {@code remote-config.allow} says
+   * (a heap dump holds the whole heap and cannot be masked; SEC-23 hard cap, SEC-94).
+   */
+  public static final String HEAP_DUMP_PREFIX = "diagnostics.heap-dump.";
+
+  public static final String HEAP_DUMP_ENABLED = "diagnostics.heap-dump.enabled";
+  public static final String HEAP_DUMP_DIR = "diagnostics.heap-dump.dir";
+  public static final String HEAP_DUMP_MAX_BYTES = "diagnostics.heap-dump.max-bytes";
+  public static final String HEAP_DUMP_MAX_RATE = "diagnostics.heap-dump.max-rate";
+  public static final String HEAP_DUMP_KEEP_LOCAL = "diagnostics.heap-dump.keep-local";
 
   // --- logs.* (application log collection, ADR-0010 C-280) -----------------------------------
   public static final String LOGS_ENABLED = "logs.enabled";
@@ -262,7 +285,8 @@ public final class ConfigKeys {
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
-          + " metrics.micrometer.enabled";
+          + " metrics.micrometer.enabled, metrics.gc-events.enabled,"
+          + " diagnostics.crash-log.enabled";
 
   private static final Map<String, KeySpec> SPECS = new LinkedHashMap<String, KeySpec>();
   private static final List<KeySpec> FAMILIES = new ArrayList<KeySpec>();
@@ -651,6 +675,25 @@ public final class ConfigKeys {
                 "Micrometer (app_) series at most, inside metrics.max-series.")
             .remote(KeySpec.Remote.N));
     add(
+        bool(
+                METRICS_GC_EVENTS_ENABLED,
+                "true",
+                "Sends one event per garbage collection (cause, pause, heap before and after).")
+            .remote(KeySpec.Remote.Y));
+    // diagnostics.crash-log.* (ADR-0010 C-282 (2))
+    add(
+        bool(
+                CRASH_LOG_ENABLED,
+                "true",
+                "Reports JVM crash logs (hs_err_pid*.log) of earlier processes, allowed sections only.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        list(
+                CRASH_LOG_PATHS,
+                "",
+                "Extra directories searched for hs_err_pid*.log files (local file only).")
+            .items(16, 1024));
+    add(
         integer(STATS_WINDOW_SECONDS, "10", 1, 3600, "Seconds of one statistics window.")
             .remote(KeySpec.Remote.N));
     add(
@@ -696,6 +739,32 @@ public final class ConfigKeys {
                 1_048_576,
                 "Bytes of a thread dump result before it is truncated.")
             .remote(KeySpec.Remote.N));
+
+    // diagnostics.heap-dump.* (ADR-0010 C-282 (3)): local file only, never remote (SEC-94)
+    add(
+        bool(
+            HEAP_DUMP_ENABLED,
+            "false",
+            "Allows the HEAP_DUMP command (local only; a heap dump holds every value in memory)."));
+    add(
+        path(
+            HEAP_DUMP_DIR,
+            "Directory of heap dump files (0700); default <java.io.tmpdir>/argos-heapdumps."));
+    add(
+        KeySpec.builder(HEAP_DUMP_MAX_BYTES, KeySpec.Type.BYTES)
+            .defaultValue("2GB")
+            .range(1L << 20, 1L << 31)
+            .description("Compressed heap dump bytes at most; a larger one stays on this host."));
+    add(
+        KeySpec.builder(HEAP_DUMP_MAX_RATE, KeySpec.Type.BYTES)
+            .defaultValue("8MB")
+            .range(64L << 10, 1L << 30)
+            .description("Upload rate of a heap dump in bytes per second."));
+    add(
+        bool(
+            HEAP_DUMP_KEEP_LOCAL,
+            "false",
+            "Keeps the heap dump file on this host after a successful upload."));
 
     // logs.* (ADR-0010 C-280)
     add(

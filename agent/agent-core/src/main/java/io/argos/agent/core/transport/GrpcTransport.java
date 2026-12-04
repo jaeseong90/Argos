@@ -6,6 +6,8 @@ import io.argos.agent.bootstrap.ArgosThread;
 import io.argos.proto.v1.Ack;
 import io.argos.proto.v1.AgentMessage;
 import io.argos.proto.v1.AgentServiceGrpc;
+import io.argos.proto.v1.ArtifactAck;
+import io.argos.proto.v1.ArtifactChunk;
 import io.argos.proto.v1.ServerMessage;
 import io.grpc.CallCredentials;
 import io.grpc.CallOptions;
@@ -310,6 +312,38 @@ final class GrpcTransport implements BatchTransport, SessionStream.Opener {
     call.request(1);
     call.sendMessage(batch);
     call.halfClose();
+  }
+
+  // --- artifact uploads (ADR-0010 C-282 (3)) ----------------------------------------------------
+
+  /** The {@code UploadArtifact} calls of this channel (heap dumps). */
+  io.argos.agent.core.command.ArtifactUploader artifactUploader() {
+    return new GrpcArtifactUploader(this);
+  }
+
+  /**
+   * Starts one {@code UploadArtifact} call with the token and the session ids of a data call, no
+   * deadline and no call compression (the data is gzip already); null when no session is
+   * established or the transport ended. The response is requested at once.
+   */
+  ClientCall<ArtifactChunk, ArtifactAck> startArtifactCall(
+      ClientCall.Listener<ArtifactAck> listener) {
+    String sessionId = ids.sessionId();
+    if (closed || sessionId == null || sessionId.isEmpty()) {
+      return null;
+    }
+    CallOptions options = CallOptions.DEFAULT;
+    if (credentials != null) {
+      options = options.withCallCredentials(credentials);
+    }
+    ClientCall<ArtifactChunk, ArtifactAck> call =
+        channel.newCall(AgentServiceGrpc.getUploadArtifactMethod(), options);
+    Metadata headers = new Metadata();
+    headers.put(INSTANCE_ID, Long.toString(ids.instanceId()));
+    headers.put(SESSION_ID, sessionId);
+    call.start(listener, headers);
+    call.request(1);
+    return call;
   }
 
   private static MethodDescriptor<?, Ack> method(BatchKind kind) {

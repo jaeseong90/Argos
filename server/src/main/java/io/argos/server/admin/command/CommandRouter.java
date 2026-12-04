@@ -133,6 +133,18 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   /** {@code error_code} of an agent that cannot run the command in its JVM (V020). */
   static final String UNSUPPORTED = "unsupported";
 
+  /**
+   * {@code error_code} of a command the agent's local configuration switches off (V022: the heap
+   * dump's {@code diagnostics.heap-dump.enabled}, ADR-0010 C-282 (3)).
+   */
+  static final String DISABLED = "disabled";
+
+  /** {@code error_code} of a heap dump refused for too little free disk at the agent (V022). */
+  static final String INSUFFICIENT_SPACE = "insufficient_space";
+
+  /** The agent reasons of {@code REJECTED} that keep their own error code (prefix: code). */
+  static final List<String> REJECT_CODES = List.of(UNSUPPORTED, DISABLED, INSUFFICIENT_SPACE);
+
   private static final Pattern DIGITS = Pattern.compile("[0-9]{1,20}");
   private static final Pattern PREFIX = Pattern.compile("[A-Za-z0-9_$.]{0,256}");
   private static final Pattern UUID_V4 =
@@ -199,6 +211,8 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   private final Executor worker;
   private final MeterRegistry meters;
 
+  private volatile CommandHooks hooks = new CommandHooks() {};
+
   private final Object lock = new Object();
   private final Map<UUID, InFlight> inflight = new HashMap<>();
   private final Map<Integer, Deque<Long>> recent = new HashMap<>();
@@ -222,6 +236,11 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.worker = Objects.requireNonNull(worker, "worker");
     this.meters = Objects.requireNonNull(meters, "meters");
+  }
+
+  /** The hooks of the features that follow their commands (ADR-0010 C-282 (3): heap dumps). */
+  public void hooks(CommandHooks value) {
+    this.hooks = Objects.requireNonNull(value, "hooks");
   }
 
   // --- Request ---------------------------------------------------------------------------------
@@ -264,6 +283,12 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       refused(actor, instanceId, kind, "secret_unavailable");
       throw new ApiException(
           ErrorCode.SECRET_UNAVAILABLE, "Command results cannot be stored without a master key");
+    }
+    try {
+      hooks.beforeIssue(kind, instanceId);
+    } catch (ApiException e) {
+      refused(actor, instanceId, kind, e.errorCode().code());
+      throw e;
     }
     if (!messenger.hasLiveSession(instanceId)) {
       if (!store.instanceExists(instanceId)) {
@@ -334,6 +359,11 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     after.put("args", List.copyOf(checked.keySet()));
     audit.record(
         AuditEvent.COMMAND_REQUESTED, actor, target(id, kind), AuditResult.success(), null, after);
+    try {
+      hooks.issued(kind, id, instanceId, principal.userId(), actor, Instant.ofEpochMilli(now));
+    } catch (RuntimeException e) {
+      LOG.warn("A command hook failed: {}", e.getClass().getSimpleName());
+    }
     publish(command, "queued", null, now);
     try {
       worker.execute(() -> send(id));
@@ -641,7 +671,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
           end(
               command,
               CommandStore.FAILED,
-              result.getError().startsWith(UNSUPPORTED) ? UNSUPPORTED : "rejected",
+              rejectCode(result.getError()),
               AuditEvent.COMMAND_REJECTED,
               now);
       case COOLDOWN ->
@@ -731,6 +761,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       return;
     }
     finished(command.kind, CommandStore.DONE);
+    ended(command.kind, command.id, command.instanceId, CommandStore.DONE, null, now);
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("instance_id", command.instanceId);
     after.put("size", a.bytes);
@@ -770,6 +801,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       return;
     }
     finished(command.kind, status);
+    ended(command.kind, command.id, command.instanceId, status, code, now);
     AuditResult outcome =
         switch (event) {
           case COMMAND_REJECTED -> AuditResult.rejected(code);
@@ -841,6 +873,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
         inflight.remove(e.id());
       }
       CommandKind kind = CommandKind.of(e.type()).orElse(CommandKind.THREAD_DUMP);
+      ended(kind, e.id(), e.instanceId(), CommandStore.EXPIRED, e.errorCode(), now);
       audit.record(
           AuditEvent.COMMAND_EXPIRED,
           Actor.system(),
@@ -874,6 +907,29 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   }
 
   // --- Helpers ---------------------------------------------------------------------------------
+
+  /**
+   * The error code of an agent's {@code REJECTED}: {@code unsupported}, {@code disabled} or {@code
+   * insufficient_space} when its reason starts with one (ADR-0010 C-279 (5), C-282 (3)), else
+   * {@code rejected}.
+   */
+  static String rejectCode(String error) {
+    for (String code : REJECT_CODES) {
+      if (error.startsWith(code)) {
+        return code;
+      }
+    }
+    return "rejected";
+  }
+
+  private void ended(
+      CommandKind kind, UUID id, int instanceId, String status, @Nullable String code, long now) {
+    try {
+      hooks.ended(kind, id, instanceId, status, code, Instant.ofEpochMilli(now));
+    } catch (RuntimeException e) {
+      LOG.warn("A command hook failed: {}", e.getClass().getSimpleName());
+    }
+  }
 
   private int ttlSeconds() {
     return (int) Math.max(1, settings.ttl().toSeconds());

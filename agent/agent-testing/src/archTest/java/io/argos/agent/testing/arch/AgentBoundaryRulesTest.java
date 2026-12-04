@@ -174,6 +174,43 @@ class AgentBoundaryRulesTest {
     }
 
     @Test
+    @Tag("req:F-A37")
+    @DisplayName(
+        "T-AG-084m B-4 lets only the module named in appLibraries use the application's copy of a"
+            + " relocated library (the grpc module and io.grpc in production)")
+    void appLibraryExceptionIsPerModule() {
+      AgentLayout otherModule =
+          new AgentLayout(
+              VIOLATING.root(),
+              VIOLATING.entryPoints(),
+              VIOLATING.relocatedPackages(),
+              VIOLATING.instrumentationModules(),
+              VIOLATING.allowlist(),
+              java.util.Map.of("other", java.util.List.of(Fixtures.BASE + ".thirdparty")));
+      assertViolation(
+          AgentBoundaryRules.adviceAndHelpersUseNoShadedLibraries(otherModule),
+          classes(ThirdPartyHelper.class),
+          "ThirdPartyHelper",
+          "io.argos.agent.testing.arch.fixture.thirdparty.ThirdPartyQueue");
+      AgentLayout demoModule =
+          new AgentLayout(
+              VIOLATING.root(),
+              VIOLATING.entryPoints(),
+              VIOLATING.relocatedPackages(),
+              VIOLATING.instrumentationModules(),
+              VIOLATING.allowlist(),
+              java.util.Map.of("demo", java.util.List.of(Fixtures.BASE + ".thirdparty")));
+      AgentBoundaryRules.adviceAndHelpersUseNoShadedLibraries(demoModule)
+          .allowEmptyShould(false)
+          .check(classes(ThirdPartyHelper.class));
+      // ByteBuddy stays shaded for the same module.
+      assertViolation(
+          AgentBoundaryRules.adviceAndHelpersUseNoShadedLibraries(demoModule),
+          classes(ByteBuddyApiAdvice.class),
+          "net.bytebuddy.ClassFileVersion.ofThisVm()");
+    }
+
+    @Test
     @DisplayName(
         "B-4 treats Advice annotation members and defaults (NoExceptionHandler) as metadata")
     void acceptsAnnotationMemberTypes() {

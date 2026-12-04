@@ -14,9 +14,9 @@ public final class Handlers {
   /**
    * {@code THREAD_DUMP}, {@code THREAD_STACK}, {@code SELF_DIAGNOSTICS}, {@code ENV_DUMP} and the
    * diagnostic commands of ADR-0010 C-279 (5) ({@code HEAP_HISTOGRAM}, {@code GC_RUN}, {@code
-   * LOADED_CLASSES}). {@code CONFIG_RELOAD} is added by the dispatcher wiring ({@code
-   * ReloadCommand}). The map is unmodifiable; building it loads no JMX bean (handlers look them up
-   * on their first run).
+   * LOADED_CLASSES}) and {@code HEAP_DUMP} (C-282 (3)). {@code CONFIG_RELOAD} is added by the
+   * dispatcher wiring ({@code ReloadCommand}). The map is unmodifiable; building it loads no JMX
+   * bean (handlers look them up on their first run).
    */
   public static Map<CommandType, CommandHandler> create(CommandEnv env) {
     Objects.requireNonNull(env, "env");
@@ -29,6 +29,7 @@ public final class Handlers {
     handlers.put(CommandType.HEAP_HISTOGRAM, new HeapHistogramCommand());
     handlers.put(CommandType.GC_RUN, new GcRunCommand());
     handlers.put(CommandType.LOADED_CLASSES, new LoadedClassesCommand(env.instrumentation()));
+    handlers.put(CommandType.HEAP_DUMP, new HeapDumpCommand(env));
     return Collections.unmodifiableMap(handlers);
   }
 }

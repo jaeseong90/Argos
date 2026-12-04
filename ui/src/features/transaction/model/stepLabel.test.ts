@@ -12,7 +12,7 @@ describe('stepLabelKey (T-UI-088, ADR-0010 C-279 (9))', () => {
 
   it('labels a MESSAGE step to a kafka:// host "Kafka", other MESSAGE steps "Message"', () => {
     expect(stepLabelKey('MESSAGE', 'kafka://broker-1:9092')).toBe('kafka');
-    expect(stepLabelKey('MESSAGE', 'amqp://mq:5672')).toBe('message');
+    expect(stepLabelKey('MESSAGE', 'nats://mq:4222')).toBe('message');
     expect(stepLabelKey('MESSAGE', null)).toBe('message');
   });
 
@@ -47,5 +47,52 @@ describe('trace labels (T-UI-088)', () => {
     expect(callLabelKey('/api/orders/{id}')).toBe('call');
     expect(callLabelKey('jms:orders.queue')).toBe('call');
     expect(callLabelKey(null)).toBe('call');
+  });
+});
+
+describe('MongoDB and RabbitMQ labels (T-UI-090, ADR-0010 C-281 (1), (2))', () => {
+  it('labels an outgoing call to a mongodb:// host "MongoDB" and an amqp:// send "RabbitMQ"', () => {
+    expect(stepLabelKey('HTTP', 'mongodb://db-1:27017')).toBe('mongodb');
+    expect(stepLabelKey('HTTP', 'mongodb+srv://cluster0.example.net')).toBe('mongodb');
+    expect(stepLabelKey('HTTP', 'MONGODB://db-1:27017')).toBe('mongodb');
+    expect(stepLabelKey('MESSAGE', 'amqp://mq:5672')).toBe('rabbitmq');
+    expect(stepLabelKey('MESSAGE', 'amqps://mq.internal:5671')).toBe('rabbitmq');
+  });
+
+  it('keeps the step type for a protocol on the wrong type or a host that only names it', () => {
+    expect(stepLabelKey('MESSAGE', 'mongodb://db-1:27017')).toBe('message');
+    expect(stepLabelKey('HTTP', 'amqp://mq:5672')).toBe('http');
+    expect(stepLabelKey('HTTP', 'http://mongodb.internal:8080')).toBe('http');
+    expect(stepLabelKey('MESSAGE', 'kafka://amqp:9092')).toBe('kafka');
+  });
+
+  it('names trace external nodes and the call to a RabbitMQ listener transaction', () => {
+    expect(externalLabelKey('mongodb://db-1:27017')).toBe('mongodb');
+    expect(externalLabelKey('amqp://mq:5672')).toBe('rabbitmq');
+    expect(callLabelKey('rabbitmq:shop.orders')).toBe('callRabbitmq');
+    expect(callLabelKey('kafka:orders')).toBe('callKafka');
+    expect(callLabelKey('/api/rabbitmq:x')).toBe('call');
+  });
+});
+
+describe('gRPC labels (T-UI-091, ADR-0010 C-281 (3))', () => {
+  it('labels an outgoing call to a grpc:// host "gRPC"', () => {
+    expect(stepLabelKey('HTTP', 'grpc://orders.internal:50051')).toBe('grpc');
+    expect(stepLabelKey('HTTP', 'GRPC://127.0.0.1:9090')).toBe('grpc');
+    expect(stepLabelKey('HTTP', 'grpc://localhost')).toBe('grpc');
+  });
+
+  it('keeps the step type for a grpc host on another type or a host that only names it', () => {
+    expect(stepLabelKey('MESSAGE', 'grpc://orders:50051')).toBe('message');
+    expect(stepLabelKey('HTTP', 'http://grpc.internal:8080')).toBe('http');
+  });
+
+  it('names a grpc external node and the call to a gRPC server transaction', () => {
+    expect(externalLabelKey('grpc://orders:50051')).toBe('grpc');
+    expect(callLabelKey('GRPC /demo.Greeter/SayHello')).toBe('callGrpc');
+    // An HTTP service name that merely starts with the word, and the lower-case form, stay HTTP.
+    expect(callLabelKey('GRPCX /x')).toBe('call');
+    expect(callLabelKey('grpc /demo.Greeter/SayHello')).toBe('call');
+    expect(callLabelKey('GET /grpc/status')).toBe('call');
   });
 });

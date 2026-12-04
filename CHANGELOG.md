@@ -13,6 +13,68 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- GC events and JVM crash logs (ADR-0010 C-282 (1), (2)): the agent now sends one event per
+  garbage collection with the metric batch (start, duration, collector with its `gc` and `gc_type`
+  labels, pause or cycle, major, cause, heap used before and after, the four fullest heap pools),
+  read from the JVM's GC notifications off the application threads, at most 120 an instance and
+  minute (major collections and pauses of 1 s or more first; the rest is counted in the new agent
+  metric `argos_agent_gc_events_dropped_total`). The instance screen marks major collections and
+  pauses of 1 s or more on its GC charts and lists the events under them (cause, pause, bytes
+  reclaimed, long pauses highlighted). 60 seconds after it starts, the agent also looks for
+  `hs_err_pid*.log` files of earlier processes (in the `-XX:ErrorFile` directory, the working
+  directory and `java.io.tmpdir`, modified in the last 7 days, at most 5) and reports each once with
+  only its summary header, crashing thread and stack, VM arguments (secrets masked like the
+  environment dump), heap summary and system summary; registers, memory, environment variables and
+  libraries never leave the JVM, and the files are never changed. The server keeps one report per
+  file for 90 days with its body encrypted, adds a `crash` event at the crash time, shows the reports
+  in the instance screen's new Crashes tab (viewers see the list, operators the body, audited
+  `SENSITIVE_VIEW`), and offers the alert template "JVM crash" (metric `jvm_crashes`; never created
+  as a recommended rule). New protocol fields `MetricBatch.gc_events` and the session message
+  `CrashReport`; new ClickHouse table `gc_events` (V005, retention of the raw metrics) and
+  PostgreSQL table `crash_reports` (V021); new API `GET /instances/{instanceId}/gc-events`,
+  `GET /instances/{instanceId}/crashes`, `GET /instances/{instanceId}/crashes/{crashId}`; event type
+  `crash`; new agent keys `metrics.gc-events.enabled` and `diagnostics.crash-log.enabled` (both on,
+  both in the default `remote-config.allow`) and `diagnostics.crash-log.paths` (local only).
+- Heap dumps (ADR-0010 C-282 (3), SEC-94): administrators can take a heap dump of an instance from
+  its Commands tab (the new command `heap_dump`, 30 minutes of cooldown per instance, a warning that
+  the application pauses and that the file holds every value in memory). The agent writes it only
+  when its **local** configuration says `diagnostics.heap-dump.enabled: true` (off by default; the
+  `diagnostics.heap-dump.*` keys can never be changed remotely), on HotSpot JVMs with free disk of
+  1.5 times the used heap, then deletes the file after uploading it gzip-compressed over the new
+  `UploadArtifact` call at no more than `diagnostics.heap-dump.max-rate` (8 MiB/s); a dump above
+  `diagnostics.heap-dump.max-bytes` (2 GiB compressed) stays on the application server and its path
+  is shown. The server stores heap dumps encrypted (AES-256-GCM with a key per dump wrapped by the
+  master key; `argos-admin secrets rekey` re-wraps it) under `argos.artifacts.dir`, at most
+  `argos.artifacts.max-total-bytes` (10 GiB) for `argos.retention.heap-dumps-days` (7 days), and
+  administrators download them as `.hprof.gz` for Eclipse MAT or VisualVM. New API
+  `GET /instances/{instanceId}/heap-dumps`, `GET|DELETE /heap-dumps/{commandId}`,
+  `GET /heap-dumps/{commandId}/download`; new audit events `HEAP_DUMP_REQUESTED`,
+  `HEAP_DUMP_DOWNLOADED`, `HEAP_DUMP_DELETED`; new PostgreSQL table `heap_dumps` (V022); new agent
+  keys `diagnostics.heap-dump.enabled`, `.dir`, `.max-bytes`, `.max-rate`, `.keep-local`; new server
+  keys `argos.artifacts.dir`, `argos.artifacts.max-total-bytes`, `argos.retention.heap-dumps-days`
+  (`ARGOS_RETENTION_HEAP_DUMPS_DAYS`).
+- gRPC instrumentation (ADR-0010 C-281 (3)): the new agent module `grpc` (grpc-java 1.36 to 1.85,
+  on by default, `instrumentation.disabled: [grpc]` turns it off, also remotely) records every
+  client call as an external call of `grpc://<authority>` with the full method name as operation
+  (blocking, future and async stubs; a streaming call is one call with its message counts),
+  propagates `traceparent`/`tracestate` in the call's metadata like the HTTP clients, and fails
+  calls with a non-OK status (`DEADLINE_EXCEEDED` a timeout, `UNAVAILABLE` of a refused connection
+  a connect failure). Every server call is an HTTP transaction `GRPC /<package>.<Service>/<Method>`
+  (method `GRPC`) that joins the caller's trace, with the HTTP status of the gRPC code (for example
+  `NOT_FOUND` 404, `UNAVAILABLE` 503, `DEADLINE_EXCEEDED` 504); only a status of 500 or more is an
+  error, with the error class `grpc.<CODE>`. XLog, statistics, alerts and the application map show these transactions like
+  HTTP requests; the transaction and trace screens label gRPC calls "gRPC". Messages and metadata values are never read; the agent's own connection to the
+  collector is never recorded.
+- MongoDB and RabbitMQ instrumentation (ADR-0010 C-281 (1), (2)): every command of the MongoDB
+  Java sync driver 4.0 to 5.8 (also under Spring Data MongoDB) is an external call of
+  `mongodb://host:port` with the operation `<command> <collection>` (filters, documents and values
+  are never read; a timed-out wait for a server is a failed call); `RabbitTemplate` sends (Spring AMQP
+  2.4 to 4.1) are external calls of `amqp://host:port` with the operation `<exchange>/<routing key>`
+  and carry `traceparent` in the message headers, and every `@RabbitListener`, `MessageListener` and
+  `ChannelAwareMessageListener` invocation is a `MESSAGE` transaction `rabbitmq:<queue>` in the
+  sender's trace (a batch listener: one per batch). New agent modules `mongodb` and `rabbitmq` (on
+  by default, `instrumentation.disabled` turns them off); the transaction view and the trace label
+  these calls MongoDB and RabbitMQ.
 - Log collection and search (ADR-0010 C-280): with `logs.enabled: true` (off by default, can be
   turned on remotely) the agent sends application log lines from Logback, Log4j 2 and Log4j 1.2 /
   reload4j at `logs.level` (`WARN` by default, `INFO` allowed) with the ids of the transaction that

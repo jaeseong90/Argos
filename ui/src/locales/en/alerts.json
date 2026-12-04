@@ -461,7 +461,8 @@
       "agent_token_expiry_days": "Agent token expiry",
       "instance_state": "Instance down",
       "error_group_new": "New error group",
-      "log_errors": "Error log lines per minute"
+      "log_errors": "Error log lines per minute",
+      "jvm_crashes": "JVM crashes"
     },
     "targetType": {
       "app": "Application",

@@ -160,6 +160,10 @@ io.argos.agent.instrumentation.executor.ExecutorInstrumentations$ThreadPerTask
 io.argos.agent.instrumentation.executor.ExecutorInstrumentations$ThreadPools
 io.argos.agent.instrumentation.executor.ExecutorInstrumentations$UniStages
 io.argos.agent.instrumentation.executor.ExecutorModule
+io.argos.agent.instrumentation.grpc.GrpcChannelBuildAdvice
+io.argos.agent.instrumentation.grpc.GrpcModule
+io.argos.agent.instrumentation.grpc.GrpcModule$Builder
+io.argos.agent.instrumentation.grpc.GrpcServerBuildAdvice
 io.argos.agent.instrumentation.httpclient.apache4.HttpClientApache4Module
 io.argos.agent.instrumentation.httpclient.apache4.HttpClientApache4Module$1
 io.argos.agent.instrumentation.httpclient.apache5.HttpClientApache5Module
@@ -193,8 +197,16 @@ io.argos.agent.instrumentation.logging.LoggingModule$4
 io.argos.agent.instrumentation.logging.LoggingModule$5
 io.argos.agent.instrumentation.micrometer.MicrometerModule
 io.argos.agent.instrumentation.micrometer.MicrometerModule$1
+io.argos.agent.instrumentation.mongodb.MongoModule
+io.argos.agent.instrumentation.mongodb.MongoModule$Clusters
+io.argos.agent.instrumentation.mongodb.MongoModule$Named
+io.argos.agent.instrumentation.mongodb.MongoModule$Settings
 io.argos.agent.instrumentation.pool.PoolInstrumentation
 io.argos.agent.instrumentation.pool.PoolModule
+io.argos.agent.instrumentation.rabbitmq.RabbitModule
+io.argos.agent.instrumentation.rabbitmq.RabbitModule$Listeners
+io.argos.agent.instrumentation.rabbitmq.RabbitModule$Named
+io.argos.agent.instrumentation.rabbitmq.RabbitModule$Template
 io.argos.agent.instrumentation.redisjedis.RedisJedisModule
 io.argos.agent.instrumentation.redisjedis.RedisJedisModule$Jedis3Connection
 io.argos.agent.instrumentation.redisjedis.RedisJedisModule$Jedis4Connection
@@ -859,6 +871,7 @@ io.argos.agent.shaded.net.bytebuddy.matcher.BooleanMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.CollectionElementMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.CollectionItemMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.CollectionSizeMatcher
+io.argos.agent.shaded.net.bytebuddy.matcher.DeclaringFieldMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.DeclaringMethodMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.DeclaringTypeMatcher
 io.argos.agent.shaded.net.bytebuddy.matcher.ElementMatcher

@@ -72,6 +72,8 @@ agent/
 │   io.argos.agent.instrumentation.kafka             송신 step·헤더 전파, Spring Kafka 리스너 = MESSAGE 트랜잭션(6.12)
 │   io.argos.agent.instrumentation.jms               javax·jakarta MessageListener, Spring @JmsListener = MESSAGE 트랜잭션(6.13)
 │   io.argos.agent.instrumentation.micrometer        MeterRegistry 생성자 → core 등록(6.14)
+│   io.argos.agent.instrumentation.{mongodb,rabbitmq}   Mongo 명령 = 외부 호출, RabbitTemplate 송신·Spring AMQP 리스너 = MESSAGE(6.15)
+│   io.argos.agent.instrumentation.grpc              gRPC 클라이언트 호출 = 외부 호출, 서버 호출 = HTTP 트랜잭션 `GRPC /pkg.Service/Method`(6.16)
 ├─ agent-dist/        셰이딩·단일 jar 조립(19 문서)
 └─ agent-testing/     하네스(18 문서)
 ```
@@ -545,6 +547,32 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | 시리즈 | 11장 표의 `app_` 행 |
 | 테스트 | T-AG-081h(core, Micrometer 1.9.17), T-AG-081i(모듈, 1.9.17·1.17.2), 종단 T-AG-081j |
 
+### 6.15 mongodb · rabbitmq (F-A37, ADR-0010 C-281 (1)(2))
+
+| 모듈 | 대상 | 방식 |
+|---|---|---|
+| mongodb | `MongoClientSettings.Builder.build()` entry(`@FieldValue("commandListeners")` 읽기만) | 빌더의 리스너 목록에 이 로더의 에이전트 `CommandListener`(helper `MongoCommandListenerHelper`, 주입)가 없으면 하나 추가한다. 4.0~5.x 공개 API라 버전별 훅이 하나다(내부 `InternalStreamConnection`·실행기는 5.x·5.2에서 바뀜). 복사한 빌더·두 번째 `build()`는 추가하지 않는다 |
+| mongodb | 리스너 `commandStarted`·`commandSucceeded`·`commandFailed`(동기 드라이버는 앱 스레드) | 트랜잭션이 있으면 `callStart(ctx, HTTP, hostId, "<명령> <컬렉션>")`, HOST `mongodb://host:port`(연결의 `ServerAddress`, `ContextStore<ServerAddress, Long>`), 대기 step은 `ContextStore<ConnectionDescription, long[]·TraceContext>`(연결은 한 번에 명령 하나, requestId 대조). 컬렉션은 명령 키(`getMore`는 `collection`)의 문자열 값만, 필터·문서·값은 읽지 않는다. 실패: 이름이 `…TimeoutException`이면 TIMEOUT(소켓 읽기·`timeoutMS`·서버 `maxTimeMS`), 그 밖은 원인 체인 |
+| mongodb | `com.mongodb.internal.connection.Cluster` 구현의 서버 대기: `selectServer(..)`(4.x 인수 1개, 5.x 2개, 이름으로 매칭)와 4.x의 블로킹 `getDescription()`(암시 세션의 연결 확인, 5.x는 비블로킹 `getCurrentDescription()`만) entry·exit | 트랜잭션 안에서 대기가 던지면(서버 없음, `serverSelectionTimeoutMS`) 명령이 나가지 않았으므로 대기마다 실패 step `(server selection)` 하나(4.x는 1개, 5.x는 세션 확인과 연산의 선택이 각각 기다려 최대 2개, 같은 예외가 중첩 대기를 지나면 하나: `ContextStore<Throwable, Boolean>`), HOST 첫 시드(SRV면 SRV 이름), 시간 초과는 CONNECT_FAIL(ConnectException 대역) |
+| rabbitmq | `RabbitTemplate.doSend(Channel, exchange, routingKey, Message, mandatory, CorrelationData)` entry·exit | 메시지 속성 헤더에 `outgoingHeaders(ctx, 브로커 호스트, …)`대로 `traceparent`·`tracestate`(C-142, exclude-hosts·preserve-incoming 그대로, 같은 트레이스의 기존 값은 재송신이라 교체), `callStart(ctx, MESSAGE, hostId, "<exchange>/<routing key>")`(빈 exchange `(default)`, null이면 템플릿 기본값). HOST `amqp://host:port`는 채널 연결의 `InetAddress`(이름 그대로, 역조회 없음)·포트, 연결별 `ContextStore`. step은 채널에 넘기는 시간(publisher confirm 아님) |
+| rabbitmq | `RabbitTemplate.send(exchange, routingKey, Message, CorrelationData)` entry·exit | 원인 체인에 `ConnectException`·`UnknownHostException`·`NoRouteToHostException`·`SocketTimeoutException`(연결 시간 초과)이 있으면(연결을 못 열어 `doSend`가 없었음, 열린 채널의 publish는 응답을 기다리지 않아 이 예외가 없다) 연결 팩토리 `getHost()`·`getPort()`로 실패 step 하나(CONNECT_FAIL, 연결 시간 초과는 TIMEOUT) |
+| rabbitmq | Spring AMQP `MessageListener` 구현 클래스(`RabbitTemplate`·`AsyncRabbitTemplate` 제외)의 `onMessage(Message[, Channel])`·`onMessageBatch(List[, Channel])`(브리지·인터페이스 기본 메서드 제외) entry·exit | 트랜잭션이 없을 때만 `begin(MESSAGE, "rabbitmq:<consumerQueue>", traceparent, tracestate)`(배치는 첫 메시지), 서비스 이름 fix, status 0. 어댑터 사슬은 바깥 하나. Spring 없는 amqp-client `Consumer.handleDelivery`는 1.x(큐 이름이 `basicConsume`에만 있고 Spring 내부 소비자·`DeliverCallback` 래퍼를 따로 빼야 함) |
+| 공통 | 모듈 on/off·범위 | `instrumentation.disabled`에 `mongodb`·`rabbitmq`(기본 켜짐, 원격 on/off 가능). MongoDB reactive streams 드라이버·3.x 레거시 드라이버, Spring 없는 amqp-client 송신·소비는 1.0 밖 |
+| 테스트 | T-AG-083a~f(mongodb, 가짜 wire 프로토콜 서버, 드라이버 4.0.6·5.8.1), T-AG-083g~l(rabbitmq, 테스트 채널·거부 포트, Spring AMQP 2.4.17·4.1.2), 종단 T-AG-083m~q(shop-messaging, mongo·rabbitmq 컨테이너 각각, 512 MiB) |
+
+### 6.16 grpc (F-A37, ADR-0010 C-281 (3))
+
+| 대상 | 방식 |
+|---|---|
+| `io.grpc.internal.ManagedChannelImplBuilder.build()` entry(이 클래스가 `interceptors` 필드를 선언할 때만, 1.36~: Netty·Netty shaded·OkHttp·in-process 채널 빌더가 모두 위임) | 빌더마다 한 번(`ContextStore<ManagedChannelBuilder, Boolean>`) `intercept(<에이전트 ClientInterceptor>)`(helper `GrpcClientHelper`, 주입). 목록 끝에 붙으므로 앱 인터셉터보다 먼저 돈다 |
+| 클라이언트 호출(`ForwardingClientCall`·`ForwardingClientCallListener` helper) | `start`에서 호출을 만든 스레드의 트랜잭션(없으면 시작 스레드의 트랜잭션)에 `callStart(ctx, HTTP, hostId, "pkg.Service/Method")`, HOST `grpc://<authority>`(`CallOptions` authority 우선, 포트 없으면 생략). Metadata에 `outgoingHeaders(ctx, authority 호스트, …)`대로 `traceparent`·`tracestate`(C-142, exclude-hosts·preserve-incoming·argos-state.hosts 그대로, 앱의 traceparent는 연산 뒤에). `onClose`(어느 스레드든)에서 `httpEnd`: 상태 = gRPC 코드의 HTTP 상태, 실패 = DEADLINE_EXCEEDED TIMEOUT(`SocketTimeoutException` 대역), UNAVAILABLE은 원인 그대로(ConnectException·UnknownHost면 CONNECT_FAIL), 그 밖은 OTHER. OK가 아니면 연산 뒤에 코드, 스트리밍 호출은 `(sent n, received m)` |
+| `io.grpc.internal.ServerImplBuilder.build()` entry(`interceptors` 필드 선언 시만) | 빌더마다 한 번 `intercept(<에이전트 ServerInterceptor>)`(`GrpcServerHelper`). 앱 인터셉터 뒤에 붙어 가장 바깥에서 돈다 |
+| 서버 호출(`interceptCall`, `ForwardingServerCall`·`ForwardingServerCallListener` helper) | 스레드에 트랜잭션이 없을 때만: 제외 규칙(`GRPC`, `/pkg.Service/Method`, `user-agent`는 판정에만), `begin(HTTP, "GRPC /pkg.Service/Method", traceparent, tracestate)`(Metadata), `setHttpRequest(GRPC, 경로, remote-ip 모드대로 주소)`, 서비스 이름 fix. `startCall` 뒤 `activate(null)`로 이 스레드에서 풀고 리스너 콜백(onMessage·onHalfClose·onReady·onCancel·onComplete)마다 `activate(ctx)`. 끝: `ServerCall.close`(이미 취소된 호출이면 취소 상태), `onCancel`(기한 지남 DEADLINE_EXCEEDED, 그 밖 CANCELLED), 콜백 예외(UNKNOWN + 예외, 취소된 호출이면 취소 상태). 상태 = 아래 표. 대응 상태가 500 이상(UNKNOWN·DEADLINE_EXCEEDED·UNIMPLEMENTED·INTERNAL·UNAVAILABLE·DATA_LOSS)일 때만 오류: 에러 클래스 `grpc.<CODE>`, 메시지 = status description, 오류 = cause(OpenTelemetry 서버 규칙, PM 결정). 4xx·499는 상태만 남기고 오류가 아니다(HTTP 404와 같음) |
+| 상태 대응 | OK 200, INVALID_ARGUMENT·FAILED_PRECONDITION·OUT_OF_RANGE 400, UNAUTHENTICATED 401, PERMISSION_DENIED 403, NOT_FOUND 404, ALREADY_EXISTS·ABORTED 409, RESOURCE_EXHAUSTED 429, CANCELLED 499, UNIMPLEMENTED 501, UNAVAILABLE 503, DEADLINE_EXCEEDED 504, 그 밖 500. 서버 트랜잭션은 500 이상만 오류, 클라이언트 구간은 OK 외 모두 실패(OpenTelemetry 클라이언트 규칙) |
+| 셰이딩 | 에이전트 전송의 gRPC는 `io.argos.agent.shaded.io.grpc`로 재배치되고 무시 규칙(`io.argos.`·에이전트 로더)으로 계측되지 않는다. Shadow는 이 모듈의 `io.grpc` 참조·문자열도 재배치하므로 agent-dist 1b 단계 `restoreAppLibraryReferences`가 모듈 클래스의 상수 풀(클래스 이름·디스크립터·문자열)을 되돌리고 `checkAppLibraryReferences`가 jar를 검사한다(`AgentShading.APP_LIBRARY_REFERENCES`, archTest B-4는 이 모듈에만 `io.grpc` 허용) |
+| 범위 | grpc-java 1.36~1.85, 메시지·메타데이터 값 수집 안 함, 서버 측 메시지 수는 필드가 없어 없음(1.x). 1.36 이전 빌더, Reactor gRPC·코루틴 스텁 문맥 전달은 1.x |
+| 테스트 | T-AG-084a~j(grpc-java 1.36.0 in-process·1.85.1 in-process와 Netty), T-AG-084k·l(종단 shop-grpc 두 JVM), T-AG-084m(재배치 복원·검사, B-4 예외) |
+
 ## 7. 요청 경계·서비스 이름·제외 규칙
 
 ### 7.1 요청 경계 상태 머신 (F-A28)
@@ -662,7 +690,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | TLS | `GrpcSslContexts.forClient().sslProvider(SslProvider.JDK)`; `server.tls.ca-file`가 있으면 `trustManager(file)`, 없으면 JDK 기본 신뢰 저장소. 호스트명 검증은 gRPC 기본(HTTPS 엔드포인트 식별) 유지. `insecure-skip-verify: true`면 `InsecureTrustManagerFactory` + 접속마다 WARN(SEC-08). `server.tls: false`면 `usePlaintext()` + 접속마다 WARN(skip-verify와 같이 매 접속, C-102); 서버가 `allow-plaintext`가 아니면 Hello가 거부된다. Java 8은 8u252+(ALPN) 필수, 미달이면 기동 시 ERROR 1줄 + 전송 비활성(계측은 유지) |
 | Netty 시스템 프로퍼티(클래스 로딩 전 설정) | `noUnsafe=true`, `allocator.type=unpooled`, `noPreferDirect=true`, `maxDirectMemory=8388608`, `tryReflectionSetAccessible=false`, `eventLoopThreads=1`, `allocator.numDirectArenas=0`. **셰이딩이 프로퍼티 문자열을 relocate하므로 실제 키는 `io.argos.agent.shaded.io.netty.noUnsafe` 형태가 될 수 있다** → 19 문서 빌드가 relocate 여부를 확정하고 상수 클래스 `NettyProps`에 반영(P-3 확인) |
 | 인증 | `CallCredentials`로 모든 RPC 메타데이터에 `authorization: Bearer <token>` |
-| 스레드 총수 | argos-sender, argos-metrics, argos-watch, argos-io(Netty 1), argos-logger, argos-command = 6 |
+| 스레드 총수 | argos-sender, argos-metrics, argos-watch, argos-io(Netty 1), argos-logger, argos-command = 6(힙 덤프가 진행 중일 때만 `argos-artifact` 1개 더, C-282 (3)) |
 | 직접 메모리 | ≤ 8MB(unpooled + maxDirectMemory). Unsafe를 끈 Netty에서는 정확히 셀 수 없으므로 상한은 구조로 지킨다: in-flight 4 × ≤ 1 MiB, 인바운드 4 MiB, 세션 대기 4 MiB(실측 최대 375,513 B). `OutOfMemoryError: Direct buffer`가 나면 `moduleError`가 아니라 전송 비활성 + ERROR 1줄. 자기 진단 `direct_memory_bytes`는 JVM 전체 풀 값이다(C-145 (1)) |
 
 ### 10.4 세션·시계·사전 (11 문서 참조)
@@ -686,7 +714,7 @@ counter `delta`(C-15, 13 §4.6): 직전 샘플 대비 증가분, 값이 줄면(�
 | 앱 Micrometer(C-279 A (4)) | `Counter`·`FunctionCounter` → `app_<name>_total`, `Gauge` → `app_<name>`, `TimeGauge` → `app_<name>_seconds`, `Timer` → `app_<name>_seconds_count`·`_sum`(counter)·`_max`(gauge), `FunctionTimer` → `_seconds_count`·`_sum`, `DistributionSummary` → `app_<name>_count`·`_sum`·`_max`. 이름은 snake case + 단어인 기본 단위, 태그는 라벨(값 64자). 태그 키에 `user`·`email`·`session`·`token`·`password`·`secret`·`cookie`·`phone`이 있거나 단어 `ip`면 그 태그를 버림. `jvm.`·`process.`·`system.`·`tomcat.`·`hikaricp.`·`jdbc.`·`http.server.`·`disk.` 계열, 에이전트가 step·통계로 이미 재는 클라이언트 계열(`kafka.`·`spring.kafka.`·`lettuce.`·`spring.data.redis.`·`jedis.`·`rabbitmq.`·`mongodb.driver.`), executor 미터(`executor.`), 로그 이벤트 카운터(`logback.`·`log4j2.`, 에러 수는 로그 기능이 셈, C-279 (9)), long task timer·기타 타입, no-op 미터, step 레지스트리 미터(누적 아님)는 제외. composite 레지스트리는 읽지 않고(자식이 등록됨) 같은 시리즈는 한 번. `metrics.micrometer.max-series` 200(에이전트 시리즈 뒤, 전체 500 안), 초과는 `argos_agent_registry_overflow_total{registry="micrometer"}`, 실패한 메서드는 `argos_agent_registry_getter_errors_total{registry="micrometer"}`. `metrics.micrometer.enabled`(원격 가능)가 false면 보내지 않음 | `MicrometerRegistry`(앱 레지스트리, getter만) |
 | 풀 | `jdbc_pool_active{pool}`, `jdbc_pool_idle{pool}`, `jdbc_pool_waiting{pool}`, `jdbc_pool_max{pool}`, `jdbc_pool_wait_count_total{pool}`, `jdbc_pool_wait_seconds_total{pool}`(DBC step의 커넥션 대기 건수·시간, C-229 (3)) | `PoolRegistry`, DBC step(`PoolWaitCounters`) |
 | 시스템(Linux) | `system_cpu_usage_ratio`(cgroup 한도 분모), `system_memory_used_bytes`(컨테이너는 작업 집합: v2 `memory.current` − `memory.stat` `inactive_file`, v1 `memory.usage_in_bytes` − `total_inactive_file`. 페이지 캐시로 한도 가까이 보이는 것을 막는다, C-229 (8)), `system_memory_total_bytes`(한도), `system_disk_used_bytes{mount}`, `system_disk_total_bytes{mount}`, `system_network_receive_bytes_total{iface}`, `system_network_transmit_bytes_total{iface}`, `container_cpu_limit_cores`, `container_memory_limit_bytes`, `container_cpu_throttled_seconds_total` | `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`; cgroup v2 `/sys/fs/cgroup/cpu.max`·`cpu.stat`·`memory.max`·`memory.current`·`memory.stat`, v1 `cpu/cpu.cfs_quota_us`·`cpu.cfs_period_us`·`cpuacct.usage`·`memory/memory.limit_in_bytes`·`memory.usage_in_bytes`·`memory.stat`. 한도 없으면 호스트 값. 인스턴스 메타 `cgroup=v1|v2|none`. Windows는 1.x |
-| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_bytes_estimated{queue}`(큐별 추정 바이트), `argos_agent_dictionary_bytes_estimated`(사전 문자열 추정 바이트), `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_scope_chain_cut_total`(한 스레드에서 끝나지 않은 activate 64개에서 체인 절단)·`argos_agent_transactions_leaked_total`·`argos_agent_transactions_unanchored_total`·`argos_agent_service_dictionary_overflow_total`·`argos_agent_profile_dropped_total`(C-122), `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
+| 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_bytes_estimated{queue}`(큐별 추정 바이트), `argos_agent_dictionary_bytes_estimated`(사전 문자열 추정 바이트), `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_scope_chain_cut_total`(한 스레드에서 끝나지 않은 activate 64개에서 체인 절단)·`argos_agent_transactions_leaked_total`·`argos_agent_transactions_unanchored_total`·`argos_agent_service_dictionary_overflow_total`·`argos_agent_profile_dropped_total`(C-122), `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)), GC 이벤트 상한 밖 수 `argos_agent_gc_events_dropped_total`(C-282 (1), §11.2). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
 
 GC 이름 매핑(`GcNameMapper`)
 
@@ -699,6 +727,23 @@ GC 이름 매핑(`GcNameMapper`)
 | `ZGC Pauses` / `ZGC Cycles` / `ZGC Major|Minor Pauses` / `ZGC Major|Minor Cycles` | zgc | pause / cycle | Pauses만 |
 | `Shenandoah Pauses` / `Shenandoah Cycles` | shenandoah | pause / cycle | Pauses만 |
 | 그 외 | 원문 | unknown | 제외, WARN 1회 |
+
+
+### 11.2 GC 이벤트 (F-A38, ADR-0010 C-282 (1))
+
+`GcEvents`: 첫 수집(`argos-metrics`, premain 아님)에 `metrics.gc-events.enabled`면 `NotificationEmitter`인 모든 `GarbageCollectorMXBean`(≤ 16)에 리스너를 단다(플랫폼 `MBeanServer`는 건드리지 않는다). 알림은 JVM의 알림 스레드(HotSpot Service/Notification Thread, 앱 스레드 아님)에서 `GarbageCollectionNotificationInfo.from()`으로 읽어 `GcEvent` 하나로 바꾸고 락 없는 상한 큐(512, 넘치면 버리고 셈)에 넣기만 한다. 막지 않고 예외를 던지지 않는다.
+
+| 필드 | 출처 |
+|---|---|
+| `start_ms` | `RuntimeMXBean.getStartTime()` + `GcInfo.getStartTime()` |
+| `duration_ms` | `GcInfo.getDuration()`(pause 빈은 정지, cycle 빈은 사이클 전체) |
+| `collector`·`gc`·`gc_type`·`pause` | 빈 이름과 위 `GcNameMapper` 표(D-25, 메트릭과 같은 라벨) |
+| `action`·`cause`·`major` | `getGcAction()`·`getGcCause()`, `major` = action에 major가 있거나 `gc_type=old` |
+| `heap_before_bytes`·`heap_after_bytes` | `MemoryType.HEAP` 풀의 used 합 |
+| `pools` | GC 전 used가 큰 힙 풀 4개(이름·전·후) |
+| `gc_id` | `GcInfo.getId()` |
+
+수집(5초)마다 큐를 비우고 `GcEventSelector`가 인스턴스당 분(격자 분)당 120개 상한을 적용한다: major와 1초 이상 정지는 분의 남은 몫 전부를 쓸 수 있고(긴 것부터), 나머지는 남은 몫 ÷ 그 분의 남은 수집 횟수만큼 긴 것부터. 보내지 못한 것은 `argos_agent_gc_events_dropped_total`(카운터, `dropped_total`과 별도라 인스턴스 WARN을 만들지 않음, GC 메트릭은 그대로 완전). 이벤트는 그 주기의 `MetricBatch.gc_events`로 나가며 샘플 없이 이벤트만 있는 배치도 보낸다. 알림을 쓸 수 없는 JVM(`com.sun.management` 알림 클래스나 `NotificationEmitter` 없음)은 INFO 1줄 후 꺼진다. 원격으로 끄면 알림을 바로 무시하고 큐를 비운다. GC 로그 파일은 읽지 않는다.
 
 `ActiveSnapshotter`(5초): `ActiveRegistry`의 진행 중 트랜잭션 → `ActiveTransactionSnapshot{tx_id, service_id, kind, elapsed_ms, state(11 `ActiveState`: IN_METHOD|IN_SQL|IN_DBC_WAIT|IN_HTTP|IN_ASYNC), state_name_id, thread_name_id, user_id, remote_ip, start_ts}` (11 문서, C-229 (3)).
 
@@ -717,6 +762,7 @@ GC 이름 매핑(`GcNameMapper`)
 | HEAP_HISTOGRAM(C-279 (5)) | 플랫폼 MBean 서버의 `com.sun.management:type=DiagnosticCommand` `gcClassHistogram`(= `jcmd GC.class_histogram`, 전체 GC 선행, 살아 있는 객체만) 출력을 파싱해 바이트 상위 100 클래스(순위·객체 수·바이트·이름·JDK 9+ 모듈)와 합계를 JSON으로. 플랫폼 MBean 서버는 이 명령이 처음 만든다(기동 때는 만들지 않음). MBean·연산이 없으면(HotSpot 아님) `REJECTED` `unsupported: ...` | 1MB, 쿨다운 600초(서버도 10분) |
 | GC_RUN(C-279 (5)) | `MemoryMXBean.gc()` 1회. 전후 힙 사용량·해제량·소요·GC 횟수 증가를 JSON으로. `-XX:+DisableExplicitGC`(HotSpotDiagnosticMXBean `getVMOption`)면 `REJECTED` `unsupported: ...` | 쿨다운 600초(서버도 10분) |
 | LOADED_CLASSES(C-279 (5)) | `Instrumentation.getAllLoadedClasses()`의 이름만(로드·초기화·검사 없음, 배열 클래스 제외). 인자 `prefix`(패키지 접두, `[A-Za-z0-9_$.]` ≤ 256자)로 거르고 정렬해 ≤ 5,000개 + 전체 수·일치 수. Instrumentation이 없으면 `REJECTED` `unsupported: ...` | 이름 5,000(초과는 `truncated`), 쿨다운 5초 |
+| HEAP_DUMP(C-282 (3), SEC-94) | `diagnostics.heap-dump.enabled`(로컬 전용, 기본 false, `diagnostics.heap-dump.*`는 원격 불변 접두)가 아니면 `REJECTED disabled: …`. HotSpot(`HotSpotDiagnosticMXBean`, J9 제외) 아니면 `unsupported`, 실행 중이면 `busy`, `diagnostics.heap-dump.dir`(기본 `<java.io.tmpdir>/argos-heapdumps`, POSIX 0700) 여유 공간 < 사용 힙 × 1.5면 `insufficient_space`. 통과하면 곧바로 `OK {"state":"dumping",…}`로 답하고 **`argos-artifact` 스레드**(덤프 동안만 있는 7번째 에이전트 스레드)가 `dumpHeap(argos-heap-<id>.hprof, live=true)` → 0600 → `ArtifactStreamer`(gzip BEST_SPEED, `ArtifactData` ≤ 1 MiB, `max-rate` 8 MiB/s 페이싱, `isReady` 흐름 제어, 60초 넘게 준비 안 되면 중단, SHA-256) → `UploadArtifact` 트레일러 → 확인 응답(2분) → 로컬 파일 삭제(`keep-local` 제외). 압축본이 `max-bytes`(2 GiB)를 넘으면 그 앞에서 멈추고 `TOO_LARGE`+경로(파일 유지), 덤프·읽기 실패는 `FAILED`+사유(파일 삭제). 로그는 크기·ms·gRPC 상태 이름만 | 쿨다운 1,800초(서버도 30분), 압축본 2 GiB |
 | ENV_DUMP | `System.getenv()`, `System.getProperties()`, `RuntimeMXBean.getInputArguments()` → `EnvMasker`: 키 정규식 `(?i)(pass|pwd|secret|token|key|credential|auth|cert|private|session|cookie|salt|argos)` 또는 값 정규식(JWT `^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.`, `AKIA[0-9A-Z]{16}`, 32자 이상 base64/hex 연속) → `****(len=N)`. 사용자 추가 `commands.env-dump.mask-patterns`. **끄는 설정 없음** | 256KB |
 | 공통 | 모든 결과는 `CommandResult{id, status, started_at, duration_ms, payload(bytes), truncated}`. 실행 중 예외는 `status=FAILED` + 메시지(스택 없음). 핸들러가 이 JVM에서 실행할 수 없다고 판단하면(`CommandRejectedException`) `status=REJECTED` + `unsupported: <사유>`이고 그 종류의 쿨다운은 시작하지 않는다(C-279 (5)). 진단 명령 핸들러도 `core.command`의 ST-91-1(스크립트·프로세스·동적 클래스 로딩 없음, 상수 이름만)을 지킨다 |
 
@@ -732,6 +778,17 @@ GC 이름 매핑(`GcNameMapper`)
 5. `ConfigApplyResult{change_id, applied_keys[], rejected[{key, reason}], effective_hash, retransformed_classes, duration_ms}` 응답 + 로그 INFO(거부는 WARN).
 
 킬 스위치 2단(F-A15): ① `enabled=false`(동적·로컬) → `KillSwitch.ENABLED=false`, 모든 Advice 즉시 return, 메트릭·세션은 유지(복구 가능). ② `-Dargos.agent.disabled=true` → premain이 아무것도 설치하지 않음(현장에서 `-javaagent`를 못 지울 때).
+
+### 12.3 비정상 종료 로그 (F-A38, ADR-0010 C-282 (2))
+
+`CrashLogTask`(`argos-metrics` 틱, 에이전트 시작 60초 뒤 처음 만들어짐): `diagnostics.crash-log.enabled`(실행 중 설정)가 켜져 있으면 시작당 한 번 `CrashLogScanner`가 찾고, 꺼져 있으면 켜질 때까지 기다린다(원격으로 켜면 그때 한 번).
+
+- 위치: `-XX:ErrorFile`의 디렉터리(파일 이름의 `%p`는 pid, `%%`는 `%`, 기본 이름 `hs_err_pid<pid>.log`도), `user.dir`, `java.io.tmpdir`, `diagnostics.crash-log.paths`(로컬 전용, ≤ 16), 디렉터리마다 한 번, 항목 10,000개까지 본다.
+- 대상: 일반 파일(`NOFOLLOW_LINKS`, 심볼릭 링크 제외), 최근 7일 수정, 이름의 pid ≠ 현재 pid, 수정 시각 최신순 ≤ 5개. 원본은 읽기만 한다(지우거나 바꾸지 않음).
+- `HsErrFilter`(허용 목록): 머리 `#` 줄, SUMMARY의 `Command Line:`·`Host:`·`Time:`, THREAD의 `Current thread`·`Stack: [`·`siginfo:`·`Native frames:`/`Java frames:` 블록, PROCESS의 `Heap:` 블록·`Heap address:`·`VM Arguments:`의 `jvm_args:`·`java_command:`·`java_class_path (initial):`·`Launcher Type:`, SYSTEM의 `OS:` 블록·`uname:`·`libc:`·`CPU:`·`Memory:`·`vm_info:`·JDK 8의 `time:`·`elapsed time:`·`END.`. 모르는 구획·줄은 버린다(레지스터·스택 상단·명령어·메모리 매핑·스레드 목록·이벤트 로그·전역 플래그·환경 변수·시그널 처리기·동적 라이브러리·`/proc/meminfo`·cpuinfo).
+- 마스킹: 남는 모든 줄을 공백 단위 항목으로 나눠 `EnvMasker`(SEC-20, `commands.env-dump.mask-patterns` 포함) 규칙을 적용한다. `-Dkey=value`·`--key=value`에 더해 대시 없는 `key=value`도 키 규칙을 본다.
+- 상한: 본문 256 KiB(넘으면 `truncated`), 줄 4,096자, 파일 16 MiB까지 읽음. 충돌 시각은 `Time:`/`time:` 줄(영역 없으면 이 JVM의 시간대), 요약은 머리의 첫 오류 줄(1 KiB).
+- 전송: 세션이 성립하면 `AgentSession.crashReport` → 세션 스트림 `AgentMessage.crash_report`(배치 큐 아님). 30분 안에 세션이 없거나 그 사이 설정이 꺼지면 버린다(다음 시작이 다시 보고, 서버가 중복 제거).
 
 ## 13. 느린 스택·MDC·사전 점검
 
@@ -842,6 +899,10 @@ GC 이름 매핑(`GcNameMapper`)
 | `sql.max-length` / `sql.backslash-escape` / `sql.keep-hints` | int/bool/bool | 65536 / true / false | N | |
 | `commands.env-dump.mask-patterns` | regex list | 기본 세트 + 추가 | N | 제거 불가 |
 | `commands.thread-dump.cooldown-seconds` / `.max-bytes` | int | 5 / 1048576 | N | |
+| `diagnostics.heap-dump.enabled` | bool | false | - | 힙 덤프 명령 허용(C-282 (3), SEC-94). 로컬 파일만, `diagnostics.heap-dump.*`는 원격 불변 접두 |
+| `diagnostics.heap-dump.dir` | path | `<java.io.tmpdir>/argos-heapdumps` | - | 0700으로 만든다 |
+| `diagnostics.heap-dump.max-bytes` / `.max-rate` | bytes | 2GB / 8MB | - | 압축본 상한(넘으면 올리지 않고 경로만 보고)·업로드 초당 바이트 |
+| `diagnostics.heap-dump.keep-local` | bool | false | - | 올린 뒤에도 파일을 남김 |
 | `remote-config.allow` | glob list | `sampling.**`, `instrumentation.disabled`, `instrumentation.ignore-*`, `log.level`, `enabled`, `transaction.slow-stack.*`, `capture.error-message-max-length`, `capture.stack-depth`, `instrumentation.app-packages`, `async.step`, `active.snapshot-interval-seconds`, `metrics.interval-seconds`, `transaction.max-duration-ms`, `metrics.micrometer.enabled` | - | 하드 캡 |
 | `logs.enabled` | bool | false | Y | 로그 수집(6.9.1, C-280) |
 | `logs.level` | enum ERROR/WARN/INFO | WARN | Y | DEBUG·TRACE 불가 |
