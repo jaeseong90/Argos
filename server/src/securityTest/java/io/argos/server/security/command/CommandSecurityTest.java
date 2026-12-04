@@ -58,8 +58,10 @@ import tools.jackson.databind.JsonNode;
  * PostgreSQL and fake agents over the TLS gRPC listener, the server clock moved by hand:
  *
  * <ul>
- *   <li>T-SEC-21: the permission matrix of 3 roles × 5 commands (viewer none; operator thread dump,
- *       thread stack, self diagnosis; admin all five); a refused request never reaches the agent;
+ *   <li>T-SEC-21: the permission matrix of 3 roles × 8 commands (viewer none; operator thread dump,
+ *       thread stack, self diagnosis, loaded classes; admin all eight, the heap histogram and the
+ *       GC run of ADR-0010 C-279 (5) included: T-SEC-21f); a refused request never reaches the
+ *       agent;
  *   <li>T-SEC-50: command ids are UUIDv4 (other forms 400); another user's command and result are
  *       {@code 403 not_owner}, an administrator sees them;
  *   <li>T-SEC-22: the stored result holds no plaintext (a sentinel in the dump is found in no
@@ -85,11 +87,19 @@ class CommandSecurityTest {
   private static final String SENTINEL = "ARGOS_SEED_cmdsec" + Long.toHexString(System.nanoTime());
   private static final Duration WAIT = Duration.ofSeconds(15);
   private static final List<String> TYPES =
-      List.of("thread_dump", "thread_stack", "self_diagnosis", "reload_config", "env_dump");
+      List.of(
+          "thread_dump",
+          "thread_stack",
+          "self_diagnosis",
+          "reload_config",
+          "env_dump",
+          "heap_histogram",
+          "gc_run",
+          "loaded_classes");
   private static final Map<Role, Set<String>> ALLOWED =
       Map.of(
           Role.VIEWER, Set.of(),
-          Role.OPERATOR, Set.of("thread_dump", "thread_stack", "self_diagnosis"),
+          Role.OPERATOR, Set.of("thread_dump", "thread_stack", "self_diagnosis", "loaded_classes"),
           Role.ADMIN, Set.copyOf(TYPES));
 
   private static final MutableClock CLOCK = new MutableClock();
@@ -208,8 +218,8 @@ class CommandSecurityTest {
   @Test
   @Order(1)
   @DisplayName(
-      "T-SEC-21 permission matrix 3 roles × 5 commands with real login sessions: allowed → 202"
-          + " and delivered, refused → 403 and never delivered nor stored")
+      "T-SEC-21/T-SEC-21f permission matrix 3 roles × 8 commands with real login sessions:"
+          + " allowed → 202 and delivered, refused → 403 and never delivered nor stored")
   void permissionMatrix() throws Exception {
     FakeAgent agent = agent("matrix", CommandReplies::rejected);
     long rowsBefore =
@@ -230,8 +240,10 @@ class CommandSecurityTest {
           assertThat(r.status()).as(role + " " + type + ": " + r).isEqualTo(403);
         }
       }
+      // At most 10 commands per instance per minute: the next role starts in a new minute.
+      CLOCK.advance(Duration.ofSeconds(61));
     }
-    assertThat(allowed).isEqualTo(8);
+    assertThat(allowed).isEqualTo(12);
     int expected = allowed;
     Awaitility.await()
         .atMost(WAIT.toMillis(), TimeUnit.MILLISECONDS)
@@ -243,8 +255,8 @@ class CommandSecurityTest {
     assertThat(
             AuditLog.rows(env, "COMMAND_REJECTED").stream()
                 .filter(row -> "forbidden".equals(row.reason())))
-        .as("operator env_dump and reload_config refusals audited")
-        .hasSizeGreaterThanOrEqualTo(2);
+        .as("operator env_dump, reload_config, heap_histogram and gc_run refusals audited")
+        .hasSizeGreaterThanOrEqualTo(4);
   }
 
   @Test

@@ -30,6 +30,7 @@ import {
 } from '../../../components/waterfall';
 import type { ColorToken } from '../../../styles/tokens';
 import { formatDuration } from '../../../utils/format';
+import { callLabelKey, externalLabelKey } from '../../transaction/model/stepLabel';
 import { appColorMap, type TraceAppColor } from '../model/appColors';
 import {
   CLOCK_SHIFT_REPORT_MS,
@@ -347,6 +348,8 @@ function CallCells({
   const locale = i18n.resolvedLanguage ?? 'en';
   const { gap, item } = row;
   const { startMs, elapsedMs } = relative(tree, row);
+  // A fixed key from the callee's service (kafka:<topic> is a Kafka listener), never the name.
+  const callLabel = callLabelKey(item.node.restricted ? null : item.node.service);
   const segments: WaterfallSegment[] = waitIntervals(item).map((w) => ({
     startMs: w.startMs - tree.originMs,
     elapsedMs: w.elapsedMs,
@@ -367,7 +370,7 @@ function CallCells({
           data-clock-offset={gap.clockOffset ? 'true' : 'false'}
           data-critical={row.critical ? 'true' : 'false'}
         >
-          <span className="trace-node__label">{t('trace:row.call')}</span>
+          <span className="trace-node__label">{t(`trace:row.${callLabel}`)}</span>
           {item.node.restricted ? (
             <RestrictedAppLabel />
           ) : (
@@ -429,6 +432,8 @@ function ExternalCells({
   const locale = i18n.resolvedLanguage ?? 'en';
   const external = row.item.external;
   const { startMs, elapsedMs } = relative(tree, row);
+  // A fixed key from the host's scheme (redis://, kafka://), never the host.
+  const externalLabel = externalLabelKey(external.host);
   return (
     <WaterfallRow
       depth={depth}
@@ -440,7 +445,9 @@ function ExternalCells({
           data-caller-tx-id={external.caller_tx_id}
           data-error={external.error ? 'true' : 'false'}
         >
-          <span className="trace-badge trace-badge--external">{t('trace:row.external')}</span>
+          <span className="trace-badge trace-badge--external" data-testid="trace-external-label">
+            {t(`trace:row.${externalLabel}`)}
+          </span>
           <SafeText value={external.host} mono data-testid="trace-external-host" />
           <SafeText
             value={external.path_pattern}

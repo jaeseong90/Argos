@@ -77,6 +77,32 @@ without a transaction carries neither key. A key the application set itself is k
 
 Agent threads are skipped. The agent never logs through the application's logging API.
 
+## Log collection (ADR-0010 C-280)
+
+With `logs.enabled: true` (off by default) the module also hands log lines to the agent's log
+collector (`io.argos.agent.core.logs.LogCollector`, 10 §6.9.1); the agent masks them on its own
+thread and sends them with `SendLogs`. On the logging thread only the level, the logger and the rate
+token are checked before any work, and only references go into a bounded ring.
+
+| Library | Hook | Message |
+|---|---|---|
+| Logback | `ch.qos.logback.classic.spi.LoggingEvent` constructor `(String, Logger, Level, String, Throwable, Object[])` (exit) | SLF4J `MessageFormatter` (the application's SLF4J API, helper), only for an accepted line |
+| Log4j 2 | `org.apache.logging.log4j.core.Logger` and `AsyncLogger`: `logMessage(...)` and `log(..., StackTraceElement location, ...)` (entry) | `Message.getFormattedMessage()` |
+| Log4j 1.2 / reload4j | `org.apache.log4j.spi.LoggingEvent` constructors (exit) | `getRenderedMessage()` |
+
+Levels ERROR (Log4j FATAL included), WARN and INFO only; `logs.mdc-keys` values are read from the
+event's MDC copy. `LogCaptureTest` (T-AG-080i to k) runs each framework with the real tracer.
+
+### Console appenders (C-280 (11))
+
+When `logs.capture-stdout` is on, the `console` module collects what the application writes to
+`System.out` and `System.err`. So that a framework line is not collected twice, `AppenderWriteAdvice`
+counts the depth of the stream appenders' write methods on the thread (enter and exit, read-only):
+Logback `ch.qos.logback.core.OutputStreamAppender.subAppend(E)`, Log4j 2
+`org.apache.logging.log4j.core.appender.AbstractOutputStreamAppender.append(LogEvent)` and Log4j 1
+`org.apache.log4j.WriterAppender.subAppend(LoggingEvent)`; console writes inside them are not
+captured. `LogCaptureTest.noDuplicateConsoleLine` (T-AG-080p) checks it for Logback and Log4j 2.
+
 ## 10 §18 U-13 (Log4j 2 injectors)
 
 Confirmed: the three injectors have the same `injectContextData(java.util.List,

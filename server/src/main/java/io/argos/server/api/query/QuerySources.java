@@ -164,6 +164,14 @@ public class QuerySources {
     return effective(overrides(), "profile_days", retention.profile());
   }
 
+  /**
+   * The effective retention of {@code logs} (the {@code retention_exceeded} boundary of the log
+   * search, ADR-0010 C-280).
+   */
+  public Duration logsRetention() {
+    return effective(overrides(), "logs_days", retention.logs());
+  }
+
   /** The effective raw retention of {@code sql_stat_raw} and {@code ext_stat_raw}. */
   public Duration statRetention() {
     return effective(overrides(), "stat_raw_days", retention.stat());

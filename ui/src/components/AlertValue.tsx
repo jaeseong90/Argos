@@ -28,6 +28,7 @@ export const ALERT_UNITS = [
   'score',
   'count',
   'per_second',
+  'per_minute',
   'state',
 ] as const;
 export type AlertUnit = (typeof ALERT_UNITS)[number];
@@ -53,6 +54,7 @@ export function chartUnitOf(unit: AlertUnit | null): ValueUnit {
     case 'per_second':
       return 'rate';
     case 'count':
+    case 'per_minute':
       return 'count';
     case 'days':
     case 'score':
@@ -96,6 +98,8 @@ function formatAlertNumberFixed(value: number, unit: AlertUnit | null, locale: s
       return formatCount(value, locale);
     case 'per_second':
       return formatRate(value, locale);
+    case 'per_minute':
+      return `${formatNumber(value, locale, 1)}/min`;
     case 'state':
     case null:
       return formatNumber(value, locale);

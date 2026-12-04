@@ -462,3 +462,72 @@ describe('a folded run of ERROR records (DSN-15-12) is drawn as records, not as 
     expect(row.textContent).not.toMatch(/\d\s?ms\b/);
   });
 });
+
+describe('step badges name the protocol of Redis and Kafka calls (T-UI-088, ADR-0010 C-279 (9))', () => {
+  const detail = transactionDetailFixture({
+    elapsed_ms: 100,
+    profile: profileFixture({
+      steps: [
+        stepFixture({
+          seq: 1,
+          type: 'HTTP',
+          start_offset_ms: 10,
+          elapsed_ms: 5,
+          name: untrusted('redis://cache:6379'),
+          name_id: '11',
+          url: untrusted('GET'),
+        }),
+        stepFixture({
+          seq: 2,
+          type: 'MESSAGE',
+          start_offset_ms: 20,
+          elapsed_ms: 5,
+          name: untrusted('kafka://broker-1:9092'),
+          name_id: '12',
+          url: untrusted('orders'),
+        }),
+        stepFixture({
+          seq: 3,
+          type: 'HTTP',
+          start_offset_ms: 30,
+          elapsed_ms: 5,
+          name: untrusted('http://pay.internal:8080'),
+          name_id: '13',
+          url: untrusted('/pay'),
+        }),
+      ],
+      self_time_ms: 85,
+      self_time_ratio: 0.85,
+    }),
+  });
+
+  it('a redis:// call reads Redis and a kafka:// send Kafka with the tone of their type; HTTP stays HTTP', () => {
+    render(<Harness detail={detail} />, { wrapper });
+    const badges = screen.getAllByTestId('transaction-step-type');
+    expect(badges.map((b) => b.textContent)).toEqual([
+      enTx.stepType.redis,
+      enTx.stepType.kafka,
+      enTx.stepType.http,
+    ]);
+    expect(badges.map((b) => b.getAttribute('data-type'))).toEqual(['http', 'message', 'http']);
+  });
+
+  it('the tree view uses the same labels', () => {
+    render(
+      <TreeTab
+        detail={detail}
+        roots={profileTree(detail.profile.steps)}
+        toggled={new Set()}
+        onToggle={vi.fn()}
+        selectedSeq={null}
+        onSelect={vi.fn()}
+      />,
+      { wrapper },
+    );
+    expect(screen.getAllByTestId('transaction-step-type').map((b) => b.textContent)).toEqual([
+      enTx.stepType.redis,
+      enTx.stepType.kafka,
+      enTx.stepType.http,
+    ]);
+  });
+});

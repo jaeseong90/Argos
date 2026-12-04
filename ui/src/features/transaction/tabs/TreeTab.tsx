@@ -13,7 +13,7 @@ import { shareOf, VirtualRows } from '../../../components/waterfall';
 import type { TransactionDetail, TransactionStep } from '../data/transactionApi';
 import { isPointEventType, nodeSelfTime } from '../model/selfTime';
 import { visibleRows, type TreeNode, type TreeRow } from '../model/tree';
-import { StepName, StepTypeBadge } from '../parts';
+import { StepName, StepTypeBadge, stepBadgeLabel } from '../parts';
 
 export interface TreeTabProps {
   readonly detail: TransactionDetail;
@@ -66,7 +66,10 @@ export function TreeTab({ detail, roots, toggled, onToggle, selectedSeq, onSelec
           className={`tx-tree-row__name${toggleClass}`}
           style={{ paddingLeft: `${String(4 + row.depth * 14)}px` }}
         >
-          <StepTypeBadge type={node.kind === 'group' ? node.type : node.step.type} />
+          <StepTypeBadge
+            type={node.kind === 'group' ? node.type : node.step.type}
+            label={stepBadgeLabel(node.kind === 'group' ? node.first : node.step)}
+          />
           {node.kind === 'group' ? (
             <span
               className="tx-group-name"

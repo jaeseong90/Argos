@@ -114,14 +114,17 @@ public class DiagnosticsController {
    * first, {@code async=true} logs from the app's scheduler executor (a task the agent propagates),
    * {@code user=<id>} puts the {@link ShopCatalog#MDC_USER_KEY} MDC key for the line (the {@code
    * capture.user-id.source: mdc:user} source), {@code tag=} (letters, digits and dashes, at most
-   * 40) is printed in the line so that a test finds it.
+   * 40) is printed in the line so that a test finds it. {@code console=true} also writes one line
+   * to {@code System.out}, one to {@code System.err} and a {@code printStackTrace()} (standard
+   * output capture, ADR-0010 C-280 (11)).
    */
   @GetMapping("/api/mdc-log")
   public Map<String, Object> mdcLog(
       @RequestParam(name = "clear", defaultValue = "false") boolean clear,
       @RequestParam(name = "async", defaultValue = "false") boolean async,
       @RequestParam(name = "user", required = false) String user,
-      @RequestParam(name = "tag", defaultValue = "none") String tag)
+      @RequestParam(name = "tag", defaultValue = "none") String tag,
+      @RequestParam(name = "console", defaultValue = "false") boolean console)
       throws Exception {
     String mode = async ? "async" : clear ? "clear" : "plain";
     String safeTag = tag.matches("[A-Za-z0-9-]{1,40}") ? tag : "invalid";
@@ -150,6 +153,13 @@ public class DiagnosticsController {
       executors.scheduler().submit(line).get(10, TimeUnit.SECONDS);
     } else {
       line.run();
+    }
+    if (console) {
+      System.out.println(
+          ShopCatalog.CONSOLE_LOG_MARKER + " tag=" + safeTag + " out kim@example.com");
+      System.err.println(ShopCatalog.CONSOLE_LOG_MARKER + " tag=" + safeTag + " err");
+      new IllegalStateException(ShopCatalog.CONSOLE_LOG_MARKER + " tag=" + safeTag + " stack")
+          .printStackTrace();
     }
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("logged", true);

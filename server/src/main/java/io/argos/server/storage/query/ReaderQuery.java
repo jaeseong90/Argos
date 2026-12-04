@@ -74,9 +74,9 @@ public record ReaderQuery(
           "metric_1m",
           "metric_1h");
 
-  /** The raw tables of V001 (13 §3). */
+  /** The raw tables of V001 (13 §3) and {@code logs} of V004 (ADR-0010 C-280). */
   public static final Set<String> RAW_TABLES =
-      Set.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw");
+      Set.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs");
 
   /** Placeholder of the segment union in an outer template. */
   public static final String SEGMENTS = "{segments}";

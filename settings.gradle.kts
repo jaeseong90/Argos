@@ -53,6 +53,14 @@ val instrumentationModules =
     "httpclient-okhttp",
     "httpclient-jdk11",
     "httpclient-reactornetty",
+    // Redis, Kafka, JMS and Micrometer (F-A16, ADR-0010 C-279 A).
+    "redis-lettuce",
+    "redis-jedis",
+    "kafka",
+    "jms",
+    "micrometer",
+    // System.out / System.err capture of log collection (ADR-0010 C-280 (11)): java.io.PrintStream.
+    "console",
   )
 
 instrumentationModules.forEach { include(":agent:agent-instrumentation:$it") }
@@ -88,6 +96,9 @@ val sampleApps =
     "shop-batch",
     "shop-war-javax",
     "shop-war-jakarta",
+    // shop-messaging: Redis (Lettuce, Jedis), Kafka, JMS (embedded Artemis), Micrometer meters
+    // (ADR-0010 C-279 A)
+    "shop-messaging",
     "load",
     // demo-app: the public argos-demo-app image (WO-41, ADR-0004 C-43; shipped, so checkLicenses)
     "demo-app",

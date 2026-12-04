@@ -71,6 +71,9 @@ class ConfigKeysTest {
     {"instrumentation.ignore-methods", "OPTIONS", "Y"},
     {"instrumentation.custom-methods", "", "N"},
     {"instrumentation.custom-methods.max-classes-per-pattern", "500", "N"},
+    // ADR-0010 C-279 (6): a profiling session (pushed only).
+    {"instrumentation.profiling.methods", "", "N"},
+    {"instrumentation.profiling.ttl-seconds", "600", "N"},
     {"instrumentation.app-packages", null, "Y"},
     {"instrumentation.service-dictionary-max", "10000", "N"},
     {"instrumentation.error-threshold", "100", "N"},
@@ -85,6 +88,7 @@ class ConfigKeysTest {
     {"propagation.argos-state.hosts", "", "N"},
     {"propagation.preserve-incoming", "true", "N"},
     {"async.step", "false", "Y"},
+    {"redis.capture-key", "false", "N"},
     {"buffer.transaction.capacity", "20000", "N"},
     {"buffer.max-age-seconds", "120", "N"},
     {"buffer.max-bytes", "32MB", "N"},
@@ -94,6 +98,8 @@ class ConfigKeysTest {
     {"sender.compression", "gzip", "N"},
     {"metrics.interval-seconds", "5", "Y"},
     {"metrics.max-series", "500", "N"},
+    {"metrics.micrometer.enabled", "true", "Y"},
+    {"metrics.micrometer.max-series", "200", "N"},
     {"stats.window-seconds", "10", "N"},
     {"stats.max-keys", "5000", "N"},
     {"active.snapshot-interval-seconds", "5", "Y"},
@@ -103,12 +109,23 @@ class ConfigKeysTest {
     {"commands.env-dump.mask-patterns", "", "N"},
     {"commands.thread-dump.cooldown-seconds", "5", "N"},
     {"commands.thread-dump.max-bytes", "1048576", "N"},
+    // ADR-0010 C-280: application log collection.
+    {"logs.enabled", "false", "Y"},
+    {"logs.level", "WARN", "Y"},
+    {"logs.exclude-loggers", "", "Y"},
+    {"logs.max-per-second", "200", "Y"},
+    {"logs.mask-keys", "", "Y"},
+    {"logs.mdc-keys", "", "N"},
+    // ADR-0010 C-280 (11): standard output capture.
+    {"logs.capture-stdout", "false", "Y"},
     {
       "remote-config.allow",
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
-          + " metrics.interval-seconds, transaction.max-duration-ms",
+          + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
+          + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
+          + " metrics.micrometer.enabled",
       "-"
     },
     {"log.level", "INFO", "Y"},

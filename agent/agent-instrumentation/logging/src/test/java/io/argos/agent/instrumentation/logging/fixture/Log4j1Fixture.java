@@ -47,6 +47,17 @@ public final class Log4j1Fixture {
     Logger.getLogger("fixture.async").info(message);
   }
 
+  /**
+   * Log collection (ADR-0010 C-280): {@code format} with its {@code {}} replaced by {@code arg}
+   * (Log4j 1 has no parameters) and a throwable (null: none) at {@code level} on the logger {@code
+   * name}.
+   */
+  public static void logLevel(
+      String name, String level, String format, Object arg, Throwable error) {
+    Logger.getLogger(name)
+        .log(Level.toLevel(level, Level.DEBUG), format.replace("{}", String.valueOf(arg)), error);
+  }
+
   public static void put(String key, String value) {
     MDC.put(key, value);
   }

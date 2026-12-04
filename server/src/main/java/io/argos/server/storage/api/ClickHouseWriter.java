@@ -54,7 +54,9 @@ public interface ClickHouseWriter {
     }
     int max = 0;
     for (Table table : Table.values()) {
-      max = Math.max(max, queuedRows(table));
+      if (table.walFed()) {
+        max = Math.max(max, queuedRows(table));
+      }
     }
     return (double) max / capacity;
   }

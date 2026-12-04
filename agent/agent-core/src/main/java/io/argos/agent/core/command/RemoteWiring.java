@@ -123,22 +123,7 @@ public final class RemoteWiring {
     }
     final Retransformer retransformer =
         new Retransformer(context.instrumentation(), new RetransformLimiter(), NANO_CLOCK);
-    final Supplier<Map<String, Object>> transportExtras = extras;
-    Supplier<Map<String, Object>> allExtras =
-        new Supplier<Map<String, Object>>() {
-          @Override
-          public Map<String, Object> get() {
-            Map<String, Object> out = new LinkedHashMap<String, Object>();
-            Map<String, Object> transport = transportExtras == null ? null : transportExtras.get();
-            if (transport != null) {
-              out.putAll(transport);
-            }
-            out.putAll(retransformer.diagnostics());
-            out.putAll(appPackages.diagnostics());
-            return out;
-          }
-        };
-    ConfigPushApplier applier =
+    final ConfigPushApplier applier =
         new ConfigPushApplier(
             config,
             runtime,
@@ -154,6 +139,24 @@ public final class RemoteWiring {
             NANO_CLOCK,
             context.control(),
             retransformer);
+    // C-279 (6): the end of a profiling session's TTL goes to the server as an AgentEvent.
+    applier.events(events);
+    final Supplier<Map<String, Object>> transportExtras = extras;
+    Supplier<Map<String, Object>> allExtras =
+        new Supplier<Map<String, Object>>() {
+          @Override
+          public Map<String, Object> get() {
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            Map<String, Object> transport = transportExtras == null ? null : transportExtras.get();
+            if (transport != null) {
+              out.putAll(transport);
+            }
+            out.putAll(retransformer.diagnostics());
+            out.putAll(applier.profilingDiagnostics());
+            out.putAll(appPackages.diagnostics());
+            return out;
+          }
+        };
     Supplier<AgentConfig> current =
         new Supplier<AgentConfig>() {
           @Override
@@ -192,6 +195,7 @@ public final class RemoteWiring {
                 })
             .clockOffsetMillis(clockOffsetMillis)
             .extras(allExtras)
+            .instrumentation(context.instrumentation())
             .build();
     Map<CommandType, CommandHandler> handlers =
         new EnumMap<CommandType, CommandHandler>(CommandType.class);

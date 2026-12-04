@@ -182,6 +182,8 @@ public final class AgentKeySchema {
     key("instrumentation.ignore-methods", "list (<= 16 items)", "Y");
     key("instrumentation.custom-methods", "list (<= 256 items)", "N");
     key("instrumentation.custom-methods.max-classes-per-pattern", "int [1, 10000]", "N");
+    key("instrumentation.profiling.methods", "list (<= 50 items)", "N");
+    key("instrumentation.profiling.ttl-seconds", "int [60, 1800]", "N");
     key("instrumentation.app-packages", "list (<= 32 items)", "Y");
     key("instrumentation.service-dictionary-max", "int [1, 100000]", "N");
     key("instrumentation.error-threshold", "int [1, 1000000]", "N");
@@ -198,6 +200,7 @@ public final class AgentKeySchema {
     key("propagation.argos-state.hosts", "list (<= 256 items)", "N");
     key("propagation.preserve-incoming", "bool", "N");
     key("async.step", "bool", "Y");
+    key("redis.capture-key", "bool", "N");
     // Buffers and sending
     key("buffer.transaction.capacity", "int [1, 1000000]", "N");
     key("buffer.max-age-seconds", "int [1, 3600]", "N");
@@ -209,6 +212,8 @@ public final class AgentKeySchema {
     // Metrics, statistics and active transactions
     key("metrics.interval-seconds", "int [1, 3600]", "Y");
     key("metrics.max-series", "int [1, 500]", "N");
+    key("metrics.micrometer.enabled", "bool", "Y");
+    key("metrics.micrometer.max-series", "int [0, 500]", "N");
     key("stats.window-seconds", "int [1, 3600]", "N");
     key("stats.max-keys", "int [1, 5000]", "N");
     key("active.snapshot-interval-seconds", "int [1, 3600]", "Y");
@@ -220,6 +225,14 @@ public final class AgentKeySchema {
     key("commands.env-dump.mask-patterns", "list (<= 64 items)", "N");
     key("commands.thread-dump.cooldown-seconds", "int [1, 3600]", "N");
     key("commands.thread-dump.max-bytes", "int [1024, 1048576]", "N");
+    // Application logs (ADR-0010 C-280)
+    key("logs.enabled", "bool", "Y");
+    key("logs.level", "enum: ERROR, WARN, INFO", "Y");
+    key("logs.exclude-loggers", "list (<= 64 items)", "Y");
+    key("logs.max-per-second", "int [1, 1000]", "Y");
+    key("logs.mask-keys", "list (<= 32 items)", "Y");
+    key("logs.mdc-keys", "list (<= 16 items)", "N");
+    key("logs.capture-stdout", "bool", "Y");
     // Remote configuration and agent log
     key("remote-config.allow", "list (<= 128 items)", "-");
     key("log.level", "enum: ERROR, WARN, INFO, DEBUG, TRACE", "Y");

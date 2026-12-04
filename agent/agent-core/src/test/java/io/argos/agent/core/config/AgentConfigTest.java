@@ -58,7 +58,15 @@ class AgentConfigTest {
             "async.step",
             "active.snapshot-interval-seconds",
             "metrics.interval-seconds",
-            "transaction.max-duration-ms");
+            "transaction.max-duration-ms",
+            // Log collection (ADR-0010 C-280 (12)) and app Micrometer meters (C-279 (9)).
+            "logs.enabled",
+            "logs.level",
+            "logs.exclude-loggers",
+            "logs.max-per-second",
+            "logs.mask-keys",
+            "logs.capture-stdout",
+            "metrics.micrometer.enabled");
     assertThat(config.instrumentationAppPackages()).isEmpty();
     assertThat(config.serverToken().isPresent()).isFalse();
     assertThat(config.missingRequired()).containsExactly("server.address", "app.name");

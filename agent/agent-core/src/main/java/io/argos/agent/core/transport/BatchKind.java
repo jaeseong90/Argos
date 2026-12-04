@@ -2,19 +2,22 @@
 package io.argos.agent.core.transport;
 
 /**
- * The five data batch kinds of 11 §3 and §6: each has its own RPC, its own {@code seq} counter
- * (part of the deduplication key {@code (instance_id, agent_epoch, kind, seq)}, C-3, DSN-11-02),
- * its own queue of 10 §10.1 and its deadline (5 s, the active snapshot 3 s).
+ * The data batch kinds of 11 §3 and §6 (five, plus {@code LOGS} of ADR-0010 C-280): each has its
+ * own RPC, its own {@code seq} counter (part of the deduplication key {@code (instance_id,
+ * agent_epoch, kind, seq)}, C-3, DSN-11-02), its own queue of 10 §10.1 and its deadline (5 s, the
+ * active snapshot 3 s).
  */
 public enum BatchKind {
   TRANSACTIONS(0, Queues.TRANSACTION, false),
   PROFILES(1, Queues.PROFILE, false),
   METRICS(2, Queues.METRIC, false),
   STATS(3, Queues.STATS, false),
-  ACTIVE(4, Queues.ACTIVE, true);
+  ACTIVE(4, Queues.ACTIVE, true),
+  /** Application log lines ({@code SendLogs}, ADR-0010 C-280). */
+  LOGS(5, Queues.LOG, false);
 
   /** Number of kinds (array sizes indexed by {@link #index()}). */
-  static final int COUNT = 5;
+  static final int COUNT = 6;
 
   /** Deadline of a data RPC (11 §3, §6): {@code server.deadline-ms}, 5,000 by default. */
   static final long DATA_DEADLINE_MILLIS = 5_000;

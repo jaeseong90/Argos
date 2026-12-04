@@ -6,11 +6,11 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The five raw ClickHouse tables the batch writer inserts into (13 §3, 12 §3.8, ADR-0007 C-60) with
- * their column catalogue: name and type of every column in table order, as created by {@code
- * deploy/clickhouse/schema/V001__init.sql} (names C-17, C-67) and extended by {@code
- * V002__ingest_columns.sql} (ADR-0010 C-144: {@code xlog.url_path}, {@code xlog.headers}, {@code
- * profile_step.truncated}, {@code profile_step.total_steps}, appended at the end).
+ * The raw ClickHouse tables the batch writer inserts into (13 §3, 12 §3.8, ADR-0007 C-60; logs of
+ * V004, C-280) with their column catalogue: name and type of every column in table order, as
+ * created by {@code deploy/clickhouse/schema/V001__init.sql} (names C-17, C-67) and extended by
+ * {@code V002__ingest_columns.sql} (ADR-0010 C-144: {@code xlog.url_path}, {@code xlog.headers},
+ * {@code profile_step.truncated}, {@code profile_step.total_steps}, appended at the end).
  *
  * <p>Every insert names its columns explicitly (13 §7.4, DS-27) in this order and writes
  * RowBinaryWithNamesAndTypes with these types. {@code TableCatalogueTest} parses the schema scripts
@@ -158,7 +158,29 @@ public enum Table {
           c("connect_fail_count", "UInt32"),
           c("sum_ms", "UInt64"),
           c("max_ms", "UInt32"),
-          c("buckets", "Array(UInt32)")));
+          c("buckets", "Array(UInt32)"))),
+
+  /** 13 §3.6 ({@code V004__logs.sql}, ADR-0010 C-280), one row per collected log line. */
+  LOGS(
+      6,
+      "logs",
+      List.of(
+          c("app_id", "UInt32"),
+          c("env", Types.LOW_CARDINALITY_STRING),
+          c("instance_id", "UInt32"),
+          c("ts", Types.DATETIME64_MS),
+          c("level", "Enum8('ERROR' = 1, 'WARN' = 2, 'INFO' = 3)"),
+          c("logger", Types.LOW_CARDINALITY_STRING),
+          c("thread", Types.LOW_CARDINALITY_STRING),
+          c("message", "String"),
+          c("tx_id", "UInt64"),
+          c("trace_id", "FixedString(16)"),
+          c("span_id", "UInt64"),
+          c("exception_class", Types.LOW_CARDINALITY_STRING),
+          c("stack", "String"),
+          c("truncated", "UInt8"),
+          c("mdc", "Map(LowCardinality(String), String)"),
+          c("late", "UInt8")));
 
   private final int code;
   private final String tableName;
@@ -171,6 +193,14 @@ public enum Table {
     this.code = code;
     this.tableName = tableName;
     this.columns = columns;
+  }
+
+  /**
+   * Whether the WAL batch writer feeds the table: every table but {@link #LOGS}, which the log
+   * component writes on its own (ADR-0010 C-280 (10)).
+   */
+  public boolean walFed() {
+    return this != LOGS;
   }
 
   /** Stable number of the table in WAL block records ({@link BlockIntent}). */

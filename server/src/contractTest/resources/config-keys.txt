@@ -99,6 +99,12 @@ argos.jwt-key	string	(none)
 argos.jwt-key-file	string	conf/jwt.key
 argos.jwt-previous-key	string	(none)
 argos.jwt-previous-key-file	string	(none)
+argos.logs.app-rows-per-second	int	5000
+argos.logs.flush-interval	duration	1s
+argos.logs.flush-rows	int	20000
+argos.logs.instance-rows-per-second	int	1000
+argos.logs.queue-max-bytes	data-size	64MB
+argos.logs.queue-rows	int	200000
 argos.master-key	string	(none)
 argos.master-key-file	string	conf/master.key
 argos.metrics.allow-cidrs	list<string>	[]
@@ -139,6 +145,7 @@ argos.ratelimit.login-per-ip-per-minute	int	20
 argos.retention.alert-events	duration	365d
 argos.retention.audit	duration	365d
 argos.retention.command-results	duration	30d
+argos.retention.logs	duration	7d
 argos.retention.metric	duration	14d
 argos.retention.profile	duration	7d
 argos.retention.reports	duration	365d

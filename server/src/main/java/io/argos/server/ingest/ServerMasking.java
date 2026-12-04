@@ -54,12 +54,22 @@ public final class ServerMasking {
 
   /** {@code text} with every match of the default set replaced; {@code null} stays {@code null}. */
   public static String mask(String text) {
+    return mask(text, true);
+  }
+
+  /**
+   * {@code text} with every match of the default set replaced, the ipv4 rule only when {@code ip}
+   * (log lines mask addresses by the session's IP mode instead, {@link LogMasking}).
+   */
+  public static String mask(String text, boolean ip) {
     if (text == null || text.isEmpty()) {
       return text;
     }
     String out = text.length() > MAX_INPUT_CHARS ? text.substring(0, MAX_INPUT_CHARS) : text;
     for (Rule rule : RULES) {
-      out = replace(rule, out);
+      if (ip || !rule.replacement().equals("<ip>")) {
+        out = replace(rule, out);
+      }
     }
     return out;
   }

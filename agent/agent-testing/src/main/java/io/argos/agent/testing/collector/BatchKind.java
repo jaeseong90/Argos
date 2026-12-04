@@ -7,5 +7,7 @@ public enum BatchKind {
   PROFILES,
   METRICS,
   STATS,
-  ACTIVE_SNAPSHOT
+  ACTIVE_SNAPSHOT,
+  /** {@code SendLogs} (ADR-0010 C-280). */
+  LOGS
 }

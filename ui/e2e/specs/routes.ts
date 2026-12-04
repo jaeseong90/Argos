@@ -68,6 +68,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // Reports (C-275, F-S12): the list with its schedules tab, and one report.
   { pattern: '/reports', kind: 'screen', role: 'viewer' },
   { pattern: '/reports/:reportId', kind: 'screen', role: 'viewer' },
+  // Logs (C-280, F-S13): the collected application log lines of one application.
+  { pattern: '/apps/:appId/logs', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */

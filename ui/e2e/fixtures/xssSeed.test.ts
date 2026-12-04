@@ -70,6 +70,7 @@ describe('XSS sweep plan', () => {
       'env',
       'commands',
       'dumps',
+      'profiling',
     ]);
   });
 });

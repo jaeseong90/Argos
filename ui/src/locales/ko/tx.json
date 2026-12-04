@@ -25,6 +25,8 @@
     "error": "에러",
     "stack": "스택",
     "message": "메시지",
+    "redis": "Redis",
+    "kafka": "Kafka",
     "summary": "요약",
     "unknown": "기타"
   },
@@ -172,6 +174,7 @@
     "error": "에러",
     "stack": "스택",
     "headers": "헤더",
+    "logs": "로그",
     "noProfile": "이 트랜잭션에는 기록된 프로파일 구간이 없습니다. 이유는 위 안내에 있습니다."
   },
   "timeline": {

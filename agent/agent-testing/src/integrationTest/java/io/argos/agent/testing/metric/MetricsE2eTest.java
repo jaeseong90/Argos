@@ -167,6 +167,34 @@ class MetricsE2eTest {
       assertThat(only(last, "jdbc_pool_active").value()).isBetween(0.0, 10.0);
       assertThat(only(last, "jdbc_pool_idle").value()).isBetween(0.0, 10.0);
       assertThat(only(last, "jdbc_pool_waiting").value()).isGreaterThanOrEqualTo(0.0);
+      // T-AG-082p (ADR-0010 C-279 (7)): the interval maxima of requests in progress and of
+      // connections in use; each is at least what a sample of the same interval saw.
+      Point poolActiveMax = only(last, "jdbc_pool_active_max");
+      assertThat(poolActiveMax.label("pool")).isEqualTo(poolMax.label("pool"));
+      assertThat(poolActiveMax.value()).isBetween(only(last, "jdbc_pool_active").value(), 10.0);
+      assertThat(
+              points.stream()
+                  .filter(p -> p.base().equals("jdbc_pool_active_max"))
+                  .mapToDouble(Point::value)
+                  .max()
+                  .orElse(0.0))
+          .as("a connection was in use during the requests")
+          .isGreaterThanOrEqualTo(1.0);
+      assertThat(
+              points.stream()
+                  .filter(p -> p.base().equals("argos_http_inflight_max"))
+                  .mapToDouble(Point::value)
+                  .max()
+                  .orElse(0.0))
+          .as("argos_http_inflight_max saw the requests")
+          .isGreaterThanOrEqualTo(1.0);
+      System.out.println(
+          "[c279-peaks] "
+              + combo
+              + " jdbc_pool_active_max="
+              + poolActiveMax.value()
+              + " argos_http_inflight_max="
+              + last.get("argos_http_inflight_max"));
 
       assertThat(last)
           .containsKeys(

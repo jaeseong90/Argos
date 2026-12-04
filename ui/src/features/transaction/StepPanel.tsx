@@ -26,7 +26,7 @@ import { isNPlusOne } from './model/criticalPath';
 import type { DetailLinks } from './model/links';
 import type { GroupNode } from './model/tree';
 import { FailBadge, ParamsModeLabel, ParamsView } from './ParamsView';
-import { Field, StepName, StepTypeBadge } from './parts';
+import { Field, StepName, StepTypeBadge, stepBadgeLabel } from './parts';
 
 export interface StepPanelProps {
   readonly detail: TransactionDetail;
@@ -124,7 +124,7 @@ export function StepPanel({
     >
       <header className="tx-panel__head">
         <h3 id="tx-panel-title" className="tx-panel__title">
-          <StepTypeBadge type={step.type} />
+          <StepTypeBadge type={step.type} label={stepBadgeLabel(step)} />
           <span className="tx-panel__name">
             <StepName step={step} />
           </span>
@@ -322,7 +322,7 @@ export function GroupPanel({
       <header className="tx-panel__head">
         <h3 id="tx-panel-title" className="tx-panel__title">
           <span className="tx-repeat" data-testid="transaction-step-panel-repeat">
-            <StepTypeBadge type={group.type} />
+            <StepTypeBadge type={group.type} label={stepBadgeLabel(first)} />
             {t('tx:tree.groupCount', { count: group.executions })}
           </span>
           <span>{t('tx:panel.groupTitle')}</span>

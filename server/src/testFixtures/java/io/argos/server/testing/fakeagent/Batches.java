@@ -6,6 +6,8 @@ import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.CounterDelta;
 import io.argos.proto.v1.ExtStat;
+import io.argos.proto.v1.LogBatch;
+import io.argos.proto.v1.LogRecord;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricSample;
 import io.argos.proto.v1.MetricSeries;
@@ -138,6 +140,11 @@ public final class Batches {
         .addAllExt(ext)
         .addAllCounters(counters)
         .build();
+  }
+
+  /** A log batch of {@code records} with the next seq (at most 1,000; ADR-0010 C-280). */
+  public LogBatch logs(List<LogRecord> records) {
+    return LogBatch.newBuilder().setHeader(header(BatchKind.LOGS)).addAllRecords(records).build();
   }
 
   /** An active-transaction snapshot taken now (at most 500 items). */

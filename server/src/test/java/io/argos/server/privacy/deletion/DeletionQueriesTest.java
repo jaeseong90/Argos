@@ -97,4 +97,37 @@ class DeletionQueriesTest {
         .isEqualTo("2bd806c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90")
         .hasSize(64);
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-063f logs: a one-token user id by hasToken, any other text by substring, MDC values,"
+          + " or the lines of the matching transactions; issued before the xlog mutation")
+  void logsCondition() {
+    String xlog = DeletionQueries.condition(new UserId("bob42", Map.of()), 7);
+    String token =
+        DeletionQueries.logsCondition(
+            PARAMS, DAY, new UserId("bob42", Map.of()), 7, xlog, " AND ts >= 1");
+    assertThat(token)
+        .startsWith("app_id = 7 AND ((hasToken(message, 'bob42')")
+        .contains("has(mapValues(mdc), unhex('626f623432'))")
+        .contains(
+            "(app_id, tx_id) IN (SELECT app_id, tx_id FROM argos.xlog WHERE toDate(ts) ="
+                + " '2026-11-20' AND ")
+        .endsWith(" AND ts >= 1");
+    String hostile = "a'b OR 1=1";
+    String text =
+        DeletionQueries.logsCondition(PARAMS, DAY, new UserId(hostile, Map.of()), null, "1", "");
+    assertThat(text).contains("position(message, unhex('").doesNotContain("a'b");
+    String ip =
+        DeletionQueries.logsCondition(
+            PARAMS, DAY, new Ip(CidrRange.literal("192.0.2.77").orElseThrow()), null, "1", "");
+    assertThat(ip)
+        .contains("position(message, '192.0.2.77') > 0")
+        .contains("position(message, '192.0.2.0') > 0");
+    assertThat(DeletionQueries.deleteLogs(PARAMS, DAY, "c"))
+        .isEqualTo("ALTER TABLE argos.logs DELETE IN PARTITION ID '20261120' WHERE c");
+    assertThat(DeletionQueries.countLogs(PARAMS, DAY, "c"))
+        .isEqualTo(
+            "SELECT toString(count()) FROM argos.logs WHERE toDate(ts) = '2026-11-20' AND c");
+  }
 }

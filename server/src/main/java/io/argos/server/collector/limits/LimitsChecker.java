@@ -15,6 +15,8 @@ import io.argos.proto.v1.DictionaryKind;
 import io.argos.proto.v1.ExtStat;
 import io.argos.proto.v1.InstanceUpdate;
 import io.argos.proto.v1.KeyValue;
+import io.argos.proto.v1.LogBatch;
+import io.argos.proto.v1.LogRecord;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricSeries;
 import io.argos.proto.v1.ProfileBatch;
@@ -174,6 +176,60 @@ public final class LimitsChecker {
       v = string("counters.name", c.getNameBytes(), ProtocolLimits.MAX_METRIC_NAME_BYTES);
       if (v != null) {
         return v;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * {@code SendLogs} (ADR-0010 C-280): at most {@value ProtocolLimits#MAX_LOG_RECORDS_PER_BATCH}
+   * records, the {@code LogRecord} byte caps, a trace id of 0 or 16 bytes, at most {@value
+   * ProtocolLimits#MAX_LOG_MDC} MDC pairs.
+   */
+  public Violation check(LogBatch batch, int sessionInstanceId) {
+    Violation v = header(batch.getHeader(), sessionInstanceId);
+    if (v != null) {
+      return v;
+    }
+    if (batch.getRecordsCount() > ProtocolLimits.MAX_LOG_RECORDS_PER_BATCH) {
+      return items("records", batch.getRecordsCount(), ProtocolLimits.MAX_LOG_RECORDS_PER_BATCH);
+    }
+    for (LogRecord r : batch.getRecordsList()) {
+      int trace = r.getTraceId().size();
+      if (trace != 0 && trace != ProtocolLimits.TRACE_ID_BYTES) {
+        return Violation.format("records.trace_id must be 0 or 16 bytes, got " + trace);
+      }
+      v = string("records.message", r.getMessageBytes(), ProtocolLimits.MAX_LOG_MESSAGE_BYTES);
+      if (v == null) {
+        v = string("records.stack", r.getStackBytes(), ProtocolLimits.MAX_LOG_STACK_BYTES);
+      }
+      if (v == null) {
+        v = string("records.logger", r.getLoggerBytes(), ProtocolLimits.MAX_LOGGER_BYTES);
+      }
+      if (v == null) {
+        v = string("records.thread", r.getThreadBytes(), ProtocolLimits.MAX_LOG_THREAD_BYTES);
+      }
+      if (v == null) {
+        v =
+            string(
+                "records.exception_class",
+                r.getExceptionClassBytes(),
+                ProtocolLimits.MAX_LOGGER_BYTES);
+      }
+      if (v == null) {
+        v = repeated("records.mdc", r.getMdcCount(), ProtocolLimits.MAX_LOG_MDC);
+      }
+      if (v != null) {
+        return v;
+      }
+      for (KeyValue kv : r.getMdcList()) {
+        v = string("records.mdc.key", kv.getKeyBytes(), ProtocolLimits.MAX_KEY_BYTES);
+        if (v == null) {
+          v = string("records.mdc.value", kv.getValueBytes(), ProtocolLimits.MAX_VALUE_BYTES);
+        }
+        if (v != null) {
+          return v;
+        }
       }
     }
     return null;

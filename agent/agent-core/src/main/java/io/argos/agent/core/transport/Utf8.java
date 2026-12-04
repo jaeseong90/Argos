@@ -5,13 +5,13 @@ package io.argos.agent.core.transport;
  * UTF-8 byte caps of the protocol (11 §4.4: "에이전트가 먼저 자르고 서버가 다시 검사한다"): strings are cut at a
  * character boundary so that their UTF-8 encoding fits, never in the middle of a surrogate pair.
  */
-final class Utf8 {
+public final class Utf8 {
   private Utf8() {}
 
   /**
    * {@code value} cut so that its UTF-8 encoding has at most {@code maxBytes} bytes; null as "".
    */
-  static String cut(String value, int maxBytes) {
+  public static String cut(String value, int maxBytes) {
     if (value == null) {
       return "";
     }

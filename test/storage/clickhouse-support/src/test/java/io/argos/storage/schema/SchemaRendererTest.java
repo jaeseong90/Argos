@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 class SchemaRendererTest {
 
   private static final List<String> RAW_TABLES =
-      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw");
+      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs");
   private static final List<String> ROLLUP_TABLES =
       List.of(
           "app_stat_1m",

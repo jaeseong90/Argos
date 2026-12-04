@@ -27,6 +27,7 @@ ARGOS_PG_OWNER_USER	argos.postgres.owner.user
 ARGOS_PG_PASSWORD_FILE	argos.postgres.password-file
 ARGOS_PG_URL	argos.postgres.url
 ARGOS_PG_USER	argos.postgres.user
+ARGOS_RETENTION_LOGS_DAYS	argos.retention.logs
 ARGOS_RETENTION_METRIC_DAYS	argos.retention.metric
 ARGOS_RETENTION_PROFILE_DAYS	argos.retention.profile
 ARGOS_RETENTION_RAW_STAT_DAYS	argos.retention.stat

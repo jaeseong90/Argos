@@ -49,7 +49,10 @@ import org.junit.jupiter.api.TestMethodOrder;
  *       FAILED} with the reason only; unknown type numbers are {@code REJECTED} (closed list);
  *   <li>the TTL runs from the agent's receipt: a command whose {@code issued_at_ms} is two minutes
  *       old with {@code ttl_s} 1 still runs ({@code EXPIRED} for a command that waited longer than
- *       its TTL on the agent is shown by the dispatcher's unit test, see the WO-17 report).
+ *       its TTL on the agent is shown by the dispatcher's unit test, see the WO-17 report);
+ *   <li>the diagnostic commands of ADR-0010 C-279 (5): {@code HEAP_HISTOGRAM} (top classes of the
+ *       running JVM, then {@code COOLDOWN} for 10 minutes), {@code GC_RUN} and {@code
+ *       LOADED_CLASSES} with a package prefix (the application's classes only).
  * </ol>
  *
  * The agent log never contains a frame, a thread name of the app or the collector token.
@@ -284,11 +287,56 @@ class CommandRoundTripTest {
     assertThat(gone.status()).isEqualTo("FAILED");
     assertThat(gone.error()).contains("transaction not running").doesNotContain("\tat ");
 
+    // 6 to 9 stay reserved (the diagnostic commands of ADR-0010 C-279 (5) are 10 to 12).
     for (int number : new int[] {0, 6, 9, 99}) {
       CommandOutcome unknown = collector.commandRaw(number, Map.of()).get(30, TimeUnit.SECONDS);
       assertThat(unknown.status()).as("type number %d", number).isEqualTo("REJECTED");
       assertThat(unknown.payload().isEmpty()).isTrue();
     }
+  }
+
+  @Test
+  @Order(6)
+  @DisplayName(
+      "T-AG-082n diagnostic command round trip: HEAP_HISTOGRAM lists the top classes of the"
+          + " running JVM (then COOLDOWN), GC_RUN reports the heap before and after,"
+          + " LOADED_CLASSES with a package prefix lists only the application's classes")
+  @Tag("req:F-A17")
+  void diagnosticCommands() throws Exception {
+    CommandOutcome histogram = CommandRuns.run(collector, "HEAP_HISTOGRAM", Map.of());
+    assertThat(histogram.status()).as("HEAP_HISTOGRAM: %s", histogram.error()).isEqualTo("OK");
+    assertThat(histogram.contentType()).startsWith("application/json");
+    Map<String, Object> histogramJson = CommandRuns.json(histogram);
+    assertThat((List<?>) histogramJson.get("classes")).isNotEmpty().hasSizeLessThanOrEqualTo(100);
+    assertThat(((Number) histogramJson.get("total_bytes")).longValue()).isPositive();
+    CommandOutcome again = CommandRuns.run(collector, "HEAP_HISTOGRAM", Map.of());
+    assertThat(again.status()).as("HEAP_HISTOGRAM within 10 minutes").isEqualTo("COOLDOWN");
+
+    CommandOutcome gc = CommandRuns.run(collector, "GC_RUN", Map.of());
+    assertThat(gc.status()).as("GC_RUN: %s", gc.error()).isEqualTo("OK");
+    Map<String, Object> gcJson = CommandRuns.json(gc);
+    assertThat(gcJson).containsKeys("heap_used_before_bytes", "heap_used_after_bytes");
+
+    CommandOutcome classes =
+        CommandRuns.run(collector, "LOADED_CLASSES", Map.of("prefix", "io.argos.sample."));
+    assertThat(classes.status()).as("LOADED_CLASSES: %s", classes.error()).isEqualTo("OK");
+    Map<String, Object> classesJson = CommandRuns.json(classes);
+    List<?> names = (List<?>) classesJson.get("classes");
+    assertThat(names).isNotEmpty();
+    assertThat(names).allSatisfy(n -> assertThat((String) n).startsWith("io.argos.sample."));
+    assertThat(((Number) classesJson.get("total")).longValue())
+        .isGreaterThan(((Number) classesJson.get("matched")).longValue());
+    System.out.println(
+        "[c279-diag] HEAP_HISTOGRAM classes="
+            + ((List<?>) histogramJson.get("classes")).size()
+            + " durationMs="
+            + histogram.durationMs()
+            + " GC_RUN durationMs="
+            + gc.durationMs()
+            + " LOADED_CLASSES total="
+            + classesJson.get("total")
+            + " matched="
+            + classesJson.get("matched"));
   }
 
   @Test

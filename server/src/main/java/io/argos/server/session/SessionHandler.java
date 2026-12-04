@@ -20,6 +20,7 @@ import io.argos.server.collector.grpc.Inbound;
 import io.argos.server.collector.limits.LimitsChecker;
 import io.argos.server.collector.limits.Violation;
 import io.argos.server.ingest.api.DictionaryIntake;
+import io.argos.server.session.api.AgentEventSink;
 import io.argos.server.session.api.CommandResultSink;
 import io.argos.server.session.api.ConfigApplyResultSink;
 import io.grpc.Status;
@@ -117,6 +118,7 @@ public final class SessionHandler
   private final LongSupplier ticker;
   private volatile CommandResultSink commandResults;
   private volatile ConfigApplyResultSink configApplyResults;
+  private volatile AgentEventSink agentEvents;
 
   /** The handler without instance states (every heartbeat is acknowledged {@code UP}). */
   public SessionHandler(
@@ -217,6 +219,14 @@ public final class SessionHandler
   }
 
   /**
+   * Sets the second receiver of {@code AgentEvent} messages, after the instance state tracker
+   * (ADR-0010 C-279 (6) profiling sessions); null drops them. Set once at startup.
+   */
+  public void agentEvents(AgentEventSink sink) {
+    this.agentEvents = sink;
+  }
+
+  /**
    * Whether a session last active at {@code lastActivityNanos} is idle at {@code nowNanos}: no
    * agent message for {@code timeout} or longer (the boundary is idle).
    */
@@ -314,6 +324,7 @@ public final class SessionHandler
           if (states != null) {
             states.onEvent(session, message.getEvent());
           }
+          agentEvent(message);
         }
         case CONFIG_APPLY_RESULT -> configApplyResult(message);
         case COMMAND_RESULT -> commandResult(message);
@@ -465,6 +476,21 @@ public final class SessionHandler
         metrics.sessionMessage("command_result_failed");
         LOG.warn(
             "A CommandResult of {} was not processed: {}", session, e.getClass().getSimpleName());
+      }
+    }
+
+    /** Hands an {@code AgentEvent} to the event sink with this session's instance. */
+    private void agentEvent(AgentMessage message) {
+      AgentEventSink sink = agentEvents;
+      if (sink == null) {
+        return;
+      }
+      try {
+        sink.onEvent(session.instanceId(), message.getEvent());
+      } catch (RuntimeException e) {
+        metrics.sessionMessage("event_failed");
+        LOG.warn(
+            "An AgentEvent of {} was not processed: {}", session, e.getClass().getSimpleName());
       }
     }
 

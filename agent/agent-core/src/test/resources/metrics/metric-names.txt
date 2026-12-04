@@ -30,6 +30,7 @@ gauge jdbc_pool_active{pool}
 gauge jdbc_pool_idle{pool}
 gauge jdbc_pool_waiting{pool}
 gauge jdbc_pool_max{pool}
+gauge jdbc_pool_active_max{pool}
 counter jdbc_pool_wait_count_total{pool}
 counter jdbc_pool_wait_seconds_total{pool}
 gauge tomcat_threads_busy{connector}
@@ -37,6 +38,7 @@ gauge tomcat_threads_current{connector}
 gauge tomcat_threads_max{connector}
 gauge tomcat_connections_current{connector}
 gauge tomcat_connections_max{connector}
+gauge argos_http_inflight_max{}
 
 # --- System and container (SystemMetrics, CgroupReader) ---
 gauge system_cpu_usage_ratio{}

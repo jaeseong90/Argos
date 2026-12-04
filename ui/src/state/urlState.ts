@@ -782,7 +782,7 @@ export const TxDetailQ = {
   ts: instantField('ts'),
   tab: enumField(
     'tab',
-    ['timeline', 'tree', 'sql', 'ext', 'error', 'stack', 'headers'],
+    ['timeline', 'tree', 'sql', 'ext', 'error', 'stack', 'headers', 'logs'],
     'timeline',
   ),
   compare: id64Field('compare'),
@@ -876,7 +876,7 @@ const COMMAND_ID_PATTERN =
  */
 export const InstanceQ = {
   ...CommonQ,
-  tab: enumField('tab', ['metrics', 'env', 'commands', 'dumps'], 'metrics'),
+  tab: enumField('tab', ['metrics', 'env', 'commands', 'dumps', 'profiling'], 'metrics'),
   cmd: stringField('cmd', z.string().regex(COMMAND_ID_PATTERN)),
   q: textField('q'),
   baseline: flagField('baseline'),

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The tab strip of the transaction detail (docs/15 §8.6, `tab=` of docs/14 §6, SEC-64 validated by
-// TxDetailQ): timeline (default), tree, sql, ext, error, stack, headers, with the count of what each
-// holds. WAI-ARIA tabs with automatic activation: Left/Right move and select, Home/End go to the
-// first and last tab, and only the selected tab is in the tab order (docs/15 §13). The strip stays
+// TxDetailQ): timeline (default), tree, sql, ext, error, stack, headers, logs (ADR-0010 C-280), with
+// the count of what each holds. WAI-ARIA tabs with automatic activation: Left/Right move and select,
+// Home/End go to the first and last tab, and only the selected tab is in the tab order (docs/15 §13).
+// The strip stays
 // on one line (it scrolls inside itself if it ever has to); a tab whose count is 0 is dimmed, still
 // usable. Controls of the active tab sit in that tab's own toolbar (the timeline's critical path
 // switch), not in the strip; `tools` remains for a control that belongs to the strip.
@@ -23,6 +24,7 @@ export const DETAIL_TABS: readonly DetailTab[] = [
   'error',
   'stack',
   'headers',
+  'logs',
 ];
 
 export interface DetailTabsProps {

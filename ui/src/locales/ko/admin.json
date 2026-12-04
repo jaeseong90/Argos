@@ -713,7 +713,8 @@
       "statRaw": "통계(원본)",
       "metricRaw": "메트릭(원본)",
       "rollup1m": "집계(1분)",
-      "rollup1h": "집계(1시간)"
+      "rollup1h": "집계(1시간)",
+      "logs": "수집한 로그(1~90일)"
     },
     "source": {
       "settings": "여기서 설정함",

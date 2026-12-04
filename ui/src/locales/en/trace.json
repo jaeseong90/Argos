@@ -1,4 +1,7 @@
 {
+  "views": {
+    "timeline": "Timeline"
+  },
   "page": {
     "title": "Distributed trace",
     "description": "How one request travelled through your applications: every call on one time line, the slowest path highlighted.",
@@ -98,9 +101,12 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "call": "HTTP call to",
+    "callKafka": "Kafka message to",
     "wait": "network / wait {{value}}",
     "clockOffset": "Caller step {{caller}} shorter than callee {{callee}} (durations disagree)",
     "external": "External",
+    "redis": "Redis",
+    "kafka": "Kafka",
     "noResponse": "No response",
     "missingCallerNotYet": "Caller not collected yet",
     "missingCallerNotInstrumented": "Caller not in the trace (not instrumented, or not collected)",

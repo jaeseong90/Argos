@@ -59,6 +59,16 @@ final class CollectorScenario implements AutoCloseable {
     endpoint.setMaxConnections(123);
     endpoint.createExecutor();
     runtime.tracerImpl().connectors().register(endpoint);
+    // C-279 (7): one HTTP transaction so that argos_http_inflight_max is reported.
+    runtime
+        .tracerImpl()
+        .end(
+            runtime.tracerImpl().begin(io.argos.agent.bootstrap.Kind.HTTP, "/scenario", 0L),
+            200,
+            null,
+            null,
+            null,
+            1_000L);
 
     PoolWaitSource waits =
         new PoolWaitSource() {

@@ -333,7 +333,44 @@ public final class SelfMeterCatalog {
               "argos.clock.offset.ms",
               Meter.Type.GAUGE,
               Appears.ON_EVENT,
-              "WO-22"));
+              "WO-22"),
+          // The log component (12 §3.10, ADR-0010 C-280): registered when it starts.
+          meter(
+              "argos_logs_received_total",
+              "argos.logs.received",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-280"),
+          meter(
+              "argos_logs_written_total",
+              "argos.logs.written",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-280"),
+          meter(
+              "argos_logs_dropped_total",
+              "argos.logs.dropped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-280"),
+          meter(
+              "argos_logs_insert_errors_total",
+              "argos.logs.insert.errors",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-280"),
+          meter(
+              "argos_logs_queue_rows",
+              "argos.logs.queue.rows",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-280"),
+          meter(
+              "argos_logs_queue_bytes",
+              "argos.logs.queue.bytes",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-280"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

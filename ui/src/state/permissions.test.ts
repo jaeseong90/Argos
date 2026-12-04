@@ -95,6 +95,12 @@ describe('T-SEC-49 useCan (docs/14 §7.1)', () => {
     ['alerts.rules.edit', false, true, true],
     ['admin.view', false, true, true],
     ['commands.env-dump', false, false, true],
+    // ADR-0010 C-279 (5)(6): diagnostic commands and profiling sessions.
+    ['commands.loaded-classes', false, true, true],
+    ['commands.heap-histogram', false, false, true],
+    ['commands.gc-run', false, false, true],
+    ['profiling.view', false, true, true],
+    ['profiling.manage', false, false, true],
     ['channels.edit-url', false, false, true],
     ['tokens.manage', false, false, true],
     ['config.push', false, false, true],

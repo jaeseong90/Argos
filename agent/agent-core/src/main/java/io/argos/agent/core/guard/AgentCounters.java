@@ -49,10 +49,10 @@ public final class AgentCounters {
   /** Label value of anything outside a fixed label set. */
   public static final String OTHER = "_other_";
 
-  /** Queue labels (10 §10.1). */
+  /** Queue labels (10 §10.1, and {@code log} of ADR-0010 C-280). */
   public static final List<String> QUEUES =
       Collections.unmodifiableList(
-          Arrays.asList("transaction", "profile", "stats", "metric", "active"));
+          Arrays.asList("transaction", "profile", "stats", "metric", "active", "log"));
 
   /** Exclusion reasons of {@code Tracer.ignoreReason} (10 §7.2). */
   public static final List<String> IGNORE_REASONS =

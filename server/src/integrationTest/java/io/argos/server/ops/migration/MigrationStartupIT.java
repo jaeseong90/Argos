@@ -57,18 +57,19 @@ class MigrationStartupIT {
    * V017 (alert routing: {@code notification_policies}, {@code inhibition_rules}, {@code
    * alert_policy_history}, C-274), V018 (reports: {@code report_schedules}, {@code reports}, {@code
    * report_deliveries}, C-275), V019 (per-application user permissions: {@code users.app_scope},
-   * {@code user_app_grants}, C-276).
+   * {@code user_app_grants}, C-276), V020 (diagnostic command types and {@code profiling_sessions},
+   * C-279).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016", "017", "018", "019");
+          "014", "015", "016", "017", "018", "019", "020");
 
   /**
-   * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21) and V003
-   * ({@code instance_stat_1h}, C-212 (1), WO-27).
+   * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
+   * ({@code instance_stat_1h}, C-212 (1), WO-27) and V004 ({@code logs}, C-280).
    */
-  static final List<String> CH_VERSIONS = List.of("V001", "V002", "V003");
+  static final List<String> CH_VERSIONS = List.of("V001", "V002", "V003", "V004");
 
   /**
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
@@ -109,6 +110,7 @@ class MigrationStartupIT {
           "notification_policies",
           "pending_registrations",
           "privacy_jobs",
+          "profiling_sessions",
           "reconcile_results",
           "report_deliveries",
           "report_schedules",
@@ -313,6 +315,9 @@ class MigrationStartupIT {
             "ix_pending_registrations_last_attempt",
             // V014 (WO-28): unfinished privacy deletion jobs.
             "ix_privacy_jobs_open",
+            // V020 (C-279): profiling sessions per instance and by status.
+            "ix_profiling_sessions_instance",
+            "ix_profiling_sessions_status",
             "ix_reconcile_results_day",
             // V018 (C-275): reports, their schedules and deliveries.
             "ix_report_deliveries_report",
@@ -440,9 +445,11 @@ class MigrationStartupIT {
       }
     }
     assertThat(expected)
-        .as("5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003")
-        .hasSize(31)
-        .contains("instance_stat_1h", "instance_stat_1h_mv");
+        .as(
+            "5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003,"
+                + " logs of V004")
+        .hasSize(32)
+        .contains("instance_stat_1h", "instance_stat_1h_mv", "logs");
     ClickHouseHttp migrator = env.clickHouse(Account.MIGRATOR);
     Set<String> actual = new LinkedHashSet<>();
     for (List<String> row :
@@ -580,8 +587,10 @@ class MigrationStartupIT {
     assertThat(
             MigrationApps.chCount(
                 env, "SELECT count() FROM system.tables WHERE database = 'argos'"))
-        .as("V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view")
-        .isEqualTo(31);
+        .as(
+            "V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view;"
+                + " V004: logs")
+        .isEqualTo(32);
     assertThat(pg(env, PgAccount.APP, "SELECT version FROM argos.ch_schema_history ORDER BY 1"))
         .isEqualTo(before);
   }

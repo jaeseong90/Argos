@@ -4,6 +4,7 @@ package io.argos.server.ops.storage;
 import io.argos.server.audit.AuditService;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.TestingHooks;
+import io.argos.server.logs.LogIngestService;
 import io.argos.server.storage.clickhouse.ClickHouseBatchWriter;
 import io.argos.server.storage.clickhouse.DeadLetterStore;
 import io.argos.server.storage.postgres.ops.StorageOpsRepository;
@@ -48,6 +49,7 @@ public class StorageConfiguration {
       ObjectProvider<StorageOpsRepository> events,
       AuditService audit,
       ObjectProvider<ClickHouseBatchWriter> writer,
+      ObjectProvider<LogIngestService> logs,
       MeterRegistry registry,
       ObjectProvider<Clock> clock) {
     EmergencyRetention.InsertGate gate =
@@ -58,6 +60,10 @@ public class StorageConfiguration {
             if (w != null) {
               w.pauseInserts();
             }
+            LogIngestService l = logs.getIfAvailable();
+            if (l != null) {
+              l.pauseInserts();
+            }
           }
 
           @Override
@@ -65,6 +71,10 @@ public class StorageConfiguration {
             ClickHouseBatchWriter w = writer.getIfAvailable();
             if (w != null) {
               w.resumeInserts();
+            }
+            LogIngestService l = logs.getIfAvailable();
+            if (l != null) {
+              l.resumeInserts();
             }
           }
         };

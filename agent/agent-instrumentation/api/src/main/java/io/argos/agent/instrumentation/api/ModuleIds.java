@@ -23,6 +23,14 @@ public final class ModuleIds {
   public static final int HTTPCLIENT_OKHTTP = 14;
   public static final int HTTPCLIENT_JDK11 = 15;
   public static final int HTTPCLIENT_REACTORNETTY = 16;
+  // Redis, Kafka, JMS and Micrometer (F-A16, ADR-0010 C-279 A).
+  public static final int REDIS_LETTUCE = 17;
+  public static final int REDIS_JEDIS = 18;
+  public static final int KAFKA = 19;
+  public static final int JMS = 20;
+  public static final int MICROMETER = 21;
+  // System.out / System.err capture of log collection (ADR-0010 C-280 (11)).
+  public static final int CONSOLE = 22;
 
   /** First ID reserved for test-only modules of agent-testing (never in a release jar). */
   public static final int TEST_FIRST = 60;

@@ -472,6 +472,16 @@ public final class AgentConfig {
     return getInt(ConfigKeys.INSTRUMENTATION_CUSTOM_METHODS_MAX_CLASSES);
   }
 
+  /** The items of a pushed profiling session (ADR-0010 C-279 (6)); a local value is not used. */
+  public List<String> instrumentationProfilingMethods() {
+    return getList(ConfigKeys.INSTRUMENTATION_PROFILING_METHODS);
+  }
+
+  /** The TTL of a pushed profiling session in seconds (60 to 1,800, default 600). */
+  public int instrumentationProfilingTtlSeconds() {
+    return getInt(ConfigKeys.INSTRUMENTATION_PROFILING_TTL_SECONDS);
+  }
+
   /**
    * {@code instrumentation.app-packages} as configured; empty when unset ({@link #appPackages()}
    * then infers the packages from the main class).
@@ -587,6 +597,21 @@ public final class AgentConfig {
     return getInt(ConfigKeys.METRICS_MAX_SERIES);
   }
 
+  /** {@code metrics.micrometer.enabled}: the application's Micrometer meters as app_ series. */
+  public boolean micrometerEnabled() {
+    return getBoolean(ConfigKeys.METRICS_MICROMETER_ENABLED);
+  }
+
+  /** {@code metrics.micrometer.max-series}: app_ series at most (inside metrics.max-series). */
+  public int micrometerMaxSeries() {
+    return getInt(ConfigKeys.METRICS_MICROMETER_MAX_SERIES);
+  }
+
+  /** {@code redis.capture-key}: the first key name of a Redis command in its operation text. */
+  public boolean redisCaptureKey() {
+    return getBoolean(ConfigKeys.REDIS_CAPTURE_KEY);
+  }
+
   public int statsWindowSeconds() {
     return getInt(ConfigKeys.STATS_WINDOW_SECONDS);
   }
@@ -611,6 +636,43 @@ public final class AgentConfig {
 
   public boolean sqlKeepHints() {
     return getBoolean(ConfigKeys.SQL_KEEP_HINTS);
+  }
+
+  // --- logs.* (ADR-0010 C-280) ----------------------------------------------------------------
+
+  /** {@code logs.enabled}: application log collection (off by default). */
+  public boolean logsEnabled() {
+    return getBoolean(ConfigKeys.LOGS_ENABLED);
+  }
+
+  /** {@code logs.level}: ERROR, WARN (default) or INFO. */
+  public String logsLevel() {
+    return getString(ConfigKeys.LOGS_LEVEL);
+  }
+
+  /** {@code logs.exclude-loggers}: logger name prefixes that are not collected. */
+  public List<String> logsExcludeLoggers() {
+    return getList(ConfigKeys.LOGS_EXCLUDE_LOGGERS);
+  }
+
+  /** {@code logs.max-per-second}: collected lines per second per instance (200). */
+  public int logsMaxPerSecond() {
+    return getInt(ConfigKeys.LOGS_MAX_PER_SECOND);
+  }
+
+  /** {@code logs.mask-keys}: key names masked in addition to the built-in ones. */
+  public List<String> logsMaskKeys() {
+    return getList(ConfigKeys.LOGS_MASK_KEYS);
+  }
+
+  /** {@code logs.mdc-keys}: MDC keys whose values are collected (none by default). */
+  public List<String> logsMdcKeys() {
+    return getList(ConfigKeys.LOGS_MDC_KEYS);
+  }
+
+  /** {@code logs.capture-stdout}: System.out and System.err lines (off by default). */
+  public boolean logsCaptureStdout() {
+    return getBoolean(ConfigKeys.LOGS_CAPTURE_STDOUT);
   }
 
   // --- commands.* -----------------------------------------------------------------------------

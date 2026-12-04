@@ -99,9 +99,10 @@ describe('tabs (docs/15 §8.6, tab= of docs/14 §6)', () => {
     await waitFor(() => {
       expect(new URLSearchParams(app.url().split('?')[1]).get('tab')).toBe('sql');
     }, FIND);
+    // The last tab is Logs (ADR-0010 C-280 (5)).
     await user.keyboard('{End}');
     await waitFor(() => {
-      expect(new URLSearchParams(app.url().split('?')[1]).get('tab')).toBe('headers');
+      expect(new URLSearchParams(app.url().split('?')[1]).get('tab')).toBe('logs');
     }, FIND);
   });
 

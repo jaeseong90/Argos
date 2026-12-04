@@ -145,7 +145,7 @@ export interface RouteVisitPlan {
 export const TRANSACTION_TABS = ['timeline', 'tree', 'sql', 'ext', 'error', 'stack', 'headers'];
 
 /** The instance detail tabs (src/features/instances/InstanceTabs.tsx INSTANCE_TABS). */
-export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps'];
+export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling'];
 
 /** What the sweep does on every shell route (e2e/specs/routes.ts SHELL_ROUTES). */
 export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
@@ -199,6 +199,9 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // (its application, service, SQL, error and host names are collected strings).
   '/reports': { scope: 'once', tabs: ['reports', 'schedules'] },
   '/reports/:reportId': { scope: 'once' },
+  // Logs (C-280): every swept application (messages, logger and thread names are collected
+  // strings; log collection is off by default, so a sweep without log lines checks the empty state).
+  '/apps/:appId/logs': { scope: 'per-app' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */

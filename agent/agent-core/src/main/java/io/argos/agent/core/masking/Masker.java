@@ -151,8 +151,11 @@ public final class Masker {
     return masked.substring(0, end);
   }
 
-  /** {@code text} ({@code input} is the same characters) with the matches of {@code rule}. */
-  private static String replace(MaskPatterns.Rule rule, CharSequence input, String text) {
+  /**
+   * {@code text} ({@code input} is the same characters) with the matches of {@code rule}; also used
+   * by {@link LogMasker} (ADR-0010 C-280).
+   */
+  static String replace(MaskPatterns.Rule rule, CharSequence input, String text) {
     Matcher matcher = rule.pattern().matcher(input);
     StringBuilder out = null;
     int copied = 0;

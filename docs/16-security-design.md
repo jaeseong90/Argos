@@ -95,7 +95,7 @@
 
 ### 1.4 에이전트 원격 명령 폐쇄 목록과 "임의 코드 실행 불가" 보증
 
-에이전트가 서버 메시지로 수행할 수 있는 동작은 아래뿐이다. 명령은 1.0 proto의 **열거형** `CommandType` 5종(`THREAD_DUMP`·`THREAD_STACK`·`SELF_DIAGNOSTICS`·`CONFIG_RELOAD`·`ENV_DUMP`, 6~9는 1.x 예약: HEAP_HISTOGRAM·GC_RUN·LOADED_CLASSES)이고, 설정 변경·킬 스위치·커스텀 메서드는 명령이 아니라 `ConfigPush`의 설정 키다(C-250 (3)). 에이전트가 모르는 명령 타입은 실행하지 않고 `REJECTED`('rejected: unknown command type')로 답하며 서버가 감사에 남긴다. 구현 기준 서술은 `docs/security/threat-model.md` 1.4.
+에이전트가 서버 메시지로 수행할 수 있는 동작은 아래뿐이다. 명령은 1.0 proto의 **열거형** `CommandType` 8종(`THREAD_DUMP`·`THREAD_STACK`·`SELF_DIAGNOSTICS`·`CONFIG_RELOAD`·`ENV_DUMP`와 ADR-0010 C-279 (5)의 진단 명령 `HEAP_HISTOGRAM`·`GC_RUN`·`LOADED_CLASSES` = 10~12, 6~9는 v1부터 예약)이고, 설정 변경·킬 스위치·커스텀 메서드는 명령이 아니라 `ConfigPush`의 설정 키다(C-250 (3)). 에이전트가 모르는 명령 타입은 실행하지 않고 `REJECTED`('rejected: unknown command type')로 답하며 서버가 감사에 남긴다. 구현 기준 서술은 `docs/security/threat-model.md` 1.4.
 
 | 서버 메시지 | 에이전트 동작 | 입력 | 출력 상한 | 역할 |
 |---|---|---|---|---|
@@ -366,11 +366,15 @@ NettyServerBuilder.forPort(9100)
 | SELF_DIAGNOSTICS | ○ | ○ | × | 요청자·관리자(결과는 자가 진단 화면에 공개 요약도 표시) |
 | CONFIG_RELOAD | ○ | × | × | 관리자 |
 | ENV_DUMP | ○ | × | × | 관리자(열람 감사 SENSITIVE_VIEW) |
+| HEAP_HISTOGRAM(C-279 (5), 전체 GC 선행, 10분 쿨다운) | ○ | × | × | 관리자 |
+| GC_RUN(C-279 (5), 10분 쿨다운) | ○ | × | × | 관리자 |
+| LOADED_CLASSES(C-279 (5)) | ○ | ○ | × | 요청자·관리자 |
 | `ConfigPush`: 설정 변경(F-S29)·되돌리기 | ○ | × | × | 관리자(적용 결과) |
 | `ConfigPush`: 킬 스위치(`enabled`) | ○ | × | × | 관리자 |
 | `ConfigPush`: `instrumentation.custom-methods`(retransform) | ○ | × | × | 관리자 |
+| `ConfigPush`: 프로파일링 세션 `instrumentation.profiling.*`(retransform, TTL 자동 해제, C-279 (6)) | ○ | × | × | 운영자·관리자(세션·요약 조회) |
 
-명령은 1.4의 `CommandType` 5종뿐이다. 설정 변경·킬 스위치·커스텀 메서드 retransform은 명령이 아니라 설정 변경 API(`/admin/apps/{appId}/config/changes`·`/admin/apps/{appId}/kill-switch`, 관리자 전용)가 만드는 `ConfigPush`이고 에이전트의 `remote-config.allow` 하드 캡(5.5)을 그대로 거친다(ADR-0010 C-103). 서버는 명령 요청 API(`POST /instances/{instanceId}/commands`, `@RequiresRole` 운영자 + 스펙 `x-argos-role`) 안에서 명령별 최소 역할(`CommandKind`: 스레드 덤프·스택·자가 진단은 운영자, 설정 재읽기·환경 덤프는 관리자)을 검사하고, 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
+명령은 1.4의 `CommandType` 8종뿐이다. 설정 변경·킬 스위치·커스텀 메서드 retransform·프로파일링 세션은 명령이 아니라 설정 변경 API(`/admin/apps/{appId}/config/changes`·`/admin/apps/{appId}/kill-switch`, 관리자 전용)가 만드는 `ConfigPush`이고 에이전트의 `remote-config.allow` 하드 캡(5.5)을 그대로 거친다(ADR-0010 C-103). 서버는 명령 요청 API(`POST /instances/{instanceId}/commands`, `@RequiresRole` 운영자 + 스펙 `x-argos-role`) 안에서 명령별 최소 역할(`CommandKind`: 스레드 덤프·스택·자가 진단·로드된 클래스는 운영자, 설정 재읽기·환경 덤프·힙 히스토그램·GC 실행은 관리자)을 검사하고, 통과한 명령만 큐에 넣는다. 에이전트는 권한을 모르며 마스킹·쿨다운·allow만 담당한다.
 
 ### 5.2 명령 수명주기
 
@@ -380,7 +384,9 @@ NettyServerBuilder.forPort(9100)
 | TTL | 60초(`ttl`) | `commands.expires_at` 경과 시 상태 `EXPIRED`, 에이전트에 미전달. 전달 후 응답 없으면 `TIMEOUT`(120초) |
 | 인스턴스당 동시 | 1(`max-inflight-per-instance`) | 큐에 `PENDING`/`SENT`가 있으면 `409 CONFLICT` |
 | 인스턴스당 분당 | 10(`max-per-minute-per-instance`) | 초과 `429` |
-| 에이전트 쿨다운 | 스레드 덤프 5초, 환경 덤프 60초, retransform 60초 | 에이전트가 `RESOURCE_EXHAUSTED(cooldown)` 결과 반환 |
+| 에이전트 쿨다운 | 스레드 덤프 5초, 환경 덤프 60초, 힙 히스토그램·GC 실행 600초, 로드된 클래스 5초, retransform 60초 | 에이전트가 `RESOURCE_EXHAUSTED(cooldown)` 결과 반환 |
+| 서버 쿨다운(C-279 (5)) | 힙 히스토그램·GC 실행: 에이전트가 시작한 마지막 같은 종류 명령에서 10분 | `429`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown` |
+| 실행 불가 JVM | HotSpot DiagnosticCommand 없음·명시적 GC 비활성·Instrumentation 없음 | 에이전트 `REJECTED` `unsupported: ...` → `failed`(`unsupported`), 쿨다운 시작 안 함 |
 | 감사 | 요청(COMMAND_REQUESTED)·결과 수신(COMMAND_COMPLETED)·거부(COMMAND_REJECTED)·열람(COMMAND_RESULT_VIEWED, ENV_DUMP는 SENSITIVE_VIEW) | 11장 |
 
 ### 5.3 결과 암호화·보존
@@ -450,9 +456,11 @@ remote-config:
 
 `CustomMethodMatcherPolicy`: 패턴의 클래스 부분이 `java.`, `javax.`, `jakarta.`, `jdk.`, `sun.`, `com.sun.`, `io.argos.`, `net.bytebuddy.`로 시작하면(셰이딩 후 접두 포함) 무시 + WARN. 와일드카드로 우회(`*`로 시작)하는 패턴은 매칭 결과에서 위 접두 클래스를 제외한다. 패턴당 매칭 클래스 500 초과 시 패턴 비활성 + WARN + 자가 진단 보고. 원격 retransform은 클래스 50·분당 1회(10 문서).
 
+프로파일링 세션(F-A18, C-279 (6))은 같은 정책을 그대로 쓴다: 항목(≤ 50, 접미사 없음)의 금지 접두는 서버가 저장 전에 400 `forbidden_pattern`으로, 에이전트가 다시 `FORBIDDEN_PATTERN`으로 거부한다. 두 키는 Remote N이라 에이전트 로컬 `remote-config.allow`가 이름을 줘야 하며(하드 캡, 5.5), 시작은 retransform 상한을 받고 TTL 만료·조기 중지는 advice 제거라 상한이 거부하지 않는다. TTL은 에이전트 타이머로 서버 없이도 끝난다. 세션은 서버 보관 설정이 아니어서 `ServerHello.config`로 되살아나지 않는다.
+
 ### 5.7 감사 이벤트(명령·설정)
 
-COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EXPIRED, COMMAND_RESULT_VIEWED, SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full), CONFIG_PUSH(키·전후값·거부 목록), CONFIG_ROLLBACK, KILL_SWITCH(on|off), CUSTOM_METHOD_CHANGED.
+COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EXPIRED, COMMAND_RESULT_VIEWED, SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full), CONFIG_PUSH(키·전후값·거부 목록), CONFIG_ROLLBACK, KILL_SWITCH(on|off), CUSTOM_METHOD_CHANGED(프로파일링 세션의 시작·중지·종료도 이 이벤트로, target `profiling_session`, `after.profiling = start|stop|end`, C-279 (6): 11.1 닫힌 목록에 새 이벤트를 넣지 않음).
 
 ## 6. 개인정보 구현
 
@@ -469,8 +477,9 @@ COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EX
 | 예외 메시지 | `capture.error-message-max-length`(1024), `capture.mask-patterns` | 기본 세트 on | 6.6 정규식 마스킹 후 전송 | 지문은 마스킹 후 메시지로 |
 | SQL 원문 | (정규화기) | 정규화 성공분만 | 실패 시 미전송(`<unparsed>`) | 사전 64 KiB·90일 미참조 정리·관리자 삭제 |
 | 스레드·환경 덤프 | 5장 | 명령 시만 | 마스킹(환경), 암호화 저장, 30일 | |
+| 애플리케이션 로그 줄·표준 출력(C-280) | `logs.enabled`, `logs.capture-stdout`, `logs.level`, `logs.mask-keys`, `logs.mdc-keys` | 꺼짐 | 켜면 에이전트 내장 규칙 마스킹(10 §6.9.2, 사용자 정규식 없음) 뒤 전송 | 같은 규칙으로 2차 마스킹(12 §3.10), 개인정보 삭제 대상(13 §9), 보존 7일 |
 
-`remote-config.allow` 기본값에 위 키는 하나도 없다(5.5). 즉 수집 범위를 넓히려면 앱 서버의 yml을 바꿔야 한다.
+`remote-config.allow` 기본값에 위 키는 하나도 없다(5.5). 즉 수집 범위를 넓히려면 앱 서버의 yml을 바꿔야 한다. 예외는 로그 수집(ADR-0010 C-280): `logs.*`는 `logs.mdc-keys`를 빼고 기본 허용이다. 켜도 마스킹을 끌 방법이 없고(`logs.mask-keys`는 원격으로 추가만), 서버가 다시 마스킹하며, 수집은 관리자 감사(설정 변경 이력)에 남기 때문이다.
 
 ### 6.2 IP 모드·마스킹 규칙
 

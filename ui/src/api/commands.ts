@@ -39,8 +39,11 @@ export const COMMAND_TYPES = [
   'thread_dump',
   'thread_stack',
   'self_diagnosis',
+  'loaded_classes',
   'reload_config',
   'env_dump',
+  'heap_histogram',
+  'gc_run',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -49,9 +52,24 @@ export const OPERATOR_COMMANDS: readonly CommandType[] = [
   'thread_dump',
   'thread_stack',
   'self_diagnosis',
+  'loaded_classes',
 ];
-/** Commands only administrators request, and whose results only administrators read (SEC-21). */
-export const ADMIN_COMMANDS: readonly CommandType[] = ['reload_config', 'env_dump'];
+/**
+ * Commands only administrators request, and whose results only administrators read (SEC-21; the
+ * heap histogram and the GC run of ADR-0010 C-279 (5)).
+ */
+export const ADMIN_COMMANDS: readonly CommandType[] = [
+  'reload_config',
+  'env_dump',
+  'heap_histogram',
+  'gc_run',
+];
+
+/**
+ * Commands with a 10-minute server cooldown per instance that load the JVM (C-279 (5)): their
+ * confirmation warns first and their button shows when they may run again.
+ */
+export const HEAVY_COMMANDS: readonly CommandType[] = ['heap_histogram', 'gc_run'];
 
 /** Command states (docs/14 §4.10). */
 export const COMMAND_STATUSES = ['queued', 'sent', 'done', 'failed', 'expired'] as const;
@@ -70,6 +88,7 @@ export const COMMAND_END_REASONS = [
   'agent_failed',
   'agent_expired',
   'invalid_result',
+  'unsupported',
 ] as const;
 export type CommandEndReason = (typeof COMMAND_END_REASONS)[number] | 'unknown';
 
@@ -216,11 +235,45 @@ export const commandKeys = {
   command: (commandId: string) => ['commands', 'command', commandId] as const,
   result: (commandId: string, format: 'json' | 'text') =>
     ['commands', 'result', commandId, format] as const,
+  cooldowns: (instanceId: number) => ['commands', 'instance', instanceId, 'cooldowns'] as const,
 } as const;
 
 /**
+ * `GET /instances/{instanceId}/commands/cooldowns` (operator): per command with a server cooldown
+ * the time it may be requested again (absent: now).
+ */
+export async function getCommandCooldowns(
+  instanceId: number,
+  signal?: AbortSignal,
+): Promise<Readonly<Record<string, string>>> {
+  const result = await unwrap<
+    EnvelopeOf<'/api/v1/instances/{instanceId}/commands/cooldowns', 'get'>
+  >(
+    api().client.GET('/api/v1/instances/{instanceId}/commands/cooldowns', {
+      params: { path: { instanceId } },
+      ...(signal === undefined ? {} : { signal }),
+    }),
+  );
+  return result.data.cooldowns;
+}
+
+/** The cooldowns of an instance's commands (refreshed with the instance's command list). */
+export function useCommandCooldowns(
+  instanceId: number,
+  enabled = true,
+): UseQueryResult<Readonly<Record<string, string>>> {
+  return useQuery({
+    queryKey: commandKeys.cooldowns(instanceId),
+    queryFn: ({ signal }) => getCommandCooldowns(instanceId, signal),
+    enabled,
+    retry: retryOnce,
+  });
+}
+
+/**
  * `POST /instances/{instanceId}/commands` (202): queues a command. thread_stack takes exactly one
- * of `thread_id`, `tx_id` (digits); the other commands take no arguments.
+ * of `thread_id`, `tx_id` (digits); loaded_classes an optional `prefix`; the other commands take
+ * no arguments.
  */
 export async function requestCommand(
   instanceId: number,

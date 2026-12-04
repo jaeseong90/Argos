@@ -337,6 +337,9 @@ dependencies {
   // Testcontainers as the launcher's container mode).
   "integrationTestImplementation"(platform(libs.testcontainers.bom))
   "integrationTestImplementation"(libs.testcontainers.core)
+  // Messaging suite (package messaging, ADR-0010 C-279 A): the Kafka broker of shop-messaging
+  // (apache/kafka, digest pinned in MessagingRuns); Redis runs as a GenericContainer.
+  "integrationTestImplementation"(libs.testcontainers.kafka)
 }
 
 // --- Standalone fake collector (bench, development-only, never shipped) --------------------------
@@ -395,7 +398,8 @@ val oldJreHomes: Map<String, String> =
 val warTomcats = mapOf("shop-war-javax" to listOf("tomcat9"), "shop-war-jakarta" to listOf("tomcat10", "tomcat11"))
 
 /** Apps the launcher can start: jar apps directly, WAR apps in a staged standalone Tomcat. */
-val e2eApps = listOf("shop-boot2", "shop-boot3", "shop-boot4", "shop-heavy", "shop-batch") + warTomcats.keys
+val e2eApps =
+  listOf("shop-boot2", "shop-boot3", "shop-boot4", "shop-heavy", "shop-batch", "shop-messaging") + warTomcats.keys
 
 /** `<app>@<jdk>,...` of -Pagent.e2e (or a matrix row); "none" and blanks are dropped. */
 fun parseE2eCombos(value: String, source: String): List<String> =

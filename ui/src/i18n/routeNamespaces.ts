@@ -22,11 +22,14 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   // The XLog panel of the dashboard (docs/15 §9.13) draws with the XLog canvas and its texts.
   dashboard: ['dashboard', 'xlog'],
   xlog: ['xlog'],
-  transaction: ['tx'],
+  // The Logs tab of the transaction detail (ADR-0010 C-280).
+  transaction: ['tx', 'logs'],
   // The trace model labels spans with the transaction detail's step names.
-  trace: ['trace', 'tx'],
+  trace: ['trace', 'tx', 'logs'],
   // Transaction explorer (ADR-0010 C-265 (2)).
   explore: ['explore'],
+  // Collected application log lines (ADR-0010 C-280).
+  logs: ['logs'],
   // Statistics screens (WO-36).
   services: ['stats'],
   service: ['stats'],

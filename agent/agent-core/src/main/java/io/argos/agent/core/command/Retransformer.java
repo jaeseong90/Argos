@@ -87,6 +87,11 @@ public final class Retransformer {
   private final AtomicLong classesTotal = new AtomicLong();
   private final AtomicLong failedTotal = new AtomicLong();
 
+  /** The limiter (shared with the later installation of console capture, ADR-0010 C-280 (11)). */
+  public RetransformLimiter limiter() {
+    return limiter;
+  }
+
   /**
    * @param instrumentation the JVM instrumentation (null: nothing is retransformed, the policy is
    *     still installed)
@@ -105,6 +110,15 @@ public final class Retransformer {
    * in place of {@code previous} (see the class comment).
    */
   public Result apply(CustomMethodPolicy previous, CustomMethodPolicy next) {
+    return apply(previous, next, false);
+  }
+
+  /**
+   * {@link #apply(CustomMethodPolicy, CustomMethodPolicy)}; with {@code revert} (the end of a
+   * profiling session by its TTL or an early stop, ADR-0010 C-279 (6), which only removes advice)
+   * the limiter never refuses ({@link RetransformLimiter#acquireRevert}).
+   */
+  public Result apply(CustomMethodPolicy previous, CustomMethodPolicy next, boolean revert) {
     requests.incrementAndGet();
     long start = nanoClock.getAsLong();
     List<Class<?>> classes = new ArrayList<Class<?>>();
@@ -134,7 +148,13 @@ public final class Retransformer {
         }
       }
     }
-    RetransformLimiter.Decision decision = limiter.tryAcquire(classes.size());
+    RetransformLimiter.Decision decision;
+    if (revert) {
+      limiter.acquireRevert(classes.size());
+      decision = RetransformLimiter.Decision.ALLOWED;
+    } else {
+      decision = limiter.tryAcquire(classes.size());
+    }
     if (!decision.allowed()) {
       rejected.incrementAndGet();
       String refusal = refusal(decision, classes.size());

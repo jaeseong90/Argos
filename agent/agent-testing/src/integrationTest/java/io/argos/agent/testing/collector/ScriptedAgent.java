@@ -13,6 +13,8 @@ import io.argos.proto.v1.AgentMessage;
 import io.argos.proto.v1.AgentServiceGrpc;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.Heartbeat;
+import io.argos.proto.v1.LogBatch;
+import io.argos.proto.v1.LogRecord;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricSample;
 import io.argos.proto.v1.ProfileBatch;
@@ -167,6 +169,13 @@ public final class ScriptedAgent implements AutoCloseable {
       case STATS -> StatBatch.newBuilder().setHeader(header).build();
       case ACTIVE_SNAPSHOT ->
           ActiveTransactionSnapshot.newBuilder().setHeader(header).setTotalActive(items).build();
+      case LOGS -> {
+        LogBatch.Builder batch = LogBatch.newBuilder().setHeader(header);
+        for (int i = 0; i < items; i++) {
+          batch.addRecords(LogRecord.newBuilder().setTsMs(System.currentTimeMillis()));
+        }
+        yield batch.build();
+      }
     };
   }
 
@@ -187,6 +196,7 @@ public final class ScriptedAgent implements AutoCloseable {
       case METRICS -> stub.sendMetrics((MetricBatch) body);
       case STATS -> stub.sendStats((StatBatch) body);
       case ACTIVE_SNAPSHOT -> stub.sendActiveSnapshot((ActiveTransactionSnapshot) body);
+      case LOGS -> stub.sendLogs((LogBatch) body);
     };
   }
 

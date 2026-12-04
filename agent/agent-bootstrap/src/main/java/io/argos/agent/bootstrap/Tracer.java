@@ -331,6 +331,39 @@ public interface Tracer {
       long endNanos);
 
   /**
+   * Opens the step of an outgoing call that is not an HTTP request (F-A16, ADR-0010 C-279 A;
+   * addition to 10 §3): {@link StepType#HTTP}, the external-call step, for a Redis command, and
+   * {@link StepType#MESSAGE} for a Kafka send. Name and target are {@code hostId} ({@link #hostId}
+   * of {@code redis://host:port} or {@code kafka://host:port}), the detail is {@code operation}
+   * (the command name or the topic, cut at 4 KiB, never a value). Like {@link #httpStart} the step
+   * is a leaf. Close it with {@link #httpEnd} and status 0, which classifies the failure and counts
+   * the call in the transaction's external-call totals and the external-call statistics of {@code
+   * hostId}. Returns -1 when no step is recorded (no context, an ended transaction, another type).
+   */
+  default int callStart(
+      TraceContext ctx, int stepType, long hostId, String operation, long startNanos) {
+    return -1;
+  }
+
+  /**
+   * {@code redis.capture-key} (ADR-0010 C-279 A (1), local setting, default false): when true the
+   * Redis modules add the name of the command's first key to its operation text; values are never
+   * read. Never throws.
+   */
+  default boolean redisCaptureKey() {
+    return false;
+  }
+
+  /**
+   * Registers a Micrometer {@code MeterRegistry} of the application (ADR-0010 C-279 A (4); addition
+   * to 10 §3), called at the exit of its constructor. The core keeps a weak reference only, skips
+   * composite registries, and reads the meters on the metrics thread through their public methods
+   * (never in advice) as {@code app_} series within {@code metrics.micrometer.max-series}. Never
+   * blocks and never throws.
+   */
+  default void registerMeterRegistry(Object registry) {}
+
+  /**
    * {@code traceparent} header value for an outgoing call with span {@code childSpanId}. Kept from
    * WO-02; new code uses {@link #outgoingHeaders}.
    */
@@ -400,6 +433,15 @@ public interface Tracer {
   long poolNameId(Object dataSourceOrPool);
 
   /**
+   * A successful DBC acquisition from {@code dataSourceOrPool} (ADR-0010 C-277 (5), C-279 (7)):
+   * when it is a registered pool or the data source of one, the core reads that pool's active
+   * connections now and keeps the largest value of the metrics interval ({@code
+   * jdbc_pool_active_max{pool}}). Any other object is ignored. Never blocks and never throws.
+   * Addition to 10 §3.
+   */
+  default void poolAcquired(Object dataSourceOrPool) {}
+
+  /**
    * Registers a started Tomcat connector endpoint ({@code
    * org.apache.tomcat.util.net.AbstractEndpoint}, exit of {@code start()}) for the Tomcat metrics
    * (10 §6.4, §11 {@code tomcat_threads_*}, {@code tomcat_connections_*}; sent by WO-16): weak
@@ -416,4 +458,58 @@ public interface Tracer {
    * before that.
    */
   CaptureConfig capture();
+
+  /**
+   * Admits one application log line of {@link LogLevel} {@code level} from the logger {@code
+   * loggerName} for log collection (ADR-0010 C-280, 10 §6.9.1; addition to 10 §3): true only when
+   * {@code logs.enabled} is on, {@code level} is at least as severe as {@code logs.level}, the
+   * logger matches no {@code logs.exclude-loggers} prefix and the instance's rate ({@code
+   * logs.max-per-second}, burst 1,000) has a token left; a line refused by the rate is counted in
+   * {@code argos_agent_dropped_total{queue="log"}}. The logging module calls it before it formats a
+   * message, so that a refused line costs no formatting. Never blocks, never throws.
+   */
+  default boolean logAdmit(int level, String loggerName) {
+    return false;
+  }
+
+  /**
+   * The MDC keys of {@code logs.mdc-keys} (ADR-0010 C-280): the logging module reads the values of
+   * these keys only. An empty array (the default) means that no MDC value is collected. The caller
+   * must not change the array.
+   */
+  default String[] logMdcKeys() {
+    return new String[0];
+  }
+
+  /**
+   * Hands an admitted log line ({@link #logAdmit}) to log collection (ADR-0010 C-280; addition to
+   * 10 §3). Called on the logging thread with values that already exist: the formatted message, the
+   * logged throwable (may be null) and the values of {@link #logMdcKeys} in that order (null when
+   * none). The core only keeps references, adds the time, the thread name and the ids of the
+   * thread's transaction and puts the line into a bounded queue (a full queue drops it, counted);
+   * masking, the stack text and encoding happen later on an agent thread. Never blocks, never
+   * throws.
+   */
+  default void log(
+      int level, String loggerName, String message, Throwable error, String[] mdcValues) {}
+
+  /**
+   * Bytes written to a {@code java.io.PrintStream} (ADR-0010 C-280 (11); addition to 10 §3): the
+   * core keeps them only when {@code stream} is the original {@code System.out} or {@code
+   * System.err} of the agent start, {@code logs.capture-stdout} and {@code logs.enabled} are on,
+   * the level passes ({@code System.out} INFO, {@code System.err} WARN) and no logging framework
+   * appender is writing on this thread; complete lines go to the log collector. A per-thread line
+   * buffer of at most 8 KiB; never prints, never blocks, never throws.
+   */
+  default void consoleWrite(Object stream, byte[] buf, int off, int len) {}
+
+  /** {@link #consoleWrite(Object, byte[], int, int)} of one byte ({@code write(int)}). */
+  default void consoleWrite(Object stream, int b) {}
+
+  /**
+   * A logging framework appender starts ({@code true}) or ends ({@code false}) writing on this
+   * thread (ADR-0010 C-280 (11) 3): console output meanwhile is the framework's own line, which log
+   * collection has already, and is not captured again. Calls nest.
+   */
+  default void consoleAppender(boolean entering) {}
 }

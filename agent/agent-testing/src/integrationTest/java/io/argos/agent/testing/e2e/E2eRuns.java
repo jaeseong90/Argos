@@ -65,8 +65,16 @@ final class E2eRuns {
 
   /** The combinations of jar apps (Spring Boot and executable jars). */
   static List<Combo> jarCombos() {
-    return combos().stream().filter(combo -> !isWar(combo.app())).toList();
+    return combos().stream()
+        .filter(combo -> !isWar(combo.app()) && !OWN_SUITE_APPS.contains(combo.app()))
+        .toList();
   }
+
+  /**
+   * Jar apps without the shop catalog, driven only by their own suite: shop-messaging (package
+   * {@code messaging}, ADR-0010 C-279 A).
+   */
+  static final List<String> OWN_SUITE_APPS = List.of("shop-messaging");
 
   /** The combinations of WAR apps (standalone Tomcat). */
   static List<Combo> warCombos() {

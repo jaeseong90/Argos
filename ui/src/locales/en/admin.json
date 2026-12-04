@@ -724,7 +724,8 @@
       "statRaw": "Statistics (raw)",
       "metricRaw": "Metrics (raw)",
       "rollup1m": "Rollups (1 minute)",
-      "rollup1h": "Rollups (1 hour)"
+      "rollup1h": "Rollups (1 hour)",
+      "logs": "Collected log lines (1 to 90 days)"
     },
     "source": {
       "settings": "Set here",

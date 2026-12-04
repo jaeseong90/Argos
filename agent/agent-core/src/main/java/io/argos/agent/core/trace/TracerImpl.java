@@ -5,6 +5,7 @@ import io.argos.agent.bootstrap.AgentControl;
 import io.argos.agent.bootstrap.CaptureConfig;
 import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.bootstrap.FailureKind;
+import io.argos.agent.bootstrap.Kind;
 import io.argos.agent.bootstrap.ModuleHealth;
 import io.argos.agent.bootstrap.Scope;
 import io.argos.agent.bootstrap.SqlState;
@@ -18,7 +19,11 @@ import io.argos.agent.core.context.TraceStateCodec;
 import io.argos.agent.core.context.VirtualThreads;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.logs.ConsoleCapture;
+import io.argos.agent.core.logs.LogCollector;
 import io.argos.agent.core.masking.Masker;
+import io.argos.agent.core.metric.MicrometerRegistry;
+import io.argos.agent.core.metric.PeakGauge;
 import io.argos.agent.core.metric.PoolRegistry;
 import io.argos.agent.core.metric.TomcatRegistry;
 import io.argos.agent.core.sql.BindParameterCapturer;
@@ -97,6 +102,16 @@ public final class TracerImpl implements Tracer {
   private final AgentControl control;
   private final TxIdGenerator txIds;
   private final AgentCounters counters;
+
+  /** Application log collection (ADR-0010 C-280); off until {@code logs.enabled} is set. */
+  private final LogCollector logs;
+
+  /**
+   * Console capture (ADR-0010 C-280 (11)): null until the console module is installed ({@link
+   * #enableConsole()}), so the default configuration loads none of its classes.
+   */
+  private volatile ConsoleCapture console;
+
   private final ActiveRegistry activeRegistry;
   private final Queues queues;
   private final Sink sink;
@@ -146,6 +161,18 @@ public final class TracerImpl implements Tracer {
   private final AtomicReference<PoolRegistry> pools = new AtomicReference<PoolRegistry>();
 
   private final AtomicReference<TomcatRegistry> connectors = new AtomicReference<TomcatRegistry>();
+
+  /** Micrometer registries of the application (ADR-0010 C-279 A (4)), created on first use. */
+  private final AtomicReference<MicrometerRegistry> meterRegistries =
+      new AtomicReference<MicrometerRegistry>();
+
+  /** {@code redis.capture-key} (ADR-0010 C-279 A (1)). */
+  private volatile boolean redisCaptureKey;
+
+  /**
+   * HTTP transactions in progress (C-279 (7)), created by the first HTTP begin (not at premain).
+   */
+  private final AtomicReference<PeakGauge> httpInflight = new AtomicReference<PeakGauge>();
 
   /** {@code app.instance} is not configured: the first connector names the instance. */
   private final boolean instanceNameFromConnector;
@@ -200,6 +227,7 @@ public final class TracerImpl implements Tracer {
 
   private TracerImpl(Builder b) {
     this.counters = b.counters != null ? b.counters : new AgentCounters();
+    this.logs = new LogCollector(counters);
     this.dictionary = b.dictionary != null ? b.dictionary : new Dictionary(counters);
     this.sqlIds =
         new SqlIds(
@@ -326,6 +354,10 @@ public final class TracerImpl implements Tracer {
       slot.bind(new ThreadSlots.Binding(ctx, null, slot, true));
       if (activeRegistry != null) {
         activeRegistry.add(ctx);
+      }
+      if (kind == Kind.HTTP) {
+        // C-279 (7): argos_http_inflight_max; the one end of complete() takes it back.
+        httpInflight().increment();
       }
       if (virtual) {
         Runnable use = virtualThreadUse;
@@ -529,6 +561,9 @@ public final class TracerImpl implements Tracer {
       String errorMessage,
       Throwable error,
       long endNanos) {
+    if (ctx.kind == Kind.HTTP) {
+      httpInflight().decrement();
+    }
     Transaction tx = transaction(ctx);
     if (tx == null) {
       return;
@@ -1373,6 +1408,75 @@ public final class TracerImpl implements Tracer {
     }
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A leaf step like {@link #httpStart}; only {@link StepType#HTTP} and {@link StepType#MESSAGE}
+   * are accepted (ADR-0010 C-279 A).
+   */
+  @Override
+  public int callStart(
+      TraceContext ctx, int stepType, long hostId, String operation, long startNanos) {
+    if (stepType != StepType.HTTP && stepType != StepType.MESSAGE) {
+      return -1;
+    }
+    try {
+      Transaction tx = open(ctx);
+      if (tx == null) {
+        return -1;
+      }
+      StepBuffer steps = tx.steps();
+      if (steps == null) {
+        return -1;
+      }
+      ThreadSlots.Binding scope = binding(ctx);
+      int parent = scope == null ? StepBuffer.NO_PARENT : scope.parent(steps);
+      int seq = steps.start(stepType, hostId, hostId, startNanos, parent, Thread.currentThread());
+      if (seq >= 0 && seq < StepBuffer.SUMMARY_SEQ_BASE && operation != null) {
+        steps.detail(seq, operation);
+      }
+      tx.active(Transaction.ACTIVE_IN_HTTP, hostId);
+      return seq;
+    } catch (Throwable t) {
+      AgentLogger.warnOnce("tracer.call-step", "outgoing call step start failed: {}", t.getClass());
+      return -1;
+    }
+  }
+
+  /** {@inheritDoc} ({@code redis.capture-key}, set at start by {@link TraceRuntime}) */
+  @Override
+  public boolean redisCaptureKey() {
+    return redisCaptureKey;
+  }
+
+  /** {@code redis.capture-key} (ADR-0010 C-279 A (1)); read at agent start. */
+  public void setRedisCaptureKey(boolean value) {
+    this.redisCaptureKey = value;
+  }
+
+  /** {@inheritDoc} ({@link MicrometerRegistry#register}) */
+  @Override
+  public void registerMeterRegistry(Object registry) {
+    try {
+      meterRegistries().register(registry);
+    } catch (Throwable t) {
+      // The registry never throws; a failure here (an error while loading it) stays contained.
+    }
+  }
+
+  /**
+   * The Micrometer registries of the application (ADR-0010 C-279 A (4)), created on first use; the
+   * metric collector reads them.
+   */
+  public MicrometerRegistry meterRegistries() {
+    MicrometerRegistry current = meterRegistries.get();
+    if (current != null) {
+      return current;
+    }
+    MicrometerRegistry created = new MicrometerRegistry();
+    return meterRegistries.compareAndSet(null, created) ? created : meterRegistries.get();
+  }
+
   @Override
   public String traceparent(TraceContext ctx, long childSpanId) {
     if (ctx == null) {
@@ -1529,6 +1633,32 @@ public final class TracerImpl implements Tracer {
     }
   }
 
+  /** {@inheritDoc} ({@link PoolRegistry#noteAcquired}) */
+  @Override
+  public void poolAcquired(Object dataSourceOrPool) {
+    if (dataSourceOrPool == null) {
+      return;
+    }
+    PoolRegistry registry = pools.get();
+    if (registry != null) {
+      registry.noteAcquired(dataSourceOrPool);
+    }
+  }
+
+  /**
+   * HTTP transactions in progress and the largest count of each metrics interval ({@code
+   * argos_http_inflight_max}, ADR-0010 C-277 (5), C-279 (7)): counted at {@link #begin} of a {@link
+   * Kind#HTTP} transaction and at its single end.
+   */
+  public PeakGauge httpInflight() {
+    PeakGauge current = httpInflight.get();
+    if (current != null) {
+      return current;
+    }
+    PeakGauge created = new PeakGauge();
+    return httpInflight.compareAndSet(null, created) ? created : httpInflight.get();
+  }
+
   /** {@inheritDoc} ({@link TomcatRegistry#register}) */
   @Override
   public void registerConnector(Object endpoint) {
@@ -1574,6 +1704,89 @@ public final class TracerImpl implements Tracer {
   public CaptureConfig capture() {
     CaptureConfig own = captureOverride;
     return own != null ? own : CaptureConfig.current();
+  }
+
+  // --- application log collection (ADR-0010 C-280) ------------------------------------------
+
+  @Override
+  public boolean logAdmit(int level, String loggerName) {
+    try {
+      return logs.admit(level, loggerName);
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  @Override
+  public String[] logMdcKeys() {
+    return logs.mdcKeys();
+  }
+
+  @Override
+  public void log(
+      int level, String loggerName, String message, Throwable error, String[] mdcValues) {
+    logs.offer(level, loggerName, message, error, current(), logs.mdcKeys(), mdcValues);
+  }
+
+  @Override
+  public void consoleWrite(Object stream, byte[] buf, int off, int len) {
+    try {
+      ConsoleCapture c = console;
+      if (c != null && c.captures(stream)) {
+        c.write(stream, buf, off, len, current());
+      }
+    } catch (RuntimeException e) {
+      // never into the application's write
+    }
+  }
+
+  @Override
+  public void consoleWrite(Object stream, int b) {
+    try {
+      ConsoleCapture c = console;
+      if (c != null && c.captures(stream)) {
+        c.write(stream, b, current());
+      }
+    } catch (RuntimeException e) {
+      // never into the application's write
+    }
+  }
+
+  @Override
+  public void consoleAppender(boolean entering) {
+    try {
+      ConsoleCapture c = console;
+      if (c != null) {
+        c.appender(entering);
+      }
+    } catch (RuntimeException e) {
+      // nothing to undo
+    }
+  }
+
+  /** The console capture, null before {@link #enableConsole()} (tests). */
+  public ConsoleCapture console() {
+    return console;
+  }
+
+  /**
+   * Creates the console capture of the {@code System.out} and {@code System.err} of the agent start
+   * (before the console module is installed, at start or by a later retransformation). Idempotent.
+   */
+  public void enableConsole() {
+    if (console == null) {
+      console = ConsoleCapture.ofSystem(logs);
+    }
+  }
+
+  /** {@link #enableConsole()} for the streams {@code out} and {@code err} (tests). */
+  public void enableConsole(Object out, Object err) {
+    console = new ConsoleCapture(logs, out, err, java.nio.charset.Charset.defaultCharset(), null);
+  }
+
+  /** The log collector ({@code argos-metrics} drains it, the configuration sets it). */
+  public LogCollector logs() {
+    return logs;
   }
 
   /**

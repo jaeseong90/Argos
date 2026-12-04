@@ -3,7 +3,8 @@
 // Short names of the database and external host nodes (docs/15 §9.15, ADR-0010 C-271): a node is
 // a fixed-width card, so its name is the part people recognise, without the scheme. A database is
 // "host:port/db" of its JDBC URL (utils/dbTarget), an external host its host and port without
-// "https://". A name longer than the card drops the port first and then loses its middle, keeping
+// "https://" (a web scheme, which most hosts have, says nothing). Another scheme stays, so that a
+// Redis or Kafka node reads "redis://cache:6379" or "kafka://broker:9092" (ADR-0010 C-279 A). A name longer than the card drops the port first and then loses its middle, keeping
 // the start of the host and the database (or the end of the host): "db-app-01-ro/main",
 // "api-10.partn…example.com". The full name stays in the tooltip and the side panel. The result is
 // still collected data (Untrusted): it renders through SafeText.
@@ -21,9 +22,12 @@ export function chars(text: string): string[] {
   return Array.from(text);
 }
 
-/** The host (and port and path) of a URL-like name without its scheme: "https://a:443" → "a:443". */
+/**
+ * The host (and port and path) of a URL-like name without its web scheme: "https://a:443" →
+ * "a:443". Other schemes (redis://, kafka://) are kept: they tell what the host is.
+ */
 export function withoutScheme(name: string): string {
-  const match = /^[a-z][a-z0-9+.-]*:\/\/(.+)$/i.exec(name.trim());
+  const match = /^(?:https?|wss?):\/\/(.+)$/i.exec(name.trim());
   return match === null ? name.trim() : (match[1] ?? name).replace(/\/+$/, '');
 }
 

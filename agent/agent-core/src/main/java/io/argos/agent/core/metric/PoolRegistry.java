@@ -153,6 +153,65 @@ public final class PoolRegistry {
    * Tomcat data source; never creates a pool. Never throws.
    */
   public String nameOf(Object dataSourceOrPool) {
+    Entry entry = entryFor(dataSourceOrPool);
+    return entry == null ? null : entry.name;
+  }
+
+  /**
+   * A successful DBC acquisition from {@code dataSourceOrPool} (ADR-0010 C-277 (5), C-279 (7)):
+   * when it is a registered pool or belongs to one ({@link #nameOf}), that pool's active
+   * connections are read now and the largest value since the last {@link #drainActivePeaks} is
+   * kept. The active count only grows at an acquisition, so these reads and the collector's own
+   * sample give the interval's maximum (an acquisition outside a transaction is seen only through
+   * that sample). Application thread: one getter call, no lock, never throws.
+   */
+  public void noteAcquired(Object dataSourceOrPool) {
+    try {
+      Entry entry = entryFor(dataSourceOrPool);
+      if (entry == null) {
+        return;
+      }
+      Object pool = entry.pool.get();
+      if (pool == null) {
+        return;
+      }
+      long active = value(ADAPTERS.get(pool.getClass()).active, pool);
+      if (active < 0) {
+        return;
+      }
+      while (true) {
+        long peak = entry.peakActive.get();
+        if (active <= peak || entry.peakActive.compareAndSet(peak, active)) {
+          return;
+        }
+      }
+    } catch (Throwable t) {
+      // Informative only: the acquisition itself is unaffected.
+    }
+  }
+
+  /**
+   * The largest active count each pool reported at an acquisition since the previous call, by pool
+   * name (pools without an acquisition are absent); the values start over. The metrics thread adds
+   * its own sample ({@code jdbc_pool_active_max{pool}}). Never throws.
+   */
+  public Map<String, Long> drainActivePeaks() {
+    Map<String, Long> out = new LinkedHashMap<String, Long>();
+    try {
+      for (Entry entry : live()) {
+        long peak = entry.peakActive.getAndSet(Getters.MISSING);
+        if (peak >= 0 && entry.pool.get() != null) {
+          out.put(entry.name, Long.valueOf(peak));
+        }
+      }
+    } catch (Throwable t) {
+      // Missing this time.
+    }
+    return out;
+  }
+
+  /** The registered entry that is {@code dataSourceOrPool} or belongs to it, else null. */
+  private Entry entryFor(Object dataSourceOrPool) {
     if (dataSourceOrPool == null) {
       return null;
     }
@@ -165,7 +224,7 @@ public final class PoolRegistry {
         }
         if (Getters.same(entry.pool.get(), dataSourceOrPool)
             || (entry.alias != null && Getters.same(entry.alias.get(), dataSourceOrPool))) {
-          return entry.name;
+          return entry;
         }
         tomcat |= entry.kind == PoolKind.TOMCAT_JDBC;
       }
@@ -175,8 +234,8 @@ public final class PoolRegistry {
     }
   }
 
-  /** A Tomcat JDBC {@code DataSourceProxy}: the pool whose properties object it holds. */
-  private String tomcatDataSource(Object dataSource) {
+  /** A Tomcat JDBC {@code DataSourceProxy}: the entry of the pool whose properties it holds. */
+  private Entry tomcatDataSource(Object dataSource) {
     for (int i = 0; i < MAX_POOLS; i++) {
       Entry entry = slots.get(i);
       if (entry == null || entry.alias == null || entry.kind != PoolKind.TOMCAT_JDBC) {
@@ -188,7 +247,7 @@ public final class PoolRegistry {
       }
       Object properties = ADAPTERS.get(pool.getClass()).dataSourceProperties(dataSource, this);
       if (properties != null && Getters.same(properties, entry.alias.get())) {
-        return entry.name;
+        return entry;
       }
     }
     return null;
@@ -390,6 +449,9 @@ public final class PoolRegistry {
 
     final String name;
     final long order;
+
+    /** The largest active count read at an acquisition this interval (-1: none). */
+    final AtomicLong peakActive = new AtomicLong(Getters.MISSING);
 
     Entry(Object pool, Object alias, int kind, String name, long order) {
       this.pool = new WeakReference<Object>(pool);

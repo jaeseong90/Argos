@@ -1,0 +1,59 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Log search, newest first (POST /apps/{appId}/logs/search and /logs/export): the filters of
+-- count.sql, then the keyset of the page cursor (ts, h) below the last row of the previous page (the
+-- first page passes the largest values). h is a hash of the line, the tie-breaker of lines logged in
+-- the same millisecond. LIMIT is the page size + 1.
+-- Filters (14 §4.20, ADR-0010 C-280 (7)): empty arrays, 0 and '' mean "no filter"; levels always
+-- holds the selected levels. Text: in token mode every word t0..t7 of the search text must be a
+-- token of the message or the stack (hasToken: the tokenbf_v1 index idx_message prunes granules);
+-- in substring mode sub is matched case-insensitively, bounded by the query limits (14 §3).
+-- @tables logs
+SELECT toUnixTimestamp64Milli(ts) AS ts_ms,
+       cityHash64(instance_id, logger, thread, message, stack) AS h,
+       app_id,
+       env,
+       instance_id,
+       level,
+       logger,
+       thread,
+       message,
+       tx_id,
+       hex(trace_id) AS trace_hex,
+       span_id,
+       exception_class,
+       stack,
+       truncated,
+       mdc
+FROM {db}.{p}logs
+PREWHERE app_id = {app:UInt32}
+     AND ts >= {from:DateTime64(3, 'UTC')} AND ts < {to:DateTime64(3, 'UTC')}
+WHERE ({env:String} = '' OR env = {env:String})
+  AND (length({instances:Array(UInt32)}) = 0 OR instance_id IN {instances:Array(UInt32)})
+  AND level IN {levels:Array(String)}
+  AND ({logger:String} = '' OR startsWith(logger, {logger:String}))
+  AND ({tx:UInt64} = 0 OR tx_id = {tx:UInt64})
+  AND ({trace:String} = '' OR trace_id = toFixedString(unhex({trace:String}), 16))
+  AND ({t0:String} = '' OR ifNull(hasTokenOrNull(message, {t0:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t0:String}), 0) = 1)
+  AND ({t1:String} = '' OR ifNull(hasTokenOrNull(message, {t1:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t1:String}), 0) = 1)
+  AND ({t2:String} = '' OR ifNull(hasTokenOrNull(message, {t2:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t2:String}), 0) = 1)
+  AND ({t3:String} = '' OR ifNull(hasTokenOrNull(message, {t3:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t3:String}), 0) = 1)
+  AND ({t4:String} = '' OR ifNull(hasTokenOrNull(message, {t4:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t4:String}), 0) = 1)
+  AND ({t5:String} = '' OR ifNull(hasTokenOrNull(message, {t5:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t5:String}), 0) = 1)
+  AND ({t6:String} = '' OR ifNull(hasTokenOrNull(message, {t6:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t6:String}), 0) = 1)
+  AND ({t7:String} = '' OR ifNull(hasTokenOrNull(message, {t7:String}), 0) = 1
+       OR ifNull(hasTokenOrNull(stack, {t7:String}), 0) = 1)
+  AND ({sub:String} = ''
+       OR positionCaseInsensitiveUTF8(message, {sub:String}) > 0
+       OR positionCaseInsensitiveUTF8(stack, {sub:String}) > 0)
+  AND (ts, cityHash64(instance_id, logger, thread, message, stack))
+      < ({c_ts:DateTime64(3, 'UTC')}, {c_h:UInt64})
+ORDER BY ts DESC, h DESC
+LIMIT {limit:UInt32}

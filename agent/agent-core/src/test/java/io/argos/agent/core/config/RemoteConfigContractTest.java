@@ -33,7 +33,15 @@ class RemoteConfigContractTest {
             "async.step",
             "active.snapshot-interval-seconds",
             "metrics.interval-seconds",
-            "transaction.max-duration-ms");
+            "transaction.max-duration-ms",
+            // Log collection (ADR-0010 C-280 (12)) and app Micrometer meters (C-279 (9)).
+            "logs.enabled",
+            "logs.level",
+            "logs.exclude-loggers",
+            "logs.max-per-second",
+            "logs.mask-keys",
+            "logs.capture-stdout",
+            "metrics.micrometer.enabled");
     assertThat(AllowList.DEFAULT.matches("enabled")).isTrue();
     assertThat(AllowList.DEFAULT.matches("argos.enabled")).isTrue();
     assertThat(AllowList.DEFAULT.matches("log.level")).isTrue();
@@ -49,6 +57,8 @@ class RemoteConfigContractTest {
     assertThat(AllowList.DEFAULT.matches("instrumentation.exclude-classes")).isFalse();
     assertThat(AllowList.DEFAULT.matches("capture.sql-parameters")).isFalse();
     assertThat(AllowList.DEFAULT.matches("server.address")).isFalse();
+    // logs.mdc-keys is local only (C-280 (12)): MDC values may hold personal data.
+    assertThat(AllowList.DEFAULT.matches("logs.mdc-keys")).isFalse();
     assertThat(AllowList.of(Arrays.asList("argos.enabled", " ", "log.level")).patterns())
         .containsExactly("enabled", "log.level");
   }

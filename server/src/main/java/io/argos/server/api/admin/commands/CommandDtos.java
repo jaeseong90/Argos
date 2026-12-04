@@ -24,13 +24,24 @@ public final class CommandDtos {
    * {@code POST /instances/{instanceId}/commands}.
    *
    * @param type {@code thread_dump}, {@code thread_stack}, {@code self_diagnosis}, {@code
-   *     reload_config} or {@code env_dump} ({@code env_dump} and {@code reload_config}: admin)
-   * @param args {@code thread_stack} only: exactly one of {@code thread_id}, {@code tx_id} (digits)
+   *     loaded_classes}, {@code reload_config}, {@code env_dump}, {@code heap_histogram} or {@code
+   *     gc_run} (the last four: admin)
+   * @param args {@code thread_stack}: exactly one of {@code thread_id}, {@code tx_id} (digits);
+   *     {@code loaded_classes}: an optional {@code prefix}
    */
   @Schema(name = "CommandRequest")
   public record CommandRequest(
       @JsonProperty("type") @Schema(requiredMode = RequiredMode.REQUIRED) String type,
       @JsonProperty("args") @Nullable Map<String, String> args) {}
+
+  /**
+   * {@code GET /instances/{instanceId}/commands/cooldowns}: per command type with a server cooldown
+   * the time it may be requested again (absent: now).
+   */
+  @Schema(name = "CommandCooldowns")
+  public record CooldownsView(
+      @JsonProperty("cooldowns") @Schema(requiredMode = RequiredMode.REQUIRED)
+          Map<String, Instant> cooldowns) {}
 
   /** {@code 202 {command_id, status: queued, ttl_s}}. */
   @Schema(name = "CommandQueued")
@@ -48,9 +59,10 @@ public final class CommandDtos {
    * A command ({@code GET /commands/{commandId}}, {@code GET /instances/{instanceId}/commands}).
    *
    * @param status {@code queued}, {@code sent}, {@code done}, {@code failed} or {@code expired}
-   * @param error why it did not finish {@code done}: {@code rejected}, {@code cooldown}, {@code
-   *     agent_failed}, {@code agent_expired}, {@code ttl} (never delivered), {@code timeout},
-   *     {@code session_ended}, {@code invalid_result}; null otherwise
+   * @param error why it did not finish {@code done}: {@code rejected}, {@code unsupported} (the JVM
+   *     cannot run it), {@code cooldown}, {@code agent_failed}, {@code agent_expired}, {@code ttl}
+   *     (never delivered), {@code timeout}, {@code session_ended}, {@code invalid_result}; null
+   *     otherwise
    * @param resultSize bytes of the stored result (uncompressed), null without one
    * @param truncated the agent cut the result at 1 MiB, null without a result
    * @param requestedByName the requester's user name for the command history (WO-37, 05 §2.7-4):

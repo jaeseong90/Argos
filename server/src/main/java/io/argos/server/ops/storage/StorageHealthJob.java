@@ -70,7 +70,7 @@ public final class StorageHealthJob implements InitializingBean, DisposableBean 
 
   /** Tables whose gauge is registered at the start (the raw tables). */
   static final List<String> RAW_TABLES =
-      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw");
+      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs");
 
   /** Most tables with a parts gauge. */
   static final int MAX_TABLES = 64;

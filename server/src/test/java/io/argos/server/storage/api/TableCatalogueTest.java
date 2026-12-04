@@ -107,7 +107,9 @@ class TableCatalogueTest {
     }
     assertThat(Table.XLOG.columnNames()).hasSize(42).startsWith("app_id", "env", "instance_id");
     assertThat(Table.fromCode(0)).isEmpty();
-    assertThat(Table.fromCode(6)).isEmpty();
+    // Code 6 is the log lines of ADR-0010 C-280; the next code is free.
+    assertThat(Table.fromCode(6)).hasValue(Table.LOGS);
+    assertThat(Table.fromCode(7)).isEmpty();
   }
 
   @Test

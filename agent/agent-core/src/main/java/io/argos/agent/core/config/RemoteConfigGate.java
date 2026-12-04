@@ -25,9 +25,10 @@ import java.util.Objects;
  *       ({@link AllowList#matches(String)}); the default list is {@link AllowList#DEFAULT}. The
  *       "원격" column Y/N does not widen the list: only the local allow list does (ADR-0010 C-92).
  *   <li>{@link Decision#REDUCE_MASKING}: {@code capture.mask-patterns} (and {@code
- *       commands.env-dump.mask-patterns}) whose pushed items do not keep every current pattern (16
- *       §5.5 step 3: add only), judged on the raw items before the value check, so a push that
- *       drops a pattern and also carries an invalid one is {@code reduce_masking}.
+ *       commands.env-dump.mask-patterns}, {@code logs.mask-keys}) whose pushed items do not keep
+ *       every current pattern (16 §5.5 step 3: add only), judged on the raw items before the value
+ *       check, so a push that drops a pattern and also carries an invalid one is {@code
+ *       reduce_masking}.
  *   <li>{@link Decision#INVALID_VALUE}: no value, an empty value for a key that is not a list, or a
  *       value {@link KeySpec#parse(String)} rejects (type, range, format, item caps; 16 §5.5 step
  *       4).
@@ -124,7 +125,8 @@ public final class RemoteConfigGate {
 
   private static boolean isMaskPatternKey(String key) {
     return key.equals(ConfigKeys.CAPTURE_MASK_PATTERNS)
-        || key.equals(ConfigKeys.ENV_DUMP_MASK_PATTERNS);
+        || key.equals(ConfigKeys.ENV_DUMP_MASK_PATTERNS)
+        || key.equals(ConfigKeys.LOGS_MASK_KEYS);
   }
 
   /**

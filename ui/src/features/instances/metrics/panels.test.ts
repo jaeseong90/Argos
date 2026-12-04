@@ -395,6 +395,34 @@ describe('C-277 (3) one scale per axis: limits as text, legend values, Tomcat sp
     expect(large.chart[0]?.limitNote).toEqual({ label: 'limit:size', value: 100 });
   });
 
+  it('T-UI-089d draws the interval maxima of C-279 (7): HTTP requests in progress on the Tomcat threads panel, connections in use per pool next to active, and the pool size compared with them under 20x', () => {
+    const active = pool('jdbc_pool_active');
+    const activeMax = pool('jdbc_pool_active_max');
+    const size = pool('jdbc_pool_max');
+    const inflight = metricName('argos_http_inflight_max');
+    const busy = http('tomcat_threads_busy');
+    const panels = build([
+      [active, [0, 0, 0]],
+      [activeMax, [6, 3, 1]],
+      [size, [100, 100, 100]],
+      [busy, [1, 2, 1]],
+      [inflight, [9, 4, 2]],
+    ]);
+    const pools = panel(panels, 'jdbc-pools');
+    // The sampled active count is 0, but the size (100) is within 20x of the interval maximum (6):
+    // it is drawn as its own dashed line instead of text.
+    expect(pools.chart.map((s) => [s.key, s.dash ?? false])).toEqual([
+      [active.name, false],
+      [activeMax.name, false],
+      [size.name, true],
+    ]);
+    expect(pools.chart[1]?.label).toBe('jdbcActiveMax:HikariPool-1');
+    const threads = panel(panels, 'tomcat-threads');
+    expect(threads.chart.map((s) => s.key)).toContain(inflight.name);
+    expect(threads.series.find((s) => s.key === inflight.name)?.label).toBe('httpInflightMax:');
+    expect(chartNames([inflight, activeMax])).toEqual([inflight.name, activeMax.name]);
+  });
+
   it('writes a heap maximum above 20x the use as text instead of a companion line', () => {
     const panels = build([
       [heapMax, [4000, 4000, 4000]],

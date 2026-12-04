@@ -149,6 +149,8 @@ export function MetricsTab({
         return t('instance:series.fdMax');
       case 'tomcatBusy':
         return t('instance:series.tomcatBusy', { name });
+      case 'httpInflightMax':
+        return t('instance:series.httpInflightMax');
       case 'tomcatThreads':
         return t('instance:series.tomcatThreads', { name });
       case 'tomcatThreadsMax':
@@ -159,6 +161,8 @@ export function MetricsTab({
         return t('instance:series.tomcatConnectionsMax', { name });
       case 'jdbcActive':
         return t('instance:series.jdbcActive', { name });
+      case 'jdbcActiveMax':
+        return t('instance:series.jdbcActiveMax', { name });
       case 'jdbcIdle':
         return t('instance:series.jdbcIdle', { name });
       case 'jdbcWaiting':

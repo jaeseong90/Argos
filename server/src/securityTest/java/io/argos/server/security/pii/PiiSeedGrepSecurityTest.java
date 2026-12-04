@@ -63,16 +63,18 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * T-NFR-10c (N-10c, 18 §12 last paragraph, 03 §3.5, DSN-18-09): with the default privacy settings,
- * the PII seeds of 18 §4.3 sent through a real agent leave the sentinel nowhere. Everything is this
- * class's own: PostgreSQL and ClickHouse (not the shared suite environment, whose other tests plant
- * sentinels on purpose), the server as a child JVM from the boot jar with its own log directory,
- * the real agent jar on shop-boot3 (a child JVM with the seed environment of {@code
- * Seeds.environment()}, {@code capture.remote-ip=masked}, every other capture key at its default,
- * every profile kept so that the steps are stored too), and the smoke runner sending the PII seed
- * set of {@code test/seed/seed-traffic.sh --set pii} (the {@code pii_prefixes} line of the script;
- * the XSS and CSV seeds are stored by design and checked by T-SEC-62/63, WO-46 plan PM question 2):
- * 10,000 requests by default ({@code -Psecurity.pii.requests}).
+ * T-NFR-10c (N-10c, 18 §12 last paragraph, 03 §3.5, DSN-18-09; the log path of ADR-0010 C-280 (9):
+ * the seed app runs with {@code logs.enabled=true}, so the exception seeds' ERROR lines are
+ * collected, masked by agent and server, and scanned with every other ClickHouse string column):
+ * with the default privacy settings, the PII seeds of 18 §4.3 sent through a real agent leave the
+ * sentinel nowhere. Everything is this class's own: PostgreSQL and ClickHouse (not the shared suite
+ * environment, whose other tests plant sentinels on purpose), the server as a child JVM from the
+ * boot jar with its own log directory, the real agent jar on shop-boot3 (a child JVM with the seed
+ * environment of {@code Seeds.environment()}, {@code capture.remote-ip=masked}, every other capture
+ * key at its default, every profile kept so that the steps are stored too), and the smoke runner
+ * sending the PII seed set of {@code test/seed/seed-traffic.sh --set pii} (the {@code pii_prefixes}
+ * line of the script; the XSS and CSV seeds are stored by design and checked by T-SEC-62/63, WO-46
+ * plan PM question 2): 10,000 requests by default ({@code -Psecurity.pii.requests}).
  *
  * <p>The phone and card seeds that end up in an exception message have the real shape ({@code
  * Seeds.PHONE_ERROR_MESSAGE}, {@code Seeds.CARD_ERROR_MESSAGE}, ADR-0010 C-250 (1)): the agent
@@ -248,7 +250,9 @@ class PiiSeedGrepSecurityTest {
     String email = createChannel("email", "pii-mail", "ops@example.test");
     createErrorRateRule(appId, List.of(webhook, email));
 
-    App app = startApp(SEED_APP, appId, List.of());
+    // ADR-0010 C-280 (9): the log path. Log collection on (level WARN, the default): the ERROR
+    // lines of the exception seeds go through the agent's and the server's log masking.
+    App app = startApp(SEED_APP, appId, List.of("-Dargos.logs.enabled=true"));
     long started = System.nanoTime();
     List<String> prefixes = piiPrefixes();
     int target = Integer.getInteger("argos.test.piiRequests", 10_000);
@@ -306,6 +310,20 @@ class PiiSeedGrepSecurityTest {
     // Masking control (C-250 (1)): the exception seeds arrived, as their masked patterns.
     long phoneMasked = errorGroups(appId, "%payment declined for phone <phone>%");
     long cardMasked = errorGroups(appId, "%card <card> declined%");
+    // Log path control (C-280 (9)): the exception seeds reached the logs table, masked.
+    long logLines =
+        Long.parseLong(
+            clickHouse.scalar("SELECT count() FROM argos.logs WHERE app_id = " + appId).strip());
+    long logMasked =
+        Long.parseLong(
+            clickHouse
+                .scalar(
+                    "SELECT count() FROM argos.logs WHERE app_id = "
+                        + appId
+                        + " AND (position(message, '<phone>') > 0 OR position(stack, '<phone>') > 0"
+                        + " OR position(message, '<card>') > 0 OR position(stack, '<card>') > 0"
+                        + " OR position(message, '<email>') > 0 OR position(stack, '<email>') > 0)")
+                .strip());
 
     REPORT
         .append("## Default settings: ")
@@ -332,6 +350,10 @@ class PiiSeedGrepSecurityTest {
             row(
                 "Error groups with the masked phone / card exception seed (<phone> / <card>)",
                 phoneMasked + " / " + cardMasked))
+        .append(
+            row(
+                "Collected log lines / with a masked seed (<phone>, <card>, <email>)",
+                logLines + " / " + logMasked))
         .append(
             row(
                 "App console lines with a sentinel (the app's own output, not an Argos sink)",
@@ -361,6 +383,9 @@ class PiiSeedGrepSecurityTest {
         .isGreaterThan(0);
     assertThat(cardMasked)
         .as("error groups of %s whose message pattern holds the masked card seed", SEED_APP)
+        .isGreaterThan(0);
+    assertThat(logMasked)
+        .as("collected log lines of %s holding a masked exception seed (C-280 (9))", SEED_APP)
         .isGreaterThan(0);
     assertThat(hits)
         .as(

@@ -11,6 +11,8 @@ import io.argos.agent.core.config.LoadedConfig;
 import io.argos.agent.core.config.RemoteConfigGate;
 import io.argos.agent.core.config.RuntimeConfig;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.logs.ConsoleInstall;
+import io.argos.proto.v1.AgentEventType;
 import io.argos.proto.v1.ConfigApplyResult;
 import io.argos.proto.v1.ConfigPush;
 import io.argos.proto.v1.RejectCode;
@@ -58,6 +60,22 @@ import java.util.function.LongSupplier;
  * nothing is reported back (1.x), rejections are a WARN only. {@code enabled=false} turns the kill
  * switch on at once on {@code argos-io} ({@link #helloKillSwitch}), before the full apply.
  *
+ * <p><b>Profiling sessions</b> (F-A18, ADR-0010 C-279 (6)): {@code
+ * instrumentation.profiling.methods} (custom method items without a suffix, at most 50) and {@code
+ * instrumentation.profiling.ttl-seconds} (60 to 1,800, default 600) of a push are not
+ * configuration: they are gated like any key (the local allow list must name them, {@code N} keys)
+ * and checked like custom methods (forbidden prefixes, {@code FORBIDDEN_PATTERN}; any suffix,
+ * {@code INVALID_VALUE}), then become the {@link ProfilingSession} (id = the push's {@code
+ * change_id}) instead of overlay values: the configuration hash does not change, a {@code
+ * ServerHello.config} or a reload never touches them (a Hello that carries them is refused {@code
+ * NOT_ALLOWED}). The policy in force is the custom methods followed by the session's items.
+ * Starting a session retransforms through the {@link Retransformer} with the usual limits ({@code
+ * retransform_limit}); an empty list stops the session, and the end of its TTL ({@link
+ * #expireProfiling}, called by the dispatcher's timer, also while the server is unreachable)
+ * reverts it: both only remove advice and are never refused. The TTL end sends {@code AgentEvent
+ * PROFILING_ENDED} (detail: the session id and {@code ttl}) when a session is connected. The two
+ * keys are applied or rejected together.
+ *
  * <p><b>CONFIG_RELOAD</b> ({@link #reload}): the local configuration is read again with the same
  * inputs; every changed local key that the running agent can apply takes effect (local keys are not
  * hard-capped), the allow list is refreshed and the remote overlay is gated again against it (a key
@@ -82,6 +100,8 @@ public final class ConfigPushApplier {
   private final LongSupplier nanoClock;
   private final AgentControl control;
   private final Retransformer retransformer;
+  private final ProfilingSession profiling = new ProfilingSession();
+  private volatile RuntimeApplier.Events events;
 
   /**
    * The applier without a retransformer: an {@code instrumentation.custom-methods} change only
@@ -125,6 +145,11 @@ public final class ConfigPushApplier {
     return config;
   }
 
+  /** Where {@code PROFILING_ENDED} goes (the wiring's {@code AgentSession} events; may be null). */
+  public void events(RuntimeApplier.Events value) {
+    this.events = value;
+  }
+
   // --- ConfigPush
   // ----------------------------------------------------------------------------------
 
@@ -137,12 +162,17 @@ public final class ConfigPushApplier {
     List<String> applied = new ArrayList<String>();
     List<RejectedKey> rejected = new ArrayList<RejectedKey>();
     int seen = 0;
+    Map<String, String> profilingValues = new TreeMap<String, String>();
     for (Map.Entry<String, String> entry : sorted(push.getValuesMap()).entrySet()) {
       if (seen++ >= MAX_KEYS) {
         break;
       }
       String key = canonical(entry.getKey());
       String value = entry.getValue();
+      if (isProfilingKey(key)) {
+        profilingValues.put(key, value);
+        continue;
+      }
       RemoteConfigGate.Decision decision = gate.evaluate(entry.getKey(), value, current.allow());
       if (!decision.applies()) {
         rejected.add(rejectedKey(key, code(decision), message(decision, key, value)));
@@ -164,12 +194,14 @@ public final class ConfigPushApplier {
       applied.add(key);
     }
     int retransformed = retransformIfChanged(current, overlay, applied, rejected);
+    retransformed += installConsoleIfNeeded(current, overlay, applied, rejected);
     String hash = current.configHash();
     if (!applied.isEmpty()) {
       hash =
           publish(
               current, RuntimeConfig.State.of(current.local(), current.localEffective(), overlay));
     }
+    retransformed += applyProfiling(push.getChangeId(), profilingValues, applied, rejected);
     long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, nanoClock.getAsLong() - start));
     warnRejected("remote config rejected keys: ", rejected);
     AgentLogger.info(
@@ -252,6 +284,11 @@ public final class ConfigPushApplier {
       }
       String key = canonical(entry.getKey());
       String value = entry.getValue();
+      if (isProfilingKey(key)) {
+        // C-279 (6): a profiling session is never server-held configuration.
+        rejected.add(rejectedKey(key, RejectCode.NOT_ALLOWED, PROFILING_NOT_IN_HELLO));
+        continue;
+      }
       RemoteConfigGate.Decision decision = gate.evaluate(entry.getKey(), value, current.allow());
       if (!decision.applies()) {
         rejected.add(rejectedKey(key, code(decision), message(decision, key, value)));
@@ -272,6 +309,7 @@ public final class ConfigPushApplier {
       overlay.put(key, raw);
     }
     retransformIfChanged(current, overlay, new ArrayList<String>(), rejected);
+    installConsoleIfNeeded(current, overlay, new ArrayList<String>(), rejected);
     if (!overlay.equals(current.overlay())) {
       publish(current, RuntimeConfig.State.of(current.local(), current.localEffective(), overlay));
     }
@@ -396,7 +434,7 @@ public final class ConfigPushApplier {
       // policy of the value now in force is installed even when the retransformation is refused.
       Retransformer.Result result = retransform(current.config(), next.config());
       if (result != null && !result.applied()) {
-        CustomMethodPolicy.install(CustomMethodPolicy.of(next.config()));
+        CustomMethodPolicy.install(policyOf(next.config(), profiling.items()));
       }
     }
     List<String> applied =
@@ -490,11 +528,50 @@ public final class ConfigPushApplier {
   }
 
   /**
+   * ADR-0010 C-280 (11): standard output capture is installed at start only when {@code
+   * logs.enabled} and {@code logs.capture-stdout} are both on there. When {@code overlay} turns
+   * both on and it is not installed, installs it now ({@link ConsoleInstall}: one retransformation
+   * of {@code java.io.PrintStream}, counted by the retransform limiter) and returns 1. A refusal
+   * puts the remote values in force back into {@code overlay}, moves the two keys from {@code
+   * applied} to {@code rejected} ({@code LIMIT_EXCEEDED}) and returns 0. Turning capture off needs
+   * nothing: the advice's gate reads the keys.
+   */
+  private int installConsoleIfNeeded(
+      RuntimeConfig.State current,
+      Map<String, String> overlay,
+      List<String> applied,
+      List<RejectedKey> rejected) {
+    AgentConfig after = current.local().withValues(overlay);
+    if (!after.logsEnabled() || !after.logsCaptureStdout() || ConsoleInstall.installed()) {
+      return 0;
+    }
+    String refusal = ConsoleInstall.install(retransformer == null ? null : retransformer.limiter());
+    if (refusal == null) {
+      return ConsoleInstall.installed() ? 1 : 0;
+    }
+    for (String key : Arrays.asList(ConfigKeys.LOGS_CAPTURE_STDOUT, ConfigKeys.LOGS_ENABLED)) {
+      String old = current.overlay().get(key);
+      String now = overlay.get(key);
+      if (Objects.equals(old, now)) {
+        continue;
+      }
+      if (old != null) {
+        overlay.put(key, old);
+      } else {
+        overlay.remove(key);
+      }
+      applied.remove(key);
+      rejected.add(rejectedKey(key, RejectCode.LIMIT_EXCEEDED, refusal));
+    }
+    return 0;
+  }
+
+  /**
    * The retransformation from {@code before}'s custom methods to {@code after}'s; null, with the
    * new policy installed, when this applier has no retransformer.
    */
   private Retransformer.Result retransform(AgentConfig before, AgentConfig after) {
-    CustomMethodPolicy next = CustomMethodPolicy.of(after);
+    CustomMethodPolicy next = policyOf(after, profiling.items());
     if (retransformer == null) {
       CustomMethodPolicy.install(next);
       return null;
@@ -504,6 +581,216 @@ public final class ConfigPushApplier {
       previous = CustomMethodPolicy.of(before);
     }
     return retransformer.apply(previous, next);
+  }
+
+  // --- profiling sessions (C-279 (6)) --------------------------------------------------------
+
+  static final String PROFILING_NOT_IN_HELLO =
+      "not_allowed: a profiling session is pushed by its own change, never held as configuration";
+  static final String PROFILING_TTL_ALONE =
+      "invalid_value: a profiling ttl needs instrumentation.profiling.methods in the same change";
+  static final String PROFILING_SUFFIX =
+      "invalid_value: profiling items take no suffix (<class glob>#<method glob>)";
+
+  static boolean isProfilingKey(String key) {
+    return ConfigKeys.INSTRUMENTATION_PROFILING_METHODS.equals(key)
+        || ConfigKeys.INSTRUMENTATION_PROFILING_TTL_SECONDS.equals(key);
+  }
+
+  /**
+   * The profiling part of a push (see the class comment): starts, replaces or stops the session.
+   * Returns the classes retransformed; the keys go to {@code applied} or, together, to {@code
+   * rejected}.
+   */
+  private int applyProfiling(
+      String changeId,
+      Map<String, String> values,
+      List<String> applied,
+      List<RejectedKey> rejected) {
+    if (values.isEmpty()) {
+      return 0;
+    }
+    RuntimeConfig.State current = config.state();
+    RemoteConfigGate gate = RemoteConfigGate.of(current.config());
+    RejectedKey refusal = null;
+    for (Map.Entry<String, String> entry : values.entrySet()) {
+      RemoteConfigGate.Decision decision =
+          gate.evaluate(entry.getKey(), entry.getValue(), current.allow());
+      if (!decision.applies()) {
+        refusal =
+            rejectedKey(
+                entry.getKey(),
+                code(decision),
+                message(decision, entry.getKey(), entry.getValue()));
+        break;
+      }
+    }
+    String methods = values.get(ConfigKeys.INSTRUMENTATION_PROFILING_METHODS);
+    if (refusal == null && methods == null) {
+      refusal =
+          rejectedKey(
+              ConfigKeys.INSTRUMENTATION_PROFILING_TTL_SECONDS,
+              RejectCode.INVALID_VALUE,
+              PROFILING_TTL_ALONE);
+    }
+    List<String> items = Collections.emptyList();
+    int ttlSeconds = 0;
+    if (refusal == null) {
+      Map<String, String> raw = new LinkedHashMap<String, String>();
+      for (Map.Entry<String, String> entry : values.entrySet()) {
+        raw.put(entry.getKey(), entry.getValue().trim());
+      }
+      AgentConfig candidate = current.config().withValues(raw);
+      items = candidate.instrumentationProfilingMethods();
+      ttlSeconds = candidate.instrumentationProfilingTtlSeconds();
+      refusal = forbiddenProfiling(items);
+    }
+    if (refusal != null) {
+      rejectAllProfiling(values, refusal, rejected);
+      return 0;
+    }
+    boolean stop = items.isEmpty();
+    CustomMethodPolicy next = policyOf(current.config(), items);
+    int classes = 0;
+    if (retransformer == null) {
+      CustomMethodPolicy.install(next);
+    } else {
+      Retransformer.Result result = retransformer.apply(CustomMethodPolicy.current(), next, stop);
+      if (!result.applied()) {
+        rejectAllProfiling(
+            values,
+            rejectedKey(
+                ConfigKeys.INSTRUMENTATION_PROFILING_METHODS,
+                RejectCode.LIMIT_EXCEEDED,
+                result.refusal()),
+            rejected);
+        return 0;
+      }
+      classes = result.classes();
+    }
+    if (stop) {
+      boolean was = profiling.active();
+      profiling.clear();
+      if (was) {
+        AgentLogger.info("profiling session stopped: {} class(es) retransformed", classes);
+      }
+    } else {
+      profiling.start(
+          changeId, items, nanoClock.getAsLong() + TimeUnit.SECONDS.toNanos(ttlSeconds));
+      AgentLogger.info(
+          "profiling session started: {} item(s) for {} s, {} class(es) retransformed",
+          items.size(),
+          ttlSeconds,
+          classes);
+    }
+    applied.addAll(values.keySet());
+    return classes;
+  }
+
+  /**
+   * A forbidden prefix ({@code FORBIDDEN_PATTERN}) or a suffix ({@code INVALID_VALUE}) among the
+   * profiling items, else null. The message names the item position and the prefix, never the item.
+   */
+  static RejectedKey forbiddenProfiling(List<String> items) {
+    for (int i = 0; i < items.size(); i++) {
+      String item = items.get(i);
+      String prefix = CustomMethodPolicy.forbiddenPrefixOf(item);
+      if (prefix != null) {
+        return rejectedKey(
+            ConfigKeys.INSTRUMENTATION_PROFILING_METHODS,
+            RejectCode.FORBIDDEN_PATTERN,
+            CustomMethodPolicy.REASON_FORBIDDEN
+                + ": item "
+                + (i + 1)
+                + " starts with the forbidden prefix "
+                + prefix);
+      }
+      if (item.indexOf('|') >= 0) {
+        return rejectedKey(
+            ConfigKeys.INSTRUMENTATION_PROFILING_METHODS,
+            RejectCode.INVALID_VALUE,
+            PROFILING_SUFFIX);
+      }
+    }
+    return null;
+  }
+
+  private static void rejectAllProfiling(
+      Map<String, String> values, RejectedKey first, List<RejectedKey> rejected) {
+    rejected.add(first);
+    for (String key : values.keySet()) {
+      if (!key.equals(first.getKey())) {
+        rejected.add(
+            rejectedKey(
+                key,
+                first.getCode(),
+                reason(first.getMessage()) + ": rejected together with " + first.getKey()));
+      }
+    }
+  }
+
+  /**
+   * {@code argos-command}: ends the profiling session when its TTL is reached at {@code nowNanos}
+   * (the dispatcher's timer): the session's advice is removed (a revert, never refused) and {@code
+   * PROFILING_ENDED} is sent when a session is connected. Returns true when a session ended.
+   */
+  public synchronized boolean expireProfiling(long nowNanos) {
+    if (!profiling.due(nowNanos)) {
+      return false;
+    }
+    String id = profiling.id();
+    int items = profiling.items().size();
+    profiling.clear();
+    CustomMethodPolicy next = policyOf(config.config(), Collections.<String>emptyList());
+    int classes = 0;
+    if (retransformer == null) {
+      CustomMethodPolicy.install(next);
+    } else {
+      classes = retransformer.apply(CustomMethodPolicy.current(), next, true).classes();
+    }
+    AgentLogger.info(
+        "profiling session ended after its ttl: {} item(s) removed, {} class(es) retransformed",
+        items,
+        classes);
+    RuntimeApplier.Events sink = events;
+    if (sink != null) {
+      try {
+        sink.event(AgentEventType.PROFILING_ENDED, "profiling", id + " ttl");
+      } catch (RuntimeException e) {
+        // The server records the end by its own clock as well.
+      }
+    }
+    return true;
+  }
+
+  /** True while a profiling session is in force. */
+  public boolean profilingActive() {
+    return profiling.active();
+  }
+
+  /** The {@code System.nanoTime()} deadline of the profiling session (meaningful while active). */
+  public long profilingDeadlineNanos() {
+    return profiling.deadlineNanos();
+  }
+
+  /** The profiling session's self-diagnostics values (counts and seconds, no item text). */
+  public Map<String, Object> profilingDiagnostics() {
+    return profiling.diagnostics(nanoClock.getAsLong());
+  }
+
+  /** The profiling session (tests). */
+  ProfilingSession profiling() {
+    return profiling;
+  }
+
+  /** The policy of {@code config}'s custom methods followed by {@code sessionItems}. */
+  private static CustomMethodPolicy policyOf(AgentConfig config, List<String> sessionItems) {
+    if (sessionItems.isEmpty()) {
+      return CustomMethodPolicy.of(config);
+    }
+    List<String> items = new ArrayList<String>(config.instrumentationCustomMethods());
+    items.addAll(sessionItems);
+    return CustomMethodPolicy.of(items, config.instrumentationCustomMethodsMaxClassesPerPattern());
   }
 
   private static boolean isCustomMethodsKey(String key) {

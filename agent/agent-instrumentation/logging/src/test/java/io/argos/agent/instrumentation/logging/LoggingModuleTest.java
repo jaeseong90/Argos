@@ -78,11 +78,14 @@ class LoggingModuleTest {
   @Test
   @DisplayName(
       "named matching: Logback's LoggingEvent (getMDCPropertyMap/getMdc, prepareForDeferredProcessing,"
-          + " constructors with arguments), the three Log4j 2 injectors (injectContextData), Log4j"
-          + " 1's LoggingEvent constructors; nothing else")
+          + " constructors with arguments, the logging constructor for log collection), the three"
+          + " Log4j 2 injectors (injectContextData), Log4j 2's core Logger and AsyncLogger"
+          + " (logMessage, log with location: C-280), Log4j 1's LoggingEvent constructors; nothing"
+          + " else")
   void matchers() throws Exception {
     List<TypeInstrumentation> rules = module.types();
-    assertThat(rules).hasSize(3);
+    // + three appender rules of console capture (C-280 (11) 3), checked below.
+    assertThat(rules).hasSize(7);
     Class<?> logback = Class.forName(LoggingModule.LOGBACK_EVENT);
     assertThat(rules.get(0).typeMatcher().matches(TypeDescription.ForLoadedType.of(logback)))
         .isTrue();
@@ -95,7 +98,7 @@ class LoggingModuleTest {
                         Class.forName("ch.qos.logback.classic.spi.LoggingEventVO"))))
         .isFalse();
     List<ElementMatcher<? super MethodDescription>> logbackMethods = methods(rules.get(0));
-    assertThat(logbackMethods).hasSize(3);
+    assertThat(logbackMethods).hasSize(4);
     assertThat(matches(logbackMethods.get(0), logback.getMethod("getMDCPropertyMap"))).isTrue();
     assertThat(matches(logbackMethods.get(0), logback.getMethod("getMdc"))).isTrue();
     assertThat(matches(logbackMethods.get(0), logback.getMethod("getMessage"))).isFalse();
@@ -109,6 +112,16 @@ class LoggingModuleTest {
       withArguments += matched ? 1 : 0;
     }
     assertThat(withArguments).isPositive();
+    // ADR-0010 C-280: the capture advice only on (String, Logger, Level, String, Throwable,
+    // Object[]).
+    int capture = 0;
+    for (Constructor<?> constructor : logback.getConstructors()) {
+      if (logbackMethods.get(3).matches(new MethodDescription.ForLoadedConstructor(constructor))) {
+        assertThat(constructor.getParameterTypes()).hasSize(6);
+        capture++;
+      }
+    }
+    assertThat(capture).isEqualTo(1);
 
     for (String name : LoggingModule.LOG4J2_INJECTORS) {
       Class<?> injector = Class.forName(name);
@@ -125,14 +138,71 @@ class LoggingModuleTest {
       assertThat(matched).as("injectContextData of %s", name).isPositive();
     }
 
-    Class<?> log4j1 = Class.forName(LoggingModule.LOG4J1_EVENT);
-    assertThat(rules.get(2).typeMatcher().matches(TypeDescription.ForLoadedType.of(log4j1)))
+    // ADR-0010 C-280: Log4j 2 log collection on core.Logger (and AsyncLogger, when present).
+    Class<?> coreLogger = Class.forName("org.apache.logging.log4j.core.Logger");
+    assertThat(rules.get(2).typeMatcher().matches(TypeDescription.ForLoadedType.of(coreLogger)))
         .isTrue();
+    List<ElementMatcher<? super MethodDescription>> loggerMethods = methods(rules.get(2));
+    assertThat(loggerMethods).hasSize(2);
+    int logMessage = 0;
+    int logWithLocation = 0;
+    for (Method method : coreLogger.getDeclaredMethods()) {
+      MethodDescription description = new MethodDescription.ForLoadedMethod(method);
+      if (loggerMethods.get(0).matches(description)) {
+        assertThat(method.getName()).isEqualTo("logMessage");
+        assertThat(method.getParameterTypes()).hasSize(5);
+        logMessage++;
+      }
+      if (loggerMethods.get(1).matches(description)) {
+        assertThat(method.getName()).isEqualTo("log");
+        assertThat(method.getParameterTypes()).hasSize(6);
+        logWithLocation++;
+      }
+    }
+    assertThat(logMessage).isEqualTo(1);
+    assertThat(logWithLocation).isEqualTo(1);
+
+    Class<?> log4j1 = Class.forName(LoggingModule.LOG4J1_EVENT);
+    assertThat(rules.get(3).typeMatcher().matches(TypeDescription.ForLoadedType.of(log4j1)))
+        .isTrue();
+    List<ElementMatcher<? super MethodDescription>> log4j1Methods = methods(rules.get(3));
+    assertThat(log4j1Methods).hasSize(2);
     assertThat(
-            methods(rules.get(2))
+            log4j1Methods
                 .get(0)
                 .matches(new MethodDescription.ForLoadedConstructor(log4j1.getConstructors()[0])))
         .isTrue();
+    int logging = 0;
+    for (Constructor<?> constructor : log4j1.getConstructors()) {
+      if (log4j1Methods.get(1).matches(new MethodDescription.ForLoadedConstructor(constructor))) {
+        Class<?>[] types = constructor.getParameterTypes();
+        assertThat(types[types.length - 1]).isEqualTo(Throwable.class);
+        logging++;
+      }
+    }
+    assertThat(logging).isEqualTo(2);
+
+    // ADR-0010 C-280 (11) 3: the stream appenders' write methods.
+    String[][] appenders = {
+      {LoggingModule.LOGBACK_STREAM_APPENDER, "subAppend"},
+      {LoggingModule.LOG4J2_STREAM_APPENDER, "append"},
+      {LoggingModule.LOG4J1_WRITER_APPENDER, "subAppend"}
+    };
+    for (int i = 0; i < appenders.length; i++) {
+      Class<?> appender = Class.forName(appenders[i][0]);
+      TypeInstrumentation rule = rules.get(4 + i);
+      assertThat(rule.typeMatcher().matches(TypeDescription.ForLoadedType.of(appender)))
+          .as(appenders[i][0])
+          .isTrue();
+      int matched = 0;
+      for (Method method : appender.getDeclaredMethods()) {
+        if (methods(rule).get(0).matches(new MethodDescription.ForLoadedMethod(method))) {
+          assertThat(method.getName()).isEqualTo(appenders[i][1]);
+          matched++;
+        }
+      }
+      assertThat(matched).as("%s.%s", appenders[i][0], appenders[i][1]).isPositive();
+    }
   }
 
   private static boolean matches(ElementMatcher<? super MethodDescription> matcher, Method method) {

@@ -44,9 +44,19 @@ import java.util.regex.Pattern;
 public record SchemaParameters(
     String database, String tablePrefix, Map<String, Integer> retentionDays) {
 
-  /** Retention keys of the templates (13 §8), in template order. */
+  /**
+   * Retention keys of the templates (13 §8), in template order; {@code logs-days} is the {@code
+   * logs} table of V004 (ADR-0010 C-280).
+   */
   public static final List<String> RETENTION_KEYS =
-      List.of("xlog-days", "profile-days", "raw-days", "rollup-1m-days", "rollup-1h-days");
+      List.of(
+          "xlog-days", "profile-days", "raw-days", "rollup-1m-days", "rollup-1h-days", "logs-days");
+
+  /** The default of {@code logs-days} ({@code argos.retention.logs}, ADR-0010 C-280). */
+  public static final int DEFAULT_LOGS_DAYS = 7;
+
+  /** The longest {@code argos.retention.logs} (ADR-0010 C-280). */
+  public static final int MAX_LOGS_DAYS = 90;
 
   private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern PREFIX = Pattern.compile("[A-Za-z0-9_]*");
@@ -60,12 +70,21 @@ public record SchemaParameters(
       throw new IllegalArgumentException(
           "argos.clickhouse.table-prefix may contain [A-Za-z0-9_] only: " + tablePrefix);
     }
-    if (retentionDays == null || !retentionDays.keySet().containsAll(RETENTION_KEYS)) {
+    if (retentionDays == null) {
       throw new IllegalArgumentException("Retention days required for " + RETENTION_KEYS);
+    }
+    for (String key : RETENTION_KEYS) {
+      if (!key.equals("logs-days") && !retentionDays.containsKey(key)) {
+        throw new IllegalArgumentException("Retention days required for " + RETENTION_KEYS);
+      }
     }
     Map<String, Integer> copy = new LinkedHashMap<>();
     for (String key : RETENTION_KEYS) {
-      Integer days = retentionDays.get(key);
+      // logs-days (V004, C-280) is optional for callers that predate it: 7 days.
+      Integer days =
+          key.equals("logs-days")
+              ? retentionDays.getOrDefault(key, DEFAULT_LOGS_DAYS)
+              : retentionDays.get(key);
       if (days == null || days < 1) {
         throw new IllegalArgumentException("Retention " + key + " must be at least 1 day");
       }
@@ -82,6 +101,7 @@ public record SchemaParameters(
     days.put("raw-days", 14);
     days.put("rollup-1m-days", 90);
     days.put("rollup-1h-days", 365);
+    days.put("logs-days", DEFAULT_LOGS_DAYS);
     return new SchemaParameters("argos", "", days);
   }
 
@@ -102,7 +122,22 @@ public record SchemaParameters(
     days.put("raw-days", metric);
     days.put("rollup-1m-days", days("argos.retention.rollup-1m", retention.rollup1m()));
     days.put("rollup-1h-days", days("argos.retention.rollup-1h", retention.rollup1h()));
+    days.put("logs-days", logsDays(retention.logs()));
     return new SchemaParameters(clickhouse.database(), clickhouse.tablePrefix(), days);
+  }
+
+  /**
+   * Whole days of {@code argos.retention.logs} (ADR-0010 C-280): 1 to {@value #MAX_LOGS_DAYS}.
+   *
+   * @throws IllegalArgumentException for another value
+   */
+  public static int logsDays(Duration value) {
+    int days = days("argos.retention.logs", value);
+    if (days > MAX_LOGS_DAYS) {
+      throw new IllegalArgumentException(
+          "argos.retention.logs must be at most " + MAX_LOGS_DAYS + " days");
+    }
+    return days;
   }
 
   /**

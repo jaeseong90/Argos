@@ -2,6 +2,9 @@
 package io.argos.server.collector.batch;
 
 import io.argos.proto.v1.ExtStat;
+import io.argos.proto.v1.LogBatch;
+import io.argos.proto.v1.LogLevel;
+import io.argos.proto.v1.LogRecord;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricKind;
 import io.argos.proto.v1.MetricSample;
@@ -179,6 +182,32 @@ public final class RequiredEnumFilter {
       }
     }
     return new Shaped<>(out.build(), badSql + badExt);
+  }
+
+  /** Log records with an unknown level removed (ADR-0010 C-280). */
+  public Shaped<LogBatch> filter(LogBatch batch) {
+    int bad = 0;
+    for (LogRecord r : batch.getRecordsList()) {
+      if (!known(r.getLevel())) {
+        bad++;
+      }
+    }
+    if (bad == 0) {
+      return Shaped.unchanged(batch);
+    }
+    sink.unknownEnum(UnknownEnumSink.LOG_LEVEL, bad);
+    LogBatch.Builder out = batch.toBuilder().clearRecords();
+    for (LogRecord r : batch.getRecordsList()) {
+      if (known(r.getLevel())) {
+        out.addRecords(r);
+      }
+    }
+    return new Shaped<>(out.build(), bad);
+  }
+
+  /** Whether {@code level} is a defined log level. */
+  public static boolean known(LogLevel level) {
+    return level != LogLevel.LOG_LEVEL_UNSPECIFIED && level != LogLevel.UNRECOGNIZED;
   }
 
   /** Whether {@code kind} is a defined transaction kind. */

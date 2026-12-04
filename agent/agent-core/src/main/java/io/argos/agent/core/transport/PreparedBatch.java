@@ -3,6 +3,7 @@ package io.argos.agent.core.transport;
 
 import com.google.protobuf.Message;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.StatBatch;
 import java.util.Objects;
@@ -20,12 +21,18 @@ public final class PreparedBatch implements QueueItem {
   private final Message body;
   private final long estimatedBytes;
   private final long createdNanos;
+  private final long items;
 
   private PreparedBatch(BatchKind kind, Message body, long createdNanos) {
+    this(kind, body, createdNanos, 1L);
+  }
+
+  private PreparedBatch(BatchKind kind, Message body, long createdNanos, long items) {
     this.kind = kind;
     this.body = Objects.requireNonNull(body, "body");
     this.estimatedBytes = 64L + 2L * body.getSerializedSize();
     this.createdNanos = createdNanos;
+    this.items = items;
   }
 
   /** A {@code SendMetrics} batch (5 s grid, 11 §3). */
@@ -36,6 +43,14 @@ public final class PreparedBatch implements QueueItem {
   /** A {@code SendStats} batch (one 10 s window, D-12). */
   public static PreparedBatch stats(StatBatch body) {
     return new PreparedBatch(BatchKind.STATS, body, System.nanoTime());
+  }
+
+  /**
+   * A {@code SendLogs} batch (ADR-0010 C-280): the log lines one {@code argos-metrics} tick
+   * drained; a drop counts every line.
+   */
+  public static PreparedBatch logs(LogBatch body) {
+    return new PreparedBatch(BatchKind.LOGS, body, System.nanoTime(), body.getRecordsCount());
   }
 
   /** A {@code SendActiveSnapshot} message (every 5 s, deadline 3 s). */
@@ -60,5 +75,10 @@ public final class PreparedBatch implements QueueItem {
   @Override
   public long createdNanos() {
     return createdNanos;
+  }
+
+  @Override
+  public long items() {
+    return items;
   }
 }

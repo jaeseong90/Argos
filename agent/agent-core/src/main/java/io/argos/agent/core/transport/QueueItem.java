@@ -12,4 +12,12 @@ public interface QueueItem {
 
   /** {@code System.nanoTime()} when the item was created ({@code buffer.max-age-seconds}). */
   long createdNanos();
+
+  /**
+   * The items a drop of this queue item loses ({@code argos_agent_dropped_total}): one, or the
+   * lines of a log batch (ADR-0010 C-280).
+   */
+  default long items() {
+    return 1L;
+  }
 }

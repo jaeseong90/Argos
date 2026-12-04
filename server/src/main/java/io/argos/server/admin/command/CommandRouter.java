@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -63,13 +64,16 @@ import tools.jackson.databind.node.ObjectNode;
  * ADR-0010 C-103; WO-26).
  *
  * <p><b>Request</b> ({@link #issue}): the closed list {@link CommandKind} (400 otherwise) → the
- * role (operator: thread dump, thread stack, self diagnosis; administrator: config reload,
- * environment dump; 403) → the arguments ({@code thread_id} or {@code tx_id} of a thread stack
- * only, at most {@value #MAX_ARGS}, values at most {@value #MAX_ARG_BYTES} bytes of digits; 400) →
- * a master key for the result ({@code 409 secret_unavailable} before anything is sent) → a live
- * session ({@code 404} unknown instance, {@code 409 instance_offline}) → one command in flight per
- * instance ({@code argos.commands.max-inflight-per-instance}, {@code 409 invalid_state}) → at most
- * {@code argos.commands.max-per-minute-per-instance} per instance per minute ({@code 429} with
+ * role (operator: thread dump, thread stack, self diagnosis, loaded classes; administrator: config
+ * reload, environment dump, heap histogram, GC run; 403) → the arguments ({@code thread_id} or
+ * {@code tx_id} of a thread stack only, at most {@value #MAX_ARGS}, values at most {@value
+ * #MAX_ARG_BYTES} bytes of digits; an optional package {@code prefix} of loaded classes; 400) → the
+ * server cooldown of the heap histogram and the GC run (10 minutes after the last one the agent
+ * started, {@code 429} with {@code Retry-After} and {@code details.type = cooldown}, ADR-0010 C-279
+ * (5)) → a master key for the result ({@code 409 secret_unavailable} before anything is sent) → a
+ * live session ({@code 404} unknown instance, {@code 409 instance_offline}) → one command in flight
+ * per instance ({@code argos.commands.max-inflight-per-instance}, {@code 409 invalid_state}) → at
+ * most {@code argos.commands.max-per-minute-per-instance} per instance per minute ({@code 429} with
  * {@code Retry-After}) → a {@code commands} row ({@code QUEUED}, UUIDv4) → audit {@code
  * COMMAND_REQUESTED} → the {@code Command} on the instance's session ({@code SENT}, audit {@code
  * COMMAND_SENT}). A server refusal is audited {@code COMMAND_REJECTED} with its code.
@@ -80,8 +84,10 @@ import tools.jackson.databind.node.ObjectNode;
  * truncated beyond), then gzip-compressed, encrypted with the {@link EnvelopeCipher} (associated
  * data {@code command_results:body_enc:<id>}) and stored ({@code DONE}, audit {@code
  * COMMAND_COMPLETED}). {@code REJECTED} and {@code COOLDOWN} make the command {@code FAILED} with
- * error {@code rejected} / {@code cooldown} (audit {@code COMMAND_REJECTED}); {@code FAILED} →
- * {@code agent_failed}; {@code EXPIRED} → {@code EXPIRED} / {@code agent_expired}.
+ * error {@code rejected} / {@code cooldown} (audit {@code COMMAND_REJECTED}; a {@code REJECTED}
+ * whose reason starts with {@code unsupported} is error {@code unsupported}: the JVM cannot run it,
+ * C-279 (5)); {@code FAILED} → {@code agent_failed}; {@code EXPIRED} → {@code EXPIRED} / {@code
+ * agent_expired}.
  *
  * <p><b>Expiry</b> (WO-26 assumption on 12 §6.1 and 16 §5.2): a command not sent within {@code
  * argos.commands.ttl} (60 s) expires with error {@code ttl} and is never delivered (SEC-24); a sent
@@ -121,7 +127,14 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   /** The argument names (THREAD_STACK, 11 §8.2). */
   static final List<String> ARG_NAMES = List.of("thread_id", "tx_id");
 
+  /** The argument of LOADED_CLASSES: a package prefix (ADR-0010 C-279 (5)). */
+  static final String PREFIX_ARG = "prefix";
+
+  /** {@code error_code} of an agent that cannot run the command in its JVM (V020). */
+  static final String UNSUPPORTED = "unsupported";
+
   private static final Pattern DIGITS = Pattern.compile("[0-9]{1,20}");
+  private static final Pattern PREFIX = Pattern.compile("[A-Za-z0-9_$.]{0,256}");
   private static final Pattern UUID_V4 =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
   private static final long MINUTE_MS = 60_000;
@@ -240,6 +253,13 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       throw new ApiException(ErrorCode.FORBIDDEN, "This command requires the administrator role");
     }
     Map<String, String> checked = checkArgs(kind, args);
+    long cooldownLeftS = cooldownLeftSeconds(instanceId, kind, clock.millis());
+    if (cooldownLeftS > 0) {
+      refused(actor, instanceId, kind, "cooldown");
+      throw new ApiException(ErrorCode.RATE_LIMITED, "This command of the instance is cooling down")
+          .detail("type", "cooldown")
+          .header("Retry-After", Long.toString(cooldownLeftS));
+    }
     if (!cipher.available()) {
       refused(actor, instanceId, kind, "secret_unavailable");
       throw new ApiException(
@@ -332,6 +352,21 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "Too many command arguments")
           .detail("args", "too_many");
     }
+    if (kind == CommandKind.LOADED_CLASSES) {
+      for (Map.Entry<String, String> e : in.entrySet()) {
+        if (!PREFIX_ARG.equals(e.getKey())) {
+          throw new ApiException(ErrorCode.INVALID_REQUEST, "Unknown command argument")
+              .detail("args", "unknown_argument");
+        }
+        String value = e.getValue();
+        if (value == null || !PREFIX.matcher(value).matches()) {
+          throw new ApiException(ErrorCode.INVALID_REQUEST, "A command argument is invalid")
+              .detail("args." + PREFIX_ARG, "invalid_format");
+        }
+      }
+      String prefix = in.get(PREFIX_ARG);
+      return prefix == null || prefix.isEmpty() ? Map.of() : Map.of(PREFIX_ARG, prefix);
+    }
     if (kind != CommandKind.THREAD_STACK) {
       if (!in.isEmpty()) {
         throw new ApiException(ErrorCode.INVALID_REQUEST, "This command takes no arguments")
@@ -361,6 +396,46 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
           .detail("args", "one_of_thread_id_tx_id");
     }
     return Map.copyOf(out);
+  }
+
+  /**
+   * Seconds until {@code kind} may be sent to the instance again (ADR-0010 C-279 (5): the heap
+   * histogram and the GC run cool down 10 minutes after the last one the agent started), 0 when it
+   * may now. A store failure lets the request through (the agent's cooldown still applies).
+   */
+  long cooldownLeftSeconds(int instanceId, CommandKind kind, long nowMs) {
+    long cooldownMs = kind.cooldown().toMillis();
+    if (cooldownMs <= 0) {
+      return 0;
+    }
+    Optional<Instant> last;
+    try {
+      last = store.lastStarted(instanceId, kind.wire());
+    } catch (RuntimeException e) {
+      return 0;
+    }
+    if (last.isEmpty()) {
+      return 0;
+    }
+    long left = last.get().toEpochMilli() + cooldownMs - nowMs;
+    return left <= 0 ? 0 : (left + 999) / 1000;
+  }
+
+  /**
+   * The cooldowns of an instance's commands (14 §4.10 {@code GET /instances/{id}/commands/
+   * cooldowns}, ADR-0010 C-279 (5)): per command with a server cooldown, the time it may run again
+   * (absent when it may now).
+   */
+  public Map<String, Instant> cooldowns(int instanceId) {
+    long now = clock.millis();
+    Map<String, Instant> out = new TreeMap<>();
+    for (CommandKind kind : CommandKind.values()) {
+      long left = cooldownLeftSeconds(instanceId, kind, now);
+      if (left > 0) {
+        out.put(kind.wire(), Instant.ofEpochMilli(now + left * 1000));
+      }
+    }
+    return out;
   }
 
   // --- Reads ---------------------------------------------------------------------------------
@@ -563,7 +638,12 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     switch (result.getStatus()) {
       case OK -> chunk(command, result, now);
       case REJECTED ->
-          end(command, CommandStore.FAILED, "rejected", AuditEvent.COMMAND_REJECTED, now);
+          end(
+              command,
+              CommandStore.FAILED,
+              result.getError().startsWith(UNSUPPORTED) ? UNSUPPORTED : "rejected",
+              AuditEvent.COMMAND_REJECTED,
+              now);
       case COOLDOWN ->
           end(command, CommandStore.FAILED, "cooldown", AuditEvent.COMMAND_REJECTED, now);
       case FAILED ->

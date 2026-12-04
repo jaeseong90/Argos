@@ -1,0 +1,79 @@
+{
+  "page": {
+    "title": "Logs",
+    "description": "Application log lines the agents collected, masked before they were sent. Collection is off unless logs.enabled is set for the application."
+  },
+  "filters": {
+    "label": "Log filters",
+    "levels": "Levels",
+    "level": {
+      "ERROR": "Error",
+      "WARN": "Warning",
+      "INFO": "Info"
+    },
+    "instance": "Instance",
+    "allInstances": "All instances",
+    "logger": "Logger",
+    "loggerPlaceholder": "Logger name prefix",
+    "search": "Search",
+    "searchPlaceholder": "Words in the message or stack",
+    "match": {
+      "label": "Match",
+      "token": "Whole words",
+      "substring": "Anywhere"
+    },
+    "apply": "Search",
+    "clear": "Clear filters",
+    "autoRefresh": "Refresh every 10 s"
+  },
+  "histogram": {
+    "label": "Log lines per level over time",
+    "bucket": "{{time}}: {{error}} errors, {{warn}} warnings, {{info}} info",
+    "empty": "No lines in this range"
+  },
+  "table": {
+    "label": "Log lines",
+    "time": "Time",
+    "level": "Level",
+    "logger": "Logger",
+    "message": "Message",
+    "instance": "Instance",
+    "thread": "Thread",
+    "transaction": "Transaction",
+    "open": "Show details",
+    "close": "Hide details"
+  },
+  "detail": {
+    "label": "Log line details",
+    "message": "Message",
+    "stack": "Exception",
+    "mdc": "MDC values",
+    "thread": "Thread",
+    "logger": "Logger",
+    "instance": "Instance",
+    "transaction": "Transaction",
+    "openTransaction": "Open the transaction",
+    "trace": "Trace",
+    "openTrace": "Open the trace",
+    "noTransaction": "Logged outside a transaction",
+    "truncated": "The agent cut this line at its size limit."
+  },
+  "list": {
+    "shown": "{{shown}} of {{total}} lines",
+    "more": "Load older lines",
+    "exportCsv": "Export CSV",
+    "retentionExceeded": "Part of the range is older than the log retention; those lines are gone."
+  },
+  "empty": {
+    "title": "No log lines in this range",
+    "description": "Widen the range or clear the filters. Lines appear only for applications whose agents have logs.enabled set."
+  },
+  "tab": {
+    "label": "Logs",
+    "description": "Log lines of this transaction's thread while it ran.",
+    "traceDescription": "Log lines of every transaction of this trace that you may see.",
+    "empty": "No log lines were collected for this transaction.",
+    "traceEmpty": "No log lines were collected for this trace.",
+    "openAll": "Open in Logs"
+  }
+}

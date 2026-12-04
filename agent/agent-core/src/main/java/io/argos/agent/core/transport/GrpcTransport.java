@@ -322,6 +322,8 @@ final class GrpcTransport implements BatchTransport, SessionStream.Opener {
         return AgentServiceGrpc.getSendMetricsMethod();
       case STATS:
         return AgentServiceGrpc.getSendStatsMethod();
+      case LOGS:
+        return AgentServiceGrpc.getSendLogsMethod();
       default:
         return AgentServiceGrpc.getSendActiveSnapshotMethod();
     }

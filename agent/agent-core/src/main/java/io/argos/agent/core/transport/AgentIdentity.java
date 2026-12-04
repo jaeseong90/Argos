@@ -95,7 +95,9 @@ final class AgentIdentity implements SessionClient.HelloSource {
             .setSqlParamMode(sqlParamMode(config.captureSqlParameters()))
             .setAgentEpoch(agentEpoch)
             .setProcessStartMs(processStart)
-            .setPlaintext(plaintext);
+            .setPlaintext(plaintext)
+            // ADR-0010 C-280: this agent can send SendLogs (whether logs.enabled is on or not).
+            .setLogBatches(true);
     for (String pattern : config.remoteConfigAllow()) {
       hello.addRemoteConfigAllow(Utf8.cut(pattern, string));
     }

@@ -212,15 +212,15 @@ UI 라벨(ko)은 부록 B의 용어표를 따른다.
 | F-A13 | 동적 설정 푸시: 킬 스위치·모듈 on/off·샘플링·임계치·제외 규칙(**M**), UI 편집 폼(S). 원격 변경 가능 키는 에이전트 로컬 `remote-config.allow`로 한정(하드 캡), 민감 수집 키는 기본 불허 | M/S | SEC-23, F-S29와 동반 |
 | F-A14 | 커스텀 메서드 계측(설정 파일 패턴). 생성 클래스(`$$`, `$Proxy`, `$HibernateProxy$`, `$$Lambda`) 기본 제외, 금지 접두사(`java.`·`javax.`·`jdk.`·`sun.`·`argos.`) 고정, 패턴당 매칭 클래스 500 상한 | S | SEC-25 |
 | F-A15 | 자기 보호: Advice 예외 격리, **재진입 가드**(`ArgosThread`·CallDepth·자기 클래스 변환 제외·`ClassCircularityError` 처리), **변환 안전 규칙**(Advice 인라인만, 람다·`skipOn`·`readOnly=false` 금지), transform 오류 카운터 → 모듈 자동 비활성, `instrumentation.exclude-classes` 현장 우회, 기동 지연 통제(ignore 목록, premain 비동기), retransform 상한, 메모리 상한, **킬 스위치 2단**(`argos.enabled=false` 즉시 return / `argos.agent.disabled=true` 미설치) | M | |
-| F-A16 | Redis(Lettuce·Jedis), Kafka 계측 | C | 1.x |
-| F-A17 | 힙 히스토그램, GC 실행, 로드된 클래스 조회 | C | 1.x |
-| F-A18 | 동적 메서드 프로파일링(런타임 retransform) | C | 1.x |
+| F-A16 | Redis(Lettuce·Jedis)·Kafka·JMS·Micrometer 계측: Redis 명령과 Kafka 송신은 외부 호출 구간·통계(`redis://host:port`, `kafka://<첫 bootstrap>`, 연산 = 명령 이름·토픽, **키·값은 기본 수집 안 함**), Kafka 송신 헤더에 traceparent 전파, Spring Kafka `@KafkaListener`·JMS `MessageListener`·`@JmsListener` 호출 하나 = `kind=MESSAGE` 트랜잭션(배치 리스너는 배치 하나, 들어온 traceparent 채택), 앱의 Micrometer 미터를 `app_` 시리즈로(상한 200, 개인정보 태그 키 제외) | S | 1.0(ADR-0010 C-279 A) |
+| F-A17 | 진단 명령: 힙 히스토그램(상위 100 클래스, HotSpot `GC.class_histogram`, 전체 GC 선행, **관리자**·인스턴스당 10분 쿨다운·실행 전 경고), GC 실행(관리자·10분 쿨다운), 로드된 클래스 조회(운영자, 클래스 수 + 패키지 접두 필터 이름 ≤ 5,000). 결과 저장·암호화·보존은 F-A12와 같고 지원하지 않는 JVM은 사유와 함께 REJECTED | S | 1.0(ADR-0010 C-279 (5)), SEC-21·22·24 |
+| F-A18 | 동적 메서드 프로파일링: 커스텀 메서드 규칙(F-A14·SEC-25 금지 패턴·retransform 상한)에 TTL(1~30분, 기본 10)을 붙인 임시 규칙 묶음(메서드 ≤ 50)을 인스턴스 하나에 푸시, **관리자 전용**. TTL이 지나면 서버가 꺼져 있어도 에이전트가 스스로 되돌리고 서버도 기록. 결과는 그 기간 METHOD 구간과 메서드별 호출 수·총·평균·최대 시간 요약 | S | 1.0(ADR-0010 C-279 (6)) |
 | F-A19 | 느린 트랜잭션 자동 스택 캡처: 임계치 초과 진행 중 트랜잭션의 스레드 스택을 주기 캡처해 STACK step으로 첨부. 사이클당 상한 10 스레드, 일괄 `getThreadInfo`, 깊이 64, 가상 스레드 폴백, 캡처 비용 자가 진단 | S | Jennifer 자동 스택트레이스 |
 | F-A20 | 로그 상관: 로그 **이벤트 생성 시점**에 `argos.trace_id`·`argos.tx_id` 주입(Logback, Log4j2, Log4j 1.x/reload4j). 앱의 `MDC.clear()`에 영향받지 않음 | S | Datadog 로그 상관 |
 | F-A21 | 앱 버전 태그: `app.version` 설정, 없으면 메인 jar 매니페스트 `Implementation-Version`. 인스턴스 메타와 트랜잭션에 기록 | S | Datadog 배포 추적 |
 | F-A22 | **SQL·외부 호출 전수 통계**: 모든 트랜잭션의 SQL(sql_id, db_id)·외부 호출(host_id) 집계를 10초 창으로 전송(`SendStats`). 프로파일 샘플링과 무관 | M | D-12. SQL 통계 화면의 기반 |
 | F-A23 | 요청 제외 규칙: URL 경로 패턴·확장자·User-Agent·HTTP 메서드 기준으로 트랜잭션을 만들지 않음. 기본값(`/actuator/health*`, `/health`, `/favicon.ico`, 정적 확장자, `OPTIONS`), 동적 설정으로 변경. 제외 건수는 `argos_agent_ignored_total{reason}`로 보고 | M | D-19 |
-| F-A24 | 비HTTP 진입점 트랜잭션: Spring `@Scheduled`, Quartz `Job.execute`, Spring Batch `Step`(청크 반복은 요약), 설정 패턴 루트 메서드(`as-transaction`). `kind=BATCH`, 서비스 이름 `BATCH <Class#method>` 또는 `BATCH <Job.Step>`. 메시지 컨슈머(`@KafkaListener`, JMS)는 `kind=MESSAGE`로 1.x | S(메시지 C) | D-20 |
+| F-A24 | 비HTTP 진입점 트랜잭션: Spring `@Scheduled`, Quartz `Job.execute`, Spring Batch `Step`(청크 반복은 요약), 설정 패턴 루트 메서드(`as-transaction`). `kind=BATCH`, 서비스 이름 `BATCH <Class#method>` 또는 `BATCH <Job.Step>`. 메시지 컨슈머(`@KafkaListener`, JMS)는 `kind=MESSAGE`(F-A16, 1.0으로 당김, ADR-0010 C-279 A) | S | D-20 |
 | F-A25 | 환경 태그 `app.env`. 앱 식별은 (name, env) 쌍 | M | 02 A-8 |
 | F-A26 | 정상 종료 통지(`AgentBye`)와 기동·종료 자동 이벤트. 종료 훅에서 통지 후 1초 플러시(블로킹 금지) | S | F-S28 다운 판정, 자동 마커 |
 | F-A27 | 사전 점검 명령 `java -jar argos-agent.jar --check [--config …]`: 서버 연결·TLS·토큰·시계 차이·JDK 버전·감지된 WAS/Spring 호환성 표 대조를 표와 종료 코드로 출력. 앱에 붙이지 않음 | S | 변경 요청서 첨부용 |
@@ -250,7 +250,7 @@ UI 라벨(ko)은 부록 B의 용어표를 따른다.
 | F-S10 | 수집 상태 지표: 에이전트·서버 드롭(쿼터 구분), 제외 요청 수, 적재 지연, 시계 차이, 늦은 도착, 수집 중단 구간을 수집해 화면에 표시 | M | D-06, D-15, D-18, D-19 |
 | F-S11 | SSO(LDAP/AD), SAML | C | |
 | F-S12 | 리포트(일·주간, PDF) | C | 1.0으로 당김(ADR-0010 C-275). 앱 하나(+ env) 또는 모든 애플리케이션, 핵심 지표·추이·상위 5·알림·배포, 스냅숏 저장(365일), 예약 발송(이메일·Slack·웹훅). PDF는 리포트 화면의 A4 인쇄 스타일 + 브라우저 인쇄(서버 PDF 없음) |
-| F-S13 | 로그 수집·조회 | C | 1.x. MDC 주입(F-A20)은 1.0 |
+| F-S13 | 로그 수집·조회: Logback·Log4j 2·Log4j 1.2/reload4j 로그 줄과 `System.out`·`System.err` 줄(기본 꺼짐, 켜면 에이전트·서버 이중 마스킹, 줄마다 tx_id·trace_id), 로그 화면(검색·레벨 막대·행 상세·트랜잭션 연결), 트랜잭션·트레이스 화면의 로그 탭, 알림 지표 `log_errors` | C | 1.0으로 당김(ADR-0010 C-280). 보존 7일(1~90). 파일 수집기·HTTP 수집은 1.x. MDC 주입(F-A20)은 1.0 |
 | F-S14 | OTLP 수신(비Java 서비스) | C(2.0) | |
 | F-S15 | (삭제) 라이선스 키 검증. 오픈소스 전환으로 불필요. 번호는 재사용하지 않음 | - | |
 | F-S16 | Apdex: 서비스별 만족 임계치 T, 행에 그 시점 T를 기록해 롤업(D-17) | S | |
@@ -302,7 +302,7 @@ UI 라벨(ko)은 부록 B의 용어표를 따른다.
 
 ### 6.2 1.x 범위
 
-애플리케이션 맵 고도화, 메시지 컨슈머(Kafka·JMS) 트랜잭션, Redis·Kafka·MongoDB·gRPC 계측, 동적 메서드 프로파일링, 지속 프로파일러(JFR·async-profiler), 힙 덤프, 로그 수집·조회, 커스텀 메트릭(Micrometer 바인딩), Grafana 데이터소스·remote_write, Reactor Context·코루틴 연동, mTLS, SSO, 다크 모드, 디스크 스풀, 쿠버네티스(Helm, Pod 메타), 상용 WAS(JEUS 우선) 호환, Windows 시스템 메트릭, 수집기 다중 노드. (사용자 정의 대시보드·에러 이슈 상태와 회귀 탐지·두 스레드 덤프 비교는 1.0으로 당김, ADR-0010 C-266. 리포트(F-S12)도 1.0으로 당김, C-275. 알림 라벨 라우팅·억제도 1.0으로 당김, C-274. 앱 단위 권한(사용자별 애플리케이션 범위)도 1.0으로 당김, C-276)
+애플리케이션 맵 고도화, MongoDB·gRPC 계측, 동적 메서드 프로파일링, 지속 프로파일러(JFR·async-profiler), 힙 덤프, Grafana 데이터소스·remote_write, Reactor Context·코루틴 연동, mTLS, SSO, 다크 모드, 디스크 스풀, 쿠버네티스(Helm, Pod 메타), 상용 WAS(JEUS 우선) 호환, Windows 시스템 메트릭, 수집기 다중 노드. (사용자 정의 대시보드·에러 이슈 상태와 회귀 탐지·두 스레드 덤프 비교는 1.0으로 당김, ADR-0010 C-266. 리포트(F-S12)도 1.0으로 당김, C-275. 알림 라벨 라우팅·억제도 1.0으로 당김, C-274. 앱 단위 권한(사용자별 애플리케이션 범위)도 1.0으로 당김, C-276. 메시지 컨슈머(Kafka·JMS) 트랜잭션·Redis·Kafka 계측·커스텀 메트릭(Micrometer)도 1.0으로 당김, C-279 A. 로그 수집·조회(표준 출력 포함)도 1.0으로 당김, C-280. 로그 파일 수집기·HTTP 수집은 1.x)
 
 ### 6.3 2.0 범위
 

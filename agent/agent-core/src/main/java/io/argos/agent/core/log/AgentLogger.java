@@ -40,9 +40,29 @@ public final class AgentLogger {
 
   private static final LogPipeline PIPELINE = new LogPipeline();
 
+  /**
+   * The application's {@code System.out} and {@code System.err} when the agent starts (this class
+   * initialises in premain): references for the identity check of standard output capture (ADR-0010
+   * C-280 (11), {@code ConsoleCapture}), never written to. Kept here, in the package that may touch
+   * the console (AGT-02), so the default configuration loads no class for them.
+   */
+  private static final Object ORIGINAL_OUT = System.out;
+
+  private static final Object ORIGINAL_ERR = System.err;
+
   private static volatile File resolvedDirectory;
 
   private AgentLogger() {}
+
+  /** The {@code System.out} of the agent start (identity only; see {@link #ORIGINAL_OUT}). */
+  public static Object originalOut() {
+    return ORIGINAL_OUT;
+  }
+
+  /** The {@code System.err} of the agent start (identity only). */
+  public static Object originalErr() {
+    return ORIGINAL_ERR;
+  }
 
   /** P3 (10 §4.3): starts the {@code argos-logger} thread; records queue until a destination. */
   public static void start() {

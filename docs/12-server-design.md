@@ -252,6 +252,22 @@ WebSocket(`/ws`, `WebSocketHandler`):
 | 서버 종료 | `SessionClose{SERVER_SHUTDOWN}` 브로드캐스트 → gRPC `shutdown` 10초 drain → WAL 플러시 → 라이터 마지막 플러시 시도(5초) → 종료. 미적재분은 WAL에 남아 재기동 시 복구 | 재기동 후 공백 없음(수집 중단 구간은 에이전트 큐 초과분만) |
 | 디코드 예외 | 레코드 단위 skip + `argos_ingest_errors_total{stage}`. 배치 전체를 버리지 않는다 | 수집 상태 패널 |
 
+### 3.10 로그 구성 요소 (F-S13, ADR-0010 C-280 (6)·(10))
+
+로그 파이프라인은 트랜잭션 파이프라인(WAL → `IngestPipeline` → 테이블별 라이터)과 **분리된 서비스 경계**다. 로그 폭주나 느린 `logs` insert가 트랜잭션 적재를 늦추지 않고, 반대도 그렇다.
+
+| 항목 | 설계 |
+|---|---|
+| 경계 | 내부 인터페이스 `io.argos.server.logs.api.LogIntake.accept(LogOrigin, List<LogLine>)`. `LogOrigin`은 앱·env·인스턴스·IP 모드(서버 마스킹용), `LogLine`은 **이미 디코딩된** 레코드(ts·레벨·로거·스레드·메시지·tx/trace/span·예외·스택·잘림·MDC). 수신 경로는 이 인터페이스만 안다 |
+| gRPC 수신 | `AgentServiceImpl.sendLogs`: 세션·토큰·상한(`LimitsChecker`: 줄 수 1,000, 문자열 상한, MDC 16쌍)·레벨 enum 검사 → `LogLines`로 디코딩 → `LogIntake`. 배치 단위 중복 제거는 로그 전용 창(`(instance, agent_epoch, seq)`, Caffeine 15분)으로, WAL을 거치지 않는다. Ack는 받은·거부한 줄 수 |
+| 1.x 수집기 자리 | 파일 수집기·HTTP 수집(1.x)은 같은 `LogIntake`에 `LogOrigin`을 만들어 넘기면 된다. gRPC 경로·`AgentServiceImpl`을 고치지 않는다. 1.0에는 만들지 않는다 |
+| 구성 요소 `LogIngestService` | `accept`(호출 스레드, ClickHouse를 기다리지 않음): 쿼터(`LogQuotas`: 인스턴스 `argos.logs.instance-rows-per-second` 1,000, 앱 `argos.logs.app-rows-per-second` 5,000, 토큰 버킷 용량 = 2배) → 메모리 큐(`argos.logs.queue-rows` 200,000줄·`queue-max-bytes` 64 MiB). 넘친 줄은 드롭 + `argos_logs_dropped_total{reason}` |
+| 라이터 | 전용 스레드 `argos-log-writer`: `flush-rows` 20,000 또는 `flush-interval` 1초마다 D-15 시각 검사(거부 `reason="timestamp"`) → 2차 마스킹(`LogMasking`, 에이전트와 같은 내장 규칙, 세션 IP 모드) → `RowBinaryWithNamesAndTypes` 블록 1개를 `argos_writer`로 `logs`에 insert(`insert_deduplication_token` = 프로세스 토큰 + 블록 순번). 실패는 같은 토큰으로 백오프(1초부터 2배, 최대 30초) 재시도(최대 10회, 그 뒤 `reason="write_failed"`) |
+| 보존 | `argos.retention.logs`(7일, 1~90, `ARGOS_RETENTION_LOGS_DAYS`). 하루 파티션 TTL(13 §3.6·§8), 보존 API·`argos-admin retention`이 다른 테이블과 같이 다룬다. 비상 보존(9.2)은 `logs`를 `profile_step`과 같은 첫 묶음으로 줄인다 |
+| 비상 정지 | 디스크 0.95 삽입 정지(9.2) 때 라이터도 멈추고 큐가 차면 `queue_full`로 드롭한다 |
+| 잃는 경우 | 메모리 큐라 서버 프로세스가 죽으면 큐의 줄(최대 1초 + 재시도분)은 사라진다. 로그는 정합 대상(D-03·D-13 xlog 정합)이 아니며 드롭은 모두 카운터로 남는다 |
+| 조회 | 14 §4.20. 앱 범위(C-276 `AppAccessPolicy`)·뷰어 이상 |
+
 ## 4. 세션 레지스트리·인스턴스 상태
 
 ### 4.1 레지스트리
@@ -332,10 +348,11 @@ rule:
 | `RegistryProvider` | 인스턴스 상태, 액티브 수, 에이전트 버전 | `SessionRegistry` | 실시간 |
 | `ClickHouseProvider` | window > 15분인 모든 지표 | `*_1m` 롤업 쿼리(`argos_reader`) | 적재 지연 포함 |
 | `SelfProvider` | 서버 자기 지표(적재 지연, 디스크, parts, 채널 실패, 인증서·토큰 만료) | Micrometer 레지스트리 | 실시간 |
+| `LogErrorsProvider` | `log_errors`(분당 ERROR 로그 줄, C-280) | ClickHouse `logs`(`argos_reader`, 창 평균) | 적재 지연 포함 |
 
 ### 5.3 지표 목록 (F-S31)
 
-`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S).
+`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280).
 
 ### 5.4 평가 루프와 상태 머신
 
@@ -406,8 +423,8 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 ### 6.1 명령 라우팅 (`CommandRouter`)
 
-1. `issue()`: 권한 검사(운영자: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS, 관리자: CONFIG_RELOAD·ENV_DUMP) → 인스턴스 세션 존재 → 인스턴스당 동시 1건(실행 중이면 409) → 분당 10건 → `commands` 행(UUID, 요청자, type, args, issued_at, ttl 60s, status QUEUED) → 감사 → 세션 스트림으로 `Command` 전송 → status SENT.
-2. 에이전트 `CommandResult` 청크 수신 → 조립(≤ 1 MiB) → `EnvelopeCipher.encrypt(payload, aad = command_id)` → `command_results` 저장 → status DONE/FAILED/EXPIRED/COOLDOWN → 감사 → 실시간 `event` 토픽.
+1. `issue()`: 권한 검사(운영자: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS·LOADED_CLASSES, 관리자: CONFIG_RELOAD·ENV_DUMP·HEAP_HISTOGRAM·GC_RUN, C-279 (5)) → 인자 검사(LOADED_CLASSES는 선택 `prefix` `[A-Za-z0-9_$.]{0,256}`) → **서버 쿨다운**: HEAP_HISTOGRAM·GC_RUN은 그 인스턴스에서 에이전트가 시작한(보냄·완료·`agent_failed`) 같은 종류 명령의 `sent_at`에서 10분 안이면 429 `rate_limited`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown`. 거부·쿨다운·미전달 명령은 세지 않는다(`GET /instances/{id}/commands/cooldowns`가 다시 가능한 시각을 준다) → 인스턴스 세션 존재 → 인스턴스당 동시 1건(실행 중이면 409) → 분당 10건 → `commands` 행(UUID, 요청자, type, args, issued_at, ttl 60s, status QUEUED) → 감사 → 세션 스트림으로 `Command` 전송 → status SENT.
+2. 에이전트 `CommandResult` 청크 수신 → 조립(≤ 1 MiB) → `EnvelopeCipher.encrypt(payload, aad = command_id)` → `command_results` 저장 → status DONE/FAILED/EXPIRED/COOLDOWN → 감사 → 실시간 `event` 토픽. `REJECTED`의 사유가 `unsupported`로 시작하면(이 JVM이 실행할 수 없음: HotSpot DiagnosticCommand 없음·명시적 GC 비활성·Instrumentation 없음) `error_code = unsupported`(PG V020), 그 밖의 거부는 `rejected`.
 3. TTL 만료(서버 타이머 60초 + 10초 여유)면 EXPIRED. 세션이 끊기면 QUEUED/SENT 명령은 EXPIRED.
 4. 결과 조회(`GET /commands/{id}`)는 요청자 본인 또는 관리자(SEC-50). 열람은 감사(`COMMAND_RESULT_VIEWED`). 보존 30일(`argos.retention.command-results`) 후 삭제.
 
@@ -418,6 +435,16 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 - `revert()`: 해당 change의 이전 값 세트를 새 change(`revert_of`)로 `apply()`.
 - `effective()`: 인스턴스의 Hello/Update `config_hash`와 마지막 ApplyResult의 키별 출처(file/env/push)를 합쳐 반환. 앱 내 해시 불일치는 WARN(drift).
 - 킬 스위치(`KillSwitchService`): `argos.enabled=false` 푸시의 특수 경로. 관리자 전용, 확인 사유, 인스턴스별 결과, 감사 `KILL_SWITCH`. 되돌리기 = `argos.enabled=true`.
+- `instrumentation.profiling.*`는 설정 변경으로 제안할 수 없다(400 `use_profiling_session`): 프로파일링 세션은 서버 보관 값이 아니다(6.3).
+
+### 6.3 프로파일링 세션 (`ProfilingService`, F-A18, ADR-0010 C-279 (6))
+
+- `start()`(관리자, 바이트코드 변경): 메서드 1~50개(`<클래스 glob>#<메서드 glob>`, 접미사 없음, 중복 제거, 금지 접두 JDK·javax·jakarta·jdk·sun·com.sun·io.argos·net.bytebuddy는 400 `forbidden_pattern`, SEC-25 서버 몫), TTL 1~30분(기본 10) → 인스턴스 존재(404) → 라이브 세션(409 `instance_offline`) → 그 세션의 `remote_config_allow`가 `instrumentation.profiling.methods`·`.ttl-seconds`를 모두 허용(아니면 409 `invalid_state` `profiling_not_allowed`) → `profiling_sessions` 행 `starting`(인스턴스당 살아 있는 세션 1개, 부분 유일 인덱스, 위반 409 `profiling_running`) → `ConfigPush{change_id = 세션 id, values = {methods: YAML 흐름 목록, ttl-seconds}}` → 감사 `CUSTOM_METHOD_CHANGED`(target `profiling_session`, `after.profiling=start`, 메서드·TTL. 16 §11.1 닫힌 목록이라 새 이벤트를 만들지 않음).
+- 결과: `ConfigApplyResultFilter`가 결과를 설정 변경 서비스보다 먼저 받는다(메모리 대기 목록, 재기동 뒤에는 세션 id·중지 change id로 PG 조회). `applied_keys`에 methods가 있으면 `active`(`started_at` = 수신 시각, `ends_at` = + TTL, `retransformed_classes`), 없으면 `failed`(`end_reason=rejected`, `reject_code` = 첫 거부 코드 소문자). 30초 안에 답이 없으면 `failed`(`no_result`).
+- `stop()`(관리자): `active`만 → `stopping` + 새 change id로 `methods = []` 푸시 → 적용이면 `stopped`, 거부·무응답(30초)이면 `active`로 되돌림(TTL이 끝냄). 감사 `CUSTOM_METHOD_CHANGED`(`stop`).
+- 종료: 에이전트가 TTL에 스스로 되돌리고(서버 없이도) `AgentEvent PROFILING_ENDED`를 보내면 `agent_reverted_at`을 기록한다(`AgentEventSink`). 서버 시계로도 5초 틱(`argos-profiling`)이 `ends_at`이 지난 `active`·`stopping`을 `expired`(`ended_at = ends_at`, `end_reason=ttl`)로 바꾸고 감사 `CUSTOM_METHOD_CHANGED`(`end`, Actor system). 에이전트가 재시작되면 세션은 사라지지만 서버 행은 TTL까지 `active`로 남는다(1.0 수용).
+- 요약 `summary()`: 창 = `started_at` ~ `ended_at`(또는 지금, `ends_at` 상한). `profile_step`에서 그 인스턴스·`type='METHOD'`·창 안에 시작한 트랜잭션의 단계를 `name_id`별로 호출 수(`repeat_count` 합)·총(`elapsed_ms` 합)·평균·최대(접힌 단계는 평균으로)·트랜잭션 수·가장 느린 단계의 `tx_id`와 `ts`, 총 시간 순 ≤ 200(`sql/profiling/summary.sql`). 이름은 METHOD 사전. 프로파일이 수집된 트랜잭션만이므로 표본이다.
+- 보존: 끝난 세션은 `argos.retention.command-results`(30일) 뒤 시간당 정리.
 
 ## 7. 인증·세션·권한·토큰
 
@@ -509,6 +536,8 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_received_total{type}`, `argos_collector_rejected_total{reason}`(사유는 소문자 토큰이고 트레일러 `argos-reject-reason`과 같다. 토큰 판정 `token_unknown`·`token_expired`·`token_revoked`·`token_store_unavailable`, 세션 `server_sessions`·`session_limit`·`session_rate`, WAL 지연 `wal_slow` 등. 토큰 인증 실패는 이 카운터의 `token_*` 사유로 센다(별도 인증 실패 카운터는 없다, C-159 (3)·(6))), `argos_collector_dropped_total{reason=quota|wal_full|dead_letter}`(`dead_letter`: ClickHouse가 결정적으로 거부한 블록을 3회 뒤 dead-letter 영역으로 옮긴 행 수, 서버 드롭 알림이 같은 카운터를 읽는다, C-158 (3)·C-238 (6)), `argos_collector_unknown_enum_total{field}`, `argos_collector_session_messages_total{type}`(세션 스트림 메시지 종류별 수, 에이전트가 스트림을 읽지 않아 답하지 않은 heartbeat는 `type="heartbeat_ack_skipped"`, C-159 (3)), `argos_sessions_active`, `argos_instances{state}`, `argos_wal_bytes`, `argos_wal_segments`, `argos_wal_queued_bytes`(게이지, 라이터 큐에서 적재를 기다리는 데이터 바이트, C-157 (6)), `argos_wal_fsync_seconds`(히스토그램), `argos_ingest_lag_seconds`(히스토그램. 외부 계약은 버킷 시리즈 `_bucket{le}`·`_sum`·`_count`이고 quantile 시리즈는 노출되지 않는다(percentile histogram과 함께 쓰는 라이브러리 동작). p99는 `histogram_quantile(0.99, sum by (le) (rate(argos_ingest_lag_seconds_bucket[5m])))`처럼 계산하며 노드 간 합산이 된다. 서버 내부 p99(수집 상태·자기 알림)는 Timer를 직접 읽는다, C-255 (3)), `argos_ingest_errors_total{stage}`(`stage=active_gauge`: 액티브 게이지 표본 기록 실패, C-178 (1) 포함), `argos_ts_clamped_total{kind=session_offset|record_clamp}`(3.5 (3), C-129 (7)), `argos_ts_rejected_total`, `argos_late_arrivals_total`, `argos_dictionary_unresolved`, `argos_dictionary_overflow_total`, `argos_writer_rows_total{table}`, `argos_writer_inserts_total{table,result}`, `argos_writer_queue_rows{table}`, `argos_realtime_subscribers{topic}`, `argos_realtime_dropped_total{reason=late|bus_full|sink|backpressure|counter_late|metric}`(늦은 점·버스 가득·싱크 실패·느린 구독자 드롭·카운터 창 밖 늦은 점, WO-22; `metric`은 counter push의 JVM 표본 드롭(큐 가득·배치 상한·창 밖), C-220 (9)), `argos_instance_state_events_dropped_total`(상태 이벤트 큐 상한 초과), `argos_instance_state_write_failures_total`(상태·이벤트 PG 기록 실패), `argos_collector_sessions_closed_total{reason=idle_timeout|instance_merged}`(세션 idle 90초 종료·재기동 이름 병합, C-19·C-158 (2)), `argos_alert_evaluations_total`, `argos_alert_states{severity,state}`, `argos_notifications_total{channel,result}`, `argos_notification_failures_total{channel}`, `argos_commands_finished_total{type,status}`(완료·실패·만료), `argos_commands_refused_total{type,reason}`(거부 사유), `argos_config_pushes_total{kind}`(변경 종류 config·kill_switch별 푸시 수, 변경 결과는 `config_changes`와 감사 `CONFIG_CHANGE_APPLIED`)(WO-26 구현 이름, C-238 (9)), `argos_ratelimit_rejections_total{scope}`, `argos_server_tls_cert_expiry_seconds`, `argos_agent_token_expiry_seconds{token_prefix}`, `argos_ch_parts_active{table}`, `argos_ch_delayed_inserts_total`, `argos_ch_disk_free_bytes`, `argos_ch_query_p99_seconds`, `argos_ch_memory_tracking_bytes`(ClickHouse `MemoryTracking`, 9.2, C-239 (1)), `argos_server_disk_usage_ratio{mount}`, `argos_reconcile_mismatch_minutes{app}`, `argos_privacy_jobs{state}`, `argos_clock_offset_ms{instance}`(게이지, 상위 50만). 서버 자기 메트릭은 `metric` 테이블에도 5초 격자로 기록해(`app_id = 0` 서버 가상 앱) UI 전체 현황이 쓴다.
 
+로그 구성 요소(3.10, ADR-0010 C-280): `argos_logs_received_total`, `argos_logs_written_total`, `argos_logs_dropped_total{reason=quota|queue_full|timestamp|write_failed}`, `argos_logs_insert_errors_total`, `argos_logs_queue_rows`, `argos_logs_queue_bytes`.
+
 ### 9.5 인증서·진단 번들
 
 - `CertReloader`(16 §3.1, C-238 (9)): `argos.collector.tls.reload.watch=true`(기본)면 cert·key·키 비밀번호 파일 디렉터리의 `WatchService`(`argos-tls-watch`)가 마지막 변경 5초 뒤(디바운스) 파일을 확인해 내용이 바뀌었으면 `SslContext`를 교체한다(새 연결부터, 디렉터리 교체형 갱신 포함). `false`면 수동 리로드만: `POST /api/v1/admin/tls/reload`, 또는 `argos-admin tls reload`가 남기는 요청 파일(`<data>/tls/reload.request`, 5초마다 확인). 실패하면 이전 컨텍스트를 유지하고 ERROR 1줄. 리로드 시도마다 감사 `TLS_RELOADED`. 만료 게이지 `argos_server_tls_cert_expiry_seconds{listener}`(만료 뒤 음수)와 알림용 `argos_server_tls_cert_expiry_days`.
@@ -554,6 +583,10 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos.instance.archive-after` / `purge-after` | 7d / 30d | |
 | `argos.retention.xlog` / `profile` / `stat` / `metric` / `rollup-1m` / `rollup-1h` / `command-results` / `audit` / `alert-events` | 30d / 7d / 14d / 14d / 90d / 365d / 30d / 365d / 365d | 기동 시 TTL 적용(13 문서 절차) |
 | `argos.retention.reports` | 365d | PG `reports`(+ `report_deliveries`) 보존, 야간 정리 5.7(C-275) |
+| `argos.retention.logs` | 7d | ClickHouse `logs` 보존(1~90일, C-280). `ARGOS_RETENTION_LOGS_DAYS` |
+| `argos.logs.instance-rows-per-second` / `app-rows-per-second` | 1000 / 5000 | 로그 줄 쿼터(3.10) |
+| `argos.logs.queue-rows` / `queue-max-bytes` | 200000 / 64MB | 로그 메모리 큐 상한 |
+| `argos.logs.flush-interval` / `flush-rows` | 1s / 20000 | 로그 라이터 블록 |
 | `argos.privacy.default-ip-mode` | masked | 설치 마법사 기본 선택(미결 18) |
 | `argos.ops.reconcile.cron` | `0 0 3 * * *` | |
 | `argos.ops.dictionary-cleanup.cron` / `enabled` | `0 30 3 * * *` / true | 9.6 사전 정리 야간 잡(C-244 (4)) |
@@ -583,8 +616,10 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos-session-monitor` | 1 | 상태 전이 10초 |
 | `argos-alert-eval` / `argos-notify` | 1 / 4 | 평가 / 채널 전송 |
 | `argos-command` | 1 | TTL·결과 조립 |
+| `argos-profiling` | 1 | 프로파일링 세션 응답·5초 틱·보존(C-279 (6)) |
 | `argos-ops` | 1 | 정합·상태·보존·GC |
 | `argos-privacy-job` | 1 | 삭제 뮤테이션 |
+| `argos-log-writer` | 1 | 로그 블록 insert(3.10, C-280) |
 | `argos-reports` / `argos-report-send` / `argos-report-cleanup` | 1 / 2 / 1 | 리포트 예약 틱(매분) / 리포트 발송·재시도(대기 ≤ 1,000) / 야간 정리(5.7) |
 | web(Tomcat) | 가상 스레드(`spring.threads.virtual.enabled=true`) | REST·WS |
 

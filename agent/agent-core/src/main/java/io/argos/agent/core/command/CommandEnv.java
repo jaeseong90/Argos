@@ -8,6 +8,7 @@ import io.argos.agent.core.export.AgentInfo;
 import io.argos.agent.core.guard.SelfDiagnosticsCollector;
 import io.argos.agent.core.trace.TraceRuntime;
 import java.io.File;
+import java.lang.instrument.Instrumentation;
 import java.util.Collections;
 import java.util.Map;
 import java.util.function.LongSupplier;
@@ -18,9 +19,10 @@ import java.util.function.Supplier;
  * the recording runtime (active transactions), the self-diagnostics collector, the agent log
  * directory (temporary thread-dump files) and suppliers of the current configuration snapshot,
  * effective configuration, remote allow list, configuration hash, clock offset and extra values
- * (queue lengths, transport state). Every supplier is read on {@code argos-command} at the time of
- * the command, so a remote configuration change is visible to the next command. Any part may be
- * missing (unit tests); handlers then leave the matching items out.
+ * (queue lengths, transport state), and the JVM's {@link Instrumentation} ({@code LOADED_CLASSES},
+ * ADR-0010 C-279 (5): names of loaded classes only). Every supplier is read on {@code
+ * argos-command} at the time of the command, so a remote configuration change is visible to the
+ * next command. Any part may be missing (unit tests); handlers then leave the matching items out.
  */
 public final class CommandEnv {
   private final AgentInfo info;
@@ -33,6 +35,7 @@ public final class CommandEnv {
   private final Supplier<String> configHash;
   private final LongSupplier clockOffsetMillis;
   private final Supplier<Map<String, Object>> extras;
+  private final Instrumentation instrumentation;
 
   private CommandEnv(Builder b) {
     this.info = b.info;
@@ -45,6 +48,7 @@ public final class CommandEnv {
     this.configHash = b.configHash;
     this.clockOffsetMillis = b.clockOffsetMillis;
     this.extras = b.extras;
+    this.instrumentation = b.instrumentation;
   }
 
   public static Builder builder() {
@@ -108,6 +112,11 @@ public final class CommandEnv {
     }
   }
 
+  /** The JVM instrumentation, or null (unit tests, an agent started without one). */
+  public Instrumentation instrumentation() {
+    return instrumentation;
+  }
+
   /** Extra values (names to numbers, strings or booleans); empty when none. Never throws. */
   public Map<String, Object> extras() {
     Map<String, Object> values = get(extras);
@@ -137,6 +146,7 @@ public final class CommandEnv {
     private Supplier<String> configHash;
     private LongSupplier clockOffsetMillis;
     private Supplier<Map<String, Object>> extras;
+    private Instrumentation instrumentation;
 
     Builder() {}
 
@@ -187,6 +197,11 @@ public final class CommandEnv {
 
     public Builder extras(Supplier<Map<String, Object>> value) {
       this.extras = value;
+      return this;
+    }
+
+    public Builder instrumentation(Instrumentation value) {
+      this.instrumentation = value;
       return this;
     }
 

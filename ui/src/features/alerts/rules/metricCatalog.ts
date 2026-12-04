@@ -83,6 +83,7 @@ export const ALERT_METRICS = [
   'agent_token_expiry_days',
   'instance_state',
   'error_group_new',
+  'log_errors',
 ] as const;
 
 export type AlertMetricName = (typeof ALERT_METRICS)[number];
@@ -119,6 +120,8 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   agent_token_expiry_days: m('days', SERVER),
   instance_state: m('state', APP_INSTANCE),
   error_group_new: m('count', APP_ONLY, { available: false }),
+  // ADR-0010 C-280 (8): ERROR log lines per minute (the logs table; no 7-day preview).
+  log_errors: m('per_minute', APP_INSTANCE),
 };
 
 // Compile-time checks against the contract (ADR-0010 C-227 (4)): the metric enum of

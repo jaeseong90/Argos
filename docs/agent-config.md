@@ -193,6 +193,13 @@ remote-config:
     - active.snapshot-interval-seconds
     - metrics.interval-seconds
     - transaction.max-duration-ms
+    - logs.enabled
+    - logs.level
+    - logs.exclude-loggers
+    - logs.max-per-second
+    - logs.mask-keys
+    - logs.capture-stdout
+    - metrics.micrometer.enabled
 ```
 
 None of the `N` keys is in it: `capture.error-message-max-length` and `capture.stack-depth` only
@@ -221,6 +228,13 @@ remote-config:
     - active.snapshot-interval-seconds
     - metrics.interval-seconds
     - transaction.max-duration-ms
+    - logs.enabled
+    - logs.level
+    - logs.exclude-loggers
+    - logs.max-per-second
+    - logs.mask-keys
+    - logs.capture-stdout
+    - metrics.micrometer.enabled
     - instrumentation.exclude-classes
 ```
 
@@ -249,9 +263,11 @@ keep.
   every `capture.*` key and `async.step`, every `commands.*` key, `instrumentation.disabled`,
   `instrumentation.ignore-paths`, `instrumentation.ignore-extensions`,
   `instrumentation.ignore-user-agents`, `instrumentation.ignore-methods`,
-  `instrumentation.custom-methods` and its `max-classes-per-pattern`,
-  `instrumentation.app-packages` (for errors that end afterwards; `[]` returns to the derived
-  packages), `metrics.interval-seconds`,
+  `instrumentation.custom-methods` and its `max-classes-per-pattern`, the two
+  `instrumentation.profiling.*` keys of a profiling session (see
+  [Profiling sessions](#profiling-sessions)), `instrumentation.app-packages` (for errors that end afterwards; `[]` returns to the derived
+  packages), `metrics.interval-seconds`, `metrics.micrometer.enabled`, the `logs.*` keys
+  (see [Log collection](#log-collection)),
   `active.snapshot-interval-seconds`, `transaction.max-duration-ms` and the
   `transaction.slow-stack.*` keys. `instrumentation.disabled` can turn off any module and turn
   back on a module the agent installed at start; a module that was already off at start was never
@@ -311,6 +327,29 @@ What an item records:
   item passes the limit, the classes it already instrumented stop recording at once, unless
   another active item still matches them.
 
+### Profiling sessions
+
+An administrator can profile methods of one running instance for a while without changing its
+configuration: the collector pushes `instrumentation.profiling.methods` (at most 50 items of the
+form `<class glob>#<method glob>`, no suffix) and `instrumentation.profiling.ttl-seconds` (60 to
+1,800 seconds, default 600). Both keys are `N` keys: the agent accepts them only when its local
+`remote-config.allow` names them, for example `instrumentation.profiling.*`.
+
+- The items follow the custom method rules above: a forbidden prefix rejects the push
+  (`forbidden_pattern`), and so does an item with any suffix; starting a session retransforms the
+  matching classes within the same limits (50 classes, one change per minute,
+  `retransform_limit`). The two keys are applied or rejected together.
+- A session is not configuration: it does not change the configuration hash, the effective
+  configuration or the remote values a collector holds, and a reconnect or a `CONFIG_RELOAD` does
+  not end it. A new session replaces the running one.
+- When the time to live ends, the agent removes the session's advice by itself, also while the
+  collector is unreachable, and sends a `PROFILING_ENDED` event when connected. An early stop
+  (an empty list) does the same. Removing advice is never refused by the one-change-per-minute
+  limit.
+- The session's methods record `METHOD` steps in transactions, like custom methods.
+  Self-diagnostics shows `profiling_active`, `profiling_items`, `profiling_remaining_seconds` and
+  `profiling_sessions_ended`. A restart of the application ends a session.
+
 ## Kill switch
 
 The kill switch has two stages:
@@ -326,7 +365,7 @@ The kill switch has two stages:
 
 ## Commands
 
-A collector can ask a connected agent to run one of five commands, which an operator or
+A collector can ask a connected agent to run one of eight commands, which an operator or
 administrator starts from the server. The list is closed: the agent rejects any other command
 type, and no command runs code that the collector sends.
 
@@ -337,6 +376,9 @@ type, and no command runs code that the collector sends.
 | Self-diagnostics | JSON: version, effective configuration with sources (the token shown as `argos_****`), `remote-config.allow`, module states, counters, queues | 1 s | 256 KiB |
 | Environment dump | Text: environment variables, system properties and JVM arguments, masked | 60 s | 256 KiB |
 | Configuration reload | JSON: applied keys, rejected keys, configuration hash, keys that need a restart | 60 s | - |
+| Heap histogram | JSON: the 100 classes with the most heap bytes (instances, bytes, module), totals. The JVM runs a full GC first (HotSpot `GC.class_histogram`). | 600 s | 1 MiB |
+| GC run | JSON: heap used before and after one explicit GC, freed bytes, duration, collections | 600 s | - |
+| Loaded classes | JSON: the number of loaded classes and the names under an optional package prefix, sorted, at most 5,000 | 5 s | 1 MiB |
 
 - The agent runs one command at a time and queues at most 8; a further command is rejected
   `busy`. A command that waits longer than its time to live (60 seconds unless the collector says
@@ -356,6 +398,11 @@ type, and no command runs code that the collector sends.
   and a push that would remove one is rejected `reduce_masking`. A long path that mixes `/` with
   `-` or `_` (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`) is not a base64 run and stays
   readable.
+- A JVM that cannot run a command answers `REJECTED` with an `unsupported: ...` reason and the
+  command's cooldown does not start: the heap histogram needs the HotSpot `DiagnosticCommand`
+  MBean, the GC run is refused when the JVM ignores explicit GCs (`-XX:+DisableExplicitGC`), and
+  the loaded class list needs the agent's instrumentation. The heap histogram is the only command
+  that creates the JVM's platform MBean server (at the time of the request, never at start).
 - The thread dump on JDK 21 and later writes the JVM's own dump to a file in the agent log
   directory (owner-only where the file system allows) and deletes it as soon as it is read.
 - The configuration reload reads the same sources as at start. Changed keys that can change while
@@ -477,6 +524,45 @@ apart from the HTTP statistics, Apdex and throughput. When the thread has no tra
   transaction (see [Context propagation](#context-propagation)).
 - Turn off with `instrumentation.disabled: [scheduler]`.
 
+## Redis, Kafka, JMS and Micrometer
+
+Four more modules record the data stores and messaging of an application (F-A16):
+
+| Module | Library | What it records |
+|---|---|---|
+| `redis-lettuce` | Lettuce 6.1 to 7.5 (Spring Data Redis default) | every command of the synchronous and asynchronous API as an external call of `redis://host:port` |
+| `redis-jedis` | Jedis 3.8 to 7.4 | every command as an external call of `redis://host:port` |
+| `kafka` | kafka-clients 3.1 to 4.2, Spring Kafka 2.8 to 4.1 | `KafkaProducer` sends as external calls of `kafka://<first bootstrap server>`; every Spring Kafka listener invocation as a transaction of kind `MESSAGE` |
+| `jms` | javax JMS 2.0, jakarta JMS 3.x, Spring JMS 5.3 to 7.0 | every `MessageListener.onMessage` and `@JmsListener` invocation as a transaction of kind `MESSAGE` |
+| `micrometer` | Micrometer 1.9 to 1.17 | the application's meters as `app_` metric series |
+
+- Redis: the operation of a call is the command name (`GET`, `SET`). Keys and values are not
+  collected; with `redis.capture-key: true` the first key name follows the command name (values
+  are never read). The calls appear on the external calls screen, the application map and in
+  external-host alerts like HTTP hosts. Lettuce's reactive API is not recorded.
+- Kafka sends: the operation is the topic. The record gets `traceparent` and `tracestate` headers
+  by the HTTP client rules (`propagation.exclude-hosts` against the bootstrap host, an
+  application's own `traceparent` kept). The step times the hand-over to the producer, not the
+  broker's acknowledgement.
+- Message consumption: one listener invocation is one transaction (a batch listener: one per
+  batch), service name `kafka:<topic>` or `jms:<destination>`. The incoming `traceparent` (record
+  header, JMS string property) is adopted, so the producing request and the consumer are one
+  trace. A plain `KafkaConsumer.poll()` loop has no invocation boundary and creates no
+  transaction. Like `BATCH`, kind `MESSAGE` is kept apart from the HTTP statistics; choose
+  "Message" in the kind selector to see it.
+- Micrometer: `Counter` and `FunctionCounter` as `app_<name>_total`, `Gauge` as `app_<name>`,
+  `Timer` as `app_<name>_seconds_count`, `_sum` and `_max`, `DistributionSummary` as
+  `app_<name>_count`, `_sum` and `_max`; tags are labels (values cut at 64 characters). Tags whose
+  key names personal data (`user`, `email`, `ip`, `session`, `token`, ...) are dropped, and the
+  families the agent already measures are skipped: `jvm.`, `process.`, `system.`, `tomcat.`,
+  `hikaricp.`, `jdbc.`, `http.server.`, `disk.`, the client libraries whose calls are already
+  steps (`kafka.`, `spring.kafka.`, `lettuce.`, `spring.data.redis.`, `jedis.`, `rabbitmq.`,
+  `mongodb.driver.`), executor meters (`executor.`) and log event counters (`logback.`,
+  `log4j2.`). Business meters are kept. At most `metrics.micrometer.max-series` (200)
+  series, inside `metrics.max-series`; `metrics.micrometer.enabled: false` stops them (also
+  remotely).
+- Turn a module off with `instrumentation.disabled`, for example `[redis-jedis, kafka]`.
+
 ## Log correlation
 
 The `logging` module adds two MDC keys to every log event created inside a transaction. They are
@@ -518,6 +604,78 @@ works with every Log4j 2 map, since it only reads the event's context data.
 
 Turn off with `instrumentation.disabled: [logging]`; `capture.user-id.source: mdc:<key>` then
 records no user id.
+
+## Log collection
+
+With `logs.enabled: true` the `logging` module also sends application log lines to the collector,
+where the **Logs** screen searches them and the transaction and trace screens show the lines of a
+transaction. It is off by default, because log lines can hold personal data. It can be turned on
+per application from the server (the `logs.*` keys except `logs.mdc-keys` are in the default
+`remote-config.allow`).
+
+What is collected, per line: the time, the level, the logger, the thread, the formatted message
+(at most 8 KiB), the logged exception (class and stack, at most 64 frames and 3 causes, 16 KiB),
+the ids of the transaction the logging thread runs (`tx_id`, `trace_id`, span), and the values of
+the MDC keys listed in `logs.mdc-keys` (none by default). Lines at `logs.level` (default `WARN`)
+or more severe are collected; `INFO` can be chosen, `DEBUG` and `TRACE` cannot.
+
+| Library | Supported |
+|---|---|
+| Logback (`logback-classic`) | 1.2 to 1.5 |
+| Log4j 2 (`log4j-core`) | 2.17 to 2.25, every thread context map, `AsyncLogger` included |
+| Log4j 1.2 (`log4j:log4j`) and reload4j | 1.2.17, reload4j 1.2.18 to 1.2.26 |
+
+`java.util.logging` is not collected.
+
+Cost on the application thread: the line's level and logger are checked first; only an accepted
+line has its message formatted (Logback with SLF4J's formatter, Log4j 2 `getFormattedMessage()`,
+Log4j 1 the rendered message it caches anyway), and only references go into a bounded queue
+(2,048 lines). Masking and encoding run on the agent's own thread once a second. Lines beyond
+`logs.max-per-second` (burst 1,000), a full queue or a full send queue are dropped and counted in
+`argos_agent_dropped_total{queue="log"}`.
+
+Masking (always on, applied by the agent before sending and again by the server; no regular
+expressions of your own, which would run in the application's JVM):
+
+| Rule | Example | Stored as |
+|---|---|---|
+| Secret keys: `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `authorization`, `credential(s)`, `private_key`, `cookie`, `session_id`, `jsessionid` (also at the end of a longer key such as `db.password`), plus `logs.mask-keys` | `password=s3cret`, `"token": "abc"` | `password=****`, `"token": "****"` |
+| `Bearer` tokens, agent tokens `argos_...`, JWTs | `Bearer abc...`, `eyJ...` | `Bearer ****`, `<jwt>` |
+| Email, Korean mobile numbers, resident registration numbers, card numbers (Luhn) | `kim@example.com` | `<email>`, `<phone>`, `<rrn>`, `<card>` |
+| IPv4 addresses, by `capture.remote-ip` | `10.1.2.3` | `full`: kept, `masked`: `10.1.2.0`, `off`: `<ip>` |
+
+The server keeps log lines for `argos.retention.logs` (7 days by default, 1 to 90). The privacy
+deletion of a user id or an address also deletes the matching log lines.
+
+### Standard output
+
+With `logs.enabled: true` and `logs.capture-stdout: true` (off by default, also when
+`logs.enabled` is on) the `console` module also collects the lines the application writes to
+`System.out` and `System.err` (`println`, `print`, `printf`, `write`, `printStackTrace()`). Their
+logger is `System.out` or `System.err`, their level `INFO` for `System.out` and `WARN` for
+`System.err`: with the default `logs.level: WARN` only `System.err` is collected, `System.out` needs
+`logs.level: INFO`. `logs.exclude-loggers: [System.out]` turns one stream off. They share the
+masking, the size limits, `logs.max-per-second`, the drop counting and the transaction ids of the
+framework lines.
+
+- With `logs.capture-stdout: false` (the default) nothing is installed for it: the agent start is
+  unchanged. Turned on remotely, the agent installs it then by retransforming `java.io.PrintStream`
+  once; that counts against the retransformation limit of custom methods (one change a minute) and
+  is rejected with `retransform_limit` when it is reached. Turned off again, nothing is collected
+  and nothing is retransformed.
+- Only the `System.out` and `System.err` the JVM had when the agent started are captured; the agent
+  never replaces them, so `System.out` is the same object for the application. A stream the
+  application installs later with `System.setOut` is not captured.
+- A line ends at a line feed (a carriage return before it is removed). A line longer than 8 KiB is
+  sent in 8 KiB pieces; a partial line without a line feed is sent with the thread's next write
+  once it is 5 seconds old.
+- A logging framework's console appender (Logback `ConsoleAppender`, Log4j 2 `Console`, Log4j 1
+  `ConsoleAppender`) is not collected a second time: the framework's own line is collected already.
+- Stack trace lines (`at ...` after a tab, `Caused by:`, `Suppressed:`, `... n more` after a tab) that
+  follow a line of the same thread within 100 ms become that line's stack (at most 64 frames and
+  3 causes) and take no `logs.max-per-second` token.
+- Bytes are decoded with the stream's charset (`stdout.encoding` / `stderr.encoding`, else
+  `sun.stdout.encoding`, else the default charset) on the agent's thread.
 
 ## Application packages
 
@@ -820,6 +978,8 @@ start.
 | `instrumentation.ignore-methods` | list (<= 16 items) | `OPTIONS` | Y | HTTP methods that are not recorded. |
 | `instrumentation.custom-methods` | list (<= 256 items) | `[]` | N | Extra methods to record; see [The YAML file](#the-yaml-file). JDK, `javax.*`, `jakarta.*` and agent classes are always excluded. |
 | `instrumentation.custom-methods.max-classes-per-pattern` | int [1, 10000] | `500` | N | Classes one custom pattern may match before it is turned off (WARN). |
+| `instrumentation.profiling.methods` | list (<= 50 items) | `[]` | N | The methods of a profiling session, pushed by the collector only (see [Profiling sessions](#profiling-sessions)); a local value is not used. |
+| `instrumentation.profiling.ttl-seconds` | int [60, 1800] | `600` | N | How long a pushed profiling session lasts before the agent reverts it; a push without it uses this value. |
 | `instrumentation.app-packages` | list (<= 32 items) | (automatic) | Y | Application packages used to find the top application frame; derived from the main class when unset (see [Application packages](#application-packages)). |
 | `instrumentation.service-dictionary-max` | int [1, 100000] | `10000` | N | Service names per application; further names become `_other_`. The kept names are also bounded by estimated memory: 4 MiB, or room for this many names of 128 characters when that is more. Names of up to 128 characters always reach the count; longer names (up to 1,024 characters) can become `_other_` sooner. The bound grows by about 344 bytes per name: at 100,000 it is about 34 MB, above the default heap budget of the agent. |
 | `instrumentation.error-threshold` | int [1, 1000000] | `100` | N | Instrumentation errors that turn a module off. |
@@ -883,6 +1043,7 @@ characters including dots, `?` one character. An IPv6 address is written without
 | `propagation.argos-state.hosts` | list (<= 256 items) | `[]` | N | Host globs that get the Argos `tracestate` entry. |
 | `propagation.preserve-incoming` | bool | `true` | N | Keeps a `traceparent` the application already set on an outgoing request. |
 | `async.step` | bool | `false` | Y | Records an ASYNC step for every task handed to an executor. |
+| `redis.capture-key` | bool | `false` | N | Adds the name of a Redis command's first key (never a value) to its operation text. |
 
 With `async.step=true`, every task counts, including the subtasks a parallel stream forks on the
 common ForkJoin pool: each one gets its own ASYNC step. A request that runs a parallel stream can
@@ -909,6 +1070,8 @@ on for a limited time when you need to see where executor tasks start.
 |---|---|---|---|---|
 | `metrics.interval-seconds` | int [1, 3600] | `5` | Y | Seconds between metric samples. |
 | `metrics.max-series` | int [1, 500] | `500` | N | Metric series per instance. |
+| `metrics.micrometer.enabled` | bool | `true` | Y | Sends the application's Micrometer meters as `app_` series. |
+| `metrics.micrometer.max-series` | int [0, 500] | `200` | N | Micrometer (`app_`) series at most, inside `metrics.max-series`. |
 | `stats.window-seconds` | int [1, 3600] | `10` | N | Seconds of one statistics window. |
 | `stats.max-keys` | int [1, 5000] | `5000` | N | SQL statements per statistics window; further ones are counted as `_other_`. |
 | `active.snapshot-interval-seconds` | int [1, 3600] | `5` | Y | Seconds between active transaction snapshots. |
@@ -929,11 +1092,23 @@ on for a limited time when you need to see where executor tasks start.
 | `commands.thread-dump.cooldown-seconds` | int [1, 3600] | `5` | N | Seconds between two thread dumps. |
 | `commands.thread-dump.max-bytes` | int [1024, 1048576] | `1048576` | N | Bytes of a thread dump result before it is truncated. |
 
+### Application logs
+
+| Key | Type | Default | Remote | Description |
+|---|---|---|---|---|
+| `logs.enabled` | bool | `false` | Y | Collects application log lines (Logback, Log4j 2, Log4j 1.2 / reload4j). See [Log collection](#log-collection). |
+| `logs.level` | enum: ERROR, WARN, INFO | `WARN` | Y | The least severe level collected. `DEBUG` and `TRACE` are not accepted. |
+| `logs.exclude-loggers` | list (<= 64 items) | `[]` | Y | Logger name prefixes whose lines are not collected. |
+| `logs.max-per-second` | int [1, 1000] | `200` | Y | Lines collected per second per instance, with a burst of 1,000; more are dropped and counted. |
+| `logs.mask-keys` | list (<= 32 items) | `[]` | Y | Extra key names whose `key=value` and JSON values are masked in log lines; can only be added remotely. |
+| `logs.mdc-keys` | list (<= 16 items) | `[]` | N | MDC keys whose values are collected with each line (masked); none by default. |
+| `logs.capture-stdout` | bool | `false` | Y | Also collects the lines the application writes to `System.out` (INFO) and `System.err` (WARN). See [Standard output](#standard-output). |
+
 ### Remote configuration and agent log
 
 | Key | Type | Default | Remote | Description |
 |---|---|---|---|---|
-| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
+| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
 | `log.level` | enum: ERROR, WARN, INFO, DEBUG, TRACE | `INFO` | Y | Agent log level. `DEBUG` and `TRACE` may write collected data, which can include personal data. |
 | `log.dir` | path | (automatic) | - | Agent log directory (created owner-only, `0700`); see [Known limitations](#known-limitations). |
 | `log.max-file-mb` | int [1, 1024] | `10` | - | Megabytes of one log file. |

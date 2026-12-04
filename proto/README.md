@@ -46,6 +46,8 @@ file and the decision win.
 | `SqlStat.sum_exec_us = 11`, `sum_fetch_us = 12` | - | Added `optional uint64` (`sum_us = sum_exec_us + sum_fetch_us` when both are set; absent = not reported, a set 0 is the value 0, C-4), sources of `sql_stat_raw.sum_exec_ms`/`sum_fetch_ms` | 13 §18, ADR-0010 C-101, 11 §12 |
 | `AgentHello.plaintext = 25` | - | Added `optional bool`: the agent connects without TLS (16 §3.4). This agent always sets it (`false` over TLS); absent = an agent that does not report it | ADR-0010 C-101, 11 §12 |
 | `AgentHello.check_only = 26` | - | Added `optional bool`: set (true) only by `java -jar argos-agent.jar --check`. The server runs 11 §5 checks 1 to 5 and the per-token Hello rate, answers an accepted `ServerHello` (`app_id`, `instance_id` 0, no `session_id`, empty `config` and salt) and ends the stream: it registers no instance, writes no approval-queue row, counts against no session cap, tracks no state and evaluates no alert. A missing app that automatic registration would create is answered with `app_id` 0 (nothing is created). A normal agent never sets it; an older server ignores it (unknown field) and registers `<name>-check` as before | ADR-0010 C-240 (1), 11 §12 |
+| `AgentHello.log_batches = 27` | - | Added `optional bool`: the agent can send `SendLogs` (log collection). An older server ignores it; an agent that gets `UNIMPLEMENTED` from `SendLogs` drops its log batches for that session and counts them | ADR-0010 C-280 |
+| `LogBatch`, `LogRecord`, `LogLevel`, `rpc SendLogs(LogBatch) returns (Ack)` | - | Added: application log lines (`ts_ms`, level ERROR/WARN/INFO, logger, thread, masked message <= 8 KiB, `tx_id`, `trace_id`, `span_id`, exception class, masked stack <= 64 frames and 3 causes, `truncated`, `mdc` <= 16 pairs), at most 1,000 records a batch; standard output lines use the loggers `System.out` and `System.err` | ADR-0010 C-280 |
 | `ServerHello.user_id_salt = 18` | - | Added `bytes`: the app's 32-byte salt for `capture.user-id.mode: hashed`, over TLS only, kept in agent memory only (16 §6.3) | ADR-0010 C-101 |
 | `ServerHello.default_ip_mode` | (16 §16 asks for it) | Not added | ADR-0010 C-101 |
 | `TransactionProfile.kind = 6` | - | Added `TransactionKind`: the transaction's kind (= `TransactionRecord.kind`), filled by the agent (`BatchAssembler`); the source of V001 `profile_step.kind` | ADR-0010 C-138 |
@@ -53,7 +55,8 @@ file and the decision win.
 | `ServerHello.retry_after_s` 0 | "0 = do not retry (version mismatch, revoked token, ...)" | 0 = do not retry applies to rejections other than `TOKEN_*` only; `TOKEN_*` rejections and `UNAUTHENTICATED` retry every 5 minutes (C-102) whatever `retry_after_s` says, and the server sends 300 for them; no wire change | ADR-0010 C-140 |
 | `DictionaryKind.HOST` text format | `"host:port"` (outgoing call) | `scheme://host:port` (13 §3.5, V001 `ext_stat_raw.host_id`): scheme and host lower case, the port always written, an IPv6 host in brackets, no userinfo, path or query; a non-HTTP call uses its protocol as the scheme. No wire effect (the text is free-form); the producer is WO-13 | ADR-0010 C-142 |
 | `ProfileStep` of type `SUMMARY` | (`SUMMARY` not in 11) | Reuses `status`, `rows`, `fetch_us`, `repeat_count` with summary meanings; the [profile_step](#profile_step-one-row-per-profilestep-of-a-transactionprofile) table below is normative; no wire change | ADR-0010 C-141 |
-| `CommandType` | 5 types + `reserved 6 to 9` | Same (configuration changes, kill switch and custom retransform travel as `ConfigPush`) | ADR-0010 C-103 |
+| `CommandType` | 5 types + `reserved 6 to 9` | Same, plus `HEAP_HISTOGRAM = 10`, `GC_RUN = 11`, `LOADED_CLASSES = 12` (6 to 9 stay reserved: a reserved range cannot shrink; configuration changes, kill switch and custom retransform travel as `ConfigPush`) | ADR-0010 C-103, C-279 (5) |
+| `AgentEventType.PROFILING_ENDED = 8` | - | Added: the agent ended a profiling session by itself when its TTL ran out (detail `<session id> ttl`, no collected data) | ADR-0010 C-279 (6) |
 | `data.proto` imports | `common.proto` only | Also `session.proto` (`Ack.throttle` is a `Throttle`) | WO-02 D-11 |
 | Files | `common`, `session`, `data` | Plus `service.proto` for `AgentService` (11 §3), so the message files stay free of gRPC | (layout only) |
 | Java options | `java_package`, `java_multiple_files` | Plus `java_outer_classname` `CommonProto`, `SessionProto`, `DataProto`, `ServiceProto` (no wire effect) | (codegen only) |
@@ -71,7 +74,7 @@ exception.
 - New fields are `optional`, or their default means "none". Only `optional` fields express a missing
   value (C-4, D-23): `cpu_time_us`, `alloc_bytes`, `InstanceUpdate.*`, `Throttle.*`, and the C-101
   additions `AgentHello.plaintext`, `SqlStat.sum_exec_us`, `SqlStat.sum_fetch_us`, and the C-240 (1)
-  addition `AgentHello.check_only`.
+  addition `AgentHello.check_only`, and the C-280 addition `AgentHello.log_batches`.
 - Enums keep `*_UNSPECIFIED = 0`; new values go at the end. Receivers map unknown values to
   `*_UNSPECIFIED` and count them; unknown fields are kept and ignored.
 - A new RPC is compatible; removing one needs a major version. `Limits` values are not protocol changes.

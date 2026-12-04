@@ -106,6 +106,8 @@ public final class JdbcHelper {
       Tracer tracer = Argos.tracer();
       if (error == null && connection instanceof Connection && dataSource instanceof DataSource) {
         link((Connection) connection, (DataSource) dataSource);
+        // C-279 (7): the level whose data source is a registered pool records its active count.
+        tracer.poolAcquired(dataSource);
       }
       if (depth > 0) {
         if (CallDepth.value(CallDepth.JDBC_DATASOURCE) == 0) {

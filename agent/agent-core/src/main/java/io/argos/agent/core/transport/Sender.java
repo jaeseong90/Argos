@@ -13,6 +13,7 @@ import io.argos.proto.v1.AckStatus;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.DictionaryEntries;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.ProfileBatch;
 import io.argos.proto.v1.StatBatch;
@@ -237,6 +238,7 @@ final class Sender {
   private long lastInvalidWarnNanos;
   private boolean invalidWarned;
   private boolean permissionLogged;
+  private boolean logsUnimplementedWarned;
   private TransactionRecord carriedRecord;
   private ProfileRecord carriedProfile;
   private boolean profileBatchFull;
@@ -635,10 +637,14 @@ final class Sender {
       }
       if (item instanceof PreparedBatch && ((PreparedBatch) item).kind() == kind) {
         // WO-16: dictionary pre-send and the active item cap of the session's Limits (11 §7).
+        // A log batch counts its lines as items (ADR-0010 C-280), so a drop counts every line.
         return new Batch(
-            kind, assembler.prepared(kind, ((PreparedBatch) item).body()), 1, nextSeq(kind));
+            kind,
+            assembler.prepared(kind, ((PreparedBatch) item).body()),
+            (int) Math.min(Integer.MAX_VALUE, Math.max(1L, item.items())),
+            nextSeq(kind));
       }
-      counters.incDropped(kind.queue());
+      counters.addDropped(kind.queue(), Math.max(1L, item.items()));
     }
   }
 
@@ -721,6 +727,8 @@ final class Sender {
         return ((StatBatch) body).toBuilder().setHeader(header).build();
       case ACTIVE:
         return ((ActiveTransactionSnapshot) body).toBuilder().setHeader(header).build();
+      case LOGS:
+        return ((LogBatch) body).toBuilder().setHeader(header).build();
       default:
         throw new IllegalArgumentException("unknown batch kind " + kind);
     }
@@ -785,6 +793,21 @@ final class Sender {
         } else {
           drop(batch);
         }
+        return;
+      case UNIMPLEMENTED:
+        if (batch.kind == BatchKind.LOGS) {
+          // ADR-0010 C-280: a collector without SendLogs (older than this agent). Log batches are
+          // dropped and counted; every other kind keeps the retry below.
+          drop(batch);
+          if (!logsUnimplementedWarned) {
+            logsUnimplementedWarned = true;
+            AgentLogger.warn(
+                "collector does not accept log batches (UNIMPLEMENTED: older server); collected"
+                    + " log lines are dropped (argos_agent_dropped_total queue log)");
+          }
+          return;
+        }
+        retry(batch, -1L);
         return;
       case RESOURCE_EXHAUSTED:
         Long retryAfter = retryAfterMillis(completion.trailers);
@@ -916,6 +939,9 @@ final class Sender {
     if (kind == BatchKind.PROFILES) {
       return ((ProfileBatch) body).getProfilesCount();
     }
+    if (kind == BatchKind.LOGS) {
+      return ((LogBatch) body).getRecordsCount();
+    }
     return 1;
   }
 
@@ -1005,7 +1031,7 @@ final class Sender {
               new Consumer<QueueItem>() {
                 @Override
                 public void accept(QueueItem item) {
-                  counters.incDropped(queue);
+                  counters.addDropped(queue, Math.max(1L, item.items()));
                 }
               });
     }
@@ -1021,6 +1047,8 @@ final class Sender {
         return queues.metric();
       case STATS:
         return queues.stats();
+      case LOGS:
+        return queues.log();
       default:
         return queues.active();
     }

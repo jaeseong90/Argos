@@ -8,7 +8,9 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.OutputStreamAppender;
+import io.argos.agent.bootstrap.Argos;
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -72,6 +74,76 @@ public final class LogbackFixture {
 
   public static void logAsync(String message) {
     LoggerFactory.getLogger("fixture.async").info(message);
+  }
+
+  /**
+   * Log collection (ADR-0010 C-280): {@code format} with one argument and a throwable (null: none)
+   * at {@code level} on the logger {@code name} (under {@code fixture.sync}, so it is written).
+   */
+  public static void logLevel(
+      String name, String level, String format, Object arg, Throwable error) {
+    org.slf4j.Logger logger = LoggerFactory.getLogger(name);
+    Object[] args = error == null ? new Object[] {arg} : new Object[] {arg, error};
+    if ("ERROR".equals(level)) {
+      logger.error(format, args);
+    } else if ("WARN".equals(level)) {
+      logger.warn(format, args);
+    } else if ("INFO".equals(level)) {
+      logger.info(format, args);
+    } else {
+      logger.debug(format, args);
+    }
+  }
+
+  private static boolean consoleConfigured;
+
+  /**
+   * ADR-0010 C-280 (11) 3: logs {@code message} at INFO through an {@code OutputStreamAppender}
+   * whose stream simulates a console write ({@link ConsoleSimulation}).
+   */
+  public static synchronized void consoleLog(String message) {
+    if (!consoleConfigured) {
+      LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+      Logger console = context.getLogger("fixture.console");
+      PatternLayoutEncoder encoder = new PatternLayoutEncoder();
+      encoder.setContext(context);
+      encoder.setPattern("%m%n");
+      encoder.start();
+      OutputStreamAppender<ILoggingEvent> appender = new OutputStreamAppender<ILoggingEvent>();
+      appender.setContext(context);
+      appender.setName("console-simulation");
+      appender.setEncoder(encoder);
+      appender.setOutputStream(new ConsoleSimulation());
+      appender.start();
+      console.addAppender(appender);
+      console.setAdditive(false);
+      console.setLevel(Level.INFO);
+      consoleConfigured = true;
+    }
+    LoggerFactory.getLogger("fixture.console").info(message);
+  }
+
+  /** A console write of the application itself (no appender around it). */
+  public static void consoleRaw(String line) {
+    byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);
+    new ConsoleSimulation().write(bytes, 0, bytes.length);
+  }
+
+  /**
+   * ADR-0010 C-280 (11) 3: an output stream that does what the console advice does for a write to
+   * the original {@code System.out} ({@code Tracer.consoleWrite}), so the module test sees whether
+   * an appender's console write would be captured again.
+   */
+  public static final class ConsoleSimulation extends OutputStream {
+    @Override
+    public void write(int b) {
+      Argos.tracer().consoleWrite(System.out, b);
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) {
+      Argos.tracer().consoleWrite(System.out, b, off, len);
+    }
   }
 
   public static void put(String key, String value) {

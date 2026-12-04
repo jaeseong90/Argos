@@ -451,13 +451,13 @@ public final class DeletionJobService implements SmartLifecycle {
       end(job.id(), Status.FAILED, "invalid_configuration", null, tables);
       return;
     }
-    String condition =
-        DeletionQueries.condition(work.subject(), job.appId())
-            + " AND ts >= fromUnixTimestamp64Milli("
+    String range =
+        " AND ts >= fromUnixTimestamp64Milli("
             + job.from().toEpochMilli()
             + ", 'UTC') AND ts < fromUnixTimestamp64Milli("
             + job.to().toEpochMilli()
             + ", 'UTC')";
+    String condition = DeletionQueries.condition(work.subject(), job.appId()) + range;
     int max = properties.privacy().deletion().maxConcurrentMutations();
     List<TableMutation> pending = new ArrayList<>();
     try (RollupPartitions.Session sql = open()) {
@@ -468,15 +468,35 @@ public final class DeletionJobService implements SmartLifecycle {
       LocalDate last = LocalDate.ofInstant(job.to().minusMillis(1), ZoneOffset.UTC);
       for (LocalDate day : DeletionQueries.days(first, last)) {
         long x = count(sql, DeletionQueries.countXlog(params, day, condition));
-        if (x == 0) {
+        // ADR-0010 C-280 (9): collected log lines of the subject or of its transactions.
+        String logs =
+            DeletionQueries.logsCondition(
+                params, day, work.subject(), job.appId(), condition, range);
+        long l = count(sql, DeletionQueries.countLogs(params, day, logs));
+        if (x == 0 && l == 0) {
           continue;
         }
-        if (work.subject() instanceof Ip
+        if (x > 0
+            && work.subject() instanceof Ip
             && count(sql, DeletionQueries.countMaskedXlog(params, day, condition)) > 0) {
           warnings.add(IP_MASKED_SCOPE);
         }
-        long p = count(sql, DeletionQueries.countProfile(params, day, condition));
-        rows += x + p;
+        long p = x == 0 ? 0 : count(sql, DeletionQueries.countProfile(params, day, condition));
+        rows += x + p + l;
+        if (l > 0) {
+          // Finished before the xlog mutation of the day: its subquery reads xlog.
+          waitForSlot(sql, params, pending, max);
+          TableMutation m =
+              issue(sql, params, "logs", day, DeletionQueries.deleteLogs(params, day, logs));
+          tables.add(m);
+          jobs.progress(job.id(), tables, List.copyOf(warnings), null);
+          waitDone(sql, params, m);
+          replace(tables, m.finished());
+          jobs.progress(job.id(), tables, List.copyOf(warnings), null);
+        }
+        if (x == 0) {
+          continue;
+        }
         if (p > 0) {
           waitForSlot(sql, params, pending, max);
           TableMutation m =

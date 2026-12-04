@@ -13,6 +13,77 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Log collection and search (ADR-0010 C-280): with `logs.enabled: true` (off by default, can be
+  turned on remotely) the agent sends application log lines from Logback, Log4j 2 and Log4j 1.2 /
+  reload4j at `logs.level` (`WARN` by default, `INFO` allowed) with the ids of the transaction that
+  logged them; `logs.capture-stdout: true` also collects what the application writes to
+  `System.out` (INFO) and `System.err` (WARN), stack traces joined into one line, without
+  collecting a logging framework's console output twice (with the default `false` nothing is
+  installed for it at start; turning it on remotely retransforms `java.io.PrintStream` once). Every line is masked by the agent before
+  it is sent and again by the server (email, Korean phone and resident registration numbers, card
+  numbers, bearer tokens, JWTs, agent tokens, secret `key=value` and JSON values plus
+  `logs.mask-keys`, IPv4 addresses by `capture.remote-ip`); no regular expressions of your own.
+  Lines beyond `logs.max-per-second` (200, burst 1,000) or a full queue are dropped and counted in
+  `argos_agent_dropped_total{queue="log"}`. The new **Logs** menu group opens the Logs screen
+  (levels, instance, logger prefix, search by whole words or anywhere, level bars over time, line
+  details with links to the transaction and the trace, CSV, 10-second refresh), and the transaction
+  and trace screens get a Logs tab. New alert metric `log_errors` (ERROR lines per minute). Log
+  lines are kept `argos.retention.logs` (7 days, 1 to 90, `ARGOS_RETENTION_LOGS_DAYS`, also on the
+  Administration > Privacy retention panel); the privacy deletion of a user id or an address also
+  deletes matching log lines. New agent keys `logs.enabled`, `logs.level`, `logs.exclude-loggers`,
+  `logs.max-per-second`, `logs.mask-keys`, `logs.mdc-keys` and `logs.capture-stdout` (all but
+  `logs.mdc-keys` in the default `remote-config.allow`), new agent module `console`, new server keys
+  `argos.logs.*` (per-instance and per-application line quotas, queue and writer), new server
+  metrics `argos_logs_*`, new protocol RPC `SendLogs` with `AgentHello.log_batches`, new ClickHouse
+  table `logs` (schema V004), new API `/api/v1/apps/{appId}/logs/*` and
+  `/api/v1/traces/{traceId}/logs`.
+- Redis, Kafka, JMS and Micrometer in the agent (ADR-0010 C-279 A): Redis commands through Lettuce
+  (Spring Data Redis' default) and Jedis, and Kafka sends, are outgoing calls of
+  `redis://host:port` and `kafka://<first bootstrap server>`, so they appear on the external calls
+  screen, the application map and in external-host alerts; the operation is the command name or
+  the topic, and Redis keys and values are not collected (`redis.capture-key: true` adds the first
+  key name, never a value). Kafka sends carry `traceparent` and `tracestate` record headers by the
+  HTTP client rules. Every Spring Kafka `@KafkaListener` invocation (a batch listener: one per
+  batch) and every JMS `MessageListener` and `@JmsListener` invocation (javax and jakarta) is a
+  transaction of kind `MESSAGE` named `kafka:<topic>` or `jms:<destination>` that adopts the
+  incoming `traceparent`, so producer and consumer form one trace; choose "Message" in the kind
+  selector to see them. Step badges read "Redis" and "Kafka" for these calls (transaction
+  timeline, tree, external calls table, step panel and the trace). The application's Micrometer meters are sent as `app_` metric series
+  (counters, gauges, timers, distribution summaries; tags as labels, values cut at 64 characters,
+  tags whose key names personal data dropped; the families the agent already measures are
+  skipped: JVM, process, system, Tomcat, pool, HTTP server, the Kafka, Redis, RabbitMQ and MongoDB
+  client meters, executor meters and the Logback and Log4j 2 event counters), at most
+  `metrics.micrometer.max-series` (200) series;
+  `metrics.micrometer.enabled` (default true, remote) turns them off. New agent modules
+  `redis-lettuce`, `redis-jedis`, `kafka`, `jms` and `micrometer`; new agent keys
+  `redis.capture-key`, `metrics.micrometer.enabled` (in the default `remote-config.allow`) and
+  `metrics.micrometer.max-series`.
+- Diagnostic commands on the instance page's Commands tab: Heap histogram (the 100 classes with
+  the most heap bytes, after the full garbage collection the JVM runs first; administrators, a
+  warning before it runs, 10 minutes of cooldown per instance shown on the button), Run GC (heap
+  before and after; administrators, 10-minute cooldown) and Loaded classes (the loaded class count
+  and the names under an optional package prefix, at most 5,000, with a name filter; operators).
+  Results are stored encrypted and kept 30 days like the other commands; a JVM that cannot run a
+  command (no HotSpot DiagnosticCommand, explicit GC disabled) answers with the new reason
+  `unsupported`. API: the command types `heap_histogram`, `gc_run` and `loaded_classes` (argument
+  `prefix`), `GET /api/v1/instances/{instanceId}/commands/cooldowns`; protocol: `CommandType` 10 to 12 (6 to 9 stay reserved).
+- Dynamic method profiling: an administrator profiles up to 50 method patterns
+  (`<class glob>#<method glob>`) of one instance for 1 to 30 minutes (default 10) from the new
+  Profiling tab of the instance page, sees the remaining time, can stop early and reads a
+  per-method summary of the session (calls, total, average and largest time, transactions, a link
+  to the transaction with the slowest call). The agent applies the session like custom methods
+  (same forbidden prefixes and retransform limits) without changing its configuration, and removes
+  it by itself when the time is up, also while the collector is unreachable. The agent accepts it
+  only when its local `remote-config.allow` names `instrumentation.profiling.*`. Agent keys
+  `instrumentation.profiling.methods` and `instrumentation.profiling.ttl-seconds`; agent event
+  `PROFILING_ENDED`; API `/api/v1/instances/{instanceId}/profiling-sessions` and
+  `/api/v1/profiling-sessions/{sessionId}` (`/stop`, `/summary`); PostgreSQL migration V020.
+  Starts, stops and ends are audited as `CUSTOM_METHOD_CHANGED`.
+- Interval maxima: the agent reports the largest number of HTTP requests in progress
+  (`argos_http_inflight_max`) and of connections in use per pool (`jdbc_pool_active_max{pool}`)
+  within each 5-second metrics interval, so bursts between two samples are visible; the instance
+  page draws them as an "interval max" line on the Tomcat threads and connection pool panels.
+
 - Per-application user permissions: next to its one role, every user has an application scope,
   "All applications" (the default; existing users keep it) or "Selected" applications and
   application groups (a group also covers applications put into it later). Administrators always

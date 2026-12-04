@@ -23,6 +23,16 @@ import { isApiError } from '../../../api/errors';
 /** The i18n text of a request or read error. */
 export function commandErrorText(t: TFunction<['common', 'commands']>, error: unknown): string {
   const kind = commandErrorKind(error);
+  if (
+    kind === 'rate_limited' &&
+    isApiError(error) &&
+    error.details.some((detail) => detail.reason === 'cooldown')
+  ) {
+    // C-279 (5): the heap histogram and the GC run cool down 10 minutes per instance.
+    return error.retryAfterSeconds === null
+      ? t('commands:error.cooldown')
+      : t('commands:error.cooldownWait', { seconds: error.retryAfterSeconds });
+  }
   if (kind === 'rate_limited' && isApiError(error) && error.retryAfterSeconds !== null) {
     return t('commands:error.rate_limitedWait', { seconds: error.retryAfterSeconds });
   }

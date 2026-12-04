@@ -5,6 +5,7 @@ import io.argos.agent.bootstrap.AgentControl;
 import io.argos.agent.bootstrap.ModuleHealth;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.logs.ConsoleInstall;
 import io.argos.agent.instrumentation.api.InstrumentationModule;
 import io.argos.agent.instrumentation.api.ModuleIds;
 import java.io.BufferedReader;
@@ -57,7 +58,13 @@ final class ModuleRegistry {
     List<String> installed = new ArrayList<String>();
     List<String> disabledFound = new ArrayList<String>();
     boolean[] moduleIds = new boolean[ModuleHealth.MAX_MODULES];
+    // ADR-0010 C-280 (11): standard output capture adds nothing to premain unless it is on at start
+    // (the class is not even loaded); a later remote change installs it (AgentStarter).
+    boolean console = config.logsEnabled() && config.logsCaptureStdout();
     for (String className : classNames(agentLoader)) {
+      if (!console && className.equals(ConsoleInstall.MODULE_CLASS)) {
+        continue;
+      }
       InstrumentationModule module = instantiate(agentLoader, className);
       if (module == null) {
         continue;
@@ -140,7 +147,7 @@ final class ModuleRegistry {
     return names;
   }
 
-  private static InstrumentationModule instantiate(ClassLoader agentLoader, String className) {
+  static InstrumentationModule instantiate(ClassLoader agentLoader, String className) {
     try {
       Class<?> type = Class.forName(className, true, agentLoader);
       return type.asSubclass(InstrumentationModule.class).getConstructor().newInstance();

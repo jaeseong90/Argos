@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.agent.instrumentation.logging;
 
+import static net.bytebuddy.matcher.ElementMatchers.isAbstract;
 import static net.bytebuddy.matcher.ElementMatchers.isConstructor;
 import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 import static net.bytebuddy.matcher.ElementMatchers.not;
+import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 import io.argos.agent.instrumentation.api.HelperClasses;
@@ -44,6 +46,16 @@ import net.bytebuddy.matcher.ElementMatcher;
  *       ({@code @Advice.FieldValue("mdcCopy")} allowlisted).
  * </ul>
  *
+ * <p>Log collection (ADR-0010 C-280, off unless {@code logs.enabled}): Logback's logging
+ * constructor of {@code LoggingEvent} (exit), Log4j 2's {@code core.Logger} and {@code AsyncLogger}
+ * {@code logMessage(String, Level, Marker, Message, Throwable)} and {@code log(Level, Marker,
+ * String, StackTraceElement, Message, Throwable)} (entry), Log4j 1's logging constructors of {@code
+ * LoggingEvent} (exit). The logging thread passes references only ({@code Tracer.logAdmit}, {@code
+ * Tracer.log}); masking and encoding run on an agent thread. Around the writes of the frameworks'
+ * stream appenders ({@code OutputStreamAppender.subAppend}, {@code
+ * AbstractOutputStreamAppender.append}, {@code WriterAppender.subAppend}) console capture is paused
+ * for the thread (C-280 (11) 3), so a console appender's line is not collected twice.
+ *
  * <p>Agent threads are skipped ({@code Argos.skip}); the agent never logs through the application's
  * logging API (its own logger only, 10 §14).
  */
@@ -60,6 +72,21 @@ public final class LoggingModule implements InstrumentationModule {
   };
 
   static final String LOG4J1_EVENT = "org.apache.log4j.spi.LoggingEvent";
+
+  /** The Log4j 2 loggers whose events are collected (ADR-0010 C-280); binary names. */
+  static final String[] LOG4J2_LOGGERS = {
+    "org.apache.logging.log4j.core.Logger", "org.apache.logging.log4j.core.async.AsyncLogger"
+  };
+
+  static final String LOG4J2_MESSAGE = "org.apache.logging.log4j.message.Message";
+
+  /** The stream appenders whose writes console capture leaves alone (ADR-0010 C-280 (11) 3). */
+  static final String LOGBACK_STREAM_APPENDER = "ch.qos.logback.core.OutputStreamAppender";
+
+  static final String LOG4J2_STREAM_APPENDER =
+      "org.apache.logging.log4j.core.appender.AbstractOutputStreamAppender";
+
+  static final String LOG4J1_WRITER_APPENDER = "org.apache.log4j.WriterAppender";
 
   @Override
   public String id() {
@@ -98,6 +125,11 @@ public final class LoggingModule implements InstrumentationModule {
                 LogbackDeferredAdvice.class.getName());
             transformer.applyAdvice(
                 isConstructor().and(not(takesArguments(0))), LogbackEventAdvice.class.getName());
+            // ADR-0010 C-280: log collection at the logging constructor.
+            // isConstructor() inline: constructor exit advice has no onThrowable (A-7, T-AG-002b).
+            transformer.applyAdvice(
+                isConstructor().and(logbackLoggingConstructor()),
+                LogbackCaptureAdvice.class.getName());
           }
 
           @Override
@@ -126,19 +158,117 @@ public final class LoggingModule implements InstrumentationModule {
         new TypeInstrumentation() {
           @Override
           public ElementMatcher<TypeDescription> typeMatcher() {
+            return namedOneOf(LOG4J2_LOGGERS);
+          }
+
+          @Override
+          public void transform(TypeTransformer transformer) {
+            // ADR-0010 C-280: log collection on the two entry points of an enabled event.
+            transformer.applyAdvice(log4j2LogMessage(), Log4j2CaptureAdvice.class.getName());
+            transformer.applyAdvice(log4j2Log(), Log4j2LocationCaptureAdvice.class.getName());
+          }
+
+          @Override
+          public String toString() {
+            return "logging(log4j2 Logger log collection)";
+          }
+        },
+        new TypeInstrumentation() {
+          @Override
+          public ElementMatcher<TypeDescription> typeMatcher() {
             return named(LOG4J1_EVENT);
           }
 
           @Override
           public void transform(TypeTransformer transformer) {
             transformer.applyAdvice(isConstructor(), Log4j1EventAdvice.class.getName());
+            // ADR-0010 C-280: log collection at the two logging constructors.
+            transformer.applyAdvice(
+                isConstructor().and(log4j1LoggingConstructors()),
+                Log4j1CaptureAdvice.class.getName());
           }
 
           @Override
           public String toString() {
             return "logging(log4j1 LoggingEvent.<init>)";
           }
-        });
+        },
+        appenderWrite(LOGBACK_STREAM_APPENDER, "subAppend"),
+        appenderWrite(LOG4J2_STREAM_APPENDER, "append"),
+        appenderWrite(LOG4J1_WRITER_APPENDER, "subAppend"));
+  }
+
+  /**
+   * ADR-0010 C-280 (11) 3: the one-argument write method {@code method} of a framework's stream
+   * appender {@code type}, wrapped so that its console output is not captured again.
+   */
+  private static TypeInstrumentation appenderWrite(final String type, final String method) {
+    return new TypeInstrumentation() {
+      @Override
+      public ElementMatcher<TypeDescription> typeMatcher() {
+        return named(type);
+      }
+
+      @Override
+      public void transform(TypeTransformer transformer) {
+        transformer.applyAdvice(appenderMethod(method), AppenderWriteAdvice.class.getName());
+      }
+
+      @Override
+      public String toString() {
+        return "logging(" + type + "." + method + ")";
+      }
+    };
+  }
+
+  /** The one-argument {@code name} method of an appender (not abstract). */
+  static ElementMatcher.Junction<MethodDescription> appenderMethod(String name) {
+    return named(name).and(takesArguments(1)).and(not(isAbstract()));
+  }
+
+  /**
+   * Logback's {@code LoggingEvent(String, Logger, Level, String, Throwable, Object[])}: the
+   * constructor of every logged event (ADR-0010 C-280).
+   */
+  static ElementMatcher.Junction<MethodDescription> logbackLoggingConstructor() {
+    return isConstructor()
+        .and(takesArguments(6))
+        .and(takesArgument(0, String.class))
+        .and(takesArgument(3, String.class))
+        .and(takesArgument(4, Throwable.class))
+        .and(takesArgument(5, Object[].class));
+  }
+
+  /** {@code logMessage(String fqcn, Level, Marker, Message, Throwable)} of Log4j 2 (C-280). */
+  static ElementMatcher.Junction<MethodDescription> log4j2LogMessage() {
+    return named("logMessage")
+        .and(takesArguments(5))
+        .and(takesArgument(0, String.class))
+        .and(takesArgument(3, named(LOG4J2_MESSAGE)))
+        .and(takesArgument(4, Throwable.class));
+  }
+
+  /** {@code log(Level, Marker, String fqcn, StackTraceElement, Message, Throwable)} (C-280). */
+  static ElementMatcher.Junction<MethodDescription> log4j2Log() {
+    return named("log")
+        .and(takesArguments(6))
+        .and(takesArgument(2, String.class))
+        .and(takesArgument(3, StackTraceElement.class))
+        .and(takesArgument(4, named(LOG4J2_MESSAGE)))
+        .and(takesArgument(5, Throwable.class));
+  }
+
+  /**
+   * The constructors of Log4j 1's {@code LoggingEvent} that {@code Category.forcedLog} uses: five
+   * arguments ending in a {@code Throwable}, or six with the time stamp (C-280); the
+   * deserialization constructor is not one of them.
+   */
+  static ElementMatcher.Junction<MethodDescription> log4j1LoggingConstructors() {
+    return isConstructor()
+        .and(
+            takesArguments(5)
+                .and(takesArgument(4, Throwable.class))
+                .or(takesArguments(6).and(takesArgument(5, Throwable.class))));
   }
 
   /** {@code getMDCPropertyMap()} and the older {@code getMdc()} of Logback's event. */

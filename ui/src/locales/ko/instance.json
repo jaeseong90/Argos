@@ -14,7 +14,8 @@
     "metrics": "메트릭",
     "env": "환경",
     "commands": "명령",
-    "dumps": "스레드 덤프"
+    "dumps": "스레드 덤프",
+    "profiling": "프로파일링"
   },
   "header": {
     "app": "애플리케이션",
@@ -111,11 +112,13 @@
     "fdOpen": "열린 수",
     "fdMax": "한도",
     "tomcatBusy": "{{name}} 사용 중 스레드",
+    "httpInflightMax": "처리 중 HTTP 요청(구간 최대)",
     "tomcatThreads": "{{name}} 스레드",
     "tomcatThreadsMax": "{{name}} 최대 스레드",
     "tomcatConnections": "{{name}} 연결",
     "tomcatConnectionsMax": "{{name}} 최대 연결",
     "jdbcActive": "{{name}} 사용 중 커넥션",
+    "jdbcActiveMax": "{{name}} 사용 중 커넥션(구간 최대)",
     "jdbcIdle": "{{name}} 유휴 커넥션",
     "jdbcWaiting": "{{name}} 대기 스레드",
     "jdbcMax": "{{name}} 풀 크기",

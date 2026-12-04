@@ -60,10 +60,14 @@ public class CommandsController {
       operationId = "commands_create",
       summary = "Request a command of an instance",
       description =
-          "Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis:"
-              + " operator; reload_config, env_dump: admin, 403 otherwise) and sends it on the"
-              + " instance's agent session. thread_stack takes exactly one of args.thread_id,"
-              + " args.tx_id (digits); the others take no args. 409 instance_offline without a"
+          "Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis,"
+              + " loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run: admin,"
+              + " 403 otherwise) and sends it on the instance's agent session. thread_stack takes"
+              + " exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional"
+              + " args.prefix (a package prefix); the others take no args. heap_histogram and"
+              + " gc_run cool down 10 minutes per instance (429 rate_limited with details.type"
+              + " cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline"
+              + " without a"
               + " live session, 409 invalid_state while another command of the instance runs,"
               + " 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409"
               + " secret_unavailable without a master key (results are stored encrypted). A"
@@ -133,6 +137,23 @@ public class CommandsController {
     return Envelope.of(
         CommandDtos.CommandResultView.of(
             commands.result(principal, Actor.user(principal, request), id, format)));
+  }
+
+  /** The cooldowns of an instance's commands. */
+  @GetMapping("/api/v1/instances/{instanceId}/commands/cooldowns")
+  @RequiresRole(Role.OPERATOR)
+  @Operation(
+      operationId = "commands_cooldowns",
+      summary = "Command cooldowns of an instance",
+      description =
+          "Per command with a server cooldown (heap_histogram, gc_run: 10 minutes after the last"
+              + " one the agent started, ADR-0010 C-279 (5)) the time it may be requested again;"
+              + " a command that may run now is absent.")
+  @ArgosLimits(timeoutS = 10)
+  @ArgosSource({"postgres:commands"})
+  public Envelope<CommandDtos.CooldownsView> cooldowns(@PathVariable("instanceId") int instanceId) {
+    scope.checkInstance(instanceId);
+    return Envelope.of(new CommandDtos.CooldownsView(commands.cooldowns(instanceId)));
   }
 
   /** The commands of an instance. */

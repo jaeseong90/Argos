@@ -23,6 +23,7 @@ export const NAV_ICON_NAMES = [
   'sql',
   'external',
   'errors',
+  'logs',
   'overview',
   'alerts',
   'alert-rules',

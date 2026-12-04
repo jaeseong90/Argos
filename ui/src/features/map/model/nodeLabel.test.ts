@@ -27,6 +27,15 @@ describe('node short names (docs/15 §9.15)', () => {
     expect(shortDbName('jdbc:postgresql://db-app-01:5432/main')).toBe('db-app-01:5432/main');
   });
 
+  it('keeps a scheme that says what the host is (Redis, Kafka; C-279 A)', () => {
+    expect(withoutScheme('http://api.example:80')).toBe('api.example:80');
+    expect(withoutScheme('redis://cache-1:6379')).toBe('redis://cache-1:6379');
+    expect(shortHostName('kafka://broker-1:9092')).toBe('kafka://broker-1:9092');
+    expect(
+      chars(shortHostName('redis://session-cache.internal.example:6379')).length,
+    ).toBeLessThanOrEqual(NODE_NAME_MAX);
+  });
+
   it('drops the port first, then keeps the database and cuts the host', () => {
     expect(shortDbName('jdbc:postgresql://db-app-01-ro:5432/main')).toBe('db-app-01-ro:5432/main');
     expect(shortDbName('jdbc:postgresql://db-app-01-replica:5432/main')).toBe(

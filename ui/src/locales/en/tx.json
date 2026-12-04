@@ -25,6 +25,8 @@
     "error": "Error",
     "stack": "Stack",
     "message": "Message",
+    "redis": "Redis",
+    "kafka": "Kafka",
     "summary": "Summary",
     "unknown": "Other"
   },
@@ -174,6 +176,7 @@
     "error": "Error",
     "stack": "Stack",
     "headers": "Headers",
+    "logs": "Logs",
     "noProfile": "No profile steps were recorded for this transaction. The banner above says why."
   },
   "timeline": {

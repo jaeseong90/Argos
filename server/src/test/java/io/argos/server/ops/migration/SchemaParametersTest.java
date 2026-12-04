@@ -24,7 +24,7 @@ class SchemaParametersTest {
   }
 
   @Test
-  @DisplayName("defaults: database argos, no prefix, retention 30/7/14/90/365 days")
+  @DisplayName("defaults: database argos, no prefix, retention 30/7/14/90/365 days, logs 7 days")
   void defaults() {
     SchemaParameters p = from(Map.of());
 
@@ -37,7 +37,8 @@ class SchemaParametersTest {
             Map.entry("retention.profile-days", "7"),
             Map.entry("retention.raw-days", "14"),
             Map.entry("retention.rollup-1m-days", "90"),
-            Map.entry("retention.rollup-1h-days", "365"));
+            Map.entry("retention.rollup-1h-days", "365"),
+            Map.entry("retention.logs-days", "7"));
   }
 
   @Test
@@ -53,7 +54,8 @@ class SchemaParametersTest {
                 "argos.retention.stat", "21d",
                 "argos.retention.metric", "240h",
                 "argos.retention.rollup-1m", "60d",
-                "argos.retention.rollup-1h", "400d"));
+                "argos.retention.rollup-1h", "400d",
+                "argos.retention.logs", "5d"));
 
     assertThat(p.database()).isEqualTo("apm");
     assertThat(p.table("xlog")).isEqualTo("apm.t1_xlog");
@@ -63,7 +65,8 @@ class SchemaParametersTest {
             Map.entry("profile-days", 3),
             Map.entry("raw-days", 10),
             Map.entry("rollup-1m-days", 60),
-            Map.entry("rollup-1h-days", 400));
+            Map.entry("rollup-1h-days", 400),
+            Map.entry("logs-days", 5));
   }
 
   @Test

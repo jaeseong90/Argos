@@ -14,7 +14,8 @@
     "metrics": "Metrics",
     "env": "Environment",
     "commands": "Commands",
-    "dumps": "Thread dumps"
+    "dumps": "Thread dumps",
+    "profiling": "Profiling"
   },
   "header": {
     "app": "Application",
@@ -113,11 +114,13 @@
     "fdOpen": "Open",
     "fdMax": "Limit",
     "tomcatBusy": "{{name}} busy threads",
+    "httpInflightMax": "HTTP requests in progress (interval max)",
     "tomcatThreads": "{{name}} threads",
     "tomcatThreadsMax": "{{name}} max threads",
     "tomcatConnections": "{{name}} connections",
     "tomcatConnectionsMax": "{{name}} max connections",
     "jdbcActive": "{{name}} connections in use",
+    "jdbcActiveMax": "{{name}} connections in use (interval max)",
     "jdbcIdle": "{{name}} idle connections",
     "jdbcWaiting": "{{name}} threads waiting",
     "jdbcMax": "{{name}} pool size",

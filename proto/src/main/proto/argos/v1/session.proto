@@ -105,6 +105,10 @@ message AgentHello {
   // stream: it registers no instance, tracks no state and evaluates no alert for it. A normal agent
   // never sets it; absent or false is a normal session.
   optional bool check_only = 26;
+  // Additive optional (ADR-0010 C-280): true when the agent can send SendLogs (log collection,
+  // logs.enabled). It says nothing about whether logs.enabled is on; absent means an agent without
+  // log collection.
+  optional bool log_batches = 27;
 }
 
 // Answer to AgentHello (11 §5).
@@ -374,6 +378,9 @@ enum AgentEventType {
   // Agent thread CPU above the threshold: sampling lowered automatically.
   SELF_CPU_HIGH = 6;
   CONFIG_FILE_RELOADED = 7;
+  // A profiling session ended on the agent (TTL or stop, ADR-0010 C-279 (6)); detail: the session
+  // id (the change_id of its ConfigPush) and the reason ("ttl" or "stopped").
+  PROFILING_ENDED = 8;
 }
 
 message SessionClose {

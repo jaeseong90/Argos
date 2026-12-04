@@ -4,7 +4,9 @@ package io.argos.server.admin;
 import io.argos.server.session.HelloService;
 import io.argos.server.session.InMemorySessionRegistry;
 import io.argos.server.session.SessionHandler;
+import io.argos.server.session.api.AgentEventSink;
 import io.argos.server.session.api.CommandResultSink;
+import io.argos.server.session.api.ConfigApplyResultFilter;
 import io.argos.server.session.api.ConfigApplyResultSink;
 import io.argos.server.session.api.HelloConfigSource;
 import io.argos.server.session.api.SessionEndListener;
@@ -18,8 +20,11 @@ import org.springframework.stereotype.Component;
  * CommandRouter}) and the unique {@link ConfigApplyResultSink} bean ({@code ConfigChangeService})
  * receive the session stream's results, every {@link SessionEndListener} bean the end of each
  * session, and the unique {@link HelloConfigSource} bean ({@code ConfigChangeService}) fills the
- * {@code ServerHello.config} of the {@link HelloService}. A missing bean (a context without the
- * administration services) leaves its part unwired.
+ * {@code ServerHello.config} of the {@link HelloService}. The unique {@link
+ * ConfigApplyResultFilter} bean ({@code ProfilingService}, ADR-0010 C-279 (6)) sees every {@code
+ * ConfigApplyResult} first and the unique {@link AgentEventSink} bean receives the {@code
+ * AgentEvent}s. A missing bean (a context without the administration services) leaves its part
+ * unwired.
  */
 @Component
 public class AdminSessionWiring implements SmartInitializingSingleton {
@@ -31,6 +36,8 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
   private final ObjectProvider<SessionEndListener> endListeners;
   private final ObjectProvider<HelloService> hellos;
   private final ObjectProvider<HelloConfigSource> helloConfig;
+  private final ObjectProvider<ConfigApplyResultFilter> resultFilter;
+  private final ObjectProvider<AgentEventSink> agentEvents;
 
   public AdminSessionWiring(
       ObjectProvider<SessionHandler> handler,
@@ -39,7 +46,9 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
       ObjectProvider<ConfigApplyResultSink> configApplyResults,
       ObjectProvider<SessionEndListener> endListeners,
       ObjectProvider<HelloService> hellos,
-      ObjectProvider<HelloConfigSource> helloConfig) {
+      ObjectProvider<HelloConfigSource> helloConfig,
+      ObjectProvider<ConfigApplyResultFilter> resultFilter,
+      ObjectProvider<AgentEventSink> agentEvents) {
     this.handler = handler;
     this.registry = registry;
     this.commandResults = commandResults;
@@ -47,6 +56,8 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
     this.endListeners = endListeners;
     this.hellos = hellos;
     this.helloConfig = helloConfig;
+    this.resultFilter = resultFilter;
+    this.agentEvents = agentEvents;
   }
 
   @Override
@@ -58,8 +69,20 @@ public class AdminSessionWiring implements SmartInitializingSingleton {
         h.commandResults(c);
       }
       ConfigApplyResultSink a = configApplyResults.getIfUnique();
-      if (a != null) {
+      ConfigApplyResultFilter f = resultFilter.getIfUnique();
+      if (a != null && f != null) {
+        h.configApplyResults(
+            (instanceId, result) -> {
+              if (!f.claim(instanceId, result)) {
+                a.onResult(instanceId, result);
+              }
+            });
+      } else if (a != null) {
         h.configApplyResults(a);
+      }
+      AgentEventSink e = agentEvents.getIfUnique();
+      if (e != null) {
+        h.agentEvents(e);
       }
     }
     HelloService hello = hellos.getIfAvailable();

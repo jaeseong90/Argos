@@ -172,6 +172,8 @@ testcontainers-core = { module = "org.testcontainers:testcontainers", version.re
 testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
 testcontainers-clickhouse = { module = "org.testcontainers:testcontainers-clickhouse", version.ref = "testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+# Kafka broker of the agent-testing messaging suite (ADR-0010 C-279 A, dev-only, image pinned there).
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version.ref = "testcontainers" }
 # agent instrumentation compile-time APIs (compileOnly and module tests only, never shipped)
 agent-servlet-javax-api = { module = "javax.servlet:javax.servlet-api", version.ref = "agent-servlet-javax-api" }
 agent-servlet-javax-api4 = { module = "javax.servlet:javax.servlet-api", version.ref = "agent-servlet-javax-api4" }
@@ -241,6 +243,24 @@ sample-log4j-api = { module = "org.apache.logging.log4j:log4j-api" }
 sample-log4j-core = { module = "org.apache.logging.log4j:log4j-core" }
 sample-log4j1 = { module = "log4j:log4j", version = "1.2.17" }
 sample-reload4j = { module = "ch.qos.reload4j:reload4j", version = "1.2.26" }
+# Redis, Kafka, JMS and Micrometer instrumentation (F-A16, ADR-0010 C-279 A): compileOnly APIs of
+# the module helpers and the libraries of their module tests and of shop-messaging, never shipped.
+# Versions from the Boot BOMs (Boot 2.7: Lettuce 6.1.10, Jedis 3.8.0, kafka-clients 3.1.2, Spring
+# Kafka 2.8.11, Spring JMS 5.3.31, Micrometer 1.9.17; Boot 3.5: Lettuce 6.6.0, Jedis 6.0.0,
+# kafka-clients 3.9.2, Spring Kafka 3.3.16, Artemis 2.40.0; Boot 4.1: Lettuce 7.5.2, Jedis 7.4.1,
+# kafka-clients 4.2.2, Spring Kafka 4.1.2, Spring JMS 7.0.10, Micrometer 1.17.2). The javax JMS 2.0
+# API comes from the Apache Geronimo spec jar (Apache-2.0); jakarta.jms-api is a dev-only row.
+sample-lettuce = { module = "io.lettuce:lettuce-core" }
+sample-jedis = { module = "redis.clients:jedis" }
+sample-kafka-clients = { module = "org.apache.kafka:kafka-clients" }
+sample-spring-kafka = { module = "org.springframework.kafka:spring-kafka" }
+sample-spring-jms = { module = "org.springframework:spring-jms" }
+sample-jakarta-jms-api = { module = "jakarta.jms:jakarta.jms-api" }
+sample-geronimo-jms2 = { module = "org.apache.geronimo.specs:geronimo-jms_2.0_spec", version = "1.0-alpha-2" }
+sample-micrometer-core = { module = "io.micrometer:micrometer-core" }
+sample-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
+sample-starter-artemis = { module = "org.springframework.boot:spring-boot-starter-artemis" }
+sample-artemis-jakarta-server = { module = "org.apache.activemq:artemis-jakarta-server" }
 sample-hc4 ={ module = "org.apache.httpcomponents:httpclient" }
 # Lower boundary of the httpclient-apache4 module (WO-50, ADR-0010 C-240 (10)): the first 4.5
 # release (published as "4.5", the 4.5.0 of C-240) and the httpcore it was released with, module

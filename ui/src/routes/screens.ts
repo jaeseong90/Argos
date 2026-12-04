@@ -77,14 +77,16 @@ export type ScreenLabel =
   | 'explore'
   | 'compare'
   | 'reports'
-  | 'report';
+  | 'report'
+  | 'logs';
 
 /**
  * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
- * (one application at a glance), analysis (from a service to the cause), alerts and administration.
- * About and the open-source licences are in the account menu (UI review round 3).
+ * (one application at a glance), analysis (from a service to the cause), logs (the collected log
+ * lines, a group of its own between analysis and alerts: ADR-0010 C-280 (10)), alerts and
+ * administration. About and the open-source licences are in the account menu (UI review round 3).
  */
-export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'alerts' | 'admin' | null;
+export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'logs' | 'alerts' | 'admin' | null;
 
 /** The scope controls of the top bar (docs/15 §3.2): application, environment, time, kind. */
 export type ScopeControl = 'app' | 'env' | 'time' | 'kind';
@@ -591,6 +593,19 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-275 (F-S12)',
     unusedControls: NO_SCOPE,
     load: () => import('../features/reports').then((m) => m.ReportPage),
+  },
+  // Collected application log lines (ADR-0010 C-280): the menu group of its own.
+  {
+    id: 'logs',
+    path: 'logs',
+    scope: 'app',
+    label: 'logs',
+    schema: CommonQ,
+    menu: 'logs',
+    permission: 'view',
+    owner: 'C-280 (F-S13)',
+    unusedControls: ['kind'],
+    load: () => import('../features/logs').then((m) => m.LogsPage),
   },
   {
     id: 'error-detail',

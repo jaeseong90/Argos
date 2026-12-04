@@ -1,4 +1,7 @@
 {
+  "views": {
+    "timeline": "타임라인"
+  },
   "page": {
     "title": "분산 트레이스",
     "description": "요청 하나가 여러 애플리케이션을 거친 과정입니다. 모든 호출을 한 시간축에 놓고 가장 오래 걸린 경로를 강조합니다.",
@@ -95,9 +98,12 @@
     "expand": "펼치기",
     "collapse": "접기",
     "call": "HTTP 호출 →",
+    "callKafka": "Kafka 메시지 →",
     "wait": "네트워크·대기 {{value}}",
     "clockOffset": "호출자 구간({{caller}})이 피호출 트랜잭션({{callee}})보다 짧음(측정값 불일치)",
     "external": "외부",
+    "redis": "Redis",
+    "kafka": "Kafka",
     "noResponse": "응답 없음",
     "missingCallerNotYet": "호출자가 아직 수집되지 않음",
     "missingCallerNotInstrumented": "호출자가 트레이스에 없음(미계측이거나 미수집)",

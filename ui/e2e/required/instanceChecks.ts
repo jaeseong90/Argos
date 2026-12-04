@@ -45,11 +45,16 @@ export const PANEL_IDS: readonly string[] = PANELS.map((p) => p.id);
 /** Panels a JVM agent always reports (the real agent of the traffic seed: WO-16 metrics). */
 export const JVM_PANELS = ['heap', 'gc-count', 'threads', 'classes', 'cpu'] as const;
 /** The tabs of the instance detail (InstanceQ.tab). */
-export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps'] as const;
+export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling'] as const;
 export type InstanceTab = (typeof INSTANCE_TABS)[number];
 /** Commands of each role (SEC-21, docs/16 §5). */
-export const OPERATOR_COMMANDS = ['thread_dump', 'thread_stack', 'self_diagnosis'] as const;
-export const ADMIN_COMMANDS = ['reload_config', 'env_dump'] as const;
+export const OPERATOR_COMMANDS = [
+  'thread_dump',
+  'thread_stack',
+  'self_diagnosis',
+  'loaded_classes',
+] as const;
+export const ADMIN_COMMANDS = ['reload_config', 'env_dump', 'heap_histogram', 'gc_run'] as const;
 
 // ---------------------------------------------------------------------------------------------
 // The API shape (docs/14 §4.3, §4.10, §4.12; plain strings, the oracle never renders them)
@@ -989,7 +994,7 @@ const instanceEnvTab: InstanceCheck = async (ctx) => {
 
 /**
  * 2.7-4 (operator): the commands tab is reached with the keyboard from the environment tab
- * (tab=commands), shows the operator's three commands and not the administrator's two, and the
+ * (tab=commands), shows the operator's four commands and not the administrator's four, and the
  * command history with the audit link (the round trip and the history values: dumps.yaml 2.7-4).
  */
 const instanceCommandsTab: InstanceCheck = async (ctx) => {

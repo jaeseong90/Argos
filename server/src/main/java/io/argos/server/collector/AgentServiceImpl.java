@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.collector;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.protobuf.Message;
 import io.argos.proto.v1.Ack;
 import io.argos.proto.v1.AckStatus;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.BatchHeader;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricSample;
 import io.argos.proto.v1.MetricSeries;
@@ -16,6 +19,7 @@ import io.argos.server.collector.api.DedupKey;
 import io.argos.server.collector.api.DedupWindow;
 import io.argos.server.collector.batch.AckItems;
 import io.argos.server.collector.batch.BindValueRedactor;
+import io.argos.server.collector.batch.LogLines;
 import io.argos.server.collector.batch.QuotaTrimmer;
 import io.argos.server.collector.batch.RequiredEnumFilter;
 import io.argos.server.collector.batch.Shaped;
@@ -25,6 +29,8 @@ import io.argos.server.collector.limits.Violation;
 import io.argos.server.collector.testing.IngestFaultInjector;
 import io.argos.server.ingest.api.ApdexProvider;
 import io.argos.server.ingest.api.IngestPipeline;
+import io.argos.server.logs.api.LogIntake;
+import io.argos.server.logs.api.LogOrigin;
 import io.argos.server.session.AgentSession;
 import io.argos.server.session.InstanceStateTracker;
 import io.argos.server.session.api.ClockOffsetProvider;
@@ -41,6 +47,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -53,7 +60,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The five data RPCs of {@code AgentService} (12 §3.2, 11 §6). Per batch, in this order:
+ * The data RPCs of {@code AgentService} (12 §3.2, 11 §6; {@code SendLogs} has a path of its own,
+ * ADR-0010 C-280 (10)). Per WAL batch, in this order:
  *
  * <ol>
  *   <li>decode result: a message above the decompressed size limit or malformed is rejected ({@link
@@ -130,6 +138,22 @@ public final class AgentServiceImpl {
 
   /** The instance states (WO-22): server drops and context leaks; null in protocol-only tests. */
   private volatile InstanceStateTracker states;
+
+  /** Log batch keys of the deduplication window at most. */
+  static final long LOG_DEDUP_KEYS = 200_000;
+
+  /** The log component of {@code SendLogs} (ADR-0010 C-280 (10)); null: UNIMPLEMENTED. */
+  private volatile LogIntake logIntake;
+
+  /**
+   * Log batch keys seen recently ({@value #LOG_DEDUP_KEYS} keys, 15 minutes): the window of the
+   * agent's resends of a batch whose ack was lost.
+   */
+  private final Cache<LogBatchKey, Boolean> logBatches =
+      Caffeine.newBuilder()
+          .maximumSize(LOG_DEDUP_KEYS)
+          .expireAfterWrite(Duration.ofMinutes(15))
+          .build();
 
   /** Test hook {@code argos.testing.ingest-fault-file} (development builds, WO-52); none else. */
   private volatile IngestFaultInjector faults = IngestFaultInjector.NONE;
@@ -244,6 +268,93 @@ public final class AgentServiceImpl {
   public void sendStats(Inbound<StatBatch> in, StreamObserver<Ack> out) {
     handle(stats, in, out);
   }
+
+  /**
+   * {@code SendLogs} (ADR-0010 C-280 (6), (10); 12 §3.10): the gRPC intake of the log component,
+   * apart from the WAL path of the other batches. Per batch: decode result, limits ({@link
+   * LimitsChecker}), deduplication of a resent batch by its key in a bounded window of its own
+   * ({@code ACK_DUPLICATE}, nothing handed on), lines with an unknown level removed, then {@link
+   * LogIntake#accept} with the decoded lines; its drops (quota, full queue) and the removed lines
+   * are {@code Ack.dropped_items} with {@code ACK_PARTIAL_DROP}. Without a log component the call
+   * is {@code UNIMPLEMENTED} (the agent drops its log batches and counts them).
+   */
+  public void sendLogs(Inbound<LogBatch> in, StreamObserver<Ack> out) {
+    long receivedAt = clock.millis();
+    AgentSession session = CollectorCalls.SESSION.get();
+    if (in.rejected()) {
+      reject(out, in.violation());
+      return;
+    }
+    LogBatch batch = in.message();
+    metrics.received("logs", batch.getRecordsCount());
+    Violation v = limits.check(batch, session.instanceId());
+    if (v != null) {
+      reject(out, v);
+      return;
+    }
+    LogIntake intake = logIntake;
+    if (intake == null) {
+      out.onError(
+          Status.UNIMPLEMENTED
+              .withDescription("Log collection is not enabled")
+              .asRuntimeException());
+      return;
+    }
+    StatusRuntimeException injected = faults.reject();
+    if (injected != null) {
+      out.onError(injected);
+      return;
+    }
+    BatchHeader header = batch.getHeader();
+    LogBatchKey key =
+        new LogBatchKey(session.instanceId(), header.getAgentEpoch(), header.getSeq());
+    if (logBatches.asMap().putIfAbsent(key, Boolean.TRUE) != null) {
+      complete(
+          out,
+          Ack.newBuilder().setStatus(AckStatus.ACK_DUPLICATE).setLastSeq(header.getSeq()).build());
+      return;
+    }
+    try {
+      Shaped<LogBatch> filtered = enums.filter(batch);
+      SessionContext context = context(session, receivedAt);
+      LogIntake.Result result =
+          intake.accept(
+              new LogOrigin(
+                  "grpc",
+                  context.appId(),
+                  context.env(),
+                  context.instanceId(),
+                  context.ipMode(),
+                  receivedAt,
+                  context.tsCorrectionMs()),
+              LogLines.of(filtered.batch()));
+      int dropped = filtered.droppedItems() + result.dropped();
+      metrics.dropped("log_intake", result.dropped());
+      serverDrop(session, dropped);
+      complete(
+          out,
+          Ack.newBuilder()
+              .setStatus(dropped > 0 ? AckStatus.ACK_PARTIAL_DROP : AckStatus.ACK_OK)
+              .setLastSeq(header.getSeq())
+              .setDroppedItems(dropped)
+              .build());
+    } catch (RuntimeException e) {
+      logBatches.invalidate(key);
+      LOG.error("A log batch of {} failed", session, e);
+      out.onError(Status.INTERNAL.withDescription("Internal error").asRuntimeException());
+    }
+  }
+
+  /**
+   * Sets the log component that {@code SendLogs} hands decoded lines to (ADR-0010 C-280 (10));
+   * none: {@code UNIMPLEMENTED}.
+   */
+  public void logIntake(LogIntake intake) {
+    this.logIntake = intake;
+  }
+
+  /** The deduplication key of a log batch (the C-3 shape, its own window). */
+  private record LogBatchKey(int instanceId, long agentEpoch, long seq) {}
 
   /** {@code SendActiveSnapshot} (volatile: no WAL, no deduplication, 12 §3.2). */
   public void sendActiveSnapshot(Inbound<ActiveTransactionSnapshot> in, StreamObserver<Ack> out) {

@@ -35,4 +35,7 @@ service AgentService {
   rpc SendStats(StatBatch) returns (Ack);
   // In-flight transactions every 5 s (also with total_active = 0), deadline 3 s.
   rpc SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack);
+  // Additive (ADR-0010 C-280): application log lines (logs.enabled), every 1 s or 1,000 records,
+  // deadline 5 s. An older server answers UNIMPLEMENTED; the agent then drops log batches.
+  rpc SendLogs(LogBatch) returns (Ack);
 }

@@ -24,7 +24,9 @@ import java.util.Objects;
  *   <li>stats: {@value #STATS_CAPACITY} windows (10 minutes of 10-second windows); metric: {@value
  *       #METRIC_CAPACITY} snapshots (10 minutes of 5-second snapshots); no age bound: they hold ten
  *       minutes on purpose;
- *   <li>active: one slot, the latest snapshot wins ({@link LatestSlot}).
+ *   <li>active: one slot, the latest snapshot wins ({@link LatestSlot});
+ *   <li>log: {@value #LOG_CAPACITY} log batches and {@value #LOG_MAX_BYTES} bytes of its own
+ *       (ADR-0010 C-280), no age bound.
  * </ul>
  *
  * Queue sizes are fixed at start; a remote push does not resize them ({@code buffer.*} are "N" keys
@@ -39,6 +41,9 @@ public final class Queues {
   public static final String METRIC = "metric";
   public static final String ACTIVE = "active";
 
+  /** Log batches of application log lines (ADR-0010 C-280). */
+  public static final String LOG = "log";
+
   /** {@code buffer.profile.max-bytes} of 10 §10.1 (16 MB). */
   public static final long PROFILE_MAX_BYTES = 16L * 1024 * 1024;
 
@@ -48,11 +53,34 @@ public final class Queues {
   /** 120 metric snapshots (10 §10.1). */
   public static final int METRIC_CAPACITY = 120;
 
+  /** 60 log batches: one minute of one batch per second (ADR-0010 C-280). */
+  public static final int LOG_CAPACITY = 60;
+
+  /** The log queue's own byte bound (ADR-0010 C-280): 8 MB of encoded log batches. */
+  public static final long LOG_MAX_BYTES = 8L * 1024 * 1024;
+
   private final AgentQueue<QueueItem> transaction;
   private final AgentQueue<QueueItem> profile;
   private final AgentQueue<QueueItem> stats;
   private final AgentQueue<QueueItem> metric;
   private final AgentQueue<QueueItem> active;
+  private final AgentQueue<QueueItem> log;
+
+  /** The queues given, with a default log queue (no drop counting); tests. */
+  public Queues(
+      AgentQueue<QueueItem> transaction,
+      AgentQueue<QueueItem> profile,
+      AgentQueue<QueueItem> stats,
+      AgentQueue<QueueItem> metric,
+      AgentQueue<QueueItem> active) {
+    this(
+        transaction,
+        profile,
+        stats,
+        metric,
+        active,
+        new BoundedQueue(LOG, LOG_CAPACITY, new ByteBudget(LOG_MAX_BYTES), null, 0, null, null));
+  }
 
   /** The queues given; {@link #create} is the factory of the agent. */
   public Queues(
@@ -60,12 +88,14 @@ public final class Queues {
       AgentQueue<QueueItem> profile,
       AgentQueue<QueueItem> stats,
       AgentQueue<QueueItem> metric,
-      AgentQueue<QueueItem> active) {
+      AgentQueue<QueueItem> active,
+      AgentQueue<QueueItem> log) {
     this.transaction = Objects.requireNonNull(transaction, TRANSACTION);
     this.profile = Objects.requireNonNull(profile, PROFILE);
     this.stats = Objects.requireNonNull(stats, STATS);
     this.metric = Objects.requireNonNull(metric, METRIC);
     this.active = Objects.requireNonNull(active, ACTIVE);
+    this.log = Objects.requireNonNull(log, LOG);
   }
 
   /**
@@ -114,7 +144,9 @@ public final class Queues {
             clock),
         new BoundedQueue(STATS, STATS_CAPACITY, null, null, 0, counters, clock),
         new BoundedQueue(METRIC, METRIC_CAPACITY, null, null, 0, counters, clock),
-        new LatestSlot(ACTIVE, counters));
+        new LatestSlot(ACTIVE, counters),
+        new BoundedQueue(
+            LOG, LOG_CAPACITY, new ByteBudget(LOG_MAX_BYTES), null, 0, counters, clock));
   }
 
   /** Ended transactions (XLog points), always offered (10 §9.2 step 2). */
@@ -142,9 +174,14 @@ public final class Queues {
     return active;
   }
 
-  /** The five queues in the order of 10 §10.1. */
+  /** Log batches of application log lines (ADR-0010 C-280). */
+  public AgentQueue<QueueItem> log() {
+    return log;
+  }
+
+  /** The queues in the order of 10 §10.1, then the log queue (ADR-0010 C-280). */
   public java.util.List<AgentQueue<QueueItem>> all() {
-    return java.util.Arrays.asList(transaction, profile, stats, metric, active);
+    return java.util.Arrays.asList(transaction, profile, stats, metric, active, log);
   }
 
   /** Estimated bytes of every queue together (self-diagnostics, heap budget N-02). */
@@ -153,6 +190,7 @@ public final class Queues {
         + profile.estimatedBytes()
         + stats.estimatedBytes()
         + metric.estimatedBytes()
-        + active.estimatedBytes();
+        + active.estimatedBytes()
+        + log.estimatedBytes();
   }
 }

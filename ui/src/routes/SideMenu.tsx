@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, alerts and
-// administration (foldable: folded unless the current screen is an administration screen). About
+// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, logs (C-280
+// (10)), alerts and administration (foldable: folded unless the current screen is an administration screen). About
 // and the open-source licences are in the account menu (UI review round 3), so the menu fits a
 // 1080 px window. Application screens keep their place on global routes and are shown unavailable
 // until an application is chosen. The current item is scrolled into view on every route change
@@ -30,6 +30,7 @@ const GROUPS: readonly Exclude<MenuGroup, null>[] = [
   'global',
   'monitor',
   'analysis',
+  'logs',
   'alerts',
   'admin',
 ];
@@ -37,6 +38,7 @@ const GROUP_KEYS = {
   global: 'shell:menu.group.global',
   monitor: 'shell:menu.group.monitor',
   analysis: 'shell:menu.group.analysis',
+  logs: 'shell:menu.group.logs',
   alerts: 'shell:menu.group.alerts',
   admin: 'shell:menu.group.admin',
 } as const;

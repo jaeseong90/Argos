@@ -24,6 +24,13 @@
 // as bytes per second: the bucket's increase over the bucket length. The memory pool panel draws
 // the 5 pools with the largest use (the others are counted in a note). `series` keeps every series
 // with the values of the API answer for the values summary; `chart` is what the chart draws.
+//
+// Interval maxima (ADR-0010 C-277 (5), C-279 (7)): the agent also reports the largest count within
+// each 5-second interval, `argos_http_inflight_max` (HTTP requests in progress) on the Tomcat
+// threads panel and `jdbc_pool_active_max{pool}` (connections in use) on the connection pool panel,
+// drawn as their own "interval max" line: a short burst between two samples shows there even when
+// the sampled lines miss it. The pool's interval max belongs to the pool's group, so the pool size
+// is compared with it under the 20× rule like with the other lines it bounds.
 import type { Enveloped } from '../../../api/client';
 import type { InstanceMetrics, MetricName, MetricSeries } from '../../../api/instances';
 import type { ChartBaseline, ChartSeries } from '../../../charts/chartModel';
@@ -65,11 +72,13 @@ export type SeriesLabelKind =
   | 'fdOpen'
   | 'fdMax'
   | 'tomcatBusy'
+  | 'httpInflightMax'
   | 'tomcatThreads'
   | 'tomcatThreadsMax'
   | 'tomcatConnections'
   | 'tomcatConnectionsMax'
   | 'jdbcActive'
+  | 'jdbcActiveMax'
   | 'jdbcIdle'
   | 'jdbcWaiting'
   | 'jdbcMax'
@@ -232,6 +241,8 @@ export const PANELS: readonly PanelDef[] = [
         anchor: true,
       },
       { metric: 'tomcat_threads_busy', kind: 'tomcatBusy', unit: 'count', labels: ['connector'] },
+      // C-279 (7): the largest count of HTTP requests in progress in each interval (no connector).
+      { metric: 'argos_http_inflight_max', kind: 'httpInflightMax', unit: 'count' },
       {
         metric: 'tomcat_threads_max',
         kind: 'tomcatThreadsMax',
@@ -265,6 +276,13 @@ export const PANELS: readonly PanelDef[] = [
     legendValues: true,
     rules: [
       { metric: 'jdbc_pool_active', kind: 'jdbcActive', unit: 'count', labels: ['pool'] },
+      // C-279 (7): the largest count of connections in use in each interval.
+      {
+        metric: 'jdbc_pool_active_max',
+        kind: 'jdbcActiveMax',
+        unit: 'count',
+        labels: ['pool'],
+      },
       { metric: 'jdbc_pool_waiting', kind: 'jdbcWaiting', unit: 'count', labels: ['pool'] },
       { metric: 'jdbc_pool_idle', kind: 'jdbcIdle', unit: 'count', labels: ['pool'] },
       // The pool size: a dashed line of its own, so it stays apart from idle when they are equal.

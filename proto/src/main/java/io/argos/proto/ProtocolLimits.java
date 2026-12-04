@@ -93,6 +93,18 @@ public final class ProtocolLimits {
   /** {@code Command.args} entries. */
   public static final int MAX_COMMAND_ARGS = 8;
 
+  /** {@code LogBatch.records} (ADR-0010 C-280). */
+  public static final int MAX_LOG_RECORDS_PER_BATCH = 1_000;
+
+  /** {@code LogRecord.mdc} pairs (ADR-0010 C-280, {@code logs.mdc-keys}). */
+  public static final int MAX_LOG_MDC = 16;
+
+  /** {@code LogRecord.stack} frames of all throwables of the cause chain (ADR-0010 C-280). */
+  public static final int MAX_LOG_STACK_FRAMES = 64;
+
+  /** {@code LogRecord.stack} causes after the logged throwable (ADR-0010 C-280). */
+  public static final int MAX_LOG_STACK_CAUSES = 3;
+
   // --- 11 §4 field caps (bytes) ----------------------------------------------------------------
 
   /** {@code KeyValue.key}. */
@@ -142,6 +154,18 @@ public final class ProtocolLimits {
 
   /** {@code CommandResult.payload} of all chunks; more sets {@code truncated}. */
   public static final int MAX_COMMAND_RESULT_BYTES = 1024 * 1024;
+
+  /** {@code LogRecord.message} (ADR-0010 C-280). */
+  public static final int MAX_LOG_MESSAGE_BYTES = 8 * 1024;
+
+  /** {@code LogRecord.stack} (ADR-0010 C-280). */
+  public static final int MAX_LOG_STACK_BYTES = 16 * 1024;
+
+  /** {@code LogRecord.logger} and {@code LogRecord.exception_class} (ADR-0010 C-280). */
+  public static final int MAX_LOGGER_BYTES = 256;
+
+  /** {@code LogRecord.thread} (ADR-0010 C-280). */
+  public static final int MAX_LOG_THREAD_BYTES = 128;
 
   /** {@code TransactionRecord.trace_id} length. */
   public static final int TRACE_ID_BYTES = 16;

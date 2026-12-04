@@ -15,6 +15,9 @@ const ROLE_PERMISSIONS = {
   'commands.thread-dump': 'operator',
   'commands.thread-stack': 'operator',
   'commands.self-diagnosis': 'operator',
+  'commands.loaded-classes': 'operator',
+  // Profiling sessions of an instance (ADR-0010 C-279 (6)): operators read them.
+  'profiling.view': 'operator',
   'events.create': 'operator',
   'alerts.rules.edit': 'operator',
   'alerts.ack': 'operator',
@@ -27,6 +30,11 @@ const ROLE_PERMISSIONS = {
   // Administrator.
   'commands.env-dump': 'admin',
   'commands.config-reload': 'admin',
+  // Diagnostic commands that load the JVM (C-279 (5)).
+  'commands.heap-histogram': 'admin',
+  'commands.gc-run': 'admin',
+  // Starting and stopping a profiling session changes bytecode (C-279 (6)).
+  'profiling.manage': 'admin',
   'channels.edit-url': 'admin',
   'apps.manage': 'admin',
   'tokens.manage': 'admin',

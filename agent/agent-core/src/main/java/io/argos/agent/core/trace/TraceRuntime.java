@@ -7,6 +7,7 @@ import io.argos.agent.bootstrap.Tracer;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.config.HttpSettings;
 import io.argos.agent.core.guard.AgentCounters;
+import io.argos.agent.core.logs.LogSettings;
 import io.argos.agent.core.sql.SqlNormalizer;
 import io.argos.agent.core.stats.StatsAggregator;
 import io.argos.agent.core.transport.AgentQueue;
@@ -157,6 +158,8 @@ public final class TraceRuntime {
     tracer.setIgnoreRules(HttpSettings.ignoreRules(config));
     tracer.setServiceNames(HttpSettings.serviceNames(config));
     tracer.setPropagation(HttpSettings.propagation(config));
+    tracer.setRedisCaptureKey(config.redisCaptureKey());
+    tracer.logs().settings(LogSettings.of(config));
     return new TraceRuntime(tracer, queues, registry, dictionary);
   }
 

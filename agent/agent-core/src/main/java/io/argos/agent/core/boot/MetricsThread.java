@@ -25,6 +25,8 @@ import java.util.concurrent.locks.LockSupport;
  * <ul>
  *   <li>on the {@code metrics.interval-seconds} grid (5 s): {@link MetricCollector#collect} of the
  *       grid point into the {@code metric} queue ({@code PreparedBatch.metrics});
+ *   <li>every tick: the collected application log lines into the {@code log} queue (ADR-0010 C-280,
+ *       masked and encoded on this thread);
  *   <li>every tick: {@link StatsAggregator#drain} into the {@code stats} queue (a window leaves
  *       about one second after its end, 10 §9.3);
  *   <li>every {@code ServerHello.active_snapshot_interval_s}, else {@code
@@ -69,6 +71,7 @@ final class MetricsThread {
   private boolean metricFailed;
   private boolean statsFailed;
   private boolean activeFailed;
+  private boolean logsFailed;
   private ActiveTask active;
   private boolean activeUnavailable;
 
@@ -155,7 +158,30 @@ final class MetricsThread {
     synchronized (tickLock) {
       metrics(nowMs);
       stats(nowMs);
+      logs(false);
       active(nowMs);
+    }
+  }
+
+  /**
+   * Application log lines collected since the last tick into the {@code log} queue (ADR-0010
+   * C-280): masked and encoded here, on the agent thread.
+   */
+  private void logs(boolean all) {
+    try {
+      TracerImpl tracer = runtime.tracerImpl();
+      if (tracer != null) {
+        if (all) {
+          tracer.logs().drainAllTo(runtime.queues().log());
+        } else {
+          tracer.logs().drainTo(runtime.queues().log());
+        }
+      }
+    } catch (Throwable t) {
+      if (!logsFailed) {
+        logsFailed = true;
+        AgentLogger.warn("log line encoding failed: {}", t.getClass());
+      }
     }
   }
 
@@ -306,6 +332,7 @@ final class MetricsThread {
       } catch (Throwable t) {
         AgentLogger.warn("statistics flush at shutdown failed: {}", t.getClass());
       }
+      logs(true);
     }
   }
 }

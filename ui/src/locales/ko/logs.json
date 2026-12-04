@@ -1,0 +1,79 @@
+{
+  "page": {
+    "title": "로그",
+    "description": "에이전트가 수집한 애플리케이션 로그입니다. 전송 전에 마스킹됩니다. 앱에 logs.enabled를 켜야 수집됩니다."
+  },
+  "filters": {
+    "label": "로그 필터",
+    "levels": "레벨",
+    "level": {
+      "ERROR": "에러",
+      "WARN": "경고",
+      "INFO": "정보"
+    },
+    "instance": "인스턴스",
+    "allInstances": "모든 인스턴스",
+    "logger": "로거",
+    "loggerPlaceholder": "로거 이름 접두사",
+    "search": "검색",
+    "searchPlaceholder": "메시지나 스택의 단어",
+    "match": {
+      "label": "일치",
+      "token": "단어 단위",
+      "substring": "부분 문자열"
+    },
+    "apply": "검색",
+    "clear": "필터 지우기",
+    "autoRefresh": "10초마다 새로고침"
+  },
+  "histogram": {
+    "label": "시간대별 레벨별 로그 수",
+    "bucket": "{{time}}: 에러 {{error}}, 경고 {{warn}}, 정보 {{info}}",
+    "empty": "이 범위에 로그가 없습니다"
+  },
+  "table": {
+    "label": "로그",
+    "time": "시각",
+    "level": "레벨",
+    "logger": "로거",
+    "message": "메시지",
+    "instance": "인스턴스",
+    "thread": "스레드",
+    "transaction": "트랜잭션",
+    "open": "상세 보기",
+    "close": "상세 닫기"
+  },
+  "detail": {
+    "label": "로그 상세",
+    "message": "메시지",
+    "stack": "예외",
+    "mdc": "MDC 값",
+    "thread": "스레드",
+    "logger": "로거",
+    "instance": "인스턴스",
+    "transaction": "트랜잭션",
+    "openTransaction": "트랜잭션 열기",
+    "trace": "트레이스",
+    "openTrace": "트레이스 열기",
+    "noTransaction": "트랜잭션 밖에서 기록됨",
+    "truncated": "에이전트가 크기 상한에서 잘랐습니다."
+  },
+  "list": {
+    "shown": "{{total}}줄 중 {{shown}}줄",
+    "more": "이전 로그 더 보기",
+    "exportCsv": "CSV 내보내기",
+    "retentionExceeded": "범위 일부가 로그 보존 기간보다 오래되어 그 로그는 없습니다."
+  },
+  "empty": {
+    "title": "이 범위에 로그가 없습니다",
+    "description": "범위를 넓히거나 필터를 지우세요. 에이전트에 logs.enabled가 켜진 앱만 로그가 보입니다."
+  },
+  "tab": {
+    "label": "로그",
+    "description": "이 트랜잭션이 실행되는 동안 그 스레드가 남긴 로그입니다.",
+    "traceDescription": "이 트레이스에서 볼 수 있는 모든 트랜잭션의 로그입니다.",
+    "empty": "이 트랜잭션에서 수집된 로그가 없습니다.",
+    "traceEmpty": "이 트레이스에서 수집된 로그가 없습니다.",
+    "openAll": "로그 화면에서 열기"
+  }
+}

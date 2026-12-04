@@ -1272,6 +1272,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/apps/{appId}/logs/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Export the collected log lines of an application as CSV
+     * @description The filters of logs_search; up to 10,000 lines (more: 400 limit_exceeded), newest first; recorded as EXPORT_CSV.
+     */
+    post: operations['logs_export'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/logs/histogram': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Log lines per level over time
+     * @description The filters of logs_search (cursor and limit ignored); buckets of about a sixtieth of the range (10 s to 1 h), non-empty buckets only, oldest first.
+     */
+    post: operations['logs_histogram'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/logs/loggers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The loggers of an application in a time range
+     * @description At most 200 loggers, most lines first; ranges up to 24 h.
+     */
+    get: operations['logs_loggers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/logs/search': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Search the collected log lines of an application
+     * @description Newest first, keyset paging with meta.next_cursor, at most 500 lines a page, ranges up to 24 h (from and to required). Filters: env, instances, levels, a logger prefix, the lines of one transaction or trace, and text: token mode (default) needs every word as a whole token of the message or stack (case-sensitive, indexed), substring mode finds the text anywhere (case-insensitive, within the query limits). Messages and stacks are masked by the agent and the server.
+     */
+    post: operations['logs_search'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/apps/{appId}/map': {
     parameters: {
       query?: never;
@@ -1819,9 +1899,29 @@ export interface paths {
     put?: never;
     /**
      * Request a command of an instance
-     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis: operator; reload_config, env_dump: admin, 403 otherwise) and sends it on the instance's agent session. thread_stack takes exactly one of args.thread_id, args.tx_id (digits); the others take no args. 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
+     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run: admin, 403 otherwise) and sends it on the instance's agent session. thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); the others take no args. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
      */
     post: operations['commands_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/instances/{instanceId}/commands/cooldowns': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Command cooldowns of an instance
+     * @description Per command with a server cooldown (heap_histogram, gc_run: 10 minutes after the last one the agent started, ADR-0010 C-279 (5)) the time it may be requested again; a command that may run now is absent.
+     */
+    get: operations['commands_cooldowns'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1888,6 +1988,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/instances/{instanceId}/profiling-sessions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Profiling sessions of an instance
+     * @description The newest sessions of the instance (limit default 20, at most 50).
+     */
+    get: operations['profiling_list'];
+    put?: never;
+    /**
+     * Start a profiling session on an instance
+     * @description Pushes temporary custom method rules (methods: 1 to 50 items <class glob>#<method glob>, no suffix; JDK, javax, jakarta, agent and ByteBuddy classes are 400 forbidden_pattern) with a TTL (ttl_minutes 1 to 30, default 10) to the instance's agent; the agent reverts them by itself when the TTL ends, also without the server. The session is starting until the agent answers (active, or failed with reject_code). 409 instance_offline without a live session, 409 invalid_state with details.instance_id profiling_not_allowed when the agent's remote-config.allow does not name instrumentation.profiling.*, profiling_running while another session of the instance runs. Audited CUSTOM_METHOD_CHANGED.
+     */
+    post: operations['profiling_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/map': {
     parameters: {
       query?: never;
@@ -1940,6 +2064,66 @@ export interface paths {
      * @description The active (FIRING and ACKED) alerts of every application and of the server itself, newest first, at most 1,000 (meta.truncated beyond): the 14 §4.13 event schema subset of the alert engine's current state (ADR-0010 C-212 (2)). event_id is the FIRING event of the current firing (the acknowledgement target and the deep link's alert); duration_s counts from the firing to now. env keeps that environment's application alerts and the server self alerts.
      */
     get: operations['overview_alerts_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/profiling-sessions/{sessionId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A profiling session
+     * @description The session with its state and remaining time (404 when it does not exist).
+     */
+    get: operations['profiling_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/profiling-sessions/{sessionId}/stop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stop a profiling session early
+     * @description Pushes the removal of the session's rules (stopping, then stopped when the agent applied it; otherwise the TTL still ends it). 409 invalid_state when the session is not active, 409 instance_offline without a live session. Audited CUSTOM_METHOD_CHANGED.
+     */
+    post: operations['profiling_stop'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/profiling-sessions/{sessionId}/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The method summary of a profiling session
+     * @description Per method of the METHOD steps of the instance's profiled transactions that started in the session window (start to end, or now): calls, total, average and largest time, transactions, the transaction of the slowest step. Profiled transactions only (a sample); at most 200 methods, the most total time first. A session that never started has no window and no methods.
+     */
+    get: operations['profiling_summary'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2145,6 +2329,26 @@ export interface paths {
      * @description Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none. A user who sees only some applications gets the transactions of the others as restricted nodes (timing only, restricted: true; their outgoing calls without host and path) and 404 not_found when the root transaction's application is one of them (ADR-0010 C-276).
      */
     get: operations['traces_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/traces/{traceId}/logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The collected log lines of a trace
+     * @description Every application the caller may see, oldest first, at most 1,000 lines; ranges up to 24 h.
+     */
+    get: operations['logs_trace'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2844,13 +3048,24 @@ export interface components {
         | 'argos_server_tls_cert_expiry_days'
         | 'agent_token_expiry_days'
         | 'instance_state'
-        | 'error_group_new';
+        | 'error_group_new'
+        | 'log_errors';
       name: Untrusted;
       /**
        * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN
        * @enum {string|null}
        */
-      unit: 'ms' | 'seconds' | 'days' | 'ratio' | 'score' | 'count' | 'per_second' | 'state' | null;
+      unit:
+        | 'ms'
+        | 'seconds'
+        | 'days'
+        | 'ratio'
+        | 'score'
+        | 'count'
+        | 'per_second'
+        | 'per_minute'
+        | 'state'
+        | null;
     };
     AlertRuleRequest: {
       active_time?: components['schemas']['AlertRuleActiveTimeRequest'][];
@@ -3226,6 +3441,11 @@ export interface components {
       per_instance: components['schemas']['InstanceCollection'][];
       server_drops: components['schemas']['HealthSeries'];
       server_drops_quota: components['schemas']['HealthSeries'];
+    };
+    CommandCooldowns: {
+      cooldowns: {
+        [key: string]: string;
+      };
     };
     CommandDeadlock: {
       thread_ids: number[];
@@ -3737,6 +3957,10 @@ export interface components {
       data: components['schemas']['ChannelView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeCommandCooldowns: {
+      data: components['schemas']['CommandCooldowns'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeCommandQueued: {
       data: components['schemas']['CommandQueued'];
       meta: components['schemas']['QueryMeta'];
@@ -3845,6 +4069,10 @@ export interface components {
       data: components['schemas']['PendingRegistration'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListProfilingSession: {
+      data: components['schemas']['ProfilingSession'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListReportDelivery: {
       data: components['schemas']['ReportDelivery'][];
       meta: components['schemas']['QueryMeta'];
@@ -3867,6 +4095,14 @@ export interface components {
     };
     EnvelopePrivacySettingsView: {
       data: components['schemas']['PrivacySettingsView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeProfilingSession: {
+      data: components['schemas']['ProfilingSession'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeProfilingSummary: {
+      data: components['schemas']['ProfilingSummary'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeRefreshResponse: {
@@ -4215,6 +4451,83 @@ export interface components {
       /** @description Required, not empty, when allowed is true (400 invalid_request, kiosk_session.ip_cidrs required); ignored when allowed is false */
       ip_cidrs?: string[];
     };
+    LogHistogram: {
+      buckets: components['schemas']['LogHistogramBucket'][];
+      /** Format: int32 */
+      step_seconds: number;
+    };
+    LogHistogramBucket: {
+      /** Format: int64 */
+      error: number;
+      /** Format: int64 */
+      info: number;
+      /** Format: date-time */
+      ts: string;
+      /** Format: int64 */
+      warn: number;
+    };
+    LogLogger: {
+      /** Format: int64 */
+      count: number;
+      logger: Untrusted;
+    };
+    LogRow: {
+      /** Format: int32 */
+      app_id: number;
+      env: Untrusted;
+      exception_class: Untrusted | null;
+      instance: Untrusted | null;
+      /** Format: int32 */
+      instance_id: number;
+      /** @enum {string} */
+      level: 'ERROR' | 'WARN' | 'INFO';
+      logger: Untrusted;
+      mdc: {
+        [key: string]: Untrusted;
+      };
+      message: Untrusted;
+      stack: Untrusted | null;
+      thread: Untrusted;
+      trace_id: string | null;
+      truncated: boolean;
+      /** Format: date-time */
+      ts: string;
+      tx_id: string | null;
+    };
+    LogSearchFilters: {
+      env?: string;
+      instance_id?: number[];
+      /** @description ERROR, WARN or INFO; none or empty: every level */
+      level?: string[];
+      /** @description Logger name prefix */
+      logger?: string;
+      /**
+       * @description token (default): every word of q is a whole token (case-sensitive, indexed); substring: q anywhere, case-insensitive, within the query limits
+       * @enum {string}
+       */
+      match?: 'token' | 'substring';
+      /** @description Search text */
+      q?: string;
+      trace_id?: string;
+      tx_id?: string;
+    };
+    LogSearchRequest: {
+      cursor?: string;
+      filters?: components['schemas']['LogSearchFilters'];
+      /**
+       * @description Range start, ISO-8601 UTC (required)
+       * @example 2026-12-04T09:00:00Z
+       */
+      from?: string;
+      /** Format: int32 */
+      limit?: number;
+      /** @description Range end, exclusive, at most 24 h after from (required) */
+      to?: string;
+    };
+    LogSearchResponse: {
+      data: components['schemas']['LogRow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     LoginRequest: {
       password: string;
       username: string;
@@ -4399,6 +4712,68 @@ export interface components {
        * @enum {string}
        */
       default_ip_mode_source: 'settings' | 'config';
+    };
+    ProfilingMethodSummary: {
+      /** Format: double */
+      avg_ms: number;
+      /** Format: int64 */
+      calls: number;
+      /** Format: date-time */
+      example_ts: string | null;
+      example_tx_id: string;
+      /** Format: int64 */
+      max_ms: number;
+      method: Untrusted | null;
+      method_id: string;
+      /** Format: int64 */
+      total_ms: number;
+      /** Format: int64 */
+      transactions: number;
+    };
+    ProfilingSession: {
+      /** Format: date-time */
+      agent_reverted_at: string | null;
+      /** Format: int32 */
+      app_id: number;
+      end_reason: string | null;
+      /** Format: date-time */
+      ended_at: string | null;
+      /** Format: date-time */
+      ends_at: string | null;
+      /** Format: int32 */
+      instance_id: number;
+      methods: string[];
+      reject_code: string | null;
+      /** Format: int64 */
+      remaining_s: number | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string | null;
+      /** @description The requester's user name; deleted-<id> for a deleted user */
+      requested_by_name: Untrusted | null;
+      /** Format: int32 */
+      retransformed_classes: number | null;
+      /** Format: uuid */
+      session_id: string;
+      /** Format: date-time */
+      started_at: string | null;
+      status: string;
+      /** Format: int32 */
+      ttl_s: number;
+    };
+    ProfilingSessionRequest: {
+      methods: string[];
+      /** Format: int32 */
+      ttl_minutes?: number;
+    };
+    ProfilingSummary: {
+      /** Format: date-time */
+      from: string | null;
+      methods: components['schemas']['ProfilingMethodSummary'][];
+      session: components['schemas']['ProfilingSession'];
+      /** Format: date-time */
+      to: string | null;
     };
     /** @description The meta of every response (14 §2.5): request_id and generated_at always, the other fields where the endpoint has them */
     QueryMeta: {
@@ -4834,6 +5209,14 @@ export interface components {
       data: components['schemas']['InstanceComparison'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListLogLogger: {
+      data: components['schemas']['LogLogger'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListLogRow: {
+      data: components['schemas']['LogRow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListMetricName: {
       data: components['schemas']['MetricName'][];
       meta: components['schemas']['QueryMeta'];
@@ -4848,6 +5231,10 @@ export interface components {
     };
     ResponseEnvelopeListSqlStats: {
       data: components['schemas']['SqlStats'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeLogHistogram: {
+      data: components['schemas']['LogHistogram'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeOverview: {
@@ -4920,6 +5307,8 @@ export interface components {
       /** @description Must be true when a value becomes shorter: data outside the new retention is dropped */
       confirm?: boolean;
       /** Format: int32 */
+      logs_days?: number;
+      /** Format: int32 */
       metric_raw_days?: number;
       /** Format: int32 */
       profile_days?: number;
@@ -4949,6 +5338,11 @@ export interface components {
       values: components['schemas']['RetentionValues'];
     };
     RetentionValues: {
+      /**
+       * Format: int32
+       * @description Collected application log lines (ADR-0010 C-280), 1 to 90
+       */
+      logs_days: number;
       /** Format: int32 */
       metric_raw_days: number;
       /** Format: int32 */
@@ -7716,6 +8110,116 @@ export interface operations {
       };
     };
   };
+  logs_export: {
+    parameters: {
+      query?: {
+        /** @description csv (the only format; may be omitted) */
+        format?: 'json' | 'csv';
+        /** @description IANA time zone of the CSV times (UTC by default) */
+        tz?: string;
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description The export */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+    };
+  };
+  logs_histogram: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeLogHistogram'];
+        };
+      };
+    };
+  };
+  logs_loggers: {
+    parameters: {
+      query: {
+        /** @description Range start, ISO-8601 UTC */
+        from: string;
+        /** @description Range end, exclusive */
+        to: string;
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListLogLogger'];
+        };
+      };
+    };
+  };
+  logs_search: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description A page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LogSearchResponse'];
+        };
+      };
+    };
+  };
   app_map_get: {
     parameters: {
       query: {
@@ -8546,6 +9050,28 @@ export interface operations {
       };
     };
   };
+  commands_cooldowns: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeCommandCooldowns'];
+        };
+      };
+    };
+  };
   instances_effective_config: {
     parameters: {
       query?: never;
@@ -8615,6 +9141,57 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListMetricName'];
+        };
+      };
+    };
+  };
+  profiling_list: {
+    parameters: {
+      query?: {
+        /** @description Rows, at most 50 (default 20) */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListProfilingSession'];
+        };
+      };
+    };
+  };
+  profiling_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        instanceId: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProfilingSessionRequest'];
+      };
+    };
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfilingSession'];
         };
       };
     };
@@ -8693,6 +9270,72 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListAlertEventItem'];
+        };
+      };
+    };
+  };
+  profiling_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sessionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfilingSession'];
+        };
+      };
+    };
+  };
+  profiling_stop: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sessionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfilingSession'];
+        };
+      };
+    };
+  };
+  profiling_summary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sessionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfilingSummary'];
         };
       };
     };
@@ -9031,6 +9674,33 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeTrace'];
+        };
+      };
+    };
+  };
+  logs_trace: {
+    parameters: {
+      query: {
+        /** @description Range start, ISO-8601 UTC */
+        from: string;
+        /** @description Range end, exclusive */
+        to: string;
+      };
+      header?: never;
+      path: {
+        traceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListLogRow'];
         };
       };
     };

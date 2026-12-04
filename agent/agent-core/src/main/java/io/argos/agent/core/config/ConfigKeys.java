@@ -124,6 +124,10 @@ public final class ConfigKeys {
   public static final String INSTRUMENTATION_CUSTOM_METHODS = "instrumentation.custom-methods";
   public static final String INSTRUMENTATION_CUSTOM_METHODS_MAX_CLASSES =
       "instrumentation.custom-methods.max-classes-per-pattern";
+  public static final String INSTRUMENTATION_PROFILING_METHODS =
+      "instrumentation.profiling.methods";
+  public static final String INSTRUMENTATION_PROFILING_TTL_SECONDS =
+      "instrumentation.profiling.ttl-seconds";
   public static final String INSTRUMENTATION_APP_PACKAGES = "instrumentation.app-packages";
   public static final String INSTRUMENTATION_SERVICE_DICTIONARY_MAX =
       "instrumentation.service-dictionary-max";
@@ -148,6 +152,9 @@ public final class ConfigKeys {
   /** ASYNC step per propagated executor task (10 §6.6, §15; default false). */
   public static final String ASYNC_STEP = "async.step";
 
+  /** The first key name of a Redis command in its operation text (ADR-0010 C-279 A (1)). */
+  public static final String REDIS_CAPTURE_KEY = "redis.capture-key";
+
   // --- buffer.*, sender.* ---------------------------------------------------------------------
   public static final String TRANSACTION_CAPACITY = "buffer.transaction.capacity";
   public static final String BUFFER_MAX_AGE_SECONDS = "buffer.max-age-seconds";
@@ -160,6 +167,12 @@ public final class ConfigKeys {
   // --- metrics.*, stats.*, active.* -----------------------------------------------------------
   public static final String METRICS_INTERVAL_SECONDS = "metrics.interval-seconds";
   public static final String METRICS_MAX_SERIES = "metrics.max-series";
+
+  /** The application's Micrometer meters as app_ series (ADR-0010 C-279 A (4)). */
+  public static final String METRICS_MICROMETER_ENABLED = "metrics.micrometer.enabled";
+
+  public static final String METRICS_MICROMETER_MAX_SERIES = "metrics.micrometer.max-series";
+
   public static final String STATS_WINDOW_SECONDS = "stats.window-seconds";
   public static final String STATS_MAX_KEYS = "stats.max-keys";
   public static final String ACTIVE_SNAPSHOT_INTERVAL_SECONDS = "active.snapshot-interval-seconds";
@@ -173,6 +186,15 @@ public final class ConfigKeys {
   public static final String ENV_DUMP_MASK_PATTERNS = "commands.env-dump.mask-patterns";
   public static final String THREAD_DUMP_COOLDOWN_SECONDS = "commands.thread-dump.cooldown-seconds";
   public static final String THREAD_DUMP_MAX_BYTES = "commands.thread-dump.max-bytes";
+
+  // --- logs.* (application log collection, ADR-0010 C-280) -----------------------------------
+  public static final String LOGS_ENABLED = "logs.enabled";
+  public static final String LOGS_LEVEL = "logs.level";
+  public static final String LOGS_EXCLUDE_LOGGERS = "logs.exclude-loggers";
+  public static final String LOGS_MAX_PER_SECOND = "logs.max-per-second";
+  public static final String LOGS_MASK_KEYS = "logs.mask-keys";
+  public static final String LOGS_MDC_KEYS = "logs.mdc-keys";
+  public static final String LOGS_CAPTURE_STDOUT = "logs.capture-stdout";
 
   // --- remote-config.*, log.* -----------------------------------------------------------------
   public static final String REMOTE_CONFIG_ALLOW = "remote-config.allow";
@@ -238,7 +260,9 @@ public final class ConfigKeys {
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
-          + " metrics.interval-seconds, transaction.max-duration-ms";
+          + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
+          + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
+          + " metrics.micrometer.enabled";
 
   private static final Map<String, KeySpec> SPECS = new LinkedHashMap<String, KeySpec>();
   private static final List<KeySpec> FAMILIES = new ArrayList<KeySpec>();
@@ -470,6 +494,25 @@ public final class ConfigKeys {
                 10_000,
                 "Classes one custom pattern may match before it is disabled.")
             .remote(KeySpec.Remote.N));
+    // ADR-0010 C-279 (6): a profiling session, pushed by the collector only (a local value is
+    // ignored); its items are custom method items without a suffix, reverted by the agent itself
+    // when the TTL ends.
+    add(
+        list(
+                INSTRUMENTATION_PROFILING_METHODS,
+                "",
+                "Profiling session methods (pushed only): <class glob>#<method glob>, at most 50.")
+            .format(KeySpec.Format.CUSTOM_METHOD)
+            .items(50, 800)
+            .remote(KeySpec.Remote.N));
+    add(
+        integer(
+                INSTRUMENTATION_PROFILING_TTL_SECONDS,
+                "600",
+                60,
+                1_800,
+                "Seconds a profiling session lasts before the agent reverts it (pushed only).")
+            .remote(KeySpec.Remote.N));
     add(
         list(
                 INSTRUMENTATION_APP_PACKAGES,
@@ -545,6 +588,12 @@ public final class ConfigKeys {
     add(
         bool(ASYNC_STEP, "false", "Records an ASYNC step per propagated task.")
             .remote(KeySpec.Remote.Y));
+    add(
+        bool(
+                REDIS_CAPTURE_KEY,
+                "false",
+                "Adds the first key name (never a value) to a Redis command's operation text.")
+            .remote(KeySpec.Remote.N));
 
     // buffer.*, sender.*
     add(
@@ -586,6 +635,20 @@ public final class ConfigKeys {
             .remote(KeySpec.Remote.Y));
     add(
         integer(METRICS_MAX_SERIES, "500", 1, 500, "Metric series per instance.")
+            .remote(KeySpec.Remote.N));
+    add(
+        bool(
+                METRICS_MICROMETER_ENABLED,
+                "true",
+                "Sends the application's Micrometer meters as app_ series.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                METRICS_MICROMETER_MAX_SERIES,
+                "200",
+                0,
+                500,
+                "Micrometer (app_) series at most, inside metrics.max-series.")
             .remote(KeySpec.Remote.N));
     add(
         integer(STATS_WINDOW_SECONDS, "10", 1, 3600, "Seconds of one statistics window.")
@@ -633,6 +696,52 @@ public final class ConfigKeys {
                 1_048_576,
                 "Bytes of a thread dump result before it is truncated.")
             .remote(KeySpec.Remote.N));
+
+    // logs.* (ADR-0010 C-280)
+    add(
+        bool(LOGS_ENABLED, "false", "Collects application log lines (Logback, Log4j 2, Log4j 1).")
+            .remote(KeySpec.Remote.Y));
+    add(
+        enumeration(
+                LOGS_LEVEL,
+                "WARN",
+                "Least severe collected log level: ERROR, WARN or INFO.",
+                "ERROR",
+                "WARN",
+                "INFO")
+            .remote(KeySpec.Remote.Y));
+    add(
+        list(LOGS_EXCLUDE_LOGGERS, "", "Logger name prefixes whose lines are not collected.")
+            .format(KeySpec.Format.TEXT)
+            .items(64, 256)
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                LOGS_MAX_PER_SECOND,
+                "200",
+                1,
+                1000,
+                "Log lines collected per second per instance (burst 1,000); more are dropped.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        list(
+                LOGS_MASK_KEYS,
+                "",
+                "Extra key names whose key=value and JSON values are masked in log lines.")
+            .format(KeySpec.Format.QUERY_PARAM)
+            .items(32, 64)
+            .remote(KeySpec.Remote.Y));
+    add(
+        list(LOGS_MDC_KEYS, "", "MDC keys whose values are collected with each log line.")
+            .format(KeySpec.Format.QUERY_PARAM)
+            .items(16, 128)
+            .remote(KeySpec.Remote.N));
+    add(
+        bool(
+                LOGS_CAPTURE_STDOUT,
+                "false",
+                "Also collects lines written to System.out (INFO) and System.err (WARN).")
+            .remote(KeySpec.Remote.Y));
 
     // remote-config.*, log.*
     add(

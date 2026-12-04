@@ -49,6 +49,7 @@ AgentService
 ├─ SendProfiles(ProfileBatch)                returns (Ack)      // 프로파일(샘플링된 트랜잭션의 step)
 ├─ SendMetrics(MetricBatch)                  returns (Ack)      // 카운터(5초 격자) + 에이전트 자기 메트릭
 ├─ SendStats(StatBatch)                      returns (Ack)      // 전수 SQL·외부 호출 10초 창 통계(D-12)
+├─ SendLogs(LogBatch)                        returns (Ack)      // 애플리케이션 로그 줄(가산, ADR-0010 C-280)
 └─ SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack)  // 진행 중 트랜잭션 5초 스냅샷
 ```
 
@@ -60,6 +61,7 @@ AgentService
 | SendMetrics | unary | 5초 격자마다 1회 | 5초 |
 | SendStats | unary | 10초 창 종료마다 1회 | 5초 |
 | SendActiveSnapshot | unary | 5초마다 1회(진행 중 0건이면 `total_active=0`로 전송) | 3초 |
+| SendLogs | unary | 1초 틱마다(줄이 있을 때), 배치 ≤ 1,000줄·약 1 MiB. `AgentHello.log_batches = true`인 에이전트만. 이전 서버의 `UNIMPLEMENTED`면 에이전트는 그 세션 동안 로그 배치를 버리고 센다 | 5초 |
 
 데이터 RPC는 `Session`이 `ServerHello.accepted = true`로 수립된 뒤에만 허용된다. 서버가 세션을 모르면(서버 재시작 등) `FAILED_PRECONDITION`(detail `SESSION_REQUIRED`)을 돌려주고, 에이전트는 세션을 다시 수립한 뒤 **같은 배치를 같은 `seq`로** 재전송한다.
 
@@ -128,7 +130,10 @@ enum CommandType {
   SELF_DIAGNOSTICS = 3;   // 자가 진단 리포트. 운영자 이상
   CONFIG_RELOAD = 4;      // 로컬 설정 파일 재로드. 관리자
   ENV_DUMP = 5;           // 환경변수·시스템 프로퍼티(에이전트 측 마스킹). 관리자
-  reserved 6 to 9;        // 1.x: HEAP_HISTOGRAM, GC_RUN, LOADED_CLASSES
+  reserved 6 to 9;        // 프로토콜 v1부터 예약. 예약 범위는 줄일 수 없어(buf breaking) 진단 명령은 10~12 (C-279 (5))
+  HEAP_HISTOGRAM = 10;    // 상위 100 클래스(GC.class_histogram, 전체 GC 선행). 관리자, 10분 쿨다운
+  GC_RUN = 11;            // 명시적 GC 1회. 관리자, 10분 쿨다운
+  LOADED_CLASSES = 12;    // args "prefix"(패키지 접두, 선택), 이름 ≤ 5,000. 운영자 이상
 }
 
 message KeyValue { string key = 1; string value = 2; }   // key ≤ 128B, value ≤ 1 KiB
@@ -185,6 +190,7 @@ message AgentHello {
   repeated string instrumentation_modules = 24;  // 활성 모듈 이름 목록
   optional bool plaintext = 25;        // 가산(C-101): server.tls=false로 접속하면 true. 서버는 연결 자체로도 판정(§5 검사 3)
   optional bool check_only = 26;       // 가산(C-240 (1)·C-244 (2)): `--check` 전용 Hello. 등록·세션 없음(§5 "check-only Hello"). 일반 에이전트는 넣지 않는다
+  optional bool log_batches = 27;       // 가산(ADR-0010 C-280): SendLogs를 보낼 수 있는 에이전트. 이전 서버는 무시
 }
 
 message ServerHello {
@@ -321,6 +327,7 @@ enum AgentEventType {
   KILL_SWITCH_ON = 4; KILL_SWITCH_OFF = 5;
   SELF_CPU_HIGH = 6;                   // 에이전트 스레드 CPU 임계 초과 → 샘플링 자동 하향
   CONFIG_FILE_RELOADED = 7;
+  PROFILING_ENDED = 8;    // 프로파일링 세션이 에이전트에서 끝남(TTL), detail "<세션 id> ttl" (C-279 (6))
 }
 
 message SessionClose { CloseReason reason = 1; string message = 2; uint32 retry_after_s = 3; }
@@ -411,7 +418,8 @@ message ProfileStep {
   uint32 elapsed_us = 5;               // SQL: exec + fetch
   uint32 fetch_us = 6;                 // SQL만
   uint64 name_id = 7;                  // SQL_TEXT / HOST / METHOD_NAME / CLASS 사전
-  uint64 target_id = 8;                // SQL·DBC·COMMIT: DB_TARGET, HTTP_CALL: HOST, 그 외 0
+  uint64 target_id = 8;                // SQL·DBC·COMMIT: DB_TARGET, HTTP_CALL·MESSAGE_STEP: HOST, 그 외 0
+                                       // (Redis 명령은 HTTP_CALL, Kafka 송신은 MESSAGE_STEP, status 0, detail = 명령 이름·토픽, ADR-0010 C-279 A)
   uint32 rows = 9;                     // SQL fetch 행수, HTTP 응답 바이트(≤ u32)
   uint32 status = 10;                  // HTTP 상태 코드
   FailureKind failure = 11;
@@ -471,6 +479,21 @@ message ActiveTransaction {
   string user_id = 11; bytes remote_ip = 12;   // 모드 적용
 }
 enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_DBC_WAIT = 3; IN_HTTP = 4; IN_ASYNC = 5; }
+
+// 가산(ADR-0010 C-280, 10 §6.9): 애플리케이션 로그 줄. 모든 텍스트는 에이전트가 마스킹해 보내고 서버가 다시 마스킹한다
+message LogBatch { BatchHeader header = 1; repeated LogRecord records = 2; }   // records ≤ 1,000
+message LogRecord {
+  int64 ts_ms = 1; LogLevel level = 2;
+  string logger = 3;                   // ≤ 256 B. 표준 출력은 "System.out"·"System.err"(C-280 (11))
+  string thread = 4;                   // ≤ 128 B
+  string message = 5;                  // 포맷된 메시지, 마스킹, ≤ 8 KiB
+  uint64 tx_id = 6; bytes trace_id = 7; uint64 span_id = 8;   // 트랜잭션 밖이면 0·빈 값
+  string exception_class = 9;          // ≤ 256 B
+  string stack = 10;                   // 마스킹, ≤ 64프레임·원인 3개·16 KiB
+  bool truncated = 11;                 // message 또는 stack이 상한에서 잘림
+  repeated KeyValue mdc = 12;          // logs.mdc-keys 값만(기본 없음), 마스킹, ≤ 16쌍
+}
+enum LogLevel { LOG_LEVEL_UNSPECIFIED = 0; LOG_LEVEL_ERROR = 1; LOG_LEVEL_WARN = 2; LOG_LEVEL_INFO = 3; }   // FATAL은 ERROR, DEBUG·TRACE는 보내지 않는다
 ```
 
 ### 4.4 필드 규칙

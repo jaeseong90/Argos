@@ -117,8 +117,11 @@ describe('T-UI-006 application instance (createAppI18n)', () => {
 
     expect([...calls].sort()).toEqual(
       [
+        // The trace screen's Logs tab (ADR-0010 C-280 (5)) uses the logs namespace.
+        catalogPath('en', 'logs'),
         catalogPath('en', 'trace'),
         catalogPath('en', 'tx'),
+        catalogPath('ko', 'logs'),
         catalogPath('ko', 'trace'),
         catalogPath('ko', 'tx'),
       ].sort(),
@@ -129,7 +132,7 @@ describe('T-UI-006 application instance (createAppI18n)', () => {
 
     // Loaded once: entering the route again loads nothing.
     await loadRouteNamespaces('trace', i18n);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
   });
 
   it('T-UI-006 the dashboard route loads the dashboard catalog', async () => {

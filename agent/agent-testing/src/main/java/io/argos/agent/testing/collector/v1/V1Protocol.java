@@ -42,6 +42,7 @@ import io.argos.proto.v1.Heartbeat;
 import io.argos.proto.v1.HeartbeatAck;
 import io.argos.proto.v1.InstanceState;
 import io.argos.proto.v1.KeyValue;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricSample;
 import io.argos.proto.v1.MetricSeries;
@@ -335,6 +336,11 @@ public final class V1Protocol implements CollectorProtocol {
           request,
           request.getItemsCount(),
           response);
+    }
+
+    @Override
+    public void sendLogs(LogBatch request, StreamObserver<Ack> response) {
+      unary(BatchKind.LOGS, request.getHeader(), request, request.getRecordsCount(), response);
     }
 
     private void unary(

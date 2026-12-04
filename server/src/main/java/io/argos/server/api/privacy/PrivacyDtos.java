@@ -170,7 +170,7 @@ final class PrivacyDtos {
     }
   }
 
-  /** The six retention values (14 §4.14 field names), whole days. */
+  /** The seven retention values (14 §4.14 field names, logs of ADR-0010 C-280), whole days. */
   record RetentionValues(
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("xlog_days") int xlogDays,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("profile_days") int profileDays,
@@ -180,11 +180,16 @@ final class PrivacyDtos {
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("rollup_1m_days")
           int rollup1mDays,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("rollup_1h_days")
-          int rollup1hDays) {
+          int rollup1hDays,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "Collected application log lines (ADR-0010 C-280), 1 to 90")
+          @JsonProperty("logs_days")
+          int logsDays) {
 
     static RetentionValues of(RetentionSettings s) {
       return new RetentionValues(
-          s.xlog(), s.profile(), s.stat(), s.metric(), s.rollup1m(), s.rollup1h());
+          s.xlog(), s.profile(), s.stat(), s.metric(), s.rollup1m(), s.rollup1h(), s.logs());
     }
   }
 
@@ -256,6 +261,7 @@ final class PrivacyDtos {
           @Nullable Integer rollup1mDays,
       @Schema(minimum = "1", maximum = "36500") @JsonProperty("rollup_1h_days")
           @Nullable Integer rollup1hDays,
+      @Schema(minimum = "1", maximum = "90") @JsonProperty("logs_days") @Nullable Integer logsDays,
       @Schema(
               description =
                   "Must be true when a value becomes shorter: data outside the new retention is"

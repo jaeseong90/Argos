@@ -159,4 +159,25 @@ public interface CommandStore {
 
   /** Whether the instance exists (archived ones included). */
   boolean instanceExists(int instanceId);
+
+  /**
+   * When the newest command of {@code type} on the instance that the agent started was sent: one
+   * that is sent and waiting, done, or that the agent ran and failed ({@code agent_failed}); a
+   * command the agent refused, cooled down or never received does not count (ADR-0010 C-279 (5)
+   * server cooldown). Read from the instance's newest commands (the per-instance retention keeps
+   * 100).
+   */
+  default Optional<Instant> lastStarted(int instanceId, String type) {
+    for (CommandRow row : listByInstance(instanceId, 100)) {
+      if (!row.type().equals(type) || row.sentAt() == null) {
+        continue;
+      }
+      if (SENT.equals(row.status())
+          || DONE.equals(row.status())
+          || (FAILED.equals(row.status()) && "agent_failed".equals(row.errorCode()))) {
+        return Optional.of(row.sentAt());
+      }
+    }
+    return Optional.empty();
+  }
 }

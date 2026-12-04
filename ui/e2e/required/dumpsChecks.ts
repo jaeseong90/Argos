@@ -62,16 +62,28 @@ export const SLOW_MS = 8_000;
 /** The buttons of each role in the commands tab (SEC-21, docs/16 §5). */
 export const COMMAND_BUTTONS: Readonly<Record<Role, readonly string[]>> = {
   viewer: [],
-  operator: ['thread_dump', 'thread_stack', 'self_diagnosis'],
-  admin: ['thread_dump', 'thread_stack', 'self_diagnosis', 'reload_config', 'env_dump'],
+  operator: ['thread_dump', 'thread_stack', 'self_diagnosis', 'loaded_classes'],
+  admin: [
+    'thread_dump',
+    'thread_stack',
+    'self_diagnosis',
+    'loaded_classes',
+    'reload_config',
+    'env_dump',
+    'heap_histogram',
+    'gc_run',
+  ],
 };
-/** Every command type (docs/14 §4.10). */
+/** Every command type (docs/14 §4.10; the diagnostic commands of ADR-0010 C-279 (5)). */
 export const COMMAND_TYPES = [
   'thread_dump',
   'thread_stack',
   'self_diagnosis',
+  'loaded_classes',
   'reload_config',
   'env_dump',
+  'heap_histogram',
+  'gc_run',
 ] as const;
 
 /** State groups of the viewer (Thread.State; NEW, TERMINATED and none are OTHER). */

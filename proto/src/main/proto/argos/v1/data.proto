@@ -307,3 +307,46 @@ enum ActiveState {
   IN_HTTP = 4;
   IN_ASYNC = 5;
 }
+
+// Additive (ADR-0010 C-280, 11 §4.3, protocol_version stays 1): application log lines of one
+// instance, sent with SendLogs by an agent that set AgentHello.log_batches. records <= 1,000.
+message LogBatch {
+  BatchHeader header = 1;
+  repeated LogRecord records = 2;
+}
+
+// One application log line (ClickHouse logs row). Every text is masked by the agent before it is
+// sent (built-in rules of 10 §6.9.2) and masked again by the server (12 §3.5).
+message LogRecord {
+  // Agent clock, epoch milliseconds of the log event.
+  int64 ts_ms = 1;
+  LogLevel level = 2;
+  // Logger name, <= 256 B.
+  string logger = 3;
+  // Thread name, <= 128 B.
+  string thread = 4;
+  // The formatted message, masked, <= 8 KiB (the cut is marked by truncated).
+  string message = 5;
+  // Transaction of the logging thread (DSN-02-09); 0 outside a transaction.
+  uint64 tx_id = 6;
+  // 16 bytes, or empty outside a transaction.
+  bytes trace_id = 7;
+  uint64 span_id = 8;
+  // Fully qualified class of the logged throwable, <= 256 B; empty without one.
+  string exception_class = 9;
+  // The throwable as text ("Class: message", "\tat ..." frames, "Caused by: ..."), masked, at most
+  // 64 frames and 3 causes, <= 16 KiB.
+  string stack = 10;
+  // message or stack was cut at its cap.
+  bool truncated = 11;
+  // Values of the logs.mdc-keys allowlist (empty by default), masked; <= 16 pairs.
+  repeated KeyValue mdc = 12;
+}
+
+// Level of a log line. FATAL (Log4j) is sent as LOG_LEVEL_ERROR; DEBUG and TRACE are never sent.
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_ERROR = 1;
+  LOG_LEVEL_WARN = 2;
+  LOG_LEVEL_INFO = 3;
+}

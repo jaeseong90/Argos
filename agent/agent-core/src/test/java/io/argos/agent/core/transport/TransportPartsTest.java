@@ -665,7 +665,11 @@ class TransportPartsTest {
         .containsEntry(TransportCounters.TRANSPORT_UP, 1L)
         .containsEntry(TransportCounters.CLOCK_OFFSET, -5L)
         .containsEntry(TransportCounters.DICTIONARY_ENTRIES_SENT, 2L);
-    assertThat(counters.snapshot().size()).isLessThanOrEqualTo(26);
+    // Four counters per batch kind (six kinds with LOGS, ADR-0010 C-280), five session and
+    // transport counters, and the clock offset once known: a fixed set.
+    assertThat(counters.snapshot())
+        .containsEntry("argos_agent_batches_sent_total{kind=\"logs\"}", 0L)
+        .hasSize(4 * BatchKind.COUNT + 5 + 1);
   }
 
   // --- UTF-8 caps

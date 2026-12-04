@@ -152,8 +152,16 @@ enum CommandType {
   CONFIG_RELOAD = 4;
   // Environment variables and system properties, masked by the agent (SEC-20). Administrator.
   ENV_DUMP = 5;
-  // 1.x: HEAP_HISTOGRAM, GC_RUN, LOADED_CLASSES.
+  // 6 to 9 stay reserved since protocol v1: a reserved range cannot shrink (buf breaking), so the
+  // diagnostic commands of ADR-0010 C-279 (5) use 10 to 12.
   reserved 6 to 9;
+  // Top 100 classes of the heap histogram (HotSpot DiagnosticCommand GC.class_histogram, which runs
+  // a full GC first). Administrator, 10-minute cooldown (ADR-0010 C-279 (5)).
+  HEAP_HISTOGRAM = 10;
+  // Explicit garbage collection (System.gc). Administrator, 10-minute cooldown.
+  GC_RUN = 11;
+  // Loaded class names (arg: "prefix", a package prefix), <= 5,000 names. Operator or above.
+  LOADED_CLASSES = 12;
 }
 
 // key <= 128 B, value <= 1 KiB.

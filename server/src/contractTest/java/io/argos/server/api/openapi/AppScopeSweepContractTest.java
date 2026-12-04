@@ -196,7 +196,10 @@ class AppScopeSweepContractTest {
             "GET /api/v1/reports",
             "GET /api/v1/alerts/events",
             "GET /api/v1/instances/{instanceId}",
-            "POST /api/v1/instances/{instanceId}/commands");
+            "POST /api/v1/instances/{instanceId}/commands",
+            // ADR-0010 C-279: the command cooldowns and the profiling sessions of an instance.
+            "GET /api/v1/instances/{instanceId}/commands/cooldowns",
+            "GET /api/v1/instances/{instanceId}/profiling-sessions");
   }
 
   /** The operation's path: the hidden application and instance, plausible keys and query. */

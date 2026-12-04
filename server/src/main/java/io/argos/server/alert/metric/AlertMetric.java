@@ -90,7 +90,12 @@ public enum AlertMetric {
   /** Instance DOWN (12 §4.2): decided by the instance state transitions, not by evaluation. */
   INSTANCE_STATE(Source.EVENT, Unit.STATE, false, Aggregation.MAX, Targets.APP_INSTANCE),
   /** A new error group appeared (S, not in this version: no value). */
-  ERROR_GROUP_NEW(Source.NONE, Unit.COUNT, false, Aggregation.SUM, Targets.APP_ONLY);
+  ERROR_GROUP_NEW(Source.NONE, Unit.COUNT, false, Aggregation.SUM, Targets.APP_ONLY),
+  /**
+   * ERROR log lines per minute over the window (ADR-0010 C-280 (8)): the collected lines of the
+   * {@code logs} table (an application without {@code logs.enabled} has none, value 0).
+   */
+  LOG_ERRORS(Source.LOG, Unit.PER_MINUTE, false, Aggregation.SUM, Targets.APP_INSTANCE);
 
   private final Source source;
   private final Unit unit;
@@ -170,6 +175,8 @@ public enum AlertMetric {
     REGISTRY,
     /** The server's own meters. */
     SELF,
+    /** The {@code logs} table in ClickHouse (ADR-0010 C-280). */
+    LOG,
     /** Transitions decided outside the evaluation loop. */
     EVENT,
     /** Not computable in this version. */
@@ -192,6 +199,8 @@ public enum AlertMetric {
     COUNT,
     /** Per second. */
     PER_SECOND,
+    /** Per minute (ADR-0010 C-280 {@code log_errors}). */
+    PER_MINUTE,
     /** 1 = DOWN. */
     STATE
   }

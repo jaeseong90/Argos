@@ -18,6 +18,7 @@ public final class MetricRouter implements MetricProvider {
   private final ClickHouseProvider clickHouse;
   private final SelfProvider self;
   private final Duration retention;
+  private final LogErrorsProvider logs;
 
   public MetricRouter(
       WindowProvider windows,
@@ -26,6 +27,19 @@ public final class MetricRouter implements MetricProvider {
       ClickHouseProvider clickHouse,
       SelfProvider self,
       Duration retention) {
+    this(windows, counters, registry, clickHouse, self, retention, null);
+  }
+
+  /** The router with the log line source of {@code log_errors} (ADR-0010 C-280). */
+  public MetricRouter(
+      WindowProvider windows,
+      CounterProvider counters,
+      RegistryProvider registry,
+      ClickHouseProvider clickHouse,
+      SelfProvider self,
+      Duration retention,
+      LogErrorsProvider logs) {
+    this.logs = logs;
     this.windows = windows;
     this.counters = counters;
     this.registry = registry;
@@ -47,6 +61,7 @@ public final class MetricRouter implements MetricProvider {
       case COUNTER -> longWindow && clickHouse != null ? clickHouse.read(r) : counters.read(r);
       case REGISTRY -> registry.read(r);
       case SELF -> self.read(r);
+      case LOG -> logs != null ? logs.read(r) : MetricValue.unavailable();
       case EVENT, NONE -> MetricValue.unavailable();
     };
   }

@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The tab strip of the instance detail (docs/15 §9.8, `tab=` of InstanceQ, SEC-64 validated):
-// metrics (default), environment, commands, thread dumps. WAI-ARIA tabs with automatic activation:
+// metrics (default), environment, commands, thread dumps, profiling (ADR-0010 C-279 (6)). WAI-ARIA tabs with automatic activation:
 // Left/Right move and select, Home/End go to the first and last tab, and only the selected tab is
 // in the tab order (docs/15 §13).
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-export type InstanceTab = 'metrics' | 'env' | 'commands' | 'dumps';
+export type InstanceTab = 'metrics' | 'env' | 'commands' | 'dumps' | 'profiling';
 
 /** Tabs in display order. */
-export const INSTANCE_TABS: readonly InstanceTab[] = ['metrics', 'env', 'commands', 'dumps'];
+export const INSTANCE_TABS: readonly InstanceTab[] = [
+  'metrics',
+  'env',
+  'commands',
+  'dumps',
+  'profiling',
+];
 
 export interface InstanceTabsProps {
   readonly active: InstanceTab;
@@ -39,6 +45,8 @@ export function InstanceTabs({ active, onChange, children }: InstanceTabsProps) 
         return t('instance:tabs.commands');
       case 'dumps':
         return t('instance:tabs.dumps');
+      case 'profiling':
+        return t('instance:tabs.profiling');
     }
   };
   const move = (event: KeyboardEvent<HTMLButtonElement>): void => {

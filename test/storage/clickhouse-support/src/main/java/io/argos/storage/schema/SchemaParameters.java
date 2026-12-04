@@ -17,14 +17,16 @@ import java.util.regex.Pattern;
 public final class SchemaParameters {
 
   /**
-   * The five raw tables (13 §3): the only tables the batch writer may insert into (ADR-0007 C-60).
+   * The raw tables (13 §3, and {@code logs} of V004, ADR-0010 C-280): the only tables the writer
+   * may insert into (ADR-0007 C-60).
    */
   public static final List<String> RAW_TABLES =
-      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw");
+      List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs");
 
-  /** Retention keys of 13 §8 ({@code argos.storage.retention.<key>}). */
+  /** Retention keys of 13 §8 ({@code argos.storage.retention.<key>}) and V004's logs-days. */
   public static final List<String> RETENTION_KEYS =
-      List.of("xlog-days", "profile-days", "raw-days", "rollup-1m-days", "rollup-1h-days");
+      List.of(
+          "xlog-days", "profile-days", "raw-days", "rollup-1m-days", "rollup-1h-days", "logs-days");
 
   private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern PREFIX = Pattern.compile("[A-Za-z0-9_]*");
@@ -45,7 +47,7 @@ public final class SchemaParameters {
     this.retentionDays = Collections.unmodifiableMap(new LinkedHashMap<>(retention));
   }
 
-  /** Defaults: database {@code argos}, no prefix, retention 30/7/14/90/365. */
+  /** Defaults: database {@code argos}, no prefix, retention 30/7/14/90/365, logs 7. */
   public static SchemaParameters defaults() {
     Map<String, Integer> retention = new LinkedHashMap<>();
     retention.put("xlog-days", 30);
@@ -53,6 +55,7 @@ public final class SchemaParameters {
     retention.put("raw-days", 14);
     retention.put("rollup-1m-days", 90);
     retention.put("rollup-1h-days", 365);
+    retention.put("logs-days", 7);
     return new SchemaParameters("argos", "", retention);
   }
 

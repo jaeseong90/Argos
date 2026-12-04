@@ -148,8 +148,11 @@ public class ConfigChangeService
   /** The custom method instrumentation key (docs/agent-config.md, 16 §5.7). */
   static final String CUSTOM_METHODS_KEY = "instrumentation.custom-methods";
 
+  /** The keys of a profiling session (ADR-0010 C-279 (6)), never proposed as configuration. */
+  static final String PROFILING_PREFIX = "instrumentation.profiling.";
+
   private static final Set<String> MASK_PATTERN_KEYS =
-      Set.of("capture.mask-patterns", "commands.env-dump.mask-patterns");
+      Set.of("capture.mask-patterns", "commands.env-dump.mask-patterns", "logs.mask-keys");
   private static final int LOCKS = 64;
   private static final int AUDIT_INSTANCES = 100;
 
@@ -305,6 +308,14 @@ public class ConfigChangeService
       throw new ApiException(
               ErrorCode.INVALID_REQUEST, "The kill switch is changed through its own endpoint")
           .detail("changes.enabled", "use_kill_switch");
+    }
+    for (String key : values.keySet()) {
+      if (key.startsWith(PROFILING_PREFIX)) {
+        // ADR-0010 C-279 (6): a profiling session is temporary, never server-held configuration.
+        throw new ApiException(
+                ErrorCode.INVALID_REQUEST, "Profiling keys are set by a profiling session only")
+            .detail("changes." + key, "use_profiling_session");
+      }
     }
     return proposeKind(principal, actor, appId, reason, values, targets, KIND_CONFIG, null);
   }
@@ -1347,6 +1358,9 @@ public class ConfigChangeService
     List<String> common = new ArrayList<>();
     if (!instances.isEmpty()) {
       for (String key : AgentKeySchema.remotableKeys()) {
+        if (key.startsWith(PROFILING_PREFIX)) {
+          continue;
+        }
         if (allows.values().stream().allMatch(a -> a.matches(key))) {
           common.add(key);
         }
@@ -1379,6 +1393,8 @@ public class ConfigChangeService
     Map<String, AppConfigValue> held = repository.appConfig(instance.appId());
     Map<UUID, Map<Integer, ResultRow>> results = resultsByChange(held);
     Set<String> keys = new LinkedHashSet<>(AgentKeySchema.remotableKeys());
+    // C-279 (6): a profiling session is not configuration (14 §4.10 profiling-sessions).
+    keys.removeIf(k -> k.startsWith(PROFILING_PREFIX));
     keys.addAll(new TreeMap<>(held).keySet());
     List<Effective> out = new ArrayList<>();
     for (String key : keys) {

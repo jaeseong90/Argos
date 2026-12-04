@@ -22,6 +22,7 @@ import io.argos.server.config.TestingHooks;
 import io.argos.server.ingest.api.ApdexProvider;
 import io.argos.server.ingest.api.DictionaryIntake;
 import io.argos.server.ingest.api.IngestPipeline;
+import io.argos.server.logs.api.LogIntake;
 import io.argos.server.ops.tls.CertReloader;
 import io.argos.server.session.AgentVersionRange;
 import io.argos.server.session.CachingSessionStore;
@@ -192,7 +193,8 @@ public class CollectorConfiguration {
       Clock clock,
       InstanceStateTracker states,
       ServerBuild build,
-      ObjectProvider<TestingHooks> testingHooks) {
+      ObjectProvider<TestingHooks> testingHooks,
+      ObjectProvider<LogIntake> logIntake) {
     AgentServiceImpl service =
         new AgentServiceImpl(
             limits,
@@ -213,6 +215,8 @@ public class CollectorConfiguration {
             metrics,
             clock);
     service.instanceStates(states);
+    // ADR-0010 C-280 (10): SendLogs hands decoded lines to the log component.
+    service.logIntake(logIntake.getIfAvailable());
     // 18 §19: development builds only (a release build ignores argos.testing.*, TestingHooks).
     service.ingestFaults(
         IngestFaultInjector.from(

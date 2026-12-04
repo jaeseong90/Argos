@@ -109,5 +109,7 @@ export function retentionFieldLabel(t: T, field: RetentionField): string {
       return t('admin:retention.field.rollup1m');
     case 'rollup_1h_days':
       return t('admin:retention.field.rollup1h');
+    case 'logs_days':
+      return t('admin:retention.field.logs');
   }
 }

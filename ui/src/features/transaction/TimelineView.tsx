@@ -32,7 +32,7 @@ import { isNPlusOne } from './model/criticalPath';
 import { isPointEventType, nodeSelfTime, type Interval } from './model/selfTime';
 import { isSummaryStep, profileTotal, timelineItems, type TimelineItem } from './model/timeline';
 import type { GroupNode, TreeNode } from './model/tree';
-import { StepName, StepTypeBadge } from './parts';
+import { StepName, StepTypeBadge, stepBadgeLabel } from './parts';
 
 export interface TimelineViewProps {
   readonly detail: TransactionDetail;
@@ -152,7 +152,7 @@ export function TimelineView({
       return (
         <WaterfallRow
           depth={depth + 1}
-          icon={<StepTypeBadge type={node.type} />}
+          icon={<StepTypeBadge type={node.type} label={stepBadgeLabel(node.first)} />}
           name={
             <span
               className="tx-group-name"
@@ -246,7 +246,7 @@ export function TimelineView({
     return (
       <WaterfallRow
         depth={depth + 1}
-        icon={<StepTypeBadge type={step.type} />}
+        icon={<StepTypeBadge type={step.type} label={stepBadgeLabel(step)} />}
         name={
           <span className="tx-step-name" data-critical={stepCritical ? 'true' : undefined}>
             <StepName step={step} />

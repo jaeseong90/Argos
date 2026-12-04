@@ -17,7 +17,7 @@
 // the focused node, and under it the calls between the trace's applications (a small application
 // map of this trace, from the response alone).
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -29,6 +29,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { TraceQ } from '../../state/urlState';
 import { useUrlState } from '../../state/useUrlState';
+import { TraceLogs } from '../logs/TransactionLogs';
 
 import { TraceActions } from './components/TraceActions';
 import { TraceAppFlows } from './components/TraceAppFlows';
@@ -45,6 +46,65 @@ import { buildTraceTree } from './model/traceTree';
 
 import './trace.css';
 
+/** The two views of the trace screen (ADR-0010 C-280 (5)). */
+type TraceView = 'timeline' | 'logs';
+
+/** Application names of the trace's visible nodes (app id to name). */
+function traceAppNames(trace: {
+  readonly nodes: readonly { readonly app_id: number; readonly app: string | null }[];
+}): Map<number, string> {
+  const names = new Map<number, string>();
+  for (const node of trace.nodes) {
+    if (node.app !== null && node.app_id > 0) {
+      names.set(node.app_id, node.app);
+    }
+  }
+  return names;
+}
+
+/** Timeline and Logs as WAI-ARIA tabs (Left/Right move, the selected tab alone in the tab order). */
+function TraceViewTabs({
+  view,
+  onChange,
+}: {
+  readonly view: TraceView;
+  readonly onChange: (view: TraceView) => void;
+}) {
+  const { t } = useTranslation(['common', 'trace', 'logs']);
+  const views: readonly TraceView[] = ['timeline', 'logs'];
+  return (
+    <div
+      role="tablist"
+      className="tx-tabs__list trace-views"
+      aria-label={t('logs:tab.label')}
+      data-testid="trace-views"
+    >
+      {views.map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={v === view}
+          tabIndex={v === view ? 0 : -1}
+          className={`tx-tabs__tab${v === view ? ' tx-tabs__tab--active' : ''}`}
+          onClick={() => {
+            onChange(v);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+              event.preventDefault();
+              onChange(v === 'timeline' ? 'logs' : 'timeline');
+            }
+          }}
+          data-testid={`trace-view-${v}`}
+        >
+          {v === 'timeline' ? t('trace:views.timeline') : t('logs:tab.label')}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function TracePage() {
   const { t } = useTranslation(['common', 'trace']);
   const { traceId = '' } = useParams();
@@ -58,6 +118,8 @@ export function TracePage() {
   const flows = useMemo(() => (tree === null ? [] : appFlows(tree)), [tree]);
   const queryClient = useQueryClient();
   const logsHref = cachedLogLink(queryClient, tree?.root?.node.tx_id ?? null);
+  // ADR-0010 C-280 (5): the trace's timeline or the log lines of its transactions.
+  const [view, setView] = useState<TraceView>('timeline');
 
   const searchWindow = (window: '7d' | '30d'): void => {
     set({ window, ts: undefined });
@@ -140,7 +202,16 @@ export function TracePage() {
             onQueryAgain={refetch}
             fetching={fetching}
           />
-          {loaded.roots.length === 0 ? (
+          <TraceViewTabs view={view} onChange={setView} />
+          {view === 'logs' ? (
+            <TraceLogs
+              traceId={state.trace.trace_id}
+              from={state.trace.window.from}
+              to={state.trace.window.to}
+              appNames={traceAppNames(state.trace)}
+              onNavigate={onNavigate}
+            />
+          ) : loaded.roots.length === 0 ? (
             <EmptyState
               data-testid="trace-empty"
               title={t('trace:notFound.title')}

@@ -168,6 +168,7 @@
         <query>GRANT INSERT ON argos.metric</query>
         <query>GRANT INSERT ON argos.sql_stat_raw</query>
         <query>GRANT INSERT ON argos.ext_stat_raw</query>
+        <query>GRANT INSERT ON argos.logs</query>
       </grants>
     </argos_writer>
 

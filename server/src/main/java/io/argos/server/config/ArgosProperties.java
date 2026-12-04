@@ -96,6 +96,7 @@ import org.springframework.util.unit.DataSize;
  * @param metrics authentication of the management port's info and metrics endpoints (SEC-55)
  * @param demo demo mode of the Compose demo profile (17 §3.2, §3.9; WO-41)
  * @param bootstrap applications and agent tokens registered at start (17 §3.8, §6.4; WO-41)
+ * @param logs the log intake of collected application log lines (ADR-0010 C-280)
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -130,6 +131,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Metrics metrics,
     @Valid @DefaultValue Demo demo,
     @Valid @DefaultValue Bootstrap bootstrap,
+    @Valid @DefaultValue Logs logs,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -205,6 +207,8 @@ public record ArgosProperties(
         + demo
         + ", bootstrap="
         + bootstrap
+        + ", logs="
+        + logs
         + ", testing="
         + testing
         + "]";
@@ -375,6 +379,27 @@ public record ArgosProperties(
   }
 
   /**
+   * The log intake (ADR-0010 C-280 (6), (10), 12 §3.10): its own quotas, queue and ClickHouse
+   * writer, apart from the WAL and the batch writer of the other data.
+   *
+   * @param instanceRowsPerSecond log lines per second of one instance (bucket twice that); the
+   *     agent sends at most {@code logs.max-per-second} (1,000)
+   * @param appRowsPerSecond log lines per second of all instances of one application
+   * @param queueRows lines held in memory before the writer inserts them; a full queue drops new
+   *     lines (counted, {@code Ack.dropped_items})
+   * @param queueMaxBytes estimated bytes of the queued lines at most (the same drop rule)
+   * @param flushInterval longest wait of a line before its insert
+   * @param flushRows lines of one insert at most
+   */
+  public record Logs(
+      @Positive @DefaultValue("1000") int instanceRowsPerSecond,
+      @Positive @DefaultValue("5000") int appRowsPerSecond,
+      @Positive @DefaultValue("200000") int queueRows,
+      @DefaultValue("64MB") DataSize queueMaxBytes,
+      @DefaultValue("1s") Duration flushInterval,
+      @Positive @DefaultValue("20000") int flushRows) {}
+
+  /**
    * Retention (12 §10 keys; 13 §8 days). Applied to ClickHouse tables when they are created ({@code
    * {retention.*}} of the schema templates); changing the retention of existing tables ({@code
    * MODIFY TTL}) is WO-28 (ADR-0010 C-99). Whole days, at least one.
@@ -389,6 +414,8 @@ public record ArgosProperties(
    * @param audit PostgreSQL {@code audit_logs} (365 days, WO-28)
    * @param alertEvents PostgreSQL alert events (365 days, WO-25)
    * @param reports PostgreSQL {@code reports} with their deliveries (365 days, ADR-0010 C-275)
+   * @param logs ClickHouse {@code logs}, collected application log lines (7 days, 1 to 90; ADR-0010
+   *     C-280)
    */
   public record Retention(
       @DefaultValue("30d") Duration xlog,
@@ -400,7 +427,8 @@ public record ArgosProperties(
       @DefaultValue("30d") Duration commandResults,
       @DefaultValue("365d") Duration audit,
       @DefaultValue("365d") Duration alertEvents,
-      @DefaultValue("365d") Duration reports) {}
+      @DefaultValue("365d") Duration reports,
+      @DefaultValue("7d") Duration logs) {}
 
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------

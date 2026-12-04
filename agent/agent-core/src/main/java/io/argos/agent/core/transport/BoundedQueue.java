@@ -109,25 +109,25 @@ public final class BoundedQueue implements AgentQueue<QueueItem> {
     try {
       long size = Math.max(0L, item.estimatedBytes());
       if (tooLarge(ownBytes, size) || tooLarge(sharedBytes, size)) {
-        drop();
+        drop(item);
         return false;
       }
       if (!reserve(size)) {
         dropOldest();
         if (!reserve(size)) {
-          drop();
+          drop(item);
           return false;
         }
       }
       if (!queue.offer(item)) {
         // Cannot happen while the count reservation holds; never lose the reservation.
         release(size);
-        drop();
+        drop(item);
         return false;
       }
       return true;
     } catch (RuntimeException e) {
-      drop();
+      drop(item);
       return false;
     }
   }
@@ -177,7 +177,7 @@ public final class BoundedQueue implements AgentQueue<QueueItem> {
     QueueItem oldest = pollOnce();
     if (oldest != null) {
       release(Math.max(0L, oldest.estimatedBytes()));
-      drop();
+      drop(oldest);
     }
   }
 
@@ -214,10 +214,14 @@ public final class BoundedQueue implements AgentQueue<QueueItem> {
     return null;
   }
 
-  private void drop() {
+  /**
+   * Counts a dropped queue item: {@link QueueItem#items()} in {@code argos_agent_dropped_total} (a
+   * log batch counts its lines, ADR-0010 C-280), one in this queue's own count.
+   */
+  private void drop(QueueItem item) {
     dropped.incrementAndGet();
     if (counters != null) {
-      counters.incDropped(name);
+      counters.addDropped(name, item == null ? 1L : Math.max(1L, item.items()));
       if (Queues.PROFILE.equals(name)) {
         // 10 §9.2 step 3: a captured profile that is not sent ({@code profile_captured} stays
         // true on its record; the server shows it as lost, D-07).
@@ -239,7 +243,7 @@ public final class BoundedQueue implements AgentQueue<QueueItem> {
       release(Math.max(0L, item.estimatedBytes()));
       if (maxAgeNanos > 0 && now - item.createdNanos() > maxAgeNanos) {
         expired.incrementAndGet();
-        drop();
+        drop(item);
         continue;
       }
       consumer.accept(item);

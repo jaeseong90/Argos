@@ -3,14 +3,16 @@ package io.argos.server.admin.command;
 
 import io.argos.proto.v1.CommandType;
 import io.argos.server.auth.Role;
+import java.time.Duration;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The closed list of remote commands (11 §8.2 {@code CommandType}, 16 §1.4, §5.1; 14 §4.10 API
  * names): nothing outside this enum can be requested or sent (SEC-91). The role is the minimum to
- * request the command (operator: thread dump, thread stack, self diagnosis; administrator: config
- * reload, environment dump, SEC-21).
+ * request the command (operator: thread dump, thread stack, self diagnosis, loaded classes;
+ * administrator: config reload, environment dump, heap histogram, GC run, SEC-21, ADR-0010 C-279
+ * (5)).
  */
 public enum CommandKind {
   /** Full thread dump. */
@@ -22,7 +24,19 @@ public enum CommandKind {
   /** Reload of the agent's local configuration file. */
   RELOAD_CONFIG("reload_config", CommandType.CONFIG_RELOAD, Role.ADMIN, null),
   /** Environment variables and system properties, masked by the agent (SEC-20). */
-  ENV_DUMP("env_dump", CommandType.ENV_DUMP, Role.ADMIN, "env_dump");
+  ENV_DUMP("env_dump", CommandType.ENV_DUMP, Role.ADMIN, "env_dump"),
+  /** The 100 classes with the most heap bytes (HotSpot GC.class_histogram: a full GC first). */
+  HEAP_HISTOGRAM("heap_histogram", CommandType.HEAP_HISTOGRAM, Role.ADMIN, null),
+  /** One explicit garbage collection. */
+  GC_RUN("gc_run", CommandType.GC_RUN, Role.ADMIN, null),
+  /** The loaded class count and names under a package prefix ({@code prefix}), at most 5,000. */
+  LOADED_CLASSES("loaded_classes", CommandType.LOADED_CLASSES, Role.OPERATOR, null);
+
+  /**
+   * The server-side cooldown of the commands that stop or load the JVM (ADR-0010 C-279 (5): heap
+   * histogram and GC run, 10 minutes per instance; the agent enforces the same).
+   */
+  public static final Duration HEAVY_COOLDOWN = Duration.ofMinutes(10);
 
   private final String wire;
   private final CommandType proto;
@@ -57,6 +71,15 @@ public enum CommandKind {
    */
   public @Nullable String sensitiveView() {
     return sensitiveView;
+  }
+
+  /**
+   * The cooldown the server checks per instance before sending ({@link #HEAVY_COOLDOWN} for the
+   * heap histogram and the GC run), {@link Duration#ZERO} for the others (the agent's own cooldowns
+   * apply, 16 §5.2).
+   */
+  public Duration cooldown() {
+    return this == HEAP_HISTOGRAM || this == GC_RUN ? HEAVY_COOLDOWN : Duration.ZERO;
   }
 
   /** Whether the result shows threads ({@code threads[]}, {@code deadlocks[]}). */

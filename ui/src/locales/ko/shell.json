@@ -59,6 +59,7 @@
       "global": "전체",
       "monitor": "관제",
       "analysis": "분석",
+      "logs": "로그",
       "alerts": "알림",
       "admin": "관리"
     },
@@ -102,6 +103,7 @@
     "customDashboard": "사용자 정의 대시보드",
     "globalMap": "전체 애플리케이션 맵",
     "explore": "트랜잭션 탐색",
+    "logs": "로그",
     "compare": "기간 비교",
     "reports": "리포트",
     "report": "리포트",

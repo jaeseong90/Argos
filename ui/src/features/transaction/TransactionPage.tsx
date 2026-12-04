@@ -32,6 +32,7 @@ import {
 } from '../../state/urlState';
 import { useUrlState, type SetOptions } from '../../state/useUrlState';
 import { txIdToEpochMs } from '../../utils/ids';
+import { TransactionLogs } from '../logs/TransactionLogs';
 
 import { CompareView } from './CompareView';
 import { parseBack, type BackLink } from './data/listContext';
@@ -260,6 +261,18 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
       break;
     case 'headers':
       content = <HeadersTab detail={detail} />;
+      break;
+    case 'logs':
+      // ADR-0010 C-280 (5): the lines the agent collected with this transaction's id.
+      content = (
+        <TransactionLogs
+          appId={detail.app.app_id}
+          txId={detail.tx_id}
+          ts={detail.ts}
+          elapsedMs={detail.elapsed_ms}
+          onNavigate={onNavigate}
+        />
+      );
       break;
   }
   // The panel column appears once a row is chosen (round 4 review P3 3: an empty "No step

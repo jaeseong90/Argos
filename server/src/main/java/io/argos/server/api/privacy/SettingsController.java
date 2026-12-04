@@ -89,6 +89,7 @@ public class SettingsController {
     put(changes, "metric_raw_days", body.metricRawDays());
     put(changes, "rollup_1m_days", body.rollup1mDays());
     put(changes, "rollup_1h_days", body.rollup1hDays());
+    put(changes, "logs_days", body.logsDays());
     if (changes.isEmpty()) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "No retention value given")
           .detail("body", "empty");

@@ -120,6 +120,8 @@ class BootstrapContractTest {
                 5,
                 "LOGGING",
                 6,
+                "REDIS",
+                7,
                 "KEYS",
                 8));
     assertThat(constants(TraceContext.class))

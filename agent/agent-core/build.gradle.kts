@@ -60,6 +60,9 @@ dependencies {
     exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")
   }
   testRuntimeOnly(libs.sample.spring.jcl)
+  // ADR-0010 C-279 A (4) Micrometer reader tests (core.metric.MicrometerRegistry): real registries
+  // and meters of Micrometer 1.9.17 (the Boot 2.7 line, Java 8). Test classpath only.
+  testImplementation(libs.sample.micrometer.core)
 }
 
 // AgentConfigDocTest compares docs/agent-config.md with the ConfigKeys registry (10 §15): a change

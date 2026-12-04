@@ -442,6 +442,26 @@ and the attach JDKs), and each runs alone with its package filter.
   `build/reports/agent-e2e/wo19-*`. [matrix-parameters.md](matrix-parameters.md) maps the 18 §6.1
   matrix ranges (T-MX) to these switches and suites for the matrix runner (WO-50).
 
+## Messaging suite (package `messaging`, ADR-0010 C-279 A)
+
+`messaging.MessagingE2eTest` (T-AG-081j) runs the first `shop-messaging` combination of
+`-Pagent.e2e` (none in the default matrix, so it is skipped with the reason) with the release agent
+jar over gRPC to a TLS FakeCollector, a Redis-compatible server (`valkey/valkey:8.1.4-alpine`,
+BSD-3-Clause) and a Kafka broker (`apache/kafka:3.9.1`, KRaft single node) in containers pinned by
+digest, and the app's embedded Artemis broker. It needs Docker (skipped with the reason
+otherwise) and checks: Spring Data Redis (Lettuce) and Jedis commands as external-call steps and
+statistics of `redis://host:port`; a `KafkaTemplate` send as a MESSAGE step whose record joins
+the `@KafkaListener` transaction `kafka:orders` into one trace (the consumer's `parent_span_id` is
+the sending transaction's span); a batch listener as one transaction per batch; the
+`@JmsListener` and plain `MessageListener` as `jms:<queue>` transactions; the application's
+Micrometer meters as `app_` series (personal-data tag dropped, long tag value cut). About 2
+minutes after the agent jar and the app are built; the agent log and console are kept as
+`c279-messaging-*` in the report directory.
+
+```sh
+./gradlew :agent:agent-testing:integrationTest -Pagent.e2e=shop-messaging@21 --tests '*messaging*'
+```
+
 ## FakeCollector (`collector`, 18 §5.3)
 
 ```java

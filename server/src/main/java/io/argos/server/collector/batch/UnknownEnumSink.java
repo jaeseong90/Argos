@@ -36,6 +36,9 @@ public interface UnknownEnumSink {
   /** {@code SqlStat.kind}. */
   String SQL_STAT_KIND = "sql_stat.kind";
 
+  /** {@code LogRecord.level} (ADR-0010 C-280). */
+  String LOG_LEVEL = "log_record.level";
+
   /** {@code ExtStat.kind}. */
   String EXT_STAT_KIND = "ext_stat.kind";
 

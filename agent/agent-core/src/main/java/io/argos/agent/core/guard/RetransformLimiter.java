@@ -85,6 +85,18 @@ public final class RetransformLimiter {
     }
   }
 
+  /**
+   * A revert that only removes advice (the end of a profiling session by its TTL or an early stop,
+   * ADR-0010 C-279 (6)): always allowed, whatever the class count or the last request, and counted
+   * as the last accepted request (the next added work waits its minute). Without classes nothing is
+   * recorded.
+   */
+  public void acquireRevert(int classCount) {
+    if (classCount > 0) {
+      lastAccepted.set(clock.millis());
+    }
+  }
+
   /** Milliseconds until a request would be accepted again (0 when it would be now). */
   public long millisUntilNext() {
     long last = lastAccepted.get();

@@ -162,7 +162,9 @@ export function RuleEditorForm({
               ? t('alerts:rules.unit.days')
               : info.unit === 'per_second'
                 ? '/s'
-                : '';
+                : info.unit === 'per_minute'
+                  ? '/min'
+                  : '';
   // Server rules are the all-applications scope's (ADR-0010 C-276): a listed operator cannot pick
   // the server target.
   const serverRules = useCan('alerts.rules.server');

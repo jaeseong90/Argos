@@ -20,6 +20,7 @@ export const RETENTION_FIELDS = [
   'metric_raw_days',
   'rollup_1m_days',
   'rollup_1h_days',
+  'logs_days',
 ] as const satisfies readonly (keyof RetentionValues)[];
 export type RetentionField = (typeof RETENTION_FIELDS)[number];
 
@@ -81,7 +82,15 @@ export function shortenedFields(
   });
 }
 
-/** True for a whole number of days the server accepts. */
-export function isValidRetentionDays(value: number): boolean {
-  return Number.isInteger(value) && value >= RETENTION_MIN_DAYS && value <= RETENTION_MAX_DAYS;
+/** The longest retention of collected log lines (ADR-0010 C-280 (6)). */
+export const LOGS_RETENTION_MAX_DAYS = 90;
+
+/** The longest retention the server accepts for a field. */
+export function retentionMaxDays(field?: RetentionField): number {
+  return field === 'logs_days' ? LOGS_RETENTION_MAX_DAYS : RETENTION_MAX_DAYS;
+}
+
+/** True for a whole number of days the server accepts (for `field`, when given). */
+export function isValidRetentionDays(value: number, field?: RetentionField): boolean {
+  return Number.isInteger(value) && value >= RETENTION_MIN_DAYS && value <= retentionMaxDays(field);
 }

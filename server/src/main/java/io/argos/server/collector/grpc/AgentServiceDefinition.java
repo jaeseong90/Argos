@@ -7,6 +7,7 @@ import io.argos.proto.v1.Ack;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.AgentMessage;
 import io.argos.proto.v1.AgentServiceGrpc;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.ProfileBatch;
 import io.argos.proto.v1.ServerMessage;
@@ -75,6 +76,13 @@ public final class AgentServiceDefinition {
                 Ack.getDefaultInstance(),
                 maxMessageBytes),
             ServerCalls.asyncUnaryCall(service::sendStats))
+        .addMethod(
+            method(
+                AgentServiceGrpc.getSendLogsMethod(),
+                LogBatch.parser(),
+                Ack.getDefaultInstance(),
+                maxMessageBytes),
+            ServerCalls.asyncUnaryCall(service::sendLogs))
         .addMethod(
             method(
                 AgentServiceGrpc.getSendActiveSnapshotMethod(),

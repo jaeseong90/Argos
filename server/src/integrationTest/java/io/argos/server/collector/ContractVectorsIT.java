@@ -9,6 +9,7 @@ import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.BatchHeader;
 import io.argos.proto.v1.CloseReason;
 import io.argos.proto.v1.InstanceUpdate;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.ProfileBatch;
 import io.argos.proto.v1.RejectReason;
@@ -550,6 +551,7 @@ class ContractVectorsIT {
           case METRICS -> MetricBatch.newBuilder().setHeader(header).build();
           case STATS -> StatBatch.newBuilder().setHeader(header).setWindowLenS(10).build();
           case ACTIVE -> ActiveTransactionSnapshot.newBuilder().setHeader(header).build();
+          case LOGS -> LogBatch.newBuilder().setHeader(header).build();
         };
     return a.send(batchKind, batch, seq, FakeAgent.CallSpec.defaults());
   }

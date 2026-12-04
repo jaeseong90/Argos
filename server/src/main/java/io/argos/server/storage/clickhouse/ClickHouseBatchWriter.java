@@ -152,7 +152,9 @@ public final class ClickHouseBatchWriter implements ClickHouseWriter, WalCoverag
             .publishPercentileHistogram()
             .register(registry);
     for (Table table : Table.values()) {
-      writers.put(table, new TableWriter(table));
+      if (table.walFed()) {
+        writers.put(table, new TableWriter(table));
+      }
     }
   }
 
@@ -228,7 +230,8 @@ public final class ClickHouseBatchWriter implements ClickHouseWriter, WalCoverag
 
   @Override
   public int queuedRows(Table table) {
-    return writers.get(table).queuedRows;
+    TableWriter writer = writers.get(table);
+    return writer == null ? 0 : writer.queuedRows;
   }
 
   @Override

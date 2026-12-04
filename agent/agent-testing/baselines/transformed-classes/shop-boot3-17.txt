@@ -1,6 +1,7 @@
 # Transformed-class baseline (18 §5.6, DSN-18-05, T-AG-005): <class> <modules> <loader>
 # shop-boot3 on JDK 17. Re-record: ./gradlew :agent:agent-testing:integrationTest -Pagent.baseline.record=true; review the diff in the PR.
 ch.qos.logback.classic.spi.LoggingEvent logging org.springframework.boot.loader.launch.LaunchedClassLoader
+ch.qos.logback.core.OutputStreamAppender logging org.springframework.boot.loader.launch.LaunchedClassLoader
 com.fasterxml.jackson.databind.util.internal.PrivateMaxEntriesMap$AddTask executor org.springframework.boot.loader.launch.LaunchedClassLoader
 com.mysql.cj.jdbc.AbandonedConnectionCleanupThread executor org.springframework.boot.loader.launch.LaunchedClassLoader
 com.zaxxer.hikari.HikariDataSource jdbc org.springframework.boot.loader.launch.LaunchedClassLoader
@@ -19,6 +20,7 @@ com.zaxxer.hikari.pool.ProxyLeakTask$1 executor org.springframework.boot.loader.
 com.zaxxer.hikari.pool.ProxyPreparedStatement jdbc org.springframework.boot.loader.launch.LaunchedClassLoader
 com.zaxxer.hikari.pool.ProxyStatement jdbc org.springframework.boot.loader.launch.LaunchedClassLoader
 com.zaxxer.hikari.util.DriverDataSource jdbc org.springframework.boot.loader.launch.LaunchedClassLoader
+io.micrometer.core.instrument.MeterRegistry micrometer org.springframework.boot.loader.launch.LaunchedClassLoader
 jakarta.servlet.http.HttpServlet servlet org.springframework.boot.loader.launch.LaunchedClassLoader
 java.util.concurrent.CompletableFuture executor bootstrap
 java.util.concurrent.CompletableFuture$AsyncSupply executor bootstrap

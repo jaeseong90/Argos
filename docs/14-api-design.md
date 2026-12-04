@@ -303,10 +303,16 @@
 |---|---|---|---|---|---|
 | `GET /instances/{instanceId}/metrics` | viewer | `names[]`(≤50), `from`, `to`, `step?` | `{ series: [{ name, labels, kind: gauge\|counter, unit, ts[], value[](null 결측) }] }` | `metric`/`metric_1m`/`metric_1h` | 시리즈 50, 포인트 2,000/시리즈 |
 | `GET /instances/{instanceId}/metrics/names` | viewer | - | 이름·라벨·종류·단위 목록 | 레지스트리 | |
-| `POST /instances/{instanceId}/commands` (A: `COMMAND_REQUESTED`·`COMMAND_REJECTED`) | operator / admin | `{ type: thread_dump\|thread_stack\|self_diagnosis\|reload_config\|env_dump, args?: { thread_id?, tx_id? } }` | 202 `{ command_id(UUID), status: queued, ttl_s: 60 }` | PG `commands` → 세션 스트림 | `env_dump`·`reload_config`는 admin(SEC-21). 분당 10/인스턴스(초과 429). 세션이 없으면 409 `instance_offline`, 그 인스턴스의 다른 명령이 진행 중이면 409 `invalid_state`, 마스터 키(암호기)가 없으면 409 `secret_unavailable`(결과는 암호화 저장, C-231 (3)) |
-| `GET /commands/{commandId}` | 요청자 또는 admin | - | `{ command_id, type, instance_id, requested_by, requested_at, status: queued\|sent\|done\|failed\|expired, duration_ms, result_size, error? }` | | 타인 조회 403(SEC-50). 종료 규칙(C-231 (3)): queued 60초 → `expired`(error `ttl`), sent 120초 → `expired`(`timeout`), 세션 종료 → `expired`(`session_ended`), 에이전트 REJECTED·COOLDOWN → `failed`(`rejected`·`cooldown`) |
+| `POST /instances/{instanceId}/commands` (A: `COMMAND_REQUESTED`·`COMMAND_REJECTED`) | operator / admin | `{ type: thread_dump\|thread_stack\|self_diagnosis\|loaded_classes\|reload_config\|env_dump\|heap_histogram\|gc_run, args?: { thread_id?, tx_id?, prefix? } }` | 202 `{ command_id(UUID), status: queued, ttl_s: 60 }` | PG `commands` → 세션 스트림 | `env_dump`·`reload_config`·`heap_histogram`·`gc_run`은 admin(SEC-21, C-279 (5)). `loaded_classes`의 `prefix`는 `[A-Za-z0-9_$.]{0,256}`. `heap_histogram`·`gc_run`은 인스턴스당 10분 쿨다운(429 `rate_limited`, `details.type=cooldown`, `Retry-After`). 분당 10/인스턴스(초과 429). 세션이 없으면 409 `instance_offline`, 그 인스턴스의 다른 명령이 진행 중이면 409 `invalid_state`, 마스터 키(암호기)가 없으면 409 `secret_unavailable`(결과는 암호화 저장, C-231 (3)) |
+| `GET /commands/{commandId}` | 요청자 또는 admin | - | `{ command_id, type, instance_id, requested_by, requested_at, status: queued\|sent\|done\|failed\|expired, duration_ms, result_size, error? }` | | 타인 조회 403(SEC-50). 종료 규칙(C-231 (3)): queued 60초 → `expired`(error `ttl`), sent 120초 → `expired`(`timeout`), 세션 종료 → `expired`(`session_ended`), 에이전트 REJECTED·COOLDOWN → `failed`(`rejected`·`cooldown`), 사유가 `unsupported`인 REJECTED(이 JVM에서 실행 불가) → `failed`(`unsupported`, C-279 (5)) |
 | `GET /commands/{commandId}/result` (A: `COMMAND_RESULT_VIEWED`·`SENSITIVE_VIEW`) | 요청자 또는 admin | `format?: json\|text` | 스레드 덤프 파싱 결과 `{ threads: [{ id, name, state, virtual, locks_held[], waiting_on, frames[], tx_id? }], deadlocks[], truncated }` 또는 원문(`format=text`, JSON 봉투 안의 텍스트) | PG(복호화) | `env_dump` 결과는 마스킹된 상태로만 존재(SEC-20). 결과 보존은 `argos.retention.command-results`(12 §10, 기본 30일, C-231 (3)) |
 | `GET /instances/{instanceId}/commands` | operator | `limit≤100` | 명령 이력 | | |
+| `GET /instances/{instanceId}/commands/cooldowns` | operator | - | `{ cooldowns: { heap_histogram?: ISO-8601, gc_run?: ISO-8601 } }`(다시 요청 가능한 시각, 없으면 지금) | PG `commands` | C-279 (5) |
+| `POST /instances/{instanceId}/profiling-sessions` (A: `CUSTOM_METHOD_CHANGED`) | admin | `{ methods: [<클래스 glob>#<메서드 glob>](1~50, 접미사 없음), ttl_minutes?: 1~30(기본 10) }` | 202 프로파일링 세션 `{ session_id, app_id, instance_id, methods[], ttl_s, status: starting\|active\|stopping\|stopped\|expired\|failed, requested_by, requested_by_name(untrusted), requested_at, started_at?, ends_at?, ended_at?, remaining_s?, end_reason?: ttl\|stopped\|rejected\|no_result, reject_code?, retransformed_classes?, agent_reverted_at? }` | PG `profiling_sessions` → 세션 스트림 `ConfigPush` | F-A18, C-279 (6). 금지 접두 400 `forbidden_pattern`, 세션 없음 409 `instance_offline`, 에이전트 allow 불허 409 `invalid_state`(`profiling_not_allowed`), 진행 중 세션 409(`profiling_running`) |
+| `GET /instances/{instanceId}/profiling-sessions` | operator | `limit≤50`(기본 20) | 세션 목록(최신순) | PG | |
+| `GET /profiling-sessions/{sessionId}` | operator | - | 세션 | PG | 인스턴스의 앱 범위 검사(C-276) |
+| `POST /profiling-sessions/{sessionId}/stop` (A: `CUSTOM_METHOD_CHANGED`) | admin | - | 세션(`stopping`) | PG → `ConfigPush{methods: []}` | `active`가 아니면 409 `invalid_state` |
+| `GET /profiling-sessions/{sessionId}/summary` | operator | - | `{ session, from?, to?, methods: [{ method_id, method(untrusted), calls, total_ms, avg_ms, max_ms, transactions, example_tx_id, example_ts? }] }` | `profile_step` + PG `dictionary` | 세션 창 안에 시작한 프로파일 수집 트랜잭션의 METHOD 단계(표본), 총 시간 순 ≤ 200 |
 
 ### 4.11 전역 검색 (F-U14)
 
@@ -405,7 +411,7 @@
 | `GET /admin/audit/export` (A: `AUDIT_LOG_EXPORTED`) | admin | 같은 필터, `format=csv` | CSV | 분당 10 |
 | `POST /admin/privacy/deletions` (A: `PRIVACY_DELETE_REQUESTED`) | admin | 본문 `{ user_id \| ip(정확히 하나), from, to(필수, ≤ 30일), app_id? }` | 202 `{ job_id, status, subject_kind, from, to, app_id, rollups_excluded, notices }` | SEC-33. 대상 값은 요청 본문으로만 받는다(URL·쿼리스트링 금지: 액세스 로그 노출 방지). `DELETE /admin/privacy/subjects`는 제거(1.0 전, 하위 호환 없음, C-241 (3)·C-242 (1)). 롤업 제외 명시. 사용자당 시간당 5회 |
 | `GET /admin/privacy/jobs/{jobId}` | admin | - | `{ status: queued\|running\|done\|failed, tables: [{name, mutation_id, done}], rows_affected }` | |
-| `GET /admin/settings/retention` · `PUT` (A) | admin | `{ xlog_days, profile_days, stat_raw_days, metric_raw_days, rollup_1m_days, rollup_1h_days }` | | 적용은 다음 TTL 주기 + 러너(N-08). 단축은 확인 필드 |
+| `GET /admin/settings/retention` · `PUT` (A) | admin | `{ xlog_days, profile_days, stat_raw_days, metric_raw_days, rollup_1m_days, rollup_1h_days, logs_days }`(`logs_days` 1~90, C-280) | | 적용은 다음 TTL 주기 + 러너(N-08). 단축은 확인 필드 |
 | `GET /admin/settings/privacy` · `PUT` (A) | admin | `{ default_ip_mode, mask_patterns[], query_string_mode, trusted_proxies[] }` | | 서버 기본값. 에이전트 로컬 설정이 우선(하드 캡) |
 | `GET /admin/storage/health` | operator | - | `{ disk: {used_ratio, free_bytes}, parts: [{table, partition, active}], merges, delayed_inserts, rejected_inserts, oldest_unmerged_part_age_s, ttl_last_run_at, dictionary_unresolved, wal: {bytes, segments}, emergency_retention_active, dead_letter: {blocks, bytes} }` | F-S23. dead-letter 경보는 자기 메트릭 `argos_collector_dropped_total{reason=dead_letter}`(C-238 (6)) |
 | `GET /about/licenses` | viewer | - | `{ server, ui, agent }` 각 섹션 `{ available, reason?: not_generated\|unreadable, truncated, components: [{name, version, license}] }` | O-L04. 빌드의 목록 파일(`META-INF/argos/licenses/<part>.json`)만 읽고 네트워크 없음. 섹션당 5,000개 상한(C-241 (1)) |
@@ -475,6 +481,23 @@
 | `GET /reports/schedules/{scheduleId}/deliveries` | viewer | - | 발송 행 최신 100개 | |
 
 스냅숏(`body`, 형식 1, `ReportBody`): `{ schema_version: 1, kind, scope: { app_id\|null, app_name, env }, period·previous: { from, to, timezone, first_day, last_day }, transaction_kind: "HTTP", kpis: { requests·errors: { current, previous }(정수), error_rate·p95_ms·apdex·outage_minutes: { current, previous }(null 가능) }, trend: { bucket: 1h\|1d, buckets: [{ from, to, requests, errors, error_rate, avg_ms }] }, apps: [{ app_id, app_name, env, requests: {current, previous}, errors, error_rate, p95_ms, outage_minutes, alerts }], top_services: [{ service_id, service, requests, errors, error_rate, sum_ms, avg_ms, p95_ms, apdex }], top_sql: [{ sql_id, sql_normalized, sql_truncated, db_name, count, errors, sum_ms, avg_ms, p95_ms }], top_errors: [{ group_id, error_class, message_pattern, count, is_new, regressed, first_seen, last_seen }], top_hosts: [{ host_id, host, count, errors, timeouts, connect_failures, sum_ms, avg_ms, p95_ms }], alerts: { critical, warn, previous_total, top_rules: [{ rule_id, name, firings }], avg_time_to_ack_s, avg_time_to_resolve_s, open }, deploys: [{ ts, app_id, app_name, version, title }], notes: { retention_exceeded, apps_truncated, services_truncated, trend_unavailable } }`. 값은 원값(비율 0.0123 = 1.23 %, ms, 분)이고 변화·반올림·색은 보여 주는 쪽이 15 §13.1 규칙으로 계산한다. 모든 애플리케이션 리포트는 `p95_ms`·`apdex`가 null(앱 사이에 합칠 수 없음)이고 `apps`에 앱별 요약 행(요청 많은 순, ≤ 500)이 있으며 상위 목록은 비어 있다. 앱 하나는 `apps`가 비어 있다. 상위 목록은 각 ≤ 5: 서비스는 총 시간 순·요청 30건 이상, SQL은 총 시간 순, 에러 그룹은 건수 순(무시 상태 제외, 신규·회귀 표시), 외부 호스트는 에러 있는 호스트 먼저(에러 → 시간) 다음 시간 순. 수집 문자열(`app_name`·`env`·`service`·`sql_normalized`·`db_name`·`error_class`·`message_pattern`·`host`·`version`·`title`·규칙 `name`)은 `x-argos-untrusted`. 사용자 ID·IP·바인드 값은 넣지 않는다. 기간·발송·정리 규칙은 12 §5.7. 감사 이벤트 없음(`x-argos-audit: none`, 16 §11.1 닫힌 목록): 리포트와 예약은 수집·알림·접근을 바꾸지 않는다.
+
+### 4.20 로그 (F-S13, ADR-0010 C-280 (7))
+
+뷰어 이상, 앱 범위(C-276 `AppAccessPolicy.check`: 숨김 앱은 404). 원천 ClickHouse `logs`(13 §3.6) + 인스턴스 이름(PG). 범위 ≤ 24시간, 쿼리 타임아웃 10초.
+
+| 메서드·경로 | 본문·질의 | 응답 |
+|---|---|---|
+| `POST /apps/{appId}/logs/search` | `{ from, to, filters?: { env, instance_id[], level[](ERROR·WARN·INFO), logger(접두), q, match: token(기본)·substring, tx_id, trace_id }, cursor?, limit?(기본 100, ≤ 500) }` | `{ data[{ ts, app_id, env, instance_id, instance, level, logger, thread, message, tx_id, trace_id, exception_class, stack, truncated, mdc{} }], meta{ shown, total, next_cursor, range, source } }`, 최신순 키셋 페이지(커서는 요청 값의 SHA-256 범위에 묶임) |
+| `POST /apps/{appId}/logs/histogram` | 같은 `from`·`to`·`filters` | `{ step_seconds, buckets[{ ts, error, warn, info }] }`, 버킷 약 60개(10·30초·1·5·10·15·30분·1시간에서 고름, 빈 버킷은 생략) |
+| `GET /apps/{appId}/logs/loggers` | `from`, `to`, `env?` | `{ loggers[{ logger, count }] }` 상위 200 |
+| `GET /traces/{traceId}/logs` | 범위(트레이스 화면이 보내는 시각 창, ≤ 24시간) | 트레이스의 줄 ≤ 1,000(보이는 앱의 줄만) |
+| `POST /apps/{appId}/logs/export` (A: `EXPORT_CSV`) | 검색과 같은 본문 | CSV(4.17, 행 ≤ `CsvExport.MAX_ROWS`, 레이트 버킷 HEAVY) |
+
+- 검색어: `match=token`은 공백·구두점으로 나눈 단어(≤ 8개)마다 `hasTokenOrNull(message, w)`(대소문자 구분, 인덱스 사용), `substring`은 `positionCaseInsensitiveUTF8(message, q) > 0`(인덱스 없이 범위 안을 읽는다).
+- 화면의 10초 자동 새로고침이 검색·막대를 다시 부르므로 검색은 레이트 버킷 HEAVY가 아니다(조회 타임아웃·범위·행 상한으로 제한). 내보내기만 HEAVY.
+- 메시지·스택·MDC·로거·스레드는 수집 텍스트다(`x-argos-untrusted`, UI는 텍스트로만 렌더).
+- 보존: `GET/PUT /admin/settings/retention`에 `logs_days`(1~90) 추가.
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
@@ -591,7 +614,10 @@
 | 바인드 파라미터 `full` 열람 | - | - | ○ + `pii.view`(관리자별 부여, `user_permissions`, 기본 미부여, C-106 (6)) |
 | CSV 내보내기 | ○(감사) | ○(감사) | ○(감사) |
 | 명령: 스레드 덤프·단일 스레드 스택·자가 진단 | - | ○ | ○ |
-| 명령: 환경 덤프·설정 리로드 | - | - | ○ |
+| 명령: 로드된 클래스(C-279 (5)) | - | ○ | ○ |
+| 명령: 환경 덤프·설정 리로드·힙 히스토그램·GC 실행 | - | - | ○ |
+| 프로파일링 세션 조회·요약(C-279 (6)) | - | ○ | ○ |
+| 프로파일링 세션 시작·중지(바이트코드 변경) | - | - | ○ |
 | 명령 결과 조회 | 요청자 | 요청자 | ○ |
 | 이벤트 생성(배포 마커) | - | ○ (또는 앱 토큰) | ○ |
 | 알림 규칙 CRUD·미리보기·템플릿 적용·ACK·음소거 | - | ○ | ○ |
@@ -606,6 +632,8 @@
 | 사용자 정의 대시보드 수정·삭제(4.18) | 소유자 | 소유자 | ○(읽을 수 있는 것: 자기 것·공유된 것) |
 | 리포트 목록·조회·즉시 생성(분당 10건)·예약과 발송 기록 조회(4.19, C-275) | ○ | ○ | ○ |
 | 리포트 예약 생성·수정·삭제(4.19) | - | ○ | ○ |
+| 로그 검색·막대·로거·트레이스 로그(4.20, C-280) | ○ | ○ | ○ |
+| 로그 CSV 내보내기(4.20) | ○(감사) | ○(감사) | ○(감사) |
 | 설정 토큰 부트스트랩 | public(토큰) | | |
 
 - 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 원천은 springdoc 런타임 스펙과 커밋된 `docs/api/openapi.yaml` 둘 다다(C-110). 역할 표기 없는 operation은 린트 실패(SEC-49).

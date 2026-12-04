@@ -28,6 +28,12 @@ public final class ShopCatalog {
   public static final String MDC_LOG_MARKER = "mdc-log";
 
   /**
+   * Marker of the lines {@code GET /api/mdc-log?console=true} writes to {@code System.out} and
+   * {@code System.err} (standard output capture, ADR-0010 C-280 (11)).
+   */
+  public static final String CONSOLE_LOG_MARKER = "console-log";
+
+  /**
    * MDC key that {@code GET /api/mdc-log?user=<id>} sets for its log line (the user id source
    * {@code capture.user-id.source: mdc:user}, ADR-0010 C-125 (3)).
    */
@@ -274,7 +280,8 @@ public final class ShopCatalog {
             .check(Check.logContains(MDC_LOG_MARKER))
             .purpose(
                 "One log line; F-A20 MDC injection (?clear=true: MDC.clear() first, ?async=true:"
-                    + " from the app executor, ?user=: the user MDC key, ?tag=: echoed)")
+                    + " from the app executor, ?user=: the user MDC key, ?tag=: echoed,"
+                    + " ?console=true: also System.out, System.err and printStackTrace())")
             .build());
     e.add(
         CatalogEntry.get("version", "/api/version")

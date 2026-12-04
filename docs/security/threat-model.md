@@ -114,7 +114,8 @@ not know is answered `REJECTED` and audited on the server; it is never executed.
 | `ConfigPush instrumentation.custom-methods` (only when the local allow list names it, not by default) | add or remove matcher patterns, then retransform with the precompiled METHOD advice (50 classes, once a minute) | pattern list | classes transformed, duration | administrator |
 
 The command types are the protobuf enum `CommandType` of `proto/src/main/proto/argos/v1/common.proto`
-(THREAD_DUMP, THREAD_STACK, SELF_DIAGNOSTICS, CONFIG_RELOAD, ENV_DUMP; 6 to 9 are reserved for 1.x).
+(THREAD_DUMP, THREAD_STACK, SELF_DIAGNOSTICS, CONFIG_RELOAD, ENV_DUMP, and the diagnostic commands
+HEAP_HISTOGRAM, GC_RUN and LOADED_CLASSES = 10 to 12 of ADR-0010 C-279 (5); 6 to 9 stay reserved).
 The kill switch and custom methods are configuration keys, not commands (ADR-0010).
 
 Why a fully compromised server still cannot run code in a monitored application:

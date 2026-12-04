@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Commands tab (05 §2.7-4, docs/16 §5, WO-37): buttons by role (viewer none, operator thread dump,
-// single stack and self diagnosis, administrator also reload and environment dump; SEC-21), the
+// single stack, self diagnosis and loaded classes, administrator also reload, environment dump,
+// heap histogram and GC run; SEC-21, ADR-0010 C-279 (5)), the
 // confirmation that describes the impact, the request followed by 1 s polling to the end state,
 // end reasons (ttl …) and request errors in words (instance offline, another command running,
 // rate limited with Retry-After, no master key), the history (requester name, duration, size,
@@ -76,26 +77,30 @@ describe('commands tab: buttons by role (05 §2.7-4, SEC-21)', () => {
     expect(screen.queryByTestId('command-audit-link')).not.toBeInTheDocument();
   });
 
-  it('an operator gets thread dump, single stack and self diagnosis', async () => {
+  it('an operator gets thread dump, single stack, self diagnosis and loaded classes', async () => {
     open('operator');
     await screen.findByTestId('command-run-thread_dump');
     expect(buttons()).toEqual([
       'command-run-thread_dump',
       'command-run-thread_stack',
       'command-run-self_diagnosis',
+      'command-run-loaded_classes',
     ]);
     expect(screen.queryByTestId('command-audit-link')).not.toBeInTheDocument();
   });
 
-  it('an administrator gets all five and the audit link filtered to the instance', async () => {
+  it('an administrator gets all eight and the audit link filtered to the instance', async () => {
     open('admin');
     await screen.findByTestId('command-run-env_dump');
     expect(buttons()).toEqual([
       'command-run-thread_dump',
       'command-run-thread_stack',
       'command-run-self_diagnosis',
+      'command-run-loaded_classes',
       'command-run-reload_config',
       'command-run-env_dump',
+      'command-run-heap_histogram',
+      'command-run-gc_run',
     ]);
     expect(screen.getByTestId('command-audit-link').getAttribute('href')).toBe(
       '/admin/audit?f.instance=7',

@@ -163,7 +163,12 @@ class BootTest {
             "jdk.internal.net.http.HttpClientImpl",
             "jdk.internal.net.http.MultiExchange",
             "ch.qos.logback.classic.spi.LoggingEvent",
-            "org.apache.logging.log4j.core.impl.ThreadContextDataInjector$ForDefaultThreadContextMap")) {
+            "org.apache.logging.log4j.core.impl.ThreadContextDataInjector$ForDefaultThreadContextMap",
+            // ADR-0010 C-280: log collection and the appenders of console capture.
+            "org.apache.logging.log4j.core.Logger",
+            "org.apache.logging.log4j.core.async.AsyncLogger",
+            "ch.qos.logback.core.OutputStreamAppender",
+            "org.apache.logging.log4j.core.appender.AbstractOutputStreamAppender")) {
       assertThat(IgnoreMatchers.ignored(transformable, none)).as(transformable).isFalse();
     }
     assertThat(IgnoreMatchers.isJdkAllowlisted("java.util.concurrent.ForkJoinPool")).isTrue();

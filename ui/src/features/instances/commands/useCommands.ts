@@ -27,6 +27,9 @@ export const COMMAND_PERMISSION: Readonly<Record<CommandType, Permission>> = {
   self_diagnosis: 'commands.self-diagnosis',
   reload_config: 'commands.config-reload',
   env_dump: 'commands.env-dump',
+  heap_histogram: 'commands.heap-histogram',
+  gc_run: 'commands.gc-run',
+  loaded_classes: 'commands.loaded-classes',
 };
 
 export interface CommandAccess {

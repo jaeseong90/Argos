@@ -2501,6 +2501,166 @@ paths:
       - metric_1m
       - metric_1h
       - memory:sessions
+  /api/v1/apps/{appId}/logs/export:
+    post:
+      description: 'The filters of logs_search; up to 10,000 lines (more: 400 limit_exceeded), newest first; recorded as EXPORT_CSV.'
+      operationId: logs_export
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - description: csv (the only format; may be omitted)
+        in: query
+        name: format
+        required: false
+        schema:
+          enum:
+          - json
+          - csv
+          type: string
+      - description: IANA time zone of the CSV times (UTC by default)
+        in: query
+        name: tz
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                format: binary
+                type: string
+          description: The export
+      summary: Export the collected log lines of an application as CSV
+      tags:
+      - logs-controller
+      x-argos-audit: EXPORT_CSV
+      x-argos-csv: true
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 10000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:instances
+  /api/v1/apps/{appId}/logs/histogram:
+    post:
+      description: The filters of logs_search (cursor and limit ignored); buckets of about a sixtieth of the range (10 s to 1 h), non-empty buckets only, oldest first.
+      operationId: logs_histogram
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeLogHistogram'
+          description: OK
+      summary: Log lines per level over time
+      tags:
+      - logs-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 24h
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+  /api/v1/apps/{appId}/logs/loggers:
+    get:
+      description: At most 200 loggers, most lines first; ranges up to 24 h.
+      operationId: logs_loggers
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - description: Range start, ISO-8601 UTC
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - description: Range end, exclusive
+        in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListLogLogger'
+          description: OK
+      summary: The loggers of an application in a time range
+      tags:
+      - logs-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+  /api/v1/apps/{appId}/logs/search:
+    post:
+      description: 'Newest first, keyset paging with meta.next_cursor, at most 500 lines a page, ranges up to 24 h (from and to required). Filters: env, instances, levels, a logger prefix, the lines of one transaction or trace, and text: token mode (default) needs every word as a whole token of the message or stack (case-sensitive, indexed), substring mode finds the text anywhere (case-insensitive, within the query limits). Messages and stacks are masked by the agent and the server.'
+      operationId: logs_search
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogSearchResponse'
+          description: A page
+      summary: Search the collected log lines of an application
+      tags:
+      - logs-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:instances
   /api/v1/apps/{appId}/map:
     get:
       description: 'The application with the applications that call it and that it calls within depth hops (1, the default, or 2; both directions), and the databases and hosts of the applications within depth - 1 hops, in the application''s environment. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
@@ -3577,7 +3737,7 @@ paths:
       - postgres:commands
       - postgres:command_results
     post:
-      description: 'Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis: operator; reload_config, env_dump: admin, 403 otherwise) and sends it on the instance''s agent session. thread_stack takes exactly one of args.thread_id, args.tx_id (digits); the others take no args. 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.'
+      description: 'Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run: admin, 403 otherwise) and sends it on the instance''s agent session. thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); the others take no args. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.'
       operationId: commands_create
       parameters:
       - in: path
@@ -3609,6 +3769,32 @@ paths:
       x-argos-source:
       - postgres:commands
       - memory:sessions
+  /api/v1/instances/{instanceId}/commands/cooldowns:
+    get:
+      description: 'Per command with a server cooldown (heap_histogram, gc_run: 10 minutes after the last one the agent started, ADR-0010 C-279 (5)) the time it may be requested again; a command that may run now is absent.'
+      operationId: commands_cooldowns
+      parameters:
+      - in: path
+        name: instanceId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCommandCooldowns'
+          description: OK
+      summary: Command cooldowns of an instance
+      tags:
+      - commands-controller
+      x-argos-limits:
+        timeout_s: 10
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:commands
   /api/v1/instances/{instanceId}/effective-config:
     get:
       description: 'Every agent key a collector may change, with remote_allowed (the instance''s remote-config.allow names it), the app''s server-held value (server_value, secret-like values ****) and the instance''s state of it (server_status applied, pending, rejected, not_allowed). value and source = server only for a server-held value the instance runs: the agent never sends its default, file or environment values, so they are unknown here (null).'
@@ -3718,6 +3904,73 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - metric_1h
+  /api/v1/instances/{instanceId}/profiling-sessions:
+    get:
+      description: The newest sessions of the instance (limit default 20, at most 50).
+      operationId: profiling_list
+      parameters:
+      - in: path
+        name: instanceId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - description: Rows, at most 50 (default 20)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListProfilingSession'
+          description: OK
+      summary: Profiling sessions of an instance
+      tags:
+      - profiling-controller
+      x-argos-limits:
+        rows_max: 50
+        timeout_s: 10
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:profiling_sessions
+    post:
+      description: 'Pushes temporary custom method rules (methods: 1 to 50 items <class glob>#<method glob>, no suffix; JDK, javax, jakarta, agent and ByteBuddy classes are 400 forbidden_pattern) with a TTL (ttl_minutes 1 to 30, default 10) to the instance''s agent; the agent reverts them by itself when the TTL ends, also without the server. The session is starting until the agent answers (active, or failed with reject_code). 409 instance_offline without a live session, 409 invalid_state with details.instance_id profiling_not_allowed when the agent''s remote-config.allow does not name instrumentation.profiling.*, profiling_running while another session of the instance runs. Audited CUSTOM_METHOD_CHANGED.'
+      operationId: profiling_create
+      parameters:
+      - in: path
+        name: instanceId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfilingSessionRequest'
+        required: true
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfilingSession'
+          description: Accepted
+      summary: Start a profiling session on an instance
+      tags:
+      - profiling-controller
+      x-argos-audit: CUSTOM_METHOD_CHANGED
+      x-argos-limits:
+        timeout_s: 10
+      x-argos-role: admin
+      x-argos-source:
+      - postgres:profiling_sessions
+      - memory:sessions
   /api/v1/map:
     get:
       description: 'Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
@@ -3854,6 +4107,86 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - memory:alerts
+  /api/v1/profiling-sessions/{sessionId}:
+    get:
+      description: The session with its state and remaining time (404 when it does not exist).
+      operationId: profiling_get
+      parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfilingSession'
+          description: OK
+      summary: A profiling session
+      tags:
+      - profiling-controller
+      x-argos-limits:
+        timeout_s: 10
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:profiling_sessions
+  /api/v1/profiling-sessions/{sessionId}/stop:
+    post:
+      description: Pushes the removal of the session's rules (stopping, then stopped when the agent applied it; otherwise the TTL still ends it). 409 invalid_state when the session is not active, 409 instance_offline without a live session. Audited CUSTOM_METHOD_CHANGED.
+      operationId: profiling_stop
+      parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfilingSession'
+          description: OK
+      summary: Stop a profiling session early
+      tags:
+      - profiling-controller
+      x-argos-audit: CUSTOM_METHOD_CHANGED
+      x-argos-limits:
+        timeout_s: 10
+      x-argos-role: admin
+      x-argos-source:
+      - postgres:profiling_sessions
+      - memory:sessions
+  /api/v1/profiling-sessions/{sessionId}/summary:
+    get:
+      description: 'Per method of the METHOD steps of the instance''s profiled transactions that started in the session window (start to end, or now): calls, total, average and largest time, transactions, the transaction of the slowest step. Profiled transactions only (a sample); at most 200 methods, the most total time first. A session that never started has no window and no methods.'
+      operationId: profiling_summary
+      parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfilingSummary'
+          description: OK
+      summary: The method summary of a profiling session
+      tags:
+      - profiling-controller
+      x-argos-limits:
+        rows_max: 200
+        timeout_s: 30
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:profiling_sessions
+      - profile_step
+      - postgres:dictionary
   /api/v1/reports:
     get:
       description: 'Scheduled and on-demand reports, newest first, without their snapshots. app: one application''s reports; all_apps=true: only reports of all applications; kind; from/to: reports whose period starts in [from, to); limit (default 50, at most 200) and cursor (meta.next_cursor) page the list.'
@@ -4308,6 +4641,46 @@ paths:
       - profile_step
       - postgres:dictionary
       - postgres:apps
+  /api/v1/traces/{traceId}/logs:
+    get:
+      description: Every application the caller may see, oldest first, at most 1,000 lines; ranges up to 24 h.
+      operationId: logs_trace
+      parameters:
+      - in: path
+        name: traceId
+        required: true
+        schema:
+          type: string
+      - description: Range start, ISO-8601 UTC
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - description: Range end, exclusive
+        in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListLogRow'
+          description: OK
+      summary: The collected log lines of a trace
+      tags:
+      - logs-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 1000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:instances
   /api/v1/transactions/{txId}:
     get:
       description: 'Lookup order (ADR-0007 C-50, ADR-0010 C-150): ?ts +-2 s, then the time in the id +-2 s, then the day of that time and the day before; otherwise 404 not_found with details [{field: tx_id, reason: clock_skew_possible}]: open the transaction from a list or with ?ts. Bind parameters of a full-mode instance are shown only to an administrator with pii.view (audited as SENSITIVE_VIEW); everyone else gets their type and length (params_mode masked_by_role).'
@@ -6163,6 +6536,7 @@ components:
           - agent_token_expiry_days
           - instance_state
           - error_group_new
+          - log_errors
           type: string
         name:
           type: string
@@ -6177,6 +6551,7 @@ components:
           - score
           - count
           - per_second
+          - per_minute
           - state
           - null
           type:
@@ -7217,6 +7592,16 @@ components:
       - per_instance
       - server_drops
       - server_drops_quota
+      type: object
+    CommandCooldowns:
+      properties:
+        cooldowns:
+          additionalProperties:
+            format: date-time
+            type: string
+          type: object
+      required:
+      - cooldowns
       type: object
     CommandDeadlock:
       properties:
@@ -8687,6 +9072,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeCommandCooldowns:
+      properties:
+        data:
+          $ref: '#/components/schemas/CommandCooldowns'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeCommandQueued:
       properties:
         data:
@@ -8987,6 +9382,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListProfilingSession:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ProfilingSession'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListReportDelivery:
       properties:
         data:
@@ -9045,6 +9452,26 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/PrivacySettingsView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeProfilingSession:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProfilingSession'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeProfilingSummary:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProfilingSummary'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -10066,6 +10493,190 @@ components:
             type: string
           type: array
       type: object
+    LogHistogram:
+      properties:
+        buckets:
+          items:
+            $ref: '#/components/schemas/LogHistogramBucket'
+          type: array
+        step_seconds:
+          format: int32
+          type: integer
+      required:
+      - buckets
+      - step_seconds
+      type: object
+    LogHistogramBucket:
+      properties:
+        error:
+          format: int64
+          type: integer
+        info:
+          format: int64
+          type: integer
+        ts:
+          format: date-time
+          type: string
+        warn:
+          format: int64
+          type: integer
+      required:
+      - error
+      - info
+      - ts
+      - warn
+      type: object
+    LogLogger:
+      properties:
+        count:
+          format: int64
+          type: integer
+        logger:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - count
+      - logger
+      type: object
+    LogRow:
+      properties:
+        app_id:
+          format: int32
+          type: integer
+        env:
+          type: string
+          x-argos-untrusted: true
+        exception_class:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        instance:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        instance_id:
+          format: int32
+          type: integer
+        level:
+          enum:
+          - ERROR
+          - WARN
+          - INFO
+          type: string
+        logger:
+          type: string
+          x-argos-untrusted: true
+        mdc:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        message:
+          type: string
+          x-argos-untrusted: true
+        stack:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        thread:
+          type: string
+          x-argos-untrusted: true
+        trace_id:
+          type:
+          - string
+          - 'null'
+        truncated:
+          type: boolean
+        ts:
+          format: date-time
+          type: string
+        tx_id:
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+      required:
+      - app_id
+      - env
+      - exception_class
+      - instance
+      - instance_id
+      - level
+      - logger
+      - mdc
+      - message
+      - stack
+      - thread
+      - trace_id
+      - truncated
+      - ts
+      - tx_id
+      type: object
+    LogSearchFilters:
+      properties:
+        env:
+          type: string
+        instance_id:
+          items:
+            format: int32
+            type: integer
+          type: array
+        level:
+          description: 'ERROR, WARN or INFO; none or empty: every level'
+          items:
+            type: string
+          type: array
+        logger:
+          description: Logger name prefix
+          type: string
+        match:
+          description: 'token (default): every word of q is a whole token (case-sensitive, indexed); substring: q anywhere, case-insensitive, within the query limits'
+          enum:
+          - token
+          - substring
+          type: string
+        q:
+          description: Search text
+          type: string
+        trace_id:
+          type: string
+        tx_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      type: object
+    LogSearchRequest:
+      properties:
+        cursor:
+          type: string
+        filters:
+          $ref: '#/components/schemas/LogSearchFilters'
+        from:
+          description: Range start, ISO-8601 UTC (required)
+          example: '2026-12-04T09:00:00Z'
+          type: string
+        limit:
+          format: int32
+          type: integer
+        to:
+          description: Range end, exclusive, at most 24 h after from (required)
+          type: string
+      type: object
+    LogSearchResponse:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/LogRow'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     LoginRequest:
       properties:
         password:
@@ -10616,6 +11227,175 @@ components:
       required:
       - default_ip_mode
       - default_ip_mode_source
+      type: object
+    ProfilingMethodSummary:
+      properties:
+        avg_ms:
+          format: double
+          type: number
+        calls:
+          format: int64
+          type: integer
+        example_ts:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        example_tx_id:
+          type: string
+        max_ms:
+          format: int64
+          type: integer
+        method:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        method_id:
+          type: string
+        total_ms:
+          format: int64
+          type: integer
+        transactions:
+          format: int64
+          type: integer
+      required:
+      - avg_ms
+      - calls
+      - example_ts
+      - example_tx_id
+      - max_ms
+      - method
+      - method_id
+      - total_ms
+      - transactions
+      type: object
+    ProfilingSession:
+      properties:
+        agent_reverted_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        app_id:
+          format: int32
+          type: integer
+        end_reason:
+          type:
+          - string
+          - 'null'
+        ended_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        ends_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        instance_id:
+          format: int32
+          type: integer
+        methods:
+          items:
+            type: string
+          type: array
+        reject_code:
+          type:
+          - string
+          - 'null'
+        remaining_s:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        requested_at:
+          format: date-time
+          type: string
+        requested_by:
+          format: uuid
+          type:
+          - string
+          - 'null'
+        requested_by_name:
+          description: The requester's user name; deleted-<id> for a deleted user
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        retransformed_classes:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        session_id:
+          format: uuid
+          type: string
+        started_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+        ttl_s:
+          format: int32
+          type: integer
+      required:
+      - agent_reverted_at
+      - app_id
+      - end_reason
+      - ended_at
+      - ends_at
+      - instance_id
+      - methods
+      - reject_code
+      - remaining_s
+      - requested_at
+      - requested_by
+      - requested_by_name
+      - retransformed_classes
+      - session_id
+      - started_at
+      - status
+      - ttl_s
+      type: object
+    ProfilingSessionRequest:
+      properties:
+        methods:
+          items:
+            type: string
+          type: array
+        ttl_minutes:
+          format: int32
+          type: integer
+      required:
+      - methods
+      type: object
+    ProfilingSummary:
+      properties:
+        from:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        methods:
+          items:
+            $ref: '#/components/schemas/ProfilingMethodSummary'
+          type: array
+        session:
+          $ref: '#/components/schemas/ProfilingSession'
+        to:
+          format: date-time
+          type:
+          - string
+          - 'null'
+      required:
+      - from
+      - methods
+      - session
+      - to
       type: object
     QueryMeta:
       description: 'The meta of every response (14 §2.5): request_id and generated_at always, the other fields where the endpoint has them'
@@ -11806,6 +12586,30 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeListLogLogger:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/LogLogger'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListLogRow:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/LogRow'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeListMetricName:
       properties:
         data:
@@ -11848,6 +12652,16 @@ components:
           items:
             $ref: '#/components/schemas/SqlStats'
           type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeLogHistogram:
+      properties:
+        data:
+          $ref: '#/components/schemas/LogHistogram'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -12011,6 +12825,11 @@ components:
         confirm:
           description: 'Must be true when a value becomes shorter: data outside the new retention is dropped'
           type: boolean
+        logs_days:
+          format: int32
+          maximum: 90
+          minimum: 1
+          type: integer
         metric_raw_days:
           format: int32
           maximum: 36500
@@ -12076,6 +12895,10 @@ components:
       type: object
     RetentionValues:
       properties:
+        logs_days:
+          description: Collected application log lines (ADR-0010 C-280), 1 to 90
+          format: int32
+          type: integer
         metric_raw_days:
           format: int32
           type: integer
@@ -12095,6 +12918,7 @@ components:
           format: int32
           type: integer
       required:
+      - logs_days
       - metric_raw_days
       - profile_days
       - rollup_1h_days

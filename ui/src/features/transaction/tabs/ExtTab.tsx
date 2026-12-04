@@ -17,7 +17,7 @@ import { hasSteps } from '../data/transactionModel';
 import { extRows, type ExtRow } from '../model/calls';
 import type { DetailLinks } from '../model/links';
 import { FailBadge } from '../ParamsView';
-import { Field, StepTypeBadge } from '../parts';
+import { Field, StepTypeBadge, stepBadgeLabel } from '../parts';
 
 export interface ExtTabProps {
   readonly detail: TransactionDetail;
@@ -35,7 +35,7 @@ export function ExtTab({ detail, links, onNavigate, onSelect }: ExtTabProps) {
       header: t('tx:sql.colType'),
       value: (r) => r.type,
       width: 96,
-      render: (r) => <StepTypeBadge type={r.type} />,
+      render: (r) => <StepTypeBadge type={r.type} label={stepBadgeLabel(r.step)} />,
     },
     { id: 'host', header: t('tx:ext.host'), value: (r) => r.host, mono: true, width: 200 },
     { id: 'path', header: t('tx:ext.path'), value: (r) => r.path, mono: true, width: 260 },

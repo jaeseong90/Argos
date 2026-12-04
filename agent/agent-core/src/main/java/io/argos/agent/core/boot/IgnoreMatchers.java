@@ -61,6 +61,8 @@ public final class IgnoreMatchers {
                   "java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask",
                   // executor (WO-15): ForkJoinPool's Runnable adapter (JDK 8-25)
                   "java.util.concurrent.ForkJoinTask$RunnableExecuteAction",
+                  // console (ADR-0010 C-280 (11)): System.out / System.err writes
+                  "java.io.PrintStream",
                   "jdk.internal.net.http.HttpClientImpl",
                   // httpclient-jdk11: completion of sendAsync (U-10, WO-14)
                   "jdk.internal.net.http.MultiExchange")));
@@ -114,7 +116,13 @@ public final class IgnoreMatchers {
   /** Logging classes that the logging module instruments (10 §6.9): not ignored. */
   private static final String[] LOGGING_EXCEPTIONS = {
     "ch.qos.logback.classic.spi.LoggingEvent",
-    "org.apache.logging.log4j.core.impl.ThreadContextDataInjector"
+    "org.apache.logging.log4j.core.impl.ThreadContextDataInjector",
+    // Log collection (ADR-0010 C-280): the Log4j 2 loggers, and the stream appenders whose console
+    // writes the console capture must not collect again (C-280 (11) 3).
+    "org.apache.logging.log4j.core.Logger",
+    "org.apache.logging.log4j.core.async.AsyncLogger",
+    "ch.qos.logback.core.OutputStreamAppender",
+    "org.apache.logging.log4j.core.appender.AbstractOutputStreamAppender"
   };
 
   /** Name fragments of generated classes (item 2). */

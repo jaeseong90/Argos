@@ -5,21 +5,30 @@
     "self_diagnosis": "Self diagnosis",
     "reload_config": "Reload configuration",
     "env_dump": "Environment dump",
-    "unknown": "Other command"
+    "unknown": "Other command",
+    "heap_histogram": "Heap histogram",
+    "gc_run": "Run GC",
+    "loaded_classes": "Loaded classes"
   },
   "impact": {
     "thread_dump": "The agent pauses the application's threads briefly (usually a few milliseconds, longer with thousands of threads) to record every thread's state, locks and up to 64 frames.",
     "thread_stack": "The agent records one thread's state, locks and up to 64 frames. The application is not paused.",
     "self_diagnosis": "The agent reports its own health: memory and CPU use, dropped data, module states and its effective configuration. The application is not affected.",
     "reload_config": "The agent re-reads its local configuration file. Keys that can change at runtime take effect at once; the others need a restart.",
-    "env_dump": "The agent sends the JVM arguments, environment variables and system properties. Values of secret-like keys are masked by the agent before they leave the server."
+    "env_dump": "The agent sends the JVM arguments, environment variables and system properties. Values of secret-like keys are masked by the agent before they leave the server.",
+    "heap_histogram": "The JVM counts the objects of every class on the heap and the agent sends the 100 classes that take the most memory. The JVM runs a full garbage collection first.",
+    "gc_run": "The agent asks the JVM for one explicit garbage collection and reports the heap before and after it.",
+    "loaded_classes": "The agent counts the classes the JVM has loaded and lists their names, optionally only those under a package prefix (at most 5,000). The application is not affected."
   },
   "visibility": {
     "thread_dump": "Only you and administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
     "thread_stack": "Only you and administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
     "self_diagnosis": "Only you and administrators can read the full report. It is stored encrypted for 30 days.",
     "reload_config": "Only administrators can read the result. The request is audited.",
-    "env_dump": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited."
+    "env_dump": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
+    "heap_histogram": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
+    "gc_run": "Only administrators can read the result. The request is audited.",
+    "loaded_classes": "Only you and administrators can read the result. It is stored encrypted for 30 days."
   },
   "status": {
     "queued": "Waiting to be sent",
@@ -39,7 +48,8 @@
     "agent_failed": "the agent could not run it",
     "agent_expired": "the agent dropped it as expired",
     "invalid_result": "the agent's result could not be read",
-    "unknown": "reason not known to this version"
+    "unknown": "reason not known to this version",
+    "unsupported": "this JVM cannot run it"
   },
   "error": {
     "instance_offline": "The instance is not connected. Commands can be sent only while its agent is online.",
@@ -52,7 +62,9 @@
     "not_found": "The command no longer exists.",
     "no_result": "The command has no result.",
     "network": "The server could not be reached. Check the connection and try again.",
-    "other": "The request failed. Try again; if it keeps failing, check the server log."
+    "other": "The request failed. Try again; if it keeps failing, check the server log.",
+    "cooldown": "This command ran on the instance less than 10 minutes ago. Wait and try again.",
+    "cooldownWait": "This command ran on the instance less than 10 minutes ago. Try again in {{seconds, number}}s."
   },
   "run": {
     "requesting": "Sending the request…",
@@ -62,7 +74,8 @@
     "run": "Run a command",
     "viewerNotice": "Running commands and reading their history needs the operator role.",
     "offlineHint": "The instance is not connected now: a command will be refused until its agent is online.",
-    "limits": "One command at a time per instance, at most 10 per minute. A command not sent within 60s expires."
+    "limits": "One command at a time per instance, at most 10 per minute. A command not sent within 60s expires.",
+    "cooldownUntil": "Available again at {{time}}"
   },
   "dialog": {
     "title": "Run {{command}}?",
@@ -72,7 +85,11 @@
     "tx_id": "Transaction ID",
     "thread_id": "Thread ID",
     "argHint": "Digits only. A transaction ID records the thread that runs it now.",
-    "digitsOnly": "Enter digits only (at most 20)."
+    "digitsOnly": "Enter digits only (at most 20).",
+    "prefix": "Package prefix (optional)",
+    "prefixHint": "Only classes whose names start with it are listed, for example com.example.",
+    "prefixInvalid": "Letters, digits, dots, $ and _ only (at most 256).",
+    "prefixPlaceholder": "com.example."
   },
   "history": {
     "title": "Command history",
@@ -298,5 +315,101 @@
     "disappeared_other": "{{count, number}} threads gone",
     "more_one": "and {{count, number}} more",
     "more_other": "and {{count, number}} more"
+  },
+  "warning": {
+    "heap_histogram": "This stops the application for a full garbage collection, which can take seconds on a large heap. Run it outside peak load. It can run again on this instance after 10 minutes.",
+    "gc_run": "A full garbage collection can stop the application for seconds on a large heap. Run it outside peak load. It can run again on this instance after 10 minutes."
+  },
+  "heapHistogram": {
+    "totals": "{{classes}} classes, {{instances}} objects, {{bytes}} on the heap after the collection.",
+    "fullGcNote": "Counted after a full garbage collection: only objects that are still reachable.",
+    "empty": "The histogram has no classes.",
+    "caption_one": "The class with the most heap bytes",
+    "caption_other": "The {{count, number}} classes with the most heap bytes",
+    "rank": "#",
+    "class": "Class",
+    "module": "Module",
+    "instances": "Objects",
+    "bytes": "Bytes",
+    "share": "Share of heap"
+  },
+  "loadedClasses": {
+    "totals": "{{total}} loaded classes; {{listed}} names listed.",
+    "totalsPrefix": "{{total}} loaded classes, {{matched}} under the prefix; {{listed}} names listed. Prefix:",
+    "truncated": "More classes match than the {{max}} names the agent sends: narrow the prefix.",
+    "filter": "Filter names",
+    "matching_one": "{{count, number}} name matches ({{shown}} shown)",
+    "matching_other": "{{count, number}} names match ({{shown}} shown)",
+    "empty": "No class name matches."
+  },
+  "gcRun": {
+    "before": "Heap used before",
+    "after": "Heap used after",
+    "freed": "Freed",
+    "duration": "Duration",
+    "collections": "Collections counted"
+  },
+  "profiling": {
+    "title": "Profile methods",
+    "intro": "Record chosen methods of this instance as METHOD steps for a few minutes, without changing its configuration. The agent removes them by itself when the time is up, even if the server is unreachable.",
+    "operatorOnly": "Profiling sessions are shown to operators and administrators.",
+    "adminOnly": "Starting and stopping a profiling session changes the application's bytecode: administrators only.",
+    "methods": "Methods, one per line (<class pattern>#<method pattern>)",
+    "methodsHint_one": "{{count, number}} method of at most {{max}}. * matches within a package segment, ** across segments.",
+    "methodsHint_other": "{{count, number}} methods of at most {{max}}. * matches within a package segment, ** across segments.",
+    "tooMany": "At most {{max}} methods per session.",
+    "problem": {
+      "format": "Line {{line}} is not <class pattern>#<method pattern> (no suffix).",
+      "forbidden": "Line {{line}} names JDK, javax, jakarta, agent or ByteBuddy classes, which are never instrumented."
+    },
+    "duration": "Duration",
+    "minutes_one": "{{count, number}} minute",
+    "minutes_other": "{{count, number}} minutes",
+    "limits": "One session per instance. Starting retransforms at most 50 classes and at most once a minute. The agent's remote-config.allow must name instrumentation.profiling.*.",
+    "start": "Start profiling",
+    "stop": "Stop now",
+    "live": {
+      "starting": "Waiting for the agent to apply the session…",
+      "active": "Profiling {{methods}} method pattern(s), {{remaining}} left.",
+      "stopping": "Stopping: waiting for the agent…"
+    },
+    "history": "Sessions of this instance",
+    "empty": "No profiling session on this instance yet.",
+    "methodsCount_one": "{{count, number}} pattern",
+    "methodsCount_other": "{{count, number}} patterns",
+    "status": {
+      "starting": "Starting",
+      "active": "Running",
+      "stopping": "Stopping",
+      "stopped": "Stopped",
+      "expired": "Ended",
+      "failed": "Failed",
+      "unknown": "Unknown state"
+    },
+    "error": {
+      "profiling_not_allowed": "The agent does not allow profiling: add instrumentation.profiling.* to its remote-config.allow and restart or reload it.",
+      "profiling_running": "A profiling session of this instance is already running.",
+      "forbidden_pattern": "A pattern names classes that are never instrumented (JDK, javax, jakarta, agent, ByteBuddy).",
+      "instance_offline": "The instance is not connected. A session can be started or stopped only while its agent is online.",
+      "forbidden": "Your role cannot start or stop a profiling session.",
+      "invalid_state": "The session is not running anymore.",
+      "other": "The request failed. Try again; if it keeps failing, check the server log."
+    },
+    "summary": {
+      "title": "Method summary",
+      "note": "From the profiled transactions of this instance that started during the session (a sample, like every transaction profile).",
+      "caption": "Methods of the session, most total time first",
+      "method": "Method",
+      "calls": "Calls",
+      "total": "Total",
+      "avg": "Average",
+      "max": "Largest",
+      "transactions": "Transactions",
+      "example": "Slowest call",
+      "open": "Open transaction",
+      "empty": "No METHOD step recorded yet.",
+      "emptyHint": "Steps appear once profiled transactions call the methods. A session that was refused has none."
+    },
+    "methodsPlaceholder": "com.example.order.OrderService#place*\ncom.example.order.*Repository#find*"
   }
 }

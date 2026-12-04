@@ -3,6 +3,7 @@ package io.argos.agent.core.metric;
 
 import io.argos.agent.bootstrap.ArgosThread;
 import io.argos.agent.core.config.AgentConfig;
+import io.argos.agent.core.config.RuntimeConfig;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.guard.SelfDiagnostics;
 import io.argos.agent.core.guard.SelfDiagnosticsCollector;
@@ -29,7 +30,10 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * <ol>
  *   <li>JVM ({@link JvmMetrics}, {@link GcNameMapper});
  *   <li>connection pools ({@code jdbc_pool_active|idle|waiting|max{pool}} from {@link
- *       PoolRegistry#snapshot()}, {@code jdbc_pool_wait_count_total{pool}} and {@code
+ *       PoolRegistry#snapshot()}, {@code jdbc_pool_active_max{pool}}: the largest active count of
+ *       the interval, read at each DBC acquisition and at this sample, ADR-0010 C-279 (7)), {@code
+ *       argos_http_inflight_max} (the largest count of HTTP transactions in progress in the
+ *       interval, once the JVM had one), {@code jdbc_pool_wait_count_total{pool}} and {@code
  *       jdbc_pool_wait_seconds_total{pool}} from the {@link PoolWaitSource}) and Tomcat connectors
  *       ({@code tomcat_threads_busy|current|max{connector}}, {@code
  *       tomcat_connections_current|max{connector}} from {@link TomcatRegistry#snapshot()}); a value
@@ -41,7 +45,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  *       argos_agent_*} gauges of {@link TraceRuntime#selfValues()} (queue sizes and estimated
  *       bytes), the registry counters {@code argos_agent_registry_overflow_total{registry}} and
  *       {@code argos_agent_registry_getter_errors_total{registry}} (ADR-0010 C-185 (4)), the {@link
- *       CounterSource}s and {@value MetricRegistry#SERIES_DROPPED}.
+ *       CounterSource}s and {@value MetricRegistry#SERIES_DROPPED};
+ *   <li>the application's Micrometer meters as {@code app_} series ({@link MicrometerRegistry},
+ *       ADR-0010 C-279 A (4)), last, within {@code metrics.micrometer.max-series}.
  * </ol>
  *
  * The registry ({@link MetricRegistry}) caps the series at {@code metrics.max-series}; earlier
@@ -54,6 +60,13 @@ public final class MetricCollector {
   static final int MAX_COUNTER_SOURCES = 8;
 
   static final String AGENT_CPU = "argos_agent_cpu_seconds_total";
+
+  /** The largest count of HTTP transactions in progress in the interval (C-279 (7)). */
+  static final String HTTP_INFLIGHT_MAX = "argos_http_inflight_max";
+
+  /** The largest active connection count of a pool in the interval (C-279 (7)). */
+  static final String POOL_ACTIVE_MAX = "jdbc_pool_active_max";
+
   static final String AGENT_PREFIX = "argos_agent_";
   static final int MAX_THREADS = 65_536;
   static final int MAX_AGENT_THREADS = 64;
@@ -72,6 +85,10 @@ public final class MetricCollector {
   private JvmMetrics jvm;
   private SystemMetrics system;
   private boolean failedOnce;
+
+  /** The configuration at agent start ({@code metrics.micrometer.*} until a running one exists). */
+  private volatile AgentConfig startConfig;
+
   private final Map<Long, Long> agentThreadCpu = new HashMap<Long, Long>();
   private long agentCpuNanos;
 
@@ -106,7 +123,10 @@ public final class MetricCollector {
     } catch (Throwable ignored) {
       // The default cap.
     }
-    return new MetricCollector(max, runtime, poolWaits, null, false, null, new GcNameMapper());
+    MetricCollector collector =
+        new MetricCollector(max, runtime, poolWaits, null, false, null, new GcNameMapper());
+    collector.startConfig = config;
+    return collector;
   }
 
   /** Adds the self-diagnostics counters (agent, log and transport counters) to every batch. */
@@ -165,6 +185,7 @@ public final class MetricCollector {
       poolsAndConnectors();
       system.collect(registry, nowNanos);
       self();
+      micrometer();
       return registry.drain(gridTsMs);
     } catch (Throwable t) {
       if (!failedOnce) {
@@ -181,18 +202,70 @@ public final class MetricCollector {
     }
   }
 
+  // --- Micrometer meters of the application (ADR-0010 C-279 A (4)) ------------------------------
+
+  /**
+   * The application's Micrometer meters ({@link MicrometerRegistry}) as {@code app_} series, after
+   * every series of the agent so that they never take the agent's places in {@code
+   * metrics.max-series}: at most {@code metrics.micrometer.max-series}, nothing while {@code
+   * metrics.micrometer.enabled} is false (read from the configuration in force at each collection).
+   * The registry's counters are recorded either way, before the app_ series.
+   */
+  private void micrometer() {
+    TracerImpl tracer = runtime == null ? null : runtime.tracerImpl();
+    if (tracer == null) {
+      return;
+    }
+    try {
+      MicrometerRegistry meters = tracer.meterRegistries();
+      AgentConfig config = micrometerConfig();
+      boolean enabled = config == null || config.micrometerEnabled();
+      int max = config == null ? DEFAULT_MICROMETER_SERIES : config.micrometerMaxSeries();
+      // The counters first: app_ series never take their places (their values of this collection
+      // show at the next one).
+      values(meters.counters());
+      meters.collect(registry, enabled ? max : 0);
+    } catch (Throwable ignored) {
+      // Missing this time.
+    }
+  }
+
+  /** {@code metrics.micrometer.max-series} without a configuration (tests). */
+  static final int DEFAULT_MICROMETER_SERIES = 200;
+
+  /** The configuration in force: the running one once the transport built it, else the start. */
+  private AgentConfig micrometerConfig() {
+    RuntimeConfig running = RuntimeConfig.current();
+    return running == null ? startConfig : running.config();
+  }
+
   // --- pools and connectors -------------------------------------------------------------------
 
   private void poolsAndConnectors() {
     TracerImpl tracer = runtime == null ? null : runtime.tracerImpl();
     if (tracer != null) {
       try {
-        for (PoolSample pool : tracer.pools().snapshot()) {
+        PoolRegistry pools = tracer.pools();
+        List<PoolSample> samples = pools.snapshot();
+        Map<String, Long> peaks = pools.drainActivePeaks();
+        for (PoolSample pool : samples) {
           String name = pool.name();
           positive("jdbc_pool_active", "pool", name, pool.active());
           positive("jdbc_pool_idle", "pool", name, pool.idle());
           positive("jdbc_pool_waiting", "pool", name, pool.waiting());
           positive("jdbc_pool_max", "pool", name, pool.max());
+          // C-279 (7): the largest active count read at an acquisition, at least this sample.
+          Long peak = peaks.get(name);
+          long max = Math.max(pool.active(), peak == null ? -1L : peak.longValue());
+          positive(POOL_ACTIVE_MAX, "pool", name, max);
+        }
+      } catch (Throwable ignored) {
+        // Missing this time.
+      }
+      try {
+        PeakGauge http = tracer.httpInflight();
+        if (http.seen()) {
+          registry.gauge(HTTP_INFLIGHT_MAX, http.drain());
         }
       } catch (Throwable ignored) {
         // Missing this time.

@@ -32,6 +32,7 @@ import { InstanceHeader } from './header/InstanceHeader';
 import { instanceMarkers } from './header/model';
 import { InstanceTabs, type InstanceTab } from './InstanceTabs';
 import { MetricsTab } from './metrics/MetricsTab';
+import { ProfilingTab } from './profiling/ProfilingTab';
 import { useInstanceRange } from './useInstanceRange';
 
 import './instance.css';
@@ -200,6 +201,13 @@ export function InstancePage() {
       case 'dumps':
         panel = canOperate ? (
           <DumpsTab appId={instance.app.app_id} instance={instance} />
+        ) : (
+          operatorOnly
+        );
+        break;
+      case 'profiling':
+        panel = canOperate ? (
+          <ProfilingTab appId={instance.app.app_id} instanceId={instance.instance_id} />
         ) : (
           operatorOnly
         );

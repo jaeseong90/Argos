@@ -143,6 +143,7 @@ describe('retention (docs/14 §4.14 /admin/settings/retention)', () => {
     metric_raw_days: 14,
     rollup_1m_days: 90,
     rollup_1h_days: 365,
+    logs_days: 7,
   };
 
   it('sends only changed fields and confirm when one becomes shorter', async () => {

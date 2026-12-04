@@ -3,6 +3,7 @@
 // The glyphs of NavIcon (NavIcon.tsx), loaded lazily: imported only through its dynamic import.
 import {
   AimOutlined,
+  AlignLeftOutlined,
   ApiOutlined,
   AppstoreAddOutlined,
   AppstoreOutlined,
@@ -65,6 +66,7 @@ const ICONS = {
   sql: DatabaseOutlined,
   external: GlobalOutlined,
   errors: BugOutlined,
+  logs: AlignLeftOutlined,
   overview: AppstoreOutlined,
   alerts: BellOutlined,
   'alert-rules': ProfileOutlined,

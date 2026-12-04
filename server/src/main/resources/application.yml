@@ -173,6 +173,7 @@ argos:
     metric: ${ARGOS_RETENTION_METRIC_DAYS:14}d
     rollup-1m: ${ARGOS_RETENTION_ROLLUP_1M_DAYS:90}d
     rollup-1h: ${ARGOS_RETENTION_ROLLUP_1H_DAYS:365}d
+    logs: ${ARGOS_RETENTION_LOGS_DAYS:7}d
   postgres:
     url: ${ARGOS_PG_URL:}
     user: ${ARGOS_PG_USER:argos_app}

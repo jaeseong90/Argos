@@ -45,7 +45,7 @@ agent/
 │   io.argos.agent.core.stats       StatsAggregator, StatWindow(SQL), StatWindow(EXT)
 │   io.argos.agent.core.sql         SqlNormalizer, SqlTokenizer, BindParameterCapturer, JdbcUrlParser, DbIdentity
 │   io.argos.agent.core.context     AsyncContextCarrier, Propagation(W3C), TraceStateCodec, VirtualThreads, ThreadNames
-│   io.argos.agent.core.metric      MetricRegistry, JvmMetrics, GcNameMapper, PoolRegistry, TomcatRegistry, SystemMetrics, CgroupReader, ActiveSnapshotter
+│   io.argos.agent.core.metric      MetricRegistry, JvmMetrics, GcNameMapper, PoolRegistry, TomcatRegistry, MicrometerRegistry, SystemMetrics, CgroupReader, ActiveSnapshotter
 │   io.argos.agent.core.transport   Sender, BatchAssembler, Queues(TransactionQueue, ProfileQueue, StatsQueue, MetricQueue, ActiveQueue), GrpcTransport, SessionClient, Backoff, DictionaryCache, ClockSync
 │   io.argos.agent.core.config      AgentConfig, ConfigKeys, ConfigLoader, RemoteConfigGate, EffectiveConfig, ConfigHash
 │   io.argos.agent.core.command     CommandDispatcher, ThreadDumpCommand, ThreadStackCommand, SelfDiagCommand, ReloadCommand, EnvDumpCommand, EnvMasker, Cooldown
@@ -68,6 +68,10 @@ agent/
 │   io.argos.agent.instrumentation.scheduler         spring, quartz, springbatch
 │   io.argos.agent.instrumentation.logging           logback, log4j2, log4j1
 │   io.argos.agent.instrumentation.custom
+│   io.argos.agent.instrumentation.{redislettuce,redisjedis}   Redis 명령 = 외부 호출(6.11, C-279 A)
+│   io.argos.agent.instrumentation.kafka             송신 step·헤더 전파, Spring Kafka 리스너 = MESSAGE 트랜잭션(6.12)
+│   io.argos.agent.instrumentation.jms               javax·jakarta MessageListener, Spring @JmsListener = MESSAGE 트랜잭션(6.13)
+│   io.argos.agent.instrumentation.micrometer        MeterRegistry 생성자 → core 등록(6.14)
 ├─ agent-dist/        셰이딩·단일 jar 조립(19 문서)
 └─ agent-testing/     하네스(18 문서)
 ```
@@ -129,6 +133,9 @@ public interface Tracer {
   long hostId(String scheme, String host, int port);                 // HOST 사전 id, 텍스트 scheme://host:port(C-142)
   int  httpStart(TraceContext ctx, long hostId, String method, String hostPort, String rawPath, String preservedTraceparent, long startNanos); // HTTP step 시작, seq 또는 -1
   void httpEnd(TraceContext ctx, int seq, long hostId, int status, Throwable error, long startNanos, long endNanos); // 실패 분류(6.5) + ext 합계 + recordExtStat
+  default int callStart(TraceContext ctx, int stepType, long hostId, String operation, long startNanos); // HTTP 아닌 외부 호출 step(HTTP=Redis, MESSAGE=Kafka 송신), detail = 연산, httpEnd(status 0)로 닫음(6.11·6.12, C-279 A)
+  default boolean redisCaptureKey();                                 // redis.capture-key(로컬, 기본 false)
+  default void registerMeterRegistry(Object registry);               // Micrometer 레지스트리 약한 참조 등록, 메트릭 스레드가 읽음(6.14, C-279 A (4))
   String traceparent(TraceContext ctx, long childSpanId);            // WO-02 호환용. 새 코드는 outgoingHeaders
   String tracestate(TraceContext ctx, String incoming);              // WO-02 호환용. 새 코드는 outgoingHeaders
   boolean shouldPropagate(String host);                              // WO-02 호환용(exclude-hosts). 새 코드는 outgoingHeaders
@@ -139,6 +146,7 @@ public interface Tracer {
   void countOrphan(int stepType);                                     // 컨텍스트 없는 step(D-20)
   void registerPool(Object pool, int poolKind);                       // 풀 생성 Advice가 등록(6.4, 약참조·getter만, C-184)
   long poolNameId(Object dataSourceOrPool);                           // DBC step name_id = POOL 사전 id, 모르면 0(6.3, C-184)
+  default void poolAcquired(Object dataSourceOrPool) {}               // DBC 획득 성공: 등록 풀이면 사용 중 수를 읽어 구간 최대에(11, C-279 (7))
   void registerConnector(Object endpoint);                            // Tomcat 커넥터 등록 → 메트릭·InstanceUpdate(6.4, C-184)
   CaptureConfig capture();                                            // 현재 수집 모드(volatile 스냅샷)
 }
@@ -163,7 +171,7 @@ public final class TraceContext {
 public interface Scope { void close(); }      // AutoCloseable 아님(Advice에서 try-with-resources 금지)
 
 public final class CallDepth {                // 키는 기동 시 등록된 작은 정수
-  public static final int JDBC_STATEMENT=0, JDBC_CONNECTION=1, JDBC_DATASOURCE=2, HTTP_CLIENT=3, SERVLET=4, EXECUTOR=5, LOGGING=6;
+  public static final int JDBC_STATEMENT=0, JDBC_CONNECTION=1, JDBC_DATASOURCE=2, HTTP_CLIENT=3, SERVLET=4, EXECUTOR=5, LOGGING=6, REDIS=7; // REDIS: Jedis 송신 중첩(C-279 A)
   public static int enter(int key);           // 증가 후 값 반환(1이면 최외곽)
   public static int exit(int key);            // 감소 후 값
   public static int depth(int key);
@@ -360,7 +368,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 |---|---|
 | 대상 | `safeImplements(named("javax.sql.DataSource"))`.`getConnection()`/`(String,String)`; `safeImplements(named("java.sql.Connection"))`.`prepareStatement(String,…)`·`prepareCall(String,…)`·`commit()`·`rollback()`; `safeImplements(named("java.sql.Statement"))`.`execute*(String…)`·`executeBatch()`·`addBatch(String)`; `safeImplements(named("java.sql.PreparedStatement"))`.`execute()`·`executeQuery()`·`executeUpdate()`·`executeLargeUpdate()`·`addBatch()`·`clearParameters()`·`set*(int, …)`; `safeImplements(named("java.sql.ResultSet"))`.`next()`·`close()`. C-184 (3)로 더한 것: `Statement.getResultSet()`(MyBatis식 `execute()` 결과 연결)·`clearBatch()`·`executeLargeBatch()`, `Connection.setAutoCommit(boolean)`(`AutoCommitGuardAdvice`: step 없이 중첩만 표시해 드라이버의 복원 `commit()`을 COMMIT으로 세지 않음), Tomcat JDBC `org.apache.tomcat.jdbc.pool.DataSourceProxy.getConnection()`(이름 매칭, `javax.sql.DataSource` 미구현). 제외: `nameStartsWith("com.sun.proxy")`, `nameStartsWith("jdk.proxy")`(JDK Proxy), `io.argos.` |
 | ContextStore | `Connection→DbInfo`, `DataSource→DbInfo`, `Statement→SqlState`(원문 참조·sqlId·dbId·바인드 값·batchCount·execStartNanos·seq), `ResultSet→FetchState`(rows·firstNextNanos). 값 타입은 3장 bootstrap 클래스(C-184) |
-| getConnection | `CallDepth.enter(JDBC_DATASOURCE)==1`일 때만 DBC step(name = `tracer.poolNameId(dataSource)`의 POOL 사전 id(C-101, C-143 (4)), 없으면 클래스명; target = 그 DataSource에서 마지막으로 읽은 DB_TARGET, 전에는 0). 풀을 모르는 체인이 돌려준 JDK 프록시 커넥션(Spring `LazyConnectionDataSourceProxy` 등 지연 핸들)은 DBC step을 만들지 않고 첫 사용 때의 풀 획득이 DBC step이다(C-184 (3)). exit에서 Connection에 `DbInfo` 지연 설정(아래) |
+| getConnection | `CallDepth.enter(JDBC_DATASOURCE)==1`일 때만 DBC step(name = `tracer.poolNameId(dataSource)`의 POOL 사전 id(C-101, C-143 (4)), 없으면 클래스명; target = 그 DataSource에서 마지막으로 읽은 DB_TARGET, 전에는 0). 풀을 모르는 체인이 돌려준 JDK 프록시 커넥션(Spring `LazyConnectionDataSourceProxy` 등 지연 핸들)은 DBC step을 만들지 않고 첫 사용 때의 풀 획득이 DBC step이다(C-184 (3)). exit에서 Connection에 `DbInfo` 지연 설정(아래). 성공한 획득은 단계마다 `tracer.poolAcquired(dataSource)`(등록 풀의 단계만 사용 중 수를 읽어 `jdbc_pool_active_max`에, C-279 (7)) |
 | DbInfo | 최초 `prepareStatement`/`execute` 시 `connection.getMetaData().getURL()`을 **1회** 호출(CallDepth 가드, 예외 시 dbId=0) → `JdbcUrlParser`(벤더·호스트·포트·DB명; Oracle thin/TNS, MySQL/MariaDB, PostgreSQL, SQL Server, Tibero, Altibase, CUBRID, DB2, H2) → `dbId = tracer.dbId(url)`(DB_TARGET 사전 `"<vendor>://<host>:<port>/<db>"`, C-93). `SqlState`가 없는 평문 Statement는 대상을 알려고 `Statement.getConnection()`을 객체당 1회 부른다(`JDBC_CONNECTION` 가드 안, 예외면 dbId 0, C-184 (1)) |
 | prepareStatement | exit: `SqlInfo.raw = sql`(참조만, 정규화 지연) |
 | execute* | `CallDepth.enter(JDBC_STATEMENT)==1`이고 `CallDepth.outsideJdbc()`일 때만(최외곽, D-24, C-184): `sqlId = tracer.sqlId(raw 또는 인자 sql, dbId)`(대상 방언으로 core 정규화, 9.4, C-183. LRU 캐시 raw→(sqlId, normalized) 10,000), `seq = stepStart(SQL, sqlId, dbId)`; exit: `stepEnd(seq, status, error, rows=0)`, `recordSqlStat(sqlId, dbId, elapsed, error, rows)`(전수, 컨텍스트 없어도 호출? → 컨텍스트 없으면 `countOrphan`만, 통계는 **트랜잭션 내 SQL만**(D-20). 1.x에 백그라운드 SQL 통계), 파라미터 모드≠masked면 `stepDetail(마스킹된 파라미터 문자열)`. executeBatch는 `stepBatch`로 `batch_size`(C-184) |
@@ -443,6 +451,53 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | 공통 | 앱이 `MDC.clear()`를 해도 영향 없음(이벤트 생성 시점 주입). 가상·비동기 스레드도 활성 컨텍스트 기준. `CallDepth(LOGGING)`로 재진입 방지. 키 이름은 공개 계약 |
 | 테스트 | 3 프레임워크 × 패턴 `%X{argos.trace_id}` 출력 단언, `MDC.clear()` 후에도 출력, 비동기 스레드 로그, 컨텍스트 없을 때 키 없음 |
 
+#### 6.9.1 로그 수집 (F-S13, ADR-0010 C-280)
+
+`logs.enabled: true`(기본 false, 원격 변경 기본 허용)면 같은 `logging` 모듈이 로그 줄을 수집기로 보낸다. 앱 스레드는 참조만 링에 넣고, 포맷 이후 일(마스킹·인코딩)은 에이전트 스레드가 한다.
+
+| 프레임워크 | 대상 | 앱 스레드에서 하는 일 |
+|---|---|---|
+| Logback | `ch.qos.logback.classic.spi.LoggingEvent.<init>(String, Logger, Level, String, Throwable, Object[])` exit | 레벨·로거 게이트와 속도 토큰을 먼저 보고, 통과한 줄만 SLF4J `MessageFormatter`(앱의 SLF4J API, helper)로 메시지를 만든다. Logback 타입은 참조하지 않는다 |
+| Log4j 2 | `org.apache.logging.log4j.core.Logger.logMessage(…)`·`log(…, location, …)` 와 `AsyncLogger` 같은 메서드 entry | 활성 레벨이면 `Message.getFormattedMessage()`. 비동기 로거도 로깅 스레드에서 잡으므로 트랜잭션 id가 맞다 |
+| Log4j 1.2 / reload4j | `org.apache.log4j.spi.LoggingEvent.<init>(…)` exit | `getRenderedMessage()`(Log4j가 어차피 캐시하는 값) |
+
+- 레벨: ERROR(Log4j FATAL 포함)·WARN·INFO만. `logs.level`(기본 WARN, INFO까지, DEBUG·TRACE는 값 오류)과 `logs.exclude-loggers`(접두 ≤ 64)를 이벤트마다 할당 없이 검사한다.
+- 속도: 인스턴스당 `logs.max-per-second`(기본 200, 1~1,000) + 버스트 1,000(GCRA, `AtomicLong` CAS 최대 16회, 실패는 드롭). 넘친 줄은 `argos_agent_dropped_total{queue="log"}`.
+- 링: `LogCollector` MPSC 배열 링 2,048(JCTools atomic). 가득 차면 새 줄 드롭 + 같은 카운터. 앱 스레드는 메시지·Throwable·MDC 값 배열·트랜잭션 id 참조만 넣는다(복사·마스킹 없음).
+- MDC: `logs.mdc-keys`(≤ 16, 원격 기본 불허)의 값만 이벤트 생성 시점에 읽는다.
+- 에이전트 스레드: `argos-metrics` 1초 틱마다 링을 비워 마스킹(6.9.2)·절단(메시지 8 KiB, 스택 64프레임·원인 3개·16 KiB, 잘리면 `truncated`) 뒤 `LogBatch`(≤ 1,000줄, 약 1 MiB)로 `LogQueue`(10.1)에 넣는다. 종료 훅에서 남은 줄을 한 번 더 비운다.
+- 전송: `SendLogs`(11 §3), `AgentHello.log_batches = true`. 서버가 `UNIMPLEMENTED`면(이전 서버) 그 세션 동안 로그 배치를 버리고 센다.
+- 줄마다 `tx_id`·`trace_id`·`span_id`(트랜잭션 밖이면 0)를 싣는다. 트랜잭션 화면·트레이스 화면의 로그 탭이 이것으로 찾는다.
+
+#### 6.9.2 로그 마스킹 (C-280 (4))
+
+`LogMasker`(에이전트)와 서버 `LogMasking`이 같은 내장 규칙을 같은 순서로 적용한다(서버는 `logs.mask-keys` 없이, 세션의 IP 모드로). 사용자 정규식은 받지 않는다(앱 JVM에서 임의 정규식을 돌리지 않는다). 모든 규칙은 입력 길이에 선형이다(64 KiB 적대 입력 시험).
+
+| 규칙 | 결과 |
+|---|---|
+| 비밀 키 이름(`password`·`passwd`·`pwd`·`passphrase`·`secret`·`token`·`api_key`·`access_key`·`authorization`·`credential(s)`·`private_key`·`cookie`·`session_id`·`jsessionid`, 접미 일치) + `logs.mask-keys`의 `key=value`·`key: value`·JSON `"key": "value"` | 값 `****` |
+| `Bearer …`, JWT(`eyJ…`), 에이전트 토큰 `argos_…` | `Bearer ****`, `<jwt>`, `argos_****` |
+| 이메일, 한국 휴대전화, 주민등록번호, 카드 번호(13~19자리, Luhn) | `<email>`, `<phone>`, `<rrn>`, `<card>` |
+| IPv4(`capture.remote-ip`) | `full` 유지, `masked` 마지막 옥텟 0, `off` `<ip>`. IPv6는 1.0에서 마스킹하지 않는다 |
+
+`logs.mask-keys`는 원격으로 추가만 된다(줄이는 푸시는 `invalid_value`, `capture.mask-patterns`와 같은 규칙).
+
+#### 6.9.3 표준 출력 캡처 (C-280 (11), 모듈 `console`)
+
+`logs.enabled`와 `logs.capture-stdout`(기본 false, 원격 허용)이 모두 켜지면 앱이 `System.out`·`System.err`에 쓴 줄을 로거 `System.out`(INFO)·`System.err`(WARN)의 로그 줄로 수집한다. 기본 `logs.level: WARN`에서는 `System.err`만 모인다.
+
+| 항목 | 설계 |
+|---|---|
+| 설치 | 기동 때 `logs.enabled`와 `logs.capture-stdout`이 모두 켜져 있을 때만 premain에서 설치한다. 기본값(꺼짐)이면 premain에 아무것도 더하지 않는다(모듈 클래스 로드·`PrintStream` 재변환 없음, N-30). 원격으로 둘 다 켜지면 그때 `java.io.PrintStream`을 한 번 재변환해 설치한다(`AgentStarter.installConsole`, 커스텀 메서드와 같은 재변환 한도: 1클래스, 거부면 두 키를 `retransform_limit`로 거부). 다시 끄면 재변환 없이 advice 게이트가 바로 반환한다. 캡처 대상 스트림 참조는 기동 때 `AgentLogger`가 잡아 둔다 |
+| 대상 | `java.io.PrintStream.write(byte[], int, int)`·`write(int)` entry(부트스트랩 클래스, 설치 때 재변환, 5.4 JDK 허용 목록에 추가). `print`·`println`·`printf`·`printStackTrace()`는 인코더가 스트림 자신에게 쓰므로 모두 여기로 온다. helper 없음(부트스트랩 API만) |
+| 원래 스트림만 | `this`를 에이전트 기동 때의 `System.out`·`System.err`와 **동일성**으로 비교한다. 다른 `PrintStream`, 앱이 나중에 `System.setOut`으로 바꾼 스트림은 대상이 아니다. 에이전트는 `System.setOut`을 부르지 않는다(앱이 보는 `System.out` 객체 불변) |
+| 앱 스레드 | 게이트(켜짐·레벨·제외 로거) → 스레드·스트림별 줄 버퍼(256 B에서 시작, 최대 8 KiB)에 바이트 추가 → `\n`(앞의 `\r` 제거)이나 8 KiB가 차면 그 바이트 복사본을 링에 넣는다. 디코딩·마스킹 없음. 5초 넘은 미완성 줄은 그 스레드의 다음 쓰기 때 내보낸다. 버퍼는 스레드 로컬이라 스레드와 함께 사라진다 |
+| 재귀·중복 없음 | 캡처 안의 쓰기는 스레드 플래그로 건너뛴다. 프레임워크 스트림 어펜더(Logback `OutputStreamAppender.subAppend`, Log4j 2 `AbstractOutputStreamAppender.append`, Log4j 1 `WriterAppender.subAppend`)가 쓰는 동안은 `logging` 모듈의 `AppenderWriteAdvice`가 센 깊이로 캡처하지 않는다(프레임워크 줄은 6.9.1로 이미 수집). 에이전트는 stdout·stderr에 쓰지 않는다 |
+| 속도·드롭 | 레코드를 시작하는 줄은 `logs.max-per-second` 토큰을 쓰고, 스택 줄은 쓰지 않는다. 링이 차면 드롭 + `queue="log"` |
+| 스택 결합(에이전트 스레드) | 스트림 문자셋(`stdout.encoding`·`stderr.encoding`, 없으면 `sun.stdout.encoding`·`sun.stderr.encoding`, 없으면 기본 문자셋)으로 디코딩한 뒤, 같은 스레드의 앞 줄에서 100 ms 안에 온 `\tat `·`Caused by:`·`Suppressed:`·`\t... n more` 줄을 그 레코드의 스택으로 붙인다(64프레임·원인 3개·16 KiB). 마지막 줄이 100 ms보다 새로운 레코드는 다음 틱까지 기다린다(열린 레코드 ≤ 256). 첫 줄이 `패키지.클래스: 메시지` 꼴이면 `exception_class` |
+| 비용 | 원래 스트림이 아닌 쓰기: 부트스트랩 `Argos.tracer()` + 동일성 비교 2번. 수집 꺼짐: + volatile 읽기 1번 |
+| 테스트 | T-AG-080m~q(`ConsoleCaptureTest` JDK 8·17·21·25, `LogCollectorTest`, `LogCaptureTest`, 종단 `LogCollectionTest`) |
+
 ### 6.10 custom (F-A14, SEC-25)
 
 | 항목 | 내용 |
@@ -452,6 +507,43 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | 동작 | enter: ctx 없으면 `countOrphan(METHOD)` 후 return(`as-transaction`이면 BATCH 트랜잭션 시작); `stepStart(METHOD, dict(METHOD, "Class#method"), 0)`; exit: `stepEnd` |
 | 동적 추가 | `remote-config.allow`에 `instrumentation.custom-methods`가 있을 때만 서버 푸시로 변경. retransform은 명령당 클래스 50개·분당 1회 상한(F-A15), 결과(클래스 수·ms)를 `ConfigApplyResult`에 |
 | 테스트 | 금지 접두사 무시·WARN, CGLIB 프록시 이중 step 없음, 상한 초과 비활성, retransform 상한 |
+
+### 6.11 redis-lettuce · redis-jedis (F-A16, ADR-0010 C-279 A (1))
+
+| 모듈 | 대상 | 방식 |
+|---|---|---|
+| redis-lettuce | `RedisClient`·`RedisClusterClient` `connectStatefulAsync(connection, endpoint, redisURI, …)` entry | 연결 객체에 HOST id(`redis://host:port`, Sentinel은 첫 sentinel, Unix 소켓은 `redis://localhost`)를 `ContextStore<StatefulConnection, Long>`로 붙인다. 이 경로로 만들지 않은 연결(Master/Replica 래퍼)은 `redis://unknown` |
+| redis-lettuce | `AbstractRedisAsyncCommands.dispatch(RedisCommand)` entry·exit | 동기 API도 지나는 깔때기. entry에서 `callStart(ctx, HTTP, hostId, 명령 이름)`, step 상태(`long[]{seq, hostId, start}`·ctx)를 받은 명령에 `ContextStore`로 붙인다. dispatch가 던지면 exit에서 닫는다 |
+| redis-lettuce | `AsyncCommand.completeResult()`·`completeExceptionally(Throwable)`·`cancel(boolean)` entry | future가 대기 스레드를 깨우기 전에 step을 닫는다(명령 자신 또는 감싼 명령의 키, 먼저 지운 쪽만). 오류 응답은 OTHER, Lettuce 타임아웃·취소(동기 API의 시간 초과 취소)는 TIMEOUT(SocketTimeoutException 대역) |
+| redis-jedis | `Connection.sendCommand(CommandArguments)`(Jedis 4+) 또는 `sendCommand(ProtocolCommand, byte[][])`(Jedis 3) entry·exit | 가장 바깥 송신(`CallDepth.REDIS`)에서 연결에 남은 step을 닫고(파이프라인) 새 step을 연다. HOST는 `@FieldValue("socketFactory")`의 `DefaultJedisSocketFactory.getHostAndPort()`. 송신 안의 핸드셰이크(AUTH·SELECT)는 기록하지 않는다 |
+| redis-jedis | `Connection.readProtocolWithCheckingBroken()` exit | 연결의 대기 step을 닫는다(오류 응답 OTHER, 읽기 타임아웃 TIMEOUT, 거부 CONNECT_FAIL은 원인 체인) |
+| 공통 | 연산(step detail) = 명령 이름만(안전 문자 32자). `redis.capture-key=true`(로컬 전용)일 때만 첫 키 이름(Lettuce `CommandArgs.getFirstEncodedKey`, Jedis 4+ `CommandArguments.getKeys`, Jedis 3은 키를 구분하지 못해 이름만), 값은 읽지 않는다. 외부 호출 통계·트랜잭션 `ext_count`는 HTTP와 같다(`httpEnd`). Lettuce 리액티브 API는 다른 경로라 기록하지 않는다 |
+| 테스트 | T-AG-081a~d(테스트용 RESP 서버, Lettuce 6.1.10·7.5.2, Jedis 3.8.0·7.4.1), 종단 T-AG-081j(shop-messaging, Valkey 컨테이너) |
+
+### 6.12 kafka (F-A16, C-279 A (2)(3))
+
+| 대상 | 방식 |
+|---|---|
+| `KafkaProducer(ProducerConfig, …)` 생성자 exit | `bootstrap.servers` 첫 항목 → HOST `kafka://host:port`(`ContextStore<KafkaProducer, Long/String>`), 에이전트 이전에 만든 producer는 `kafka://unknown` |
+| `KafkaProducer.doSend(ProducerRecord, Callback)` entry·exit | 인터셉터 뒤 레코드에 `outgoingHeaders(ctx, bootstrap 호스트, …)`대로 `traceparent`·`tracestate` 헤더(C-142, exclude-hosts·preserve-incoming 그대로, read-only 헤더는 건드리지 않음), `callStart(ctx, MESSAGE, hostId, 토픽)`. exit에서 던진 예외 또는 이미 실패한 future(`FutureFailure`, 메타데이터 대기 시간 초과는 TIMEOUT)로 닫는다. step은 producer에 넘기는 시간이고 브로커 ack가 아니다(ack는 I/O 스레드에서 트랜잭션 뒤에 오고, 콜백을 바꾸지 않고는 잴 수 없음) |
+| Spring Kafka `GenericMessageListener` 구현 클래스의 `onMessage(ConsumerRecord|List, …)`(브리지·인터페이스 제외) entry·exit | 스레드에 트랜잭션이 없을 때만 `begin(MESSAGE, "kafka:<topic>", traceparent, tracestate)`(레코드 헤더, 배치는 첫 레코드), 서비스 이름 fix, status 0. 어댑터 사슬은 바깥 하나. 원시 `KafkaConsumer.poll()` 반복은 경계가 없어 트랜잭션을 만들지 않는다 |
+| 테스트 | T-AG-081e·f(kafka-clients 3.1.2·4.2.2, Spring Kafka 2.8.11·4.1.2), 종단 T-AG-081j(apache/kafka 컨테이너: 송신 → 소비 한 트레이스) |
+
+### 6.13 jms (F-A16, C-279 A (3))
+
+| 대상 | 방식 |
+|---|---|
+| `javax.jms.MessageListener`·`jakarta.jms.MessageListener` 구현의 `onMessage(Message)`, Spring `SessionAwareMessageListener` 구현의 `onMessage(Message, Session)`(`@JmsListener`의 `MessagingMessageListenerAdapter`) | 매개변수 `Message`의 이름공간으로 advice를 고른다. 트랜잭션이 없을 때만 `begin(MESSAGE, "jms:<queue|topic 이름>", traceparent 속성, tracestate 속성)`, 목적지가 없으면 `jms:unknown`. 다른 `onMessage`에 위임하는 어댑터는 하나. JMS 송신은 계측하지 않는다 |
+| 테스트 | T-AG-081g(javax Spring JMS 5.3.31, jakarta 6.2.19·7.0.10, 프록시 메시지), 종단 T-AG-081j(앱 안 Artemis) |
+
+### 6.14 micrometer (F-A16, C-279 A (4))
+
+| 항목 | 내용 |
+|---|---|
+| 대상 | `io.micrometer.core.instrument.MeterRegistry` 생성자 exit → `Tracer.registerMeterRegistry(this)`. helper·라이브러리 타입 없음 |
+| 읽기 | core `MicrometerRegistry`가 메트릭 수집(5초)마다 `argos-metrics`에서 공개 인터페이스 메서드로 읽는다(advice 밖). 메서드 핸들은 미터·Id·Tag 클래스의 `ClassValue`에 둬 로더를 붙잡지 않는다(PoolRegistry와 같은 규칙). 약한 참조, 레지스트리 16개, 레지스트리당 미터 5,000개 |
+| 시리즈 | 11장 표의 `app_` 행 |
+| 테스트 | T-AG-081h(core, Micrometer 1.9.17), T-AG-081i(모듈, 1.9.17·1.17.2), 종단 T-AG-081j |
 
 ## 7. 요청 경계·서비스 이름·제외 규칙
 
@@ -546,6 +638,8 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | StatsQueue | MPSC | 60창(10분) | 동일 |
 | MetricQueue | MPSC | 120 스냅샷(10분) | 동일 |
 | ActiveQueue | 단일 슬롯(최신만) | 1 | 덮어쓰기 |
+| LogRing(C-280) | MPSC 배열 링(앱 스레드 → `argos-metrics`) | 2,048줄 | 가득 차면 새 줄 드롭, `argos_agent_dropped_total{queue="log"}` |
+| LogQueue(C-280) | MPSC(`LogBatch`) | 배치 60개, 추정 8 MiB | 가장 오래된 배치 드롭, 배치의 줄 수만큼 `queue="log"` |
 
 앱 스레드는 `offer`만 하고 절대 대기하지 않는다(N-05).
 
@@ -588,6 +682,8 @@ counter `delta`(C-15, 13 §4.6): 직전 샘플 대비 증가분, 값이 줄면(�
 | 스레드·클래스 | `jvm_threads_live`, `jvm_threads_daemon`, `jvm_threads_peak`, `jvm_classes_loaded`, `jvm_classes_unloaded_total`. `jvm_threads_virtual_started_total`은 원천 MXBean이 없어 Phase 1에서 뺐다(C-229 (3)) | `ThreadMXBean`, `ClassLoadingMXBean` |
 | CPU·FD | `process_cpu_usage_ratio`, `system_cpu_usage_ratio`, `process_open_fds`, `process_max_fds`, `jvm_uptime_seconds` | `OperatingSystemMXBean`(com.sun), `UnixOperatingSystemMXBean` |
 | Tomcat | `tomcat_threads_busy{connector}`, `tomcat_threads_current{connector}`, `tomcat_threads_max{connector}`, `tomcat_connections_current{connector}`, `tomcat_connections_max{connector}` | `TomcatRegistry` |
+| 구간 최대(C-279 (7)) | `argos_http_inflight_max`: 5초 주기 안에서 동시에 처리 중이던 HTTP 트랜잭션 수의 최댓값(`TracerImpl`이 HTTP 트랜잭션 begin에 더하고 단 한 번의 끝에 뺀다, `PeakGauge`. 첫 HTTP 트랜잭션 전에는 보내지 않는다). `jdbc_pool_active_max{pool}`: 풀별 사용 중 커넥션 수의 주기 최댓값. 사용 중 수는 획득 때만 늘어나므로 트랜잭션 안의 DBC 획득(`Tracer.poolAcquired`, 등록 풀 또는 그 데이터 소스)마다 풀 getter로 읽은 값과 수집기 표본 중 최대(트랜잭션 밖 획득은 표본으로만 보인다) | `PeakGauge`, `PoolRegistry.noteAcquired`·`drainActivePeaks` |
+| 앱 Micrometer(C-279 A (4)) | `Counter`·`FunctionCounter` → `app_<name>_total`, `Gauge` → `app_<name>`, `TimeGauge` → `app_<name>_seconds`, `Timer` → `app_<name>_seconds_count`·`_sum`(counter)·`_max`(gauge), `FunctionTimer` → `_seconds_count`·`_sum`, `DistributionSummary` → `app_<name>_count`·`_sum`·`_max`. 이름은 snake case + 단어인 기본 단위, 태그는 라벨(값 64자). 태그 키에 `user`·`email`·`session`·`token`·`password`·`secret`·`cookie`·`phone`이 있거나 단어 `ip`면 그 태그를 버림. `jvm.`·`process.`·`system.`·`tomcat.`·`hikaricp.`·`jdbc.`·`http.server.`·`disk.` 계열, 에이전트가 step·통계로 이미 재는 클라이언트 계열(`kafka.`·`spring.kafka.`·`lettuce.`·`spring.data.redis.`·`jedis.`·`rabbitmq.`·`mongodb.driver.`), executor 미터(`executor.`), 로그 이벤트 카운터(`logback.`·`log4j2.`, 에러 수는 로그 기능이 셈, C-279 (9)), long task timer·기타 타입, no-op 미터, step 레지스트리 미터(누적 아님)는 제외. composite 레지스트리는 읽지 않고(자식이 등록됨) 같은 시리즈는 한 번. `metrics.micrometer.max-series` 200(에이전트 시리즈 뒤, 전체 500 안), 초과는 `argos_agent_registry_overflow_total{registry="micrometer"}`, 실패한 메서드는 `argos_agent_registry_getter_errors_total{registry="micrometer"}`. `metrics.micrometer.enabled`(원격 가능)가 false면 보내지 않음 | `MicrometerRegistry`(앱 레지스트리, getter만) |
 | 풀 | `jdbc_pool_active{pool}`, `jdbc_pool_idle{pool}`, `jdbc_pool_waiting{pool}`, `jdbc_pool_max{pool}`, `jdbc_pool_wait_count_total{pool}`, `jdbc_pool_wait_seconds_total{pool}`(DBC step의 커넥션 대기 건수·시간, C-229 (3)) | `PoolRegistry`, DBC step(`PoolWaitCounters`) |
 | 시스템(Linux) | `system_cpu_usage_ratio`(cgroup 한도 분모), `system_memory_used_bytes`(컨테이너는 작업 집합: v2 `memory.current` − `memory.stat` `inactive_file`, v1 `memory.usage_in_bytes` − `total_inactive_file`. 페이지 캐시로 한도 가까이 보이는 것을 막는다, C-229 (8)), `system_memory_total_bytes`(한도), `system_disk_used_bytes{mount}`, `system_disk_total_bytes{mount}`, `system_network_receive_bytes_total{iface}`, `system_network_transmit_bytes_total{iface}`, `container_cpu_limit_cores`, `container_memory_limit_bytes`, `container_cpu_throttled_seconds_total` | `/proc/stat`, `/proc/meminfo`, `/proc/diskstats`, `/proc/net/dev`; cgroup v2 `/sys/fs/cgroup/cpu.max`·`cpu.stat`·`memory.max`·`memory.current`·`memory.stat`, v1 `cpu/cpu.cfs_quota_us`·`cpu.cfs_period_us`·`cpuacct.usage`·`memory/memory.limit_in_bytes`·`memory.usage_in_bytes`·`memory.stat`. 한도 없으면 호스트 값. 인스턴스 메타 `cgroup=v1|v2|none`. Windows는 1.x |
 | 에이전트 자기 | `argos_agent_dropped_total{queue}`, `argos_agent_ignored_total{reason}`, `argos_agent_orphan_steps_total{type}`, `argos_agent_module_errors_total{module}`, `argos_agent_transform_errors_total{reason="error|circularity"}`, `argos_agent_cpu_seconds_total`(ArgosThread 합), `argos_agent_heap_bytes_estimated`, `argos_agent_queue_bytes_estimated{queue}`(큐별 추정 바이트), `argos_agent_dictionary_bytes_estimated`(사전 문자열 추정 바이트), `argos_agent_queue_size{queue}`, `argos_agent_stack_capture_seconds_total`, `argos_agent_sql_unparsed_total`, `argos_agent_dictionary_overflow_total{kind}`, `argos_agent_clock_offset_ms`, `argos_agent_metric_series_dropped_total`, `argos_agent_registry_overflow_total{registry="pool|tomcat"}`, `argos_agent_registry_getter_errors_total{registry}`, `argos_agent_stats_overflow_total{kind="sql|ext"}`(상한 밖 키의 실행 수, 실행당 1), `argos_agent_stats_windows_dropped_total`, `argos_agent_sql_outside_tx_total`, `argos_agent_scope_chain_cut_total`(한 스레드에서 끝나지 않은 activate 64개에서 체인 절단)·`argos_agent_transactions_leaked_total`·`argos_agent_transactions_unanchored_total`·`argos_agent_service_dictionary_overflow_total`·`argos_agent_profile_dropped_total`(C-122), `argos_agent_user_id_skipped_total{reason="no_salt|mdc_absent"}`(C-237 (4)), 전송 자기 카운터(`argos_agent_batches_sent_total{kind}`·`argos_agent_batch_retries_total{kind}`·`argos_agent_batches_dropped_total{kind}`·`argos_agent_server_dropped_items_total{kind}`·`argos_agent_session_established_total`·`argos_agent_session_rejected_total`·`argos_agent_session_messages_dropped_total`·`argos_agent_dictionary_entries_sent_total`·`argos_agent_transport_up`), 로그 자기 카운터(`argos_agent_log_dropped_total`·`argos_agent_library_log_suppressed_total`)(C-229 (3)). 자기 카운터는 이 `MetricBatch`로만 보낸다(11 §4.4, C-229 (5)) | 내부 카운터 |
@@ -618,8 +714,11 @@ GC 이름 매핑(`GcNameMapper`)
 | THREAD_STACK | `ActiveRegistry.find(tx_id)` → `WeakReference<Thread>` → `getStackTrace()`(가상 스레드도 동일) | 깊이 64, 쿨다운 1초 |
 | SELF_DIAG | JSON: 버전·커밋·프로토콜, 업타임, 설정 해시·유효 설정(출처 포함, 토큰 마스킹), `remote-config.allow`, 캡처 모드, 모듈 상태·에러 카운터, 변환 클래스 수, 큐 길이·드롭, 사전 크기·오버플로, 에이전트 CPU(ArgosThread 합)·추정 힙, 스레드 목록(6), 느린 스택 캡처 비용, 시계 오프셋, 가상 스레드·cgroup 여부 | 256KB |
 | RELOAD_CONFIG | yml 재로딩 → 로컬 키 전부 적용(로컬은 하드 캡 대상 아님) → `ConfigApplyResult` | 분당 1회 |
+| HEAP_HISTOGRAM(C-279 (5)) | 플랫폼 MBean 서버의 `com.sun.management:type=DiagnosticCommand` `gcClassHistogram`(= `jcmd GC.class_histogram`, 전체 GC 선행, 살아 있는 객체만) 출력을 파싱해 바이트 상위 100 클래스(순위·객체 수·바이트·이름·JDK 9+ 모듈)와 합계를 JSON으로. 플랫폼 MBean 서버는 이 명령이 처음 만든다(기동 때는 만들지 않음). MBean·연산이 없으면(HotSpot 아님) `REJECTED` `unsupported: ...` | 1MB, 쿨다운 600초(서버도 10분) |
+| GC_RUN(C-279 (5)) | `MemoryMXBean.gc()` 1회. 전후 힙 사용량·해제량·소요·GC 횟수 증가를 JSON으로. `-XX:+DisableExplicitGC`(HotSpotDiagnosticMXBean `getVMOption`)면 `REJECTED` `unsupported: ...` | 쿨다운 600초(서버도 10분) |
+| LOADED_CLASSES(C-279 (5)) | `Instrumentation.getAllLoadedClasses()`의 이름만(로드·초기화·검사 없음, 배열 클래스 제외). 인자 `prefix`(패키지 접두, `[A-Za-z0-9_$.]` ≤ 256자)로 거르고 정렬해 ≤ 5,000개 + 전체 수·일치 수. Instrumentation이 없으면 `REJECTED` `unsupported: ...` | 이름 5,000(초과는 `truncated`), 쿨다운 5초 |
 | ENV_DUMP | `System.getenv()`, `System.getProperties()`, `RuntimeMXBean.getInputArguments()` → `EnvMasker`: 키 정규식 `(?i)(pass|pwd|secret|token|key|credential|auth|cert|private|session|cookie|salt|argos)` 또는 값 정규식(JWT `^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.`, `AKIA[0-9A-Z]{16}`, 32자 이상 base64/hex 연속) → `****(len=N)`. 사용자 추가 `commands.env-dump.mask-patterns`. **끄는 설정 없음** | 256KB |
-| 공통 | 모든 결과는 `CommandResult{id, status, started_at, duration_ms, payload(bytes), truncated}`. 실행 중 예외는 `status=FAILED` + 메시지(스택 없음) |
+| 공통 | 모든 결과는 `CommandResult{id, status, started_at, duration_ms, payload(bytes), truncated}`. 실행 중 예외는 `status=FAILED` + 메시지(스택 없음). 핸들러가 이 JVM에서 실행할 수 없다고 판단하면(`CommandRejectedException`) `status=REJECTED` + `unsupported: <사유>`이고 그 종류의 쿨다운은 시작하지 않는다(C-279 (5)). 진단 명령 핸들러도 `core.command`의 ST-91-1(스크립트·프로세스·동적 클래스 로딩 없음, 상수 이름만)을 지킨다 |
 
 ### 12.2 동적 설정 (DSN-02-17)
 
@@ -629,6 +728,7 @@ GC 이름 매핑(`GcNameMapper`)
 2. 기본 불허(allow에 명시해야만 가능): `capture.sql-parameters`, `capture.http-headers`, `capture.user-id.*`, `capture.query-string`, `capture.remote-ip`, `capture.request-id-header`(C-124), `instrumentation.custom-methods`, `server.*`, `app.*`, `remote-config.*`, `agent.disabled`.
 3. 값 검증 실패 → `reason=invalid`. 실행 중 반영기가 없는 키는 allow 목록에 있어도 `NOT_ALLOWED` `restart_required: read only at agent start`로 거부한다(적용됐다고 보고하지 않는다, C-235 (1)): `instrumentation.exclude-classes`, `instrumentation.service-dictionary-max`, `instrumentation.error-threshold`·`.transform-error-threshold`, `propagation.*`, `buffer.*`·`sender.*`·`sql.*`·`stats.*` 등, 그리고 시작 때 꺼져 설치되지 않은 모듈을 켜는 `instrumentation.disabled` 변경. 실행 중 반영 키와 시작 시만 읽는 키의 목록 원본은 `docs/agent-config.md`("Keys applied while the agent runs"). `instrumentation.app-packages`는 WO-19부터 실행 중 반영한다(이후 끝나는 에러부터, C-237 (6)). 적용 → 새 `AgentConfig`·`CaptureConfig`·`IgnoreRules`를 volatile 교체, `ConfigHash` 재계산.
 4. `instrumentation.custom-methods` 변경은 retransform: 매칭 클래스 ≤50/명령, 분당 1회, 초과는 `reason=retransform_limit`.
+4a. **프로파일링 세션**(F-A18, C-279 (6)): `instrumentation.profiling.methods`(커스텀 메서드 항목 형식, 접미사 없음, ≤ 50)와 `instrumentation.profiling.ttl-seconds`(60~1,800, 기본 600)는 둘 다 Remote N 키라 로컬 allow가 이름을 줘야 한다(예: `instrumentation.profiling.*`). 게이트·금지 접두(`FORBIDDEN_PATTERN`)·접미사(`INVALID_VALUE`) 검사를 거친 뒤 **오버레이가 아니라** `ProfilingSession`(id = 그 푸시의 `change_id`)이 된다: 설정 해시·유효 설정·서버 보관 값이 바뀌지 않고, `ServerHello.config`·`CONFIG_RELOAD`가 건드리지 않는다(Hello에 실려 오면 `NOT_ALLOWED`). 정책은 커스텀 메서드 + 세션 항목. 시작은 4의 상한을 그대로 받고, 빈 목록(조기 중지)과 TTL 만료는 advice를 지우기만 하므로 상한이 거부하지 않는다(`RetransformLimiter.acquireRevert`, 다음 추가 변경은 1분을 기다림). TTL은 `argos-command` 스레드가 대기 시간으로 재므로(`lock.wait(남은 ms)`) 서버가 꺼져 있어도 끝나고, 끝나면 연결돼 있을 때 `AgentEvent PROFILING_ENDED`(detail `<세션 id> ttl`)를 보낸다. 두 키는 함께 적용되거나 함께 거부된다. 자가 진단 `profiling_active`·`profiling_items`·`profiling_remaining_seconds`·`profiling_sessions_ended`. 앱 재시작은 세션을 끝낸다.
 5. `ConfigApplyResult{change_id, applied_keys[], rejected[{key, reason}], effective_hash, retransformed_classes, duration_ms}` 응답 + 로그 INFO(거부는 WARN).
 
 킬 스위치 2단(F-A15): ① `enabled=false`(동적·로컬) → `KillSwitch.ENABLED=false`, 모든 Advice 즉시 return, 메트릭·세션은 유지(복구 가능). ② `-Dargos.agent.disabled=true` → premain이 아무것도 설치하지 않음(현장에서 `-javaagent`를 못 지울 때).
@@ -719,6 +819,8 @@ GC 이름 매핑(`GcNameMapper`)
 | `instrumentation.ignore-methods` | list | [OPTIONS] | Y | |
 | `instrumentation.custom-methods` | list of {pattern, step-type, as-transaction} | [] | N | 금지 접두사 고정 |
 | `instrumentation.custom-methods.max-classes-per-pattern` | int | 500 | N | |
+| `instrumentation.profiling.methods` | list(≤ 50, `<class glob>#<method glob>`) | [] | N | 프로파일링 세션 항목, 푸시 전용(로컬 값은 쓰지 않음, 12.2 4a, C-279 (6)) |
+| `instrumentation.profiling.ttl-seconds` | int [60, 1800] | 600 | N | 세션 TTL, 푸시에 없으면 이 값 |
 | `instrumentation.app-packages` | list | 자동(main 클래스 패키지 상위 2단계) | Y | 지문용 최상위 앱 프레임 |
 | `instrumentation.service-dictionary-max` | int | 10000 | N | |
 | `instrumentation.error-threshold` / `.transform-error-threshold` | int | 100 / 10 | N | |
@@ -728,17 +830,26 @@ GC 이름 매핑(`GcNameMapper`)
 | `propagation.argos-state.hosts` | glob list | [] | N | Argos tracestate 엔트리 허용 호스트 |
 | `propagation.preserve-incoming` | bool | true | N | 기존 traceparent 보존 |
 | `async.step` | bool | false | Y | ASYNC step 기록 여부 |
+| `redis.capture-key` | bool | false | N | Redis 명령 연산에 첫 키 이름(값은 수집 안 함, C-279 A (1)) |
 | `buffer.transaction.capacity` | int | 20000 | N | |
 | `buffer.max-age-seconds` | int | 120 | N | |
 | `buffer.max-bytes` | bytes | 32MB | N | 트랜잭션+프로파일 합산 |
 | `sender.flush-interval-ms` / `.batch-size` / `.max-in-flight` / `.compression` | int/int/int/gzip|none | 100 / 500 / 4 / gzip | N | |
 | `metrics.interval-seconds` / `.max-series` | int | 5 / 500 | Y / N | |
+| `metrics.micrometer.enabled` / `.max-series` | bool/int | true / 200 | Y / N | 앱 Micrometer 미터 `app_` 시리즈(6.14, C-279 A (4)), 상한은 `metrics.max-series` 안 |
 | `stats.window-seconds` / `.max-keys` | int | 10 / 5000 | N | |
 | `active.snapshot-interval-seconds` | int | 5 | Y | |
 | `sql.max-length` / `sql.backslash-escape` / `sql.keep-hints` | int/bool/bool | 65536 / true / false | N | |
 | `commands.env-dump.mask-patterns` | regex list | 기본 세트 + 추가 | N | 제거 불가 |
 | `commands.thread-dump.cooldown-seconds` / `.max-bytes` | int | 5 / 1048576 | N | |
-| `remote-config.allow` | glob list | `sampling.**`, `instrumentation.disabled`, `instrumentation.ignore-*`, `log.level`, `enabled`, `transaction.slow-stack.*`, `capture.error-message-max-length`, `capture.stack-depth`, `instrumentation.app-packages`, `async.step`, `active.snapshot-interval-seconds`, `metrics.interval-seconds`, `transaction.max-duration-ms` | - | 하드 캡 |
+| `remote-config.allow` | glob list | `sampling.**`, `instrumentation.disabled`, `instrumentation.ignore-*`, `log.level`, `enabled`, `transaction.slow-stack.*`, `capture.error-message-max-length`, `capture.stack-depth`, `instrumentation.app-packages`, `async.step`, `active.snapshot-interval-seconds`, `metrics.interval-seconds`, `transaction.max-duration-ms`, `metrics.micrometer.enabled` | - | 하드 캡 |
+| `logs.enabled` | bool | false | Y | 로그 수집(6.9.1, C-280) |
+| `logs.level` | enum ERROR/WARN/INFO | WARN | Y | DEBUG·TRACE 불가 |
+| `logs.exclude-loggers` | list(≤ 64) | [] | Y | 로거 이름 접두 |
+| `logs.max-per-second` | int 1~1,000 | 200 | Y | 인스턴스당, 버스트 1,000 |
+| `logs.mask-keys` | list(≤ 32) | [] | Y | 추가 비밀 키 이름(원격은 추가만, 6.9.2) |
+| `logs.mdc-keys` | list(≤ 16) | [] | N | 함께 보낼 MDC 키 |
+| `logs.capture-stdout` | bool | false | Y | `System.out`·`System.err` 캡처(6.9.3, C-280 (11)) |
 | `log.level` / `log.dir` / `log.max-file-mb` / `log.max-files` | string/path/int/int | INFO / 자동 / 10 / 5 | Y / - / - / - | |
 | `debug.transform-timing` | bool | false | - | 클래스별 매칭·변환 시간 로그 |
 

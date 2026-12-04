@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Commands tab of the instance detail (05 §2.7-4, docs/15 §9.8, docs/16 §5, WO-37): the buttons a
-// role may use (operator: thread dump, single-thread stack, self diagnosis; administrator: also
-// configuration reload and environment dump, SEC-21), each behind a confirmation that says what it
-// does; the state of the running command (polled every second, ADR-0010 C-231 (3)) with the end
+// role may use (operator: thread dump, single-thread stack, self diagnosis, loaded classes;
+// administrator: also configuration reload, environment dump, heap histogram and GC run, SEC-21,
+// ADR-0010 C-279 (5)), each behind a confirmation that says what it does (the heap histogram and
+// the GC run warn first and show their 10-minute cooldown); the state of the running command (polled every second, ADR-0010 C-231 (3)) with the end
 // reason; and the history of the instance's commands (type, requester, requested at, duration,
 // result size, status and reason, truncation, the result). The history is the instance's command
 // audit trail (every request, result and view is also an audit record on the server; the audit
@@ -17,10 +18,12 @@ import { Link } from 'react-router';
 
 import {
   ADMIN_COMMANDS,
+  HEAVY_COMMANDS,
   isCommandType,
   isTerminal,
   OPERATOR_COMMANDS,
   requesterName,
+  useCommandCooldowns,
   useCommandResult,
   useInstanceCommands,
   type CommandInstance,
@@ -41,6 +44,7 @@ import { MISSING_DASH } from '../../../utils/missing';
 import { ThreadStackView } from '../dumps/ThreadStackModal';
 
 import { CommandFeedback, commandStatusText } from './CommandFeedback';
+import { GcRunView, HeapHistogramView, LoadedClassesView } from './DiagnosticViews';
 import { auditHref, dumpTabHref } from './links';
 import { EnvDumpView, SelfDiagnosisView } from './ResultViews';
 import { RunCommandButton } from './RunCommandButton';
@@ -78,6 +82,15 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
     () => [...OPERATOR_COMMANDS, ...ADMIN_COMMANDS].filter((type) => access.canRun(type)),
     [access],
   );
+  const cooldowns = useCommandCooldowns(
+    instanceId,
+    allowedTypes.some((type) => HEAVY_COMMANDS.includes(type)),
+  );
+  const availableAt = (type: CommandType): number | null => {
+    const until = cooldowns.data?.[type];
+    const ms = until === undefined ? Number.NaN : Date.parse(until);
+    return Number.isNaN(ms) ? null : ms;
+  };
   const rows = history.data ?? [];
 
   const columns: DataTableColumn<CommandView>[] = [
@@ -216,7 +229,12 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
           <>
             <div className="cmd-buttons" role="group" aria-label={t('commands:tab.run')}>
               {allowedTypes.map((type) => (
-                <RunCommandButton key={type} type={type} runner={runner} />
+                <RunCommandButton
+                  key={type}
+                  type={type}
+                  runner={runner}
+                  availableAt={availableAt(type)}
+                />
               ))}
             </div>
             {instance.state !== 'UP' && instance.state !== 'WARN' ? (
@@ -354,6 +372,12 @@ function OpenedResult({
     body = <SelfDiagnosisView result={result.data} />;
   } else if (view.type === 'env_dump') {
     body = <EnvDumpView result={result.data} />;
+  } else if (view.type === 'heap_histogram') {
+    body = <HeapHistogramView result={result.data} />;
+  } else if (view.type === 'loaded_classes') {
+    body = <LoadedClassesView result={result.data} />;
+  } else if (view.type === 'gc_run') {
+    body = <GcRunView result={result.data} />;
   } else if (view.type === 'thread_stack') {
     body = <ThreadStackView result={result.data} txId={view.args.tx_id ?? null} appId={null} />;
   } else {

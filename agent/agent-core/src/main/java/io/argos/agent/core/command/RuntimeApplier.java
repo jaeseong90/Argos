@@ -9,6 +9,7 @@ import io.argos.agent.core.config.ConfigKeys;
 import io.argos.agent.core.config.HttpSettings;
 import io.argos.agent.core.config.KeySpec;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.logs.LogSettings;
 import io.argos.agent.core.masking.Masker;
 import io.argos.agent.core.trace.Sampler;
 import io.argos.agent.core.trace.TraceRuntime;
@@ -51,13 +52,17 @@ import java.util.TreeSet;
  *       commands.env-dump.mask-patterns} add-only, enforced by the gate);
  *   <li>{@code metrics.interval-seconds}, {@code active.snapshot-interval-seconds}: read by {@code
  *       argos-metrics} from the configuration in force at each tick;
+ *   <li>{@code metrics.micrometer.enabled}: read by {@code argos-metrics} from the configuration in
+ *       force at each collection (ADR-0010 C-279 A (4));
  *   <li>{@code transaction.max-duration-ms}: the {@code argos-watch} enforcer;
  *   <li>{@code instrumentation.app-packages}: {@code TracerImpl.setAppPackages}, the packages of
  *       {@code error_top_frame_id} for errors that end afterwards (WO-19, C-237 (6));
  *   <li>{@code transaction.slow-stack.*}: read by the {@code argos-watch} slow-stack sampler from
  *       the configuration in force at each 1 s tick ({@code core.watch.SlowStackWatcher}, WO-19); a
  *       remote {@code transaction.slow-stack.enabled=true} also re-enables a sampler that disabled
- *       itself over its cost budget.
+ *       itself over its cost budget;
+ *   <li>{@code logs.*} (and {@code capture.remote-ip}, the IP mode of log masking): a new {@code
+ *       LogSettings} for the log collector (ADR-0010 C-280).
  * </ul>
  *
  * Every other key is read once at agent start: {@link #appliesAtRunTime} is false and the apply
@@ -135,10 +140,12 @@ public final class RuntimeApplier {
         || key.equals(ConfigKeys.INSTRUMENTATION_CUSTOM_METHODS)
         || key.equals(ConfigKeys.INSTRUMENTATION_CUSTOM_METHODS_MAX_CLASSES)
         || key.equals(ConfigKeys.METRICS_INTERVAL_SECONDS)
+        || key.equals(ConfigKeys.METRICS_MICROMETER_ENABLED)
         || key.equals(ConfigKeys.ACTIVE_SNAPSHOT_INTERVAL_SECONDS)
         || key.equals(ConfigKeys.TRANSACTION_MAX_DURATION_MS)
         || key.equals(ConfigKeys.INSTRUMENTATION_APP_PACKAGES)
-        || key.startsWith("transaction.slow-stack.");
+        || key.startsWith("transaction.slow-stack.")
+        || key.startsWith("logs.");
   }
 
   /**
@@ -213,6 +220,11 @@ public final class RuntimeApplier {
     }
     if (enforcer != null && changed.contains(ConfigKeys.TRANSACTION_MAX_DURATION_MS)) {
       enforcer.maxDurationMs(next.transactionMaxDurationMs());
+    }
+    if (tracer != null
+        && (anyStartsWith(changed, "logs.") || changed.contains(ConfigKeys.CAPTURE_REMOTE_IP))) {
+      // ADR-0010 C-280: the gate, rate, masking keys, MDC keys and the IP mode of log masking.
+      tracer.logs().settings(LogSettings.of(next));
     }
     return changed;
   }

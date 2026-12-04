@@ -38,16 +38,21 @@ import java.util.function.Supplier;
  *       ({@code ttl_s}, 0 = {@value #DEFAULT_TTL_SECONDS} s) is measured from the receipt on this
  *       agent (the clocks of the server and the agent may differ): a command that has not started
  *       within it is answered {@code EXPIRED}. A type in its cooldown ({@link Cooldown}) is
- *       answered {@code COOLDOWN}. A handler failure is {@code FAILED} with a message of at most
- *       {@value #MAX_ERROR_BYTES} bytes (exception class and message, never a stack trace). The
- *       payload is cut at {@value #MAX_PAYLOAD_BYTES} bytes ({@code truncated}) and sent in chunks
- *       of at most {@value #CHUNK_BYTES} bytes. One INFO line per command (type, status,
- *       milliseconds; never the content).
+ *       answered {@code COOLDOWN}. A handler that cannot run in this JVM ({@link
+ *       CommandRejectedException}, ADR-0010 C-279 (5)) is {@code REJECTED} with its {@code
+ *       "unsupported: ..."} reason and does not start the cooldown. A handler failure is {@code
+ *       FAILED} with a message of at most {@value #MAX_ERROR_BYTES} bytes (exception class and
+ *       message, never a stack trace). The payload is cut at {@value #MAX_PAYLOAD_BYTES} bytes
+ *       ({@code truncated}) and sent in chunks of at most {@value #CHUNK_BYTES} bytes. One INFO
+ *       line per command (type, status, milliseconds; never the content).
  *   <li>{@code ConfigPush}: applied by {@link ConfigPushApplier}; at most {@value
  *       #MAX_QUEUED_CONFIG} wait, one more is answered with every key {@code LIMIT_EXCEEDED}
  *       ({@code busy}). Without an applier every key is {@code NOT_ALLOWED}.
  *   <li>{@code ServerHello.config}: only the latest one waits; the kill switch part applies at once
  *       ({@link ConfigPushApplier#helloKillSwitch}).
+ *   <li>Profiling sessions (ADR-0010 C-279 (6)): while one is in force the thread waits at most
+ *       until its TTL ends and then reverts it ({@link ConfigPushApplier#expireProfiling}), with or
+ *       without a session to the server.
  * </ul>
  */
 public final class CommandDispatcher implements RemoteDispatcher {
@@ -241,22 +246,37 @@ public final class CommandDispatcher implements RemoteDispatcher {
 
   private void work() {
     while (true) {
-      Task task;
+      Task task = null;
       synchronized (lock) {
         while (queue.isEmpty()) {
           if (stopped) {
             return;
           }
+          // C-279 (6): the profiling session's TTL is timed here, so it ends without the server.
+          long waitMillis = profilingWaitMillis();
+          if (waitMillis == 0) {
+            break;
+          }
           try {
-            lock.wait();
+            if (waitMillis < 0) {
+              lock.wait();
+            } else {
+              lock.wait(waitMillis);
+            }
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
           }
         }
-        task = take();
+        if (!queue.isEmpty()) {
+          task = take();
+        }
       }
-      run(task);
+      if (task != null) {
+        run(task);
+      } else {
+        expireProfiling();
+      }
     }
   }
 
@@ -266,11 +286,38 @@ public final class CommandDispatcher implements RemoteDispatcher {
       Task task;
       synchronized (lock) {
         if (queue.isEmpty()) {
-          return;
+          break;
         }
         task = take();
       }
       run(task);
+    }
+    if (profilingWaitMillis() == 0) {
+      expireProfiling();
+    }
+  }
+
+  /**
+   * Milliseconds until the profiling session's TTL ends: -1 without a session (wait for work), 0
+   * when it is due now.
+   */
+  long profilingWaitMillis() {
+    if (applier == null || !applier.profilingActive()) {
+      return -1;
+    }
+    long left = applier.profilingDeadlineNanos() - nanoClock.getAsLong();
+    return left <= 0 ? 0 : TimeUnit.NANOSECONDS.toMillis(left) + 1;
+  }
+
+  /** Ends a due profiling session (argos-command); a failure is logged once like any task. */
+  private void expireProfiling() {
+    try {
+      applier.expireProfiling(nanoClock.getAsLong());
+    } catch (Throwable t) {
+      if (!workerFailed) {
+        workerFailed = true;
+        AgentLogger.warn("remote command or configuration task failed: {}", t.getClass().getName());
+      }
     }
   }
 
@@ -361,6 +408,16 @@ public final class CommandDispatcher implements RemoteDispatcher {
     CommandOutput output;
     try {
       output = handler.run(args);
+    } catch (CommandRejectedException rejected) {
+      // C-279 (5): this JVM cannot run it; nothing ran, so the cooldown does not start.
+      cooldown.forget(type);
+      answer(
+          command,
+          task.sink,
+          CommandStatus.REJECTED,
+          failureText(rejected.getMessage()),
+          millisSince(start));
+      return;
     } catch (Throwable t) {
       answer(command, task.sink, CommandStatus.FAILED, failure(t), millisSince(start));
       return;
@@ -415,10 +472,17 @@ public final class CommandDispatcher implements RemoteDispatcher {
    */
   static String failure(Throwable error) {
     String message = error.getMessage();
-    String text =
+    return failureText(
         "failed: "
             + error.getClass().getSimpleName()
-            + (message == null || message.isEmpty() ? "" : ": " + message);
+            + (message == null || message.isEmpty() ? "" : ": " + message));
+  }
+
+  /** {@code text} on one line, at most {@value #MAX_ERROR_BYTES} UTF-8 bytes. */
+  static String failureText(String text) {
+    if (text == null) {
+      return "";
+    }
     StringBuilder line = new StringBuilder(Math.min(text.length(), MAX_ERROR_BYTES));
     int bytes = 0;
     for (int i = 0; i < text.length(); i++) {

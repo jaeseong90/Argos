@@ -9,36 +9,40 @@ import { useTranslation } from 'react-i18next';
 import { SafeText } from '../../components/SafeText';
 
 import type { TransactionStep } from './data/transactionApi';
+import { stepLabelKey, stepTypeKey, type StepLabelKey } from './model/stepLabel';
 
-/** Step types with a label of their own (others show "Other"). */
-const STEP_TYPES = [
-  'sql',
-  'dbc',
-  'commit',
-  'rollback',
-  'http',
-  'method',
-  'async',
-  'error',
-  'stack',
-  'message',
-  'summary',
-] as const;
-type StepTypeKey = (typeof STEP_TYPES)[number] | 'unknown';
-
-/** The i18n key part of a step type. */
-export function stepTypeKey(type: string): StepTypeKey {
-  const lower = type.toLowerCase();
-  return STEP_TYPES.find((known) => known === lower) ?? 'unknown';
+/**
+ * The badge label of a step: the protocol of a Redis or Kafka call named by its host (the resolved
+ * name, else the target), the step type otherwise (stepLabelKey, ADR-0010 C-279 (9)). A fixed key,
+ * never the collected host.
+ */
+export function stepBadgeLabel(step: TransactionStep): StepLabelKey {
+  return stepLabelKey(step.type, step.name ?? step.target ?? null);
 }
 
-/** Short type badge before a step's name (colour is never the only carrier, docs/15 §13). */
-export function StepTypeBadge({ type }: { readonly type: string }) {
+/**
+ * Short type badge before a step's name (colour is never the only carrier, docs/15 §13). The tone
+ * follows the step type; the text is `label` (stepBadgeLabel: "Redis" or "Kafka" for those calls),
+ * the step type when absent.
+ */
+export function StepTypeBadge({
+  type,
+  label: given,
+}: {
+  readonly type: string;
+  readonly label?: StepLabelKey;
+}) {
   const { t } = useTranslation(['common', 'tx']);
   const key = stepTypeKey(type);
+  const label = given ?? key;
   return (
-    <span className={`tx-type tx-type--${key}`} data-testid="transaction-step-type" data-type={key}>
-      {t(`tx:stepType.${key}`)}
+    <span
+      className={`tx-type tx-type--${key}`}
+      data-testid="transaction-step-type"
+      data-type={key}
+      data-label={label}
+    >
+      {t(`tx:stepType.${label}`)}
     </span>
   );
 }
@@ -76,12 +80,14 @@ export function StepName({ step }: { readonly step: TransactionStep }) {
       return <span>{t('tx:timeline.stackCapture', { count: step.frames?.length ?? 0 })}</span>;
     case 'SUMMARY': {
       const summary = step.summary;
+      // The summarized calls' protocol (a run of Redis commands reads "Redis"), a fixed key.
+      const summaryLabel = stepLabelKey(summary?.step_type ?? '', step.name ?? null);
       return (
         <span className="tx-name-pair">
           <span>
             {t('tx:timeline.summaryStep', {
               count: summary?.count ?? 0,
-              type: t(`tx:stepType.${stepTypeKey(summary?.step_type ?? '')}`),
+              type: t(`tx:stepType.${summaryLabel}`),
             })}
           </span>
           {step.sql === undefined ? (

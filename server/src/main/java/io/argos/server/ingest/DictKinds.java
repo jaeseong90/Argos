@@ -43,7 +43,9 @@ public final class DictKinds {
         switch (type) {
           case SQL -> DictionaryKind.SQL_TEXT;
           case DBC -> DictionaryKind.POOL;
-          case HTTP_CALL -> DictionaryKind.HOST;
+          // MESSAGE_STEP: a Kafka send, an outgoing call of a HOST like HTTP_CALL (ADR-0010 C-279
+          // A).
+          case HTTP_CALL, MESSAGE_STEP -> DictionaryKind.HOST;
           case METHOD, ASYNC -> DictionaryKind.METHOD_NAME;
           case ERROR -> DictionaryKind.CLASS;
           default -> null;
@@ -52,13 +54,13 @@ public final class DictKinds {
 
   /**
    * The kind of {@code ProfileStep.target_id} for a step of {@code type}: SQL, DBC, COMMIT and
-   * ROLLBACK name a DB_TARGET, HTTP calls a HOST.
+   * ROLLBACK name a DB_TARGET, HTTP calls and message sends (Redis and Kafka, C-279 A) a HOST.
    */
   public static Optional<DictionaryKind> stepTarget(StepType type) {
     return Optional.ofNullable(
         switch (type) {
           case SQL, DBC, COMMIT, ROLLBACK -> DictionaryKind.DB_TARGET;
-          case HTTP_CALL -> DictionaryKind.HOST;
+          case HTTP_CALL, MESSAGE_STEP -> DictionaryKind.HOST;
           default -> null;
         });
   }

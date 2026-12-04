@@ -196,6 +196,81 @@ public final class DeletionQueries {
         + ")";
   }
 
+  /**
+   * The row condition of a subject on {@code logs} (ADR-0010 C-280 (9)) for one day: the line's
+   * message or an MDC value holds the subject, or the line belongs to a transaction of {@code
+   * xlogCondition} on that day; then {@code scopeAndRange} (application and time range, starting
+   * with {@code AND}, or empty). A user id that is one token ({@code [A-Za-z0-9_]}) is matched with
+   * {@code hasToken} (the message's token bloom filter index), any other text, and an address as
+   * written in a line (full and masked form), by substring. The value never appears as readable
+   * text except as such a token.
+   */
+  public static String logsCondition(
+      SchemaParameters p,
+      LocalDate day,
+      Subject subject,
+      @Nullable Integer appId,
+      String xlogCondition,
+      String scopeAndRange) {
+    String scope = appId == null ? "" : "app_id = " + appId + " AND ";
+    String text =
+        switch (subject) {
+          case UserId u -> textMatch(u.normalized());
+          case Ip ip ->
+              "(position(message, '"
+                  + text(ip.address())
+                  + "') > 0 OR position(message, '"
+                  + text(masked(ip.address()))
+                  + "') > 0)";
+        };
+    return scope
+        + "("
+        + text
+        + " OR (tx_id != 0 AND (app_id, tx_id) IN (SELECT app_id, tx_id FROM "
+        + p.table("xlog")
+        + " WHERE toDate(ts) = '"
+        + day
+        + "' AND "
+        + xlogCondition
+        + ")))"
+        + scopeAndRange;
+  }
+
+  private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_]{1,128}");
+
+  /** The message and MDC condition of a user id (see {@link #logsCondition}). */
+  static String textMatch(String value) {
+    String hex = "unhex('" + HEX.formatHex(value.getBytes(StandardCharsets.UTF_8)) + "')";
+    String message =
+        TOKEN.matcher(value).matches()
+            ? "hasToken(message, '" + value + "')"
+            : "position(message, " + hex + ") > 0";
+    return "(" + message + " OR has(mapValues(mdc), " + hex + "))";
+  }
+
+  /** {@code SELECT count()} of the matching {@code logs} rows of one day. */
+  public static String countLogs(SchemaParameters p, LocalDate day, String logsCondition) {
+    return "SELECT toString(count()) FROM "
+        + p.table("logs")
+        + " WHERE toDate(ts) = '"
+        + day
+        + "' AND "
+        + logsCondition;
+  }
+
+  /**
+   * The {@code logs} mutation of one day (ADR-0010 C-280 (9)). Issued and finished before the
+   * {@code xlog} mutation of the day (its subquery reads {@code xlog}).
+   */
+  public static String deleteLogs(SchemaParameters p, LocalDate day, String logsCondition) {
+    return "ALTER TABLE "
+        + p.table("logs")
+        + " DELETE IN PARTITION ID '"
+        + DAY_ID.format(day)
+        + "' WHERE "
+        + logsCondition;
+  }
+
   /** The days of {@code [from, to)} as UTC dates, oldest first. */
   public static List<LocalDate> days(LocalDate first, LocalDate last) {
     return first.datesUntil(last.plusDays(1)).toList();

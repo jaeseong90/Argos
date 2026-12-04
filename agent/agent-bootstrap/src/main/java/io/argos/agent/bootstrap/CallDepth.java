@@ -23,6 +23,12 @@ public final class CallDepth {
   public static final int EXECUTOR = 5;
   public static final int LOGGING = 6;
 
+  /**
+   * A Redis command being sent (ADR-0010 C-279 A (1), Jedis): the handshake a lazily connecting
+   * {@code sendCommand} makes inside it is not recorded as the application's command.
+   */
+  public static final int REDIS = 7;
+
   /** Number of keys (slots per thread). */
   public static final int KEYS = 8;
 

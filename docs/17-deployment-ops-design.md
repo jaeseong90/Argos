@@ -320,7 +320,7 @@ networks:
 | `ARGOS_START_PERIOD` | `60s` | 서버 healthcheck 유예 |
 | `ARGOS_LOG_LEVEL` | `INFO` | 서버 로그 레벨 |
 | `ARGOS_TZ_DISPLAY` | `UTC` | 알림 메시지 표시 시간대(저장은 항상 UTC) |
-| `ARGOS_RETENTION_*` | 13 문서 기본 | `XLOG_DAYS=30`, `PROFILE_DAYS=7`, `RAW_STAT_DAYS=14`, `METRIC_DAYS=14`, `ROLLUP_1M_DAYS=90`, `ROLLUP_1H_DAYS=365` |
+| `ARGOS_RETENTION_*` | 13 문서 기본 | `XLOG_DAYS=30`, `PROFILE_DAYS=7`, `RAW_STAT_DAYS=14`, `METRIC_DAYS=14`, `ROLLUP_1M_DAYS=90`, `ROLLUP_1H_DAYS=365`, `LOGS_DAYS=7`(1~90, C-280) |
 | `ARGOS_IP_MODE` | 설정 토큰 마법사에서 선택 | 무인 설치 시 `masked|full|off` 필수(SEC-31) |
 | `ARGOS_BOOTSTRAP_APPS_FILE` | 없음 | 무인 설치 시 사전 등록할 앱·토큰 파일(12 문서 형식) |
 
@@ -476,7 +476,7 @@ Compose 설치는 같은 사양을 `deploy/compose/`의 `backup.sh`·`restore.sh
 | `argos.metrics` | 관리 포트 인증(베어러 토큰 파일·IP 허용 목록, bearer만, C-115 (c)) | `ARGOS_METRICS_TOKEN_FILE`·`ARGOS_METRICS_ALLOW_CIDRS` |
 | `argos.alert` | 평가 주기, 채널 기본값(SMTP, 웹훅 allow-cidrs·allow-http), 권장 규칙 | Spring 규칙 |
 | `argos.agent`, `argos.instance`, `argos.commands` | 자동 등록 정책(환경별), 인스턴스 보관, 명령 TTL·상한 | Spring 규칙 |
-| `argos.retention` | xlog·profile·stat·metric·1m·1h 일수, PG `command-results`·`audit`·`alert-events`·`reports`(리포트 스냅숏 365일, C-275) | `ARGOS_RETENTION_*` |
+| `argos.retention` | xlog·profile·stat·metric·1m·1h 일수, PG `command-results`·`audit`·`alert-events`·`reports`(리포트 스냅숏 365일, C-275), ClickHouse `logs`(7일, C-280) | `ARGOS_RETENTION_*` |
 | `argos.privacy` | IP 모드 기본(마법사가 저장), 삭제 API | `ARGOS_IP_MODE` |
 | `argos.ops` | 디스크 임계(80/90/95), 정리 스케줄(사전·에러 그룹·리포트 `report-cleanup.cron`·`.enabled`), 정합 검사 시각 | Spring 규칙 |
 | `argos.audit` | 감사 싱크, 폴백 파일 | Spring 규칙 |
@@ -653,7 +653,7 @@ log:
 | 사용률 | 동작 | 표시 |
 |---|---|---|
 | 80% | 경고 로그와 경고 알림(기본 자기 규칙 "서버 디스크") | 전체 현황 "수집 서버" 패널 디스크 사용률 |
-| 90% | **비상 보존 단축**: 원본 테이블의 가장 오래된 일 파티션을 `profile_step` → `metric`·`sql_stat_raw`·`ext_stat_raw` → `xlog` 순으로 한 번에 하나씩(분당 `argos.ops.emergency.drops-per-minute`, 기본 1) 85% 아래가 될 때까지 DROP. 오늘(UTC) 파티션과 롤업은 지우지 않는다. DROP마다 `events(type='retention_emergency')`, 감사 `RETENTION_EMERGENCY_DROP`, `argos_retention_emergency_drops_total{table}`. 심각 알림 | 서버 로그 1줄/파티션, 이벤트 |
+| 90% | **비상 보존 단축**: 원본 테이블의 가장 오래된 일 파티션을 `logs`·`profile_step`(C-280: `logs`는 첫 묶음) → `metric`·`sql_stat_raw`·`ext_stat_raw` → `xlog` 순으로 한 번에 하나씩(분당 `argos.ops.emergency.drops-per-minute`, 기본 1) 85% 아래가 될 때까지 DROP. 오늘(UTC) 파티션과 롤업은 지우지 않는다. DROP마다 `events(type='retention_emergency')`, 감사 `RETENTION_EMERGENCY_DROP`, `argos_retention_emergency_drops_total{table}`. 심각 알림 | 서버 로그 1줄/파티션, 이벤트 |
 | 95% | ClickHouse insert 중단, WAL만 기록(상한 10GiB). WAL 초과분은 서버 드롭으로 카운트. 93% 아래에서 insert 재개(재개 시 WAL 자동 재적재). 심각 알림 | 수집 중단 음영(D-18) |
 | 복구 | 디스크 확보 후 WAL 재적재 → 정합 검사(야간 잡 또는 수동) | |
 

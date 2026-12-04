@@ -15,7 +15,9 @@ public enum BatchKind {
   /** {@code SendStats}. */
   STATS("SendStats"),
   /** {@code SendActiveSnapshot} (not written to the WAL, not deduplicated). */
-  ACTIVE("SendActiveSnapshot");
+  ACTIVE("SendActiveSnapshot"),
+  /** {@code SendLogs} (ADR-0010 C-280; deduplicated by the log intake, not written to the WAL). */
+  LOGS("SendLogs");
 
   private final String fullMethodName;
 

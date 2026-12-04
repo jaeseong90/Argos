@@ -23,6 +23,7 @@ import io.argos.proto.v1.Heartbeat;
 import io.argos.proto.v1.HeartbeatAck;
 import io.argos.proto.v1.InstanceUpdate;
 import io.argos.proto.v1.IpMode;
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.ProfileBatch;
 import io.argos.proto.v1.QueryStringMode;
@@ -509,6 +510,11 @@ public final class FakeAgent implements AutoCloseable {
   /** {@code SendStats} with the default call spec. */
   public CallResult sendStats(StatBatch batch) {
     return send(BatchKind.STATS, batch, batch.getHeader().getSeq(), CallSpec.defaults());
+  }
+
+  /** {@code SendLogs} with the default call spec (ADR-0010 C-280). */
+  public CallResult sendLogs(LogBatch batch) {
+    return send(BatchKind.LOGS, batch, batch.getHeader().getSeq(), CallSpec.defaults());
   }
 
   /** {@code SendActiveSnapshot} with the default call spec. */

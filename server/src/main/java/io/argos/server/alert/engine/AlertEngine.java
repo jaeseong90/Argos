@@ -13,6 +13,7 @@ import io.argos.server.alert.metric.AlertMetric;
 import io.argos.server.alert.metric.AlertSampleIntake;
 import io.argos.server.alert.metric.ClickHouseProvider;
 import io.argos.server.alert.metric.CounterProvider;
+import io.argos.server.alert.metric.LogErrorsProvider;
 import io.argos.server.alert.metric.MetricRequest;
 import io.argos.server.alert.metric.MetricRouter;
 import io.argos.server.alert.metric.MetricValue;
@@ -246,7 +247,8 @@ public final class AlertEngine implements SmartLifecycle {
             registry,
             queries == null ? null : new ClickHouseProvider(queries),
             self,
-            a.windowRetention());
+            a.windowRetention(),
+            queries == null ? null : new LogErrorsProvider(queries));
     this.grouper = new Grouper(a.groupWindow());
     this.evaluations =
         Counter.builder("argos.alert.evaluations")
@@ -1323,6 +1325,7 @@ public final class AlertEngine implements SmartLifecycle {
       case RATIO -> String.format(Locale.ROOT, "%.1f%%", v * 100);
       case SCORE -> String.format(Locale.ROOT, "%.2f", v);
       case PER_SECOND -> String.format(Locale.ROOT, "%.1f/s", v);
+      case PER_MINUTE -> String.format(Locale.ROOT, "%.1f/min", v);
       case STATE -> v >= 1 ? "DOWN" : "UP";
       case COUNT ->
           v == Math.rint(v)

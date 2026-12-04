@@ -9,6 +9,7 @@ import io.argos.proto.v1.ServerMessage;
 import io.argos.proto.v1.TransactionKind;
 import io.argos.server.alert.rule.RuleSpec.Kind;
 import io.argos.server.alert.rule.RuleSpec.TargetType;
+import io.argos.server.config.ArgosProperties;
 import io.argos.server.session.AgentSession;
 import io.argos.server.session.AppRef;
 import io.argos.server.session.ClockSync;
@@ -16,6 +17,11 @@ import io.argos.server.session.InMemorySessionRegistry;
 import io.argos.server.session.SessionStream;
 import io.argos.server.session.api.IpMode;
 import io.argos.server.session.api.UserIdMode;
+import io.argos.server.storage.query.QueryExecutor;
+import io.argos.server.storage.query.QueryOptions;
+import io.argos.server.storage.query.QueryParams;
+import io.argos.server.storage.query.QueryResult;
+import io.argos.server.storage.query.QueryRow;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -104,6 +110,9 @@ class MetricProvidersTest {
     assertThat(values.get(AlertMetric.ARGOS_NOTIFICATION_FAILURES_TOTAL).value())
         .as("no failure counter yet: nothing failed")
         .isEqualTo(0.0);
+    assertThat(values.get(AlertMetric.LOG_ERRORS).value())
+        .as("30 ERROR lines in the 60-second window")
+        .isEqualTo(30.0);
   }
 
   @Test
@@ -234,7 +243,32 @@ class MetricProvidersTest {
         Gauge.builder(SelfProvider.TOKEN_GAUGE, () -> 6.0).tag("app", "1").register(meters);
         Gauge.builder(SelfProvider.TOKEN_GAUGE, () -> 90.0).tag("app", "2").register(meters);
       }
-      router = new MetricRouter(windows, counters, registry, null, self, retention);
+      // log_errors (ADR-0010 C-280): 30 ERROR lines in the 60-second window = 30 per minute.
+      QueryExecutor logLines =
+          new QueryExecutor((ArgosProperties.ClickHouse) null, null) {
+            @Override
+            public QueryResult query(String name, QueryParams params, QueryOptions options) {
+              if (!"alerts/log_errors".equals(name)) {
+                throw new AssertionError("unexpected query " + name);
+              }
+              QueryRow row =
+                  new QueryRow() {
+                    @Override
+                    public List<String> columns() {
+                      return List.of("c");
+                    }
+
+                    @Override
+                    public Object get(String column) {
+                      return "c".equals(column) ? 30L : null;
+                    }
+                  };
+              return new QueryResult("log-errors", List.of("c"), List.of("UInt64"), List.of(row));
+            }
+          };
+      router =
+          new MetricRouter(
+              windows, counters, registry, null, self, retention, new LogErrorsProvider(logLines));
     }
 
     MetricRequest request(AlertMetric m) {

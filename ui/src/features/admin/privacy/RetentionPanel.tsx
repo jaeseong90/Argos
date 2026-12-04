@@ -15,6 +15,7 @@ import {
   isValidRetentionDays,
   RETENTION_FIELDS,
   RETENTION_MAX_DAYS,
+  retentionMaxDays,
   RETENTION_MIN_DAYS,
   retentionChanges,
   retentionKeys,
@@ -47,7 +48,7 @@ function parsedDraft(draft: Draft): Record<RetentionField, number> | null {
   for (const field of RETENTION_FIELDS) {
     const text = draft[field].trim();
     const value = /^\d{1,6}$/.test(text) ? Number(text) : Number.NaN;
-    if (!isValidRetentionDays(value)) {
+    if (!isValidRetentionDays(value, field)) {
       return null;
     }
     out[field] = value;
@@ -127,14 +128,14 @@ export function RetentionPanel() {
               type="number"
               inputMode="numeric"
               min={RETENTION_MIN_DAYS}
-              max={RETENTION_MAX_DAYS}
+              max={retentionMaxDays(field)}
               step={1}
               value={shown[field]}
               onChange={(event) => {
                 setResult(null);
                 setDraft({ ...shown, [field]: event.target.value });
               }}
-              aria-invalid={!isValidRetentionDays(Number(shown[field])) || undefined}
+              aria-invalid={!isValidRetentionDays(Number(shown[field]), field) || undefined}
               data-testid={`admin-retention-field-${field}`}
               data-source={sources[field] ?? undefined}
             />

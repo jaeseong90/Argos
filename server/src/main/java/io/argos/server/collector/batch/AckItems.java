@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.collector.batch;
 
+import io.argos.proto.v1.LogBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.ProfileBatch;
 import io.argos.proto.v1.StatBatch;
@@ -33,6 +34,11 @@ public final class AckItems {
   /** Samples. */
   public static int of(MetricBatch batch) {
     return batch.getSamplesCount();
+  }
+
+  /** Log records (ADR-0010 C-280). */
+  public static int of(LogBatch batch) {
+    return batch.getRecordsCount();
   }
 
   /** SQL and outgoing-call statistics rows and window counters. */

@@ -51,7 +51,8 @@ public final class AlertViews {
 
   /**
    * The unit of a metric's values as the API names it ({@link AlertMetric.Unit} in lower case: ms,
-   * seconds, days, ratio, score, count, per_second, state), or null for an unknown metric.
+   * seconds, days, ratio, score, count, per_second, per_minute, state), or null for an unknown
+   * metric.
    */
   public static @Nullable String unit(@Nullable String metric) {
     AlertMetric m = AlertMetric.of(metric);
@@ -104,7 +105,8 @@ public final class AlertViews {
                 "argos_server_tls_cert_expiry_days",
                 "agent_token_expiry_days",
                 "instance_state",
-                "error_group_new"
+                "error_group_new",
+                "log_errors"
               })
           String metric,
       @Schema(
@@ -116,6 +118,7 @@ public final class AlertViews {
                 "score",
                 "count",
                 "per_second",
+                "per_minute",
                 "state"
               },
               description =

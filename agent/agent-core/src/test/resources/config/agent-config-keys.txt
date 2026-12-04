@@ -57,18 +57,30 @@ instrumentation.ignore-extensions	list	css, js, map, png, jpg, jpeg, gif, svg, i
 instrumentation.ignore-methods	list	OPTIONS	Y	public	ARGOS_INSTRUMENTATION_IGNORE_METHODS
 instrumentation.ignore-paths	list	/actuator/health, /actuator/health/**, /health, /healthz, /ready, /favicon.ico	Y	public	ARGOS_INSTRUMENTATION_IGNORE_PATHS
 instrumentation.ignore-user-agents	list	""	Y	public	ARGOS_INSTRUMENTATION_IGNORE_USER_AGENTS
+instrumentation.profiling.methods	list	""	N	public	ARGOS_INSTRUMENTATION_PROFILING_METHODS
+instrumentation.profiling.ttl-seconds	int	600	N	public	ARGOS_INSTRUMENTATION_PROFILING_TTL_SECONDS
 instrumentation.service-dictionary-max	int	10000	N	public	ARGOS_INSTRUMENTATION_SERVICE_DICTIONARY_MAX
 instrumentation.transform-error-threshold	int	10	N	public	ARGOS_INSTRUMENTATION_TRANSFORM_ERROR_THRESHOLD
 log.dir	path	(none)	-	public	ARGOS_LOG_DIR
 log.level	enum(ERROR|WARN|INFO|DEBUG|TRACE)	INFO	Y	public	ARGOS_LOG_LEVEL
 log.max-file-mb	int	10	-	public	ARGOS_LOG_MAX_FILE_MB
 log.max-files	int	5	-	public	ARGOS_LOG_MAX_FILES
+logs.capture-stdout	bool	false	Y	public	ARGOS_LOGS_CAPTURE_STDOUT
+logs.enabled	bool	false	Y	public	ARGOS_LOGS_ENABLED
+logs.exclude-loggers	list	""	Y	public	ARGOS_LOGS_EXCLUDE_LOGGERS
+logs.level	enum(ERROR|WARN|INFO)	WARN	Y	public	ARGOS_LOGS_LEVEL
+logs.mask-keys	list	""	Y	public	ARGOS_LOGS_MASK_KEYS
+logs.max-per-second	int	200	Y	public	ARGOS_LOGS_MAX_PER_SECOND
+logs.mdc-keys	list	""	N	public	ARGOS_LOGS_MDC_KEYS
 metrics.interval-seconds	int	5	Y	public	ARGOS_METRICS_INTERVAL_SECONDS
 metrics.max-series	int	500	N	public	ARGOS_METRICS_MAX_SERIES
+metrics.micrometer.enabled	bool	true	Y	public	ARGOS_METRICS_MICROMETER_ENABLED
+metrics.micrometer.max-series	int	200	N	public	ARGOS_METRICS_MICROMETER_MAX_SERIES
 propagation.argos-state.hosts	list	""	N	public	ARGOS_PROPAGATION_ARGOS_STATE_HOSTS
 propagation.exclude-hosts	list	""	N	public	ARGOS_PROPAGATION_EXCLUDE_HOSTS
 propagation.preserve-incoming	bool	true	N	public	ARGOS_PROPAGATION_PRESERVE_INCOMING
-remote-config.allow	list	sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms	-	public	ARGOS_REMOTE_CONFIG_ALLOW
+redis.capture-key	bool	false	N	public	ARGOS_REDIS_CAPTURE_KEY
+remote-config.allow	list	sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled	-	public	ARGOS_REMOTE_CONFIG_ALLOW
 sampling.profile.max-steps	int	1000	Y	public	ARGOS_SAMPLING_PROFILE_MAX_STEPS
 sampling.profile.normal-rate	double	0.1	Y	public	ARGOS_SAMPLING_PROFILE_NORMAL_RATE
 sampling.profile.slow-threshold-ms	int	1000	Y	public	ARGOS_SAMPLING_PROFILE_SLOW_THRESHOLD_MS

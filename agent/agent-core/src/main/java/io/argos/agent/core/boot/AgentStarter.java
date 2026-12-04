@@ -4,6 +4,7 @@ package io.argos.agent.core.boot;
 import io.argos.agent.bootstrap.AgentControl;
 import io.argos.agent.bootstrap.ArgosThread;
 import io.argos.agent.bootstrap.ContextStore;
+import io.argos.agent.bootstrap.ModuleHealth;
 import io.argos.agent.core.command.CustomMethodPolicy;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.config.ConfigInputs;
@@ -17,18 +18,22 @@ import io.argos.agent.core.guard.SelfDiagnosticsFile;
 import io.argos.agent.core.guard.SelfProtection;
 import io.argos.agent.core.guard.TransformErrorListener;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.logs.ConsoleInstall;
 import io.argos.agent.core.masking.Masker;
 import io.argos.agent.core.metric.MetricDiagnostics;
 import io.argos.agent.core.trace.TracerImpl;
 import io.argos.agent.instrumentation.api.InstrumentationModule;
+import io.argos.agent.instrumentation.api.ModuleIds;
 import io.argos.agent.instrumentation.api.SafeMatchers;
 import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+import net.bytebuddy.agent.builder.AgentBuilder;
 
 /**
  * Core start sequence (10 §4.3 P3-P8), called by {@code AgentBootstrap} in the agent class loader
@@ -59,6 +64,22 @@ import java.util.jar.Manifest;
  * loader's statistics (C-79).
  */
 public final class AgentStarter {
+  /** The {@code console} module's id (standard output capture, ADR-0010 C-280 (11)). */
+  private static final String CONSOLE_MODULE = "console";
+
+  // ADR-0010 C-280 (11): set at premain when the console module was left out; read once by
+  // installConsole() on the thread that applies a configuration push.
+  private static volatile Instrumentation lateInst;
+  private static volatile ClassLoader lateLoader;
+  private static volatile List<String> lateExcludes;
+  private static volatile AgentBuilder.Listener lateRecorder;
+  private static volatile AgentBuilder.Listener lateErrors;
+  private static volatile HelperInjector lateHelpers;
+  private static volatile LoaderState lateLoaderState;
+  private static volatile TestFaults lateFaults;
+  private static volatile AgentControl lateControl;
+  private static volatile TracerImpl lateTracer;
+
   /** Time the shutdown hook may spend exporting what is left (10 §10.2). */
   static final long SHUTDOWN_EXPORT_MILLIS = 1000;
 
@@ -196,8 +217,31 @@ public final class AgentStarter {
     SafeMatchers.setErrorSink(new MatcherErrors(recorder, counters));
     TransformErrorListener errors =
         new TransformErrorListener(protection, recorder.errorRecorder());
+    LoaderState loaderState = new LoaderState();
+    HelperInjector helpers = new HelperInjector(inst, agentLoader, loaderState, faults);
+    boolean consoleAtStart = false;
+    for (InstrumentationModule module : modules) {
+      consoleAtStart |= module.moduleId() == ModuleIds.CONSOLE;
+    }
+    if (consoleAtStart) {
+      // ADR-0010 C-280 (11): the capture exists before PrintStream is retransformed.
+      recording.tracerImpl().enableConsole();
+      ConsoleInstall.installedAtStart();
+    } else if (!config.instrumentationDisabled().contains(CONSOLE_MODULE)) {
+      // Left out of premain: what a later remote logs.capture-stdout needs (fields of this class,
+      // which is loaded already, so the default configuration loads nothing more).
+      lateInst = inst;
+      lateLoader = agentLoader;
+      lateExcludes = config.instrumentationExcludeClasses();
+      lateRecorder = recorder;
+      lateErrors = errors;
+      lateHelpers = helpers;
+      lateLoaderState = loaderState;
+      lateFaults = faults;
+      lateControl = control;
+      lateTracer = recording.tracerImpl();
+    }
     if (!modules.isEmpty()) {
-      LoaderState loaderState = new LoaderState();
       InstrumentationInstaller.install(
           inst,
           agentLoader,
@@ -205,7 +249,7 @@ public final class AgentStarter {
           config.instrumentationExcludeClasses(),
           recorder,
           errors,
-          new HelperInjector(inst, agentLoader, loaderState, faults),
+          helpers,
           loaderState,
           faults);
     }
@@ -390,6 +434,57 @@ public final class AgentStarter {
     return path == null || path.trim().isEmpty()
         ? null
         : new SelfDiagnosticsFile(new File(path.trim()), diagnostics);
+  }
+
+  /**
+   * Whether the console module was left out at start and can be installed now (ADR-0010 C-280
+   * (11)): false without an agent start (unit tests), when it was installed at start, or when
+   * {@code instrumentation.disabled} names it.
+   */
+  public static boolean consoleInstallable() {
+    return lateInst != null;
+  }
+
+  /**
+   * Installs the console module now: the capture of the start's streams, then an agent builder for
+   * the module alone, whose retransformation of the loaded {@code java.io.PrintStream} inlines the
+   * advice. Called once, by {@code ConsoleInstall} (retransform limit checked there). False, with
+   * an ERROR line, when it fails.
+   */
+  public static boolean installConsole() {
+    Instrumentation inst = lateInst;
+    if (inst == null) {
+      return false;
+    }
+    try {
+      InstrumentationModule module =
+          ModuleRegistry.instantiate(lateLoader, ConsoleInstall.MODULE_CLASS);
+      if (module == null) {
+        return false;
+      }
+      lateTracer.enableConsole();
+      lateControl.setModuleState(module.moduleId(), ModuleHealth.ENABLED);
+      long start = System.nanoTime();
+      InstrumentationInstaller.install(
+          inst,
+          lateLoader,
+          Collections.singletonList(module),
+          lateExcludes,
+          lateRecorder,
+          lateErrors,
+          lateHelpers,
+          lateLoaderState,
+          lateFaults);
+      AgentLogger.info(
+          "console capture installed by a configuration change (java.io.PrintStream retransformed,"
+              + " {} ms)",
+          (System.nanoTime() - start) / 1_000_000L);
+      lateInst = null;
+      return true;
+    } catch (RuntimeException | LinkageError e) {
+      AgentLogger.error("console capture could not be installed", e);
+      return false;
+    }
   }
 
   /**

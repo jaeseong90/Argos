@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Logs screen and Logs tabs (docs/15 §9.18, ADR-0010 C-280 (7)) under docs/15 §13.1: one row per
+   line with a level pill (error on the DOWN tint, warning on the STALE tint, info neutral), the
+   time and logger in the mono face, the message on one line until the row opens; the level bars
+   stacked per bucket, colours from the status tokens. Spacing in steps of 4. */
+
+.logs-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.logs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.logs-filters__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
+}
+
+.logs-filters__field input,
+.logs-filters__field select {
+  height: 32px;
+  min-width: 160px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.logs-filters__levels {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  height: 32px;
+}
+
+.logs-filters__levels label {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--color-text);
+}
+
+.logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.logs-histogram {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 72px;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.logs-histogram__bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column-reverse;
+  min-width: 2px;
+  height: 100%;
+}
+
+.logs-histogram__part--error {
+  background: var(--status-down);
+}
+
+.logs-histogram__part--warn {
+  background: var(--status-stale);
+}
+
+.logs-histogram__part--info {
+  background: var(--status-unknown);
+}
+
+.log-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.log-row {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.log-row__summary {
+  display: grid;
+  grid-template-columns: 7.5em 5.5em minmax(8em, 16em) 1fr;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.log-row__summary:hover {
+  background: var(--color-hover);
+}
+
+.log-row__summary:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.log-row__time {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.log-row__logger,
+.log-row__app,
+.log-row__message {
+  min-width: 0;
+}
+
+.log-level {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.log-level--error {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+  font-weight: 700;
+}
+
+.log-level--warn {
+  border-color: var(--status-stale-border);
+  background: var(--status-stale-bg);
+  color: var(--status-stale-text);
+}
+
+.log-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--color-surface-muted);
+}
+
+.log-detail__facts,
+.log-detail__mdc {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.log-detail__facts dt,
+.log-detail__mdc dt {
+  color: var(--color-text-muted);
+}
+
+.log-detail__facts dd,
+.log-detail__mdc dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.log-detail__mdc-entry {
+  display: contents;
+}
+
+.log-detail__heading {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.log-detail__note {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: var(--fs-sm);
+}
+
+.logs-more {
+  align-self: center;
+}

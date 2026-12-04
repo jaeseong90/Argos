@@ -70,6 +70,7 @@ public final class RetentionPlanner {
       case "profile_step" -> Optional.of("profile_days");
       case "sql_stat_raw", "ext_stat_raw" -> Optional.of("stat_raw_days");
       case "metric" -> Optional.of("metric_raw_days");
+      case "logs" -> Optional.of("logs_days");
       default -> {
         if (ROLLUP_1M.matcher(table).matches()) {
           yield Optional.of("rollup_1m_days");

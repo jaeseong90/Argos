@@ -110,6 +110,7 @@ const RETENTION = {
     metric_raw_days: 14,
     rollup_1m_days: 90,
     rollup_1h_days: 365,
+    logs_days: 7,
   },
   config: {
     xlog_days: 30,
@@ -118,6 +119,7 @@ const RETENTION = {
     metric_raw_days: 14,
     rollup_1m_days: 90,
     rollup_1h_days: 365,
+    logs_days: 7,
   },
   sources: { xlog_days: 'config' },
   tables: null,
