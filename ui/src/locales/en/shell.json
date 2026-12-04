@@ -34,7 +34,10 @@
       "page": "My account",
       "language": "Language",
       "theme": "Theme",
-      "logout": "Log out"
+      "logout": "Log out",
+      "appsAll": "Applications: all",
+      "appsListed_one": "Applications: {{count, number}} assigned",
+      "appsListed_other": "Applications: {{count, number}} assigned"
     },
     "scopeOff": {
       "app": "The application choice does not apply to this screen.",
@@ -101,7 +104,10 @@
     "customDashboard": "Custom dashboard",
     "globalMap": "Application map (all)",
     "explore": "Transaction explorer",
-    "compare": "Compare periods"
+    "compare": "Compare periods",
+    "reports": "Reports",
+    "report": "Report",
+    "alertRouting": "Notification routing"
   },
   "pending": {
     "title": "{{screen}} is not available yet",
@@ -159,5 +165,9 @@
     "escape": "Close a dialog or clear the selection",
     "list": "Move through a list and open the focused row",
     "help": "Show this help"
+  },
+  "noApps": {
+    "title": "No application is assigned to you yet",
+    "description": "No application is assigned to you yet. Ask an administrator."
   }
 }

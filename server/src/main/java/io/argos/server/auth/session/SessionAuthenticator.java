@@ -97,6 +97,7 @@ public class SessionAuthenticator {
             state.sid(),
             state.role(),
             state.permissions(),
-            state.mustChangePassword()));
+            state.mustChangePassword(),
+            state.appAccess()));
   }
 }

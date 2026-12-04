@@ -94,7 +94,9 @@ class ObjectAccessPolicyTest {
   }
 
   @Test
-  @DisplayName("T-SEC-50a AppAccessPolicy allows every application in 1.0, but never no principal")
+  @DisplayName(
+      "T-SEC-50a AppAccessPolicy allows every application to the all scope, but never no"
+          + " principal (the listed scope: AppAccessPolicyTest)")
   void applications() {
     AppAccessPolicy policy = new AppAccessPolicy();
     assertThatCode(() -> policy.check(principal(UUID.randomUUID(), Role.VIEWER), 42L))

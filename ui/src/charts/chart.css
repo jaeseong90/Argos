@@ -65,6 +65,18 @@
   color: var(--color-text-muted);
 }
 
+/* The latest value after a legend label and a limit that is not drawn (ADR-0010 C-277 (3)). */
+.chart-legend__value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.chart-legend__limit {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Non-interactive legend entries: outages, the dashed-line note, event marker types. */
 .chart-legend__outages,
 .chart-legend__note {
@@ -280,7 +292,8 @@
   white-space: nowrap;
 }
 
-.chart-tooltip__diff {
+.chart-tooltip__diff,
+.chart-tooltip__limit {
   display: block;
   color: var(--color-text-muted);
   font-size: var(--fs-xs);

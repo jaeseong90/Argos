@@ -38,7 +38,8 @@ public class AppDirectory {
   static final int BATCH = 1_000;
 
   private static final String APPS =
-      "SELECT id, name, env, slow_threshold_ms, apdex_t_ms FROM argos.apps WHERE id = ANY(?)";
+      "SELECT id, name, env, slow_threshold_ms, apdex_t_ms, app_group FROM argos.apps"
+          + " WHERE id = ANY(?)";
 
   private static final String INSTANCES =
       "SELECT id, app_id, name, ip_mode, user_id_mode, sql_param_mode FROM argos.instances"
@@ -64,7 +65,8 @@ public class AppDirectory {
       "SELECT i.id, i.app_id, i.name, i.ip_mode, i.user_id_mode, i.sql_param_mode"
           + " FROM argos.instances i JOIN argos.apps a ON a.id = i.app_id"
           + " WHERE i.name ILIKE ? ESCAPE '\\' AND (? = 0 OR i.app_id = ?)"
-          + " AND (? = '' OR a.env = ?) ORDER BY i.name, i.id LIMIT ?";
+          + " AND (? = '' OR a.env = ?) AND (? OR i.app_id = ANY (?))"
+          + " ORDER BY i.name, i.id LIMIT ?";
 
   /**
    * An application.
@@ -74,8 +76,17 @@ public class AppDirectory {
    * @param env environment
    * @param slowThresholdMs the XLog slow threshold (14 §4.5)
    * @param apdexTMs Apdex T
+   * @param appGroup the application group (operator text), or null (the alert label {@code
+   *     app_group}, ADR-0010 C-274)
    */
-  public record AppInfo(int appId, String name, String env, int slowThresholdMs, int apdexTMs) {}
+  public record AppInfo(
+      int appId, String name, String env, int slowThresholdMs, int apdexTMs, String appGroup) {
+
+    /** An application without a group. */
+    public AppInfo(int appId, String name, String env, int slowThresholdMs, int apdexTMs) {
+      this(appId, name, env, slowThresholdMs, apdexTMs, null);
+    }
+  }
 
   /**
    * An instance.
@@ -119,7 +130,12 @@ public class AppDirectory {
               out.put(
                   rs.getInt(1),
                   new AppInfo(
-                      rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5))));
+                      rs.getInt(1),
+                      rs.getString(2),
+                      rs.getString(3),
+                      rs.getInt(4),
+                      rs.getInt(5),
+                      rs.getString(6))));
     }
     return out;
   }
@@ -210,7 +226,19 @@ public class AppDirectory {
    * @param limit most rows
    */
   public List<InstanceInfo> searchInstances(String text, int appId, String env, int limit) {
+    return searchInstances(text, appId, env, null, limit);
+  }
+
+  /**
+   * As {@link #searchInstances(String, int, String, int)}, limited to the applications {@code
+   * onlyApps} (ADR-0010 C-276: the visible ones; null: every application, empty: none).
+   */
+  public List<InstanceInfo> searchInstances(
+      String text, int appId, String env, java.util.Collection<Integer> onlyApps, int limit) {
     List<InstanceInfo> out = new ArrayList<>();
+    if (onlyApps != null && onlyApps.isEmpty()) {
+      return out;
+    }
     String pattern = "%" + DictionaryTextSearch.escapeLike(text) + "%";
     String e = env == null ? "" : env;
     try {
@@ -222,7 +250,14 @@ public class AppDirectory {
             ps.setInt(3, appId);
             ps.setString(4, e);
             ps.setString(5, e);
-            ps.setInt(6, limit);
+            ps.setBoolean(6, onlyApps == null);
+            ps.setArray(
+                7,
+                ps.getConnection()
+                    .createArrayOf(
+                        "integer",
+                        onlyApps == null ? new Integer[0] : onlyApps.toArray(Integer[]::new)));
+            ps.setInt(8, limit);
           },
           rs -> {
             out.add(instance(rs));

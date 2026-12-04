@@ -664,6 +664,156 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/alerts/routing/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Routing change history
+     * @description The newest changes (alert_policy_history), newest first: created, updated, deleted and reordered, with the user's name.
+     */
+    get: operations['alerts_routing_history_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/inhibitions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Inhibition rules
+     * @description Every inhibition rule (at most 50), oldest first. While an alert matching source is FIRING or ACKED, the notifications of the alerts matching target with the same value of every equal label are held; their states and history are kept.
+     */
+    get: operations['alerts_routing_inhibitions_list'];
+    put?: never;
+    /**
+     * Create an inhibition rule
+     * @description 400 invalid_request with one detail per invalid field (source and target 1 to 8 conditions, equal at most 10 labels), 400 limit_exceeded (inhibitions/max_50) at 50 rules.
+     */
+    post: operations['alerts_routing_inhibitions_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/inhibitions/{inhibitionId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Replace an inhibition rule */
+    put: operations['alerts_routing_inhibitions_update'];
+    post?: never;
+    /** Delete an inhibition rule */
+    delete: operations['alerts_routing_inhibitions_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Notification policies
+     * @description Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule's channels plus those of every matched policy (each channel once).
+     */
+    get: operations['alerts_routing_policies_list'];
+    put?: never;
+    /**
+     * Create a notification policy
+     * @description Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, glob 1 to 64 characters with * and ? only), channels/channel_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
+     */
+    post: operations['alerts_routing_policies_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/policies/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Reorder the notification policies
+     * @description policy_ids names every policy once, in the new order. 409 invalid_state (policy_ids/not_current) when they are not exactly the stored policies.
+     */
+    put: operations['alerts_routing_policies_reorder'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/policies/{policyId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace a notification policy
+     * @description The whole policy; its position stays (see the order operation).
+     */
+    put: operations['alerts_routing_policies_update'];
+    post?: never;
+    /**
+     * Delete a notification policy
+     * @description The policies after it move up one position.
+     */
+    delete: operations['alerts_routing_policies_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview the routing
+     * @description For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule or policy), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.
+     */
+    post: operations['alerts_routing_preview'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/alerts/rules': {
     parameters: {
       query?: never;
@@ -1798,6 +1948,119 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Reports
+     * @description Scheduled and on-demand reports, newest first, without their snapshots. app: one application's reports; all_apps=true: only reports of all applications; kind; from/to: reports whose period starts in [from, to); limit (default 50, at most 200) and cursor (meta.next_cursor) page the list.
+     */
+    get: operations['reports_list'];
+    put?: never;
+    /**
+     * Make a report now
+     * @description A daily or weekly report of one application (app_id) or of all applications (optionally of one env), for the period that contains day (yyyy-MM-dd in the display time zone; any day of a week) or, without day, the last complete period. The period must have ended (400 invalid_request, day: not_complete) and start at most 62 days ago (day: too_old). The snapshot is stored and returned. Heavy bucket: 10 a minute.
+     */
+    post: operations['reports_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/schedules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Report schedules
+     * @description Every report schedule (at most 50) by name, with its channels, next send time and the delivery statuses of its last report.
+     */
+    get: operations['report_schedules_list'];
+    put?: never;
+    /**
+     * Create a report schedule
+     * @description Operators and administrators. 400 invalid_request with one detail per invalid field (unknown fields included); 409 invalid_state (schedules: too_many) at 50 schedules. The first report is sent at the next send time.
+     */
+    post: operations['report_schedules_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/schedules/{scheduleId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One report schedule */
+    get: operations['report_schedules_get'];
+    /**
+     * Replace a report schedule
+     * @description Operators and administrators. The whole schedule; validation as for create. A change never sends a past period at once.
+     */
+    put: operations['report_schedules_update'];
+    post?: never;
+    /**
+     * Delete a report schedule
+     * @description Operators and administrators. The reports it made stay.
+     */
+    delete: operations['report_schedules_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/schedules/{scheduleId}/deliveries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Deliveries of a report schedule
+     * @description The latest 100 deliveries, newest first.
+     */
+    get: operations['report_schedule_deliveries_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/{reportId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One report
+     * @description The report as it was made (its snapshot is never recomputed) with the deliveries of a scheduled report.
+     */
+    get: operations['reports_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/search': {
     parameters: {
       query?: never;
@@ -1879,7 +2142,7 @@ export interface paths {
     };
     /**
      * A distributed trace
-     * @description Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none.
+     * @description Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none. A user who sees only some applications gets the transactions of the others as restricted nodes (timing only, restricted: true; their outgoing calls without host and path) and 404 not_found when the root transaction's application is one of them (ADR-0010 C-276).
      */
     get: operations['traces_get'];
     put?: never;
@@ -2029,6 +2292,7 @@ export interface components {
       snapshot_at: string | null;
     };
     AdminUserView: {
+      app_access: components['schemas']['AppAccess'];
       /** Format: date-time */
       created_at: string;
       enabled: boolean;
@@ -2099,6 +2363,8 @@ export interface components {
       attempts: number;
       channel_id: string;
       last_error_code: string | null;
+      /** @description The notification policy of the channel; null: the rule's own channel */
+      policy_id: string | null;
       /** @enum {string} */
       status: 'pending' | 'sent' | 'failed' | 'dropped';
     };
@@ -2115,6 +2381,8 @@ export interface components {
       event_id: string;
       /** @enum {string|null} */
       from_state: 'OK' | 'PENDING' | 'FIRING' | 'ACKED' | 'RESOLVED' | 'NO_DATA' | null;
+      /** @description The active alert whose inhibition held this transition's notification (state and history are kept); null: not held */
+      inhibited_by: components['schemas']['AlertInhibitedBy'] | null;
       note: Untrusted | null;
       /**
        * @description Why the transition happened; null for events stored before the reason was recorded
@@ -2169,6 +2437,53 @@ export interface components {
       /** Format: double */
       value: number | null;
     };
+    AlertInhibitedBy: {
+      event_id: string;
+      rule_id: string | null;
+      rule_name: Untrusted | null;
+    };
+    AlertInhibition: {
+      /** Format: date-time */
+      created_at: string | null;
+      enabled: boolean;
+      equal: string[];
+      inhibition_id: string;
+      name: Untrusted;
+      source: components['schemas']['AlertLabelMatcher'][];
+      target: components['schemas']['AlertLabelMatcher'][];
+      /** Format: date-time */
+      updated_at: string | null;
+      updated_by_name: Untrusted | null;
+      /** Format: int32 */
+      version: number;
+    };
+    AlertInhibitionRequest: {
+      enabled?: boolean;
+      /** @description Labels with the same value on both alerts, at most 10 */
+      equal?: string[];
+      name: string;
+      /** @description 1 to 8 conditions */
+      source: components['schemas']['AlertLabelMatcherRequest'][];
+      /** @description 1 to 8 conditions */
+      target: components['schemas']['AlertLabelMatcherRequest'][];
+    };
+    AlertLabelMatcher: {
+      label: Untrusted;
+      /** @enum {string} */
+      op: '=' | '!=' | 'in' | 'glob';
+      value: Untrusted | null;
+      values: Untrusted[] | null;
+    };
+    AlertLabelMatcherRequest: {
+      /** @description A label key, [a-z_][a-z0-9_]{0,31} */
+      label: string;
+      /** @enum {string} */
+      op: '=' | '!=' | 'in' | 'glob';
+      /** @description The value of =, != (1 to 256 characters) and glob (1 to 64 characters: * any run, ? one character; no regular expressions) */
+      value?: string;
+      /** @description The values of in: 1 to 20 of 1 to 256 characters */
+      values?: string[];
+    };
     AlertMute: {
       /** Format: date-time */
       created_at: string | null;
@@ -2207,6 +2522,45 @@ export interface components {
       /** Format: uuid */
       rule?: string;
     };
+    AlertPolicy: {
+      channels: string[];
+      continue: boolean;
+      /** Format: date-time */
+      created_at: string | null;
+      enabled: boolean;
+      /** @description Grouping labels; null: app, env, severity */
+      group_by: string[] | null;
+      matchers: components['schemas']['AlertLabelMatcher'][];
+      name: Untrusted;
+      policy_id: string;
+      /** Format: int32 */
+      position: number;
+      /** @description Duration such as 30m; null: the rule's */
+      renotify_interval: string | null;
+      /** Format: date-time */
+      updated_at: string | null;
+      updated_by_name: Untrusted | null;
+      /** Format: int32 */
+      version: number;
+    };
+    AlertPolicyOrderRequest: {
+      /** @description Every policy id once, in order */
+      policy_ids: string[];
+    };
+    AlertPolicyRequest: {
+      /** @description Notification channel ids, at most 10 */
+      channels?: string[];
+      /** @description Evaluate the policies after this one too (default false) */
+      continue?: boolean;
+      enabled?: boolean;
+      /** @description Grouping labels, at most 10; null: app, env, severity */
+      group_by?: string[];
+      /** @description AND of at most 8 conditions; none: every notification */
+      matchers?: components['schemas']['AlertLabelMatcherRequest'][];
+      name: string;
+      /** @description Renotify interval of this policy's channels instead of the rule's (0s: never, else at least 5m); null: the rule's */
+      renotify_interval?: string;
+    };
     AlertPreviewFiring: {
       /** Format: double */
       peak_value: number;
@@ -2218,6 +2572,68 @@ export interface components {
     AlertPreviewSeries: {
       ts: string[];
       value: (number | null)[];
+    };
+    AlertRoutingChange: {
+      /** @enum {string} */
+      action: 'created' | 'updated' | 'deleted' | 'reordered';
+      /** Format: date-time */
+      changed_at: string | null;
+      changed_by_name: Untrusted | null;
+      id: string;
+      name: Untrusted | null;
+      object_id: string | null;
+      /** @enum {string} */
+      object_kind: 'policy' | 'inhibition' | 'policy_order';
+      /** Format: int32 */
+      version: number | null;
+    };
+    AlertRoutingChannel: {
+      channel_id: string;
+      policy_id: string | null;
+      /** @enum {string} */
+      source: 'rule' | 'policy';
+    };
+    AlertRoutingInhibitedBy: {
+      event_id: string;
+      inhibition_id: string;
+      inhibition_name: Untrusted;
+      rule_id: string;
+      rule_name: Untrusted | null;
+    };
+    AlertRoutingInhibitionRef: {
+      inhibition_id: string;
+      name: Untrusted;
+    };
+    AlertRoutingMatchedPolicy: {
+      continue: boolean;
+      name: Untrusted;
+      policy_id: string;
+      /** Format: int32 */
+      position: number;
+    };
+    AlertRoutingPreview: {
+      results: components['schemas']['AlertRoutingPreviewResult'][];
+    };
+    AlertRoutingPreviewRequest: {
+      /** @description Labels to add to or replace those of the rule (at most 20), or the whole label set without a rule */
+      labels?: {
+        [key: string]: string;
+      };
+      /** @description An alert rule as POST /alerts/rules takes it */
+      rule?: {
+        [key: string]: unknown;
+      };
+    };
+    AlertRoutingPreviewResult: {
+      channels: components['schemas']['AlertRoutingChannel'][];
+      inhibited_by: components['schemas']['AlertRoutingInhibitedBy'] | null;
+      inhibition_rules: components['schemas']['AlertRoutingInhibitionRef'][];
+      labels: {
+        [key: string]: Untrusted;
+      };
+      matched_policies: components['schemas']['AlertRoutingMatchedPolicy'][];
+      /** @enum {string|null} */
+      severity: 'warn' | 'critical' | null;
     };
     AlertRule: {
       active_time: components['schemas']['AlertRuleActiveTime'][];
@@ -2232,6 +2648,10 @@ export interface components {
       for: string;
       /** @enum {string} */
       kind: 'HTTP' | 'BATCH';
+      /** @description The rule's own labels (ADR-0010 C-274), sorted by key */
+      labels: {
+        [key: string]: Untrusted;
+      };
       message_template: Untrusted | null;
       /** @description An F-S31 metric: one of the AlertRuleRef.metric values (the closed list there; here a plain string so that the 14 §4.13 contract stays compatible) */
       metric: string;
@@ -2309,6 +2729,10 @@ export interface components {
       for: string;
       /** @enum {string} */
       kind: 'HTTP' | 'BATCH';
+      /** @description The rule's own labels (none for a template) */
+      labels: {
+        [key: string]: Untrusted;
+      };
       message_template: string | null;
       metric: string;
       /** Format: int32 */
@@ -2438,6 +2862,10 @@ export interface components {
       for?: string;
       /** @enum {string} */
       kind?: 'HTTP' | 'BATCH';
+      /** @description The rule's own labels (ADR-0010 C-274): at most 10, keys [a-z_][a-z0-9_]{0,31} other than the built-in app, env, app_group, severity, rule, metric, target_type, instance, service and host; values 1 to 64 characters */
+      labels?: {
+        [key: string]: string;
+      };
       message_template?: string;
       /** @description An F-S31 metric */
       metric: string;
@@ -2577,6 +3005,23 @@ export interface components {
        */
       tokens_active: number;
     };
+    AppAccess: {
+      apps: number[];
+      groups: Untrusted[];
+      /** @enum {string} */
+      scope: 'all' | 'listed';
+    };
+    AppAccessRequest: {
+      /** @description Application ids, only with scope listed (app_access.apps not_allowed_with_all); unknown ids answer app_access.apps not_found; at most 500 grants with groups (400 limit_exceeded) */
+      apps?: number[];
+      /** @description Application group names (1 to 64 characters), only with scope listed; a group also covers the applications put into it later */
+      groups?: string[];
+      /**
+       * @description Required when app_access is present (400 invalid_request, app_access.scope required); listed is refused for an administrator (app_access.scope admin_all)
+       * @enum {string}
+       */
+      scope?: 'all' | 'listed';
+    };
     AppConfig: {
       current: {
         [key: string]: Untrusted;
@@ -2666,8 +3111,11 @@ export interface components {
       timeout_rate: number | null;
       /** Format: double */
       tps: number | null;
-      /** @enum {string} */
-      type: 'app' | 'db' | 'external';
+      /**
+       * @description restricted: the one node that stands for every application the user may not see (ADR-0010 C-276): no name, no figures, edges only
+       * @enum {string}
+       */
+      type: 'app' | 'db' | 'external' | 'restricted';
       vendor: Untrusted | null;
     };
     AppPatchRequest: {
@@ -2951,6 +3399,8 @@ export interface components {
       type: 'email' | 'slack' | 'webhook';
     };
     CreateUserRequest: {
+      /** @description The application scope; absent: all (ADR-0010 C-276) */
+      app_access?: components['schemas']['AppAccessRequest'];
       must_change_password?: boolean;
       password?: string;
       roles: ('viewer' | 'operator' | 'admin')[];
@@ -3235,8 +3685,20 @@ export interface components {
       data: components['schemas']['AlertAck'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAlertInhibition: {
+      data: components['schemas']['AlertInhibition'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAlertMute: {
       data: components['schemas']['AlertMute'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAlertPolicy: {
+      data: components['schemas']['AlertPolicy'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAlertRoutingPreview: {
+      data: components['schemas']['AlertRoutingPreview'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeAlertRule: {
@@ -3331,8 +3793,20 @@ export interface components {
       data: components['schemas']['AgentTokenView'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListAlertInhibition: {
+      data: components['schemas']['AlertInhibition'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListAlertMute: {
       data: components['schemas']['AlertMute'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListAlertPolicy: {
+      data: components['schemas']['AlertPolicy'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListAlertRoutingChange: {
+      data: components['schemas']['AlertRoutingChange'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListAlertRule: {
@@ -3371,6 +3845,14 @@ export interface components {
       data: components['schemas']['PendingRegistration'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListReportDelivery: {
+      data: components['schemas']['ReportDelivery'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListReportSchedule: {
+      data: components['schemas']['ReportSchedule'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeLoginResponse: {
       data: components['schemas']['LoginResponse'];
       meta: components['schemas']['QueryMeta'];
@@ -3389,6 +3871,14 @@ export interface components {
     };
     EnvelopeRefreshResponse: {
       data: components['schemas']['RefreshResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeReport: {
+      data: components['schemas']['Report'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeReportSchedule: {
+      data: components['schemas']['ReportSchedule'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeRetentionUpdated: {
@@ -3737,6 +4227,8 @@ export interface components {
       user: components['schemas']['UserView'];
     };
     MeResponse: {
+      /** @description The caller's application scope (ADR-0010 C-276) */
+      app_access: components['schemas']['AppAccess'];
       kiosk_allowed: boolean;
       must_change_password: boolean;
       permissions: 'pii.view'[];
@@ -3841,6 +4333,8 @@ export interface components {
       new: string;
     };
     PatchUserRequest: {
+      /** @description The new application scope, replacing the grants (ADR-0010 C-276); a change ends every session of the user like a role change */
+      app_access?: components['schemas']['AppAccessRequest'];
       enabled?: boolean;
       kiosk_session?: components['schemas']['KioskSessionPatch'];
       permissions?: 'pii.view'[];
@@ -3965,6 +4459,302 @@ export interface components {
       items: components['schemas']['RelatedTransaction'][];
       note: string;
     };
+    Report: {
+      body: components['schemas']['ReportBody'];
+      deliveries: components['schemas']['ReportDelivery'][];
+      summary: components['schemas']['ReportSummary'];
+    };
+    ReportAlertRule: {
+      /** Format: int64 */
+      firings: number;
+      name: Untrusted;
+      rule_id: string;
+    };
+    ReportAlerts: {
+      /** Format: double */
+      avg_time_to_ack_s: number | null;
+      /** Format: double */
+      avg_time_to_resolve_s: number | null;
+      /** Format: int64 */
+      critical: number;
+      /** Format: int64 */
+      open: number;
+      /** Format: int64 */
+      previous_total: number;
+      top_rules: components['schemas']['ReportAlertRule'][];
+      /** Format: int64 */
+      warn: number;
+    };
+    ReportAppRow: {
+      /** Format: int64 */
+      alerts: number;
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted;
+      env: Untrusted;
+      error_rate: components['schemas']['ReportValue'];
+      /** Format: int64 */
+      errors: number;
+      /** Format: double */
+      outage_minutes: number;
+      p95_ms: components['schemas']['ReportValue'];
+      requests: components['schemas']['ReportCount'];
+    };
+    ReportBody: {
+      alerts: components['schemas']['ReportAlerts'];
+      apps: components['schemas']['ReportAppRow'][];
+      deploys: components['schemas']['ReportDeploy'][];
+      /** @enum {string} */
+      kind: 'daily' | 'weekly';
+      kpis: components['schemas']['ReportKpis'];
+      notes: components['schemas']['ReportNotes'];
+      period: components['schemas']['ReportPeriod'];
+      previous: components['schemas']['ReportPeriod'];
+      /** Format: int32 */
+      schema_version: number;
+      scope: components['schemas']['ReportScope'];
+      top_errors: components['schemas']['ReportErrorRow'][];
+      top_hosts: components['schemas']['ReportHostRow'][];
+      top_services: components['schemas']['ReportServiceRow'][];
+      top_sql: components['schemas']['ReportSqlRow'][];
+      transaction_kind: string;
+      trend: components['schemas']['ReportTrend'];
+    };
+    ReportBucket: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: double */
+      error_rate: number | null;
+      /** Format: int64 */
+      errors: number;
+      /** Format: date-time */
+      from: string;
+      /** Format: int64 */
+      requests: number;
+      /** Format: date-time */
+      to: string;
+    };
+    ReportCount: {
+      /** Format: int64 */
+      current: number;
+      /** Format: int64 */
+      previous: number;
+    };
+    ReportCreateRequest: {
+      /** Format: int32 */
+      app_id?: number;
+      /** Format: date */
+      day?: string;
+      env?: string;
+      /** @enum {string} */
+      kind: 'daily' | 'weekly';
+    };
+    ReportDelivery: {
+      /** Format: int32 */
+      attempt: number;
+      channel_id: string;
+      channel_name: Untrusted | null;
+      channel_type: string | null;
+      /** Format: date-time */
+      created_at: string;
+      delivery_id: string;
+      error: string | null;
+      /** Format: date-time */
+      period_from: string;
+      /** Format: date-time */
+      period_to: string;
+      report_id: string;
+      /** @enum {string} */
+      status: 'pending' | 'sent' | 'failed' | 'dropped';
+      /** Format: int32 */
+      status_code: number | null;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ReportDeploy: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted;
+      title: Untrusted | null;
+      /** Format: date-time */
+      ts: string;
+      version: Untrusted | null;
+    };
+    ReportErrorRow: {
+      /** Format: int64 */
+      count: number;
+      error_class: Untrusted | null;
+      /** Format: date-time */
+      first_seen: string | null;
+      group_id: string;
+      is_new: boolean;
+      /** Format: date-time */
+      last_seen: string;
+      message_pattern: Untrusted | null;
+      regressed: boolean;
+    };
+    ReportHostRow: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      connect_failures: number;
+      /** Format: int64 */
+      count: number;
+      /** Format: int64 */
+      errors: number;
+      host: Untrusted | null;
+      host_id: string;
+      /** Format: double */
+      p95_ms: number | null;
+      /** Format: int64 */
+      sum_ms: number;
+      /** Format: int64 */
+      timeouts: number;
+    };
+    ReportKpis: {
+      apdex: components['schemas']['ReportValue'];
+      error_rate: components['schemas']['ReportValue'];
+      errors: components['schemas']['ReportCount'];
+      outage_minutes: components['schemas']['ReportValue'];
+      p95_ms: components['schemas']['ReportValue'];
+      requests: components['schemas']['ReportCount'];
+    };
+    ReportNotes: {
+      apps_truncated: boolean;
+      retention_exceeded: boolean;
+      services_truncated: boolean;
+      trend_unavailable: boolean;
+    };
+    ReportPeriod: {
+      first_day: string;
+      /** Format: date-time */
+      from: string;
+      last_day: string;
+      timezone: string;
+      /** Format: date-time */
+      to: string;
+    };
+    ReportSchedule: {
+      app_deleted: boolean;
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      channels: components['schemas']['ReportScheduleChannel'][];
+      enabled: boolean;
+      env: Untrusted | null;
+      /** @enum {string} */
+      kind: 'daily' | 'weekly';
+      last_delivery: {
+        [key: string]: number;
+      };
+      last_report_id: string | null;
+      /** Format: date-time */
+      last_run_at: string | null;
+      /** @enum {string|null} */
+      last_status: 'ok' | 'build_failed' | null;
+      name: Untrusted;
+      /** Format: date-time */
+      next_send_at: string | null;
+      schedule_id: string;
+      send_time: string;
+      timezone: string;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name: Untrusted | null;
+      /** Format: int32 */
+      weekday: number;
+    };
+    ReportScheduleChannel: {
+      available: boolean;
+      channel_id: string;
+      name: Untrusted | null;
+      type: string | null;
+    };
+    ReportScheduleRequest: {
+      /** Format: int32 */
+      app_id?: number;
+      channel_ids: string[];
+      enabled?: boolean;
+      env?: string;
+      /** @enum {string} */
+      kind: 'daily' | 'weekly';
+      name: string;
+      send_time?: string;
+      /** Format: int32 */
+      weekday?: number;
+    };
+    ReportScope: {
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      env: Untrusted | null;
+    };
+    ReportServiceRow: {
+      /** Format: double */
+      apdex: number | null;
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: double */
+      error_rate: number | null;
+      /** Format: int64 */
+      errors: number;
+      /** Format: double */
+      p95_ms: number | null;
+      /** Format: int64 */
+      requests: number;
+      service: Untrusted | null;
+      service_id: string;
+      /** Format: int64 */
+      sum_ms: number;
+    };
+    ReportSqlRow: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      count: number;
+      db_name: Untrusted | null;
+      /** Format: int64 */
+      errors: number;
+      /** Format: double */
+      p95_ms: number | null;
+      sql_id: string;
+      sql_normalized: Untrusted | null;
+      sql_truncated: boolean;
+      /** Format: int64 */
+      sum_ms: number;
+    };
+    ReportSummary: {
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: Untrusted | null;
+      env: Untrusted | null;
+      first_day: string;
+      /** @enum {string} */
+      kind: 'daily' | 'weekly';
+      last_day: string;
+      /** Format: date-time */
+      period_from: string;
+      /** Format: date-time */
+      period_to: string;
+      report_id: string;
+      schedule_id: string | null;
+      schedule_name: Untrusted | null;
+      timezone: string;
+    };
+    ReportTrend: {
+      /** @enum {string} */
+      bucket: '1h' | '1d';
+      buckets: components['schemas']['ReportBucket'][];
+    };
+    ReportValue: {
+      /** Format: double */
+      current: number | null;
+      /** Format: double */
+      previous: number | null;
+    };
     ResetPasswordRequest: {
       password: string;
     };
@@ -4046,6 +4836,10 @@ export interface components {
     };
     ResponseEnvelopeListMetricName: {
       data: components['schemas']['MetricName'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListReportSummary: {
+      data: components['schemas']['ReportSummary'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListServiceStats: {
@@ -4522,6 +5316,8 @@ export interface components {
       instance_id: number;
       parent_tx_id: string | null;
       profile_state: string;
+      /** @description A transaction of an application the user may not see (ADR-0010 C-276): timing only, app_id and instance_id 0, names null */
+      restricted: boolean;
       service: Untrusted | null;
       service_id: string | null;
       /** Format: int32 */
@@ -5935,6 +6731,257 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  alerts_routing_history_list: {
+    parameters: {
+      query?: {
+        /** @description Rows, 1 to 200 (default 50) */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAlertRoutingChange'];
+        };
+      };
+    };
+  };
+  alerts_routing_inhibitions_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAlertInhibition'];
+        };
+      };
+    };
+  };
+  alerts_routing_inhibitions_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertInhibitionRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertInhibition'];
+        };
+      };
+    };
+  };
+  alerts_routing_inhibitions_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        inhibitionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertInhibitionRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertInhibition'];
+        };
+      };
+    };
+  };
+  alerts_routing_inhibitions_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        inhibitionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  alerts_routing_policies_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAlertPolicy'];
+        };
+      };
+    };
+  };
+  alerts_routing_policies_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertPolicyRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertPolicy'];
+        };
+      };
+    };
+  };
+  alerts_routing_policies_reorder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertPolicyOrderRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAlertPolicy'];
+        };
+      };
+    };
+  };
+  alerts_routing_policies_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        policyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertPolicyRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertPolicy'];
+        };
+      };
+    };
+  };
+  alerts_routing_policies_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        policyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  alerts_routing_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertRoutingPreviewRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertRoutingPreview'];
+        };
       };
     };
   };
@@ -7646,6 +8693,220 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListAlertEventItem'];
+        };
+      };
+    };
+  };
+  reports_list: {
+    parameters: {
+      query?: {
+        /** @description Only this application's reports */
+        app?: number | null;
+        /** @description Only reports of all applications */
+        all_apps?: boolean | null;
+        kind?: 'daily' | 'weekly';
+        /** @description Reports whose period starts at or after this (ISO-8601) */
+        from?: string | null;
+        /** @description Reports whose period starts before this (ISO-8601) */
+        to?: string | null;
+        /** @description Rows of a page, 1 to 200 (default 50) */
+        limit?: number | null;
+        /** @description meta.next_cursor of the previous page */
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListReportSummary'];
+        };
+      };
+    };
+  };
+  reports_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeReport'];
+        };
+      };
+    };
+  };
+  report_schedules_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListReportSchedule'];
+        };
+      };
+    };
+  };
+  report_schedules_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportScheduleRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeReportSchedule'];
+        };
+      };
+    };
+  };
+  report_schedules_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        scheduleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeReportSchedule'];
+        };
+      };
+    };
+  };
+  report_schedules_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        scheduleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportScheduleRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeReportSchedule'];
+        };
+      };
+    };
+  };
+  report_schedules_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        scheduleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  report_schedule_deliveries_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        scheduleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListReportDelivery'];
+        };
+      };
+    };
+  };
+  reports_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reportId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeReport'];
         };
       };
     };

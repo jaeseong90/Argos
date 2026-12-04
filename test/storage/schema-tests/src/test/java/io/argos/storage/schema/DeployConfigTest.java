@@ -184,6 +184,26 @@ class DeployConfigTest {
   }
 
   @Test
+  @Tag("req:N-19")
+  @DisplayName(
+      "13 §7.2 C-278 diagnostic system logs flush once a minute; metric_log samples every 10 s,"
+          + " transposed; query_log keeps the default flush")
+  void systemLogWriteVolume() throws Exception {
+    Element root = parse(DIR.resolve("config.d/argos.xml"));
+    for (String log : List.of("metric_log", "asynchronous_metric_log", "trace_log", "error_log")) {
+      Element flush = child(child(root, log), "flush_interval_milliseconds");
+      assertThat(flush).as(log + " flush_interval_milliseconds").isNotNull();
+      assertThat(flush.getTextContent().strip()).as(log).isEqualTo("60000");
+    }
+    Element metricLog = child(root, "metric_log");
+    assertThat(child(metricLog, "collect_interval_milliseconds").getTextContent().strip())
+        .isEqualTo("10000");
+    assertThat(child(metricLog, "schema_type").getTextContent().strip()).isEqualTo("transposed");
+    // T-ST-053 reads system.query_log within the default flush interval (QueryLogCheck).
+    assertThat(child(child(root, "query_log"), "flush_interval_milliseconds")).isNull();
+  }
+
+  @Test
   @Tag("req:SEC-75")
   @Tag("req:SEC-76")
   @DisplayName(

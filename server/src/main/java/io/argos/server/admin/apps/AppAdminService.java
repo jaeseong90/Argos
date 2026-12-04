@@ -12,6 +12,7 @@ import io.argos.server.audit.AuditEvent;
 import io.argos.server.audit.AuditResult;
 import io.argos.server.audit.AuditService;
 import io.argos.server.audit.Target;
+import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.ingest.ApdexChangeService;
 import io.argos.server.ingest.IngestStore.ApdexChange;
 import io.argos.server.ingest.IngestStore.OverrideLimitException;
@@ -67,6 +68,7 @@ public class AppAdminService {
   private final ObjectProvider<InstanceStateTracker> tracker;
   private final AuditService audit;
   private final Clock clock;
+  private final ObjectProvider<AppAccessPolicy> access;
 
   public AppAdminService(
       AppAdminRepository apps,
@@ -78,7 +80,9 @@ public class AppAdminService {
       ObjectProvider<AlertRuleService> rules,
       ObjectProvider<InstanceStateTracker> tracker,
       AuditService audit,
-      Clock clock) {
+      Clock clock,
+      ObjectProvider<AppAccessPolicy> access) {
+    this.access = access;
     this.apps = apps;
     this.catalog = catalog;
     this.apdex = apdex;
@@ -153,6 +157,10 @@ public class AppAdminService {
                     new ApiException(
                             ErrorCode.ALREADY_EXISTS, "An application with this name exists")
                         .detail("name", "already_exists"));
+    if (app.group() != null) {
+      // A group grant covers an application put into the group (ADR-0010 C-276).
+      access.ifAvailable(AppAccessPolicy::groupsChanged);
+    }
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("env", app.env());
     if (app.group() != null) {
@@ -186,6 +194,7 @@ public class AppAdminService {
     if (change.setGroup() && !Objects.equals(app.group(), change.group())) {
       before.put("group", app.group());
       after.put("group", change.group());
+      access.ifAvailable(AppAccessPolicy::groupsChanged);
     }
     if (change.autoRegister() != null && !change.autoRegister().equals(app.autoRegister())) {
       before.put("registration_policy", policy(app.autoRegister()));

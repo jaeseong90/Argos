@@ -10,6 +10,7 @@ import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.ResponseEnvelope;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -93,7 +94,7 @@ public class MapController {
     QueryLimits.TxKind k = QueryLimits.kind(kind);
     int d = depth(depth);
     MapService.Answer a = service.appMap(scope.app(appId), d, f, t, k, request);
-    return envelope(a);
+    return envelope(a, scope.visibility());
   }
 
   /** The map of an environment (14 §4.8). */
@@ -134,11 +135,16 @@ public class MapController {
     Instant t = QueryLimits.time("to", to);
     QueryLimits.TxKind k = QueryLimits.kind(kind);
     String e = env == null || env.isBlank() ? null : QueryLimits.text("env", env);
-    return envelope(service.envMap(e, f, t, k, request));
+    return envelope(service.envMap(e, f, t, k, request), scope.visibility());
   }
 
-  private static ResponseEnvelope<MapViews.AppMap> envelope(MapService.Answer a) {
-    return ResponseEnvelope.builder(a.map())
+  /**
+   * The answer as the user may see it: hidden applications become one {@code restricted} node
+   * (ADR-0010 C-276, {@link MapRedaction}).
+   */
+  private static ResponseEnvelope<MapViews.AppMap> envelope(
+      MapService.Answer a, VisibleApps visible) {
+    return ResponseEnvelope.builder(MapRedaction.redact(a.map(), visible))
         .plan(a.plan())
         .truncated(a.truncated())
         .retentionExceeded(a.retentionExceeded())

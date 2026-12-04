@@ -32,7 +32,7 @@
     "startedAt": "Started at",
     "uptime": "Uptime",
     "restarts": "Restarts in range",
-    "restartsHint": "Agent sessions that started in the selected time range (start events).",
+    "restartsHint": "New agent processes started in the selected time range (start events). The first start of the instance is not a restart.",
     "atLeast_one": "At least {{count, number}}",
     "atLeast_other": "At least {{count, number}}",
     "clockSkewWarn": "Offset of 1s or more: times of this instance may be shifted",
@@ -73,7 +73,8 @@
     "classes": "Classes",
     "cpu": "CPU",
     "fd": "File descriptors",
-    "tomcat": "Tomcat",
+    "tomcatThreads": "Tomcat threads",
+    "tomcatConnections": "Tomcat connections",
     "jdbcPools": "Connection pools",
     "systemMemory": "System memory",
     "disk": "Disk",
@@ -86,6 +87,12 @@
     "morePools_other": "Showing the {{shown}} pools with the most use; {{count}} more pools are not drawn.",
     "companionMax": "Dashed line: maximum",
     "companionTotal": "Dashed line: total size",
+    "limit": {
+      "max": "max",
+      "limit": "limit",
+      "total": "total",
+      "size": "pool size"
+    },
     "unreported": "Not reported by this instance:"
   },
   "series": {

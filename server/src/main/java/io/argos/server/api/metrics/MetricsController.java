@@ -55,10 +55,12 @@ public class MetricsController {
           @RequestParam(value = "step", required = false)
           String step,
       HttpServletRequest request) {
+    // The instance's application first (ADR-0010 C-276): a hidden one is 404 before any
+    // validation.
+    AppScope.Scoped s = scope.instance(instanceId);
     List<String> checked = MetricsService.names(names);
     Instant f = QueryLimits.time("from", from);
     Instant t = QueryLimits.time("to", to);
-    AppScope.Scoped s = scope.instance(instanceId);
     MetricsService.Answer a =
         metrics.series(s.app().id(), s.instance().id(), checked, f, t, step, request);
     return ResponseEnvelope.builder(a.metrics()).plan(a.plan()).build();

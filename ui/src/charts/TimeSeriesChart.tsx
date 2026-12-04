@@ -13,8 +13,10 @@
 // the screen locale (timeAxis.ts) with labels about 90 px apart while they show seconds, 70 px
 // otherwise; bars are drawn first, translucent and thin, so they never hide a line; a series may
 // start hidden (p99); the last bucket of a range that reaches "now" is still filling and is drawn
-// dashed with a hollow end point instead of a drop. Event markers are on every chart (docs/05
-// §2.0-5; the `alert=` event emphasised everywhere, deep link 4, C-226 (8)) in one of two styles:
+// dashed with a hollow end point instead of a drop; a series may carry its latest value for the
+// legend and a limit that is not drawn (text in the legend and the tooltip, C-277 (3)). Event
+// markers are on every chart (docs/05 §2.0-5; the `alert=` event emphasised everywhere, deep link
+// 4, C-226 (8)) in one of two styles:
 // `markerStyle="full"` (the traffic, response-time and error charts) shows the glyph, the "+N"
 // badge, a faint band for alert transitions, a light dashed line for deploys and restarts, and a
 // legend entry per type; the default 'quiet' shows a small tick and a faint line only, with the
@@ -950,6 +952,12 @@ export function TimeSeriesChart({
                   </td>
                   <td className="chart-tooltip__value">
                     <ValueText value={value} unit={item.unit} />
+                    {item.limitNote === undefined ? null : (
+                      <span className="chart-tooltip__limit" data-testid="chart-tooltip-limit">
+                        {item.limitNote.label}{' '}
+                        <ValueText value={item.limitNote.value} unit={item.unit} />
+                      </span>
+                    )}
                   </td>
                   {baseline === undefined || baseline === null ? null : (
                     <td className="chart-tooltip__baseline">
@@ -1194,6 +1202,19 @@ export function TimeSeriesChart({
             >
               <SeriesSwatch paint={paints[index] ?? NO_PAINT} />
               <SafeText value={item.label} />
+              {item.legendValue === undefined ? null : (
+                <ValueText
+                  value={item.legendValue}
+                  unit={item.unit}
+                  className="chart-legend__value"
+                  data-testid="chart-legend-value"
+                />
+              )}
+              {item.limitNote === undefined ? null : (
+                <span className="chart-legend__limit" data-testid="chart-legend-limit">
+                  {item.limitNote.label} <ValueText value={item.limitNote.value} unit={item.unit} />
+                </span>
+              )}
             </button>
           </li>
         ))}

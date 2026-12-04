@@ -351,7 +351,8 @@ public class TraceService {
               clean(versionNames.getOrDefault(t.appId(), Map.of()).get(version)),
               parent[t.index()],
               steps[t.index()],
-              r.getBoolean("profile_captured") ? "captured" : "sampled_out"));
+              r.getBoolean("profile_captured") ? "captured" : "sampled_out",
+              false));
     }
 
     List<TraceView.ExternalNode> external = new ArrayList<>();

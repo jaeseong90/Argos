@@ -310,7 +310,8 @@
       "locked": "잠금",
       "must_change_password": "비밀번호 변경 필요",
       "pii": "개인정보",
-      "created_at": "생성"
+      "created_at": "생성",
+      "access": "접근"
     },
     "role": {
       "viewer": "조회자",
@@ -362,7 +363,25 @@
     "deleteSelf": "삭제(본인 계정은 불가)",
     "more": "이 사용자 작업 더 보기",
     "piiAllowed": "허용",
-    "piiNotAllowed": "허용 안 함"
+    "piiNotAllowed": "허용 안 함",
+    "access": {
+      "label": "애플리케이션 접근",
+      "all": "모든 애플리케이션",
+      "listed": "지정",
+      "help": "사용자는 이 애플리케이션과 이 그룹의 애플리케이션만 봅니다. 나중에 그룹에 들어온 애플리케이션도 포함됩니다.",
+      "search": "애플리케이션·그룹 거르기",
+      "apps": "애플리케이션",
+      "groups": "애플리케이션 그룹",
+      "noApps": "일치하는 애플리케이션이 없습니다.",
+      "noGroups": "애플리케이션 그룹이 없습니다.",
+      "none": "선택한 것이 없습니다. 사용자는 애플리케이션을 하나도 보지 못합니다.",
+      "adminAll": "관리자는 늘 모든 애플리케이션을 봅니다.",
+      "appCount_other": "애플리케이션 {{count, number}}개",
+      "groupCount_other": "그룹 {{count, number}}개",
+      "action": "애플리케이션 접근",
+      "title": "애플리케이션 접근 변경",
+      "impact": "사용자의 세션이 끝나고, 새 접근 범위는 다음 로그인부터 적용됩니다."
+    }
   },
   "about": {
     "title": "Argos 정보",

@@ -31,22 +31,41 @@ final class AlertEventDtos {
    * @param status {@code pending}, {@code sent}, {@code failed} or {@code dropped}
    * @param attempts attempts so far
    * @param lastErrorCode the error code of the last attempt (never a response body), or null
+   * @param policyId the notification policy the channel came from (ADR-0010 C-274 (5)), null for
+   *     the rule's own channels
    */
   @Schema(name = "AlertDelivery")
   record Delivery(
       @JsonProperty("channel_id") String channelId,
       @Schema(allowableValues = {"pending", "sent", "failed", "dropped"}) String status,
       int attempts,
-      @JsonProperty("last_error_code") @Nullable String lastErrorCode) {
+      @JsonProperty("last_error_code") @Nullable String lastErrorCode,
+      @Schema(description = "The notification policy of the channel; null: the rule's own channel")
+          @JsonProperty("policy_id")
+          @Nullable String policyId) {
 
     static Delivery of(DeliveryRow d) {
       return new Delivery(
           d.channelId() == null ? null : d.channelId().toString(),
           d.status(),
           d.attempts(),
-          d.lastErrorCode());
+          d.lastErrorCode(),
+          d.policyId() == null ? null : d.policyId().toString());
     }
   }
+
+  /**
+   * The active alert whose inhibition held the notification of a transition (ADR-0010 C-274 (3)).
+   *
+   * @param eventId the source firing
+   * @param ruleId its rule, or null when the source event is gone (retention)
+   * @param ruleName that rule's name, or null
+   */
+  @Schema(name = "AlertInhibitedBy")
+  record InhibitedBy(
+      @JsonProperty("event_id") String eventId,
+      @JsonProperty("rule_id") @Nullable String ruleId,
+      @JsonProperty("rule_name") @ArgosUntrusted @Nullable String ruleName) {}
 
   /**
    * One state transition of the history (14 §4.13 event schema).
@@ -69,6 +88,8 @@ final class AlertEventDtos {
    * @param ackedAt the acknowledgement time (ACKED: the transition time), or null
    * @param note the acknowledgement note, or null
    * @param deeplink the 14 §6 deep link around the transition
+   * @param inhibitedBy the source firing whose inhibition held this transition's notification
+   *     (C-274 (3)), or null
    */
   @Schema(name = "AlertEvent")
   record Event(
@@ -108,9 +129,24 @@ final class AlertEventDtos {
       @JsonProperty("acked_by") @ArgosUntrusted @Nullable String ackedBy,
       @JsonProperty("acked_at") @Nullable Instant ackedAt,
       @ArgosUntrusted @Nullable String note,
-      String deeplink) {
+      String deeplink,
+      @Schema(
+              description =
+                  "The active alert whose inhibition held this transition's notification (state"
+                      + " and history are kept); null: not held")
+          @JsonProperty("inhibited_by")
+          @Nullable InhibitedBy inhibitedBy) {
 
     static Event of(EventRow e, List<DeliveryRow> deliveries, String deeplink) {
+      return of(e, deliveries, deeplink, true);
+    }
+
+    /**
+     * An event; {@code showInhibitor} false keeps the holding firing's id but not its rule (a rule
+     * of an application the user may not see, ADR-0010 C-276).
+     */
+    static Event of(
+        EventRow e, List<DeliveryRow> deliveries, String deeplink, boolean showInhibitor) {
       boolean acked = "ACKED".equals(e.toState());
       String ackedBy =
           e.ackedByName() != null
@@ -137,7 +173,15 @@ final class AlertEventDtos {
           ackedBy,
           acked ? AlertViews.millis(e.ts()) : null,
           e.ackNote(),
-          deeplink);
+          deeplink,
+          e.inhibitedBy() == null
+              ? null
+              : new InhibitedBy(
+                  e.inhibitedBy().toString(),
+                  !showInhibitor || e.inhibitedByRuleId() == null
+                      ? null
+                      : e.inhibitedByRuleId().toString(),
+                  showInhibitor ? e.inhibitedByRuleName() : null));
     }
   }
 

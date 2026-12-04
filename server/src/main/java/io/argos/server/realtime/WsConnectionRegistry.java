@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.realtime;
 
+import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.ArgosPrincipal;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.auth.session.SessionRevokedEvent;
 import io.argos.server.auth.session.SessionStateCache;
 import io.argos.server.storage.postgres.auth.SessionStateRow;
@@ -63,6 +65,7 @@ public class WsConnectionRegistry implements SmartLifecycle {
   private static final Logger LOG = LoggerFactory.getLogger(WsConnectionRegistry.class);
 
   private final SessionStateCache states;
+  private final AppAccessPolicy access;
   private final SubscriptionManager subscriptions;
   private final RealtimeBus bus;
   private final Clock clock;
@@ -81,9 +84,20 @@ public class WsConnectionRegistry implements SmartLifecycle {
   private boolean running;
   private boolean stopped;
 
-  @Autowired
+  /** A registry whose sessions see every application (tests). */
   public WsConnectionRegistry(
       SessionStateCache states, SubscriptionManager subscriptions, RealtimeBus bus, Clock clock) {
+    this(states, subscriptions, bus, clock, new AppAccessPolicy());
+  }
+
+  @Autowired
+  public WsConnectionRegistry(
+      SessionStateCache states,
+      SubscriptionManager subscriptions,
+      RealtimeBus bus,
+      Clock clock,
+      AppAccessPolicy access) {
+    this.access = Objects.requireNonNull(access, "access");
     this.states = Objects.requireNonNull(states, "states");
     this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
     this.bus = Objects.requireNonNull(bus, "bus");
@@ -114,6 +128,8 @@ public class WsConnectionRegistry implements SmartLifecycle {
             outboxes,
             new SubscribeBucket(System::nanoTime),
             clock.millis());
+    c.appAccess(principal.appAccess());
+    c.visible(access.visibility(principal));
     boolean registered;
     synchronized (perUser) {
       int n = perUser.getOrDefault(principal.userId(), 0);
@@ -212,8 +228,20 @@ public class WsConnectionRegistry implements SmartLifecycle {
           || !row.enabled()
           || !row.absoluteExpiresAt().isAfter(now)) {
         close(c, WsConnection.CLOSE_UNAUTHENTICATED, "Session ended", true);
-      } else if (row.role() != c.role()) {
-        subscriptions.roleChanged(c, row.role());
+      } else {
+        if (row.role() != c.role()) {
+          subscriptions.roleChanged(c, row.role());
+        }
+        if (!row.appAccess().equals(c.appAccess())) {
+          // A scope change revokes the sessions (handled above at the next read); this covers a
+          // change written elsewhere without a revocation: fail closed, ask for a new login.
+          close(c, WsConnection.CLOSE_UNAUTHENTICATED, "Session ended", true);
+        } else if (!row.appAccess().all()) {
+          VisibleApps apps = access.visibility(row.appAccess());
+          if (!apps.equals(c.visible())) {
+            subscriptions.visibilityChanged(c, apps);
+          }
+        }
       }
     }
   }

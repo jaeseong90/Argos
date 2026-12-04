@@ -165,5 +165,9 @@
     "errors_one": "{{errors}} failed",
     "errors_other": "{{errors}} failed",
     "onPath": "Slowest path"
+  },
+  "restricted": {
+    "label": "Restricted application",
+    "note": "A transaction of an application you may not see: only its timing is shown."
   }
 }

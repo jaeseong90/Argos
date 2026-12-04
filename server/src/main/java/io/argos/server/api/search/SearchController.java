@@ -19,6 +19,7 @@ import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.privacy.salt.UserIdHasher;
 import io.argos.server.storage.query.DictionaryNames;
 import io.argos.server.storage.query.DictionaryNames.Kind;
@@ -249,10 +250,10 @@ public class SearchController {
     }
     QueryRow r = found.get().first();
     int app = (int) r.getLong("app_id");
-    if (appId == 0) {
-      // The found application (an app restriction was checked by search()). In 1.0 every user
-      // sees every application, so this changes nothing yet; 1.x permissions rely on it (SEC-50).
-      access.check(ArgosPrincipal.current().orElse(null), app);
+    if (appId == 0 && !access.canSee(ArgosPrincipal.current().orElse(null), app)) {
+      // A transaction of an application out of the user's scope is no hit (ADR-0010 C-276; an
+      // app restriction was checked by search()).
+      return List.of();
     }
     Instant ts = Instant.ofEpochMilli(r.getLong("ts_ms"));
     String service = names.name(app, Kind.SERVICE, r.getLong("service_id"));
@@ -288,18 +289,20 @@ public class SearchController {
     if (rows.isEmpty()) {
       return List.of();
     }
-    // Every application of the trace, as traces_get checks its nodes. In 1.0 every user sees every
-    // application, so this changes nothing yet; 1.x permissions rely on it (SEC-50).
+    // As traces_get: the trace is a hit when its root application is visible; the count is that of
+    // the visible applications' transactions (ADR-0010 C-276).
     ArgosPrincipal principal = ArgosPrincipal.current().orElse(null);
-    Set<Integer> apps = new LinkedHashSet<>();
-    for (QueryRow node : rows) {
-      apps.add((int) node.getLong("app_id"));
-    }
-    for (int a : apps) {
-      access.check(principal, a);
-    }
     QueryRow root = rows.get(0);
     int app = (int) root.getLong("app_id");
+    if (!access.canSee(principal, app)) {
+      return List.of();
+    }
+    int visibleRows = 0;
+    for (QueryRow node : rows) {
+      if (access.canSee(principal, node.getLong("app_id"))) {
+        visibleRows++;
+      }
+    }
     Instant ts = Instant.ofEpochMilli(root.getLong("ts_ms"));
     String service = names.name(app, Kind.SERVICE, root.getLong("service_id"));
     Map<String, String> params = new LinkedHashMap<>();
@@ -308,7 +311,7 @@ public class SearchController {
     String count =
         rows.size() > TraceService.MAX_NODES
             ? TraceService.MAX_NODES + "+ transactions"
-            : rows.size() + (rows.size() == 1 ? " transaction" : " transactions");
+            : visibleRows + (visibleRows == 1 ? " transaction" : " transactions");
     return List.of(
         new SearchResult.Match(
             "trace",
@@ -339,12 +342,18 @@ public class SearchController {
     } else {
       rid = query;
     }
+    VisibleApps visible = access.visibility();
+    if (appId == 0 && visible.none()) {
+      return List.of();
+    }
     List<QueryRow> rows =
         executor
             .query(
                 "search/by_value",
                 QueryParams.create()
                     .uint32("app", appId)
+                    .uint32("all_apps", visible.all() ? 1 : 0)
+                    .int64Array("apps", visible.idArray())
                     .dateTime64("from", f)
                     .dateTime64("to", t)
                     .string("env", env)
@@ -365,8 +374,8 @@ public class SearchController {
     List<SearchResult.Match> out = new ArrayList<>(rows.size());
     for (QueryRow r : rows) {
       int a = (int) r.getLong("app_id");
-      if (appId == 0) {
-        access.check(ArgosPrincipal.current().orElse(null), a);
+      if (!visible.contains(a)) {
+        continue;
       }
       Instant ts = Instant.ofEpochMilli(r.getLong("ts_ms"));
       Map<String, String> params = new LinkedHashMap<>();
@@ -388,7 +397,9 @@ public class SearchController {
   private List<SearchResult.Match> dictionary(
       String query, List<Kind> kinds, int appId, String env) {
     List<SearchResult.Match> out = new ArrayList<>();
-    for (DictionaryTextSearch.Hit h : text.search(query, kinds, appId, env, MAX_MATCHES)) {
+    VisibleApps visible = access.visibility();
+    for (DictionaryTextSearch.Hit h :
+        text.search(query, kinds, appId, env, visible.all() ? null : visible.ids(), MAX_MATCHES)) {
       Map<String, String> params = new LinkedHashMap<>();
       params.put("appId", Integer.toString(h.appId()));
       boolean sql = h.kind() == Kind.SQL;
@@ -409,7 +420,10 @@ public class SearchController {
     if (query.codePointCount(0, query.length()) < DictionaryTextSearch.MIN_CHARS) {
       return out;
     }
-    for (AppDirectory.InstanceInfo i : directory.searchInstances(query, appId, env, MAX_MATCHES)) {
+    VisibleApps visible = access.visibility();
+    for (AppDirectory.InstanceInfo i :
+        directory.searchInstances(
+            query, appId, env, visible.all() ? null : visible.ids(), MAX_MATCHES)) {
       Map<String, String> params = new LinkedHashMap<>();
       params.put("instanceId", Integer.toString(i.instanceId()));
       out.add(

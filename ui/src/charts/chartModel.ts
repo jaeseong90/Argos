@@ -41,6 +41,17 @@ export interface ChartSeries {
    * hidden too. A KPI strip still shows the value.
    */
   readonly defaultHidden?: boolean;
+  /**
+   * The value the legend shows after the label, in the series unit (docs/15 §13.1, ADR-0010 C-277
+   * (3)): the latest value of the window, so lines that overlap stay readable; null is the dash.
+   */
+  readonly legendValue?: number | null;
+  /**
+   * A limit of this series that the chart does not draw because it would flatten the line (more
+   * than 20× its values, C-277 (3)): "<label> <value>" after the series label in the legend and
+   * under its value in the tooltip, in the series unit. `label` is translated text.
+   */
+  readonly limitNote?: { readonly label: string; readonly value: number };
 }
 
 /**

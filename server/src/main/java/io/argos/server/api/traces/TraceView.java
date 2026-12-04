@@ -56,6 +56,9 @@ public record TraceView(
    * @param callerStep the caller's outgoing call that led here, null when not known
    * @param profileState {@code captured} or {@code sampled_out} (whether a captured profile was
    *     lost is shown on the transaction detail)
+   * @param restricted a transaction of an application the user may not see (ADR-0010 C-276): it
+   *     stays for the timing of the waterfall, without application, environment, service, instance
+   *     or version ({@code app_id} and {@code instance_id} 0)
    */
   @Schema(name = "TraceNode")
   public record Node(
@@ -75,7 +78,14 @@ public record TraceView(
       @JsonProperty("parent_tx_id") @Nullable String parentTxId,
       @JsonProperty("caller_step") @Nullable CallerStep callerStep,
       @JsonProperty("profile_state") @Schema(requiredMode = RequiredMode.REQUIRED)
-          String profileState) {}
+          String profileState,
+      @JsonProperty("restricted")
+          @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description =
+                  "A transaction of an application the user may not see (ADR-0010 C-276): timing"
+                      + " only, app_id and instance_id 0, names null")
+          boolean restricted) {}
 
   /**
    * The caller's outgoing call.

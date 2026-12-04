@@ -781,8 +781,9 @@ the administration command guide (`argos-admin secrets rekey`).
 
 For access from other computers, put the UI behind a reverse proxy that terminates HTTPS on port
 443. `compose.proxy.yaml` adds an nginx proxy (image pinned by digest, configuration in
-`config/proxy/nginx.conf`) to the stack. It is an example: this version checks its Compose
-configuration, not its behaviour in front of a real browser. `argos-install.sh`
+`config/proxy/nginx.conf`) to the stack. The tests check its Compose configuration, `nginx -t`,
+and that it passes a large response whole to a slow client and forwards a large request body.
+`argos-install.sh`
 ([quick install](#quick-install)) does the steps below for you, with the same certificate for the
 proxy and for the gRPC port.
 

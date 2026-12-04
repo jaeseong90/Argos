@@ -155,6 +155,7 @@ export function meBody(
     must_change_password: boolean;
     session_expires_at: string;
     kiosk_allowed: boolean;
+    app_access: { scope: 'all' | 'listed'; apps: number[]; groups: string[] };
   }> = {},
 ): Record<string, unknown> {
   const roles = overrides.roles ?? ['viewer'];
@@ -166,5 +167,6 @@ export function meBody(
     must_change_password: overrides.must_change_password ?? false,
     session_expires_at: overrides.session_expires_at ?? '2099-01-01T00:00:00.000Z',
     kiosk_allowed: overrides.kiosk_allowed ?? false,
+    app_access: overrides.app_access ?? { scope: 'all', apps: [], groups: [] },
   };
 }

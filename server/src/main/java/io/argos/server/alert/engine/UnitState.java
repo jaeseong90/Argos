@@ -40,6 +40,18 @@ public final class UnitState {
   String ackNote;
 
   /**
+   * The source firing ({@code alert_events.id}) that holds this unit's notifications now (ADR-0010
+   * C-274 (3)), or null.
+   */
+  UUID inhibitedBy;
+
+  /**
+   * False while the current firing's notification has not been sent because an inhibition held it:
+   * its RESOLVED is then held too, and the release after the source resolves sends it once.
+   */
+  boolean firingNotified = true;
+
+  /**
    * A unit in state OK.
    *
    * @param ruleId the rule
@@ -103,6 +115,16 @@ public final class UnitState {
   /** The severity the next renotify applies, or null. */
   public Severity deescalateTo() {
     return deescalateTo;
+  }
+
+  /** The source firing that holds this unit's notifications, or null (C-274 (3)). */
+  public UUID inhibitedBy() {
+    return inhibitedBy;
+  }
+
+  /** Whether the current firing's notification has been sent (not held). */
+  public boolean firingNotified() {
+    return firingNotified;
   }
 
   /** The instance id of an {@code instance:<id>} unit, or null. */

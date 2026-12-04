@@ -178,6 +178,7 @@ export function userBody(id: string, overrides: Partial<AdminUser> = {}): AdminU
     must_change_password: false,
     permissions: [],
     kiosk_session: { allowed: false, ip_cidrs: [] },
+    app_access: { scope: 'all', apps: [], groups: [] },
     created_at: '2026-11-01T00:00:00.000Z',
     updated_at: '2026-11-01T00:00:00.000Z',
     ...overrides,

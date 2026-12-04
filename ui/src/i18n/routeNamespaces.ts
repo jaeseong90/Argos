@@ -39,6 +39,9 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'error-detail': ['stats', 'tx'],
   // Period comparison (C-266, F-U12).
   compare: ['compare'],
+  // Reports (C-275, F-S12): the list with its schedules, and one report.
+  reports: ['reports'],
+  report: ['reports'],
   // Active transactions (WO-35); the stack and dump actions use the command texts (WO-37).
   active: ['active', 'commands'],
   // Instance list and detail (WO-37).
@@ -53,6 +56,8 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'alert-rules': ['alerts'],
   'alert-rule-new': ['alerts'],
   'alert-rule': ['alerts'],
+  // Notification policies and inhibition rules (ADR-0010 C-274).
+  'alert-routing': ['alerts'],
   'alert-channels': ['alerts'],
   // Administration screens (WO-39).
   'admin-apps': ['admin'],

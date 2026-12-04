@@ -65,13 +65,16 @@ public class AlertRulesController {
   private final DefaultTemplates templates;
   private final AppDirectory apps;
   private final AuditService audit;
+  private final AlertAccess access;
 
   public AlertRulesController(
       AlertRuleService rules,
       RulePreviewService previews,
       DefaultTemplates templates,
       AppDirectory apps,
-      AuditService audit) {
+      AuditService audit,
+      AlertAccess access) {
+    this.access = access;
     this.rules = rules;
     this.previews = previews;
     this.templates = templates;
@@ -99,9 +102,16 @@ public class AlertRulesController {
       @Parameter(description = "Only enabled (true) or only disabled (false) rules")
           @RequestParam(value = "enabled", required = false)
           Boolean enabled) {
+    if (app != null) {
+      access.checkApp(app);
+    }
     List<AlertRuleService.RuleView> all =
         rules.list(app, blankToNull(QueryLimits.text("env", env)), enabled);
-    List<AlertRuleDtos.Rule> out = all.stream().map(AlertRuleDtos.Rule::of).toList();
+    List<AlertRuleDtos.Rule> out =
+        all.stream()
+            .filter(r -> access.visible(r.spec().target().appId()))
+            .map(AlertRuleDtos.Rule::of)
+            .toList();
     return Envelope.of(out, out.size() >= 1_000);
   }
 
@@ -127,6 +137,7 @@ public class AlertRulesController {
       HttpServletRequest request) {
     checkBody(body, request);
     ArgosPrincipal p = principal();
+    checkTarget(body);
     AlertRuleService.RuleView created = rules.create(body, p.userId());
     record(AuditEvent.RULE_CREATED, request, created, null);
     return Envelope.of(AlertRuleDtos.Rule.of(created));
@@ -144,7 +155,9 @@ public class AlertRulesController {
   @ArgosLimits(rowsMax = AlertRuleService.HISTORY_ROWS)
   @ArgosSource({"postgres:alert_rules", "postgres:alert_rule_history"})
   public Envelope<AlertRuleDtos.Detail> get(@PathVariable("ruleId") String ruleId) {
-    return Envelope.of(AlertRuleDtos.Detail.of(rules.get(id(ruleId, "ruleId"))));
+    UUID id = id(ruleId, "ruleId");
+    access.checkRule(id);
+    return Envelope.of(AlertRuleDtos.Detail.of(rules.get(id)));
   }
 
   /** Replaces a rule. */
@@ -168,6 +181,8 @@ public class AlertRulesController {
       HttpServletRequest request) {
     UUID id = id(ruleId, "ruleId");
     checkBody(body, request);
+    access.checkRule(id);
+    checkTarget(body);
     AlertRuleService.RuleView updated = rules.update(id, body, principal().userId());
     record(AuditEvent.RULE_UPDATED, request, updated, null);
     return Envelope.of(AlertRuleDtos.Rule.of(updated));
@@ -186,6 +201,7 @@ public class AlertRulesController {
               + " events stay readable for their retention.")
   public void delete(@PathVariable("ruleId") String ruleId, HttpServletRequest request) {
     UUID id = id(ruleId, "ruleId");
+    access.checkRule(id);
     rules.delete(id, principal().userId());
     audit.record(
         AuditEvent.RULE_DELETED,
@@ -201,8 +217,9 @@ public class AlertRulesController {
   @ArgosAudit(AuditEvent.RULE_UPDATED)
   @Operation(operationId = "alerts_rules_enable", summary = "Enable an alert rule")
   public void enable(@PathVariable("ruleId") String ruleId, HttpServletRequest request) {
-    AlertRuleService.RuleView v =
-        rules.setEnabled(id(ruleId, "ruleId"), true, principal().userId());
+    UUID id = id(ruleId, "ruleId");
+    access.checkRule(id);
+    AlertRuleService.RuleView v = rules.setEnabled(id, true, principal().userId());
     record(AuditEvent.RULE_UPDATED, request, v, Map.of("enabled", true));
   }
 
@@ -213,8 +230,9 @@ public class AlertRulesController {
   @ArgosAudit(AuditEvent.RULE_DISABLED)
   @Operation(operationId = "alerts_rules_disable", summary = "Disable an alert rule")
   public void disable(@PathVariable("ruleId") String ruleId, HttpServletRequest request) {
-    AlertRuleService.RuleView v =
-        rules.setEnabled(id(ruleId, "ruleId"), false, principal().userId());
+    UUID id = id(ruleId, "ruleId");
+    access.checkRule(id);
+    AlertRuleService.RuleView v = rules.setEnabled(id, false, principal().userId());
     record(AuditEvent.RULE_DISABLED, request, v, Map.of("enabled", false));
   }
 
@@ -237,6 +255,8 @@ public class AlertRulesController {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app", "required");
     }
     String env = blankToNull(QueryLimits.text("env", body.env()));
+    access.checkRule(id);
+    access.checkNew(body.app());
     AlertRuleService.RuleView copy = rules.cloneRule(id, body.app(), env, principal().userId());
     record(AuditEvent.RULE_CREATED, request, copy, Map.of("cloned_from", id.toString()));
     return Envelope.of(AlertRuleDtos.Rule.of(copy));
@@ -291,6 +311,7 @@ public class AlertRulesController {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The rule is missing")
           .detail("rule", "required");
     }
+    checkTarget(rule);
     RulePreviewService.Preview p = previews.preview(rule, d);
     return Envelope.of(
         new AlertRuleDtos.Preview(
@@ -343,6 +364,7 @@ public class AlertRulesController {
     if (body.keys() != null) {
       QueryLimits.array("keys", body.keys(), QueryLimits.MAX_ARRAY_VALUES);
     }
+    access.checkApp(body.app());
     String env = blankToNull(QueryLimits.text("env", body.env()));
     if (env == null) {
       env = apps.app(body.app()).map(AppDirectory.AppInfo::env).orElse(null);
@@ -388,6 +410,33 @@ public class AlertRulesController {
         AuditResult.success(),
         null,
         after);
+  }
+
+  /**
+   * The application of a rule body (ADR-0010 C-276): a {@code listed} user creates and changes
+   * rules of the applications it sees only (404 otherwise) and no server rule (403). A body whose
+   * target is not parsable is left to the rule parser (400).
+   */
+  private void checkTarget(JsonNode rule) {
+    if (access.seesAll()) {
+      return;
+    }
+    JsonNode target = rule.get("target");
+    if (target == null || !target.isObject()) {
+      return;
+    }
+    JsonNode type = target.get("type");
+    JsonNode app = target.get("app_id");
+    if (type != null && type.isString() && "server".equals(type.asString())) {
+      access.checkNew(null);
+      return;
+    }
+    if (app != null && app.isIntegralNumber()) {
+      access.checkNew(app.intValue());
+    } else {
+      // No application: a server rule or a body the parser refuses; never let it through.
+      access.checkNew(null);
+    }
   }
 
   private static void checkBody(JsonNode body, HttpServletRequest request) {

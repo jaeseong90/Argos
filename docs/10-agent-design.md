@@ -579,6 +579,8 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 
 `argos-metrics` 스레드, 5초 격자. 각 메트릭은 `MetricRegistry`에 (이름, 라벨, 종류 gauge/counter, 단위)로 등록되고 11 문서 `MetricBatch`로 전송. 인스턴스당 시리즈 상한 500(`metrics.max-series`) 초과는 드롭 + `argos_agent_metric_series_dropped_total`.
 
+counter `delta`(C-15, 13 §4.6): 직전 샘플 대비 증가분, 값이 줄면(리셋) 현재값. 첫 샘플(만료 뒤 돌아온 시리즈 포함)은 카운터의 기원에 따라 다르다(ADR-0010 C-277 (2)). JVM·에이전트 카운터(GC 횟수·시간, 클래스 언로드, `jdbc_pool_wait_*`, `argos_agent_*_total`)는 프로세스와 함께 0에서 시작하므로 첫 delta = 값. JVM보다 먼저 세기 시작한 **기준점 카운터**(`system_network_receive_bytes_total`·`system_network_transmit_bytes_total`(`/proc/net/dev`, 인터페이스가 올라온 뒤 = 보통 호스트 부팅 이후), `container_cpu_throttled_seconds_total`(cgroup 생성 이후))는 첫 샘플이 기준점만 잡고 delta 0, 다음부터 같은 규칙. 목록은 `MetricRegistry` 클래스 주석과 `MetricNamesSnapshotTest`가 고정한다. 서버·저장 형식은 그대로다.
+
 | 그룹 | 메트릭(OpenMetrics) | 소스 |
 |---|---|---|
 | JVM 메모리 | `jvm_memory_used_bytes{area="heap|nonheap"}`, `jvm_memory_max_bytes{area}`, `jvm_memory_pool_used_bytes{pool}`, `jvm_memory_pool_max_bytes{pool}`, `jvm_buffer_memory_used_bytes{buffer="direct|mapped"}` | `MemoryMXBean`, `MemoryPoolMXBean`, `BufferPoolMXBean` |

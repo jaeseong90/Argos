@@ -60,7 +60,11 @@ public class TracesController {
               + " h (then 24 h when nothing is there), else the last 24 h. At most 500"
               + " transactions (meta.truncated). meta.retention_exceeded is true when the searched"
               + " range starts before the raw retention (argos.retention.xlog). 404 not_found"
-              + " (trace_id/not_in_window) when the range holds none.")
+              + " (trace_id/not_in_window) when the range holds none. A user who sees only some"
+              + " applications gets the transactions of the others as restricted nodes (timing"
+              + " only, restricted: true; their outgoing calls without host and path) and 404"
+              + " not_found when the root transaction's application is one of them (ADR-0010"
+              + " C-276).")
   @ArgosLimits(rangeMax = "30d", rowsMax = TraceService.MAX_NODES, timeoutS = 10)
   @ArgosSource({"xlog", "profile_step", "postgres:dictionary", "postgres:apps"})
   public ResponseEnvelope<TraceView> trace(
@@ -88,11 +92,11 @@ public class TracesController {
       }
     }
     TraceService.Result result = traces.trace(trace, hint, window);
-    for (TraceView.Node n : result.view().nodes()) {
-      access.check(principal, n.appId());
-    }
-    return ResponseEnvelope.builder(result.view())
-        .range(result.view().window().from(), result.view().window().to())
+    // Hidden applications' transactions stay for the timing, redacted; a hidden root is 404
+    // (ADR-0010 C-276).
+    TraceView view = TraceRedaction.redact(result.view(), a -> access.canSee(principal, a));
+    return ResponseEnvelope.builder(view)
+        .range(view.window().from(), view.window().to())
         .source(Source.RAW)
         .truncated(result.truncated())
         .retentionExceeded(result.retentionExceeded())

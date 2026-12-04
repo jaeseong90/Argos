@@ -27,12 +27,36 @@ export function WidgetError({
   readonly error: unknown;
   readonly onRetry: () => void;
 }) {
+  if (isNoAccess(error)) {
+    return <WidgetNoAccess />;
+  }
   return (
     <ErrorState
       compact
       error={errorInfo(error)}
       onRetry={onRetry}
       data-testid="cdash-widget-error"
+    />
+  );
+}
+
+/**
+ * Whether a widget's data answered 404: an application the viewer may not see (ADR-0010 C-276;
+ * the server does not tell it from one that does not exist, and a dashboard is shared as it is).
+ */
+export function isNoAccess(error: unknown): boolean {
+  return error !== null && error !== undefined && errorInfo(error).status === 404;
+}
+
+/** The widget of an application the viewer may not see: "No access", no retry. */
+export function WidgetNoAccess() {
+  const { t } = useTranslation(['common', 'dashboards']);
+  return (
+    <EmptyState
+      compact
+      title={t('dashboards:widget.noAccess.title')}
+      description={t('dashboards:widget.noAccess.description')}
+      data-testid="cdash-widget-no-access"
     />
   );
 }

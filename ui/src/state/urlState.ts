@@ -1048,6 +1048,19 @@ export const AdminUsersQ = {
   q: textField('q'),
 } as const satisfies UrlSchema;
 
+/**
+ * Reports `/reports` (docs/15 §9.17, ADR-0010 C-275): the tab (reports or schedules) and the list
+ * filters (one application, or only reports of all applications; the report kind as `rkind`, since
+ * `kind` is the transaction kind of every screen).
+ */
+export const ReportsQ = {
+  ...CommonQ,
+  tab: enumField('tab', ['reports', 'schedules'], 'reports'),
+  app: intField('app'),
+  allApps: flagField('allApps'),
+  rkind: enumField('rkind', ['all', 'daily', 'weekly'], 'all'),
+} as const satisfies UrlSchema;
+
 export type CommonState = UrlStateOf<typeof CommonQ>;
 export type StatsListState = UrlStateOf<typeof StatsListQ>;
 export type ErrorsState = UrlStateOf<typeof ErrorsQ>;

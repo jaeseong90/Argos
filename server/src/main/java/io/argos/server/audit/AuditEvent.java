@@ -80,6 +80,11 @@ public enum AuditEvent {
   /** A user's role changed; before and after are recorded. */
   ROLE_CHANGED,
   /**
+   * A user's application scope or its application and group grants changed (ADR-0010 C-276); before
+   * and after are recorded ({@code app_scope}, {@code app_ids}, {@code app_groups}).
+   */
+  APP_ACCESS_CHANGED,
+  /**
    * A user was deleted (WO-26, ADR-0010 C-136 (3)): the row is anonymised and disabled, its
    * sessions revoked; the target name is the name it had.
    */

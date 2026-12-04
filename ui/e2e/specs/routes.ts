@@ -27,6 +27,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/alerts/rules', kind: 'screen', role: 'operator' },
   { pattern: '/alerts/rules/new', kind: 'screen', role: 'operator' },
   { pattern: '/alerts/rules/:ruleId', kind: 'screen', role: 'operator' },
+  // Notification routing (ADR-0010 C-274): viewers read it.
+  { pattern: '/alerts/routing', kind: 'screen', role: 'viewer' },
   { pattern: '/alerts/channels', kind: 'screen', role: 'operator' },
   { pattern: '/admin/apps', kind: 'screen', role: 'operator' },
   { pattern: '/admin/pending', kind: 'screen', role: 'admin' },
@@ -63,6 +65,9 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // The application map (C-266, F-U11): one application's map and the map of an environment.
   { pattern: '/apps/:appId/map', kind: 'screen', role: 'viewer' },
   { pattern: '/map', kind: 'screen', role: 'viewer' },
+  // Reports (C-275, F-S12): the list with its schedules tab, and one report.
+  { pattern: '/reports', kind: 'screen', role: 'viewer' },
+  { pattern: '/reports/:reportId', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -81,6 +86,8 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     groupId: '1',
     // The alert rule editor (WO-38) loads its rule: the seed rule (e2e/stack/seed/alerts.ts).
     ruleId: seed.alert?.rule_id ?? '1',
+    // A well-formed report id that does not exist: the report page's not-found state.
+    reportId: '5b0a0000-0000-4000-8000-000000000000',
   };
   return pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => values[name] ?? '1');
 }

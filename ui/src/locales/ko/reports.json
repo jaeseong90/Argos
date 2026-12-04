@@ -1,0 +1,249 @@
+{
+  "list": {
+    "title": "리포트",
+    "subtitle": "애플리케이션 하나 또는 모든 애플리케이션의 일간·주간 요약. 365일 보관합니다.",
+    "tabs": "리포트와 예약",
+    "tabReports": "리포트",
+    "tabSchedules": "예약",
+    "reports": "리포트",
+    "everyReport": "모든 리포트",
+    "filterScope": "볼 리포트",
+    "filterKind": "리포트 종류",
+    "allKinds": "전체",
+    "scheduled": "예약",
+    "onDemand": "즉시 생성",
+    "more": "더 보기",
+    "moreFailed": "리포트를 더 불러오지 못했습니다. 다시 시도하세요.",
+    "columns": {
+      "period": "기간",
+      "kind": "종류",
+      "scope": "대상",
+      "source": "생성",
+      "created": "생성 시각"
+    },
+    "empty": {
+      "title": "리포트가 아직 없습니다",
+      "description": "위에서 리포트를 만들거나, 매일·매주 보내는 예약을 추가하세요."
+    }
+  },
+  "kind": {
+    "daily": "일간",
+    "weekly": "주간"
+  },
+  "scope": {
+    "all": "모든 애플리케이션",
+    "everyEnv": "모든 환경"
+  },
+  "create": {
+    "title": "리포트 만들기",
+    "hint": "저장된 통계로 지금 만들어 보관하므로 나중에 열어도 같은 내용입니다.",
+    "scope": "애플리케이션",
+    "env": "환경",
+    "kind": "종류",
+    "day": "날짜(선택)",
+    "dayWeekly": "그 주의 하루(선택)",
+    "lastComplete": "날짜를 고르지 않으면 어제, 또는 지난주 월요일부터 일요일까지입니다.",
+    "chosenDay": "고른 날짜, 또는 그 날짜가 있는 주의 월요일부터 일요일까지입니다.",
+    "submit": "리포트 만들기",
+    "busy": "만드는 중…",
+    "errors": {
+      "notComplete": "그 기간이 아직 끝나지 않았습니다. 더 이전 날짜를 고르세요.",
+      "tooOld": "너무 오래된 기간입니다. 리포트는 최근 62일까지 만들 수 있습니다.",
+      "rateLimited": "1분에 만든 리포트가 너무 많습니다. 잠시 뒤 다시 시도하세요.",
+      "failed": "리포트를 만들지 못했습니다. 다시 시도하세요."
+    }
+  },
+  "view": {
+    "loading": "리포트를 불러오는 중",
+    "title": "{{kind}} 리포트",
+    "comparedDay": "전날과 비교",
+    "comparedWeek": "전주와 비교",
+    "transactions": "{{kind}} 트랜잭션",
+    "back": "리포트 목록",
+    "print": "PDF로 저장",
+    "kpis": "핵심 지표",
+    "trend": "추이",
+    "trendHourly": "리포트 시간대 기준 시간별.",
+    "trendDaily": "리포트 시간대 기준 요일별.",
+    "made": "{{at}}에 만듦.",
+    "madeBy": "만든 사람",
+    "schedule": "예약",
+    "notFound": {
+      "title": "리포트를 찾을 수 없습니다",
+      "description": "리포트 보관 기간(365일)보다 오래되었을 수 있습니다. 목록에서 보관 중인 리포트를 확인하세요."
+    }
+  },
+  "kpi": {
+    "requests": "요청 수",
+    "error_rate": "에러율",
+    "p95_ms": "응답 시간 p95",
+    "apdex": "Apdex",
+    "outage_minutes": "수집 중단",
+    "previous": "이전"
+  },
+  "points": "{{value}}%p",
+  "trend": {
+    "requests": "요청 수",
+    "error_rate": "에러율",
+    "avg_ms": "평균 응답 시간"
+  },
+  "notes": {
+    "retention": "기간 일부가 데이터 보존 기간보다 오래되어 일부 수치가 불완전할 수 있습니다.",
+    "apps": "애플리케이션이 너무 많아 요청이 많은 순으로 일부만 표시합니다.",
+    "services": "서비스가 500개를 넘어 Apdex는 시간이 가장 많은 500개 기준입니다.",
+    "trend": "이 리포트에는 추이가 없습니다."
+  },
+  "top": {
+    "services": "시간을 가장 많이 쓴 서비스",
+    "servicesHint": "응답 시간 합계. 요청 30건 이상인 서비스만.",
+    "sql": "시간을 가장 많이 쓴 SQL",
+    "sqlHint": "정규화된 SQL의 실행 시간 합계.",
+    "errors": "가장 많은 에러",
+    "errorsHint": "신규: 이 기간에 처음 발생. 회귀: 해결된 뒤 다시 발생.",
+    "hosts": "외부 호출",
+    "hostsHint": "에러가 있는 호스트 먼저, 그다음 시간이 많은 순.",
+    "none": "이 기간에 기록이 없습니다.",
+    "noErrors": "이 기간에 에러가 없습니다."
+  },
+  "col": {
+    "service": "서비스",
+    "sql": "SQL",
+    "error": "에러",
+    "host": "호스트",
+    "app": "애플리케이션",
+    "total": "시간 합계",
+    "requests": "요청 수",
+    "executions": "실행 수",
+    "calls": "호출 수",
+    "count": "건수",
+    "errors": "에러",
+    "errorRate": "에러율",
+    "p95": "p95",
+    "avg": "평균",
+    "change": "변화",
+    "outages": "중단",
+    "alerts": "알림",
+    "time": "시각",
+    "version": "버전"
+  },
+  "flag": {
+    "new": "신규",
+    "regressed": "회귀"
+  },
+  "apps": {
+    "title": "애플리케이션",
+    "hint": "요청이 많은 순. 요청 수는 이전 기간과 비교합니다.",
+    "none": "애플리케이션이 없습니다."
+  },
+  "alerts": {
+    "title": "알림",
+    "critical": "심각",
+    "warn": "경고",
+    "ack": "평균 확인 시간",
+    "resolve": "평균 복구 시간",
+    "summary": "이전 기간 알림 {{previous, number}}건. 기간 끝에 아직 열린 알림 {{open, number}}건.",
+    "rule": "가장 많이 발생한 규칙",
+    "firings": "횟수"
+  },
+  "deploys": {
+    "title": "배포",
+    "count_other": "이 기간 배포 {{count, number}}건.",
+    "none": "이 기간에 배포가 없습니다."
+  },
+  "deliveries": {
+    "title": "발송",
+    "titleOf": "발송 기록:",
+    "channel": "채널",
+    "status": "상태",
+    "attempts": "시도",
+    "close": "닫기",
+    "none": "아직 보낸 것이 없습니다.",
+    "state": {
+      "pending": "보내는 중",
+      "sent": "보냄",
+      "failed": "실패",
+      "dropped": "보내지 않음"
+    }
+  },
+  "schedules": {
+    "title": "예약",
+    "hint": "예약마다 기간당 리포트 하나를 알림 채널(이메일·Slack·웹훅)로 보냅니다.",
+    "count_other": "{{max, number}}개 중 {{count, number}}개",
+    "new": "새 예약",
+    "readOnly": "예약은 운영자와 관리자가 만들고 고칩니다.",
+    "timingDaily": "매일 {{time}}",
+    "timingWeekly": "{{day}} {{time}}",
+    "off": "꺼짐",
+    "appDeleted": "애플리케이션이 삭제되어 보내지 않습니다.",
+    "channelDeleted": "삭제된 채널",
+    "rowActions": "예약 작업",
+    "deliveries": "발송 기록",
+    "edit": "편집",
+    "delete": "삭제",
+    "columns": {
+      "name": "이름",
+      "scope": "대상",
+      "timing": "발송",
+      "channels": "채널",
+      "next": "다음 발송",
+      "last": "마지막 발송",
+      "enabled": "사용",
+      "actions": "작업"
+    },
+    "state": {
+      "none": "아직 보내지 않음",
+      "pending": "보내는 중",
+      "sent": "보냄",
+      "partial": "일부 보냄",
+      "failed": "실패"
+    },
+    "empty": {
+      "title": "예약이 없습니다",
+      "description": "예약은 일간·주간 리포트를 고른 알림 채널로 보냅니다."
+    },
+    "errors": {
+      "limit": "예약이 이미 {{max, number}}개입니다. 먼저 하나를 지우세요.",
+      "saveFailed": "예약을 저장하지 못했습니다. 입력을 확인하고 다시 시도하세요.",
+      "actionFailed": "처리하지 못했습니다. 다시 시도하세요."
+    }
+  },
+  "editor": {
+    "newTitle": "새 예약",
+    "editTitle": "예약 편집",
+    "hint": "첫 리포트는 다음 발송 시각에 나갑니다. 시각은 서버 표시 시간대 기준입니다.",
+    "name": "이름",
+    "scope": "애플리케이션",
+    "env": "환경",
+    "kind": "종류",
+    "sendTime": "발송 시각",
+    "weekday": "요일",
+    "enabled": "발송",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "channels": "받을 곳",
+    "noChannels": "알림 채널이 아직 없습니다. 알림 › 채널에서 추가하세요.",
+    "cancel": "취소",
+    "save": "예약 저장",
+    "problem": {
+      "nameRequired": "이름을 입력하세요.",
+      "nameTooLong": "이름이 120자를 넘습니다.",
+      "sendTime": "발송 시각을 HH:mm으로 입력하세요.",
+      "channels": "채널을 하나 이상 고르세요.",
+      "tooManyChannels": "채널은 10개까지 고를 수 있습니다."
+    }
+  },
+  "channelType": {
+    "email": "이메일",
+    "slack": "Slack",
+    "webhook": "웹훅"
+  },
+  "weekday": {
+    "1": "월요일",
+    "2": "화요일",
+    "3": "수요일",
+    "4": "목요일",
+    "5": "금요일",
+    "6": "토요일",
+    "7": "일요일"
+  }
+}

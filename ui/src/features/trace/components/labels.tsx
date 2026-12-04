@@ -25,6 +25,19 @@ export function useProfileText(): (state: NodeProfileState) => string {
   };
 }
 
+/**
+ * The label of an application the user may not see (ADR-0010 C-276): the server sends no name
+ * (app_id 0, restricted), the rows and legends say "Restricted application" instead.
+ */
+export function RestrictedAppLabel() {
+  const { t } = useTranslation(['common', 'trace']);
+  return (
+    <span className="trace-restricted" data-testid="trace-restricted">
+      {t('trace:restricted.label')}
+    </span>
+  );
+}
+
 /** The text of a missing-node placeholder (05 §2.8-3) by its role and the server's reason. */
 export function MissingLabel({ row }: { readonly row: MissingRow }) {
   const { t } = useTranslation(['common', 'trace']);

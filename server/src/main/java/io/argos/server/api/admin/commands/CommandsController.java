@@ -3,6 +3,7 @@ package io.argos.server.api.admin.commands;
 
 import io.argos.server.admin.command.CommandRouter;
 import io.argos.server.api.Envelope;
+import io.argos.server.api.apps.AppScope;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
@@ -18,6 +19,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,9 +44,11 @@ public class CommandsController {
   static final int DEFAULT_LIST = 50;
 
   private final CommandRouter commands;
+  private final AppScope scope;
 
-  public CommandsController(CommandRouter commands) {
+  public CommandsController(CommandRouter commands, AppScope scope) {
     this.commands = commands;
+    this.scope = scope;
   }
 
   /** Requests a command. */
@@ -75,6 +79,7 @@ public class CommandsController {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "required");
     }
     ArgosPrincipal principal = principal();
+    scope.checkInstance(instanceId);
     return Envelope.of(
         CommandDtos.CommandQueued.of(
             commands.issue(
@@ -94,9 +99,9 @@ public class CommandsController {
   @ArgosLimits(timeoutS = 10)
   @ArgosSource({"postgres:commands", "postgres:command_results"})
   public Envelope<CommandDtos.CommandView> get(@PathVariable("commandId") String commandId) {
-    return Envelope.of(
-        CommandDtos.CommandView.of(
-            commands.find(principal(), ObjectAccessPolicy.requireUuidV4(commandId, "commandId"))));
+    var row = commands.find(principal(), ObjectAccessPolicy.requireUuidV4(commandId, "commandId"));
+    scope.checkInstance(row.instanceId());
+    return Envelope.of(CommandDtos.CommandView.of(row));
   }
 
   /** A command's decrypted result. */
@@ -122,13 +127,12 @@ public class CommandsController {
           String format,
       HttpServletRequest request) {
     ArgosPrincipal principal = principal();
+    UUID id = ObjectAccessPolicy.requireUuidV4(commandId, "commandId");
+    // The application of the command's instance before anything is decrypted or audited.
+    scope.checkInstance(commands.find(principal, id).instanceId());
     return Envelope.of(
         CommandDtos.CommandResultView.of(
-            commands.result(
-                principal,
-                Actor.user(principal, request),
-                ObjectAccessPolicy.requireUuidV4(commandId, "commandId"),
-                format)));
+            commands.result(principal, Actor.user(principal, request), id, format)));
   }
 
   /** The commands of an instance. */
@@ -151,6 +155,7 @@ public class CommandsController {
     if (n < 1 || n > CommandRouter.MAX_LIST) {
       throw new ApiException(ErrorCode.LIMIT_EXCEEDED).detail("limit", "out_of_range");
     }
+    scope.checkInstance(instanceId);
     return Envelope.of(
         commands.list(instanceId, n).stream().map(CommandDtos.CommandView::of).toList());
   }

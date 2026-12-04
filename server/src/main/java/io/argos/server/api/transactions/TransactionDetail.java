@@ -101,6 +101,60 @@ public record TransactionDetail(
         List<Duplicate> duplicates) {
 
   /**
+   * The detail as a user of the {@code listed} application scope may see it (ADR-0010 C-276): the
+   * caller of an application it does not see is dropped (its application, service and transaction
+   * are not disclosed), and so are the duplicates of such applications.
+   *
+   * @param visible whether the user sees an application
+   */
+  public TransactionDetail restrictedTo(java.util.function.IntPredicate visible) {
+    boolean callerHidden = caller != null && !visible.test(caller.appId());
+    List<Duplicate> d = duplicates.stream().filter(x -> visible.test(x.appId())).toList();
+    if (!callerHidden && d.size() == duplicates.size()) {
+      return this;
+    }
+    Caller c = callerHidden ? null : caller;
+    return new TransactionDetail(
+        txId,
+        traceId,
+        spanId,
+        parentSpanId,
+        app,
+        instance,
+        kind,
+        service,
+        serviceId,
+        url,
+        httpMethod,
+        httpStatus,
+        ts,
+        elapsedMs,
+        error,
+        errorClass,
+        errorClassId,
+        errorGroupId,
+        version,
+        thread,
+        cpuTimeMs,
+        allocBytes,
+        measured,
+        sql,
+        ext,
+        remoteIp,
+        ipMode,
+        userId,
+        userIdMode,
+        requestId,
+        headers,
+        c,
+        profile,
+        flags,
+        links,
+        lookup,
+        d);
+  }
+
+  /**
    * An application.
    *
    * @param appId id

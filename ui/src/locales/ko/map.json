@@ -26,7 +26,8 @@
   "type": {
     "app": "애플리케이션",
     "db": "데이터베이스",
-    "external": "외부 호스트"
+    "external": "외부 호스트",
+    "restricted": "제한된 애플리케이션"
   },
   "metric": {
     "tps": "TPS",
@@ -48,8 +49,10 @@
     "aria": {
       "app": "애플리케이션, {{status}}",
       "db": "데이터베이스",
-      "external": "외부 호스트, 미계측"
-    }
+      "external": "외부 호스트, 미계측",
+      "restricted": "볼 수 없는 애플리케이션"
+    },
+    "restricted": "제한됨"
   },
   "edge": {
     "aria": "호출 {{rate}}, 에러율 {{errors}}. Enter로 상세를 엽니다."

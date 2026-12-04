@@ -155,7 +155,17 @@
     "message_template": {
       "type": ["string", "null"],
       "maxLength": 2048,
-      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule."
+      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule, and labels.<key> for a label of the notification (ADR-0010 C-274)."
+    },
+    "labels": {
+      "type": "object",
+      "maxProperties": 10,
+      "propertyNames": {
+        "pattern": "^[a-z_][a-z0-9_]{0,31}$",
+        "not": { "enum": ["app", "env", "app_group", "severity", "rule", "metric", "target_type", "instance", "service", "host"] }
+      },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "description": "The rule's own labels for notification policies and inhibition rules (ADR-0010 C-274); built-in label names are reserved."
     }
   },
   "$defs": {

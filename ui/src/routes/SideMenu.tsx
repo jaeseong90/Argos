@@ -72,10 +72,11 @@ export function SideMenu() {
   const appId = useAppId();
   const role = useAuthStore((s) => s.role);
   const granted = useAuthStore((s) => s.permissions);
+  const appAccess = useAuthStore((s) => s.appAccess);
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const setCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const { hrefFor } = useCarriedNavigation();
-  const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted);
+  const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted, appAccess);
   const current = useCurrentScreen();
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);

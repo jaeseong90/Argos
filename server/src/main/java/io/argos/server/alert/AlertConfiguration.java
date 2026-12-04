@@ -4,11 +4,13 @@ package io.argos.server.alert;
 import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.metric.AlertSampleIntake;
+import io.argos.server.alert.routing.RoutingService;
 import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
+import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
@@ -68,7 +70,8 @@ public class AlertConfiguration {
       AlertSampleIntake intake,
       TemplateService templates,
       ObjectProvider<NotificationSink> sinks,
-      ObjectProvider<RealtimeBus> bus) {
+      ObjectProvider<RealtimeBus> bus,
+      ObjectProvider<RoutingRepository> routing) {
     return new AlertEngine(
         properties,
         clock,
@@ -84,7 +87,15 @@ public class AlertConfiguration {
         intake,
         templates,
         sinks.orderedStream().toList(),
-        bus);
+        bus,
+        routing.getIfAvailable());
+  }
+
+  /** Notification policies, inhibition rules and the routing preview (ADR-0010 C-274, REST). */
+  @Bean
+  public RoutingService alertRoutingService(
+      RoutingRepository routing, AppDirectory apps, AlertEngine engine) {
+    return new RoutingService(routing, apps, engine);
   }
 
   /** Rule management (REST, step A2). */

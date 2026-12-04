@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.realtime;
 
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -80,7 +82,13 @@ final class WsConnection {
   record CloseRequest(int code, String reason, boolean reauth) {}
 
   /** One subscription of this connection. */
-  record Subscription(String id, Topic topic, RealtimeBus.BusSubscription handle) {}
+  record Subscription(String id, Topic topic, RealtimeBus.BusSubscription handle, int appId) {
+
+    /** A subscription of no single application. */
+    Subscription(String id, Topic topic, RealtimeBus.BusSubscription handle) {
+      this(id, topic, handle, 0);
+    }
+  }
 
   private final String id;
   private final UUID userId;
@@ -94,6 +102,8 @@ final class WsConnection {
   private final AtomicReference<CloseRequest> closeRequest = new AtomicReference<>();
   private final AtomicBoolean closed = new AtomicBoolean();
   private volatile Role role;
+  private volatile AppAccess appAccess = AppAccess.ALL;
+  private volatile VisibleApps visible = VisibleApps.ALL;
   private volatile long lastClientMs;
   private final StringBuilder partial = new StringBuilder();
   private long partialBytes;
@@ -143,6 +153,28 @@ final class WsConnection {
 
   void role(Role newRole) {
     this.role = Objects.requireNonNull(newRole, "role");
+  }
+
+  /** The application scope of the session (ADR-0010 C-276). */
+  AppAccess appAccess() {
+    return appAccess;
+  }
+
+  void appAccess(AppAccess access) {
+    this.appAccess = Objects.requireNonNull(access, "appAccess");
+  }
+
+  /**
+   * The applications the session sees now: checked at {@code subscribe}, filters the {@code
+   * overview} and {@code alert} pushes, refreshed by the session sweep (an application that left a
+   * granted group ends its subscriptions).
+   */
+  VisibleApps visible() {
+    return visible;
+  }
+
+  void visible(VisibleApps apps) {
+    this.visible = Objects.requireNonNull(apps, "visible");
   }
 
   SubscriberOutbox outbox() {

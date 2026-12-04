@@ -25,6 +25,7 @@ import {
   ErrorsQ,
   InstanceQ,
   OverviewQ,
+  ReportsQ,
   SearchQ,
   ServiceDetailQ,
   StatsListQ,
@@ -57,6 +58,7 @@ export type ScreenLabel =
   | 'alertRules'
   | 'alertRule'
   | 'alertChannels'
+  | 'alertRouting'
   | 'adminApps'
   | 'adminPending'
   | 'adminInstances'
@@ -73,7 +75,9 @@ export type ScreenLabel =
   | 'customDashboard'
   | 'globalMap'
   | 'explore'
-  | 'compare';
+  | 'compare'
+  | 'reports'
+  | 'report';
 
 /**
  * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
@@ -228,6 +232,19 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'WO-38',
     unusedControls: NO_SCOPE,
     load: () => import('../features/alerts/rules').then((m) => m.AlertRuleEditorPage),
+  },
+  // Notification policies and inhibition rules (ADR-0010 C-274): viewers read, operators edit.
+  {
+    id: 'alert-routing',
+    path: 'alerts/routing',
+    scope: 'global',
+    label: 'alertRouting',
+    schema: CommonQ,
+    menu: 'alerts',
+    permission: 'alerts.routing.view',
+    owner: 'C-274',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/alerts/routing').then((m) => m.AlertRoutingPage),
   },
   {
     id: 'alert-channels',
@@ -548,6 +565,32 @@ export const SCREENS: readonly ScreenDef[] = [
     permission: 'view',
     owner: 'C-266 (F-U12)',
     load: () => import('../features/compare').then((m) => m.ComparePage),
+  },
+  // Reports (C-275, F-S12): a global screen (one application or all of them) listed last in the
+  // analysis group, so it sits here among the application screens.
+  {
+    id: 'reports',
+    path: 'reports',
+    scope: 'global',
+    label: 'reports',
+    schema: ReportsQ,
+    menu: 'analysis',
+    permission: 'view',
+    owner: 'C-275 (F-S12)',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/reports').then((m) => m.ReportsPage),
+  },
+  {
+    id: 'report',
+    path: 'reports/:reportId',
+    scope: 'global',
+    label: 'report',
+    schema: CommonQ,
+    menu: null,
+    permission: 'view',
+    owner: 'C-275 (F-S12)',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/reports').then((m) => m.ReportPage),
   },
   {
     id: 'error-detail',

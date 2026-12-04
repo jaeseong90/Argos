@@ -376,6 +376,7 @@ function AccountMenu() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const role = useAuthStore((s) => s.role);
+  const appAccess = useAuthStore((s) => s.appAccess);
   const { language, setLanguage } = useLanguage();
   const logout = useLogout();
   const { hrefFor } = useCarriedNavigation();
@@ -414,6 +415,13 @@ function AccountMenu() {
       >
         <p className="account-menu__role" data-testid="account-menu-role">
           {t('shell:topbar.account.role', { role: roleText })}
+        </p>
+        <p className="account-menu__role" data-testid="account-menu-app-access">
+          {appAccess.scope === 'all'
+            ? t('shell:topbar.account.appsAll')
+            : t('shell:topbar.account.appsListed', {
+                count: appAccess.apps.length + appAccess.groups.length,
+              })}
         </p>
         <button
           type="button"

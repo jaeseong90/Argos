@@ -146,6 +146,12 @@ export function MessageTemplateField({
           </button>
         ))}
       </div>
+      <p className="alert-rule-field__hint" data-testid="alert-rule-template-labels-hint">
+        {t('alerts:rules.template.labelsHint', {
+          reference: '{{labels.<key>}}',
+          example: '{{labels.team}}',
+        })}
+      </p>
       {error !== null ? (
         <p
           id={errorId}

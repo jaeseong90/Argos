@@ -676,3 +676,45 @@ describe('T-UI-005 collected strings of the trace render as text (SEC-60)', () =
     },
   );
 });
+
+describe('T-UI-086 restricted transactions of applications the user may not see (ADR-0010 C-276)', () => {
+  function restrictedTrace(): Trace {
+    return traceFixture({
+      nodes: [
+        traceNodeFixture({ tx_id: ROOT_TX_ID }),
+        traceNodeFixture({
+          tx_id: CALLEE_TX_ID,
+          app: null,
+          app_id: 0,
+          env: null,
+          service: null,
+          service_id: null,
+          instance: null,
+          instance_id: 0,
+          version: null,
+          ts: '2026-11-14T00:00:01.020Z',
+          elapsed_ms: 45,
+          parent_tx_id: ROOT_TX_ID,
+          caller_step: { elapsed_ms: 60, network_wait_ms: 15 },
+          restricted: true,
+        }),
+      ],
+    });
+  }
+
+  it('T-UI-086 draws the span with its timing as "Restricted application", without name or links', async () => {
+    const app = await openTrace(restrictedTrace());
+    const restricted = nodeOf(CALLEE_TX_ID);
+    expect(within(restricted).getByTestId('trace-restricted')).toHaveTextContent(
+      enTrace.restricted.label,
+    );
+    expect(within(restricted).queryByTestId('trace-node-app')).toBeNull();
+    expect(within(restricted).queryByTestId('trace-node-service')).toBeNull();
+    // The visible root keeps its name and dashboard link.
+    expect(within(nodeOf(ROOT_TX_ID)).getByTestId('trace-node-app')).toHaveTextContent('order-api');
+    // Opening the restricted row goes nowhere (no detail the user may open).
+    fireEvent.keyDown(rowOf(restricted), { key: 'Enter' });
+    expect(app.url()).not.toContain('/transactions/');
+    expect(app.url()).not.toContain('/apps/0/');
+  });
+});

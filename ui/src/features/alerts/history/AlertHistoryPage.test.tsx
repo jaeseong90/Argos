@@ -62,7 +62,16 @@ function event(id: string, overrides: Partial<AlertEvent> = {}): AlertEvent {
     value: 0.25,
     threshold: 0.05,
     duration_s: 120,
-    deliveries: [{ channel_id: 'c-1', status: 'failed', attempts: 3, last_error_code: 'timeout' }],
+    deliveries: [
+      {
+        channel_id: 'c-1',
+        status: 'failed',
+        attempts: 3,
+        last_error_code: 'timeout',
+        policy_id: null,
+      },
+    ],
+    inhibited_by: null,
     acked_by: null,
     acked_at: null,
     note: null,

@@ -5,6 +5,8 @@
 -- application unless app is given (app = 0), optionally one environment (env = ''). user_id matches
 -- plain-mode rows by uid and, for one application, hashed-mode rows by uid_hash (its salted HMAC, 16
 -- section 6.3; '' for all applications or none in hashed mode). Newest first, LIMIT is the API cap.
+-- all_apps = 0 limits the rows to the applications of apps (the user's visible ones, ADR-0010
+-- C-276; never empty then: the server answers without a query when the user sees none).
 -- @tables xlog
 SELECT app_id,
        tx_id,
@@ -14,6 +16,7 @@ SELECT app_id,
        error
 FROM {db}.{p}xlog
 WHERE ({app:UInt32} = 0 OR app_id = {app:UInt32})
+  AND ({all_apps:UInt32} = 1 OR app_id IN {apps:Array(UInt32)})
   AND ts >= {from:DateTime64(3, 'UTC')} AND ts < {to:DateTime64(3, 'UTC')}
   AND ({env:String} = '' OR env = {env:String})
   AND ({uid:String} = ''

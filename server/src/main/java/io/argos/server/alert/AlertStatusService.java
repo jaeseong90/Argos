@@ -152,8 +152,13 @@ public class AlertStatusService {
 
   /** The statistics per rule of the last {@code days} days. */
   public List<RuleStatsRow> stats(int days, Integer appId) {
+    return stats(days, appId, null);
+  }
+
+  /** The statistics over the events of {@code onlyApps} (ADR-0010 C-276; null: every event). */
+  public List<RuleStatsRow> stats(int days, Integer appId, java.util.Collection<Integer> onlyApps) {
     Instant to = clock.instant();
-    return queries.stats(to.minus(Duration.ofDays(days)), to, appId);
+    return queries.stats(to.minus(Duration.ofDays(days)), to, appId, onlyApps);
   }
 
   /** The 14 §6 deep link of a stored event (its time as the firing time). */

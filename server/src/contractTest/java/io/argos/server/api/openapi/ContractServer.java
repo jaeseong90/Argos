@@ -257,6 +257,14 @@ public final class ContractServer implements AutoCloseable {
       return Set.copyOf(STUBS.keySet());
     }
 
+    /**
+     * The stub of {@code type} that the servers of this JVM were given, or null when no bean needed
+     * one. A test that stubs answers on it resets them afterwards (the stubs are shared).
+     */
+    public static <T> T stub(Class<T> type) {
+      return type.cast(STUBS.get(type));
+    }
+
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory)
         throws BeansException {

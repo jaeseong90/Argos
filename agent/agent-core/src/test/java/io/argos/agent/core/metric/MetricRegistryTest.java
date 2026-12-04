@@ -48,6 +48,93 @@ class MetricRegistryTest {
   }
 
   @Test
+  @DisplayName(
+      "C-277 (2) baseline counter (host-origin, e.g. /proc/net/dev): the first sample sets the"
+          + " baseline with delta 0, then the increase, and after a reset the new value itself")
+  void baselineCounterDelta() {
+    MetricRegistry r = new MetricRegistry(500);
+    String name = "system_network_receive_bytes_total{iface=\"eth0\"}";
+    // About 50 GiB since host boot at the first sample: history, not an increase of this bucket.
+    double boot = 50.0 * 1024 * 1024 * 1024;
+    double[] values = {boot, boot + 100, boot + 100, boot + 350, 30, 45};
+    double[] expected = {0, 100, 0, 250, 30, 15};
+    for (int i = 0; i < values.length; i++) {
+      r.baselineCounter(name, values[i]);
+      MetricSample s = byName(r.drain(5_000L * (i + 1))).get(name);
+      assertThat(s.getValue()).isEqualTo(values[i]);
+      assertThat(s.getDelta()).as("delta of sample %d", i).isEqualTo(expected[i]);
+    }
+    assertThat(r.isBaseline(name)).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "C-277 (2) both kinds side by side: a process counter's first delta is its value, a baseline"
+          + " counter's is 0; the kind is COUNTER for both; missing values are skipped")
+  void bothCounterKinds() {
+    MetricRegistry r = new MetricRegistry(500);
+    r.counter("jvm_classes_unloaded_total", 12);
+    r.baselineCounter("container_cpu_throttled_seconds_total", 3600.5);
+    r.baselineCounter("system_network_transmit_bytes_total{iface=\"eth0\"}", 9_000_000_000L);
+    r.baselineCounter("system_network_transmit_bytes_total{iface=\"eth1\"}", -1);
+    r.baselineCounter("system_network_transmit_bytes_total{iface=\"eth2\"}", Double.NaN);
+    MetricBatch first = r.drain(5_000);
+    Map<String, MetricSample> v = byName(first);
+    assertThat(v.get("jvm_classes_unloaded_total").getDelta()).isEqualTo(12);
+    assertThat(v.get("container_cpu_throttled_seconds_total").getDelta()).isZero();
+    assertThat(v.get("container_cpu_throttled_seconds_total").getValue()).isEqualTo(3600.5);
+    assertThat(v.get("system_network_transmit_bytes_total{iface=\"eth0\"}").getDelta()).isZero();
+    assertThat(v)
+        .doesNotContainKeys(
+            "system_network_transmit_bytes_total{iface=\"eth1\"}",
+            "system_network_transmit_bytes_total{iface=\"eth2\"}");
+    for (MetricSeries s : first.getSeriesList()) {
+      assertThat(s.getKind()).as(s.getName()).isEqualTo(MetricKind.COUNTER);
+    }
+    assertThat(r.isBaseline("jvm_classes_unloaded_total")).isFalse();
+    assertThat(r.isBaseline("container_cpu_throttled_seconds_total")).isTrue();
+
+    // One name keeps the kind of its first registration: a later counter() of a baseline name
+    // (or the reverse) does not change the first-sample rule of the registered series.
+    r.counter("container_cpu_throttled_seconds_total", 3601.5);
+    r.baselineCounter("jvm_classes_unloaded_total", 15);
+    Map<String, MetricSample> second = byName(r.drain(10_000));
+    assertThat(second.get("container_cpu_throttled_seconds_total").getDelta()).isEqualTo(1.0);
+    assertThat(second.get("jvm_classes_unloaded_total").getDelta()).isEqualTo(3);
+    assertThat(r.isBaseline("container_cpu_throttled_seconds_total")).isTrue();
+    assertThat(r.isBaseline("jvm_classes_unloaded_total")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "C-277 (2) expiry and return: a baseline counter silent for 120 collections starts a new"
+          + " baseline (delta 0) when it comes back; a process counter starts from 0 (delta value)")
+  void baselineExpiry() {
+    MetricRegistry r = new MetricRegistry(500);
+    String net = "system_network_receive_bytes_total{iface=\"veth1\"}";
+    String waits = "jdbc_pool_wait_count_total{pool=\"p\"}";
+    r.baselineCounter(net, 1_000);
+    r.counter(waits, 5);
+    r.drain(0);
+    r.baselineCounter(net, 1_500);
+    r.counter(waits, 7);
+    Map<String, MetricSample> second = byName(r.drain(5_000));
+    assertThat(second.get(net).getDelta()).isEqualTo(500);
+    assertThat(second.get(waits).getDelta()).isEqualTo(2);
+    for (int i = 0; i < MetricRegistry.EXPIRE_AFTER; i++) {
+      r.drain(10_000L + i);
+    }
+    assertThat(r.size()).as("both expired, the dropped counter stays").isEqualTo(1);
+    r.baselineCounter(net, 900_000);
+    r.counter(waits, 9);
+    Map<String, MetricSample> back = byName(r.drain(999_000));
+    assertThat(back.get(net).getDelta()).as("a new baseline, not 900,000 bytes at once").isZero();
+    assertThat(back.get(waits).getDelta()).isEqualTo(9);
+    r.baselineCounter(net, 900_250);
+    assertThat(byName(r.drain(1_004_000)).get(net).getDelta()).isEqualTo(250);
+  }
+
+  @Test
   @DisplayName("T-ACC-16 gauge: value as sampled, delta 0, kind GAUGE; counter kind COUNTER")
   void gaugeDelta() {
     MetricRegistry r = new MetricRegistry(500);

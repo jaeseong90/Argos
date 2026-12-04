@@ -41,6 +41,7 @@ import type { PushFrame } from '../../realtime/frames';
 import { useTopic } from '../../realtime/hooks';
 import { hrefWithState } from '../../routes/navigation';
 import { screenById, screenPath } from '../../routes/screens';
+import { seesAllApps, useAppAccess } from '../../state/permissions';
 import { AlertsQ, carriedState, defaultState, OverviewQ, writeQuery } from '../../state/urlState';
 import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
@@ -102,7 +103,8 @@ interface PushState {
 }
 
 export function OverviewPage() {
-  const { t } = useTranslation(['common', 'overview']);
+  const { t } = useTranslation(['common', 'overview', 'shell']);
+  const appAccess = useAppAccess();
   const navigate = useNavigate();
   const { state, set } = useUrlState(OverviewQ);
   const env = state.env;
@@ -340,6 +342,16 @@ export function OverviewPage() {
       <LoadingState variant="table" rows={12} slowHint="wait" data-testid="overview-loading" />
     ) : (
       <TileSkeleton />
+    );
+  } else if (rows.length === 0 && !filtered && !seesAllApps(appAccess)) {
+    // A listed user with nothing assigned (ADR-0010 C-276): who to ask, not "install an agent".
+    pageState = 'empty';
+    body = (
+      <EmptyState
+        title={t('shell:noApps.title')}
+        description={t('shell:noApps.description')}
+        data-testid="overview-no-apps"
+      />
     );
   } else if (rows.length === 0) {
     pageState = 'empty';

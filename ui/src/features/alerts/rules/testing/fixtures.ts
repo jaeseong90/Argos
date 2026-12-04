@@ -63,6 +63,7 @@ export function ruleBody(overrides: Partial<AlertRule> = {}): AlertRule {
     renotify_interval: '30m',
     runbook_url: null,
     message_template: null,
+    labels: {},
     ...overrides,
   };
 }
@@ -132,6 +133,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_interval: '30m',
           runbook_url: null,
           message_template: null,
+          labels: {},
         },
       },
     ],
@@ -166,6 +168,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_interval: '30m',
           runbook_url: null,
           message_template: null,
+          labels: {},
         },
       },
       {
@@ -192,6 +195,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_interval: '30m',
           runbook_url: null,
           message_template: null,
+          labels: {},
         },
       },
     ],

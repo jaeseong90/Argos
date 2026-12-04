@@ -18,9 +18,11 @@ import { safeHref } from '../../../components/safeHref';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import { EnvSelect, AppSelect } from '../../../routes/Shell';
+import { useCan } from '../../../state/permissions';
 import { channelTypeLabel } from '../common/labels';
 
 import { useMetricLabel, useRuleLabels } from './labels';
+import { LabelsEditor } from './LabelsEditor';
 import { MessageTemplateField } from './MessageTemplateField';
 import { ALERT_METRICS, metricInfo, METRIC_CATALOG, type AlertTargetType } from './metricCatalog';
 import {
@@ -161,7 +163,12 @@ export function RuleEditorForm({
               : info.unit === 'per_second'
                 ? '/s'
                 : '';
-  const allowedTargets: readonly AlertTargetType[] = info?.targets ?? TARGET_TYPES;
+  // Server rules are the all-applications scope's (ADR-0010 C-276): a listed operator cannot pick
+  // the server target.
+  const serverRules = useCan('alerts.rules.server');
+  const allowedTargets: readonly AlertTargetType[] = (info?.targets ?? TARGET_TYPES).filter(
+    (type) => type !== 'server' || serverRules,
+  );
   const envs: string[] = [...new Set<string>(apps.map((app) => app.env))];
   const common = { errors, diffDots };
   const templateLabelId = `${id}-template-label`;
@@ -747,6 +754,36 @@ export function RuleEditorForm({
             </button>
           </div>
         </Field>
+      </section>
+
+      <section className="alert-rule-section" data-testid="alert-rule-section-labels">
+        <h2 className="alert-rule-section__title">{t('alerts:rules.sections.labels')}</h2>
+        <div
+          className={`alert-rule-field${errors.labels === undefined ? '' : ' alert-rule-field--error'}`}
+          data-field="labels"
+        >
+          <span id={`${id}-labels-label`} className="alert-rule-field__label">
+            {t('alerts:rules.fields.labels')}
+          </span>
+          <LabelsEditor
+            rows={form.labels}
+            labelId={`${id}-labels-label`}
+            onChange={(rows) => {
+              onChange({ labels: rows });
+            }}
+          />
+          {errors.labels === undefined ? (
+            <p className="alert-rule-field__hint">{t('alerts:rules.hints.labels')}</p>
+          ) : (
+            <p
+              className="alert-rule-field__error"
+              role="alert"
+              data-testid="alert-rule-error-labels"
+            >
+              {labels.error(errors.labels)}
+            </p>
+          )}
+        </div>
       </section>
 
       <section className="alert-rule-section" data-testid="alert-rule-section-notify">

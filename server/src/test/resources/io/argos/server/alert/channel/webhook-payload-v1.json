@@ -30,10 +30,30 @@
           "link": "https://argos.example.test/apps/3/xlog?from=2026-11-23T00:47:03Z&to=2026-11-23T01:17:03Z",
           "runbook": "https://wiki.example.test/runbook/p95",
           "rule": "p95 latency"
+        },
+        "labels": {
+          "app": "shop",
+          "env": "prod",
+          "instance": "web-01:8080",
+          "metric": "response_time_p95",
+          "rule": "p95 latency",
+          "severity": "critical",
+          "target_type": "instance",
+          "team": "payments"
         }
       }
     ],
-    "omitted": 2
+    "omitted": 2,
+    "labels": {
+      "app": "shop",
+      "env": "prod",
+      "instance": "web-01:8080",
+      "metric": "response_time_p95",
+      "rule": "p95 latency",
+      "severity": "critical",
+      "target_type": "instance",
+      "team": "payments"
+    }
   },
   "link": "https://argos.example.test/apps/3/xlog?from=2026-11-23T00:47:03Z&to=2026-11-23T01:17:03Z"
 }

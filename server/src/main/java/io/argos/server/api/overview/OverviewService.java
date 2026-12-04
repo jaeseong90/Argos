@@ -11,6 +11,7 @@ import io.argos.server.api.dashboard.TimeQueries;
 import io.argos.server.api.dashboard.Values;
 import io.argos.server.api.health.HealthService;
 import io.argos.server.api.query.QueryLimits;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.AppRecord;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.DeployRecord;
@@ -42,9 +43,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>The result is kept for {@value #CACHE_SECONDS} s per filter (14 §4.2 "5초 캐시"): the overview
  * reads every application at once and a wall of screens refreshes it every few seconds. The
- * response itself stays {@code Cache-Control: no-store} (SEC-45). Every signed-in user sees every
- * application in 1.0 ({@code AppAccessPolicy}); per-application permissions (1.x) would need a
- * filter per user here.
+ * response itself stays {@code Cache-Control: no-store} (SEC-45). A user of the {@code listed}
+ * application scope (ADR-0010 C-276) gets the applications it sees, cached under its visible set:
+ * the rows, {@code alerts_firing_total} and the firing alerts count those applications only, and
+ * server self alerts are for the {@code all} scope.
  *
  * <p>Firing alerts come from the alert engine's active alerts (FIRING and ACKED; WO-25, ADR-0010
  * C-212 (2)): {@code firing} per application by severity, {@code alerts_firing_total} the rows of
@@ -110,11 +112,17 @@ public class OverviewService {
    * @param state {@code FIRING} or {@code ACKED}, or null
    */
   public Alerts alerts(String env, String severity, String state) {
+    return alerts(env, severity, state, VisibleApps.ALL);
+  }
+
+  /** The active alerts that {@code visible} contains (a server self alert needs every one). */
+  public Alerts alerts(String env, String severity, String state, VisibleApps visible) {
     Instant now = alerts.now();
     List<AlertViews.AlertEventItem> out = new ArrayList<>();
     boolean truncated = false;
     for (ActiveAlert a : alerts.active()) {
-      if (!inEnv(a, env)
+      if (!visible.containsOrAll(a.appId())
+          || !inEnv(a, env)
           || (severity != null && !severity.equals(a.severity()))
           || (state != null && !state.equals(a.state()))) {
         continue;
@@ -132,7 +140,7 @@ public class OverviewService {
     return env == null || a.appId() == null || env.equals(a.env());
   }
 
-  private record Key(String env, String group, QueryLimits.TxKind kind) {}
+  private record Key(String env, String group, QueryLimits.TxKind kind, VisibleApps visible) {}
 
   /**
    * An overview.
@@ -144,12 +152,28 @@ public class OverviewService {
 
   /** The overview of the applications matching the filters (cached for 5 s). */
   public Result overview(String env, String group, QueryLimits.TxKind kind) {
-    return cache.get(new Key(env, group, kind), k -> compute(k.env(), k.group(), k.kind()));
+    return overview(env, group, kind, VisibleApps.ALL);
   }
 
-  private Result compute(String env, String group, QueryLimits.TxKind kind) {
+  /**
+   * The overview of the applications matching the filters that {@code visible} contains (cached for
+   * 5 s per filter and visible set, ADR-0010 C-276).
+   */
+  public Result overview(String env, String group, QueryLimits.TxKind kind, VisibleApps visible) {
+    Key key = new Key(env, group, kind, visible);
+    Result cached = cache.getIfPresent(key);
+    if (cached != null) {
+      return cached;
+    }
+    Result r = compute(env, group, kind, visible);
+    cache.put(key, r);
+    return r;
+  }
+
+  private Result compute(String env, String group, QueryLimits.TxKind kind, VisibleApps visible) {
+    CatalogRepository.AppFilter filter = new CatalogRepository.AppFilter(env, group, null);
     List<AppRecord> apps =
-        catalog.apps(new CatalogRepository.AppFilter(env, group, null), MAX_APPS + 1);
+        catalog.apps(visible.all() ? filter : filter.only(visible.ids()), MAX_APPS + 1);
     boolean truncated = apps.size() > MAX_APPS;
     if (truncated) {
       apps = apps.subList(0, MAX_APPS);
@@ -187,7 +211,8 @@ public class OverviewService {
     double tileSeconds = Math.max(1, Duration.between(tileFrom, now).toMillis() / 1000.0);
     List<ActiveAlert> active = alerts.active();
     Map<Integer, AlertStatusService.FiringCounts> firing = AlertStatusService.countByApp(active);
-    long firingTotal = active.stream().filter(a -> inEnv(a, env)).count();
+    long firingTotal =
+        active.stream().filter(a -> visible.containsOrAll(a.appId()) && inEnv(a, env)).count();
     List<OverviewViews.App> out = new ArrayList<>(apps.size());
     for (AppRecord a : apps) {
       InstanceStates.Summary summary =

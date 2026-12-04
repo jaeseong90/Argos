@@ -70,6 +70,7 @@ export interface InstanceApi {
   pid: number | null;
   cgroup: string | null;
   started_at: string | null;
+  first_seen_at: string;
   clock_skew_ms: number | null;
   drops_24h: number | null;
   modules_disabled: string[] | null;
@@ -250,9 +251,26 @@ export function expectedPanels(
   return out;
 }
 
-/** The restarts of an instance in a range: its `start` events (docs/14 §4.12). */
-export function restartsOf(events: readonly EventApi[], instanceId: number): number {
-  return events.filter((e) => e.type === 'start' && e.instance_id === instanceId).length;
+/** How far from `first_seen_at` the first start event of an instance lies at most (header rule). */
+export const FIRST_START_WINDOW_MS = 30_000;
+
+/**
+ * The restarts of an instance in a range: its `start` events (docs/14 §4.12) without its first
+ * start ever (ADR-0010 C-277 (4)): the earliest one when it is within 30 s of `first_seen_at`.
+ */
+export function restartsOf(
+  events: readonly EventApi[],
+  instance: Pick<InstanceApi, 'instance_id' | 'first_seen_at'>,
+): number {
+  const starts = events
+    .filter((e) => e.type === 'start' && e.instance_id === instance.instance_id)
+    .map((e) => Date.parse(e.ts))
+    .sort((a, b) => a - b);
+  const earliest = starts[0];
+  const firstSeen = Date.parse(instance.first_seen_at);
+  const first =
+    earliest !== undefined && Math.abs(earliest - firstSeen) <= FIRST_START_WINDOW_MS ? 1 : 0;
+  return starts.length - first;
 }
 
 /** The chart markers of the instance screen: app deploys and this instance's start/stop/config. */
@@ -606,7 +624,7 @@ export async function expectHeaderEquals(
   testInfo: TestInfo,
 ): Promise<void> {
   const events = await dataOf<EventApi[]>(eventsResponse);
-  const restarts = restartsOf(events.data, instance.instance_id);
+  const restarts = restartsOf(events.data, instance);
   const header = page.getByTestId('instance-header');
   await expect(header.getByTestId('instance-name')).toHaveText(instance.name);
   await expect(page.getByTestId('instance-meta-state')).toHaveAttribute(
@@ -675,9 +693,7 @@ export async function expectHeaderEquals(
   ]);
   const path = new URL(eventsResponse.url()).pathname.replace(/^\/api\/v1/, '');
   const replayed = await api.data<EventApi[]>(path, replayQuery(eventsResponse.url()));
-  expect(restartsOf(replayed, instance.instance_id), 'restarts: the events API again').toBe(
-    restarts,
-  );
+  expect(restartsOf(replayed, instance), 'restarts: the events API again').toBe(restarts);
   testInfo.annotations.push({
     type: 'instance-header',
     description: `instance ${String(instance.instance_id)} ${instance.state}, agent ${instance.agent_version ?? '-'} (${instance.compat ?? '-'}), restarts ${String(restarts)}, ip ${instance.ip_mode ?? '-'}, vt ${String(instance.virtual_threads)}`,

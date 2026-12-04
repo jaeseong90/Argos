@@ -8,6 +8,7 @@ import io.argos.server.audit.AuditEvent;
 import io.argos.server.audit.AuditResult;
 import io.argos.server.audit.AuditService;
 import io.argos.server.audit.Target;
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.Role;
 import io.argos.server.auth.Sensitive;
@@ -17,6 +18,7 @@ import io.argos.server.auth.session.RevocationReason;
 import io.argos.server.auth.session.SessionInvalidation;
 import io.argos.server.auth.token.SecureTokens;
 import io.argos.server.config.CidrRange;
+import io.argos.server.storage.postgres.auth.AppGrantRepository;
 import io.argos.server.storage.postgres.auth.AuthTransactions;
 import io.argos.server.storage.postgres.auth.NewUser;
 import io.argos.server.storage.postgres.auth.RevokedRows;
@@ -49,6 +51,12 @@ import org.springframework.stereotype.Service;
  *       withdraws it; kiosk sessions are for viewer accounts only (16 §7.5, SEC-42).
  *   <li>The last enabled administrator can be neither demoted nor disabled: 409 {@code
  *       invalid_state}. Nobody could undo it, and the setup wizard would open at the next start.
+ *   <li>The application scope (ADR-0010 C-276): {@code all} or {@code listed} with grants of
+ *       applications and application groups. An administrator is always {@code all} (400 {@code
+ *       invalid_request}, {@code app_access.scope: admin_all}); promoting a {@code listed} user to
+ *       administrator makes it {@code all}. A change of the scope or the grants revokes every
+ *       session of the user like a role change (reason {@code role_changed}, the WebSockets get
+ *       {@code reauth}) and writes {@code APP_ACCESS_CHANGED} with before and after.
  * </ul>
  */
 @Service
@@ -59,6 +67,9 @@ public class UserAdministration {
 
   /** Upper bound of {@code kiosk_session.ip_cidrs} (14 §7.2, array parameters). */
   static final int MAX_CIDRS = 100;
+
+  /** Upper bound of the application and group grants of a user (ADR-0010 C-276, V019). */
+  public static final int MAX_APP_GRANTS = 500;
 
   /**
    * A new user.
@@ -82,8 +93,17 @@ public class UserAdministration {
    * @param enabled new state
    * @param permissions the new grants, replacing the old ones
    * @param kiosk new kiosk approval
+   * @param appAccess the new application scope with its grants, replacing the old ones (ADR-0010
+   *     C-276)
    */
-  public record Change(Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk) {}
+  public record Change(
+      Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk, AppAccess appAccess) {
+
+    /** A change that leaves the application scope as it is. */
+    public Change(Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk) {
+      this(role, enabled, permissions, kiosk, null);
+    }
+  }
 
   /**
    * The kiosk approval of an account.
@@ -101,6 +121,7 @@ public class UserAdministration {
   private final SessionInvalidation invalidation;
   private final AuditService audit;
   private final Clock clock;
+  private final AppGrantRepository appGrants;
 
   public UserAdministration(
       UserRepository users,
@@ -110,7 +131,9 @@ public class UserAdministration {
       PasswordPolicy policy,
       SessionInvalidation invalidation,
       AuditService audit,
-      Clock clock) {
+      Clock clock,
+      AppGrantRepository appGrants) {
+    this.appGrants = appGrants;
     this.users = users;
     this.sessions = sessions;
     this.transactions = transactions;
@@ -132,6 +155,7 @@ public class UserAdministration {
    *
    * @param mustChange whether the password must be changed (default true; always true when
    *     generated)
+   * @param appAccess the application scope (null: {@code all})
    * @throws ApiException 400, 409 {@code already_exists}, 422 {@code password_policy}
    */
   public Created create(
@@ -139,9 +163,12 @@ public class UserAdministration {
       Role role,
       Boolean mustChange,
       @Sensitive String password,
+      AppAccess appAccess,
       ArgosPrincipal admin,
       HttpServletRequest request) {
     Usernames.require(username, "username");
+    AppAccess access = appAccess == null ? AppAccess.ALL : appAccess;
+    validateAccess(access, role);
     String initial = password == null ? generatePassword(username) : null;
     String effective = password == null ? initial : password;
     policy.require(effective, username, "password");
@@ -155,6 +182,9 @@ public class UserAdministration {
               throw alreadyExists();
             }
             users.insert(new NewUser(id, username, hash, role, change));
+            if (!access.all()) {
+              users.replaceAppAccess(id, access, admin.userId());
+            }
           });
     } catch (DuplicateKeyException e) {
       throw alreadyExists();
@@ -165,7 +195,7 @@ public class UserAdministration {
         Target.user(id, username),
         AuditResult.success(),
         null,
-        Map.of("role", role.name(), "must_change_password", change));
+        createdDetail(role, change, access));
     return new Created(required(id), initial);
   }
 
@@ -193,8 +223,17 @@ public class UserAdministration {
               Role role = roleChanged ? change.role() : old.role();
               boolean grantsChanged = permissions != null && !permissions.equals(old.grants());
               boolean adminLeft = roleChanged && role != Role.ADMIN && !old.grants().isEmpty();
+              AppAccess access = newAccess(old, role, change.appAccess());
+              boolean accessChanged = !access.equals(old.appAccess());
+              if (accessChanged && access.all()) {
+                // Before a promotion: an administrator row must be 'all' (V019 check).
+                users.replaceAppAccess(id, access, admin.userId());
+              }
               if (roleChanged) {
                 users.updateRole(id, role);
+              }
+              if (accessChanged && !access.all()) {
+                users.replaceAppAccess(id, access, admin.userId());
               }
               if (adminLeft) {
                 users.replaceGrants(id, Set.of(), admin.userId());
@@ -211,7 +250,7 @@ public class UserAdministration {
                 revocation.reason = RevocationReason.ACCOUNT_DISABLED;
                 revocation.rows =
                     sessions.revokeUserSessions(id, revocation.reason.code(), now, null, false);
-              } else if (roleChanged || grantsChanged || adminLeft) {
+              } else if (roleChanged || grantsChanged || adminLeft || accessChanged) {
                 revocation.reason = RevocationReason.ROLE_CHANGED;
                 revocation.rows =
                     sessions.revokeUserSessions(id, revocation.reason.code(), now, null, false);
@@ -324,6 +363,62 @@ public class UserAdministration {
         AuditResult.success());
   }
 
+  /**
+   * The application scope after a patch: the requested one (checked against the resulting role),
+   * {@code all} for an administrator, else unchanged.
+   */
+  private AppAccess newAccess(UserRecord old, Role role, AppAccess requested) {
+    if (requested != null) {
+      validateAccess(requested, role);
+      return requested;
+    }
+    return role == Role.ADMIN ? AppAccess.ALL : old.appAccess();
+  }
+
+  /**
+   * Checks a requested application scope: never {@code listed} for an administrator, at most
+   * {@value #MAX_APP_GRANTS} grants, every granted application exists (a group may have no
+   * application yet: it covers the applications put into it later).
+   */
+  private void validateAccess(AppAccess access, Role role) {
+    if (access.all()) {
+      return;
+    }
+    if (role == Role.ADMIN) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "An administrator sees every application")
+          .detail("app_access.scope", "admin_all");
+    }
+    if (access.appIds().size() + access.groups().size() > MAX_APP_GRANTS) {
+      throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "At most 500 application grants")
+          .detail("app_access", "too_many");
+    }
+    if (!access.appIds().isEmpty()
+        && !appGrants.existingApps(access.appIds()).containsAll(access.appIds())) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "An application does not exist")
+          .detail("app_access.apps", "not_found");
+    }
+  }
+
+  /** The {@code after} of {@code USER_CREATED}. */
+  private static Map<String, Object> createdDetail(Role role, boolean change, AppAccess access) {
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("role", role.name());
+    after.put("must_change_password", change);
+    after.putAll(accessDetail(access));
+    return after;
+  }
+
+  /** The audit form of an application scope: {@code app_scope}, {@code app_ids}, {@code groups}. */
+  static Map<String, Object> accessDetail(AppAccess access) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("app_scope", access.scope().wire());
+    if (!access.all()) {
+      out.put("app_ids", List.copyOf(access.appIds()));
+      out.put("app_groups", List.copyOf(access.groups()));
+    }
+    return out;
+  }
+
   private void validate(UserRecord old, Change change, List<UUID> enabledAdmins) {
     Role role = change.role() != null ? change.role() : old.role();
     boolean enabled = change.enabled() != null ? change.enabled() : old.enabled();
@@ -352,6 +447,15 @@ public class UserAdministration {
           AuditResult.success(),
           Map.of("role", before.role().name()),
           Map.of("role", after.role().name()));
+    }
+    if (!before.appAccess().equals(after.appAccess())) {
+      audit.record(
+          AuditEvent.APP_ACCESS_CHANGED,
+          actor,
+          target,
+          AuditResult.success(),
+          accessDetail(before.appAccess()),
+          accessDetail(after.appAccess()));
     }
     if (before.enabled() && !after.enabled()) {
       audit.record(AuditEvent.USER_DISABLED, actor, target, AuditResult.success());

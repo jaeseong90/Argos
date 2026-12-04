@@ -55,6 +55,7 @@ class SessionIssuerTest {
         kioskAllowed,
         cidrs,
         Set.of(),
+        null,
         NOW,
         NOW);
   }

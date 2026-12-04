@@ -3,8 +3,8 @@
 // The instance header (05 §2.7-1, WO-37): every item shows the GET /instances/{id} value, a missing
 // value is the D-23 dash and never 0, the agent compatibility warnings (old, unsupported), the IP
 // capture and virtual-thread badges, the restart count from this instance's start events (other
-// instances' left out), the clock skew warning at 1 s, the four links of 05 §2.7-6 with the
-// carried range, and collected strings rendered as text (SEC-61).
+// instances' and its own first start left out, C-277 (4)), the clock skew warning at 1 s, the four
+// links of 05 §2.7-6 with the carried range, and collected strings rendered as text (SEC-61).
 import { render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -284,11 +284,45 @@ describe('header model', () => {
   });
 
   it('counts only this instance start events; null while not loaded', () => {
-    expect(restartCount(null, 7)).toBeNull();
-    expect(restartCount([], 7)).toBe(0);
-    expect(restartCount([event({}), event({ instance_id: 8 }), event({ type: 'stop' })], 7)).toBe(
-      1,
+    const instance = instanceBody();
+    expect(restartCount(null, instance)).toBeNull();
+    expect(restartCount([], instance)).toBe(0);
+    expect(
+      restartCount([event({}), event({ instance_id: 8 }), event({ type: 'stop' })], instance),
+    ).toBe(1);
+  });
+
+  it('C-277 (4) does not count the first start of an instance first seen in the range', () => {
+    // Registered at 11:00:00; the server writes its first start in the same Hello.
+    const instance = instanceBody({ first_seen_at: '2026-11-20T11:00:00.000Z' });
+    const first = event({ event_id: 'first', ts: '2026-11-20T11:00:00.040Z' });
+    const restart = event({ event_id: 'restart', ts: '2026-11-20T11:40:00.000Z' });
+    expect(restartCount([first], instance)).toBe(0);
+    // Newest first, as the events API lists them.
+    expect(restartCount([restart, first], instance)).toBe(1);
+    // A restart soon after the first start is still a restart: only the earliest start is the first.
+    const quick = event({ event_id: 'quick', ts: '2026-11-20T11:00:20.000Z' });
+    expect(restartCount([quick, first], instance)).toBe(1);
+    // The first start lies before the range: every start in the range is a restart.
+    expect(restartCount([restart], instance)).toBe(1);
+    expect(restartCount([restart], instanceBody())).toBe(1);
+    // Another instance's first start does not change this one's count.
+    expect(restartCount([event({ instance_id: 8, ts: first.ts }), restart], instance)).toBe(1);
+  });
+
+  it('C-277 (4) the header shows 0 restarts for an instance whose first start is in the range', () => {
+    render(
+      <InstanceHeader
+        instance={instanceBody({ first_seen_at: '2026-11-20T11:00:00.000Z' })}
+        events={[event({ ts: '2026-11-20T11:00:00.040Z' })]}
+        eventsTruncated={false}
+        now={NOW}
+        current={CURRENT}
+      />,
+      { wrapper },
     );
+    expect(item('restarts')).toHaveAttribute('data-value', '0');
+    expect(item('restarts')).toHaveTextContent('0');
   });
 
   it('marks app deploys and this instance start, stop and config events', () => {

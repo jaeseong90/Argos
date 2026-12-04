@@ -239,7 +239,8 @@ public class SessionRepository {
                 + " u.must_change_password, u.kiosk_allowed,"
                 + " ARRAY(SELECT p.permission FROM argos.user_permissions p"
                 + " WHERE p.user_id = u.id ORDER BY p.permission) AS permissions,"
-                + " s.revoked_at, s.revoked_reason, s.idle_expires_at, s.absolute_expires_at,"
+                + UserRepository.APP_ACCESS_COLUMNS
+                + ", s.revoked_at, s.revoked_reason, s.idle_expires_at, s.absolute_expires_at,"
                 + " s.kiosk"
                 + " FROM argos.user_sessions s JOIN argos.users u ON u.id = s.user_id"
                 + " WHERE s.id = ?",
@@ -296,6 +297,7 @@ public class SessionRepository {
         rs.getBoolean("must_change_password"),
         rs.getBoolean("kiosk_allowed"),
         role == Role.ADMIN ? grants : Set.of(),
+        UserRepository.appAccess(rs),
         instant(rs, "revoked_at"),
         rs.getString("revoked_reason"),
         instant(rs, "idle_expires_at"),

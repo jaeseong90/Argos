@@ -173,6 +173,50 @@ class CgroupReaderTest {
 
   @Test
   @DisplayName(
+      "C-277 (2) host-origin counters: the first sample of the network bytes (since host boot) and"
+          + " of the throttled time (since the group was created) has delta 0, the next one the"
+          + " difference")
+  void hostCountersStartFromABaseline(@TempDir Path dir) throws Exception {
+    Path root = dir.resolve("root");
+    copyTree(fixture("v2"), root);
+    MetricRegistry registry = new MetricRegistry(500);
+    SystemMetrics metrics =
+        new SystemMetrics(root, true, new CgroupReader(root), OsBean.fixed(-1, -1, 0.9, -1, -1));
+    String rx = "system_network_receive_bytes_total{iface=\"eth0\"}";
+    String tx = "system_network_transmit_bytes_total{iface=\"eth0\"}";
+    String throttled = "container_cpu_throttled_seconds_total";
+    metrics.collect(registry, 1_000_000_000L);
+    Map<String, MetricSample> first = byName(registry.drain(5_000));
+    assertThat(first.get(rx).getValue()).isEqualTo(9876543);
+    assertThat(first.get(rx).getDelta()).as("bytes since host boot are no increase").isZero();
+    assertThat(first.get(tx).getDelta()).isZero();
+    assertThat(first.get(throttled).getValue()).isEqualTo(0.25);
+    assertThat(first.get(throttled).getDelta()).isZero();
+    for (String name : new String[] {rx, tx, throttled}) {
+      assertThat(registry.isBaseline(name)).as(name).isTrue();
+    }
+
+    Files.write(
+        root.resolve("proc/net/dev"),
+        ("Inter-|   Receive |  Transmit\n"
+                + " face |bytes    packets errs drop fifo frame compressed multicast|bytes\n"
+                + "    lo:  223456     200    0    0    0     0          0         0   223456"
+                + "     200    0    0    0     0       0          0\n"
+                + "  eth0: 9886543    5100    0    0    0     0          0         0  1234667"
+                + "    4100    0    0    0     0       0          0\n")
+            .getBytes(StandardCharsets.UTF_8));
+    Files.write(
+        root.resolve("sys/fs/cgroup/cpu.stat"),
+        "usage_usec 2750000\nthrottled_usec 750000\n".getBytes(StandardCharsets.UTF_8));
+    metrics.collect(registry, 2_000_000_000L);
+    Map<String, MetricSample> second = byName(registry.drain(10_000));
+    assertThat(second.get(rx).getDelta()).isEqualTo(10_000);
+    assertThat(second.get(tx).getDelta()).isEqualTo(100);
+    assertThat(second.get(throttled).getDelta()).isCloseTo(0.5, within(1e-9));
+  }
+
+  @Test
+  @DisplayName(
       "T-AG-063 system_cpu_usage_ratio under a cgroup limit: group CPU time over wall time and the"
           + " limit (0.75 s of CPU in 1 s with 1.5 cores = 0.5), one series")
   void cpuRatioUnderLimit(@TempDir Path dir) throws Exception {

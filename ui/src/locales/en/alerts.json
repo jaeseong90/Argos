@@ -142,7 +142,10 @@
       "filteredTitle": "No alert transitions match the filters in the selected range.",
       "description": "Widen the range, choose another application or clear the filters."
     },
-    "description": "Every alert and what happened to it: the alerts active now, every state change in the range and who was told."
+    "description": "Every alert and what happened to it: the alerts active now, every state change in the range and who was told.",
+    "inhibitedBy": "Held by",
+    "inhibitedByUnknown": "an alert (no longer in the history)",
+    "inhibitedTitle": "The notification was held by an inhibition rule; the state change is recorded."
   },
   "stats": {
     "titleAll": "Alert statistics of all applications",
@@ -363,7 +366,8 @@
       "condition": "Condition",
       "schedule": "Schedule",
       "notify": "Notification",
-      "preview": "Preview (last 7 days)"
+      "preview": "Preview (last 7 days)",
+      "labels": "Labels and routing"
     },
     "fields": {
       "name": "Rule name",
@@ -399,7 +403,8 @@
       "channels_critical": "Channels for critical alerts",
       "renotify_interval": "Renotify every",
       "runbook_url": "Runbook URL",
-      "message_template": "Message template"
+      "message_template": "Message template",
+      "labels": "Labels"
     },
     "hints": {
       "env": "Leave empty to watch every environment of the application.",
@@ -417,7 +422,8 @@
       "renotify": "0 sends no reminders; otherwise at least 5m.",
       "runbook": "An http or https link sent with the notification.",
       "metricUnavailable": "This version does not compute this metric: the rule never fires.",
-      "notComputed": "not computed"
+      "notComputed": "not computed",
+      "labels": "Up to 10 labels for notification policies and inhibition rules, for example team = payments. Built-in labels (app, env, severity, ...) are added automatically."
     },
     "unit": {
       "seconds": "s",
@@ -497,7 +503,8 @@
     },
     "template": {
       "suggestions": "Allowed variables",
-      "variables": "Insert a variable:"
+      "variables": "Insert a variable:",
+      "labelsHint": "A label of the alert is {{reference}}, for example {{example}}."
     },
     "templates": {
       "title": "Create from template",
@@ -564,7 +571,12 @@
       "slot": "Check the entries: days, HH:mm times (to after from), 5-field cron and a duration up to 7 days.",
       "templateForbidden": "Only the listed variables can be used in the message template.",
       "templateForbiddenRefs": "Not allowed:",
-      "invalid": "Invalid value."
+      "invalid": "Invalid value.",
+      "labelKey": "Use lower case letters, digits and _ (starting with a letter or _), at most 32 characters.",
+      "labelReserved": "This key is a built-in label (app, env, app_group, severity, rule, metric, target_type, instance, service, host).",
+      "labelDuplicate": "Each key once.",
+      "labelValue": "A value has 1 to 64 characters without control characters.",
+      "labelsTooMany": "At most 10 labels."
     },
     "thresholds": {
       "warn": "Warn",
@@ -583,6 +595,167 @@
       "disabled_other": "{{count}} disabled",
       "expandAll": "Expand all",
       "collapseAll": "Collapse all"
+    },
+    "labels": {
+      "key": "Key",
+      "value": "Value",
+      "add": "Add label",
+      "remove": "Remove label",
+      "none": "No label."
+    },
+    "routing": {
+      "title": "Routing",
+      "description": "Where this rule's notifications go now, with the notification policies and inhibition rules.",
+      "waiting": "Complete the rule to see where its notifications go.",
+      "loading": "Checking the routing…",
+      "error": "The routing could not be checked.",
+      "severity": "Severity:",
+      "labels": "Labels",
+      "policies": "Matched policies",
+      "noPolicy": "No policy matches.",
+      "channels": "Channels",
+      "noChannels": "No channel: these notifications reach nobody.",
+      "fromRule": "rule",
+      "fromPolicy": "policy",
+      "continues": "continues",
+      "inhibitedNow": "Held now by",
+      "inhibitionRules": "Can be held by",
+      "unitLabels": "instance, service and host labels depend on the unit and are not shown.",
+      "open": "Open notification routing"
+    }
+  },
+  "routing": {
+    "title": "Notification routing",
+    "description": "Where alert notifications go by their labels, and which alerts hold the notifications of others.",
+    "readOnly": "Only operators and administrators can change routing.",
+    "tabs": "Routing settings",
+    "tab": {
+      "policies": "Notification policies",
+      "inhibitions": "Inhibition rules"
+    },
+    "policies": {
+      "caption": "Notification policies",
+      "help": "Evaluated from the top. The first matching policy stops the evaluation unless it continues. A notification goes to its rule's channels plus the channels of every matched policy, each channel once.",
+      "column": {
+        "order": "Order",
+        "name": "Name",
+        "matchers": "Conditions",
+        "channels": "Channels",
+        "continue": "Continue",
+        "groupBy": "Group by",
+        "renotify": "Renotify",
+        "actions": "Actions"
+      },
+      "matchAll": "Every notification",
+      "groupByDefault": "app, env, severity",
+      "renotifyRule": "Rule's interval",
+      "renotifyNever": "Never",
+      "continueYes": "Continues",
+      "continueNo": "Stops",
+      "disabled": "Disabled",
+      "noChannels": "No channel",
+      "missingChannel": "Deleted channel",
+      "count": "{{count}} of {{max}} policies",
+      "action": {
+        "new": "New policy",
+        "edit": "Edit",
+        "delete": "Delete",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "more": "More actions for this policy"
+      },
+      "empty": {
+        "title": "No notification policy yet.",
+        "description": "Without policies, notifications go to the channels chosen in each rule. Add a policy to route by labels, for example team = payments to the payments on-call channel.",
+        "descriptionReadOnly": "Without policies, notifications go to the channels chosen in each rule."
+      },
+      "confirmDelete": {
+        "title": "Delete this policy?",
+        "help": "Its channels no longer receive the notifications it matched. Past deliveries stay in the history.",
+        "delete": "Delete"
+      },
+      "reorderConflict": "The policies were changed meanwhile. The list was reloaded; try again."
+    },
+    "inhibitions": {
+      "caption": "Inhibition rules",
+      "help": "While an alert matching the source is firing or acknowledged, the notifications of the alerts matching the target with the same values of the listed labels are held. Their state and history are kept; when the source resolves, a target that is still firing is notified once.",
+      "column": {
+        "name": "Name",
+        "source": "Source (holds)",
+        "target": "Target (held)",
+        "equal": "Same labels",
+        "actions": "Actions"
+      },
+      "count": "{{count}} of {{max}} rules",
+      "action": {
+        "new": "New inhibition rule",
+        "recommended": "Add recommended rule",
+        "edit": "Edit",
+        "delete": "Delete",
+        "more": "More actions for this rule"
+      },
+      "recommendedName": "Instance down holds the other alerts of the instance",
+      "recommendedHelp": "An instance DOWN alert holds the other alerts of the same application, environment and instance.",
+      "recommendedExists": "The recommended rule exists already.",
+      "empty": {
+        "title": "No inhibition rule yet.",
+        "description": "Every alert is notified on its own. The recommended rule holds the other alerts of an instance while that instance is down.",
+        "descriptionReadOnly": "Every alert is notified on its own."
+      },
+      "confirmDelete": {
+        "title": "Delete this inhibition rule?",
+        "help": "Alerts it held are notified at the next evaluation if they are still firing.",
+        "delete": "Delete"
+      }
+    },
+    "editor": {
+      "newPolicy": "New notification policy",
+      "editPolicy": "Edit notification policy",
+      "newInhibition": "New inhibition rule",
+      "editInhibition": "Edit inhibition rule",
+      "save": "Save",
+      "name": "Name",
+      "enabled": "Enabled",
+      "matchers": "Conditions",
+      "matchersHelp": "Every condition must hold. glob: * matches any characters, ? one character; no regular expressions. A condition on a label the alert does not have does not match.",
+      "source": "Source conditions (the alert that holds)",
+      "target": "Target conditions (the alerts that are held)",
+      "equal": "Labels with the same value",
+      "equalHelp": "Comma separated label keys, for example app, env, instance. A label both alerts lack counts as the same.",
+      "channels": "Channels",
+      "channelsHelp": "Added to the rule's own channels, at most 10.",
+      "continue": "Continue to the next policies",
+      "continueHelp": "Off: the evaluation stops at this policy when it matches.",
+      "groupBy": "Group by",
+      "groupByHelp": "Comma separated label keys. Empty: app, env, severity.",
+      "renotify": "Renotify interval",
+      "renotifyHelp": "Empty: the rule's interval. 0s: never; otherwise at least 5m.",
+      "addMatcher": "Add condition",
+      "removeMatcher": "Remove condition",
+      "label": "Label",
+      "op": "Operator",
+      "value": "Value",
+      "valuesHelp": "Comma separated values",
+      "builtinLabels": "Built-in labels: app, env, app_group, severity, rule, metric, target_type, instance, service, host. Rules can add their own."
+    },
+    "op": {
+      "eq": "equals",
+      "ne": "does not equal",
+      "in": "is one of",
+      "glob": "matches (glob)"
+    },
+    "errors": {
+      "required": "Required.",
+      "length": "Too long.",
+      "labelKey": "Use lower case letters, digits and _ (starting with a letter or _), at most 32 characters.",
+      "value": "1 to 256 characters without control characters.",
+      "globLength": "A glob has at most 64 characters.",
+      "tooMany": "Too many entries.",
+      "duration": "Use a duration such as 15m or 1h (0s: never).",
+      "outOfRange": "At least 5m, or 0s.",
+      "channelMissing": "A chosen channel no longer exists.",
+      "invalid": "Invalid value.",
+      "limit": "The limit is reached. Delete one first."
     }
   }
 }

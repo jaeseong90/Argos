@@ -208,7 +208,8 @@ public class AuthController {
             permissions,
             principal.mustChangePassword(),
             AuthDtos.millis(row.expiresAt()),
-            row.kioskAllowed()));
+            row.kioskAllowed(),
+            AuthDtos.AppAccessView.of(principal.appAccess())));
   }
 
   /** Changes the caller's password; the caller's session is replaced (16 §7.4). */

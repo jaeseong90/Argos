@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.servertest.security;
 
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.ArgosAuthentication;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.Role;
@@ -12,6 +13,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -28,10 +31,13 @@ import java.util.UUID;
  * <ul>
  *   <li>{@value #ROLE_HEADER}: {@code viewer}, {@code operator} or {@code admin};
  *   <li>{@value #USER_HEADER}: {@code users.id} (default: a fixed id per role);
- *   <li>{@value #SID_HEADER}: session id (default: a fixed id per user).
+ *   <li>{@value #SID_HEADER}: session id (default: a fixed id per user);
+ *   <li>{@value #APP_SCOPE_HEADER}: {@code all} (default) or {@code listed} (ADR-0010 C-276), with
+ *       the granted application ids in {@value #APP_GRANTS_HEADER} (comma-separated, default none)
+ *       and group names in {@value #APP_GROUPS_HEADER} (comma-separated, default none).
  * </ul>
  *
- * Administrators get {@code pii.view}, the others no permission.
+ * Administrators get {@code pii.view} (and always the {@code all} scope), the others no permission.
  */
 public class HeaderAuthentication implements ApiFilter {
 
@@ -44,9 +50,41 @@ public class HeaderAuthentication implements ApiFilter {
   /** The session of the request. */
   public static final String SID_HEADER = "X-Test-Sid";
 
+  /** The application scope of the request's user: {@code all} or {@code listed}. */
+  public static final String APP_SCOPE_HEADER = "X-Test-App-Scope";
+
+  /** The granted application ids of a {@code listed} user, comma-separated. */
+  public static final String APP_GRANTS_HEADER = "X-Test-App-Grants";
+
+  /** The granted application group names of a {@code listed} user, comma-separated. */
+  public static final String APP_GROUPS_HEADER = "X-Test-App-Groups";
+
   /** The stable user id of a role. */
   public static UUID userOf(Role role) {
     return UUID.nameUUIDFromBytes(role.name().getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** The application scope of the headers ({@code all} without them). */
+  static AppAccess appAccess(HttpServletRequest request) {
+    String scope = request.getHeader(APP_SCOPE_HEADER);
+    if (scope == null || scope.equals("all")) {
+      return AppAccess.ALL;
+    }
+    List<Integer> ids = new ArrayList<>();
+    String grants = request.getHeader(APP_GRANTS_HEADER);
+    if (grants != null && !grants.isBlank()) {
+      for (String id : grants.split(",", -1)) {
+        ids.add(Integer.parseInt(id.strip()));
+      }
+    }
+    List<String> groups = new ArrayList<>();
+    String names = request.getHeader(APP_GROUPS_HEADER);
+    if (names != null && !names.isBlank()) {
+      for (String name : names.split(",", -1)) {
+        groups.add(name.strip());
+      }
+    }
+    return AppAccess.listed(ids, groups);
   }
 
   @Override
@@ -72,7 +110,8 @@ public class HeaderAuthentication implements ApiFilter {
                   : UUID.fromString(sid),
               role,
               role == Role.ADMIN ? Set.of(ArgosPrincipal.PII_VIEW) : Set.of(),
-              false));
+              false,
+              appAccess(request)));
     }
     chain.doFilter(request, response);
   }

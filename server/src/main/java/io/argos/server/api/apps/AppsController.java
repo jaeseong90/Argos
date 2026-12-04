@@ -62,7 +62,7 @@ public class AppsController {
       @RequestParam(value = "env", required = false) String env,
       @RequestParam(value = "group", required = false) String group,
       @RequestParam(value = "q", required = false) String q) {
-    List<AppRecord> rows = apps.apps(env, group, q);
+    List<AppRecord> rows = apps.apps(env, group, q, scope.visibility());
     boolean truncated = rows.size() > AppsService.MAX_APPS;
     List<AppViews.App> out =
         apps.views(rows.subList(0, Math.min(rows.size(), AppsService.MAX_APPS)));

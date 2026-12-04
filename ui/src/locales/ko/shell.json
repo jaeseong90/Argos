@@ -33,7 +33,9 @@
       "page": "내 계정",
       "language": "언어",
       "theme": "테마",
-      "logout": "로그아웃"
+      "logout": "로그아웃",
+      "appsAll": "애플리케이션: 전체",
+      "appsListed_other": "애플리케이션: {{count, number}}개 지정"
     },
     "scopeOff": {
       "app": "이 화면에는 애플리케이션 선택이 적용되지 않습니다.",
@@ -100,7 +102,10 @@
     "customDashboard": "사용자 정의 대시보드",
     "globalMap": "전체 애플리케이션 맵",
     "explore": "트랜잭션 탐색",
-    "compare": "기간 비교"
+    "compare": "기간 비교",
+    "reports": "리포트",
+    "report": "리포트",
+    "alertRouting": "알림 라우팅"
   },
   "pending": {
     "title": "{{screen}} 화면은 아직 없습니다",
@@ -153,5 +158,9 @@
     "escape": "대화 상자 닫기·선택 해제",
     "list": "목록에서 이동하고 포커스한 행 열기",
     "help": "이 도움말 보기"
+  },
+  "noApps": {
+    "title": "아직 배정된 애플리케이션이 없습니다",
+    "description": "아직 배정된 애플리케이션이 없습니다. 관리자에게 요청하세요."
   }
 }

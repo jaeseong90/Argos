@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.storage.postgres.auth;
 
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.Role;
 import java.sql.Array;
 import java.sql.PreparedStatement;
@@ -35,13 +36,25 @@ public class UserRepository {
   /** Seconds a statement may take. */
   static final int QUERY_TIMEOUT_SECONDS = 10;
 
+  /**
+   * The application scope of {@code u} (ADR-0010 C-276, V019): {@code app_scope} and the granted
+   * application ids and group names of {@code user_app_grants}.
+   */
+  static final String APP_ACCESS_COLUMNS =
+      " u.app_scope,"
+          + " ARRAY(SELECT g.app_id FROM argos.user_app_grants g WHERE g.user_id = u.id"
+          + " AND g.kind = 'app' ORDER BY g.app_id) AS app_grant_ids,"
+          + " ARRAY(SELECT g.app_group FROM argos.user_app_grants g WHERE g.user_id = u.id"
+          + " AND g.kind = 'group' ORDER BY g.app_group) AS app_grant_groups";
+
   private static final String COLUMNS =
       "u.id, u.username, u.password_hash, u.role, u.enabled, u.must_change_password,"
           + " u.failed_logins, u.locked_until, u.lockout_level, u.kiosk_allowed,"
           + " CAST(u.kiosk_ip_allowlist AS text[]) AS kiosk_cidrs,"
           + " ARRAY(SELECT p.permission FROM argos.user_permissions p WHERE p.user_id = u.id"
           + " ORDER BY p.permission) AS permissions,"
-          + " u.created_at, u.updated_at";
+          + APP_ACCESS_COLUMNS
+          + ", u.created_at, u.updated_at";
 
   private static final String SELECT = "SELECT " + COLUMNS + " FROM argos.users u";
 
@@ -247,6 +260,7 @@ public class UserRepository {
    */
   public void markDeleted(UUID id, String anonymousName, String passwordHash, Instant now) {
     jdbc.update("DELETE FROM argos.user_permissions WHERE user_id = ?", id);
+    jdbc.update("DELETE FROM argos.user_app_grants WHERE user_id = ?", id);
     jdbc.update(
         "UPDATE argos.users SET username = ?, display_name = NULL, password_hash = ?,"
             + " enabled = FALSE, must_change_password = TRUE, failed_logins = 0,"
@@ -313,8 +327,72 @@ public class UserRepository {
         rs.getBoolean("kiosk_allowed"),
         strings(rs.getArray("kiosk_cidrs")),
         new LinkedHashSet<>(strings(rs.getArray("permissions"))),
+        appAccess(rs),
         instant(rs, "created_at"),
         instant(rs, "updated_at"));
+  }
+
+  /**
+   * The application scope of a row read with {@link #APP_ACCESS_COLUMNS}; an unknown stored value
+   * fails closed to a {@code listed} scope without grants.
+   */
+  static AppAccess appAccess(ResultSet rs) throws SQLException {
+    String scope = rs.getString("app_scope");
+    if ("all".equals(scope)) {
+      return AppAccess.ALL;
+    }
+    if (!"listed".equals(scope)) {
+      return AppAccess.listed(List.of(), List.of());
+    }
+    List<Integer> ids = new ArrayList<>();
+    Array idArray = rs.getArray("app_grant_ids");
+    if (idArray != null && idArray.getArray() instanceof Object[] items) {
+      for (Object item : items) {
+        if (item instanceof Number n) {
+          ids.add(n.intValue());
+        }
+      }
+    }
+    List<String> groups = new ArrayList<>();
+    Array groupArray = rs.getArray("app_grant_groups");
+    if (groupArray != null && groupArray.getArray() instanceof Object[] items) {
+      for (Object item : items) {
+        if (item != null) {
+          groups.add(item.toString());
+        }
+      }
+    }
+    return AppAccess.listed(ids, groups);
+  }
+
+  /**
+   * Replaces the application scope of a user and its grants (ADR-0010 C-276, V019): {@code all}
+   * removes every grant. Run inside {@link AuthTransactions#inTransaction} after locking the row.
+   *
+   * @param grantedBy the administrator, or null
+   */
+  public void replaceAppAccess(UUID id, AppAccess access, UUID grantedBy) {
+    jdbc.update("DELETE FROM argos.user_app_grants WHERE user_id = ?", id);
+    jdbc.update(
+        "UPDATE argos.users SET app_scope = ?, updated_at = now() WHERE id = ?",
+        access.scope().wire(),
+        id);
+    for (Integer appId : access.appIds()) {
+      jdbc.update(
+          "INSERT INTO argos.user_app_grants (user_id, kind, app_id, granted_by)"
+              + " VALUES (?, 'app', ?, ?)",
+          id,
+          appId,
+          grantedBy);
+    }
+    for (String group : access.groups()) {
+      jdbc.update(
+          "INSERT INTO argos.user_app_grants (user_id, kind, app_group, granted_by)"
+              + " VALUES (?, 'group', ?, ?)",
+          id,
+          group,
+          grantedBy);
+    }
   }
 
   static List<String> strings(Array array) throws SQLException {

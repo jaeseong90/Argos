@@ -5,12 +5,15 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -41,6 +44,9 @@ import java.util.UUID;
  * @param runbookUrl the runbook link, or null
  * @param messageTemplate the message template (allowed variables only, SEC-39), or null: the
  *     default message
+ * @param labels the rule's own labels (ADR-0010 C-274 (1)): at most 10, keys {@code
+ *     [a-z_][a-z0-9_]{0,31}} other than the built-in label names, values of 1 to 64 characters;
+ *     sorted by key
  */
 public record RuleSpec(
     String name,
@@ -63,7 +69,8 @@ public record RuleSpec(
     Channels channels,
     Duration renotifyInterval,
     String runbookUrl,
-    String messageTemplate) {
+    String messageTemplate,
+    Map<String, String> labels) {
 
   /** Validates the references and copies the lists. */
   public RuleSpec {
@@ -81,6 +88,55 @@ public record RuleSpec(
     Objects.requireNonNull(renotifyInterval, "renotifyInterval");
     activeTime = List.copyOf(activeTime);
     muteSchedules = List.copyOf(muteSchedules);
+    labels = labels == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(labels));
+  }
+
+  /** A rule without labels (rules and templates made before ADR-0010 C-274). */
+  public RuleSpec(
+      String name,
+      boolean enabled,
+      String templateKey,
+      Integer templateVersion,
+      Target target,
+      Kind kind,
+      String metric,
+      Duration window,
+      Duration forDuration,
+      EvaluationUnit evaluationUnit,
+      Condition condition,
+      Recover recover,
+      int minSamples,
+      NoData noData,
+      Duration warmupGrace,
+      List<ActiveTime> activeTime,
+      List<MuteSchedule> muteSchedules,
+      Channels channels,
+      Duration renotifyInterval,
+      String runbookUrl,
+      String messageTemplate) {
+    this(
+        name,
+        enabled,
+        templateKey,
+        templateVersion,
+        target,
+        kind,
+        metric,
+        window,
+        forDuration,
+        evaluationUnit,
+        condition,
+        recover,
+        minSamples,
+        noData,
+        warmupGrace,
+        activeTime,
+        muteSchedules,
+        channels,
+        renotifyInterval,
+        runbookUrl,
+        messageTemplate,
+        Map.of());
   }
 
   /** The same rule with {@code enabled} changed. */
@@ -106,7 +162,8 @@ public record RuleSpec(
         channels,
         renotifyInterval,
         runbookUrl,
-        messageTemplate);
+        messageTemplate,
+        labels);
   }
 
   /** The same rule for another application and environment (rule clone, 14 §4.13). */
@@ -132,7 +189,8 @@ public record RuleSpec(
         channels,
         renotifyInterval,
         runbookUrl,
-        messageTemplate);
+        messageTemplate,
+        labels);
   }
 
   /** Lower-case wire name of an enum constant. */

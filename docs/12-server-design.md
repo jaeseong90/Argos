@@ -225,7 +225,7 @@ WebSocket(`/ws`, `WebSocketHandler`):
 | 프레임 | JSON 텍스트. 프레임·토픽·close 코드의 정본은 14 §5다(C-167 (1)). 클라이언트 → `subscribe`·`unsubscribe`·`ping`, 서버 → `ack`·`push`·`error`·`pong`·`notice`·`reauth` |
 | 상한 | 연결당 구독 20, 수신 메시지 4 KiB, 사용자당 연결 5 |
 | 세션 폐기 | `SessionCookieService`의 폐기 이벤트를 구독해 해당 사용자 연결에 `{"op":"reauth"}` 프레임을 보내고 1초 내 close 4401. 클라이언트는 현재 URL을 보존한 채 `/login`으로 간다(C-167 (2)) |
-| 권한 | 1.0은 역할 검사만(조회자 이상). 1.x 앱 권한은 `SubscriptionManager.authorize()` 한 지점 |
+| 권한 | 역할 검사(조회자 이상, `admin` 토픽은 관리자) + 앱 범위(ADR-0010 C-276): 구독 때 `xlog`·`counter`·`active`와 앱을 지정한 `alert`는 볼 수 없는 앱이면 모르는 앱과 같은 `error invalid_params`, `overview` push는 볼 수 있는 앱의 행만, `alert` push는 볼 수 있는 앱의 알림만(서버 자기 알림은 `all` 범위만). 세션 점검(1초)이 그룹 변경으로 바뀐 가시 집합을 다시 계산해 보이지 않게 된 앱의 구독을 끝낸다 |
 
 ### 3.8 ClickHouse 배치 라이터
 
@@ -316,8 +316,9 @@ rule:
   channels: { warn: [ch-slack-ops], critical: [ch-slack-ops, ch-webhook-sms] }
   renotify_interval: 30m
   runbook_url: "https://..."
-  message_template: "..."              # 허용 변수만(SEC-39)
+  message_template: "..."              # 허용 변수만(SEC-39), labels.<key> 포함(C-274)
   template_id: "p95_latency"           # 기본 템플릿에서 만든 경우(F-S24 차이 표시용)
+  labels: { team: payments }           # 규칙 자체 라벨 ≤ 10(키 [a-z_][a-z0-9_]{0,31}, 내장 이름 예약, 값 1~64자). 5.8
 ```
 
 저장은 PG `alert_rules`(JSONB `spec` + 인덱스 컬럼 app·env·enabled). 변경 이력은 `alert_rule_history`(13 §12, C-111 (3)). 스키마 검증은 JSON Schema(14 문서가 공개).
@@ -354,22 +355,52 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 - 복구 임계치(히스테리시스): `recover.threshold`를 `recover.for` 동안 만족해야 RESOLVED. 없으면 `condition` 거짓이 `for/2` 지속.
 - 재알림: FIRING 유지 중 `renotify_interval`마다. ACKED면 중지, RESOLVED는 항상 전송.
 - NO_DATA: 요청 지표는 기본 ignore(저트래픽 오탐 방지). `instance_state` 규칙은 상태 머신이 아니라 레지스트리 전이 이벤트로 직접 FIRING/RESOLVED.
-- 그룹핑: `Grouper`가 (app, env, severity) 단위로 30초(`argos.alert.group-window`) 모아 한 통지로 합친다(최대 20건, 초과는 "외 N건").
+- 그룹핑: `Grouper`가 (app, env, severity) 단위로 30초(`argos.alert.group-window`) 모아 한 통지로 합친다(최대 20건, 초과는 "외 N건"). 통지 정책이 더한 채널은 정책마다 그 `group_by` 라벨 값으로 따로 묶는다(5.8).
+- 억제(5.8): 통지만 보류하고 상태 전이·`alert_events`는 그대로 쓴다. 보류한 전이의 행에 `inhibited_by`(원인 발화의 이벤트 id).
 
 ### 5.5 통지
 
 | 구성 | 설계 |
 |---|---|
-| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`. 그 외 변수 참조는 저장 시 400(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
+| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
 | 채널 | `EmailChannel`(SMTP STARTTLS 기본·인증서 검증, 끄기는 플래그+WARN), `SlackChannel`(Incoming Webhook, 목적지 검증 적용), `WebhookChannel`(JSON `{schema_version:1, alert:{…}, link}`, `X-Argos-Signature: t=<unix>,v1=<hmac-sha256(t + "." + body)>`, 채널별 서명 키) |
 | 목적지 검증(SEC-51) | `DestinationValidator.validate(url)`: ① 스킴 https(또는 `allow-http`) ② 호스트의 모든 A/AAAA 해석 ③ 하나라도 거부 대역(127/8, ::1, 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, 224/4, ff00::/8, 169.254.169.254, 서버 자신의 모든 주소)이면 거부, 단 `allow-cidrs`에 있으면 통과 ④ 전송은 해석한 IP에 고정 연결(`Host` 헤더 유지, 커스텀 `Dns` 리졸버) ⑤ 리다이렉트 미추종 ⑥ 타임아웃 연결 2초·읽기 3초 ⑦ 응답 본문 폐기, 상태 코드만 기록. 저장·테스트 전송·실제 전송 모두 같은 경로 |
 | 재시도·실패 | 전송 실패 3회(1s·5s·30s) 후 `notification_deliveries{status=failed}`. 채널 연속 실패 3회 → 채널 상태 `failing` + 다른 활성 채널 전부로 자기 알림 `channel_failure`(심각) + 관리 배지(F-S27) |
 | 비밀값 | 웹훅 URL 전체·SMTP 비밀번호·서명 키는 `EnvelopeCipher`로 암호화 저장, API는 `https://hooks.slack.com/****`로 마스킹 반환(SEC-52) |
-| 이력 | `alert_events`(전이), `notification_deliveries`(채널별 결과·응답 코드·재시도 수). 1년 보존 |
+| 이력 | `alert_events`(전이, 억제로 보류했으면 `inhibited_by`), `notification_deliveries`(채널별 결과·응답 코드·재시도 수, 정책 채널이면 `policy_id`). 1년 보존 |
+| 웹훅 라벨 | 본문 `alert.labels`(모든 항목에 같은 값인 라벨)와 `items[].labels`(항목의 라벨 전부)를 더한다. `schema_version` 1 유지(가산, C-274 (5)) |
 
 ### 5.6 기본 템플릿 (F-S24)
 
 `DefaultTemplates`는 01 문서 부록 A의 14종을 코드 상수(JSON)로 가진다. 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
+
+### 5.7 리포트 (F-S12, ADR-0010 C-275)
+
+| 구성 | 설계 |
+|---|---|
+| 기간(`ReportPeriods`) | 표시 시간대 `argos.server.timezone`(`ARGOS_TZ_DISPLAY`) 기준. 일간 = 그날 0시~다음 날 0시(서머타임 날은 23·25시간), 주간 = 월요일 0시~다음 월요일 0시. 비교 기간 = 바로 앞의 같은 길이 기간(대시보드 `prev`와 같음). 즉시 생성은 끝난 기간만(`day: not_complete`), 시작일이 62일 이내(`day: too_old`, 비교 기간까지 1m 롤업 보존 90일 안) |
+| 만들기(`ReportBuilder`) | 새 무거운 쿼리 없이 기존 조회 서비스만: 앱 하나는 `TxSeries`(`app_stat_1m` + 원본 꼬리, DD 병합 p95), 서비스 목록(총 시간 순 500개, Apdex = 서비스별 T의 요청 가중 평균, 상위 5는 요청 30건 이상), SQL·에러 그룹(신규·회귀)·외부 호스트 목록 서비스. 모든 애플리케이션은 전체 현황 템플릿 `overview/apps_*`(앱 ≤ 500, 기간당 1문장). 기간 계획은 분 단위 패밀리(`transactionsMinuteOnly`)라 30·45분 오프셋 시간대도 경계가 정확하다. 추이는 모든 경계가 배수가 되는 가장 큰 간격(1시간·30분·15분)으로 읽어 지역 시간·날짜 버킷으로 더한다(합·건수는 정확, 버킷 백분위는 합칠 수 없어 평균만). 수집 중단 분(D-18 `Outages`, 서버 중단은 한 번만), 알림(첫 FIRING 심각도별·직전 기간 수·상위 규칙 5·평균 확인·복구 시간·기간 끝에 열린 알림, 서버 자기 알림 제외), 배포(최대 50)는 PG에서 |
+| 스냅숏(`reports`) | JSON `schema_version: 1`(`ReportBody`, 14 §4.19), ≤ 512 KiB(넘으면 요청 적은 앱 행부터 잘라 `notes.apps_truncated`). 수집 문자열은 이름 512바이트·SQL 2 KiB·메시지 1 KiB로 자르고 제어 문자 치환. 사용자 ID·IP·바인드 값·URL 원문은 넣지 않는다. 보낸 것과 나중에 여는 것이 같다(다시 계산하지 않음) |
+| 예약(`ReportScheduler`) | `argos-reports` 1스레드가 매분(정각 + 5초) 활성 예약(앱 삭제된 예약 제외)마다: 최근 발송 시각(`latestDue`)이 24시간 넘게 지났으면 건너뜀(재기동 뒤 24시간 안이면 한 번 보냄), 그 기간을 이미 점유했으면 건너뜀, 빌드 실패 뒤 10분 안이면 건너뜀. 점유는 `UPDATE … SET last_period_from = ? WHERE last_period_from < ?` 한 문장(다중 노드·재기동에도 기간당 1회). 저장 때 최근 발송 기간을 보낸 것으로 표시해 저장 직후 과거 기간을 보내지 않는다. 빌드 실패면 점유를 되돌리고 `last_status = build_failed` |
+| 발송(`ReportDelivery`·`PayloadSender`) | 채널마다 `report_deliveries` 1행. 알림과 같은 목적지 검증·IP 고정·서명(`X-Argos-Signature`)·SMTP 정책, 재시도 1s·5s·30s(개발 빌드 `argos.testing.notify-retry-delays`). 이메일 = `multipart/alternative`(텍스트 + HTML, 모든 값 이스케이프, 수집 문자열 ≤ 120자, 이미지·외부 참조 없음, 링크는 `argos.web.public-url`의 리포트 화면만), Slack = 요약 몇 줄 + 링크, 웹훅 = `{schema_version:1, report:{id, kind, app, env, period, kpis, alerts}, link}`. 삭제·비활성 채널은 `dropped`. 리포트 발송은 알림 채널 상태(`failing`)를 바꾸지 않는다. 재기동으로 끊긴 `pending`은 다음 틱이 `failed`(`interrupted`) |
+| 정리(`ReportCleanupJob`) | `argos.ops.report-cleanup.cron`(기본 `0 10 4 * * *`, `enabled` 기본 true)에 `argos.retention.reports`(365일)보다 오래된 리포트를 지운다(발송 기록 CASCADE) |
+| PDF | 서버에서 만들지 않는다(C-275 (5)). 리포트 화면의 A4 인쇄 스타일 + 브라우저 인쇄 |
+
+### 5.8 라벨 라우팅·억제 (ADR-0010 C-274)
+
+| 구성 | 설계 |
+|---|---|
+| 라벨(`AlertLabels`) | 통지마다 내장 라벨 `app`(앱 이름)·`env`·`app_group`·`severity`·`rule`(규칙 이름)·`metric`·`target_type`과, 단위에 따라 `instance`·`service`·`host`(통계 차원 이름 = 저장된 대상 이름) + 규칙 자체 `labels`. 수집 원문은 라벨 값이 되지 않는다. 내장 이름은 규칙 라벨 키로 쓸 수 없다(400 `labels.<key>`/`reserved_key`) |
+| 일치 조건(`LabelMatcher`) | `=`·`!=`·`in`(값 ≤ 20)·`glob`(`*` 아무 문자열·`?` 한 글자, 1~64자). 정규식 없음(ReDoS·새 의존성 회피). glob은 `*`로 나눈 조각을 앞·뒤는 고정 비교, 가운데는 shift-and 비트 병렬로 왼쪽부터 한 번만 훑어 값 길이에 선형(`GlobPattern`). 통지에 없는 라벨의 조건은 `!=`를 포함해 항상 거짓(C-274 (7): 서버 자기 알림에는 `app`이 없다) |
+| 통지 정책(`NotificationPolicy`) | PG `notification_policies`(순서 `position` 0부터 연속, ≤ 100). 정책 = 이름·사용 여부·조건(AND, ≤ 8, 없으면 모든 통지)·채널(≤ 10, 기존 알림 채널)·`continue`(기본 false)·`group_by`(라벨 ≤ 10, 없으면 app·env·severity)·`renotify_interval`(없으면 규칙 값, `0s` 안 함, 그 밖 ≥ 5m). 위에서부터 평가해 처음 일치에서 멈추고 `continue`면 계속. 통지 대상 = 규칙의 심각도별 채널 ∪ 일치한 정책 채널. 같은 채널은 한 번, 처음 이름을 올린 쪽(규칙, 아니면 먼저 일치한 정책)의 채널로 센다. 정책이 없으면 지금과 같다 |
+| 묶음 | 규칙 채널은 지금처럼 (app, env, severity) 창. 정책 채널은 (정책, `group_by` 값) 창마다 같은 리딩 에지 규칙(30초). 앱·환경·심각도가 섞인 창의 제목·웹훅 `alert.app`·`env`는 공통 값만(없으면 null), 심각도는 높은 쪽. 통지(`AlertNotification.policyId`)가 정책을 알고 `notification_deliveries.policy_id`에 남긴다 |
+| 정책 재알림 | 정책의 `renotify_interval`은 그 정책 채널에서 규칙 간격을 대신한다. 엔진이 (단위, 정책)마다 마지막 통지 시각을 메모리에 두고 평가 때 FIRING(ACKED·억제 중 아님) 단위에 RENOTIFY를 그 정책 채널로만 보낸다. 규칙 간격의 RENOTIFY는 재정의한 정책 채널을 건너뛴다. 이벤트 규칙(`instance_state`·채널 실패)은 지금처럼 재알림 없음. 재기동 뒤 첫 기준은 `last_notified_at` |
+| 억제(`InhibitionRule`) | PG `inhibition_rules`(≤ 50). 규칙 = 원인 조건(1~8)·대상 조건(1~8)·같아야 하는 라벨(≤ 10, 둘 다 없으면 같음). 통지가 생길 때(FIRING·ESCALATED·RENOTIFY·NO_DATA 발화) 대상 조건과 맞고, 원인 조건과 맞는 FIRING·ACKED 단위(자기 자신 제외)가 `equal` 라벨 값이 같으면 통지를 보류한다. 상태 머신·`alert_events`·WS `alert` push는 그대로이고 전이 행에 `inhibited_by`(원인 발화의 이벤트 id)를 쓴다. 보류는 `alert_states.inhibited_by`·`firing_notified`(V017)로 재기동 뒤에도 유지. 보류한 통지 수는 카운터 `argos_alert_notifications_inhibited_total` |
+| 해제 | 매 평가 끝(`releaseHeld`)에 보류 중이고 아직 FIRING인 단위를 다시 검사해, 억제하는 원인이 더 없으면(원인 RESOLVED·규칙 비활성·억제 규칙 삭제) 한 번 통지한다: 그 발화가 한 번도 통지되지 않았으면 FIRING, 아니면 RENOTIFY. 다른 원인이 여전히 억제하면 그 원인으로 바꿔 기다린다. ACKED는 통지하지 않는다(재알림 없음 규칙). 음소거·활성 시간대 밖이면 다음 평가로 미룬다 |
+| RESOLVED | 한 번도 통지되지 않은 발화(`firing_notified = false`)의 RESOLVED는 보내지 않고 행에 `inhibited_by`를 남긴다. 통지된 발화의 RESOLVED는 억제와 관계없이 보낸다(5.4 "RESOLVED는 항상") |
+| 제외 | `channel_failure` 자기 알림(5.5, 실패 채널을 뺀 모든 채널)은 라우팅·억제를 타지 않는다. 그 밖의 서버 자기 규칙은 같은 라우팅을 탄다(`app` 조건은 불일치) |
+| 미리보기 | `RoutingService.preview`: 규칙(저장 전, `RuleCodec`으로 검증) 또는 라벨 집합 → 규칙의 심각도마다 라벨·일치 정책·최종 채널(출처)·대상으로 삼는 억제 규칙, 엔진에 물어 지금 보류시킬 활성 알림. `instance`·`service`·`host`는 단위마다 달라 요청 `labels`로만 준다. 아무것도 저장·전송하지 않는다 |
+| 변경 | 생성·수정·삭제·순서 변경은 트랜잭션 안에서 `alert_policy_history` 행을 쓰고(감사 이벤트 없음, C-274 (6)) 엔진의 `reloadRouting`을 부른다. 엔진은 기동·매분 하우스키핑에서도 다시 읽는다. 저장 형식이 깨진 행은 WARN과 함께 건너뛴다. 정책이 쓰는 채널은 삭제 409(`channel`/`referenced_by_policy`) |
 
 ## 6. 명령·설정 변경·킬 스위치
 
@@ -410,9 +441,9 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 |---|---|
 | 로그인 | `POST /api/v1/auth/login` {username, password} → bcrypt(cost 12) 검증 → `user_sessions` 행(id UUID, user_id, refresh_hash, created, last_seen, expires_abs = +24h, ua, ip) → 쿠키 설정 → 감사 `LOGIN_SUCCESS`. 실패 → `LOGIN_FAILED`(감사 이름은 16 §11.1, C-106 (7)), 카운터, 10회 → 잠금 15분(누진 30·60분, `locked_until`), 관리자 해제 |
 | 쿠키 | `argos_at`: JWT(EdDSA, 서버 키 `conf/jwt.key` 자동 생성) 15분, claims `sub, sid, role, iat, exp`. `argos_rt`: 불투명 32B, Path `/api/v1/auth/refresh`, Max-Age 86400, 8시간 비활동·24시간 절대(16 §7.1, C-106 (3)). `argos_at`의 Path는 `/`(C-107). 둘 다 `HttpOnly; Secure; SameSite=Strict`. `argos_csrf`: 비-httpOnly 랜덤 32B |
-| 검증 | 매 요청: `argos_at` 서명·만료 → `sid`의 세션이 유효한지 `SessionStatusCache`(DSN-12-10 5초 TTL) 확인(폐기·역할 변경은 16 §7.3 무효화 이벤트로 캐시를 즉시 비움, C-106 (4)) → `role`은 세션 레코드의 현재 값으로 덮어쓴다(JWT 클레임은 힌트) |
+| 검증 | 매 요청: `argos_at` 서명·만료 → `sid`의 세션이 유효한지 `SessionStatusCache`(DSN-12-10 5초 TTL) 확인(폐기·역할 변경은 16 §7.3 무효화 이벤트로 캐시를 즉시 비움, C-106 (4)) → `role`과 앱 범위(`users.app_scope`·`user_app_grants`, C-276)는 세션 레코드의 현재 값으로 덮어쓴다(JWT 클레임은 힌트) |
 | 리프레시 | `POST /auth/refresh`: `argos_rt` 해시 조회 → 유효하면 새 rt 발급(회전), 구 rt는 `rotated_from`에 보관 → 재사용 탐지(이미 회전된 rt 제시) 시 그 사용자의 세션 전부 폐기 + 감사 `SESSION_REUSE_DETECTED` |
-| 무효화 | 로그아웃·비밀번호 변경·역할 변경·관리자 강제 종료·계정 비활성화 → 세션 행 `revoked_at` + 이벤트 → WS 종료(3.7) |
+| 무효화 | 로그아웃·비밀번호 변경·역할 변경·앱 범위 변경(C-276, 사유 `role_changed`)·관리자 강제 종료·계정 비활성화 → 세션 행 `revoked_at` + 이벤트 → WS 종료(3.7) |
 | 동시 세션 | 사용자당 5. 초과 시 가장 오래된 세션 폐기 |
 | CSRF | 상태 변경 메서드에 `X-Argos-CSRF` 헤더 == `argos_csrf` 쿠키(더블 서브밋) **그리고** `Origin`(없으면 `Sec-Fetch-Site`) 검사. 실패는 403 `csrf_invalid`(14, C-106 (2)). 로그인 성공 시 csrf·sid 재발급(세션 고정 방지) |
 | 비밀번호 | 12~128자, 금지 목록(흔한 비밀번호 1만, 사용자명 포함), 복잡도 규칙 없음, 최초 로그인 강제 변경(`must_change_password`) |
@@ -423,7 +454,8 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 - 컨트롤러 메서드에 `@RequiresRole(ADMIN|OPERATOR|VIEWER)` 필수. OpenAPI 생성기가 이를 `x-argos-role`로 내보내고, 스펙 린트가 누락을 실패시킨다. `RoleMatrix`는 기동 시 핸들러 매핑을 훑어 미주석 엔드포인트가 있으면 **기동 실패**.
 - 관리자 전용: 사용자·역할, 토큰, 앱 삭제, 채널 URL·비밀값, ENV_DUMP·CONFIG_RELOAD, 설정 변경, 킬 스위치, 감사 로그, 삭제 API, 보존·개인정보 설정. `pii.view`(바인드 파라미터 full)는 역할이 아니라 관리자별 부여 권한이다(`user_permissions`, 기본 미부여, C-106 (6)). 운영자: 조회 + THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS + 규칙·음소거·ACK + 채널 선택. 조회자: 조회, CSV(감사).
-- 객체 수준: `command_results`는 요청자·관리자. 1.x 앱 권한은 `AppAccessPolicy` 한 지점.
+- 객체 수준: `command_results`는 요청자·관리자.
+- 앱 단위 권한(ADR-0010 C-276, SEC-50): 사용자마다 앱 범위 `all`(기본, 관리자는 늘 이것) 또는 `listed`(부여한 앱 id와 앱 그룹 이름, 그룹 부여는 나중에 그 그룹에 든 앱도 포함). 판정은 `AppAccessPolicy` 한 지점이다. `check(principal, appId)`: 볼 수 없는 앱은 존재하지 않는 앱과 같은 404 `not_found`(`AppScope.app`은 정책을 카탈로그보다 먼저 묻는다). `visibility(principal)`: 목록·전역 화면이 쿼리에서 거르는 가시 앱 집합(앱 목록·전체 현황과 KPI·전 앱 알림 이력·알림 통계·검색·전역 맵·리포트 목록). `requireAll(principal)`: 앱이 없는 전역 객체(서버 자기 규칙·자기 알림, 통지 정책·억제, 전체 리포트·예약)는 `all`만, `listed`는 403 `forbidden`(`app_access: all_required`)이고 목록에서는 빠진다. 다른 id로 가리키는 자원은 앱을 풀어 같은 판정을 한다: `/instances/{instanceId}/**`(지표·명령·유효 설정·보관), `/commands/{id}`(요청자 검사 뒤 인스턴스의 앱), `/transactions/{txId}`(찾은 행의 앱, 다른 앱 호출자·중복 행은 지움), `/traces/{traceId}`(루트 앱이 숨겨지면 404, 다른 숨김 앱 스팬은 시간만 남긴 `restricted`), 알림 규칙·이벤트 ACK·음소거(대상 앱), 리포트·예약(앱 없으면 `all`만). 맵은 숨김 앱을 이름 없는 `restricted` 노드 하나로 바꾸고 그 앱만 부르는 DB·호스트 노드를 뺀다. 앱 그룹 지도는 5초 캐시이고 관리자가 앱 그룹을 바꾸면 즉시 비운다. 범위·부여 변경은 역할 변경처럼 사용자의 세션을 모두 폐기한다(`role_changed`, WS `reauth` 뒤 4401, 감사 `APP_ACCESS_CHANGED`).
 
 ### 7.4 레이트 리밋·Actuator (SEC-55·56)
 
@@ -521,9 +553,11 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos.agent.auto-register.<env>` | `default: true` | F-S30 |
 | `argos.instance.archive-after` / `purge-after` | 7d / 30d | |
 | `argos.retention.xlog` / `profile` / `stat` / `metric` / `rollup-1m` / `rollup-1h` / `command-results` / `audit` / `alert-events` | 30d / 7d / 14d / 14d / 90d / 365d / 30d / 365d / 365d | 기동 시 TTL 적용(13 문서 절차) |
+| `argos.retention.reports` | 365d | PG `reports`(+ `report_deliveries`) 보존, 야간 정리 5.7(C-275) |
 | `argos.privacy.default-ip-mode` | masked | 설치 마법사 기본 선택(미결 18) |
 | `argos.ops.reconcile.cron` | `0 0 3 * * *` | |
 | `argos.ops.dictionary-cleanup.cron` / `enabled` | `0 30 3 * * *` / true | 9.6 사전 정리 야간 잡(C-244 (4)) |
+| `argos.ops.report-cleanup.cron` / `enabled` | `0 10 4 * * *` / true | 5.7 리포트 야간 정리(C-275) |
 | `argos.ops.disk.warn-ratio` / `emergency-ratio` / `stop-ratio` | 0.8 / 0.9 / 0.95 | F-S23 |
 | `argos.ops.storage-health-interval` | 1m | |
 | `argos.audit.sinks` | `[postgres]` | + `syslog://host:514`, `file:logs/audit.jsonl` |
@@ -551,6 +585,7 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos-command` | 1 | TTL·결과 조립 |
 | `argos-ops` | 1 | 정합·상태·보존·GC |
 | `argos-privacy-job` | 1 | 삭제 뮤테이션 |
+| `argos-reports` / `argos-report-send` / `argos-report-cleanup` | 1 / 2 / 1 | 리포트 예약 틱(매분) / 리포트 발송·재시도(대기 ≤ 1,000) / 야간 정리(5.7) |
 | web(Tomcat) | 가상 스레드(`spring.threads.virtual.enabled=true`) | REST·WS |
 
 메모리: JVM `-Xmx4g`(17 문서 예산 5 GiB 중 1 GiB는 Netty 직접 메모리·메타스페이스). 알림 윈도(`WindowProvider`)는 앱당 서비스 시리즈 500·외부 호스트 시리즈 500으로 제한하고(넘는 시리즈의 표본은 버리고 센다), 1초 슬롯은 HdrHistogram 객체 대신 비어 있지 않은 버킷만 long 목록(버킷 최저값<<40 | count)으로 두며 창을 읽을 때 같은 설정(1ms~1h, 유효 숫자 2)의 히스토그램 하나에 합친다. 백분위는 원시 표본을 직접 기록한 히스토그램과 비트 단위로 같다(`WindowPercentileEquivalenceTest`). 예산은 30앱 × 500서비스 외삽 400 MiB(힙의 10%) 이하이고 실측 외삽 339.4 MiB(슬롯 48바이트)를 `WindowHeapBudgetTest`가 단언한다(N-06 5,000 TPS 기준). 노드당 약 15,000 TPS 이상(N-06의 약 3배)에서는 점유 슬롯이 늘어 이 예산을 넘을 수 있다. 목표 장비 full 실행(WO-51·WO-53)의 class histogram으로 다시 확인한다(C-244 (1), C-245 (1)). 라이터 큐 200,000행 × 5 테이블 ≈ 300 MB 상한.
@@ -600,6 +635,7 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | F-S07, F-S29, SEC-21~24 | 6장 |
 | F-S08, SEC-80~84 | 8.1 |
 | F-S10, D-06, D-15, D-18, D-19 | 3.3, 3.5, 9.4 |
+| F-S12(C-275) | 5.7 |
 | F-S16, D-17 | 3.5 (5) |
 | F-S19, SEC-36 | 3.5 (4) |
 | F-S20, SEC-55 | 9.4, 7.4 |

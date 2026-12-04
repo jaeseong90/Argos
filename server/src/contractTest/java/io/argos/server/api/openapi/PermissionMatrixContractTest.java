@@ -113,8 +113,8 @@ class PermissionMatrixContractTest {
 
   @Test
   @DisplayName(
-      "T-API-001a POST /api/v1/admin/users documents username, roles, must_change_password and"
-          + " password; no email, which nothing would store")
+      "T-API-001a POST /api/v1/admin/users documents username, roles, must_change_password,"
+          + " password and app_access (ADR-0010 C-276); no email, which nothing would store")
   void createUserBody() {
     OpenApiSpec.Operation create =
         spec.operations().stream()
@@ -130,7 +130,8 @@ class PermissionMatrixContractTest {
                 .path("application/json")
                 .path("schema"));
     assertThat(schema.path("properties").propertyNames())
-        .containsExactlyInAnyOrder("username", "roles", "must_change_password", "password");
+        .containsExactlyInAnyOrder(
+            "username", "roles", "must_change_password", "password", "app_access");
   }
 
   @Test

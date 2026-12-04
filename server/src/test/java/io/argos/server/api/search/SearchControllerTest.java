@@ -2,10 +2,7 @@
 package io.argos.server.api.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.argos.server.api.error.ApiException;
-import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.traces.TraceService;
 import io.argos.server.api.traces.TraceView;
@@ -30,9 +27,10 @@ import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
 /**
  * The type detection of the global search (14 §4.11, 13 §2 tx_id format) and the application
- * permission check of the applications its id lookups find (SEC-50, 16 §7.11). In 1.0 every user
- * sees every application, so the check never refuses on a real server; a policy that refuses one
- * application shows that the found applications are checked.
+ * permission check of the applications its id lookups find (SEC-50, 16 §7.11, ADR-0010 C-276): a
+ * hit of an application the user may not see is no hit (search returns only visible applications'
+ * hits, counts too), a policy that refuses one application shows that the found applications are
+ * checked.
  */
 class SearchControllerTest {
 
@@ -71,7 +69,7 @@ class SearchControllerTest {
     assertThat(SearchController.looksLikeTxId("22578668038735671x", now)).isFalse();
   }
 
-  /** An access policy that refuses one application and records every check. */
+  /** An access policy that refuses one application and records every decision. */
   private static final class RecordingPolicy extends AppAccessPolicy {
 
     private final long refused;
@@ -82,11 +80,9 @@ class SearchControllerTest {
     }
 
     @Override
-    public void check(ArgosPrincipal principal, long appId) {
+    public boolean canSee(ArgosPrincipal principal, long appId) {
       checked.add(appId);
-      if (appId == refused) {
-        throw new ApiException(ErrorCode.FORBIDDEN);
-      }
+      return appId != refused;
     }
   }
 
@@ -159,8 +155,8 @@ class SearchControllerTest {
   @Test
   @Tag("req:SEC-50")
   @DisplayName(
-      "a transaction id found without an app restriction checks the found application: a refusal"
-          + " is passed on, an allowed one returns the match")
+      "T-SV-062e a transaction id found without an app restriction checks the found application:"
+          + " a hidden one is no hit, an allowed one returns the match")
   void txChecksTheFoundApplication() {
     long id = txId(NOW.minusSeconds(600));
     TransactionLookup lookup =
@@ -169,10 +165,12 @@ class SearchControllerTest {
     String q = Long.toUnsignedString(id);
 
     RecordingPolicy refuses5 = new RecordingPolicy(5);
-    assertThatThrownBy(
-            () -> controller(lookup, null, refuses5).search(q, "tx", null, null, null, null))
-        .isInstanceOf(ApiException.class)
-        .hasMessage("forbidden");
+    assertThat(
+            controller(lookup, null, refuses5)
+                .search(q, "tx", null, null, null, null)
+                .data()
+                .matches())
+        .isEmpty();
     assertThat(refuses5.checked).containsExactly(5L);
 
     RecordingPolicy refuses6 = new RecordingPolicy(6);
@@ -188,27 +186,38 @@ class SearchControllerTest {
   @Test
   @Tag("req:SEC-50")
   @DisplayName(
-      "a trace id checks every application of the trace's transactions (as traces_get does): a"
-          + " refused child application is passed on")
+      "T-SV-062e a trace id is a hit when its root application is visible (as traces_get), the"
+          + " count is that of the visible applications' transactions; a hidden root is no hit")
   void traceChecksEveryApplication() {
     TraceService traces = tracesHolding(List.of(node(5), node(6), node(6)));
     // Not an Argos-generated id (no plausible time in the first 4 bytes): the 24 h default.
     String trace = "00000001" + "0".repeat(23) + "9";
 
     RecordingPolicy refuses6 = new RecordingPolicy(6);
-    assertThatThrownBy(
-            () -> controller(null, traces, refuses6).search(trace, "trace", null, null, null, null))
-        .isInstanceOf(ApiException.class)
-        .hasMessage("forbidden");
-    assertThat(refuses6.checked).containsExactly(5L, 6L);
+    List<SearchResult.Match> child =
+        controller(null, traces, refuses6)
+            .search(trace, "trace", null, null, null, null)
+            .data()
+            .matches();
+    assertThat(child).hasSize(1);
+    assertThat(child.get(0).label()).contains("1 transaction").doesNotContain("3 transactions");
 
-    RecordingPolicy allows = new RecordingPolicy(-1);
+    RecordingPolicy refuses5 = new RecordingPolicy(5);
     assertThat(
-            controller(null, traces, allows)
-                .search(trace, "auto", null, null, null, null)
+            controller(null, traces, refuses5)
+                .search(trace, "trace", null, null, null, null)
                 .data()
                 .matches())
-        .hasSize(1);
-    assertThat(allows.checked).containsExactly(5L, 6L);
+        .as("hidden root")
+        .isEmpty();
+
+    RecordingPolicy allows = new RecordingPolicy(-1);
+    List<SearchResult.Match> all =
+        controller(null, traces, allows)
+            .search(trace, "auto", null, null, null, null)
+            .data()
+            .matches();
+    assertThat(all).hasSize(1);
+    assertThat(all.get(0).label()).contains("3 transactions");
   }
 }

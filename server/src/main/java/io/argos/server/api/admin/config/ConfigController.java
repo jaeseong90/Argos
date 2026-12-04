@@ -4,6 +4,7 @@ package io.argos.server.api.admin.config;
 import io.argos.server.admin.configchange.ConfigChangeService;
 import io.argos.server.admin.configchange.KillSwitchService;
 import io.argos.server.api.Envelope;
+import io.argos.server.api.apps.AppScope;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
@@ -48,8 +49,11 @@ public class ConfigController {
 
   private final ConfigChangeService changes;
   private final KillSwitchService killSwitch;
+  private final AppScope scope;
 
-  public ConfigController(ConfigChangeService changes, KillSwitchService killSwitch) {
+  public ConfigController(
+      ConfigChangeService changes, KillSwitchService killSwitch, AppScope scope) {
+    this.scope = scope;
     this.changes = changes;
     this.killSwitch = killSwitch;
   }
@@ -272,6 +276,8 @@ public class ConfigController {
   @ArgosSource({"postgres:app_config", "postgres:config_change_results", "memory:sessions"})
   public Envelope<List<ConfigDtos.EffectiveConfigEntry>> effective(
       @PathVariable("instanceId") int instanceId) {
+    // Operators: the instance's application must be in the caller's scope (ADR-0010 C-276).
+    scope.checkInstance(instanceId);
     return Envelope.of(
         changes.effective(instanceId).stream().map(ConfigDtos.EffectiveConfigEntry::of).toList());
   }

@@ -4,7 +4,7 @@
 // hidden in advance with useCan(permission); the server enforces every operation regardless
 // (x-argos-role, 403). /auth/me returns the role and the granted extra permissions (`pii.view`,
 // per administrator, C-106 (6)); the role-derived keys below mirror the docs/14 §7.1 table.
-import { roleAtLeast, useAuthStore, type Role } from './authStore';
+import { roleAtLeast, useAuthStore, type AppAccess, type Role } from './authStore';
 
 /** Keys whose minimum role decides (docs/14 §7.1). */
 const ROLE_PERMISSIONS = {
@@ -18,6 +18,8 @@ const ROLE_PERMISSIONS = {
   'events.create': 'operator',
   'alerts.rules.edit': 'operator',
   'alerts.ack': 'operator',
+  // Report schedules (ADR-0010 C-275 (7)): viewers read them, operators change them.
+  'reports.schedules.edit': 'operator',
   'instances.archive': 'operator',
   'config.view-effective': 'operator',
   'storage.view': 'operator',
@@ -38,14 +40,41 @@ const ROLE_PERMISSIONS = {
 /** Keys granted individually by the server (`permissions` of /auth/me). */
 const GRANTED_PERMISSIONS = ['pii.view'] as const;
 
-export type Permission = keyof typeof ROLE_PERMISSIONS | (typeof GRANTED_PERMISSIONS)[number];
+/**
+ * Keys that need the `all` application scope besides their minimum role (ADR-0010 C-276): global
+ * objects of no single application. A `listed` user does not see these menus and buttons; the
+ * server answers 403 `app_access: all_required` regardless.
+ */
+const ALL_APPS_PERMISSIONS = {
+  // Notification policies and inhibition rules (C-274): read by viewers, changed by operators.
+  'alerts.routing.view': 'viewer',
+  // Reports and report schedules of all applications (C-275).
+  'reports.all-apps': 'viewer',
+  // Server self rules (target type server).
+  'alerts.rules.server': 'operator',
+} as const satisfies Record<string, Role>;
+
+export type Permission =
+  | keyof typeof ROLE_PERMISSIONS
+  | keyof typeof ALL_APPS_PERMISSIONS
+  | (typeof GRANTED_PERMISSIONS)[number];
+
+/** Whether the scope sees every application (unknown counts as all: the server decides). */
+export function seesAllApps(appAccess: AppAccess | null | undefined): boolean {
+  return appAccess === null || appAccess === undefined || appAccess.scope === 'all';
+}
 
 /** Pure form of useCan for loaders and tests. */
 export function can(
   permission: Permission,
   role: Role | null,
   granted: readonly string[],
+  appAccess?: AppAccess | null,
 ): boolean {
+  if (permission in ALL_APPS_PERMISSIONS) {
+    const minimum = ALL_APPS_PERMISSIONS[permission as keyof typeof ALL_APPS_PERMISSIONS];
+    return roleAtLeast(role, minimum) && seesAllApps(appAccess);
+  }
   if ((GRANTED_PERMISSIONS as readonly string[]).includes(permission)) {
     // pii.view needs the grant and the administrator role (docs/14 §7.1: admin + pii.view).
     return granted.includes(permission) && roleAtLeast(role, 'admin');
@@ -58,5 +87,11 @@ export function can(
 export function useCan(permission: Permission): boolean {
   const role = useAuthStore((s) => s.role);
   const granted = useAuthStore((s) => s.permissions);
-  return can(permission, role, granted);
+  const appAccess = useAuthStore((s) => s.appAccess);
+  return can(permission, role, granted, appAccess);
+}
+
+/** The user's application scope (ADR-0010 C-276). */
+export function useAppAccess(): AppAccess {
+  return useAuthStore((s) => s.appAccess);
 }

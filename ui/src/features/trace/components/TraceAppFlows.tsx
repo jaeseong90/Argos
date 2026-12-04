@@ -15,6 +15,8 @@ import { formatDuration, formatNumber } from '../../../utils/format';
 import type { TraceAppColor } from '../model/appColors';
 import type { AppFlow, TraceAppRef } from '../model/traceOverview';
 
+import { RestrictedAppLabel } from './labels';
+
 function AppName({
   app,
   colors,
@@ -34,9 +36,14 @@ function AppName({
         style={color === undefined ? undefined : { background: tokenVar(color.token) }}
         aria-hidden="true"
       />
-      <SafeLink href={href} onNavigate={onNavigate}>
-        <SafeText value={app.app} />
-      </SafeLink>
+      {app.appId <= 0 ? (
+        // An application the user may not see (ADR-0010 C-276): no name, no link.
+        <RestrictedAppLabel />
+      ) : (
+        <SafeLink href={href} onNavigate={onNavigate}>
+          <SafeText value={app.app} />
+        </SafeLink>
+      )}
       <span className="trace-env">
         <SafeText value={app.env} />
       </span>

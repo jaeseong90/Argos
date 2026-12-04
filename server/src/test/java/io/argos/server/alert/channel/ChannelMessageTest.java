@@ -54,7 +54,8 @@ class ChannelMessageTest {
             Severity.CRITICAL,
             Instant.parse("2026-11-23T01:02:03.456789Z"),
             variables,
-            "shop/prod GET /orders p95 12000ms >= 10000ms for 5m");
+            "shop/prod GET /orders p95 12000ms >= 10000ms for 5m",
+            labels());
     return new AlertNotification(
         new Group(3, "shop", "prod", Severity.CRITICAL),
         Kind.FIRING,
@@ -66,10 +67,24 @@ class ChannelMessageTest {
         List.of(item.eventId()));
   }
 
+  /** The labels of the sample item (ADR-0010 C-274 (1)). */
+  private static Map<String, String> labels() {
+    Map<String, String> labels = new LinkedHashMap<>();
+    labels.put("app", "shop");
+    labels.put("env", "prod");
+    labels.put("severity", "critical");
+    labels.put("rule", "p95 latency");
+    labels.put("metric", "response_time_p95");
+    labels.put("target_type", "instance");
+    labels.put("instance", "web-01:8080");
+    labels.put("team", "payments");
+    return labels;
+  }
+
   @Test
   @DisplayName(
       "T-API-008a the webhook payload is schema_version 1 with the snapshot's fields and only the"
-          + " allowed template variables")
+          + " allowed template variables; alert.labels and items[].labels are additive (C-274)")
   void payloadSnapshot() throws Exception {
     JsonNode actual = JSON.readTree(ChannelMessage.of(sample()).webhookJson());
     JsonNode expected;

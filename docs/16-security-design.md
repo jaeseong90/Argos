@@ -545,7 +545,7 @@ GET    /api/v1/admin/privacy/jobs/{job_id}  → 상태(QUEUED|RUNNING|DONE|FAILE
 
 ### 6.11 알림 템플릿 허용 변수
 
-`{app}`, `{env}`, `{instance}`, `{service}`, `{host}`(외부 호스트명), `{metric}`, `{value}`, `{threshold}`, `{severity}`, `{duration}`, `{state}`, `{since}`, `{link}`, `{runbook}`, `{rule}`. 템플릿 저장 시 `\{[a-z_]+\}` 토큰이 이 집합 밖이면 `400 invalid_template_variable`. 렌더러는 변수 치환 외의 표현식·HTML을 지원하지 않는다(`ST-39-1`).
+`{{app}}`, `{{env}}`, `{{instance}}`, `{{service}}`, `{{host}}`(외부 호스트명), `{{metric}}`, `{{value}}`, `{{threshold}}`, `{{severity}}`, `{{duration}}`, `{{started_at}}`, `{{link}}`, `{{runbook}}`, `{{rule}}`, 그리고 `{{labels.<key>}}`(통지의 라벨, ADR-0010 C-274 (5): 키 `[a-z_][a-z0-9_]{0,31}`). 사용자 라벨은 운영자가 규칙에 입력한 값이고 내장 라벨(`instance`·`service`·`host` 포함)은 이미 허용된 변수와 같은 이름 값이라 수집 원문이 새로 들어오지 않는다(SEC-39 위반 아님). 템플릿 저장 시 `{{…}}` 참조가 이 집합 밖이면(모르는 이름, `{{app.name}}` 같은 다른 점 경로, 필터, 식) `422 template_variable_forbidden`. 렌더러는 변수 치환 외의 표현식·HTML을 지원하지 않고, 값은 평문으로 한 번만 치환한다(값 안의 `{{…}}`도 다시 평가하지 않음, `ST-39-1`).
 
 ## 7. UI·API 인증·세션
 
@@ -593,7 +593,7 @@ CREATE TABLE user_sessions (
 CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at IS NULL;
 ```
 
-검사 지점: (1) 모든 API 요청: JWT 서명·exp 검증 후 `sid`를 `SessionStateCache`(Caffeine, 키 sid, 값 active|revoked, TTL 5초(DSN-12-10), `SessionRevokedEvent` 무효화 이벤트로 즉시 갱신, ADR-0010 C-106 (4))에서 확인. revoked면 401. (2) 리프레시: 7.2. (3) WebSocket: 7.7. 단일 노드이므로 캐시 무효화는 프로세스 내 이벤트로 즉시 반영된다(`ST-42-1`: 역할 강등 후 다음 요청 403).
+검사 지점: (1) 모든 API 요청: JWT 서명·exp 검증 후 `sid`를 `SessionStateCache`(Caffeine, 키 sid, 값 active|revoked, TTL 5초(DSN-12-10), `SessionRevokedEvent` 무효화 이벤트로 즉시 갱신, ADR-0010 C-106 (4))에서 확인. revoked면 401. (2) 리프레시: 7.2. (3) WebSocket: 7.7. 단일 노드이므로 캐시 무효화는 프로세스 내 이벤트로 즉시 반영된다(`ST-42-1`: 역할 강등 후 다음 요청 403). 캐시 항목은 사용자의 현재 역할·추가 권한과 앱 범위(`users.app_scope`, `user_app_grants`, C-276)를 함께 담고, 범위·부여 변경은 역할 변경과 같이 세션을 폐기하므로 이벤트로 즉시 비워진다.
 
 ### 7.4 무효화 훅
 
@@ -601,7 +601,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 |---|---|
 | 로그아웃 | 현재 세션 revoked(logout), 쿠키 삭제 |
 | 비밀번호 변경·초기화 | 사용자의 모든 세션 revoked(password_changed), 현재 세션은 재발급 |
-| 역할·권한 변경 | 모든 세션 revoked(role_changed) → 재로그인 |
+| 역할·권한 변경, 앱 범위(`app_scope`·`user_app_grants`) 변경(C-276) | 모든 세션 revoked(role_changed) → 재로그인. 앱 범위 변경은 감사 APP_ACCESS_CHANGED(before/after) |
 | 관리자 강제 종료 | 지정 세션 또는 사용자 전체 revoked(admin_terminated), 감사 |
 | 계정 비활성화·삭제 | 전체 revoked(account_disabled). 사용자 삭제는 soft delete다: `users.deleted_at`, 같은 문장에서 사용자명 `deleted-<id>` 익명화·비밀번호 해시를 아무도 모르는 무작위 비밀의 해시로 교체·비활성화·kiosk 승인과 추가 권한 제거·세션 폐기. 행은 `agent_tokens.issued_by`·`commands.requested_by` 참조 때문에 남고, 감사 로그의 옛 이름은 그대로 둔다(감사 USER_DELETED, C-231 (5)) |
 | 앱 삭제 | soft delete: `apps.deleted_at`, 저장 이름 뒤에 `#deleted-<id>`(같은 (name, env)로 새 앱 등록 가능), 앱의 모든 토큰 폐기(사유 `app_deleted`) → 그 토큰의 에이전트 세션 종료(2.4). ClickHouse 데이터는 보존 기간까지 남는다(감사 APP_DELETED, C-231 (5)) |
@@ -623,7 +623,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 ### 7.7 WebSocket
 
 - 핸드셰이크 인터셉터: `argos_at` 쿠키 JWT 검증 + `sid` 활성 확인 + `Origin == public-origin`. 실패 시 WS 종료 코드가 아니라 HTTP 401(쿠키 없음·위조·세션 없음)·403(교차 Origin)으로 업그레이드 거부. 업그레이드 뒤에는 세션 레코드의 폐기·비활성·절대 만료만 서버가 `reauth` 프레임을 보낸 뒤 `close(4401)`로 끝낸다(C-213 (1)).
-- 구독 메시지 `{type:"subscribe", topic:"xlog|counter|active|alerts", app_id, env}`: 역할 검사(조회자 이상 전부 허용, 1.x 앱 권한 지점 예약). 연결당 구독 20개, 수신 메시지 4 KiB, 초과 시 `close(4413)`.
+- 구독 메시지 `{type:"subscribe", topic:"xlog|counter|active|alerts", app_id, env}`: 역할 검사(조회자 이상 전부 허용) + 앱 범위(C-276): 앱을 지정한 구독은 볼 수 없는 앱이면 모르는 앱과 같은 `error invalid_params`, `overview` push는 볼 수 있는 앱의 행만, `alert` push는 볼 수 있는 앱의 알림만(서버 자기 알림은 `all` 범위만). 세션 점검(1초)이 앱 그룹 변경으로 바뀐 가시 집합을 반영해 보이지 않게 된 앱의 구독을 끝낸다. 연결당 구독 20개, 수신 메시지 4 KiB, 초과 시 `close(4413)`.
 - `WsConnectionRegistry(sid → connections)`: 세션 무효화 이벤트 1초 내 `close(4401)`(`ST-44-3`).
 - 액세스 토큰 만료(15분) 시 WS를 끊지 않는다. 연결은 세션 레코드가 유효한 동안 살아 있고, 서버가 세션 상태를 1초마다 다시 읽는다(`SessionStateCache`). `reauth`는 서버 → 클라이언트 알림 프레임 `{"op":"reauth"}`이다(14 §5.2, C-167 (2)): 세션이 만료·폐기되면 서버가 보내고 `close(4401)`로 닫으며, 클라이언트는 현재 URL을 보존한 채 `/login`으로 간다. 클라이언트가 보내는 `reauth`(새 JWT 전달)는 없다. 서버는 클라이언트가 보낸 `reauth`를 알 수 없는 op로 보고 `error invalid_params`로 답한다(C-213 (2)).
 
@@ -656,7 +656,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 
 ### 7.10 권한 매트릭스
 
-역할: `ADMIN` ⊃ `OPERATOR` ⊃ `VIEWER`. 권한 `pii.view`는 관리자별로 부여하는 추가 권한이다(`user_permissions`, 기본 미부여, ADR-0010 C-106 (6)). OpenAPI 각 operation에 `x-argos-role: admin|operator|viewer`(+ 개인정보 표시 operation은 `x-argos-pii: view`)를 표기하고, 스펙 린트는 누락 시 실패, 테스트 생성기는 (operation × 역할 3) 요청을 만들어 허용·거부를 단언한다(`ST-49-1`).
+역할: `ADMIN` ⊃ `OPERATOR` ⊃ `VIEWER`. 권한 `pii.view`는 관리자별로 부여하는 추가 권한이다(`user_permissions`, 기본 미부여, ADR-0010 C-106 (6)). 역할과 따로 사용자마다 앱 범위(`all` 또는 지정한 앱·앱 그룹, C-276, 7.11)가 있어, 아래 표의 "○"는 그 사용자가 볼 수 있는 앱에 대해서만이다(볼 수 없는 앱은 404, 앱 없는 전역 객체는 `all` 범위만). OpenAPI 각 operation에 `x-argos-role: admin|operator|viewer`(+ 개인정보 표시 operation은 `x-argos-pii: view`)를 표기하고, 스펙 린트는 누락 시 실패, 테스트 생성기는 (operation × 역할 3) 요청을 만들어 허용·거부를 단언한다(`ST-49-1`).
 
 | 엔드포인트 그룹 | 조회자 | 운영자 | 관리자 |
 |---|---|---|---|
@@ -669,18 +669,22 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 알림 규칙 생성·수정·삭제·비활성, 음소거, ACK | × | ○ | ○ |
 | 알림 채널 생성·URL/비밀값 변경·삭제·테스트 전송 | × | × | ○ |
 | 알림 채널 선택(규칙에 연결) | × | ○ | ○ |
+| 알림 라우팅 조회: 통지 정책·억제 규칙·변경 이력·미리보기(`POST /alerts/routing/preview`, 저장·전송 없음)(14 §4.13, C-274). 앱 단위 권한(C-276)에서는 전역 객체라 모든 애플리케이션 범위만 | ○ | ○ | ○ |
+| 통지 정책·억제 규칙 생성·수정·삭제·순서 변경(채널 선택 포함, 정책 ≤ 100·억제 ≤ 50). 감사 이벤트 없음(`x-argos-audit: none`, 변경은 `alert_policy_history`에 남음, C-274 (6)). 앱 단위 권한(C-276)에서는 모든 애플리케이션 범위만 | × | ○ | ○ |
 | 에러 이슈 상태 변경(열림·해결·무시, `PUT /apps/{appId}/errors/groups/{groupId}/status`, 14 §4.8, C-266). 조회자는 목록·상세에서 상태와 이력을 읽기만 한다. 감사 이벤트 없음(`x-argos-audit: none`, 11.1 닫힌 목록, 변경 기록은 PG `error_issue_history`) | × | ○ | ○ |
 | 앱 등록 승인·앱 그룹·Apdex T·등록 정책 | × | × | ○ |
 | 앱 삭제 | × | × | ○ |
 | 토큰 발급·회전·폐기 | × | × | ○ |
 | 설정 변경(F-S29)·되돌리기·킬 스위치·커스텀 메서드(모두 `ConfigPush`, 5.1·C-103) | × | × | ○ |
-| 사용자·역할·세션 강제 종료·잠금 해제 | × | × | ○ |
+| 사용자·역할·세션 강제 종료·잠금 해제·애플리케이션 범위(모든 애플리케이션 / 지정 앱·앱 그룹, C-276) | × | × | ○ |
 | 감사 로그 조회·내보내기 | × | × | ○(감사) |
 | 개인정보 삭제 API·개인정보 설정 | × | × | ○ |
 | 보존 설정·TLS 리로드·마스터 키 상태 | × | × | ○ |
 | 자기 계정(비밀번호 변경·세션 목록·로그아웃) | ○ | ○ | ○ |
 | 사용자 정의 대시보드 목록·조회·생성·복제(14 §4.18, C-266) | ○ | ○ | ○ |
 | 사용자 정의 대시보드 수정·삭제 | 소유자 | 소유자 | ○(읽을 수 있는 것만: 자기 것·공유된 것) |
+| 리포트 목록·조회·즉시 생성(분당 10건)·예약과 발송 기록 조회(14 §4.19, C-275). 감사 이벤트 없음(`x-argos-audit: none`, 11.1 닫힌 목록: 리포트는 수집·알림·접근을 바꾸지 않음). 앱 단위 권한(C-276)에서는 볼 수 있는 앱의 리포트·예약만, 모든 애플리케이션 리포트·예약은 모든 애플리케이션 범위만 | ○ | ○ | ○ |
+| 리포트 예약 생성·수정·삭제(채널 선택 포함, 14 §4.19) | × | ○ | ○ |
 | `/actuator/health` | 무인증 | | |
 | `GET /downloads/argos-agent.tar.gz`·`GET /downloads/argos-agent.jar`(에이전트 내려받기, ADR-0010 C-273) | 무인증 | | |
 | `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
@@ -689,7 +693,16 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 
 ### 7.11 객체 수준 권한
 
-식별자형 리소스(명령·명령 결과·세션·토큰·채널·개인정보 작업·설정 변경·사용자 정의 대시보드)는 UUIDv4. 사용자 정의 대시보드(C-266)는 비공개면 소유자만 읽고 그 밖에는 관리자에게도 404(존재를 숨김), 공유면 로그인 사용자 모두 읽으며, 수정·삭제는 `ObjectAccessPolicy.requireOwnerOrAdmin`(그 밖은 403 `not_owner`). `GET /commands/{id}`·`/commands/{id}/result`는 `requested_by == principal` 또는 ADMIN(`ST-50-1`). 앱 범위 조회는 `app_id` 필수이며 1.x 앱 권한은 `AppAccessPolicy.check(principal, appId)` 한 지점에서 필터한다(1.0은 항상 허용).
+식별자형 리소스(명령·명령 결과·세션·토큰·채널·개인정보 작업·설정 변경·사용자 정의 대시보드)는 UUIDv4. 사용자 정의 대시보드(C-266)는 비공개면 소유자만 읽고 그 밖에는 관리자에게도 404(존재를 숨김), 공유면 로그인 사용자 모두 읽으며, 수정·삭제는 `ObjectAccessPolicy.requireOwnerOrAdmin`(그 밖은 403 `not_owner`). `GET /commands/{id}`·`/commands/{id}/result`는 `requested_by == principal` 또는 ADMIN(`ST-50-1`). 앱 범위 조회는 `app_id` 필수이며 앱 단위 권한은 `AppAccessPolicy` 한 지점에서 판정한다(ADR-0010 C-276).
+
+앱 단위 권한(C-276): 역할은 사용자당 하나 그대로이고, 사용자마다 **앱 범위** `all`(기본, 마이그레이션 V019로 기존 사용자 전부) 또는 `listed`(부여 목록 `user_app_grants`: 앱 id 또는 앱 그룹 이름, 그룹 부여는 나중에 그 그룹에 든 앱도 포함)를 둔다. 관리자는 늘 `all`(API 400 `app_access.scope: admin_all`, DB `CHECK (role <> 'ADMIN' OR app_scope = 'all')`, `listed` 사용자를 관리자로 올리면 `all`).
+
+- **판정**: 범위는 요청의 principal(세션 레코드의 현재 값, 7.3)에 실려 온다. `check(principal, appId)`는 볼 수 없는 앱에 404 `not_found`(존재하지 않는 앱과 같은 응답, 비공개 대시보드와 같다). `AppScope.app`은 정책을 카탈로그 조회보다 먼저 묻는다. principal이 없으면 401, 알 수 없는 저장값은 부여 없는 `listed`로(닫힌 쪽).
+- **다른 id로 가리키는 자원**: 그 자원의 앱을 풀어 같은 판정을 한다. `/instances/{instanceId}/**`(지표·명령·유효 설정·보관), `/commands/{id}`·`/result`(요청자 검사 뒤, 복호화·감사 전에 인스턴스의 앱), `/transactions/{txId}`·`/baseline`·`/export`(`app` 힌트를 먼저, 찾은 행의 앱. 다른 숨김 앱의 호출자·중복 행은 응답에서 지움), `/traces/{traceId}`(루트 앱이 숨겨지면 404, 다른 숨김 앱 트랜잭션은 시간만 남긴 `restricted`), 에러 그룹·SQL·외부 호스트·서비스(경로의 앱), 알림 이벤트 ACK(활성 알림의 앱)·규칙(대상 앱)·음소거(대상 앱·인스턴스·규칙의 앱), 리포트·예약(앱, 없으면 `all`만), 사용자 정의 대시보드 위젯 데이터(위젯이 부르는 앱 API가 404 → "접근 권한 없음").
+- **목록·전역 화면**: 서버가 쿼리에서 볼 수 있는 앱만 남긴다(앱 목록·앱 선택기, 전체 현황 행과 `alerts_firing_total`, 전 앱 알림 이력·활성 알림·알림 통계, 검색(건수 포함), 전역·앱 맵, 리포트 목록). 맵은 숨김 앱을 이름 없는 `restricted` 노드 하나로 바꾼다.
+- **`all` 범위만**: 앱이 없는 전역 객체(서버 자기 규칙·자기 알림, 통지 정책·억제 C-274, 모든 애플리케이션 리포트·예약 C-275, 대상 없는 음소거). `listed`에게는 목록에서 빠지고 id로는 404, 만들기는 403 `forbidden`(`app_access: all_required`). `listed` 운영자는 자기 앱 규칙만 만든다. 채널 이름 목록은 전역이라 그대로 보인다(URL·비밀값은 원래 관리자 전용).
+- **변경 반영**: 범위·부여 변경은 역할 변경처럼 사용자의 세션을 모두 폐기(`role_changed`, 7.4)하고 WS는 `reauth` 뒤 4401, 감사 `APP_ACCESS_CHANGED`(before/after: `app_scope`, `app_ids`, `app_groups`). 앱 그룹 변경은 사용자 변경이 아니므로 세션을 끊지 않는다: 정책의 앱 그룹 지도(5초 캐시)를 관리자가 그룹을 바꿀 때 즉시 비우고, WS 세션 점검이 가시 집합을 다시 계산한다.
+- **누락 방지**: 계약 시험 T-SEC-49d가 OpenAPI의 `{appId}`·`{instanceId}` 경로 또는 `app` 질의 매개변수를 가진 모든 operation(관리자 전용은 관리자가 늘 `all`이라 제외)을 부여 없는 `listed` 사용자로 불러 404와 정책의 거절을 단언한다. 새 엔드포인트가 검사를 빠뜨리면 실패한다.
 
 ### 7.12 Actuator
 
@@ -712,6 +725,8 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 표준 본문 `{code, message, details?, request_id}`. 5xx는 `code:"internal_error"`와 `request_id`만. 예외 메시지·스택·SQL·파일 경로·클래스 이름은 응답에 넣지 않는다(`@ControllerAdvice`, `server.error.include-*=never`). 테스트는 의도적 예외 주입 후 본문 스냅샷(`ST-56-2`).
 
 ## 8. 알림 채널 보안
+
+예약 리포트 발송(C-275, 12 §5.7)도 같은 채널·같은 규칙을 쓴다: 실제 전송마다 목적지 검증(8.1)·해석한 IP 고정·리다이렉트 미추종, 웹훅 서명(8.4), SMTP 정책(8.5). 메일 HTML은 모든 값을 이스케이프하고 수집 문자열을 120자로 자르며 이미지·스타일시트·스크립트·외부 주소가 없다(링크는 `argos.web.public-url`의 리포트 화면 하나, O-P01). 발송 기록에는 응답 본문·수신자·URL을 남기지 않는다.
 
 ### 8.1 웹훅 목적지 검증 알고리즘
 
@@ -930,12 +945,12 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 
 ### 11.1 이벤트 카탈로그
 
-열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 74개(C-238 (5) 최종 승인). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
+열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 75개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
 
 | 그룹 | 이벤트 | 단계 | 대상·추가 필드 |
 |---|---|---|---|
 | 인증 | LOGIN_SUCCESS, LOGIN_FAILED, ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, LOGOUT, SESSION_REVOKED(reason), SESSION_REUSE_DETECTED, KIOSK_SESSION_ISSUED, PASSWORD_CHANGED, PASSWORD_RESET, MUST_CHANGE_ENFORCED | M | user, sid, ip, ua |
-| 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after) | M | target user |
+| 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after), APP_ACCESS_CHANGED(before/after: `app_scope` all·listed, `app_ids`, `app_groups`, C-276) | M | target user |
 | 토큰 | TOKEN_ISSUED(prefix, expires), TOKEN_ROTATED, TOKEN_REVOKED, TOKEN_EXPIRED, AGENT_AUTH_FAILED(ip, prefix?), AGENT_AUTH_BLOCKED(ip), AGENT_SESSION_REJECTED(reason) | M | app, token prefix |
 | 앱·인스턴스 | APP_CREATED, APP_UPDATED, APP_DELETED, APP_APPROVED, APP_REJECTED, INSTANCE_ARCHIVED, INSTANCE_DELETED, EVENT_CREATED, EVENT_DELETED(배포 등 이벤트 마커 `POST`/`DELETE /events`, 행위자는 사용자 또는 앱 토큰 prefix) | M | app, env |
 | 알림 | RULE_CREATED/UPDATED/DELETED/DISABLED, RULE_ACKED, MUTE_CREATED/DELETED, CHANNEL_CREATED/UPDATED/DELETED, CHANNEL_TEST_SENT(status), CHANNEL_SIGNING_KEY_ROTATED | M | rule, channel |

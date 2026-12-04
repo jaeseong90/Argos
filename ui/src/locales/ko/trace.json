@@ -160,5 +160,9 @@
     "figures_other": "호출 {{calls}}건 · {{time}}",
     "errors_other": "실패 {{errors}}건",
     "onPath": "가장 오래 걸린 경로"
+  },
+  "restricted": {
+    "label": "제한된 애플리케이션",
+    "note": "볼 수 없는 애플리케이션의 트랜잭션입니다. 시간만 표시합니다."
   }
 }

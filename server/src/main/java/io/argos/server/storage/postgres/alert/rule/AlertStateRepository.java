@@ -24,7 +24,7 @@ public class AlertStateRepository {
       "rule_id, unit_key, app_id, env, target_kind, target_id, target_name, state, severity,"
           + " state_since, pending_since, firing_since, recover_since, last_notified_at,"
           + " deescalate_to, before_no_data, event_id, event_ts, value, threshold, acked_by,"
-          + " acked_at, ack_note";
+          + " acked_at, ack_note, inhibited_by, firing_notified";
 
   private final JdbcTemplate jdbc;
 
@@ -40,7 +40,7 @@ public class AlertStateRepository {
         "INSERT INTO argos.alert_states ("
             + COLUMNS
             + ", updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, now()) ON CONFLICT (rule_id, unit_key) DO UPDATE SET app_id ="
+            + " ?, ?, ?, ?, now()) ON CONFLICT (rule_id, unit_key) DO UPDATE SET app_id ="
             + " EXCLUDED.app_id, env = EXCLUDED.env, target_kind = EXCLUDED.target_kind, target_id"
             + " = EXCLUDED.target_id, target_name = EXCLUDED.target_name, state = EXCLUDED.state,"
             + " severity = EXCLUDED.severity, state_since = EXCLUDED.state_since, pending_since ="
@@ -49,7 +49,9 @@ public class AlertStateRepository {
             + " deescalate_to = EXCLUDED.deescalate_to, before_no_data = EXCLUDED.before_no_data,"
             + " event_id = EXCLUDED.event_id, event_ts = EXCLUDED.event_ts, value ="
             + " EXCLUDED.value, threshold = EXCLUDED.threshold, acked_by = EXCLUDED.acked_by,"
-            + " acked_at = EXCLUDED.acked_at, ack_note = EXCLUDED.ack_note, updated_at = now()",
+            + " acked_at = EXCLUDED.acked_at, ack_note = EXCLUDED.ack_note, inhibited_by ="
+            + " EXCLUDED.inhibited_by, firing_notified = EXCLUDED.firing_notified, updated_at ="
+            + " now()",
         r.ruleId(),
         r.unitKey(),
         r.appId(),
@@ -72,7 +74,9 @@ public class AlertStateRepository {
         r.threshold(),
         r.ackedBy(),
         ts(r.ackedAt()),
-        r.ackNote());
+        r.ackNote(),
+        r.inhibitedBy(),
+        r.firingNotified());
   }
 
   /** Every stored state (the engine's restore). */
@@ -129,7 +133,9 @@ public class AlertStateRepository {
         threshold,
         rs.getObject(21, UUID.class),
         instant(rs.getTimestamp(22)),
-        rs.getString(23));
+        rs.getString(23),
+        rs.getObject(24, UUID.class),
+        rs.getBoolean(25));
   }
 
   /**
@@ -158,6 +164,8 @@ public class AlertStateRepository {
    * @param ackedBy the acknowledging user
    * @param ackedAt the acknowledgement time
    * @param ackNote the acknowledgement note
+   * @param inhibitedBy the source firing that holds the unit's notifications (V017, C-274), or null
+   * @param firingNotified false while the current firing's notification is held (V017)
    */
   public record StateRow(
       UUID ruleId,
@@ -182,5 +190,7 @@ public class AlertStateRepository {
       Double threshold,
       UUID ackedBy,
       Instant ackedAt,
-      String ackNote) {}
+      String ackNote,
+      UUID inhibitedBy,
+      boolean firingNotified) {}
 }

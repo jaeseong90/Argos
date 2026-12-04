@@ -5,8 +5,10 @@ import io.argos.server.alert.api.AlertNotification;
 import io.argos.server.alert.api.AlertNotification.Group;
 import io.argos.server.alert.api.AlertNotification.Item;
 import io.argos.server.alert.api.AlertNotification.Kind;
+import io.argos.server.alert.api.AlertNotification.Severity;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,54 +19,105 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Groups notifications per (application, environment, severity) (12 §5.4, F-S17 S) with the
- * leading-edge rule of the WO-25 plan §3.3 (PM question 1): when the group has no open window, an
- * item is sent at once and a window of {@code argos.alert.group-window} (30 s) opens; items that
- * arrive while it is open are sent together when it closes, at most {@value
- * AlertNotification#MAX_ITEMS} items plus "and N more". So a condition met at an evaluation is
- * requested within the evaluation interval (N-23: 30 s), and a burst becomes one message.
+ * Groups notifications with the leading-edge rule of the WO-25 plan §3.3 (PM question 1): when the
+ * group has no open window, an item is sent at once and a window of {@code
+ * argos.alert.group-window} (30 s) opens; items that arrive while it is open are sent together when
+ * it closes, at most {@value AlertNotification#MAX_ITEMS} items plus "and N more". So a condition
+ * met at an evaluation is requested within the evaluation interval (N-23: 30 s), and a burst
+ * becomes one message.
+ *
+ * <p>The group of the rule's own channels is (application, environment, severity) (12 §5.4, F-S17
+ * S). The channels a notification policy adds are grouped per policy by its {@code group_by} labels
+ * (ADR-0010 C-274 (2); default app, env, severity): {@link GroupKey}. A window whose items differ
+ * in application, environment or severity carries the common values only (the highest severity).
  *
  * <p>Not thread-safe: the alert engine's thread only.
  */
 public final class Grouper {
 
   private final long windowMs;
-  private final Map<Group, Window> windows = new LinkedHashMap<>();
+  private final Map<GroupKey, Window> windows = new LinkedHashMap<>();
 
   public Grouper(Duration window) {
     this.windowMs = Math.max(0, window.toMillis());
   }
 
   /**
-   * Offers one item.
+   * The key of a group window.
+   *
+   * @param policyId the policy whose channels the window collects, or null for the rules' own
+   * @param values the group values (application id, environment and severity for the rules' own;
+   *     the {@code group_by} label values of a policy, empty text for an absent label)
+   */
+  public record GroupKey(UUID policyId, List<String> values) {
+
+    /** Copies. */
+    public GroupKey {
+      values = Collections.unmodifiableList(new ArrayList<>(values));
+    }
+
+    /** The key of the rules' own channels: (application, environment, severity). */
+    public static GroupKey direct(Group group) {
+      return new GroupKey(
+          null,
+          List.of(
+              Objects.toString(group.appId(), ""),
+              Objects.toString(group.env(), ""),
+              group.severity().wire()));
+    }
+
+    /** The key of a policy grouping by {@code groupBy} over {@code labels}. */
+    public static GroupKey policy(UUID policyId, List<String> groupBy, Map<String, String> labels) {
+      List<String> v = new ArrayList<>(groupBy.size());
+      for (String label : groupBy) {
+        v.add(Objects.toString(labels.get(label), ""));
+      }
+      return new GroupKey(Objects.requireNonNull(policyId, "policyId"), v);
+    }
+  }
+
+  /**
+   * Offers one item to the group of the rules' own channels.
    *
    * @param channels the item's channels (its severity's channels of the rule)
    * @return the notification to send now (leading edge), or null when the item waits for the
    *     window's end
    */
   public AlertNotification offer(Group group, Item item, List<UUID> channels, long nowMs) {
-    Window w = windows.get(group);
+    return offer(GroupKey.direct(group), group, item, channels, nowMs);
+  }
+
+  /**
+   * Offers one item to the window of {@code key}.
+   *
+   * @param group the item's application, environment and severity (title and webhook fields)
+   * @param channels the channels of this window for the item
+   * @return the notification to send now (leading edge), or null when the item waits
+   */
+  public AlertNotification offer(
+      GroupKey key, Group group, Item item, List<UUID> channels, long nowMs) {
+    Window w = windows.get(key);
     if (w != null && w.endsMs > nowMs) {
-      w.items.add(item);
-      w.channels.addAll(channels);
+      w.add(group, item, channels);
       return null;
     }
-    windows.put(group, new Window(nowMs + windowMs));
-    return build(group, List.of(item), new ArrayList<>(channels));
+    windows.put(key, new Window(nowMs + windowMs));
+    return build(group, key.policyId(), List.of(item), new ArrayList<>(channels), server(group));
   }
 
   /** The notifications of the windows that closed at {@code nowMs}, in group order. */
   public List<AlertNotification> flush(long nowMs) {
     List<AlertNotification> out = new ArrayList<>();
-    for (Iterator<Map.Entry<Group, Window>> it = windows.entrySet().iterator(); it.hasNext(); ) {
-      Map.Entry<Group, Window> e = it.next();
+    for (Iterator<Map.Entry<GroupKey, Window>> it = windows.entrySet().iterator(); it.hasNext(); ) {
+      Map.Entry<GroupKey, Window> e = it.next();
       Window w = e.getValue();
       if (w.endsMs > nowMs) {
         continue;
       }
       it.remove();
       if (!w.items.isEmpty()) {
-        out.add(build(e.getKey(), w.items, new ArrayList<>(w.channels)));
+        out.add(
+            build(w.group, e.getKey().policyId(), w.items, new ArrayList<>(w.channels), w.server));
       }
     }
     return out;
@@ -79,6 +132,11 @@ public final class Grouper {
    * The notification of {@code items} (oldest first): at most 20 of them plus the count left out.
    */
   static AlertNotification build(Group group, List<Item> items, List<UUID> channels) {
+    return build(group, null, items, channels, server(group));
+  }
+
+  private static AlertNotification build(
+      Group group, UUID policyId, List<Item> items, List<UUID> channels, boolean server) {
     List<Item> shown =
         items.size() > AlertNotification.MAX_ITEMS
             ? items.subList(0, AlertNotification.MAX_ITEMS)
@@ -109,13 +167,23 @@ public final class Grouper {
         kind,
         shown,
         omitted,
-        title(group, kind, shown, items.size()),
+        title(group, kind, shown, items.size(), server),
         body.toString(),
         AlertNotification.Recipients.of(channels),
-        eventIds);
+        eventIds,
+        policyId);
   }
 
   static String title(Group group, Kind kind, List<Item> shown, int total) {
+    return title(group, kind, shown, total, server(group));
+  }
+
+  /**
+   * The one-line title.
+   *
+   * @param server whether every item is a server self alert ("server" is named)
+   */
+  static String title(Group group, Kind kind, List<Item> shown, int total, boolean server) {
     StringBuilder t = new StringBuilder("[").append(group.severity().name()).append("] ");
     if (total == 1) {
       Item i = shown.get(0);
@@ -132,13 +200,29 @@ public final class Grouper {
     if (group.env() != null) {
       where.add(group.env());
     }
-    if (group.appId() == null) {
+    if (server) {
       where.add("server");
     }
     if (!where.isEmpty()) {
       t.append(" - ").append(String.join(" ", where));
     }
     return t.toString();
+  }
+
+  private static boolean server(Group group) {
+    return group.appId() == null;
+  }
+
+  /** The common application, environment and the highest severity of two groups. */
+  static Group merge(Group a, Group b) {
+    boolean sameApp = Objects.equals(a.appId(), b.appId());
+    return new Group(
+        sameApp ? a.appId() : null,
+        sameApp ? a.appName() : null,
+        Objects.equals(a.env(), b.env()) ? a.env() : null,
+        a.severity() == Severity.CRITICAL || b.severity() == Severity.CRITICAL
+            ? Severity.CRITICAL
+            : Severity.WARN);
   }
 
   private static int rank(Kind k) {
@@ -155,9 +239,18 @@ public final class Grouper {
     final long endsMs;
     final List<Item> items = new ArrayList<>();
     final Set<UUID> channels = new LinkedHashSet<>();
+    Group group;
+    boolean server = true;
 
     Window(long endsMs) {
       this.endsMs = endsMs;
+    }
+
+    void add(Group g, Item item, List<UUID> itemChannels) {
+      group = group == null ? g : merge(group, g);
+      server &= Grouper.server(g);
+      items.add(item);
+      channels.addAll(itemChannels);
     }
   }
 }

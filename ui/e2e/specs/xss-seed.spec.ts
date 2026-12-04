@@ -642,6 +642,34 @@ function payloadDashboard(seed: SeedManifest, api: ApiSession): Promise<string> 
   return created;
 }
 
+/**
+ * One report per sweep run and application (C-275, docs/15 §9.17): the last complete day of the
+ * application; its page shows the application's collected names as text.
+ */
+const reports = new Map<string, Promise<string>>();
+
+function payloadReport(seed: SeedManifest, api: ApiSession, appId: number): Promise<string> {
+  const key = `${seed.run_id}/${String(appId)}`;
+  const existing = reports.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = api
+    .request<{ data: { summary: { report_id: string } } }>('POST', '/reports', {
+      body: { app_id: appId, kind: 'daily' },
+    })
+    .then((response) => {
+      // The sweep must open the report itself, never a not-found page.
+      const id = response.body?.data.summary.report_id;
+      if (id === undefined) {
+        throw new Error('POST /reports: no report_id in the response');
+      }
+      return id;
+    });
+  reports.set(key, created);
+  return created;
+}
+
 async function routeParams(
   seed: SeedManifest,
   api: ApiSession,
@@ -712,6 +740,7 @@ async function routeParams(
     traceTs: new Date(Date.parse(seed.tx.trace_root_two_apps.ts)).toISOString(),
     ruleId: seed.alert?.rule_id ?? '0',
     dashboardId: await payloadDashboard(seed, api),
+    reportId: await payloadReport(seed, api, app.app_id),
     from: app.from,
     to: app.to,
   };

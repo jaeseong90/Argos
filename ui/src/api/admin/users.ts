@@ -13,6 +13,9 @@ export type AdminUser = components['schemas']['AdminUserView'];
 export type CreatedUser = components['schemas']['CreateUserResponse'];
 export type UserRole = AdminUser['roles'][number];
 export type UserPatch = components['schemas']['PatchUserRequest'];
+/** The application scope of a user (ADR-0010 C-276). */
+export type UserAppAccess = components['schemas']['AppAccess'];
+export type UserAppAccessRequest = components['schemas']['AppAccessRequest'];
 
 export const USER_ROLES: readonly UserRole[] = ['viewer', 'operator', 'admin'];
 /** Longest user name the server takes. */
@@ -30,11 +33,15 @@ export function useUsers() {
   return useQuery({ queryKey: adminUserKeys.list(), queryFn: listUsers, staleTime: 5_000 });
 }
 
-/** Creates a user with one role; without `password` the server generates one (answered once). */
+/**
+ * Creates a user with one role; without `password` the server generates one (answered once).
+ * `appAccess` absent: every application (ADR-0010 C-276).
+ */
 export async function createUser(input: {
   readonly username: string;
   readonly role: UserRole;
   readonly mustChangePassword: boolean;
+  readonly appAccess?: UserAppAccessRequest;
 }): Promise<CreatedUser> {
   return (
     await unwrap<EnvelopeOf<'/api/v1/admin/users', 'post'>>(
@@ -43,6 +50,7 @@ export async function createUser(input: {
           username: input.username,
           roles: [input.role],
           must_change_password: input.mustChangePassword,
+          ...(input.appAccess === undefined ? {} : { app_access: input.appAccess }),
         },
       }),
     )

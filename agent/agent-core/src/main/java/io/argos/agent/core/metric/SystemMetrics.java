@@ -32,7 +32,12 @@ import java.util.Set;
  *       container_cpu_throttled_seconds_total} when the group reports it.
  * </ul>
  *
- * The root directory stands for {@code /} (fixtures in tests). Metrics thread only; never throws.
+ * The network and throttling counters count from before this JVM (host boot, the creation of the
+ * interface or the group): they are baseline counters ({@link MetricRegistry#baselineCounter}),
+ * whose first sample has delta 0 (ADR-0010 C-277 (2)).
+ *
+ * <p>The root directory stands for {@code /} (fixtures in tests). Metrics thread only; never
+ * throws.
  */
 final class SystemMetrics {
   static final int MAX_MOUNTS = 16;
@@ -130,7 +135,8 @@ final class SystemMetrics {
     }
     long throttled = cgroup.throttledNanos();
     if (throttled >= 0) {
-      r.counter("container_cpu_throttled_seconds_total", throttled / 1e9);
+      // Counted since the group was created, maybe long before this JVM: a baseline counter.
+      r.baselineCounter("container_cpu_throttled_seconds_total", throttled / 1e9);
     }
   }
 
@@ -319,12 +325,14 @@ final class SystemMetrics {
       }
       long received = CgroupReader.parse(fields[0]);
       long transmitted = CgroupReader.parse(fields[8]);
+      // Bytes since the interface came up (host boot): baseline counters, so the first sample is
+      // not one huge increase (ADR-0010 C-277 (2)).
       if (received >= 0) {
-        r.counter(
+        r.baselineCounter(
             MetricRegistry.name("system_network_receive_bytes_total", "iface", iface), received);
       }
       if (transmitted >= 0) {
-        r.counter(
+        r.baselineCounter(
             MetricRegistry.name("system_network_transmit_bytes_total", "iface", iface),
             transmitted);
       }

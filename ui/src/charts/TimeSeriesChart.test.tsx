@@ -383,6 +383,34 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     expect(screen.getByTestId('chart-tooltip')).not.toHaveTextContent('G1 Eden Space');
   });
 
+  it('C-277 (3) shows the latest value after a legend label and a limit that is not drawn as text in the legend and the tooltip', async () => {
+    const { container } = await renderChart({
+      series: [
+        tpsSeries({
+          key: 'connections',
+          label: 'http-nio-8080 connections',
+          unit: 'count',
+          values: TS.map(() => 12),
+          legendValue: 12,
+          limitNote: { label: 'max', value: 8192 },
+        }),
+        tpsSeries({ key: 'busy', label: 'busy', unit: 'count', legendValue: null }),
+      ],
+    });
+    const [first, second] = screen.getAllByTestId('chart-legend-item');
+    expect(within(first as HTMLElement).getByTestId('chart-legend-value')).toHaveTextContent('12');
+    expect(within(first as HTMLElement).getByTestId('chart-legend-limit')).toHaveTextContent(
+      'max 8,192',
+    );
+    // A missing latest value is the dash, never 0 (D-23).
+    expect(within(second as HTMLElement).getByTestId('chart-legend-value')).toHaveTextContent('—');
+    expect(within(second as HTMLElement).queryByTestId('chart-legend-limit')).toBeNull();
+    // The limit is not a line: one legend entry per series, no companion note.
+    expect(screen.queryByTestId('chart-legend-companion')).toBeNull();
+    hoverPlot(plotOver(container), 120);
+    expect(screen.getByTestId('chart-tooltip-limit')).toHaveTextContent('max 8,192');
+  });
+
   it('notes the 1-hour source under the axis and nothing for raw data', async () => {
     const { rerender } = await renderChart({ source: '1h' });
     expect(screen.getByTestId('chart-source')).toHaveTextContent('1-hour aggregates');

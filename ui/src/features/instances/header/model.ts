@@ -28,18 +28,39 @@ export function uptimeMs(instance: Instance, now: number): number | null {
 }
 
 /**
+ * How long after the instance's registration (`first_seen_at`) its first `start` event may be
+ * written. The server registers a new instance and writes its first start in the same Hello
+ * (ADR-0010 C-240 (1), server InstanceStateTracker), milliseconds apart; a real restart needs a new
+ * JVM and a new Hello, which takes longer than this.
+ */
+export const FIRST_START_WINDOW_MS = 30_000;
+
+/**
  * Restarts of the instance in the selected range: its `start` events (docs/14 §4.12, written when
- * an agent session of the instance begins). Null while the events are not loaded.
+ * a new agent process of the instance begins) except its first start ever, which is no restart
+ * (ADR-0010 C-277 (4)): the earliest start event of the instance when it lies within
+ * FIRST_START_WINDOW_MS of `first_seen_at`. Null while the events are not loaded.
  */
 export function restartCount(
   events: readonly InstanceEvent[] | null | undefined,
-  instanceId: number,
+  instance: Pick<Instance, 'instance_id' | 'first_seen_at'>,
 ): number | null {
   if (events === null || events === undefined) {
     return null;
   }
-  return events.filter((event) => event.type === 'start' && event.instance_id === instanceId)
-    .length;
+  const starts = events
+    .filter((event) => event.type === 'start' && event.instance_id === instance.instance_id)
+    .map((event) => Date.parse(event.ts));
+  if (starts.length === 0) {
+    return 0;
+  }
+  const firstSeen = Date.parse(instance.first_seen_at);
+  const earliest = Math.min(...starts);
+  const firstStart =
+    Number.isFinite(firstSeen) &&
+    Number.isFinite(earliest) &&
+    Math.abs(earliest - firstSeen) <= FIRST_START_WINDOW_MS;
+  return firstStart ? starts.length - 1 : starts.length;
 }
 
 export type Compat = 'ok' | 'old' | 'unsupported';

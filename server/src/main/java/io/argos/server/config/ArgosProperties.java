@@ -388,6 +388,7 @@ public record ArgosProperties(
    * @param commandResults PostgreSQL {@code command_results} (30 days, WO-26)
    * @param audit PostgreSQL {@code audit_logs} (365 days, WO-28)
    * @param alertEvents PostgreSQL alert events (365 days, WO-25)
+   * @param reports PostgreSQL {@code reports} with their deliveries (365 days, ADR-0010 C-275)
    */
   public record Retention(
       @DefaultValue("30d") Duration xlog,
@@ -398,7 +399,8 @@ public record ArgosProperties(
       @Name("rollup-1h") @DefaultValue("365d") Duration rollup1h,
       @DefaultValue("30d") Duration commandResults,
       @DefaultValue("365d") Duration audit,
-      @DefaultValue("365d") Duration alertEvents) {}
+      @DefaultValue("365d") Duration alertEvents,
+      @DefaultValue("365d") Duration reports) {}
 
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------
@@ -996,6 +998,7 @@ public record ArgosProperties(
    * @param emergency emergency retention shortening (F-S23, 13 §8; WO-28)
    * @param dictionaryCleanup nightly dictionary clean-up (SEC-13, 17 §9.3; WO-29)
    * @param errorGroupCleanup nightly error group clean-up (13 §12.4 table; ADR-0010 C-255 (5))
+   * @param reportCleanup nightly report clean-up ({@code argos.retention.reports}; ADR-0010 C-275)
    */
   public record Ops(
       @Valid @DefaultValue Reconcile reconcile,
@@ -1003,7 +1006,20 @@ public record ArgosProperties(
       @DefaultValue("1m") Duration storageHealthInterval,
       @Valid @DefaultValue Emergency emergency,
       @Valid @DefaultValue DictionaryCleanup dictionaryCleanup,
-      @Valid @DefaultValue ErrorGroupCleanup errorGroupCleanup) {
+      @Valid @DefaultValue ErrorGroupCleanup errorGroupCleanup,
+      @Valid @DefaultValue ReportCleanup reportCleanup) {
+
+    /**
+     * Nightly report clean-up (ADR-0010 C-275): reports older than {@code argos.retention.reports}
+     * are deleted with their deliveries.
+     *
+     * @param cron Spring cron expression (six fields), server time zone; the default 04:10 runs
+     *     after the other nightly jobs
+     * @param enabled false: the nightly job is not scheduled
+     */
+    public record ReportCleanup(
+        @NotBlank @DefaultValue("0 10 4 * * *") String cron,
+        @DefaultValue("true") boolean enabled) {}
 
     /**
      * Nightly error group clean-up (13 §12.4 storage table, ADR-0010 C-255 (5)): groups not seen

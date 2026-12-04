@@ -53,12 +53,16 @@ class MigrationStartupIT {
    * (commands and config changes) and V012 (app management: {@code apps.app_packages}, soft delete,
    * WO-26), V013 (audit query indexes, application salts, WO-28), V014 (privacy job columns, audit
    * partition floor, WO-28), V015 ({@code dashboards}, user-defined dashboards, ADR-0010 C-266),
-   * V016 ({@code error_issue_status} and {@code error_issue_history}, error issue status, C-266).
+   * V016 ({@code error_issue_status} and {@code error_issue_history}, error issue status, C-266),
+   * V017 (alert routing: {@code notification_policies}, {@code inhibition_rules}, {@code
+   * alert_policy_history}, C-274), V018 (reports: {@code report_schedules}, {@code reports}, {@code
+   * report_deliveries}, C-275), V019 (per-application user permissions: {@code users.app_scope},
+   * {@code user_app_grants}, C-276).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016");
+          "014", "015", "016", "017", "018", "019");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21) and V003
@@ -78,6 +82,7 @@ class MigrationStartupIT {
       List.of(
           "agent_tokens",
           "alert_events",
+          "alert_policy_history",
           "alert_rule_history",
           "alert_rules",
           "alert_states",
@@ -95,16 +100,22 @@ class MigrationStartupIT {
           "error_issue_history",
           "error_issue_status",
           "events",
+          "inhibition_rules",
           "instances",
           "login_failures_unknown",
           "mutes",
           "notification_channels",
           "notification_deliveries",
+          "notification_policies",
           "pending_registrations",
           "privacy_jobs",
           "reconcile_results",
+          "report_deliveries",
+          "report_schedules",
+          "reports",
           "service_apdex_overrides",
           "settings",
+          "user_app_grants",
           "user_permissions",
           "user_sessions",
           "users",
@@ -268,6 +279,8 @@ class MigrationStartupIT {
             "ix_agent_tokens_app",
             "ix_alert_events_app_ts",
             "ix_alert_events_rule_ts",
+            // V017 (C-274): the routing change history.
+            "ix_alert_policy_history_changed",
             "ix_alert_rules_app",
             "ix_alert_states_active",
             // V013 (WO-28): audit query filters.
@@ -301,6 +314,12 @@ class MigrationStartupIT {
             // V014 (WO-28): unfinished privacy deletion jobs.
             "ix_privacy_jobs_open",
             "ix_reconcile_results_day",
+            // V018 (C-275): reports, their schedules and deliveries.
+            "ix_report_deliveries_report",
+            "ix_report_deliveries_schedule",
+            "ix_reports_app_created",
+            "ix_reports_created",
+            "ix_reports_schedule",
             "ix_user_sessions_family",
             "ix_user_sessions_user");
     assertThat(

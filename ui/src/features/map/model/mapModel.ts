@@ -20,6 +20,8 @@ export const NODE_SIZE = {
   db: { width: 208, height: 56 },
   external: { width: 208, height: 56 },
   group: { width: 208, height: 56 },
+  // Every application the user may not see (ADR-0010 C-276): one small card.
+  restricted: { width: 208, height: 56 },
 } as const;
 
 /**

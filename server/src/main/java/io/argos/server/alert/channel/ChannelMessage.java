@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -27,10 +28,15 @@ import tools.jackson.databind.node.ObjectNode;
  *            "app": {"id": 3, "name": "shop"} | null, "env": "prod" | null,
  *            "title": "...", "text": "...",
  *            "items": [{"event_id", "rule_id", "kind", "severity", "at", "message",
- *                       "variables": {<allowed template variables>}}],
- *            "omitted": 0},
+ *                       "variables": {<allowed template variables>},
+ *                       "labels": {<the item's labels>}}],
+ *            "omitted": 0,
+ *            "labels": {<the labels every item shares>}},
  *  "link": "<deep link of the first item>" | null}
  * }</pre>
+ *
+ * <p>{@code alert.labels} and {@code items[].labels} (ADR-0010 C-274 (5)) are additive: the schema
+ * version stays 1. A test message has empty labels.
  *
  * @param kind lower-case kind
  * @param severity {@code warn} or {@code critical}
@@ -42,6 +48,7 @@ import tools.jackson.databind.node.ObjectNode;
  * @param items the items
  * @param omitted items left out
  * @param link the deep link, or null
+ * @param labels the labels every item shares (empty for a test message)
  */
 public record ChannelMessage(
     String kind,
@@ -53,7 +60,8 @@ public record ChannelMessage(
     String text,
     List<AlertNotification.Item> items,
     int omitted,
-    String link) {
+    String link,
+    Map<String, String> labels) {
 
   /** The payload schema version (16 §8.4). */
   public static final int SCHEMA_VERSION = 1;
@@ -63,6 +71,22 @@ public record ChannelMessage(
   public ChannelMessage {
     Objects.requireNonNull(kind, "kind");
     items = List.copyOf(items);
+    labels = labels == null ? Map.of() : Map.copyOf(labels);
+  }
+
+  /** A message without labels. */
+  public ChannelMessage(
+      String kind,
+      String severity,
+      Integer appId,
+      String appName,
+      String env,
+      String title,
+      String text,
+      List<AlertNotification.Item> items,
+      int omitted,
+      String link) {
+    this(kind, severity, appId, appName, env, title, text, items, omitted, link, Map.of());
   }
 
   /** The message of an engine notification. */
@@ -78,7 +102,8 @@ public record ChannelMessage(
         n.body(),
         n.items(),
         n.omitted(),
-        link);
+        link,
+        n.commonLabels());
   }
 
   /** The message of a test send ({@code POST /alerts/channels/{id}/test}). */
@@ -93,7 +118,8 @@ public record ChannelMessage(
         "This is a test notification of the channel \"" + channelName + "\". No alert is firing.",
         List.of(),
         0,
-        link);
+        link,
+        Map.of());
   }
 
   /** The webhook JSON body (UTF-8). */
@@ -132,8 +158,12 @@ public record ChannelMessage(
           variables.put(v.getKey(), v.getValue());
         }
       }
+      ObjectNode itemLabels = i.putObject("labels");
+      new TreeMap<>(item.labels()).forEach(itemLabels::put);
     }
     alert.put("omitted", omitted);
+    ObjectNode common = alert.putObject("labels");
+    new TreeMap<>(labels).forEach(common::put);
     if (link == null) {
       root.putNull("link");
     } else {

@@ -97,7 +97,13 @@
   <!-- System logs (13 section 7.2): every system log the bundled image (26.8.34.13) enables has an
        upper bound. A log used for diagnosis keeps 7 days (TTL, like query_log); a log that neither
        the storage health panel nor operational diagnosis uses is removed. The schema tests
-       (SystemLogsIT) fail when a later LTS enables a *_log section without a TTL. -->
+       (SystemLogsIT) fail when a later LTS enables a *_log section without a TTL.
+       Write volume (ADR-0010 C-278): with the image defaults an idle server wrote about 94 MB in
+       10 minutes (13 GB a day) only for these logs, mostly metric_log (a row of about 1,500
+       columns every second, flushed as a new part every 7.5 s and merged again and again). The
+       diagnostic logs below therefore flush once a minute and metric_log samples every 10 s in
+       the transposed schema (one row per metric: query it with WHERE metric = '...'): about 3 MB
+       in 10 minutes. query_log keeps the default flush (7.5 s): the T-ST-053 tests read it. -->
 
   <!-- Kept for 7 days. -->
   <!-- query_log: reader limits and refused DDL are traced here (T-ST-053), slow query analysis. -->
@@ -107,19 +113,25 @@
   <!-- trace_log: sampling profiler and memory traces of slow or memory-hungry queries and merges. -->
   <trace_log>
     <ttl>event_date + INTERVAL 7 DAY</ttl>
+    <flush_interval_milliseconds>60000</flush_interval_milliseconds>
   </trace_log>
-  <!-- metric_log: per-second history of ProfileEvents and CurrentMetrics (inserts, merges, memory)
+  <!-- metric_log: 10-second history of ProfileEvents and CurrentMetrics (inserts, merges, memory)
        for post-incident diagnosis; the health panel itself reads the live system.metrics/events. -->
   <metric_log>
     <ttl>event_date + INTERVAL 7 DAY</ttl>
+    <collect_interval_milliseconds>10000</collect_interval_milliseconds>
+    <flush_interval_milliseconds>60000</flush_interval_milliseconds>
+    <schema_type>transposed</schema_type>
   </metric_log>
   <!-- asynchronous_metric_log: history of memory, disk and load metrics (disk-full and OOM analysis). -->
   <asynchronous_metric_log>
     <ttl>event_date + INTERVAL 7 DAY</ttl>
+    <flush_interval_milliseconds>60000</flush_interval_milliseconds>
   </asynchronous_metric_log>
   <!-- error_log: history of error counters (which error started when). -->
   <error_log>
     <ttl>event_date + INTERVAL 7 DAY</ttl>
+    <flush_interval_milliseconds>60000</flush_interval_milliseconds>
   </error_log>
   <!-- crash_log: stack traces of server crashes (rows only on a crash). -->
   <crash_log>

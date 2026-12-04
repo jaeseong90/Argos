@@ -95,6 +95,7 @@ const INSTANCE: InstanceApi = {
   pid: 4242,
   cgroup: null,
   started_at: '2030-01-01T00:59:00Z',
+  first_seen_at: '2029-12-01T00:00:00Z',
   clock_skew_ms: 3,
   drops_24h: 0,
   modules_disabled: [],
@@ -219,7 +220,8 @@ describe('instance oracle helpers', () => {
       'classes',
       'cpu',
       'fd',
-      'tomcat',
+      'tomcat-threads',
+      'tomcat-connections',
       'jdbc-pools',
       'system-memory',
       'disk',
@@ -228,6 +230,8 @@ describe('instance oracle helpers', () => {
     expect(panelOf('jvm_memory_used_bytes')).toBe('heap');
     expect(panelOf('jvm_gc_pause_seconds_total')).toBe('gc-pause');
     expect(panelOf('jdbc_pool_waiting')).toBe('jdbc-pools');
+    expect(panelOf('tomcat_threads_max')).toBe('tomcat-threads');
+    expect(panelOf('tomcat_connections_max')).toBe('tomcat-connections');
     expect(panelOf('argos_agent_dropped_total')).toBeNull();
     const names: MetricNameApi[] = [
       {
@@ -277,21 +281,28 @@ describe('instance oracle helpers', () => {
     });
     // The CPU limit is a note of the CPU panel, not a series of it.
     expect(panels.cpu).toEqual({ measured: false, summary: {} });
-    expect(panels.tomcat).toEqual({ measured: false, summary: {} });
+    expect(panels['tomcat-threads']).toEqual({ measured: false, summary: {} });
+    expect(panels['tomcat-connections']).toEqual({ measured: false, summary: {} });
   });
 
-  it('counts restarts (start events of the instance) and markers (deploys, own start/stop/config)', () => {
+  it('counts restarts (start events of the instance but its first start) and markers (deploys, own start/stop/config)', () => {
+    const ts = '2030-01-01T00:59:00Z';
     const events = [
-      { event_id: 'a', type: 'start', ts: 't', instance_id: 41 },
-      { event_id: 'b', type: 'start', ts: 't', instance_id: 40 },
-      { event_id: 'c', type: 'deploy', ts: 't', instance_id: null },
-      { event_id: 'd', type: 'stop', ts: 't', instance_id: 41 },
-      { event_id: 'e', type: 'config', ts: 't', instance_id: 40 },
-      { event_id: 'f', type: 'start', ts: 't', instance_id: 41 },
+      { event_id: 'a', type: 'start', ts, instance_id: 41 },
+      { event_id: 'b', type: 'start', ts, instance_id: 40 },
+      { event_id: 'c', type: 'deploy', ts, instance_id: null },
+      { event_id: 'd', type: 'stop', ts, instance_id: 41 },
+      { event_id: 'e', type: 'config', ts, instance_id: 40 },
+      { event_id: 'f', type: 'start', ts, instance_id: 41 },
     ];
-    expect(restartsOf(events, 41)).toBe(2);
+    expect(restartsOf(events, INSTANCE)).toBe(2);
     expect(markersOf(events, 41)).toBe(4);
-    expect(restartsOf([], 41)).toBe(0);
+    expect(restartsOf([], INSTANCE)).toBe(0);
+    // C-277 (4): the first start of an instance first seen in the range is no restart.
+    const firstSeen = { instance_id: 41, first_seen_at: '2030-01-01T00:00:00Z' };
+    const first = { event_id: 'g', type: 'start', ts: '2030-01-01T00:00:00.050Z', instance_id: 41 };
+    expect(restartsOf([first], firstSeen)).toBe(0);
+    expect(restartsOf([...events, first], firstSeen)).toBe(2);
   });
 
   it('reduces the agent series of the self-diagnosis summary: sums of counters, latest gauge, null without values', () => {

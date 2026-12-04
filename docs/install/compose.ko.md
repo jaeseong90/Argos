@@ -737,8 +737,8 @@ sudo ./argos-compose.sh compose exec -e JAVA_TOOL_OPTIONS= server java -Xmx256m 
 
 다른 컴퓨터에서 접속하려면 포트 443에서 HTTPS를 종단하는 리버스 프록시 뒤에 UI를 두세요.
 `compose.proxy.yaml`은 스택에 nginx 프록시(이미지 다이제스트 고정, 설정 `config/proxy/nginx.conf`)를
-더합니다. 예시입니다. 이 버전은 Compose 설정만 검사하며, 실제 브라우저 앞에서의 동작은 검사하지
-않습니다. `argos-install.sh`([빠른 설치](#빠른-설치))가 아래 단계를 대신하며, 프록시와 gRPC 포트에 같은
+더합니다. 시험은 Compose 설정과 `nginx -t`, 그리고 느린 클라이언트에게 큰 응답을 끝까지 넘기는지와
+큰 요청 본문을 전달하는지를 검사합니다. `argos-install.sh`([빠른 설치](#빠른-설치))가 아래 단계를 대신하며, 프록시와 gRPC 포트에 같은
 인증서를 씁니다.
 
 `argos-compose.sh up`은 `docker compose up --wait` 뒤에 프록시를 포함한 모든 서비스가 실행 중인지

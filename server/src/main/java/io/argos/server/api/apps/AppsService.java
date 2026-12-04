@@ -6,6 +6,7 @@ import io.argos.server.api.dashboard.TimeQueries;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.SourcePlan;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.session.AgentSession;
 import io.argos.server.session.SessionSettings;
@@ -161,12 +162,17 @@ public class AppsService {
    * the list was cut).
    */
   public List<AppRecord> apps(String env, String group, String q) {
-    return catalog.apps(
+    return apps(env, group, q, VisibleApps.ALL);
+  }
+
+  /** The applications of the filters that {@code visible} contains (ADR-0010 C-276). */
+  public List<AppRecord> apps(String env, String group, String q, VisibleApps visible) {
+    CatalogRepository.AppFilter filter =
         new CatalogRepository.AppFilter(
             blankToNull(QueryLimits.text("env", env)),
             blankToNull(QueryLimits.text("group", group)),
-            blankToNull(QueryLimits.text("q", q))),
-        MAX_APPS + 1);
+            blankToNull(QueryLimits.text("q", q)));
+    return catalog.apps(visible.all() ? filter : filter.only(visible.ids()), MAX_APPS + 1);
   }
 
   /** The instance views of an application (non-archived unless asked), filtered by state. */

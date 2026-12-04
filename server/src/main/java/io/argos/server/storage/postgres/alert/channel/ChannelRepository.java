@@ -172,6 +172,20 @@ public class ChannelRepository {
     return Boolean.TRUE.equals(found);
   }
 
+  /**
+   * Whether a notification policy names the channel in {@code spec.channels} (V017, ADR-0010
+   * C-274).
+   */
+  public boolean referencedByPolicy(UUID id) {
+    Boolean found =
+        jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM argos.notification_policies p WHERE"
+                + " COALESCE(p.spec->'channels', '[]'::jsonb) @> to_jsonb(CAST(? AS text)))",
+            Boolean.class,
+            id.toString());
+    return Boolean.TRUE.equals(found);
+  }
+
   /** The enabled channels that are not deleted, except {@code except} (null: none excepted). */
   public List<UUID> enabledIdsExcept(UUID except) {
     return jdbc.query(

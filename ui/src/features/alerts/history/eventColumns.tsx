@@ -5,7 +5,8 @@
 // the deliveries and the acknowledgement stay visible at 1366 px), rule, severity, state transition
 // (from → to with the reason, C-227 (3)), current value / threshold with the rule's unit (C-227
 // (4)), duration, deliveries per channel (status, attempts, error code; F-S27) and the
-// acknowledging user with the note. The time is the row's link to where the alert happened (the
+// acknowledging user with the note; a transition whose notification an inhibition rule held shows
+// "Held by <rule>" there (ADR-0010 C-274 (3)). The time is the row's link to where the alert happened (the
 // server's deep link); within one day it is the clock time only. Rule, target, application,
 // environment, user, note and channel names are entered or collected strings and render through
 // SafeText (SEC-60). The row actions ("⋯") are a separate column.
@@ -222,44 +223,64 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       value: (row) => row.deliveries.length,
       width: 120,
       grow: 1,
-      render: (row) =>
-        row.deliveries.length === 0 ? (
-          <span className="alerts-muted" data-testid="alerts-deliveries-none">
-            {t('alerts:history.noDeliveries')}
-          </span>
-        ) : (
-          <span className="alerts-deliveries">
-            {row.deliveries.map((delivery) => {
-              const name = channelNames.get(delivery.channel_id);
-              return (
-                <span
-                  key={delivery.channel_id}
-                  className={`alerts-delivery alerts-delivery--${delivery.status}`}
-                  data-testid="alerts-delivery"
-                  data-channel-id={delivery.channel_id}
-                  data-status={delivery.status}
-                  data-attempts={delivery.attempts}
-                  data-error={delivery.last_error_code ?? undefined}
-                >
-                  {name === undefined ? (
-                    <span className="alerts-mono">{shortId(delivery.channel_id)}</span>
-                  ) : (
-                    <SafeText value={name} />
-                  )}
-                  <span>{deliveryStatusLabel(t, delivery.status)}</span>
-                  <span className="alerts-muted">
-                    {t('alerts:history.attempts', { count: delivery.attempts })}
-                  </span>
-                  {delivery.last_error_code === null ? null : (
-                    <span className="alerts-delivery__error">
-                      {deliveryErrorLabel(t, delivery.last_error_code)}
+      render: (row) => (
+        <>
+          {row.inhibited_by === null ? null : (
+            <span
+              className="alerts-inhibited"
+              title={t('alerts:history.inhibitedTitle')}
+              data-testid="alerts-inhibited-by"
+              data-source-event-id={row.inhibited_by.event_id}
+            >
+              <span>{t('alerts:history.inhibitedBy')}</span>
+              {row.inhibited_by.rule_name === null ? (
+                <span className="alerts-muted">{t('alerts:history.inhibitedByUnknown')}</span>
+              ) : (
+                <SafeText value={row.inhibited_by.rule_name} />
+              )}
+            </span>
+          )}
+          {row.deliveries.length === 0 ? (
+            row.inhibited_by === null ? (
+              <span className="alerts-muted" data-testid="alerts-deliveries-none">
+                {t('alerts:history.noDeliveries')}
+              </span>
+            ) : null
+          ) : (
+            <span className="alerts-deliveries">
+              {row.deliveries.map((delivery) => {
+                const name = channelNames.get(delivery.channel_id);
+                return (
+                  <span
+                    key={delivery.channel_id}
+                    className={`alerts-delivery alerts-delivery--${delivery.status}`}
+                    data-testid="alerts-delivery"
+                    data-channel-id={delivery.channel_id}
+                    data-status={delivery.status}
+                    data-attempts={delivery.attempts}
+                    data-error={delivery.last_error_code ?? undefined}
+                  >
+                    {name === undefined ? (
+                      <span className="alerts-mono">{shortId(delivery.channel_id)}</span>
+                    ) : (
+                      <SafeText value={name} />
+                    )}
+                    <span>{deliveryStatusLabel(t, delivery.status)}</span>
+                    <span className="alerts-muted">
+                      {t('alerts:history.attempts', { count: delivery.attempts })}
                     </span>
-                  )}
-                </span>
-              );
-            })}
-          </span>
-        ),
+                    {delivery.last_error_code === null ? null : (
+                      <span className="alerts-delivery__error">
+                        {deliveryErrorLabel(t, delivery.last_error_code)}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
+            </span>
+          )}
+        </>
+      ),
     },
     {
       id: 'acked_by',

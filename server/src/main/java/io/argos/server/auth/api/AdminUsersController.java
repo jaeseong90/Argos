@@ -6,6 +6,7 @@ import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
 import io.argos.server.audit.AuditEvent;
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.ObjectAccessPolicy;
 import io.argos.server.auth.RequiresRole;
@@ -60,13 +61,14 @@ public class AdminUsersController {
   public Envelope<AuthDtos.CreateUserResponse> create(
       @RequestBody(required = false) AuthDtos.CreateUserRequest body, HttpServletRequest request) {
     AuthDtos.CreateUserRequest r =
-        body == null ? new AuthDtos.CreateUserRequest(null, null, null, null) : body;
+        body == null ? new AuthDtos.CreateUserRequest(null, null, null, null, null) : body;
     UserAdministration.Created created =
         administration.create(
             r.username(),
             role(r.roles(), true),
             r.mustChangePassword(),
             r.password(),
+            appAccess(r.appAccess()),
             principal(),
             request);
     return Envelope.of(
@@ -74,11 +76,12 @@ public class AdminUsersController {
             AuthDtos.AdminUserView.of(created.user()), created.initialPassword()));
   }
 
-  /** Changes the role, state, permissions or kiosk approval of a user. */
+  /** Changes the role, state, permissions, kiosk approval or application scope of a user. */
   @PatchMapping("/{id}")
   @ArgosAudit({
     AuditEvent.USER_UPDATED,
     AuditEvent.ROLE_CHANGED,
+    AuditEvent.APP_ACCESS_CHANGED,
     AuditEvent.USER_DISABLED,
     AuditEvent.SESSION_REVOKED
   })
@@ -91,7 +94,8 @@ public class AdminUsersController {
         || (body.roles() == null
             && body.enabled() == null
             && body.permissions() == null
-            && body.kioskSession() == null)) {
+            && body.kioskSession() == null
+            && body.appAccess() == null)) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The request changes nothing");
     }
     UserAdministration.Change change =
@@ -99,7 +103,8 @@ public class AdminUsersController {
             body.roles() == null ? null : role(body.roles(), false),
             body.enabled(),
             permissions(body.permissions()),
-            kiosk(body.kioskSession()));
+            kiosk(body.kioskSession()),
+            appAccess(body.appAccess()));
     return Envelope.of(
         AuthDtos.AdminUserView.of(administration.patch(userId, change, principal(), request)));
   }
@@ -185,6 +190,59 @@ public class AdminUsersController {
     }
     return out;
   }
+
+  /**
+   * The requested application scope (ADR-0010 C-276), null when absent. Group names are stripped
+   * and 1 to 64 characters without control characters; duplicates are dropped.
+   */
+  static AppAccess appAccess(AuthDtos.AppAccessRequest value) {
+    if (value == null) {
+      return null;
+    }
+    if (value.scope() == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app_access.scope", "required");
+    }
+    AppAccess.Scope scope;
+    try {
+      scope = AppAccess.Scope.of(value.scope());
+    } catch (IllegalArgumentException e) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app_access.scope", "invalid");
+    }
+    List<Integer> apps = value.apps() == null ? List.of() : value.apps();
+    List<String> groups = value.groups() == null ? List.of() : value.groups();
+    if (scope == AppAccess.Scope.ALL) {
+      if (!apps.isEmpty() || !groups.isEmpty()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST)
+            .detail(
+                apps.isEmpty() ? "app_access.groups" : "app_access.apps", "not_allowed_with_all");
+      }
+      return AppAccess.ALL;
+    }
+    if (apps.size() + groups.size() > UserAdministration.MAX_APP_GRANTS) {
+      throw new ApiException(ErrorCode.LIMIT_EXCEEDED).detail("app_access", "too_many");
+    }
+    Set<Integer> ids = new LinkedHashSet<>();
+    for (Integer app : apps) {
+      if (app == null || app <= 0) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app_access.apps", "invalid");
+      }
+      ids.add(app);
+    }
+    Set<String> names = new LinkedHashSet<>();
+    for (String raw : groups) {
+      String group = raw == null ? "" : raw.strip();
+      if (group.isEmpty()
+          || group.length() > MAX_GROUP_CHARS
+          || group.codePoints().anyMatch(Character::isISOControl)) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app_access.groups", "invalid");
+      }
+      names.add(group);
+    }
+    return AppAccess.listed(ids, names);
+  }
+
+  /** Most characters of an application group name ({@code apps.app_group}). */
+  static final int MAX_GROUP_CHARS = 64;
 
   private static UserAdministration.Kiosk kiosk(AuthDtos.KioskSessionPatch value) {
     if (value == null) {

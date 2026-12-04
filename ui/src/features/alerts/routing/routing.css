@@ -1,0 +1,226 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Notification routing (docs/15 §9.9, ADR-0010 C-274): policy and inhibition lists, the condition
+   editor and the rule editor's routing preview. Tokens only (light and dark themes); nothing here
+   widens the page past its column (1366 px, docs/15 §13.1). */
+
+.routing-page > .segmented {
+  align-self: flex-start;
+}
+
+.routing-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.routing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+}
+
+.routing-chip__op {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.routing-chip__values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-1);
+  min-width: 0;
+}
+
+.routing-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.routing-pill {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.routing-order {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.routing-order__number {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.routing-order__move {
+  min-width: 24px;
+  padding: 0 var(--space-1);
+}
+
+.routing-recommended {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline: var(--space-2);
+}
+
+/* The condition editor: label | operator | value | remove, one row per condition. */
+.routing-matchers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routing-matchers__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routing-matchers__row {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 11rem) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.routing-matchers__error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.routing-matchers__label,
+.routing-matchers__value {
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.routing-matchers > .control-button {
+  align-self: flex-start;
+}
+
+.routing-channels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routing-editor__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 719px) {
+  .routing-matchers__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .routing-matchers__value {
+    grid-column: 1 / 3;
+  }
+
+  .routing-editor__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The rule editor's routing preview (side panel). */
+.routing-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.routing-preview__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.routing-preview__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.routing-preview__term {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.routing-preview__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routing-preview__source {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.routing-preview__held {
+  color: var(--sev-warn-text);
+}
+
+/* The rule editor's label rows: key | value | remove. */
+.routing-labels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.routing-labels__row {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.routing-labels > .control-button {
+  align-self: flex-start;
+}

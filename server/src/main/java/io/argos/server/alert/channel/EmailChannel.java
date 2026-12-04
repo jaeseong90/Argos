@@ -74,6 +74,30 @@ public final class EmailChannel implements NotificationChannel {
 
   @Override
   public Outcome send(OpenChannel channel, ChannelMessage message) throws DeliveryException {
+    SmtpClient.SmtpOutcome outcome =
+        client.send(
+            settings(channel),
+            channel.config().recipients(),
+            message.mailSubject(),
+            message.mailBody());
+    return new Outcome(outcome.replyCode(), outcome.durationMs());
+  }
+
+  /**
+   * Sends a prepared mail with a plain text body and an HTML alternative (scheduled reports,
+   * ADR-0010 C-275 (4)) to the channel's recipients, with the same recipient, account and TLS
+   * policy as an alert mail. The caller escapes every value of the HTML.
+   */
+  public Outcome sendAlternative(OpenChannel channel, String subject, String text, String html)
+      throws DeliveryException {
+    SmtpClient.SmtpOutcome outcome =
+        client.sendAlternative(
+            settings(channel), channel.config().recipients(), subject, text, html);
+    return new Outcome(outcome.replyCode(), outcome.durationMs());
+  }
+
+  /** The SMTP settings of a send to {@code channel}, after the recipient checks. */
+  private SmtpClient.Settings settings(OpenChannel channel) throws DeliveryException {
     if (!configured()) {
       throw new DeliveryException("smtp_not_configured");
     }
@@ -93,19 +117,15 @@ public final class EmailChannel implements NotificationChannel {
     } catch (SecretValues.SecretException e) {
       throw new DeliveryException("secret_unavailable");
     }
-    SmtpClient.Settings settings =
-        new SmtpClient.Settings(
-            smtp.host(),
-            smtp.port(),
-            smtp.username(),
-            password,
-            smtp.checkServerIdentity(),
-            smtp.insecure(),
-            from,
-            heloName);
-    SmtpClient.SmtpOutcome outcome =
-        client.send(settings, recipients, message.mailSubject(), message.mailBody());
-    return new Outcome(outcome.replyCode(), outcome.durationMs());
+    return new SmtpClient.Settings(
+        smtp.host(),
+        smtp.port(),
+        smtp.username(),
+        password,
+        smtp.checkServerIdentity(),
+        smtp.insecure(),
+        from,
+        heloName);
   }
 
   private static String host(String url) {

@@ -8,7 +8,16 @@
 
 /** Units the shared components know how to format. */
 export type ValueUnit =
-  'count' | 'ms' | 'bytes' | 'percent' | 'ratio' | 'rate' | 'seconds' | 'cores' | 'none';
+  | 'count'
+  | 'ms'
+  | 'bytes'
+  | 'bytesPerSecond'
+  | 'percent'
+  | 'ratio'
+  | 'rate'
+  | 'seconds'
+  | 'cores'
+  | 'none';
 
 const NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
 /** Bound for the formatter cache: a handful of languages times a few option sets. */
@@ -249,6 +258,8 @@ export function formatValue(value: number, unit: ValueUnit, locale: string): str
       return formatDuration(value * SECOND, locale);
     case 'bytes':
       return formatBytes(value, locale);
+    case 'bytesPerSecond':
+      return `${formatBytes(value, locale)}/s`;
     case 'percent':
       return formatPercent(value / 100, locale);
     case 'ratio':

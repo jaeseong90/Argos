@@ -94,7 +94,7 @@ export function InstanceHeader({
   const ipMode = ipModeOf(instance);
   const vt = virtualThreadMode(instance);
   const uptime = uptimeMs(instance, now);
-  const restarts = restartCount(events, instance.instance_id);
+  const restarts = restartCount(events, instance);
   const startedAt = instance.started_at === null ? null : Date.parse(instance.started_at);
   const skewWarn = clockSkewWarns(instance.clock_skew_ms);
   const modules = instance.modules_disabled;

@@ -43,6 +43,7 @@ import { AlertDialog } from '../common/AlertDialog';
 import { CloneRuleDialog } from './CloneRuleDialog';
 import { useMetricLabel } from './labels';
 import { metricInfo } from './metricCatalog';
+import { RoutingPreview } from './RoutingPreview';
 import { RuleEditorForm } from './RuleEditorForm';
 import {
   diffFieldsOf,
@@ -358,6 +359,17 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
       ? null
       : toPreviewRequest(form, t('alerts:rules.preview.placeholderName'));
 
+  // The routing preview needs a rule the server accepts: every field valid (a missing name is
+  // replaced as in the metric preview).
+  const routingRequest =
+    form === null || Object.keys(clientErrors).some((field) => field !== 'name')
+      ? null
+      : {
+          ...toRequest(form),
+          name:
+            form.name.trim() === '' ? t('alerts:rules.preview.placeholderName') : form.name.trim(),
+        };
+
   const pageState = !isNew && detail.isError ? 'error' : form === null ? 'loading' : 'ready';
   const savedRule = detail.data?.rule ?? null;
   const errorCount = Object.keys(shownErrors).length;
@@ -521,6 +533,8 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
               unit={info?.unit ?? null}
               metricLabel={metricLabel(form.metric)}
             />
+            <h2 className="alert-rule-section__title">{t('alerts:rules.routing.title')}</h2>
+            <RoutingPreview request={routingRequest} channels={channels.data ?? []} />
           </aside>
         </div>
       )}

@@ -13,6 +13,44 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Per-application user permissions: next to its one role, every user has an application scope,
+  "All applications" (the default; existing users keep it) or "Selected" applications and
+  application groups (a group also covers applications put into it later). Administrators always
+  see all applications. An application outside the scope answers 404 everywhere, exactly like one
+  that does not exist; the application list and selector, the overview and its totals, the alert
+  history and statistics, search (with its counts), the maps and the report list show only the
+  user's applications, and WebSocket subscriptions and pushes follow the same scope. A trace that
+  crosses into an application the user may not see keeps that application's spans for timing,
+  shown as "Restricted application" without names; the maps draw such applications as one
+  "Restricted" node; a custom dashboard widget of such an application says "No access".
+  Notification routing, server self rules and alerts, and reports of all applications need the
+  all-applications scope. Administration > Users gains an "Access" column and an "Application
+  access" editor; the account menu shows the user's own scope; a user with nothing assigned sees
+  "No application is assigned to you yet. Ask an administrator." A scope change ends the user's
+  sessions like a role change and is audited as `APP_ACCESS_CHANGED`. API: `app_access` on
+  `/api/v1/admin/users` and `/api/v1/auth/me`, `restricted` on trace nodes and the map node type
+  `restricted`.
+- Alert label routing and inhibition: rules carry up to 10 labels of their own (for example
+  `team=payments`) next to the built-in `app`, `env`, `app_group`, `severity`, `rule`, `metric`,
+  `target_type`, `instance`, `service` and `host`. Notification policies (at most 100, evaluated in
+  order, conditions `=`, `!=`, `in` and `glob`, no regular expressions) add channels to the rule's
+  own, stop at the first match unless they continue, and may set their own grouping and renotify
+  interval. Inhibition rules (at most 50) hold the notifications of matching alerts while a source
+  alert with the same labels is firing or acknowledged; the state and history are kept (the
+  history shows "Held by") and a target still firing is notified once after the source resolves.
+  New screen Alerts > Notification routing (viewers read, operators edit) with a one-click
+  recommended rule (instance down holds the other alerts of the instance); the rule editor edits
+  labels and previews where its notifications go. API `/api/v1/alerts/routing/*`; webhook bodies
+  add `alert.labels` and `items[].labels` (schema version 1); message templates may use
+  `{{labels.<key>}}`; alert events add `inhibited_by` and deliveries `policy_id`.
+- Reports (F-S12): daily (yesterday in `argos.server.timezone`) and weekly (last Monday to
+  Sunday) reports of one application or of all applications, with requests, error rate, p95,
+  Apdex and collection outages compared with the previous period, an hourly or daily trend, the
+  top services, SQL, error groups (new and regressed) and outgoing call hosts, alerts and deploys.
+  Make one now from Reports in the analysis menu, or schedule it (at most 50 schedules) to alert
+  channels: e-mail (HTML and text), Slack (summary and link) or a signed webhook. Each report is
+  stored as sent and kept for `argos.retention.reports` (365 days, nightly clean-up
+  `argos.ops.report-cleanup.cron`); "Save as PDF" prints the page on A4. API `/api/v1/reports`.
 - Web UI themes: light, dark and follow the system, chosen in the account menu and on the account
   page (remembered per browser). Charts, the XLog canvas and Ant Design follow the theme; both
   themes pass the same contrast checks.
@@ -1420,6 +1458,35 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- ClickHouse wrote about 13 GB a day for its own diagnostic logs even without traffic, mostly
+  `system.metric_log` (a wide row every second, flushed every 7.5 s and merged over and over).
+  `deploy/clickhouse/config.d/argos.xml` now samples `metric_log` every 10 s in the transposed
+  schema (query it with `WHERE metric = '...'`) and flushes `metric_log`,
+  `asynchronous_metric_log`, `trace_log` and `error_log` once a minute: about 97% less written.
+  `query_log` is unchanged. Apply it by restarting the `clickhouse` service.
+- Reverse proxy of `compose.proxy.yaml`: responses larger than about 32 KiB were cut off when the
+  browser read slower than the server wrote (`ERR_HTTP2_PROTOCOL_ERROR`; the instance metrics tab
+  failed to load), and request bodies larger than 16 KiB failed with 500. The nginx workers could
+  not write their temporary files under the root-owned `/tmp` tmpfs. The tmpfs now belongs to the
+  nginx user, and responses are passed on without temporary files. Apply it with
+  `./argos-compose.sh up` after updating `deploy/`; only the proxy restarts.
+- Agent: the first sample of a counter that counts from before the JVM started was sent as one
+  increase, so the first network bucket of an instance held everything since host boot (about
+  50 GiB on a test host) and flattened the chart. `system_network_receive_bytes_total`,
+  `system_network_transmit_bytes_total` and `container_cpu_throttled_seconds_total` are now
+  baseline counters: their first sample (also after a series expired and came back) has delta 0,
+  later samples report the difference as before. JVM and agent counters keep "first delta = value".
+  The metric names and the server are unchanged.
+- Web UI, instance metrics: one axis no longer mixes values more than 20 times apart. Tomcat is
+  two panels, "Tomcat threads" (current and busy, the maximum as a dashed line) and "Tomcat
+  connections"; a limit that would flatten the lines (8,192 connections next to a dozen, a file
+  descriptor limit of 524,288, a large pool or heap maximum) is written after the label in the
+  legend and the tooltip ("max 8,192") instead of drawn. The connection pool panel draws the pool
+  size as its own dashed line, and the pool, Tomcat and file descriptor legends show each line's
+  latest value, so lines that overlap stay readable. The network panel shows bytes per second
+  (B/s, KiB/s, MiB/s) instead of the bytes of each bucket.
+- Web UI, instance header: "Restarts in range" counted the instance's first start; the first start
+  of an instance is no longer a restart.
 - Web UI: the brand "Argos APM" disappeared on hover; chart time axes used US 12-hour labels; the
   application dashboard crashed when an instance had no name; the row menu closed by itself while
   the page scrolled; raw `<unknown:…>` keys and JDBC URLs were shown as names.

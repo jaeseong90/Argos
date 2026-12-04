@@ -450,7 +450,7 @@ FROM {db}.{p}metric
 GROUP BY app_id, env, instance_id, name, kind, minute;
 ```
 
-`metric_1h`는 `hour`, `toYYYYMM`, 365일. gauge는 avg(=avg_sum/sample_count)·min·max, counter는 `increase`(기간 증가분)와 `last_v`로 조회한다(D-16). `sample_count=0` 버킷은 존재하지 않으므로 API가 시간 격자를 채우며 null을 넣는다. 카운터 리셋 보정은 에이전트가 `delta`를 계산할 때 처리한다(이전 샘플보다 작으면 현재값을 증가분으로).
+`metric_1h`는 `hour`, `toYYYYMM`, 365일. gauge는 avg(=avg_sum/sample_count)·min·max, counter는 `increase`(기간 증가분)와 `last_v`로 조회한다(D-16). `sample_count=0` 버킷은 존재하지 않으므로 API가 시간 격자를 채우며 null을 넣는다. 카운터 리셋 보정은 에이전트가 `delta`를 계산할 때 처리한다(이전 샘플보다 작으면 현재값을 증가분으로). 첫 샘플의 `delta`는 JVM·에이전트 카운터면 값, 호스트 부팅·cgroup 생성부터 센 기준점 카운터(네트워크 바이트, cgroup throttled 시간)면 0이다(10 §11, ADR-0010 C-277 (2)).
 
 ### 4.7 `instance_stat_1m` (추가 롤업)
 
@@ -514,6 +514,7 @@ WAL 레코드:   RECORD{seq, instance_id, batch_seq, table, payload}            
 | `GET /apps/{id}/errors/stats`, `/errors/{group_id}` | `error_stat_1m`, 메타는 PG `error_groups`, 관련 트랜잭션은 `xlog.error_group_id` | |
 | `GET /instances/{id}/metrics` | `metric` / `metric_1m` / `metric_1h` | 시리즈 ≤ 50, 포인트 ≤ 2,000/시리즈 |
 | `GET /apps/{id}/map`, `GET /map` (애플리케이션 맵, C-266) | 앱 노드 6.1 규칙으로 `xlog` / `app_stat_1m` / `app_stat_1h`, 앱→DB `sql_stat_raw/1m/1h`(앱·`db_id`), 앱→외부 `ext_stat_raw/1m/1h`(앱·`host_id`), 앱→앱 원본 `xlog`의 트레이스 관계(`caller_app_id`, 없으면 수신 `parent_span_id` = 같은 트레이스의 `span_id` 조인, 범위 마지막 1시간 이내). 템플릿 `server/src/main/resources/sql/map/*` | 노드 ≤ 200, 집계 행 ≤ 10,000, 쌍마다 ClickHouse 집계(문 4개) |
+| `POST /reports`, 예약 리포트(F-S12, C-275) | 새 쿼리 없음. 앱 하나: 대시보드 `dashboard/tx_series`(`xlog` 꼬리 + `app_stat_1m`, 분 단위 패밀리로 계획해 지역 자정 경계가 정확), 서비스·SQL·외부 호출·에러 목록 템플릿(6.1 규칙). 모든 애플리케이션: 전체 현황 `overview/apps_totals`·`apps_series`(`app_stat_1m`). 수집 중단·알림·배포는 PG(`events`, `alert_events`) | 기간 ≤ 7일 + 1시간(서머타임 주), 앱 ≤ 500, 추이 버킷 ≤ 720(1시간·30분·15분 간격), 스냅숏 PG `reports` ≤ 512 KiB |
 | `GET /apps/{id}/instances/compare` | `xlog`(≤6h) 또는 `service_stat_1m`를 인스턴스로 재집계할 수 없으므로 **`instance_stat_1m`**(4.7) | |
 | `GET /admin/storage/health` | `system.parts`, `system.merges`, `system.events`, `system.mutations`, 디스크 | 관리자 |
 
@@ -686,7 +687,14 @@ HAVING abs(x - s) > c;
   </storage_configuration>
   <listen_host>127.0.0.1</listen_host>                               <!-- tar 설치. Compose는 내부 네트워크만 -->
   <logger><level>warning</level></logger>
-  <query_log><ttl>event_date + INTERVAL 7 DAY</ttl></query_log>
+  <query_log><ttl>event_date + INTERVAL 7 DAY</ttl></query_log>   <!-- 기본 내림 7.5초 유지(T-ST-053) -->
+  <metric_log>                                                     <!-- ADR-0010 C-278: 쓰기량 −97% -->
+    <ttl>event_date + INTERVAL 7 DAY</ttl>
+    <collect_interval_milliseconds>10000</collect_interval_milliseconds>
+    <flush_interval_milliseconds>60000</flush_interval_milliseconds>
+    <schema_type>transposed</schema_type>                          <!-- 지표 하나 = 행 하나 -->
+  </metric_log>
+  <!-- asynchronous_metric_log·trace_log·error_log: TTL 7일 + flush_interval_milliseconds 60000 -->
   <part_log remove="1"/>
   <text_log remove="1"/>
 </clickhouse>
@@ -1067,7 +1075,7 @@ CREATE TABLE ch_schema_history (                   -- 13장
 );
 ```
 
-위 DDL의 기준은 V001(이 절 + C-11·C-16)이다(ADR-0010 C-98). 이 절에 없는 테이블은 그것을 쓰는 WO가 V002 이후 마이그레이션으로 더했다: `user_permissions`·`login_failures_unknown`(V002), `reconcile_results`(V005), `service_apdex_overrides`(V006), `alert_states`·`mutes`(V007), `webhook_signing_keys`(V008), `app_config`(V011), `dashboards`(V015, 사용자 정의 대시보드 F-U15, C-266: `id UUID`(v4), `owner_id → users ON DELETE CASCADE`, `title VARCHAR(120)`, `description VARCHAR(500)`, `visibility private|shared`, `definition JSONB`(서버가 검증한 정의, ≤ 256 KiB·위젯 ≤ 50, 14 §4.18), `definition_version`, `revision`(낙관적 동시성, 수정마다 + 1), `created_at`·`updated_at`·`updated_by`, 색인 `(owner_id, updated_at DESC)`와 공유 행의 `(updated_at DESC)`, `argos_app` DML·`argos_backup` SELECT), `error_issue_status`·`error_issue_history`(V016, 에러 이슈 상태 C-266: 앱·에러 그룹마다 현재 상태 1행 `(app_id → apps, group_id)` PK, `status open|resolved|ignored`, `resolved_in_version VARCHAR(128)`(resolved일 때만, CHECK), `note VARCHAR(500)`(사용자 입력, 텍스트로만 렌더), `changed_by UUID`(FK 없음, 사용자는 익명화될 뿐), `changed_at`, 색인 `(app_id, status) WHERE status <> 'open'`. `error_groups`에 FK를 두지 않는다: 90일 미발생 정리(C-255 (5)) 뒤 다시 나타난 해결 그룹도 회귀로 보이도록 상태를 남긴다. 이력은 변경마다 1행 `id BIGSERIAL`, 같은 열, 색인 `(app_id, group_id, changed_at DESC, id DESC)`, 그룹당 최근 100행을 변경 트랜잭션 안에서 남기고 지운다. 회귀는 저장하지 않고 읽을 때 계산한다(14 §4.8). `argos_app` DML·시퀀스 USAGE, `argos_backup` SELECT). 역할은 별도 테이블이 아니라 `users.role` 열이다. 뒤 V 파일이 더한 열은 주석에 버전을 적고, 한 번 만든 V 파일은 다른 WO가 고치지 않는다. 전체 목록은 `server/src/main/resources/db/pg/`.
+위 DDL의 기준은 V001(이 절 + C-11·C-16)이다(ADR-0010 C-98). 이 절에 없는 테이블은 그것을 쓰는 WO가 V002 이후 마이그레이션으로 더했다: `user_permissions`·`login_failures_unknown`(V002), `reconcile_results`(V005), `service_apdex_overrides`(V006), `alert_states`·`mutes`(V007), `webhook_signing_keys`(V008), `app_config`(V011), `notification_policies`·`inhibition_rules`·`alert_policy_history`(V017, 알림 라벨 라우팅·억제 C-274: 정책은 `id UUID`·`position INT`(0부터 연속, `UNIQUE DEFERRABLE INITIALLY DEFERRED`라 순서 변경을 한 트랜잭션에서 바꿈)·`name VARCHAR(128)`·`enabled`·`spec JSONB`(정규 JSON: 조건·채널·continue·group_by·renotify_interval, 12 §5.8)·`version`·`created_by`·`updated_by`(FK 없음), 억제 규칙은 같은 꼴에 `position` 없음, 변경 이력은 `id UUID`·`object_kind policy|inhibition|policy_order`·`object_id`(순서 변경이면 NULL, CHECK)·`name`·`version`·`action created|updated|deleted|reordered`·`spec`(변경 뒤 객체, 삭제는 삭제한 객체, 순서는 id 목록)·`changed_by`·`changed_at`, 색인 `(changed_at DESC, id DESC)`. 같은 V017이 `notification_deliveries.policy_id UUID`(정책 채널이면 그 정책, FK 없음), `alert_events.inhibited_by UUID`(파티션 부모에 추가), `alert_states.inhibited_by UUID`·`firing_notified BOOLEAN NOT NULL DEFAULT TRUE`를 더한다. 규칙 라벨은 `alert_rules.spec`의 `labels`라 열이 없다. `argos_app` DML·`argos_backup` SELECT), `dashboards`(V015, 사용자 정의 대시보드 F-U15, C-266: `id UUID`(v4), `owner_id → users ON DELETE CASCADE`, `title VARCHAR(120)`, `description VARCHAR(500)`, `visibility private|shared`, `definition JSONB`(서버가 검증한 정의, ≤ 256 KiB·위젯 ≤ 50, 14 §4.18), `definition_version`, `revision`(낙관적 동시성, 수정마다 + 1), `created_at`·`updated_at`·`updated_by`, 색인 `(owner_id, updated_at DESC)`와 공유 행의 `(updated_at DESC)`, `argos_app` DML·`argos_backup` SELECT), `reports`·`report_schedules`·`report_deliveries`(V018, 리포트 C-275: 예약은 `id UUID`·이름 120자·`app_id → apps`(NULL = 모든 애플리케이션)·`env`(모든 애플리케이션 필터, 앱과 동시 불가 CHECK)·`kind daily|weekly`·`send_time` HH:mm(정규식 CHECK)·`weekday 1~7`·`channel_ids UUID[]`(1~10)·`enabled`·기간 점유 `last_period_from`·`last_run_at`·`last_status ok|build_failed`·`last_report_id`, 리포트는 `id UUID`·`schedule_id → report_schedules ON DELETE SET NULL`·`app_id`·`env`·`kind`·`period_from`·`period_to`(UTC, CHECK to > from)·`timezone`·`created_at`·`created_by`(예약이면 NULL)·`body JSONB`(CHECK ≤ 512 KiB)·`body_version`, 색인 `(created_at DESC, id DESC)`·`(app_id, created_at DESC)`·`(schedule_id)`, 발송은 `report_id → reports ON DELETE CASCADE`·`schedule_id ON DELETE SET NULL`·`channel_id → notification_channels`·`status pending|sent|failed|dropped`·`attempt`·`status_code`·`error`, 색인 `(schedule_id, created_at DESC)`·`(report_id)`, `argos_app` DML·`argos_backup` SELECT), `error_issue_status`·`error_issue_history`(V016, 에러 이슈 상태 C-266: 앱·에러 그룹마다 현재 상태 1행 `(app_id → apps, group_id)` PK, `status open|resolved|ignored`, `resolved_in_version VARCHAR(128)`(resolved일 때만, CHECK), `note VARCHAR(500)`(사용자 입력, 텍스트로만 렌더), `changed_by UUID`(FK 없음, 사용자는 익명화될 뿐), `changed_at`, 색인 `(app_id, status) WHERE status <> 'open'`. `error_groups`에 FK를 두지 않는다: 90일 미발생 정리(C-255 (5)) 뒤 다시 나타난 해결 그룹도 회귀로 보이도록 상태를 남긴다. 이력은 변경마다 1행 `id BIGSERIAL`, 같은 열, 색인 `(app_id, group_id, changed_at DESC, id DESC)`, 그룹당 최근 100행을 변경 트랜잭션 안에서 남기고 지운다. 회귀는 저장하지 않고 읽을 때 계산한다(14 §4.8). `argos_app` DML·시퀀스 USAGE, `argos_backup` SELECT). `user_app_grants`(V019, 앱 단위 권한 C-276: `user_id → users ON DELETE CASCADE`·`kind app|group`·`app_id → apps ON DELETE CASCADE`(kind app일 때만)·`app_group VARCHAR(64)`(kind group일 때만, 1~64자, CHECK)·`granted_by → users ON DELETE SET NULL`·`granted_at`, 부분 고유 색인 `(user_id, app_id) WHERE kind = 'app'`·`(user_id, app_group) WHERE kind = 'group'`, 사용자당 ≤ 500행(서버 상한), `argos_app` DML·`argos_backup` SELECT. 같은 V019가 `users.app_scope VARCHAR(8) NOT NULL DEFAULT 'all' CHECK (app_scope IN ('all','listed'))`(기존 사용자는 모두 `all`)와 관리자 제약 `CHECK (role <> 'ADMIN' OR app_scope = 'all')`을 더한다). 역할은 별도 테이블이 아니라 `users.role` 열이다. 뒤 V 파일이 더한 열은 주석에 버전을 적고, 한 번 만든 V 파일은 다른 WO가 고치지 않는다. 전체 목록은 `server/src/main/resources/db/pg/`.
 
 | 테이블 | 보존·정리 작업(서버 ops 스케줄러) |
 |---|---|
@@ -1085,6 +1093,11 @@ CREATE TABLE ch_schema_history (                   -- 13장
 | `dashboards` | 정리 작업 없음(사용자가 삭제). 사용자당 100개 상한(서버). 사용자는 익명화될 뿐 지워지지 않으므로(V012) 삭제된 사용자의 행도 남는다 |
 | `error_issue_status` | 정리 작업 없음. 사람이 `error_groups`에 있는 그룹에만 정하므로(없는 그룹은 API 404) 행 수는 사람이 정한 그룹 수다. 그룹이 90일 정리로 지워져도 남는다(다시 나타나면 회귀 판정에 쓴다). 앱 삭제는 소프트 삭제라 행이 남고 API로는 닿지 않는다(C-266) |
 | `error_issue_history` | 그룹당 최근 100행(상태 변경 트랜잭션이 넘는 행을 지움) |
+| `reports` | `argos.retention.reports`(기본 365일)보다 오래 전에 만든 행을 야간 정리 잡(`argos.ops.report-cleanup.cron`, 기본 04:10)이 삭제(C-275). 본문 JSONB ≤ 512 KiB(CHECK). 예약 1개는 기간당 1행이므로 상한은 대략 예약 50 × 365 + 즉시 생성(분당 10건 한도) |
+| `report_deliveries` | 리포트와 함께 삭제(CASCADE). 재기동으로 끊긴 `pending`은 5분 뒤 `failed`(`interrupted`) |
+| `report_schedules` | 정리 작업 없음. 50개 상한(서버). 앱 삭제는 소프트 삭제라 예약은 남고 보내지 않는다 |
+| `notification_policies`·`inhibition_rules` | 정리 작업 없음(사람이 삭제). 서버 상한 정책 100개·억제 50개(C-274) |
+| `alert_policy_history` | 정리 작업 없음. 변경 1건에 1행이라 작다(규칙의 `alert_rule_history`와 같이 영구) |
 
 ## 13. 마이그레이션 러너(N-22, N-21)
 

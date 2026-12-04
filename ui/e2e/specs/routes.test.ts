@@ -37,10 +37,18 @@ function registry(): RegistryScreen[] {
 
 function minimumRoles(): Map<string, string> {
   const source = readFileSync(join(SRC, 'state', 'permissions.ts'), 'utf8');
-  const block = /const ROLE_PERMISSIONS = \{([\s\S]*?)\} as const/.exec(source)?.[1] ?? '';
+  // The role keys, and the keys that also need the all application scope (ADR-0010 C-276): the
+  // E2E users of the route list are of the all scope, so their minimum role decides as well.
   const roles = new Map<string, string>();
-  for (const m of block.matchAll(/'?([a-z][a-z.-]*)'?: '(viewer|operator|admin)'/g)) {
-    roles.set(m[1] ?? '', m[2] ?? '');
+  const blocks = [
+    /const ROLE_PERMISSIONS = \{([\s\S]*?)\} as const/,
+    /const ALL_APPS_PERMISSIONS = \{([\s\S]*?)\} as const/,
+  ];
+  for (const pattern of blocks) {
+    const block = pattern.exec(source)?.[1] ?? '';
+    for (const m of block.matchAll(/'?([a-z][a-z.-]*)'?: '(viewer|operator|admin)'/g)) {
+      roles.set(m[1] ?? '', m[2] ?? '');
+    }
   }
   return roles;
 }

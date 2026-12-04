@@ -246,6 +246,61 @@ nginx_test() {
 }
 expect_exit 0 "17 section 3.10: nginx -t accepts config/proxy/nginx.conf" nginx_test
 
+# A response larger than the proxy's memory buffers reaches a slow client whole. First in-house
+# installation (2026-12-04): the nginx workers run as uid 101 and could not write temporary files
+# under the root-only tmpfs /tmp, so a response larger than about 32 KiB was cut off as soon as the
+# client read slower than the server wrote (ERR_HTTP2_PROTOCOL_ERROR in the browser, the instance
+# metrics tab failed). The proxy runs with the hardening of compose.proxy.yaml (read-only root, its
+# tmpfs entries, 128 MiB) in front of a stand-in server that serves 4 MiB; the client reads at 1 MiB/s.
+proxy_tmpfs_opts() { # proxy_tmpfs_opts <path>: the options of that tmpfs entry of the proxy service
+  awk -v p="$1" '
+    /^  proxy:/ { svc = 1; next }
+    svc && /^  [a-z]/ { exit }
+    svc && /^    tmpfs:/ { list = 1; next }
+    list && /^      - / { e = $0; sub(/^      - /, "", e); if (index(e, p ":") == 1) { print substr(e, length(p) + 2); exit } next }
+    list { list = 0 }' compose.proxy.yaml
+}
+proxy_large_response() {
+  local tag="argos-proxytest-$$" tls site nginx_image tmp_opts cache_opts out rc=0
+  nginx_image=$(image_of compose.proxy.yaml proxy)
+  tmp_opts=$(proxy_tmpfs_opts /tmp)
+  cache_opts=$(proxy_tmpfs_opts /var/cache/nginx)
+  [[ -n "$tmp_opts" && -n "$cache_opts" ]] || { echo "tmpfs /tmp or /var/cache/nginx of the proxy not found"; return 1; }
+  tls=$(mktemp -d)
+  site=$(mktemp -d)
+  docker run --rm --network none --label io.argos.wo40=1 --entrypoint sh -v "$(host_path "$tls"):/out" "$POSTGRES_IMAGE" -c \
+    'openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=argos.test -keyout /out/proxy.key -out /out/proxy.crt 2>/dev/null && chmod 0644 /out/proxy.key' \
+    || { rm -rf "$tls" "$site"; return 1; }
+  head -c 4194304 /dev/urandom >"$site/big.bin"
+  printf '%s\n' 'pid /tmp/nginx.pid;' 'events {}' 'http { access_log off; server { listen 8080; root /site; } }' >"$site/upstream.conf"
+  chmod 0755 "$site"
+  chmod 0644 "$site/big.bin" "$site/upstream.conf"
+  docker network create --label io.argos.wo40=1 "$tag" >/dev/null || rc=1
+  [[ "$rc" -ne 0 ]] || docker run -d --name "$tag-server" --network "$tag" --network-alias server --label io.argos.wo40=1 \
+    -v "$(host_path "$site"):/site:ro" -v "$(host_path "$site/upstream.conf"):/etc/nginx/nginx.conf:ro" \
+    "$nginx_image" >/dev/null || rc=1
+  [[ "$rc" -ne 0 ]] || docker run -d --name "$tag-proxy" --network "$tag" --label io.argos.wo40=1 \
+    --read-only --tmpfs "/tmp:$tmp_opts" --tmpfs "/var/cache/nginx:$cache_opts" --memory 128m \
+    --security-opt no-new-privileges:true \
+    -v "$(host_path "$work/compose/config/proxy/nginx.conf"):/etc/nginx/nginx.conf:ro" \
+    -v "$(host_path "$tls"):/etc/nginx/tls:ro" "$nginx_image" >/dev/null || rc=1
+  if [[ "$rc" -eq 0 ]]; then
+    out=$(docker run --rm --network "$tag" --label io.argos.wo40=1 --entrypoint sh "$nginx_image" -c "
+      i=0; until curl -sk -o /dev/null https://$tag-proxy/; do i=\$((i + 1)); [ \$i -lt 50 ] || exit 1; sleep 0.2; done
+      curl -sk --http2 --limit-rate 1M -o /dev/null -w '%{http_code} %{size_download}' https://$tag-proxy/big.bin
+      head -c 1048576 /dev/urandom >/tmp/body
+      curl -sk --http2 -o /dev/null -w ' %{http_code}' -X POST --data-binary @/tmp/body https://$tag-proxy/big.bin" 2>&1) || true
+    # The 1 MiB request body goes to a temporary file under /tmp before nginx forwards it; the
+    # stand-in server answers a POST to a static file with 405, a proxy that cannot write with 500.
+    [[ "$out" == "200 4194304 405" ]] || { echo "got '$out', expected '200 4194304 405' (slow download, then a 1 MiB POST)"; docker logs "$tag-proxy" 2>&1 | grep -E '\[(alert|crit|error)\]' | tail -n 3; rc=1; }
+  fi
+  docker rm -f "$tag-proxy" "$tag-server" >/dev/null 2>&1 || true
+  docker network rm "$tag" >/dev/null 2>&1 || true
+  rm -rf "$tls" "$site"
+  return "$rc"
+}
+expect_exit 0 "17 section 3.10: the proxy passes a 4 MiB response whole to a client slower than the server (no cut-off when its buffers fill) and forwards a 1 MiB request body" proxy_large_response
+
 # --- ClickHouse backup target (compose.chbackup.yaml, WO-43; docs/17 section 10) ---------------------
 # mount_of <service section> <target>: "type|source|ro or rw" of the volume entry with that target.
 mount_of() {

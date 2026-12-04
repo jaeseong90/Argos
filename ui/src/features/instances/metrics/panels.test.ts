@@ -2,11 +2,14 @@
 //
 // Instance chart model (05 §2.7-2, WO-37): the discovered names of docs/10 §11 map onto the panels
 // (heap by area, memory pools, GC per collector, threads with virtual threads, classes, CPU with
-// the container limit, FD, Tomcat per connector, pools, system memory, disk, network) keyed by the
-// stored series name; a panel without reported series is "Not measured" with no lines; null
-// buckets stay null (D-23); the 7-day baseline moves the earlier window onto the current grid.
+// the container limit, FD, Tomcat threads and connections per connector, pools, system memory,
+// disk, network) keyed by the stored series name; a panel without reported series is "Not
+// measured" with no lines; null buckets stay null (D-23); the 7-day baseline moves the earlier
+// window onto the current grid. C-277 (3): no axis mixes scales more than 20× apart (limits as
+// text), legend values where lines overlap, network counters as bytes per second.
 import { describe, expect, it } from 'vitest';
 
+import type { MetricName } from '../../../api/instances';
 import { grid, metricName, metricsBody, series } from '../testing/fixtures';
 
 import {
@@ -14,10 +17,16 @@ import {
   BASELINE_OFFSET_MS,
   buildPanels,
   chartNames,
+  counterRates,
+  limitFits,
   MAX_DRAWN_POOLS,
+  MAX_SCALE_RATIO,
   PANELS,
   seriesSummary,
   shiftBaseline,
+  type LimitKind,
+  type PanelId,
+  type PanelModel,
   type SeriesLabelKind,
 } from './panels';
 
@@ -62,7 +71,8 @@ describe('chartNames and agentNames', () => {
       'classes',
       'cpu',
       'fd',
-      'tomcat',
+      'tomcat-threads',
+      'tomcat-connections',
       'jdbc-pools',
       'system-memory',
       'disk',
@@ -112,7 +122,7 @@ describe('buildPanels', () => {
     expect(panels.find((p) => p.id === 'gc-pause')?.series[0]?.unit).toBe('seconds');
     const threads = panels.find((p) => p.id === 'threads');
     expect(threads?.series.map((s) => s.label)).toEqual(['threadsLive:', 'threadsVirtualStarted:']);
-    expect(panels.find((p) => p.id === 'tomcat')?.series[0]?.label).toBe(
+    expect(panels.find((p) => p.id === 'tomcat-threads')?.series[0]?.label).toBe(
       'tomcatBusy:http-nio-8080',
     );
     expect(panels.find((p) => p.id === 'jdbc-pools')?.series[0]?.label).toBe(
@@ -223,6 +233,212 @@ describe('limits as dashed companions, at most 8 memory pools (ADR-0010 C-271)',
     expect(threads?.chart).toEqual(threads?.series);
     expect(threads?.companion).toBeNull();
     expect(threads?.omitted).toBe(0);
+  });
+});
+
+describe('C-277 (3) one scale per axis: limits as text, legend values, Tomcat split, rates', () => {
+  const ts = grid(FROM, 3);
+  const meta = { request_id: 'r', generated_at: '2026-11-20T12:00:00.000Z' };
+  const limitText = (kind: LimitKind): string => `limit:${kind}`;
+  type Row = readonly [MetricName, readonly (number | null)[]];
+  /** Panels of an answer with these rows, every row also reported. */
+  function build(rows: readonly Row[], baseline: Record<string, (number | null)[]> | null = null) {
+    return buildPanels(
+      rows.map(([name]) => name),
+      {
+        data: metricsBody(
+          ts,
+          rows.map(([name, values]) => series(name, ts, values)),
+        ),
+        meta,
+      },
+      label,
+      baseline,
+      limitText,
+    );
+  }
+  function panel(panels: readonly PanelModel[], id: PanelId): PanelModel {
+    const found = panels.find((p) => p.id === id);
+    if (found === undefined) {
+      throw new Error(`no panel ${id}`);
+    }
+    return found;
+  }
+  const http = (metric: string) => metricName(metric, { connector: 'http-nio-8080' });
+  const ajp = (metric: string) => metricName(metric, { connector: 'ajp-nio-8009' });
+  const pool = (metric: string) => metricName(metric, { pool: 'HikariPool-1' });
+
+  it('compares a limit with 20 times the largest value it bounds in the window', () => {
+    expect(MAX_SCALE_RATIO).toBe(20);
+    expect(
+      limitFits(
+        [200, 200],
+        [
+          [0, 10],
+          [3, 1],
+        ],
+      ),
+    ).toBe(true);
+    expect(limitFits([200, 201], [[0, 10]])).toBe(false);
+    expect(limitFits([10], [[0], [null]])).toBe(false);
+    expect(limitFits([null], [[1]])).toBe(false);
+  });
+
+  it('splits Tomcat: threads keep the maximum as a dashed line within 20x, connections write 8,192 as text', () => {
+    // The answer lists names in name order: every connector's busy threads before its current.
+    const panels = build([
+      [http('tomcat_connections_current'), [12, 15, 11]],
+      [http('tomcat_connections_max'), [8192, 8192, 8192]],
+      [ajp('tomcat_threads_busy'), [0, 0, 0]],
+      [http('tomcat_threads_busy'), [0, 2, 1]],
+      [ajp('tomcat_threads_current'), [2, 2, 2]],
+      [http('tomcat_threads_current'), [10, 10, 10]],
+      [ajp('tomcat_threads_max'), [200, 200, 200]],
+      [http('tomcat_threads_max'), [200, 200, 200]],
+    ]);
+    const threads = panel(panels, 'tomcat-threads');
+    expect(threads.series).toHaveLength(6);
+    // Per connector (answer order), current before busy; the anchor carries the maximum.
+    expect(threads.chart.map((s) => [s.key, s.legendValue, s.colorToken])).toEqual([
+      [ajp('tomcat_threads_current').name, 2, 'series-1'],
+      [ajp('tomcat_threads_busy').name, 0, 'series-2'],
+      [http('tomcat_threads_current').name, 10, 'series-3'],
+      [http('tomcat_threads_busy').name, 1, 'series-4'],
+      [http('tomcat_threads_max').name, undefined, 'series-3'],
+    ]);
+    // 200 next to 10 threads fits (20x); next to 2 it would flatten the lines: text.
+    expect(threads.chart[4]?.companionOf).toBe(http('tomcat_threads_current').name);
+    expect(threads.chart[0]?.limitNote).toEqual({ label: 'limit:max', value: 200 });
+    expect(threads.chart[2]?.limitNote).toBeUndefined();
+    expect(threads.companion).toBe('max');
+
+    const connections = panel(panels, 'tomcat-connections');
+    expect(connections.series.map((s) => s.key)).toEqual([
+      http('tomcat_connections_current').name,
+      http('tomcat_connections_max').name,
+    ]);
+    expect(connections.chart).toHaveLength(1);
+    expect(connections.chart[0]).toMatchObject({
+      key: http('tomcat_connections_current').name,
+      legendValue: 11,
+      limitNote: { label: 'limit:max', value: 8192 },
+    });
+    expect(connections.companion).toBeNull();
+  });
+
+  it('draws open file descriptors with the limit as text, also when it is small', () => {
+    const open = metricName('process_open_fds');
+    const max = metricName('process_max_fds');
+    const fd = panel(
+      build([
+        [max, [524_288, 524_288, 524_288]],
+        [open, [300, null, 312]],
+      ]),
+      'fd',
+    );
+    expect(fd.chart).toEqual([
+      {
+        key: open.name,
+        label: 'fdOpen:',
+        unit: 'count',
+        values: [300, null, 312],
+        colorToken: 'series-1',
+        legendValue: 312,
+        limitNote: { label: 'limit:limit', value: 524_288 },
+      },
+    ]);
+    const small = panel(
+      build([
+        [max, [1024, 1024, 1024]],
+        [open, [300, 300, 300]],
+      ]),
+      'fd',
+    );
+    expect(small.chart.map((s) => s.key)).toEqual([open.name]);
+    expect(small.chart[0]?.limitNote?.value).toBe(1024);
+  });
+
+  it('draws pool size dashed in its own colour next to idle, with the latest values in the legend', () => {
+    const active = pool('jdbc_pool_active');
+    const idle = pool('jdbc_pool_idle');
+    const size = pool('jdbc_pool_max');
+    const waiting = pool('jdbc_pool_waiting');
+    // The testbed's quiet pool: size = idle = 10, active = waiting = 0.
+    const quiet = panel(
+      build([
+        [active, [0, 0, 0]],
+        [idle, [10, 10, 10]],
+        [size, [10, 10, 10]],
+        [waiting, [0, 0, 0]],
+      ]),
+      'jdbc-pools',
+    );
+    expect(quiet.chart.map((s) => [s.key, s.legendValue, s.colorToken, s.dash ?? false])).toEqual([
+      [active.name, 0, 'series-1', false],
+      [waiting.name, 0, 'series-2', false],
+      [idle.name, 10, 'series-3', false],
+      [size.name, 10, 'series-4', true],
+    ]);
+    expect(quiet.chart.some((s) => s.companionOf !== undefined)).toBe(false);
+    expect(quiet.companion).toBeNull();
+    // A pool of 100 that uses 2: the size is text after "active", not a line.
+    const large = panel(
+      build([
+        [active, [0, 1, 2]],
+        [idle, [2, 1, 0]],
+        [size, [100, 100, 100]],
+        [waiting, [0, 0, 0]],
+      ]),
+      'jdbc-pools',
+    );
+    expect(large.chart.map((s) => s.key)).toEqual([active.name, waiting.name, idle.name]);
+    expect(large.chart[0]?.limitNote).toEqual({ label: 'limit:size', value: 100 });
+  });
+
+  it('writes a heap maximum above 20x the use as text instead of a companion line', () => {
+    const panels = build([
+      [heapMax, [4000, 4000, 4000]],
+      [heapUsed, [100, 150, 150]],
+    ]);
+    const heap = panel(panels, 'heap');
+    expect(heap.chart).toHaveLength(1);
+    expect(heap.chart[0]?.limitNote).toEqual({ label: 'limit:max', value: 4000 });
+    expect(heap.chart[0]?.legendValue).toBeUndefined();
+    expect(heap.companion).toBeNull();
+  });
+
+  it('turns counter increases into per-second rates over the bucket length; null buckets stay null', () => {
+    const minute = [0, 60_000, 120_000, 180_000];
+    expect(counterRates([600, null, 1200, 60], minute)).toEqual([10, null, 20, 1]);
+    // Uneven buckets: each over its own length, the last over the one before it.
+    expect(counterRates([100, 600, 60], [0, 10_000, 70_000])).toEqual([10, 10, 1]);
+    // One bucket: its length is unknown.
+    expect(counterRates([500], [0])).toEqual([null]);
+    expect(counterRates([Number.NaN, undefined], [0, 1000])).toEqual([null, null]);
+  });
+
+  it('draws the network in bytes per second and keeps the increases in the values summary', () => {
+    const rx = metricName('system_network_receive_bytes_total', { iface: 'eth0' }, 'counter');
+    const network = panel(
+      build([[rx, [6_000_000, null, 12_000_000]]], { [rx.name]: [600, 1200, null] }),
+      'network',
+    );
+    expect(network.chart).toEqual([
+      {
+        key: rx.name,
+        label: 'networkReceive:eth0',
+        unit: 'bytesPerSecond',
+        values: [100_000, null, 200_000],
+      },
+    ]);
+    expect(network.series[0]).toMatchObject({
+      unit: 'bytes',
+      values: [6_000_000, null, 12_000_000],
+    });
+    expect(seriesSummary(network.series)).toBe(
+      JSON.stringify({ [rx.name]: { n: 2, sum: 18_000_000 } }),
+    );
+    expect(network.baseline?.values).toEqual({ [rx.name]: [10, 20, null] });
   });
 });
 

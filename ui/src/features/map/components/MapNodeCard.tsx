@@ -166,7 +166,9 @@ export function MapNodeCard({
         ? t('map:node.aria.db')
         : node.type === 'external'
           ? t('map:node.aria.external')
-          : t('map:group.aria.type');
+          : node.type === 'restricted'
+            ? t('map:node.aria.restricted')
+            : t('map:group.aria.type');
 
   let body;
   if (node.type === 'group') {
@@ -209,6 +211,18 @@ export function MapNodeCard({
           </div>
         </dl>
       </>
+    );
+  } else if (node.type === 'restricted') {
+    // Every application the user may not see (ADR-0010 C-276): one node, no name, no figures.
+    body = (
+      <div className="map-node__row">
+        <MapNodeIcon type={node.type} />
+        <div className="map-node__body">
+          <div className="map-node__name" id={labelId} data-testid="map-node-restricted">
+            {t('map:node.restricted')}
+          </div>
+        </div>
+      </div>
     );
   } else {
     const dependency = node as AppMapNode & { readonly type: 'db' | 'external' };

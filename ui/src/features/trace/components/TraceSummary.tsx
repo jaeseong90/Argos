@@ -26,6 +26,8 @@ import type { TraceAppColor } from '../model/appColors';
 import { criticalPathApps, type LegendPresence } from '../model/traceOverview';
 import type { TraceTree } from '../model/traceTree';
 
+import { RestrictedAppLabel } from './labels';
+
 function Figure({
   label,
   children,
@@ -113,7 +115,7 @@ export function TraceSummary({ tree }: { readonly tree: TraceTree }) {
                       {index === 0 ? null : (
                         <span className="visually-hidden">{t('trace:summary.pathThen')} </span>
                       )}
-                      <SafeText value={app.app} />
+                      {app.appId <= 0 ? <RestrictedAppLabel /> : <SafeText value={app.app} />}
                     </span>
                   ))}
                   {/* Where the path came from, said only when it is the browser's estimate. */}
@@ -254,7 +256,7 @@ export function TraceLegend({
               data-color={app.token}
               aria-hidden="true"
             />
-            <SafeText value={app.app} />
+            {app.appId <= 0 ? <RestrictedAppLabel /> : <SafeText value={app.app} />}
             <span className="trace-env">
               <SafeText value={app.env} />
             </span>

@@ -21,7 +21,7 @@ import {
   type TraceTree,
 } from '../model/traceTree';
 
-import { MissingLabel, useProfileText } from './labels';
+import { MissingLabel, RestrictedAppLabel, useProfileText } from './labels';
 import type { TraceLinks } from './TraceTimeline';
 
 export interface TraceNodePanelProps {
@@ -69,6 +69,20 @@ export function TraceNodePanel({
     case 'tx': {
       const node = row.item.node;
       const start = Date.parse(node.ts);
+      if (node.restricted) {
+        // An application the user may not see (ADR-0010 C-276): timing only, no links.
+        fields = (
+          <>
+            <Field label={t('trace:node.app')} testId="trace-panel-app">
+              <RestrictedAppLabel />
+            </Field>
+            <p className="trace-panel__note" data-testid="trace-panel-restricted">
+              {t('trace:restricted.note')}
+            </p>
+          </>
+        );
+        break;
+      }
       fields = (
         <>
           <Field label={t('trace:node.app')} testId="trace-panel-app">

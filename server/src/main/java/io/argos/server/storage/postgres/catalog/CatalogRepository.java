@@ -154,8 +154,21 @@ public class CatalogRepository {
    * @param env exact environment, or null
    * @param group exact group, or null
    * @param nameContains a substring of the name (case-insensitive), or null
+   * @param onlyIds only these applications (ADR-0010 C-276: the visible ones), or null for any
    */
-  public record AppFilter(String env, String group, String nameContains) {}
+  public record AppFilter(
+      String env, String group, String nameContains, java.util.Collection<Integer> onlyIds) {
+
+    /** A filter of every application the other conditions match. */
+    public AppFilter(String env, String group, String nameContains) {
+      this(env, group, nameContains, null);
+    }
+
+    /** The same filter limited to {@code ids} (a {@code listed} user's applications, C-276). */
+    public AppFilter only(java.util.Collection<Integer> ids) {
+      return new AppFilter(env, group, nameContains, ids == null ? null : List.copyOf(ids));
+    }
+  }
 
   /**
    * An instance row ({@code instances}, V001): identity and metadata, no state (C-128).
@@ -309,6 +322,13 @@ public class CatalogRepository {
     if (filter.nameContains() != null) {
       sql.append(" AND a.name ILIKE ? ESCAPE '\\'");
       values.add("%" + likeEscape(filter.nameContains()) + "%");
+    }
+    if (filter.onlyIds() != null) {
+      if (filter.onlyIds().isEmpty()) {
+        return List.of();
+      }
+      sql.append(" AND a.id = ANY (?)");
+      values.add(filter.onlyIds().toArray(Integer[]::new));
     }
     sql.append(" ORDER BY a.name, a.env, a.id LIMIT ?");
     values.add(limit);
@@ -568,7 +588,11 @@ public class CatalogRepository {
   private static PreparedStatementSetter setter(List<Object> values) {
     return ps -> {
       for (int i = 0; i < values.size(); i++) {
-        ps.setObject(i + 1, values.get(i));
+        if (values.get(i) instanceof Integer[] ids) {
+          ps.setArray(i + 1, ps.getConnection().createArrayOf("integer", ids));
+        } else {
+          ps.setObject(i + 1, values.get(i));
+        }
       }
     };
   }

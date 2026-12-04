@@ -109,6 +109,25 @@ public final class SmtpClient {
    */
   public SmtpOutcome send(Settings s, List<String> recipients, String subject, String body)
       throws DeliveryException {
+    return deliver(s, recipients, message(s.from(), recipients, subject, body));
+  }
+
+  /**
+   * Sends one message with a plain text body and an HTML alternative ({@code
+   * multipart/alternative}, both parts base64; scheduled reports, ADR-0010 C-275 (4)). The caller
+   * escapes every value of the HTML.
+   *
+   * @throws DeliveryException with a fixed code and the SMTP reply code when the server refused
+   */
+  public SmtpOutcome sendAlternative(
+      Settings s, List<String> recipients, String subject, String text, String html)
+      throws DeliveryException {
+    return deliver(s, recipients, alternativeMessage(s.from(), recipients, subject, text, html));
+  }
+
+  /** One SMTP exchange that sends {@code data} (the DATA content with its final dot). */
+  private SmtpOutcome deliver(Settings s, List<String> recipients, byte[] data)
+      throws DeliveryException {
     long start = System.nanoTime();
     long deadline = start + TOTAL_TIMEOUT.toNanos();
     List<InetAddress> addresses;
@@ -152,7 +171,7 @@ public final class SmtpClient {
         }
         c.command("DATA");
         c.expect(c.read(), 354, "smtp_rejected");
-        c.raw(message(s.from(), recipients, subject, body));
+        c.raw(data);
         Reply accepted = c.read();
         c.expect(accepted, 250, "smtp_rejected");
         quietQuit(c);
@@ -263,6 +282,44 @@ public final class SmtpClient {
             .encodeToString(normalized.getBytes(StandardCharsets.UTF_8));
     sb.append(encoded).append("\r\n.\r\n");
     return sb.toString().getBytes(StandardCharsets.US_ASCII);
+  }
+
+  /**
+   * The DATA content of a {@code multipart/alternative} message: the plain text part first, the
+   * HTML part last (the preferred one), each UTF-8 in base64.
+   */
+  static byte[] alternativeMessage(
+      String from, List<String> recipients, String subject, String text, String html) {
+    String boundary = "argos-" + UUID.randomUUID();
+    StringBuilder sb = new StringBuilder(1024 + (text.length() + html.length()) * 2);
+    sb.append("Date: ")
+        .append(DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC)))
+        .append("\r\n");
+    sb.append("From: ").append(from).append("\r\n");
+    sb.append("To: ").append(String.join(", ", recipients)).append("\r\n");
+    sb.append("Subject: ").append(encodeHeader(subject)).append("\r\n");
+    sb.append("Message-ID: <").append(UUID.randomUUID()).append("@argos>\r\n");
+    sb.append("MIME-Version: 1.0\r\n");
+    sb.append("Content-Type: multipart/alternative; boundary=\"").append(boundary).append("\"\r\n");
+    sb.append("Auto-Submitted: auto-generated\r\n");
+    sb.append("\r\n");
+    part(sb, boundary, "text/plain", text);
+    part(sb, boundary, "text/html", html);
+    sb.append("--").append(boundary).append("--\r\n");
+    sb.append(".\r\n");
+    return sb.toString().getBytes(StandardCharsets.US_ASCII);
+  }
+
+  private static void part(StringBuilder sb, String boundary, String type, String content) {
+    sb.append("--").append(boundary).append("\r\n");
+    sb.append("Content-Type: ").append(type).append("; charset=UTF-8\r\n");
+    sb.append("Content-Transfer-Encoding: base64\r\n");
+    sb.append("\r\n");
+    String normalized = content.replace("\r\n", "\n").replace("\n", "\r\n");
+    sb.append(
+            Base64.getMimeEncoder(76, new byte[] {'\r', '\n'})
+                .encodeToString(normalized.getBytes(StandardCharsets.UTF_8)))
+        .append("\r\n");
   }
 
   /** RFC 2047 {@code =?UTF-8?B?...?=} when the text is not plain printable ASCII. */

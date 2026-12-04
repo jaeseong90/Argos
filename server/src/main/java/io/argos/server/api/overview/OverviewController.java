@@ -8,6 +8,7 @@ import io.argos.server.api.openapi.ArgosLimits;
 import io.argos.server.api.openapi.ArgosSource;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.ResponseEnvelope;
+import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,9 +29,11 @@ public class OverviewController {
   private static final Set<String> ALERT_STATES = Set.of("FIRING", "ACKED");
 
   private final OverviewService overview;
+  private final AppAccessPolicy access;
 
-  public OverviewController(OverviewService overview) {
+  public OverviewController(OverviewService overview, AppAccessPolicy access) {
     this.overview = overview;
+    this.access = access;
   }
 
   /** The overview (14 §4.2). */
@@ -77,7 +80,8 @@ public class OverviewController {
         overview.overview(
             blankToNull(QueryLimits.text("env", env)),
             blankToNull(QueryLimits.text("group", group)),
-            k);
+            k,
+            access.visibility());
     return ResponseEnvelope.builder(r.overview()).truncated(r.truncated()).build();
   }
 
@@ -117,7 +121,7 @@ public class OverviewController {
         throw new ApiException(ErrorCode.FILTER_INVALID).detail("state", "unsupported_value");
       }
     }
-    OverviewService.Alerts a = overview.alerts(e, sev, st);
+    OverviewService.Alerts a = overview.alerts(e, sev, st, access.visibility());
     return ResponseEnvelope.builder(a.rows()).truncated(a.truncated()).build();
   }
 

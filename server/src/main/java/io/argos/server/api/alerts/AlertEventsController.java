@@ -25,6 +25,7 @@ import io.argos.server.audit.Target;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository.EventFilter;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -74,13 +76,19 @@ public class AlertEventsController {
   private final AlertEngine engine;
   private final MuteService mutes;
   private final AuditService audit;
+  private final AlertAccess alertAccess;
 
   public AlertEventsController(
-      AlertStatusService status, AlertEngine engine, MuteService mutes, AuditService audit) {
+      AlertStatusService status,
+      AlertEngine engine,
+      MuteService mutes,
+      AuditService audit,
+      AlertAccess alertAccess) {
     this.status = status;
     this.engine = engine;
     this.mutes = mutes;
     this.audit = audit;
+    this.alertAccess = alertAccess;
   }
 
   /** The event history. */
@@ -140,6 +148,10 @@ public class AlertEventsController {
       failed = true;
     }
     UUID ruleId = rule == null || rule.isBlank() ? null : id(rule.strip(), "rule");
+    if (app != null) {
+      alertAccess.checkApp(app);
+    }
+    VisibleApps visible = alertAccess.visibility();
     EventFilter filter =
         new EventFilter(
             f,
@@ -149,14 +161,23 @@ public class AlertEventsController {
             severity(severity),
             state(state, STATES),
             ruleId,
-            failed);
+            failed,
+            visible.all() ? null : visible.ids());
     AlertStatusService.EventPage page =
         status.events(filter, QueryLimits.text("cursor", cursor), n);
     List<AlertEventDtos.Event> out = new ArrayList<>(page.events().size());
+    Map<UUID, Boolean> rulesSeen = new HashMap<>();
     for (var e : page.events()) {
+      boolean showInhibitor =
+          visible.all()
+              || e.inhibitedByRuleId() == null
+              || rulesSeen.computeIfAbsent(e.inhibitedByRuleId(), alertAccess::visibleRule);
       out.add(
           AlertEventDtos.Event.of(
-              e, page.deliveries().getOrDefault(e.id(), List.of()), status.deeplink(e)));
+              e,
+              page.deliveries().getOrDefault(e.id(), List.of()),
+              status.deeplink(e),
+              showInhibitor));
     }
     return ResponseEnvelope.builder(out)
         .range(f, t)
@@ -184,6 +205,7 @@ public class AlertEventsController {
     UUID id = id(eventId, "eventId");
     String note = body == null ? null : text("note", body.note());
     ArgosPrincipal p = principal();
+    alertAccess.checkActiveEvent(id);
     AlertEngine.AckResult r;
     try {
       r = engine.ack(id, p.userId(), p.username(), note);
@@ -226,7 +248,9 @@ public class AlertEventsController {
   @ArgosSource({"postgres:mutes"})
   public Envelope<List<AlertEventDtos.Mute>> mutesList() {
     List<MuteRow> rows = mutes.current();
-    return Envelope.of(rows.stream().map(AlertEventDtos.Mute::of).toList(), rows.size() >= 1_000);
+    return Envelope.of(
+        rows.stream().filter(alertAccess::visibleMute).map(AlertEventDtos.Mute::of).toList(),
+        rows.size() >= 1_000);
   }
 
   /** Creates a mute. */
@@ -260,6 +284,7 @@ public class AlertEventsController {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("target.env", "too_long");
     }
     String reason = text("reason", body.reason());
+    alertAccess.checkMuteTarget(app, instance, rule);
     MuteRow m = mutes.create(app, env, instance, rule, from, to, reason, principal().userId());
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("from", m.startsAt().toString());
@@ -295,6 +320,11 @@ public class AlertEventsController {
   @Operation(operationId = "alerts_mutes_delete", summary = "Delete an alert mute")
   public void mutesDelete(@PathVariable("muteId") String muteId, HttpServletRequest request) {
     UUID id = id(muteId, "muteId");
+    if (!alertAccess.seesAll()
+        && mutes.current().stream()
+            .noneMatch(m -> m.id().equals(id) && alertAccess.visibleMute(m))) {
+      throw new ApiException(ErrorCode.NOT_FOUND);
+    }
     mutes.delete(id);
     audit.record(
         AuditEvent.MUTE_DELETED,
@@ -326,7 +356,11 @@ public class AlertEventsController {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "days is 7 or 30")
           .detail("days", "unsupported_value");
     }
-    var rows = status.stats(d, app);
+    if (app != null) {
+      alertAccess.checkApp(app);
+    }
+    VisibleApps visible = alertAccess.visibility();
+    var rows = status.stats(d, app, visible.all() ? null : visible.ids());
     return Envelope.of(
         rows.stream().map(AlertEventDtos.RuleStats::of).toList(), rows.size() >= 1_000);
   }

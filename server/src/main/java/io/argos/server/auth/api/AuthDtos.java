@@ -4,7 +4,9 @@ package io.argos.server.auth.api;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.argos.server.api.openapi.ArgosUntrusted;
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.ArgosPrincipal;
+import io.argos.server.auth.Role;
 import io.argos.server.auth.Sensitive;
 import io.argos.server.storage.postgres.auth.UserRecord;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -131,7 +133,12 @@ final class AuthDtos {
           List<String> permissions,
       @JsonProperty("must_change_password") boolean mustChangePassword,
       @JsonProperty("session_expires_at") Instant sessionExpiresAt,
-      @JsonProperty("kiosk_allowed") boolean kioskAllowed) {}
+      @JsonProperty("kiosk_allowed") boolean kioskAllowed,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "The caller's application scope (ADR-0010 C-276)")
+          @JsonProperty("app_access")
+          AppAccessView appAccess) {}
 
   /**
    * One of the caller's live sessions ({@code GET /auth/sessions}, 16 §7.10, ADR-0010 C-136 (3)).
@@ -204,6 +211,60 @@ final class AuthDtos {
           @JsonProperty("ip_cidrs")
           List<String> ipCidrs) {}
 
+  /**
+   * The application scope of a user (ADR-0010 C-276): {@code all} sees every application, {@code
+   * listed} only {@code apps} and the applications of {@code groups} (now and later). Always {@code
+   * all} for an administrator.
+   *
+   * @param scope {@code all} or {@code listed}
+   * @param apps granted application ids, ascending (empty for {@code all})
+   * @param groups granted application group names, sorted (empty for {@code all})
+   */
+  @Schema(name = "AppAccess")
+  record AppAccessView(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              allowableValues = {"all", "listed"})
+          String scope,
+      @Schema(requiredMode = RequiredMode.REQUIRED) List<Integer> apps,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted List<String> groups) {
+
+    static AppAccessView of(AppAccess access) {
+      return new AppAccessView(
+          access.scope().wire(), List.copyOf(access.appIds()), List.copyOf(access.groups()));
+    }
+  }
+
+  /**
+   * The application scope in {@code POST /admin/users} and {@code PATCH /admin/users/{id}} (a
+   * request record of its own: a component schema is not both a request's and a response's).
+   *
+   * @param scope {@code all} or {@code listed}
+   * @param apps application ids to grant (each must exist); only with {@code listed}
+   * @param groups application group names to grant (1 to 64 characters; a group may have no
+   *     application yet); only with {@code listed}
+   */
+  @Schema(name = "AppAccessRequest")
+  record AppAccessRequest(
+      @Schema(
+              description =
+                  "Required when app_access is present (400 invalid_request, app_access.scope"
+                      + " required); listed is refused for an administrator (app_access.scope"
+                      + " admin_all)",
+              allowableValues = {"all", "listed"})
+          String scope,
+      @Schema(
+              description =
+                  "Application ids, only with scope listed (app_access.apps"
+                      + " not_allowed_with_all); unknown ids answer app_access.apps not_found;"
+                      + " at most 500 grants with groups (400 limit_exceeded)")
+          List<Integer> apps,
+      @Schema(
+              description =
+                  "Application group names (1 to 64 characters), only with scope listed; a group"
+                      + " also covers the applications put into it later")
+          List<String> groups) {}
+
   /** A user as administrators see it. Never a hash. */
   record AdminUserView(
       String id,
@@ -216,6 +277,8 @@ final class AuthDtos {
       @JsonProperty("must_change_password") boolean mustChangePassword,
       @JsonProperty("locked_until") @Nullable Instant lockedUntil,
       @JsonProperty("kiosk_session") KioskSession kioskSession,
+      @JsonProperty("app_access") @Schema(requiredMode = RequiredMode.REQUIRED)
+          AppAccessView appAccess,
       @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("updated_at") Instant updatedAt) {
 
@@ -229,6 +292,7 @@ final class AuthDtos {
           user.mustChangePassword(),
           millis(user.lockedUntil()),
           new KioskSession(user.kioskAllowed(), user.kioskCidrs()),
+          AppAccessView.of(user.role() == Role.ADMIN ? AppAccess.ALL : user.appAccess()),
           millis(user.createdAt()),
           millis(user.updatedAt()));
     }
@@ -246,7 +310,10 @@ final class AuthDtos {
               schema = @Schema(allowableValues = {"viewer", "operator", "admin"}))
           List<String> roles,
       @JsonProperty("must_change_password") Boolean mustChangePassword,
-      @Sensitive String password) {
+      @Sensitive String password,
+      @Schema(description = "The application scope; absent: all (ADR-0010 C-276)")
+          @JsonProperty("app_access")
+          AppAccessRequest appAccess) {
 
     @Override
     public String toString() {
@@ -273,7 +340,13 @@ final class AuthDtos {
       Boolean enabled,
       @ArraySchema(schema = @Schema(allowableValues = {ArgosPrincipal.PII_VIEW}))
           List<String> permissions,
-      @JsonProperty("kiosk_session") KioskSessionPatch kioskSession) {}
+      @JsonProperty("kiosk_session") KioskSessionPatch kioskSession,
+      @Schema(
+              description =
+                  "The new application scope, replacing the grants (ADR-0010 C-276); a change"
+                      + " ends every session of the user like a role change")
+          @JsonProperty("app_access")
+          AppAccessRequest appAccess) {}
 
   /** {@code POST /admin/users/{id}/password/reset}: the new password, chosen by the admin. */
   record ResetPasswordRequest(

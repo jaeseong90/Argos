@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -90,7 +91,8 @@ final class AlertRuleDtos {
    * A rule as {@code POST} and {@code PUT /alerts/rules} take it (14 §4.13). Durations are texts
    * such as {@code 30s}, {@code 5m}, {@code 1h}. Template variables of {@code message_template}:
    * app, env, instance, service, host, metric, value, threshold, severity, duration, started_at,
-   * link, runbook, rule; any other answers {@code 422 template_variable_forbidden} (SEC-39).
+   * link, runbook, rule and labels.&lt;key&gt; (a label of the notification, ADR-0010 C-274); any
+   * other answers {@code 422 template_variable_forbidden} (SEC-39).
    */
   @Schema(name = "AlertRuleRequest")
   record RuleRequest(
@@ -116,8 +118,13 @@ final class AlertRuleDtos {
       @Nullable ChannelsRequest channels,
       @JsonProperty("renotify_interval") @Nullable String renotifyInterval,
       @JsonProperty("runbook_url") @Nullable String runbookUrl,
-      @Schema(maxLength = 2048) @JsonProperty("message_template")
-          @Nullable String messageTemplate) {}
+      @Schema(maxLength = 2048) @JsonProperty("message_template") @Nullable String messageTemplate,
+      @Schema(
+              description =
+                  "The rule's own labels (ADR-0010 C-274): at most 10, keys [a-z_][a-z0-9_]{0,31}"
+                      + " other than the built-in app, env, app_group, severity, rule, metric,"
+                      + " target_type, instance, service and host; values 1 to 64 characters")
+          @Nullable Map<String, String> labels) {}
 
   /** {@code POST /alerts/rules/preview}. */
   @Schema(name = "AlertRulePreviewRequest")
@@ -208,7 +215,9 @@ final class AlertRuleDtos {
       Channels channels,
       @JsonProperty("renotify_interval") String renotifyInterval,
       @JsonProperty("runbook_url") @ArgosUntrusted @Nullable String runbookUrl,
-      @JsonProperty("message_template") @ArgosUntrusted @Nullable String messageTemplate) {
+      @JsonProperty("message_template") @ArgosUntrusted @Nullable String messageTemplate,
+      @Schema(description = "The rule's own labels (ADR-0010 C-274), sorted by key") @ArgosUntrusted
+          Map<String, String> labels) {
 
     static Rule of(AlertRuleService.RuleView v) {
       ObjectNode o = RuleCodec.toJson(v.spec());
@@ -250,7 +259,9 @@ final class AlertRuleDtos {
       Channels channels,
       @JsonProperty("renotify_interval") String renotifyInterval,
       @JsonProperty("runbook_url") @Nullable String runbookUrl,
-      @JsonProperty("message_template") @Nullable String messageTemplate) {
+      @JsonProperty("message_template") @Nullable String messageTemplate,
+      @Schema(description = "The rule's own labels (none for a template)") @ArgosUntrusted
+          Map<String, String> labels) {
 
     /**
      * The rule of a template part with the template's key and version, as a rule made from it

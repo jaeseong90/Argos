@@ -5,7 +5,9 @@
 // (one role; the generated initial password is shown once, the user changes it at first login),
 // change the role (the user's sessions end), enable or disable, end every session, release a
 // lockout, set a new password the user must change, grant `pii.view` to an administrator, and
-// delete (not one's own account; the server also keeps the last administrator). Administrators
+// delete (not one's own account; the server also keeps the last administrator), and set the
+// application access: all applications or selected applications and groups (ADR-0010 C-276; a
+// change ends the user's sessions like a role change; administrators are always all). Administrators
 // only (`users.manage`). User names are entered strings (SafeText).
 //
 // Look (docs/15 §13.1, ADR-0010 C-271): the shared page header, the table in a card with the name
@@ -53,6 +55,16 @@ import { ROW_ACTIONS_WIDTH, TimeCell, YesNo } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { OnceSecretDialog, type OnceSecret } from '../common/OnceSecretDialog';
 
+import {
+  accessRequest,
+  AccessSummary,
+  ALL_ACCESS,
+  AppAccessField,
+  draftOfAccess,
+  sameAccess,
+  type AccessDraft,
+} from './AppAccessField';
+
 import '../../../components/controls.css';
 import '../common/admin.css';
 
@@ -63,6 +75,7 @@ type Action =
   | { readonly kind: 'role'; readonly user: AdminUser; readonly role: UserRole }
   | { readonly kind: 'enabled'; readonly user: AdminUser; readonly enabled: boolean }
   | { readonly kind: 'pii'; readonly user: AdminUser; readonly grant: boolean }
+  | { readonly kind: 'access'; readonly user: AdminUser; readonly draft: AccessDraft }
   | { readonly kind: 'sessions'; readonly user: AdminUser }
   | { readonly kind: 'unlock'; readonly user: AdminUser }
   | { readonly kind: 'reset'; readonly user: AdminUser }
@@ -104,6 +117,7 @@ export function AdminUsersPage() {
   const [username, setUsername] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('viewer');
   const [mustChange, setMustChange] = useState(true);
+  const [createAccess, setCreateAccess] = useState<AccessDraft>(ALL_ACCESS);
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -125,6 +139,7 @@ export function AdminUsersPage() {
       setUsername('');
       setNewRole('viewer');
       setMustChange(true);
+      setCreateAccess(ALL_ACCESS);
     }
     setAction(next);
   };
@@ -146,6 +161,10 @@ export function AdminUsersPage() {
             username: name,
             role: newRole,
             mustChangePassword: mustChange,
+            // Absent: all applications (the server's default).
+            ...(createAccess.scope === 'listed' && newRole !== 'admin'
+              ? { appAccess: accessRequest(createAccess, newRole) }
+              : {}),
           });
           setAction(null);
           setUsername('');
@@ -164,6 +183,12 @@ export function AdminUsersPage() {
           break;
         case 'pii':
           await patchUser(action.user.id, { permissions: action.grant ? ['pii.view'] : [] });
+          setAction(null);
+          break;
+        case 'access':
+          await patchUser(action.user.id, {
+            app_access: accessRequest(action.draft, roleOf(action.user)),
+          });
           setAction(null);
           break;
         case 'sessions':
@@ -214,6 +239,13 @@ export function AdminUsersPage() {
           {t(`admin:users.role.${roleOf(row)}`)}
         </span>
       ),
+    },
+    {
+      id: 'access',
+      header: t('admin:users.column.access'),
+      value: (row) => (draftOfAccess(row.app_access, roleOf(row)).scope === 'all' ? 0 : 1),
+      width: 150,
+      render: (row) => <AccessSummary access={row.app_access} role={roleOf(row)} />,
     },
     {
       id: 'enabled',
@@ -312,6 +344,19 @@ export function AdminUsersPage() {
             'data-testid': 'admin-user-role',
           },
           {
+            label: t('admin:users.access.action'),
+            // Administrators always see every application (the server refuses anything else).
+            disabled: roleOf(row) === 'admin',
+            onClick: () => {
+              open({
+                kind: 'access',
+                user: row,
+                draft: draftOfAccess(row.app_access, roleOf(row)),
+              });
+            },
+            'data-testid': 'admin-user-access-edit',
+          },
+          {
             label: row.enabled ? t('admin:users.disable') : t('admin:users.enable'),
             disabled: self,
             onClick: () => {
@@ -377,6 +422,15 @@ export function AdminUsersPage() {
       impact = t('admin:users.roleImpact', { role: t(`admin:users.role.${action.role}`) });
       okLabel = t('admin:users.roleOk');
       okDisabled = action.role === roleOf(action.user);
+      break;
+    case 'access':
+      title = t('admin:users.access.title');
+      impact = t('admin:users.access.impact');
+      okLabel = t('admin:users.roleOk');
+      okDisabled = sameAccess(
+        action.draft,
+        draftOfAccess(action.user.app_access, roleOf(action.user)),
+      );
       break;
     case 'enabled':
       title = action.enabled ? t('admin:users.enableTitle') : t('admin:users.disableTitle');
@@ -585,7 +639,17 @@ export function AdminUsersPage() {
               />
               <span>{t('admin:users.mustChange')}</span>
             </label>
+            <AppAccessField role={newRole} value={createAccess} onChange={setCreateAccess} />
           </>
+        ) : null}
+        {action?.kind === 'access' ? (
+          <AppAccessField
+            role={roleOf(action.user)}
+            value={action.draft}
+            onChange={(draft) => {
+              setAction({ ...action, draft });
+            }}
+          />
         ) : null}
         {action?.kind === 'reset' ? (
           <label className="admin-field">

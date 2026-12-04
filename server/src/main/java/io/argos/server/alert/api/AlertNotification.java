@@ -29,6 +29,8 @@ import java.util.UUID;
  * @param body rendered body (one rendered message per item, then "and N more")
  * @param recipients the channels to deliver to
  * @param eventIds the {@code alert_events.id} of every item, the left-out ones included
+ * @param policyId the notification policy whose channels these are (ADR-0010 C-274 (5), {@code
+ *     notification_deliveries.policy_id}), or null for the rule's own channels
  */
 public record AlertNotification(
     Group group,
@@ -38,7 +40,8 @@ public record AlertNotification(
     String title,
     String body,
     Recipients recipients,
-    List<UUID> eventIds) {
+    List<UUID> eventIds,
+    UUID policyId) {
 
   /** Items per notification (12 §5.4). */
   public static final int MAX_ITEMS = 20;
@@ -79,6 +82,31 @@ public record AlertNotification(
     Objects.requireNonNull(title, "title");
     Objects.requireNonNull(body, "body");
     eventIds = List.copyOf(eventIds);
+  }
+
+  /** A notification to the rule's own channels (no policy). */
+  public AlertNotification(
+      Group group,
+      Kind kind,
+      List<Item> items,
+      int omitted,
+      String title,
+      String body,
+      Recipients recipients,
+      List<UUID> eventIds) {
+    this(group, kind, items, omitted, title, body, recipients, eventIds, null);
+  }
+
+  /**
+   * The labels every item has with the same value (ADR-0010 C-274 (5), webhook {@code
+   * alert.labels}), in the order of the first item.
+   */
+  public Map<String, String> commonLabels() {
+    Map<String, String> out = new LinkedHashMap<>(items.get(0).labels());
+    for (Item i : items) {
+      out.entrySet().removeIf(e -> !e.getValue().equals(i.labels().get(e.getKey())));
+    }
+    return Collections.unmodifiableMap(out);
   }
 
   /** Why a notification is sent. */
@@ -138,6 +166,8 @@ public record AlertNotification(
    * @param variables the allowed template variables ({@link #VARIABLES}) with their values; a
    *     variable without a value is absent
    * @param message the rule's rendered message template for this item
+   * @param labels the item's labels (ADR-0010 C-274 (1): built-in labels and the rule's own), empty
+   *     when unknown
    */
   public record Item(
       UUID eventId,
@@ -146,7 +176,8 @@ public record AlertNotification(
       Severity severity,
       Instant at,
       Map<String, String> variables,
-      String message) {
+      String message,
+      Map<String, String> labels) {
 
     /** Validates and copies; refuses a variable outside {@link #VARIABLES}. */
     public Item {
@@ -166,6 +197,19 @@ public record AlertNotification(
       }
       variables = Collections.unmodifiableMap(copy);
       Objects.requireNonNull(message, "message");
+      labels = labels == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(labels));
+    }
+
+    /** An item without labels. */
+    public Item(
+        UUID eventId,
+        UUID ruleId,
+        Kind kind,
+        Severity severity,
+        Instant at,
+        Map<String, String> variables,
+        String message) {
+      this(eventId, ruleId, kind, severity, at, variables, message, Map.of());
     }
   }
 

@@ -8,6 +8,7 @@ import io.argos.server.api.apps.InstanceStates;
 import io.argos.server.api.query.QueryLimits.TxKind;
 import io.argos.server.api.query.UntrustedStrings;
 import io.argos.server.api.query.UntrustedStringsModule;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.ingest.api.MetricPoint;
 import io.argos.server.ingest.api.RealtimePublisher;
 import io.argos.server.ingest.api.XlogPoint;
@@ -45,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -165,8 +167,12 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
   /** What a {@code counter} sink emits: the {@code data} JSON per kind choice. */
   record CounterTick(long tMs, Map<TxKind, String> data) {}
 
-  /** What an {@code overview} sink emits: the {@code data} JSON per kind choice. */
-  record OverviewTick(long tMs, Map<TxKind, String> data) {}
+  /**
+   * What an {@code overview} sink emits: the {@code data} JSON per kind choice, and its rows for a
+   * subscriber that sees only some applications (ADR-0010 C-276).
+   */
+  record OverviewTick(
+      long tMs, Map<TxKind, String> data, Map<TxKind, List<TopicPayloads.OverviewApp>> rows) {}
 
   /** What an {@code active} sink emits: build your payload now. */
   record ActiveTick(long tMs) {}
@@ -390,8 +396,19 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
    *     application's
    */
   public BusSubscription subscribe(String id, TopicRequest request, SubscriberOutbox outbox) {
+    return subscribe(id, request, outbox, () -> VisibleApps.ALL);
+  }
+
+  /**
+   * A subscription whose {@code overview} rows and {@code alert} pushes are limited to the
+   * applications {@code visible} returns at each push (the session's application scope, ADR-0010
+   * C-276; a server self alert needs every application).
+   */
+  public BusSubscription subscribe(
+      String id, TopicRequest request, SubscriberOutbox outbox, Supplier<VisibleApps> visible) {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(outbox, "outbox");
+    Objects.requireNonNull(visible, "visible");
     TopicKey key = key(request);
     Consumer<Object> consumer =
         switch (request) {
@@ -410,10 +427,17 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
           case TopicRequest.Overview o ->
               v -> {
                 OverviewTick t = (OverviewTick) v;
+                VisibleApps apps = visible.get();
+                String data =
+                    apps.all()
+                        ? t.data().get(o.kind())
+                        : json.writeValueAsString(
+                            new TopicPayloads.Overview(
+                                t.rows().getOrDefault(o.kind(), List.of()).stream()
+                                    .filter(r -> apps.contains(r.appId()))
+                                    .toList()));
                 outbox.offerLatest(
-                    id,
-                    ServerFrames.push(
-                        id, Topic.OVERVIEW, t.tMs(), t.data().get(o.kind()), null, null));
+                    id, ServerFrames.push(id, Topic.OVERVIEW, t.tMs(), data, null, null));
               };
           case TopicRequest.Active a ->
               v -> {
@@ -427,7 +451,8 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
               v -> {
                 AlertPush p = (AlertPush) v;
                 if ((al.env() == null || al.env().equals(p.env()))
-                    && (al.app() == null || al.app().equals(p.appId()))) {
+                    && (al.app() == null || al.app().equals(p.appId()))
+                    && visible.get().containsOrAll(p.appId())) {
                   outbox.offerControl(
                       ServerFrames.push(id, Topic.ALERT, p.tMs(), p.dataJson(), null, null));
                 }
@@ -673,6 +698,7 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
       status.put(app, summary != null ? summary.status() : worst(app, sessions.get(app)));
     }
     Map<TxKind, String> data = new EnumMap<>(TxKind.class);
+    Map<TxKind, List<TopicPayloads.OverviewApp>> byKind = new EnumMap<>(TxKind.class);
     for (TxKind k : KINDS) {
       List<TopicPayloads.OverviewApp> rows = new ArrayList<>(shown.size());
       for (int app : shown) {
@@ -689,8 +715,9 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
                 firingOf(app)));
       }
       data.put(k, json.writeValueAsString(new TopicPayloads.Overview(rows)));
+      byKind.put(k, List.copyOf(rows));
     }
-    return new OverviewTick(nowMs, data);
+    return new OverviewTick(nowMs, data, byKind);
   }
 
   /** The active transactions of the recent snapshots, null without any (D-23). */

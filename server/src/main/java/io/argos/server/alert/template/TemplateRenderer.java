@@ -15,10 +15,12 @@ import java.util.regex.Pattern;
  * variable is one of {@link AlertNotification#VARIABLES} ({@code app}, {@code env}, {@code
  * instance}, {@code service}, {@code host}, {@code metric}, {@code value}, {@code threshold},
  * {@code severity}, {@code duration}, {@code started_at}, {@code link}, {@code runbook}, {@code
- * rule}). Any other reference ({@code {{x}}} with an unknown name, a filter, a dotted path, an
- * expression) is refused when the rule is saved ({@code 422 template_variable_forbidden});
- * collected raw text is never a variable. Rendering substitutes the values as plain text, a
- * variable without a value becomes empty; nothing is evaluated.
+ * rule}) or {@code labels.<key>} (a label of the notification, ADR-0010 C-274 (5): the built-in
+ * labels and the rule's own, which are operator text). Any other reference ({@code {{x}}} with an
+ * unknown name, a filter, another dotted path, an expression) is refused when the rule is saved
+ * ({@code 422 template_variable_forbidden}); collected raw text is never a variable. Rendering
+ * substitutes the values as plain text, a variable without a value becomes empty; nothing is
+ * evaluated.
  */
 public final class TemplateRenderer {
 
@@ -33,7 +35,13 @@ public final class TemplateRenderer {
   /** Any {@code {{...}}} reference (no nested braces). */
   private static final Pattern REFERENCE = Pattern.compile("\\{\\{([^{}]*)\\}\\}");
 
-  private static final Pattern NAME = Pattern.compile("\\s*([a-z_]+)\\s*");
+  private static final Pattern NAME = Pattern.compile("\\s*([a-z_]+(?:\\.[a-z0-9_]+)?)\\s*");
+
+  /** A label reference: {@code labels.} and a label key. */
+  private static final Pattern LABEL = Pattern.compile("labels\\.[a-z_][a-z0-9_]{0,31}");
+
+  /** The prefix of a label variable. */
+  public static final String LABEL_PREFIX = "labels.";
 
   private TemplateRenderer() {}
 
@@ -49,7 +57,7 @@ public final class TemplateRenderer {
     Matcher m = REFERENCE.matcher(template);
     while (m.find()) {
       String name = variable(m.group(1));
-      if (name == null || !AlertNotification.VARIABLES.contains(name)) {
+      if (name == null || !allowed(name)) {
         out.add(m.group(1).strip());
       }
     }
@@ -63,7 +71,7 @@ public final class TemplateRenderer {
       Matcher m = REFERENCE.matcher(template);
       while (m.find()) {
         String name = variable(m.group(1));
-        if (name != null && AlertNotification.VARIABLES.contains(name)) {
+        if (name != null && allowed(name)) {
           out.add(name);
         }
       }
@@ -73,8 +81,9 @@ public final class TemplateRenderer {
 
   /**
    * Renders {@code template} (or {@link #DEFAULT_TEMPLATE} when null or blank) with {@code
-   * variables}. A forbidden reference renders as empty text (a stored template never has one; this
-   * is a second line of defence).
+   * variables} (label references as {@code labels.<key>} keys, see {@link #values}). A forbidden
+   * reference renders as empty text (a stored template never has one; this is a second line of
+   * defence).
    */
   public static String render(String template, Map<String, String> variables) {
     String t = template == null || template.isBlank() ? DEFAULT_TEMPLATE : template;
@@ -82,12 +91,27 @@ public final class TemplateRenderer {
     StringBuilder out = new StringBuilder(t.length() + 64);
     while (m.find()) {
       String name = variable(m.group(1));
-      String value =
-          name == null || !AlertNotification.VARIABLES.contains(name) ? null : variables.get(name);
+      String value = name == null || !allowed(name) ? null : variables.get(name);
       m.appendReplacement(out, Matcher.quoteReplacement(value == null ? "" : value));
     }
     m.appendTail(out);
     return out.toString().replaceAll(" {2,}", " ").strip();
+  }
+
+  /** Whether {@code name} is an allowed variable or a label reference. */
+  public static boolean allowed(String name) {
+    return AlertNotification.VARIABLES.contains(name) || LABEL.matcher(name).matches();
+  }
+
+  /**
+   * The values a template renders with: the allowed variables and, as {@code labels.<key>}, the
+   * labels of the notification.
+   */
+  public static Map<String, String> values(
+      Map<String, String> variables, Map<String, String> labels) {
+    Map<String, String> out = new java.util.LinkedHashMap<>(variables);
+    labels.forEach((k, v) -> out.put(LABEL_PREFIX + k, v));
+    return out;
   }
 
   private static String variable(String inner) {

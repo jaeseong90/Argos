@@ -476,9 +476,9 @@ Compose 설치는 같은 사양을 `deploy/compose/`의 `backup.sh`·`restore.sh
 | `argos.metrics` | 관리 포트 인증(베어러 토큰 파일·IP 허용 목록, bearer만, C-115 (c)) | `ARGOS_METRICS_TOKEN_FILE`·`ARGOS_METRICS_ALLOW_CIDRS` |
 | `argos.alert` | 평가 주기, 채널 기본값(SMTP, 웹훅 allow-cidrs·allow-http), 권장 규칙 | Spring 규칙 |
 | `argos.agent`, `argos.instance`, `argos.commands` | 자동 등록 정책(환경별), 인스턴스 보관, 명령 TTL·상한 | Spring 규칙 |
-| `argos.retention` | xlog·profile·stat·metric·1m·1h 일수 | `ARGOS_RETENTION_*` |
+| `argos.retention` | xlog·profile·stat·metric·1m·1h 일수, PG `command-results`·`audit`·`alert-events`·`reports`(리포트 스냅숏 365일, C-275) | `ARGOS_RETENTION_*` |
 | `argos.privacy` | IP 모드 기본(마법사가 저장), 삭제 API | `ARGOS_IP_MODE` |
-| `argos.ops` | 디스크 임계(80/90/95), 정리 스케줄, 정합 검사 시각 | Spring 규칙 |
+| `argos.ops` | 디스크 임계(80/90/95), 정리 스케줄(사전·에러 그룹·리포트 `report-cleanup.cron`·`.enabled`), 정합 검사 시각 | Spring 규칙 |
 | `argos.audit` | 감사 싱크, 폴백 파일 | Spring 규칙 |
 | `argos.ui` | 로그 링크 템플릿, 기본 언어, 액티브 임계 | Spring 규칙 |
 | `argos.demo`, `argos.bootstrap` | 데모 모드, 부트스트랩 앱 파일 | `ARGOS_DEMO_MODE`·`ARGOS_BOOTSTRAP_APPS_FILE` |
@@ -671,6 +671,8 @@ log:
 | 사전 정리 | 매일 03:30(`argos.ops.dictionary-cleanup.cron` 기본 `0 30 3 * * *`, `.enabled` 기본 true) | `last_seen` 90일 초과 사전 항목 삭제(SEC-13). `last_seen`은 `DictionaryEntries` 수신 때만 갱신되므로 90일 넘게 도는 에이전트의 사용 중 항목이 지워질 수 있고, 다음 `DictionaryRequest`로 복구된다. CLI `cleanup dictionary`는 실행 중 서버·다른 노드의 캐시를 비우지 못한다(둘 다 `docs/ops`에 명시) |
 | 에러 그룹 정리 | 매일 03:45(`argos.ops.error-group-cleanup.cron` 기본 `0 45 3 * * *`, `.enabled` 기본 true) | `last_seen` 90일 넘게 발생하지 않은 `error_groups` 삭제. 이후 재발생하면 새 그룹으로 다시 만든다 |
 | 명령 결과 만료 | 매일 04:00 | 30일 초과 `command_results` 삭제(SEC-22) |
+| 리포트 정리 | 매일 04:10(`argos.ops.report-cleanup.cron` 기본 `0 10 4 * * *`, `.enabled` 기본 true) | `argos.retention.reports`(기본 365일)보다 오래 전에 만든 `reports` 삭제, 발송 기록 `report_deliveries`는 CASCADE(C-275) |
+| 리포트 예약 발송 | 매분(정각 + 5초, 설정 키 없음) | 활성 예약의 발송 시각이 지난 기간을 기간당 한 번 만들어 보낸다. 서버가 꺼져 놓친 발송은 발송 시각 뒤 24시간 안에 다시 켜지면 한 번 보내고, 더 늦으면 그 기간은 건너뛴다(12 §5.7) |
 | 감사 로그 만료 | 매일 04:30 | 보존(기본 1년) 초과 삭제, 별도 계정(SEC-82) |
 | 알림 이력 정리 | 매일 05:00 | 1년 초과 `alert_events` 삭제 |
 | 토큰·인증서 만료 점검 | 매시 | 30일·7일 전 알림(SEC-03·09) |

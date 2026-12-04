@@ -26,7 +26,8 @@
   "type": {
     "app": "Application",
     "db": "Database",
-    "external": "External host"
+    "external": "External host",
+    "restricted": "Restricted applications"
   },
   "metric": {
     "tps": "TPS",
@@ -48,8 +49,10 @@
     "aria": {
       "app": "Application, {{status}}",
       "db": "Database",
-      "external": "External host, not instrumented"
-    }
+      "external": "External host, not instrumented",
+      "restricted": "Applications you may not see"
+    },
+    "restricted": "Restricted"
   },
   "edge": {
     "aria": "Call, {{rate}}, error rate {{errors}}. Enter opens the details."

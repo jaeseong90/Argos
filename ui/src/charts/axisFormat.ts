@@ -8,7 +8,7 @@
 // - durations (ms, seconds): ms, s, m or h; spacings 1-2-5 below a second, then 1, 2, 5, 10, 15,
 //   30 s, 1, 2, 5, 10, 15, 30 min, 1, 2, 3, 6, 12, 24 h, so minute and hour ticks are round;
 // - bytes: binary spacings (powers of two), B, KiB, MiB, GiB, TiB from the largest tick
-//   ("0GiB 2GiB 4GiB 6GiB 8GiB");
+//   ("0GiB 2GiB 4GiB 6GiB 8GiB"); bytes per second the same with "/s" ("0 512KiB/s 1MiB/s");
 // - counts: whole spacings only, grouped below 10,000, compact above with one suffix for the axis
 //   (K, M, B in English; 천, 만, 억 in Korean, from Intl);
 // - ratios and percentages: "%" with the decimals the spacing needs; rates: "/s".
@@ -85,6 +85,7 @@ export function axisIncrements(unit: ValueUnit): readonly number[] {
     case 'seconds':
       return DURATION_INCRS_S;
     case 'bytes':
+    case 'bytesPerSecond':
       return BYTE_INCRS;
     case 'count':
       return COUNT_INCRS;
@@ -374,13 +375,13 @@ function durations(splits: readonly number[], incrMs: number, locale: string): s
   return scaled(splits, incrMs, divisor, suffix, locale);
 }
 
-function bytes(splits: readonly number[], incr: number, locale: string): string[] {
+function bytes(splits: readonly number[], incr: number, locale: string, suffix = ''): string[] {
   const max = largest(splits);
   let index = 0;
   while (index < BYTE_UNITS.length - 1 && max >= 1024 ** (index + 1)) {
     index += 1;
   }
-  return scaled(splits, incr, 1024 ** index, BYTE_UNITS[index] ?? 'B', locale);
+  return scaled(splits, incr, 1024 ** index, `${BYTE_UNITS[index] ?? 'B'}${suffix}`, locale);
 }
 
 /**
@@ -404,6 +405,8 @@ export function axisTickLabels(
       );
     case 'bytes':
       return bytes(splits, incr, locale);
+    case 'bytesPerSecond':
+      return bytes(splits, incr, locale, '/s');
     case 'ratio':
       return scaled(
         splits.map((value) => value * 100),

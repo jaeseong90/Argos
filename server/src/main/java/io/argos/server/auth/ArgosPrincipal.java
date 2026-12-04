@@ -24,6 +24,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * @param permissions extra permissions, e.g. {@value #PII_VIEW} (14 §7.1, ADR-0010 C-106 (6))
  * @param mustChangePassword every API but the password change, {@code /auth/me} and logout answers
  *     403 {@code password_change_required} while set (16 §7.9)
+ * @param appAccess the application scope (ADR-0010 C-276), the session's current value like the
+ *     role; {@link AppAccess#ALL} for an administrator whatever is stored
  */
 public record ArgosPrincipal(
     UUID userId,
@@ -31,7 +33,8 @@ public record ArgosPrincipal(
     UUID sid,
     Role role,
     Set<String> permissions,
-    boolean mustChangePassword) {
+    boolean mustChangePassword,
+    AppAccess appAccess) {
 
   /** Permission to see bind parameters in {@code full} mode (14 §7.3, 16 §7.10). */
   public static final String PII_VIEW = "pii.view";
@@ -48,6 +51,18 @@ public record ArgosPrincipal(
       throw new IllegalArgumentException("a principal has a user role, not " + role);
     }
     permissions = permissions == null ? Set.of() : Set.copyOf(permissions);
+    appAccess = appAccess == null || role == Role.ADMIN ? AppAccess.ALL : appAccess;
+  }
+
+  /** A principal that sees every application (tests and callers before C-276). */
+  public ArgosPrincipal(
+      UUID userId,
+      String username,
+      UUID sid,
+      Role role,
+      Set<String> permissions,
+      boolean mustChangePassword) {
+    this(userId, username, sid, role, permissions, mustChangePassword, AppAccess.ALL);
   }
 
   /** Whether the principal has {@code permission}. */

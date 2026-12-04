@@ -314,7 +314,8 @@
       "locked": "Locked",
       "must_change_password": "Must change password",
       "pii": "Personal data",
-      "created_at": "Created"
+      "created_at": "Created",
+      "access": "Access"
     },
     "role": {
       "viewer": "Viewer",
@@ -366,7 +367,27 @@
     "deleteSelf": "Delete (not your own account)",
     "more": "More actions for this user",
     "piiAllowed": "Allowed",
-    "piiNotAllowed": "Not allowed"
+    "piiNotAllowed": "Not allowed",
+    "access": {
+      "label": "Application access",
+      "all": "All applications",
+      "listed": "Selected",
+      "help": "The user sees only these applications and the applications of these groups, also ones put into a group later.",
+      "search": "Filter applications and groups",
+      "apps": "Applications",
+      "groups": "Application groups",
+      "noApps": "No application matches.",
+      "noGroups": "No application group.",
+      "none": "Nothing selected: the user will see no application.",
+      "adminAll": "Administrators always see all applications.",
+      "appCount_one": "{{count, number}} application",
+      "appCount_other": "{{count, number}} applications",
+      "groupCount_one": "{{count, number}} group",
+      "groupCount_other": "{{count, number}} groups",
+      "action": "Application access",
+      "title": "Change application access",
+      "impact": "The user’s sessions end; the new access applies from the next sign-in."
+    }
   },
   "about": {
     "title": "About Argos",

@@ -29,6 +29,7 @@ export function traceNodeFixture(node: Pick<TraceNode, 'tx_id'> & Partial<TraceN
     parent_tx_id: null,
     caller_step: null,
     profile_state: 'captured',
+    restricted: false,
     ...node,
   };
 }

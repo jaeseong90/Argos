@@ -235,7 +235,8 @@ public class TransactionsController {
       HttpServletRequest request) {
     ArgosPrincipal principal = ArgosPrincipal.current().orElse(null);
     TransactionLookup.Found found = find(txId, ts, app, principal);
-    return ResponseEnvelope.of(details.detail(found, principal, request));
+    return ResponseEnvelope.of(
+        details.detail(found, principal, request).restrictedTo(a -> access.canSee(principal, a)));
   }
 
   /** The baseline of a transaction (14 §4.6). */
@@ -283,7 +284,8 @@ public class TransactionsController {
       HttpServletRequest request) {
     ArgosPrincipal principal = ArgosPrincipal.current().orElse(null);
     TransactionLookup.Found found = find(txId, ts, app, principal);
-    TransactionDetail detail = details.detail(found, principal, request);
+    TransactionDetail detail =
+        details.detail(found, principal, request).restrictedTo(a -> access.canSee(principal, a));
     if (principal != null) {
       Map<String, Object> after = new LinkedHashMap<>();
       after.put("view", "transaction_detail");
@@ -313,6 +315,10 @@ public class TransactionsController {
     Instant hint = QueryLimits.optionalTime("ts", ts);
     if (app != null && app < 0) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("app", "invalid_value");
+    }
+    if (app != null && app > 0) {
+      // The application hint first: a hidden application is not even searched (ADR-0010 C-276).
+      access.check(principal, app);
     }
     TransactionLookup.Found found = lookup.find(id, hint, app == null ? 0 : app);
     access.check(principal, found.first().getLong("app_id"));

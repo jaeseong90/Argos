@@ -51,7 +51,8 @@ import org.junit.jupiter.api.io.TempDir;
  *       the configured value read from the pool's getter);
  *   <li>the agent's self metrics, the C-185 (4) registry counters among them;
  *   <li>every sample on the 5 s grid, at most 500 series per batch, counter deltas that add up to
- *       the counter's increase (C-15) and a Hello {@code cgroup} equal to the host's mode.
+ *       the counter's increase (C-15; the first delta of a host-origin counter is 0, C-277 (2)) and
+ *       a Hello {@code cgroup} equal to the host's mode.
  * </ul>
  */
 @Tag("req:F-A09")
@@ -199,8 +200,19 @@ class MetricsE2eTest {
   }
 
   /**
+   * The counters that count from before the JVM (ADR-0010 C-277 (2), the list of the agent's {@code
+   * MetricRegistry} class comment): their first sample has delta 0.
+   */
+  static final Set<String> BASELINE_COUNTERS =
+      Set.of(
+          "system_network_receive_bytes_total",
+          "system_network_transmit_bytes_total",
+          "container_cpu_throttled_seconds_total");
+
+  /**
    * C-15: for every counter series, each delta after the first sample is the increase since the
-   * previous sample (no reset in a running app), and gauges carry delta 0.
+   * previous sample (no reset in a running app), and gauges carry delta 0. The first sample's delta
+   * is its value, or 0 for a baseline counter (C-277 (2)).
    */
   static void counterDeltasAddUp(List<Point> points) {
     // Up to 4 batches are in flight at once (11 §6), so the collector may receive them out of
@@ -216,7 +228,9 @@ class MetricsE2eTest {
       }
       Point before = previous.put(p.series(), p);
       if (before == null) {
-        assertThat(p.delta()).as("first delta of %s", p.series()).isEqualTo(p.value());
+        assertThat(p.delta())
+            .as("first delta of %s", p.series())
+            .isEqualTo(BASELINE_COUNTERS.contains(p.base()) ? 0.0 : p.value());
       } else if (p.value() >= before.value()) {
         assertThat(p.delta())
             .as("delta of %s", p.series())

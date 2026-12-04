@@ -16,7 +16,7 @@ import { useFormat } from '../../../i18n/format';
 import { asSortField, resolveApps, sortUnit, type StatsOptions } from '../definition';
 
 import { combinedState, mergeStatsRows, useStatsRows, type StatsRow, type WidgetEnv } from './data';
-import { WidgetEmpty, WidgetError, WidgetLoading } from './states';
+import { isNoAccess, WidgetEmpty, WidgetError, WidgetLoading, WidgetNoAccess } from './states';
 
 interface StatsWidgetProps {
   readonly options: StatsOptions;
@@ -180,6 +180,9 @@ export function TableWidget(props: StatsWidgetProps & { readonly height: number 
       sortable: true,
       width: 110,
     });
+  }
+  if (state === 'error' && isNoAccess(queries.find((query) => query.isError)?.error)) {
+    return <WidgetNoAccess />;
   }
   return (
     <div className="cdash-table" data-testid="cdash-widget-table">

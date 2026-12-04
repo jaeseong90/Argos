@@ -48,7 +48,7 @@
 
 | 파라미터 | 타입 | 기본 | 의미 |
 |---|---|---|---|
-| `app` | int(app_id) | 앱 범위 엔드포인트는 필수(경로 `/apps/{appId}`로도 표현) | 앱 |
+| `app` | int(app_id) | 앱 범위 엔드포인트는 필수(경로 `/apps/{appId}`로도 표현) | 앱. 사용자의 앱 범위(C-276) 밖이면 404 `not_found`. 앱을 지정하지 않은 목록·전역 화면은 서버가 볼 수 있는 앱만 남긴다(개수·합계도) |
 | `env` | string | 전체 | 환경 필터. 전체 현황·전 앱 알림에서 사용 |
 | `from`, `to` | ISO-8601 UTC(ms 허용) | 필수(범위 엔드포인트) | 반개구간 `[from, to)`. `to`가 `from`보다 작거나 범위 상한 초과면 400 `range_invalid` |
 | `kind` | `HTTP` \| `BATCH` \| `MESSAGE` \| `ALL` | `HTTP` | 트랜잭션 종류(D-20) |
@@ -104,8 +104,8 @@
 |---|---|---|
 | 400 | 파라미터 검증 실패 | `range_invalid`, `limit_exceeded`, `filter_invalid`, `unsupported_sort`, `payload_too_large` |
 | 401 | 미인증·세션 만료·폐기 | `unauthenticated`, `session_expired`, `session_revoked` |
-| 403 | 권한 부족·CSRF·객체 소유 | `forbidden`, `csrf_invalid`, `not_owner`, `pii_view_required` |
-| 404 | 없음 | `not_found`(존재 여부를 권한으로 숨겨야 하면 403 대신 404) |
+| 403 | 권한 부족·CSRF·객체 소유 | `forbidden`(앱 범위 `listed` 사용자가 앱 없는 전역 객체를 다루면 detail `app_access: all_required`, C-276), `csrf_invalid`, `not_owner`, `pii_view_required` |
+| 404 | 없음 | `not_found`(존재 여부를 권한으로 숨겨야 하면 403 대신 404. 앱 단위 권한(C-276)으로 볼 수 없는 앱과 그 앱의 인스턴스·트랜잭션·규칙·이벤트·리포트도 존재하지 않는 것과 같은 404) |
 | 409 | 상태 충돌 | `already_exists`, `invalid_state`(예: 이미 ACK), `instance_offline`(명령 대상에 세션 없음), `secret_unavailable`(마스터 키 없음·암호기 없음, C-226·C-231 (3)) |
 | 422 | 의미 검증 실패 | `webhook_destination_blocked`, `password_policy`, `template_variable_forbidden`, `remote_key_not_allowed` |
 | 423 | 계정 잠금 | `account_locked` |
@@ -182,7 +182,7 @@
 | `POST /auth/login` (A) | public | `{ username, password }` | `{ user, roles, must_change_password, session_expires_at }` + 쿠키 | 423 잠금, 분당 20/IP |
 | `POST /auth/refresh` | public(쿠키) | - | `{ session_expires_at }` + 쿠키 회전 | 재사용 감지 → 401 `session_revoked` |
 | `POST /auth/logout` (A) | viewer | - | 204 + 쿠키 삭제 | 세션 레코드 폐기, WS 1초 내 종료 |
-| `GET /auth/me` | viewer | - | `{ user, roles, permissions: ["pii.view"?], session_expires_at, kiosk_allowed }` | |
+| `GET /auth/me` | viewer | - | `{ user, roles, permissions: ["pii.view"?], session_expires_at, kiosk_allowed, app_access: { scope: all\|listed, apps: int[], groups: string[] } }` | `app_access`는 자기 앱 범위(C-276, 계정 메뉴 표시용). 그룹 이름은 `x-argos-untrusted` |
 | `PUT /auth/password` (A) | viewer | `{ current, new }` | 204 | SEC-48 정책, 성공 시 다른 세션 폐기 |
 
 ### 4.2 전체 현황 (F-U17)
@@ -267,7 +267,7 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /traces/{traceId}` | viewer | `ts?`(힌트), `window?: 1h\|24h\|7d\|30d`(기본 24h, 힌트 있으면 ±1h) | `{ trace_id, root_tx_id, nodes: [{ tx_id, app, env, service, instance, ts, elapsed_ms, status, error, version, parent_tx_id, caller_step: {elapsed_ms, network_wait_ms}, profile_state }], external_nodes: [{ host, path_pattern, elapsed_ms, status, caller_tx_id }], missing: [{ parent_tx_id, reason: not_instrumented\|not_yet_collected }], critical_path: tx_id[] }` | `xlog`(bloom `trace_id`, 상위 4B 시각 힌트) + `profile_step`(HTTP step) | 트랜잭션 ≤ 500, 30일은 "무거운 조회" 버킷 |
+| `GET /traces/{traceId}` | viewer | `ts?`(힌트), `window?: 1h\|24h\|7d\|30d`(기본 24h, 힌트 있으면 ±1h) | `{ trace_id, root_tx_id, nodes: [{ tx_id, app, env, service, instance, ts, elapsed_ms, status, error, version, parent_tx_id, caller_step: {elapsed_ms, network_wait_ms}, profile_state, restricted }], external_nodes: [{ host, path_pattern, elapsed_ms, status, caller_tx_id }], missing: [{ parent_tx_id, reason: not_instrumented\|not_yet_collected }], critical_path: tx_id[] }` | `xlog`(bloom `trace_id`, 상위 4B 시각 힌트) + `profile_step`(HTTP step) | 트랜잭션 ≤ 500, 30일은 "무거운 조회" 버킷. 앱 단위 권한(C-276): 루트 트랜잭션의 앱을 볼 수 없으면 404 `not_found`, 다른 숨김 앱의 트랜잭션은 시간(ts·elapsed_ms·status·error·부모·caller_step)만 남기고 `restricted: true`·`app_id`·`instance_id` 0·이름 null, 그 트랜잭션의 외부 호출은 host·path null(폭포 그림의 시간은 그대로) |
 
 호출자 판정(`parent_tx_id`): 수신 트레이스 컨텍스트의 `parent_span_id`와 같은 `span_id`를 가진 트랜잭션을 먼저 쓰고(`caller_app_id`가 있으면 그 앱의 트랜잭션만), 그런 트랜잭션이 없고 `caller_app_id`가 있을 때만 호출자 앱 트랜잭션 중 시작 시각을 덮는(시간 겹침) 것을 고른다. 둘 다 없으면 `missing[]`(C-242 (2)).
 
@@ -284,7 +284,7 @@
 | `GET /apps/{appId}/errors/groups` | viewer | `from`, `to`, `kind`, `new_only?`, `status?`(쉼표 목록 `open`(회귀 포함)·`regressed`·`resolved`(회귀 아님)·`ignored`·`all`, 없으면 무시 제외 전부, 모르는 값 400 `filter_invalid`, C-266), `sort(count\|first_seen\|last_seen)`, `limit≤500`, `compare_prev?` | `[{ group_id, error_class, message_pattern(1KB, 마스킹됨), top_frame, count, first_seen, last_seen, is_new, services[](상위 5), versions[], delta?: {count(직전 구간 0이면 null), p95_ms: null, error_rate: null}, status(읽을 때의 상태 open\|resolved\|ignored, 회귀면 open), regressed, issue: {stored_status, resolved_in_version, note, changed_by_name, changed_at}\|null }]`(C-222 (3)). `status` 필터는 ClickHouse 문 자체를 좁힌다(남길 그룹 또는 뺄 그룹 목록, `limit`·`truncated` 의미 유지). CSV는 `status`·`regressed` 열을 끝에 더한다 | `error_stat_1m` + PG `error_groups`·`error_issue_status` | |
 | `GET /apps/{appId}/errors/groups/{groupId}` | viewer | `from`, `to` | `{ ...group(status·regressed·issue 포함), sample_stack[](앱 프레임 표시), series, by_version[], by_instance[], by_service[], recent_tx[](10), history[](상태 변경 최신순 50개: status, resolved_in_version, note, changed_by_name, changed_at) }` | + `xlog.error_group_id`, PG `error_issue_history` | |
 | `PUT /apps/{appId}/errors/groups/{groupId}/status` (A: `none`) | operator | `{ status: open\|resolved\|ignored, resolved_in_version?(resolved만, 1~128자, 제어 문자 거부), note?(≤500자, 줄바꿈·탭 허용) }` | `{ group_id, status, regressed: false, issue }` | PG `error_issue_status`(현재)·`error_issue_history`(변경마다 1행, 그룹당 최근 100개 유지) | 필드별 400 `invalid_request`(`status` required·invalid, `resolved_in_version` not_allowed·too_long·control_character, `note` too_long·control_character), 앱이나 그 앱의 `error_groups`에 없는 그룹 404. 조회자 403(C-266) |
-| `GET /apps/{appId}/map` | viewer | `from`, `to`, `kind`, `depth?: 1\|2`(기본 1) | `data: { center_app_id, depth, env, nodes[], edges[], nodes_total, range_minutes, trace_window: {from, to}\|null }`. 노드 `{ id(app:<app_id>\|db:<db_id>\|ext:<host_id>), type: app\|db\|external, app_id?, name, env?, status?(UP\|WARN\|STALE\|DOWN), db_id?, vendor?, host_id?, hosts[](이 앱으로 해석된 외부 호출 호스트, ≤ 5), instrumented, calls, calls_per_min, tps?, p95_ms, error_rate, timeout_rate?, sql_time_ms?, estimated }`, 간선 `{ from, to, basis: client\|trace, calls, calls_per_min, avg_ms, p95_ms, error_rate, timeout_rate?, time_share?, estimated }`(형이 다른 필드는 null). 그 앱 기준 `depth` 홉(양방향)의 앱과 `depth − 1` 홉 앱의 DB·외부 호스트, 그 사이 간선 전부. 후보 앱은 중심 앱의 환경 | `xlog`·`app_stat_1m/1h`(앱 노드), `sql_stat_raw/1m/1h`(앱→DB), `ext_stat_raw/1m/1h`(앱→외부), `xlog`(앱→앱, 트레이스), PG `apps`·`instances`·`dictionary` | 범위 ≤ 1년, 노드 ≤ 200(`meta.truncated`, `nodes_total`), 집계 행 ≤ 10,000, 10초. S(F-U11, C-266) |
+| `GET /apps/{appId}/map` | viewer | `from`, `to`, `kind`, `depth?: 1\|2`(기본 1) | `data: { center_app_id, depth, env, nodes[], edges[], nodes_total, range_minutes, trace_window: {from, to}\|null }`. 노드 `{ id(app:<app_id>\|db:<db_id>\|ext:<host_id>\|restricted), type: app\|db\|external\|restricted, app_id?, name, env?, status?(UP\|WARN\|STALE\|DOWN), db_id?, vendor?, host_id?, hosts[](이 앱으로 해석된 외부 호출 호스트, ≤ 5), instrumented, calls, calls_per_min, tps?, p95_ms, error_rate, timeout_rate?, sql_time_ms?, estimated }`, 간선 `{ from, to, basis: client\|trace, calls, calls_per_min, avg_ms, p95_ms, error_rate, timeout_rate?, time_share?, estimated }`(형이 다른 필드는 null). 그 앱 기준 `depth` 홉(양방향)의 앱과 `depth − 1` 홉 앱의 DB·외부 호스트, 그 사이 간선 전부. 후보 앱은 중심 앱의 환경. 앱 단위 권한(C-276): 볼 수 없는 앱은 노드가 빠지고, 볼 수 있는 노드와 그 앱 사이 간선은 이름·수치 없는 노드 `restricted` 하나로 가는 간선(방향마다 하나, 호출 수 합, 나머지 수치 null)이 되며, 숨김 앱끼리의 간선과 숨김 앱만 부르는 DB·호스트는 빠진다 | `xlog`·`app_stat_1m/1h`(앱 노드), `sql_stat_raw/1m/1h`(앱→DB), `ext_stat_raw/1m/1h`(앱→외부), `xlog`(앱→앱, 트레이스), PG `apps`·`instances`·`dictionary` | 범위 ≤ 1년, 노드 ≤ 200(`meta.truncated`, `nodes_total`), 집계 행 ≤ 10,000, 10초. S(F-U11, C-266) |
 | `GET /map` | viewer | `env?`(없으면 전 환경), `from`, `to`, `kind` | 위와 같은 구조(`center_app_id`·`depth` null). 환경의 모든 앱(트래픽 없는 앱 포함)과 그 DB·외부 호스트·호출 | 위와 같음 | 위와 같음 |
 
 에러 이슈 상태(15 §9.7, C-266): 상태가 저장된 적 없는 그룹은 열림이다. **회귀**는 저장하지 않고 읽을 때마다 계산한다(서버는 읽기에서 쓰지 않는다). 저장된 상태가 `resolved`이고 그룹이 상태를 정한 뒤 다시 발생했으면(`error_groups.last_seen > changed_at`) `regressed: true`, `status: open`이며, 사용자가 새 상태를 정할 때까지 저장된 상태(`issue.stored_status = resolved`)와 이력은 그대로다. `resolved_in_version`이 있으면 변경 뒤 발생의 버전(`error_stat_1m`의 그룹·버전별 `max(last_ts) > changed_at`, 그런 그룹만 앱당 ClickHouse 문 1개)이 해결 버전과 같거나 뒤일 때만 회귀다. 버전 순서는 ① 같은 문자열 ② 숫자 버전(`v` 선택, 점으로 나눈 숫자 1~6개 + 한정자: 숫자가 다르면 숫자 순, 같으면 알려진 한정자 alpha < beta < milestone < rc < snapshot < 릴리스(없음·final·ga·release) < sp와 끝 번호, `+` 뒤 빌드 메타데이터는 무시) ③ 그 밖은 앱이 두 버전을 처음 본 시각(PG `dictionary` kind `app_version`의 `first_seen`, 배포 순)으로 정하고, 정할 수 없으면(버전 미보고, 미지 문자열, 같은 시각) **시간만으로** 판정해 회귀로 본다(고친 줄 알았던 문제를 숨기지 않는 쪽). `ignored`는 다시 발생해도 무시 그대로다. 앱의 저장 상태는 최근 변경 순 10,000행까지 읽는다(사람이 그룹마다 정하는 값이라 상한에 닿지 않는다). 상태 변경은 수집·알림·접근을 바꾸지 않아 감사하지 않는다(`x-argos-audit: none`, 16 §11.1 닫힌 목록, 변경 기록은 `error_issue_history`). 시각은 서버 시계(`changed_at`)와 에이전트 시계(`last_seen`)를 비교하므로 에이전트 시계가 늦으면 상태를 정한 직후 몇 초의 발생은 회귀로 세지 않을 수 있다.
@@ -339,12 +339,20 @@
 | `GET /alerts/channels` | viewer | - | `[{ channel_id, type: email\|slack\|webhook, name, target_masked, last_success_at, last_failure_at, consecutive_failures, signing_enabled }]` | URL은 항상 마스킹(SEC-52) |
 | `POST /alerts/channels` (A) | admin | `{ type, name, target(URL·수신자), secret?, allow_http? }` | 201 | 목적지 검증 실패 → 422 `webhook_destination_blocked`(SEC-51) |
 | `PUT /alerts/channels/{id}` (A) | admin | 재입력 필드만 | 200 | |
-| `DELETE /alerts/channels/{id}` (A) | admin | - | 204 | 규칙이 참조 중이면 409 |
+| `DELETE /alerts/channels/{id}` (A) | admin | - | 204 | 규칙이나 통지 정책이 참조 중이면 409(`channel`/`referenced_by_rule`·`referenced_by_policy`) |
 | `POST /alerts/channels/{id}/test` (A) | admin | - | `{ delivered, status_code, duration_ms }` | 같은 목적지 검증. 응답 본문 비노출 |
-| `GET /alerts/events` | viewer | `from`, `to`, `app?`, `env?`, `severity?`, `state?`, `rule?`, `delivery?: failed`, `cursor`, `limit≤500` | `[{ event_id, ts, app, env, target: {type, id, name}, rule: {id, name, metric, unit}, severity, from_state?, state: PENDING\|FIRING\|ACKED\|RESOLVED\|NO_DATA, reason?: condition\|cleared\|escalated\|acked\|resolved\|target_gone\|rule_disabled\|rule_deleted\|no_data\|data_returned, value, threshold, duration_s, deliveries: [{channel_id, status, attempts, last_error_code}], acked_by?, acked_at?, note?, deeplink }]` | 전 앱은 `/overview/alerts`. `reason`은 전이 사유(닫힌 목록, `alert_events.reason` V009, 그 이전 행은 null, C-227 (3)·C-228 (2)). `rule` {id, name, metric, unit}은 이벤트·`/overview/alerts`·대시보드 `firing[]`·WS `alert` push 공통(C-228 (2)·C-230 (5)) |
+| `GET /alerts/events` | viewer | `from`, `to`, `app?`, `env?`, `severity?`, `state?`, `rule?`, `delivery?: failed`, `cursor`, `limit≤500` | `[{ event_id, ts, app, env, target: {type, id, name}, rule: {id, name, metric, unit}, severity, from_state?, state: PENDING\|FIRING\|ACKED\|RESOLVED\|NO_DATA, reason?: condition\|cleared\|escalated\|acked\|resolved\|target_gone\|rule_disabled\|rule_deleted\|no_data\|data_returned, value, threshold, duration_s, deliveries: [{channel_id, status, attempts, last_error_code}], acked_by?, acked_at?, note?, deeplink }]` | 전 앱은 `/overview/alerts`. `reason`은 전이 사유(닫힌 목록, `alert_events.reason` V009, 그 이전 행은 null, C-227 (3)·C-228 (2)). `rule` {id, name, metric, unit}은 이벤트·`/overview/alerts`·대시보드 `firing[]`·WS `alert` push 공통(C-228 (2)·C-230 (5)). 가산(C-274): `inhibited_by: {event_id, rule_id, rule_name}\|null`(억제가 이 전이의 통지를 보류했으면 원인 발화), `deliveries[].policy_id`(정책 채널이면 그 정책, 규칙 채널이면 null) |
 | `POST /alerts/events/{eventId}/ack` (A) | operator | `{ note?(512자, UTF-8 1KB 이내) }` | 200 | FIRING만 → 409. 메모는 `alert_events.ack_note` VARCHAR(512)(C-226 (7)) |
 | `GET /alerts/mutes` · `POST /alerts/mutes` (A) · `DELETE /alerts/mutes/{id}` (A) | operator | `{ target: {app?, env?, instance?, rule?}, from, to, reason }` | | 최대 30일 |
 | `GET /alerts/stats` | viewer | `days: 7\|30`, `app?` | `[{ rule_id, name, firings, avg_duration_s, avg_time_to_ack_s, avg_time_to_resolve_s }]` | 노이즈 규칙 식별용 |
+| `GET /alerts/routing/policies` | viewer | - | `[{ policy_id, position, name, enabled, matchers: [{label, op: =\|!=\|in\|glob, value?, values?}], channels[], continue, group_by\|null, renotify_interval\|null, version, created_at, updated_at, updated_by_name }]` 평가 순서 | ≤ 100. 라벨 라우팅(C-274, 12 §5.8). 이름·조건 라벨·값은 untrusted |
+| `POST /alerts/routing/policies` (A) | operator | `{ name, enabled?, matchers?(≤ 8, AND, 없으면 모든 통지), channels?(≤ 10), continue?(기본 false), group_by?(≤ 10, 없으면 app·env·severity), renotify_interval?(0s 또는 ≥ 5m, 없으면 규칙 값) }` | 201, 맨 뒤에 추가 | 400 `invalid_request` 필드별 상세(`matchers[1].values`/`too_many`, `channels`/`channel_not_found` 등), 101번째는 400 `limit_exceeded`(`policies`/`max_100`). `in` 값 ≤ 20·각 1~256자, `glob` 1~64자(`*`·`?`만, 정규식 없음) |
+| `PUT /alerts/routing/policies/{policyId}` (A) · `DELETE …/{policyId}` (A) | operator | 정책 전체 | 200 · 204 | 순서는 유지, 삭제하면 뒤 정책이 한 칸씩 앞으로 |
+| `PUT /alerts/routing/policies/order` (A) | operator | `{ policy_ids: [모든 정책 id를 한 번씩, 새 순서] }` | 200 정책 목록 | 저장된 정책 집합과 다르면 409 `invalid_state`(`policy_ids`/`not_current`), 중복 400 |
+| `GET /alerts/routing/inhibitions` | viewer | - | `[{ inhibition_id, name, enabled, source: [matcher], target: [matcher], equal: [label], version, created_at, updated_at, updated_by_name }]` | ≤ 50 |
+| `POST /alerts/routing/inhibitions` (A) · `PUT …/{inhibitionId}` (A) · `DELETE …/{inhibitionId}` (A) | operator | `{ name, enabled?, source(1~8), target(1~8), equal?(≤ 10) }` | 201 · 200 · 204 | 51번째는 400 `limit_exceeded`(`inhibitions`/`max_50`) |
+| `GET /alerts/routing/history` | viewer | `limit?`(1~200, 기본 50) | `[{ id, object_kind: policy\|inhibition\|policy_order, object_id, name, version, action: created\|updated\|deleted\|reordered, changed_by_name, changed_at }]` 최신순 | `alert_policy_history`. 감사 이벤트는 없다(C-274 (6)) |
+| `POST /alerts/routing/preview` | viewer | `{ rule?(저장 전 규칙, POST /alerts/rules와 같이 검증), labels?(≤ 20, 규칙 라벨에 더하거나 대신) }` | `{ results: [{ severity, labels, matched_policies: [{policy_id, name, position, continue}], channels: [{channel_id, source: rule\|policy, policy_id}], inhibition_rules: [{inhibition_id, name}], inhibited_by: {event_id, rule_id, rule_name, inhibition_id, inhibition_name}\|null }] }` | 규칙이면 조건의 심각도마다 1건. `instance`·`service`·`host`는 단위마다 달라 `labels`로만. 저장·전송 없음(`x-argos-audit: none`) |
 
 규칙 스키마(JSON, 02 §4.2·운영자 리뷰 YAML 모델과 동일 필드)
 
@@ -361,13 +369,16 @@
   "mute_schedules": [{"cron": "0 2 * * *", "duration": "2h", "reason": "daily batch"}],
   "channels": {"warn": ["ch-slack-ops"], "critical": ["ch-slack-ops", "ch-webhook-sms"]},
   "renotify_interval": "30m", "runbook_url": "https://wiki/runbook/p95",
-  "message_template": "{{app}}/{{env}} {{service}} p95 {{value}}ms >= {{threshold}}ms for {{duration}} {{link}}"
+  "message_template": "{{app}}/{{env}} {{service}} p95 {{value}}ms >= {{threshold}}ms for {{duration}} {{link}}",
+  "labels": {"team": "payments"}
 }
 ```
 
 `metric`은 F-S31 지표 이름 문자열이다(oasdiff 호환을 위해 열거형이 아니라 string, C-228 (2)). `AlertRuleRef.metric`·`unit`(ms\|seconds\|days\|ratio\|score\|count\|per_second\|state)은 표시 전용이다.
 
-허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `link`, `runbook`, `rule`. 그 외 참조는 422.
+허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`, `link`, `runbook`, `rule`, 그리고 `labels.<key>`(통지의 라벨, C-274). 그 외 참조는 422.
+
+`labels`(C-274 (1)): 규칙 자체 라벨, ≤ 10개, 키 `^[a-z_][a-z0-9_]{0,31}$`, 내장 라벨 이름(`app`·`env`·`app_group`·`severity`·`rule`·`metric`·`target_type`·`instance`·`service`·`host`)은 400 `labels.<key>`/`reserved_key`, 값 1~64자. 응답은 키 순서로 항상 객체(없으면 `{}`). 웹훅 본문은 `alert.labels`(모든 항목에 공통인 라벨)와 `items[].labels`를 더한다(`schema_version` 1 유지).
 
 ### 4.14 관리
 
@@ -387,8 +398,8 @@
 | `POST /admin/config/changes/{changeId}/revert` (A) | admin | `{ reason }` | 201 새 change(이전값) | 한 번의 동작 |
 | `GET /admin/apps/{appId}/config/changes` | admin | `cursor`, `limit≤100` | 변경 이력 | |
 | `POST /admin/apps/{appId}/kill-switch` (A) | admin | `{ enabled: bool, instance_ids?[], reason }` | 202 | 설정 변경(`argos.enabled`)의 특수 경로. 결과는 config change와 동일 |
-| `GET /admin/users` · `POST /admin/users` (A) | admin | `{ username, email?, roles[], must_change_password: true }` | | 초기 비밀번호는 응답 1회 또는 초기화 링크 |
-| `PATCH /admin/users/{id}` (A) | admin | `{ roles?, enabled?, permissions?: ["pii.view"], kiosk_session?: {allowed, ip_cidrs[]} }` | 200 | 역할 변경 시 세션 폐기 |
+| `GET /admin/users` · `POST /admin/users` (A) | admin | `{ username, email?, roles[], must_change_password: true, app_access?: { scope, apps?: int[], groups?: string[] } }` | 사용자 행에 `app_access: { scope: all\|listed, apps, groups }` | 초기 비밀번호는 응답 1회 또는 초기화 링크. `app_access` 없으면 `all`(C-276) |
+| `PATCH /admin/users/{id}` (A: 범위 변경은 `APP_ACCESS_CHANGED`) | admin | `{ roles?, enabled?, permissions?: ["pii.view"], kiosk_session?: {allowed, ip_cidrs[]}, app_access?: { scope: all\|listed, apps?: int[], groups?: string[] } }` | 200 | 역할·앱 범위 변경 시 세션 폐기(사유 `role_changed`). 앱 범위(C-276): `listed`는 부여한 앱 id와 앱 그룹 이름(1~64자, 그룹은 나중에 든 앱도 포함, 아직 앱이 없는 그룹도 허용)만, 합계 ≤ 500(400 `limit_exceeded`). 관리자에게 `listed`는 400 `invalid_request`(`app_access.scope: admin_all`), `listed` 사용자를 관리자로 올리면 `all`이 된다. 없는 앱 id는 400(`app_access.apps: not_found`), `all`에 부여 목록을 주면 400(`not_allowed_with_all`) |
 | `POST /admin/users/{id}/sessions/revoke` (A) · `/password/reset` (A) · `/unlock` (A) | admin | | 204 | |
 | `GET /admin/audit` | admin | `from`, `to`, `actor?`, `action?`, `target_type?`, `target_id?`, `cursor`, `limit≤500` | `[{ ts, actor: {type: user\|system\|agent, id, name}, ip, user_agent, action, target: {type, id, name}, result, before?, after?, request_id, pii_subject? }]` | 읽기 전용(SEC-82). PUT·PATCH·DELETE 없음 |
 | `GET /admin/audit/export` (A: `AUDIT_LOG_EXPORTED`) | admin | 같은 필터, `format=csv` | CSV | 분당 10 |
@@ -448,6 +459,22 @@
 | `note` | `{ text(≤2,000, 일반 텍스트) }` |
 
 `app`은 앱 id 또는 변수 `$apps`, `instance`는 인스턴스 id 또는 `$instance`다. 위젯 데이터는 기존 조회 API(4.4·4.5·4.8·4.9·4.10·4.13 `/overview/alerts`)를 그대로 부르며 자유 쿼리 언어는 없다(01 §6.4). 앱·인스턴스 id의 존재는 검사하지 않는다(삭제된 앱의 위젯은 데이터 없음으로 보인다). 정의의 모든 문자열과 `title`·`description`·`owner_name`은 사용자 입력이므로 클라이언트는 텍스트로만 렌더한다(`x-argos-untrusted`, 16 §9). 대시보드는 수집·알림·접근을 바꾸지 않는 보기라 변경은 감사하지 않는다(`x-argos-audit: none`, 16 §11.1 닫힌 목록, C-238 (5)).
+
+### 4.19 리포트 (F-S12, C-275)
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /reports` | viewer | `app?`(그 앱의 리포트), `all_apps?`(true = 모든 애플리케이션 리포트만), `kind?: daily\|weekly`, `from?`·`to?`(기간 시작이 [from, to)), `limit?`(1~200, 기본 50), `cursor?` | `[{ report_id, kind, app_id\|null, app_name, env, period_from, period_to, timezone, first_day, last_day, created_at, created_by_name(예약이면 null), schedule_id, schedule_name }]` 생성 최신순, `meta.next_cursor` | 본문(스냅숏)은 싣지 않음. 커서는 키셋 `(created_at, id)`(2.3). 볼 수 없는 앱의 리포트는 목록에서 빠짐(AppAccessPolicy). 소스 PG `reports` |
+| `POST /reports` (A: `none`) | viewer | `{ app_id?, env?(app_id 없을 때만, ≤ 32자), kind: daily\|weekly, day?(yyyy-MM-dd, 표시 시간대의 그 날 또는 그 주의 아무 날) }` | 201 `{ summary, body, deliveries: [] }` | 무거운 버킷(분당 10건, 2.7). 기간이 끝나지 않았으면 400 `invalid_request`(detail `day: not_complete`), 시작이 62일보다 오래면 `day: too_old`, 알 수 없는 필드는 `<field>: unknown_field`, 없는 앱 404. `day`가 없으면 마지막으로 끝난 기간(어제·지난주). 스냅숏을 저장하고 돌려준다 |
+| `GET /reports/{reportId}` | viewer | - | `{ summary, body, deliveries: [{ delivery_id, report_id, channel_id, channel_name, channel_type, status: pending\|sent\|failed\|dropped, attempt, status_code, error, created_at, updated_at, period_from, period_to }] }` | 저장된 스냅숏 그대로(다시 계산하지 않음). id는 UUIDv4, 없으면 404 |
+| `GET /reports/schedules` | viewer | - | `[{ schedule_id, name, app_id\|null, app_name, app_deleted, env, kind, send_time(HH:mm), weekday(1=월~7), timezone, channels: [{ channel_id, name, type, available }], enabled, next_send_at, last_run_at, last_status: ok\|build_failed\|null, last_report_id, last_delivery: { <status>: count }, updated_at, updated_by_name }]` 이름순 | 최대 50. `last_delivery`는 마지막 리포트의 발송 상태별 수 |
+| `POST /reports/schedules` (A: `none`) | operator | `{ name(1~120), app_id?, env?, kind, send_time?(기본 08:00), weekday?(기본 1), channel_ids: [UUID](1~10, 기존 알림 채널), enabled?(기본 true) }` | 201 예약 | 50개면 409 `invalid_state`(detail `schedules: too_many`). 필드마다 400 detail(`name: required\|too_long\|control_characters`, `send_time: invalid_value`, `weekday: out_of_range`, `channel_ids: required\|too_many\|duplicate\|invalid_value\|not_found`, `app_id: not_found`, `env: not_allowed_with_app`). 저장 시 최근 발송 기간을 보낸 것으로 표시해 다음 발송 시각부터 보낸다 |
+| `GET /reports/schedules/{scheduleId}` | viewer | - | 예약 1개 | 404 |
+| `PUT /reports/schedules/{scheduleId}` (A: `none`) | operator | 생성과 같은 본문(전체 교체) | 200 예약 | 바꿔도 지난 기간을 곧바로 보내지 않음 |
+| `DELETE /reports/schedules/{scheduleId}` (A: `none`) | operator | - | 204 | 만든 리포트는 남는다(`schedule_id` NULL) |
+| `GET /reports/schedules/{scheduleId}/deliveries` | viewer | - | 발송 행 최신 100개 | |
+
+스냅숏(`body`, 형식 1, `ReportBody`): `{ schema_version: 1, kind, scope: { app_id\|null, app_name, env }, period·previous: { from, to, timezone, first_day, last_day }, transaction_kind: "HTTP", kpis: { requests·errors: { current, previous }(정수), error_rate·p95_ms·apdex·outage_minutes: { current, previous }(null 가능) }, trend: { bucket: 1h\|1d, buckets: [{ from, to, requests, errors, error_rate, avg_ms }] }, apps: [{ app_id, app_name, env, requests: {current, previous}, errors, error_rate, p95_ms, outage_minutes, alerts }], top_services: [{ service_id, service, requests, errors, error_rate, sum_ms, avg_ms, p95_ms, apdex }], top_sql: [{ sql_id, sql_normalized, sql_truncated, db_name, count, errors, sum_ms, avg_ms, p95_ms }], top_errors: [{ group_id, error_class, message_pattern, count, is_new, regressed, first_seen, last_seen }], top_hosts: [{ host_id, host, count, errors, timeouts, connect_failures, sum_ms, avg_ms, p95_ms }], alerts: { critical, warn, previous_total, top_rules: [{ rule_id, name, firings }], avg_time_to_ack_s, avg_time_to_resolve_s, open }, deploys: [{ ts, app_id, app_name, version, title }], notes: { retention_exceeded, apps_truncated, services_truncated, trend_unavailable } }`. 값은 원값(비율 0.0123 = 1.23 %, ms, 분)이고 변화·반올림·색은 보여 주는 쪽이 15 §13.1 규칙으로 계산한다. 모든 애플리케이션 리포트는 `p95_ms`·`apdex`가 null(앱 사이에 합칠 수 없음)이고 `apps`에 앱별 요약 행(요청 많은 순, ≤ 500)이 있으며 상위 목록은 비어 있다. 앱 하나는 `apps`가 비어 있다. 상위 목록은 각 ≤ 5: 서비스는 총 시간 순·요청 30건 이상, SQL은 총 시간 순, 에러 그룹은 건수 순(무시 상태 제외, 신규·회귀 표시), 외부 호스트는 에러 있는 호스트 먼저(에러 → 시간) 다음 시간 순. 수집 문자열(`app_name`·`env`·`service`·`sql_normalized`·`db_name`·`error_class`·`message_pattern`·`host`·`version`·`title`·규칙 `name`)은 `x-argos-untrusted`. 사용자 ID·IP·바인드 값은 넣지 않는다. 기간·발송·정리 규칙은 12 §5.7. 감사 이벤트 없음(`x-argos-audit: none`, 16 §11.1 닫힌 목록): 리포트와 예약은 수집·알림·접근을 바꾸지 않는다.
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
@@ -577,6 +604,8 @@
 | 사용자·역할·세션·감사 로그·개인정보 삭제·보존·개인정보 설정 | - | - | ○ |
 | 사용자 정의 대시보드 목록·조회·생성·복제(4.18) | ○ | ○ | ○ |
 | 사용자 정의 대시보드 수정·삭제(4.18) | 소유자 | 소유자 | ○(읽을 수 있는 것: 자기 것·공유된 것) |
+| 리포트 목록·조회·즉시 생성(분당 10건)·예약과 발송 기록 조회(4.19, C-275) | ○ | ○ | ○ |
+| 리포트 예약 생성·수정·삭제(4.19) | - | ○ | ○ |
 | 설정 토큰 부트스트랩 | public(토큰) | | |
 
 - 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 원천은 springdoc 런타임 스펙과 커밋된 `docs/api/openapi.yaml` 둘 다다(C-110). 역할 표기 없는 operation은 린트 실패(SEC-49).
@@ -594,6 +623,7 @@
 | 시간 범위 | 원본 조회 24h, 시계열 1년, 삭제 API 30일 |
 | 규칙 이름·채널 이름 | 128자, 메시지 템플릿 2KB, 사유 1KB |
 | 사용자 정의 대시보드 | 제목 120자, 설명 500자, 정의 256 KiB(압축 JSON)·위젯 50개, 사용자당 100개(4.18) |
+| 리포트 | 스냅숏 512 KiB, 즉시 생성 분당 10건(무거운 버킷)·기간 시작 62일 이내, 목록 페이지 200행, 예약 50개·채널 10개·이름 120자, 발송 기록 100행(4.19) |
 | 에러 이슈 상태 | 메모 500자, 해결 버전 128자, 그룹당 이력 100개(4.8) |
 
 초과는 400 `payload_too_large` 또는 `limit_exceeded`. 서버는 `maxHttpRequestHeaderSize` 16KB, 본문 1MB로 Tomcat 커넥터를 제한한다.
@@ -723,6 +753,7 @@ GET /api/v1/commands/a3f1...-uuid
 | F-S07 | 4.10 명령, 4.14 토큰·설정 변경 |
 | F-S08 | 2.8 `x-argos-audit`, 4.14 `/admin/audit`(읽기 전용) |
 | F-S10 | 4.15 수집 상태, 4.4 `collection` |
+| F-S12 | 4.19 리포트(C-275) |
 | F-S18 | 4.12 이벤트, 토큰 Bearer 예외 |
 | F-S20 | 4.16 Actuator |
 | F-S22·S23 | 4.14 `/admin/storage/health` |

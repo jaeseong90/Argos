@@ -13,11 +13,17 @@
 // panel's values with the API answer for the same names. A panel without any reported series says
 // "Not measured" instead of drawing empty lines; a bucket without samples stays null (D-09), never 0.
 //
-// Readability (docs/15 §13.1, ADR-0010 C-271): in the heap, memory pool and disk panels a limit
-// (maximum, total) is not a line of its own but a dashed companion in the colour of what it limits,
-// listed under that series in the tooltip and explained once in the legend; the memory pool panel
-// draws the 5 pools with the largest use (the others are counted in a note). `series` keeps every
-// series for the values summary; `chart` is what the chart draws.
+// Readability (docs/15 §13.1, ADR-0010 C-271, C-277 (3)): a limit (maximum, total, pool size) is
+// a dashed line, either a companion in the colour of what it limits (listed under that series in
+// the tooltip and explained once in the legend) or a reference line of its own; one axis never
+// mixes scales more than 20× apart, so a limit above 20× the largest value it bounds in the window
+// (Tomcat's 8,192 connections next to a dozen, a file descriptor limit of 524,288) is not drawn but
+// written after that series' label in the legend and the tooltip ("max 8,192"). Tomcat threads and
+// connections are two panels for the same reason. Where lines tend to overlap (connection pools,
+// Tomcat, file descriptors) the legend shows each line's latest value. Network counters are drawn
+// as bytes per second: the bucket's increase over the bucket length. The memory pool panel draws
+// the 5 pools with the largest use (the others are counted in a note). `series` keeps every series
+// with the values of the API answer for the values summary; `chart` is what the chart draws.
 import type { Enveloped } from '../../../api/client';
 import type { InstanceMetrics, MetricName, MetricSeries } from '../../../api/instances';
 import type { ChartBaseline, ChartSeries } from '../../../charts/chartModel';
@@ -33,7 +39,8 @@ export type PanelId =
   | 'classes'
   | 'cpu'
   | 'fd'
-  | 'tomcat'
+  | 'tomcat-threads'
+  | 'tomcat-connections'
   | 'jdbc-pools'
   | 'system-memory'
   | 'disk'
@@ -74,25 +81,60 @@ export type SeriesLabelKind =
   | 'networkReceive'
   | 'networkTransmit';
 
+/**
+ * How a limit is drawn while it fits the axis (at most MAX_SCALE_RATIO times the largest value it
+ * bounds): 'companion' dashed in the colour of the series it belongs to and not in the legend on
+ * its own; 'reference' a dashed line with its own colour and legend entry; 'text' never drawn, only
+ * written after the label of the series it belongs to (legend and tooltip).
+ */
+export type LimitStyle = 'companion' | 'reference' | 'text';
+
+/** What a limit is, for its text after a label (instance:charts.limit.*). */
+export type LimitKind = 'max' | 'limit' | 'total' | 'size';
+
 interface SeriesRule {
   readonly metric: string;
   readonly kind: SeriesLabelKind;
   readonly unit: ValueUnit;
   /** Labels whose values name the series (joined by a space), in this order. */
   readonly labels?: readonly string[];
-  /** This metric is the limit (maximum, total) of the panel's `used` series of the same name. */
-  readonly limit?: boolean;
+  /** This metric is the limit of the panel's other series with the same name part. */
+  readonly limit?: { readonly style: LimitStyle; readonly kind: LimitKind };
+  /** The series of a group its limit belongs to (colour, text); default the group's first. */
+  readonly anchor?: true;
 }
 
 export interface PanelDef {
   readonly id: PanelId;
   readonly rules: readonly SeriesRule[];
+  /** Groups (name parts) drawn at most, the largest latest use first; the others are noted. */
+  readonly maxGroups?: number;
+  /** Groups in the order of their latest use, largest first (else the order of the answer). */
+  readonly byUse?: true;
+  /** The legend shows each line's latest value, so overlapping lines stay readable. */
+  readonly legendValues?: true;
+  /** Counters drawn as a per-second rate in this unit (the bucket increase over its length). */
+  readonly rate?: ValueUnit;
 }
+
+/**
+ * Memory pools drawn at most (the largest use first); the panel notes the others. Five (round 4):
+ * eight pools made a legend of nine names over four lines; the values summary lists every pool.
+ */
+export const MAX_DRAWN_POOLS = 5;
+
+/**
+ * The largest ratio of two scales on one axis (docs/15 §13.1, ADR-0010 C-277 (3)): a limit more
+ * than this many times the largest value it bounds would flatten those lines and is written as
+ * text instead of drawn.
+ */
+export const MAX_SCALE_RATIO = 20;
 
 /** Panels in display order (docs/10 §11 names). */
 export const PANELS: readonly PanelDef[] = [
   {
     id: 'heap',
+    byUse: true,
     rules: [
       { metric: 'jvm_memory_used_bytes', kind: 'memoryUsed', unit: 'bytes', labels: ['area'] },
       {
@@ -100,12 +142,14 @@ export const PANELS: readonly PanelDef[] = [
         kind: 'memoryMax',
         unit: 'bytes',
         labels: ['area'],
-        limit: true,
+        limit: { style: 'companion', kind: 'max' },
       },
     ],
   },
   {
     id: 'memory-pools',
+    byUse: true,
+    maxGroups: MAX_DRAWN_POOLS,
     rules: [
       { metric: 'jvm_memory_pool_used_bytes', kind: 'poolUsed', unit: 'bytes', labels: ['pool'] },
       {
@@ -113,7 +157,7 @@ export const PANELS: readonly PanelDef[] = [
         kind: 'poolMax',
         unit: 'bytes',
         labels: ['pool'],
-        limit: true,
+        limit: { style: 'companion', kind: 'max' },
       },
     ],
   },
@@ -164,27 +208,43 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'fd',
+    legendValues: true,
     rules: [
       { metric: 'process_open_fds', kind: 'fdOpen', unit: 'count' },
-      { metric: 'process_max_fds', kind: 'fdMax', unit: 'count' },
+      // The limit is usually far above the open count (524,288 next to a few hundred): text.
+      {
+        metric: 'process_max_fds',
+        kind: 'fdMax',
+        unit: 'count',
+        limit: { style: 'text', kind: 'limit' },
+      },
     ],
   },
   {
-    id: 'tomcat',
+    id: 'tomcat-threads',
+    legendValues: true,
     rules: [
-      { metric: 'tomcat_threads_busy', kind: 'tomcatBusy', unit: 'count', labels: ['connector'] },
       {
         metric: 'tomcat_threads_current',
         kind: 'tomcatThreads',
         unit: 'count',
         labels: ['connector'],
+        anchor: true,
       },
+      { metric: 'tomcat_threads_busy', kind: 'tomcatBusy', unit: 'count', labels: ['connector'] },
       {
         metric: 'tomcat_threads_max',
         kind: 'tomcatThreadsMax',
         unit: 'count',
         labels: ['connector'],
+        limit: { style: 'companion', kind: 'max' },
       },
+    ],
+  },
+  {
+    id: 'tomcat-connections',
+    legendValues: true,
+    rules: [
       {
         metric: 'tomcat_connections_current',
         kind: 'tomcatConnections',
@@ -196,16 +256,25 @@ export const PANELS: readonly PanelDef[] = [
         kind: 'tomcatConnectionsMax',
         unit: 'count',
         labels: ['connector'],
+        limit: { style: 'companion', kind: 'max' },
       },
     ],
   },
   {
     id: 'jdbc-pools',
+    legendValues: true,
     rules: [
       { metric: 'jdbc_pool_active', kind: 'jdbcActive', unit: 'count', labels: ['pool'] },
-      { metric: 'jdbc_pool_idle', kind: 'jdbcIdle', unit: 'count', labels: ['pool'] },
       { metric: 'jdbc_pool_waiting', kind: 'jdbcWaiting', unit: 'count', labels: ['pool'] },
-      { metric: 'jdbc_pool_max', kind: 'jdbcMax', unit: 'count', labels: ['pool'] },
+      { metric: 'jdbc_pool_idle', kind: 'jdbcIdle', unit: 'count', labels: ['pool'] },
+      // The pool size: a dashed line of its own, so it stays apart from idle when they are equal.
+      {
+        metric: 'jdbc_pool_max',
+        kind: 'jdbcMax',
+        unit: 'count',
+        labels: ['pool'],
+        limit: { style: 'reference', kind: 'size' },
+      },
     ],
   },
   {
@@ -218,6 +287,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'disk',
+    byUse: true,
     rules: [
       { metric: 'system_disk_used_bytes', kind: 'diskUsed', unit: 'bytes', labels: ['mount'] },
       {
@@ -225,12 +295,13 @@ export const PANELS: readonly PanelDef[] = [
         kind: 'diskTotal',
         unit: 'bytes',
         labels: ['mount'],
-        limit: true,
+        limit: { style: 'companion', kind: 'total' },
       },
     ],
   },
   {
     id: 'network',
+    rate: 'bytesPerSecond',
     rules: [
       {
         metric: 'system_network_receive_bytes_total',
@@ -297,22 +368,22 @@ export function agentNames(names: readonly MetricName[]): string[] {
 /** Translates a series label (the screen passes its t() switch). */
 export type SeriesLabeler = (kind: SeriesLabelKind, name: string) => string;
 
-export type PanelNote = 'notMeasured' | 'containerCpuLimit' | 'morePools';
+/** Translates what a limit is ("max", "limit", "total", "pool size") for its text. */
+export type LimitLabeler = (kind: LimitKind) => string;
 
-/**
- * Memory pools drawn at most (the largest use first); the panel notes the others. Five (round 4):
- * eight pools made a legend of nine names over four lines; the values summary lists every pool.
- */
-export const MAX_DRAWN_POOLS = 5;
+export type PanelNote = 'notMeasured' | 'containerCpuLimit' | 'morePools';
 
 /** What the dashed companion lines of a panel are. */
 export type CompanionKind = 'max' | 'total';
 
 export interface PanelModel {
   readonly id: PanelId;
-  /** Every series of the panel (values summary, tests). */
+  /** Every series of the panel with the answer's values (values summary, tests). */
   readonly series: readonly ChartSeries[];
-  /** The series the chart draws: limits paired as dashed companions, at most 8 memory pools. */
+  /**
+   * The series the chart draws: limits as dashed companions or reference lines, or as text after
+   * the label of what they bound; at most MAX_DRAWN_POOLS memory pools; network as a rate.
+   */
   readonly chart: readonly ChartSeries[];
   /** What the dashed companion lines are, null without companions. */
   readonly companion: CompanionKind | null;
@@ -340,57 +411,165 @@ export function seriesNamePart(
     .join(' ');
 }
 
-interface Labelled {
+/** A series of a panel with its name part and rule. */
+export interface Labelled {
   readonly series: ChartSeries;
   readonly name: string;
-  readonly limit: boolean;
+  readonly rule: SeriesRule;
+}
+
+type Values = readonly (number | null | undefined)[];
+
+/** The largest finite value of a series, or null. */
+export function maxValue(values: Values): number | null {
+  let top: number | null = null;
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value) && (top === null || value > top)) {
+      top = value;
+    }
+  }
+  return top;
 }
 
 /**
- * The drawn series of a panel with limits: each `used` series followed by its limit (same name
- * part) as a dashed companion, in one palette colour per name; groups ordered by the latest use,
- * largest first, at most `max` groups. A limit that never had a positive value (an unbounded pool
- * reports -1) is not drawn. Panels without limits and without a cap draw their series as they are.
+ * True when a limit fits the axis of the values it bounds: its largest value is at most
+ * MAX_SCALE_RATIO times the largest of theirs in the window (docs/15 §13.1, C-277 (3)). Bounded
+ * values that are all 0 or missing never fit a positive limit.
  */
-export function pairLimits(
-  entries: readonly Labelled[],
-  max: number = Number.POSITIVE_INFINITY,
-): { readonly chart: ChartSeries[]; readonly omitted: number; readonly paired: boolean } {
-  if (!entries.some((entry) => entry.limit) && !Number.isFinite(max)) {
-    return { chart: entries.map((entry) => entry.series), omitted: 0, paired: false };
+export function limitFits(limit: Values, bounded: readonly Values[]): boolean {
+  const top = maxValue(limit);
+  if (top === null) {
+    return false;
   }
-  const groups = new Map<string, { used: ChartSeries | null; limit: ChartSeries | null }>();
+  const peak = bounded.reduce((found, values) => Math.max(found, maxValue(values) ?? 0), 0);
+  return top <= MAX_SCALE_RATIO * peak;
+}
+
+/**
+ * The drawn series of a panel (`def`): the entries grouped by name part (connector, pool, area,
+ * mount), each group's lines in rule order followed by its limit. A limit that is not positive at
+ * the end of the window (an unbounded pool reports -1) is neither drawn nor written. A limit is
+ * drawn in its style (companion of the group's anchor, or a reference line) only while it fits the
+ * axis (limitFits); otherwise, and always for style 'text', it becomes the anchor's `limitNote`.
+ * Groups keep the answer's order, or the order of their anchor's latest value with `byUse`; at most
+ * `maxGroups`. Colours: the palette by line (a companion takes its anchor's). With `legendValues`
+ * every line with a legend entry carries its latest value. A panel without limits, cap, order or
+ * legend values draws the answer's series as they are.
+ */
+export function drawGroups(
+  entries: readonly Labelled[],
+  def: Pick<PanelDef, 'rules' | 'maxGroups' | 'byUse' | 'legendValues'>,
+  limitLabel: LimitLabeler,
+): {
+  readonly chart: ChartSeries[];
+  readonly omitted: number;
+  readonly paired: CompanionKind | null;
+} {
+  if (
+    !def.rules.some((rule) => rule.limit !== undefined) &&
+    def.maxGroups === undefined &&
+    def.byUse !== true &&
+    def.legendValues !== true
+  ) {
+    // Nothing to pair, cap, order or annotate: the answer's series as they are.
+    return { chart: entries.map((entry) => entry.series), omitted: 0, paired: null };
+  }
+  const order = (rule: SeriesRule): number => def.rules.indexOf(rule);
+  const groups = new Map<string, { lines: Labelled[]; limit: Labelled | null }>();
   for (const entry of entries) {
-    const group = groups.get(entry.name) ?? { used: null, limit: null };
-    if (entry.limit) {
-      group.limit = entry.series;
+    const group = groups.get(entry.name) ?? { lines: [], limit: null };
+    if (entry.rule.limit === undefined) {
+      group.lines.push(entry);
     } else {
-      group.used = entry.series;
+      group.limit = entry;
     }
     groups.set(entry.name, group);
   }
-  const ordered = [...groups.values()].sort(
-    (a, b) => (latestValue(b.used?.values ?? []) ?? -1) - (latestValue(a.used?.values ?? []) ?? -1),
-  );
-  const kept = ordered.slice(0, max);
+  const anchorOf = (group: { lines: Labelled[] }): Labelled | null =>
+    group.lines.find((line) => line.rule.anchor === true) ?? group.lines[0] ?? null;
+  let ordered = [...groups.values()];
+  for (const group of ordered) {
+    group.lines.sort((a, b) => order(a.rule) - order(b.rule));
+  }
+  if (def.byUse === true) {
+    const use = (group: { lines: Labelled[] }): number =>
+      latestValue(anchorOf(group)?.series.values ?? []) ?? -1;
+    ordered = ordered.sort((a, b) => use(b) - use(a));
+  }
+  const kept = ordered.slice(0, def.maxGroups ?? Number.POSITIVE_INFINITY);
+  const withValue = (series: ChartSeries): ChartSeries =>
+    def.legendValues === true ? { ...series, legendValue: latestValue(series.values) } : series;
   const chart: ChartSeries[] = [];
-  let paired = false;
-  kept.forEach((group, index) => {
-    const colorToken = seriesToken(index);
-    if (group.used !== null) {
-      chart.push({ ...group.used, colorToken });
-    }
+  let position = 0;
+  let paired: CompanionKind | null = null;
+  for (const group of kept) {
+    const anchor = anchorOf(group);
     const limit = group.limit;
-    if (limit !== null && (latestValue(limit.values) ?? 0) > 0) {
-      if (group.used === null) {
-        chart.push({ ...limit, colorToken, dash: true });
-      } else {
-        chart.push({ ...limit, colorToken, companionOf: group.used.key });
-        paired = true;
+    const limitAt = limit === null ? null : latestValue(limit.series.values);
+    const style = limit?.rule.limit?.style ?? 'text';
+    const kind = limit?.rule.limit?.kind ?? 'max';
+    const shown = limit !== null && limitAt !== null && limitAt > 0;
+    // Without the series it bounds, a limit is drawn alone (its text would have no label).
+    const drawn =
+      shown &&
+      (anchor === null ||
+        (style !== 'text' &&
+          limitFits(
+            limit.series.values,
+            group.lines.map((line) => line.series.values),
+          )));
+    let anchorToken = seriesToken(position);
+    for (const line of group.lines) {
+      const colorToken = seriesToken(position);
+      position += 1;
+      let series: ChartSeries = withValue({ ...line.series, colorToken });
+      if (line === anchor) {
+        anchorToken = colorToken;
+        if (shown && !drawn) {
+          series = { ...series, limitNote: { label: limitLabel(kind), value: limitAt } };
+        }
       }
+      chart.push(series);
     }
-  });
+    if (!drawn) {
+      continue;
+    }
+    if (anchor === null || style === 'reference') {
+      // A limit without the series it bounds, or a reference line: its own dashed line.
+      chart.push(withValue({ ...limit.series, colorToken: seriesToken(position), dash: true }));
+      position += 1;
+    } else {
+      chart.push({ ...limit.series, colorToken: anchorToken, companionOf: anchor.series.key });
+      paired = paired ?? (kind === 'total' ? 'total' : 'max');
+    }
+  }
   return { chart, omitted: ordered.length - kept.length, paired };
+}
+
+/**
+ * Per-second rates of counter increases (bytes of a network counter per bucket): each bucket's
+ * increase over its length in seconds, the spacing to the next bucket start (the last bucket takes
+ * the spacing before it). A bucket without a value stays null (D-09); with fewer than two buckets
+ * the length is unknown and every rate is null.
+ */
+export function counterRates(values: Values, tsMs: readonly number[]): (number | null)[] {
+  return values.map((value, index) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return null;
+    }
+    const start = tsMs[index];
+    const next = tsMs[index + 1];
+    const previous = tsMs[index - 1];
+    const lengthMs =
+      start === undefined
+        ? Number.NaN
+        : next !== undefined
+          ? next - start
+          : previous !== undefined
+            ? start - previous
+            : Number.NaN;
+    return Number.isFinite(lengthMs) && lengthMs > 0 ? value / (lengthMs / 1000) : null;
+  });
 }
 
 /** The latest non-null value of a series, or null. */
@@ -433,14 +612,16 @@ export const BASELINE_OFFSET_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The panels of an answer: for each panel the series of the requested names that belong to it
- * (stored name as key, request order), the baseline when given, and the notes. `reported` are the
- * discovered names: a panel with none of its metrics reported is "Not measured".
+ * (stored name as key, request order), what the chart draws (drawGroups, rates), the baseline when
+ * given, and the notes. `reported` are the discovered names: a panel with none of its metrics
+ * reported is "Not measured". `limitLabel` names a limit written as text ("max", "pool size").
  */
 export function buildPanels(
   reported: readonly MetricName[],
   answer: Enveloped<InstanceMetrics> | null | undefined,
   label: SeriesLabeler,
   baseline: Record<string, (number | null)[]> | null = null,
+  limitLabel: LimitLabeler = (kind) => kind,
 ): PanelModel[] {
   const byPanel = new Map<PanelId, MetricSeries[]>();
   for (const series of answer?.data.series ?? []) {
@@ -463,28 +644,43 @@ export function buildPanels(
   const cpuLimit = cpuLimitSeries.reduce<number | null>((found, s) => {
     return found ?? latestValue(s.value);
   }, null);
+  const tsMs = gridMs(answer?.data);
 
   return PANELS.map((panel) => {
-    const entries: Labelled[] = (byPanel.get(panel.id) ?? []).map((one) => {
-      const owner = RULE_OF.get(one.metric);
-      const rule = owner?.rule;
-      const name = seriesNamePart(one.labels, rule?.labels ?? []);
-      return {
-        series: {
-          key: one.name,
-          label: label(rule?.kind ?? 'memoryUsed', name),
-          unit: rule?.unit ?? 'none',
-          values: one.value,
+    const entries: Labelled[] = (byPanel.get(panel.id) ?? []).flatMap((one) => {
+      const rule = RULE_OF.get(one.metric)?.rule;
+      if (rule === undefined) {
+        return [];
+      }
+      const name = seriesNamePart(one.labels, rule.labels ?? []);
+      return [
+        {
+          series: {
+            key: one.name,
+            label: label(rule.kind, name),
+            unit: rule.unit,
+            values: one.value,
+          },
+          name,
+          rule,
         },
-        name,
-        limit: rule?.limit === true,
-      };
+      ];
     });
     const series = entries.map((entry) => entry.series);
-    const drawn = pairLimits(
-      entries,
-      panel.id === 'memory-pools' ? MAX_DRAWN_POOLS : Number.POSITIVE_INFINITY,
-    );
+    // Network: the chart draws bytes per second; the values summary keeps the answer's increases.
+    const rate = panel.rate;
+    const drawnEntries =
+      rate === undefined
+        ? entries
+        : entries.map((entry) => ({
+            ...entry,
+            series: {
+              ...entry.series,
+              unit: rate,
+              values: counterRates(entry.series.values, tsMs),
+            },
+          }));
+    const drawn = drawGroups(drawnEntries, panel, limitLabel);
     const notes: PanelNote[] = [];
     if (!reportedPanels.has(panel.id)) {
       notes.push('notMeasured');
@@ -501,7 +697,7 @@ export function buildPanels(
       for (const one of series) {
         const shifted = baseline[one.key];
         if (shifted !== undefined) {
-          values[one.key] = shifted;
+          values[one.key] = rate === undefined ? shifted : counterRates(shifted, tsMs);
         }
       }
       panelBaseline = { offset: '7d', values };
@@ -510,7 +706,7 @@ export function buildPanels(
       id: panel.id,
       series,
       chart: drawn.chart,
-      companion: drawn.paired ? (panel.id === 'disk' ? 'total' : 'max') : null,
+      companion: drawn.paired,
       omitted: drawn.omitted,
       baseline: panelBaseline,
       notes,

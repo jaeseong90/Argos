@@ -34,6 +34,7 @@ import {
 import { createQueryClient } from '../api/queryClient';
 import { queryKeys } from '../api/queryKeys';
 import { hasNavIcon } from '../components/NavIcon';
+import { overviewBody } from '../features/overview/testing/fixtures';
 import { transactionDetailFixture } from '../features/transaction/data/testing/fixtures';
 import { createI18n } from '../i18n';
 import enCommon from '../locales/en/common.json';
@@ -144,6 +145,53 @@ describe('shell: route tree and placeholders (docs/15 §3.1)', () => {
     stub.on('GET /api/v1/apps/99', () => errorBody(404, 'not_found'));
     await shellAt('/apps/99/dashboard');
     expect(await screen.findByTestId('app-not-found', {}, FIND)).toBeInTheDocument();
+  });
+});
+
+describe('T-UI-085 shell: application scope (ADR-0010 C-276)', () => {
+  const LISTED = { scope: 'listed' as const, apps: [1], groups: ['payments'] };
+
+  it('T-UI-085 hides the routing screen from a listed user, refuses its URL and names the scope in the account menu', async () => {
+    signedIn(stub, { roles: ['operator'], app_access: LISTED });
+    renderApp('/alerts');
+    await screen.findByTestId('app-shell', {}, FIND);
+    const menu = screen.getByTestId('side-menu');
+    await waitFor(() => {
+      expect(within(menu).getByTestId('side-menu-alert-rules')).toBeInTheDocument();
+    }, FIND);
+    expect(within(menu).queryByTestId('side-menu-alert-routing')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('account-menu'));
+    expect(await screen.findByTestId('account-menu-app-access', {}, FIND)).toHaveTextContent(
+      'Applications: 2 assigned',
+    );
+  });
+
+  it('T-UI-085 an all-scope operator sees the routing screen and "Applications: all"', async () => {
+    await shellAt('/alerts', ['operator']);
+    const menu = screen.getByTestId('side-menu');
+    await waitFor(() => {
+      expect(within(menu).getByTestId('side-menu-alert-routing')).toBeInTheDocument();
+    }, FIND);
+    fireEvent.click(screen.getByTestId('account-menu'));
+    expect(await screen.findByTestId('account-menu-app-access', {}, FIND)).toHaveTextContent(
+      'Applications: all',
+    );
+  });
+
+  it('T-UI-085 a listed user without an application sees who to ask on the overview', async () => {
+    signedIn(stub, { app_access: { scope: 'listed', apps: [], groups: [] } });
+    stub.on('GET /api/v1/apps', () => envelope([]));
+    stub.on('GET /api/v1/overview', () => envelope(overviewBody([])));
+    renderApp('/overview');
+    const empty = await screen.findByTestId('overview-no-apps', {}, FIND);
+    expect(empty).toHaveTextContent('No application is assigned to you yet. Ask an administrator.');
+  });
+
+  it('T-UI-085 a routing URL is refused for a listed user (403 state, no request)', async () => {
+    signedIn(stub, { roles: ['operator'], app_access: LISTED });
+    renderApp('/alerts/routing');
+    expect(await screen.findByTestId('route-forbidden', {}, FIND)).toBeInTheDocument();
+    expect(stub.calls('GET /api/v1/alerts/routing/policies')).toHaveLength(0);
   });
 });
 

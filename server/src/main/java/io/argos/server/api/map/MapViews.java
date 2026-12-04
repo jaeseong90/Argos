@@ -74,7 +74,12 @@ public final class MapViews {
   @Schema(name = "AppMapNode")
   public record Node(
       String id,
-      @Schema(allowableValues = {"app", "db", "external"}) String type,
+      @Schema(
+              allowableValues = {"app", "db", "external", "restricted"},
+              description =
+                  "restricted: the one node that stands for every application the user may not"
+                      + " see (ADR-0010 C-276): no name, no figures, edges only")
+          String type,
       @JsonProperty("app_id") @Nullable Integer appId,
       @ArgosUntrusted String name,
       @ArgosUntrusted @Nullable String env,

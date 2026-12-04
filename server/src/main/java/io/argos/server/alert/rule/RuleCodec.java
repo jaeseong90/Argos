@@ -2,6 +2,7 @@
 package io.argos.server.alert.rule;
 
 import io.argos.server.alert.metric.AlertMetric;
+import io.argos.server.alert.routing.AlertLabels;
 import io.argos.server.alert.rule.RuleSpec.ActiveTime;
 import io.argos.server.alert.rule.RuleSpec.Channels;
 import io.argos.server.alert.rule.RuleSpec.Condition;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.scheduling.support.CronExpression;
@@ -116,7 +118,8 @@ public final class RuleCodec {
           "channels",
           "renotify_interval",
           "runbook_url",
-          "message_template");
+          "message_template",
+          "labels");
 
   /** Response fields accepted and ignored on input. */
   public static final Set<String> READ_ONLY_FIELDS =
@@ -236,6 +239,7 @@ public final class RuleCodec {
     if (metric != null && target != null && !metric.targets().contains(target.type())) {
       e.add("target.type", "not_for_metric");
     }
+    Map<String, String> labels = labels(node.get("labels"), e);
     e.throwIfAny();
     if (template != null && !TemplateRenderer.forbiddenReferences(template).isEmpty()) {
       throw new ApiException(ErrorCode.TEMPLATE_VARIABLE_FORBIDDEN)
@@ -262,7 +266,8 @@ public final class RuleCodec {
         channels,
         renotify,
         runbook,
-        template == null || template.isBlank() ? null : template);
+        template == null || template.isBlank() ? null : template,
+        labels);
   }
 
   /** Parses a stored {@code spec} (the canonical JSON this class wrote). */
@@ -355,6 +360,8 @@ public final class RuleCodec {
     } else {
       o.put("message_template", r.messageTemplate());
     }
+    ObjectNode labels = o.putObject("labels");
+    r.labels().forEach(labels::put);
     return o;
   }
 
@@ -610,6 +617,46 @@ public final class RuleCodec {
     }
     return new Channels(
         uuids(c.get("warn"), "channels.warn", e), uuids(c.get("critical"), "channels.critical", e));
+  }
+
+  /**
+   * The rule's own labels (ADR-0010 C-274 (1)): an object of at most {@value
+   * AlertLabels#MAX_RULE_LABELS} keys ({@code [a-z_][a-z0-9_]{0,31}}, not a built-in label name)
+   * with string values of 1 to {@value AlertLabels#MAX_VALUE_CHARS} characters.
+   */
+  private static Map<String, String> labels(JsonNode l, Errors e) {
+    Map<String, String> out = new TreeMap<>();
+    if (l == null || l.isNull()) {
+      return out;
+    }
+    if (!l.isObject()) {
+      e.add("labels", "invalid");
+      return out;
+    }
+    if (l.size() > AlertLabels.MAX_RULE_LABELS) {
+      e.add("labels", "too_many");
+      return out;
+    }
+    for (Map.Entry<String, JsonNode> entry : l.properties()) {
+      String key = entry.getKey();
+      String path = "labels." + key;
+      if (!AlertLabels.validKey(key)) {
+        e.add(path, "invalid_key");
+      } else if (AlertLabels.RESERVED.contains(key)) {
+        e.add(path, "reserved_key");
+      } else if (!entry.getValue().isString()) {
+        e.add(path, "not_a_string");
+      } else {
+        String problem =
+            AlertLabels.valueProblem(entry.getValue().asString(), AlertLabels.MAX_VALUE_CHARS);
+        if (problem != null) {
+          e.add(path, problem);
+        } else {
+          out.put(key, entry.getValue().asString());
+        }
+      }
+    }
+    return out;
   }
 
   private static List<UUID> uuids(JsonNode a, String field, Errors e) {

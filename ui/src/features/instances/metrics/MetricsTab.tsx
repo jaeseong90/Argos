@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The metrics tab of the instance detail (05 §2.7-2, docs/15 §9.8): the panels of panels.ts on
-// TimeSeriesChart with one cursor for all (syncKey 'instance'), drag → global absolute range (live
-// off), event markers (application deploys, this instance's start/stop/config) and the comparison
-// baseline: the same window seven days earlier, fetched by the browser and moved onto the current
-// grid (docs/14 §4.10 has no baseline parameter). A panel the instance never reported says "Not
-// measured" instead of drawing empty lines. Each panel keeps a short summary of its series values
+// TimeSeriesChart (one scale per axis, limits as dashed lines or legend text, legend values where
+// lines overlap, network in bytes per second: C-277 (3)) with one cursor for all (syncKey
+// 'instance'), drag → global absolute range (live off), event markers (application deploys, this
+// instance's start/stop/config) and the comparison baseline: the same window seven days earlier,
+// fetched by the browser and moved onto the current grid (docs/14 §4.10 has no baseline
+// parameter). A panel the instance never reported says "Not measured" instead of drawing empty
+// lines. Each panel keeps a short summary of its series values as the API answered them
 // (`instance-chart-<panel>-values`, data-summary) and its baseline series count
 // (`data-baseline-series`) for tests and tooling. The baseline toggle is the `baseline=1` URL key.
 import { useMemo } from 'react';
@@ -34,6 +36,7 @@ import {
   gridMs,
   seriesSummary,
   shiftBaseline,
+  type LimitKind,
   type PanelId,
   type PanelNote,
   type SeriesLabelKind,
@@ -196,8 +199,10 @@ export function MetricsTab({
         return t('instance:charts.cpu');
       case 'fd':
         return t('instance:charts.fd');
-      case 'tomcat':
-        return t('instance:charts.tomcat');
+      case 'tomcat-threads':
+        return t('instance:charts.tomcatThreads');
+      case 'tomcat-connections':
+        return t('instance:charts.tomcatConnections');
       case 'jdbc-pools':
         return t('instance:charts.jdbcPools');
       case 'system-memory':
@@ -209,9 +214,23 @@ export function MetricsTab({
     }
   };
 
+  // A limit written as text after a label instead of drawn (C-277 (3)): "max 8,192".
+  const limitLabel = (kind: LimitKind): string => {
+    switch (kind) {
+      case 'max':
+        return t('instance:charts.limit.max');
+      case 'limit':
+        return t('instance:charts.limit.limit');
+      case 'total':
+        return t('instance:charts.limit.total');
+      case 'size':
+        return t('instance:charts.limit.size');
+    }
+  };
+
   // Measured panels as charts; the ones the instance does not report are named once, in one muted
   // line under the charts (round 3), so the grid of charts is never broken by an empty card.
-  const allPanels = buildPanels(reported ?? [], answer, label, shifted);
+  const allPanels = buildPanels(reported ?? [], answer, label, shifted, limitLabel);
   const panels = allPanels.filter((panel) => !panel.notes.includes('notMeasured'));
   const unreported = allPanels.filter((panel) => panel.notes.includes('notMeasured'));
 

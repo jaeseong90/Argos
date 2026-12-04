@@ -65,6 +65,18 @@ describe('value axes: one unit per axis (docs/15 §13.1, C-271 (3))', () => {
     ]);
   });
 
+  it('C-277 (3) writes bytes per second like bytes with "/s" on binary steps', () => {
+    expect(axisIncrements('bytesPerSecond')).toEqual(axisIncrements('bytes'));
+    expect(
+      axisTickLabels([0, 512 * 1024, 1024 * 1024], 512 * 1024, 'bytesPerSecond', 'en'),
+    ).toEqual(['0', '0.5MiB/s', '1.0MiB/s']);
+    expect(axisTickLabels([0, 256, 512], 256, 'bytesPerSecond', 'en')).toEqual([
+      '0',
+      '256B/s',
+      '512B/s',
+    ]);
+  });
+
   it('keeps count axes whole and gives a large axis one compact suffix', () => {
     const incrs = axisIncrements('count');
     expect(incrs.every((step) => Number.isInteger(step))).toBe(true);

@@ -115,6 +115,8 @@ argos.ops.error-group-cleanup.cron	string	0 45 3 * * *
 argos.ops.error-group-cleanup.enabled	boolean	true
 argos.ops.reconcile.cron	string	0 0 3 * * *
 argos.ops.reconcile.enabled	boolean	true
+argos.ops.report-cleanup.cron	string	0 10 4 * * *
+argos.ops.report-cleanup.enabled	boolean	true
 argos.ops.storage-health-interval	duration	1m
 argos.postgres.audit.password	string	(none)
 argos.postgres.audit.password-file	string	(none)
@@ -139,6 +141,7 @@ argos.retention.audit	duration	365d
 argos.retention.command-results	duration	30d
 argos.retention.metric	duration	14d
 argos.retention.profile	duration	7d
+argos.retention.reports	duration	365d
 argos.retention.rollup-1h	duration	365d
 argos.retention.rollup-1m	duration	90d
 argos.retention.stat	duration	14d

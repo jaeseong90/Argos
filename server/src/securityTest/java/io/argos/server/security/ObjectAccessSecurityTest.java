@@ -94,7 +94,9 @@ class ObjectAccessSecurityTest {
   }
 
   @Test
-  @DisplayName("T-SEC-50a AppAccessPolicy is the one hook and allows every application in 1.0")
+  @DisplayName(
+      "T-SEC-50a AppAccessPolicy is the one hook and allows every application to the all scope"
+          + " (the listed scope: T-SEC-49d and AppAccessIT)")
   void applications() {
     assertThat(as("viewer").get("/api/v1/test-edge/apps/42").status()).isEqualTo(200);
     assertThat(server.client().get("/api/v1/test-edge/apps/42").status()).isEqualTo(401);

@@ -51,6 +51,8 @@ public class AlertQueryRepository {
    * @param state the state the transition led to
    * @param ruleId the rule
    * @param failedDelivery only events with a failed delivery
+   * @param onlyApps only events of these applications, never a server self alert (ADR-0010 C-276:
+   *     the visible ones of a {@code listed} user); null: every event
    */
   public record EventFilter(
       Instant from,
@@ -60,7 +62,22 @@ public class AlertQueryRepository {
       String severity,
       String state,
       UUID ruleId,
-      boolean failedDelivery) {}
+      boolean failedDelivery,
+      Collection<Integer> onlyApps) {
+
+    /** A filter over every application and the server. */
+    public EventFilter(
+        Instant from,
+        Instant to,
+        Integer appId,
+        String env,
+        String severity,
+        String state,
+        UUID ruleId,
+        boolean failedDelivery) {
+      this(from, to, appId, env, severity, state, ruleId, failedDelivery, null);
+    }
+  }
 
   /**
    * The position after the last row of a page.
@@ -95,6 +112,10 @@ public class AlertQueryRepository {
    * @param reason why the transition happened (V009 {@code alert_events.reason}), null for older
    *     rows
    * @param ruleMetric the rule's {@code metric} (wire name of its spec)
+   * @param inhibitedBy the source firing that held this transition's notification (V017, ADR-0010
+   *     C-274 (3)), or null
+   * @param inhibitedByRuleId that firing's rule, or null
+   * @param inhibitedByRuleName that rule's name, or null
    */
   public record EventRow(
       UUID id,
@@ -117,7 +138,10 @@ public class AlertQueryRepository {
       String ackedByName,
       String ackNote,
       String reason,
-      String ruleMetric) {}
+      String ruleMetric,
+      UUID inhibitedBy,
+      UUID inhibitedByRuleId,
+      String inhibitedByRuleName) {}
 
   /**
    * The delivery of one event to one channel.
@@ -127,9 +151,15 @@ public class AlertQueryRepository {
    * @param status pending, sent, failed or dropped
    * @param attempts attempts so far
    * @param lastErrorCode the error code of the last attempt, or null
+   * @param policyId the notification policy the channel came from (V017), null for the rule's own
    */
   public record DeliveryRow(
-      UUID eventId, UUID channelId, String status, int attempts, String lastErrorCode) {}
+      UUID eventId,
+      UUID channelId,
+      String status,
+      int attempts,
+      String lastErrorCode,
+      UUID policyId) {}
 
   /**
    * The statistics of one rule over a range.
@@ -161,11 +191,15 @@ public class AlertQueryRepository {
             "SELECT e.id, e.ts, e.rule_id, r.name, e.app_id, a.name, e.env, e.target_kind,"
                 + " e.target_id, e.target_name, e.from_state, e.to_state, e.severity, e.value,"
                 + " e.threshold, e.duration_s, e.acked_by, u.username, e.ack_note, e.reason,"
-                + " r.spec->>'metric'"
+                + " r.spec->>'metric', e.inhibited_by, src.rule_id, src.name"
                 + " FROM argos.alert_events e"
                 + " JOIN argos.alert_rules r ON r.id = e.rule_id"
                 + " LEFT JOIN argos.apps a ON a.id = e.app_id"
                 + " LEFT JOIN argos.users u ON u.id = e.acked_by"
+                + " LEFT JOIN LATERAL (SELECT s.rule_id, sr.name FROM argos.alert_events s"
+                + " JOIN argos.alert_rules sr ON sr.id = s.rule_id"
+                + " WHERE e.inhibited_by IS NOT NULL AND s.id = e.inhibited_by LIMIT 1) src"
+                + " ON TRUE"
                 + " WHERE e.ts >= ? AND e.ts < ?");
     List<Object> args = new ArrayList<>();
     args.add(Timestamp.from(f.from()));
@@ -173,6 +207,13 @@ public class AlertQueryRepository {
     if (f.appId() != null) {
       sql.append(" AND e.app_id = ?");
       args.add(f.appId());
+    }
+    if (f.onlyApps() != null) {
+      if (f.onlyApps().isEmpty()) {
+        return List.of();
+      }
+      sql.append(" AND e.app_id = ANY (CAST(? AS integer[]))");
+      args.add(intArray(f.onlyApps()));
     }
     if (f.env() != null) {
       sql.append(" AND e.env = ?");
@@ -213,7 +254,7 @@ public class AlertQueryRepository {
       return out;
     }
     jdbc.query(
-        "SELECT alert_event_id, channel_id, status, attempt, error"
+        "SELECT alert_event_id, channel_id, status, attempt, error, policy_id"
             + " FROM argos.notification_deliveries"
             + " WHERE alert_event_id = ANY(CAST(? AS uuid[]))"
             + " ORDER BY alert_event_id, sent_at, id",
@@ -224,7 +265,8 @@ public class AlertQueryRepository {
                   rs.getObject(2, UUID.class),
                   rs.getString(3),
                   rs.getInt(4),
-                  rs.getString(5));
+                  rs.getString(5),
+                  rs.getObject(6, UUID.class));
           out.computeIfAbsent(d.eventId(), k -> new ArrayList<>()).add(d);
         },
         (Object) eventIds.stream().map(UUID::toString).toArray(String[]::new));
@@ -239,6 +281,18 @@ public class AlertQueryRepository {
    * @param appId the application, or null for every rule
    */
   public List<RuleStatsRow> stats(Instant from, Instant to, Integer appId) {
+    return stats(from, to, appId, null);
+  }
+
+  /**
+   * As {@link #stats(Instant, Instant, Integer)}, over the events of {@code onlyApps} only
+   * (ADR-0010 C-276; null: every event, empty: none).
+   */
+  public List<RuleStatsRow> stats(
+      Instant from, Instant to, Integer appId, Collection<Integer> onlyApps) {
+    if (onlyApps != null && onlyApps.isEmpty()) {
+      return List.of();
+    }
     StringBuilder sql =
         new StringBuilder(
             "WITH e AS (SELECT rule_id, to_state, ts, duration_s,"
@@ -255,6 +309,10 @@ public class AlertQueryRepository {
     if (appId != null) {
       sql.append(" AND app_id = ?");
       args.add(appId);
+    }
+    if (onlyApps != null) {
+      sql.append(" AND app_id = ANY (CAST(? AS integer[]))");
+      args.add(intArray(onlyApps));
     }
     sql.append(
         ") SELECT e.rule_id, r.name, sum(e.firing) AS firings,"
@@ -325,6 +383,21 @@ public class AlertQueryRepository {
         rs.getString(18),
         rs.getString(19),
         rs.getString(20),
-        rs.getString(21));
+        rs.getString(21),
+        rs.getObject(22, UUID.class),
+        rs.getObject(23, UUID.class),
+        rs.getString(24));
+  }
+
+  /** A PostgreSQL array literal of ids ({@code {1,2,3}}), cast in the statement. */
+  private static String intArray(Collection<Integer> ids) {
+    StringBuilder out = new StringBuilder("{");
+    for (Integer id : ids) {
+      if (out.length() > 1) {
+        out.append(',');
+      }
+      out.append(id.intValue());
+    }
+    return out.append('}').toString();
   }
 }

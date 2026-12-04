@@ -157,6 +157,7 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/alerts/rules': { scope: 'once' },
   '/alerts/rules/new': { scope: 'once' },
   '/alerts/rules/:ruleId': { scope: 'once' },
+  '/alerts/routing': { scope: 'once' },
   '/alerts/channels': { scope: 'once' },
   '/admin/apps': { scope: 'once' },
   '/admin/pending': { scope: 'once' },
@@ -194,6 +195,10 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // Transaction explorer (C-265) and period comparison (C-266) show collected names per app.
   '/apps/:appId/explore': { scope: 'per-app' },
   '/apps/:appId/compare': { scope: 'per-app' },
+  // Reports (C-275): the list and its schedules tab, and a report of the first swept application
+  // (its application, service, SQL, error and host names are collected strings).
+  '/reports': { scope: 'once', tabs: ['reports', 'schedules'] },
+  '/reports/:reportId': { scope: 'once' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -225,6 +230,8 @@ export interface RouteParams {
   readonly ruleId: string;
   /** A user-defined dashboard whose title, description and note carry a payload (C-266). */
   readonly dashboardId: string;
+  /** A report of the application made for the sweep (C-275). */
+  readonly reportId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -246,6 +253,7 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     traceId: p.traceId,
     ruleId: p.ruleId,
     dashboardId: p.dashboardId,
+    reportId: p.reportId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

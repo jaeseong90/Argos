@@ -2,6 +2,7 @@
 package io.argos.server.realtime;
 
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.web.security.RateLimitBucket;
 import io.argos.server.web.security.RateLimiter;
 import io.micrometer.core.instrument.Counter;
@@ -16,9 +17,11 @@ import org.springframework.stereotype.Component;
  * topics (12 §3.7 {@code SubscriptionManager.authorize()}): {@code subscribe} is checked in the
  * order rate limit, topic ({@code topic_unknown}), parameters ({@code invalid_params}), role
  * ({@code forbidden}), the 20 subscriptions of a connection ({@code limit_exceeded}, the connection
- * stays), the application ({@code invalid_params}); then {@code ack} (with {@code since}) is queued
- * before the bus can push anything. A {@code subscribe} with the id of a live subscription replaces
- * it. {@code unsubscribe} of an unknown id is ignored; {@code ping} is answered {@code pong}.
+ * stays), the application ({@code invalid_params}; an application out of the session's application
+ * scope answers exactly as an unknown one, ADR-0010 C-276); then {@code ack} (with {@code since})
+ * is queued before the bus can push anything. A {@code subscribe} with the id of a live
+ * subscription replaces it. {@code unsubscribe} of an unknown id is ignored; {@code ping} is
+ * answered {@code pong}.
  */
 @Component
 public class SubscriptionManager implements WsConnection.FrameHandler {
@@ -42,7 +45,8 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
 
   /**
    * Whether a role may subscribe to a topic: every role from {@code VIEWER} up for the data topics,
-   * {@code ADMIN} for {@code admin} (14 §5.3). Application permissions (1.x) belong here.
+   * {@code ADMIN} for {@code admin} (14 §5.3). The application scope is checked per application
+   * ({@link #visibleApp}).
    */
   public static boolean authorize(Role role, Topic topic) {
     return role.includes(topic == Topic.ADMIN ? Role.ADMIN : Role.VIEWER);
@@ -92,6 +96,10 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
           "At most " + WsConnection.MAX_SUBSCRIPTIONS + " subscriptions per connection");
       return;
     }
+    if (!visibleApp(connection.visible(), request)) {
+      error(connection, id, ServerFrames.INVALID_PARAMS, unknownApp());
+      return;
+    }
     try {
       bus.validate(request);
     } catch (InvalidTopicParams e) {
@@ -101,12 +109,12 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
     connection.sendControl(ServerFrames.ack(id, topic.get(), clock.instant()));
     RealtimeBus.BusSubscription handle;
     try {
-      handle = bus.subscribe(id, request, connection.outbox());
+      handle = bus.subscribe(id, request, connection.outbox(), connection::visible);
     } catch (InvalidTopicParams e) {
       error(connection, id, ServerFrames.INVALID_PARAMS, e.getMessage());
       return;
     }
-    connection.put(new WsConnection.Subscription(id, topic.get(), handle));
+    connection.put(new WsConnection.Subscription(id, topic.get(), handle, request.appId()));
   }
 
   /**
@@ -119,6 +127,39 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
     for (WsConnection.Subscription s : connection.subscriptions()) {
       if (!authorize(role, s.topic()) && connection.remove(s.id())) {
         error(connection, s.id(), ServerFrames.FORBIDDEN, "The role does not allow this topic");
+      }
+    }
+  }
+
+  /** The refusal of an application that is unknown or out of the session's scope (one answer). */
+  private static String unknownApp() {
+    return new InvalidTopicParams("app", "unknown").getMessage();
+  }
+
+  /**
+   * Whether the application of a request is in the session's scope: the application topics and an
+   * {@code alert} subscription for one application (ADR-0010 C-276); {@code overview} and an {@code
+   * alert} subscription without one are filtered per push instead.
+   */
+  static boolean visibleApp(VisibleApps visible, TopicRequest request) {
+    int app = request.appId();
+    if (app > 0) {
+      return visible.contains(app);
+    }
+    return true;
+  }
+
+  /**
+   * The session's visible applications changed without a revocation (an application left or joined
+   * a granted group, ADR-0010 C-276): the subscriptions of an application no longer visible get
+   * {@code error invalid_params} and end; {@code overview} and {@code alert} filter from the next
+   * push on.
+   */
+  void visibilityChanged(WsConnection connection, VisibleApps visible) {
+    connection.visible(visible);
+    for (WsConnection.Subscription s : connection.subscriptions()) {
+      if (s.appId() > 0 && !visible.contains(s.appId()) && connection.remove(s.id())) {
+        error(connection, s.id(), ServerFrames.INVALID_PARAMS, unknownApp());
       }
     }
   }

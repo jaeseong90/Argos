@@ -3,12 +3,13 @@
 // Auth store and permission keys (docs/15 §11, docs/14 §7.1 role matrix): the store keeps who is
 // logged in and nothing else (SEC-40), useCan mirrors the role matrix, pii.view needs the grant
 // and the administrator role.
-// Requirements (test/README.md §5): { type: 'req', description: 'SEC-40' }, { type: 'req', description: 'SEC-49' }
+// The application scope (ADR-0010 C-276): `listed` users do not see the screens of global objects.
+// Requirements (test/README.md §5): { type: 'req', description: 'SEC-40' }, { type: 'req', description: 'SEC-49' }, { type: 'req', description: 'SEC-50' }
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { highestRole, roleAtLeast, useAuthStore } from './authStore';
-import { can, useCan, type Permission } from './permissions';
+import { ALL_APPS, highestRole, roleAtLeast, useAuthStore } from './authStore';
+import { can, seesAllApps, useCan, type Permission } from './permissions';
 
 const SESSION = {
   user: { id: 'u-1', username: 'alice' },
@@ -24,6 +25,7 @@ beforeEach(() => {
     user: null,
     role: null,
     permissions: [],
+    appAccess: ALL_APPS,
     sessionExpiresAt: null,
     mustChangePassword: false,
   });
@@ -43,7 +45,15 @@ describe('T-SEC-40 auth store (docs/15 §11)', () => {
       .map(([key]) => key)
       .sort();
     expect(dataKeys).toEqual(
-      ['mustChangePassword', 'permissions', 'role', 'sessionExpiresAt', 'status', 'user'].sort(),
+      [
+        'appAccess',
+        'mustChangePassword',
+        'permissions',
+        'role',
+        'sessionExpiresAt',
+        'status',
+        'user',
+      ].sort(),
     );
     expect(JSON.stringify(state)).not.toMatch(/token|argos_at|argos_rt/i);
   });
@@ -119,6 +129,55 @@ describe('T-SEC-49 useCan (docs/14 §7.1)', () => {
     expect(result.current).toBe(true);
     act(() => {
       useAuthStore.getState().setAnonymous();
+    });
+    expect(result.current).toBe(false);
+  });
+});
+
+describe('T-UI-085 application scope (ADR-0010 C-276)', () => {
+  const LISTED = { scope: 'listed', apps: [3], groups: ['payments'] };
+
+  it('T-UI-085 keeps the scope of /auth/me; a missing or unknown one is all', () => {
+    useAuthStore.getState().setSession({ ...SESSION, app_access: LISTED });
+    expect(useAuthStore.getState().appAccess).toEqual({
+      scope: 'listed',
+      apps: [3],
+      groups: ['payments'],
+    });
+    useAuthStore.getState().setSession(SESSION);
+    expect(useAuthStore.getState().appAccess).toEqual(ALL_APPS);
+    useAuthStore.getState().setSession({ ...SESSION, app_access: { scope: 'other' } });
+    expect(useAuthStore.getState().appAccess).toEqual(ALL_APPS);
+    useAuthStore.getState().setSession({ ...SESSION, app_access: LISTED });
+    useAuthStore.getState().expire();
+    expect(useAuthStore.getState().appAccess).toEqual(ALL_APPS);
+  });
+
+  it('T-UI-085 routing, all-application reports and server rules need the all scope', () => {
+    const listed = { scope: 'listed' as const, apps: [3], groups: [] };
+    for (const key of ['alerts.routing.view', 'reports.all-apps'] as const) {
+      expect(can(key, 'viewer', [], ALL_APPS)).toBe(true);
+      expect(can(key, 'viewer', [], listed)).toBe(false);
+      expect(can(key, 'admin', [], ALL_APPS)).toBe(true);
+      expect(can(key, null, [], ALL_APPS)).toBe(false);
+    }
+    expect(can('alerts.rules.server', 'viewer', [], ALL_APPS)).toBe(false);
+    expect(can('alerts.rules.server', 'operator', [], ALL_APPS)).toBe(true);
+    expect(can('alerts.rules.server', 'operator', [], listed)).toBe(false);
+    // Role keys do not depend on the scope.
+    expect(can('alerts.rules.edit', 'operator', [], listed)).toBe(true);
+    expect(seesAllApps(undefined)).toBe(true);
+    expect(seesAllApps(listed)).toBe(false);
+  });
+
+  it('T-UI-085 the hook follows the scope of the logged-in user', () => {
+    const { result } = renderHook(() => useCan('alerts.routing.view'));
+    act(() => {
+      useAuthStore.getState().setSession(SESSION);
+    });
+    expect(result.current).toBe(true);
+    act(() => {
+      useAuthStore.getState().setSession({ ...SESSION, app_access: LISTED });
     });
     expect(result.current).toBe(false);
   });

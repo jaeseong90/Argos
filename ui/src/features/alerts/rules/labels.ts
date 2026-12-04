@@ -93,6 +93,16 @@ export function useRuleLabels() {
           return t('alerts:rules.errors.slot');
         case 'templateForbidden':
           return t('alerts:rules.errors.templateForbidden');
+        case 'labelKey':
+          return t('alerts:rules.errors.labelKey');
+        case 'labelReserved':
+          return t('alerts:rules.errors.labelReserved');
+        case 'labelDuplicate':
+          return t('alerts:rules.errors.labelDuplicate');
+        case 'labelValue':
+          return t('alerts:rules.errors.labelValue');
+        case 'labelsTooMany':
+          return t('alerts:rules.errors.labelsTooMany');
         case 'invalid':
           return t('alerts:rules.errors.invalid');
       }

@@ -42,6 +42,7 @@ public class DictionaryTextSearch {
           + " WHERE d.kind = ANY(?::argos.dict_kind[]) AND d.text ILIKE ? ESCAPE '\\'"
           + " AND (? = 0 OR d.app_id = ?)"
           + " AND (? = '' OR d.app_id IN (SELECT a.id FROM argos.apps a WHERE a.env = ?))"
+          + " AND (? OR d.app_id = ANY (?))"
           + " ORDER BY score DESC, d.app_id, d.hash64 LIMIT ?";
 
   /**
@@ -74,9 +75,26 @@ public class DictionaryTextSearch {
    */
   public List<Hit> search(
       String text, Collection<DictionaryNames.Kind> kinds, int appId, String env, int limit) {
+    return search(text, kinds, appId, env, null, limit);
+  }
+
+  /**
+   * As {@link #search(String, Collection, int, String, int)}, limited to the applications {@code
+   * onlyApps} (ADR-0010 C-276: the visible ones; null: every application, empty: none).
+   */
+  public List<Hit> search(
+      String text,
+      Collection<DictionaryNames.Kind> kinds,
+      int appId,
+      String env,
+      Collection<Integer> onlyApps,
+      int limit) {
     Objects.requireNonNull(text, "text");
     List<Hit> out = new ArrayList<>();
-    if (text.codePointCount(0, text.length()) < MIN_CHARS || kinds.isEmpty() || limit <= 0) {
+    if (text.codePointCount(0, text.length()) < MIN_CHARS
+        || kinds.isEmpty()
+        || limit <= 0
+        || (onlyApps != null && onlyApps.isEmpty())) {
       return out;
     }
     String pattern = "%" + escapeLike(text) + "%";
@@ -94,7 +112,14 @@ public class DictionaryTextSearch {
             ps.setInt(5, appId);
             ps.setString(6, e);
             ps.setString(7, e);
-            ps.setInt(8, limit);
+            ps.setBoolean(8, onlyApps == null);
+            ps.setArray(
+                9,
+                ps.getConnection()
+                    .createArrayOf(
+                        "integer",
+                        onlyApps == null ? new Integer[0] : onlyApps.toArray(Integer[]::new)));
+            ps.setInt(10, limit);
           },
           rs -> {
             out.add(

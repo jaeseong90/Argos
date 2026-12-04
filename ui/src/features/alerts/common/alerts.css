@@ -571,3 +571,12 @@
   min-width: 0;
   margin: 0;
 }
+
+/* Alert history: a notification held by an inhibition rule (ADR-0010 C-274 (3)). */
+.alerts-inhibited {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--sev-warn-text);
+}

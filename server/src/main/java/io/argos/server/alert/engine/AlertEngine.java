@@ -19,6 +19,11 @@ import io.argos.server.alert.metric.MetricValue;
 import io.argos.server.alert.metric.RegistryProvider;
 import io.argos.server.alert.metric.SelfProvider;
 import io.argos.server.alert.metric.WindowProvider;
+import io.argos.server.alert.routing.AlertLabels;
+import io.argos.server.alert.routing.NotificationPolicy;
+import io.argos.server.alert.routing.RoutingConfig;
+import io.argos.server.alert.routing.RoutingConfig.ActiveAlertLabels;
+import io.argos.server.alert.routing.RoutingConfigs;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.rule.RuleDurations;
 import io.argos.server.alert.rule.RuleSpec;
@@ -31,6 +36,7 @@ import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
 import io.argos.server.session.api.InstanceState;
 import io.argos.server.session.api.InstanceStateChange;
+import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository.EventRow;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
@@ -61,6 +67,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -96,6 +103,16 @@ import org.springframework.context.event.EventListener;
  * argos_notification_failures_total} fires on a failing channel ({@link ChannelHealthEvent}) and
  * notifies every other enabled channel (12 §5.5).
  *
+ * <p>Routing and inhibition (ADR-0010 C-274): every notification carries its labels ({@link
+ * AlertLabels}); its channels are the rule's own of its severity plus those of the matched
+ * notification policies, each once, grouped per policy by its {@code group_by}. While an inhibiting
+ * alert is FIRING or ACKED, a target's notifications are held (its transitions and history are
+ * kept, {@code alert_events.inhibited_by} names the source); at the first evaluation after no
+ * source holds it any more a still FIRING target is notified once. A policy's {@code
+ * renotify_interval} replaces the rule's for that policy's channels (evaluated rules only, as the
+ * rule's own renotify). The {@code channel_failure} self alert keeps its delivery to every other
+ * enabled channel and is neither routed nor inhibited.
+ *
  * <p>State lives in memory and is restored from {@code alert_states} at the start. Calls from other
  * threads ({@link #ack}, {@link #reload}, {@link #evaluateNow}) run on the engine thread and wait.
  */
@@ -130,6 +147,7 @@ public final class AlertEngine implements SmartLifecycle {
   private final DictionaryNames names;
   private final AlertSampleIntake intake;
   private final TemplateService templates;
+  private final RoutingRepository routingStore;
   private final List<NotificationSink> sinks;
   private final ObjectProvider<RealtimeBus> bus;
   private final boolean recommended;
@@ -153,6 +171,13 @@ public final class AlertEngine implements SmartLifecycle {
   private final Counter evaluations;
   private final Counter evaluationErrors;
   private final Counter notificationsSubmitted;
+  private final Counter notificationsHeld;
+
+  /** The notification policies and inhibition rules in effect (engine thread). */
+  private RoutingConfig routing = RoutingConfig.EMPTY;
+
+  /** Per unit key: the last renotify per policy with its own renotify interval (C-274 (2)). */
+  private final Map<String, Map<UUID, Long>> policyRenotify = new HashMap<>();
 
   private List<MuteRow> mutes = List.of();
   private volatile List<ActiveAlert> active = List.of();
@@ -170,6 +195,7 @@ public final class AlertEngine implements SmartLifecycle {
    * @param sinks the delivery side: at least one (the notifier); every sink receives every
    *     notification (tests add a recording sink next to it)
    * @param queries the ClickHouse reader for windows longer than the retention, or null
+   * @param routingStore the notification policies and inhibition rules (C-274), or null: none
    */
   public AlertEngine(
       ArgosProperties properties,
@@ -186,7 +212,8 @@ public final class AlertEngine implements SmartLifecycle {
       AlertSampleIntake intake,
       TemplateService templates,
       List<NotificationSink> sinks,
-      ObjectProvider<RealtimeBus> bus) {
+      ObjectProvider<RealtimeBus> bus,
+      RoutingRepository routingStore) {
     if (sinks.isEmpty()) {
       throw new IllegalStateException(
           "No NotificationSink bean: the alert engine needs the notifier to deliver alerts");
@@ -201,6 +228,7 @@ public final class AlertEngine implements SmartLifecycle {
     this.names = names;
     this.intake = intake;
     this.templates = templates;
+    this.routingStore = routingStore;
     this.sinks = List.copyOf(sinks);
     this.bus = bus;
     this.recommended = a.recommendedRules().enabled();
@@ -231,6 +259,10 @@ public final class AlertEngine implements SmartLifecycle {
     this.notificationsSubmitted =
         Counter.builder("argos.alert.notifications.submitted")
             .description("Grouped notifications handed to the delivery side")
+            .register(meters);
+    this.notificationsHeld =
+        Counter.builder("argos.alert.notifications.inhibited")
+            .description("Notifications held by an inhibition rule (ADR-0010 C-274)")
             .register(meters);
     for (Severity sev : Severity.values()) {
       for (AlertState st :
@@ -285,6 +317,7 @@ public final class AlertEngine implements SmartLifecycle {
     } catch (RuntimeException e) {
       LOG.warn("The alert rules could not be loaded; retried every minute: {}", e.toString());
     }
+    loadRouting();
   }
 
   @Override
@@ -370,6 +403,48 @@ public final class AlertEngine implements SmartLifecycle {
           return null;
         });
   }
+
+  /** Reloads the notification policies and inhibition rules after a change (C-274). */
+  public void reloadRouting() {
+    call(
+        () -> {
+          loadRouting();
+          return null;
+        });
+  }
+
+  /**
+   * The inhibition of a hypothetical alert with {@code labels} now (the routing preview, C-274
+   * (4)): the active alert that would hold its notifications, with the inhibition rule, or empty.
+   */
+  public Optional<InhibitionView> inhibitionPreview(Map<String, String> labels) {
+    return call(
+        () ->
+            routing
+                .inhibition(labels, null, activeLabels())
+                .map(
+                    i -> {
+                      LoadedRule lr = rules.get(i.source().ruleId());
+                      return new InhibitionView(
+                          i.source().eventId(),
+                          i.source().ruleId(),
+                          lr == null ? null : lr.spec.name(),
+                          i.rule().id(),
+                          i.rule().name());
+                    }));
+  }
+
+  /**
+   * An inhibiting alert.
+   *
+   * @param eventId the source firing ({@code alert_events.id})
+   * @param ruleId the source alert's rule
+   * @param ruleName its name, or null
+   * @param inhibitionId the inhibition rule
+   * @param inhibitionName its name
+   */
+  public record InhibitionView(
+      UUID eventId, UUID ruleId, String ruleName, UUID inhibitionId, String inhibitionName) {}
 
   /**
    * One full cycle with an evaluation now, on the engine thread (tests; the scheduled cycle
@@ -478,6 +553,7 @@ public final class AlertEngine implements SmartLifecycle {
   }
 
   private void housekeeping(long now) {
+    loadRouting();
     resolveGoneTargets(null, now);
     windows.evict(now);
     counters.evict(now);
@@ -509,6 +585,12 @@ public final class AlertEngine implements SmartLifecycle {
         evaluationErrors.increment();
         logError("An alert rule could not be evaluated", e);
       }
+    }
+    try {
+      releaseHeld(now);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("Held alert notifications could not be released", e);
     }
     refreshActive(now);
   }
@@ -563,6 +645,7 @@ public final class AlertEngine implements SmartLifecycle {
       if (!changes.isEmpty()) {
         apply(lr, s, changes, now);
       }
+      policyRenotifies(lr, s, now);
     }
   }
 
@@ -805,14 +888,251 @@ public final class AlertEngine implements SmartLifecycle {
       s.targetName = targetName(s);
     }
     for (Change c : changes) {
-      persist(lr, s, c, now);
-      if (c.notification() != null) {
-        notifyChange(lr, s, c, now, selfChannel);
+      Hold hold = c.notification() == null || selfChannel != null ? Hold.NONE : hold(lr, s, c);
+      persist(lr, s, c, now, hold.source());
+      if (c.notification() != null && !hold.held()) {
+        notifyChange(
+            lr, s, c, now, selfChannel, null, c.notification() == AlertNotification.Kind.RENOTIFY);
       }
     }
   }
 
+  /**
+   * Whether a change's notification is held (ADR-0010 C-274 (3)), updating the unit's inhibition
+   * state: a new firing starts not notified; a firing, escalation, renotify or NO_DATA notification
+   * is held while an active alert inhibits the unit; a RESOLVED is held when the firing it ends was
+   * never notified, and is otherwise always sent.
+   */
+  private Hold hold(LoadedRule lr, UnitState s, Change c) {
+    if (c.notification() == AlertNotification.Kind.RESOLVED) {
+      policyRenotify.remove(key(s.ruleId, s.unitKey));
+      UUID source = s.inhibitedBy;
+      s.inhibitedBy = null;
+      if (!s.firingNotified) {
+        s.firingNotified = true;
+        notificationsHeld.increment();
+        return new Hold(true, source);
+      }
+      return Hold.NONE;
+    }
+    if (c.notification() == AlertNotification.Kind.FIRING && !c.from().active()) {
+      s.firingNotified = false;
+      s.inhibitedBy = null;
+      policyRenotify.remove(key(s.ruleId, s.unitKey));
+    }
+    Severity sev = c.severity() == null ? Severity.WARN : c.severity();
+    Optional<RoutingConfig.Inhibition> inhibition = inhibition(lr, s, sev);
+    if (inhibition.isPresent()) {
+      s.inhibitedBy = inhibition.get().source().eventId();
+      notificationsHeld.increment();
+      return new Hold(true, s.inhibitedBy);
+    }
+    s.inhibitedBy = null;
+    s.firingNotified = true;
+    return Hold.NONE;
+  }
+
+  /** Whether a notification is held, and by which source firing. */
+  private record Hold(boolean held, UUID source) {
+    static final Hold NONE = new Hold(false, null);
+  }
+
+  /** The inhibition of a unit's notification of {@code severity} now, if any. */
+  private Optional<RoutingConfig.Inhibition> inhibition(
+      LoadedRule lr, UnitState s, Severity severity) {
+    if (routing.inhibitions().isEmpty()) {
+      return Optional.empty();
+    }
+    Map<String, String> labels = labels(lr, s, severity);
+    if (routing.inhibitionsTargeting(labels).isEmpty()) {
+      return Optional.empty();
+    }
+    return routing.inhibition(labels, key(s.ruleId, s.unitKey), activeLabels());
+  }
+
+  /** The labels of every FIRING or ACKED unit (the possible inhibition sources). */
+  private List<ActiveAlertLabels> activeLabels() {
+    List<ActiveAlertLabels> out = new ArrayList<>();
+    for (UnitState u : units.values()) {
+      if (!u.state.active() || u.eventId == null) {
+        continue;
+      }
+      LoadedRule lr = rules.get(u.ruleId);
+      if (lr == null || lr.metric == AlertMetric.ARGOS_NOTIFICATION_FAILURES_TOTAL) {
+        continue;
+      }
+      Severity sev = u.severity == null ? Severity.WARN : u.severity;
+      out.add(
+          new ActiveAlertLabels(key(u.ruleId, u.unitKey), u.eventId, u.ruleId, labels(lr, u, sev)));
+    }
+    return out;
+  }
+
+  /**
+   * Sends the held notification of every unit that is still FIRING and no longer inhibited, once
+   * (C-274 (3): "at the next evaluation"); a unit that is still inhibited keeps waiting (by the
+   * source that holds it now). An ACKED unit stays held (no renotify while acknowledged).
+   */
+  private void releaseHeld(long now) {
+    if (units.isEmpty()) {
+      return;
+    }
+    var local = Instant.ofEpochMilli(now).atZone(zone);
+    for (UnitState s : List.copyOf(units.values())) {
+      if (s.inhibitedBy == null) {
+        continue;
+      }
+      LoadedRule lr = rules.get(s.ruleId);
+      if (!s.state.active()) {
+        s.inhibitedBy = null;
+        continue;
+      }
+      if (lr == null || s.state != AlertState.FIRING) {
+        continue;
+      }
+      if (!Gates.active(lr.spec, local)
+          || Gates.scheduleMuted(lr.spec, local)
+          || Gates.muted(
+              mutes, s.ruleId, s.appId, s.env, s.instanceId(), Instant.ofEpochMilli(now))) {
+        continue;
+      }
+      Severity sev = s.severity == null ? Severity.WARN : s.severity;
+      Optional<RoutingConfig.Inhibition> still = inhibition(lr, s, sev);
+      if (still.isPresent()) {
+        UUID source = still.get().source().eventId();
+        if (!source.equals(s.inhibitedBy)) {
+          s.inhibitedBy = source;
+          saveState(s);
+        }
+        continue;
+      }
+      AlertNotification.Kind kind =
+          s.firingNotified ? AlertNotification.Kind.RENOTIFY : AlertNotification.Kind.FIRING;
+      s.inhibitedBy = null;
+      s.firingNotified = true;
+      s.lastNotifiedMs = now;
+      saveState(s);
+      Change c =
+          new Change(
+              s.state,
+              s.state,
+              sev,
+              kind,
+              false,
+              s.eventId,
+              StateMachine.seconds(now - (s.firingSinceMs >= 0 ? s.firingSinceMs : now)),
+              null);
+      notifyChange(lr, s, c, now, null, null, false);
+    }
+  }
+
+  /**
+   * The renotifies of the policies with their own {@code renotify_interval} (C-274 (2)) for a
+   * FIRING unit that is not held: each such matched policy's channels get a RENOTIFY when its
+   * interval has passed since its last notification ({@code 0s}: never).
+   */
+  private void policyRenotifies(LoadedRule lr, UnitState s, long now) {
+    if (s.state != AlertState.FIRING
+        || s.inhibitedBy != null
+        || s.eventId == null
+        || !routing.hasRenotifyOverride()) {
+      return;
+    }
+    Severity sev = s.severity == null ? Severity.WARN : s.severity;
+    Map<String, String> labels = labels(lr, s, sev);
+    RoutingConfig.Route route = routing.route(labels, ruleChannels(lr, sev));
+    Map<UUID, Long> last = null;
+    for (NotificationPolicy p : route.matched()) {
+      Duration interval = p.renotifyInterval();
+      if (interval == null
+          || interval.isZero()
+          || route.targets().stream().noneMatch(t -> p.id().equals(t.policyId()))) {
+        continue;
+      }
+      if (last == null) {
+        last = policyRenotify.computeIfAbsent(key(s.ruleId, s.unitKey), k -> new HashMap<>());
+      }
+      Long sent = last.get(p.id());
+      if (sent == null) {
+        last.put(p.id(), s.lastNotifiedMs >= 0 ? s.lastNotifiedMs : now);
+        continue;
+      }
+      if (now - sent < interval.toMillis()) {
+        continue;
+      }
+      if (inhibition(lr, s, sev).isPresent()) {
+        return;
+      }
+      last.put(p.id(), now);
+      Change c =
+          new Change(
+              s.state,
+              s.state,
+              sev,
+              AlertNotification.Kind.RENOTIFY,
+              false,
+              s.eventId,
+              StateMachine.seconds(now - (s.firingSinceMs >= 0 ? s.firingSinceMs : now)),
+              null);
+      notifyChange(lr, s, c, now, null, p.id(), true);
+    }
+  }
+
+  private void saveState(UnitState s) {
+    try {
+      stateStore.upsert(row(s));
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("An alert state could not be stored", e);
+    }
+  }
+
+  private static List<UUID> ruleChannels(LoadedRule lr, Severity sev) {
+    return sev == Severity.CRITICAL ? lr.spec.channels().critical() : lr.spec.channels().warn();
+  }
+
+  /**
+   * The labels of a unit's notification (C-274 (1)): app, env, app_group, severity, rule, metric,
+   * target_type and, for its unit type, instance, service or host (the stored target name), then
+   * the rule's own labels.
+   */
+  private Map<String, String> labels(LoadedRule lr, UnitState s, Severity severity) {
+    Map<String, String> b = new HashMap<>();
+    AppInfo app = s.appId == null ? null : app(s.appId);
+    if (app != null) {
+      b.put("app", app.name());
+      b.put("app_group", app.appGroup());
+    }
+    b.put("env", s.env);
+    b.put("severity", severity.wire());
+    b.put("rule", lr.spec.name());
+    b.put("metric", lr.metric.wire());
+    b.put("target_type", s.targetType.wire());
+    switch (s.targetType) {
+      case INSTANCE -> b.put("instance", s.targetName);
+      case SERVICE -> b.put("service", s.targetName);
+      case EXT_HOST -> b.put("host", s.targetName);
+      default -> {}
+    }
+    return AlertLabels.of(b, lr.spec.labels());
+  }
+
+  private void loadRouting() {
+    if (routingStore == null) {
+      return;
+    }
+    try {
+      routing = RoutingConfigs.load(routingStore);
+    } catch (RuntimeException e) {
+      logError("The notification policies could not be loaded (the last ones stay)", e);
+    }
+  }
+
   private void persist(LoadedRule lr, UnitState s, Change c, long now) {
+    persist(lr, s, c, now, null);
+  }
+
+  private void persist(LoadedRule lr, UnitState s, Change c, long now, UUID inhibitedBy) {
     try {
       if (c.persist()) {
         eventStore.insert(
@@ -833,7 +1153,8 @@ public final class AlertEngine implements SmartLifecycle {
                 c.to() == AlertState.ACKED ? s.ackedBy : null,
                 c.to() == AlertState.ACKED ? s.ackNote : null,
                 Instant.ofEpochMilli(now),
-                c.reason() == null ? null : c.reason().wire()));
+                c.reason() == null ? null : c.reason().wire(),
+                inhibitedBy));
       }
       stateStore.upsert(row(s));
     } catch (RuntimeException e) {
@@ -845,14 +1166,38 @@ public final class AlertEngine implements SmartLifecycle {
     }
   }
 
-  private void notifyChange(LoadedRule lr, UnitState s, Change c, long now, UUID selfChannel) {
+  /**
+   * Hands one notification to the grouper and the delivery side.
+   *
+   * @param onlyPolicy null: every channel of the routing; else the channels of this policy only
+   *     (its own renotify)
+   * @param renotify a renotify of the rule's interval: the channels of policies with their own
+   *     renotify interval skip it
+   */
+  private void notifyChange(
+      LoadedRule lr,
+      UnitState s,
+      Change c,
+      long now,
+      UUID selfChannel,
+      UUID onlyPolicy,
+      boolean renotify) {
     Severity sev = c.severity() == null ? Severity.WARN : c.severity();
     UUID eventId = c.eventId() != null ? c.eventId() : s.eventId;
     Map<String, String> vars = variables(lr, s, c, now, sev);
-    String message = TemplateRenderer.render(lr.spec.messageTemplate(), vars);
+    Map<String, String> labels = labels(lr, s, sev);
+    String message =
+        TemplateRenderer.render(lr.spec.messageTemplate(), TemplateRenderer.values(vars, labels));
     Item item =
         new Item(
-            eventId, s.ruleId, c.notification(), sev, Instant.ofEpochMilli(now), vars, message);
+            eventId,
+            s.ruleId,
+            c.notification(),
+            sev,
+            Instant.ofEpochMilli(now),
+            vars,
+            message,
+            labels);
     AppInfo app = s.appId == null ? null : app(s.appId);
     Group group = new Group(s.appId, app == null ? null : app.name(), s.env, sev);
     if (selfChannel != null) {
@@ -868,11 +1213,50 @@ public final class AlertEngine implements SmartLifecycle {
               List.of(eventId)));
       return;
     }
-    List<UUID> channels =
-        sev == Severity.CRITICAL ? lr.spec.channels().critical() : lr.spec.channels().warn();
-    AlertNotification n = grouper.offer(group, item, channels, now);
-    if (n != null) {
-      submit(n);
+    RoutingConfig.Route route = routing.route(labels, ruleChannels(lr, sev));
+    List<UUID> direct = new ArrayList<>();
+    Map<UUID, List<UUID>> byPolicy = new LinkedHashMap<>();
+    for (RoutingConfig.Target t : route.targets()) {
+      if (onlyPolicy != null) {
+        if (onlyPolicy.equals(t.policyId())) {
+          byPolicy.computeIfAbsent(t.policyId(), k -> new ArrayList<>()).add(t.channelId());
+        }
+        continue;
+      }
+      if (t.policyId() == null) {
+        direct.add(t.channelId());
+        continue;
+      }
+      NotificationPolicy p = route.policy(t.policyId()).orElseThrow();
+      if (renotify && p.renotifyInterval() != null) {
+        continue;
+      }
+      byPolicy.computeIfAbsent(p.id(), k -> new ArrayList<>()).add(t.channelId());
+    }
+    if (onlyPolicy == null) {
+      // The rule's own group is offered even without channels, as before C-274 (it keeps the
+      // group window of the application).
+      AlertNotification n = grouper.offer(group, item, direct, now);
+      if (n != null) {
+        submit(n);
+      }
+    }
+    String unit = key(s.ruleId, s.unitKey);
+    for (Map.Entry<UUID, List<UUID>> e : byPolicy.entrySet()) {
+      NotificationPolicy p = route.policy(e.getKey()).orElseThrow();
+      if (p.renotifyInterval() != null) {
+        policyRenotify.computeIfAbsent(unit, k -> new HashMap<>()).put(p.id(), now);
+      }
+      AlertNotification n =
+          grouper.offer(
+              Grouper.GroupKey.policy(p.id(), p.effectiveGroupBy(), labels),
+              group,
+              item,
+              e.getValue(),
+              now);
+      if (n != null) {
+        submit(n);
+      }
     }
   }
 
@@ -1130,6 +1514,8 @@ public final class AlertEngine implements SmartLifecycle {
       s.ackedBy = row.ackedBy();
       s.ackedAtMs = ms(row.ackedAt());
       s.ackNote = row.ackNote();
+      s.inhibitedBy = s.state.active() ? row.inhibitedBy() : null;
+      s.firingNotified = !s.state.active() || row.firingNotified();
       units.put(key(row.ruleId(), row.unitKey()), s);
     }
     refreshActive(clock.millis());
@@ -1200,7 +1586,9 @@ public final class AlertEngine implements SmartLifecycle {
         s.threshold,
         s.ackedBy,
         instant(s.ackedAtMs),
-        s.ackNote == null ? null : clip(s.ackNote, AlertEventRepository.MAX_NOTE_CHARS));
+        s.ackNote == null ? null : clip(s.ackNote, AlertEventRepository.MAX_NOTE_CHARS),
+        s.inhibitedBy,
+        s.firingNotified);
   }
 
   private static String clip(String s, int max) {

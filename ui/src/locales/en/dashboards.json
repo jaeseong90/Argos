@@ -312,6 +312,10 @@
       "countWarn_other": "{{count, number}} warnings",
       "countAcked_one": "{{count, number}} acknowledged",
       "countAcked_other": "{{count, number}} acknowledged"
+    },
+    "noAccess": {
+      "title": "No access",
+      "description": "This widget shows an application you may not see."
     }
   },
   "picker": {

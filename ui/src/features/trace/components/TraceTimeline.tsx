@@ -44,7 +44,7 @@ import {
   type TxRow,
 } from '../model/traceTree';
 
-import { MissingLabel } from './labels';
+import { MissingLabel, RestrictedAppLabel } from './labels';
 import { TraceNodePanel } from './TraceNodePanel';
 import { TraceRowTooltip } from './TraceRowTooltip';
 
@@ -234,24 +234,31 @@ function TxCells({
               testId="trace-node-critical"
             />
           ) : null}
-          <a
-            className="trace-node__app"
-            href={safeHref(dashboard)}
-            tabIndex={-1}
-            onClick={inRowLink(dashboard, onNavigate)}
-            data-testid="trace-node-app"
-          >
-            <SafeText value={node.app} />
-          </a>
-          <span className="trace-node__env trace-env">
-            <SafeText value={node.env} data-testid="trace-node-env" />
-          </span>
-          <span className="trace-sep" aria-hidden="true" />
-          <SafeText
-            value={node.service}
-            className="trace-node__service"
-            data-testid="trace-node-service"
-          />
+          {node.restricted ? (
+            // An application the user may not see (ADR-0010 C-276): timing only, no links.
+            <RestrictedAppLabel />
+          ) : (
+            <>
+              <a
+                className="trace-node__app"
+                href={safeHref(dashboard)}
+                tabIndex={-1}
+                onClick={inRowLink(dashboard, onNavigate)}
+                data-testid="trace-node-app"
+              >
+                <SafeText value={node.app} />
+              </a>
+              <span className="trace-node__env trace-env">
+                <SafeText value={node.env} data-testid="trace-node-env" />
+              </span>
+              <span className="trace-sep" aria-hidden="true" />
+              <SafeText
+                value={node.service}
+                className="trace-node__service"
+                data-testid="trace-node-service"
+              />
+            </>
+          )}
           {item.profileState === 'sampled_out' || item.profileState === 'lost' ? (
             <span
               className="trace-badge trace-badge--muted"
@@ -361,7 +368,11 @@ function CallCells({
           data-critical={row.critical ? 'true' : 'false'}
         >
           <span className="trace-node__label">{t('trace:row.call')}</span>
-          <SafeText value={item.node.app} className="trace-node__service" />
+          {item.node.restricted ? (
+            <RestrictedAppLabel />
+          ) : (
+            <SafeText value={item.node.app} className="trace-node__service" />
+          )}
           {gap.clockOffset ? (
             <span className="trace-badge trace-badge--warn" data-testid="trace-call-clock-offset">
               <RowIcon name="notice-warn" className="trace-icon--inline" />
@@ -544,10 +555,15 @@ function MissingCells({
 export function rowTarget(row: TraceRow, links: TraceLinks): string | null {
   switch (row.kind) {
     case 'tx':
-      return links.detail(row.item.node.app_id, row.item.node.tx_id, row.item.node.ts);
+      // A restricted transaction has no detail the user may open (ADR-0010 C-276).
+      return row.item.node.restricted
+        ? null
+        : links.detail(row.item.node.app_id, row.item.node.tx_id, row.item.node.ts);
     case 'call': {
       const caller = row.item.caller;
-      return caller === null ? null : links.detail(caller.app_id, caller.tx_id, caller.ts, 'ext');
+      return caller === null || caller.restricted
+        ? null
+        : links.detail(caller.app_id, caller.tx_id, caller.ts, 'ext');
     }
     case 'external': {
       const caller = row.item.caller;

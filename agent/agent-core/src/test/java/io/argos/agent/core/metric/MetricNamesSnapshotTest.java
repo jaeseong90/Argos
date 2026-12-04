@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.MetricKind;
+import io.argos.proto.v1.MetricSample;
 import io.argos.proto.v1.MetricSeries;
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -174,6 +175,91 @@ class MetricNamesSnapshotTest {
       }
       assertThat(base.length()).isLessThan(MetricRegistry.MAX_NAME_BYTES);
     }
+  }
+
+  /**
+   * The baseline counters (ADR-0010 C-277 (2)): counters that count from before the JVM (host boot,
+   * a network interface, a cgroup), whose first sample has delta 0. Every other counter is a JVM or
+   * agent counter (first delta = value).
+   */
+  static final Set<String> BASELINE_COUNTERS =
+      new TreeSet<String>(
+          Arrays.asList(
+              "container_cpu_throttled_seconds_total",
+              "system_network_receive_bytes_total",
+              "system_network_transmit_bytes_total"));
+
+  /** The counter names listed under "Baseline counters" in the MetricRegistry class comment. */
+  static Set<String> documentedBaselineCounters(Path source) throws Exception {
+    String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+    int start = text.indexOf("Baseline counters of the agent");
+    assertThat(start).as("the baseline counter list in the MetricRegistry comment").isPositive();
+    int end = text.indexOf("</ul>", start);
+    assertThat(end).isGreaterThan(start);
+    Set<String> out = new TreeSet<String>();
+    Matcher m = Pattern.compile("\\{@code ([a-z_]+_total)\\}").matcher(text);
+    m.region(start, end);
+    while (m.find()) {
+      out.add(m.group(1));
+    }
+    return out;
+  }
+
+  @Test
+  @DisplayName(
+      "C-277 (2) counter categories: the counters the full scenario registers as baseline (first"
+          + " delta 0) are exactly the list of the MetricRegistry comment and of this test; every"
+          + " other emitted counter keeps first delta = value")
+  void baselineCounterCategories() throws Exception {
+    Path source =
+        findUp("agent/agent-core/src/main/java/io/argos/agent/core/metric/MetricRegistry.java");
+    Assumptions.assumeTrue(source != null, "agent sources not found from the working directory");
+    assertThat(documentedBaselineCounters(source))
+        .as("the MetricRegistry comment lists the baseline counters of this test")
+        .isEqualTo(BASELINE_COUNTERS);
+
+    Set<String> baseline = new TreeSet<String>();
+    Set<String> process = new TreeSet<String>();
+    try (CollectorScenario scenario = new CollectorScenario()) {
+      MetricBatch batch = scenario.collector.collect(5_000L, 1_000_000_000L);
+      Map<String, MetricSample> samples = CgroupReaderTest.byName(batch);
+      for (MetricSeries s : batch.getSeriesList()) {
+        if (s.getKind() != MetricKind.COUNTER) {
+          continue;
+        }
+        String name = s.getName();
+        int brace = name.indexOf('{');
+        String base = brace < 0 ? name : name.substring(0, brace);
+        MetricSample sample = samples.get(name);
+        if (scenario.collector.registry().isBaseline(name)) {
+          baseline.add(base);
+          assertThat(sample.getDelta()).as("%s: first delta of a baseline counter", name).isZero();
+        } else {
+          process.add(base);
+          assertThat(sample.getDelta())
+              .as("%s: first delta of a JVM or agent counter", name)
+              .isEqualTo(sample.getValue());
+        }
+      }
+    }
+    assertThat(baseline)
+        .as("a counter changed category: update BASELINE_COUNTERS and the MetricRegistry comment")
+        .isEqualTo(BASELINE_COUNTERS);
+    assertThat(process).as("a family is one category").doesNotContainAnyElementsOf(baseline);
+    assertThat(process)
+        .contains(
+            "jvm_gc_collection_count_total",
+            "jvm_classes_unloaded_total",
+            "jdbc_pool_wait_count_total",
+            "argos_agent_cpu_seconds_total",
+            MetricRegistry.SERIES_DROPPED);
+    Set<String> snapshotCounters = new TreeSet<String>();
+    for (String line : snapshot()) {
+      if (line.startsWith("counter ")) {
+        snapshotCounters.add(line.substring(8, line.indexOf('{')));
+      }
+    }
+    assertThat(snapshotCounters).containsAll(BASELINE_COUNTERS);
   }
 
   @Test

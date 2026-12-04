@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Message template rules of the rule editor (docs/16 §6.11, SEC-39, 12 §5.5, ADR-0010 C-226 (6)):
-// `{{variable}}` placeholders where the variable is one of the allowed names; any other reference
-// (an unknown name, a filter, a dotted path, an expression) is forbidden. The same rule as the
+// `{{variable}}` placeholders where the variable is one of the allowed names or `labels.<key>` (a
+// label of the alert, ADR-0010 C-274 (5)); any other reference (an unknown name, a filter, another
+// dotted path, an expression) is forbidden. The same rule as the
 // server's TemplateRenderer, so the editor shows the error while typing and the server's 422
 // template_variable_forbidden maps to the same text.
 
@@ -30,15 +31,18 @@ export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number];
 export const TEMPLATE_MAX_CHARS = 2048;
 
 const REFERENCE = /\{\{([^{}]*)\}\}/g;
-const NAME = /^\s*([a-z_]+)\s*$/;
+const NAME = /^\s*([a-z_]+(?:\.[a-z0-9_]+)?)\s*$/;
+
+/** A label reference: `labels.` and a label key (server TemplateRenderer.LABEL). */
+const LABEL_REFERENCE = /^labels\.[a-z_][a-z0-9_]{0,31}$/;
 
 function variableOf(inner: string): string | null {
   const match = NAME.exec(inner);
   return match === null ? null : (match[1] ?? null);
 }
 
-function isAllowed(name: string): name is TemplateVariable {
-  return (TEMPLATE_VARIABLES as readonly string[]).includes(name);
+function isAllowed(name: string): boolean {
+  return (TEMPLATE_VARIABLES as readonly string[]).includes(name) || LABEL_REFERENCE.test(name);
 }
 
 /** The references of a template that are not allowed variables (`{{…}}` text), in order. */

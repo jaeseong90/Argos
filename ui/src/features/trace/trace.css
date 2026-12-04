@@ -675,3 +675,9 @@
 .trace-flow__errors {
   color: var(--color-error-text);
 }
+
+/* A transaction of an application the user may not see (ADR-0010 C-276): a label, no name. */
+.trace-restricted {
+  color: var(--color-text-muted);
+  font-style: italic;
+}

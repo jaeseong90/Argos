@@ -32,7 +32,7 @@
     "startedAt": "기동 시각",
     "uptime": "가동 시간",
     "restarts": "기간 내 재기동",
-    "restartsHint": "선택한 기간에 시작된 에이전트 세션(start 이벤트) 수입니다.",
+    "restartsHint": "선택한 기간에 새로 시작된 에이전트 프로세스(start 이벤트) 수입니다. 인스턴스의 첫 기동은 재기동으로 세지 않습니다.",
     "atLeast_other": "{{count, number}} 이상",
     "clockSkewWarn": "1초 이상 차이: 이 인스턴스의 시각이 어긋날 수 있습니다",
     "drops": "$t(common:term.drop) (24시간)",
@@ -72,7 +72,8 @@
     "classes": "클래스",
     "cpu": "CPU",
     "fd": "파일 디스크립터",
-    "tomcat": "Tomcat",
+    "tomcatThreads": "Tomcat 스레드",
+    "tomcatConnections": "Tomcat 연결",
     "jdbcPools": "커넥션 풀",
     "systemMemory": "시스템 메모리",
     "disk": "디스크",
@@ -84,6 +85,12 @@
     "morePools_other": "사용량이 큰 풀 {{shown}}개만 그립니다. 나머지 {{count}}개는 차트에 없습니다.",
     "companionMax": "점선: 최대값",
     "companionTotal": "점선: 전체 용량",
+    "limit": {
+      "max": "최대",
+      "limit": "한도",
+      "total": "전체",
+      "size": "풀 크기"
+    },
     "unreported": "이 인스턴스가 보고하지 않는 항목:"
   },
   "series": {

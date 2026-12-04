@@ -210,7 +210,7 @@ public class Notifier implements NotificationSink {
         }
         List<UUID> rows;
         try {
-          rows = deliveries.insertPending(n.eventIds(), channelId, now);
+          rows = deliveries.insertPending(n.eventIds(), channelId, n.policyId(), now);
         } catch (RuntimeException e) {
           pending.decrementAndGet();
           LOG.warn(

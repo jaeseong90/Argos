@@ -81,10 +81,10 @@ class SystemLogsIT {
   void createdLogTablesHaveTtl() throws InterruptedException {
     ArgosClickHouse server = Fixture.server();
     // query_log needs a query; metric_log and asynchronous_metric_log fill on their own. The first
-    // flush creates the tables (flush interval 7 to 7.5 s).
+    // flush creates the tables: 7.5 s for query_log, 60 s for the diagnostic logs (C-278).
     Fixture.reader().execute("SELECT 1");
     List<String> tables = List.of();
-    Instant deadline = Instant.now().plus(Duration.ofSeconds(60));
+    Instant deadline = Instant.now().plus(Duration.ofSeconds(150));
     while (Instant.now().isBefore(deadline)) {
       tables = logTables(server);
       if (tables.containsAll(List.of("query_log", "metric_log", "asynchronous_metric_log"))) {

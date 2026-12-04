@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.storage.postgres.auth;
 
+import io.argos.server.auth.AppAccess;
 import io.argos.server.auth.Role;
 import io.argos.server.auth.Sensitive;
 import java.time.Instant;
@@ -25,6 +26,8 @@ import java.util.UUID;
  * @param kioskAllowed whether long kiosk sessions may be issued (16 §7.5)
  * @param kioskCidrs the address ranges kiosk sessions may come from ({@code network/prefix})
  * @param grants granted permissions ({@code user_permissions}), whatever the role
+ * @param appAccess the application scope ({@code users.app_scope}, {@code user_app_grants};
+ *     ADR-0010 C-276)
  * @param createdAt creation time
  * @param updatedAt last change
  */
@@ -41,6 +44,7 @@ public record UserRecord(
     boolean kioskAllowed,
     List<String> kioskCidrs,
     Set<String> grants,
+    AppAccess appAccess,
     Instant createdAt,
     Instant updatedAt) {
 
@@ -50,6 +54,7 @@ public record UserRecord(
     Objects.requireNonNull(role, "role");
     kioskCidrs = kioskCidrs == null ? List.of() : List.copyOf(kioskCidrs);
     grants = grants == null ? Set.of() : Set.copyOf(grants);
+    appAccess = appAccess == null ? AppAccess.ALL : appAccess;
   }
 
   /**

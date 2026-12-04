@@ -1,0 +1,251 @@
+{
+  "list": {
+    "title": "Reports",
+    "subtitle": "Daily and weekly summaries of one application or of all applications, kept for 365 days.",
+    "tabs": "Reports and schedules",
+    "tabReports": "Reports",
+    "tabSchedules": "Schedules",
+    "reports": "Reports",
+    "everyReport": "Every report",
+    "filterScope": "Show the reports of",
+    "filterKind": "Report kind",
+    "allKinds": "All",
+    "scheduled": "Scheduled",
+    "onDemand": "On demand",
+    "more": "Show more",
+    "moreFailed": "More reports could not be loaded. Try again.",
+    "columns": {
+      "period": "Period",
+      "kind": "Kind",
+      "scope": "Covers",
+      "source": "Made",
+      "created": "Created"
+    },
+    "empty": {
+      "title": "No reports yet",
+      "description": "Create a report above, or add a schedule to send one every day or week."
+    }
+  },
+  "kind": {
+    "daily": "Daily",
+    "weekly": "Weekly"
+  },
+  "scope": {
+    "all": "All applications",
+    "everyEnv": "Every environment"
+  },
+  "create": {
+    "title": "Create a report",
+    "hint": "The report is made now from the stored statistics and kept, so it reads the same later.",
+    "scope": "Application",
+    "env": "Environment",
+    "kind": "Kind",
+    "day": "Day (optional)",
+    "dayWeekly": "A day of the week (optional)",
+    "lastComplete": "Without a day: yesterday, or last week from Monday to Sunday.",
+    "chosenDay": "The report covers the day you chose, or its week from Monday to Sunday.",
+    "submit": "Create report",
+    "busy": "Creating…",
+    "errors": {
+      "notComplete": "That period has not ended yet. Choose an earlier day.",
+      "tooOld": "That period is too old: reports cover the last 62 days.",
+      "rateLimited": "Too many reports in a minute. Wait a moment and try again.",
+      "failed": "The report could not be made. Try again."
+    }
+  },
+  "view": {
+    "loading": "Loading the report",
+    "title": "{{kind}} report",
+    "comparedDay": "compared with the previous day",
+    "comparedWeek": "compared with the previous week",
+    "transactions": "{{kind}} transactions",
+    "back": "All reports",
+    "print": "Save as PDF",
+    "kpis": "Key figures",
+    "trend": "Trend",
+    "trendHourly": "By hour of the day, in the report's time zone.",
+    "trendDaily": "By day of the week, in the report's time zone.",
+    "made": "Made {{at}}.",
+    "madeBy": "By",
+    "schedule": "Schedule",
+    "notFound": {
+      "title": "Report not found",
+      "description": "It may be older than the report retention (365 days). Open the list to see the reports that are kept."
+    }
+  },
+  "kpi": {
+    "requests": "Requests",
+    "error_rate": "Error rate",
+    "p95_ms": "Response time p95",
+    "apdex": "Apdex",
+    "outage_minutes": "Collection outages",
+    "previous": "Previous"
+  },
+  "points": "{{value}}pp",
+  "trend": {
+    "requests": "Requests",
+    "error_rate": "Error rate",
+    "avg_ms": "Average response time"
+  },
+  "notes": {
+    "retention": "Part of a period is older than a data retention: some figures may be incomplete.",
+    "apps": "More applications than a report lists: the busiest ones are shown.",
+    "services": "More than 500 services: the Apdex covers the 500 with the most time.",
+    "trend": "The trend is not available for this report."
+  },
+  "top": {
+    "services": "Services with the most time",
+    "servicesHint": "Total response time; services with at least 30 requests.",
+    "sql": "SQL with the most time",
+    "sqlHint": "Total execution time of the normalized statements.",
+    "errors": "Most frequent errors",
+    "errorsHint": "New: first seen in this period. Regressed: resolved before and seen again.",
+    "hosts": "Outgoing calls",
+    "hostsHint": "Hosts with errors first, then the most time.",
+    "none": "Nothing recorded in this period.",
+    "noErrors": "No errors in this period."
+  },
+  "col": {
+    "service": "Service",
+    "sql": "SQL",
+    "error": "Error",
+    "host": "Host",
+    "app": "Application",
+    "total": "Total time",
+    "requests": "Requests",
+    "executions": "Executions",
+    "calls": "Calls",
+    "count": "Count",
+    "errors": "Errors",
+    "errorRate": "Error rate",
+    "p95": "p95",
+    "avg": "Average",
+    "change": "Change",
+    "outages": "Outages",
+    "alerts": "Alerts",
+    "time": "Time",
+    "version": "Version"
+  },
+  "flag": {
+    "new": "New",
+    "regressed": "Regressed"
+  },
+  "apps": {
+    "title": "Applications",
+    "hint": "Busiest first. Requests compare with the previous period.",
+    "none": "No applications."
+  },
+  "alerts": {
+    "title": "Alerts",
+    "critical": "Critical",
+    "warn": "Warning",
+    "ack": "Mean time to acknowledge",
+    "resolve": "Mean time to resolve",
+    "summary": "Previous period: {{previous, number}} alerts. Still open at the end: {{open, number}}.",
+    "rule": "Rules that fired most",
+    "firings": "Times"
+  },
+  "deploys": {
+    "title": "Deploys",
+    "count_one": "{{count, number}} deploy in this period.",
+    "count_other": "{{count, number}} deploys in this period.",
+    "none": "No deploys in this period."
+  },
+  "deliveries": {
+    "title": "Deliveries",
+    "titleOf": "Deliveries of",
+    "channel": "Channel",
+    "status": "Status",
+    "attempts": "Attempts",
+    "close": "Close",
+    "none": "Nothing sent yet.",
+    "state": {
+      "pending": "Sending",
+      "sent": "Sent",
+      "failed": "Failed",
+      "dropped": "Not sent"
+    }
+  },
+  "schedules": {
+    "title": "Schedules",
+    "hint": "Each schedule sends one report per period through alert channels: e-mail, Slack or webhook.",
+    "count_one": "{{count, number}} of {{max, number}}",
+    "count_other": "{{count, number}} of {{max, number}}",
+    "new": "New schedule",
+    "readOnly": "Operators and administrators create and change schedules.",
+    "timingDaily": "Daily at {{time}}",
+    "timingWeekly": "{{day}} at {{time}}",
+    "off": "Off",
+    "appDeleted": "The application was deleted: nothing is sent.",
+    "channelDeleted": "Deleted channel",
+    "rowActions": "Schedule actions",
+    "deliveries": "Deliveries",
+    "edit": "Edit",
+    "delete": "Delete",
+    "columns": {
+      "name": "Name",
+      "scope": "Covers",
+      "timing": "Sends",
+      "channels": "Channels",
+      "next": "Next send",
+      "last": "Last delivery",
+      "enabled": "On",
+      "actions": "Actions"
+    },
+    "state": {
+      "none": "Not sent yet",
+      "pending": "Sending",
+      "sent": "Sent",
+      "partial": "Partly sent",
+      "failed": "Failed"
+    },
+    "empty": {
+      "title": "No schedules",
+      "description": "A schedule sends a daily or weekly report to the alert channels you choose."
+    },
+    "errors": {
+      "limit": "There are {{max, number}} schedules already. Delete one first.",
+      "saveFailed": "The schedule could not be saved. Check the fields and try again.",
+      "actionFailed": "That did not work. Try again."
+    }
+  },
+  "editor": {
+    "newTitle": "New schedule",
+    "editTitle": "Edit schedule",
+    "hint": "The first report goes out at the next send time. Times are in the server's display time zone.",
+    "name": "Name",
+    "scope": "Application",
+    "env": "Environment",
+    "kind": "Kind",
+    "sendTime": "Send time",
+    "weekday": "Day of the week",
+    "enabled": "Sends",
+    "on": "On",
+    "off": "Off",
+    "channels": "Send to",
+    "noChannels": "No alert channels yet. Add one under Alerts, Channels.",
+    "cancel": "Cancel",
+    "save": "Save schedule",
+    "problem": {
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "The name is longer than 120 characters.",
+      "sendTime": "Enter a send time as HH:mm.",
+      "channels": "Choose at least one channel.",
+      "tooManyChannels": "Choose at most 10 channels."
+    }
+  },
+  "channelType": {
+    "email": "E-mail",
+    "slack": "Slack",
+    "webhook": "Webhook"
+  },
+  "weekday": {
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday",
+    "7": "Sunday"
+  }
+}

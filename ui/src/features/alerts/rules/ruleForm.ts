@@ -15,6 +15,7 @@ import type {
   AlertTemplateDiff,
 } from '../../../api/alertRules';
 import { safeHref } from '../../../components/safeHref';
+import { labelRowsError, labelRowsOf, labelsOf, type LabelRow } from '../routing/routingModel';
 
 import { forbiddenReferences, TEMPLATE_MAX_CHARS } from './messageTemplate';
 import { metricInfo, toApiValue, toInputValue, type AlertTargetType } from './metricCatalog';
@@ -102,6 +103,8 @@ export interface RuleForm {
   readonly renotifyInterval: string;
   readonly runbookUrl: string;
   readonly messageTemplate: string;
+  /** The rule's own labels (ADR-0010 C-274 (1)), as rows. */
+  readonly labels: readonly LabelRow[];
 }
 
 /** A new rule: error rate of the application (the defaults of the server where it has them). */
@@ -137,6 +140,7 @@ export function emptyForm(appId: number | null): RuleForm {
     renotifyInterval: '30m',
     runbookUrl: '',
     messageTemplate: '',
+    labels: [],
   };
 }
 
@@ -167,7 +171,7 @@ type RuleLike = Pick<
   | 'renotify_interval'
   | 'runbook_url'
   | 'message_template'
->;
+> & { readonly labels?: Readonly<Record<string, string>> };
 
 function idsText(target: RuleLike['target'], type: AlertTargetType): string {
   return target.type === type ? target.ids.join(', ') : '';
@@ -220,6 +224,7 @@ export function formFromRule(rule: RuleLike | AlertRule, appOverride?: number | 
     renotifyInterval: rule.renotify_interval,
     runbookUrl: rule.runbook_url ?? '',
     messageTemplate: rule.message_template ?? '',
+    labels: labelRowsOf(rule.labels),
   };
 }
 
@@ -275,7 +280,8 @@ export type RuleField =
   | 'channels_critical'
   | 'renotify_interval'
   | 'runbook_url'
-  | 'message_template';
+  | 'message_template'
+  | 'labels';
 
 /** Error codes of the client checks (and of mapped server details); the editor translates them. */
 export type FieldError =
@@ -292,6 +298,11 @@ export type FieldError =
   | 'url'
   | 'slot'
   | 'templateForbidden'
+  | 'labelKey'
+  | 'labelReserved'
+  | 'labelDuplicate'
+  | 'labelValue'
+  | 'labelsTooMany'
   | 'invalid';
 
 export type FieldErrors = Partial<Record<RuleField, FieldError>>;
@@ -492,6 +503,10 @@ export function validateForm(form: RuleForm): FieldErrors {
   } else if (forbiddenReferences(form.messageTemplate).length > 0) {
     errors.message_template = 'templateForbidden';
   }
+  const labelError = labelRowsError(form.labels);
+  if (labelError !== null) {
+    errors.labels = labelError === 'tooMany' ? 'labelsTooMany' : labelError;
+  }
   return errors;
 }
 
@@ -560,6 +575,7 @@ export function toRequest(form: RuleForm): AlertRuleRequest {
     ),
     channels: { warn: [...form.channelsWarn], critical: [...form.channelsCritical] },
     renotify_interval: form.renotifyInterval.trim(),
+    labels: labelsOf(form.labels),
   };
   if (form.templateKey !== null) {
     body.template_key = form.templateKey;
@@ -609,7 +625,7 @@ export function fieldOfDetail(field: string | null): RuleField | null {
   if (field === null) {
     return null;
   }
-  const head = field.replace(/\[\d+\].*$/, '');
+  const head = field.startsWith('labels.') ? 'labels' : field.replace(/\[\d+\].*$/, '');
   switch (head) {
     case 'name':
     case 'metric':
@@ -625,6 +641,7 @@ export function fieldOfDetail(field: string | null): RuleField | null {
     case 'renotify_interval':
     case 'runbook_url':
     case 'message_template':
+    case 'labels':
       return head;
     case 'target.app_id':
       return 'target_app';
@@ -679,6 +696,12 @@ export function errorOfReason(reason: string): FieldError {
       return 'url';
     case 'variable_not_allowed':
       return 'templateForbidden';
+    case 'reserved_key':
+      return 'labelReserved';
+    case 'invalid_key':
+      return 'labelKey';
+    case 'too_many':
+      return 'labelsTooMany';
     default:
       return 'invalid';
   }

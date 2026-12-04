@@ -14,9 +14,9 @@
 #                                              any other value with ARGOS_PROXY=true)
 # and run ./argos-compose.sh up. The proxy publishes 443 in addition to 8080 and 9100.
 #
-# Status: an example validated with `docker compose config`; its behaviour in front of a real
-# browser is not tested in this version. Automatic certificates (Caddy, ACME) need Internet access
-# and are not part of it.
+# Tests (test/compose-files.test.sh): `docker compose config`, `nginx -t`, and with this hardening
+# a 4 MiB response passed whole to a slow client and a 1 MiB request body forwarded. Automatic
+# certificates (Caddy, ACME) need Internet access and are not part of it.
 
 services:
   proxy:
@@ -47,9 +47,13 @@ services:
         bind:
           create_host_path: false
     read_only: true
+    # The nginx workers run as nginx (uid and gid 101 in this image) and keep the request bodies
+    # larger than their buffer under /tmp (nginx.conf): the tmpfs belongs to that user. With the
+    # root-owned 0700 tmpfs of 0.1 they could not write there, and a response was cut off as soon as
+    # it needed a temporary file (first in-house installation, 2026-12-04).
     tmpfs:
-      - /tmp:size=16m,mode=0700
-      - /var/cache/nginx:size=64m,mode=0700
+      - /tmp:size=32m,uid=101,gid=101,mode=0700
+      - /var/cache/nginx:size=64m,uid=101,gid=101,mode=0700
     security_opt:
       - no-new-privileges:true
     networks:

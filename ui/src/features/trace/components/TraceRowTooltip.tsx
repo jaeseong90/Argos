@@ -11,7 +11,7 @@ import { shareOf } from '../../../components/waterfall';
 import { formatDuration, formatPercent } from '../../../utils/format';
 import { rowInterval, type TraceRow, type TraceTree } from '../model/traceTree';
 
-import { MissingLabel, useProfileText } from './labels';
+import { MissingLabel, RestrictedAppLabel, useProfileText } from './labels';
 
 export function TraceRowTooltip({
   row,
@@ -42,6 +42,17 @@ export function TraceRowTooltip({
   switch (row.kind) {
     case 'tx': {
       const node = row.item.node;
+      if (node.restricted) {
+        // An application the user may not see (ADR-0010 C-276): timing only.
+        return (
+          <div className="trace-tip" data-testid="trace-tooltip">
+            <div className="trace-tip__title">
+              <RestrictedAppLabel />
+            </div>
+            {timing}
+          </div>
+        );
+      }
       return (
         <div className="trace-tip" data-testid="trace-tooltip">
           <div className="trace-tip__title">

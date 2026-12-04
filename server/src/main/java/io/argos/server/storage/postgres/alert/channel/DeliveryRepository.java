@@ -40,17 +40,28 @@ public class DeliveryRepository {
    * @return the row ids, in the order of {@code eventIds}
    */
   public List<UUID> insertPending(List<UUID> eventIds, UUID channelId, Instant now) {
+    return insertPending(eventIds, channelId, null, now);
+  }
+
+  /**
+   * Inserts the rows of one delivery with the notification policy it came from ({@code policy_id},
+   * V017, ADR-0010 C-274 (5); null for the rule's own channels).
+   *
+   * @return the row ids, in the order of {@code eventIds}
+   */
+  public List<UUID> insertPending(List<UUID> eventIds, UUID channelId, UUID policyId, Instant now) {
     List<UUID> events = eventIds.isEmpty() ? java.util.Collections.singletonList(null) : eventIds;
     List<UUID> ids = new ArrayList<>(events.size());
     List<Object[]> args = new ArrayList<>(events.size());
     for (UUID event : events) {
       UUID id = UUID.randomUUID();
       ids.add(id);
-      args.add(new Object[] {id, event, channelId, Timestamp.from(now)});
+      args.add(new Object[] {id, event, channelId, Timestamp.from(now), policyId});
     }
     jdbc.batchUpdate(
         "INSERT INTO argos.notification_deliveries (id, alert_event_id, channel_id, attempt,"
-            + " status, http_status, error, sent_at) VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?)",
+            + " status, http_status, error, sent_at, policy_id)"
+            + " VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?, ?)",
         args);
     return ids;
   }

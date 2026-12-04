@@ -131,6 +131,7 @@ describe('format helpers (docs/15 §12)', () => {
     expect(formatValue(850, 'ms', 'en')).toBe('850ms');
     expect(formatValue(2, 'seconds', 'en')).toBe('2.00s');
     expect(formatValue(2048, 'bytes', 'en')).toBe('2KiB');
+    expect(formatValue(1536, 'bytesPerSecond', 'en')).toBe('1.5KiB/s');
     expect(formatValue(0.25, 'ratio', 'en')).toBe('25.0%');
     expect(formatValue(25, 'percent', 'en')).toBe('25.0%');
     expect(formatValue(12.5, 'rate', 'en')).toBe('12.5/s');

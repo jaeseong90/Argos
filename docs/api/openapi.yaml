@@ -797,7 +797,7 @@ paths:
           description: OK
       tags:
       - admin-users-controller
-      x-argos-audit: USER_UPDATED,ROLE_CHANGED,USER_DISABLED,SESSION_REVOKED
+      x-argos-audit: USER_UPDATED,ROLE_CHANGED,APP_ACCESS_CHANGED,USER_DISABLED,SESSION_REVOKED
       x-argos-role: admin
   /api/v1/admin/users/{id}/password/reset:
     post:
@@ -1128,6 +1128,255 @@ paths:
       - alert-events-controller
       x-argos-audit: MUTE_DELETED
       x-argos-role: operator
+  /api/v1/alerts/routing/history:
+    get:
+      description: 'The newest changes (alert_policy_history), newest first: created, updated, deleted and reordered, with the user''s name.'
+      operationId: alerts_routing_history_list
+      parameters:
+      - description: Rows, 1 to 200 (default 50)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAlertRoutingChange'
+          description: OK
+      summary: Routing change history
+      tags:
+      - routing-controller
+      x-argos-limits:
+        rows_max: 200
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:alert_policy_history
+  /api/v1/alerts/routing/inhibitions:
+    get:
+      description: Every inhibition rule (at most 50), oldest first. While an alert matching source is FIRING or ACKED, the notifications of the alerts matching target with the same value of every equal label are held; their states and history are kept.
+      operationId: alerts_routing_inhibitions_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAlertInhibition'
+          description: OK
+      summary: Inhibition rules
+      tags:
+      - routing-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:inhibition_rules
+    post:
+      description: 400 invalid_request with one detail per invalid field (source and target 1 to 8 conditions, equal at most 10 labels), 400 limit_exceeded (inhibitions/max_50) at 50 rules.
+      operationId: alerts_routing_inhibitions_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertInhibitionRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertInhibition'
+          description: Created
+      summary: Create an inhibition rule
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/alerts/routing/inhibitions/{inhibitionId}:
+    delete:
+      operationId: alerts_routing_inhibitions_delete
+      parameters:
+      - in: path
+        name: inhibitionId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete an inhibition rule
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+    put:
+      operationId: alerts_routing_inhibitions_update
+      parameters:
+      - in: path
+        name: inhibitionId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertInhibitionRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertInhibition'
+          description: OK
+      summary: Replace an inhibition rule
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/alerts/routing/policies:
+    get:
+      description: 'Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule''s channels plus those of every matched policy (each channel once).'
+      operationId: alerts_routing_policies_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAlertPolicy'
+          description: OK
+      summary: Notification policies
+      tags:
+      - routing-controller
+      x-argos-limits:
+        rows_max: 100
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:notification_policies
+    post:
+      description: Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, glob 1 to 64 characters with * and ? only), channels/channel_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
+      operationId: alerts_routing_policies_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertPolicyRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertPolicy'
+          description: Created
+      summary: Create a notification policy
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/alerts/routing/policies/order:
+    put:
+      description: policy_ids names every policy once, in the new order. 409 invalid_state (policy_ids/not_current) when they are not exactly the stored policies.
+      operationId: alerts_routing_policies_reorder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertPolicyOrderRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAlertPolicy'
+          description: OK
+      summary: Reorder the notification policies
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-limits:
+        rows_max: 100
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:notification_policies
+  /api/v1/alerts/routing/policies/{policyId}:
+    delete:
+      description: The policies after it move up one position.
+      operationId: alerts_routing_policies_delete
+      parameters:
+      - in: path
+        name: policyId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a notification policy
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+    put:
+      description: The whole policy; its position stays (see the order operation).
+      operationId: alerts_routing_policies_update
+      parameters:
+      - in: path
+        name: policyId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertPolicyRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertPolicy'
+          description: OK
+      summary: Replace a notification policy
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/alerts/routing/preview:
+    post:
+      description: 'For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule or policy), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.'
+      operationId: alerts_routing_preview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRoutingPreviewRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertRoutingPreview'
+          description: OK
+      summary: Preview the routing
+      tags:
+      - routing-controller
+      x-argos-audit: none
+      x-argos-limits:
+        rows_max: 100
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:notification_policies
+      - postgres:inhibition_rules
+      - memory:alerts
   /api/v1/alerts/rules:
     get:
       description: The rules that are not deleted, newest first, at most 1,000 (meta.truncated at the limit). Without app every rule, server self rules included; env matches the rules of that environment and those of every environment.
@@ -3605,6 +3854,286 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - memory:alerts
+  /api/v1/reports:
+    get:
+      description: 'Scheduled and on-demand reports, newest first, without their snapshots. app: one application''s reports; all_apps=true: only reports of all applications; kind; from/to: reports whose period starts in [from, to); limit (default 50, at most 200) and cursor (meta.next_cursor) page the list.'
+      operationId: reports_list
+      parameters:
+      - description: Only this application's reports
+        in: query
+        name: app
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      - description: Only reports of all applications
+        in: query
+        name: all_apps
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - in: query
+        name: kind
+        required: false
+        schema:
+          enum:
+          - daily
+          - weekly
+          type: string
+      - description: Reports whose period starts at or after this (ISO-8601)
+        in: query
+        name: from
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: Reports whose period starts before this (ISO-8601)
+        in: query
+        name: to
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: Rows of a page, 1 to 200 (default 50)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      - description: meta.next_cursor of the previous page
+        in: query
+        name: cursor
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListReportSummary'
+          description: OK
+      summary: Reports
+      tags:
+      - reports-controller
+      x-argos-limits:
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:reports
+    post:
+      description: 'A daily or weekly report of one application (app_id) or of all applications (optionally of one env), for the period that contains day (yyyy-MM-dd in the display time zone; any day of a week) or, without day, the last complete period. The period must have ended (400 invalid_request, day: not_complete) and start at most 62 days ago (day: too_old). The snapshot is stored and returned. Heavy bucket: 10 a minute.'
+      operationId: reports_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreateRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeReport'
+          description: Created
+      summary: Make a report now
+      tags:
+      - reports-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 7d
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - xlog
+      - app_stat_1m
+      - service_stat_1m
+      - service_stat_1h
+      - sql_stat_1m
+      - ext_stat_1m
+      - error_stat_1m
+      - postgres:events
+      - postgres:alert_events
+      - postgres:reports
+  /api/v1/reports/schedules:
+    get:
+      description: Every report schedule (at most 50) by name, with its channels, next send time and the delivery statuses of its last report.
+      operationId: report_schedules_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListReportSchedule'
+          description: OK
+      summary: Report schedules
+      tags:
+      - reports-controller
+      x-argos-limits:
+        rows_max: 50
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:report_schedules
+      - postgres:report_deliveries
+    post:
+      description: 'Operators and administrators. 400 invalid_request with one detail per invalid field (unknown fields included); 409 invalid_state (schedules: too_many) at 50 schedules. The first report is sent at the next send time.'
+      operationId: report_schedules_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportScheduleRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeReportSchedule'
+          description: Created
+      summary: Create a report schedule
+      tags:
+      - reports-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/reports/schedules/{scheduleId}:
+    delete:
+      description: Operators and administrators. The reports it made stay.
+      operationId: report_schedules_delete
+      parameters:
+      - in: path
+        name: scheduleId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a report schedule
+      tags:
+      - reports-controller
+      x-argos-audit: none
+      x-argos-role: operator
+    get:
+      operationId: report_schedules_get
+      parameters:
+      - in: path
+        name: scheduleId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeReportSchedule'
+          description: OK
+      summary: One report schedule
+      tags:
+      - reports-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:report_schedules
+      - postgres:report_deliveries
+    put:
+      description: Operators and administrators. The whole schedule; validation as for create. A change never sends a past period at once.
+      operationId: report_schedules_update
+      parameters:
+      - in: path
+        name: scheduleId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportScheduleRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeReportSchedule'
+          description: OK
+      summary: Replace a report schedule
+      tags:
+      - reports-controller
+      x-argos-audit: none
+      x-argos-role: operator
+  /api/v1/reports/schedules/{scheduleId}/deliveries:
+    get:
+      description: The latest 100 deliveries, newest first.
+      operationId: report_schedule_deliveries_list
+      parameters:
+      - in: path
+        name: scheduleId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListReportDelivery'
+          description: OK
+      summary: Deliveries of a report schedule
+      tags:
+      - reports-controller
+      x-argos-limits:
+        rows_max: 100
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:report_deliveries
+  /api/v1/reports/{reportId}:
+    get:
+      description: The report as it was made (its snapshot is never recomputed) with the deliveries of a scheduled report.
+      operationId: reports_get
+      parameters:
+      - in: path
+        name: reportId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeReport'
+          description: OK
+      summary: One report
+      tags:
+      - reports-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:reports
+      - postgres:report_deliveries
   /api/v1/search:
     get:
       description: 'type=auto: 15-20 digits whose time is not in the future are a transaction id (an id counts from 2026-01-01: 18 digits in 2026), 32 hex digits a trace id, anything else text (services, SQL, instances; at least 3 characters). type=tx takes any unsigned 64-bit decimal. user and request searches need from and to (at most 24 h); user ids match plain-mode rows and, with app_id, hashed-mode rows by the application''s salted HMAC of the id (16 §6.3; 422 user_id_hash_unavailable only when a hashed-only application''s salt cannot be read). q is at most 1 KB. Heavy bucket: 10 a minute.'
@@ -3734,7 +4263,7 @@ paths:
       x-argos-role: public
   /api/v1/traces/{traceId}:
     get:
-      description: 'Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none.'
+      description: 'Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none. A user who sees only some applications gets the transactions of the others as restricted nodes (timing only, restricted: true; their outgoing calls without host and path) and 404 not_found when the root transaction''s application is one of them (ADR-0010 C-276).'
       operationId: traces_get
       parameters:
       - in: path
@@ -4153,6 +4682,8 @@ components:
       type: object
     AdminUserView:
       properties:
+        app_access:
+          $ref: '#/components/schemas/AppAccess'
         created_at:
           format: date-time
           type: string
@@ -4190,6 +4721,7 @@ components:
           type: string
           x-argos-untrusted: true
       required:
+      - app_access
       - created_at
       - enabled
       - id
@@ -4324,6 +4856,11 @@ components:
           type:
           - string
           - 'null'
+        policy_id:
+          description: 'The notification policy of the channel; null: the rule''s own channel'
+          type:
+          - string
+          - 'null'
         status:
           enum:
           - pending
@@ -4335,6 +4872,7 @@ components:
       - attempts
       - channel_id
       - last_error_code
+      - policy_id
       - status
       type: object
     AlertEvent:
@@ -4383,6 +4921,11 @@ components:
           type:
           - string
           - 'null'
+        inhibited_by:
+          anyOf:
+          - $ref: '#/components/schemas/AlertInhibitedBy'
+          - type: 'null'
+          description: 'The active alert whose inhibition held this transition''s notification (state and history are kept); null: not held'
         note:
           type:
           - string
@@ -4449,6 +4992,7 @@ components:
       - env
       - event_id
       - from_state
+      - inhibited_by
       - note
       - reason
       - rule
@@ -4535,6 +5079,157 @@ components:
       - threshold
       - ts
       - value
+      type: object
+    AlertInhibitedBy:
+      properties:
+        event_id:
+          type: string
+        rule_id:
+          type:
+          - string
+          - 'null'
+        rule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - event_id
+      - rule_id
+      - rule_name
+      type: object
+    AlertInhibition:
+      properties:
+        created_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        enabled:
+          type: boolean
+        equal:
+          items:
+            type: string
+          type: array
+        inhibition_id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        source:
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcher'
+          type: array
+        target:
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcher'
+          type: array
+        updated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+      required:
+      - created_at
+      - enabled
+      - equal
+      - inhibition_id
+      - name
+      - source
+      - target
+      - updated_at
+      - updated_by_name
+      - version
+      type: object
+    AlertInhibitionRequest:
+      properties:
+        enabled:
+          type: boolean
+        equal:
+          description: Labels with the same value on both alerts, at most 10
+          items:
+            type: string
+          type: array
+        name:
+          maxLength: 128
+          type: string
+        source:
+          description: 1 to 8 conditions
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcherRequest'
+          type: array
+        target:
+          description: 1 to 8 conditions
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcherRequest'
+          type: array
+      required:
+      - name
+      - source
+      - target
+      type: object
+    AlertLabelMatcher:
+      properties:
+        label:
+          type: string
+          x-argos-untrusted: true
+        op:
+          enum:
+          - =
+          - '!='
+          - in
+          - glob
+          type: string
+        value:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        values:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type:
+          - array
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - label
+      - op
+      - value
+      - values
+      type: object
+    AlertLabelMatcherRequest:
+      properties:
+        label:
+          description: A label key, [a-z_][a-z0-9_]{0,31}
+          type: string
+        op:
+          enum:
+          - =
+          - '!='
+          - in
+          - glob
+          type: string
+        value:
+          description: 'The value of =, != (1 to 256 characters) and glob (1 to 64 characters: * any run, ? one character; no regular expressions)'
+          type: string
+        values:
+          description: 'The values of in: 1 to 20 of 1 to 256 characters'
+          items:
+            type: string
+          type: array
+      required:
+      - label
+      - op
       type: object
     AlertMute:
       properties:
@@ -4629,6 +5324,114 @@ components:
           format: uuid
           type: string
       type: object
+    AlertPolicy:
+      properties:
+        channels:
+          items:
+            type: string
+          type: array
+        continue:
+          type: boolean
+        created_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        enabled:
+          type: boolean
+        group_by:
+          description: 'Grouping labels; null: app, env, severity'
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+        matchers:
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcher'
+          type: array
+        name:
+          type: string
+          x-argos-untrusted: true
+        policy_id:
+          type: string
+        position:
+          format: int32
+          type: integer
+        renotify_interval:
+          description: 'Duration such as 30m; null: the rule''s'
+          type:
+          - string
+          - 'null'
+        updated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+      required:
+      - channels
+      - continue
+      - created_at
+      - enabled
+      - group_by
+      - matchers
+      - name
+      - policy_id
+      - position
+      - renotify_interval
+      - updated_at
+      - updated_by_name
+      - version
+      type: object
+    AlertPolicyOrderRequest:
+      properties:
+        policy_ids:
+          description: Every policy id once, in order
+          items:
+            type: string
+          type: array
+      required:
+      - policy_ids
+      type: object
+    AlertPolicyRequest:
+      properties:
+        channels:
+          description: Notification channel ids, at most 10
+          items:
+            type: string
+          type: array
+        continue:
+          description: Evaluate the policies after this one too (default false)
+          type: boolean
+        enabled:
+          type: boolean
+        group_by:
+          description: 'Grouping labels, at most 10; null: app, env, severity'
+          items:
+            type: string
+          type: array
+        matchers:
+          description: 'AND of at most 8 conditions; none: every notification'
+          items:
+            $ref: '#/components/schemas/AlertLabelMatcherRequest'
+          type: array
+        name:
+          maxLength: 128
+          type: string
+        renotify_interval:
+          description: 'Renotify interval of this policy''s channels instead of the rule''s (0s: never, else at least 5m); null: the rule''s'
+          type: string
+      required:
+      - name
+      type: object
     AlertPreviewFiring:
       properties:
         peak_value:
@@ -4663,6 +5466,188 @@ components:
       - ts
       - value
       type: object
+    AlertRoutingChange:
+      properties:
+        action:
+          enum:
+          - created
+          - updated
+          - deleted
+          - reordered
+          type: string
+        changed_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        changed_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        object_id:
+          type:
+          - string
+          - 'null'
+        object_kind:
+          enum:
+          - policy
+          - inhibition
+          - policy_order
+          type: string
+        version:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      required:
+      - action
+      - changed_at
+      - changed_by_name
+      - id
+      - name
+      - object_id
+      - object_kind
+      - version
+      type: object
+    AlertRoutingChannel:
+      properties:
+        channel_id:
+          type: string
+        policy_id:
+          type:
+          - string
+          - 'null'
+        source:
+          enum:
+          - rule
+          - policy
+          type: string
+      required:
+      - channel_id
+      - policy_id
+      - source
+      type: object
+    AlertRoutingInhibitedBy:
+      properties:
+        event_id:
+          type: string
+        inhibition_id:
+          type: string
+        inhibition_name:
+          type: string
+          x-argos-untrusted: true
+        rule_id:
+          type: string
+        rule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - event_id
+      - inhibition_id
+      - inhibition_name
+      - rule_id
+      - rule_name
+      type: object
+    AlertRoutingInhibitionRef:
+      properties:
+        inhibition_id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - inhibition_id
+      - name
+      type: object
+    AlertRoutingMatchedPolicy:
+      properties:
+        continue:
+          type: boolean
+        name:
+          type: string
+          x-argos-untrusted: true
+        policy_id:
+          type: string
+        position:
+          format: int32
+          type: integer
+      required:
+      - continue
+      - name
+      - policy_id
+      - position
+      type: object
+    AlertRoutingPreview:
+      properties:
+        results:
+          items:
+            $ref: '#/components/schemas/AlertRoutingPreviewResult'
+          type: array
+      required:
+      - results
+      type: object
+    AlertRoutingPreviewRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type: string
+          description: Labels to add to or replace those of the rule (at most 20), or the whole label set without a rule
+          type: object
+        rule:
+          additionalProperties: {}
+          description: An alert rule as POST /alerts/rules takes it
+          type: object
+      type: object
+    AlertRoutingPreviewResult:
+      properties:
+        channels:
+          items:
+            $ref: '#/components/schemas/AlertRoutingChannel'
+          type: array
+        inhibited_by:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRoutingInhibitedBy'
+          - type: 'null'
+        inhibition_rules:
+          items:
+            $ref: '#/components/schemas/AlertRoutingInhibitionRef'
+          type: array
+        labels:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        matched_policies:
+          items:
+            $ref: '#/components/schemas/AlertRoutingMatchedPolicy'
+          type: array
+        severity:
+          enum:
+          - warn
+          - critical
+          - null
+          type:
+          - string
+          - 'null'
+      required:
+      - channels
+      - inhibited_by
+      - inhibition_rules
+      - labels
+      - matched_policies
+      - severity
+      type: object
     AlertRule:
       properties:
         active_time:
@@ -4694,6 +5679,13 @@ components:
           - HTTP
           - BATCH
           type: string
+        labels:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The rule's own labels (ADR-0010 C-274), sorted by key
+          type: object
+          x-argos-untrusted: true
         message_template:
           type:
           - string
@@ -4762,6 +5754,7 @@ components:
       - evaluation_unit
       - for
       - kind
+      - labels
       - message_template
       - metric
       - min_samples
@@ -4919,6 +5912,13 @@ components:
           - HTTP
           - BATCH
           type: string
+        labels:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The rule's own labels (none for a template)
+          type: object
+          x-argos-untrusted: true
         message_template:
           type:
           - string
@@ -4974,6 +5974,7 @@ components:
       - evaluation_unit
       - for
       - kind
+      - labels
       - message_template
       - metric
       - min_samples
@@ -5211,6 +6212,11 @@ components:
           - HTTP
           - BATCH
           type: string
+        labels:
+          additionalProperties:
+            type: string
+          description: 'The rule''s own labels (ADR-0010 C-274): at most 10, keys [a-z_][a-z0-9_]{0,31} other than the built-in app, env, app_group, severity, rule, metric, target_type, instance, service and host; values 1 to 64 characters'
+          type: object
         message_template:
           maxLength: 2048
           type: string
@@ -5572,6 +6578,49 @@ components:
       - slow_threshold_ms
       - tokens_active
       type: object
+    AppAccess:
+      properties:
+        apps:
+          items:
+            format: int32
+            type: integer
+          type: array
+        groups:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        scope:
+          enum:
+          - all
+          - listed
+          type: string
+      required:
+      - apps
+      - groups
+      - scope
+      type: object
+    AppAccessRequest:
+      properties:
+        apps:
+          description: Application ids, only with scope listed (app_access.apps not_allowed_with_all); unknown ids answer app_access.apps not_found; at most 500 grants with groups (400 limit_exceeded)
+          items:
+            format: int32
+            type: integer
+          type: array
+        groups:
+          description: Application group names (1 to 64 characters), only with scope listed; a group also covers the applications put into it later
+          items:
+            type: string
+          type: array
+        scope:
+          description: Required when app_access is present (400 invalid_request, app_access.scope required); listed is refused for an administrator (app_access.scope admin_all)
+          enum:
+          - all
+          - listed
+          type: string
+      type: object
     AppConfig:
       properties:
         current:
@@ -5821,10 +6870,12 @@ components:
           - number
           - 'null'
         type:
+          description: 'restricted: the one node that stands for every application the user may not see (ADR-0010 C-276): no name, no figures, edges only'
           enum:
           - app
           - db
           - external
+          - restricted
           type: string
         vendor:
           type:
@@ -6663,6 +7714,9 @@ components:
       type: object
     CreateUserRequest:
       properties:
+        app_access:
+          $ref: '#/components/schemas/AppAccessRequest'
+          description: 'The application scope; absent: all (ADR-0010 C-276)'
         must_change_password:
           type: boolean
         password:
@@ -7503,10 +8557,40 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAlertInhibition:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertInhibition'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAlertMute:
       properties:
         data:
           $ref: '#/components/schemas/AlertMute'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAlertPolicy:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertPolicy'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAlertRoutingPreview:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertRoutingPreview'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -7747,11 +8831,47 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListAlertInhibition:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AlertInhibition'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListAlertMute:
       properties:
         data:
           items:
             $ref: '#/components/schemas/AlertMute'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAlertPolicy:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AlertPolicy'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAlertRoutingChange:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AlertRoutingChange'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -7867,6 +8987,30 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListReportDelivery:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ReportDelivery'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListReportSchedule:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ReportSchedule'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeLoginResponse:
       properties:
         data:
@@ -7911,6 +9055,26 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/RefreshResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeReport:
+      properties:
+        data:
+          $ref: '#/components/schemas/Report'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeReportSchedule:
+      properties:
+        data:
+          $ref: '#/components/schemas/ReportSchedule'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -8937,6 +10101,9 @@ components:
       type: object
     MeResponse:
       properties:
+        app_access:
+          $ref: '#/components/schemas/AppAccess'
+          description: The caller's application scope (ADR-0010 C-276)
         kiosk_allowed:
           type: boolean
         must_change_password:
@@ -8961,6 +10128,7 @@ components:
         user:
           $ref: '#/components/schemas/UserView'
       required:
+      - app_access
       - kiosk_allowed
       - must_change_password
       - permissions
@@ -9274,6 +10442,9 @@ components:
       type: object
     PatchUserRequest:
       properties:
+        app_access:
+          $ref: '#/components/schemas/AppAccessRequest'
+          description: The new application scope, replacing the grants (ADR-0010 C-276); a change ends every session of the user like a role change
         enabled:
           type: boolean
         kiosk_session:
@@ -9577,6 +10748,847 @@ components:
       - items
       - note
       type: object
+    Report:
+      properties:
+        body:
+          $ref: '#/components/schemas/ReportBody'
+        deliveries:
+          items:
+            $ref: '#/components/schemas/ReportDelivery'
+          type: array
+        summary:
+          $ref: '#/components/schemas/ReportSummary'
+      required:
+      - body
+      - deliveries
+      - summary
+      type: object
+    ReportAlertRule:
+      properties:
+        firings:
+          format: int64
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        rule_id:
+          type: string
+      required:
+      - firings
+      - name
+      - rule_id
+      type: object
+    ReportAlerts:
+      properties:
+        avg_time_to_ack_s:
+          format: double
+          type:
+          - number
+          - 'null'
+        avg_time_to_resolve_s:
+          format: double
+          type:
+          - number
+          - 'null'
+        critical:
+          format: int64
+          type: integer
+        open:
+          format: int64
+          type: integer
+        previous_total:
+          format: int64
+          type: integer
+        top_rules:
+          items:
+            $ref: '#/components/schemas/ReportAlertRule'
+          type: array
+        warn:
+          format: int64
+          type: integer
+      required:
+      - avg_time_to_ack_s
+      - avg_time_to_resolve_s
+      - critical
+      - open
+      - previous_total
+      - top_rules
+      - warn
+      type: object
+    ReportAppRow:
+      properties:
+        alerts:
+          format: int64
+          type: integer
+        app_id:
+          format: int32
+          type: integer
+        app_name:
+          type: string
+          x-argos-untrusted: true
+        env:
+          type: string
+          x-argos-untrusted: true
+        error_rate:
+          $ref: '#/components/schemas/ReportValue'
+        errors:
+          format: int64
+          type: integer
+        outage_minutes:
+          format: double
+          type: number
+        p95_ms:
+          $ref: '#/components/schemas/ReportValue'
+        requests:
+          $ref: '#/components/schemas/ReportCount'
+      required:
+      - alerts
+      - app_id
+      - app_name
+      - env
+      - error_rate
+      - errors
+      - outage_minutes
+      - p95_ms
+      - requests
+      type: object
+    ReportBody:
+      properties:
+        alerts:
+          $ref: '#/components/schemas/ReportAlerts'
+        apps:
+          items:
+            $ref: '#/components/schemas/ReportAppRow'
+          type: array
+        deploys:
+          items:
+            $ref: '#/components/schemas/ReportDeploy'
+          type: array
+        kind:
+          enum:
+          - daily
+          - weekly
+          type: string
+        kpis:
+          $ref: '#/components/schemas/ReportKpis'
+        notes:
+          $ref: '#/components/schemas/ReportNotes'
+        period:
+          $ref: '#/components/schemas/ReportPeriod'
+        previous:
+          $ref: '#/components/schemas/ReportPeriod'
+        schema_version:
+          format: int32
+          type: integer
+        scope:
+          $ref: '#/components/schemas/ReportScope'
+        top_errors:
+          items:
+            $ref: '#/components/schemas/ReportErrorRow'
+          type: array
+        top_hosts:
+          items:
+            $ref: '#/components/schemas/ReportHostRow'
+          type: array
+        top_services:
+          items:
+            $ref: '#/components/schemas/ReportServiceRow'
+          type: array
+        top_sql:
+          items:
+            $ref: '#/components/schemas/ReportSqlRow'
+          type: array
+        transaction_kind:
+          type: string
+        trend:
+          $ref: '#/components/schemas/ReportTrend'
+      required:
+      - alerts
+      - apps
+      - deploys
+      - kind
+      - kpis
+      - notes
+      - period
+      - previous
+      - schema_version
+      - scope
+      - top_errors
+      - top_hosts
+      - top_services
+      - top_sql
+      - transaction_kind
+      - trend
+      type: object
+    ReportBucket:
+      properties:
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        error_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        errors:
+          format: int64
+          type: integer
+        from:
+          format: date-time
+          type: string
+        requests:
+          format: int64
+          type: integer
+        to:
+          format: date-time
+          type: string
+      required:
+      - avg_ms
+      - error_rate
+      - errors
+      - from
+      - requests
+      - to
+      type: object
+    ReportCount:
+      properties:
+        current:
+          format: int64
+          type: integer
+        previous:
+          format: int64
+          type: integer
+      required:
+      - current
+      - previous
+      type: object
+    ReportCreateRequest:
+      properties:
+        app_id:
+          format: int32
+          type: integer
+        day:
+          format: date
+          type: string
+        env:
+          type: string
+        kind:
+          enum:
+          - daily
+          - weekly
+          type: string
+      required:
+      - kind
+      type: object
+    ReportDelivery:
+      properties:
+        attempt:
+          format: int32
+          type: integer
+        channel_id:
+          type: string
+        channel_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        channel_type:
+          type:
+          - string
+          - 'null'
+        created_at:
+          format: date-time
+          type: string
+        delivery_id:
+          type: string
+        error:
+          type:
+          - string
+          - 'null'
+        period_from:
+          format: date-time
+          type: string
+        period_to:
+          format: date-time
+          type: string
+        report_id:
+          type: string
+        status:
+          enum:
+          - pending
+          - sent
+          - failed
+          - dropped
+          type: string
+        status_code:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - attempt
+      - channel_id
+      - channel_name
+      - channel_type
+      - created_at
+      - delivery_id
+      - error
+      - period_from
+      - period_to
+      - report_id
+      - status
+      - status_code
+      - updated_at
+      type: object
+    ReportDeploy:
+      properties:
+        app_id:
+          format: int32
+          type: integer
+        app_name:
+          type: string
+          x-argos-untrusted: true
+        title:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        ts:
+          format: date-time
+          type: string
+        version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - app_name
+      - title
+      - ts
+      - version
+      type: object
+    ReportErrorRow:
+      properties:
+        count:
+          format: int64
+          type: integer
+        error_class:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        first_seen:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        group_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        is_new:
+          type: boolean
+        last_seen:
+          format: date-time
+          type: string
+        message_pattern:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        regressed:
+          type: boolean
+      required:
+      - count
+      - error_class
+      - first_seen
+      - group_id
+      - is_new
+      - last_seen
+      - message_pattern
+      - regressed
+      type: object
+    ReportHostRow:
+      properties:
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        connect_failures:
+          format: int64
+          type: integer
+        count:
+          format: int64
+          type: integer
+        errors:
+          format: int64
+          type: integer
+        host:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        host_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        p95_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        sum_ms:
+          format: int64
+          type: integer
+        timeouts:
+          format: int64
+          type: integer
+      required:
+      - avg_ms
+      - connect_failures
+      - count
+      - errors
+      - host
+      - host_id
+      - p95_ms
+      - sum_ms
+      - timeouts
+      type: object
+    ReportKpis:
+      properties:
+        apdex:
+          $ref: '#/components/schemas/ReportValue'
+        error_rate:
+          $ref: '#/components/schemas/ReportValue'
+        errors:
+          $ref: '#/components/schemas/ReportCount'
+        outage_minutes:
+          $ref: '#/components/schemas/ReportValue'
+        p95_ms:
+          $ref: '#/components/schemas/ReportValue'
+        requests:
+          $ref: '#/components/schemas/ReportCount'
+      required:
+      - apdex
+      - error_rate
+      - errors
+      - outage_minutes
+      - p95_ms
+      - requests
+      type: object
+    ReportNotes:
+      properties:
+        apps_truncated:
+          type: boolean
+        retention_exceeded:
+          type: boolean
+        services_truncated:
+          type: boolean
+        trend_unavailable:
+          type: boolean
+      required:
+      - apps_truncated
+      - retention_exceeded
+      - services_truncated
+      - trend_unavailable
+      type: object
+    ReportPeriod:
+      properties:
+        first_day:
+          type: string
+        from:
+          format: date-time
+          type: string
+        last_day:
+          type: string
+        timezone:
+          type: string
+        to:
+          format: date-time
+          type: string
+      required:
+      - first_day
+      - from
+      - last_day
+      - timezone
+      - to
+      type: object
+    ReportSchedule:
+      properties:
+        app_deleted:
+          type: boolean
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        channels:
+          items:
+            $ref: '#/components/schemas/ReportScheduleChannel'
+          type: array
+        enabled:
+          type: boolean
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        kind:
+          enum:
+          - daily
+          - weekly
+          type: string
+        last_delivery:
+          additionalProperties:
+            format: int64
+            type: integer
+          type: object
+        last_report_id:
+          type:
+          - string
+          - 'null'
+        last_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_status:
+          enum:
+          - ok
+          - build_failed
+          - null
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        next_send_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        schedule_id:
+          type: string
+        send_time:
+          type: string
+        timezone:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        weekday:
+          format: int32
+          type: integer
+      required:
+      - app_deleted
+      - app_id
+      - app_name
+      - channels
+      - enabled
+      - env
+      - kind
+      - last_delivery
+      - last_report_id
+      - last_run_at
+      - last_status
+      - name
+      - next_send_at
+      - schedule_id
+      - send_time
+      - timezone
+      - updated_at
+      - updated_by_name
+      - weekday
+      type: object
+    ReportScheduleChannel:
+      properties:
+        available:
+          type: boolean
+        channel_id:
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        type:
+          type:
+          - string
+          - 'null'
+      required:
+      - available
+      - channel_id
+      - name
+      - type
+      type: object
+    ReportScheduleRequest:
+      properties:
+        app_id:
+          format: int32
+          type: integer
+        channel_ids:
+          items:
+            type: string
+          type: array
+        enabled:
+          type: boolean
+        env:
+          type: string
+        kind:
+          enum:
+          - daily
+          - weekly
+          type: string
+        name:
+          type: string
+        send_time:
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          type: string
+        weekday:
+          format: int32
+          maximum: 7
+          minimum: 1
+          type: integer
+      required:
+      - channel_ids
+      - kind
+      - name
+      type: object
+    ReportScope:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - app_name
+      - env
+      type: object
+    ReportServiceRow:
+      properties:
+        apdex:
+          format: double
+          type:
+          - number
+          - 'null'
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        error_rate:
+          format: double
+          type:
+          - number
+          - 'null'
+        errors:
+          format: int64
+          type: integer
+        p95_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        requests:
+          format: int64
+          type: integer
+        service:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        service_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        sum_ms:
+          format: int64
+          type: integer
+      required:
+      - apdex
+      - avg_ms
+      - error_rate
+      - errors
+      - p95_ms
+      - requests
+      - service
+      - service_id
+      - sum_ms
+      type: object
+    ReportSqlRow:
+      properties:
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        count:
+          format: int64
+          type: integer
+        db_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        errors:
+          format: int64
+          type: integer
+        p95_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        sql_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        sql_normalized:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        sql_truncated:
+          type: boolean
+        sum_ms:
+          format: int64
+          type: integer
+      required:
+      - avg_ms
+      - count
+      - db_name
+      - errors
+      - p95_ms
+      - sql_id
+      - sql_normalized
+      - sql_truncated
+      - sum_ms
+      type: object
+    ReportSummary:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        created_at:
+          format: date-time
+          type: string
+        created_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        first_day:
+          type: string
+        kind:
+          enum:
+          - daily
+          - weekly
+          type: string
+        last_day:
+          type: string
+        period_from:
+          format: date-time
+          type: string
+        period_to:
+          format: date-time
+          type: string
+        report_id:
+          type: string
+        schedule_id:
+          type:
+          - string
+          - 'null'
+        schedule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        timezone:
+          type: string
+      required:
+      - app_id
+      - app_name
+      - created_at
+      - created_by_name
+      - env
+      - first_day
+      - kind
+      - last_day
+      - period_from
+      - period_to
+      - report_id
+      - schedule_id
+      - schedule_name
+      - timezone
+      type: object
+    ReportTrend:
+      properties:
+        bucket:
+          enum:
+          - 1h
+          - 1d
+          type: string
+        buckets:
+          items:
+            $ref: '#/components/schemas/ReportBucket'
+          type: array
+      required:
+      - bucket
+      - buckets
+      type: object
+    ReportValue:
+      properties:
+        current:
+          format: double
+          type:
+          - number
+          - 'null'
+        previous:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - current
+      - previous
+      type: object
     ResetPasswordRequest:
       properties:
         password:
@@ -9799,6 +11811,18 @@ components:
         data:
           items:
             $ref: '#/components/schemas/MetricName'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListReportSummary:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ReportSummary'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -11079,6 +13103,9 @@ components:
           - 'null'
         profile_state:
           type: string
+        restricted:
+          description: 'A transaction of an application the user may not see (ADR-0010 C-276): timing only, app_id and instance_id 0, names null'
+          type: boolean
         service:
           type:
           - string
@@ -11114,6 +13141,7 @@ components:
       - instance_id
       - parent_tx_id
       - profile_state
+      - restricted
       - service
       - service_id
       - status

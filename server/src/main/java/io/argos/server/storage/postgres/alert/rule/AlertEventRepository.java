@@ -29,7 +29,7 @@ public class AlertEventRepository {
 
   private static final String COLUMNS =
       "id, rule_id, app_id, env, target_kind, target_id, target_name, from_state, to_state,"
-          + " severity, value, threshold, duration_s, acked_by, ack_note, ts, reason";
+          + " severity, value, threshold, duration_s, acked_by, ack_note, ts, reason, inhibited_by";
 
   private final JdbcTemplate jdbc;
 
@@ -45,7 +45,7 @@ public class AlertEventRepository {
         "INSERT INTO argos.alert_events ("
             + COLUMNS
             + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?)",
+            + " ?, ?, ?, ?, ?, ?)",
         e.id(),
         e.ruleId(),
         e.appId(),
@@ -62,7 +62,8 @@ public class AlertEventRepository {
         e.ackedBy(),
         clip(e.ackNote(), MAX_NOTE_CHARS),
         Timestamp.from(e.ts()),
-        e.reason());
+        e.reason(),
+        e.inhibitedBy());
   }
 
   /** The event {@code id}. */
@@ -116,7 +117,8 @@ public class AlertEventRepository {
         rs.getObject(14, UUID.class),
         rs.getString(15),
         instant(rs.getTimestamp(16)),
-        rs.getString(17));
+        rs.getString(17),
+        rs.getObject(18, UUID.class));
   }
 
   /**
@@ -139,6 +141,8 @@ public class AlertEventRepository {
    * @param ackNote the acknowledgement note, or null
    * @param ts the transition time
    * @param reason why ({@code AlertReason} wire name), null for rows written before V009
+   * @param inhibitedBy the source firing that held this transition's notification (V017, ADR-0010
+   *     C-274 (3)), or null
    */
   public record EventRow(
       UUID id,
@@ -157,5 +161,47 @@ public class AlertEventRepository {
       UUID ackedBy,
       String ackNote,
       Instant ts,
-      String reason) {}
+      String reason,
+      UUID inhibitedBy) {
+
+    /** A transition whose notification was not held. */
+    public EventRow(
+        UUID id,
+        UUID ruleId,
+        Integer appId,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String fromState,
+        String toState,
+        String severity,
+        Double value,
+        Double threshold,
+        Integer durationS,
+        UUID ackedBy,
+        String ackNote,
+        Instant ts,
+        String reason) {
+      this(
+          id,
+          ruleId,
+          appId,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          fromState,
+          toState,
+          severity,
+          value,
+          threshold,
+          durationS,
+          ackedBy,
+          ackNote,
+          ts,
+          reason,
+          null);
+    }
+  }
 }
