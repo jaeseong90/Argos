@@ -112,10 +112,61 @@ afterEach(() => {
   Reflect.deleteProperty(window, '__xss');
 });
 
+/** Every column of the list (URL cols=), the hidden ones included. */
+const ALL_COLUMNS =
+  'error_class,count,last_seen,first_seen,services,issue_status,message_pattern,top_frame,versions';
+
 describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
+  it('shows an issue list by default: class, count, last and first seen, services, status, message', async () => {
+    answer();
+    await open(RANGE_QUERY);
+    const headers = within(table())
+      .getAllByRole('columnheader')
+      .map((th) => th.getAttribute('data-column'));
+    expect(headers.slice(0, 7)).toEqual([
+      'error_class',
+      'count',
+      'last_seen',
+      'first_seen',
+      'services',
+      'issue_status',
+      'message_pattern',
+    ]);
+    for (const hidden of ['top_frame', 'versions']) {
+      expect(headers).not.toContain(hidden);
+    }
+    // The simple class name first, the package after it (round 3 review P1 2).
+    const name = within(cell('61', 'error_class')).getByTestId('stats-class-name');
+    expect(name.firstElementChild).toHaveTextContent('IllegalStateException');
+    expect(name).toHaveTextContent(/IllegalStateException.*java\.lang/);
+    // Relative times with the exact time kept as the raw value.
+    expect(within(cell('61', 'last_seen')).getByTestId('stats-time').textContent).toMatch(/ago/);
+  });
+
+  it('heads the list with key figures: occurrences and change, groups, new, regressed', async () => {
+    answer();
+    await open(RANGE_QUERY);
+    const figures = screen.getByTestId('stats-key-figures');
+    // 40 + 25 occurrences; before: 0 (the new group) + 25 / 1.25 = 20 → +225 %, on 20 samples.
+    const count = within(figures).getByTestId('key-figure-count');
+    expect(count).toHaveTextContent('65');
+    const change = within(count).getByTestId('key-figure-count-change');
+    expect(change).toHaveTextContent('+225%');
+    expect(change).toHaveAttribute('data-muted', 'true');
+    expect(within(figures).getByTestId('key-figure-groups')).toHaveTextContent('2');
+    expect(within(figures).getByTestId('key-figure-new')).toHaveTextContent('1');
+    expect(within(figures).getByTestId('key-figure-regressed')).toHaveAttribute(
+      'data-tone',
+      'default',
+    );
+    expect(screen.getByTestId('stats-headline')).toHaveTextContent(
+      'Most frequent: IllegalStateException (62% of the occurrences)',
+    );
+  });
+
   it('T-UI-004 asks with compare_prev and Top N and shows the group columns', async () => {
     answer();
-    await open(`${RANGE_QUERY}&limit=10`);
+    await open(`${RANGE_QUERY}&limit=10&cols=${ALL_COLUMNS}`);
     expect(lastQuery()).toEqual({
       from: FROM_ISO,
       to: TO_ISO,
@@ -125,7 +176,8 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
       status: 'open',
     });
     expect(rowKeys()).toEqual(['61', BIG_ID]);
-    expect(cell('61', 'error_class')).toHaveTextContent('java.lang.IllegalStateException');
+    expect(cell('61', 'error_class')).toHaveTextContent('IllegalStateException');
+    expect(cell('61', 'error_class')).toHaveTextContent('java.lang');
     expect(cell('61', 'message_pattern')).toHaveTextContent('Order <num> is not payable');
     expect(cell('61', 'top_frame')).toHaveTextContent('OrderService.pay');
     expect(within(cell('61', 'count')).getByTestId('stats-value')).toHaveAttribute(
@@ -140,7 +192,13 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
       'data-value',
       '2026-11-20T03:50:00.000Z',
     );
-    const services = within(cell(BIG_ID, 'services')).getAllByRole('listitem');
+    // The affected services: the first one and "+N"; all of them in the tooltip.
+    expect(cell(BIG_ID, 'services')).toHaveTextContent('POST /api/orders+1');
+    const user = userEvent.setup();
+    await user.hover(within(cell(BIG_ID, 'services')).getByText('POST /api/orders'));
+    const services = within(
+      await screen.findByTestId('stats-error-services', {}, FIND),
+    ).getAllByRole('listitem');
     expect(services.map((item) => item.getAttribute('data-service-id'))).toEqual(['12', '11']);
     expect(cell(BIG_ID, 'versions')).toHaveTextContent('1.4.0');
     expect(cell(BIG_ID, 'versions')).toHaveTextContent('1.5.0');
@@ -162,7 +220,7 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
     const user = userEvent.setup();
     const app = await open(RANGE_QUERY);
     const toggle = screen.getByTestId('stats-errors-new');
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
     await user.click(toggle);
     await waitFor(() => {
       expect(lastQuery().new_only).toBe('true');
@@ -171,7 +229,7 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
       expect(rowKeys()).toEqual(['61']);
     }, FIND);
     expect(parseUrl(ErrorsQ, app.router.state.location.search).state.new).toBe(true);
-    expect(screen.getByTestId('stats-errors-new')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('stats-errors-new')).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByTestId('stats-errors-new'));
     // The cached answer of the first (unfiltered) request may render the two rows before the new
     // request is sent: wait for both, the rows and a request without new_only.
@@ -257,7 +315,7 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
     answer();
     const user = userEvent.setup();
     await open(`${RANGE_QUERY}&new=1&sort=last_seen:desc`);
-    await user.click(within(table()).getByTestId('csv-export'));
+    await user.click(screen.getByTestId('csv-export'));
     await screen.findByTestId('stats-csv-error', {}, FIND);
     const csv = stub.calls(LIST).filter((call) => call.query.get('format') === 'csv');
     expect(csv).toHaveLength(1);
@@ -293,7 +351,7 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
         }),
       ),
     );
-    await open(`${RANGE_QUERY}&limit=50`);
+    await open(`${RANGE_QUERY}&limit=50&cols=${ALL_COLUMNS}`);
     for (const payload of XSS_PAYLOADS) {
       expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(4);
     }

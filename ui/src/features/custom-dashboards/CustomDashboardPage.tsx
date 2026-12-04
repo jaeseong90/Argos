@@ -26,9 +26,12 @@ import {
 } from '../../api/customDashboards';
 import { errorInfo, isApiError } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
+import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
 import { carriedQuery } from '../../state/urlState';
@@ -52,6 +55,7 @@ import {
 import { Dialog } from './Dialog';
 import { firstFreeSlot } from './layout';
 import { SettingsDialog, type SettingsValue } from './SettingsDialog';
+import { templateTitleKey } from './templates';
 import { VariablesBar } from './VariablesBar';
 import { WidgetPanel, type WidgetContent } from './WidgetPanel';
 import type { WidgetEnv } from './widgets/data';
@@ -77,9 +81,9 @@ export function CustomDashboardPage() {
         <div className="cdash-header">
           <span className="cdash-skeleton-title" aria-hidden="true" />
         </div>
-        <div className="cdash-card">
+        <Card aria-label={t('dashboards:view.fallbackTitle')}>
           <LoadingState variant="chart" slowHint="wait" />
-        </div>
+        </Card>
       </section>
     );
   }
@@ -92,8 +96,8 @@ export function CustomDashboardPage() {
         data-testid="cdash-view"
         data-state={notFound ? 'not-found' : 'error'}
       >
-        <h1 className="cdash-title">{t('dashboards:view.fallbackTitle')}</h1>
-        <div className="cdash-card">
+        <PageHeader title={t('dashboards:view.fallbackTitle')} />
+        <Card aria-label={t('dashboards:view.fallbackTitle')}>
           {notFound ? (
             <EmptyState
               title={t('dashboards:view.notFound.title')}
@@ -116,7 +120,7 @@ export function CustomDashboardPage() {
               }}
             />
           )}
-        </div>
+        </Card>
       </section>
     );
   }
@@ -124,10 +128,8 @@ export function CustomDashboardPage() {
   if (definition === null) {
     return (
       <section className="cdash" data-testid="cdash-view" data-state="unreadable">
-        <h1 className="cdash-title">
-          <SafeText value={query.data.title} />
-        </h1>
-        <div className="cdash-card">
+        <PageHeader title={<SafeText value={query.data.title} />} />
+        <Card aria-label={t('dashboards:view.fallbackTitle')}>
           <EmptyState
             title={t('dashboards:view.unreadable.title')}
             description={t('dashboards:view.unreadable.description')}
@@ -140,7 +142,7 @@ export function CustomDashboardPage() {
               },
             ]}
           />
-        </div>
+        </Card>
       </section>
     );
   }
@@ -183,7 +185,7 @@ interface EditorProps {
 }
 
 function DashboardEditor({ dashboard, definition, carried, listHref }: EditorProps) {
-  const { t } = useTranslation(['common', 'dashboards']);
+  const { t, i18n } = useTranslation(['common', 'dashboards']);
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -244,7 +246,14 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
   };
   const titleOf = (widget: Widget): string => {
     const own = widget.title?.trim() ?? '';
-    return own === '' ? t(`dashboards:types.${widget.type}`) : own;
+    if (own === '') {
+      return t(`dashboards:types.${widget.type}`);
+    }
+    // A template's default title is shown in the screen language (round 3).
+    const key = templateTitleKey(own, (language, path) =>
+      i18n.getResource(language, 'dashboards', path),
+    );
+    return key === null ? own : t(`dashboards:templates.widgets.${key}`);
   };
   const env: WidgetEnv = {
     range: queryRange,
@@ -386,12 +395,16 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
       data-state="ready"
       data-editing={editing ? 'true' : 'false'}
     >
-      <header className="cdash-header">
-        <div className="cdash-header__titles">
-          <div className="cdash-title-row">
-            <h1 id="cdash-view-title" className="cdash-title" data-testid="cdash-view-title">
-              <SafeText value={title} />
-            </h1>
+      <PageHeader
+        className="cdash-page-header"
+        titleId="cdash-view-title"
+        title={
+          <span data-testid="cdash-view-title">
+            <SafeText value={title} />
+          </span>
+        }
+        meta={
+          <>
             {editing ? (
               <>
                 <button
@@ -412,11 +425,13 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
                 </span>
               </>
             ) : null}
-          </div>
-          <p className="cdash-subtitle" data-testid="cdash-view-meta">
             <span className={`cdash-pill cdash-pill--${visibility}`}>
               {t(`dashboards:visibility.${visibility}`)}
             </span>
+          </>
+        }
+        description={
+          <span className="cdash-subtitle" data-testid="cdash-view-meta">
             <span>
               {t('dashboards:view.owner')} <SafeText value={dashboard.owner_name} />
             </span>
@@ -426,73 +441,81 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
               </span>
             ) : null}
             {dashboard.can_edit ? null : <span>{t('dashboards:view.readOnly')}</span>}
-          </p>
-        </div>
-        <div className="cdash-header__actions">
-          {editing ? null : (
-            <Link to={listHref} className="cdash-link" data-testid="cdash-back">
-              {t('dashboards:view.back')}
-            </Link>
-          )}
-          <button
-            type="button"
-            className="control-button"
-            disabled={duplicate.isPending}
-            data-testid="cdash-duplicate"
-            onClick={() => {
-              duplicate.mutate();
-            }}
-          >
-            {t('dashboards:actions.duplicate')}
-          </button>
-          {editing ? (
-            <>
-              <button
-                type="button"
-                className="control-button"
-                onClick={cancel}
-                data-testid="cdash-cancel"
-              >
-                {t('dashboards:actions.cancel')}
-              </button>
+          </span>
+        }
+        actions={
+          <>
+            {editing ? null : (
+              <Link to={listHref} className="cdash-link" data-testid="cdash-back">
+                {t('dashboards:view.back')}
+              </Link>
+            )}
+            <button
+              type="button"
+              className="control-button"
+              disabled={duplicate.isPending}
+              data-testid="cdash-duplicate"
+              onClick={() => {
+                duplicate.mutate();
+              }}
+            >
+              {t('dashboards:actions.duplicate')}
+            </button>
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="control-button"
+                  onClick={cancel}
+                  data-testid="cdash-cancel"
+                >
+                  {t('dashboards:actions.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="control-button control-button--primary"
+                  disabled={!dirty || save.isPending}
+                  data-testid="cdash-save"
+                  onClick={() => {
+                    setProblem(null);
+                    save.mutate(draft);
+                  }}
+                >
+                  {t('dashboards:actions.save')}
+                </button>
+              </>
+            ) : dashboard.can_edit ? (
               <button
                 type="button"
                 className="control-button control-button--primary"
-                disabled={!dirty || save.isPending}
-                data-testid="cdash-save"
-                onClick={() => {
-                  setProblem(null);
-                  save.mutate(draft);
-                }}
+                data-testid="cdash-edit"
+                onClick={startEditing}
               >
-                {t('dashboards:actions.save')}
+                {t('dashboards:actions.edit')}
               </button>
-            </>
-          ) : dashboard.can_edit ? (
-            <button
-              type="button"
-              className="control-button control-button--primary"
-              data-testid="cdash-edit"
-              onClick={startEditing}
-            >
-              {t('dashboards:actions.edit')}
-            </button>
-          ) : null}
-        </div>
-      </header>
+            ) : null}
+          </>
+        }
+      />
 
       {conflict ? (
-        <div className="cdash-banner cdash-banner--error" role="alert" data-testid="cdash-conflict">
-          <span>{t('dashboards:view.conflict')}</span>
-          <button type="button" className="control-button" onClick={reload}>
-            {t('dashboards:view.reload')}
-          </button>
-        </div>
+        <Notice
+          tone="error"
+          live="assertive"
+          actions={
+            <button type="button" className="control-button" onClick={reload}>
+              {t('dashboards:view.reload')}
+            </button>
+          }
+          data-testid="cdash-conflict"
+        >
+          {t('dashboards:view.conflict')}
+        </Notice>
       ) : null}
       {problem === null ? null : (
-        <p className="cdash-banner cdash-banner--error" role="alert" data-testid="cdash-problem">
+        <Notice tone="error" live="assertive" data-testid="cdash-problem">
           {problem}
-        </p>
+        </Notice>
       )}
 
       <VariablesBar
@@ -518,7 +541,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
                 <span>{t('dashboards:view.emptyEdit')}</span>
               </div>
             ) : (
-              <div className="cdash-card">
+              <Card aria-label={t('dashboards:grid.label')}>
                 <EmptyState
                   title={t('dashboards:view.empty.title')}
                   description={
@@ -539,7 +562,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
                   }
                   data-testid="cdash-view-empty"
                 />
-              </div>
+              </Card>
             )
           ) : (
             <DashboardGrid

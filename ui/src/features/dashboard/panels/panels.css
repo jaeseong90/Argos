@@ -7,12 +7,12 @@
 .dashboard-active-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #ffffff);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
@@ -20,7 +20,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1, 4px) var(--space-3, 12px);
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
 }
 
@@ -33,8 +33,8 @@
 .dashboard-panel__hint {
   min-width: 0;
   overflow: hidden;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -45,15 +45,15 @@
 
 .dashboard-panel__head .dashboard-panel__link {
   align-self: baseline;
-  color: var(--color-primary-text, #1f5bd1);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-primary-text);
+  font-size: var(--fs-sm);
 }
 
 .dashboard-panel__note,
 .dashboard-panel__muted {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* XLog panel: the chart fills the card's width; the empty note sits over the empty plot. */
@@ -68,8 +68,8 @@
   left: 0;
   right: 0;
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
   text-align: center;
   pointer-events: none;
 }
@@ -82,26 +82,26 @@
 }
 
 .dashboard-active__slow {
-  color: var(--status-down-text, #c62828);
-  font-size: var(--fs-sm, 12px);
+  color: var(--status-down-text);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .dashboard-active__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px) var(--space-3, 12px);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
   padding: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   list-style: none;
 }
 
 .dashboard-active__legend-item {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .dashboard-active__swatch {
@@ -113,19 +113,19 @@
 }
 
 .dashboard-active__swatch--0 {
-  background: var(--status-up, #1a7f37);
+  background: var(--status-up);
 }
 
 .dashboard-active__swatch--1 {
-  background: var(--status-stale, #b58900);
+  background: var(--status-stale);
 }
 
 .dashboard-active__swatch--2 {
-  background: var(--status-warn, #e65100);
+  background: var(--status-warn);
 }
 
 .dashboard-active__swatch--3 {
-  background: var(--status-down, #c62828);
+  background: var(--status-down);
 }
 
 .dashboard-active__bars {
@@ -141,10 +141,10 @@
   display: grid;
   grid-template-columns: minmax(64px, 30%) minmax(0, 1fr) 32px;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  color: var(--color-text, #1f2328);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
   text-decoration: none;
 }
 
@@ -164,7 +164,7 @@
   height: 12px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--color-canvas, #eef1f5);
+  background: var(--color-canvas);
 }
 
 .dashboard-active__segment {
@@ -180,13 +180,43 @@
   text-align: right;
 }
 
+/* An instance without a live session (DOWN, STALE): its state instead of the track, 0 muted. */
+.dashboard-active__off {
+  display: flex;
+  min-width: 0;
+}
+
+.dashboard-active__bar--off .dashboard-active__name,
+.dashboard-active__bar--off .dashboard-active__count {
+  color: var(--color-text-muted);
+}
+
+/* Nothing running: one line that says this is normal and when the bars fill. */
+.dashboard-active__explain {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.dashboard-active__explain strong {
+  color: var(--color-text);
+}
+
+.dashboard-active__peak {
+  margin-top: auto;
+}
+
 .dashboard-active__longest {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
-  padding: var(--space-2, 8px) 0 0;
-  border-top: 1px solid var(--color-border, #e2e5ea);
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--color-border);
   list-style: none;
 }
 
@@ -194,9 +224,9 @@
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .dashboard-active__elapsed {
@@ -205,19 +235,19 @@
 }
 
 .dashboard-active__elapsed--0 {
-  color: var(--status-up-text, #1a7f37);
+  color: var(--status-up-text);
 }
 
 .dashboard-active__elapsed--1 {
-  color: var(--status-stale-text, #6f5400);
+  color: var(--status-stale-text);
 }
 
 .dashboard-active__elapsed--2 {
-  color: var(--status-warn-text, #a33a00);
+  color: var(--status-warn-text);
 }
 
 .dashboard-active__elapsed--3 {
-  color: var(--status-down-text, #c62828);
+  color: var(--status-down-text);
 }
 
 .dashboard-active__service {
@@ -228,7 +258,7 @@
 }
 
 .dashboard-active__state {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   text-align: right;
   white-space: nowrap;
 }

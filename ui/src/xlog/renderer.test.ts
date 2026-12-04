@@ -2,10 +2,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { RecordingContext } from '../../test/canvasMock';
+import { darkColorTokens, themeColorReader } from '../styles/tokens';
 
 import {
   CATEGORY_PALETTE,
+  LIGHT_OVERLAY_COLORS,
   OTHER_COLOR,
+  PLOT_MARGIN,
   POINT_LAYER_MAX_DPR,
   POINT_SIZE,
   PointLayer,
@@ -14,6 +17,8 @@ import {
   drawOverlay,
   packColor,
   pointLayerScale,
+  pointSizeFor,
+  resolveOverlayColors,
   statusColorMapping,
   type ColorMapping,
   type DrawMode,
@@ -54,6 +59,60 @@ const dictionary = {
   instances: ['i0', 'i1'],
   errorClasses: null,
 };
+
+describe('point size by density (ADR-0010 C-271)', () => {
+  it('draws sparse plots with bigger points, tapering to the dense size', () => {
+    expect(pointSizeFor(0)).toBe(6);
+    expect(pointSizeFor(18)).toBe(6);
+    expect(pointSizeFor(200)).toBe(6);
+    expect(pointSizeFor(201)).toBe(5);
+    expect(pointSizeFor(1_000)).toBe(5);
+    expect(pointSizeFor(1_001)).toBe(4);
+    expect(pointSizeFor(3_000)).toBe(4);
+    expect(pointSizeFor(9_999)).toBe(3);
+    // From 10,000 points on, the measured dense size (docs/poc/xlog-ui.md).
+    expect(pointSizeFor(10_000)).toBe(POINT_SIZE);
+    expect(pointSizeFor(100_000)).toBe(POINT_SIZE);
+    // Never smaller for fewer points.
+    let previous = Number.POSITIVE_INFINITY;
+    for (const count of [0, 50, 500, 2_000, 5_000, 20_000, 200_000]) {
+      const size = pointSizeFor(count);
+      expect(size).toBeLessThanOrEqual(previous);
+      previous = size;
+    }
+  });
+
+  it('draws squares of the given size and redraws the whole layer when it changes', () => {
+    const buffer = new XLogBuffer(10);
+    buffer.append([point(FROM + 500, 50, STATUS_NORMAL)]);
+    const ctx = new RecordingContext();
+    const pointLayer = layer(ctx, 100, 50, 2);
+    const input = {
+      buffer,
+      scale: createScale(FROM, TO, 100, 50, 100, 'linear'),
+      mapping: statusColorMapping(),
+      mode: 'path' as const,
+      incremental: true,
+    };
+    expect(pointLayer.draw({ ...input, pointSize: 6 })).toMatchObject({ full: true, drawn: 1 });
+    // CSS size × the layer's scale (DPR 2), centred on the point.
+    const [x, y, w, h] = ctx.named('rect')[0]?.args as number[];
+    expect([w, h]).toEqual([12, 12]);
+    expect([x, y]).toEqual([100 - 6, 50 - 6]);
+    // Same size, nothing new: an incremental frame; another size: a full redraw.
+    expect(pointLayer.draw({ ...input, pointSize: 6 }).full).toBe(false);
+    ctx.reset();
+    expect(pointLayer.draw({ ...input, pointSize: 2 })).toMatchObject({ full: true, drawn: 1 });
+    expect((ctx.named('rect')[0]?.args as number[]).slice(2)).toEqual([4, 4]);
+    // Without a size: POINT_SIZE.
+    ctx.reset();
+    pointLayer.draw({ ...input, incremental: false });
+    expect((ctx.named('rect')[0]?.args as number[]).slice(2)).toEqual([
+      POINT_SIZE * 2,
+      POINT_SIZE * 2,
+    ]);
+  });
+});
 
 describe('PointLayer (docs/15 §7.2)', () => {
   it('draws one path and one fill per status colour: 3 passes for 3 statuses', () => {
@@ -846,6 +905,99 @@ describe('colour mappings (docs/05 §2.1: status / instance / top N services)', 
     expect(packColor('#102030', true)).toBe(0xff302010);
     expect(packColor('#102030', false)).toBe(0x102030ff);
   });
+
+  it('takes the colours of the theme in effect (ADR-0010 C-271)', () => {
+    const dark = themeColorReader('dark');
+    const status = statusColorMapping(dark);
+    expect(status.colors).toEqual([
+      darkColorTokens['point-normal'],
+      darkColorTokens['point-slow'],
+      darkColorTokens['point-error'],
+    ]);
+    expect(status.legend[2]?.color).toBe(darkColorTokens['point-error']);
+    const buffer = new XLogBuffer(10);
+    buffer.append([point(FROM, 1, 0, { instance: 1 }), point(FROM, 1, 0, { instance: 2 })]);
+    const mapping = categoryColorMapping('instance', buffer, dictionary, 1, dark);
+    expect(mapping.colors).toEqual([
+      darkColorTokens['xlog-cat-other'],
+      darkColorTokens['xlog-cat-1'],
+    ]);
+    expect(mapping.legend[0]?.color).toBe(darkColorTokens['xlog-cat-1']);
+    // The light theme's mappings are the exported constants.
+    expect(statusColorMapping(themeColorReader('light')).colors).toEqual(STATUS_COLORS);
+  });
+
+  it('redraws every point when only the colours change (a theme change)', () => {
+    const buffer = new XLogBuffer(10);
+    buffer.append([point(FROM + 10, 5, STATUS_NORMAL)]);
+    const scale = createScale(FROM, TO, 100, 50, 100, 'linear');
+    const target = layer(new RecordingContext());
+    const first = target.draw({
+      buffer,
+      scale,
+      mapping: statusColorMapping(),
+      mode: 'pixels',
+      incremental: true,
+    });
+    expect(first.full).toBe(true);
+    const same = target.draw({
+      buffer,
+      scale,
+      mapping: statusColorMapping(),
+      mode: 'pixels',
+      incremental: true,
+    });
+    expect(same.full).toBe(false);
+    const dark = target.draw({
+      buffer,
+      scale,
+      mapping: statusColorMapping(themeColorReader('dark')),
+      mode: 'pixels',
+      incremental: true,
+    });
+    expect(dark.full).toBe(true);
+  });
+});
+
+describe('overlay colours (ADR-0010 C-271)', () => {
+  it("keeps the light theme's overlay exactly as before the themes", () => {
+    expect(LIGHT_OVERLAY_COLORS).toEqual({
+      axisText: '#6b7280',
+      grid: '#eceef1',
+      axis: '#c3c7cf',
+      threshold: '#d97706',
+      labelPlate: 'rgba(255, 255, 255, 0.85)',
+      selectionFill: 'rgba(47, 111, 235, 0.12)',
+      selectionStroke: '#2f6feb',
+      hover: '#111827',
+      outageFill: 'rgba(139, 146, 156, 0.16)',
+      outageHatch: '#8b929c',
+      bandFill: 'rgba(47, 111, 235, 0.1)',
+    });
+  });
+
+  it('draws the overlay in the dark colours it is given', () => {
+    const colors = resolveOverlayColors(themeColorReader('dark'));
+    expect(colors.grid).toBe(darkColorTokens['chart-grid']);
+    expect(colors.hover).toBe(darkColorTokens['xlog-hover-ring']);
+    expect(colors.selectionStroke).toBe(darkColorTokens['color-focus']);
+    const ctx = new RecordingContext();
+    drawOverlay(ctx, {
+      layout: { width: 200, height: 120, dpr: 1 },
+      scale: createScale(FROM, TO, 120, 80, 100, 'linear'),
+      xTicks: [FROM + 500],
+      formatTime: () => 't',
+      formatDuration: (ms) => String(ms),
+      threshold: 50,
+      thresholdLabel: 'limit',
+      selection: null,
+      drag: null,
+      hover: { x: 10, y: 10 },
+      colors,
+    });
+    expect(ctx.strokeStyle).toBe(darkColorTokens['xlog-hover-ring']);
+    expect(ctx.named('fillRect').map((call) => call.fillStyle)).toContain(colors.labelPlate);
+  });
 });
 
 describe('drawOverlay', () => {
@@ -864,9 +1016,33 @@ describe('drawOverlay', () => {
       hover: { x: 10, y: 10 },
     });
     expect(ctx.named('setTransform')[0]?.args).toEqual([2, 0, 0, 2, 0, 0]);
-    expect(ctx.texts).toEqual(expect.arrayContaining(['0ms', '2000ms', 'T', 'limit']));
+    expect(ctx.texts).toEqual(expect.arrayContaining(['0', '2000ms', 'T', 'limit']));
     expect(ctx.count('strokeRect')).toBe(1);
     expect(ctx.count('arc')).toBe(1);
+  });
+
+  it('drops seconds from the time labels from a one-minute step and keeps the threshold label inside the plot', () => {
+    const ctx = new RecordingContext();
+    const steps: (number | undefined)[] = [];
+    drawOverlay(ctx, {
+      layout: { width: 400, height: 200, dpr: 1 },
+      scale: createScale(FROM, TO, 320, 160, 2000, 'linear'),
+      xTicks: [FROM, FROM + 60_000],
+      formatTime: (_t, step) => {
+        steps.push(step);
+        return 'T';
+      },
+      formatDuration: (ms) => `${String(ms)}ms`,
+      // At the very top of the plot: the label goes under the line, not above the canvas edge.
+      threshold: 2000,
+      thresholdLabel: 'limit',
+      selection: null,
+      drag: null,
+      hover: null,
+    });
+    expect(steps).toEqual([60_000, 60_000]);
+    const label = ctx.calls.find((call) => call.name === 'fillText' && call.args[0] === 'limit');
+    expect(Number(label?.args[2])).toBeGreaterThan(PLOT_MARGIN.top);
   });
 
   it('ends a time label that would cross the right edge at the edge', () => {

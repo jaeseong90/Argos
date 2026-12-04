@@ -8,8 +8,9 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Hint } from '../../../components/Hint';
 import { Popup } from '../../../components/Popup';
-import { formatDateTimeWithOffset } from '../../../utils/format';
+import { formatDateTime, formatDateTimeWithOffset } from '../../../utils/format';
 import type { TraceWindow, TraceWindowRange } from '../data/traceApi';
 
 export interface WindowSearchProps {
@@ -160,14 +161,26 @@ export function TraceWindowBar({ range, window, hintMs, onSearch }: TraceWindowB
       <span className="trace-window__basis" data-testid="trace-window-basis">
         {basisText(range.basis, window)}
       </span>
-      <span className="trace-window__range" data-testid="trace-window-range">
-        {Number.isFinite(from) ? formatDateTimeWithOffset(from, locale) : range.from} –{' '}
-        {Number.isFinite(to) ? formatDateTimeWithOffset(to, locale) : range.to}
-      </span>
-      {hintMs === undefined ? null : (
-        <span className="trace-window__hint" data-testid="trace-window-hint">
-          {t('trace:window.hint')}: {formatDateTimeWithOffset(hintMs, locale)}
+      {/* Local times like every other screen; the UTC offset in the tooltip (round 4 review:
+          "(UTC)" after each time read as if the times were not local). */}
+      <Hint
+        title={
+          Number.isFinite(from) && Number.isFinite(to)
+            ? `${formatDateTimeWithOffset(from, locale)} – ${formatDateTimeWithOffset(to, locale)}`
+            : `${range.from} – ${range.to}`
+        }
+      >
+        <span className="trace-window__range" data-testid="trace-window-range">
+          {Number.isFinite(from) ? formatDateTime(from, locale) : range.from} –{' '}
+          {Number.isFinite(to) ? formatDateTime(to, locale) : range.to}
         </span>
+      </Hint>
+      {hintMs === undefined ? null : (
+        <Hint title={formatDateTimeWithOffset(hintMs, locale)}>
+          <span className="trace-window__hint" data-testid="trace-window-hint">
+            {t('trace:window.hint')}: {formatDateTime(hintMs, locale)}
+          </span>
+        </Hint>
       )}
       <WindowSearch current={window} onSearch={onSearch} />
     </div>

@@ -68,7 +68,7 @@ export function FiringPanel({ firing, historyHref }: FiringPanelProps) {
               <AlertSummaryRow
                 href={historyHref(row.id)}
                 alert={row}
-                sinceFormat="dateTime"
+                // Relative like every other alert list (round 4: an absolute time here only).
                 // Value and threshold with the rule's unit (ADR-0010 C-227 (4)); a row without
                 // either shows no value part.
                 value={

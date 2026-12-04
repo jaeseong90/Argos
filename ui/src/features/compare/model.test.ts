@@ -22,8 +22,9 @@ import {
   scaleFactor,
   serviceChanges,
   topTimeChanges,
+  whatChanged,
 } from './model';
-import { serviceRow, sqlRow } from './testing/fixtures';
+import { externalRow, serviceRow, sqlRow } from './testing/fixtures';
 
 /** Requirements of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U12' };
@@ -153,5 +154,78 @@ describe('aligned series (T-UI-040)', () => {
     const cFrom = BASE.from - HOUR_MS;
     const cTs = [0, 2, 4].map((i) => cFrom + i * MINUTE_MS);
     expect(alignByOffset(baseTs, BASE.from, cTs, [1, 2, 3], cFrom)).toEqual([1, 2, 2, 3, 3]);
+  });
+});
+
+describe('what changed (T-UI-040, ADR-0010 C-271)', () => {
+  it('lists the largest regressions and improvements over the noise thresholds', () => {
+    const result = whatChanged({
+      services: {
+        base: [
+          serviceRow('1', 'GET /orders', { count: 100, p95_ms: 600, error_rate: 0.04 }),
+          serviceRow('2', 'POST /pay', { count: 100, p95_ms: 90, error_rate: 0 }),
+          // Under the thresholds: +5% p95, +0.1 pp errors.
+          serviceRow('3', 'GET /cart', { count: 100, p95_ms: 105, error_rate: 0.002 }),
+          // Too few requests to count.
+          serviceRow('4', 'GET /rare', { count: 5, p95_ms: 5000 }),
+        ],
+        comparison: [
+          serviceRow('1', 'GET /orders', { count: 100, p95_ms: 300, error_rate: 0.01 }),
+          serviceRow('2', 'POST /pay', { count: 100, p95_ms: 180, error_rate: 0 }),
+          serviceRow('3', 'GET /cart', { count: 100, p95_ms: 100, error_rate: 0.001 }),
+          serviceRow('4', 'GET /rare', { count: 5, p95_ms: 50 }),
+        ],
+      },
+      sql: {
+        base: [sqlRow('31', 'select 1', 9000), sqlRow('32', 'select 2', 1500)],
+        comparison: [sqlRow('31', 'select 1', 3000), sqlRow('32', 'select 2', 1400)],
+      },
+      external: {
+        base: [externalRow('41', 'https://pay.example:443', 1000)],
+        comparison: [externalRow('41', 'https://pay.example:443', 5000)],
+      },
+      errors: {
+        base: [
+          errorGroupRow({ group_id: '51', count: 400 }),
+          errorGroupRow({ group_id: '52', count: 3 }),
+        ],
+        comparison: [],
+      },
+      scale: 1,
+    });
+    // Error rate 1% → 4% weighs 3, SQL time ×3 weighs 2, the new error 1.4; the p95 regression of
+    // GET /orders (×2, weight 1) is the fourth and left out.
+    expect(result.worse.map((item) => [item.kind, item.key])).toEqual([
+      ['service_errors', '1'],
+      ['sql_time', '31'],
+      ['new_error', '51'],
+    ]);
+    const sql = result.worse[1];
+    expect(sql?.change).toBeCloseTo(2);
+    expect(sql?.base).toBe(9000);
+    expect(sql?.comparison).toBe(3000);
+    expect(result.better.map((item) => [item.kind, item.key])).toEqual([
+      ['external_time', '41'],
+      ['service_p95', '2'],
+    ]);
+  });
+
+  it('scales the comparison time sums and keeps at most two items of one kind', () => {
+    const rows = (factor: number) =>
+      ['1', '2', '3'].map((id) =>
+        serviceRow(id, `GET /${id}`, { count: 50, p95_ms: 100 * factor }),
+      );
+    const result = whatChanged({
+      services: { base: rows(3), comparison: rows(1) },
+      sql: { base: [sqlRow('31', 'select 1', 4000)], comparison: [sqlRow('31', 'select 1', 1000)] },
+      scale: 2,
+    });
+    expect(result.worse.map((item) => item.kind)).toEqual([
+      'service_p95',
+      'service_p95',
+      'sql_time',
+    ]);
+    expect(result.worse[2]?.comparison).toBe(2000);
+    expect(result.better).toEqual([]);
   });
 });

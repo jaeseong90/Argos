@@ -24,6 +24,7 @@ import { getEffectiveConfig, instanceKeys } from '../../../api/instances';
 import type { Untrusted } from '../../../api/untrusted';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { MISSING_DASH } from '../../../utils/missing';
 import { AlertDialog } from '../../alerts/common/AlertDialog';
@@ -246,7 +247,7 @@ export function ConfigEditor({ appId, config, names, onApplied }: ConfigEditorPr
         </label>
       </div>
       {hashDrift.length === 0 ? null : (
-        <p className="admin-warning" role="status" data-testid="admin-config-hash-drift">
+        <Notice tone="warn" live="polite" data-testid="admin-config-hash-drift">
           {t('admin:config.current.hashDrift', { count: hashDrift.length })}{' '}
           {hashDrift.map((id, index) => (
             <span key={id}>
@@ -254,7 +255,7 @@ export function ConfigEditor({ appId, config, names, onApplied }: ConfigEditorPr
               {names.has(id) ? <SafeText value={names.get(id)} /> : `#${String(id)}`}
             </span>
           ))}
-        </p>
+        </Notice>
       )}
       {effective.isError ? (
         <ErrorState
@@ -462,7 +463,7 @@ export function ConfigEditor({ appId, config, names, onApplied }: ConfigEditorPr
                   })}
             </p>
             {rejected.size === 0 ? null : (
-              <div className="admin-warning" data-testid="admin-config-diff-rejected">
+              <Notice tone="warn" data-testid="admin-config-diff-rejected">
                 <p>{t('admin:config.diff.rejected')}</p>
                 <ul>
                   {[...rejected.entries()].map(([instanceId, keys]) => (
@@ -476,7 +477,7 @@ export function ConfigEditor({ appId, config, names, onApplied }: ConfigEditorPr
                     </li>
                   ))}
                 </ul>
-              </div>
+              </Notice>
             )}
             {editProblem === null ? null : editProblem.kind === 'other' ? (
               <ErrorState compact error={errorInfo(error)} data-testid="admin-config-apply-error" />

@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import type { StatsBreakdown } from '../../../../api/stats';
-import { DataTable, type DataTableColumn } from '../../../../components/DataTable';
+import { COLUMN_WIDTH, DataTable, type DataTableColumn } from '../../../../components/DataTable';
 import { ValueText } from '../../../../components/ValueText';
 import { useFormat } from '../../../../i18n/format';
 import { StatsDelta, StatsValue } from '../../common/cells';
@@ -30,6 +30,11 @@ import {
 export interface TimeBreakdownProps {
   readonly composition: TimeComposition;
   readonly versions: VersionComparison;
+  /**
+   * Since when the deploy events are known (epoch ms): a version without a deploy since then ran
+   * before it, said with that date ("Before Nov 3") rather than a relative time capped at 30 days.
+   */
+  readonly deploysKnownSince: number;
   /** The XLog of this service and a version. */
   readonly versionHref: (row: StatsBreakdown) => string | null;
   /** The services list row is still loading. */
@@ -42,7 +47,18 @@ interface Part {
   readonly share: number | null;
 }
 
-export function TimeBreakdown({ composition, versions, versionHref, loading }: TimeBreakdownProps) {
+/** A short date of the screen locale ("Nov 3", "11월 3일"). */
+function shortDate(ms: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(ms);
+}
+
+export function TimeBreakdown({
+  composition,
+  versions,
+  deploysKnownSince,
+  versionHref,
+  loading,
+}: TimeBreakdownProps) {
   const { t } = useTranslation(['common', 'stats']);
   const format = useFormat();
   const navigate = useNavigate();
@@ -66,24 +82,27 @@ export function TimeBreakdown({ composition, versions, versionHref, loading }: T
         mono: true,
         maxLines: 1,
         hideable: false,
-        // Versions are short; the column grows with the card (first column, minmax).
+        // Versions are short; the column grows with the card.
         width: 96,
+        grow: 1,
       }),
       {
         id: 'deployed',
         header: t('stats:hub.versions.deployed'),
         value: (row) =>
           row.deployedAt === null
-            ? t('stats:hub.versions.beforeRange')
+            ? t('stats:hub.versions.beforeDate', {
+                date: shortDate(deploysKnownSince, format.locale),
+              })
             : format.dateTime(row.deployedAt),
-        width: 120,
+        width: COLUMN_WIDTH.datetime,
       },
       {
         id: 'count',
-        header: t('stats:columns.count'),
+        header: t('stats:columns.countRequests'),
         kind: 'count',
         value: (row) => row.row.count,
-        width: 64,
+        width: COLUMN_WIDTH.number,
         render: (row) => <StatsValue value={row.row.count} unit="count" />,
       },
       {
@@ -91,7 +110,8 @@ export function TimeBreakdown({ composition, versions, versionHref, loading }: T
         header: t('stats:columns.p95_ms'),
         kind: 'ms',
         value: (row) => row.row.p95_ms,
-        width: 88,
+        // The change of the newest version sits in the fixed change slot (≥ 136 px).
+        width: COLUMN_WIDTH.numberWithDelta,
         render: (row) => (
           <>
             <StatsValue value={row.row.p95_ms} unit="ms" />
@@ -113,7 +133,7 @@ export function TimeBreakdown({ composition, versions, versionHref, loading }: T
         header: t('stats:columns.error_rate'),
         kind: 'ratio',
         value: (row) => row.errorRate,
-        width: 88,
+        width: COLUMN_WIDTH.numberWithDelta,
         render: (row) => (
           <>
             <StatsValue value={row.errorRate} unit="ratio" />
@@ -131,7 +151,7 @@ export function TimeBreakdown({ composition, versions, versionHref, loading }: T
         ),
       },
     ],
-    [t, format, navigate, versionHref, change],
+    [t, format, navigate, versionHref, change, deploysKnownSince],
   );
   return (
     <section

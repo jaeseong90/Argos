@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Navigation icons of the side menu (docs/15 §3.3), from the bundled Ant Design set (docs/15 §2:
+// Navigation icons of the side menu (docs/15 §3.3) and the line icons of the top bar and shared
+// components (Notice, RowActions, the not-found page), from the bundled Ant Design set (docs/15 §2:
 // icons bundled, no external load). A name is the id of the menu screen (routes/screens.ts) or
 // one of the menu's own controls. Decorative: the caller hides it from assistive technology and
 // gives the link or button its name. The glyphs (about 8 KiB gzip) are a chunk of their own,
@@ -37,6 +38,27 @@ export const NAV_ICON_NAMES = [
   'about',
   'menu-collapse',
   'menu-expand',
+  // Shell and shared components (docs/15 §13.1: 16px line icons, no emoji).
+  'bell',
+  'account',
+  'more',
+  'notice-info',
+  'notice-warn',
+  'notice-error',
+  'notice-success',
+  'close',
+  'not-found',
+  // Trace rows (docs/15 §9.5): critical path, caller HTTP step, external call, not collected yet,
+  // not instrumented.
+  'trace-critical',
+  'trace-call',
+  'trace-external',
+  'trace-pending',
+  'trace-unknown',
+  // List navigation of a detail screen (back, previous, next).
+  'arrow-left',
+  'chevron-left',
+  'chevron-right',
 ] as const;
 
 export type NavIconName = (typeof NAV_ICON_NAMES)[number];

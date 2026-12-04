@@ -84,6 +84,36 @@ describe('WaterfallRow (docs/15 §8.4)', () => {
     expect(bar.style.width).toBe('10%');
   });
 
+  it('takes a colour token of its own (trace: per application), outlined or dimmed on request', () => {
+    const { unmount } = row({ tone: 'tx', colorToken: 'series-3' });
+    const bar = screen.getByTestId('waterfall-bar');
+    // The tone still names the row type; the colour is a custom property read by waterfall.css.
+    expect(bar).toHaveClass('waterfall-bar--tx', 'waterfall-bar--custom');
+    expect(bar).toHaveAttribute('data-color', 'series-3');
+    expect(bar.style.getPropertyValue('--waterfall-bar-color')).toBe('var(--series-3)');
+    expect(bar).not.toHaveClass('waterfall-bar--outline');
+    unmount();
+    const second = row({
+      tone: 'external',
+      dashed: true,
+      colorToken: 'series-1',
+      appearance: 'outline',
+    });
+    const call = screen.getByTestId('waterfall-bar');
+    expect(call).toHaveClass(
+      'waterfall-bar--custom',
+      'waterfall-bar--outline',
+      'waterfall-bar--dashed',
+    );
+    expect(call).not.toHaveClass('waterfall-bar--muted');
+    second.unmount();
+    row({ tone: 'tx', emphasis: 'muted' });
+    const muted = screen.getByTestId('waterfall-bar');
+    expect(muted).toHaveClass('waterfall-bar--muted');
+    expect(muted).not.toHaveClass('waterfall-bar--critical', 'waterfall-bar--custom');
+    expect(muted).not.toHaveAttribute('data-color');
+  });
+
   it('draws grey self-time and network/wait segments at their own positions', () => {
     row({
       startMs: 0,
@@ -183,13 +213,13 @@ describe('TimeScale (docs/15 §8.4)', () => {
     const scale = screen.getByTestId('waterfall-scale');
     expect(scale).toHaveAttribute('data-unit', 's');
     const ticks = screen.getAllByTestId('waterfall-scale-tick');
-    expect(ticks.map((t) => t.textContent)).toEqual(['0 s', '0.5 s', '1 s', '1.5 s']);
+    expect(ticks.map((t) => t.textContent)).toEqual(['0s', '0.5s', '1s', '1.5s']);
     expect(ticks[0]?.style.left).toBe('0%');
   });
 
   it('labels a short transaction in ms', () => {
     render(<TimeScale totalMs={42} />, { wrapper });
     expect(screen.getByTestId('waterfall-scale')).toHaveAttribute('data-unit', 'ms');
-    expect(screen.getAllByTestId('waterfall-scale-tick').at(-1)?.textContent).toBe('40 ms');
+    expect(screen.getAllByTestId('waterfall-scale-tick').at(-1)?.textContent).toBe('40ms');
   });
 });

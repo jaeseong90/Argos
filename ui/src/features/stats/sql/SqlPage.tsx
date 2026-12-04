@@ -18,15 +18,19 @@ import type { FilterValueLabel } from '../../../components/FilterChipBar';
 import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
 import { carriedState, StatsListQ } from '../../../state/urlState';
+import { dbTargetLabel } from '../../../utils/dbTarget';
+import { ListTrendStrip } from '../common/AppTrendStrip';
 import { statsKey, useStatsQuery } from '../common/data';
 import { sqlHref, xlogHref } from '../common/links';
 import type { SortOption } from '../common/ListControls';
+import { ListHeadline } from '../common/ListHeadline';
 import { applyClientFilters, singleEqValue, xlogFilters } from '../common/model';
+import { listTotalMs, useShareText } from '../common/share';
 import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
 import { RunningSqlCard } from './RunningSqlCard';
-import { SQL_ACCESSORS, sqlColumns, sqlRowKeys } from './sqlColumns';
+import { SQL_ACCESSORS, SQL_NARROW_HIDDEN, sqlColumns, sqlRowKeys } from './sqlColumns';
 
 const EMPTY_ROWS: readonly SqlStats[] = [];
 
@@ -73,6 +77,8 @@ export function SqlPage() {
     [appId, carried],
   );
   const estimated = rows.some((row) => row.estimated);
+  const totalMs = useMemo(() => listTotalMs(filtered.rows), [filtered.rows]);
+  const shareText = useShareText();
   const columns = useMemo(
     () =>
       sqlColumns(t, {
@@ -81,8 +87,10 @@ export function SqlPage() {
           void navigate(path);
         },
         estimated,
+        totalMs,
+        shareText,
       }),
-    [t, detailHref, navigate, estimated],
+    [t, detailHref, navigate, estimated, totalMs, shareText],
   );
   const rowKey = useMemo(() => sqlRowKeys(rows), [rows]);
 
@@ -91,7 +99,7 @@ export function SqlPage() {
     const targets = new Map<string, Untrusted>();
     const statements = new Map<string, Untrusted>();
     for (const row of rows) {
-      targets.set(row.db.db_id, row.db.target);
+      targets.set(row.db.db_id, dbTargetLabel(row.db));
       statements.set(row.sql_id, row.sql_normalized);
     }
     return (filter) =>
@@ -106,7 +114,7 @@ export function SqlPage() {
   const sortOptions = useMemo<SortOption[]>(
     () => [
       { field: 'sum_ms', label: t('stats:sort.sum_ms') },
-      { field: 'count', label: t('stats:sort.count') },
+      { field: 'count', label: t('stats:sort.countExecutions') },
       { field: 'avg_ms', label: t('stats:sort.avg_ms') },
       { field: 'p95_ms', label: t('stats:sort.p95_ms') },
       { field: 'errors', label: t('stats:sort.errors') },
@@ -118,6 +126,17 @@ export function SqlPage() {
     <StatsListShell
       testId="stats-sql"
       title={t('stats:sql.title')}
+      description={t('stats:sql.description')}
+      headline={
+        <ListHeadline
+          kind="sql"
+          rows={filtered.rows}
+          range={range}
+          name={(row) => row.sql_normalized}
+        />
+      }
+      narrowHidden={SQL_NARROW_HIDDEN}
+      trend={<ListTrendStrip list={list} />}
       caption={t('stats:sql.caption')}
       list={list}
       sortOptions={sortOptions}

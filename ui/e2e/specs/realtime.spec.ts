@@ -19,6 +19,45 @@ async function openLive(page: Page, appId: number, ws: WsStub): Promise<void> {
   await ws.waitForSubscription();
 }
 
+/** The open connection's subscriptions as sorted "topic params" strings. */
+function subscriptionKeys(ws: WsStub): string[] {
+  return ws
+    .subscriptions()
+    .map((s) => `${s.topic} ${JSON.stringify(s.params)}`)
+    .sort();
+}
+
+/**
+ * Every subscription the dashboard makes: the shell's counter subscribes at once, the live row's
+ * XLog and active panels (docs/15 §9.13) once the dashboard answer is in. The set is taken when the
+ * page is ready and the set has not changed for a second, so it holds all of them.
+ */
+async function settledSubscriptions(page: Page, ws: WsStub): Promise<string[]> {
+  await expect(page.getByTestId('dashboard-page')).toHaveAttribute(
+    'data-state',
+    /^(ready|empty)$/,
+    {
+      timeout: 30_000,
+    },
+  );
+  let last = subscriptionKeys(ws);
+  let stableSince = Date.now();
+  await expect
+    .poll(
+      () => {
+        const now = subscriptionKeys(ws);
+        if (JSON.stringify(now) !== JSON.stringify(last)) {
+          last = now;
+          stableSince = Date.now();
+        }
+        return now.length > 0 && Date.now() - stableSince >= 1_000;
+      },
+      { message: 'the dashboard subscriptions settle', timeout: 15_000, intervals: [250] },
+    )
+    .toBe(true);
+  return last;
+}
+
 test(
   'T-E2E-050 the stale badge appears after 10 s without frames and goes away with the next frame',
   { annotation: [RT, { type: 'req', description: 'F-U16' }] },
@@ -43,10 +82,7 @@ test(
   { annotation: RT },
   async ({ page, seed, ws }) => {
     await openLive(page, seed.primary_app_id, ws);
-    const before = ws
-      .subscriptions()
-      .map((s) => `${s.topic} ${JSON.stringify(s.params)}`)
-      .sort();
+    const before = await settledSubscriptions(page, ws);
     const dropped = Date.now();
     ws.drop();
     await ws.waitForConnections(2, 15_000);
@@ -54,14 +90,7 @@ test(
     // Back-off 1 s with +-20 % jitter before the first retry (docs/15 §10).
     expect(reconnectedAfter - dropped).toBeGreaterThanOrEqual(700);
     await ws.waitForSubscription();
-    await expect
-      .poll(() =>
-        ws
-          .subscriptions()
-          .map((s) => `${s.topic} ${JSON.stringify(s.params)}`)
-          .sort(),
-      )
-      .toEqual(before);
+    await expect.poll(() => subscriptionKeys(ws)).toEqual(before);
     // The badge is not shown while frames arrive on the new connection.
     const subscription = ws.subscriptions()[0];
     ws.push(subscription?.topic ?? 'counter', {});

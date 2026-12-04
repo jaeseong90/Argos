@@ -4,11 +4,17 @@
 // token after issue, rotation or approval, or a user's initial password. The value lives only in
 // the parent's state while this dialog is open; the parent drops it on close, so afterwards it is in
 // no DOM node, query or mutation cache, browser storage or URL. The server cannot show it again.
+// A token for a known application also shows how to install the agent with it (ADR-0010 C-273):
+// download from this server, `install.sh` (which asks for this token), the `-javaagent` option. The
+// commands never contain the token.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CodeBlock } from '../../../components/CodeBlock';
+import { Notice } from '../../../components/Notice';
 import { useFormat } from '../../../i18n/format';
 import { AlertDialog } from '../../alerts/common/AlertDialog';
+import { downloadCommands, installCommand, javaagentLine } from '../install/javaagent';
 
 import './admin.css';
 
@@ -19,6 +25,13 @@ export interface OnceSecret {
   readonly expiresAt?: string | null;
   /** Rotation: the previous token keeps working until this instant (ISO). */
   readonly previousValidUntil?: string | null;
+  /** The application of a token: the dialog then shows the install commands for it. */
+  readonly install?: {
+    readonly name: string;
+    readonly env: string;
+    /** argos.collector.public-address from the issue answer, null when not set. */
+    readonly collectorAddress: string | null;
+  };
 }
 
 export interface OnceSecretDialogProps {
@@ -47,7 +60,7 @@ export function OnceSecretDialog({ secret, onClose }: OnceSecretDialogProps) {
   return (
     <AlertDialog
       open
-      size="narrow"
+      size={isToken && secret.install !== undefined ? 'wide' : 'narrow'}
       title={isToken ? t('admin:common.once.tokenTitle') : t('admin:common.once.passwordTitle')}
       onClose={close}
       data-testid="admin-token-once"
@@ -62,9 +75,9 @@ export function OnceSecretDialog({ secret, onClose }: OnceSecretDialogProps) {
         </button>
       }
     >
-      <p className="admin-warning" data-testid="admin-token-once-notice">
+      <Notice tone="warn" data-testid="admin-token-once-notice">
         {t('admin:common.once.notice')}
-      </p>
+      </Notice>
       <input
         className="admin-input admin-secret"
         type="text"
@@ -125,7 +138,41 @@ export function OnceSecretDialog({ secret, onClose }: OnceSecretDialogProps) {
           {t('admin:common.once.previousValid', { time: format.dateTime(previous) })}
         </p>
       )}
-      {isToken ? <p className="admin-note">{t('admin:common.once.store')}</p> : null}
+      {isToken && secret.install === undefined ? (
+        <p className="admin-note">{t('admin:common.once.store')}</p>
+      ) : null}
+      {isToken && secret.install !== undefined ? (
+        <section
+          className="admin-field"
+          aria-label={t('admin:common.once.installTitle')}
+          data-testid="admin-token-once-install"
+        >
+          <h3 className="admin-panel__title">{t('admin:common.once.installTitle')}</h3>
+          <p className="admin-note">{t('admin:common.once.installHelp')}</p>
+          <CodeBlock
+            value={[
+              downloadCommands(),
+              installCommand(
+                secret.install.name,
+                secret.install.env,
+                undefined,
+                secret.install.collectorAddress,
+              ),
+            ].join('\n')}
+            label={t('admin:common.once.installTitle')}
+            foldLines={0}
+            data-testid="admin-token-once-commands"
+          />
+          <p className="admin-note">{t('admin:common.once.lineHelp')}</p>
+          <CodeBlock
+            value={javaagentLine()}
+            label={t('admin:common.once.lineHelp')}
+            foldLines={0}
+            data-testid="admin-token-once-line"
+          />
+          <p className="admin-field__help">{t('admin:common.once.upgradeHelp')}</p>
+        </section>
+      ) : null}
     </AlertDialog>
   );
 }

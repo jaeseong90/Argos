@@ -9,28 +9,28 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1, 4px) 6px;
+  gap: var(--space-1) 6px;
   min-width: 0;
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .hub-trail a {
-  color: var(--color-primary-text, #1f5bd1);
+  color: var(--color-primary-text);
 }
 
 .hub-trail__current {
   min-width: 0;
   max-width: 60ch;
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
 }
 
 .hub-pills {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -46,21 +46,21 @@
   display: inline-flex;
   align-items: center;
   height: 32px;
-  padding: 0 var(--space-3, 12px);
-  border: 1px solid var(--color-border-strong, #878e99);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg, #fff);
-  color: var(--color-text, #1f2328);
-  font-size: var(--fs-md, 13px);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--fs-md);
   white-space: nowrap;
 }
 
 /* Specific enough to win over SafeLink's link colour and hover underline (safe.css). */
 .stats-page a.hub-button--primary,
 .stats-page a.hub-button--primary:hover {
-  border-color: var(--color-primary, #2f6feb);
-  background: var(--color-primary, #2f6feb);
-  color: var(--color-on-primary, #fff);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
   text-decoration: none;
 }
@@ -68,12 +68,12 @@
 .hub-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #fff);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
@@ -82,32 +82,32 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-1, 4px) var(--space-3, 12px);
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
 }
 
 .hub-card__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 
 .hub-card__subtitle,
 .hub-muted {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .hub-card__link {
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
 .hub-notice {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* ------------------------------------------------------------------- key signals */
@@ -115,34 +115,34 @@
 .hub-signals {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .hub-signal {
-  gap: var(--space-1, 4px);
-  padding: var(--space-3, 12px) 14px var(--space-2, 8px);
+  gap: var(--space-1);
+  padding: var(--space-3) 14px var(--space-2);
 }
 
 .hub-signal__title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 
 .hub-signal__legend {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-2, 8px);
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  gap: 2px var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
 }
 
 .hub-swatch {
   display: inline-block;
   width: 10px;
   height: 2px;
-  margin-right: var(--space-1, 4px);
+  margin-right: var(--space-1);
   vertical-align: middle;
   background: currentcolor;
 }
@@ -162,22 +162,36 @@
   white-space: nowrap;
 }
 
-.hub-signal__value--down {
-  color: var(--color-error-text, #a61b1b);
+.hub-signal__value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
-.hub-signal__value--warn {
-  color: var(--status-warn-text, #a33a00);
+/* "p95" / "SQL" before the figure: the label of the number, at the unit's size. */
+.hub-signal__prefix {
+  color: var(--color-text-muted);
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+
+.hub-signal__value--down .kpi-value__number {
+  color: var(--color-error-text);
+}
+
+.hub-signal__value--warn .kpi-value__number {
+  color: var(--status-warn-text);
 }
 
 .hub-signal__sub {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--space-2, 8px);
+  gap: 2px var(--space-2);
   min-height: 18px;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -188,8 +202,8 @@
 .hub-signal__foot {
   min-height: 15px;
   overflow: hidden;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -201,12 +215,12 @@
 }
 
 .hub-spark__axis {
-  stroke: var(--chart-grid, #eceef1);
+  stroke: var(--chart-grid);
   stroke-width: 1;
 }
 
 .hub-spark__deploy {
-  stroke: var(--color-primary-text, #1f5bd1);
+  stroke: var(--color-primary-text);
   stroke-dasharray: 3 3;
   stroke-width: 1;
 }
@@ -222,42 +236,37 @@
   stroke: none;
 }
 
-/* Series colours fixed per metric (docs/15 §13.1): requests series-1, p95 series-2, p99 series-4,
-   error rate status-down. */
+/* Series colours fixed per metric (docs/15 §13.1, charts/metricColors.ts): requests series-1,
+   p95 series-5, p99 series-4, error rate status-down. */
 .hub-color--requests {
-  color: var(--series-1, #2f6feb);
-  stroke: var(--series-1, #2f6feb);
+  color: var(--series-1);
+  stroke: var(--series-1);
 }
 
 .hub-color--p95 {
-  color: var(--series-2, #c2410c);
-  stroke: var(--series-2, #c2410c);
-}
-
-.hub-color--p99 {
-  color: var(--series-4, #7c3aed);
-  stroke: var(--series-4, #7c3aed);
+  color: var(--series-5);
+  stroke: var(--series-5);
 }
 
 .hub-color--errors {
-  color: var(--status-down, #c62828);
-  stroke: var(--status-down, #c62828);
+  color: var(--status-down);
+  stroke: var(--status-down);
 }
 
 /* Time composition: the step type colours (SQL, external call, the rest of the request). */
 .hub-color--sql {
-  color: var(--step-sql, #2563eb);
-  background: var(--step-sql, #2563eb);
+  color: var(--step-sql);
+  background: var(--step-sql);
 }
 
 .hub-color--ext {
-  color: var(--step-http, #7c3aed);
-  background: var(--step-http, #7c3aed);
+  color: var(--step-http);
+  background: var(--step-http);
 }
 
 .hub-color--rest {
-  color: var(--step-method, #64748b);
-  background: var(--step-method, #64748b);
+  color: var(--step-method);
+  background: var(--step-method);
 }
 
 .hub-stack {
@@ -265,7 +274,7 @@
   overflow: hidden;
   height: 10px;
   border-radius: 4px;
-  background: var(--color-surface, #f7f8fa);
+  background: var(--color-surface);
 }
 
 .hub-stack--large {
@@ -283,32 +292,39 @@
   height: 100%;
 }
 
+/* A 1px gap between segments, so neighbouring parts never merge into one block. */
+.hub-stack__part + .hub-stack__part {
+  box-shadow: inset 1px 0 0 var(--color-bg);
+}
+
 .hub-signal .hub-stack {
-  margin: var(--space-3, 12px) 0 var(--space-2, 8px);
+  margin: var(--space-3) 0 var(--space-2);
 }
 
 .hub-composition-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-3, 12px);
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  gap: 2px var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
 /* ------------------------------------------------------- time breakdown and versions */
 
+/* The time breakdown card holds the version table (five columns): it gets the wider share, so the
+   table fits without a sideways scroll at 1366 px; the histogram scales to the rest. */
 .hub-pair {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3, 12px);
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .hub-breakdown {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   margin: 0;
 }
 
@@ -318,8 +334,8 @@
 
 .hub-breakdown__item dt {
   overflow: hidden;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -333,25 +349,25 @@
 }
 
 .hub-breakdown__ms {
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 700;
 }
 
 .hub-breakdown__share {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
 }
 
 .hub-versions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
-  padding-top: var(--space-3, 12px);
-  border-top: 1px solid var(--color-border, #e2e5ea);
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
 .hub-versions__title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
   font-weight: 700;
 }
 
@@ -370,49 +386,49 @@
 }
 
 .hub-histogram__bar {
-  fill: var(--point-normal, #3b82f6);
+  fill: var(--point-normal);
 }
 
 .hub-histogram__bar--slow {
-  fill: var(--point-slow, #f59e0b);
+  fill: var(--point-slow);
 }
 
 .hub-histogram__bar--error {
-  fill: var(--point-error, #dc2626);
+  fill: var(--point-error);
 }
 
 .hub-histogram__baseline {
-  stroke: var(--color-border, #e2e5ea);
+  stroke: var(--color-border);
   stroke-width: 1;
 }
 
 .hub-histogram__marker {
-  stroke: var(--color-text, #1f2328);
+  stroke: var(--color-text);
   stroke-dasharray: 3 3;
   stroke-width: 1;
 }
 
 .hub-histogram__marker--p95 {
-  stroke: var(--status-warn-text, #a33a00);
+  stroke: var(--status-warn-text);
 }
 
 .hub-histogram__label {
   position: absolute;
   top: 0;
-  padding-left: var(--space-1, 4px);
-  color: var(--color-text, #1f2328);
-  font-size: var(--fs-xs, 11px);
+  padding-left: var(--space-1);
+  color: var(--color-text);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .hub-histogram__label--p95 {
-  color: var(--status-warn-text, #a33a00);
+  color: var(--status-warn-text);
 }
 
 .hub-histogram__label--end {
   transform: translateX(-100%);
-  padding-right: var(--space-1, 4px);
+  padding-right: var(--space-1);
   padding-left: 0;
 }
 
@@ -424,14 +440,14 @@
 
 .hub-histogram__label {
   border-radius: 2px;
-  background: color-mix(in srgb, var(--color-bg, #ffffff) 85%, transparent);
+  background: color-mix(in srgb, var(--color-bg) 85%, transparent);
 }
 
 .hub-histogram__axis {
   position: relative;
   height: 16px;
-  color: var(--chart-axis, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--chart-axis);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -452,73 +468,113 @@
 .hub-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-3, 12px);
+  gap: 2px var(--space-3);
   margin: 0;
   padding: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   list-style: none;
 }
 
 .hub-swatch--normal {
-  color: var(--point-normal, #3b82f6);
+  color: var(--point-normal);
 }
 
 .hub-swatch--slow {
-  color: var(--point-slow, #f59e0b);
+  color: var(--point-slow);
 }
 
 .hub-swatch--error {
-  color: var(--point-error, #dc2626);
+  color: var(--point-error);
 }
 
 /* ------------------------------------------------------------------ tabs, sidebar */
 
+/* The tabs card and the dependencies side by side from 1600 px, each as tall as its content (a
+   stretched tabs card showed an empty block under a short table); below 1600 px the tabs take the
+   whole width (the identifying columns need it) and the dependencies sit under them in columns. */
 .hub-main {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
+@media (max-width: 1599px) {
+  .hub-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hub-deps .hub-deps__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: var(--space-2);
+  }
+}
+
 .hub-tabs-card {
-  gap: var(--space-2, 8px);
-  padding-top: var(--space-1, 4px);
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+/* The tab bar: the tabs on the left, the panel's info icons on the right, one hairline under
+   both. */
+.hub-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.hub-tabs-bar__notes {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
 }
 
 .hub-tabs {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
-  border-bottom: 1px solid var(--color-border, #e2e5ea);
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .hub-tab {
+  margin-bottom: -1px;
   height: 40px;
-  padding: 0 var(--space-3, 12px);
+  padding: 0 var(--space-3);
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   font: inherit;
   cursor: pointer;
 }
 
 .hub-tab[aria-selected='true'] {
-  border-bottom-color: var(--color-primary, #2f6feb);
-  color: var(--color-text, #1f2328);
+  border-bottom-color: var(--color-primary);
+  color: var(--color-text);
   font-weight: 700;
 }
 
+.hub-tab[data-empty='true']:not([aria-selected='true']) .hub-tab__count {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
 .hub-tab:focus-visible {
-  outline: 2px solid var(--color-focus, #2f6feb);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
 .hub-tab__count {
-  margin-left: var(--space-1, 4px);
-  color: var(--color-text-muted, #5f6774);
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -526,19 +582,20 @@
 .hub-tabpanel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .hub-tabpanel .stats-section__title {
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
 }
 
 .hub-share {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 140px;
+  width: 100%;
+  max-width: 140px;
   min-width: 0;
 }
 
@@ -548,36 +605,36 @@
   min-width: 24px;
   height: 6px;
   border-radius: 3px;
-  background: var(--color-surface, #f7f8fa);
+  background: var(--color-surface);
 }
 
 .hub-share__fill {
   display: block;
   height: 100%;
-  background: var(--step-sql, #2563eb);
+  background: var(--step-sql);
 }
 
 .hub-db {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .hub-deps {
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .hub-deps__label {
-  margin: var(--space-1, 4px) 0 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
 }
 
 .hub-deps__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -589,19 +646,19 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 6px var(--space-2, 8px);
-  border-radius: var(--radius, 6px);
-  background: var(--color-surface, #f7f8fa);
-  color: var(--color-text, #1f2328);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
   text-decoration: none;
 }
 
 .hub-deps a.hub-dep:hover {
-  background: var(--color-hover, #eef2f7);
+  background: var(--color-hover);
 }
 
 .hub-deps a.hub-dep:focus-visible {
-  outline: 2px solid var(--color-focus, #2f6feb);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -619,8 +676,8 @@
 
 .hub-dep__kind {
   flex: none;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -629,40 +686,40 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 6px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .hub-flag {
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .hub-flag--down {
-  color: var(--color-error-text, #a61b1b);
+  color: var(--color-error-text);
 }
 
 .hub-flag--warn {
-  color: var(--status-warn-text, #a33a00);
+  color: var(--status-warn-text);
 }
 
 .hub-trend {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 /* ---------------------------------------------------- SQL list: running now */
 
 .running-sql {
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .running-sql__instances {
   display: inline-flex;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
   overflow: hidden;
 }
@@ -677,15 +734,15 @@
 .hub-skeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .hub-skeleton__bar {
   display: block;
   min-height: 12px;
-  border-radius: var(--radius, 6px);
-  background: var(--color-hover, #eef2f7);
+  border-radius: var(--radius);
+  background: var(--color-hover);
   animation: hub-pulse 1.2s ease-in-out infinite;
 }
 
@@ -737,4 +794,82 @@
   .hub-main {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* A few failures among many executions: a fact, not a signal (docs/15 §13.1 "색은 신호에만"). */
+.hub-flag--muted {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* The legend's notes (where p50/p95 come from, the log axis): muted, after the swatches. */
+.hub-legend__note {
+  color: var(--color-text-muted);
+}
+
+/* "Show all" under the first five dependencies: a text button in the link colour. */
+.hub-deps__more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.hub-deps__more:hover {
+  text-decoration: underline;
+}
+
+.hub-deps__more:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* The Apdex card's scale: poor (< 0.70), fair (< 0.85) and good zones as faint tints, the value
+   as a dark tick on it. */
+.hub-apdex {
+  position: relative;
+  display: flex;
+  height: 10px;
+  margin: var(--space-3) 0 var(--space-2);
+  overflow: visible;
+  border-radius: 4px;
+}
+
+.hub-apdex__zone {
+  display: block;
+  height: 100%;
+}
+
+.hub-apdex__zone--poor {
+  flex: 0 0 70%;
+  border-radius: 4px 0 0 4px;
+  background: var(--status-down-bg);
+  box-shadow: inset 0 0 0 1px var(--status-down-border);
+}
+
+.hub-apdex__zone--fair {
+  flex: 0 0 15%;
+  background: var(--status-warn-bg);
+  box-shadow: inset 0 0 0 1px var(--status-warn-border);
+}
+
+.hub-apdex__zone--good {
+  flex: 1 1 auto;
+  border-radius: 0 4px 4px 0;
+  background: var(--status-up-bg);
+  box-shadow: inset 0 0 0 1px var(--status-up-border);
+}
+
+.hub-apdex__mark {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--color-text);
 }

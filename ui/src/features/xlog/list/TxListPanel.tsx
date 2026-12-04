@@ -29,7 +29,9 @@ import {
   type XLogSearchQuery,
 } from '../../../api/transactionSearch';
 import { DataTable, type SortSpec } from '../../../components/DataTable';
+import { EmptyState } from '../../../components/EmptyState';
 import { addCellFilter, type CellFilter, type FilterSpec } from '../../../components/filters';
+import { Notice } from '../../../components/Notice';
 import { toUrlFilters } from '../../../state/filters';
 import { FILTER_MAX, KINDS, type Filter, type Kind } from '../../../state/urlState';
 import type { XLogBuffer } from '../../../xlog/XLogBuffer';
@@ -398,23 +400,23 @@ export function TxListPanel({
         data-testid="xlog-list-unapplied"
       />
       {hasSelection && !withUserId && rows.length > 0 ? (
-        <p className="xlog-list__note" data-testid="xlog-list-user-note">
+        <Notice tone="muted" data-testid="xlog-list-user-note">
           {t('xlog:list.userNotCollected')}
-        </p>
+        </Notice>
       ) : null}
       {limitHint ? (
-        <p className="xlog-list__note" role="status" data-testid="xlog-list-filter-limit">
+        <Notice tone="warn" live="polite" data-testid="xlog-list-filter-limit">
           {t('xlog:list.filterLimit', { max: FILTER_MAX })}
-        </p>
+        </Notice>
       ) : null}
       {csvKind === null || csvError === null ? null : (
-        <p className="xlog-list__error" role="alert" data-testid="xlog-list-csv-error">
+        <Notice tone="error" live="assertive" data-testid="xlog-list-csv-error">
           {csvKind === 'limit'
             ? t('xlog:list.csvError.limit')
             : csvKind === 'rateLimited'
               ? t('xlog:list.csvError.rateLimited', { seconds: csvError.retryAfterSeconds ?? 0 })
               : t('xlog:list.csvError.other', { status: csvError.status ?? 0 })}
-        </p>
+        </Notice>
       )}
       {hasSelection ? (
         <DataTable<TxRow>
@@ -464,9 +466,12 @@ export function TxListPanel({
           maxHeight={LIST_VIEWPORT_PX}
         />
       ) : (
-        <p className="xlog-list__idle" data-testid="xlog-list-idle">
-          {t('xlog:list.noSelection')}
-        </p>
+        <EmptyState
+          compact
+          title={t('xlog:list.idle.title')}
+          description={t('xlog:list.noSelection')}
+          data-testid="xlog-list-idle"
+        />
       )}
     </section>
   );

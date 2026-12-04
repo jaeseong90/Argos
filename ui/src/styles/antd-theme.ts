@@ -1,76 +1,98 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Ant Design theme built from the design tokens (docs/15 §13, styles/tokens.ts). src/app passes it
-// to <ConfigProvider theme={createAntdTheme(...)} csp={{ nonce }}>. This module does not import
-// antd (the lint keeps antd imports inside src/components and src/app); the returned object is a
-// plain literal that is assignable to antd's ThemeConfig, which components/antdTheme.test.tsx
-// checks with the real type.
+// to <ConfigProvider theme={...} csp={{ nonce }}> (app/AntdRoot.tsx), with Ant Design's dark
+// algorithm added for the dark theme (ADR-0010 C-271). This module does not import antd (the lint
+// keeps antd imports inside src/components and src/app); the returned object is a plain literal
+// that is assignable to antd's ThemeConfig, which components/antdTheme.test.tsx checks with the
+// real type. The colours come from a reader: in the page the current CSS values (resolveColor, read
+// again on every theme change), in tests the built-in values of a theme.
 
-import { parseHexColor } from './contrast';
-import { colorTokens, fontFamilies, fontSizeTokens, shapeTokens } from './tokens';
+import {
+  fontFamilies,
+  fontSizeTokens,
+  shapeTokens,
+  themeColorReader,
+  type ColorReader,
+  type ColorScheme,
+} from './tokens';
 
-/**
- * Alpha of Ant Design's derived disabled text (colorTextQuaternary of its default algorithm: 25 % of
- * colorTextBase). Disabled text keeps that value although the theme raises colorTextQuaternary.
- */
-export const DISABLED_TEXT_ALPHA = 0.25;
-
-/** `rgba(r, g, b, alpha)` of a hex colour. */
-function withAlpha(hex: string, alpha: number): string {
-  const [r, g, b] = parseHexColor(hex);
-  return `rgba(${String(r)}, ${String(g)}, ${String(b)}, ${String(alpha)})`;
-}
-
-/** Options of the theme: reduced motion turns off Ant Design animations (prefers-reduced-motion). */
+/** Options of the theme. */
 export interface AntdThemeOptions {
+  /** Reduced motion turns off Ant Design animations (prefers-reduced-motion). */
   readonly reducedMotion?: boolean;
+  /** The theme in effect (default light). The caller adds Ant Design's dark algorithm for dark. */
+  readonly scheme?: ColorScheme;
+  /** Where the colours come from (default: the built-in values of `scheme`). */
+  readonly color?: ColorReader;
 }
 
 /** Ant Design theme from the design tokens; `motion: false` when reduced motion is requested. */
 export function createAntdTheme(options: AntdThemeOptions = {}) {
+  const scheme = options.scheme ?? 'light';
+  const color = options.color ?? themeColorReader(scheme);
+  const token = {
+    colorPrimary: color('color-primary'),
+    colorInfo: color('color-primary'),
+    colorLink: color('color-primary-text'),
+    colorSuccess: color('status-up'),
+    colorWarning: color('status-stale'),
+    colorError: color('status-down'),
+    colorTextBase: color('color-text'),
+    colorText: color('color-text'),
+    colorTextSecondary: color('color-text-muted'),
+    colorTextDescription: color('color-text-muted'),
+    // Ant Design derives these from colorTextBase with alpha 0.45 (tertiary, icons) and 0.25
+    // (quaternary, placeholders): 2.75:1 and 1.68:1 on white, below the 4.5:1 of docs/15 §13.
+    // Placeholders (AppSelect, inputs), tertiary text, the quaternary select arrow and clear
+    // icons, and icons use the muted text colour (>= 4.5:1 on color-bg and color-surface,
+    // components/antdTheme.test.tsx).
+    colorTextPlaceholder: color('color-text-muted'),
+    colorTextTertiary: color('color-text-muted'),
+    colorTextQuaternary: color('color-text-muted'),
+    colorIcon: color('color-text-muted'),
+    colorIconHover: color('color-text'),
+    // One disabled face for every control (UI review round 4): the grey face, border and text of
+    // the disabled tokens, the same as a disabled button, segmented control and time range picker
+    // (components/controls.css). Ant Design would otherwise derive its own (a lighter fill and, in
+    // the dark algorithm, a bluish border from the background). WCAG 1.4.3 exempts inactive
+    // controls; the disabled text stays lighter than placeholders.
+    colorTextDisabled: color('color-disabled-text'),
+    colorBgContainerDisabled: color('color-disabled-bg'),
+    colorBorderDisabled: color('color-disabled-border'),
+    colorBgBase: color('color-bg'),
+    colorBgContainer: color('color-bg'),
+    // Dropdowns and popovers sit on the overlay level (white in the light theme).
+    colorBgElevated: color('color-overlay'),
+    colorBgLayout: color('color-surface'),
+    colorBorder: color('color-border-strong'),
+    colorBorderSecondary: color('color-border'),
+    fontFamily: fontFamilies.sans,
+    fontFamilyCode: fontFamilies.mono,
+    fontSize: fontSizeTokens['fs-md'],
+    fontSizeSM: fontSizeTokens['fs-sm'],
+    fontSizeLG: fontSizeTokens['fs-lg'],
+    borderRadius: shapeTokens.radius,
+    controlHeight: shapeTokens['row-h'] + 4,
+    lineWidthFocus: 2,
+    motion: options.reducedMotion !== true,
+  };
+  if (scheme === 'light') {
+    // The light theme keeps Ant Design's derived hover, selection and tooltip colours.
+    return { hashed: false, token };
+  }
   return {
     // One Ant Design version in the bundle: no hashed class names needed.
     hashed: false,
     token: {
-      colorPrimary: colorTokens['color-primary'],
-      colorInfo: colorTokens['color-primary'],
-      colorLink: colorTokens['color-primary-text'],
-      colorSuccess: colorTokens['status-up'],
-      colorWarning: colorTokens['status-stale'],
-      colorError: colorTokens['status-down'],
-      colorTextBase: colorTokens['color-text'],
-      colorText: colorTokens['color-text'],
-      colorTextSecondary: colorTokens['color-text-muted'],
-      colorTextDescription: colorTokens['color-text-muted'],
-      // Ant Design derives these from colorTextBase with alpha 0.45 (tertiary, icons) and 0.25
-      // (quaternary, placeholders): 2.75:1 and 1.68:1 on white, below the 4.5:1 of docs/15 §13.
-      // Placeholders (AppSelect, inputs), tertiary text, the quaternary select arrow and clear
-      // icons, and icons use the muted text colour (>= 4.5:1 on color-bg and color-surface,
-      // components/antdTheme.test.tsx).
-      colorTextPlaceholder: colorTokens['color-text-muted'],
-      colorTextTertiary: colorTokens['color-text-muted'],
-      colorTextQuaternary: colorTokens['color-text-muted'],
-      colorIcon: colorTokens['color-text-muted'],
-      colorIconHover: colorTokens['color-text'],
-      // Disabled text stays at Ant Design's derived value (Ant Design would otherwise derive it from
-      // the raised colorTextQuaternary): WCAG 1.4.3 exempts inactive controls, and disabled must stay
-      // visibly different from enabled and placeholder text.
-      colorTextDisabled: withAlpha(colorTokens['color-text'], DISABLED_TEXT_ALPHA),
-      colorBgBase: colorTokens['color-bg'],
-      colorBgContainer: colorTokens['color-bg'],
-      colorBgElevated: colorTokens['color-bg'],
-      colorBgLayout: colorTokens['color-surface'],
-      colorBorder: colorTokens['color-border-strong'],
-      colorBorderSecondary: colorTokens['color-border'],
-      fontFamily: fontFamilies.sans,
-      fontFamilyCode: fontFamilies.mono,
-      fontSize: fontSizeTokens['fs-md'],
-      fontSizeSM: fontSizeTokens['fs-sm'],
-      fontSizeLG: fontSizeTokens['fs-lg'],
-      borderRadius: shapeTokens.radius,
-      controlHeight: shapeTokens['row-h'] + 4,
-      lineWidthFocus: 2,
-      motion: options.reducedMotion !== true,
+      ...token,
+      // The dark algorithm derives these from its own neutral greys; the shell's tokens keep
+      // tooltips, option hover and the chosen option in the same layers as the rest of the page.
+      colorBgSpotlight: color('color-inverse-bg'),
+      colorTextLightSolid: color('color-on-primary'),
+      controlItemBgHover: color('color-hover'),
+      controlItemBgActive: color('color-selected'),
+      controlItemBgActiveHover: color('color-selected'),
     },
   };
 }

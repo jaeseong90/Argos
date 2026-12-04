@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installCanvasMock, mockLayout, type RecordingContext } from '../../test/canvasMock';
+import { darkColorTokens, withAlpha } from '../styles/tokens';
 
 import { XLogEngine, type EngineEnvironment, type EngineProps } from './engine';
 import type { FrameSample } from './perf';
@@ -285,5 +286,38 @@ describe('batch units on the y axis (docs/15 §7.2 "배치 단위", 05 §2.1-6)'
     h.runFrames();
     expect(new Set(units)).toEqual(new Set(['s']));
     expect(h.container.dataset['yUnit']).toBe('s');
+  });
+});
+
+describe('XLogEngine colour theme (ADR-0010 C-271)', () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-theme');
+  });
+
+  it('reads the overlay colours again and redraws everything on a theme change', () => {
+    const h = setup({ outages: [{ from: FROM + 10_000, to: FROM + 20_000 }] });
+    h.runFrames();
+    const lightFill = h
+      .overlayCtx()
+      .named('fillRect')
+      .find((call) => call.fillStyle.startsWith('rgba(139, 146, 156'));
+    expect(lightFill).toBeDefined();
+    h.overlayCtx().reset();
+    // jsdom has no stylesheet: resolveColor falls back to the theme named on <html>.
+    document.documentElement.setAttribute('data-theme', 'dark');
+    h.engine.themeChanged();
+    h.engine.update({ ...h.props, mapping: statusColorMapping() });
+    const frames = h.runFrames();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.pointsDrawn).toBe(true);
+    expect(frames[0]?.full).toBe(true);
+    const darkFill = withAlpha(darkColorTokens['outage-hatch'], 0.16);
+    expect(
+      h
+        .overlayCtx()
+        .named('fillRect')
+        .map((call) => call.fillStyle),
+    ).toContain(darkFill);
+    expect(h.overlayCtx().texts.length).toBeGreaterThan(0);
   });
 });

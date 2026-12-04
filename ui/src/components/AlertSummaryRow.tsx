@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// One active alert as a link row (ADR-0010 C-227 (4)): state label with the severity, the rule
-// name, then the application, target, value/threshold with the rule's unit and the time since the
-// firing. The rule name has the priority width: it takes its own first line and wraps to a second
-// one before it is clamped (the full name stays in the title), so the overview panel at 1366 px no
-// longer cuts it to 'E…' when the application and target names are long. Rule, application and
-// target names are entered or collected strings (SafeText, SEC-60). Shared by the overview and
-// dashboard firing panels; not imported by the shell (initial route, C-218 (1)).
+// One active alert as a link row (ADR-0010 C-227 (4)): the state label with the severity and the
+// rule name on the first line; the application, target, value/threshold with the rule's unit and,
+// at the right end of that second line, the time since the firing. The rule name has the priority
+// width: it wraps to a second line before it is clamped (the full name stays in the title), so the
+// overview panel at 1366 px no longer cuts it to 'E…' and the time never wraps onto a line of its
+// own (UI review round 3). Rule, application and target names are entered or collected strings
+// (SafeText, SEC-60). Shared by the overview and dashboard firing panels and the alerts widget of
+// custom dashboards (one alert-row grammar); not imported by the shell (initial route, C-218 (1)).
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { Untrusted } from '../api/untrusted';
 import { useFormat } from '../i18n/format';
 
 import { AlertStateLabel, type AlertSeverity } from './AlertStateLabel';
+import { ruleDisplayName } from './ruleName';
 import { SafeText } from './SafeText';
 
 import './alertRow.css';
@@ -23,6 +26,7 @@ export interface AlertSummary {
   readonly state: string | null;
   readonly severity: AlertSeverity | null;
   readonly rule: Untrusted | null;
+  /** The application name; null for an alert without one (see `appFallback`). */
   readonly app?: Untrusted | null;
   readonly target?: Untrusted | null;
   /** Epoch ms of the firing start. */
@@ -39,6 +43,11 @@ export interface AlertSummaryRowProps {
    * overview panel, so its chunk (initial path, C-218 (1)) does not carry the value formatting.
    */
   readonly value?: ReactNode;
+  /**
+   * Translated text in the application's place when the alert has no application name (a server
+   * alert: "Argos server"; an application the viewer cannot see: "Application #12").
+   */
+  readonly appFallback?: string;
   /** Extra test ids around the rule and target names (the panels' own ids, kept stable). */
   readonly ruleTestId?: string;
   readonly targetTestId?: string;
@@ -50,21 +59,26 @@ export function AlertSummaryRow({
   alert,
   sinceFormat = 'relative',
   value,
+  appFallback,
   ruleTestId,
   targetTestId,
   className,
 }: AlertSummaryRowProps) {
   const format = useFormat();
+  const { t } = useTranslation();
   const { state, severity, rule, since } = alert;
   const app = alert.app ?? null;
-  const target = alert.target ?? null;
+  // A rule on the whole application names it as its target too: say it once ("app-01", not
+  // "app-01 app-01").
+  const target = alert.target === app ? null : (alert.target ?? null);
   const classes = ['alert-summary-row'];
   if (className !== undefined) {
     classes.push(className);
   }
   const ruleText = (
     <SafeText
-      value={rule}
+      // Built-in rules still named by their template show in the screen language (C-271).
+      value={rule === null ? null : ruleDisplayName(t, rule)}
       maxLines={2}
       className="alert-summary-row__rule-text"
       data-testid="alert-row-rule"
@@ -73,6 +87,9 @@ export function AlertSummaryRow({
   const targetText =
     target === null ? null : <SafeText value={target} className="alert-summary-row__target-text" />;
   const showValue = value !== undefined && value !== null;
+  const fallback = app === null && appFallback !== undefined ? appFallback : null;
+  const hasMeta =
+    app !== null || fallback !== null || target !== null || showValue || since !== null;
   return (
     <Link to={href} className={classes.join(' ')} data-testid="alert-summary-row">
       <span className="alert-summary-row__head">
@@ -80,21 +97,22 @@ export function AlertSummaryRow({
         <span className="alert-summary-row__rule" data-testid={ruleTestId}>
           {ruleText}
         </span>
-        {since === null ? null : (
-          <time className="alert-summary-row__since" dateTime={new Date(since).toISOString()}>
-            {sinceFormat === 'relative' ? format.relative(since) : format.dateTime(since)}
-          </time>
-        )}
       </span>
-      {app === null && target === null && !showValue ? null : (
+      {!hasMeta ? null : (
         <span className="alert-summary-row__meta">
           {app === null ? null : <SafeText value={app} className="alert-summary-row__app" />}
+          {fallback === null ? null : <span className="alert-summary-row__app">{fallback}</span>}
           {targetText === null ? null : (
             <span className="alert-summary-row__target" data-testid={targetTestId}>
               {targetText}
             </span>
           )}
-          {showValue ? value : null}
+          {showValue ? <span className="alert-summary-row__value">{value}</span> : null}
+          {since === null ? null : (
+            <time className="alert-summary-row__since" dateTime={new Date(since).toISOString()}>
+              {sinceFormat === 'relative' ? format.relative(since) : format.dateTime(since)}
+            </time>
+          )}
         </span>
       )}
     </Link>

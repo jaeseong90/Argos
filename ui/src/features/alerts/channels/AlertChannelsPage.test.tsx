@@ -86,6 +86,12 @@ async function ready(): Promise<HTMLElement> {
   return page;
 }
 
+/** Opens the "⋯" menu of a channel row and returns the item with that test id. */
+function menuItem(channelId: string, testId: string): HTMLElement {
+  fireEvent.click(within(tableRow(channelId)).getByTestId('row-actions-more'));
+  return within(screen.getByTestId('row-actions-menu')).getByTestId(testId);
+}
+
 function tableRow(channelId: string): HTMLElement {
   const element = document.querySelector<HTMLElement>(
     `[data-table-id="alert-channels"] [data-row-key="${channelId}"]`,
@@ -263,7 +269,7 @@ describe('create and edit with masking (SEC-52, docs/16 §8)', () => {
     );
     renderPage('admin');
     await ready();
-    fireEvent.click(within(tableRow('c-1')).getByTestId('alert-channel-edit'));
+    fireEvent.click(menuItem('c-1', 'alert-channel-edit'));
     const editor = await screen.findByTestId('alert-channel-editor', {}, FIND);
     expect(within(editor).getByTestId('alert-channel-current-target')).toHaveTextContent(MASKED);
     expect(within(editor).getByTestId('alert-channel-field-target')).toHaveValue('');
@@ -379,7 +385,7 @@ describe('test send, key rotation and delete', () => {
     );
     const { queryClient } = renderPage('admin');
     await ready();
-    fireEvent.click(within(tableRow('c-1')).getByTestId('alert-channel-rotate-key'));
+    fireEvent.click(menuItem('c-1', 'alert-channel-rotate-key'));
     const confirm = await screen.findByTestId('alert-channel-confirm', {}, FIND);
     expect(stub.calls('POST /api/v1/alerts/channels/c-1/signing-key/rotate')).toHaveLength(0);
     fireEvent.click(within(confirm).getByTestId('alert-channel-confirm-ok'));
@@ -429,7 +435,7 @@ describe('test send, key rotation and delete', () => {
     );
     renderPage('admin');
     await ready();
-    fireEvent.click(within(tableRow('c-1')).getByTestId('alert-channel-delete'));
+    fireEvent.click(menuItem('c-1', 'alert-channel-delete'));
     const confirm = await screen.findByTestId('alert-channel-confirm', {}, FIND);
     fireEvent.click(within(confirm).getByTestId('alert-channel-confirm-ok'));
     const inUse = await within(confirm).findByTestId('alert-channel-in-use', {}, FIND);
@@ -440,7 +446,7 @@ describe('test send, key rotation and delete', () => {
     });
     // A second try is not offered for the conflict; cancel and delete again after the rule change.
     fireEvent.keyDown(confirm, { key: 'Escape' });
-    fireEvent.click(within(tableRow('c-1')).getByTestId('alert-channel-delete'));
+    fireEvent.click(menuItem('c-1', 'alert-channel-delete'));
     const again = await screen.findByTestId('alert-channel-confirm', {}, FIND);
     fireEvent.click(within(again).getByTestId('alert-channel-confirm-ok'));
     await waitFor(() => {

@@ -57,6 +57,30 @@ export function writeLanguagePreference(language: string): void {
 }
 
 /**
+ * Colour theme chosen in the account menu or on the account page (ADR-0010 C-271): the stored
+ * text, or null when nothing was chosen or storage is unavailable (state/theme.ts validates it and
+ * falls back to following the system).
+ */
+export function readThemePreferenceRaw(): string | null {
+  try {
+    return localStorage.getItem('argos.ui.theme');
+  } catch {
+    return null;
+  }
+}
+
+export function writeThemePreferenceRaw(theme: string): void {
+  try {
+    localStorage.setItem('argos.ui.theme', theme);
+  } catch {
+    // Storage unavailable: the theme applies to this page only.
+  }
+}
+
+/** The storage key of the theme, for the cross-tab `storage` event (state/theme.ts). */
+export const THEME_STORAGE_KEY = 'argos.ui.theme';
+
+/**
  * When this browser last refreshed the session (epoch ms; not a token). A hint for tabs that get
  * the cross-tab refresh lock: newer than their failed request means another tab may have
  * refreshed, so they retry the request before refreshing (api/transport.ts). It never skips a

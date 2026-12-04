@@ -427,7 +427,7 @@ describe('TxListPanel: interaction', () => {
     await screen.findByTestId('csv-export');
     await user.click(screen.getByTestId('csv-export'));
     const error = await screen.findByTestId('xlog-list-csv-error');
-    expect(error).toHaveTextContent('Try again in 12 s');
+    expect(error).toHaveTextContent('Try again in 12s');
     expect(csvCalls).toBe(1);
     const csvRequest = stub.calls(SEARCH).find((r) => r.query.get('format') === 'csv');
     expect(csvRequest?.body).not.toHaveProperty('cursor');

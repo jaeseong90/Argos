@@ -3,22 +3,29 @@
 // The pinned top of the alert history (05 §2.9-1): the active FIRING and ACKED alerts of every
 // application or of the selected one (`GET /overview/alerts`, filtered here by application), the
 // counts by severity, and the channel status (last success and failure, consecutive failures;
-// `GET /alerts/channels`). A FIRING row can be acknowledged from here. Rule, application and
-// target names and channel names are entered or collected strings (SafeText, SEC-60).
+// `GET /alerts/channels`). Without any channel the status is one line above the list and the
+// list takes the whole width (round 4: the targets were cut at 1366 px beside a "No channel" box).
+// A FIRING row can be acknowledged from here. Rule, application and target names and channel
+// names are entered or collected strings (SafeText, SEC-60).
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 
 import { ruleUnit, type AlertChannel, type AlertEventItem } from '../../../api/alerts';
 import type { Enveloped } from '../../../api/client';
 import { errorInfo } from '../../../api/errors';
 import { AlertStateLabel } from '../../../components/AlertStateLabel';
 import { AlertValue } from '../../../components/AlertValue';
+import { Card } from '../../../components/Card';
+import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 import { MISSING_DASH } from '../../../utils/missing';
-import { channelTypeLabel, targetTypeLabel } from '../common/labels';
+import { channelTypeLabel, ruleDisplayName, targetTypeLabel } from '../common/labels';
 
 import { severityCounts } from './model';
 
@@ -62,121 +69,184 @@ export function PinnedPanel({
     }
   }, [highlightShown, highlightId]);
 
+  // No channel at all: one line above the list instead of a column of its own.
+  const noChannel = channels.isSuccess && channels.data.data.length === 0;
+  // A count is a signal only when it is not zero (docs/15 §13.1: colour for signals only).
+  const countClass = (severity: 'critical' | 'warn', count: number): string =>
+    count === 0 ? 'alerts-count alerts-count--zero' : `alerts-count alerts-count--${severity}`;
+  // The wrapper carries the panel's test id and scope (the e2e reads both on one element).
   return (
-    <section
-      className="alerts-panel alerts-pinned"
-      aria-labelledby="alerts-pinned-title"
+    <div
+      className="alerts-pinned-wrap"
       data-testid="alerts-pinned"
       data-scope={allApps ? 'all' : 'app'}
     >
-      <div className="alerts-pinned__head">
-        <h2 id="alerts-pinned-title" className="alerts-panel__title">
-          {allApps ? t('alerts:history.pinned.titleAll') : t('alerts:history.pinned.titleApp')}
-        </h2>
-        <span
-          className="alerts-count alerts-count--critical"
-          data-testid="alerts-pinned-count-critical"
-          data-count={counts.critical}
-        >
-          {t('alerts:history.pinned.critical', { count: counts.critical })}
-        </span>
-        <span
-          className="alerts-count alerts-count--warn"
-          data-testid="alerts-pinned-count-warn"
-          data-count={counts.warn}
-        >
-          {t('alerts:history.pinned.warn', { count: counts.warn })}
-        </span>
-      </div>
-      <div className="alerts-pinned__body">
-        <div className="alerts-pinned__active">
-          {query.isError ? (
-            <ErrorState
-              compact
-              error={errorInfo(query.error)}
-              onRetry={() => {
-                void query.refetch();
-              }}
-              data-testid="alerts-pinned-error"
-            />
-          ) : query.isPending ? (
-            <p className="alerts-muted">{t('alerts:history.pinned.loading')}</p>
-          ) : rows.length === 0 ? (
-            <p className="alerts-muted" data-testid="alerts-pinned-empty">
-              {t('alerts:history.pinned.none')}
-            </p>
-          ) : (
-            <ul ref={listRef} className="alerts-pinned__list">
-              {rows.map((row) => (
-                <li
-                  key={row.event_id}
-                  className="alerts-pinned__row"
-                  data-testid="alerts-pinned-row"
-                  data-event-id={row.event_id}
-                  data-state={row.state}
-                  data-severity={row.severity}
-                  data-highlighted={row.event_id === highlightId ? 'true' : undefined}
-                >
-                  <AlertStateLabel state={row.state} severity={row.severity} />
-                  <SafeText value={row.rule.name} className="alerts-pinned__rule" />
-                  {row.app === null ? (
-                    <span className="alerts-muted">{t('alerts:common.serverTarget')}</span>
-                  ) : (
+      <Card
+        id="alerts-pinned"
+        className="alerts-pinned"
+        title={allApps ? t('alerts:history.pinned.titleAll') : t('alerts:history.pinned.titleApp')}
+        actions={
+          <span className="alerts-pinned__counts">
+            <span
+              className={countClass('critical', counts.critical)}
+              data-testid="alerts-pinned-count-critical"
+              data-count={counts.critical}
+            >
+              {t('alerts:history.pinned.critical', { count: counts.critical })}
+            </span>
+            <span
+              className={countClass('warn', counts.warn)}
+              data-testid="alerts-pinned-count-warn"
+              data-count={counts.warn}
+            >
+              {t('alerts:history.pinned.warn', { count: counts.warn })}
+            </span>
+          </span>
+        }
+      >
+        {noChannel ? <NoChannelNotice /> : null}
+        <div className={`alerts-pinned__body${noChannel ? ' alerts-pinned__body--wide' : ''}`}>
+          <div className="alerts-pinned__active">
+            {query.isError ? (
+              <ErrorState
+                compact
+                error={errorInfo(query.error)}
+                onRetry={() => {
+                  void query.refetch();
+                }}
+                data-testid="alerts-pinned-error"
+              />
+            ) : query.isPending ? (
+              <LoadingState variant="block" />
+            ) : rows.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<span className="alerts-ok-icon" />}
+                title={t('alerts:history.pinned.none')}
+                description={t('alerts:history.pinned.noneNext')}
+                data-testid="alerts-pinned-empty"
+              />
+            ) : (
+              <ul ref={listRef} className="alerts-pinned__list">
+                {rows.map((row) => (
+                  <li
+                    key={row.event_id}
+                    className="alerts-pinned__row"
+                    data-testid="alerts-pinned-row"
+                    data-event-id={row.event_id}
+                    data-state={row.state}
+                    data-severity={row.severity}
+                    data-highlighted={row.event_id === highlightId ? 'true' : undefined}
+                  >
+                    <AlertStateLabel state={row.state} severity={row.severity} />
                     <SafeText
-                      value={row.app.name ?? String(row.app.id)}
-                      className="alerts-pinned__app"
+                      value={ruleDisplayName(t, row.rule.name)}
+                      className="alerts-pinned__rule"
                     />
-                  )}
-                  <span className="alerts-muted">{targetTypeLabel(t, row.target.type)}</span>
-                  {row.target.name === null ? null : (
-                    <SafeText value={row.target.name} className="alerts-pinned__target" />
-                  )}
-                  <AlertValue
-                    value={row.value}
-                    threshold={row.threshold}
-                    unit={ruleUnit(row.rule)}
-                  />
-                  <span className="alerts-pinned__since">
-                    {t('alerts:history.pinned.since', {
-                      time: Number.isNaN(Date.parse(row.ts))
-                        ? MISSING_DASH
-                        : format.relative(Date.parse(row.ts)),
-                    })}
-                  </span>
-                  {row.state === 'ACKED' && row.acked_by !== null ? (
-                    <span className="alerts-pinned__acked">
-                      <span className="alerts-muted">{t('alerts:history.pinned.ackedBy')}</span>{' '}
-                      <SafeText value={row.acked_by} />
+                    <span className="alerts-pinned__where">
+                      {row.app === null ? (
+                        <span className="alerts-muted">{t('alerts:common.serverTarget')}</span>
+                      ) : (
+                        <SafeText
+                          value={row.app.name ?? String(row.app.id)}
+                          className="alerts-pinned__app"
+                        />
+                      )}
+                      {/* A rule on the whole application names it once ("app-01", not "app-01
+                        Application app-01"); other targets say what they are. */}
+                      {row.target.type === 'app' || row.target.type === 'server' ? null : (
+                        <span className="alerts-pinned__target-part">
+                          <span className="alerts-muted">
+                            {targetTypeLabel(t, row.target.type)}
+                          </span>{' '}
+                          {row.target.name === null ? null : (
+                            <SafeText value={row.target.name} className="alerts-pinned__target" />
+                          )}
+                        </span>
+                      )}
                     </span>
-                  ) : null}
-                  {canAck && row.state === 'FIRING' ? (
-                    <button
-                      type="button"
-                      className="control-button"
-                      onClick={() => {
-                        onAck(row);
-                      }}
-                      data-testid="alerts-pinned-ack"
-                    >
-                      {t('alerts:history.action.ack')}
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          {query.data?.meta.truncated === true ? (
-            <p className="alerts-muted" data-testid="alerts-pinned-truncated">
-              {t('alerts:history.pinned.truncated')}
-            </p>
-          ) : null}
+                    <AlertValue
+                      value={row.value}
+                      threshold={row.threshold}
+                      unit={ruleUnit(row.rule)}
+                    />
+                    <span className="alerts-pinned__since">
+                      {t('alerts:history.pinned.since', {
+                        time: Number.isNaN(Date.parse(row.ts))
+                          ? MISSING_DASH
+                          : format.relative(Date.parse(row.ts)),
+                      })}
+                    </span>
+                    {/* The action column: the acknowledgement or its author, always in place. */}
+                    <span className="alerts-pinned__action">
+                      {row.state === 'ACKED' && row.acked_by !== null ? (
+                        <span className="alerts-pinned__acked">
+                          <span className="alerts-muted">{t('alerts:history.pinned.ackedBy')}</span>{' '}
+                          <SafeText value={row.acked_by} />
+                        </span>
+                      ) : null}
+                      {canAck && row.state === 'FIRING' ? (
+                        <button
+                          type="button"
+                          className="control-button control-button--dense alerts-pinned__ack"
+                          onClick={() => {
+                            onAck(row);
+                          }}
+                          data-testid="alerts-pinned-ack"
+                        >
+                          {t('alerts:history.action.ack')}
+                        </button>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {query.data?.meta.truncated === true ? (
+              <p className="alerts-muted" data-testid="alerts-pinned-truncated">
+                {t('alerts:history.pinned.truncated')}
+              </p>
+            ) : null}
+          </div>
+          {noChannel ? null : <ChannelStatus channels={channels} />}
         </div>
-        <ChannelStatus channels={channels} />
-      </div>
-    </section>
+      </Card>
+    </div>
   );
 }
 
+/** No notification channel: the fact and the way to add one, on one line above the list. */
+function NoChannelNotice() {
+  const { t } = useTranslation(['common', 'alerts']);
+  const navigate = useNavigate();
+  return (
+    <div
+      className="alerts-channel-status alerts-channel-status--none"
+      data-testid="alerts-channel-status"
+    >
+      <Notice
+        tone="warn"
+        actions={
+          <button
+            type="button"
+            className="control-button control-button--dense"
+            onClick={() => {
+              void navigate('/alerts/channels');
+            }}
+            data-testid="alerts-channel-status-open"
+          >
+            {t('alerts:history.channelStatus.open')}
+          </button>
+        }
+        data-testid="alerts-channel-status-empty"
+      >
+        {t('alerts:history.channelStatus.noneLine')}
+      </Notice>
+    </div>
+  );
+}
+
+/** The channels' last deliveries (shown when at least one channel exists). */
 function ChannelStatus({
   channels,
 }: {
@@ -201,11 +271,7 @@ function ChannelStatus({
           }}
         />
       ) : channels.isPending ? (
-        <p className="alerts-muted">{t('alerts:history.channelStatus.loading')}</p>
-      ) : list.length === 0 ? (
-        <p className="alerts-muted" data-testid="alerts-channel-status-empty">
-          {t('alerts:history.channelStatus.none')}
-        </p>
+        <LoadingState variant="block" />
       ) : (
         <ul className="alerts-channel-status__list">
           {list.map((channel) => (

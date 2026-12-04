@@ -32,6 +32,7 @@ import {
   xssFired,
 } from '../../../components/testing/xssPayloads';
 import { parseUrl, StatsListQ, XLogQ } from '../../../state/urlState';
+import { dashboardBody } from '../../dashboard/testing/fixtures';
 import {
   BIG_ID,
   FROM_ISO,
@@ -40,6 +41,11 @@ import {
   serviceRows,
   TO_ISO,
 } from '../testing/fixtures';
+
+// uPlot reads matchMedia when it is imported: install the jsdom stand-ins first (the trend strip).
+await vi.hoisted(async () => {
+  (await import('../../../charts/testing/uplotDom')).installUplotDom();
+});
 
 /** Requirements of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U05' };
@@ -111,6 +117,58 @@ afterEach(() => {
   Reflect.deleteProperty(window, '__xss');
 });
 
+describe('application trend above the list (round 4 review P3 1)', () => {
+  const DASHBOARD = 'GET /api/v1/apps/1/dashboard';
+
+  it('asks the dashboard once for the range and kind and draws requests/s, error rate and p95', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    stub.on(DASHBOARD, () => envelope(dashboardBody({ from: Date.parse(FROM_ISO) })));
+    await open(`${RANGE_QUERY}&kind=BATCH`);
+    await ready();
+    const strip = await screen.findByTestId('stats-app-trend', {}, FIND);
+    await waitFor(() => {
+      expect(within(strip).getByTestId('stats-app-trend-tps')).toBeInTheDocument();
+    }, FIND);
+    expect(within(strip).getByTestId('stats-app-trend-error_rate')).toBeInTheDocument();
+    expect(within(strip).getByTestId('stats-app-trend-p95_ms')).toBeInTheDocument();
+    // One request shared by the strip and the headline, with the list's range and kind.
+    expect(stub.calls(DASHBOARD)).toHaveLength(1);
+    const query = stub.calls(DASHBOARD)[0]?.query;
+    expect(query?.get('from')).toBe(FROM_ISO);
+    expect(query?.get('to')).toBe(TO_ISO);
+    expect(query?.get('kind')).toBe('BATCH');
+    expect(query?.get('baseline')).toBeNull();
+  });
+
+  it('gives the tiles sparklines, the Average its change and a p95 tile from the same answer', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    stub.on(DASHBOARD, () => envelope(dashboardBody({ from: Date.parse(FROM_ISO) })));
+    await open(RANGE_QUERY);
+    await ready();
+    const figures = screen.getByTestId('stats-key-figures');
+    await waitFor(() => {
+      expect(within(figures).getByTestId('key-figure-p95_ms')).toBeInTheDocument();
+    }, FIND);
+    expect(within(figures).getByTestId('key-figure-spark-tps')).toBeInTheDocument();
+    expect(within(figures).getByTestId('key-figure-spark-error_rate')).toBeInTheDocument();
+    expect(within(figures).getByTestId('key-figure-spark-avg')).toBeInTheDocument();
+    // The fixture's whole-application changes: average +8 %, p95 −5 % against the previous range.
+    expect(within(figures).getByTestId('key-figure-avg-change')).toHaveTextContent('+8');
+    expect(within(figures).getByTestId('key-figure-p95-change')).toHaveTextContent('5');
+    expect(within(figures).getByTestId('key-figure-p95_ms')).toHaveTextContent('300');
+  });
+
+  it('a failed trend leaves the list and the tiles as they are', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    stub.on(DASHBOARD, () => errorBody(503, 'unavailable'));
+    await open(RANGE_QUERY);
+    await ready();
+    expect(await screen.findByTestId('stats-app-trend-error', {}, FIND)).toBeInTheDocument();
+    expect(screen.queryByTestId('key-figure-p95_ms')).toBeNull();
+    expect(screen.getByTestId('key-figure-avg_ms')).toBeInTheDocument();
+  });
+});
+
 describe('services list: request and rows (docs/14 §4.8, 05 §2.5-1)', () => {
   it('T-UI-004 asks once for the URL range, kind and Top N with compare_prev and keeps the server order', async () => {
     stub.on(LIST, () => envelope(serviceRows(), { source: '1m' }));
@@ -128,7 +186,7 @@ describe('services list: request and rows (docs/14 §4.8, 05 §2.5-1)', () => {
     expect(screen.getByTestId('stats-source')).toHaveAttribute('data-source', '1m');
     // The default sort is the server's (total time), shown pressed.
     expect(screen.getByTestId('stats-sort-sum_ms')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('stats-limit')).toHaveValue('50');
+    expect(screen.getByTestId('stats-limit')).toHaveTextContent('Top 50');
   });
 
   it('T-UI-007 keeps raw values and changes per cell; null is the dash, 0 a value', async () => {
@@ -144,7 +202,7 @@ describe('services list: request and rows (docs/14 §4.8, 05 §2.5-1)', () => {
     );
     expect(
       within(cell('11', 'error_rate')).getByTestId('stats-delta-error_rate'),
-    ).toHaveTextContent('+0.4 pp');
+    ).toHaveTextContent('+0.40pp');
     const p95 = within(cell(BIG_ID, 'p95_ms')).getByTestId('stats-value');
     expect(p95).toHaveAttribute('data-value', '');
     expect(p95).toHaveAttribute('data-missing', 'true');
@@ -152,9 +210,12 @@ describe('services list: request and rows (docs/14 §4.8, 05 §2.5-1)', () => {
     const errors = within(cell(BIG_ID, 'errors')).getByTestId('stats-value');
     expect(errors).toHaveAttribute('data-value', '0');
     expect(errors).toHaveTextContent('0');
-    expect(within(cell(BIG_ID, 'count')).getByTestId('stats-delta-count')).toHaveTextContent(
-      'No comparison data',
-    );
+    // No basis: nothing visible in the cell (the reason is for screen readers only).
+    const noBasis = within(cell(BIG_ID, 'count')).getByTestId('stats-delta-count');
+    expect(noBasis).toHaveAttribute('data-missing', 'true');
+    expect(noBasis).not.toHaveTextContent('—');
+    // Some rows have a comparison: no table note.
+    expect(screen.queryByTestId('stats-no-comparison')).toBeNull();
     // Service percentiles merge DD sketches: no estimated badge (C-14).
     expect(screen.queryByTestId('estimated-badge')).toBeNull();
   });
@@ -176,6 +237,45 @@ describe('services list: request and rows (docs/14 §4.8, 05 §2.5-1)', () => {
     const http = within(cell('42', 'apdex')).getByTestId('stats-value');
     expect(http).toHaveAttribute('data-value', '0.5');
     expect(http).not.toHaveTextContent('—');
+  });
+});
+
+describe('services list: headline and share of time (ADR-0010 C-271)', () => {
+  it('sums the listed rows into one headline and draws each row share of the total time', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    await open(RANGE_QUERY);
+    await ready();
+    // Key-figure tiles (round 3 review P3 1).
+    const figures = screen.getByTestId('stats-key-figures');
+    // 1,200 + 300 + 50 requests; previous 1,200/1.12 + 0 (new) + 50/26 → +44 %.
+    const count = within(figures).getByTestId('key-figure-count');
+    expect(count).toHaveTextContent('Requests1,550');
+    expect(within(count).getByTestId('key-figure-count-change')).toHaveTextContent('+44%');
+    // 24 errors of 1,550 now; 6.9 of 1,073 before → +0.90 pp, a rise (bad).
+    const rate = within(figures).getByTestId('key-figure-error_rate');
+    expect(rate).toHaveTextContent('1.55%');
+    expect(rate).toHaveTextContent('24 errors');
+    const rateChange = within(rate).getByTestId('key-figure-error-rate-change');
+    expect(rateChange).toHaveTextContent('+0.90pp');
+    expect(rateChange).toHaveAttribute('data-tone', 'bad');
+    // The sentence keeps what the tiles cannot say, as a muted subtitle.
+    const headline = screen.getByTestId('stats-headline');
+    expect(headline).toHaveTextContent('Changes against the previous 1 hour');
+    expect(headline).toHaveTextContent(
+      'Most time spent: GET /api/orders/{id} (2m 24s, 33% of the total)',
+    );
+    const share = within(cell('11', 'sum_ms')).getByTestId('stats-share');
+    expect(Number(share.getAttribute('data-share'))).toBeCloseTo(1 / 3);
+    expect(share).toHaveTextContent('33% of the listed total time');
+  });
+
+  it('starts p99 and max hidden on a narrow window; the Columns menu still has them', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    await open(RANGE_QUERY);
+    await ready();
+    expect(table().querySelector('th[data-column="p99_ms"]')).toBeNull();
+    expect(table().querySelector('th[data-column="max_ms"]')).toBeNull();
+    expect(table().querySelector('th[data-column="p95_ms"]')).not.toBeNull();
   });
 });
 
@@ -206,7 +306,9 @@ describe('services list: sort, Top N, filters, CSV (T-UI-004)', () => {
     const app = await open(`${RANGE_QUERY}&sort=-p95_ms`);
     await ready();
     expect(lastQuery().sort).toBe('p95_ms:desc');
-    await user.selectOptions(screen.getByTestId('stats-limit'), '500');
+    // The shared Select (Ant Design): open it, then pick the option (rendered in a portal).
+    await user.click(within(screen.getByTestId('stats-limit')).getByRole('combobox'));
+    await user.click(await screen.findByTestId('stats-limit-500', {}, FIND));
     await waitFor(() => {
       expect(lastQuery().limit).toBe('500');
     }, FIND);
@@ -274,7 +376,7 @@ describe('services list: sort, Top N, filters, CSV (T-UI-004)', () => {
     const user = userEvent.setup();
     await open(`${RANGE_QUERY}&sort=count:desc&limit=10&split=1`);
     await ready();
-    await user.click(within(table()).getByTestId('csv-export'));
+    await user.click(screen.getByTestId('csv-export'));
     await screen.findByTestId('stats-csv-error', {}, FIND);
     const csv = stub.calls(LIST).filter((call) => call.query.get('format') === 'csv');
     expect(csv).toHaveLength(1);
@@ -307,7 +409,7 @@ describe('services list: sort, Top N, filters, CSV (T-UI-004)', () => {
     const user = userEvent.setup();
     const app = await open(RANGE_QUERY);
     await ready();
-    expect(screen.getByTestId('stats-split-version')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('stats-split-version')).toHaveAttribute('aria-checked', 'false');
     await user.click(screen.getByTestId('stats-split-version'));
     await waitFor(() => {
       expect(rowKeys()).toEqual(['11:41', '11:42']);

@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The tile delta formatter (ADR-0010 C-211 (3)): no comparison value → "none", |change| > 999 % →
-// ">+999%" / "<−999%" with the comparison value recovered for the tooltip, otherwise the signed
-// percent.
+// The tile delta formatter (ADR-0010 C-211 (3), UI review round 3): no comparison value → "none",
+// ten times or more → a multiple ("×12"), below −999 % → "<−999%", both with the comparison value
+// recovered for the tooltip, otherwise the signed percent.
 import { describe, expect, it } from 'vitest';
 
-import { formatTileRaw, relativeTileDelta, TILE_DELTA_LIMIT } from './tileDelta';
+import {
+  formatTileRaw,
+  pointsTileDelta,
+  relativeTileDelta,
+  TILE_DELTA_LIMIT,
+  TILE_NEUTRAL_POINTS,
+  TILE_NEUTRAL_RELATIVE,
+  tileGoodWhen,
+} from './tileDelta';
 
 /** Requirement of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U01' };
@@ -18,25 +26,26 @@ describe('tile delta (ADR-0010 C-211 (3))', () => {
     expect(relativeTileDelta(Number.POSITIVE_INFINITY, 12, 'en')).toEqual({ kind: 'none' });
   });
 
-  it('T-UI-007 clamps beyond ±999 % and keeps both raw values (current and recovered previous)', () => {
+  it('T-UI-007 reads ten times or more as a multiple and keeps both raw values (current and recovered previous)', () => {
     const big = relativeTileDelta(5333.46, 533.446, 'en');
-    expect(big).toMatchObject({ kind: 'value', text: '>+999%', clamped: true });
+    expect(big).toMatchObject({ kind: 'value', text: '×5,334', clamped: true });
     expect(big.kind === 'value' ? big.previous : null).toBeCloseTo(0.1, 6);
     const low = relativeTileDelta(-12, 5, 'en');
     expect(low).toMatchObject({ kind: 'value', text: '<−999%', clamped: true });
     expect(low.kind === 'value' ? low.previous : null).toBeCloseTo(-5 / 11, 9);
     expect(relativeTileDelta(10, null, 'en')).toEqual({
       kind: 'value',
-      text: '>+999%',
+      text: '×11',
       clamped: true,
       previous: null,
     });
+    expect(relativeTileDelta(9, 10, 'en')).toMatchObject({ text: '×10', clamped: true });
   });
 
-  it('T-UI-007 shows the signed percent up to and including ±999 %', () => {
+  it('T-UI-007 shows the signed percent below ten times, down to −999 %', () => {
     expect(TILE_DELTA_LIMIT).toBe(9.99);
-    expect(relativeTileDelta(TILE_DELTA_LIMIT, 10.99, 'en')).toMatchObject({
-      text: '+999%',
+    expect(relativeTileDelta(8.99, 9.99, 'en')).toMatchObject({
+      text: '+899%',
       clamped: false,
     });
     expect(relativeTileDelta(0.12, 112, 'en')).toMatchObject({
@@ -57,5 +66,19 @@ describe('tile delta (ADR-0010 C-211 (3))', () => {
     expect(formatTileRaw(12.5, 'rate', 'en')).toBe('12.5/s');
     expect(formatTileRaw(0, 'rate', 'en')).toBe('0/s');
     expect(formatTileRaw(300, 'ms', 'en')).toBe('300ms');
+  });
+
+  it('T-UI-007 reads the error rate change in percentage points and small changes as neutral (round 4)', () => {
+    // −0.0002 (two ratios) is −0.02 pp, not "−0.02%"; rounded to 0.01 pp.
+    expect(pointsTileDelta(-0.0002, 'en')).toEqual({ value: -0.0002, number: '−0.02' });
+    expect(pointsTileDelta(0.00004, 'en')).toEqual({ value: 0, number: '0' });
+    // Below 1 % relative or 0.1 pp the change keeps its sign but not the good/bad colour.
+    expect(tileGoodWhen(0.007, 'relative', 'down')).toBe('neutral');
+    expect(tileGoodWhen(-0.02, 'relative', 'down')).toBe('down');
+    expect(tileGoodWhen(-0.0002, 'absolute', 'down')).toBe('neutral');
+    expect(tileGoodWhen(0.004, 'absolute', 'down')).toBe('down');
+    expect(tileGoodWhen(null, 'relative', 'up')).toBe('up');
+    expect(TILE_NEUTRAL_RELATIVE).toBe(0.01);
+    expect(TILE_NEUTRAL_POINTS).toBe(0.001);
   });
 });

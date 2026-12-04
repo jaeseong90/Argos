@@ -6,8 +6,13 @@
 // (CodeBlock) and the server's CSV of the same question (at most 10 exports a minute: a 429 says
 // when to retry). Actor names, reasons, request ids and target names are text (SEC-60). For
 // administrators (`audit.read`).
+//
+// Look (docs/15 §13.1, ADR-0010 C-271): the shared page header; the filters in the card toolbar
+// (actor and target id as text, action and target type as searchable selects over the closed lists
+// of 16 §11.1 and the server's target types, "Apply filters" as a plain button) with Export CSV at
+// the right end; target types and actions with readable names (the code stays in the tooltip).
 import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -20,17 +25,30 @@ import {
 import type { Enveloped } from '../../../api/client';
 import { errorInfo, isApiError } from '../../../api/errors';
 import { untrusted } from '../../../api/untrusted';
+import { Card } from '../../../components/Card';
 import { CodeBlock } from '../../../components/CodeBlock';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
+import { Hint } from '../../../components/Hint';
+import { NavIcon } from '../../../components/NavIcon';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
+import { Select, type SelectOption } from '../../../components/Select';
 import { AdminAuditQ } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { MISSING_DASH } from '../../../utils/missing';
-import { TimeCell } from '../common/cells';
+import { ROW_ACTIONS_WIDTH, TimeCell } from '../common/cells';
 
-import { auditResultLabel, actorTypeLabel } from './labels';
+import {
+  AUDIT_ACTION_CODES,
+  AUDIT_TARGET_TYPES,
+  auditActionLabel,
+  auditResultLabel,
+  auditTargetTypeLabel,
+  actorTypeLabel,
+} from './labels';
 
 import '../common/admin.css';
 
@@ -51,11 +69,35 @@ function jsonText(value: unknown): string | null {
   }
 }
 
+/** Window height minus the shell, header, filters and card chrome around the audit table. */
+const AUDIT_CHROME_PX = 360;
+
+/** The audit table's viewport height for a window height: at least 320px, at most 1200px. */
+export function auditHeightFor(windowHeight: number): number {
+  return Math.min(1200, Math.max(320, Math.round(windowHeight - AUDIT_CHROME_PX)));
+}
+
+/** The window's inner height, kept up to date on resize. */
+function useWindowHeight(): number {
+  const [height, setHeight] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = (): void => {
+      setHeight(window.innerHeight);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+  return height;
+}
+
 export function AdminAuditPage() {
   const { t } = useTranslation(['common', 'admin']);
   const { state, set } = useUrlState(AdminAuditQ);
   const time = useTimeRange(AdminAuditQ);
   const range = time.queryRange;
+  const auditHeight = auditHeightFor(useWindowHeight());
   const filter: AuditFilter = useMemo(
     () => ({
       from: range.from,
@@ -75,6 +117,8 @@ export function AdminAuditPage() {
     target_id: state.target_id ?? '',
   };
   const [opened, setOpened] = useState<string | null>(null);
+  // The table's row count and Columns sit in the filter row, before Export (round 4 review).
+  const [tableTools, setTableTools] = useState<HTMLElement | null>(null);
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvError, setCsvError] = useState<unknown>(null);
 
@@ -128,16 +172,17 @@ export function AdminAuditPage() {
       id: 'ts',
       header: t('admin:audit.column.ts'),
       value: (row) => row.ts,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.ts} />,
     },
     {
       id: 'actor',
       header: t('admin:audit.column.actor'),
       value: (row) => row.actor.name ?? row.actor.id,
-      width: 180,
+      width: 140,
+      grow: 1,
       render: (row) => (
-        <span data-actor-type={row.actor.type}>
+        <span className="admin-cell-line" data-actor-type={row.actor.type}>
           <span className="admin-muted">{actorTypeLabel(t, row.actor.type)} </span>
           {row.actor.name !== null ? (
             <SafeText value={row.actor.name} data-testid="admin-audit-actor" />
@@ -151,28 +196,46 @@ export function AdminAuditPage() {
       id: 'ip',
       header: t('admin:audit.column.ip'),
       value: (row) => row.ip,
-      width: 130,
+      width: 112,
       mono: true,
     },
     {
+      // The readable label; the stable code stays in the tooltip, the filter and the CSV.
       id: 'action',
       header: t('admin:audit.column.action'),
       value: (row) => row.action,
-      width: 200,
-      mono: true,
+      width: 168,
+      grow: 1,
+      render: (row) => {
+        const label = auditActionLabel(t, row.action);
+        return label === null ? (
+          <span className="admin-input--mono" data-action={row.action}>
+            {row.action}
+          </span>
+        ) : (
+          <Hint title={<span className="admin-input--mono">{row.action}</span>}>
+            <span data-action={row.action} data-testid="admin-audit-action">
+              {label}
+            </span>
+          </Hint>
+        );
+      },
     },
     {
       id: 'target',
       header: t('admin:audit.column.target'),
       value: (row) => row.target.name ?? row.target.id,
-      width: 220,
+      width: 140,
+      grow: 1,
       render: (row) =>
         row.target.type === null && row.target.id === null && row.target.name === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
         ) : (
           <span className="admin-cell-line">
             {row.target.type === null ? null : (
-              <span className="admin-muted">{row.target.type} </span>
+              <span className="admin-muted" data-target-type={row.target.type}>
+                {auditTargetTypeLabel(t, row.target.type)}{' '}
+              </span>
             )}
             {row.target.name !== null ? (
               <SafeText value={row.target.name} data-testid="admin-audit-target" />
@@ -186,14 +249,28 @@ export function AdminAuditPage() {
       id: 'result',
       header: t('admin:audit.column.result'),
       value: (row) => row.result,
-      width: 100,
-      render: (row) => <span data-result={row.result}>{auditResultLabel(t, row.result)}</span>,
+      width: 96,
+      // Failures in red, refusals in the warning colour, successes plain (round 3 review P2).
+      render: (row) => (
+        <span
+          className={
+            row.result === 'failure'
+              ? 'admin-badge admin-badge--error'
+              : row.result === 'rejected'
+                ? 'admin-badge admin-badge--warn'
+                : undefined
+          }
+          data-result={row.result}
+        >
+          {auditResultLabel(t, row.result)}
+        </span>
+      ),
     },
     {
       id: 'request_id',
       header: t('admin:audit.column.requestId'),
       value: (row) => row.request_id,
-      width: 160,
+      width: 128,
       render: (row) =>
         row.request_id === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
@@ -205,22 +282,54 @@ export function AdminAuditPage() {
       id: 'details',
       header: t('admin:audit.column.details'),
       value: () => null,
-      width: 100,
+      width: ROW_ACTIONS_WIDTH,
       hideable: false,
+      // A small disclosure button, always visible (like the "⋯" of the other administration
+      // tables, round 4 review), named by what it does.
       render: (row) => (
         <button
           type="button"
-          className="control-button"
+          className="control-button control-button--dense control-button--icon admin-disclosure"
           aria-expanded={opened === row.id}
+          aria-label={opened === row.id ? t('admin:audit.hide') : t('admin:audit.showLabel')}
           onClick={() => {
             setOpened(opened === row.id ? null : row.id);
           }}
           data-testid="admin-audit-open"
         >
-          {opened === row.id ? t('admin:audit.hide') : t('admin:audit.show')}
+          <NavIcon name="chevron-right" />
         </button>
       ),
     },
+  ];
+
+  // Action and target type pick from closed lists; a URL value outside them stays choosable.
+  const withCurrent = (codes: readonly string[], current: string): readonly string[] =>
+    current === '' || codes.includes(current) ? codes : [current, ...codes];
+  const actionOptions: SelectOption<string>[] = [
+    { value: '', label: t('admin:audit.filter.anyAction'), search: '' },
+    ...withCurrent(AUDIT_ACTION_CODES, shownDraft.action).map((code) => {
+      const label = auditActionLabel(t, code);
+      return {
+        value: code,
+        label: label ?? <SafeText value={code} mono />,
+        search: `${(label ?? '').toLowerCase()} ${code.toLowerCase()}`,
+        'data-testid': `admin-audit-action-option-${code}`,
+      };
+    }),
+  ];
+  const targetTypeOptions: SelectOption<string>[] = [
+    { value: '', label: t('admin:audit.filter.anyTargetType'), search: '' },
+    ...withCurrent(AUDIT_TARGET_TYPES, shownDraft.target_type).map((type) => ({
+      value: type,
+      label: (AUDIT_TARGET_TYPES as readonly string[]).includes(type) ? (
+        auditTargetTypeLabel(t, type)
+      ) : (
+        <SafeText value={type} mono />
+      ),
+      search: `${auditTargetTypeLabel(t, type).toLowerCase()} ${type}`,
+      'data-testid': `admin-audit-target-type-option-${type}`,
+    })),
   ];
 
   let screenState: ScreenState;
@@ -245,121 +354,155 @@ export function AdminAuditPage() {
       data-testid="admin-audit"
       data-state={screenState}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-audit-title" className="admin-page__title">
-          {t('admin:audit.title')}
-        </h1>
-      </header>
-      <div className="admin-toolbar" role="group" aria-label={t('admin:audit.filters')}>
-        {FILTER_FIELDS.map((field) => (
-          <label key={field} className="admin-field admin-field--inline">
-            <span className="admin-field__label">
-              {field === 'actor'
-                ? t('admin:audit.filter.actor')
-                : field === 'action'
-                  ? t('admin:audit.filter.action')
-                  : field === 'target_type'
-                    ? t('admin:audit.filter.targetType')
-                    : t('admin:audit.filter.targetId')}
-            </span>
-            <input
-              className="admin-input"
-              type="text"
-              maxLength={256}
-              value={shownDraft[field]}
-              onChange={(event) => {
-                setDraft({ ...shownDraft, [field]: event.target.value });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  applyFilters();
-                }
-              }}
-              data-testid={`admin-audit-filter-${field}`}
-            />
-          </label>
-        ))}
-        <button
-          type="button"
-          className="control-button control-button--primary"
-          onClick={applyFilters}
-          data-testid="admin-audit-apply"
-        >
-          {t('admin:audit.apply')}
-        </button>
-        {filtered ? (
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setDraft(null);
-              set({
-                actor: undefined,
-                action: undefined,
-                target_type: undefined,
-                target_id: undefined,
-              });
-            }}
-            data-testid="admin-audit-clear"
-          >
-            {t('admin:audit.clear')}
-          </button>
-        ) : null}
-      </div>
+      <PageHeader
+        titleId="admin-audit-title"
+        title={t('admin:audit.title')}
+        description={t('admin:audit.description')}
+      />
       {csvError === null ? null : csvRetry !== null ||
         (isApiError(csvError) && csvError.status === 429) ? (
-        <p className="admin-error" role="alert" data-testid="admin-audit-export-error">
+        <Notice tone="error" live="assertive" data-testid="admin-audit-export-error">
           {csvRetry === null
             ? t('admin:audit.exportRateLimited')
             : t('admin:audit.exportRetry', { seconds: csvRetry })}
-        </p>
+        </Notice>
       ) : (
         <ErrorState compact error={errorInfo(csvError)} data-testid="admin-audit-export-error" />
       )}
-      {screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(query.error)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-          data-testid="admin-audit-error"
-        />
-      ) : (
-        <DataTable
-          tableId="admin-audit"
-          caption={t('admin:audit.caption')}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          dataComplete={!query.hasNextPage}
-          density="dense"
-          loading={screenState === 'loading'}
-          toolbar={
+      <Card
+        className="admin-table-card"
+        flush
+        aria-label={t('admin:audit.title')}
+        toolbar={
+          <div className="admin-filters" role="group" aria-label={t('admin:audit.filters')}>
+            {FILTER_FIELDS.map((field) =>
+              field === 'action' || field === 'target_type' ? (
+                <span key={field} data-filter={field} data-value={shownDraft[field]}>
+                  <Select<string>
+                    ariaLabel={
+                      field === 'action'
+                        ? t('admin:audit.filter.action')
+                        : t('admin:audit.filter.targetType')
+                    }
+                    value={shownDraft[field]}
+                    options={field === 'action' ? actionOptions : targetTypeOptions}
+                    searchable
+                    width={field === 'action' ? 'lg' : 'md'}
+                    onChange={(next) => {
+                      setDraft({ ...shownDraft, [field]: next });
+                    }}
+                    data-testid={`admin-audit-filter-${field}`}
+                  />
+                </span>
+              ) : (
+                <input
+                  key={field}
+                  className="admin-input"
+                  type="text"
+                  maxLength={256}
+                  placeholder={
+                    field === 'actor'
+                      ? t('admin:audit.filter.actor')
+                      : t('admin:audit.filter.targetId')
+                  }
+                  aria-label={
+                    field === 'actor'
+                      ? t('admin:audit.filter.actor')
+                      : t('admin:audit.filter.targetId')
+                  }
+                  value={shownDraft[field]}
+                  onChange={(event) => {
+                    setDraft({ ...shownDraft, [field]: event.target.value });
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      applyFilters();
+                    }
+                  }}
+                  data-testid={`admin-audit-filter-${field}`}
+                />
+              ),
+            )}
             <button
               type="button"
               className="control-button"
-              disabled={csvBusy}
-              onClick={() => {
-                void runExport();
-              }}
-              data-testid="admin-audit-export"
+              onClick={applyFilters}
+              data-testid="admin-audit-apply"
             >
-              {csvBusy ? t('admin:audit.exporting') : t('admin:audit.export')}
+              {t('admin:audit.apply')}
             </button>
-          }
-          empty={{
-            title: t('admin:audit.emptyTitle'),
-            description: filtered
-              ? t('admin:audit.emptyFiltered')
-              : t('admin:audit.emptyDescription'),
-          }}
-          rowAttributes={(row) => ({
-            'data-action': row.action,
-            'data-result': row.result,
-          })}
-        />
-      )}
+            {filtered ? (
+              <button
+                type="button"
+                className="control-button"
+                onClick={() => {
+                  setDraft(null);
+                  set({
+                    actor: undefined,
+                    action: undefined,
+                    target_type: undefined,
+                    target_id: undefined,
+                  });
+                }}
+                data-testid="admin-audit-clear"
+              >
+                {t('admin:audit.clear')}
+              </button>
+            ) : null}
+            <span className="admin-filters__end">
+              <span ref={setTableTools} className="admin-table-tools" />
+              <button
+                type="button"
+                className="control-button"
+                disabled={csvBusy}
+                onClick={() => {
+                  void runExport();
+                }}
+                data-testid="admin-audit-export"
+              >
+                {csvBusy ? t('admin:audit.exporting') : t('admin:audit.export')}
+              </button>
+            </span>
+          </div>
+        }
+      >
+        {screenState === 'error' ? (
+          <div className="admin-table-card__state">
+            <ErrorState
+              error={errorInfo(query.error)}
+              onRetry={() => {
+                void query.refetch();
+              }}
+              data-testid="admin-audit-error"
+            />
+          </div>
+        ) : (
+          <DataTable
+            tableId="admin-audit"
+            caption={t('admin:audit.caption')}
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            dataComplete={!query.hasNextPage}
+            toolbarTarget={tableTools}
+            // As tall as the window allows (it stopped at 560px with empty space under it).
+            maxHeight={auditHeight}
+            density="dense"
+            loading={screenState === 'loading'}
+            empty={{
+              title: t('admin:audit.emptyTitle'),
+              description: filtered
+                ? t('admin:audit.emptyFiltered')
+                : t('admin:audit.emptyDescription'),
+            }}
+            rowAttributes={(row) => ({
+              'data-action': row.action,
+              'data-result': row.result,
+            })}
+          />
+        )}
+      </Card>
       {query.hasNextPage ? (
         <div className="admin-actions">
           <button
@@ -378,11 +521,13 @@ export function AdminAuditPage() {
       {openedRecord === null ? null : (
         <section
           className="admin-panel"
-          aria-label={t('admin:audit.detailTitle')}
+          aria-labelledby="admin-audit-detail-title"
           data-testid="admin-audit-detail"
           data-record-id={openedRecord.id}
         >
-          <h2 className="admin-panel__title">{t('admin:audit.detailTitle')}</h2>
+          <h2 id="admin-audit-detail-title" className="admin-panel__title">
+            {t('admin:audit.detailTitle')}
+          </h2>
           {openedRecord.reason === null ? null : (
             <p>
               <span className="admin-muted">{t('admin:audit.reason')} </span>

@@ -409,10 +409,13 @@ export function linkKey(url: string): string {
 // ------------------------------------------------------------------------- value text oracle
 
 /** The 10 required columns of the event list (docs/05 §2.9-2), in order. */
+/**
+ * The columns of the history: the ten items of 05 §2.9-2 in nine columns, the target inside the
+ * application column (ADR-0010 C-271 round 3, so deliveries and acknowledgement fit at 1366 px).
+ */
 export const ALERT_COLUMNS = [
   'ts',
   'app',
-  'target',
   'rule',
   'severity',
   'transition',
@@ -428,6 +431,14 @@ export const ALERT_COLUMNS = [
  * and days as durations, per_second as a rate, score with two decimals, count as a count.
  */
 export function alertNumberText(value: number, unit: string | null): string {
+  // Alert values drop the trailing zeros of the fraction ("5.00%" → "5%", "1.50s" → "1.5s"): a
+  // value is read next to its threshold, not down a table column.
+  return fixedAlertNumberText(value, unit).replace(/\.(\d*?)0+(?=\D*$)/, (_, digits: string) =>
+    digits === '' ? '' : `.${digits}`,
+  );
+}
+
+function fixedAlertNumberText(value: number, unit: string | null): string {
   switch (unit) {
     case 'ms':
       return formatDuration(value, 'en');
@@ -483,6 +494,32 @@ export function historyRoot(page: Page): Locator {
 
 export function alertsTable(page: Page, tableId: string): Locator {
   return page.locator(`[data-testid="data-table"][data-table-id="${tableId}"]`);
+}
+
+/**
+ * Opens the "⋯" menu of a table row (RowActions, ADR-0010 C-271; a portal on the page, not inside
+ * the row) and clicks the item with that test id. The menu closes when
+ * anything scrolls (it is fixed to its row, RowActions), for example when a refetched list moves
+ * the table under it: then it is opened again. The item must be in the row's menu every time.
+ */
+export async function clickRowMenuItem(page: Page, row: Locator, testId: string): Promise<void> {
+  const menu = page.getByTestId('row-actions-menu');
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      await row.getByTestId('row-actions-more').click();
+    }
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+    await menu.getByTestId(testId).click({ timeout: 2_000 });
+  }, `the "${testId}" item of the row menu`).toPass({ timeout: 20_000 });
+}
+
+/**
+ * Chooses an option of a shared Select (Ant Design underneath, ADR-0010 C-271): opens it by its
+ * test id and clicks the option `<testId>-option-<value>` in the open list.
+ */
+export async function chooseOption(page: Page, testId: string, value: string): Promise<void> {
+  await page.getByTestId(testId).click();
+  await page.getByTestId(`${testId}-option-${value}`).filter({ visible: true }).click();
 }
 
 export function tableRowsOf(table: Locator): Locator {
@@ -884,7 +921,7 @@ const alertsRuleCloneDisableHistory: AlertsCheck = async ({ page, seed, apiAs })
     const row = tableRowsOf(table).and(page.locator(`[data-row-key="${ruleId}"]`));
     await expect(row).toBeVisible();
     // Clone to the secondary application.
-    await row.getByTestId('alert-rule-clone').click();
+    await clickRowMenuItem(page, row, 'alert-rule-clone');
     const modal = page.getByTestId('alert-rule-clone-modal');
     await expect(modal).toBeVisible();
     await modal.getByTestId('app-select').click();
@@ -908,14 +945,14 @@ const alertsRuleCloneDisableHistory: AlertsCheck = async ({ page, seed, apiAs })
       expect(clone.metric).toBe('error_rate');
     }
     // Disable is not delete.
-    await row.getByTestId('alert-rule-toggle').click();
+    await clickRowMenuItem(page, row, 'alert-rule-toggle');
     await expect.poll(async () => (await apiRuleDetail(api, ruleId)).rule.enabled).toBe(false);
     await expect(row).toBeVisible();
     await expect(row.getByTestId('alert-rule-enabled')).toHaveAttribute('data-enabled', 'false');
-    await row.getByTestId('alert-rule-toggle').click();
+    await clickRowMenuItem(page, row, 'alert-rule-toggle');
     await expect.poll(async () => (await apiRuleDetail(api, ruleId)).rule.enabled).toBe(true);
     // Delete asks first; cancelling keeps the rule.
-    await row.getByTestId('alert-rule-delete').click();
+    await clickRowMenuItem(page, row, 'alert-rule-delete');
     const confirm = page.getByTestId('alert-rule-delete-confirm');
     await expect(confirm).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1229,7 +1266,7 @@ const alertsEventColumns: AlertsCheck = async ({ page, apiAs, seed }) => {
             .locator('thead th[data-column]')
             .evaluateAll((ths) => ths.map((th) => th.getAttribute('data-column') ?? ''))
         ).filter((h) => h !== 'actions'),
-      { message: 'the 10 columns of 05 §2.9-2' },
+      { message: 'the columns of 05 §2.9-2 (target inside the application column)' },
     )
     .toEqual([...ALERT_COLUMNS]);
   for (const column of ALERT_COLUMNS) {
@@ -1274,6 +1311,26 @@ const alertsEventColumns: AlertsCheck = async ({ page, apiAs, seed }) => {
       squashText(alertValueText(event.value, event.threshold, event.rule.unit)),
     );
     await expect(row.locator('[data-column="rule"]')).toContainText(event.rule.name);
+    // The target of 05 §2.9-2 in the application column: its type, and its name or id. A target
+    // that is the application itself is not repeated.
+    const appCell = row.locator('[data-column="app"]');
+    const sameAsApp =
+      event.target.type === 'app' &&
+      event.app !== null &&
+      (event.target.name === null || event.target.name === event.app.name);
+    if (event.app !== null) {
+      await expect(appCell).toContainText(event.app.name ?? String(event.app.id));
+    }
+    const target = appCell.getByTestId('alerts-target');
+    if (sameAsApp) {
+      await expect(target).toHaveCount(0);
+    } else {
+      await expect(target).toHaveAttribute('data-target-type', event.target.type);
+      const targetName = event.target.name ?? event.target.id;
+      if (targetName !== null) {
+        await expect(target).toContainText(targetName);
+      }
+    }
   }
   const seedEvent = events.find((e) => e.event_id === alert.event_id);
   expect(seedEvent?.reason === null || seedEvent?.reason === 'condition').toBe(true);
@@ -1301,21 +1358,9 @@ const alertsFilters: AlertsCheck = async ({ page, apiAs, seed }) => {
     expect(params.get(param), `events request ${param}`).toBe(expected);
     await expectRowsEqualAnswer(page, api, params, body.data);
   };
-  await step(
-    () => page.getByTestId('alerts-filter-severity').selectOption('warn'),
-    'severity',
-    'warn',
-  );
-  await step(
-    () => page.getByTestId('alerts-filter-state').selectOption('firing'),
-    'state',
-    'FIRING',
-  );
-  await step(
-    () => page.getByTestId('alerts-filter-rule').selectOption(alert.rule_id),
-    'rule',
-    alert.rule_id,
-  );
+  await step(() => chooseOption(page, 'alerts-filter-severity', 'warn'), 'severity', 'warn');
+  await step(() => chooseOption(page, 'alerts-filter-state', 'firing'), 'state', 'FIRING');
+  await step(() => chooseOption(page, 'alerts-filter-rule', alert.rule_id), 'rule', alert.rule_id);
   await expect(
     tableRowsOf(alertsTable(page, 'alerts-events')).and(
       page.locator(`[data-row-key="${alert.event_id}"]`),
@@ -1354,14 +1399,10 @@ const alertsRowActions: AlertsCheck = async ({ page, apiAs, seed }) => {
   expect(linkKey((await deeplink.getAttribute('href')) ?? ''), 'deep link = server deeplink').toBe(
     linkKey(event.deeplink),
   );
-  const edit = row.getByTestId('alerts-action-edit-rule');
-  await expect(edit).toBeVisible();
-  expect(pathAndQuery((await edit.getAttribute('href')) ?? '')).toMatch(
-    new RegExp(`^/alerts/rules/${alert.rule_id}(\\?|$)`),
-  );
+  // The other actions are in the row's "⋯" menu (ADR-0010 C-271).
   const active = (await apiActiveAlerts(api)).find((a) => a.event_id === alert.event_id);
   if (active?.state === 'FIRING') {
-    await row.getByTestId('alerts-action-ack').click();
+    await clickRowMenuItem(page, row, 'alerts-action-ack');
     const ack = page.getByTestId('alerts-ack-modal');
     await expect(ack).toBeVisible();
     const note = ack.getByTestId('alerts-ack-note');
@@ -1373,7 +1414,7 @@ const alertsRowActions: AlertsCheck = async ({ page, apiAs, seed }) => {
     await page.keyboard.press('Escape');
     await expect(ack).toBeHidden();
   }
-  await row.getByTestId('alerts-action-mute').click();
+  await clickRowMenuItem(page, row, 'alerts-action-mute');
   const mute = page.getByTestId('alerts-mute-modal');
   await expect(mute).toBeVisible();
   await expect(mute.getByTestId('alerts-mute-target-app')).toHaveAttribute(
@@ -1390,6 +1431,13 @@ const alertsRowActions: AlertsCheck = async ({ page, apiAs, seed }) => {
   );
   await page.keyboard.press('Escape');
   await expect(mute).toBeHidden();
+  // Edit rule last: it opens the rule editor of the row's rule.
+  await clickRowMenuItem(page, row, 'alerts-action-edit-rule');
+  await expectUrl(
+    page,
+    (s) => new RegExp(`^/alerts/rules/${alert.rule_id}$`).test(s.path),
+    'edit rule opens the rule editor of the row',
+  );
   // Nothing was acknowledged or muted: the seed alert stays as it was.
   const after = (await apiActiveAlerts(api)).find((a) => a.event_id === alert.event_id);
   expect(after?.state).toBe(active?.state);
@@ -1436,9 +1484,18 @@ const alertsStats: AlertsCheck = async ({ page, apiAs }) => {
 /** 2.9-6: the overview's link opens the history of every application (no app). */
 const alertsAllAppsFromOverview: AlertsCheck = async ({ page }) => {
   await expectShell(page);
-  const { params } = await capture<{ data: ApiAlertEvent[] }>(page, 'GET', '/alerts/events', () =>
-    page.getByTestId('overview-firing-history').click(),
+  // The overview asks GET /alerts/events itself (recent alert transitions of every state), and
+  // that answer may still be on its way at the click: the request checked here is the one the
+  // history screen made (its Referer is the history URL).
+  const answer = page.waitForResponse(
+    (r) =>
+      isApi(r, 'GET', '/alerts/events') &&
+      r.ok() &&
+      new URL(r.request().headers().referer ?? '', 'http://ui.invalid').pathname === '/alerts',
+    { timeout: 30_000 },
   );
+  await page.getByTestId('overview-firing-history').click();
+  const params = new URL((await answer).url()).searchParams;
   const s = state(page);
   expect(s.path).toBe('/alerts');
   expect(s.params.get('app')).toBeNull();

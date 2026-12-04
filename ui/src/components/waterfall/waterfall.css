@@ -18,6 +18,47 @@
   position: relative;
 }
 
+/* The grip of a resizable label column: an 8 px button over the column border, a 2 px line in the
+   accent colour while hovered, focused or dragged. */
+.virtual-rows__resize {
+  position: absolute;
+  z-index: 15;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--waterfall-label-w) - 4px);
+  width: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.virtual-rows__resize::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  content: '';
+}
+
+.virtual-rows__resize:hover::after,
+.virtual-rows__resize:focus-visible::after,
+.virtual-rows--resizing .virtual-rows__resize::after {
+  background: var(--color-primary);
+}
+
+.virtual-rows__resize:focus-visible {
+  outline: none;
+}
+
+.virtual-rows--resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
 .virtual-rows__viewport {
   position: relative;
   overflow-x: hidden;
@@ -63,10 +104,10 @@
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
-  background: var(--color-bg);
+  background: var(--color-overlay);
   color: var(--color-text);
   font-size: var(--fs-sm);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow-popover);
   pointer-events: none;
 }
 
@@ -90,6 +131,20 @@
   overflow: hidden;
   font-size: var(--fs-sm);
   border-right: 1px solid var(--color-border);
+}
+
+/* Tree guides of a nested row: a 1px line in the middle of every indent step (14px), across the
+   indent only (--waterfall-guides, set by WaterfallRow). */
+.waterfall-row__label--nested {
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0 6px,
+    var(--color-border) 6px 7px,
+    transparent 7px 14px
+  );
+  background-repeat: no-repeat;
+  background-position: 4px 0;
+  background-size: var(--waterfall-guides) 100%;
 }
 
 .waterfall-row__type {
@@ -156,8 +211,23 @@
   background: var(--step-error);
 }
 
+/* The whole transaction (the root bar): a neutral fill, not a step colour: the primary blue read
+   as a 1.75s SQL call next to the SQL legend (round 3 review P1 9). Dark grey on the light theme,
+   a mid grey on the dark one: the light text colour made it the brightest bar (round 4 review). */
 .waterfall-bar--tx {
-  background: var(--color-primary);
+  --waterfall-tx-mix: 78%;
+
+  background: color-mix(in srgb, var(--color-text) var(--waterfall-tx-mix), var(--color-bg));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .waterfall-bar--tx {
+    --waterfall-tx-mix: 50%;
+  }
+}
+
+:root[data-theme='dark'] .waterfall-bar--tx {
+  --waterfall-tx-mix: 50%;
 }
 
 /* A failed step or node: a red outline on top of its type colour. */
@@ -176,6 +246,72 @@
   bottom: 4px;
   outline: 2px solid var(--color-text);
   outline-offset: 0;
+}
+
+/* A colour of its own (trace: one colour per application), set as --waterfall-bar-color. */
+.waterfall-bar--custom {
+  background: var(--waterfall-bar-color);
+}
+
+/* An outlined bar in that colour: a call (caller HTTP step, external call), not a transaction. */
+.waterfall-bar--outline {
+  border: 2px solid var(--waterfall-bar-color);
+  background: color-mix(in srgb, var(--waterfall-bar-color) 16%, var(--color-bg));
+}
+
+.waterfall-bar--outline.waterfall-bar--dashed {
+  border: 2px dashed var(--waterfall-bar-color);
+}
+
+/* Off the highlighted path: dimmed so that the path reads first. The colour is mixed with the
+   page background instead of made transparent: a transparent bar over the row tint turned muddy
+   in the dark theme (round 3 review P2). */
+.waterfall-bar--muted.waterfall-bar--sql {
+  background: color-mix(in srgb, var(--step-sql) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--dbc {
+  background: color-mix(in srgb, var(--step-dbc) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted:is(.waterfall-bar--http, .waterfall-bar--external) {
+  background: color-mix(in srgb, var(--step-http) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--method {
+  background: color-mix(in srgb, var(--step-method) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--error {
+  background: color-mix(in srgb, var(--step-error) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--tx {
+  background: color-mix(in srgb, var(--color-text) 30%, var(--color-bg));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .waterfall-bar--muted.waterfall-bar--tx {
+    background: color-mix(in srgb, var(--color-text) 22%, var(--color-bg));
+  }
+}
+
+:root[data-theme='dark'] .waterfall-bar--muted.waterfall-bar--tx {
+  background: color-mix(in srgb, var(--color-text) 22%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--async {
+  border-color: color-mix(in srgb, var(--step-async) 45%, var(--color-bg));
+}
+
+/* A bar in its own colour (trace: the application's), dimmed the same way. */
+.waterfall-bar--muted.waterfall-bar--custom {
+  background: color-mix(in srgb, var(--waterfall-bar-color) 35%, var(--color-bg));
+}
+
+.waterfall-bar--muted.waterfall-bar--outline {
+  border-color: color-mix(in srgb, var(--waterfall-bar-color) 40%, var(--color-bg));
+  background: color-mix(in srgb, var(--waterfall-bar-color) 8%, var(--color-bg));
 }
 
 /* Cut to the scale (inconsistent data): the cut edge is a solid dark line, never hidden. */

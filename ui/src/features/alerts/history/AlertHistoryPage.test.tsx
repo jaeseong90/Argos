@@ -169,6 +169,34 @@ function row(eventId: string): HTMLElement {
   return element;
 }
 
+/** Opens a shared Select (Ant Design underneath) and clicks the option with that test id. */
+async function choose(testId: string, optionTestId: string): Promise<void> {
+  fireEvent.mouseDown(within(screen.getByTestId(testId)).getByRole('combobox'));
+  fireEvent.click(await screen.findByTestId(optionTestId, {}, FIND));
+}
+
+/**
+ * The item with that test id in the "⋯" menu of an event row (null when the row has no menu or
+ * the menu has no such item). The menu is left open; `closeMenu` closes it.
+ */
+function menuItem(eventId: string, testId: string): HTMLElement | null {
+  const more = within(cell(eventId, 'actions')).queryByTestId('row-actions-more');
+  if (more === null) {
+    return null;
+  }
+  if (screen.queryByTestId('row-actions-menu') === null) {
+    fireEvent.click(more);
+  }
+  return within(screen.getByTestId('row-actions-menu')).queryByTestId(testId);
+}
+
+function closeMenu(): void {
+  const menu = screen.queryByTestId('row-actions-menu');
+  if (menu !== null) {
+    fireEvent.keyDown(menu, { key: 'Escape' });
+  }
+}
+
 function cell(eventId: string, column: string): HTMLElement {
   const element = row(eventId).querySelector<HTMLElement>(`[data-column="${column}"]`);
   if (element === null) {
@@ -192,13 +220,12 @@ afterEach(() => {
 });
 
 describe('alert history: columns and filters (05 §2.9-2, 2.9-3)', () => {
-  it('T-UI-004 shows the ten required columns plus the actions column', async () => {
-    await open(RANGE);
+  it('T-UI-004 shows the ten required items in nine columns (application with its target)', async () => {
+    await open(RANGE, ['operator']);
     const headers = [...table().querySelectorAll('th')].map((th) => th.getAttribute('data-column'));
     expect(headers).toEqual([
       'ts',
       'app',
-      'target',
       'rule',
       'severity',
       'transition',
@@ -210,8 +237,10 @@ describe('alert history: columns and filters (05 §2.9-2, 2.9-3)', () => {
     ]);
     expect(cell('e-1', 'app')).toHaveTextContent('order-api');
     expect(cell('e-1', 'app')).toHaveTextContent('prod');
-    expect(cell('e-1', 'target')).toHaveTextContent('Instance');
-    expect(cell('e-1', 'target')).toHaveTextContent('web-1');
+    const target = within(cell('e-1', 'app')).getByTestId('alerts-target');
+    expect(target).toHaveAttribute('data-target-type', 'instance');
+    expect(target).toHaveTextContent('Instance');
+    expect(target).toHaveTextContent('web-1');
     expect(cell('e-1', 'rule')).toHaveTextContent('Error rate high');
     expect(cell('e-1', 'severity')).toHaveTextContent('Critical');
     const reason = within(cell('e-1', 'transition')).getByTestId('alerts-reason');
@@ -249,23 +278,27 @@ describe('alert history: columns and filters (05 §2.9-2, 2.9-3)', () => {
 
   it('T-UI-003 changing a filter writes the URL and asks the server again', async () => {
     const { app } = await open(RANGE);
-    fireEvent.change(screen.getByTestId('alerts-filter-severity'), {
-      target: { value: 'warn' },
-    });
+    await choose('alerts-filter-severity', 'alerts-filter-severity-option-warn');
     await waitFor(() => {
       expect(app.url()).toContain('severity=warn');
       expect(lastEventsQuery().severity).toBe('warn');
     }, FIND);
-    fireEvent.change(screen.getByTestId('alerts-filter-state'), { target: { value: 'nodata' } });
+    await choose('alerts-filter-state', 'alerts-filter-state-option-nodata');
     await waitFor(() => {
       expect(lastEventsQuery().state).toBe('NO_DATA');
     }, FIND);
-    fireEvent.change(screen.getByTestId('alerts-filter-rule'), { target: { value: RULE_ID } });
+    await choose('alerts-filter-rule', `alerts-filter-rule-option-${RULE_ID}`);
     await waitFor(() => {
       expect(lastEventsQuery().rule).toBe(RULE_ID);
     }, FIND);
-    fireEvent.click(screen.getByTestId('alerts-filter-failed-only'));
+    const failedOnly = screen.getByTestId('alerts-filter-failed-only');
+    expect(failedOnly).toHaveAttribute('role', 'switch');
+    fireEvent.click(failedOnly);
     await waitFor(() => {
+      expect(screen.getByTestId('alerts-filter-failed-only')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
       expect(app.url()).toContain('failedOnly=1');
       expect(lastEventsQuery().delivery).toBe('failed');
     }, FIND);
@@ -354,7 +387,9 @@ describe('alert history: pinned panel and every-application view (05 §2.9-1, 2.
     const rows = await screen.findAllByTestId('alerts-pinned-row', {}, FIND);
     expect(rows.map((r) => r.dataset.eventId)).toEqual(['e-1']);
     expect(lastEventsQuery().app).toBe('1');
-    fireEvent.click(screen.getByTestId('alerts-filter-all-apps'));
+    // "All applications" in the application select clears the application.
+    fireEvent.mouseDown(within(screen.getByTestId('alerts-scope-app')).getByRole('combobox'));
+    fireEvent.click(await screen.findByTestId('app-select-option-all', {}, FIND));
     await waitFor(() => {
       expect(lastEventsQuery()).not.toHaveProperty('app');
       expect(screen.getAllByTestId('alerts-pinned-row')).toHaveLength(2);
@@ -376,24 +411,28 @@ describe('alert history: pinned panel and every-application view (05 §2.9-1, 2.
 describe('alert history: row actions (05 §2.9-4)', () => {
   it('a viewer gets the deep link only; an operator also edits, acknowledges and mutes', async () => {
     await open(RANGE);
-    const actions = cell('e-1', 'actions');
-    const link = within(actions).getByTestId('alerts-action-deeplink');
+    // The time is the row's link to where the alert happened (round 3: no "Open" button).
+    const link = within(cell('e-1', 'ts')).getByTestId('alerts-action-deeplink');
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', expect.stringContaining('/apps/1/dashboard?') as string);
-    expect(within(actions).queryByTestId('alerts-action-edit-rule')).not.toBeInTheDocument();
-    expect(within(actions).queryByTestId('alerts-action-ack')).not.toBeInTheDocument();
-    expect(within(actions).queryByTestId('alerts-action-mute')).not.toBeInTheDocument();
+    // A viewer has nothing else to do: no actions column and no "⋯" menu at all.
+    expect(table().querySelector('th[data-column="actions"]')).toBeNull();
+    expect(screen.queryByTestId('row-actions-more')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alerts-action-edit-rule')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alerts-action-ack')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alerts-action-mute')).not.toBeInTheDocument();
     expect(screen.queryByTestId('alerts-mutes')).not.toBeInTheDocument();
     expect(stub.calls('GET /api/v1/alerts/mutes')).toHaveLength(0);
   });
 
   it('opens the rule editor of the row (operator)', async () => {
     const { app } = await open(RANGE, ['operator']);
-    const edit = within(cell('e-1', 'actions')).getByTestId('alerts-action-edit-rule');
-    expect(edit).toHaveAttribute(
-      'href',
-      expect.stringContaining(`/alerts/rules/${RULE_ID}`) as string,
-    );
+    // The time stays the row's link; the rule editor is in the row's menu.
+    expect(within(cell('e-1', 'ts')).getByTestId('alerts-action-deeplink')).toBeVisible();
+    const edit = menuItem('e-1', 'alerts-action-edit-rule');
+    if (edit === null) {
+      throw new Error('no "Edit rule" in the row menu');
+    }
     fireEvent.click(edit);
     await waitFor(() => {
       expect(app.url()).toContain(`/alerts/rules/${RULE_ID}`);
@@ -410,8 +449,10 @@ describe('alert history: row actions (05 §2.9-4)', () => {
       active: [active('e-1')],
     };
     await open(RANGE, ['operator']);
-    expect(within(cell('e-old', 'actions')).queryByTestId('alerts-action-ack')).toBeNull();
-    expect(within(cell('e-res', 'actions')).queryByTestId('alerts-action-ack')).toBeNull();
+    expect(menuItem('e-old', 'alerts-action-ack')).toBeNull();
+    closeMenu();
+    expect(menuItem('e-res', 'alerts-action-ack')).toBeNull();
+    closeMenu();
     stub.on('POST /api/v1/alerts/events/e-1/ack', () =>
       envelope({
         event_id: 'e-1',
@@ -422,7 +463,7 @@ describe('alert history: row actions (05 §2.9-4)', () => {
       }),
     );
     const before = stub.calls('GET /api/v1/overview/alerts').length;
-    fireEvent.click(within(cell('e-1', 'actions')).getByTestId('alerts-action-ack'));
+    fireEvent.click(menuItem('e-1', 'alerts-action-ack') ?? document.body);
     const modal = await screen.findByTestId('alerts-ack-modal', {}, FIND);
     const note = within(modal).getByTestId('alerts-ack-note');
     expect(note).toHaveAttribute('maxLength', '512');
@@ -445,7 +486,7 @@ describe('alert history: row actions (05 §2.9-4)', () => {
   it('ACK: a 409 says the alert is no longer firing', async () => {
     await open(RANGE, ['operator']);
     stub.on('POST /api/v1/alerts/events/e-1/ack', () => errorBody(409, 'invalid_state'));
-    fireEvent.click(within(cell('e-1', 'actions')).getByTestId('alerts-action-ack'));
+    fireEvent.click(menuItem('e-1', 'alerts-action-ack') ?? document.body);
     const modal = await screen.findByTestId('alerts-ack-modal', {}, FIND);
     fireEvent.click(within(modal).getByTestId('alerts-ack-submit'));
     const conflict = await within(modal).findByTestId('alerts-ack-conflict', {}, FIND);
@@ -476,7 +517,7 @@ describe('alert history: row actions (05 §2.9-4)', () => {
       mutes = [];
       return new Response(null, { status: 204 });
     });
-    fireEvent.click(within(cell('e-1', 'actions')).getByTestId('alerts-action-mute'));
+    fireEvent.click(menuItem('e-1', 'alerts-action-mute') ?? document.body);
     const modal = await screen.findByTestId('alerts-mute-modal', {}, FIND);
     expect(within(modal).getByTestId('alerts-mute-target-app')).toHaveTextContent('order-api');
     expect(within(modal).getByTestId('alerts-mute-target-env')).toHaveTextContent('prod');

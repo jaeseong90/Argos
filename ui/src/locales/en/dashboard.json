@@ -9,7 +9,8 @@
       "description": "Widen the range, or check the instance filter and the transaction kind.",
       "excluded_one": "{{count, number}} request excluded in this range",
       "excluded_other": "{{count, number}} requests excluded in this range"
-    }
+    },
+    "description": "How this application is doing in the selected range: traffic, response time, errors, resources and each instance."
   },
   "tiles": {
     "label": "$t(common:term.statTile)",
@@ -21,15 +22,16 @@
     "active": "$t(common:term.activeTransactions)"
   },
   "tileRef": {
-    "label": "Change against",
+    "label": "Changes",
     "prev": "Previous period",
     "sevenDays": "7 days ago"
   },
   "tileDelta": {
-    "detail": "This period: {{current}} · {{basis}}: {{previous}}"
+    "detail": "This period: {{current}} · {{basis}}: {{previous}}",
+    "points": "{{value}}pp"
   },
   "baseline": {
-    "label": "Baseline",
+    "label": "Chart baseline",
     "none": "Off",
     "oneDay": "1 day ago",
     "sevenDays": "7 days ago"
@@ -70,7 +72,8 @@
   "sections": {
     "instances": "Instances",
     "firing": "Firing alerts",
-    "collection": "$t(common:term.collectionQuality)"
+    "collection": "$t(common:term.collectionQuality)",
+    "instancesDescription": "State, running requests, heap and CPU of every instance. Select one for its details."
   },
   "instanceTiles": {
     "label": "Instance tiles",
@@ -78,7 +81,8 @@
     "active": "Active",
     "heap": "Heap",
     "cpu": "CPU",
-    "pending": "…"
+    "pending": "…",
+    "emptyNext": "Instances appear here when an agent of this application connects."
   },
   "compare": {
     "title": "Instance comparison",
@@ -96,7 +100,9 @@
       "cpu": "CPU",
       "pool": "Pool usage",
       "uptime": "Uptime"
-    }
+    },
+    "outlierShort": "Highlighted values differ clearly from the other instances.",
+    "label": "Compare"
   },
   "firing": {
     "titleCount_one": "$t(dashboard:sections.firing) ({{count, number}})",
@@ -133,15 +139,6 @@
     "active": "Active"
   },
   "header": {
-    "status": {
-      "up": "Up",
-      "warn": "Warning",
-      "down": "Down",
-      "stale": "Not responding",
-      "unknown": "Unknown"
-    },
-    "notUp_one": "{{count, number}} instance not up",
-    "notUp_other": "{{count, number}} instances not up",
     "instances": "Instances {{up, number}}/{{total, number}} up",
     "otherVersions_one": "(+{{count, number}} other version)",
     "otherVersions_other": "(+{{count, number}} other versions)",
@@ -166,16 +163,16 @@
     "unnamed": "Instance {{id}}",
     "moreInstances_one": "+{{count, number}} more instance",
     "moreInstances_other": "+{{count, number}} more instances",
-    "slow_one": "{{count, number}} at {{threshold}} s or more",
-    "slow_other": "{{count, number}} at {{threshold}} s or more",
-    "empty": "No request is running now.",
+    "slow_one": "{{count, number}} at {{threshold}}s or more",
+    "slow_other": "{{count, number}} at {{threshold}}s or more",
+    "empty": "Nothing is running right now.",
     "past": "Running requests exist only now: choose a range that ends now, or open the active transactions.",
     "noService": "Service not known yet",
     "band": {
       "legend": "Elapsed time bands",
-      "first": "Under {{to}} s",
-      "middle": "{{from}}–{{to}} s",
-      "last": "{{from}} s or more"
+      "first": "Under {{to}}s",
+      "middle": "{{from}}–{{to}}s",
+      "last": "{{from}}s or more"
     },
     "state": {
       "SQL": "Running SQL",
@@ -184,6 +181,10 @@
       "METHOD": "Running method",
       "ASYNC": "Async wait",
       "unknown": "Unknown state"
-    }
+    },
+    "emptyExplain": "That is normal when requests finish quickly. Bars fill up when requests are slow or pile up.",
+    "noInstance": "No instance is connected.",
+    "noInstanceNext": "Running requests appear when an agent of this application is connected.",
+    "peak": "Busiest minute in this range: {{value}} running on average."
   }
 }

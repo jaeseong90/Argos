@@ -15,7 +15,7 @@
 // URL as `back` and the shown order is remembered, so the detail's previous / next follow this list
 // (ADR-0010 C-206). Collected strings through SafeText (SEC-60).
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -28,8 +28,11 @@ import {
   toTransactionSearchRequest,
   type XLogSearchQuery,
 } from '../../api/transactionSearch';
+import { Card } from '../../components/Card';
 import { EmptyState, type StateAction } from '../../components/EmptyState';
 import { NavIcon } from '../../components/NavIcon';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeLink } from '../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../routes/filterLabels';
 import { useAppId } from '../../routes/navigation';
@@ -68,6 +71,35 @@ export const EXPLORE_MAX_RANGE_MS = 24 * 60 * 60_000;
 /** A relative range is resolved again at most once a minute. */
 const RANGE_CLOCK_MS = 60_000;
 
+/**
+ * Height of everything on the page but the list's rows (top bar, header, condition bar, summary,
+ * the list's toolbar and header, paddings), so the list fills the window and the page itself does
+ * not scroll as well (review: "explore has two scrolls"). The list stays between these bounds.
+ */
+const LIST_CHROME_PX = 420;
+const LIST_MIN_PX = 280;
+const LIST_MAX_PX = 1200;
+
+/** The list's height for the window's height. */
+export function listHeightFor(windowHeight: number): number {
+  return Math.min(LIST_MAX_PX, Math.max(LIST_MIN_PX, Math.round(windowHeight - LIST_CHROME_PX)));
+}
+
+/** The window's inner height, kept up to date on resize. */
+function useWindowHeight(): number {
+  const [height, setHeight] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = (): void => {
+      setHeight(window.innerHeight);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+  return height;
+}
+
 function csvErrorKind(info: ErrorInfo): 'limit' | 'rateLimited' | 'other' {
   if (info.code === 'limit_exceeded') {
     return 'limit';
@@ -103,6 +135,7 @@ export function ExplorePage() {
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvFailure, setCsvFailure] = useState<{ key: string; info: ErrorInfo } | null>(null);
   const [limitHint, setLimitHint] = useState(false);
+  const listHeight = listHeightFor(useWindowHeight());
 
   // The range: the selection, else the URL range resolved at most once a minute.
   const clock = useClock(RANGE_CLOCK_MS);
@@ -299,6 +332,7 @@ export function ExplorePage() {
       onClick: () => {
         dispatch({ type: 'absolute', from: rangeEnd - EXPLORE_MAX_RANGE_MS, to: rangeEnd });
       },
+      primary: true,
       'data-testid': 'explore-range-last24h',
     },
     {
@@ -312,28 +346,27 @@ export function ExplorePage() {
 
   const xlogHref = `/apps/${String(appId)}/xlog${location.search}`;
   const csvKind = csvError === null ? null : csvErrorKind(csvError);
-  const notes = (
-    <>
-      {call.unapplied.length === 0 ? null : (
-        <p className="explore-note" data-testid="explore-unapplied">
-          {t('explore:conditions.unapplied', { count: call.unapplied.length })}
-        </p>
-      )}
-      {csvKind === null || csvError === null ? null : (
-        <p
-          className="explore-note explore-note--error"
-          role="alert"
-          data-testid="explore-csv-error"
-        >
-          {csvKind === 'limit'
-            ? t('explore:list.csvError.limit')
-            : csvKind === 'rateLimited'
-              ? t('explore:list.csvError.rateLimited', { seconds: csvError.retryAfterSeconds ?? 0 })
-              : t('explore:list.csvError.other', { status: csvError.status ?? 0 })}
-        </p>
-      )}
-    </>
-  );
+  const notes =
+    call.unapplied.length === 0 && csvError === null ? null : (
+      <>
+        {call.unapplied.length === 0 ? null : (
+          <Notice tone="warn" data-testid="explore-unapplied">
+            {t('explore:conditions.unapplied', { count: call.unapplied.length })}
+          </Notice>
+        )}
+        {csvKind === null || csvError === null ? null : (
+          <Notice tone="error" live="assertive" data-testid="explore-csv-error">
+            {csvKind === 'limit'
+              ? t('explore:list.csvError.limit')
+              : csvKind === 'rateLimited'
+                ? t('explore:list.csvError.rateLimited', {
+                    seconds: csvError.retryAfterSeconds ?? 0,
+                  })
+                : t('explore:list.csvError.other', { status: csvError.status ?? 0 })}
+          </Notice>
+        )}
+      </>
+    );
 
   return (
     <section
@@ -342,32 +375,41 @@ export function ExplorePage() {
       data-testid="explore-page"
       data-state={listState}
     >
-      <header className="explore-page__header">
-        <h1 id="explore-title" className="explore-page__title">
-          {t('explore:page.title')}
-        </h1>
-        <span className="explore-muted" data-testid="explore-origin">
-          {state.sel === undefined ? t('explore:page.fromRange') : t('explore:page.fromSelection')}
-        </span>
-        <span className="explore-page__spacer" />
-        <SafeLink
-          href={xlogHref}
-          onNavigate={(path) => {
-            void navigate(path);
-          }}
-          className="control-button"
-          data-testid="explore-back-to-xlog"
-        >
-          {t('explore:page.backToXlog')}
-        </SafeLink>
-        <SavedViews
-          appId={appId}
-          state={state}
-          onNavigate={(path) => {
-            void navigate(path);
-          }}
-        />
-      </header>
+      <PageHeader
+        title={t('explore:page.title')}
+        titleId="explore-title"
+        meta={
+          // Only a list that came from an XLog selection says where it came from: for the time
+          // range it repeated the description (round 3 review P2).
+          state.sel === undefined ? undefined : (
+            <span className="explore-origin" data-testid="explore-origin">
+              {t('explore:page.fromSelection')}
+            </span>
+          )
+        }
+        actions={
+          <>
+            <SafeLink
+              href={xlogHref}
+              onNavigate={(path) => {
+                void navigate(path);
+              }}
+              className="control-button"
+              data-testid="explore-back-to-xlog"
+            >
+              {t('explore:page.backToXlog')}
+            </SafeLink>
+            <SavedViews
+              appId={appId}
+              state={state}
+              onNavigate={(path) => {
+                void navigate(path);
+              }}
+            />
+          </>
+        }
+        description={t('explore:page.description')}
+      />
       <ConditionBar
         filters={state.filters}
         kind={state.kind}
@@ -383,12 +425,19 @@ export function ExplorePage() {
         }}
       />
       {limitHint ? (
-        <p className="explore-note" role="status" data-testid="explore-filter-limit">
+        <Notice
+          tone="warn"
+          live="polite"
+          onDismiss={() => {
+            setLimitHint(false);
+          }}
+          data-testid="explore-filter-limit"
+        >
           {t('explore:conditions.limit', { max: FILTER_MAX })}
-        </p>
+        </Notice>
       ) : null}
       {rangeTooLong ? (
-        <div className="explore-card">
+        <Card aria-label={t('explore:page.rangeLimit.title')}>
           <EmptyState
             icon={<NavIcon name="explore" />}
             title={t('explore:page.rangeLimit.title')}
@@ -396,7 +445,7 @@ export function ExplorePage() {
             actions={rangeActions}
             data-testid="explore-range-limit"
           />
-        </div>
+        </Card>
       ) : (
         <div className="explore-body">
           <FacetPanel
@@ -479,6 +528,7 @@ export function ExplorePage() {
               }}
               impossible={call.empty}
               notes={notes}
+              maxHeight={listHeight}
             />
           </div>
         </div>

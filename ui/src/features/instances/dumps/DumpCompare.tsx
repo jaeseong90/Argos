@@ -20,7 +20,9 @@ import { CodeBlock } from '../../../components/CodeBlock';
 import { DeltaValue } from '../../../components/DeltaValue';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
+import { Select } from '../../../components/Select';
 import { useFormat } from '../../../i18n/format';
 
 import {
@@ -94,13 +96,26 @@ export function DumpCompare({ appId, dumps, selected }: DumpCompareProps) {
   const earlier = swap ? b : a;
   const later = swap ? a : b;
 
-  const option = (view: CommandView) => {
-    const ms = Date.parse(dumpTime(view));
-    const name = requesterName(view);
-    const at = Number.isNaN(ms) ? dumpTime(view) : format.dateTime(ms);
-    // Option text is text content (a requester name is a user name, not markup).
-    return name === null ? at : `${at} · ${name}`;
-  };
+  // The requester is a user name (collected text): a SafeText node, never a plain string label
+  // (Ant Design copies a string label into a title attribute).
+  const options = (side: 'first' | 'second') =>
+    dumps.map((view) => {
+      const ms = Date.parse(dumpTime(view));
+      const name = requesterName(view);
+      const at = Number.isNaN(ms) ? dumpTime(view) : format.dateTime(ms);
+      return {
+        value: view.command_id,
+        label:
+          name === null ? (
+            at
+          ) : (
+            <span className="dump-compare__option">
+              {at} · <SafeText value={name} showTitle={false} />
+            </span>
+          ),
+        'data-testid': `dump-compare-${side}-${view.command_id}`,
+      };
+    });
 
   return (
     <section className="dump-compare" data-testid="dump-compare" aria-labelledby={`${firstId}-h`}>
@@ -109,43 +124,35 @@ export function DumpCompare({ appId, dumps, selected }: DumpCompareProps) {
       </h3>
       <div className="dump-compare__pick">
         <label htmlFor={firstId}>{t('commands:diff.first')}</label>
-        <select
+        <Select<string>
           id={firstId}
-          className="cmd-input"
+          ariaLabel={t('commands:diff.first')}
           value={chosen.earlier}
-          onChange={(event) => {
-            setPair({ earlier: event.target.value, later: chosen.later });
+          options={options('first')}
+          onChange={(value) => {
+            setPair({ earlier: value, later: chosen.later });
           }}
+          width="lg"
           data-testid="dump-compare-first"
-        >
-          {dumps.map((view) => (
-            <option key={view.command_id} value={view.command_id}>
-              {option(view)}
-            </option>
-          ))}
-        </select>
+        />
         <label htmlFor={secondId}>{t('commands:diff.second')}</label>
-        <select
+        <Select<string>
           id={secondId}
-          className="cmd-input"
+          ariaLabel={t('commands:diff.second')}
           value={chosen.later}
-          onChange={(event) => {
-            setPair({ earlier: chosen.earlier, later: event.target.value });
+          options={options('second')}
+          onChange={(value) => {
+            setPair({ earlier: chosen.earlier, later: value });
           }}
+          width="lg"
           data-testid="dump-compare-second"
-        >
-          {dumps.map((view) => (
-            <option key={view.command_id} value={view.command_id}>
-              {option(view)}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       {earlier === undefined || later === undefined ? null : earlier.command_id ===
         later.command_id ? (
-        <p className="cmd-notice" data-testid="dump-compare-same">
+        <Notice tone="info" data-testid="dump-compare-same">
           {t('commands:diff.same')}
-        </p>
+        </Notice>
       ) : (
         <ComparedDumps appId={appId} earlier={earlier} later={later} />
       )}

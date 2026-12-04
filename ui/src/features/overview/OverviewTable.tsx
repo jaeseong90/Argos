@@ -48,7 +48,8 @@ export function OverviewTable({
         id: 'name',
         header: t('overview:table.name'),
         value: (row) => row.app.name,
-        width: 116,
+        // The growing column: this is its minimum, it takes the width the others leave.
+        width: 100,
         sortable: false,
         hideable: false,
         render: (row) => <NameCell app={row.app} href={hrefOf(row.app.app_id)} />,
@@ -126,7 +127,8 @@ export function OverviewTable({
         id: 'deploy',
         header: t('overview:table.deploy'),
         value: (row) => row.app.last_deploy?.ts ?? null,
-        width: 112,
+        // "47 minutes ago" fits; a version is cut first (cells.tsx DeployCell).
+        width: 104,
         sortable: false,
         render: (row) => <DeployCell app={row.app} now={now} />,
       },
@@ -134,8 +136,9 @@ export function OverviewTable({
         id: 'trend',
         header: t('overview:table.trend'),
         value: () => null,
-        // Three 36 px sparklines, two 4 px gaps and the cell padding.
-        width: 132,
+        // Three 32 px sparklines, two 4 px gaps and the cell padding. The fixed widths add up to
+        // less than the 873 px the table has at 1366 px next to the side column (T-E2E-090).
+        width: 120,
         sortable: false,
         render: (row) => <TrendCell app={row.app} />,
       },

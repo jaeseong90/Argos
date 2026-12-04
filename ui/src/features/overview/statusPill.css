@@ -4,55 +4,55 @@
    The tints are local values (docs/15 §13.1 examples); the text colours are the status -text tokens,
    at least 4.5:1 on their tint. A neutral pill (a count without a signal) is white with a border. */
 .status-pill {
-  --pill-fg: var(--status-unknown-text, #4b5563);
-  --pill-bg: var(--color-surface, #f7f8fa);
-  --pill-dot: var(--status-unknown, #6b7280);
+  --pill-fg: var(--status-unknown-text);
+  --pill-bg: var(--color-surface);
+  --pill-dot: var(--status-unknown);
 
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--pill-bg);
   color: var(--pill-fg);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   line-height: 20px;
   white-space: nowrap;
 }
 
 .status-pill--up {
-  --pill-fg: var(--status-up-text, #1a7f37);
-  --pill-bg: #edf7f0;
-  --pill-dot: var(--status-up, #1a7f37);
+  --pill-fg: var(--status-up-text);
+  --pill-bg: var(--status-up-bg);
+  --pill-dot: var(--status-up);
 }
 
 .status-pill--warn {
-  --pill-fg: var(--status-warn-text, #a33a00);
-  --pill-bg: #fff3e8;
-  --pill-dot: var(--status-warn, #e65100);
+  --pill-fg: var(--status-warn-text);
+  --pill-bg: var(--status-warn-pill-bg);
+  --pill-dot: var(--status-warn);
 }
 
 .status-pill--down {
-  --pill-fg: var(--color-error-text, #a61b1b);
-  --pill-bg: var(--color-error-bg, #fdecea);
-  --pill-dot: var(--status-down, #c62828);
+  --pill-fg: var(--color-error-text);
+  --pill-bg: var(--color-error-bg);
+  --pill-dot: var(--status-down);
 }
 
 .status-pill--stale {
-  --pill-fg: var(--status-stale-text, #6f5400);
-  --pill-bg: var(--color-warning-bg, #fff8e1);
-  --pill-dot: var(--status-stale, #b58900);
+  --pill-fg: var(--status-stale-text);
+  --pill-bg: var(--color-warning-bg);
+  --pill-dot: var(--status-stale);
 }
 
 .status-pill--neutral {
-  --pill-fg: var(--color-text, #1f2328);
-  --pill-bg: var(--color-bg, #ffffff);
+  --pill-fg: var(--color-text);
+  --pill-bg: var(--color-bg);
 
-  border-color: var(--color-border, #e2e5ea);
+  border-color: var(--color-border);
 }
 
 .status-pill__dot {

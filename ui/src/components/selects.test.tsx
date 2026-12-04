@@ -71,7 +71,9 @@ describe('AppSelect (docs/15 §6.5, 05 §2.0-6)', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<AppSelect apps={APPS} value={1} onChange={onChange} recentAppIds={[3]} />, { wrapper });
-    expect(screen.getByTestId('app-select')).toHaveTextContent('shop-apiprod');
+    // The chosen application shows its name only: the environment select names the environment
+    // (ADR-0010 C-271), so the pair never says it twice.
+    expect(screen.getByTestId('app-select')).toHaveTextContent(/^shop-api$/);
     await openSelect('app-select');
     expect(listLabels()).toEqual([
       '# Recent',
@@ -89,6 +91,46 @@ describe('AppSelect (docs/15 §6.5, 05 §2.0-6)', () => {
     });
     await user.click(optionByText('billingprod'));
     expect(onChange).toHaveBeenCalledWith(2);
+  });
+
+  it('offers "All applications", shows it for an empty value and reports it apart (C-271)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onAll = vi.fn();
+    const { rerender } = render(
+      <AppSelect
+        apps={APPS}
+        value={null}
+        onChange={onChange}
+        allLabel="All applications"
+        onAll={onAll}
+      />,
+      { wrapper },
+    );
+    const select = screen.getByTestId('app-select');
+    // An enabled choice with normal text, not a greyed placeholder.
+    expect(select).toHaveTextContent('All applications');
+    expect(select.querySelector('.ant-select-disabled')).toBeNull();
+    expect(select.querySelector('.ant-select-selection-placeholder')).toBeNull();
+    await openSelect('app-select');
+    expect(listLabels()[0]).toBe('All applications');
+    await user.click(optionByText('billingprod'));
+    expect(onChange).toHaveBeenCalledWith(2);
+    rerender(
+      <AppSelect
+        apps={APPS}
+        value={2}
+        onChange={onChange}
+        allLabel="All applications"
+        onAll={onAll}
+        showEnvInValue
+      />,
+    );
+    expect(screen.getByTestId('app-select')).toHaveTextContent('billingprod');
+    await openSelect('app-select');
+    await user.click(optionByText('All applications'));
+    expect(onAll).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it('T-UI-005 renders collected app and environment names as text', async () => {

@@ -217,6 +217,8 @@ export function stubReads(stub: ApiStub, rules: AlertRule[] = [ruleBody()]): voi
   stub.on('GET /api/v1/apps', () => envelope(APPS));
   stub.on('GET /api/v1/alerts/rules', () => envelope(rules));
   stub.on('GET /api/v1/alerts/channels', () => envelope([channelBody()]));
+  // The active alerts (rule list: which rules fire now).
+  stub.on('GET /api/v1/overview/alerts', () => envelope([]));
   stub.on('GET /api/v1/alerts/templates', () => envelope(TEMPLATES));
   stub.on(`GET /api/v1/alerts/rules/${RULE_ID}`, () => envelope(detailBody()));
   stub.on('POST /api/v1/alerts/rules/preview', () => envelope(PREVIEW));

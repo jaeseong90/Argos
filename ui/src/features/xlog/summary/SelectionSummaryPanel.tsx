@@ -22,6 +22,7 @@ import {
   type XLogSearchQuery,
 } from '../../../api/transactionSearch';
 import { ErrorState } from '../../../components/ErrorState';
+import { Notice } from '../../../components/Notice';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import type { Filter } from '../../../state/urlState';
@@ -256,9 +257,11 @@ export function SelectionSummaryPanel({
         <h2 id="xlog-summary-title" className="xlog-summary__title">
           {t('xlog:summary.title')}
         </h2>
-        <p className="xlog-summary__muted" data-testid="xlog-summary-empty">
-          {t('xlog:summary.emptyKeyboard')}
-        </p>
+        {/* The one "nothing selected" message of the screen, on one line (round 4: the list
+            beside it said nearly the same; it stays out of sight until there is a selection). */}
+        <Notice tone="muted" className="xlog-summary__idle" data-testid="xlog-summary-empty">
+          {t('xlog:summary.idleLine')}
+        </Notice>
       </section>
     );
   }
@@ -352,9 +355,9 @@ export function SelectionSummaryPanel({
         )}
       </div>
       {summary.sampled ? (
-        <p className="xlog-summary__sampled" data-testid="xlog-summary-sampled">
+        <Notice tone="info" data-testid="xlog-summary-sampled">
           {t('xlog:summary.sampled')}
-        </p>
+        </Notice>
       ) : null}
       <p className="xlog-summary__muted">{t('xlog:summary.rowFilterHint')}</p>
       {limitHint ? (

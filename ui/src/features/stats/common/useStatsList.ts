@@ -61,6 +61,8 @@ export interface StatsListApi {
   readonly onVisibleColumnsChange: (ids: string[]) => void;
   readonly widenRange: () => void;
   readonly narrowRange: () => void;
+  /** A range dragged on a chart: the global absolute range (live off). */
+  readonly zoomTo: (from: number, to: number) => void;
   /** Runs the server CSV export of the request. */
   readonly exportCsv: (request: StatsCsvRequest) => void;
   readonly csvBusy: boolean;
@@ -154,6 +156,12 @@ export function useStatsList(schema: typeof StatsListQ, endpoint: StatsEndpoint)
   const narrowRange = useCallback(() => {
     dispatch({ type: 'preset', range: '1h' });
   }, [dispatch]);
+  const zoomTo = useCallback(
+    (from: number, to: number) => {
+      dispatch({ type: 'chartDrag', from, to });
+    },
+    [dispatch],
+  );
 
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvError, setCsvError] = useState<unknown>(null);
@@ -190,6 +198,7 @@ export function useStatsList(schema: typeof StatsListQ, endpoint: StatsEndpoint)
     onVisibleColumnsChange,
     widenRange,
     narrowRange,
+    zoomTo,
     exportCsv,
     csvBusy,
     csvError,

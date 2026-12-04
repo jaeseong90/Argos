@@ -14,6 +14,50 @@ profile instead ([section 14](#14-demo-profile)): no certificate, about five min
 Telemetry: none. Argos sends no usage statistics and does not check for updates. The server connects
 only to the targets you configure: its two databases and, later, your alert channels.
 
+## Quick install
+
+With the installation bundle `argos-<version>.tar.gz` (the server image, `deploy/`, the agent and
+`argos-install.sh`; see [section 3](#3-get-the-files-and-the-server-image) for how it is made) and
+the certificate of the name users will open, for example a company wildcard certificate:
+
+```sh
+tar xzf argos-<version>.tar.gz && cd argos-<version>
+sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key privkey.pem --tz Asia/Seoul
+```
+
+`argos-install.sh` runs the steps of sections 4, 5 and 8 in one go and stops at the first problem with
+a message that says what to do:
+
+1. checks the prerequisites ([section 2](#2-before-you-start): root, Docker Engine 24+, Compose
+   v2.24+, `openssl`, `curl`) and the bundle's `SHA256SUMS`;
+2. checks the certificate: it names `--domain` (a wildcard `*.example.com` covers one label), the
+   key belongs to it, it has not expired (a warning under 30 days), the first certificate is not a
+   CA, and the intermediate CA certificates are there (a warning when the file holds the server
+   certificate only: Java agents need them; add them with `--chain <file>`). Any PEM key (PKCS#1,
+   SEC1 or PKCS#8, unencrypted) is converted to PKCS#8;
+3. loads the server image (`argos-server-image.tar.gz` next to the script, or `--image-tar`);
+4. runs `argos-env-init.sh` with the public URL `https://<domain>` and `8080` on `127.0.0.1`, and
+   sets `ARGOS_PROXY=true` and `ARGOS_TZ_DISPLAY` (`--tz`) in `.env`;
+5. places the certificate for the agents' gRPC port (`tls/server.crt` with the chain,
+   `tls/server.key` `0600` uid `10001`) and for the HTTPS proxy on 443 (`tls/proxy.crt`,
+   `tls/proxy.key` `0600`);
+6. starts the stack with `argos-compose.sh up` (every service, the proxy included, must run);
+7. runs `smoke.sh` and prints the next steps: the setup URL, the command that shows the setup token,
+   and the agent download and install commands.
+
+Running it again on the installed host keeps `.env`, every secret and all data and brings the stack
+up again; without options it reuses the settings of `.env`. A different certificate replaces the
+files in `tls/` only with `--force` (the old files are kept as `*.bak-<time>`). For an evaluation
+without a certificate use `--self-signed-tls` instead of `--cert` and `--key` (browsers warn; agents
+need a copy of `tls/server.crt`). `sudo ./argos-install.sh --help` lists every option. Exit codes:
+`0` installed, `1` a step failed (fix it and run the same command again), `2` usage error or missing
+prerequisite (nothing changed).
+
+The ClickHouse, PostgreSQL and nginx images are downloaded from Docker Hub at the first start; for a
+host without Internet access see [section 3](#a-host-without-internet-access). Then connect the
+applications: [Install the agent](agent.md) (download from the Argos server, `install.sh`, upgrades).
+The rest of this guide describes the same installation step by step.
+
 ## 1. What you get
 
 ### Services, ports and volumes
@@ -173,6 +217,22 @@ When you download a release, verify it first: see [Verify a release](verify-rele
 The ClickHouse and PostgreSQL images are referenced by tag and digest, the same as in
 `deploy/clickhouse/image.properties` and `deploy/postgres/image.properties`. Docker downloads them
 at the first start.
+
+### The installation bundle
+
+For the [quick install](#quick-install), make one archive on the build machine, after
+`./gradlew :server:jibDockerBuild :agent:agent-dist:agentTarball`:
+
+```sh
+deploy/compose/offline-bundle.sh bundle
+```
+
+It writes `build/bundle/argos-<version>.tar.gz` (about 250 MB) and prints its SHA-256. The archive
+unpacks to `argos-<version>/` with `argos-install.sh`, `argos-server-image.tar.gz` (`docker save`,
+gzip), `argos-agent-<version>.tar.gz`, the committed `deploy/` tree (a warning lists local changes
+under `deploy/` that it leaves out), a `README` and `SHA256SUMS`, which `argos-install.sh` checks
+before it changes anything. Copy it to the Argos host (for example with `scp`). The ClickHouse,
+PostgreSQL and nginx images are not in it: the host downloads them from Docker Hub.
 
 ### A host without Internet access
 
@@ -722,7 +782,15 @@ the administration command guide (`argos-admin secrets rekey`).
 For access from other computers, put the UI behind a reverse proxy that terminates HTTPS on port
 443. `compose.proxy.yaml` adds an nginx proxy (image pinned by digest, configuration in
 `config/proxy/nginx.conf`) to the stack. It is an example: this version checks its Compose
-configuration, not its behaviour in front of a real browser.
+configuration, not its behaviour in front of a real browser. `argos-install.sh`
+([quick install](#quick-install)) does the steps below for you, with the same certificate for the
+proxy and for the gRPC port.
+
+`argos-compose.sh up` checks after `docker compose up --wait` that every service runs, the proxy
+included, and starts a service that Compose left created but not started once more (seen with
+Compose 5.8: the proxy waits for the server's health check). `smoke.sh` fails when `ARGOS_PROXY=true`
+and the proxy does not run or `443` is not published, and checks that HTTPS on 443 reaches the
+server.
 
 1. Place the proxy's certificate (with its chain) and its unencrypted key, issued for the name users
    type in the browser:
@@ -833,6 +901,18 @@ audit log (`TOKEN_ISSUED`), and so is a refused sixth attempt (result `rejected`
 `token_limit`).
 
 ### Get the agent jar
+
+The simplest way: download the agent from the Argos server and let its `install.sh` do the rest of
+this section (directories, modes, configuration, token file, pre-flight check, upgrades):
+[Install the agent](agent.md).
+
+```sh
+wget https://argos.example.com/downloads/argos-agent.tar.gz && tar xzf argos-agent.tar.gz
+sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100
+```
+
+The server serves `/downloads/argos-agent.tar.gz` and `/downloads/argos-agent.jar` without sign-in,
+always the agent of its own version. The manual steps follow.
 
 Build the agent jar on the build machine of [section 3](#3-get-the-files-and-the-server-image), from
 the repository root. Like the server image, this build is recorded separately in the
@@ -970,6 +1050,9 @@ For problems of a running installation (ingest lag, disk, refused agents, outage
 | a warning that file modes cannot be checked | the files are on a file system without POSIX modes (Windows, NTFS). This is not a supported production setup; install on a Linux file system |
 | on Docker Desktop for Windows, ClickHouse or the server does not start and its log shows `Input/output error` (EIO) for a configuration, secret or certificate file | Docker Desktop cannot hand a single file to a container whose user is not root (ClickHouse uid `101`, server uid `10001`) when the Windows path of that file is longer than about 180 characters. Keep the installation directory on a short path (for example `C:\argos\deploy\compose`). Docker Desktop is not a supported production setup ([section 2](#2-before-you-start)) |
 | an agent logs a TLS or certificate error | `server.address` is not in the certificate's names, or `server.tls.ca-file` is not the CA that signed it |
+| `up` or `argos-install.sh` says `these services do not run: proxy (created none)`, or nothing answers on 443 | Compose created the proxy but did not start it, and starting it once more did not help either. Read `sudo ./argos-compose.sh logs proxy` (certificate or key not readable, port 443 in use: `sudo ss -ltnp`), fix it and run `sudo ./argos-compose.sh up` again |
+| `argos-install.sh` exits with code 2 and names the certificate | the certificate does not name `--domain` (a wildcard covers one label), the key belongs to another certificate, the key is encrypted, the first certificate is a CA, or it expired. Nothing was changed |
+| a Java agent refuses the server certificate although browsers accept it | the certificate file has no intermediate CA certificates (browsers often fetch them, Java does not). Put the full chain in `tls/server.crt`: `sudo ./argos-install.sh --cert <full chain> --key <key> --force`, or `--chain <intermediates>` |
 | `token create` exits with code 4 | the application already has 5 active agent tokens |
 | the server exits at start with a message about `argos.master-key-file` | `secrets/master_key` is missing, malformed or has a mode other than `0600` (owner `10001` on a Linux Docker Engine). Restore the key from your backup; never generate a new one for an existing installation, or the stored secrets can no longer be read ([section 7.4](#74-retention-audit-log-and-master-key)). On Docker Desktop (Windows, macOS, WSL; not a supported production setup, [section 2](#2-before-you-start)) the files in `secrets/` show as `0777` inside the containers: give them the owner and mode from a container, in `deploy/compose` (PowerShell: `"${PWD}\secrets:/s"`; Git Bash: `MSYS_NO_PATHCONV=1` before `docker` and `"$(pwd -W)/secrets:/s"`), then start again: `docker run --rm --network none --user 0 --entrypoint sh -v "$PWD/secrets:/s" argos-server:0.0.0-SNAPSHOT -c 'chown 10001:10001 /s/* && chmod 0600 /s/*'` |
 | `token create` says the server service is not running or not healthy | start the stack (`sudo ./argos-compose.sh up`) and wait until `sudo ./argos-compose.sh status` shows the server healthy: the token is issued by the running server |

@@ -117,9 +117,12 @@ export function timeScale(totalMs: number, maxTicks: number = DEFAULT_MAX_TICKS)
   return { totalMs: total, stepMs, unit, ticks };
 }
 
-/** A tick label in the scale's unit: `250 ms`, `1.5 s`, `2 min` (unit symbols are not translated). */
+/**
+ * A tick label in the scale's unit, with no space before it (docs/15 §13.1): `250ms`, `1.5s`,
+ * `2min` (unit symbols are not translated).
+ */
 export function formatTick(ms: number, unit: TimeUnit, locale: string): string {
-  return `${formatNumber(ms / UNIT_MS[unit], locale, 2)} ${unit}`;
+  return `${formatNumber(ms / UNIT_MS[unit], locale, 2)}${unit}`;
 }
 
 export interface BarGeometry {

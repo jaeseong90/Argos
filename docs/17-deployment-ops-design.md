@@ -60,6 +60,8 @@
 | `ghcr.io/<org>/argos-server:X.Y.Z` | jib multi-arch | Compose |
 | `ghcr.io/<org>/argos-demo-app:X.Y.Z`, `argos-demo-load:X.Y.Z` | sample-apps jib | Compose 데모 오버레이(`compose.demo.yaml`, demo 프로필) |
 | `argos-agent-X.Y.Z.jar` | `:agent:agent-dist` | 계측 대상 서버 임의 경로(권장 `/opt/argos-agent/`) |
+| `argos-agent-X.Y.Z.tar.gz`(jar + `install.sh`·`argos-agent.yml.example`·`README`, `deploy/agent/`) | `:agent:agent-dist:agentTarball` | 서버 부트 jar·이미지 안(`argos/downloads/`), 서버가 `/downloads/argos-agent.tar.gz`로 무인증 제공(§6.2, ADR-0010 C-273) |
+| `argos-X.Y.Z.tar.gz`(설치 번들: `argos-install.sh`·서버 이미지 tar.gz·에이전트 tarball·`deploy/`·`SHA256SUMS`) | `deploy/compose/offline-bundle.sh bundle` | 인터넷 있는 Argos 호스트(§3.11, ADR-0010 C-272) |
 | `argos-server-X.Y.Z.tar.gz` | `:deploy:tarDist` | `/opt/argos/` |
 | `argos-airgap-X.Y.Z-<arch>.tar` | `:deploy:airgapBundle` | 반입 후 임시 디렉터리 |
 
@@ -76,15 +78,16 @@
 | `compose.chbackup.yaml` | ClickHouse 백업 대상 디렉터리(`ARGOS_CH_BACKUP_DIR`, 다른 디스크) 마운트 오버레이(§10, WO-43) |
 | `compose.proxy.yaml` | 선택 오버레이: nginx 리버스 프록시(443, 사용자 인증서 `tls/proxy.*`, `ARGOS_PROXY=true`). 자동 인증서(ACME)는 인터넷이 필요해 이 버전에 없다 |
 | `.env.example` | 모든 변수 이름과 설명, **값은 비움** |
+| `argos-install.sh` | 한 명령 설치(§3.11, ADR-0010 C-272): 사전 조건·번들 체크섬·인증서 검사와 배치(`tls/server.*`·`tls/proxy.*`)·이미지 적재·env-init·`.env` 프록시 설정·up·smoke·다음 단계 안내. 재실행 안전 |
 | `argos-env-init.sh` | `.env`·`secrets/` 생성(§3.7) |
-| `argos-compose.sh` | `up`·`down`·`status`·`logs`·`token create`(C-173·C-199)·`files`·`backup`·`restore`·`diag`·`upgrade` 래퍼(권한·사전 검사 포함, 오버레이는 `.env` 스위치로 고름). `backup`·`restore`·`diag`는 같은 디렉터리의 `backup.sh`·`restore.sh`·`diag-bundle.sh`를 부른다(WO-43). 미지 명령은 종료 코드 2 |
+| `argos-compose.sh` | `up`·`down`·`status`·`logs`·`token create`(C-173·C-199)·`files`·`backup`·`restore`·`diag`·`upgrade` 래퍼(권한·사전 검사 포함, 오버레이는 `.env` 스위치로 고름). `up`은 `up -d --wait` 뒤 활성 compose 파일의 모든 서비스가 실행 중(healthcheck가 있으면 healthy)인지 확인하고, 만들기만 되고 시작되지 않은 서비스(Compose 5.8에서 본 프록시)는 이름으로 한 번 더 시작한 뒤 그래도 아니면 종료 코드 1(ADR-0010 C-272 (1)). `backup`·`restore`·`diag`는 같은 디렉터리의 `backup.sh`·`restore.sh`·`diag-bundle.sh`를 부른다(WO-43). 미지 명령은 종료 코드 2 |
 | `config/server/application-compose.yaml` | 컨테이너 전용 서버 설정 오버레이(호스트명·경로) |
 | `../clickhouse/config.d/argos.xml`, `../clickhouse/users.d/argos.xml` | 13 문서가 정의한 서버·사용자 설정(`deploy/clickhouse/`, 복사하지 않고 **단일 파일**로 읽기 전용 마운트. 디렉터리째 마운트하면 이미지의 `docker_related_config.xml`이 가려져 127.0.0.1에만 리슨한다). RAM 값과 비밀번호 해시는 `from_env` 변수로 받는다: 메모리는 `.env`, 해시는 `secrets/clickhouse.env`(`env_file`, ADR-0010 C-171 (2)·C-195 (2)) |
 | `config/postgres/argos-entrypoint.sh`, `config/postgres/init/10-argos-roles.sh` | entrypoint 래퍼가 비밀번호 파일과 `deploy/postgres/roles.sql`을 컨테이너 안 tmpfs에 준비하고, 첫 초기화의 init 셸이 부트스트랩 슈퍼유저 `postgres`로 소유자 `argos`·`argos_app`·`argos_audit`·`argos_backup`을 만든다(C-11, ADR-0010 C-171 (3)·C-195 (1)) |
 | `config/clickhouse/backups.xml`, `config/proxy/nginx.conf` | 백업 디스크 선언(`compose.chbackup.yaml`), 프록시 설정(`compose.proxy.yaml`) |
 | `config/demo/argos-agent.yml`, `config/demo/bootstrap-apps.yaml` | 데모 에이전트 설정(토큰 파일 참조), 데모 앱 2개의 부트스트랩 파일(`argos.bootstrap.apps-file`) |
-| `smoke.sh` | 설치 후 검증: 포트 집합, `.env` 권한, health, 설정 토큰 접근 제어 |
-| `backup.sh`, `restore.sh`, `diag-bundle.sh`, `ops-report.sh`, `offline-bundle.sh` | 백업·복구(§10, WO-43), 진단 번들, 읽기 전용 일일 점검(WO-42), 인터넷 없는 호스트용 이미지 번들 |
+| `smoke.sh` | 설치 후 검증: 포트 집합, `.env` 권한, health, 설정 토큰 접근 제어. `ARGOS_PROXY=true`면 프록시 컨테이너 실행·443 게시·443 HTTPS로 서버 도달(C-272 (1)) |
+| `backup.sh`, `restore.sh`, `diag-bundle.sh`, `ops-report.sh`, `offline-bundle.sh` | 백업·복구(§10, WO-43), 진단 번들, 읽기 전용 일일 점검(WO-42), 설치 번들(`bundle`, §3.11)과 인터넷 없는 호스트용 이미지 번들(`save`·`load`) |
 
 설치 가이드는 `docs/install/compose.md`(영어 원본)와 `docs/install/compose.ko.md`다(ADR-0010 C-171 (6)).
 
@@ -333,6 +336,15 @@ networks:
 
 `compose.proxy.yaml`은 nginx 예시 하나를 제공한다(운영자 인증서, Caddy 자동 인증서는 인터넷 전제라 넣지 않음, §16 #7). 요구: TLS 종단, `X-Forwarded-Proto` 전달(쿠키 `Secure` 판단), WebSocket 업그레이드 통과(`/ws`), 요청 본문 상한 10MB, 타임아웃 65초 이상(WS keepalive), 보안 헤더는 서버가 붙이므로 프록시는 중복 추가하지 않는다. gRPC(9100)는 프록시를 거치지 않고 서버가 직접 TLS 종단한다(HTTP/2 프록시 설정 오류를 피한다).
 
+### 3.11 한 명령 설치(`argos-install.sh`)와 설치 번들 (ADR-0010 C-272)
+
+첫 사내 설치(2026-12-03, Rocky Linux 10.3·Docker 29.10·Compose 5.8)에서 운영자가 인증서 변환·권한·`.env` 수정·프록시 기동 확인을 손으로 했고, `up` 뒤 프록시가 `Created`로 남았는데 smoke가 통과했다. 이를 한 명령과 하나의 아카이브로 줄인다.
+
+- 번들: `offline-bundle.sh bundle`이 `argos-<버전>.tar.gz` 하나를 만든다. 풀면 `argos-<버전>/` 아래 `argos-install.sh`(맨 위), `argos-server-image.tar.gz`(`docker save` + gzip), `argos-agent-<버전>.tar.gz`, `deploy/`(HEAD의 `git archive`, 로컬 변경은 경고), `README`, `SHA256SUMS`. ClickHouse·PostgreSQL·nginx 이미지는 넣지 않는다(인터넷 있는 호스트가 Docker Hub에서 받음, 인터넷 없는 호스트는 기존 `save`·`load`). GNU tar면 소유자를 0으로 저장한다(root가 풀 때 빌드 사용자 uid가 남지 않게).
+- 흐름: `tar xzf argos-<v>.tar.gz && cd argos-<v> && sudo ./argos-install.sh --domain <이름> --cert <전체 체인> --key <키> [--chain <중간 CA>] [--tz Asia/Seoul] [--image-tar <파일>]`, 평가용 `--self-signed-tls`. 단계: ① 사전 조건(root·Docker 24+·Compose 2.24+·openssl·curl, 번들이면 `sha256sum -c`: 새 설치에서 불일치는 종료 1·무변경, 설치된 호스트에서는 경고) ② 인증서 검사(아무것도 쓰기 전): SAN이 도메인을 덮음(와일드카드는 RFC 6125대로 라벨 하나), 키·인증서 공개키 일치, 첫 인증서가 CA가 아님(단일 자체 서명은 예외), 만료면 종료 2·30일 안이면 경고, 인증서 하나뿐이면 Java 에이전트용 중간 CA 경고, 체인 순서 경고, 암호화된 키는 종료 2, PEM 키(PKCS#1·SEC1·PKCS#8)는 PKCS#8로 변환, 기존 `tls/` 파일과 다르면 `--force` 없이 종료 2(있으면 `*.bak-<시각>` 보관) ③ 이미지 적재(`--image-tar` 또는 스크립트 옆 `argos-server-image.tar.gz`. 설치된 호스트에서 `.env`와 다른 이미지면 바꾸지 않고 `argos-compose.sh upgrade --image`를 안내) ④ `argos-env-init.sh --public-url https://<도메인> --http-bind 127.0.0.1`(기존 `.env`·비밀값 유지), `.env`의 `ARGOS_WEB_PUBLIC_URL`·`ARGOS_HTTP_BIND=127.0.0.1`·`ARGOS_PROXY=true`·`ARGOS_TZ_DISPLAY`를 제자리 갱신 ⑤ `tls/server.crt`(체인)·`tls/server.key`(PKCS#8 0600 uid 10001)·`tls/proxy.crt`·`tls/proxy.key`(0600 root, nginx 마스터가 읽음), 같은 인증서 ⑥ 기존 설치에 프록시를 처음 켜면 `down`(볼륨 유지) 뒤(§3.10의 front 고정 서브넷 재생성) `argos-compose.sh up` ⑦ `smoke.sh` → 다음 단계 출력(설정 URL, 설정 토큰을 보는 명령, `token create`, 에이전트 `wget`·`install.sh` 명령). 비밀값은 출력하지 않는다.
+- 종료 코드: 0 설치 완료(smoke 통과), 1 단계 실패(고친 뒤 같은 명령 재실행), 2 사용법·사전 조건(무변경). 재실행은 멱등: 비밀값·`tls/`·`.env` 불변, 데이터 삭제 없음, 스택을 다시 올린다. 옵션 없이 재실행하면 `.env`의 https 공개 URL에서 도메인을 읽는다.
+- 저장소에서는 `deploy/compose/argos-install.sh`로도 같게 쓴다(스크립트 디렉터리가 곧 설치 디렉터리).
+
 ## 4. tar + systemd 설치
 
 ### 4.1 레이아웃
@@ -503,6 +515,9 @@ log:
 - 키 이름과 형식의 기준은 10 §15·`docs/agent-config.md`다(ADR-0010 C-119). 토큰 파일 환경변수는 `ARGOS_SERVER_TOKEN_FILE`(별칭 없음), 로컬 출처 우선순위는 env > 시스템 속성 > 파일, 원격 푸시는 `remote-config.allow`에 든 키에 한해 로컬 값을 이긴다(키를 고정하려면 allow에서 뺀다, C-118 (2)(3)).
 - 배포 전 `java -jar argos-agent.jar --check --config argos-agent.yml`(F-A27). 변경 통제 절차는 01 문서 9.5.
 - 다수 서버 배포는 조직의 형상 관리 도구(Ansible 등) 몫이며, Argos는 설정 파일·토큰 파일 두 개와 권한만 요구한다. Kubernetes init-container 패턴은 1.x.
+- 내려받기·설치·업그레이드(ADR-0010 C-273): 서버가 자기 빌드의 에이전트를 로그인 없이 제공한다. `/downloads/argos-agent.tar.gz`(`argos-agent/` 아래 `argos-agent-<버전>.jar`·`install.sh`·`argos-agent.yml.example`·`README`, `application/gzip`)와 `/downloads/argos-agent.jar`(같은 jar, `application/java-archive`). tarball은 `:agent:agent-dist:agentTarball`이 만들고 서버 `bootJar`·이미지·통합 시험 클래스패스에 `argos/downloads/`로 들어가므로 에이전트 버전 = 서버 버전이다(클래스만으로 띄운 서버는 404 `not_found`). 응답은 `Content-Disposition: attachment`, 길이, SHA-256 `ETag`(`If-None-Match` 304), `Cache-Control: no-cache`(같은 URL이 서버 업그레이드 뒤 새 버전), `X-Argos-Agent-Version`, 동시 8건 초과는 429 `rate_limited`(`Retry-After`). `/downloads` 아래 다른 경로는 404(UI 라우트 아님).
+- `install.sh`(POSIX sh, Linux, root): `sudo ./argos-agent/install.sh --app <앱> --user <앱 실행 계정> --server <호스트>:9100 [--env prod] [--dir /opt/argos-agent] [--ca-file <PEM>] [--token-file <파일>]`. 토큰은 숨김 프롬프트나 표준 입력(인자로는 받지 않음)으로 받아 `token` 0600·앱 계정 소유로 쓴다. 디렉터리 0750·`logs/` 0700·`argos-agent.yml` 0640(없을 때만, 2칸 들여쓰기), 앱 계정으로 `java -jar argos-agent.jar --check` 실행·표시, `-javaagent` 한 줄과 Jenkinsfile·`java -jar`·Tomcat `setenv.sh`·systemd 위치를 출력. 종료 코드 0·1(단계 실패 또는 check FAIL, 파일은 설치됨)·2(무변경).
+- 업그레이드 배치: jar는 `<dir>/versions/<버전>/argos-agent.jar`, `<dir>/argos-agent.jar`는 그쪽 심볼릭 링크이고 새 링크의 rename으로 원자적으로 바꾼다. 실행 중 JVM이 연 jar는 덮어쓰거나 지우지 않는다(제자리 덮어쓰기는 JVM을 죽일 수 있다). 새 tarball로 옵션 없이 재실행하면 yml·토큰을 두고 업그레이드, 최근 3개와 실행 중 JVM이 쓰는 버전을 남긴다(같은 버전의 다른 jar는 `<버전>-<sha256 앞 8자>`). `--rollback`은 활성 버전 직전에 설치한 버전으로, `--status`는 활성·설치 버전과 `/proc`로 찾은 실행 중 JVM(`-javaagent:<dir>/`이 명령줄이나 `JAVA_TOOL_OPTIONS`에 있고 연 jar의 버전)을 보여 준다. 새 버전은 앱을 다음에 재기동할 때 적용된다. 손으로 둔 일반 파일 jar는 첫 실행이 rename으로 `versions/` 아래로 옮긴다. 가이드 `docs/install/agent.md`.
 
 ### 6.3 설정 변경 적용 경로
 
@@ -587,7 +602,7 @@ log:
 
 ### 8.1 원칙
 
-- 서버 `X.Y`는 에이전트 `X.(Y-2)`~`X.Y`를 수용한다(O-R02). **서버를 먼저** 올리고 에이전트는 앱 재기동 일정에 맞춰 순차 교체한다. 에이전트가 서버보다 새 버전이면 서버가 거부하고 관리 화면에 이유를 표시한다.
+- 서버 `X.Y`는 에이전트 `X.(Y-2)`~`X.Y`를 수용한다(O-R02). **서버를 먼저** 올리고 에이전트는 앱 재기동 일정에 맞춰 순차 교체한다(앱 호스트마다 새 서버의 `/downloads/argos-agent.tar.gz`와 `install.sh` 재실행, 적용은 다음 재기동, §6.2·C-273). 에이전트가 서버보다 새 버전이면 서버가 거부하고 관리 화면에 이유를 표시한다.
 - 스키마는 전진 전용. 지원 중인 모든 이전 마이너에서 현재로 올릴 수 있다(한 번에). 메이저 건너뛰기는 거부한다.
 - 업그레이드 전 PostgreSQL 덤프는 필수(스크립트가 자동 수행).
 

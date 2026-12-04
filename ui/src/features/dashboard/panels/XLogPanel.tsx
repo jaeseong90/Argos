@@ -205,6 +205,7 @@ export function XLogPanel({ appId, realtime, rangeTo, env, kind, filters }: XLog
           sampling={sampling}
           incremental={realtime}
           height={XLOG_PANEL_HEIGHT_PX}
+          framed={false}
           onSelect={onSelect}
           onPointClick={onPointClick}
         />

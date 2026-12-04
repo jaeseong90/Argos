@@ -16,6 +16,9 @@ import { withI18n } from '../testing/withI18n';
 
 import { WATERFALL_ROW_HEIGHT } from './scale';
 import {
+  clampLabelRatio,
+  LABEL_RATIO_MAX,
+  LABEL_RATIO_MIN,
   parentIndex,
   VIRTUAL_ROWS_OVERSCAN,
   VirtualRows,
@@ -241,5 +244,47 @@ describe('VirtualRows tooltip slot', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     await user.tab();
     expect(screen.getByRole('tooltip')).toHaveTextContent('s0');
+  });
+});
+
+describe('resizable label column (round 4 review P3 3)', () => {
+  function Resizable({ initial, onChange }: { initial: number; onChange: (r: number) => void }) {
+    return (
+      <VirtualRows
+        items={flat(3)}
+        label="Timeline"
+        getKey={(item) => item.id}
+        renderRow={(item) => <span>{item.id}</span>}
+        labelRatio={initial}
+        onLabelRatioChange={onChange}
+        labelResizeLabel="Width of the names"
+      />
+    );
+  }
+
+  it('is a share of the list with a named separator moved by the arrow keys, Home and End', () => {
+    const onChange = vi.fn();
+    render(<Resizable initial={0.4} onChange={onChange} />, { wrapper });
+    const root = screen.getByTestId('virtual-rows');
+    expect(root.style.getPropertyValue('--waterfall-label-w')).toBe('40%');
+    // A button named by what it changes and its current share (as DataTable's resize handles).
+    const separator = screen.getByRole('button', { name: 'Width of the names 40%' });
+    expect(separator).toHaveAttribute('data-ratio-pct', '40');
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(0.42);
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(onChange).toHaveBeenLastCalledWith(0.38);
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(onChange).toHaveBeenLastCalledWith(LABEL_RATIO_MAX);
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(onChange).toHaveBeenLastCalledWith(LABEL_RATIO_MIN);
+  });
+
+  it('keeps the share inside its bounds; a fixed width has no separator', () => {
+    expect(clampLabelRatio(0.05)).toBe(LABEL_RATIO_MIN);
+    expect(clampLabelRatio(0.95)).toBe(LABEL_RATIO_MAX);
+    expect(clampLabelRatio(Number.NaN)).toBe(LABEL_RATIO_MIN);
+    renderList(flat(3));
+    expect(screen.queryByTestId('waterfall-label-resize')).toBeNull();
   });
 });

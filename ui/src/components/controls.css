@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* Shared controls: buttons, popups, time range picker, live toggle, kind filter, filter chips,
-   app and environment selects (docs/15 §3.2, §6.5). */
+   app and environment selects (docs/15 §3.2, §6.5), and the shared Select, Segmented, Switch and
+   RowActions (docs/15 §13.1: controls 32px high, 22px inside a table, radius 6px, the control
+   border; a disabled control has a grey face so it never reads as an enabled one). */
 .control-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: 28px;
+  min-height: var(--control-h);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
@@ -23,13 +25,38 @@
 }
 
 .control-button:disabled {
-  color: var(--color-text-muted);
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
   cursor: not-allowed;
 }
 
 .control-button--icon {
-  width: 28px;
+  width: var(--control-h);
   padding: 0;
+}
+
+/* Inside a table row or a dense toolbar. */
+.control-button--dense {
+  min-height: var(--control-h-dense);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+.control-button--dense.control-button--icon {
+  width: var(--control-h-dense);
+  padding: 0;
+}
+
+/* Destructive: red text and border, filled red on hover. */
+.control-button--danger:not(:disabled) {
+  border-color: var(--status-down-border);
+  color: var(--status-down-text);
+}
+
+.control-button--danger:hover:not(:disabled) {
+  border-color: var(--status-down);
+  background: var(--status-down-bg);
 }
 
 .control-button--primary {
@@ -39,14 +66,14 @@
 }
 
 .control-button--primary:hover:not(:disabled) {
-  background: var(--color-primary-text);
+  background: var(--color-primary-hover);
 }
 
-/* A disabled primary action reads as unavailable: neutral, never muted text on the primary blue. */
+/* A disabled primary action reads as unavailable: the grey disabled face, never the primary blue. */
 .control-button--primary:disabled {
-  border-color: var(--color-border);
-  background: var(--color-hover);
-  color: var(--color-text-muted);
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
 }
 
 .popup {
@@ -58,8 +85,8 @@
   padding: var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
-  background: var(--color-bg);
-  box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-popover);
   color: var(--color-text);
   text-align: left;
 }
@@ -92,7 +119,7 @@
 
 .popup__field input,
 .popup__field select {
-  min-height: 28px;
+  min-height: var(--control-h);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
@@ -148,17 +175,28 @@
 }
 
 .popup__menu-item:disabled {
-  color: var(--color-text-muted);
+  color: var(--color-disabled-text);
   cursor: not-allowed;
 }
 
-/* TimeRangePicker */
+.popup__menu-item--danger:not(:disabled) {
+  color: var(--status-down-text);
+}
+
+.popup__menu-item--danger:hover:not(:disabled),
+.popup__menu-item--danger:focus-visible {
+  background: var(--status-down-bg);
+}
+
+/* TimeRangePicker. It keeps its width in the top bar (the search box shrinks first), so a preset
+   label such as "Last 15 minutes" is never cut; only an absolute range longer than the trigger's
+   320px gets an ellipsis inside the trigger. */
 .time-range {
   display: inline-flex;
+  flex: none;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-1);
-  min-width: 0;
 }
 
 .time-range__anchor {
@@ -169,11 +207,16 @@
 
 .time-range__trigger {
   max-width: 320px;
+  overflow: hidden;
 }
 
+/* The label shrinks inside the trigger (a flex item needs min-width 0) and never spills over the
+   next button. */
 .time-range__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .time-range__popup {
@@ -255,6 +298,15 @@
   border-radius: 50%;
 }
 
+.live-toggle:disabled .live-toggle__dot {
+  border-color: var(--color-disabled-text);
+}
+
+/* The time range picker disabled: its icons in the disabled text colour like its label. */
+.time-range .control-button:disabled .anticon {
+  color: var(--color-disabled-text);
+}
+
 .live-toggle--on {
   border-color: var(--status-up);
   background: color-mix(in srgb, var(--status-up) 9%, var(--color-bg));
@@ -282,7 +334,7 @@
 }
 
 .segmented__option {
-  min-height: 24px;
+  min-height: calc(var(--control-h) - 6px);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: calc(var(--radius) - 2px);
@@ -298,19 +350,50 @@
   background: var(--color-hover);
 }
 
-/* The chosen option: a raised white pill (docs/15 §13.1). */
+/* The chosen option: a raised pill (docs/15 §13.1; white in the light theme). */
 .segmented__option--checked {
-  background: var(--color-bg);
+  background: var(--color-raised);
   box-shadow:
     0 0 0 1px var(--color-border),
-    0 1px 2px rgb(31 35 40 / 14%);
+    var(--shadow-raised);
   font-weight: 600;
 }
 
+.segmented__option:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 0;
+}
+
+/* Dense segments: 24px high (card headers, table toolbars). */
+.segmented--dense .segmented__option {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: var(--fs-sm);
+}
+
 .segmented__option[aria-disabled='true'] {
-  color: var(--color-text-muted);
-  text-decoration: line-through;
+  color: var(--color-disabled-text);
   cursor: not-allowed;
+}
+
+.segmented__option[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+/* The whole control disabled (a scope control the screen does not use): the one disabled face of
+   every control (round 4), grey face and border, and no raised pill: nothing reads as chosen. */
+.segmented--disabled {
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  cursor: not-allowed;
+}
+
+.segmented--disabled .segmented__option,
+.segmented--disabled .segmented__option--checked {
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-disabled-text);
+  font-weight: 400;
 }
 
 /* FilterChipBar */
@@ -417,4 +500,111 @@ span.filter-chip__body {
 .app-select__env {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+}
+
+/* Select (components/Select.tsx): the Ant Design select at the control height and width classes. */
+.argos-select--sm {
+  width: 120px;
+}
+
+.argos-select--md {
+  width: 180px;
+}
+
+.argos-select--lg {
+  width: 260px;
+}
+
+.argos-select--block {
+  width: 100%;
+}
+
+.argos-select--auto {
+  min-width: 96px;
+  max-width: 320px;
+}
+
+/* Switch (components/Switch.tsx): a 28x16 track with a white thumb, the label after it. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.switch__track {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--color-border-strong);
+  transition: background-color 0.15s ease;
+}
+
+.switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  /* White on the grey or primary track in both themes. */
+  background: var(--color-on-primary);
+  box-shadow: var(--shadow-raised);
+  transition: transform 0.15s ease;
+}
+
+.switch[aria-checked='true'] .switch__track {
+  background: var(--color-primary);
+}
+
+.switch[aria-checked='true'] .switch__thumb {
+  transform: translateX(12px);
+}
+
+.switch:focus-visible {
+  outline: none;
+}
+
+.switch:focus-visible .switch__track {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.switch:disabled .switch__track {
+  background: var(--color-disabled-border);
+}
+
+.switch--dense {
+  min-height: var(--control-h-dense);
+  font-size: var(--fs-sm);
+}
+
+/* RowActions (components/RowActions.tsx). */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.row-actions__icon {
+  display: inline-flex;
+  font-size: 14px;
+}
+
+.row-actions__menu {
+  min-width: 160px;
 }

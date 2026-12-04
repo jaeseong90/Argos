@@ -17,7 +17,12 @@
       "widgets": "Widgets",
       "updated": "Last saved",
       "actions": "Actions"
-    }
+    },
+    "rowActions": "More actions for this dashboard",
+    "templatesHint": "Pick a starting point; you can change every widget afterwards.",
+    "count_one": "{{count, number}} dashboard",
+    "count_other": "{{count, number}} dashboards",
+    "emptySharedNext": "Dashboards others share with everyone appear here. To share one of yours, open it, choose Edit and change its sharing."
   },
   "actions": {
     "new": "New dashboard",
@@ -298,11 +303,15 @@
     "alerts": {
       "none": "No alerts are firing.",
       "server": "Argos server",
-      "acked": "Acknowledged",
-      "severity": {
-        "warn": "Warning",
-        "critical": "Critical"
-      }
+      "noneDescription": "Rules are checked all the time; an alert shows here while it is firing.",
+      "openHistory": "Open alert history",
+      "firing": "firing now",
+      "countCritical_one": "{{count, number}} critical",
+      "countCritical_other": "{{count, number}} critical",
+      "countWarn_one": "{{count, number}} warning",
+      "countWarn_other": "{{count, number}} warnings",
+      "countAcked_one": "{{count, number}} acknowledged",
+      "countAcked_other": "{{count, number}} acknowledged"
     }
   },
   "picker": {

@@ -56,6 +56,9 @@ export interface TimelineViewProps {
   readonly label: string;
   readonly maxHeight?: number;
   readonly labelWidth?: number;
+  /** The name column as a share of the timeline (resizable with `onLabelRatioChange`). */
+  readonly labelRatio?: number;
+  readonly onLabelRatioChange?: (ratio: number) => void;
   readonly 'data-testid'?: string;
 }
 
@@ -93,6 +96,8 @@ export function TimelineView({
   label,
   maxHeight,
   labelWidth,
+  labelRatio,
+  onLabelRatioChange,
   'data-testid': testId = 'transaction-timeline',
 }: TimelineViewProps) {
   const { t } = useTranslation(['common', 'tx']);
@@ -396,6 +401,9 @@ export function TimelineView({
       }}
       maxHeight={maxHeight}
       labelWidth={labelWidth}
+      labelRatio={labelRatio}
+      onLabelRatioChange={onLabelRatioChange}
+      labelResizeLabel={t('tx:timeline.resizeNames')}
       data-testid={testId}
     />
   );

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example of argos-agent.yml, the configuration of the Argos Java agent. install.sh writes the
+# first five keys for you (/opt/argos-agent/argos-agent.yml, mode 0640, owned by the application's
+# user) and never overwrites the file afterwards. Every key, its default and whether the server may
+# change it remotely: docs/agent-config.md of Argos. Indentation is two spaces, no tabs.
+
+server:
+  # The gRPC address of the Argos server: a name of its certificate, port 9100.
+  address: "argos.example.com:9100"
+  tls:
+    # Only when the JVM does not trust the CA of the server certificate (install.sh --ca-file).
+    ca-file: "/opt/argos-agent/argos-ca.crt"
+  # The agent token (mode 0600, owned by the application's user). Never write the token itself here.
+  token-file: "/opt/argos-agent/token"
+
+app:
+  name: "order-api"           # A-Z a-z 0-9 . _ -, at most 64 characters
+  env: "prod"                 # prod, staging, ...; at most 32 characters
+  # version: taken from the Implementation-Version of the application jar when left out
+
+log:
+  dir: "/opt/argos-agent/logs"
+
+# Optional keys, for example (docs/agent-config.md lists their defaults):
+# sampling:
+#   profile:
+#     slow-threshold-ms: 3000
+# instrumentation:
+#   ignore-paths: [/actuator/health, /actuator/health/**, /ping]
+#   app-packages: [com.example]

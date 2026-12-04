@@ -8,11 +8,20 @@
 // instances only), the 7-day automatic archive note, and the collection health ranking tab. The
 // state is the REST state of the instance list (the same basis as the overview, ADR-0010
 // C-218 (3)). Instance names, hosts, versions and hashes are agent-sent text (SafeText).
+//
+// Look (docs/15 §13.1, ADR-0010 C-271): the shared page header with the view switch (Instances /
+// Collection health) as a segmented control, the table in a card whose toolbar holds the
+// application select, the archived switch and the automatic archive rule as an info tip. An agent
+// older than the server (GET /about version; the server serves its own agent version, C-273) gets
+// an "Update available" mark next to its version, unless the server already calls it outdated or
+// unsupported (`compat`).
 import { useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { useAbout } from '../../../api/admin/about';
 import { useAdminApps } from '../../../api/admin/apps';
 import {
   adminInstanceKeys,
@@ -24,23 +33,33 @@ import {
   type Instance,
 } from '../../../api/admin/instances';
 import { errorInfo } from '../../../api/errors';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { Hint } from '../../../components/Hint';
+import { InfoTip } from '../../../components/InfoTip';
 import { LoadingState } from '../../../components/LoadingState';
+import { PageHeader } from '../../../components/PageHeader';
+import { RowActions, type RowAction } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
+import { Segmented } from '../../../components/Segmented';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { Switch } from '../../../components/Switch';
 import { useCan } from '../../../state/permissions';
 import { AdminInstancesQ } from '../../../state/urlState';
-import { useTimeRange } from '../../../state/useTimeRange';
+import { useClock, useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { MISSING_DASH } from '../../../utils/missing';
 import { compatOf, ipModeOf, warnReasons } from '../../instances/header/model';
 import { instanceUrl } from '../../instances/links';
 import { CollectionRanking } from '../collection/CollectionRanking';
 import { AdminAppPicker } from '../common/AdminAppPicker';
-import { TimeCell } from '../common/cells';
+import { RelativeTimeCell, ROW_ACTIONS_WIDTH } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { SummaryStrip, type SummaryItem } from '../common/SummaryStrip';
+
+import { olderThanServer } from './agentVersion';
 
 import '../../../components/controls.css';
 import '../common/admin.css';
@@ -63,6 +82,55 @@ export function archivable(instance: Instance): boolean {
   return instance.archived_at === null && instance.state.toUpperCase() === 'DOWN';
 }
 
+/** The summary strip of the instance list: how many are up, warning, not responding and down. */
+export function instancesSummary(
+  instances: readonly Instance[],
+  t: TFunction<['common', 'admin']>,
+): SummaryItem[] {
+  const count = (state: string): number => instances.filter((i) => i.state === state).length;
+  const outdated = instances.filter((i) => {
+    const compat = compatOf(i);
+    return compat === 'old' || compat === 'unsupported';
+  }).length;
+  const up = count('UP');
+  const warn = count('WARN');
+  const stale = count('STALE');
+  const down = count('DOWN');
+  return [
+    { key: 'total', label: t('admin:instances.summary.total'), value: instances.length },
+    {
+      key: 'up',
+      label: t('admin:instances.summary.up'),
+      value: up,
+      tone: up > 0 ? 'up' : 'default',
+    },
+    {
+      key: 'warn',
+      label: t('admin:instances.summary.warn'),
+      value: warn,
+      tone: warn > 0 ? 'warn' : 'default',
+    },
+    {
+      key: 'stale',
+      label: t('admin:instances.summary.stale'),
+      value: stale,
+      tone: stale > 0 ? 'warn' : 'default',
+    },
+    {
+      key: 'down',
+      label: t('admin:instances.summary.down'),
+      value: down,
+      tone: down > 0 ? 'down' : 'default',
+    },
+    {
+      key: 'outdated',
+      label: t('admin:instances.summary.outdated'),
+      value: outdated,
+      tone: outdated > 0 ? 'warn' : 'default',
+    },
+  ];
+}
+
 export function AdminInstancesPage() {
   const { t } = useTranslation(['common', 'admin']);
   const queryClient = useQueryClient();
@@ -71,13 +139,19 @@ export function AdminInstancesPage() {
   const canDelete = useCan('apps.manage');
   const { state, set } = useUrlState(AdminInstancesQ);
   const time = useTimeRange(AdminInstancesQ);
+  const now = useClock();
   const apps = useAdminApps();
+  // The server version: agents older than it can be upgraded from this server (C-273).
+  const about = useAbout();
+  const serverVersion = about.data === undefined ? null : String(about.data.data.version);
   const appList = apps.data?.data ?? [];
   const appId = state.app ?? appList[0]?.app_id ?? null;
   const query = useAdminInstances(state.tab === 'list' ? appId : null, state.archived);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmError, setConfirmError] = useState<unknown>(null);
   const [confirmPending, setConfirmPending] = useState(false);
+  // The table's row count and Columns sit at the end of the filter row (round 4 review).
+  const [tableTools, setTableTools] = useState<HTMLElement | null>(null);
 
   const instances = query.data?.data ?? [];
   const majority = majorityConfigHash(instances);
@@ -115,7 +189,8 @@ export function AdminInstancesPage() {
       id: 'state',
       header: t('admin:instances.column.state'),
       value: (row) => row.state,
-      width: 110,
+      // The nine columns of 05 §2.11-2 fit 1366 without a sideways scroll (round 3 review P1 5).
+      width: 112,
       render: (row) => (
         <StatusBadge
           status={row.state}
@@ -128,18 +203,28 @@ export function AdminInstancesPage() {
       id: 'name',
       header: t('admin:instances.column.name'),
       value: (row) => row.name,
-      width: 200,
+      width: 144,
+      grow: 2,
       render: (row) => <SafeText value={row.name} data-testid="admin-instance-name" />,
     },
     {
       id: 'agent_version',
       header: t('admin:instances.column.agent_version'),
       value: (row) => row.agent_version,
-      width: 170,
+      width: 168,
       render: (row) => {
         const compat = compatOf(row);
+        const agentVersion = row.agent_version === null ? null : String(row.agent_version);
+        const older =
+          compat !== 'old' &&
+          compat !== 'unsupported' &&
+          olderThanServer(agentVersion, serverVersion);
         return (
-          <span data-compat={compat ?? undefined}>
+          <span
+            className="admin-cell-line"
+            data-compat={compat ?? undefined}
+            data-older={older ? 'true' : 'false'}
+          >
             <SafeText value={row.agent_version} mono />
             {compat === 'old' ? (
               <span className="admin-badge admin-badge--warn" data-testid="admin-instance-compat">
@@ -151,6 +236,13 @@ export function AdminInstancesPage() {
                 {' '}
                 {t('admin:instances.compatUnsupported')}
               </span>
+            ) : older && serverVersion !== null ? (
+              <Hint title={t('admin:instances.updateTooltip', { version: serverVersion })}>
+                <span className="admin-badge admin-badge--info" data-testid="admin-instance-update">
+                  {' '}
+                  {t('admin:instances.updateAvailable')}
+                </span>
+              </Hint>
             ) : null}
           </span>
         );
@@ -160,7 +252,7 @@ export function AdminInstancesPage() {
       id: 'config_hash',
       header: t('admin:instances.column.config_hash'),
       value: (row) => row.config_hash,
-      width: 150,
+      width: 96,
       render: (row) => {
         const drift = hasConfigDrift(row, majority);
         return (
@@ -179,42 +271,45 @@ export function AdminInstancesPage() {
       id: 'last_heartbeat',
       header: t('admin:instances.column.last_heartbeat'),
       value: (row) => row.last_heartbeat_at,
-      width: 170,
-      render: (row) => <TimeCell iso={row.last_heartbeat_at} />,
+      kind: 'datetime',
+      // "12 s ago" with the exact time in the tooltip: a full date-time took 148 px.
+      width: 96,
+      render: (row) => <RelativeTimeCell iso={row.last_heartbeat_at} now={now} />,
     },
     {
       id: 'drops',
       header: t('admin:instances.column.drops'),
       value: (row) => row.drops_24h,
       kind: 'count',
-      width: 100,
+      width: 64,
     },
     {
       id: 'clock_skew',
       header: t('admin:instances.column.clock_skew'),
       value: (row) => row.clock_skew_ms,
       kind: 'ms',
-      width: 110,
+      width: 72,
     },
     {
       id: 'modules_disabled',
       header: t('admin:instances.column.modules_disabled'),
       value: (row) => (row.modules_disabled === null ? null : row.modules_disabled.length),
-      width: 160,
+      width: 112,
+      grow: 1,
       render: (row) =>
         row.modules_disabled === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
         ) : row.modules_disabled.length === 0 ? (
           <span>{t('admin:instances.noModulesDisabled')}</span>
         ) : (
-          <SafeText value={row.modules_disabled.join(', ')} maxLines={2} />
+          <SafeText value={row.modules_disabled.join(', ')} />
         ),
     },
     {
       id: 'ip_mode',
       header: t('admin:instances.column.ip_mode'),
       value: (row) => row.ip_mode,
-      width: 110,
+      width: 88,
       render: (row) => {
         const mode = ipModeOf(row);
         return mode === null ? (
@@ -226,44 +321,52 @@ export function AdminInstancesPage() {
     },
   ];
   if (canArchive) {
+    // One "⋯" per row, always visible (round 4 review: buttons shown only under the pointer left
+    // an empty column): archive a disconnected instance, delete an archived one; a connected
+    // instance says in the menu why it cannot be archived.
     columns.push({
       id: 'actions',
       pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: 120,
+      width: ROW_ACTIONS_WIDTH,
       hideable: false,
       sortable: false,
-      render: (row) =>
-        deletable(row) ? (
-          canDelete ? (
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
+      render: (row) => {
+        const items: RowAction[] = [];
+        if (deletable(row)) {
+          if (canDelete) {
+            items.push({
+              label: t('admin:instances.delete'),
+              danger: true,
+              onClick: () => {
                 setConfirmError(null);
                 setConfirm({ kind: 'delete', instance: row });
-              }}
-              data-testid="admin-instance-delete"
-            >
-              {t('admin:instances.delete')}
-            </button>
-          ) : null
-        ) : (
-          <button
-            type="button"
-            className="control-button"
-            disabled={!archivable(row)}
-            title={archivable(row) ? undefined : t('admin:instances.archiveConnected')}
-            onClick={() => {
+              },
+              'data-testid': 'admin-instance-delete',
+            });
+          }
+        } else if (archivable(row)) {
+          items.push({
+            label: t('admin:instances.archive'),
+            onClick: () => {
               setConfirmError(null);
               setConfirm({ kind: 'archive', instance: row });
-            }}
-            data-testid="admin-instance-archive"
-          >
-            {t('admin:instances.archive')}
-          </button>
-        ),
+            },
+            'data-testid': 'admin-instance-archive',
+          });
+        } else {
+          items.push({
+            label: t('admin:instances.archiveWhenDisconnected'),
+            disabled: true,
+            onClick: () => undefined,
+            'data-testid': 'admin-instance-archive',
+          });
+        }
+        return items.length === 0 ? null : (
+          <RowActions label={t('admin:instances.more')} items={items} />
+        );
+      },
     });
   }
 
@@ -280,19 +383,14 @@ export function AdminInstancesPage() {
     screenState = 'ready';
   }
 
-  const tabButton = (tab: 'list' | 'collection', label: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={state.tab === tab}
-      className={`admin-tab${state.tab === tab ? ' admin-tab--on' : ''}`}
-      onClick={() => {
-        set({ tab });
+  const picker = (
+    <AdminAppPicker
+      apps={appList}
+      value={appId}
+      onChange={(next) => {
+        set({ app: next });
       }}
-      data-testid={`admin-instances-tab-${tab}`}
-    >
-      {label}
-    </button>
+    />
   );
 
   return (
@@ -305,59 +403,77 @@ export function AdminInstancesPage() {
       data-tab={state.tab}
       data-app-id={appId === null ? undefined : String(appId)}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-instances-title" className="admin-page__title">
-          {t('admin:instances.title')}
-        </h1>
-        <div className="admin-tabs" role="tablist">
-          {tabButton('list', t('admin:instances.tabList'))}
-          {tabButton('collection', t('admin:instances.tabCollection'))}
-        </div>
-      </header>
-      <div className="admin-toolbar">
-        <AdminAppPicker
-          apps={appList}
-          value={appId}
-          onChange={(next) => {
-            set({ app: next });
-          }}
+      <PageHeader
+        titleId="admin-instances-title"
+        title={t('admin:instances.title')}
+        description={t('admin:instances.description')}
+        actions={
+          <Segmented<'list' | 'collection'>
+            ariaLabel={t('admin:instances.viewLabel')}
+            value={state.tab}
+            onChange={(tab) => {
+              set({ tab });
+            }}
+            options={[
+              {
+                value: 'list',
+                label: t('admin:instances.tabList'),
+                'data-testid': 'admin-instances-tab-list',
+              },
+              {
+                value: 'collection',
+                label: t('admin:instances.tabCollection'),
+                'data-testid': 'admin-instances-tab-collection',
+              },
+            ]}
+          />
+        }
+      />
+      {screenState === 'ready' && state.tab === 'list' ? (
+        <SummaryStrip
+          label={t('admin:instances.summary.label')}
+          items={instancesSummary(instances, t)}
+          data-testid="admin-instances-summary"
         />
-        {state.tab === 'list' ? (
-          <label className="admin-field admin-field--inline">
-            <input
-              type="checkbox"
-              checked={state.archived}
-              onChange={(event) => {
-                set({ archived: event.target.checked });
-              }}
-              data-testid="admin-instances-archived"
-            />
-            <span>{t('admin:instances.showArchived')}</span>
-          </label>
-        ) : null}
-      </div>
-      {state.tab === 'list' ? (
-        <p className="admin-note" data-testid="admin-instances-auto-archive">
-          {t('admin:instances.autoArchive', { days: AUTO_ARCHIVE_DAYS })}
-        </p>
       ) : null}
       {screenState === 'loading' ? (
-        <LoadingState variant="table" data-testid="admin-instances-loading" />
+        <Card className="admin-table-card" flush aria-label={t('admin:instances.title')}>
+          <div className="admin-table-card__state">
+            <LoadingState variant="table" data-testid="admin-instances-loading" />
+          </div>
+        </Card>
       ) : screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(apps.isError ? apps.error : query.error)}
-          onRetry={() => {
-            void apps.refetch();
-            void query.refetch();
-          }}
-          data-testid="admin-instances-error"
-        />
+        <Card className="admin-table-card" flush aria-label={t('admin:instances.title')}>
+          <div className="admin-table-card__state">
+            <ErrorState
+              error={errorInfo(apps.isError ? apps.error : query.error)}
+              onRetry={() => {
+                void apps.refetch();
+                void query.refetch();
+              }}
+              data-testid="admin-instances-error"
+            />
+          </div>
+        </Card>
       ) : screenState === 'noApp' || appId === null ? (
-        <EmptyState
-          title={t('admin:instances.noApp.title')}
-          description={t('admin:instances.noApp.description')}
-          data-testid="admin-instances-no-app"
-        />
+        <Card className="admin-table-card" flush aria-label={t('admin:instances.title')}>
+          <div className="admin-table-card__state">
+            <EmptyState
+              title={t('admin:instances.noApp.title')}
+              description={t('admin:instances.noApp.description')}
+              actions={[
+                {
+                  label: t('admin:instances.noApp.action'),
+                  primary: true,
+                  onClick: () => {
+                    void navigate('/admin/apps');
+                  },
+                },
+              ]}
+              data-testid="admin-instances-no-app"
+            />
+          </div>
+        </Card>
       ) : state.tab === 'collection' ? (
         <CollectionRanking
           appId={appId}
@@ -368,38 +484,70 @@ export function AdminInstancesPage() {
             set({ sort: `${key}:desc` });
           }}
           carried={carried}
-        />
-      ) : screenState === 'empty' ? (
-        <EmptyState
-          title={
-            state.archived
-              ? t('admin:instances.emptyArchived.title')
-              : t('admin:instances.empty.title')
-          }
-          description={
-            state.archived
-              ? t('admin:instances.emptyArchived.description')
-              : t('admin:instances.empty.description')
-          }
-          data-testid="admin-instances-empty"
+          picker={picker}
         />
       ) : (
-        <DataTable
-          tableId="admin-instances"
-          caption={t('admin:instances.title')}
-          columns={columns}
-          rows={instances}
-          rowKey={(row) => String(row.instance_id)}
-          dataComplete
-          onRowOpen={(row) => {
-            void navigate(instanceUrl(appId, row.instance_id, carried));
-          }}
-          rowAttributes={(row) => ({
-            'data-instance-id': String(row.instance_id),
-            'data-state': row.state,
-            'data-archived': row.archived_at === null ? 'false' : 'true',
-          })}
-        />
+        <Card
+          className="admin-table-card"
+          flush
+          aria-label={t('admin:instances.title')}
+          toolbar={
+            <div className="admin-filters">
+              {picker}
+              <Switch
+                checked={state.archived}
+                onChange={(next) => {
+                  set({ archived: next });
+                }}
+                label={t('admin:instances.showArchived')}
+                data-testid="admin-instances-archived"
+              />
+              <InfoTip
+                label={t('admin:instances.autoArchiveLabel')}
+                data-testid="admin-instances-auto-archive"
+              >
+                {t('admin:instances.autoArchive', { days: AUTO_ARCHIVE_DAYS })}
+              </InfoTip>
+              <span ref={setTableTools} className="admin-filters__end" />
+            </div>
+          }
+        >
+          {screenState === 'empty' ? (
+            <div className="admin-table-card__state">
+              <EmptyState
+                title={
+                  state.archived
+                    ? t('admin:instances.emptyArchived.title')
+                    : t('admin:instances.empty.title')
+                }
+                description={
+                  state.archived
+                    ? t('admin:instances.emptyArchived.description')
+                    : t('admin:instances.empty.description')
+                }
+                data-testid="admin-instances-empty"
+              />
+            </div>
+          ) : (
+            <DataTable
+              tableId="admin-instances"
+              caption={t('admin:instances.title')}
+              columns={columns}
+              rows={instances}
+              rowKey={(row) => String(row.instance_id)}
+              dataComplete
+              toolbarTarget={tableTools}
+              onRowOpen={(row) => {
+                void navigate(instanceUrl(appId, row.instance_id, carried));
+              }}
+              rowAttributes={(row) => ({
+                'data-instance-id': String(row.instance_id),
+                'data-state': row.state,
+                'data-archived': row.archived_at === null ? 'false' : 'true',
+              })}
+            />
+          )}
+        </Card>
       )}
       <ConfirmDialog
         open={confirm !== null}

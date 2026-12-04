@@ -410,4 +410,19 @@ describe('T-SEC-43 /account (docs/15 §9.11)', () => {
     });
     expect(await screen.findByText('내 계정', { selector: 'h1' }, FIND)).toBeInTheDocument();
   });
+
+  it('switches the colour theme on the account page and remembers it in argos.ui.theme (ADR-0010 C-271)', async () => {
+    const user = userEvent.setup();
+    signedIn(stub);
+    renderApp('/account');
+    const theme = await screen.findByRole('radiogroup', { name: 'Theme' }, FIND);
+    try {
+      await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(localStorage.getItem('argos.ui.theme')).toBe('dark');
+    } finally {
+      await user.click(within(theme).getByRole('radio', { name: 'System' }));
+      document.documentElement.removeAttribute('data-theme');
+    }
+  });
 });

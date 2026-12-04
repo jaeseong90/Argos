@@ -170,3 +170,5 @@ export function destinationReasonLabel(t: T, reason: DestinationReason | 'blocke
       return t('alerts:channels.blocked.other');
   }
 }
+
+export { ruleDisplayName } from '../../../components/ruleName';

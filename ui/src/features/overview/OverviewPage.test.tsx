@@ -36,6 +36,21 @@ import { MISSING_DASH } from '../../utils/missing';
 
 import { overviewApp, overviewBody, overviewMeta } from './testing/fixtures';
 
+/** The labels of the open Ant Design list (the shared Select renders it in a portal). */
+function openListLabels(): (string | null)[] {
+  return [...document.querySelectorAll('.ant-select-item-option')].map((node) => node.textContent);
+}
+
+/** Opens the group select (the shared Select) and waits for its list. */
+async function openGroupSelect(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  const select = screen.getByTestId('overview-group-select');
+  await user.click(within(select).getByRole('combobox'));
+  await waitFor(() => {
+    expect(document.querySelector('.ant-select-dropdown')).not.toBeNull();
+  });
+  return select;
+}
+
 /** Requirements of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U17' };
 export const REQ_KIOSK = { type: 'req', description: 'F-U21' };
@@ -290,14 +305,20 @@ describe('overview: filters (05 §2.10 "환경·앱 그룹 필터")', () => {
         ]),
       );
     });
-    const select = screen.getByTestId('overview-group-select');
-    expect(select).toHaveAccessibleName('Application group');
+    const user = userEvent.setup();
+    expect(
+      within(screen.getByTestId('overview-group-select')).getByRole('combobox'),
+    ).toHaveAccessibleName('Application group');
     // Groups of the chosen environment only, "All groups" first.
+    await openGroupSelect(user);
     await waitFor(() => {
-      const labels = [...select.querySelectorAll('option')].map((node) => node.textContent);
-      expect(labels).toEqual(['All groups', 'core', 'pay']);
+      expect(openListLabels()).toEqual(['All groups', 'core', 'pay']);
     }, FIND);
-    fireEvent.change(select, { target: { value: 'pay' } });
+    const pay = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(
+      (node) => node.textContent === 'pay',
+    );
+    expect(pay).toBeDefined();
+    await user.click(pay as HTMLElement);
     await waitFor(() => {
       expect(app.url()).toContain('group=pay');
     }, FIND);
@@ -428,6 +449,11 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('1 instance not up');
     expect(screen.getByTestId('overview-card-2')).toHaveClass('overview-card--down');
     expect(screen.getByTestId('overview-card-4')).toHaveClass('overview-card--warn');
+    // The faint tint is for the critical tiles only (round 3): DOWN, or a critical alert firing;
+    // a not-responding tile keeps the white face and says it with its pill.
+    expect(screen.getByTestId('overview-card-2')).toHaveClass('overview-card--critical');
+    expect(screen.getByTestId('overview-card-4')).toHaveClass('overview-card--critical');
+    expect(stale).not.toHaveClass('overview-card--critical');
     expect(screen.getByTestId('overview-card-1')).not.toHaveClass('overview-card--pinned');
     // payments: alerts by severity as badges, running batches as a chip.
     const payments = screen.getByTestId('overview-card-4');
@@ -468,13 +494,53 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     expect(params.get('kind')).toBe('ALL');
   });
 
-  it('T-UI-007 the status summary counts the visible applications and instances (header in tiles, right column in the table)', async () => {
+  it('T-UI-007 the key figures of the tile view count the visible applications and lead to the matching view', async () => {
     const user = userEvent.setup();
     localStorage.removeItem('argos.ui.overviewView');
     answer();
-    const { page } = await openOverview();
+    const { app, page } = await openOverview();
+    const kpis = screen.getByTestId('overview-kpis');
+    expect(kpis.closest('.overview-page__header')).not.toBeNull();
+    const kpi = (id: string) => screen.getByTestId(`overview-kpi-${id}`);
+    // Pinned applications: billing (DOWN), search (STALE), payments (WARN) and audit (alerts).
+    const pinned = [...document.querySelectorAll('[data-pinned="true"]')].length;
+    expect(kpi('attention')).toHaveAttribute('data-value', String(pinned));
+    expect(kpi('attention')).toHaveTextContent('1 down');
+    expect(kpi('attention')).toHaveTextContent('1 not responding');
+    expect(kpi('attention')).toHaveTextContent('1 warning');
+    expect(kpi('instances')).toHaveAttribute('data-value', '7/10');
+    expect(kpi('instances')).toHaveTextContent('3 not up');
+    // Round 4: the key figures are the one "is everything OK" strip; no banner repeats them, and
+    // the firing figure names only the severities that fire (no "0 critical").
+    expect(screen.queryByTestId('overview-problem')).not.toBeInTheDocument();
+    expect(kpi('firing')).not.toHaveTextContent('0 critical');
+    // Throughput is the sum of the visible TPS; the error rate is weighted by TPS.
+    const tps = Number(kpi('tps').getAttribute('data-value'));
+    expect(tps).toBeGreaterThan(0);
+    // The firing figure opens the firing alerts; the instances figure sorts by status.
+    expect(within(kpi('firing')).getByRole('link').getAttribute('href')).toMatch(
+      /^\/alerts\?.*state=firing/,
+    );
+    await user.click(within(kpi('error-rate')).getByRole('button'));
+    await waitFor(() => {
+      expect(decodeURIComponent(app.url())).toContain('sort=error_rate:desc');
+    }, FIND);
+    // "Need attention" keeps only the pinned tiles until "Show all".
+    await user.click(within(kpi('attention')).getByRole('button'));
+    expect(within(kpi('attention')).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByTestId('overview-cards').querySelectorAll('[data-testid^="overview-card-"]'),
+    ).toHaveLength(pinned);
+    expect(screen.getByTestId('overview-attention-filter')).toBeInTheDocument();
+    await user.click(screen.getByTestId('overview-attention-clear'));
+    expect(
+      screen.getByTestId('overview-cards').querySelectorAll('[data-testid^="overview-card-"]'),
+    ).toHaveLength(5);
+    // The table view keeps the status summary pills in its right column.
+    await user.click(screen.getByTestId('overview-view-table'));
+    expect(page).toHaveAttribute('data-view', 'table');
     const summary = screen.getByTestId('overview-summary');
-    expect(summary.closest('.overview-page__header')).not.toBeNull();
+    expect(summary.closest('.overview-page__side')).not.toBeNull();
     const value = (id: string) => screen.getByTestId(`overview-summary-${id}`);
     expect(value('apps')).toHaveAttribute('data-value', '5');
     expect(value('up')).toHaveAttribute('data-value', '2');
@@ -486,13 +552,10 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     expect(value('instances')).toHaveTextContent('7/10 up');
     expect(value('down')).toHaveAttribute('data-tone', 'down');
     expect(screen.queryByTestId('overview-summary-unknown')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('overview-view-table'));
-    expect(page).toHaveAttribute('data-view', 'table');
-    expect(screen.getByTestId('overview-summary').closest('.overview-page__side')).not.toBeNull();
   });
 
   it('T-UI-007 a status count of 0 carries no colour', async () => {
-    localStorage.removeItem('argos.ui.overviewView');
+    localStorage.setItem('argos.ui.overviewView', 'table');
     answer([overviewApp(1, 'order-api'), overviewApp(2, 'billing')]);
     await openOverview();
     expect(screen.getByTestId('overview-summary-up')).toHaveAttribute('data-tone', 'up');
@@ -525,7 +588,7 @@ describe('overview: running batches and recent events (docs/15 §9.13)', () => {
     };
   }
 
-  it('T-UI-007 lists the applications with running batches and links them to their batch transactions; null everywhere is "not available"', async () => {
+  it('T-UI-007 lists the applications with running batches and links them to their batch transactions; null everywhere hides the panel', async () => {
     answer();
     const first = await openOverview('env=prod');
     const panel = screen.getByTestId('overview-batch-panel');
@@ -541,7 +604,9 @@ describe('overview: running batches and recent events (docs/15 §9.13)', () => {
     first.app.unmount();
     answer([overviewApp(1, 'order-api', { batch_running: null })]);
     const second = await openOverview();
-    expect(screen.getByTestId('overview-batch-panel')).toHaveAttribute('data-state', 'unavailable');
+    // No application reports running batches: the landing page spends no card on it.
+    expect(screen.queryByTestId('overview-batch-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('overview-server-panel')).toBeInTheDocument();
     second.app.unmount();
     answer([overviewApp(1, 'order-api', { batch_running: 0 })]);
     await openOverview();
@@ -658,7 +723,8 @@ describe('overview: panels (05 §2.10, ADR-0010 C-212 (2))', () => {
     for (const id of ['disk', 'channel-failures', 'cert-expiry']) {
       const item = screen.getByTestId(`overview-server-${id}`);
       expect(item).toHaveAttribute('data-value', 'null');
-      expect(item).toHaveTextContent('Not available');
+      // No certificate expiry means no certificate: the collector runs without TLS (round 4).
+      expect(item).toHaveTextContent(id === 'cert-expiry' ? 'No TLS' : 'Not available');
     }
     expect(stub.calls(ALERTS).length).toBe(panelCalls);
   });
@@ -946,11 +1012,9 @@ describe('overview: collected strings (T-UI-005, SEC-61)', () => {
     );
     expect(findInjectedMarkup(page)).toEqual([]);
     // The group list offers only names the URL can carry (OverviewQ group pattern): none of these.
-    const select = screen.getByTestId('overview-group-select');
+    const select = await openGroupSelect(user);
     expect(findInjectedMarkup(select)).toEqual([]);
-    expect([...select.querySelectorAll('option')].map((node) => node.textContent)).toEqual([
-      'All groups',
-    ]);
+    expect(openListLabels()).toEqual(['All groups']);
     expect(xssFired()).toBe(false);
   });
 });

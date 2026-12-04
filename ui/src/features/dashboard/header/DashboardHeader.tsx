@@ -15,8 +15,9 @@ import { Link } from 'react-router';
 import { listApps } from '../../../api/apps';
 import { useInstanceEvents, useInstances } from '../../../api/instances';
 import { queryKeys } from '../../../api/queryKeys';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
-import { warnReasonKey } from '../../../components/StatusBadge';
+import { STATUS_LABEL_KEYS, warnReasonKey } from '../../../components/StatusBadge';
 import { useFormat } from '../../../i18n/format';
 import { useClock } from '../../../state/useTimeRange';
 import { StatusPill, statusTone } from '../../overview/StatusPill';
@@ -32,14 +33,6 @@ import {
 } from './headerModel';
 
 const MINUTE = 60_000;
-
-const STATUS_LABEL_KEYS = {
-  UP: 'dashboard:header.status.up',
-  WARN: 'dashboard:header.status.warn',
-  DOWN: 'dashboard:header.status.down',
-  STALE: 'dashboard:header.status.stale',
-  UNKNOWN: 'dashboard:header.status.unknown',
-} as const;
 
 export interface DashboardHeaderProps {
   readonly appId: number | null;
@@ -78,11 +71,12 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
   const firing =
     model === null || model.firing === null ? null : headerFiring(firingRows(model.firing).rows);
 
+  // The pill says why only when the facts beside it do not: a WARN reason (clock skew, ...). The
+  // instances that are not up are the "Instances 1/2 up" fact (round 3: no "1 instance not up"
+  // next to it).
   let reason: ReactNode = undefined;
   if (status !== null && status.status === 'WARN' && status.warnReasons.length > 0) {
     reason = [...new Set(status.warnReasons.map((code) => t(warnReasonKey(code))))].join(', ');
-  } else if (status !== null && status.notUp > 0 && status.status !== 'UP') {
-    reason = t('dashboard:header.notUp', { count: status.notUp });
   }
 
   const facts: ReactNode[] = [];
@@ -90,7 +84,15 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
     facts.push(
       <span
         key="instances"
-        className={status.up < status.total ? 'dashboard-header__short' : undefined}
+        // None up is the down tone, some not up the warning tone (round 4: "0 of 5 up" read in
+        // orange like a partial outage).
+        className={
+          status.total > 0 && status.up === 0
+            ? 'dashboard-header__none'
+            : status.up < status.total
+              ? 'dashboard-header__short'
+              : undefined
+        }
         data-testid="dashboard-header-instances"
         data-up={status.up}
         data-total={status.total}
@@ -132,71 +134,80 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
     );
   }
 
+  const title =
+    app === undefined ? (
+      t('dashboard:page.title')
+    ) : (
+      <>
+        <SafeText value={app.name} showTitle={false} />
+        <span className="visually-hidden">
+          {' · '}
+          {t('dashboard:page.title')}
+        </span>
+      </>
+    );
+
   return (
-    <header className="dashboard-header" data-testid="dashboard-header">
-      <div className="dashboard-header__main">
-        <h1 id="dashboard-page-title" className="dashboard-header__title">
-          {app === undefined ? (
-            t('dashboard:page.title')
-          ) : (
-            <>
-              <SafeText value={app.name} showTitle={false} />
-              <span className="visually-hidden">
-                {' · '}
-                {t('dashboard:page.title')}
-              </span>
-            </>
+    <PageHeader
+      className="dashboard-header"
+      titleId="dashboard-page-title"
+      title={title}
+      data-testid="dashboard-header"
+      meta={
+        <>
+          {status === null ? null : (
+            <StatusPill
+              tone={statusTone(status.status)}
+              label={t(STATUS_LABEL_KEYS[status.status])}
+              reason={reason}
+              data-testid="dashboard-header-status"
+              data-value={status.status}
+            />
           )}
-        </h1>
-        {status === null ? null : (
-          <StatusPill
-            tone={statusTone(status.status)}
-            label={t(STATUS_LABEL_KEYS[status.status])}
-            reason={reason}
-            data-testid="dashboard-header-status"
-            data-value={status.status}
-          />
-        )}
-        {firing !== null && firing.top !== null ? (
-          <Link
-            to={historyHref(firing.top.id)}
-            className="dashboard-header__firing"
-            data-testid="dashboard-header-firing"
-            data-critical={firing.critical}
-            data-warn={firing.warn}
-          >
-            <span
-              className={`dashboard-header__badge dashboard-header__badge--${firing.critical > 0 ? 'critical' : 'warn'}`}
+          {firing !== null && firing.top !== null ? (
+            <Link
+              to={historyHref(firing.top.id)}
+              className="dashboard-header__firing"
+              data-testid="dashboard-header-firing"
+              data-critical={firing.critical}
+              data-warn={firing.warn}
             >
-              {firing.critical > 0
-                ? t('dashboard:header.critical', { count: firing.critical })
-                : t('dashboard:header.warn', { count: firing.warn })}
-            </span>
-            {firing.top.rule === null ? null : (
-              <SafeText
-                value={firing.top.rule}
-                showTitle={false}
-                className="dashboard-header__rule"
+              <StatusPill
+                tone={firing.critical > 0 ? 'down' : 'warn'}
+                className="dashboard-header__badge"
+                label={
+                  firing.critical > 0
+                    ? t('dashboard:header.critical', { count: firing.critical })
+                    : t('dashboard:header.warn', { count: firing.warn })
+                }
               />
-            )}
-          </Link>
-        ) : null}
-        {facts.length === 0 ? null : (
-          <span className="dashboard-header__facts">
-            {facts.map((fact, index) => (
-              <span key={index} className="dashboard-header__fact">
-                {index > 0 ? (
-                  <span className="dashboard-header__sep" aria-hidden="true">
-                    ·
-                  </span>
-                ) : null}
-                {fact}
-              </span>
-            ))}
-          </span>
-        )}
-      </div>
-      <div className="dashboard-header__controls">{controls}</div>
-    </header>
+              {firing.top.rule === null ? null : (
+                // The rule names the badge's link for assistive technology; on screen the badge
+                // stands alone (the firing alerts panel lists the rules).
+                <span className="visually-hidden">
+                  <SafeText value={firing.top.rule} showTitle={false} />
+                </span>
+              )}
+            </Link>
+          ) : null}
+          {facts.length === 0 ? null : (
+            <span className="dashboard-header__facts">
+              {facts.map((fact, index) => (
+                <span key={index} className="dashboard-header__fact">
+                  {index > 0 ? (
+                    <span className="dashboard-header__sep" aria-hidden="true">
+                      ·
+                    </span>
+                  ) : null}
+                  {fact}
+                </span>
+              ))}
+            </span>
+          )}
+        </>
+      }
+      actions={<div className="dashboard-header__controls">{controls}</div>}
+      description={t('dashboard:page.description')}
+    />
   );
 }

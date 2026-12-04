@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The facet panel of the transaction explorer (docs/15 §9.13 "패싯 패널"): the summary's groups
-// (model/facets.ts) as checkbox lists with count and share bar; checking a value adds its condition,
-// unchecking removes it. A value without a key (an unnamed service or error class) cannot be a
+// (model/facets.ts) as checkbox lists with count and a thin share bar under each value; checking a
+// value adds its condition, unchecking removes it. A value without a key (an unnamed service or error class) cannot be a
 // condition and its checkbox is disabled. Loading is a skeleton of the lists (docs/15 §13.1), an
 // error is the shared ErrorState with retry, and no group says so with the next action. Notes: the
 // conditions the summary cannot apply, the top-10 limit, and whether the application collects user
@@ -105,29 +105,35 @@ export function FacetPanel({
                 onToggle(row);
               }}
             />
-            <span className="explore-facet__name">
-              {row.labelKey !== null ? (
-                <span>{t(`explore:facets.${row.labelKey}`)}</span>
-              ) : row.code !== null ? (
-                <span className="explore-facet__code">{row.code}</span>
-              ) : (
-                <SafeText value={row.label} />
-              )}
-              <span className="explore-facet__track" aria-hidden="true">
-                <span
-                  className={`explore-facet__bar${row.error ? ' explore-facet__bar--error' : ''}`}
-                  style={{ width: `${String(row.share * 100)}%` }}
-                />
-              </span>
-            </span>
+            {/* The share is a thin bar under the value and its count (grey; primary when checked,
+                red for errors), never a tint behind the label (round 3 review P1 4). */}
             <span
-              className="explore-facet__count"
-              title={t('explore:facets.share', {
-                count: row.count,
-                share: formatPercent(row.share, locale, 0),
-              })}
+              className="explore-facet__share"
+              data-tone={row.checked ? 'checked' : row.error ? 'error' : 'default'}
             >
-              {formatCount(row.count, locale)}
+              <span
+                className="explore-facet__fill"
+                aria-hidden="true"
+                style={{ width: `${String(Math.min(1, Math.max(0, row.share)) * 100)}%` }}
+              />
+              <span className="explore-facet__name">
+                {row.labelKey !== null ? (
+                  <span>{t(`explore:facets.${row.labelKey}`)}</span>
+                ) : row.code !== null ? (
+                  <span className="explore-facet__code">{row.code}</span>
+                ) : (
+                  <SafeText value={row.label} />
+                )}
+              </span>
+              <span
+                className="explore-facet__count"
+                title={t('explore:facets.share', {
+                  count: row.count,
+                  share: formatPercent(row.share, locale, 0),
+                })}
+              >
+                {formatCount(row.count, locale)}
+              </span>
             </span>
           </label>
         ))}

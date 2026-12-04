@@ -761,8 +761,8 @@ test(
 
     // The screen falls back to its defaults and says so once (docs/15 §4.2).
     await expect(page.getByTestId('url-restore-notice')).toHaveCount(1);
-    await expect(page.getByTestId('xlog-colorby-status')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('xlog-yscale-linear')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('xlog-colorby-status')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('xlog-yscale-linear')).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByTestId('xlog-summary-empty')).toBeVisible();
     await expect(page.getByTestId('xlog-list')).toHaveAttribute('data-state', 'idle');
     const restored = state(page);

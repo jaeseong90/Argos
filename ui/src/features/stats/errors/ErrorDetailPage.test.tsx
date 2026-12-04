@@ -154,7 +154,7 @@ describe('error group detail (05 §2.5-5)', () => {
     expect(stack.querySelectorAll('[data-app="true"]')).toHaveLength(0);
     expect(stack.querySelectorAll('.tx-frame--app')).toHaveLength(0);
     expect(screen.getByTestId('stats-error-app-frames-note')).toHaveTextContent(
-      'application packages are not configured yet',
+      'the application packages are not set',
     );
   });
 

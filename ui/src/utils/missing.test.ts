@@ -47,10 +47,10 @@ describe('missing values (T-UI-007)', () => {
     );
   });
 
-  it('T-UI-007 renders missing bytes as the dash or not measurable and 0 bytes as 0 B', () => {
+  it('T-UI-007 renders missing bytes as the dash or not measurable and 0 bytes as 0B', () => {
     const bytes = (v: number): string => formatBytes(v, 'en');
     expect(formatOrMissing(undefined, bytes, options).text).toBe(MISSING_DASH);
-    expect(formatOrMissing(0, bytes, options).text).toBe('0 B');
+    expect(formatOrMissing(0, bytes, options).text).toBe('0B');
     expect(formatOrMissing(null, bytes, { ...options, measured: false })).toEqual({
       text: NOT_MEASURABLE,
       reason: 'notMeasurable',

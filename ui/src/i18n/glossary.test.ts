@@ -60,7 +60,8 @@ const APPENDIX_B: readonly (readonly [term: string, key: string, ko: string])[] 
 /** English document terms (docs/01 appendix B: "en은 문서 용어의 영어 표기"). */
 const EN_TERMS: Readonly<Record<string, string>> = {
   'term.xlog': 'XLog',
-  'term.errorGroup': 'Error fingerprint',
+  // Appendix B: the UI label is "에러 그룹"; "지문" (fingerprint) only in algorithm descriptions.
+  'term.errorGroup': 'Error group',
   'term.alertState.ok': 'OK',
   'term.alertState.firing': 'Firing',
   'term.alertState.resolved': 'Resolved',

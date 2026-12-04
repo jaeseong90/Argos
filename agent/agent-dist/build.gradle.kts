@@ -12,6 +12,8 @@
 //        checkOwnRelocatedLiterals, C-23, checkManifestVersion, T-BLD-010, checkJulBridge,
 //        ADR-0005 decision 4, checkThirdPartyNotices, O-L04) run from verifyAgentJar, which is
 //        part of check and finalizes agentJar.
+//   9. agentTarball  the jar with deploy/agent/install.sh -> build/distributions/argos-agent-<version>.tar.gz
+//        (ADR-0010 C-273), served by the server at /downloads/argos-agent.tar.gz.
 // Transport (WO-11, ADR-0005, ADR-0009 C-72/C-73): the argos.v1 code of :proto, grpc-netty and
 // Netty 4.1 (enforced, C-22) are shipped from here; agent-core only compiles against them.
 // No temporary files are extracted at runtime; nothing here may add Add-Opens,
@@ -38,6 +40,7 @@ import io.argos.buildlogic.argosBash
 import io.argos.buildlogic.argosGitCommit
 import io.argos.buildlogic.argosProtocolVersion
 import io.argos.buildlogic.argosSourceDateInstant
+import org.apache.tools.ant.filters.ReplaceTokens
 import org.cyclonedx.gradle.CyclonedxDirectTask
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -471,6 +474,45 @@ configurations.consumable("agentJarElements") {
     attribute(Category.CATEGORY_ATTRIBUTE, objects.named("argos-agent-jar"))
   }
   outgoing.artifact(agentJar)
+}
+
+// Agent tarball (ADR-0010 C-273, 17 §6.2): argos-agent/ with argos-agent-<version>.jar, install.sh,
+// argos-agent.yml.example and README (deploy/agent) -> build/distributions/argos-agent-<version>.tar.gz.
+// The server serves it at /downloads/argos-agent.tar.gz (:server bootJar, agentTarballElements), so
+// the agent of a server is always of its version; offline-bundle.sh bundle carries it too. install.sh
+// gets this version written in (@ARGOS_AGENT_VERSION@). Reproducible: fixed entry order, no
+// timestamps, fixed modes (install.sh 0755, the rest 0644), gzip without a time (GZIPOutputStream).
+val agentTarballVersion = version.toString()
+val agentTarball =
+  tasks.register<Tar>("agentTarball") {
+    description = "Assembles argos-agent-<version>.tar.gz: the agent jar with install.sh (ADR-0010 C-273)."
+    group = "build"
+    archiveFileName = "argos-agent-$agentTarballVersion.tar.gz"
+    destinationDirectory = layout.buildDirectory.dir("distributions")
+    compression = Compression.GZIP
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    filePermissions { unix("rw-r--r--") }
+    dirPermissions { unix("rwxr-xr-x") }
+    into("argos-agent") {
+      from(agentJar)
+      from(layout.settingsDirectory.dir("deploy/agent")) { include("argos-agent.yml.example", "README") }
+      from(layout.settingsDirectory.dir("deploy/agent")) {
+        include("install.sh")
+        filePermissions { unix("rwxr-xr-x") }
+        filter<ReplaceTokens>("tokens" to mapOf("ARGOS_AGENT_VERSION" to agentTarballVersion))
+      }
+    }
+  }
+
+tasks.assemble { dependsOn(agentTarball) }
+
+// The agent tarball for the server's download path (:server, ADR-0010 C-273).
+configurations.consumable("agentTarballElements") {
+  attributes {
+    attribute(Category.CATEGORY_ATTRIBUTE, objects.named("argos-agent-tarball"))
+  }
+  outgoing.artifact(agentTarball)
 }
 
 // Stage 1 output (relocated classes as .class): agent-testing compiles its test-only probe module

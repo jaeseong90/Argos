@@ -4,6 +4,7 @@
 // instances of the chosen application over the global range, ranked by agent drops, ingest lag,
 // clock offset or excluded requests (`per_instance` of GET /apps/{appId}/collection-health). A value
 // without a source is the D-23 dash, never 0, and sorts last. A row opens the instance detail.
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -15,11 +16,14 @@ import {
   type InstanceCollection,
 } from '../../../api/admin/instances';
 import { errorInfo } from '../../../api/errors';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { InfoTip } from '../../../components/InfoTip';
 import { LoadingState } from '../../../components/LoadingState';
 import { SafeText } from '../../../components/SafeText';
+import { Segmented } from '../../../components/Segmented';
 import { instanceUrl, type CarriedState } from '../../instances/links';
 
 import '../common/admin.css';
@@ -39,6 +43,8 @@ export interface CollectionRankingProps {
   readonly sort: string | undefined;
   readonly onSortChange: (key: CollectionSortKey) => void;
   readonly carried: CarriedState;
+  /** The application select of the screen, shown first in the card toolbar. */
+  readonly picker?: ReactNode;
 }
 
 export function CollectionRanking({
@@ -48,6 +54,7 @@ export function CollectionRanking({
   sort,
   onSortChange,
   carried,
+  picker,
 }: CollectionRankingProps) {
   const { t } = useTranslation(['common', 'admin']);
   const navigate = useNavigate();
@@ -110,63 +117,75 @@ export function CollectionRanking({
   }
 
   return (
-    <section
-      className="admin-page"
-      aria-label={t('admin:collection.title')}
-      data-testid="admin-collection"
-      data-state={state}
-      data-sort={key}
-    >
-      <div className="admin-toolbar">
-        <label className="admin-field admin-field--inline">
-          <span className="admin-field__label">{t('admin:collection.sortBy')}</span>
-          <select
-            className="admin-select"
-            value={key}
-            onChange={(event) => {
-              onSortChange(collectionSortKey(event.target.value));
-            }}
-            data-testid="admin-collection-sort"
-          >
-            {COLLECTION_SORT_KEYS.map((option) => (
-              <option key={option} value={option}>
-                {t(`admin:collection.column.${option}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="admin-note">{t('admin:collection.help')}</p>
-      </div>
-      {state === 'loading' ? (
-        <LoadingState variant="table" data-testid="admin-collection-loading" />
-      ) : state === 'error' ? (
-        <ErrorState
-          error={errorInfo(query.error)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-          data-testid="admin-collection-error"
-        />
-      ) : state === 'empty' ? (
-        <EmptyState
-          title={t('admin:collection.empty.title')}
-          description={t('admin:collection.empty.description')}
-          data-testid="admin-collection-empty"
-        />
-      ) : (
-        <DataTable
-          tableId="admin-collection"
-          caption={t('admin:collection.title')}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => String(row.instance_id)}
-          onRowOpen={(row) => {
-            void navigate(instanceUrl(appId, row.instance_id, carried));
-          }}
-          openOnClick
-          rowAttributes={(row) => ({ 'data-instance-id': String(row.instance_id) })}
-        />
-      )}
-    </section>
+    <div data-testid="admin-collection" data-state={state} data-sort={key}>
+      <Card
+        className="admin-table-card"
+        flush
+        aria-label={t('admin:collection.title')}
+        toolbar={
+          <div className="admin-filters">
+            {picker}
+            <span className="admin-field admin-field--inline">
+              <span className="admin-field__label" aria-hidden="true">
+                {t('admin:collection.sortBy')}
+              </span>
+              <Segmented<CollectionSortKey>
+                ariaLabel={t('admin:collection.sortBy')}
+                value={key}
+                onChange={(next) => {
+                  onSortChange(next);
+                }}
+                options={COLLECTION_SORT_KEYS.map((option) => ({
+                  value: option,
+                  label: t(`admin:collection.column.${option}`),
+                  'data-testid': `admin-collection-sort-${option}`,
+                }))}
+                data-testid="admin-collection-sort"
+              />
+            </span>
+            <InfoTip label={t('admin:collection.helpLabel')}>{t('admin:collection.help')}</InfoTip>
+          </div>
+        }
+      >
+        <div>
+          {state === 'loading' ? (
+            <div className="admin-table-card__state">
+              <LoadingState variant="table" data-testid="admin-collection-loading" />
+            </div>
+          ) : state === 'error' ? (
+            <div className="admin-table-card__state">
+              <ErrorState
+                error={errorInfo(query.error)}
+                onRetry={() => {
+                  void query.refetch();
+                }}
+                data-testid="admin-collection-error"
+              />
+            </div>
+          ) : state === 'empty' ? (
+            <div className="admin-table-card__state">
+              <EmptyState
+                title={t('admin:collection.empty.title')}
+                description={t('admin:collection.empty.description')}
+                data-testid="admin-collection-empty"
+              />
+            </div>
+          ) : (
+            <DataTable
+              tableId="admin-collection"
+              caption={t('admin:collection.title')}
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => String(row.instance_id)}
+              onRowOpen={(row) => {
+                void navigate(instanceUrl(appId, row.instance_id, carried));
+              }}
+              openOnClick
+              rowAttributes={(row) => ({ 'data-instance-id': String(row.instance_id) })}
+            />
+          )}
+        </div>
+      </Card>
+    </div>
   );
 }

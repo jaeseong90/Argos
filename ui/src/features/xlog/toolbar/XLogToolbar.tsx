@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Chart options of the XLog screen (docs/15 §9.3 top line, 05 §2.1-1/-3/-4): colour basis (status,
-// instance, top services), y axis (linear, log), the latency threshold of the response
-// (`meta.slow_threshold_ms`), live on/off, pause/resume of the realtime window and "select the
-// visible range" (the keyboard alternative of a drag, WO-04 C-12). A real role="toolbar": one tab
-// stop, Left/Right/Home/End move between the buttons (docs/15 §13). Colour and axis are URL state
-// (`color`, `y`); live is the global time state; pause is local to the page (docs/15 §7.5).
-import { useRef, useState, type KeyboardEvent } from 'react';
+// instance, top services) and y axis (linear, log) as the shared segmented control, pause/resume of
+// the realtime window while live and "select the visible range" (the keyboard alternative of a
+// drag, WO-04 C-12). Every control is one tab stop; inside a segmented control the arrow keys move
+// the choice (docs/15 §13.1 "같은 성격의 선택은 세그먼트 컨트롤", ADR-0010 C-271). Colour and axis
+// are URL state (`color`, `y`); live is the global time state, switched by the top bar only (round
+// 3: no second live control on the page); pause is local to the page (docs/15 §7.5). The latency threshold of the response (`meta.slow_threshold_ms`) is
+// shown in the chart card's header next to the legend (XLogThreshold).
 import { useTranslation } from 'react-i18next';
 
+import { Segmented } from '../../../components/Segmented';
 import { useXLogFormat } from '../../../xlog/useXLogFormat';
-
-import { nextToolbarIndex } from './roving';
 
 export type ColorBasis = 'status' | 'instance' | 'service';
 export type YAxis = 'lin' | 'log';
@@ -21,12 +21,8 @@ export interface XLogToolbarProps {
   readonly onColorBy: (value: ColorBasis) => void;
   readonly yAxis: YAxis;
   readonly onYAxis: (value: YAxis) => void;
-  /** Latency threshold of the response (ms); null when the server sent none. */
-  readonly threshold: number | null;
+  /** The global live state (the top bar switches it). */
   readonly live: boolean;
-  /** The screen supports live mode (always for XLog; false only while no app is known). */
-  readonly liveAvailable: boolean;
-  readonly onLive: (live: boolean) => void;
   readonly paused: boolean;
   readonly onPause: () => void;
   readonly onResume: () => void;
@@ -35,164 +31,76 @@ export interface XLogToolbarProps {
   readonly selectVisibleDisabled: boolean;
 }
 
-interface Item {
-  readonly id: string;
-  readonly label: string;
-  readonly pressed?: boolean;
-  readonly disabled?: boolean;
-  readonly onClick: () => void;
-  readonly group: 'color' | 'axis' | 'live' | 'select';
-}
+const COLOR_BASES: readonly ColorBasis[] = ['status', 'instance', 'service'];
 
 export function XLogToolbar(props: XLogToolbarProps) {
   const { t } = useTranslation(['common', 'xlog']);
-  const format = useXLogFormat();
-  const [active, setActive] = useState(0);
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const items: Item[] = [
-    ...(['status', 'instance', 'service'] as const).map((value): Item => ({
-      id: `xlog-colorby-${value}`,
-      label: t(`xlog:toolbar.colorBy.${value}`),
-      pressed: props.colorBy === value,
-      onClick: () => {
-        props.onColorBy(value);
-      },
-      group: 'color',
-    })),
-    {
-      id: 'xlog-yscale-linear',
-      label: t('xlog:toolbar.yScale.linear'),
-      pressed: props.yAxis === 'lin',
-      onClick: () => {
-        props.onYAxis('lin');
-      },
-      group: 'axis',
-    },
-    {
-      id: 'xlog-yscale-log',
-      label: t('xlog:toolbar.yScale.log'),
-      pressed: props.yAxis === 'log',
-      onClick: () => {
-        props.onYAxis('log');
-      },
-      group: 'axis',
-    },
-    {
-      id: 'xlog-live-toggle',
-      label: t('xlog:toolbar.live'),
-      pressed: props.live,
-      disabled: !props.liveAvailable && !props.live,
-      onClick: () => {
-        props.onLive(!props.live);
-      },
-      group: 'live',
-    },
-    ...(props.live
-      ? [
-          props.paused
-            ? {
-                id: 'xlog-resume-button',
-                label: t('xlog:toolbar.resumeWindow'),
-                onClick: props.onResume,
-                group: 'live' as const,
-              }
-            : {
-                id: 'xlog-pause-button',
-                label: t('xlog:toolbar.pause'),
-                onClick: props.onPause,
-                group: 'live' as const,
-              },
-        ]
-      : []),
-    {
-      id: 'xlog-select-visible',
-      label: t('xlog:toolbar.selectVisible'),
-      disabled: props.selectVisibleDisabled,
-      onClick: props.onSelectVisible,
-      group: 'select',
-    },
-  ];
-  const current = Math.min(active, items.length - 1);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const next = nextToolbarIndex(event.key, current, items.length);
-    if (next === null) {
-      return;
-    }
-    event.preventDefault();
-    setActive(next);
-    refs.current[next]?.focus();
-  };
-
-  const groupLabel = (group: Item['group']): string | null => {
-    switch (group) {
-      case 'color':
-        return t('xlog:toolbar.colorBy.label');
-      case 'axis':
-        return t('xlog:toolbar.yScale.label');
-      default:
-        return null;
-    }
-  };
+  const colorLabel = t('xlog:toolbar.colorBy.label');
+  const axisLabel = t('xlog:toolbar.yScale.label');
 
   return (
     <div
       className="xlog-toolbar"
-      role="toolbar"
+      role="group"
       aria-label={t('xlog:toolbar.label')}
       data-testid="xlog-toolbar"
-      onKeyDown={onKeyDown}
     >
-      {items.map((item, index) => {
-        const previous = index > 0 ? items[index - 1] : undefined;
-        const label = previous?.group === item.group ? null : groupLabel(item.group);
-        return (
-          <span key={item.id} className="xlog-toolbar__slot">
-            {label === null ? null : (
-              <span className="xlog-toolbar__label" aria-hidden="true">
-                {label}
-              </span>
-            )}
-            <button
-              ref={(element) => {
-                refs.current[index] = element;
-              }}
-              type="button"
-              className={`xlog-toolbar__button${item.pressed === true ? ' xlog-toolbar__button--on' : ''}`}
-              tabIndex={index === current ? 0 : -1}
-              aria-pressed={item.pressed}
-              // aria-disabled keeps the button reachable with the arrow keys (toolbar pattern).
-              aria-disabled={item.disabled === true ? true : undefined}
-              aria-label={
-                item.group === 'color' || item.group === 'axis'
-                  ? t('xlog:toolbar.itemLabel', {
-                      group: groupLabel(item.group) ?? '',
-                      item: item.label,
-                    })
-                  : undefined
-              }
-              data-testid={item.id}
-              onFocus={() => {
-                setActive(index);
-              }}
-              onClick={() => {
-                if (item.disabled !== true) {
-                  item.onClick();
-                }
-              }}
-            >
-              {item.label}
-            </button>
-          </span>
-        );
-      })}
-      <span className="xlog-toolbar__threshold" data-testid="xlog-threshold">
-        <span className="xlog-toolbar__threshold-swatch" aria-hidden="true" />
-        {props.threshold === null
-          ? t('xlog:toolbar.thresholdUnknown')
-          : t('xlog:toolbar.threshold', { value: format.duration(props.threshold) })}
+      <span className="xlog-toolbar__field">
+        <span className="xlog-toolbar__label" aria-hidden="true">
+          {colorLabel}
+        </span>
+        <Segmented<ColorBasis>
+          ariaLabel={colorLabel}
+          value={props.colorBy}
+          onChange={props.onColorBy}
+          options={COLOR_BASES.map((value) => ({
+            value,
+            label: t(`xlog:toolbar.colorBy.${value}`),
+            'data-testid': `xlog-colorby-${value}`,
+          }))}
+          data-testid="xlog-colorby"
+        />
       </span>
+      <span className="xlog-toolbar__field">
+        <span className="xlog-toolbar__label" aria-hidden="true">
+          {axisLabel}
+        </span>
+        <Segmented<YAxis>
+          ariaLabel={axisLabel}
+          value={props.yAxis}
+          onChange={props.onYAxis}
+          options={[
+            {
+              value: 'lin',
+              label: t('xlog:toolbar.yScale.linear'),
+              'data-testid': 'xlog-yscale-linear',
+            },
+            { value: 'log', label: t('xlog:toolbar.yScale.log'), 'data-testid': 'xlog-yscale-log' },
+          ]}
+          data-testid="xlog-yscale"
+        />
+      </span>
+      {props.live ? (
+        props.paused ? (
+          <button
+            type="button"
+            className="control-button"
+            data-testid="xlog-resume-button"
+            onClick={props.onResume}
+          >
+            {t('xlog:toolbar.resumeWindow')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="control-button"
+            data-testid="xlog-pause-button"
+            onClick={props.onPause}
+          >
+            {t('xlog:toolbar.pause')}
+          </button>
+        )
+      ) : null}
       {props.live ? (
         <span className="xlog-toolbar__status" role="status" data-testid="xlog-live-status">
           {props.paused ? t('xlog:live.paused') : t('xlog:live.running')}
@@ -205,6 +113,39 @@ export function XLogToolbar(props: XLogToolbarProps) {
           {t('xlog:live.window')}
         </span>
       ) : null}
+      <button
+        type="button"
+        className="control-button"
+        // aria-disabled keeps the button in the tab order with its name while nothing is loaded.
+        aria-disabled={props.selectVisibleDisabled ? true : undefined}
+        data-testid="xlog-select-visible"
+        onClick={() => {
+          if (!props.selectVisibleDisabled) {
+            props.onSelectVisible();
+          }
+        }}
+      >
+        {t('xlog:toolbar.selectVisible')}
+      </button>
     </div>
+  );
+}
+
+export interface XLogThresholdProps {
+  /** Latency threshold of the response (ms); null when the server sent none. */
+  readonly threshold: number | null;
+}
+
+/** The latency threshold line's key: a dashed swatch and the value of the response. */
+export function XLogThreshold({ threshold }: XLogThresholdProps) {
+  const { t } = useTranslation(['common', 'xlog']);
+  const format = useXLogFormat();
+  return (
+    <span className="xlog-toolbar__threshold" data-testid="xlog-threshold">
+      <span className="xlog-toolbar__threshold-swatch" aria-hidden="true" />
+      {threshold === null
+        ? t('xlog:toolbar.thresholdUnknown')
+        : t('xlog:toolbar.threshold', { value: format.duration(threshold) })}
+    </span>
   );
 }

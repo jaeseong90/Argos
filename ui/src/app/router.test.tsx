@@ -2,7 +2,7 @@
 //
 // Top-level routes (docs/15 §3.1): "/" opens the overview (through sign-in when there is no
 // session), the WO-04 XLog PoC stays lazy-loaded at /xlog-poc outside the shell, unknown paths
-// say so and link to the start page.
+// say so inside the shell (after sign-in) and link to the start page.
 // Requirements (test/README.md §5): { type: 'req', description: 'F-U14' }
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,15 +58,37 @@ describe('routes', () => {
     expect(stub.requests).toEqual([]);
   });
 
-  it('says that an unknown path does not exist and links to the start page', async () => {
+  it('says inside the shell that an unknown path does not exist and links to the start page (C-271)', async () => {
+    signedIn(installApiStub());
     renderApp('/no/such/page');
-    expect(await screen.findByTestId('route-not-found')).toHaveTextContent(
-      common.route.notFound.title,
-    );
+    const page = await screen.findByTestId('route-not-found', {}, { timeout: 5000 });
+    expect(page).toHaveTextContent(common.route.notFound.title);
+    // The shell stays: top bar and menu, so the way on is in view.
+    expect(screen.getByTestId('app-shell')).toBeInTheDocument();
+    expect(screen.getByTestId('side-menu')).toBeInTheDocument();
+    // The asked address is shown as text.
+    expect(screen.getByTestId('route-not-found-path')).toHaveTextContent('/no/such/page');
     expect(screen.getByRole('link', { name: common.route.notFound.home })).toHaveAttribute(
       'href',
       '/',
     );
+    await waitFor(() => {
+      expect(document.title).toBe('Page not found · Argos APM');
+    });
+  });
+
+  it('keeps the application context for an unknown address under /apps/:appId', async () => {
+    signedIn(installApiStub());
+    renderApp('/apps/1/services');
+    expect(await screen.findByTestId('route-not-found', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByTestId('side-menu-dashboard')).toBeInTheDocument();
+  });
+
+  it('sends a visitor without a session at an unknown address to the sign-in page first', async () => {
+    signedOut(installApiStub());
+    renderApp('/no/such/page');
+    expect(await screen.findByTestId('login-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('route-not-found')).not.toBeInTheDocument();
   });
 
   it('redirects /apps/:appId to its dashboard', async () => {

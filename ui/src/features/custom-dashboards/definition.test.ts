@@ -18,7 +18,7 @@ import {
   serializeDefinition,
   type Definition,
 } from './definition';
-import { TEMPLATE_KINDS, templateDefinition } from './templates';
+import { TEMPLATE_KINDS, templateDefinition, templateTitleKey } from './templates';
 
 export const REQ = { type: 'req', description: 'F-U15' };
 
@@ -228,4 +228,20 @@ describe('T-UI-034 dashboard definition (docs/15 §9.14)', () => {
       }
     },
   );
+});
+
+describe('template widget titles in the screen language (ADR-0010 C-271 round 3)', () => {
+  const catalogs: Record<string, Record<string, string>> = {
+    en: { 'templates.widgets.throughput': 'Throughput', 'templates.widgets.tps': 'TPS' },
+    ko: { 'templates.widgets.throughput': '처리량' },
+  };
+  const resource = (language: string, key: string): unknown => catalogs[language]?.[key];
+
+  it('recognises an untouched template title in English or Korean, not a changed one', () => {
+    expect(templateTitleKey('Throughput', resource)).toBe('throughput');
+    expect(templateTitleKey('처리량', resource)).toBe('throughput');
+    expect(templateTitleKey('TPS', resource)).toBe('tps');
+    expect(templateTitleKey('Throughput of checkout', resource)).toBeNull();
+    expect(templateTitleKey('', resource)).toBeNull();
+  });
 });

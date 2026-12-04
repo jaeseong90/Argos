@@ -4,16 +4,21 @@
 // (DSN-15-11, WAI-ARIA treegrid): one row per transaction (app (env) · service, instance, version,
 // status, error, elapsed), the caller's HTTP step drawn as its own row right above each callee
 // with the grey network / wait parts (D-05), external calls to uninstrumented systems and the
-// missing-node placeholders with the server's reason. Critical-path rows have a bold outline.
+// missing-node placeholders with the server's reason. Bars take their application's colour (a
+// transaction its own, a caller's HTTP step and an external call the caller's, outlined); rows on
+// the critical path have a bold outline and their time in bold while the other bars are dimmed.
+// The list sits in a card whose toolbar is the legend; the focused node's panel follows.
 //
 // Keys: ↑↓ Home End PageUp PageDown move, → ← expand / collapse, Enter opens: a transaction its
 // detail (with the ts hint), a caller step or an external call the caller's detail on the ext tab,
 // a "not collected yet" placeholder queries again. The mouse targets inside a row (caret, app
 // link, query again) are out of the tab order; the node panel below the list offers the same
 // actions to the keyboard for the focused row.
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Card } from '../../../components/Card';
+import { NavIcon, type NavIconName } from '../../../components/NavIcon';
 import { safeHref } from '../../../components/safeHref';
 import { SafeText } from '../../../components/SafeText';
 import {
@@ -23,8 +28,11 @@ import {
   WaterfallRow,
   type WaterfallSegment,
 } from '../../../components/waterfall';
+import type { ColorToken } from '../../../styles/tokens';
 import { formatDuration } from '../../../utils/format';
+import { appColorMap, type TraceAppColor } from '../model/appColors';
 import {
+  CLOCK_SHIFT_REPORT_MS,
   flattenTraceTree,
   rowInterval,
   waitIntervals,
@@ -52,6 +60,10 @@ export interface TraceLinks {
 
 export interface TraceTimelineProps {
   readonly tree: TraceTree;
+  /** The applications of the trace with their colours (traceAppColors). */
+  readonly apps?: readonly TraceAppColor[];
+  /** The legend, shown in the toolbar of the timeline card. */
+  readonly legend?: ReactNode;
   readonly links: TraceLinks;
   readonly onNavigate: (href: string) => void;
   /** "Query again" of the not-collected-yet placeholders (refetch). */
@@ -68,6 +80,53 @@ function inRowLink(href: string, onNavigate: (href: string) => void) {
     }
     event.preventDefault();
     onNavigate(href);
+  };
+}
+
+/** A 16px line icon in a fixed slot (decorative unless `label` names it). */
+function RowIcon({
+  name,
+  label,
+  className,
+  testId,
+}: {
+  readonly name: NavIconName;
+  readonly label?: string;
+  readonly className?: string;
+  readonly testId?: string;
+}) {
+  return (
+    <span
+      className={`trace-icon${className === undefined ? '' : ` ${className}`}`}
+      role={label === undefined ? undefined : 'img'}
+      aria-label={label}
+      aria-hidden={label === undefined ? true : undefined}
+      data-testid={testId}
+    >
+      <NavIcon name={name} />
+    </span>
+  );
+}
+
+/**
+ * How a bar is drawn: its application's colour and, with a critical path, dimmed off it (a failed
+ * bar is never dimmed: its red ring must stay visible).
+ */
+interface BarLook {
+  readonly colorToken: ColorToken | undefined;
+  readonly emphasis: 'critical' | 'muted' | undefined;
+}
+
+function barLook(
+  colors: ReadonlyMap<number, ColorToken>,
+  appId: number | undefined,
+  critical: boolean,
+  hasPath: boolean,
+  failed = false,
+): BarLook {
+  return {
+    colorToken: appId === undefined ? undefined : colors.get(appId),
+    emphasis: critical ? 'critical' : hasPath && !failed ? 'muted' : undefined,
   };
 }
 
@@ -129,16 +188,20 @@ function relative(tree: TraceTree, row: TraceRow): { startMs: number; elapsedMs:
 
 function TxCells({
   row,
+  depth,
   tree,
   links,
   onNavigate,
   onToggle,
+  look,
 }: {
   readonly row: TxRow;
+  readonly depth: number;
   readonly tree: TraceTree;
   readonly links: TraceLinks;
   readonly onNavigate: (href: string) => void;
   readonly onToggle: (key: string) => void;
+  readonly look: BarLook;
 }) {
   const { t, i18n } = useTranslation(['common', 'trace']);
   const locale = i18n.resolvedLanguage ?? 'en';
@@ -148,7 +211,7 @@ function TxCells({
   const { startMs, elapsedMs } = relative(tree, row);
   return (
     <WaterfallRow
-      depth={row.level - 1}
+      depth={depth}
       icon={<Caret row={row} onToggle={onToggle} />}
       name={
         <span
@@ -161,14 +224,15 @@ function TxCells({
           data-root={item.isRoot ? 'true' : 'false'}
           data-error={node.error ? 'true' : 'false'}
           data-profile={item.profileState}
+          data-clock-shift-ms={item.clockShiftMs === 0 ? undefined : item.clockShiftMs}
         >
           {item.critical ? (
-            <span
-              className="trace-icon trace-icon--critical"
-              role="img"
-              aria-label={t('trace:row.critical')}
-              data-testid="trace-node-critical"
-            ></span>
+            <RowIcon
+              name="trace-critical"
+              label={t('trace:row.critical')}
+              className="trace-icon--critical"
+              testId="trace-node-critical"
+            />
           ) : null}
           <a
             className="trace-node__app"
@@ -208,6 +272,13 @@ function TxCells({
               {t('trace:row.callerAbsent')}
             </span>
           ) : null}
+          {Math.abs(item.clockShiftMs) >= CLOCK_SHIFT_REPORT_MS ? (
+            // Moved inside its caller: this host's clock differs (the trace notice says by how
+            // much; the panel shows the recorded start).
+            <span className="trace-badge trace-badge--muted" data-testid="trace-node-clock-shift">
+              {t('trace:row.clockShift')}
+            </span>
+          ) : null}
         </span>
       }
       trailing={
@@ -225,7 +296,11 @@ function TxCells({
             </>
           }
           elapsed={
-            <span data-testid="trace-node-elapsed" data-ms={node.elapsed_ms}>
+            <span
+              className={item.critical ? 'trace-critical-time' : undefined}
+              data-testid="trace-node-elapsed"
+              data-ms={node.elapsed_ms}
+            >
               {formatDuration(node.elapsed_ms, locale)}
             </span>
           }
@@ -235,14 +310,32 @@ function TxCells({
       elapsedMs={elapsedMs}
       totalMs={tree.totalMs}
       tone="tx"
-      emphasis={item.critical ? 'critical' : undefined}
+      emphasis={look.emphasis}
+      colorToken={look.colorToken}
       error={node.error}
+      // A failed transaction says so on its bar too (an error mark at its end), not only by the
+      // red ring (round 3 review P3 4).
+      markers={
+        node.error && elapsedMs > 0
+          ? [{ kind: 'error', offsetMs: startMs + elapsedMs, label: t('trace:row.error') }]
+          : []
+      }
       data-testid="trace-row-tx"
     />
   );
 }
 
-function CallCells({ row, tree }: { readonly row: CallRow; readonly tree: TraceTree }) {
+function CallCells({
+  row,
+  depth,
+  tree,
+  look,
+}: {
+  readonly row: CallRow;
+  readonly depth: number;
+  readonly tree: TraceTree;
+  readonly look: BarLook;
+}) {
   const { t, i18n } = useTranslation(['common', 'trace']);
   const locale = i18n.resolvedLanguage ?? 'en';
   const { gap, item } = row;
@@ -254,8 +347,8 @@ function CallCells({ row, tree }: { readonly row: CallRow; readonly tree: TraceT
   }));
   return (
     <WaterfallRow
-      depth={row.level - 1}
-      icon={<span className="trace-glyph trace-glyph--call" aria-hidden="true" />}
+      depth={depth}
+      icon={<RowIcon name="trace-call" />}
       name={
         <span
           className="trace-node trace-node--call"
@@ -271,7 +364,7 @@ function CallCells({ row, tree }: { readonly row: CallRow; readonly tree: TraceT
           <SafeText value={item.node.app} className="trace-node__service" />
           {gap.clockOffset ? (
             <span className="trace-badge trace-badge--warn" data-testid="trace-call-clock-offset">
-              <span className="trace-glyph trace-glyph--warn" aria-hidden="true" />
+              <RowIcon name="notice-warn" className="trace-icon--inline" />
               {t('trace:row.clockOffset', {
                 caller: formatDuration(gap.callerStepMs, locale),
                 callee: formatDuration(gap.calleeMs, locale),
@@ -287,7 +380,11 @@ function CallCells({ row, tree }: { readonly row: CallRow; readonly tree: TraceT
       trailing={
         <Columns
           elapsed={
-            <span data-testid="trace-call-elapsed" data-ms={gap.callerStepMs}>
+            <span
+              className={row.critical ? 'trace-critical-time' : undefined}
+              data-testid="trace-call-elapsed"
+              data-ms={gap.callerStepMs}
+            >
               {formatDuration(gap.callerStepMs, locale)}
             </span>
           }
@@ -298,21 +395,33 @@ function CallCells({ row, tree }: { readonly row: CallRow; readonly tree: TraceT
       totalMs={tree.totalMs}
       tone="http"
       segments={segments}
-      emphasis={row.critical ? 'critical' : undefined}
+      emphasis={look.emphasis}
+      colorToken={look.colorToken}
+      appearance={look.colorToken === undefined ? 'solid' : 'outline'}
       data-testid="trace-row-call"
     />
   );
 }
 
-function ExternalCells({ row, tree }: { readonly row: ExternalRow; readonly tree: TraceTree }) {
+function ExternalCells({
+  row,
+  depth,
+  tree,
+  look,
+}: {
+  readonly row: ExternalRow;
+  readonly depth: number;
+  readonly tree: TraceTree;
+  readonly look: BarLook;
+}) {
   const { t, i18n } = useTranslation(['common', 'trace']);
   const locale = i18n.resolvedLanguage ?? 'en';
   const external = row.item.external;
   const { startMs, elapsedMs } = relative(tree, row);
   return (
     <WaterfallRow
-      depth={row.level - 1}
-      icon={<span className="trace-glyph trace-glyph--external" aria-hidden="true" />}
+      depth={depth}
+      icon={<RowIcon name="trace-external" />}
       name={
         <span
           className="trace-node trace-node--external"
@@ -356,6 +465,9 @@ function ExternalCells({ row, tree }: { readonly row: ExternalRow; readonly tree
       totalMs={tree.totalMs}
       tone="external"
       dashed
+      emphasis={look.emphasis}
+      colorToken={look.colorToken}
+      appearance={look.colorToken === undefined ? 'solid' : 'outline'}
       error={external.error}
       data-testid="trace-row-external"
     />
@@ -364,11 +476,13 @@ function ExternalCells({ row, tree }: { readonly row: ExternalRow; readonly tree
 
 function MissingCells({
   row,
+  depth,
   onToggle,
   onQueryAgain,
   fetching,
 }: {
   readonly row: MissingRow;
+  readonly depth: number;
   readonly onToggle: (key: string) => void;
   readonly onQueryAgain: () => void;
   readonly fetching: boolean;
@@ -377,11 +491,16 @@ function MissingCells({
   const { missing } = row.item;
   const notYet = missing.reason === 'not_yet_collected';
   return (
-    <div className="waterfall-row" data-testid="trace-row-missing" data-depth={row.level - 1}>
+    <div className="waterfall-row" data-testid="trace-row-missing" data-depth={depth}>
       <div
         role="gridcell"
-        className="waterfall-row__label"
-        style={{ paddingLeft: `${String(4 + (row.level - 1) * WATERFALL_INDENT_PX)}px` }}
+        className={`waterfall-row__label${depth > 0 ? ' waterfall-row__label--nested' : ''}`}
+        style={
+          {
+            paddingLeft: `${String(4 + depth * WATERFALL_INDENT_PX)}px`,
+            '--waterfall-guides': `${String(depth * WATERFALL_INDENT_PX)}px`,
+          } as CSSProperties
+        }
       >
         <span className="waterfall-row__type">
           <Caret row={row} onToggle={onToggle} />
@@ -393,10 +512,7 @@ function MissingCells({
           data-role={row.item.role}
           data-tx-id={missing.tx_id}
         >
-          <span
-            className={`trace-glyph ${notYet ? 'trace-glyph--pending' : 'trace-glyph--unknown'}`}
-            aria-hidden="true"
-          />
+          <RowIcon name={notYet ? 'trace-pending' : 'trace-unknown'} />
           <span className="trace-node__label">
             <MissingLabel row={row} />
           </span>
@@ -442,8 +558,31 @@ export function rowTarget(row: TraceRow, links: TraceLinks): string | null {
   }
 }
 
+/**
+ * The indent of each row (round 3 review P3 4): a transaction called over HTTP hangs one step under
+ * its caller's HTTP step row, which sits where the tree puts the callee; its children follow one
+ * step further. The tree levels (aria-level) do not change: the call row and its callee keep the
+ * same level, only the drawing nests them (with the tree guides of WaterfallRow).
+ */
+export function visualDepths(rows: readonly TraceRow[]): Map<string, number> {
+  const depths = new Map<string, number>();
+  for (const row of rows) {
+    const parent =
+      row.parentKey === null ? -1 : (depths.get(row.parentKey) ?? Math.max(-1, row.level - 2));
+    if (row.kind === 'call') {
+      depths.set(row.key, parent + 1);
+    } else {
+      const underCall = row.kind === 'tx' && row.item.gap !== null ? 1 : 0;
+      depths.set(row.key, parent + 1 + underCall);
+    }
+  }
+  return depths;
+}
+
 export function TraceTimeline({
   tree,
+  apps = [],
+  legend,
   links,
   onNavigate,
   onQueryAgain,
@@ -453,6 +592,10 @@ export function TraceTimeline({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const rows = useMemo(() => flattenTraceTree(tree, collapsed), [tree, collapsed]);
+  const depths = useMemo(() => visualDepths(rows), [rows]);
+  const depthOf = (row: TraceRow): number => depths.get(row.key) ?? row.level - 1;
+  const colors = useMemo(() => appColorMap(apps), [apps]);
+  const hasPath = tree.critical.size > 0;
   const found = focusedKey === null ? -1 : rows.findIndex((row) => row.key === focusedKey);
   const focusedIndex = found >= 0 ? found : null;
   const rootIndex = rows.findIndex((row) => row.kind === 'tx' && row.item.isRoot);
@@ -486,75 +629,119 @@ export function TraceTimeline({
 
   return (
     <div className="trace-timeline" data-testid="trace-timeline">
-      <VirtualRows<TraceRow>
-        items={rows}
-        getKey={(row) => row.key}
-        label={t('trace:list.label')}
-        labelWidth={TRACE_LABEL_WIDTH}
-        rowTestId="trace-row"
-        data-testid="trace-rows"
-        focusedIndex={focusedIndex}
-        onFocusedIndexChange={(index) => {
-          setFocusedKey(rows[index]?.key ?? null);
-        }}
-        getMeta={(row) => ({
-          level: row.level,
-          expanded: row.kind === 'tx' || row.kind === 'missing' ? row.expanded : undefined,
-          selected: panelRow !== undefined && row.key === panelRow.key,
-        })}
-        onActivate={activate}
-        onExpandedChange={(row, _index, expanded) => {
-          toggle(row.key, expanded);
-        }}
-        renderTooltip={(row) => <TraceRowTooltip row={row} tree={tree} />}
-        header={
-          <TimeScale
-            totalMs={tree.totalMs}
-            label={
-              <span className="trace-cols trace-cols--header" data-testid="trace-list-header">
-                <span className="trace-col trace-col--name">{t('trace:list.column.node')}</span>
-                <span className="trace-col trace-col--instance">
-                  {t('trace:list.column.instance')}
+      <Card
+        title={t('trace:list.title')}
+        toolbar={legend}
+        flush
+        className="trace-timeline__card"
+        data-testid="trace-timeline-card"
+      >
+        <VirtualRows<TraceRow>
+          items={rows}
+          getKey={(row) => row.key}
+          label={t('trace:list.label')}
+          labelWidth={TRACE_LABEL_WIDTH}
+          rowTestId="trace-row"
+          data-testid="trace-rows"
+          focusedIndex={focusedIndex}
+          onFocusedIndexChange={(index) => {
+            setFocusedKey(rows[index]?.key ?? null);
+          }}
+          getMeta={(row) => ({
+            level: row.level,
+            expanded: row.kind === 'tx' || row.kind === 'missing' ? row.expanded : undefined,
+            selected: panelRow !== undefined && row.key === panelRow.key,
+          })}
+          onActivate={activate}
+          onExpandedChange={(row, _index, expanded) => {
+            toggle(row.key, expanded);
+          }}
+          renderTooltip={(row) => <TraceRowTooltip row={row} tree={tree} />}
+          header={
+            <TimeScale
+              totalMs={tree.totalMs}
+              label={
+                <span className="trace-cols trace-cols--header" data-testid="trace-list-header">
+                  <span className="trace-col trace-col--name">{t('trace:list.column.node')}</span>
+                  <span className="trace-col trace-col--instance">
+                    {t('trace:list.column.instance')}
+                  </span>
+                  <span className="trace-col trace-col--version">
+                    {t('trace:list.column.version')}
+                  </span>
+                  <span className="trace-col trace-col--status">
+                    {t('trace:list.column.status')}
+                  </span>
+                  <span className="trace-col trace-col--elapsed">
+                    {t('trace:list.column.elapsed')}
+                  </span>
                 </span>
-                <span className="trace-col trace-col--version">
-                  {t('trace:list.column.version')}
-                </span>
-                <span className="trace-col trace-col--status">{t('trace:list.column.status')}</span>
-                <span className="trace-col trace-col--elapsed">
-                  {t('trace:list.column.elapsed')}
-                </span>
-              </span>
-            }
-          />
-        }
-        renderRow={(row) => {
-          switch (row.kind) {
-            case 'tx':
-              return (
-                <TxCells
-                  row={row}
-                  tree={tree}
-                  links={links}
-                  onNavigate={onNavigate}
-                  onToggle={toggle}
-                />
-              );
-            case 'call':
-              return <CallCells row={row} tree={tree} />;
-            case 'external':
-              return <ExternalCells row={row} tree={tree} />;
-            case 'missing':
-              return (
-                <MissingCells
-                  row={row}
-                  onToggle={toggle}
-                  onQueryAgain={onQueryAgain}
-                  fetching={fetching}
-                />
-              );
+              }
+            />
           }
-        }}
-      />
+          renderRow={(row) => {
+            switch (row.kind) {
+              case 'tx':
+                return (
+                  <TxCells
+                    row={row}
+                    depth={depthOf(row)}
+                    tree={tree}
+                    links={links}
+                    onNavigate={onNavigate}
+                    onToggle={toggle}
+                    look={barLook(
+                      colors,
+                      row.item.node.app_id,
+                      row.item.critical,
+                      hasPath,
+                      row.item.node.error,
+                    )}
+                  />
+                );
+              case 'call':
+                return (
+                  <CallCells
+                    row={row}
+                    depth={depthOf(row)}
+                    tree={tree}
+                    look={barLook(
+                      colors,
+                      row.item.caller?.app_id ?? row.item.node.app_id,
+                      row.critical,
+                      hasPath,
+                    )}
+                  />
+                );
+              case 'external':
+                return (
+                  <ExternalCells
+                    row={row}
+                    depth={depthOf(row)}
+                    tree={tree}
+                    look={barLook(
+                      colors,
+                      row.item.caller?.app_id,
+                      false,
+                      hasPath,
+                      row.item.external.error,
+                    )}
+                  />
+                );
+              case 'missing':
+                return (
+                  <MissingCells
+                    row={row}
+                    depth={depthOf(row)}
+                    onToggle={toggle}
+                    onQueryAgain={onQueryAgain}
+                    fetching={fetching}
+                  />
+                );
+            }
+          }}
+        />
+      </Card>
       {panelRow === undefined ? null : (
         <TraceNodePanel
           row={panelRow}

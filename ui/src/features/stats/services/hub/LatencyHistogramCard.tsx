@@ -3,7 +3,10 @@
 // Latency distribution of the service hub (docs/15 §9.13 "응답시간 분포 히스토그램", ADR-0010
 // C-265 (1)): a histogram computed in the browser from the XLog points of the service in the raw
 // window (the last 24 h of the range at most; `GET /xlog` takes 24 h), with p50 and p95 marked and
-// the link "1 s or slower: N → explore". Bars below the application's slow threshold use the
+// the link "1 s or slower: N → explore". The time axis is logarithmic (response times spread over
+// orders of magnitude; equal widths put almost every request into the first two bins), and the
+// p50 / p95 lines are the header's server figures when the points cover the whole range, so the
+// two never disagree. Bars below the application's slow threshold use the
 // normal XLog point colour, bars from it the slow colour, and the failed requests of a bar sit on
 // top in the error colour (docs/15 §13.1 XLog point colours). When the server sampled the points
 // the counts are estimates ("≈"). The chart has a hidden table of its bins (docs/15 §13 차트 대체 표).
@@ -17,7 +20,7 @@ import { SafeLink } from '../../../../components/SafeLink';
 import { useFormat } from '../../../../i18n/format';
 import type { StatsQueryResult } from '../../common/data';
 
-import { histogramPosition, type LatencyHistogram } from './hubModel';
+import { histogramPosition, histogramTicks, type LatencyHistogram } from './hubModel';
 
 const PLOT_WIDTH = 500;
 const PLOT_HEIGHT = 150;
@@ -31,6 +34,32 @@ export interface LatencyHistogramCardProps {
   readonly clipped: boolean;
   /** The explorer with this service and ≥ 1 s over the histogram's window. */
   readonly slowHref: string;
+  /**
+   * The server's p50 and p95 of the service over the range (the header's figures). The marker
+   * lines use them when the points cover the whole range, so the histogram and the header never
+   * disagree; otherwise (a clipped window, no services row) the points' own percentiles are drawn
+   * and the legend says so.
+   */
+  readonly serverP50?: number | null;
+  readonly serverP95?: number | null;
+}
+
+/**
+ * A short duration for the histogram's axis and legend without trailing zeros ("50ms", "1s",
+ * "2.5s", "≥ 5s" rather than "1.00s"); a minute or more as the shared duration ("1m 30s").
+ */
+export function histogramDuration(
+  ms: number,
+  locale: string,
+  long: (ms: number) => string,
+): string {
+  if (!Number.isFinite(ms) || ms >= 60_000) {
+    return long(ms);
+  }
+  if (ms < 1000) {
+    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: ms < 10 ? 1 : 0 }).format(ms)}ms`;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(ms / 1000)}s`;
 }
 
 export function LatencyHistogramCard({
@@ -38,9 +67,13 @@ export function LatencyHistogramCard({
   window,
   clipped,
   slowHref,
+  serverP50 = null,
+  serverP95 = null,
 }: LatencyHistogramCardProps) {
   const { t } = useTranslation(['common', 'stats']);
   const format = useFormat();
+  const tick = (ms: number): string =>
+    histogramDuration(ms, format.locale, (value) => format.duration(value));
   const navigate = useNavigate();
   const histogram = query.data;
   const approx = histogram?.sampled === true || histogram?.truncated === true;
@@ -85,8 +118,11 @@ export function LatencyHistogramCard({
     for (const bin of histogram.bins) peak = Math.max(peak, bin.count);
     const height = (value: number): number => (peak <= 0 ? 0 : (value / peak) * (PLOT_HEIGHT - 4));
     const threshold = histogram.slowThresholdMs;
-    const p50 = histogram.p50;
-    const p95 = histogram.p95;
+    // The header's figures when they describe the same requests, the points' own otherwise.
+    const fromServer = !clipped && serverP50 !== null && serverP95 !== null;
+    const p50 = fromServer ? serverP50 : histogram.p50;
+    const p95 = fromServer ? serverP95 : histogram.p95;
+    const ticks = histogramTicks(histogram);
     const p50At = p50 === null ? null : histogramPosition(p50, histogram);
     const p95At = p95 === null ? null : histogramPosition(p95, histogram);
     const label = t('stats:hub.histogram.label', {
@@ -100,7 +136,10 @@ export function LatencyHistogramCard({
           className="hub-histogram"
           data-testid="service-hub-histogram"
           data-bins={slots}
-          data-bin-ms={histogram.binMs}
+          data-min-ms={histogram.minMs}
+          data-max-ms={histogram.maxMs}
+          data-scale="log"
+          data-percentiles={fromServer ? 'server' : 'points'}
         >
           {p50At === null || p50 === null ? null : (
             <span
@@ -194,19 +233,19 @@ export function LatencyHistogramCard({
           </svg>
           <div className="hub-histogram__axis" aria-hidden="true">
             <span className="hub-histogram__tick" style={{ left: '0%' }}>
-              0
+              {tick(histogram.minMs)}
             </span>
-            {[0.25, 0.5, 0.75].map((fraction) => (
+            {ticks.map((value) => (
               <span
-                key={fraction}
+                key={value}
                 className="hub-histogram__tick hub-histogram__tick--mid"
-                style={{ left: `${String(((fraction * (slots - 1)) / slots) * 100)}%` }}
+                style={{ left: `${String(histogramPosition(value, histogram))}%` }}
               >
-                {format.duration(fraction * histogram.maxMs)}
+                {tick(value)}
               </span>
             ))}
             <span className="hub-histogram__tick hub-histogram__tick--end">
-              {t('stats:hub.histogram.open', { value: format.duration(histogram.maxMs) })}
+              {t('stats:hub.histogram.open', { value: tick(histogram.maxMs) })}
             </span>
           </div>
         </div>
@@ -219,19 +258,25 @@ export function LatencyHistogramCard({
             <span className="hub-swatch hub-swatch--block hub-swatch--slow" />
             {threshold === null
               ? t('stats:hub.histogram.slow')
-              : t('stats:hub.histogram.slowFrom', { value: format.duration(threshold) })}
+              : t('stats:hub.histogram.slowFrom', { value: tick(threshold) })}
           </li>
           <li>
             <span className="hub-swatch hub-swatch--block hub-swatch--error" />
             {t('stats:hub.histogram.errors')}
           </li>
+          <li className="hub-legend__note" data-testid="service-hub-histogram-source">
+            {fromServer
+              ? t('stats:hub.histogram.percentilesServer')
+              : t('stats:hub.histogram.percentilesPoints')}
+          </li>
+          <li className="hub-legend__note">{t('stats:hub.histogram.logAxis')}</li>
         </ul>
         <table className="visually-hidden" data-testid="service-hub-histogram-table">
           <caption>{t('stats:hub.histogram.title')}</caption>
           <thead>
             <tr>
               <th scope="col">{t('stats:hub.histogram.bin')}</th>
-              <th scope="col">{t('stats:columns.count')}</th>
+              <th scope="col">{t('stats:columns.countRequests')}</th>
               <th scope="col">{t('stats:columns.errors')}</th>
             </tr>
           </thead>
@@ -240,10 +285,10 @@ export function LatencyHistogramCard({
               <tr key={bin.fromMs}>
                 <td>
                   {bin.toMs === null
-                    ? t('stats:hub.histogram.open', { value: format.duration(bin.fromMs) })
+                    ? t('stats:hub.histogram.open', { value: tick(bin.fromMs) })
                     : t('stats:hub.histogram.binRange', {
-                        from: format.duration(bin.fromMs),
-                        to: format.duration(bin.toMs),
+                        from: tick(bin.fromMs),
+                        to: tick(bin.toMs),
                       })}
                 </td>
                 <td>{count(bin.count)}</td>

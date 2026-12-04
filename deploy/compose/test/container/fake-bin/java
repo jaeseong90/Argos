@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Test double of java for the agent installer tests (container/agent-install-cases.sh, never
+# shipped). The fake agent jars are text files with a line "version=<version>".
+#   java -jar <jar> --version            prints "Argos agent <version> (commit fake, protocol 1)"
+#   java -jar <jar> --check --config F   reads F and its token-file as the calling user (the check
+#                                        runs as the application's user) and prints a result table;
+#                                        exit FAKE_CHECK_EXIT (default 0)
+#   FAKE_JAVA_LOG                        file: every call is appended as "<arguments> uid=<uid>"
+
+if [ -n "${FAKE_JAVA_LOG:-}" ]; then
+  printf '%s uid=%s\n' "$*" "$(id -u)" >>"$FAKE_JAVA_LOG"
+fi
+[ "${1:-}" = -jar ] || { echo "fake java: unsupported: $*" >&2; exit 2; }
+jar=$2
+case ${3:-} in
+  --version)
+    v=$(sed -n 's/^version=//p' "$jar" 2>/dev/null | head -n 1)
+    [ -n "$v" ] || { echo "Error: Invalid or corrupt jarfile $jar" >&2; exit 1; }
+    echo "Argos agent $v (commit fake, protocol 1)"
+    ;;
+  --check)
+    [ "${4:-}" = --config ] || { echo "usage" >&2; exit 2; }
+    cfg=$5
+    [ -r "$cfg" ] || { echo " 1   config      FAIL    $cfg cannot be read by uid $(id -u)"; exit 1; }
+    [ -r "$jar" ] || { echo "Error: Unable to access jarfile $jar"; exit 1; }
+    tf=$(sed -n 's/^  token-file: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$cfg" | head -n 1)
+    echo "Argos agent $(sed -n 's/^version=//p' "$jar" | head -n 1) (commit fake, protocol 1)"
+    echo " #   CHECK       RESULT  DETAIL"
+    echo " 1   config      PASS    $cfg"
+    if [ -n "$tf" ] && [ -r "$tf" ]; then
+      echo " 2   token       PASS    argos_**** from server.token-file $tf"
+    else
+      echo " 2   token       FAIL    server.token-file $tf cannot be read by uid $(id -u)"
+      exit 1
+    fi
+    code=${FAKE_CHECK_EXIT:-0}
+    if [ "$code" -eq 0 ]; then
+      echo "Result: PASS (2 passed, 0 warnings, 0 failed, 0 skipped); exit code 0"
+    else
+      echo " 3   tcp         FAIL    connection refused (fake)"
+      echo "Result: FAIL (2 passed, 0 warnings, 1 failed, 0 skipped); exit code $code"
+    fi
+    exit "$code"
+    ;;
+  *) echo "fake java: unsupported: $*" >&2; exit 2 ;;
+esac

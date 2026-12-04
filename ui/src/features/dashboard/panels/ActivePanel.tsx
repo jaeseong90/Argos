@@ -10,6 +10,11 @@
 // now the snapshot is asked again once a minute; on a past range the panel says that running
 // requests exist only now and links to the active screen. Bars and rows open the active screen
 // (filtered to the instance). Names and SQL are collected strings (SafeText).
+//
+// Quiet applications (ADR-0010 C-271 round 2, in-house finding): the panel always draws one bar per
+// instance of the dashboard (the snapshot's live sessions and the dashboard's instances, so a DOWN
+// instance shows with its state and 0), says in one line that an empty bar is the normal state and
+// when bars fill, and shows the highest one-minute average of the range (`series.active`).
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,9 +29,12 @@ import {
   type ActiveItem,
   type ActiveState,
 } from '../../../api/active';
+import type { DashboardInstance } from '../../../api/dashboard';
 import { errorInfo } from '../../../api/errors';
+import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { SafeText } from '../../../components/SafeText';
+import { normalizeStatus, STATUS_LABEL_KEYS } from '../../../components/StatusBadge';
 import { ValueText } from '../../../components/ValueText';
 import { useFormat } from '../../../i18n/format';
 import type { PushFrame } from '../../../realtime/frames';
@@ -45,6 +53,7 @@ import {
   type Thresholds,
 } from '../../active/model';
 import { operatorThresholds, readStoredThresholds } from '../../active/thresholdPreference';
+import { StatusPill, statusTone } from '../../overview/StatusPill';
 
 /** Longest running requests listed (docs/15 §9.13 "가장 오래 걸리는 진행 중 요청 4건"). */
 export const ACTIVE_PANEL_ROWS = 4;
@@ -96,9 +105,41 @@ export interface ActivePanelProps {
   readonly kind: Kind;
   /** The active transactions screen, optionally filtered to an instance (global keys carried). */
   readonly activeHref: (instanceId: number | null) => string;
+  /**
+   * The dashboard's instances of the range (name and state): every one gets a bar, also when the
+   * snapshot has no live session for it (DOWN, 0 running). Empty while the dashboard loads.
+   */
+  readonly instances?: readonly DashboardInstance[];
+  /** Highest one-minute average of running requests in the range (`series.active`), or null. */
+  readonly peak?: number | null;
 }
 
-export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: ActivePanelProps) {
+/** One bar of the panel: an instance with its running count split into the four bands. */
+interface PanelBar {
+  readonly instanceId: number;
+  readonly name: ActiveInstance['name'];
+  readonly state: string;
+  readonly count: number;
+  readonly bands: readonly [number, number, number, number];
+}
+
+/**
+ * A sortable instance name. The dashboard API has sent null for an unnamed instance although its
+ * schema says the name is always there; sorting must not crash the screen on it.
+ */
+function sortName(name: unknown): string {
+  return typeof name === 'string' ? name : '';
+}
+
+export function ActivePanel({
+  appId,
+  realtime,
+  endsNow,
+  kind,
+  activeHref,
+  instances: dashboardInstances = [],
+  peak = null,
+}: ActivePanelProps) {
   const { t } = useTranslation(['common', 'dashboard']);
   const format = useFormat();
   const polling = usePollingFallback();
@@ -159,6 +200,35 @@ export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: Acti
     [instances, items, thresholds],
   );
   const summary = useMemo(() => summarize(bands.map((entry) => entry.bands)), [bands]);
+  // Every instance gets a bar: the snapshot's sessions first (busiest first), then the dashboard's
+  // instances the snapshot does not list (no live session: DOWN or STALE, 0 running).
+  const bars: readonly PanelBar[] = useMemo(() => {
+    const out: PanelBar[] = bands.map(({ instance, bands: entry }) => ({
+      instanceId: instance.instance_id,
+      name: instance.name,
+      state: instance.state,
+      count: entry.count,
+      bands: entry.bands,
+    }));
+    const listed = new Set(out.map((bar) => bar.instanceId));
+    const missing = dashboardInstances
+      .filter((instance) => !listed.has(instance.instance_id))
+      .sort(
+        (a, b) =>
+          sortName(a.name).localeCompare(sortName(b.name), undefined, { numeric: true }) ||
+          a.instance_id - b.instance_id,
+      );
+    for (const instance of missing) {
+      out.push({
+        instanceId: instance.instance_id,
+        name: instance.name,
+        state: instance.state,
+        count: 0,
+        bands: [0, 0, 0, 0],
+      });
+    }
+    return out;
+  }, [bands, dashboardInstances]);
   const longest = useMemo(
     () =>
       longestItems(
@@ -171,9 +241,9 @@ export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: Acti
     () => new Map(instances.map((instance) => [instance.instance_id, instance.name] as const)),
     [instances],
   );
-  const busiest = Math.max(1, ...bands.map((entry) => entry.bands.count));
-  const shownBands = bands.slice(0, ACTIVE_PANEL_INSTANCES);
-  const moreInstances = bands.length - shownBands.length;
+  const busiest = Math.max(1, ...bars.map((bar) => bar.count));
+  const shownBars = bars.slice(0, ACTIVE_PANEL_INSTANCES);
+  const moreInstances = bars.length - shownBars.length;
   const bandLabel = (band: Band): string => {
     const [t1, t2, t3] = thresholds.map((value) => format.number(value, 1)) as [
       string,
@@ -201,13 +271,102 @@ export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: Acti
     state = summary.total === 0 ? 'empty' : 'ready';
   }
 
+  // The highest one-minute average of the range, under the bars (also on a past range).
+  const peakLine =
+    peak === null ? null : (
+      <p
+        className="dashboard-panel__note dashboard-active__peak"
+        data-testid="dashboard-active-peak"
+      >
+        {t('dashboard:activePanel.peak', { value: format.number(peak, 1) })}
+      </p>
+    );
+
+  const legend = (
+    <ul className="dashboard-active__legend" aria-label={t('dashboard:activePanel.band.legend')}>
+      {BANDS.map((band) => (
+        <li key={band} className="dashboard-active__legend-item">
+          <span
+            className={`dashboard-active__swatch dashboard-active__swatch--${String(band)}`}
+            aria-hidden="true"
+          />
+          {bandLabel(band)}
+        </li>
+      ))}
+    </ul>
+  );
+
+  const barList = (
+    <ul className="dashboard-active__bars" aria-label={t('dashboard:activePanel.bars')}>
+      {shownBars.map((bar) => {
+        const status = normalizeStatus(bar.state);
+        const live = status === 'UP' || status === 'WARN';
+        return (
+          <li key={bar.instanceId}>
+            <Link
+              to={activeHref(bar.instanceId)}
+              className={`dashboard-active__bar${live ? '' : ' dashboard-active__bar--off'}`}
+              data-testid={`dashboard-active-bar-${String(bar.instanceId)}`}
+              data-count={bar.count}
+              data-buckets={bar.bands.join(',')}
+              data-state={status}
+            >
+              <span className="dashboard-active__name">
+                {bar.name === null ? (
+                  t('dashboard:activePanel.unnamed', { id: bar.instanceId })
+                ) : (
+                  <SafeText value={bar.name} showTitle={false} />
+                )}
+              </span>
+              {live ? (
+                <span className="dashboard-active__track" aria-hidden="true">
+                  {BANDS.map((band) =>
+                    bar.bands[band] > 0 ? (
+                      <span
+                        key={band}
+                        className={`dashboard-active__segment dashboard-active__swatch--${String(band)}`}
+                        style={{ width: `${String((bar.bands[band] / busiest) * 100)}%` }}
+                      />
+                    ) : null,
+                  )}
+                </span>
+              ) : (
+                <span className="dashboard-active__off">
+                  <StatusPill
+                    tone={statusTone(bar.state)}
+                    label={t(STATUS_LABEL_KEYS[status])}
+                    data-testid={`dashboard-active-bar-status-${String(bar.instanceId)}`}
+                  />
+                </span>
+              )}
+              <span className="dashboard-active__count">{format.number(bar.count)}</span>
+              <span className="visually-hidden">
+                {BANDS.map((band) => `${bandLabel(band)}: ${format.number(bar.bands[band])}`).join(
+                  ', ',
+                )}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+      {moreInstances > 0 ? (
+        <li className="dashboard-panel__note" data-testid="dashboard-active-more">
+          {t('dashboard:activePanel.moreInstances', { count: moreInstances })}
+        </li>
+      ) : null}
+    </ul>
+  );
+
   let body;
   switch (state) {
     case 'past':
       body = (
-        <p className="dashboard-panel__note" data-testid="dashboard-active-past">
-          {t('dashboard:activePanel.past')}
-        </p>
+        <>
+          <p className="dashboard-panel__note" data-testid="dashboard-active-past">
+            {t('dashboard:activePanel.past')}
+          </p>
+          {peakLine}
+        </>
       );
       break;
     case 'loading':
@@ -232,72 +391,31 @@ export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: Acti
       );
       break;
     case 'empty':
-      body = (
-        <p className="dashboard-panel__note" data-testid="dashboard-active-empty">
-          {t('dashboard:activePanel.empty')}
-        </p>
-      );
+      body =
+        bars.length === 0 ? (
+          <EmptyState
+            compact
+            title={t('dashboard:activePanel.noInstance')}
+            description={t('dashboard:activePanel.noInstanceNext')}
+            data-testid="dashboard-active-empty"
+          />
+        ) : (
+          <>
+            {legend}
+            {barList}
+            <p className="dashboard-active__explain" data-testid="dashboard-active-empty">
+              <strong>{t('dashboard:activePanel.empty')}</strong>{' '}
+              {t('dashboard:activePanel.emptyExplain')}
+            </p>
+            {peakLine}
+          </>
+        );
       break;
     case 'ready':
       body = (
         <>
-          <ul
-            className="dashboard-active__legend"
-            aria-label={t('dashboard:activePanel.band.legend')}
-          >
-            {BANDS.map((band) => (
-              <li key={band} className="dashboard-active__legend-item">
-                <span
-                  className={`dashboard-active__swatch dashboard-active__swatch--${String(band)}`}
-                  aria-hidden="true"
-                />
-                {bandLabel(band)}
-              </li>
-            ))}
-          </ul>
-          <ul className="dashboard-active__bars" aria-label={t('dashboard:activePanel.bars')}>
-            {shownBands.map(({ instance, bands: entry }) => (
-              <li key={instance.instance_id}>
-                <Link
-                  to={activeHref(instance.instance_id)}
-                  className="dashboard-active__bar"
-                  data-testid={`dashboard-active-bar-${String(instance.instance_id)}`}
-                  data-count={entry.count}
-                  data-buckets={entry.bands.join(',')}
-                >
-                  <span className="dashboard-active__name">
-                    {instance.name === null ? (
-                      t('dashboard:activePanel.unnamed', { id: instance.instance_id })
-                    ) : (
-                      <SafeText value={instance.name} showTitle={false} />
-                    )}
-                  </span>
-                  <span className="dashboard-active__track" aria-hidden="true">
-                    {BANDS.map((band) =>
-                      entry.bands[band] > 0 ? (
-                        <span
-                          key={band}
-                          className={`dashboard-active__segment dashboard-active__swatch--${String(band)}`}
-                          style={{ width: `${String((entry.bands[band] / busiest) * 100)}%` }}
-                        />
-                      ) : null,
-                    )}
-                  </span>
-                  <span className="dashboard-active__count">{format.number(entry.count)}</span>
-                  <span className="visually-hidden">
-                    {BANDS.map(
-                      (band) => `${bandLabel(band)}: ${format.number(entry.bands[band])}`,
-                    ).join(', ')}
-                  </span>
-                </Link>
-              </li>
-            ))}
-            {moreInstances > 0 ? (
-              <li className="dashboard-panel__note" data-testid="dashboard-active-more">
-                {t('dashboard:activePanel.moreInstances', { count: moreInstances })}
-              </li>
-            ) : null}
-          </ul>
+          {legend}
+          {barList}
           <ol
             className="dashboard-active__longest"
             aria-label={t('dashboard:activePanel.longest')}
@@ -344,6 +462,7 @@ export function ActivePanel({ appId, realtime, endsNow, kind, activeHref }: Acti
               );
             })}
           </ol>
+          {peakLine}
         </>
       );
       break;

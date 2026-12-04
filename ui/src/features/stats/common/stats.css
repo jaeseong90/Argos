@@ -6,20 +6,20 @@
 .stats-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 /* The four lists: a column filter panel (Popup) opens inside the table's scroll box, which clips
-   it (overflow-x auto makes overflow-y auto too), so a list of a few rows keeps room for the panel
-   and its Apply button. */
+   it (overflow-x auto makes overflow-y auto too), so while a panel is open a list of a few rows
+   makes room for it and its Apply button (no empty block under a short list otherwise). */
 .data-table:is(
     [data-table-id='stats-services'],
     [data-table-id='stats-sql'],
     [data-table-id='stats-external'],
     [data-table-id='stats-errors']
   )
-  .data-table__scroll {
+  .data-table__scroll:has(.popup) {
   min-height: 18rem;
 }
 
@@ -41,46 +41,23 @@
   flex: none;
 }
 
-.stats-page__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
-  min-width: 0;
-}
-
-.stats-page__heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2, 8px) var(--space-3, 12px);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.stats-page__title {
+/* The page header (PageHeader) sits in the page's flex column: the column gap spaces it. */
+.stats-page > .page-header {
   margin: 0;
-  min-width: 0;
-  max-width: 100%;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 
-.stats-page__actions,
 .stats-page__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
+  gap: var(--space-2) var(--space-4);
   min-width: 0;
 }
 
 .stats-control {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .stats-control__label,
@@ -88,29 +65,116 @@
 .stats-summary__note,
 .stats-trend__caption {
   margin: 0;
-  font-size: var(--fs-sm, 12px);
-  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
 }
 
-.stats-select {
-  min-height: 28px;
-  padding: 2px 6px;
-  border: 1px solid var(--color-border, #d0d5dd);
-  border-radius: var(--radius-sm, 4px);
-  background: var(--color-surface, #fff);
-  color: inherit;
-  font: inherit;
-}
-
-.stats-toggle--on {
-  border-color: var(--color-primary, #1f6feb);
-  font-weight: 600;
-}
-
+/* Where the figures come from: an info icon, with a muted word before it for aggregates. */
 .stats-source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.stats-source-note {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.stats-notice-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The list card: controls on the left of its toolbar row, the table's own toolbar (source,
+   routine limits, rows, columns, CSV) on the right; the table edge to edge under it. */
+.stats-list-card > .card__toolbar {
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.stats-list-card__tools {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.stats-list-card__tools:empty {
+  display: none;
+}
+
+.stats-list-card__tools > .data-table__toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.stats-list-card__notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.stats-list-card__notes:empty {
+  display: none;
+}
+
+.stats-list-card__state {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.stats-list-card .data-table__scroll {
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
+}
+
+/* Share of the listed total time: a thin bar before the value. */
+.stats-share {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.stats-share__track {
+  flex: 1 1 auto;
+  min-width: 24px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.stats-share__fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--series-1);
+}
+
+.data-table[data-table-id='stats-sql'] .stats-share__fill {
+  background: var(--step-sql);
+}
+
+.data-table[data-table-id='stats-external'] .stats-share__fill {
+  background: var(--step-http);
+}
+
+.stats-share > .stats-value {
+  flex: 0 0 auto;
+  min-width: 52px;
+  text-align: right;
 }
 
 .stats-filter-scope p {
@@ -122,29 +186,21 @@
   max-width: 40ch;
   margin-right: 4px;
   padding: 0 4px;
-  border: 1px solid var(--color-border, #d0d5dd);
-  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   vertical-align: bottom;
-}
-
-.stats-banner {
-  margin: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border-left: 3px solid var(--color-primary, #1f6feb);
-  background: var(--color-surface-muted, #f4f6f8);
-  font-size: var(--fs-sm, 12px);
 }
 
 .stats-badge {
   display: inline-block;
   margin-left: 4px;
   padding: 0 4px;
-  border: 1px solid var(--color-border, #d0d5dd);
-  border-radius: var(--radius-sm, 4px);
-  font-size: var(--fs-xs, 11px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
   font-weight: 400;
   line-height: 16px;
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   white-space: nowrap;
 }
 
@@ -152,30 +208,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The change after a value sits in a slot of fixed width, left-aligned, so the values of a
+   column stay right-aligned whatever the width of their change ("0%" or "▲ +0.14pp"). */
 .stats-delta {
+  display: inline-block;
+  flex: none;
+  min-width: 64px;
   margin-left: 6px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
+  text-align: left;
   white-space: nowrap;
 }
 
 .stats-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .stats-section__title {
   margin: 0;
-  font-size: var(--fs-md, 14px);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: 700;
 }
 
 .stats-trend__charts,
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -184,13 +246,9 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Each trend chart is a Card (TrendChart.tsx): only its width rule stays here. */
 .stats-trend__chart {
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-2, 8px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
 }
 
 .stats-trend__caption {
@@ -206,13 +264,13 @@
 .stats-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3, 12px) var(--space-6, 32px);
+  gap: var(--space-3) var(--space-6);
   margin: 0;
 }
 
 .stats-summary__item dt {
-  font-size: var(--fs-sm, 12px);
-  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
 }
 
 .stats-summary__item dd {
@@ -220,7 +278,7 @@
   flex-direction: column;
   gap: 2px;
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -230,8 +288,8 @@
 }
 
 .stats-badge--new {
-  border-color: var(--color-primary, #1f6feb);
-  color: var(--color-primary-text, #1a5fcc);
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .stats-inline-list {
@@ -246,10 +304,10 @@
 
 .stats-message {
   margin: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: 1px solid var(--color-border, #d0d5dd);
-  border-radius: var(--radius-sm, 4px);
-  background: var(--color-surface-muted, #f4f6f8);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
   overflow-wrap: anywhere;
 }
 
@@ -262,9 +320,9 @@
   min-width: 0;
   max-height: 480px;
   margin: 0;
-  padding-left: var(--space-6, 32px);
+  padding-left: var(--space-6);
   overflow: auto;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .stats-stack .tx-frame {
@@ -281,4 +339,57 @@
   .stats-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* An identifying name (names.tsx): the part that tells rows apart first, the rest muted after or
+   before it; the main part shrinks last (round 3 review P1 2). */
+.stats-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.stats-name > a,
+.stats-name > .stats-name__main {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stats-name .stats-name__main {
+  font-weight: 600;
+}
+
+.stats-name > .stats-badge {
+  flex: none;
+  margin-left: 0;
+}
+
+.stats-name > .stats-name__muted {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* A host fills its cell; in a narrow cell the scheme gives way first (it shrinks a thousand times
+   faster than the host), so the host and its port stay readable ("api-05.partner.example:443").
+   No size containment here: inside a shrink-to-fit table cell it would collapse the name to 0. */
+.stats-name--host {
+  display: flex;
+  gap: 0;
+  width: 100%;
+}
+
+.stats-name > .stats-name__prefix {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: clip;
 }

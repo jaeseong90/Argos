@@ -17,7 +17,11 @@
       "widgets": "위젯",
       "updated": "마지막 저장",
       "actions": "작업"
-    }
+    },
+    "rowActions": "이 대시보드의 다른 작업",
+    "templatesHint": "시작점을 고르세요. 위젯은 나중에 모두 바꿀 수 있습니다.",
+    "count_other": "대시보드 {{count, number}}개",
+    "emptySharedNext": "다른 사람이 모두에게 공유한 대시보드가 여기에 표시됩니다. 내 대시보드를 공유하려면 열어서 편집을 누르고 공유 설정을 바꾸세요."
   },
   "actions": {
     "new": "새 대시보드",
@@ -274,10 +278,10 @@
     },
     "number": {
       "warnAt": "경고 {{value}}",
-      "criticalAt": "위험 {{value}}",
+      "criticalAt": "심각 {{value}}",
       "state": {
         "warn": "경고",
-        "critical": "위험"
+        "critical": "심각"
       }
     },
     "table": {
@@ -298,11 +302,12 @@
     "alerts": {
       "none": "발생 중인 알림이 없습니다.",
       "server": "Argos 서버",
-      "acked": "확인",
-      "severity": {
-        "warn": "경고",
-        "critical": "위험"
-      }
+      "noneDescription": "규칙은 계속 평가되며, 알림이 발생하면 여기에 표시됩니다.",
+      "openHistory": "알림 이력 열기",
+      "firing": "발생 중",
+      "countCritical_other": "심각 {{count, number}}",
+      "countWarn_other": "경고 {{count, number}}",
+      "countAcked_other": "확인 {{count, number}}"
     }
   },
   "picker": {

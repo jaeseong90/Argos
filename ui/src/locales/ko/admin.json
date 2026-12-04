@@ -21,14 +21,18 @@
       "passwordChange": "사용자에게 비공개 경로로 전달하세요. 첫 로그인 때 자기 비밀번호로 바꿉니다.",
       "previousValid": "이전 토큰은 {{time}}까지 계속 동작합니다.",
       "store": "각 호스트의 토큰 파일(권한 0600)에 저장하세요. argos-agent.yml이나 저장소에 두지 마세요.",
-      "close": "복사했습니다"
+      "close": "복사했습니다",
+      "installTitle": "이 토큰으로 에이전트 설치",
+      "installHelp": "애플리케이션 호스트(Linux)에서 이 서버의 에이전트를 내려받아 root로 install.sh를 실행하세요. 스크립트가 이 토큰을 묻습니다(입력은 화면에 보이지 않음). <app-user>는 애플리케이션을 실행하는 계정으로 바꾸세요.",
+      "lineHelp": "그다음 애플리케이션 JVM에 이 옵션을 더하고 애플리케이션을 다시 시작하세요.",
+      "upgradeHelp": "Argos 서버를 업그레이드한 뒤에는 같은 명령을 다시 실행하면 됩니다. 사용 중인 버전은 install.sh --status로 봅니다. 새 버전은 애플리케이션을 다시 시작할 때 적용됩니다."
     }
   },
   "apps": {
     "title": "애플리케이션",
     "readOnly": "읽기 전용: 변경하려면 관리자 역할이 필요합니다.",
-    "search": "이름",
-    "instancesUp": "정상 {{up, number}} / {{total, number}}",
+    "search": "이름으로 애플리케이션 찾기",
+    "instancesUp": "{{up, number}}/{{total, number}} 정상",
     "rulesApplied": "적용됨",
     "rulesNotApplied": "미적용",
     "rulesFailed": "애플리케이션은 저장했지만 권장 알림 규칙을 적용하지 못했습니다. 다시 열어 재시도하세요.",
@@ -47,13 +51,15 @@
       "inherit": "환경 기본값",
       "auto": "자동",
       "approval": "승인",
-      "inheritedMark": "(환경 기본값)"
+      "inheritedBadge": "기본값",
+      "inheritedTooltip": "환경의 기본 정책입니다. 이 애플리케이션에는 따로 정한 정책이 없습니다."
     },
     "action": {
       "new": "새 애플리케이션",
       "edit": "편집",
       "delete": "삭제",
-      "install": "설치 안내"
+      "install": "설치 안내",
+      "more": "이 애플리케이션 작업 더 보기"
     },
     "empty": {
       "title": "아직 애플리케이션이 없습니다.",
@@ -87,6 +93,24 @@
         "group": "그룹은 제어 문자 없이 64자 이하입니다.",
         "apdex": "Apdex T는 1~65535 사이의 정수(ms)입니다."
       }
+    },
+    "description": "Argos가 모니터링하는 애플리케이션입니다. 에이전트 연결 상태, 새 에이전트 등록 방식, 마지막 데이터 수신 시각을 봅니다.",
+    "searchPlaceholder": "이름으로 찾기",
+    "health": {
+      "none": "아직 인스턴스가 없습니다",
+      "up_other": "인스턴스 {{count, number}}개 모두 정상",
+      "down_other": "인스턴스 {{count, number}}개 중 정상인 것이 없습니다",
+      "partial": "인스턴스 {{total, number}}개 중 {{up, number}}개 정상"
+    },
+    "noAgents": "에이전트 없음",
+    "summary": {
+      "label": "애플리케이션 요약",
+      "apps": "애플리케이션",
+      "agentsUp": "동작 중인 에이전트",
+      "noAgentsYet": "아직 접속한 에이전트가 없습니다",
+      "lastData": "마지막 수신",
+      "withoutAgents": "에이전트 없는 앱",
+      "withoutRules": "권장 규칙 미적용"
     }
   },
   "pending": {
@@ -109,20 +133,21 @@
     "empty": {
       "title": "승인 대기 중인 등록이 없습니다.",
       "description": "환경이 승인을 요구하면 미등록 애플리케이션의 에이전트가 여기에 나타납니다."
-    }
+    },
+    "more": "이 요청 작업 더 보기"
   },
   "instances": {
     "title": "인스턴스",
     "tabList": "인스턴스",
     "tabCollection": "수집 상태",
-    "showArchived": "보관된 인스턴스",
+    "showArchived": "보관된 인스턴스 보기",
     "autoArchive": "{{days, number}}일 동안 접속하지 않은 인스턴스는 자동으로 보관되며, 다시 접속하면 목록에 돌아옵니다. 보관된 인스턴스만 삭제할 수 있습니다.",
     "column": {
       "state": "상태",
       "name": "인스턴스",
       "agent_version": "에이전트 버전",
       "config_hash": "설정 해시",
-      "last_heartbeat": "마지막 heartbeat",
+      "last_heartbeat": "마지막 하트비트",
       "drops": "유실(24시간)",
       "clock_skew": "시간 오차",
       "modules_disabled": "비활성 모듈",
@@ -146,7 +171,8 @@
     "deleteImpact": "보관된 인스턴스와 명령 이력을 삭제합니다. 이벤트와 수집 데이터는 보존 기간이 끝날 때까지 남습니다.",
     "noApp": {
       "title": "아직 애플리케이션이 없습니다.",
-      "description": "애플리케이션 화면에서 애플리케이션을 등록한 뒤 에이전트를 붙이세요."
+      "description": "애플리케이션 화면에서 애플리케이션을 등록한 뒤 에이전트를 붙이세요.",
+      "action": "애플리케이션 화면 열기"
     },
     "empty": {
       "title": "이 애플리케이션의 인스턴스가 없습니다.",
@@ -155,7 +181,23 @@
     "emptyArchived": {
       "title": "보관된 인스턴스가 없습니다.",
       "description": "7일 동안 접속하지 않거나 운영자가 보관하면 여기에 나타납니다."
-    }
+    },
+    "description": "애플리케이션의 에이전트별 연결 상태, 에이전트 버전, 데이터 수집 상태를 봅니다.",
+    "viewLabel": "보기",
+    "autoArchiveLabel": "보관 규칙",
+    "updateAvailable": "업데이트 가능",
+    "updateTooltip": "서버 버전은 {{version}}입니다. 이 서버에서 같은 버전의 에이전트를 설치하세요(애플리케이션의 설치 안내). 새 버전은 애플리케이션을 다시 시작할 때 적용됩니다.",
+    "summary": {
+      "label": "인스턴스 요약",
+      "total": "인스턴스",
+      "up": "정상",
+      "warn": "경고",
+      "stale": "응답 없음",
+      "down": "장애",
+      "outdated": "오래된 에이전트"
+    },
+    "archiveWhenDisconnected": "보관(연결 중에는 불가)",
+    "more": "이 인스턴스의 작업"
   },
   "collection": {
     "title": "수집 상태 순위",
@@ -171,7 +213,8 @@
     "empty": {
       "title": "이 기간에 수집 데이터를 보고한 인스턴스가 없습니다.",
       "description": "기간을 넓히거나 에이전트 접속을 확인하세요."
-    }
+    },
+    "helpLabel": "이 수치에 대해"
   },
   "tokens": {
     "title": "에이전트 토큰",
@@ -191,7 +234,7 @@
     "createdBySystem": "서버",
     "noExpiry": "없음",
     "expiring": "만료 임박",
-    "graceUntil": "이전 토큰 유효:",
+    "graceUntil": "이전 토큰 유효 기한",
     "state": {
       "active": "활성",
       "rotating": "회전 중",
@@ -210,23 +253,26 @@
     "revokeTitle": "토큰 폐기",
     "revokeImpact_other": "토큰은 즉시 동작을 멈춥니다. 활성 에이전트 세션 {{count, number}}개가 5초 안에 종료됩니다.",
     "revokeSessions_other": "활성 에이전트 세션 {{count, number}}개가 즉시 종료됩니다.",
-    "reason": "사유(필수, 감사 로그에 남음)"
+    "reason": "사유(필수, 감사 로그에 남음)",
+    "description": "에이전트는 애플리케이션의 토큰으로 인증합니다. 여기서 토큰을 발급·회전·폐기합니다.",
+    "helpLabel": "토큰 안내",
+    "more": "토큰 {{prefix}} 작업 더 보기"
   },
   "install": {
-    "title": "설치 안내:",
+    "title": "에이전트 설치:",
     "close": "닫기",
     "copy": "복사",
     "copied": "복사했습니다.",
     "copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
-    "tokenTitle": "1. 토큰 파일",
-    "token": "애플리케이션의 에이전트 토큰을 각 호스트의 {{file}}에 저장하세요(소유자만, 권한 0600). 아래 스니펫에는 토큰이 들어가지 않습니다.",
+    "tokenTitle": "애플리케이션 토큰 준비",
+    "token": "install.sh가 애플리케이션의 에이전트 토큰을 묻고(입력은 화면에 보이지 않음) 토큰 파일(권한 0600)에 저장합니다. 토큰은 발급할 때 한 번만 보입니다.",
     "tokensLink": "토큰 발급",
-    "addressNote": "수집 서버 주소는 이 브라우저가 접속한 호스트의 9100 포트입니다. 에이전트가 다른 주소(프록시·NAT)로 접속하면 그 주소를 쓰세요. 토큰 발급 응답에 설정된 주소가 나옵니다.",
-    "javaagentTitle": "2. JVM 옵션",
+    "addressNote": "--server는 이 브라우저가 접속한 호스트의 9100 포트입니다. 에이전트가 다른 주소(프록시·NAT)로 접속하면 그 주소를 쓰세요. 토큰 발급 결과에 설정된 주소가 나옵니다.",
+    "javaagentTitle": "JVM 옵션",
     "javaagentHelp": "애플리케이션 JVM에 이 옵션을 더하세요(예: JAVA_OPTS).",
     "ymlTitle": "또는 argos-agent.yml",
     "ymlHelp": "설정을 에이전트 jar 옆 argos-agent.yml에 두고 JVM을 {{line}}로 시작하세요.",
-    "checkTitle": "3. 시작 전 점검",
+    "checkTitle": "시작 전 점검",
     "checkHelp": "애플리케이션에 붙지 않고 호스트에서 실행합니다: 설정, 토큰 파일, 수집 서버 연결, 지원 라이브러리.",
     "compatTitle": "호환성",
     "compat": "지원 JDK·서버·프레임워크·드라이버: Argos 배포본 README.md의 \"Compatibility targets (1.0)\" 절, 에이전트 설정 전체는 docs/agent-config.md.",
@@ -236,14 +282,29 @@
       "selfDiag": "자가 진단에 오류가 없고 인스턴스 화면에서 정상인지 확인합니다.",
       "compare": "에이전트 없는 인스턴스와 응답시간·에러율을 한동안 비교합니다.",
       "rollout": "그다음 나머지 인스턴스에 적용합니다."
-    }
+    },
+    "intro": "애플리케이션 호스트(Linux, root)에서 이 서버의 에이전트를 내려받아 install.sh를 한 번 실행하고, JVM 옵션 하나를 더한 뒤 애플리케이션을 다시 시작합니다.",
+    "downloadTitle": "이 서버에서 에이전트 내려받기",
+    "downloadHelp": "서버는 자기와 같은 버전의 에이전트를 제공합니다. 로그인은 필요 없습니다.",
+    "installTitle": "설치",
+    "installHelp": "root로 실행합니다. 스크립트가 /opt/argos-agent에 argos-agent.yml과 토큰 파일을 만들고, 애플리케이션 계정으로 사전 점검을 실행합니다.",
+    "userHelp": "<app-user>는 애플리케이션을 실행하는 계정(예: tomcat)으로 바꾸세요.",
+    "lineTitle": "JVM 옵션 추가 후 재시작",
+    "lineHelp": "애플리케이션 JVM에 이 옵션을 더한 뒤 애플리케이션을 다시 시작하세요.",
+    "lineWhere": "java -jar: -jar 앞에 둡니다. Tomcat: bin/setenv.sh의 CATALINA_OPTS. systemd: Environment=\"JAVA_TOOL_OPTIONS=-javaagent:…\". 연결되면 에이전트 로그 /opt/argos-agent/logs/argos-agent.log에 \"collector session established\"가 남습니다.",
+    "upgradeTitle": "업그레이드와 되돌리기",
+    "upgradeNote": "Argos 서버를 업그레이드한 뒤 각 호스트에서 같은 내려받기와 install.sh를 다시 실행하세요(옵션 없이 실행하면 argos-agent.yml과 토큰은 그대로 둡니다). 새 버전은 애플리케이션을 다시 시작할 때 적용됩니다.",
+    "statusTitle": "사용 중인 버전",
+    "statusHelp": "--status는 활성·설치된 버전과 아직 이전 버전으로 도는 애플리케이션을 보여 주고, --rollback은 직전에 설치한 버전으로 되돌립니다.",
+    "manualTitle": "수동 설치(다른 운영체제, 컨테이너 이미지)",
+    "manualHelp": "jar(/downloads/argos-agent.jar)를 호스트에 복사하고 토큰을 {{file}}에 저장한 뒤(소유자만, 권한 0600) 아래 JVM 옵션이나 argos-agent.yml을 쓰세요."
   },
   "users": {
     "title": "사용자",
-    "search": "사용자명",
+    "search": "아이디로 찾기",
     "create": "새 사용자",
     "column": {
-      "username": "사용자명",
+      "username": "아이디",
       "roles": "역할",
       "enabled": "활성",
       "locked": "잠금",
@@ -256,8 +317,8 @@
       "operator": "운영자",
       "admin": "관리자"
     },
-    "lockedUntil": "해제 시각",
-    "piiView": "열람 가능",
+    "lockedUntil": "해제 예정",
+    "piiView": "개인정보 열람",
     "piiAdminOnly": "관리자만",
     "enable": "활성화",
     "disable": "비활성화",
@@ -293,7 +354,15 @@
     "newPassword": "새 비밀번호",
     "passwordHelp": "{{min, number}}자 이상. 흔한 비밀번호는 서버가 거부합니다.",
     "deleteTitle": "사용자 삭제",
-    "deleteImpact": "계정을 익명화·비활성화하고 세션을 끝냅니다. 감사 로그에는 이름이 남습니다. 마지막 관리자는 삭제할 수 없습니다."
+    "deleteImpact": "계정을 익명화·비활성화하고 세션을 끝냅니다. 감사 로그에는 이름이 남습니다. 마지막 관리자는 삭제할 수 없습니다.",
+    "description": "Argos에 로그인할 수 있는 사람과 각자의 권한입니다.",
+    "searchPlaceholder": "아이디로 찾기",
+    "changeRole": "역할 변경",
+    "newRole": "새 역할",
+    "deleteSelf": "삭제(본인 계정은 불가)",
+    "more": "이 사용자 작업 더 보기",
+    "piiAllowed": "허용",
+    "piiNotAllowed": "허용 안 함"
   },
   "about": {
     "title": "Argos 정보",
@@ -303,7 +372,7 @@
     "protocol": "에이전트 프로토콜 버전",
     "uptime": "서버 가동 시간",
     "supportPolicy": "지원 정책",
-    "supportPolicyAt": "문서:",
+    "supportPolicyAt": "Argos 배포본:",
     "noSupportPolicy": "이 빌드에는 없습니다.",
     "versionMismatch": "UI와 서버의 버전이 다릅니다. 새로 고침하고, 계속되면 서버가 예전 UI 빌드를 제공하고 있는 것입니다.",
     "agentVersions": "사용 중인 에이전트 버전",
@@ -313,7 +382,18 @@
     "noAgents": {
       "title": "등록된 에이전트가 없습니다.",
       "description": "애플리케이션의 설치 안내로 에이전트를 붙이세요."
-    }
+    },
+    "description": "이 설치본의 버전, 사용 중인 에이전트, 라이선스와 에이전트 내려받기 위치를 봅니다.",
+    "versionsTitle": "버전",
+    "versionsDescription": "이 서버, 웹 UI, 에이전트 프로토콜",
+    "agentVersionsDescription": "등록된 인스턴스의 에이전트 버전별 수",
+    "linksTitle": "참고 자료",
+    "licensesLink": "오픈소스 라이선스",
+    "licensesHelp": "서버·UI·에이전트와 함께 배포되는 서드파티 구성 요소",
+    "downloadLink": "에이전트 내려받기(argos-agent.tar.gz)",
+    "installLink": "에이전트 설치 안내",
+    "installHelp": "애플리케이션 화면에서 각 애플리케이션의 설치 안내를 엽니다.",
+    "downloadHelpJar": "이 서버 버전의 에이전트와 install.sh가 들어 있습니다. jar 파일만 필요하면 [[jar]]에서 받으세요."
   },
   "licenses": {
     "title": "오픈소스 라이선스",
@@ -482,7 +562,8 @@
       "more": "이전 변경 더 보기",
       "emptyTitle": "아직 변경이 없습니다",
       "emptyDescription": "여기서 하거나 킬 스위치로 한 변경이 이 목록에 나타납니다."
-    }
+    },
+    "description": "애플리케이션의 에이전트 설정을 재시작 없이 바꾸고, 변경이 어디에 적용되었는지 확인합니다."
   },
   "killSwitch": {
     "title": "킬 스위치",
@@ -601,7 +682,8 @@
         "warnings": "경고",
         "finishedAt": "완료 시각"
       }
-    }
+    },
+    "description": "Argos가 수집하는 개인정보, 데이터 보존 기간, 개인 데이터 삭제 요청을 관리합니다."
   },
   "retention": {
     "title": "데이터 보존",
@@ -635,9 +717,11 @@
     "filters": "감사 로그 필터",
     "filter": {
       "actor": "행위자",
-      "action": "행위",
+      "action": "작업",
       "targetType": "대상 종류",
-      "targetId": "대상 ID"
+      "targetId": "대상 ID",
+      "anyAction": "모든 작업",
+      "anyTargetType": "모든 대상 종류"
     },
     "apply": "필터 적용",
     "clear": "필터 지우기",
@@ -659,7 +743,7 @@
       "ts": "시각",
       "actor": "행위자",
       "ip": "IP",
-      "action": "행위",
+      "action": "작업",
       "target": "대상",
       "result": "결과",
       "requestId": "요청 ID",
@@ -674,6 +758,111 @@
       "success": "성공",
       "failure": "실패",
       "rejected": "거부"
-    }
+    },
+    "action": {
+      "loginSuccess": "로그인",
+      "loginFailed": "로그인 실패",
+      "accountLocked": "계정 잠김",
+      "accountUnlocked": "계정 잠금 해제",
+      "logout": "로그아웃",
+      "sessionRevoked": "세션 종료",
+      "sessionReuseDetected": "세션 재사용 감지",
+      "kioskSessionIssued": "상황판 세션 발급",
+      "passwordChanged": "비밀번호 변경",
+      "passwordReset": "비밀번호 재설정",
+      "mustChangeEnforced": "비밀번호 변경 요구",
+      "tokenIssued": "에이전트 토큰 발급",
+      "tokenRotated": "에이전트 토큰 교체",
+      "tokenRevoked": "에이전트 토큰 폐기",
+      "tokenExpired": "에이전트 토큰 만료",
+      "agentAuthFailed": "에이전트 인증 실패",
+      "agentAuthBlocked": "에이전트 인증 차단",
+      "agentSessionRejected": "에이전트 세션 거부",
+      "userCreated": "사용자 생성",
+      "userUpdated": "사용자 변경",
+      "userDisabled": "사용자 비활성화",
+      "roleChanged": "역할 변경",
+      "userDeleted": "사용자 삭제",
+      "appCreated": "애플리케이션 생성",
+      "appUpdated": "애플리케이션 변경",
+      "appDeleted": "애플리케이션 삭제",
+      "appApproved": "애플리케이션 승인",
+      "appRejected": "애플리케이션 거부",
+      "instanceArchived": "인스턴스 보관",
+      "instanceDeleted": "인스턴스 삭제",
+      "eventCreated": "이벤트 추가",
+      "eventDeleted": "이벤트 삭제",
+      "commandRequested": "명령 요청",
+      "commandSent": "명령 전송",
+      "commandCompleted": "명령 완료",
+      "commandRejected": "명령 거부",
+      "commandExpired": "명령 만료",
+      "commandResultViewed": "명령 결과 열람",
+      "configPush": "설정 전송",
+      "configRollback": "설정 되돌리기",
+      "killSwitch": "킬 스위치 변경",
+      "customMethodChanged": "사용자 정의 메서드 변경",
+      "configChangeCreated": "설정 변경 요청",
+      "configChangeApplied": "설정 변경 적용",
+      "sensitiveView": "민감 정보 열람",
+      "exportCsv": "CSV 내보내기",
+      "auditLogViewed": "감사 로그 열람",
+      "auditLogExported": "감사 로그 내보내기",
+      "privacySettingChanged": "개인정보 설정 변경",
+      "retentionChanged": "보존 기간 변경",
+      "retentionEmergencyDrop": "비상 데이터 삭제",
+      "privacyDeleteRequested": "개인정보 삭제 요청",
+      "privacyDeleteCompleted": "개인정보 삭제 완료",
+      "ruleCreated": "알림 규칙 생성",
+      "ruleUpdated": "알림 규칙 변경",
+      "ruleDeleted": "알림 규칙 삭제",
+      "ruleDisabled": "알림 규칙 끄기",
+      "ruleAcked": "알림 확인",
+      "muteCreated": "알림 일시 중지 시작",
+      "muteDeleted": "알림 일시 중지 해제",
+      "channelCreated": "알림 채널 생성",
+      "channelUpdated": "알림 채널 변경",
+      "channelDeleted": "알림 채널 삭제",
+      "channelTestSent": "테스트 알림 전송",
+      "channelSigningKeyRotated": "채널 서명 키 교체",
+      "setupCompleted": "설치 마법사 완료",
+      "tlsReloaded": "TLS 인증서 다시 읽기",
+      "masterKeyRotated": "마스터 키 교체",
+      "serverStarted": "서버 시작",
+      "migrationApplied": "데이터베이스 마이그레이션 적용",
+      "rollupRebuilt": "집계 재구축",
+      "consistencyChecked": "정합성 검사",
+      "apdexReapplied": "Apdex 다시 적용",
+      "adminCommandExecuted": "관리 명령 실행"
+    },
+    "description": "누가 언제 무엇을 했는지 기록합니다. 로그인과 애플리케이션·토큰·사용자·설정·알림 변경이 남습니다.",
+    "targetType": {
+      "app": "애플리케이션",
+      "instance": "인스턴스",
+      "token": "토큰",
+      "pending_registration": "등록 요청",
+      "user": "사용자",
+      "session": "세션",
+      "rule": "알림 규칙",
+      "alert_event": "알림",
+      "mute": "알림 일시 중지",
+      "channel": "알림 채널",
+      "config_change": "설정 변경",
+      "command": "명령",
+      "event": "이벤트",
+      "transaction": "트랜잭션",
+      "view": "화면",
+      "privacy_job": "삭제 요청",
+      "retention": "보존 설정",
+      "partition": "파티션",
+      "setting": "설정",
+      "audit_log": "감사 로그",
+      "address": "주소",
+      "tls_listener": "TLS 리스너",
+      "master_key": "마스터 키",
+      "schema": "DB 스키마",
+      "server": "서버"
+    },
+    "showLabel": "이 항목의 상세 보기"
   }
 }

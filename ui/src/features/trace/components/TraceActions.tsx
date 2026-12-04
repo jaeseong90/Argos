@@ -3,12 +3,15 @@
 // Actions of the trace view (05 §2.8-5, docs/15 §9.5): copy the trace id, open logs (F-U18: only
 // when a log link of the root transaction is known; the trace response has none, so it is the
 // server-built `links.logs` of the root's detail when that detail is already loaded in this
-// session; otherwise the action stays visible, disabled, with its reason shown next to it), export
+// session; otherwise the action stays visible but unavailable: aria-disabled, so it keeps focus and
+// its tooltip can be read, with the reason as tooltip and accessible description and no sentence
+// between the buttons, as in the transaction header, docs/15 §9.13), export
 // the trace as JSON (ADR-0010 C-207 (1): the response this page loaded, saved through saveFile; no
 // new request), and query again (refetch; late callees appear).
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Hint } from '../../../components/Hint';
 import { SafeLink } from '../../../components/SafeLink';
 
 export interface TraceActionsProps {
@@ -89,18 +92,20 @@ export function TraceActions({
       </button>
       {logsHref === null ? (
         <>
-          <button
-            type="button"
-            className="control-button"
-            disabled
-            aria-describedby="trace-open-logs-reason"
-            data-testid="trace-open-logs-unavailable"
-          >
-            {t('trace:actions.openLogs')}
-          </button>
+          <Hint title={t('trace:actions.openLogsUnavailable')}>
+            <button
+              type="button"
+              className="control-button trace-action--unavailable"
+              aria-disabled="true"
+              aria-describedby="trace-open-logs-reason"
+              data-testid="trace-open-logs-unavailable"
+            >
+              {t('trace:actions.openLogs')}
+            </button>
+          </Hint>
           <span
             id="trace-open-logs-reason"
-            className="trace-actions__status"
+            className="visually-hidden"
             data-testid="trace-open-logs-reason"
           >
             {t('trace:actions.openLogsUnavailable')}

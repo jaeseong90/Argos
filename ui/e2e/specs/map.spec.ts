@@ -7,7 +7,9 @@
 //     and the trace's other application is one of them (the trace relation becomes an edge).
 //   - T-E2E-map-2: a node opens the side panel with the API's numbers and links that keep the range;
 //     the keyboard reaches nodes (Tab), opens the panel (Enter) and closes it (Escape).
-//   - T-E2E-map-3: the map of the environment draws GET /map?env= for the same question.
+//   - T-E2E-map-3: the map of the environment draws GET /map?env= for the same question: grouped
+//     per application by default (every application and every call between applications), and
+//     exactly the answer's nodes and edges after "Show all".
 //   - T-E2E-map-4: 1366x768 without a horizontal page scroll and axe Critical 0.
 //
 // Every expected value comes from the API asked inside the test; the page hooks of
@@ -145,10 +147,25 @@ test(
     await openMap(page, `/map?${search({ ...query, env })}`, 'global-map-page');
     const api = await apiAs('viewer');
     const answer = await api.data<ApiMap>('/map', { ...query, env });
-    const shown = await drawn(page);
-    expect(shown.nodes).toEqual(answer.nodes.map((n) => n.id).sort());
-    expect(shown.edges).toEqual(answer.edges.map((e) => `${e.from}>${e.to}`).sort());
     expect(answer.center_app_id).toBeNull();
+    // Grouped by default (ADR-0010 C-271): every application of the answer and every call between
+    // applications are drawn; databases and hosts may sit in one group node per application.
+    const typeOf = new Map(answer.nodes.map((n) => [n.id, n.type] as const));
+    const apps = answer.nodes.filter((n) => n.type === 'app').map((n) => n.id);
+    const appCalls = answer.edges
+      .filter((e) => typeOf.get(e.from) === 'app' && typeOf.get(e.to) === 'app')
+      .map((e) => `${e.from}>${e.to}`);
+    await expect(page.getByTestId('map-deps-grouped')).toHaveAttribute('aria-checked', 'true');
+    const grouped = await drawn(page);
+    expect(grouped.nodes.filter((id) => typeOf.get(id) === 'app')).toEqual(apps.sort());
+    expect(grouped.edges.filter((key) => appCalls.includes(key))).toEqual(appCalls.sort());
+    // "Show all": exactly the nodes and edges of the API.
+    await page.getByTestId('map-deps-all').click();
+    await expect
+      .poll(async () => (await drawn(page)).nodes)
+      .toEqual(answer.nodes.map((n) => n.id).sort());
+    const shown = await drawn(page);
+    expect(shown.edges).toEqual(answer.edges.map((e) => `${e.from}>${e.to}`).sort());
   },
 );
 

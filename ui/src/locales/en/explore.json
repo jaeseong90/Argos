@@ -1,8 +1,8 @@
 {
   "page": {
     "title": "Transaction explorer",
-    "fromSelection": "Opened with the region selected in $t(common:term.xlog)",
-    "fromRange": "Transactions of the selected time range",
+    "description": "Find the slow or failed requests of the selected time and see where their time went.",
+    "fromSelection": "Transactions of the region selected in $t(common:term.xlog)",
     "backToXlog": "Back to $t(common:term.xlog)",
     "rangeLimit": {
       "title": "The explorer searches at most 24 hours at a time.",
@@ -64,7 +64,7 @@
     "ok": "No errors",
     "noHttp": "No HTTP status",
     "unknownClass": "Unknown class",
-    "top": "The 10 largest groups of each kind.",
+    "top": "The 10 largest values of each kind are listed.",
     "partial_one": "Counts ignore {{count, number}} condition the summary cannot apply.",
     "partial_other": "Counts ignore {{count, number}} conditions the summary cannot apply.",
     "userNotCollected": "User ID: this application does not collect it.",
@@ -75,11 +75,11 @@
   "summary": {
     "label": "Summary",
     "count": "Transactions",
-    "p50": "p50",
+    "p50": "p50 (median)",
     "p95": "p95",
     "errors": "Errors",
-    "composition": "Average time composition",
-    "compositionListed": "Average time composition of the listed rows",
+    "composition": "Where the time went (average)",
+    "compositionListed": "Where the time went (listed rows)",
     "sql": "SQL",
     "ext": "External",
     "rest": "Code",
@@ -101,10 +101,11 @@
       "elapsed": "Slowest first",
       "ts": "Latest first"
     },
-    "countTop": "{{order}} · {{shown, number}} of {{total, number}}",
+    "countTop": "{{order}} · showing {{shown, number}} of {{total, number}}",
     "countAll_one": "{{order}} · {{count, number}} transaction",
     "countAll_other": "{{order}} · {{count, number}} transactions",
     "truncated": "Only the first {{shown, number}} rows are listed. Narrow the conditions to see the rest; the CSV export holds up to 10,000 rows.",
+    "truncatedLabel": "Why only part of the matches is listed",
     "caption": "Transactions matching the conditions",
     "columns": {
       "time": "Time",
@@ -135,7 +136,7 @@
     },
     "csvError": {
       "limit": "The CSV export holds at most 10,000 rows. Narrow the conditions and try again.",
-      "rateLimited": "Too many exports right now. Try again in {{seconds}} s.",
+      "rateLimited": "Too many exports right now. Try again in {{seconds}}s.",
       "other": "The CSV export failed (status {{status}}). Try again."
     }
   },

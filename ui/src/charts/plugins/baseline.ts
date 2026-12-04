@@ -10,7 +10,11 @@ export const BASELINE_DASH: readonly number[] = [4, 4];
 export const BASELINE_ALPHA = 0.6;
 
 /** uPlot series options of a baseline line. */
-export function baselineSeriesOptions(label: string, color: string, scale: string): uPlot.Series {
+export function baselineSeriesOptions(
+  label: string,
+  color: uPlot.Series.Stroke,
+  scale: string,
+): uPlot.Series {
   return {
     label,
     scale,

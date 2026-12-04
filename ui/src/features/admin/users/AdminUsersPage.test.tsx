@@ -80,30 +80,52 @@ afterEach(() => {
   Reflect.deleteProperty(window, '__xss');
 });
 
+/** Opens the row's "⋯" menu (RowActions) and returns the menu. */
+function menuOf(id: string): HTMLElement {
+  fireEvent.click(within(row(id)).getByTestId('row-actions-more'));
+  return screen.getByTestId('row-actions-menu');
+}
+
 describe('user list (docs/15 §9.10)', () => {
   it('shows role, enabled, lockout, must-change and personal-data columns', async () => {
     renderUsers();
     await ready();
     expect(within(row(U2)).getByTestId('admin-user-name')).toHaveTextContent('kim');
-    expect(within(row(U2)).getByTestId('admin-user-role')).toHaveValue('operator');
+    expect(within(row(U2)).getByTestId('admin-user-role-chip')).toHaveTextContent('Operator');
+    expect(within(row(U2)).getByTestId('admin-user-role-chip')).toHaveAttribute(
+      'data-role',
+      'operator',
+    );
     expect(row(U2).querySelector('[data-column="locked"] [data-locked="true"]')).not.toBeNull();
     expect(row(U2).querySelector('[data-column="must_change_password"]')).toHaveTextContent('Yes');
     expect(row(U3).querySelector('[data-column="locked"]')).toHaveTextContent('No');
     // pii.view only for administrators.
+    // A switch named by the permission, its state as its text.
     expect(within(row(U3)).getByTestId('admin-user-pii')).toBeChecked();
+    expect(within(row(U3)).getByRole('switch', { name: /personal data/i })).toHaveTextContent(
+      'Allowed',
+    );
     expect(within(row(U2)).queryByTestId('admin-user-pii')).toBeNull();
-    // Unlock only while locked.
-    expect(within(row(U2)).getByTestId('admin-user-unlock')).toBeInTheDocument();
-    expect(within(row(U3)).queryByTestId('admin-user-unlock')).toBeNull();
+    // Unlock only while locked (in the row menu).
+    expect(within(menuOf(U2)).getByTestId('admin-user-unlock')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('row-actions-menu'), { key: 'Escape' });
+    expect(within(menuOf(U3)).queryByTestId('admin-user-unlock')).toBeNull();
   });
 
   it("never offers deleting, disabling or demoting one's own account", async () => {
     renderUsers();
     await ready();
-    expect(within(row(ME_ID)).getByTestId('admin-user-delete')).toBeDisabled();
-    expect(within(row(ME_ID)).getByTestId('admin-user-enabled')).toBeDisabled();
-    expect(within(row(ME_ID)).getByTestId('admin-user-role')).toBeDisabled();
-    expect(within(row(U2)).getByTestId('admin-user-delete')).toBeEnabled();
+    const mine = menuOf(ME_ID);
+    expect(within(mine).getByTestId('admin-user-delete')).toBeDisabled();
+    expect(within(mine).getByTestId('admin-user-enabled')).toBeDisabled();
+    expect(within(mine).getByTestId('admin-user-role')).toBeDisabled();
+    fireEvent.keyDown(mine, { key: 'Escape' });
+    const other = menuOf(U2);
+    expect(within(other).getByTestId('admin-user-delete')).toBeEnabled();
+    // Delete is the last item of the menu, styled as dangerous.
+    const items = within(other).getAllByRole('menuitem');
+    expect(items[items.length - 1]).toHaveAttribute('data-testid', 'admin-user-delete');
+    expect(items[items.length - 1]).toHaveClass('popup__menu-item--danger');
   });
 
   it('T-UI-005 renders XSS payloads in user names as text', async () => {
@@ -125,8 +147,7 @@ describe('user list (docs/15 §9.10)', () => {
   it('T-UI-008 shows role labels in Korean', async () => {
     renderUsers('ko');
     await ready();
-    const select = within(row(U2)).getByTestId('admin-user-role');
-    expect(within(select).getByRole('option', { name: '운영자' })).toBeInTheDocument();
+    expect(within(row(U2)).getByTestId('admin-user-role-chip')).toHaveTextContent('운영자');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('사용자');
   });
 });
@@ -145,9 +166,7 @@ describe('user changes (docs/14 §4.14)', () => {
     fireEvent.change(within(dialog).getByTestId('admin-user-field-username'), {
       target: { value: 'park' },
     });
-    fireEvent.change(within(dialog).getByTestId('admin-user-field-role'), {
-      target: { value: 'operator' },
-    });
+    fireEvent.click(within(dialog).getByTestId('admin-user-field-role-operator'));
     fireEvent.click(ok);
     const once = await screen.findByTestId('admin-token-once', {}, FIND);
     expect(within(once).getByTestId('admin-token-once-value')).toHaveValue(PASSWORD_VALUE);
@@ -190,10 +209,11 @@ describe('user changes (docs/14 §4.14)', () => {
     stub.on(`PATCH /api/v1/admin/users/${U2}`, () => envelope(userBody(U2, { roles: ['viewer'] })));
     renderUsers();
     await ready();
-    fireEvent.change(within(row(U2)).getByTestId('admin-user-role'), {
-      target: { value: 'viewer' },
-    });
+    fireEvent.click(within(menuOf(U2)).getByTestId('admin-user-role'));
     const dialog = await screen.findByTestId('admin-confirm');
+    // The current role is chosen: nothing to apply yet.
+    expect(within(dialog).getByTestId('admin-confirm-ok')).toBeDisabled();
+    fireEvent.click(within(dialog).getByTestId('admin-user-role-viewer'));
     expect(within(dialog).getByTestId('admin-confirm-impact')).toHaveTextContent(
       'Their sessions end now',
     );
@@ -220,7 +240,7 @@ describe('user changes (docs/14 §4.14)', () => {
       await waitFor(() => {
         expect(screen.queryByTestId('admin-confirm')).toBeNull();
       }, FIND);
-      fireEvent.click(within(row(U2)).getByTestId(button));
+      fireEvent.click(within(menuOf(U2)).getByTestId(button));
       fireEvent.click(await screen.findByTestId('admin-confirm-ok'));
       await waitFor(() => {
         expect(stub.calls(route)).toHaveLength(1);
@@ -233,7 +253,8 @@ describe('user changes (docs/14 §4.14)', () => {
     stub.on(`POST /api/v1/admin/users/${U2}/password/reset`, () => noContent());
     renderUsers();
     await ready();
-    fireEvent.click(within(row(U2)).getByTestId('admin-user-reset-password'));
+    // Setting a new password is the first item of the row's "⋯" menu.
+    fireEvent.click(within(menuOf(U2)).getByTestId('admin-user-reset-password'));
     const dialog = await screen.findByTestId('admin-confirm');
     const field = within(dialog).getByTestId('admin-user-field-password');
     expect(field).toHaveAttribute('type', 'password');

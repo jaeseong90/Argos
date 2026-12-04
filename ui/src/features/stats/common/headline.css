@@ -1,0 +1,221 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The one-line headline of the analysis screens: a white strip under the page header, 14px text,
+   figures 700 tabular, the change words in the delta colours. Wraps between parts, never inside a
+   figure. */
+.stats-headline {
+  min-width: 0;
+  margin: 0 0 var(--space-3);
+  padding: 10px var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.stats-headline__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--fs-title);
+  line-height: 22px;
+}
+
+.stats-headline__part {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stats-headline__part strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stats-headline__sep {
+  color: var(--color-text-muted);
+}
+
+.stats-headline__change {
+  white-space: nowrap;
+}
+
+.stats-headline__change[data-tone='good'] {
+  color: var(--delta-good);
+}
+
+.stats-headline__change[data-tone='bad'] {
+  color: var(--delta-bad);
+}
+
+.stats-headline__change[data-tone='neutral'] {
+  color: var(--color-text-muted);
+}
+
+/* A collected name (service, SQL) inside a part: one line with an ellipsis, as long as the line
+   allows (a SQL statement was cut at 420 px with half the line free at 1920, round 4 review P2). */
+.stats-headline__name {
+  display: inline-block;
+  max-width: min(100ch, 50vw);
+  overflow: hidden;
+  vertical-align: bottom;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Key-figure tiles (KeyFigures.tsx): one white card, the tiles separated by thin rules, each a
+   12px muted label, the 22px figure and one 12px line (change or note); the subtitle sentence
+   under them in muted 13px. Five tiles fit 1366; the row wraps below that. */
+.key-figures {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.key-figures__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin: 0;
+}
+
+.key-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.key-figure:first-child {
+  border-left: 0;
+}
+
+.key-figure__label {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key-figure__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.key-figure[data-tone='bad'] .key-figure__value {
+  color: var(--color-error-text);
+}
+
+.key-figure__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-height: 18px;
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+
+.key-figure__note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key-figures__subtitle {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+/* The sentence as a subtitle of the tiles: no frame, muted 13px, figures in the text colour. */
+.stats-headline--subtitle {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.stats-headline--subtitle .stats-headline__text {
+  color: var(--color-text-muted);
+  font-size: var(--fs-md);
+  line-height: 20px;
+}
+
+.stats-headline--subtitle .stats-headline__part strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.stats-headline--subtitle .stats-headline__name {
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+}
+
+/* A key figure's sparkline (Sparkline.tsx): the range's trend under the figure, full tile width,
+   in the metric's colour. */
+.key-figure__spark {
+  display: block;
+  min-width: 0;
+  height: 24px;
+  margin-top: var(--space-1);
+}
+
+.stats-spark {
+  display: block;
+  width: 100%;
+  height: 24px;
+  overflow: visible;
+}
+
+.stats-spark__line {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.stats-spark__dot {
+  fill: currentcolor;
+}
+
+/* The application's trend strip above a list (AppTrendStrip.tsx): three small charts side by
+   side, each titled by what it draws; one under the other below 1100 px. */
+.stats-app-trend__charts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.stats-app-trend__chart {
+  min-width: 0;
+}
+
+.stats-app-trend__title {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .stats-app-trend__charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

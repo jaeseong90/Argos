@@ -28,10 +28,11 @@ const badgesCss = await readSibling('./badges.css');
 describe('StatusBadge (docs/15 §6.4, C-8)', () => {
   it('T-UI-008 maps the four states to their colour classes and always shows the label', () => {
     for (const [status, label, className] of [
-      ['UP', 'UP', 'status-badge--up'],
-      ['stale', 'STALE', 'status-badge--stale'],
-      ['DOWN', 'DOWN', 'status-badge--down'],
-      ['WARN', 'WARN', 'status-badge--warn'],
+      // One sentence-case vocabulary (docs/15 §13.1), never the API's capitals.
+      ['UP', 'Up', 'status-badge--up'],
+      ['stale', 'Not responding', 'status-badge--stale'],
+      ['DOWN', 'Down', 'status-badge--down'],
+      ['WARN', 'Warning', 'status-badge--warn'],
     ] as const) {
       const { unmount } = render(<StatusBadge status={status} />, { wrapper: withI18n('en') });
       const badge = screen.getByTestId('status-badge');
@@ -59,13 +60,13 @@ describe('StatusBadge (docs/15 §6.4, C-8)', () => {
   it('T-UI-008 explains STALE (60 s) and DOWN (180 s or 5 min after shutdown) per C-8', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<StatusBadge status="STALE" />, { wrapper: withI18n('en') });
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('No heartbeat for 60 s or more.');
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('No heartbeat for 60s or more.');
     await user.hover(screen.getByTestId('status-badge'));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('No heartbeat for 60 s or more.');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('No heartbeat for 60s or more.');
     unmount();
     render(<StatusBadge status="DOWN" />, { wrapper: withI18n('en') });
     expect(screen.getByTestId('status-badge')).toHaveTextContent(
-      'No heartbeat for 180 s or more, or 5 minutes since the agent shut down.',
+      'No heartbeat for 180s or more, or 5 minutes since the agent shut down.',
     );
   });
 
@@ -104,7 +105,7 @@ describe('alert state labels (docs/01 appendix B)', () => {
   it('shows English labels, severity and normalises API spellings', () => {
     render(<AlertStateLabel state="firing" severity="critical" />, { wrapper: withI18n('en') });
     const label = screen.getByTestId('alert-state');
-    expect(label).toHaveTextContent('FiringCritical');
+    expect(label).toHaveTextContent('Critical·Firing');
     expect(label).toHaveClass('alert-state--firing', 'alert-state--sev-critical');
     expect(normalizeAlertState('nodata')).toBe('NO_DATA');
     expect(normalizeAlertState('no_data')).toBe('NO_DATA');

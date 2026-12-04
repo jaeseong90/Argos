@@ -3,10 +3,15 @@
 // Collected strings (service names, URLs, SQL, exception messages, header values, user ids, ...;
 // docs/16 §9.1, src/security/untrusted.md) reach the DOM only through SafeText, SafeLink and
 // CodeBlock (SEC-60, SEC-61, docs/15 §6.6). SafeText renders the value as one React text node:
-// no markup is ever built from it, so `<img onerror>` stays the literal text "<img onerror>".
+// no markup is ever built from it, so `<img onerror>` stays the literal text "<img onerror>". The
+// server's marker of an unresolved name (`<unknown:hash>`) renders as "Unnamed · #<short key>"
+// (UnresolvedName). `mark` wraps a searched text in <mark>: the value is cut into text nodes only.
 import { useTranslation } from 'react-i18next';
 
 import { MISSING_DASH } from '../utils/missing';
+
+import { markParts } from './markParts';
+import { UnresolvedName, unresolvedNameId } from './UnresolvedName';
 
 import './safe.css';
 
@@ -26,6 +31,11 @@ export interface SafeTextProps {
   /** Show the full value as a native tooltip (title). Default true. */
   readonly showTitle?: boolean;
   readonly className?: string;
+  /**
+   * A searched text to mark in the value (UI review round 4): its case-insensitive occurrences
+   * are wrapped in <mark>. The value is only cut into text nodes; no markup is built from it.
+   */
+  readonly mark?: string | undefined;
   readonly 'data-testid'?: string;
 }
 
@@ -43,6 +53,7 @@ export function SafeText({
   mono = false,
   showTitle = true,
   className,
+  mark,
   'data-testid': testId,
 }: SafeTextProps) {
   const { t } = useTranslation();
@@ -55,6 +66,17 @@ export function SafeText({
       >
         {MISSING_DASH}
       </span>
+    );
+  }
+  // The server's `<unknown:hash>` marker is not a name: say so in words (UnresolvedName).
+  const unresolved = unresolvedNameId(value);
+  if (unresolved !== null) {
+    return (
+      <UnresolvedName
+        id={unresolved}
+        className={`safe-text${maxLines === 1 ? ' safe-text--single' : ''}${className === undefined ? '' : ` ${className}`}`}
+        data-testid={testId}
+      />
     );
   }
   const classes = ['safe-text'];
@@ -77,7 +99,17 @@ export function SafeText({
       title={showTitle ? truncate(value, TITLE_MAX_CHARS) : undefined}
       data-testid={testId}
     >
-      {truncate(value, SAFE_TEXT_MAX_CHARS)}
+      {mark === undefined || mark.trim() === ''
+        ? truncate(value, SAFE_TEXT_MAX_CHARS)
+        : markParts(truncate(value, SAFE_TEXT_MAX_CHARS), mark).map((part, index) =>
+            part.match ? (
+              <mark key={index} className="safe-text__mark">
+                {part.text}
+              </mark>
+            ) : (
+              part.text
+            ),
+          )}
     </span>
   );
 }

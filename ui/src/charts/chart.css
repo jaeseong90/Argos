@@ -17,6 +17,11 @@
   overflow: visible;
 }
 
+/* The range being dragged (uPlot draws it translucent black, invisible on a dark card). */
+.ts-chart .u-select {
+  background: var(--chart-selection);
+}
+
 .ts-chart__source {
   margin: 0 0 var(--space-1);
   color: var(--color-text-muted);
@@ -55,14 +60,36 @@
 }
 
 .chart-legend__suffix,
-.chart-legend__outages {
+.chart-legend__outages,
+.chart-legend__note {
   color: var(--color-text-muted);
 }
 
-.chart-legend__outages {
+/* Non-interactive legend entries: outages, the dashed-line note, event marker types. */
+.chart-legend__outages,
+.chart-legend__note {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+}
+
+.chart-legend__glyph {
+  flex: none;
+  color: var(--color-text-muted);
+  fill: currentcolor;
+  stroke: currentcolor;
+}
+
+.chart-legend__glyph--color-primary {
+  color: var(--color-primary);
+}
+
+.chart-legend__glyph--sev-warn {
+  color: var(--sev-warn);
+}
+
+.chart-legend__glyph--sev-critical {
+  color: var(--sev-critical);
 }
 
 .chart-swatch {
@@ -76,7 +103,15 @@
 .chart-swatch--dashed {
   height: 0;
   border-top: 2px dashed;
+}
+
+/* Baselines are drawn at 60 % opacity (plugins/baseline.ts); the swatch matches. */
+.chart-swatch--baseline {
   opacity: 0.6;
+}
+
+.chart-swatch--note {
+  border-top-color: var(--color-text-muted);
 }
 
 .chart-swatch--hatch {
@@ -148,8 +183,35 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--sev-critical) 20%, transparent);
 }
 
+/* A marker on a quiet chart (markerStyle 'quiet'): a small tick at the top edge instead of the
+   glyph, same tooltip; the button keeps a 10 x 12 px target. */
+.chart-marker--quiet {
+  justify-content: center;
+  width: 10px;
+  height: 12px;
+  padding: 0;
+  background: transparent;
+  opacity: 0.7;
+  transform: translateX(-5px);
+}
+
+.chart-marker__tick {
+  display: block;
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
+  background: currentcolor;
+}
+
+.chart-marker--quiet:hover,
+.chart-marker--quiet:focus-visible {
+  opacity: 1;
+}
+
+/* "+N" of a marker group: small and quiet, the tooltip lists the events. */
 .chart-marker__more {
-  color: var(--color-text);
+  color: var(--color-text-muted);
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -157,6 +219,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.chart-marker-tip__count {
+  margin: 0 0 2px;
+  font-weight: 600;
 }
 
 .chart-marker-tip__time {
@@ -171,8 +238,8 @@
   padding: var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
-  background: var(--color-bg);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-popover);
   color: var(--color-text);
   font-size: var(--fs-sm);
   pointer-events: none;
@@ -181,6 +248,11 @@
 .chart-tooltip__time {
   margin-bottom: var(--space-1);
   color: var(--color-text-muted);
+}
+
+/* "· in progress" after the time of the still-filling last bucket. */
+.chart-tooltip__partial {
+  font-style: normal;
 }
 
 .chart-tooltip__table {

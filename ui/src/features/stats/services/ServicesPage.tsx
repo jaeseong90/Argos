@@ -21,14 +21,22 @@ import type { FilterValueLabel } from '../../../components/FilterChipBar';
 import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
 import { carriedState, StatsListQ } from '../../../state/urlState';
+import { ListTrendStrip, useAppTrend } from '../common/AppTrendStrip';
 import { statsKey, useStatsQuery } from '../common/data';
 import { serviceHref, xlogHref } from '../common/links';
 import { ToggleButton, type SortOption } from '../common/ListControls';
+import { ListHeadline } from '../common/ListHeadline';
 import { applyClientFilters, xlogFilters } from '../common/model';
+import { listTotalMs, useShareText } from '../common/share';
 import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
-import { serviceAccessors, serviceColumns, serviceRowKey } from './serviceColumns';
+import {
+  SERVICE_NARROW_HIDDEN,
+  serviceAccessors,
+  serviceColumns,
+  serviceRowKey,
+} from './serviceColumns';
 
 const EMPTY_ROWS: readonly ServiceStats[] = [];
 
@@ -40,6 +48,9 @@ export function ServicesPage() {
   const split = state.split;
   const kind = state.kind;
   const urlSort = state.sort;
+  // The application's trend of the range (one request, shared with the strip under the headline):
+  // the tiles' sparklines and the Average and p95 changes.
+  const appTrend = useAppTrend(appId, range, kind);
 
   const request = useMemo<ServiceStatsRequest | null>(
     () =>
@@ -72,6 +83,8 @@ export function ServicesPage() {
     (row: ServiceStats) => serviceHref(appId ?? 0, row.service_id, carried),
     [appId, carried],
   );
+  const totalMs = useMemo(() => listTotalMs(filtered.rows), [filtered.rows]);
+  const shareText = useShareText();
   const columns = useMemo(
     () =>
       serviceColumns(t, {
@@ -80,8 +93,10 @@ export function ServicesPage() {
         onNavigate: (path) => {
           void navigate(path);
         },
+        totalMs,
+        shareText,
       }),
-    [t, split, detailHref, navigate],
+    [t, split, detailHref, navigate, totalMs, shareText],
   );
 
   // The shell's chips name f.service and f.version keys with the names of the response.
@@ -106,7 +121,7 @@ export function ServicesPage() {
   const sortOptions = useMemo<SortOption[]>(
     () => [
       { field: 'sum_ms', label: t('stats:sort.sum_ms') },
-      { field: 'count', label: t('stats:sort.count') },
+      { field: 'count', label: t('stats:sort.countRequests') },
       { field: 'avg_ms', label: t('stats:sort.avg_ms') },
       { field: 'p95_ms', label: t('stats:sort.p95_ms') },
       { field: 'error_rate', label: t('stats:sort.error_rate') },
@@ -118,6 +133,18 @@ export function ServicesPage() {
     <StatsListShell
       testId="stats-services"
       title={t('stats:services.title')}
+      description={t('stats:services.description')}
+      headline={
+        <ListHeadline
+          kind="services"
+          rows={filtered.rows}
+          range={range}
+          name={(row) => row.service}
+          trend={appTrend.data}
+        />
+      }
+      trend={<ListTrendStrip list={list} />}
+      narrowHidden={SERVICE_NARROW_HIDDEN}
       caption={t('stats:services.caption')}
       list={list}
       sortOptions={sortOptions}

@@ -73,7 +73,11 @@ test(
     await expect(map).toHaveAttribute('data-state', /^(ready|empty)$/);
     await expect(page.getByTestId('time-range-preset')).toHaveAttribute('data-range', '1h');
     await expect(page).toHaveScreenshot('shell-map.png', {
-      mask: [...masks(page), page.locator('.map-card--canvas'), page.locator('.map-notice')],
+      mask: [
+        ...masks(page),
+        page.locator('.map-card--canvas'),
+        page.locator('[data-testid^="map-notice"]'),
+      ],
     });
   },
 );

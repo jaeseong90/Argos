@@ -1,21 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, alerts,
-// administration (foldable) and about. Application screens keep their place on global routes and
-// are shown unavailable until an application is chosen.
+// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, alerts and
+// administration (foldable: folded unless the current screen is an administration screen). About
+// and the open-source licences are in the account menu (UI review round 3), so the menu fits a
+// 1080 px window. Application screens keep their place on global routes and are shown unavailable
+// until an application is chosen. The current item is scrolled into view on every route change
+// (a short window keeps the item under the pinned "Collapse menu" otherwise); it is marked by its
+// background and accent edge, not by bold text (bold cut "Instance managem…").
 // Items the user's role cannot open are hidden (useCan; the server enforces regardless). Links
 // carry the global state (docs/15 §5). The collapsed state is a browser preference
 // ('argos.ui.sidebar'): the menu then shows each screen's icon only, its name in the tooltip.
-import { useState } from 'react';
+// One item is highlighted at a time: a menu screen whose path prefixes another's ("alerts" of
+// "alerts/rules") matches its own path only (NavLink `end`). On global routes the hint "Choose an
+// application" is shown once, above the first group of application screens, and the dimmed items
+// repeat it in their tooltip (ADR-0010 C-271).
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
 import { useUiStore } from '../state/uiStore';
 
-import { useAppId, useCarriedNavigation } from './navigation';
+import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
 import { SCREENS, type MenuGroup, type ScreenDef } from './screens';
 
 const GROUPS: readonly Exclude<MenuGroup, null>[] = [
@@ -24,7 +32,6 @@ const GROUPS: readonly Exclude<MenuGroup, null>[] = [
   'analysis',
   'alerts',
   'admin',
-  'about',
 ];
 const GROUP_KEYS = {
   global: 'shell:menu.group.global',
@@ -32,25 +39,7 @@ const GROUP_KEYS = {
   analysis: 'shell:menu.group.analysis',
   alerts: 'shell:menu.group.alerts',
   admin: 'shell:menu.group.admin',
-  about: 'shell:menu.group.about',
 } as const;
-
-/** Browser preference 'argos.ui.menu.adminFolded': the administration group folded (open by default). */
-function readAdminFolded(): boolean {
-  try {
-    return window.localStorage.getItem('argos.ui.menu.adminFolded') === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeAdminFolded(folded: boolean): void {
-  try {
-    window.localStorage.setItem('argos.ui.menu.adminFolded', folded ? '1' : '0');
-  } catch {
-    // A preference only: ignore storage failures (private mode, quota).
-  }
-}
 
 /**
  * Screens of a menu group the user may open. Application screens are listed on global routes too
@@ -64,6 +53,20 @@ export function menuItems(
   return SCREENS.filter((screen) => screen.menu === group && allowed(screen));
 }
 
+/**
+ * True for a menu screen whose path is a prefix of another menu screen's path: it is matched
+ * exactly (NavLink `end`), so "Alert history" (/alerts) is not highlighted on /alerts/rules.
+ */
+export function needsExactMatch(screen: ScreenDef): boolean {
+  return SCREENS.some(
+    (other) =>
+      other !== screen &&
+      other.menu !== null &&
+      other.scope === screen.scope &&
+      other.path.startsWith(`${screen.path}/`),
+  );
+}
+
 export function SideMenu() {
   const { t } = useTranslation(['common', 'shell']);
   const appId = useAppId();
@@ -73,11 +76,36 @@ export function SideMenu() {
   const setCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const { hrefFor } = useCarriedNavigation();
   const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted);
+  const current = useCurrentScreen();
+  const { pathname } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
 
-  const [adminFolded, setAdminFolded] = useState(readAdminFolded);
+  // Administration is open on an administration screen and folded elsewhere; a click overrides
+  // that until the route moves into or out of administration.
+  const onAdmin = current?.menu === 'admin';
+  const [foldChoice, setFoldChoice] = useState<{
+    readonly onAdmin: boolean;
+    readonly folded: boolean;
+  } | null>(null);
+  const adminFolded =
+    foldChoice !== null && foldChoice.onAdmin === onAdmin ? foldChoice.folded : !onAdmin;
+
+  // The current item in view after every route change (the menu scrolls on its own).
+  useEffect(() => {
+    const active = navRef.current?.querySelector<HTMLElement>('.side-menu__link--active');
+    if (active !== null && active !== undefined && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'nearest' });
+    }
+  }, [pathname, adminFolded]);
+  // The "choose an application" hint: once, above the first group with application screens.
+  const hintGroup =
+    appId === null
+      ? GROUPS.find((group) => menuItems(group, allowed).some((screen) => screen.scope === 'app'))
+      : undefined;
 
   return (
     <nav
+      ref={navRef}
       className="argos-shell__menu side-menu"
       aria-label={t('shell:menu.label')}
       data-testid="side-menu"
@@ -88,7 +116,7 @@ export function SideMenu() {
         if (items.length === 0) {
           return null;
         }
-        const needsApp = appId === null && items.some((screen) => screen.scope === 'app');
+        const needsApp = group === hintGroup;
         // The administration group folds (the icon rail always shows its items).
         const foldable = group === 'admin';
         const folded = foldable && adminFolded && !collapsed;
@@ -102,8 +130,7 @@ export function SideMenu() {
                   aria-expanded={!folded}
                   aria-controls={`side-menu-list-${group}`}
                   onClick={() => {
-                    setAdminFolded(!adminFolded);
-                    writeAdminFolded(!adminFolded);
+                    setFoldChoice({ onAdmin, folded: !adminFolded });
                   }}
                   data-testid="side-menu-fold-admin"
                 >
@@ -136,7 +163,11 @@ export function SideMenu() {
                       <span
                         className="side-menu__link side-menu__link--unavailable"
                         aria-disabled="true"
-                        title={collapsed ? `${label} · ${t('shell:menu.appRequired')}` : undefined}
+                        title={
+                          collapsed
+                            ? `${label} · ${t('shell:menu.appRequired')}`
+                            : t('shell:menu.appRequired')
+                        }
                         data-testid={`side-menu-${screen.id}-unavailable`}
                       >
                         {icon}
@@ -149,6 +180,7 @@ export function SideMenu() {
                   <li key={screen.id}>
                     <NavLink
                       to={hrefFor(screen, appId)}
+                      end={needsExactMatch(screen)}
                       className={({ isActive }) =>
                         isActive ? 'side-menu__link side-menu__link--active' : 'side-menu__link'
                       }

@@ -17,6 +17,8 @@ import { useTranslation } from 'react-i18next';
 import {
   formatDateTime,
   formatDateTimeWithOffset,
+  formatShortDateTime,
+  formatTime,
   formatUtcOffset,
   parseDateTimeLocalValue,
   toDateTimeLocalValue,
@@ -58,6 +60,8 @@ export interface TimeRangePickerProps {
   /** Show "Resume live" (live was turned off by selecting a past range, docs/15 §5). */
   readonly showLiveResume?: boolean;
   readonly presets?: readonly RelativeRange[];
+  /** Every control disabled (a screen that does not use the time range, docs/15 §3.2). */
+  readonly disabled?: boolean;
   readonly onPreset: (range: RelativeRange) => void;
   readonly onAbsolute: (from: number, to: number) => void;
   /** Previous (-1) or next (+1) range of the same length. */
@@ -141,6 +145,24 @@ function AbsoluteForm({ from, to, onApply, onCancel }: AbsoluteFormProps) {
 }
 
 /** Global time range selector with shift, zoom, now and live controls. */
+/**
+ * The two ends of an absolute range for the trigger, short enough to sit between the previous and
+ * next buttons: the date once for a range inside one day ("12-03 11:51:30 – 12:06:30"), without the
+ * year inside one year, in full otherwise. The exact range with its UTC offset is the tooltip.
+ */
+function compactRange(from: number, to: number, locale: string): { from: string; to: string } {
+  const a = new Date(from);
+  const b = new Date(to);
+  if (a.getFullYear() !== b.getFullYear()) {
+    return { from: formatDateTime(from, locale), to: formatDateTime(to, locale) };
+  }
+  const sameDay = a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  return {
+    from: formatShortDateTime(from, locale),
+    to: sameDay ? formatTime(to, locale) : formatShortDateTime(to, locale),
+  };
+}
+
 export function TimeRangePicker({
   value,
   resolved,
@@ -148,6 +170,7 @@ export function TimeRangePicker({
   liveAvailable = true,
   showLiveResume = false,
   presets = RELATIVE_RANGES,
+  disabled = false,
   onPreset,
   onAbsolute,
   onShift,
@@ -186,10 +209,7 @@ export function TimeRangePicker({
   const label =
     value.kind === 'relative'
       ? presetLabel(value.range)
-      : t('component.timeRange.absoluteValue', {
-          from: formatDateTime(value.from, locale),
-          to: formatDateTime(value.to, locale),
-        });
+      : t('component.timeRange.absoluteValue', compactRange(value.from, value.to, locale));
   const title = t('component.timeRange.absoluteValue', {
     from: formatDateTimeWithOffset(resolved.from, locale),
     to: formatDateTimeWithOffset(resolved.to, locale),
@@ -213,6 +233,7 @@ export function TimeRangePicker({
           className="control-button control-button--icon"
           aria-label={t('component.timeRange.prev')}
           title={t('component.timeRange.prev')}
+          disabled={disabled}
           onClick={() => {
             onShift(-1);
           }}
@@ -226,8 +247,9 @@ export function TimeRangePicker({
             type="button"
             className="control-button time-range__trigger"
             aria-haspopup="dialog"
-            aria-expanded={open}
+            aria-expanded={open && !disabled}
             title={title}
+            disabled={disabled}
             onClick={() => {
               setOpen((current) => !current);
             }}
@@ -238,7 +260,7 @@ export function TimeRangePicker({
             <span className="time-range__label">{label}</span>
           </button>
           <Popup
-            open={open}
+            open={open && !disabled}
             onClose={() => {
               setOpen(false);
             }}
@@ -328,6 +350,7 @@ export function TimeRangePicker({
           className="control-button control-button--icon"
           aria-label={t('component.timeRange.next')}
           title={t('component.timeRange.next')}
+          disabled={disabled}
           onClick={() => {
             onShift(1);
           }}
@@ -342,7 +365,7 @@ export function TimeRangePicker({
         aria-pressed={live}
         // Without live mode the toggle cannot turn live on, but a live state carried over from
         // another screen (docs/15 §5) can still be turned off here.
-        disabled={!liveAvailable && !live}
+        disabled={disabled || (!liveAvailable && !live)}
         title={liveAvailable ? undefined : t('component.timeRange.liveUnavailable')}
         onClick={() => {
           onLiveChange(!live);
@@ -352,7 +375,7 @@ export function TimeRangePicker({
         <span className="live-toggle__dot" aria-hidden="true" />
         {t('component.timeRange.live')}
       </button>
-      {showLiveResume && !live ? (
+      {showLiveResume && !live && !disabled ? (
         <button
           type="button"
           className="control-button control-button--primary"

@@ -11,6 +11,7 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { EmptyState } from '../../../components/EmptyState';
 import { SafeText } from '../../../components/SafeText';
 import { normalizeStatus, StatusBadge, warnReasonKey } from '../../../components/StatusBadge';
 import { ValueText } from '../../../components/ValueText';
@@ -29,9 +30,12 @@ export function InstanceTiles({ tiles, detailHref, metricsPending = false }: Ins
   const { t } = useTranslation(['common', 'dashboard']);
   if (tiles.length === 0) {
     return (
-      <p className="dashboard-sections__note" data-testid="dashboard-instance-tiles-empty">
-        {t('dashboard:instanceTiles.empty')}
-      </p>
+      <EmptyState
+        compact
+        title={t('dashboard:instanceTiles.empty')}
+        description={t('dashboard:instanceTiles.emptyNext')}
+        data-testid="dashboard-instance-tiles-empty"
+      />
     );
   }
   return (
@@ -39,6 +43,7 @@ export function InstanceTiles({ tiles, detailHref, metricsPending = false }: Ins
       className="dashboard-instance-tiles"
       aria-label={t('dashboard:instanceTiles.label')}
       aria-busy={metricsPending || undefined}
+      data-count={tiles.length}
       data-testid="dashboard-instance-tiles"
     >
       {tiles.map(({ instance, heapRatio, cpu, activeShare }) => {

@@ -13,6 +13,8 @@ import { useParams } from 'react-router';
 
 import { getExternalStats, type ExternalDetail } from '../../../api/stats';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
+import { Card } from '../../../components/Card';
+import { InfoTip } from '../../../components/InfoTip';
 import { SafeText } from '../../../components/SafeText';
 import { useAppId } from '../../../routes/navigation';
 import { carriedState, CommonQ } from '../../../state/urlState';
@@ -20,13 +22,20 @@ import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { BreakdownTable } from '../common/BreakdownTable';
 import { statsKey, useEventMarkers, useStatsQuery, useStatsRange } from '../common/data';
-import { DetailLinks, RawWindowNote, routeKey, SummaryItem } from '../common/DetailParts';
+import {
+  DetailLinks,
+  RawWindowNote,
+  rawWindowCovers,
+  routeKey,
+  SummaryItem,
+} from '../common/DetailParts';
 import { useInstanceNames } from '../common/instances';
 import { externalListHref, serviceHref, xlogAtRangeHref, xlogHref } from '../common/links';
-import { SourceNote } from '../common/ListControls';
+import { PartialNotices, SourceTip } from '../common/ListControls';
 import { RelatedTxList } from '../common/RelatedTxList';
 import { StatsScreen, type StatsScreenState } from '../common/StatsScreen';
 import { TrendChart } from '../common/TrendChart';
+import { errorRateTone } from '../services/hub/hubModel';
 
 /** Sum of a series (null buckets count as 0). */
 function seriesTotal(values: readonly (number | null)[] | null | undefined): number | null {
@@ -74,6 +83,14 @@ export function ExternalDetailPage() {
   const errors = detail === null ? null : seriesTotal(detail.series.errors);
   const timeouts = detail === null ? null : seriesTotal(detail.series.timeouts);
   const connectFailures = detail === null ? null : seriesTotal(detail.series.connect_failures);
+  const rawCovers = detail !== null && rawWindowCovers(detail.raw_window, range);
+  // A failure count is coloured by its share of the calls (1 % / 5 %, like every error rate),
+  // never because it is above zero.
+  const rateTone = (value: number | null): 'down' | 'warn' | undefined => {
+    const tone =
+      value === null || calls === null || calls <= 0 ? 'neutral' : errorRateTone(value / calls);
+    return tone === 'neutral' ? undefined : tone;
+  };
 
   let pageState: StatsScreenState;
   if (!enabled) {
@@ -94,6 +111,8 @@ export function ExternalDetailPage() {
           <SafeText value={detail.host} mono data-testid="stats-external-host" />
         )
       }
+      description={t('stats:external.detailDescription')}
+      titleAside={query.meta === null ? undefined : <SourceTip meta={query.meta} />}
       state={pageState}
       range={range}
       error={query.error}
@@ -104,10 +123,16 @@ export function ExternalDetailPage() {
       refreshing={query.refreshing}
       loadingVariant="chart"
       headerActions={
-        <DetailLinks
-          backHref={externalListHref(id, carried)}
-          xlogHref={enabled ? xlogHref(id, carried, []) : null}
-        />
+        <>
+          <DetailLinks
+            backHref={externalListHref(id, carried)}
+            xlogHref={enabled ? xlogHref(id, carried, []) : null}
+          />
+          {/* Why the XLog link carries no host filter: a detail, behind an info icon. */}
+          <InfoTip label={t('stats:external.xlogNoteLabel')} data-testid="stats-external-xlog-note">
+            {t('stats:external.xlogNote')}
+          </InfoTip>
+        </>
       }
       empty={
         enabled
@@ -126,36 +151,38 @@ export function ExternalDetailPage() {
     >
       {detail === null ? null : (
         <>
-          <SourceNote meta={query.meta} />
-          <p className="stats-note" data-testid="stats-external-xlog-note">
-            {t('stats:external.xlogNote')}
-          </p>
-          <dl className="stats-summary" data-testid="stats-external-summary">
-            <SummaryItem
-              label={t('stats:external.calls')}
-              value={calls}
-              unit="count"
-              data-testid="stats-external-count"
-            />
-            <SummaryItem
-              label={t('stats:external.errors')}
-              value={errors}
-              unit="count"
-              data-testid="stats-external-errors"
-            />
-            <SummaryItem
-              label={t('stats:columns.timeouts')}
-              value={timeouts}
-              unit="count"
-              data-testid="stats-external-timeouts"
-            />
-            <SummaryItem
-              label={t('stats:columns.connect_failures')}
-              value={connectFailures}
-              unit="count"
-              data-testid="stats-external-connect-failures"
-            />
-          </dl>
+          <PartialNotices meta={query.meta} />
+          <Card aria-label={t('stats:external.summaryLabel')} compact>
+            <dl className="stats-kpis" data-testid="stats-external-summary">
+              <SummaryItem
+                label={t('stats:external.calls')}
+                value={calls}
+                unit="count"
+                data-testid="stats-external-count"
+              />
+              <SummaryItem
+                label={t('stats:external.errors')}
+                value={errors}
+                unit="count"
+                tone={rateTone(errors)}
+                data-testid="stats-external-errors"
+              />
+              <SummaryItem
+                label={t('stats:columns.timeouts')}
+                value={timeouts}
+                unit="count"
+                tone={rateTone(timeouts)}
+                data-testid="stats-external-timeouts"
+              />
+              <SummaryItem
+                label={t('stats:columns.connect_failures')}
+                value={connectFailures}
+                unit="count"
+                tone={rateTone(connectFailures)}
+                data-testid="stats-external-connect-failures"
+              />
+            </dl>
+          </Card>
           <TrendChart
             series={detail.series}
             meta={query.meta}
@@ -163,23 +190,26 @@ export function ExternalDetailPage() {
             markers={markers}
             estimated={detail.estimated}
             volume={['count', 'errors', 'timeouts', 'connect_failures']}
+            countLabel={t('stats:trend.calls')}
             latency={['avg_ms', 'p95_ms']}
             xlogAt={xlogAt}
             onZoom={onZoom}
           />
-          <div className="stats-section">
-            <RawWindowNote window={detail.raw_window} />
-            <BreakdownTable
-              tableId="stats-by-service"
-              title={t('stats:breakdown.byService')}
-              nameHeader={t('stats:columns.service')}
-              rows={detail.by_service}
-              metrics={['count', 'share', 'avg_ms']}
-              href={(row) => serviceHref(id, row.id, carried)}
-              mono
-              emptyText={t('stats:breakdown.rawEmpty')}
-            />
-          </div>
+          {rawCovers ? null : <RawWindowNote window={detail.raw_window} range={range} />}
+          <BreakdownTable
+            tableId="stats-by-service"
+            title={t('stats:breakdown.byService')}
+            nameHeader={t('stats:columns.service')}
+            rows={detail.by_service}
+            metrics={['count', 'share', 'avg_ms']}
+            countHeader={t('stats:columns.countCalls')}
+            href={(row) => serviceHref(id, row.id, carried)}
+            mono
+            emptyText={t('stats:breakdown.rawEmpty')}
+            actions={
+              rawCovers ? <RawWindowNote window={detail.raw_window} range={range} /> : undefined
+            }
+          />
           <RelatedTxList
             appId={id}
             tableId="stats-related-tx"

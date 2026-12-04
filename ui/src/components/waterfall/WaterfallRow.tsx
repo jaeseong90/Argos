@@ -11,11 +11,18 @@
 // interval on the time axis, such as a SUMMARY step of summary mode (ADR-0010 C-141: start 0,
 // elapsed = the total of the summarized steps), shows its values in the label column only.
 //
+// The trace view colours its bars per application (`colorToken`, a series token in order of first
+// appearance) instead of per step type, draws a caller's HTTP step and an external call as an
+// outlined bar in that colour (`appearance: 'outline'`), and dims the bars off the critical path
+// (`emphasis: 'muted'`) so the path stands out.
+//
 // The row renders two grid cells for VirtualRows' row element (role=row). Positions are React style
 // properties, which React applies through the CSSOM and CSP style-src allows (docs/16 §9.9). Names
 // and collected values must arrive as <SafeText> in `name` / `trailing` (SEC-60).
 import { CameraOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import type { CSSProperties, ReactNode } from 'react';
+
+import type { ColorToken } from '../../styles/tokens';
 
 import { barGeometry, MIN_BAR_WIDTH_PX } from './scale';
 import { isDashedTone, type WaterfallTone } from './tones';
@@ -70,8 +77,18 @@ export interface WaterfallRowProps {
   readonly markerKind?: WaterfallMarkerKind;
   readonly segments?: readonly WaterfallSegment[];
   readonly markers?: readonly WaterfallMarker[];
-  /** `critical`: bold outline (trace critical path, docs/15 §9.5). */
-  readonly emphasis?: 'critical';
+  /**
+   * `critical`: bold outline (trace critical path, docs/15 §9.5); `muted`: dimmed, a bar off the
+   * highlighted path.
+   */
+  readonly emphasis?: 'critical' | 'muted';
+  /**
+   * Colour of the bar as a design token, instead of the tone's (the trace colours bars per
+   * application). The tone still names the row type (`data-tone`).
+   */
+  readonly colorToken?: ColorToken;
+  /** `outline`: a light face with a 2px border in the bar colour (a call, not a transaction). */
+  readonly appearance?: 'solid' | 'outline';
   /** The row failed (red outline in addition to the tone). */
   readonly error?: boolean;
   readonly 'data-testid'?: string;
@@ -82,6 +99,32 @@ function placed(startMs: number, elapsedMs: number, totalMs: number): CSSPropert
   return {
     left: `${String(geometry.leftPct)}%`,
     width: `${String(geometry.widthPct)}%`,
+  };
+}
+
+/** Position, minimum width and the optional colour (a custom property read by waterfall.css). */
+function barStyle(leftPct: number, widthPct: number, colorToken: ColorToken | undefined) {
+  const style: CSSProperties & { '--waterfall-bar-color'?: string } = {
+    left: `${String(leftPct)}%`,
+    width: `${String(widthPct)}%`,
+    minWidth: `${String(MIN_BAR_WIDTH_PX)}px`,
+  };
+  if (colorToken !== undefined) {
+    style['--waterfall-bar-color'] = `var(--${colorToken})`;
+  }
+  return style;
+}
+
+/**
+ * The label cell's indent and its tree guides: one thin vertical line per ancestor level, drawn in
+ * the indent (waterfall.css `--waterfall-guides`), so nested rows read as children of the row
+ * above them (round 3 review P3 4).
+ */
+function labelStyle(depth: number): CSSProperties & { '--waterfall-guides'?: string } {
+  const levels = Math.max(0, depth);
+  return {
+    paddingLeft: `${String(4 + levels * WATERFALL_INDENT_PX)}px`,
+    '--waterfall-guides': `${String(levels * WATERFALL_INDENT_PX)}px`,
   };
 }
 
@@ -120,6 +163,8 @@ export function WaterfallRow({
   segments = [],
   markers = [],
   emphasis,
+  colorToken,
+  appearance = 'solid',
   error = false,
   'data-testid': testId = 'waterfall-row',
 }: WaterfallRowProps) {
@@ -128,8 +173,16 @@ export function WaterfallRow({
   if (dashed ?? isDashedTone(tone)) {
     barClasses.push('waterfall-bar--dashed');
   }
+  if (colorToken !== undefined) {
+    barClasses.push('waterfall-bar--custom');
+  }
+  if (appearance === 'outline') {
+    barClasses.push('waterfall-bar--outline');
+  }
   if (emphasis === 'critical') {
     barClasses.push('waterfall-bar--critical');
+  } else if (emphasis === 'muted') {
+    barClasses.push('waterfall-bar--muted');
   }
   if (error) {
     barClasses.push('waterfall-bar--failed');
@@ -152,13 +205,10 @@ export function WaterfallRow({
         ) : (
           <span
             className={barClasses.join(' ')}
-            style={{
-              left: `${String(geometry.leftPct)}%`,
-              width: `${String(geometry.widthPct)}%`,
-              minWidth: `${String(MIN_BAR_WIDTH_PX)}px`,
-            }}
+            style={barStyle(geometry.leftPct, geometry.widthPct, colorToken)}
             data-testid="waterfall-bar"
             data-tone={tone}
+            data-color={colorToken}
             data-clipped={geometry.clipped ? 'true' : undefined}
           />
         )}
@@ -194,8 +244,8 @@ export function WaterfallRow({
     >
       <div
         role="gridcell"
-        className="waterfall-row__label"
-        style={{ paddingLeft: `${String(4 + Math.max(0, depth) * WATERFALL_INDENT_PX)}px` }}
+        className={`waterfall-row__label${depth > 0 ? ' waterfall-row__label--nested' : ''}`}
+        style={labelStyle(depth)}
       >
         {icon === undefined ? null : <span className="waterfall-row__type">{icon}</span>}
         <span className="waterfall-row__name">{name}</span>

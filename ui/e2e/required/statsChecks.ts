@@ -464,13 +464,14 @@ async function csvDownload<S extends StatsScreen>(
   page: Page,
   api: ApiSession,
   spec: ListSpec<S>,
-  table: Locator,
 ): Promise<void> {
   const appId = appIdOf(page.url());
   const q = listQueryOf(page.url());
   const request = page.waitForRequest(isCsvRequest(spec.screen, appId));
   const download = page.waitForEvent('download');
-  await table.getByTestId('csv-export').click();
+  // The table's toolbar (rows, columns, CSV) sits in the list card's toolbar row, outside the
+  // table element (ADR-0010 C-271).
+  await page.getByTestId('csv-export').click();
   const url = new URL((await request).url());
   expect(Date.parse(url.searchParams.get('from') ?? ''), 'CSV from').toBe(Date.parse(q.from));
   expect(Date.parse(url.searchParams.get('to') ?? ''), 'CSV to').toBe(Date.parse(q.to));
@@ -551,7 +552,7 @@ async function statsList<S extends StatsScreen>(
   await valueClick(page, api, spec, table);
   await columnFilter(page, api, spec, table);
   await kindAndEnv(page, api, spec, table, seed);
-  await csvDownload(page, api, spec, table);
+  await csvDownload(page, api, spec);
   testInfo.annotations.push({
     type: `stats-${spec.screen}`,
     description: `${String(rows.length)} rows; first ${rowKey(spec.screen, rows[0] as ListRowOf[S])}`,
@@ -770,6 +771,33 @@ export async function expectCodeText(block: Locator, text: string, label: string
 }
 
 /**
+ * The SQL text as captured (docs/15 §9.7, C-271): shown only when it differs from the normalized
+ * statement (white space aside) or was cut, behind a closed disclosure; then it is the API text as
+ * text nodes. The same statement is said once (no `stats-sql-text`).
+ */
+export async function expectCapturedSqlText(
+  root: Locator,
+  detail: {
+    readonly sql_text: string;
+    readonly sql_normalized: string;
+    readonly sql_truncated: boolean;
+  },
+): Promise<void> {
+  if (squash(detail.sql_text) === squash(detail.sql_normalized) && !detail.sql_truncated) {
+    await expect(
+      root.getByTestId('stats-sql-text'),
+      'captured text = normalized: once',
+    ).toHaveCount(0);
+    return;
+  }
+  const section = root.getByTestId('stats-sql-text-section');
+  if ((await section.getAttribute('open')) === null) {
+    await root.getByTestId('stats-sql-text-toggle').click();
+  }
+  await expectCodeText(root.getByTestId('stats-sql-text'), detail.sql_text, 'original SQL');
+}
+
+/**
  * 05 §2.5-3: trend (estimated), calling services (count, share), instances, per DB, connection
  * wait "not measured" (C-178 (2)), normalized and original text as text nodes, related
  * transactions with the profiled-only notice, XLog with the SQL filter.
@@ -806,7 +834,7 @@ export async function expectSqlDetail(
     detail.sql_normalized,
     'normalized SQL',
   );
-  await expectCodeText(root.getByTestId('stats-sql-text'), detail.sql_text, 'original SQL');
+  await expectCapturedSqlText(root, detail);
   expect(detail.wait_ms_total, 'connection wait is not measured (C-178 (2))').toBeNull();
   const wait = root.getByTestId('stats-sql-wait');
   // The value cell marks the null (data-value '' and data-missing); its ValueText names the reason.

@@ -447,7 +447,8 @@ describe('XLogEngine', () => {
     expect(h.engine.scale().yMax).toBe(2500);
     buffer.append(Array.from({ length: 10 }, (_, i) => point(FROM + 20 + i, 1_000_000)));
     h.setNow(10_000);
-    expect(h.engine.scale().yMax).toBe(2_000_000);
+    // 1,000,000 × 1.2 on the finer axis steps (round 4): 1,500,000, not 2,000,000.
+    expect(h.engine.scale().yMax).toBe(1_500_000);
     h.engine.destroy();
   });
 
@@ -456,7 +457,8 @@ describe('XLogEngine', () => {
     const linear = setup({ yMax: 50_000, formatDuration });
     linear.runFrames();
     expect(linear.overlayCtx().texts).toEqual(
-      expect.arrayContaining(['0|s', '10000|s', '50000|s']),
+      // Zero is a plain "0" like the charts' value axes (UI review round 3).
+      expect.arrayContaining(['0', '10000|s', '50000|s']),
     );
     linear.engine.destroy();
     vi.restoreAllMocks();

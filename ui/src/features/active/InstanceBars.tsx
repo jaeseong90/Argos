@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { ActiveInstance } from '../../api/active';
+import type { Untrusted } from '../../api/untrusted';
 import { SafeText } from '../../components/SafeText';
 import { normalizeStatus, StatusBadge } from '../../components/StatusBadge';
 import { ValueText } from '../../components/ValueText';
@@ -148,6 +149,70 @@ export function InstanceBars({
                 {t('active:bars.truncated')}
               </span>
             ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** An instance of the application without a live session in the snapshot. */
+export interface OfflineInstance {
+  readonly instanceId: number;
+  readonly name: Untrusted;
+  /** Instance state of the instance list (DOWN, STALE, ...). */
+  readonly state: string;
+}
+
+export interface OfflineInstancesProps {
+  readonly instances: readonly OfflineInstance[];
+  /** The instance detail link (WO-37); absent: no link. */
+  readonly instanceHref?: (instanceId: number) => string;
+}
+
+/**
+ * The instances that report nothing right now, under the bars (docs/15 §9.6 as an instrument,
+ * ADR-0010 C-271 round 3): "no agent connected" in muted text in the lane (no box, round 4) and
+ * the state, so a stopped instance is visible instead of missing. Not a bar of the snapshot (no
+ * count, no filter).
+ */
+export function OfflineInstances({ instances, instanceHref }: OfflineInstancesProps) {
+  const { t } = useTranslation(['common', 'active']);
+  if (instances.length === 0) {
+    return null;
+  }
+  return (
+    <ul
+      className="active-bars active-bars--offline"
+      aria-label={t('active:bars.offlineLabel')}
+      data-testid="active-offline"
+    >
+      {instances.map((instance) => {
+        const id = instance.instanceId;
+        return (
+          <li
+            key={id}
+            className="active-bar active-bar--offline"
+            data-testid={`active-offline-${String(id)}`}
+            data-state={normalizeStatus(instance.state)}
+          >
+            <span className="active-bar__row">
+              <span className="active-bar__name">
+                <SafeText value={instance.name} />
+              </span>
+              <span className="active-bar__track active-bar__track--offline">
+                <span className="active-bar__offline">{t('active:bars.noAgent')}</span>
+              </span>
+              <span className="active-bar__count">
+                <StatusBadge status={instance.state} />
+              </span>
+            </span>
+            {instanceHref === undefined ? null : (
+              <Link to={instanceHref(id)} className="active-bar__detail">
+                {t('active:bars.detail')}
+                <span className="visually-hidden"> {t('active:bars.detailOf', { id })}</span>
+              </Link>
+            )}
           </li>
         );
       })}

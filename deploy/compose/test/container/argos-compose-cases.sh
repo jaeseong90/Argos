@@ -203,6 +203,62 @@ expect_exit 0 "T-SEC-75 preflight: ARGOS_PROXY=true with ARGOS_HTTP_BIND=127.0.0
 with_proxy_file() { grep -q -- '-f compose.proxy.yaml' "$LOG"; }
 check "T-SEC-75 preflight: ARGOS_PROXY=true runs docker compose with compose.proxy.yaml" with_proxy_file
 
+# --- up: every service of the compose files runs afterwards (ADR-0010 C-272 (1)) ----------------
+# First in-house installation (Compose 5.8.1): 'up -d --wait' exited 0 while the proxy container
+# stayed "created". The fake leaves FAKE_CREATED_SERVICES created after a plain 'up'; an 'up' that
+# names the service starts it (marker in FAKE_STATE_DIR), unless it is in FAKE_STUCK_SERVICES.
+STATE_DIR=/tmp/fake-state
+fresh_state() { rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"; }
+up_count() { grep -cE '(^| )up -d --wait' "$LOG"; }
+one_up_only() { [ "$(up_count)" -eq 1 ] || { echo "docker compose up ran $(up_count) times:"; cat "$LOG"; return 1; }; }
+proxy_started_by_name() { grep -qE '(^| )up -d --wait --wait-timeout 600 proxy$' "$LOG" || { cat "$LOG"; return 1; }; }
+lists_services() { grep -q 'config --services' "$LOG" || { cat "$LOG"; return 1; }; }
+
+expect_exit 0 "T-BLD-041a up: every service runs and is healthy after up (control case)" ac up
+check "T-BLD-041a up: the services of the compose files are listed (docker compose config --services)" lists_services
+check "T-BLD-041a up: nothing to start again, docker compose up runs once" one_up_only
+
+fresh_state
+created_proxy_up() {
+  : >"$LOG"
+  env ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 FAKE_CREATED_SERVICES=proxy FAKE_STATE_DIR="$STATE_DIR" \
+    FAKE_DOCKER_OS="$LINUX" sh ./argos-compose.sh up "$@"
+}
+expect_exit 0 "T-BLD-041b up: the proxy left 'created' by docker compose up is started again and up succeeds" created_proxy_up
+output_has "these services do not run: proxy (created none); starting them again" \
+  "T-BLD-041b up: the created proxy is named"
+check "T-BLD-041b up: the proxy is started by name (up -d --wait --wait-timeout 600 proxy)" proxy_started_by_name
+fresh_state
+expect_exit 0 "T-BLD-041b up --timeout 90: the follow-up start uses the same timeout" created_proxy_up --timeout 90
+follow_up_timeout() { grep -qE '(^| )up -d --wait --wait-timeout 90 proxy$' "$LOG" || { cat "$LOG"; return 1; }; }
+check "T-BLD-041b up --timeout 90: up -d --wait --wait-timeout 90 proxy" follow_up_timeout
+
+fresh_state
+stuck_proxy_up() {
+  : >"$LOG"
+  env ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 FAKE_CREATED_SERVICES=proxy FAKE_STUCK_SERVICES=proxy \
+    FAKE_STATE_DIR="$STATE_DIR" FAKE_DOCKER_OS="$LINUX" sh ./argos-compose.sh up
+}
+expect_exit 1 "T-BLD-041c up: a proxy that does not start at the second attempt either fails up (exit 1)" stuck_proxy_up
+output_has "these services do not run: proxy (created none); see ./argos-compose.sh logs proxy" \
+  "T-BLD-041c up: the failure names the proxy and its logs command"
+output_lacks "Argos is up" "T-BLD-041c up: no 'Argos is up' line after the failure"
+
+missing_proxy_up() {
+  : >"$LOG"
+  env ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 FAKE_MISSING_SERVICES=proxy FAKE_DOCKER_OS="$LINUX" sh ./argos-compose.sh up
+}
+expect_exit 1 "T-BLD-041c up: a service without a container fails up (exit 1)" missing_proxy_up
+output_has "these services do not run: proxy (missing)" "T-BLD-041c up: the missing container is named"
+
+unhealthy_up() { : >"$LOG"; env FAKE_HEALTH=unhealthy FAKE_DOCKER_OS="$LINUX" sh ./argos-compose.sh up; }
+expect_exit 1 "T-BLD-041c up: a service that is not healthy after up exits 1 although docker compose up returned 0" unhealthy_up
+output_has "server (running unhealthy)" "T-BLD-041c up: the unhealthy service and its health are named"
+
+no_services_up() { : >"$LOG"; env FAKE_CONFIG_EXIT=1 FAKE_DOCKER_OS="$LINUX" sh ./argos-compose.sh up; }
+expect_exit 1 "T-BLD-041c up: when the services cannot be listed up exits 1" no_services_up
+output_has "docker compose config --services' failed" "T-BLD-041c up: the failed listing is named"
+
 FAKE_IMAGE_MISSING=1
 export FAKE_IMAGE_MISSING
 up_refused "the server image missing" "is not in the local Docker image store: build it with ./gradlew :server:jibDockerBuild"

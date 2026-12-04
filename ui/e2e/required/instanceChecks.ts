@@ -828,7 +828,7 @@ const instanceCharts: InstanceCheck = async (ctx) => {
   );
   await page.getByTestId('instance-baseline-toggle').click();
   await expect(page.getByTestId('instance-baseline-toggle')).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true',
   );
   const baseline = await baselineRequest;

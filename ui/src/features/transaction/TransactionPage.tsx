@@ -19,6 +19,7 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { useAppPackages } from '../../api/apps';
 import { EmptyState, type StateAction } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { useAppId } from '../../routes/navigation';
 import {
@@ -66,7 +67,7 @@ import {
 } from './model/tree';
 import { PercentilePosition } from './PercentilePosition';
 import { ProfileStatusBanner } from './ProfileStatusBanner';
-import { GroupPanel, PanelPlaceholder, StepPanel } from './StepPanel';
+import { GroupPanel, StepPanel } from './StepPanel';
 import { SummaryBar } from './SummaryBar';
 import { ErrorTab } from './tabs/ErrorTab';
 import { ExtTab } from './tabs/ExtTab';
@@ -74,6 +75,8 @@ import { HeadersTab } from './tabs/HeadersTab';
 import { SqlTab } from './tabs/SqlTab';
 import { StackTab } from './tabs/StackTab';
 import { TreeTab } from './tabs/TreeTab';
+import { useTimelineLabelRatio } from './timelineLayout';
+import { TimelineToolbar } from './TimelineToolbar';
 import { TimelineView } from './TimelineView';
 import type { Neighbour } from './useAdjacent';
 import { useAdjacent } from './useAdjacent';
@@ -140,6 +143,7 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const [selection, setSelection] = useState<Selection>(null);
   const [showCritical, setShowCritical] = useState(true);
+  const [labelRatio, setLabelRatio] = useTimelineLabelRatio();
   const baseline = useTransactionBaseline(detail.tx_id, detail.ts);
   const adjacent = useAdjacent(back, detail.tx_id);
   const links = detailLinks(detail, linkContext(detail, url, back, location.search));
@@ -179,24 +183,33 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
   switch (tab) {
     case 'timeline':
       content = profiled ? (
-        <TimelineView
-          detail={detail}
-          roots={roots}
-          toggled={toggled}
-          onToggle={onToggle}
-          selectedSeq={selectedSeq}
-          selectedGroupKey={selection?.kind === 'group' ? selection.key : null}
-          onSelect={(step) => {
-            selectStep(step === null ? null : step.seq);
-          }}
-          onSelectGroup={(group) => {
-            setSelection({ kind: 'group', key: group.key });
-          }}
-          critical={showCritical ? critical : null}
-          sqlExecutions={executions}
-          label={t('tx:timeline.label')}
-          labelWidth={300}
-        />
+        <div className="tx-tab">
+          <TimelineToolbar
+            steps={steps}
+            showCritical={showCritical}
+            onShowCritical={setShowCritical}
+            hint={selected === undefined && selectedGroup === undefined}
+          />
+          <TimelineView
+            detail={detail}
+            roots={roots}
+            toggled={toggled}
+            onToggle={onToggle}
+            selectedSeq={selectedSeq}
+            selectedGroupKey={selection?.kind === 'group' ? selection.key : null}
+            onSelect={(step) => {
+              selectStep(step === null ? null : step.seq);
+            }}
+            onSelectGroup={(group) => {
+              setSelection({ kind: 'group', key: group.key });
+            }}
+            critical={showCritical ? critical : null}
+            sqlExecutions={executions}
+            label={t('tx:timeline.label')}
+            labelRatio={labelRatio}
+            onLabelRatioChange={setLabelRatio}
+          />
+        </div>
       ) : (
         <EmptyState
           compact
@@ -249,8 +262,9 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
       content = <HeadersTab detail={detail} />;
       break;
   }
-  // The timeline and the call tree always keep the panel column (a hint until a row is chosen);
-  // the SQL and external tabs show it once a row is chosen.
+  // The panel column appears once a row is chosen (round 4 review P3 3: an empty "No step
+  // selected" column took a quarter of the width); until then the timeline is full width and its
+  // toolbar says how to open the panel. Folded runs have a panel on the timeline and the tree.
   const alwaysPanel = profiled && (tab === 'timeline' || tab === 'tree');
   const panelTabs: readonly DetailTab[] = ['timeline', 'tree', 'sql', 'ext'];
   let panel = null;
@@ -286,8 +300,6 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
           }}
         />
       );
-    } else if (alwaysPanel) {
-      panel = <PanelPlaceholder />;
     }
   }
 
@@ -347,21 +359,6 @@ function DetailView({ detail, url, set, back, fetching, refetch }: DetailViewPro
             headers: Object.keys(detail.headers).length,
           }}
           marked={marked}
-          tools={
-            tab === 'timeline' && profiled ? (
-              <label className="tx-toggle" title={t('tx:timeline.criticalHint')}>
-                <input
-                  type="checkbox"
-                  checked={showCritical}
-                  onChange={(event) => {
-                    setShowCritical(event.target.checked);
-                  }}
-                  data-testid="transaction-critical-toggle"
-                />
-                <span>{t('tx:timeline.critical')}</span>
-              </label>
-            ) : null
-          }
         >
           {content}
         </DetailTabs>
@@ -485,12 +482,11 @@ export function TransactionPage() {
       data-tx-id={txId}
     >
       {state.status === 'success' ? null : (
-        <header className="tx-page__header">
-          <h1 className="tx-page__title">
-            <span>{t('tx:page.title')}</span>{' '}
-            <SafeText value={txId} mono data-testid="transaction-id" />
-          </h1>
-        </header>
+        <PageHeader
+          title={t('tx:page.title')}
+          meta={<SafeText value={txId} mono data-testid="transaction-id" />}
+          description={t('tx:page.description')}
+        />
       )}
       {body}
     </section>

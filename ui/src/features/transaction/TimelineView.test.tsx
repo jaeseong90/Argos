@@ -211,7 +211,7 @@ describe('TimelineView rows (05 §2.2-3)', () => {
     expect(values).toHaveAttribute('data-count', '7');
     expect(values).toHaveAttribute('data-total-ms', '1500');
     expect(values).toHaveTextContent(`× 7`);
-    expect(values).toHaveTextContent(`${enTx.tree.colTotal} 1.5s`);
+    expect(values).toHaveTextContent(`${enTx.tree.colTotal} 1.50s`);
     expect(values).toHaveTextContent(`${enTx.tree.max} 300ms`);
   });
 

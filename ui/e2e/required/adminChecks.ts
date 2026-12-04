@@ -17,6 +17,9 @@ import {
   javaagentOptions,
   agentYaml,
   checkCommand,
+  downloadCommands,
+  installCommand,
+  javaagentLine,
 } from '../../src/features/admin/install/javaagent';
 import { t } from '../fixtures/i18n';
 import { expectShell } from '../fixtures/ui';
@@ -450,9 +453,15 @@ const adminAppsList: AdminCheck = async ({ page, apiAs, testInfo }) => {
       'data-applied',
       String(app.recommended_rules_applied),
     );
-    // Operators open the install guide; edit and delete are for administrators.
-    await expect(row.getByTestId('admin-app-install')).toBeVisible();
-    await expect(row.getByTestId('admin-app-edit')).toHaveCount(0);
+    // Operators open the install guide from the row's "⋯" menu (always visible, round 4
+    // review); edit and delete are for administrators.
+    await row.getByTestId('row-actions-more').click();
+    const menu = page.getByTestId('row-actions-menu');
+    await expect(menu.getByTestId('admin-app-install')).toBeVisible();
+    await expect(menu.getByTestId('admin-app-edit')).toHaveCount(0);
+    await expect(menu.getByTestId('admin-app-delete')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
   }
   testInfo.annotations.push({ type: 'admin-apps', description: `${String(apps.length)} rows` });
 };
@@ -488,7 +497,11 @@ const adminInstancesList: AdminCheck = async ({ page, apiAs, seed }) => {
   }
   // The archived list: the toggle writes archived=true and lists GET ?archived=true.
   const archived = await apiInstances(api, appId, true);
-  await page.getByTestId('admin-instances-archived').check();
+  await page.getByTestId('admin-instances-archived').click();
+  await expect(page.getByTestId('admin-instances-archived')).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   // The URL flag is written as archived=1 (src/state/urlState.ts flagField).
   await expect.poll(() => new URL(page.url()).searchParams.get('archived')).toBe('1');
   await expect(root).toHaveAttribute('data-state', archived.length === 0 ? 'empty' : 'ready', {
@@ -528,7 +541,8 @@ const adminPendingList: AdminCheck = async ({ page, apiAs }) => {
     await expect(row.getByTestId('admin-pending-host')).toHaveText(String(p.host));
     expect(await cellText(row, 'attempts')).toBe(new Intl.NumberFormat('en').format(p.attempts));
     await expect(row.getByTestId('admin-pending-approve')).toBeVisible();
-    await expect(row.getByTestId('admin-pending-reject')).toBeVisible();
+    // Reject is in the row's "⋯" menu (RowActions, ADR-0010 C-271).
+    await expect(row.getByTestId('row-actions-more')).toBeVisible();
   }
 };
 
@@ -569,7 +583,8 @@ const adminTokensList: AdminCheck = async ({ page, apiAs, seed }) => {
       expiresSoon(token, now) ? 1 : 0,
     );
     const live = token.state === 'active' || token.state === 'rotating';
-    await expect(row.getByTestId('admin-token-revoke')).toHaveCount(live ? 1 : 0);
+    // Revoke is in the row's "⋯" menu (RowActions, ADR-0010 C-271).
+    await expect(row.getByTestId('row-actions-more')).toHaveCount(live ? 1 : 0);
     await expect(row.getByTestId('admin-token-rotate')).toHaveCount(
       token.state === 'active' ? 1 : 0,
     );
@@ -688,11 +703,19 @@ const adminInstallGuide: AdminCheck = async ({ page, apiAs, seed }) => {
   await expect(page.getByTestId('admin-install-canary-item')).toHaveCount(4);
   // Operators see no link to the token screen (administrators issue tokens).
   await expect(page.getByTestId('admin-install-tokens-link')).toHaveCount(0);
-  await page.getByTestId('admin-install-copy-javaagent').click();
+  // The main path (ADR-0010 C-273): download from this server, install.sh, one JVM option.
+  expect(await codeText(page.getByTestId('admin-install-download'))).toBe(
+    downloadCommands(new URL(page.url()).origin),
+  );
+  expect(await codeText(page.getByTestId('admin-install-install'))).toBe(
+    installCommand(name, env, host),
+  );
+  expect(await codeText(page.getByTestId('admin-install-line'))).toBe(javaagentLine());
+  await page.getByTestId('admin-install-copy-install').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
   if (copied !== null) {
     expect(copied.replace(/\r\n/g, '\n'), 'the copied snippet').toBe(
-      javaagentOptions(name, env, host),
+      installCommand(name, env, host),
     );
   }
   await page.getByTestId('admin-install-close').click();
@@ -725,7 +748,7 @@ const adminCollectionRanking: AdminCheck = async ({ page, apiAs, seed }) => {
   expect(await columnIds(table)).toEqual(['name', 'drops', 'lag_s', 'skew_ms', 'excluded']);
   await expect(root).toHaveAttribute('data-sort', 'drops');
   expect(await rowKeys(table)).toEqual(expectedRanking(health.per_instance, 'drops').map(String));
-  await page.getByTestId('admin-collection-sort').selectOption('excluded');
+  await page.getByTestId('admin-collection-sort-excluded').click();
   await expect(root).toHaveAttribute('data-sort', 'excluded');
   expect(await rowKeys(table)).toEqual(
     expectedRanking(health.per_instance, 'excluded').map(String),
@@ -810,7 +833,13 @@ const adminUsersList: AdminCheck = async ({ page, apiAs, seed }) => {
   const self = users.find((u) => String(u.username) === seed.users.admin);
   expect(self, 'the seeded administrator').toBeDefined();
   await expect(rowOf(table, self?.id ?? '')).toHaveAttribute('data-self', 'true');
-  await expect(rowOf(table, self?.id ?? '').getByTestId('admin-user-delete')).toBeDisabled();
+  await rowOf(table, self?.id ?? '')
+    .getByTestId('row-actions-more')
+    .click();
+  await expect(
+    page.getByTestId('row-actions-menu').getByTestId('admin-user-delete'),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('admin-user-new')).toBeVisible();
 };
 
@@ -831,7 +860,7 @@ const adminAuditList: AdminCheck = async ({ page, apiAs }) => {
   );
   expect(params.get('action'), 'the URL filter is in the request').toBe(action);
   const root = await settled(page, 'admin-audit');
-  await expect(page.getByTestId('admin-audit-filter-action')).toHaveValue(action ?? '');
+  await expect(page.locator('[data-filter="action"]')).toHaveAttribute('data-value', action ?? '');
   const replay = await api.data<ApiAuditRecord[]>(
     '/admin/audit',
     Object.fromEntries(params.entries()),

@@ -27,8 +27,12 @@
 
 .state__title {
   margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: 700;
+}
+
+.state--compact .state__icon {
+  font-size: 20px;
 }
 
 .state__description,
@@ -36,6 +40,14 @@
 .state__hint {
   margin: 0;
   color: var(--color-text-muted);
+}
+
+/* Centred two-line descriptions break evenly instead of leaving one word on the last line
+   (round 4: "…go to the start / page."). */
+.state__title,
+.state__description,
+.state__hint {
+  text-wrap: balance;
 }
 
 .state__meta {
@@ -75,12 +87,14 @@
 }
 
 .state__button--primary:hover:not(:disabled) {
-  background: var(--color-primary-text);
+  background: var(--color-primary-hover);
 }
 
 .state__button:disabled {
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
   cursor: not-allowed;
-  opacity: 0.6;
 }
 
 .state__link {

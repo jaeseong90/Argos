@@ -94,9 +94,17 @@ describe('custom dashboards list (docs/15 §9.14)', () => {
     expect(within(shared).getByText('<b>bob</b>')).toBeInTheDocument();
     expect(findInjectedMarkup(document.body)).toEqual([]);
     expect(xssFired()).toBe(false);
-    // Delete only where the server allows it (owner or administrator).
-    expect(within(mine).getAllByTestId('cdash-list-delete')).toHaveLength(1);
-    expect(within(shared).queryByTestId('cdash-list-delete')).toBeNull();
+    // Delete only where the server allows it (owner or administrator): in the row's "⋯" menu,
+    // last and red; duplicate stays the one visible action.
+    expect(within(mine).getAllByTestId('cdash-list-duplicate')).toHaveLength(1);
+    expect(within(shared).getAllByTestId('cdash-list-duplicate')).toHaveLength(1);
+    expect(within(shared).queryByTestId('row-actions-more')).toBeNull();
+    const more = within(mine).getAllByTestId('row-actions-more');
+    expect(more).toHaveLength(1);
+    expect(more[0]).toHaveAccessibleName('More actions for this dashboard');
+    fireEvent.click(more[0] as HTMLElement);
+    const menu = screen.getByTestId('row-actions-menu');
+    expect(within(menu).getByTestId('cdash-list-delete')).toHaveClass('popup__menu-item--danger');
   });
 
   it('creates a dashboard from a template on $apps and opens it in edit mode', async () => {
@@ -149,6 +157,7 @@ describe('custom dashboards list (docs/15 §9.14)', () => {
     );
     renderList();
     await ready();
+    fireEvent.click(within(screen.getByTestId('cdash-mine')).getByTestId('row-actions-more'));
     fireEvent.click(screen.getByTestId('cdash-list-delete'));
     const dialog = await screen.findByTestId('cdash-delete-dialog');
     expect(

@@ -4,10 +4,26 @@
    the CSSOM, CSP-safe). Up to 100 rows the table is part of the page (one page scroll); above
    that the body is virtualized inside .data-table__scroll--virtual with a sticky header. */
 .data-table {
+  /* Extra side padding of the first and last cells; the columns' tracks include it (DataTable
+     withEdge). 0 here, 8px in a flush card so the cells line up with the card title (16 px). */
+  --dt-edge: 0px;
+
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* A table edge to edge in a card (Card flush): the card is the frame. The table keeps only the
+   hairline under the card header, and its first and last cells start at the card's 16 px. */
+.card--flush .data-table {
+  --dt-edge: 8px;
+}
+
+.card--flush .data-table__scroll {
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
 }
 
 .data-table__toolbar {
@@ -23,6 +39,25 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* Rendered into a card header (toolbarTarget): it takes the header's right side. */
+.data-table__toolbar--embedded {
+  margin-left: auto;
+}
+
+.data-table__toolbar--embedded .data-table__toolbar-start:empty {
+  display: none;
+}
+
+/* A one-line remark about the whole table in its toolbar (e.g. "No comparison data for the
+   previous range"), instead of repeating it in every cell. */
+.data-table__note {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .data-table__count {
@@ -82,7 +117,8 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.data-table__grid--dense .data-table__row {
+/* Dense rows in the body only: the header row keeps its height (and its sort and filter marks). */
+.data-table__grid--dense .data-table__body .data-table__row {
   height: var(--row-h-dense);
 }
 
@@ -129,6 +165,8 @@
   padding: 0 var(--space-2);
   overflow: hidden;
   text-align: left;
+  /* One line per row (--row-h): longer text ends in an ellipsis, never wraps into the next row. */
+  white-space: nowrap;
 }
 
 .data-table__th {
@@ -138,10 +176,26 @@
   font-weight: 600;
 }
 
-.data-table__th--num,
-.data-table__cell--num {
+.data-table__th:first-child,
+.data-table__cell:first-child {
+  padding-left: calc(var(--space-2) + var(--dt-edge));
+}
+
+.data-table__th:last-child,
+.data-table__cell:last-child {
+  padding-right: calc(var(--space-2) + var(--dt-edge));
+}
+
+.data-table__th--end,
+.data-table__cell--end {
   justify-content: flex-end;
   text-align: right;
+}
+
+.data-table__th--center,
+.data-table__cell--center {
+  justify-content: center;
+  text-align: center;
 }
 
 .data-table__sort {
@@ -175,13 +229,25 @@
   border-radius: var(--radius);
   background: transparent;
   color: var(--color-text-muted);
+  /* Shown while its header is hovered or focused, or while the filter is set or open; its room
+     stays reserved, so nothing moves when it appears. */
+  opacity: 0;
   cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.data-table__th:hover .data-table__filter-button,
+.data-table__th:focus-within .data-table__filter-button,
+.data-table__filter-button[aria-expanded='true'],
+.data-table__filter-button--active {
+  opacity: 1;
 }
 
 .data-table__filter-button--active {
   color: var(--color-primary-text);
 }
 
+/* Column resize handles: invisible until the header row is hovered or focused. */
 .data-table__resize {
   position: absolute;
   top: 4px;
@@ -190,9 +256,15 @@
   width: 6px;
   padding: 0;
   border: 0;
-  border-right: 2px solid var(--color-border);
+  border-right: 2px solid transparent;
   background: transparent;
   cursor: col-resize;
+  transition: border-color 0.15s ease;
+}
+
+.data-table__head:hover .data-table__resize,
+.data-table__head:focus-within .data-table__resize {
+  border-right-color: var(--color-border);
 }
 
 .data-table__resize:hover,
@@ -200,9 +272,59 @@
   border-right-color: var(--color-primary);
 }
 
+/* Without hover (touch screens) the controls stay visible. */
+@media (hover: none) {
+  .data-table__filter-button {
+    opacity: 1;
+  }
+
+  .data-table__resize {
+    border-right-color: var(--color-border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-table__filter-button,
+  .data-table__resize {
+    transition: none;
+  }
+}
+
+/* A column hidden for having no values (hideEmptyColumns), in the column chooser. */
+.data-table__chooser-empty {
+  color: var(--color-text-muted);
+}
+
+.data-table__chooser-note {
+  margin-left: auto;
+  padding-left: var(--space-2);
+  font-size: var(--fs-xs);
+}
+
 .data-table__value {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Content that fills its cell (DataTableColumn.fill: a bar drawn by the column's render). */
+.data-table__value--fill {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  width: 100%;
+}
+
+/* The change after a value (DataTableColumn.delta) sits in a slot of fixed width, so the values
+   of the column stay right-aligned whatever the width of their change. */
+.data-table__delta {
+  flex: none;
+  min-width: 64px;
+  text-align: left;
+}
+
+.data-table__datetime {
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table__cell-actions {
@@ -264,6 +386,14 @@
   z-index: 1;
   background: var(--color-bg);
   box-shadow: inset 1px 0 0 var(--color-border);
+}
+
+/* Columns are hidden under the pinned column (the table is scrolled sideways, not to its end):
+   a soft shadow on its left edge says so. */
+.data-table__scroll[data-overflow-end] .data-table__pin-end {
+  box-shadow:
+    inset 1px 0 0 var(--color-border),
+    var(--shadow-sticky-end);
 }
 
 .data-table__head .data-table__pin-end {

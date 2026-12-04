@@ -157,7 +157,7 @@ describe('XLogCanvas', () => {
     expect(within(tooltip).getByTestId('xlog-tooltip-service')).toHaveTextContent(
       'GET /api/orders',
     );
-    expect(within(tooltip).getByTestId('xlog-tooltip-elapsed')).toHaveTextContent('200 ms');
+    expect(within(tooltip).getByTestId('xlog-tooltip-elapsed')).toHaveTextContent('200ms');
     expect(within(tooltip).getByTestId('xlog-tooltip-status')).toHaveTextContent('Normal');
     expect(within(tooltip).getByTestId('xlog-tooltip-instance')).toHaveTextContent('api-1');
     // Placed by placeTooltip after layout (jsdom has no sizes: right of and below the point).
@@ -356,5 +356,49 @@ describe('XLogCanvas', () => {
       { label: XSS_SERVICE, color: first },
       { label: 'GET /api/orders', color: second },
     ]);
+  });
+});
+
+describe('XLogCanvas in a card (ADR-0010 C-271)', () => {
+  it('draws its own frame by default and none inside a card', () => {
+    const { unmount } = renderCanvas();
+    expect(screen.getByTestId('xlog-canvas')).not.toHaveClass('xlog-canvas--frameless');
+    expect(screen.getByTestId('xlog-canvas').style.height).toBe(`${String(HEIGHT)}px`);
+    unmount();
+    renderCanvas({ framed: false });
+    expect(screen.getByTestId('xlog-canvas')).toHaveClass('xlog-canvas--frameless');
+  });
+
+  it('takes the height of its parent with height="fill"', () => {
+    renderCanvas({ height: 'fill' });
+    const canvas = screen.getByTestId('xlog-canvas');
+    expect(canvas).toHaveClass('xlog-canvas--fill');
+    expect(canvas.style.height).toBe('');
+    expect(canvas.parentElement).toHaveClass('xlog-canvas-frame--fill');
+  });
+
+  it('renders the legend in the given element, and none while that element is not mounted', () => {
+    const host = document.createElement('span');
+    document.body.append(host);
+    const view = renderCanvas({ legendTarget: null });
+    expect(screen.queryByTestId('xlog-legend')).toBeNull();
+    view.rerender(
+      <I18nextProvider i18n={view.i18n}>
+        <XLogCanvas
+          buffer={view.data}
+          dictionary={dictionary}
+          from={FROM}
+          to={TO}
+          yMax={2000}
+          height={HEIGHT}
+          legendTarget={host}
+        />
+      </I18nextProvider>,
+    );
+    const legend = within(host).getByTestId('xlog-legend');
+    expect(legend.querySelectorAll('.xlog-legend__item')).toHaveLength(3);
+    expect(view.container.querySelector('[data-testid="xlog-legend"]')).toBeNull();
+    view.unmount();
+    host.remove();
   });
 });

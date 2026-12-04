@@ -35,12 +35,12 @@ describe('AlertValue (C-227 (4))', () => {
     expect(shown(90, 60, 'seconds').text).toBe('1m 30s / 1m');
     expect(shown(3, 30, 'days').text).toBe('3d / 30d');
     expect(shown(0.81, 0.85, 'score').text).toBe('0.81 / 0.85');
-    expect(shown(12_000, 100, 'count').text).toBe('12K / 100');
+    expect(shown(12_000, 100, 'count').text).toBe('12,000 / 100');
   });
 
-  it('shows the instance state as DOWN/UP without a threshold', () => {
-    expect(shown(1, 1, 'state').text).toBe('DOWN');
-    expect(shown(0, 1, 'state').text).toBe('UP');
+  it('shows the instance state as Down/Up without a threshold', () => {
+    expect(shown(1, 1, 'state').text).toBe('Down');
+    expect(shown(0, 1, 'state').text).toBe('Up');
   });
 
   it('falls back to plain numbers for an unknown or missing unit', () => {

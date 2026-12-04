@@ -27,19 +27,39 @@ const RELATIVE_FORMATS = new Map<string, Intl.RelativeTimeFormat>();
 function relativeFormat(locale: string): Intl.RelativeTimeFormat {
   let format = RELATIVE_FORMATS.get(locale);
   if (format === undefined) {
-    format = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'short' });
+    // Long form: "5 minutes ago", not "5 min. ago" (Korean reads "5분 전" either way).
+    format = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'long' });
     RELATIVE_FORMATS.set(locale, format);
   }
   return format;
 }
 
+/** Below this distance a relative time is "now". */
+const JUST_NOW = 5 * SECOND;
+
+const NOW_FORMATS = new Map<string, Intl.RelativeTimeFormat>();
+
+function nowFormat(locale: string): Intl.RelativeTimeFormat {
+  let format = NOW_FORMATS.get(locale);
+  if (format === undefined) {
+    format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'long' });
+    NOW_FORMATS.set(locale, format);
+  }
+  return format;
+}
+
 /**
- * A time relative to now: `deltaMs` < 0 is in the past ("3 min. ago" / "3분 전"), > 0 in the
- * future. The unit is the largest one that fits (seconds below a minute, ... days).
+ * A time relative to now: `deltaMs` < 0 is in the past ("3 minutes ago" / "3분 전"), > 0 in the
+ * future. Within 5 seconds it is "now"; otherwise the unit is the largest one that fits (seconds
+ * below a minute, ... days).
  */
 export function formatRelativeTime(deltaMs: number, locale: string): string {
   const abs = Math.abs(deltaMs);
   const format = relativeFormat(locale);
+  if (abs < JUST_NOW) {
+    // "now" / "지금" rather than "0 sec. ago".
+    return nowFormat(locale).format(0, 'second');
+  }
   if (abs < MINUTE) {
     return format.format(Math.trunc(deltaMs / SECOND), 'second');
   }

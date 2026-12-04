@@ -11,9 +11,15 @@ import {
   agentYaml,
   checkCommand,
   collectorAddress,
+  downloadCommands,
+  downloadUrl,
+  installCommand,
   javaagentLine,
   javaagentOptions,
+  shellWord,
+  statusCommands,
   TOKEN_FILE,
+  upgradeCommands,
   yamlScalar,
 } from './javaagent';
 
@@ -57,6 +63,44 @@ describe('install snippets (05 §2.11-7)', () => {
     );
     expect(checkCommand()).toBe(
       'java -jar /opt/argos-agent/argos-agent.jar --check --config /opt/argos-agent/argos-agent.yml',
+    );
+  });
+
+  it('downloads the agent from this server and installs it with install.sh (ADR-0010 C-273)', () => {
+    expect(downloadUrl('https://argos.example.com')).toBe(
+      'https://argos.example.com/downloads/argos-agent.tar.gz',
+    );
+    expect(downloadUrl('http://10.0.0.5:8080/')).toBe(
+      'http://10.0.0.5:8080/downloads/argos-agent.tar.gz',
+    );
+    expect(downloadCommands('https://argos.example.com')).toBe(
+      'wget https://argos.example.com/downloads/argos-agent.tar.gz\ntar xzf argos-agent.tar.gz',
+    );
+    expect(installCommand('order-api', 'prod', 'argos.example.com')).toBe(
+      'sudo ./argos-agent/install.sh --app order-api --env prod --user <app-user> --server argos.example.com:9100',
+    );
+    // The server's public collector address wins over the browser's host.
+    expect(installCommand('a', 'b', 'h', 'collector.corp:443')).toContain(
+      '--server collector.corp:443',
+    );
+    // The token is never part of the command: install.sh asks for it.
+    expect(installCommand('a', 'b', 'h')).not.toMatch(/--token|argos_[A-Za-z0-9_-]{8,}/);
+  });
+
+  it('quotes shell words that are not plain-safe', () => {
+    expect(shellWord('order-api.v2')).toBe('order-api.v2');
+    expect(shellWord('order api')).toBe("'order api'");
+    expect(shellWord("it's")).toBe("'it'\\''s'");
+    expect(shellWord('$(rm -rf /)')).toBe("'$(rm -rf /)'");
+    expect(installCommand('my app', 'prod', 'h')).toContain("--app 'my app'");
+  });
+
+  it('upgrades with the same download and the script without options; status and rollback', () => {
+    expect(upgradeCommands('https://a.example')).toBe(
+      'wget https://a.example/downloads/argos-agent.tar.gz\ntar xzf argos-agent.tar.gz\nsudo ./argos-agent/install.sh',
+    );
+    expect(statusCommands()).toBe(
+      'sudo ./argos-agent/install.sh --status\nsudo ./argos-agent/install.sh --rollback',
     );
   });
 });

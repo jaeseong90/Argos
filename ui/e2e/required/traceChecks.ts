@@ -705,14 +705,18 @@ const traceCopyLogsExport: TraceCheck = async ({ page, seed, apiAs }) => {
   await expect(page.getByTestId('trace-action-status')).toHaveText(t('trace:actions.copied'));
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(traceId);
   // Open logs: the trace response has no log link; the root's server-built link is used only when
-  // its detail is already loaded (opened directly here: not loaded), so the action is disabled
-  // with its reason shown next to it (05 §2.8-5).
+  // its detail is already loaded (opened directly here: not loaded), so the action is unavailable
+  // (aria-disabled, focusable) with its reason as tooltip and accessible description (05 §2.8-5;
+  // no sentence between the buttons, docs/15 §9.13).
   await expect(page.getByTestId('trace-open-logs')).toHaveCount(0);
-  await expect(page.getByTestId('trace-open-logs-unavailable')).toBeDisabled();
+  const logs = page.getByTestId('trace-open-logs-unavailable');
+  await expect(logs).toHaveAttribute('aria-disabled', 'true');
   const logsReason = page.getByTestId('trace-open-logs-reason');
-  await expect(logsReason).toBeVisible();
-  await expect(logsReason).not.toHaveClass(/visually-hidden/);
+  await expect(logsReason).toHaveClass(/visually-hidden/);
   await expect(logsReason).toHaveText(t('trace:actions.openLogsUnavailable'));
+  await expect(logs).toHaveAccessibleDescription(t('trace:actions.openLogsUnavailable'));
+  await logs.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(t('trace:actions.openLogsUnavailable'));
   expect(response.data.root_tx_id).toBe(rootTxId);
   // Export: the loaded response as a JSON file (ADR-0010 C-207 (1)).
   const download = page.waitForEvent('download');

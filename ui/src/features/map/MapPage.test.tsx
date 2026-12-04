@@ -25,8 +25,10 @@ import {
   resetShellState,
   signedIn,
 } from '../../../test/renderApp';
+import type { Untrusted } from '../../api/untrusted';
 import { findInjectedMarkup, XSS_PAYLOADS, xssFired } from '../../components/testing/xssPayloads';
 
+import { nodeShortName } from './model/nodeLabel';
 import { appMap, DB_ID, FROM_ISO, HOST_ID, mapNode, RANGE_QUERY, TO_ISO } from './testing/fixtures';
 
 /** Requirements of every titled test in this file (test/README.md §5). */
@@ -98,16 +100,20 @@ describe('application map (docs/15 §9.15)', () => {
     expect(centre).toHaveAttribute('data-center', 'true');
     expect(centre).toHaveTextContent('order-api');
     expect(centre).toHaveTextContent('prod');
-    expect(within(centre).getByTestId('map-status')).toHaveTextContent('UP');
-    expect(centre).toHaveTextContent('1/s');
+    expect(within(centre).getByTestId('map-status')).toHaveTextContent('Up');
+    expect(centre).toHaveTextContent('1.00/s');
     expect(centre).toHaveTextContent('120ms');
-    expect(centre).toHaveTextContent('0.2%');
+    expect(centre).toHaveTextContent('0.20%');
     expect(node('app:3')).toHaveAttribute('data-status', 'DOWN');
     expect(node('app:3').className).toContain('map-node--down');
     expect(node('app:5').className).toContain('map-node--warn');
-    expect(node(`db:${DB_ID}`)).toHaveTextContent('postgresql://db-x:5432/orders');
-    expect(node(`db:${DB_ID}`)).toHaveTextContent('12s');
-    expect(node(`ext:${HOST_ID}`)).toHaveTextContent('https://psp.example:443');
+    // Host and database without the scheme (the URL is in the tooltip).
+    expect(node(`db:${DB_ID}`)).toHaveTextContent('db-x:5432/orders');
+    expect(node(`db:${DB_ID}`)).not.toHaveTextContent('postgresql://');
+    expect(node(`db:${DB_ID}`)).toHaveTextContent('12.0s');
+    // External hosts without the scheme (the whole name is in the tooltip and the panel).
+    expect(node(`ext:${HOST_ID}`)).toHaveTextContent('psp.example:443');
+    expect(node(`ext:${HOST_ID}`)).not.toHaveTextContent('https://');
     expect(node(`ext:${HOST_ID}`)).toHaveTextContent('Not instrumented');
 
     expect(edge(`app:1>db:${DB_ID}`)).toHaveAttribute('data-band', 'ok');
@@ -150,7 +156,7 @@ describe('application map (docs/15 §9.15)', () => {
     const panel = await screen.findByTestId('map-panel', {}, FIND);
     expect(within(panel).getByTestId('map-panel-name')).toHaveTextContent('billing');
     expect(within(panel).getByTestId('map-panel-calls')).toHaveTextContent('240');
-    expect(within(panel).getByTestId('map-panel-errors')).toHaveTextContent('2%');
+    expect(within(panel).getByTestId('map-panel-errors')).toHaveTextContent('2.00%');
     expect(panel).toHaveTextContent('http://billing-1:8080');
     expect(within(panel).getByTestId('map-panel-callers')).toHaveTextContent('order-api');
     const dashboard = within(panel).getByTestId('map-link-dashboard');
@@ -181,7 +187,7 @@ describe('application map (docs/15 §9.15)', () => {
       expect(screen.getByTestId('map-panel')).toHaveAttribute('data-selection', `ext:${HOST_ID}`);
     });
     const ext = screen.getByTestId('map-panel');
-    expect(within(ext).getByTestId('map-panel-timeouts')).toHaveTextContent('5%');
+    expect(within(ext).getByTestId('map-panel-timeouts')).toHaveTextContent('5.00%');
     expect(within(ext).getByTestId('map-link-caller').getAttribute('href')).toMatch(
       new RegExp(`^/apps/1/stats/external/${HOST_ID}\\?`),
     );
@@ -198,11 +204,12 @@ describe('application map (docs/15 §9.15)', () => {
     expect(within(panel).getByTestId('map-panel-name')).toHaveTextContent(
       'https://psp.example:443',
     );
-    expect(within(panel).getByTestId('map-panel-rate')).toHaveTextContent('2/min');
+    // Rates per second like the applications' TPS (round 3): 2 calls a minute.
+    expect(within(panel).getByTestId('map-panel-rate')).toHaveTextContent('0.03/s');
     expect(within(panel).getByTestId('map-panel-p95')).toHaveTextContent('480ms');
-    expect(within(panel).getByTestId('map-panel-errors')).toHaveTextContent('8%');
-    expect(within(panel).getByTestId('map-panel-timeouts')).toHaveTextContent('5%');
-    expect(within(panel).getByTestId('map-panel-share')).toHaveTextContent('3%');
+    expect(within(panel).getByTestId('map-panel-errors')).toHaveTextContent('8.00%');
+    expect(within(panel).getByTestId('map-panel-timeouts')).toHaveTextContent('5.00%');
+    expect(within(panel).getByTestId('map-panel-share')).toHaveTextContent('3.00%');
     expect(within(panel).getByTestId('map-panel-basis')).toHaveTextContent(
       "From the caller's complete call statistics",
     );
@@ -290,10 +297,14 @@ describe('application map (docs/15 §9.15)', () => {
       }),
     );
     await open(`/apps/1/map?${RANGE_QUERY}`);
-    expect(node(`ext:${HOST_ID}`)).toHaveTextContent(payload);
+    // The card shows the name cut in its middle (as text); the panel shows all of it as text.
+    expect(node(`ext:${HOST_ID}`)).toHaveTextContent(
+      nodeShortName('external', payload as Untrusted),
+    );
     fireEvent.pointerDown(node(`ext:${HOST_ID}`), { button: 0, pointerId: 3 });
     fireEvent.pointerUp(node(`ext:${HOST_ID}`), { button: 0, pointerId: 3 });
-    await screen.findByTestId('map-panel', {}, FIND);
+    const panel = await screen.findByTestId('map-panel', {}, FIND);
+    expect(within(panel).getByTestId('map-panel-name')).toHaveTextContent(payload);
     expect(findInjectedMarkup(screen.getByTestId('map-page'))).toEqual([]);
     expect(xssFired()).toBe(false);
   });
@@ -377,9 +388,65 @@ describe('environment map (docs/15 §9.15 /map)', () => {
     stub.on(ENV_MAP, () => envelope(appMap({ center_app_id: null, depth: null })));
     await open(`/map?${RANGE_QUERY}&env=prod`, 'global-map-page');
     expect(lastQuery(ENV_MAP)).toEqual({ from: FROM_ISO, to: TO_ISO, env: 'prod' });
-    expect(screen.getAllByTestId('map-node')).toHaveLength(5);
     expect(document.querySelector('[data-center="true"]')).toBeNull();
     expect(screen.queryByTestId('map-depth')).toBeNull();
     expect(screen.getByTestId('global-map-page')).toHaveTextContent('Environment');
+
+    // Grouped by default (ADR-0010 C-271): the applications and the calls between them, and one
+    // node for the database and the host order-api calls.
+    expect(screen.getByTestId('map-deps-grouped')).toHaveAttribute('aria-checked', 'true');
+    const drawn = () => screen.getAllByTestId('map-node').map((n) => n.getAttribute('data-node'));
+    expect(drawn().sort()).toEqual(['app:1', 'app:3', 'app:5', 'deps:app:1']);
+    const group = node('deps:app:1');
+    expect(group).toHaveAttribute('data-type', 'group');
+    expect(group).toHaveTextContent('1 database · 1 host');
+    expect(group).toHaveTextContent('0.70/s');
+    // The group edge's error rate is weighted by calls: (0 × 2,400 + 8% × 120) / 2,520 < 1%.
+    expect(edge('app:1>deps:app:1')).toHaveAttribute('data-band', 'ok');
+    expect(edge('app:1>app:3')).toBeInTheDocument();
+    expect(edge('app:5>app:1')).toBeInTheDocument();
+    expect(screen.getByTestId('map-groups-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('map-legend-group')).toBeInTheDocument();
+
+    // A click opens the group: the database and the host come back, the focus is on order-api.
+    fireEvent.pointerDown(group, { button: 0, pointerId: 4 });
+    fireEvent.pointerUp(group, { button: 0, pointerId: 4 });
+    await waitFor(() => {
+      expect(drawn()).toHaveLength(5);
+    });
+    expect(drawn()).not.toContain('deps:app:1');
+    expect(edge(`app:1>db:${DB_ID}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('map-panel')).toBeNull();
+    expect(node('app:1')).toHaveFocus();
+
+    // "Grouped per app" closes the groups again, "Show all" draws every node of the answer.
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('map-deps-all'));
+    await user.click(screen.getByTestId('map-deps-grouped'));
+    expect(drawn()).toHaveLength(4);
+    await user.click(screen.getByTestId('map-deps-all'));
+    expect(drawn()).toHaveLength(5);
+    expect(screen.queryByTestId('map-groups-hint')).toBeNull();
+  });
+
+  it('T-UI-031 an edge the grouped view hides opens its group when chosen in the panel', async () => {
+    stub.on(ENV_MAP, () => envelope(appMap({ center_app_id: null, depth: null })));
+    await open(`/map?${RANGE_QUERY}&env=prod`, 'global-map-page');
+    fireEvent.pointerDown(node('app:1'), { button: 0, pointerId: 5 });
+    fireEvent.pointerUp(node('app:1'), { button: 0, pointerId: 5 });
+    const panel = await screen.findByTestId('map-panel', {}, FIND);
+    // The panel lists every callee of the answer, the grouped ones too.
+    const callees = within(panel).getByTestId('map-panel-callees');
+    expect(callees).toHaveTextContent('db-x:5432/orders');
+    const user = userEvent.setup();
+    await user.click(within(callees).getAllByRole('button')[0] as HTMLElement);
+    await waitFor(() => {
+      expect(screen.getByTestId('map-panel')).toHaveAttribute(
+        'data-selection',
+        `app:1>db:${DB_ID}`,
+      );
+    });
+    expect(edge(`app:1>db:${DB_ID}`)).toBeInTheDocument();
+    expect(document.querySelector('[data-node="deps:app:1"]')).toBeNull();
   });
 });

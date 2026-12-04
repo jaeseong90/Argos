@@ -104,14 +104,51 @@ afterEach(() => {
   Reflect.deleteProperty(window, '__xss');
 });
 
+describe('agent version against the server version (ADR-0010 C-273)', () => {
+  it('marks an agent older than the server with "Update available", not over the server badges', async () => {
+    stub.on('GET /api/v1/about', () =>
+      envelope({
+        version: untrusted('1.1.0'),
+        commit: 'abc1234',
+        protocol_version: 1,
+        uptime_s: 60,
+        support_policy_url: null,
+        agent_versions: [],
+      }),
+    );
+    renderInstances();
+    await ready();
+    const t = 'admin-instances';
+    // 1.0.0 (compat ok) is older than the server 1.1.0.
+    await waitFor(() => {
+      expect(
+        within(cell(t, 1, 'agent_version')).getByTestId('admin-instance-update'),
+      ).toHaveTextContent('Update available');
+    });
+    expect(cell(t, 1, 'agent_version').querySelector('[data-older]')).toHaveAttribute(
+      'data-older',
+      'true',
+    );
+    // The server's own verdicts (outdated, not supported) stay the only mark.
+    expect(within(cell(t, 2, 'agent_version')).queryByTestId('admin-instance-update')).toBeNull();
+    expect(within(cell(t, 3, 'agent_version')).queryByTestId('admin-instance-update')).toBeNull();
+  });
+
+  it('marks nothing when the server version is not known', async () => {
+    renderInstances();
+    await ready();
+    expect(screen.queryAllByTestId('admin-instance-update')).toHaveLength(0);
+  });
+});
+
 describe('instance list (05 §2.11-2)', () => {
   it('shows the nine columns with compatibility badges, drift highlight and dashes for missing values', async () => {
     renderInstances();
     await ready();
     const t = 'admin-instances';
-    expect(cell(t, 1, 'state')).toHaveTextContent('UP');
-    expect(cell(t, 2, 'state')).toHaveTextContent('WARN');
-    expect(cell(t, 3, 'state')).toHaveTextContent('DOWN');
+    expect(cell(t, 1, 'state')).toHaveTextContent('Up');
+    expect(cell(t, 2, 'state')).toHaveTextContent('Warning');
+    expect(cell(t, 3, 'state')).toHaveTextContent('Down');
     expect(cell(t, 1, 'name')).toHaveTextContent('host-1:8080');
     expect(
       within(cell(t, 2, 'agent_version')).getByTestId('admin-instance-compat'),
@@ -130,7 +167,7 @@ describe('instance list (05 §2.11-2)', () => {
     expect(cell(t, 1, 'last_heartbeat').querySelector('time')).not.toBeNull();
     expect(cell(t, 2, 'drops')).toHaveTextContent('42');
     expect(cell(t, 3, 'drops')).toHaveTextContent('—');
-    expect(cell(t, 2, 'clock_skew')).toHaveTextContent('1.5s');
+    expect(cell(t, 2, 'clock_skew')).toHaveTextContent('1.50s');
     expect(cell(t, 3, 'clock_skew')).toHaveTextContent('—');
     expect(cell(t, 2, 'modules_disabled')).toHaveTextContent('jdbc, executor');
     expect(cell(t, 1, 'modules_disabled')).toHaveTextContent('None');
@@ -146,9 +183,19 @@ describe('instance list (05 §2.11-2)', () => {
     const view = renderInstances();
     await ready();
     const t = 'admin-instances';
-    expect(within(cell(t, 1, 'actions')).getByTestId('admin-instance-archive')).toBeDisabled();
-    expect(within(cell(t, 1, 'actions')).queryByTestId('admin-instance-delete')).toBeNull();
-    fireEvent.click(within(cell(t, 3, 'actions')).getByTestId('admin-instance-archive'));
+    // Every row has its "⋯" (always visible); the actions are in its menu.
+    const rowMenu = (id: number): HTMLElement => {
+      fireEvent.click(within(cell(t, id, 'actions')).getByTestId('row-actions-more'));
+      return screen.getByTestId('row-actions-menu');
+    };
+    const connected = rowMenu(1);
+    expect(within(connected).getByTestId('admin-instance-archive')).toBeDisabled();
+    expect(within(connected).getByTestId('admin-instance-archive')).toHaveTextContent(
+      'not while connected',
+    );
+    expect(within(connected).queryByTestId('admin-instance-delete')).toBeNull();
+    fireEvent.keyDown(connected, { key: 'Escape' });
+    fireEvent.click(within(rowMenu(3)).getByTestId('admin-instance-archive'));
     fireEvent.click(await screen.findByTestId('admin-confirm-ok'));
     await waitFor(() => {
       expect(stub.calls('POST /api/v1/instances/3/archive')).toHaveLength(1);
@@ -162,8 +209,9 @@ describe('instance list (05 §2.11-2)', () => {
       expect(document.querySelector('[data-row-key="9"]')).not.toBeNull();
     }, FIND);
     expect(stub.calls(LIST).some((c) => c.query.get('archived') === 'true')).toBe(true);
-    expect(within(cell(t, 9, 'actions')).queryByTestId('admin-instance-archive')).toBeNull();
-    fireEvent.click(within(cell(t, 9, 'actions')).getByTestId('admin-instance-delete'));
+    const archived = rowMenu(9);
+    expect(within(archived).queryByTestId('admin-instance-archive')).toBeNull();
+    fireEvent.click(within(archived).getByTestId('admin-instance-delete'));
     const dialog = await screen.findByTestId('admin-confirm');
     expect(within(dialog).getByTestId('admin-confirm-impact')).toHaveTextContent('command history');
     fireEvent.click(within(dialog).getByTestId('admin-confirm-ok'));
@@ -177,6 +225,8 @@ describe('instance list (05 §2.11-2)', () => {
     await ready();
     expect(screen.queryAllByTestId('admin-instance-delete')).toHaveLength(0);
     expect(screen.queryAllByTestId('admin-instance-archive')).toHaveLength(0);
+    // Nothing to do on those rows: no "⋯" either.
+    expect(screen.queryAllByTestId('row-actions-more')).toHaveLength(0);
   });
 
   it('opens the instance detail from a row', async () => {
@@ -215,7 +265,7 @@ describe('instance list (05 §2.11-2)', () => {
     await ready();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('인스턴스');
     expect(screen.getByTestId('admin-instances-tab-collection')).toHaveTextContent('수집 상태');
-    expect(cell('admin-instances', 3, 'state')).toHaveTextContent('DOWN');
+    expect(cell('admin-instances', 3, 'state')).toHaveTextContent('장애');
     expect(cell('admin-instances', 3, 'ip_mode')).toHaveTextContent('수집 안 함');
     expect(
       within(cell('admin-instances', 2, 'agent_version')).getByTestId('admin-instance-compat'),
@@ -260,12 +310,12 @@ describe('collection health ranking (05 §2.11-8, C-211 (2))', () => {
     const view = renderInstances('/admin/instances?tab=collection&app=1');
     await ready('admin-collection');
     expect(order()).toEqual(['3', '1', '2']);
-    fireEvent.change(screen.getByTestId('admin-collection-sort'), { target: { value: 'lag_s' } });
+    fireEvent.click(screen.getByTestId('admin-collection-sort-lag_s'));
     await waitFor(() => {
       expect(order()).toEqual(['1', '3', '2']);
     });
     expect(view.url()).toMatch(/sort=lag_s(%3A|:)desc/);
-    fireEvent.change(screen.getByTestId('admin-collection-sort'), { target: { value: 'skew_ms' } });
+    fireEvent.click(screen.getByTestId('admin-collection-sort-skew_ms'));
     await waitFor(() => {
       expect(order()).toEqual(['3', '1', '2']);
     });

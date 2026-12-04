@@ -226,6 +226,8 @@ export const SPARKS = ['tps', 'p95', 'err'] as const;
 /** A row or card as the page shows it (attributes and texts read in one pass). */
 export interface ShownRow {
   readonly appId: number;
+  /** A table row or a tile (the tile footer says "No deploy" to assistive technology only). */
+  readonly kind: 'row' | 'card';
   readonly pinned: string | null;
   readonly rowStatus: string | null;
   readonly name: string | null;
@@ -274,6 +276,9 @@ export async function shownRows(page: Page): Promise<ShownRow[]> {
         const env = el.querySelector('.overview-name__env, .overview-card__env > :first-child');
         return {
           appId: Number(id),
+          kind: (el.getAttribute('data-testid') ?? '').startsWith('overview-card-')
+            ? ('card' as const)
+            : ('row' as const),
           pinned: el.getAttribute('data-pinned'),
           rowStatus: el.getAttribute('data-status'),
           name: name === null ? null : text(name),
@@ -389,7 +394,13 @@ export function rowMismatches(shown: ShownRow, app: OverviewApp): string[] {
   }
   if (app.last_deploy === null) {
     same('deploy', shown.deploy.value, 'null');
-    same('deploy missing marker', shown.deploy.text.trim(), MISSING_DASH);
+    // A tile's footer shows nothing for a missing deploy and says "No deploy" to assistive
+    // technology (round 4); a table cell shows the dash. Never a time or a version.
+    same(
+      'deploy missing marker',
+      shown.deploy.text.trim(),
+      shown.kind === 'card' ? t('overview:tile.noDeploy') : MISSING_DASH,
+    );
   } else {
     same('deploy', shown.deploy.value, app.last_deploy.ts);
     same('deploy version', shown.deploy.version, app.last_deploy.version);
@@ -680,6 +691,16 @@ const overviewDefaultScreen: OverviewCheck = async ({ page }) => {
   await expectRowsEqualAnswer(page, recorder);
 };
 
+/** Chooses an option of the overview's group select (the shared Select) by its text. */
+export async function chooseGroupOption(page: Page, text: string): Promise<void> {
+  await page.getByTestId('overview-group-select').click();
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option')
+    .filter({ hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+    .first()
+    .click();
+}
+
 /** Chooses an environment in the top bar (EnvSelect with search). */
 export async function chooseEnv(page: Page, env: string): Promise<void> {
   await page.getByTestId('env-select').locator('.ant-select').click();
@@ -743,10 +764,11 @@ export const overviewFilters: OverviewCheck = async ({ page, seed, apiAs, testIn
   );
 
   // Group (the overview's own select).
+  // The shared Select (Ant Design): the combobox carries the name, the list is a portal.
   const select = page.getByTestId('overview-group-select');
-  await expect(select).toHaveAccessibleName(t('overview:group.label'));
+  await expect(select.getByRole('combobox')).toHaveAccessibleName(t('overview:group.label'));
   const beforeGroup = Date.now();
-  await select.selectOption(E2E_GROUP);
+  await chooseGroupOption(page, E2E_GROUP);
   await expectUrl(
     page,
     (s) => s.params.get('group') === E2E_GROUP && s.env === env,
@@ -770,7 +792,7 @@ export const overviewFilters: OverviewCheck = async ({ page, seed, apiAs, testIn
   });
 
   // "All groups" removes the key again.
-  await select.selectOption({ index: 0 });
+  await chooseGroupOption(page, t('overview:group.all'));
   await expectUrl(page, (s) => s.params.get('group') === null, 'group removed from the URL');
   await expectOverviewState(page);
   await page.unroute(isAppsApi);
@@ -795,7 +817,7 @@ export const overviewViewToggle: OverviewCheck = async ({ page }) => {
   await expect(root).toHaveAttribute('data-view-source', 'default');
   await expect(page.getByTestId(shown(initial))).toBeVisible();
   await expect(page.getByTestId(`overview-view-${initial}`)).toHaveAttribute(
-    'aria-pressed',
+    'aria-checked',
     'true',
   );
   await expectRowsEqualAnswer(page, recorder);
@@ -804,7 +826,7 @@ export const overviewViewToggle: OverviewCheck = async ({ page }) => {
   await expect(root).toHaveAttribute('data-view-source', 'stored');
   await expect(page.getByTestId(shown(other))).toBeVisible();
   await expect(page.getByTestId(shown(initial))).toHaveCount(0);
-  await expect(page.getByTestId(`overview-view-${other}`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId(`overview-view-${other}`)).toHaveAttribute('aria-checked', 'true');
   await expectRowsEqualAnswer(page, recorder);
   await page.reload();
   await expectOverviewState(page);
@@ -988,9 +1010,14 @@ async function shownOverviewFiring(page: Page): Promise<{
   summary: string | null;
   /** Pixels the side column ends below the page box (0 or less: it fits, C-234 (5)). */
   overflow: number;
+  /** The overview's view (`data-view`: cards or table). */
+  view?: string | null;
+  /** The firing key figure's line under its number (tile view). */
+  kpiSplit?: string | null;
 }> {
   return page.evaluate(() => {
     const panel = document.querySelector('[data-testid="overview-firing-panel"]');
+    const kpiSub = document.querySelector('[data-testid="overview-kpi-firing"] .overview-kpi__sub');
     const side = panel === null ? null : (panel.closest('.overview-page__side') ?? panel);
     const box = document.getElementById('argos-main');
     const limit =
@@ -1010,8 +1037,47 @@ async function shownOverviewFiring(page: Page): Promise<{
       ),
       more: panel?.querySelector('[data-testid="overview-firing-more"]')?.textContent ?? null,
       summary: panel?.querySelector('[data-testid="overview-firing-summary"]')?.textContent ?? null,
+      view:
+        document.querySelector('[data-testid="overview-page"]')?.getAttribute('data-view') ?? null,
+      kpiSplit: kpiSub?.textContent ?? null,
     };
   });
+}
+
+/**
+ * The counts by severity as the overview names them (round 4: only the severities that fire,
+ * "Warning 1" rather than "Critical 0 · warning 1"): the firing panel's line (table view) and the
+ * firing key figure's line (tile view), from the same active alert list.
+ */
+export function firingCountTexts(
+  state: 'empty' | 'list',
+  critical: number,
+  warn: number,
+): { panel: string | null; kpi: string } {
+  if (state === 'empty') {
+    return { panel: null, kpi: t('overview:kpi.firing.none') };
+  }
+  const panel =
+    critical > 0 && warn > 0
+      ? t('overview:panel.firing.summary', 'en', {
+          critical: String(critical),
+          warn: String(warn),
+        })
+      : critical > 0
+        ? t('overview:panel.firing.summaryCritical', 'en', { critical: String(critical) })
+        : warn > 0
+          ? t('overview:panel.firing.summaryWarn', 'en', { warn: String(warn) })
+          : null;
+  const parts: string[] = [];
+  if (critical > 0) {
+    parts.push(t('overview:kpi.firing.critical', 'en', { count: String(critical) }));
+  }
+  if (warn > 0) {
+    parts.push(
+      t(`overview:kpi.firing.warn_${warn === 1 ? 'one' : 'other'}`, 'en', { count: String(warn) }),
+    );
+  }
+  return { panel, kpi: parts.length === 0 ? t('overview:kpi.firing.open') : parts.join(' · ') };
 }
 
 /** Differences between the drawn panel and the panel an alerts answer and `alerts_firing_total` ask for. */
@@ -1055,15 +1121,20 @@ export function overviewFiringMismatches(
   if (shown.more !== more) {
     out.push(`more "${String(shown.more)}", expected "${String(more)}"`);
   }
-  const summary =
-    expected.state === 'list'
-      ? t('overview:panel.firing.summary', 'en', {
-          critical: String(expected.critical),
-          warn: String(expected.warn),
-        })
-      : null;
+  // The counts by severity: on the panel in the table view; in the tile view on the firing key
+  // figure beside it, and not repeated on the panel (round 4, one strip says it).
+  const texts = firingCountTexts(
+    expected.state === 'list' ? 'list' : 'empty',
+    expected.critical,
+    expected.warn,
+  );
+  const tiles = shown.view === 'cards';
+  const summary = tiles ? null : texts.panel;
   if (shown.summary !== summary) {
     out.push(`summary "${String(shown.summary)}", expected "${String(summary)}"`);
+  }
+  if (tiles && shown.kpiSplit !== texts.kpi) {
+    out.push(`firing key figure "${String(shown.kpiSplit)}", expected "${texts.kpi}"`);
   }
   return out;
 }
@@ -1194,7 +1265,11 @@ export function serverMismatches(
     if (item?.value !== expected) {
       out.push(`${id}: shown ${String(item?.value)}, API ${expected}`);
     }
-    const notAvailable = t('overview:panel.server.notAvailable');
+    // A null certificate expiry means no certificate: the collector runs without TLS (round 4).
+    const notAvailable =
+      id === 'cert-expiry'
+        ? t('overview:panel.server.certNone')
+        : t('overview:panel.server.notAvailable');
     if (expected === 'null' && item?.text.trim() !== notAvailable) {
       out.push(`${id}: "${String(item?.text)}" instead of ${notAvailable}`);
     }
@@ -1226,7 +1301,8 @@ export async function shownServer(
 /**
  * 2.10-4: the collection server panel equals `server.*` of the answer: ingest lag, sessions and
  * channel failures of the last 24 hours (the alert engine's final failed deliveries, WO-25) are
- * values, disk and certificate expiry (WO-28) read "Not available" while the server has not measured
+ * values, disk and certificate expiry (WO-28) read "Not available" ("No TLS" for a certificate
+ * expiry, round 4) while the server has not measured
  * them (null), never 0. The channel failures shown also equal a GET /overview the check asks itself.
  */
 export const overviewServerPanel: OverviewCheck = async ({ page, testInfo, apiAs }) => {
@@ -1265,7 +1341,7 @@ export const overviewServerPanel: OverviewCheck = async ({ page, testInfo, apiAs
  * `argos_server_disk_usage_ratio{mount}`, `argos_server_tls_cert_expiry_seconds`). The stack's
  * server has a write-ahead log and ClickHouse disks, so `server.disk_usage_ratio` is a ratio and
  * the panel shows it; its collector runs without TLS (stack.ts), so there is no certificate and
- * `server.cert_expiry_days` stays null, read "Not available", never 0.
+ * `server.cert_expiry_days` stays null, read "No TLS" (round 4), never 0.
  */
 export const overviewServerMeasured: OverviewCheck = async ({ page, testInfo }) => {
   const recorder = recordOverview(page);
@@ -1291,7 +1367,7 @@ export const overviewServerMeasured: OverviewCheck = async ({ page, testInfo }) 
   await expect(disk).not.toContainText(t('overview:panel.server.notAvailable'));
   expect(server.cert_expiry_days, 'no collector certificate on the stack (TLS off)').toBeNull();
   await expect(page.getByTestId('overview-server-cert-expiry')).toHaveText(
-    t('overview:panel.server.notAvailable'),
+    t('overview:panel.server.certNone'),
   );
   testInfo.annotations.push({
     type: 'overview-server-measured',

@@ -34,7 +34,10 @@ export function statusTone(status: string | null | undefined): Exclude<PillTone,
 export interface StatusPillProps {
   readonly tone: PillTone;
   readonly label: ReactNode;
-  /** Shown after the label, separated by a middle dot. */
+  /**
+   * Shown after the label, separated by a middle dot. A string reason (translated UI text, never
+   * collected data) is also the tooltip of the reason, so a cut reason can still be read.
+   */
   readonly reason?: ReactNode;
   /** Without the dot (count pills of the summary). */
   readonly dot?: boolean;
@@ -66,7 +69,10 @@ export function StatusPill({
       {dot ? <span className="status-pill__dot" aria-hidden="true" /> : null}
       <span className="status-pill__label">{label}</span>
       {reason === undefined || reason === null ? null : (
-        <span className="status-pill__reason">
+        <span
+          className="status-pill__reason"
+          title={typeof reason === 'string' ? reason : undefined}
+        >
           <span aria-hidden="true"> · </span>
           {reason}
         </span>

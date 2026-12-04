@@ -682,7 +682,10 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 사용자 정의 대시보드 목록·조회·생성·복제(14 §4.18, C-266) | ○ | ○ | ○ |
 | 사용자 정의 대시보드 수정·삭제 | 소유자 | 소유자 | ○(읽을 수 있는 것만: 자기 것·공유된 것) |
 | `/actuator/health` | 무인증 | | |
+| `GET /downloads/argos-agent.tar.gz`·`GET /downloads/argos-agent.jar`(에이전트 내려받기, ADR-0010 C-273) | 무인증 | | |
 | `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
+
+에이전트 내려받기(C-273)는 UI 정적 파일처럼 `/api` 밖의 공개 경로다(`AgentDownloadController`, `PUBLIC`, 권한은 핸들러 단위라 URL 규칙 추가 없음, DSN-12-11). 무인증으로 두는 근거: 에이전트 jar는 공개 소스의 빌드 산출물이고 설정·비밀값을 담지 않으며, 에이전트 인증은 여전히 앱별 토큰(§2)이다. 경계: 정확히 두 GET(HEAD) 경로만 제공하고 `/downloads` 아래 다른 경로는 404(UI 라우트도 아님), 세션·쿠키를 만들지 않으며 보안 헤더(§9.8)는 그대로, 동시 8건 초과는 429 `rate_limited`(`Retry-After`), 내용은 서버 빌드에 들어간 tarball뿐(디스크·사용자 입력 경로 없음). 응답 `ETag`는 SHA-256이라 운영자가 받은 파일을 대조할 수 있다.
 
 ### 7.11 객체 수준 권한
 

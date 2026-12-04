@@ -185,7 +185,7 @@ describe('rule preview (05 §2.4-2)', () => {
     await advance(PREVIEW_DEBOUNCE_MS);
     await flush();
     expect(screen.getByTestId('alert-rule-preview')).toHaveAttribute('data-state', 'rateLimited');
-    expect(screen.getByTestId('alert-rule-preview-rate-limited')).toHaveTextContent('12 s');
+    expect(screen.getByTestId('alert-rule-preview-rate-limited')).toHaveTextContent('12s');
     await advance(PREVIEW_DEBOUNCE_MS * 4);
     expect(stub.calls(PREVIEW_ROUTE)).toHaveLength(1);
     stub.on(PREVIEW_ROUTE, () => envelope(PREVIEW));

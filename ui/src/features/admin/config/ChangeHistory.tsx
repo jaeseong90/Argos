@@ -56,7 +56,7 @@ export function ChangeHistory({ appId, selected, onOpen }: ChangeHistoryProps) {
       id: 'requested_at',
       header: t('admin:config.history.column.requestedAt'),
       value: (row) => row.requested_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.requested_at} />,
     },
     {

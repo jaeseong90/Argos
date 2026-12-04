@@ -7,7 +7,9 @@
 #
 # Usage: ./argos-compose.sh <command> [options]
 #   up [--timeout SECONDS]   check .env, secrets/ and tls/, start the stack and wait until every
-#                            service is healthy (default 600 seconds)
+#                            service is healthy (default 600 seconds); then check that every
+#                            service of the compose files runs (a service that docker compose left
+#                            created but not started, such as the proxy, is started once more)
 #   down [--volumes]         stop and remove the containers; --volumes also deletes every volume
 #                            (all monitoring data, users, apps, tokens and the audit log)
 #   status                   the containers and their health
@@ -367,6 +369,60 @@ preflight() {
   fi
 }
 
+# The state of a container for ensure_running: its status and its health ("none" without a health
+# check), for example "running healthy", "running none" or "created none".
+STATE_FORMAT='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
+
+# service_state <service>: the state of the service's container (STATE_FORMAT), "missing" when the
+# service has no container.
+service_state() {
+  cid=$(dc ps --all -q "$1" 2>/dev/null | tr -d '\r' | head -n 1 || true)
+  if [ -z "$cid" ]; then
+    printf 'missing'
+    return 0
+  fi
+  st=$(docker inspect --format "$STATE_FORMAT" "$cid" 2>/dev/null | tr -d '\r' | head -n 1 || true)
+  printf '%s' "${st:-unknown}"
+}
+
+# not_ready_services: one "<service> (<state>)" line for every service of the active compose files
+# (profiles included) whose container does not run, or runs with a health check that is not
+# healthy. Fails when docker compose cannot list the services.
+not_ready_services() {
+  services=$(dc config --services 2>/dev/null | tr -d '\r') || return 1
+  [ -n "$services" ] || return 1
+  for svc in $services; do
+    st=$(service_state "$svc")
+    case $st in
+      'running healthy' | 'running none') ;;
+      *) printf '%s (%s)\n' "$svc" "$st" ;;
+    esac
+  done
+}
+
+# ensure_running <timeout>: after `docker compose up -d --wait` every service of the active compose
+# files must run, and be healthy when it has a health check (ADR-0010 C-272 (1)). Compose has been
+# seen to return success with a dependent service (the proxy of compose.proxy.yaml, which waits for
+# the server's health) left in the state "created"; such services are started once more by name,
+# then checked again. Exit 1 when one still does not run.
+ensure_running() {
+  pending=$(not_ready_services) \
+    || die 1 "cannot list the services of this installation ('docker compose config --services' failed)"
+  [ -n "$pending" ] || return 0
+  names=$(printf '%s\n' "$pending" | sed 's/ (.*$//' | tr '\n' ' ' | sed 's/ *$//')
+  warn "docker compose up returned, but these services do not run: $(joined "$pending"); starting them again"
+  # shellcheck disable=SC2086 # service names without spaces
+  dc up -d --wait --wait-timeout "$1" $names || true
+  pending=$(not_ready_services) \
+    || die 1 "cannot list the services of this installation ('docker compose config --services' failed)"
+  [ -n "$pending" ] || return 0
+  dc ps --all >&2 || true
+  die 1 "these services do not run: $(joined "$pending"); see ./argos-compose.sh logs ${names%% *}"
+}
+
+# joined <lines>: the lines joined with ", ".
+joined() { printf '%s\n' "$1" | awk 'BEGIN { ORS = "" } NF { if (n++) print ", "; print }'; }
+
 cmd_up() {
   timeout=600
   while [ $# -gt 0 ]; do
@@ -388,6 +444,7 @@ cmd_up() {
     dc ps --all >&2 || true
     die 1 "the stack did not become healthy; see ./argos-compose.sh logs server (and clickhouse, postgres)"
   fi
+  ensure_running "$timeout"
   dc ps
   url=$(env_value ARGOS_WEB_PUBLIC_URL)
   printf '\nArgos is up: %s\n' "$url"

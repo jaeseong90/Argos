@@ -11,6 +11,8 @@
 import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Notice } from '../../../components/Notice';
+
 import { useXLogLive, type UseXLogLiveOptions, type XLogLiveState } from './useXLogLive';
 import { POLL_INTERVAL_MS } from './XLogLiveController';
 
@@ -82,14 +84,14 @@ export function XLogLiveSource({ options, onState }: XLogLiveSourceProps) {
   return (
     <>
       {fillError === null ? null : (
-        <p className="xlog-page__note" role="status" data-testid="xlog-live-fill-error">
+        <Notice tone="warn" live="polite" data-testid="xlog-live-fill-error">
           {t('xlog:live.fillError')}
-        </p>
+        </Notice>
       )}
       {polling ? (
-        <p className="xlog-page__note" role="status" data-testid="xlog-live-polling">
+        <Notice tone="info" live="polite" data-testid="xlog-live-polling">
           {t('xlog:live.polling', { seconds: POLL_INTERVAL_MS / 1000 })}
-        </p>
+        </Notice>
       ) : null}
     </>
   );

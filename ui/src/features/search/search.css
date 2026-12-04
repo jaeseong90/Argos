@@ -1,24 +1,32 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* Global search (docs/15 §9.12): the input row wraps; the page never scrolls sideways. */
+
+/* One search box on this screen (round 4): the page's own, with the kind it recognises and the
+   help; the top bar's box is out of sight here (it keeps its place, nothing moves) and Ctrl+K
+   focuses the page's box (SearchPage). */
+.argos-shell:has(.search-page) .global-search {
+  visibility: hidden;
+}
+
 .search-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.search-page__title {
-  margin: 0;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
+.search-card > .card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .search-box {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -26,20 +34,36 @@
   flex: 1 1 320px;
   min-width: 0;
   max-width: 720px;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius, 6px);
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: inherit;
   font: inherit;
 }
 
+.search-box__input:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* How the typed text is read ("Transaction id"), a quiet chip next to the button. */
 .search-kind {
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius, 6px);
+  border-radius: 10px;
+  background: var(--color-surface);
   color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
   white-space: nowrap;
+}
+
+.search-help {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .search-muted {
@@ -47,16 +71,62 @@
   color: var(--color-text-muted);
 }
 
-.search-error {
-  margin: 0;
-  color: var(--color-error-text);
+/* Empty, loading and error states and notices keep the card's padding in the flush body. */
+.search-results > .card__body > .state,
+.search-results > .card__body > .search-notice {
+  margin: 0 var(--space-4) var(--space-4);
 }
 
-.search-warning {
-  margin: 0;
-  padding: var(--space-2, 8px);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  border-radius: var(--radius, 6px);
-  overflow-wrap: anywhere;
+.search-card-toolbar {
+  display: inline-flex;
+  align-items: center;
+}
+
+.search-card-toolbar:empty {
+  display: none;
+}
+
+.search-count {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.search-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* The match label is the row's link (the whole row opens it too). */
+.search-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-open--button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-open--button:hover {
+  text-decoration: underline;
+}
+
+/* The type names its group once, on the group's first row (results grouped by type, round 3). */
+.search-type {
+  font-weight: 600;
+}
+
+.search-app {
+  color: var(--color-text-muted);
 }

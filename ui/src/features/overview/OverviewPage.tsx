@@ -28,12 +28,15 @@ import { useNavigate } from 'react-router';
 
 import { listApps } from '../../api/apps';
 import { errorInfo } from '../../api/errors';
-import { useOverviewQuery } from '../../api/overview';
+import { useFiringAlertsQuery, useOverviewQuery } from '../../api/overview';
 import { queryKeys } from '../../api/queryKeys';
 import { untrusted } from '../../api/untrusted';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState, SLOW_LOADING_MS } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
+import { Segmented } from '../../components/Segmented';
 import type { PushFrame } from '../../realtime/frames';
 import { useTopic } from '../../realtime/hooks';
 import { hrefWithState } from '../../routes/navigation';
@@ -43,11 +46,13 @@ import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 
 import { BatchPanel } from './BatchPanel';
+import { firingAlerts } from './firingAlerts';
 import { FiringPanel } from './FiringPanel';
 import { GroupSelect } from './GroupSelect';
 import { mergeLive, parseOverviewPush, type OverviewPush } from './mergeLive';
 import { finite, statusSummary } from './model';
 import { OverviewCards } from './OverviewCards';
+import { OverviewKpis } from './OverviewKpis';
 import { OverviewTable } from './OverviewTable';
 import { RecentEvents, useRecentEvents } from './RecentEvents';
 import { ServerHealthPanel } from './ServerHealthPanel';
@@ -157,18 +162,26 @@ export function OverviewPage() {
   );
   const urlSort = overviewSortFromUrl(state.sort);
   const sort: OverviewSort = urlSort ?? DEFAULT_OVERVIEW_SORT;
-  const rows = useMemo(() => sortOverview(apps, urlSort), [apps, urlSort]);
-  const ordered = useMemo(() => rows.map((row) => row.app), [rows]);
+  const sortedRows = useMemo(() => sortOverview(apps, urlSort), [apps, urlSort]);
+  // "Need attention" key figure (tile view): only the pinned (abnormal) applications, screen state.
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const attentionCount = useMemo(() => sortedRows.filter((row) => row.pinned).length, [sortedRows]);
+  const ordered = useMemo(() => sortedRows.map((row) => row.app), [sortedRows]);
   const summary = useMemo(() => statusSummary(apps), [apps]);
 
   // The stored choice, else the default for the number of visible applications (C-264 (1)).
   const [stored, setStored] = useState<OverviewView | null>(readOverviewView);
   const view: OverviewView =
-    stored ?? (data === undefined ? 'cards' : defaultOverviewView(rows.length));
+    stored ?? (data === undefined ? 'cards' : defaultOverviewView(sortedRows.length));
   const chooseView = (next: OverviewView): void => {
     setStored(next);
     writeOverviewView(next);
   };
+  const filterAttention = view === 'cards' && attentionOnly && attentionCount > 0;
+  const rows = useMemo(
+    () => (filterAttention ? sortedRows.filter((row) => row.pinned) : sortedRows),
+    [filterAttention, sortedRows],
+  );
 
   const applySort = useCallback(
     (next: OverviewSort) => {
@@ -230,6 +243,17 @@ export function OverviewPage() {
   const groupValue: string | null = group ?? null;
   const envParam: string | undefined = env;
 
+  // The active alert list of the firing panel (the same query, shared): its severity split is
+  // the firing key figure's (round 4: one strip says it, the panel lists the alerts).
+  const firingQuery = useFiringAlertsQuery(
+    envParam,
+    finite(data?.data.alerts_firing_total) !== null,
+  );
+  const firingSplit = useMemo(
+    () => (firingQuery.data === undefined ? null : firingAlerts(firingQuery.data)),
+    [firingQuery.data],
+  );
+
   // Alert transitions only while the server evaluates alerts (the firing total is not null).
   const events = useRecentEvents(
     ordered,
@@ -243,22 +267,17 @@ export function OverviewPage() {
   };
 
   const viewSwitch = (
-    <div className="segmented" role="group" aria-label={t('overview:view.label')}>
-      {VIEW_OPTIONS.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className={`segmented__option${view === option ? ' segmented__option--checked' : ''}`}
-          aria-pressed={view === option}
-          onClick={() => {
-            chooseView(option);
-          }}
-          data-testid={`overview-view-${option}`}
-        >
-          {option === 'table' ? t('overview:view.table') : t('overview:view.cards')}
-        </button>
-      ))}
-    </div>
+    <Segmented<OverviewView>
+      ariaLabel={t('overview:view.label')}
+      value={view}
+      onChange={chooseView}
+      options={VIEW_OPTIONS.map((option) => ({
+        value: option,
+        label: option === 'table' ? t('overview:view.table') : t('overview:view.cards'),
+        'data-testid': `overview-view-${option}`,
+      }))}
+      data-testid="overview-view"
+    />
   );
 
   const toolbar = (
@@ -370,14 +389,39 @@ export function OverviewPage() {
       aria-labelledby="overview-title"
     >
       {view === 'cards' ? (
-        <header className="overview-page__header">
-          <h1 id="overview-title" className="overview-page__title">
-            {t('overview:page.title')}
-          </h1>
-          {ready ? <StatusSummary summary={summary} /> : null}
-          <span className="overview-page__spacer" />
-          {viewSwitch}
-        </header>
+        <div className="overview-page__header">
+          <PageHeader
+            titleId="overview-title"
+            title={t('overview:page.title')}
+            actions={viewSwitch}
+            description={
+              <span title={t('overview:page.basisTitle')} data-testid="overview-basis">
+                {t('overview:page.description')}
+              </span>
+            }
+          />
+          {data !== undefined ? (
+            <OverviewKpis
+              apps={apps}
+              summary={summary}
+              attention={attentionCount}
+              firingTotal={finite(data.data.alerts_firing_total)}
+              firingSplit={firingSplit}
+              attentionOnly={filterAttention}
+              onAttention={() => {
+                setAttentionOnly(!filterAttention);
+              }}
+              firingHref={historyHref(null)}
+              mapHref={hrefWithState(screenPath(screenById('global-map')), state)}
+              onSortErrorRate={() => {
+                applySort({ id: 'error_rate', desc: true });
+              }}
+              onSortStatus={() => {
+                applySort({ id: 'status', desc: false });
+              }}
+            />
+          ) : null}
+        </div>
       ) : (
         <h1 id="overview-title" className="visually-hidden">
           {t('overview:page.title')}
@@ -395,9 +439,28 @@ export function OverviewPage() {
           />
         ) : null}
         {data?.meta.truncated === true ? (
-          <p className="overview-page__notice" data-testid="overview-truncated">
+          <Notice tone="muted" data-testid="overview-truncated">
             {t('overview:page.truncated', { count: data.data.apps.length })}
-          </p>
+          </Notice>
+        ) : null}
+        {filterAttention ? (
+          <Notice
+            data-testid="overview-attention-filter"
+            actions={
+              <button
+                type="button"
+                className="control-button"
+                onClick={() => {
+                  setAttentionOnly(false);
+                }}
+                data-testid="overview-attention-clear"
+              >
+                {t('overview:kpi.attention.showAll')}
+              </button>
+            }
+          >
+            {t('overview:kpi.attention.showing', { count: rows.length })}
+          </Notice>
         ) : null}
         {body}
       </div>
@@ -405,13 +468,15 @@ export function OverviewPage() {
         {view === 'table' && ready ? (
           <StatusSummary summary={summary} className="overview-summary--side" />
         ) : null}
-        <p
-          className="overview-page__basis"
-          title={t('overview:page.basisTitle')}
-          data-testid="overview-basis"
-        >
-          {t('overview:page.basis')}
-        </p>
+        {view === 'table' ? (
+          <p
+            className="overview-page__basis"
+            title={t('overview:page.basisTitle')}
+            data-testid="overview-basis"
+          >
+            {t('overview:page.basis')}
+          </p>
+        ) : null}
         {data === undefined ? (
           query.isError ? null : (
             <PanelSkeleton />
@@ -422,6 +487,8 @@ export function OverviewPage() {
               total={data.data.alerts_firing_total}
               env={envParam}
               historyHref={historyHref}
+              // The tile view's key figures carry the severity counts (round 4).
+              summary={view === 'table'}
             />
             <BatchPanel apps={ordered} activeHref={activeHref} />
             <ServerHealthPanel server={data.data.server} />

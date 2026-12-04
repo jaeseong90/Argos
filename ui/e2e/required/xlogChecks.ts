@@ -97,10 +97,10 @@ const xlogAxesStatusThreshold: XLogCheck = async (ctx) => {
   // Linear <-> log is URL state (y=log), the default is not written.
   await page.getByTestId('xlog-yscale-log').click();
   await expectUrl(page, (s) => s.params.get('y') === 'log', 'y=log after the log button');
-  await expect(page.getByTestId('xlog-yscale-log')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('xlog-yscale-log')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('xlog-yscale-linear').click();
   await expectUrl(page, (s) => !s.params.has('y'), 'y removed for the linear default');
-  await expect(page.getByTestId('xlog-yscale-linear')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('xlog-yscale-linear')).toHaveAttribute('aria-checked', 'true');
   // Every point of the window is drawn (not sampled).
   await expect(page.getByTestId('xlog-page')).toHaveAttribute(
     'data-point-count',
@@ -220,7 +220,7 @@ const xlogColorBy: XLogCheck = async (ctx) => {
 
   await page.getByTestId('xlog-colorby-instance').click();
   await expectUrl(page, (s) => s.params.get('color') === 'instance', 'color=instance');
-  await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-checked', 'true');
   const byInstance = await labels.allTextContents();
   expect(byInstance.length).toBe(
     Math.min(instanceNames.size, 12) + (instanceNames.size > 12 ? 1 : 0),

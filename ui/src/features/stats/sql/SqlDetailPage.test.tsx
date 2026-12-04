@@ -25,6 +25,7 @@ import {
   xssFired,
 } from '../../../components/testing/xssPayloads';
 import { parseUrl, XLogQ } from '../../../state/urlState';
+import { shortJdbcUrl } from '../../../utils/dbTarget';
 import {
   BIG_ID,
   FROM,
@@ -111,6 +112,21 @@ describe('SQL statement detail (05 §2.5-3)', () => {
     expect(wait).not.toHaveTextContent('0');
   });
 
+  it('heads the detail with executions, average, p95, errors and total time (round 3 review)', async () => {
+    answer();
+    await open(RANGE_QUERY);
+    const value = (id: string): number => Number(screen.getByTestId(id).getAttribute('data-value'));
+    const total = value('stats-sql-exec') + value('stats-sql-fetch');
+    expect(value('stats-sql-total')).toBe(total);
+    expect(value('stats-sql-avg')).toBeCloseTo(total / value('stats-sql-count'));
+    expect(screen.getByTestId('stats-sql-p95')).not.toHaveAttribute('data-missing');
+    expect(screen.getByTestId('stats-sql-errors')).not.toHaveAttribute('data-missing');
+    // The connection wait is a note under the figures, not a figure of its own.
+    expect(screen.getByTestId('stats-sql-wait-note')).toContainElement(
+      screen.getByTestId('stats-sql-wait'),
+    );
+  });
+
   it('T-UI-007 shows a measured connection wait of 0 as a value', async () => {
     answer(sqlDetail({ wait_ms_total: 0 }));
     await open(RANGE_QUERY);
@@ -122,7 +138,8 @@ describe('SQL statement detail (05 §2.5-3)', () => {
   it('C-14 marks the estimated trend and target percentiles', async () => {
     answer();
     await open(RANGE_QUERY);
-    const latency = screen.getByTestId('stats-trend-latency').parentElement as HTMLElement;
+    // The badge sits in the header of the latency chart's card.
+    const latency = screen.getByTestId('stats-trend-latency').closest('.card') as HTMLElement;
     expect(within(latency).getByTestId('estimated-badge')).toBeInTheDocument();
     const header = tableOf('stats-by-db').querySelector('th[data-column="p95_ms"]');
     expect(within(header as HTMLElement).getByTestId('estimated-badge')).toBeInTheDocument();
@@ -138,7 +155,7 @@ describe('SQL statement detail (05 §2.5-3)', () => {
     expect(value('stats-by-service', '12', 'share')).toBe('0.25');
     expect(
       tableOf('stats-by-service').querySelector('[data-row-key="11"] [data-column="share"]'),
-    ).toHaveTextContent('75%');
+    ).toHaveTextContent('75.0%');
     expect(screen.getByTestId('stats-raw-window')).toHaveAttribute('data-to', TO_ISO);
     expect(value('stats-by-instance', '7', 'count')).toBe('100');
     await user.click(within(tableOf('stats-by-service')).getAllByRole('link')[0] as HTMLElement);
@@ -194,9 +211,12 @@ describe('SQL statement detail (05 §2.5-3)', () => {
     answer(
       sqlDetail({
         sql_normalized: untrusted(payload),
-        sql_text: untrusted(payload),
+        // Different from the normalized text, so the captured text is shown too.
+        sql_text: untrusted(`${payload}\n-- captured`),
         by_db: XSS_PAYLOADS.map((item, index) =>
-          sqlRow({ db: { ...sqlRow().db, db_id: String(400 + index), target: untrusted(item) } }),
+          sqlRow({
+            db: { ...sqlRow().db, db_id: String(400 + index), name: null, target: untrusted(item) },
+          }),
         ),
       }),
     );
@@ -205,11 +225,40 @@ describe('SQL statement detail (05 §2.5-3)', () => {
     expect(screen.getByTestId('stats-sql-text')).toHaveTextContent(
       '<script>window.__xss=1</script>',
     );
-    for (const item of XSS_PAYLOADS) {
-      expect(within(tableOf('stats-by-db')).getAllByTitle(item).length).toBeGreaterThan(0);
+    // Each target by its short name (the URL without a JDBC scheme), as a text node.
+    for (const [index, item] of XSS_PAYLOADS.entries()) {
+      const cell = tableOf('stats-by-db').querySelector(
+        `[data-row-key="${String(400 + index)}"] [data-column="db"]`,
+      );
+      expect(cell?.textContent).toBe(shortJdbcUrl(item));
     }
     expect(findInjectedMarkup(page)).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+
+  it('shows the captured text only when it differs from the normalized statement', async () => {
+    answer(
+      sqlDetail({
+        sql_normalized: untrusted('SELECT * FROM orders WHERE id = ?'),
+        sql_text: untrusted('SELECT *\n  FROM orders\n WHERE id = ?'),
+      }),
+    );
+    await open(RANGE_QUERY);
+    expect(screen.getByTestId('stats-sql-normalized')).toHaveTextContent('FROM orders');
+    // The same statement up to white space: said once.
+    expect(screen.queryByTestId('stats-sql-text')).toBeNull();
+    expect(screen.queryByTestId('stats-sql-text-toggle')).toBeNull();
+  });
+
+  it('keeps a different captured text behind a closed disclosure', async () => {
+    answer(sqlDetail({ sql_text: untrusted('SELECT * FROM orders WHERE id = 42') }));
+    await open(RANGE_QUERY);
+    const section = screen.getByTestId('stats-sql-text-section');
+    expect(section.tagName).toBe('DETAILS');
+    expect(section).not.toHaveAttribute('open');
+    expect(screen.getByTestId('stats-sql-text-toggle')).toHaveTextContent(
+      'Show the SQL text as captured',
+    );
   });
 
   it('shows the empty state when the statement did not run in the range', async () => {

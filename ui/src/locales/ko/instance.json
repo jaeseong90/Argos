@@ -6,17 +6,18 @@
       "description": "삭제되었거나 링크의 id가 잘못되었을 수 있습니다. 앱의 인스턴스 목록을 열어 다른 인스턴스를 고르세요.",
       "list": "인스턴스 목록 열기"
     },
-    "operatorOnly": "$t(common:term.remoteCommand)과 스레드 덤프는 운영자 또는 관리자 역할이 필요합니다."
+    "operatorOnly": "$t(common:term.remoteCommand)과 스레드 덤프는 운영자 또는 관리자 역할이 필요합니다.",
+    "description": "선택한 기간에 이 서버 프로세스가 어떤 상태인지 보여 줍니다. 메모리·스레드·CPU·커넥션 풀, 설정, 명령, 스레드 덤프를 봅니다."
   },
   "tabs": {
-    "label": "인스턴스 구역",
+    "label": "인스턴스 탭",
     "metrics": "메트릭",
     "env": "환경",
     "commands": "명령",
     "dumps": "스레드 덤프"
   },
   "header": {
-    "app": "앱",
+    "app": "애플리케이션",
     "version": "버전",
     "agentVersion": "에이전트 버전",
     "compat": {
@@ -29,7 +30,7 @@
     "pid": "PID",
     "cgroup": "cgroup",
     "startedAt": "기동 시각",
-    "uptime": "업타임",
+    "uptime": "가동 시간",
     "restarts": "기간 내 재기동",
     "restartsHint": "선택한 기간에 시작된 에이전트 세션(start 이벤트) 수입니다.",
     "atLeast_other": "{{count, number}} 이상",
@@ -47,7 +48,8 @@
       "label": "가상 스레드:",
       "on": "사용",
       "off": "미사용"
-    }
+    },
+    "label": "인스턴스 정보"
   },
   "links": {
     "label": "관련 화면",
@@ -60,7 +62,7 @@
     "label": "인스턴스 메트릭",
     "baseline": "7일 전과 비교",
     "baselineFailed": "비교 데이터를 불러오지 못했습니다.",
-    "notMeasured": "측정 안 됨: 에이전트가 이 인스턴스에서 해당 시리즈를 보내지 않았습니다.",
+    "notMeasured": "이 인스턴스가 보고하지 않는 항목입니다.",
     "containerCpuLimit": "시스템 CPU는 컨테이너 한도 {{cores}}코어 기준입니다.",
     "heap": "힙·비힙 메모리",
     "memoryPools": "메모리 풀",
@@ -78,41 +80,49 @@
     "empty": {
       "title": "이 인스턴스가 보낸 메트릭이 없습니다.",
       "description": "에이전트가 메트릭을 보내면(5초마다) 나타납니다. 인스턴스가 접속 중인지 확인하거나 기간을 넓히세요."
-    }
+    },
+    "morePools_other": "사용량이 큰 풀 {{shown}}개만 그립니다. 나머지 {{count}}개는 차트에 없습니다.",
+    "companionMax": "점선: 최대값",
+    "companionTotal": "점선: 전체 용량",
+    "unreported": "이 인스턴스가 보고하지 않는 항목:"
   },
   "series": {
     "memoryUsed": "{{name}} 사용",
     "memoryMax": "{{name}} 최대",
-    "poolUsed": "{{name}} 사용",
+    "poolUsed": "{{name}}",
     "poolMax": "{{name}} 최대",
     "gcCount": "{{name}}",
     "gcPause": "{{name}} 정지",
-    "threadsLive": "활성",
+    "threadsLive": "현재",
     "threadsDaemon": "데몬",
-    "threadsPeak": "최대",
+    "threadsPeak": "최대(피크)",
     "threadsVirtualStarted": "시작된 가상 스레드",
-    "classesLoaded": "로드됨",
-    "classesUnloaded": "언로드됨",
+    "classesLoaded": "로드된 클래스",
+    "classesUnloaded": "언로드된 클래스",
     "cpuProcess": "프로세스",
     "cpuSystem": "시스템",
-    "fdOpen": "열림",
-    "fdMax": "최대",
+    "fdOpen": "열린 수",
+    "fdMax": "한도",
     "tomcatBusy": "{{name}} 사용 중 스레드",
     "tomcatThreads": "{{name}} 스레드",
     "tomcatThreadsMax": "{{name}} 최대 스레드",
     "tomcatConnections": "{{name}} 연결",
     "tomcatConnectionsMax": "{{name}} 최대 연결",
-    "jdbcActive": "{{name}} active",
-    "jdbcIdle": "{{name}} idle",
-    "jdbcWaiting": "{{name}} waiting",
-    "jdbcMax": "{{name}} max",
+    "jdbcActive": "{{name}} 사용 중 커넥션",
+    "jdbcIdle": "{{name}} 유휴 커넥션",
+    "jdbcWaiting": "{{name}} 대기 스레드",
+    "jdbcMax": "{{name}} 풀 크기",
     "systemMemoryUsed": "사용",
     "systemMemoryTotal": "전체",
     "containerMemoryLimit": "컨테이너 한도",
     "diskUsed": "{{name}} 사용",
     "diskTotal": "{{name}} 전체",
     "networkReceive": "{{name}} 수신",
-    "networkTransmit": "{{name}} 송신"
+    "networkTransmit": "{{name}} 송신",
+    "area": {
+      "heap": "힙",
+      "nonheap": "비힙"
+    }
   },
   "env": {
     "dump": {
@@ -195,10 +205,26 @@
     "compatUnsupported": "지원 안 됨",
     "ipMode": "IP 수집",
     "virtualThreads": "가상 스레드",
-    "lastHeartbeat": "마지막 heartbeat",
+    "lastHeartbeat": "마지막 수신",
     "empty": {
       "title": "이 앱에 접속한 인스턴스가 아직 없습니다.",
       "description": "Argos 에이전트와 이 앱의 토큰으로 애플리케이션을 시작하면 몇 초 안에 여기에 나타납니다."
+    },
+    "description": "이 애플리케이션을 실행 중인 각 인스턴스가 선택한 기간에 얼마나 바빴고 건강했는지 보여 줍니다.",
+    "count_other": "인스턴스 {{count, number}}개",
+    "tableTitle": "부하와 상태",
+    "tableDescription": "선택한 기간의 값입니다. 강조된 값은 다른 인스턴스와 비교해 눈에 띄게 다릅니다.",
+    "outlier": "다른 인스턴스와 비교해 눈에 띄게 다름",
+    "figuresFailed": "부하·상태 값을 불러오지 못했습니다. 목록에는 인스턴스만 보입니다.",
+    "compatOldShort": "구버전 에이전트",
+    "compatUnsupportedShort": "미지원 에이전트",
+    "columns": {
+      "tps": "TPS",
+      "p95": "p95",
+      "errorRate": "에러율",
+      "active": "액티브",
+      "cpu": "CPU",
+      "heap": "힙"
     }
   }
 }

@@ -7,49 +7,49 @@
    example values (local, like statusPill.css). */
 
 .issue-pill {
-  --issue-fg: var(--color-text, #1f2328);
-  --issue-bg: var(--color-bg, #ffffff);
-  --issue-dot: var(--status-unknown, #6b7280);
-  --issue-border: var(--color-border, #e2e5ea);
+  --issue-fg: var(--color-text);
+  --issue-bg: var(--color-bg);
+  --issue-dot: var(--status-unknown);
+  --issue-border: var(--color-border);
 
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--space-1, 4px);
-  padding: 0 var(--space-2, 8px);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
   border: 1px solid var(--issue-border);
   border-radius: 999px;
   background: var(--issue-bg);
   color: var(--issue-fg);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   line-height: 18px;
   white-space: nowrap;
 }
 
 .issue-pill--open {
-  --issue-dot: var(--color-primary, #2f6feb);
+  --issue-dot: var(--color-primary);
 }
 
 .issue-pill--regressed {
-  --issue-fg: var(--color-error-text, #a61b1b);
-  --issue-bg: #fff6f5;
-  --issue-dot: var(--status-down, #c62828);
-  --issue-border: #f0b4ae;
+  --issue-fg: var(--color-error-text);
+  --issue-bg: var(--status-down-bg);
+  --issue-dot: var(--status-down);
+  --issue-border: var(--status-down-border);
 
   font-weight: 700;
 }
 
 .issue-pill--resolved {
-  --issue-fg: var(--status-up-text, #1a7f37);
-  --issue-bg: #edf7f0;
-  --issue-dot: var(--status-up, #1a7f37);
+  --issue-fg: var(--status-up-text);
+  --issue-bg: var(--status-up-bg);
+  --issue-dot: var(--status-up);
   --issue-border: transparent;
 }
 
 .issue-pill--ignored {
-  --issue-fg: var(--color-text-muted, #5f6774);
-  --issue-bg: var(--color-surface, #f7f8fa);
-  --issue-dot: var(--status-unknown, #6b7280);
+  --issue-fg: var(--color-text-muted);
+  --issue-bg: var(--color-surface);
+  --issue-dot: var(--status-unknown);
   --issue-border: transparent;
 }
 
@@ -64,7 +64,7 @@
 .issue-cell {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -72,7 +72,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .issue-actions .control-button {
@@ -81,65 +81,29 @@
 
 .issue-actions--compact {
   flex-wrap: nowrap;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
-.issue-actions--compact .issue-actions__button {
-  min-height: 22px;
-  padding: 0 var(--space-1, 4px);
-  font-size: var(--fs-xs, 11px);
-}
-
-.issue-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2, 8px);
-  padding: var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #ffffff);
-  box-shadow: var(--shadow-card, 0 1px 2px rgb(16 24 40 / 5%));
-}
-
-.issue-panel--regressed {
-  border-color: #f0b4ae;
-  background: #fff6f5;
-}
-
-.issue-panel__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2, 8px);
-}
-
-.issue-panel__title {
+.issue-header-actions {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
 }
 
-.issue-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1, 4px);
+.issue-history > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .issue-note {
   max-width: 720px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
 }
 
 .issue-history {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -148,28 +112,28 @@
 .issue-history > li {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
-  padding-bottom: var(--space-2, 8px);
-  border-bottom: 1px solid var(--color-border, #e2e5ea);
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .issue-history__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
-  font-size: var(--fs-sm, 12px);
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
 }
 
 .issue-history__time {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .issue-history__version {
   display: inline-flex;
-  gap: var(--space-1, 4px);
-  color: var(--color-text-muted, #5f6774);
+  gap: var(--space-1);
+  color: var(--color-text-muted);
 }
 
 .issue-dialog__backdrop {
@@ -179,34 +143,34 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4, 16px);
-  background: rgb(0 0 0 / 35%);
+  padding: var(--space-4);
+  background: var(--scrim);
 }
 
 .issue-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   width: min(460px, 100%);
   max-height: calc(100vh - 32px);
-  padding: var(--space-4, 16px);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #ffffff);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
-  color: var(--color-text, #1f2328);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-dialog);
+  color: var(--color-text);
   overflow-y: auto;
 }
 
 .issue-dialog__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 700;
 }
 
 .issue-dialog__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -217,7 +181,7 @@
 .issue-dialog__footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .issue-dialog__footer .control-button {
@@ -227,29 +191,29 @@
 .issue-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
-  font-size: var(--fs-md, 13px);
+  gap: var(--space-1);
+  font-size: var(--fs-md);
 }
 
 .issue-field > label {
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .issue-input {
   min-height: 32px;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  border: 1px solid var(--color-border-strong, #878e99);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg, #ffffff);
-  color: var(--color-text, #1f2328);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
   font: inherit;
 }
 
 .issue-input:focus-visible {
-  outline: 3px solid var(--color-selected, #e6eefc);
+  outline: 3px solid var(--color-selected);
   outline-offset: 0;
-  border-color: var(--color-primary, #2f6feb);
+  border-color: var(--color-primary);
 }
 
 .issue-input--note {
@@ -258,13 +222,120 @@
 
 .issue-error {
   margin: 0;
-  color: var(--color-error-text, #a61b1b);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-error-text);
+  font-size: var(--fs-sm);
 }
 
 .issue-filter {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2, 8px);
-  font-size: var(--fs-sm, 12px);
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+/* The status chip of a list row that opens its actions (IssueStatusMenu): the pill inside a
+   borderless button with a caret; hover and focus outline the chip. */
+.issue-status-menu__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.issue-status-menu__chip:hover,
+.issue-status-menu__chip[aria-expanded='true'] {
+  border-color: var(--color-border-strong);
+}
+
+.issue-status-menu__chip:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* A 10px chevron, drawn by CSS (a "▾" glyph at 11px read as a dot, round 4 review P2). */
+.issue-status-menu__caret {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+}
+
+.issue-status-menu__list {
+  min-width: 160px;
+}
+
+/* Badges after an error class in the list: new (first seen inside the range) and regressed. */
+.issue-badge {
+  display: inline-block;
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.issue-badge--new {
+  border-color: var(--color-info-border);
+  background: var(--color-info-bg);
+  color: var(--color-primary-text);
+}
+
+.issue-badge--regressed {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--color-error-text);
+}
+
+/* A relative time ("5 min ago") of the list with the exact time in its tooltip. */
+.issue-seen {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.issue-seen--old {
+  color: var(--color-text-muted);
+}
+
+/* The affected services of a group: the first one and "+N". */
+.issue-services {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.issue-services > .safe-text {
+  min-width: 0;
+}
+
+.issue-services__more {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* The caret of the status chip, drawn by CSS (decorative). */
+.issue-status-menu__caret::after {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  content: '';
+  transform: rotate(45deg);
 }

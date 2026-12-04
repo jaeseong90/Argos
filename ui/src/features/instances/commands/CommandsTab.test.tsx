@@ -175,7 +175,7 @@ describe('commands tab: run, poll and errors', () => {
     const cases: [Response, string][] = [
       [errorBody(409, 'instance_offline'), enCommands.error.instance_offline],
       [errorBody(409, 'invalid_state'), enCommands.error.busy],
-      [errorBody(429, 'rate_limited', { headers: { 'Retry-After': '42' } }), 'Try again in 42 s.'],
+      [errorBody(429, 'rate_limited', { headers: { 'Retry-After': '42' } }), 'Try again in 42s.'],
       [errorBody(409, 'secret_unavailable'), enCommands.error.secret_unavailable],
     ];
     open('operator');

@@ -1,11 +1,11 @@
 {
   "page": {
     "title": "트랜잭션 탐색",
-    "fromSelection": "$t(common:term.xlog)에서 고른 영역으로 열림",
-    "fromRange": "선택한 시간 범위의 트랜잭션",
+    "description": "선택한 시간의 느리거나 실패한 요청을 찾아 시간이 어디에 쓰였는지 봅니다.",
+    "fromSelection": "$t(common:term.xlog)에서 고른 영역의 트랜잭션",
     "backToXlog": "$t(common:term.xlog)로 돌아가기",
     "rangeLimit": {
-      "title": "탐색은 한 번에 최대 24시간까지 찾습니다.",
+      "title": "탐색은 한 번에 최대 24시간까지 검색합니다.",
       "description": "더 짧은 범위를 고르면 그 범위의 트랜잭션을 보여 줍니다.",
       "last24h": "이 범위의 마지막 24시간",
       "last1h": "최근 1시간"
@@ -50,7 +50,7 @@
       "invalidRange": "밀리초를 정수로 입력하세요. 최대는 최소보다 작을 수 없습니다.",
       "invalidStatus": "100~599 사이의 HTTP 상태 코드를 입력하세요."
     },
-    "unapplied_other": "조건 {{count, number}}개는 검색할 수 없어 무시합니다. 검색은 제외 조건과 이 필드를 받지 않습니다."
+    "unapplied_other": "조건 {{count, number}}개는 검색에 쓸 수 없어 무시했습니다. 검색은 제외 조건과 이 항목을 지원하지 않습니다."
   },
   "facets": {
     "label": "패싯",
@@ -63,21 +63,21 @@
     "ok": "에러 없음",
     "noHttp": "HTTP 상태 없음",
     "unknownClass": "알 수 없는 클래스",
-    "top": "종류마다 큰 그룹 10개입니다.",
+    "top": "종류별로 건수가 많은 10개만 보여 줍니다.",
     "partial_other": "요약에 적용할 수 없는 조건 {{count, number}}개는 건수에 반영되지 않습니다.",
-    "userNotCollected": "사용자 ID: 이 앱은 수집하지 않습니다.",
-    "emptyTitle": "보여 줄 그룹 없음",
+    "userNotCollected": "사용자 ID: 이 애플리케이션은 수집하지 않습니다.",
+    "emptyTitle": "보여 줄 값이 없습니다",
     "emptyHint": "이 범위에서 이 조건에 맞는 트랜잭션이 없습니다.",
     "share": "트랜잭션 {{count, number}}건, {{share}}"
   },
   "summary": {
     "label": "요약",
     "count": "트랜잭션",
-    "p50": "p50",
+    "p50": "p50(중앙값)",
     "p95": "p95",
     "errors": "에러",
-    "composition": "평균 시간 구성",
-    "compositionListed": "목록에 있는 행의 평균 시간 구성",
+    "composition": "시간이 쓰인 곳(평균)",
+    "compositionListed": "시간이 쓰인 곳(목록의 요청 평균)",
     "sql": "SQL",
     "ext": "외부",
     "rest": "코드",
@@ -89,7 +89,7 @@
   },
   "list": {
     "title": "트랜잭션",
-    "groupBy": "묶기",
+    "groupBy": "묶어 보기",
     "group": {
       "list": "목록",
       "instance": "인스턴스별",
@@ -99,9 +99,10 @@
       "elapsed": "응답시간 긴 순",
       "ts": "최근 순"
     },
-    "countTop": "{{order}} · {{total, number}}건 중 {{shown, number}}건",
+    "countTop": "{{order}} · {{total, number}}건 중 {{shown, number}}건 표시",
     "countAll_other": "{{order}} · {{count, number}}건",
-    "truncated": "처음 {{shown, number}}행만 보여 줍니다. 나머지는 조건을 좁혀 보세요. CSV 내보내기는 최대 10,000행입니다.",
+    "truncated": "처음 {{shown, number}}건만 목록에 보여 줍니다. 나머지를 보려면 조건을 좁히세요. CSV 내보내기에는 최대 10,000건이 들어갑니다.",
+    "truncatedLabel": "일부만 표시하는 이유",
     "caption": "조건에 맞는 트랜잭션",
     "columns": {
       "time": "시각",

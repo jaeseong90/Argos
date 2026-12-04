@@ -22,7 +22,6 @@ import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { chartUnitOf, useAlertValueFormat, type AlertUnit } from '../../../components/AlertValue';
 import { LoadingState } from '../../../components/LoadingState';
 import { useFormat } from '../../../i18n/format';
-import { colorTokens } from '../../../styles/tokens';
 
 /** Wait after the last change before the preview request (docs/15 §9.9). */
 export const PREVIEW_DEBOUNCE_MS = 500;
@@ -94,7 +93,7 @@ function chartOf(
       label: labels.firing,
       unit: chartUnit,
       kind: 'area',
-      color: colorTokens['sev-critical'],
+      colorToken: 'sev-critical',
       // The value inside a firing interval, nothing outside: the area shades the intervals.
       values: ts.map((t, i) =>
         firings.some((firing) => t >= firing.from && t < firing.to) ? (values[i] ?? null) : null,
@@ -107,7 +106,8 @@ function chartOf(
       label: labels.threshold,
       unit: chartUnit,
       kind: 'line',
-      color: colorTokens['sev-warn'],
+      colorToken: 'sev-warn',
+      dash: true,
       values: ts.map(() => threshold),
     });
   }
@@ -289,6 +289,7 @@ export function RulePreview({ request, unsupported, unit, metricLabel }: RulePre
                 series={chart.series}
                 range={chart.range}
                 markers={chart.markers}
+                markerStyle="full"
                 height={160}
               />
             </div>

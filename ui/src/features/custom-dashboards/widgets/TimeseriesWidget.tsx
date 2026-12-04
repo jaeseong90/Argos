@@ -2,8 +2,10 @@
 //
 // Time series widget (docs/15 §9.14): application series of the dashboard API (`data.series`,
 // docs/14 §4.4) for each chosen application, or named instance metrics (`GET /instances/{id}/
-// metrics`, the names of `/metrics/names`), drawn by the shared TimeSeriesChart (uPlot; series
-// colours by position, lines break at missing buckets). At most 8 lines; series names that are
+// metrics`, the names of `/metrics/names`), drawn by the shared TimeSeriesChart (lines break at
+// missing buckets). Application series take their metric's fixed colour (charts/metricColors.ts,
+// docs/15 §13.1, the same as the dashboard); lines that would share a colour (two applications,
+// or TPS next to the average) take the next free palette colour. At most 8 lines; series names that are
 // collected (pools, instance metric names, application names) reach the DOM through the chart's
 // SafeText legend.
 import { useTranslation } from 'react-i18next';
@@ -11,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import type { Dashboard } from '../../../api/dashboard';
 import { untrustedEntries } from '../../../api/untrusted';
 import type { ChartSeries } from '../../../charts/chartModel';
+import { distinctTokens, metricColorToken, type ChartMetric } from '../../../charts/metricColors';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import type { ValueUnit } from '../../../utils/format';
 import {
@@ -27,6 +30,44 @@ import { WidgetEmpty, WidgetError, WidgetLoading } from './states';
 
 /** Lines one chart draws at most. */
 export const MAX_LINES = 8;
+
+/** The fixed colour metric of an application series (pools have none: one line per pool). */
+const SERIES_METRIC: Readonly<Record<AppSeries, ChartMetric | null>> = {
+  tps: 'tps',
+  count: 'count',
+  avg_ms: 'avg',
+  p95_ms: 'p95',
+  p99_ms: 'p99',
+  error_rate: 'error_rate',
+  active: 'active',
+  cpu: 'cpu',
+  system_cpu: 'system_cpu',
+  heap_used: 'heap_used',
+  heap_max: 'heap_max',
+  gc_pause_ms: 'gc_pause',
+  tomcat_busy_ratio: 'tomcat_busy',
+  pool_usage_ratio: null,
+  ext_time_ms: 'ext_time',
+  ext_errors: 'ext_errors',
+};
+
+/** Lines coloured by metric, without two lines of the chart sharing a colour. */
+export function colourLines(
+  lines: readonly (ChartSeries & { readonly metric: ChartMetric | null })[],
+): ChartSeries[] {
+  const tokens = distinctTokens(
+    lines.map((line) => (line.metric === null ? null : metricColorToken(line.metric))),
+  );
+  return lines.map((line, index) => ({
+    key: line.key,
+    label: line.label,
+    unit: line.unit,
+    values: line.values,
+    ...(line.kind === undefined ? {} : { kind: line.kind }),
+    ...(line.defaultHidden === true ? { defaultHidden: true } : {}),
+    colorToken: tokens[index] ?? 'series-1',
+  }));
+}
 
 export interface TimeseriesWidgetProps {
   readonly title: string;
@@ -111,7 +152,7 @@ function AppSeriesChart({
   }
   const first = queries.find((query) => query.data !== undefined)?.data;
   const ts = (first?.data.series.ts ?? []).map((value) => Date.parse(value));
-  const lines: ChartSeries[] = [];
+  const lines: (ChartSeries & { readonly metric: ChartMetric | null })[] = [];
   apps.forEach((appId, index) => {
     const answer = queries[index]?.data;
     if (answer === undefined) {
@@ -120,6 +161,10 @@ function AppSeriesChart({
     const grid = answer.data.series.ts.map((value) => Date.parse(value));
     const appName =
       env.appsById.get(appId)?.name ?? t('dashboards:widget.unknownApp', { id: appId });
+    // A p99 line next to the average or p95 starts hidden (legend turns it on), like the
+    // application dashboard's response time chart (docs/15 §13.1, round 4): its spikes flattened
+    // the other lines.
+    const p99Hidden = options.series.includes('avg_ms') || options.series.includes('p95_ms');
     for (const key of options.series) {
       for (const line of dashboardLines(answer.data.series, key)) {
         const name = line.suffix === null ? t(`dashboards:series.${key}`) : line.suffix;
@@ -129,11 +174,13 @@ function AppSeriesChart({
           unit: APP_SERIES[key],
           values: alignToGrid(line.values, grid, ts),
           kind: key === 'ext_errors' ? 'bar' : undefined,
+          defaultHidden: key === 'p99_ms' && p99Hidden,
+          metric: SERIES_METRIC[key],
         });
       }
     }
   });
-  const shown = lines.slice(0, MAX_LINES);
+  const shown = colourLines(lines.slice(0, MAX_LINES));
   if (
     ts.length === 0 ||
     shown.every((line) => line.values.every((v) => v === null || v === undefined))

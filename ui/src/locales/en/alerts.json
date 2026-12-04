@@ -62,15 +62,14 @@
     },
     "column": {
       "ts": "Time",
-      "app": "Application (env)",
-      "target": "Target",
+      "app": "Application · target",
       "rule": "Rule",
       "severity": "Severity",
       "transition": "Transition",
       "value": "Value / threshold",
       "duration": "Duration",
       "deliveries": "Deliveries",
-      "ackedBy": "Acknowledged by",
+      "ackedBy": "Ack'd by",
       "actions": "Actions"
     },
     "transitionTo": "to",
@@ -79,10 +78,11 @@
     "attempts_one": "{{count}} attempt",
     "attempts_other": "{{count}} attempts",
     "action": {
-      "deeplink": "Open",
+      "deeplink": "Open where it happened:",
       "editRule": "Edit rule",
       "ack": "Acknowledge",
-      "mute": "Mute target"
+      "mute": "Mute target",
+      "more": "More actions for this alert"
     },
     "ack": {
       "title": "Acknowledge alert",
@@ -103,21 +103,22 @@
       "none": "No alert is firing or acknowledged now.",
       "since": "since {{time}}",
       "ackedBy": "acknowledged by",
-      "truncated": "Only the newest 1,000 active alerts are listed."
+      "truncated": "Only the newest 1,000 active alerts are listed.",
+      "noneNext": "This is the healthy normal. Alerts appear here as soon as a rule fires."
     },
     "channelStatus": {
       "title": "Channel status",
       "loading": "Loading channels…",
-      "none": "No notification channel. Add one under Alert channels.",
+      "noneLine": "No notification channel yet: alerts are recorded but reach nobody.",
       "lastSuccess": "last success {{time}}",
       "lastFailure": "last failure {{time}}",
       "failures_one": "{{count}} consecutive failure",
-      "failures_other": "{{count}} consecutive failures"
+      "failures_other": "{{count}} consecutive failures",
+      "open": "Open notification channels"
     },
     "filter": {
       "label": "Alert filters",
       "allApps": "All applications",
-      "showAllApps": "Show all applications",
       "severity": "Severity",
       "severityAll": "All severities",
       "state": "State",
@@ -133,13 +134,15 @@
       "highlightMissing": "The linked alert event is not in this range or filter. Widen the range or clear the filters to find it.",
       "caption": "Alert state transitions, newest first",
       "loadMore": "Load more",
-      "loadingMore": "Loading…"
+      "loadingMore": "Loading…",
+      "description": "Newest first. A row opens where the alert happened; the menu acknowledges, edits the rule or mutes the target."
     },
     "empty": {
       "title": "No alert transitions in the selected range.",
       "filteredTitle": "No alert transitions match the filters in the selected range.",
       "description": "Widen the range, choose another application or clear the filters."
-    }
+    },
+    "description": "Every alert and what happened to it: the alerts active now, every state change in the range and who was told."
   },
   "stats": {
     "titleAll": "Alert statistics of all applications",
@@ -156,7 +159,8 @@
       "avgDuration": "Avg. duration",
       "timeToAck": "Avg. time to acknowledge",
       "timeToResolve": "Avg. time to recover"
-    }
+    },
+    "description": "Rules that fire most often, how long their alerts last and how fast people react."
   },
   "mutes": {
     "title": "Active mutes",
@@ -184,10 +188,12 @@
       "anyApp": "any application",
       "anyInstance": "every instance",
       "anyRule": "every rule"
-    }
+    },
+    "description": "Targets whose rules are paused, for example during maintenance.",
+    "emptyNext": "To pause the alerts of one target, use “Mute target” in the menu of an alert row."
   },
   "channels": {
-    "title": "Alert channels",
+    "title": "Notification channels",
     "readOnly": "Only administrators can change channels.",
     "caption": "Notification channels",
     "column": {
@@ -204,7 +210,8 @@
       "test": "Send test",
       "edit": "Edit",
       "rotate": "Rotate signing key",
-      "delete": "Delete"
+      "delete": "Delete",
+      "more": "More actions for this channel"
     },
     "empty": {
       "title": "No notification channel yet.",
@@ -280,7 +287,8 @@
       "copyFailed": "Copying failed: select the text and copy it.",
       "close": "Done",
       "previousValid": "The previous key keeps signing until {{time}}."
-    }
+    },
+    "description": "Where alerts are sent: webhooks, Slack and email. Send a test to check a channel before a real alert needs it."
   },
   "rules": {
     "list": {
@@ -294,7 +302,14 @@
       "enabledOnly": "Enabled only",
       "disabledOnly": "Disabled only",
       "emptyTitle": "No alert rules",
-      "emptyDescription": "Create a rule from a default template, or start a new rule."
+      "emptyDescription": "Create a rule from a default template, or start a new rule.",
+      "description": "The conditions that raise an alert, grouped by application. An alert reaches people only through a notification channel.",
+      "count_one": "{{count}} rule",
+      "count_other": "{{count}} rules",
+      "emptyFilteredTitle": "No alert rules match the filters",
+      "openChannels": "Open notification channels",
+      "noChannelNotice_one": "{{count}} rule has no notification channel: its alerts are recorded but reach nobody.",
+      "noChannelNotice_other": "{{count}} rules have no notification channel: their alerts are recorded but reach nobody."
     },
     "columns": {
       "name": "Name",
@@ -305,7 +320,7 @@
       "thresholds": "Warning / critical",
       "evaluationUnit": "Evaluated per",
       "channels": "Channels",
-      "noChannels": "No channels",
+      "noChannels": "No channel",
       "enabled": "State",
       "updatedAt": "Last changed",
       "actions": "Actions"
@@ -327,7 +342,9 @@
       "remove": "Remove",
       "addActiveTime": "Add active time",
       "addMuteSchedule": "Add mute schedule",
-      "openRunbook": "Open runbook"
+      "openRunbook": "Open runbook",
+      "menu": "More actions for this rule",
+      "edit": "Edit"
     },
     "editor": {
       "back": "Back to alert rules",
@@ -338,7 +355,8 @@
       "invalid_other": "{{count}} fields need a fix before the rule can be saved.",
       "fromTemplate": "Created from the template \"{{name}}\".",
       "changedCount_one": "{{count}} field differs from the template.",
-      "changedCount_other": "{{count}} fields differ from the template."
+      "changedCount_other": "{{count}} fields differ from the template.",
+      "description": "What to watch, when it counts as a problem and who is told. The preview shows how often the rule would have fired in the last 7 days."
     },
     "sections": {
       "target": "Target, kind and metric",
@@ -387,7 +405,7 @@
       "env": "Leave empty to watch every environment of the application.",
       "ids": "Comma separated ids; empty watches all.",
       "idsOtherType": "Used when the target type is {{type}}.",
-      "window": "Data the rule evaluates, e.g. 30s, 5m, 1h (5 s to 24 h).",
+      "window": "Data the rule evaluates, e.g. 30s, 5m, 1h (5s to 24h).",
       "for": "How long the condition must hold before the alert fires, e.g. 0s, 5m.",
       "minSamples": "Requests needed in the window before the rule evaluates (low traffic does not fire).",
       "minSamplesNotRequest": "Only request metrics use a minimum number of samples.",
@@ -453,6 +471,10 @@
       "app": "Whole application",
       "instance": "Each instance"
     },
+    "evaluationUnitShort": {
+      "app": "Application",
+      "instance": "Per instance"
+    },
     "noData": {
       "ignore": "Ignore",
       "warn": "Warning alert",
@@ -469,8 +491,9 @@
     },
     "channels": {
       "loading": "Loading channels…",
-      "none": "No channels yet. An administrator adds them under Alert channels.",
-      "missing": "Deleted channel"
+      "none": "No channels yet. An administrator adds them under Notification channels.",
+      "missing": "Deleted channel",
+      "noneHint": "Alerts of this rule reach nobody. Add a notification channel to the rule."
     },
     "template": {
       "suggestions": "Allowed variables",
@@ -502,7 +525,7 @@
       "unsupported": "The preview is not available for this metric.",
       "invalid": "Complete the target, metric and condition to see the preview.",
       "rateLimited": "Too many previews right now. Try again in a moment.",
-      "rateLimitedAfter": "Too many previews right now. Try again in {{seconds}} s.",
+      "rateLimitedAfter": "Too many previews right now. Try again in {{seconds}}s.",
       "error": "The preview could not be calculated.",
       "requestId": "Request id: {{id}}",
       "retry": "Retry"
@@ -542,6 +565,24 @@
       "templateForbidden": "Only the listed variables can be used in the message template.",
       "templateForbiddenRefs": "Not allowed:",
       "invalid": "Invalid value."
+    },
+    "thresholds": {
+      "warn": "Warn",
+      "critical": "Crit",
+      "criticalWhenDown": "Critical when down",
+      "warnWhenDown": "Warning when down"
+    },
+    "group": {
+      "groups_one": "{{count}} group",
+      "groups_other": "{{count}} groups",
+      "firing_one": "{{count}} firing",
+      "firing_other": "{{count}} firing",
+      "noChannel_one": "{{count}} without a channel",
+      "noChannel_other": "{{count}} without a channel",
+      "disabled_one": "{{count}} disabled",
+      "disabled_other": "{{count}} disabled",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all"
     }
   }
 }

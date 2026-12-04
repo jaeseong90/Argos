@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import type { Instance, InstanceEvent } from '../../../api/instances';
+import { Card } from '../../../components/Card';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import { StatusBadge } from '../../../components/StatusBadge';
@@ -115,184 +117,194 @@ export function InstanceHeader({
         : null;
 
   return (
-    <header className="instance-header" data-testid="instance-header">
-      <div className="instance-header__title-row">
-        <h1 id="instance-title" className="instance-header__title">
-          <SafeText value={instance.name} data-testid="instance-name" />
-        </h1>
-        <StatusBadge
-          status={instance.state}
-          warnReasons={warnReasons(instance)}
-          data-testid="instance-meta-state"
-        />
-        <span
-          className={`instance-badge instance-badge--ip-${ipMode ?? 'unknown'}`}
-          data-testid="instance-meta-ip-mode"
-          data-value={ipMode ?? undefined}
-          data-missing={ipMode === null ? 'true' : undefined}
-        >
-          {t('instance:header.ipMode.label')} {ipLabel === null ? <Missing /> : ipLabel}
-        </span>
-        <span
-          className={`instance-badge instance-badge--vt-${vt ?? 'unknown'}`}
-          data-testid="instance-meta-virtual-threads"
-          data-value={vt ?? undefined}
-          data-missing={vt === null ? 'true' : undefined}
-        >
-          {t('instance:header.virtualThreads.label')} {vtLabel === null ? <Missing /> : vtLabel}
-        </span>
-      </div>
-      <dl className="instance-header__grid">
-        <Item id="app" label={t('instance:header.app')} value={appId}>
-          <SafeText value={instance.app.name} />
-          <span className="instance-header__env">
-            <SafeText value={instance.app.env} data-testid="instance-meta-env" />
-          </span>
-        </Item>
-        <Item id="version" label={t('instance:header.version')}>
-          <SafeText value={instance.version} />
-        </Item>
-        <Item id="agent-version" label={t('instance:header.agentVersion')} value={compat}>
-          <SafeText value={instance.agent_version} />
-          {compat === 'old' ? (
+    <div className="instance-header" data-testid="instance-header">
+      <PageHeader
+        titleId="instance-title"
+        className="instance-header__title-row"
+        title={<SafeText value={instance.name} data-testid="instance-name" />}
+        meta={
+          <>
+            <StatusBadge
+              status={instance.state}
+              warnReasons={warnReasons(instance)}
+              data-testid="instance-meta-state"
+            />
             <span
-              className="instance-warning instance-warning--warn"
-              role="note"
-              data-testid="instance-compat-warning"
-              data-compat="old"
+              className={`instance-badge instance-badge--ip-${ipMode ?? 'unknown'}`}
+              data-testid="instance-meta-ip-mode"
+              data-value={ipMode ?? undefined}
+              data-missing={ipMode === null ? 'true' : undefined}
             >
-              {t('instance:header.compat.old')}
+              {t('instance:header.ipMode.label')} {ipLabel === null ? <Missing /> : ipLabel}
             </span>
-          ) : compat === 'unsupported' ? (
             <span
-              className="instance-warning instance-warning--error"
-              role="note"
-              data-testid="instance-compat-warning"
-              data-compat="unsupported"
+              className={`instance-badge instance-badge--vt-${vt ?? 'unknown'}`}
+              data-testid="instance-meta-virtual-threads"
+              data-value={vt ?? undefined}
+              data-missing={vt === null ? 'true' : undefined}
             >
-              {t('instance:header.compat.unsupported')}
+              {t('instance:header.virtualThreads.label')} {vtLabel === null ? <Missing /> : vtLabel}
             </span>
-          ) : null}
-        </Item>
-        <Item id="jvm" label={t('instance:header.jvm')}>
-          {instance.jvm_version === null && instance.jvm_vendor === null ? (
-            <Missing />
-          ) : (
-            <>
-              <SafeText value={instance.jvm_version} />{' '}
-              <span className="instance-header__muted">
-                <SafeText value={instance.jvm_vendor} />
+          </>
+        }
+        description={t('instance:page.description')}
+      />
+      <Card className="instance-header__card" aria-label={t('instance:header.label')}>
+        <dl className="instance-header__grid">
+          <Item id="app" label={t('instance:header.app')} value={appId}>
+            <SafeText value={instance.app.name} />
+            <span className="instance-header__env">
+              <SafeText value={instance.app.env} data-testid="instance-meta-env" />
+            </span>
+          </Item>
+          <Item id="version" label={t('instance:header.version')}>
+            <SafeText value={instance.version} />
+          </Item>
+          <Item id="agent-version" label={t('instance:header.agentVersion')} value={compat}>
+            <SafeText value={instance.agent_version} />
+            {compat === 'old' ? (
+              <span
+                className="instance-warning instance-warning--warn"
+                role="note"
+                data-testid="instance-compat-warning"
+                data-compat="old"
+              >
+                {t('instance:header.compat.old')}
               </span>
-            </>
-          )}
-        </Item>
-        <Item id="os" label={t('instance:header.os')}>
-          <SafeText value={instance.os} />
-        </Item>
-        <Item id="host" label={t('instance:header.host')}>
-          <SafeText value={instance.host} />
-        </Item>
-        <Item id="pid" label={t('instance:header.pid')} value={instance.pid}>
-          {instance.pid === null ? <Missing /> : String(instance.pid)}
-        </Item>
-        <Item id="cgroup" label={t('instance:header.cgroup')}>
-          <SafeText value={instance.cgroup} />
-        </Item>
-        <Item
-          id="started-at"
-          label={t('instance:header.startedAt')}
-          value={startedAt !== null && Number.isFinite(startedAt) ? startedAt : null}
-        >
-          {startedAt === null || !Number.isFinite(startedAt) ? (
-            <Missing />
-          ) : (
-            <time
-              dateTime={instance.started_at ?? undefined}
-              title={format.dateTimeWithOffset(startedAt)}
-            >
-              {format.dateTime(startedAt)}
-            </time>
-          )}
-        </Item>
-        <Item id="uptime" label={t('instance:header.uptime')} value={uptime}>
-          {uptime === null ? <Missing /> : format.duration(uptime)}
-        </Item>
-        <Item id="restarts" label={t('instance:header.restarts')} value={restarts}>
-          {restarts === null ? (
-            <Missing />
-          ) : (
-            <span title={t('instance:header.restartsHint')}>
-              {eventsTruncated
-                ? t('instance:header.atLeast', { count: restarts })
-                : format.number(restarts)}
-            </span>
-          )}
-        </Item>
-        <Item id="clock-skew" label={t('common:term.clockSkew')} value={instance.clock_skew_ms}>
-          <ValueText value={instance.clock_skew_ms} unit="ms" />
-          {skewWarn ? (
-            <span
-              className="instance-warning instance-warning--warn"
-              role="note"
-              data-testid="instance-clock-skew-warning"
-            >
-              {t('instance:header.clockSkewWarn')}
-            </span>
-          ) : null}
-        </Item>
-        <Item id="drops" label={t('instance:header.drops')} value={instance.drops_24h}>
-          <ValueText value={instance.drops_24h} unit="count" />
-        </Item>
-        <Item
-          id="modules-disabled"
-          label={t('instance:header.modulesDisabled')}
-          value={modules === null ? null : modules.length}
-        >
-          {modules === null ? (
-            <Missing />
-          ) : modules.length === 0 ? (
-            t('instance:header.modulesNone')
-          ) : (
-            <ul className="instance-header__modules" data-testid="instance-modules-disabled">
-              {modules.map((name) => (
-                <li key={name} className="instance-warning instance-warning--warn">
-                  <SafeText value={name} mono />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Item>
-      </dl>
-      <nav className="instance-header__links" aria-label={t('instance:links.label')}>
-        <SafeLink
-          href={instanceXLogUrl(appId, id, current)}
-          onNavigate={go}
-          data-testid="instance-link-xlog"
-        >
-          {t('instance:links.xlog')}
-        </SafeLink>
-        <SafeLink
-          href={instanceActiveUrl(appId, id, current)}
-          onNavigate={go}
-          data-testid="instance-link-active"
-        >
-          {t('instance:links.active')}
-        </SafeLink>
-        <SafeLink
-          href={instanceAlertsUrl(appId, current)}
-          onNavigate={go}
-          data-testid="instance-link-alerts"
-        >
-          {t('instance:links.alerts')}
-        </SafeLink>
-        <SafeLink
-          href={configHistoryUrl(appId, current)}
-          onNavigate={go}
-          data-testid="instance-link-config"
-        >
-          {t('instance:links.config')}
-        </SafeLink>
-      </nav>
-    </header>
+            ) : compat === 'unsupported' ? (
+              <span
+                className="instance-warning instance-warning--error"
+                role="note"
+                data-testid="instance-compat-warning"
+                data-compat="unsupported"
+              >
+                {t('instance:header.compat.unsupported')}
+              </span>
+            ) : null}
+          </Item>
+          <Item id="jvm" label={t('instance:header.jvm')}>
+            {instance.jvm_version === null && instance.jvm_vendor === null ? (
+              <Missing />
+            ) : (
+              <>
+                <SafeText value={instance.jvm_version} />{' '}
+                <span className="instance-header__muted">
+                  <SafeText value={instance.jvm_vendor} />
+                </span>
+              </>
+            )}
+          </Item>
+          <Item id="os" label={t('instance:header.os')}>
+            <SafeText value={instance.os} />
+          </Item>
+          <Item id="host" label={t('instance:header.host')}>
+            <SafeText value={instance.host} />
+          </Item>
+          <Item id="pid" label={t('instance:header.pid')} value={instance.pid}>
+            {instance.pid === null ? <Missing /> : String(instance.pid)}
+          </Item>
+          <Item id="cgroup" label={t('instance:header.cgroup')}>
+            <SafeText value={instance.cgroup} />
+          </Item>
+          <Item
+            id="started-at"
+            label={t('instance:header.startedAt')}
+            value={startedAt !== null && Number.isFinite(startedAt) ? startedAt : null}
+          >
+            {startedAt === null || !Number.isFinite(startedAt) ? (
+              <Missing />
+            ) : (
+              <time
+                dateTime={instance.started_at ?? undefined}
+                title={format.dateTimeWithOffset(startedAt)}
+              >
+                {format.dateTime(startedAt)}
+              </time>
+            )}
+          </Item>
+          <Item id="uptime" label={t('instance:header.uptime')} value={uptime}>
+            {uptime === null ? <Missing /> : format.duration(uptime)}
+          </Item>
+          <Item id="restarts" label={t('instance:header.restarts')} value={restarts}>
+            {restarts === null ? (
+              <Missing />
+            ) : (
+              <span title={t('instance:header.restartsHint')}>
+                {eventsTruncated
+                  ? t('instance:header.atLeast', { count: restarts })
+                  : format.number(restarts)}
+              </span>
+            )}
+          </Item>
+          <Item id="clock-skew" label={t('common:term.clockSkew')} value={instance.clock_skew_ms}>
+            <ValueText value={instance.clock_skew_ms} unit="ms" />
+            {skewWarn ? (
+              <span
+                className="instance-warning instance-warning--warn"
+                role="note"
+                data-testid="instance-clock-skew-warning"
+              >
+                {t('instance:header.clockSkewWarn')}
+              </span>
+            ) : null}
+          </Item>
+          <Item id="drops" label={t('instance:header.drops')} value={instance.drops_24h}>
+            <ValueText value={instance.drops_24h} unit="count" />
+          </Item>
+          <Item
+            id="modules-disabled"
+            label={t('instance:header.modulesDisabled')}
+            value={modules === null ? null : modules.length}
+          >
+            {modules === null ? (
+              <Missing />
+            ) : modules.length === 0 ? (
+              t('instance:header.modulesNone')
+            ) : (
+              <ul className="instance-header__modules" data-testid="instance-modules-disabled">
+                {modules.map((name) => (
+                  <li key={name} className="instance-warning instance-warning--warn">
+                    <SafeText value={name} mono />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Item>
+        </dl>
+        <nav className="instance-header__links" aria-label={t('instance:links.label')}>
+          <span className="instance-header__links-label" aria-hidden="true">
+            {t('instance:links.label')}
+          </span>
+          <SafeLink
+            href={instanceXLogUrl(appId, id, current)}
+            onNavigate={go}
+            data-testid="instance-link-xlog"
+          >
+            {t('instance:links.xlog')}
+          </SafeLink>
+          <SafeLink
+            href={instanceActiveUrl(appId, id, current)}
+            onNavigate={go}
+            data-testid="instance-link-active"
+          >
+            {t('instance:links.active')}
+          </SafeLink>
+          <SafeLink
+            href={instanceAlertsUrl(appId, current)}
+            onNavigate={go}
+            data-testid="instance-link-alerts"
+          >
+            {t('instance:links.alerts')}
+          </SafeLink>
+          <SafeLink
+            href={configHistoryUrl(appId, current)}
+            onNavigate={go}
+            data-testid="instance-link-config"
+          >
+            {t('instance:links.config')}
+          </SafeLink>
+        </nav>
+      </Card>
+    </div>
   );
 }

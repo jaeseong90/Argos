@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Tabs of the service hub (docs/15 §9.13, 05 §2.5-2 교차 뷰): SQL, external calls, error groups,
-// instances and representative transactions, as URL state (`tab=`). The raw window note heads the
-// card: the SQL statements, outgoing calls and instances come from the raw rows of the last 24 h of
-// the range at most (docs/14 §4.8).
+// instances and representative transactions, as URL state (`tab=`). The raw window note sits at the
+// right of the tab bar (an info icon; a line of text when the window is shorter than the range):
+// the SQL statements, outgoing calls and instances come from the raw rows of the last 24 h of the
+// range at most (docs/14 §4.8). A tab with no rows is dimmed.
 //
 // - SQL (`stats-top-sql`): the service's statements with the share of its transactions that ran
 //   each, and per statement the JDBC target and the exact per-execution figures over all services
@@ -20,19 +21,23 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { errorInfo } from '../../../../api/errors';
-import type { ServiceDetail, StatsBreakdown } from '../../../../api/stats';
+import type { ServiceDetail, StatsBreakdown, StatsRange } from '../../../../api/stats';
 import type { TransactionSearchRow } from '../../../../api/transactionSearch';
 import { untrusted, type Untrusted } from '../../../../api/untrusted';
 import { DataTable, type DataTableColumn } from '../../../../components/DataTable';
+import { DbTargetName } from '../../../../components/DbTargetName';
 import { ErrorState } from '../../../../components/ErrorState';
-import { SafeText } from '../../../../components/SafeText';
+import { InfoTip } from '../../../../components/InfoTip';
+import { ValueText } from '../../../../components/ValueText';
 import { useFormat } from '../../../../i18n/format';
 import { SERVICE_DETAIL_TABS } from '../../../../state/urlState';
+import { dbTargetLabel } from '../../../../utils/dbTarget';
+import { formatRowTime } from '../../../explore/model/rowTime';
 import { BreakdownTable } from '../../common/BreakdownTable';
 import { StatsValue } from '../../common/cells';
 import { linkColumn, numberColumn } from '../../common/columns';
 import type { StatsQueryResult } from '../../common/data';
-import { RawWindowNote } from '../../common/DetailParts';
+import { RawWindowNote, rawWindowCovers } from '../../common/DetailParts';
 import { namedInstanceRows } from '../../common/instances';
 
 import type { RepresentativeRows } from './hubData';
@@ -43,6 +48,8 @@ export type HubTab = (typeof SERVICE_DETAIL_TABS)[number];
 export interface HubTabsProps {
   readonly appId: number;
   readonly detail: ServiceDetail;
+  /** The query range (whether the raw window spans it). */
+  readonly range: StatsRange;
   readonly tab: HubTab;
   readonly onTab: (tab: HubTab) => void;
   readonly sqlRows: readonly HubSqlRow[];
@@ -79,6 +86,14 @@ function TabPanel({ tab, children }: { readonly tab: HubTab; readonly children: 
   );
 }
 
+/** A number with exactly one decimal ("85.0", "2.2"). */
+function formatOneDecimal(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
 function SqlTable({
   rows,
   status,
@@ -88,10 +103,11 @@ function SqlTable({
   readonly status: 'loading' | 'error' | 'ready';
   readonly href: (sqlId: string) => string;
 }) {
-  const { t } = useTranslation(['common', 'stats']);
+  const { t, i18n } = useTranslation(['common', 'stats']);
+  const locale = i18n.resolvedLanguage ?? 'en';
   const navigate = useNavigate();
-  const columns = useMemo<DataTableColumn<HubSqlRow>[]>(
-    () => [
+  const columns = useMemo<DataTableColumn<HubSqlRow>[]>((): DataTableColumn<HubSqlRow>[] => {
+    const all: DataTableColumn<HubSqlRow>[] = [
       linkColumn<HubSqlRow>({
         id: 'name',
         header: t('stats:columns.sql'),
@@ -103,19 +119,19 @@ function SqlTable({
         mono: true,
         maxLines: 1,
         hideable: false,
-        // The tab card is about 800 px wide at 1366: every column fits without a scrollbar.
-        width: 200,
+        // The statement takes the spare width (round 3 review P1 2); the tab card is the full
+        // content width below 1600 px (Dependencies under it).
+        width: 240,
+        grow: 3,
       }),
       {
         id: 'db',
         header: t('stats:columns.db'),
-        value: (row) => row.db?.name ?? row.db?.host ?? row.db?.target ?? null,
-        width: 100,
+        value: (row) => (row.db === null ? null : dbTargetLabel(row.db)),
+        width: 88,
         render: (row) => (
           <span className="hub-db">
-            <SafeText
-              value={row.db === null ? null : (row.db.name ?? row.db.host ?? row.db.target)}
-            />
+            <DbTargetName db={row.db} />
             {row.moreDbs > 0 ? (
               <span className="stats-badge">
                 {t('stats:hub.sql.moreDbs', { count: row.moreDbs })}
@@ -130,7 +146,8 @@ function SqlTable({
         kind: 'ratio',
         value: (row) => row.share,
         sortable: true,
-        width: 150,
+        width: 120,
+        fill: true,
         render: (row) => (
           <span className="hub-share">
             <span className="hub-share__track" aria-hidden="true">
@@ -161,18 +178,36 @@ function SqlTable({
         rangeFilter: false,
         width: 96,
       }),
-      numberColumn<HubSqlRow>({
-        id: 'rows',
-        header: t('stats:hub.sql.rowsPerExec'),
-        unit: 'none',
-        value: (row) => row.rowsPerExec,
-        sortable: true,
-        rangeFilter: false,
-        width: 88,
-      }),
-    ],
-    [t, href, navigate],
-  );
+      {
+        // One decimal for every row ("85.0", "10.5", "2.2"): ragged precision reads as noise
+        // (round 3 review P2); the raw value stays in data-value.
+        ...numberColumn<HubSqlRow>({
+          id: 'rows',
+          header: t('stats:hub.sql.rowsPerExec'),
+          unit: 'none',
+          value: (row) => row.rowsPerExec,
+          sortable: true,
+          rangeFilter: false,
+          width: 88,
+        }),
+        render: (row) => (
+          <span
+            className="stats-value"
+            data-testid="stats-value"
+            data-value={row.rowsPerExec === null ? '' : String(row.rowsPerExec)}
+            data-missing={row.rowsPerExec === null ? 'true' : undefined}
+          >
+            {row.rowsPerExec === null ? (
+              <ValueText value={null} unit="none" />
+            ) : (
+              formatOneDecimal(row.rowsPerExec, locale)
+            )}
+          </span>
+        ),
+      },
+    ];
+    return all.map((column) => ({ ...column, hideable: false }));
+  }, [t, locale, href, navigate]);
   return (
     <section
       className="stats-section"
@@ -182,9 +217,11 @@ function SqlTable({
       <h2 id="stats-top-sql-title" className="visually-hidden">
         {t('stats:services.cross.sql')}
       </h2>
-      <p className="hub-muted" data-testid="service-hub-sql-note">
-        {status === 'error' ? t('stats:hub.sql.noteFailed') : t('stats:hub.sql.note')}
-      </p>
+      {status === 'error' ? (
+        <p className="hub-muted" data-testid="service-hub-sql-note">
+          {t('stats:hub.sql.noteFailed')}
+        </p>
+      ) : null}
       <DataTable
         tableId="stats-top-sql"
         caption={t('stats:services.cross.sql')}
@@ -193,6 +230,8 @@ function SqlTable({
         rowKey={(row) => row.id}
         dataComplete
         density="dense"
+        // The tab says how many; every column is shown (no chooser above ten rows).
+        showRowCount={false}
         loading={status === 'loading'}
         empty={{ title: t('stats:services.cross.sqlEmpty') }}
       />
@@ -230,7 +269,7 @@ function RepresentativeTable({
         : which === 'error'
           ? t('stats:hub.representative.error')
           : t('stats:hub.representative.typical');
-    return [
+    const all: DataTableColumn<RepresentativeRow>[] = [
       {
         id: 'which',
         header: t('stats:hub.representative.which'),
@@ -242,7 +281,8 @@ function RepresentativeTable({
         header: t('stats:related.ts'),
         value: (row) => {
           const ms = Date.parse(row.row.ts);
-          return Number.isFinite(ms) ? format.dateTime(ms) : row.row.ts;
+          // The transaction lists' one date-time form ("Dec 3 10:32:01").
+          return Number.isFinite(ms) ? formatRowTime(ms, format.locale) : row.row.ts;
         },
         href: (row) => transactionHref(row.row),
         onNavigate: (path) => {
@@ -310,6 +350,7 @@ function RepresentativeTable({
         width: 140,
       },
     ];
+    return all.map((column) => ({ ...column, hideable: false }));
   }, [t, format, navigate, transactionHref, instanceNames]);
   if (query.status === 'error' && data === null) {
     return (
@@ -330,7 +371,6 @@ function RepresentativeTable({
       <h2 id="stats-representative-title" className="visually-hidden">
         {t('stats:hub.representative.title')}
       </h2>
-      <p className="hub-muted">{t('stats:hub.representative.note')}</p>
       <DataTable
         tableId="stats-representative-tx"
         caption={t('stats:hub.representative.title')}
@@ -339,6 +379,7 @@ function RepresentativeTable({
         rowKey={(row) => `${row.which}:${row.row.tx_id}`}
         dataComplete
         density="dense"
+        showRowCount={false}
         loading={query.status === 'loading'}
         rowAttributes={(row) => ({ 'data-which': row.which })}
         onRowOpen={(row) => {
@@ -353,6 +394,7 @@ function RepresentativeTable({
 export function HubTabs({
   appId,
   detail,
+  range,
   tab,
   onTab,
   sqlRows,
@@ -406,6 +448,19 @@ export function HubTabs({
     }
   };
 
+  // Developer-level notes of a panel (where its rows come from) sit behind an info icon at the
+  // right of the tab bar, with the raw window of the raw-row panels (docs/15 §13.1 문구).
+  const panelNote: string | null =
+    tab === 'sql'
+      ? t('stats:hub.sql.note')
+      : tab === 'external'
+        ? t('stats:hub.external.note')
+        : tab === 'transactions'
+          ? t('stats:hub.representative.note')
+          : null;
+  const rawShown = tab !== 'errors' && !(tab === 'transactions' && detail.raw_window === null);
+  const rawCovers = rawWindowCovers(detail.raw_window, range);
+
   let panel: ReactNode;
   switch (tab) {
     case 'sql':
@@ -419,9 +474,10 @@ export function HubTabs({
           nameHeader={t('stats:columns.host')}
           rows={detail.top_external}
           metrics={['count', 'errors', 'avg_ms']}
+          countHeader={t('stats:columns.countCalls')}
           href={(row) => links.external(row.id)}
           mono
-          note={t('stats:hub.external.note')}
+          framed={false}
           emptyText={t('stats:services.cross.externalEmpty')}
         />
       );
@@ -434,8 +490,10 @@ export function HubTabs({
           nameHeader={t('stats:columns.errorGroup')}
           rows={detail.top_error_groups}
           metrics={['count', 'share']}
+          countHeader={t('stats:columns.countOccurrences')}
           href={(row) => links.errorGroup(row.id)}
           mono
+          framed={false}
           emptyText={t('stats:services.cross.errorsEmpty')}
         />
       );
@@ -447,7 +505,9 @@ export function HubTabs({
           title={t('stats:breakdown.byInstance')}
           nameHeader={t('stats:columns.instance')}
           rows={instances}
+          countHeader={t('stats:columns.countRequests')}
           href={(row) => (/^\d{1,10}$/.test(row.id) ? links.instance(Number(row.id)) : null)}
+          framed={false}
           emptyText={t('stats:breakdown.rawEmpty')}
         />
       );
@@ -455,7 +515,7 @@ export function HubTabs({
     case 'transactions':
       panel =
         detail.raw_window === null ? (
-          <RawWindowNote window={null} />
+          <RawWindowNote window={null} range={range} />
         ) : (
           <RepresentativeTable
             query={representative}
@@ -466,6 +526,7 @@ export function HubTabs({
       break;
   }
 
+  const notePanel = panelNote !== null && !(tab === 'sql' && sqlStatus === 'error');
   return (
     <section
       className="hub-card hub-tabs-card"
@@ -473,40 +534,57 @@ export function HubTabs({
       data-testid="service-hub-tabs"
       data-app={appId}
     >
-      <div className="hub-tabs" role="tablist" aria-label={t('stats:services.cross.label')}>
-        {SERVICE_DETAIL_TABS.map((value) => {
-          const selected = value === tab;
-          const count = counts[value];
-          return (
-            <button
-              key={value}
-              ref={(element) => {
-                if (element === null) tabRefs.current.delete(value);
-                else tabRefs.current.set(value, element);
-              }}
-              type="button"
-              role="tab"
-              id={`service-hub-tab-${value}`}
-              aria-selected={selected}
-              // Only the shown panel exists: a reference to a missing id is invalid ARIA.
-              aria-controls={selected ? `service-hub-panel-${value}` : undefined}
-              tabIndex={selected ? 0 : -1}
-              className="hub-tab"
-              onClick={() => {
-                if (!selected) onTab(value);
-              }}
-              onKeyDown={onKeyDown}
-              data-testid={`stats-cross-tab-${value}`}
-            >
-              {label(value)}
-              {count === null ? null : <span className="hub-tab__count">{count}</span>}
-            </button>
-          );
-        })}
+      <div className="hub-tabs-bar">
+        <div className="hub-tabs" role="tablist" aria-label={t('stats:services.cross.label')}>
+          {SERVICE_DETAIL_TABS.map((value) => {
+            const selected = value === tab;
+            const count = counts[value];
+            return (
+              <button
+                key={value}
+                ref={(element) => {
+                  if (element === null) tabRefs.current.delete(value);
+                  else tabRefs.current.set(value, element);
+                }}
+                type="button"
+                role="tab"
+                id={`service-hub-tab-${value}`}
+                aria-selected={selected}
+                // Only the shown panel exists: a reference to a missing id is invalid ARIA.
+                aria-controls={selected ? `service-hub-panel-${value}` : undefined}
+                tabIndex={selected ? 0 : -1}
+                className="hub-tab"
+                // A tab with nothing in it is dimmed (it still opens and says why it is empty).
+                data-empty={count === 0 ? 'true' : undefined}
+                onClick={() => {
+                  if (!selected) onTab(value);
+                }}
+                onKeyDown={onKeyDown}
+                data-testid={`stats-cross-tab-${value}`}
+              >
+                {label(value)}
+                {count === null ? null : <span className="hub-tab__count">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <span className="hub-tabs-bar__notes">
+          {/* One info icon for the tab bar (round 3 review P1 7): the panel's note and, when the
+              raw window is the whole range, where its rows come from. */}
+          {rawShown && rawCovers ? (
+            <RawWindowNote
+              window={detail.raw_window}
+              range={range}
+              extra={notePanel ? panelNote : undefined}
+            />
+          ) : notePanel ? (
+            <InfoTip label={t('stats:hub.tabs.noteLabel')} data-testid={`service-hub-${tab}-note`}>
+              {panelNote}
+            </InfoTip>
+          ) : null}
+        </span>
       </div>
-      {tab === 'errors' || tab === 'transactions' ? null : (
-        <RawWindowNote window={detail.raw_window} />
-      )}
+      {rawShown && !rawCovers ? <RawWindowNote window={detail.raw_window} range={range} /> : null}
       <TabPanel key={tab} tab={tab}>
         {panel}
       </TabPanel>

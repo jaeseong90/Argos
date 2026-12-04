@@ -32,6 +32,7 @@ import {
   xssFired,
 } from '../../../components/testing/xssPayloads';
 import { CommonQ, parseUrl, StatsListQ, XLogQ } from '../../../state/urlState';
+import { shortJdbcUrl } from '../../../utils/dbTarget';
 import { activeInstance, activeItem, activeSnapshot } from '../../active/testing/fixtures';
 import { FROM_ISO, RANGE_QUERY, sqlRow, sqlRows, TO_ISO } from '../testing/fixtures';
 
@@ -114,15 +115,14 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
       compare_prev: 'true',
     });
     expect(rowKeys()).toEqual(['21', '22']);
-    expect(cell('21', 'db')).toHaveTextContent('jdbc:postgresql://db:5432/shop');
+    // The data source name, never the JDBC URL (the URL is in the tooltip).
+    expect(cell('21', 'db')).toHaveTextContent(/^shop$/);
     expect(within(cell('21', 'count')).getByTestId('stats-delta-count')).toHaveAttribute(
       'data-value',
       '0.2',
     );
-    expect(within(cell('21', 'errors')).getByTestId('stats-delta-error_rate')).toHaveAttribute(
-      'data-value',
-      '0.001',
-    );
+    // The errors column is a count: no error-rate change in points next to it (ADR-0010 C-271).
+    expect(within(cell('21', 'errors')).queryByTestId('stats-delta-error_rate')).toBeNull();
   });
 
   it('C-14 marks the bucket percentiles as estimated; T-UI-007 null p95 is the dash', async () => {
@@ -181,7 +181,9 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
     }, FIND);
     expect(screen.queryByTestId('stats-filter-scope')).toBeNull();
     const chip = await screen.findByTestId('filter-chip', {}, FIND);
-    expect(chip).toHaveTextContent('jdbc:mysql://inventory:3306/stock');
+    // The chip names the target by its data source name, as the table does.
+    expect(chip).toHaveTextContent('stock');
+    expect(chip).not.toHaveTextContent('jdbc:');
   });
 
   it('T-UI-004 a statement include narrows on the client and goes to the XLog as f.sql', async () => {
@@ -223,7 +225,7 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
     );
     const user = userEvent.setup();
     await open(`${RANGE_QUERY}&f.db=31&sort=count:desc`);
-    await user.click(within(table()).getByTestId('csv-export'));
+    await user.click(screen.getByTestId('csv-export'));
     await screen.findByTestId('stats-csv-error', {}, FIND);
     const csv = stub.calls(LIST).filter((call) => call.query.get('format') === 'csv');
     expect(csv).toHaveLength(1);
@@ -242,14 +244,21 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
           sqlRow({
             sql_id: String(100 + index),
             sql_normalized: untrusted(payload),
-            db: { ...sqlRow().db, db_id: String(200 + index), target: untrusted(payload) },
+            db: {
+              ...sqlRow().db,
+              db_id: String(200 + index),
+              name: null,
+              target: untrusted(payload),
+            },
           }),
         ),
       ),
     );
     await open(`${RANGE_QUERY}&limit=50`);
-    for (const payload of XSS_PAYLOADS) {
-      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(2);
+    for (const [index, payload] of XSS_PAYLOADS.entries()) {
+      // The statement with its full text as the title; the target's short name as text.
+      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(1);
+      expect(cell(String(100 + index), 'db').textContent).toBe(shortJdbcUrl(payload));
     }
     expect(findInjectedMarkup(screen.getByTestId('stats-sql'))).toEqual([]);
     expect(xssFired()).toBe(false);

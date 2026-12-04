@@ -45,9 +45,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *       valid session are anonymous; {@code PUBLIC} handlers serve them). Authorisation per handler
  *       by {@link RoleAuthorizationInterceptor} (no URL pattern matrix).
  *   <li><b>everything else</b> ({@link #defaultSecurityFilterChain}): the SPA ({@code index.html},
- *       client routes), static files, the error page; no authentication. The management port (8081)
- *       passes this chain too (Spring Boot registers the same filter there) and keeps its own
- *       bearer filter (SEC-55, WO-20).
+ *       client routes), static files, the error page and the two agent downloads of {@code
+ *       AgentDownloadController} ({@code /downloads/argos-agent.tar.gz} and {@code
+ *       /downloads/argos-agent.jar}, {@code PUBLIC}, ADR-0010 C-273; nothing else below {@code
+ *       /downloads} is served); no authentication. The management port (8081) passes this chain too
+ *       (Spring Boot registers the same filter there) and keeps its own bearer filter (SEC-55,
+ *       WO-20).
  * </ol>
  *
  * In both chains Spring's own mechanisms are off: no HTTP session ({@code STATELESS}, never a

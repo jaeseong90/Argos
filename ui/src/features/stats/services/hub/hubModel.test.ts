@@ -25,7 +25,10 @@ import {
   hubSqlRows,
   latencyHistogram,
   nearP50,
-  niceBinWidth,
+  histogramBounds,
+  histogramTicks,
+  niceCeil,
+  niceFloor,
   requestRate,
   samplingWeight,
   serviceRowOf,
@@ -127,16 +130,20 @@ describe('T-UI-050 versions and deploys', () => {
 });
 
 describe('T-UI-050 latency histogram of XLog points', () => {
-  it('T-UI-050 picks a nice bin width that covers the top with 24 bins', () => {
-    expect(niceBinWidth(2400)).toBe(100);
-    expect(niceBinWidth(2500)).toBe(200);
-    expect(niceBinWidth(1300)).toBe(100);
-    expect(niceBinWidth(5000)).toBe(250);
-    expect(niceBinWidth(1)).toBe(1);
-    expect(niceBinWidth(13_000)).toBe(1000);
+  it('T-UI-050 bounds the log axis with nice values under p1 and over p99', () => {
+    expect(niceFloor(7)).toBe(5);
+    expect(niceFloor(80)).toBe(50);
+    expect(niceFloor(0.4)).toBe(1);
+    expect(niceCeil(2600)).toBe(5000);
+    expect(niceCeil(1040)).toBe(2000);
+    expect(niceCeil(1000)).toBe(1000);
+    // p1 12 ms, p99 2.5 s → 10 ms .. 5 s; a narrow spread still spans ×4.
+    expect(histogramBounds(12, 2500)).toEqual({ minMs: 10, maxMs: 5000 });
+    expect(histogramBounds(100, 100)).toEqual({ minMs: 100, maxMs: 500 });
+    expect(histogramBounds(null, null)).toEqual({ minMs: 1, maxMs: 5 });
   });
 
-  it('T-UI-050 counts exact points: bins, p50, p95, ≥ 1 s and errors per bin', () => {
+  it('T-UI-050 counts exact points on log bins: bins, p50, p95, ≥ 1 s and errors per bin', () => {
     // 100 points: 1..100 ms × 10 → 10 ms .. 1000 ms; the last 5 failed.
     const elapsed = Array.from({ length: 100 }, (_, i) => (i + 1) * 10);
     const status = elapsed.map((_, i) => (i >= 95 ? 2 : i >= 90 ? 1 : 0));
@@ -146,15 +153,27 @@ describe('T-UI-050 latency histogram of XLog points', () => {
     expect(histogram.sampled).toBe(false);
     expect(histogram.p50).toBe(500);
     expect(histogram.p95).toBe(950);
-    // p99 = 990 → 990 × 1.05 / 24 ≈ 43.3 → 50 ms bins, 1,200 ms covered.
-    expect(histogram.binMs).toBe(50);
-    expect(histogram.maxMs).toBe(1200);
+    // p1 = 10 ms, p99 = 990 ms → 10 ms .. 2 s on a log axis (990 × 1.05 rounds up to 2 s).
+    expect(histogram.minMs).toBe(10);
+    expect(histogram.maxMs).toBe(2000);
     expect(histogram.bins).toHaveLength(25);
     expect(histogram.bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(100);
     expect(histogram.bins.reduce((sum, bin) => sum + bin.errors, 0)).toBe(5);
     expect(histogram.slowCount).toBe(1);
+    expect(histogram.bins[0]?.fromMs).toBe(0);
+    expect(histogram.bins.at(-1)?.fromMs).toBe(2000);
     expect(histogram.bins.at(-1)?.toMs).toBeNull();
-    expect(histogramPosition(600, histogram)).toBeCloseTo((12 / 25) * 100);
+    // Equal ratios: every regular bin is (2000/10)^(1/24) ≈ ×1.247 wider than the one before.
+    const ratio = (histogram.bins[5]?.toMs ?? 0) / (histogram.bins[5]?.fromMs ?? 1);
+    expect(ratio).toBeCloseTo(200 ** (1 / 24));
+    // Many bins hold requests: no longer squeezed into the first two.
+    expect(histogram.bins.filter((bin) => bin.count > 0).length).toBeGreaterThan(10);
+    // Positions on the log axis: the bounds at 0 and 24/25, the middle (√(10·2000) ≈ 141 ms) half way.
+    expect(histogramPosition(10, histogram)).toBe(0);
+    expect(histogramPosition(2000, histogram)).toBeCloseTo((24 / 25) * 100);
+    expect(histogramPosition(Math.sqrt(10 * 2000), histogram)).toBeCloseTo((12 / 25) * 100);
+    // Six 1-2-5 values between the bounds: thinned to the decades.
+    expect(histogramTicks(histogram)).toEqual([100, 1000]);
   });
 
   it('T-UI-050 a sampled normal point stands for N requests, errors and slow points for one', () => {
@@ -227,11 +246,19 @@ describe('T-UI-050 SQL rows and dependencies', () => {
       ['31', 2, null],
       ['33', 1, null],
     ]);
-    // The errors of its statements (3) and the slowest average (2 s) are the problem badges.
+    // The errors of its statements (3 of 1,010 executions: 0.3 %, no colour) and the slowest
+    // average (2 s) are the problem badges.
     expect(databases[0]?.flags).toEqual([
-      { kind: 'errors', count: 3 },
+      { kind: 'errors', count: 3, rate: 3 / 1010, tone: 'neutral' },
       { kind: 'slowSql', avgMs: 2000 },
     ]);
+    // The tone follows the error rate, not the count: 60 failures of 1,000 executions is 6 %.
+    const failing = databaseDependencies(
+      [breakdown('21', 'SELECT 1')],
+      [sqlRow({ sql_id: '21', count: 1000, sum_ms: 5000, errors: 60 })],
+      null,
+    );
+    expect(failing[0]?.flags[0]).toEqual({ kind: 'errors', count: 60, rate: 0.06, tone: 'down' });
     const only = databaseDependencies([breakdown('22', 'UPDATE 2')], sqlRows, 0.4);
     expect(only[0]?.timeShare).toBe(0.4);
     expect(databaseDependencies(top, null, 0.4)).toEqual([]);
@@ -246,7 +273,8 @@ describe('T-UI-050 SQL rows and dependencies', () => {
       0.1,
     );
     expect(hosts[0]?.flags).toEqual([
-      { kind: 'errorRate', rate: 0.06, tone: 'down' },
+      // The failed calls with the rate, like a database's errors (round 4 review).
+      { kind: 'errorRate', rate: 0.06, count: 6, tone: 'down' },
       { kind: 'slowCalls', avgMs: 1200 },
     ]);
     expect(hosts[1]?.flags).toEqual([]);

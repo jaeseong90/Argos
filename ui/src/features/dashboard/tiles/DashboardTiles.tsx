@@ -22,7 +22,7 @@ import { isMissing, MISSING_DASH } from '../../../utils/missing';
 import type { PanelId } from '../charts/panels';
 import type { BaselineKey, DashboardModel, SeriesValues } from '../data/model';
 
-import { formatTileRaw, relativeTileDelta } from './tileDelta';
+import { formatTileRaw, pointsTileDelta, relativeTileDelta, tileGoodWhen } from './tileDelta';
 
 export type TileId = 'tps' | 'avg' | 'p95' | 'p99' | 'error-rate' | 'active';
 
@@ -212,7 +212,20 @@ export function DashboardTiles({ model, onOpenPanel }: DashboardTilesProps) {
     }
     const base = { value: tile.delta.value, mode: tile.delta.mode, noBasisText: true };
     if (tile.delta.mode !== 'relative') {
-      return { delta: base, display: null };
+      // The error rate: a difference of two ratios, in percentage points (round 4).
+      const change = tile.delta.value;
+      if (change === null || !Number.isFinite(change)) {
+        return { delta: base, display: null };
+      }
+      const points = pointsTileDelta(change, locale);
+      return {
+        delta: {
+          ...base,
+          value: points.value,
+          text: t('dashboard:tileDelta.points', { value: points.number }),
+        },
+        display: null,
+      };
     }
     const display = relativeTileDelta(tile.delta.value, tile.value, locale);
     if (display.kind !== 'value' || !display.clamped || display.text === null) {
@@ -255,7 +268,7 @@ export function DashboardTiles({ model, onOpenPanel }: DashboardTilesProps) {
                 {delta === undefined ? null : (
                   <DeltaValue
                     value={delta.value}
-                    goodWhen={tile.goodWhen}
+                    goodWhen={tileGoodWhen(tile.delta?.value, delta.mode, tile.goodWhen)}
                     mode={delta.mode}
                     unit={tile.unit}
                     noBasisText={delta.noBasisText}

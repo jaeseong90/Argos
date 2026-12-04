@@ -8,7 +8,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { bounds, layeredLayout, type LayoutEdge, type LayoutNode, type Point } from './layout';
-import { edgeGeometry, edgeWidth, errorBand, EDGE_MAX_WIDTH, EDGE_MIN_WIDTH } from './mapModel';
+import {
+  edgeGeometry,
+  edgeStub,
+  edgeWidth,
+  errorBand,
+  EDGE_MAX_WIDTH,
+  EDGE_MIN_WIDTH,
+  STUB_LENGTH,
+} from './mapModel';
 import { MAX_SCOPES, readPositions, writePositions } from './positions';
 
 export const REQ = { type: 'req', description: 'F-U11' };
@@ -154,6 +162,106 @@ describe('layered layout (docs/15 §9.15)', () => {
   });
 });
 
+describe('map layout bands (ADR-0010 C-271 round 3)', () => {
+  const chain = Array.from({ length: 10 }, (_, i) => node(`n${String(i)}`, 200, 90));
+  const chainEdges: LayoutEdge[] = chain
+    .slice(1)
+    .map((n, i) => ({ from: `n${String(i)}`, to: n.id }));
+
+  it('T-UI-030 keeps one band without an aspect, wraps a long chain into bands for a wide view', () => {
+    const flat = layeredLayout(chain, chainEdges);
+    expect(new Set([...flat.positions.values()].map((p) => p.y)).size).toBe(1);
+    const banded = layeredLayout(chain, chainEdges, { aspect: 2.4 });
+    const ys = [...new Set([...banded.positions.values()].map((p) => p.y))];
+    expect(ys.length).toBeGreaterThan(1);
+    expect(banded.width).toBeLessThan(flat.width);
+    expectNoOverlap(chain, banded.positions);
+    // Layers stay in order inside a band and the bands follow each other top to bottom.
+    const first = banded.positions.get('n0');
+    const last = banded.positions.get('n9');
+    expect(last?.y ?? 0).toBeGreaterThan(first?.y ?? 0);
+    // Every band holds at least three layers.
+    const perBand = [...banded.positions.values()].filter((p) => p.y === first?.y).length;
+    expect(perBand).toBeGreaterThanOrEqual(3);
+  });
+
+  it('T-UI-030 does not band a short chain', () => {
+    const short = chain.slice(0, 4);
+    const result = layeredLayout(short, chainEdges.slice(0, 3), { aspect: 2.4 });
+    expect(new Set([...result.positions.values()].map((p) => p.y)).size).toBe(1);
+  });
+});
+
+describe('attached nodes, compact leaves and band numbers (UI review round 4)', () => {
+  it("T-UI-030 puts an attached node right under its owner, in the owner's column, no layer of its own", () => {
+    const apps = ['a1', 'a2', 'a3'].map((id) => node(id, 208, 104));
+    const groups = ['g1', 'g2', 'g3'].map((id) => node(id, 208, 56));
+    const edges: LayoutEdge[] = [
+      { from: 'a1', to: 'a2' },
+      { from: 'a2', to: 'a3' },
+      { from: 'a1', to: 'g1' },
+      { from: 'a2', to: 'g2' },
+      { from: 'a3', to: 'g3' },
+    ];
+    const attach = new Map([
+      ['g1', 'a1'],
+      ['g2', 'a2'],
+      ['g3', 'a3'],
+    ]);
+    const all = [...apps, ...groups];
+    const attached = layeredLayout(all, edges, { attach, gapAttach: 16 });
+    // Three layers (the applications), not six.
+    expect(attached.layers).toEqual([['a1'], ['a2'], ['a3']]);
+    for (const [child, owner] of attach) {
+      const c = attached.positions.get(child);
+      const o = attached.positions.get(owner);
+      expect(c?.x, child).toBe(o?.x);
+      expect(c?.y, child).toBe((o?.y ?? 0) + 104 + 16);
+      expect(attached.layerOf.get(child)).toBe(attached.layerOf.get(owner));
+      expect(attached.bandOf.get(child)).toBe(attached.bandOf.get(owner));
+    }
+    expectNoOverlap(all, attached.positions);
+    const loose = layeredLayout(all, edges);
+    expect(loose.layers.length).toBeGreaterThan(attached.layers.length);
+    expect(attached.width).toBeLessThan(loose.width);
+  });
+
+  it('T-UI-030 ignores an attachment to an unknown or attached owner', () => {
+    const nodes = [node('a'), node('b'), node('c', 200, 56)];
+    const result = layeredLayout(nodes, [{ from: 'a', to: 'b' }], {
+      attach: new Map([
+        ['c', 'ghost'],
+        ['b', 'c'],
+        ['c', 'b'],
+      ]),
+    });
+    expect(result.positions.size).toBe(3);
+    expectNoOverlap(nodes, result.positions);
+  });
+
+  it('T-UI-030 stacks compact leaves closer than other nodes of a column', () => {
+    const leaves = ['d1', 'd2', 'd3'].map((id) => ({ ...node(id, 208, 56), compact: true }));
+    const nodes = [node('app', 208, 104), ...leaves];
+    const edges = leaves.map((leaf) => ({ from: 'app', to: leaf.id }));
+    const result = layeredLayout(nodes, edges, { gapY: 24, gapCompact: 8 });
+    const ys = leaves.map((leaf) => result.positions.get(leaf.id)?.y ?? 0).sort((a, b) => a - b);
+    expect((ys[1] ?? 0) - (ys[0] ?? 0)).toBe(56 + 8);
+    expect((ys[2] ?? 0) - (ys[1] ?? 0)).toBe(56 + 8);
+    expectNoOverlap(nodes, result.positions);
+  });
+
+  it('T-UI-030 numbers the bands of a wrapped chain top to bottom', () => {
+    const chain = Array.from({ length: 10 }, (_, i) => node(`n${String(i)}`, 200, 90));
+    const chainEdges = chain.slice(1).map((n, i) => ({ from: `n${String(i)}`, to: n.id }));
+    const banded = layeredLayout(chain, chainEdges, { aspect: 2.4 });
+    expect(banded.bandOf.get('n0')).toBe(0);
+    const last = banded.bandOf.get('n9') ?? 0;
+    expect(last).toBeGreaterThan(0);
+    const flat = layeredLayout(chain, chainEdges);
+    expect(new Set(flat.bandOf.values())).toEqual(new Set([0]));
+  });
+});
+
 describe('edge bands, widths and curves', () => {
   it('T-UI-030 error bands: below 1 % neutral, from 1 % warning, from 5 % critical', () => {
     expect(errorBand(null)).toBe('ok');
@@ -183,6 +291,31 @@ describe('edge bands, widths and curves', () => {
     expect(back.d.startsWith('M 388 156')).toBe(true);
     expect(back.label.y).toBeGreaterThan(156);
     expect(edgeGeometry(a, a, true).d.startsWith('M 176 0')).toBe(true);
+  });
+
+  it('T-UI-030 joins stacked boxes with a straight line and keeps long arcs near the boxes (round 4)', () => {
+    const app = { x: 0, y: 0, width: 208, height: 104 };
+    const group = { x: 0, y: 120, width: 208, height: 56 };
+    expect(edgeGeometry(app, group, false).d).toBe('M 104 104 L 104 120');
+    expect(edgeGeometry(group, app, false).d).toBe('M 104 120 L 104 104');
+    // A farther node of the same column: an arc out of the left side, not through the column.
+    const far = { x: 0, y: 400, width: 208, height: 104 };
+    const side = edgeGeometry(far, app, false);
+    expect(side.d.startsWith('M 0 452 C -')).toBe(true);
+    // A long call back to the left stays within 80 px under the lower box.
+    const back = edgeGeometry({ x: 2000, y: 0, width: 208, height: 104 }, app, false);
+    const low = Number(/C [\d.]+ ([\d.]+)/.exec(back.d)?.[1]);
+    expect(low).toBeLessThanOrEqual(104 + 80);
+  });
+
+  it('T-UI-030 draws an edge between bands as two stubs with a direction glyph place', () => {
+    const from = { x: 500, y: 0, width: 208, height: 104 };
+    const to = { x: 24, y: 400, width: 208, height: 104 };
+    const stub = edgeStub(from, to);
+    expect(stub.d).toBe(
+      `M 708 52 L ${String(708 + STUB_LENGTH)} 52 M ${String(24 - STUB_LENGTH)} 452 L 24 452`,
+    );
+    expect(stub.more.x).toBeGreaterThan(708 + STUB_LENGTH);
   });
 });
 

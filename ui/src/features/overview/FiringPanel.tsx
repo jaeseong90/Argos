@@ -3,7 +3,8 @@
 // All-application firing alerts panel (05 §2.10 "전 앱 발생 중 알림 요약 패널", docs/15 §9.1).
 // It lists the active alerts of the alert engine (WO-25, ADR-0010 C-212 (2)): `GET /overview/alerts`
 // without a state filter, FIRING and ACKED (critical first), the same list `alerts_firing_total`
-// counts, with the counts by severity. `alerts_firing_total === null` (a server without the alert
+// counts, with the counts by severity (only the severities that fire; on the tile view the key
+// figures carry them, round 4). `alerts_firing_total === null` (a server without the alert
 // engine) says "not available", never "no alerts", and requests nothing (T-UI-007 null ≠ empty). The panel links to the alert history filtered to firing alerts (`/alerts?state=
 // firing`, global keys carried; an ACKED row opens `state=acked`); each row is the shared
 // AlertSummaryRow (ADR-0010 C-227 (4): the rule name keeps its width), names through SafeText.
@@ -11,6 +12,7 @@
 // The overview never scrolls at 1366x768 (05 §2.10-6, ADR-0010 C-234 (5)): the panel draws at most
 // FIRING_PANEL_ROWS_MAX rows and only as many as fit above the bottom of the page's scroll box
 // (#argos-main, else the window); the rest is the "+N more" link to the alert history.
+import type { TFunction } from 'i18next';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -31,6 +33,32 @@ export interface FiringPanelProps {
    * row opens the acknowledged alerts, ADR-0010 C-226 (8)).
    */
   readonly historyHref: (alertId: string | null, state?: string | null) => string;
+  /**
+   * Shows the counts by severity above the list (default). The tile view passes false: its key
+   * figures carry the same counts (round 4).
+   */
+  readonly summary?: boolean;
+}
+
+/**
+ * The counts by severity, naming only the severities that fire ("Warning 1", not "Critical 0 ·
+ * warning 1"); null when neither does.
+ */
+export function firingSummaryText(
+  t: TFunction<['common', 'overview']>,
+  critical: number,
+  warn: number,
+): string | null {
+  if (critical > 0 && warn > 0) {
+    return t('overview:panel.firing.summary', { critical, warn });
+  }
+  if (critical > 0) {
+    return t('overview:panel.firing.summaryCritical', { count: critical });
+  }
+  if (warn > 0) {
+    return t('overview:panel.firing.summaryWarn', { count: warn });
+  }
+  return null;
 }
 
 /** The lowest pixel the side column may reach without a page scroll (viewport coordinates). */
@@ -78,6 +106,10 @@ function useFittingRows(panelRef: RefObject<HTMLElement | null>, candidates: num
       return undefined;
     }
     const box = panel.closest('#argos-main') ?? document.documentElement;
+    // The other blocks of the side column (status summary, batches, collection server, recent
+    // events) load and grow on their own: a change of their size measures again. The panel itself
+    // is not observed (its own rows would start the fit over without end).
+    const column = panel.closest('.overview-page__side');
     let first = true;
     const observer = new ResizeObserver(() => {
       if (first) {
@@ -86,15 +118,34 @@ function useFittingRows(panelRef: RefObject<HTMLElement | null>, candidates: num
       }
       setEpoch((e) => e + 1);
     });
-    observer.observe(box);
+    const observeAll = (): void => {
+      observer.observe(box);
+      for (const child of column?.children ?? []) {
+        if (child !== panel) {
+          observer.observe(child);
+        }
+      }
+    };
+    observeAll();
+    // A block that appears later (running batches, recent events) is observed too.
+    let mutations: MutationObserver | null = null;
+    if (column !== null && typeof MutationObserver !== 'undefined') {
+      mutations = new MutationObserver(() => {
+        observer.disconnect();
+        observeAll();
+        setEpoch((e) => e + 1);
+      });
+      mutations.observe(column, { childList: true });
+    }
     return () => {
       observer.disconnect();
+      mutations?.disconnect();
     };
   }, [panelRef]);
   return Math.min(fit, candidates);
 }
 
-export function FiringPanel({ total, env, historyHref }: FiringPanelProps) {
+export function FiringPanel({ total, env, historyHref, summary = true }: FiringPanelProps) {
   const { t } = useTranslation(['common', 'overview']);
   const panelRef = useRef<HTMLElement>(null);
   const available = total !== null;
@@ -117,6 +168,8 @@ export function FiringPanel({ total, env, historyHref }: FiringPanelProps) {
   );
   const shown = candidates.slice(0, fitting);
   const more = parsed === null ? 0 : parsed.rows.length - shown.length + parsed.invalid;
+  const summaryText =
+    !summary || parsed === null ? null : firingSummaryText(t, parsed.critical, parsed.warn);
 
   return (
     <section
@@ -152,12 +205,11 @@ export function FiringPanel({ total, env, historyHref }: FiringPanelProps) {
         </p>
       ) : (
         <>
-          <p className="overview-panel__summary" data-testid="overview-firing-summary">
-            {t('overview:panel.firing.summary', {
-              critical: parsed?.critical ?? 0,
-              warn: parsed?.warn ?? 0,
-            })}
-          </p>
+          {summaryText === null ? null : (
+            <p className="overview-panel__summary" data-testid="overview-firing-summary">
+              {summaryText}
+            </p>
+          )}
           <ul className="overview-firing-panel__list" data-testid="overview-firing-list">
             {shown.map((row, index) => (
               <li

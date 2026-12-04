@@ -4,7 +4,12 @@
 // screen's own toggles, the source label, the filter scope note and the shared DataTable (server
 // sort, value include/exclude, column filters, column chooser, server CSV, keyboard). The table id
 // is the root test id (`stats-services`, ...); rows carry the API key in `data-row-key`.
-import { useMemo, type ReactNode } from 'react';
+// Layout (ADR-0010 C-271): the page header with a one-line description, the headline, then one
+// card holding the controls and the table; the table's toolbar (source, routine limits, rows,
+// columns, CSV) sits in the card's toolbar row. Columns listed in `narrowHidden` start hidden on
+// screens narrower than WIDE_SCREEN (1366: the names keep their width), unless the URL names the
+// visible columns.
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { errorInfo } from '../../../api/errors';
@@ -13,12 +18,15 @@ import { DataTable, type DataTableColumn, type RowAttributes } from '../../../co
 import { ErrorState } from '../../../components/ErrorState';
 import type { Filter } from '../../../state/urlState';
 
+import { NoComparisonNote } from './cells';
 import type { StatsQueryResult } from './data';
 import {
   FilterScopeNote,
   LimitSelect,
+  PartialNotices,
   SortSegment,
-  SourceNote,
+  SourceTip,
+  TruncatedNote,
   type SortOption,
 } from './ListControls';
 import { narrowsOnClient, type ClientFilterResult } from './model';
@@ -29,6 +37,17 @@ export interface StatsListShellProps<Row extends object> {
   /** Root test id and DataTable id (`stats-services`, `stats-sql`, ...). */
   readonly testId: string;
   readonly title: string;
+  /** The one-line plain description under the title. */
+  readonly description?: string;
+  /** The headline under the header (ListHeadline), when the list has rows. */
+  readonly headline?: ReactNode;
+  /**
+   * The application's trend strip under the headline (AppTrendStrip, round 4 review P3 1), in
+   * every state of the list: it answers its own question.
+   */
+  readonly trend?: ReactNode;
+  /** Column ids hidden by default below WIDE_SCREEN (Columns menu shows them). */
+  readonly narrowHidden?: readonly string[];
   /** Accessible name of the table. */
   readonly caption: string;
   readonly list: StatsListApi;
@@ -53,9 +72,56 @@ export interface StatsListShellProps<Row extends object> {
   readonly empty: { readonly title: string; readonly description: string };
 }
 
+/** Screens at least this wide (CSS px) show every default column. */
+export const WIDE_SCREEN = 1600;
+const WIDE_QUERY = `(min-width: ${String(WIDE_SCREEN)}px)`;
+
+function subscribeWide(onChange: () => void): () => void {
+  if (typeof window.matchMedia !== 'function') {
+    return () => undefined;
+  }
+  const media = window.matchMedia(WIDE_QUERY);
+  media.addEventListener('change', onChange);
+  return () => {
+    media.removeEventListener('change', onChange);
+  };
+}
+
+/** Whether the window is wide (no matchMedia, e.g. a test environment: wide). */
+function wideNow(): boolean {
+  return typeof window.matchMedia !== 'function' || window.matchMedia(WIDE_QUERY).matches;
+}
+
+/** Follows the window width against WIDE_SCREEN. */
+export function useWideScreen(): boolean {
+  return useSyncExternalStore(subscribeWide, wideNow, () => true);
+}
+
+/**
+ * Whether no row has a change against the previous range (no `delta` value at all): the table
+ * then says so once (NoComparisonNote) and its change cells stay empty (C-211 (3)).
+ */
+export function noComparison(rows: readonly object[]): boolean {
+  return (
+    rows.length > 0 &&
+    rows.every((row) => {
+      const delta = (row as { readonly delta?: Readonly<Record<string, unknown>> | null }).delta;
+      return (
+        delta === undefined ||
+        delta === null ||
+        Object.values(delta).every((value) => typeof value !== 'number' || !Number.isFinite(value))
+      );
+    })
+  );
+}
+
 export function StatsListShell<Row extends object>({
   testId,
   title,
+  description,
+  headline,
+  trend,
+  narrowHidden,
   caption,
   list,
   sortOptions,
@@ -88,16 +154,44 @@ export function StatsListShell<Row extends object>({
   const filteredEmpty = received > 0 && filtered.rows.length === 0;
   // Controlled columns: the URL's `cols=`, else the defaults of the current columns (a column
   // that appears later, such as the version of the split, is shown).
+  const wide = useWideScreen();
   const visibleColumns = useMemo(
     () =>
       list.visibleColumns ??
-      columns.filter((column) => column.defaultHidden !== true).map((column) => column.id),
-    [list.visibleColumns, columns],
+      columns
+        .filter(
+          (column) =>
+            column.defaultHidden !== true &&
+            (wide || narrowHidden === undefined || !narrowHidden.includes(column.id)),
+        )
+        .map((column) => column.id),
+    [list.visibleColumns, columns, wide, narrowHidden],
+  );
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const meta = query.meta;
+  const notices = (
+    <>
+      <FilterScopeNote narrowed={narrowed} received={received} unapplied={filtered.unapplied} />
+      <PartialNotices meta={meta} skipTruncated />
+      {list.csvError === null || list.csvError === undefined ? null : (
+        <ErrorState compact error={errorInfo(list.csvError)} data-testid="stats-csv-error" />
+      )}
+    </>
   );
   return (
     <StatsScreen
       testId={testId}
       title={title}
+      description={description}
+      headline={
+        <>
+          {state === 'ready' ? headline : null}
+          {trend}
+        </>
+      }
+      framed
+      framedLabel={caption}
+      onToolsTarget={setTools}
       state={state}
       range={list.range}
       error={query.error}
@@ -124,11 +218,7 @@ export function StatsListShell<Row extends object>({
         </>
       }
     >
-      <SourceNote meta={query.meta} />
-      <FilterScopeNote narrowed={narrowed} received={received} unapplied={filtered.unapplied} />
-      {list.csvError === null || list.csvError === undefined ? null : (
-        <ErrorState compact error={errorInfo(list.csvError)} data-testid="stats-csv-error" />
-      )}
+      <div className="stats-list-card__notes">{notices}</div>
       <DataTable
         tableId={testId}
         caption={caption}
@@ -151,8 +241,18 @@ export function StatsListShell<Row extends object>({
               }
         }
         csvBusy={list.csvBusy}
+        // The first N of a longer result: the toolbar says so once, without a row count.
+        truncated={meta?.truncated === true}
         loading={query.refreshing}
         rowAttributes={rowAttributes}
+        toolbarTarget={tools}
+        toolbar={
+          <>
+            <SourceTip meta={meta} />
+            <TruncatedNote meta={meta} limit={Number(list.state.limit)} />
+            {noComparison(filtered.rows) ? <NoComparisonNote /> : null}
+          </>
+        }
       />
     </StatsScreen>
   );

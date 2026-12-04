@@ -223,6 +223,8 @@ describe('buildTraceTree: tree from parent_tx_id (docs/15 §9.5)', () => {
       notInstrumented: 0,
       profileNotCaptured: 1,
       clockOffsets: 0,
+      clockShifted: 0,
+      maxClockShiftMs: 0,
     });
   });
 
@@ -425,7 +427,13 @@ describe('external and missing nodes (05 §2.8-3)', () => {
             caller_step: { elapsed_ms: 50, network_wait_ms: 5 },
             elapsed_ms: 45,
           }),
-          traceNodeFixture({ tx_id: '3', ts: at(6), parent_tx_id: '1', profile_state: 'weird' }),
+          traceNodeFixture({
+            tx_id: '3',
+            ts: at(6),
+            elapsed_ms: 50,
+            parent_tx_id: '1',
+            profile_state: 'weird',
+          }),
         ],
         root_tx_id: '1',
         critical_path: ['1'],
@@ -500,7 +508,7 @@ describe('flattenTraceTree and the time axis', () => {
     expect(tree.totalMs).toBe(300);
   });
 
-  it('a caller step that starts before the root (clock offset between hosts) moves the origin', () => {
+  it('a caller step that would start before the root moves its callee inside the root', () => {
     const tree = buildTraceTree(
       traceFixture({
         nodes: [
@@ -517,7 +525,102 @@ describe('flattenTraceTree and the time axis', () => {
         critical_path: ['1', '2'],
       }),
     );
-    expect(tree.originMs).toBe(T0 - 10);
-    expect(tree.totalMs).toBe(110);
+    // The callee's host clock is 10 ms behind: the caller step (wait split around the callee)
+    // started before its caller could. Moved by +10 ms, the step starts with the root.
+    const callee = tx(tx(tree.roots[0]).children[0]);
+    expect(callee.clockShiftMs).toBe(10);
+    expect(callee.rawStartMs).toBe(T0);
+    expect(callee.startMs).toBe(T0 + 10);
+    expect(callInterval(callee)).toEqual({ startMs: T0, elapsedMs: 60 });
+    expect(tree.originMs).toBe(T0);
+    expect(tree.totalMs).toBe(100);
+    expect(tree.counts.clockShifted).toBe(1);
+    expect(tree.counts.maxClockShiftMs).toBe(10);
+  });
+});
+
+describe('clock skew between hosts (round 4 review P1)', () => {
+  /** app-01 (128 ms) calls app-02 (31 ms) whose host clock is 889 ms behind. */
+  function skewed() {
+    return traceFixture({
+      nodes: [
+        traceNodeFixture({ tx_id: '1', ts: at(0), elapsed_ms: 128 }),
+        traceNodeFixture({
+          tx_id: '2',
+          app_id: 4,
+          ts: at(-889),
+          elapsed_ms: 31,
+          parent_tx_id: '1',
+          caller_step: null,
+        }),
+        traceNodeFixture({
+          tx_id: '3',
+          app_id: 4,
+          ts: at(-880),
+          elapsed_ms: 10,
+          parent_tx_id: '2',
+          caller_step: null,
+        }),
+      ],
+      root_tx_id: '1',
+      critical_path: ['1', '2'],
+    });
+  }
+
+  it('draws a callee that starts before its caller inside it, with its subtree, and says so', () => {
+    const tree = buildTraceTree(skewed());
+    const root = tx(tree.roots[0]);
+    const callee = tx(root.children[0]);
+    const grandchild = tx(callee.children[0]);
+    // The smallest move that puts the callee inside its caller: to the caller's start.
+    expect(callee.clockShiftMs).toBe(889);
+    expect(callee.startMs).toBe(T0);
+    expect(callee.rawStartMs).toBe(T0 - 889);
+    // Its own callee (same host, same clock) moves with it and is not counted again.
+    expect(grandchild.startMs).toBe(T0 + 9);
+    expect(grandchild.clockShiftMs).toBe(0);
+    // One clock: the axis and the duration are the root's 128 ms, not 1.02 s across clocks.
+    expect(tree.originMs).toBe(T0);
+    expect(tree.totalMs).toBe(128);
+    expect(tree.counts.clockShifted).toBe(1);
+    expect(tree.counts.maxClockShiftMs).toBe(889);
+  });
+
+  it('a callee that ends after its caller moves back; one longer than its caller starts with it', () => {
+    const late = buildTraceTree(
+      traceFixture({
+        nodes: [
+          traceNodeFixture({ tx_id: '1', ts: at(0), elapsed_ms: 100 }),
+          traceNodeFixture({ tx_id: '2', ts: at(90), elapsed_ms: 30, parent_tx_id: '1' }),
+        ],
+        root_tx_id: '1',
+      }),
+    );
+    expect(tx(tx(late.roots[0]).children[0]).startMs).toBe(T0 + 70);
+    const longer = buildTraceTree(
+      traceFixture({
+        nodes: [
+          traceNodeFixture({ tx_id: '1', ts: at(0), elapsed_ms: 100 }),
+          traceNodeFixture({ tx_id: '2', ts: at(50), elapsed_ms: 150, parent_tx_id: '1' }),
+        ],
+        root_tx_id: '1',
+      }),
+    );
+    expect(tx(tx(longer.roots[0]).children[0]).startMs).toBe(T0);
+    expect(longer.totalMs).toBe(150);
+  });
+
+  it('agreeing clocks move nothing (the three-hop trace keeps its recorded times)', () => {
+    const tree = buildTraceTree(threeHop());
+    expect(tree.counts.clockShifted).toBe(0);
+    const visit = (items: readonly TraceItem[]): void => {
+      for (const item of items) {
+        if (item.kind === 'tx') {
+          expect(item.startMs).toBe(item.rawStartMs);
+        }
+        visit(item.children);
+      }
+    };
+    visit(tree.roots);
   });
 });

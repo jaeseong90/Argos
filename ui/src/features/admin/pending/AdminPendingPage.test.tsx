@@ -145,13 +145,22 @@ describe('pending registrations (05 §2.11-3)', () => {
     stub.on('POST /api/v1/admin/pending-registrations/5/reject', () => noContent());
     renderPending();
     await ready();
-    const reject = within(
-      document.querySelector<HTMLElement>('[data-row-key="5"]') ?? document.body,
-    ).getByTestId('admin-pending-reject');
-    fireEvent.click(reject);
+    // Reject is in the row menu, after Approve, styled as dangerous.
+    const reject = (): HTMLElement => {
+      fireEvent.click(
+        within(
+          document.querySelector<HTMLElement>('[data-row-key="5"]') ?? document.body,
+        ).getByTestId('row-actions-more'),
+      );
+      return within(screen.getByTestId('row-actions-menu')).getByTestId('admin-pending-reject');
+    };
+    expect(reject()).toHaveClass('popup__menu-item--danger');
+    fireEvent.click(
+      within(screen.getByTestId('row-actions-menu')).getByTestId('admin-pending-reject'),
+    );
     fireEvent.click(await screen.findByTestId('admin-confirm-cancel'));
     expect(stub.calls('POST /api/v1/admin/pending-registrations/5/reject')).toHaveLength(0);
-    fireEvent.click(reject);
+    fireEvent.click(reject());
     fireEvent.click(await screen.findByTestId('admin-confirm-ok'));
     await waitFor(() => {
       expect(stub.calls('POST /api/v1/admin/pending-registrations/5/reject')).toHaveLength(1);

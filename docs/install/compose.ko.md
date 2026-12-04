@@ -13,6 +13,46 @@ ClickHouse, PostgreSQL을 기본 비밀번호 없이, 네트워크에 포트 두
 텔레메트리: 없음. Argos는 사용 통계를 보내지 않고 업데이트를 확인하지 않습니다. 서버는 운영자가 설정한
 대상, 곧 데이터베이스 두 개와 나중에 설정하는 알림 채널에만 연결합니다.
 
+## 빠른 설치
+
+설치 번들 `argos-<version>.tar.gz`(서버 이미지, `deploy/`, 에이전트, `argos-install.sh`. 만드는 방법은
+[3장](#3-파일과-서버-이미지-준비))와 사용자가 열 이름의 인증서(예: 회사 와일드카드 인증서)가 있으면:
+
+```sh
+tar xzf argos-<version>.tar.gz && cd argos-<version>
+sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key privkey.pem --tz Asia/Seoul
+```
+
+`argos-install.sh`는 4·5·8장의 단계를 한 번에 실행하고, 문제가 있으면 무엇을 하라는 메시지와 함께
+첫 문제에서 멈춥니다.
+
+1. 사전 조건([2장](#2-시작하기-전에): root, Docker Engine 24+, Compose v2.24+, `openssl`, `curl`)과
+   번들의 `SHA256SUMS`를 검사합니다.
+2. 인증서를 검사합니다. `--domain`을 이름으로 가져야 하고(와일드카드 `*.example.com`은 라벨 하나만
+   덮습니다), 키가 인증서와 짝이어야 하고, 만료되지 않아야 하며(30일 안이면 경고), 첫 인증서가 CA가
+   아니어야 하고, 중간 CA 인증서가 있어야 합니다(서버 인증서 하나뿐이면 경고. Java 에이전트에는 필요하니
+   `--chain <file>`로 더하세요). PEM 키(PKCS#1, SEC1, PKCS#8, 암호화하지 않은 것)는 PKCS#8로 바꿉니다.
+3. 서버 이미지를 적재합니다(스크립트 옆의 `argos-server-image.tar.gz` 또는 `--image-tar`).
+4. 공개 URL `https://<domain>`, `8080`은 `127.0.0.1`로 `argos-env-init.sh`를 실행하고 `.env`에
+   `ARGOS_PROXY=true`와 `ARGOS_TZ_DISPLAY`(`--tz`)를 씁니다.
+5. 인증서를 에이전트 gRPC 포트용(`tls/server.crt` 체인 포함, `tls/server.key` `0600` uid `10001`)과
+   443 HTTPS 프록시용(`tls/proxy.crt`, `tls/proxy.key` `0600`)으로 놓습니다.
+6. `argos-compose.sh up`으로 스택을 시작합니다(프록시를 포함한 모든 서비스가 실행 중이어야 합니다).
+7. `smoke.sh`를 실행하고 다음 단계(설정 URL, 설정 토큰을 보는 명령, 에이전트 내려받기·설치 명령)를
+   출력합니다.
+
+설치된 호스트에서 다시 실행하면 `.env`, 모든 비밀값, 모든 데이터를 그대로 두고 스택을 다시 올립니다.
+옵션 없이 실행하면 `.env`의 설정을 씁니다. 다른 인증서는 `--force`가 있을 때만 `tls/`의 파일을
+바꿉니다(이전 파일은 `*.bak-<time>`으로 남김). 인증서 없이 평가하려면 `--cert`, `--key` 대신
+`--self-signed-tls`를 쓰세요(브라우저가 경고하고, 에이전트는 `tls/server.crt` 사본이 필요합니다).
+`sudo ./argos-install.sh --help`가 모든 옵션을 보여 줍니다. 종료 코드: `0` 설치 완료, `1` 단계 실패(고친
+뒤 같은 명령을 다시 실행), `2` 사용법 오류나 사전 조건 부족(아무것도 바꾸지 않음).
+
+ClickHouse, PostgreSQL, nginx 이미지는 첫 기동 때 Docker Hub에서 내려받습니다. 인터넷이 없는 호스트는
+[3장](#인터넷이-없는-호스트)을 보세요. 그다음 애플리케이션을 연결합니다:
+[에이전트 설치](agent.md)(Argos 서버에서 내려받기, `install.sh`, 업그레이드, 영어). 이 가이드의 나머지는
+같은 설치를 단계별로 설명합니다.
+
 ## 1. 설치되는 것
 
 ### 서비스, 포트, 볼륨
@@ -168,6 +208,22 @@ Compose 프로젝트 이름이 `argos`(`.env`의 `COMPOSE_PROJECT_NAME`으로 �
 
 ClickHouse와 PostgreSQL 이미지는 `deploy/clickhouse/image.properties`, `deploy/postgres/image.properties`와
 같은 태그와 다이제스트로 참조합니다. Docker가 첫 기동 때 내려받습니다.
+
+### 설치 번들
+
+[빠른 설치](#빠른-설치)용 아카이브 하나를 빌드 장비에서 만듭니다.
+`./gradlew :server:jibDockerBuild :agent:agent-dist:agentTarball` 뒤에:
+
+```sh
+deploy/compose/offline-bundle.sh bundle
+```
+
+`build/bundle/argos-<version>.tar.gz`(약 250MB)를 쓰고 SHA-256을 출력합니다. 풀면
+`argos-<version>/` 아래에 `argos-install.sh`, `argos-server-image.tar.gz`(`docker save`, gzip),
+`argos-agent-<version>.tar.gz`, 커밋된 `deploy/` 트리(빠진 `deploy/` 아래 로컬 변경은 경고로 알림),
+`README`, `SHA256SUMS`가 있고, `argos-install.sh`는 무엇이든 바꾸기 전에 `SHA256SUMS`를 검사합니다.
+Argos 호스트로 복사하세요(예: `scp`). ClickHouse, PostgreSQL, nginx 이미지는 들어 있지 않습니다.
+호스트가 Docker Hub에서 내려받습니다.
 
 ### 인터넷이 없는 호스트
 
@@ -682,7 +738,13 @@ sudo ./argos-compose.sh compose exec -e JAVA_TOOL_OPTIONS= server java -Xmx256m 
 다른 컴퓨터에서 접속하려면 포트 443에서 HTTPS를 종단하는 리버스 프록시 뒤에 UI를 두세요.
 `compose.proxy.yaml`은 스택에 nginx 프록시(이미지 다이제스트 고정, 설정 `config/proxy/nginx.conf`)를
 더합니다. 예시입니다. 이 버전은 Compose 설정만 검사하며, 실제 브라우저 앞에서의 동작은 검사하지
-않습니다.
+않습니다. `argos-install.sh`([빠른 설치](#빠른-설치))가 아래 단계를 대신하며, 프록시와 gRPC 포트에 같은
+인증서를 씁니다.
+
+`argos-compose.sh up`은 `docker compose up --wait` 뒤에 프록시를 포함한 모든 서비스가 실행 중인지
+검사하고, Compose가 만들기만 하고 시작하지 않은 서비스는 한 번 더 시작합니다(Compose 5.8에서 확인:
+프록시가 서버 healthcheck를 기다림). `smoke.sh`는 `ARGOS_PROXY=true`인데 프록시가 실행 중이 아니거나
+`443`이 게시되지 않으면 실패하고, 443의 HTTPS가 서버까지 닿는지 검사합니다.
 
 1. 사용자가 브라우저에 입력할 이름으로 발급한 프록시 인증서(체인 포함)와 암호화하지 않은 키를 놓습니다.
 
@@ -784,6 +846,17 @@ sudo ./argos-compose.sh token create --app order-api --env prod
 기록되며, 거부된 여섯 번째 시도도 기록됩니다(결과 `rejected`, 사유 `token_limit`).
 
 ### 에이전트 jar 준비
+
+가장 쉬운 방법은 Argos 서버에서 에이전트를 내려받아, 들어 있는 `install.sh`가 이 장의 나머지(디렉터리,
+권한, 설정, 토큰 파일, 사전 점검, 업그레이드)를 하게 하는 것입니다: [에이전트 설치](agent.md)(영어).
+
+```sh
+wget https://argos.example.com/downloads/argos-agent.tar.gz && tar xzf argos-agent.tar.gz
+sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100
+```
+
+서버는 `/downloads/argos-agent.tar.gz`와 `/downloads/argos-agent.jar`를 로그인 없이 제공하며, 늘 서버
+자신과 같은 버전의 에이전트입니다. 아래는 수동 단계입니다.
 
 [3장](#3-파일과-서버-이미지-준비)의 빌드 장비에서, 저장소 루트에서 에이전트 jar를 빌드합니다. 서버
 이미지처럼 이 빌드도 [시간 예산](#13-시간-예산과-테스터-체크리스트)에서 따로 기록합니다.
@@ -918,6 +991,9 @@ JVM 옵션 하나를 더해 애플리케이션을 시작하세요. Java 8 애플
 | 파일 모드를 검사할 수 없다는 경고 | 파일이 POSIX 모드가 없는 파일 시스템(Windows, NTFS)에 있습니다. 지원하는 운영 구성이 아닙니다. Linux 파일 시스템에 설치하세요 |
 | Windows용 Docker Desktop에서 ClickHouse나 서버가 기동하지 않고 로그에 설정·비밀값·인증서 파일의 `Input/output error`(EIO)가 있음 | 파일의 Windows 경로가 약 180자보다 길면 Docker Desktop이 그 파일 하나를 root가 아닌 사용자로 도는 컨테이너(ClickHouse uid `101`, 서버 uid `10001`)에 넘기지 못합니다. 설치 디렉터리를 짧은 경로에 두세요(예: `C:\argos\deploy\compose`). Docker Desktop은 지원하는 운영 구성이 아닙니다([2장](#2-시작하기-전에)) |
 | 에이전트가 TLS나 인증서 오류를 기록 | `server.address`가 인증서의 이름에 없거나, `server.tls.ca-file`이 그 인증서에 서명한 CA가 아닙니다 |
+| `up`이나 `argos-install.sh`가 `these services do not run: proxy (created none)`이라고 하거나 443이 응답하지 않음 | Compose가 프록시를 만들고 시작하지 않았고, 한 번 더 시작해도 실패했습니다. `sudo ./argos-compose.sh logs proxy`를 읽고(인증서·키를 읽을 수 없음, 443을 다른 프로그램이 씀: `sudo ss -ltnp`) 고친 뒤 `sudo ./argos-compose.sh up`을 다시 실행하세요 |
+| `argos-install.sh`가 인증서를 말하며 종료 코드 2 | 인증서가 `--domain`을 이름으로 갖지 않거나(와일드카드는 라벨 하나만), 키가 다른 인증서의 것이거나, 키가 암호화되어 있거나, 첫 인증서가 CA이거나, 만료되었습니다. 아무것도 바꾸지 않았습니다 |
+| 브라우저는 받아들이는데 Java 에이전트가 서버 인증서를 거부 | 인증서 파일에 중간 CA 인증서가 없습니다(브라우저는 스스로 받아 오지만 Java는 그렇지 않음). `tls/server.crt`에 전체 체인을 두세요: `sudo ./argos-install.sh --cert <전체 체인> --key <키> --force` 또는 `--chain <중간 CA>` |
 | `token create`가 종료 코드 4로 끝남 | 애플리케이션에 이미 활성 에이전트 토큰이 5개 있습니다 |
 | 서버가 기동 중 `argos.master-key-file` 메시지를 남기고 끝남 | `secrets/master_key`가 없거나 형식이 틀렸거나 권한이 `0600`이 아닙니다(Linux Docker Engine에서는 소유자 `10001`). 백업에서 키를 복원하십시오. 기존 설치에 새 키를 만들면 저장된 비밀값을 더는 읽을 수 없습니다([7.4절](#74-보존-감사-로그-마스터-키)). Docker Desktop(Windows, macOS, WSL. 지원하는 운영 구성이 아님, [2장](#2-시작하기-전에))에서는 `secrets/`의 파일이 컨테이너 안에서 `0777`로 보입니다. `deploy/compose`에서 컨테이너로 소유자와 권한을 준 뒤(PowerShell에서는 `"${PWD}\secrets:/s"`, Git Bash에서는 `docker` 앞에 `MSYS_NO_PATHCONV=1`과 `"$(pwd -W)/secrets:/s"`) 다시 시작하세요: `docker run --rm --network none --user 0 --entrypoint sh -v "$PWD/secrets:/s" argos-server:0.0.0-SNAPSHOT -c 'chown 10001:10001 /s/* && chmod 0600 /s/*'` |
 | `token create`가 server 서비스가 실행 중이 아니거나 healthy가 아니라고 함 | 스택을 시작하고(`sudo ./argos-compose.sh up`) `sudo ./argos-compose.sh status`에서 server가 healthy가 될 때까지 기다리세요. 토큰은 실행 중인 서버가 발급합니다 |

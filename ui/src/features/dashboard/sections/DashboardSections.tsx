@@ -24,6 +24,7 @@ import {
 } from '../../../api/dashboard';
 import { errorInfo, isApiError } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
+import { Card } from '../../../components/Card';
 import type { SortSpec } from '../../../components/DataTable';
 import { ErrorState, type ApiErrorInfo } from '../../../components/ErrorState';
 import type { ResolvedRange } from '../../../state/timeRange';
@@ -145,12 +146,14 @@ export function DashboardSections({
       data-testid="dashboard-sections"
       data-instance-count={model.instances.length}
     >
-      <section className="dashboard-instances" aria-labelledby="dashboard-instances-title">
-        <h2 id="dashboard-instances-title" className="dashboard-sections__title">
-          {t('dashboard:sections.instances')}
-        </h2>
+      <Card
+        id="dashboard-instances"
+        className="dashboard-instances"
+        title={t('dashboard:sections.instances')}
+        description={t('dashboard:sections.instancesDescription')}
+      >
         <InstanceTiles tiles={tiles} detailHref={detailHref} metricsPending={comparePending} />
-      </section>
+      </Card>
       {csvError === null ? null : (
         <ErrorState compact error={csvError} data-testid="dashboard-compare-csv-error" />
       )}

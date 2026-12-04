@@ -12,6 +12,12 @@
     "en": "English",
     "ko": "한국어"
   },
+  "theme": {
+    "label": "테마",
+    "system": "시스템",
+    "light": "밝게",
+    "dark": "어둡게"
+  },
   "term": {
     "xlog": "XLog",
     "xlogDescription": "응답시간 분포도",
@@ -61,7 +67,8 @@
     "notFound": {
       "title": "페이지를 찾을 수 없습니다",
       "description": "주소에 맞는 화면이 없습니다. 링크를 확인하거나 시작 화면으로 이동하세요.",
-      "home": "시작 화면으로 이동"
+      "home": "시작 화면으로 이동",
+      "back": "이전 화면으로"
     }
   },
   "component": {
@@ -91,10 +98,10 @@
       "collapse": "접기"
     },
     "status": {
-      "up": "UP",
-      "stale": "STALE",
-      "down": "DOWN",
-      "warn": "WARN",
+      "up": "정상",
+      "stale": "응답 없음",
+      "down": "장애",
+      "warn": "경고",
       "unknown": "알 수 없음",
       "tooltip": {
         "up": "에이전트가 연결되어 heartbeat를 보내고 있습니다.",
@@ -127,8 +134,8 @@
       "critical": "심각"
     },
     "alertValue": {
-      "up": "UP",
-      "down": "DOWN"
+      "up": "정상",
+      "down": "장애"
     },
     "alertTarget": {
       "app": "애플리케이션",
@@ -140,15 +147,17 @@
     "alertBanner": {
       "loading": "알림을 불러오는 중…",
       "failed": "알림을 불러오지 못했습니다.",
-      "missing": "선택한 시간 범위에 이 알림의 상태 전이가 없습니다.",
+      "missing": "선택한 시간 범위에 이 알림의 상태 변화가 없습니다.",
       "history": "알림 이력에서 보기",
-      "truncated": "이 범위의 최근 알림 전이 {{count}}건만 표시합니다."
+      "truncated": "이 범위의 최근 알림 상태 변화 {{count}}건만 표시합니다."
     },
     "delta": {
       "noBasis": "비교 데이터 없음",
       "better": "(개선)",
       "worse": "(악화)",
-      "unchanged": "(변화 없음)"
+      "unchanged": "(변화 없음)",
+      "smallSample": "(표본 적음)",
+      "smallSampleDetail": "표본이 적습니다: 이번 기간 {{current}}건, 비교 기간 {{previous}}건. 변화를 신중히 보세요."
     },
     "statTile": {
       "basis": {
@@ -255,7 +264,8 @@
       "label": "애플리케이션",
       "placeholder": "애플리케이션 선택",
       "recent": "최근 사용",
-      "empty": "일치하는 애플리케이션이 없습니다"
+      "empty": "일치하는 애플리케이션이 없습니다",
+      "all": "모든 애플리케이션"
     },
     "envSelect": {
       "label": "환경",
@@ -265,7 +275,9 @@
       "environments": "환경"
     },
     "dataTable": {
-      "columns": "열",
+      "columns": "열 선택",
+      "emptyColumn": "값 없음",
+      "emptyColumnHint": "숨김: 이 열에 값이 있는 행이 없습니다.",
       "csv": "CSV",
       "csvBusy": "내보내는 중…",
       "rowCount_other": "{{count, number}}행",
@@ -304,16 +316,53 @@
       "moreMarkers": "+{{count}}",
       "tableCaption": "{{title}} 데이터",
       "time": "시각",
+      "partialBucket": "집계 중",
       "marker": {
         "deploy": "배포",
         "start": "기동",
         "stop": "종료",
         "config": "설정 변경",
-        "alert": "알림 전이",
+        "alert": "알림 상태 변화",
         "state": "상태 변경",
         "apdex": "Apdex 변화",
         "custom": "이벤트"
-      }
+      },
+      "companion": "점선: 최대값",
+      "markerLegend": "{{label}} ({{count, number}})",
+      "markerLegendHint": "이 범위의 이벤트입니다. 차트 위 표시에 마우스를 올리면 자세한 내용을 볼 수 있습니다.",
+      "markerCount_other": "이벤트 {{count, number}}건"
+    },
+    "notice": {
+      "dismiss": "닫기"
+    },
+    "rowActions": {
+      "more": "더 보기"
+    },
+    "unresolvedName": {
+      "label": "이름 없음 · #{{short}}",
+      "tooltip": "서버가 요청했을 때 에이전트에 이 이름이 남아 있지 않았습니다(키 {{id}})."
+    },
+    "infoTip": {
+      "label": "자세한 설명"
     }
+  },
+  "builtinRule": {
+    "instanceDown": "인스턴스 장애",
+    "errorRate": "에러율",
+    "responseTimeP95": "응답 시간 p95",
+    "activeTransactions": "액티브 트랜잭션",
+    "poolWaiting": "커넥션 풀 대기",
+    "poolUsage": "커넥션 풀 사용률",
+    "heapUsage": "힙 사용률",
+    "gcPauseRatio": "GC 정지 시간 비율",
+    "externalTimeouts": "외부 호출 타임아웃",
+    "batchDelay": "배치 지연",
+    "agentDrops": "에이전트 유실",
+    "serverDrops": "서버 유실",
+    "serverDisk": "서버 디스크",
+    "ingestLag": "적재 지연",
+    "channelFailure": "알림 전송 실패",
+    "certificateExpiry": "서버 인증서 만료",
+    "tokenExpiry": "에이전트 토큰 만료"
   }
 }

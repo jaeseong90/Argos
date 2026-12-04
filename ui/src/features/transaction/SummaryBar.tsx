@@ -4,8 +4,8 @@
 // (ADR-0010 C-207 (4)) is on the screen: the status, response time, time, instance, version, thread,
 // trace id and remote IP are in the header card (HeaderCard.tsx, docs/15 §9.13), and this card holds
 // the rest as label/value pairs in the order of that list: service with the request URL as stored
-// (HTTP method and `url` of docs/14 §4.6, a collected string of docs/05 §2.0; the dash when the
-// server sent none), environment, kind, CPU time and allocated memory ("Not measurable" when the
+// (HTTP method and `url` of docs/14 §4.6, a collected string of docs/05 §2.0; "Not collected"
+// when the server sent none), environment, kind, CPU time and allocated memory ("Not measurable" when the
 // agent could not measure them, e.g. on a virtual thread: D-23, T-UI-007, T-ACC-23), SQL count and
 // time, connection wait total, external call count and time, error, user id as stored with its
 // collection mode, the collected headers and request id, and the calling application, service and
@@ -16,6 +16,7 @@
 // not send is the dash, never 0.
 import { useTranslation } from 'react-i18next';
 
+import { Card } from '../../components/Card';
 import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
 import { ValueText } from '../../components/ValueText';
@@ -70,25 +71,30 @@ export function SummaryBar({
   ).filter(([, on]) => on);
 
   return (
-    <section
+    <Card
+      id="tx-summary"
+      title={t('tx:details.title')}
       className="tx-summary"
-      aria-labelledby="tx-summary-title"
       data-testid="transaction-summary"
     >
-      <h2 id="tx-summary-title" className="tx-card-title">
-        {t('tx:details.title')}
-      </h2>
       <dl className="tx-summary__grid">
         <Field label={t('tx:summary.service')} data-testid="transaction-field-service">
           <SafeText value={detail.service} />
         </Field>
         <Field label={t('tx:summary.url')} data-testid="transaction-field-url">
-          <span className="tx-pair">
-            {detail.http_method === '' ? null : (
-              <SafeText value={detail.http_method} mono data-testid="transaction-http-method" />
-            )}
-            <SafeText value={detail.url} mono data-testid="transaction-url-value" />
-          </span>
+          {detail.url === null ? (
+            // No URL stored: say so in words, not "GET —" (round 3 review P2).
+            <span className="tx-muted" data-testid="transaction-url-value" data-missing="true">
+              {t('tx:summary.notCollected')}
+            </span>
+          ) : (
+            <span className="tx-pair">
+              {detail.http_method === '' ? null : (
+                <SafeText value={detail.http_method} mono data-testid="transaction-http-method" />
+              )}
+              <SafeText value={detail.url} mono data-testid="transaction-url-value" />
+            </span>
+          )}
         </Field>
         <Field label={t('tx:summary.env')} data-testid="transaction-field-env">
           <SafeText value={detail.app.env} />
@@ -135,6 +141,9 @@ export function SummaryBar({
             <span data-testid="transaction-sql-count" data-value={detail.sql.count}>
               {t('tx:summary.calls', { count: detail.sql.count })}
             </span>
+            <span className="tx-sep" aria-hidden="true">
+              ·
+            </span>
             <ValueText value={detail.sql.time_ms} unit="ms" data-testid="transaction-sql-time" />
           </span>
         </Field>
@@ -153,6 +162,9 @@ export function SummaryBar({
           <span className="tx-pair">
             <span data-testid="transaction-ext-count" data-value={detail.ext.count}>
               {t('tx:summary.calls', { count: detail.ext.count })}
+            </span>
+            <span className="tx-sep" aria-hidden="true">
+              ·
             </span>
             <ValueText value={detail.ext.time_ms} unit="ms" data-testid="transaction-ext-time" />
           </span>
@@ -217,7 +229,7 @@ export function SummaryBar({
           label={t('tx:summary.caller')}
           data-testid="transaction-field-caller"
           note={
-            callerReason === null ? undefined : (
+            callerReason === null || detail.caller === null ? undefined : (
               <span id="tx-caller-reason" data-testid="transaction-caller-reason">
                 {callerReason}
               </span>
@@ -225,7 +237,14 @@ export function SummaryBar({
           }
         >
           {detail.caller === null ? (
-            <SafeText value={null} />
+            // No caller: the reason is the value (visible text; the disabled button refers to it).
+            <span
+              id="tx-caller-reason"
+              className="tx-caller__reason"
+              data-testid="transaction-caller-reason"
+            >
+              {callerReason}
+            </span>
           ) : (
             <span className="tx-caller" data-testid="transaction-caller-value">
               <SafeText value={detail.caller.app} data-testid="transaction-caller-app" />
@@ -240,7 +259,7 @@ export function SummaryBar({
           {callerHref === null ? (
             <button
               type="button"
-              className="control-button tx-caller__go"
+              className="control-button control-button--dense tx-caller__go"
               disabled
               aria-describedby="tx-caller-reason"
               data-testid="transaction-caller"
@@ -251,7 +270,7 @@ export function SummaryBar({
             <SafeLink
               href={callerHref}
               onNavigate={onNavigate}
-              className="control-button tx-caller__go"
+              className="control-button control-button--dense tx-caller__go"
               data-testid="transaction-caller"
             >
               {t('tx:actions.caller')}
@@ -314,6 +333,6 @@ export function SummaryBar({
           )}
         </Field>
       </dl>
-    </section>
+    </Card>
   );
 }

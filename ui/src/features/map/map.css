@@ -8,111 +8,50 @@
 .map-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.map-page__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
-  min-width: 0;
-}
-
-.map-page__heading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1, 4px);
-  min-width: 0;
-}
-
-.map-page__title {
+.map-page > .page-header {
   margin: 0;
-  font-size: var(--fs-xl, 20px);
-  font-weight: 700;
-  line-height: 28px;
 }
 
 .map-page__subtitle {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
-  margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  gap: var(--space-2);
 }
 
 .map-page__env {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   max-width: 320px;
   min-width: 0;
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
   font-weight: 600;
 }
 
 .map-page__env-label {
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 
-.map-page__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2, 8px);
-}
-
-.map-button {
-  height: 32px;
-  padding: 0 var(--space-3, 12px);
-  border: 1px solid var(--color-border-strong, #878e99);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg, #ffffff);
-  color: var(--color-text, #1f2328);
-  font: inherit;
-  font-size: var(--fs-md, 13px);
-  cursor: pointer;
-}
-
-.map-button:hover:not(:disabled) {
-  background: var(--color-hover, #eef2f7);
-}
-
-.map-button:disabled {
-  color: var(--color-text-muted, #5f6774);
-  cursor: default;
-}
-
-.map-button:focus-visible,
 .map-canvas__control:focus-visible,
 .map-panel__close:focus-visible,
 .map-panel__neighbour:focus-visible {
-  outline: 3px solid var(--color-selected, #e6eefc);
+  outline: 3px solid var(--color-selected);
   outline-offset: 0;
-  border-color: var(--color-primary, #2f6feb);
-}
-
-.map-notice {
-  margin: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
-  background: var(--color-info-bg, #eef4ff);
-  color: var(--color-info-text, #1f4fae);
-  font-size: var(--fs-sm, 12px);
+  border-color: var(--color-primary);
 }
 
 /* Map and panel side by side; the panel only when something is selected. */
 .map-page__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -122,18 +61,38 @@
 
 .map-card {
   min-width: 0;
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #ffffff);
-  box-shadow: var(--shadow-card, 0 1px 2px rgb(16 24 40 / 5%));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
+/* The map card reaches the bottom of the window (round 4: about 85 px stayed unused at 1366x768):
+   the top bar, the content padding and the page header with its description above it, the
+   content padding below. */
 .map-card--canvas {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: max(420px, calc(100vh - 248px));
+  height: max(440px, calc(100vh - 156px));
   overflow: hidden;
+}
+
+/* The legend (and the grouping hint) at the foot of the map card. */
+.map-card__footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.map-card__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* ------------------------------------------------------------------------------- canvas */
@@ -167,11 +126,11 @@
 
 .map-canvas__controls {
   position: absolute;
-  top: var(--space-3, 12px);
-  right: var(--space-3, 12px);
+  top: var(--space-3);
+  right: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .map-canvas__control {
@@ -181,15 +140,15 @@
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--color-border-strong, #878e99);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg, #ffffff);
-  color: var(--color-text, #1f2328);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
   cursor: pointer;
 }
 
 .map-canvas__control:hover {
-  background: var(--color-hover, #eef2f7);
+  background: var(--color-hover);
 }
 
 .map-canvas__control svg,
@@ -200,20 +159,24 @@
   stroke-linecap: round;
 }
 
-/* Edges: width = calls per minute (inline), colour = error band, dashed = from traces. */
-.map-edge {
-  --edge-color: var(--color-border-strong, #878e99);
+/* Edges: width = calls per minute (inline), colour = error band, dashed = from traces. The arrow
+   markers carry the band classes too, so they take the colour of their edge (grey below 1%). */
+.map-edge,
+.map-arrow {
+  --edge-color: var(--color-border-strong);
+}
 
+.map-edge {
   cursor: pointer;
   outline: none;
 }
 
 .map-edge--warn {
-  --edge-color: var(--status-warn, #e65100);
+  --edge-color: var(--status-warn);
 }
 
 .map-edge--critical {
-  --edge-color: var(--status-down, #c62828);
+  --edge-color: var(--status-down);
 }
 
 .map-edge__line {
@@ -239,19 +202,37 @@
 .map-edge:hover .map-edge__line,
 .map-edge:focus-visible .map-edge__line,
 .map-edge--selected .map-edge__line {
-  stroke: var(--color-primary, #2f6feb);
+  stroke: var(--color-primary);
 }
 
 .map-edge:focus-visible .map-edge__hit {
-  stroke: var(--color-selected, #e6eefc);
+  stroke: var(--color-selected);
 }
 
 .map-edge--dimmed .map-edge__line {
   opacity: 0.3;
 }
 
+/* The edges of the node under the pointer (round 3). */
+.map-edge--highlight .map-edge__line {
+  stroke: var(--color-primary);
+}
+
 .map-arrow {
   fill: var(--edge-color);
+}
+
+/* The "continues in another band" glyph after the caller's stub of a wrapped map (round 4). */
+.map-edge__more {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.map-edge:hover .map-edge__more,
+.map-edge--selected .map-edge__more,
+.map-edge--highlight .map-edge__more {
+  fill: var(--color-primary-text);
 }
 
 .map-edge-label {
@@ -260,13 +241,13 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg, #ffffff);
-  box-shadow: 0 2px 8px rgb(16 24 40 / 12%);
-  color: var(--color-text, #1f2328);
-  font-size: var(--fs-xs, 11px);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   white-space: nowrap;
@@ -275,11 +256,11 @@
 }
 
 .map-edge-label__errors--warn {
-  color: var(--status-warn-text, #a33a00);
+  color: var(--status-warn-text);
 }
 
 .map-edge-label__errors--critical {
-  color: var(--color-error-text, #a61b1b);
+  color: var(--color-error-text);
 }
 
 /* -------------------------------------------------------------------------------- nodes */
@@ -290,13 +271,13 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg, #ffffff);
-  box-shadow: var(--shadow-card, 0 1px 2px rgb(16 24 40 / 5%));
-  color: var(--color-text, #1f2328);
-  font-size: var(--fs-md, 13px);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  font-size: var(--fs-md);
   cursor: pointer;
   user-select: none;
   touch-action: none;
@@ -306,40 +287,65 @@
     border-color 150ms ease;
 }
 
+/* Health ring (round 3): a problem application keeps the white card and gets a ring in its status
+   colour around it (and the status pill), instead of a tinted face; in the dark theme the same
+   ring on the dark card, never a dark red block. */
 .map-node--down {
-  border-color: #f0b4ae;
-  background: #fff6f5;
+  border-color: var(--status-down);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--status-down) 22%, transparent),
+    var(--shadow-card);
 }
 
 .map-node--warn {
-  border-color: #f3c9a8;
-  background: #fffaf5;
+  border-color: var(--status-warn);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--status-warn) 22%, transparent),
+    var(--shadow-card);
 }
 
 .map-node--stale {
-  border-color: #ead9a0;
-  background: #fffdf5;
+  border-color: var(--status-stale);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--status-stale) 22%, transparent),
+    var(--shadow-card);
+}
+
+/* The node under the pointer: its edges are highlighted (MapCanvas), the node is raised. */
+.map-node--hover {
+  z-index: 2;
+  border-color: var(--color-primary);
 }
 
 .map-node--db,
-.map-node--external {
+.map-node--external,
+.map-node--group {
   justify-content: center;
-  background: var(--color-surface, #f7f8fa);
+  background: var(--color-surface);
+}
+
+/* A group of one application's databases and hosts: opens on click. */
+.map-node--group {
+  border-color: var(--color-border-strong);
+}
+
+.map-node--group:hover {
+  background: var(--color-hover);
 }
 
 .map-node--external {
   border-style: dashed;
-  border-color: var(--color-border-strong, #878e99);
+  border-color: var(--color-border-strong);
 }
 
 .map-node--center {
-  border-color: var(--color-primary, #2f6feb);
+  border-color: var(--color-primary);
 }
 
 .map-node--selected,
 .map-node:focus-visible {
-  border-color: var(--color-primary, #2f6feb);
-  outline: 3px solid var(--color-selected, #e6eefc);
+  border-color: var(--color-primary);
+  outline: 3px solid var(--color-selected);
   outline-offset: 0;
 }
 
@@ -351,53 +357,77 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .map-node__center {
-  color: var(--color-primary-text, #1f5bd1);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-primary-text);
+  font-size: var(--fs-xs);
   white-space: nowrap;
+}
+
+/* Name and environment on one line: the name takes the room, the environment stays whole. */
+.map-node__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: var(--space-1);
 }
 
 .map-node__name {
   min-width: 0;
-  margin-top: var(--space-1, 4px);
-  font-size: var(--fs-md, 13px);
+  overflow: hidden;
+  font-size: var(--fs-title);
   font-weight: 700;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-node__name--mono,
+.map-node__name--group {
+  font-size: var(--fs-md);
+  font-weight: 600;
   line-height: 18px;
 }
 
-.map-node__name--mono {
-  margin-top: 0;
-  font-weight: 600;
+.map-node__short {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .map-node__env {
+  flex: 0 1 auto;
+  max-width: 45%;
   min-width: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   line-height: 16px;
+  white-space: nowrap;
 }
 
 .map-node__metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   margin: auto 0 0;
+  padding-top: var(--space-2);
 }
 
 .map-node__metrics dt {
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   line-height: 14px;
 }
 
 .map-node__metrics dd {
   margin: 0;
   overflow: hidden;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
@@ -406,18 +436,19 @@
 }
 
 .map-node__value--bad {
-  color: var(--color-error-text, #a61b1b);
+  color: var(--color-error-text);
 }
 
 .map-node__row {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .map-node__body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -426,18 +457,34 @@
 .map-node__sub {
   display: flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   line-height: 16px;
   white-space: nowrap;
 }
 
 .map-node__sub-value {
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.map-node__errors--warn {
+  color: var(--status-warn-text);
+  font-weight: 600;
+}
+
+.map-node__errors--critical {
+  color: var(--color-error-text);
+  font-weight: 600;
+}
+
+.map-node__expand {
+  margin-left: auto;
+  color: var(--color-primary-text);
+  font-weight: 600;
 }
 
 /* Shrinks with an ellipsis before it would cross the node's border (fixed node width). */
@@ -445,62 +492,62 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 0 var(--space-1, 4px);
-  border: 1px solid var(--color-border, #e2e5ea);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
-  background: var(--color-bg, #ffffff);
+  background: var(--color-bg);
   text-overflow: ellipsis;
 }
 
 .map-icon {
   flex: none;
   fill: none;
-  stroke: var(--color-text-muted, #5f6774);
+  stroke: var(--color-text-muted);
   stroke-width: 1.3;
   stroke-linejoin: round;
 }
 
 /* Status pill (docs/15 §13.1 "상태 알약(● 라벨)"). */
 .map-pill {
-  --pill-fg: var(--status-unknown-text, #4b5563);
-  --pill-bg: var(--color-surface, #f7f8fa);
-  --pill-dot: var(--status-unknown, #6b7280);
+  --pill-fg: var(--status-unknown-text);
+  --pill-bg: var(--color-surface);
+  --pill-dot: var(--status-unknown);
 
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
-  padding: 0 var(--space-2, 8px);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
   border-radius: 999px;
   background: var(--pill-bg);
   color: var(--pill-fg);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
 }
 
 .map-pill--up {
-  --pill-fg: var(--status-up-text, #1a7f37);
-  --pill-bg: #edf7f0;
-  --pill-dot: var(--status-up, #1a7f37);
+  --pill-fg: var(--status-up-text);
+  --pill-bg: var(--status-up-bg);
+  --pill-dot: var(--status-up);
 }
 
 .map-pill--warn {
-  --pill-fg: var(--status-warn-text, #a33a00);
-  --pill-bg: #fff3e8;
-  --pill-dot: var(--status-warn, #e65100);
+  --pill-fg: var(--status-warn-text);
+  --pill-bg: var(--status-warn-pill-bg);
+  --pill-dot: var(--status-warn);
 }
 
 .map-pill--down {
-  --pill-fg: var(--color-error-text, #a61b1b);
-  --pill-bg: var(--color-error-bg, #fdecea);
-  --pill-dot: var(--status-down, #c62828);
+  --pill-fg: var(--color-error-text);
+  --pill-bg: var(--color-error-bg);
+  --pill-dot: var(--status-down);
 }
 
 .map-pill--stale {
-  --pill-fg: var(--status-stale-text, #6f5400);
-  --pill-bg: var(--color-warning-bg, #fff8e1);
-  --pill-dot: var(--status-stale, #b58900);
+  --pill-fg: var(--status-stale-text);
+  --pill-bg: var(--color-warning-bg);
+  --pill-dot: var(--status-stale);
 }
 
 .map-pill__dot {
@@ -510,15 +557,71 @@
   background: var(--pill-dot);
 }
 
+/* Far zoom (below 0.86, the whole environment at once): the numbers leave the cards and the names
+   grow with the zoom-out, so they stay at least 13px (names) and 12px (pills, environments) on the
+   screen whatever the zoom (--map-k is the zoom, set by MapCanvas; round 3). */
+.map-canvas__world--far .map-node__metrics,
+.map-canvas__world--far .map-node__sub,
+.map-canvas__world--far .map-node__center {
+  display: none;
+}
+
+.map-canvas__world--far .map-node--app {
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.map-canvas__world--far .map-pill {
+  align-self: flex-start;
+  font-size: max(15px, calc(12px / var(--map-k, 1)));
+  line-height: 1.5;
+}
+
+.map-canvas__world--far .map-pill__dot {
+  width: 10px;
+  height: 10px;
+}
+
+.map-canvas__world--far .map-node--app .map-node__name {
+  font-size: max(22px, calc(13px / var(--map-k, 1)));
+  line-height: 1.25;
+}
+
+.map-canvas__world--far .map-node__env {
+  font-size: max(15px, calc(12px / var(--map-k, 1)));
+  line-height: 1.3;
+}
+
+.map-canvas__world--far .map-node__name--mono,
+.map-canvas__world--far .map-node__name--group {
+  font-size: max(17px, calc(12px / var(--map-k, 1)));
+  line-height: 1.25;
+}
+
+.map-canvas__world--far .map-node__name--group {
+  overflow: visible;
+  white-space: normal;
+}
+
+/* A group label wraps only between its parts ("2 databases · / 4 hosts"), never inside one. */
+.map-node__group-part {
+  white-space: nowrap;
+}
+
+.map-canvas__world--far .map-icon {
+  width: 22px;
+  height: 22px;
+}
+
 /* -------------------------------------------------------------------------------- panel */
 
 .map-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   align-self: start;
-  max-height: max(420px, calc(100vh - 248px));
-  padding: var(--space-3, 12px) var(--space-4, 16px);
+  max-height: max(440px, calc(100vh - 156px));
+  padding: var(--space-3) var(--space-4);
   overflow-y: auto;
 }
 
@@ -526,25 +629,25 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .map-panel__title {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 700;
 }
 
 .map-panel__type {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 
@@ -552,13 +655,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
   font-size: 14px;
 }
 
 .map-panel__arrow {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
 }
 
 .map-panel__close {
@@ -570,37 +673,37 @@
   height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   background: transparent;
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .map-panel__close:hover {
-  background: var(--color-hover, #eef2f7);
-  color: var(--color-text, #1f2328);
+  background: var(--color-hover);
+  color: var(--color-text);
 }
 
 .map-panel__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .map-panel__figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   margin: 0;
 }
 
 .map-panel__figure dt,
 .map-panel__ends dt {
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
   line-height: 16px;
 }
 
@@ -613,13 +716,13 @@
 }
 
 .map-panel__value--bad {
-  color: var(--color-error-text, #a61b1b);
+  color: var(--color-error-text);
 }
 
 .map-panel__ends {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   margin: 0;
 }
 
@@ -632,14 +735,14 @@
 .map-panel__section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
-  padding-top: var(--space-3, 12px);
-  border-top: 1px solid var(--color-border, #e2e5ea);
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
 .map-panel__section-title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
   font-weight: 700;
 }
 
@@ -647,7 +750,7 @@
 .map-panel__hosts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -656,22 +759,22 @@
 .map-panel__neighbour {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   width: 100%;
   min-height: 28px;
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   background: transparent;
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
   font: inherit;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
 }
 
 .map-panel__neighbour:hover {
-  background: var(--color-hover, #eef2f7);
+  background: var(--color-hover);
 }
 
 .map-panel__neighbour > .safe-text {
@@ -681,37 +784,37 @@
 
 .map-panel__neighbour-rate {
   flex: none;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .map-panel__caller {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px var(--space-2, 8px);
+  gap: 2px var(--space-2);
   align-items: center;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
 }
 
 .map-panel__caller > a {
   grid-column: 1 / -1;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .map-panel__links {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
-  font-size: var(--fs-md, 13px);
+  gap: var(--space-1);
+  font-size: var(--fs-md);
 }
 
 .map-panel__none,
 .map-panel__note,
 .map-panel__hint {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* ------------------------------------------------------------------------------- legend */
@@ -720,35 +823,35 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  gap: var(--space-2) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .map-legend__title {
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
   font-weight: 700;
 }
 
 .map-legend__item {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   white-space: nowrap;
 }
 
 .map-legend__line {
   fill: none;
-  stroke: var(--color-border-strong, #878e99);
+  stroke: var(--color-border-strong);
   stroke-linecap: round;
 }
 
 .map-legend__line--warn {
-  stroke: var(--status-warn, #e65100);
+  stroke: var(--status-warn);
 }
 
 .map-legend__line--critical {
-  stroke: var(--status-down, #c62828);
+  stroke: var(--status-down);
 }
 
 .map-legend__line--trace {
@@ -763,28 +866,28 @@
   align-items: center;
   justify-content: center;
   gap: 96px;
-  padding: var(--space-6, 24px);
+  padding: var(--space-6);
 }
 
 .map-skeleton__column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6, 24px);
+  gap: var(--space-6);
 }
 
 .map-skeleton__node {
   display: block;
   width: 176px;
   height: 56px;
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-surface, #f7f8fa);
-  box-shadow: inset 0 0 0 1px var(--color-border, #e2e5ea);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
   animation: map-pulse 1.2s ease-in-out infinite;
 }
 
 .map-skeleton__node--wide {
   width: 208px;
-  height: 92px;
+  height: 104px;
 }
 
 @keyframes map-pulse {

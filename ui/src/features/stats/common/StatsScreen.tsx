@@ -6,14 +6,20 @@
 // action (`<root>-loading`, `<root>-empty`, `<root>-error` with request id and retry). A failed
 // refresh over shown data is a compact notice above the data. A detail may add a location trail
 // above the title and facts next to it; a list may add a lead block above its state body.
+// The title row is the shared PageHeader (one h1 size and position, a one-line description in
+// plain words, ADR-0010 C-271); a headline (StatsHeadline) may follow it. A list (`framed`) puts
+// its controls and its state body in one card, the table's own toolbar (rows, columns, CSV) in
+// the card's toolbar row (`onToolsTarget`).
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { errorInfo } from '../../../api/errors';
 import type { StatsRange } from '../../../api/stats';
+import { Card } from '../../../components/Card';
 import { EmptyState, type StateAction } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { PageHeader } from '../../../components/PageHeader';
 
 import './stats.css';
 
@@ -33,6 +39,10 @@ export interface StatsScreenProps {
   /** Root test id (`stats-services`, `stats-sql-detail`, ...). */
   readonly testId: string;
   readonly title: ReactNode;
+  /** One muted line under the title: what the screen shows, in plain words. */
+  readonly description?: ReactNode;
+  /** The one-line headline under the title (StatsHeadline), shown in every state it is given. */
+  readonly headline?: ReactNode;
   readonly state: StatsScreenState;
   /** The query range (data-range-from/to, epoch ms). */
   readonly range: StatsRange;
@@ -61,11 +71,21 @@ export interface StatsScreenProps {
   readonly loadingVariant?: 'table' | 'chart' | 'block';
   /** A skeleton in the shape of the screen's own cards, instead of the generic one. */
   readonly skeleton?: ReactNode;
+  /**
+   * A list: the controls and the state body share one card (`stats-list-card`), named by
+   * `framedLabel`; the card's toolbar row ends with the element given to `onToolsTarget` (the
+   * table's toolbar renders there).
+   */
+  readonly framed?: boolean;
+  readonly framedLabel?: string;
+  readonly onToolsTarget?: (element: HTMLElement | null) => void;
 }
 
 export function StatsScreen({
   testId,
   title,
+  description,
+  headline,
   state,
   range,
   error,
@@ -81,6 +101,9 @@ export function StatsScreen({
   children,
   loadingVariant = 'table',
   skeleton,
+  framed = false,
+  framedLabel,
+  onToolsTarget,
 }: StatsScreenProps) {
   const { t } = useTranslation(['common', 'stats']);
   const titleId = `${testId}-title`;
@@ -124,6 +147,21 @@ export function StatsScreen({
       body = children;
       break;
   }
+  const refreshError =
+    state === 'ready' && error !== null && error !== undefined ? (
+      <ErrorState
+        compact
+        error={errorInfo(error)}
+        onRetry={onRetry}
+        data-testid={`${testId}-refresh-error`}
+      />
+    ) : null;
+  const refreshNote =
+    refreshing && state !== 'loading' ? (
+      <span className="visually-hidden" role="status">
+        {t('stats:state.refreshing')}
+      </span>
+    ) : null;
   return (
     <section
       className="stats-page"
@@ -136,33 +174,45 @@ export function StatsScreen({
       data-range-to={range.to}
     >
       {trail === undefined ? null : trail}
-      <header className="stats-page__header">
-        <div className="stats-page__heading">
-          <h1 id={titleId} className="stats-page__title">
-            {title}
-          </h1>
-          {titleAside === undefined ? null : titleAside}
-        </div>
-        {headerActions === undefined ? null : (
-          <div className="stats-page__actions">{headerActions}</div>
-        )}
-      </header>
-      {controls === undefined ? null : <div className="stats-page__controls">{controls}</div>}
+      <PageHeader
+        className="stats-page__header"
+        titleId={titleId}
+        title={title}
+        meta={titleAside}
+        actions={headerActions}
+        description={description}
+        data-testid={`${testId}-header`}
+      />
+      {headline === undefined ? null : headline}
       {lead === undefined ? null : lead}
-      {state === 'ready' && error !== null && error !== undefined ? (
-        <ErrorState
-          compact
-          error={errorInfo(error)}
-          onRetry={onRetry}
-          data-testid={`${testId}-refresh-error`}
-        />
-      ) : null}
-      {refreshing && state !== 'loading' ? (
-        <span className="visually-hidden" role="status">
-          {t('stats:state.refreshing')}
-        </span>
-      ) : null}
-      {body}
+      {framed ? (
+        <Card
+          className="stats-list-card"
+          aria-label={framedLabel}
+          flush
+          toolbar={
+            <>
+              {controls === undefined ? null : (
+                <div className="stats-page__controls">{controls}</div>
+              )}
+              <div ref={onToolsTarget} className="stats-list-card__tools" />
+            </>
+          }
+        >
+          {refreshError === null ? null : (
+            <div className="stats-list-card__notes">{refreshError}</div>
+          )}
+          {refreshNote}
+          {state === 'ready' ? body : <div className="stats-list-card__state">{body}</div>}
+        </Card>
+      ) : (
+        <>
+          {controls === undefined ? null : <div className="stats-page__controls">{controls}</div>}
+          {refreshError}
+          {refreshNote}
+          {body}
+        </>
+      )}
     </section>
   );
 }

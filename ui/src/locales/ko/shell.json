@@ -32,7 +32,14 @@
       "role": "역할: {{role}}",
       "page": "내 계정",
       "language": "언어",
+      "theme": "테마",
       "logout": "로그아웃"
+    },
+    "scopeOff": {
+      "app": "이 화면에는 애플리케이션 선택이 적용되지 않습니다.",
+      "env": "이 화면에는 환경 선택이 적용되지 않습니다.",
+      "time": "이 화면에는 시간 범위가 적용되지 않습니다.",
+      "kind": "이 화면에는 요청 종류가 적용되지 않습니다."
     },
     "context": "애플리케이션과 환경"
   },
@@ -51,10 +58,9 @@
       "monitor": "관제",
       "analysis": "분석",
       "alerts": "알림",
-      "admin": "관리",
-      "about": "정보"
+      "admin": "관리"
     },
-    "appRequired": "애플리케이션을 고르면 열립니다"
+    "appRequired": "앱을 고르면 열립니다"
   },
   "screen": {
     "overview": "$t(common:term.overview)",

@@ -22,6 +22,14 @@
 // and the external call's durations but not their start: the caller step is placed around its
 // callee (the wait split evenly before and after), an external call at its caller's start, and
 // both are flagged as estimated positions. Everything is relative to the earliest start.
+//
+// Clock skew (round 4 review P1): each transaction's `ts` comes from its own host's clock. A
+// callee (with its caller step around it) that starts before its caller or ends after it cannot
+// have happened that way: its host clock differs. Such a callee is moved by the smallest amount
+// that puts it inside its caller (at the caller's start when it is longer than its caller), its
+// own subtree moves with it (same host, same clock), and the move is recorded (`clockShiftMs`);
+// `rawStartMs` keeps the recorded start. The time axis and the trace duration then follow one
+// clock, the caller's.
 import { compareDecimalIds } from '../../../utils/ids';
 import type {
   Trace,
@@ -86,9 +94,19 @@ export interface TraceTxItem {
   readonly kind: 'tx';
   readonly key: string;
   readonly node: TraceNode;
-  /** Start and end in epoch ms (`ts`, `ts + elapsed_ms`). */
+  /**
+   * Start and end on the trace's time axis in epoch ms: `ts` and `ts + elapsed_ms`, moved with
+   * the clock corrections of this transaction and its callers.
+   */
   readonly startMs: number;
   readonly endMs: number;
+  /** The start its host recorded (`ts`). */
+  readonly rawStartMs: number;
+  /**
+   * How far this transaction was moved to sit inside its caller (ms, + later / − earlier; 0 when
+   * its clock agreed). Its callees move with it without being counted again.
+   */
+  readonly clockShiftMs: number;
   readonly profileState: NodeProfileState;
   readonly isRoot: boolean;
   readonly critical: boolean;
@@ -106,6 +124,8 @@ export interface TraceExternalItem {
   readonly key: string;
   readonly external: TraceExternalNode;
   readonly caller: TraceNode | null;
+  /** The caller's start on the trace's time axis (epoch ms; NaN without a caller). */
+  readonly callerStartMs: number;
   readonly children: readonly TraceItem[];
 }
 
@@ -131,13 +151,20 @@ export interface TraceCounts {
   readonly profileNotCaptured: number;
   /** Callees whose caller step is shorter than they are (D-05 violated). */
   readonly clockOffsets: number;
+  /** Transactions moved inside their caller because their host clock disagreed. */
+  readonly clockShifted: number;
+  /** The largest such move (ms, absolute); 0 without one. */
+  readonly maxClockShiftMs: number;
 }
 
 export interface TraceTree {
   readonly roots: readonly TraceItem[];
   /** The earliest start (epoch ms): 0 on the time axis. */
   readonly originMs: number;
-  /** Length of the time axis in ms (at least 1). */
+  /**
+   * Length of the time axis in ms (at least 1): the trace's duration on the root's clock (callees
+   * whose clock disagreed are moved inside their callers first).
+   */
   readonly totalMs: number;
   /** The root transaction (root_tx_id, else the first top-level transaction). */
   readonly root: TraceTxItem | null;
@@ -209,6 +236,46 @@ export function longestPath(
   }
   return path;
 }
+
+/** A move below this (ms) is rounding of the recorded times, not a clock: not reported. */
+export const CLOCK_SHIFT_REPORT_MS = 1;
+
+/**
+ * The move (ms) that puts a callee inside its caller's span on the caller's clock: 0 when the
+ * callee and its caller step (around it, D-05) already lie inside; else the smallest move that
+ * puts them inside, or to the caller's start when they are longer than the caller.
+ */
+export function clockCorrection(
+  startMs: number,
+  elapsedMs: number,
+  gap: CallGap | null,
+  span: { readonly startMs: number; readonly endMs: number },
+): number {
+  const before = gap !== null && !gap.clockOffset && gap.waitMs !== null ? gap.waitMs / 2 : 0;
+  const length =
+    gap === null
+      ? elapsedMs
+      : gap.clockOffset || gap.waitMs === null
+        ? Math.max(gap.callerStepMs, elapsedMs)
+        : gap.callerStepMs;
+  const from = startMs - before;
+  const to = from + length;
+  if (from >= span.startMs && to <= span.endMs) {
+    return 0;
+  }
+  if (length >= span.endMs - span.startMs || from < span.startMs) {
+    return span.startMs - from;
+  }
+  return span.endMs - to;
+}
+
+/** The clock frame a transaction is placed in: the moves of its callers and its caller's span. */
+interface ClockFrame {
+  readonly shiftMs: number;
+  readonly span: { readonly startMs: number; readonly endMs: number } | null;
+}
+
+const NO_FRAME: ClockFrame = { shiftMs: 0, span: null };
 
 /** Builds the trace tree of a response (see the file comment for the rules). */
 export function buildTraceTree(trace: Trace): TraceTree {
@@ -318,19 +385,32 @@ export function buildTraceTree(trace: Trace): TraceTree {
 
   const startOf = (node: TraceNode): number => parseTs(node.ts);
 
-  const buildTx = (node: TraceNode, caller: TraceNode | null): TraceTxItem => {
-    const startMs = startOf(node);
+  const buildTx = (node: TraceNode, caller: TraceNode | null, frame: ClockFrame): TraceTxItem => {
+    const rawStartMs = startOf(node);
+    const gap = caller === null ? null : callGap(node);
+    let startMs = rawStartMs + frame.shiftMs;
+    let own = 0;
+    if (caller !== null && frame.span !== null && Number.isFinite(startMs)) {
+      own = clockCorrection(startMs, node.elapsed_ms, gap, frame.span);
+      startMs += own;
+    }
+    // Callees are placed on this transaction's (corrected) clock and inside its span.
+    const inner: ClockFrame = {
+      shiftMs: frame.shiftMs + own,
+      span: Number.isFinite(startMs) ? { startMs, endMs: startMs + node.elapsed_ms } : null,
+    };
     const kids: { item: TraceItem; sort: Sortable }[] = [];
     for (const childId of childIds.get(node.tx_id) ?? []) {
       const child = byId.get(childId);
       if (child !== undefined) {
-        kids.push(placed(child, node));
+        kids.push(placed(child, node, inner));
       }
     }
     for (const childId of placeholderChildren.get(node.tx_id) ?? []) {
       const child = byId.get(childId);
       if (child !== undefined) {
-        kids.push(placed(child, null));
+        // Under a missing caller: not called by this transaction, so not fitted into it.
+        kids.push(placed(child, null, { shiftMs: inner.shiftMs, span: null }));
       }
     }
     (externalsOf.get(node.tx_id) ?? []).forEach((external, index) => {
@@ -340,6 +420,7 @@ export function buildTraceTree(trace: Trace): TraceTree {
           key: `ext:${node.tx_id}:${String(index)}`,
           external,
           caller: node,
+          callerStartMs: startMs,
           children: [],
         },
         sort: { rank: 1, ms: 0, id: '', index },
@@ -364,11 +445,13 @@ export function buildTraceTree(trace: Trace): TraceTree {
       node,
       startMs,
       endMs: startMs + node.elapsed_ms,
+      rawStartMs,
+      clockShiftMs: own,
       profileState: nodeProfileState(node),
       isRoot: node.tx_id === rootId,
       critical: critical.has(node.tx_id),
       caller,
-      gap: caller === null ? null : callGap(node),
+      gap,
       callerAbsent: node.parent_tx_id !== null && caller === null && !byId.has(node.parent_tx_id),
       children: kids.map((k) => k.item),
     };
@@ -378,8 +461,9 @@ export function buildTraceTree(trace: Trace): TraceTree {
   const placed = (
     node: TraceNode,
     caller: TraceNode | null,
+    frame: ClockFrame,
   ): { item: TraceItem; sort: Sortable } => {
-    const tx = buildTx(node, caller);
+    const tx = buildTx(node, caller, frame);
     const sort: Sortable = {
       rank: 0,
       ms: Number.isFinite(tx.startMs) ? tx.startMs : Number.MAX_SAFE_INTEGER,
@@ -409,7 +493,7 @@ export function buildTraceTree(trace: Trace): TraceTree {
     }
     const node = byId.get(id);
     if (node !== undefined) {
-      const entry = placed(node, null);
+      const entry = placed(node, null, NO_FRAME);
       top.push(id === rootId ? { ...entry, sort: { ...entry.sort, rank: -1 } } : entry);
     }
   }
@@ -420,6 +504,7 @@ export function buildTraceTree(trace: Trace): TraceTree {
         key: `ext:top:${String(index)}`,
         external,
         caller: null,
+        callerStartMs: Number.NaN,
         children: [],
       },
       sort: { rank: 1, ms: 0, id: '', index },
@@ -446,6 +531,8 @@ export function buildTraceTree(trace: Trace): TraceTree {
   const rootItems: TraceTxItem[] = [];
   let profileNotCaptured = 0;
   let clockOffsets = 0;
+  let clockShifted = 0;
+  let maxClockShiftMs = 0;
   let notYetCollected = 0;
   let notInstrumented = 0;
   let external = 0;
@@ -460,6 +547,10 @@ export function buildTraceTree(trace: Trace): TraceTree {
       if (item.gap?.clockOffset === true) {
         clockOffsets += 1;
       }
+      if (Math.abs(item.clockShiftMs) >= CLOCK_SHIFT_REPORT_MS) {
+        clockShifted += 1;
+        maxClockShiftMs = Math.max(maxClockShiftMs, Math.abs(item.clockShiftMs));
+      }
       if (Number.isFinite(item.startMs)) {
         const call = callInterval(item);
         originMs = Math.min(originMs, item.startMs, call?.startMs ?? item.startMs);
@@ -471,11 +562,8 @@ export function buildTraceTree(trace: Trace): TraceTree {
       }
     } else if (item.kind === 'external') {
       external += 1;
-      if (item.caller !== null) {
-        const start = startOf(item.caller);
-        if (Number.isFinite(start)) {
-          endMs = Math.max(endMs, start + Math.max(0, item.external.elapsed_ms));
-        }
+      if (Number.isFinite(item.callerStartMs)) {
+        endMs = Math.max(endMs, item.callerStartMs + Math.max(0, item.external.elapsed_ms));
       }
     } else if (item.missing.reason === 'not_yet_collected') {
       notYetCollected += 1;
@@ -505,6 +593,8 @@ export function buildTraceTree(trace: Trace): TraceTree {
       notInstrumented,
       profileNotCaptured,
       clockOffsets,
+      clockShifted,
+      maxClockShiftMs,
     },
   };
 }
@@ -655,12 +745,8 @@ export function rowInterval(row: TraceRow): (Interval & { readonly estimated: bo
       return call === null ? null : { ...call, estimated: true };
     }
     case 'external': {
-      const caller = row.item.caller;
-      if (caller === null) {
-        return null;
-      }
-      const start = parseTs(caller.ts);
-      return Number.isFinite(start)
+      const start = row.item.callerStartMs;
+      return row.item.caller !== null && Number.isFinite(start)
         ? { startMs: start, elapsedMs: Math.max(0, row.item.external.elapsed_ms), estimated: true }
         : null;
     }

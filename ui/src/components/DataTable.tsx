@@ -18,6 +18,23 @@
 // it, and Shift+F10 or the context menu key opens its include/exclude menu (05 §2.0-4), which
 // gives the focus back to the row when an item is chosen or Esc closes it.
 //
+// Column sizing (docs/15 §13.1 "1366에서 가로 스크롤 금지"): every column has a minimum that never
+// cuts its header (header text, sort mark and filter button), numbers, times and states have fixed
+// widths, and the columns with a `grow` weight (service, SQL, message, host, name) share the
+// remaining width (`minmax(min, <grow>fr)`). Without any `grow`, the first text column grows. A
+// width the user dragged is kept per browser and fixes that column. Header texts carry a title
+// tooltip (headers are UI text); cells stay on one line and end in an ellipsis (SafeText shows the
+// full collected value). The pinned end column shows an edge shadow while columns are hidden under
+// it. The toolbar (row count, Columns, CSV) is left out for one or two rows when there is nothing
+// to choose, and can be rendered into a card header (`toolbarTarget`).
+//
+// Quiet chrome (UI review round 3): the column resize handles appear while the header row is
+// hovered or focused, a column's filter button while its header is hovered or focused or while
+// its filter is set; in a flush card the first and last cells line up with the card title (16 px,
+// the `--dt-edge` share is added to those columns' tracks); the dense row height applies to the
+// body only; `hideEmptyColumns` drops columns without a single value from the view (the column
+// chooser says so); a cut list (`truncated`) shows its note instead of a row count.
+//
 // Value include/exclude uses the column's filterValue (a short key such as an id) when the column
 // defines one, and only that: a row whose key is null/undefined offers no include/exclude (the
 // shown value is never sent under the key's filterField). Columns without filterValue use the
@@ -52,10 +69,11 @@ import {
   type ReactNode,
   type SubmitEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { shapeTokens } from '../styles/tokens';
-import type { ValueUnit } from '../utils/format';
+import { formatDateTime, type ValueUnit } from '../utils/format';
 
 import {
   clampColumnWidth,
@@ -94,8 +112,26 @@ const RESIZE_STEP = 16;
 const SORT_ASC_MARK = '▲';
 const SORT_DESC_MARK = '▼';
 
-/** Cell kinds: strings render with SafeText, numbers with their unit, links with SafeLink. */
-export type CellKind = 'text' | 'link' | 'status' | ValueUnit;
+/**
+ * Cell kinds: strings render with SafeText, numbers with their unit, links with SafeLink, states
+ * with StatusBadge, `datetime` (epoch ms or an ISO string) as the one table timestamp form
+ * ("2026-12-03 07:57:47", formatDateTime).
+ */
+export type CellKind = 'text' | 'link' | 'status' | 'datetime' | ValueUnit;
+
+/** Default widths in px by kind (docs/15 §13.1); a header that needs more widens its column. */
+export const COLUMN_WIDTH = {
+  /** A number or a short code. */
+  number: 80,
+  /** A number followed by its change in the fixed change slot (stats-delta, 64px). */
+  numberWithDelta: 136,
+  /** A table timestamp, "2026-12-03 07:57:47". */
+  datetime: 148,
+  /** A state badge ("Not responding"). */
+  status: 132,
+  /** Minimum of a growing text column. */
+  text: 160,
+} as const;
 
 export type ColumnFilterType =
   | { readonly type: 'text' }
@@ -140,8 +176,31 @@ export interface DataTableColumn<Row> {
   readonly sortable?: boolean;
   readonly hideable?: boolean;
   readonly defaultHidden?: boolean;
-  /** Initial width in px (user widths in localStorage override it). */
+  /**
+   * Stays shown under `hideEmptyColumns` even when no row has a value (a column a test or the
+   * user relies on). Columns that cannot be hidden, pinned columns and columns with `render`
+   * are never hidden for being empty.
+   */
+  readonly keepWhenEmpty?: boolean;
+  /**
+   * Width in px: the fixed width, or the minimum of a growing column (user widths in localStorage
+   * override it). Default by kind (COLUMN_WIDTH). Never below the header's own minimum.
+   */
   readonly width?: number;
+  /**
+   * Share of the spare width (text columns such as service, SQL, message, host, name): the column
+   * is `minmax(<width>, <grow>fr)`. Without any growing column the first text column grows.
+   */
+  readonly grow?: number;
+  /** Minimum width in px when it must be more than the header needs. */
+  readonly minWidth?: number;
+  /** Horizontal alignment of the header and the cells; default end for numbers, start else. */
+  readonly align?: 'start' | 'end' | 'center';
+  /**
+   * The cell content fills the cell's width (a bar or a meter drawn by `render`), instead of
+   * shrinking to its content.
+   */
+  readonly fill?: boolean;
   /**
    * `end`: the column stays at the right edge of the table box while the rest scrolls sideways
    * (row actions stay in reach when the columns are wider than the screen).
@@ -203,8 +262,29 @@ export interface DataTableProps<Row> {
   /** Height of the virtualized viewport in px (above 100 rows). Default 560. */
   readonly maxHeight?: number;
   readonly density?: 'normal' | 'dense';
-  /** Extra toolbar content (left side). */
+  /** Extra toolbar content (left side), e.g. a one-line note about the whole table. */
   readonly toolbar?: ReactNode;
+  /**
+   * Renders the toolbar into this element (a card header) instead of above the table; null while
+   * that element is not mounted yet (nothing is rendered then).
+   */
+  readonly toolbarTarget?: HTMLElement | null;
+  /**
+   * Shows the row count. Default: from three rows on (one or two rows need no count). A screen
+   * that shows its own count ("1,000 of 94,334") passes false.
+   */
+  readonly showRowCount?: boolean;
+  /**
+   * The rows are the first N of a longer result and the toolbar says so ("Top 100 shown; more
+   * rows exist"): the row count is not shown next to that note.
+   */
+  readonly truncated?: boolean;
+  /**
+   * Hides the columns in which no row has a value (all "—"), e.g. a configuration hash nobody
+   * reports. The column chooser lists them as "no values" and they come back as soon as one row
+   * has a value. Off by default; `keepWhenEmpty` exempts a column.
+   */
+  readonly hideEmptyColumns?: boolean;
   /**
    * Extra attributes of a body row: a screen's own test id (replaces `data-table-row`) and
    * `data-*` state such as `data-status` (the overview's pinned rows, WO-31).
@@ -257,7 +337,133 @@ function cellFilterRaw<Row>(column: DataTableColumn<Row>, row: Row): string | nu
 }
 
 function defaultWidth<Row>(column: DataTableColumn<Row>): number {
-  return column.width ?? (isNumericKind(column.kind) ? 112 : 220);
+  if (column.width !== undefined) {
+    return column.width;
+  }
+  if (column.kind === 'datetime') {
+    return COLUMN_WIDTH.datetime;
+  }
+  if (column.kind === 'status') {
+    return COLUMN_WIDTH.status;
+  }
+  if (isNumericKind(column.kind)) {
+    return column.delta === undefined ? COLUMN_WIDTH.number : COLUMN_WIDTH.numberWithDelta;
+  }
+  return COLUMN_WIDTH.text;
+}
+
+/**
+ * Approximate width in px of a header text at 12px semibold (system UI fonts, on the generous
+ * side): 6.6 px per Latin character, 12 px per CJK or Hangul character.
+ */
+export function headerTextWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    width += code >= 0x1100 && code <= 0xffdc ? 12 : 6.6;
+  }
+  return Math.ceil(width);
+}
+
+/** Cell padding (2 × --space-2); the resize handle lies over the padding. */
+const HEADER_CHROME = 16;
+/** The sort mark (9px glyph) after the text. */
+const SORT_MARK_WIDTH = 10;
+/** The filter button (12px icon, 2px padding) and the gap before it. */
+const FILTER_BUTTON_WIDTH = 24;
+/** The estimated badge and similar suffixes. */
+const HEADER_SUFFIX_WIDTH = 64;
+
+/**
+ * The narrowest width that shows a column's header uncut: its text, the sort mark, the filter
+ * button and a header suffix, plus the cell padding (about chars × 7 + 36 px).
+ */
+export function headerMinWidth<Row>(column: DataTableColumn<Row>, filterShown: boolean): number {
+  return (
+    headerTextWidth(column.header) +
+    HEADER_CHROME +
+    (column.sortable === false ? 0 : SORT_MARK_WIDTH) +
+    (filterShown ? FILTER_BUTTON_WIDTH : 0) +
+    (column.headerSuffix === undefined || column.headerSuffix === null ? 0 : HEADER_SUFFIX_WIDTH)
+  );
+}
+
+/**
+ * The CSS grid track of each shown column (docs/15 §13.1): a user width fixes the column; else
+ * the width by kind, never below the header minimum, growing as `minmax(min, <grow>fr)` for
+ * columns with a `grow` weight (or the first text column when no column has one).
+ */
+export function columnTracks<Row>(
+  columns: readonly DataTableColumn<Row>[],
+  userWidths: ColumnWidths,
+  filtersShown: boolean,
+): string[] {
+  const anyGrow = columns.some(
+    (column) => column.grow !== undefined && column.grow > 0 && userWidths[column.id] === undefined,
+  );
+  // Without a `grow`, the first text column the user did not size grows (else the first such
+  // column), so the table always fills its box.
+  const free = (column: DataTableColumn<Row>): boolean => userWidths[column.id] === undefined;
+  const firstText = columns.findIndex(
+    (column) =>
+      free(column) &&
+      (column.kind === undefined || column.kind === 'text' || column.kind === 'link'),
+  );
+  const fallback = firstText === -1 ? columns.findIndex(free) : firstText;
+  return columns.map((column, index) => {
+    const user = userWidths[column.id];
+    if (user !== undefined) {
+      return `${String(user)}px`;
+    }
+    const min = Math.max(
+      column.minWidth ?? 0,
+      headerMinWidth(column, filtersShown && column.filter !== undefined),
+    );
+    const base = Math.max(defaultWidth(column), min);
+    const grow = anyGrow ? (column.grow ?? 0) : index === fallback ? 1 : 0;
+    return grow > 0 ? `minmax(${String(base)}px, ${String(grow)}fr)` : `${String(base)}px`;
+  });
+}
+
+/**
+ * A column track with the card edge share added (`--dt-edge`, 0 outside a flush card): the first
+ * and last cells carry that much more padding, so their content keeps its room.
+ */
+export function withEdge(track: string): string {
+  const minmax = /^minmax\((.+), (.+)\)$/.exec(track);
+  if (minmax !== null) {
+    return `minmax(calc(${minmax[1] ?? '0px'} + var(--dt-edge)), ${minmax[2] ?? '1fr'})`;
+  }
+  return `calc(${track} + var(--dt-edge))`;
+}
+
+/** No value in this cell: nothing shown but the missing dash (not "Not measurable", no change). */
+function isEmptyCell<Row>(column: DataTableColumn<Row>, row: Row): boolean {
+  const value = column.value(row);
+  if (value !== null && value !== undefined && value !== '') {
+    return false;
+  }
+  if (column.measured?.(row) === false) {
+    return false;
+  }
+  const delta = column.delta?.value(row);
+  return delta === null || delta === undefined;
+}
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** Alignment class of a column (header and cells). */
+function alignOf<Row>(column: DataTableColumn<Row>): 'start' | 'end' | 'center' {
+  return column.align ?? (isNumericKind(column.kind) ? 'end' : 'start');
+}
+
+/** The DataTable timestamp text of a `datetime` cell value, or null when it is not a time. */
+function datetimeText(value: string | number | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const ms = typeof value === 'number' ? value : Date.parse(value);
+  return Number.isFinite(ms) ? formatDateTime(ms) : null;
 }
 
 /** Next sort after clicking a header: numbers start descending, text ascending, then toggle. */
@@ -501,10 +707,12 @@ function ColumnFilterForm({
 interface ColumnChooserProps<Row> {
   readonly columns: readonly DataTableColumn<Row>[];
   readonly visible: readonly string[];
+  /** Columns hidden because no row has a value (hideEmptyColumns). */
+  readonly empty: ReadonlySet<string>;
   readonly onChange: (ids: string[]) => void;
 }
 
-function ColumnChooser<Row>({ columns, visible, onChange }: ColumnChooserProps<Row>) {
+function ColumnChooser<Row>({ columns, visible, empty, onChange }: ColumnChooserProps<Row>) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -536,13 +744,17 @@ function ColumnChooser<Row>({ columns, visible, onChange }: ColumnChooserProps<R
           {columns.map((column) => {
             const checked = visible.includes(column.id);
             const locked = column.hideable === false;
+            const noValues = empty.has(column.id);
             return (
               <li key={column.id}>
-                <label className="popup__menu-item">
+                <label
+                  className={`popup__menu-item${noValues ? ' data-table__chooser-empty' : ''}`}
+                  title={noValues ? t('component.dataTable.emptyColumnHint') : undefined}
+                >
                   <input
                     type="checkbox"
-                    checked={checked}
-                    disabled={locked}
+                    checked={checked && !noValues}
+                    disabled={locked || noValues}
                     onChange={() => {
                       const next = checked
                         ? visible.filter((id) => id !== column.id)
@@ -554,6 +766,11 @@ function ColumnChooser<Row>({ columns, visible, onChange }: ColumnChooserProps<R
                     data-testid={`column-chooser-${column.id}`}
                   />
                   {column.header}
+                  {noValues ? (
+                    <span className="data-table__chooser-note">
+                      {t('component.dataTable.emptyColumn')}
+                    </span>
+                  ) : null}
                 </label>
               </li>
             );
@@ -684,6 +901,10 @@ export function DataTable<Row extends object>({
   maxHeight = DEFAULT_TABLE_MAX_HEIGHT,
   density = 'normal',
   toolbar,
+  toolbarTarget,
+  showRowCount,
+  truncated = false,
+  hideEmptyColumns = false,
   rowAttributes,
 }: DataTableProps<Row>) {
   const { t } = useTranslation();
@@ -723,8 +944,26 @@ export function DataTable<Row extends object>({
 
   // Widths: user preference in localStorage (try/catch inside).
   const [widths, setWidths] = useState<ColumnWidths>(() => loadColumnWidths(tableId));
-  const widthOf = (column: DataTableColumn<Row>): number =>
-    widths[column.id] ?? defaultWidth(column);
+  // The width a resize starts from: the user's, else the rendered one (a growing column is wider
+  // than its minimum), else the computed one (no layout, e.g. in tests).
+  const widthOf = (column: DataTableColumn<Row>): number => {
+    const user = widths[column.id];
+    if (user !== undefined) {
+      return user;
+    }
+    const header = Array.from(tableRef.current?.querySelectorAll('th') ?? []).find(
+      (th) => th.getAttribute('data-column') === column.id,
+    );
+    const rendered = header?.getBoundingClientRect().width ?? 0;
+    if (rendered > 0) {
+      return rendered;
+    }
+    return Math.max(
+      defaultWidth(column),
+      column.minWidth ?? 0,
+      headerMinWidth(column, onFiltersChange !== undefined && column.filter !== undefined),
+    );
+  };
   const setWidth = (id: string, width: number, persist: boolean): void => {
     setWidths((current) => {
       const next = { ...current, [id]: clampColumnWidth(width) };
@@ -781,7 +1020,36 @@ export function DataTable<Row extends object>({
     enableSortingRemoval: false,
   });
   const modelRows = table.getRowModel().rows;
-  const shownColumns = columns.filter((column) => visible.includes(column.id));
+  // Columns without a single value (hideEmptyColumns): out of the view, listed in the chooser.
+  const emptyColumns = useMemo((): ReadonlySet<string> => {
+    if (!hideEmptyColumns || rows.length === 0) {
+      return NO_IDS;
+    }
+    const ids = columns
+      .filter(
+        (column) =>
+          column.hideable !== false &&
+          column.keepWhenEmpty !== true &&
+          column.render === undefined &&
+          column.pin === undefined &&
+          rows.every((row) => isEmptyCell(column, row)),
+      )
+      .map((column) => column.id);
+    return ids.length === 0 ? NO_IDS : new Set(ids);
+  }, [hideEmptyColumns, rows, columns]);
+  const shownColumns = columns.filter(
+    (column) => visible.includes(column.id) && !emptyColumns.has(column.id),
+  );
+  const tracks = columnTracks(shownColumns, widths, onFiltersChange !== undefined);
+  // The first and last tracks take the card edge share (--dt-edge) unless the user sized them.
+  const gridTemplate = tracks
+    .map((track, index) =>
+      (index === 0 || index === tracks.length - 1) &&
+      widths[shownColumns[index]?.id ?? ''] === undefined
+        ? withEdge(track)
+        : track,
+    )
+    .join(' ');
 
   // Value include/exclude (05 §2.0-4): offered on filterable columns for present values, and
   // enabled only for a value within the filter limit (SEC-64; refused, never cut).
@@ -922,6 +1190,30 @@ export function DataTable<Row extends object>({
     };
   }, []);
 
+  // Edge shadow of the pinned end column while columns are hidden under it (scrolled sideways):
+  // a data attribute on the scroll box, set without a re-render.
+  const hasBody = rows.length > 0 && (error === undefined || error === null);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller === null) {
+      return undefined;
+    }
+    const update = (): void => {
+      const hidden = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1;
+      scroller.toggleAttribute('data-overflow-end', hidden);
+    };
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
+  }, [hasBody, virtual, viewportHeight, gridTemplate]);
+
   const startResize = (
     event: ReactPointerEvent<HTMLButtonElement>,
     column: DataTableColumn<Row>,
@@ -974,6 +1266,14 @@ export function DataTable<Row extends object>({
     if (column.kind === 'status') {
       return <StatusBadge status={value === null || value === undefined ? null : String(value)} />;
     }
+    if (column.kind === 'datetime') {
+      const text = datetimeText(value);
+      return text === null ? (
+        <SafeText value={value === null || value === undefined ? null : String(value)} />
+      ) : (
+        <span className="data-table__datetime">{text}</span>
+      );
+    }
     if (isNumericKind(column.kind)) {
       return (
         <ValueText
@@ -992,20 +1292,40 @@ export function DataTable<Row extends object>({
     );
   };
 
-  const gridTemplate = shownColumns
-    .map((column, index) =>
-      index === 0 ? `minmax(${String(widthOf(column))}px, 1fr)` : `${String(widthOf(column))}px`,
-    )
-    .join(' ');
   const tableStyle = { '--dt-cols': gridTemplate } as CSSProperties;
 
-  const toolbarNode = (
-    <div className="data-table__toolbar">
+  // Compact toolbar: one or two rows need no count, and no Columns button unless a column is
+  // hidden (it stays the way to show it again).
+  const fewRows = rows.length <= 2;
+  const hideable = columns.some((column) => column.hideable !== false);
+  const someHidden = columns.some(
+    (column) => column.hideable !== false && !visible.includes(column.id),
+  );
+  // A cut list says so in its note ("Top 100 shown; more rows exist"): no count next to it.
+  const countShown = !truncated && (showRowCount ?? !fewRows);
+  const chooserShown = hideable && (!fewRows || someHidden);
+  const extraShown = toolbar !== undefined && toolbar !== null && toolbar !== false;
+  const toolbarShown = extraShown || countShown || chooserShown || onExportCsv !== undefined;
+
+  const toolbarNode = !toolbarShown ? null : (
+    <div
+      className={`data-table__toolbar${toolbarTarget === undefined ? '' : ' data-table__toolbar--embedded'}`}
+      data-testid="data-table-toolbar"
+    >
       <div className="data-table__toolbar-start">{toolbar}</div>
-      <span className="data-table__count" data-testid="data-table-count">
-        {t('component.dataTable.rowCount', { count: rows.length })}
-      </span>
-      <ColumnChooser columns={columns} visible={visible} onChange={changeVisible} />
+      {countShown ? (
+        <span className="data-table__count" data-testid="data-table-count">
+          {t('component.dataTable.rowCount', { count: rows.length })}
+        </span>
+      ) : null}
+      {chooserShown ? (
+        <ColumnChooser
+          columns={columns}
+          visible={visible}
+          empty={emptyColumns}
+          onChange={changeVisible}
+        />
+      ) : null}
       {onExportCsv === undefined ? null : (
         <button
           type="button"
@@ -1053,7 +1373,7 @@ export function DataTable<Row extends object>({
                 return (
                   <th
                     key={column.id}
-                    className={`data-table__th${numeric ? ' data-table__th--num' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
+                    className={`data-table__th data-table__th--${alignOf(column)}${numeric ? ' data-table__th--num' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
                     aria-sort={
                       sorted === null ? undefined : sorted.desc ? 'descending' : 'ascending'
                     }
@@ -1061,7 +1381,7 @@ export function DataTable<Row extends object>({
                     data-column={column.id}
                   >
                     {column.sortable === false ? (
-                      <span className="data-table__header-text">
+                      <span className="data-table__header-text" title={column.header}>
                         {column.header}
                         {column.headerSuffix}
                       </span>
@@ -1074,7 +1394,7 @@ export function DataTable<Row extends object>({
                         }}
                         data-testid={`data-table-sort-${column.id}`}
                       >
-                        <span className="data-table__header-text">
+                        <span className="data-table__header-text" title={column.header}>
                           {column.header}
                           {column.headerSuffix}
                         </span>
@@ -1233,7 +1553,7 @@ export function DataTable<Row extends object>({
                     return (
                       <td
                         key={column.id}
-                        className={`data-table__cell${isNumericKind(column.kind) ? ' data-table__cell--num' : ''}${menuOpen ? ' data-table__cell--menu' : ''}${focusCell ? ' data-table__cell--focus' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
+                        className={`data-table__cell data-table__cell--${alignOf(column)}${isNumericKind(column.kind) ? ' data-table__cell--num' : ''}${menuOpen ? ' data-table__cell--menu' : ''}${focusCell ? ' data-table__cell--focus' : ''}${column.pin === 'end' ? ' data-table__pin-end' : ''}`}
                         aria-current={focusCell ? 'true' : undefined}
                         onContextMenu={
                           canFilter
@@ -1247,12 +1567,18 @@ export function DataTable<Row extends object>({
                         data-column={column.id}
                         data-testid="data-table-cell"
                       >
-                        <span className="data-table__value">{renderValue(column, row)}</span>
+                        <span
+                          className={`data-table__value${column.fill === true ? ' data-table__value--fill' : ''}`}
+                        >
+                          {renderValue(column, row)}
+                        </span>
                         {column.delta === undefined ? null : (
-                          <DeltaValue
-                            value={column.delta.value(row)}
-                            goodWhen={column.delta.goodWhen}
-                          />
+                          <span className="data-table__delta">
+                            <DeltaValue
+                              value={column.delta.value(row)}
+                              goodWhen={column.delta.goodWhen}
+                            />
+                          </span>
                         )}
                         {canFilter ? (
                           <span className="data-table__cell-actions">
@@ -1358,8 +1684,18 @@ export function DataTable<Row extends object>({
   }
 
   return (
-    <div ref={rootRef} className="data-table" data-testid="data-table" data-table-id={tableId}>
-      {toolbarNode}
+    <div
+      ref={rootRef}
+      className="data-table"
+      data-testid="data-table"
+      data-table-id={tableId}
+      data-empty-columns={emptyColumns.size === 0 ? undefined : [...emptyColumns].join(',')}
+    >
+      {toolbarTarget === undefined
+        ? toolbarNode
+        : toolbarTarget === null || toolbarNode === null
+          ? null
+          : createPortal(toolbarNode, toolbarTarget)}
       {body}
       {focusTarget === undefined ? null : (
         <span id={focusHintId} className="visually-hidden">

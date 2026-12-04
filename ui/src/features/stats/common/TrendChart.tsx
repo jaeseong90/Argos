@@ -6,7 +6,10 @@
 // the range's event markers (deploy, start, stop, config, ...), collection outages shaded (C-5),
 // the rollup source under the axis, drag → global absolute range (live off) and point click → the
 // XLog around that time with the view's filter. Bucket-estimated percentiles carry the estimated
-// badge (C-14).
+// badge (C-14). Series colours are fixed per metric (charts/metricColors.ts, docs/15 §13.1): count
+// and average --series-1, p95 --series-5, p99 --series-4, errors and error rate --status-down. Each
+// chart is a card titled by what it draws (a chart with one series by that series: "Occurrences"
+// on the error detail); the pair has no heading of its own floating on the canvas.
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -14,10 +17,12 @@ import { useNavigate } from 'react-router';
 import type { ResponseMeta } from '../../../api/client';
 import type { StatsRange, StatsSeries } from '../../../api/stats';
 import type { ChartMarker, ChartSeries, TimeRange } from '../../../charts/chartModel';
+import { metricColorToken, type ChartMetric } from '../../../charts/metricColors';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
+import { Card } from '../../../components/Card';
 
 import { EstimatedBadge } from './cells';
-import { chartSeries, metaOutages, seriesTimes } from './model';
+import { chartSeries, metaOutages, seriesTimes, withValues } from './model';
 
 /** Cursor sync group of the two trend charts. */
 export const STATS_TREND_SYNC_KEY = 'stats-trend';
@@ -26,6 +31,31 @@ const CHART_HEIGHT_PX = 180;
 /** Volume fields; timeouts and connect_failures exist on outgoing call hosts only (C-222 (7)). */
 export type VolumeField = 'count' | 'errors' | 'error_rate' | 'timeouts' | 'connect_failures';
 export type LatencyField = 'avg_ms' | 'p95_ms' | 'p99_ms';
+
+const FIELD_METRIC: Readonly<Record<VolumeField | LatencyField, ChartMetric>> = {
+  count: 'count',
+  errors: 'errors',
+  error_rate: 'error_rate',
+  timeouts: 'timeouts',
+  connect_failures: 'connect_failures',
+  avg_ms: 'avg',
+  p95_ms: 'p95',
+  p99_ms: 'p99',
+};
+
+/**
+ * A trend series in the colour of its metric; p99 starts hidden (legend toggle), so its spikes do
+ * not flatten the average and p95.
+ */
+function colored(item: ChartSeries | null, field: VolumeField | LatencyField): ChartSeries | null {
+  if (item === null) {
+    return null;
+  }
+  const colorToken = metricColorToken(FIELD_METRIC[field]);
+  return field === 'p99_ms'
+    ? { ...item, colorToken, defaultHidden: true }
+    : { ...item, colorToken };
+}
 
 export interface TrendChartProps {
   readonly series: StatsSeries;
@@ -44,6 +74,13 @@ export interface TrendChartProps {
   readonly xlogAt: (window: TimeRange) => string;
   /** Drag-selected range: the global absolute range. */
   readonly onZoom: (from: number, to: number) => void;
+  /** Name of the `count` series (default "Count"; the error detail says "Occurrences"). */
+  readonly countLabel?: string;
+  /**
+   * Title of the volume chart when it draws several series (default "Calls and errors"; the
+   * service hub says "Requests and error rate", the SQL detail "Executions and errors").
+   */
+  readonly volumeTitle?: string;
 }
 
 export function TrendChart({
@@ -56,6 +93,8 @@ export function TrendChart({
   latency,
   xlogAt,
   onZoom,
+  countLabel,
+  volumeTitle: volumeTitleProp,
 }: TrendChartProps) {
   const { t } = useTranslation(['common', 'stats']);
   const navigate = useNavigate();
@@ -66,7 +105,7 @@ export function TrendChart({
     (field: VolumeField | LatencyField): string => {
       switch (field) {
         case 'count':
-          return t('stats:trend.count');
+          return countLabel ?? t('stats:trend.count');
         case 'errors':
           return t('stats:trend.errors');
         case 'error_rate':
@@ -83,22 +122,29 @@ export function TrendChart({
           return t('stats:trend.p99');
       }
     },
-    [t],
+    [t, countLabel],
   );
   const volumeSeries = useMemo(
     () =>
-      volume
-        .map((field) =>
-          chartSeries(series, field, label(field), field === 'error_rate' ? 'ratio' : 'count'),
-        )
-        .filter((item): item is ChartSeries => item !== null),
+      withValues(
+        volume
+          .map((field) =>
+            colored(
+              chartSeries(series, field, label(field), field === 'error_rate' ? 'ratio' : 'count'),
+              field,
+            ),
+          )
+          .filter((item): item is ChartSeries => item !== null),
+      ),
     [series, volume, label],
   );
   const latencySeries = useMemo(
     () =>
-      latency
-        .map((field) => chartSeries(series, field, label(field), 'ms'))
-        .filter((item): item is ChartSeries => item !== null),
+      withValues(
+        latency
+          .map((field) => colored(chartSeries(series, field, label(field), 'ms'), field))
+          .filter((item): item is ChartSeries => item !== null),
+      ),
     [series, latency, label],
   );
   const onOpenXLog = useCallback(
@@ -108,54 +154,59 @@ export function TrendChart({
     [xlogAt, navigate],
   );
   const source = meta?.source ?? null;
+  // The caption names what is drawn: one series is captioned by its own name.
+  const volumeTitle =
+    volumeSeries.length === 1 && volumeSeries[0] !== undefined
+      ? volumeSeries[0].label
+      : (volumeTitleProp ?? t('stats:trend.volumeTitle'));
+  const latencyTitle = t('stats:trend.latencyTitle');
   return (
-    <section className="stats-trend" aria-label={t('stats:trend.title')}>
-      <h2 className="stats-section__title">{t('stats:trend.title')}</h2>
-      <div
-        className={`stats-trend__charts${latencySeries.length === 0 ? ' stats-trend__charts--single' : ''}`}
-      >
-        <div className="stats-trend__chart">
-          <p className="stats-trend__caption">
-            <span>{t('stats:trend.volumeTitle')}</span>
-          </p>
+    <section
+      className={`stats-trend__charts${latencySeries.length === 0 ? ' stats-trend__charts--single' : ''}`}
+      aria-label={t('stats:trend.title')}
+      data-testid="stats-trend-section"
+    >
+      <Card title={volumeTitle} className="stats-trend__chart" compact>
+        <TimeSeriesChart
+          title={volumeTitle}
+          ts={ts}
+          series={volumeSeries}
+          range={chartRange}
+          markers={markers}
+          markerStyle="full"
+          outages={outages}
+          source={source}
+          syncKey={STATS_TREND_SYNC_KEY}
+          height={CHART_HEIGHT_PX}
+          onZoom={onZoom}
+          onOpenXLog={onOpenXLog}
+          data-testid="stats-trend"
+        />
+      </Card>
+      {latencySeries.length === 0 ? null : (
+        <Card
+          title={latencyTitle}
+          actions={estimated ? <EstimatedBadge /> : undefined}
+          className="stats-trend__chart"
+          compact
+        >
           <TimeSeriesChart
-            title={t('stats:trend.volumeTitle')}
+            title={latencyTitle}
             ts={ts}
-            series={volumeSeries}
+            series={latencySeries}
             range={chartRange}
             markers={markers}
+            markerStyle="full"
             outages={outages}
             source={source}
             syncKey={STATS_TREND_SYNC_KEY}
             height={CHART_HEIGHT_PX}
             onZoom={onZoom}
             onOpenXLog={onOpenXLog}
-            data-testid="stats-trend"
+            data-testid="stats-trend-latency"
           />
-        </div>
-        {latencySeries.length === 0 ? null : (
-          <div className="stats-trend__chart">
-            <p className="stats-trend__caption">
-              <span>{t('stats:trend.latencyTitle')}</span>
-              {estimated ? <EstimatedBadge /> : null}
-            </p>
-            <TimeSeriesChart
-              title={t('stats:trend.latencyTitle')}
-              ts={ts}
-              series={latencySeries}
-              range={chartRange}
-              markers={markers}
-              outages={outages}
-              source={source}
-              syncKey={STATS_TREND_SYNC_KEY}
-              height={CHART_HEIGHT_PX}
-              onZoom={onZoom}
-              onOpenXLog={onOpenXLog}
-              data-testid="stats-trend-latency"
-            />
-          </div>
-        )}
-      </div>
+        </Card>
+      )}
     </section>
   );
 }

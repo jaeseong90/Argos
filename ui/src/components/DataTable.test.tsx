@@ -8,6 +8,7 @@ import {
   nextSort,
   replaceFieldFilters,
   VIRTUALIZE_THRESHOLD,
+  withEdge,
   type DataTableColumn,
 } from './DataTable';
 import type { FilterSpec } from './filters';
@@ -221,6 +222,31 @@ describe('DataTable pinned column', () => {
       expect(cell).toHaveAttribute('data-column', 'actions');
     }
   });
+
+  it('marks the scroll box while columns are hidden under the pinned column (edge shadow)', () => {
+    const columns: readonly DataTableColumn<Row>[] = [
+      ...COLUMNS,
+      { id: 'actions', header: 'Actions', value: () => null, pin: 'end', sortable: false },
+    ];
+    render(
+      <DataTable tableId="t" caption="Services" columns={columns} rows={ROWS} rowKey={rowKey} />,
+      { wrapper },
+    );
+    const scroll = screen.getByRole('table').parentElement as HTMLElement;
+    // jsdom has no layout: give the box a width narrower than its content.
+    Object.defineProperty(scroll, 'scrollWidth', { configurable: true, value: 1400 });
+    Object.defineProperty(scroll, 'clientWidth', { configurable: true, value: 1000 });
+    act(() => {
+      scroll.scrollLeft = 0;
+      scroll.dispatchEvent(new Event('scroll'));
+    });
+    expect(scroll).toHaveAttribute('data-overflow-end');
+    act(() => {
+      scroll.scrollLeft = 400;
+      scroll.dispatchEvent(new Event('scroll'));
+    });
+    expect(scroll).not.toHaveAttribute('data-overflow-end');
+  });
 });
 
 describe('DataTable filters (05 §2.0-4)', () => {
@@ -390,9 +416,10 @@ describe('DataTable columns and widths', () => {
         wrapper,
       },
     );
+    // No layout in jsdom: the resize starts from the computed width (COLUMN_WIDTH.text, 160).
     fireEvent.keyDown(screen.getByTestId('data-table-resize-service'), { key: 'ArrowRight' });
     expect(JSON.parse(localStorage.getItem('argos.ui.cols') ?? '{}')).toEqual({
-      services: { service: 236 },
+      services: { service: 176 },
     });
     unmount();
     render(
@@ -400,7 +427,218 @@ describe('DataTable columns and widths', () => {
       { wrapper },
     );
     const grid = screen.getByRole('table');
-    expect(grid.style.getPropertyValue('--dt-cols')).toMatch(/^minmax\(236px, 1fr\)/);
+    // A dragged width fixes that column; the next text column takes the spare width.
+    expect(grid.style.getPropertyValue('--dt-cols')).toMatch(/^176px minmax\(160px, 1fr\) /);
+  });
+
+  it('sizes columns by kind, never below the header, and grows the text columns (§13.1)', () => {
+    const columns: DataTableColumn<Row>[] = [
+      { id: 'service', header: 'Service', value: (row) => row.service, grow: 2, width: 200 },
+      { id: 'instance', header: 'Instance', value: (row) => row.instance, grow: 1 },
+      {
+        id: 'p95',
+        header: 'p95',
+        value: (row) => row.p95,
+        kind: 'ms',
+        delta: { value: (row) => row.delta, goodWhen: 'down' },
+      },
+      {
+        id: 'count',
+        header: 'A very long header text',
+        value: (row) => row.count,
+        kind: 'count',
+        filter: { type: 'range' },
+      },
+      { id: 'at', header: 'Time', value: () => 0, kind: 'datetime', sortable: false },
+      { id: 'state', header: 'State', value: () => 'UP', kind: 'status' },
+    ];
+    render(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={columns}
+        rows={ROWS}
+        rowKey={rowKey}
+        filters={[]}
+        onFiltersChange={vi.fn()}
+      />,
+      { wrapper },
+    );
+    const tracks = screen.getByRole('table').style.getPropertyValue('--dt-cols');
+    // Header 'A very long header text' (23 chars): ceil(23 × 6.6) + 16 + 10 (sort) + 24 (filter).
+    // The first and last tracks add the card edge share (--dt-edge: 0 outside a flush card).
+    expect(tracks).toBe(
+      `minmax(calc(200px + var(--dt-edge)), 2fr) minmax(160px, 1fr) 136px ${String(Math.ceil(23 * 6.6) + 50)}px 148px calc(132px + var(--dt-edge))`,
+    );
+    for (const header of screen.getAllByRole('columnheader')) {
+      const text = header.querySelector('.data-table__header-text');
+      expect(text).toHaveAttribute('title', text?.textContent ?? '');
+    }
+    expect(
+      within(screen.getAllByTestId('data-table-row')[0] as HTMLElement).getAllByTestId(
+        'data-table-cell',
+      )[4],
+    ).toHaveTextContent(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+
+  it('aligns by column and lets a filling column stretch its content', () => {
+    const columns: DataTableColumn<Row>[] = [
+      { id: 'service', header: 'Service', value: (row) => row.service },
+      {
+        id: 'bar',
+        header: 'Bar',
+        value: (row) => row.count,
+        kind: 'count',
+        align: 'start',
+        fill: true,
+        render: () => <span data-testid="bar" />,
+      },
+    ];
+    render(<DataTable tableId="t" caption="S" columns={columns} rows={ROWS} rowKey={rowKey} />, {
+      wrapper,
+    });
+    const cell = screen.getAllByTestId('bar')[0]?.closest('td');
+    expect(cell).toHaveClass('data-table__cell--start');
+    expect(cell?.querySelector('.data-table__value')).toHaveClass('data-table__value--fill');
+    const header = screen.getAllByRole('columnheader')[1];
+    expect(header).toHaveClass('data-table__th--start');
+  });
+
+  it('leaves out the row count and Columns for one or two rows unless a column is hidden', () => {
+    const { rerender } = render(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={COLUMNS.filter((column) => column.id !== 'link')}
+        rows={ROWS.slice(0, 2)}
+        rowKey={rowKey}
+      />,
+      { wrapper },
+    );
+    expect(screen.queryByTestId('data-table-toolbar')).toBeNull();
+    rerender(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={COLUMNS}
+        rows={ROWS.slice(0, 2)}
+        rowKey={rowKey}
+      />,
+    );
+    // The link column is hidden by default: Columns stays, the count does not.
+    expect(screen.getByTestId('column-chooser')).toBeInTheDocument();
+    expect(screen.queryByTestId('data-table-count')).toBeNull();
+    rerender(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowKey={rowKey}
+        showRowCount={false}
+      />,
+    );
+    expect(screen.queryByTestId('data-table-count')).toBeNull();
+  });
+
+  it('renders the toolbar into a card header element', () => {
+    const header = document.createElement('div');
+    document.body.append(header);
+    render(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowKey={rowKey}
+        toolbarTarget={header}
+      />,
+      { wrapper },
+    );
+    expect(within(header).getByTestId('data-table-count')).toHaveTextContent('3 rows');
+    expect(within(header).getByTestId('data-table-toolbar')).toHaveClass(
+      'data-table__toolbar--embedded',
+    );
+    expect(within(screen.getByTestId('data-table')).queryByTestId('data-table-toolbar')).toBeNull();
+    header.remove();
+  });
+});
+
+describe('DataTable quiet chrome and empty columns (UI review round 3)', () => {
+  it('adds the card edge share to the first and last tracks only', () => {
+    expect(withEdge('80px')).toBe('calc(80px + var(--dt-edge))');
+    expect(withEdge('minmax(160px, 1fr)')).toBe('minmax(calc(160px + var(--dt-edge)), 1fr)');
+  });
+
+  it('shows no row count next to the note of a cut list (truncated)', () => {
+    const { rerender } = render(
+      <DataTable tableId="t" caption="S" columns={COLUMNS} rows={ROWS} rowKey={rowKey} />,
+      { wrapper },
+    );
+    expect(screen.getByTestId('data-table-count')).toHaveTextContent('3 rows');
+    rerender(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowKey={rowKey}
+        truncated
+        toolbar={<span className="data-table__note">Top 3 shown; more rows exist</span>}
+      />,
+    );
+    expect(screen.queryByTestId('data-table-count')).toBeNull();
+    expect(screen.getByTestId('data-table-toolbar')).toHaveTextContent('Top 3 shown');
+  });
+
+  it('hides columns without a single value when asked, and lists them as "no values"', async () => {
+    const columns: DataTableColumn<Row>[] = [
+      ...COLUMNS.slice(0, 2),
+      { id: 'hash', header: 'Config hash', value: () => null },
+      { id: 'kept', header: 'Kept', value: () => null, keepWhenEmpty: true },
+      { id: 'locked', header: 'Locked', value: () => null, hideable: false },
+      { id: 'actions', header: 'Actions', value: () => null, render: () => 'x' },
+    ];
+    const { rerender } = render(
+      <DataTable tableId="t" caption="S" columns={columns} rows={ROWS} rowKey={rowKey} />,
+      { wrapper },
+    );
+    const headers = (): (string | null)[] =>
+      screen.getAllByRole('columnheader').map((header) => header.getAttribute('data-column'));
+    // Off by default: every column is shown.
+    expect(headers()).toContain('hash');
+    rerender(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={columns}
+        rows={ROWS}
+        rowKey={rowKey}
+        hideEmptyColumns
+      />,
+    );
+    expect(headers()).toEqual(['service', 'instance', 'kept', 'locked', 'actions']);
+    expect(screen.getByTestId('data-table')).toHaveAttribute('data-empty-columns', 'hash');
+    await userEvent.setup().click(screen.getByTestId('column-chooser'));
+    const hash = screen.getByTestId('column-chooser-hash');
+    expect(hash).toBeDisabled();
+    expect(hash).not.toBeChecked();
+    expect(hash.closest('label')).toHaveTextContent('Config hashno values');
+    // A value in one row brings the column back.
+    rerender(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={[
+          ...columns.slice(0, 2),
+          { id: 'hash', header: 'Config hash', value: (row) => (row.id === 'b' ? 'abc' : null) },
+        ]}
+        rows={ROWS}
+        rowKey={rowKey}
+        hideEmptyColumns
+      />,
+    );
+    expect(headers()).toContain('hash');
   });
 });
 

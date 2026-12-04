@@ -6,10 +6,15 @@
 // databases of the service's SQL statements (JDBC targets from the SQL list) and the outgoing call
 // hosts (a sample of profiled transactions), each with what is known about it and its problem
 // badges. A time share is shown only where it is exact: for the only database (SQL time share) or
-// the only host (external time share) of the service. Names are collected strings (SafeText).
+// the only host (external time share) of the service. Failures are coloured by their rate (1 % /
+// 5 %, like every error rate), never by their count, and every error figure reads the same way:
+// "Errors <rate> (<count>)". The first five dependencies are listed, the rest behind "Show all"
+// (round 3 review P2). Names are collected strings (SafeText).
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { DbTargetName } from '../../../../components/DbTargetName';
 import { SafeLink } from '../../../../components/SafeLink';
 import { SafeText } from '../../../../components/SafeText';
 import { useFormat } from '../../../../i18n/format';
@@ -32,9 +37,20 @@ function Flag({ flag }: { readonly flag: DependencyFlag }) {
   const format = useFormat();
   switch (flag.kind) {
     case 'errors':
+      // Red or orange only when the error rate signals a problem; a few failures among many
+      // executions are a muted fact.
       return (
-        <span className="hub-flag hub-flag--down" data-flag="errors">
-          {t('stats:hub.deps.flagErrors', { value: format.number(flag.count) })}
+        <span
+          className={`hub-flag hub-flag--${flag.tone === 'neutral' ? 'muted' : flag.tone}`}
+          data-flag="errors"
+          data-tone={flag.tone}
+        >
+          {flag.rate === null
+            ? t('stats:hub.deps.flagErrors', { value: format.number(flag.count) })
+            : t('stats:hub.deps.flagErrorsRate', {
+                value: format.number(flag.count),
+                rate: formatPercent(flag.rate, format.locale),
+              })}
         </span>
       );
     case 'slowSql':
@@ -49,7 +65,12 @@ function Flag({ flag }: { readonly flag: DependencyFlag }) {
           className={`hub-flag hub-flag--${flag.tone === 'down' ? 'down' : 'warn'}`}
           data-flag="error-rate"
         >
-          {t('stats:hub.deps.flagErrorRate', { value: formatPercent(flag.rate, format.locale) })}
+          {flag.count === null
+            ? t('stats:hub.deps.flagErrorRate', { value: formatPercent(flag.rate, format.locale) })
+            : t('stats:hub.deps.flagErrorsRate', {
+                value: format.number(flag.count),
+                rate: formatPercent(flag.rate, format.locale),
+              })}
         </span>
       );
     case 'slowCalls':
@@ -60,6 +81,9 @@ function Flag({ flag }: { readonly flag: DependencyFlag }) {
       );
   }
 }
+
+/** Dependencies listed before "Show all". */
+export const DEPENDENCIES_SHOWN = 5;
 
 export function Dependencies({
   databases,
@@ -76,6 +100,68 @@ export function Dependencies({
     void navigate(path);
   };
   const share = (value: number): string => formatPercent(value, format.locale);
+  const [showAll, setShowAll] = useState(false);
+  const items: { readonly key: string; readonly node: ReactNode }[] = [
+    ...databases.map((db) => ({
+      key: `db-${db.dbId}`,
+      node: (
+        <SafeLink
+          href={databaseHref(db.dbId)}
+          onNavigate={onNavigate}
+          className="hub-dep"
+          data-testid="service-hub-dep-db"
+        >
+          <span className="hub-dep__head">
+            <span className="hub-dep__name">
+              <DbTargetName db={db.db} />
+            </span>
+            <span className="hub-dep__kind">
+              <SafeText value={db.db.vendor ?? t('stats:hub.deps.database')} />
+            </span>
+          </span>
+          <span className="hub-dep__facts">
+            <span data-value={db.timeShare === null ? '' : String(db.timeShare)}>
+              {db.timeShare === null
+                ? t('stats:hub.deps.statements', { count: db.statements })
+                : t('stats:hub.deps.sqlTime', { value: share(db.timeShare) })}
+            </span>
+            {db.flags.map((flag) => (
+              <Flag key={flag.kind} flag={flag} />
+            ))}
+          </span>
+        </SafeLink>
+      ),
+    })),
+    ...hosts.map((host) => ({
+      key: `host-${host.hostId}`,
+      node: (
+        <SafeLink
+          href={hostHref(host.hostId)}
+          onNavigate={onNavigate}
+          className="hub-dep"
+          data-testid="service-hub-dep-host"
+        >
+          <span className="hub-dep__head">
+            <span className="hub-dep__name">
+              <SafeText value={host.name ?? host.hostId} mono />
+            </span>
+            <span className="hub-dep__kind">{t('stats:hub.deps.host')}</span>
+          </span>
+          <span className="hub-dep__facts">
+            <span data-value={host.timeShare === null ? '' : String(host.timeShare)}>
+              {host.timeShare === null
+                ? t('stats:hub.deps.calls', { value: format.number(host.calls) })
+                : t('stats:hub.deps.extTime', { value: share(host.timeShare) })}
+            </span>
+            {host.flags.map((flag) => (
+              <Flag key={flag.kind} flag={flag} />
+            ))}
+          </span>
+        </SafeLink>
+      ),
+    })),
+  ];
+  const shown = showAll ? items : items.slice(0, DEPENDENCIES_SHOWN);
   return (
     <aside
       className="hub-card hub-deps"
@@ -101,64 +187,28 @@ export function Dependencies({
           {t('stats:hub.deps.calleesNone')}
         </p>
       ) : (
-        <ul className="hub-deps__list">
-          {databases.map((db) => (
-            <li key={`db-${db.dbId}`}>
-              <SafeLink
-                href={databaseHref(db.dbId)}
-                onNavigate={onNavigate}
-                className="hub-dep"
-                data-testid="service-hub-dep-db"
-              >
-                <span className="hub-dep__head">
-                  <span className="hub-dep__name">
-                    <SafeText value={db.db.name ?? db.db.host ?? db.db.target} />
-                  </span>
-                  <span className="hub-dep__kind">
-                    <SafeText value={db.db.vendor ?? t('stats:hub.deps.database')} />
-                  </span>
-                </span>
-                <span className="hub-dep__facts">
-                  <span data-value={db.timeShare === null ? '' : String(db.timeShare)}>
-                    {db.timeShare === null
-                      ? t('stats:hub.deps.statements', { count: db.statements })
-                      : t('stats:hub.deps.sqlTime', { value: share(db.timeShare) })}
-                  </span>
-                  {db.flags.map((flag) => (
-                    <Flag key={flag.kind} flag={flag} />
-                  ))}
-                </span>
-              </SafeLink>
-            </li>
-          ))}
-          {hosts.map((host) => (
-            <li key={`host-${host.hostId}`}>
-              <SafeLink
-                href={hostHref(host.hostId)}
-                onNavigate={onNavigate}
-                className="hub-dep"
-                data-testid="service-hub-dep-host"
-              >
-                <span className="hub-dep__head">
-                  <span className="hub-dep__name">
-                    <SafeText value={host.name ?? host.hostId} mono />
-                  </span>
-                  <span className="hub-dep__kind">{t('stats:hub.deps.host')}</span>
-                </span>
-                <span className="hub-dep__facts">
-                  <span data-value={host.timeShare === null ? '' : String(host.timeShare)}>
-                    {host.timeShare === null
-                      ? t('stats:hub.deps.calls', { value: format.number(host.calls) })
-                      : t('stats:hub.deps.extTime', { value: share(host.timeShare) })}
-                  </span>
-                  {host.flags.map((flag) => (
-                    <Flag key={flag.kind} flag={flag} />
-                  ))}
-                </span>
-              </SafeLink>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="hub-deps__list">
+            {shown.map((item) => (
+              <li key={item.key}>{item.node}</li>
+            ))}
+          </ul>
+          {items.length > DEPENDENCIES_SHOWN ? (
+            <button
+              type="button"
+              className="hub-deps__more"
+              aria-expanded={showAll}
+              onClick={() => {
+                setShowAll((value) => !value);
+              }}
+              data-testid="service-hub-deps-more"
+            >
+              {showAll
+                ? t('stats:hub.deps.showFewer')
+                : t('stats:hub.deps.showAll', { count: items.length })}
+            </button>
+          ) : null}
+        </>
       )}
     </aside>
   );

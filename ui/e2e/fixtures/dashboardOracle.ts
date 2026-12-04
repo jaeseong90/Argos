@@ -373,8 +373,13 @@ export function plot(page: Page, id: ChartId): Locator {
   return chart(page, id).locator('.u-over');
 }
 
-/** Bounding box of a chart's plot area. */
+/**
+ * Bounding box of a chart's plot area, scrolled into the viewport first: at 1366x768 the charts
+ * sit below the XLog and active panels (ADR-0010 C-264 (2)), and a mouse move or click at a box
+ * outside the viewport reaches nothing.
+ */
 export async function plotBoxOf(page: Page, id: ChartId): Promise<Box> {
+  await plot(page, id).scrollIntoViewIfNeeded();
   const box = await plot(page, id).boundingBox();
   if (box === null || box.width < 10) {
     throw new Error(`chart ${id}: no plot area`);

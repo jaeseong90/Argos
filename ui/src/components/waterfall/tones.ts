@@ -53,7 +53,8 @@ export const TONE_TOKENS: Readonly<Record<WaterfallTone, ColorToken>> = {
   method: 'step-method',
   async: 'step-async',
   error: 'step-error',
-  tx: 'color-primary',
+  // Neutral: the whole transaction is not a step type (round 3 review P1 9).
+  tx: 'color-text',
   external: 'step-http',
 };
 

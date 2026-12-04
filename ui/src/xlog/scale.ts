@@ -146,6 +146,29 @@ export function niceCeil(value: number): number {
   return 10 * base;
 }
 
+/**
+ * Steps of an automatic y maximum (round 4): finer than the tick steps, so 30 s of data gets a
+ * 40 s axis instead of 50 s (36 s rounded up on 1-2-2.5-5). Every one of them is a multiple of
+ * the tick step linearTicks chooses for it, so the top of the axis is always a labelled tick.
+ */
+const AXIS_MAX_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+
+/** Smallest axis maximum (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × 10^k) that is >= value. */
+export function niceAxisMax(value: number): number {
+  if (!(value > 0)) {
+    return 1;
+  }
+  const exponent = Math.floor(Math.log10(value));
+  const base = Math.pow(10, exponent);
+  for (const step of AXIS_MAX_STEPS) {
+    const candidate = Number((step * base).toPrecision(12));
+    if (candidate >= value * (1 - 1e-12)) {
+      return candidate;
+    }
+  }
+  return 10 * base;
+}
+
 /** Minimum automatic y maximum, so an idle app does not zoom into sub-millisecond noise. */
 export const MIN_AUTO_Y_MAX = 10;
 
@@ -154,7 +177,7 @@ export const DEFAULT_Y_MAX = 1000;
 
 /**
  * Automatic y maximum (docs/15 §7.2): p99.9 of the elapsed values × 1.2, rounded up to a nice
- * number. `values[0..count)` holds the elapsed values; the array is reordered.
+ * axis maximum (niceAxisMax). `values[0..count)` holds the elapsed values; the array is reordered.
  */
 export function autoYMax(values: Float64Array, count: number, quantileLevel = 0.999): number {
   if (count <= 0) {
@@ -162,7 +185,7 @@ export function autoYMax(values: Float64Array, count: number, quantileLevel = 0.
   }
   const k = Math.min(count - 1, Math.floor(quantileLevel * (count - 1)));
   const q = quickSelect(values, count, k);
-  return Math.max(MIN_AUTO_Y_MAX, niceCeil(q * 1.2));
+  return Math.max(MIN_AUTO_Y_MAX, niceAxisMax(q * 1.2));
 }
 
 /** k-th smallest of a[0..count) (0-based), reordering `a` in place. Average O(n). */

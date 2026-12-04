@@ -29,6 +29,49 @@ export type TemplateTitle =
   | 'slowHosts'
   | 'hostErrors';
 
+/** Every template widget title key. */
+export const TEMPLATE_TITLES: readonly TemplateTitle[] = [
+  'tps',
+  'p95',
+  'errorRate',
+  'active',
+  'throughput',
+  'responseTime',
+  'xlog',
+  'slowServices',
+  'alerts',
+  'poolUsage',
+  'activeRequests',
+  'sqlTime',
+  'slowSql',
+  'extTime',
+  'slowHosts',
+  'hostErrors',
+];
+
+/** Languages whose template titles are recognised (en and ko catalogs). */
+const TITLE_LANGUAGES = ['en', 'ko'] as const;
+
+/**
+ * The template title key of a widget title that is still a template's default in a language the
+ * UI knows (ADR-0010 C-271 round 3): a dashboard made from a template in English shows "처리량"
+ * in the Korean UI and the other way round. A title the user changed is shown as written (null).
+ * `resource` reads a loaded catalog text (i18n.getResource); a catalog not loaded matches nothing.
+ */
+export function templateTitleKey(
+  title: string,
+  resource: (language: string, key: string) => unknown,
+): TemplateTitle | null {
+  for (const key of TEMPLATE_TITLES) {
+    for (const language of TITLE_LANGUAGES) {
+      if (resource(language, `templates.widgets.${key}`) === title) {
+        return key;
+      }
+    }
+  }
+  return null;
+}
+
 /** The definition of a template; `apps` become the variables' default applications. */
 export function templateDefinition(
   kind: TemplateKind,
@@ -127,7 +170,9 @@ export function templateDefinition(
             x: 0,
             y: 6,
             w: 12,
-            h: 2,
+            // One row (round 4): two rows were mostly empty for the usual few alerts; the list
+            // scrolls inside the widget when there are more.
+            h: 1,
             options: { app },
           },
         ];

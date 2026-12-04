@@ -9,7 +9,12 @@ import { createAppRouter } from './app/router';
 import { installSessionHandlers } from './features/auth/session';
 import { bindDocumentLanguage, createAppI18n, resolveInitialLanguage } from './i18n';
 import { readLanguagePreference } from './state/preferences';
+import { installTheme } from './state/theme';
 import './styles/global.css';
+
+// The viewer's theme on <html> before anything renders (ADR-0010 C-271; inline scripts are
+// forbidden by the CSP, and until this runs tokens.css follows the system's colour scheme).
+installTheme(window);
 
 const container = document.getElementById('root');
 if (container === null) {

@@ -33,7 +33,7 @@ import { findInjectedMarkup, xssFired } from '../../components/testing/xssPayloa
 import enDashboard from '../../locales/en/dashboard.json';
 import koDashboard from '../../locales/ko/dashboard.json';
 import { DashboardQ, parseUrl, XLogQ } from '../../state/urlState';
-import { scenario } from '../active/testing/fixtures';
+import { activeInstance, activeSnapshot, scenario } from '../active/testing/fixtures';
 
 import { PANEL_IDS } from './charts/panels';
 import { xlogSelectionUrl } from './panels/XLogPanel';
@@ -568,7 +568,8 @@ describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-
     const status = within(header).getByTestId('dashboard-header-status');
     expect(status).toHaveAttribute('data-value', 'DOWN');
     expect(status).toHaveTextContent('Down');
-    expect(status).toHaveTextContent('1 instance not up');
+    // Said once (round 3): the instances fact, not again as the pill's reason.
+    expect(status).not.toHaveTextContent('not up');
     expect(within(header).getByTestId('dashboard-header-instances')).toHaveTextContent(
       'Instances 1/2 up',
     );
@@ -712,6 +713,34 @@ describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-
     expect(rows[0]).toHaveTextContent('/api/orders');
     expect(rows[0]).toHaveTextContent('Running SQL');
     expect(rows[0]).toHaveAttribute('data-state', 'SQL');
+  });
+
+  it('quiet application (ADR-0010 C-271): draws a bar per instance with zeros and the DOWN state, says that empty is normal and shows the busiest minute', async () => {
+    answerDashboard({ active: true }, Math.floor(Date.now() / MIN) * MIN - 10 * MIN);
+    // The snapshot lists instance 12 (nothing running); instance 13 (DOWN) has no live session.
+    stub.on(ACTIVE, () =>
+      envelope(activeSnapshot([activeInstance(12, 'web-01')], []), {
+        generated_at: new Date().toISOString(),
+      }),
+    );
+    await openDashboard('live=1');
+    await ready();
+    const panel = screen.getByTestId('dashboard-active-panel');
+    await waitFor(() => {
+      expect(panel).toHaveAttribute('data-state', 'empty');
+    }, FIND);
+    expect(within(panel).getByTestId('dashboard-active-bar-12')).toHaveAttribute('data-count', '0');
+    const down = within(panel).getByTestId('dashboard-active-bar-13');
+    expect(down).toHaveAttribute('data-count', '0');
+    expect(down).toHaveAttribute('data-state', 'DOWN');
+    expect(within(down).getByTestId('dashboard-active-bar-status-13')).toHaveTextContent('Down');
+    expect(within(panel).getByTestId('dashboard-active-empty')).toHaveTextContent(
+      'Nothing is running right now. That is normal when requests finish quickly.',
+    );
+    // series.active of the fixture rises 0, 1, 2, …: the busiest minute is its last bucket.
+    expect(within(panel).getByTestId('dashboard-active-peak')).toHaveTextContent(
+      /^Busiest minute in this range: \d+ running on average\.$/,
+    );
   });
 });
 

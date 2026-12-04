@@ -10,8 +10,15 @@ import type { TFunction } from 'i18next';
 
 import { isSortField, type SqlStats } from '../../../api/stats';
 import type { DataTableColumn } from '../../../components/DataTable';
+import { DbTargetName } from '../../../components/DbTargetName';
+import { countSample } from '../common/cells';
 import { linkColumn, numberColumn } from '../common/columns';
 import type { FilterAccessors } from '../common/model';
+
+/** The counts of both ranges behind a row's changes (few → the change is shown muted). */
+function rowSample(row: SqlStats) {
+  return countSample(row.count, row.delta?.count);
+}
 
 type NumberField =
   | 'count'
@@ -68,12 +75,18 @@ export interface SqlColumnsOptions {
   readonly onNavigate: (path: string) => void;
   /** Some row's percentiles are bucket estimates (C-14). */
   readonly estimated: boolean;
+  /** Total time of the listed rows (the share bar of the total-time column). */
+  readonly totalMs?: number;
+  readonly shareText?: (share: number) => string;
 }
+
+/** Columns hidden by default on narrow screens (StatsListShell narrowHidden). */
+export const SQL_NARROW_HIDDEN: readonly string[] = ['max_ms'];
 
 /** The columns of the SQL list. */
 export function sqlColumns(
   t: TFunction<['common', 'stats']>,
-  { href, onNavigate, estimated }: SqlColumnsOptions,
+  { href, onNavigate, estimated, totalMs = 0, shareText }: SqlColumnsOptions,
 ): DataTableColumn<SqlStats>[] {
   const sortable = (field: string): boolean => isSortField('sql', field);
   return [
@@ -92,26 +105,33 @@ export function sqlColumns(
       filter: { type: 'text' },
       sortable: false,
       hideable: false,
-      width: 360,
+      width: 240,
+      grow: 1,
     }),
     {
+      // The data source name or the URL's host and database; the full URL in the tooltip.
       id: 'db',
       header: t('stats:columns.db'),
       value: (row) => row.db.target,
-      mono: true,
+      render: (row) => <DbTargetName db={row.db} mono />,
       filterable: true,
       filterField: 'db',
       filterValue: (row) => row.db.db_id,
       sortable: false,
-      width: 200,
+      width: 140,
     },
     numberColumn({
       id: 'count',
-      header: t('stats:columns.count'),
+      header: t('stats:columns.countExecutions'),
       unit: 'count',
       value: (row) => row.count,
       sortable: sortable('count'),
-      delta: { value: (row) => row.delta?.count, mode: 'relative', goodWhen: 'neutral' },
+      delta: {
+        value: (row) => row.delta?.count,
+        mode: 'relative',
+        goodWhen: 'neutral',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'errors',
@@ -119,12 +139,8 @@ export function sqlColumns(
       unit: 'count',
       value: (row) => row.errors,
       sortable: sortable('errors'),
-      delta: {
-        field: 'error_rate',
-        value: (row) => row.delta?.error_rate,
-        mode: 'points',
-        goodWhen: 'down',
-      },
+      // A count of errors without the error-rate change in points next to it (review: two
+      // different quantities in one cell read as one); the headline says the rate and its change.
     }),
     numberColumn({
       id: 'sum_ms',
@@ -132,6 +148,9 @@ export function sqlColumns(
       unit: 'ms',
       value: (row) => row.sum_ms,
       sortable: sortable('sum_ms'),
+      width: 168,
+      share: (row) => (totalMs > 0 ? row.sum_ms / totalMs : null),
+      shareText,
     }),
     numberColumn({
       id: 'exec_ms',
@@ -179,8 +198,14 @@ export function sqlColumns(
       value: (row) => row.p95_ms,
       sortable: sortable('p95_ms'),
       estimated,
-      delta: { value: (row) => row.delta?.p95_ms, mode: 'relative', goodWhen: 'down' },
+      delta: {
+        value: (row) => row.delta?.p95_ms,
+        mode: 'relative',
+        goodWhen: 'down',
+        sample: rowSample,
+      },
     }),
+    // p99 and fetched rows fit at 1366 only by hiding them by default (the Columns menu shows them).
     numberColumn({
       id: 'p99_ms',
       header: t('stats:columns.p99_ms'),
@@ -188,6 +213,7 @@ export function sqlColumns(
       value: (row) => row.p99_ms,
       sortable: sortable('p99_ms'),
       estimated,
+      defaultHidden: true,
     }),
     numberColumn({
       id: 'fetch_rows',
@@ -195,6 +221,7 @@ export function sqlColumns(
       unit: 'count',
       value: (row) => row.fetch_rows,
       sortable: sortable('fetch_rows'),
+      defaultHidden: true,
     }),
   ];
 }

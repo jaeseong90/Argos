@@ -62,26 +62,26 @@
     },
     "column": {
       "ts": "시각",
-      "app": "앱(환경)",
-      "target": "대상",
+      "app": "애플리케이션 · 대상",
       "rule": "규칙",
       "severity": "심각도",
-      "transition": "상태 전이",
+      "transition": "상태 변화",
       "value": "현재값 / 임계치",
       "duration": "지속 시간",
       "deliveries": "전송 결과",
-      "ackedBy": "확인한 사용자",
+      "ackedBy": "확인자",
       "actions": "동작"
     },
     "transitionTo": "에서",
-    "reasonTitle": "상태 전이 사유",
+    "reasonTitle": "상태 변화 사유",
     "noDeliveries": "통지 없음",
     "attempts_other": "{{count}}회 시도",
     "action": {
-      "deeplink": "열기",
+      "deeplink": "발생한 곳 열기:",
       "editRule": "규칙 편집",
       "ack": "확인",
-      "mute": "대상 일시 중지"
+      "mute": "대상 일시 중지",
+      "more": "이 알림의 다른 동작"
     },
     "ack": {
       "title": "알림 확인",
@@ -92,28 +92,29 @@
       "conflict": "이 알림은 더 이상 발생 상태가 아닙니다. 다른 사용자가 확인했거나 해제되었습니다. 목록을 새로 고쳤습니다."
     },
     "pinned": {
-      "titleAll": "전체 앱의 발생·확인 알림",
-      "titleApp": "이 앱의 발생·확인 알림",
+      "titleAll": "전체 앱의 진행 중 알림",
+      "titleApp": "이 앱의 진행 중 알림",
       "critical_other": "심각 {{count}}건",
       "warn_other": "경고 {{count}}건",
       "loading": "발생 중인 알림을 불러오는 중…",
-      "none": "지금 발생 또는 확인 상태인 알림이 없습니다.",
+      "none": "지금 발생하거나 확인 중인 알림이 없습니다.",
       "since": "{{time}}부터",
       "ackedBy": "확인:",
-      "truncated": "최근 1,000건의 알림만 표시합니다."
+      "truncated": "최근 1,000건의 알림만 표시합니다.",
+      "noneNext": "정상 상태입니다. 규칙이 발생하면 바로 여기에 나타납니다."
     },
     "channelStatus": {
       "title": "채널 상태",
       "loading": "채널을 불러오는 중…",
-      "none": "알림 채널이 없습니다. 알림 채널 화면에서 추가하세요.",
+      "noneLine": "알림 채널이 아직 없어 알림이 기록만 되고 누구에게도 전달되지 않습니다.",
       "lastSuccess": "최근 성공 {{time}}",
       "lastFailure": "최근 실패 {{time}}",
-      "failures_other": "연속 실패 {{count}}회"
+      "failures_other": "연속 실패 {{count}}회",
+      "open": "알림 채널 열기"
     },
     "filter": {
       "label": "알림 필터",
-      "allApps": "전체 앱",
-      "showAllApps": "전체 앱 보기",
+      "allApps": "모든 애플리케이션",
       "severity": "심각도",
       "severityAll": "모든 심각도",
       "state": "상태",
@@ -124,37 +125,40 @@
       "failedOnly": "전송 실패만"
     },
     "events": {
-      "title": "상태 전이",
+      "title": "상태 변화",
       "refresh": "새로 고침",
       "highlightMissing": "링크한 알림 이벤트가 이 기간이나 필터에 없습니다. 기간을 넓히거나 필터를 해제하세요.",
-      "caption": "알림 상태 전이(최신순)",
+      "caption": "알림 상태 변화(최신순)",
       "loadMore": "더 불러오기",
-      "loadingMore": "불러오는 중…"
+      "loadingMore": "불러오는 중…",
+      "description": "최신순입니다. 행의 열기는 알림이 난 곳으로 가고, 메뉴에서 확인·규칙 편집·대상 일시 중지를 합니다."
     },
     "empty": {
-      "title": "선택 기간에 알림 상태 전이가 없습니다.",
-      "filteredTitle": "선택 기간에 필터와 맞는 알림 상태 전이가 없습니다.",
+      "title": "선택 기간에 알림 상태 변화가 없습니다.",
+      "filteredTitle": "선택 기간에 필터와 맞는 알림 상태 변화가 없습니다.",
       "description": "기간을 넓히거나 다른 앱을 고르거나 필터를 해제하세요."
-    }
+    },
+    "description": "모든 알림과 그 처리 과정입니다. 지금 진행 중인 알림, 기간 안의 상태 변화, 누구에게 전달됐는지를 봅니다."
   },
   "stats": {
     "titleAll": "전체 앱의 알림 통계",
     "titleApp": "이 앱의 알림 통계",
     "period": "통계 기간",
     "days_other": "최근 {{count}}일",
-    "caption": "최근 {{n}}일 규칙별 발화",
-    "emptyTitle": "최근 {{n}}일 동안 발화한 알림이 없습니다.",
+    "caption": "최근 {{n}}일 규칙별 발생",
+    "emptyTitle": "최근 {{n}}일 동안 발생한 알림이 없습니다.",
     "emptyDescription": "30일 기간이나 다른 앱을 고르거나 규칙을 확인하세요.",
     "column": {
       "rule": "규칙",
-      "firings": "발화 수",
+      "firings": "발생 횟수",
       "avgDuration": "평균 지속",
       "timeToAck": "확인까지(평균)",
       "timeToResolve": "해제까지(평균)"
-    }
+    },
+    "description": "자주 발생하는 규칙, 알림이 얼마나 오래 가는지, 얼마나 빨리 대응했는지를 봅니다."
   },
   "mutes": {
-    "title": "진행 중인 일시 중지",
+    "title": "적용 중인 일시 중지",
     "loading": "일시 중지를 불러오는 중…",
     "empty": "진행 중인 일시 중지가 없습니다.",
     "dialogTitle": "이 대상 알림 일시 중지(점검)",
@@ -177,7 +181,9 @@
       "anyApp": "모든 앱",
       "anyInstance": "모든 인스턴스",
       "anyRule": "모든 규칙"
-    }
+    },
+    "description": "점검 등으로 규칙 평가를 잠시 멈춘 대상입니다.",
+    "emptyNext": "한 대상의 알림을 잠시 멈추려면 알림 행 메뉴의 ‘대상 일시 중지’를 쓰세요."
   },
   "channels": {
     "title": "알림 채널",
@@ -197,7 +203,8 @@
       "test": "테스트 전송",
       "edit": "편집",
       "rotate": "서명 키 교체",
-      "delete": "삭제"
+      "delete": "삭제",
+      "more": "이 채널의 다른 동작"
     },
     "empty": {
       "title": "알림 채널이 아직 없습니다.",
@@ -273,7 +280,8 @@
       "copyFailed": "복사하지 못했습니다. 텍스트를 선택해 복사하세요.",
       "close": "완료",
       "previousValid": "이전 키는 {{time}}까지 함께 서명합니다."
-    }
+    },
+    "description": "알림을 보낼 곳(웹훅·Slack·이메일)입니다. 실제 알림이 나기 전에 테스트 전송으로 확인하세요."
   },
   "rules": {
     "list": {
@@ -287,7 +295,12 @@
       "enabledOnly": "활성만",
       "disabledOnly": "비활성만",
       "emptyTitle": "알림 규칙이 없습니다",
-      "emptyDescription": "기본 템플릿에서 규칙을 만들거나 새 규칙을 시작하세요."
+      "emptyDescription": "기본 템플릿에서 규칙을 만들거나 새 규칙을 시작하세요.",
+      "description": "알림을 일으키는 조건을 애플리케이션별로 모았습니다. 알림 채널이 있어야 담당자에게 전달됩니다.",
+      "count_other": "규칙 {{count}}개",
+      "emptyFilteredTitle": "필터에 맞는 알림 규칙이 없습니다",
+      "openChannels": "알림 채널 열기",
+      "noChannelNotice_other": "알림 채널이 없는 규칙이 {{count}}개 있습니다. 이 규칙의 알림은 기록만 되고 아무에게도 전달되지 않습니다."
     },
     "columns": {
       "name": "이름",
@@ -320,7 +333,9 @@
       "remove": "제거",
       "addActiveTime": "활성 시간대 추가",
       "addMuteSchedule": "음소거 일정 추가",
-      "openRunbook": "런북 열기"
+      "openRunbook": "런북 열기",
+      "menu": "이 규칙의 다른 동작",
+      "edit": "편집"
     },
     "editor": {
       "back": "알림 규칙으로 돌아가기",
@@ -329,7 +344,8 @@
       "saved": "규칙을 저장했습니다.",
       "invalid_other": "저장하려면 필드 {{count}}개를 고쳐야 합니다.",
       "fromTemplate": "\"{{name}}\" 템플릿에서 만든 규칙입니다.",
-      "changedCount_other": "템플릿과 다른 필드 {{count}}개."
+      "changedCount_other": "템플릿과 다른 필드가 {{count}}개 있습니다.",
+      "description": "무엇을 지켜볼지, 언제 문제로 볼지, 누구에게 알릴지 정합니다. 미리보기는 최근 7일 동안 이 규칙이 몇 번 발생했을지 보여 줍니다."
     },
     "sections": {
       "target": "대상·종류·지표",
@@ -419,14 +435,14 @@
       "system_cpu_ratio": "시스템 CPU",
       "system_memory_ratio": "시스템 메모리",
       "system_disk_usage_ratio": "디스크 사용률",
-      "argos_agent_dropped_total": "에이전트 드롭 건수",
-      "argos_server_dropped_total": "서버 드롭 건수",
+      "argos_agent_dropped_total": "에이전트 유실 건수",
+      "argos_server_dropped_total": "서버 유실 건수",
       "argos_server_ingest_lag_seconds": "서버 적재 지연",
       "argos_server_disk_usage_ratio": "서버 디스크 사용률",
       "argos_notification_failures_total": "알림 전송 실패",
       "argos_server_tls_cert_expiry_days": "수집기 인증서 만료",
       "agent_token_expiry_days": "에이전트 토큰 만료",
-      "instance_state": "인스턴스 다운",
+      "instance_state": "인스턴스 장애",
       "error_group_new": "새 에러 그룹"
     },
     "targetType": {
@@ -441,6 +457,10 @@
       "batch": "배치"
     },
     "evaluationUnit": {
+      "app": "앱 전체",
+      "instance": "인스턴스별"
+    },
+    "evaluationUnitShort": {
       "app": "앱 전체",
       "instance": "인스턴스별"
     },
@@ -461,7 +481,8 @@
     "channels": {
       "loading": "채널을 불러오는 중…",
       "none": "채널이 없습니다. 관리자가 알림 채널에서 추가합니다.",
-      "missing": "삭제된 채널"
+      "missing": "삭제된 채널",
+      "noneHint": "이 규칙의 알림은 아무에게도 전달되지 않습니다. 규칙에 알림 채널을 추가하세요."
     },
     "template": {
       "suggestions": "허용 변수",
@@ -532,6 +553,20 @@
       "templateForbidden": "메시지 템플릿에는 목록의 변수만 쓸 수 있습니다.",
       "templateForbiddenRefs": "허용되지 않음:",
       "invalid": "올바르지 않은 값입니다."
+    },
+    "thresholds": {
+      "warn": "경고",
+      "critical": "심각",
+      "criticalWhenDown": "장애이면 심각",
+      "warnWhenDown": "장애이면 경고"
+    },
+    "group": {
+      "groups_other": "그룹 {{count}}개",
+      "firing_other": "발생 중 {{count}}개",
+      "noChannel_other": "채널 없음 {{count}}개",
+      "disabled_other": "비활성 {{count}}개",
+      "expandAll": "모두 펼치기",
+      "collapseAll": "모두 접기"
     }
   }
 }

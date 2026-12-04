@@ -12,57 +12,21 @@
   min-width: 0;
 }
 
-.explore-page__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  min-width: 0;
+/* The page's own gap spaces the shared header. */
+.explore-page > .page-header {
+  margin-bottom: 0;
 }
 
-.explore-page__title {
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-}
-
-.explore-page__spacer {
-  flex: 1 1 auto;
-}
-
-.explore-page__header .control-button {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  text-decoration: none;
+/* Where the list comes from ("Transactions of the selected time range"), after the title. */
+.explore-origin {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .explore-muted {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-}
-
-.explore-note {
-  margin: 0;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--fs-sm);
-}
-
-.explore-note--error {
-  background: var(--color-error-bg);
-  color: var(--color-error-text);
-}
-
-.explore-card {
-  min-width: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
 }
 
 /* Condition chip bar */
@@ -165,11 +129,21 @@
   min-width: 0;
 }
 
+/* The facet panel scrolls by itself when it is taller than the window and stays in view while
+   the page scrolls, so the page does not scroll as well as the list (the list fills the window,
+   ExplorePage listHeightFor). Max height: the window minus what is above the panel (top bar 48,
+   padding 16, header 60, condition bar 46, gaps 24) and the bottom padding 16. Top: the 48 px top
+   bar + 12 px. */
 .explore-facets {
+  position: sticky;
+  top: 60px;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-height: max(240px, calc(100vh - 210px));
   padding: var(--space-1) var(--space-3) var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-bg);
@@ -195,10 +169,11 @@
 
 .explore-facet__row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 48px;
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 24px;
   font-size: var(--fs-sm);
   cursor: pointer;
 }
@@ -211,15 +186,61 @@
   cursor: default;
 }
 
-.explore-facet__name {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+/* The value and its count on top of the share bar. */
+.explore-facet__share {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
+  min-height: 22px;
+  padding: 0 var(--space-1);
+  border-radius: 4px;
 }
 
-.explore-facet__name > :first-child {
+/* The share as a thin bar under the value (round 3 review P1 4): a tint behind the whole label
+   made "No errors" and "200" look selected and an instance name look like a search highlight. */
+.explore-facet__share {
+  padding-bottom: 3px;
+}
+
+.explore-facet__fill {
+  position: absolute;
+  bottom: 0;
+  left: var(--space-1);
+  max-width: calc(100% - 2 * var(--space-1));
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-border-strong);
+  pointer-events: none;
+}
+
+.explore-facet__share[data-tone='error'] .explore-facet__fill {
+  background: var(--status-down);
+}
+
+.explore-facet__share[data-tone='checked'] .explore-facet__fill {
+  background: var(--color-primary);
+}
+
+.explore-facet__share[data-tone='checked'] .explore-facet__name {
+  font-weight: 600;
+}
+
+.explore-facet__row:hover .explore-facet__share {
+  background: var(--color-hover);
+}
+
+.explore-facet__name {
+  position: relative;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore-facet__name > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -230,25 +251,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.explore-facet__track {
-  display: block;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--color-surface);
-}
-
-.explore-facet__bar {
-  display: block;
-  height: 100%;
-  background: var(--color-primary);
-}
-
-.explore-facet__bar--error {
-  background: var(--status-down);
-}
-
 .explore-facet__count {
+  position: relative;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -271,11 +275,11 @@
   display: none;
 }
 
-/* Summary card: five cells */
+/* Summary card: five cells, figures as KpiValue (22 px number, 14 px muted unit). */
 .explore-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr);
-  align-items: end;
+  align-items: start;
   gap: var(--space-3);
 }
 
@@ -287,8 +291,11 @@
 }
 
 .explore-summary__label {
+  overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The server's t-digest percentiles (more than two million matches, ADR-0010 C-270). */
@@ -302,19 +309,17 @@
   line-height: 16px;
 }
 
-.explore-summary__kpi {
-  font-size: 22px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.explore-summary__kpi--bad {
-  color: var(--color-error-text);
+.explore-summary__errors {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .explore-summary__rate {
+  color: var(--color-text-muted);
   font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
 }
 
 .explore-summary__legend {
@@ -332,8 +337,21 @@
   gap: var(--space-1);
 }
 
-/* List */
+/* List: the shared card (a slot carries the test id and state), routine facts as muted toolbar
+   text, the "first 1,000 rows" explanation behind an info icon. */
 .explore-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.explore-list__card > .card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.explore-list__notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -348,6 +366,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.explore-list__count {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .explore-elapsed {

@@ -9,7 +9,7 @@
 // live off, urlState). In live mode the `alert` topic refreshes the pinned panel, the first page
 // and the top bar badge; otherwise the pinned panel polls every 10 s.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -18,12 +18,17 @@ import { listApps } from '../../../api/apps';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
 import type { Untrusted } from '../../../api/untrusted';
+import { Card } from '../../../components/Card';
 import { DataTable, type RowAttributes } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
 import { PartialBanner } from '../../../components/PartialBanner';
+import { RowActions, type RowAction } from '../../../components/RowActions';
 import { SafeLink } from '../../../components/SafeLink';
+import { Segmented } from '../../../components/Segmented';
 import { useFormat } from '../../../i18n/format';
 import { usePollingFallback, useTopic } from '../../../realtime/hooks';
 import { hrefWithState } from '../../../routes/navigation';
@@ -116,6 +121,8 @@ export function AlertHistoryPage() {
   });
 
   const [ackTarget, setAckTarget] = useState<AckTarget | null>(null);
+  // The events table puts its row count and column chooser into the card header.
+  const [eventsToolbar, setEventsToolbar] = useState<HTMLElement | null>(null);
   const [muteSubject, setMuteSubject] = useState<MuteDialogTarget | null>(null);
 
   const rows = useMemo(
@@ -180,70 +187,83 @@ export function AlertHistoryPage() {
     void navigate(path);
   };
 
-  const actions = (row: AlertEvent) => {
+  // The row opens the place of the alert (its time is the link, a click on the row follows it);
+  // the other actions are in the "⋯" menu (ADR-0010 C-271, round 3): acknowledge (a current FIRING
+  // event), edit the rule, mute this target. A viewer has none of them: no actions column.
+  const timeLink = (row: AlertEvent, time: ReactNode): ReactNode => {
     const link = deepLinkTarget(row.deeplink, origin);
+    return link === null ? (
+      <span data-testid="alerts-action-deeplink" data-disabled="true">
+        {time}
+      </span>
+    ) : (
+      <SafeLink
+        href={link.href}
+        onNavigate={onNavigate}
+        className="alerts-time-link"
+        data-testid="alerts-action-deeplink"
+      >
+        <span className="visually-hidden">{t('alerts:history.action.deeplink')} </span>
+        {time}
+      </SafeLink>
+    );
+  };
+  const openRow = (row: AlertEvent): void => {
+    const link = deepLinkTarget(row.deeplink, origin);
+    if (link !== null) {
+      onNavigate(link.href);
+    }
+  };
+  const hasActions = canAck || canEditRule;
+  const actions = (row: AlertEvent) => {
     const ackable =
       canAck && row.state === 'FIRING' && (firingIds === null || firingIds.has(row.event_id));
+    const items: RowAction[] = [];
+    if (ackable) {
+      items.push({
+        label: t('alerts:history.action.ack'),
+        onClick: () => {
+          setAckTarget({ eventId: row.event_id, rule: row.rule.name });
+        },
+        'data-testid': 'alerts-action-ack',
+      });
+    }
+    if (canEditRule) {
+      items.push({
+        label: t('alerts:history.action.editRule'),
+        onClick: () => {
+          onNavigate(hrefWithState(`/alerts/rules/${encodeURIComponent(row.rule.id)}`, state));
+        },
+        'data-testid': 'alerts-action-edit-rule',
+      });
+    }
+    if (canAck) {
+      items.push({
+        label: t('alerts:history.action.mute'),
+        onClick: () => {
+          openMute(row);
+        },
+        'data-testid': 'alerts-action-mute',
+      });
+    }
     return (
       <span className="alerts-actions">
-        {link === null ? (
-          <button
-            type="button"
-            className="control-button"
-            disabled
-            data-testid="alerts-action-deeplink"
-          >
-            {t('alerts:history.action.deeplink')}
-          </button>
-        ) : (
-          <SafeLink
-            href={link.href}
-            onNavigate={onNavigate}
-            className="control-button"
-            data-testid="alerts-action-deeplink"
-          >
-            {t('alerts:history.action.deeplink')}
-          </SafeLink>
-        )}
-        {canEditRule ? (
-          <SafeLink
-            href={hrefWithState(`/alerts/rules/${encodeURIComponent(row.rule.id)}`, state)}
-            onNavigate={onNavigate}
-            className="control-button"
-            data-testid="alerts-action-edit-rule"
-          >
-            {t('alerts:history.action.editRule')}
-          </SafeLink>
-        ) : null}
-        {ackable ? (
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setAckTarget({ eventId: row.event_id, rule: row.rule.name });
-            }}
-            data-testid="alerts-action-ack"
-          >
-            {t('alerts:history.action.ack')}
-          </button>
-        ) : null}
-        {canAck ? (
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              openMute(row);
-            }}
-            data-testid="alerts-action-mute"
-          >
-            {t('alerts:history.action.mute')}
-          </button>
-        ) : null}
+        <RowActions label={t('alerts:history.action.more')} items={items} />
       </span>
     );
   };
 
-  const columns = eventColumns({ t, format, channelNames, actions });
+  // Every row of the range on one local day: the time column shows the clock time only.
+  const sameDay =
+    new Date(stable.range.from).toDateString() === new Date(stable.range.to - 1).toDateString();
+  const columns = eventColumns({
+    t,
+    format,
+    channelNames,
+    timeLink,
+    sameDay,
+    ...(hasActions ? { actions } : {}),
+  });
 
   let historyState: HistoryState;
   if (events.isPending) {
@@ -314,41 +334,32 @@ export function AlertHistoryPage() {
       data-range-from={stable.range.from}
       data-range-to={stable.range.to}
     >
-      <header className="alerts-page__header">
-        <h1 id="alerts-history-title" className="alerts-page__title">
-          {t('alerts:history.title')}
-        </h1>
-        <div className="alerts-tabs" role="tablist" aria-label={t('alerts:history.tabs')}>
-          <button
-            type="button"
-            role="tab"
-            id="alerts-tab-history"
-            aria-selected={state.tab === 'history'}
-            aria-controls="alerts-tabpanel"
-            className={`alerts-tab${state.tab === 'history' ? ' alerts-tab--on' : ''}`}
-            onClick={() => {
-              set({ tab: 'history' });
+      <PageHeader
+        titleId="alerts-history-title"
+        title={t('alerts:history.title')}
+        description={t('alerts:history.description')}
+        actions={
+          <Segmented<'history' | 'stats'>
+            ariaLabel={t('alerts:history.tabs')}
+            value={state.tab}
+            onChange={(tab) => {
+              set({ tab });
             }}
-            data-testid="alerts-tab-history"
-          >
-            {t('alerts:history.tab.history')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="alerts-tab-stats"
-            aria-selected={state.tab === 'stats'}
-            aria-controls="alerts-tabpanel"
-            className={`alerts-tab${state.tab === 'stats' ? ' alerts-tab--on' : ''}`}
-            onClick={() => {
-              set({ tab: 'stats' });
-            }}
-            data-testid="alerts-tab-stats"
-          >
-            {t('alerts:history.tab.stats')}
-          </button>
-        </div>
-      </header>
+            options={[
+              {
+                value: 'history',
+                label: t('alerts:history.tab.history'),
+                'data-testid': 'alerts-tab-history',
+              },
+              {
+                value: 'stats',
+                label: t('alerts:history.tab.stats'),
+                'data-testid': 'alerts-tab-stats',
+              },
+            ]}
+          />
+        }
+      />
       <HistoryFilters
         state={state}
         apps={apps}
@@ -356,12 +367,7 @@ export function AlertHistoryPage() {
         rules={ruleList}
         set={setFilters}
       />
-      <div
-        id="alerts-tabpanel"
-        role="tabpanel"
-        aria-labelledby={state.tab === 'stats' ? 'alerts-tab-stats' : 'alerts-tab-history'}
-        className="alerts-page__panel"
-      >
+      <div id="alerts-tabpanel" className="alerts-page__panel">
         {state.tab === 'stats' ? (
           <StatsTab
             days={state.days}
@@ -384,33 +390,40 @@ export function AlertHistoryPage() {
                 setAckTarget({ eventId: item.event_id, rule: item.rule.name });
               }}
             />
-            <section
-              className="alerts-panel alerts-events"
-              aria-labelledby="alerts-events-title"
+            <Card
+              id="alerts-events"
+              className="alerts-events"
+              title={t('alerts:history.events.title')}
+              description={t('alerts:history.events.description')}
+              flush
+              actions={
+                <>
+                  <span ref={setEventsToolbar} className="alerts-card-toolbar" />
+                  {time.live ? null : (
+                    <button
+                      type="button"
+                      className="control-button"
+                      onClick={() => {
+                        stable.refresh();
+                        void events.refetch();
+                      }}
+                      data-testid="alerts-refresh"
+                    >
+                      {t('alerts:history.events.refresh')}
+                    </button>
+                  )}
+                </>
+              }
               data-testid="alerts-events"
             >
-              <div className="alerts-toolbar">
-                <h2 id="alerts-events-title" className="alerts-panel__title">
-                  {t('alerts:history.events.title')}
-                </h2>
-                {time.live ? null : (
-                  <button
-                    type="button"
-                    className="control-button"
-                    onClick={() => {
-                      stable.refresh();
-                      void events.refetch();
-                    }}
-                    data-testid="alerts-refresh"
-                  >
-                    {t('alerts:history.events.refresh')}
-                  </button>
-                )}
-              </div>
               {highlightId !== null && historyState === 'ready' && !highlightInTable ? (
-                <p className="alerts-muted" role="note" data-testid="alerts-highlight-missing">
+                <Notice
+                  tone="info"
+                  className="alerts-card-notice"
+                  data-testid="alerts-highlight-missing"
+                >
                   {t('alerts:history.events.highlightMissing')}
-                </p>
+                </Notice>
               ) : null}
               <PartialBanner meta={lastMeta} data-testid="alerts-events-partial" />
               {historyState === 'loading' ? (
@@ -448,6 +461,8 @@ export function AlertHistoryPage() {
                     rowKey={(row) => row.event_id}
                     dataComplete={false}
                     rowAttributes={rowAttributes}
+                    onRowOpen={openRow}
+                    toolbarTarget={eventsToolbar}
                   />
                   {events.isError ? (
                     <ErrorState
@@ -460,23 +475,25 @@ export function AlertHistoryPage() {
                     />
                   ) : null}
                   {events.hasNextPage ? (
-                    <button
-                      type="button"
-                      className="control-button alerts-load-more"
-                      disabled={events.isFetchingNextPage}
-                      onClick={() => {
-                        void events.fetchNextPage();
-                      }}
-                      data-testid="alerts-load-more"
-                    >
-                      {events.isFetchingNextPage
-                        ? t('alerts:history.events.loadingMore')
-                        : t('alerts:history.events.loadMore')}
-                    </button>
+                    <div className="alerts-load-more">
+                      <button
+                        type="button"
+                        className="control-button"
+                        disabled={events.isFetchingNextPage}
+                        onClick={() => {
+                          void events.fetchNextPage();
+                        }}
+                        data-testid="alerts-load-more"
+                      >
+                        {events.isFetchingNextPage
+                          ? t('alerts:history.events.loadingMore')
+                          : t('alerts:history.events.loadMore')}
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               )}
-            </section>
+            </Card>
             {canAck ? <MutesList appNames={appNames} ruleNames={ruleNames} /> : null}
           </>
         )}

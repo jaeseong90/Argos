@@ -44,6 +44,14 @@
   white-space: nowrap;
 }
 
+/* The global link hover colour (Ant Design's a:hover) is a dark blue: on the ink block it hid the
+   product name. The brand keeps its light text in every link state. */
+.topbar__brand:hover,
+.topbar__brand:active,
+.topbar__brand:visited {
+  color: var(--color-ink-text-strong);
+}
+
 .topbar__brand:focus-visible {
   outline: 2px solid var(--color-ink-accent);
   outline-offset: -4px;
@@ -104,18 +112,21 @@
   flex: 0 0 auto;
 }
 
+/* The search box takes the free width up to 420 px; the space after it pushes the bell and the
+   account to the right edge (no dead zone at 1920 px). */
 .global-search {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 140px;
+  flex: 1 1 280px;
   min-width: 72px;
-  max-width: 280px;
+  max-width: 420px;
+  margin-right: auto;
 }
 
 .global-search__input {
   width: 100%;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 52px 0 var(--space-2);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
@@ -155,6 +166,25 @@
 .alerts-badge:hover,
 .account-menu__trigger:hover {
   background: var(--color-hover);
+}
+
+.alerts-badge:focus-visible,
+.account-menu__trigger:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* 16px line icons (docs/15 §13.1), in a fixed slot so nothing moves when the glyphs arrive. */
+.alerts-badge__icon,
+.account-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text);
+  font-size: 16px;
+  line-height: 1;
 }
 
 .alerts-badge__count {
@@ -210,6 +240,38 @@
   padding: var(--space-1) var(--space-2);
 }
 
+/* Theme: label and the dense segmented switch on one row, like the language row above. */
+.account-menu__theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* The native language select looks like the shared Select (32px, control border and radius). */
+.account-menu__language select {
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+/* A scope control the current screen does not use (ScreenDef.unusedControls): disabled, and the
+   wrapper takes the pointer so its tooltip says why. */
+.topbar__scope-off {
+  display: inline-flex;
+  flex: 0 0 auto;
+  cursor: not-allowed;
+}
+
+.topbar__scope-off > * {
+  pointer-events: none;
+}
+
 /* Shrinks with an ellipsis before it pushes other controls (title has the full text). */
 .stale-badge {
   flex: 0 1 auto;
@@ -256,6 +318,11 @@
   line-height: 16px;
 }
 
+/* `hidden` must win over the flex display (a folded group shows no items). */
+.side-menu__list[hidden] {
+  display: none;
+}
+
 .side-menu__list {
   display: flex;
   flex-direction: column;
@@ -266,6 +333,8 @@
 }
 
 .side-menu__link {
+  /* scrollIntoView stops above the sticky "Collapse menu" bar and its fade. */
+  scroll-margin-bottom: calc(36px + var(--space-6));
   display: flex;
   align-items: center;
   gap: 10px;
@@ -288,13 +357,13 @@
   outline-offset: -2px;
 }
 
-/* The current screen: lighter row with an accent edge, so it holds when the icons are alone. */
+/* The current screen: lighter row with an accent edge, so it holds when the icons are alone. No
+   bold: the label keeps its width ("Instance management" fits) and the row stays calm. */
 .side-menu__link--active,
 .side-menu__link--active:hover {
   background: var(--color-ink-active);
   box-shadow: inset 3px 0 0 var(--color-ink-accent);
   color: var(--color-ink-text-strong);
-  font-weight: 600;
 }
 
 .side-menu__icon {
@@ -365,12 +434,10 @@
   }
 }
 
-/* Application screens on a global route: in place, not links, until an application is chosen. */
+/* Application screens on a global route: in place, not links, until an application is chosen.
+   The hint is said once, as a quiet line above the first group of them. */
 .side-menu__hint {
-  margin: 0 var(--space-2) var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border: 1px dashed var(--color-ink-border);
-  border-radius: var(--radius);
+  margin: 0 var(--space-4) var(--space-1);
   color: var(--color-ink-muted);
   font-size: var(--fs-xs);
   line-height: 16px;
@@ -410,9 +477,22 @@
   cursor: pointer;
 }
 
-/* Keeps a gap between the last group and the toggle when the menu scrolls under it. */
+/* A fade above the pinned toggle: an item scrolled under it (768px high windows) dissolves into the
+   column instead of showing half cut. */
+.side-menu__toggle::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--space-6);
+  background: linear-gradient(to bottom, transparent, var(--color-ink));
+  pointer-events: none;
+}
+
+/* Keeps the last item clear of the toggle and its fade when the menu is scrolled to the end. */
 .side-menu__group:last-of-type {
-  padding-bottom: var(--space-2);
+  padding-bottom: var(--space-6);
 }
 
 .side-menu__toggle:hover {
@@ -506,6 +586,69 @@
 
 .argos-shell__content .filter-chip-bar {
   margin-bottom: var(--space-3);
+}
+
+/* Not-found page inside the shell (ADR-0010 C-271): a card with the brand mark, the fact, the next
+   step and the way back. */
+.not-found {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) 0;
+}
+
+.not-found__card {
+  width: 100%;
+  max-width: 520px;
+}
+
+.not-found__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.not-found__mark {
+  width: 40px;
+  height: 40px;
+}
+
+.not-found__icon {
+  color: var(--color-text-muted);
+  font-size: 28px;
+  line-height: 1;
+}
+
+.not-found__title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+
+.not-found__text {
+  margin: 0;
+  color: var(--color-text-muted);
+  text-wrap: balance;
+}
+
+.not-found__path {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.not-found__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
 }
 
 /* Placeholder screens. */
@@ -614,4 +757,13 @@
   border-radius: 4px;
   background: var(--color-surface);
   font-size: var(--fs-sm);
+}
+
+.not-found__actions a.control-button {
+  text-decoration: none;
+}
+
+.not-found__actions a.control-button--primary,
+.not-found__actions a.control-button--primary:hover {
+  color: var(--color-on-primary);
 }

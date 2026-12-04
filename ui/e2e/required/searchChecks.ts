@@ -70,13 +70,35 @@ export async function openSearch(
   return { params, result: body.data };
 }
 
-/** The result table equals the matches (keys in API order). */
+/**
+ * The matches in the order the screen shows them (ADR-0010 C-271 round 3): grouped by type, the
+ * types in the order the answer first names them, the matches of a type in answer order (an oracle
+ * written here, independent of the screen's code).
+ */
+export function groupedByType(matches: readonly ApiSearchMatch[]): ApiSearchMatch[] {
+  const types: string[] = [];
+  for (const match of matches) {
+    if (!types.includes(match.type)) {
+      types.push(match.type);
+    }
+  }
+  return types.flatMap((type) => matches.filter((match) => match.type === type));
+}
+
+/** The result table equals the matches (keys in API order, grouped by type). */
 export async function expectResultRows(
   page: Page,
-  matches: readonly ApiSearchMatch[],
+  answer: readonly ApiSearchMatch[],
 ): Promise<void> {
+  const matches = groupedByType(answer);
   const table = adminTable(page, 'search-results');
   await expect(rowsOf(table).first()).toBeVisible({ timeout: 30_000 });
+  // A long result list shows its first rows and "Show all" (ADR-0010 C-271): show every row.
+  const showAll = page.getByTestId('search-show-all');
+  if (await showAll.isVisible()) {
+    await showAll.click();
+    await expect(showAll).toBeHidden();
+  }
   expect(await rowKeys(table)).toEqual(matches.map(matchKey));
   const labels = await table.getByTestId('search-label').allTextContents();
   expect(labels.map((l) => l.trim())).toEqual(matches.map((m) => String(m.label)));

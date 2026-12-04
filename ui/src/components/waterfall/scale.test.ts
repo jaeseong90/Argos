@@ -77,10 +77,10 @@ describe('waterfall scale ticks (docs/15 §8.4 "상단 눈금(0 ~ total ms)")', 
   });
 
   it('labels ticks in the unit with the locale number format', () => {
-    expect(formatTick(250, 'ms', 'en')).toBe('250 ms');
-    expect(formatTick(1500, 's', 'en')).toBe('1.5 s');
-    expect(formatTick(90_000, 'min', 'en')).toBe('1.5 min');
-    expect(formatTick(1_250_000, 'ms', 'ko')).toBe('1,250,000 ms');
+    expect(formatTick(250, 'ms', 'en')).toBe('250ms');
+    expect(formatTick(1500, 's', 'en')).toBe('1.5s');
+    expect(formatTick(90_000, 'min', 'en')).toBe('1.5min');
+    expect(formatTick(1_250_000, 'ms', 'ko')).toBe('1,250,000ms');
   });
 });
 

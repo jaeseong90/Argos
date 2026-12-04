@@ -7,6 +7,7 @@
 import { useTranslation } from 'react-i18next';
 
 import type { UnappliedFilter, UnappliedReason } from '../../../api/transactionSearch';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 
 const OP_SYMBOLS: Readonly<Record<string, string>> = {
@@ -47,7 +48,10 @@ function useReasonText(): (reason: UnappliedReason) => string {
   };
 }
 
-/** A short notice listing the filters a result does not reflect; nothing when there are none. */
+/**
+ * A warning notice (the shared Notice) listing the filters a result does not reflect; nothing when
+ * there are none.
+ */
 export function UnappliedFilters({
   unapplied,
   title,
@@ -58,8 +62,7 @@ export function UnappliedFilters({
     return null;
   }
   return (
-    <div className="xlog-unapplied" role="note" data-testid={testId}>
-      <span className="xlog-unapplied__title">{title}</span>
+    <Notice tone="warn" title={title} className="xlog-unapplied" data-testid={testId}>
       <ul className="xlog-unapplied__list">
         {unapplied.map(({ filter, reason }, index) => (
           <li
@@ -77,6 +80,6 @@ export function UnappliedFilters({
           </li>
         ))}
       </ul>
-    </div>
+    </Notice>
   );
 }

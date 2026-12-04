@@ -27,10 +27,15 @@ import {
 } from '../../../api/admin/tokens';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { InfoTip } from '../../../components/InfoTip';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
+import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { AdminTokensQ } from '../../../state/urlState';
 import { useClock } from '../../../state/useTimeRange';
@@ -84,6 +89,10 @@ export function AdminTokensPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.apps.all() });
   };
 
+  // The application of the dialog's token: the dialog shows the install commands for it.
+  const installFor = (collectorAddress: string | null) =>
+    app === null ? undefined : { name: String(app.name), env: String(app.env), collectorAddress };
+
   const run = async (): Promise<void> => {
     if (action === null || appId === null) {
       return;
@@ -99,7 +108,12 @@ export function AdminTokensPage() {
         const issued = await issueToken(appId, expires);
         setAction(null);
         setPublicAddress(issued.collector_address);
-        setSecret({ kind: 'token', value: issued.token, expiresAt: issued.expires_at });
+        setSecret({
+          kind: 'token',
+          value: issued.token,
+          expiresAt: issued.expires_at,
+          install: installFor(issued.collector_address),
+        });
       } else if (action.kind === 'rotate') {
         const issued = await rotateToken(action.token.token_id, TOKEN_ROTATE_GRACE_DAYS);
         setAction(null);
@@ -109,6 +123,7 @@ export function AdminTokensPage() {
           value: issued.token,
           expiresAt: issued.expires_at,
           previousValidUntil: issued.grace_until,
+          install: installFor(issued.collector_address),
         });
       } else {
         const text = reason.trim();
@@ -212,38 +227,38 @@ export function AdminTokensPage() {
       pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: 180,
+      width: 120,
       hideable: false,
       sortable: false,
       render: (row) =>
         row.state === 'active' || row.state === 'rotating' ? (
-          <span className="admin-actions">
-            {row.state === 'active' ? (
-              <button
-                type="button"
-                className="control-button"
-                onClick={() => {
+          <RowActions
+            label={t('admin:tokens.more', { prefix: row.prefix })}
+            primary={
+              row.state === 'active'
+                ? {
+                    label: t('admin:tokens.rotate'),
+                    onClick: () => {
+                      setError(null);
+                      setAction({ kind: 'rotate', token: row });
+                    },
+                    'data-testid': 'admin-token-rotate',
+                  }
+                : undefined
+            }
+            items={[
+              {
+                label: t('admin:tokens.revoke'),
+                danger: true,
+                onClick: () => {
                   setError(null);
-                  setAction({ kind: 'rotate', token: row });
-                }}
-                data-testid="admin-token-rotate"
-              >
-                {t('admin:tokens.rotate')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
-                setError(null);
-                setReason('');
-                setAction({ kind: 'revoke', token: row });
-              }}
-              data-testid="admin-token-revoke"
-            >
-              {t('admin:tokens.revoke')}
-            </button>
-          </span>
+                  setReason('');
+                  setAction({ kind: 'revoke', token: row });
+                },
+                'data-testid': 'admin-token-revoke',
+              },
+            ]}
+          />
         ) : null,
     },
   ];
@@ -306,71 +321,91 @@ export function AdminTokensPage() {
       data-state={screenState === 'noApp' ? 'empty' : screenState}
       data-app-id={appId === null ? undefined : String(appId)}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-tokens-title" className="admin-page__title">
-          {t('admin:tokens.title')}
-        </h1>
-        {issueButton}
-      </header>
-      <div className="admin-toolbar">
-        <AdminAppPicker
-          apps={appList}
-          value={appId}
-          onChange={(next) => {
-            set({ app: next });
-          }}
-        />
-        {app === null ? null : (
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setGuideOpen(true);
-            }}
-            data-testid="admin-tokens-install"
-          >
-            {t('admin:apps.action.install')}
-          </button>
+      <PageHeader
+        titleId="admin-tokens-title"
+        title={t('admin:tokens.title')}
+        description={t('admin:tokens.description')}
+        actions={issueButton}
+      />
+      <Card
+        className="admin-table-card"
+        flush
+        aria-label={t('admin:tokens.title')}
+        toolbar={
+          <div className="admin-filters">
+            <AdminAppPicker
+              apps={appList}
+              value={appId}
+              onChange={(next) => {
+                set({ app: next });
+              }}
+            />
+            <InfoTip label={t('admin:tokens.helpLabel')}>
+              {t('admin:tokens.help', { days: TOKEN_EXPIRY_WARN_DAYS })}
+            </InfoTip>
+            {app === null ? null : (
+              <span className="admin-filters__end">
+                <button
+                  type="button"
+                  className="control-button"
+                  onClick={() => {
+                    setGuideOpen(true);
+                  }}
+                  data-testid="admin-tokens-install"
+                >
+                  {t('admin:apps.action.install')}
+                </button>
+              </span>
+            )}
+          </div>
+        }
+      >
+        {screenState === 'loading' ? (
+          <div className="admin-table-card__state">
+            <LoadingState variant="table" data-testid="admin-tokens-loading" />
+          </div>
+        ) : screenState === 'error' ? (
+          <div className="admin-table-card__state">
+            <ErrorState
+              error={errorInfo(apps.isError ? apps.error : query.error)}
+              onRetry={() => {
+                void apps.refetch();
+                void query.refetch();
+              }}
+              data-testid="admin-tokens-error"
+            />
+          </div>
+        ) : screenState === 'noApp' ? (
+          <div className="admin-table-card__state">
+            <EmptyState
+              title={t('admin:instances.noApp.title')}
+              description={t('admin:instances.noApp.description')}
+              data-testid="admin-tokens-no-app"
+            />
+          </div>
+        ) : screenState === 'empty' ? (
+          <div className="admin-table-card__state">
+            <EmptyState
+              title={t('admin:tokens.empty.title')}
+              description={t('admin:tokens.empty.description')}
+              data-testid="admin-tokens-empty"
+            />
+          </div>
+        ) : (
+          <DataTable
+            tableId="admin-tokens"
+            caption={t('admin:tokens.title')}
+            columns={columns}
+            rows={tokens}
+            rowKey={(row) => row.token_id}
+            dataComplete
+            rowAttributes={(row) => ({
+              'data-token-id': row.token_id,
+              'data-state': row.state,
+            })}
+          />
         )}
-      </div>
-      <p className="admin-note">{t('admin:tokens.help', { days: TOKEN_EXPIRY_WARN_DAYS })}</p>
-      {screenState === 'loading' ? (
-        <LoadingState variant="table" data-testid="admin-tokens-loading" />
-      ) : screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(apps.isError ? apps.error : query.error)}
-          onRetry={() => {
-            void apps.refetch();
-            void query.refetch();
-          }}
-          data-testid="admin-tokens-error"
-        />
-      ) : screenState === 'noApp' ? (
-        <EmptyState
-          title={t('admin:instances.noApp.title')}
-          description={t('admin:instances.noApp.description')}
-          data-testid="admin-tokens-no-app"
-        />
-      ) : screenState === 'empty' ? (
-        <EmptyState
-          title={t('admin:tokens.empty.title')}
-          description={t('admin:tokens.empty.description')}
-          data-testid="admin-tokens-empty"
-        />
-      ) : (
-        <DataTable
-          tableId="admin-tokens"
-          caption={t('admin:tokens.title')}
-          columns={columns}
-          rows={tokens}
-          rowKey={(row) => row.token_id}
-          dataComplete
-          rowAttributes={(row) => ({
-            'data-token-id': row.token_id,
-            'data-state': row.state,
-          })}
-        />
-      )}
+      </Card>
       <ConfirmDialog
         open={action !== null}
         title={title}
@@ -411,9 +446,9 @@ export function AdminTokensPage() {
         {action?.kind === 'revoke' ? (
           <>
             {action.token.instances_using > 0 ? (
-              <p className="admin-warning" data-testid="admin-token-revoke-sessions">
+              <Notice tone="warn" data-testid="admin-token-revoke-sessions">
                 {t('admin:tokens.revokeSessions', { count: action.token.instances_using })}
-              </p>
+              </Notice>
             ) : null}
             <label className="admin-field">
               <span className="admin-field__label">{t('admin:tokens.reason')}</span>

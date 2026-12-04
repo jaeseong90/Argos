@@ -3,13 +3,27 @@
 /* Login, setup wizard and account page (docs/15 §9.11). Tokens from styles/tokens.css; no inline
    style attributes (CSP style-src without 'unsafe-inline', docs/16 §9.9). */
 
+/* The gradient is the page's own background (round 3): on the page box it left the reserved
+   scrollbar gutter (global.css scrollbar-gutter) as a white stripe at the right edge. The body's
+   background is painted on the whole canvas, the gutter included. The shorthand sets the colour
+   too (round 4): without it the colour was reset to transparent and the gutter, outside the
+   gradient's box, showed the browser canvas (white, or #121212 in the dark theme). */
+body:has(.auth-page) {
+  background: var(--color-backdrop-end)
+    linear-gradient(180deg, var(--color-backdrop-start) 0%, var(--color-backdrop-end) 100%);
+}
+
+/* No shell to keep in place on these pages: no gutter is reserved while nothing scrolls. */
+html:has(.auth-page) {
+  scrollbar-gutter: auto;
+}
+
 .auth-page {
   position: relative;
   display: flex;
   min-height: 100vh;
   padding: var(--space-6) var(--space-4);
   overflow: hidden;
-  background: linear-gradient(180deg, var(--color-surface) 0%, var(--color-hover) 100%);
 }
 
 /* Decorative XLog scatter along the bottom of the page (aria-hidden, never takes pointer input). */
@@ -29,14 +43,16 @@
   fill: var(--point-normal);
 }
 
-.auth-page__dot--slow {
-  fill: var(--point-slow);
-  opacity: 0.32;
+/* Decoration in the brand blue and grey only: red and orange are signals (docs/15 §13.1). */
+.auth-page__dot--accent {
+  fill: var(--color-primary);
+  opacity: 0.3;
 }
 
-.auth-page__dot--error {
-  fill: var(--point-error);
-  opacity: 0.32;
+/* The few high points: a lighter brand blue (grey dots read as dust on the gradient, round 3). */
+.auth-page__dot--quiet {
+  fill: var(--color-primary);
+  opacity: 0.14;
 }
 
 /* margin: auto centres the card and still lets the long setup wizard grow and scroll. */
@@ -46,12 +62,10 @@
   max-width: 440px;
   margin: auto;
   padding: 32px;
-  background: var(--color-bg);
+  background: var(--color-overlay);
   border: 1px solid var(--color-border);
   border-radius: 12px;
-  box-shadow:
-    0 1px 2px rgb(31 35 40 / 6%),
-    0 12px 32px rgb(31 35 40 / 10%);
+  box-shadow: var(--shadow-elevated);
 }
 
 .auth-brand {
@@ -128,10 +142,10 @@
 }
 
 .auth-page__languages button[aria-pressed='true'] {
-  background: var(--color-bg);
+  background: var(--color-raised);
   color: var(--color-text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(31 35 40 / 12%);
+  box-shadow: var(--shadow-raised);
 }
 
 .auth-section {
@@ -292,8 +306,8 @@
 }
 
 .auth-form__submit:hover:not(:disabled) {
-  border-color: var(--color-primary-text);
-  background: var(--color-primary-text);
+  border-color: var(--color-primary-hover);
+  background: var(--color-primary-hover);
 }
 
 /* The sign-in button: a full-width primary action as tall as the fields. */
@@ -369,20 +383,41 @@
   padding-left: var(--space-6);
 }
 
+/* /account (ADR-0010 C-271): white cards on the canvas; the password beside the account facts
+   and the display preferences, the sessions under both (one column below 1100 px). */
 .account-page {
-  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 1200px;
+  min-width: 0;
 }
 
-.account-page h1 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--fs-xl);
+.account-page__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (width < 1100px) {
+  .account-page__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.account-page__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .account-page__facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-4);
-  margin: 0 0 var(--space-4);
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
 }
 
 .account-page__facts dt {
@@ -390,21 +425,66 @@
 }
 
 .account-page__facts dd {
+  min-width: 0;
   margin: 0;
+  font-weight: 600;
 }
 
-.account-page__section {
-  margin-top: var(--space-6);
+/* The password form inside its card: fields at a readable width, the button at its own width
+   (the sign-in panel keeps its full-width button). */
+.account-card--password .auth-form {
+  gap: var(--space-3);
+  max-width: 420px;
 }
 
-.account-page__section h2 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-lg);
+.account-card--password .auth-form > .auth-form__submit {
+  align-self: flex-start;
+  height: var(--control-h);
+  margin-top: 0;
+  font-size: inherit;
 }
 
-.account-page__languages {
+.account-card--password .auth-form__field input {
+  height: var(--control-h);
+}
+
+/* A display preference: what it is on the left, the choice on the right. */
+.account-preference {
   display: flex;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.account-preference + .account-preference {
+  border-top: 1px solid var(--color-border);
+}
+
+.account-preference:first-child {
+  padding-top: 0;
+}
+
+.account-preference:last-child {
+  padding-bottom: 0;
+}
+
+.account-preference__text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.account-preference__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.account-preference__hint {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 /* Setup wizard: first application with its agent token, shown once (ADR-0010 C-168 (2)). */
@@ -428,27 +508,46 @@
   gap: var(--space-2);
 }
 
-/* /account: own sessions (docs/16 §7.10, ADR-0010 C-136 (3)). */
+/* /account: own sessions (docs/16 §7.10, ADR-0010 C-136 (3)): rows divided by lines in the card,
+   not grey boxes. */
+.account-card--sessions .notice {
+  margin-bottom: var(--space-3);
+}
+
 .account-sessions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .account-sessions__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head actions'
+    'facts actions';
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
   min-width: 0;
+  padding: var(--space-3) 0;
+}
+
+.account-sessions__item + .account-sessions__item {
+  border-top: 1px solid var(--color-border);
+}
+
+.account-sessions__item:first-child {
+  padding-top: 0;
+}
+
+.account-sessions__item:last-child {
+  padding-bottom: 0;
 }
 
 .account-sessions__head {
+  grid-area: head;
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -456,7 +555,6 @@
 }
 
 .account-sessions__agent {
-  flex: 1 1 auto;
   min-width: 0;
   font-weight: 600;
 }
@@ -464,17 +562,22 @@
 .account-sessions__badge {
   flex: none;
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border: 1px solid var(--color-info-border);
+  border-radius: 10px;
   background: var(--color-selected);
+  color: var(--color-primary-text);
   font-size: var(--fs-sm);
+  line-height: 18px;
 }
 
 .account-sessions__facts {
+  grid-area: facts;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   margin: 0;
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .account-sessions__facts div {
@@ -491,10 +594,14 @@
 }
 
 .account-sessions__actions {
+  grid-area: actions;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
+  max-width: 260px;
+  text-align: right;
 }
 
 /* A message placed straight under the pre-release badge (setup status failure) keeps its distance. */

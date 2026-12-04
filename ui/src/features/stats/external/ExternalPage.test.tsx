@@ -6,7 +6,7 @@
 // percentiles with the estimated badge (C-14), null p95 apart from 0, a host include narrowing the
 // received rows (scope note, chip with the host name, no new request), the server CSV with the
 // list parameters (T-UI-004) and hosts as text (T-UI-005). No application map link (F-U11).
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -127,10 +127,8 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
       'data-value',
       '0.2',
     );
-    expect(within(cell('51', 'errors')).getByTestId('stats-delta-error_rate')).toHaveAttribute(
-      'data-value',
-      '-0.002',
-    );
+    // The errors column is a count: no error-rate change in points next to it (ADR-0010 C-271).
+    expect(within(cell('51', 'errors')).queryByTestId('stats-delta-error_rate')).toBeNull();
     // No application map link: F-U11 (S) has no screen in Phase 1.
     expect(screen.getByTestId('stats-external').querySelector('a[href*="/map"]')).toBeNull();
   });
@@ -138,6 +136,10 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
   it('T-UI-007 shows the unstored path pattern as the dash (C-178 (3)) and a null p95 apart from 0', async () => {
     stub.on(LIST, () => envelope(externalRows()));
     await open(RANGE_QUERY);
+    // Always null (host key only): hidden by default, a dash when chosen.
+    expect(within(table()).queryByRole('columnheader', { name: /Path pattern/ })).toBeNull();
+    cleanup();
+    await open(`${RANGE_QUERY}&cols=host,path_pattern,count,p95_ms`);
     expect(cell('51', 'path_pattern')).toHaveTextContent('—');
     const missing = within(cell(BIG_ID, 'p95_ms')).getByTestId('stats-value');
     expect(missing).toHaveAttribute('data-missing', 'true');
@@ -146,8 +148,8 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
       'data-missing',
       'true',
     );
-    expect(within(cell(BIG_ID, 'count')).getByTestId('stats-delta-count')).toHaveTextContent(
-      'No comparison data',
+    expect(within(cell(BIG_ID, 'count')).getByTestId('stats-delta-count')).not.toHaveTextContent(
+      '—',
     );
   });
 
@@ -209,7 +211,7 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
     );
     const user = userEvent.setup();
     await open(`${RANGE_QUERY}&sort=timeouts:desc&limit=10`);
-    await user.click(within(table()).getByTestId('csv-export'));
+    await user.click(screen.getByTestId('csv-export'));
     await screen.findByTestId('stats-csv-error', {}, FIND);
     const csv = stub.calls(LIST).filter((call) => call.query.get('format') === 'csv');
     expect(csv).toHaveLength(1);
@@ -245,7 +247,7 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
         ),
       ),
     );
-    await open(`${RANGE_QUERY}&limit=50`);
+    await open(`${RANGE_QUERY}&limit=50&cols=host,path_pattern,count`);
     for (const payload of XSS_PAYLOADS) {
       expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(2);
     }

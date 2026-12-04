@@ -5,9 +5,11 @@
 // (`sampled_out`), captured but lost before ingest (`lost`), older than the profile retention, steps
 // that may still arrive (with a refresh), a profile the agent cut at its step cap (`step_truncated`,
 // partial), and summary mode (C-69 flag bit 4: later steps folded into SUMMARY steps). Nothing is
-// shown for a complete captured profile.
+// shown for a complete captured profile. Drawn as the shared Notice (warn when the profile is
+// missing, info otherwise; ADR-0010 C-271), in a wrapper that keeps the server state for tests.
 import { useTranslation } from 'react-i18next';
 
+import { Notice } from '../../components/Notice';
 import { formatNumber } from '../../utils/format';
 
 import type { TransactionDetail } from './data/transactionApi';
@@ -63,33 +65,35 @@ export function ProfileStatusBanner({
       data-testid="transaction-profile-banner"
       data-state={detail.profile.state}
     >
-      <ul className="tx-banner__list">
-        {notices.map((notice) => (
-          <li
-            key={notice}
-            data-testid={`transaction-profile-notice-${notice.replaceAll('_', '-')}`}
-            data-notice={notice}
-          >
-            {notice === 'step_truncated'
-              ? t(KEYS.step_truncated, {
-                  shown: formatNumber(detail.profile.steps.length, locale),
-                  total: total === null ? '—' : formatNumber(total, locale),
-                })
-              : t(KEYS[notice])}
-            {notice === 'steps_pending' && onRefresh !== undefined ? (
-              <button
-                type="button"
-                className="control-button tx-banner__action"
-                onClick={onRefresh}
-                disabled={refreshing}
-                data-testid="transaction-profile-refresh"
-              >
-                {t('tx:profile.refresh')}
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      <Notice tone={severe ? 'warn' : 'info'}>
+        <ul className="tx-banner__list">
+          {notices.map((notice) => (
+            <li
+              key={notice}
+              data-testid={`transaction-profile-notice-${notice.replaceAll('_', '-')}`}
+              data-notice={notice}
+            >
+              {notice === 'step_truncated'
+                ? t(KEYS.step_truncated, {
+                    shown: formatNumber(detail.profile.steps.length, locale),
+                    total: total === null ? '—' : formatNumber(total, locale),
+                  })
+                : t(KEYS[notice])}
+              {notice === 'steps_pending' && onRefresh !== undefined ? (
+                <button
+                  type="button"
+                  className="control-button tx-banner__action"
+                  onClick={onRefresh}
+                  disabled={refreshing}
+                  data-testid="transaction-profile-refresh"
+                >
+                  {t('tx:profile.refresh')}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </Notice>
     </div>
   );
 }

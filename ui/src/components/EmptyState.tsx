@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Empty state (docs/15 §6.7, 05 §2.0-8): icon, one-line fact, one-line next action and buttons.
-// When requests were excluded in the range (D-19) a link says how many.
+// Empty state (docs/15 §6.7, §13.1 "빈 상태", 05 §2.0-8): icon, one-line fact, one-line next action
+// and buttons (one may be the primary action). When requests were excluded in the range (D-19) a
+// link says how many. `compact` is the in-card form (a panel or widget without data).
+//
+//   <EmptyState title={noMutesFact} description={noMutesNextStep}
+//     actions={[{ label: createMuteLabel, onClick: create, primary: true }]} compact />
 import { InboxOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +15,8 @@ import './states.css';
 export interface StateAction {
   readonly label: string;
   readonly onClick: () => void;
+  /** The screen's next step: a primary (filled) button. At most one. */
+  readonly primary?: boolean;
   readonly 'data-testid'?: string;
 }
 
@@ -77,7 +83,9 @@ export function EmptyState({
             <button
               key={index}
               type="button"
-              className="state__button"
+              className={
+                action.primary === true ? 'state__button state__button--primary' : 'state__button'
+              }
               onClick={action.onClick}
               data-testid={action['data-testid']}
             >

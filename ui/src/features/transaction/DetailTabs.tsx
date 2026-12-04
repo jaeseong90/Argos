@@ -3,9 +3,10 @@
 // The tab strip of the transaction detail (docs/15 §8.6, `tab=` of docs/14 §6, SEC-64 validated by
 // TxDetailQ): timeline (default), tree, sql, ext, error, stack, headers, with the count of what each
 // holds. WAI-ARIA tabs with automatic activation: Left/Right move and select, Home/End go to the
-// first and last tab, and only the selected tab is in the tab order (docs/15 §13). Controls of the
-// active tab (the timeline's critical path toggle, docs/15 §9.13) sit at the end of the strip,
-// outside the tablist.
+// first and last tab, and only the selected tab is in the tab order (docs/15 §13). The strip stays
+// on one line (it scrolls inside itself if it ever has to); a tab whose count is 0 is dimmed, still
+// usable. Controls of the active tab sit in that tab's own toolbar (the timeline's critical path
+// switch), not in the strip; `tools` remains for a control that belongs to the strip.
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -88,6 +89,7 @@ export function DetailTabs({ active, onChange, counts, marked, tools, children }
           {DETAIL_TABS.map((tab) => {
             const selected = tab === active;
             const count = counts[tab];
+            const empty = count === 0 && !selected && marked?.has(tab) !== true;
             return (
               <button
                 key={tab}
@@ -100,12 +102,13 @@ export function DetailTabs({ active, onChange, counts, marked, tools, children }
                 aria-selected={selected}
                 aria-controls={selected ? panelId(tab) : undefined}
                 tabIndex={selected ? 0 : -1}
-                className={`tx-tabs__tab${selected ? ' tx-tabs__tab--active' : ''}${marked?.has(tab) === true ? ' tx-tabs__tab--marked' : ''}`}
+                className={`tx-tabs__tab${selected ? ' tx-tabs__tab--active' : ''}${marked?.has(tab) === true ? ' tx-tabs__tab--marked' : ''}${empty ? ' tx-tabs__tab--empty' : ''}`}
                 onClick={() => {
                   onChange(tab);
                 }}
                 onKeyDown={move}
                 data-testid={`transaction-tab-${tab}`}
+                data-empty={empty ? 'true' : undefined}
               >
                 {t(`tx:tabs.${tab}`)}
                 {count === undefined ? null : <span className="tx-tabs__count">{count}</span>}

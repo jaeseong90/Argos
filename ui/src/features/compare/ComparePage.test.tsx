@@ -65,11 +65,18 @@ function isBase(request: StubRequest): boolean {
 }
 
 /** Answers every list for both periods (base: the URL range, anything else: the comparison). */
-function answer(options: { readonly empty?: boolean; readonly names?: readonly string[] } = {}) {
+function answer(
+  options: {
+    readonly empty?: boolean;
+    readonly names?: readonly string[];
+    /** The comparison period has no transaction at all. */
+    readonly noComparison?: boolean;
+  } = {},
+) {
   const names = options.names;
   stub.on(DASHBOARD, (request) => {
     const from = Date.parse(request.query.get('from') ?? '');
-    if (options.empty === true) {
+    if (options.empty === true || (options.noComparison === true && !isBase(request))) {
       return envelope(dashboardAnswer(from, { count: 0, tps: 0 }, 3, 0));
     }
     return envelope(
@@ -118,6 +125,32 @@ function answer(options: { readonly empty?: boolean; readonly names?: readonly s
           ],
     ),
   );
+}
+
+/** answer() with every list of the comparison period empty and its dashboard at zero. */
+function answerWithoutComparison() {
+  answer({ noComparison: true });
+  const lists: readonly (readonly [string, unknown[]])[] = [
+    [
+      SERVICES,
+      [
+        serviceRow('1', 'GET /orders', { count: 100, p95_ms: 110 }),
+        serviceRow('2', 'POST /pay', { count: 50, p95_ms: 900 }),
+      ],
+    ],
+    [SQL, [sqlRow('31', 'select * from orders where id = ?', 5000)]],
+    [EXTERNAL, [externalRow('41', 'https://pay.example:443', 300)]],
+    [
+      ERRORS,
+      [
+        errorGroupRow({ group_id: '51', error_class: untrusted('NewError') }),
+        errorGroupRow({ group_id: '52', error_class: untrusted('Both') }),
+      ],
+    ],
+  ];
+  for (const [route, rows] of lists) {
+    stub.on(route, (request) => envelope(isBase(request) ? rows : []));
+  }
 }
 
 async function open(query: string) {
@@ -207,6 +240,72 @@ describe('period comparison (T-UI-040)', () => {
     );
     expect(legend.length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByTestId('compare-scaled')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('compare-no-comparison')).not.toBeInTheDocument();
+  });
+
+  it('opens with what changed: the largest regressions and improvements over the thresholds', async () => {
+    answer();
+    await open(RANGE);
+    await ready();
+    const card = screen.getByTestId('compare-what-changed');
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    // It comes first, above the key figures.
+    const body = screen.getByTestId('compare-body');
+    expect(body.firstElementChild).toBe(card);
+    const items = within(card).getAllByTestId('compare-change-item');
+    // SQL time ×5 (weight 4), POST /pay p95 200 → 900 ms (3.5), the new error group (1.04); GET
+    // /orders p95 +10% (0.1) is the fourth regression; the external host's −600 ms is under 1 s.
+    expect(
+      items.map((item) => [item.dataset.kind, item.dataset.key, item.dataset.direction]),
+    ).toEqual([
+      ['sql_time', '31', 'worse'],
+      ['service_p95', '2', 'worse'],
+      ['new_error', '51', 'worse'],
+      ['gone_error', '53', 'better'],
+    ]);
+    const p95 = items[1] as HTMLElement;
+    expect(p95).toHaveTextContent('Response time (p95) up 350%');
+    expect(p95).toHaveTextContent('200ms → 900ms');
+    expect(p95.querySelector('a')?.getAttribute('href')).toMatch(
+      /^\/apps\/1\/stats\/services\/2\?/,
+    );
+    expect(within(card).getByTestId('compare-what-better')).toHaveAttribute('data-count', '1');
+  });
+
+  it('says once that the comparison period has no data and shows the base period alone', async () => {
+    answerWithoutComparison();
+    const { app, page } = await open(RANGE);
+    const notice = await screen.findByTestId('compare-no-comparison', {}, FIND);
+    expect(notice).toHaveTextContent(
+      enCompare.noComparison.title.replace('{{name}}', enCompare.presetInSentence['1d']),
+    );
+    expect(page).toHaveAttribute('data-no-comparison', 'true');
+    await ready();
+    await waitFor(() => {
+      expect(screen.getByTestId('compare-sql')).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    // No "What changed", no change under a key figure, no "vs" line, no "No comparison data".
+    expect(screen.queryByTestId('compare-what-changed')).not.toBeInTheDocument();
+    const kpis = screen.getByTestId('compare-kpis');
+    expect(within(kpis).queryByTestId('compare-kpi-change-p95_ms')).not.toBeInTheDocument();
+    expect(kpis).not.toHaveTextContent(enCompare.kpi.versus);
+    expect(screen.getByTestId('compare-page')).not.toHaveTextContent('No comparison data');
+    // Services without change columns and without the table's own note (the page said it).
+    expect(screen.queryByTestId('compare-services-no-comparison')).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('compare-service-p95-change')).toHaveLength(0);
+    // SQL and hosts: the base period's largest time, no change arrows.
+    const sql = screen.getByTestId('compare-sql');
+    expect(sql).toHaveTextContent(enCompare.sql.titleBase);
+    expect(within(sql).queryByTestId('compare-sql-time-change')).not.toBeInTheDocument();
+    expect(screen.getByTestId('compare-errors-base')).toHaveAttribute('data-count', '2');
+    expect(screen.queryByTestId('compare-errors-gone')).not.toBeInTheDocument();
+    // The notice offers the other periods.
+    fireEvent.click(within(notice).getByTestId('compare-no-comparison-7d'));
+    await waitFor(() => {
+      expect(parseUrl(CompareQ, app.router.state.location.search).state.cmp).toBe('7d');
+    }, FIND);
   });
 
   it('switches to last week and keeps the preset in the URL', async () => {

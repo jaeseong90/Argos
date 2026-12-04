@@ -8,14 +8,16 @@
 // screen (useActiveSnapshot): `GET /apps/{appId}/active?kind=ALL` first, then every `active` push
 // replaces it (5 s), REST polling while the socket is silent. A group opens the active screen
 // filtered to state SQL. The statement is collected text: SafeText only.
+// When nothing runs, the card is one muted line (`data-state="empty"`) instead of a large empty
+// state, so the Top N stays near the top (ADR-0010 C-271).
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { errorInfo } from '../../../api/errors';
 import { untrusted } from '../../../api/untrusted';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
-import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { Hint } from '../../../components/Hint';
 import { NavIcon } from '../../../components/NavIcon';
@@ -35,7 +37,7 @@ import {
   type RunningSqlGroup,
 } from './runningSql';
 
-import '../services/hub/serviceHub.css';
+import './runningSql.css';
 
 export interface RunningSqlCardProps {
   readonly appId: number;
@@ -142,9 +144,13 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
   switch (state) {
     case 'loading':
       body = (
-        <div className="hub-skeleton" aria-hidden="true" data-testid="stats-sql-running-loading">
-          <span className="hub-skeleton__bar hub-skeleton__bar--row" />
-          <span className="hub-skeleton__bar hub-skeleton__bar--row" />
+        <div
+          className="running-sql__skeleton"
+          aria-hidden="true"
+          data-testid="stats-sql-running-loading"
+        >
+          <span className="running-sql__skeleton-bar" />
+          <span className="running-sql__skeleton-bar" />
         </div>
       );
       break;
@@ -161,24 +167,7 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
       );
       break;
     case 'empty':
-      body = (
-        <EmptyState
-          compact
-          icon={<NavIcon name="sql" />}
-          title={t('stats:sqlRunning.emptyTitle')}
-          description={t('stats:sqlRunning.emptyDescription')}
-          actions={[
-            {
-              label: t('stats:sqlRunning.openActive'),
-              onClick: () => {
-                onNavigate(href);
-              },
-              'data-testid': 'stats-sql-running-empty-open',
-            },
-          ]}
-          data-testid="stats-sql-running-empty"
-        />
-      );
+      body = null;
       break;
     case 'ready':
       body = (
@@ -202,7 +191,7 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
             })}
           />
           {more > 0 ? (
-            <p className="hub-muted" data-testid="stats-sql-running-more">
+            <p className="running-sql__more" data-testid="stats-sql-running-more">
               {t('stats:sqlRunning.moreStatements', { count: more })}
             </p>
           ) : null}
@@ -211,41 +200,55 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
       break;
   }
 
-  return (
-    <section
-      className="hub-card running-sql"
-      aria-labelledby="stats-sql-running-title"
-      data-testid="stats-sql-running"
-      data-state={state}
-      data-requests={running.requests}
+  const asOf = (
+    <span data-testid="stats-sql-running-as-of">
+      {snapshot.staleSeconds !== null
+        ? t('stats:sqlRunning.stale', { seconds: format.number(snapshot.staleSeconds) })
+        : age === null
+          ? t('stats:sqlRunning.subtitle')
+          : t(age < 1 ? 'stats:sqlRunning.asOfNow' : 'stats:sqlRunning.asOf', {
+              count: running.requests,
+              requests: format.number(running.requests),
+              seconds: format.number(age),
+            })}
+    </span>
+  );
+  const openLink = (
+    <SafeLink
+      href={href}
+      onNavigate={onNavigate}
+      className="running-sql__link"
+      data-testid="stats-sql-running-open"
     >
-      <div className="hub-card__head">
-        <div>
-          <h2 id="stats-sql-running-title" className="hub-card__title">
-            {t('stats:sqlRunning.title')}
-          </h2>
-          <p className="hub-card__subtitle" data-testid="stats-sql-running-as-of">
-            {snapshot.staleSeconds !== null
-              ? t('stats:sqlRunning.stale', { seconds: format.number(snapshot.staleSeconds) })
-              : age === null
-                ? t('stats:sqlRunning.subtitle')
-                : t('stats:sqlRunning.asOf', {
-                    count: running.requests,
-                    requests: format.number(running.requests),
-                    seconds: format.number(age),
-                  })}
-          </p>
-        </div>
-        <SafeLink
-          href={href}
-          onNavigate={onNavigate}
-          className="hub-card__link"
-          data-testid="stats-sql-running-open"
+      {t('stats:sqlRunning.openActive')}
+    </SafeLink>
+  );
+
+  // One root element in every state: a test (or a screen reader) holding it sees the state change.
+  return (
+    <div data-testid="stats-sql-running" data-state={state} data-requests={running.requests}>
+      {state === 'empty' ? (
+        <section className="running-sql-strip" aria-label={t('stats:sqlRunning.title')}>
+          <span className="running-sql-strip__icon" aria-hidden="true">
+            <NavIcon name="sql" />
+          </span>
+          <span className="running-sql-strip__text" data-testid="stats-sql-running-empty">
+            {t('stats:sqlRunning.emptyTitle')}
+          </span>
+          <span className="running-sql-strip__age">{asOf}</span>
+          {openLink}
+        </section>
+      ) : (
+        <Card
+          className="running-sql"
+          title={t('stats:sqlRunning.title')}
+          description={asOf}
+          actions={openLink}
+          flush={state === 'ready'}
         >
-          {t('stats:sqlRunning.openActive')}
-        </SafeLink>
-      </div>
-      {body}
-    </section>
+          {body}
+        </Card>
+      )}
+    </div>
   );
 }

@@ -4,12 +4,16 @@
 // `group` values of the applications (`GET /apps`), "All groups" first. Controlled: the page maps
 // a choice to the URL (`group=`).
 //
-// A native select (Ant Design stays behind the shared components of src/components, F-U16). The
-// page offers only group names the URL can carry (the OverviewQ group pattern: letters, digits,
-// `.`, `_`, `-`), so an option label never holds markup, control or bidi characters; React sets it
-// as text either way.
-import { useId, useMemo } from 'react';
+// The shared Select (one select style, docs/15 §13.1, ADR-0010 C-271). The page offers only group
+// names the URL can carry (the OverviewQ group pattern: letters, digits, `.`, `_`, `-`); a name is
+// still a collected string and is rendered as a SafeText node, never as a string label (Ant Design
+// would copy a string label into a title attribute).
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { untrusted } from '../../api/untrusted';
+import { SafeText } from '../../components/SafeText';
+import { Select, type SelectOption } from '../../components/Select';
 
 /** Value of the "All groups" option (a group name never starts with NUL). */
 const ALL_GROUPS = '\u0000all';
@@ -24,36 +28,31 @@ export interface GroupSelectProps {
 
 export function GroupSelect({ groups, value, onChange, disabled = false }: GroupSelectProps) {
   const { t } = useTranslation(['common', 'overview']);
-  const id = useId();
-  const options = useMemo(() => [...new Set(groups)].sort((a, b) => a.localeCompare(b)), [groups]);
+  const options = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: ALL_GROUPS, label: t('overview:group.all'), 'data-testid': 'overview-group-all' },
+      ...[...new Set(groups)]
+        .sort((a, b) => a.localeCompare(b))
+        .map((group) => ({
+          value: group,
+          label: <SafeText value={untrusted(group)} showTitle={false} />,
+          search: group.toLowerCase(),
+        })),
+    ],
+    [groups, t],
+  );
   return (
-    <span className="overview-group-select">
-      <label htmlFor={id} className="visually-hidden">
-        {t('overview:group.label')}
-      </label>
-      <select
-        id={id}
-        className="overview-group-select__select"
-        value={value ?? ALL_GROUPS}
-        disabled={disabled}
-        title={t('overview:group.label')}
-        onChange={(event) => {
-          const next = event.target.value;
-          onChange(next === ALL_GROUPS ? null : next);
-        }}
-        data-testid="overview-group-select"
-      >
-        <option value={ALL_GROUPS}>{t('overview:group.all')}</option>
-        {options.length === 0 ? null : (
-          <optgroup label={t('overview:group.groups')}>
-            {options.map((group) => (
-              <option key={group} value={group}>
-                {group}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </select>
-    </span>
+    <Select<string>
+      ariaLabel={t('overview:group.label')}
+      value={value ?? ALL_GROUPS}
+      options={options}
+      onChange={(next) => {
+        onChange(next === ALL_GROUPS ? null : next);
+      }}
+      disabled={disabled}
+      width="md"
+      className="overview-group-select"
+      data-testid="overview-group-select"
+    />
   );
 }

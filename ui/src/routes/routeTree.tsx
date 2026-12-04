@@ -5,6 +5,8 @@
 // and loads its element lazily (docs/15 §14). Screens of later work orders render a placeholder
 // (route-pending). /xlog-poc stays exactly as WO-04 left it: outside the shell, the Ant Design root
 // and the authentication; it is left out of production builds (ADR-0010 C-203, XLOG_POC_ROUTE).
+// An unknown address renders the not-found page inside the shell (ADR-0010 C-271), under the
+// application layout when it starts with /apps/:appId, so the menu and the top bar stay.
 import { redirect, type RouteObject } from 'react-router';
 
 import { RouteLoading } from '../app/RouteStatus';
@@ -53,6 +55,17 @@ function screenRoute(screen: ScreenDef): RouteObject {
         loadRouteNamespaces(screen.id),
       ]);
       return { element: <ScreenRoute body={Body} /> };
+    },
+  };
+}
+
+/** The not-found page inside the shell for an address that matches no screen. */
+function notFoundRoute(): RouteObject {
+  return {
+    path: '*',
+    lazy: async () => {
+      const { ShellNotFound } = await import('./NotFound');
+      return { Component: ShellNotFound };
     },
   };
 }
@@ -162,20 +175,15 @@ export function createRouteTree({ version }: RouteTreeOptions): RouteObject[] {
                           },
                         },
                         ...SCREENS.filter((s) => s.scope === 'app').map(screenRoute),
+                        notFoundRoute(),
                       ],
                     },
+                    notFoundRoute(),
                   ],
                 },
               ],
             },
           ],
-        },
-        {
-          path: '*',
-          lazy: async () => {
-            const { NotFound } = await import('../app/RouteStatus');
-            return { Component: NotFound };
-          },
         },
       ],
     },

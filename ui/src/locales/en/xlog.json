@@ -8,7 +8,7 @@
       "points": "Points in buffer",
       "visible": "Points drawn",
       "frame": "Last frame (JavaScript)",
-      "frameValue": "{{value, number(maximumFractionDigits: 1)}} ms",
+      "frameValue": "{{value, number(maximumFractionDigits: 1)}}ms",
       "dropped": "Dropped (buffer full)"
     }
   },
@@ -48,14 +48,16 @@
       "description": "Choose a shorter range to load the points.",
       "last24h": "Last 24 hours of this range",
       "last1h": "Last 1 hour"
-    }
+    },
+    "description": "Every dot is one finished request: across is when it ended, up is how long it took. Drag over dots to see what they have in common.",
+    "chartTitle": "Response time of each request"
   },
   "live": {
     "running": "Live: the last 5 minutes",
     "paused": "Paused: data keeps arriving",
     "window": "5-minute window",
     "fillError": "The data of the gap could not be loaded. Resume again to retry.",
-    "polling": "No realtime updates: loading the points from the server every {{seconds, number}} s."
+    "polling": "No realtime updates: loading the points from the server every {{seconds, number}}s."
   },
   "a11y": {
     "selected_one": "{{count, number}} point selected",
@@ -117,9 +119,9 @@
     "errorClass": "Error class"
   },
   "unit": {
-    "ms": "{{value, number(maximumFractionDigits: 1)}} ms",
-    "s": "{{value, number(maximumFractionDigits: 2)}} s",
-    "min": "{{value, number(maximumFractionDigits: 2)}} min"
+    "ms": "{{value, number(maximumFractionDigits: 1)}}ms",
+    "s": "{{value, number(maximumFractionDigits: 2)}}s",
+    "min": "{{value, number(maximumFractionDigits: 2)}}min"
   },
   "summary": {
     "title": "Selection summary",
@@ -129,7 +131,6 @@
     "sampled": "Based on the points shown: the data is sampled.",
     "clear": "Clear selection",
     "filterHint": "Select a row to filter the list.",
-    "emptyKeyboard": "Drag across the chart to select transactions, or focus the chart and select a region with the keyboard. Their summary and list appear here.",
     "serverCount_one": "{{count, number}} transaction in the region on the server",
     "serverCount_other": "{{count, number}} transactions in the region on the server",
     "rowFilterHint": "Select a row to filter the chart and the list by it; select it again to remove the filter. The selection stays.",
@@ -174,7 +175,8 @@
       "unavailable": "The points carry no error class. Check the list.",
       "none": "No errors in the selection."
     },
-    "openExplorer": "Open in explorer"
+    "openExplorer": "Open in explorer",
+    "idleLine": "Nothing selected yet. Drag across the chart, or focus it and select a region with the keyboard: the summary and the list of those requests appear here."
   },
   "list": {
     "title": "Selected transactions",
@@ -197,7 +199,7 @@
     "filterLimit": "A link holds at most {{max, number}} filters: remove one before adding another.",
     "csvError": {
       "limit": "The export has more than 10,000 rows. Narrow the selection or the filters.",
-      "rateLimited": "Too many exports. Try again in {{seconds, number}} s.",
+      "rateLimited": "Too many exports. Try again in {{seconds, number}}s.",
       "other": "The export failed (HTTP {{status}}). Try again."
     },
     "unapplied": {
@@ -233,6 +235,9 @@
       "profile": "Profile",
       "kind": "Kind",
       "version": "Version"
+    },
+    "idle": {
+      "title": "No region selected"
     }
   },
   "value": {

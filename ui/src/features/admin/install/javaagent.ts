@@ -1,16 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Agent install snippets (docs/agent-config.md, 05 §2.11-7, docs/15 §9.10 "설치 안내", §9.11): the
-// -javaagent JVM options, the argos-agent.yml and the `--check` command for an application. Shared by
-// the setup wizard's first application step (features/auth/SetupFirstApp.tsx) and the install
-// guide drawer of the application list (WO-39). Pure functions: no token value ever enters them,
-// the token is a file path (`server.token-file`) the operator fills.
+// Agent install snippets (docs/install/agent.md, docs/agent-config.md, 05 §2.11-7, docs/15 §9.10
+// "설치 안내", §9.11). The main path (ADR-0010 C-273): download the agent from this server
+// (`wget <server>/downloads/argos-agent.tar.gz`), run its `install.sh` as root with the application,
+// environment, application user and the collector address, and add the one `-javaagent` option
+// that reads argos-agent.yml; upgrades run the same commands again. The manual path (other
+// systems, container images): the -javaagent JVM options, the argos-agent.yml and the `--check`
+// command. Shared by the setup wizard's first application step (features/auth/SetupFirstApp.tsx),
+// the install guide drawer of the application list and the "new token" dialog (WO-39). Pure
+// functions: no token value ever enters them; install.sh asks for the token (hidden input) and the
+// manual path names a token file (`server.token-file`) the operator fills.
 
 /** Where the guide puts the token file, the agent jar and its configuration (docs/install). */
 export const TOKEN_FILE = '/opt/argos-agent/token';
 export const AGENT_JAR = '/opt/argos-agent/argos-agent.jar';
 export const AGENT_CONFIG = '/opt/argos-agent/argos-agent.yml';
 export const COLLECTOR_PORT = 9100;
+/** The agent tarball the server serves without login (C-273 (1)). */
+export const AGENT_TARBALL = 'argos-agent.tar.gz';
+export const DOWNLOAD_PATH = `/downloads/${AGENT_TARBALL}`;
+/** The install script inside the tarball, run from the directory it was unpacked in. */
+export const INSTALL_SCRIPT = './argos-agent/install.sh';
+/** Placeholder of the operating system account that runs the application (`--user`). */
+export const APP_USER_PLACEHOLDER = '<app-user>';
 
 /** A JVM option value: plain when it needs no quoting, else in double quotes. */
 function optionValue(value: string): string {
@@ -37,6 +49,27 @@ export function collectorHost(): string {
     return '<argos-host>';
   }
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+/**
+ * The address this browser reached the Argos server on (scheme, host and port): the server's
+ * public URL as the users know it. The UI has no other source for it (no API carries the public
+ * URL); behind the HTTPS proxy it is the proxy's address, which also serves /downloads.
+ */
+export function serverOrigin(): string {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  // No absolute URL literal in the bundle (scripts/check-no-external.mjs): a placeholder instead.
+  return origin === '' || origin === 'null' ? '<argos-url>' : origin;
+}
+
+/** The download address of the agent tarball on this server. */
+export function downloadUrl(origin: string = serverOrigin()): string {
+  return `${origin.replace(/\/+$/, '')}${DOWNLOAD_PATH}`;
+}
+
+/** A shell word: plain when it needs no quoting, else in single quotes. */
+export function shellWord(value: string): string {
+  return /^[A-Za-z0-9._:@/=+-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 /**
@@ -97,4 +130,42 @@ export function agentYaml(
 /** The pre-flight check of the agent (docs/10 §13.3, F-A27; the command itself is WO-19). */
 export function checkCommand(): string {
   return `java -jar ${AGENT_JAR} --check --config ${AGENT_CONFIG}`;
+}
+
+/** Download and unpack the agent on the application host (docs/install/agent.md section 2). */
+export function downloadCommands(origin: string = serverOrigin()): string {
+  return [`wget ${downloadUrl(origin)}`, `tar xzf ${AGENT_TARBALL}`].join('\n');
+}
+
+/**
+ * The install command for the application (docs/install/agent.md section 3): application,
+ * environment, the account that runs it (a placeholder to replace) and the collector address. The
+ * script asks for the token; it never takes it as an argument.
+ */
+export function installCommand(
+  name: string,
+  env: string,
+  host = collectorHost(),
+  publicAddress: string | null = null,
+): string {
+  return [
+    `sudo ${INSTALL_SCRIPT}`,
+    `--app ${shellWord(name)}`,
+    `--env ${shellWord(env)}`,
+    `--user ${APP_USER_PLACEHOLDER}`,
+    `--server ${shellWord(collectorAddress(host, publicAddress))}`,
+  ].join(' ');
+}
+
+/**
+ * Upgrade on an application host after the server was upgraded (docs/install/agent.md section 5):
+ * the same download, then the script without options (it keeps argos-agent.yml and the token).
+ */
+export function upgradeCommands(origin: string = serverOrigin()): string {
+  return [downloadCommands(origin), `sudo ${INSTALL_SCRIPT}`].join('\n');
+}
+
+/** Versions installed and in use, and the way back (docs/install/agent.md section 5). */
+export function statusCommands(): string {
+  return [`sudo ${INSTALL_SCRIPT} --status`, `sudo ${INSTALL_SCRIPT} --rollback`].join('\n');
 }

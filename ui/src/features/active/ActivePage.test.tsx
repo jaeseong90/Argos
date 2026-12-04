@@ -132,7 +132,7 @@ describe('active: snapshot, bars, summary and list (05 §2.6-1, -2, -5)', () => 
     expect(bar1).toHaveAttribute('data-approx', 'false');
     expect(screen.getByTestId('active-bar-2')).toHaveAttribute('data-buckets', '1,0,0,1');
     // Numbers next to the colours (never colour only).
-    expect(screen.getByTestId('active-bar-numbers-1')).toHaveTextContent('< 1 s1');
+    expect(screen.getByTestId('active-bar-numbers-1')).toHaveTextContent('<1s1');
     // Sorting by another column is the table's own (dataComplete) and written to the URL.
     fireEvent.click(screen.getByTestId('data-table-sort-elapsed_ms'));
     await waitFor(() => {
@@ -197,9 +197,9 @@ describe('active: snapshot, bars, summary and list (05 §2.6-1, -2, -5)', () => 
     expect(screen.getByTestId('active-bar-1')).toHaveAttribute('data-state', 'UP');
     expect(screen.queryByTestId('active-bar-status-1')).not.toBeInTheDocument();
     for (const [id, status, label] of [
-      [2, 'WARN', 'WARN'],
-      [3, 'STALE', 'STALE'],
-      [4, 'DOWN', 'DOWN'],
+      [2, 'WARN', 'Warning'],
+      [3, 'STALE', 'Not responding'],
+      [4, 'DOWN', 'Down'],
     ] as const) {
       expect(screen.getByTestId(`active-bar-${String(id)}`)).toHaveAttribute('data-state', status);
       const badge = screen.getByTestId(`active-bar-status-${String(id)}`);
@@ -252,7 +252,7 @@ describe('active: filters (05 §2.6-1, -3, T-UI-004)', () => {
       expect(app.url()).toContain('f.state=ASYNC');
       expect(rowIds()).toEqual(['201']);
     }, FIND);
-    expect(screen.getByTestId('active-state-filter-ASYNC')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('active-state-filter-ASYNC')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('active-state-filter-all'));
     await waitFor(() => {
       expect(app.url()).not.toContain('f.state');
@@ -408,7 +408,7 @@ describe('active: realtime (docs/14 §5, docs/15 §10)', () => {
     expect(
       Number(screen.getByTestId('active-asof').getAttribute('data-seconds')),
     ).toBeGreaterThanOrEqual(3);
-    expect(screen.getByTestId('active-asof')).toHaveTextContent(/As of [34] s ago/);
+    expect(screen.getByTestId('active-asof')).toHaveTextContent(/As of [34]s ago/);
     // A reconnect resubscribes and refetches REST (onResync).
     const restCalls = stub.calls(ACTIVE).length;
     act(() => {
@@ -472,7 +472,7 @@ describe('active: realtime (docs/14 §5, docs/15 §10)', () => {
     });
     const badge = await screen.findByTestId('active-stale-badge', {}, FIND);
     // The second tick may lag the store write by up to 1 s.
-    expect(badge).toHaveTextContent(/Updates stopped 1[4-7] s/);
+    expect(badge).toHaveTextContent(/Updates stopped 1[4-7]s/);
     push(socket, id, '2026-11-23T10:00:08.000Z', scenario());
     await waitFor(() => {
       expect(screen.queryByTestId('active-stale-badge')).not.toBeInTheDocument();
@@ -734,16 +734,40 @@ describe('active: empty, error and language (T-UI-006)', () => {
     const { page } = await openActive();
     expect(page).toHaveAttribute('data-state', 'empty');
     expect(screen.getByTestId('active-empty')).toHaveTextContent('No instance is connected.');
-    expect(screen.getByTestId('active-asof')).toHaveTextContent('As of');
+    // No instance reports: no green "as of just now" and nothing to pause (round 3).
+    expect(screen.getByTestId('active-asof')).toHaveTextContent('No instance reporting');
+    expect(screen.getByTestId('active-asof')).not.toHaveAttribute('data-seconds');
+    expect(page.querySelector('.active-live')).toHaveAttribute('data-state', 'none');
+    expect(screen.getByTestId('active-pause')).toBeDisabled();
   });
 
   it('says that nothing is running while instances are connected', async () => {
     answer(activeSnapshot([activeInstance(1, 'order-1')], []));
     const { page } = await openActive();
     expect(page).toHaveAttribute('data-state', 'ready');
-    expect(screen.getByTestId('active-empty')).toHaveTextContent('Nothing is running now.');
+    expect(screen.getByTestId('active-empty')).toHaveTextContent(
+      'Nothing is running right now. This is normal.',
+    );
     expect(screen.getByTestId('active-bar-1')).toHaveAttribute('data-count', '0');
     expect(screen.getByTestId('active-summary-max')).toHaveAttribute('data-value', '0');
+    // A quiet application: the screen says that collection works, what it shows and when it
+    // fills up (in-house finding, ADR-0010 C-271), and the reporting instances count.
+    expect(screen.getByTestId('active-alive')).toHaveTextContent(
+      /^Collection is working: the latest snapshot came .* from 1 instance\.$/,
+    );
+    // How to read the screen: an info button in the header opens the guide (round 3).
+    expect(screen.queryByTestId('active-guide')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('active-guide-button'));
+    const guide = screen.getByTestId('active-guide');
+    expect(guide).toHaveAttribute('role', 'dialog');
+    for (const label of ['Running SQL', 'Calling', 'Connection wait', 'Running method']) {
+      expect(within(guide).getByTestId('active-guide-states')).toHaveTextContent(label);
+    }
+    expect(guide).toHaveTextContent('An empty list is the healthy normal');
+    expect(screen.getByTestId('active-summary-instances')).toHaveAttribute('data-up', '1');
+    expect(screen.getByTestId('active-summary-instances')).toHaveAttribute('data-total', '1');
+    expect(screen.getByTestId('active-empty-xlog')).toBeInTheDocument();
+    expect(screen.queryByTestId('active-table')).not.toBeInTheDocument();
   });
 
   it('shows the error with its request id and retries', async () => {

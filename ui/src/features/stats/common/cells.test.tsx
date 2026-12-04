@@ -10,7 +10,15 @@ import { describe, expect, it } from 'vitest';
 
 import { withI18n } from '../../../components/testing/withI18n';
 
-import { EstimatedBadge, formatPoints, StatsDelta, StatsValue } from './cells';
+import {
+  countSample,
+  EstimatedBadge,
+  formatPoints,
+  NoComparisonNote,
+  StatsDelta,
+  StatsValue,
+} from './cells';
+import { noComparison } from './StatsListShell';
 
 describe('T-UI-007 statistics values (D-23)', () => {
   it('T-UI-007 shows 0 as a value and null as the dash with an empty data-value', () => {
@@ -45,7 +53,7 @@ describe('T-UI-007 statistics values (D-23)', () => {
 });
 
 describe('C-211 (3) changes against the previous range', () => {
-  it('C-211 (3) shows "No comparison data" without a basis', () => {
+  it('C-211 (3) shows nothing visible without a basis; the reason is for screen readers', () => {
     render(
       <StatsDelta
         field="count"
@@ -60,7 +68,18 @@ describe('C-211 (3) changes against the previous range', () => {
     const delta = screen.getByTestId('stats-delta-count');
     expect(delta).toHaveAttribute('data-value', '');
     expect(delta).toHaveAttribute('data-missing', 'true');
-    expect(delta).toHaveTextContent('No comparison data');
+    expect(delta.querySelector('.visually-hidden')).toHaveTextContent('No comparison data');
+    expect(delta).not.toHaveTextContent('—');
+  });
+
+  it('C-211 (3) says once per table that no row has a comparison value', () => {
+    expect(noComparison([{ delta: { count: null, p95_ms: null } }, {}])).toBe(true);
+    expect(noComparison([{ delta: { count: null } }, { delta: { count: 0 } }])).toBe(false);
+    expect(noComparison([])).toBe(false);
+    render(<NoComparisonNote />, { wrapper: withI18n('ko') });
+    expect(screen.getByTestId('stats-no-comparison')).toHaveTextContent(
+      '직전 기간과 비교할 데이터가 없습니다',
+    );
   });
 
   it('C-211 (3) shows a relative change with its direction; p95 up is worse', () => {
@@ -82,7 +101,7 @@ describe('C-211 (3) changes against the previous range', () => {
     expect(delta.querySelector('[data-tone="bad"]')).not.toBeNull();
   });
 
-  it('C-211 (3) clamps beyond +999 % and keeps the raw value', () => {
+  it('C-211 (3) reads ten times or more as a multiple and keeps the raw value', () => {
     render(
       <StatsDelta
         field="count"
@@ -97,7 +116,7 @@ describe('C-211 (3) changes against the previous range', () => {
     const delta = screen.getByTestId('stats-delta-count');
     expect(delta).toHaveAttribute('data-value', '25');
     expect(delta).toHaveAttribute('data-clamped', 'true');
-    expect(delta).toHaveTextContent('>+999%');
+    expect(delta).toHaveTextContent('×26');
     // The previous range's value (52 / 26 = 2) is part of the hidden detail text.
     expect(delta).toHaveTextContent('Previous range: 2');
   });
@@ -116,10 +135,67 @@ describe('C-211 (3) changes against the previous range', () => {
     );
     const delta = screen.getByTestId('stats-delta-error_rate');
     expect(delta).toHaveAttribute('data-value', '-0.004');
-    expect(delta).toHaveTextContent('−0.4%p');
+    expect(delta).toHaveTextContent('−0.40%p');
     expect(delta.querySelector('[data-tone="good"]')).not.toBeNull();
     expect(formatPoints(0.0125, 'en')).toBe('+1.25');
     expect(formatPoints(0, 'en')).toBe('0');
+  });
+
+  it('C-211 (3) shows a change that rounds to 0 pp as neutral, without an arrow', () => {
+    render(
+      <StatsDelta
+        field="error_rate"
+        value={-0.00004}
+        current={0.01}
+        unit="ratio"
+        mode="points"
+        goodWhen="down"
+      />,
+      { wrapper: withI18n('en') },
+    );
+    const delta = screen.getByTestId('stats-delta-error_rate');
+    expect(delta).toHaveAttribute('data-value', '-0.00004');
+    expect(delta).toHaveTextContent(/^0pp/);
+    expect(delta).not.toHaveTextContent('▼');
+    expect(delta.querySelector('[data-tone="neutral"]')).not.toBeNull();
+  });
+});
+
+describe('changes on few samples (round 3 review P1 8)', () => {
+  it('recovers the previous count from the relative change', () => {
+    expect(countSample(20, 5.666666)).toEqual({ current: 20, previous: 3 });
+    expect(countSample(20, null)).toEqual({ current: 20, previous: null });
+    expect(countSample(null, 0.5)).toEqual({ current: null, previous: null });
+  });
+
+  it('shows a change measured on fewer than 30 executions muted, without good or bad colour', () => {
+    render(
+      <>
+        <StatsDelta
+          field="p95_ms"
+          value={9}
+          current={500}
+          unit="ms"
+          mode="relative"
+          goodWhen="down"
+          sample={countSample(20, 5.666666)}
+        />
+        <StatsDelta
+          field="count"
+          value={0.5}
+          current={3000}
+          unit="count"
+          mode="relative"
+          goodWhen="neutral"
+          sample={countSample(3000, 0.5)}
+        />
+      </>,
+      { wrapper: withI18n('en') },
+    );
+    const few = screen.getByTestId('stats-delta-p95_ms-text');
+    expect(few).toHaveAttribute('data-muted', 'true');
+    expect(few).toHaveTextContent('×10');
+    expect(screen.getByTestId('stats-delta-count-text')).not.toHaveAttribute('data-muted');
   });
 });
 

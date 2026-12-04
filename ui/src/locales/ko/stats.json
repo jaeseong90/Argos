@@ -2,18 +2,23 @@
   "sort": {
     "label": "정렬",
     "sum_ms": "총 시간",
-    "count": "횟수",
+    "count": "건수",
     "avg_ms": "평균",
     "p95_ms": "p95",
     "errors": "에러",
     "error_rate": "에러율",
     "timeouts": "타임아웃",
     "first_seen": "최초 발생",
-    "last_seen": "최근 발생"
+    "last_seen": "최근 발생",
+    "countRequests": "요청 수",
+    "countExecutions": "실행 수",
+    "countCalls": "호출 수",
+    "countOccurrences": "발생 수"
   },
   "limit": {
     "label": "표시",
-    "option": "상위 {{n}}"
+    "option": "상위 {{n}}",
+    "truncated": "상위 {{n}}개만 표시 (더 있음)"
   },
   "split": {
     "label": "버전별 분리"
@@ -24,7 +29,15 @@
     "minute": "$t(common:term.rollup1m)",
     "hour": "$t(common:term.rollup1h)",
     "mixed": "원본 데이터와 집계",
-    "unknown": "알 수 없음"
+    "unknown": "알 수 없음",
+    "about": "데이터 출처",
+    "explain": {
+      "raw": "선택한 기간에 수집한 모든 요청으로 계산했습니다.",
+      "minute": "기간이 길어 1분 집계 데이터로 계산했습니다.",
+      "hour": "기간이 길어 1시간 집계 데이터로 계산했습니다.",
+      "mixed": "기간 일부가 원본 보존 기간을 지나 원본 데이터와 집계 데이터를 합쳐 계산했습니다.",
+      "unknown": "서버가 계산 근거를 알려 주지 않았습니다."
+    }
   },
   "filterScope": {
     "client": "필터는 서버가 돌려준 상위 {{rows}}행 안에서만 적용됩니다. 더 보려면 표시 개수를 늘리거나 정렬을 바꾸세요.",
@@ -36,7 +49,8 @@
   },
   "delta": {
     "points": "{{value}}%p",
-    "detail": "이 기간: {{current}}. 직전 기간: {{previous}}."
+    "detail": "이 기간: {{current}}. 직전 기간: {{previous}}.",
+    "noComparison": "직전 기간과 비교할 데이터가 없습니다"
   },
   "state": {
     "refreshing": "통계를 갱신하는 중…",
@@ -52,18 +66,24 @@
     "title": "추이",
     "volumeTitle": "호출 수와 에러",
     "latencyTitle": "응답시간",
-    "count": "횟수",
+    "count": "건수",
     "errors": "에러",
     "errorRate": "에러율",
     "timeouts": "타임아웃",
     "connectFailures": "연결 실패",
     "avg": "평균",
     "p95": "p95",
-    "p99": "p99"
+    "p99": "p99",
+    "occurrences": "발생 수",
+    "requests": "요청 수",
+    "executions": "실행 수",
+    "calls": "호출 수"
   },
   "rawWindow": {
     "text": "인스턴스·SQL·외부 호출은 {{from}}부터 {{to}}까지의 원본 데이터 기준입니다(기간의 마지막 24시간 이내).",
-    "none": "이 기간에는 원본 데이터가 없어 인스턴스·SQL·외부 호출 분포를 볼 수 없습니다. 원본 보존 기간 안의 기간을 고르세요."
+    "none": "이 기간에는 원본 데이터가 없어 인스턴스·SQL·외부 호출 분포를 볼 수 없습니다. 원본 보존 기간 안의 기간을 고르세요.",
+    "clipped": "인스턴스·SQL·외부 호출은 {{from}}부터 {{to}}까지, 기간의 마지막 24시간만 집계합니다.",
+    "tipLabel": "이 행의 데이터 출처"
   },
   "related": {
     "title": "관련 트랜잭션",
@@ -77,7 +97,7 @@
   "columns": {
     "service": "서비스",
     "version": "버전",
-    "count": "횟수",
+    "count": "건수",
     "errors": "에러",
     "error_rate": "에러율",
     "avg_ms": "평균",
@@ -92,8 +112,8 @@
     "sql": "SQL",
     "db": "데이터베이스",
     "exec_ms": "실행 시간",
-    "fetch_ms": "fetch 시간",
-    "fetch_rows": "fetch 행 수",
+    "fetch_ms": "결과 읽기(fetch) 시간",
+    "fetch_rows": "결과 읽은(fetch) 행 수",
     "share": "비중",
     "instance": "인스턴스",
     "host": "호스트",
@@ -106,8 +126,13 @@
     "top_frame": "최상위 프레임",
     "first_seen": "최초 발생",
     "last_seen": "최근 발생",
-    "services": "서비스(상위 5)",
-    "versions": "버전"
+    "versions": "버전",
+    "affectedServices": "영향받은 서비스",
+    "countRequests": "요청 수",
+    "countExecutions": "실행 수",
+    "countCalls": "호출 수",
+    "countOccurrences": "발생 수",
+    "connect_failuresShort": "연결 실패"
   },
   "breakdown": {
     "byVersion": "버전별",
@@ -134,7 +159,8 @@
       "sqlEmpty": "원본 데이터 기간에 이 서비스의 SQL 기록이 없습니다.",
       "externalEmpty": "원본 데이터 기간에 이 서비스의 외부 호출 기록이 없습니다.",
       "errorsEmpty": "선택 기간에 이 서비스의 에러가 없습니다."
-    }
+    },
+    "description": "애플리케이션이 처리한 요청을 종류별로 묶어 호출 수, 응답 속도, 실패 비율을 보여 줍니다."
   },
   "sql": {
     "title": "SQL",
@@ -145,11 +171,22 @@
     "normalized": "정규화 SQL",
     "text": "SQL 원문",
     "truncated": "SQL 원문은 64KB에서 잘렸습니다.",
-    "count": "실행 횟수",
+    "count": "실행 수",
     "exec": "실행 시간(합계)",
-    "fetch": "fetch 시간(합계)",
+    "fetch": "결과 읽기(fetch) 시간(합계)",
     "wait": "$t(common:term.dbcStep)(합계)",
-    "waitNotMeasured": "커넥션 대기는 아직 SQL 문 단위로 나누지 않습니다. 트랜잭션별 커넥션 대기를 보세요."
+    "waitNotMeasured": "커넥션 대기는 아직 SQL 문 단위로 나누지 않습니다. 트랜잭션별 커넥션 대기를 보세요.",
+    "detailDescription": "이 SQL이 얼마나 자주, 얼마나 오래 실행되는지와 어느 서비스가 실행하는지 보여 줍니다.",
+    "summaryLabel": "선택 기간의 이 SQL 합계",
+    "textShow": "수집한 SQL 원문 보기",
+    "trendVolume": "실행 수와 에러율",
+    "description": "애플리케이션이 실행한 SQL 문장을 시간을 많이 쓴 순서로 보여 줍니다.",
+    "avg": "평균 시간",
+    "p95Slowest_other": "데이터베이스 {{count}}개 중 가장 느린 곳",
+    "errorRate": "실행의 {{rate}}",
+    "total": "총 시간",
+    "totalParts": "실행 [[exec]] · 결과 읽기 [[fetch]]",
+    "waitNote": "커넥션 대기: [[wait]]."
   },
   "external": {
     "title": "외부 호출",
@@ -158,8 +195,12 @@
     "detailTitle": "외부 호스트",
     "detailEmptyTitle": "선택 기간에 이 호스트를 호출하지 않았습니다.",
     "xlogNote": "XLog는 호스트로 필터할 수 없어 링크에는 기간과 종류만 담깁니다. 아래 관련 트랜잭션이 이 호스트를 호출한 트랜잭션입니다.",
+    "xlogNoteLabel": "XLog 링크 안내",
+    "detailDescription": "이 호스트로 나간 호출이 얼마나 많고 빠른지, 얼마나 실패했는지와 어느 서비스가 호출했는지 보여 줍니다.",
+    "summaryLabel": "선택 기간의 이 호스트 호출",
     "calls": "호출 수",
-    "errors": "에러"
+    "errors": "에러",
+    "description": "애플리케이션이 호출한 외부 서비스의 호출 수, 응답 속도, 실패 비율을 보여 줍니다."
   },
   "errors": {
     "title": "에러",
@@ -172,51 +213,54 @@
     "newTooltip": "선택 기간에 처음 발생",
     "detailTitle": "$t(common:term.errorGroup)",
     "detailEmptyTitle": "선택 기간에 이 에러 그룹이 발생하지 않았습니다.",
-    "count": "발생 횟수",
+    "count": "발생 수",
     "firstSeenEver": "최초 발생(전체 기간)",
     "message": "메시지 패턴",
     "messageNote": "숫자·식별자 같은 가변 부분은 마스킹되어 있습니다.",
     "stack": "대표 스택",
-    "appFramesUnknown": "애플리케이션 패키지가 아직 설정되지 않아 애플리케이션 프레임을 강조하지 않습니다.",
+    "appFramesUnknown": "애플리케이션 패키지를 설정하지 않아 애플리케이션 프레임을 강조하지 않습니다.",
     "appFramesBold": "애플리케이션 프레임은 굵게 표시합니다.",
     "byService": "영향받은 서비스",
     "recent": "최근 트랜잭션 10건",
     "recentEmpty": "원본 데이터 기간에 이 그룹의 트랜잭션이 없습니다. 기간을 넓히거나 XLog를 여세요.",
+    "detailDescription": "이 에러가 얼마나 자주, 어디서 나는지와 처리 상태를 보여 줍니다.",
+    "summaryLabel": "이 에러 그룹의 발생",
     "issue": {
       "title": "이슈 상태",
       "column": "상태",
-      "actionsColumn": "동작",
       "filterLabel": "상태",
       "filter": {
-        "open": "열림",
-        "regressed": "회귀",
+        "open": "미해결",
+        "regressed": "재발",
         "resolved": "해결됨",
         "ignored": "무시",
         "all": "전체"
       },
       "status": {
-        "open": "열림",
-        "regressed": "회귀",
+        "open": "미해결",
+        "regressed": "재발",
         "resolved": "해결됨",
         "ignored": "무시"
       },
       "empty": {
-        "open": "선택한 범위에 열린 에러 그룹이 없습니다.",
-        "regressed": "선택한 범위에 회귀한 에러 그룹이 없습니다.",
+        "open": "선택한 범위에 미해결 에러 그룹이 없습니다.",
+        "regressed": "선택한 범위에 재발한 에러 그룹이 없습니다.",
         "resolved": "선택한 범위에 해결된 에러 그룹이 없습니다.",
         "ignored": "선택한 범위에 무시한 에러 그룹이 없습니다."
       },
       "emptyDescription": "다른 상태나 전체를 고르거나 범위를 넓히세요.",
-      "neverSet": "아직 아무도 상태를 정하지 않았습니다. 열린 그룹입니다.",
+      "neverSet": "아직 상태를 정한 사람이 없어 열린 상태입니다.",
       "changedTo": {
         "open": "다시 엶",
         "resolved": "해결함",
         "ignored": "무시함"
       },
       "resolvedIn": "해결 버전",
-      "regressedNote": "해결한 뒤 다시 발생해서 다시 열린 그룹입니다. 새 수정을 배포하면 다시 해결로 바꾸거나 열린 상태로 두세요.",
+      "regressedNote": "해결한 뒤 다시 발생해 미해결로 돌아온 그룹입니다. 새 수정을 배포한 뒤 다시 해결로 바꾸거나 미해결로 두세요.",
       "history": "상태 이력",
       "historyEmpty": "아직 상태 변경이 없습니다.",
+      "historyEmptyNext": "이 그룹을 해결·무시·다시 열기로 바꾸면 여기에 기록됩니다.",
+      "rowActions": "이 에러 그룹 작업",
       "action": {
         "resolve": "해결",
         "ignore": "무시",
@@ -255,11 +299,36 @@
         "notFound": "서버가 이 에러 그룹을 더 이상 알지 못합니다. 페이지를 새로 고치세요.",
         "invalid": "상태를 저장하지 못했습니다. 버전과 메모를 확인하세요(최대 128자, 500자).",
         "failed": "상태를 저장하지 못했습니다. 잠시 뒤 다시 시도하세요."
-      }
-    }
+      },
+      "statusOf": "상태: {{status}}. 상태 바꾸기"
+    },
+    "description": "애플리케이션에서 발생한 에러를 예외와 메시지별로 묶고 처리 상태와 함께 보여 줍니다.",
+    "regressedTooltip": "해결한 뒤 다시 발생함",
+    "moreServices_other": "+{{count}}",
+    "headline": {
+      "label": "목록의 에러 그룹 요약",
+      "count": "발생 수",
+      "groups": "에러 그룹",
+      "new": "새 그룹",
+      "newNote": "이 범위에서 처음 발생",
+      "regressed": "재발",
+      "regressedNote": "해결 뒤 다시 발생",
+      "top": "가장 자주 발생: [[name]] (발생의 [[share]])"
+    },
+    "sinceInRange": "범위 안 첫 발생 [[time]]",
+    "appPackagesLink": "애플리케이션 패키지 설정하기"
   },
   "hub": {
     "loading": "서비스를 불러오는 중…",
+    "description": "이 서비스의 요청량·에러·응답시간과 시간이 어디에 쓰였는지 보여 줍니다.",
+    "trendVolume": "요청 수와 에러율",
+    "headline": {
+      "label": "이 서비스 요약",
+      "p95": "p95 [[value]]",
+      "cost": "가장 큰 비용: [[part]], 요청 1건 시간의 [[share]]([[time]])",
+      "costNoTime": "가장 큰 비용: [[part]], 요청 1건 시간의 [[share]]",
+      "topSql": "가장 자주 실행된 SQL: [[name]] (요청의 [[share]])"
+    },
     "trail": {
       "label": "위치",
       "services": "서비스"
@@ -275,17 +344,25 @@
     "signals": {
       "label": "핵심 신호",
       "requests": "요청 수",
-      "requestsLegend": "구간별 호출",
+      "requestsLegend": "초당 요청 수",
       "requestsTotal": "요청 {{value}}건",
       "sparkLabel": "선택 기간의 {{name}}, 점선은 배포",
       "errorRate": "에러율",
-      "errorsUnknown": "실패 건수 없음",
+      "errorsUnknown": "실패 건수 정보 없음",
       "errorsTotal": "실패 {{value}}건",
       "latency": "응답시간",
       "p95Prefix": "p95",
-      "composition": "시간 구성",
-      "compositionFoot": "기간 전체에서 요청 1건 평균 시간의 비중",
-      "deployLine_other": "점선: 배포 {{count}}회, 마지막 {{time}}"
+      "deployLine_other": "점선: 배포 {{count}}회, 마지막 {{time}}",
+      "apdex": "Apdex",
+      "apdexNone": "HTTP·메시지 요청 없음",
+      "apdexRating": {
+        "excellent": "매우 좋음",
+        "good": "좋음",
+        "fair": "보통",
+        "poor": "나쁨",
+        "unacceptable": "매우 나쁨"
+      },
+      "apdexFoot": "만족 요청 + 허용 요청의 절반, 전체 대비"
     },
     "time": {
       "title": "시간은 어디에 쓰였나",
@@ -293,17 +370,18 @@
       "avgUnknown": "요청 1건 평균 —",
       "sql": "SQL",
       "ext": "외부 호출",
-      "rest": "나머지",
-      "restLong": "나머지(애플리케이션 코드·대기)",
+      "rest": "코드",
+      "restLong": "코드(앱 코드·대기)",
       "unknown": "이 기간의 시간 구성이 없습니다. 서비스 목록에 이 서비스의 행이 없습니다.",
-      "barLabel": "요청 1건 평균 시간 중 SQL {{sql}}%, 외부 호출 {{ext}}%, 나머지 {{rest}}%",
+      "barLabel": "요청 1건 평균 시간 중 SQL {{sql}}%, 외부 호출 {{ext}}%, 코드 {{rest}}%",
       "overlap": "SQL과 외부 호출이 겹쳐 실행되어(비동기 작업) 비중의 합이 요청 시간보다 큽니다."
     },
     "versions": {
       "title": "버전 비교",
-      "subtitle": "선택 기간의 버전별 수치, 배포 순서",
+      "subtitle": "선택 기간의 버전별 수치(배포 순)",
       "deployed": "배포",
-      "beforeRange": "기간 이전"
+      "beforeRange": "30일 이상 전",
+      "beforeDate": "{{date}} 이전"
     },
     "histogram": {
       "title": "응답시간 분포",
@@ -323,11 +401,15 @@
       "slowLink": "1초 이상 {{value}}건 탐색",
       "empty": "이 구간에 이 서비스의 요청이 없습니다. 기간을 넓히거나 종류를 확인하세요.",
       "sampled": "표본으로 추정한 값입니다. 서버가 실패·느린 요청은 모두, 나머지는 N건 중 1건을 남겼습니다.",
-      "truncated": "한 번에 받기에는 요청이 너무 많아 정상 요청이 적게 셉니다. 정확한 분포는 기간을 좁혀 보세요."
+      "truncated": "한 번에 받기에는 요청이 너무 많아 정상 요청이 실제보다 적게 집계됩니다. 정확한 분포는 기간을 좁혀 보세요.",
+      "percentilesServer": "점선: 서비스 전체의 p50·p95",
+      "percentilesPoints": "점선: 이 요청들의 p50·p95",
+      "logAxis": "시간 축은 로그 눈금"
     },
     "tabs": {
       "instances": "인스턴스",
-      "transactions": "대표 트랜잭션"
+      "transactions": "대표 트랜잭션",
+      "noteLabel": "이 탭 안내"
     },
     "sql": {
       "share": "요청 비중",
@@ -344,11 +426,11 @@
     "representative": {
       "title": "대표 트랜잭션",
       "note": "원본 데이터 구간에서 가장 느린 요청, 최근 실패 요청, p50 근처의 보통 요청입니다.",
-      "which": "예",
+      "which": "구분",
       "slowest": "가장 느림",
       "error": "실패",
       "typical": "p50 근처",
-      "composition": "SQL / 외부 / 나머지",
+      "composition": "SQL / 외부 / 코드",
       "compositionLabel": "SQL {{sql}}, 외부 호출 {{ext}}",
       "status": "HTTP",
       "empty": "원본 데이터 구간에 이 서비스의 트랜잭션이 없습니다."
@@ -367,9 +449,12 @@
       "extTime": "외부 호출 시간 {{value}}",
       "calls": "호출 {{value}}건(표본)",
       "flagErrors": "에러 {{value}}건",
+      "flagErrorsRate": "에러 {{rate}} ({{value}}건)",
       "flagSlowSql": "느린 SQL {{value}}",
       "flagErrorRate": "에러 {{value}}",
-      "flagSlowCalls": "느린 호출 {{value}}"
+      "flagSlowCalls": "느린 호출 {{value}}",
+      "showAll": "모두 보기({{count}})",
+      "showFewer": "줄여 보기"
     }
   },
   "sqlRunning": {
@@ -388,6 +473,60 @@
     "noText": "(SQL 문장 없음)",
     "emptyTitle": "지금 실행 중인 SQL이 없습니다.",
     "emptyDescription": "5초 스냅샷보다 오래 실행되는 SQL이 여기에 나타납니다. 실행 중인 모든 요청은 액티브 트랜잭션에서 보세요.",
-    "moreStatements_other": "액티브 트랜잭션 화면에 SQL {{count}}개 더 있음"
+    "moreStatements_other": "액티브 트랜잭션 화면에 SQL {{count}}개 더 있음",
+    "asOfNow_other": "SQL 실행 중 요청 {{requests}}건 · 방금 기준"
+  },
+  "share": {
+    "ofTotal": "목록 전체 시간의 {{share}}"
+  },
+  "headline": {
+    "label": "목록 요약",
+    "span": {
+      "minutes_other": "{{count}}분",
+      "hours_other": "{{count}}시간",
+      "days_other": "{{count}}일"
+    },
+    "join": ", ",
+    "vsPrevious": "직전 [[span]] 대비 [[change]]",
+    "stableVsPrevious": "직전 [[span]]과 비슷",
+    "errorRate": "에러율 [[rate]]",
+    "noErrors": "에러 없음",
+    "stable": "변화 없음",
+    "top": {
+      "services": "시간을 가장 많이 쓴 서비스: [[name]] ([[time]], 전체의 [[share]])",
+      "sql": "가장 오래 걸린 SQL: [[name]] ([[time]], SQL 시간의 [[share]])",
+      "external": "시간을 가장 많이 쓴 호스트: [[name]] ([[time]], 전체의 [[share]])"
+    },
+    "rise": "p95가 가장 많이 오른 곳: [[name]] [[change]]",
+    "tile": {
+      "count": {
+        "services": "요청 수",
+        "sql": "실행 수",
+        "external": "호출 수"
+      },
+      "perSecond": "{{rate}}",
+      "errorRate": "에러율",
+      "errors_other": "에러 {{value}}건",
+      "avg": "평균 시간",
+      "total": {
+        "services": "총 응답 시간",
+        "sql": "총 SQL 시간",
+        "external": "총 호출 시간"
+      },
+      "inRange": "{{span}} 동안",
+      "p95": "p95 응답시간",
+      "wholeApp": "애플리케이션 전체"
+    },
+    "basis": "변화는 직전 {{span}} 대비",
+    "noBasis": "직전 {{span}}의 비교 데이터 없음",
+    "subtitleLabel": "시간을 많이 쓴 곳",
+    "sparkLabel": "선택 기간의 {{name}} 추이"
+  },
+  "appTrend": {
+    "title": "애플리케이션 추이",
+    "description": "선택 기간 동안 애플리케이션 전체의 초당 요청 수·에러율·p95",
+    "requests": "초당 요청 수",
+    "errorRate": "에러율",
+    "p95": "p95 응답시간"
   }
 }

@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 import { WATERFALL_ROW_HEIGHT } from '../../src/components/waterfall/scale';
 import { expectNoCriticalA11y } from '../fixtures/a11y';
@@ -575,8 +575,11 @@ export async function findSeedTransaction(
 export async function expectSummaryMatches(page: Page, d: ApiDetail): Promise<void> {
   const field = (name: string) => page.getByTestId(`transaction-field-${name}`);
   await expect(field('service')).toContainText(shown(d.service));
-  await expect(page.getByTestId('transaction-url-value')).toHaveText(shown(d.url));
-  if (d.http_method !== '') {
+  // No stored URL reads "Not collected" (the method is then not shown either).
+  await expect(page.getByTestId('transaction-url-value')).toHaveText(
+    d.url === null ? t('tx:summary.notCollected') : d.url,
+  );
+  if (d.url !== null && d.http_method !== '') {
     await expect(page.getByTestId('transaction-http-method')).toHaveText(d.http_method);
   }
   await expect(field('elapsed')).toHaveAttribute('data-value', String(d.elapsed_ms));
@@ -1068,6 +1071,25 @@ const txSqlTab: TxCheck = async (ctx) => {
   expect(first.to).toBe(back.to);
 };
 
+/** The server's marker of an unresolved dictionary name: `<unknown:` hex key `>` (docs/11). */
+const UNRESOLVED_MARKER = /^<unknown:([0-9a-f]{1,16})>$/i;
+
+/**
+ * The scope shows the API's name: the text itself, or, for an unresolved-name marker, the
+ * UnresolvedName label carrying the same key (the screen never prints the raw marker; the label is
+ * "Unnamed · #<short key>" with the full key in data-unresolved and in its tooltip). Comparing the
+ * key keeps the check exact: another call's unresolved name has another key.
+ */
+export async function expectShowsName(scope: Locator, name: string): Promise<void> {
+  const key = UNRESOLVED_MARKER.exec(name)?.[1]?.toLowerCase();
+  if (key === undefined) {
+    await expect(scope).toContainText(name);
+    return;
+  }
+  await expect(scope.locator(`[data-unresolved="${key}"]`).first()).toBeVisible();
+  await expect(scope).not.toContainText(name);
+}
+
 /** 2.2-6: host, path, time, status of each call, host statistics and trace links with the range. */
 /** Outgoing call steps of a detail (HTTP, MESSAGE). */
 function callSteps(d: ApiDetail): ApiStep[] {
@@ -1114,7 +1136,7 @@ const txExtTab: TxCheck = async (ctx) => {
   } else {
     await expect(table.getByTestId('data-table-row')).toHaveCount(Math.min(calls.length, 100));
     for (const call of calls.slice(0, 5)) {
-      if (call.name !== undefined) await expect(table).toContainText(call.name);
+      if (call.name !== undefined) await expectShowsName(table, call.name);
     }
     const host = await rangeOf(table.getByTestId('transaction-ext-host-link').first());
     expect(calls.map((c) => c.name_id)).toContain(host.path.split('/').pop());

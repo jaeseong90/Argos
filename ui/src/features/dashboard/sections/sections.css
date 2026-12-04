@@ -7,20 +7,20 @@
 .dashboard-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4, 16px);
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .dashboard-sections__title {
-  margin: 0 0 var(--space-2, 8px);
-  font-size: var(--fs-md, 13px);
-  font-weight: 600;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-title);
+  font-weight: 700;
 }
 
 .dashboard-sections__note {
   margin: 0;
-  font-size: var(--fs-sm, 12px);
-  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
 }
 
 .dashboard-instances,
@@ -28,14 +28,20 @@
   min-width: 0;
 }
 
-/* Instance tiles: the state colour on the left edge (F-S28), WARN with the orange border. */
+/* Instance tiles (F-S28): the row is filled (auto-fit), so five tiles at 1920 px do not leave a
+   third of the row empty; one or two tiles keep a tile's width instead of spanning the card. */
 .dashboard-instance-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-2, 8px);
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.dashboard-instance-tiles[data-count='1'],
+.dashboard-instance-tiles[data-count='2'] {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 
 .dashboard-instance-tiles__item {
@@ -47,11 +53,11 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
   color: var(--color-text);
@@ -63,35 +69,35 @@
 }
 
 .dashboard-instance-tile:focus-visible {
-  outline: var(--focus-ring-w, 2px) solid var(--color-focus);
+  outline: var(--focus-ring-w) solid var(--color-focus);
   outline-offset: 1px;
 }
 
 /* State: the status badge names it; the card adds a faint tint of the status colour (docs/15
    §13.1, ADR-0010 C-262), no coloured side band. WARN keeps its orange border (C-8). */
 .dashboard-instance-tile--up {
-  border-color: color-mix(in srgb, var(--status-up) 22%, var(--color-border));
+  border-color: var(--status-up-border);
 }
 
 .dashboard-instance-tile--stale {
-  border-color: color-mix(in srgb, var(--status-stale) 45%, var(--color-bg));
-  background: color-mix(in srgb, var(--status-stale) 5%, var(--color-bg));
+  border-color: var(--status-stale-border);
+  background: var(--status-stale-bg);
 }
 
 .dashboard-instance-tile--down {
-  border-color: color-mix(in srgb, var(--status-down) 40%, var(--color-bg));
-  background: color-mix(in srgb, var(--status-down) 5%, var(--color-bg));
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
 }
 
 .dashboard-instance-tile--warn {
   border: 2px solid var(--status-warn);
-  background: color-mix(in srgb, var(--status-warn) 5%, var(--color-bg));
+  background: var(--status-warn-bg);
 }
 
 .dashboard-instance-tile__head {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -103,7 +109,7 @@
 .dashboard-instance-tile__reasons {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   color: var(--status-warn-text);
 }
 
@@ -111,9 +117,9 @@
 .dashboard-instance-tile__metrics {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -123,7 +129,7 @@
 
 .dashboard-instance-tile__label,
 .dashboard-instance-tile__pending {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
 }
 
 .dashboard-instance-tile__bar {
@@ -145,28 +151,44 @@
 .dashboard-compare__outlier {
   display: inline-flex;
   padding: 0 4px;
-  border-radius: var(--radius, 4px);
+  border-radius: var(--radius);
   background: var(--color-warning-bg);
   color: var(--color-warning-text);
   font-weight: 600;
+}
+
+/* Comparison card: the table edge to edge under the header (its toolbar sits in the header), one
+   frame only (docs/15 §13.1: a table inside a card has no frame or shadow of its own). */
+.dashboard-compare__toolbar:empty {
+  display: none;
+}
+
+.dashboard-compare__body {
+  padding: var(--space-2) 0 0;
+}
+
+.dashboard-compare .data-table__scroll {
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
 }
 
 /* Firing alerts and collection status. */
 .dashboard-sections__panels {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .dashboard-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px);
+  padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
@@ -177,13 +199,13 @@
 
 .dashboard-panel__link {
   align-self: flex-start;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .dashboard-firing__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -194,7 +216,7 @@
 .dashboard-collection__items {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: var(--space-2, 8px) var(--space-3, 12px);
+  gap: var(--space-2) var(--space-3);
   margin: 0;
 }
 
@@ -206,8 +228,8 @@
 }
 
 .dashboard-collection__label {
-  font-size: var(--fs-sm, 12px);
-  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
 }
 
 .dashboard-collection__value {
@@ -216,7 +238,7 @@
   align-items: baseline;
   gap: 4px;
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -226,8 +248,8 @@
 }
 
 .dashboard-collection__sub {
-  font-size: var(--fs-xs, 11px);
-  color: var(--color-text-muted, #5f6774);
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
   font-weight: 400;
 }
 
@@ -242,7 +264,7 @@
 }
 
 .dashboard-collection__reasons-button:focus-visible {
-  outline: var(--focus-ring-w, 2px) solid var(--color-focus);
+  outline: var(--focus-ring-w) solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -255,6 +277,6 @@
 .dashboard-collection__reason {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   max-width: 40ch;
 }

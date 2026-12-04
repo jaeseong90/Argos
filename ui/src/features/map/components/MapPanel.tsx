@@ -14,7 +14,7 @@ import type { CommonState } from '../../../state/urlState';
 import { formatDuration, formatNumber, formatPercent, formatRate } from '../../../utils/format';
 import { MISSING_DASH } from '../../../utils/missing';
 import type { AppMapEdge, AppMapNode } from '../data/mapApi';
-import { appIdOf, appLinks, externalHostHref } from '../model/mapModel';
+import { appIdOf, appLinks, externalHostHref, perSecond } from '../model/mapModel';
 
 import { edgeKey, type MapSelection } from './MapCanvas';
 import { MapNodeIcon, StatusPill } from './MapParts';
@@ -64,8 +64,11 @@ export function MapPanel({ selection, nodes, edges, centerId, carried, onSelect 
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const ms = (v: number | null): string => (v === null ? MISSING_DASH : formatDuration(v, locale));
   const pct = (v: number | null): string => (v === null ? MISSING_DASH : formatPercent(v, locale));
-  const perMin = (v: number | null): string =>
-    v === null ? MISSING_DASH : t('map:unit.perMin', { value: formatNumber(v, locale) });
+  // Rates per second, like the applications' TPS (the answer counts per minute).
+  const perMin = (v: number | null): string => {
+    const rate = perSecond(v);
+    return rate === null ? MISSING_DASH : formatRate(rate, locale);
+  };
   const statusLabel = (status: AppMapNode['status']): string =>
     status === null
       ? t('common:component.status.unknown')

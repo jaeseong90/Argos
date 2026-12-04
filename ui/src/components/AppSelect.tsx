@@ -3,6 +3,11 @@
 // Application picker of the top bar (docs/15 §3.2, §6.5, 05 §2.0-6): searchable,
 // recently used first, grouped by environment. App and environment names are collected
 // strings and render through SafeText. Controlled: the shell maps a choice to the URL.
+//
+// The chosen application shows its name only: the environment select next to it names the
+// environment, so the pair never repeats it (ADR-0010 C-271). With `allLabel` the list starts with
+// "All applications", which is also what an empty value shows (global routes): an enabled choice,
+// not a greyed placeholder.
 import { Select } from 'antd';
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -75,7 +80,15 @@ export interface AppSelectProps {
   readonly recentAppIds?: readonly number[];
   readonly disabled?: boolean;
   readonly loading?: boolean;
+  /** Adds the "All applications" choice, shown when `value` is null; `onAll` handles it. */
+  readonly allLabel?: string;
+  readonly onAll?: () => void;
+  /** Show the environment after the chosen name (no environment select next to it). */
+  readonly showEnvInValue?: boolean;
 }
+
+/** Value of the "All applications" option (app ids are positive). */
+const ALL_APPS = -1;
 
 function appLabel(app: AppOption) {
   return (
@@ -96,9 +109,13 @@ export function AppSelect({
   recentAppIds = [],
   disabled = false,
   loading = false,
+  allLabel,
+  onAll,
+  showEnvInValue = false,
 }: AppSelectProps) {
   const { t } = useTranslation();
   const recentLabel = t('component.appSelect.recent');
+  const byId = useMemo(() => new Map(apps.map((app) => [app.app_id, app])), [apps]);
   const options = useMemo(() => {
     const { recent, byEnv } = buildAppGroups(apps, recentAppIds);
     const toOption = (app: AppOption): SearchableOption => ({
@@ -107,7 +124,15 @@ export function AppSelect({
       search: `${app.name}\u0000${app.env}`.toLowerCase(),
       'data-testid': `app-select-option-${String(app.app_id)}`,
     });
-    const groups: OptionGroup[] = [];
+    const groups: (OptionGroup | SearchableOption)[] = [];
+    if (allLabel !== undefined) {
+      groups.push({
+        value: ALL_APPS,
+        label: allLabel,
+        search: allLabel.toLowerCase(),
+        'data-testid': 'app-select-option-all',
+      });
+    }
     if (recent.length > 0) {
       groups.push({ label: recentLabel, title: recentLabel, options: recent.map(toOption) });
     }
@@ -115,7 +140,7 @@ export function AppSelect({
       groups.push({ label: <SafeText value={env} />, title: env, options: list.map(toOption) });
     }
     return groups;
-  }, [apps, recentAppIds, recentLabel]);
+  }, [apps, recentAppIds, recentLabel, allLabel]);
 
   return (
     <span className="app-select" data-testid="app-select">
@@ -123,7 +148,23 @@ export function AppSelect({
         className="app-select__select"
         aria-label={t('component.appSelect.label')}
         placeholder={t('component.appSelect.placeholder')}
-        value={value ?? undefined}
+        value={value ?? (allLabel !== undefined ? ALL_APPS : undefined)}
+        labelRender={({ value: chosen }) => {
+          if (chosen === ALL_APPS) {
+            return allLabel;
+          }
+          const app = byId.get(Number(chosen));
+          if (app === undefined) {
+            return null;
+          }
+          return showEnvInValue ? (
+            appLabel(app)
+          ) : (
+            <span className="app-select__option">
+              <SafeText value={app.name} />
+            </span>
+          );
+        }}
         options={options}
         disabled={disabled}
         loading={loading}
@@ -134,6 +175,10 @@ export function AppSelect({
         notFoundContent={t('component.appSelect.empty')}
         popupMatchSelectWidth={false}
         onChange={(next) => {
+          if (next === ALL_APPS) {
+            onAll?.();
+            return;
+          }
           onChange(next);
         }}
       />

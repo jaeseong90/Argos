@@ -11,9 +11,26 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cdash .control-button {
+/* Only the screen's own buttons: the dense buttons of the table rows (RowActions) keep 22px. */
+.cdash .control-button:not(.control-button--dense) {
   min-height: 32px;
   padding: 0 var(--space-3);
+}
+
+/* Card header of a dashboard list: the count, then the table's column chooser. */
+.cdash-card-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cdash-card-toolbar__table {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cdash-card-toolbar__table:empty {
+  display: none;
 }
 
 .cdash-header {
@@ -126,15 +143,17 @@
 }
 
 .cdash-banner--error {
-  border: 1px solid #f0b4ae;
-  background: #fff6f5;
+  border: 1px solid var(--status-down-border);
+  background: var(--status-down-bg);
   color: var(--color-error-text);
 }
 
+/* Tags with a border (round 3): a borderless tint disappeared on the page canvas. */
 .cdash-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
   border-radius: 999px;
   background: var(--color-surface);
   color: var(--color-text);
@@ -144,11 +163,13 @@
 }
 
 .cdash-pill--shared {
+  border-color: var(--color-info-border);
   background: var(--color-info-bg);
   color: var(--color-info-text);
 }
 
 .cdash-pill--editing {
+  border-color: var(--color-warning-border);
   background: var(--color-warning-bg);
   color: var(--color-warning-text);
 }
@@ -273,7 +294,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
@@ -282,8 +303,9 @@
 }
 
 .cdash-variables__label {
-  color: var(--color-text-muted);
+  color: var(--color-text);
   font-size: var(--fs-sm);
+  font-weight: 700;
 }
 
 .cdash-variable {
@@ -311,6 +333,110 @@
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   text-align: right;
+}
+
+/* Application picker of the variables bar and the create dialog: drawn like the shared select
+   (32 px, control border and radius) so the three variables look alike. */
+.cdash-picker {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.cdash-picker__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 180px;
+  max-width: 320px;
+  height: var(--control-h);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cdash-picker__trigger:hover:not(:disabled) {
+  border-color: var(--color-primary);
+}
+
+.cdash-picker__trigger:focus-visible {
+  outline: 3px solid var(--color-selected);
+  border-color: var(--color-primary);
+}
+
+.cdash-picker__trigger:disabled {
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.cdash-picker__trigger > svg {
+  flex: none;
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cdash-picker__value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cdash-picker__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 300px;
+}
+
+.cdash-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cdash-picker__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+}
+
+.cdash-picker__item:hover {
+  background: var(--color-hover);
+}
+
+.cdash-picker__label {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .cdash-app-option {
@@ -342,8 +468,12 @@
 .cdash-grid--editing {
   padding: var(--space-2);
   border-radius: var(--radius-card);
-  background-color: #e7ebf1;
-  background-image: linear-gradient(90deg, rgb(47 111 235 / 7%) 1px, transparent 1px);
+  background-color: var(--color-edit-canvas);
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-primary) 7%, transparent) 1px,
+    transparent 1px
+  );
   background-size: calc(100% / 12) 100%;
 }
 
@@ -374,7 +504,7 @@
 
 .cdash-widget--dragging {
   opacity: 0.85;
-  box-shadow: 0 4px 12px rgb(16 24 40 / 16%);
+  box-shadow: var(--shadow-popover);
 }
 
 .cdash-widget__head {
@@ -400,7 +530,7 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #9aa4b2;
+  color: var(--color-edit-handle);
   cursor: grab;
 }
 
@@ -438,6 +568,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  container: cdash-widget / inline-size;
 }
 
 .cdash-widget__resize {
@@ -446,8 +577,8 @@
   bottom: 4px;
   width: 12px;
   height: 12px;
-  border-right: 2px solid #9aa4b2;
-  border-bottom: 2px solid #9aa4b2;
+  border-right: 2px solid var(--color-edit-handle);
+  border-bottom: 2px solid var(--color-edit-handle);
   cursor: nwse-resize;
   touch-action: none;
 }
@@ -460,9 +591,9 @@
   gap: var(--space-2);
   min-height: 160px;
   padding: var(--space-4);
-  border: 2px dashed #9fb6e8;
+  border: 2px dashed var(--color-drop-target);
   border-radius: var(--radius-card);
-  background: rgb(255 255 255 / 60%);
+  background: color-mix(in srgb, var(--color-bg) 60%, transparent);
   color: var(--color-text-muted);
   text-align: center;
 }
@@ -639,7 +770,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: rgb(0 0 0 / 35%);
+  background: var(--scrim);
 }
 
 .cdash-dialog {
@@ -649,8 +780,8 @@
   max-height: calc(100vh - 32px);
   padding: var(--space-4);
   border-radius: var(--radius-card);
-  background: var(--color-bg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-dialog);
   color: var(--color-text);
   overflow-y: auto;
 }
@@ -703,7 +834,7 @@
 .cdash-number {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--space-1);
   height: 100%;
 }
@@ -722,17 +853,6 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.cdash-number__value {
-  font-size: 36px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-
-.cdash-number--multi .cdash-number__value {
-  font-size: 22px;
 }
 
 .cdash-number__item--warn .cdash-number__value {
@@ -763,23 +883,45 @@
 
 .cdash-number__thresholds {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cdash-toplist {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  /* Rows share the widget's height (up to 56 px each), so a tall widget with few rows does not
+     leave its lower half empty; rank, name with bar, value. */
+  grid-auto-rows: minmax(28px, 56px);
+  align-content: start;
+  height: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: cdash-rank;
 }
 
 .cdash-toplist__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
+  min-height: 0;
+  border-bottom: 1px solid var(--color-border);
   font-size: var(--fs-sm);
+  counter-increment: cdash-rank;
+}
+
+.cdash-toplist__row:last-child {
+  border-bottom: 0;
+}
+
+.cdash-toplist__row::before {
+  content: counter(cdash-rank);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-align: right;
 }
 
 .cdash-toplist__name {
@@ -800,19 +942,21 @@
 
 .cdash-toplist__track {
   display: block;
-  height: 4px;
-  border-radius: 2px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--color-canvas);
   overflow: hidden;
 }
 
 .cdash-toplist__bar {
   display: block;
-  height: 4px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--series-1);
 }
 
 .cdash-toplist__value {
+  min-width: 64px;
   font-weight: 700;
   text-align: right;
 }
@@ -843,11 +987,84 @@
   font-size: var(--fs-sm);
 }
 
+/* Each row is the shared AlertSummaryRow (round 3); the list only separates them. */
 .cdash-alerts__row {
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cdash-alerts__row:last-child {
+  border-bottom: 0;
+}
+
+/* Alert status widget: the count of firing alerts and its severities on the left, the list on the
+   right; one column in a narrow widget (container query on the widget body). */
+.cdash-alerts-widget {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) minmax(0, 120px) auto;
-  align-items: center;
-  gap: var(--space-2);
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
+}
+
+.cdash-alerts-widget > .cdash-alerts {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cdash-alerts__summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-right: var(--space-4);
+  border-right: 1px solid var(--color-border);
+}
+
+.cdash-alerts__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) 6px;
+  margin: 0;
+}
+
+.cdash-alerts__total-label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.cdash-alerts__counts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+@container cdash-widget (max-width: 520px) {
+  .cdash-alerts-widget {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .cdash-alerts__summary {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .cdash-alerts__counts {
+    flex-direction: row;
+    gap: var(--space-3);
+  }
 }
 
 .cdash-alerts__rule {
@@ -857,12 +1074,9 @@
   text-decoration: none;
 }
 
-.cdash-alerts__none {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--color-text-muted);
+.cdash-alerts--none {
+  justify-content: center;
+  height: 100%;
 }
 
 .cdash-severity {

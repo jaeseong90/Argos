@@ -1,72 +1,28 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Alert history and channel screens (docs/15 §9.9, §13): title with tabs, filter bar, pinned
-   panel, the shared table, dialogs. One vertical scroll; the page never scrolls sideways at
-   1366 px (wide tables scroll inside their own box, rows wrap in the panels). */
+/* Alert history and channel screens (docs/15 §9.9, §13, ADR-0010 C-271): page header with the
+   Events / Statistics segments, filter bar, then white cards (active alerts with the channel
+   status, the state transitions, the active mutes), dialogs. One vertical scroll; the page never
+   scrolls sideways at 1366 px (wide tables scroll inside their own box, rows wrap in the panels). */
 .alerts-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
-}
-
-.alerts-page__header,
-.alerts-toolbar,
-.alerts-pinned__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
-  min-width: 0;
-}
-
-.alerts-pinned__head {
-  justify-content: flex-start;
-}
-
-.alerts-page__title {
-  margin: 0;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
 }
 
 .alerts-page__panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
-}
-
-.alerts-tabs,
-.alerts-segment {
-  display: inline-flex;
-  gap: var(--space-1, 4px);
-}
-
-.alerts-tab {
-  padding: var(--space-1, 4px) var(--space-3, 12px);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.alerts-tab--on,
-.alerts-segment--on {
-  border-color: var(--color-primary);
-  background: var(--color-selected);
-  color: var(--color-primary-text);
-  font-weight: 600;
 }
 
 .alerts-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px) var(--space-3, 12px);
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
 
@@ -74,21 +30,25 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
+}
+
+.alerts-filters__app .app-select__select {
+  min-width: 200px;
 }
 
 .alerts-control {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .alerts-control__label,
 .alerts-field__label {
   color: var(--color-text-muted);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .alerts-select,
@@ -96,16 +56,12 @@
 .alerts-textarea {
   min-height: 28px;
   max-width: 100%;
-  padding: 2px var(--space-2, 8px);
+  padding: 2px var(--space-2);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
-}
-
-.alerts-select--rule {
-  max-width: 260px;
 }
 
 .alerts-textarea {
@@ -120,23 +76,23 @@
 .alerts-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px);
+  padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   background: var(--color-bg);
 }
 
 .alerts-panel__title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
 .alerts-panel__subtitle {
   margin: 0;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -160,28 +116,78 @@
   content: ')';
 }
 
+.alerts-pinned__counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* Severity counts: the tinted pill of the status vocabulary; zero is a plain grey fact. */
 .alerts-count {
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  font-size: var(--fs-sm, 12px);
-  font-weight: 600;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .alerts-count--critical {
-  background: var(--color-error-bg);
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
   color: var(--sev-critical-text);
+  font-weight: 600;
 }
 
 .alerts-count--warn {
-  background: var(--color-warning-bg);
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-pill-bg);
   color: var(--sev-warn-text);
+  font-weight: 600;
+}
+
+/* The DataTable toolbar (row count, Columns) inside a card header. */
+.alerts-card-toolbar {
+  display: inline-flex;
+  align-items: center;
+}
+
+.alerts-card-toolbar:empty {
+  display: none;
+}
+
+/* Notices and partial-result boxes in a flush card body keep the card's side padding. */
+.alerts-events > .card__body > .notice,
+.alerts-events > .card__body > .partial-banner {
+  margin: 0 var(--space-4) var(--space-3);
+}
+
+/* The empty, loading and error states of a flush card keep the card's padding. */
+.alerts-events > .card__body > .state,
+.alerts-stats > .card__body > .state {
+  margin: 0 var(--space-4) var(--space-4);
+}
+
+/* A green check in the "nothing firing" state: the healthy normal. */
+.alerts-ok-icon {
+  display: inline-block;
+  width: 10px;
+  height: 18px;
+  margin-top: -4px;
+  border-right: 3px solid var(--status-up);
+  border-bottom: 3px solid var(--status-up);
+  transform: rotate(45deg);
 }
 
 /* Pinned panel: active alerts beside the channel status, stacked below 1100 px. */
 .alerts-pinned__body {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -191,12 +197,21 @@
   }
 }
 
+/* Without any channel the list takes the whole width; the fact is one line above it (round 4). */
+.alerts-pinned__body--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.alerts-channel-status--none {
+  margin-bottom: var(--space-3);
+}
+
 .alerts-pinned__list,
 .alerts-channel-status__list,
 .alerts-mutes__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   max-height: 240px;
   margin: 0;
   padding: 0;
@@ -210,12 +225,58 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1, 4px) var(--space-2, 8px);
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  border-radius: var(--radius, 6px);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
   background: var(--color-surface);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
+}
+
+/* Active alerts as a grid (round 3): state, rule, where, value, since and the action column line
+   up from row to row (each row is a subgrid of the list), the action at the right edge. */
+.alerts-pinned__list {
+  display: grid;
+  grid-template-columns:
+    max-content minmax(0, 1.4fr) minmax(140px, 1fr) max-content max-content
+    max-content;
+  column-gap: var(--space-3);
+}
+
+.alerts-pinned__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.alerts-pinned__row > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alerts-pinned__where {
+  display: inline-flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alerts-pinned__target-part {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alerts-pinned__since {
+  color: var(--color-text-muted);
+}
+
+.alerts-pinned__action {
+  display: inline-flex;
+  justify-content: flex-end;
+  overflow: visible;
 }
 
 .alerts-pinned__rule {
@@ -239,13 +300,14 @@
 }
 
 .alerts-channel-status__row--failing {
-  border-left: 3px solid var(--status-down);
+  border: 1px solid var(--status-down-border);
+  background: var(--status-down-bg);
 }
 
 .alerts-mutes__target {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -254,7 +316,7 @@
 .data-table[data-table-id='alert-channels'] .data-table__value {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -266,7 +328,7 @@
 .alerts-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
   white-space: nowrap;
 }
@@ -277,8 +339,82 @@
 }
 
 .alerts-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--color-text-muted);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The transition fits its column: the states keep their width, the reason gives way (round 3). */
+.alerts-transition {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.alerts-transition > :not(.alerts-reason) {
+  flex: none;
+}
+
+/* Round 4: the reason on a second muted 12px line under the states, so it is read whole at 1366
+   px ("co…" before). A table of more than 100 rows (after "Load more") is virtualized at the
+   fixed row height, so there the reason stays on the line of the states. */
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .data-table__body
+  .data-table__row {
+  height: 44px;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-transition {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-reason {
+  flex: 1 0 100%;
+  font-size: var(--fs-sm);
+  line-height: 16px;
+}
+
+/* Application (env) and the target in one cell: the target after a middle dot, cut first. */
+.alerts-app-target {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.alerts-app-target > * {
+  flex: none;
+}
+
+.alerts-app-target > .alerts-target {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alerts-target::before {
+  content: '·';
+  margin-right: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+/* The time of a history row is its link to where the alert happened. */
+.alerts-time-link {
+  color: var(--color-primary-text);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.alerts-time-link:hover {
+  text-decoration: underline;
 }
 
 .alerts-severity--critical {
@@ -294,10 +430,10 @@
 .alerts-delivery {
   display: inline-flex;
   gap: 2px;
-  padding: 0 var(--space-1, 4px);
-  border-radius: var(--radius, 6px);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
   background: var(--color-surface);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-xs);
 }
 
 .alerts-delivery--failed,
@@ -315,22 +451,20 @@
 }
 
 .alerts-actions .control-button {
-  min-height: 24px;
-  padding: 0 6px;
-  font-size: var(--fs-sm, 12px);
   text-decoration: none;
 }
 
 .alerts-load-more {
-  align-self: center;
-  margin-top: var(--space-2, 8px);
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0;
 }
 
 .alerts-test-result {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px) var(--space-3, 12px);
+  gap: var(--space-2) var(--space-3);
 }
 
 .alerts-test-result--ok {
@@ -348,19 +482,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4, 16px);
-  background: rgb(0 0 0 / 35%);
+  padding: var(--space-4);
+  background: var(--scrim);
 }
 
 .alerts-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   max-height: calc(100vh - 32px);
-  padding: var(--space-4, 16px);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-dialog);
   color: var(--color-text);
   overflow-y: auto;
 }
@@ -375,14 +509,14 @@
 
 .alerts-dialog__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .alerts-dialog__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -394,7 +528,7 @@
 .alerts-dialog__footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .alerts-field {
@@ -407,25 +541,25 @@
 .alerts-field__help {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .alerts-field__error {
   margin: 0;
   color: var(--color-error-text);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .alerts-checkbox {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .alerts-mute-target {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px var(--space-3, 12px);
+  gap: 2px var(--space-3);
   margin: 0;
 }
 

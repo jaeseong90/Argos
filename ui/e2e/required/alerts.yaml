@@ -77,7 +77,7 @@ items:
       - check: alertsPinnedPanel
 
   - id: 2.9-2
-    title: the 10 columns (time, application and environment, target, rule, severity, state transition with its reason, value and threshold with the unit, duration, delivery result, ACK user) = /alerts/events
+    title: the 10 items in 9 columns (time, application and environment with the target, rule, severity, state transition with its reason, value and threshold with the unit, duration, delivery result, ACK user) = /alerts/events
     req: [F-U09, F-S26, F-S27]
     owner: WO-38
     route: /alerts

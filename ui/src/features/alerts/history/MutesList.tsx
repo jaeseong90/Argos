@@ -2,7 +2,7 @@
 //
 // Active one-off mutes (docs/14 §4.13 GET /alerts/mutes, operator and above, ADR-0010 C-226 (7))
 // with "end now" (DELETE). The target is shown with application and rule names where the screen
-// knows them; the reason is entered text (SafeText).
+// knows them; the reason is entered text (SafeText). No mute is one muted line.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +10,10 @@ import { deleteAlertMute, type AlertMute } from '../../../api/alerts';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
 import type { Untrusted } from '../../../api/untrusted';
+import { Card } from '../../../components/Card';
 import { ErrorState } from '../../../components/ErrorState';
+import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 
@@ -34,14 +37,12 @@ export function MutesList({ appNames, ruleNames }: MutesListProps) {
   });
   const mutes: readonly AlertMute[] = query.data?.data ?? [];
   return (
-    <section
-      className="alerts-panel"
-      aria-labelledby="alerts-mutes-title"
+    <Card
+      id="alerts-mutes"
+      title={t('alerts:mutes.title')}
+      description={t('alerts:mutes.description')}
       data-testid="alerts-mutes"
     >
-      <h2 id="alerts-mutes-title" className="alerts-panel__title">
-        {t('alerts:mutes.title')}
-      </h2>
       {query.isError ? (
         <ErrorState
           compact
@@ -51,11 +52,12 @@ export function MutesList({ appNames, ruleNames }: MutesListProps) {
           }}
         />
       ) : query.isPending ? (
-        <p className="alerts-muted">{t('alerts:mutes.loading')}</p>
+        <LoadingState variant="block" />
       ) : mutes.length === 0 ? (
-        <p className="alerts-muted" data-testid="alerts-mutes-empty">
-          {t('alerts:mutes.empty')}
-        </p>
+        // Nothing paused is the normal case: one muted line, not a tall empty state (round 4).
+        <Notice tone="muted" data-testid="alerts-mutes-empty">
+          {t('alerts:mutes.empty')} {t('alerts:mutes.emptyNext')}
+        </Notice>
       ) : (
         <ul className="alerts-mutes__list">
           {mutes.map((mute) => {
@@ -105,7 +107,7 @@ export function MutesList({ appNames, ruleNames }: MutesListProps) {
                 )}
                 <button
                   type="button"
-                  className="control-button"
+                  className="control-button control-button--dense alerts-mutes__end"
                   disabled={remove.isPending}
                   onClick={() => {
                     remove.mutate(mute.mute_id);
@@ -126,6 +128,6 @@ export function MutesList({ appNames, ruleNames }: MutesListProps) {
           data-testid="alerts-mute-delete-error"
         />
       ) : null}
-    </section>
+    </Card>
   );
 }

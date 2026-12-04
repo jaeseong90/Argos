@@ -459,6 +459,9 @@ async function expectShownAsText(page: Page, e: Evidence): Promise<void> {
         `[data-testid="chart-marker"][data-marker-id="${screen.eventId}"]`,
       );
       await expect(marker).toHaveCount(1);
+      // The charts sit below the fold at 1366x768 (C-264 (2)): scroll first, so the hover does not
+      // scroll the page under an open tooltip (dashboardOracle plotBoxOf does the same).
+      await marker.scrollIntoViewIfNeeded();
       await marker.hover({ timeout: 15_000 });
       await expect(page.locator('.chart-marker-tip').filter({ visible: true })).toHaveCount(1);
       break;

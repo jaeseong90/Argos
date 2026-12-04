@@ -10,26 +10,37 @@
 // (when a log link is known), export the loaded trace as JSON (ADR-0010 C-207 (1)); the searched
 // range from the `ts` hint and `window` with 7- and 30-day searches; a partial banner beyond 500
 // transactions. Nothing is reconstructed: every value is the server's.
+//
+// Layout (docs/15 §13.1, ADR-0010 C-271): the page header (title, trace id, the actions and one
+// plain line on what the screen shows), the overview card (root, key figures, searched range), the
+// partial notices, the timeline card with the legend (one colour per application) and the panel of
+// the focused node, and under it the calls between the trace's applications (a small application
+// map of this trace, from the response alone).
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
+import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { TraceQ } from '../../state/urlState';
 import { useUrlState } from '../../state/useUrlState';
 
 import { TraceActions } from './components/TraceActions';
+import { TraceAppFlows } from './components/TraceAppFlows';
 import { TraceLegend, TraceNotices, TraceSummary } from './components/TraceSummary';
 import { TraceTimeline, type TraceLinks } from './components/TraceTimeline';
 import { TraceWindowBar, WindowSearch } from './components/TraceWindowBar';
 import { saveTraceJson } from './data/traceApi';
 import { useTrace } from './data/useTrace';
+import { traceAppColors } from './model/appColors';
 import { cachedLogLink } from './model/cachedLogLink';
 import { appDashboardHref, traceRange, transactionDetailHref } from './model/traceLinks';
+import { appFlows, legendPresence } from './model/traceOverview';
 import { buildTraceTree } from './model/traceTree';
 
 import './trace.css';
@@ -42,6 +53,9 @@ export function TracePage() {
   const { state, refetch, fetching } = useTrace(traceId, url.ts, url.window);
   const trace = state.status === 'success' ? state.trace : null;
   const tree = useMemo(() => (trace === null ? null : buildTraceTree(trace)), [trace]);
+  const apps = useMemo(() => (tree === null ? [] : traceAppColors(tree)), [tree]);
+  const presence = useMemo(() => (tree === null ? null : legendPresence(tree)), [tree]);
+  const flows = useMemo(() => (tree === null ? [] : appFlows(tree)), [tree]);
   const queryClient = useQueryClient();
   const logsHref = cachedLogLink(queryClient, tree?.root?.node.tx_id ?? null);
 
@@ -53,6 +67,7 @@ export function TracePage() {
   };
 
   let body;
+  let actions;
   switch (state.status) {
     case 'pending':
       body = <LoadingState data-testid="loading-state" />;
@@ -99,29 +114,32 @@ export function TracePage() {
         detail: (appId, txId, ts, tab) => transactionDetailHref(appId, txId, ts, url, tab),
         dashboard: (appId) => appDashboardHref(appId, range, url),
       };
+      actions = (
+        <TraceActions
+          traceId={state.trace.trace_id}
+          logsHref={logsHref}
+          onExport={() => saveTraceJson(state.response)}
+          onQueryAgain={refetch}
+          fetching={fetching}
+        />
+      );
       body = (
         <>
-          <TraceActions
-            traceId={state.trace.trace_id}
-            logsHref={logsHref}
-            onExport={() => saveTraceJson(state.response)}
-            onQueryAgain={refetch}
-            fetching={fetching}
-          />
-          <TraceWindowBar
-            range={state.trace.window}
-            window={url.window}
-            hintMs={url.ts}
-            onSearch={searchWindow}
-          />
-          <TraceSummary tree={loaded} />
+          <Card className="trace-overview" aria-label={t('trace:summary.label')}>
+            <TraceSummary tree={loaded} />
+            <TraceWindowBar
+              range={state.trace.window}
+              window={url.window}
+              hintMs={url.ts}
+              onSearch={searchWindow}
+            />
+          </Card>
           <TraceNotices
             tree={loaded}
             meta={state.meta}
             onQueryAgain={refetch}
             fetching={fetching}
           />
-          <TraceLegend />
           {loaded.roots.length === 0 ? (
             <EmptyState
               data-testid="trace-empty"
@@ -129,13 +147,23 @@ export function TracePage() {
               description={t('trace:notFound.other')}
             />
           ) : (
-            <TraceTimeline
-              tree={loaded}
-              links={links}
-              onNavigate={onNavigate}
-              onQueryAgain={refetch}
-              fetching={fetching}
-            />
+            <>
+              <TraceTimeline
+                tree={loaded}
+                apps={apps}
+                legend={<TraceLegend apps={apps} presence={presence ?? legendPresence(loaded)} />}
+                links={links}
+                onNavigate={onNavigate}
+                onQueryAgain={refetch}
+                fetching={fetching}
+              />
+              <TraceAppFlows
+                flows={flows}
+                apps={apps}
+                dashboard={links.dashboard}
+                onNavigate={onNavigate}
+              />
+            </>
           )}
         </>
       );
@@ -150,14 +178,22 @@ export function TracePage() {
       data-state={state.status}
       aria-busy={fetching}
     >
-      <h1 className="trace-page__title">
-        {t('trace:page.title')} <SafeText value={traceId} mono data-testid="trace-id" />
-        {fetching && state.status === 'success' ? (
-          <span className="trace-page__refreshing" data-testid="trace-refreshing">
-            {t('trace:page.refreshing')}
-          </span>
-        ) : null}
-      </h1>
+      <PageHeader
+        title={t('trace:page.title')}
+        meta={
+          <>
+            <SafeText value={traceId} mono className="trace-page__id" data-testid="trace-id" />
+            {fetching && state.status === 'success' ? (
+              <span className="trace-page__refreshing" data-testid="trace-refreshing">
+                {t('trace:page.refreshing')}
+              </span>
+            ) : null}
+          </>
+        }
+        actions={actions}
+        description={t('trace:page.description')}
+        data-testid="trace-header"
+      />
       {body}
     </section>
   );

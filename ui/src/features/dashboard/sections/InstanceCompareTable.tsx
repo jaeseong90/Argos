@@ -9,17 +9,24 @@
 // CSV is the server export only (`format=csv`, DSN-15-06). Instance names are collected strings
 // and reach the DOM through the table's SafeText cells (SEC-60).
 import type { TFunction } from 'i18next';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { InstanceComparison } from '../../../api/dashboard';
-import { DataTable, type DataTableColumn, type SortSpec } from '../../../components/DataTable';
+import {
+  COLUMN_WIDTH,
+  DataTable,
+  type DataTableColumn,
+  type SortSpec,
+} from '../../../components/DataTable';
 import type { ApiErrorInfo } from '../../../components/ErrorState';
 import type { CellFilter } from '../../../components/filters';
 import { ValueText } from '../../../components/ValueText';
 import type { ValueUnit } from '../../../utils/format';
 
 import { isOutlier, OUTLIER_COLUMNS, type OutlierFlag } from './sectionsModel';
+
+import '../../../components/surfaces.css';
 
 export interface InstanceCompareTableProps {
   readonly rows: readonly InstanceComparison[];
@@ -53,7 +60,11 @@ function outlierCell(
   );
 }
 
-/** Columns of the comparison (F-U20 order; widths fit the 1366 px layout, docs/15 §13). */
+/**
+ * Columns of the comparison (F-U20 order; widths fit the 1366 px layout, docs/15 §13). Every
+ * column shares the spare width (the instance twice as much), so a wide screen does not leave one
+ * very wide name column next to narrow numbers.
+ */
 export function compareColumns(
   t: TFunction<['common', 'dashboard']>,
 ): DataTableColumn<InstanceComparison>[] {
@@ -69,13 +80,15 @@ export function compareColumns(
       filterValue: (row) => String(row.instance_id),
       hideable: false,
       width: 200,
+      grow: 2,
     },
     {
       id: 'state',
       header: t('dashboard:compare.columns.state'),
       value: (row) => row.state,
       kind: 'status',
-      width: 104,
+      width: COLUMN_WIDTH.status,
+      grow: 1,
     },
     {
       id: 'tps',
@@ -83,6 +96,7 @@ export function compareColumns(
       value: (row) => row.tps,
       kind: 'rate',
       width: 88,
+      grow: 1,
     },
     {
       id: OUTLIER_COLUMNS.p95,
@@ -90,6 +104,7 @@ export function compareColumns(
       value: (row) => row.p95_ms,
       kind: 'ms',
       width: 96,
+      grow: 1,
       render: (row) => outlierCell(row, 'p95', row.p95_ms, 'ms', outlier),
     },
     {
@@ -98,6 +113,7 @@ export function compareColumns(
       value: (row) => row.error_rate,
       kind: 'ratio',
       width: 96,
+      grow: 1,
       render: (row) => outlierCell(row, 'error_rate', row.error_rate, 'ratio', outlier),
     },
     {
@@ -106,6 +122,7 @@ export function compareColumns(
       value: (row) => row.active,
       kind: 'count',
       width: 80,
+      grow: 1,
     },
     {
       id: 'heap_ratio',
@@ -113,6 +130,7 @@ export function compareColumns(
       value: (row) => row.heap_ratio,
       kind: 'ratio',
       width: 80,
+      grow: 1,
     },
     {
       id: OUTLIER_COLUMNS.cpu,
@@ -120,6 +138,7 @@ export function compareColumns(
       value: (row) => row.cpu,
       kind: 'ratio',
       width: 88,
+      grow: 1,
       render: (row) => outlierCell(row, 'cpu', row.cpu, 'ratio', outlier),
     },
     {
@@ -128,6 +147,7 @@ export function compareColumns(
       value: (row) => row.pool_usage_ratio,
       kind: 'ratio',
       width: 88,
+      grow: 1,
     },
     {
       id: 'uptime_s',
@@ -135,6 +155,7 @@ export function compareColumns(
       value: (row) => row.uptime_s,
       kind: 'seconds',
       width: 96,
+      grow: 1,
     },
   ];
 }
@@ -157,41 +178,53 @@ export function InstanceCompareTable({
       n + (['p95', 'error_rate', 'cpu'] as const).filter((flag) => isOutlier(row, flag)).length,
     0,
   );
+  // The table's toolbar (row count, Columns, CSV) sits in the card header (docs/15 §13.1).
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   return (
     <section
-      className="dashboard-compare"
+      className="card dashboard-compare"
       aria-labelledby="dashboard-compare-title"
       data-testid="dashboard-compare-table"
       data-outlier-count={outliers}
     >
-      <h2 id="dashboard-compare-title" className="dashboard-sections__title">
-        {t('dashboard:compare.title')}
-      </h2>
-      <p className="dashboard-sections__note">{t('dashboard:compare.outlierRule')}</p>
-      <DataTable<InstanceComparison>
-        tableId="dashboard-instance-compare"
-        caption={t('dashboard:compare.title')}
-        columns={columns}
-        rows={rows}
-        rowKey={(row) => String(row.instance_id)}
-        dataComplete
-        sort={sort}
-        onSortChange={onSortChange}
-        onCellFilter={(filter: CellFilter) => {
-          const id = Number(filter.value);
-          if (filter.field === 'instance' && Number.isSafeInteger(id) && id > 0) {
-            onInstanceFilter(id, filter.op);
-          }
-        }}
-        openOnClick={false}
-        onExportCsv={rows.length > 0 ? onExportCsv : undefined}
-        csvBusy={csvBusy}
-        loading={loading}
-        error={error ?? null}
-        onRetry={onRetry}
-        empty={{ compact: true, title: t('dashboard:compare.empty') }}
-        density="dense"
-      />
+      <header className="card__header">
+        <div className="card__heading">
+          <h2 id="dashboard-compare-title" className="card__title">
+            {t('dashboard:compare.title')}
+          </h2>
+          <p className="card__description" title={t('dashboard:compare.outlierRule')}>
+            {t('dashboard:compare.outlierShort')}
+          </p>
+        </div>
+        <div className="card__actions dashboard-compare__toolbar" ref={setToolbarSlot} />
+      </header>
+      <div className="card__body dashboard-compare__body">
+        <DataTable<InstanceComparison>
+          tableId="dashboard-instance-compare"
+          caption={t('dashboard:compare.title')}
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => String(row.instance_id)}
+          dataComplete
+          sort={sort}
+          onSortChange={onSortChange}
+          onCellFilter={(filter: CellFilter) => {
+            const id = Number(filter.value);
+            if (filter.field === 'instance' && Number.isSafeInteger(id) && id > 0) {
+              onInstanceFilter(id, filter.op);
+            }
+          }}
+          openOnClick={false}
+          onExportCsv={rows.length > 0 ? onExportCsv : undefined}
+          csvBusy={csvBusy}
+          loading={loading}
+          error={error ?? null}
+          onRetry={onRetry}
+          empty={{ compact: true, title: t('dashboard:compare.empty') }}
+          toolbarTarget={toolbarSlot}
+        />
+        <p className="visually-hidden">{t('dashboard:compare.outlierRule')}</p>
+      </div>
     </section>
   );
 }

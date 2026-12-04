@@ -4,8 +4,10 @@
 // the status pill (HTTP status and error), the service as the page title in mono, the actions
 // (DetailActions.tsx HeaderActions), the facts row of seven cells (response time, time, instance,
 // version, thread, trace id with copy, remote IP with its collection mode), and the time composition
-// bar (SQL / external calls / connection wait when present / code) next to the position among the
-// same service's requests (PercentilePosition). The other items of the 05 §2.2 first bullet are in
+// bar (SQL / external calls / connection wait when present / code), and beside both the position
+// among the same service's requests (PercentilePosition). The facts and the composition share the
+// left column and the position box spans their height, so the card has no blank band beside the
+// box (ADR-0010 C-271); the response time is the card's key figure (KpiValue, 22px). The other items of the 05 §2.2 first bullet are in
 // the request details card (SummaryBar.tsx). Collected strings through SafeText only (SEC-60);
 // a value the server did not send is the dash, never 0 (T-UI-007).
 import type { ReactNode } from 'react';
@@ -16,6 +18,7 @@ import {
   CompositionSwatch,
   type CompositionPart,
 } from '../../components/CompositionBar';
+import { KpiValue } from '../../components/KpiValue';
 import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
 import { useFormattedValue, ValueText } from '../../components/ValueText';
@@ -50,6 +53,11 @@ export function TimeValue({ ts }: { readonly ts: string }) {
       {formatDateTime(ms, locale)}
     </time>
   );
+}
+
+/** A thread name that ends in a separator: the pool's prefix (the agent drops the number). */
+export function isPoolThreadName(thread: string | null): boolean {
+  return thread !== null && /[-_#.]$/.test(thread);
 }
 
 /** HTTP status and error as one pill: red for a failed request, neutral otherwise. */
@@ -92,7 +100,7 @@ export function FactsRow({ detail, instanceHref = null, onNavigate }: FactsRowPr
         value={detail.elapsed_ms}
         data-testid="transaction-field-elapsed"
       >
-        <ValueText
+        <KpiValue
           value={detail.elapsed_ms}
           unit="ms"
           className="tx-facts__lead"
@@ -118,7 +126,17 @@ export function FactsRow({ detail, instanceHref = null, onNavigate }: FactsRowPr
       <Field label={t('tx:summary.version')} data-testid="transaction-field-version">
         <SafeText value={detail.version} />
       </Field>
-      <Field label={t('tx:summary.thread')} data-testid="transaction-field-thread">
+      <Field
+        label={t('tx:summary.thread')}
+        data-testid="transaction-field-thread"
+        note={
+          // The agent names a pool thread by its pool ("http-nio-8080-exec-"): say so, or the
+          // name reads as cut (round 3 review P2).
+          isPoolThreadName(detail.thread) ? (
+            <span data-testid="transaction-thread-pool">{t('tx:summary.threadPool')}</span>
+          ) : undefined
+        }
+      >
         <SafeText value={detail.thread} mono />
       </Field>
       <Field label={t('tx:summary.traceId')} data-testid="transaction-field-trace-id">
@@ -285,10 +303,12 @@ export function HeaderCard({
         </h1>
         {actions}
       </div>
-      <FactsRow detail={detail} instanceHref={instanceHref} onNavigate={onNavigate} />
-      <div className="tx-head__time">
-        <TimeComposition detail={detail} />
-        {position}
+      <div className="tx-head__body">
+        <div className="tx-head__main">
+          <FactsRow detail={detail} instanceHref={instanceHref} onNavigate={onNavigate} />
+          <TimeComposition detail={detail} />
+        </div>
+        <div className="tx-head__aside">{position}</div>
       </div>
     </section>
   );

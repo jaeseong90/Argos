@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import type { App } from '../../api/apps';
 import { useInstances, useMetricNames } from '../../api/instances';
 import { SafeText } from '../../components/SafeText';
+import { Select } from '../../components/Select';
 
 import {
   APP_SERIES_KEYS,
@@ -434,27 +435,20 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
               set({ ...o, app: app ?? APPS_VARIABLE });
             }}
           />
-          <Field label={t('dashboards:panel.metric')} htmlFor={`${ids}-metric`}>
-            <select
-              id={`${ids}-metric`}
-              className="cdash-input"
+          <Field label={t('dashboards:panel.metric')}>
+            <Select<NumberMetric>
+              ariaLabel={t('dashboards:panel.metric')}
+              width="block"
               value={o.metric}
               data-testid="cdash-panel-metric"
-              onChange={(event) => {
-                set({
-                  ...o,
-                  metric: event.target.value as NumberMetric,
-                  warn: null,
-                  critical: null,
-                });
+              options={NUMBER_METRIC_KEYS.map((key) => ({
+                value: key,
+                label: t(`dashboards:series.${key}`),
+              }))}
+              onChange={(metric) => {
+                set({ ...o, metric, warn: null, critical: null });
               }}
-            >
-              {NUMBER_METRIC_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {t(`dashboards:series.${key}`)}
-                </option>
-              ))}
-            </select>
+            />
           </Field>
           <div className="cdash-field-row">
             <Field label={t('dashboards:panel.warn', { unit: unitSuffix })} htmlFor={`${ids}-warn`}>
@@ -487,19 +481,20 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
               />
             </Field>
           </div>
-          <Field label={t('dashboards:panel.direction')} htmlFor={`${ids}-direction`}>
-            <select
-              id={`${ids}-direction`}
-              className="cdash-input"
+          <Field label={t('dashboards:panel.direction')}>
+            <Select<'above' | 'below'>
+              ariaLabel={t('dashboards:panel.direction')}
+              width="block"
               value={o.direction ?? 'above'}
               data-testid="cdash-panel-direction"
-              onChange={(event) => {
-                set({ ...o, direction: event.target.value === 'below' ? 'below' : 'above' });
+              options={[
+                { value: 'above', label: t('dashboards:panel.directions.above') },
+                { value: 'below', label: t('dashboards:panel.directions.below') },
+              ]}
+              onChange={(direction) => {
+                set({ ...o, direction });
               }}
-            >
-              <option value="above">{t('dashboards:panel.directions.above')}</option>
-              <option value="below">{t('dashboards:panel.directions.below')}</option>
-            </select>
+            />
           </Field>
         </>
       );
@@ -521,14 +516,17 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
               set({ ...o, app: app ?? APPS_VARIABLE });
             }}
           />
-          <Field label={t('dashboards:panel.stats')} htmlFor={`${ids}-stats`}>
-            <select
-              id={`${ids}-stats`}
-              className="cdash-input"
+          <Field label={t('dashboards:panel.stats')}>
+            <Select<StatsList>
+              ariaLabel={t('dashboards:panel.stats')}
+              width="block"
               value={o.stats}
               data-testid="cdash-panel-stats"
-              onChange={(event) => {
-                const stats = event.target.value as StatsList;
+              options={lists.map((stats) => ({
+                value: stats,
+                label: t(`dashboards:panel.statsOptions.${stats}`),
+              }))}
+              onChange={(stats) => {
                 const sorts = statsSorts(stats);
                 set({
                   ...o,
@@ -538,31 +536,23 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
                     : (sorts[0] ?? 'count'),
                 });
               }}
-            >
-              {lists.map((stats) => (
-                <option key={stats} value={stats}>
-                  {t(`dashboards:panel.statsOptions.${stats}`)}
-                </option>
-              ))}
-            </select>
+            />
           </Field>
           <div className="cdash-field-row">
-            <Field label={t('dashboards:panel.sort')} htmlFor={`${ids}-sort`}>
-              <select
-                id={`${ids}-sort`}
-                className="cdash-input"
+            <Field label={t('dashboards:panel.sort')}>
+              <Select<string>
+                ariaLabel={t('dashboards:panel.sort')}
+                width="block"
                 value={o.sort}
                 data-testid="cdash-panel-sort"
-                onChange={(event) => {
-                  set({ ...o, sort: event.target.value });
+                options={statsSorts(o.stats).map((sort) => ({
+                  value: sort,
+                  label: t(`dashboards:sorts.${sort}`),
+                }))}
+                onChange={(sort) => {
+                  set({ ...o, sort });
                 }}
-              >
-                {statsSorts(o.stats).map((sort) => (
-                  <option key={sort} value={sort}>
-                    {t(`dashboards:sorts.${sort}`)}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
             <Field label={t('dashboards:panel.limit')} htmlFor={`${ids}-limit`}>
               <input
@@ -626,19 +616,18 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
   }
 }
 
-/**
- * The text of a native <option> for a collected name: an <option> holds text only, which React sets
- * as a text node (never parsed as markup, SEC-60).
- */
-function instanceOptionText(instance: { readonly name: string }): string {
-  return instance.name.slice();
-}
-
 const ALL = '';
 
-/** The option text of an application: name and environment (an <option> holds text only). */
-function appOptionText(app: App): string {
-  return `${app.name} · ${app.env}`;
+/** The option label of an application: name and environment, collected strings as text. */
+function appOptionLabel(app: App): ReactNode {
+  return (
+    <span className="cdash-app-option">
+      <SafeText value={app.name} />
+      <span className="cdash-muted">
+        <SafeText value={app.env} />
+      </span>
+    </span>
+  );
 }
 
 function AppField({
@@ -655,32 +644,32 @@ function AppField({
   readonly onChange: (app: AppRef | null) => void;
 }) {
   const { t } = useTranslation(['common', 'dashboards']);
-  const id = useId();
   const known =
     value === null || value === APPS_VARIABLE || apps.some((app) => app.app_id === value);
   return (
-    <Field label={t('dashboards:panel.app')} htmlFor={id}>
-      <select
-        id={id}
-        className="cdash-input"
+    <Field label={t('dashboards:panel.app')}>
+      <Select<string>
+        ariaLabel={t('dashboards:panel.app')}
+        width="block"
+        searchable
         value={value === null ? ALL : String(value)}
         data-testid="cdash-panel-app"
-        onChange={(event) => {
-          const next = event.target.value;
+        options={[
+          ...(allowAll ? [{ value: ALL, label: t('dashboards:panel.allApps') }] : []),
+          { value: APPS_VARIABLE, label: t('dashboards:panel.appVariable') },
+          ...(known
+            ? []
+            : [{ value: String(value), label: t('dashboards:widget.unknownApp', { id: value }) }]),
+          ...apps.map((app) => ({
+            value: String(app.app_id),
+            label: appOptionLabel(app),
+            search: `${app.name} ${app.env}`.toLowerCase(),
+          })),
+        ]}
+        onChange={(next) => {
           onChange(next === ALL ? null : next === APPS_VARIABLE ? APPS_VARIABLE : Number(next));
         }}
-      >
-        {allowAll ? <option value={ALL}>{t('dashboards:panel.allApps')}</option> : null}
-        <option value={APPS_VARIABLE}>{t('dashboards:panel.appVariable')}</option>
-        {known ? null : (
-          <option value={String(value)}>{t('dashboards:widget.unknownApp', { id: value })}</option>
-        )}
-        {apps.map((app) => (
-          <option key={app.app_id} value={String(app.app_id)}>
-            {appOptionText(app)}
-          </option>
-        ))}
-      </select>
+      />
       {help === undefined ? null : <span className="cdash-muted">{help}</span>}
     </Field>
   );
@@ -698,36 +687,36 @@ function InstanceField({
   readonly onChange: (instance: InstanceRef | null) => void;
 }) {
   const { t } = useTranslation(['common', 'dashboards']);
-  const id = useId();
   const instances = useInstances(appId);
   const list = instances.data?.data ?? [];
   const known =
     value === null || value === INSTANCE_VARIABLE || list.some((one) => one.instance_id === value);
   return (
-    <Field label={t('dashboards:panel.instance')} htmlFor={id}>
-      <select
-        id={id}
-        className="cdash-input"
+    <Field label={t('dashboards:panel.instance')}>
+      <Select<string>
+        ariaLabel={t('dashboards:panel.instance')}
+        width="block"
+        searchable
         value={value === null ? ALL : String(value)}
         data-testid="cdash-panel-instance"
-        onChange={(event) => {
-          const next = event.target.value;
+        options={[
+          ...(allowAll ? [{ value: ALL, label: t('dashboards:panel.allInstances') }] : []),
+          { value: INSTANCE_VARIABLE, label: t('dashboards:panel.instanceVariable') },
+          ...(known
+            ? []
+            : [{ value: String(value), label: t('dashboards:panel.instanceId', { id: value }) }]),
+          ...list.map((instance) => ({
+            value: String(instance.instance_id),
+            label: <SafeText value={instance.name} />,
+            search: instance.name.toLowerCase(),
+          })),
+        ]}
+        onChange={(next) => {
           onChange(
             next === ALL ? null : next === INSTANCE_VARIABLE ? INSTANCE_VARIABLE : Number(next),
           );
         }}
-      >
-        {allowAll ? <option value={ALL}>{t('dashboards:panel.allInstances')}</option> : null}
-        <option value={INSTANCE_VARIABLE}>{t('dashboards:panel.instanceVariable')}</option>
-        {known ? null : (
-          <option value={String(value)}>{t('dashboards:panel.instanceId', { id: value })}</option>
-        )}
-        {list.map((instance) => (
-          <option key={instance.instance_id} value={String(instance.instance_id)}>
-            {instanceOptionText(instance)}
-          </option>
-        ))}
-      </select>
+      />
     </Field>
   );
 }

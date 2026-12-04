@@ -68,8 +68,10 @@ describe('T-SEC-46 CSP nonce and violations (DSN-15-09)', () => {
 
 describe('T-UI-006 formatters (docs/15 §12)', () => {
   it('T-UI-006 formats relative times in the UI language', () => {
-    expect(formatRelativeTime(-30_000, 'en')).toBe('30 sec. ago');
-    expect(formatRelativeTime(-3 * 60_000, 'en')).toBe('3 min. ago');
+    expect(formatRelativeTime(-30_000, 'en')).toBe('30 seconds ago');
+    expect(formatRelativeTime(-400, 'en')).toBe('now');
+    expect(formatRelativeTime(-400, 'ko')).toBe('지금');
+    expect(formatRelativeTime(-3 * 60_000, 'en')).toBe('3 minutes ago');
     expect(formatRelativeTime(-2 * 3_600_000, 'ko')).toBe('2시간 전');
     expect(formatRelativeTime(2 * 86_400_000, 'en')).toBe('in 2 days');
   });
@@ -81,7 +83,7 @@ describe('T-UI-006 formatters (docs/15 §12)', () => {
     expect(en.dateTimeWithOffset(Date.UTC(2026, 10, 14, 1, 2, 3))).toMatch(
       /\(UTC([+−]\d\d:\d\d)?\)$/,
     );
-    expect(en.relative(1_000, 61_000)).toBe('1 min. ago');
+    expect(en.relative(1_000, 61_000)).toBe('1 minute ago');
     expect(ko.locale).toBe('ko');
     expect(typeof ko.duration(1234)).toBe('string');
     expect(typeof ko.bytes(2048)).toBe('string');

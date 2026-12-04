@@ -51,22 +51,7 @@
   font-size: var(--fs-sm);
 }
 
-.xlog-unapplied {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--fs-sm);
-  min-width: 0;
-}
-
-.xlog-unapplied__title {
-  font-weight: 600;
-}
+/* The notice itself is the shared Notice (warn); only the list inside is styled here. */
 
 .xlog-unapplied__list {
   display: flex;

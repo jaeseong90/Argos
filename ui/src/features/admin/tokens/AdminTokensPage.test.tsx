@@ -7,6 +7,7 @@
 // with a reason and the "N live sessions end" warning (instances_using); the "expires soon" badge
 // at the 30-day boundary; prefixes and issuers as text (T-UI-005).
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -143,7 +144,9 @@ describe('token list (05 §2.11-4)', () => {
     stub.on('GET /api/v1/admin/apps/2/tokens', () => envelope([]));
     const view = renderTokens();
     await ready();
-    fireEvent.change(screen.getByTestId('admin-app-select'), { target: { value: '2' } });
+    const user = userEvent.setup();
+    await user.click(within(screen.getByTestId('admin-app-select')).getByRole('combobox'));
+    await user.click(await screen.findByTestId('admin-app-option-2'));
     await ready('empty');
     expect(view.url()).toContain('app=2');
     expect(screen.getByTestId('admin-tokens-empty')).toHaveTextContent('Issue a token');
@@ -187,6 +190,14 @@ describe('issue, rotate and revoke (docs/16 §2.1, SEC-02)', () => {
     expect(stub.calls('POST /api/v1/admin/apps/1/tokens')[0]?.body).toEqual({
       expires_in_days: 90,
     });
+    // How to install the agent with this token (ADR-0010 C-273): never the token itself.
+    const commands = within(once).getByTestId('admin-token-once-commands');
+    expect(commands).toHaveTextContent('/downloads/argos-agent.tar.gz');
+    expect(commands).toHaveTextContent('--server collector.corp:9100');
+    expect(commands.textContent).not.toContain(TOKEN_VALUE);
+    expect(within(once).getByTestId('admin-token-once-line')).toHaveTextContent(
+      '-javaagent:/opt/argos-agent/argos-agent.jar=config=/opt/argos-agent/argos-agent.yml',
+    );
     expect(stub.calls('POST /api/v1/admin/apps/1/tokens')[0]?.headers.get('X-Argos-CSRF')).toBe(
       'csrf-token-1',
     );
@@ -251,7 +262,10 @@ describe('issue, rotate and revoke (docs/16 §2.1, SEC-02)', () => {
     stub.on(`POST /api/v1/admin/tokens/${T1}/revoke`, () => noContent());
     renderTokens();
     await ready();
-    fireEvent.click(within(row(T1)).getByTestId('admin-token-revoke'));
+    fireEvent.click(within(row(T1)).getByTestId('row-actions-more'));
+    fireEvent.click(
+      within(screen.getByTestId('row-actions-menu')).getByTestId('admin-token-revoke'),
+    );
     const dialog = await screen.findByTestId('admin-confirm');
     expect(within(dialog).getByTestId('admin-token-revoke-sessions')).toHaveTextContent(
       '3 live agent sessions end immediately',

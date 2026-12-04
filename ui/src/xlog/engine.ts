@@ -21,8 +21,11 @@ import {
   POINT_LAYER_MAX_DPR,
   PointLayer,
   drawOverlay,
+  pointSizeFor,
+  resolveOverlayColors,
   type ColorMapping,
   type DrawMode,
+  type OverlayColors,
   type OverlayContext,
 } from './renderer';
 import {
@@ -104,7 +107,13 @@ export interface EngineProps {
    * The overlay always uses the full devicePixelRatio.
    */
   readonly pointLayerMaxDpr?: number;
-  readonly formatTime: (ts: number) => string;
+  /**
+   * Bigger points for sparse plots (renderer pointSizeFor, by the points in the buffer); off =
+   * every point is POINT_SIZE (the PoC and the benchmarks).
+   */
+  readonly autoPointSize?: boolean;
+  /** Axis time label; `stepMs` is the tick spacing (no seconds from one minute on). */
+  readonly formatTime: (ts: number, stepMs?: number) => string;
   readonly formatDuration: (ms: number, unit: DurationUnit) => string;
   readonly formatThreshold: (ms: number) => string;
   /**
@@ -234,6 +243,8 @@ export class XLogEngine {
   private pointsDirty = true;
   private overlayDirty = true;
   private overlayScaleKey = '';
+  /** Overlay colours of the theme in effect (ADR-0010 C-271), read again by `themeChanged`. */
+  private overlayColors: OverlayColors = resolveOverlayColors();
 
   private yMaxValue = DEFAULT_Y_MAX;
   private yMaxState: {
@@ -442,6 +453,21 @@ export class XLogEngine {
   }
 
   /**
+   * The colour theme changed (ADR-0010 C-271): reads the overlay and marker colours again and
+   * redraws everything. The point colours come with the next mapping (XLogCanvas builds it again);
+   * the point layer's key includes them, so the redraw is a full one.
+   */
+  themeChanged(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.overlayColors = resolveOverlayColors();
+    this.marks = null;
+    this.points.invalidate();
+    this.markAll();
+  }
+
+  /**
    * Forces `frames` consecutive full redraws and resolves with their samples (performance spec).
    */
   benchmark(options: BenchmarkOptions = {}): Promise<FrameSample[]> {
@@ -588,6 +614,7 @@ export class XLogEngine {
         mode: props.drawMode,
         incremental: props.incremental,
         forceFull: bench !== null,
+        pointSize: props.autoPointSize === true ? pointSizeFor(props.buffer.size) : undefined,
       });
       if (bench?.flush === true) {
         this.points.flush();
@@ -692,6 +719,7 @@ export class XLogEngine {
       outages: marks.bands,
       markers: marks.groups,
       band: marks.keyboard,
+      colors: this.overlayColors,
     });
   }
 

@@ -106,10 +106,10 @@ describe('SummaryBar (05 §2.2-1)', () => {
     expect(screen.getByTestId('transaction-kind-value')).toHaveTextContent(enCommon.term.kind.http);
     expect(field('thread')).toHaveTextContent('http-nio-8080-exec-7');
     expect(screen.getByTestId('transaction-cpu-value')).toHaveTextContent('12ms');
-    expect(screen.getByTestId('transaction-alloc-value')).toHaveTextContent('4 MiB');
+    expect(screen.getByTestId('transaction-alloc-value')).toHaveTextContent('4MiB');
     expect(screen.getByTestId('transaction-sql-count')).toHaveAttribute('data-value', '23');
     expect(screen.getByTestId('transaction-sql-time')).toHaveTextContent('1.65s');
-    expect(screen.getByTestId('transaction-sql-wait')).toHaveTextContent('1.2s');
+    expect(screen.getByTestId('transaction-sql-wait')).toHaveTextContent('1.20s');
     expect(screen.getByTestId('transaction-ext-count')).toHaveAttribute('data-value', '2');
     expect(screen.getByTestId('transaction-ext-time')).toHaveTextContent('90ms');
     expect(screen.getByTestId('transaction-error-value')).toHaveAttribute('data-error', 'true');
@@ -166,13 +166,15 @@ describe('SummaryBar (05 §2.2-1)', () => {
     expect(screen.getByTestId('transaction-alloc-value')).toHaveAttribute('data-missing', 'noData');
   });
 
-  it('a URL the server did not send is the dash; an empty HTTP method (BATCH) is not shown', () => {
+  it('a URL the server did not send is "Not collected"; an empty HTTP method (BATCH) is not shown', () => {
     renderSummary(
       transactionDetailFixture({ kind: 'BATCH', url: null, http_method: untrusted('') }),
     );
     expect(field('url')).toBeInTheDocument();
-    expect(screen.getByTestId('transaction-url-value')).toHaveTextContent('—');
-    expect(screen.getByTestId('transaction-url-value')).toHaveClass('safe-text--missing');
+    expect(screen.getByTestId('transaction-url-value')).toHaveTextContent(
+      enTx.summary.notCollected,
+    );
+    expect(screen.getByTestId('transaction-url-value')).toHaveAttribute('data-missing', 'true');
     expect(screen.queryByTestId('transaction-http-method')).not.toBeInTheDocument();
   });
 

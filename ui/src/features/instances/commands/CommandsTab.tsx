@@ -32,6 +32,7 @@ import { CodeBlock } from '../../../components/CodeBlock';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 import { InstanceQ } from '../../../state/urlState';
@@ -106,7 +107,7 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
       id: 'requested_at',
       header: t('commands:history.requestedAt'),
       value: (row) => Date.parse(row.requested_at),
-      width: 170,
+      kind: 'datetime',
       render: (row) => {
         const ms = Date.parse(row.requested_at);
         return (
@@ -208,9 +209,9 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
           {t('commands:tab.run')}
         </h2>
         {allowedTypes.length === 0 ? (
-          <p className="cmd-notice" data-testid="command-buttons-forbidden">
+          <Notice tone="info" data-testid="command-buttons-forbidden">
             {t('commands:tab.viewerNotice')}
-          </p>
+          </Notice>
         ) : (
           <>
             <div className="cmd-buttons" role="group" aria-label={t('commands:tab.run')}>
@@ -271,9 +272,9 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
         </div>
         <p className="cmd-muted">{t('commands:history.auditNote')}</p>
         {!access.canList ? (
-          <p className="cmd-notice" data-testid="command-history-forbidden">
+          <Notice tone="info" data-testid="command-history-forbidden">
             {t('commands:history.operatorOnly')}
-          </p>
+          </Notice>
         ) : history.isPending ? (
           <LoadingState variant="table" rows={4} slowHint="wait" />
         ) : history.isError ? (
@@ -383,9 +384,9 @@ function OpenedResult({
         </button>
       </div>
       {result.data?.truncated === true ? (
-        <p className="cmd-notice" data-testid="command-result-truncated">
+        <Notice tone="warn" data-testid="command-result-truncated">
           {t('commands:result.truncated')}
-        </p>
+        </Notice>
       ) : null}
       {body}
     </section>

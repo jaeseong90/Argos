@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "Distributed trace",
+    "description": "How one request travelled through your applications: every call on one time line, the slowest path highlighted.",
     "id": "Trace ID",
     "refreshing": "Updating…"
   },
@@ -19,7 +20,7 @@
     "copyFailed": "Copy failed. Select the trace ID and copy it by hand.",
     "openLogs": "Open logs",
     "openLogsUnavailable": "Open the root transaction first, or no log link template is configured.",
-    "exportJson": "Export JSON (loaded data)",
+    "exportJson": "Export JSON",
     "exportJsonHint": "Saves the trace exactly as this page loaded it.",
     "exported": "Saved {{file}}",
     "queryAgain": "Query again"
@@ -46,6 +47,7 @@
     "cancel": "Cancel"
   },
   "summary": {
+    "label": "Trace overview",
     "root": "Root transaction",
     "noRoot": "No root transaction in the response",
     "start": "Start",
@@ -54,29 +56,35 @@
     "apps": "Applications",
     "external": "External calls",
     "missing": "Missing transactions",
-    "criticalPath": "Critical path",
-    "criticalServer": "From the server",
-    "criticalClient": "Computed in the browser (the server sent none)",
-    "criticalNone": "None"
+    "criticalPath": "Slowest path",
+    "criticalServer": "Computed by the server",
+    "criticalClient": "The server sent no critical path: this one is computed in the browser (the callee that ended last at each step).",
+    "criticalNone": "None",
+    "criticalClientLabel": "How the slowest path was found",
+    "pathThen": "then"
   },
   "partial": {
     "truncated": "This trace has more than {{limit, number}} transactions. Only the first {{limit, number}} are shown.",
     "notYetCollected_one": "{{count, number}} transaction of this trace is not collected yet. Query again in a moment.",
     "notYetCollected_other": "{{count, number}} transactions of this trace are not collected yet. Query again in a moment.",
     "clockOffset_one": "{{count, number}} caller step is shorter than its callee: the hosts' clocks or measurements disagree. Both values are shown and no network / wait time is derived.",
-    "clockOffset_other": "{{count, number}} caller steps are shorter than their callees: the hosts' clocks or measurements disagree. Both values are shown and no network / wait time is derived."
+    "clockOffset_other": "{{count, number}} caller steps are shorter than their callees: the hosts' clocks or measurements disagree. Both values are shown and no network / wait time is derived.",
+    "clockShift_one": "{{count, number}} transaction started before its caller or ended after it: its host's clock differs (by up to {{shift}}). It is drawn inside its caller; its panel shows the recorded start.",
+    "clockShift_other": "{{count, number}} transactions started before their callers or ended after them: their hosts' clocks differ (by up to {{shift}}). They are drawn inside their callers; each panel shows the recorded start."
   },
   "legend": {
+    "apps": "Applications",
     "label": "Legend",
-    "transaction": "Transaction",
     "call": "Caller HTTP step",
     "wait": "Network / wait",
     "external": "External call (not instrumented)",
-    "critical": "Critical path",
+    "critical": "Slowest path",
     "failed": "Failed",
+    "aboutPlacement": "About the bar positions",
     "estimated": "Caller steps and external calls are placed by their duration: the trace response does not include their start times."
   },
   "list": {
+    "title": "Timeline",
     "label": "Trace tree and timeline",
     "column": {
       "node": "Node",
@@ -100,12 +108,13 @@
     "missingCalleeNotInstrumented": "Transaction not instrumented",
     "queryAgain": "Query again",
     "error": "Error",
-    "critical": "On the critical path",
+    "critical": "On the slowest path",
     "root": "Root",
     "callerAbsent": "Caller not in the response",
     "profileSampledOut": "No profile",
     "profileLost": "Profile lost",
-    "noTime": "No time data"
+    "noTime": "No time data",
+    "clockShift": "Clock adjusted"
   },
   "tip": {
     "timing": "{{elapsed}} ({{share}} of the trace), starts at +{{offset}}",
@@ -130,8 +139,6 @@
     "profileCaptured": "Captured",
     "profileUnknown": "Unknown",
     "txId": "Transaction ID",
-    "yes": "Yes",
-    "no": "No",
     "openDetail": "Open transaction",
     "openDashboard": "Open application dashboard",
     "callerStep": "Caller HTTP step",
@@ -144,6 +151,19 @@
     "path": "Path pattern",
     "caller": "Caller transaction",
     "reason": "Reason",
-    "estimated": "Position estimated from the duration"
+    "estimated": "Position estimated from the duration",
+    "errorYes": "Failed",
+    "errorNone": "None",
+    "clockShift": "Moved {{shift}} to sit inside its caller (its host's clock differs)"
+  },
+  "flows": {
+    "title": "Calls between applications",
+    "description": "Which application called which in this trace, how often and for how long",
+    "calls": "calls",
+    "figures_one": "{{calls}} call · {{time}}",
+    "figures_other": "{{calls}} calls · {{time}}",
+    "errors_one": "{{errors}} failed",
+    "errors_other": "{{errors}} failed",
+    "onPath": "Slowest path"
   }
 }

@@ -24,14 +24,22 @@ import type { FilterValueLabel } from '../../../components/FilterChipBar';
 import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
 import { carriedState, StatsListQ } from '../../../state/urlState';
+import { ListTrendStrip } from '../common/AppTrendStrip';
 import { statsKey, useStatsQuery } from '../common/data';
 import { externalHref, xlogHref } from '../common/links';
 import type { SortOption } from '../common/ListControls';
+import { ListHeadline } from '../common/ListHeadline';
 import { applyClientFilters, xlogFilters } from '../common/model';
-import { StatsListShell } from '../common/StatsListShell';
+import { listTotalMs, useShareText } from '../common/share';
+import { StatsListShell, useWideScreen } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
-import { EXTERNAL_ACCESSORS, externalColumns, externalRowKey } from './externalColumns';
+import {
+  EXTERNAL_ACCESSORS,
+  EXTERNAL_NARROW_HIDDEN,
+  externalColumns,
+  externalRowKey,
+} from './externalColumns';
 
 const EMPTY_ROWS: readonly ExternalStats[] = [];
 
@@ -75,6 +83,9 @@ export function ExternalPage() {
     [appId, carried],
   );
   const estimated = rows.some((row) => row.estimated);
+  const totalMs = useMemo(() => listTotalMs(filtered.rows), [filtered.rows]);
+  const shareText = useShareText();
+  const wide = useWideScreen();
   const columns = useMemo(
     () =>
       externalColumns(t, {
@@ -83,8 +94,11 @@ export function ExternalPage() {
           void navigate(path);
         },
         estimated,
+        totalMs,
+        shareText,
+        narrow: !wide,
       }),
-    [t, detailHref, navigate, estimated],
+    [t, detailHref, navigate, estimated, totalMs, shareText, wide],
   );
 
   // The shell's chips name f.host keys with the host of the response.
@@ -100,7 +114,7 @@ export function ExternalPage() {
   const sortOptions = useMemo<SortOption[]>(
     () => [
       { field: 'sum_ms', label: t('stats:sort.sum_ms') },
-      { field: 'count', label: t('stats:sort.count') },
+      { field: 'count', label: t('stats:sort.countCalls') },
       { field: 'avg_ms', label: t('stats:sort.avg_ms') },
       { field: 'p95_ms', label: t('stats:sort.p95_ms') },
       { field: 'errors', label: t('stats:sort.errors') },
@@ -113,6 +127,12 @@ export function ExternalPage() {
     <StatsListShell
       testId="stats-external"
       title={t('stats:external.title')}
+      description={t('stats:external.description')}
+      headline={
+        <ListHeadline kind="external" rows={filtered.rows} range={range} name={(row) => row.host} />
+      }
+      narrowHidden={EXTERNAL_NARROW_HIDDEN}
+      trend={<ListTrendStrip list={list} />}
       caption={t('stats:external.caption')}
       list={list}
       sortOptions={sortOptions}

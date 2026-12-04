@@ -123,6 +123,10 @@ export default defineConfig({
     deviceScaleFactor: 1,
     locale: 'en-US',
     timezoneId: 'UTC',
+    // The light theme (ADR-0010 C-271): the UI follows prefers-color-scheme until a viewer picks a
+    // theme, so the emulated scheme is pinned (Playwright's default, stated so that the visual
+    // baselines never depend on it). There are no dark baselines.
+    colorScheme: 'light',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',

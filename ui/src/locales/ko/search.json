@@ -24,16 +24,15 @@
     "descriptionText": "이 텍스트를 포함하는 서비스·SQL·인스턴스 이름이 없습니다. 이름의 더 짧은 부분으로 찾아 보세요."
   },
   "notCollected": {
-    "all": "사용자 ID를 수집하지 않습니다: 이 환경의 모든 인스턴스가 사용자 ID 모드 off로 실행 중입니다. 사용자로 찾으려면 에이전트 설정의 capture.user-id.mode를 켜세요.",
+    "all": "사용자 ID를 수집하지 않습니다. 이 환경의 모든 인스턴스가 사용자 ID 모드 off로 실행 중입니다. 사용자로 찾으려면 에이전트 설정의 capture.user-id.mode를 켜세요.",
     "some": "인스턴스 {{total, number}}개 중 {{off, number}}개가 사용자 ID를 수집하지 않습니다(사용자 ID 모드 off). 그 인스턴스의 트랜잭션은 사용자 ID로 찾을 수 없습니다."
   },
   "caption": "검색 결과",
   "column": {
     "type": "종류",
     "label": "일치 항목",
-    "target": "열기"
+    "app": "애플리케이션"
   },
-  "open": "열기",
   "notOpenable": "열 화면 없음",
   "kind": {
     "tx": "트랜잭션 ID",
@@ -58,5 +57,10 @@
     "rangeInvalid": "이 검색에 맞지 않는 시간 범위입니다. 24시간 이하의 범위를 선택하세요.",
     "queryInvalid": "이 종류의 검색에 맞지 않는 검색어입니다. 확인 후 다시 검색하세요.",
     "other": "검색에 실패했습니다. 다시 시도하세요."
-  }
+  },
+  "description": "ID로 트랜잭션·트레이스 하나를, 사용자나 요청의 트랜잭션을, 이름으로 서비스·SQL·인스턴스를 찾습니다.",
+  "resultsTitle": "검색 결과",
+  "count_other": "결과 {{count, number}}건",
+  "countFirst_other": "결과 {{count, number}}건 중 처음 {{shown, number}}건",
+  "showAll_other": "결과 {{count, number}}건 모두 보기"
 }

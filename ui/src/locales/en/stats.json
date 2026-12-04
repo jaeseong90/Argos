@@ -9,11 +9,16 @@
     "error_rate": "Error rate",
     "timeouts": "Timeouts",
     "first_seen": "First seen",
-    "last_seen": "Last seen"
+    "last_seen": "Last seen",
+    "countRequests": "Requests",
+    "countExecutions": "Executions",
+    "countCalls": "Calls",
+    "countOccurrences": "Occurrences"
   },
   "limit": {
     "label": "Show",
-    "option": "Top {{n}}"
+    "option": "Top {{n}}",
+    "truncated": "Top {{n}} shown; more rows exist"
   },
   "split": {
     "label": "Split by version"
@@ -24,7 +29,15 @@
     "minute": "1-minute aggregates",
     "hour": "1-hour aggregates",
     "mixed": "raw data and aggregates",
-    "unknown": "not reported"
+    "unknown": "not reported",
+    "about": "About this data",
+    "explain": {
+      "raw": "Computed from every collected request in the range.",
+      "minute": "The range is long, so the figures come from 1-minute aggregates.",
+      "hour": "The range is long, so the figures come from 1-hour aggregates.",
+      "mixed": "Part of the range is older than the raw data retention: raw data and aggregates are combined.",
+      "unknown": "The server did not report where the figures come from."
+    }
   },
   "filterScope": {
     "client": "Filters narrow the top {{rows}} rows the server returned. Choose a larger Top N or another sort to look further.",
@@ -35,8 +48,9 @@
     "tooltip": "Percentiles estimated from latency buckets"
   },
   "delta": {
-    "points": "{{value}} pp",
-    "detail": "This range: {{current}}. Previous range: {{previous}}."
+    "points": "{{value}}pp",
+    "detail": "This range: {{current}}. Previous range: {{previous}}.",
+    "noComparison": "No comparison data for the previous range"
   },
   "state": {
     "refreshing": "Updating statistics…",
@@ -59,11 +73,17 @@
     "connectFailures": "Connection failures",
     "avg": "Average",
     "p95": "p95",
-    "p99": "p99"
+    "p99": "p99",
+    "occurrences": "Occurrences",
+    "requests": "Requests",
+    "executions": "Executions",
+    "calls": "Calls"
   },
   "rawWindow": {
     "text": "Instances, SQL statements and external calls come from raw data of {{from}} to {{to}} (at most the last 24 hours of the range).",
-    "none": "No raw data in this range: instance, SQL and external call breakdowns are not available. Choose a range within the raw data retention."
+    "none": "No raw data in this range: instance, SQL and external call breakdowns are not available. Choose a range within the raw data retention.",
+    "clipped": "Instances, SQL statements and external calls cover only {{from}} to {{to}}: the last 24 hours of the range.",
+    "tipLabel": "Where these rows come from"
   },
   "related": {
     "title": "Related transactions",
@@ -106,8 +126,13 @@
     "top_frame": "Top frame",
     "first_seen": "First seen",
     "last_seen": "Last seen",
-    "services": "Services (top 5)",
-    "versions": "Versions"
+    "versions": "Versions",
+    "affectedServices": "Affected services",
+    "countRequests": "Requests",
+    "countExecutions": "Executions",
+    "countCalls": "Calls",
+    "countOccurrences": "Occurrences",
+    "connect_failuresShort": "Conn. failures"
   },
   "breakdown": {
     "byVersion": "By version",
@@ -134,7 +159,8 @@
       "sqlEmpty": "No SQL statements recorded for this service in the raw data window.",
       "externalEmpty": "No external calls recorded for this service in the raw data window.",
       "errorsEmpty": "No errors for this service in the selected range."
-    }
+    },
+    "description": "Every request type of the application: how often it ran, how fast it answered and how often it failed."
   },
   "sql": {
     "title": "SQL",
@@ -149,7 +175,19 @@
     "exec": "Execution time (total)",
     "fetch": "Fetch time (total)",
     "wait": "Connection wait (total)",
-    "waitNotMeasured": "Connection wait is not attributed to single statements yet. See the connection wait of each transaction."
+    "waitNotMeasured": "Connection wait is not attributed to single statements yet. See the connection wait of each transaction.",
+    "detailDescription": "How often this statement runs, how long it takes, and which services run it.",
+    "summaryLabel": "Totals of this statement in the selected range",
+    "textShow": "Show the SQL text as captured",
+    "trendVolume": "Executions and error rate",
+    "description": "The SQL statements the application ran, the ones that took the most time first.",
+    "avg": "Average time",
+    "p95Slowest_one": "slowest of {{count}} databases",
+    "p95Slowest_other": "slowest of {{count}} databases",
+    "errorRate": "{{rate}} of executions",
+    "total": "Total time",
+    "totalParts": "execution [[exec]] · fetch [[fetch]]",
+    "waitNote": "Connection wait: [[wait]]."
   },
   "external": {
     "title": "External calls",
@@ -158,8 +196,12 @@
     "detailTitle": "External host",
     "detailEmptyTitle": "This host was not called in the selected range.",
     "xlogNote": "The XLog cannot filter by host: its link keeps the range and the kind only. The related transactions below called this host.",
+    "xlogNoteLabel": "About the XLog link",
+    "detailDescription": "How the calls to this host behave: how many, how fast, how many failed, and which services make them.",
+    "summaryLabel": "Calls to this host in the selected range",
     "calls": "Calls",
-    "errors": "Errors"
+    "errors": "Errors",
+    "description": "The outside services the application called: how often, how fast and how often the calls failed."
   },
   "errors": {
     "title": "Errors",
@@ -177,15 +219,16 @@
     "message": "Message pattern",
     "messageNote": "Numbers, identifiers and other variable parts are masked.",
     "stack": "Representative stack",
-    "appFramesUnknown": "Application frames are not highlighted: the application packages are not configured yet.",
+    "appFramesUnknown": "Application frames are not highlighted: the application packages are not set.",
     "appFramesBold": "Application frames are in bold.",
     "byService": "Affected services",
     "recent": "Last 10 transactions",
     "recentEmpty": "No transactions of this group in the raw data window. Widen the range or open the XLog.",
+    "detailDescription": "How often this error occurs, where it comes from, and what is being done about it.",
+    "summaryLabel": "Occurrences of this error group",
     "issue": {
       "title": "Issue status",
       "column": "Status",
-      "actionsColumn": "Actions",
       "filterLabel": "Status",
       "filter": {
         "open": "Open",
@@ -217,6 +260,8 @@
       "regressedNote": "This group was resolved and occurred again after that, so it is open again. Resolve it again once a new fix is out, or keep it open.",
       "history": "Status history",
       "historyEmpty": "No status changes yet.",
+      "historyEmptyNext": "Changes appear here when someone resolves, ignores or reopens this group.",
+      "rowActions": "Actions for this error group",
       "action": {
         "resolve": "Resolve",
         "ignore": "Ignore",
@@ -255,11 +300,37 @@
         "notFound": "This error group is not known to the server any more. Reload the page.",
         "invalid": "The status was not saved: check the version and the note (at most 128 and 500 characters).",
         "failed": "The status was not saved. Try again in a moment."
-      }
-    }
+      },
+      "statusOf": "Status: {{status}}. Change the status"
+    },
+    "description": "The errors the application raised, grouped by exception and message, with what is being done about them.",
+    "regressedTooltip": "Resolved before and occurred again after that",
+    "moreServices_one": "+{{count}}",
+    "moreServices_other": "+{{count}}",
+    "headline": {
+      "label": "Summary of the listed error groups",
+      "count": "Occurrences",
+      "groups": "Error groups",
+      "new": "New groups",
+      "newNote": "first seen in this range",
+      "regressed": "Regressed",
+      "regressedNote": "occurred again after being resolved",
+      "top": "Most frequent: [[name]] ([[share]] of the occurrences)"
+    },
+    "sinceInRange": "first in range [[time]]",
+    "appPackagesLink": "Set the application packages"
   },
   "hub": {
     "loading": "Loading the service…",
+    "description": "How this service performs: traffic, errors, response time, and where its time goes.",
+    "trendVolume": "Requests and error rate",
+    "headline": {
+      "label": "Summary of this service",
+      "p95": "p95 [[value]]",
+      "cost": "biggest cost: [[part]], [[share]] of each request ([[time]])",
+      "costNoTime": "biggest cost: [[part]], [[share]] of each request",
+      "topSql": "most run statement: [[name]] (in [[share]] of requests)"
+    },
     "trail": {
       "label": "Location",
       "services": "Services"
@@ -276,7 +347,7 @@
     "signals": {
       "label": "Key signals",
       "requests": "Requests",
-      "requestsLegend": "Calls per bucket",
+      "requestsLegend": "Requests/s",
       "requestsTotal": "{{value}} requests",
       "sparkLabel": "{{name}} over the selected range; dashed lines mark deploys",
       "errorRate": "Error rate",
@@ -284,10 +355,18 @@
       "errorsTotal": "{{value}} failed",
       "latency": "Response time",
       "p95Prefix": "p95",
-      "composition": "Time composition",
-      "compositionFoot": "Shares of the average request over the range",
       "deployLine_one": "Dashed line: deploy at {{time}}",
-      "deployLine_other": "Dashed lines: {{count}} deploys, latest at {{time}}"
+      "deployLine_other": "Dashed lines: {{count}} deploys, latest at {{time}}",
+      "apdex": "Apdex",
+      "apdexNone": "No HTTP or message requests",
+      "apdexRating": {
+        "excellent": "Excellent",
+        "good": "Good",
+        "fair": "Fair",
+        "poor": "Poor",
+        "unacceptable": "Unacceptable"
+      },
+      "apdexFoot": "Satisfied requests plus half of the tolerated, of all"
     },
     "time": {
       "title": "Where the time went",
@@ -295,17 +374,18 @@
       "avgUnknown": "Average request —",
       "sql": "SQL",
       "ext": "External calls",
-      "rest": "Rest",
-      "restLong": "Rest (application code and waits)",
+      "rest": "Code",
+      "restLong": "Code (app code and waits)",
       "unknown": "No time breakdown for this range: the service has no row in the services list.",
-      "barLabel": "SQL {{sql}}%, external calls {{ext}}%, rest {{rest}}% of the average request",
+      "barLabel": "SQL {{sql}}%, external calls {{ext}}%, code {{rest}}% of the average request",
       "overlap": "SQL and external calls overlap (asynchronous work), so the shares add up to more than the request time."
     },
     "versions": {
       "title": "Version comparison",
       "subtitle": "Each version over the selected range, in deploy order",
       "deployed": "Deployed",
-      "beforeRange": "Before the range"
+      "beforeRange": "Over 30 days ago",
+      "beforeDate": "Before {{date}}"
     },
     "histogram": {
       "title": "Latency distribution",
@@ -325,17 +405,21 @@
       "slowLink": "1s or slower: {{value}} · Explore",
       "empty": "No requests of this service in this window. Widen the range or check the kind.",
       "sampled": "Estimated from a sample: the server kept every failed and slow request and 1 in N of the others.",
-      "truncated": "Too many requests for one answer: normal requests are undercounted. Narrow the range for an exact distribution."
+      "truncated": "Too many requests for one answer: normal requests are undercounted. Narrow the range for an exact distribution.",
+      "percentilesServer": "Lines: p50 and p95 of the service",
+      "percentilesPoints": "Lines: p50 and p95 of these requests",
+      "logAxis": "Time axis is logarithmic"
     },
     "tabs": {
       "instances": "Instances",
-      "transactions": "Representative transactions"
+      "transactions": "Representative transactions",
+      "noteLabel": "About this tab"
     },
     "sql": {
       "share": "Share of requests",
       "transactions": "Transactions",
-      "avgPerExec": "Avg per execution",
-      "rowsPerExec": "Rows per execution",
+      "avgPerExec": "Avg per run",
+      "rowsPerExec": "Rows per run",
       "moreDbs_one": "+{{count}}",
       "moreDbs_other": "+{{count}}",
       "note": "Statements of this service's transactions. Average and rows are per execution over all services: executions per request are not recorded per service.",
@@ -351,7 +435,7 @@
       "slowest": "Slowest",
       "error": "Failed",
       "typical": "Near p50",
-      "composition": "SQL / external / rest",
+      "composition": "SQL / external / code",
       "compositionLabel": "SQL {{sql}}, external calls {{ext}}",
       "status": "HTTP",
       "empty": "No transactions of this service in the raw data window."
@@ -370,10 +454,13 @@
       "sqlTime": "SQL time {{value}}",
       "extTime": "External time {{value}}",
       "calls": "{{value}} calls (sample)",
-      "flagErrors": "{{value}} errors",
+      "flagErrors": "Errors: {{value}}",
+      "flagErrorsRate": "Errors {{rate}} ({{value}})",
       "flagSlowSql": "Slow SQL {{value}}",
       "flagErrorRate": "Errors {{value}}",
-      "flagSlowCalls": "Slow calls {{value}}"
+      "flagSlowCalls": "Slow calls {{value}}",
+      "showAll": "Show all ({{count}})",
+      "showFewer": "Show fewer"
     }
   },
   "sqlRunning": {
@@ -395,6 +482,65 @@
     "emptyTitle": "No SQL statement is running right now.",
     "emptyDescription": "Statements that run longer than the 5-second snapshot show here. Open the active transactions to see every running request.",
     "moreStatements_one": "{{count}} more statement on the active transactions screen",
-    "moreStatements_other": "{{count}} more statements on the active transactions screen"
+    "moreStatements_other": "{{count}} more statements on the active transactions screen",
+    "asOfNow_one": "{{requests}} request running SQL · as of now",
+    "asOfNow_other": "{{requests}} requests running SQL · as of now"
+  },
+  "share": {
+    "ofTotal": "{{share}} of the listed total time"
+  },
+  "headline": {
+    "label": "Summary of the listed rows",
+    "span": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days"
+    },
+    "join": ", ",
+    "vsPrevious": "[[change]] vs the previous [[span]]",
+    "stableVsPrevious": "about the same as the previous [[span]]",
+    "errorRate": "errors [[rate]]",
+    "noErrors": "no errors",
+    "stable": "stable",
+    "top": {
+      "services": "Most time spent: [[name]] ([[time]], [[share]] of the total)",
+      "sql": "Biggest cost: [[name]] ([[time]], [[share]] of SQL time)",
+      "external": "Most time spent: [[name]] ([[time]], [[share]] of the total)"
+    },
+    "rise": "Biggest p95 rise: [[name]] [[change]]",
+    "tile": {
+      "count": {
+        "services": "Requests",
+        "sql": "Executions",
+        "external": "Calls"
+      },
+      "perSecond": "{{rate}}",
+      "errorRate": "Error rate",
+      "errors_one": "{{value}} error",
+      "errors_other": "{{value}} errors",
+      "avg": "Average time",
+      "total": {
+        "services": "Total response time",
+        "sql": "Total SQL time",
+        "external": "Total call time"
+      },
+      "inRange": "in {{span}}",
+      "p95": "p95 response time",
+      "wholeApp": "whole application"
+    },
+    "basis": "Changes against the previous {{span}}",
+    "noBasis": "No comparison data for the previous {{span}}",
+    "subtitleLabel": "Where the time went",
+    "sparkLabel": "{{name}} over the selected range"
+  },
+  "appTrend": {
+    "title": "Application trend",
+    "description": "Requests per second, error rate and p95 of the whole application in the selected range",
+    "requests": "Requests/s",
+    "errorRate": "Error rate",
+    "p95": "p95 response time"
   }
 }

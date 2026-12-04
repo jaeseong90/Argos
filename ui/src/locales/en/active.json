@@ -10,29 +10,52 @@
         "instances": "Open instances"
       },
       "idle": {
-        "title": "Nothing is running now.",
-        "description": "The connected instances reported no running transaction in their latest snapshot."
+        "title": "Nothing is running right now. This is normal.",
+        "description": "Requests usually finish between two 5-second snapshots, so an empty list means they are fast. Slow or piled-up requests show up here as soon as they happen.",
+        "xlog": "See finished requests in XLog",
+        "alive_one": "Collection is working: the latest snapshot came {{seconds, number}}s ago from {{count, number}} instance.",
+        "alive_other": "Collection is working: the latest snapshot came {{seconds, number}}s ago from {{count, number}} instances.",
+        "aliveJustNow_one": "Collection is working: the latest snapshot came just now from {{count, number}} instance.",
+        "aliveJustNow_other": "Collection is working: the latest snapshot came just now from {{count, number}} instances.",
+        "aliveNoAge_one": "{{count, number}} instance reports snapshots.",
+        "aliveNoAge_other": "{{count, number}} instances report snapshots.",
+        "aliveNone": "No instance reports snapshots right now. Check the instances."
       },
       "filtered": {
         "title": "No running transaction matches the filters.",
         "description": "Clear the filters or choose all kinds to see the other running transactions.",
         "allKinds": "Show all kinds"
       }
-    }
+    },
+    "description": "Requests that are still running right now on each instance of this application. The agents send a snapshot every 5 seconds."
   },
   "summary": {
-    "total": "Running",
+    "total": "Running now",
     "max": "Most on one instance",
     "slowApproximate": "Estimated: some agents sent only their longest running transactions.",
     "ruleLink": "Alert rules for active transactions",
-    "ruleLinkNoPermission": "Editing alert rules needs the operator or administrator role."
+    "ruleLinkNoPermission": "Editing alert rules needs the operator or administrator role.",
+    "label": "Active transactions at a glance",
+    "totalSub": "requests in progress",
+    "slowSub": "running for a long time",
+    "maxNone": "no instance is busy",
+    "peak": "Busiest minute, last hour",
+    "peakSub": "average running requests",
+    "peakAt": "average at {{time}}",
+    "peakLoading": "checking the last hour",
+    "peakNone": "not recorded yet",
+    "instances": "Instances reporting",
+    "instancesSub": "a snapshot every 5s"
   },
   "asOf": {
-    "label": "As of {{seconds, number}} s ago",
-    "paused": "Paused · as of {{seconds, number}} s ago",
+    "label": "As of {{seconds, number}}s ago",
+    "paused": "Paused · as of {{seconds, number}}s ago",
     "none": "No snapshot yet",
     "title": "Age of the shown snapshot, measured on the server clock. Agents send a snapshot every 5 seconds.",
-    "polling": "Polling every 5 s"
+    "polling": "Polling every 5s",
+    "justNow": "As of just now",
+    "pausedJustNow": "Paused · as of just now",
+    "noInstance": "No instance reporting"
   },
   "pause": {
     "pause": "Pause",
@@ -40,7 +63,7 @@
     "hint": "Freeze the screen. Snapshots keep arriving; the newest one shows when you resume."
   },
   "stale": {
-    "badge": "Updates stopped {{seconds, number}} s",
+    "badge": "Updates stopped {{seconds, number}}s",
     "title": "No new snapshot arrived. The connection recovers automatically and the screen updates with the next snapshot."
   },
   "bars": {
@@ -55,13 +78,16 @@
     "approximateTitle": "Estimated split: the agent sent only its longest running transactions, and the others may fall into more than the first band.",
     "truncated": "The agent sent only its 500 longest",
     "detail": "Details",
-    "detailOf": "Instance {{id}} detail"
+    "detailOf": "Instance {{id}} detail",
+    "description": "Bar length is the number of running requests; the colours show how long they have been running.",
+    "offlineLabel": "Instances without a connected agent",
+    "noAgent": "No agent connected"
   },
   "band": {
     "legend": "Elapsed time colours",
-    "first": "< {{to}} s",
-    "middle": "{{from}}–{{to}} s",
-    "last": "≥ {{from}} s"
+    "first": "<{{to}}s",
+    "middle": "{{from}}–{{to}}s",
+    "last": "≥{{from}}s"
   },
   "thresholds": {
     "label": "Colour thresholds (s)",
@@ -72,9 +98,9 @@
     "reset": "Default",
     "error": {
       "notNumber": "Enter three numbers of seconds.",
-      "notPositive": "The first threshold must be above 0 s.",
+      "notPositive": "The first threshold must be above 0s.",
       "notAscending": "Each threshold must be larger than the one before.",
-      "tooLarge": "The thresholds can be at most 3,600 s."
+      "tooLarge": "The thresholds can be at most 3,600s."
     }
   },
   "state": {
@@ -103,7 +129,8 @@
     "virtualThreadTitle": "Runs on a virtual thread",
     "notCollected": "Not collected",
     "notCollectedTitle": "The agent of this instance does not collect this value.",
-    "instanceLink": "Open the instance detail"
+    "instanceLink": "Open the instance detail",
+    "description": "Longest running first. Select a row to record its stack or take a thread dump."
   },
   "actions": {
     "label": "Actions for the selected transaction",
@@ -118,5 +145,18 @@
     "noService": "The transaction has no service yet.",
     "finished": "No longer running in the latest snapshot",
     "clear": "Clear selection"
+  },
+  "guide": {
+    "title": "How to read this screen",
+    "what": "Every 5 seconds each agent reports the requests that are still running. They are grouped by how long they have been running: green is short, red is long (change the bands above the bars). Each request also shows what it is doing:",
+    "state": {
+      "SQL": "Waiting for a database query to return.",
+      "HTTP": "Waiting for an external host it called (HTTP or another service).",
+      "DBC": "Waiting for a free database connection from the pool. Many of these mean the pool is too small or connections are not returned.",
+      "METHOD": "Running application code, with no database or external call at the moment.",
+      "ASYNC": "Waiting for work it handed to another thread."
+    },
+    "whenTitle": "When does the list fill up?",
+    "when": "An empty list is the healthy normal: fast requests finish between two snapshots. Rows appear when requests are slow or pile up, for example a slow query, a hung external call or an exhausted connection pool. Create an alert rule to be told when that happens."
   }
 }

@@ -103,6 +103,15 @@ function row(key: string): HTMLElement {
   return element;
 }
 
+/**
+ * Presses an issue action of a list row: the row's status chip opens its menu (IssueStatusMenu, a
+ * portal on the body) that lists the actions of that status.
+ */
+function clickRowAction(key: string, testId: string): void {
+  fireEvent.click(within(row(key)).getByTestId('issue-status-menu'));
+  fireEvent.click(within(screen.getByTestId('issue-status-menu-list')).getByTestId(testId));
+}
+
 function lastListQuery(): URLSearchParams {
   const calls = stub.calls(LIST);
   return calls.at(-1)?.query ?? new URLSearchParams();
@@ -188,7 +197,7 @@ describe('error list issue status (T-UI-042)', () => {
     });
     await openList(RANGE_QUERY);
     const before = stub.calls(LIST).length;
-    fireEvent.click(within(row('61')).getByTestId('issue-action-resolve'));
+    clickRowAction('61', 'issue-action-resolve');
     const dialog = await screen.findByTestId('issue-dialog', {}, FIND);
     expect(dialog).toHaveAttribute('role', 'dialog');
     expect(screen.getByTestId('issue-dialog-version')).toHaveFocus();
@@ -219,13 +228,13 @@ describe('error list issue status (T-UI-042)', () => {
       return envelope({ group_id: BIG_ID, status: 'open', regressed: false, issue: ISSUE });
     });
     await openList(RANGE_QUERY);
-    fireEvent.click(within(row(BIG_ID)).getByTestId('issue-action-ignore'));
+    clickRowAction(BIG_ID, 'issue-action-ignore');
     const dialog = await screen.findByTestId('issue-dialog', {}, FIND);
     expect(screen.queryByTestId('issue-dialog-version')).not.toBeInTheDocument();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByTestId('issue-dialog')).not.toBeInTheDocument();
     expect(bodies).toEqual([]);
-    fireEvent.click(within(row(BIG_ID)).getByTestId('issue-action-keepOpen'));
+    clickRowAction(BIG_ID, 'issue-action-keepOpen');
     await screen.findByTestId('issue-dialog', {}, FIND);
     fireEvent.click(screen.getByTestId('issue-dialog-submit'));
     await waitFor(() => {
@@ -237,7 +246,7 @@ describe('error list issue status (T-UI-042)', () => {
     answerList();
     stub.on(PUT_61, () => errorBody(403, 'forbidden'));
     await openList(RANGE_QUERY);
-    fireEvent.click(within(row('61')).getByTestId('issue-action-ignore'));
+    clickRowAction('61', 'issue-action-ignore');
     await screen.findByTestId('issue-dialog', {}, FIND);
     fireEvent.click(screen.getByTestId('issue-dialog-submit'));
     expect(await screen.findByTestId('issue-dialog-error', {}, FIND)).toHaveTextContent(
@@ -261,7 +270,7 @@ describe('error detail issue status (T-UI-042)', () => {
     }, FIND);
   }
 
-  it('shows the regressed panel, who set it with the version and note, and the history', async () => {
+  it('shows the regressed note, the actions in the header and who set what in the history', async () => {
     const detail = errorGroupDetail({
       history: [
         { ...ISSUE, status: 'resolved' },
@@ -281,19 +290,27 @@ describe('error detail issue status (T-UI-042)', () => {
     const panel = screen.getByTestId('issue-panel');
     expect(panel).toHaveAttribute('data-regressed', 'true');
     expect(screen.getByTestId('issue-regressed-note')).toBeVisible();
-    expect(screen.getByTestId('issue-summary')).toHaveTextContent('Operator Kim');
-    expect(screen.getByTestId('issue-summary-version')).toHaveTextContent('1.5.0');
-    expect(screen.getByTestId('issue-summary-note')).toHaveTextContent('Fixed by the retry');
+    // The status reads once in the title and once per change: no separate status card.
+    expect(screen.getAllByTestId('issue-status-title')).toHaveLength(1);
+    expect(within(screen.getByTestId('stats-error-detail-header')).getByTestId('issue-panel')).toBe(
+      panel,
+    );
     expect(within(panel).getByTestId('issue-action-resolve')).toBeInTheDocument();
     expect(within(panel).getByTestId('issue-action-keepOpen')).toBeInTheDocument();
     const items = screen.getAllByTestId('issue-history-item');
     expect(items.map((item) => item.getAttribute('data-status'))).toEqual(['resolved', 'open']);
+    // Who set the current status, its version and its note: the newest change of the history.
+    expect(items[0]).toHaveTextContent('Operator Kim');
+    expect(items[0]).toHaveTextContent('1.5.0');
+    expect(items[0]).toHaveTextContent('Fixed by the retry');
     expect(items[1]).toHaveTextContent('Admin Lee');
   });
 
   it('says a group without a status is open and its history is empty', async () => {
     await openDetail();
-    expect(screen.getByTestId('issue-summary')).toHaveAttribute('data-set', 'false');
+    expect(screen.getByTestId('issue-status-title')).toHaveAttribute('data-status', 'open');
+    expect(screen.getByTestId('issue-panel')).toHaveAttribute('data-status', 'open');
+    expect(screen.queryByTestId('issue-regressed-note')).toBeNull();
     expect(screen.getByTestId('issue-history-empty')).toBeVisible();
   });
 

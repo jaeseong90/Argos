@@ -36,6 +36,7 @@ export async function preloadRoutes(): Promise<void> {
     import('../src/routes/Shell'),
     import('../src/routes/ScreenRoute'),
     import('../src/routes/TransactionAlias'),
+    import('../src/routes/NotFound'),
     import('../src/features/auth/LoginPage'),
     import('../src/features/auth/SetupPage'),
   ]);

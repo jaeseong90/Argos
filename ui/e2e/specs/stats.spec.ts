@@ -60,6 +60,7 @@ import {
 import { expectShell, expectUrl, horizontalOverflow } from '../fixtures/ui';
 import {
   expectBreakdown,
+  expectCapturedSqlText,
   expectCodeText,
   expectErrorDetail,
   expectListMatchesApi,
@@ -319,7 +320,7 @@ test(
       detail.sql_normalized,
       'normalized SQL',
     );
-    await expectCodeText(root.getByTestId('stats-sql-text'), detail.sql_text, 'original SQL');
+    await expectCapturedSqlText(root, detail);
   },
 );
 
@@ -915,8 +916,11 @@ test(
     const { group } = found;
 
     // The list: the group's top frame cell = the API's top_frame (the agent's first application
-    // frame, line-free; empty when the stack has none).
-    await page.goto(listPath);
+    // frame, line-free; empty when the stack has none). The column is in the Columns menu (hidden
+    // by default, docs/15 §13.1 review): the URL's cols= shows it.
+    await page.goto(
+      `${listPath}&cols=error_class,count,last_seen,issue_status,message_pattern,top_frame`,
+    );
     await expectStatsState(page, LIST_ROOT.errors);
     const table = statsTable(page, LIST_ROOT.errors);
     const rows = (await apiStatsList(api, 'errors', appId, listQueryOf(page.url()))).data;

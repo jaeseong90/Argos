@@ -3,7 +3,9 @@
 // The nine time series panels of the dashboard (docs/15 §9.2, 05 §2.3-2) on TimeSeriesChart: one
 // cursor for all (syncKey 'dashboard'), drag → global absolute range (live off), point click →
 // XLog at that time ± range/60 (min 1 minute), the baseline of the transaction series (dashed),
-// event markers (the `alert=` event emphasised) and collection outages shaded on every chart with
+// event markers on every chart, full on the TPS, response-time and error charts and quiet ticks on
+// the others (the `alert=` event emphasised on all nine), and collection outages shaded on every
+// chart with
 // the "N outages" legend (C-5, T-ACC-18 display). Notes say what a panel cannot show (active
 // transactions without samples, no pools, no error source). Each panel keeps a short summary of
 // its series values (`dashboard-chart-<panel>-values`, data-summary) for tests and tooling.
@@ -26,6 +28,12 @@ import {
 export const PANEL_HEIGHT_PX = 160;
 /** Cursor sync group of the dashboard's charts (docs/15 §9.2). */
 export const DASHBOARD_SYNC_KEY = 'dashboard';
+
+/**
+ * Panels with full event markers (glyphs, alert bands, legend entries): the traffic,
+ * response-time and error charts; the resource charts show quiet ticks (docs/15 §13.1).
+ */
+const MARKER_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(['tps', 'response', 'error-rate']);
 
 /** DOM id of a panel (tile click scrolls to it). */
 export function panelElementId(panel: PanelId): string {
@@ -140,6 +148,7 @@ export function DashboardCharts({
             range={range}
             baseline={panel.baseline}
             markers={markers}
+            markerStyle={MARKER_PANELS.has(panel.id) ? 'full' : 'quiet'}
             emphasizedMarkerId={emphasizedMarkerId}
             outages={outages}
             source={source}

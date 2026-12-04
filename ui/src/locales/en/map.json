@@ -4,9 +4,9 @@
     "env": "$t(common:term.applicationMap)"
   },
   "subtitle": {
-    "app": "Callers on the left, callees on the right",
-    "env": "Every application of the environment, its databases and the hosts it calls",
-    "allEnvs": "Every application, its databases and the hosts it calls",
+    "app": "Who calls this application and what it calls: callers on the left, callees on the right.",
+    "env": "How the applications of the environment call each other, and the databases and hosts they use.",
+    "allEnvs": "How the applications call each other, and the databases and hosts they use.",
     "envLabel": "Environment"
   },
   "depth": {
@@ -35,15 +35,12 @@
     "calls": "Calls",
     "transactions": "Transactions",
     "executions": "Executions",
-    "callsPerMin": "Calls/min",
-    "sqlTime": "SQL time",
+    "callsPerMin": "Calls per second",
+    "sqlTime": "SQL time (sum)",
     "timeoutRate": "Timeouts",
     "avg": "Average",
     "timeShare": "Share of caller time",
     "estimated": "p95 is estimated from latency buckets"
-  },
-  "unit": {
-    "perMin": "{{value}}/min"
   },
   "node": {
     "centre": "This application",
@@ -55,8 +52,7 @@
     }
   },
   "edge": {
-    "aria": "Call, {{rate}} per minute, error rate {{errors}}. Enter opens the details.",
-    "callsPerMin": "{{value}}/min"
+    "aria": "Call, {{rate}}, error rate {{errors}}. Enter opens the details."
   },
   "panel": {
     "close": "Close details",
@@ -89,11 +85,12 @@
     "app": "Application",
     "db": "Database",
     "external": "External host",
-    "width": "Line width: calls per minute",
+    "width": "Line width: calls per second",
     "ok": "Errors below 1%",
     "warn": "Errors 1% to 5%",
     "critical": "Errors 5% or more",
-    "trace": "Dashed: from traces"
+    "trace": "Dashed: from traces",
+    "group": "Databases and hosts of one application"
   },
   "empty": {
     "title": "No applications or calls in this range.",
@@ -110,5 +107,24 @@
   },
   "loading": {
     "label": "Loading the map"
+  },
+  "deps": {
+    "label": "Databases and external hosts",
+    "grouped": "Grouped per app",
+    "all": "Show all",
+    "hint_one": "Databases and hosts are grouped per application. Click a group to show them.",
+    "hint_other": "Databases and hosts are grouped per application ({{count, number}} groups). Click a group to show them."
+  },
+  "group": {
+    "databases_one": "{{count, number}} database",
+    "databases_other": "{{count, number}} databases",
+    "hosts_one": "{{count, number}} host",
+    "hosts_other": "{{count, number}} hosts",
+    "show": "Show",
+    "aria": {
+      "before": "Databases and hosts of",
+      "after": ":",
+      "type": "Group of databases and external hosts. Enter shows them."
+    }
   }
 }

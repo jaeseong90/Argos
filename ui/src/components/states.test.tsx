@@ -107,13 +107,13 @@ describe('ErrorState (docs/15 §6.7)', () => {
       />,
       { wrapper },
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Too many requests. Try again in 3 s.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many requests. Try again in 3s.');
     expect(screen.getByTestId('error-state-retry')).toBeDisabled();
-    expect(screen.getByTestId('error-state-retry')).toHaveTextContent('Retry in 3 s');
+    expect(screen.getByTestId('error-state-retry')).toHaveTextContent('Retry in 3s');
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(screen.getByTestId('error-state-retry')).toHaveTextContent('Retry in 2 s');
+    expect(screen.getByTestId('error-state-retry')).toHaveTextContent('Retry in 2s');
     act(() => {
       vi.advanceTimersByTime(2000);
     });

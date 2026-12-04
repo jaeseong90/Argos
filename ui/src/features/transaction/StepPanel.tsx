@@ -12,7 +12,6 @@
 import { useTranslation } from 'react-i18next';
 
 import { CodeBlock } from '../../components/CodeBlock';
-import { NavIcon } from '../../components/NavIcon';
 import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
 import { ValueText } from '../../components/ValueText';
@@ -407,20 +406,6 @@ export function GroupPanel({
         ) : null}
       </dl>
       {sql ? <SqlLinks sqlId={first.sql_id} links={links} onNavigate={onNavigate} /> : null}
-    </aside>
-  );
-}
-
-/** The panel without a selection: how to get one (docs/15 §13.1). */
-export function PanelPlaceholder() {
-  const { t } = useTranslation(['common', 'tx']);
-  return (
-    <aside className="tx-panel tx-panel--empty" data-testid="transaction-step-panel-empty">
-      <span className="tx-panel__empty-icon" aria-hidden="true">
-        <NavIcon name="explore" />
-      </span>
-      <p className="tx-panel__empty-title">{t('tx:panel.emptyTitle')}</p>
-      <p className="tx-muted">{t('tx:panel.emptyHint')}</p>
     </aside>
   );
 }

@@ -23,6 +23,7 @@ import {
   singleEqValue,
   xlogFilters,
   type FilterAccessors,
+  withValues,
 } from './model';
 
 interface Row {
@@ -238,5 +239,28 @@ describe('05 §2.0-5 markers and outages of the statistics trends', () => {
       { from: FROM + 3_000_000, to: null, reason: 'session_lost' },
     ]);
     expect(metaOutages(null)).toEqual([]);
+  });
+});
+
+describe('trend series with values (round 4 review P2)', () => {
+  const line = (key: string, values: (number | null)[]) => ({
+    key,
+    label: key,
+    unit: 'ms' as const,
+    values,
+  });
+
+  it('drops a series without a single value (its legend entry drew no line)', () => {
+    const kept = withValues([
+      line('avg_ms', [null, null]),
+      line('p95_ms', [120, null]),
+      line('p99_ms', [null, 900]),
+    ]);
+    expect(kept.map((item) => item.key)).toEqual(['p95_ms', 'p99_ms']);
+  });
+
+  it('keeps the first series alone when none has a value (the chart says it is empty)', () => {
+    const kept = withValues([line('avg_ms', [null]), line('p95_ms', [null])]);
+    expect(kept.map((item) => item.key)).toEqual(['avg_ms']);
   });
 });

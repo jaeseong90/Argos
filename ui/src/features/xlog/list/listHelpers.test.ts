@@ -118,8 +118,9 @@ describe('list columns (05 §2.1-8)', () => {
   it('T-UI-007 shows the start time as month, day and time of day with seconds (qa-ux-sec-7)', () => {
     const ms = Date.parse(row().ts);
     expect(cell(row(), 'ts')).toBe(formatListTime(ms, 'en'));
-    expect(formatListTime(ms, 'en')).toMatch(/^\d{2}\/\d{2}, \d{2}:\d{2}:\d{2}$/);
-    expect(formatListTime(ms, 'ko')).toMatch(/^\d{2}\. \d{2}\. \d{2}:\d{2}:\d{2}$/);
+    // One 24-hour form in every language, month-day first (docs/15 §12).
+    expect(formatListTime(ms, 'en')).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(formatListTime(ms, 'ko')).toBe(formatListTime(ms, 'en'));
     expect(formatListTime(ms, 'en')).not.toContain(String(new Date(ms).getFullYear()));
     expect(cell(row({ ts: 'not a time' }), 'ts')).toBeNull();
   });

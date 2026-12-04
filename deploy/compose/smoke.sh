@@ -18,7 +18,7 @@
 #                            sign out again. For a test right after the installation, before the
 #                            password was changed: afterwards it fails and counts as a failed sign-in
 #   --only CHECKS            run only these checks (comma-separated): files, ports, listen, images,
-#                            network, user, health, actuator, setup
+#                            network, user, health, actuator, proxy, setup
 #   -h, --help               show this text
 #
 # Exit codes: 0 every check passed (lines "NOT VERIFIABLE" name what this host cannot check);
@@ -34,7 +34,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 
 SERVER_UID=10001
-ALL_CHECKS="files ports listen images network user health actuator setup"
+ALL_CHECKS="files ports listen images network user health actuator proxy setup"
 FORBIDDEN="changeme password argos admin postgres clickhouse 123456 qwerty default"
 
 passed=0
@@ -248,6 +248,21 @@ published_ports() {
   }'
 }
 
+# Prints "<service> <state>" for every container of the same JSON (created, running, exited, ...).
+service_states() {
+  awk '{
+    s = $0
+    while (match(s, /"Service":"[^"]*"[^{}]*"State":"[^"]*"/)) {
+      obj = substr(s, RSTART, RLENGTH)
+      s = substr(s, RSTART + RLENGTH)
+      match(obj, /"Service":"[^"]*"/)
+      svc = substr(obj, RSTART + 11, RLENGTH - 12)
+      match(obj, /"State":"[^"]*"/)
+      print svc, substr(obj, RSTART + 9, RLENGTH - 10)
+    }
+  }'
+}
+
 bind_matches() { # bind_matches <published address> <configured bind>
   if [ "$2" = 0.0.0.0 ]; then
     case $1 in 0.0.0.0 | :: | -) return 0 ;; esac
@@ -272,6 +287,7 @@ check_ports() {
   seen_http=false
   seen_grpc=false
   seen_mgmt=false
+  seen_https=false
   while read -r addr port target; do
     [ -n "$port" ] || continue
     case $target in
@@ -298,6 +314,7 @@ check_ports() {
       443)
         $proxy_enabled || fail "port 443 is published ($addr) although ARGOS_PROXY is not true"
         [ "$target" = 443 ] || fail "host port 443 leads to container port $target"
+        seen_https=true
         ;;
       5432 | 8123 | 9000)
         fail "port $port is published on the host ($addr:$port -> $target); the databases must not publish ports (SEC-75)" ;;
@@ -307,9 +324,19 @@ check_ports() {
   done <"$tmp/ports"
   $seen_http || fail "port 8080 is not published"
   $seen_grpc || fail "port 9100 is not published"
+  if $proxy_enabled; then
+    # ADR-0010 C-272 (1): the proxy of compose.proxy.yaml must run and publish 443; docker compose
+    # up has been seen to leave it "created" while the other services were healthy.
+    proxy_state=$(service_states <"$tmp/ps.json" | awk '$1 == "proxy" { print $2; exit }')
+    [ "$proxy_state" = running ] \
+      || fail "ARGOS_PROXY=true but the proxy container is ${proxy_state:-missing}, not running: start it with ./argos-compose.sh up"
+    $seen_https || fail "ARGOS_PROXY=true but port 443 is not published"
+  fi
   if $mgmt_exposed; then
     $seen_mgmt || fail "ARGOS_MGMT_EXPOSE=true but 127.0.0.1:8081 is not published"
-    ok "published ports: 8080 and 9100, management 127.0.0.1:8081; no database port"
+    ok "published ports: 8080 and 9100, management 127.0.0.1:8081$(if $proxy_enabled; then printf ', proxy 443'; fi); no database port"
+  elif $proxy_enabled; then
+    ok "published ports: 443 (proxy, running), 127.0.0.1:8080 and 9100; no database or management port"
   else
     ok "published ports: exactly 8080 and 9100; no database or management port"
   fi
@@ -482,6 +509,23 @@ check_actuator() {
     esac
     ok "Actuator: 404 on 8080 (env, health, prometheus, info); management port not reachable from the host"
   fi
+}
+
+# ---------------------------------------------------------------------------------------------
+# proxy: with ARGOS_PROXY=true, HTTPS on 443 reaches the server through the proxy (docs/17 section
+# 3.10, ADR-0010 C-272 (1)). Nothing to check without the proxy.
+
+check_proxy() {
+  $proxy_enabled || return 0
+  command -v curl >/dev/null 2>&1 || die "curl is not installed"
+  b=$(env_value ARGOS_PROXY_BIND 0.0.0.0)
+  [ "$b" != 0.0.0.0 ] || b=127.0.0.1
+  # -k: the certificate names the public host, not this address (argos-install.sh checks the
+  # certificate itself); this check is about the path proxy -> server.
+  code=$(http_code "https://$b:443/api/v1/setup/status" -k)
+  [ "$code" = 200 ] \
+    || fail "https://$b:443/api/v1/setup/status through the proxy answers ${code:-000}, expected 200 (./argos-compose.sh logs proxy)"
+  ok "proxy: HTTPS on 443 reaches the server (GET /api/v1/setup/status through the proxy: 200)"
 }
 
 # ---------------------------------------------------------------------------------------------

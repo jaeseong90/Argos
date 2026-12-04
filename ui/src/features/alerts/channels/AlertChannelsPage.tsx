@@ -22,10 +22,13 @@ import {
 import type { Enveloped } from '../../../api/client';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { PageHeader } from '../../../components/PageHeader';
+import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { ValueText } from '../../../components/ValueText';
 import { useFormat } from '../../../i18n/format';
@@ -68,6 +71,8 @@ export function AlertChannelsPage() {
   const [confirmPending, setConfirmPending] = useState(false);
   const [secret, setSecret] = useState<OneTimeSecret | null>(null);
   const [test, setTest] = useState<TestState | null>(null);
+  // The table's row count and column chooser go into the card header.
+  const [tableToolbar, setTableToolbar] = useState<HTMLElement | null>(null);
 
   const channels = query.data?.data ?? [];
   const nameOf = (channelId: string): AlertChannel | undefined =>
@@ -151,6 +156,7 @@ export function AlertChannelsPage() {
       header: t('alerts:channels.column.name'),
       value: (row) => row.name,
       width: 200,
+      grow: 1,
       render: (row) => <SafeText value={row.name} data-testid="alert-channel-name" />,
     },
     {
@@ -189,13 +195,15 @@ export function AlertChannelsPage() {
       id: 'actions',
       header: t('alerts:channels.column.actions'),
       value: () => null,
-      width: 330,
+      width: 152,
       hideable: false,
+      sortable: false,
+      // "Send test" stays visible; edit, key rotation and delete are in the "⋯" menu (C-271).
       render: (row) => (
         <span className="alerts-actions">
           <button
             type="button"
-            className="control-button"
+            className="control-button control-button--dense"
             disabled={test?.pending === true}
             onClick={() => {
               void runTest(row);
@@ -204,40 +212,39 @@ export function AlertChannelsPage() {
           >
             {t('alerts:channels.action.test')}
           </button>
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setEditor({ mode: 'edit', channel: row });
-            }}
-            data-testid="alert-channel-edit"
-          >
-            {t('alerts:channels.action.edit')}
-          </button>
-          {row.type === 'webhook' ? (
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
-                setConfirmError(null);
-                setConfirm({ kind: 'rotate', channel: row });
-              }}
-              data-testid="alert-channel-rotate-key"
-            >
-              {t('alerts:channels.action.rotate')}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setConfirmError(null);
-              setConfirm({ kind: 'delete', channel: row });
-            }}
-            data-testid="alert-channel-delete"
-          >
-            {t('alerts:channels.action.delete')}
-          </button>
+          <RowActions
+            label={t('alerts:channels.action.more')}
+            items={[
+              {
+                label: t('alerts:channels.action.edit'),
+                onClick: () => {
+                  setEditor({ mode: 'edit', channel: row });
+                },
+                'data-testid': 'alert-channel-edit',
+              },
+              ...(row.type === 'webhook'
+                ? [
+                    {
+                      label: t('alerts:channels.action.rotate'),
+                      onClick: () => {
+                        setConfirmError(null);
+                        setConfirm({ kind: 'rotate', channel: row });
+                      },
+                      'data-testid': 'alert-channel-rotate-key',
+                    },
+                  ]
+                : []),
+              {
+                label: t('alerts:channels.action.delete'),
+                danger: true,
+                onClick: () => {
+                  setConfirmError(null);
+                  setConfirm({ kind: 'delete', channel: row });
+                },
+                'data-testid': 'alert-channel-delete',
+              },
+            ]}
+          />
         </span>
       ),
     });
@@ -264,27 +271,29 @@ export function AlertChannelsPage() {
       data-state={screenState}
       data-editable={canEdit ? 'true' : 'false'}
     >
-      <header className="alerts-page__header">
-        <h1 id="alert-channels-title" className="alerts-page__title">
-          {t('alerts:channels.title')}
-        </h1>
-        {canEdit ? (
-          <button
-            type="button"
-            className="control-button control-button--primary"
-            onClick={() => {
-              setEditor({ mode: 'new' });
-            }}
-            data-testid="alert-channel-new"
-          >
-            {t('alerts:channels.action.new')}
-          </button>
-        ) : (
-          <p className="alerts-muted" data-testid="alert-channels-read-only">
-            {t('alerts:channels.readOnly')}
-          </p>
-        )}
-      </header>
+      <PageHeader
+        titleId="alert-channels-title"
+        title={t('alerts:channels.title')}
+        description={t('alerts:channels.description')}
+        actions={
+          canEdit ? (
+            <button
+              type="button"
+              className="control-button control-button--primary"
+              onClick={() => {
+                setEditor({ mode: 'new' });
+              }}
+              data-testid="alert-channel-new"
+            >
+              {t('alerts:channels.action.new')}
+            </button>
+          ) : (
+            <span className="alerts-muted" data-testid="alert-channels-read-only">
+              {t('alerts:channels.readOnly')}
+            </span>
+          )
+        }
+      />
       {test === null ? null : (
         <div
           className="alerts-panel alerts-test-result"
@@ -337,54 +346,64 @@ export function AlertChannelsPage() {
           )}
         </div>
       )}
-      {screenState === 'loading' ? (
-        <LoadingState variant="table" slowHint="wait" data-testid="alert-channels-loading" />
-      ) : screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(query.error)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-          data-testid="alert-channels-error"
-        />
-      ) : screenState === 'empty' ? (
-        <EmptyState
-          title={t('alerts:channels.empty.title')}
-          description={
-            canEdit
-              ? t('alerts:channels.empty.descriptionAdmin')
-              : t('alerts:channels.empty.descriptionReadOnly')
-          }
-          actions={
-            canEdit
-              ? [
-                  {
-                    label: t('alerts:channels.action.new'),
-                    onClick: () => {
-                      setEditor({ mode: 'new' });
+      <Card
+        id="alert-channels-list"
+        className="alerts-channels"
+        title={t('alerts:channels.caption')}
+        flush
+        actions={<span ref={setTableToolbar} className="alerts-card-toolbar" />}
+      >
+        {screenState === 'loading' ? (
+          <LoadingState variant="table" slowHint="wait" data-testid="alert-channels-loading" />
+        ) : screenState === 'error' ? (
+          <ErrorState
+            error={errorInfo(query.error)}
+            onRetry={() => {
+              void query.refetch();
+            }}
+            data-testid="alert-channels-error"
+          />
+        ) : screenState === 'empty' ? (
+          <EmptyState
+            title={t('alerts:channels.empty.title')}
+            description={
+              canEdit
+                ? t('alerts:channels.empty.descriptionAdmin')
+                : t('alerts:channels.empty.descriptionReadOnly')
+            }
+            actions={
+              canEdit
+                ? [
+                    {
+                      label: t('alerts:channels.action.new'),
+                      primary: true,
+                      onClick: () => {
+                        setEditor({ mode: 'new' });
+                      },
+                      'data-testid': 'alert-channel-new-empty',
                     },
-                    'data-testid': 'alert-channel-new-empty',
-                  },
-                ]
-              : []
-          }
-          data-testid="alert-channels-empty"
-        />
-      ) : (
-        <DataTable
-          tableId="alert-channels"
-          caption={t('alerts:channels.caption')}
-          columns={columns}
-          rows={channels}
-          rowKey={(row) => row.channel_id}
-          dataComplete
-          rowAttributes={(row) => ({
-            'data-channel-id': row.channel_id,
-            'data-type': row.type,
-            'data-status': row.status,
-          })}
-        />
-      )}
+                  ]
+                : []
+            }
+            data-testid="alert-channels-empty"
+          />
+        ) : (
+          <DataTable
+            tableId="alert-channels"
+            caption={t('alerts:channels.caption')}
+            columns={columns}
+            rows={channels}
+            rowKey={(row) => row.channel_id}
+            dataComplete
+            toolbarTarget={tableToolbar}
+            rowAttributes={(row) => ({
+              'data-channel-id': row.channel_id,
+              'data-type': row.type,
+              'data-status': row.status,
+            })}
+          />
+        )}
+      </Card>
       {editor === null ? null : (
         <ChannelEditor
           channel={editor.mode === 'edit' ? editor.channel : null}

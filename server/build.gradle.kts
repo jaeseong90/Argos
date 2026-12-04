@@ -582,6 +582,36 @@ val aboutLicenseLists =
     }
   }
 
+// Agent download (ADR-0010 C-273): the agent tarball of this build (:agent:agent-dist agentTarball)
+// at argos/downloads/argos-agent.tar.gz of a class path root, which
+// io.argos.server.web.AgentDownloadController serves without sign-in at /downloads/argos-agent.tar.gz
+// (and the jar inside it at /downloads/argos-agent.jar). Like the About lists it goes into the boot
+// jar, the image and the integration and security test class paths, so the agent a server offers is
+// always of its own version; bootJar builds the agent for it. A server started from its classes
+// alone (IDE, unit and contract tests) has no tarball and answers 404 on those paths.
+val agentTarballScope = configurations.dependencyScope("agentTarball")
+val agentTarballFile: FileCollection =
+  configurations
+    .resolvable("agentTarballFile") {
+      extendsFrom(agentTarballScope.get())
+      attributes { attribute(Category.CATEGORY_ATTRIBUTE, objects.named("argos-agent-tarball")) }
+    }
+    .get()
+
+dependencies { "agentTarball"(project(":agent:agent-dist")) }
+
+/** The class path root that holds argos/downloads/argos-agent.tar.gz. */
+val agentDownloads =
+  tasks.register<Sync>("agentDownloads") {
+    group = "build"
+    description = "Stages the agent tarball served at /downloads/argos-agent.tar.gz (ADR-0010 C-273)."
+    into(layout.buildDirectory.dir("agent-downloads"))
+    into("argos/downloads") {
+      from(agentTarballFile)
+      rename { "argos-agent.tar.gz" }
+    }
+  }
+
 val rootLicenseFiles = files(layout.settingsDirectory.file("LICENSE"), layout.settingsDirectory.file("NOTICE"))
 
 serverBootJar {
@@ -592,6 +622,7 @@ serverBootJar {
     into("sbom") { from(serverSbom) }
   }
   from(aboutLicenseLists)
+  from(agentDownloads)
   exclude("META-INF/sbom/application.cdx.json")
   manifest { attributes("Sbom-Format" to "CycloneDX", "Sbom-Location" to "META-INF/sbom/server.cdx.json") }
 }
@@ -610,7 +641,7 @@ serverBootJar { finalizedBy(verifyServerJar) }
 // T-API-013a: the in-process server of the integration tests sees the same lists; AboutApiIT
 // compares them with the argos-deps.txt of the server and of the agent jar.
 tasks.named<Test>("integrationTest") {
-  classpath += files(aboutLicenseLists)
+  classpath += files(aboutLicenseLists, agentDownloads)
   val serverDeps = serverNotices.depsFile
   val agentDeps: FileCollection = agentDepsFile.get()
   inputs.file(serverDeps).withPropertyName("serverDepsManifest").withPathSensitivity(PathSensitivity.NONE)
@@ -640,7 +671,7 @@ val prepareServerImageFiles =
       from(serverNotices.noticesFile, serverNotices.depsFile)
       into("sbom") { from(serverSbom) }
     }
-    into("${ServerImage.APP_ROOT.removePrefix("/")}/resources") { from(aboutLicenseLists) }
+    into("${ServerImage.APP_ROOT.removePrefix("/")}/resources") { from(aboutLicenseLists, agentDownloads) }
   }
 
 jib {

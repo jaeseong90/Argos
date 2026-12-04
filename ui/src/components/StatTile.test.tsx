@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { deltaTone, DeltaValue } from './DeltaValue';
+import { deltaTone, DeltaValue, isSmallSample } from './DeltaValue';
 import { sparklinePath, StatTile } from './StatTile';
 import { installDomStubs } from './testing/dom';
 import { withI18n } from './testing/withI18n';
@@ -119,9 +119,48 @@ describe('DeltaValue and ValueText', () => {
     const { rerender } = render(<DeltaValue value={-0.05} goodWhen="down" />, { wrapper });
     expect(screen.getByTestId('delta')).toHaveTextContent('▼−5%(better)');
     rerender(<DeltaValue value={0.002} goodWhen="down" mode="absolute" unit="ratio" />);
-    expect(screen.getByTestId('delta')).toHaveTextContent('▲+0.2%(worse)');
+    expect(screen.getByTestId('delta')).toHaveTextContent('▲+0.20%(worse)');
     rerender(<DeltaValue value={null} goodWhen="up" />);
     expect(screen.getByTestId('delta')).toHaveTextContent('—');
+  });
+
+  it('rounds a change to its shown precision before the sign, arrow and colour (§13.1)', () => {
+    const { rerender } = render(<DeltaValue value={0.0004} goodWhen="down" />, { wrapper });
+    const delta = screen.getByTestId('delta');
+    expect(delta).toHaveAttribute('data-tone', 'neutral');
+    expect(delta).toHaveTextContent('0%(unchanged)');
+    expect(delta).not.toHaveTextContent('▲');
+    rerender(<DeltaValue value={-0.00003} goodWhen="down" mode="absolute" unit="ratio" />);
+    expect(screen.getByTestId('delta')).toHaveAttribute('data-tone', 'neutral');
+    expect(screen.getByTestId('delta')).not.toHaveTextContent('▼');
+    rerender(<DeltaValue value={null} goodWhen="up" hideMissing />);
+    expect(screen.getByTestId('delta')).not.toHaveTextContent('—');
+    expect(screen.getByTestId('delta')).toHaveAttribute('data-missing', 'true');
+  });
+
+  it('reads ten times or more as a multiple, and mutes a change from few samples (UI review round 3)', async () => {
+    installDomStubs();
+    const { rerender } = render(<DeltaValue value={11.3} goodWhen="down" />, { wrapper });
+    expect(screen.getByTestId('delta')).toHaveTextContent('▲×12(worse)');
+    rerender(<DeltaValue value={8.99} goodWhen="down" />);
+    expect(screen.getByTestId('delta')).toHaveTextContent('▲+899%(worse)');
+    // 3 executions before, 20 now: the change is shown, muted, and says why.
+    rerender(<DeltaValue value={5.67} goodWhen="down" sample={{ current: 20, previous: 3 }} />);
+    const delta = screen.getByTestId('delta');
+    expect(delta).toHaveClass('delta--muted');
+    expect(delta).toHaveAttribute('data-muted', 'true');
+    expect(delta).toHaveTextContent('▲+567%(few samples)');
+    expect(delta).not.toHaveTextContent('(worse)');
+    await userEvent.setup().hover(delta);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Few samples: 20 in this period and 3 in the comparison period.',
+    );
+    // Enough samples on both sides: coloured as usual.
+    rerender(<DeltaValue value={0.2} goodWhen="down" sample={{ current: 300, previous: 250 }} />);
+    expect(screen.getByTestId('delta')).not.toHaveClass('delta--muted');
+    expect(screen.getByTestId('delta')).toHaveAttribute('data-tone', 'bad');
+    expect(isSmallSample({ current: 29, previous: 1000 })).toBe(true);
+    expect(isSmallSample({ current: null, previous: 30 })).toBe(false);
   });
 
   it('T-UI-007 tells missing bytes and durations from zero', () => {
@@ -131,7 +170,7 @@ describe('DeltaValue and ValueText', () => {
     expect(screen.getByTestId('v')).toHaveTextContent('—');
     expect(screen.getByTestId('v')).toHaveAttribute('data-missing', 'noData');
     rerender(<ValueText value={0} unit="bytes" data-testid="v" />);
-    expect(screen.getByTestId('v')).toHaveTextContent('0 B');
+    expect(screen.getByTestId('v')).toHaveTextContent('0B');
     rerender(<ValueText value={0} unit="ms" data-testid="v" />);
     expect(screen.getByTestId('v')).toHaveTextContent('0ms');
     rerender(<ValueText value={5} unit="ms" measured={false} data-testid="v" />);

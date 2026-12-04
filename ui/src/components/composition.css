@@ -35,6 +35,12 @@
   height: 100%;
 }
 
+/* A 1px seam between neighbouring parts, so the grey "Code" part never reads as the empty track
+   (UI review round 3). The seam takes the card colour and does not change the proportions. */
+.composition__part + .composition__part {
+  box-shadow: inset 1px 0 0 var(--color-bg);
+}
+
 .composition__part--sql {
   background: var(--step-sql);
 }

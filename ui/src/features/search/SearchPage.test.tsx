@@ -165,8 +165,45 @@ describe('search: results (docs/14 §4.11)', () => {
     expect(links).toContain('/apps/1/stats/sql/9');
     expect(table).toHaveTextContent('No screen');
     expect(table).toHaveTextContent(payload);
+    // The searched text is marked in a text match (round 4); the label still reads whole.
+    const marked = within(table)
+      .getAllByTestId('search-label')
+      .find((label) => label.textContent === 'order-1');
+    expect(marked?.querySelector('mark')?.textContent).toBe('order');
     expect(findInjectedMarkup(screen.getByTestId('search'))).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+
+  it('shows the first 30 matches of a broad search, the application, and all on request', async () => {
+    stub.on(SEARCH, () =>
+      envelope({
+        type: 'auto',
+        matches: Array.from({ length: 35 }, (_, index) =>
+          match('service', `GET /api/${String(index)}`, '/apps/:appId/stats/services/:serviceId', {
+            appId: '1',
+            serviceId: String(index + 1),
+          }),
+        ),
+      }),
+    );
+    stub.on('GET /api/v1/apps', () =>
+      envelope([{ app_id: 1, name: 'order-api', env: 'prod', group: null }]),
+    );
+    await open('q=GET');
+    const table = await screen.findByTestId('data-table', {}, FIND);
+    expect(table.querySelectorAll('[data-row-key]')).toHaveLength(30);
+    expect(screen.getByTestId('search-count')).toHaveTextContent('First 30 of 35 results');
+    await waitFor(() => {
+      expect(table.querySelector('[data-row-key] [data-column="app"]')).toHaveTextContent(
+        'order-api',
+      );
+    }, FIND);
+    fireEvent.click(screen.getByTestId('search-show-all'));
+    await waitFor(() => {
+      expect(table.querySelectorAll('[data-row-key]')).toHaveLength(35);
+    }, FIND);
+    expect(screen.queryByTestId('search-show-all')).not.toBeInTheDocument();
+    expect(screen.getByTestId('search-count')).toHaveTextContent('35 results');
   });
 
   it('an instance match opens the instance of its application', async () => {

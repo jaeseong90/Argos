@@ -7,6 +7,7 @@
 import { useTranslation } from 'react-i18next';
 
 import type { AppMapNode } from '../data/mapApi';
+import type { ViewNode } from '../model/grouping';
 
 export interface StatusPillProps {
   readonly status: AppMapNode['status'];
@@ -25,7 +26,15 @@ export function StatusPill({ status, label }: StatusPillProps) {
 }
 
 /** The line icon of a node type (16 px, decorative). */
-export function MapNodeIcon({ type }: { readonly type: AppMapNode['type'] }) {
+export function MapNodeIcon({ type }: { readonly type: ViewNode['type'] }) {
+  if (type === 'group') {
+    return (
+      <svg className="map-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <rect x="2" y="2" width="9" height="9" rx="1.5" />
+        <path d="M5 13.5h7.5a1.5 1.5 0 0 0 1.5-1.5V4.5" />
+      </svg>
+    );
+  }
   if (type === 'db') {
     return (
       <svg className="map-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -50,8 +59,8 @@ export function MapNodeIcon({ type }: { readonly type: AppMapNode['type'] }) {
   );
 }
 
-/** The legend under the map (one line, wraps on narrow screens). */
-export function MapLegend() {
+/** The legend at the foot of the map card (one line, wraps on narrow screens). */
+export function MapLegend({ grouped = false }: { readonly grouped?: boolean }) {
   const { t } = useTranslation(['map', 'common']);
   return (
     <div className="map-legend" data-testid="map-legend">
@@ -68,6 +77,12 @@ export function MapLegend() {
         <MapNodeIcon type="external" />
         {t('map:legend.external')}
       </span>
+      {grouped ? (
+        <span className="map-legend__item" data-testid="map-legend-group">
+          <MapNodeIcon type="group" />
+          {t('map:legend.group')}
+        </span>
+      ) : null}
       <span className="map-legend__item">
         <svg
           className="map-legend__line"

@@ -10,11 +10,16 @@ import { durationUnitFor, type DurationUnit } from './scale';
 import { STATUS_ERROR, STATUS_SLOW } from './XLogBuffer';
 import { formatDuration } from './xlogFormat';
 
+const MINUTE_MS = 60_000;
+
 export interface XLogFormat {
   /** Duration in the given unit, e.g. "1,200 ms", "1.2 s". */
   readonly duration: (ms: number, unit?: DurationUnit) => string;
-  /** Axis time label (HH:mm:ss, browser time zone). */
-  readonly axisTime: (ts: number) => string;
+  /**
+   * Axis time label in the browser time zone: "HH:mm" when the ticks are a minute or more apart
+   * (`stepMs`), "HH:mm:ss" otherwise or without a step (like the charts, charts/timeAxis.ts).
+   */
+  readonly axisTime: (ts: number, stepMs?: number) => string;
   /** Time with milliseconds for lists and tooltips. */
   readonly time: (ts: number) => string;
   readonly count: (value: number) => string;
@@ -34,6 +39,11 @@ export function useXLogFormat(): XLogFormat {
       second: '2-digit',
       hourCycle: 'h23',
     });
+    const axisMinutes = new Intl.DateTimeFormat(language, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
     const full = new Intl.DateTimeFormat(language, {
       hour: '2-digit',
       minute: '2-digit',
@@ -46,7 +56,8 @@ export function useXLogFormat(): XLogFormat {
       formatDuration((key, values) => t(key, values), ms, unit);
     return {
       duration,
-      axisTime: (ts) => axis.format(ts),
+      axisTime: (ts, stepMs) =>
+        stepMs !== undefined && stepMs >= MINUTE_MS ? axisMinutes.format(ts) : axis.format(ts),
       time: (ts) => full.format(ts),
       count: (value) => numbers.format(value),
       status: (status) => {

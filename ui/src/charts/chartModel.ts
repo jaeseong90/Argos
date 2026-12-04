@@ -5,7 +5,10 @@
 // (05 §2.0-5), marker grouping and emphasis (deep link 4), outage rectangles (C-5, D-18), baseline
 // values and the down-sampled rows of the accessible table.
 
+import type { ColorToken } from '../styles/tokens';
 import type { ValueUnit } from '../utils/format';
+
+import { seriesToken } from './metricColors';
 
 export type SeriesKind = 'line' | 'area' | 'bar';
 
@@ -17,8 +20,116 @@ export interface ChartSeries {
   readonly unit: ValueUnit;
   readonly values: readonly (number | null | undefined)[];
   readonly kind?: SeriesKind;
-  /** CSS colour; defaults to the series palette (styles/tokens.ts) by position. */
+  /**
+   * Colour token (styles/tokens.ts), resolved when the chart draws so a theme recolours it. Use
+   * metricColorToken() for a known metric (docs/15 §13.1). Default: the palette by position.
+   */
+  readonly colorToken?: ColorToken;
+  /** A fixed CSS colour instead of a token (rare: prefer colorToken, which follows the theme). */
   readonly color?: string;
+  /** Draws a dashed line (limits such as a maximum). */
+  readonly dash?: boolean;
+  /**
+   * Key of the series this one belongs to (a maximum next to its "used" line): drawn dashed in that
+   * series' colour, hidden and shown with it, not listed in the legend on its own (one legend note
+   * explains the dashed lines), still in the tooltip and the accessible table.
+   */
+  readonly companionOf?: string;
+  /**
+   * Starts hidden: the legend item is shown unpressed and a click shows the series (p99 next to
+   * the average and p95, whose spikes would flatten the other lines). Its baseline line starts
+   * hidden too. A KPI strip still shows the value.
+   */
+  readonly defaultHidden?: boolean;
+}
+
+/**
+ * The order uPlot draws the series in: bars first, then areas and lines, each group in the given
+ * order, so a translucent bar never covers the main line (docs/15 §13.1).
+ */
+export function seriesDrawOrder(series: readonly Pick<ChartSeries, 'kind'>[]): number[] {
+  const indices = series.map((_, index) => index);
+  return [
+    ...indices.filter((index) => series[index]?.kind === 'bar'),
+    ...indices.filter((index) => series[index]?.kind !== 'bar'),
+  ];
+}
+
+/**
+ * Time after the end of a bucket during which its data may still arrive (agent batching and the
+ * server's ingest lag, about 5 s): a bucket younger than this is still filling.
+ */
+export const INGEST_GRACE_MS = 10_000;
+
+/**
+ * Index of the last bucket when it is still filling at `now` (its end plus the ingest grace lies
+ * after `now`), else null. The bucket width is the spacing of the last two timestamps (bucket
+ * starts); with fewer than two points nothing is known. A range that ends in the past never has
+ * one, so only charts whose range reaches "now" draw their last bucket as provisional.
+ */
+export function partialBucketIndex(
+  ts: readonly number[],
+  now: number,
+  graceMs: number = INGEST_GRACE_MS,
+): number | null {
+  const count = ts.length;
+  if (count < 2) {
+    return null;
+  }
+  const last = ts[count - 1] ?? Number.NaN;
+  const width = last - (ts[count - 2] ?? Number.NaN);
+  if (!Number.isFinite(width) || width <= 0) {
+    return null;
+  }
+  return last + width + graceMs > now ? count - 1 : null;
+}
+
+/** How a series is painted: a token (resolved at draw time) or a fixed CSS colour. */
+export interface SeriesPaint {
+  readonly token: ColorToken;
+  readonly color: string | null;
+  readonly dashed: boolean;
+}
+
+/**
+ * The paint of each series: an explicit colour, else the colour token, else the palette by the
+ * position among the series that are not companions; a companion takes its parent's paint, dashed.
+ */
+export function seriesPaints(series: readonly ChartSeries[]): SeriesPaint[] {
+  const byKey = new Map<string, SeriesPaint>();
+  const own: (SeriesPaint | null)[] = [];
+  let position = 0;
+  for (const item of series) {
+    if (item.companionOf !== undefined) {
+      own.push(null);
+      continue;
+    }
+    const paint: SeriesPaint = {
+      token: item.colorToken ?? seriesToken(position),
+      color: item.color ?? null,
+      dashed: item.dash === true,
+    };
+    position += 1;
+    byKey.set(item.key, paint);
+    own.push(paint);
+  }
+  return series.map((item, index) => {
+    const paint = own[index];
+    if (paint !== null && paint !== undefined) {
+      return paint;
+    }
+    const parent = item.companionOf === undefined ? undefined : byKey.get(item.companionOf);
+    return {
+      token: parent?.token ?? item.colorToken ?? seriesToken(index),
+      color: parent?.color ?? item.color ?? null,
+      dashed: true,
+    };
+  });
+}
+
+/** CSS colour of a paint for DOM swatches: `var(--token)` follows the theme without a re-render. */
+export function paintCss(paint: SeriesPaint): string {
+  return paint.color ?? `var(--${paint.token})`;
 }
 
 /** Comparison baseline (F-U19): the same series shifted by `offset`, keyed by series key. */
@@ -30,7 +141,9 @@ export interface ChartBaseline {
    * names its comparison period, docs/15 §9.16).
    */
   readonly label?: string;
-  /** One colour for every baseline line instead of its series colour (grey comparison, §9.16). */
+  /** One colour token for every baseline line instead of its series colour (grey, §9.16). */
+  readonly colorToken?: ColorToken;
+  /** A fixed CSS colour for every baseline line (prefer colorToken). */
   readonly color?: string;
 }
 
@@ -60,6 +173,44 @@ export interface ChartOutage {
 export interface TimeRange {
   readonly from: number;
   readonly to: number;
+}
+
+/** The colour token of a marker: alert severity, primary for deploys, muted otherwise. */
+export function markerColorToken(marker: Pick<ChartMarker, 'type' | 'severity'>): ColorToken {
+  if (marker.severity === 'critical') {
+    return 'sev-critical';
+  }
+  if (marker.severity === 'warn' || marker.type === 'alert') {
+    return 'sev-warn';
+  }
+  return marker.type === 'deploy' ? 'color-primary' : 'color-text-muted';
+}
+
+/** Marker types in the range, in first-seen order, with their count and most severe member. */
+export function markerLegend(
+  markers: readonly ChartMarker[],
+  range: TimeRange,
+): { readonly type: MarkerType; readonly count: number; readonly critical: boolean }[] {
+  const out = new Map<MarkerType, { type: MarkerType; count: number; critical: boolean }>();
+  for (const marker of markers) {
+    if (marker.ts < range.from || marker.ts > range.to) {
+      continue;
+    }
+    const entry = out.get(marker.type) ?? { type: marker.type, count: 0, critical: false };
+    entry.count += 1;
+    entry.critical = entry.critical || marker.severity === 'critical';
+    out.set(marker.type, entry);
+  }
+  return [...out.values()];
+}
+
+/**
+ * Markers drawn as a faint band rather than a dashed line: alert transitions and Apdex changes
+ * are states of the service, not changes made to it (docs/15 §13.1: subtle, only on the TPS,
+ * response-time and error charts that opt in).
+ */
+export function isBandMarker(type: MarkerType): boolean {
+  return type === 'alert' || type === 'apdex' || type === 'state';
 }
 
 /** Shapes of docs/15 §6.1: deploy ▲, start ●, stop ○, config ◆, alert transition ✱. */

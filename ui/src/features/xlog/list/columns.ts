@@ -22,34 +22,17 @@ import type { TFunction } from 'i18next';
 
 import type { TransactionSearchRow } from '../../../api/transactionSearch';
 import type { DataTableColumn } from '../../../components/DataTable';
+import { formatShortDateTime } from '../../../utils/format';
 
 export type TxRow = TransactionSearchRow;
 
-/** Bounded cache of the list's time formats per locale. */
-const LIST_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
-const LIST_TIME_FORMAT_LIMIT = 8;
-
 /**
- * The list's start time: month, day and time of day with seconds in the browser time zone
- * (docs/15 §12 Intl.DateTimeFormat, seconds), e.g. "11/15, 18:01:47" (en), "11. 15. 18:01:47" (ko).
+ * The list's start time: month, day and time of day with seconds in the browser time zone, in
+ * the one table form of every language ("11-15 18:01:47", formatShortDateTime; the range picker
+ * shows the year).
  */
 export function formatListTime(epochMs: number, locale: string): string {
-  let format = LIST_TIME_FORMATS.get(locale);
-  if (format === undefined) {
-    if (LIST_TIME_FORMATS.size >= LIST_TIME_FORMAT_LIMIT) {
-      LIST_TIME_FORMATS.clear();
-    }
-    format = new Intl.DateTimeFormat(locale, {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    });
-    LIST_TIME_FORMATS.set(locale, format);
-  }
-  return format.format(epochMs);
+  return formatShortDateTime(epochMs, locale);
 }
 
 /** Column ids (URL `cols=`, sort keys of the two server sorts). */
@@ -145,6 +128,7 @@ export function listColumns(
       sortable: false,
       mono: true,
       width: 184,
+      grow: 1,
     },
     {
       id: 'elapsed_ms',

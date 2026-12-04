@@ -40,7 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class IndexHtmlController {
 
   /** First path segments that are never a client route. */
-  static final String RESERVED = "api|actuator|ws|error|assets|v3|swagger-ui";
+  static final String RESERVED = "api|actuator|ws|error|assets|downloads|v3|swagger-ui";
 
   /** A first path segment of a client route: not reserved, no file extension. */
   private static final String FIRST_SEGMENT = "{first:^(?!(?:" + RESERVED + ")$)[^.]+$}";

@@ -9,15 +9,20 @@ import {
   MIN_TEXT_CONTRAST,
   parseCssColor,
   parseHexColor,
+  relativeLuminance,
 } from './contrast';
 import {
   colorTokens,
+  darkColorTokens,
   fontSizeTokens,
   layout,
   resolveColor,
   seriesColors,
   shapeTokens,
   spaceTokens,
+  themeColorTokens,
+  withAlpha,
+  type ColorScheme,
   type ColorToken,
 } from './tokens';
 
@@ -52,7 +57,52 @@ function cssCustomProperties(css: string): Map<string, string> {
   return properties;
 }
 
-const css = cssCustomProperties(tokensCss);
+/** The declarations of the first rule whose selector is exactly `selector` (no nested braces). */
+function ruleBody(source: string, selector: string): string {
+  const at = source.indexOf(`${selector} {`);
+  if (at < 0) {
+    throw new Error(`tokens.css has no rule ${selector}`);
+  }
+  const open = source.indexOf('{', at);
+  return source.slice(open + 1, source.indexOf('}', open));
+}
+
+/** The value of the color-scheme declaration of a rule body. */
+function colorScheme(body: string): string | undefined {
+  return /(?:^|[;\s])color-scheme:\s*([a-z ]+);/.exec(body)?.[1];
+}
+
+// ADR-0010 C-271: the light theme on :root; the dark theme twice with the same declarations, under
+// prefers-color-scheme (unless the page chose light) and under :root[data-theme='dark'].
+const lightBody = ruleBody(tokensCss, ':root');
+const darkMediaBody = ruleBody(
+  tokensCss.slice(tokensCss.indexOf('@media (prefers-color-scheme: dark)')),
+  ":root:not([data-theme='light'])",
+);
+const darkThemeBody = ruleBody(tokensCss, ":root[data-theme='dark']");
+const css = cssCustomProperties(lightBody);
+const darkMediaCss = cssCustomProperties(darkMediaBody);
+const darkThemeCss = cssCustomProperties(darkThemeBody);
+const THEMES: readonly (readonly [ColorScheme, Readonly<Record<ColorToken, string>>])[] = [
+  ['light', colorTokens],
+  ['dark', darkColorTokens],
+];
+/**
+ * Translucent tokens the dark theme redefines besides the colours: elevation, the dialog scrim and
+ * the chart's drag selection.
+ */
+const ELEVATION_TOKENS = [
+  'shadow-card',
+  'shadow-raised',
+  'shadow-topbar',
+  'shadow-popover',
+  'shadow-dialog',
+  'shadow-drawer',
+  'shadow-elevated',
+  'shadow-sticky-end',
+  'scrim',
+  'chart-selection',
+];
 
 /** Text colour on background: WCAG 1.4.3 (>= 4.5:1). */
 const TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
@@ -68,10 +118,14 @@ const TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ['color-primary-text', 'color-surface'],
   ['color-primary-text', 'color-hover'],
   ['color-on-primary', 'color-primary'],
+  ['color-on-primary', 'color-primary-hover'],
   // Text that sits straight on the page canvas (titles, notes, links between the cards).
   ['color-text', 'color-canvas'],
   ['color-text-muted', 'color-canvas'],
   ['color-primary-text', 'color-canvas'],
+  ['color-text', 'color-page'],
+  ['color-text-muted', 'color-page'],
+  ['color-primary-text', 'color-page'],
   // Navigation chrome: menu items, group headings and the brand on the dark column.
   ['color-ink-text', 'color-ink'],
   ['color-ink-text', 'color-ink-hover'],
@@ -104,6 +158,59 @@ const TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ['code-number', 'color-surface'],
   ['code-error', 'color-surface'],
   ['code-key', 'color-surface'],
+  // Status tints (docs/15 §13.1): labels, body text and muted text on a tinted card, row or pill.
+  ['status-up-text', 'status-up-bg'],
+  ['status-warn-text', 'status-warn-bg'],
+  ['status-warn-text', 'status-warn-pill-bg'],
+  ['sev-warn-text', 'status-warn-pill-bg'],
+  ['status-stale-text', 'status-stale-bg'],
+  ['status-down-text', 'status-down-bg'],
+  ['sev-critical-text', 'status-down-bg'],
+  ['color-error-text', 'status-down-bg'],
+  // Status pills (statusPill.css, map.css): "not responding" on the warning face.
+  ['status-stale-text', 'color-warning-bg'],
+  // Pairs the stylesheets use (found by scanning the rules): chosen rows and options, the brand
+  // on the navigation column, severity labels on notice faces.
+  ['color-info-text', 'color-selected'],
+  ['color-primary-text', 'color-selected'],
+  ['color-ink-text-strong', 'color-ink'],
+  ['color-ink-text-strong', 'color-ink-hover'],
+  ['sev-critical-text', 'color-error-bg'],
+  ['sev-warn-text', 'color-warning-bg'],
+  ['color-text', 'status-up-bg'],
+  ['color-text', 'status-warn-bg'],
+  ['color-text', 'status-stale-bg'],
+  ['color-text', 'status-down-bg'],
+  ['color-text-muted', 'status-up-bg'],
+  ['color-text-muted', 'status-warn-bg'],
+  ['color-text-muted', 'status-stale-bg'],
+  ['color-text-muted', 'status-down-bg'],
+  ['color-primary-text', 'status-down-bg'],
+  // Inverse tooltips on the XLog canvas.
+  ['color-inverse-text', 'color-inverse-bg'],
+  ['color-inverse-muted', 'color-inverse-bg'],
+  // Disabled controls keep readable body text around them (the disabled label itself is exempt).
+  ['color-text', 'color-disabled-bg'],
+  ['color-text-muted', 'color-disabled-bg'],
+  ['color-text', 'color-surface-muted'],
+  ['color-text-muted', 'color-surface-muted'],
+  // Elevation levels (ADR-0010 C-271): the chosen segment and the overlays (popups, dialogs).
+  ['color-text', 'color-raised'],
+  ['color-text-muted', 'color-raised'],
+  ['color-text', 'color-overlay'],
+  ['color-text-muted', 'color-overlay'],
+  ['color-primary-text', 'color-overlay'],
+  // White text on solid signal faces: alert count badges, danger buttons.
+  ['color-on-primary', 'sev-critical'],
+  ['color-on-primary', 'status-down'],
+  ['color-on-primary', 'sev-warn-solid'],
+  // XLog axis labels on the card.
+  ['xlog-axis-text', 'color-bg'],
+  // Sign-in and setup pages: text between the panel and the page edge.
+  ['color-text', 'color-backdrop-start'],
+  ['color-text', 'color-backdrop-end'],
+  ['color-text-muted', 'color-backdrop-start'],
+  ['color-text-muted', 'color-backdrop-end'],
 ];
 
 /** Graphical objects on background: WCAG 1.4.11 (>= 3:1). */
@@ -131,13 +238,71 @@ const NON_TEXT_PAIRS: readonly (readonly [ColorToken, ColorToken])[] = [
   ['series-6', 'color-bg'],
   ['series-7', 'color-bg'],
   ['series-8', 'color-bg'],
+  ['color-focus', 'color-overlay'],
+  ['color-border-strong', 'color-overlay'],
+  ['xlog-hover-ring', 'color-bg'],
 ];
 
 describe('design tokens (docs/15 §13)', () => {
-  it('declares every TypeScript colour token in tokens.css with the same value', () => {
+  it('declares every TypeScript colour token in tokens.css with the same value, in both themes', () => {
     for (const [name, value] of Object.entries(colorTokens)) {
       expect(css.get(name), `--${name}`).toBe(value);
     }
+    for (const [name, value] of Object.entries(darkColorTokens)) {
+      expect(darkThemeCss.get(name), `dark --${name}`).toBe(value);
+      expect(darkMediaCss.get(name), `dark (system) --${name}`).toBe(value);
+    }
+    expect(Object.keys(darkColorTokens).sort()).toEqual(Object.keys(colorTokens).sort());
+  });
+
+  it('declares the dark theme twice with the same declarations and nothing but colours and elevation (ADR-0010 C-271)', () => {
+    expect([...darkMediaCss.entries()]).toEqual([...darkThemeCss.entries()]);
+    expect(colorScheme(lightBody)).toBe('light');
+    expect(colorScheme(darkMediaBody)).toBe('dark');
+    expect(colorScheme(darkThemeBody)).toBe('dark');
+    for (const name of darkThemeCss.keys()) {
+      expect(name in colorTokens || ELEVATION_TOKENS.includes(name), `dark --${name}`).toBe(true);
+    }
+    for (const name of ELEVATION_TOKENS) {
+      expect(darkThemeCss.get(name), `dark --${name}`).toMatch(/rgb\(/);
+    }
+    // Every colour of the light block is a TypeScript token (so the dark theme redefines it).
+    for (const [name, value] of css) {
+      if (/^#[0-9a-f]{3,8}$/i.test(value)) {
+        expect(name in colorTokens, `--${name} is missing from colorTokens`).toBe(true);
+      }
+    }
+    // The dark theme is keyed on the attribute state/theme.ts writes, and on the system's scheme
+    // unless the page chose light.
+    expect(tokensCss).toContain(
+      "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {",
+    );
+  });
+
+  it('writes every colour token as #rrggbb (the XLog point layer packs them into pixels)', () => {
+    for (const [scheme, tokens] of THEMES) {
+      for (const [name, value] of Object.entries(tokens)) {
+        expect(value, `${scheme} ${name}`).toMatch(/^#[0-9a-f]{6}$/);
+      }
+    }
+  });
+
+  it('layers the dark surfaces: canvas < card < overlay < raised, soft borders, no pure black or white', () => {
+    const dark = darkColorTokens;
+    const l = (token: ColorToken): number => relativeLuminance(dark[token]);
+    expect(l('color-canvas')).toBeLessThan(l('color-bg'));
+    expect(l('color-bg')).toBeLessThan(l('color-overlay'));
+    expect(l('color-overlay')).toBeLessThan(l('color-raised'));
+    expect(l('color-bg')).toBeLessThan(l('color-hover'));
+    expect(l('color-overlay')).toBeLessThan(l('color-hover'));
+    expect(dark['color-canvas']).not.toBe('#000000');
+    expect(dark['color-text']).not.toBe('#ffffff');
+    // A border separates a card from the canvas without drawing a line across it.
+    expect(contrastRatio(dark['color-border'], dark['color-bg'])).toBeLessThan(1.6);
+    expect(contrastRatio(dark['chart-grid'], dark['color-bg'])).toBeLessThan(1.3);
+    // The light theme keeps its white levels (unchanged look).
+    expect(colorTokens['color-raised']).toBe(colorTokens['color-bg']);
+    expect(colorTokens['color-overlay']).toBe(colorTokens['color-bg']);
   });
 
   it('declares spacing, font sizes, shape and layout constants in tokens.css', () => {
@@ -152,6 +317,9 @@ describe('design tokens (docs/15 §13)', () => {
     expect(css.get('layout-menu-w-collapsed')).toBe('56px');
     expect(css.get('layout-content-pad')).toBe('16px');
     expect(css.get('focus-ring-w')).toBe('2px');
+    expect(css.get('control-h')).toBe('32px');
+    expect(fontSizeTokens['fs-title']).toBe(14);
+    expect(fontSizeTokens['fs-kpi']).toBe(22);
     expect(layout).toMatchObject({
       topBarHeight: 48,
       menuWidth: 200,
@@ -161,27 +329,120 @@ describe('design tokens (docs/15 §13)', () => {
     });
   });
 
+  it('declares the elevation and scrim tokens the screens use instead of raw shadows', () => {
+    for (const name of [
+      'shadow-card',
+      'shadow-raised',
+      'shadow-topbar',
+      'shadow-popover',
+      'shadow-dialog',
+      'shadow-drawer',
+      'shadow-elevated',
+      'shadow-sticky-end',
+      'scrim',
+    ]) {
+      expect(css.get(name), `--${name}`).toMatch(/rgb\(/);
+    }
+  });
+
+  it.each(THEMES)(
+    'keeps a status tint per status, fainter than the status colour (docs/15 §13.1, %s)',
+    (_scheme, tokens) => {
+      for (const status of ['up', 'warn', 'stale', 'down'] as const) {
+        const bg = tokens[`status-${status}-bg`];
+        const border = tokens[`status-${status}-border`];
+        // The face is close to the card, the border is visible against it, the dot stronger still.
+        expect(contrastRatio(bg, tokens['color-bg']), `${status} bg`).toBeLessThan(1.15);
+        expect(contrastRatio(border, bg), `${status} border`).toBeGreaterThan(1.2);
+        expect(contrastRatio(tokens[`status-${status}`], bg), `${status} dot`).toBeGreaterThan(
+          contrastRatio(border, bg),
+        );
+      }
+    },
+  );
+
   it('uses system fonts only: no bundled or remote font (C-169, O-P03)', () => {
     expect(tokensCss).not.toMatch(/@font-face|url\(|https?:\/\//i);
     expect(css.get('font-sans')).toMatch(/^system-ui,/);
     expect(globalCss).not.toMatch(/@font-face|url\(|https?:\/\//i);
   });
 
-  it('keeps every text/background pair at 4.5:1 or more (WCAG 1.4.3)', () => {
-    for (const [foreground, background] of TEXT_PAIRS) {
-      const ratio = contrastRatio(colorTokens[foreground], colorTokens[background]);
-      expect(ratio, `${foreground} on ${background} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(
-        MIN_TEXT_CONTRAST,
-      );
-    }
-  });
+  it.each(THEMES)(
+    'keeps every text/background pair at 4.5:1 or more (WCAG 1.4.3, %s)',
+    (scheme, tokens) => {
+      for (const [foreground, background] of TEXT_PAIRS) {
+        const ratio = contrastRatio(tokens[foreground], tokens[background]);
+        expect(
+          ratio,
+          `${scheme}: ${foreground} on ${background} = ${ratio.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    },
+  );
 
-  it('keeps status dots, severity colours, focus ring and chart series at 3:1 or more (WCAG 1.4.11)', () => {
-    for (const [foreground, background] of NON_TEXT_PAIRS) {
-      const ratio = contrastRatio(colorTokens[foreground], colorTokens[background]);
-      expect(ratio, `${foreground} on ${background} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(
+  it.each(THEMES)(
+    'keeps status dots, severity colours, focus ring and chart series at 3:1 or more (WCAG 1.4.11, %s)',
+    (scheme, tokens) => {
+      for (const [foreground, background] of NON_TEXT_PAIRS) {
+        const ratio = contrastRatio(tokens[foreground], tokens[background]);
+        expect(
+          ratio,
+          `${scheme}: ${foreground} on ${background} = ${ratio.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      }
+      const series = [1, 2, 3, 4, 5, 6, 7, 8].map(
+        (i) => tokens[`series-${String(i)}` as ColorToken],
+      );
+      expect(new Set(series).size).toBe(8);
+      const palette = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(
+        (i) => tokens[`xlog-cat-${String(i)}` as ColorToken],
+      );
+      expect(new Set([...palette, tokens['xlog-cat-other']]).size).toBe(13);
+    },
+  );
+
+  it.each(THEMES)(
+    'gives p95 (series-5) a hue clearly apart from the average, p99, error and up colours (%s)',
+    (scheme, tokens) => {
+      // Hue in degrees of a #rrggbb colour (HSL).
+      const hue = (hex: string): number => {
+        const [r, g, b] = parseHexColor(hex).map((value) => value / 255) as [
+          number,
+          number,
+          number,
+        ];
+        const max = Math.max(r, g, b);
+        const delta = max - Math.min(r, g, b);
+        if (delta === 0) {
+          return 0;
+        }
+        const sector =
+          max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+        return (sector * 60 + 360) % 360;
+      };
+      const p95 = hue(tokens['series-5']);
+      for (const other of ['series-1', 'series-4', 'status-down', 'status-up'] as const) {
+        const distance = Math.abs(p95 - hue(tokens[other]));
+        expect(
+          Math.min(distance, 360 - distance),
+          `${scheme}: p95 vs ${other}`,
+        ).toBeGreaterThanOrEqual(30);
+      }
+    },
+  );
+
+  it('keeps the dark XLog palette and points visible on a dark card, the "other" grey dimmer', () => {
+    const dark = darkColorTokens;
+    for (const token of ['point-normal', 'point-slow', 'point-error'] as const) {
+      expect(contrastRatio(dark[token], dark['color-bg']), token).toBeGreaterThanOrEqual(
         MIN_NON_TEXT_CONTRAST,
       );
+    }
+    const other = contrastRatio(dark['xlog-cat-other'], dark['color-bg']);
+    for (let i = 1; i <= 12; i += 1) {
+      const ratio = contrastRatio(dark[`xlog-cat-${String(i)}` as ColorToken], dark['color-bg']);
+      expect(ratio, `xlog-cat-${String(i)}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      expect(ratio, `xlog-cat-${String(i)} vs other`).toBeGreaterThan(other);
     }
     expect(seriesColors).toHaveLength(8);
     expect(new Set(seriesColors).size).toBe(8);
@@ -224,9 +485,34 @@ describe('design tokens (docs/15 §13)', () => {
     expect(theme.token.colorPrimary).toBe(colorTokens['color-primary']);
     expect(theme.token.colorSuccess).toBe(colorTokens['status-up']);
     expect(theme.token.colorError).toBe(colorTokens['status-down']);
+    expect(theme.token.colorBgElevated).toBe(colorTokens['color-overlay']);
     expect(theme.token.fontSize).toBe(13);
     expect(theme.token.motion).toBe(true);
     expect(createAntdTheme({ reducedMotion: true }).token.motion).toBe(false);
+  });
+
+  it('maps the dark tokens (or the values read from the page) to the Ant Design theme', () => {
+    const dark = createAntdTheme({ scheme: 'dark' });
+    expect(dark.token.colorBgContainer).toBe(darkColorTokens['color-bg']);
+    expect(dark.token.colorBgElevated).toBe(darkColorTokens['color-overlay']);
+    expect(dark.token.colorText).toBe(darkColorTokens['color-text']);
+    expect(dark.token.colorLink).toBe(darkColorTokens['color-primary-text']);
+    expect('colorBgSpotlight' in dark.token && dark.token.colorBgSpotlight).toBe(
+      darkColorTokens['color-inverse-bg'],
+    );
+    // Light keeps Ant Design's own derived hover, selection and tooltip colours.
+    expect('colorBgSpotlight' in createAntdTheme().token).toBe(false);
+    const read: ColorToken[] = [];
+    const fromPage = createAntdTheme({
+      scheme: 'dark',
+      color: (token) => {
+        read.push(token);
+        return themeColorTokens.dark[token];
+      },
+    });
+    expect(fromPage.token.colorPrimary).toBe(darkColorTokens['color-primary']);
+    expect(read).toContain('color-overlay');
+    expect(withAlpha('#2f6feb', 0.12)).toBe('rgba(47, 111, 235, 0.12)');
   });
 
   it('reads prefers-reduced-motion through matchMedia and tolerates its absence', () => {
@@ -251,5 +537,16 @@ describe('design tokens (docs/15 §13)', () => {
     } finally {
       document.documentElement.style.removeProperty('--series-2');
     }
+  });
+
+  it('falls back to the dark value under <html data-theme="dark"> (stylesheet not there yet)', () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    try {
+      expect(resolveColor('series-2')).toBe(darkColorTokens['series-2']);
+      expect(resolveColor('color-bg')).toBe(darkColorTokens['color-bg']);
+    } finally {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    expect(resolveColor('color-bg')).toBe(colorTokens['color-bg']);
   });
 });

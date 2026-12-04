@@ -7,21 +7,15 @@
 .trace-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.trace-page__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 600;
-}
-
-.trace-page__title .safe-text--mono {
+/* The trace id after the title (meta of the page header): mono, body size, never bold. */
+.trace-page__id {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-text-muted);
   font-size: var(--fs-md);
   font-weight: 400;
 }
@@ -32,11 +26,12 @@
   font-weight: 400;
 }
 
-/* Actions */
+/* Actions (right of the page header) */
 .trace-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
@@ -45,12 +40,112 @@
   font-size: var(--fs-sm);
 }
 
+.trace-actions__status:empty {
+  display: none;
+}
+
+/* An action that cannot be used here: aria-disabled, focusable for its tooltip (docs/15 §9.13). */
+.trace-action--unavailable,
+.trace-action--unavailable:hover {
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+/* Overview card: the root and the key figures, then the searched range as its footer line. */
+.trace-overview > .card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.trace-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) repeat(5, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.trace-summary__lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.trace-summary__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  min-width: 0;
+}
+
+.trace-summary__item,
+.trace-summary__figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trace-summary__figure {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.trace-summary dt {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-summary dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The root transaction: app (env) · service, one line at the title size. */
+.trace-summary__root {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+
+.trace-summary__root > .safe-text {
+  min-width: 0;
+}
+
+.trace-summary__root .safe-text--mono {
+  flex: 1 1 auto;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.trace-summary__figure[data-tone='warn'] .kpi-value__number {
+  color: var(--status-warn-text);
+}
+
 /* Searched range */
 .trace-window {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   font-size: var(--fs-sm);
 }
 
@@ -59,6 +154,7 @@
 }
 
 .trace-window__basis {
+  color: var(--color-text);
   font-weight: 600;
 }
 
@@ -67,14 +163,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.trace-window__hint {
-  color: var(--color-text-muted);
-}
-
 .trace-window__search {
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.trace-window > .trace-window__search {
+  margin-left: auto;
 }
 
 .trace-window__confirm-anchor {
@@ -87,70 +183,33 @@
   justify-content: center;
 }
 
-/* Summary */
-.trace-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
-  font-size: var(--fs-sm);
-}
-
-.trace-summary__item {
+/* Partial notices: one Notice with a list. */
+.trace-notices__list {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-}
-
-.trace-summary__item--wide {
-  flex: 1 1 280px;
-  max-width: 100%;
-}
-
-.trace-summary__item dt {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.trace-summary__item dd {
-  min-width: 0;
+  gap: var(--space-1);
   margin: 0;
-  overflow: hidden;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  padding: 0;
+  list-style: none;
 }
 
-.trace-notices {
-  margin-bottom: 0;
-}
-
-.trace-notices .partial-banner__list {
-  flex-direction: column;
-}
-
-/* Legend */
+/* Legend (toolbar of the timeline card): the applications, then the bar styles. */
 .trace-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1) var(--space-6);
+  min-width: 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.trace-legend__title {
-  font-weight: 600;
+  font-size: var(--fs-sm);
 }
 
 .trace-legend__list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1) var(--space-3);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -160,26 +219,26 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
 }
 
-.trace-legend__note {
-  flex-basis: 100%;
-  margin: 0;
+.trace-legend__list li > .safe-text {
+  max-width: 160px;
+  color: var(--color-text);
 }
 
 .trace-swatch {
   display: inline-block;
+  flex: none;
+  box-sizing: border-box;
   width: 16px;
-  height: 8px;
+  height: 10px;
   border-radius: 2px;
 }
 
-.trace-swatch--tx {
-  background: var(--color-primary);
-}
-
 .trace-swatch--call {
-  background: var(--step-http);
+  border: 2px solid var(--color-text-muted);
+  background: var(--color-surface);
 }
 
 .trace-swatch--wait {
@@ -191,26 +250,43 @@
 }
 
 .trace-swatch--external {
-  border: 1px dashed var(--color-text);
-  background: var(--step-http);
+  border: 2px dashed var(--color-text-muted);
+  background: var(--color-surface);
 }
 
 .trace-swatch--critical {
   outline: 2px solid var(--color-text);
-  background: var(--color-primary);
+  outline-offset: 0;
+  background: var(--color-text-muted);
 }
 
 .trace-swatch--failed {
   box-shadow: 0 0 0 2px var(--step-error);
-  background: var(--color-primary);
+  background: var(--color-text-muted);
 }
 
 /* List */
 .trace-timeline {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
+}
+
+/* The list edge to edge in its card: the card draws the frame, the list only a top rule. */
+.trace-timeline__card .virtual-rows {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+
+.trace-timeline__card > .card__toolbar {
+  padding-bottom: var(--space-1);
+}
+
+.trace-critical-time {
+  color: var(--color-text);
+  font-weight: 700;
 }
 
 .trace-caret {
@@ -236,6 +312,8 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+  /* Room before the instance column: a badge at the end ("프로파일 없음") never touches it. */
+  padding-right: var(--space-3);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -287,18 +365,36 @@
   color: inherit;
 }
 
+/* Row icons (NavIcon line icons, docs/15 §13.1): a fixed 16px slot so nothing moves when the
+   lazily loaded glyphs arrive. */
 .trace-icon {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1;
 }
 
 .trace-icon--critical {
   color: var(--color-text);
 }
 
+.trace-icon--inline {
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: inherit;
+  font-size: var(--fs-xs);
+}
+
 .trace-badge {
   flex: none;
   padding: 0 4px;
+  white-space: nowrap;
   border-radius: 3px;
   font-size: var(--fs-xs);
   line-height: 16px;
@@ -415,23 +511,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Node panel */
+/* Node panel: a card under the timeline. */
 .trace-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.trace-panel__title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
 }
 
 .trace-panel__fields {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-2) var(--space-4);
   margin: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
 }
 
 .trace-panel__field {
@@ -440,7 +543,7 @@
 
 .trace-panel__field dt {
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 
 .trace-panel__field dd {
@@ -502,35 +605,73 @@
   content: '';
 }
 
-.trace-icon--critical::before {
-  content: '\25C6';
-  font-size: var(--fs-xs);
+/* The slowest path in words: "app-01 → app-02" (the applications it crosses). */
+.trace-summary__path {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-1);
+  min-width: 0;
 }
 
-.trace-glyph {
+.trace-path__app {
   display: inline-flex;
-  flex: none;
-  justify-content: center;
-  width: 16px;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.trace-path__arrow,
+.trace-flow__arrow {
   color: var(--color-text-muted);
 }
 
-.trace-glyph--call::before {
-  content: '\21B3';
+/* A recorded start the timeline moved inside its caller (host clock differs). */
+.trace-panel__shift {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
-.trace-glyph--external::before {
-  content: '\2197';
+/* The calls between the trace's applications (a small application map of the trace). */
+.trace-flows__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.trace-glyph--warn::before {
-  content: '\26A0';
+.trace-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--fs-md);
 }
 
-.trace-glyph--pending::before {
-  content: '\25F7';
+.trace-flow:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
-.trace-glyph--unknown::before {
-  content: '?';
+.trace-flow__app {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.trace-flow__figures {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-flow__errors {
+  color: var(--color-error-text);
 }

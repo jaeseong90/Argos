@@ -274,6 +274,8 @@ export function DashboardPage() {
               endsNow={rangeEndsNow}
               kind={kind}
               activeHref={activeHref}
+              instances={model.instances}
+              peak={seriesPeak(model.series.active)}
             />
           </div>
         )}
@@ -322,7 +324,20 @@ export function DashboardPage() {
         model={model}
         historyHref={historyHref}
         controls={
-          <div className="dashboard-page__toggles">
+          // One "Compare with" group (round 4). The two choices stay separate: the changes on
+          // the key figures always have a basis (previous period or 7 days ago, server
+          // `tiles.delta.basis`, C-212 (1)·C-220 (5)), while the charts' baseline is optional and
+          // may be 1 day ago (docs/15 §9.2): one control could not say "changes against the
+          // previous period with a 7-day baseline" or a baseline of 1 day.
+          <div
+            className="dashboard-page__toggles dashboard-compare"
+            role="group"
+            aria-labelledby="dashboard-compare-label"
+            data-testid="dashboard-compare"
+          >
+            <span id="dashboard-compare-label" className="dashboard-compare__label">
+              {t('dashboard:compare.label')}
+            </span>
             <Segmented
               label={t('dashboard:tileRef.label')}
               value={state.tileRef}
@@ -335,6 +350,7 @@ export function DashboardPage() {
               }}
               data-testid="dashboard-tile-ref"
             />
+            <span className="dashboard-compare__divider" aria-hidden="true" />
             <Segmented
               label={t('dashboard:baseline.label')}
               value={state.baseline}
@@ -379,6 +395,17 @@ export function DashboardPage() {
       {body}
     </section>
   );
+}
+
+/** The highest value of a series (the busiest minute of the active gauge), or null. */
+function seriesPeak(values: readonly (number | null)[]): number | null {
+  let peak: number | null = null;
+  for (const value of values) {
+    if (value !== null && Number.isFinite(value) && (peak === null || value > peak)) {
+      peak = value;
+    }
+  }
+  return peak;
 }
 
 /** The key metrics card while its values load (docs/15 §13.1 skeleton in the shape of the card). */

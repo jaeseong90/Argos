@@ -76,7 +76,9 @@ test.describe('as an operator', () => {
       expect(target, 'an open seeded error group').toBeDefined();
       const groupId = target?.group_id ?? '';
       await openList(page, listPath(q));
-      await row(page, groupId).getByTestId('issue-action-resolve').click();
+      // The row's status chip opens the actions of its status (IssueStatusMenu).
+      await row(page, groupId).getByTestId('issue-status-menu').click();
+      await page.getByTestId('issue-status-menu-list').getByTestId('issue-action-resolve').click();
       const dialog = page.getByTestId('issue-dialog');
       await expect(dialog).toBeVisible();
       await page.getByTestId('issue-dialog-version').fill('9.9.9-e2e');
@@ -105,8 +107,15 @@ test.describe('as an operator', () => {
         timeout: 60_000,
       });
       await expect(page.getByTestId('issue-panel')).toHaveAttribute('data-status', 'resolved');
-      await expect(page.getByTestId('issue-summary-version')).toContainText('9.9.9-e2e');
+      await expect(page.getByTestId('issue-status-title')).toHaveAttribute(
+        'data-status',
+        'resolved',
+      );
+      // Who resolved it, in which version and why: the newest change of the history (the
+      // separate status card is gone, round 4 review P2).
       const history = page.getByTestId('issue-history-item').first();
+      await expect(history).toHaveAttribute('data-status', 'resolved');
+      await expect(history).toContainText('9.9.9-e2e');
       await expect(history).toContainText('Resolved by the e2e run <b>not bold</b>');
       expect(await history.locator('b').count(), 'the note is text').toBe(0);
 
@@ -131,8 +140,10 @@ test.describe('as an operator', () => {
         overflow.clientWidth,
       );
       await expectNoCriticalA11y(page, testInfo, 'error-issues');
-      const action = page.getByTestId('issue-action-ignore').first();
-      await action.click();
+      // "Ignore" is in the menu of the row's status chip (IssueStatusMenu).
+      await page.getByTestId('issue-actions').first().getByTestId('issue-status-menu').click();
+      await expectNoCriticalA11y(page, testInfo, 'error-issues-menu');
+      await page.getByTestId('issue-status-menu-list').getByTestId('issue-action-ignore').click();
       await expect(page.getByTestId('issue-dialog')).toBeVisible();
       await expectNoCriticalA11y(page, testInfo, 'error-issues-dialog');
       await page.getByTestId('issue-dialog-cancel').click();

@@ -241,7 +241,10 @@ export function DashboardGrid({
               <h2 className="cdash-widget__title">
                 <SafeText value={title} />
               </h2>
-              <span className="cdash-widget__type">{typeLabel(widget)}</span>
+              {editing ? (
+                // The widget type is an editing aid; in view mode the title names the widget.
+                <span className="cdash-widget__type">{typeLabel(widget)}</span>
+              ) : null}
               {editing ? (
                 <span className="cdash-widget__tools">
                   <button

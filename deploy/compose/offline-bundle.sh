@@ -1,10 +1,25 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# offline-bundle.sh: install the Docker Compose stack of Argos on a host without Internet access.
-# One machine with Docker and Internet access writes a bundle directory; the Argos host loads it.
+# offline-bundle.sh: the installation bundles of the Docker Compose stack of Argos. "bundle" writes
+# one archive for a host with Internet access (ADR-0010 C-272); "save" and "load" move everything,
+# the pinned database images too, to a host without Internet access.
 #
 # Usage:
+#   ./offline-bundle.sh bundle [--out DIR] [--server-image REF] [--agent-tarball FILE]
+#       On the build machine, in a git checkout, after ./gradlew :server:jibDockerBuild
+#       :agent:agent-dist:agentTarball. Writes DIR/argos-<version>.tar.gz (default DIR
+#       <repository>/build/bundle), which unpacks to argos-<version>/ with:
+#         argos-install.sh            the one-command installer (copy of deploy/compose/)
+#         argos-server-image.tar.gz   docker save of the server image (gzip)
+#         argos-agent-<version>.tar.gz  the agent tarball (the server also serves it at
+#                                     /downloads/argos-agent.tar.gz)
+#         deploy/                     git archive HEAD deploy (committed files only)
+#         README, SHA256SUMS
+#       The ClickHouse, PostgreSQL and nginx images are pulled by Docker at the first start. On
+#       the Argos host:
+#         tar xzf argos-<version>.tar.gz && cd argos-<version>
+#         sudo ./argos-install.sh --domain <name> --cert <full chain> --key <key>
 #   ./offline-bundle.sh save [--out DIR] [--server-image REF] [--agent-jar FILE] [--no-proxy]
 #       On the build machine, in a git checkout, after ./gradlew :server:jibDockerBuild (and
 #       :agent:agent-dist:agentJar). Writes DIR (default <repository>/build/offline-bundle/
@@ -271,12 +286,118 @@ cmd_load() {
   info "next: cd $dest/deploy/compose, put the gRPC certificate into tls/ (docs/install/compose.md section 4), then sudo ./argos-env-init.sh --public-url <URL> and sudo ./argos-compose.sh up"
 }
 
+# bundle (ADR-0010 C-272): one archive for a host with Internet access, with the one-command
+# installer at its top.
+cmd_bundle() {
+  out=
+  server_image=
+  agent_tarball=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --out) [ $# -ge 2 ] || die 2 "--out needs a directory"; out=$2; shift 2 ;;
+      --server-image) [ $# -ge 2 ] || die 2 "--server-image needs a reference"; server_image=$2; shift 2 ;;
+      --agent-tarball) [ $# -ge 2 ] || die 2 "--agent-tarball needs a file"; agent_tarball=$2; shift 2 ;;
+      -h | --help) usage; exit 0 ;;
+      *) die 2 "bundle: unknown argument: $1" ;;
+    esac
+  done
+  need docker git tar gzip sha256sum sed
+  root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || die 2 "bundle runs in a git checkout of Argos"
+  compose="$root/deploy/compose/compose.yaml"
+  [ -f "$compose" ] || die 2 "not found: $compose"
+  if [ -z "$server_image" ]; then
+    # shellcheck disable=SC2016 # matches the literal ${ARGOS_SERVER_IMAGE:-...} of compose.yaml
+    server_image=$(sed -n 's/^ *image: *\${ARGOS_SERVER_IMAGE:-\([^}]*\)}.*$/\1/p' "$compose" | head -n 1)
+  fi
+  docker image inspect "$server_image" >/dev/null 2>&1 \
+    || die 2 "the server image $server_image is not in the local image store: build it with ./gradlew :server:jibDockerBuild"
+  version=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$server_image" 2>/dev/null | tr -d '\r')
+  [ -n "$version" ] && [ "$version" != "<no value>" ] || version=${server_image##*:}
+  case $version in
+    '' | *[!0-9A-Za-z.+_-]*) die 2 "cannot tell the version of $server_image (label org.opencontainers.image.version)" ;;
+  esac
+  if [ -z "$agent_tarball" ]; then
+    agent_tarball=$root/agent/agent-dist/build/distributions/argos-agent-$version.tar.gz
+  fi
+  [ -f "$agent_tarball" ] \
+    || die 2 "the agent tarball $agent_tarball is missing: build it with ./gradlew :agent:agent-dist:agentTarball (or give --agent-tarball)"
+  git -C "$root" cat-file -e HEAD:deploy/compose/argos-install.sh 2>/dev/null \
+    || die 2 "deploy/compose/argos-install.sh is not committed: the bundle takes deploy/ from HEAD"
+
+  [ -n "$out" ] || out="$root/build/bundle"
+  mkdir -p "$out"
+  out=$(cd "$out" && pwd)
+  archive="$out/argos-$version.tar.gz"
+  [ ! -e "$archive" ] || die 2 "$archive exists: remove it or choose --out"
+
+  changes=$(git -C "$root" status --porcelain -- deploy)
+  if [ -n "$changes" ]; then
+    warn "deploy/ in the bundle is the committed state (HEAD); these local changes under deploy/ are not in it:"
+    printf '%s\n' "$changes" >&2
+  fi
+  stage=$(mktemp -d "$out/.argos-bundle.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  top="$stage/argos-$version"
+  mkdir "$top"
+  git -C "$root" -c tar.umask=022 archive --format=tar -o "$stage/deploy.tar" HEAD deploy
+  tar -xf "$stage/deploy.tar" -C "$top"
+  rm -f "$stage/deploy.tar"
+  cp "$top/deploy/compose/argos-install.sh" "$top/argos-install.sh"
+  chmod 0755 "$top/argos-install.sh"
+  info "saving $server_image (docker save | gzip)"
+  docker save -o "$stage/server-image.tar" "$server_image" || die 1 "docker save failed: $server_image"
+  gzip -c "$stage/server-image.tar" >"$top/argos-server-image.tar.gz" || die 1 "gzip failed"
+  rm -f "$stage/server-image.tar"
+  agent_name="argos-agent-$version.tar.gz"
+  cp "$agent_tarball" "$top/$agent_name"
+  cat >"$top/README" <<EOF
+Argos $version installation bundle
+
+  argos-install.sh            installs Argos with Docker Compose and HTTPS in one command
+  argos-server-image.tar.gz   the server image (docker save); argos-install.sh loads it
+  $agent_name   the Java agent with install.sh; the server serves the same file
+                              at https://<domain>/downloads/argos-agent.tar.gz
+  deploy/                     Compose files and scripts; the installation lives in deploy/compose
+  SHA256SUMS                  checksums; argos-install.sh checks them first
+
+On a Linux host (x86-64) with Docker Engine 24 or later and the Compose plugin v2.24 or later, and
+Internet access to Docker Hub for the ClickHouse, PostgreSQL and nginx images, as root:
+
+  sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key privkey.pem --tz Asia/Seoul
+
+--cert is the certificate of the domain with its intermediate CA certificates (--chain adds them
+from another file); --key is its unencrypted key. For an evaluation without a certificate:
+
+  sudo ./argos-install.sh --domain <name> --self-signed-tls
+
+Running it again keeps the configuration, the secrets and all data. ./argos-install.sh --help lists
+every option; the full guide is docs/install/compose.md of the Argos source.
+EOF
+  (cd "$top" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do
+    sha256sum "$f"
+  done >SHA256SUMS)
+  owner_opts=
+  if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    # Root unpacks with the stored owners: store root, not the build user.
+    owner_opts="--owner=0 --group=0 --numeric-owner"
+  fi
+  # shellcheck disable=SC2086 # empty or three options
+  tar $owner_opts -C "$stage" -czf "$archive.tmp" "argos-$version" || die 1 "cannot write $archive"
+  mv "$archive.tmp" "$archive"
+  rm -rf "$stage"
+  trap - EXIT
+  info "bundle written: $archive ($(du -h "$archive" 2>/dev/null | cut -f1))"
+  info "sha256: $(sha256sum "$archive" | cut -d' ' -f1)"
+  info "on the Argos host: tar xzf argos-$version.tar.gz && cd argos-$version && sudo ./argos-install.sh --domain <name> --cert <full chain> --key <key>"
+}
+
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 command=$1
 shift
 case $command in
+  bundle) cmd_bundle "$@" ;;
   save) cmd_save "$@" ;;
   load) cmd_load "$@" ;;
   -h | --help) usage ;;
-  *) die 2 "unknown command: $command (save or load)" ;;
+  *) die 2 "unknown command: $command (bundle, save or load)" ;;
 esac

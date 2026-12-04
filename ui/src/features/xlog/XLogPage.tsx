@@ -26,9 +26,11 @@ import { errorInfo } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
 import { toXlogPointFilters } from '../../api/transactionSearch';
 import type { ChartMarker } from '../../charts/chartModel';
+import { Card } from '../../components/Card';
 import { EmptyState, type StateAction } from '../../components/EmptyState';
 import { ErrorState, errorKind } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { PageHeader } from '../../components/PageHeader';
 import { PartialBanner } from '../../components/PartialBanner';
 import { useRegisterFilterLabels } from '../../routes/filterLabels';
 import { useAppId } from '../../routes/navigation';
@@ -56,7 +58,7 @@ import type { ListPreviewSource, XLogListChange } from './list/TxListPanel';
 import { UnappliedFilters } from './list/UnappliedFilters';
 import type { UseXLogLiveOptions, XLogLiveState } from './live/useXLogLive';
 import type { SummaryTiming } from './summary/summaryModel';
-import { XLogToolbar } from './toolbar/XLogToolbar';
+import { XLogThreshold, XLogToolbar } from './toolbar/XLogToolbar';
 
 import './xlogPage.css';
 
@@ -108,12 +110,12 @@ const LIVE_PENDING: XLogLiveState = { ...LIVE_IDLE, status: 'loading' };
 
 /** A relative range that is not live is resolved again at most once a minute (100,000 points). */
 export const STATIC_REFRESH_MS = 60_000;
-/**
- * Height of the chart, CSS px: at 1366×768 the chart and, beside the summary's first rows
- * (xlogPage.css), the list's header and first rows are on the first screen right after a drag,
- * without scrolling (docs/15 §9.3, §13; T-E2E-075 measures it). The rest scrolls vertically.
+/*
+ * Height of the chart: a share of the viewport set in CSS (xlogPage.css .xlog-page__chart,
+ * clamp(320px, 100vh - 416px, 720px)), so a 1920×1080 screen gets a tall plot and at 1366×768 the
+ * chart and, beside the summary's first rows, the list's header and first rows are still on the
+ * first screen right after a drag, without scrolling (docs/15 §9.3, §13; T-E2E-075 measures it).
  */
-export const CHART_HEIGHT_PX = 340;
 /** Live event markers are queried per whole minute, so the window's moves do not re-query. */
 const EVENT_STEP_MS = 60_000;
 /**
@@ -135,6 +137,8 @@ export function XLogPage() {
   const [liveBuffer] = useState(() => new XLogBuffer(DEFAULT_CAPACITY));
   const [attempt, setAttempt] = useState(0);
   const [selectedCount, setSelectedCount] = useState<number | null>(null);
+  // The chart card's header holds the colour legend (XLogCanvas renders it there).
+  const [legendHost, setLegendHost] = useState<HTMLSpanElement | null>(null);
 
   const live = state.live;
   const buffer = live ? liveBuffer : staticBuffer;
@@ -450,7 +454,9 @@ export function XLogPage() {
         sampling={sampling}
         selection={selection}
         incremental={live}
-        height={CHART_HEIGHT_PX}
+        height="fill"
+        framed={false}
+        legendTarget={legendHost}
         outages={outages}
         markers={markers}
         emphasizedMarkerId={state.alert ?? null}
@@ -461,6 +467,11 @@ export function XLogPage() {
       />
     );
   }
+
+  const selectVisible = (): void => {
+    canvasRef.current?.selectTimeBand(range.from, range.to);
+  };
+  const selectVisibleDisabled = buffer.size === 0;
 
   return (
     <section
@@ -474,34 +485,30 @@ export function XLogPage() {
       data-range-from={Math.round(range.from)}
       data-range-to={Math.round(range.to)}
     >
-      <header className="xlog-page__header">
-        <h1 id="xlog-page-title" className="xlog-page__title">
-          {t('xlog:page.title')}
-        </h1>
-        <XLogToolbar
-          colorBy={state.color}
-          onColorBy={(color) => {
-            set({ color }, { replace: true });
-          }}
-          yAxis={state.y}
-          onYAxis={(y) => {
-            set({ y }, { replace: true });
-          }}
-          threshold={threshold}
-          live={live}
-          liveAvailable={time.liveAvailable}
-          onLive={(next) => {
-            dispatch({ type: 'setLive', live: next });
-          }}
-          paused={liveData.paused}
-          onPause={liveData.pause}
-          onResume={liveData.resume}
-          onSelectVisible={() => {
-            canvasRef.current?.selectTimeBand(range.from, range.to);
-          }}
-          selectVisibleDisabled={buffer.size === 0}
-        />
-      </header>
+      <PageHeader
+        className="xlog-page__header"
+        title={t('xlog:page.title')}
+        titleId="xlog-page-title"
+        description={t('xlog:page.description')}
+        actions={
+          <XLogToolbar
+            colorBy={state.color}
+            onColorBy={(color) => {
+              set({ color }, { replace: true });
+            }}
+            yAxis={state.y}
+            onYAxis={(y) => {
+              set({ y }, { replace: true });
+            }}
+            live={live}
+            paused={liveData.paused}
+            onPause={liveData.pause}
+            onResume={liveData.resume}
+            onSelectVisible={selectVisible}
+            selectVisibleDisabled={selectVisibleDisabled}
+          />
+        }
+      />
       <UnappliedFilters
         unapplied={pointFilters.unapplied}
         title={t('xlog:page.unapplied')}
@@ -516,89 +523,118 @@ export function XLogPage() {
           onMarkers={setAlertMarkers}
         />
       </Suspense>
-      {noPoints ? (
-        <EmptyState
-          compact
-          title={t('xlog:page.empty.title')}
-          description={t('xlog:page.empty.description')}
-          onWidenRange={() => {
-            dispatch({ type: 'zoomOut' });
-          }}
-          onClearFilters={
-            state.filters.length > 0
-              ? () => {
-                  set({ filters: [] });
-                }
-              : undefined
-          }
-          excluded={
-            excludedTotal !== null && excludedTotal > 0
-              ? {
-                  count: excludedTotal,
-                  onOpen: () => {
-                    void navigate(`/apps/${String(appId)}/dashboard`);
-                  },
-                }
-              : null
-          }
-          data-testid="xlog-empty"
-        />
-      ) : null}
-      {staticData.refreshing && !live ? (
-        <p className="xlog-page__refreshing" role="status" data-testid="xlog-refreshing">
-          {t('xlog:page.refreshing')}
-        </p>
-      ) : null}
       {live ? (
         // The live notes (failed gap fill, REST polling) are rendered by the realtime part.
         <Suspense fallback={null}>
           <XLogLiveSource options={liveOptions} onState={setLiveReport} />
         </Suspense>
       ) : null}
-      <div className="xlog-page__chart">{chart}</div>
-      {hasData ? (
-        <Suspense fallback={null}>
-          <XLogAltTable buffer={buffer} from={range.from} to={range.to} />
-        </Suspense>
-      ) : null}
-      <SelectionAnnouncer count={state.sel === undefined ? null : selectedCount} />
-      <div className="xlog-page__results">
-        <Suspense fallback={null}>
-          <SelectionSummaryPanel
-            appId={appId}
-            query={{ time: state.time, kind: state.kind, filters: state.filters, sel: state.sel }}
-            buffer={buffer}
-            dictionary={dictionary}
-            sampling={sampling}
-            onFilter={(filters) => {
-              set({ filters });
-            }}
-            onClear={() => {
-              dispatch({ type: 'clearSelection' });
-            }}
-            explore={exploreLink}
-            onNavigate={(path) => {
-              void navigate(path);
-            }}
-            onComputed={onComputed}
-            announce={false}
-            onErrorClassNames={onErrorClassNames}
-          />
-          <TxListPanel
-            appId={appId}
-            query={{
-              time: state.time,
-              kind: state.kind,
-              filters: state.filters,
-              sort: state.sort,
-              sel: state.sel,
-              cols: state.cols,
-            }}
-            onQueryChange={onListChange}
-            back={back}
-            preview={listPreview}
-          />
-        </Suspense>
+      <div className="xlog-page__layout">
+        <Card
+          className="xlog-page__chart-card"
+          title={t('xlog:page.chartTitle')}
+          actions={
+            <>
+              {staticData.refreshing && !live ? (
+                <span className="xlog-page__refreshing" role="status" data-testid="xlog-refreshing">
+                  {t('xlog:page.refreshing')}
+                </span>
+              ) : null}
+              <span ref={setLegendHost} className="xlog-page__legend" />
+              <XLogThreshold threshold={threshold} />
+            </>
+          }
+          data-testid="xlog-chart-card"
+        >
+          <div className="xlog-page__chart">
+            {chart}
+            {noPoints ? (
+              <div className="xlog-page__empty">
+                <EmptyState
+                  compact
+                  title={t('xlog:page.empty.title')}
+                  description={t('xlog:page.empty.description')}
+                  onWidenRange={() => {
+                    dispatch({ type: 'zoomOut' });
+                  }}
+                  onClearFilters={
+                    state.filters.length > 0
+                      ? () => {
+                          set({ filters: [] });
+                        }
+                      : undefined
+                  }
+                  excluded={
+                    excludedTotal !== null && excludedTotal > 0
+                      ? {
+                          count: excludedTotal,
+                          onOpen: () => {
+                            void navigate(`/apps/${String(appId)}/dashboard`);
+                          },
+                        }
+                      : null
+                  }
+                  data-testid="xlog-empty"
+                />
+              </div>
+            ) : null}
+          </div>
+        </Card>
+        {hasData ? (
+          <Suspense fallback={null}>
+            <XLogAltTable buffer={buffer} from={range.from} to={range.to} />
+          </Suspense>
+        ) : null}
+        <SelectionAnnouncer count={state.sel === undefined ? null : selectedCount} />
+        <div className="xlog-page__panel xlog-page__side">
+          <div className="xlog-page__side-scroll">
+            <Suspense fallback={null}>
+              <SelectionSummaryPanel
+                appId={appId}
+                query={{
+                  time: state.time,
+                  kind: state.kind,
+                  filters: state.filters,
+                  sel: state.sel,
+                }}
+                buffer={buffer}
+                dictionary={dictionary}
+                sampling={sampling}
+                onFilter={(filters) => {
+                  set({ filters });
+                }}
+                onClear={() => {
+                  dispatch({ type: 'clearSelection' });
+                }}
+                explore={exploreLink}
+                onNavigate={(path) => {
+                  void navigate(path);
+                }}
+                onComputed={onComputed}
+                announce={false}
+                onErrorClassNames={onErrorClassNames}
+              />
+            </Suspense>
+          </div>
+        </div>
+        <div className="xlog-page__panel xlog-page__list">
+          <Suspense fallback={null}>
+            <TxListPanel
+              appId={appId}
+              query={{
+                time: state.time,
+                kind: state.kind,
+                filters: state.filters,
+                sort: state.sort,
+                sel: state.sel,
+                cols: state.cols,
+              }}
+              onQueryChange={onListChange}
+              back={back}
+              preview={listPreview}
+            />
+          </Suspense>
+        </div>
       </div>
     </section>
   );

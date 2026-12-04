@@ -29,6 +29,8 @@ import { queryKeys } from '../../../api/queryKeys';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
 import { AdminPrivacyQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
@@ -251,19 +253,21 @@ export function AdminPrivacyPage() {
       data-testid="admin-privacy"
       data-state={screenState}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-privacy-title" className="admin-page__title">
-          {t('admin:privacy.title')}
-        </h1>
-        <AdminAppPicker
-          apps={appList}
-          value={appId}
-          onChange={(next) => {
-            set({ app: next });
-          }}
-          disabled={apps.isPending}
-        />
-      </header>
+      <PageHeader
+        titleId="admin-privacy-title"
+        title={t('admin:privacy.title')}
+        description={t('admin:privacy.description')}
+        actions={
+          <AdminAppPicker
+            apps={appList}
+            value={appId}
+            onChange={(next) => {
+              set({ app: next });
+            }}
+            disabled={apps.isPending}
+          />
+        }
+      />
       {screenState === 'loading' ? (
         <LoadingState variant="table" data-testid="admin-privacy-loading" />
       ) : screenState === 'error' ? (
@@ -384,11 +388,13 @@ export function AdminPrivacyPage() {
               {t('admin:privacy.jobs.title')}
             </h2>
             {notices.length === 0 ? null : (
-              <ul className="admin-warning" data-testid="admin-privacy-notices">
-                {notices.map((code) => (
-                  <li key={code}>{noticeLabel(t, code)}</li>
-                ))}
-              </ul>
+              <Notice tone="warn" data-testid="admin-privacy-notices">
+                <ul>
+                  {notices.map((code) => (
+                    <li key={code}>{noticeLabel(t, code)}</li>
+                  ))}
+                </ul>
+              </Notice>
             )}
             {jobError === null ? null : (
               <ErrorState

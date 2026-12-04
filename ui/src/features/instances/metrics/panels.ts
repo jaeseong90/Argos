@@ -12,9 +12,16 @@
 // instances.ts) and keys every chart series by its stored name with labels, so a test compares a
 // panel's values with the API answer for the same names. A panel without any reported series says
 // "Not measured" instead of drawing empty lines; a bucket without samples stays null (D-09), never 0.
+//
+// Readability (docs/15 §13.1, ADR-0010 C-271): in the heap, memory pool and disk panels a limit
+// (maximum, total) is not a line of its own but a dashed companion in the colour of what it limits,
+// listed under that series in the tooltip and explained once in the legend; the memory pool panel
+// draws the 5 pools with the largest use (the others are counted in a note). `series` keeps every
+// series for the values summary; `chart` is what the chart draws.
 import type { Enveloped } from '../../../api/client';
 import type { InstanceMetrics, MetricName, MetricSeries } from '../../../api/instances';
 import type { ChartBaseline, ChartSeries } from '../../../charts/chartModel';
+import { seriesToken } from '../../../charts/metricColors';
 import type { ValueUnit } from '../../../utils/format';
 
 export type PanelId =
@@ -73,6 +80,8 @@ interface SeriesRule {
   readonly unit: ValueUnit;
   /** Labels whose values name the series (joined by a space), in this order. */
   readonly labels?: readonly string[];
+  /** This metric is the limit (maximum, total) of the panel's `used` series of the same name. */
+  readonly limit?: boolean;
 }
 
 export interface PanelDef {
@@ -86,14 +95,26 @@ export const PANELS: readonly PanelDef[] = [
     id: 'heap',
     rules: [
       { metric: 'jvm_memory_used_bytes', kind: 'memoryUsed', unit: 'bytes', labels: ['area'] },
-      { metric: 'jvm_memory_max_bytes', kind: 'memoryMax', unit: 'bytes', labels: ['area'] },
+      {
+        metric: 'jvm_memory_max_bytes',
+        kind: 'memoryMax',
+        unit: 'bytes',
+        labels: ['area'],
+        limit: true,
+      },
     ],
   },
   {
     id: 'memory-pools',
     rules: [
       { metric: 'jvm_memory_pool_used_bytes', kind: 'poolUsed', unit: 'bytes', labels: ['pool'] },
-      { metric: 'jvm_memory_pool_max_bytes', kind: 'poolMax', unit: 'bytes', labels: ['pool'] },
+      {
+        metric: 'jvm_memory_pool_max_bytes',
+        kind: 'poolMax',
+        unit: 'bytes',
+        labels: ['pool'],
+        limit: true,
+      },
     ],
   },
   {
@@ -134,6 +155,11 @@ export const PANELS: readonly PanelDef[] = [
     rules: [
       { metric: 'process_cpu_usage_ratio', kind: 'cpuProcess', unit: 'ratio' },
       { metric: 'system_cpu_usage_ratio', kind: 'cpuSystem', unit: 'ratio' },
+      // The names without the unit suffix (earlier agents, the storage generator): the server's
+      // dashboard reads both (sql/dashboard/metric_keys.*.sql), so the instance page does too
+      // (round 4: "CPU not reported" here while the dashboard drew it).
+      { metric: 'process_cpu_usage', kind: 'cpuProcess', unit: 'ratio' },
+      { metric: 'system_cpu_usage', kind: 'cpuSystem', unit: 'ratio' },
     ],
   },
   {
@@ -194,7 +220,13 @@ export const PANELS: readonly PanelDef[] = [
     id: 'disk',
     rules: [
       { metric: 'system_disk_used_bytes', kind: 'diskUsed', unit: 'bytes', labels: ['mount'] },
-      { metric: 'system_disk_total_bytes', kind: 'diskTotal', unit: 'bytes', labels: ['mount'] },
+      {
+        metric: 'system_disk_total_bytes',
+        kind: 'diskTotal',
+        unit: 'bytes',
+        labels: ['mount'],
+        limit: true,
+      },
     ],
   },
   {
@@ -265,11 +297,27 @@ export function agentNames(names: readonly MetricName[]): string[] {
 /** Translates a series label (the screen passes its t() switch). */
 export type SeriesLabeler = (kind: SeriesLabelKind, name: string) => string;
 
-export type PanelNote = 'notMeasured' | 'containerCpuLimit';
+export type PanelNote = 'notMeasured' | 'containerCpuLimit' | 'morePools';
+
+/**
+ * Memory pools drawn at most (the largest use first); the panel notes the others. Five (round 4):
+ * eight pools made a legend of nine names over four lines; the values summary lists every pool.
+ */
+export const MAX_DRAWN_POOLS = 5;
+
+/** What the dashed companion lines of a panel are. */
+export type CompanionKind = 'max' | 'total';
 
 export interface PanelModel {
   readonly id: PanelId;
+  /** Every series of the panel (values summary, tests). */
   readonly series: readonly ChartSeries[];
+  /** The series the chart draws: limits paired as dashed companions, at most 8 memory pools. */
+  readonly chart: readonly ChartSeries[];
+  /** What the dashed companion lines are, null without companions. */
+  readonly companion: CompanionKind | null;
+  /** Memory pools left out of the chart (note 'morePools'). */
+  readonly omitted: number;
   readonly baseline: ChartBaseline | null;
   readonly notes: readonly PanelNote[];
   /** CPU panel: the latest container CPU limit in cores, null when the agent reports none. */
@@ -290,6 +338,59 @@ export function seriesNamePart(
     .map((key) => labels[key])
     .filter((value): value is string => value !== undefined && value !== '')
     .join(' ');
+}
+
+interface Labelled {
+  readonly series: ChartSeries;
+  readonly name: string;
+  readonly limit: boolean;
+}
+
+/**
+ * The drawn series of a panel with limits: each `used` series followed by its limit (same name
+ * part) as a dashed companion, in one palette colour per name; groups ordered by the latest use,
+ * largest first, at most `max` groups. A limit that never had a positive value (an unbounded pool
+ * reports -1) is not drawn. Panels without limits and without a cap draw their series as they are.
+ */
+export function pairLimits(
+  entries: readonly Labelled[],
+  max: number = Number.POSITIVE_INFINITY,
+): { readonly chart: ChartSeries[]; readonly omitted: number; readonly paired: boolean } {
+  if (!entries.some((entry) => entry.limit) && !Number.isFinite(max)) {
+    return { chart: entries.map((entry) => entry.series), omitted: 0, paired: false };
+  }
+  const groups = new Map<string, { used: ChartSeries | null; limit: ChartSeries | null }>();
+  for (const entry of entries) {
+    const group = groups.get(entry.name) ?? { used: null, limit: null };
+    if (entry.limit) {
+      group.limit = entry.series;
+    } else {
+      group.used = entry.series;
+    }
+    groups.set(entry.name, group);
+  }
+  const ordered = [...groups.values()].sort(
+    (a, b) => (latestValue(b.used?.values ?? []) ?? -1) - (latestValue(a.used?.values ?? []) ?? -1),
+  );
+  const kept = ordered.slice(0, max);
+  const chart: ChartSeries[] = [];
+  let paired = false;
+  kept.forEach((group, index) => {
+    const colorToken = seriesToken(index);
+    if (group.used !== null) {
+      chart.push({ ...group.used, colorToken });
+    }
+    const limit = group.limit;
+    if (limit !== null && (latestValue(limit.values) ?? 0) > 0) {
+      if (group.used === null) {
+        chart.push({ ...limit, colorToken, dash: true });
+      } else {
+        chart.push({ ...limit, colorToken, companionOf: group.used.key });
+        paired = true;
+      }
+    }
+  });
+  return { chart, omitted: ordered.length - kept.length, paired };
 }
 
 /** The latest non-null value of a series, or null. */
@@ -364,22 +465,35 @@ export function buildPanels(
   }, null);
 
   return PANELS.map((panel) => {
-    const series: ChartSeries[] = (byPanel.get(panel.id) ?? []).map((one) => {
+    const entries: Labelled[] = (byPanel.get(panel.id) ?? []).map((one) => {
       const owner = RULE_OF.get(one.metric);
       const rule = owner?.rule;
+      const name = seriesNamePart(one.labels, rule?.labels ?? []);
       return {
-        key: one.name,
-        label: label(rule?.kind ?? 'memoryUsed', seriesNamePart(one.labels, rule?.labels ?? [])),
-        unit: rule?.unit ?? 'none',
-        values: one.value,
+        series: {
+          key: one.name,
+          label: label(rule?.kind ?? 'memoryUsed', name),
+          unit: rule?.unit ?? 'none',
+          values: one.value,
+        },
+        name,
+        limit: rule?.limit === true,
       };
     });
+    const series = entries.map((entry) => entry.series);
+    const drawn = pairLimits(
+      entries,
+      panel.id === 'memory-pools' ? MAX_DRAWN_POOLS : Number.POSITIVE_INFINITY,
+    );
     const notes: PanelNote[] = [];
     if (!reportedPanels.has(panel.id)) {
       notes.push('notMeasured');
     }
     if (panel.id === 'cpu' && cpuLimit !== null) {
       notes.push('containerCpuLimit');
+    }
+    if (drawn.omitted > 0) {
+      notes.push('morePools');
     }
     let panelBaseline: ChartBaseline | null = null;
     if (baseline !== null && series.length > 0) {
@@ -395,6 +509,9 @@ export function buildPanels(
     return {
       id: panel.id,
       series,
+      chart: drawn.chart,
+      companion: drawn.paired ? (panel.id === 'disk' ? 'total' : 'max') : null,
+      omitted: drawn.omitted,
       baseline: panelBaseline,
       notes,
       cpuLimitCores: panel.id === 'cpu' ? cpuLimit : null,

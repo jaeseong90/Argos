@@ -9,13 +9,14 @@
 // text nodes (SEC-60).
 import {
   groupMarkers,
+  markerColorToken,
   markerShape,
   outageRects,
   type ChartMarker,
   type ChartOutage,
   type MarkerShape,
 } from '../charts/chartModel';
-import { colorTokens } from '../styles/tokens';
+import { resolveColor, type ColorReader } from '../styles/tokens';
 
 import { xOf, type PlotScale } from './scale';
 
@@ -52,15 +53,13 @@ export interface TimeBand {
   readonly t2: number;
 }
 
-/** Colour of a marker (docs/15 §6.1: alert transitions in the severity colour). */
-export function markerColor(marker: ChartMarker): string {
-  if (marker.severity === 'critical') {
-    return colorTokens['sev-critical'];
-  }
-  if (marker.severity === 'warn' || marker.type === 'alert') {
-    return colorTokens['sev-warn'];
-  }
-  return marker.type === 'deploy' ? colorTokens['color-primary'] : colorTokens['color-text-muted'];
+/**
+ * Colour of a marker (docs/15 §6.1: alert transitions in the severity colour, deploys primary,
+ * others muted; the same tokens as TimeSeriesChart) in the theme in effect (`color`: resolveColor
+ * in the page, ADR-0010 C-271).
+ */
+export function markerColor(marker: ChartMarker, color: ColorReader = resolveColor): string {
+  return color(markerColorToken(marker));
 }
 
 /**
@@ -109,11 +108,12 @@ export function overlayMarkers(
   scale: PlotScale,
   markers: readonly ChartMarker[],
   emphasizedId: string | null | undefined,
+  color: ColorReader = resolveColor,
 ): OverlayMarker[] {
   return markerGroups(scale, markers, emphasizedId).map((group) => ({
     x: xOf(scale, group.lead.ts),
     shape: markerShape(group.lead.type),
-    color: markerColor(group.lead),
+    color: markerColor(group.lead, color),
     count: group.markers.length,
     emphasized: group.emphasized,
   }));

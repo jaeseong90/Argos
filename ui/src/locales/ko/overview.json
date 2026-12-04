@@ -7,9 +7,10 @@
     "empty": {
       "title": "보일 앱이 없습니다.",
       "description": "환경·그룹 필터를 지우거나 에이전트를 연결하세요. 에이전트가 처음 접속하면 앱이 등록됩니다.",
-      "noFilter": "아직 접속한 앱이 없습니다. Argos 에이전트로 앱을 기동하면 여기에 보입니다."
+      "noFilter": "아직 접속한 앱이 없습니다. Argos 에이전트로 앱을 시작하면 여기에 보입니다."
     },
-    "clearFilters": "환경·그룹 지우기"
+    "clearFilters": "환경·그룹 지우기",
+    "description": "모든 애플리케이션의 상태를 한눈에 봅니다. 값은 최근 5분, 추이는 최근 1시간입니다. 타일을 고르면 그 앱의 대시보드가 열립니다."
   },
   "table": {
     "caption": "앱 목록",
@@ -30,7 +31,7 @@
     "pinned": "주의 필요: 상단 고정"
   },
   "instances": {
-    "title": "인스턴스 {{total, number}}개 중 {{up, number}}개 UP"
+    "title": "인스턴스 {{total, number}}대 중 {{up, number}}대 정상"
   },
   "firing": {
     "notAvailableShort": "n/a",
@@ -73,6 +74,8 @@
       "unavailable": "사용할 수 없음: 이 서버는 아직 알림을 평가하지 않습니다.",
       "none": "발생 중인 알림이 없습니다.",
       "summary": "심각 {{critical, number}} · 경고 {{warn, number}}",
+      "summaryCritical": "심각 {{critical, number}}",
+      "summaryWarn": "경고 {{warn, number}}",
       "more_other": "+{{count, number}}건 더 보기",
       "all": "발생 중 알림 보기",
       "loading": "발생 중 알림을 불러오는 중…"
@@ -84,6 +87,8 @@
       "channelFailures": "채널 실패(24시간)",
       "sessions": "에이전트 세션",
       "certExpiry": "인증서 만료",
+      "certNone": "TLS 미사용",
+      "certNoneTitle": "수집기가 TLS 없이 동작해 만료될 인증서가 없습니다(또는 아직 인증서를 읽지 않았습니다).",
       "days_other": "{{count, number}}일",
       "notAvailable": "사용할 수 없음",
       "notAvailableTitle": "이 서버는 아직 이 값을 측정하지 않습니다."
@@ -96,18 +101,11 @@
       "more_other": "+앱 {{count, number}}개 더"
     }
   },
-  "status": {
-    "up": "정상",
-    "warn": "경고",
-    "down": "장애",
-    "stale": "응답 없음",
-    "unknown": "알 수 없음"
-  },
   "summary": {
     "label": "상태 요약",
     "apps": "앱",
     "instances": "인스턴스",
-    "instancesCount": "{{up, number}}/{{total, number}} UP"
+    "instancesCount": "{{up, number}}/{{total, number}}대 정상"
   },
   "tile": {
     "notUp_other": "인스턴스 {{count, number}}대 응답 없음",
@@ -115,13 +113,15 @@
     "instances": "인스턴스",
     "batches": "배치",
     "critical": "심각 {{count, number}}",
-    "warn": "경고 {{count, number}}"
+    "warn": "경고 {{count, number}}",
+    "deployed": "배포",
+    "noDeploy": "배포 기록 없음"
   },
   "events": {
     "title": "최근 이벤트",
-    "kinds": "배포 · 재기동 · 설정 변경 · 알림 전이",
+    "kinds": "배포 · 재기동 · 설정 변경 · 알림 상태 변화",
     "failed": "최근 이벤트를 불러오지 못했습니다. 1분 뒤 다시 조회합니다.",
-    "empty": "최근 24시간 동안 배포·재기동·설정 변경·알림 전이가 없습니다.",
+    "empty": "최근 24시간 동안 배포·재기동·설정 변경·알림 상태 변화가 없습니다.",
     "partial": "재기동·설정 변경은 앞의 앱 {{count, number}}개, 배포는 모든 앱 기준입니다.",
     "deployed": "배포",
     "deployedNoVersion": "배포",
@@ -130,5 +130,45 @@
     "config": "설정 변경",
     "firing": "알림 발생:",
     "resolved": "알림 해제:"
+  },
+  "kpi": {
+    "label": "보이는 앱의 핵심 수치",
+    "ofApps": "/ {{count, number}}개 앱",
+    "attention": {
+      "label": "주의 필요",
+      "none": "모든 앱 정상, 발생 중 알림 없음",
+      "down_other": "장애 {{count, number}}",
+      "stale_other": "응답 없음 {{count, number}}",
+      "warn_other": "경고 {{count, number}}",
+      "unknown_other": "알 수 없음 {{count, number}}",
+      "alerts_other": "알림 {{count, number}}",
+      "filter": "이 앱만 보기",
+      "showAll": "모든 앱 보기",
+      "showing_other": "주의가 필요한 앱 {{count, number}}개만 보고 있습니다."
+    },
+    "firing": {
+      "label": "발생 중 알림",
+      "none": "발생 중인 알림 없음",
+      "unavailable": "이 서버는 알림을 평가하지 않음",
+      "critical": "심각 {{count, number}}",
+      "warn_other": "경고 {{count, number}}",
+      "open": "발생 중 알림 열기"
+    },
+    "tps": {
+      "label": "처리량",
+      "sub": "모든 앱, 최근 5분",
+      "open": "애플리케이션 맵 열기"
+    },
+    "errorRate": {
+      "label": "에러율",
+      "sub": "전체 요청 기준, 최근 5분",
+      "sort": "앱을 에러율 순으로 정렬"
+    },
+    "instances": {
+      "label": "정상 인스턴스",
+      "allUp": "모든 인스턴스 정상",
+      "notUp_other": "{{count, number}}대 응답 없음",
+      "sort": "앱을 상태 순(나쁜 것 먼저)으로 정렬"
+    }
   }
 }

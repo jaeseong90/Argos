@@ -77,10 +77,16 @@ export type ScreenLabel =
 
 /**
  * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
- * (one application at a glance), analysis (from a service to the cause), alerts, administration
- * and about.
+ * (one application at a glance), analysis (from a service to the cause), alerts and administration.
+ * About and the open-source licences are in the account menu (UI review round 3).
  */
-export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'alerts' | 'admin' | 'about' | null;
+export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'alerts' | 'admin' | null;
+
+/** The scope controls of the top bar (docs/15 §3.2): application, environment, time, kind. */
+export type ScopeControl = 'app' | 'env' | 'time' | 'kind';
+
+/** Every scope control: screens that use none of them (settings, account, about). */
+const NO_SCOPE: readonly ScopeControl[] = ['app', 'env', 'time', 'kind'];
 
 export interface ScreenDef {
   /** Stable id (route id, menu key). */
@@ -97,6 +103,11 @@ export interface ScreenDef {
   readonly owner: string;
   /** The screen supports live mode (docs/15 §3.2 live toggle). */
   readonly live?: boolean;
+  /**
+   * Top-bar scope controls that do nothing on this screen: shown disabled with a tooltip that
+   * says so (UI review round 3). Default: none (every control applies).
+   */
+  readonly unusedControls?: readonly ScopeControl[];
   /**
    * The screen shows the URL filters as its own conditions (the transaction explorer), so the
    * shell does not repeat them in its filter chip bar.
@@ -132,6 +143,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'global',
     permission: 'view',
     owner: 'C-266 (F-U15)',
+    unusedControls: NO_SCOPE,
     load: () =>
       import('../features/custom-dashboards/CustomDashboardsPage').then(
         (m) => m.CustomDashboardsPage,
@@ -176,6 +188,9 @@ export const SCREENS: readonly ScreenDef[] = [
     // Live: the shell's overview subscription keeps the stale badge honest; the screen adds the
     // `alert` topic (pinned panel, badge, first page of events).
     live: true,
+    // The page has its own application filter (URL `app`); alerts have no transaction kind
+    // (UI review round 4: two application filters on one screen).
+    unusedControls: ['app', 'kind'],
     load: () => import('../features/alerts/history').then((m) => m.AlertHistoryPage),
   },
   {
@@ -187,6 +202,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'alerts',
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
+    unusedControls: ['app', 'time', 'kind'],
     load: () => import('../features/alerts/rules').then((m) => m.AlertRulesPage),
   },
   {
@@ -198,6 +214,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: null,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/alerts/rules').then((m) => m.AlertRuleEditorPage),
   },
   {
@@ -209,6 +226,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: null,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/alerts/rules').then((m) => m.AlertRuleEditorPage),
   },
   {
@@ -220,6 +238,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'alerts',
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/alerts/channels').then((m) => m.AlertChannelsPage),
   },
   {
@@ -231,6 +250,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'admin.view',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/apps/AdminAppsPage').then((m) => m.AdminAppsPage),
   },
   {
@@ -243,6 +263,7 @@ export const SCREENS: readonly ScreenDef[] = [
     // Administrators only, as the API (docs/14 §4.14, docs/16 §7.10; WO-39 PM question 1).
     permission: 'apps.manage',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () =>
       import('../features/admin/pending/AdminPendingPage').then((m) => m.AdminPendingPage),
   },
@@ -255,6 +276,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'admin.view',
     owner: 'WO-39',
+    unusedControls: ['app', 'env', 'kind'],
     load: () =>
       import('../features/admin/instances/AdminInstancesPage').then((m) => m.AdminInstancesPage),
   },
@@ -267,6 +289,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'tokens.manage',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/tokens/AdminTokensPage').then((m) => m.AdminTokensPage),
   },
   {
@@ -278,6 +301,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'config.push',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/config').then((m) => m.AdminConfigPage),
   },
   {
@@ -289,6 +313,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'users.manage',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/users/AdminUsersPage').then((m) => m.AdminUsersPage),
   },
   {
@@ -300,6 +325,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'audit.read',
     owner: 'WO-39',
+    unusedControls: ['app', 'env', 'kind'],
     load: () => import('../features/admin/audit').then((m) => m.AdminAuditPage),
   },
   {
@@ -311,6 +337,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: 'admin',
     permission: 'privacy.delete',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/privacy').then((m) => m.AdminPrivacyPage),
   },
   {
@@ -319,9 +346,10 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'licenses',
     schema: CommonQ,
-    menu: 'about',
+    menu: null,
     permission: 'view',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/about/LicensesPage').then((m) => m.LicensesPage),
   },
   {
@@ -330,9 +358,10 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'about',
     schema: CommonQ,
-    menu: 'about',
+    menu: null,
     permission: 'view',
     owner: 'WO-39',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/admin/about/AboutPage').then((m) => m.AboutPage),
   },
   {
@@ -344,6 +373,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: null,
     permission: 'view',
     owner: 'WO-39',
+    unusedControls: ['kind'],
     load: () => import('../features/search').then((m) => m.SearchPage),
   },
   {
@@ -366,6 +396,7 @@ export const SCREENS: readonly ScreenDef[] = [
     menu: null,
     permission: 'view',
     owner: 'WO-30',
+    unusedControls: NO_SCOPE,
     load: () => import('../features/auth/AccountPage').then((m) => m.AccountPage),
   },
   // Application screens (AppLayout, /apps/:appId/...).

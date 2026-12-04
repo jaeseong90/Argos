@@ -2,15 +2,20 @@
 import { theme, type ThemeConfig } from 'antd';
 import { describe, expect, it } from 'vitest';
 
-import { createAntdTheme, DISABLED_TEXT_ALPHA } from '../styles/antd-theme';
+import { createAntdTheme } from '../styles/antd-theme';
 import {
   compositeOver,
   contrastRatio,
   MIN_NON_TEXT_CONTRAST,
   MIN_TEXT_CONTRAST,
-  parseCssColor,
 } from '../styles/contrast';
-import { colorTokens, fontFamilies, fontSizeTokens, shapeTokens } from '../styles/tokens';
+import {
+  colorTokens,
+  darkColorTokens,
+  fontFamilies,
+  fontSizeTokens,
+  shapeTokens,
+} from '../styles/tokens';
 
 /** Requirement of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U13' };
@@ -84,16 +89,13 @@ describe('Ant Design derived colours meet the contrast of docs/15 §13 (WCAG 1.4
     },
   );
 
-  it("leaves disabled text at Ant Design's derived value, visibly lighter than placeholders", () => {
-    // What Ant Design derives from the same text and background colours without the overrides.
-    const derived = theme.getDesignToken({
-      token: { colorTextBase: colorTokens['color-text'], colorBgBase: colorTokens['color-bg'] },
-    });
-    expect(parseCssColor(token.colorTextDisabled)).toEqual(
-      parseCssColor(derived.colorTextDisabled),
-    );
-    expect(parseCssColor(token.colorTextDisabled).a).toBe(DISABLED_TEXT_ALPHA);
-    for (const background of Object.values(backgrounds)) {
+  it('gives disabled controls the one disabled face, its text lighter than placeholders (round 4)', () => {
+    // The same grey face, border and text as a disabled button, segmented control and time range
+    // picker (controls.css), never Ant Design's own derived fill and border.
+    expect(token.colorBgContainerDisabled).toBe(colorTokens['color-disabled-bg']);
+    expect(token.colorBorderDisabled).toBe(colorTokens['color-disabled-border']);
+    expect(token.colorTextDisabled).toBe(colorTokens['color-disabled-text']);
+    for (const background of [...Object.values(backgrounds), token.colorBgContainerDisabled]) {
       expect(contrastOn(token.colorTextDisabled, background)).toBeLessThan(
         contrastOn(token.colorTextPlaceholder, background),
       );
@@ -116,4 +118,54 @@ describe('Ant Design derived colours meet the contrast of docs/15 §13 (WCAG 1.4
       MIN_NON_TEXT_CONTRAST,
     );
   });
+});
+
+describe('Ant Design in the dark theme (ADR-0010 C-271)', () => {
+  // What app/AntdRoot.tsx passes for the dark theme: the dark tokens plus the dark algorithm.
+  const config: ThemeConfig = {
+    ...createAntdTheme({ scheme: 'dark' }),
+    algorithm: theme.darkAlgorithm,
+  };
+  const token = theme.getDesignToken(config);
+
+  it('keeps the shell layers and the token colours under the dark algorithm', () => {
+    expect(token.colorBgContainer).toBe(darkColorTokens['color-bg']);
+    expect(token.colorBgElevated).toBe(darkColorTokens['color-overlay']);
+    expect(token.colorBgLayout).toBe(darkColorTokens['color-surface']);
+    expect(token.colorText).toBe(darkColorTokens['color-text']);
+    expect(token.colorTextPlaceholder).toBe(darkColorTokens['color-text-muted']);
+    expect(token.colorBorder).toBe(darkColorTokens['color-border-strong']);
+    expect(token.colorBgSpotlight).toBe(darkColorTokens['color-inverse-bg']);
+    expect(token.controlItemBgActive).toBe(darkColorTokens['color-selected']);
+    expect(token.controlItemBgHover).toBe(darkColorTokens['color-hover']);
+    // The disabled face of the dark tokens, not the dark algorithm's bluish derived border.
+    expect(token.colorBgContainerDisabled).toBe(darkColorTokens['color-disabled-bg']);
+    expect(token.colorBorderDisabled).toBe(darkColorTokens['color-disabled-border']);
+    expect(token.colorTextDisabled).toBe(darkColorTokens['color-disabled-text']);
+  });
+
+  it.each([
+    ['colorBgContainer', token.colorBgContainer],
+    ['colorBgElevated', token.colorBgElevated],
+    ['colorBgLayout', token.colorBgLayout],
+    ['controlItemBgActive', token.controlItemBgActive],
+    ['controlItemBgHover', token.controlItemBgHover],
+  ])(
+    'keeps text and placeholders at 4.5:1 and icons at 3:1 on %s',
+    (backgroundName, background) => {
+      for (const name of ['colorText', 'colorTextSecondary', 'colorTextPlaceholder'] as const) {
+        const ratio = contrastOn(token[name], background);
+        expect(
+          ratio,
+          `${name} ${token[name]} on ${backgroundName} = ${ratio.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+      const icon = contrastOn(token.colorIcon, background);
+      expect(icon, `colorIcon on ${backgroundName}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      // Tooltip text on the tooltip face.
+      expect(contrastOn(token.colorTextLightSolid, token.colorBgSpotlight)).toBeGreaterThanOrEqual(
+        MIN_TEXT_CONTRAST,
+      );
+    },
+  );
 });

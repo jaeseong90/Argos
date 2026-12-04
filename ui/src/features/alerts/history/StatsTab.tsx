@@ -11,11 +11,13 @@ import { useTranslation } from 'react-i18next';
 import type { AlertRuleStats } from '../../../api/alerts';
 import type { Enveloped } from '../../../api/client';
 import { errorInfo } from '../../../api/errors';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
 import { SafeText } from '../../../components/SafeText';
+import { Segmented } from '../../../components/Segmented';
 
 export interface StatsTabProps {
   readonly days: '7' | '30';
@@ -31,7 +33,8 @@ export function StatsTab({ days, onDaysChange, query, allApps }: StatsTabProps) 
       id: 'rule',
       header: t('alerts:stats.column.rule'),
       value: (row) => row.name,
-      width: 280,
+      width: 200,
+      grow: 1,
       sortable: true,
       render: (row) => <SafeText value={row.name} />,
     },
@@ -47,7 +50,7 @@ export function StatsTab({ days, onDaysChange, query, allApps }: StatsTabProps) 
       header: t('alerts:stats.column.avgDuration'),
       value: (row) => row.avg_duration_s,
       kind: 'seconds',
-      width: 150,
+      width: 136,
       sortable: true,
     },
     {
@@ -55,7 +58,7 @@ export function StatsTab({ days, onDaysChange, query, allApps }: StatsTabProps) 
       header: t('alerts:stats.column.timeToAck'),
       value: (row) => row.avg_time_to_ack_s,
       kind: 'seconds',
-      width: 150,
+      width: 136,
       sortable: true,
     },
     {
@@ -63,38 +66,32 @@ export function StatsTab({ days, onDaysChange, query, allApps }: StatsTabProps) 
       header: t('alerts:stats.column.timeToResolve'),
       value: (row) => row.avg_time_to_resolve_s,
       kind: 'seconds',
-      width: 150,
+      width: 136,
       sortable: true,
     },
   ];
   const rows = query.data?.data ?? [];
   return (
-    <section
+    <Card
+      id="alerts-stats"
       className="alerts-stats"
-      aria-labelledby="alerts-stats-title"
+      title={allApps ? t('alerts:stats.titleAll') : t('alerts:stats.titleApp')}
+      description={t('alerts:stats.description')}
+      flush
+      actions={
+        <Segmented<'7' | '30'>
+          ariaLabel={t('alerts:stats.period')}
+          value={days}
+          onChange={onDaysChange}
+          options={(['7', '30'] as const).map((value) => ({
+            value,
+            label: t('alerts:stats.days', { count: Number(value) }),
+            'data-testid': `alerts-stats-days-${value}`,
+          }))}
+        />
+      }
       data-testid="alerts-stats"
     >
-      <div className="alerts-toolbar">
-        <h2 id="alerts-stats-title" className="alerts-panel__title">
-          {allApps ? t('alerts:stats.titleAll') : t('alerts:stats.titleApp')}
-        </h2>
-        <div className="alerts-segment" role="group" aria-label={t('alerts:stats.period')}>
-          {(['7', '30'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={`control-button${days === value ? ' alerts-segment--on' : ''}`}
-              aria-pressed={days === value}
-              onClick={() => {
-                onDaysChange(value);
-              }}
-              data-testid={`alerts-stats-days-${value}`}
-            >
-              {t('alerts:stats.days', { count: Number(value) })}
-            </button>
-          ))}
-        </div>
-      </div>
       {query.isError ? (
         <ErrorState
           error={errorInfo(query.error)}
@@ -121,6 +118,6 @@ export function StatsTab({ days, onDaysChange, query, allApps }: StatsTabProps) 
           dataComplete
         />
       )}
-    </section>
+    </Card>
   );
 }

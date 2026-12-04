@@ -15,10 +15,13 @@ import { useTranslation } from 'react-i18next';
 
 import type { ErrorInfo } from '../../api/errors';
 import type { SearchSort } from '../../api/transactionSearch';
+import { Card } from '../../components/Card';
 import { CompositionBar } from '../../components/CompositionBar';
 import { DataTable, type DataTableColumn, type SortSpec } from '../../components/DataTable';
 import type { CellFilter } from '../../components/filters';
+import { InfoTip } from '../../components/InfoTip';
 import { SafeText } from '../../components/SafeText';
+import { Segmented } from '../../components/Segmented';
 import { ValueText } from '../../components/ValueText';
 import type { Filter } from '../../state/urlState';
 import { formatDuration } from '../../utils/format';
@@ -32,29 +35,9 @@ import {
   type GroupBy,
   type RowGroup,
 } from './model/explore';
+import { formatRowTime } from './model/rowTime';
 
-/** Bounded cache of the list's time formats per locale. */
-const TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
-
-/** Month, day and time of day with seconds in the browser time zone. */
-export function formatRowTime(epochMs: number, locale: string): string {
-  let format = TIME_FORMATS.get(locale);
-  if (format === undefined) {
-    if (TIME_FORMATS.size >= 8) {
-      TIME_FORMATS.clear();
-    }
-    format = new Intl.DateTimeFormat(locale, {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    });
-    TIME_FORMATS.set(locale, format);
-  }
-  return format.format(epochMs);
-}
+export { formatRowTime };
 
 /** Column ids (URL `cols=`). */
 export const EXPLORE_COLUMN_IDS = [
@@ -131,6 +114,7 @@ function buildColumns(
       },
       sortable: true,
       hideable: false,
+      // "Dec 3 12:20:43" (round 4 review: every pixel the fixed columns spare goes to the service).
       width: 112,
     },
     {
@@ -140,7 +124,12 @@ function buildColumns(
       kind: 'ms',
       sortable: true,
       hideable: false,
-      width: 220,
+      // The value and its composition bar fill a fixed width: the service next to it takes the
+      // spare width (round 3 review P1 2).
+      align: 'start',
+      fill: true,
+      width: 160,
+      grow: 0,
       render: (row) => <RowElapsed row={row} maxMs={maxMs} />,
     },
     {
@@ -153,6 +142,7 @@ function buildColumns(
       sortable: false,
       mono: true,
       width: 200,
+      grow: 3,
     },
     {
       id: 'http_status',
@@ -166,7 +156,8 @@ function buildColumns(
         return code === null ? null : String(code);
       },
       sortable: false,
-      width: 84,
+      // "200" plus the cell's include / exclude buttons (about 36 px, hidden until hover).
+      width: 80,
     },
     {
       id: 'instance',
@@ -176,7 +167,9 @@ function buildColumns(
       filterField: 'instance',
       filterValue: (row) => String(row.instance_id),
       sortable: false,
-      width: 120,
+      // "app-01-1:8080" uncut next to the cell's include / exclude buttons; it does not grow.
+      width: 140,
+      grow: 0,
     },
     {
       id: 'error_class',
@@ -187,7 +180,10 @@ function buildColumns(
       filterValue: (row) => row.error_class_id,
       sortable: false,
       mono: true,
-      width: 140,
+      // Narrow while most rows have no error (the dash): at 1366 the service took the cut
+      // ("GET /api/v1/r1/items/…", round 4 review); it grows with the width at 1920.
+      width: 80,
+      grow: 1,
     },
     {
       id: 'sql_count',
@@ -273,8 +269,10 @@ export interface ResultListProps {
   readonly error: ErrorInfo | null;
   readonly onRetry: () => void;
   readonly impossible: boolean;
-  /** Notes above the table (unapplied conditions, CSV errors, limits). */
+  /** Notes above the table (unapplied conditions, CSV errors). */
   readonly notes?: ReactNode;
+  /** Height of the list's rows area in px (the list fills the window). */
+  readonly maxHeight?: number;
 }
 
 export function ResultList({
@@ -299,6 +297,7 @@ export function ResultList({
   onRetry,
   impossible,
   notes,
+  maxHeight = 560,
 }: ResultListProps) {
   const { t, i18n } = useTranslation(['common', 'explore']);
   const locale = i18n.resolvedLanguage ?? 'en';
@@ -319,133 +318,131 @@ export function ResultList({
 
   const toolbar = (
     <span className="explore-list__tools">
-      <span
-        className="segmented"
-        role="radiogroup"
-        aria-label={t('explore:list.groupBy')}
+      <Segmented<GroupBy>
+        ariaLabel={t('explore:list.groupBy')}
+        value={groupBy}
+        options={GROUP_BYS.map((option) => ({
+          value: option,
+          label: t(`explore:list.group.${option}`),
+          'data-testid': `explore-group-${option}`,
+        }))}
+        onChange={onGroupBy}
+        dense
         data-testid="explore-group-by"
-      >
-        {GROUP_BYS.map((option) => (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={groupBy === option}
-            className={`segmented__option${groupBy === option ? ' segmented__option--checked' : ''}`}
-            onClick={() => {
-              onGroupBy(option);
-            }}
-            data-testid={`explore-group-${option}`}
-          >
-            {t(`explore:list.group.${option}`)}
-          </button>
-        ))}
-      </span>
+      />
       {countText === null ? null : (
-        <span className="explore-muted" data-testid="explore-list-count" data-total={total ?? ''}>
+        <span
+          className="explore-list__count"
+          data-testid="explore-list-count"
+          data-total={total ?? ''}
+        >
           {countText}
         </span>
       )}
+      {truncated && rows.length > 0 ? (
+        <InfoTip label={t('explore:list.truncatedLabel')} data-testid="explore-list-truncated">
+          {t('explore:list.truncated', { shown: rows.length })}
+        </InfoTip>
+      ) : null}
     </span>
   );
 
   return (
-    <section
-      className="explore-card explore-list"
-      aria-labelledby="explore-list-title"
+    <div
+      className="explore-list"
       data-testid="explore-list"
       data-state={state}
       data-rows={rows.length}
       data-group={groupBy}
     >
-      <h2 id="explore-list-title" className="visually-hidden">
-        {t('explore:list.title')}
-      </h2>
-      {notes}
-      {truncated && rows.length > 0 ? (
-        <p className="explore-note" data-testid="explore-list-truncated">
-          {t('explore:list.truncated', { shown: rows.length })}
-        </p>
-      ) : null}
-      {groups === null || groups.length === 0 ? null : (
-        <ul
-          className="explore-groups"
-          aria-label={t('explore:list.groupsLabel')}
-          data-testid="explore-groups"
-        >
-          {groups.map((group) => (
-            <li key={group.key}>
-              <button
-                type="button"
-                className="explore-group"
-                disabled={group.filter === null}
-                onClick={() => {
-                  onGroupFilter(group);
-                }}
-                data-testid="explore-group"
-                data-key={group.key}
-                data-count={group.count}
-              >
-                <span className="explore-group__name">
-                  {group.noError ? (
-                    <span>{t('explore:list.noError')}</span>
-                  ) : group.label === null ? (
-                    <span>{t('explore:list.unknownError')}</span>
-                  ) : (
-                    <SafeText value={group.label} />
-                  )}
-                </span>
-                <span className="explore-group__stats">
-                  {t('explore:list.groupStats', {
-                    count: group.count,
-                    avg: formatDuration(group.avgMs, locale),
-                    max: formatDuration(group.maxMs, locale),
-                  })}
-                  {group.errors > 0 && !group.noError && groupBy === 'instance' ? (
-                    <span className="explore-group__errors">
-                      {' · '}
-                      {t('explore:list.groupErrors', { count: group.errors })}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <DataTable<ExploreRow>
-        tableId="explore-transactions"
-        caption={t('explore:list.caption')}
-        columns={columns}
-        rows={rows}
-        rowKey={(row) => row.tx_id}
-        sort={{ id: sort === 'ts:desc' ? 'ts' : 'elapsed_ms', desc: true }}
-        onSortChange={(next: SortSpec | null) => {
-          onSort(next?.id === 'ts' ? 'ts:desc' : undefined);
-        }}
-        filters={filters}
-        onCellFilter={onCellFilter}
-        visibleColumns={visible}
-        onVisibleColumnsChange={(ids) => {
-          onCols(exploreColumnsToUrl(ids, defaultVisible));
-        }}
-        onRowOpen={onOpen}
-        onExportCsv={onExportCsv}
-        csvBusy={csvBusy}
-        loading={state === 'loading'}
-        error={error}
-        onRetry={onRetry}
-        toolbar={toolbar}
-        empty={{
-          title: t('explore:list.noMatch.title'),
-          description: impossible
-            ? t('explore:list.noMatch.impossible')
-            : t('explore:list.noMatch.description'),
-          'data-testid': 'explore-list-empty',
-        }}
-        density="dense"
-        maxHeight={560}
-      />
-    </section>
+      <Card aria-label={t('explore:list.title')} className="explore-list__card">
+        {notes === null || notes === undefined ? null : (
+          <div className="explore-list__notes">{notes}</div>
+        )}
+        {groups === null || groups.length === 0 ? null : (
+          <ul
+            className="explore-groups"
+            aria-label={t('explore:list.groupsLabel')}
+            data-testid="explore-groups"
+          >
+            {groups.map((group) => (
+              <li key={group.key}>
+                <button
+                  type="button"
+                  className="explore-group"
+                  disabled={group.filter === null}
+                  onClick={() => {
+                    onGroupFilter(group);
+                  }}
+                  data-testid="explore-group"
+                  data-key={group.key}
+                  data-count={group.count}
+                >
+                  <span className="explore-group__name">
+                    {group.noError ? (
+                      <span>{t('explore:list.noError')}</span>
+                    ) : group.label === null ? (
+                      <span>{t('explore:list.unknownError')}</span>
+                    ) : (
+                      <SafeText value={group.label} />
+                    )}
+                  </span>
+                  <span className="explore-group__stats">
+                    {t('explore:list.groupStats', {
+                      count: group.count,
+                      avg: formatDuration(group.avgMs, locale),
+                      max: formatDuration(group.maxMs, locale),
+                    })}
+                    {group.errors > 0 && !group.noError && groupBy === 'instance' ? (
+                      <span className="explore-group__errors">
+                        {' · '}
+                        {t('explore:list.groupErrors', { count: group.errors })}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <DataTable<ExploreRow>
+          tableId="explore-transactions"
+          caption={t('explore:list.caption')}
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.tx_id}
+          sort={{ id: sort === 'ts:desc' ? 'ts' : 'elapsed_ms', desc: true }}
+          onSortChange={(next: SortSpec | null) => {
+            onSort(next?.id === 'ts' ? 'ts:desc' : undefined);
+          }}
+          filters={filters}
+          onCellFilter={onCellFilter}
+          visibleColumns={visible}
+          onVisibleColumnsChange={(ids) => {
+            onCols(exploreColumnsToUrl(ids, defaultVisible));
+          }}
+          onRowOpen={onOpen}
+          onExportCsv={onExportCsv}
+          csvBusy={csvBusy}
+          loading={state === 'loading'}
+          error={error}
+          onRetry={onRetry}
+          toolbar={toolbar}
+          // The toolbar says "1,000 of 94,334" itself.
+          showRowCount={false}
+          // A column without a single value (no errors in the list) leaves the view.
+          hideEmptyColumns
+          empty={{
+            title: t('explore:list.noMatch.title'),
+            description: impossible
+              ? t('explore:list.noMatch.impossible')
+              : t('explore:list.noMatch.description'),
+            'data-testid': 'explore-list-empty',
+          }}
+          density="dense"
+          maxHeight={maxHeight}
+        />
+      </Card>
+    </div>
   );
 }

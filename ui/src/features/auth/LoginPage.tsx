@@ -40,25 +40,29 @@ export interface AuthPageFrameProps {
 
 /**
  * Decorative response-time scatter behind the auth card (an XLog motif, aria-hidden). Points come
- * from a fixed seed so every render, test and screenshot is the same.
+ * from a fixed seed so every render, test and screenshot is the same. Decoration never uses the
+ * signal colours (docs/15 §13.1: red and orange mean errors and slowness): the dense bottom band
+ * is blue, the few high points a deeper or a lighter blue (no grey: it read as dust).
  */
+type BackdropKind = 'normal' | 'accent' | 'quiet';
+
 const BACKDROP_POINTS: readonly {
   x: number;
   y: number;
   r: number;
-  kind: 'normal' | 'slow' | 'error';
+  kind: BackdropKind;
 }[] = (() => {
   let seed = 20261202;
   const next = (): number => {
     seed = (seed * 1103515245 + 12345) % 2147483648;
     return seed / 2147483648;
   };
-  const points: { x: number; y: number; r: number; kind: 'normal' | 'slow' | 'error' }[] = [];
+  const points: { x: number; y: number; r: number; kind: BackdropKind }[] = [];
   for (let i = 0; i < 140; i++) {
     const x = next() * 1440;
     const roll = next();
-    const kind = roll < 0.05 ? 'error' : roll < 0.15 ? 'slow' : 'normal';
-    // most transactions are fast (near the bottom), a few slow ones reach up the plot
+    const kind: BackdropKind = roll < 0.05 ? 'accent' : roll < 0.15 ? 'quiet' : 'normal';
+    // most points sit near the bottom, a few reach up the plot
     const height = kind === 'normal' ? Math.pow(next(), 3) * 220 : 120 + next() * 260;
     points.push({ x, y: 400 - height, r: 2 + next() * 2.5, kind });
   }

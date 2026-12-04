@@ -23,8 +23,12 @@ export {
 export { TimeScale, type TimeScaleProps } from './TimeScale';
 export { isDashedTone, stepTone, TONE_TOKENS, WATERFALL_TONES, type WaterfallTone } from './tones';
 export {
+  clampLabelRatio,
   DEFAULT_LABEL_WIDTH,
   DEFAULT_VIRTUAL_ROWS_HEIGHT,
+  LABEL_RATIO_MAX,
+  LABEL_RATIO_MIN,
+  LABEL_RATIO_STEP,
   parentIndex,
   VIRTUAL_ROWS_OVERSCAN,
   VirtualRows,

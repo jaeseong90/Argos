@@ -20,15 +20,22 @@ import {
   ACTIVE_STATES,
   type ActiveInstance,
   type ActiveItem,
+  type ActiveState,
 } from '../../api/active';
 import { errorInfo } from '../../api/errors';
+import { useInstances } from '../../api/instances';
 import { untrusted, type Untrusted } from '../../api/untrusted';
+import { Card } from '../../components/Card';
 import { DataTable, type SortSpec } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import type { FilterValueLabel } from '../../components/FilterChipBar';
 import { addCellFilter, type CellFilter, type FilterSpec } from '../../components/filters';
 import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
+import { Segmented } from '../../components/Segmented';
+import { normalizeStatus } from '../../components/StatusBadge';
 import { useFormat } from '../../i18n/format';
 import { useRegisterFilterLabels } from '../../routes/filterLabels';
 import { useAppId } from '../../routes/navigation';
@@ -38,10 +45,11 @@ import { useUiStore } from '../../state/uiStore';
 import { carriedQuery, CommonQ, FILTER_MAX, type Filter } from '../../state/urlState';
 import { useUrlState } from '../../state/useUrlState';
 
-import { ActiveSummary } from './ActiveSummary';
+import { ActiveGuide } from './ActiveGuide';
+import { ActiveSummary, RuleLink } from './ActiveSummary';
 import { BandLegend } from './bands';
 import { activeColumns } from './columns';
-import { InstanceBars } from './InstanceBars';
+import { InstanceBars, OfflineInstances, type OfflineInstance } from './InstanceBars';
 import { activeState, STATE_LABEL_KEYS } from './labels';
 import {
   asOfSeconds,
@@ -67,6 +75,7 @@ import {
 } from './thresholdPreference';
 import { ThresholdSettings } from './ThresholdSettings';
 import { useActiveSnapshot } from './useActiveSnapshot';
+import { useActivePeak } from './usePeak';
 
 import './activePage.css';
 
@@ -75,6 +84,18 @@ const AS_OF_WARN_S = 10;
 const DEFAULT_SORT: SortSpec = { id: 'elapsed_ms', desc: true };
 const EMPTY_INSTANCES: readonly ActiveInstance[] = [];
 const EMPTY_ITEMS: readonly ActiveItem[] = [];
+
+/**
+ * A sortable instance name: an API has sent null for a name its schema says is always there, and
+ * sorting must not break the screen on it.
+ */
+function sortName(name: unknown): string {
+  return typeof name === 'string' ? name : '';
+}
+
+/** Choices of the state filter: every state, then the five states. */
+type StateChoice = 'all' | ActiveState;
+const STATE_CHOICES: readonly StateChoice[] = ['all', ...ACTIVE_STATES];
 
 function urlFilter(field: string, value: string): Filter {
   return { field, op: 'eq', value: untrusted(value) };
@@ -269,17 +290,68 @@ export function ActivePage() {
   );
 
   const currentState = selectedState(filters);
+  const stateChoice: StateChoice =
+    (currentState === null ? null : activeState(currentState)) ?? 'all';
   const instanceSelection = selectedInstances(filters);
 
-  // As of / pause / stale.
-  const asOf = shown === null ? null : asOfSeconds(shown, now);
-  const asOfText =
-    asOf === null
-      ? t('active:asOf.none')
-      : paused
-        ? t('active:asOf.paused', { seconds: asOf })
-        : t('active:asOf.label', { seconds: asOf });
+  const reportingCount = instances.filter((instance) => {
+    const status = normalizeStatus(instance.state);
+    return status === 'UP' || status === 'WARN';
+  }).length;
+  // Instances of the application without a live session in the snapshot (stopped, not
+  // responding): listed under the bars with "no agent connected", never as a zero bar of a live
+  // instance (the bars are the snapshot's per_instance, 05 §2.6-1).
+  const appInstances = useInstances(appId);
+  const offline = useMemo<readonly OfflineInstance[]>(() => {
+    const listed = new Set(instances.map((instance) => instance.instance_id));
+    return (appInstances.data?.data ?? [])
+      .filter((instance) => instance.archived_at === null && !listed.has(instance.instance_id))
+      .map((instance) => ({
+        instanceId: instance.instance_id,
+        name: instance.name,
+        state: instance.state,
+      }))
+      .sort((a, b) =>
+        sortName(a.name).localeCompare(sortName(b.name), undefined, { numeric: true }),
+      );
+  }, [appInstances.data, instances]);
 
+  // As of / pause / stale.
+  // Without a reporting instance a snapshot says nothing new: no green "as of just now".
+  const reporting = reportingCount > 0;
+  const asOf = shown === null || !reporting ? null : asOfSeconds(shown, now);
+  // "Just now" below one second, never "0s ago".
+  const asOfText =
+    shown !== null && !reporting
+      ? t('active:asOf.noInstance')
+      : asOf === null
+        ? t('active:asOf.none')
+        : asOf < 1
+          ? paused
+            ? t('active:asOf.pausedJustNow')
+            : t('active:asOf.justNow')
+          : paused
+            ? t('active:asOf.paused', { seconds: asOf })
+            : t('active:asOf.label', { seconds: asOf });
+  const liveState =
+    shown === null || !reporting
+      ? 'none'
+      : paused
+        ? 'paused'
+        : staleSeconds !== null
+          ? 'stale'
+          : 'live';
+
+  // Requests of the last hour, kind ALL: the busiest minute (usePeak.ts).
+  const { peak } = useActivePeak(appId);
+  const openXLog = (): void => {
+    if (appId === null) {
+      return;
+    }
+    const path = screenPath(screenById('xlog'), appId);
+    const carried = carriedQuery(state);
+    void navigate(carried === '' ? path : `${path}?${carried}`);
+  };
   const refetch = query.refetch;
   let body: ReactNode;
   let pageState: 'loading' | 'error' | 'empty' | 'ready';
@@ -302,37 +374,65 @@ export function ActivePage() {
   } else if (instances.length === 0) {
     pageState = 'empty';
     body = (
-      <EmptyState
-        title={t('active:page.empty.noInstance.title')}
-        description={t('active:page.empty.noInstance.description')}
-        actions={[
-          {
-            label: t('active:page.empty.noInstance.instances'),
-            onClick: () => {
-              const path = screenPath(screenById('instances'), appId);
-              const carried = carriedQuery(state);
-              void navigate(carried === '' ? path : `${path}?${carried}`);
-            },
-            'data-testid': 'active-empty-instances',
-          },
-        ]}
-        data-testid="active-empty"
-      />
+      <>
+        {offline.length === 0 ? null : (
+          <Card
+            className="active-page__bars"
+            title={t('active:bars.label')}
+            description={t('active:bars.description')}
+          >
+            <OfflineInstances
+              instances={offline}
+              {...(instanceLink === undefined ? {} : { instanceHref: instanceLink })}
+            />
+          </Card>
+        )}
+        {/* A compact notice, not a tall empty card (round 4): the stopped instances are listed
+            above, this says why nothing runs and where to look. */}
+        <Notice
+          tone="info"
+          className="active-page__empty-notice"
+          title={t('active:page.empty.noInstance.title')}
+          actions={
+            <button
+              type="button"
+              className="control-button"
+              onClick={() => {
+                const path = screenPath(screenById('instances'), appId);
+                const carried = carriedQuery(state);
+                void navigate(carried === '' ? path : `${path}?${carried}`);
+              }}
+              data-testid="active-empty-instances"
+            >
+              {t('active:page.empty.noInstance.instances')}
+            </button>
+          }
+          data-testid="active-empty"
+        >
+          {t('active:page.empty.noInstance.description')}
+        </Notice>
+      </>
     );
   } else {
     pageState = 'ready';
     const idle = items.length === 0 && summary.total === 0;
     body = (
       <>
-        <section className="active-page__bars" aria-label={t('active:bars.label')}>
-          <div className="active-page__bars-head">
-            <BandLegend thresholds={thresholds} totals={bandTotals} />
-            <ThresholdSettings
-              thresholds={thresholds}
-              defaults={operatorDefault}
-              onApply={applyThresholds}
-            />
-          </div>
+        <Card
+          className="active-page__bars"
+          title={t('active:bars.label')}
+          description={t('active:bars.description')}
+          toolbar={
+            <div className="active-page__bars-toolbar">
+              <BandLegend thresholds={thresholds} totals={bandTotals} />
+              <ThresholdSettings
+                thresholds={thresholds}
+                defaults={operatorDefault}
+                onApply={applyThresholds}
+              />
+            </div>
+          }
+        >
           <InstanceBars
             instances={instances}
             bands={bands}
@@ -341,96 +441,118 @@ export function ActivePage() {
             onToggle={toggleInstance}
             {...(instanceLink === undefined ? {} : { instanceHref: instanceLink })}
           />
-        </section>
-        <div
-          className="segmented active-page__states"
-          role="group"
-          aria-label={t('active:state.filterLabel')}
-          data-testid="active-state-filter"
-        >
-          {[null, ...ACTIVE_STATES].map((code) => {
-            const checked = currentState === code;
-            return (
-              <button
-                key={code ?? 'all'}
-                type="button"
-                className={`segmented__option${checked ? ' segmented__option--checked' : ''}`}
-                aria-pressed={checked}
-                onClick={() => {
-                  chooseState(code);
-                }}
-                data-testid={`active-state-filter-${code ?? 'all'}`}
-              >
-                {code === null ? t('active:state.all') : t(STATE_LABEL_KEYS[code])}
-              </button>
-            );
-          })}
-        </div>
+          <OfflineInstances
+            instances={offline}
+            {...(instanceLink === undefined ? {} : { instanceHref: instanceLink })}
+          />
+        </Card>
         {filtered.ignored.length > 0 ? (
-          <p className="active-page__notice" data-testid="active-ignored-filters">
+          <Notice data-testid="active-ignored-filters">
             {t('active:page.ignoredFilters', {
               fields: [...new Set(filtered.ignored.map((f) => f.field))].join(', '),
             })}
-          </p>
+          </Notice>
         ) : null}
-        {selectedItem === null ? null : (
-          <RowActions
-            appId={appId}
-            item={selectedItem}
-            running={selectedNow !== null}
-            current={state}
-            onClear={() => {
-              setSelection(null);
-            }}
-          />
-        )}
         {idle ? (
-          <EmptyState
-            compact
-            title={t('active:page.empty.idle.title')}
-            description={t('active:page.empty.idle.description')}
-            data-testid="active-empty"
-          />
-        ) : (
-          <div data-testid="active-table">
-            <DataTable<ActiveItem>
-              tableId="active"
-              caption={t('active:table.caption')}
-              columns={columns}
-              rows={rows}
-              rowKey={itemKey}
-              sort={sort}
-              onSortChange={onSortChange}
-              dataComplete
-              filters={filters}
-              onFiltersChange={onFiltersChange}
-              onCellFilter={onCellFilter}
-              onRowOpen={(item) => {
-                setSelection({ key: itemKey(item), item });
-              }}
-              empty={{
-                title: t('active:page.empty.filtered.title'),
-                description: t('active:page.empty.filtered.description'),
-                onClearFilters: clearFilters,
-                actions: otherKinds
-                  ? [
-                      {
-                        label: t('active:page.empty.filtered.allKinds'),
-                        onClick: () => {
-                          set({ kind: 'ALL' }, { replace: false });
-                        },
-                        'data-testid': 'active-empty-all-kinds',
-                      },
-                    ]
-                  : [],
-              }}
-              rowAttributes={(item) => ({
-                'data-testid': `active-row-${item.tx_id}`,
-                'data-elapsed-band': String(bandOf(item.elapsed_ms, thresholds)),
-                'data-selected': selection?.key === itemKey(item) ? 'true' : undefined,
-              })}
+          <Card className="active-page__idle" aria-label={t('active:page.empty.idle.title')}>
+            <EmptyState
+              title={t('active:page.empty.idle.title')}
+              description={t('active:page.empty.idle.description')}
+              actions={[
+                {
+                  label: t('active:page.empty.idle.xlog'),
+                  onClick: openXLog,
+                  'data-testid': 'active-empty-xlog',
+                },
+              ]}
+              data-testid="active-empty"
             />
-          </div>
+            <p className="active-page__alive" data-testid="active-alive">
+              {reportingCount === 0
+                ? t('active:page.empty.idle.aliveNone')
+                : asOf === null
+                  ? t('active:page.empty.idle.aliveNoAge', { count: reportingCount })
+                  : asOf < 1
+                    ? t('active:page.empty.idle.aliveJustNow', { count: reportingCount })
+                    : t('active:page.empty.idle.alive', { count: reportingCount, seconds: asOf })}
+            </p>
+          </Card>
+        ) : (
+          <>
+            <Card
+              className="active-page__list"
+              title={t('active:table.caption')}
+              description={t('active:table.description')}
+              toolbar={
+                <Segmented<StateChoice>
+                  ariaLabel={t('active:state.filterLabel')}
+                  value={stateChoice}
+                  onChange={(next) => {
+                    chooseState(next === 'all' ? null : next);
+                  }}
+                  options={STATE_CHOICES.map((code) => ({
+                    value: code,
+                    label: code === 'all' ? t('active:state.all') : t(STATE_LABEL_KEYS[code]),
+                    'data-testid': `active-state-filter-${code}`,
+                  }))}
+                  className="active-page__states"
+                  data-testid="active-state-filter"
+                />
+              }
+              flush
+            >
+              {selectedItem === null ? null : (
+                <RowActions
+                  appId={appId}
+                  item={selectedItem}
+                  running={selectedNow !== null}
+                  current={state}
+                  onClear={() => {
+                    setSelection(null);
+                  }}
+                />
+              )}
+              <div data-testid="active-table">
+                <DataTable<ActiveItem>
+                  tableId="active"
+                  caption={t('active:table.caption')}
+                  columns={columns}
+                  rows={rows}
+                  rowKey={itemKey}
+                  sort={sort}
+                  onSortChange={onSortChange}
+                  dataComplete
+                  filters={filters}
+                  onFiltersChange={onFiltersChange}
+                  onCellFilter={onCellFilter}
+                  onRowOpen={(item) => {
+                    setSelection({ key: itemKey(item), item });
+                  }}
+                  empty={{
+                    title: t('active:page.empty.filtered.title'),
+                    description: t('active:page.empty.filtered.description'),
+                    onClearFilters: clearFilters,
+                    actions: otherKinds
+                      ? [
+                          {
+                            label: t('active:page.empty.filtered.allKinds'),
+                            onClick: () => {
+                              set({ kind: 'ALL' }, { replace: false });
+                            },
+                            'data-testid': 'active-empty-all-kinds',
+                          },
+                        ]
+                      : [],
+                  }}
+                  rowAttributes={(item) => ({
+                    'data-testid': `active-row-${item.tx_id}`,
+                    'data-elapsed-band': String(bandOf(item.elapsed_ms, thresholds)),
+                    'data-selected': selection?.key === itemKey(item) ? 'true' : undefined,
+                  })}
+                />
+              </div>
+            </Card>
+          </>
         )}
       </>
     );
@@ -438,6 +560,38 @@ export function ActivePage() {
 
   // The server lists at most 2,000 items (meta.truncated on REST; a push has no meta).
   const listTruncated = items.length >= ACTIVE_MAX_ITEMS;
+
+  const liveFacts = (
+    <>
+      <span className="active-live" data-state={liveState}>
+        <span className="active-live__dot" aria-hidden="true" />
+        <span
+          className={`active-asof${asOf !== null && asOf > AS_OF_WARN_S ? ' active-asof--warn' : ''}`}
+          title={t('active:asOf.title')}
+          data-seconds={asOf ?? undefined}
+          data-testid="active-asof"
+        >
+          {asOfText}
+        </span>
+      </span>
+      {staleSeconds === null ? null : (
+        <span
+          className="active-stale"
+          role="status"
+          title={t('active:stale.title')}
+          data-seconds={staleSeconds}
+          data-testid="active-stale-badge"
+        >
+          {t('active:stale.badge', { seconds: staleSeconds })}
+        </span>
+      )}
+      {polling ? (
+        <span className="active-muted" data-testid="active-polling">
+          {t('active:asOf.polling')}
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <section
@@ -449,64 +603,46 @@ export function ActivePage() {
       data-snapshot-at={data?.snapshot_at ?? undefined}
       aria-labelledby="active-title"
     >
-      <h1 id="active-title" className="visually-hidden">
-        {t('active:page.title')}
-      </h1>
-      <header className="active-page__head">
-        {appId === null || shown === null ? null : (
-          <ActiveSummary
-            appId={appId}
-            summary={summary}
-            instances={instanceMap}
-            thresholds={thresholds}
-            current={state}
-          />
-        )}
-        <div className="active-page__live">
-          <span
-            className={`active-asof${asOf !== null && asOf > AS_OF_WARN_S ? ' active-asof--warn' : ''}`}
-            title={t('active:asOf.title')}
-            data-seconds={asOf ?? undefined}
-            data-testid="active-asof"
-          >
-            {asOfText}
-          </span>
-          <button
-            type="button"
-            className="control-button"
-            aria-pressed={paused}
-            disabled={shown === null}
-            title={t('active:pause.hint')}
-            onClick={() => {
-              setPaused(!paused);
-            }}
-            data-testid="active-pause"
-          >
-            {paused ? t('active:pause.resume') : t('active:pause.pause')}
-          </button>
-          {staleSeconds === null ? null : (
-            <span
-              className="active-stale"
-              role="status"
-              title={t('active:stale.title')}
-              data-seconds={staleSeconds}
-              data-testid="active-stale-badge"
+      <PageHeader
+        titleId="active-title"
+        title={t('active:page.title')}
+        meta={liveFacts}
+        actions={
+          <>
+            <ActiveGuide />
+            <button
+              type="button"
+              className="control-button"
+              aria-pressed={paused}
+              // Nothing to freeze while no instance reports (a paused screen can still resume).
+              disabled={shown === null || (!reporting && !paused)}
+              title={t('active:pause.hint')}
+              onClick={() => {
+                setPaused(!paused);
+              }}
+              data-testid="active-pause"
             >
-              {t('active:stale.badge', { seconds: staleSeconds })}
-            </span>
-          )}
-          {polling ? (
-            <span className="active-muted" data-testid="active-polling">
-              {t('active:asOf.polling')}
-            </span>
-          ) : null}
-        </div>
-      </header>
+              {paused ? t('active:pause.resume') : t('active:pause.pause')}
+            </button>
+            {appId === null ? null : <RuleLink appId={appId} current={state} />}
+          </>
+        }
+        description={t('active:page.description')}
+      />
       {listTruncated ? (
-        <p className="active-page__notice" data-testid="active-truncated">
+        <Notice tone="muted" data-testid="active-truncated">
           {t('active:page.truncatedList', { count: items.length })}
-        </p>
+        </Notice>
       ) : null}
+      {appId === null || shown === null ? null : (
+        <ActiveSummary
+          summary={summary}
+          instances={instanceMap}
+          thresholds={thresholds}
+          peak={peak}
+          offline={offline.length}
+        />
+      )}
       {body}
     </section>
   );

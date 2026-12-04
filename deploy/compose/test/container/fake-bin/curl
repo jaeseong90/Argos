@@ -9,6 +9,8 @@
 #   FAKE_NEEDS_SETUP          needs_setup of GET /api/v1/setup/status (default false)
 #   FAKE_ACTUATOR_ENV_8080    status of /actuator/env on port 8080 (default 404; other paths 404)
 #   FAKE_MGMT=up              something answers on port 8081 (default: connection refused, exit 7)
+#   FAKE_PROXY_HTTPS=down     nothing answers on port 443 (default: GET /api/v1/setup/status through
+#                             the proxy answers like port 8080)
 #   FAKE_ADMIN_PASSWORD_FILE  POST /api/v1/auth/login accepts only the password in this file
 #                             (default secrets/admin_password of the current directory)
 # Request bodies and passwords are never written to the log.
@@ -22,7 +24,7 @@ data=
 headers=
 while [ $# -gt 0 ]; do
   case $1 in
-    -s | -S) shift ;;
+    -s | -S | -k | --insecure) shift ;;
     -o) out=$2; shift 2 ;;
     -D) hdr=$2; shift 2 ;;
     -w) wfmt=$2; shift 2 ;;
@@ -92,7 +94,16 @@ if [ "$port" = 8081 ] && [ "${FAKE_MGMT:-}" != up ]; then
   exit 7
 fi
 
+if [ "$port" = 443 ] && [ "${FAKE_PROXY_HTTPS:-}" = down ]; then
+  [ -z "${FAKE_CURL_LOG:-}" ] || printf '%s -> refused\n' "$log_line" >>"$FAKE_CURL_LOG"
+  case $wfmt in *http_code*) printf '000' ;; esac
+  exit 7
+fi
+
 case "$port $method $path" in
+  "443 GET /api/v1/setup/status")
+    respond 200 "{\"data\":{\"needs_setup\":${FAKE_NEEDS_SETUP:-false}}}"
+    ;;
   "8081 GET /actuator/health") respond 200 '{"status":"UP"}' ;;
   "8081 GET /actuator/prometheus") error 401 unauthenticated ;;
   "8081 "*) error 404 not_found ;;

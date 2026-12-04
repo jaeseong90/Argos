@@ -30,6 +30,12 @@ export function BatchPanel({ apps, activeHref }: BatchPanelProps) {
   const shown = rows.slice(0, BATCH_PANEL_ROWS);
   const more = rows.length - shown.length;
   const state = !available ? 'unavailable' : rows.length === 0 ? 'none' : 'list';
+  if (state === 'unavailable') {
+    // No application reports the value (a server without batch tracking): the landing page does
+    // not spend a card on "not available" (ADR-0010 C-271 round 2); the table's batch column still
+    // shows the dash with its reason.
+    return null;
+  }
   return (
     <section
       className="overview-panel overview-batch-panel"
@@ -40,11 +46,7 @@ export function BatchPanel({ apps, activeHref }: BatchPanelProps) {
       <h2 id="overview-batch-title" className="overview-panel__title">
         {t('overview:panel.batches.title')}
       </h2>
-      {state === 'unavailable' ? (
-        <p className="overview-panel__note" data-testid="overview-batch-unavailable">
-          {t('overview:panel.batches.unavailable')}
-        </p>
-      ) : state === 'none' ? (
+      {state === 'none' ? (
         <p className="overview-panel__note" data-testid="overview-batch-none">
           {t('overview:panel.batches.none')}
         </p>

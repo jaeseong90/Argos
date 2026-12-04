@@ -58,14 +58,21 @@ export function AlertStateLabel({ state, severity, 'data-testid': testId }: Aler
       data-testid={testId ?? 'alert-state'}
     >
       <span className="alert-state__dot" aria-hidden="true" />
-      <span className="alert-state__label">{label}</span>
+      {/* Severity first, then the state ("Critical · Firing", "심각 · 발생"): the word a manager
+          scans for leads (UI review round 3). */}
       {severity !== undefined && severity !== null ? (
-        <span className="alert-state__severity">
-          {severity === 'critical'
-            ? t('component.severity.critical')
-            : t('component.severity.warn')}
-        </span>
+        <>
+          <span className="alert-state__severity">
+            {severity === 'critical'
+              ? t('component.severity.critical')
+              : t('component.severity.warn')}
+          </span>
+          <span className="alert-state__sep" aria-hidden="true">
+            ·
+          </span>
+        </>
       ) : null}
+      <span className="alert-state__label">{label}</span>
     </span>
   );
 }

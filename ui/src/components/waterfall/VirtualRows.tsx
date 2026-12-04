@@ -13,6 +13,12 @@
 // to its parent; Enter activates (onActivate, also on click). The tooltip slot (renderTooltip)
 // shows one tooltip for the hovered or focused row, outside the scroll viewport so it is never
 // clipped; the row points to it with aria-describedby.
+//
+// The label column can be resizable (round 4 review P3 3): with `onLabelRatioChange` its width is
+// a share of the list (`labelRatio`), and a grip between the label and the track (a button named
+// with the current share, like DataTable's column resize handles) drags it with the pointer or
+// moves it with Left / Right (Home and End: the narrowest and widest). The caller keeps the ratio
+// (and may remember it per viewer).
 import {
   elementScroll,
   observeElementOffset,
@@ -41,6 +47,19 @@ export const DEFAULT_VIRTUAL_ROWS_HEIGHT = 480;
 export const VIRTUAL_ROWS_OVERSCAN = 10;
 /** Default width of the label column in px (the track takes the rest). */
 export const DEFAULT_LABEL_WIDTH = 360;
+/** Narrowest and widest share of a resizable label column. */
+export const LABEL_RATIO_MIN = 0.2;
+export const LABEL_RATIO_MAX = 0.7;
+/** One key press on the separator moves the label column this share of the list. */
+export const LABEL_RATIO_STEP = 0.02;
+
+/** A label share kept inside [LABEL_RATIO_MIN, LABEL_RATIO_MAX] (NaN → the minimum). */
+export function clampLabelRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) {
+    return LABEL_RATIO_MIN;
+  }
+  return Math.min(LABEL_RATIO_MAX, Math.max(LABEL_RATIO_MIN, ratio));
+}
 
 /** Tree state of a row for assistive technology and the arrow keys. */
 export interface VirtualRowMeta {
@@ -73,8 +92,14 @@ export interface VirtualRowsProps<T> {
   readonly maxHeight?: number;
   readonly rowHeight?: number;
   readonly overscan?: number;
-  /** Width of the label column in px (shared with the header). */
+  /** Width of the label column in px (shared with the header). Ignored with `labelRatio`. */
   readonly labelWidth?: number;
+  /** Width of the label column as a share of the list (0..1, e.g. 0.4). */
+  readonly labelRatio?: number;
+  /** Makes the label column resizable: called with the new share while dragging or by key. */
+  readonly onLabelRatioChange?: (ratio: number) => void;
+  /** Accessible name of the resize separator (translated by the caller). */
+  readonly labelResizeLabel?: string;
   /** Controlled focus; without it the list keeps its own. */
   readonly focusedIndex?: number | null;
   readonly onFocusedIndexChange?: (index: number) => void;
@@ -159,6 +184,9 @@ export function VirtualRows<T>({
   rowHeight = WATERFALL_ROW_HEIGHT,
   overscan = VIRTUAL_ROWS_OVERSCAN,
   labelWidth = DEFAULT_LABEL_WIDTH,
+  labelRatio,
+  onLabelRatioChange,
+  labelResizeLabel,
   focusedIndex: controlledFocus,
   onFocusedIndexChange,
   rowTestId = 'virtual-row',
@@ -166,6 +194,8 @@ export function VirtualRows<T>({
 }: VirtualRowsProps<T>) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState(false);
   const tooltipId = useId();
   const [ownFocus, setOwnFocus] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -301,11 +331,80 @@ export function VirtualRows<T>({
     tipIndex === null ? 0 : (tipIndex + 1) * rowHeight - (virtualizer.scrollOffset ?? 0);
   // The focused row is the tab stop; with none yet, the first row is.
   const tabStop = focusedIndex ?? 0;
-  const rootStyle = { '--waterfall-label-w': `${String(labelWidth)}px` } as CSSProperties;
+  const ratio = labelRatio === undefined ? undefined : clampLabelRatio(labelRatio);
+  const rootStyle = {
+    '--waterfall-label-w':
+      ratio === undefined ? `${String(labelWidth)}px` : `${String(Math.round(ratio * 1000) / 10)}%`,
+  } as CSSProperties;
+  const resizable = onLabelRatioChange !== undefined && ratio !== undefined;
+  const ratioAt = (clientX: number): number | null => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    return rect === undefined || rect.width <= 0
+      ? null
+      : clampLabelRatio((clientX - rect.left) / rect.width);
+  };
 
   return (
-    <div className="virtual-rows" style={rootStyle} data-testid={testId}>
+    <div
+      ref={rootRef}
+      className={`virtual-rows${dragging ? ' virtual-rows--resizing' : ''}`}
+      style={rootStyle}
+      data-testid={testId}
+      data-label-ratio={ratio}
+    >
       {header}
+      {resizable ? (
+        <button
+          type="button"
+          aria-label={`${labelResizeLabel ?? ''} ${String(Math.round(ratio * 100))}%`.trim()}
+          className="virtual-rows__resize"
+          data-testid="waterfall-label-resize"
+          data-ratio-pct={Math.round(ratio * 100)}
+          onPointerDown={(event) => {
+            if (event.button !== 0) {
+              return;
+            }
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragging(true);
+          }}
+          onPointerMove={(event) => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+              return;
+            }
+            const next = ratioAt(event.clientX);
+            if (next !== null) {
+              onLabelRatioChange(next);
+            }
+          }}
+          onPointerUp={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            }
+            setDragging(false);
+          }}
+          onPointerCancel={() => {
+            setDragging(false);
+          }}
+          onKeyDown={(event) => {
+            const next =
+              event.key === 'ArrowLeft'
+                ? ratio - LABEL_RATIO_STEP
+                : event.key === 'ArrowRight'
+                  ? ratio + LABEL_RATIO_STEP
+                  : event.key === 'Home'
+                    ? LABEL_RATIO_MIN
+                    : event.key === 'End'
+                      ? LABEL_RATIO_MAX
+                      : null;
+            if (next !== null) {
+              event.preventDefault();
+              // Whole percents: repeated steps do not drift (0.4 + 0.02 = 0.42000000000000004).
+              onLabelRatioChange(clampLabelRatio(Math.round(next * 100) / 100));
+            }
+          }}
+        />
+      ) : null}
       <div className="virtual-rows__body">
         <div
           ref={scrollRef}

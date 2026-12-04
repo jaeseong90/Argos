@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Statistics details (docs/15 §9.7, §13.1, ADR-0010 C-271): every block is a white card on the
+   canvas (no table or heading floats on the grey page), key figures at 22px 700 with a smaller
+   muted unit, cards of a row stretch to the same height, developer explanations sit behind an
+   info icon. Tokens only (a theme redefines them in styles/tokens.css). */
+
+/* A muted line of fact (raw window shorter than the range, no raw data). */
+.stats-detail-note {
+  margin: 0;
+}
+
+.stats-raw-window {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ------------------------------------------------------------------ key figures */
+
+/* The summary card: figures side by side, wrapping at narrow widths, a hairline between them. */
+.stats-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3) 0;
+  margin: 0;
+}
+
+.stats-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.stats-kpi:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.stats-kpi__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.stats-kpi__value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* A muted line under a figure (its parts, its basis): one line, cut at the tile edge. */
+.stats-kpi__sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-kpi__sub .stats-inline-value {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A note under the tiles of a summary card (what is not measured, the basis). */
+.stats-kpis-note {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.stats-kpis-note .stats-inline-value {
+  color: var(--color-text);
+}
+
+.stats-kpi[data-tone='down'] .kpi-value__number {
+  color: var(--color-error-text);
+}
+
+.stats-kpi[data-tone='warn'] .kpi-value__number {
+  color: var(--status-warn-text);
+}
+
+/* Date-time figures: one size smaller than a number, still bold and on one line. */
+.stats-kpi__time {
+  display: inline-block;
+  color: var(--color-text);
+  font-size: var(--fs-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.stats-kpi__time--missing {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------------------ cards */
+
+/* A table edge to edge in its card: the card is the frame, so the table has no border, radius or
+   shadow of its own, only the hairline under the card header. */
+.stats-detail-card .data-table__toolbar {
+  padding: 0 var(--space-4);
+}
+
+.stats-detail-card .data-table__scroll {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
+}
+
+.stats-detail-card .state--compact {
+  margin: 0 var(--space-4) var(--space-4);
+}
+
+/* Two cards side by side whose tops and bottoms line up (calling services | instances, by version
+   | affected services): the grid stretches the items, the cards fill them. */
+.stats-detail-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stats-detail-pair > .card {
+  height: 100%;
+}
+
+/* A column of cards next to a taller card: the last card takes the rest of the height. */
+.stats-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stats-detail-stack > .card:last-child {
+  flex: 1 1 auto;
+}
+
+/* The statement card: the normalized SQL, and the captured text behind a disclosure. */
+.stats-sql-captured {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.stats-sql-captured > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary-text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.stats-sql-captured > summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.stats-sql-captured[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+/* The message pattern: monospace text on the surface face, its line breaks kept. */
+.stats-detail-message {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+/* The trend pair: chart cards of the same height side by side. */
+.stats-trend__charts > .card {
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .stats-detail-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Two notes in one info tooltip: one paragraph each. */
+.stats-tip-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

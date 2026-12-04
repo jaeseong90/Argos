@@ -145,7 +145,7 @@ describe('XLog screen: data (docs/14 §4.5, docs/15 §9.3)', () => {
     expect(screen.getByTestId('xlog-page')).toHaveAttribute('data-range-to', String(TO));
     // T-API-006 display: the server sampled the range.
     expect(screen.getByTestId('xlog-sampling-indicator')).toHaveTextContent('Showing 3 of 120,000');
-    expect(screen.getByTestId('xlog-threshold')).toHaveTextContent('Latency threshold 1,500 ms');
+    expect(screen.getByTestId('xlog-threshold')).toHaveTextContent('Latency threshold 1,500ms');
     expect(screen.getByTestId('xlog-outage-legend')).toHaveTextContent('1 collection outage');
     expect(await screen.findByTestId('xlog-marker', {}, FIND)).toHaveAttribute(
       'data-marker-id',
@@ -235,9 +235,9 @@ describe('XLog screen: data (docs/14 §4.5, docs/15 §9.3)', () => {
     }, FIND);
     const overlay = await screen.findByTestId('xlog-canvas-overlay', {}, FIND);
     // Point 0: 1 minute into the 15-minute range; all points at 100 ms with the automatic axis
-    // maximum 200 ms (p99.9 × 1.2 rounded up): the middle of the plot height.
+    // maximum 150 ms (p99.9 × 1.2 rounded up on the axis steps, round 4): a third from the top.
     const clientX = PLOT_MARGIN.left + (60_000 / (TO - FROM)) * PLOT_W;
-    const clientY = PLOT_MARGIN.top + PLOT_H / 2;
+    const clientY = PLOT_MARGIN.top + PLOT_H / 3;
     await act(async () => {
       overlay.dispatchEvent(
         new PointerEvent('pointerdown', {

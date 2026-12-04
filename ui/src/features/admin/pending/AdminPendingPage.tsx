@@ -19,10 +19,14 @@ import {
 } from '../../../api/admin/pending';
 import { errorInfo, isApiError } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
+import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { textValue } from '../apps/AppEditor';
 import { TimeCell } from '../common/cells';
@@ -96,6 +100,12 @@ export function AdminPendingPage() {
         kind: 'token',
         value: approved.token.token,
         expiresAt: approved.token.expires_at,
+        install: {
+          name: String(action.request.name),
+          env: String(action.request.env),
+          // The approval answer carries no collector address: the browser's host, port 9100.
+          collectorAddress: null,
+        },
       });
       refresh();
     } catch (failure) {
@@ -122,8 +132,9 @@ export function AdminPendingPage() {
       header: t('admin:pending.column.name_env'),
       value: (row) => `${String(row.name)} ${String(row.env)}`,
       width: 240,
+      grow: 2,
       render: (row) => (
-        <span>
+        <span className="admin-cell-line">
           <SafeText value={row.name} data-testid="admin-pending-name" /> ·{' '}
           <SafeText value={row.env} data-testid="admin-pending-env" />
         </span>
@@ -134,6 +145,7 @@ export function AdminPendingPage() {
       header: t('admin:pending.column.host'),
       value: (row) => row.host,
       width: 200,
+      grow: 1,
       render: (row) => <SafeText value={row.host} data-testid="admin-pending-host" />,
     },
     {
@@ -162,36 +174,34 @@ export function AdminPendingPage() {
       pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: 190,
+      width: 136,
       hideable: false,
       sortable: false,
       render: (row) => (
-        <span className="admin-actions">
-          <button
-            type="button"
-            className="control-button control-button--primary"
-            onClick={() => {
+        <RowActions
+          label={t('admin:pending.more')}
+          primary={{
+            label: t('admin:pending.approve'),
+            onClick: () => {
               setError(null);
               setGroup('');
               setApdex(String(APP_LIMITS.apdexDefault));
               setAction({ kind: 'approve', request: row });
-            }}
-            data-testid="admin-pending-approve"
-          >
-            {t('admin:pending.approve')}
-          </button>
-          <button
-            type="button"
-            className="control-button"
-            onClick={() => {
-              setError(null);
-              setAction({ kind: 'reject', request: row });
-            }}
-            data-testid="admin-pending-reject"
-          >
-            {t('admin:pending.reject')}
-          </button>
-        </span>
+            },
+            'data-testid': 'admin-pending-approve',
+          }}
+          items={[
+            {
+              label: t('admin:pending.reject'),
+              danger: true,
+              onClick: () => {
+                setError(null);
+                setAction({ kind: 'reject', request: row });
+              },
+              'data-testid': 'admin-pending-reject',
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -221,44 +231,51 @@ export function AdminPendingPage() {
       data-testid="admin-pending"
       data-state={screenState}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-pending-title" className="admin-page__title">
-          {t('admin:pending.title')}
-        </h1>
-      </header>
-      <p className="admin-note">{t('admin:pending.description')}</p>
+      <PageHeader
+        titleId="admin-pending-title"
+        title={t('admin:pending.title')}
+        description={t('admin:pending.description')}
+      />
       {noTokenNotice ? (
-        <p className="admin-warning" role="alert" data-testid="admin-pending-no-token">
+        <Notice tone="warn" live="assertive" data-testid="admin-pending-no-token">
           {t('admin:pending.noToken')}
-        </p>
+        </Notice>
       ) : null}
-      {screenState === 'loading' ? (
-        <LoadingState variant="table" data-testid="admin-pending-loading" />
-      ) : screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(query.error)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-          data-testid="admin-pending-error"
-        />
-      ) : screenState === 'empty' ? (
-        <EmptyState
-          title={t('admin:pending.empty.title')}
-          description={t('admin:pending.empty.description')}
-          data-testid="admin-pending-empty"
-        />
-      ) : (
-        <DataTable
-          tableId="admin-pending"
-          caption={t('admin:pending.title')}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => String(row.id)}
-          dataComplete
-          rowAttributes={(row) => ({ 'data-request-id': String(row.id) })}
-        />
-      )}
+      <Card className="admin-table-card" flush aria-label={t('admin:pending.title')}>
+        {screenState === 'loading' ? (
+          <div className="admin-table-card__state">
+            <LoadingState variant="table" data-testid="admin-pending-loading" />
+          </div>
+        ) : screenState === 'error' ? (
+          <div className="admin-table-card__state">
+            <ErrorState
+              error={errorInfo(query.error)}
+              onRetry={() => {
+                void query.refetch();
+              }}
+              data-testid="admin-pending-error"
+            />
+          </div>
+        ) : screenState === 'empty' ? (
+          <div className="admin-table-card__state">
+            <EmptyState
+              title={t('admin:pending.empty.title')}
+              description={t('admin:pending.empty.description')}
+              data-testid="admin-pending-empty"
+            />
+          </div>
+        ) : (
+          <DataTable
+            tableId="admin-pending"
+            caption={t('admin:pending.title')}
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => String(row.id)}
+            dataComplete
+            rowAttributes={(row) => ({ 'data-request-id': String(row.id) })}
+          />
+        )}
+      </Card>
       <ConfirmDialog
         open={action !== null}
         title={

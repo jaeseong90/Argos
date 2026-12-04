@@ -86,6 +86,12 @@ describe('custom dashboard view (docs/15 §9.14)', () => {
     const item = await within(widget('w1')).findByTestId('cdash-number-item', {}, FIND);
     expect(item).toHaveAttribute('data-state', 'critical');
     expect(item).toHaveTextContent('Critical');
+    // The figure is a key figure (large), number and unit apart.
+    const figure = item.querySelector('.kpi-value');
+    expect(figure).toHaveClass('kpi-value--large');
+    expect(figure?.querySelector('.kpi-value__unit')).toHaveTextContent('%');
+    // View mode names a widget by its title only: the type caption is an editing aid.
+    expect(document.querySelector('.cdash-widget__type')).toBeNull();
     // Note and titles: the markup characters are text.
     expect(within(widget('w2')).getByText('<b>runbook</b>')).toBeInTheDocument();
     expect(
@@ -102,6 +108,71 @@ describe('custom dashboard view (docs/15 §9.14)', () => {
     expect(stats?.query.get('sort')).toBe('p95_ms:desc');
     expect(stats?.query.get('limit')).toBe('5');
     expect(stats?.query.get('from')).not.toBeNull();
+  });
+
+  it('sums up the firing alerts beside their list, zero counts without colour', async () => {
+    const definition = {
+      version: 1,
+      variables: { apps: [3], env: null, instance: null },
+      widgets: [
+        {
+          id: 'w9',
+          type: 'alerts',
+          title: 'Firing alerts',
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 2,
+          options: {},
+        },
+      ],
+    };
+    stub.on(GET, () => envelope(dashboardBody({ definition, widget_count: 1 })));
+    const alert = {
+      event_id: 'e-1',
+      ts: '2026-12-02T00:30:00.000Z',
+      state: 'FIRING',
+      severity: 'warn',
+      app: { id: 3, name: 'payments' },
+      env: 'prod',
+      target: { type: 'app', id: '3', name: 'payments' },
+      rule: { id: 'r-1', name: 'Error rate high', metric: 'error_rate', unit: 'ratio' },
+      value: 0.25,
+      threshold: 0.05,
+      duration_s: 600,
+      acked_by: null,
+      acked_at: null,
+      note: null,
+      deeplink: '/apps/3/dashboard?alert=e-1',
+    };
+    stub.on('GET /api/v1/overview/alerts', () => envelope([alert]));
+    renderDashboard();
+    await view();
+    const summary = await within(widget('w9')).findByTestId('cdash-alerts-summary', {}, FIND);
+    expect(within(summary).getByTestId('cdash-alerts-firing')).toHaveTextContent('1');
+    expect(summary).toHaveTextContent('firing now');
+    // Only the severities that fire are named (round 4).
+    expect(within(summary).queryByText('0 critical')).not.toBeInTheDocument();
+    expect(within(summary).getByText('1 warning')).toHaveClass('cdash-severity--warn');
+    expect(within(widget('w9')).getAllByTestId('cdash-alert-row')).toHaveLength(1);
+  });
+
+  it('says what the alert widget shows when nothing is firing, with the next step', async () => {
+    const definition = {
+      version: 1,
+      variables: { apps: [3], env: null, instance: null },
+      widgets: [{ id: 'w9', type: 'alerts', x: 0, y: 0, w: 6, h: 1, options: {} }],
+    };
+    stub.on(GET, () => envelope(dashboardBody({ definition, widget_count: 1 })));
+    stub.on('GET /api/v1/overview/alerts', () => envelope([]));
+    const { url } = renderDashboard();
+    await view();
+    const none = await within(widget('w9')).findByTestId('cdash-alerts-none', {}, FIND);
+    expect(none).toHaveTextContent('No alerts are firing.');
+    fireEvent.click(within(none).getByRole('button', { name: 'Open alert history' }));
+    await waitFor(() => {
+      expect(url()).toBe('/alerts');
+    });
   });
 
   it('hides editing on a dashboard the user may not change', async () => {
@@ -139,6 +210,7 @@ describe('T-UI-033 custom dashboard editor (docs/15 §9.14)', () => {
     fireEvent.click(screen.getByTestId('cdash-edit'));
     expect(screen.getByTestId('cdash-view')).toHaveAttribute('data-editing', 'true');
     expect(screen.getByTestId('cdash-save')).toBeDisabled();
+    expect(within(widget('w1')).getByText('Number')).toHaveClass('cdash-widget__type');
 
     const grip = within(widget('w2')).getByTestId('cdash-widget-grip');
     grip.focus();

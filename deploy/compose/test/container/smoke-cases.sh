@@ -150,6 +150,23 @@ ports_fail /tmp/proxy.json "T-SEC-75 mutation: ARGOS_PROXY=true with ARGOS_HTTP_
   "ARGOS_PROXY=true but ARGOS_HTTP_BIND is 0.0.0.0" ARGOS_PROXY=true
 ports_fail /tmp/proxy.json "T-SEC-75 mutation: ARGOS_PROXY=true with ARGOS_HTTP_BIND=0.0.0.0" \
   "ARGOS_PROXY=true but ARGOS_HTTP_BIND is 0.0.0.0" ARGOS_PROXY=true ARGOS_HTTP_BIND=0.0.0.0
+# ADR-0010 C-272 (1): with ARGOS_PROXY=true the proxy container must run and publish 443. The first
+# in-house installation passed smoke.sh with the proxy left "created" (no 443 published).
+write_ps /tmp/proxy-created.json "$(pub 127.0.0.1 8080 8080) $GRPC" "$CH" "$PG"
+printf '{"Command":"x","ID":"proxy0000","Name":"argos-proxy-1","Project":"argos","Service":"proxy","State":"created","Health":"","Labels":"com.docker.compose.project=argos","Publishers":[%s]}\n' \
+  "$(pub '' 443 0)" >>/tmp/proxy-created.json
+ports_fail /tmp/proxy-created.json "T-BLD-041d smoke: ARGOS_PROXY=true with the proxy container 'created' fails" \
+  "the proxy container is created, not running" ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1
+write_ps /tmp/proxy-missing.json "$(pub 127.0.0.1 8080 8080) $GRPC" "$CH" "$PG"
+ports_fail /tmp/proxy-missing.json "T-BLD-041d smoke: ARGOS_PROXY=true without a proxy container fails" \
+  "the proxy container is missing, not running" ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1
+write_ps /tmp/proxy-no443.json "$(pub 127.0.0.1 8080 8080) $GRPC" "$CH" "$PG"
+container proxy >>/tmp/proxy-no443.json
+ports_fail /tmp/proxy-no443.json "T-BLD-041d smoke: ARGOS_PROXY=true with a running proxy that publishes no 443 fails" \
+  "ARGOS_PROXY=true but port 443 is not published" ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1
+expect_exit 0 "T-BLD-041d smoke: the running proxy with 443 is reported" \
+  env FAKE_PS_JSON=/tmp/proxy-local.json ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 sh ./smoke.sh --only ports
+output_has "published ports: 443 (proxy, running), 127.0.0.1:8080 and 9100" "T-BLD-041d smoke: the proxy port set is named"
 write_ps /tmp/proxy-lan.json "$(pub 10.0.0.5 8080 8080) $GRPC" "$CH" "$PG"
 container proxy "$(pub 0.0.0.0 443 443)" >>/tmp/proxy-lan.json
 ports_fail /tmp/proxy-lan.json "T-SEC-75 mutation: ARGOS_PROXY=true with 8080 on a LAN address (ARGOS_HTTP_BIND=10.0.0.5)" \
@@ -235,6 +252,19 @@ check_fail actuator "T-SEC-55 mutation: the management port answers on the host 
   "something answers on 127.0.0.1:8081 of the host although ARGOS_MGMT_EXPOSE is not true" FAKE_MGMT=up
 expect_exit 0 "T-SEC-55: ARGOS_MGMT_EXPOSE=true with health 200, env 404, prometheus 401 passes" \
   env FAKE_MGMT=up ARGOS_MGMT_EXPOSE=true sh ./smoke.sh --only actuator
+
+# The proxy check (ADR-0010 C-272 (1)): HTTPS on 443 reaches the server through the proxy.
+rm -f /tmp/curl.log
+expect_exit 0 "T-BLD-041e smoke proxy: without ARGOS_PROXY nothing is requested on 443" \
+  env FAKE_CURL_LOG=/tmp/curl.log sh ./smoke.sh --only proxy
+no_https_request() { [ ! -s /tmp/curl.log ] || { cat /tmp/curl.log; return 1; }; }
+check "T-BLD-041e smoke proxy: no request without the proxy" no_https_request
+expect_exit 0 "T-BLD-041e smoke proxy: ARGOS_PROXY=true and HTTPS on 443 answering 200 passes" \
+  env ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 sh ./smoke.sh --only proxy
+output_has "proxy: HTTPS on 443 reaches the server" "T-BLD-041e smoke proxy: the HTTPS path is reported"
+check_fail proxy "T-BLD-041e smoke proxy mutation: nothing answers on 443" \
+  "https://127.0.0.1:443/api/v1/setup/status through the proxy answers 000, expected 200" \
+  ARGOS_PROXY=true ARGOS_HTTP_BIND=127.0.0.1 FAKE_PROXY_HTTPS=down
 
 # Setup token wizard and unattended setup (T-SEC-47). The default run never signs in.
 no_sign_in() { ! grep -q '/api/v1/auth/' /tmp/curl.log; }

@@ -3,9 +3,15 @@
 // Top bar of the shell (docs/15 §3.2): application and environment selectors, the global time
 // range picker with live toggle, the kind filter, global search (Ctrl/Cmd+K), the firing-alerts
 // badge and the account menu. The controls are the shared components (src/components); this file
-// connects them to the URL state (useUrlState, useTimeRange).
+// connects them to the URL state (useUrlState, useTimeRange). Icons are 16px line icons
+// (NavIcon, docs/15 §13.1: no emoji); the application select is enabled on every route ("All
+// applications" on global routes) and the environment is named once, by the environment select.
+// A screen lists the scope controls it does not use (ScreenDef.unusedControls: account, settings,
+// administration): they are shown disabled with a tooltip that says why (UI review round 3). The
+// search box grows to 420 px and the bell and account sit at the right edge; the account menu
+// also opens About and the open-source licences.
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { useMemo, useRef, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
@@ -16,8 +22,11 @@ import { untrusted } from '../api/untrusted';
 import { AppSelect } from '../components/AppSelect';
 import { BrandMark } from '../components/BrandMark';
 import { EnvSelect } from '../components/EnvSelect';
+import { Hint } from '../components/Hint';
 import { KindFilter } from '../components/KindFilter';
+import { NavIcon } from '../components/NavIcon';
 import { Popup } from '../components/Popup';
+import { ThemeSwitch } from '../components/ThemeSwitch';
 import { TimeRangePicker, type TimeRangeValue } from '../components/TimeRangePicker';
 import { useLogout } from '../features/auth/session';
 import { supportedLanguages } from '../i18n';
@@ -40,7 +49,7 @@ import { useTimeRange } from '../state/useTimeRange';
 import { useUrlState } from '../state/useUrlState';
 
 import { screenForAppSwitch, useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
-import { screenById } from './screens';
+import { screenById, type ScopeControl } from './screens';
 
 /** id of the search input; Ctrl/Cmd+K focuses it (docs/15 §13). */
 export const GLOBAL_SEARCH_ID = 'argos-global-search';
@@ -66,8 +75,47 @@ function isPreset(range: string): range is RelativeRange {
   return (PRESETS as readonly string[]).includes(range);
 }
 
+/**
+ * A scope control the current screen does not use: disabled, with a tooltip (and the same sentence
+ * for screen readers) that says it does not apply here.
+ */
+function ScopeOff({
+  control,
+  off,
+  children,
+}: {
+  readonly control: ScopeControl;
+  readonly off: boolean;
+  readonly children: ReactElement;
+}) {
+  const { t } = useTranslation(['common', 'shell']);
+  if (!off) {
+    return children;
+  }
+  const reason = {
+    app: t('shell:topbar.scopeOff.app'),
+    env: t('shell:topbar.scopeOff.env'),
+    time: t('shell:topbar.scopeOff.time'),
+    kind: t('shell:topbar.scopeOff.kind'),
+  }[control];
+  return (
+    <Hint title={reason} placement="bottom">
+      <span className="topbar__scope-off" data-testid="topbar-scope-off" data-control={control}>
+        {children}
+        <span className="visually-hidden">{reason}</span>
+      </span>
+    </Hint>
+  );
+}
+
 /** The global time range picker (docs/15 §5, §6.5). */
-export function GlobalTimeRange({ liveAvailable }: { readonly liveAvailable: boolean }) {
+export function GlobalTimeRange({
+  liveAvailable,
+  disabled = false,
+}: {
+  readonly liveAvailable: boolean;
+  readonly disabled?: boolean;
+}) {
   const time = useTimeRange();
   // The picker shows presets and absolute ranges; a relative length that is not a preset (after
   // zoom + "now") is shown with its current bounds.
@@ -84,6 +132,7 @@ export function GlobalTimeRange({ liveAvailable }: { readonly liveAvailable: boo
       live={time.live}
       liveAvailable={liveAvailable}
       showLiveResume={time.resumeAvailable}
+      disabled={disabled}
       onPreset={(range) => {
         time.dispatch({ type: 'preset', range });
       }}
@@ -136,7 +185,12 @@ export function StaleBadge() {
   );
 }
 
-function AppAndEnv() {
+function AppAndEnv({
+  unused,
+}: {
+  /** Scope controls the current screen does not use. */
+  readonly unused: ReadonlySet<ScopeControl>;
+}) {
   const { t } = useTranslation(['common', 'shell']);
   const navigate = useNavigate();
   const appId = useAppId();
@@ -150,6 +204,12 @@ function AppAndEnv() {
   const switchApp = (target: number): void => {
     setRecent(rememberRecentApp(target));
     void navigate(hrefFor(screenForAppSwitch(screen), target));
+  };
+  // "All applications" from an application route: the overview of every application.
+  const showAllApps = (): void => {
+    if (appId !== null) {
+      void navigate(hrefFor(screenById('overview')));
+    }
   };
 
   const envs: readonly string[] = useMemo(() => {
@@ -176,24 +236,32 @@ function AppAndEnv() {
   return (
     <div className="topbar__context" role="group" aria-label={t('shell:topbar.context')}>
       {/*
-        docs/15 §3.2: the application selector is active on application routes only (ADR-0010
-        C-189 (2)). On global routes the overview's rows and cards open an application.
+        docs/15 §3.2, ADR-0010 C-271: on global routes the selector shows "All applications" and
+        choosing an application opens its dashboard; on an application route "All applications"
+        returns to the overview. The chosen name carries no environment: the environment select
+        next to it names it, enabled even when the application has one environment.
       */}
-      <AppSelect
-        apps={apps}
-        value={appId}
-        onChange={switchApp}
-        recentAppIds={recent}
-        loading={loading}
-        disabled={appId === null}
-      />
-      <EnvSelect
-        envs={envs}
-        value={envValue}
-        onChange={changeEnv}
-        allowAll={current === null}
-        disabled={current !== null && envs.length < 2}
-      />
+      <ScopeOff control="app" off={unused.has('app')}>
+        <AppSelect
+          apps={apps}
+          value={appId}
+          onChange={switchApp}
+          recentAppIds={recent}
+          loading={loading}
+          disabled={unused.has('app')}
+          allLabel={t('component.appSelect.all')}
+          onAll={showAllApps}
+        />
+      </ScopeOff>
+      <ScopeOff control="env" off={unused.has('env')}>
+        <EnvSelect
+          envs={envs}
+          value={envValue}
+          onChange={changeEnv}
+          allowAll={current === null}
+          disabled={unused.has('env')}
+        />
+      </ScopeOff>
       {appId !== null && current === null && !loading && (
         <span className="visually-hidden">{t('shell:topbar.app.globalHint')}</span>
       )}
@@ -284,7 +352,7 @@ function AlertsBadge() {
         data-count={count}
       >
         <span className="alerts-badge__icon" aria-hidden="true">
-          &#x1F514;
+          <NavIcon name="bell" />
         </span>
         {count > 0 && <span className="alerts-badge__count">{count}</span>}
       </Link>
@@ -319,8 +387,8 @@ function AccountMenu() {
         ref={trigger}
         type="button"
         className="account-menu__trigger"
-        // The panel mixes the role text, a link, the language select and logout: a dialog, not
-        // a menu (the popup role and aria-haspopup must agree).
+        // The panel mixes the role text, a link, the language select, the theme switch and logout:
+        // a dialog, not a menu (the popup role and aria-haspopup must agree).
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t('shell:topbar.account.label')}
@@ -329,7 +397,9 @@ function AccountMenu() {
         }}
         data-testid="account-menu"
       >
-        <span aria-hidden="true">&#x1F464;</span>
+        <span className="account-menu__icon" aria-hidden="true">
+          <NavIcon name="account" />
+        </span>
       </button>
       <Popup
         open={open}
@@ -356,6 +426,29 @@ function AccountMenu() {
         >
           {t('shell:topbar.account.page')}
         </button>
+        {/* About and the licences moved here from the side menu (UI review round 3). */}
+        <button
+          type="button"
+          className="account-menu__item"
+          onClick={() => {
+            setOpen(false);
+            void navigate(hrefFor(screenById('about')));
+          }}
+          data-testid="account-menu-about"
+        >
+          {t('shell:screen.about')}
+        </button>
+        <button
+          type="button"
+          className="account-menu__item"
+          onClick={() => {
+            setOpen(false);
+            void navigate(hrefFor(screenById('licenses')));
+          }}
+          data-testid="account-menu-licenses"
+        >
+          {t('shell:screen.licenses')}
+        </button>
         <label className="account-menu__language">
           <span>{t('shell:topbar.account.language')}</span>
           <select
@@ -375,6 +468,15 @@ function AccountMenu() {
             ))}
           </select>
         </label>
+        {/* Colour theme (ADR-0010 C-271): applies at once, kept in this browser. */}
+        <div className="account-menu__theme">
+          <span aria-hidden="true">{t('shell:topbar.account.theme')}</span>
+          <ThemeSwitch
+            ariaLabel={t('shell:topbar.account.theme')}
+            dense
+            data-testid="account-menu-theme"
+          />
+        </div>
         <button
           type="button"
           className="account-menu__item"
@@ -419,6 +521,7 @@ export function TopBar() {
   const { state, set } = useUrlState();
   const { hrefFor } = useCarriedNavigation();
   const batchAvailable = useBatchAvailable();
+  const unused: ReadonlySet<ScopeControl> = new Set(screen?.unusedControls ?? []);
   return (
     <header
       className="argos-shell__topbar topbar"
@@ -433,16 +536,21 @@ export function TopBar() {
         <BrandMark className="topbar__brand-mark" />
         <span className="topbar__brand-name">{t('app.name')}</span>
       </Link>
-      <AppAndEnv />
-      <GlobalTimeRange liveAvailable={screen?.live === true} />
+      <AppAndEnv unused={unused} />
+      <ScopeOff control="time" off={unused.has('time')}>
+        <GlobalTimeRange liveAvailable={screen?.live === true} disabled={unused.has('time')} />
+      </ScopeOff>
       <StaleBadge />
-      <KindFilter
-        value={state.kind}
-        onChange={(kind: Kind) => {
-          set({ kind }, { replace: false });
-        }}
-        batchAvailable={batchAvailable}
-      />
+      <ScopeOff control="kind" off={unused.has('kind')}>
+        <KindFilter
+          value={state.kind}
+          onChange={(kind: Kind) => {
+            set({ kind }, { replace: false });
+          }}
+          batchAvailable={batchAvailable}
+          disabled={unused.has('kind')}
+        />
+      </ScopeOff>
       <GlobalSearch />
       <AlertsBadge />
       <AccountMenu />

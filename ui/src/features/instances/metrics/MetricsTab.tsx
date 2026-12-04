@@ -20,6 +20,7 @@ import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Switch } from '../../../components/Switch';
 import { useFormat } from '../../../i18n/format';
 import { buildUrl, carriedState, defaultState, InstanceQ, XLogQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
@@ -28,6 +29,7 @@ import type { CarriedState } from '../links';
 import {
   BASELINE_OFFSET_MS,
   buildPanels,
+  MAX_DRAWN_POOLS,
   chartNames,
   gridMs,
   seriesSummary,
@@ -92,7 +94,23 @@ export function MetricsTab({
     [baselineOn, ts, baselineData],
   );
 
+  // Memory areas are the agent's lower-case ids: the legend says "Heap" and "Non-heap".
+  const areaName = (name: string): string =>
+    name === 'heap'
+      ? t('instance:series.area.heap')
+      : name === 'nonheap'
+        ? t('instance:series.area.nonheap')
+        : name;
+  // A label without a name part ("{{name}} busy threads" of an unnamed connector) starts with a
+  // capital letter like the others; a collected name keeps its own case.
   const label = (kind: SeriesLabelKind, name: string): string => {
+    const text = seriesLabel(
+      kind,
+      kind === 'memoryUsed' || kind === 'memoryMax' ? areaName(name) : name,
+    ).trim();
+    return name === '' ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : text;
+  };
+  const seriesLabel = (kind: SeriesLabelKind, name: string): string => {
     switch (kind) {
       case 'memoryUsed':
         return t('instance:series.memoryUsed', { name });
@@ -191,7 +209,11 @@ export function MetricsTab({
     }
   };
 
-  const panels = buildPanels(reported ?? [], answer, label, shifted);
+  // Measured panels as charts; the ones the instance does not report are named once, in one muted
+  // line under the charts (round 3), so the grid of charts is never broken by an empty card.
+  const allPanels = buildPanels(reported ?? [], answer, label, shifted);
+  const panels = allPanels.filter((panel) => !panel.notes.includes('notMeasured'));
+  const unreported = allPanels.filter((panel) => panel.notes.includes('notMeasured'));
 
   const onOpenXLog = (window: ChartRange): void => {
     void navigate(
@@ -206,10 +228,12 @@ export function MetricsTab({
     );
   };
 
-  const noteText = (note: PanelNote, limit: number | null): string => {
+  const noteText = (note: PanelNote, limit: number | null, omitted: number): string => {
     switch (note) {
       case 'notMeasured':
         return t('instance:charts.notMeasured');
+      case 'morePools':
+        return t('instance:charts.morePools', { shown: MAX_DRAWN_POOLS, count: omitted });
       case 'containerCpuLimit':
         return t('instance:charts.containerCpuLimit', {
           cores: limit === null ? '' : format.number(limit, 2),
@@ -233,17 +257,15 @@ export function MetricsTab({
   return (
     <div className="instance-metrics" data-testid="instance-metrics" data-state={state}>
       <div className="instance-metrics__toolbar">
-        <button
-          type="button"
-          className={`segmented__option${baselineOn ? ' segmented__option--checked' : ''}`}
-          aria-pressed={baselineOn}
-          onClick={() => {
-            setUrlState({ baseline: !baselineOn }, { replace: true });
+        {/* A single on/off choice: a switch (docs/15 §13.1, ADR-0010 C-271). */}
+        <Switch
+          checked={baselineOn}
+          onChange={(next) => {
+            setUrlState({ baseline: next }, { replace: true });
           }}
+          label={t('instance:charts.baseline')}
           data-testid="instance-baseline-toggle"
-        >
-          {t('instance:charts.baseline')}
-        </button>
+        />
         {baselineOn && baselineQuery.isError ? (
           <span className="instance-warning instance-warning--warn" role="status">
             {t('instance:charts.baselineFailed')}
@@ -269,37 +291,43 @@ export function MetricsTab({
           data-testid="instance-metrics-empty"
         />
       ) : (
-        <div
-          className="instance-metrics__grid"
-          role="group"
-          aria-label={t('instance:charts.label')}
-        >
-          {panels.map((panel) => {
-            const titleId = panelTitleId(panel.id);
-            const measured = !panel.notes.includes('notMeasured');
-            return (
-              <section
-                key={panel.id}
-                className="instance-metrics__panel"
-                aria-labelledby={titleId}
-                data-testid={`instance-panel-${panel.id}`}
-                data-measured={String(measured)}
-                data-series-count={panel.series.length}
-                data-baseline-series={
-                  panel.baseline === null ? 0 : Object.keys(panel.baseline.values).length
-                }
-              >
-                <h2 id={titleId} className="instance-metrics__title">
-                  {title(panel.id)}
-                </h2>
-                {measured ? (
+        <>
+          <div
+            className="instance-metrics__grid"
+            role="group"
+            aria-label={t('instance:charts.label')}
+          >
+            {panels.map((panel) => {
+              const titleId = panelTitleId(panel.id);
+              return (
+                <section
+                  key={panel.id}
+                  className="instance-metrics__panel"
+                  aria-labelledby={titleId}
+                  data-testid={`instance-panel-${panel.id}`}
+                  data-measured="true"
+                  data-series-count={panel.series.length}
+                  data-baseline-series={
+                    panel.baseline === null ? 0 : Object.keys(panel.baseline.values).length
+                  }
+                >
+                  <h2 id={titleId} className="instance-metrics__title">
+                    {title(panel.id)}
+                  </h2>
                   <TimeSeriesChart
                     title={title(panel.id)}
                     ts={ts}
-                    series={panel.series}
+                    series={panel.chart}
                     range={range}
                     baseline={panel.baseline}
+                    companionLabel={
+                      panel.companion === 'total'
+                        ? t('instance:charts.companionTotal')
+                        : t('instance:charts.companionMax')
+                    }
                     markers={markers}
+                    // Full markers (restarts, deploys) on the heap chart, quiet ticks elsewhere.
+                    markerStyle={panel.id === 'heap' ? 'full' : 'quiet'}
                     source={answer?.meta.source ?? null}
                     syncKey={INSTANCE_SYNC_KEY}
                     height={INSTANCE_PANEL_HEIGHT_PX}
@@ -307,26 +335,62 @@ export function MetricsTab({
                     onOpenXLog={onOpenXLog}
                     data-testid={`instance-chart-${panel.id}`}
                   />
-                ) : null}
+                  <span
+                    hidden
+                    data-testid={`instance-chart-${panel.id}-values`}
+                    data-summary={seriesSummary(panel.series)}
+                  />
+                  {panel.notes.map((note) => (
+                    <p
+                      key={note}
+                      className="instance-metrics__note"
+                      data-testid={`instance-chart-${panel.id}-note`}
+                      data-note={note}
+                    >
+                      {noteText(note, panel.cpuLimitCores, panel.omitted)}
+                    </p>
+                  ))}
+                </section>
+              );
+            })}
+          </div>
+          {unreported.length === 0 ? null : (
+            <p className="instance-metrics__unreported" data-testid="instance-metrics-unreported">
+              <span className="instance-metrics__unreported-label">
+                {t('instance:charts.unreported')}
+              </span>{' '}
+              {unreported.map((panel, index) => (
                 <span
-                  hidden
-                  data-testid={`instance-chart-${panel.id}-values`}
-                  data-summary={seriesSummary(panel.series)}
-                />
-                {panel.notes.map((note) => (
-                  <p
-                    key={note}
-                    className="instance-metrics__note"
+                  key={panel.id}
+                  className="instance-metrics__unreported-item"
+                  data-testid={`instance-panel-${panel.id}`}
+                  data-measured="false"
+                  data-series-count={panel.series.length}
+                  data-baseline-series={0}
+                >
+                  {index > 0 ? (
+                    <span className="instance-metrics__unreported-sep" aria-hidden="true">
+                      {' · '}
+                    </span>
+                  ) : null}
+                  <span id={panelTitleId(panel.id)}>{title(panel.id)}</span>
+                  <span
+                    hidden
+                    data-testid={`instance-chart-${panel.id}-values`}
+                    data-summary={seriesSummary(panel.series)}
+                  />
+                  <span
+                    className="visually-hidden"
                     data-testid={`instance-chart-${panel.id}-note`}
-                    data-note={note}
+                    data-note="notMeasured"
                   >
-                    {noteText(note, panel.cpuLimitCores)}
-                  </p>
-                ))}
-              </section>
-            );
-          })}
-        </div>
+                    {noteText('notMeasured', null, 0)}
+                  </span>
+                </span>
+              ))}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

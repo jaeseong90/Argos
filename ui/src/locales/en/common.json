@@ -12,6 +12,12 @@
     "en": "English",
     "ko": "한국어"
   },
+  "theme": {
+    "label": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
   "term": {
     "xlog": "XLog",
     "xlogDescription": "Response time scatter plot",
@@ -19,7 +25,7 @@
     "pointNormal": "Normal",
     "pointSlow": "Slow",
     "pointError": "Error",
-    "errorGroup": "Error fingerprint",
+    "errorGroup": "Error group",
     "mute": "Mute",
     "alertState": {
       "ok": "OK",
@@ -61,7 +67,8 @@
     "notFound": {
       "title": "Page not found",
       "description": "The address does not match any page. Check the link or go to the start page.",
-      "home": "Go to the start page"
+      "home": "Go to the start page",
+      "back": "Go back"
     }
   },
   "component": {
@@ -91,15 +98,15 @@
       "collapse": "Show less"
     },
     "status": {
-      "up": "UP",
-      "stale": "STALE",
-      "down": "DOWN",
-      "warn": "WARN",
+      "up": "Up",
+      "stale": "Not responding",
+      "down": "Down",
+      "warn": "Warning",
       "unknown": "Unknown",
       "tooltip": {
         "up": "The agent is connected and sends heartbeats.",
-        "stale": "No heartbeat for 60 s or more.",
-        "down": "No heartbeat for 180 s or more, or 5 minutes since the agent shut down.",
+        "stale": "No heartbeat for 60s or more.",
+        "down": "No heartbeat for 180s or more, or 5 minutes since the agent shut down.",
         "warn": "Running with warnings:",
         "unknown": "The status is not known."
       },
@@ -127,8 +134,8 @@
       "critical": "Critical"
     },
     "alertValue": {
-      "up": "UP",
-      "down": "DOWN"
+      "up": "Up",
+      "down": "Down"
     },
     "alertTarget": {
       "app": "Application",
@@ -148,7 +155,9 @@
       "noBasis": "No comparison data",
       "better": "(better)",
       "worse": "(worse)",
-      "unchanged": "(unchanged)"
+      "unchanged": "(unchanged)",
+      "smallSample": "(few samples)",
+      "smallSampleDetail": "Few samples: {{current}} in this period and {{previous}} in the comparison period. Read the change with care."
     },
     "statTile": {
       "basis": {
@@ -168,7 +177,7 @@
       "network": "Cannot reach the server. Check the connection and try again.",
       "forbidden": "You do not have permission to view this. Ask an administrator for a role.",
       "notFound": "Not found. It may be outside the retention period, or the link may be wrong.",
-      "rateLimited": "Too many requests. Try again in {{seconds}} s.",
+      "rateLimited": "Too many requests. Try again in {{seconds}}s.",
       "rateLimitedNow": "Too many requests. You can try again now.",
       "timeout": "The query took too long. Narrow the time range and try again.",
       "unavailable": "Storage is temporarily unavailable. Try again in a moment.",
@@ -183,7 +192,7 @@
       "requestId": "Request ID {{id}}",
       "narrowRange": "Narrow range",
       "retry": "Retry",
-      "retryIn": "Retry in {{seconds}} s"
+      "retryIn": "Retry in {{seconds}}s"
     },
     "loading": {
       "label": "Loading",
@@ -256,7 +265,8 @@
       "label": "Application",
       "placeholder": "Select an application",
       "recent": "Recent",
-      "empty": "No matching application"
+      "empty": "No matching application",
+      "all": "All applications"
     },
     "envSelect": {
       "label": "Environment",
@@ -267,6 +277,8 @@
     },
     "dataTable": {
       "columns": "Columns",
+      "emptyColumn": "no values",
+      "emptyColumnHint": "Hidden: no row has a value in this column.",
       "csv": "CSV",
       "csvBusy": "Exporting…",
       "rowCount_one": "{{count, number}} row",
@@ -307,6 +319,7 @@
       "moreMarkers": "+{{count}}",
       "tableCaption": "Data of {{title}}",
       "time": "Time",
+      "partialBucket": "in progress",
       "marker": {
         "deploy": "Deploy",
         "start": "Start",
@@ -316,7 +329,44 @@
         "state": "Status change",
         "apdex": "Apdex change",
         "custom": "Event"
-      }
+      },
+      "companion": "Dashed line: maximum",
+      "markerLegend": "{{label}} ({{count, number}})",
+      "markerLegendHint": "Events in this range. Point at a marker over the chart for its details.",
+      "markerCount_one": "{{count, number}} event",
+      "markerCount_other": "{{count, number}} events"
+    },
+    "notice": {
+      "dismiss": "Dismiss"
+    },
+    "rowActions": {
+      "more": "More actions"
+    },
+    "unresolvedName": {
+      "label": "Unnamed · #{{short}}",
+      "tooltip": "The agent no longer had this name when the server asked for it (key {{id}})."
+    },
+    "infoTip": {
+      "label": "More information"
     }
+  },
+  "builtinRule": {
+    "instanceDown": "Instance down",
+    "errorRate": "Error rate",
+    "responseTimeP95": "Response time p95",
+    "activeTransactions": "Active transactions",
+    "poolWaiting": "Connection pool waiting",
+    "poolUsage": "Connection pool usage",
+    "heapUsage": "Heap usage",
+    "gcPauseRatio": "GC pause ratio",
+    "externalTimeouts": "External call timeouts",
+    "batchDelay": "Batch delay",
+    "agentDrops": "Agent drops",
+    "serverDrops": "Server drops",
+    "serverDisk": "Server disk",
+    "ingestLag": "Ingest lag",
+    "channelFailure": "Channel failure",
+    "certificateExpiry": "Server certificate expiry",
+    "tokenExpiry": "Agent token expiry"
   }
 }

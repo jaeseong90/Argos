@@ -13,6 +13,18 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Web UI themes: light, dark and follow the system, chosen in the account menu and on the account
+  page (remembered per browser). Charts, the XLog canvas and Ant Design follow the theme; both
+  themes pass the same contrast checks.
+- Web UI key figures and summaries: the overview opens with a problem banner and five key figures;
+  Services, SQL, External calls, Errors and SQL detail open with key-figure tiles and a one-line
+  summary; Compare opens with "What changed" (largest regressions and improvements); the
+  administration screens show a summary strip; every screen has a one-line description.
+- Errors list as an issue list: new and regressed badges, relative first and last seen, affected
+  services and the issue status as a chip with its actions.
+- Active transactions explain themselves: an empty list says that nothing running is normal and
+  proves collection works (latest snapshot age, reporting instances); the per-instance bars are
+  always drawn, including idle and disconnected instances.
 - Application map (F-U11): `/apps/{id}/map` (one application, one or two hops) and `/map` (every
   application of an environment) with applications, databases and external hosts, calls per minute,
   p95 and error rate on the edges, a detail panel and draggable nodes. API
@@ -1167,8 +1179,46 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   it cannot deliver, 14 symptoms with causes, checks and actions, and what an operator sees and does
   in each chaos scenario.
 
+- One-command installation (ADR-0010 C-272): `deploy/compose/argos-install.sh --domain <name>
+  --cert <full chain> --key <key> [--chain <file>] [--tz <zone>] [--image-tar <file>]`, or
+  `--self-signed-tls` for an evaluation. It checks the prerequisites and the certificate (names
+  including wildcards, key match, CA first, expiry, missing intermediate certificates, encrypted
+  key), converts the key to PKCS#8, places `tls/server.*` and `tls/proxy.*` with their modes and
+  owners, loads the server image, runs `argos-env-init.sh` with the HTTPS proxy settings
+  (`ARGOS_PROXY=true`, 8080 on `127.0.0.1`, `ARGOS_TZ_DISPLAY`), starts the stack, runs `smoke.sh`
+  and prints the next steps. Running it again keeps every secret and all data. Exit codes 0, 1, 2.
+- Installation bundle: `deploy/compose/offline-bundle.sh bundle` writes `argos-<version>.tar.gz`
+  with `argos-install.sh` at the top, the server image, the agent tarball, the committed `deploy/`
+  tree, a README and `SHA256SUMS` (checked by the installer), for a host with Internet access.
+- Agent download (ADR-0010 C-273): the server serves the agent of its own version without sign-in at
+  `/downloads/argos-agent.tar.gz` (`argos-agent/` with the jar, `install.sh`,
+  `argos-agent.yml.example` and `README`) and `/downloads/argos-agent.jar`, with an ETag of the
+  SHA-256, `Cache-Control: no-cache` and at most 8 concurrent downloads (429 beyond). The tarball is
+  built by `./gradlew :agent:agent-dist:agentTarball` and packed into the server boot jar and image.
+- Agent installer `install.sh` (in the agent tarball; guide `docs/install/agent.md`): `sudo
+  ./argos-agent/install.sh --app <name> --user <user> --server <host>:9100 [--env] [--dir]
+  [--ca-file] [--token-file]` asks for the token (never an argument), writes the token (0600),
+  `argos-agent.yml` (0640, only when missing) and the directories (0750, logs 0700) owned by the
+  application's user, runs the pre-flight check as that user and prints the `-javaagent` option with
+  hints for `java -jar`, a Jenkinsfile, Tomcat and systemd. Upgrades install
+  `versions/<version>/argos-agent.jar` and switch the link `argos-agent.jar` atomically, never
+  touching a jar a running JVM has open, keep the last 3 versions, and offer `--status` (JVMs that
+  still run an older version) and `--rollback`.
 ### Changed
 
+- Web UI round 2 and 3 redesign (ADR-0010 C-271): shared page header, cards, notices, empty
+  states, selects, segmented controls, switches and row menus on every screen; tables size their
+  columns by content (no horizontal page scroll at 1366, headers never cut); numbers without a space
+  before the unit, fixed decimals per column, changes rounded before their arrow and colour,
+  ratio changes in percentage points, very large changes as a multiple ("×12"), changes from fewer
+  than 30 samples greyed; one status vocabulary (Up, Warning, Not responding, Down, Unknown);
+  24-hour time axes and table times; Korean text wraps between words.
+- Charts: one colour per metric across screens (p95 is now teal, distinct from the error red),
+  horizontal grid only, axis tops rounded to a tick, p99 hidden by default on response-time charts,
+  the still-filling last bucket drawn dashed, event markers quiet on secondary charts.
+- Side menu and top bar: the active item stays in view; About and Open-source licences moved to the
+  account menu; the application, environment and time controls are disabled with a reason on
+  screens where they do nothing; the application selector is enabled on global screens.
 - Web UI shell (ADR-0010 C-263): the application and environment selectors form one joined
   control; zoom in, zoom out and "now" moved into the time range panel (and stay on the `+`, `-`
   and `n` keys). The side menu is grouped as All, Monitoring, Analysis, Alerts, Administration
@@ -1370,6 +1420,16 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- Web UI: the brand "Argos APM" disappeared on hover; chart time axes used US 12-hour labels; the
+  application dashboard crashed when an instance had no name; the row menu closed by itself while
+  the page scrolled; raw `<unknown:…>` keys and JDBC URLs were shown as names.
+- `argos-compose.sh up` returned success while the reverse proxy of `compose.proxy.yaml` stayed in
+  the state "created" (seen with Compose 5.8.1): it now checks after `docker compose up --wait` that
+  every service of the compose files runs (and is healthy when it has a health check), starts a
+  service left created once more, and fails with the services and their states otherwise.
+- `smoke.sh` passed with `ARGOS_PROXY=true` although the proxy did not run: the port check now
+  requires the proxy container to run and 443 to be published, and a new check `proxy` requests
+  `/api/v1/setup/status` through HTTPS on 443.
 - Transaction detail: "Slower than N% of them" multiplied the server's 0 to 100 value by 100 again
   (for example 9892%); it now shows the server's value rounded down.
 - SQL, error and external call details: the per-instance table and the related transactions show

@@ -17,7 +17,10 @@ import { ApiSession } from '../stack/api';
 import type { Role, SeedManifest } from '../stack/manifest';
 import { credentialFile } from '../stack/paths';
 
-/** Menu items every signed-in user sees (an application selected). */
+/**
+ * Menu items every signed-in user sees (an application selected). About and the open-source
+ * licences are in the account menu since UI review round 3 (checked below), not in the side menu.
+ */
 const VIEWER_MENU = [
   'overview',
   'dashboards',
@@ -33,8 +36,6 @@ const VIEWER_MENU = [
   'sql',
   'external',
   'errors',
-  'licenses',
-  'about',
 ] as const;
 
 /** docs/16 §7.10: alert rules and channel choice, instance archive, read-only administration. */
@@ -161,6 +162,11 @@ for (const [n, role] of CASES) {
         await page.goto(`/apps/${String(seed.primary_app_id)}/dashboard`);
         await expectShell(page);
         expect(await menuIds(page), `menu of ${role}`).toEqual([...EXPECTED[role]].sort());
+        // About and the licences: in the account menu for every role.
+        await page.getByTestId('account-menu').click();
+        await expect(page.getByTestId('account-menu-about')).toBeVisible();
+        await expect(page.getByTestId('account-menu-licenses')).toBeVisible();
+        await page.keyboard.press('Escape');
         // Every screen of a higher role refuses its URL (the menu hid it).
         for (const [id, path] of Object.entries(SCREEN_PATHS)) {
           if (EXPECTED[role].includes(id)) {
@@ -199,9 +205,15 @@ for (const [n, role] of CASES) {
         await expect(page.getByTestId('admin-apps-read-only')).toHaveCount(
           role === 'admin' ? 0 : 1,
         );
-        await expect(page.getByTestId('admin-app-edit').first()).toHaveCount(
-          role === 'admin' ? 1 : 0,
-        );
+        // Edit and delete are in the row's "⋯" menu (with the install guide for everyone),
+        // offered to administrators only.
+        await page.getByTestId('admin-apps').getByTestId('row-actions-more').first().click();
+        const appMenu = page.getByTestId('row-actions-menu');
+        await expect(appMenu.getByTestId('admin-app-install')).toBeVisible();
+        await expect(appMenu.getByTestId('admin-app-edit')).toHaveCount(role === 'admin' ? 1 : 0);
+        await expect(appMenu.getByTestId('admin-app-delete')).toHaveCount(role === 'admin' ? 1 : 0);
+        await page.keyboard.press('Escape');
+        await expect(appMenu).toHaveCount(0);
         await page.goto(`/admin/instances?app=${String(seed.primary_app_id)}`);
         await expect(page.getByTestId('admin-instances')).toHaveAttribute(
           'data-state',
@@ -210,8 +222,13 @@ for (const [n, role] of CASES) {
             timeout: 30_000,
           },
         );
-        // Seed instances have no session: archivable by operators and administrators.
-        await expect(page.getByTestId('admin-instance-archive').first()).toBeVisible();
+        // Seed instances have no session: archivable by operators and administrators (the
+        // first row's "⋯" menu).
+        await page.getByTestId('admin-instances').getByTestId('row-actions-more').first().click();
+        const archive = page.getByTestId('row-actions-menu').getByTestId('admin-instance-archive');
+        await expect(archive).toBeVisible();
+        await expect(archive).toBeEnabled();
+        await page.keyboard.press('Escape');
         if (role === 'admin') {
           await page.goto(`/admin/tokens?app=${String(seed.traffic.app_id)}`);
           await expect(page.getByTestId('admin-token-issue')).toBeVisible();

@@ -9,7 +9,8 @@
       "description": "Clear the environment or group filter, or connect an agent: it registers its application on first contact.",
       "noFilter": "No application has connected yet. Start an application with the Argos agent to see it here."
     },
-    "clearFilters": "Clear environment and group"
+    "clearFilters": "Clear environment and group",
+    "description": "Every application at a glance: status, traffic and errors of the last 5 minutes, trends of the last hour. Select a tile to open its dashboard."
   },
   "table": {
     "caption": "Applications",
@@ -23,7 +24,7 @@
     "batches": "Batches",
     "firing": "Alerts",
     "deploy": "Last deploy",
-    "trend": "1 h trend"
+    "trend": "1h trend"
   },
   "row": {
     "open": "Open the dashboard of this application",
@@ -75,6 +76,8 @@
       "unavailable": "Not available: alerts are not evaluated yet on this server.",
       "none": "No alerts are firing.",
       "summary": "Critical {{critical, number}} · warning {{warn, number}}",
+      "summaryCritical": "Critical {{critical, number}}",
+      "summaryWarn": "Warning {{warn, number}}",
       "more_one": "+{{count, number}} more alert",
       "more_other": "+{{count, number}} more alerts",
       "all": "View firing alerts",
@@ -84,9 +87,11 @@
       "title": "Collection server",
       "ingestLag": "Ingest lag",
       "disk": "Disk usage",
-      "channelFailures": "Channel failures (24 h)",
+      "channelFailures": "Channel failures (24h)",
       "sessions": "Agent sessions",
       "certExpiry": "Certificate expiry",
+      "certNone": "No TLS",
+      "certNoneTitle": "The collector runs without TLS, so there is no certificate to expire (or it has not read its certificate yet).",
       "days_one": "{{count, number}} day",
       "days_other": "{{count, number}} days",
       "notAvailable": "Not available",
@@ -102,13 +107,6 @@
       "more_other": "+{{count, number}} more applications"
     }
   },
-  "status": {
-    "up": "Up",
-    "warn": "Warning",
-    "down": "Down",
-    "stale": "Not responding",
-    "unknown": "Unknown"
-  },
   "summary": {
     "label": "Status summary",
     "apps": "Applications",
@@ -118,11 +116,13 @@
   "tile": {
     "notUp_one": "{{count, number}} instance not up",
     "notUp_other": "{{count, number}} instances not up",
-    "trend": "TPS · 1 h",
+    "trend": "TPS · 1h",
     "instances": "Instances",
     "batches": "Batches",
     "critical": "Critical {{count, number}}",
-    "warn": "Warning {{count, number}}"
+    "warn": "Warning {{count, number}}",
+    "deployed": "Deployed",
+    "noDeploy": "No deploy recorded"
   },
   "events": {
     "title": "Recent events",
@@ -137,5 +137,53 @@
     "config": "Configuration changed",
     "firing": "Alert firing:",
     "resolved": "Alert resolved:"
+  },
+  "kpi": {
+    "label": "Key figures of the visible applications",
+    "ofApps": "of {{count, number}}",
+    "attention": {
+      "label": "Need attention",
+      "none": "all applications are up, no firing alerts",
+      "down_one": "{{count, number}} down",
+      "down_other": "{{count, number}} down",
+      "stale_one": "{{count, number}} not responding",
+      "stale_other": "{{count, number}} not responding",
+      "warn_one": "{{count, number}} warning",
+      "warn_other": "{{count, number}} warning",
+      "unknown_one": "{{count, number}} unknown",
+      "unknown_other": "{{count, number}} unknown",
+      "alerts_one": "{{count, number}} with alerts",
+      "alerts_other": "{{count, number}} with alerts",
+      "filter": "Show only these applications",
+      "showAll": "Show all applications",
+      "showing_one": "Showing only the {{count, number}} application that needs attention.",
+      "showing_other": "Showing only the {{count, number}} applications that need attention."
+    },
+    "firing": {
+      "label": "Firing alerts",
+      "none": "nothing is firing",
+      "unavailable": "alerts are not evaluated on this server",
+      "critical": "{{count, number}} critical",
+      "warn_one": "{{count, number}} warning",
+      "warn_other": "{{count, number}} warnings",
+      "open": "Open the firing alerts"
+    },
+    "tps": {
+      "label": "Throughput",
+      "sub": "all applications, last 5 minutes",
+      "open": "Open the application map"
+    },
+    "errorRate": {
+      "label": "Error rate",
+      "sub": "of all requests, last 5 minutes",
+      "sort": "Sort the applications by error rate"
+    },
+    "instances": {
+      "label": "Instances up",
+      "allUp": "every instance is up",
+      "notUp_one": "{{count, number}} not up",
+      "notUp_other": "{{count, number}} not up",
+      "sort": "Sort the applications by status, worst first"
+    }
   }
 }

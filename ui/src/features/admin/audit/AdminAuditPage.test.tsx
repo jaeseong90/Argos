@@ -6,6 +6,7 @@
 // retry message, actor and target names as text (T-UI-005), '—' for a missing IP (T-UI-007) and
 // Korean labels (T-UI-008).
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -101,12 +102,16 @@ describe('admin audit: filters, pages and details (docs/15 §9.10)', () => {
     expect(first?.get('actor')).toBe('alice');
     expect(first?.get('limit')).toBe('500');
     expect(screen.getByTestId('admin-audit-filter-actor')).toHaveValue('alice');
-    fireEvent.change(screen.getByTestId('admin-audit-filter-action'), {
-      target: { value: 'CONFIG_PUSH' },
-    });
-    fireEvent.change(screen.getByTestId('admin-audit-filter-target_type'), {
-      target: { value: 'app' },
-    });
+    // Action and target type are searchable selects over closed lists.
+    const user = userEvent.setup();
+    await user.click(within(screen.getByTestId('admin-audit-filter-action')).getByRole('combobox'));
+    await user.keyboard('config_push');
+    await user.click(await screen.findByTestId('admin-audit-action-option-CONFIG_PUSH'));
+    await user.click(
+      within(screen.getByTestId('admin-audit-filter-target_type')).getByRole('combobox'),
+    );
+    await user.keyboard('application');
+    await user.click(await screen.findByTestId('admin-audit-target-type-option-app'));
     fireEvent.change(screen.getByTestId('admin-audit-filter-target_id'), {
       target: { value: '1' },
     });
@@ -137,6 +142,17 @@ describe('admin audit: filters, pages and details (docs/15 §9.10)', () => {
       expect(row('a-2')).toHaveAttribute('data-action', 'TOKEN_ISSUED');
     }, FIND);
     expect(stub.calls(LIST).at(-1)?.query.get('cursor')).toBe('c-2');
+    // A known event code reads as words (the code stays in the tooltip and the CSV); a code this
+    // UI does not know yet is shown as is.
+    const action = row('a-2').querySelector('[data-column="action"]');
+    expect(action).toHaveTextContent(/^Agent token issued$/);
+    expect(within(action as HTMLElement).getByTestId('admin-audit-action')).toHaveAttribute(
+      'data-action',
+      'TOKEN_ISSUED',
+    );
+    expect(row('a-1').querySelector('[data-column="action"]')).toHaveTextContent(
+      /^KILL_SWITCH_ON$/,
+    );
     // T-UI-007: a missing IP is the dash.
     expect(row('a-2').querySelector('[data-column="ip"]')).toHaveTextContent('—');
     expect(screen.queryByTestId('admin-audit-more')).not.toBeInTheDocument();
@@ -174,7 +190,7 @@ describe('admin audit: filters, pages and details (docs/15 §9.10)', () => {
     );
     fireEvent.click(screen.getByTestId('admin-audit-export'));
     expect(await screen.findByTestId('admin-audit-export-error', {}, FIND)).toHaveTextContent(
-      'Try again in 20 s',
+      'Try again in 20s',
     );
   });
 });
@@ -188,6 +204,7 @@ describe('admin audit: states and text rendering', () => {
           record('a-1', {
             actor: { type: 'user', id: 'u-1', name: payload },
             target: { type: 'app', id: '1', name: payload },
+            action: 'KILL_SWITCH',
             reason: payload,
             result: 'rejected',
           }),
@@ -200,6 +217,7 @@ describe('admin audit: states and text rendering', () => {
       expect(row('a-1')).toHaveTextContent(payload);
     }, FIND);
     expect(row('a-1').querySelector('[data-column="result"]')).toHaveTextContent('거부');
+    expect(row('a-1').querySelector('[data-column="action"]')).toHaveTextContent('킬 스위치 변경');
     expect(row('a-1').querySelector('[data-column="actor"]')).toHaveTextContent('사용자');
     fireEvent.click(within(row('a-1')).getByTestId('admin-audit-open'));
     await screen.findByTestId('admin-audit-detail', {}, FIND);

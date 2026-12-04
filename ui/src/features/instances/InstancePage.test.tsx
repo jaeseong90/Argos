@@ -225,10 +225,24 @@ describe('instance detail (05 §2.7)', () => {
     });
     const poolPanel = screen.getByTestId('instance-panel-memory-pools');
     expect(poolPanel).toHaveAttribute('data-series-count', '60');
-    // Not reported: "Not measured", no chart.
+    // The chart draws the 5 largest pools and says how many it left out (ADR-0010 C-271,
+    // round 4: a shorter legend).
+    expect(within(poolPanel).getAllByTestId('chart-legend-item')).toHaveLength(5);
+    expect(within(poolPanel).getByTestId('instance-chart-memory-pools-note')).toHaveAttribute(
+      'data-note',
+      'morePools',
+    );
+    // Memory areas read as words: "Heap used", not the agent's id "heap used".
+    expect(
+      within(screen.getByTestId('instance-chart-heap')).getByTestId('chart-legend-item'),
+    ).toHaveTextContent('Heap used');
+    // Not reported: named in the one muted line under the charts, no chart (round 3).
     const fd = screen.getByTestId('instance-panel-fd');
     expect(fd).toHaveAttribute('data-measured', 'false');
-    expect(within(fd).getByTestId('instance-chart-fd-note')).toHaveTextContent('Not measured');
+    expect(screen.getByTestId('instance-metrics-unreported')).toContainElement(fd);
+    expect(within(fd).getByTestId('instance-chart-fd-note')).toHaveTextContent(
+      'Not reported by this instance.',
+    );
     expect(within(fd).queryByTestId('instance-chart-fd')).toBeNull();
   });
 
@@ -248,7 +262,7 @@ describe('instance detail (05 §2.7)', () => {
           .some((c) => c.query.get('from') === new Date(FROM - week).toISOString()),
       ).toBe(true);
     }, FIND);
-    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-checked', 'true');
     expect(rendered.router.state.location.search).toContain('baseline=1');
   });
 
@@ -256,7 +270,7 @@ describe('instance detail (05 §2.7)', () => {
     answer([heapUsed, live]);
     const user = userEvent.setup();
     const rendered = await open(`/apps/1/instances/7?${RANGE_QUERY}&baseline=1`);
-    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-checked', 'true');
     const week = 7 * 86_400_000;
     await waitFor(() => {
       expect(
@@ -285,7 +299,7 @@ describe('instance detail (05 §2.7)', () => {
         '0',
       );
     }, FIND);
-    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('instance-baseline-toggle')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('says so when the instance reported no metrics, with the widen action', async () => {
@@ -514,7 +528,7 @@ describe('environment tab per role (05 §2.7-3)', () => {
 });
 
 describe('instance list', () => {
-  it('lists the instances with state and versions and opens the detail', async () => {
+  it('lists the instances as a health table and opens the detail', async () => {
     signedIn(stub);
     stub.on('GET /api/v1/apps/1/instances', () =>
       envelope([
@@ -529,6 +543,29 @@ describe('instance list', () => {
       ]),
     );
     answer();
+    let compared: URLSearchParams | null = null;
+    const compareQuery = (): URLSearchParams | null => compared;
+    stub.on('GET /api/v1/apps/1/instances/compare', (request) => {
+      compared = request.query;
+      return envelope([
+        {
+          instance_id: 7,
+          name: untrusted('order-api-1'),
+          state: 'UP',
+          count: 750,
+          tps: 12.5,
+          avg_ms: 120,
+          p95_ms: 340,
+          error_rate: 0.012,
+          active: 3,
+          heap_ratio: 0.65,
+          cpu: 0.42,
+          pool_usage_ratio: 0.2,
+          uptime_s: 3600,
+          outlier: { p95: true, error_rate: false, cpu: false },
+        },
+      ]);
+    });
     const user = userEvent.setup();
     const app = renderApp(`/apps/1/instances?${RANGE_QUERY}`);
     const page = await screen.findByTestId('instances-page', {}, FIND);
@@ -537,8 +574,38 @@ describe('instance list', () => {
     }, FIND);
     const down = page.querySelector('[data-row-key="8"]') as HTMLElement;
     expect(down).toHaveTextContent('order-api-2');
-    expect(down).toHaveTextContent('Old');
+    expect(down).toHaveTextContent('Old agent');
     expect(within(down).getByTestId('status-badge')).toHaveAttribute('data-status', 'DOWN');
+    // The header counts the states, worst first (ADR-0010 C-271).
+    expect(screen.getByTestId('instances-count')).toHaveTextContent('2 instances');
+    const counts = [...page.querySelectorAll('.instance-count[data-state]')].map((c) => [
+      c.getAttribute('data-state'),
+      c.getAttribute('data-count'),
+    ]);
+    expect(counts).toEqual([
+      ['DOWN', '1'],
+      ['UP', '1'],
+    ]);
+    // Load and health of the range: the comparison answer of the same range and kind.
+    await waitFor(() => {
+      expect(compareQuery()).not.toBeNull();
+    }, FIND);
+    expect(compareQuery()?.get('from')).toBe(new Date(FROM).toISOString());
+    const up = page.querySelector('[data-row-key="7"]') as HTMLElement;
+    await waitFor(() => {
+      expect(up).toHaveTextContent('12.5/s');
+    }, FIND);
+    expect(up).toHaveTextContent('340ms');
+    expect(up).toHaveTextContent('1.20%');
+    // The server's outlier flag is marked in words, not only by colour.
+    expect(up.querySelector('[data-outlier="true"]')).toHaveTextContent(
+      'Unusual compared with the other instances',
+    );
+    // CPU and heap as meters with their value.
+    const meters = [...up.querySelectorAll('.instance-meter')];
+    expect(meters.map((m) => m.getAttribute('data-value'))).toEqual(['0.42', '0.65']);
+    // An instance without figures keeps its row with dashes, never zeros.
+    expect(down).not.toHaveTextContent('0.00%');
     await user.click(screen.getByTestId('instances-link-7'));
     await waitFor(() => {
       expect(app.router.state.location.pathname).toBe('/apps/1/instances/7');

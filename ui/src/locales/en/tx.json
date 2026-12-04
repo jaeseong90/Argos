@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "Transaction",
+    "description": "One request from start to end: where its time went, step by step.",
     "id": "Transaction ID"
   },
   "notFound": {
@@ -126,7 +127,8 @@
       "late": "Arrived late",
       "leaked": "Ended by the leak watch",
       "summarized": "Summary mode"
-    }
+    },
+    "threadPool": "thread pool"
   },
   "baseline": {
     "title": "Compared with the same service:",
@@ -176,6 +178,7 @@
   },
   "timeline": {
     "label": "Transaction timeline",
+    "legend": "Step colours",
     "emptyTitle": "No timeline",
     "transactionBadge": "TX",
     "stackMarker": "Stack captured here",
@@ -190,9 +193,11 @@
     "uninstrumentedTip": "Not covered by steps:",
     "critical": "Highlight the critical path",
     "criticalHint": "The critical path is the chain of steps that decided when the request ended.",
+    "criticalAbout": "About the critical path",
     "nPlusOne": "N+1",
     "nPlusOneTip_one": "The same SQL ran {{count, number}} time in this request (N+1 suspect).",
-    "nPlusOneTip_other": "The same SQL ran {{count, number}} times in this request (N+1 suspect)."
+    "nPlusOneTip_other": "The same SQL ran {{count, number}} times in this request (N+1 suspect).",
+    "resizeNames": "Width of the step names (drag, or Left and Right arrows)"
   },
   "tree": {
     "label": "Call tree",
@@ -352,6 +357,7 @@
     "backToExplorer": "Back to the transaction explorer",
     "previous": "Previous transaction",
     "next": "Next transaction",
+    "whyUnavailable": "Why previous and next are unavailable",
     "id": "ID"
   },
   "head": {

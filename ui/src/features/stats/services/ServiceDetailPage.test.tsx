@@ -288,6 +288,11 @@ describe('service detail (05 §2.5-2)', () => {
       }),
     );
     await open(RANGE_QUERY);
+    // The dependencies list five, the rest behind "Show all".
+    const more = screen.queryByTestId('service-hub-deps-more');
+    if (more !== null) {
+      fireEvent.click(more);
+    }
     for (const payload of XSS_PAYLOADS) {
       expect(within(tableOf('stats-by-version')).getAllByTitle(payload).length).toBeGreaterThan(0);
       expect(within(tableOf('stats-top-sql')).getAllByTitle(payload).length).toBeGreaterThan(0);
@@ -448,7 +453,7 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
       expect(rate).toHaveAttribute('data-value', '0.01');
     }, FIND);
     expect(rate).toHaveAttribute('data-tone', 'warn');
-    expect(rate).toHaveTextContent('Error rate 1%');
+    expect(rate).toHaveTextContent('Error rate 1.00%');
     const apdex = screen.getByTestId('service-hub-pill-apdex');
     expect(apdex).toHaveAttribute('data-tone', 'neutral');
     expect(apdex).toHaveTextContent('Apdex 0.93');
@@ -479,7 +484,9 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
     expect(dataValue('service-hub-error-rate')).toBe(0.01);
     expect(dataValue('service-hub-p50')).toBe(80);
     expect(dataValue('service-hub-p99')).toBe(900);
-    expect(dataValue('service-hub-sql-share')).toBe(0.4);
+    // The fourth card is Apdex (the composition reads in "Where the time went").
+    expect(dataValue('service-hub-apdex')).toBe(0.93);
+    expect(screen.getByTestId('service-hub-apdex-rating')).toHaveTextContent('Good');
     const requests = screen.getByTestId('service-hub-signal-requests');
     expect(within(requests).getByTestId('stats-delta-count')).toHaveAttribute('data-value', '0.12');
     expect(
@@ -527,9 +534,37 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
         newest?.querySelector('[data-testid="stats-delta-error_rate"]')?.getAttribute('data-value'),
       ),
     ).toBeCloseTo(1 / 800 - 1 / 400);
+    // A version without a deploy in the 30 days looked up says before which date it ran (the
+    // lookback start), not a relative time capped at 30 days (round 4 review).
     expect(
       tableOf('stats-by-version').querySelector('[data-row-key="41"] [data-column="deployed"]'),
-    ).toHaveTextContent('Before the range');
+    ).toHaveTextContent(/^Before [A-Z][a-z]{2} \d{1,2}$/);
+  });
+
+  it('shows the deploy time of a version deployed before the range (30 days of deploys)', async () => {
+    answer();
+    hubAnswers();
+    stub.on(EVENTS, (request) =>
+      envelope(
+        request.query.get('from') === FROM_ISO
+          ? [deployEvent('ev-1', '2026-11-20T03:20:00.000Z', '1.5.0')]
+          : [
+              deployEvent('ev-1', '2026-11-20T03:20:00.000Z', '1.5.0'),
+              deployEvent('ev-0', '2026-11-18T09:15:00.000Z', '1.4.0'),
+            ],
+      ),
+    );
+    await open(RANGE_QUERY);
+    const lookback = stub
+      .calls(EVENTS)
+      .map((call) => call.query.get('from'))
+      .filter((from) => from !== FROM_ISO);
+    expect(lookback).toContain(new Date(TO - 30 * 86_400_000).toISOString());
+    await waitFor(() => {
+      expect(
+        tableOf('stats-by-version').querySelector('[data-row-key="41"] [data-column="deployed"]'),
+      ).toHaveTextContent('2026-11-18');
+    }, FIND);
   });
 
   it('T-UI-051 draws the latency histogram of the XLog points with p50, p95 and the ≥ 1 s link', async () => {
@@ -541,8 +576,15 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
     expect(bins).toHaveLength(25);
     expect(bins.reduce((sum, bin) => sum + Number(bin.getAttribute('data-count')), 0)).toBe(20);
     expect(bins.reduce((sum, bin) => sum + Number(bin.getAttribute('data-errors')), 0)).toBe(2);
-    expect(screen.getByTestId('service-hub-histogram-p50')).toHaveAttribute('data-value', '100');
-    expect(screen.getByTestId('service-hub-histogram-p95')).toHaveAttribute('data-value', '2500');
+    // The points cover the whole range: the lines are the header's p50 / p95 (the services row),
+    // so the histogram and the header never disagree; the legend says where they come from.
+    expect(histogram).toHaveAttribute('data-percentiles', 'server');
+    expect(histogram).toHaveAttribute('data-scale', 'log');
+    expect(screen.getByTestId('service-hub-histogram-p50')).toHaveAttribute('data-value', '80');
+    expect(screen.getByTestId('service-hub-histogram-p95')).toHaveAttribute('data-value', '450');
+    expect(screen.getByTestId('service-hub-histogram-source')).toHaveTextContent(
+      'p50 and p95 of the service',
+    );
     expect(screen.getByTestId('service-hub-slow-count')).toHaveAttribute('data-value', '4');
     const link = screen.getByTestId('service-hub-slow-link');
     expect(link).toHaveTextContent('1s or slower: 4');
@@ -553,6 +595,20 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
     expect(
       within(screen.getByTestId('service-hub-histogram-table')).getAllByRole('row'),
     ).toHaveLength(26);
+  });
+
+  it('C-271 heads the hub with one line: p95 and its change, errors and the biggest cost', async () => {
+    answer();
+    hubAnswers();
+    await open(RANGE_QUERY);
+    const headline = await screen.findByTestId('service-hub-headline', {}, FIND);
+    const part = (key: string): Element | null => headline.querySelector(`[data-part="${key}"]`);
+    // The services row: p95 450 ms, 5 % lower than the previous range (a good change).
+    expect(part('p95')).toHaveTextContent('p95 450ms');
+    expect(part('p95')?.querySelector('[data-tone="good"]')).toHaveTextContent('vs the previous');
+    // Error rate up 0.4 pp: a bad change.
+    expect(part('errors')?.querySelector('[data-tone="bad"]')).toHaveTextContent('+0.4');
+    expect(part('cost')).toHaveTextContent('biggest cost');
   });
 
   it('T-UI-051 weights a sampled answer and says the figures are estimates', async () => {
@@ -590,15 +646,17 @@ describe('T-UI-051 service hub (docs/15 §9.13, ADR-0010 C-265 (1))', () => {
     expect(db).toHaveTextContent('shop');
     expect(db).toHaveTextContent('postgresql');
     // The only database and the only host: their time shares are exact.
-    expect(db).toHaveTextContent('SQL time 40%');
-    expect(db).toHaveTextContent('3 errors');
+    expect(db).toHaveTextContent('SQL time 40.0%');
+    // One form for every error figure: the rate first, the count after it.
+    expect(db).toHaveTextContent('Errors 0.06% (3)');
     expect(parseUrl(StatsListQ, search(db.getAttribute('href'))).state.filters).toEqual([
       { field: 'db', op: 'eq', value: '31' },
     ]);
     const host = within(deps).getByTestId('service-hub-dep-host');
     expect(host).toHaveTextContent('payments.example:443');
-    expect(host).toHaveTextContent('External time 10%');
-    expect(host).toHaveTextContent('Errors 1%');
+    expect(host).toHaveTextContent('External time 10.0%');
+    // The same form for a host: the rate and the failed calls (round 4 review).
+    expect(host).toHaveTextContent(/Errors 1\.00% \(\d[\d,]*\)/);
     expect(host.getAttribute('href')?.split('?')[0]).toBe('/apps/1/stats/external/51');
     expect(within(deps).getByTestId('service-hub-callers')).toHaveTextContent(
       'Callers are not recorded per service.',

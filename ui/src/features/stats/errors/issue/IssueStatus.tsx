@@ -13,6 +13,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -23,10 +24,13 @@ import {
   ISSUE_NOTE_MAX,
   ISSUE_VERSION_MAX,
   setIssueStatus,
-  type ErrorIssue,
   type ErrorIssueChange,
 } from '../../../../api/errorIssues';
 import { isApiError } from '../../../../api/errors';
+import { Card } from '../../../../components/Card';
+import { EmptyState } from '../../../../components/EmptyState';
+import { Popup } from '../../../../components/Popup';
+import { RowActions, type RowAction } from '../../../../components/RowActions';
 import { SafeText } from '../../../../components/SafeText';
 import { useFormat } from '../../../../i18n/format';
 
@@ -65,60 +69,19 @@ export function IssueStatusPill({
   );
 }
 
-/** The time and user of the last change, and its version and note (detail summary). */
-export function IssueSummary({ issue }: { readonly issue: ErrorIssue | null }) {
-  const { t } = useTranslation(['common', 'stats']);
-  const format = useFormat();
-  if (issue === null) {
-    return (
-      <p className="stats-note" data-testid="issue-summary" data-set="false">
-        {t('stats:errors.issue.neverSet')}
-      </p>
-    );
-  }
-  const ms = Date.parse(issue.changed_at);
-  return (
-    <div className="issue-summary" data-testid="issue-summary" data-set="true">
-      <p className="stats-note">
-        {t(`stats:errors.issue.changedTo.${issue.stored_status}`)}{' '}
-        <time dateTime={issue.changed_at}>
-          {Number.isNaN(ms) ? issue.changed_at : format.dateTime(ms)}
-        </time>
-        {issue.changed_by_name === null ? null : (
-          <>
-            {' · '}
-            <SafeText value={issue.changed_by_name} />
-          </>
-        )}
-      </p>
-      {issue.resolved_in_version === null ? null : (
-        <p className="stats-note" data-testid="issue-summary-version">
-          {t('stats:errors.issue.resolvedIn')} <SafeText value={issue.resolved_in_version} mono />
-        </p>
-      )}
-      {issue.note === null ? null : (
-        <div className="issue-note" data-testid="issue-summary-note">
-          <SafeText value={issue.note} maxLines={0} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** The changes of a group, newest first (detail). */
 export function IssueHistory({ history }: { readonly history: readonly ErrorIssueChange[] }) {
   const { t } = useTranslation(['common', 'stats']);
   const format = useFormat();
-  const headingId = useId();
   return (
-    <section className="stats-section" aria-labelledby={headingId} data-testid="issue-history">
-      <h2 id={headingId} className="stats-section__title">
-        {t('stats:errors.issue.history')}
-      </h2>
+    <Card title={t('stats:errors.issue.history')} data-testid="issue-history">
       {history.length === 0 ? (
-        <p className="stats-note" data-testid="issue-history-empty">
-          {t('stats:errors.issue.historyEmpty')}
-        </p>
+        <EmptyState
+          compact
+          title={t('stats:errors.issue.historyEmpty')}
+          description={t('stats:errors.issue.historyEmptyNext')}
+          data-testid="issue-history-empty"
+        />
       ) : (
         <ol className="issue-history" data-count={history.length}>
           {history.map((change, index) => {
@@ -157,7 +120,7 @@ export function IssueHistory({ history }: { readonly history: readonly ErrorIssu
           })}
         </ol>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -165,15 +128,27 @@ export interface IssueActionsProps {
   readonly appId: number;
   readonly groupId: string;
   readonly state: IssueState;
-  /** Small buttons for a table row. */
+  /**
+   * A table row: the main action as one small button and the others in the shared "⋯" menu
+   * (RowActions), instead of a button per action.
+   */
   readonly compact?: boolean;
+  /** Accessible name of the row's "⋯" button (default "Actions for this error group"). */
+  readonly rowLabel?: string;
 }
 
 /**
  * The status actions of a group (operators and administrators; nothing for viewers). Every action
- * opens the dialog (a note, and the version for "resolve").
+ * opens the dialog (a note, and the version for "resolve"). Every action keeps its test id
+ * `issue-action-<action>`, on a button or on a menu item.
  */
-export function IssueActions({ appId, groupId, state, compact = false }: IssueActionsProps) {
+export function IssueActions({
+  appId,
+  groupId,
+  state,
+  compact = false,
+  rowLabel,
+}: IssueActionsProps) {
   const { t } = useTranslation(['common', 'stats']);
   const canSet = useCanSetIssueStatus();
   const [action, setAction] = useState<IssueAction | null>(null);
@@ -181,18 +156,46 @@ export function IssueActions({ appId, groupId, state, compact = false }: IssueAc
     return null;
   }
   const actions = issueActions(state);
+  const dialog =
+    action === null ? null : (
+      <IssueDialog
+        appId={appId}
+        groupId={groupId}
+        action={action}
+        onClose={() => {
+          setAction(null);
+        }}
+      />
+    );
+  if (compact) {
+    const rowAction = (a: IssueAction): RowAction => ({
+      label: t(`stats:errors.issue.action.${a}`),
+      onClick: () => {
+        setAction(a);
+      },
+      'data-testid': `issue-action-${a}`,
+    });
+    const [first, ...rest] = actions;
+    return (
+      // The table row ignores clicks on buttons and on the menu (a popup) and keys not aimed at
+      // the row itself, so these never open the row; the dialog stops its own events.
+      <span className="issue-actions issue-actions--compact" data-testid="issue-actions">
+        <RowActions
+          label={rowLabel ?? t('stats:errors.issue.rowActions')}
+          primary={first === undefined ? undefined : rowAction(first)}
+          items={rest.map(rowAction)}
+        />
+        {dialog}
+      </span>
+    );
+  }
   return (
-    <span
-      className={`issue-actions${compact ? ' issue-actions--compact' : ''}`}
-      data-testid="issue-actions"
-    >
+    <span className="issue-actions" data-testid="issue-actions">
       {actions.map((a, index) => (
         <button
           key={a}
           type="button"
-          className={`control-button${compact ? ' issue-actions__button' : ''}${
-            index === 0 && !compact ? ' control-button--primary' : ''
-          }`}
+          className={`control-button${index === 0 ? ' control-button--primary' : ''}`}
           onClick={(event) => {
             event.stopPropagation();
             setAction(a);
@@ -206,6 +209,123 @@ export function IssueActions({ appId, groupId, state, compact = false }: IssueAc
           {t(`stats:errors.issue.action.${a}`)}
         </button>
       ))}
+      {dialog}
+    </span>
+  );
+}
+
+const MENU_GAP_PX = 4;
+
+export interface IssueStatusMenuProps {
+  readonly appId: number;
+  readonly groupId: string;
+  readonly state: IssueState;
+  /** Accessible name of the chip button (names the group: "Status of <class>: Open"). */
+  readonly label: string;
+}
+
+/**
+ * The status of a list row as a chip that opens its actions (round 3 review P3 3, an issue
+ * tracker's status dropdown instead of a Resolve button per row): the chip shows the status like
+ * IssueStatusPill (`issue-status` with its data attributes) inside a button
+ * (`issue-status-menu`); the menu (`issue-status-menu-list`) lists the actions of that status,
+ * each keeping its test id `issue-action-<action>`; every action opens the dialog. Viewers get
+ * the plain pill (no button).
+ */
+export function IssueStatusMenu({ appId, groupId, state, label }: IssueStatusMenuProps) {
+  const { t } = useTranslation(['common', 'stats']);
+  const canSet = useCanSetIssueStatus();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [position, setPosition] = useState<CSSProperties | null>(null);
+  const [action, setAction] = useState<IssueAction | null>(null);
+  const open = position !== null;
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    // A fixed menu would drift from its row while the page or the table scrolls: close it.
+    const close = (): void => {
+      setPosition(null);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  if (!canSet) {
+    return <IssueStatusPill state={state} />;
+  }
+  const actions = issueActions(state);
+  const toggle = (): void => {
+    if (open) {
+      setPosition(null);
+      return;
+    }
+    const rect = trigger.current?.getBoundingClientRect();
+    if (rect === undefined) {
+      return;
+    }
+    setPosition({ position: 'fixed', top: rect.bottom + MENU_GAP_PX, left: rect.left });
+  };
+  return (
+    // The table row ignores clicks on buttons and on popups, so the chip never opens the row.
+    <span className="issue-actions issue-status-menu" data-testid="issue-actions">
+      <button
+        ref={trigger}
+        type="button"
+        className="issue-status-menu__chip"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle();
+        }}
+        onKeyDown={(event) => {
+          // Enter and Space press this button, not the table row around it.
+          event.stopPropagation();
+        }}
+        data-testid="issue-status-menu"
+      >
+        <IssueStatusPill state={state} />
+        <span className="issue-status-menu__caret" aria-hidden="true" />
+      </button>
+      {open
+        ? createPortal(
+            <Popup
+              open
+              role="menu"
+              label={label}
+              align="start"
+              triggerRef={trigger}
+              onClose={() => {
+                setPosition(null);
+              }}
+              className="issue-status-menu__list"
+              style={position}
+              data-testid="issue-status-menu-list"
+            >
+              {actions.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  role="menuitem"
+                  className="popup__menu-item"
+                  onClick={() => {
+                    setPosition(null);
+                    setAction(a);
+                  }}
+                  data-testid={`issue-action-${a}`}
+                >
+                  {t(`stats:errors.issue.action.${a}`)}
+                </button>
+              ))}
+            </Popup>,
+            document.body,
+          )
+        : null}
       {action === null ? null : (
         <IssueDialog
           appId={appId}

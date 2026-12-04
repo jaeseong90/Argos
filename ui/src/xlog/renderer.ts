@@ -16,7 +16,16 @@
 //     always at the full devicePixelRatio.
 // Only numbers are drawn on the canvases; collected strings (service names, …) are rendered by
 // React as text nodes (SEC-60).
-import { colorTokens } from '../styles/tokens';
+// Colours are design tokens read when a mapping or the overlay colours are built (resolveColor), so
+// the theme in effect colours the canvas (ADR-0010 C-271); XLogCanvas builds them again and the
+// engine redraws on a theme change. The exported constants are the light theme's values.
+import {
+  colorTokens,
+  resolveColor,
+  withAlpha,
+  type ColorReader,
+  type ColorToken,
+} from '../styles/tokens';
 
 import { hatchSegments, type OverlayMarker, type PlotBand } from './overlayMarks';
 import {
@@ -37,8 +46,31 @@ import {
   type XLogDictionary,
 } from './XLogBuffer';
 
-/** Point edge length in CSS px (one size, docs/05 §2.1, docs/15 §7.2). */
+/** Point edge length in CSS px of a dense plot (docs/05 §2.1, docs/15 §7.2). */
 export const POINT_SIZE = 2;
+
+/**
+ * Point edge length in CSS px for a plot of `count` points (ADR-0010 C-271): a quiet application
+ * (one request a minute) draws a handful of points, which at 2px look like an empty plot, so sparse
+ * plots get bigger squares, tapering to POINT_SIZE from 10,000 points on. Steps, not a curve: the
+ * size changes rarely while live points arrive (a change redraws the whole layer), and dense plots
+ * keep the measured 2px cost (docs/poc/xlog-ui.md).
+ */
+export function pointSizeFor(count: number): number {
+  if (!Number.isFinite(count) || count <= 200) {
+    return 6;
+  }
+  if (count <= 1_000) {
+    return 5;
+  }
+  if (count <= 3_000) {
+    return 4;
+  }
+  if (count < 10_000) {
+    return 3;
+  }
+  return POINT_SIZE;
+}
 
 /**
  * Upper bound of the point layer's backing store scale (ADR-0003 C-34). On a screen with a higher
@@ -57,33 +89,41 @@ export function pointLayerScale(dpr: number, maxDpr: number = POINT_LAYER_MAX_DP
   return Math.min(ratio, cap);
 }
 
-/** Point colours by status (docs/15 §13 --point-normal, --point-slow, --point-error). */
-export const STATUS_COLORS: readonly string[] = [
-  colorTokens['point-normal'],
-  colorTokens['point-slow'],
-  colorTokens['point-error'],
+/** Point colour tokens by status (docs/15 §13 --point-normal, --point-slow, --point-error). */
+const STATUS_TOKENS: readonly ColorToken[] = ['point-normal', 'point-slow', 'point-error'];
+
+/** Categorical palette tokens (12 colours) and the grey of everything else. */
+const CATEGORY_TOKENS: readonly ColorToken[] = [
+  'xlog-cat-1',
+  'xlog-cat-2',
+  'xlog-cat-3',
+  'xlog-cat-4',
+  'xlog-cat-5',
+  'xlog-cat-6',
+  'xlog-cat-7',
+  'xlog-cat-8',
+  'xlog-cat-9',
+  'xlog-cat-10',
+  'xlog-cat-11',
+  'xlog-cat-12',
 ];
+const OTHER_TOKEN: ColorToken = 'xlog-cat-other';
+
+/** The light theme's values of a token list (the exported constants below). */
+function lightColors(tokens: readonly ColorToken[]): string[] {
+  return tokens.map((token) => colorTokens[token]);
+}
+
+/** Point colours by status in the light theme (docs/15 §13 --point-normal, -slow, -error). */
+export const STATUS_COLORS: readonly string[] = lightColors(STATUS_TOKENS);
 
 /**
  * Categorical palette for colouring by instance or service (docs/15 §7.2: 12 colours + grey).
  * Adjacent pairs pass the CVD and normal-vision separation checks on a white surface; colour is
  * never the only cue (the legend and the summary name every entity).
  */
-export const CATEGORY_PALETTE: readonly string[] = [
-  colorTokens['xlog-cat-1'],
-  colorTokens['xlog-cat-2'],
-  colorTokens['xlog-cat-3'],
-  colorTokens['xlog-cat-4'],
-  colorTokens['xlog-cat-5'],
-  colorTokens['xlog-cat-6'],
-  colorTokens['xlog-cat-7'],
-  colorTokens['xlog-cat-8'],
-  colorTokens['xlog-cat-9'],
-  colorTokens['xlog-cat-10'],
-  colorTokens['xlog-cat-11'],
-  colorTokens['xlog-cat-12'],
-];
-export const OTHER_COLOR: string = colorTokens['xlog-cat-other'];
+export const CATEGORY_PALETTE: readonly string[] = lightColors(CATEGORY_TOKENS);
+export const OTHER_COLOR: string = colorTokens[OTHER_TOKEN];
 
 export type ColorBy = 'status' | 'instance' | 'service';
 export type DrawMode = 'path' | 'rect' | 'pixels';
@@ -108,13 +148,16 @@ export interface ColorMapping {
   readonly legend: readonly LegendEntry[];
 }
 
-export function statusColorMapping(): ColorMapping {
+/** Colours by status in the theme in effect (`color`: resolveColor in the page). */
+export function statusColorMapping(color: ColorReader = resolveColor): ColorMapping {
+  const colors = STATUS_TOKENS.map((token) => color(token));
+  const other = color(OTHER_TOKEN);
   return {
     colorBy: 'status',
-    colors: STATUS_COLORS,
+    colors,
     slotOfKey: null,
     legend: [STATUS_NORMAL, STATUS_SLOW, STATUS_ERROR].map((status) => ({
-      color: STATUS_COLORS[status] ?? OTHER_COLOR,
+      color: colors[status] ?? other,
       kind: 'status' as const,
       value: status,
     })),
@@ -131,7 +174,10 @@ export function categoryColorMapping(
   buffer: XLogBuffer,
   dictionary: XLogDictionary,
   maxColors: number = CATEGORY_PALETTE.length,
+  color: ColorReader = resolveColor,
 ): ColorMapping {
+  const palette = CATEGORY_TOKENS.map((token) => color(token));
+  const other = color(OTHER_TOKEN);
   const keyCount =
     colorBy === 'instance' ? dictionary.instances.length : dictionary.services.length;
   const column = colorBy === 'instance' ? buffer.instance : buffer.service;
@@ -149,19 +195,19 @@ export function categoryColorMapping(
     }
   }
   ranked.sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0) || a - b);
-  const top = ranked.slice(0, Math.min(maxColors, CATEGORY_PALETTE.length));
+  const top = ranked.slice(0, Math.min(maxColors, palette.length));
   // Slot 0 = other (drawn first), slot r + 1 = rank r.
   const slotOfKey = new Uint8Array(keyCount);
-  const colors = [OTHER_COLOR];
+  const colors = [other];
   const legend: LegendEntry[] = [];
   top.forEach((key, rank) => {
     slotOfKey[key] = rank + 1;
-    const color = CATEGORY_PALETTE[rank] ?? OTHER_COLOR;
-    colors.push(color);
-    legend.push({ color, kind: 'key', value: key });
+    const keyColor = palette[rank] ?? other;
+    colors.push(keyColor);
+    legend.push({ color: keyColor, kind: 'key', value: key });
   });
   if (ranked.length > top.length) {
-    legend.push({ color: OTHER_COLOR, kind: 'other', value: -1 });
+    legend.push({ color: other, kind: 'other', value: -1 });
   }
   return { colorBy, colors, slotOfKey, legend };
 }
@@ -188,6 +234,8 @@ export interface PointLayerInput {
   readonly incremental: boolean;
   /** Force a full redraw (benchmarks). */
   readonly forceFull?: boolean;
+  /** Point edge length in CSS px (default POINT_SIZE); a change redraws the whole layer. */
+  readonly pointSize?: number;
 }
 
 export interface PointLayerStats {
@@ -254,6 +302,8 @@ export class PointLayer {
   private width = 0;
   private height = 0;
   private dpr = 1;
+  /** Point edge length in CSS px of the frame being drawn (PointLayerInput.pointSize). */
+  private pointCss = POINT_SIZE;
   private visible = new Uint32Array(0);
   private slots = new Uint8Array(0);
   private order = new Uint32Array(0);
@@ -314,16 +364,22 @@ export class PointLayer {
 
   draw(input: PointLayerInput): PointLayerStats {
     const { buffer, scale, mapping, mode } = input;
+    this.pointCss =
+      input.pointSize !== undefined && Number.isFinite(input.pointSize) && input.pointSize > 0
+        ? input.pointSize
+        : POINT_SIZE;
     const key = [
       this.width,
       this.height,
       this.dpr,
+      this.pointCss,
       scale.to - scale.from,
       scale.yMax,
       scale.yType,
       mode,
       mapping.colorBy,
-      mapping.colors.length,
+      // The colours themselves: a theme change redraws every point (no incremental frame).
+      mapping.colors.join(','),
     ].join('|');
     const state = this.state;
     // Points appended since the last frame, and those plus the pending ones: the newest `scan`
@@ -573,7 +629,7 @@ export class PointLayer {
     }
 
     // Pass 3: one draw pass per colour. y comes from the row cache, x is computed per frame.
-    const size = Math.max(1, Math.round(POINT_SIZE * this.dpr));
+    const size = Math.max(1, Math.round(this.pointCss * this.dpr));
     const half = size >> 1;
     const pxPerMs = width / (to - from);
     const rows = this.ensureRows(buffer, scale, size);
@@ -677,7 +733,8 @@ export interface OverlayInput {
   readonly layout: OverlayLayout;
   readonly scale: PlotScale;
   readonly xTicks: readonly number[];
-  readonly formatTime: (ts: number) => string;
+  /** Tick label; `stepMs` is the spacing of the ticks (labels drop seconds from one minute on). */
+  readonly formatTime: (ts: number, stepMs?: number) => string;
   readonly formatDuration: (ms: number) => string;
   /** Latency threshold in ms, drawn as a dashed line; null hides it. */
   readonly threshold: number | null;
@@ -695,21 +752,58 @@ export interface OverlayInput {
   readonly markers?: readonly OverlayMarker[];
   /** Keyboard selection band (full height, plot px; docs/15 §13); none by default. */
   readonly band?: PlotBand | null;
+  /** Colours of the theme in effect (resolveOverlayColors); the light theme's by default. */
+  readonly colors?: OverlayColors;
 }
 
-const AXIS_TEXT = '#6b7280';
-const GRID = '#eceef1';
-const AXIS = '#c3c7cf';
-const THRESHOLD = '#d97706';
-const LABEL_PLATE = 'rgba(255, 255, 255, 0.85)';
-const SELECTION_FILL = 'rgba(47, 111, 235, 0.12)';
-const SELECTION_STROKE = '#2f6feb';
-const HOVER = '#111827';
+/** The overlay's colours (axes, grid, threshold, selection, hover, outage shading). */
+export interface OverlayColors {
+  readonly axisText: string;
+  readonly grid: string;
+  readonly axis: string;
+  readonly threshold: string;
+  /** Plate under the threshold label: the card colour, translucent, over dense points. */
+  readonly labelPlate: string;
+  readonly selectionFill: string;
+  readonly selectionStroke: string;
+  readonly hover: string;
+  /** Outage shading: a faint fill under hatch lines (token outage-hatch). */
+  readonly outageFill: string;
+  readonly outageHatch: string;
+  /** Keyboard selection band fill. */
+  readonly bandFill: string;
+}
+
+/**
+ * The overlay's colours in the theme in effect (`color`: resolveColor in the page). The selection
+ * uses the focus blue (the primary in the light theme, lighter on a dark card).
+ */
+export function resolveOverlayColors(color: ColorReader = resolveColor): OverlayColors {
+  const focus = color('color-focus');
+  const hatch = color('outage-hatch');
+  return {
+    axisText: color('xlog-axis-text'),
+    grid: color('chart-grid'),
+    axis: color('xlog-axis-line'),
+    threshold: color('sev-warn'),
+    labelPlate: withAlpha(color('color-bg'), 0.85),
+    selectionFill: withAlpha(focus, 0.12),
+    selectionStroke: focus,
+    hover: color('xlog-hover-ring'),
+    outageFill: withAlpha(hatch, 0.16),
+    outageHatch: hatch,
+    bandFill: withAlpha(focus, 0.1),
+  };
+}
+
+/** The light theme's overlay colours (the default of drawOverlay). */
+export const LIGHT_OVERLAY_COLORS: OverlayColors = resolveOverlayColors(
+  (token) => colorTokens[token],
+);
+
 const FONT = '11px system-ui, sans-serif';
-/** Outage shading: a light fill under hatch lines (tokens outage-bg / outage-hatch). */
-const OUTAGE_FILL = 'rgba(139, 146, 156, 0.16)';
-const OUTAGE_HATCH = colorTokens['outage-hatch'];
-const BAND_FILL = 'rgba(47, 111, 235, 0.10)';
+/** Height of the plate under the threshold label, CSS px. */
+const THRESHOLD_LABEL_HEIGHT = 14;
 const MARKER_FONT = '10px system-ui, sans-serif';
 /** Half size of a marker glyph, CSS px; glyphs sit in the top margin above the plot. */
 export const MARKER_GLYPH_HALF = 4;
@@ -748,7 +842,12 @@ export function yTicks(scale: PlotScale): number[] {
  * Outage bands (C-5, D-18): a light fill and 45° hatch lines, clipped to the plot by computation
  * (overlayMarks.hatchSegments), so a band never paints outside the plot area.
  */
-function drawOutages(ctx: OverlayContext, scale: PlotScale, bands: readonly PlotBand[]): void {
+function drawOutages(
+  ctx: OverlayContext,
+  scale: PlotScale,
+  bands: readonly PlotBand[],
+  colors: OverlayColors,
+): void {
   const left = PLOT_MARGIN.left;
   const top = PLOT_MARGIN.top;
   for (const band of bands) {
@@ -757,9 +856,9 @@ function drawOutages(ctx: OverlayContext, scale: PlotScale, bands: readonly Plot
     if (!(x2 > x1)) {
       continue;
     }
-    ctx.fillStyle = OUTAGE_FILL;
+    ctx.fillStyle = colors.outageFill;
     ctx.fillRect(left + x1, top, x2 - x1, scale.height);
-    ctx.strokeStyle = OUTAGE_HATCH;
+    ctx.strokeStyle = colors.outageHatch;
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
     ctx.beginPath();
@@ -862,6 +961,7 @@ function drawMarkers(
  */
 export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   const { layout, scale } = input;
+  const colors = input.colors ?? LIGHT_OVERLAY_COLORS;
   const left = PLOT_MARGIN.left;
   const top = PLOT_MARGIN.top;
   ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
@@ -872,7 +972,7 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   const bottom = top + scale.height;
   const right = left + scale.width;
   if (input.outages !== undefined && input.outages.length > 0) {
-    drawOutages(ctx, scale, input.outages);
+    drawOutages(ctx, scale, input.outages, colors);
   }
   ctx.font = FONT;
   ctx.lineWidth = 1;
@@ -883,28 +983,32 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   ctx.textBaseline = 'middle';
   for (const value of yTicks(scale)) {
     const y = Math.round(top + yOf(scale, value)) + 0.5;
-    ctx.strokeStyle = GRID;
+    ctx.strokeStyle = colors.grid;
     ctx.beginPath();
     ctx.moveTo(left, y);
     ctx.lineTo(right, y);
     ctx.stroke();
-    ctx.fillStyle = AXIS_TEXT;
-    ctx.fillText(input.formatDuration(value), left - 6, y);
+    ctx.fillStyle = colors.axisText;
+    // Zero is a plain "0", like the charts' value axes (docs/15 §13.1).
+    ctx.fillText(value === 0 ? '0' : input.formatDuration(value), left - 6, y);
   }
 
   // X labels: centred on their tick, except a label that would cross the canvas edge (a narrow
   // panel's last tick), which ends at the edge instead of being cut.
   ctx.textBaseline = 'top';
   const labelRight = input.layout.width - 2;
+  const first = input.xTicks[0];
+  const second = input.xTicks[1];
+  const step = first !== undefined && second !== undefined ? second - first : undefined;
   for (const t of input.xTicks) {
     const x = Math.round(left + xOf(scale, t)) + 0.5;
-    ctx.strokeStyle = AXIS;
+    ctx.strokeStyle = colors.axis;
     ctx.beginPath();
     ctx.moveTo(x, bottom);
     ctx.lineTo(x, bottom + 4);
     ctx.stroke();
-    ctx.fillStyle = AXIS_TEXT;
-    const label = input.formatTime(t);
+    ctx.fillStyle = colors.axisText;
+    const label = input.formatTime(t, step);
     const half = ctx.measureText(label).width / 2;
     if (x + half > labelRight) {
       ctx.textAlign = 'right';
@@ -916,7 +1020,7 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   }
 
   // Axes.
-  ctx.strokeStyle = AXIS;
+  ctx.strokeStyle = colors.axis;
   ctx.beginPath();
   ctx.moveTo(left + 0.5, top);
   ctx.lineTo(left + 0.5, bottom + 0.5);
@@ -926,21 +1030,28 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   // Latency threshold.
   if (input.threshold !== null && input.threshold <= scale.yMax) {
     const y = Math.round(top + yOf(scale, input.threshold)) + 0.5;
-    ctx.strokeStyle = THRESHOLD;
+    ctx.strokeStyle = colors.threshold;
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
     ctx.moveTo(left, y);
     ctx.lineTo(right, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    // Label on a light plate so it stays readable over dense points.
+    // Label on a light plate so it stays readable over dense points: above the line, or below it
+    // when the line runs near the top of the plot (the label would be cut at the canvas edge).
     const labelWidth = ctx.measureText(input.thresholdLabel).width;
-    ctx.fillStyle = LABEL_PLATE;
-    ctx.fillRect(right - labelWidth - 8, y - 16, labelWidth + 6, 14);
-    ctx.fillStyle = THRESHOLD;
+    const above = y - THRESHOLD_LABEL_HEIGHT - 2 >= top;
+    ctx.fillStyle = colors.labelPlate;
+    ctx.fillRect(
+      right - labelWidth - 8,
+      above ? y - THRESHOLD_LABEL_HEIGHT - 2 : y + 2,
+      labelWidth + 6,
+      THRESHOLD_LABEL_HEIGHT,
+    );
+    ctx.fillStyle = colors.threshold;
     ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(input.thresholdLabel, right - 5, y - 3);
+    ctx.textBaseline = above ? 'bottom' : 'top';
+    ctx.fillText(input.thresholdLabel, right - 5, above ? y - 3 : y + 3);
   }
 
   if (input.markers !== undefined && input.markers.length > 0) {
@@ -952,9 +1063,9 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
     const x1 = Math.max(0, Math.min(scale.width, input.band.x1));
     const x2 = Math.max(0, Math.min(scale.width, input.band.x2));
     if (x2 > x1) {
-      ctx.fillStyle = BAND_FILL;
+      ctx.fillStyle = colors.bandFill;
       ctx.fillRect(left + x1, top, x2 - x1, scale.height);
-      ctx.strokeStyle = SELECTION_STROKE;
+      ctx.strokeStyle = colors.selectionStroke;
       ctx.lineWidth = 2;
       ctx.setLineDash([]);
       ctx.strokeRect(left + x1 + 1, top + 1, Math.max(0, x2 - x1 - 2), scale.height - 2);
@@ -980,16 +1091,16 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
     const y = top + rect.y1;
     const w = x2 - x1;
     const h = rect.y2 - rect.y1;
-    ctx.fillStyle = SELECTION_FILL;
+    ctx.fillStyle = colors.selectionFill;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = SELECTION_STROKE;
+    ctx.strokeStyle = colors.selectionStroke;
     ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
   }
   ctx.setLineDash([]);
 
   if (input.hover !== null) {
-    ctx.strokeStyle = HOVER;
+    ctx.strokeStyle = colors.hover;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(left + input.hover.x, top + input.hover.y, 5, 0, Math.PI * 2);

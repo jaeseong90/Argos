@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Segmented } from '../../components/Segmented';
 import { useAppId } from '../../routes/navigation';
 
 import type { MapDepth } from './data/mapApi';
@@ -27,31 +28,19 @@ export function MapPage() {
       title={t('map:title.app')}
       subtitle={t('map:subtitle.app')}
       controls={
-        <div
-          className="segmented"
-          role="radiogroup"
-          aria-label={t('map:depth.label')}
+        <Segmented<'1' | '2'>
+          ariaLabel={t('map:depth.label')}
+          value={depth === 2 ? '2' : '1'}
+          onChange={(next) => {
+            setDepth(next === '2' ? 2 : 1);
+          }}
+          options={options.map((option) => ({
+            value: option.value === 2 ? '2' : '1',
+            label: option.label,
+            'data-testid': `map-depth-${String(option.value)}`,
+          }))}
           data-testid="map-depth"
-        >
-          {options.map((option) => {
-            const checked = option.value === depth;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                className={`segmented__option${checked ? ' segmented__option--checked' : ''}`}
-                onClick={() => {
-                  setDepth(option.value);
-                }}
-                data-testid={`map-depth-${String(option.value)}`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
+        />
       }
     />
   );

@@ -128,19 +128,19 @@ describe('instance tiles (05 §2.3-3, F-S28)', () => {
       'WARN',
     ]);
     const expected = [
-      ['dashboard-instance-tile--up', 'UP', 'status-badge--up'],
-      ['dashboard-instance-tile--stale', 'STALE', 'status-badge--stale'],
-      ['dashboard-instance-tile--down', 'DOWN', 'status-badge--down'],
-      ['dashboard-instance-tile--warn', 'WARN', 'status-badge--warn'],
+      ['dashboard-instance-tile--up', 'UP', 'status-badge--up', 'Up'],
+      ['dashboard-instance-tile--stale', 'STALE', 'status-badge--stale', 'Not responding'],
+      ['dashboard-instance-tile--down', 'DOWN', 'status-badge--down', 'Down'],
+      ['dashboard-instance-tile--warn', 'WARN', 'status-badge--warn', 'Warning'],
     ] as const;
     shown.forEach((tile, index) => {
-      const [tileClass, status, badgeClass] = expected[index] ?? ['', '', ''];
+      const [tileClass, status, badgeClass, label] = expected[index] ?? ['', '', '', ''];
       expect(tile).toHaveClass(tileClass);
       const badge = within(tile).getByTestId('dashboard-instance-tile-status');
       expect(badge).toHaveAttribute('data-status', status);
       expect(badge).toHaveClass(badgeClass);
-      // The colour never carries the state alone: the label is text.
-      expect(badge.querySelector('.status-badge__label')).toHaveTextContent(status);
+      // The colour never carries the state alone: the label is text (sentence case, §13.1).
+      expect(badge.querySelector('.status-badge__label')).toHaveTextContent(label);
     });
   });
 
@@ -196,9 +196,12 @@ describe('instance tiles (05 §2.3-3, F-S28)', () => {
       const start = css.indexOf(`${selector} {`);
       return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
     };
-    expect(rule('.dashboard-instance-tile--up')).toContain('var(--status-up)');
-    expect(rule('.dashboard-instance-tile--stale')).toContain('var(--status-stale)');
-    expect(rule('.dashboard-instance-tile--down')).toContain('var(--status-down)');
+    // The status tint tokens of docs/15 §13.1 (ADR-0010 C-271), shared with the overview and map.
+    expect(rule('.dashboard-instance-tile--up')).toContain('var(--status-up-border)');
+    expect(rule('.dashboard-instance-tile--stale')).toContain('var(--status-stale-border)');
+    expect(rule('.dashboard-instance-tile--stale')).toContain('var(--status-stale-bg)');
+    expect(rule('.dashboard-instance-tile--down')).toContain('var(--status-down-border)');
+    expect(rule('.dashboard-instance-tile--down')).toContain('var(--status-down-bg)');
     expect(rule('.dashboard-instance-tile--warn')).toContain('2px solid var(--status-warn)');
   });
 
@@ -212,8 +215,8 @@ describe('instance tiles (05 §2.3-3, F-S28)', () => {
     }
     expect(first).toHaveAttribute('data-heap', '0.42');
     expect(first).toHaveAttribute('data-cpu', '0.31');
-    expect(within(first).getByTestId('dashboard-instance-tile-heap')).toHaveTextContent('42%');
-    expect(within(first).getByTestId('dashboard-instance-tile-cpu')).toHaveTextContent('31%');
+    expect(within(first).getByTestId('dashboard-instance-tile-heap')).toHaveTextContent('42.0%');
+    expect(within(first).getByTestId('dashboard-instance-tile-cpu')).toHaveTextContent('31.0%');
     expect(within(first).getByTestId('dashboard-instance-tile-bar')).toHaveAttribute(
       'data-share',
       '1',
@@ -652,7 +655,7 @@ describe('collection status panel (05 §2.3-6, D-06, D-19)', () => {
       '(2 by quota)',
     );
     expect(value('ingest-lag')).toHaveAttribute('data-value', '1.2');
-    expect(value('ingest-lag')).toHaveTextContent('1.2s');
+    expect(value('ingest-lag')).toHaveTextContent('1.20s');
     expect(value('clock-skew')).toHaveAttribute('data-warn', 'true');
     expect(value('clock-skew')).toHaveTextContent('Needs attention');
     expect(value('excluded')).toHaveTextContent('1,204');

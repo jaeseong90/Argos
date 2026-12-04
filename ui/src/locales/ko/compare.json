@@ -1,31 +1,70 @@
 {
   "title": "기간 비교",
+  "description": "지금 범위를 이전 기간과 견주어 무엇이 느려지고 빨라졌는지, 에러가 늘었는지 봅니다.",
   "base": "기준",
   "period": "{{from}} – {{to}}",
-  "presetLabel": "비교 기간",
+  "points": "{{value}}%p",
+  "presetLabel": "비교할 기간",
   "preset": {
     "1d": "어제 같은 시간",
     "7d": "지난주 같은 시간",
     "deploy": "최근 배포 전 1시간",
     "custom": "직접 지정"
   },
+  "customTitle": "비교 기간",
   "customFrom": "시작",
   "customTo": "끝",
   "customApply": "비교",
   "customNeeded": "비교 기간의 시작과 끝을 고른 뒤 비교를 누르세요.",
   "noDeploy": {
-    "title": "범위 끝 전 30일 안에 배포가 없습니다.",
+    "title": "범위 끝 전 30일 안에 배포 기록이 없습니다.",
     "description": "이벤트 API로 배포를 기록하거나 다른 기간과 비교하세요."
+  },
+  "noComparison": {
+    "title": "{{name}}에 데이터가 없습니다",
+    "text": "비교 기간({{period}})에 트랜잭션이 없어 변화를 보여 줄 수 없습니다. 아래 수치는 기준 기간만의 값입니다. 다른 기간과 비교해 보세요."
   },
   "scaled": "두 기간의 길이가 다릅니다. 비교 기간의 건수와 시간 합계를 기준 기간 길이로 환산해 비교합니다.",
   "empty": {
     "title": "두 기간 모두 트랜잭션이 없습니다.",
     "description": "범위를 넓히거나 다른 종류를 고르세요."
   },
+  "what": {
+    "title": "무엇이 달라졌나",
+    "caption": "{{name}} 대비 응답시간·에러·소요 시간이 가장 크게 달라진 항목",
+    "worse": "나빠진 것",
+    "better": "좋아진 것",
+    "worseNone": "눈에 띄게 나빠진 항목이 없습니다.",
+    "betterNone": "눈에 띄게 좋아진 항목이 없습니다.",
+    "none": "눈에 띄는 변화 없음",
+    "noneHint": "응답시간과 소요 시간은 비교 기간과 10% 안, 에러율은 0.5%p 안에서 움직였습니다.",
+    "fromTo": "{{from}} → {{to}}",
+    "occurrences_other": "{{count, number}}회",
+    "occurrencesBefore_other": "이전 {{count, number}}회",
+    "kind": {
+      "service": "서비스",
+      "sql": "SQL",
+      "external": "외부 호스트",
+      "error": "에러"
+    },
+    "phrase": {
+      "p95_worse": "응답시간(p95) {{change}} 증가",
+      "p95_better": "응답시간(p95) {{change}} 감소",
+      "errors_worse": "에러율 {{change}} 상승",
+      "errors_better": "에러율 {{change}} 하락",
+      "sql_worse": "SQL 소요 시간 {{change}} 증가",
+      "sql_better": "SQL 소요 시간 {{change}} 감소",
+      "external_worse": "외부 호출 시간 {{change}} 증가",
+      "external_better": "외부 호출 시간 {{change}} 감소",
+      "newError": "새로 생긴 에러",
+      "goneError": "사라진 에러"
+    }
+  },
   "kpi": {
     "title": "핵심 지표",
-    "caption": "기준 기간, 그 아래 {{name}}, 그리고 차이",
-    "versus": "비교",
+    "caption": "기준 기간 값과 {{name}} 대비 변화",
+    "captionBase": "기준 기간 값",
+    "versus": "비교 기간",
     "tps": "TPS",
     "count": "요청 수",
     "avg_ms": "평균",
@@ -35,42 +74,61 @@
   },
   "trend": {
     "title": "시간 흐름",
-    "caption": "기준 기간은 색, {{name}}은 같은 시간 축에 회색 점선"
+    "caption": "기준 기간은 색 실선, {{name}}은 같은 시간 축에 회색 점선",
+    "captionBase": "기준 기간"
   },
   "services": {
     "title": "서비스",
-    "caption": "두 기간(위가 기준, 아래가 비교), p95 차이가 큰 순",
+    "caption": "칸마다 위는 기준 기간, 아래는 비교 기간 값 · p95 차이가 큰 순",
+    "captionBase": "기준 기간 · 요청 많은 순",
     "empty": "두 기간 모두 트랜잭션이 있는 서비스가 없습니다.",
     "service": "서비스",
     "count": "요청 수",
+    "countChange": "요청 수 변화",
     "p95": "p95",
+    "p95Change": "p95 변화",
     "errorRate": "에러율",
-    "change": "차이",
+    "errorRateChange": "에러율 변화",
     "new": "신규",
-    "gone": "사라짐"
+    "gone": "사라짐",
+    "noComparison": "비교 기간에 데이터가 없어 변화를 표시하지 않습니다"
   },
   "sql": {
     "title": "변화가 큰 SQL",
-    "caption": "소요 시간, 기준 − 비교, 상위 10개",
-    "empty": "두 기간 사이에 SQL 시간 변화가 없습니다."
+    "caption": "소요 시간 변화(기준 − 비교), 상위 10개",
+    "titleBase": "시간을 가장 많이 쓴 SQL",
+    "captionBase": "기준 기간의 소요 시간, 상위 10개",
+    "empty": "두 기간 사이에 SQL 소요 시간 변화가 없습니다."
   },
   "external": {
     "title": "변화가 큰 외부 호출",
-    "caption": "호스트별 소요 시간, 기준 − 비교, 상위 10개",
+    "caption": "호스트별 소요 시간 변화(기준 − 비교), 상위 10개",
+    "titleBase": "시간을 가장 많이 쓴 외부 호출",
+    "captionBase": "기준 기간의 호스트별 소요 시간, 상위 10개",
     "empty": "두 기간 사이에 외부 호출 시간 변화가 없습니다."
   },
   "changes": {
-    "time": "시간",
+    "time": "소요 시간",
+    "timeChange": "시간 변화",
     "count": "호출",
     "p95": "p95"
   },
   "errors": {
     "title": "에러 그룹",
     "caption": "두 기간 중 한쪽에만 나온 그룹",
-    "new_other": "기준 기간에 새로 나옴 ({{count, number}})",
-    "gone_other": "비교 기간 뒤 사라짐 ({{count, number}})",
-    "noneNew": "새 에러 그룹이 없습니다.",
+    "captionBase": "기준 기간의 에러 그룹, 많이 난 순",
+    "new_other": "새로 생긴 에러 ({{count, number}})",
+    "gone_other": "사라진 에러 ({{count, number}})",
+    "inBase_other": "기준 기간 ({{count, number}})",
+    "noneNew": "새로 생긴 에러 그룹이 없습니다.",
     "noneGone": "사라진 에러 그룹이 없습니다.",
+    "noneInBase": "기준 기간에 에러가 없습니다.",
     "more_other": "외 {{count, number}}개"
+  },
+  "presetInSentence": {
+    "1d": "어제 같은 시간",
+    "7d": "지난주 같은 시간",
+    "deploy": "최근 배포 전 1시간",
+    "custom": "비교 기간"
   }
 }

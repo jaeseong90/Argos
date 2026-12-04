@@ -23,10 +23,14 @@ import {
 } from '../../api/customDashboards';
 import { errorInfo } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
+import { Card } from '../../components/Card';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
+import { RowActions } from '../../components/RowActions';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
 import { useAuthStore } from '../../state/authStore';
@@ -75,6 +79,9 @@ export function CustomDashboardsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const rows = useMemo(() => list.data?.data ?? [], [list.data]);
+  // The tables' column choosers sit in their card headers, next to the one count.
+  const [mineToolbar, setMineToolbar] = useState<HTMLElement | null>(null);
+  const [sharedToolbar, setSharedToolbar] = useState<HTMLElement | null>(null);
   const mine = rows.filter((row) => row.owner_id === userId);
   const shared = rows.filter((row) => row.owner_id !== userId);
 
@@ -217,34 +224,35 @@ export function CustomDashboardsPage() {
       id: 'actions',
       header: t('dashboards:list.columns.actions'),
       value: () => null,
-      width: 190,
+      width: 132,
       hideable: false,
       render: (row) => (
-        <span className="cdash-list__actions">
-          <button
-            type="button"
-            className="control-button"
-            disabled={duplicate.isPending}
-            data-testid="cdash-list-duplicate"
-            onClick={() => {
+        <RowActions
+          // A dashboard title is entered text: never in an attribute (SEC-60). The row names it.
+          label={t('dashboards:list.rowActions')}
+          primary={{
+            label: t('dashboards:actions.duplicate'),
+            disabled: duplicate.isPending,
+            onClick: () => {
               duplicate.mutate(row);
-            }}
-          >
-            {t('dashboards:actions.duplicate')}
-          </button>
-          {row.can_edit ? (
-            <button
-              type="button"
-              className="control-button cdash-danger"
-              data-testid="cdash-list-delete"
-              onClick={() => {
-                setDeleting(row);
-              }}
-            >
-              {t('dashboards:actions.delete')}
-            </button>
-          ) : null}
-        </span>
+            },
+            'data-testid': 'cdash-list-duplicate',
+          }}
+          items={
+            row.can_edit
+              ? [
+                  {
+                    label: t('dashboards:actions.delete'),
+                    danger: true,
+                    onClick: () => {
+                      setDeleting(row);
+                    },
+                    'data-testid': 'cdash-list-delete',
+                  },
+                ]
+              : []
+          }
+        />
       ),
     },
   ];
@@ -264,14 +272,11 @@ export function CustomDashboardsPage() {
       data-testid="cdash-list"
       data-state={pageState}
     >
-      <header className="cdash-header">
-        <div className="cdash-header__titles">
-          <h1 id="cdash-list-title" className="cdash-title">
-            {t('dashboards:list.title')}
-          </h1>
-          <p className="cdash-subtitle">{t('dashboards:list.subtitle')}</p>
-        </div>
-        <div className="cdash-header__actions">
+      <PageHeader
+        title={t('dashboards:list.title')}
+        titleId="cdash-list-title"
+        description={t('dashboards:list.subtitle')}
+        actions={
           <button
             type="button"
             className="control-button control-button--primary"
@@ -282,19 +287,20 @@ export function CustomDashboardsPage() {
           >
             {t('dashboards:actions.new')}
           </button>
-        </div>
-      </header>
+        }
+      />
 
       {actionError === null ? null : (
-        <p className="cdash-banner cdash-banner--error" role="alert" data-testid="cdash-list-error">
+        <Notice tone="error" live="assertive" data-testid="cdash-list-error">
           {actionError}
-        </p>
+        </Notice>
       )}
 
-      <section className="cdash-card" aria-labelledby="cdash-templates-title">
-        <h2 id="cdash-templates-title" className="cdash-card__title">
-          {t('dashboards:list.templates')}
-        </h2>
+      <Card
+        title={t('dashboards:list.templates')}
+        description={t('dashboards:list.templatesHint')}
+        data-testid="cdash-templates"
+      >
         <div className="cdash-templates">
           {STARTS.map((start) => (
             <button
@@ -313,31 +319,39 @@ export function CustomDashboardsPage() {
             </button>
           ))}
         </div>
-      </section>
+      </Card>
 
       {list.isPending ? (
-        <section className="cdash-card">
+        <Card aria-label={t('dashboards:list.mine')}>
           <LoadingState variant="table" rows={4} slowHint="wait" />
-        </section>
+        </Card>
       ) : list.isError ? (
-        <section className="cdash-card">
+        <Card aria-label={t('dashboards:list.mine')}>
           <ErrorState
             error={errorInfo(list.error)}
             onRetry={() => {
               void list.refetch();
             }}
           />
-        </section>
+        </Card>
       ) : (
         <>
-          <section
-            className="cdash-card"
-            aria-labelledby="cdash-mine-title"
+          <Card
+            id="cdash-mine"
+            title={t('dashboards:list.mine')}
+            actions={
+              mine.length === 0 ? undefined : (
+                <span className="cdash-card-toolbar">
+                  <span className="cdash-muted">
+                    {t('dashboards:list.count', { count: mine.length })}
+                  </span>
+                  <span ref={setMineToolbar} className="cdash-card-toolbar__table" />
+                </span>
+              )
+            }
+            flush={mine.length > 0}
             data-testid="cdash-mine"
           >
-            <h2 id="cdash-mine-title" className="cdash-card__title">
-              {t('dashboards:list.mine')}
-            </h2>
             {mine.length === 0 ? (
               <EmptyState
                 compact
@@ -363,21 +377,33 @@ export function CustomDashboardsPage() {
                 rowKey={(row) => row.dashboard_id}
                 dataComplete
                 maxHeight={420}
+                // One count ("4 dashboards") in the card header with the column chooser.
+                showRowCount={false}
+                toolbarTarget={mineToolbar}
               />
             )}
-          </section>
-          <section
-            className="cdash-card"
-            aria-labelledby="cdash-shared-title"
+          </Card>
+          <Card
+            id="cdash-shared"
+            title={t('dashboards:list.shared')}
+            actions={
+              shared.length === 0 ? undefined : (
+                <span className="cdash-card-toolbar">
+                  <span className="cdash-muted">
+                    {t('dashboards:list.count', { count: shared.length })}
+                  </span>
+                  <span ref={setSharedToolbar} className="cdash-card-toolbar__table" />
+                </span>
+              )
+            }
+            flush={shared.length > 0}
             data-testid="cdash-shared"
           >
-            <h2 id="cdash-shared-title" className="cdash-card__title">
-              {t('dashboards:list.shared')}
-            </h2>
             {shared.length === 0 ? (
-              <p className="cdash-muted" data-testid="cdash-shared-empty">
-                {t('dashboards:list.emptyShared')}
-              </p>
+              // Nothing shared yet is a routine fact: one muted line (round 4).
+              <Notice tone="muted" data-testid="cdash-shared-empty">
+                {t('dashboards:list.emptyShared')} {t('dashboards:list.emptySharedNext')}
+              </Notice>
             ) : (
               <DataTable
                 tableId="custom-dashboards-shared"
@@ -387,9 +413,11 @@ export function CustomDashboardsPage() {
                 rowKey={(row) => row.dashboard_id}
                 dataComplete
                 maxHeight={420}
+                showRowCount={false}
+                toolbarTarget={sharedToolbar}
               />
             )}
-          </section>
+          </Card>
         </>
       )}
 

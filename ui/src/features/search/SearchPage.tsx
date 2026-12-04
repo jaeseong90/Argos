@@ -18,6 +18,7 @@ import { Link, useNavigate } from 'react-router';
 import { listApps } from '../../api/apps';
 import { errorInfo } from '../../api/errors';
 import { getInstance, listInstances } from '../../api/instances';
+import { queryKeys } from '../../api/queryKeys';
 import {
   instancePath,
   planSearch,
@@ -31,21 +32,31 @@ import {
   type SearchMatch,
   type SearchRequest,
 } from '../../api/search';
-import { untrusted } from '../../api/untrusted';
+import { untrusted, type Untrusted } from '../../api/untrusted';
+import { Card } from '../../components/Card';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { carriedQuery, fitsFilterValue, SearchQ } from '../../state/urlState';
 import { useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 
 import { kindLabel, matchTypeLabel, searchErrorLabel } from './labels';
+import { groupByType } from './searchModel';
 
 import './search.css';
 
 type ScreenState = 'loading' | 'empty' | 'error' | 'ready';
+
+/**
+ * Rows shown before "Show all": a broad text search (88 services for "GET") would otherwise make
+ * a page of 2,000 px; the first rows are the server's best matches.
+ */
+export const SEARCH_ROWS_FIRST = 30;
 
 /** Applications whose instances the "not collected" hint looks at (the first by name). */
 const MODE_HINT_APPS_MAX = 50;
@@ -88,6 +99,28 @@ export function SearchPage() {
   }
 
   const typing = planSearch(text);
+  // Ctrl+K (⌘K) focuses this screen's box: the top bar's is hidden here (search.css, round 4).
+  // A capture listener runs before the shell's shortcut handler, which would focus the hidden one.
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k'
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', onKey, { capture: true });
+    };
+  }, []);
   const plan = useMemo(() => planSearch(urlQ, state.type), [urlQ, state.type]);
   const range = time.queryRange;
   const env = state.env ?? null;
@@ -142,6 +175,17 @@ export function SearchPage() {
     void openRef.current(match, true);
   }, [singleKey, matches]);
 
+  // Application names of the matches (the shell's cached list, same query key).
+  const appList = useQuery({
+    queryKey: queryKeys.apps.list(),
+    queryFn: () => listApps(),
+    staleTime: 60_000,
+  });
+  const appsById = useMemo(
+    () => new Map((appList.data?.data ?? []).map((app) => [app.app_id, app])),
+    [appList.data],
+  );
+
   const emptyUserSearch = plan.kind === 'user' && query.isSuccess && matches.length === 0;
   const modes = useQuery({
     queryKey: ['search', 'user-id-modes', env] as const,
@@ -161,34 +205,68 @@ export function SearchPage() {
     set({ q: untrusted(q), type: 'auto' });
   };
   const tooLong = !fitsFilterValue(text.trim());
+  // "Show all" of the current question (a new question starts with the first rows again).
+  const questionKey = JSON.stringify(searchKeys.find(request));
+  const [allShownFor, setAllShownFor] = useState<string | null>(null);
+  const showAll = allShownFor === questionKey;
+  // The server's best matches first (the first rows of its order), grouped by type (round 3).
+  const shownMatches = useMemo(
+    () => groupByType(showAll ? matches : matches.slice(0, SEARCH_ROWS_FIRST)),
+    [showAll, matches],
+  );
+  const groupStarts = useMemo(() => {
+    const starts = new Set<SearchMatch>();
+    shownMatches.forEach((row, index) => {
+      if (index === 0 || shownMatches[index - 1]?.type !== row.type) {
+        starts.add(row);
+      }
+    });
+    return starts;
+  }, [shownMatches]);
+  const [resultsToolbar, setResultsToolbar] = useState<HTMLElement | null>(null);
 
+  // The row is the link (Enter or a click opens it); the application of a service or SQL match
+  // comes from the cached application list (other kinds carry no application).
+  const appName = (row: SearchMatch): Untrusted | null => {
+    const id = Object.prototype.hasOwnProperty.call(row.target.params, 'appId')
+      ? Number(row.target.params.appId)
+      : Number.NaN;
+    return Number.isFinite(id) ? (appsById.get(id)?.name ?? null) : null;
+  };
   const columns: DataTableColumn<SearchMatch>[] = [
     {
       id: 'type',
       header: t('search:column.type'),
       value: (row) => row.type,
-      width: 120,
-      render: (row) => matchTypeLabel(t, row.type),
+      width: 112,
+      // The rows are grouped by type: the type names its group once, on its first row.
+      render: (row) =>
+        groupStarts.has(row) ? (
+          <span className="search-type">{matchTypeLabel(t, row.type)}</span>
+        ) : (
+          <span className="visually-hidden">{matchTypeLabel(t, row.type)}</span>
+        ),
     },
     {
       id: 'label',
       header: t('search:column.label'),
       value: (row) => row.label,
-      width: 480,
-      render: (row) => <SafeText value={row.label} maxLines={2} data-testid="search-label" />,
-    },
-    {
-      id: 'target',
-      header: t('search:column.target'),
-      value: () => null,
-      width: 140,
+      width: 420,
       hideable: false,
       render: (row) => {
         const destination = searchDestination(row.target, carried);
+        // The searched text is marked in a name match (round 4).
+        const label = (
+          <SafeText
+            value={row.label}
+            mark={plan.kind === 'text' ? plan.q : undefined}
+            data-testid="search-label"
+          />
+        );
         if (destination.kind === 'path') {
           return (
-            <Link to={destination.path} data-testid="search-open">
-              {t('search:open')}
+            <Link to={destination.path} className="search-open" data-testid="search-open">
+              {label}
             </Link>
           );
         }
@@ -196,18 +274,33 @@ export function SearchPage() {
           return (
             <button
               type="button"
-              className="control-button"
+              className="search-open search-open--button"
               onClick={() => {
                 void openMatch(row, false);
               }}
               data-testid="search-open"
             >
-              {t('search:open')}
+              {label}
             </button>
           );
         }
-        return <span className="search-muted">{t('search:notOpenable')}</span>;
+        return (
+          <span className="search-open">
+            {label}
+            <span className="search-muted"> · {t('search:notOpenable')}</span>
+          </span>
+        );
       },
+    },
+    {
+      // Right after the match, not at the far edge of a wide screen (round 3): the match column
+      // keeps its content width, the application column takes the rest.
+      id: 'app',
+      header: t('search:column.app'),
+      value: (row) => appName(row),
+      width: 160,
+      grow: 1,
+      render: (row) => <SafeText value={appName(row)} className="search-app" />,
     },
   ];
 
@@ -232,137 +325,184 @@ export function SearchPage() {
       data-state={screenState}
       data-kind={plan.kind}
     >
-      <h1 id="search-title" className="search-page__title">
-        {t('search:title')}
-      </h1>
-      {/* A group, not a form (T-UI-005 treats forms as injected markup); Enter submits. */}
-      <div className="search-box" role="search">
-        <label className="visually-hidden" htmlFor={inputId}>
-          {t('search:inputLabel')}
-        </label>
-        <input
-          id={inputId}
-          className="search-box__input"
-          type="search"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={t('search:placeholder')}
-          value={text}
-          aria-invalid={tooLong || undefined}
-          onChange={(event) => {
-            setText(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          data-testid="search-input"
-        />
-        <button
-          type="button"
-          className="control-button control-button--primary"
-          disabled={text.trim() === '' || tooLong}
-          onClick={submit}
-          data-testid="search-submit"
-        >
-          {t('search:submit')}
-        </button>
-        <span
-          className="search-kind"
-          data-testid="search-kind"
-          data-kind={typing.kind}
-          aria-live="polite"
-        >
-          {kindLabel(t, typing.kind)}
-        </span>
-      </div>
-      {tooLong ? (
-        <p className="search-error" role="alert" data-testid="search-too-long">
-          {t('search:tooLong', { bytes: SEARCH_Q_MAX_BYTES })}
-        </p>
-      ) : null}
-      <p className="search-muted">{t('search:help')}</p>
-
-      {plan.kind === 'empty' ? (
-        <EmptyState
-          title={t('search:start.title')}
-          description={t('search:start.description')}
-          data-testid="search-start"
-        />
-      ) : !fits ? (
-        <EmptyState
-          title={t('search:rangeRequired.title')}
-          description={t('search:rangeRequired.description')}
-          data-testid="search-range-required"
-        />
-      ) : tooShort ? (
-        <EmptyState
-          title={t('search:tooShort.title')}
-          description={t('search:tooShort.description', { count: SEARCH_TEXT_MIN_CHARS })}
-          data-testid="search-too-short"
-        />
-      ) : screenState === 'loading' ? (
-        <LoadingState variant="table" data-testid="search-loading" />
-      ) : screenState === 'error' ? (
-        errorKind === 'other' || errorKind === null ? (
-          <ErrorState
-            error={errorInfo(query.error)}
-            onRetry={() => {
-              void query.refetch();
+      <PageHeader
+        titleId="search-title"
+        title={t('search:title')}
+        description={t('search:description')}
+      />
+      <Card aria-label={t('search:inputLabel')} className="search-card">
+        {/* A group, not a form (T-UI-005 treats forms as injected markup); Enter submits. */}
+        <div className="search-box" role="search">
+          <label className="visually-hidden" htmlFor={inputId}>
+            {t('search:inputLabel')}
+          </label>
+          <input
+            ref={inputRef}
+            id={inputId}
+            className="search-box__input"
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t('search:placeholder')}
+            value={text}
+            aria-invalid={tooLong || undefined}
+            onChange={(event) => {
+              setText(event.target.value);
             }}
-            data-testid="search-error"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            data-testid="search-input"
           />
-        ) : (
-          <p className="search-error" role="alert" data-testid="search-error" data-kind={errorKind}>
-            {searchErrorLabel(t, errorKind, errorInfo(query.error).retryAfterSeconds ?? null)}
-          </p>
-        )
-      ) : matches.length === 0 ? (
-        <>
+          <button
+            type="button"
+            className="control-button control-button--primary"
+            disabled={text.trim() === '' || tooLong}
+            onClick={submit}
+            data-testid="search-submit"
+          >
+            {t('search:submit')}
+          </button>
+          <span
+            className="search-kind"
+            data-testid="search-kind"
+            data-kind={typing.kind}
+            aria-live="polite"
+          >
+            {kindLabel(t, typing.kind)}
+          </span>
+        </div>
+        {tooLong ? (
+          <Notice tone="error" live="assertive" data-testid="search-too-long">
+            {t('search:tooLong', { bytes: SEARCH_Q_MAX_BYTES })}
+          </Notice>
+        ) : null}
+        <p className="search-help">{t('search:help')}</p>
+      </Card>
+
+      <Card
+        id="search-results"
+        className="search-results"
+        title={t('search:resultsTitle')}
+        flush
+        actions={<span ref={setResultsToolbar} className="search-card-toolbar" />}
+      >
+        {plan.kind === 'empty' ? (
           <EmptyState
-            title={t('search:empty.title')}
-            description={
-              plan.needsRange
-                ? t('search:empty.descriptionRange')
-                : plan.kind === 'text'
-                  ? t('search:empty.descriptionText')
-                  : t('search:empty.descriptionId')
-            }
-            data-testid="search-empty"
+            title={t('search:start.title')}
+            description={t('search:start.description')}
+            data-testid="search-start"
           />
-          {emptyUserSearch && modes.data !== undefined && modes.data.off > 0 ? (
-            <p
-              className="search-warning"
-              role="status"
-              data-testid="search-not-collected"
-              data-off={String(modes.data.off)}
-              data-total={String(modes.data.total)}
-            >
-              {modes.data.off === modes.data.total
-                ? t('search:notCollected.all')
-                : t('search:notCollected.some', {
-                    off: modes.data.off,
-                    total: modes.data.total,
-                  })}
-            </p>
-          ) : null}
-        </>
-      ) : single ? (
-        <LoadingState variant="table" data-testid="search-opening" />
-      ) : (
-        <DataTable
-          tableId="search-results"
-          caption={t('search:caption')}
-          columns={columns}
-          rows={matches}
-          rowKey={(row) => `${row.type}:${row.target.route}:${JSON.stringify(row.target.params)}`}
-          dataComplete
-          density="dense"
-          rowAttributes={(row) => ({ 'data-type': row.type, 'data-route': row.target.route })}
-        />
-      )}
+        ) : !fits ? (
+          <EmptyState
+            title={t('search:rangeRequired.title')}
+            description={t('search:rangeRequired.description')}
+            data-testid="search-range-required"
+          />
+        ) : tooShort ? (
+          <EmptyState
+            title={t('search:tooShort.title')}
+            description={t('search:tooShort.description', { count: SEARCH_TEXT_MIN_CHARS })}
+            data-testid="search-too-short"
+          />
+        ) : screenState === 'loading' ? (
+          <LoadingState variant="table" data-testid="search-loading" />
+        ) : screenState === 'error' ? (
+          errorKind === 'other' || errorKind === null ? (
+            <ErrorState
+              error={errorInfo(query.error)}
+              onRetry={() => {
+                void query.refetch();
+              }}
+              data-testid="search-error"
+            />
+          ) : (
+            <div className="search-notice" data-testid="search-error" data-kind={errorKind}>
+              <Notice tone="error" live="assertive">
+                {searchErrorLabel(t, errorKind, errorInfo(query.error).retryAfterSeconds ?? null)}
+              </Notice>
+            </div>
+          )
+        ) : matches.length === 0 ? (
+          <>
+            <EmptyState
+              title={t('search:empty.title')}
+              description={
+                plan.needsRange
+                  ? t('search:empty.descriptionRange')
+                  : plan.kind === 'text'
+                    ? t('search:empty.descriptionText')
+                    : t('search:empty.descriptionId')
+              }
+              data-testid="search-empty"
+            />
+            {emptyUserSearch && modes.data !== undefined && modes.data.off > 0 ? (
+              <div
+                className="search-notice"
+                data-testid="search-not-collected"
+                data-off={String(modes.data.off)}
+                data-total={String(modes.data.total)}
+              >
+                <Notice tone="warn" live="polite">
+                  {modes.data.off === modes.data.total
+                    ? t('search:notCollected.all')
+                    : t('search:notCollected.some', {
+                        off: modes.data.off,
+                        total: modes.data.total,
+                      })}
+                </Notice>
+              </div>
+            ) : null}
+          </>
+        ) : single ? (
+          <LoadingState variant="table" data-testid="search-opening" />
+        ) : (
+          <>
+            <DataTable
+              tableId="search-results"
+              caption={t('search:caption')}
+              columns={columns}
+              rows={shownMatches}
+              rowKey={(row) =>
+                `${row.type}:${row.target.route}:${JSON.stringify(row.target.params)}`
+              }
+              dataComplete
+              onRowOpen={(row) => {
+                if (searchDestination(row.target, carried).kind !== 'none') {
+                  void openMatch(row, false);
+                }
+              }}
+              showRowCount={false}
+              toolbar={
+                <span className="search-count" data-testid="search-count">
+                  {shownMatches.length < matches.length
+                    ? t('search:countFirst', { shown: shownMatches.length, count: matches.length })
+                    : t('search:count', { count: matches.length })}
+                </span>
+              }
+              toolbarTarget={resultsToolbar}
+              rowAttributes={(row) => ({ 'data-type': row.type, 'data-route': row.target.route })}
+            />
+            {shownMatches.length < matches.length ? (
+              <div className="search-more">
+                <button
+                  type="button"
+                  className="control-button"
+                  onClick={() => {
+                    setAllShownFor(questionKey);
+                  }}
+                  data-testid="search-show-all"
+                >
+                  {t('search:showAll', { count: matches.length })}
+                </button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </Card>
       {openError === null ? null : (
         <ErrorState compact error={errorInfo(openError)} data-testid="search-open-error" />
       )}

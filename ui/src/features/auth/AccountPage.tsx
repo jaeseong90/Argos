@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// /account (docs/15 §9.11, ADR-0010 C-168 (2)): who is logged in, the role, the password change
-// with the policy hint, "My sessions" (own live sessions, ending the others; docs/16 §7.10,
-// C-136 (3)) and the UI language.
+// /account (docs/15 §9.11, ADR-0010 C-168 (2), C-271): who is logged in and the role, the password
+// change with the policy hint, "My sessions" (own live sessions, ending the others; docs/16 §7.10,
+// C-136 (3)), the UI language and the colour theme. Every block is a white card on the canvas: the
+// password beside the account facts and the display preferences, the sessions under both.
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys } from '../../api/queryKeys';
+import { Card } from '../../components/Card';
+import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
+import { Segmented } from '../../components/Segmented';
+import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { supportedLanguages } from '../../i18n';
 import { useLanguage } from '../../i18n/useLanguage';
 import { useAuthStore } from '../../state/authStore';
@@ -32,53 +37,77 @@ export function AccountPage() {
 
   return (
     <div className="account-page" data-testid="account-page">
-      <h1>{t('auth:account.title')}</h1>
-      <dl className="account-page__facts">
-        <dt>{t('auth:account.user')}</dt>
-        <dd>
-          {/* User names are untrusted input (docs/16 §9.1) although the contract does not flag them. */}
-          <SafeText value={user?.username} data-testid="account-username" />
-        </dd>
-        <dt>{t('auth:account.role')}</dt>
-        <dd data-testid="account-role">
-          {role === null ? t('shell:role.none') : t(ROLE_KEYS[role])}
-        </dd>
-      </dl>
-      <section className="account-page__section" aria-labelledby="account-password">
-        <h2 id="account-password">{t('auth:account.passwordTitle')}</h2>
-        <PasswordChangeForm
-          showSuccess
-          onChanged={() => {
-            // The change signed the other sessions out (16 §7.4): list what is left.
-            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.sessions() });
-          }}
-        />
-      </section>
-      <OwnSessions />
-      <section className="account-page__section" aria-labelledby="account-language">
-        <h2 id="account-language">{t('auth:account.languageTitle')}</h2>
-        <p>{t('auth:account.languageDescription')}</p>
-        <div
-          role="radiogroup"
-          aria-labelledby="account-language"
-          className="account-page__languages"
+      <PageHeader title={t('auth:account.title')} description={t('auth:account.description')} />
+      <div className="account-page__grid">
+        <Card
+          id="account-password"
+          className="account-card account-card--password"
+          title={t('auth:account.passwordTitle')}
+          description={t('auth:account.passwordDescription')}
         >
-          {supportedLanguages.map((code) => (
-            <label key={code} className="auth-form__choice">
-              <input
-                type="radio"
-                name="account-language"
-                checked={language === code}
-                onChange={() => {
-                  setLanguage(code);
-                }}
-                data-testid={`account-language-${code}`}
+          <PasswordChangeForm
+            showSuccess
+            onChanged={() => {
+              // The change signed the other sessions out (16 §7.4): list what is left.
+              void queryClient.invalidateQueries({ queryKey: queryKeys.auth.sessions() });
+            }}
+          />
+        </Card>
+        <div className="account-page__side">
+          <Card
+            id="account-profile"
+            className="account-card"
+            title={t('auth:account.profileTitle')}
+          >
+            <dl className="account-page__facts">
+              <dt>{t('auth:account.user')}</dt>
+              <dd>
+                {/* User names are untrusted input (docs/16 §9.1) although the contract does not flag them. */}
+                <SafeText value={user?.username} data-testid="account-username" />
+              </dd>
+              <dt>{t('auth:account.role')}</dt>
+              <dd data-testid="account-role">
+                {role === null ? t('shell:role.none') : t(ROLE_KEYS[role])}
+              </dd>
+            </dl>
+          </Card>
+          <Card
+            id="account-display"
+            className="account-card"
+            title={t('auth:account.displayTitle')}
+            description={t('auth:account.displayDescription')}
+          >
+            <div className="account-preference">
+              <div className="account-preference__text">
+                <h3 id="account-language" className="account-preference__title">
+                  {t('auth:account.languageTitle')}
+                </h3>
+                <p className="account-preference__hint">{t('auth:account.languageDescription')}</p>
+              </div>
+              <Segmented
+                ariaLabel={t('auth:account.languageTitle')}
+                value={language}
+                onChange={setLanguage}
+                options={supportedLanguages.map((code) => ({
+                  value: code,
+                  label: <span lang={code}>{t(LANGUAGE_LABEL_KEYS[code])}</span>,
+                  'data-testid': `account-language-${code}`,
+                }))}
               />
-              <span lang={code}>{t(LANGUAGE_LABEL_KEYS[code])}</span>
-            </label>
-          ))}
+            </div>
+            <div className="account-preference">
+              <div className="account-preference__text">
+                <h3 id="account-theme" className="account-preference__title">
+                  {t('auth:account.themeTitle')}
+                </h3>
+                <p className="account-preference__hint">{t('auth:account.themeDescription')}</p>
+              </div>
+              <ThemeSwitch ariaLabel={t('auth:account.themeTitle')} data-testid="account-theme" />
+            </div>
+          </Card>
         </div>
-      </section>
+      </div>
+      <OwnSessions />
     </div>
   );
 }

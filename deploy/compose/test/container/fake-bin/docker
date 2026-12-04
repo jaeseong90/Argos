@@ -64,6 +64,20 @@
 #   FAKE_OPS_PROM_EXIT          exit code of that scrape (default 0; non-zero: curl's 401 message)
 #   FAKE_OPS_DF_PERCENT         use of the ClickHouse data volume in 'df -P /var/lib/clickhouse'
 #                               (default 40; FAKE_DF_EXIT applies too)
+# ADR-0010 C-272 (argos-compose.sh up, argos-install.sh):
+#   'compose config --services' lists postgres, clickhouse and server, proxy with -f
+#   compose.proxy.yaml and the demo services with -f compose.demo.yaml (FAKE_SERVICES replaces the
+#   list; FAKE_CONFIG_EXIT is its exit code)
+#   FAKE_CREATED_SERVICES       services whose container stays "created" after a 'compose up'
+#                               without service names (the proxy seen on Compose 5.8.1); a later
+#                               'compose up ... <service>' starts it (recorded in FAKE_STATE_DIR)
+#   FAKE_STUCK_SERVICES         services that 'compose up ... <service>' does not start either
+#   FAKE_MISSING_SERVICES       services without a container ('compose ps --all -q <service>' is empty)
+#   FAKE_STATE_DIR              directory of the started-service markers (without it a created
+#                               service never starts)
+#   FAKE_LOAD_IMAGE             the reference 'docker load -i FILE' reports (default
+#                               argos-server:9.9.9; "-": an image without a name); FAKE_LOAD_EXIT its
+#                               exit code; FAKE_LOAD_LOG file: the loaded archives are appended
 
 if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
   printf '%s\n' "$*" >>"$FAKE_DOCKER_LOG"
@@ -135,6 +149,17 @@ case ${1:-} in
     esac
     ;;
   pull) exit "${FAKE_PULL_EXIT:-1}" ;;
+  load)
+    [ "${2:-}" = -i ] || { echo "fake docker: unsupported: $*" >&2; exit 1; }
+    [ -r "${3:-}" ] || { echo "open ${3:-}: no such file or directory" >&2; exit 1; }
+    [ -z "${FAKE_LOAD_LOG:-}" ] || echo "$3" >>"$FAKE_LOAD_LOG"
+    [ "${FAKE_LOAD_EXIT:-0}" -eq 0 ] || { echo "Error: archive/tar: invalid tar header" >&2; exit "$FAKE_LOAD_EXIT"; }
+    if [ "${FAKE_LOAD_IMAGE:-}" = - ]; then
+      echo "Loaded image ID: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    else
+      echo "Loaded image: ${FAKE_LOAD_IMAGE:-argos-server:9.9.9}"
+    fi
+    ;;
   volume)
     [ "${2:-}" = ls ] || { echo "fake docker: unsupported: $*" >&2; exit 1; }
     case "$*" in
@@ -156,6 +181,24 @@ case ${1:-} in
     format=$3
     svc=$(service_of "$4")
     case $format in
+      '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')
+        state=running
+        case " ${FAKE_CREATED_SERVICES:-} " in
+          *" $svc "*)
+            if [ -z "${FAKE_STATE_DIR:-}" ] || [ ! -f "$FAKE_STATE_DIR/$svc.started" ]; then
+              state=created
+            fi
+            ;;
+        esac
+        if [ "$state" = created ]; then
+          echo "created none"
+        else
+          case $svc in
+            server | clickhouse | postgres) echo "running ${FAKE_HEALTH:-healthy}" ;;
+            *) echo "running none" ;;
+          esac
+        fi
+        ;;
       *State.Health*) printf '%s\n' "${FAKE_HEALTH:-healthy}" ;;
       '{{.Name}} {{.Config.Image}} {{.Image}}')
         case $svc in
@@ -197,14 +240,35 @@ case ${1:-} in
       echo "docker: 'compose' is not a docker command." >&2
       exit 1
     fi
+    compose_files=
     while [ $# -gt 0 ]; do
       case $1 in
-        -f | -p | --profile) shift 2 ;;
+        -f) compose_files="$compose_files $2"; shift 2 ;;
+        -p | --profile) shift 2 ;;
         *) break ;;
       esac
     done
     case ${1:-} in
       version) printf '%s\n' "${FAKE_COMPOSE_VERSION:-2.29.7}" ;;
+      config)
+        case "$*" in
+          *--services*)
+            [ "${FAKE_CONFIG_EXIT:-0}" -eq 0 ] || exit "$FAKE_CONFIG_EXIT"
+            if [ -n "${FAKE_SERVICES:-}" ]; then
+              for s in $FAKE_SERVICES; do echo "$s"; done
+              exit 0
+            fi
+            echo postgres
+            echo clickhouse
+            echo server
+            case " $compose_files " in *" compose.proxy.yaml "*) echo proxy ;; esac
+            case " $compose_files " in
+              *" compose.demo.yaml "*) for s in demo-db sample-app-a sample-app-b load-generator; do echo "$s"; done ;;
+            esac
+            ;;
+          *) echo "fake docker compose: unsupported: $*" >&2; exit 1 ;;
+        esac
+        ;;
       ps)
         case "$*" in
           *json*)
@@ -222,13 +286,37 @@ case ${1:-} in
                   *) echo fake-all ;;
                 esac
                 ;;
-              *) printf 'fake-%s\n' "$last" ;;
+              *)
+                case " ${FAKE_MISSING_SERVICES:-} " in
+                  *" $last "*) ;;
+                  *) printf 'fake-%s\n' "$last" ;;
+                esac
+                ;;
             esac
             ;;
           *) echo "NAME SERVICE STATUS" ;;
         esac
         ;;
-      up) exit "${FAKE_UP_EXIT:-0}" ;;
+      up)
+        shift
+        while [ $# -gt 0 ]; do
+          case $1 in
+            --wait-timeout) shift 2 ;;
+            -*) shift ;;
+            *) break ;;
+          esac
+        done
+        # 'up ... <service...>': these services start (unless stuck).
+        if [ -n "${FAKE_STATE_DIR:-}" ]; then
+          for s in "$@"; do
+            case " ${FAKE_STUCK_SERVICES:-} " in
+              *" $s "*) ;;
+              *) : >"$FAKE_STATE_DIR/$s.started" ;;
+            esac
+          done
+        fi
+        exit "${FAKE_UP_EXIT:-0}"
+        ;;
       down) ;;
       logs)
         eval "last=\${$#}"

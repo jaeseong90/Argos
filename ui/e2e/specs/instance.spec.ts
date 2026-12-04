@@ -188,6 +188,8 @@ test(
 
     // One cursor: hovering the heap panel shows the same instant in the threads panel's tooltip.
     const heapPlot = page.getByTestId('instance-chart-heap').locator('.u-over');
+    // A box below the viewport would take no mouse move: bring the plot into view first.
+    await heapPlot.scrollIntoViewIfNeeded();
     const box = await heapPlot.boundingBox();
     if (box === null) {
       throw new Error('heap panel: no plot area');
@@ -473,7 +475,7 @@ test(
     ]);
     expect(xlog.params.get('color')).toBe('instance');
     expect(sameTime(xlog.time, before.time), 'the range travels').toBe(true);
-    await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-checked', 'true');
 
     await openInstance(page, path);
     await page.getByTestId('instance-link-active').click();
@@ -658,7 +660,7 @@ test(
     expect(xlog.filters).toEqual([
       { field: 'instance', op: 'eq', value: String(pick.instance_id) },
     ]);
-    await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('xlog-colorby-instance')).toHaveAttribute('aria-checked', 'true');
     await api.logout();
   },
 );

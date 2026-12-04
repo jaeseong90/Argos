@@ -146,6 +146,16 @@ describe('T-UI-072 header card (docs/15 §9.13)', () => {
     ]) {
       expect(within(facts).getByTestId(`transaction-field-${name}`)).toBeInTheDocument();
     }
+    // The response time is the card's key figure: number and unit split (22px / muted unit).
+    const elapsed = within(facts).getByTestId('transaction-elapsed-value');
+    expect(elapsed).toHaveClass('kpi-value');
+    expect(elapsed.querySelector('.kpi-value__unit')).not.toBeNull();
+    // The position box sits beside the facts and the composition, not under them.
+    const body = head.querySelector('.tx-head__body');
+    expect(body?.querySelector('.tx-head__main')).toContainElement(facts);
+    expect(body?.querySelector('.tx-head__aside')).toContainElement(
+      within(head).getByTestId('transaction-percentile'),
+    );
     const instance = within(facts).getByTestId('transaction-instance-link');
     expect(new URL(instance.getAttribute('href') ?? '', window.location.origin).pathname).toBe(
       '/apps/3/instances/12',
@@ -163,7 +173,7 @@ describe('T-UI-072 header card (docs/15 §9.13)', () => {
         ms,
       );
     }
-    expect(within(composition).getByRole('img')).toHaveAccessibleName(/SQL 1\.4s/);
+    expect(within(composition).getByRole('img')).toHaveAccessibleName(/SQL 1\.40s/);
     expect(within(composition).getByTestId('transaction-composition-sql')).toHaveTextContent(
       '2 statements · 12 calls',
     );
@@ -209,20 +219,32 @@ describe('T-UI-072 timeline: critical path, folded repeats, N+1 and the side pan
     const critical = () => timeline.querySelectorAll('.waterfall-bar--critical');
     // The last SQL (2,400..2,560), the call (1,700..2,360), the run (100..~750) end the request.
     expect(critical().length).toBeGreaterThanOrEqual(3);
-    const toggle = screen.getByTestId('transaction-critical-toggle');
+    // The switch sits in the timeline's own toolbar (with the step colour legend), not in the
+    // tab strip, so the strip stays one line.
+    const toolbar = screen.getByTestId('transaction-timeline-toolbar');
+    const toggle = within(toolbar).getByTestId('transaction-critical-toggle');
+    expect(toggle).toHaveAttribute('role', 'switch');
+    expect(screen.getByTestId('transaction-tabs')).not.toContainElement(toggle);
     expect(toggle).toBeChecked();
+    const legend = within(toolbar).getByTestId('transaction-timeline-legend');
+    expect(within(legend).getByText(enTx.stepType.sql)).toBeInTheDocument();
     await user.click(toggle);
     expect(critical()).toHaveLength(0);
+    expect(toggle).not.toBeChecked();
   });
 
   it('a folded run of 12 executions shows ×12 and N+1; selecting it fills the panel', async () => {
     const user = userEvent.setup();
     stub.on(DETAIL, () => envelope(checkout()));
     await loaded(PATH);
-    // Without a selection the panel says how to get one.
-    expect(screen.getByTestId('transaction-step-panel-empty')).toHaveTextContent(
-      enTx.panel.emptyTitle,
-    );
+    // Without a selection there is no panel column (the timeline is full width); the toolbar
+    // says how to open the panel.
+    expect(screen.queryByTestId('transaction-step-panel')).toBeNull();
+    expect(screen.getByTestId('transaction-step-hint')).toHaveTextContent(enTx.panel.emptyHint);
+    // The name column is a share of the timeline and resizable (40 % by default).
+    const resize = screen.getByTestId('waterfall-label-resize');
+    expect(resize).toHaveAccessibleName(`${enTx.timeline.resizeNames} 40%`);
+    expect(resize).toHaveAttribute('data-ratio-pct', '40');
     const group = screen.getByTestId('transaction-group');
     expect(group).toHaveTextContent('× 12');
     expect(within(group).getByTestId('transaction-n-plus-one')).toHaveAttribute('data-count', '12');

@@ -8,7 +8,7 @@
 
 .admin-diff th,
 .admin-diff td {
-  padding: var(--space-1, 4px) var(--space-2, 8px);
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: top;

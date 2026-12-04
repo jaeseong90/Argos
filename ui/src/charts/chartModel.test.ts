@@ -8,9 +8,12 @@ import {
   clickMenuRange,
   downsampleIndices,
   groupMarkers,
+  isBandMarker,
   markerShape,
   nearestIndex,
   outageRects,
+  partialBucketIndex,
+  seriesDrawOrder,
   toChartValues,
   withAlpha,
   type ChartMarker,
@@ -173,33 +176,37 @@ describe('event markers (docs/15 §6.1, deep link 4)', () => {
     expect(groupMarkers(members, toPx, 60, 'unknown')[0]?.emphasized).toBe(false);
   });
 
-  it('draws a dashed line per group in the lead colour and reports the layout', () => {
-    const calls: { name: string; args: unknown[]; strokeStyle: unknown; alpha: unknown }[] = [];
+  it('draws deploys as a light dashed line, alert transitions as a faint band, alert= solid', () => {
+    const calls: { name: string; args: unknown[]; color: unknown; alpha: unknown }[] = [];
     const ctx = {
       strokeStyle: '',
+      fillStyle: '',
       globalAlpha: 1,
       lineWidth: 1,
       save: () => undefined,
       restore: () => undefined,
       setLineDash: (...args: unknown[]) =>
-        calls.push({ name: 'setLineDash', args, strokeStyle: '', alpha: 1 }),
+        calls.push({ name: 'setLineDash', args, color: '', alpha: 1 }),
       beginPath: () => undefined,
       moveTo: () => undefined,
       lineTo: () => undefined,
       stroke(this: { strokeStyle: unknown; globalAlpha: unknown }) {
-        calls.push({
-          name: 'stroke',
-          args: [],
-          strokeStyle: this.strokeStyle,
-          alpha: this.globalAlpha,
-        });
+        calls.push({ name: 'stroke', args: [], color: this.strokeStyle, alpha: this.globalAlpha });
+      },
+      fillRect(this: { fillStyle: unknown; globalAlpha: unknown }, ...args: unknown[]) {
+        calls.push({ name: 'fillRect', args, color: this.fillStyle, alpha: this.globalAlpha });
       },
     };
     const onLayout = vi.fn();
     const plugin = markersPlugin({
-      getMarkers: () => [marker('a', 10), marker('b', 30, { type: 'alert', severity: 'critical' })],
+      getMarkers: () => [
+        marker('a', 10),
+        marker('w', 25, { type: 'alert', severity: 'warn' }),
+        marker('b', 45, { type: 'alert', severity: 'critical' }),
+      ],
       getEmphasizedId: () => 'b',
-      colorOf: (m) => (m.severity === 'critical' ? '#b91c1c' : '#2f6feb'),
+      colorOf: (m) =>
+        m.severity === 'critical' ? '#b91c1c' : m.severity === 'warn' ? '#d97706' : '#2f6feb',
       onLayout,
     });
     const plot = {
@@ -212,14 +219,48 @@ describe('event markers (docs/15 §6.1, deep link 4)', () => {
     const groups = onLayout.mock.calls[0]?.[0] as { lead: ChartMarker; emphasized: boolean }[];
     expect(groups.map((group) => [group.lead.id, group.emphasized])).toEqual([
       ['a', false],
+      ['w', false],
       ['b', true],
     ]);
+    // The deploy: a dashed line at half opacity; the emphasised alert: a solid line.
     expect(
-      calls.filter((call) => call.name === 'stroke').map((call) => [call.strokeStyle, call.alpha]),
+      calls.filter((call) => call.name === 'stroke').map((call) => [call.color, call.alpha]),
     ).toEqual([
-      ['#2f6feb', 0.7],
+      ['#2f6feb', 0.5],
       ['#b91c1c', 1],
     ]);
+    // The other alert transition: a faint 6 px band, no line.
+    const bands = calls.filter((call) => call.name === 'fillRect');
+    expect(bands.map((call) => [call.color, call.alpha, call.args[2]])).toEqual([
+      ['#d97706', 0.14, 6],
+    ]);
+  });
+});
+
+describe('partial last bucket and draw order (UI review round 3)', () => {
+  it('finds the last bucket while it is still filling, never in a range that ended earlier', () => {
+    const ts = [FROM, FROM + MIN, FROM + 2 * MIN];
+    // The last bucket [FROM+2m, FROM+3m) plus the 10 s ingest grace: still filling until FROM+3m10s.
+    expect(partialBucketIndex(ts, FROM + 2 * MIN + 30_000)).toBe(2);
+    expect(partialBucketIndex(ts, FROM + 3 * MIN + 5_000)).toBe(2);
+    expect(partialBucketIndex(ts, FROM + 3 * MIN + 10_000)).toBeNull();
+    expect(partialBucketIndex(ts, FROM + 2 * HOUR)).toBeNull();
+    expect(partialBucketIndex([FROM], FROM)).toBeNull();
+    expect(partialBucketIndex([], FROM)).toBeNull();
+  });
+
+  it('draws bars first so translucent bars never cover a line', () => {
+    expect(seriesDrawOrder([{ kind: 'area' }, { kind: 'line' }, { kind: 'bar' }, {}])).toEqual([
+      2, 0, 1, 3,
+    ]);
+    expect(seriesDrawOrder([{}, {}])).toEqual([0, 1]);
+  });
+
+  it('draws alert transitions and other states as bands, changes as lines', () => {
+    expect(isBandMarker('alert')).toBe(true);
+    expect(isBandMarker('apdex')).toBe(true);
+    expect(isBandMarker('deploy')).toBe(false);
+    expect(isBandMarker('start')).toBe(false);
   });
 });
 

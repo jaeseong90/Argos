@@ -79,13 +79,16 @@ test(
       ts: tx.ts,
     });
     if (detail.links.logs === null) {
-      // No log link template: the action stays, disabled, with its reason shown (05 §2.8-5).
+      // No log link template: the action stays, unavailable (aria-disabled, focusable for its
+      // tooltip), with its reason as tooltip and accessible description, no sentence between the
+      // buttons (05 §2.8-5, docs/15 §9.13).
       await expect(page.getByTestId('trace-open-logs')).toHaveCount(0);
-      await expect(page.getByTestId('trace-open-logs-unavailable')).toBeDisabled();
+      const logs = page.getByTestId('trace-open-logs-unavailable');
+      await expect(logs).toHaveAttribute('aria-disabled', 'true');
       const reason = page.getByTestId('trace-open-logs-reason');
-      await expect(reason).toBeVisible();
-      await expect(reason).not.toHaveClass(/visually-hidden/);
+      await expect(reason).toHaveClass(/visually-hidden/);
       await expect(reason).toHaveText(t('trace:actions.openLogsUnavailable'));
+      await expect(logs).toHaveAccessibleDescription(t('trace:actions.openLogsUnavailable'));
     } else {
       await expect(page.getByTestId('trace-open-logs')).toHaveAttribute('href', detail.links.logs);
     }

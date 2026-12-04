@@ -11,8 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createI18n } from '../../../i18n';
 import { STATUS_ERROR, STATUS_SLOW, XLogBuffer, type XLogPoint } from '../../../xlog/XLogBuffer';
-import { nextToolbarIndex } from '../toolbar/roving';
-import { XLogToolbar, type XLogToolbarProps } from '../toolbar/XLogToolbar';
+import { XLogThreshold, XLogToolbar, type XLogToolbarProps } from '../toolbar/XLogToolbar';
 
 import { ALT_TABLE_MAX_ROWS, bucketCounts, bucketWidth } from './bucketCounts';
 import { SelectionAnnouncer } from './SelectionAnnouncer';
@@ -165,10 +164,7 @@ function toolbarProps(overrides: Partial<XLogToolbarProps> = {}): XLogToolbarPro
     onColorBy: vi.fn(),
     yAxis: 'lin',
     onYAxis: vi.fn(),
-    threshold: 1000,
     live: false,
-    liveAvailable: true,
-    onLive: vi.fn(),
     paused: false,
     onPause: vi.fn(),
     onResume: vi.fn(),
@@ -178,47 +174,46 @@ function toolbarProps(overrides: Partial<XLogToolbarProps> = {}): XLogToolbarPro
   };
 }
 
-describe('chart options toolbar (docs/15 §9.3, §13)', () => {
-  it('moves between items with Left/Right/Home/End and wraps', () => {
-    expect(nextToolbarIndex('ArrowRight', 0, 4)).toBe(1);
-    expect(nextToolbarIndex('ArrowRight', 3, 4)).toBe(0);
-    expect(nextToolbarIndex('ArrowLeft', 0, 4)).toBe(3);
-    expect(nextToolbarIndex('Home', 2, 4)).toBe(0);
-    expect(nextToolbarIndex('End', 0, 4)).toBe(3);
-    expect(nextToolbarIndex('ArrowDown', 0, 4)).toBeNull();
-    expect(nextToolbarIndex('ArrowRight', 0, 0)).toBeNull();
-  });
-
-  it('is a role="toolbar" with one tab stop and the arrow-key pattern', () => {
-    withI18n(<XLogToolbar {...toolbarProps()} />);
-    const toolbar = screen.getByRole('toolbar', { name: 'Chart options' });
-    const buttons = within(toolbar).getAllByRole('button');
-    expect(buttons.filter((b) => b.tabIndex === 0)).toHaveLength(1);
-    const first = buttons[0];
-    if (first === undefined) {
-      throw new Error('no button');
-    }
+describe('chart options toolbar (docs/15 §9.3, §13.1, ADR-0010 C-271)', () => {
+  it('is a named group of labelled segmented controls moved with the arrow keys', () => {
+    const props = toolbarProps();
+    withI18n(<XLogToolbar {...props} />);
+    const toolbar = screen.getByRole('group', { name: 'Chart options' });
+    const colorBy = within(toolbar).getByRole('radiogroup', { name: 'Color by' });
+    const axis = within(toolbar).getByRole('radiogroup', { name: 'Y axis' });
+    // One tab stop per segmented control: the chosen option.
+    const colorOptions = within(colorBy).getAllByRole('radio');
+    expect(colorOptions.filter((option) => option.tabIndex === 0)).toEqual([
+      screen.getByTestId('xlog-colorby-status'),
+    ]);
+    expect(
+      within(axis)
+        .getAllByRole('radio')
+        .filter((option) => option.tabIndex === 0),
+    ).toEqual([screen.getByTestId('xlog-yscale-linear')]);
+    // The arrow keys move the choice inside a control (WAI-ARIA radio group), wrapping.
+    const first = screen.getByTestId('xlog-colorby-status');
     act(() => {
       first.focus();
     });
     fireEvent.keyDown(first, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(buttons[1]);
-    expect(buttons[1]?.tabIndex).toBe(0);
-    fireEvent.keyDown(document.activeElement ?? first, { key: 'End' });
-    expect(document.activeElement).toBe(buttons.at(-1));
-    fireEvent.keyDown(document.activeElement ?? first, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(props.onColorBy).toHaveBeenLastCalledWith('instance');
+    fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    expect(props.onColorBy).toHaveBeenLastCalledWith('service');
   });
 
-  it('T-UI-001 shows colour basis and axis as pressed toggles and reports clicks', () => {
+  it('T-UI-001 shows colour basis and axis as checked options and reports clicks', () => {
     const props = toolbarProps({ colorBy: 'service', yAxis: 'log' });
     withI18n(<XLogToolbar {...props} />);
-    expect(screen.getByTestId('xlog-colorby-service')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('xlog-colorby-status')).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByTestId('xlog-colorby-service')).toHaveAccessibleName(
-      'Color by: Top services',
-    );
-    expect(screen.getByTestId('xlog-yscale-log')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('xlog-colorby-service')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('xlog-colorby-status')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('xlog-colorby-service')).toHaveAccessibleName('Top services');
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Color by' })).getByRole('radio', {
+        checked: true,
+      }),
+    ).toBe(screen.getByTestId('xlog-colorby-service'));
+    expect(screen.getByTestId('xlog-yscale-log')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('xlog-colorby-instance'));
     expect(props.onColorBy).toHaveBeenCalledWith('instance');
     fireEvent.click(screen.getByTestId('xlog-yscale-linear'));
@@ -228,20 +223,22 @@ describe('chart options toolbar (docs/15 §9.3, §13)', () => {
   });
 
   it('shows the threshold of the response, or the dash when the server sent none', () => {
-    const view = withI18n(<XLogToolbar {...toolbarProps({ threshold: 1500 })} />);
-    expect(screen.getByTestId('xlog-threshold')).toHaveTextContent('Latency threshold 1,500 ms');
+    const view = withI18n(<XLogThreshold threshold={1500} />);
+    expect(screen.getByTestId('xlog-threshold')).toHaveTextContent('Latency threshold 1,500ms');
     view.rerender(
       <I18nextProvider i18n={createI18n('en')}>
-        <XLogToolbar {...toolbarProps({ threshold: null })} />
+        <XLogThreshold threshold={null} />
       </I18nextProvider>,
     );
     expect(screen.getByTestId('xlog-threshold')).toHaveTextContent('Latency threshold —');
   });
 
-  it('T-UI-001 offers pause while live and resume while paused; live toggles the global state', () => {
+  it('T-UI-001 offers pause while live and resume while paused; live itself is the top bar', () => {
     const props = toolbarProps({ live: true });
     const view = withI18n(<XLogToolbar {...props} />);
-    expect(screen.getByTestId('xlog-live-toggle')).toHaveAttribute('aria-pressed', 'true');
+    // One live control for the global state: the top bar's (round 3), none on the page.
+    expect(screen.queryByTestId('xlog-live-toggle')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByTestId('xlog-live-status')).toHaveTextContent('Live: the last 5 minutes');
     fireEvent.click(screen.getByTestId('xlog-pause-button'));
     expect(props.onPause).toHaveBeenCalledTimes(1);
@@ -254,8 +251,12 @@ describe('chart options toolbar (docs/15 §9.3, §13)', () => {
     fireEvent.click(screen.getByTestId('xlog-resume-button'));
     expect(props.onResume).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('xlog-live-status')).toHaveTextContent('Paused');
-    fireEvent.click(screen.getByTestId('xlog-live-toggle'));
-    expect(props.onLive).toHaveBeenCalledWith(false);
+  });
+
+  it('shows neither pause nor the live status when not live', () => {
+    withI18n(<XLogToolbar {...toolbarProps({ live: false })} />);
+    expect(screen.queryByTestId('xlog-pause-button')).toBeNull();
+    expect(screen.queryByTestId('xlog-live-status')).toBeNull();
   });
 
   it('keeps a disabled item reachable but inert (aria-disabled)', () => {
@@ -263,13 +264,15 @@ describe('chart options toolbar (docs/15 §9.3, §13)', () => {
     withI18n(<XLogToolbar {...props} />);
     const button = screen.getByTestId('xlog-select-visible');
     expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button.tabIndex).toBe(0);
     fireEvent.click(button);
     expect(props.onSelectVisible).not.toHaveBeenCalled();
   });
 
   it('translates the toolbar (ko)', () => {
     withI18n(<XLogToolbar {...toolbarProps()} />, 'ko');
-    expect(screen.getByRole('toolbar', { name: '차트 옵션' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '차트 옵션' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: '색 기준' })).toBeInTheDocument();
     expect(screen.getByTestId('xlog-select-visible')).toHaveTextContent('보이는 범위 선택');
   });
 });

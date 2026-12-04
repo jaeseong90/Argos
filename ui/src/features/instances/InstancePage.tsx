@@ -18,6 +18,7 @@ import { useInstance, useInstanceEvents } from '../../api/instances';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
 import { useAppId } from '../../routes/navigation';
 import { useCan } from '../../state/permissions';
 import { carriedQuery, InstanceQ } from '../../state/urlState';
@@ -158,9 +159,9 @@ export function InstancePage() {
   } else {
     pageState = 'ready';
     const operatorOnly = (
-      <p className="instance-notice" role="note" data-testid="instance-operator-only">
+      <Notice tone="info" className="instance-notice" data-testid="instance-operator-only">
         {t('instance:page.operatorOnly')}
-      </p>
+      </Notice>
     );
     let panel: ReactNode;
     switch (state.tab) {

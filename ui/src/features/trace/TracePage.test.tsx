@@ -207,6 +207,13 @@ describe('05 §2.8-1 tree + timeline, node labels', () => {
     // A null version is the dash with "No data", never an empty cell or 0.
     expect(within(calleeRow).getByTestId('trace-node-version')).toHaveTextContent('—');
     expect(within(calleeRow).queryByTestId('trace-node-error')).not.toBeInTheDocument();
+    // A failed transaction also carries an error mark on its bar (round 3 review P3 4).
+    expect(
+      rootRow.querySelector('[data-testid="waterfall-marker"][data-kind="error"]'),
+    ).not.toBeNull();
+    expect(
+      calleeRow.querySelector('[data-testid="waterfall-marker"][data-kind="error"]'),
+    ).toBeNull();
     // Summary: root, counts, critical path source.
     expect(screen.getByTestId('trace-summary-root')).toHaveAttribute('data-tx-id', ROOT_TX_ID);
     expect(screen.getByTestId('trace-summary-transactions')).toHaveTextContent('2');
@@ -439,12 +446,39 @@ describe('05 §2.8-4 critical path, node → detail, app → dashboard', () => {
     expect(screen.getAllByTestId('trace-node-critical')).toHaveLength(3);
   });
 
+  it('colours bars per application (legend names each), outlines calls, dims bars off the path', async () => {
+    await openTrace({ ...traceFixture(), critical_path: [ROOT_TX_ID] });
+    // Applications in order of first appearance, each with the next series colour.
+    const apps = screen.getAllByTestId('trace-legend-app');
+    expect(apps.map((app) => app.getAttribute('data-app-id'))).toEqual(['3', '4']);
+    expect(
+      apps.map((app) => app.querySelector('[data-color]')?.getAttribute('data-color')),
+    ).toEqual(['series-1', 'series-2']);
+    const rootBar = within(rowOf(nodeOf(ROOT_TX_ID))).getByTestId('waterfall-bar');
+    expect(rootBar).toHaveAttribute('data-color', 'series-1');
+    expect(rootBar).toHaveClass('waterfall-bar--critical');
+    const calleeBar = within(rowOf(nodeOf(CALLEE_TX_ID))).getByTestId('waterfall-bar');
+    expect(calleeBar).toHaveAttribute('data-color', 'series-2');
+    expect(calleeBar).toHaveClass('waterfall-bar--muted');
+    expect(calleeBar).not.toHaveClass('waterfall-bar--critical');
+    // The caller's HTTP step takes the caller's colour as an outlined bar.
+    const callBar = within(screen.getByTestId('trace-row-call')).getByTestId('waterfall-bar');
+    expect(callBar).toHaveAttribute('data-color', 'series-1');
+    expect(callBar).toHaveClass('waterfall-bar--outline');
+    // The note on estimated positions is an info tooltip of the legend, not a sentence.
+    expect(screen.getByTestId('trace-legend-estimated')).toHaveTextContent(
+      enTrace.legend.estimated,
+    );
+  });
+
   it('records a client-computed critical path', async () => {
     await openTrace({ ...threeHop(), critical_path: [] });
-    expect(screen.getByTestId('trace-critical-source')).toHaveAttribute('data-source', 'client');
-    expect(screen.getByTestId('trace-critical-source')).toHaveTextContent(
-      enTrace.summary.criticalClient,
-    );
+    const path = screen.getByTestId('trace-critical-source');
+    expect(path).toHaveAttribute('data-source', 'client');
+    // In plain words: the applications the slowest path crosses, and where it came from.
+    expect(path).toHaveAttribute('data-apps', '3');
+    expect(path).toHaveTextContent(/stock-api.*price-api/);
+    expect(screen.getByTestId('trace-critical-client')).toBeInTheDocument();
     expect(nodeOf('300')).toHaveAttribute('data-critical', 'true');
   });
 
@@ -539,17 +573,26 @@ describe('05 §2.8-5 copy, logs, JSON export; searched range', () => {
     }
   });
 
-  it('Open logs is disabled with a visible reason when no log link of the root is known (the trace response has none)', async () => {
-    await openTrace(traceFixture());
+  it('Open logs is unavailable with its reason as tooltip and description when no log link of the root is known (the trace response has none)', async () => {
+    const user = userEvent.setup();
+    const app = await openTrace(traceFixture());
     expect(screen.queryByTestId('trace-open-logs')).not.toBeInTheDocument();
+    // No sentence between the buttons (docs/15 §9.13, as the transaction header): aria-disabled
+    // keeps the button focusable so its tooltip can be read; the reason is its description.
     const button = screen.getByTestId('trace-open-logs-unavailable');
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveTextContent(enTrace.actions.openLogs);
     const reason = screen.getByTestId('trace-open-logs-reason');
     expect(reason).toHaveTextContent(enTrace.actions.openLogsUnavailable);
-    expect(reason).not.toHaveClass('visually-hidden');
-    expect(reason).toBeVisible();
+    expect(reason).toHaveClass('visually-hidden');
     expect(button).toHaveAttribute('aria-describedby', reason.id);
+    const before = app.url();
+    await user.click(button);
+    expect(app.url()).toBe(before);
+    await user.hover(button);
+    expect(await screen.findByRole('tooltip', {}, FIND)).toHaveTextContent(
+      enTrace.actions.openLogsUnavailable,
+    );
     // No link is built without a server-built log link.
     expect(within(screen.getByTestId('trace-actions')).queryByRole('link')).toBeNull();
   });

@@ -11,35 +11,6 @@
   min-width: 0;
 }
 
-.tx-page__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-4);
-  min-width: 0;
-}
-
-.tx-page__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-}
-
-.tx-page__title .safe-text {
-  max-width: 100%;
-}
-
-.tx-page__id {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
 .tx-muted {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
@@ -83,6 +54,12 @@
   max-width: 100%;
 }
 
+/* "4 calls · 128ms": the separator between a count and its time. */
+.tx-sep {
+  margin: 0 calc(-1 * var(--space-1));
+  color: var(--color-text-muted);
+}
+
 .tx-link-button {
   padding: 0;
   border: 0;
@@ -105,7 +82,21 @@
 }
 
 .tx-nav__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-weight: 600;
+}
+
+/* Line icons of the navigation row (NavIcon): a fixed slot, nothing moves when they load. */
+.tx-nav__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: var(--fs-sm);
+  line-height: 1;
 }
 
 .tx-nav__position {
@@ -113,7 +104,6 @@
 }
 
 .tx-nav__step {
-  font-size: var(--fs-lg);
   line-height: 1;
 }
 
@@ -160,21 +150,42 @@
   overflow-wrap: anywhere;
 }
 
-.tx-head__time {
+/* Facts and composition on the left, the position box on the right spanning their height. */
+.tx-head__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  align-items: stretch;
+  gap: var(--space-3) var(--space-6);
+  min-width: 0;
+}
+
+.tx-head__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   gap: var(--space-4);
   min-width: 0;
+}
+
+.tx-head__aside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tx-head__aside > .tx-baseline {
+  flex: 1 1 auto;
 }
 
 .tx-status {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--status-up-border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--status-up) 10%, var(--color-bg));
+  /* The status tint pair checked by tokens.test (text on its tint >= 4.5:1 in both themes). */
+  background: var(--status-up-bg);
   color: var(--status-up-text);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -182,6 +193,7 @@
 }
 
 .tx-status--error {
+  border-color: var(--status-down-border);
   background: var(--color-error-bg);
   color: var(--color-error-text);
 }
@@ -251,9 +263,13 @@
   display: inline-flex;
 }
 
-/* The "more" glyph (decorative; the button has its accessible name). */
-.tx-more__dots::before {
-  content: '\22EF';
+/* The "more" icon (decorative; the button has its accessible name). */
+.tx-more__dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   font-size: var(--fs-lg);
   line-height: 1;
 }
@@ -287,11 +303,12 @@
   cursor: progress;
 }
 
-/* Facts row: seven cells (docs/15 §9.13 "사실 줄 7칸"). */
+/* Facts: seven cells (docs/15 §9.13 "사실 줄 7칸") in four columns beside the position box, so the
+   response time leads and the long values (thread, trace id) get room. */
 .tx-facts {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-4);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
   min-width: 0;
   margin: 0;
 }
@@ -315,8 +332,12 @@
   font-weight: 400;
 }
 
-.tx-facts__lead {
-  font-size: var(--fs-lg);
+.tx-facts .tx-field__label {
+  font-size: var(--fs-sm);
+}
+
+.tx-facts .tx-field__value > .kpi-value {
+  overflow: visible;
 }
 
 .tx-facts__copy {
@@ -350,7 +371,7 @@
 .tx-composition__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-1) var(--space-6);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
@@ -364,23 +385,14 @@
 
 .tx-composition__value {
   color: var(--color-text);
+  font-size: var(--fs-title);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-/* Profile banner */
+/* Profile banner: a Notice inside a plain wrapper (the wrapper carries the server state). */
 .tx-banner {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-info-bg);
-  color: var(--color-info-text);
-  font-size: var(--fs-sm);
-}
-
-.tx-banner--warning {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
+  min-width: 0;
 }
 
 .tx-banner__list {
@@ -406,14 +418,9 @@
   margin: 0;
 }
 
-/* Request details card: the rest of the 05 §2.2 items. */
+/* Request details card (Card): the rest of the 05 §2.2 items. */
 .tx-summary {
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
 }
 
 .tx-card-title {
@@ -423,12 +430,30 @@
 }
 
 .tx-summary__grid {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-4);
+}
+
+/* Six columns on a wide screen: eight cut long values such as the request id (round 3 review
+   P2). */
+@media (min-width: 1700px) {
+  .tx-summary__grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.tx-summary .tx-field__label {
+  font-size: var(--fs-sm);
 }
 
 .tx-caller__go {
   align-self: flex-start;
   margin-top: var(--space-1);
+}
+
+.tx-caller__reason {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .tx-totals {
@@ -508,7 +533,8 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
   font-size: var(--fs-sm);
@@ -517,7 +543,7 @@
 .tx-baseline__title {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -538,7 +564,7 @@
 
 .tx-baseline__headline {
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: 700;
 }
 
@@ -655,12 +681,16 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* One line at every width: the strip scrolls inside itself rather than wrap (a tab alone on a
+   second line read as a separate control). */
 .tx-tabs__list {
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  flex-wrap: nowrap;
+  gap: 0;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tx-tabs__tools {
@@ -672,11 +702,13 @@
 
 .tx-tabs__tab {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
   min-height: 40px;
   margin-bottom: -1px;
   padding: 0 var(--space-3);
+  white-space: nowrap;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -710,18 +742,93 @@
   font-weight: 700;
 }
 
-.tx-toggle {
+/* A tab with nothing in it (count 0): quieter (normal weight, muted, no count chip) but still
+   readable text (4.5:1, docs/15 §13): it stays usable and says why it is empty. */
+.tx-tabs__tab--empty,
+.tx-tabs__tab--empty:hover {
+  color: var(--color-text-muted);
+}
+
+.tx-tabs__tab--empty .tx-tabs__count {
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+/* The timeline tab's toolbar: the step colour legend and the critical path switch. */
+.tx-timeline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.tx-timeline-bar__legend {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  list-style: none;
+}
+
+.tx-timeline-bar__legend li {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  cursor: pointer;
 }
 
-.tx-toggle input {
-  margin: 0;
+.tx-timeline-bar__tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* How to open the step panel, while none is open: one muted line before the switch. */
+.tx-timeline-bar__hint {
+  margin-right: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.tx-swatch {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.tx-swatch--sql {
+  background: var(--step-sql);
+}
+
+.tx-swatch--dbc {
+  background: var(--step-dbc);
+}
+
+.tx-swatch--http {
+  background: var(--step-http);
+}
+
+.tx-swatch--method {
+  background: var(--step-method);
+}
+
+.tx-swatch--async {
+  border: 1px dashed var(--step-async);
+}
+
+.tx-swatch--error {
+  background: var(--step-error);
 }
 
 .tx-tabs__count {
@@ -731,6 +838,8 @@
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -752,6 +861,13 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
 }
 
+/* The side panel stays in view while the timeline scrolls (round 3 review P2). */
+.tx-workspace--panel > .tx-panel {
+  position: sticky;
+  top: var(--space-3);
+  max-height: calc(100vh - 96px);
+}
+
 .tx-tab {
   display: flex;
   flex-direction: column;
@@ -759,22 +875,24 @@
   min-width: 0;
 }
 
-/* Step type badges: a light tint of the step type token, the text in the body colour so the
-   contrast holds for every type (docs/15 §13.1 "단계 유형 --step-*"; meaning also in the label). */
+/* Step type badges: a plain pill in a light tint of the step type token with a slightly stronger
+   border, the text in the body colour so the contrast holds for every type (docs/15 §13.1 "단계
+   유형 --step-*"; meaning also in the label). No side stripe: it read as a "(" before the label. */
 .tx-type {
   --tx-type-color: var(--step-method);
 
   display: inline-block;
   flex: none;
+  box-sizing: border-box;
   min-width: 44px;
   padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--tx-type-color) 35%, var(--color-bg));
   border-radius: 4px;
-  background: color-mix(in srgb, var(--tx-type-color) 14%, var(--color-bg));
-  box-shadow: inset 2px 0 0 var(--tx-type-color);
+  background: color-mix(in srgb, var(--tx-type-color) 12%, var(--color-bg));
   color: var(--color-text);
   font-size: var(--fs-xs);
   font-weight: 700;
-  line-height: 16px;
+  line-height: 14px;
   text-align: center;
   white-space: nowrap;
 }
@@ -1006,26 +1124,6 @@
   border-top: 1px solid var(--color-border);
 }
 
-.tx-panel--empty {
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  min-height: 200px;
-  text-align: center;
-}
-
-.tx-panel__empty-icon {
-  display: inline-flex;
-  width: 16px;
-  height: 16px;
-  color: var(--color-text-muted);
-}
-
-.tx-panel__empty-title {
-  margin: 0;
-  font-weight: 700;
-}
-
 .tx-panel__name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1223,7 +1321,7 @@
 
 .tx-skeleton__facts {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
 }
 
@@ -1299,12 +1397,7 @@
 
 /* Below 1366 px wide content the facts and the composition wrap (never a horizontal scroll). */
 @media (max-width: 1300px) {
-  .tx-facts,
-  .tx-skeleton__facts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .tx-head__time {
+  .tx-head__body {
     grid-template-columns: minmax(0, 1fr);
   }
 }

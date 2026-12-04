@@ -9,12 +9,18 @@
 // §13.1 "상태 강조"; no coloured edge). A tile is one link to the application's dashboard with the
 // global keys carried (time range included). The cells keep the testids and `data-value`s of the
 // table cells (cells.tsx), so tests compare a tile with the API answer the same way as a row.
+// Round 3 (ADR-0010 C-271, docs/15 §13.1): only a critical tile (DOWN, or a critical alert firing)
+// takes a faint tint of the down status, with no stripe; WARN and STALE tiles keep the white face
+// and say it with the status pill. Round 4: in the dark theme a critical tile keeps the neutral
+// face (ten tinted tiles read as a wall of red) and shows its state on the border and the pill. Every tile
+// has the same fixed rows (status, name with the firing badges at its right end, four equal value
+// columns, TPS trend, footer), so the values of neighbouring tiles line up.
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { OverviewApp } from '../../api/overview';
 import { SafeText } from '../../components/SafeText';
-import { normalizeStatus } from '../../components/StatusBadge';
+import { normalizeStatus, STATUS_LABEL_KEYS } from '../../components/StatusBadge';
 
 import { cellTestId, DeployCell, InstancesCell, NumberCell } from './cells';
 import { finite, firingCounts } from './model';
@@ -52,15 +58,6 @@ interface OverviewTileProps {
   readonly now: number;
 }
 
-/** The status label keys of the tiles and the summary (plain words, docs/15 §13.1 "문구"). */
-export const STATUS_LABEL_KEYS = {
-  UP: 'overview:status.up',
-  WARN: 'overview:status.warn',
-  DOWN: 'overview:status.down',
-  STALE: 'overview:status.stale',
-  UNKNOWN: 'overview:status.unknown',
-} as const;
-
 function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
   const { t } = useTranslation(['common', 'overview']);
   const id = String(app.app_id);
@@ -71,10 +68,12 @@ function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
   // The reason a DOWN, STALE or WARN tile can state from the answer itself: instances that are not
   // up (DOWN or STALE ones; instances.up counts UP and WARN, docs/14 §4.2). Nothing is guessed.
   const notUp = status !== 'UP' && total > up ? total - up : 0;
+  // The faint tint is for the critical cases only: a DOWN application or a critical alert firing.
+  const critical = status === 'DOWN' || (firingCounts(app.firing)?.critical ?? 0) > 0;
   return (
     <Link
       to={href}
-      className={`overview-card overview-card--${status.toLowerCase()}${pinned ? ' overview-card--pinned' : ''}`}
+      className={`overview-card overview-card--${status.toLowerCase()}${critical ? ' overview-card--critical' : ''}${pinned ? ' overview-card--pinned' : ''}`}
       data-testid={`overview-card-${id}`}
       data-app-id={id}
       data-pinned={pinned ? 'true' : 'false'}
@@ -89,7 +88,6 @@ function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
             data-testid={`overview-status-${id}`}
           />
         </span>
-        <TileFiring app={app} />
       </span>
       <span className="overview-card__title">
         <SafeText value={app.name} className="overview-card__name" />
@@ -99,6 +97,7 @@ function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
             <SafeText value={app.group} className="overview-card__group" />
           )}
         </span>
+        <TileFiring app={app} />
       </span>
       <dl className="overview-card__values">
         <div className="overview-card__value">
@@ -149,6 +148,7 @@ function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
           {t('overview:tile.trend')}
         </span>
         <Sparkline
+          className="overview-card__trend-chart"
           variant="area"
           height={32}
           values={app.sparkline.tps}
@@ -162,7 +162,7 @@ function OverviewTile({ app, pinned, href, now }: OverviewTileProps) {
           {t('overview:tile.instances')} <InstancesCell app={app} />
         </span>
         <TileBatches app={app} />
-        <DeployCell app={app} now={now} />
+        <DeployCell app={app} now={now} variant="tile" />
       </span>
     </Link>
   );
@@ -204,14 +204,18 @@ function TileFiring({ app }: { readonly app: OverviewApp }) {
     >
       {total === 0 ? <span className="visually-hidden">{t('overview:firing.none')}</span> : null}
       {counts.critical > 0 ? (
-        <span className="overview-card__badge overview-card__badge--critical">
-          {t('overview:tile.critical', { count: counts.critical })}
-        </span>
+        <StatusPill
+          tone="down"
+          className="overview-card__badge"
+          label={t('overview:tile.critical', { count: counts.critical })}
+        />
       ) : null}
       {counts.warn > 0 ? (
-        <span className="overview-card__badge overview-card__badge--warn">
-          {t('overview:tile.warn', { count: counts.warn })}
-        </span>
+        <StatusPill
+          tone="warn"
+          className="overview-card__badge"
+          label={t('overview:tile.warn', { count: counts.warn })}
+        />
       ) : null}
     </span>
   );

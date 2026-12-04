@@ -1,31 +1,42 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Agent install guide drawer (05 §2.11-7, docs/15 §9.10 "설치 안내", WO-39 §1.4 `admin-install`):
-// copyable -javaagent options, argos-agent.yml (application name, environment and collector
-// address filled in, the token as a file path placeholder: no token is ever shown here), the
-// `--check` command, where the compatibility table is, and the canary checklist (one instance
-// first, self-diagnosis clean, compare, then the rest). The checklist state is this component's
-// only; nothing is stored. Application names are entered strings: text only (SafeText, CodeBlock).
-import { useEffect, useId, useRef, useState } from 'react';
+// Agent install guide drawer (05 §2.11-7, docs/15 §9.10 "설치 안내", WO-39 §1.4 `admin-install`,
+// ADR-0010 C-273, docs/install/agent.md). The main path, in four numbered steps with a copy button
+// each: the token (install.sh asks for it; administrators get a link to issue one), download the
+// agent from this server (`wget <this server>/downloads/argos-agent.tar.gz`, `tar xzf`), run
+// `install.sh` as root with the application, environment, application user and the collector
+// address, and add the one `-javaagent` option. Then how to upgrade (the same commands again;
+// `--status`, `--rollback`; a new version applies at the next restart). The manual path for other
+// systems and container images (JVM options, argos-agent.yml, `--check`) is folded below, then
+// where the compatibility table is and the canary checklist. The checklist state is this
+// component's only; nothing is stored. No token is ever shown here. Application names are entered
+// strings: text only (SafeText, CodeBlock).
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { App } from '../../../api/apps';
 import { CodeBlock } from '../../../components/CodeBlock';
+import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 
 import {
   agentYaml,
   checkCommand,
   collectorAddress,
+  downloadCommands,
+  installCommand,
   javaagentLine,
   javaagentOptions,
+  statusCommands,
   TOKEN_FILE,
+  upgradeCommands,
 } from './javaagent';
 
 import '../common/admin.css';
 
-type SnippetKind = 'javaagent' | 'yml' | 'check';
+type SnippetKind =
+  'download' | 'install' | 'line' | 'upgrade' | 'status' | 'javaagent' | 'yml' | 'check';
 
 const CANARY_STEPS = ['one', 'selfDiag', 'compare', 'rollout'] as const;
 
@@ -75,10 +86,16 @@ export function InstallGuide({
   const name = String(app.name);
   const env = String(app.env);
   const snippets: Record<SnippetKind, string> = {
+    download: downloadCommands(),
+    install: installCommand(name, env, undefined, publicAddress),
+    line: javaagentLine(),
+    upgrade: upgradeCommands(),
+    status: statusCommands(),
     javaagent: javaagentOptions(name, env, undefined, publicAddress),
     yml: agentYaml(name, env, undefined, publicAddress),
     check: checkCommand(),
   };
+  const addressKnown = publicAddress !== null && publicAddress.trim() !== '';
 
   const copy = (kind: SnippetKind): void => {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
@@ -96,10 +113,30 @@ export function InstallGuide({
     );
   };
 
-  const snippet = (kind: SnippetKind, label: string, help: string) => (
-    <section className="admin-panel" aria-label={label}>
-      <h3 className="admin-panel__title">{label}</h3>
-      <p className="admin-note">{help}</p>
+  const copyRow = (kind: SnippetKind) => (
+    <div className="admin-step__copy">
+      <button
+        type="button"
+        className="control-button"
+        onClick={() => {
+          copy(kind);
+        }}
+        data-testid={`admin-install-copy-${kind}`}
+      >
+        {t('admin:install.copy')}
+      </button>
+      <span className="admin-muted" role="status">
+        {copied?.kind === kind
+          ? copied.ok
+            ? t('admin:install.copied')
+            : t('admin:install.copyFailed')
+          : null}
+      </span>
+    </div>
+  );
+
+  const code = (kind: SnippetKind, label: string) => (
+    <>
       <CodeBlock
         value={snippets[kind]}
         label={label}
@@ -107,25 +144,29 @@ export function InstallGuide({
         copyable={false}
         data-testid={`admin-install-${kind}`}
       />
-      <div className="admin-toolbar">
-        <button
-          type="button"
-          className="control-button"
-          onClick={() => {
-            copy(kind);
-          }}
-          data-testid={`admin-install-copy-${kind}`}
-        >
-          {t('admin:install.copy')}
-        </button>
-        <span className="admin-muted" role="status">
-          {copied?.kind === kind
-            ? copied.ok
-              ? t('admin:install.copied')
-              : t('admin:install.copyFailed')
-            : null}
+      {copyRow(kind)}
+    </>
+  );
+
+  /** A numbered step of the main path. */
+  const step = (number: number, title: string, body: ReactNode, testId?: string) => (
+    <section className="admin-panel" aria-label={title} data-testid={testId}>
+      <h3 className="admin-panel__title admin-step__title">
+        <span className="admin-step__number" aria-hidden="true">
+          {number}
         </span>
-      </div>
+        {title}
+      </h3>
+      {body}
+    </section>
+  );
+
+  /** A snippet of the manual path. */
+  const manual = (kind: SnippetKind, label: string, help: string) => (
+    <section className="admin-panel" aria-label={label}>
+      <h4 className="admin-panel__title">{label}</h4>
+      <p className="admin-note">{help}</p>
+      {code(kind, label)}
     </section>
   );
 
@@ -155,32 +196,85 @@ export function InstallGuide({
             {t('admin:install.close')}
           </button>
         </div>
-        <section className="admin-panel">
-          <h3 className="admin-panel__title">{t('admin:install.tokenTitle')}</h3>
-          <p className="admin-note" data-testid="admin-install-token">
-            {t('admin:install.token', { file: TOKEN_FILE })}
-          </p>
-          {canIssueTokens ? (
-            <Link
-              to={`/admin/tokens?app=${String(app.app_id)}`}
-              data-testid="admin-install-tokens-link"
-            >
-              {t('admin:install.tokensLink')}
-            </Link>
-          ) : null}
-          {publicAddress === null || publicAddress.trim() === '' ? (
-            <p className="admin-note" data-testid="admin-install-address-note">
-              {t('admin:install.addressNote')}
+        <p className="admin-note">{t('admin:install.intro')}</p>
+        {step(
+          1,
+          t('admin:install.tokenTitle'),
+          <>
+            <p className="admin-note" data-testid="admin-install-token">
+              {t('admin:install.token')}
             </p>
-          ) : null}
-        </section>
-        {snippet('javaagent', t('admin:install.javaagentTitle'), t('admin:install.javaagentHelp'))}
-        {snippet(
-          'yml',
-          t('admin:install.ymlTitle'),
-          t('admin:install.ymlHelp', { line: javaagentLine() }),
+            {canIssueTokens ? (
+              <Link
+                to={`/admin/tokens?app=${String(app.app_id)}`}
+                data-testid="admin-install-tokens-link"
+              >
+                {t('admin:install.tokensLink')}
+              </Link>
+            ) : null}
+          </>,
         )}
-        {snippet('check', t('admin:install.checkTitle'), t('admin:install.checkHelp'))}
+        {step(
+          2,
+          t('admin:install.downloadTitle'),
+          <>
+            <p className="admin-note">{t('admin:install.downloadHelp')}</p>
+            {code('download', t('admin:install.downloadTitle'))}
+          </>,
+        )}
+        {step(
+          3,
+          t('admin:install.installTitle'),
+          <>
+            <p className="admin-note">{t('admin:install.installHelp')}</p>
+            {code('install', t('admin:install.installTitle'))}
+            <p className="admin-field__help">{t('admin:install.userHelp')}</p>
+            {addressKnown ? null : (
+              <p className="admin-field__help" data-testid="admin-install-address-note">
+                {t('admin:install.addressNote')}
+              </p>
+            )}
+          </>,
+        )}
+        {step(
+          4,
+          t('admin:install.lineTitle'),
+          <>
+            <p className="admin-note">{t('admin:install.lineHelp')}</p>
+            {code('line', t('admin:install.lineTitle'))}
+            <p className="admin-field__help">{t('admin:install.lineWhere')}</p>
+          </>,
+        )}
+        <section
+          className="admin-panel"
+          aria-label={t('admin:install.upgradeTitle')}
+          data-testid="admin-install-upgrade-section"
+        >
+          <h3 className="admin-panel__title">{t('admin:install.upgradeTitle')}</h3>
+          <Notice tone="info">{t('admin:install.upgradeNote')}</Notice>
+          {code('upgrade', t('admin:install.upgradeTitle'))}
+          <p className="admin-note">{t('admin:install.statusHelp')}</p>
+          {code('status', t('admin:install.statusTitle'))}
+        </section>
+        <details className="admin-panel admin-manual" data-testid="admin-install-manual">
+          <summary data-testid="admin-install-manual-toggle">
+            {t('admin:install.manualTitle')}
+          </summary>
+          <div className="admin-manual__body">
+            <p className="admin-note">{t('admin:install.manualHelp', { file: TOKEN_FILE })}</p>
+            {manual(
+              'javaagent',
+              t('admin:install.javaagentTitle'),
+              t('admin:install.javaagentHelp'),
+            )}
+            {manual(
+              'yml',
+              t('admin:install.ymlTitle'),
+              t('admin:install.ymlHelp', { line: javaagentLine() }),
+            )}
+            {manual('check', t('admin:install.checkTitle'), t('admin:install.checkHelp'))}
+          </div>
+        </details>
         <section className="admin-panel">
           <h3 className="admin-panel__title">{t('admin:install.compatTitle')}</h3>
           <p className="admin-note" data-testid="admin-install-compat">
@@ -190,23 +284,23 @@ export function InstallGuide({
         <section className="admin-panel" data-testid="admin-install-canary">
           <h3 className="admin-panel__title">{t('admin:install.canaryTitle')}</h3>
           <ol className="admin-checklist">
-            {CANARY_STEPS.map((step) => (
-              <li key={step} data-testid="admin-install-canary-item" data-step={step}>
+            {CANARY_STEPS.map((item) => (
+              <li key={item} data-testid="admin-install-canary-item" data-step={item}>
                 <label>
                   <input
                     type="checkbox"
-                    checked={checked.has(step)}
+                    checked={checked.has(item)}
                     onChange={(event) => {
                       const next = new Set(checked);
                       if (event.target.checked) {
-                        next.add(step);
+                        next.add(item);
                       } else {
-                        next.delete(step);
+                        next.delete(item);
                       }
                       setChecked(next);
                     }}
                   />
-                  <span>{t(`admin:install.canary.${step}`)}</span>
+                  <span>{t(`admin:install.canary.${item}`)}</span>
                 </label>
               </li>
             ))}

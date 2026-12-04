@@ -2,8 +2,9 @@
 //
 // Collection server panel of the overview (05 §2.10 "수집 서버 자기 상태(적재 지연·디스크·채널
 // 실패·세션 수·인증서 만료)", docs/15 §9.1): the five `server.*` values of `GET /overview`. A value
-// the server does not measure yet is null (disk and certificate expiry until WO-28) and reads
-// "Not available", never 0 (T-UI-007). Each value carries the raw
+// the server does not measure yet is null and reads "Not available", never 0 (T-UI-007); a null
+// certificate expiry means the collector has no certificate and reads "No TLS". Each value carries
+// the raw
 // API value in `data-value` ("null" when missing). Channel failures are the final failed
 // notification deliveries of the last 24 hours (`server.channel_failures_24h`, WO-25).
 import { useTranslation } from 'react-i18next';
@@ -100,17 +101,29 @@ export function ServerHealthPanel({ server }: { readonly server: ServerHealth })
         {SERVER_ITEM_IDS.map((id) => {
           const value = valueOf(server, id);
           const warn = serverItemWarn(id, value);
+          // No certificate expiry: the collector has no certificate, it runs without TLS (round 4:
+          // "Not available" read like a fault).
+          const missing =
+            id === 'cert-expiry'
+              ? {
+                  text: t('overview:panel.server.certNone'),
+                  title: t('overview:panel.server.certNoneTitle'),
+                }
+              : {
+                  text: t('overview:panel.server.notAvailable'),
+                  title: t('overview:panel.server.notAvailableTitle'),
+                };
           return (
             <div key={id} className="overview-server-panel__item">
               <dt>{label(id)}</dt>
               <dd
                 className={`overview-server-panel__value${warn ? ' overview-server-panel__value--warn' : ''}${value === null ? ' overview-server-panel__value--missing' : ''}`}
-                title={value === null ? t('overview:panel.server.notAvailableTitle') : undefined}
+                title={value === null ? missing.title : undefined}
                 data-testid={`overview-server-${id}`}
                 data-value={rawValue(value)}
                 data-warn={warn ? 'true' : undefined}
               >
-                {value === null ? t('overview:panel.server.notAvailable') : render(id, value)}
+                {value === null ? missing.text : render(id, value)}
               </dd>
             </div>
           );

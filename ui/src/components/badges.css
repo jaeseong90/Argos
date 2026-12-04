@@ -111,9 +111,53 @@
   background: var(--sev-critical);
 }
 
+/* A firing alert reads in its severity colour: a warning in warning text next to its orange dot,
+   never the "down" red (UI review round 3). */
+.alert-state--firing.alert-state--sev-warn {
+  color: var(--sev-warn-text);
+}
+
+.alert-state--firing.alert-state--sev-critical {
+  color: var(--sev-critical-text);
+}
+
+/* The severity leads in the state's colour; the state after the separator stays plain. */
 .alert-state__severity {
+  font-weight: 600;
+}
+
+.alert-state__sep {
   color: var(--color-text-muted);
-  font-weight: 400;
+}
+
+/* A small tag ("Shared", "Default", a version): a pill with a border, so it does not float on
+   the page canvas; `pill--info` takes the info tint. Collected text inside goes through SafeText. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pill--info {
+  border-color: var(--color-info-border);
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+}
+
+.pill--warn {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
 }
 
 /* Deltas: arrow + signed percent, colour by good/bad direction (docs/15 §6.2). */
@@ -136,6 +180,13 @@
 
 .delta--neutral {
   color: var(--delta-neutral);
+}
+
+/* A change from too few samples to mean much (DeltaValue `sample`): muted, arrow included. */
+.delta--muted,
+.delta--muted.delta--good,
+.delta--muted.delta--bad {
+  color: var(--color-text-muted);
 }
 
 /* StatTile (docs/15 §6.2, "요약 지표"). */

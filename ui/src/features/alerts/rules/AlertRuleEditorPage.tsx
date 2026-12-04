@@ -33,6 +33,8 @@ import { errorInfo, isApiError } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
 import { AlertRuleQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
@@ -368,97 +370,95 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
       data-state={pageState}
       data-rule-id={ruleId ?? undefined}
     >
-      <header className="alert-rule-editor__header">
-        <div className="alert-rule-editor__heading">
-          <Link
-            to="/alerts/rules"
-            className="alert-rule-editor__back"
-            data-testid="alert-rule-back"
-          >
-            {t('alerts:rules.editor.back')}
-          </Link>
-          <h1 id="alert-rule-editor-title" className="alert-rule-editor__title">
-            {isNew ? (
-              t('alerts:rules.editor.newTitle')
-            ) : savedRule === null ? (
-              t('alerts:rules.editor.title')
-            ) : (
-              <SafeText value={savedRule.name} data-testid="alert-rule-editor-name" />
-            )}
-          </h1>
-        </div>
-        <div className="alert-rule-editor__actions">
-          <button
-            type="button"
-            className="control-button"
-            data-testid="alert-rule-from-template"
-            onClick={() => {
-              setDrawerOpen(true);
-            }}
-          >
-            {t('alerts:rules.actions.fromTemplate')}
-          </button>
-          {savedRule === null ? null : (
-            <>
-              {savedRule.target.type === 'server' ? null : (
+      <Link to="/alerts/rules" className="alert-rule-editor__back" data-testid="alert-rule-back">
+        {t('alerts:rules.editor.back')}
+      </Link>
+      <PageHeader
+        titleId="alert-rule-editor-title"
+        title={
+          isNew ? (
+            t('alerts:rules.editor.newTitle')
+          ) : savedRule === null ? (
+            t('alerts:rules.editor.title')
+          ) : (
+            <SafeText value={savedRule.name} data-testid="alert-rule-editor-name" />
+          )
+        }
+        description={t('alerts:rules.editor.description')}
+        actions={
+          <div className="alert-rule-editor__actions">
+            <button
+              type="button"
+              className="control-button"
+              data-testid="alert-rule-from-template"
+              onClick={() => {
+                setDrawerOpen(true);
+              }}
+            >
+              {t('alerts:rules.actions.fromTemplate')}
+            </button>
+            {savedRule === null ? null : (
+              <>
+                {savedRule.target.type === 'server' ? null : (
+                  <button
+                    type="button"
+                    className="control-button"
+                    data-testid="alert-rule-clone"
+                    onClick={() => {
+                      setCloneOpen(true);
+                    }}
+                  >
+                    {t('alerts:rules.actions.clone')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="control-button"
-                  data-testid="alert-rule-clone"
+                  data-testid="alert-rule-toggle"
+                  data-enabled={String(form?.enabled ?? savedRule.enabled)}
+                  disabled={toggle.isPending}
                   onClick={() => {
-                    setCloneOpen(true);
+                    toggle.mutate(!(form?.enabled ?? savedRule.enabled));
                   }}
                 >
-                  {t('alerts:rules.actions.clone')}
+                  {(form?.enabled ?? savedRule.enabled)
+                    ? t('alerts:rules.actions.disable')
+                    : t('alerts:rules.actions.enable')}
                 </button>
-              )}
-              <button
-                type="button"
-                className="control-button"
-                data-testid="alert-rule-toggle"
-                data-enabled={String(form?.enabled ?? savedRule.enabled)}
-                disabled={toggle.isPending}
-                onClick={() => {
-                  toggle.mutate(!(form?.enabled ?? savedRule.enabled));
-                }}
-              >
-                {(form?.enabled ?? savedRule.enabled)
-                  ? t('alerts:rules.actions.disable')
-                  : t('alerts:rules.actions.enable')}
-              </button>
-              <button
-                type="button"
-                className="control-button alert-rule-danger"
-                data-testid="alert-rule-delete"
-                onClick={() => {
-                  setDeleteOpen(true);
-                }}
-              >
-                {t('alerts:rules.actions.delete')}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="control-button control-button--primary"
-            data-testid="alert-rule-save"
-            disabled={form === null || save.isPending}
-            onClick={submit}
-          >
-            {save.isPending ? t('alerts:rules.actions.saving') : t('alerts:rules.actions.save')}
-          </button>
-        </div>
-      </header>
+                <button
+                  type="button"
+                  className="control-button control-button--danger"
+                  data-testid="alert-rule-delete"
+                  onClick={() => {
+                    setDeleteOpen(true);
+                  }}
+                >
+                  {t('alerts:rules.actions.delete')}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="control-button control-button--primary"
+              data-testid="alert-rule-save"
+              disabled={form === null || save.isPending}
+              onClick={submit}
+            >
+              {save.isPending ? t('alerts:rules.actions.saving') : t('alerts:rules.actions.save')}
+            </button>
+          </div>
+        }
+      />
 
       {saved ? (
-        <p className="alert-rule-editor__notice" role="status" data-testid="alert-rule-saved">
+        <Notice tone="success" live="polite" data-testid="alert-rule-saved">
           {t('alerts:rules.editor.saved')}
-        </p>
+        </Notice>
       ) : null}
       {submitted && errorCount > 0 ? (
-        <p className="alert-rule-editor__error" role="alert" data-testid="alert-rule-invalid">
+        <Notice tone="error" live="assertive" data-testid="alert-rule-invalid">
           {t('alerts:rules.editor.invalid', { count: errorCount })}
-        </p>
+        </Notice>
       ) : null}
       {save.isError && Object.keys(serverErrors).length === 0 ? (
         <ErrorState compact error={errorInfo(save.error)} data-testid="alert-rule-save-error" />

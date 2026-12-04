@@ -7,6 +7,20 @@ guide is [docs/install/compose.md](../../docs/install/compose.md) (Korean:
 
 ## Quick start
 
+One command with the installation bundle and the certificate of the host name (ADR-0010 C-272;
+docs/install/compose.md "Quick install"):
+
+```sh
+deploy/compose/offline-bundle.sh bundle   # on the build machine, after ./gradlew :server:jibDockerBuild :agent:agent-dist:agentTarball
+tar xzf argos-<version>.tar.gz && cd argos-<version>      # on the Argos host
+sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key privkey.pem --tz Asia/Seoul
+```
+
+`argos-install.sh` (also usable from this directory: `sudo ./argos-install.sh ...`) checks the
+prerequisites and the certificate, loads the image, runs `argos-env-init.sh` with the HTTPS proxy
+settings, places `tls/server.*` and `tls/proxy.*`, runs `argos-compose.sh up` and `smoke.sh`, and
+prints the next steps. Running it again keeps every secret and all data. The steps one by one:
+
 On a Linux Docker Engine run the scripts as root (`sudo`): the secret files are given to uid 10001,
 the user of the server container. Docker Desktop (evaluation only) needs no root.
 
@@ -60,7 +74,9 @@ use `compose.demo.yaml` and the profile. A production installation never sets th
 | `compose.proxy.yaml`, `config/proxy/nginx.conf` | Optional nginx reverse proxy with TLS on 443 (`ARGOS_PROXY=true`); an example checked with `docker compose config` |
 | `.env.example` | Every variable with a one-line description and an empty value |
 | `argos-env-init.sh` | Writes `.env` (0600) and `secrets/` (0700, files 0600, CSPRNG values); prerequisites, memory plan; with `--self-signed-tls` an evaluation-only gRPC certificate in `tls/` |
-| `argos-compose.sh` | `up`, `down`, `status`, `logs`, `token create`, `compose`, `files`, `backup`, `restore`, `diag`, `upgrade` (WO-43) |
+| `argos-install.sh` | One-command installation with HTTPS (ADR-0010 C-272): prerequisites, bundle checksums, certificate checks (names, wildcards, key match, chain, expiry), image load, `argos-env-init.sh`, `tls/server.*` and `tls/proxy.*`, `up`, `smoke.sh`, next steps; safe to run again |
+| `argos-compose.sh` | `up`, `down`, `status`, `logs`, `token create`, `compose`, `files`, `backup`, `restore`, `diag`, `upgrade` (WO-43); `up` checks that every service runs afterwards (C-272) |
+| `offline-bundle.sh` | `bundle`: the installation bundle `argos-<version>.tar.gz` for a host with Internet access (C-272); `save`/`load`: everything, pinned images too, for a host without Internet access |
 | `backup.sh`, `restore.sh` | PostgreSQL (and optional ClickHouse) backup sets and their restore ([docs/ops/backup-restore.md](../../docs/ops/backup-restore.md)) |
 | `compose.chbackup.yaml`, `config/clickhouse/` | The ClickHouse backup target `ARGOS_CH_BACKUP_DIR` (added by `argos-compose.sh` when the variable is set) |
 | `diag-bundle.sh` | Diagnostic bundle `argos-diag-compose-<host>-<time>.tar.gz` (0600): the server's `argos-admin bundle` plus compose state, images, masked `.env` and database container logs |

@@ -88,7 +88,8 @@ export function XLogWidget({ app, env, height }: XLogWidgetProps) {
         from={data.range.from}
         to={data.range.to}
         threshold={data.meta?.slow_threshold_ms ?? null}
-        height={Math.max(80, height - 24)}
+        height={Math.max(80, height - 48)}
+        framed={false}
       />
     </div>
   );

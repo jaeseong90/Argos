@@ -21,11 +21,18 @@ html {
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  background: var(--color-page);
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--fs-md);
   line-height: 1.5;
+}
+
+/* Korean breaks between words (eojeol), not inside them ("볼 수 있습니/다"); a word longer than
+   its box still wraps rather than overflowing. <html lang> follows the UI language. */
+:lang(ko) body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* Under the shell the page is canvas too (overscroll, short screens at large window heights). */
@@ -126,7 +133,7 @@ table.visually-hidden {
   padding: 0 var(--space-4);
   background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
-  box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
+  box-shadow: var(--shadow-topbar);
 }
 
 .argos-shell__menu {

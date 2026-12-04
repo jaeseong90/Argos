@@ -9,14 +9,14 @@
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  padding: 2px var(--space-1, 4px);
-  border-radius: var(--radius, 4px);
-  color: var(--color-text, #1f2328);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius);
+  color: var(--color-text);
   text-decoration: none;
 }
 
 .alert-summary-row:hover {
-  background: var(--color-hover, #eef2f7);
+  background: var(--color-hover);
 }
 
 .alert-summary-row:hover .alert-summary-row__rule-text {
@@ -25,9 +25,9 @@
 
 .alert-summary-row__head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: flex-start;
-  gap: var(--space-1, 4px) var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -36,39 +36,53 @@
 }
 
 .alert-summary-row__rule {
-  flex: 1 1 10em;
+  flex: 1 1 auto;
   min-width: 0;
   font-weight: 600;
+  line-height: 20px;
 }
 
 .alert-summary-row__rule-text {
   overflow-wrap: anywhere;
 }
 
-.alert-summary-row__since {
+/* Second line: application, target and value on the left, the time at its right end. Names
+   shrink with an ellipsis; the time and the value keep their width. */
+.alert-summary-row__meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.alert-summary-row__value {
   flex: none;
-  margin-left: auto;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-xs, 11px);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.alert-summary-row__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2, 8px);
-  min-width: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+.alert-summary-row__since {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .alert-summary-row__app {
-  color: var(--color-text, #1f2328);
+  color: var(--color-text);
 }
 
 .alert-summary-row__app,
 .alert-summary-row__target {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

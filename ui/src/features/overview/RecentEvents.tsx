@@ -16,6 +16,7 @@ import { listAlertEvents } from '../../api/alerts';
 import type { Enveloped } from '../../api/client';
 import { instanceKeys, listInstanceEvents, type InstanceEvent } from '../../api/instances';
 import type { OverviewApp } from '../../api/overview';
+import { ruleDisplayName } from '../../components/ruleName';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
 import { useClock } from '../../state/useTimeRange';
@@ -279,7 +280,10 @@ function EventContent({ event, now }: { readonly event: RecentEvent; readonly no
       text = (
         <>
           {event.kind === 'firing' ? t('overview:events.firing') : t('overview:events.resolved')}{' '}
-          {event.title === null ? null : <SafeText value={event.title} showTitle={false} />}
+          {/* A rule with its template name reads in the screen language (round 4). */}
+          {event.title === null ? null : (
+            <SafeText value={ruleDisplayName(t, event.title)} showTitle={false} />
+          )}
         </>
       );
       break;

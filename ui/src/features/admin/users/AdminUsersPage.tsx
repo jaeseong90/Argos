@@ -7,6 +7,11 @@
 // lockout, set a new password the user must change, grant `pii.view` to an administrator, and
 // delete (not one's own account; the server also keeps the last administrator). Administrators
 // only (`users.manage`). User names are entered strings (SafeText).
+//
+// Look (docs/15 §13.1, ADR-0010 C-271): the shared page header, the table in a card with the name
+// search in its toolbar, the role as a chip (changed through the row menu, the new role picked in
+// the confirmation), and one visible row action (set password) with the others in a menu, delete
+// last and red.
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,17 +34,22 @@ import {
 } from '../../../api/admin/users';
 import { errorInfo } from '../../../api/errors';
 import { untrusted } from '../../../api/untrusted';
+import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { PageHeader } from '../../../components/PageHeader';
+import { RowActions, type RowAction } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
+import { Segmented } from '../../../components/Segmented';
+import { Switch } from '../../../components/Switch';
 import { useAuthStore } from '../../../state/authStore';
 import { AdminUsersQ } from '../../../state/urlState';
 import { useClock } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { hasControl } from '../apps/AppEditor';
-import { TimeCell, YesNo } from '../common/cells';
+import { ROW_ACTIONS_WIDTH, TimeCell, YesNo } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { OnceSecretDialog, type OnceSecret } from '../common/OnceSecretDialog';
 
@@ -190,48 +200,33 @@ export function AdminUsersPage() {
       id: 'username',
       header: t('admin:users.column.username'),
       value: (row) => row.username,
-      width: 160,
+      width: 140,
+      grow: 1,
       render: (row) => <SafeText value={row.username} data-testid="admin-user-name" />,
     },
     {
       id: 'roles',
       header: t('admin:users.column.roles'),
       value: (row) => roleOf(row),
-      width: 130,
+      width: 120,
       render: (row) => (
-        <select
-          className="admin-select"
-          value={roleOf(row)}
-          aria-label={t('admin:users.column.roles')}
-          disabled={me?.id === row.id}
-          onChange={(event) => {
-            const role = event.target.value as UserRole;
-            if (USER_ROLES.includes(role) && role !== roleOf(row)) {
-              open({ kind: 'role', user: row, role });
-            }
-          }}
-          data-testid="admin-user-role"
-        >
-          {USER_ROLES.map((role) => (
-            <option key={role} value={role}>
-              {t(`admin:users.role.${role}`)}
-            </option>
-          ))}
-        </select>
+        <span className="admin-chip" data-role={roleOf(row)} data-testid="admin-user-role-chip">
+          {t(`admin:users.role.${roleOf(row)}`)}
+        </span>
       ),
     },
     {
       id: 'enabled',
       header: t('admin:users.column.enabled'),
       value: (row) => (row.enabled ? 1 : 0),
-      width: 70,
+      width: 80,
       render: (row) => <YesNo value={row.enabled} />,
     },
     {
       id: 'locked',
       header: t('admin:users.column.locked'),
       value: (row) => row.locked_until,
-      width: 150,
+      width: 192,
       render: (row) =>
         isLocked(row, now) ? (
           <span className="admin-badge admin-badge--warn" data-locked="true">
@@ -252,20 +247,29 @@ export function AdminUsersPage() {
       id: 'pii',
       header: t('admin:users.column.pii'),
       value: (row) => (row.permissions.includes('pii.view') ? 1 : 0),
-      width: 110,
+      width: 150,
       render: (row) =>
         roleOf(row) === 'admin' ? (
-          <label className="admin-field admin-field--inline">
-            <input
-              type="checkbox"
-              checked={row.permissions.includes('pii.view')}
-              onChange={(event) => {
-                open({ kind: 'pii', user: row, grant: event.target.checked });
-              }}
-              data-testid="admin-user-pii"
-            />
-            <span>{t('admin:users.piiView')}</span>
-          </label>
+          // A switch whose name is the permission and whose text is its state ("Allowed" / "Not
+          // allowed"): a checkbox labelled with a state was ambiguous (round 4 review).
+          <Switch
+            dense
+            checked={row.permissions.includes('pii.view')}
+            onChange={(grant) => {
+              open({ kind: 'pii', user: row, grant });
+            }}
+            label={
+              <>
+                <span className="visually-hidden">{t('admin:users.piiView')}: </span>
+                <span className={row.permissions.includes('pii.view') ? undefined : 'admin-muted'}>
+                  {row.permissions.includes('pii.view')
+                    ? t('admin:users.piiAllowed')
+                    : t('admin:users.piiNotAllowed')}
+                </span>
+              </>
+            }
+            data-testid="admin-user-pii"
+          />
         ) : (
           <span className="admin-muted">{t('admin:users.piiAdminOnly')}</span>
         ),
@@ -274,7 +278,9 @@ export function AdminUsersPage() {
       id: 'created_at',
       header: t('admin:users.column.created_at'),
       value: (row) => row.created_at,
-      width: 170,
+      kind: 'datetime',
+      // Fits at 1366 only when hidden by default (the Columns menu shows it).
+      defaultHidden: true,
       render: (row) => <TimeCell iso={row.created_at} />,
     },
     {
@@ -282,70 +288,64 @@ export function AdminUsersPage() {
       pin: 'end',
       header: t('admin:common.actions'),
       value: () => null,
-      width: 300,
+      // Only the "⋯" button, always visible; setting a new password is the menu's first item
+      // (round 4 review: one RowActions pattern on the administration tables).
+      width: ROW_ACTIONS_WIDTH,
       hideable: false,
       sortable: false,
       render: (row) => {
         const self = me?.id === row.id;
-        return (
-          <span className="admin-actions">
-            <button
-              type="button"
-              className="control-button"
-              disabled={self}
-              onClick={() => {
-                open({ kind: 'enabled', user: row, enabled: !row.enabled });
-              }}
-              data-testid="admin-user-enabled"
-            >
-              {row.enabled ? t('admin:users.disable') : t('admin:users.enable')}
-            </button>
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
-                open({ kind: 'sessions', user: row });
-              }}
-              data-testid="admin-user-sessions-revoke"
-            >
-              {t('admin:users.revokeSessions')}
-            </button>
-            {isLocked(row, now) ? (
-              <button
-                type="button"
-                className="control-button"
-                onClick={() => {
-                  open({ kind: 'unlock', user: row });
-                }}
-                data-testid="admin-user-unlock"
-              >
-                {t('admin:users.unlock')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
-                open({ kind: 'reset', user: row });
-              }}
-              data-testid="admin-user-reset-password"
-            >
-              {t('admin:users.resetPassword')}
-            </button>
-            <button
-              type="button"
-              className="control-button"
-              disabled={self}
-              title={self ? t('admin:users.selfDelete') : undefined}
-              onClick={() => {
-                open({ kind: 'delete', user: row });
-              }}
-              data-testid="admin-user-delete"
-            >
-              {t('admin:users.delete')}
-            </button>
-          </span>
-        );
+        const items: RowAction[] = [
+          {
+            label: t('admin:users.resetPassword'),
+            onClick: () => {
+              open({ kind: 'reset', user: row });
+            },
+            'data-testid': 'admin-user-reset-password',
+          },
+          {
+            label: t('admin:users.changeRole'),
+            disabled: self,
+            onClick: () => {
+              open({ kind: 'role', user: row, role: roleOf(row) });
+            },
+            'data-testid': 'admin-user-role',
+          },
+          {
+            label: row.enabled ? t('admin:users.disable') : t('admin:users.enable'),
+            disabled: self,
+            onClick: () => {
+              open({ kind: 'enabled', user: row, enabled: !row.enabled });
+            },
+            'data-testid': 'admin-user-enabled',
+          },
+          {
+            label: t('admin:users.revokeSessions'),
+            onClick: () => {
+              open({ kind: 'sessions', user: row });
+            },
+            'data-testid': 'admin-user-sessions-revoke',
+          },
+        ];
+        if (isLocked(row, now)) {
+          items.push({
+            label: t('admin:users.unlock'),
+            onClick: () => {
+              open({ kind: 'unlock', user: row });
+            },
+            'data-testid': 'admin-user-unlock',
+          });
+        }
+        items.push({
+          label: self ? t('admin:users.deleteSelf') : t('admin:users.delete'),
+          danger: true,
+          disabled: self,
+          onClick: () => {
+            open({ kind: 'delete', user: row });
+          },
+          'data-testid': 'admin-user-delete',
+        });
+        return <RowActions label={t('admin:users.more')} items={items} />;
       },
     },
   ];
@@ -376,6 +376,7 @@ export function AdminUsersPage() {
       title = t('admin:users.roleTitle');
       impact = t('admin:users.roleImpact', { role: t(`admin:users.role.${action.role}`) });
       okLabel = t('admin:users.roleOk');
+      okDisabled = action.role === roleOf(action.user);
       break;
     case 'enabled':
       title = action.enabled ? t('admin:users.enableTitle') : t('admin:users.disableTitle');
@@ -420,75 +421,85 @@ export function AdminUsersPage() {
       data-testid="admin-users"
       data-state={screenState}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-users-title" className="admin-page__title">
-          {t('admin:users.title')}
-        </h1>
-        <button
-          type="button"
-          className="control-button control-button--primary"
-          onClick={() => {
-            open({ kind: 'create' });
-          }}
-          data-testid="admin-user-new"
-        >
-          {t('admin:users.create')}
-        </button>
-      </header>
-      <div className="admin-toolbar">
-        <label className="admin-field admin-field--inline">
-          <span className="admin-field__label">{t('admin:users.search')}</span>
-          <input
-            className="admin-input"
-            type="search"
-            maxLength={USERNAME_MAX}
-            defaultValue={searchText}
-            onChange={(event) => {
-              const value = event.target.value.trim();
-              set({ q: value === '' ? undefined : untrusted(value) }, { replace: true });
+      <PageHeader
+        titleId="admin-users-title"
+        title={t('admin:users.title')}
+        description={t('admin:users.description')}
+        actions={
+          <button
+            type="button"
+            className="control-button control-button--primary"
+            onClick={() => {
+              open({ kind: 'create' });
             }}
-            data-testid="admin-users-search"
+            data-testid="admin-user-new"
+          >
+            {t('admin:users.create')}
+          </button>
+        }
+      />
+      <Card className="admin-table-card" flush aria-label={t('admin:users.title')}>
+        {screenState === 'loading' ? (
+          <div className="admin-table-card__state">
+            <LoadingState variant="table" data-testid="admin-users-loading" />
+          </div>
+        ) : screenState === 'error' ? (
+          <div className="admin-table-card__state">
+            <ErrorState
+              error={errorInfo(query.error)}
+              onRetry={() => {
+                void query.refetch();
+              }}
+              data-testid="admin-users-error"
+            />
+          </div>
+        ) : screenState === 'empty' ? (
+          <div className="admin-table-card__state">
+            <EmptyState
+              title={t('admin:users.empty.title')}
+              description={t('admin:users.empty.description')}
+              data-testid="admin-users-empty"
+            />
+          </div>
+        ) : (
+          <DataTable
+            tableId="admin-users"
+            caption={t('admin:users.title')}
+            columns={columns}
+            rows={shown}
+            rowKey={(row) => row.id}
+            dataComplete
+            showRowCount
+            toolbar={
+              <input
+                className="admin-input admin-search"
+                type="search"
+                maxLength={USERNAME_MAX}
+                defaultValue={searchText}
+                placeholder={t('admin:users.searchPlaceholder')}
+                aria-label={t('admin:users.search')}
+                onChange={(event) => {
+                  const value = event.target.value.trim();
+                  set({ q: value === '' ? undefined : untrusted(value) }, { replace: true });
+                }}
+                data-testid="admin-users-search"
+              />
+            }
+            empty={{
+              title: t('admin:users.noMatch.title'),
+              description: t('admin:users.noMatch.description'),
+              onClearFilters: () => {
+                set({ q: undefined });
+              },
+            }}
+            rowAttributes={(row) => ({
+              'data-user-id': row.id,
+              'data-role': roleOf(row),
+              'data-self': me?.id === row.id ? 'true' : 'false',
+            })}
           />
-        </label>
-      </div>
-      {screenState === 'loading' ? (
-        <LoadingState variant="table" data-testid="admin-users-loading" />
-      ) : screenState === 'error' ? (
-        <ErrorState
-          error={errorInfo(query.error)}
-          onRetry={() => {
-            void query.refetch();
-          }}
-          data-testid="admin-users-error"
-        />
-      ) : screenState === 'empty' ? (
-        <EmptyState
-          title={t('admin:users.empty.title')}
-          description={t('admin:users.empty.description')}
-          data-testid="admin-users-empty"
-        />
-      ) : (
-        <DataTable
-          tableId="admin-users"
-          caption={t('admin:users.title')}
-          columns={columns}
-          rows={shown}
-          rowKey={(row) => row.id}
-          dataComplete
-          empty={{
-            title: t('admin:users.noMatch.title'),
-            description: t('admin:users.noMatch.description'),
-            onClearFilters: () => {
-              set({ q: undefined });
-            },
-          }}
-          rowAttributes={(row) => ({
-            'data-user-id': row.id,
-            'data-role': roleOf(row),
-            'data-self': me?.id === row.id ? 'true' : 'false',
-          })}
-        />
-      )}
+        )}
+      </Card>
       <ConfirmDialog
         open={action !== null}
         title={title}
@@ -510,6 +521,26 @@ export function AdminUsersPage() {
             <SafeText value={action.user.username} />
           </p>
         ) : null}
+        {action?.kind === 'role' ? (
+          <span className="admin-field">
+            <span className="admin-field__label" aria-hidden="true">
+              {t('admin:users.newRole')}
+            </span>
+            <Segmented<UserRole>
+              ariaLabel={t('admin:users.newRole')}
+              value={action.role}
+              onChange={(role) => {
+                setAction({ ...action, role });
+              }}
+              options={USER_ROLES.map((role) => ({
+                value: role,
+                label: t(`admin:users.role.${role}`),
+                'data-testid': `admin-user-role-${role}`,
+              }))}
+              data-testid="admin-user-role-field"
+            />
+          </span>
+        ) : null}
         {action?.kind === 'create' ? (
           <>
             <label className="admin-field">
@@ -527,23 +558,22 @@ export function AdminUsersPage() {
                 data-testid="admin-user-field-username"
               />
             </label>
-            <label className="admin-field">
-              <span className="admin-field__label">{t('admin:users.column.roles')}</span>
-              <select
-                className="admin-select"
+            <span className="admin-field">
+              <span className="admin-field__label" aria-hidden="true">
+                {t('admin:users.column.roles')}
+              </span>
+              <Segmented<UserRole>
+                ariaLabel={t('admin:users.column.roles')}
                 value={newRole}
-                onChange={(event) => {
-                  setNewRole(event.target.value as UserRole);
-                }}
+                onChange={setNewRole}
+                options={USER_ROLES.map((role) => ({
+                  value: role,
+                  label: t(`admin:users.role.${role}`),
+                  'data-testid': `admin-user-field-role-${role}`,
+                }))}
                 data-testid="admin-user-field-role"
-              >
-                {USER_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {t(`admin:users.role.${role}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </span>
             <label className="admin-field admin-field--inline">
               <input
                 type="checkbox"

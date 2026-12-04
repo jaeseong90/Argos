@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Number widget (docs/15 §9.14 "숫자(단일 값 + 임계 색)"): one value of the dashboard API's tiles
-// (`data.tiles`, docs/14 §4.4) in the 32-40px figure of docs/15 §13.1, coloured by the widget's
+// (`data.tiles`, docs/14 §4.4) in the 32-40px figure of docs/15 §13.1 (KpiValue large), coloured by the widget's
 // warning and critical thresholds in its bad direction, with the state also written as text
 // (colour never carries the meaning alone). With several chosen applications every application
 // gets its own figure. A missing value is the dash, never 0 (T-UI-007).
 import { useTranslation } from 'react-i18next';
 
+import { KpiValue } from '../../../components/KpiValue';
 import { SafeText } from '../../../components/SafeText';
-import { ValueText } from '../../../components/ValueText';
 import { useFormat } from '../../../i18n/format';
 import { formatValue } from '../../../utils/format';
 import { NUMBER_METRICS, resolveApps, type NumberOptions } from '../definition';
@@ -114,9 +114,12 @@ export function NumberWidget({ options, env }: NumberWidgetProps) {
                   )}
                 </span>
               )}
-              <span className="cdash-number__value">
-                <ValueText value={value} unit={unit} />
-              </span>
+              <KpiValue
+                value={value}
+                unit={unit}
+                size={single ? 'large' : 'default'}
+                className="cdash-number__value"
+              />
               {level === 'none' || level === 'ok' ? null : (
                 <span className={`cdash-number__state cdash-number__state--${level}`}>
                   {t(`dashboards:widget.number.state.${level}`)}
@@ -126,9 +129,10 @@ export function NumberWidget({ options, env }: NumberWidgetProps) {
           );
         })}
       </ul>
-      {thresholds.length === 0 ? null : (
-        <p className="cdash-muted cdash-number__thresholds">{thresholds.join(' · ')}</p>
-      )}
+      {/* The line is kept when empty, so the figures of a row of number widgets line up. */}
+      <p className="cdash-muted cdash-number__thresholds">
+        {thresholds.length === 0 ? '\u00a0' : thresholds.join(' · ')}
+      </p>
     </div>
   );
 }

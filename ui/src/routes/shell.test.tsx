@@ -36,6 +36,7 @@ import { queryKeys } from '../api/queryKeys';
 import { hasNavIcon } from '../components/NavIcon';
 import { transactionDetailFixture } from '../features/transaction/data/testing/fixtures';
 import { createI18n } from '../i18n';
+import enCommon from '../locales/en/common.json';
 import enShell from '../locales/en/shell.json';
 import enTx from '../locales/en/tx.json';
 import { useConnectionStore } from '../realtime/connectionStore';
@@ -106,19 +107,26 @@ describe('shell: route tree and placeholders (docs/15 §3.1)', () => {
     },
   );
 
-  it('opens the overview (WO-31) at /overview with the application selector disabled (docs/15 §3.2, C-189 (2))', async () => {
+  it('opens the overview (WO-31) at /overview with the application selector on "All applications" (docs/15 §3.2, C-271)', async () => {
     const app = await shellAt('/overview');
     expect(await screen.findByTestId('overview-page', {}, FIND)).toBeInTheDocument();
     expect(screen.queryByTestId('route-pending')).not.toBeInTheDocument();
+    // An enabled choice, not a greyed placeholder.
     const selector = screen.getByTestId('app-select');
-    expect(selector.querySelector('.ant-select-disabled')).not.toBeNull();
-    // On an application route the selector is active again.
+    expect(selector.querySelector('.ant-select-disabled')).toBeNull();
+    expect(selector).toHaveTextContent(enCommon.component.appSelect.all);
+    // On an application route the selector names the application, without its environment
+    // (the environment select next to it names that).
     act(() => {
       void app.router.navigate('/apps/1/active');
     });
     await waitFor(() => {
-      expect(screen.getByTestId('app-select').querySelector('.ant-select-disabled')).toBeNull();
+      expect(screen.getByTestId('app-select')).not.toHaveTextContent(
+        enCommon.component.appSelect.all,
+      );
     }, FIND);
+    expect(screen.getByTestId('app-select').querySelector('.ant-select-disabled')).toBeNull();
+    expect(screen.getByTestId('env-select').querySelector('.ant-select-disabled')).toBeNull();
   });
 
   it('opens /account (built by WO-30) inside the shell', async () => {
@@ -159,6 +167,84 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     }
     expect(within(menu).getByTestId('side-menu-admin-users')).toBeInTheDocument();
     expect(within(menu).getByTestId('side-menu-admin-tokens')).toBeInTheDocument();
+  });
+
+  it('highlights one item: "Alert rules" on /alerts/rules, not "Alert history" too (C-271)', async () => {
+    await shellAt('/alerts/rules', ['admin']);
+    const menu = screen.getByTestId('side-menu');
+    await waitFor(() => {
+      expect(menu.querySelectorAll('.side-menu__link--active')).toHaveLength(1);
+    }, FIND);
+    expect(within(menu).getByTestId('side-menu-alert-rules')).toHaveClass(
+      'side-menu__link--active',
+    );
+    expect(within(menu).getByTestId('side-menu-alerts')).not.toHaveClass('side-menu__link--active');
+  });
+
+  it('says "choose an application" once on a global route, and on the dimmed items (C-271)', async () => {
+    await shellAt('/overview');
+    const menu = screen.getByTestId('side-menu');
+    const hints = menu.querySelectorAll('[data-testid^="side-menu-hint-"]');
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toHaveTextContent(enShell.menu.appRequired);
+    expect(within(menu).getByTestId('side-menu-dashboard-unavailable')).toHaveAttribute(
+      'title',
+      enShell.menu.appRequired,
+    );
+  });
+
+  it('folds administration outside administration screens and opens it on one (round 3)', async () => {
+    const user = userEvent.setup();
+    await shellAt('/overview', ['admin']);
+    const fold = screen.getByTestId('side-menu-fold-admin');
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    // Folded, but in the menu (the role decides what is there, the fold only what is shown).
+    expect(screen.getByTestId('side-menu-admin-users')).not.toBeVisible();
+    await user.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('side-menu-admin-users')).toBeVisible();
+    await user.click(screen.getByTestId('side-menu-admin-users'));
+    await waitFor(() => {
+      expect(screen.getByTestId('side-menu-admin-users')).toHaveClass('side-menu__link--active');
+    }, FIND);
+    expect(screen.getByTestId('side-menu-fold-admin')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('moves About and the licences to the account menu (round 3)', async () => {
+    const user = userEvent.setup();
+    const app = await shellAt('/overview');
+    const menu = screen.getByTestId('side-menu');
+    expect(within(menu).queryByTestId('side-menu-about')).not.toBeInTheDocument();
+    expect(within(menu).queryByTestId('side-menu-licenses')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('account-menu'));
+    expect(await screen.findByTestId('account-menu-licenses', {}, FIND)).toHaveTextContent(
+      enShell.screen.licenses,
+    );
+    await user.click(screen.getByTestId('account-menu-about'));
+    await waitFor(() => {
+      expect(app.url()).toMatch(/^\/admin\/about/);
+    }, FIND);
+  });
+
+  it('disables the scope controls a screen does not use, with the reason (round 3)', async () => {
+    await shellAt('/account');
+    const off = screen.getAllByTestId('topbar-scope-off');
+    expect(off.map((wrapper) => wrapper.getAttribute('data-control'))).toEqual([
+      'app',
+      'env',
+      'time',
+      'kind',
+    ]);
+    expect(off[2]).toHaveTextContent(enShell.topbar.scopeOff.time);
+    expect(screen.getByTestId('time-range-prev')).toBeDisabled();
+    expect(screen.getByTestId('live-toggle')).toBeDisabled();
+    expect(screen.getByTestId('kind-filter-http')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps every scope control on a screen that uses them', async () => {
+    await shellAt('/overview');
+    expect(screen.queryAllByTestId('topbar-scope-off')).toHaveLength(0);
+    expect(screen.getByTestId('time-range-prev')).toBeEnabled();
   });
 
   it('remembers the collapsed state in argos.ui.sidebar', async () => {
@@ -564,6 +650,25 @@ describe('shell: top bar data (docs/15 §3.2)', () => {
     await shellAt('/overview', ['operator']);
     await user.click(screen.getByTestId('account-menu'));
     expect(await screen.findByTestId('account-menu-role', {}, FIND)).toHaveTextContent('Operator');
+  });
+
+  it('switches the colour theme from the account menu (ADR-0010 C-271)', async () => {
+    const user = userEvent.setup();
+    await shellAt('/overview', ['operator']);
+    await user.click(screen.getByTestId('account-menu'));
+    const theme = await screen.findByRole('radiogroup', { name: 'Theme' }, FIND);
+    expect(within(theme).getByRole('radio', { name: 'System' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    try {
+      await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(localStorage.getItem('argos.ui.theme')).toBe('dark');
+    } finally {
+      await user.click(within(theme).getByRole('radio', { name: 'System' }));
+      document.documentElement.removeAttribute('data-theme');
+    }
   });
 });
 

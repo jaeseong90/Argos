@@ -43,6 +43,12 @@ async function ready(state = 'ready'): Promise<HTMLElement> {
   return page;
 }
 
+/** Opens the row's "⋯" menu (RowActions) and returns the menu. */
+function rowMenu(appId: number): HTMLElement {
+  fireEvent.click(within(cell(appId, 'actions')).getByTestId('row-actions-more'));
+  return screen.getByTestId('row-actions-menu');
+}
+
 function cell(appId: number, column: string): HTMLElement {
   const row = document.querySelector<HTMLElement>(
     `[data-table-id="admin-apps"] [data-row-key="${String(appId)}"]`,
@@ -85,15 +91,38 @@ describe('application list (05 §2.11-1)', () => {
     expect(cell(1, 'name')).toHaveTextContent('order-api');
     expect(cell(1, 'env')).toHaveTextContent('prod');
     expect(cell(1, 'group')).toHaveTextContent('shop');
-    expect(cell(1, 'instances')).toHaveTextContent('2 up / 3');
+    expect(cell(1, 'instances')).toHaveTextContent('2/3 up');
+    // Status pill with words: some instances up (partial); the name opens the dashboard.
+    const health = within(cell(1, 'instances')).getByTestId('admin-app-health');
+    expect(health).toHaveAttribute('data-health', 'partial');
+    expect(health).toHaveTextContent('2/3 up');
+    expect(within(cell(1, 'name')).getByTestId('admin-app-open')).toHaveAttribute(
+      'href',
+      '/apps/1/dashboard',
+    );
     expect(cell(1, 'tokens')).toHaveTextContent('1');
     expect(cell(2, 'tokens')).toHaveTextContent('2');
     expect(cell(1, 'registration_policy')).toHaveTextContent('Automatic');
-    expect(cell(2, 'registration_policy')).toHaveTextContent('Approval (environment default)');
+    expect(cell(2, 'registration_policy')).toHaveTextContent('Approval (default)');
     expect(cell(1, 'recommended_rules')).toHaveTextContent('Applied');
     expect(cell(2, 'recommended_rules')).toHaveTextContent('Not applied');
     expect(cell(2, 'last_seen')).toHaveTextContent('—');
-    expect(cell(1, 'last_seen').querySelector('time')).not.toBeNull();
+    // Relative time ("… ago"), the exact time in the tooltip.
+    expect(cell(1, 'last_seen').querySelector('time[data-relative="true"]')).not.toBeNull();
+  });
+
+  it('sums the applications up in a strip: count, agents up, last data, those needing care', async () => {
+    renderApps();
+    await ready();
+    const strip = screen.getByTestId('admin-apps-summary');
+    expect(within(strip).getByTestId('admin-apps-summary-apps')).toHaveTextContent('2');
+    // 2/3 + 2/3 agents up: some down, a warning tone.
+    const agents = within(strip).getByTestId('admin-apps-summary-agents');
+    expect(agents).toHaveTextContent('4/6');
+    expect(agents).toHaveAttribute('data-tone', 'warn');
+    expect(within(strip).getByTestId('admin-apps-summary-last')).toHaveTextContent('ago');
+    expect(within(strip).getByTestId('admin-apps-summary-no-rules')).toHaveTextContent('1');
+    expect(within(strip).getByTestId('admin-apps-summary-no-agents')).toHaveTextContent('0');
   });
 
   it('filters by name through the URL (q=) and offers to clear it', async () => {
@@ -111,7 +140,12 @@ describe('application list (05 §2.11-1)', () => {
     expect(screen.queryByTestId('admin-app-new')).toBeNull();
     expect(screen.queryAllByTestId('admin-app-edit')).toHaveLength(0);
     expect(screen.queryAllByTestId('admin-app-delete')).toHaveLength(0);
-    expect(screen.getAllByTestId('admin-app-install')).toHaveLength(2);
+    // Every row keeps its "⋯" (always visible); its menu holds the install guide only.
+    expect(screen.getAllByTestId('row-actions-more')).toHaveLength(2);
+    const menu = rowMenu(1);
+    expect(within(menu).getByTestId('admin-app-install')).toBeInTheDocument();
+    expect(within(menu).queryByTestId('admin-app-edit')).toBeNull();
+    expect(within(menu).queryByTestId('admin-app-delete')).toBeNull();
     expect(screen.getByTestId('admin-apps-read-only')).toBeInTheDocument();
   });
 
@@ -146,7 +180,7 @@ describe('application list (05 §2.11-1)', () => {
     renderApps('/admin/apps', 'admin', 'ko');
     await ready();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('애플리케이션');
-    expect(cell(2, 'registration_policy')).toHaveTextContent('승인 (환경 기본값)');
+    expect(cell(2, 'registration_policy')).toHaveTextContent('승인 (기본값)');
     expect(cell(2, 'recommended_rules')).toHaveTextContent('미적용');
   });
 });
@@ -214,7 +248,7 @@ describe('create, edit and delete (docs/15 §9.10)', () => {
     stub.on('PATCH /api/v1/apps/2', () => envelope(appBody(2)));
     renderApps();
     await ready();
-    fireEvent.click(within(cell(2, 'actions')).getByTestId('admin-app-edit'));
+    fireEvent.click(within(rowMenu(2)).getByTestId('admin-app-edit'));
     const editor = await screen.findByTestId('admin-app-editor');
     expect(within(editor).getByTestId('admin-app-policy-inherited')).toBeInTheDocument();
     expect(within(editor).queryByTestId('admin-app-field-name')).toBeNull();
@@ -239,7 +273,7 @@ describe('create, edit and delete (docs/15 §9.10)', () => {
     );
     renderApps();
     await ready();
-    fireEvent.click(within(cell(1, 'actions')).getByTestId('admin-app-delete'));
+    fireEvent.click(within(rowMenu(1)).getByTestId('admin-app-delete'));
     const dialog = await screen.findByTestId('admin-confirm');
     expect(within(dialog).getByTestId('admin-confirm-impact')).toHaveTextContent(
       'agents disconnect within 5 seconds',
@@ -264,7 +298,7 @@ describe('create, edit and delete (docs/15 §9.10)', () => {
   it('sends nothing when the delete dialog is cancelled', async () => {
     renderApps();
     await ready();
-    fireEvent.click(within(cell(1, 'actions')).getByTestId('admin-app-delete'));
+    fireEvent.click(within(rowMenu(1)).getByTestId('admin-app-delete'));
     fireEvent.click(await screen.findByTestId('admin-confirm-cancel'));
     expect(screen.queryByTestId('admin-confirm')).toBeNull();
     expect(stub.requests.filter((r) => r.method === 'DELETE')).toHaveLength(0);
@@ -275,7 +309,7 @@ describe('install guide (05 §2.11-7)', () => {
   it('fills -javaagent, argos-agent.yml and --check with the application and the collector address', async () => {
     const view = renderApps();
     await ready();
-    fireEvent.click(within(cell(1, 'actions')).getByTestId('admin-app-install'));
+    fireEvent.click(within(rowMenu(1)).getByTestId('admin-app-install'));
     const guide = await screen.findByTestId('admin-install', {}, FIND);
     expect(view.url()).toContain('app=1');
     const host = window.location.hostname;
@@ -291,6 +325,24 @@ describe('install guide (05 §2.11-7)', () => {
     expect(within(guide).getByTestId('admin-install-check')).toHaveTextContent('--check');
     expect(within(guide).getByTestId('admin-install-compat')).toHaveTextContent(/README\.md/);
     expect(within(guide).getByTestId('admin-install-address-note')).toBeInTheDocument();
+    // The main path (ADR-0010 C-273): download from this server, install.sh, one JVM option.
+    const origin = window.location.origin;
+    expect(within(guide).getByTestId('admin-install-download')).toHaveTextContent(
+      `wget ${origin}/downloads/argos-agent.tar.gz`,
+    );
+    expect(within(guide).getByTestId('admin-install-download')).toHaveTextContent(
+      'tar xzf argos-agent.tar.gz',
+    );
+    expect(within(guide).getByTestId('admin-install-install')).toHaveTextContent(
+      `sudo ./argos-agent/install.sh --app order-api --env prod --user <app-user> --server ${host}:9100`,
+    );
+    expect(within(guide).getByTestId('admin-install-line')).toHaveTextContent(
+      '-javaagent:/opt/argos-agent/argos-agent.jar=config=/opt/argos-agent/argos-agent.yml',
+    );
+    expect(within(guide).getByTestId('admin-install-upgrade')).toHaveTextContent(
+      'sudo ./argos-agent/install.sh',
+    );
+    expect(within(guide).getByTestId('admin-install-status')).toHaveTextContent('--rollback');
     const items = within(guide).getAllByTestId('admin-install-canary-item');
     expect(items).toHaveLength(4);
     // Administrators can go and issue a token for it.

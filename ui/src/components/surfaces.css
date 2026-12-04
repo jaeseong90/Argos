@@ -1,0 +1,331 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Shared surfaces (docs/15 §13.1, ADR-0010 C-271): Card, Section, PageHeader, Notice, KpiValue.
+   Every colour, size and shadow is a token (styles/tokens.css), so a theme redefines them in one
+   place. Classes only, no inline style attributes (CSP, docs/16 §9.9). */
+
+/* Card: a white block on the page canvas. Title 14px 700, one muted line under it, actions on the
+   right, an optional toolbar row, then the body. */
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+}
+
+.card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.card__heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card__title,
+.section__title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card__description,
+.section__description {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card__actions,
+.section__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.card__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+/* A card without a header starts its body at the top padding. */
+.card > .card__body:first-child {
+  padding-top: var(--space-4);
+}
+
+/* Tables and charts edge to edge: the body keeps only the space under the header. */
+.card--flush > .card__body {
+  padding: var(--space-3) 0 0;
+}
+
+.card--compact > .card__header {
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.card--compact > .card__toolbar {
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.card--compact > .card__body {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+/* Status tints (docs/15 §13.1 "상태 강조"): face and border only, never a left stripe. */
+.card--up {
+  border-color: var(--status-up-border);
+  background: var(--status-up-bg);
+}
+
+.card--warn {
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+}
+
+.card--stale {
+  border-color: var(--status-stale-border);
+  background: var(--status-stale-bg);
+}
+
+.card--down {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+}
+
+/* Section: a titled group without a frame (cards inside it, or a block on a card). */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.section__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+
+.section__heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* PageHeader: one title size and position on every screen. The title row is 32 px high whether or
+   not the screen has actions (the title's line box is 32 px, the height of a control), so the
+   title and the description sit at the same y everywhere (UI review round 3). Round 4: the title
+   rule outranks the shell's `.argos-shell__content h1` (line-height 1.3, 26 px), which made a
+   header without actions 6 px shorter and its title 3 px higher. */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 32px;
+  margin: 0 0 var(--space-3);
+}
+
+.page-header > .page-header__title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 32px;
+}
+
+.page-header__meta {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.page-header__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin-left: auto;
+}
+
+.page-header__description {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-md);
+  line-height: 20px;
+}
+
+/* Notice: one style for info, warning, error and success; a muted line for routine facts. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-info-border);
+  border-radius: var(--radius);
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  font-size: var(--fs-md);
+  line-height: 20px;
+}
+
+.notice--warn {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.notice--error {
+  border-color: var(--color-error-border);
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+}
+
+.notice--success {
+  border-color: var(--status-up-border);
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+}
+
+.notice--muted {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+
+.notice__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  font-size: 16px;
+}
+
+.notice--muted .notice__icon {
+  height: 18px;
+  font-size: 14px;
+}
+
+.notice__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.notice__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.notice__text {
+  margin: 0;
+}
+
+.notice__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.notice__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.notice__dismiss:hover {
+  background: color-mix(in srgb, currentcolor 10%, transparent);
+}
+
+/* KpiValue: the number at 22px 700, the unit at 14px muted (docs/15 §13.1). */
+.kpi-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.kpi-value__number {
+  font-size: var(--fs-kpi);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.kpi-value__unit {
+  color: var(--color-text-muted);
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+
+.kpi-value--missing .kpi-value__number {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.kpi-value--large .kpi-value__number {
+  font-size: 36px;
+}
+
+.kpi-value--large {
+  line-height: 44px;
+}

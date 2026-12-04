@@ -6,18 +6,18 @@
 .cmd-tab {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .cmd-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   background: var(--color-bg);
 }
 
@@ -25,108 +25,108 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .cmd-panel__title {
   margin: 0;
   margin-right: auto;
-  font-size: var(--fs-md, 14px);
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
 .cmd-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .cmd-run {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .cmd-muted {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .cmd-notice {
   margin: 0;
-  padding: var(--space-1, 4px) var(--space-2, 8px);
-  border-radius: var(--radius, 6px);
-  background: var(--color-info-bg, #eaf1fd);
-  color: var(--color-info-text, #1f4f99);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
 }
 
 .cmd-feedback {
   margin: 0;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .cmd-feedback--info {
-  color: var(--color-info-text, #1f4f99);
+  color: var(--color-info-text);
 }
 
 .cmd-feedback--ok {
-  color: var(--status-up-text, #1d6b34);
+  color: var(--status-up-text);
 }
 
 .cmd-feedback--error {
-  color: var(--color-error-text, #a8071a);
+  color: var(--color-error-text);
 }
 
 .cmd-status {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .cmd-status--failed,
 .cmd-status--expired {
-  color: var(--color-error-text, #a8071a);
+  color: var(--color-error-text);
 }
 
 .cmd-badge {
   display: inline-block;
-  padding: 0 var(--space-1, 4px);
-  border: 1px solid var(--color-border, #e2e5ea);
-  border-radius: var(--radius, 6px);
-  font-size: var(--fs-xs, 11px);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .cmd-badge--info {
-  background: var(--color-info-bg, #eaf1fd);
-  color: var(--color-info-text, #1f4f99);
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
 }
 
 .cmd-badge--warn {
-  background: var(--color-warning-bg, #fff7e0);
-  color: var(--color-warning-text, #6f5400);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
 }
 
 .cmd-badge--error {
-  background: var(--color-error-bg, #fdecec);
-  color: var(--color-error-text, #a8071a);
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
 }
 
 .cmd-badge--muted {
-  margin-left: var(--space-1, 4px);
-  color: var(--color-text-muted, #5f6774);
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
 }
 
 .cmd-link-button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-primary-text, #1f5bd1);
+  color: var(--color-primary-text);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -134,9 +134,9 @@
 
 .cmd-input {
   min-width: 0;
-  padding: 2px var(--space-2, 8px);
-  border: 1px solid var(--color-border-strong, #b9bfc9);
-  border-radius: var(--radius, 6px);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
@@ -145,13 +145,13 @@
 .cmd-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .cmd-field__kinds {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   border: 0;
@@ -160,38 +160,38 @@
 .cmd-field__kind {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .cmd-report {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .cmd-report__heading {
-  margin: 0 0 var(--space-1, 4px);
-  font-size: var(--fs-sm, 12px);
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .cmd-gauges {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-1, 4px) var(--space-3, 12px);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
 }
 
 .cmd-gauges__item {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .cmd-gauges__item dt {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
 }
 
 .cmd-gauges__item dd {
@@ -203,11 +203,11 @@
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .cmd-kv__caption {
-  padding-bottom: var(--space-1, 4px);
+  padding-bottom: var(--space-1);
   font-weight: 600;
   text-align: left;
 }
@@ -215,8 +215,8 @@
 .cmd-kv th,
 .cmd-kv td {
   min-width: 0;
-  padding: 2px var(--space-2, 8px);
-  border-bottom: 1px solid var(--color-border, #e2e5ea);
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
   font-weight: normal;
   text-align: left;
   vertical-align: top;
@@ -224,7 +224,7 @@
 }
 
 .cmd-kv thead th {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
   font-weight: 600;
 }
 
@@ -239,14 +239,14 @@
 
 .cmd-args {
   margin: 0;
-  padding-left: var(--space-4, 16px);
-  font-size: var(--fs-sm, 12px);
+  padding-left: var(--space-4);
+  font-size: var(--fs-sm);
 }
 
 .cmd-raw {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -258,19 +258,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4, 16px);
-  background: rgb(0 0 0 / 35%);
+  padding: var(--space-4);
+  background: var(--scrim);
 }
 
 .cmd-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   max-height: calc(100vh - 32px);
-  padding: var(--space-4, 16px);
-  border-radius: var(--radius, 6px);
-  background: var(--color-bg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-dialog);
   color: var(--color-text);
   overflow-y: auto;
 }
@@ -285,14 +285,14 @@
 
 .cmd-dialog__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .cmd-dialog__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -303,5 +303,5 @@
 .cmd-dialog__footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }

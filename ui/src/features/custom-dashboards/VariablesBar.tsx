@@ -3,25 +3,22 @@
 // The variables bar of a dashboard (docs/15 §9.14 "변수: 앱(복수)·환경·인스턴스"): widgets that name
 // $apps or $instance follow these choices. The environment narrows the application choices and is
 // the alert widget's filter; the instance list is the first chosen application's. Names are
-// collected strings: the checklist renders them through SafeText, a native <option> holds them as
-// a text node (never markup). In edit mode the choices are saved as the dashboard's defaults; in
+// collected strings: the checklist and the shared selects render them through SafeText (never in a
+// title attribute, never markup). In edit mode the choices are saved as the dashboard's defaults; in
 // view mode they apply to this visit only.
-import { useId, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { App } from '../../api/apps';
 import { useInstances } from '../../api/instances';
+import { SafeText } from '../../components/SafeText';
+import { Select } from '../../components/Select';
 
 import { AppsSelect } from './AppsSelect';
 import type { Variables } from './definition';
 
-/**
- * The text of a native <option> for a collected name: an <option> holds text only, which React sets
- * as a text node (never parsed as markup, SEC-60).
- */
-function instanceOptionText(instance: { readonly name: string }): string {
-  return instance.name.slice();
-}
+/** The "all" choice of the environment and instance selects. */
+const ALL = '';
 
 export interface VariablesBarProps {
   readonly apps: readonly App[];
@@ -32,7 +29,6 @@ export interface VariablesBarProps {
 
 export function VariablesBar({ apps, value, onChange, hint }: VariablesBarProps) {
   const { t } = useTranslation(['common', 'dashboards']);
-  const ids = useId();
   const envs = useMemo(
     () => [...new Set(apps.map((app) => app.env.slice()))].sort((a, b) => a.localeCompare(b)),
     [apps],
@@ -65,16 +61,25 @@ export function VariablesBar({ apps, value, onChange, hint }: VariablesBarProps)
         />
       </span>
       <span className="cdash-variable">
-        <label className="cdash-variable__name" htmlFor={`${ids}-env`}>
+        <span className="cdash-variable__name" aria-hidden="true">
           {t('dashboards:variables.env')}
-        </label>
-        <select
-          id={`${ids}-env`}
-          className="cdash-input cdash-variable__select"
-          value={value.env ?? ''}
+        </span>
+        <Select<string>
+          ariaLabel={t('dashboards:variables.env')}
+          value={value.env ?? ALL}
+          width="md"
           data-testid="cdash-variable-env"
-          onChange={(event) => {
-            const env = event.target.value === '' ? null : event.target.value;
+          options={[
+            { value: ALL, label: t('dashboards:variables.allEnvs') },
+            ...envs.map((env) => ({
+              value: env,
+              label: <SafeText value={env} />,
+              search: env.toLowerCase(),
+            })),
+          ]}
+          searchable={envs.length > 8}
+          onChange={(next) => {
+            const env = next === ALL ? null : next;
             const keep =
               env === null
                 ? value.apps
@@ -87,40 +92,35 @@ export function VariablesBar({ apps, value, onChange, hint }: VariablesBarProps)
               instance: keep[0] === value.apps[0] ? value.instance : null,
             });
           }}
-        >
-          <option value="">{t('dashboards:variables.allEnvs')}</option>
-          {envs.map((env) => (
-            <option key={env} value={env}>
-              {env}
-            </option>
-          ))}
-        </select>
+        />
       </span>
       <span className="cdash-variable">
-        <label className="cdash-variable__name" htmlFor={`${ids}-instance`}>
+        <span className="cdash-variable__name" aria-hidden="true">
           {t('dashboards:variables.instance')}
-        </label>
-        <select
-          id={`${ids}-instance`}
-          className="cdash-input cdash-variable__select"
-          value={value.instance === null ? '' : String(value.instance)}
+        </span>
+        <Select<string>
+          ariaLabel={t('dashboards:variables.instance')}
+          value={value.instance === null ? ALL : String(value.instance)}
+          width="lg"
           disabled={value.apps.length === 0}
           data-testid="cdash-variable-instance"
-          onChange={(event) => {
-            const next = Number(event.target.value);
+          options={[
+            { value: ALL, label: t('dashboards:variables.allInstances') },
+            ...(instances.data?.data ?? []).map((instance) => ({
+              value: String(instance.instance_id),
+              label: <SafeText value={instance.name} />,
+              search: instance.name.toLowerCase(),
+            })),
+          ]}
+          searchable
+          onChange={(next) => {
+            const id = Number(next);
             onChange({
               ...value,
-              instance: event.target.value === '' || !Number.isInteger(next) ? null : next,
+              instance: next === ALL || !Number.isInteger(id) ? null : id,
             });
           }}
-        >
-          <option value="">{t('dashboards:variables.allInstances')}</option>
-          {(instances.data?.data ?? []).map((instance) => (
-            <option key={instance.instance_id} value={String(instance.instance_id)}>
-              {instanceOptionText(instance)}
-            </option>
-          ))}
-        </select>
+        />
       </span>
       <span className="cdash-variables__hint">{hint}</span>
     </div>

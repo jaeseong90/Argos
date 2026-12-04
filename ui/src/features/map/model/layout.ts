@@ -8,7 +8,13 @@
 //   3. order inside a layer by barycentre sweeps (down then up, a fixed number of rounds, stable
 //      ties), which keeps edges short and crossings few;
 //   4. coordinates: one column per layer as wide as its widest node, nodes stacked with a gap and
-//      each column centred on the tallest one; nodes without any edge go on a grid below.
+//      each column centred on the tallest one; nodes without any edge go on a grid below;
+//   5. bands (ADR-0010 C-271 round 3): a long chain of layers that would be far wider than the
+//      view (`aspect`) wraps into bands of consecutive layers stacked top to bottom, so the whole
+//      map fits at a readable zoom instead of a thin strip.
+// Attached nodes (round 4: the group of an application's databases and hosts) take no layer of
+// their own: they sit right under their owner in the owner's column, which halves the layers of an
+// environment map. Small leaf nodes (databases, hosts) stack closer than the other nodes.
 // The result is a pure function of the input sets (ids sorted first), so the same map always gets
 // the same picture, and nodes never overlap (columns are disjoint, a column is a stack).
 
@@ -16,6 +22,8 @@ export interface LayoutNode {
   readonly id: string;
   readonly width: number;
   readonly height: number;
+  /** A small leaf (database, host): stacks `gapCompact` from another compact node of its column. */
+  readonly compact?: boolean;
 }
 
 export interface LayoutEdge {
@@ -37,6 +45,22 @@ export interface LayoutOptions {
   readonly padding?: number;
   /** Barycentre rounds (one round = one down and one up sweep). */
   readonly rounds?: number;
+  /**
+   * Width to height ratio of the view the map is drawn in. With it, layers wrap into bands when
+   * that lets the whole drawing fit at a larger zoom; without it, one band.
+   */
+  readonly aspect?: number;
+  /** Vertical gap between bands. */
+  readonly gapBand?: number;
+  /** Vertical gap between two compact nodes of a column. */
+  readonly gapCompact?: number;
+  /**
+   * Nodes drawn under another node in its column instead of in a layer of their own: child id to
+   * owner id. An owner that is itself attached, or an unknown id, is ignored.
+   */
+  readonly attach?: ReadonlyMap<string, string>;
+  /** Vertical gap between an owner and the nodes attached under it. */
+  readonly gapAttach?: number;
 }
 
 export interface LayoutResult {
@@ -46,12 +70,62 @@ export interface LayoutResult {
   readonly layerOf: ReadonlyMap<string, number>;
   /** Node ids per layer, top to bottom. */
   readonly layers: readonly (readonly string[])[];
+  /** Band (0 = top) of every connected node and of the nodes attached to it. */
+  readonly bandOf: ReadonlyMap<string, number>;
   /** Size of the drawing, padding included. */
   readonly width: number;
   readonly height: number;
 }
 
-const DEFAULTS = { gapX: 96, gapY: 24, padding: 24, rounds: 4 } as const;
+const DEFAULTS = {
+  gapX: 96,
+  gapY: 24,
+  padding: 24,
+  rounds: 4,
+  gapBand: 72,
+  gapCompact: 8,
+  gapAttach: 16,
+} as const;
+
+/** Fewest layers in a band (a band of one or two layers says nothing about the flow). */
+const MIN_BAND_LAYERS = 3;
+
+/**
+ * How many consecutive layers each band holds: the split whose drawing fits a view of the given
+ * aspect at the largest zoom (the scale of a view one unit high), the fewest bands on a tie.
+ */
+export function bandLayers(
+  columnWidth: readonly number[],
+  columnHeight: readonly number[],
+  gapX: number,
+  gapBand: number,
+  aspect: number | undefined,
+): number {
+  const count = columnWidth.length;
+  if (aspect === undefined || !(aspect > 0) || count < MIN_BAND_LAYERS * 2) {
+    return Math.max(1, count);
+  }
+  let best = count;
+  let bestScale = 0;
+  for (let per = count; per >= MIN_BAND_LAYERS; per -= 1) {
+    const bands = Math.ceil(count / per);
+    let width = 0;
+    let height = 0;
+    for (let b = 0; b < bands; b += 1) {
+      const widths = columnWidth.slice(b * per, (b + 1) * per);
+      const heights = columnHeight.slice(b * per, (b + 1) * per);
+      width = Math.max(width, widths.reduce((sum, w) => sum + w, 0) + gapX * (widths.length - 1));
+      height += heights.reduce((m, h) => Math.max(m, h), 0) + (b > 0 ? gapBand : 0);
+    }
+    const scale = Math.min(aspect / width, 1 / height);
+    // A clearly better zoom only (5 %): equal splits keep the fewer bands.
+    if (scale > bestScale * 1.05) {
+      best = per;
+      bestScale = scale;
+    }
+  }
+  return best;
+}
 
 function byId(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -197,16 +271,58 @@ export function layeredLayout(
   const gapY = options.gapY ?? DEFAULTS.gapY;
   const padding = options.padding ?? DEFAULTS.padding;
   const rounds = options.rounds ?? DEFAULTS.rounds;
-  const size = new Map<string, LayoutNode>();
+  const gapCompact = options.gapCompact ?? DEFAULTS.gapCompact;
+  const gapAttach = options.gapAttach ?? DEFAULTS.gapAttach;
+  const real = new Map<string, LayoutNode>();
   for (const n of nodes) {
-    size.set(n.id, n);
+    real.set(n.id, n);
   }
+  // Attached nodes: child to owner, and the children of every owner in id order.
+  const ownerOf = new Map<string, string>();
+  const childrenOf = new Map<string, string[]>();
+  for (const [child, owner] of [...(options.attach ?? new Map<string, string>())].sort((a, b) =>
+    byId(a[0], b[0]),
+  )) {
+    if (
+      child !== owner &&
+      real.has(child) &&
+      real.has(owner) &&
+      options.attach?.has(owner) !== true
+    ) {
+      ownerOf.set(child, owner);
+      childrenOf.set(owner, [...(childrenOf.get(owner) ?? []), child]);
+    }
+  }
+  // The boxes the layering places: an owner with its attached nodes is one tall box.
+  const size = new Map<string, LayoutNode>();
+  for (const n of real.values()) {
+    if (ownerOf.has(n.id)) {
+      continue;
+    }
+    const children = (childrenOf.get(n.id) ?? []).map((id) => real.get(id) ?? n);
+    size.set(
+      n.id,
+      children.length === 0
+        ? n
+        : {
+            id: n.id,
+            width: children.reduce((w, c) => Math.max(w, c.width), n.width),
+            height: children.reduce((h, c) => h + gapAttach + c.height, n.height),
+          },
+    );
+  }
+  /** The box an edge end is drawn in: an attached node counts as its owner. */
+  const placed = (id: string): string => ownerOf.get(id) ?? id;
   const ids = [...size.keys()].sort(byId);
   const neighbours = new Map<string, string[]>(ids.map((id) => [id, []]));
+  const layeringEdges: LayoutEdge[] = [];
   for (const e of edges) {
-    if (e.from !== e.to && size.has(e.from) && size.has(e.to)) {
-      neighbours.get(e.from)?.push(e.to);
-      neighbours.get(e.to)?.push(e.from);
+    const from = placed(e.from);
+    const to = placed(e.to);
+    if (from !== to && size.has(from) && size.has(to)) {
+      neighbours.get(from)?.push(to);
+      neighbours.get(to)?.push(from);
+      layeringEdges.push({ from, to });
     }
   }
   for (const list of neighbours.values()) {
@@ -215,7 +331,7 @@ export function layeredLayout(
   const connected = ids.filter((id) => (neighbours.get(id) ?? []).length > 0);
   const isolated = ids.filter((id) => (neighbours.get(id) ?? []).length === 0);
 
-  const layer = longestPathLayers(connected, acyclicEdges(connected, edges));
+  const layer = longestPathLayers(connected, acyclicEdges(connected, layeringEdges));
   const layers: string[][] = [];
   for (const id of connected) {
     const l = layer.get(id) ?? 0;
@@ -227,30 +343,50 @@ export function layeredLayout(
   sweep(layers, neighbours, layer, rounds);
 
   const positions = new Map<string, Point>();
+  const bandOf = new Map<string, number>();
+  /** The gap above the node at `index` of a column: closer between two compact leaves. */
+  const gapAbove = (col: readonly string[], index: number): number =>
+    index === 0
+      ? 0
+      : size.get(col[index - 1] ?? '')?.compact === true &&
+          size.get(col[index] ?? '')?.compact === true
+        ? gapCompact
+        : gapY;
   const columnWidth = layers.map((col) =>
     col.reduce((w, id) => Math.max(w, size.get(id)?.width ?? 0), 0),
   );
   const columnHeight = layers.map((col) =>
-    col.reduce((h, id, i) => h + (size.get(id)?.height ?? 0) + (i > 0 ? gapY : 0), 0),
+    col.reduce((h, id, i) => h + (size.get(id)?.height ?? 0) + gapAbove(col, i), 0),
   );
-  const tallest = columnHeight.reduce((m, h) => Math.max(m, h), 0);
-  let x = padding;
-  layers.forEach((col, l) => {
-    const width = columnWidth[l] ?? 0;
-    let y = padding + (tallest - (columnHeight[l] ?? 0)) / 2;
-    for (const id of col) {
-      const n = size.get(id);
-      if (n === undefined) {
-        continue;
-      }
-      // Centred in the column, so narrow nodes line up with wide ones.
-      positions.set(id, { x: x + (width - n.width) / 2, y });
-      y += n.height + gapY;
-    }
-    x += width + gapX;
-  });
-  let width = layers.length === 0 ? padding : x - gapX;
-  let height = layers.length === 0 ? padding : padding + tallest;
+  const gapBand = options.gapBand ?? DEFAULTS.gapBand;
+  const per = bandLayers(columnWidth, columnHeight, gapX, gapBand, options.aspect);
+  let top = padding;
+  let width = padding;
+  for (let first = 0; first < layers.length; first += per) {
+    const band = layers.slice(first, first + per);
+    const tallest = columnHeight.slice(first, first + per).reduce((m, h) => Math.max(m, h), 0);
+    let x = padding;
+    band.forEach((col, i) => {
+      const l = first + i;
+      const columnW = columnWidth[l] ?? 0;
+      let y = top + (tallest - (columnHeight[l] ?? 0)) / 2;
+      col.forEach((id, index) => {
+        const n = size.get(id);
+        if (n === undefined) {
+          return;
+        }
+        y += gapAbove(col, index);
+        // Centred in the column, so narrow nodes line up with wide ones.
+        positions.set(id, { x: x + (columnW - n.width) / 2, y });
+        bandOf.set(id, first / per);
+        y += n.height;
+      });
+      x += columnW + gapX;
+    });
+    width = Math.max(width, x - gapX);
+    top += tallest + gapBand;
+  }
+  let height = layers.length === 0 ? padding : top - gapBand;
 
   if (isolated.length > 0) {
     const cell = isolated.reduce(
@@ -261,7 +397,7 @@ export function layeredLayout(
       { w: 0, h: 0 },
     );
     const columns = Math.max(3, layers.length, Math.ceil(Math.sqrt(isolated.length)));
-    const top = layers.length === 0 ? padding : height + gapY * 2;
+    const gridTop = layers.length === 0 ? padding : height + gapY * 2;
     isolated.forEach((id, i) => {
       const n = size.get(id);
       if (n === undefined) {
@@ -271,7 +407,7 @@ export function layeredLayout(
       const r = Math.floor(i / columns);
       positions.set(id, {
         x: padding + c * (cell.w + gapX / 2) + (cell.w - n.width) / 2,
-        y: top + r * (cell.h + gapY),
+        y: gridTop + r * (cell.h + gapY),
       });
     });
     const rows = Math.ceil(isolated.length / columns);
@@ -279,12 +415,42 @@ export function layeredLayout(
       width,
       padding + Math.min(columns, isolated.length) * (cell.w + gapX / 2) - gapX / 2,
     );
-    height = top + rows * (cell.h + gapY) - gapY;
+    height = gridTop + rows * (cell.h + gapY) - gapY;
+  }
+  // Unfold the owners: the owner at the top of its box, the attached nodes under it, centred.
+  const layerOf = new Map(layer);
+  for (const [owner, children] of childrenOf) {
+    const box = size.get(owner);
+    const own = real.get(owner);
+    const p = positions.get(owner);
+    if (box === undefined || own === undefined || p === undefined) {
+      continue;
+    }
+    positions.set(owner, { x: p.x + (box.width - own.width) / 2, y: p.y });
+    let y = p.y + own.height;
+    for (const id of children) {
+      const child = real.get(id);
+      if (child === undefined) {
+        continue;
+      }
+      y += gapAttach;
+      positions.set(id, { x: p.x + (box.width - child.width) / 2, y });
+      y += child.height;
+      const l = layer.get(owner);
+      if (l !== undefined) {
+        layerOf.set(id, l);
+      }
+      const b = bandOf.get(owner);
+      if (b !== undefined) {
+        bandOf.set(id, b);
+      }
+    }
   }
   return {
     positions,
-    layerOf: layer,
+    layerOf,
     layers,
+    bandOf,
     width: width + padding,
     height: height + padding,
   };

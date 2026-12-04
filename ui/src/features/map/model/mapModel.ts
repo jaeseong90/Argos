@@ -4,20 +4,35 @@
 // call volume, edge colour by error-rate band, the edge curves between node boxes and the carried
 // links of the side panel. Pure functions (layout.ts places the nodes).
 import { carriedQuery, type CommonState } from '../../../state/urlState';
-import type { AppMapEdge, AppMapNode } from '../data/mapApi';
+import type { AppMapEdge } from '../data/mapApi';
 
+import type { ViewNode } from './grouping';
 import type { LayoutNode, Point } from './layout';
 
-/** Box of an application card and of a database or host node. */
+/**
+ * Box of an application card, a database or host node and a group of one application's databases
+ * and hosts. The application card is tall enough for its status row, name and environment, and the
+ * TPS · p95 · errors row with space under it (8px padding, ADR-0010 C-271); a database or host node
+ * is as wide as an application card so that its name and the "Not instrumented" tag fit.
+ */
 export const NODE_SIZE = {
-  app: { width: 208, height: 92 },
-  db: { width: 176, height: 56 },
-  external: { width: 176, height: 56 },
+  app: { width: 208, height: 104 },
+  db: { width: 208, height: 56 },
+  external: { width: 208, height: 56 },
+  group: { width: 208, height: 56 },
 } as const;
 
-export function layoutNode(node: AppMapNode): LayoutNode {
+/**
+ * Below this zoom the cards show their names large and leave the numbers out (semantic zoom). At
+ * this zoom a 14px card name is 12px on screen, the smallest a name may be at fit zoom (round 3).
+ */
+export const FAR_ZOOM = 0.86;
+
+export function layoutNode(node: ViewNode): LayoutNode {
   const size = NODE_SIZE[node.type];
-  return { id: node.id, width: size.width, height: size.height };
+  // Databases, hosts and groups are leaves: they stack closer in a column (round 4), so a long
+  // list of an application's dependencies still fits at a zoom that shows the numbers.
+  return { id: node.id, width: size.width, height: size.height, compact: node.type !== 'app' };
 }
 
 /**
@@ -74,10 +89,16 @@ function round(n: number): string {
   return String(Math.round(n * 10) / 10);
 }
 
+/** Largest vertical gap between two boxes of one column that a straight connector spans. */
+const STACKED_GAP = 48;
+
 /**
  * The curve of an edge between two node boxes: from the caller's right side to the callee's left
- * side when the callee is to the right; otherwise (a call back to the left or within a column) an
- * arc below both boxes; a call to itself a loop over the top right corner.
+ * side when the callee is to the right; a straight line between two boxes stacked in one column
+ * (a group under its application, a neighbour in the column); an arc out of the left side of a
+ * column for a call to a farther node of the same column; otherwise (a call back to the left) a
+ * shallow arc below both boxes; a call to itself a loop over the top right corner. The arcs stay
+ * close to the boxes (round 4: long calls back no longer swing far below the drawing).
  */
 export function edgeGeometry(from: Box, to: Box, self: boolean): EdgeGeometry {
   if (self) {
@@ -99,16 +120,79 @@ export function edgeGeometry(from: Box, to: Box, self: boolean): EdgeGeometry {
       label: { x: (sx + tx) / 2, y: (sy + ty) / 2 },
     };
   }
-  // Back or sideways: leave from the bottom of the caller, enter the bottom of the callee.
+  const overlapLeft = Math.max(from.x, to.x);
+  const overlapRight = Math.min(from.x + from.width, to.x + to.width);
+  if (overlapRight > overlapLeft) {
+    // One column: straight between neighbours, an arc out of the left side otherwise.
+    const x = (overlapLeft + overlapRight) / 2;
+    if (to.y >= from.y + from.height && to.y - (from.y + from.height) <= STACKED_GAP) {
+      const y1 = from.y + from.height;
+      return {
+        d: `M ${round(x)} ${round(y1)} L ${round(x)} ${round(to.y)}`,
+        label: { x: x + 12, y: (y1 + to.y) / 2 },
+      };
+    }
+    if (from.y >= to.y + to.height && from.y - (to.y + to.height) <= STACKED_GAP) {
+      const y2 = to.y + to.height;
+      return {
+        d: `M ${round(x)} ${round(from.y)} L ${round(x)} ${round(y2)}`,
+        label: { x: x + 12, y: (from.y + y2) / 2 },
+      };
+    }
+    const fy = from.y + from.height / 2;
+    const ty = to.y + to.height / 2;
+    // Within the side margin of the fitted canvas (MapCanvas FIT_MARGIN_X), so a first column
+    // keeps its arcs in view.
+    const bulge = Math.min(40, 24 + Math.abs(fy - ty) / 8);
+    return {
+      d: `M ${round(from.x)} ${round(fy)} C ${round(from.x - bulge)} ${round(fy)} ${round(to.x - bulge)} ${round(ty)} ${round(to.x)} ${round(ty)}`,
+      label: { x: Math.min(from.x, to.x) - bulge * 0.75, y: (fy + ty) / 2 },
+    };
+  }
+  // Back to the left: leave from the bottom of the caller, enter the bottom of the callee.
   const ax = from.x + from.width / 2;
   const ay = from.y + from.height;
   const bx = to.x + to.width / 2;
   const by = to.y + to.height;
-  const low = Math.max(ay, by) + 48 + Math.abs(ax - bx) / 6;
+  const low = Math.max(ay, by) + 32 + Math.min(48, Math.abs(ax - bx) / 8);
   return {
     d: `M ${round(ax)} ${round(ay)} C ${round(ax)} ${round(low)} ${round(bx)} ${round(low)} ${round(bx)} ${round(by)}`,
     label: { x: (ax + bx) / 2, y: low - 12 },
   };
+}
+
+/** Length of the stubs of an edge between two bands. */
+export const STUB_LENGTH = 28;
+
+/** The stubs of an edge between two bands, and where the "continues" glyph sits. */
+export interface StubGeometry extends EdgeGeometry {
+  /** Next to the end of the caller's stub. */
+  readonly more: Point;
+}
+
+/**
+ * An edge between two bands of a wrapped map (round 4): instead of a long curve across the
+ * drawing, a short stub out of the caller's right side and a short stub into the callee's left
+ * side (the arrow), so the picture stays readable; the numbers stay on hover, focus and selection.
+ */
+export function edgeStub(from: Box, to: Box): StubGeometry {
+  const sx = from.x + from.width;
+  const sy = from.y + from.height / 2;
+  const tx = to.x;
+  const ty = to.y + to.height / 2;
+  return {
+    d: `M ${round(sx)} ${round(sy)} L ${round(sx + STUB_LENGTH)} ${round(sy)} M ${round(tx - STUB_LENGTH)} ${round(ty)} L ${round(tx)} ${round(ty)}`,
+    label: { x: sx + STUB_LENGTH / 2, y: sy - 24 },
+    more: { x: sx + STUB_LENGTH + 4, y: sy },
+  };
+}
+
+/**
+ * Calls per second of a per-minute rate: the map shows every rate per second, like the
+ * applications' TPS (round 3, one unit on one screen).
+ */
+export function perSecond(callsPerMin: number | null): number | null {
+  return callsPerMin === null || !Number.isFinite(callsPerMin) ? null : callsPerMin / 60;
 }
 
 /** The busiest edge's calls per minute (0 without one). */

@@ -66,6 +66,8 @@ export interface SparklineProps {
   readonly variant?: 'inline' | 'fill' | 'area';
   /** Height of a 'fill' or 'area' sparkline in CSS px (default 14). */
   readonly height?: number;
+  /** Width of an 'inline' sparkline in CSS px (default 36). */
+  readonly width?: number;
   readonly className?: string;
   readonly 'data-testid'?: string;
 }
@@ -87,6 +89,7 @@ export function Sparkline({
   label,
   variant = 'inline',
   height: fillHeight = SPARK_HEIGHT,
+  width: inlineWidth = SPARK_WIDTH,
   className,
   'data-testid': testId,
 }: SparklineProps) {
@@ -107,14 +110,14 @@ export function Sparkline({
       ? t('overview:spark.empty', { label })
       : t('overview:spark.summary', { label, min: minText, max: maxText, last: lastText });
   const stretched = variant !== 'inline';
-  const width = stretched ? FILL_WIDTH : SPARK_WIDTH;
+  const width = stretched ? FILL_WIDTH : inlineWidth;
   const height = stretched ? fillHeight : SPARK_HEIGHT;
   const segments = sparkSegments(values, width, height);
   const classes = `overview-spark${stretched ? ' overview-spark--fill' : ''}${className === undefined ? '' : ` ${className}`}`;
   return (
     <svg
       className={classes}
-      width={stretched ? undefined : SPARK_WIDTH}
+      width={stretched ? undefined : inlineWidth}
       height={height}
       viewBox={`0 0 ${String(width)} ${String(height)}`}
       preserveAspectRatio={stretched ? 'none' : undefined}

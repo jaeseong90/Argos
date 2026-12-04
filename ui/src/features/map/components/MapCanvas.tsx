@@ -19,16 +19,20 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { formatDuration, formatNumber, formatPercent } from '../../../utils/format';
+import { formatDuration, formatPercent, formatRate } from '../../../utils/format';
 import { MISSING_DASH } from '../../../utils/missing';
-import type { AppMapEdge, AppMapNode } from '../data/mapApi';
+import type { AppMapEdge } from '../data/mapApi';
+import type { ViewNode } from '../model/grouping';
 import { bounds, type Point } from '../model/layout';
 import {
   edgeGeometry,
+  edgeStub,
   edgeWidth,
   errorBand,
+  FAR_ZOOM,
   layoutNode,
   maxCallsPerMin,
+  perSecond,
   type ErrorBand,
 } from '../model/mapModel';
 
@@ -45,12 +49,21 @@ export function edgeKey(edge: Pick<AppMapEdge, 'from' | 'to'>): string {
 
 export const ZOOM_MIN = 0.3;
 export const ZOOM_MAX = 2;
+/**
+ * Smallest zoom "fit to view" chooses: a larger map is shown from its top left at this zoom and
+ * panned, instead of shrinking it to unreadable text (below FAR_ZOOM the cards show their names
+ * at 13px or more on screen, whatever the zoom: map.css `--map-k`).
+ */
+export const FIT_MIN = 0.4;
 const ZOOM_STEP = 1.25;
 /** Pixels a pointer moves before a press on a node is a drag, not a click. */
 const DRAG_THRESHOLD = 4;
 /** Pixels Shift + arrow moves a node. */
 const KEY_STEP = 16;
+/** Space above and below the fitted drawing (world px). */
 const FIT_MARGIN = 32;
+/** Space left and right of it: room for the arcs out of a column's side (mapModel edgeGeometry). */
+const FIT_MARGIN_X = 48;
 
 interface View {
   readonly x: number;
@@ -59,7 +72,8 @@ interface View {
 }
 
 export interface MapCanvasProps {
-  readonly nodes: readonly AppMapNode[];
+  /** Drawn nodes: the answer's, or groups of an application's databases and hosts. */
+  readonly nodes: readonly ViewNode[];
   readonly edges: readonly AppMapEdge[];
   /** Top-left corner of every node (layout merged with the viewer's moves). */
   readonly positions: ReadonlyMap<string, Point>;
@@ -72,11 +86,27 @@ export interface MapCanvasProps {
   readonly onMoveEnd: () => void;
   /** Changes when the map must fit the view again (new scope, reset layout). */
   readonly fitKey: string;
+  /**
+   * Band of every node of a wrapped map (layout.ts): an edge between two bands is drawn as two
+   * short stubs instead of a long curve across the drawing.
+   */
+  readonly bandOf?: ReadonlyMap<string, number>;
+  /** The size of the drawing area, reported when it changes (the layout fits its aspect). */
+  readonly onViewport?: (width: number, height: number) => void;
 }
 
-/** The classes of an edge: its error band, dashed for traces, selected, dimmed. */
-function edgeClass(band: ErrorBand, trace: boolean, selected: boolean, dimmed: boolean): string {
+/** The classes of an edge: its error band, dashed for traces, selected, dimmed, highlighted. */
+function edgeClass(
+  band: ErrorBand,
+  trace: boolean,
+  selected: boolean,
+  dimmed: boolean,
+  highlighted = false,
+): string {
   const classes = ['map-edge', BAND_CLASS[band]];
+  if (highlighted) {
+    classes.push('map-edge--highlight');
+  }
   if (trace) {
     classes.push('map-edge--trace');
   }
@@ -117,12 +147,16 @@ export function MapCanvas({
   onMove,
   onMoveEnd,
   fitKey,
+  bandOf,
+  onViewport,
 }: MapCanvasProps) {
   const { t, i18n } = useTranslation(['map', 'common']);
   const locale = i18n.resolvedLanguage ?? 'en';
   const viewport = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [hovered, setHovered] = useState<string | null>(null);
+  // The node under the pointer: its edges are highlighted (nothing else is dimmed).
+  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [focusedEdge, setFocusedEdge] = useState<string | null>(null);
   const pan = useRef<{ x: number; y: number; vx: number; vy: number; id: number } | null>(null);
   const drag = useRef<{
@@ -167,13 +201,22 @@ export function MapCanvas({
     }
     const width = element.clientWidth || 960;
     const height = element.clientHeight || 520;
-    const contentW = box.maxX - box.minX + FIT_MARGIN * 2;
+    const contentW = box.maxX - box.minX + FIT_MARGIN_X * 2;
     const contentH = box.maxY - box.minY + FIT_MARGIN * 2;
-    const k = clamp(Math.min(width / contentW, height / contentH, 1), ZOOM_MIN, ZOOM_MAX);
+    const k = clamp(Math.min(width / contentW, height / contentH, 1), FIT_MIN, ZOOM_MAX);
+    const drawnW = (box.maxX - box.minX) * k;
+    const drawnH = (box.maxY - box.minY) * k;
+    // Centred when it fits; otherwise from the top left with the margin, the rest by panning.
     setView({
       k,
-      x: (width - (box.maxX - box.minX) * k) / 2 - box.minX * k,
-      y: (height - (box.maxY - box.minY) * k) / 2 - box.minY * k,
+      x:
+        drawnW + FIT_MARGIN_X * 2 <= width
+          ? (width - drawnW) / 2 - box.minX * k
+          : FIT_MARGIN_X - box.minX * k,
+      y:
+        drawnH + FIT_MARGIN * 2 <= height
+          ? (height - drawnH) / 2 - box.minY * k
+          : FIT_MARGIN - box.minY * k,
     });
   }, []);
 
@@ -181,6 +224,34 @@ export function MapCanvas({
   useEffect(() => {
     fit();
   }, [fitKey, fit]);
+
+  // The drawing area's size, for the layout's aspect (bands, round 4).
+  const reportViewport = useRef(onViewport);
+  useEffect(() => {
+    reportViewport.current = onViewport;
+  });
+  useEffect(() => {
+    const element = viewport.current;
+    if (element === null || typeof ResizeObserver !== 'function') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth > 0 && element.clientHeight > 0) {
+        reportViewport.current?.(element.clientWidth, element.clientHeight);
+      }
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  /** An edge between two bands of a wrapped map: drawn as stubs. */
+  const crossesBands = (edge: AppMapEdge): boolean => {
+    const a = bandOf?.get(edge.from);
+    const b = bandOf?.get(edge.to);
+    return a !== undefined && b !== undefined && a !== b;
+  };
 
   const zoomBy = (factor: number, origin?: { x: number; y: number }): void => {
     const element = viewport.current;
@@ -353,6 +424,14 @@ export function MapCanvas({
     [nodes, positions],
   );
   const shownLabel = focusedEdge ?? hovered ?? selectedEdge;
+  const far = view.k < FAR_ZOOM;
+  const nameOf = useMemo(() => {
+    const out = new Map<string, ViewNode>();
+    for (const n of nodes) {
+      out.set(n.id, n);
+    }
+    return out;
+  }, [nodes]);
 
   return (
     <div
@@ -369,12 +448,15 @@ export function MapCanvas({
       }}
     >
       <div
-        className="map-canvas__world"
+        className={`map-canvas__world${far ? ' map-canvas__world--far' : ''}`}
         // React sets style through the CSSOM, which CSP style-src allows (docs/16 §9.9).
         style={{
           transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.k)})`,
+          // The zoom for the far-zoom text sizes (names stay at least 13px on screen).
+          ['--map-k' as string]: String(view.k),
         }}
         data-zoom={view.k.toFixed(2)}
+        data-far={far || undefined}
       >
         {/* Nodes first: Tab reaches them before the edges; z-index keeps them above. */}
         {ordered.map((node) => {
@@ -386,11 +468,16 @@ export function MapCanvas({
             <MapNodeCard
               key={node.id}
               node={node}
+              owner={node.type === 'group' ? (nameOf.get(node.owner) ?? null) : null}
               box={box}
               labelId={labelIds.get(node.id) ?? ''}
               center={node.id === centerId}
               selected={node.id === selectedNode}
               dimmed={adjacent !== null && !adjacent.has(node.id)}
+              hovered={node.id === hoveredNode}
+              onHover={(on) => {
+                setHoveredNode((current) => (on ? node.id : current === node.id ? null : current));
+              }}
               onPointerDown={onNodeDown(node.id)}
               onPointerMove={onNodeMove}
               onPointerUp={onNodeUp}
@@ -430,11 +517,22 @@ export function MapCanvas({
             }
             const key = edgeKey(edge);
             const band = errorBand(edge.error_rate);
-            const geometry = edgeGeometry(from, to, edge.from === edge.to);
+            const stub = crossesBands(edge) ? edgeStub(from, to) : null;
+            const geometry = stub ?? edgeGeometry(from, to, edge.from === edge.to);
             const dimmed = adjacent !== null && !(adjacent.has(edge.from) && adjacent.has(edge.to));
-            const classes = edgeClass(band, edge.basis === 'trace', selectedEdge === key, dimmed);
+            const highlighted =
+              hoveredNode !== null && (edge.from === hoveredNode || edge.to === hoveredNode);
+            const classes = edgeClass(
+              band,
+              edge.basis === 'trace',
+              selectedEdge === key,
+              dimmed,
+              highlighted,
+            );
             const rate =
-              edge.calls_per_min === null ? MISSING_DASH : formatNumber(edge.calls_per_min, locale);
+              edge.calls_per_min === null
+                ? MISSING_DASH
+                : formatRate(perSecond(edge.calls_per_min) ?? 0, locale);
             const errors =
               edge.error_rate === null ? MISSING_DASH : formatPercent(edge.error_rate, locale);
             return (
@@ -482,6 +580,18 @@ export function MapCanvas({
                   strokeWidth={edgeWidth(edge.calls_per_min, busiest)}
                   markerEnd={`url(#map-arrow-${band})`}
                 />
+                {stub === null ? null : (
+                  // "Continues in another band": the direction of the callee's band.
+                  <text
+                    className="map-edge__more"
+                    x={stub.more.x}
+                    y={stub.more.y}
+                    dominantBaseline="central"
+                    data-testid="map-edge-stub"
+                  >
+                    {(bandOf?.get(edge.to) ?? 0) > (bandOf?.get(edge.from) ?? 0) ? '↓' : '↑'}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -496,7 +606,9 @@ export function MapCanvas({
           if (from === undefined || to === undefined) {
             return null;
           }
-          const geometry = edgeGeometry(from, to, edge.from === edge.to);
+          const geometry = crossesBands(edge)
+            ? edgeStub(from, to)
+            : edgeGeometry(from, to, edge.from === edge.to);
           return (
             <div
               key={`label-${key}`}
@@ -508,7 +620,7 @@ export function MapCanvas({
               <span>
                 {edge.calls_per_min === null
                   ? MISSING_DASH
-                  : t('map:edge.callsPerMin', { value: formatNumber(edge.calls_per_min, locale) })}
+                  : formatRate(perSecond(edge.calls_per_min) ?? 0, locale)}
               </span>
               <span>
                 {t('map:metric.p95')}{' '}

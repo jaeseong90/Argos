@@ -9,8 +9,14 @@ import type { TFunction } from 'i18next';
 
 import { isSortField, type ServiceStats } from '../../../api/stats';
 import type { DataTableColumn } from '../../../components/DataTable';
+import { countSample } from '../common/cells';
 import { linkColumn, numberColumn } from '../common/columns';
 import type { FilterAccessors } from '../common/model';
+
+/** The counts of both ranges behind a row's changes (few → the change is shown muted). */
+function rowSample(row: ServiceStats) {
+  return countSample(row.count, row.delta?.count);
+}
 
 type NumberField =
   | 'count'
@@ -66,12 +72,19 @@ export interface ServiceColumnsOptions {
   readonly href: (row: ServiceStats) => string;
   /** In-app navigation (the router's navigate). */
   readonly onNavigate: (path: string) => void;
+  /** Total time of the listed rows (the share bar of the total-time column). */
+  readonly totalMs?: number;
+  /** Screen-reader text of a share ("58% of the listed total time"). */
+  readonly shareText?: (share: number) => string;
 }
+
+/** Columns hidden by default on narrow screens (StatsListShell narrowHidden). */
+export const SERVICE_NARROW_HIDDEN: readonly string[] = ['p99_ms', 'max_ms'];
 
 /** The columns of the services list. */
 export function serviceColumns(
   t: TFunction<['common', 'stats']>,
-  { split, href, onNavigate }: ServiceColumnsOptions,
+  { split, href, onNavigate, totalMs = 0, shareText }: ServiceColumnsOptions,
 ): DataTableColumn<ServiceStats>[] {
   const sortable = (field: string): boolean => isSortField('services', field);
   const columns: DataTableColumn<ServiceStats>[] = [
@@ -88,7 +101,9 @@ export function serviceColumns(
       filter: { type: 'text' },
       sortable: false,
       hideable: false,
-      width: 280,
+      // The name takes the spare width (1366: p99 and max start hidden, StatsListShell).
+      width: 260,
+      grow: 1,
     }),
   ];
   if (split) {
@@ -102,17 +117,22 @@ export function serviceColumns(
       filterValue: (row) => row.version_id,
       filter: { type: 'text' },
       sortable: false,
-      width: 140,
+      width: 120,
     });
   }
   columns.push(
     numberColumn({
       id: 'count',
-      header: t('stats:columns.count'),
+      header: t('stats:columns.countRequests'),
       unit: 'count',
       value: (row) => row.count,
       sortable: sortable('count'),
-      delta: { value: (row) => row.delta?.count, mode: 'relative', goodWhen: 'neutral' },
+      delta: {
+        value: (row) => row.delta?.count,
+        mode: 'relative',
+        goodWhen: 'neutral',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'errors',
@@ -127,7 +147,12 @@ export function serviceColumns(
       unit: 'ratio',
       value: (row) => row.error_rate,
       sortable: sortable('error_rate'),
-      delta: { value: (row) => row.delta?.error_rate, mode: 'points', goodWhen: 'down' },
+      delta: {
+        value: (row) => row.delta?.error_rate,
+        mode: 'points',
+        goodWhen: 'down',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'avg_ms',
@@ -150,7 +175,12 @@ export function serviceColumns(
       unit: 'ms',
       value: (row) => row.p95_ms,
       sortable: sortable('p95_ms'),
-      delta: { value: (row) => row.delta?.p95_ms, mode: 'relative', goodWhen: 'down' },
+      delta: {
+        value: (row) => row.delta?.p95_ms,
+        mode: 'relative',
+        goodWhen: 'down',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'p99_ms',
@@ -179,6 +209,9 @@ export function serviceColumns(
       unit: 'ms',
       value: (row) => row.sum_ms,
       sortable: sortable('sum_ms'),
+      width: 168,
+      share: (row) => (totalMs > 0 ? row.sum_ms / totalMs : null),
+      shareText,
     }),
     numberColumn({
       id: 'sql_time_ratio',

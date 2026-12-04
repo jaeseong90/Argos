@@ -12,6 +12,7 @@ import {
   inDataRect,
   linearTicks,
   logTicks,
+  niceAxisMax,
   niceCeil,
   normalizeRect,
   pixelRectToData,
@@ -148,10 +149,25 @@ describe('axis helpers', () => {
     for (let i = 0; i < 1000; i += 1) {
       values[i] = i + 1;
     }
-    // p99.9 of 1..1000 is 999 (nearest rank below); × 1.2 = 1198.8 -> 2000.
-    expect(autoYMax(values, 1000)).toBe(2000);
+    // p99.9 of 1..1000 is 999 (nearest rank below); × 1.2 = 1198.8 -> 1,500 on the finer axis
+    // steps (round 4), not 2,000.
+    expect(autoYMax(values, 1000)).toBe(1500);
     expect(autoYMax(new Float64Array(0), 0)).toBe(1000);
     expect(autoYMax(Float64Array.from([1, 1, 1]), 3)).toBe(10);
+    // 30 s of data: a 40 s axis, not 50 s (round 4).
+    expect(autoYMax(Float64Array.from([30_000, 30_000, 30_000]), 3)).toBe(40_000);
+  });
+
+  it('rounds the axis maximum on finer steps whose top is always a labelled tick (round 4)', () => {
+    expect(niceAxisMax(36_000)).toBe(40_000);
+    expect(niceAxisMax(1_199)).toBe(1_500);
+    expect(niceAxisMax(5.5)).toBe(6);
+    expect(niceAxisMax(7.2)).toBe(8);
+    expect(niceAxisMax(2.6)).toBe(3);
+    expect(niceAxisMax(0)).toBe(1);
+    for (const max of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 30, 40, 60, 80, 400, 6000]) {
+      expect(linearTicks(max).at(-1), `top tick of ${String(max)}`).toBe(max);
+    }
   });
 
   it('quickSelect finds the k-th smallest value', () => {

@@ -31,8 +31,8 @@
     "withReason": "{{status}}: {{reason}}"
   },
   "reason": {
-    "ttl": "not sent within 60 s (the instance's session was busy or gone)",
-    "timeout": "no complete result within 120 s",
+    "ttl": "not sent within 60s (the instance's session was busy or gone)",
+    "timeout": "no complete result within 120s",
     "session_ended": "the instance's session ended",
     "rejected": "the agent refused it (disabled by its configuration)",
     "cooldown": "the agent asks to wait before running it again",
@@ -45,7 +45,7 @@
     "instance_offline": "The instance is not connected. Commands can be sent only while its agent is online.",
     "busy": "Another command of this instance is running. Wait until it ends and try again.",
     "rate_limited": "Too many commands for this instance. Wait a minute and try again.",
-    "rate_limitedWait": "Too many commands for this instance. Try again in {{seconds, number}} s.",
+    "rate_limitedWait": "Too many commands for this instance. Try again in {{seconds, number}}s.",
     "secret_unavailable": "The server has no master key, so command results cannot be stored. Ask an administrator to configure it.",
     "forbidden": "Your role cannot run or read this command.",
     "not_owner": "Only the user who requested this command and administrators can read it.",
@@ -62,7 +62,7 @@
     "run": "Run a command",
     "viewerNotice": "Running commands and reading their history needs the operator role.",
     "offlineHint": "The instance is not connected now: a command will be refused until its agent is online.",
-    "limits": "One command at a time per instance, at most 10 per minute. A command not sent within 60 s expires."
+    "limits": "One command at a time per instance, at most 10 per minute. A command not sent within 60s expires."
   },
   "dialog": {
     "title": "Run {{command}}?",
@@ -89,7 +89,7 @@
     "status": "Status",
     "result": "Result",
     "truncated": "Truncated",
-    "truncatedTitle": "The result reached the size limit (1 MiB) and was cut.",
+    "truncatedTitle": "The result reached the size limit (1MiB) and was cut.",
     "open": "Show result",
     "openDump": "Open in dump viewer",
     "notYours": "Requester and administrators only",
@@ -162,7 +162,7 @@
     "noJvmArguments": "The agent reported no JVM option.",
     "env": "Environment variables",
     "systemProperties": "System properties",
-    "truncated": "The agent cut this dump at 256 KiB: some entries are missing.",
+    "truncated": "The agent cut this dump at 256KiB: some entries are missing.",
     "unavailable": "The JVM did not give these sections: {{sections}}.",
     "section": {
       "env": "environment variables",
@@ -230,7 +230,7 @@
     "noMatch": "No thread matches the search.",
     "noThreads": "The dump has no thread.",
     "download": "Download .txt",
-    "truncated": "The dump reached the size limit (1 MiB) and was cut: some threads are missing. Download the full file to see what was kept.",
+    "truncated": "The dump reached the size limit (1MiB) and was cut: some threads are missing. Download the full file to see what was kept.",
     "depthCut": "Some stacks reached the agent's limit of {{count, number}} frames and are cut at the bottom. Download the full file for the text as recorded.",
     "depthCutBadge": "{{count, number}} frames (cut)",
     "sameStackTitle": "Threads with this same stack",

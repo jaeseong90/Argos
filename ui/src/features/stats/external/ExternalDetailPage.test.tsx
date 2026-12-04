@@ -107,7 +107,8 @@ describe('external host detail (05 §2.5-4)', () => {
       'https://payments.example:443',
     );
     expect(screen.getByTestId('stats-trend')).toBeInTheDocument();
-    const latency = screen.getByTestId('stats-trend-latency').parentElement as HTMLElement;
+    // The badge sits in the header of the latency chart's card.
+    const latency = screen.getByTestId('stats-trend-latency').closest('.card') as HTMLElement;
     expect(within(latency).getByTestId('estimated-badge')).toBeInTheDocument();
     // Totals of the series (a null bucket adds nothing): 100+101+103+104+105 calls, 6 errors.
     expect(screen.getByTestId('stats-external-count')).toHaveAttribute('data-value', '513');

@@ -31,9 +31,8 @@
   "column": {
     "type": "Type",
     "label": "Match",
-    "target": "Open"
+    "app": "Application"
   },
-  "open": "Open",
   "notOpenable": "No screen",
   "kind": {
     "tx": "Transaction id",
@@ -53,10 +52,18 @@
   },
   "error": {
     "rateLimited": "Too many searches. Wait a minute and search again.",
-    "rateLimitedRetry": "Too many searches. Search again in {{seconds, number}} s.",
+    "rateLimitedRetry": "Too many searches. Search again in {{seconds, number}}s.",
     "hashUnavailable": "This application stores hashed user ids and its salt cannot be read now. Try again later or ask an administrator to check the server.",
     "rangeInvalid": "The time range is not valid for this search. Choose a range of at most 24 hours.",
     "queryInvalid": "The search text is not valid for this kind of search. Check it and search again.",
     "other": "The search failed. Try again."
-  }
+  },
+  "description": "Find one transaction or trace by its id, a user's or request's transactions, or a service, SQL or instance by name.",
+  "resultsTitle": "Results",
+  "count_one": "{{count, number}} result",
+  "count_other": "{{count, number}} results",
+  "countFirst_one": "First {{shown, number}} of {{count, number}} result",
+  "countFirst_other": "First {{shown, number}} of {{count, number}} results",
+  "showAll_one": "Show all {{count, number}} result",
+  "showAll_other": "Show all {{count, number}} results"
 }

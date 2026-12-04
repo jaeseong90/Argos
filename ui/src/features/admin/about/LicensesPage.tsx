@@ -18,6 +18,8 @@ import { errorInfo } from '../../../api/errors';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice } from '../../../components/Notice';
+import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
 
 import '../common/admin.css';
@@ -87,11 +89,11 @@ function SectionView({
         </>
       ) : (
         <div data-testid={`admin-licenses-${part}-missing`}>
-          <p className="admin-warning">
+          <Notice tone="warn">
             {section.reason === 'unreadable'
               ? t('admin:licenses.unreadable')
               : t('admin:licenses.notIncluded')}
-          </p>
+          </Notice>
           <p className="admin-note">{t('admin:licenses.next')}</p>
         </div>
       )}
@@ -112,12 +114,11 @@ export function LicensesPage() {
       data-testid="admin-licenses"
       data-state={state}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-licenses-title" className="admin-page__title">
-          {t('admin:licenses.title')}
-        </h1>
-      </header>
-      <p className="admin-note">{t('admin:licenses.description')}</p>
+      <PageHeader
+        titleId="admin-licenses-title"
+        title={t('admin:licenses.title')}
+        description={t('admin:licenses.description')}
+      />
       {state === 'loading' ? (
         <LoadingState variant="table" data-testid="admin-licenses-loading" />
       ) : state === 'error' || licenses === null ? (

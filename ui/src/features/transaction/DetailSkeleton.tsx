@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Loading skeleton of the transaction detail in the shape of the content (docs/15 §13.1): the header
-// card (status, title, facts row, composition bar) and the timeline card with the side panel. Grey
+// card (status, title, facts, composition bar beside the position box) and the timeline card with
+// the side panel. Grey
 // bars with a subtle pulse that stops under prefers-reduced-motion (transaction.css). It is a busy
 // status for assistive technology; no "Loading…" text alone on screen. After 2 seconds it says it is
 // still loading (05 §2.0-8, as LoadingState: `data-slow`).
@@ -43,15 +44,22 @@ export function DetailSkeleton() {
           <span className="tx-skeleton__bar tx-skeleton__bar--pill" />
           <span className="tx-skeleton__bar tx-skeleton__bar--title" />
         </div>
-        <div className="tx-skeleton__facts">
-          {Array.from({ length: FACTS }, (_, index) => (
-            <span key={index} className="tx-skeleton__fact">
-              <span className="tx-skeleton__bar tx-skeleton__bar--label" />
-              <span className="tx-skeleton__bar" />
-            </span>
-          ))}
+        <div className="tx-head__body">
+          <div className="tx-head__main">
+            <div className="tx-skeleton__facts">
+              {Array.from({ length: FACTS }, (_, index) => (
+                <span key={index} className="tx-skeleton__fact">
+                  <span className="tx-skeleton__bar tx-skeleton__bar--label" />
+                  <span className="tx-skeleton__bar" />
+                </span>
+              ))}
+            </div>
+            <span className="tx-skeleton__bar tx-skeleton__bar--track" />
+          </div>
+          <div className="tx-head__aside">
+            <span className="tx-skeleton__bar tx-skeleton__bar--block" />
+          </div>
         </div>
-        <span className="tx-skeleton__bar tx-skeleton__bar--track" />
       </div>
       <div className="tx-workspace tx-workspace--panel" aria-hidden="true">
         <div className="tx-tabs tx-skeleton">

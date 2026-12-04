@@ -7,6 +7,7 @@
 // when some application has one. Each pill keeps its number in `data-value` for tests.
 import { useTranslation } from 'react-i18next';
 
+import { STATUS_LABEL_KEYS } from '../../components/StatusBadge';
 import { useFormat } from '../../i18n/format';
 
 import type { StatusSummary as Summary } from './model';
@@ -48,12 +49,12 @@ export function StatusSummary({ summary, className }: StatusSummaryProps) {
       value: String(summary.apps),
       count: format.number(summary.apps),
     },
-    status('up', summary.up, t('overview:status.up')),
-    status('warn', summary.warn, t('overview:status.warn')),
-    status('down', summary.down, t('overview:status.down')),
-    status('stale', summary.stale, t('overview:status.stale')),
+    status('up', summary.up, t(STATUS_LABEL_KEYS.UP)),
+    status('warn', summary.warn, t(STATUS_LABEL_KEYS.WARN)),
+    status('down', summary.down, t(STATUS_LABEL_KEYS.DOWN)),
+    status('stale', summary.stale, t(STATUS_LABEL_KEYS.STALE)),
     ...(summary.unknown > 0
-      ? [status('unknown', summary.unknown, t('overview:status.unknown'))]
+      ? [status('unknown', summary.unknown, t(STATUS_LABEL_KEYS.UNKNOWN))]
       : []),
     {
       id: 'instances',

@@ -951,7 +951,7 @@ export const activeFilters: ActiveCheck = async (ctx) => {
   // State (14 §6 f.state).
   await page.getByTestId('active-state-filter-SQL').click();
   await expectUrl(page, (s) => s.params.get('f.state') === 'SQL', 'f.state=SQL');
-  await expect(page.getByTestId('active-state-filter-SQL')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('active-state-filter-SQL')).toHaveAttribute('aria-checked', 'true');
   const bySql = await expectRows(
     page,
     async () => apiSignatures(await restActive(api, feed.appId, { kind: 'ALL', state: 'SQL' })),
@@ -1306,11 +1306,27 @@ export function stubSnapshot(options: {
 
 /** Pushes `data` to the page's active subscription (stub) and waits until the screen shows it. */
 export async function pushStub(page: Page, ws: WsStub, data: ActiveApi): Promise<void> {
-  await expect
-    .poll(() => ws.push('active', data), { message: 'an active subscription took the push' })
-    .toBeGreaterThan(0);
   const root = page.getByTestId('active-page');
-  await expect(root).toHaveAttribute('data-snapshot-at', data.snapshot_at ?? '');
+  // The screen keeps the newer of the REST answer and the push by server time (model.ts
+  // newerSnapshot). The stub stamps its frames with this machine's clock while REST carries the
+  // server's (a container whose clock may run a second or two ahead), so a push sent right after
+  // a REST answer can count as older and is rightly ignored. The same snapshot is pushed again,
+  // with a later frame time, until the screen shows it.
+  await expect
+    .poll(
+      async () => {
+        if (ws.push('active', data) === 0) {
+          return 'no active subscription took the push';
+        }
+        return (await root.getAttribute('data-snapshot-at')) ?? 'no snapshot shown';
+      },
+      {
+        message: 'the screen shows the pushed snapshot',
+        timeout: 15_000,
+        intervals: [250, 500, 1_000],
+      },
+    )
+    .toBe(data.snapshot_at ?? '');
   await expect(root).toHaveAttribute('data-source', 'ws');
 }
 

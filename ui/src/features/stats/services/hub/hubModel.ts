@@ -43,6 +43,31 @@ export const APDEX_WARN = 0.85;
 /** Response time from which a request counts as slow in the hub's links and badges (1 s). */
 export const SLOW_REQUEST_MS = 1000;
 
+/**
+ * Per-second rates of per-bucket counts: each count divided by its bucket's length (the step to
+ * the next bucket; the last bucket takes the step before it). Nulls stay null (lines break).
+ */
+export function perSecond(
+  times: readonly number[],
+  counts: readonly (number | null)[],
+): (number | null)[] {
+  return counts.map((count, index) => {
+    const value = finite(count);
+    const ts = times[index];
+    const next = times[index + 1];
+    const previous = times[index - 1];
+    const step =
+      ts === undefined
+        ? null
+        : next !== undefined
+          ? next - ts
+          : previous !== undefined
+            ? ts - previous
+            : null;
+    return value === null || step === null || !(step > 0) ? null : value / (step / 1000);
+  });
+}
+
 export function errorRateTone(rate: number | null | undefined): SignalTone {
   const value = finite(rate);
   if (value === null) return 'neutral';
@@ -251,9 +276,16 @@ export interface HistogramBin {
 }
 
 export interface LatencyHistogram {
+  /**
+   * Log-spaced bins (docs/15 §9.13, review C-271): response times spread over orders of magnitude
+   * (5 ms to 5 s), so equal widths on a linear axis put almost every request into the first two
+   * bins. Bin k spans [minMs·r^k, minMs·r^(k+1)) with r = (maxMs/minMs)^(1/bins); the first bin
+   * also holds the few requests below minMs (it starts at 0), the last one is open (≥ maxMs).
+   */
   readonly bins: readonly HistogramBin[];
-  readonly binMs: number;
-  /** End of the regular bins = start of the open bin. */
+  /** Start of the log axis: a nice value at or below the 1st percentile (≥ 1 ms). */
+  readonly minMs: number;
+  /** End of the regular bins = start of the open bin: a nice value above the 99th percentile. */
   readonly maxMs: number;
   /** Requests represented (weighted when sampled). */
   readonly total: number;
@@ -292,18 +324,41 @@ export function samplingWeight(meta: PointsMeta, points: number, limit: number):
   return Math.max(1, Math.ceil(total / Math.max(1, limit)));
 }
 
-const NICE_STEPS = [1, 2, 2.5, 5] as const;
+const NICE_STEPS = [1, 2, 5] as const;
 
-/** The smallest "nice" bin width (1, 2, 2.5, 5 × 10^k ms, at least 1 ms) with bins × width ≥ top. */
-export function niceBinWidth(topMs: number, bins: number = HISTOGRAM_BINS): number {
-  const raw = Math.max(1, topMs / bins);
-  const magnitude = 10 ** Math.floor(Math.log10(raw));
+/** The largest 1-2-5 × 10^k value at or below `ms` (at least 1 ms). */
+export function niceFloor(ms: number): number {
+  if (!Number.isFinite(ms) || ms <= 1) {
+    return 1;
+  }
+  const magnitude = 10 ** Math.floor(Math.log10(ms));
+  let best = magnitude;
   for (const step of NICE_STEPS) {
-    if (step * magnitude >= raw) {
-      return Math.max(1, step * magnitude);
-    }
+    if (step * magnitude <= ms) best = step * magnitude;
+  }
+  return best;
+}
+
+/** The smallest 1-2-5 × 10^k value at or above `ms` (at least 1 ms). */
+export function niceCeil(ms: number): number {
+  if (!Number.isFinite(ms) || ms <= 1) {
+    return 1;
+  }
+  const magnitude = 10 ** Math.floor(Math.log10(ms));
+  for (const step of NICE_STEPS) {
+    if (step * magnitude >= ms) return step * magnitude;
   }
   return 10 * magnitude;
+}
+
+/** The axis of the histogram: from a nice value under p1 to one over p99, at least ×4 apart. */
+export function histogramBounds(
+  p01: number | null,
+  p99: number | null,
+): { readonly minMs: number; readonly maxMs: number } {
+  const minMs = niceFloor(Math.max(1, p01 ?? 1));
+  const maxMs = niceCeil(Math.max((p99 ?? 0) * 1.05, minMs * 4));
+  return { minMs, maxMs };
 }
 
 /**
@@ -344,9 +399,22 @@ function weightedQuantile(
   return null;
 }
 
+/** Index of the log bin of a response time (0 .. bins; bins = the open bin). */
+function logBinIndex(elapsed: number, minMs: number, maxMs: number, bins: number): number {
+  if (elapsed >= maxMs) {
+    return bins;
+  }
+  if (elapsed < minMs) {
+    return 0;
+  }
+  const index = Math.floor((Math.log(elapsed / minMs) / Math.log(maxMs / minMs)) * bins);
+  return Math.max(0, Math.min(bins - 1, index));
+}
+
 /**
- * The latency histogram of XLog points: bins up to about the 99th percentile (a nice width), an
- * open last bin, the weighted p50 and p95 and the count of requests of 1 s or more.
+ * The latency histogram of XLog points: log-spaced bins from about the 1st to about the 99th
+ * percentile (nice bounds), an open last bin, the weighted p50 and p95 and the count of requests
+ * of 1 s or more.
  */
 export function latencyHistogram(
   columns: PointColumns,
@@ -377,11 +445,11 @@ export function latencyHistogram(
   heavy.sort();
   light.sort();
   const total = heavy.length + light.length * weight;
+  const p01 = weightedQuantile(heavy, light, weight, total, 0.01);
   const p50 = weightedQuantile(heavy, light, weight, total, 0.5);
   const p95 = weightedQuantile(heavy, light, weight, total, 0.95);
   const p99 = weightedQuantile(heavy, light, weight, total, 0.99);
-  const binMs = niceBinWidth(Math.max(1, (p99 ?? 0) * 1.05), bins);
-  const maxMs = binMs * bins;
+  const { minMs, maxMs } = histogramBounds(p01, p99);
   const counts = new Array<number>(bins + 1).fill(0);
   const errors = new Array<number>(bins + 1).fill(0);
   let slowCount = 0;
@@ -389,7 +457,7 @@ export function latencyHistogram(
     const elapsed = Math.max(0, columns.elapsed_ms[k] ?? 0);
     const status = columns.status[k];
     const w = weight === 1 || status !== STATUS_NORMAL ? 1 : weight;
-    const index = Math.min(bins, Math.floor(elapsed / binMs));
+    const index = logBinIndex(elapsed, minMs, maxMs, bins);
     counts[index] = (counts[index] ?? 0) + w;
     if (status === STATUS_ERROR) {
       errors[index] = (errors[index] ?? 0) + 1;
@@ -398,14 +466,15 @@ export function latencyHistogram(
       slowCount += w;
     }
   }
+  const edge = (k: number): number => minMs * (maxMs / minMs) ** (k / bins);
   return {
     bins: counts.map((count, index) => ({
-      fromMs: index * binMs,
-      toMs: index === bins ? null : (index + 1) * binMs,
+      fromMs: index === 0 ? 0 : index === bins ? maxMs : edge(index),
+      toMs: index === bins ? null : index === bins - 1 ? maxMs : edge(index + 1),
       count,
       errors: errors[index] ?? 0,
     })),
-    binMs,
+    minMs,
     maxMs,
     total,
     points: n,
@@ -418,14 +487,49 @@ export function latencyHistogram(
   };
 }
 
-/** Horizontal position (percent of the plot) of a time on the histogram's axis. */
+/**
+ * Horizontal position (percent of the plot) of a time on the histogram's log axis: the regular
+ * bins take bins/(bins+1) of the width, the open bin the rest.
+ */
 export function histogramPosition(ms: number, histogram: LatencyHistogram): number {
   const slots = histogram.bins.length;
-  if (slots === 0 || histogram.binMs <= 0) {
+  if (slots === 0 || histogram.maxMs <= histogram.minMs) {
     return 0;
   }
-  const slot = Math.min(slots - 1, ms / histogram.binMs);
+  const regular = slots - 1;
+  let slot: number;
+  if (ms <= histogram.minMs) {
+    slot = 0;
+  } else if (ms >= histogram.maxMs) {
+    slot = regular;
+  } else {
+    slot = (Math.log(ms / histogram.minMs) / Math.log(histogram.maxMs / histogram.minMs)) * regular;
+  }
   return (slot / slots) * 100;
+}
+
+/**
+ * Tick values of the log axis: the 1-2-5 values between the bounds, thinned to at most `max`
+ * (decades first), the bounds excluded (they carry their own labels).
+ */
+export function histogramTicks(histogram: LatencyHistogram, max = 4): number[] {
+  const values: number[] = [];
+  const top = histogram.maxMs;
+  for (let magnitude = 1; magnitude <= top; magnitude *= 10) {
+    for (const step of NICE_STEPS) {
+      const value = step * magnitude;
+      if (value > histogram.minMs && value < top) values.push(value);
+    }
+  }
+  if (values.length <= max) {
+    return values;
+  }
+  const decades = values.filter((value) => Number.isInteger(Math.log10(value)));
+  if (decades.length >= 2 && decades.length <= max) {
+    return decades;
+  }
+  const step = Math.ceil(values.length / max);
+  return values.filter((_, index) => index % step === step - 1);
 }
 
 // --------------------------------------------------------------------------- SQL and deps
@@ -487,9 +591,22 @@ export function hubSqlRows(
 
 /** Problem badges of a dependency. */
 export type DependencyFlag =
-  | { readonly kind: 'errors'; readonly count: number }
+  | {
+      readonly kind: 'errors';
+      readonly count: number;
+      /** Failed executions over executions on the target (null without executions). */
+      readonly rate: number | null;
+      /** The tone of the rate: red or orange only from 1 % / 5 %, like every error rate. */
+      readonly tone: SignalTone;
+    }
   | { readonly kind: 'slowSql'; readonly avgMs: number }
-  | { readonly kind: 'errorRate'; readonly rate: number; readonly tone: SignalTone }
+  | {
+      readonly kind: 'errorRate';
+      readonly rate: number;
+      /** Failed calls behind the rate (null when the server sent none): said like a database's. */
+      readonly count: number | null;
+      readonly tone: SignalTone;
+    }
   | { readonly kind: 'slowCalls'; readonly avgMs: number };
 
 export interface DatabaseDependency {
@@ -523,7 +640,13 @@ export function databaseDependencies(
   const byId = sqlRowsById(sqlRows ?? []);
   const groups = new Map<
     string,
-    { db: DbTarget; statements: Set<string>; errors: number; slowestAvg: number | null }
+    {
+      db: DbTarget;
+      statements: Set<string>;
+      errors: number;
+      executions: number;
+      slowestAvg: number | null;
+    }
   >();
   for (const sql of topSql) {
     for (const row of byId.get(sql.id) ?? []) {
@@ -531,10 +654,12 @@ export function databaseDependencies(
         db: row.db,
         statements: new Set<string>(),
         errors: 0,
+        executions: 0,
         slowestAvg: null,
       };
       group.statements.add(sql.id);
       group.errors += row.errors;
+      group.executions += row.count;
       const avg = row.count > 0 ? row.sum_ms / row.count : null;
       group.slowestAvg = avg === null ? group.slowestAvg : Math.max(group.slowestAvg ?? 0, avg);
       groups.set(row.db.db_id, group);
@@ -544,7 +669,12 @@ export function databaseDependencies(
   return [...groups.entries()]
     .map(([dbId, group]) => {
       const flags: DependencyFlag[] = [];
-      if (group.errors > 0) flags.push({ kind: 'errors', count: group.errors });
+      if (group.errors > 0) {
+        // Coloured by the error rate, not by the count: 130 failures of 600,000 executions is
+        // not a red flag.
+        const rate = group.executions > 0 ? group.errors / group.executions : null;
+        flags.push({ kind: 'errors', count: group.errors, rate, tone: errorRateTone(rate) });
+      }
       if (group.slowestAvg !== null && group.slowestAvg >= SLOW_REQUEST_MS) {
         flags.push({ kind: 'slowSql', avgMs: group.slowestAvg });
       }
@@ -571,7 +701,7 @@ export function hostDependencies(
     const flags: DependencyFlag[] = [];
     const tone = errorRateTone(errorRate);
     if (errorRate !== null && tone !== 'neutral') {
-      flags.push({ kind: 'errorRate', rate: errorRate, tone });
+      flags.push({ kind: 'errorRate', rate: errorRate, count: finite(row.errors), tone });
     }
     if (avgMs !== null && avgMs >= SLOW_REQUEST_MS) {
       flags.push({ kind: 'slowCalls', avgMs });

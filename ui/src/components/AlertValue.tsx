@@ -63,10 +63,24 @@ export function chartUnitOf(unit: AlertUnit | null): ValueUnit {
 }
 
 /**
- * Formats a number of an alert unit. `state` values are left to the caller (UP/DOWN are
+ * Drops the trailing zeros of the fraction ("5.00%" → "5%", "1.50s" → "1.5s"): an alert value is
+ * read next to its threshold, a round number the user typed, not down a table column.
+ */
+function trimFraction(text: string): string {
+  return text.replace(/\.(\d*?)0+(?=\D*$)/, (_, digits: string) =>
+    digits === '' ? '' : `.${digits}`,
+  );
+}
+
+/**
+ * Formats a number of an alert unit. `state` values are left to the caller (Up/Down are
  * translated texts); here they format as plain numbers.
  */
 export function formatAlertNumber(value: number, unit: AlertUnit | null, locale: string): string {
+  return trimFraction(formatAlertNumberFixed(value, unit, locale));
+}
+
+function formatAlertNumberFixed(value: number, unit: AlertUnit | null, locale: string): string {
   switch (unit) {
     case 'ms':
       return formatDuration(value, locale);

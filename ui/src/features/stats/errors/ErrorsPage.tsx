@@ -25,6 +25,7 @@ import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
 import { carriedState, ERROR_STATUS_FILTERS, ErrorsQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
+import { ListTrendStrip } from '../common/AppTrendStrip';
 import { statsKey, useStatsQuery } from '../common/data';
 import { errorGroupHref, xlogHref } from '../common/links';
 import { ToggleButton, type SortOption } from '../common/ListControls';
@@ -33,15 +34,14 @@ import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
 import { ERROR_ACCESSORS, errorColumns, errorRowKey } from './errorColumns';
-import { useCanSetIssueStatus } from './issue/issueModel';
+import { ErrorsHeadline } from './ErrorsHeadline';
 
 import './issue/issue.css';
 
 const EMPTY_ROWS: readonly ErrorGroup[] = [];
 
 export function ErrorsPage() {
-  const { t, i18n } = useTranslation(['common', 'stats']);
-  const locale = i18n.resolvedLanguage ?? 'en';
+  const { t } = useTranslation(['common', 'stats']);
   const navigate = useNavigate();
   const list = useStatsList(ErrorsQ, 'errors');
   const { appId, state, range, limit } = list;
@@ -49,7 +49,6 @@ export function ErrorsPage() {
   const newOnly = errorsUrl.state.new;
   const status = errorsUrl.state.status;
   const setUrl = errorsUrl.set;
-  const canSetStatus = useCanSetIssueStatus();
   const kind = state.kind;
   const urlSort = state.sort;
   const filters = state.filters;
@@ -93,12 +92,11 @@ export function ErrorsPage() {
         onNavigate: (path) => {
           void navigate(path);
         },
-        locale,
         showDelta,
         appId: appId ?? 0,
-        canSetStatus,
+        sortField: list.sortField,
       }),
-    [t, detailHref, navigate, locale, showDelta, appId, canSetStatus],
+    [t, detailHref, navigate, showDelta, appId, list.sortField],
   );
 
   // The shell's chips name f.error_group, f.service and f.version keys from the response.
@@ -138,7 +136,7 @@ export function ErrorsPage() {
 
   const sortOptions = useMemo<SortOption[]>(
     () => [
-      { field: 'count', label: t('stats:sort.count') },
+      { field: 'count', label: t('stats:sort.countOccurrences') },
       { field: 'first_seen', label: t('stats:sort.first_seen') },
       { field: 'last_seen', label: t('stats:sort.last_seen') },
     ],
@@ -149,6 +147,9 @@ export function ErrorsPage() {
     <StatsListShell
       testId="stats-errors"
       title={t('stats:errors.title')}
+      description={t('stats:errors.description')}
+      headline={<ErrorsHeadline rows={filtered.rows} range={range} />}
+      trend={<ListTrendStrip list={list} />}
       caption={t('stats:errors.caption')}
       list={list}
       sortOptions={sortOptions}

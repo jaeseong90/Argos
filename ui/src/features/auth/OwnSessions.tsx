@@ -12,7 +12,11 @@ import { useTranslation } from 'react-i18next';
 import { listOwnSessions, revokeOwnSession, type OwnSession } from '../../api/auth';
 import { errorInfo, isApiError } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
+import { Card } from '../../components/Card';
+import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
+import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
 import { MISSING_DASH } from '../../utils/missing';
@@ -87,11 +91,7 @@ export function OwnSessions() {
 
   let body;
   if (sessions.isPending) {
-    body = (
-      <p role="status" className="auth-form__hint" data-testid="account-sessions-loading">
-        {t('route.loading')}
-      </p>
-    );
+    body = <LoadingState variant="block" data-testid="account-sessions-loading" />;
   } else if (sessions.isError) {
     body = (
       <ErrorState
@@ -105,9 +105,12 @@ export function OwnSessions() {
     );
   } else if (sessions.data.length === 0) {
     body = (
-      <p className="auth-form__hint" data-testid="account-sessions-empty">
-        {t('auth:account.sessions.empty')}
-      </p>
+      <EmptyState
+        compact
+        title={t('auth:account.sessions.empty')}
+        description={t('auth:account.sessions.emptyNext')}
+        data-testid="account-sessions-empty"
+      />
     );
   } else {
     body = (
@@ -166,7 +169,7 @@ export function OwnSessions() {
               ) : (
                 <button
                   type="button"
-                  className="auth-form__secondary"
+                  className="control-button"
                   disabled={revoke.status === 'pending'}
                   onClick={() => {
                     end(session);
@@ -186,26 +189,26 @@ export function OwnSessions() {
   }
 
   return (
-    <section
-      className="account-page__section"
-      aria-labelledby="account-sessions"
+    <Card
+      id="account-sessions"
+      className="account-card account-card--sessions"
+      title={t('auth:account.sessions.title')}
+      description={t('auth:account.sessions.description')}
       data-testid="account-sessions"
     >
-      <h2 id="account-sessions">{t('auth:account.sessions.title')}</h2>
-      <p>{t('auth:account.sessions.description')}</p>
       {revoke.status === 'done' ? (
-        <p className="auth-form__success" role="status" data-testid="account-sessions-revoked">
+        <Notice tone="success" live="polite" data-testid="account-sessions-revoked">
           {t('auth:account.sessions.revoked')}
-        </p>
+        </Notice>
       ) : null}
       {revoke.status === 'failed' ? (
-        <p className="auth-form__error" role="alert" data-testid="account-sessions-revoke-error">
+        <Notice tone="error" live="assertive" data-testid="account-sessions-revoke-error">
           {revoke.requestId === null
             ? t('auth:account.sessions.revokeFailedNoId')
             : t('auth:account.sessions.revokeFailed', { requestId: revoke.requestId })}
-        </p>
+        </Notice>
       ) : null}
       {body}
-    </section>
+    </Card>
   );
 }

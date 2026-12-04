@@ -33,7 +33,14 @@
       "role": "Role: {{role}}",
       "page": "My account",
       "language": "Language",
+      "theme": "Theme",
       "logout": "Log out"
+    },
+    "scopeOff": {
+      "app": "The application choice does not apply to this screen.",
+      "env": "The environment choice does not apply to this screen.",
+      "time": "The time range does not apply to this screen.",
+      "kind": "The request kind does not apply to this screen."
     },
     "context": "Application and environment"
   },
@@ -52,8 +59,7 @@
       "monitor": "Monitoring",
       "analysis": "Analysis",
       "alerts": "Alerts",
-      "admin": "Administration",
-      "about": "About"
+      "admin": "Administration"
     },
     "appRequired": "Choose an application to open these screens"
   },

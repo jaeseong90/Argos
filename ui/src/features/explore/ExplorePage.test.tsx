@@ -256,7 +256,11 @@ describe('T-UI-071 transaction explorer (docs/15 §9.13)', () => {
     expect(p95).toHaveAttribute('data-value', '');
     expect(p95).toHaveTextContent('—');
     expect(p95).toHaveAttribute('title', enExplore.summary.percentileUnknown);
-    expect(screen.getByTestId('explore-list-truncated')).toBeInTheDocument();
+    // The routine "first 1,000 rows" limit is an info icon next to the muted count, not a box.
+    const truncated = screen.getByTestId('explore-list-truncated');
+    expect(within(truncated).getByRole('button')).toHaveAccessibleName(
+      enExplore.list.truncatedLabel,
+    );
     expect(screen.getByTestId('explore-list-count')).toHaveAttribute('data-total', '50000');
   });
 
@@ -272,6 +276,10 @@ describe('T-UI-071 transaction explorer (docs/15 §9.13)', () => {
     const order1 = within(within(facets).getByTestId('explore-facet-instance'))
       .getAllByTestId('explore-facet-row')
       .find((r) => r.getAttribute('data-value') === '11') as HTMLElement;
+    // The share is a bar behind the value (grey until checked), not an underline.
+    const share = order1.querySelector('.explore-facet__share');
+    expect(share).toHaveAttribute('data-tone', 'default');
+    expect(order1.querySelector<HTMLElement>('.explore-facet__fill')?.style.width).toBe('50%');
     await user.click(within(order1).getByRole('checkbox'));
     await waitFor(() => {
       expect(new URLSearchParams(app.url().split('?')[1]).getAll('f.instance')).toEqual(['11']);
@@ -398,5 +406,15 @@ describe('T-UI-071 transaction explorer (docs/15 §9.13)', () => {
     expect(findInjectedMarkup(page)).toEqual([]);
     expect((window as { __xss?: unknown }).__xss).toBeUndefined();
     expect(page.textContent).toContain(payload);
+  });
+});
+
+describe('explorer layout (ADR-0010 C-271)', () => {
+  it('fits the list to the window so the page does not scroll as well as the list', async () => {
+    const { listHeightFor } = await import('./ExplorePage');
+    expect(listHeightFor(768)).toBe(348);
+    expect(listHeightFor(1080)).toBe(660);
+    expect(listHeightFor(500)).toBe(280);
+    expect(listHeightFor(4000)).toBe(1200);
   });
 });

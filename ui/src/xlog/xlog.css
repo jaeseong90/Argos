@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* XLog canvas (docs/15 §7.2). Colours follow docs/15 §13 until the design tokens land (WO-30). */
+/* XLog canvas (docs/15 §7.2). Colours are design tokens (styles/tokens.css), so a theme redefines
+   them; the tooltips are inverse surfaces (--color-inverse-*). */
 .xlog-canvas-frame {
   display: flex;
   flex-direction: column;
@@ -12,13 +13,31 @@
   position: relative;
   width: 100%;
   min-width: 0;
-  background: #ffffff;
-  border: 1px solid #e2e5ea;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   overflow: hidden;
   /* The canvas handles drags itself: no text selection, no touch scrolling inside the plot. */
   user-select: none;
   touch-action: none;
+}
+
+/* Inside a card the card is the frame: no second border (dashboard panel, custom widget, the XLog
+   screen's chart card). */
+.xlog-canvas--frameless {
+  border: 0;
+  border-radius: 0;
+}
+
+/* height="fill": the parent sets the height in CSS; the plot takes what the legend lines leave. */
+.xlog-canvas-frame--fill {
+  height: 100%;
+  min-height: 0;
+}
+
+.xlog-canvas--fill {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .xlog-canvas__plot {
@@ -49,9 +68,9 @@
   position: absolute;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid #e2e5ea;
-  color: #1f2328;
+  background: color-mix(in srgb, var(--color-bg) 90%, transparent);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
   font-size: 12px;
   pointer-events: none;
 }
@@ -64,8 +83,8 @@
   max-width: 320px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #1f2328;
-  color: #ffffff;
+  background: var(--color-inverse-bg);
+  color: var(--color-inverse-text);
   font-size: 12px;
   line-height: 1.4;
   pointer-events: none;
@@ -85,7 +104,7 @@
 }
 
 .xlog-tooltip__fields dt {
-  color: #c3c7cf;
+  color: var(--color-inverse-muted);
 }
 
 .xlog-tooltip__fields dd {
@@ -100,7 +119,7 @@
   padding: 0;
   list-style: none;
   font-size: 12px;
-  color: #1f2328;
+  color: var(--color-text);
 }
 
 .xlog-legend__item {
@@ -126,7 +145,7 @@
 
 /* Keyboard selection (docs/15 §13): the focusable plot shows the focus ring inside its frame. */
 .xlog-canvas__plot--focusable:focus-visible {
-  outline: 2px solid var(--color-focus, #2f6feb);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -162,12 +181,12 @@
 }
 
 .xlog-marker:focus-visible {
-  outline: 2px solid var(--color-focus, #2f6feb);
+  outline: 2px solid var(--color-focus);
   outline-offset: 0;
 }
 
 .xlog-marker--emphasized {
-  box-shadow: 0 0 0 2px var(--sev-warn, #d97706);
+  box-shadow: 0 0 0 2px var(--sev-warn);
 }
 
 .xlog-marker-tip {
@@ -180,8 +199,8 @@
   max-width: 360px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #1f2328;
-  color: #ffffff;
+  background: var(--color-inverse-bg);
+  color: var(--color-inverse-text);
   font-size: 12px;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -194,12 +213,12 @@
 }
 
 .xlog-marker-tip__time {
-  color: #c3c7cf;
+  color: var(--color-inverse-muted);
 }
 
 .xlog-marker-tip__more {
   margin: 4px 0 0;
-  color: #c3c7cf;
+  color: var(--color-inverse-muted);
 }
 
 /* Collection outages legend (C-5, D-18): the hatch swatch names the grey bands. */
@@ -209,17 +228,17 @@
   gap: 6px;
   margin: 0;
   font-size: 12px;
-  color: #1f2328;
+  color: var(--color-text);
 }
 
 .xlog-outage-legend__swatch {
   flex: none;
   width: 14px;
   height: 10px;
-  border: 1px solid var(--outage-hatch, #8b929c);
+  border: 1px solid var(--outage-hatch);
   background: repeating-linear-gradient(
     -45deg,
-    var(--outage-hatch, #8b929c) 0 1px,
-    var(--outage-bg, #f1f2f4) 1px 4px
+    var(--outage-hatch) 0 1px,
+    var(--outage-bg) 1px 4px
   );
 }

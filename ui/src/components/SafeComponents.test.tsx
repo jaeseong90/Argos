@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CodeBlock } from './CodeBlock';
 import { tokenize } from './codeTokenizer';
 import { SafeLink } from './SafeLink';
 import { SafeText } from './SafeText';
+import { installDomStubs } from './testing/dom';
 import { withI18n } from './testing/withI18n';
 import {
   findInjectedMarkup,
@@ -43,6 +45,30 @@ describe('SafeText (docs/15 §6.6)', () => {
     expect(span.getAttribute('title')).toBe(payload);
     expect(findInjectedMarkup(container)).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+
+  it('says "Unnamed · #<short key>" for the server marker <unknown:hash>, with the full key in a tooltip', async () => {
+    installDomStubs();
+    render(<SafeText value="<unknown:00ff12ab34cd56ef>" data-testid="name" />, { wrapper });
+    const name = screen.getByTestId('name');
+    // The last four hex digits tell unresolved rows apart (UI review round 3).
+    expect(name).toHaveTextContent(/^Unnamed · #56ef$/);
+    expect(name).toHaveAttribute('data-unresolved', '00ff12ab34cd56ef');
+    expect(name).not.toHaveAttribute('title');
+    await userEvent.setup().hover(name);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('00ff12ab34cd56ef');
+    // An ordinary name that merely contains the marker stays text as it is.
+    render(<SafeText value="GET <unknown:00ff12ab34cd56ef>/x" data-testid="other" />, {
+      wrapper,
+    });
+    expect(screen.getByTestId('other')).toHaveTextContent('GET <unknown:00ff12ab34cd56ef>/x');
+  });
+
+  it('recognises the unsigned decimal key of the map database and host nodes', () => {
+    render(<SafeText value="<unknown:4106491872235763328>" data-testid="host" />, { wrapper });
+    const host = screen.getByTestId('host');
+    expect(host).toHaveTextContent(/^Unnamed · #3328$/);
+    expect(host).toHaveAttribute('data-unresolved', '4106491872235763328');
   });
 
   it('T-UI-007 renders null as the dash with the No data tooltip', () => {

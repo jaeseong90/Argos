@@ -14,6 +14,7 @@ import {
   BASELINE_OFFSET_MS,
   buildPanels,
   chartNames,
+  MAX_DRAWN_POOLS,
   PANELS,
   seriesSummary,
   shiftBaseline,
@@ -149,6 +150,79 @@ describe('buildPanels', () => {
     expect(heap?.baseline).toEqual({ offset: '7d', values: { [heapUsed.name]: [9, 8, 7] } });
     const fd = buildPanels(reported, answer, label, shifted).find((p) => p.id === 'fd');
     expect(fd?.baseline).toBeNull();
+  });
+});
+
+describe('limits as dashed companions, at most 8 memory pools (ADR-0010 C-271)', () => {
+  const ts = grid(FROM, 2);
+  const poolNames = Array.from({ length: 10 }, (_, index) => `Pool ${String(index)}`);
+  const used = poolNames.map((pool) => metricName('jvm_memory_pool_used_bytes', { pool }));
+  const max = poolNames.map((pool) => metricName('jvm_memory_pool_max_bytes', { pool }));
+  const nonheapUsed = metricName('jvm_memory_used_bytes', { area: 'nonheap' });
+  const nonheapMax = metricName('jvm_memory_max_bytes', { area: 'nonheap' });
+  const heapMaxAll = metricName('jvm_memory_max_bytes', { area: 'heap' });
+  const answer = {
+    // The server lists names in name order: every maximum before every "used".
+    data: metricsBody(ts, [
+      ...max.map((name, index) => series(name, ts, [1000, index === 9 ? -1 : 1000])),
+      ...used.map((name, index) => series(name, ts, [index * 10, index * 10])),
+      series(heapMaxAll, ts, [4000, 4000]),
+      series(nonheapMax, ts, [-1, -1]),
+      series(heapUsed, ts, [100, 200]),
+      series(nonheapUsed, ts, [50, 60]),
+    ]),
+    meta: { request_id: 'r', generated_at: '2026-11-20T12:00:00.000Z' },
+  };
+  const reported = [...used, ...max, heapUsed, heapMaxAll, nonheapUsed, nonheapMax];
+
+  it('draws each used line followed by its maximum, same colour, largest use first', () => {
+    const heap = buildPanels(reported, answer, label).find((p) => p.id === 'heap');
+    // Every series stays in the values summary; the chart pairs them.
+    expect(heap?.series).toHaveLength(4);
+    expect(heap?.chart.map((s) => s.key)).toEqual([
+      heapUsed.name,
+      heapMaxAll.name,
+      nonheapUsed.name,
+    ]);
+    expect(heap?.chart[1]).toMatchObject({ companionOf: heapUsed.name, colorToken: 'series-1' });
+    expect(heap?.chart[0]?.colorToken).toBe('series-1');
+    expect(heap?.chart[2]?.colorToken).toBe('series-2');
+    // A maximum that is never positive (unbounded, -1) is not drawn.
+    expect(heap?.chart.some((s) => s.key === nonheapMax.name)).toBe(false);
+    expect(heap?.companion).toBe('max');
+  });
+
+  it('keeps the 5 pools with the largest use and notes the others', () => {
+    const pools = buildPanels(reported, answer, label).find((p) => p.id === 'memory-pools');
+    expect(pools?.series).toHaveLength(20);
+    const drawnUsed = pools?.chart.filter((s) => s.companionOf === undefined) ?? [];
+    expect(drawnUsed).toHaveLength(MAX_DRAWN_POOLS);
+    expect(drawnUsed[0]?.key).toBe(used[9]?.name);
+    expect(drawnUsed.map((s) => s.colorToken)).toEqual([
+      'series-1',
+      'series-2',
+      'series-3',
+      'series-4',
+      'series-5',
+    ]);
+    // Pool 9 has no positive maximum: 5 used lines and 4 companions; 5 pools left out.
+    expect(pools?.chart).toHaveLength(9);
+    expect(pools?.omitted).toBe(5);
+    expect(pools?.notes).toEqual(['morePools']);
+  });
+
+  it('leaves panels without limits as they are', () => {
+    const threads = buildPanels(
+      [live],
+      {
+        data: metricsBody(ts, [series(live, ts, [1, 2])]),
+        meta: answer.meta,
+      },
+      label,
+    ).find((p) => p.id === 'threads');
+    expect(threads?.chart).toEqual(threads?.series);
+    expect(threads?.companion).toBeNull();
+    expect(threads?.omitted).toBe(0);
   });
 });
 

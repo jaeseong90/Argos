@@ -8,7 +8,8 @@
       "title": "선택한 범위에 트랜잭션이 없습니다.",
       "description": "범위를 넓히거나 인스턴스 필터와 종류를 확인하세요.",
       "excluded_other": "이 범위에서 제외된 요청 {{count, number}}건"
-    }
+    },
+    "description": "선택한 시간 범위에서 이 애플리케이션의 상태입니다. 처리량, 응답 시간, 에러, 자원 사용과 인스턴스별 현황을 봅니다."
   },
   "tiles": {
     "label": "$t(common:term.statTile)",
@@ -20,15 +21,16 @@
     "active": "$t(common:term.activeTransactions)"
   },
   "tileRef": {
-    "label": "증감 기준",
+    "label": "증감",
     "prev": "직전 구간",
     "sevenDays": "7일 전"
   },
   "tileDelta": {
-    "detail": "이번 구간: {{current}} · {{basis}}: {{previous}}"
+    "detail": "이번 구간: {{current}} · {{basis}}: {{previous}}",
+    "points": "{{value}}%p"
   },
   "baseline": {
-    "label": "비교 기준선",
+    "label": "차트 기준선",
     "none": "끄기",
     "oneDay": "1일 전",
     "sevenDays": "7일 전"
@@ -69,7 +71,8 @@
   "sections": {
     "instances": "인스턴스",
     "firing": "발생 중 알림",
-    "collection": "$t(common:term.collectionQuality)"
+    "collection": "$t(common:term.collectionQuality)",
+    "instancesDescription": "인스턴스마다 상태, 진행 중 요청, 힙, CPU입니다. 고르면 상세를 엽니다."
   },
   "instanceTiles": {
     "label": "인스턴스 타일",
@@ -77,7 +80,8 @@
     "active": "액티브",
     "heap": "힙",
     "cpu": "CPU",
-    "pending": "…"
+    "pending": "…",
+    "emptyNext": "이 애플리케이션의 에이전트가 연결되면 인스턴스가 여기에 보입니다."
   },
   "compare": {
     "title": "인스턴스 비교",
@@ -95,7 +99,9 @@
       "cpu": "CPU",
       "pool": "풀 사용률",
       "uptime": "업타임"
-    }
+    },
+    "outlierShort": "강조된 값은 다른 인스턴스와 뚜렷이 다른 값입니다.",
+    "label": "비교"
   },
   "firing": {
     "titleCount_other": "$t(dashboard:sections.firing) ({{count, number}})",
@@ -128,15 +134,7 @@
     "active": "액티브"
   },
   "header": {
-    "status": {
-      "up": "정상",
-      "warn": "경고",
-      "down": "장애",
-      "stale": "응답 없음",
-      "unknown": "알 수 없음"
-    },
-    "notUp_other": "인스턴스 {{count, number}}대 응답 없음",
-    "instances": "인스턴스 {{up, number}}/{{total, number}} UP",
+    "instances": "인스턴스 {{up, number}}/{{total, number}}대 정상",
     "otherVersions_other": "(다른 버전 {{count, number}}개)",
     "deployed": "배포 {{time}}",
     "noDeploy": "최근 30일 배포 없음",
@@ -155,11 +153,11 @@
     "title": "액티브 트랜잭션",
     "open": "전체 보기",
     "bars": "인스턴스별 진행 중 요청",
-    "longest": "가장 오래 걸리는 진행 중 요청",
+    "longest": "가장 오래 걸리는 요청",
     "unnamed": "인스턴스 {{id}}",
     "moreInstances_other": "+인스턴스 {{count, number}}개 더",
     "slow_other": "{{threshold}}초 이상 {{count, number}}건",
-    "empty": "지금 진행 중인 요청이 없습니다.",
+    "empty": "지금 처리 중인 요청이 없습니다.",
     "past": "진행 중 요청은 지금만 있습니다. 지금으로 끝나는 범위를 고르거나 액티브 트랜잭션을 여세요.",
     "noService": "아직 서비스를 알 수 없음",
     "band": {
@@ -175,6 +173,10 @@
       "METHOD": "메서드 실행 중",
       "ASYNC": "비동기 대기",
       "unknown": "알 수 없는 상태"
-    }
+    },
+    "emptyExplain": "요청이 빨리 끝나면 정상적으로 비어 있습니다. 요청이 느려지거나 밀리면 막대가 찹니다.",
+    "noInstance": "연결된 인스턴스가 없습니다.",
+    "noInstanceNext": "이 애플리케이션의 에이전트가 연결되면 진행 중 요청이 보입니다.",
+    "peak": "이 범위에서 가장 바쁜 1분: 평균 {{value}}건 진행"
   }
 }

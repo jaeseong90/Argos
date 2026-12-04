@@ -4,8 +4,8 @@
 // value (`stats-value`), the change against the previous range (`stats-delta-<field>`), a range
 // column filter and, for bucket percentiles, the estimated badge in the header (C-14). Column ids
 // are the API field names, so URL `sort=`, `cols=` and filters use the API's words.
-import type { DataTableColumn } from '../../../components/DataTable';
-import type { GoodDirection } from '../../../components/DeltaValue';
+import { COLUMN_WIDTH, type DataTableColumn } from '../../../components/DataTable';
+import type { DeltaSample, GoodDirection } from '../../../components/DeltaValue';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import type { ValueUnit } from '../../../utils/format';
@@ -26,6 +26,8 @@ export interface NumberColumnSpec<Row> {
     readonly value: (row: Row) => number | null | undefined;
     readonly mode: DeltaMode;
     readonly goodWhen: GoodDirection;
+    /** The counts of both ranges (countSample): a change on few samples is shown muted. */
+    readonly sample?: (row: Row) => DeltaSample;
   };
   /** Bucket-estimated percentile (C-14): the header shows the estimated badge. */
   readonly estimated?: boolean;
@@ -33,6 +35,12 @@ export interface NumberColumnSpec<Row> {
   readonly rangeFilter?: boolean;
   readonly defaultHidden?: boolean;
   readonly width?: number;
+  /**
+   * Share of the row in the listed total (0..1): a thin bar before the value (the total-time
+   * column, ADR-0010 C-271), `shareText` reads it for screen readers.
+   */
+  readonly share?: (row: Row) => number | null;
+  readonly shareText?: (share: number) => string;
 }
 
 export type LinkColumnSpec<Row> = Omit<DataTableColumn<Row>, 'kind' | 'href' | 'render'> & {
@@ -76,21 +84,42 @@ export function numberColumn<Row>(spec: NumberColumnSpec<Row>): DataTableColumn<
       ? { headerSuffix: <EstimatedBadge className="stats-badge--header" /> }
       : {}),
     ...(spec.defaultHidden === true ? { defaultHidden: true } : {}),
-    width: spec.width ?? (delta === undefined ? 104 : 150),
-    render: (row) => (
-      <>
-        <StatsValue value={spec.value(row)} unit={spec.unit} />
-        {delta === undefined ? null : (
-          <StatsDelta
-            field={delta.field ?? spec.id}
-            value={delta.value(row)}
-            current={delta.field === undefined ? spec.value(row) : null}
-            unit={spec.unit}
-            mode={delta.mode}
-            goodWhen={delta.goodWhen}
-          />
-        )}
-      </>
-    ),
+    width: spec.width ?? (delta === undefined ? COLUMN_WIDTH.number : COLUMN_WIDTH.numberWithDelta),
+    ...(spec.share === undefined ? {} : { fill: true }),
+    render: (row) => {
+      const content = (
+        <>
+          <StatsValue value={spec.value(row)} unit={spec.unit} />
+          {delta === undefined ? null : (
+            <StatsDelta
+              field={delta.field ?? spec.id}
+              value={delta.value(row)}
+              current={delta.field === undefined ? spec.value(row) : null}
+              unit={spec.unit}
+              mode={delta.mode}
+              goodWhen={delta.goodWhen}
+              {...(delta.sample === undefined ? {} : { sample: delta.sample(row) })}
+            />
+          )}
+        </>
+      );
+      if (spec.share === undefined) {
+        return content;
+      }
+      const share = spec.share(row);
+      const percent =
+        share === null || !Number.isFinite(share) ? 0 : Math.min(1, Math.max(0, share));
+      return (
+        <span className="stats-share" data-testid="stats-share" data-share={share ?? ''}>
+          <span className="stats-share__track" aria-hidden="true">
+            <span className="stats-share__fill" style={{ width: `${String(percent * 100)}%` }} />
+          </span>
+          {content}
+          {share === null || spec.shareText === undefined ? null : (
+            <span className="visually-hidden">{spec.shareText(share)}</span>
+          )}
+        </span>
+      );
+    },
   };
 }

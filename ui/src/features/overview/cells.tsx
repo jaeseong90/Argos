@@ -51,7 +51,7 @@ export function InstancesCell({ app }: { readonly app: OverviewApp }) {
   const { up, total } = app.instances;
   return (
     <span
-      className={`overview-instances${up < total ? ' overview-instances--short' : ''}`}
+      className={`overview-instances${up < total ? ' overview-instances--short' : ''}${up === 0 && total > 0 ? ' overview-instances--none' : ''}`}
       title={t('overview:instances.title', { up, total })}
       data-testid={cellTestId('instances', app.app_id)}
       data-up={up}
@@ -164,14 +164,33 @@ export function FiringCell({ app }: { readonly app: OverviewApp }) {
   );
 }
 
-/** Last deploy: version (collected) and how long ago, the absolute time as tooltip. */
-export function DeployCell({ app, now }: { readonly app: OverviewApp; readonly now: number }) {
+/**
+ * Last deploy: version (collected) and how long ago, the absolute time as tooltip. In a tile's
+ * footer (round 4) the time says what it is ("Deployed 23 minutes ago") and an application
+ * without a deploy shows nothing there (assistive technology still reads "No deploy").
+ */
+export function DeployCell({
+  app,
+  now,
+  variant = 'table',
+}: {
+  readonly app: OverviewApp;
+  readonly now: number;
+  readonly variant?: 'table' | 'tile';
+}) {
   const { t } = useTranslation(['common', 'overview']);
   const format = useFormat();
   const deploy = app.last_deploy;
   const testId = cellTestId('deploy', app.app_id);
   const ts = deploy === null ? Number.NaN : Date.parse(deploy.ts);
   if (deploy === null || !Number.isFinite(ts)) {
+    if (variant === 'tile') {
+      return (
+        <span className="overview-deploy" data-testid={testId} data-value="null">
+          <span className="visually-hidden">{t('overview:tile.noDeploy')}</span>
+        </span>
+      );
+    }
     return (
       <span
         className="overview-deploy value-text--missing"
@@ -192,6 +211,9 @@ export function DeployCell({ app, now }: { readonly app: OverviewApp; readonly n
       data-value={deploy.ts}
       data-version={deploy.version === null ? 'null' : undefined}
     >
+      {variant === 'tile' ? (
+        <span className="overview-deploy__label">{t('overview:tile.deployed')}</span>
+      ) : null}
       {deploy.version === null ? null : (
         <SafeText
           value={deploy.version}
@@ -208,24 +230,30 @@ export function DeployCell({ app, now }: { readonly app: OverviewApp; readonly n
 }
 
 /** The three one-hour sparklines (TPS, p95, error rate). */
+/** Width of each table trend (three per row, docs/15 §9.1 "1h 추이"). */
+const TREND_SPARK_WIDTH = 32;
+
 export function TrendCell({ app }: { readonly app: OverviewApp }) {
   const { t } = useTranslation(['common', 'overview']);
   const id = String(app.app_id);
   return (
     <span className="overview-trend">
       <Sparkline
+        width={TREND_SPARK_WIDTH}
         values={app.sparkline.tps}
         unit="rate"
         label={t('overview:spark.tps')}
         data-testid={`overview-spark-tps-${id}`}
       />
       <Sparkline
+        width={TREND_SPARK_WIDTH}
         values={app.sparkline.p95}
         unit="ms"
         label={t('overview:spark.p95')}
         data-testid={`overview-spark-p95-${id}`}
       />
       <Sparkline
+        width={TREND_SPARK_WIDTH}
         values={app.sparkline.err}
         unit="ratio"
         label={t('overview:spark.err')}

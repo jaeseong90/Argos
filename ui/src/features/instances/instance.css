@@ -6,48 +6,145 @@
 .instance-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.instance-page__title {
-  margin: 0;
-  font-size: var(--fs-lg, 16px);
+/* Instance list: the health table (TPS, p95, errors, active, CPU and heap meters, outlier marks). */
+.instance-page > .page-header {
+  margin-bottom: 0;
+}
+
+.instance-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.instance-count strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.instance-count__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-unknown);
+}
+
+.instance-count--up .instance-count__dot {
+  background: var(--status-up);
+}
+
+.instance-count--warn .instance-count__dot {
+  background: var(--status-warn);
+}
+
+.instance-count--stale .instance-count__dot {
+  background: var(--status-stale);
+}
+
+.instance-count--down .instance-count__dot {
+  background: var(--status-down);
+}
+
+.instance-table-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.instance-health__notice {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.instance-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.instance-name-cell > a {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.instance-name-cell > .instance-warning {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A figure the server marks as unusual next to the other instances (text and colour). */
+.instance-outlier {
+  display: inline-flex;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-weight: 600;
+}
+
+/* A ratio as a short bar and its value; the bar never carries the meaning alone. */
+.instance-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.instance-meter__track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 24px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.instance-meter__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--series-1);
+}
+
+.instance-meter > :last-child {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
 }
 
 .instance-header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.instance-header__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  min-width: 0;
-}
-
-.instance-header__title {
-  max-width: 100%;
+.instance-header > .page-header {
   margin: 0;
-  font-size: var(--fs-lg, 16px);
-  min-width: 0;
 }
 
 .instance-header__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-2, 8px) var(--space-3, 12px);
+  gap: var(--space-3) var(--space-4);
   margin: 0;
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
 }
 
 .instance-header__item {
@@ -58,15 +155,16 @@
 }
 
 .instance-header__label {
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
 }
 
 .instance-header__value {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -75,13 +173,13 @@
 
 .instance-header__env,
 .instance-header__muted {
-  color: var(--color-text-muted, #5f6774);
+  color: var(--color-text-muted);
 }
 
 .instance-header__modules {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -90,26 +188,36 @@
 .instance-header__links {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3, 12px);
-  font-size: var(--fs-sm, 12px);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-md);
+}
+
+.instance-header__links-label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .instance-badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1, 4px);
-  padding: 0 var(--space-2, 8px);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .instance-warning {
   display: inline-block;
-  padding: 0 var(--space-1, 4px);
-  border-radius: var(--radius, 4px);
-  font-size: var(--fs-sm, 12px);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
 }
 
 .instance-warning--warn {
@@ -124,10 +232,6 @@
 
 .instance-notice {
   margin: 0;
-  padding: var(--space-2, 8px);
-  border-radius: var(--radius, 4px);
-  background: var(--color-info-bg);
-  color: var(--color-info-text);
 }
 
 .instance-link-button {
@@ -140,10 +244,10 @@
 }
 
 .instance-link-button:focus-visible {
-  outline: var(--focus-ring-w, 2px) solid var(--color-focus);
+  outline: var(--focus-ring-w) solid var(--color-focus);
 }
 
-/* Tabs (same look as the transaction detail). */
+/* Tabs: underlined, the chosen tab in the primary colour (docs/15 §13.1). */
 .instance-tabs {
   min-width: 0;
 }
@@ -151,41 +255,42 @@
 .instance-tabs__list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
-  border-bottom: 1px solid var(--color-border-strong);
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .instance-tabs__tab {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 36px;
   margin-bottom: -1px;
-  padding: 0 var(--space-3, 12px);
-  border: 1px solid transparent;
-  border-radius: var(--radius, 4px) var(--radius, 4px) 0 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--color-text);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .instance-tabs__tab:hover {
-  background: var(--color-hover);
+  color: var(--color-text);
 }
 
 .instance-tabs__tab--active {
-  border-color: var(--color-border-strong);
-  border-bottom-color: var(--color-bg);
-  background: var(--color-bg);
-  font-weight: 600;
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .instance-tabs__tab:focus-visible {
-  outline: var(--focus-ring-w, 2px) solid var(--color-focus);
-  outline-offset: calc(-1 * var(--focus-ring-w, 2px));
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-w));
 }
 
 .instance-tabs__panel {
-  padding-top: var(--space-3, 12px);
+  padding-top: var(--space-3);
   min-width: 0;
 }
 
@@ -193,7 +298,7 @@
 .instance-metrics {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -201,79 +306,95 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .instance-metrics__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .instance-metrics__panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-2, 8px);
+  padding: var(--space-3) var(--space-4) var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
 .instance-metrics__title {
   margin: 0;
-  font-size: var(--fs-md, 14px);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 20px;
 }
 
 .instance-metrics__note {
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* The panels this instance does not report: named once, in one muted line under the charts
+   (round 3), instead of a card per panel. */
+.instance-metrics__unreported {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.instance-metrics__unreported-label {
+  font-weight: 600;
 }
 
 /* Environment tab. */
 .instance-env {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4, 16px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .instance-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3, 12px) var(--space-4, 16px);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
 .instance-section__title {
   margin: 0;
-  font-size: var(--fs-md, 14px);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 20px;
 }
 
 .instance-section__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
   min-width: 0;
 }
 
 .instance-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -281,22 +402,22 @@
 
 .instance-chip {
   max-width: 100%;
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius, 4px);
+  border-radius: var(--radius);
   background: var(--color-surface);
 }
 
 .instance-summary {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
   margin: 0;
 }
 
 .instance-summary dt {
-  color: var(--color-text-muted, #5f6774);
-  font-size: var(--fs-sm, 12px);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .instance-summary dd {

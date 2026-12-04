@@ -50,14 +50,14 @@ describe('dashboard tile deltas (ADR-0010 C-211 (3))', () => {
     expect(deltaOf('tps')).toHaveTextContent('비교 데이터 없음');
   });
 
-  it('T-UI-007 a change beyond ±999 % reads >+999% with both raw values in the tooltip', async () => {
+  it('T-UI-007 a change of ten times or more reads as a multiple with both raw values in the tooltip', async () => {
     // tiles.tps is 12.5; a change of +5333.46 means a previous TPS of 12.5 / 5334.46.
     const m = model({ tps: 5333.46, p95_ms: -0.05, error_rate: 0.002 });
     render(<DashboardTiles model={m} onOpenPanel={() => undefined} />, {
       wrapper: withI18n('en'),
     });
     const tps = deltaOf('tps');
-    expect(tps).toHaveTextContent('>+999%');
+    expect(tps).toHaveTextContent('×5,334');
     expect(tps).not.toHaveTextContent('533,346');
     const raw = screen.getByTestId('dashboard-tile-tps-delta');
     expect(raw).toHaveAttribute('data-value', '5333.46');

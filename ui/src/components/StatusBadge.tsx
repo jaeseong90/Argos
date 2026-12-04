@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Instance / app status badge (docs/15 §6.4, C-8, T-UI-008). The label text is always shown next to
-// the coloured dot, so the colour never carries the meaning alone (docs/15 §13, WO-04 C-9).
+// the coloured dot, so the colour never carries the meaning alone (docs/15 §13, WO-04 C-9). The
+// labels are the one status vocabulary (STATUS_LABEL_KEYS) the overview and dashboard pills share.
 // Before WO-22 the API reports only UP and DOWN (C-160); STALE and WARN render the same way once
 // the server sends them.
 import { Tooltip } from 'antd';
@@ -64,6 +65,18 @@ export function warnReasonKey(reason: string): WarnReasonKey {
   }
 }
 
+/**
+ * The one status vocabulary of every screen (StatusBadge, the overview and dashboard pills, the
+ * map), sentence case (docs/15 §13.1): Up, Warning, Not responding, Down, Unknown.
+ */
+export const STATUS_LABEL_KEYS = {
+  UP: 'common:component.status.up',
+  WARN: 'common:component.status.warn',
+  STALE: 'common:component.status.stale',
+  DOWN: 'common:component.status.down',
+  UNKNOWN: 'common:component.status.unknown',
+} as const satisfies Record<InstanceStatus | 'UNKNOWN', string>;
+
 const STATUS_CLASS: Record<InstanceStatus | 'UNKNOWN', string> = {
   UP: 'status-badge--up',
   STALE: 'status-badge--stale',
@@ -90,15 +103,9 @@ export interface StatusBadgeProps {
 
 /** Coloured dot plus the status label, with the C-8 explanation as tooltip. */
 export function StatusBadge({ status, warnReasons = [], 'data-testid': testId }: StatusBadgeProps) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['common']);
   const normalized = normalizeStatus(status);
-  const label = {
-    UP: t('component.status.up'),
-    STALE: t('component.status.stale'),
-    DOWN: t('component.status.down'),
-    WARN: t('component.status.warn'),
-    UNKNOWN: t('component.status.unknown'),
-  }[normalized];
+  const label = t(STATUS_LABEL_KEYS[normalized]);
   const reasonLabel = (reason: string): string => t(warnReasonKey(reason));
   const description =
     normalized === 'STALE'

@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { envelope, installApiStub, uninstallApiStub, type ApiStub } from '../../../../test/apiStub';
 import { untrusted } from '../../../api/untrusted';
+import { installDomStubs } from '../../../components/testing/dom';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -50,6 +51,8 @@ function renderAt(ui: ReactNode, path?: string) {
 }
 
 beforeEach(() => {
+  // The dump comparison picks dumps with the shared Select (Ant Design needs ResizeObserver).
+  installDomStubs();
   resetWrittenUrls();
   stub = installApiStub();
 });
@@ -291,13 +294,13 @@ describe('two dumps compared (T-UI-041, docs/15 §9.8)', () => {
     expect(screen.getByTestId('dump-compare-appeared-thread')).toHaveTextContent('http-3');
 
     // Picking the later dump as the first side keeps the time order.
-    fireEvent.change(screen.getByTestId('dump-compare-first'), {
-      target: { value: later.command_id },
-    });
+    fireEvent.mouseDown(within(screen.getByTestId('dump-compare-first')).getByRole('combobox'));
+    fireEvent.click(await screen.findByTestId(`dump-compare-first-${later.command_id}`, {}, FIND));
     expect(await screen.findByTestId('dump-compare-same', {}, FIND)).toBeInTheDocument();
-    fireEvent.change(screen.getByTestId('dump-compare-second'), {
-      target: { value: earlier.command_id },
-    });
+    fireEvent.mouseDown(within(screen.getByTestId('dump-compare-second')).getByRole('combobox'));
+    fireEvent.click(
+      await screen.findByTestId(`dump-compare-second-${earlier.command_id}`, {}, FIND),
+    );
     const swapped = await screen.findByTestId('dump-compare-result', {}, FIND);
     expect(swapped).toHaveAttribute('data-earlier', earlier.command_id);
 

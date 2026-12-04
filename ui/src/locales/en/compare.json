@@ -1,7 +1,9 @@
 {
   "title": "Period comparison",
+  "description": "See what got slower, faster or more error-prone than in an earlier period.",
   "base": "Base",
   "period": "{{from}} – {{to}}",
+  "points": "{{value}}pp",
   "presetLabel": "Compare with",
   "preset": {
     "1d": "Same time yesterday",
@@ -9,6 +11,7 @@
     "deploy": "Hour before last deploy",
     "custom": "Custom"
   },
+  "customTitle": "Comparison period",
   "customFrom": "From",
   "customTo": "To",
   "customApply": "Compare",
@@ -17,14 +20,52 @@
     "title": "No deploy in the 30 days before the range end.",
     "description": "Record deploys with the events API, or compare with another period."
   },
+  "noComparison": {
+    "title": "No data in {{name}}",
+    "text": "The comparison period ({{period}}) has no transactions, so changes cannot be shown. The figures below are the base period alone. Compare with another period:"
+  },
   "scaled": "The two periods differ in length: counts and time totals of the comparison period are scaled to the base period's length before they are compared.",
   "empty": {
     "title": "No transactions in either period.",
     "description": "Widen the range or pick another kind."
   },
+  "what": {
+    "title": "What changed",
+    "caption": "The biggest changes against {{name}} in response time, errors and time spent",
+    "worse": "Got worse",
+    "better": "Got better",
+    "worseNone": "Nothing got noticeably worse.",
+    "betterNone": "Nothing got noticeably better.",
+    "none": "No notable change",
+    "noneHint": "Response time, error rates and time spent stayed within 10% of the comparison period (error rates within 0.5pp).",
+    "fromTo": "{{from}} → {{to}}",
+    "occurrences_one": "{{count, number}} time",
+    "occurrences_other": "{{count, number}} times",
+    "occurrencesBefore_one": "{{count, number}} time before",
+    "occurrencesBefore_other": "{{count, number}} times before",
+    "kind": {
+      "service": "Service",
+      "sql": "SQL",
+      "external": "External host",
+      "error": "Error"
+    },
+    "phrase": {
+      "p95_worse": "Response time (p95) up {{change}}",
+      "p95_better": "Response time (p95) down {{change}}",
+      "errors_worse": "Error rate up {{change}}",
+      "errors_better": "Error rate down {{change}}",
+      "sql_worse": "SQL time up {{change}}",
+      "sql_better": "SQL time down {{change}}",
+      "external_worse": "External call time up {{change}}",
+      "external_better": "External call time down {{change}}",
+      "newError": "New error",
+      "goneError": "Error no longer seen"
+    }
+  },
   "kpi": {
     "title": "Key figures",
-    "caption": "Base period, then {{name}}, and the change",
+    "caption": "Base period with the change against {{name}}",
+    "captionBase": "Base period",
     "versus": "vs",
     "tps": "TPS",
     "count": "Requests",
@@ -35,45 +76,65 @@
   },
   "trend": {
     "title": "Over time",
-    "caption": "Base period in colour, {{name}} in grey dashes on the same time axis"
+    "caption": "Base period in colour, {{name}} as a grey dashed line on the same time axis",
+    "captionBase": "Base period"
   },
   "services": {
     "title": "Services",
-    "caption": "Both periods (base above, comparison below), largest p95 change first",
+    "caption": "In each cell the base period above, the comparison below; largest p95 change first",
+    "captionBase": "Base period, most requests first",
     "empty": "No service had transactions in either period.",
     "service": "Service",
     "count": "Requests",
+    "countChange": "Requests change",
     "p95": "p95",
+    "p95Change": "p95 change",
     "errorRate": "Error rate",
-    "change": "Change",
+    "errorRateChange": "Error rate change",
     "new": "New",
-    "gone": "Gone"
+    "gone": "Gone",
+    "noComparison": "No data in the comparison period: changes are not shown"
   },
   "sql": {
     "title": "SQL with the largest change",
-    "caption": "Time spent, base minus comparison, top 10",
+    "caption": "Change of time spent, base minus comparison, top 10",
+    "titleBase": "SQL that took the most time",
+    "captionBase": "Time spent in the base period, top 10",
     "empty": "No SQL time changed between the periods."
   },
   "external": {
     "title": "External calls with the largest change",
-    "caption": "Time spent per host, base minus comparison, top 10",
+    "caption": "Change of time spent per host, base minus comparison, top 10",
+    "titleBase": "External calls that took the most time",
+    "captionBase": "Time spent per host in the base period, top 10",
     "empty": "No external call time changed between the periods."
   },
   "changes": {
     "time": "Time",
+    "timeChange": "Time",
     "count": "Calls",
     "p95": "p95"
   },
   "errors": {
     "title": "Error groups",
     "caption": "Groups that occur in only one of the two periods",
+    "captionBase": "Groups of the base period, most frequent first",
     "new_one": "New in the base period ({{count, number}})",
     "new_other": "New in the base period ({{count, number}})",
     "gone_one": "Gone since the comparison period ({{count, number}})",
     "gone_other": "Gone since the comparison period ({{count, number}})",
+    "inBase_one": "In the base period ({{count, number}})",
+    "inBase_other": "In the base period ({{count, number}})",
     "noneNew": "No new error groups.",
     "noneGone": "No error group disappeared.",
+    "noneInBase": "No errors in the base period.",
     "more_one": "and {{count, number}} more",
     "more_other": "and {{count, number}} more"
+  },
+  "presetInSentence": {
+    "1d": "the same time yesterday",
+    "7d": "the same time last week",
+    "deploy": "the hour before the last deploy",
+    "custom": "the comparison period"
   }
 }

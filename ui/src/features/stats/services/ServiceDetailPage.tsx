@@ -12,7 +12,9 @@
 // - tabs (`tab=`): SQL, external calls, error groups, instances, representative transactions, and
 //   on the right the dependencies (databases and hosts the service calls);
 // - the trend (`stats-trend`, `stats-trend-latency`) with the event markers, outage shading, drag →
-//   range and point → XLog.
+//   range and point → XLog;
+// - under the title a one-line headline (p95 and its change, errors, the biggest cost, the most
+//   run statement) and the source of the figures behind an info icon (docs/15 §13.1, C-271).
 //
 // The detail answer decides the page state; every side request (services list row, SQL list,
 // XLog points, searches, instances) fails on its own inside its card. No baseline series:
@@ -56,7 +58,7 @@ import {
   xlogAtRangeHref,
   xlogHref,
 } from '../common/links';
-import { SourceNote } from '../common/ListControls';
+import { PartialNotices, SourceTip } from '../common/ListControls';
 import { xlogFilters } from '../common/model';
 import { StatsScreen, type StatsScreenState } from '../common/StatsScreen';
 import { TrendChart } from '../common/TrendChart';
@@ -70,6 +72,7 @@ import {
   useWindowSqlRows,
 } from './hub/hubData';
 import { ExploreButton, HubPills, HubTrail } from './hub/HubHeader';
+import { HubHeadline } from './hub/HubHeadline';
 import {
   databaseDependencies,
   headerVersion,
@@ -88,6 +91,11 @@ import { SignalCards } from './hub/SignalCards';
 import { TimeBreakdown } from './hub/TimeBreakdown';
 
 import './hub/serviceHub.css';
+
+/** How far back the version table looks for deploys before the range. */
+const DEPLOY_LOOKBACK_MS = 30 * 24 * 3_600_000;
+/** The most events GET /apps/{appId}/events answers (docs/14 §4.12). */
+const EVENTS_CAP = 1000;
 
 export function ServiceDetailPage() {
   const { t } = useTranslation(['common', 'stats']);
@@ -109,6 +117,22 @@ export function ServiceDetailPage() {
     enabled,
   );
   const markers = useEventMarkers(appId, range);
+  // Deploys of the 30 days up to the range's end: a version deployed before the range shows its
+  // deploy time in the version table instead of "Before the range" (round 3 review P2).
+  const lookback = useMemo(
+    () => ({ from: range.to - DEPLOY_LOOKBACK_MS, to: range.to }),
+    [range.to],
+  );
+  const deployHistory = useEventMarkers(appId, lookback);
+  // Since when the deploys are known: the lookback start, or the oldest event of a full answer
+  // (the server sends at most 1,000 events, newest first).
+  const deploysKnownSince = useMemo(
+    () =>
+      deployHistory.length >= EVENTS_CAP
+        ? Math.min(...deployHistory.map((marker) => marker.ts))
+        : lookback.from,
+    [deployHistory, lookback.from],
+  );
   const detail = query.data;
   const rawSpan = useMemo(() => rawRange(detail?.raw_window), [detail?.raw_window]);
 
@@ -169,8 +193,8 @@ export function ServiceDetailPage() {
   const errorRate = row?.error_rate ?? (errors === null || count <= 0 ? null : errors / count);
   const composition = useMemo(() => timeComposition(row), [row]);
   const versions = useMemo(
-    () => versionComparison(detail?.by_version ?? [], markers),
-    [detail?.by_version, markers],
+    () => versionComparison(detail?.by_version ?? [], deployHistory),
+    [detail?.by_version, deployHistory],
   );
   const version = useMemo(
     () => headerVersion(detail?.by_version ?? [], markers),
@@ -255,13 +279,29 @@ export function ServiceDetailPage() {
           />
         ) : undefined
       }
+      description={t('stats:hub.description')}
       titleAside={
         detail === null || pageState !== 'ready' ? undefined : (
-          <HubPills
+          <>
+            <HubPills
+              row={row}
+              errorRate={errorRate}
+              version={version}
+              versionCount={detail.by_version.length}
+            />
+            <SourceTip meta={query.meta} />
+          </>
+        )
+      }
+      headline={
+        detail === null || pageState !== 'ready' ? undefined : (
+          <HubHeadline
             row={row}
             errorRate={errorRate}
-            version={version}
-            versionCount={detail.by_version.length}
+            errors={errors}
+            composition={composition}
+            sqlRows={sqlRows}
+            range={range}
           />
         )
       }
@@ -301,13 +341,12 @@ export function ServiceDetailPage() {
     >
       {detail === null ? null : (
         <>
-          <SourceNote meta={query.meta} />
+          <PartialNotices meta={query.meta} />
           <SignalCards
             series={detail.series}
             range={range}
             row={row}
             markers={markers}
-            composition={composition}
             count={count}
             errors={errors}
             requestRate={requestRate(count, range)}
@@ -317,6 +356,7 @@ export function ServiceDetailPage() {
             <TimeBreakdown
               composition={composition}
               versions={versions}
+              deploysKnownSince={deploysKnownSince}
               versionHref={versionHref}
               loading={service.query.status === 'loading'}
             />
@@ -325,12 +365,15 @@ export function ServiceDetailPage() {
               window={rawSpan}
               clipped={clipped}
               slowHref={slowHref}
+              serverP50={row?.p50_ms ?? null}
+              serverP95={row?.p95_ms ?? null}
             />
           </div>
           <div className="hub-main">
             <HubTabs
               appId={id}
               detail={detail}
+              range={range}
               tab={tab}
               onTab={(next) => {
                 set({ tab: next });
@@ -352,6 +395,8 @@ export function ServiceDetailPage() {
           </div>
           <div className="hub-trend">
             <TrendChart
+              volumeTitle={t('stats:hub.trendVolume')}
+              countLabel={t('stats:trend.requests')}
               series={detail.series}
               meta={query.meta}
               range={range}

@@ -5,8 +5,10 @@
 // DetailNav: back to the list the detail was opened from (the XLog list or the transaction explorer,
 // ADR-0010 C-206, C-265 (2)), the position in it and previous / next in its order, and the
 // transaction id. A previous/next that cannot be offered stays visible, disabled, with its reason
-// shown next to it (a disabled button takes no focus, so the reason is visible text, also referenced
-// by aria-describedby).
+// (referenced by aria-describedby). When the detail was opened with a list, the reason is short
+// visible text next to the buttons ("This is the last transaction of the loaded list"); when it was
+// opened without one (a shared link, search), the long explanation is an info icon with a tooltip
+// instead of a sentence across the page (ADR-0010 C-271), still the buttons' description.
 //
 // HeaderActions (the header card's toolbar, docs/15 §9.13): the trace view as the screen's one
 // primary action, the log search link (`links.logs`, F-U18; only a configured template gives one,
@@ -20,6 +22,8 @@ import { useTranslation } from 'react-i18next';
 
 import { isApiError } from '../../api/errors';
 import { Hint } from '../../components/Hint';
+import { InfoTip } from '../../components/InfoTip';
+import { NavIcon } from '../../components/NavIcon';
 import { Popup } from '../../components/Popup';
 import { safeHref } from '../../components/safeHref';
 import { SafeLink } from '../../components/SafeLink';
@@ -90,6 +94,9 @@ export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: De
       : previous === null
         ? t(adjacentReasonKey(adjacent, 'previous'))
         : t(adjacentReasonKey(adjacent, 'next'));
+  const reasonState = adjacent.status === 'unavailable' ? adjacent.reason : adjacent.status;
+  // Without a list there is nothing to step through: say why in a tooltip, not across the row.
+  const quietReason = reasonState === 'no_list' || reasonState === 'not_xlog';
   return (
     <nav className="tx-nav" aria-label={t('tx:nav.label')} data-testid="transaction-nav">
       {back === null ? null : (
@@ -99,7 +106,9 @@ export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: De
           className="tx-nav__back"
           data-testid="transaction-back-to-list"
         >
-          <span aria-hidden="true">← </span>
+          <span className="tx-nav__icon" aria-hidden="true">
+            <NavIcon name="arrow-left" />
+          </span>
           {t(backLabelKey(back))}
         </SafeLink>
       )}
@@ -127,7 +136,9 @@ export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: De
         data-testid="transaction-prev"
         data-target={previous?.txId ?? ''}
       >
-        <span aria-hidden="true">‹</span>
+        <span className="tx-nav__icon" aria-hidden="true">
+          <NavIcon name="chevron-left" />
+        </span>
       </button>
       <button
         type="button"
@@ -143,18 +154,25 @@ export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: De
         data-testid="transaction-next"
         data-target={next?.txId ?? ''}
       >
-        <span aria-hidden="true">›</span>
+        <span className="tx-nav__icon" aria-hidden="true">
+          <NavIcon name="chevron-right" />
+        </span>
       </button>
       {adjacentNote === null ? null : (
         <span
           id="tx-adjacent-reason"
-          className="tx-nav__reason"
+          className={quietReason ? 'visually-hidden' : 'tx-nav__reason'}
           data-testid="transaction-adjacent-reason"
-          data-state={adjacent.status === 'unavailable' ? adjacent.reason : adjacent.status}
+          data-state={reasonState}
         >
           {adjacentNote}
         </span>
       )}
+      {adjacentNote !== null && quietReason ? (
+        <InfoTip label={t('tx:nav.whyUnavailable')} data-testid="transaction-adjacent-info">
+          {adjacentNote}
+        </InfoTip>
+      ) : null}
       <span className="tx-nav__id">
         <span>{t('tx:nav.id')}</span>
         <SafeText value={detail.tx_id} mono data-testid="transaction-id" />
@@ -311,7 +329,9 @@ export function HeaderActions({ detail, tab, links, onNavigate }: HeaderActionsP
           }}
           data-testid="transaction-more"
         >
-          <span className="tx-more__dots" aria-hidden="true" />
+          <span className="tx-more__dots" aria-hidden="true">
+            <NavIcon name="more" />
+          </span>
         </button>
         <Popup
           open={menuOpen}

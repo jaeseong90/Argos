@@ -16,6 +16,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { PageHeader } from '../../../components/PageHeader';
 import { AdminConfigQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
 import { AdminAppPicker } from '../common/AdminAppPicker';
@@ -89,19 +90,21 @@ export function AdminConfigPage() {
       data-testid="admin-config"
       data-state={screenState}
     >
-      <header className="admin-page__header">
-        <h1 id="admin-config-title" className="admin-page__title">
-          {t('admin:config.title')}
-        </h1>
-        <AdminAppPicker
-          apps={apps.data?.data ?? []}
-          value={appId}
-          onChange={(next) => {
-            set({ app: next, change: undefined });
-          }}
-          disabled={apps.isPending}
-        />
-      </header>
+      <PageHeader
+        titleId="admin-config-title"
+        title={t('admin:config.title')}
+        description={t('admin:config.description')}
+        actions={
+          <AdminAppPicker
+            apps={apps.data?.data ?? []}
+            value={appId}
+            onChange={(next) => {
+              set({ app: next, change: undefined });
+            }}
+            disabled={apps.isPending}
+          />
+        }
+      />
       {screenState === 'loading' ? (
         <LoadingState variant="table" data-testid="admin-config-loading" />
       ) : screenState === 'error' ? (

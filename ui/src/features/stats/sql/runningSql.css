@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* "Running now" above the SQL Top N (docs/15 §9.13): a card with the running statements, or one
+   muted line when nothing runs (the list stays near the top). */
+.running-sql-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-muted);
+  font-size: var(--fs-md);
+}
+
+.running-sql-strip__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.running-sql-strip__text {
+  color: var(--color-text);
+}
+
+.running-sql-strip__age {
+  font-size: var(--fs-sm);
+}
+
+.running-sql-strip .running-sql__link {
+  margin-left: auto;
+}
+
+.running-sql__link {
+  font-size: var(--fs-md);
+  white-space: nowrap;
+}
+
+.running-sql .data-table__scroll {
+  border-width: 1px 0 0;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
+}
+
+.running-sql__more {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.running-sql__instances {
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-sql__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.running-sql__skeleton-bar {
+  display: block;
+  height: 14px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .running-sql__skeleton-bar {
+    animation: running-sql-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes running-sql-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.running-sql__lock {
+  display: inline-flex;
+  border-radius: 999px;
+}

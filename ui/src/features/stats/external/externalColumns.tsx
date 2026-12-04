@@ -12,8 +12,16 @@ import type { TFunction } from 'i18next';
 
 import { isSortField, type ExternalStats } from '../../../api/stats';
 import type { DataTableColumn } from '../../../components/DataTable';
-import { linkColumn, numberColumn } from '../common/columns';
+import { SafeLink } from '../../../components/SafeLink';
+import { countSample } from '../common/cells';
+import { numberColumn } from '../common/columns';
 import type { FilterAccessors } from '../common/model';
+import { renderHostName } from '../common/names';
+
+/** The counts of both ranges behind a row's changes (few → the change is shown muted). */
+function rowSample(row: ExternalStats) {
+  return countSample(row.count, row.delta?.count);
+}
 
 type NumberField =
   | 'count'
@@ -60,21 +68,43 @@ export interface ExternalColumnsOptions {
   readonly onNavigate: (path: string) => void;
   /** Some row's percentiles are bucket estimates (C-14). */
   readonly estimated: boolean;
+  /** Total time of the listed rows (the share bar of the total-time column). */
+  readonly totalMs?: number;
+  readonly shareText?: (share: number) => string;
+  /**
+   * The window is narrower than WIDE_SCREEN (1366): the host and the total time take their
+   * narrow widths, so the eight columns 05 §2.5-4 names fit without a sideways scroll (round 4
+   * review: the default sort column was off screen).
+   */
+  readonly narrow?: boolean;
 }
+
+/** Host column width: wide, and narrow (the scheme then leaves the cell, the port stays). */
+const HOST_WIDTH = { wide: 260, narrow: 232 } as const;
+/** Total time column width: with a long share bar, and the header's own width (short bar). */
+const SUM_WIDTH = { wide: 168, narrow: 116 } as const;
+
+/**
+ * Columns hidden by default on narrow screens (StatsListShell narrowHidden): at 1366 the host,
+ * count, errors, timeouts, connection failures, p50, p95 and total time fill the width (05 §2.5-4
+ * names them for this list, p50 included); average and max come back from 1600px or the Columns
+ * menu. The host and the total time narrow instead (ExternalColumnsOptions.narrow).
+ */
+export const EXTERNAL_NARROW_HIDDEN: readonly string[] = ['avg_ms', 'max_ms'];
 
 /** The columns of the external calls list. */
 export function externalColumns(
   t: TFunction<['common', 'stats']>,
-  { href, onNavigate, estimated }: ExternalColumnsOptions,
+  { href, onNavigate, estimated, totalMs = 0, shareText, narrow = false }: ExternalColumnsOptions,
 ): DataTableColumn<ExternalStats>[] {
   const sortable = (field: string): boolean => isSortField('external', field);
   return [
-    linkColumn({
+    {
+      // The host first: the scheme is a muted prefix, so a narrow column cuts the scheme's
+      // neighbour last, not the host (round 3 review P1 2).
       id: 'host',
       header: t('stats:columns.host'),
       value: (row) => row.host,
-      href,
-      onNavigate,
       mono: true,
       filterable: true,
       filterField: 'host',
@@ -82,24 +112,40 @@ export function externalColumns(
       filter: { type: 'text' },
       sortable: false,
       hideable: false,
-      width: 280,
-    }),
+      width: narrow ? HOST_WIDTH.narrow : HOST_WIDTH.wide,
+      grow: 2,
+      render: (row) =>
+        renderHostName(row.host, {
+          link: (name) => (
+            <SafeLink href={href(row)} onNavigate={onNavigate}>
+              {name}
+            </SafeLink>
+          ),
+        }),
+    },
     {
       id: 'path_pattern',
       header: t('stats:columns.path_pattern'),
-      // Always null, not stored (host key only, C-178 (3), C-223 (5)): the missing dash.
+      // Always null, not stored (host key only, C-178 (3), C-223 (5)): the missing dash, hidden by
+      // default (a column of dashes says nothing).
       value: (row) => row.path_pattern,
       mono: true,
       sortable: false,
       width: 160,
+      defaultHidden: true,
     },
     numberColumn({
       id: 'count',
-      header: t('stats:columns.count'),
+      header: t('stats:columns.countCalls'),
       unit: 'count',
       value: (row) => row.count,
       sortable: sortable('count'),
-      delta: { value: (row) => row.delta?.count, mode: 'relative', goodWhen: 'neutral' },
+      delta: {
+        value: (row) => row.delta?.count,
+        mode: 'relative',
+        goodWhen: 'neutral',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'errors',
@@ -107,12 +153,8 @@ export function externalColumns(
       unit: 'count',
       value: (row) => row.errors,
       sortable: sortable('errors'),
-      delta: {
-        field: 'error_rate',
-        value: (row) => row.delta?.error_rate,
-        mode: 'points',
-        goodWhen: 'down',
-      },
+      // A count without the error-rate change in points next to it (two quantities in one cell
+      // read as one); the headline says the rate and its change.
     }),
     numberColumn({
       id: 'timeouts',
@@ -123,7 +165,8 @@ export function externalColumns(
     }),
     numberColumn({
       id: 'connect_failures',
-      header: t('stats:columns.connect_failures'),
+      // "Conn. failures": the full words took 176 px of the 1366 width (round 4 review).
+      header: t('stats:columns.connect_failuresShort'),
       unit: 'count',
       value: (row) => row.connect_failures,
       sortable: sortable('connect_failures'),
@@ -143,7 +186,12 @@ export function externalColumns(
       value: (row) => row.p95_ms,
       sortable: sortable('p95_ms'),
       estimated,
-      delta: { value: (row) => row.delta?.p95_ms, mode: 'relative', goodWhen: 'down' },
+      delta: {
+        value: (row) => row.delta?.p95_ms,
+        mode: 'relative',
+        goodWhen: 'down',
+        sample: rowSample,
+      },
     }),
     numberColumn({
       id: 'p99_ms',
@@ -160,6 +208,9 @@ export function externalColumns(
       unit: 'ms',
       value: (row) => row.sum_ms,
       sortable: sortable('sum_ms'),
+      width: narrow ? SUM_WIDTH.narrow : SUM_WIDTH.wide,
+      share: (row) => (totalMs > 0 ? row.sum_ms / totalMs : null),
+      shareText,
     }),
     numberColumn({
       id: 'avg_ms',

@@ -86,7 +86,7 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     expect(rows.slice(1).map((row) => row.querySelector('td')?.textContent)).toEqual([
       '0/s',
       '—',
-      '7/s',
+      '7.00/s',
     ]);
   });
 
@@ -193,7 +193,7 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
       { id: 'stop-2', ts: FROM + 4 * HOUR, type: 'stop' },
       { id: 'outside', ts: FROM - HOUR, type: 'start' },
     ];
-    await renderChart({ markers, emphasizedMarkerId: 'deploy-1' });
+    await renderChart({ markers, markerStyle: 'full', emphasizedMarkerId: 'deploy-1' });
     const shown = screen.getAllByTestId('chart-marker');
     expect(
       shown.map((node) => [node.dataset.markerId, node.dataset.count, node.dataset.emphasized]),
@@ -208,6 +208,7 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
 
   it('leads a marker group with the most severe alert without a deep link', async () => {
     await renderChart({
+      markerStyle: 'full',
       markers: [
         { id: 'deploy-1', ts: FROM + HOUR, type: 'deploy' },
         { id: 'alert-7', ts: FROM + HOUR + MIN, type: 'alert', severity: 'critical' },
@@ -217,6 +218,75 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     expect(group?.dataset.markerId).toBe('alert-7');
     expect(group).toHaveClass('chart-marker--asterisk', 'chart-marker--critical');
     expect(group?.getAttribute('aria-label')).toContain('Alert transition');
+  });
+
+  it('draws quiet markers by default: a tick with the same tooltip, no glyph, no "+N", no legend (docs/15 §13.1)', async () => {
+    await renderChart({
+      markers: [
+        { id: 'deploy-1', ts: FROM + HOUR, type: 'deploy', title: 'Deploy 1.4.2' },
+        { id: 'start-1', ts: FROM + HOUR + MIN, type: 'start' },
+        { id: 'alert-2', ts: FROM + 3 * HOUR, type: 'alert', severity: 'critical' },
+      ],
+      emphasizedMarkerId: 'alert-2',
+    });
+    const shown = screen.getAllByTestId('chart-marker');
+    expect(shown.map((node) => [node.dataset.markerId, node.dataset.count])).toEqual([
+      ['deploy-1', '2'],
+      ['alert-2', '1'],
+    ]);
+    // The markers stay (deep link 4: the alert= event is emphasised on every chart) but quiet.
+    expect(shown[0]).toHaveClass('chart-marker--quiet');
+    expect(shown[0]?.querySelector('svg')).toBeNull();
+    expect(shown[0]).not.toHaveTextContent('+1');
+    expect(shown[0]?.getAttribute('aria-label')).toContain('Deploy 1.4.2');
+    expect(shown[1]).toHaveClass('chart-marker--emphasized');
+    expect(shown[1]).not.toHaveClass('chart-marker--quiet');
+    expect(screen.queryAllByTestId('chart-legend-marker')).toHaveLength(0);
+  });
+
+  it('starts a defaultHidden series (p99) unpressed in the legend and out of the tooltip', async () => {
+    const user = userEvent.setup();
+    const { container } = await renderChart({
+      series: [
+        tpsSeries({ key: 'avg', label: 'avg', unit: 'ms', values: TS.map(() => 120) }),
+        tpsSeries({
+          key: 'p99',
+          label: 'p99',
+          unit: 'ms',
+          values: TS.map(() => 9000),
+          defaultHidden: true,
+        }),
+      ],
+      baseline: { offset: '1d', values: { avg: TS.map(() => 100), p99: TS.map(() => 800) } },
+    });
+    const items = screen.getAllByTestId('chart-legend-item');
+    expect(items.map((item) => [item.dataset.series, item.getAttribute('aria-pressed')])).toEqual([
+      ['avg', 'true'],
+      ['p99', 'false'],
+      ['avg:baseline', 'true'],
+      ['p99:baseline', 'false'],
+    ]);
+    hoverPlot(plotOver(container), 120);
+    expect(screen.getByTestId('chart-tooltip')).not.toHaveTextContent('p99');
+    await user.click(items[1] as HTMLElement);
+    hoverPlot(plotOver(container), 130);
+    expect(screen.getByTestId('chart-tooltip')).toHaveTextContent('p99');
+  });
+
+  it('marks the still-filling last bucket in the tooltip when the range reaches now', async () => {
+    const now = Date.now();
+    const ts = Array.from(
+      { length: 10 },
+      (_, index) => Math.floor(now / MIN) * MIN - (9 - index) * MIN,
+    );
+    const { container } = await renderChart({
+      ts,
+      range: { from: ts[0] ?? now, to: now },
+      series: [tpsSeries({ values: ts.map(() => 10) })],
+    });
+    const over = plotOver(container);
+    hoverPlot(over, plotWidth(over) - 1);
+    expect(screen.getByTestId('chart-tooltip')).toHaveTextContent('in progress');
   });
 
   it('shades collection outages (C-5) and counts them in the legend', async () => {
@@ -234,6 +304,83 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     ]);
     expect(boxes[1]?.dataset.to).toBeUndefined();
     expect(screen.getByTestId('chart-outage-legend')).toHaveTextContent('2 collection gaps');
+  });
+
+  it('explains the event markers in the legend: one entry per type in the range (C-271)', async () => {
+    await renderChart({
+      markerStyle: 'full',
+      markers: [
+        { id: 'deploy-1', ts: FROM + HOUR, type: 'deploy' },
+        { id: 'alert-1', ts: FROM + 2 * HOUR, type: 'alert', severity: 'warn' },
+        { id: 'alert-2', ts: FROM + 3 * HOUR, type: 'alert', severity: 'critical' },
+        { id: 'outside', ts: FROM - HOUR, type: 'start' },
+      ],
+    });
+    const entries = screen.getAllByTestId('chart-legend-marker');
+    expect(entries.map((entry) => [entry.dataset.markerType, entry.dataset.count])).toEqual([
+      ['deploy', '1'],
+      ['alert', '2'],
+    ]);
+    expect(entries[0]).toHaveTextContent(/^Deploy$/);
+    expect(entries[1]).toHaveTextContent('Alert transition (2)');
+    // The most severe member colours the glyph, like the marker over the plot.
+    expect(entries[1]?.querySelector('svg')).toHaveClass('chart-legend__glyph--sev-critical');
+    expect(entries[0]?.querySelector('svg')).toHaveClass('chart-legend__glyph--color-primary');
+    // The legend entries are not series: no toggle buttons.
+    expect(screen.getAllByTestId('chart-legend-item')).toHaveLength(1);
+  });
+
+  it('paints a series by its colour token, so the legend follows the theme (docs/15 §13.1)', async () => {
+    await renderChart({
+      series: [
+        tpsSeries({ key: 'p99', label: 'p99', unit: 'ms', colorToken: 'series-4' }),
+        tpsSeries({ key: 'err', label: 'Error rate', unit: 'ratio', colorToken: 'status-down' }),
+        tpsSeries({ key: 'other', label: 'Other', unit: 'ms' }),
+      ],
+    });
+    const swatches = screen
+      .getAllByTestId('chart-legend-item')
+      .map((item) => item.querySelector<HTMLElement>('.chart-swatch')?.style.background);
+    // A series without a token takes the palette by its position (the third: series-3).
+    expect(swatches).toEqual(['var(--series-4)', 'var(--status-down)', 'var(--series-3)']);
+  });
+
+  it('draws a limit as a dashed companion: no legend item of its own, hidden with its series', async () => {
+    const user = userEvent.setup();
+    const { container } = await renderChart({
+      series: [
+        tpsSeries({
+          key: 'eden',
+          label: 'G1 Eden Space used',
+          unit: 'bytes',
+          colorToken: 'series-2',
+        }),
+        tpsSeries({
+          key: 'eden-max',
+          label: 'G1 Eden Space max',
+          unit: 'bytes',
+          values: TS.map(() => 500),
+          companionOf: 'eden',
+        }),
+      ],
+      companionLabel: 'Dashed line: maximum',
+    });
+    const items = screen.getAllByTestId('chart-legend-item');
+    expect(items.map((item) => item.dataset.series)).toEqual(['eden']);
+    expect(screen.getByTestId('chart-legend-companion')).toHaveTextContent('Dashed line: maximum');
+    hoverPlot(plotOver(container), 120);
+    const tooltip = screen.getByTestId('chart-tooltip');
+    expect(tooltip).toHaveTextContent('G1 Eden Space max');
+    // The companion takes its series' colour, dashed.
+    const companionSwatch = within(tooltip)
+      .getByText('G1 Eden Space max')
+      .closest('td')
+      ?.querySelector<HTMLElement>('.chart-swatch');
+    expect(companionSwatch).toHaveClass('chart-swatch--dashed');
+    expect(companionSwatch?.style.borderColor).toBe('var(--series-2)');
+    await user.click(items[0] as HTMLElement);
+    hoverPlot(plotOver(container), 140);
+    expect(screen.getByTestId('chart-tooltip')).not.toHaveTextContent('G1 Eden Space');
   });
 
   it('notes the 1-hour source under the axis and nothing for raw data', async () => {
@@ -299,7 +446,7 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
       title: payload,
       version: payload,
     }));
-    const { container } = await renderChart({ series, markers });
+    const { container } = await renderChart({ series, markers, markerStyle: 'full' });
     hoverPlot(plotOver(container), 100);
     const tooltip = screen.getByTestId('chart-tooltip');
     for (const payload of XSS_PAYLOADS) {

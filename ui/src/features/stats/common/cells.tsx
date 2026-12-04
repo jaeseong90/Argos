@@ -3,14 +3,20 @@
 // Cells of the statistics tables (docs/15 §6.3, 05 §2.5): a number keeps its raw API value in
 // `data-value` ('' plus `data-missing` when null, never 0: T-UI-007, D-23) for tests and tooling
 // (`stats-value`); a change against the previous range of the same length (`stats-delta-<field>`)
-// follows ADR-0010 C-211 (3): no comparison value → "No comparison data", beyond ±999 % → ">+999%"
-// with both raw values in the tooltip; count and p95 are relative, the error rate is an absolute
-// difference in percentage points. The estimated badge marks bucket-estimated percentiles (C-14).
+// follows ADR-0010 C-211 (3): beyond ±999 % → ">+999%" with both raw values in the tooltip; count
+// and p95 are relative, the error rate is an absolute difference in percentage points, rounded to
+// the shown 0.01 pp before its sign (a change shown as "0pp" is neutral). Without a comparison
+// value the cell shows nothing (`data-missing`, the reason for screen readers): the table says it
+// once (NoComparisonNote), not in every cell. The change sits in a fixed slot after the value
+// (`.stats-delta`), so the values of a column stay right-aligned. The estimated badge marks
+// bucket-estimated percentiles (C-14). A change measured on few samples (fewer than 30 executions,
+// requests or calls in either range, `sample`) is shown muted without the good/bad colour
+// (DeltaValue `sample`): a statement run 3 times that now runs 20 times is not an incident.
 import { useTranslation } from 'react-i18next';
 
-import { DeltaValue, type GoodDirection } from '../../../components/DeltaValue';
+import { DeltaValue, type DeltaSample, type GoodDirection } from '../../../components/DeltaValue';
 import { ValueText } from '../../../components/ValueText';
-import { formatNumber, type ValueUnit } from '../../../utils/format';
+import { formatSignedPoints, roundPointsChange, type ValueUnit } from '../../../utils/format';
 import { formatTileRaw, relativeTileDelta } from '../../dashboard/tiles/tileDelta';
 
 import { finite, rawValue } from './model';
@@ -56,19 +62,41 @@ export interface StatsDeltaProps {
   readonly unit: ValueUnit;
   readonly mode: DeltaMode;
   readonly goodWhen: GoodDirection;
+  /** The counts of both ranges behind the change (countSample): few → muted. */
+  readonly sample?: DeltaSample;
 }
 
-const MINUS = '−';
+/**
+ * The counts of the current and the previous range of a row (executions, requests, calls), the
+ * previous one recovered from the relative change of the count: previous = count / (1 + change).
+ * Without a count change the previous count is unknown (and so not "few").
+ */
+export function countSample(
+  count: number | null | undefined,
+  countChange: number | null | undefined,
+): DeltaSample {
+  const current = finite(count);
+  const change = finite(countChange);
+  const previous =
+    current === null || change === null || change <= -1 ? null : current / (1 + change);
+  return { current, previous: previous === null ? null : Math.round(previous) };
+}
 
-/** "+1.2 pp" text of a ratio difference (0.012). */
+/** "+1.20" number of a ratio difference (0.012) in percentage points, rounded to 0.01 pp. */
 export function formatPoints(difference: number, locale: string): string {
-  const points = difference * 100;
-  const text = formatNumber(Math.abs(points), locale, 2);
-  return `${points > 0 ? '+' : points < 0 ? MINUS : ''}${text}`;
+  return formatSignedPoints(difference, locale);
 }
 
 /** The change of a statistics row against the previous range (C-211 (3)). */
-export function StatsDelta({ field, value, current, unit, mode, goodWhen }: StatsDeltaProps) {
+export function StatsDelta({
+  field,
+  value,
+  current,
+  unit,
+  mode,
+  goodWhen,
+  sample,
+}: StatsDeltaProps) {
   const { t, i18n } = useTranslation(['common', 'stats']);
   const locale = i18n.resolvedLanguage ?? 'en';
   const change = finite(value);
@@ -82,7 +110,7 @@ export function StatsDelta({ field, value, current, unit, mode, goodWhen }: Stat
   if (change === null) {
     return (
       <span {...attributes}>
-        <DeltaValue value={null} goodWhen={goodWhen} noBasisText data-testid={`${testId}-text`} />
+        <DeltaValue value={null} goodWhen={goodWhen} hideMissing data-testid={`${testId}-text`} />
       </span>
     );
   }
@@ -90,10 +118,11 @@ export function StatsDelta({ field, value, current, unit, mode, goodWhen }: Stat
     return (
       <span {...attributes}>
         <DeltaValue
-          value={change}
+          value={roundPointsChange(change)}
           goodWhen={goodWhen}
           mode="absolute"
           text={t('stats:delta.points', { value: formatPoints(change, locale) })}
+          {...(sample === undefined ? {} : { sample })}
           data-testid={`${testId}-text`}
         />
       </span>
@@ -103,7 +132,12 @@ export function StatsDelta({ field, value, current, unit, mode, goodWhen }: Stat
   if (display.kind !== 'value' || !display.clamped || display.text === null) {
     return (
       <span {...attributes}>
-        <DeltaValue value={change} goodWhen={goodWhen} data-testid={`${testId}-text`} />
+        <DeltaValue
+          value={change}
+          goodWhen={goodWhen}
+          {...(sample === undefined ? {} : { sample })}
+          data-testid={`${testId}-text`}
+        />
       </span>
     );
   }
@@ -119,6 +153,7 @@ export function StatsDelta({ field, value, current, unit, mode, goodWhen }: Stat
           current: shown(finite(current)),
           previous: shown(display.previous),
         })}
+        {...(sample === undefined ? {} : { sample })}
         data-testid={`${testId}-text`}
       />
     </span>
@@ -135,6 +170,19 @@ export function EstimatedBadge({ className }: { readonly className?: string }) {
       data-testid="estimated-badge"
     >
       {t('stats:estimated.label')}
+    </span>
+  );
+}
+
+/**
+ * The one line a statistics table shows when none of its rows has a comparison value (C-211 (3)),
+ * instead of a dash or "No comparison data" in every change cell; for the table toolbar.
+ */
+export function NoComparisonNote() {
+  const { t } = useTranslation(['common', 'stats']);
+  return (
+    <span className="data-table__note" data-testid="stats-no-comparison">
+      {t('stats:delta.noComparison')}
     </span>
   );
 }

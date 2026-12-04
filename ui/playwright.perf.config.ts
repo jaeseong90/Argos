@@ -47,6 +47,8 @@ export default defineConfig({
     deviceScaleFactor: 1,
     locale: 'en-US',
     timezoneId: 'UTC',
+    // The light theme, as in the E2E configuration (ADR-0010 C-271).
+    colorScheme: 'light',
     trace: 'off',
     screenshot: 'off',
     video: 'off',

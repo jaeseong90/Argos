@@ -6,10 +6,11 @@
       "description": "It may have been deleted, or the link has a wrong id. Open the instance list of the application to choose another one.",
       "list": "Open instances"
     },
-    "operatorOnly": "Agent commands and thread dumps need the operator or administrator role."
+    "operatorOnly": "Agent commands and thread dumps need the operator or administrator role.",
+    "description": "How this server process is doing over the selected time range: memory, threads, CPU and connection pools, its settings, commands and thread dumps."
   },
   "tabs": {
-    "label": "Instance sections",
+    "label": "Instance tabs",
     "metrics": "Metrics",
     "env": "Environment",
     "commands": "Commands",
@@ -34,8 +35,8 @@
     "restartsHint": "Agent sessions that started in the selected time range (start events).",
     "atLeast_one": "At least {{count, number}}",
     "atLeast_other": "At least {{count, number}}",
-    "clockSkewWarn": "Offset of 1 s or more: times of this instance may be shifted",
-    "drops": "Drops (24 h)",
+    "clockSkewWarn": "Offset of 1s or more: times of this instance may be shifted",
+    "drops": "Drops (24h)",
     "modulesDisabled": "Modules disabled",
     "modulesNone": "None",
     "ipMode": {
@@ -48,7 +49,8 @@
       "label": "Virtual threads:",
       "on": "On",
       "off": "Off"
-    }
+    },
+    "label": "Instance facts"
   },
   "links": {
     "label": "Related screens",
@@ -61,7 +63,7 @@
     "label": "Instance metrics",
     "baseline": "Compare with 7 days ago",
     "baselineFailed": "The comparison could not be loaded.",
-    "notMeasured": "Not measured: the agent reported no such series for this instance.",
+    "notMeasured": "Not reported by this instance.",
     "containerCpuLimit": "System CPU is relative to the container limit of {{cores}} cores.",
     "heap": "Heap and non-heap memory",
     "memoryPools": "Memory pools",
@@ -79,12 +81,17 @@
     "empty": {
       "title": "This instance reported no metrics.",
       "description": "Metrics appear once the agent sends them (every 5 seconds). Check that the instance is connected, or widen the range."
-    }
+    },
+    "morePools_one": "Showing the {{shown}} pools with the most use; {{count}} more pool is not drawn.",
+    "morePools_other": "Showing the {{shown}} pools with the most use; {{count}} more pools are not drawn.",
+    "companionMax": "Dashed line: maximum",
+    "companionTotal": "Dashed line: total size",
+    "unreported": "Not reported by this instance:"
   },
   "series": {
     "memoryUsed": "{{name}} used",
     "memoryMax": "{{name}} max",
-    "poolUsed": "{{name}} used",
+    "poolUsed": "{{name}}",
     "poolMax": "{{name}} max",
     "gcCount": "{{name}}",
     "gcPause": "{{name}} pause",
@@ -97,23 +104,27 @@
     "cpuProcess": "Process",
     "cpuSystem": "System",
     "fdOpen": "Open",
-    "fdMax": "Max",
+    "fdMax": "Limit",
     "tomcatBusy": "{{name}} busy threads",
     "tomcatThreads": "{{name}} threads",
     "tomcatThreadsMax": "{{name}} max threads",
     "tomcatConnections": "{{name}} connections",
     "tomcatConnectionsMax": "{{name}} max connections",
-    "jdbcActive": "{{name}} active",
-    "jdbcIdle": "{{name}} idle",
-    "jdbcWaiting": "{{name}} waiting",
-    "jdbcMax": "{{name}} max",
+    "jdbcActive": "{{name}} connections in use",
+    "jdbcIdle": "{{name}} idle connections",
+    "jdbcWaiting": "{{name}} threads waiting",
+    "jdbcMax": "{{name}} pool size",
     "systemMemoryUsed": "Used",
     "systemMemoryTotal": "Total",
     "containerMemoryLimit": "Container limit",
     "diskUsed": "{{name}} used",
     "diskTotal": "{{name}} total",
     "networkReceive": "{{name}} received",
-    "networkTransmit": "{{name}} sent"
+    "networkTransmit": "{{name}} sent",
+    "area": {
+      "heap": "Heap",
+      "nonheap": "Non-heap"
+    }
   },
   "env": {
     "dump": {
@@ -196,10 +207,27 @@
     "compatUnsupported": "Not supported",
     "ipMode": "IP capture",
     "virtualThreads": "Virtual threads",
-    "lastHeartbeat": "Last heartbeat",
+    "lastHeartbeat": "Last seen",
     "empty": {
       "title": "No instance of this application has connected yet.",
       "description": "Start the application with the Argos agent and this application's token; it appears here within seconds."
+    },
+    "description": "Every running copy of this application and how busy and healthy it was over the selected time range.",
+    "count_one": "{{count, number}} instance",
+    "count_other": "{{count, number}} instances",
+    "tableTitle": "Load and health",
+    "tableDescription": "Figures of the selected time range. A highlighted figure is unusual compared with the other instances.",
+    "outlier": "Unusual compared with the other instances",
+    "figuresFailed": "The load and health figures could not be loaded. The list shows the instances without them.",
+    "compatOldShort": "Old agent",
+    "compatUnsupportedShort": "Unsupported agent",
+    "columns": {
+      "tps": "TPS",
+      "p95": "p95",
+      "errorRate": "Error rate",
+      "active": "Active",
+      "cpu": "CPU",
+      "heap": "Heap"
     }
   }
 }

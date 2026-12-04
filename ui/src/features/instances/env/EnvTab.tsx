@@ -32,6 +32,7 @@ import {
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
+import { Notice as SharedNotice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { ValueText } from '../../../components/ValueText';
 import { useFormat } from '../../../i18n/format';
@@ -57,9 +58,9 @@ export interface EnvTabProps {
 
 function Notice({ testId, children }: { readonly testId: string; readonly children: string }) {
   return (
-    <p className="instance-notice" role="note" data-testid={testId}>
+    <SharedNotice tone="info" className="instance-notice" data-testid={testId}>
       {children}
-    </p>
+    </SharedNotice>
   );
 }
 
@@ -279,32 +280,34 @@ export function EnvTab({ appId, instance, range, onOpenCommands }: EnvTabProps) 
         ) : (
           <>
             {report === null ? (
-              <p
+              <SharedNotice
+                tone="info"
                 className="instance-notice"
-                role="note"
                 data-testid="instance-config-source-unknown"
+                actions={
+                  !canSelfDiagnose ? undefined : latest.available && !diagnosisShown ? (
+                    <button
+                      type="button"
+                      className="control-button control-button--dense"
+                      onClick={showDiagnosis}
+                      data-testid="instance-config-show-self-diagnosis"
+                    >
+                      {t('instance:env.config.showSelfDiagnosis')}
+                    </button>
+                  ) : latest.loading ? undefined : (
+                    <button
+                      type="button"
+                      className="control-button control-button--dense"
+                      onClick={onOpenCommands}
+                      data-testid="instance-config-run-self-diagnosis"
+                    >
+                      {t('instance:env.config.runSelfDiagnosis')}
+                    </button>
+                  )
+                }
               >
-                {t('instance:env.config.sourceUnknownNotice')}{' '}
-                {!canSelfDiagnose ? null : latest.available && !diagnosisShown ? (
-                  <button
-                    type="button"
-                    className="instance-link-button"
-                    onClick={showDiagnosis}
-                    data-testid="instance-config-show-self-diagnosis"
-                  >
-                    {t('instance:env.config.showSelfDiagnosis')}
-                  </button>
-                ) : latest.loading ? null : (
-                  <button
-                    type="button"
-                    className="instance-link-button"
-                    onClick={onOpenCommands}
-                    data-testid="instance-config-run-self-diagnosis"
-                  >
-                    {t('instance:env.config.runSelfDiagnosis')}
-                  </button>
-                )}
-              </p>
+                {t('instance:env.config.sourceUnknownNotice')}
+              </SharedNotice>
             ) : (
               <p className="instance-section__meta" data-testid="instance-config-reported-at">
                 {t('instance:env.config.reportedAt', {

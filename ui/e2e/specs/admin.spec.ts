@@ -40,6 +40,9 @@ import type { Browser, Locator, Page, TestInfo } from '@playwright/test';
 import {
   agentYaml,
   checkCommand,
+  downloadCommands,
+  installCommand,
+  javaagentLine,
   javaagentOptions,
 } from '../../src/features/admin/install/javaagent';
 import { t } from '../fixtures/i18n';
@@ -155,6 +158,12 @@ async function answered(
 }
 
 /** Fails when `secret` is anywhere in the page's DOM, storage or URL (SEC-02). */
+/** Opens a row's "⋯" menu and clicks one of its items (RowActions, ADR-0010 C-271). */
+async function rowMenuItem(page: Page, row: Locator, testId: string): Promise<void> {
+  await row.getByTestId('row-actions-more').click();
+  await page.getByTestId('row-actions-menu').getByTestId(testId).click();
+}
+
 async function expectNoSecret(page: Page, secret: string, what: string): Promise<void> {
   expect(await secretTraces(page, secret), `${what} after the dialog closed`).toEqual([]);
 }
@@ -377,10 +386,18 @@ test.describe('administration with a real agent (WO-39)', () => {
       expect(await codeText(page.getByTestId('admin-install-check'))).toBe(checkCommand());
       await expect(page.getByTestId('admin-install-compat')).toBeVisible();
       await expect(page.getByTestId('admin-install-canary-item')).toHaveCount(4);
-      await page.getByTestId('admin-install-copy-javaagent').click();
+      // The main path (ADR-0010 C-273): download from this server, install.sh, one JVM option.
+      const origin = new URL(page.url()).origin;
+      expect(await codeText(page.getByTestId('admin-install-download'))).toBe(
+        downloadCommands(origin),
+      );
+      const install = await codeText(page.getByTestId('admin-install-install'));
+      expect(install).toBe(installCommand(name, ENV, host));
+      expect(await codeText(page.getByTestId('admin-install-line'))).toBe(javaagentLine());
+      await page.getByTestId('admin-install-copy-install').click();
       // The Windows clipboard ends lines with CRLF; the copied text is the snippet.
       const copied = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copied.replace(/\r\n/g, '\n'), 'copied snippet').toBe(javaagent);
+      expect(copied.replace(/\r\n/g, '\n'), 'copied snippet').toBe(install);
       await evidence(page, testInfo, 'admin-install-guide.png', { locator: drawer });
       // Issue the token from the token screen the guide links to.
       await page.getByTestId('admin-install-tokens-link').click();
@@ -637,7 +654,7 @@ test.describe('administration with a real agent (WO-39)', () => {
       );
       if (health.per_instance.length > 0) {
         for (const key of ['drops', 'lag_s', 'skew_ms', 'excluded'] as const) {
-          await page.getByTestId('admin-collection-sort').selectOption(key);
+          await page.getByTestId(`admin-collection-sort-${key}`).click();
           await expect(root).toHaveAttribute('data-sort', key);
           expect(await rowKeys(adminTable(page, 'admin-collection')), key).toEqual(
             expectedRanking(health.per_instance, key).map(String),
@@ -778,7 +795,7 @@ test.describe('administration with a real agent (WO-39)', () => {
       }
       await page.reload();
       await ready(page, 'admin-pending');
-      await rowOf(table, other.id).getByTestId('admin-pending-reject').click();
+      await rowMenuItem(page, rowOf(table, other.id), 'admin-pending-reject');
       await answered(page, 'POST', `/admin/pending-registrations/${String(other.id)}/reject`, () =>
         page.getByTestId('admin-confirm-ok').click(),
       );
@@ -841,7 +858,7 @@ test.describe('administration with a real agent (WO-39)', () => {
       // Revoke the token the agent uses: the dialog names its live sessions.
       const using = afterRotate.find((x) => x.token_id === first.token_id)?.instances_using ?? 0;
       expect(using).toBe(1);
-      await rowOf(table, first.token_id).getByTestId('admin-token-revoke').click();
+      await rowMenuItem(page, rowOf(table, first.token_id), 'admin-token-revoke');
       await expect(page.getByTestId('admin-token-revoke-sessions')).toContainText(String(using));
       await expect(page.getByTestId('admin-confirm-ok')).toBeDisabled();
       await page.getByTestId('admin-token-revoke-reason').fill('WO-39 E2E: revoke');
@@ -904,7 +921,7 @@ test.describe('users and roles (WO-39)', () => {
         await ready(page, 'admin-users');
         await page.getByTestId('admin-user-new').click();
         await page.getByTestId('admin-user-field-username').fill(username);
-        await page.getByTestId('admin-user-field-role').selectOption('viewer');
+        await page.getByTestId('admin-user-field-role-viewer').click();
         await expect(page.getByTestId('admin-user-field-must-change')).toBeChecked();
         const created = await capture<{ data: { user: ApiUser; initial_password?: string } }>(
           page,
@@ -933,7 +950,8 @@ test.describe('users and roles (WO-39)', () => {
         await expect(userPage.getByTestId('side-menu-admin-apps')).toHaveCount(0);
         // Operator: the role change ends the user's sessions; the new sign-in has the menu.
         const row = rowOf(table, userId);
-        await row.getByTestId('admin-user-role').selectOption('operator');
+        await rowMenuItem(page, row, 'admin-user-role');
+        await page.getByTestId('admin-user-role-operator').click();
         await answered(page, 'PATCH', `/admin/users/${userId}`, () =>
           page.getByTestId('admin-confirm-ok').click(),
         );
@@ -944,11 +962,12 @@ test.describe('users and roles (WO-39)', () => {
         ).toBe(401);
         await signIn(userPage, username, password);
         await expectShell(userPage);
-        await expect(userPage.getByTestId('side-menu-admin-apps')).toBeVisible();
+        // In the menu (the administration group is folded outside administration screens).
+        await expect(userPage.getByTestId('side-menu-admin-apps')).toHaveCount(1);
         await expect(userPage.getByTestId('side-menu-admin-users')).toHaveCount(0);
         // End every session of the user: its next API call is 401.
         expect((await userPage.request.get('/api/v1/auth/me')).status()).toBe(200);
-        await row.getByTestId('admin-user-sessions-revoke').click();
+        await rowMenuItem(page, row, 'admin-user-sessions-revoke');
         await answered(page, 'POST', `/admin/users/${userId}/sessions/revoke`, () =>
           page.getByTestId('admin-confirm-ok').click(),
         );
@@ -973,7 +992,7 @@ test.describe('users and roles (WO-39)', () => {
           'data-locked',
           'true',
         );
-        await rowOf(table, userId).getByTestId('admin-user-unlock').click();
+        await rowMenuItem(page, rowOf(table, userId), 'admin-user-unlock');
         await answered(page, 'POST', `/admin/users/${userId}/unlock`, () =>
           page.getByTestId('admin-confirm-ok').click(),
         );
@@ -983,7 +1002,7 @@ test.describe('users and roles (WO-39)', () => {
         await check.login(username, password);
         await check.logout();
         // Delete.
-        await rowOf(table, userId).getByTestId('admin-user-delete').click();
+        await rowMenuItem(page, rowOf(table, userId), 'admin-user-delete');
         await answered(page, 'DELETE', `/admin/users/${userId}`, () =>
           page.getByTestId('admin-confirm-ok').click(),
         );
@@ -1025,7 +1044,10 @@ test.describe('audit, privacy, about (WO-39)', () => {
         await page.goto(`/admin/audit?from=${from}&to=${to}`);
         await settled(page, 'admin-audit');
         await page.getByTestId('admin-audit-filter-actor').fill(seed.users.admin);
-        await page.getByTestId('admin-audit-filter-action').fill('TOKEN_ISSUED');
+        // The action filter is a searchable select over the closed list of event codes.
+        await page.getByTestId('admin-audit-filter-action').click();
+        await page.keyboard.type('token_issued');
+        await page.getByTestId('admin-audit-action-option-TOKEN_ISSUED').click();
         const { params, body } = await capture<{ data: ApiAuditRecord[] }>(
           page,
           'GET',

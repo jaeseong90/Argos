@@ -1,0 +1,30 @@
+Argos Java agent
+
+  argos-agent-<version>.jar   the agent (Java 8 or later; Java 8 needs update 252 or later for TLS)
+  install.sh                  installs, upgrades and rolls back the agent on a Linux host (root)
+  argos-agent.yml.example     an annotated configuration
+  README                      this file
+
+New installation, on the application host, as root. Issue the agent token first on the Argos host
+(sudo ./argos-compose.sh token create --app order-api --env prod) or on the application's page of
+the Argos administration; install.sh asks for it (hidden input) and stores it in
+/opt/argos-agent/token (0600):
+
+  sudo ./install.sh --app order-api --env prod --user <user of the application> --server argos.example.com:9100
+
+Add --ca-file <CA certificate (PEM)> when the application's JVM does not trust the CA of the Argos
+server certificate. install.sh creates /opt/argos-agent (0750, owned by that user), writes
+argos-agent.yml (0640) when it does not exist, runs "java -jar argos-agent.jar --check" as that user
+and prints the JVM option to add:
+
+  -javaagent:/opt/argos-agent/argos-agent.jar=config=/opt/argos-agent/argos-agent.yml
+
+Upgrade: download the tarball of the new server version and run install.sh again without options.
+It keeps argos-agent.yml and the token, installs the jar as versions/<version>/argos-agent.jar and
+switches the link argos-agent.jar to it. Running applications keep their version until they
+restart. The last 3 versions stay installed:
+
+  sudo ./install.sh --status      installed and active versions, JVMs that run an older one
+  sudo ./install.sh --rollback    back to the version installed before the active one
+
+./install.sh --help lists every option. The guide is docs/install/agent.md of Argos.

@@ -17,7 +17,10 @@ import {
   type KeyboardEvent,
   type Ref,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+
+import { watchTheme } from '../charts/themeWatch';
 
 import { XLogEngine, type EngineProps, type EngineSelection } from './engine';
 import { keyboardBandAction, nextKeyboardBand } from './keyboardBand';
@@ -91,8 +94,24 @@ export interface XLogCanvasProps {
    * PoC measurement option.
    */
   readonly pointLayerMaxDpr?: number;
-  /** Container height in CSS px. */
-  readonly height?: number;
+  /**
+   * Container height in CSS px, or 'fill': the plot takes the height of its parent, which sets it
+   * in CSS (the XLog screen: a share of the viewport, docs/15 §9.3).
+   */
+  readonly height?: number | 'fill';
+  /**
+   * The plot's own border and rounded frame (default). Off inside a card, which is already the
+   * frame (dashboard panel, custom dashboard widget, the XLog screen's chart card).
+   */
+  readonly framed?: boolean;
+  /** Bigger points when the plot holds few of them (renderer pointSizeFor). Default on. */
+  readonly autoPointSize?: boolean;
+  /**
+   * Where the colour legend goes: an element in the surrounding card's header (rendered there
+   * through a portal), or undefined for the line under the plot. While the element is not mounted
+   * yet (null) the legend is not rendered.
+   */
+  readonly legendTarget?: HTMLElement | null;
   /**
    * Collection outages (docs/14 `meta.outages`, C-5, D-18): hatched grey bands on the overlay,
    * with a legend line. None by default.
@@ -153,6 +172,9 @@ export function XLogCanvas({
   softwareCanvas = false,
   pointLayerMaxDpr = POINT_LAYER_MAX_DPR,
   height = 420,
+  framed = true,
+  autoPointSize = true,
+  legendTarget,
   outages = NO_OUTAGES,
   markers = NO_MARKERS,
   emphasizedMarkerId = null,
@@ -183,16 +205,28 @@ export function XLogCanvas({
 
   const subscribe = useCallback((onChange: () => void) => buffer.subscribe(onChange), [buffer]);
   const content = useSyncExternalStore(subscribe, () => contentKey(buffer));
+  // A colour theme change (ADR-0010 C-271): the mapping reads the point colours again and the
+  // engine its overlay colours, then everything is redrawn.
+  const [themeVersion, setThemeVersion] = useState(0);
+  useEffect(
+    () =>
+      watchTheme(() => {
+        setThemeVersion((version) => version + 1);
+        engineRef.current?.themeChanged();
+      }),
+    [],
+  );
   // Ranked again when the buffer's data is replaced (`content`, see contentKey).
   const { mapping } = useMemo(
     () => ({
       content,
+      themeVersion,
       mapping:
         colorBy === 'status'
           ? statusColorMapping()
           : categoryColorMapping(colorBy, buffer, dictionary),
     }),
-    [colorBy, buffer, dictionary, content],
+    [colorBy, buffer, dictionary, content, themeVersion],
   );
 
   const engineProps = useMemo<EngineProps>(
@@ -209,6 +243,7 @@ export function XLogCanvas({
       incremental,
       softwareCanvas,
       pointLayerMaxDpr,
+      autoPointSize,
       formatTime: format.axisTime,
       formatDuration: format.duration,
       formatThreshold: (ms) => format.duration(ms),
@@ -247,6 +282,7 @@ export function XLogCanvas({
       incremental,
       softwareCanvas,
       pointLayerMaxDpr,
+      autoPointSize,
       format,
       outages,
       markers,
@@ -336,9 +372,21 @@ export function XLogCanvas({
 
   const plotLabel = t('xlog:canvas.label', { count: buffer.size });
 
+  const fill = height === 'fill';
+  const frameClass = fill ? 'xlog-canvas-frame xlog-canvas-frame--fill' : 'xlog-canvas-frame';
+  const canvasClass = `xlog-canvas${framed ? '' : ' xlog-canvas--frameless'}${
+    fill ? ' xlog-canvas--fill' : ''
+  }`;
+  const legend = <XLogLegend mapping={mapping} dictionary={dictionary} />;
+
   return (
-    <div className="xlog-canvas-frame">
-      <div ref={containerRef} className="xlog-canvas" data-testid="xlog-canvas" style={{ height }}>
+    <div className={frameClass}>
+      <div
+        ref={containerRef}
+        className={canvasClass}
+        data-testid="xlog-canvas"
+        style={fill ? undefined : { height }}
+      >
         {keyboardSelection ? (
           // The focused plot is a slider over time: its value is the keyboard band's position
           // (arrow keys move it, Shift + arrows resize it, Enter selects it; docs/15 §13).
@@ -423,7 +471,11 @@ export function XLogCanvas({
           />
         )}
       </div>
-      <XLogLegend mapping={mapping} dictionary={dictionary} />
+      {legendTarget === undefined
+        ? legend
+        : legendTarget === null
+          ? null
+          : createPortal(legend, legendTarget)}
       {shownOutages > 0 ? (
         <p className="xlog-outage-legend" data-testid="xlog-outage-legend">
           <span className="xlog-outage-legend__swatch" aria-hidden="true" />

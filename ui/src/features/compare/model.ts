@@ -280,3 +280,239 @@ export function alignByOffset(
 export function toEpoch(ts: readonly string[]): number[] {
   return ts.map((value) => Date.parse(value));
 }
+
+/** Requests a service needs in each period before its p95 or error rate counts as a change. */
+export const MIN_REQUESTS = 20;
+/** Smallest relative p95 change and its smallest absolute size (ms) listed under "What changed". */
+export const MIN_P95_CHANGE = 0.1;
+export const MIN_P95_CHANGE_MS = 10;
+/** Smallest error-rate change (ratio points: 0.005 = 0.5 pp). */
+export const MIN_ERROR_RATE_CHANGE = 0.005;
+/** Smallest relative change of the time spent by a SQL statement or a host, and its size (ms). */
+export const MIN_TIME_CHANGE = 0.2;
+export const MIN_TIME_CHANGE_MS = 1000;
+/** Occurrences an error group needs to be listed as new (or as no longer seen). */
+export const MIN_ERROR_COUNT = 10;
+/** Items per direction, and per kind within a direction. */
+export const WHAT_CHANGED_SHOWN = 3;
+const PER_KIND = 2;
+/** A score above this ranks as this (a 50x change is not more urgent than a 10x one). */
+const SCORE_CAP = 10;
+
+export type ChangeKind =
+  'service_p95' | 'service_errors' | 'sql_time' | 'external_time' | 'new_error' | 'gone_error';
+
+/** One line of "What changed": a regression or an improvement of one service, SQL, host or error. */
+export interface ChangeItem {
+  readonly kind: ChangeKind;
+  readonly direction: 'worse' | 'better';
+  /** service_id, sql_id, host_id or group_id (the detail link). */
+  readonly key: string;
+  /** The collected name (render through SafeText). */
+  readonly name: string | null;
+  /** The value in the base period (p95 ms, error rate, time ms, occurrences); null when gone. */
+  readonly base: number | null;
+  /** The value in the comparison period (time scaled to the base length); null when new. */
+  readonly comparison: number | null;
+  /** Relative change (p95, time), ratio points (error rate), or 0 (new / gone error). */
+  readonly change: number;
+  /** Ranking weight: the relative size of the change. */
+  readonly score: number;
+}
+
+export interface WhatChangedInput {
+  readonly services?: {
+    readonly base: readonly ServiceStats[];
+    readonly comparison: readonly ServiceStats[];
+  };
+  readonly sql?: { readonly base: readonly SqlStats[]; readonly comparison: readonly SqlStats[] };
+  readonly external?: {
+    readonly base: readonly ExternalStats[];
+    readonly comparison: readonly ExternalStats[];
+  };
+  readonly errors?: {
+    readonly base: readonly ErrorGroup[];
+    readonly comparison: readonly ErrorGroup[];
+  };
+  /** Factor bringing the comparison period's time sums to the base period's length. */
+  readonly scale: number;
+}
+
+export interface WhatChanged {
+  readonly worse: readonly ChangeItem[];
+  readonly better: readonly ChangeItem[];
+}
+
+function serviceItems(
+  base: readonly ServiceStats[],
+  comparison: readonly ServiceStats[],
+): ChangeItem[] {
+  const out: ChangeItem[] = [];
+  for (const pair of pairRows(base, comparison, (row) => row.service_id)) {
+    const a = pair.base;
+    const b = pair.comparison;
+    if (a === null || b === null || a.count < MIN_REQUESTS || b.count < MIN_REQUESTS) {
+      continue;
+    }
+    const name = a.service;
+    if (a.p95_ms !== null && b.p95_ms !== null && b.p95_ms > 0) {
+      const change = (a.p95_ms - b.p95_ms) / b.p95_ms;
+      if (
+        Math.abs(change) >= MIN_P95_CHANGE &&
+        Math.abs(a.p95_ms - b.p95_ms) >= MIN_P95_CHANGE_MS
+      ) {
+        out.push({
+          kind: 'service_p95',
+          direction: change > 0 ? 'worse' : 'better',
+          key: pair.key,
+          name,
+          base: a.p95_ms,
+          comparison: b.p95_ms,
+          change,
+          score: Math.abs(change),
+        });
+      }
+    }
+    const rateA = a.error_rate;
+    const rateB = b.error_rate;
+    const diff = rateA === null || rateB === null ? 0 : rateA - rateB;
+    if (rateA !== null && rateB !== null && Math.abs(diff) >= MIN_ERROR_RATE_CHANGE) {
+      out.push({
+        kind: 'service_errors',
+        direction: diff > 0 ? 'worse' : 'better',
+        key: pair.key,
+        name,
+        base: rateA,
+        comparison: rateB,
+        change: diff,
+        // Relative to the larger of the old rate and 1%: 1% → 2% weighs like a doubled p95.
+        score: Math.abs(diff) / Math.max(rateB, 0.01),
+      });
+    }
+  }
+  return out;
+}
+
+function timeItems<Row extends SqlStats | ExternalStats>(
+  kind: 'sql_time' | 'external_time',
+  base: readonly Row[],
+  comparison: readonly Row[],
+  key: (row: Row) => string,
+  name: (row: Row) => string | null,
+  scale: number,
+): ChangeItem[] {
+  const out: ChangeItem[] = [];
+  // Only rows in both lists: each list is the top by time, so a row missing on one side may just
+  // be under the other period's cut.
+  for (const pair of pairRows(base, comparison, key)) {
+    if (pair.base === null || pair.comparison === null) {
+      continue;
+    }
+    const a = pair.base.sum_ms;
+    const b = pair.comparison.sum_ms * scale;
+    if (b <= 0) {
+      continue;
+    }
+    const change = (a - b) / b;
+    if (Math.abs(change) >= MIN_TIME_CHANGE && Math.abs(a - b) >= MIN_TIME_CHANGE_MS) {
+      out.push({
+        kind,
+        direction: change > 0 ? 'worse' : 'better',
+        key: pair.key,
+        name: name(pair.base),
+        base: a,
+        comparison: b,
+        change,
+        score: Math.abs(change),
+      });
+    }
+  }
+  return out;
+}
+
+function errorItems(base: readonly ErrorGroup[], comparison: readonly ErrorGroup[]): ChangeItem[] {
+  const { appeared, disappeared } = errorGroupChanges(base, comparison);
+  const item = (row: ErrorGroup, direction: 'worse' | 'better'): ChangeItem => ({
+    kind: direction === 'worse' ? 'new_error' : 'gone_error',
+    direction,
+    key: row.group_id,
+    name: row.error_class,
+    base: direction === 'worse' ? row.count : null,
+    comparison: direction === 'worse' ? null : row.count,
+    change: 0,
+    // A new error weighs like a doubled p95, a little more the more often it occurs.
+    score: 1 + Math.min(row.count / 1000, 1),
+  });
+  return [
+    ...appeared.filter((row) => row.count >= MIN_ERROR_COUNT).map((row) => item(row, 'worse')),
+    ...disappeared.filter((row) => row.count >= MIN_ERROR_COUNT).map((row) => item(row, 'better')),
+  ];
+}
+
+/** The largest scores first, at most PER_KIND of one kind, at most WHAT_CHANGED_SHOWN. */
+function pick(items: readonly ChangeItem[]): ChangeItem[] {
+  const sorted = [...items].sort(
+    (a, b) =>
+      Math.min(b.score, SCORE_CAP) - Math.min(a.score, SCORE_CAP) ||
+      a.kind.localeCompare(b.kind) ||
+      a.key.localeCompare(b.key),
+  );
+  const perKind = new Map<ChangeKind, number>();
+  const out: ChangeItem[] = [];
+  for (const item of sorted) {
+    const used = perKind.get(item.kind) ?? 0;
+    if (used >= PER_KIND) {
+      continue;
+    }
+    perKind.set(item.kind, used + 1);
+    out.push(item);
+    if (out.length === WHAT_CHANGED_SHOWN) {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * "What changed" between the periods (ADR-0010 C-271, review P3 #5): the largest regressions and
+ * improvements across service p95 and error rate, the time spent by SQL statements and external
+ * hosts, and error groups that appeared or disappeared, each over a noise threshold (the
+ * constants above). Lists that did not load are left out.
+ */
+export function whatChanged(input: WhatChangedInput): WhatChanged {
+  const items: ChangeItem[] = [];
+  if (input.services !== undefined) {
+    items.push(...serviceItems(input.services.base, input.services.comparison));
+  }
+  if (input.sql !== undefined) {
+    items.push(
+      ...timeItems(
+        'sql_time',
+        input.sql.base,
+        input.sql.comparison,
+        (row) => row.sql_id,
+        (row) => row.sql_normalized,
+        input.scale,
+      ),
+    );
+  }
+  if (input.external !== undefined) {
+    items.push(
+      ...timeItems(
+        'external_time',
+        input.external.base,
+        input.external.comparison,
+        (row) => row.host_id,
+        (row) => row.host,
+        input.scale,
+      ),
+    );
+  }
+  if (input.errors !== undefined) {
+    items.push(...errorItems(input.errors.base, input.errors.comparison));
+  }
+  return {
+    worse: pick(items.filter((item) => item.direction === 'worse')),
+    better: pick(items.filter((item) => item.direction === 'better')),
+  };
+}

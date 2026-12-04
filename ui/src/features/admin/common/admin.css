@@ -6,58 +6,42 @@
 .admin-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4, 16px);
+  gap: var(--space-3);
   min-width: 0;
 }
 
-.admin-page__header,
+/* The screen header is the shared PageHeader (no divider under it, like the analysis screens);
+   the page's 12px block gap already separates it from the first card. */
+.admin-page > .page-header {
+  margin-bottom: 0;
+}
+
 .admin-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2, 8px) var(--space-4, 16px);
+  gap: var(--space-2) var(--space-4);
   min-width: 0;
-}
-
-.admin-page__header {
-  padding-bottom: var(--space-3, 12px);
-  border-bottom: 1px solid var(--color-border);
-}
-
-/* Filters and pickers of a list sit in one quiet bar above the table. */
-.admin-toolbar {
-  justify-content: flex-start;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-bg);
-  box-shadow: var(--shadow-card);
-}
-
-.admin-page__title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
 }
 
 .admin-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-4, 16px);
+  padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
 .admin-panel__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
+  color: var(--color-text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 20px;
 }
 
 .admin-muted {
@@ -70,15 +54,6 @@
   overflow-wrap: anywhere;
 }
 
-.admin-warning {
-  margin: 0;
-  padding: var(--space-2, 8px);
-  border-radius: var(--radius, 6px);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  overflow-wrap: anywhere;
-}
-
 .admin-error {
   margin: 0;
   color: var(--color-error-text);
@@ -88,13 +63,13 @@
 .admin-actions {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
 }
 
 .admin-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -105,21 +80,21 @@
 .admin-field__help {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .admin-field--inline {
   flex-direction: row;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .admin-input,
 .admin-select {
   min-height: 32px;
-  padding: 0 var(--space-2, 8px);
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius, 6px);
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
@@ -154,10 +129,19 @@
 
 .admin-badge {
   display: inline-block;
-  padding: 1px var(--space-2, 8px);
+  padding: 1px var(--space-2);
   border-radius: 999px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+/* A small "default" mark after a value inherited from a default (the tooltip explains it). */
+.admin-badge--default {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
 }
 
 .admin-badge--warn {
@@ -180,37 +164,6 @@
   color: var(--color-warning-text);
 }
 
-/* View switch (instances / collection health) as one segmented control. */
-.admin-tabs {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius, 6px);
-  background: var(--color-surface);
-}
-
-.admin-tab {
-  padding: var(--space-1, 4px) var(--space-3, 12px);
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.admin-tab:hover {
-  color: var(--color-text);
-}
-
-.admin-tab--on {
-  background: var(--color-bg);
-  color: var(--color-text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(31 35 40 / 12%);
-}
-
 .admin-secret {
   width: 100%;
   font-family: var(--font-mono, monospace);
@@ -219,7 +172,7 @@
 .admin-checklist {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -228,13 +181,13 @@
 .admin-checklist label {
   display: inline-flex;
   align-items: flex-start;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .admin-dl {
   display: grid;
   grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
-  gap: var(--space-1, 4px) var(--space-3, 12px);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
 }
 
@@ -255,32 +208,33 @@
   z-index: 900;
   display: flex;
   justify-content: flex-end;
-  background: rgb(0 0 0 / 30%);
+  background: var(--scrim);
 }
 
 .admin-drawer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3);
   width: min(640px, 100%);
   height: 100%;
-  padding: var(--space-4, 16px);
+  padding: var(--space-4);
   overflow-y: auto;
-  background: var(--color-bg);
-  box-shadow: -2px 0 8px rgb(0 0 0 / 15%);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-drawer);
 }
 
 .admin-drawer__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2);
 }
 
 .admin-drawer__title {
   margin: 0;
-  font-size: var(--fs-lg, 15px);
-  font-weight: 600;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 28px;
 }
 
 /* One line in a fixed-height table row; the full value is in the title tooltip. */
@@ -299,14 +253,14 @@
 .admin-page .data-table__cell .control-button {
   min-height: 22px;
   padding: 0 6px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 /* A form of several fields: label above the input, help below, columns that wrap evenly. */
 .admin-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-3, 12px) var(--space-4, 16px);
+  gap: var(--space-3) var(--space-4);
   align-items: start;
 }
 
@@ -321,7 +275,7 @@
   min-height: 22px;
   height: 22px;
   padding: 0 6px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-sm);
 }
 
 .data-table__cell .admin-input:focus,
@@ -344,4 +298,397 @@
 .data-table__cell .admin-actions:has(> .admin-input) {
   display: flex;
   width: 100%;
+}
+
+/* A table in a card (docs/15 §13.1 "카드"): the card frames it; the table's own frame and shadow go,
+   its toolbar (filters left, row count, Columns and CSV right) takes the card's side padding. */
+.admin-table-card .data-table__toolbar {
+  flex-wrap: wrap;
+  min-height: 32px;
+  padding: 0 var(--space-4);
+}
+
+.admin-table-card .data-table__scroll {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  box-shadow: none;
+}
+
+/* A table inside a panel keeps its frame but no shadow (docs/15 §13.1 "카드"). */
+.admin-panel .data-table__scroll {
+  box-shadow: none;
+}
+
+/* Loading, empty and error states inside a table card keep the card's side padding. */
+.admin-table-card__state {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+/* A search box at the start of a table toolbar (no label row of its own: placeholder + aria-label). */
+.admin-search {
+  width: 240px;
+  max-width: 100%;
+}
+
+/* Filters of a list in the card toolbar: one wrapping row, controls 32px. */
+.admin-filters {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.admin-filters__end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* Application health in the applications list: a status dot, "3/5 up" and a small bar. */
+.admin-app-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-app-name a {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-health {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The health as a pill with words: a dot in the status colour and "2/3 up" in the status text
+   colour on its faint tint (docs/15 §13.1 상태 알약). */
+.admin-health__pill {
+  --admin-health-dot: var(--status-unknown);
+
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.admin-health__pill[data-health='up'] {
+  --admin-health-dot: var(--status-up);
+
+  border-color: var(--status-up-border);
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+}
+
+.admin-health__pill[data-health='partial'] {
+  --admin-health-dot: var(--status-warn);
+
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.admin-health__pill[data-health='down'] {
+  --admin-health-dot: var(--status-down);
+
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--color-error-text);
+}
+
+.admin-health__pill[data-health='none'] {
+  color: var(--color-text-muted);
+}
+
+.admin-health__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--admin-health-dot);
+}
+
+.admin-health__text {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-health__bar {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 1px;
+  min-width: 32px;
+  max-width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.admin-health__fill {
+  display: block;
+  height: 100%;
+  background: var(--status-up);
+}
+
+.admin-health__fill[data-health='partial'] {
+  background: var(--status-warn);
+}
+
+.admin-health__fill--down {
+  background: var(--status-down);
+}
+
+/* Role chips of the users list. */
+.admin-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* Roles are not states: neutral chips (green read as "up", round 3 review P2); the administrator
+   is told apart by a stronger border and weight. */
+.admin-chip[data-role='admin'] {
+  border-color: var(--color-border-strong);
+  font-weight: 600;
+}
+
+/* Install guide steps: a numbered title, one line of help, the snippet and its copy button. */
+.admin-step__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.admin-step__number {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-primary);
+  border-radius: 50%;
+  color: var(--color-primary);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.admin-step__copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.admin-manual > summary {
+  color: var(--color-text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-manual[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.admin-manual__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Key facts in a row of figures (About, instance counts): label 12px muted over a KPI value. */
+.admin-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.admin-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-figure dt {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.admin-figure dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-figure__value {
+  color: var(--color-text);
+  font-size: var(--fs-kpi);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 28px;
+}
+
+.admin-figure--wide {
+  grid-column: 1 / -1;
+}
+
+.admin-figure__sub {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.admin-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-links li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+@media (width < 1200px) {
+  .admin-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The summary strip of an administration list (SummaryStrip.tsx): one white card, items split by
+   thin rules, a 12px label, the 22px figure and an optional muted line. */
+.admin-summary {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.admin-summary__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 0;
+}
+
+.admin-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.admin-summary__item:first-child {
+  border-left: 0;
+}
+
+.admin-summary__label {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-summary__value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.admin-summary__note {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-summary__item[data-tone='up'] .kpi-value__number {
+  color: var(--status-up-text);
+}
+
+.admin-summary__item[data-tone='warn'] .kpi-value__number {
+  color: var(--status-warn-text);
+}
+
+.admin-summary__item[data-tone='down'] .kpi-value__number {
+  color: var(--color-error-text);
+}
+
+/* The table's row count and Columns inside a filter row (DataTable toolbarTarget). */
+.admin-table-tools {
+  display: inline-flex;
+  align-items: center;
+}
+
+.admin-table-tools:empty {
+  display: none;
+}
+
+/* A row's disclosure button (audit details): a chevron that turns down while the row is open. */
+.admin-disclosure > span,
+.admin-disclosure > .anticon {
+  transition: transform 150ms ease;
+}
+
+.admin-disclosure[aria-expanded='true'] > span,
+.admin-disclosure[aria-expanded='true'] > .anticon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-disclosure > span,
+  .admin-disclosure > .anticon {
+    transition: none;
+  }
+}
+
+/* A path or command word inside a sentence: monospace, never broken across lines. */
+.admin-code-word {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }

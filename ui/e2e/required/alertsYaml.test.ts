@@ -203,14 +203,14 @@ describe('alert value text oracle (rule.unit, ADR-0010 C-227 (4))', () => {
     expect(alertNumberText(90, 'seconds')).toMatch(/1\s?m/);
     expect(alertNumberText(12.5, 'per_second')).toMatch(/12\.5/);
     expect(alertNumberText(0.875, 'score')).toBe('0.88');
-    expect(alertNumberText(1234, 'count')).toMatch(/1,234|1\.2\s?K/i);
+    expect(alertNumberText(1234, 'count')).toBe('1,234');
+    expect(alertNumberText(0.05, 'ratio')).toBe('5%');
+    expect(alertNumberText(1500, 'ms')).toBe('1.5s');
     expect(alertNumberText(3, null)).toBe('3');
   });
 
   it('shows value / threshold, the dash for a missing part, UP or DOWN for state', () => {
-    expect(squashText(alertValueText(0.06, 0.05, 'ratio'))).toBe(
-      `${formatPercent(0.06, 'en')} / ${formatPercent(0.05, 'en')}`,
-    );
+    expect(squashText(alertValueText(0.06, 0.05, 'ratio'))).toBe('6% / 5%');
     expect(squashText(alertValueText(0.06, 0.05, 'ratio'))).toMatch(/^6(\.0+)?% \/ 5(\.0+)?%$/);
     expect(alertValueText(null, 0.05, 'ratio')).toBe(`— / ${alertNumberText(0.05, 'ratio')}`);
     expect(alertValueText(0, null, 'count')).toBe(`${alertNumberText(0, 'count')} / —`);
@@ -300,8 +300,8 @@ describe('alertsChecks helpers', () => {
     expect(errorDetails(null)).toEqual([]);
   });
 
-  it('names the 10 history columns and every rule editor field of the contract', () => {
-    expect(ALERT_COLUMNS).toHaveLength(10);
+  it('names the 9 history columns (10 items) and every rule editor field of the contract', () => {
+    expect(ALERT_COLUMNS).toHaveLength(9);
     expect(RULE_FIELDS).toHaveLength(26);
     expect(new Set(RULE_FIELDS).size).toBe(RULE_FIELDS.length);
   });

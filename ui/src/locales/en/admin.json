@@ -21,14 +21,18 @@
       "passwordChange": "Give it to the user over a private channel. They choose their own password at the first login.",
       "previousValid": "The previous token keeps working until {{time}}.",
       "store": "Save it in the token file on each host (permissions 0600), never in argos-agent.yml or a repository.",
-      "close": "I have copied it"
+      "close": "I have copied it",
+      "installTitle": "Install the agent with this token",
+      "installHelp": "On the application host (Linux): download the agent from this server and run install.sh as root. It asks for this token (the input is hidden). Replace <app-user> with the account that runs the application.",
+      "lineHelp": "Then add this option to the application's JVM and restart the application:",
+      "upgradeHelp": "To upgrade after the Argos server is upgraded, run the same commands again; install.sh --status shows the versions in use. A new version applies at the next restart of the application."
     }
   },
   "apps": {
     "title": "Applications",
     "readOnly": "Read only: changes need the administrator role.",
-    "search": "Name",
-    "instancesUp": "{{up, number}} up / {{total, number}}",
+    "search": "Search applications by name",
+    "instancesUp": "{{up, number}}/{{total, number}} up",
     "rulesApplied": "Applied",
     "rulesNotApplied": "Not applied",
     "rulesFailed": "The application was saved, but the recommended alert rules could not be applied. Open it again and retry.",
@@ -47,13 +51,15 @@
       "inherit": "Environment default",
       "auto": "Automatic",
       "approval": "Approval",
-      "inheritedMark": "(environment default)"
+      "inheritedBadge": "default",
+      "inheritedTooltip": "The environment's default policy: this application sets none."
     },
     "action": {
       "new": "New application",
       "edit": "Edit",
       "delete": "Delete",
-      "install": "Install guide"
+      "install": "Install guide",
+      "more": "More actions for this application"
     },
     "empty": {
       "title": "No applications yet.",
@@ -87,6 +93,26 @@
         "group": "The group has at most 64 characters, without control characters.",
         "apdex": "Apdex T is a whole number of milliseconds from 1 to 65535."
       }
+    },
+    "description": "Every application Argos monitors: whether its agents are connected, how new agents register and when data last arrived.",
+    "searchPlaceholder": "Search by name",
+    "health": {
+      "none": "No instance yet",
+      "up_one": "The instance is up",
+      "up_other": "All {{count, number}} instances are up",
+      "down_one": "The instance is not up",
+      "down_other": "None of the {{count, number}} instances is up",
+      "partial": "{{up, number}} of {{total, number}} instances are up"
+    },
+    "noAgents": "No agents",
+    "summary": {
+      "label": "Summary of the applications",
+      "apps": "Applications",
+      "agentsUp": "Agents up",
+      "noAgentsYet": "No agent has connected yet",
+      "lastData": "Last data",
+      "withoutAgents": "Without agents",
+      "withoutRules": "Recommended rules not applied"
     }
   },
   "pending": {
@@ -109,13 +135,14 @@
     "empty": {
       "title": "No registration is waiting.",
       "description": "Agents of unregistered applications appear here when their environment asks for approval."
-    }
+    },
+    "more": "More actions for this request"
   },
   "instances": {
     "title": "Instances",
     "tabList": "Instances",
     "tabCollection": "Collection health",
-    "showArchived": "Archived instances",
+    "showArchived": "Show archived instances",
     "autoArchive": "Instances without a connection for {{days, number}} days are archived automatically; a reconnect lists them again. Only archived instances can be deleted.",
     "column": {
       "state": "State",
@@ -123,7 +150,7 @@
       "agent_version": "Agent version",
       "config_hash": "Configuration hash",
       "last_heartbeat": "Last heartbeat",
-      "drops": "Drops (24 h)",
+      "drops": "Drops (24h)",
       "clock_skew": "Clock offset",
       "modules_disabled": "Disabled modules",
       "ip_mode": "IP capture"
@@ -146,7 +173,8 @@
     "deleteImpact": "Deletes the archived instance and its command history. Its events and collected data stay until their retention ends.",
     "noApp": {
       "title": "No application yet.",
-      "description": "Register an application on the Applications screen, then attach an agent."
+      "description": "Register an application on the Applications screen, then attach an agent.",
+      "action": "Open Applications"
     },
     "empty": {
       "title": "No instance of this application.",
@@ -155,7 +183,23 @@
     "emptyArchived": {
       "title": "No archived instance.",
       "description": "Instances are archived after 7 days without a connection, or by an operator."
-    }
+    },
+    "description": "The agents of an application: whether each is connected, which agent version it runs and how well it sends data.",
+    "viewLabel": "View",
+    "autoArchiveLabel": "About archiving",
+    "updateAvailable": "Update available",
+    "updateTooltip": "The server runs {{version}}. Install the agent of this version from this server (install guide of the application); it applies at the next restart of the application.",
+    "summary": {
+      "label": "Summary of the instances",
+      "total": "Instances",
+      "up": "Up",
+      "warn": "Warning",
+      "stale": "Not responding",
+      "down": "Down",
+      "outdated": "Outdated agents"
+    },
+    "archiveWhenDisconnected": "Archive (not while connected)",
+    "more": "Actions for this instance"
   },
   "collection": {
     "title": "Collection health ranking",
@@ -171,7 +215,8 @@
     "empty": {
       "title": "No instance reported collection data in this range.",
       "description": "Widen the time range, or check that the agents are connected."
-    }
+    },
+    "helpLabel": "About these figures"
   },
   "tokens": {
     "title": "Agent tokens",
@@ -212,23 +257,26 @@
     "revokeImpact_other": "The token stops working at once. Its {{count, number}} live agent sessions end within 5 seconds.",
     "revokeSessions_one": "{{count, number}} live agent session ends immediately.",
     "revokeSessions_other": "{{count, number}} live agent sessions end immediately.",
-    "reason": "Reason (required, kept in the audit log)"
+    "reason": "Reason (required, kept in the audit log)",
+    "description": "Agents authenticate with a token of their application. Issue, rotate and revoke the tokens here.",
+    "helpLabel": "About tokens",
+    "more": "More actions for token {{prefix}}"
   },
   "install": {
-    "title": "Install guide:",
+    "title": "Install the agent:",
     "close": "Close",
     "copy": "Copy",
     "copied": "Copied.",
     "copyFailed": "Could not copy. Select the text and copy it yourself.",
-    "tokenTitle": "1. Token file",
-    "token": "Save the application's agent token in {{file}} on each host (owner only, permissions 0600). The token is never part of these snippets.",
+    "tokenTitle": "Have the application's token ready",
+    "token": "install.sh asks for the application's agent token (the input is hidden) and saves it in the token file (permissions 0600). A token is shown only once, when it is issued.",
     "tokensLink": "Issue a token",
-    "addressNote": "The collector address is the host this browser reached, port 9100. If agents reach Argos through another address (proxy, NAT), use that one; the token issue answer shows the configured address.",
-    "javaagentTitle": "2. JVM options",
+    "addressNote": "--server is the host this browser reached, port 9100. If agents reach Argos through another address (proxy, NAT), use that one; the token issue answer shows the configured address.",
+    "javaagentTitle": "JVM options",
     "javaagentHelp": "Add these options to the application's JVM, for example in JAVA_OPTS.",
     "ymlTitle": "Or: argos-agent.yml",
     "ymlHelp": "Put the settings in argos-agent.yml next to the agent jar and start the JVM with {{line}}.",
-    "checkTitle": "3. Check before you start",
+    "checkTitle": "Check before you start",
     "checkHelp": "Runs on the host without attaching to the application: configuration, token file, collector connection and supported libraries.",
     "compatTitle": "Compatibility",
     "compat": "Supported JDKs, servers, frameworks and drivers: section \"Compatibility targets (1.0)\" of README.md in the Argos distribution, and docs/agent-config.md for every agent setting.",
@@ -238,11 +286,26 @@
       "selfDiag": "Check that its self-diagnosis reports no error and it is UP on the Instances screen.",
       "compare": "Compare its response time and error rate with an instance without the agent for a while.",
       "rollout": "Then roll out to the remaining instances."
-    }
+    },
+    "intro": "On the application host (Linux, root): download the agent from this server, run install.sh once, add one JVM option and restart the application.",
+    "downloadTitle": "Download the agent from this server",
+    "downloadHelp": "The server serves the agent of its own version; no login is needed.",
+    "installTitle": "Install",
+    "installHelp": "Run it as root. It creates /opt/argos-agent with argos-agent.yml and the token file, and runs the pre-flight check as the application user.",
+    "userHelp": "Replace <app-user> with the account that runs the application (for example tomcat).",
+    "lineTitle": "Add the JVM option and restart",
+    "lineHelp": "Add this option to the application's JVM, then restart the application.",
+    "lineWhere": "java -jar: before -jar. Tomcat: CATALINA_OPTS in bin/setenv.sh. systemd: Environment=\"JAVA_TOOL_OPTIONS=-javaagent:…\". The agent log /opt/argos-agent/logs/argos-agent.log then reports \"collector session established\".",
+    "upgradeTitle": "Upgrade and roll back",
+    "upgradeNote": "After the Argos server is upgraded, run the same download and install.sh again on each host (without options: argos-agent.yml and the token stay). The new version applies at the next restart of the application.",
+    "statusTitle": "Versions in use",
+    "statusHelp": "--status shows the active and installed versions and the applications that still run an older one; --rollback returns to the version installed before.",
+    "manualTitle": "Manual setup (other systems, container images)",
+    "manualHelp": "Copy the jar (/downloads/argos-agent.jar) to the host, save the token in {{file}} (owner only, permissions 0600), then use the JVM options or argos-agent.yml below."
   },
   "users": {
     "title": "Users",
-    "search": "User name",
+    "search": "Search users by name",
     "create": "New user",
     "column": {
       "username": "User name",
@@ -259,8 +322,8 @@
       "admin": "Administrator"
     },
     "lockedUntil": "until",
-    "piiView": "Can view",
-    "piiAdminOnly": "Administrators only",
+    "piiView": "View personal data",
+    "piiAdminOnly": "Admins only",
     "enable": "Enable",
     "disable": "Disable",
     "revokeSessions": "End sessions",
@@ -295,7 +358,15 @@
     "newPassword": "New password",
     "passwordHelp": "At least {{min, number}} characters; the server also refuses common passwords.",
     "deleteTitle": "Delete user",
-    "deleteImpact": "The account is anonymised and disabled and its sessions end. The audit log keeps its name. The last administrator cannot be deleted."
+    "deleteImpact": "The account is anonymised and disabled and its sessions end. The audit log keeps its name. The last administrator cannot be deleted.",
+    "description": "The people who can sign in to Argos and what each of them may do.",
+    "searchPlaceholder": "Search by user name",
+    "changeRole": "Change role",
+    "newRole": "New role",
+    "deleteSelf": "Delete (not your own account)",
+    "more": "More actions for this user",
+    "piiAllowed": "Allowed",
+    "piiNotAllowed": "Not allowed"
   },
   "about": {
     "title": "About Argos",
@@ -305,7 +376,7 @@
     "protocol": "Agent protocol version",
     "uptime": "Server uptime",
     "supportPolicy": "Support policy",
-    "supportPolicyAt": "See",
+    "supportPolicyAt": "In the Argos distribution:",
     "noSupportPolicy": "Not given by this build.",
     "versionMismatch": "The UI and the server report different versions. Reload the page; if it stays, the server serves an older UI build.",
     "agentVersions": "Agent versions in use",
@@ -315,7 +386,18 @@
     "noAgents": {
       "title": "No agent is registered.",
       "description": "Attach an agent with the install guide of an application."
-    }
+    },
+    "description": "The versions of this installation, the agents in use, and where to find the licenses and the agent download.",
+    "versionsTitle": "Versions",
+    "versionsDescription": "This server, its web UI and the agent protocol.",
+    "agentVersionsDescription": "Registered instances by agent version.",
+    "linksTitle": "Resources",
+    "licensesLink": "Open source licenses",
+    "licensesHelp": "Third-party components shipped with the server, the UI and the agent.",
+    "downloadLink": "Download the agent (argos-agent.tar.gz)",
+    "installLink": "Agent install guide",
+    "installHelp": "Open the install guide of an application on the Applications screen.",
+    "downloadHelpJar": "The agent of this server's version with install.sh; the jar alone is at [[jar]]."
   },
   "licenses": {
     "title": "Open-source licenses",
@@ -487,7 +569,8 @@
       "more": "Show older changes",
       "emptyTitle": "No changes yet",
       "emptyDescription": "Changes made here or with the kill switch appear in this list."
-    }
+    },
+    "description": "Change the agent settings of an application without a restart, and see where each change was applied."
   },
   "killSwitch": {
     "title": "Kill switch",
@@ -608,7 +691,8 @@
         "warnings": "Warnings",
         "finishedAt": "Finished"
       }
-    }
+    },
+    "description": "Which personal data Argos collects, how long it keeps data, and requests to delete a person's data."
   },
   "retention": {
     "title": "Data retention",
@@ -646,14 +730,16 @@
       "actor": "Actor",
       "action": "Action",
       "targetType": "Target type",
-      "targetId": "Target id"
+      "targetId": "Target id",
+      "anyAction": "Any action",
+      "anyTargetType": "Any target type"
     },
     "apply": "Apply filters",
     "clear": "Clear filters",
     "export": "Export CSV",
     "exporting": "Exporting…",
     "exportRateLimited": "At most 10 exports a minute. Try again shortly.",
-    "exportRetry": "At most 10 exports a minute. Try again in {{seconds, number}} s.",
+    "exportRetry": "At most 10 exports a minute. Try again in {{seconds, number}}s.",
     "more": "Show older records",
     "show": "Details",
     "hide": "Hide",
@@ -683,6 +769,111 @@
       "success": "Success",
       "failure": "Failure",
       "rejected": "Rejected"
-    }
+    },
+    "action": {
+      "loginSuccess": "Signed in",
+      "loginFailed": "Sign-in failed",
+      "accountLocked": "Account locked",
+      "accountUnlocked": "Account unlocked",
+      "logout": "Signed out",
+      "sessionRevoked": "Session ended",
+      "sessionReuseDetected": "Session reuse detected",
+      "kioskSessionIssued": "Wall display session issued",
+      "passwordChanged": "Password changed",
+      "passwordReset": "Password reset",
+      "mustChangeEnforced": "Password change required",
+      "tokenIssued": "Agent token issued",
+      "tokenRotated": "Agent token rotated",
+      "tokenRevoked": "Agent token revoked",
+      "tokenExpired": "Agent token expired",
+      "agentAuthFailed": "Agent sign-in failed",
+      "agentAuthBlocked": "Agent sign-in blocked",
+      "agentSessionRejected": "Agent session refused",
+      "userCreated": "User created",
+      "userUpdated": "User changed",
+      "userDisabled": "User disabled",
+      "roleChanged": "Role changed",
+      "userDeleted": "User deleted",
+      "appCreated": "Application created",
+      "appUpdated": "Application changed",
+      "appDeleted": "Application deleted",
+      "appApproved": "Application approved",
+      "appRejected": "Application refused",
+      "instanceArchived": "Instance archived",
+      "instanceDeleted": "Instance deleted",
+      "eventCreated": "Event added",
+      "eventDeleted": "Event deleted",
+      "commandRequested": "Command requested",
+      "commandSent": "Command sent",
+      "commandCompleted": "Command completed",
+      "commandRejected": "Command refused",
+      "commandExpired": "Command expired",
+      "commandResultViewed": "Command result viewed",
+      "configPush": "Configuration sent",
+      "configRollback": "Configuration reverted",
+      "killSwitch": "Kill switch changed",
+      "customMethodChanged": "Custom methods changed",
+      "configChangeCreated": "Configuration change requested",
+      "configChangeApplied": "Configuration change applied",
+      "sensitiveView": "Sensitive data viewed",
+      "exportCsv": "CSV exported",
+      "auditLogViewed": "Audit log viewed",
+      "auditLogExported": "Audit log exported",
+      "privacySettingChanged": "Privacy setting changed",
+      "retentionChanged": "Retention changed",
+      "retentionEmergencyDrop": "Emergency data removal",
+      "privacyDeleteRequested": "Personal data deletion requested",
+      "privacyDeleteCompleted": "Personal data deletion completed",
+      "ruleCreated": "Alert rule created",
+      "ruleUpdated": "Alert rule changed",
+      "ruleDeleted": "Alert rule deleted",
+      "ruleDisabled": "Alert rule turned off",
+      "ruleAcked": "Alert acknowledged",
+      "muteCreated": "Mute started",
+      "muteDeleted": "Mute removed",
+      "channelCreated": "Notification channel created",
+      "channelUpdated": "Notification channel changed",
+      "channelDeleted": "Notification channel deleted",
+      "channelTestSent": "Test notification sent",
+      "channelSigningKeyRotated": "Channel signing key rotated",
+      "setupCompleted": "Setup completed",
+      "tlsReloaded": "TLS certificate reloaded",
+      "masterKeyRotated": "Master key rotated",
+      "serverStarted": "Server started",
+      "migrationApplied": "Database migration applied",
+      "rollupRebuilt": "Rollups rebuilt",
+      "consistencyChecked": "Consistency checked",
+      "apdexReapplied": "Apdex re-applied",
+      "adminCommandExecuted": "Admin command run"
+    },
+    "description": "Who did what and when: sign-ins and changes to applications, tokens, users, settings and alerts.",
+    "targetType": {
+      "app": "Application",
+      "instance": "Instance",
+      "token": "Token",
+      "pending_registration": "Registration request",
+      "user": "User",
+      "session": "Session",
+      "rule": "Alert rule",
+      "alert_event": "Alert",
+      "mute": "Alert mute",
+      "channel": "Notification channel",
+      "config_change": "Configuration change",
+      "command": "Command",
+      "event": "Event",
+      "transaction": "Transaction",
+      "view": "Screen",
+      "privacy_job": "Deletion request",
+      "retention": "Retention",
+      "partition": "Partition",
+      "setting": "Setting",
+      "audit_log": "Audit log",
+      "address": "Address",
+      "tls_listener": "TLS listener",
+      "master_key": "Master key",
+      "schema": "Database schema",
+      "server": "Server"
+    },
+    "showLabel": "Show the details of this entry"
   }
 }

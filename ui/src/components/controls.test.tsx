@@ -110,8 +110,10 @@ describe('TimeRangePicker (docs/15 §5, §6.5)', () => {
       showLiveResume: true,
     });
     const { rerender } = render(<TimeRangePicker {...props} />, { wrapper });
-    expect(screen.getByTestId('time-range-preset')).toHaveTextContent(
-      '11/14/2026, 09:00:00 – 11/14/2026, 09:30:00',
+    // Inside one day the date is written once; the tooltip keeps the full range with its offset.
+    expect(screen.getByTestId('time-range-preset')).toHaveTextContent('11-14 09:00:00 – 09:30:00');
+    expect(screen.getByTestId('time-range-preset').getAttribute('title')).toContain(
+      '2026-11-14 09:00:00',
     );
     expect(screen.getByTestId('time-range-preset')).toHaveAttribute('data-range', 'absolute');
     expect(screen.getByTestId('live-toggle')).toHaveAttribute('aria-pressed', 'false');

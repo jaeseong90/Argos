@@ -129,6 +129,9 @@ class ServerWiringIT {
     roles.put(users + "unlock", "admin");
     roles.put("io.argos.server.web.CspReportController#report", "public");
     roles.put("io.argos.server.web.IndexHtmlController#page", "public");
+    // ADR-0010 C-273: the agent downloads (GET /downloads/argos-agent.tar.gz, .jar).
+    roles.put("io.argos.server.web.AgentDownloadController#agentTarball", "public");
+    roles.put("io.argos.server.web.AgentDownloadController#agentJar", "public");
     roles.put("io.argos.server.api.error.ApiErrorController#error", "public");
     roles.put("org.springdoc.webmvc.api.OpenApiWebMvcResource#openapiJson", "viewer");
     roles.put("org.springdoc.webmvc.api.OpenApiWebMvcResource#openapiYaml", "viewer");

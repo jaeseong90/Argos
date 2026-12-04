@@ -4,21 +4,21 @@
     "env": "$t(common:term.applicationMap)"
   },
   "subtitle": {
-    "app": "왼쪽은 부르는 쪽, 오른쪽은 불리는 쪽",
-    "env": "이 환경의 모든 애플리케이션과 쓰는 데이터베이스·외부 호스트",
-    "allEnvs": "모든 애플리케이션과 쓰는 데이터베이스·외부 호스트",
+    "app": "이 애플리케이션을 부르는 쪽(왼쪽)과 이 애플리케이션이 부르는 대상(오른쪽)입니다.",
+    "env": "이 환경의 애플리케이션끼리의 호출과 각 애플리케이션이 쓰는 데이터베이스·외부 호스트입니다.",
+    "allEnvs": "애플리케이션끼리의 호출과 각 애플리케이션이 쓰는 데이터베이스·외부 호스트입니다.",
     "envLabel": "환경"
   },
   "depth": {
     "label": "이 애플리케이션에서 몇 단계까지",
-    "one": "1단계",
-    "two": "2단계"
+    "one": "직접 연결",
+    "two": "2단계까지"
   },
   "controls": {
     "zoomIn": "확대",
     "zoomOut": "축소",
     "fit": "화면에 맞추기",
-    "resetLayout": "배치 되돌리기",
+    "resetLayout": "위치 초기화",
     "resetLayoutHint": "옮긴 노드를 자동 배치 자리로 되돌립니다",
     "canvas": "애플리케이션·데이터베이스·외부 호스트 맵. Tab으로 노드를 옮겨 다니고 Enter로 상세를 엽니다. Shift와 방향키로 선택한 노드를 옮깁니다.",
     "zoomGroup": "확대·축소"
@@ -31,19 +31,16 @@
   "metric": {
     "tps": "TPS",
     "p95": "p95",
-    "errorRate": "에러",
+    "errorRate": "에러율",
     "calls": "호출",
     "transactions": "트랜잭션",
     "executions": "실행",
-    "callsPerMin": "분당 호출",
-    "sqlTime": "SQL 시간",
+    "callsPerMin": "초당 호출",
+    "sqlTime": "SQL 시간 합계",
     "timeoutRate": "타임아웃",
     "avg": "평균",
     "timeShare": "호출한 쪽 시간 비중",
     "estimated": "p95는 응답시간 구간으로 추정한 값입니다"
-  },
-  "unit": {
-    "perMin": "{{value}}/분"
   },
   "node": {
     "centre": "이 애플리케이션",
@@ -55,8 +52,7 @@
     }
   },
   "edge": {
-    "aria": "호출, 분당 {{rate}}, 에러율 {{errors}}. Enter로 상세를 엽니다.",
-    "callsPerMin": "{{value}}/분"
+    "aria": "호출 {{rate}}, 에러율 {{errors}}. Enter로 상세를 엽니다."
   },
   "panel": {
     "close": "상세 닫기",
@@ -70,7 +66,7 @@
     "callers": "부르는 쪽",
     "callees": "부르는 대상",
     "none": "이 범위에는 없습니다",
-    "reachedAs": "불린 주소",
+    "reachedAs": "호출된 주소",
     "notInstrumented": "Argos가 모니터링하지 않는 호스트입니다. 수치는 부르는 쪽의 외부 호출 통계입니다.",
     "edgeTitle": "호출",
     "from": "부르는 쪽",
@@ -89,11 +85,12 @@
     "app": "애플리케이션",
     "db": "데이터베이스",
     "external": "외부 호스트",
-    "width": "선 굵기: 분당 호출",
+    "width": "선 굵기: 초당 호출",
     "ok": "에러 1% 미만",
     "warn": "에러 1~5%",
     "critical": "에러 5% 이상",
-    "trace": "점선: 트레이스 기준"
+    "trace": "점선: 트레이스 기준",
+    "group": "애플리케이션별 묶음"
   },
   "empty": {
     "title": "이 범위에는 애플리케이션 호출이 없습니다.",
@@ -110,5 +107,21 @@
   },
   "loading": {
     "label": "맵을 불러오는 중"
+  },
+  "deps": {
+    "label": "데이터베이스·외부 호스트",
+    "grouped": "앱별로 묶기",
+    "all": "모두 보기",
+    "hint_other": "데이터베이스와 외부 호스트를 애플리케이션별로 묶었습니다(묶음 {{count, number}}개). 묶음을 누르면 펼쳐집니다."
+  },
+  "group": {
+    "databases_other": "DB {{count, number}}개",
+    "hosts_other": "호스트 {{count, number}}개",
+    "show": "펼치기",
+    "aria": {
+      "before": "",
+      "after": "의 데이터베이스·외부 호스트:",
+      "type": "데이터베이스·외부 호스트 묶음. Enter로 펼칩니다."
+    }
   }
 }

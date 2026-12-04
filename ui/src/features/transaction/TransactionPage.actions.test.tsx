@@ -105,6 +105,29 @@ describe('tabs (docs/15 §8.6, tab= of docs/14 §6)', () => {
     }, FIND);
   });
 
+  it('dims a tab with nothing in it (count 0) and keeps it usable', async () => {
+    const user = userEvent.setup();
+    // The fixture has no collected headers: the headers tab counts 0.
+    stub.on(DETAIL, () => envelope(transactionDetailFixture({ headers: {} })));
+    const app = await loaded(PATH);
+    const headers = screen.getByTestId('transaction-tab-headers');
+    expect(headers).toHaveClass('tx-tabs__tab--empty');
+    expect(headers).toHaveAttribute('data-empty', 'true');
+    expect(screen.getByTestId('transaction-tab-timeline')).not.toHaveClass('tx-tabs__tab--empty');
+    await user.click(headers);
+    await waitFor(() => {
+      expect(new URLSearchParams(app.url().split('?')[1]).get('tab')).toBe('headers');
+    }, FIND);
+    // The selected tab is never dimmed.
+    await waitFor(() => {
+      expect(screen.getByTestId('transaction-tab-headers')).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    }, FIND);
+    expect(screen.getByTestId('transaction-tab-headers')).not.toHaveClass('tx-tabs__tab--empty');
+  });
+
   it('an invalid tab= falls back to the timeline (SEC-64)', async () => {
     stub.on(DETAIL, () => envelope(transactionDetailFixture()));
     await loaded(`${PATH}&tab=%3Cscript%3E`);
@@ -259,10 +282,13 @@ describe('previous / next (C-206)', () => {
     await loaded(PATH);
     expect(screen.getByTestId('transaction-prev')).toBeDisabled();
     expect(screen.getByTestId('transaction-next')).toBeDisabled();
-    expect(screen.getByTestId('transaction-adjacent-reason')).toHaveAttribute(
-      'data-state',
-      'no_list',
-    );
+    const reason = screen.getByTestId('transaction-adjacent-reason');
+    expect(reason).toHaveAttribute('data-state', 'no_list');
+    // Without a list the long explanation is an info tooltip, not a sentence across the row; it
+    // stays the buttons' description.
+    expect(reason).toHaveClass('visually-hidden');
+    expect(screen.getByTestId('transaction-prev')).toHaveAttribute('aria-describedby', reason.id);
+    expect(screen.getByTestId('transaction-adjacent-info')).toBeInTheDocument();
     expect(stub.calls(SEARCH)).toHaveLength(0);
   });
 
@@ -336,9 +362,7 @@ describe('actions (05 §2.2-10)', () => {
     await user.click(screen.getByTestId('transaction-more'));
     await user.click(screen.getByTestId('transaction-export'));
     await waitFor(() => {
-      expect(screen.getByTestId('transaction-export-status')).toHaveTextContent(
-        'Try again in 30 s',
-      );
+      expect(screen.getByTestId('transaction-export-status')).toHaveTextContent('Try again in 30s');
     }, FIND);
     expect(stub.calls(EXPORT)).toHaveLength(1);
   });

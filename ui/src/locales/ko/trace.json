@@ -1,12 +1,13 @@
 {
   "page": {
     "title": "분산 트레이스",
+    "description": "요청 하나가 여러 애플리케이션을 거친 과정입니다. 모든 호출을 한 시간축에 놓고 가장 오래 걸린 경로를 강조합니다.",
     "id": "트레이스 ID",
     "refreshing": "갱신 중…"
   },
   "notFound": {
     "title": "트레이스를 찾을 수 없습니다",
-    "notInWindow": "조회한 범위에서 이 트레이스의 트랜잭션을 찾지 못했습니다. 더 긴 기간으로 조회하거나 트레이스에 속한 트랜잭션에서 여세요.",
+    "notInWindow": "조회한 범위에서 이 트레이스의 트랜잭션을 찾지 못했습니다. 더 긴 기간으로 조회하거나, 이 트레이스에 속한 트랜잭션에서 열어 보세요.",
     "other": "트레이스를 찾을 수 없습니다. 보존 기간이 지났거나 링크가 잘못되었을 수 있습니다.",
     "invalidId": "트레이스 ID가 아닙니다. 트레이스 ID는 16진수 32자리입니다.",
     "searchWeek": "최근 7일 조회",
@@ -18,8 +19,8 @@
     "copied": "트레이스 ID를 복사했습니다",
     "copyFailed": "복사하지 못했습니다. 트레이스 ID를 선택해 직접 복사하세요.",
     "openLogs": "로그 열기",
-    "openLogsUnavailable": "루트 트랜잭션을 먼저 열어야 합니다. 로그 링크 템플릿이 설정되지 않았을 수도 있습니다.",
-    "exportJson": "JSON 내보내기(불러온 데이터)",
+    "openLogsUnavailable": "루트 트랜잭션을 먼저 열면 로그 링크가 생깁니다. 로그 링크 템플릿이 설정되지 않았을 수도 있습니다.",
+    "exportJson": "JSON 내보내기",
     "exportJsonHint": "이 화면이 불러온 트레이스를 그대로 저장합니다.",
     "exported": "{{file}} 저장함",
     "queryAgain": "다시 조회"
@@ -28,7 +29,7 @@
     "label": "조회 범위",
     "basis": {
       "tsHint": "시각 힌트 ±1시간",
-      "idHint": "트레이스 ID에 든 시각 ±1시간",
+      "idHint": "트레이스 ID에 담긴 시각 ±1시간",
       "window1h": "최근 1시간",
       "window24h": "최근 24시간",
       "window7d": "최근 7일",
@@ -46,6 +47,7 @@
     "cancel": "취소"
   },
   "summary": {
+    "label": "트레이스 요약",
     "root": "루트 트랜잭션",
     "noRoot": "응답에 루트 트랜잭션이 없습니다",
     "start": "시작",
@@ -54,27 +56,32 @@
     "apps": "애플리케이션",
     "external": "외부 호출",
     "missing": "누락 트랜잭션",
-    "criticalPath": "임계 경로",
-    "criticalServer": "서버 제공",
-    "criticalClient": "브라우저에서 계산(서버가 보내지 않음)",
-    "criticalNone": "없음"
+    "criticalPath": "가장 오래 걸린 경로",
+    "criticalServer": "서버가 계산함",
+    "criticalClient": "서버가 임계 경로를 보내지 않아 브라우저에서 계산했습니다(단계마다 가장 늦게 끝난 피호출 트랜잭션).",
+    "criticalNone": "없음",
+    "criticalClientLabel": "가장 오래 걸린 경로를 찾은 방법",
+    "pathThen": "다음"
   },
   "partial": {
     "truncated": "이 트레이스는 트랜잭션이 {{limit, number}}건을 넘습니다. 처음 {{limit, number}}건만 표시합니다.",
     "notYetCollected_other": "이 트레이스의 트랜잭션 {{count, number}}건이 아직 수집되지 않았습니다. 잠시 뒤 다시 조회하세요.",
-    "clockOffset_other": "호출자 step {{count, number}}건이 피호출 트랜잭션보다 짧습니다. 호스트 시계나 측정이 서로 맞지 않습니다. 두 값을 모두 표시하고 네트워크·대기 시간은 계산하지 않습니다."
+    "clockOffset_other": "호출자 구간 {{count, number}}개가 피호출 트랜잭션보다 짧습니다. 호스트 시계나 측정값이 서로 맞지 않아 두 값을 모두 보여 주고 네트워크·대기 시간은 계산하지 않습니다.",
+    "clockShift_other": "트랜잭션 {{count, number}}건이 호출자보다 먼저 시작했거나 늦게 끝났습니다. 해당 호스트의 시계가 다릅니다(최대 {{shift}}). 타임라인에는 호출자 안에 맞춰 그리고, 패널에는 기록된 시작 시각을 보여 줍니다."
   },
   "legend": {
+    "apps": "애플리케이션",
     "label": "범례",
-    "transaction": "트랜잭션",
-    "call": "호출자 HTTP step",
+    "call": "호출자 HTTP 구간",
     "wait": "네트워크·대기",
     "external": "외부 호출(미계측)",
-    "critical": "임계 경로",
+    "critical": "가장 오래 걸린 경로",
     "failed": "실패",
-    "estimated": "호출자 step과 외부 호출은 소요 시간으로 배치합니다. 트레이스 응답에 시작 시각이 없습니다."
+    "aboutPlacement": "막대 위치 안내",
+    "estimated": "호출자 구간과 외부 호출은 소요 시간만으로 위치를 정합니다. 트레이스 응답에 이들의 시작 시각이 없기 때문입니다."
   },
   "list": {
+    "title": "타임라인",
     "label": "트레이스 트리와 타임라인",
     "column": {
       "node": "노드",
@@ -89,27 +96,28 @@
     "collapse": "접기",
     "call": "HTTP 호출 →",
     "wait": "네트워크·대기 {{value}}",
-    "clockOffset": "호출자 step({{caller}})이 피호출({{callee}})보다 짧음(측정값 불일치)",
+    "clockOffset": "호출자 구간({{caller}})이 피호출 트랜잭션({{callee}})보다 짧음(측정값 불일치)",
     "external": "외부",
     "noResponse": "응답 없음",
     "missingCallerNotYet": "호출자가 아직 수집되지 않음",
-    "missingCallerNotInstrumented": "호출자가 트레이스에 없음(미계측 또는 미수집)",
+    "missingCallerNotInstrumented": "호출자가 트레이스에 없음(미계측이거나 미수집)",
     "missingCalleeNotYet": "트랜잭션이 아직 수집되지 않음",
     "missingCalleeNotInstrumented": "트랜잭션 미계측",
     "queryAgain": "다시 조회",
     "error": "에러",
-    "critical": "임계 경로에 있음",
+    "critical": "가장 오래 걸린 경로에 있음",
     "root": "루트",
     "callerAbsent": "응답에 호출자 없음",
     "profileSampledOut": "프로파일 없음",
     "profileLost": "프로파일 유실",
-    "noTime": "시간 정보 없음"
+    "noTime": "시간 정보 없음",
+    "clockShift": "시계 보정"
   },
   "tip": {
     "timing": "{{elapsed}}(트레이스의 {{share}}), 시작 +{{offset}}",
     "status": "상태 {{status}}",
     "profile": "프로파일: {{value}}",
-    "call": "호출자 HTTP step {{caller}}, 피호출 트랜잭션 {{callee}}",
+    "call": "호출자 HTTP 구간 {{caller}}, 피호출 트랜잭션 {{callee}}",
     "wait": "네트워크·대기 {{value}}({{source}})"
   },
   "node": {
@@ -128,20 +136,29 @@
     "profileCaptured": "수집됨",
     "profileUnknown": "알 수 없음",
     "txId": "트랜잭션 ID",
-    "yes": "예",
-    "no": "아니요",
     "openDetail": "트랜잭션 열기",
     "openDashboard": "애플리케이션 대시보드 열기",
-    "callerStep": "호출자 HTTP step",
+    "callerStep": "호출자 HTTP 구간",
     "callee": "피호출 트랜잭션",
     "wait": "네트워크·대기",
     "waitServer": "서버 제공",
     "waitComputed": "두 값의 차이",
-    "clockOffset": "호출자 step이 피호출 트랜잭션보다 짧습니다. 호스트 시계나 측정이 서로 맞지 않아 네트워크·대기를 표시하지 않습니다.",
+    "clockOffset": "호출자 구간이 피호출 트랜잭션보다 짧습니다. 호스트 시계나 측정값이 서로 맞지 않아 네트워크·대기를 표시하지 않습니다.",
     "host": "호스트",
     "path": "경로 패턴",
     "caller": "호출자 트랜잭션",
     "reason": "사유",
-    "estimated": "소요 시간으로 추정한 위치"
+    "estimated": "소요 시간으로 추정한 위치",
+    "errorYes": "실패",
+    "errorNone": "없음",
+    "clockShift": "호출자 안에 맞추려고 {{shift}} 옮겼습니다(이 호스트의 시계가 다름)"
+  },
+  "flows": {
+    "title": "애플리케이션 간 호출",
+    "description": "이 트레이스에서 어느 애플리케이션이 어느 애플리케이션을 몇 번, 얼마 동안 호출했는지",
+    "calls": "호출",
+    "figures_other": "호출 {{calls}}건 · {{time}}",
+    "errors_other": "실패 {{errors}}건",
+    "onPath": "가장 오래 걸린 경로"
   }
 }

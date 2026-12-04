@@ -9,11 +9,17 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Hint } from '../../../components/Hint';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
-import { formatDateTimeWithOffset, formatDuration } from '../../../utils/format';
+import { formatDateTime, formatDateTimeWithOffset, formatDuration } from '../../../utils/format';
 import { MISSING_DASH } from '../../../utils/missing';
-import { rowInterval, type TraceRow, type TraceTree } from '../model/traceTree';
+import {
+  CLOCK_SHIFT_REPORT_MS,
+  rowInterval,
+  type TraceRow,
+  type TraceTree,
+} from '../model/traceTree';
 
 import { MissingLabel, useProfileText } from './labels';
 import type { TraceLinks } from './TraceTimeline';
@@ -84,18 +90,34 @@ export function TraceNodePanel({
             {node.status}
           </Field>
           <Field label={t('trace:node.error')} testId="trace-panel-error">
-            {node.error ? t('trace:node.yes') : t('trace:node.no')}
+            {node.error ? t('trace:node.errorYes') : t('trace:node.errorNone')}
           </Field>
           <Field label={t('trace:node.elapsed')} testId="trace-panel-elapsed">
             {formatDuration(node.elapsed_ms, locale)}
           </Field>
           <Field label={t('trace:node.start')} testId="trace-panel-start">
-            {Number.isFinite(start) ? formatDateTimeWithOffset(start, locale) : node.ts}
+            {Number.isFinite(start) ? (
+              <Hint title={formatDateTimeWithOffset(start, locale)}>
+                <time dateTime={new Date(start).toISOString()}>
+                  {formatDateTime(start, locale)}
+                </time>
+              </Hint>
+            ) : (
+              node.ts
+            )}
           </Field>
-          <Field label={t('trace:node.offset')}>
+          <Field label={t('trace:node.offset')} testId="trace-panel-offset">
             {interval === null
               ? MISSING_DASH
               : `+${formatDuration(interval.startMs - tree.originMs, locale)}`}
+            {Math.abs(row.item.clockShiftMs) >= CLOCK_SHIFT_REPORT_MS ? (
+              // The recorded start above is the host's; the bar sits inside its caller.
+              <span className="trace-panel__shift" data-testid="trace-panel-clock-shift">
+                {t('trace:node.clockShift', {
+                  shift: formatDuration(Math.abs(row.item.clockShiftMs), locale),
+                })}
+              </span>
+            ) : null}
           </Field>
           <Field label={t('trace:node.profile')} testId="trace-panel-profile">
             {profileText(row.item.profileState)}
@@ -184,7 +206,7 @@ export function TraceNodePanel({
             {external.status ?? t('trace:row.noResponse')}
           </Field>
           <Field label={t('trace:node.error')} testId="trace-panel-error">
-            {external.error ? t('trace:node.yes') : t('trace:node.no')}
+            {external.error ? t('trace:node.errorYes') : t('trace:node.errorNone')}
           </Field>
           <Field label={t('trace:node.elapsed')} testId="trace-panel-elapsed">
             {formatDuration(external.elapsed_ms, locale)}
@@ -242,11 +264,14 @@ export function TraceNodePanel({
   return (
     <section
       className="trace-panel"
-      aria-label={t('trace:node.label')}
+      aria-labelledby="trace-panel-title"
       data-testid="trace-node-panel"
       data-row-key={row.key}
       data-kind={row.kind}
     >
+      <h2 id="trace-panel-title" className="trace-panel__title">
+        {t('trace:node.label')}
+      </h2>
       <dl className="trace-panel__fields">{fields}</dl>
       {interval?.estimated === true ? (
         <p className="trace-panel__note">{t('trace:node.estimated')}</p>

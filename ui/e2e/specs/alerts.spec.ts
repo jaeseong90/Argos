@@ -47,6 +47,7 @@ import {
   apiTemplates,
   capture,
   ceilMinute,
+  clickRowMenuItem,
   createOwnRule,
   deleteChannelQuietly,
   deleteMuteQuietly,
@@ -323,7 +324,7 @@ test.describe('rule -> fire -> history -> ACK (docs/18 T-E2E alerts)', () => {
       const before = Number(await badge.getAttribute('data-count'));
       expect(before).toBeGreaterThanOrEqual(1);
       // Acknowledge with a note.
-      await row.getByTestId('alerts-action-ack').click();
+      await clickRowMenuItem(page, row, 'alerts-action-ack');
       const modal = page.getByTestId('alerts-ack-modal');
       await expect(modal).toBeVisible();
       await modal.getByTestId('alerts-ack-note').fill(ackNote);
@@ -406,7 +407,7 @@ test.describe('rule -> fire -> history -> ACK (docs/18 T-E2E alerts)', () => {
       await page.goto(ruleHistoryPath(id, acked.ts));
       await expectHistorySettled(page);
       const row = eventRow(page, acked.event_id);
-      await row.getByTestId('alerts-action-mute').click();
+      await clickRowMenuItem(page, row, 'alerts-action-mute');
       const modal = page.getByTestId('alerts-mute-modal');
       await expect(modal).toBeVisible();
       await expect(modal.getByTestId('alerts-mute-target-rule')).toHaveAttribute('data-value', id);
@@ -615,7 +616,7 @@ test.describe('channels', () => {
           expect(received.signature).toMatchObject({ present: true, wellFormed: true, v1Count: 1 });
         }
         // Key rotation: confirmed, the new key shown once, then the previous key signs too.
-        await channelRow(webhookId).getByTestId('alert-channel-rotate-key').click();
+        await clickRowMenuItem(page, channelRow(webhookId), 'alert-channel-rotate-key');
         await expect(page.getByTestId('alert-channel-confirm')).toBeVisible();
         const rotated = await capture<{ data: { signing_key: string } }>(
           page,
@@ -750,7 +751,7 @@ test.describe('channels', () => {
 // ------------------------------------------------------------------- history checklist
 
 test(
-  'T-E2E-alerts-8 history: the 10 columns, filters as server parameters with the answer of the same question, statistics of 7 and 30 days, every application from the overview',
+  'T-E2E-alerts-8 history: the 10 items in 9 columns, filters as server parameters with the answer of the same question, statistics of 7 and 30 days, every application from the overview',
   { annotation: req('05-2.9-2', '05-2.9-3', '05-2.9-5', '05-2.9-6') },
   async ({ page, seed, apiAs }, testInfo) => {
     test.setTimeout(180_000);
@@ -761,7 +762,8 @@ test(
     await alertsCheck('alertsStats')(ctx);
     await page.goto('/overview');
     await alertsCheck('alertsAllAppsFromOverview')(ctx);
-    expect(ALERT_COLUMNS).toHaveLength(10);
+    // Ten items of 05 §2.9-2 in nine columns (the target in the application column).
+    expect(ALERT_COLUMNS).toHaveLength(9);
   },
 );
 

@@ -1,24 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The four key signal cards of the service hub (docs/15 §9.13 "핵심 신호 4카드"): requests, error
-// rate, response time (p50/p95/p99) and time composition (SQL / external / rest). Each value comes
-// with its change against the previous range of the same length (the server's compare_prev) and a
-// small trend of the range with the deploys as dashed lines (primary colour, docs/15 §13.1). The
-// series colours are fixed per metric (requests series-1, p95 series-2, p99 series-4, error rate
-// status-down). The API has no time-composition series, so the fourth card shows the shares of the
-// whole range as a bar instead of a trend; there is no p50 series either (the response time trend
-// draws p95 and p99). Missing values are '—', never 0.
+// rate, response time (p50/p95/p99) and Apdex (its rating and where it sits on the 0..1 scale; the
+// time composition reads in the headline and in "Where the time went", round 3 review P2). Each
+// value comes with its change against the previous range of the same length (the server's
+// compare_prev) and a small trend of the range with the deploys as dashed lines (primary colour,
+// docs/15 §13.1). The series colours are fixed per metric (requests series-1, p95 series-5, error
+// rate status-down). The requests trend is per second like its figure ("75.7/s"), and the response
+// time trend draws p95 only: p99 spikes flattened it (round 4 review; p99 is in the trend chart
+// below, off by default). There is no p50 or Apdex series. Missing values are '—', never 0.
 import { useTranslation } from 'react-i18next';
 
 import type { ServiceStats, StatsRange, StatsSeries } from '../../../../api/stats';
 import type { ChartMarker } from '../../../../charts/chartModel';
+import { KpiValue } from '../../../../components/KpiValue';
 import { SafeText } from '../../../../components/SafeText';
 import { ValueText } from '../../../../components/ValueText';
 import { useFormat } from '../../../../i18n/format';
 import { StatsDelta } from '../../common/cells';
 import { finite, rawValue } from '../../common/model';
 
-import { compositionWidths, deployMarkers, errorRateTone, type TimeComposition } from './hubModel';
+import { apdexTone, deployMarkers, errorRateTone, perSecond } from './hubModel';
+
+/** The usual Apdex ratings: excellent ≥ 0.94, good ≥ 0.85, fair ≥ 0.70, poor ≥ 0.50. */
+export function apdexRating(
+  apdex: number,
+): 'excellent' | 'good' | 'fair' | 'poor' | 'unacceptable' {
+  if (apdex >= 0.94) return 'excellent';
+  if (apdex >= 0.85) return 'good';
+  if (apdex >= 0.7) return 'fair';
+  if (apdex >= 0.5) return 'poor';
+  return 'unacceptable';
+}
 
 const SPARK_WIDTH = 240;
 const SPARK_HEIGHT = 64;
@@ -170,7 +183,6 @@ export interface SignalCardsProps {
   /** The service's row of the services list (null: not known). */
   readonly row: ServiceStats | null;
   readonly markers: readonly ChartMarker[];
-  readonly composition: TimeComposition;
   /** Total calls and failed calls of the series. */
   readonly count: number;
   readonly errors: number | null;
@@ -183,7 +195,6 @@ export function SignalCards({
   range,
   row,
   markers,
-  composition,
   count,
   errors,
   requestRate,
@@ -208,8 +219,9 @@ export function SignalCards({
       </>
     );
   const tone = errorRateTone(errorRate);
-  const widths = compositionWidths(composition);
   const p95 = finite(row?.p95_ms);
+  const apdex = finite(row?.apdex);
+  const apdexToneValue = apdexTone(apdex);
   return (
     <section
       className="hub-signals"
@@ -230,7 +242,7 @@ export function SignalCards({
           data-testid="service-hub-rate"
           data-value={rawValue(requestRate)}
         >
-          <ValueText value={requestRate} unit="rate" />
+          <KpiValue value={requestRate} unit="rate" />
         </div>
         <div className="hub-signal__sub">
           <span data-testid="service-hub-count" data-value={String(count)}>
@@ -249,7 +261,13 @@ export function SignalCards({
         </div>
         <SignalSpark
           times={times}
-          lines={[{ key: 'count', values: series.count, colorClass: 'hub-color--requests' }]}
+          lines={[
+            {
+              key: 'rate',
+              values: perSecond(times, series.count),
+              colorClass: 'hub-color--requests',
+            },
+          ]}
           range={range}
           deploys={deployTimes}
           label={t('stats:hub.signals.sparkLabel', { name: t('stats:hub.signals.requests') })}
@@ -270,7 +288,7 @@ export function SignalCards({
           data-testid="service-hub-error-rate"
           data-value={rawValue(errorRate)}
         >
-          <ValueText value={errorRate} unit="ratio" />
+          <KpiValue value={errorRate} unit="ratio" />
         </div>
         <div className="hub-signal__sub">
           <span>
@@ -305,15 +323,11 @@ export function SignalCards({
       <article className="hub-card hub-signal" data-testid="service-hub-signal-latency">
         <div className="hub-card__head">
           <h2 className="hub-signal__title">{t('stats:hub.signals.latency')}</h2>
-          <Legend
-            items={[
-              { label: t('stats:columns.p95_ms'), colorClass: 'hub-color--p95' },
-              { label: t('stats:columns.p99_ms'), colorClass: 'hub-color--p99' },
-            ]}
-          />
+          <Legend items={[{ label: t('stats:columns.p95_ms'), colorClass: 'hub-color--p95' }]} />
         </div>
         <div className="hub-signal__value" data-testid="service-hub-p95" data-value={rawValue(p95)}>
-          {t('stats:hub.signals.p95Prefix')} <ValueText value={p95} unit="ms" />
+          <span className="hub-signal__prefix">{t('stats:hub.signals.p95Prefix')}</span>{' '}
+          <KpiValue value={p95} unit="ms" />
         </div>
         <div className="hub-signal__sub">
           <span data-testid="service-hub-p50" data-value={rawValue(row?.p50_ms)}>
@@ -335,10 +349,7 @@ export function SignalCards({
         </div>
         <SignalSpark
           times={times}
-          lines={[
-            { key: 'p95_ms', values: series.p95_ms ?? [], colorClass: 'hub-color--p95' },
-            { key: 'p99_ms', values: series.p99_ms ?? [], colorClass: 'hub-color--p99' },
-          ]}
+          lines={[{ key: 'p95_ms', values: series.p95_ms ?? [], colorClass: 'hub-color--p95' }]}
           range={range}
           deploys={deployTimes}
           label={t('stats:hub.signals.sparkLabel', { name: t('stats:hub.signals.latency') })}
@@ -347,55 +358,38 @@ export function SignalCards({
         <div className="hub-signal__foot">{foot}</div>
       </article>
 
-      <article className="hub-card hub-signal" data-testid="service-hub-signal-composition">
+      {/* Apdex instead of a fourth view of the time composition (round 3 review P2: the
+          composition already reads in the headline and in "Where the time went"). */}
+      <article className="hub-card hub-signal" data-testid="service-hub-signal-apdex">
         <div className="hub-card__head">
-          <h2 className="hub-signal__title">{t('stats:hub.signals.composition')}</h2>
-          <Legend
-            items={[
-              { label: t('stats:hub.time.sql'), colorClass: 'hub-color--sql' },
-              { label: t('stats:hub.time.ext'), colorClass: 'hub-color--ext' },
-              { label: t('stats:hub.time.rest'), colorClass: 'hub-color--rest' },
-            ]}
-          />
+          <h2 className="hub-signal__title">{t('stats:hub.signals.apdex')}</h2>
         </div>
         <div
-          className="hub-signal__value"
-          data-testid="service-hub-sql-share"
-          data-value={rawValue(composition.sql)}
+          className={`hub-signal__value${apdexToneValue === 'neutral' ? '' : ` hub-signal__value--${apdexToneValue}`}`}
+          data-testid="service-hub-apdex"
+          data-value={rawValue(apdex)}
         >
-          {t('stats:hub.time.sql')} <ValueText value={composition.sql} unit="ratio" />
+          <KpiValue {...(apdex === null ? { value: null } : { text: format.number(apdex, 2) })} />
         </div>
         <div className="hub-signal__sub">
-          <span>
-            {t('stats:hub.time.ext')} <ValueText value={composition.ext} unit="ratio" />
-          </span>
-          <span>
-            {t('stats:hub.time.rest')} <ValueText value={composition.rest} unit="ratio" />
+          <span data-testid="service-hub-apdex-rating">
+            {apdex === null
+              ? t('stats:hub.signals.apdexNone')
+              : t(`stats:hub.signals.apdexRating.${apdexRating(apdex)}`)}
           </span>
         </div>
-        <div className="hub-stack" aria-hidden="true">
-          {composition.sql === null ? null : (
-            <>
-              <span
-                className="hub-stack__part hub-color--sql"
-                style={{ width: `${String(widths.sql)}%` }}
-              />
-              <span
-                className="hub-stack__part hub-color--ext"
-                style={{ width: `${String(widths.ext)}%` }}
-              />
-              <span
-                className="hub-stack__part hub-color--rest"
-                style={{ width: `${String(widths.rest)}%` }}
-              />
-            </>
+        <div className="hub-apdex" aria-hidden="true">
+          <span className="hub-apdex__zone hub-apdex__zone--poor" />
+          <span className="hub-apdex__zone hub-apdex__zone--fair" />
+          <span className="hub-apdex__zone hub-apdex__zone--good" />
+          {apdex === null ? null : (
+            <span
+              className="hub-apdex__mark"
+              style={{ left: `${String(Math.min(100, Math.max(0, apdex * 100)))}%` }}
+            />
           )}
         </div>
-        <div className="hub-signal__foot">
-          {composition.sql === null
-            ? t('stats:hub.time.unknown')
-            : t('stats:hub.signals.compositionFoot')}
-        </div>
+        <div className="hub-signal__foot">{t('stats:hub.signals.apdexFoot')}</div>
       </article>
     </section>
   );

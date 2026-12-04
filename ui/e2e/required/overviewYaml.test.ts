@@ -24,6 +24,7 @@ import {
   expectedOverviewFiring,
   FIT_ROWS,
   firingOf,
+  firingCountTexts,
   OVERVIEW_CHECKS,
   OVERVIEW_FIRING_ROWS,
   overviewFiringMismatches,
@@ -60,6 +61,7 @@ function shownOf(app: OverviewApp): ShownRow {
   const firing = firingOf(app.firing);
   return {
     appId: app.app_id,
+    kind: 'row',
     pinned: abnormal(app) ? 'true' : 'false',
     rowStatus: app.status,
     name: app.name,
@@ -181,6 +183,21 @@ describe('overview row oracle', () => {
       last_deploy: { ts: '2030-01-01T00:30:00Z', version: app.name },
     };
     expect(rowMismatches(shownOf(deployed), deployed)).toEqual([]);
+  });
+
+  it('reads a tile without a deploy by its hidden "No deploy" text, never a dash or a time', () => {
+    // Round 4: a tile's footer shows nothing for a missing deploy (assistive technology reads
+    // "No deploy"); a table row keeps the dash.
+    const tile: ShownRow = {
+      ...shownOf(app),
+      kind: 'card',
+      deploy: { value: 'null', text: t('overview:tile.noDeploy'), version: null },
+    };
+    expect(rowMismatches(tile, app)).toEqual([]);
+    const dashed: ShownRow = { ...tile, deploy: { ...tile.deploy, text: MISSING_DASH } };
+    expect(rowMismatches(dashed, app).join('\n')).toMatch(/deploy missing marker/);
+    const row: ShownRow = { ...shownOf(app), deploy: tile.deploy };
+    expect(rowMismatches(row, app).join('\n')).toMatch(/deploy missing marker/);
   });
 
   it('rejects a missing value shown as 0, a 0 shown as missing and a wrong status', () => {
@@ -391,7 +408,49 @@ describe('overview padding and server panel oracles', () => {
     expect(overviewFiringMismatches(empty, [], 0)).toEqual([]);
   });
 
-  it('compares the five server items, Not available for null', () => {
+  it('names only the firing severities, on the panel (table) or on the key figure (tiles)', () => {
+    // Round 4: "Warning 1", never "Critical 0 · warning 1"; the tile view says it once, on the
+    // firing key figure, and the panel beside it lists the alerts without the counts.
+    const answer = [{ event_id: 'a', severity: 'warn', ts: '2030-01-01T00:01:00Z' }];
+    expect(firingCountTexts('list', 0, 1)).toEqual({
+      panel: t('overview:panel.firing.summaryWarn', 'en', { warn: '1' }),
+      kpi: t('overview:kpi.firing.warn_one', 'en', { count: '1' }),
+    });
+    expect(firingCountTexts('list', 2, 0).panel).toBe(
+      t('overview:panel.firing.summaryCritical', 'en', { critical: '2' }),
+    );
+    const table = {
+      state: 'list',
+      total: '1',
+      rows: [{ id: 'a', severity: 'warn' }],
+      more: null,
+      summary: t('overview:panel.firing.summaryWarn', 'en', { warn: '1' }),
+      overflow: 0,
+      view: 'table',
+      kpiSplit: null,
+    };
+    expect(overviewFiringMismatches(table, answer, 1)).toEqual([]);
+    const zeroNamed = {
+      ...table,
+      summary: t('overview:panel.firing.summary', 'en', { critical: '0', warn: '1' }),
+    };
+    expect(overviewFiringMismatches(zeroNamed, answer, 1).join('\n')).toMatch(/^summary /m);
+    const tiles = {
+      ...table,
+      summary: null,
+      view: 'cards',
+      kpiSplit: t('overview:kpi.firing.warn_one', 'en', { count: '1' }),
+    };
+    expect(overviewFiringMismatches(tiles, answer, 1)).toEqual([]);
+    expect(
+      overviewFiringMismatches({ ...tiles, summary: table.summary }, answer, 1).join('\n'),
+    ).toMatch(/^summary /m);
+    expect(
+      overviewFiringMismatches({ ...tiles, kpiSplit: '1 critical' }, answer, 1).join('\n'),
+    ).toMatch(/firing key figure/);
+  });
+
+  it('compares the five server items, Not available for null (No TLS for the certificate)', () => {
     const server = {
       ingest_lag_s: 0.4,
       disk_usage_ratio: null,
@@ -405,9 +464,12 @@ describe('overview padding and server panel oracles', () => {
       { id: 'disk', value: 'null', text: na },
       { id: 'channel-failures', value: 'null', text: na },
       { id: 'sessions', value: '0', text: '0' },
-      { id: 'cert-expiry', value: 'null', text: na },
+      { id: 'cert-expiry', value: 'null', text: t('overview:panel.server.certNone') },
     ];
     expect(serverMismatches(good, server)).toEqual([]);
+    // Round 4: a missing certificate expiry means no certificate (TLS off), not "Not available".
+    const certNa = good.map((s) => (s.id === 'cert-expiry' ? { ...s, text: na } : s));
+    expect(serverMismatches(certNa, server).join('\n')).toMatch(/cert-expiry: "/);
     const zeroAsNa = good.map((s) => (s.id === 'sessions' ? { ...s, text: na } : s));
     expect(serverMismatches(zeroAsNa, server).join('\n')).toMatch(/sessions: the value 0/);
     const nullAsZero = good.map((s) => (s.id === 'disk' ? { ...s, value: '0', text: '0' } : s));

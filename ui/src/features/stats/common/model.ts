@@ -286,7 +286,30 @@ export function chartSeries(
 ): ChartSeries | null {
   const values = series[field];
   if (values === null || values === undefined) {
+    // The error rate of a bucket from its errors and count when the server sends no rate.
+    if (field === 'error_rate' && series.errors !== null) {
+      const errors = series.errors;
+      const rates = series.count.map((count, index) => {
+        const failed = errors[index];
+        return count === null || count === 0 || failed === null || failed === undefined
+          ? null
+          : failed / count;
+      });
+      return { key: field, label, unit, values: seriesValues(rates, series.ts.length) };
+    }
     return null;
   }
   return { key: field, label, unit, values: seriesValues(values, series.ts.length) };
+}
+
+/**
+ * The series that have at least one value; when none has any, the first alone (the chart then
+ * shows its own empty state). A legend entry without a line ("Average" with every bucket null)
+ * read as a missing line (round 4 review P2).
+ */
+export function withValues(items: readonly ChartSeries[]): ChartSeries[] {
+  const known = items.filter((item) =>
+    item.values.some((value) => typeof value === 'number' && Number.isFinite(value)),
+  );
+  return known.length > 0 ? known : items.slice(0, 1);
 }

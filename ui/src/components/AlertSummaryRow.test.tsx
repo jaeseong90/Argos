@@ -58,6 +58,20 @@ describe('AlertSummaryRow (C-227 (4))', () => {
     expect(row).toHaveAttribute('href', '/alerts?alert=e-1&state=acked');
   });
 
+  it('names an application once when the rule targets the whole application', () => {
+    renderRow({
+      state: 'FIRING',
+      severity: 'warn',
+      rule: untrusted('Error rate'),
+      app: untrusted('app-01'),
+      target: untrusted('app-01'),
+      since: null,
+    });
+    const meta = screen.getByTestId('alert-summary-row').querySelector('.alert-summary-row__meta');
+    expect(meta?.textContent).toBe('app-01');
+    expect(meta?.querySelector('.alert-summary-row__target')).toBeNull();
+  });
+
   it('wraps the names in the panel test ids and shows the value slot', () => {
     renderRow(
       {
