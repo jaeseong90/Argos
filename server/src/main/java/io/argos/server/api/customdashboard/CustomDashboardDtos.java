@@ -11,8 +11,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,6 +40,10 @@ final class CustomDashboardDtos {
           + " (no query language). Applications and instances are ids or the variables $apps and"
           + " $instance.";
 
+  private static final String TEAM_IDS_DESCRIPTION =
+      "With visibility team: 1 to 10 team ids of GET /teams (team_ids required, not_found,"
+          + " too_many); with another visibility absent or empty (team_ids not_allowed)";
+
   private CustomDashboardDtos() {}
 
   // --- requests (documentation of the JSON the controller reads) -------------------------------
@@ -49,11 +55,15 @@ final class CustomDashboardDtos {
       @Schema(maxLength = 500, description = "Line breaks allowed; blank is none")
           @Nullable String description,
       @Schema(
-              allowableValues = {"private", "shared"},
-              description = "private (default): the owner only; shared: every signed-in user")
+              allowableValues = {"private", "shared", "team"},
+              description =
+                  "private (default): the owner only; shared: every signed-in user; team: the"
+                      + " members of team_ids, the owner and administrators (ADR-0010 C-284 (3))")
           @Nullable String visibility,
       @Schema(requiredMode = RequiredMode.REQUIRED, description = DEFINITION_DESCRIPTION)
-          Map<String, Object> definition) {}
+          Map<String, Object> definition,
+      @Schema(description = TEAM_IDS_DESCRIPTION) @JsonProperty("team_ids")
+          @Nullable List<String> teamIds) {}
 
   /** {@code PUT /dashboards/{dashboardId}}: the whole dashboard and the revision it was read at. */
   @Schema(name = "CustomDashboardUpdateRequest")
@@ -63,10 +73,12 @@ final class CustomDashboardDtos {
           @Nullable String description,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
-              allowableValues = {"private", "shared"})
+              allowableValues = {"private", "shared", "team"})
           String visibility,
       @Schema(requiredMode = RequiredMode.REQUIRED, description = DEFINITION_DESCRIPTION)
           Map<String, Object> definition,
+      @Schema(description = TEAM_IDS_DESCRIPTION) @JsonProperty("team_ids")
+          @Nullable List<String> teamIds,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
               minimum = "1",
@@ -89,7 +101,7 @@ final class CustomDashboardDtos {
       @JsonProperty("dashboard_id") String dashboardId,
       @ArgosUntrusted String title,
       @ArgosUntrusted @Nullable String description,
-      @Schema(allowableValues = {"private", "shared"}) String visibility,
+      @Schema(allowableValues = {"private", "shared", "team"}) String visibility,
       @JsonProperty("owner_id") String ownerId,
       @JsonProperty("owner_name") @ArgosUntrusted String ownerName,
       @Schema(description = "The caller may change and delete it (owner or administrator)")
@@ -99,7 +111,10 @@ final class CustomDashboardDtos {
       @JsonProperty("widget_count") int widgetCount,
       @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by_name") @ArgosUntrusted @Nullable String updatedByName) {
+      @JsonProperty("updated_by_name") @ArgosUntrusted @Nullable String updatedByName,
+      @Schema(description = "The teams of a team dashboard; empty otherwise")
+          @JsonProperty("team_ids")
+          List<String> teamIds) {
 
     static Summary of(DashboardRow r, ArgosPrincipal p) {
       return new Summary(
@@ -114,7 +129,8 @@ final class CustomDashboardDtos {
           r.widgetCount(),
           millis(r.createdAt()),
           millis(r.updatedAt()),
-          r.updatedByName());
+          r.updatedByName(),
+          r.teamIds().stream().map(UUID::toString).toList());
     }
   }
 
@@ -124,7 +140,7 @@ final class CustomDashboardDtos {
       @JsonProperty("dashboard_id") String dashboardId,
       @ArgosUntrusted String title,
       @ArgosUntrusted @Nullable String description,
-      @Schema(allowableValues = {"private", "shared"}) String visibility,
+      @Schema(allowableValues = {"private", "shared", "team"}) String visibility,
       @JsonProperty("owner_id") String ownerId,
       @JsonProperty("owner_name") @ArgosUntrusted String ownerName,
       @Schema(description = "The caller may change and delete it (owner or administrator)")
@@ -136,7 +152,10 @@ final class CustomDashboardDtos {
       @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("updated_at") Instant updatedAt,
       @JsonProperty("updated_by_name") @ArgosUntrusted @Nullable String updatedByName,
-      @Schema(description = DEFINITION_DESCRIPTION) Map<String, Object> definition) {
+      @Schema(description = DEFINITION_DESCRIPTION) Map<String, Object> definition,
+      @Schema(description = "The teams of a team dashboard; empty otherwise")
+          @JsonProperty("team_ids")
+          List<String> teamIds) {
 
     static Dashboard of(DashboardRow r, ArgosPrincipal p) {
       String json = Objects.requireNonNull(r.definitionJson(), "definition");
@@ -154,7 +173,8 @@ final class CustomDashboardDtos {
           millis(r.createdAt()),
           millis(r.updatedAt()),
           r.updatedByName(),
-          JSON.convertValue(DashboardDefinitions.parseStored(json), OBJECT));
+          JSON.convertValue(DashboardDefinitions.parseStored(json), OBJECT),
+          r.teamIds().stream().map(UUID::toString).toList());
     }
   }
 

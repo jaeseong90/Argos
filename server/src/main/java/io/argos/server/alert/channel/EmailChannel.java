@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert.channel;
 
+import io.argos.server.auth.Sensitive;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.CidrRange;
 import io.argos.server.config.SecretValues;
@@ -15,6 +16,10 @@ import java.util.Objects;
  * gives the server, the account and the TLS policy; the channel gives the recipients. Recipients
  * outside {@code allowed-recipient-domains} (when set) are refused at save and again at every send.
  * The SMTP password is read from its file at each send and never kept or logged.
+ *
+ * <p>Personal alert e-mails (ADR-0010 C-284 (5), (6)) use the same server and policy through {@link
+ * #sendTo}: one message per address, the address read from {@code users.email} at the send and
+ * never logged.
  */
 public final class EmailChannel implements NotificationChannel {
 
@@ -96,12 +101,31 @@ public final class EmailChannel implements NotificationChannel {
     return new Outcome(outcome.replyCode(), outcome.durationMs());
   }
 
+  /**
+   * Sends an alert message to one user's address (C-284): the same mail as for an e-mail channel,
+   * with the same account, TLS policy and {@code allowed-recipient-domains} check.
+   *
+   * @throws DeliveryException {@code smtp_not_configured}, {@code recipient_not_allowed} or a
+   *     delivery failure
+   */
+  public Outcome sendTo(@Sensitive String address, ChannelMessage message)
+      throws DeliveryException {
+    List<String> to = List.of(address);
+    SmtpClient.SmtpOutcome outcome =
+        client.send(settings(to), to, message.mailSubject(), message.mailBody());
+    return new Outcome(outcome.replyCode(), outcome.durationMs());
+  }
+
   /** The SMTP settings of a send to {@code channel}, after the recipient checks. */
   private SmtpClient.Settings settings(OpenChannel channel) throws DeliveryException {
+    return settings(channel.config().recipients());
+  }
+
+  /** The SMTP settings of a send to {@code recipients}, after the recipient checks. */
+  private SmtpClient.Settings settings(List<String> recipients) throws DeliveryException {
     if (!configured()) {
       throw new DeliveryException("smtp_not_configured");
     }
-    List<String> recipients = channel.config().recipients();
     if (recipients.isEmpty() || !recipientsAllowed(recipients)) {
       throw new DeliveryException("recipient_not_allowed");
     }

@@ -133,8 +133,8 @@ class AdminUsersIT {
   @Test
   @DisplayName(
       "T-SV-048a creating without a password: 201, a generated password once, a forced change, only"
-          + " the hash stored, audited; an email field, which the API does not offer, is ignored"
-          + " and stored nowhere")
+          + " the hash stored, audited; the optional e-mail address (ADR-0010 C-284 (4)) is stored"
+          + " and shown to administrators, never written to the audit row")
   void createGenerated() {
     String name = TestUsers.newUsername();
     ApiResponse response =
@@ -143,16 +143,16 @@ class AdminUsersIT {
             Map.of(
                 "username",
                 name,
-                // Not part of the request schema (no column holds an address): an unknown field.
+                // Optional since ADR-0010 C-284 (4): stored, shown to administrators only.
                 "email",
-                "not-stored@example.test",
+                "kept-address@example.test",
                 "roles",
                 List.of("operator"),
                 "must_change_password",
                 false));
     assertThat(response.status()).isEqualTo(201);
-    assertThat(response.body()).doesNotContain("not-stored");
     JsonNode data = response.json().path("data");
+    assertThat(data.path("user").path("email").asString()).isEqualTo("kept-address@example.test");
     String initial = data.path("initial_password").asString();
     assertThat(initial).hasSize(43);
     assertThat(data.path("user").path("must_change_password").asBoolean())
@@ -162,7 +162,9 @@ class AdminUsersIT {
     UUID id = UUID.fromString(data.path("user").path("id").asString());
     assertThat(id.version()).isEqualTo(4);
     assertThat(SessionTable.passwordHash(env, id)).startsWith("$2a$12$").doesNotContain(initial);
-    assertThat(admin.get(USERS).body()).doesNotContain(initial).doesNotContain("not-stored");
+    assertThat(admin.get(USERS).body())
+        .doesNotContain(initial)
+        .contains("kept-address@example.test");
     assertThat(AuditLog.rows(env, "USER_CREATED"))
         .anyMatch(
             r ->
@@ -170,7 +172,8 @@ class AdminUsersIT {
                     && adminUser.id().toString().equals(r.actorId())
                     && r.after().contains("OPERATOR")
                     && !r.after().contains(initial)
-                    && !r.after().contains("not-stored"));
+                    && !r.after().contains("kept-address")
+                    && r.after().contains("email_set"));
     assertThat(
             server
                 .client()

@@ -59,12 +59,14 @@ class MigrationStartupIT {
    * report_deliveries}, C-275), V019 (per-application user permissions: {@code users.app_scope},
    * {@code user_app_grants}, C-276), V020 (diagnostic command types and {@code profiling_sessions},
    * C-279), V021 ({@code crash_reports}, C-282 (2)), V022 ({@code heap_dumps} and the heap dump
-   * command type, C-282 (3)).
+   * command type, C-282 (3)), V023 (teams, members, team services, team dashboards and {@code
+   * users.email}, C-284 (1) to (4)), V024 (team notification settings, personal alert subscriptions
+   * and the delivery target columns, C-284 (5) to (7)).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016", "017", "018", "019", "020", "021", "022");
+          "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -98,6 +100,7 @@ class MigrationStartupIT {
           "config_change_results",
           "config_changes",
           "crash_reports",
+          "dashboard_teams",
           "dashboards",
           "dictionary",
           "error_groups",
@@ -121,6 +124,12 @@ class MigrationStartupIT {
           "reports",
           "service_apdex_overrides",
           "settings",
+          "team_apps",
+          "team_members",
+          "team_notification_channels",
+          "team_notification_settings",
+          "teams",
+          "user_alert_subscriptions",
           "user_app_grants",
           "user_permissions",
           "user_sessions",
@@ -304,6 +313,8 @@ class MigrationStartupIT {
             // V021 (C-282 (2)): crash reports per application and per instance.
             "ix_crash_reports_app",
             "ix_crash_reports_instance",
+            // V023 (C-284 (3)): the dashboards shared with a team.
+            "ix_dashboard_teams_team",
             // V015 (C-266): user-defined dashboards.
             "ix_dashboards_owner_updated",
             "ix_dashboards_shared_updated",
@@ -335,6 +346,12 @@ class MigrationStartupIT {
             "ix_reports_app_created",
             "ix_reports_created",
             "ix_reports_schedule",
+            // V023 (C-284 (1)): the teams of an application, of a group and of a user.
+            "ix_team_apps_app",
+            "ix_team_apps_group",
+            "ix_team_members_user",
+            // V024 (C-284 (5)): the teams that use a channel.
+            "ix_team_notification_channels_channel",
             "ix_user_sessions_family",
             "ix_user_sessions_user");
     assertThat(

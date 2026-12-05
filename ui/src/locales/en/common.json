@@ -281,6 +281,12 @@
       "empty": "No matching application",
       "all": "All applications"
     },
+    "teamSelect": {
+      "label": "Team",
+      "all": "All teams",
+      "mine": "My teams",
+      "hint": "Shows only the applications of the chosen team that you can see"
+    },
     "envSelect": {
       "label": "Environment",
       "placeholder": "Select an environment",

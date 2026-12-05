@@ -36,6 +36,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/admin/tokens', kind: 'screen', role: 'admin' },
   { pattern: '/admin/config', kind: 'screen', role: 'admin' },
   { pattern: '/admin/users', kind: 'screen', role: 'admin' },
+  // Teams (ADR-0010 C-284): administrators manage them.
+  { pattern: '/admin/teams', kind: 'screen', role: 'admin' },
   { pattern: '/admin/audit', kind: 'screen', role: 'admin' },
   { pattern: '/admin/privacy', kind: 'screen', role: 'admin' },
   { pattern: '/admin/licenses', kind: 'screen', role: 'viewer' },

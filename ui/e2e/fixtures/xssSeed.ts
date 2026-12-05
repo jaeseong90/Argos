@@ -165,6 +165,7 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/admin/tokens': { scope: 'once' },
   '/admin/config': { scope: 'once' },
   '/admin/users': { scope: 'once' },
+  '/admin/teams': { scope: 'once' },
   '/admin/audit': { scope: 'once' },
   '/admin/privacy': { scope: 'once' },
   '/admin/licenses': { scope: 'once' },

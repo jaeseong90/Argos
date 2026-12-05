@@ -21,6 +21,7 @@ import {
   policyFormOf,
   policyRequest,
   recommendedInhibition,
+  routingErrorOf,
   serverErrors,
   splitList,
   validateInhibitionForm,
@@ -47,6 +48,8 @@ function policy(overrides: Partial<AlertPolicy> = {}): AlertPolicy {
       },
     ],
     channels: ['c-1'],
+    teams: [],
+    users: [],
     continue: true,
     group_by: ['app', 'team'],
     renotify_interval: '15m',
@@ -74,6 +77,8 @@ describe('T-UI-080a policy form ↔ request', () => {
         { label: 'env', op: 'in', values: ['prod', 'stage'] },
       ],
       channels: ['c-1'],
+      teams: [],
+      users: [],
       continue: true,
       group_by: ['app', 'team'],
       renotify_interval: '15m',
@@ -87,9 +92,32 @@ describe('T-UI-080a policy form ↔ request', () => {
       enabled: true,
       matchers: [],
       channels: [],
+      teams: [],
+      users: [],
       continue: false,
     });
     expect(splitList(' a, ,b , a ')).toEqual(['a', 'b']);
+  });
+
+  it('T-UI-099d keeps the team and user targets and checks their limits (10 teams, 20 users)', () => {
+    const form: PolicyForm = {
+      ...emptyPolicyForm(),
+      name: 'people',
+      teams: ['t-1'],
+      users: ['u-1', 'u-2'],
+    };
+    expect(policyRequest(form)).toMatchObject({ teams: ['t-1'], users: ['u-1', 'u-2'] });
+    expect(policyFormOf({ ...policy(), teams: ['t-9'], users: ['u-9'] })).toMatchObject({
+      teams: ['t-9'],
+      users: ['u-9'],
+    });
+    const many = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) => `${prefix}-${String(i)}`);
+    expect(
+      validatePolicyForm({ ...form, teams: many('t', 11), users: many('u', 21) }, null),
+    ).toEqual({ teams: 'tooMany', users: 'tooMany' });
+    expect(routingErrorOf('team_not_found')).toBe('teamMissing');
+    expect(routingErrorOf('user_not_found')).toBe('userMissing');
   });
 });
 

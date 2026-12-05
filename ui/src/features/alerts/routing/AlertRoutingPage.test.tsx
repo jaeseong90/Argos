@@ -7,6 +7,7 @@
 // viewers read-only, and entered names rendered as text (T-UI-005).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -66,6 +67,8 @@ function policy(id: string, position: number, overrides: Partial<AlertPolicy> = 
     enabled: true,
     matchers: [{ label: untrusted('team'), op: '=', value: untrusted('payments'), values: null }],
     channels: ['c-1'],
+    teams: [],
+    users: [],
     continue: false,
     group_by: null,
     renotify_interval: null,
@@ -221,12 +224,89 @@ describe('T-UI-080b notification policies (docs/15 §9.9)', () => {
       enabled: true,
       matchers: [{ label: 'team', op: 'glob', value: 'pay*' }],
       channels: ['c-1'],
+      teams: [],
+      users: [],
       continue: true,
       renotify_interval: '15m',
     });
     await waitFor(() => {
       expect(screen.queryByTestId('routing-policy-editor')).not.toBeInTheDocument();
     }, FIND);
+  });
+
+  it('T-UI-099d the editor adds teams and people as targets and the list names them', async () => {
+    stub.on('GET /api/v1/alerts/routing/recipients', () =>
+      envelope({
+        teams: [
+          {
+            team_id: 't-1',
+            name: untrusted('payments team'),
+            members: 3,
+            channels: [],
+            member_email: true,
+          },
+          {
+            team_id: 't-2',
+            name: untrusted('quiet'),
+            members: 0,
+            channels: [],
+            member_email: false,
+          },
+        ],
+        users: [
+          { id: 'u-1', name: untrusted('kim'), has_email: true },
+          { id: 'u-2', name: untrusted('lee'), has_email: false },
+        ],
+      }),
+    );
+    policies = [policy('p-1', 0, { teams: ['t-1', 'gone'], users: ['u-2'] })];
+    stub.on('PUT /api/v1/alerts/routing/policies/p-1', () => envelope(policies[0]));
+    renderPage('operator');
+    await waitFor(() => {
+      expect(row('alert-routing-policies', 'p-1')).toBeInTheDocument();
+    }, FIND);
+    const cell = row('alert-routing-policies', 'p-1').querySelector('[data-column="channels"]');
+    await waitFor(() => {
+      expect(cell).toHaveTextContent('payments team');
+    }, FIND);
+    expect(cell).toHaveTextContent('lee');
+
+    fireEvent.click(
+      within(row('alert-routing-policies', 'p-1')).getByTestId('routing-policy-edit'),
+    );
+    const editor = await screen.findByTestId('routing-policy-editor', {}, FIND);
+    const chips = within(editor).getAllByTestId('routing-policy-team');
+    expect(chips.map((c) => c.getAttribute('data-team-id'))).toEqual(['t-1', 'gone']);
+    expect(chips[1]).toHaveTextContent('no longer exists');
+    expect(within(editor).getByTestId('routing-policy-user')).toHaveTextContent(
+      'no e-mail address',
+    );
+    // Remove the team that is gone, add a person from the directory.
+    fireEvent.click(within(chips[1] as HTMLElement).getByRole('button'));
+    const user = userEvent.setup();
+    await user.click(
+      within(within(editor).getByTestId('routing-policy-add-user')).getByRole('combobox'),
+    );
+    const kim = await waitFor(() => {
+      const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(
+        (node) => node.textContent === 'kim',
+      );
+      if (option === undefined) {
+        throw new Error('kim not listed');
+      }
+      return option;
+    }, FIND);
+    await user.click(kim);
+    fireEvent.click(within(editor).getByTestId('routing-policy-save'));
+    await waitFor(() => {
+      expect(stub.calls('PUT /api/v1/alerts/routing/policies/p-1')).toHaveLength(1);
+    }, FIND);
+    const body = stub.calls('PUT /api/v1/alerts/routing/policies/p-1')[0]?.body as {
+      teams: string[];
+      users: string[];
+    };
+    expect(body.teams).toEqual(['t-1']);
+    expect(body.users).toEqual(['u-2', 'u-1']);
   });
 
   it('deletes a policy after the confirmation', async () => {

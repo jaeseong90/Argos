@@ -126,6 +126,7 @@ export function dashboardBody(overrides: Record<string, unknown> = {}): Record<s
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-02T00:00:00.000Z',
     updated_by_name: 'alice',
+    team_ids: [],
     definition: definitionBody(),
     ...overrides,
   };
@@ -146,6 +147,7 @@ export function summaryBody(overrides: Record<string, unknown> = {}): Record<str
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-02T00:00:00.000Z',
     updated_by_name: 'alice',
+    team_ids: [],
     ...overrides,
   };
 }

@@ -161,6 +161,7 @@ interface Draft {
   readonly title: string;
   readonly description: string;
   readonly visibility: Visibility;
+  readonly teamIds: readonly string[];
   readonly widgets: readonly Widget[];
 }
 
@@ -169,6 +170,7 @@ function draftOf(dashboard: CustomDashboard, definition: Definition): Draft {
     title: dashboard.title,
     description: dashboard.description ?? '',
     visibility: dashboard.visibility,
+    teamIds: dashboard.team_ids,
     widgets: definition.widgets,
   };
 }
@@ -222,6 +224,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
     (draft.title !== String(dashboard.title) ||
       draft.description !== String(dashboard.description ?? '') ||
       draft.visibility !== dashboard.visibility ||
+      [...draft.teamIds].sort().join(',') !== [...dashboard.team_ids].sort().join(',') ||
       JSON.stringify(serializeDefinition(definitionOf(variables, draft.widgets))) !== savedJson);
 
   const blocker = useBlocker(
@@ -274,6 +277,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
         title: current.title,
         description: current.description === '' ? null : current.description,
         visibility: current.visibility,
+        teamIds: current.teamIds,
         definition: serializeDefinition(definitionOf(variables, current.widgets)),
       }),
     onSuccess: (updated) => {
@@ -383,6 +387,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
     title,
     description: draft?.description ?? String(dashboard.description ?? ''),
     visibility,
+    teamIds: draft?.teamIds ?? dashboard.team_ids,
     start: 'empty',
     apps: [],
   };
@@ -617,6 +622,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
               title: value.title,
               description: value.description,
               visibility: value.visibility,
+              teamIds: value.teamIds,
             });
           }
           setSettingsOpen(false);

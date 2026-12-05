@@ -73,7 +73,8 @@ public class RoutingController {
           "Every notification policy (at most 100) in evaluation order: the engine evaluates the"
               + " enabled ones from position 0 and stops at the first match unless it continues;"
               + " a notification goes to its rule's channels plus those of every matched policy"
-              + " (each channel once).")
+              + " (each channel once), and to its teams (by their notification settings) and users"
+              + " (by e-mail), ADR-0010 C-284 (5).")
   @ArgosLimits(rowsMax = RoutingService.MAX_POLICIES)
   @ArgosSource({"postgres:notification_policies"})
   public Envelope<List<RoutingDtos.Policy>> policies() {
@@ -92,7 +93,8 @@ public class RoutingController {
       description =
           "Appended after the last policy. 400 invalid_request with one detail per invalid field"
               + " (matchers at most 8, in values at most 20, channels at most 10, group_by at"
-              + " most 10, glob 1 to 64 characters with * and ? only), channels/channel_not_found"
+              + " most 10, teams at most 10, users at most 20, glob 1 to 64 characters with * and ?"
+              + " only), channels/channel_not_found, teams/team_not_found, users/user_not_found"
               + " for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.")
   public Envelope<RoutingDtos.Policy> createPolicy(
       @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -275,6 +277,25 @@ public class RoutingController {
     return Envelope.of(routing.history(n).stream().map(RoutingDtos.Change::of).toList());
   }
 
+  /** The teams and users a notification policy can name. */
+  @GetMapping("/recipients")
+  @RequiresRole(Role.VIEWER)
+  @Operation(
+      operationId = "alerts_routing_recipients_list",
+      summary = "Policy recipients",
+      description =
+          "The teams (at most 200, with member count and notification settings) and the enabled"
+              + " users (at most 2,000 by name, truncated beyond) that a notification policy can"
+              + " name (ADR-0010 C-284 (5)). has_email tells whether a user can get an e-mail; no"
+              + " address is returned.")
+  @ArgosLimits(rowsMax = RoutingService.MAX_DIRECTORY_USERS)
+  @ArgosSource({"postgres:teams", "postgres:team_notification_settings", "postgres:users"})
+  public Envelope<RoutingDtos.Recipients> recipients() {
+    access.requireAll(principal());
+    RoutingService.Directory d = routing.directory();
+    return Envelope.of(RoutingDtos.Recipients.of(d), d.truncated());
+  }
+
   /** Where a rule's or a label set's notifications would go now. */
   @PostMapping("/preview")
   @RequiresRole(Role.VIEWER)
@@ -287,11 +308,19 @@ public class RoutingController {
               + " severity of its condition, for a label set one result: the labels evaluated"
               + " (instance, service and host depend on the unit and are absent unless given in"
               + " labels), the matched policies in order, the final channels with their source"
-              + " (rule or policy), the inhibition rules that have these labels as a target and"
-              + " the active alert that would hold the notification now. Nothing is stored or"
-              + " sent.")
+              + " (rule, policy or team), the teams and users that receive it (ADR-0010 C-284"
+              + " (5), (6): policy targets, the teams owning the rule's application and the"
+              + " personal subscriptions, each user once; the send checks access again), the"
+              + " inhibition rules that have these labels as a target and the active alert that"
+              + " would hold the notification now. Nothing is stored or sent.")
   @ArgosLimits(rowsMax = RoutingService.MAX_POLICIES)
-  @ArgosSource({"postgres:notification_policies", "postgres:inhibition_rules", "memory:alerts"})
+  @ArgosSource({
+    "postgres:notification_policies",
+    "postgres:inhibition_rules",
+    "postgres:team_notification_settings",
+    "postgres:user_alert_subscriptions",
+    "memory:alerts"
+  })
   public Envelope<RoutingDtos.Preview> preview(
       @io.swagger.v3.oas.annotations.parameters.RequestBody(
               required = true,

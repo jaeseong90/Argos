@@ -6,7 +6,10 @@
 // notification policies in order, the final channels with their source (the rule or a policy,
 // each channel once) and the inhibition rules that can hold it (with the active alert that holds
 // it now, if any). The rule's own labels and the built-in ones are evaluated; instance, service
-// and host depend on the unit and are not part of the preview. Names are entered text (SafeText).
+// and host depend on the unit and are not part of the preview. The teams and users that receive it
+// are listed too (ADR-0010 C-284 (5), (6): policy targets, the teams owning the application, the
+// personal subscriptions; each user once, never an address; the send checks access again). Names
+// are entered text (SafeText).
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -146,7 +149,9 @@ export function RoutingPreview({ request, channels }: RoutingPreviewProps) {
                   className="alert-rule-preview__muted"
                   data-testid="alert-rule-routing-no-channel"
                 >
-                  {t('alerts:rules.routing.noChannels')}
+                  {result.teams.length === 0 && result.users.length === 0
+                    ? t('alerts:rules.routing.noChannels')
+                    : t('alerts:rules.routing.noChannel')}
                 </p>
               ) : (
                 <ul className="routing-preview__list">
@@ -168,13 +173,86 @@ export function RoutingPreview({ request, channels }: RoutingPreviewProps) {
                         <span className="routing-preview__source">
                           {channel.source === 'rule'
                             ? t('alerts:rules.routing.fromRule')
-                            : t('alerts:rules.routing.fromPolicy')}
+                            : channel.source === 'team'
+                              ? t('alerts:rules.routing.fromTeam')
+                              : t('alerts:rules.routing.fromPolicy')}
                         </span>
                       </li>
                     );
                   })}
                 </ul>
               )}
+            </div>
+            <div>
+              <span className="routing-preview__term">{t('alerts:rules.routing.teams')}</span>
+              {result.teams.length === 0 ? (
+                <p className="alert-rule-preview__muted" data-testid="alert-rule-routing-no-team">
+                  {t('alerts:rules.routing.noTeams')}
+                </p>
+              ) : (
+                <ul className="routing-preview__list">
+                  {result.teams.map((team) => (
+                    <li
+                      key={team.team_id}
+                      className="routing-chip"
+                      data-testid="alert-rule-routing-team"
+                      data-team-id={team.team_id}
+                      data-source={team.source}
+                    >
+                      <SafeText value={team.name} />
+                      <span className="routing-preview__source">
+                        {team.source === 'owner'
+                          ? t('alerts:rules.routing.teamOwner')
+                          : t('alerts:rules.routing.fromPolicy')}
+                        {team.member_email
+                          ? ` · ${t('alerts:rules.routing.memberEmail', { count: team.members })}`
+                          : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <span className="routing-preview__term">{t('alerts:rules.routing.users')}</span>
+              {result.users.length === 0 ? (
+                <p className="alert-rule-preview__muted" data-testid="alert-rule-routing-no-user">
+                  {t('alerts:rules.routing.noUsers')}
+                </p>
+              ) : (
+                <ul className="routing-preview__list">
+                  {result.users.map((user) => (
+                    <li
+                      key={user.id}
+                      className="routing-chip"
+                      data-testid="alert-rule-routing-user"
+                      data-user-id={user.id}
+                      data-source={user.source}
+                    >
+                      {user.name === null ? (
+                        <span className="alerts-mono">{user.id.slice(0, 8)}</span>
+                      ) : (
+                        <SafeText value={user.name} />
+                      )}
+                      <span className="routing-preview__source">
+                        {user.source === 'subscription'
+                          ? t('alerts:rules.routing.fromSubscription')
+                          : user.source === 'team'
+                            ? t('alerts:rules.routing.fromTeam')
+                            : t('alerts:rules.routing.fromPolicy')}
+                      </span>
+                    </li>
+                  ))}
+                  {result.users_omitted > 0 ? (
+                    <li className="alert-rule-preview__muted">
+                      {t('alerts:rules.routing.usersOmitted', { count: result.users_omitted })}
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+              {result.users.length > 0 ? (
+                <p className="alert-rule-preview__muted">{t('alerts:rules.routing.usersCheck')}</p>
+              ) : null}
             </div>
             {result.inhibited_by === null ? null : (
               <p className="routing-preview__held" data-testid="alert-rule-routing-held">

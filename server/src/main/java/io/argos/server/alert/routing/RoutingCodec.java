@@ -46,6 +46,12 @@ public final class RoutingCodec {
   /** Channels of a policy at most. */
   public static final int MAX_CHANNELS = 10;
 
+  /** Teams of a policy at most (ADR-0010 C-284 (5)). */
+  public static final int MAX_TEAMS = 10;
+
+  /** Users of a policy at most (ADR-0010 C-284 (5)). */
+  public static final int MAX_USERS = 20;
+
   /** Labels of {@code group_by} and {@code equal} at most. */
   public static final int MAX_LABEL_LIST = 10;
 
@@ -55,7 +61,15 @@ public final class RoutingCodec {
   /** Fields of a policy. */
   public static final Set<String> POLICY_FIELDS =
       Set.of(
-          "name", "enabled", "matchers", "channels", "continue", "group_by", "renotify_interval");
+          "name",
+          "enabled",
+          "matchers",
+          "channels",
+          "continue",
+          "group_by",
+          "renotify_interval",
+          "teams",
+          "users");
 
   /** Fields of an inhibition rule. */
   public static final Set<String> INHIBITION_FIELDS =
@@ -88,6 +102,8 @@ public final class RoutingCodec {
    * @param continueMatching whether evaluation continues after it
    * @param groupBy its grouping labels, or null for the default
    * @param renotifyInterval its renotify interval, or null for the rule's
+   * @param teams its team targets (C-284 (5))
+   * @param users its user targets (C-284 (5))
    */
   public record PolicySpec(
       String name,
@@ -96,7 +112,36 @@ public final class RoutingCodec {
       List<UUID> channels,
       boolean continueMatching,
       List<String> groupBy,
-      Duration renotifyInterval) {
+      Duration renotifyInterval,
+      List<UUID> teams,
+      List<UUID> users) {
+
+    /** Copies. */
+    public PolicySpec {
+      teams = teams == null ? List.of() : List.copyOf(teams);
+      users = users == null ? List.of() : List.copyOf(users);
+    }
+
+    /** A policy spec with channels only (before C-284). */
+    public PolicySpec(
+        String name,
+        boolean enabled,
+        List<LabelMatcher> matchers,
+        List<UUID> channels,
+        boolean continueMatching,
+        List<String> groupBy,
+        Duration renotifyInterval) {
+      this(
+          name,
+          enabled,
+          matchers,
+          channels,
+          continueMatching,
+          groupBy,
+          renotifyInterval,
+          List.of(),
+          List.of());
+    }
 
     /** The policy at {@code position}. */
     public NotificationPolicy toPolicy(UUID id, int position) {
@@ -109,7 +154,9 @@ public final class RoutingCodec {
           channels,
           continueMatching,
           groupBy,
-          renotifyInterval);
+          renotifyInterval,
+          teams,
+          users);
     }
   }
 
@@ -145,7 +192,9 @@ public final class RoutingCodec {
     String name = name(node, e);
     boolean enabled = bool(node, "enabled", true, e);
     List<LabelMatcher> matchers = matchers(node.get("matchers"), "matchers", 0, e);
-    List<UUID> channels = channels(node.get("channels"), e);
+    List<UUID> channels = ids(node.get("channels"), "channels", MAX_CHANNELS, "channel", e);
+    List<UUID> teams = ids(node.get("teams"), "teams", MAX_TEAMS, "team", e);
+    List<UUID> users = ids(node.get("users"), "users", MAX_USERS, "user", e);
     boolean cont = bool(node, "continue", false, e);
     List<String> groupBy = null;
     JsonNode g = node.get("group_by");
@@ -164,7 +213,8 @@ public final class RoutingCodec {
       }
     }
     e.throwIfAny();
-    return new PolicySpec(name.strip(), enabled, matchers, channels, cont, groupBy, renotify);
+    return new PolicySpec(
+        name.strip(), enabled, matchers, channels, cont, groupBy, renotify, teams, users);
   }
 
   /** Parses a stored policy {@code spec}. */
@@ -192,6 +242,10 @@ public final class RoutingCodec {
     } else {
       o.put("renotify_interval", RuleDurations.format(p.renotifyInterval()));
     }
+    ArrayNode teams = o.putArray("teams");
+    p.teams().forEach(id -> teams.add(id.toString()));
+    ArrayNode users = o.putArray("users");
+    p.users().forEach(id -> users.add(id.toString()));
     return o;
   }
 
@@ -204,7 +258,9 @@ public final class RoutingCodec {
         p.channels(),
         p.continueMatching(),
         p.groupBy(),
-        p.renotifyInterval());
+        p.renotifyInterval(),
+        p.teams(),
+        p.users());
   }
 
   // --- inhibition rules -----------------------------------------------------------------------
@@ -451,23 +507,27 @@ public final class RoutingCodec {
     return out;
   }
 
-  private static List<UUID> channels(JsonNode a, Errors e) {
+  /**
+   * A list of at most {@code max} ids ({@code channels}, {@code teams}, {@code users}), each once;
+   * an invalid one is {@code invalid_<what>_id}.
+   */
+  private static List<UUID> ids(JsonNode a, String field, int max, String what, Errors e) {
     List<UUID> out = new ArrayList<>();
     if (a == null || a.isNull()) {
       return out;
     }
     if (!a.isArray()) {
-      e.add("channels", "invalid");
+      e.add(field, "invalid");
       return out;
     }
-    if (a.size() > MAX_CHANNELS) {
-      e.add("channels", "too_many");
+    if (a.size() > max) {
+      e.add(field, "too_many");
       return out;
     }
     for (JsonNode id : a.values()) {
       UUID u = uuid(id);
       if (u == null) {
-        e.add("channels", "invalid_channel_id");
+        e.add(field, "invalid_" + what + "_id");
         return out;
       }
       if (!out.contains(u)) {

@@ -7,6 +7,7 @@ import type { Instance, InstanceCollection } from '../../../api/admin/instances'
 import type { PendingRegistration } from '../../../api/admin/pending';
 import type { AgentToken } from '../../../api/admin/tokens';
 import type { AdminUser } from '../../../api/admin/users';
+import type { AdminTeam, AdminTeamDetail } from '../../../api/teams';
 import { untrusted } from '../../../api/untrusted';
 
 /**
@@ -181,6 +182,39 @@ export function userBody(id: string, overrides: Partial<AdminUser> = {}): AdminU
     app_access: { scope: 'all', apps: [], groups: [] },
     created_at: '2026-11-01T00:00:00.000Z',
     updated_at: '2026-11-01T00:00:00.000Z',
+    email: null,
+    team_ids: [],
     ...overrides,
+  };
+}
+
+/** A team of the administration list (ADR-0010 C-284). */
+export function adminTeamBody(id: string, overrides: Partial<AdminTeam> = {}): AdminTeam {
+  return {
+    id,
+    name: untrusted(`team-${id.slice(0, 4)}`),
+    description: null,
+    member_count: 0,
+    service_count: 0,
+    created_at: '2026-11-01T00:00:00.000Z',
+    updated_at: '2026-11-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/** A team with its members and services. */
+export function adminTeamDetailBody(
+  team: AdminTeam,
+  members: AdminTeamDetail['members'] = [],
+  services: AdminTeamDetail['services'] = { apps: [], groups: [] },
+): AdminTeamDetail {
+  return {
+    team: {
+      ...team,
+      member_count: members.length,
+      service_count: services.apps.length + services.groups.length,
+    },
+    members,
+    services,
   };
 }

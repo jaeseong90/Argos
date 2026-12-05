@@ -252,7 +252,10 @@ public class ChannelService {
     return updated;
   }
 
-  /** Deletes a channel; 409 while a rule or a notification policy (C-274) refers to it. */
+  /**
+   * Deletes a channel; 409 while a rule, a notification policy (C-274) or a team's notification
+   * settings (C-284 (5)) refer to it.
+   */
   public void delete(UUID id, Actor actor) {
     Instant now = clock.instant();
     ChannelRow row = find(id, now);
@@ -264,6 +267,11 @@ public class ChannelService {
       throw new ApiException(
               ErrorCode.INVALID_STATE, "A notification policy still uses this channel")
           .detail("channel", "referenced_by_policy");
+    }
+    if (channels.referencedByTeam(id)) {
+      throw new ApiException(
+              ErrorCode.INVALID_STATE, "A team's notification settings use this channel")
+          .detail("channel", "referenced_by_team");
     }
     if (!channels.softDelete(id, now)) {
       throw new ApiException(ErrorCode.NOT_FOUND);

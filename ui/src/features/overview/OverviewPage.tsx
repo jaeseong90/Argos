@@ -42,6 +42,7 @@ import { useTopic } from '../../realtime/hooks';
 import { hrefWithState } from '../../routes/navigation';
 import { screenById, screenPath } from '../../routes/screens';
 import { seesAllApps, useAppAccess } from '../../state/permissions';
+import { useTeamFilter } from '../../state/teamFilter';
 import { AlertsQ, carriedState, defaultState, OverviewQ, writeQuery } from '../../state/urlState';
 import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
@@ -110,7 +111,10 @@ export function OverviewPage() {
   const env = state.env;
   const group = state.group;
   const kind = state.kind;
-  const query = useOverviewQuery({ env, group, kind });
+  // The viewer's team filter (ADR-0010 C-284 (3)): the server keeps the team's applications.
+  const teamFilter = useTeamFilter();
+  const team = teamFilter.param;
+  const query = useOverviewQuery({ env, group, kind, team }, teamFilter.ready);
   const now = useClock(30_000);
 
   // Group options: the distinct groups of the applications (the shell's cached app list).
@@ -250,6 +254,7 @@ export function OverviewPage() {
   const firingQuery = useFiringAlertsQuery(
     envParam,
     finite(data?.data.alerts_firing_total) !== null,
+    team,
   );
   const firingSplit = useMemo(
     () => (firingQuery.data === undefined ? null : firingAlerts(firingQuery.data)),
@@ -498,6 +503,7 @@ export function OverviewPage() {
             <FiringPanel
               total={data.data.alerts_firing_total}
               env={envParam}
+              team={team}
               historyHref={historyHref}
               // The tile view's key figures carry the severity counts (round 4).
               summary={view === 'table'}

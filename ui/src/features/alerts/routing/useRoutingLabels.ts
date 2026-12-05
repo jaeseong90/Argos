@@ -43,6 +43,10 @@ export function useRoutingLabels() {
           return t('alerts:routing.errors.outOfRange');
         case 'channelMissing':
           return t('alerts:routing.errors.channelMissing');
+        case 'teamMissing':
+          return t('alerts:routing.errors.teamMissing');
+        case 'userMissing':
+          return t('alerts:routing.errors.userMissing');
         case 'invalid':
           return t('alerts:routing.errors.invalid');
       }

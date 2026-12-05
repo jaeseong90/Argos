@@ -160,6 +160,51 @@ class RoutingCodecTest {
   }
 
   @Test
+  @Tag("req:SEC-96")
+  @DisplayName(
+      "T-API-027a policy team and user targets: teams ≤ 10, users ≤ 20, UUIDs each once, canonical"
+          + " JSON round trip; a stored policy without them reads as none")
+  void policyTeamAndUserTargets() {
+    Map<String, Object> p = policy();
+    UUID team = UUID.randomUUID();
+    UUID user = UUID.randomUUID();
+    p.put("teams", List.of(team.toString(), team.toString()));
+    p.put("users", List.of(user.toString()));
+    RoutingCodec.PolicySpec spec = RoutingCodec.parsePolicy(json(p));
+    assertThat(spec.teams()).containsExactly(team);
+    assertThat(spec.users()).containsExactly(user);
+    assertThat(RoutingCodec.parsePolicy(RoutingCodec.toJson(spec))).isEqualTo(spec);
+    assertThat(spec.toPolicy(UUID.randomUUID(), 0).targetsTeam(team)).isTrue();
+    assertThat(spec.toPolicy(UUID.randomUUID(), 0).targetsUser(user)).isTrue();
+
+    List<String> eleven = new ArrayList<>();
+    List<String> twentyOne = new ArrayList<>();
+    for (int i = 0; i < 21; i++) {
+      if (i < 11) {
+        eleven.add(UUID.randomUUID().toString());
+      }
+      twentyOne.add(UUID.randomUUID().toString());
+    }
+    Map<String, Object> q = policy();
+    q.put("teams", eleven);
+    q.put("users", twentyOne);
+    assertThat(details(() -> RoutingCodec.parsePolicy(json(q))))
+        .containsEntry("teams", "too_many")
+        .containsEntry("users", "too_many");
+    Map<String, Object> r = policy();
+    r.put("teams", List.of("x"));
+    r.put("users", "nobody");
+    assertThat(details(() -> RoutingCodec.parsePolicy(json(r))))
+        .containsEntry("teams", "invalid_team_id")
+        .containsEntry("users", "invalid");
+
+    Map<String, Object> before = policy();
+    RoutingCodec.PolicySpec old = RoutingCodec.parsePolicy(json(before));
+    assertThat(old.teams()).isEmpty();
+    assertThat(old.users()).isEmpty();
+  }
+
+  @Test
   @DisplayName(
       "T-SV-060c inhibition rules: source and target 1 to 8 conditions, equal ≤ 10 valid labels;"
           + " canonical JSON round trip")

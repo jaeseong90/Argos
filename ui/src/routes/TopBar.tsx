@@ -26,6 +26,7 @@ import { Hint } from '../components/Hint';
 import { KindFilter } from '../components/KindFilter';
 import { NavIcon } from '../components/NavIcon';
 import { Popup } from '../components/Popup';
+import { TeamSelect } from '../components/TeamSelect';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { TimeRangePicker, type TimeRangeValue } from '../components/TimeRangePicker';
 import { useLogout } from '../features/auth/session';
@@ -34,6 +35,7 @@ import { useLanguage } from '../i18n/useLanguage';
 import { useStaleSeconds } from '../realtime/hooks';
 import { useAuthStore } from '../state/authStore';
 import { readRecentApps, rememberRecentApp } from '../state/preferences';
+import { useTeamFilter } from '../state/teamFilter';
 import { batchAvailable, useUiStore } from '../state/uiStore';
 import {
   carriedState,
@@ -200,6 +202,16 @@ function AppAndEnv({
   const { hrefFor } = useCarriedNavigation();
   const [recent, setRecent] = useState<number[]>(readRecentApps);
   const current = apps.find((app) => app.app_id === appId) ?? null;
+  // The team filter narrows the choices (ADR-0010 C-284 (3)); the open application stays listed.
+  const team = useTeamFilter();
+  const teamApps = team.appIds;
+  const choices = useMemo(
+    () =>
+      teamApps === null
+        ? apps
+        : apps.filter((app) => teamApps.has(app.app_id) || app.app_id === appId),
+    [apps, teamApps, appId],
+  );
 
   const switchApp = (target: number): void => {
     setRecent(rememberRecentApp(target));
@@ -241,9 +253,10 @@ function AppAndEnv({
         returns to the overview. The chosen name carries no environment: the environment select
         next to it names it, enabled even when the application has one environment.
       */}
+      <TeamSelect data-testid="topbar-team-select" />
       <ScopeOff control="app" off={unused.has('app')}>
         <AppSelect
-          apps={apps}
+          apps={choices}
           value={appId}
           onChange={switchApp}
           recentAppIds={recent}

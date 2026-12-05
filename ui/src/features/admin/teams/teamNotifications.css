@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Notifications tab of a team (docs/15 §9.10, ADR-0010 C-284 (5)): one column of fields with
+   the panel's spacing; the channel list wraps long names (no sideways scroll). */
+.team-notifications {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.team-notifications__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.team-notifications__group .admin-checklist label {
+  overflow-wrap: anywhere;
+}
+
+.team-notifications__severity {
+  max-width: 320px;
+}

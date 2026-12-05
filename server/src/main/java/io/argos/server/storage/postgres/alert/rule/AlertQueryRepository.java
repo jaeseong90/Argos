@@ -152,6 +152,9 @@ public class AlertQueryRepository {
    * @param attempts attempts so far
    * @param lastErrorCode the error code of the last attempt, or null
    * @param policyId the notification policy the channel came from (V017), null for the rule's own
+   * @param targetKind {@code channel}, {@code team} or {@code user} (V024, ADR-0010 C-284 (7))
+   * @param targetId the channel, team or user of the target (the channel for rows before V024)
+   * @param recipientUserId the user of an e-mail delivery, or null for a channel
    */
   public record DeliveryRow(
       UUID eventId,
@@ -159,7 +162,31 @@ public class AlertQueryRepository {
       String status,
       int attempts,
       String lastErrorCode,
-      UUID policyId) {}
+      UUID policyId,
+      String targetKind,
+      UUID targetId,
+      UUID recipientUserId) {
+
+    /** A channel delivery (before V024). */
+    public DeliveryRow(
+        UUID eventId,
+        UUID channelId,
+        String status,
+        int attempts,
+        String lastErrorCode,
+        UUID policyId) {
+      this(
+          eventId,
+          channelId,
+          status,
+          attempts,
+          lastErrorCode,
+          policyId,
+          "channel",
+          channelId,
+          null);
+    }
+  }
 
   /**
    * The statistics of one rule over a range.
@@ -254,7 +281,8 @@ public class AlertQueryRepository {
       return out;
     }
     jdbc.query(
-        "SELECT alert_event_id, channel_id, status, attempt, error, policy_id"
+        "SELECT alert_event_id, channel_id, status, attempt, error, policy_id, target_kind,"
+            + " COALESCE(target_id, channel_id), recipient_user_id"
             + " FROM argos.notification_deliveries"
             + " WHERE alert_event_id = ANY(CAST(? AS uuid[]))"
             + " ORDER BY alert_event_id, sent_at, id",
@@ -266,7 +294,10 @@ public class AlertQueryRepository {
                   rs.getString(3),
                   rs.getInt(4),
                   rs.getString(5),
-                  rs.getObject(6, UUID.class));
+                  rs.getObject(6, UUID.class),
+                  rs.getString(7),
+                  rs.getObject(8, UUID.class),
+                  rs.getObject(9, UUID.class));
           out.computeIfAbsent(d.eventId(), k -> new ArrayList<>()).add(d);
         },
         (Object) eventIds.stream().map(UUID::toString).toArray(String[]::new));

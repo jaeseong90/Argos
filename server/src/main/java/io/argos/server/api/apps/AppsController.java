@@ -8,6 +8,7 @@ import io.argos.server.api.openapi.ArgosSource;
 import io.argos.server.api.query.ResponseEnvelope;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.teams.TeamDirectory;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.AppRecord;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,10 +42,12 @@ public class AppsController {
 
   private final AppsService apps;
   private final AppScope scope;
+  private final TeamDirectory teams;
 
-  public AppsController(AppsService apps, AppScope scope) {
+  public AppsController(AppsService apps, AppScope scope, TeamDirectory teams) {
     this.apps = apps;
     this.scope = scope;
+    this.teams = teams;
   }
 
   /** The applications (14 §4.3). */
@@ -61,8 +64,13 @@ public class AppsController {
   public ResponseEnvelope<List<AppViews.App>> list(
       @RequestParam(value = "env", required = false) String env,
       @RequestParam(value = "group", required = false) String group,
-      @RequestParam(value = "q", required = false) String q) {
-    List<AppRecord> rows = apps.apps(env, group, q, scope.visibility());
+      @RequestParam(value = "q", required = false) String q,
+      @Parameter(
+              description =
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+          @RequestParam(value = "team", required = false)
+          String team) {
+    List<AppRecord> rows = apps.apps(env, group, q, teams.visibility(team));
     boolean truncated = rows.size() > AppsService.MAX_APPS;
     List<AppViews.App> out =
         apps.views(rows.subList(0, Math.min(rows.size(), AppsService.MAX_APPS)));

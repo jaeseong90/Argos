@@ -25,24 +25,43 @@ final class AlertEventDtos {
   private AlertEventDtos() {}
 
   /**
-   * The delivery of an event to one channel (F-S27).
+   * The delivery of an event to one target (F-S27; ADR-0010 C-284 (7): a channel, or the e-mail to
+   * one user, never with an address).
    *
-   * @param channelId the channel
+   * @param channelId the channel, or null for an e-mail to a user
    * @param status {@code pending}, {@code sent}, {@code failed} or {@code dropped}
    * @param attempts attempts so far
    * @param lastErrorCode the error code of the last attempt (never a response body), or null
    * @param policyId the notification policy the channel came from (ADR-0010 C-274 (5)), null for
    *     the rule's own channels
+   * @param targetKind {@code channel}, {@code team} or {@code user}
+   * @param targetId the channel, team or user
+   * @param recipientUserId the user of an e-mail delivery, or null for a channel
    */
   @Schema(name = "AlertDelivery")
   record Delivery(
-      @JsonProperty("channel_id") String channelId,
+      @Schema(description = "The channel; null for an e-mail to a user (ADR-0010 C-284 (7))")
+          @JsonProperty("channel_id")
+          @Nullable String channelId,
       @Schema(allowableValues = {"pending", "sent", "failed", "dropped"}) String status,
       int attempts,
       @JsonProperty("last_error_code") @Nullable String lastErrorCode,
       @Schema(description = "The notification policy of the channel; null: the rule's own channel")
           @JsonProperty("policy_id")
-          @Nullable String policyId) {
+          @Nullable String policyId,
+      @Schema(
+              allowableValues = {"channel", "team", "user"},
+              description =
+                  "channel: a channel of the rule or of a policy; team: a team's channel or the"
+                      + " e-mail to one of its members; user: the e-mail to a user (a policy's user"
+                      + " target or a personal subscription). Addresses are never recorded")
+          @JsonProperty("target_kind")
+          String targetKind,
+      @Schema(description = "The channel, team or user of the target") @JsonProperty("target_id")
+          @Nullable String targetId,
+      @Schema(description = "The user (users.id) of an e-mail delivery; null for a channel")
+          @JsonProperty("recipient_user_id")
+          @Nullable String recipientUserId) {
 
     static Delivery of(DeliveryRow d) {
       return new Delivery(
@@ -50,7 +69,10 @@ final class AlertEventDtos {
           d.status(),
           d.attempts(),
           d.lastErrorCode(),
-          d.policyId() == null ? null : d.policyId().toString());
+          d.policyId() == null ? null : d.policyId().toString(),
+          d.targetKind() == null ? "channel" : d.targetKind(),
+          d.targetId() == null ? null : d.targetId().toString(),
+          d.recipientUserId() == null ? null : d.recipientUserId().toString());
     }
   }
 

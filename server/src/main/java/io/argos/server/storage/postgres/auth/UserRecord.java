@@ -30,6 +30,8 @@ import java.util.UUID;
  *     ADR-0010 C-276)
  * @param createdAt creation time
  * @param updatedAt last change
+ * @param email the user's e-mail address ({@code users.email}, ADR-0010 C-284 (4)), or null;
+ *     personal data: never in {@link #toString()}, logs or audit details
  */
 public record UserRecord(
     UUID id,
@@ -46,7 +48,44 @@ public record UserRecord(
     Set<String> grants,
     AppAccess appAccess,
     Instant createdAt,
-    Instant updatedAt) {
+    Instant updatedAt,
+    @Sensitive String email) {
+
+  /** A user without an e-mail address (tests and callers before C-284). */
+  public UserRecord(
+      UUID id,
+      String username,
+      String passwordHash,
+      Role role,
+      boolean enabled,
+      boolean mustChangePassword,
+      int failedLogins,
+      Instant lockedUntil,
+      int lockoutLevel,
+      boolean kioskAllowed,
+      List<String> kioskCidrs,
+      Set<String> grants,
+      AppAccess appAccess,
+      Instant createdAt,
+      Instant updatedAt) {
+    this(
+        id,
+        username,
+        passwordHash,
+        role,
+        enabled,
+        mustChangePassword,
+        failedLogins,
+        lockedUntil,
+        lockoutLevel,
+        kioskAllowed,
+        kioskCidrs,
+        grants,
+        appAccess,
+        createdAt,
+        updatedAt,
+        null);
+  }
 
   public UserRecord {
     Objects.requireNonNull(id, "id");

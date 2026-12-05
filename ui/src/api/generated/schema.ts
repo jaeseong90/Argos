@@ -48,6 +48,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/account/email': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * My e-mail address
+     * @description The caller's e-mail address, or null (ADR-0010 C-284 (4)).
+     */
+    get: operations['account_email_get'];
+    /**
+     * Change my e-mail address
+     * @description current is the caller's password (422 password_policy, detail current incorrect, counted towards the lockout like a failed login; 423 account_locked). An absent or empty email clears the address; otherwise at most 254 characters of the form local@domain (400 invalid_request, email invalid). No session ends.
+     */
+    put: operations['account_email_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/account/notifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * My notifications
+     * @description The alerts the caller receives by e-mail (ADR-0010 C-284 (6)): subscriptions to applications, application groups and the services of the caller's teams, each with a lowest severity and resolved notices. accessible is false for an entry whose application the caller may no longer see (it sends nothing); smtp_configured and has_email tell whether a mail can be sent at all.
+     */
+    get: operations['account_notifications_get'];
+    /**
+     * Change my notifications
+     * @description subscriptions is the complete new list (400 limit_exceeded above 50). 400 invalid_request with one detail per entry: kind required or invalid, app_id required or not_found (also for an application the caller may not see), app_group required, invalid or not_found (no application of the group is visible), min_severity invalid, duplicate. Records USER_SUBSCRIPTIONS_CHANGED with before and after when something changed.
+     */
+    put: operations['account_notifications_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/apps/{appId}/config': {
     parameters: {
       query?: never;
@@ -380,6 +428,122 @@ export interface paths {
      */
     get: operations['storage_health_get'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/teams': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Teams
+     * @description Every team (at most 200) by name with its member and service counts.
+     */
+    get: operations['admin_teams_list'];
+    put?: never;
+    /**
+     * Create a team
+     * @description A team without members or services. 400 limit_exceeded beyond 200 teams (detail teams too_many), 409 already_exists for a name taken ignoring case.
+     */
+    post: operations['admin_teams_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/teams/{teamId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A team
+     * @description The team, its members by name and its services (applications and groups).
+     */
+    get: operations['admin_teams_get'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete a team
+     * @description The team goes with its memberships, services and dashboard shares. Every member whose application scope shrinks loses its sessions at once (reason role_changed).
+     */
+    delete: operations['admin_teams_delete'];
+    options?: never;
+    head?: never;
+    /**
+     * Change a team
+     * @description Absent fields stay; an empty description clears it. 409 already_exists.
+     */
+    patch: operations['admin_teams_update'];
+    trace?: never;
+  };
+  '/api/v1/admin/teams/{teamId}/apps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace the services of a team
+     * @description Applications and application groups, as the grants of a listed user (at most 200; a group also covers the applications put into it later). Every member whose application scope changes loses its sessions at once (reason role_changed).
+     */
+    put: operations['admin_teams_apps_replace'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/teams/{teamId}/members': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace the members of a team
+     * @description user_ids is the complete new set (at most 500). A user belongs to at most 20 teams. Every added or removed member whose application scope changes loses its sessions at once (reason role_changed).
+     */
+    put: operations['admin_teams_members_replace'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/teams/{teamId}/notifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Team notification settings
+     * @description How the team is notified (ADR-0010 C-284 (5)): its alert channels, member e-mail (each member with an address gets an e-mail), the lowest severity and whether resolved notices are sent. The alerts of the team's services reach it by these settings, and a notification policy may name the team. members_with_email and smtp_configured tell whether member e-mail can reach anyone. 404 for an unknown team.
+     */
+    get: operations['admin_teams_notifications_get'];
+    /**
+     * Change team notification settings
+     * @description A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid. 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.
+     */
+    put: operations['admin_teams_notifications_update'];
     post?: never;
     delete?: never;
     options?: never;
@@ -735,13 +899,13 @@ export interface paths {
     };
     /**
      * Notification policies
-     * @description Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule's channels plus those of every matched policy (each channel once).
+     * @description Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule's channels plus those of every matched policy (each channel once), and to its teams (by their notification settings) and users (by e-mail), ADR-0010 C-284 (5).
      */
     get: operations['alerts_routing_policies_list'];
     put?: never;
     /**
      * Create a notification policy
-     * @description Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, glob 1 to 64 characters with * and ? only), channels/channel_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
+     * @description Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, teams at most 10, users at most 20, glob 1 to 64 characters with * and ? only), channels/channel_not_found, teams/team_not_found, users/user_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
      */
     post: operations['alerts_routing_policies_create'];
     delete?: never;
@@ -805,9 +969,29 @@ export interface paths {
     put?: never;
     /**
      * Preview the routing
-     * @description For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule or policy), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.
+     * @description For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule, policy or team), the teams and users that receive it (ADR-0010 C-284 (5), (6): policy targets, the teams owning the rule's application and the personal subscriptions, each user once; the send checks access again), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.
      */
     post: operations['alerts_routing_preview'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/routing/recipients': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Policy recipients
+     * @description The teams (at most 200, with member count and notification settings) and the enabled users (at most 2,000 by name, truncated beyond) that a notification policy can name (ADR-0010 C-284 (5)). has_email tells whether a user can get an e-mail; no address is returned.
+     */
+    get: operations['alerts_routing_recipients_list'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2441,6 +2625,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/teams': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Teams for filters
+     * @description Every team (at most 200) by name: its member count, whether the caller belongs to it (mine) and the applications of its services that the caller may see (app_ids, groups resolved now). The team=<id>|mine parameter of the overview, the application list, the alert history of every application and the report list narrows those lists to the team's applications.
+     */
+    get: operations['teams_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/traces/{traceId}': {
     parameters: {
       query?: never;
@@ -2577,6 +2781,16 @@ export interface components {
       server: components['schemas']['AboutLicenseSection'];
       ui: components['schemas']['AboutLicenseSection'];
     };
+    AccountEmail: {
+      /** @description The caller's e-mail address, or null */
+      email: Untrusted | null;
+    };
+    AccountEmailRequest: {
+      /** @description The current password */
+      current: string;
+      /** @description The new address (at most 254 characters, checked for its form only); absent or empty clears it */
+      email?: string;
+    };
     ActiveInstance: {
       buckets: number[];
       /** Format: int64 */
@@ -2619,10 +2833,33 @@ export interface components {
       /** Format: date-time */
       snapshot_at: string | null;
     };
+    AdminTeam: {
+      /** Format: date-time */
+      created_at: string;
+      description: Untrusted | null;
+      id: string;
+      /** Format: int32 */
+      member_count: number;
+      name: Untrusted;
+      /**
+       * Format: int32
+       * @description Rows of the team's services (applications and groups)
+       */
+      service_count: number;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    AdminTeamDetail: {
+      members: components['schemas']['TeamMember'][];
+      services: components['schemas']['TeamServices'];
+      team: components['schemas']['AdminTeam'];
+    };
     AdminUserView: {
       app_access: components['schemas']['AppAccess'];
       /** Format: date-time */
       created_at: string;
+      /** @description The user's e-mail address (ADR-0010 C-284 (4)), or null; personal data shown to administrators and the user only */
+      email: Untrusted | null;
       enabled: boolean;
       id: string;
       kiosk_session: components['schemas']['KioskSession'];
@@ -2631,6 +2868,8 @@ export interface components {
       must_change_password: boolean;
       permissions: 'pii.view'[];
       roles: ('viewer' | 'operator' | 'admin')[];
+      /** @description The teams the user belongs to (ADR-0010 C-284 (1)), by name; a listed user also sees their services */
+      team_ids: string[];
       /** Format: date-time */
       updated_at: string;
       username: Untrusted;
@@ -2689,12 +2928,22 @@ export interface components {
     AlertDelivery: {
       /** Format: int32 */
       attempts: number;
-      channel_id: string;
+      /** @description The channel; null for an e-mail to a user (ADR-0010 C-284 (7)) */
+      channel_id: string | null;
       last_error_code: string | null;
       /** @description The notification policy of the channel; null: the rule's own channel */
       policy_id: string | null;
+      /** @description The user (users.id) of an e-mail delivery; null for a channel */
+      recipient_user_id: string | null;
       /** @enum {string} */
       status: 'pending' | 'sent' | 'failed' | 'dropped';
+      /** @description The channel, team or user of the target */
+      target_id: string | null;
+      /**
+       * @description channel: a channel of the rule or of a policy; team: a team's channel or the e-mail to one of its members; user: the e-mail to a user (a policy's user target or a personal subscription). Addresses are never recorded
+       * @enum {string}
+       */
+      target_kind: 'channel' | 'team' | 'user';
     };
     AlertEvent: {
       /** Format: date-time */
@@ -2865,9 +3114,13 @@ export interface components {
       position: number;
       /** @description Duration such as 30m; null: the rule's */
       renotify_interval: string | null;
+      /** @description Team targets (ADR-0010 C-284 (5)) */
+      teams: string[];
       /** Format: date-time */
       updated_at: string | null;
       updated_by_name: Untrusted | null;
+      /** @description User targets (ADR-0010 C-284 (5)) */
+      users: string[];
       /** Format: int32 */
       version: number;
     };
@@ -2888,6 +3141,10 @@ export interface components {
       name: string;
       /** @description Renotify interval of this policy's channels instead of the rule's (0s: never, else at least 5m); null: the rule's */
       renotify_interval?: string;
+      /** @description Team ids, at most 10 (ADR-0010 C-284 (5)): each team is notified by its notification settings */
+      teams?: string[];
+      /** @description User ids, at most 20 (C-284 (5)): each user gets an e-mail when it has an address and may see the alert's application at the send */
+      users?: string[];
     };
     AlertPreviewFiring: {
       /** Format: double */
@@ -2918,8 +3175,13 @@ export interface components {
     AlertRoutingChannel: {
       channel_id: string;
       policy_id: string | null;
-      /** @enum {string} */
-      source: 'rule' | 'policy';
+      /**
+       * @description rule: the rule's own channel; policy: a policy's channel (or a channel of a team a policy names, then team_id is set); team: a channel of a team that owns the application
+       * @enum {string}
+       */
+      source: 'rule' | 'policy' | 'team';
+      /** @description The team the channel was added for (ADR-0010 C-284 (5)) */
+      team_id: string | null;
     };
     AlertRoutingInhibitedBy: {
       event_id: string;
@@ -2962,6 +3224,65 @@ export interface components {
       matched_policies: components['schemas']['AlertRoutingMatchedPolicy'][];
       /** @enum {string|null} */
       severity: 'warn' | 'critical' | null;
+      /** @description The teams that receive the notification (ADR-0010 C-284 (5)); owning teams only for a rule with an application */
+      teams: components['schemas']['AlertRoutingTeam'][];
+      /** @description The users that get an e-mail, each once, at most 100 (C-284 (5), (6)); the send checks again that each is enabled, has an address and may see the application */
+      users: components['schemas']['AlertRoutingUser'][];
+      /** Format: int32 */
+      users_omitted: number;
+    };
+    AlertRoutingRecipientTeam: {
+      /** @description The team's channels */
+      channels: string[];
+      member_email: boolean;
+      /**
+       * Format: int32
+       * @description Enabled members
+       */
+      members: number;
+      name: Untrusted;
+      team_id: string;
+    };
+    AlertRoutingRecipientUser: {
+      /** @description Whether the user has an e-mail address */
+      has_email: boolean;
+      /** @description The user (users.id) */
+      id: string;
+      name: Untrusted;
+    };
+    AlertRoutingRecipients: {
+      teams: components['schemas']['AlertRoutingRecipientTeam'][];
+      users: components['schemas']['AlertRoutingRecipientUser'][];
+    };
+    AlertRoutingTeam: {
+      /** @description The team's channels */
+      channels: string[];
+      member_email: boolean;
+      /**
+       * Format: int32
+       * @description Members (enabled users) of the team
+       */
+      members: number;
+      name: Untrusted;
+      policy_id: string | null;
+      /**
+       * @description policy: named by a matched policy; owner: owns the application
+       * @enum {string}
+       */
+      source: 'policy' | 'owner';
+      team_id: string;
+    };
+    AlertRoutingUser: {
+      /** @description The user (users.id) */
+      id: string;
+      name: Untrusted | null;
+      policy_id: string | null;
+      /**
+       * @description policy: a matched policy's user (team_id set when it is a member of a team the policy names); team: a member of a team that owns the application; subscription: the user's own subscription
+       * @enum {string}
+       */
+      source: 'policy' | 'team' | 'subscription';
+      team_id: string | null;
     };
     AlertRule: {
       active_time: components['schemas']['AlertRuleActiveTime'][];
@@ -3257,6 +3578,49 @@ export interface components {
       ids?: string[];
       /** @enum {string} */
       type: 'app' | 'instance' | 'service' | 'ext_host' | 'server';
+    };
+    AlertSubscription: {
+      /** @description Whether the caller may see the application (a group: one of its applications) now; an inaccessible subscription sends nothing */
+      accessible: boolean;
+      app_group: Untrusted | null;
+      /** Format: int32 */
+      app_id: number | null;
+      include_resolved: boolean;
+      /** @enum {string} */
+      kind: 'app' | 'group' | 'my_teams';
+      /** @enum {string} */
+      min_severity: 'warn' | 'critical';
+    };
+    AlertSubscriptionRequest: {
+      /** @description The application group of kind group, 1 to 64 characters */
+      app_group?: string;
+      /**
+       * Format: int32
+       * @description The application of kind app (one the caller may see)
+       */
+      app_id?: number;
+      /** @description Default true */
+      include_resolved?: boolean;
+      /** @enum {string} */
+      kind: 'app' | 'group' | 'my_teams';
+      /**
+       * @description Default warn
+       * @enum {string}
+       */
+      min_severity?: 'warn' | 'critical';
+    };
+    AlertSubscriptions: {
+      /** @description Whether the caller has an e-mail address (PUT /account/email) */
+      has_email: boolean;
+      /** @description Whether the server can send e-mail */
+      smtp_configured: boolean;
+      subscriptions: components['schemas']['AlertSubscription'][];
+      /** @description The caller's teams ("my teams' services") */
+      team_ids: string[];
+    };
+    AlertSubscriptionsRequest: {
+      /** @description At most 50, each target once */
+      subscriptions: components['schemas']['AlertSubscriptionRequest'][];
     };
     AlertTarget: {
       id: string | null;
@@ -3769,12 +4133,22 @@ export interface components {
       /** @enum {string} */
       type: 'email' | 'slack' | 'webhook';
     };
+    CreateTeamRequest: {
+      /** @description At most 256 characters */
+      description?: string;
+      /** @description 1 to 64 characters, unique ignoring case (409 already_exists) */
+      name: string;
+    };
     CreateUserRequest: {
       /** @description The application scope; absent: all (ADR-0010 C-276) */
       app_access?: components['schemas']['AppAccessRequest'];
+      /** @description The e-mail address (at most 254 characters, checked for its form only: 400 invalid_request, email invalid); absent or empty: none (ADR-0010 C-284 (4)) */
+      email?: string;
       must_change_password?: boolean;
       password?: string;
       roles: ('viewer' | 'operator' | 'admin')[];
+      /** @description The teams (at most 20; unknown ids answer team_ids not_found, a full team team_ids team_full) */
+      team_ids?: string[];
       username: string;
     };
     CreateUserResponse: {
@@ -3809,12 +4183,14 @@ export interface components {
        * @description Raised by every update; send it back with PUT
        */
       revision: number;
+      /** @description The teams of a team dashboard; empty otherwise */
+      team_ids: string[];
       title: Untrusted;
       /** Format: date-time */
       updated_at: string;
       updated_by_name: Untrusted | null;
       /** @enum {string} */
-      visibility: 'private' | 'shared';
+      visibility: 'private' | 'shared' | 'team';
       /** Format: int32 */
       widget_count: number;
     };
@@ -3825,12 +4201,14 @@ export interface components {
       };
       /** @description Line breaks allowed; blank is none */
       description?: string;
+      /** @description With visibility team: 1 to 10 team ids of GET /teams (team_ids required, not_found, too_many); with another visibility absent or empty (team_ids not_allowed) */
+      team_ids?: string[];
       title: string;
       /**
-       * @description private (default): the owner only; shared: every signed-in user
+       * @description private (default): the owner only; shared: every signed-in user; team: the members of team_ids, the owner and administrators (ADR-0010 C-284 (3))
        * @enum {string}
        */
-      visibility?: 'private' | 'shared';
+      visibility?: 'private' | 'shared' | 'team';
     };
     CustomDashboardDuplicateRequest: {
       /** @description The copy's title; absent: the source's title */
@@ -3847,12 +4225,14 @@ export interface components {
       owner_name: Untrusted;
       /** Format: int32 */
       revision: number;
+      /** @description The teams of a team dashboard; empty otherwise */
+      team_ids: string[];
       title: Untrusted;
       /** Format: date-time */
       updated_at: string;
       updated_by_name: Untrusted | null;
       /** @enum {string} */
-      visibility: 'private' | 'shared';
+      visibility: 'private' | 'shared' | 'team';
       /** Format: int32 */
       widget_count: number;
     };
@@ -3868,9 +4248,11 @@ export interface components {
        * @description The revision the client read; 409 invalid_state (detail revision: conflict) when the dashboard changed since
        */
       revision: number;
+      /** @description With visibility team: 1 to 10 team ids of GET /teams (team_ids required, not_found, too_many); with another visibility absent or empty (team_ids not_allowed) */
+      team_ids?: string[];
       title: string;
       /** @enum {string} */
-      visibility: 'private' | 'shared';
+      visibility: 'private' | 'shared' | 'team';
     };
     Dashboard: {
       baseline?: components['schemas']['DashboardBaseline'];
@@ -4048,6 +4430,14 @@ export interface components {
       data: components['schemas']['AboutLicenses'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAccountEmail: {
+      data: components['schemas']['AccountEmail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAdminTeamDetail: {
+      data: components['schemas']['AdminTeamDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAdminUserView: {
       data: components['schemas']['AdminUserView'];
       meta: components['schemas']['QueryMeta'];
@@ -4072,6 +4462,10 @@ export interface components {
       data: components['schemas']['AlertRoutingPreview'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAlertRoutingRecipients: {
+      data: components['schemas']['AlertRoutingRecipients'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAlertRule: {
       data: components['schemas']['AlertRule'];
       meta: components['schemas']['QueryMeta'];
@@ -4082,6 +4476,10 @@ export interface components {
     };
     EnvelopeAlertRulePreview: {
       data: components['schemas']['AlertRulePreview'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAlertSubscriptions: {
+      data: components['schemas']['AlertSubscriptions'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeAlertTemplatesApplied: {
@@ -4172,6 +4570,10 @@ export interface components {
       data: components['schemas']['IssuedTokenResponse'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListAdminTeam: {
+      data: components['schemas']['AdminTeam'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListAdminUserView: {
       data: components['schemas']['AdminUserView'][];
       meta: components['schemas']['QueryMeta'];
@@ -4248,6 +4650,10 @@ export interface components {
       data: components['schemas']['ReportSchedule'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListTeam: {
+      data: components['schemas']['Team'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeLoginResponse: {
       data: components['schemas']['LoginResponse'];
       meta: components['schemas']['QueryMeta'];
@@ -4306,6 +4712,10 @@ export interface components {
     };
     EnvelopeSetupStatusResponse: {
       data: components['schemas']['SetupStatusResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeTeamNotifications: {
+      data: components['schemas']['TeamNotifications'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTestResultView: {
@@ -4900,13 +5310,23 @@ export interface components {
       current: string;
       new: string;
     };
+    PatchTeamRequest: {
+      /** @description At most 256 characters; an empty string clears it */
+      description?: string;
+      /** @description 1 to 64 characters, unique ignoring case */
+      name?: string;
+    };
     PatchUserRequest: {
       /** @description The new application scope, replacing the grants (ADR-0010 C-276); a change ends every session of the user like a role change */
       app_access?: components['schemas']['AppAccessRequest'];
+      /** @description The new e-mail address (ADR-0010 C-284 (4)); an empty string clears it. At most 254 characters, checked for its form only (400 invalid_request, email invalid); no session ends */
+      email?: string;
       enabled?: boolean;
       kiosk_session?: components['schemas']['KioskSessionPatch'];
       permissions?: 'pii.view'[];
       roles?: ('viewer' | 'operator' | 'admin')[];
+      /** @description The complete new set of teams (ADR-0010 C-284 (1)), at most 20; when the user's resulting application scope differs, its sessions end like a scope change */
+      team_ids?: string[];
     };
     PendingRegistration: {
       /** Format: int32 */
@@ -5903,6 +6323,79 @@ export interface components {
       /** Format: int64 */
       segments: number | null;
     };
+    Team: {
+      /** @description The applications of the team's services that the caller may see (groups resolved now) */
+      app_ids: number[];
+      description: Untrusted | null;
+      id: string;
+      /** Format: int32 */
+      member_count: number;
+      /** @description Whether the caller belongs to it */
+      mine: boolean;
+      name: Untrusted;
+    };
+    TeamMember: {
+      /**
+       * @description The member's application scope: team services widen only a listed scope
+       * @enum {string}
+       */
+      app_scope: 'all' | 'listed';
+      enabled: boolean;
+      id: string;
+      roles: ('viewer' | 'operator' | 'admin')[];
+      username: Untrusted;
+    };
+    TeamMembersRequest: {
+      /** @description The complete new set of member user ids (at most 500; unknown ids answer user_ids not_found, a user already in 20 other teams user_ids too_many_teams) */
+      user_ids: string[];
+    };
+    TeamNotifications: {
+      channels: string[];
+      include_resolved: boolean;
+      member_email: boolean;
+      /**
+       * Format: int32
+       * @description Enabled members of the team
+       */
+      members: number;
+      /**
+       * Format: int32
+       * @description Members with an e-mail address (only those get member e-mail)
+       */
+      members_with_email: number;
+      /** @enum {string} */
+      min_severity: 'warn' | 'critical';
+      /** @description Whether the server has an SMTP server (argos.alert.smtp.host); without it no e-mail is sent */
+      smtp_configured: boolean;
+      team_id: string;
+      team_name: Untrusted;
+      /** Format: date-time */
+      updated_at: string | null;
+      updated_by_name: Untrusted | null;
+    };
+    TeamNotificationsRequest: {
+      /** @description Alert channel ids, at most 10 */
+      channels?: string[];
+      /** @description Also send the resolved notices (default true) */
+      include_resolved?: boolean;
+      /** @description Send each member an e-mail to its address (default false) */
+      member_email?: boolean;
+      /**
+       * @description The lowest severity the team receives (default warn)
+       * @enum {string}
+       */
+      min_severity?: 'warn' | 'critical';
+    };
+    TeamServices: {
+      apps: number[];
+      groups: Untrusted[];
+    };
+    TeamServicesRequest: {
+      /** @description Application ids (each must exist: apps not_found); at most 200 services with groups (400 limit_exceeded) */
+      apps?: number[];
+      /** @description Application group names (1 to 64 characters); a group also covers the applications put into it later */
+      groups?: string[];
+    };
     TestResultView: {
       delivered: boolean;
       /** Format: int64 */
@@ -6394,6 +6887,94 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeAboutLicenses'];
+        };
+      };
+    };
+  };
+  account_email_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAccountEmail'];
+        };
+      };
+    };
+  };
+  account_email_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AccountEmailRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAccountEmail'];
+        };
+      };
+    };
+  };
+  account_notifications_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertSubscriptions'];
+        };
+      };
+    };
+  };
+  account_notifications_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AlertSubscriptionsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertSubscriptions'];
         };
       };
     };
@@ -6902,6 +7483,218 @@ export interface operations {
       };
     };
   };
+  admin_teams_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAdminTeam'];
+        };
+      };
+    };
+  };
+  admin_teams_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['CreateTeamRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  admin_teams_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PatchTeamRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_apps_replace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TeamServicesRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_members_replace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TeamMembersRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_notifications_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTeamNotifications'];
+        };
+      };
+    };
+  };
+  admin_teams_notifications_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TeamNotificationsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTeamNotifications'];
+        };
+      };
+    };
+  };
   admin_tls_reload: {
     parameters: {
       query?: never;
@@ -7279,6 +8072,8 @@ export interface operations {
         cursor?: string;
         /** @description Rows of a page, at most 500 (default 100) */
         limit?: number;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see */
+        team?: string;
       };
       header?: never;
       path?: never;
@@ -7638,6 +8433,26 @@ export interface operations {
       };
     };
   };
+  alerts_routing_recipients_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertRoutingRecipients'];
+        };
+      };
+    };
+  };
   alerts_rules_list: {
     parameters: {
       query?: {
@@ -7922,6 +8737,8 @@ export interface operations {
         env?: string;
         group?: string;
         q?: string;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see */
+        team?: string;
       };
       header?: never;
       path?: never;
@@ -9654,6 +10471,8 @@ export interface operations {
         group?: string;
         /** @description HTTP (default), BATCH, MESSAGE or ALL */
         kind?: string;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see */
+        team?: string;
       };
       header?: never;
       path?: never;
@@ -9680,6 +10499,8 @@ export interface operations {
         severity?: string;
         /** @description FIRING or ACKED */
         state?: string;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see */
+        team?: string;
       };
       header?: never;
       path?: never;
@@ -9780,6 +10601,8 @@ export interface operations {
         limit?: number | null;
         /** @description meta.next_cursor of the previous page */
         cursor?: string | null;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see */
+        team?: string | null;
       };
       header?: never;
       path?: never;
@@ -10071,6 +10894,26 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeSetupStatusResponse'];
+        };
+      };
+    };
+  };
+  teams_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListTeam'];
         };
       };
     };

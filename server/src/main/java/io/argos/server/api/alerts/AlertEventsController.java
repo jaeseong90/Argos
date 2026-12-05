@@ -26,6 +26,7 @@ import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.auth.VisibleApps;
+import io.argos.server.auth.teams.TeamDirectory;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository.EventFilter;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -77,13 +78,16 @@ public class AlertEventsController {
   private final MuteService mutes;
   private final AuditService audit;
   private final AlertAccess alertAccess;
+  private final TeamDirectory teams;
 
   public AlertEventsController(
       AlertStatusService status,
       AlertEngine engine,
       MuteService mutes,
       AuditService audit,
-      AlertAccess alertAccess) {
+      AlertAccess alertAccess,
+      TeamDirectory teams) {
+    this.teams = teams;
     this.status = status;
     this.engine = engine;
     this.mutes = mutes;
@@ -130,7 +134,12 @@ public class AlertEventsController {
       @RequestParam(value = "cursor", required = false) String cursor,
       @Parameter(description = "Rows of a page, at most 500 (default 100)")
           @RequestParam(value = "limit", required = false)
-          Integer limit) {
+          Integer limit,
+      @Parameter(
+              description =
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+          @RequestParam(value = "team", required = false)
+          String team) {
     Instant f = QueryLimits.time("from", from);
     Instant t = QueryLimits.time("to", to);
     QueryLimits.range(f, t, AlertStatusService.MAX_EVENTS_RANGE);
@@ -152,6 +161,7 @@ public class AlertEventsController {
       alertAccess.checkApp(app);
     }
     VisibleApps visible = alertAccess.visibility();
+    VisibleApps listed = teams.visibility(team);
     EventFilter filter =
         new EventFilter(
             f,
@@ -162,7 +172,7 @@ public class AlertEventsController {
             state(state, STATES),
             ruleId,
             failed,
-            visible.all() ? null : visible.ids());
+            listed.all() ? null : listed.ids());
     AlertStatusService.EventPage page =
         status.events(filter, QueryLimits.text("cursor", cursor), n);
     List<AlertEventDtos.Event> out = new ArrayList<>(page.events().size());

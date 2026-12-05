@@ -36,6 +36,8 @@
   "visibility": {
     "private": "Private",
     "shared": "Shared",
+    "team": "Teams",
+    "teamHelp": "Members of the chosen teams can see it; only you and administrators can change it.",
     "privateHelp": "Only you can see it.",
     "sharedHelp": "Everyone who can sign in can see it; only you and administrators can change it."
   },
@@ -85,7 +87,10 @@
     "appsHelp": "Widgets that use $apps show these applications; you can change them later in the variables bar.",
     "titleRequired": "Enter a name for the dashboard.",
     "create": "Create dashboard",
-    "apply": "Apply"
+    "apply": "Apply",
+    "teamsRequired": "Choose at least one team.",
+    "noTeams": "No team exists yet.",
+    "teamsHelp": "At most {{max, number}} teams."
   },
   "delete": {
     "title": "Delete this dashboard?",

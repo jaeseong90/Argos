@@ -60,6 +60,16 @@ final class RoutingDtos {
       @Schema(description = "AND of at most 8 conditions; none: every notification")
           @Nullable List<MatcherRequest> matchers,
       @Schema(description = "Notification channel ids, at most 10") @Nullable List<String> channels,
+      @Schema(
+              description =
+                  "Team ids, at most 10 (ADR-0010 C-284 (5)): each team is notified by its"
+                      + " notification settings")
+          @Nullable List<String> teams,
+      @Schema(
+              description =
+                  "User ids, at most 20 (C-284 (5)): each user gets an e-mail when it has an"
+                      + " address and may see the alert's application at the send")
+          @Nullable List<String> users,
       @Schema(description = "Evaluate the policies after this one too (default false)")
           @JsonProperty("continue")
           @Nullable Boolean continueMatching,
@@ -133,6 +143,8 @@ final class RoutingDtos {
       boolean enabled,
       List<Matcher> matchers,
       List<String> channels,
+      @Schema(description = "Team targets (ADR-0010 C-284 (5))") List<String> teams,
+      @Schema(description = "User targets (ADR-0010 C-284 (5))") List<String> users,
       @JsonProperty("continue") boolean continueMatching,
       @Schema(description = "Grouping labels; null: app, env, severity") @JsonProperty("group_by")
           @Nullable List<String> groupBy,
@@ -153,6 +165,8 @@ final class RoutingDtos {
           p.enabled(),
           Matcher.of(p.matchers()),
           p.channels().stream().map(UUID::toString).toList(),
+          p.teams().stream().map(UUID::toString).toList(),
+          p.users().stream().map(UUID::toString).toList(),
           p.continueMatching(),
           p.groupBy(),
           p.renotifyInterval() == null ? null : RuleDurations.format(p.renotifyInterval()),
@@ -232,8 +246,46 @@ final class RoutingDtos {
   @Schema(name = "AlertRoutingChannel")
   record PreviewChannel(
       @JsonProperty("channel_id") String channelId,
-      @Schema(allowableValues = {"rule", "policy"}) String source,
-      @JsonProperty("policy_id") @Nullable String policyId) {}
+      @Schema(
+              allowableValues = {"rule", "policy", "team"},
+              description =
+                  "rule: the rule's own channel; policy: a policy's channel (or a channel of a"
+                      + " team a policy names, then team_id is set); team: a channel of a team"
+                      + " that owns the application")
+          String source,
+      @JsonProperty("policy_id") @Nullable String policyId,
+      @Schema(description = "The team the channel was added for (ADR-0010 C-284 (5))")
+          @JsonProperty("team_id")
+          @Nullable String teamId) {}
+
+  /** A team of a preview (ADR-0010 C-284 (5)). */
+  @Schema(name = "AlertRoutingTeam")
+  record PreviewTeam(
+      @JsonProperty("team_id") String teamId,
+      @ArgosUntrusted String name,
+      @Schema(
+              allowableValues = {"policy", "owner"},
+              description = "policy: named by a matched policy; owner: owns the application")
+          String source,
+      @JsonProperty("policy_id") @Nullable String policyId,
+      @Schema(description = "The team's channels") List<String> channels,
+      @JsonProperty("member_email") boolean memberEmail,
+      @Schema(description = "Members (enabled users) of the team") int members) {}
+
+  /** A user of a preview (ADR-0010 C-284 (5), (6)); never an address. */
+  @Schema(name = "AlertRoutingUser")
+  record PreviewUser(
+      @Schema(description = "The user (users.id)") String id,
+      @ArgosUntrusted @Nullable String name,
+      @Schema(
+              allowableValues = {"policy", "team", "subscription"},
+              description =
+                  "policy: a matched policy's user (team_id set when it is a member of a team"
+                      + " the policy names); team: a member of a team that owns the application;"
+                      + " subscription: the user's own subscription")
+          String source,
+      @JsonProperty("policy_id") @Nullable String policyId,
+      @JsonProperty("team_id") @Nullable String teamId) {}
 
   /** An inhibition rule that has the previewed labels as a target. */
   @Schema(name = "AlertRoutingInhibitionRef")
@@ -267,7 +319,19 @@ final class RoutingDtos {
       @JsonProperty("matched_policies") List<MatchedPolicy> matchedPolicies,
       List<PreviewChannel> channels,
       @JsonProperty("inhibition_rules") List<InhibitionRef> inhibitionRules,
-      @JsonProperty("inhibited_by") @Nullable InhibitedBy inhibitedBy) {
+      @JsonProperty("inhibited_by") @Nullable InhibitedBy inhibitedBy,
+      @Schema(
+              description =
+                  "The teams that receive the notification (ADR-0010 C-284 (5)); owning teams"
+                      + " only for a rule with an application")
+          List<PreviewTeam> teams,
+      @Schema(
+              description =
+                  "The users that get an e-mail, each once, at most 100 (C-284 (5), (6)); the send"
+                      + " checks again that each is enabled, has an address and may see the"
+                      + " application")
+          List<PreviewUser> users,
+      @JsonProperty("users_omitted") int usersOmitted) {
 
     static PreviewResult of(RoutingService.PreviewResult r) {
       return new PreviewResult(
@@ -279,11 +343,37 @@ final class RoutingDtos {
                       new MatchedPolicy(
                           p.id().toString(), p.name(), p.position(), p.continueMatching()))
               .toList(),
-          r.targets().stream().map(RoutingDtos::channel).toList(),
+          r.recipients().stream().filter(t -> !t.user()).map(RoutingDtos::channel).toList(),
           r.inhibitionRules().stream()
               .map(i -> new InhibitionRef(i.id().toString(), i.name()))
               .toList(),
-          r.inhibitedBy().map(InhibitedBy::of).orElse(null));
+          r.inhibitedBy().map(InhibitedBy::of).orElse(null),
+          r.teams().stream()
+              .map(
+                  t ->
+                      new PreviewTeam(
+                          t.team().id().toString(),
+                          r.teamNames().getOrDefault(t.team().id(), t.team().name()),
+                          t.policyId() == null ? "owner" : "policy",
+                          t.policyId() == null ? null : t.policyId().toString(),
+                          t.team().channels().stream().map(UUID::toString).toList(),
+                          t.team().memberEmail(),
+                          t.team().members().size()))
+              .toList(),
+          r.recipients().stream()
+              .filter(RoutingConfig.Recipient::user)
+              .map(
+                  u ->
+                      new PreviewUser(
+                          u.id().toString(),
+                          r.userNames().get(u.id()),
+                          u.policyId() != null
+                              ? "policy"
+                              : u.teamId() != null ? "team" : "subscription",
+                          u.policyId() == null ? null : u.policyId().toString(),
+                          u.teamId() == null ? null : u.teamId().toString()))
+              .toList(),
+          r.usersOmitted());
     }
   }
 
@@ -291,15 +381,56 @@ final class RoutingDtos {
   @Schema(name = "AlertRoutingPreview")
   record Preview(List<PreviewResult> results) {}
 
+  /** A team a policy can name. */
+  @Schema(name = "AlertRoutingRecipientTeam")
+  record RecipientTeam(
+      @JsonProperty("team_id") String teamId,
+      @ArgosUntrusted String name,
+      @Schema(description = "Enabled members") int members,
+      @Schema(description = "The team's channels") List<String> channels,
+      @JsonProperty("member_email") boolean memberEmail) {}
+
+  /** A user a policy can name; never an address. */
+  @Schema(name = "AlertRoutingRecipientUser")
+  record RecipientUser(
+      @Schema(description = "The user (users.id)") String id,
+      @ArgosUntrusted String name,
+      @Schema(description = "Whether the user has an e-mail address") @JsonProperty("has_email")
+          boolean hasEmail) {}
+
+  /** {@code GET /alerts/routing/recipients}. */
+  @Schema(name = "AlertRoutingRecipients")
+  record Recipients(List<RecipientTeam> teams, List<RecipientUser> users) {
+
+    static Recipients of(RoutingService.Directory d) {
+      return new Recipients(
+          d.teams().stream()
+              .map(
+                  t ->
+                      new RecipientTeam(
+                          t.id().toString(),
+                          t.name(),
+                          t.members().size(),
+                          t.channels().stream().map(UUID::toString).toList(),
+                          t.memberEmail()))
+              .toList(),
+          d.users().stream()
+              .map(u -> new RecipientUser(u.id().toString(), u.name(), u.hasEmail()))
+              .toList());
+    }
+  }
+
   private static Instant millis(Instant i) {
     return i == null ? null : i.truncatedTo(ChronoUnit.MILLIS);
   }
 
   /** The channel of a routing target. */
-  private static PreviewChannel channel(RoutingConfig.Target t) {
+  private static PreviewChannel channel(RoutingConfig.Recipient t) {
+    String source = t.policyId() != null ? "policy" : t.teamId() != null ? "team" : "rule";
     return new PreviewChannel(
-        t.channelId().toString(),
-        t.policyId() == null ? "rule" : "policy",
-        t.policyId() == null ? null : t.policyId().toString());
+        t.id().toString(),
+        source,
+        t.policyId() == null ? null : t.policyId().toString(),
+        t.teamId() == null ? null : t.teamId().toString());
   }
 }

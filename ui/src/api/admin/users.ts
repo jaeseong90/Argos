@@ -42,6 +42,10 @@ export async function createUser(input: {
   readonly role: UserRole;
   readonly mustChangePassword: boolean;
   readonly appAccess?: UserAppAccessRequest;
+  /** The e-mail address (ADR-0010 C-284 (4)); empty: none. */
+  readonly email?: string;
+  /** The teams (ADR-0010 C-284 (1)). */
+  readonly teamIds?: readonly string[];
 }): Promise<CreatedUser> {
   return (
     await unwrap<EnvelopeOf<'/api/v1/admin/users', 'post'>>(
@@ -51,6 +55,10 @@ export async function createUser(input: {
           roles: [input.role],
           must_change_password: input.mustChangePassword,
           ...(input.appAccess === undefined ? {} : { app_access: input.appAccess }),
+          ...(input.email === undefined || input.email === '' ? {} : { email: input.email }),
+          ...(input.teamIds === undefined || input.teamIds.length === 0
+            ? {}
+            : { team_ids: [...input.teamIds] }),
         },
       }),
     )

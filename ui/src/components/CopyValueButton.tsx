@@ -6,7 +6,7 @@
 // tooltip (translated text, never the value); the result is announced in a polite live region
 // next to it and shown briefly as a check. The value is written with the Clipboard API only.
 //
-//   <SafeText value={detail.tx_id} mono /> <CopyValueButton value={detail.tx_id} label={t('tx:nav.copyIdLabel')} />
+//   <SafeText value={detail.tx_id} mono /> <CopyValueButton value={detail.tx_id} label={copyIdLabel} />
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

@@ -2,7 +2,8 @@
 //
 // /account (docs/15 §9.11, ADR-0010 C-168 (2), C-271): who is logged in and the role, the password
 // change with the policy hint, "My sessions" (own live sessions, ending the others; docs/16 §7.10,
-// C-136 (3)), the UI language and the colour theme. Every block is a white card on the canvas: the
+// C-136 (3)), the UI language and the colour theme, the user's teams and own e-mail address (ADR-0010
+// C-284 (3), (4)). Every block is a white card on the canvas: the
 // password beside the account facts and the display preferences, the sessions under both.
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +18,10 @@ import { supportedLanguages } from '../../i18n';
 import { useLanguage } from '../../i18n/useLanguage';
 import { useAuthStore } from '../../state/authStore';
 
+import { AccountEmailForm } from './AccountEmailForm';
 import './auth.css';
+import { MyNotifications } from './MyNotifications';
+import { MyTeams } from './MyTeams';
 import { OwnSessions } from './OwnSessions';
 import { PasswordChangeForm } from './PasswordChangeForm';
 
@@ -69,7 +73,19 @@ export function AccountPage() {
               <dd data-testid="account-role">
                 {role === null ? t('shell:role.none') : t(ROLE_KEYS[role])}
               </dd>
+              <dt>{t('auth:account.teams')}</dt>
+              <dd>
+                <MyTeams />
+              </dd>
             </dl>
+          </Card>
+          <Card
+            id="account-email"
+            className="account-card account-card--email"
+            title={t('auth:account.emailTitle')}
+            description={t('auth:account.emailDescription')}
+          >
+            <AccountEmailForm />
           </Card>
           <Card
             id="account-display"
@@ -107,6 +123,7 @@ export function AccountPage() {
           </Card>
         </div>
       </div>
+      <MyNotifications />
       <OwnSessions />
     </div>
   );

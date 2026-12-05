@@ -136,7 +136,8 @@ class AlertApiInputTest {
   @Test
   @DisplayName(
       "T-SV-033 the rule response carries the canonical rule JSON with rule_id, version and times;"
-          + " GET /alerts/templates maps the 14 templates with their parts")
+          + " GET /alerts/templates maps the 15 templates (14 recommended, JVM crash manual only)"
+          + " with their parts")
   void ruleAndTemplateViews() {
     ObjectNode json = JsonMapper.builder().build().createObjectNode();
     json.put("name", "p95");
@@ -176,7 +177,11 @@ class AlertApiInputTest {
 
     List<AlertRuleDtos.Template> templates =
         DefaultTemplates.standard().all().stream().map(AlertRuleDtos.Template::of).toList();
-    assertThat(templates).hasSize(14);
+    // 14 recommended templates plus the JVM crash template, applied only when chosen (C-282 (2)).
+    assertThat(templates).hasSize(15);
+    assertThat(templates.stream().filter(tpl -> tpl.appliesWhen().equals("manual")))
+        .extracting(AlertRuleDtos.Template::key)
+        .containsExactly("jvm_crash");
     assertThat(templates)
         .allSatisfy(
             tpl -> {

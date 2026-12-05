@@ -777,11 +777,12 @@ describe('shell: /tx/:txId alias (ADR-0010 C-166)', () => {
       ),
     );
     const app = await shellAt('/tx/18446744073709551615?tab=sql');
+    // The alias and the detail screen load lazily: the same wait as the other route tests here.
     await waitFor(() => {
       expect(app.url()).toBe(
         '/apps/3/transactions/18446744073709551615?ts=2026-11-14T00:00:01.000Z&tab=sql',
       );
-    });
+    }, FIND);
   });
 
   it('guides to the list or a time hint when the transaction is not near its id time', async () => {

@@ -50,6 +50,10 @@ export interface EventColumnsContext {
   readonly format: Formatter;
   /** Channel id → name (GET /alerts/channels); unknown ids show a short id. */
   readonly channelNames: ReadonlyMap<string, Untrusted>;
+  /** Team id → name (GET /teams) for the deliveries to a team (ADR-0010 C-284 (7)). */
+  readonly teamNames?: ReadonlyMap<string, Untrusted>;
+  /** The signed-in user: an e-mail delivered to this user reads "to you". */
+  readonly selfUserId?: string | null;
   /** The row actions cell; absent: no actions column (nothing to do for this role). */
   readonly actions?: (event: AlertEvent) => ReactNode;
   /** The time of a row as the link to where the alert happened (the deep link). */
@@ -83,6 +87,7 @@ function ownTarget(row: AlertEvent): boolean {
 
 function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
   const { t, format, channelNames } = ctx;
+  const teamNames = ctx.teamNames ?? new Map<string, Untrusted>();
   const columns: DataTableColumn<AlertEvent>[] = [
     {
       id: 'ts',
@@ -267,13 +272,19 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
           ) : (
             <span className="alerts-deliveries">
               {row.deliveries.map((delivery) => {
-                const name = channelNames.get(delivery.channel_id);
+                const name =
+                  delivery.channel_id === null ? undefined : channelNames.get(delivery.channel_id);
+                const team =
+                  delivery.target_kind === 'team' && delivery.target_id !== null
+                    ? teamNames.get(delivery.target_id)
+                    : undefined;
                 return (
                   <span
-                    key={delivery.channel_id}
+                    key={`${delivery.target_kind}:${delivery.target_id ?? ''}:${delivery.channel_id ?? ''}:${delivery.recipient_user_id ?? ''}`}
                     className={`alerts-delivery alerts-delivery--${delivery.status}`}
                     data-testid="alerts-delivery"
-                    data-channel-id={delivery.channel_id}
+                    data-channel-id={delivery.channel_id ?? undefined}
+                    data-target-kind={delivery.target_kind}
                     data-status={delivery.status}
                     data-attempts={delivery.attempts}
                     data-error={delivery.last_error_code ?? undefined}
@@ -285,11 +296,30 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
                       <span className="visually-hidden">
                         {deliveryStatusLabel(t, delivery.status)}
                       </span>
-                      {name === undefined ? (
+                      {delivery.channel_id === null ? (
+                        <span>
+                          {delivery.target_kind === 'team'
+                            ? t('alerts:history.delivery.teamMail')
+                            : delivery.recipient_user_id !== null &&
+                                delivery.recipient_user_id === ctx.selfUserId
+                              ? t('alerts:history.delivery.mailToYou')
+                              : t('alerts:history.delivery.userMail')}
+                        </span>
+                      ) : name === undefined ? (
                         <span className="alerts-mono">{shortId(delivery.channel_id)}</span>
                       ) : (
                         <SafeText value={name} />
                       )}
+                      {delivery.target_kind === 'team' ? (
+                        <span className="alerts-muted">
+                          {t('alerts:history.delivery.team')}{' '}
+                          {team === undefined ? (
+                            <span className="alerts-mono">{shortId(delivery.target_id ?? '')}</span>
+                          ) : (
+                            <SafeText value={team} />
+                          )}
+                        </span>
+                      ) : null}
                     </span>
                     {delivery.attempts > 1 || delivery.status !== 'sent' ? (
                       <span className="alerts-muted">

@@ -243,6 +243,13 @@ public final class SelfMeterCatalog {
               Meter.Type.COUNTER,
               Appears.ON_EVENT,
               "WO-25"),
+          // ADR-0010 C-284 (6): users of a notification that got no personal e-mail.
+          meter(
+              "argos_alert_user_notifications_skipped_total",
+              "argos.alert.user.notifications.skipped",
+              Meter.Type.COUNTER,
+              Appears.ON_EVENT,
+              "C-284"),
           // ADR-0010 C-238 (9): 12 §9.4 now lists the implemented WO-26 names.
           meter(
               "argos_commands_finished_total",

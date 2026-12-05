@@ -83,8 +83,8 @@ export function stepLabelKey(type: string, host?: string | null): StepLabelKey {
 }
 
 /**
- * The badge of a trace external node (`trace:row.<key>`): Redis, Kafka, MongoDB, RabbitMQ, gRPC
- * or External.
+ * The badge of a trace external node (key `row.<key>` of the trace namespace): Redis, Kafka,
+ * MongoDB, RabbitMQ, gRPC or External.
  */
 export function externalLabelKey(
   host: string | null,
@@ -109,9 +109,10 @@ export function externalLabelKey(
 }
 
 /**
- * The label of a trace call row (`trace:row.<key>`): a Kafka or RabbitMQ message when the callee
- * is a Kafka or RabbitMQ listener transaction (service `kafka:<topic>`, `rabbitmq:<queue>`), a gRPC
- * call when it is a gRPC server transaction (service `GRPC /…`), an HTTP call otherwise.
+ * The label of a trace call row (key `row.<key>` of the trace namespace): a Kafka or RabbitMQ
+ * message when the callee is a Kafka or RabbitMQ listener transaction (service `kafka:<topic>`,
+ * `rabbitmq:<queue>`), a gRPC call when it is a gRPC server transaction (service `GRPC /…`), an
+ * HTTP call otherwise.
  */
 export function callLabelKey(
   calleeService: string | null,

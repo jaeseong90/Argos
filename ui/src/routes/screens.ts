@@ -14,6 +14,7 @@ import {
   AdminConfigQ,
   AdminInstancesQ,
   AdminPrivacyQ,
+  AdminTeamsQ,
   AdminTokensQ,
   AdminUsersQ,
   AlertRuleQ,
@@ -66,6 +67,7 @@ export type ScreenLabel =
   | 'adminTokens'
   | 'adminConfig'
   | 'adminUsers'
+  | 'adminTeams'
   | 'adminAudit'
   | 'adminPrivacy'
   | 'licenses'
@@ -335,6 +337,18 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
     load: () => import('../features/admin/users/AdminUsersPage').then((m) => m.AdminUsersPage),
+  },
+  {
+    id: 'admin-teams',
+    path: 'admin/teams',
+    scope: 'global',
+    label: 'adminTeams',
+    schema: AdminTeamsQ,
+    menu: 'admin',
+    permission: 'users.manage',
+    owner: 'C-284',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/admin/teams/AdminTeamsPage').then((m) => m.AdminTeamsPage),
   },
   {
     id: 'admin-audit',

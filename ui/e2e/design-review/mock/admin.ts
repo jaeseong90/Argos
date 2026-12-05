@@ -261,6 +261,9 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
           attempts: 1,
           last_error_code: null,
           policy_id: null,
+          target_kind: 'channel' as const,
+          target_id: CHANNELS[0]?.id ?? '',
+          recipient_user_id: null,
         },
         ...(i % 5 === 2
           ? [
@@ -270,6 +273,9 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
                 attempts: 3,
                 last_error_code: 'http_502',
                 policy_id: 'pol-1',
+                target_kind: 'channel' as const,
+                target_id: CHANNELS[3]?.id ?? '',
+                recipient_user_id: null,
               },
             ]
           : []),
@@ -376,6 +382,8 @@ function policies(): Schemas['AlertPolicy'][] {
     name: u(p.name),
     matchers: p.matchers,
     channels: p.channels,
+    teams: [],
+    users: [],
     continue: p.cont,
     enabled: i !== 3,
     group_by: i === 0 ? ['app', 'rule'] : null,
@@ -578,6 +586,8 @@ function adminUsers(): Schemas['AdminUserView'][] {
     kiosk_session: { allowed: i === 4, ip_cidrs: i === 4 ? ['10.20.0.0/16'] : [] },
     created_at: iso(NOW - (200 - i * 20) * DAY),
     updated_at: iso(NOW - i * DAY),
+    email: null,
+    team_ids: [],
   }));
 }
 
@@ -758,6 +768,7 @@ function dashboardSummaries(): Schemas['CustomDashboardSummary'][] {
     created_at: iso(NOW - (60 - i) * DAY),
     updated_at: iso(NOW - i * 9 * HOUR),
     updated_by_name: u(USERS[(i + 1) % 3]?.name ?? 'admin'),
+    team_ids: [],
   }));
 }
 

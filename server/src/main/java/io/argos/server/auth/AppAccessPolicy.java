@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -97,6 +98,25 @@ public class AppAccessPolicy {
     }
     String group = groupMap().get(id);
     return group != null && access.groups().contains(group);
+  }
+
+  /**
+   * Whether the user {@code userId} may see the application {@code appId} now, by the current
+   * database state and not by any session (ADR-0010 C-284 (2), (6)): what notifications check at
+   * send time for each recipient. True for an enabled, not deleted administrator or {@code all}
+   * user; for a {@code listed} user when its personal grants or the services of one of its teams
+   * name the application or the application's group (groups resolved at call time). False for a
+   * disabled, deleted or unknown user. Not cached: every change of role, scope, grants, membership
+   * or team services applies to the next call.
+   *
+   * @param userId the user ({@code users.id})
+   * @param appId the application ({@code apps.id})
+   */
+  public boolean canUserSeeApp(UUID userId, int appId) {
+    if (userId == null || appId <= 0 || repository == null) {
+      return false;
+    }
+    return repository.userCanSeeApp(userId, appId);
   }
 
   /** Whether {@code principal} sees every application. */

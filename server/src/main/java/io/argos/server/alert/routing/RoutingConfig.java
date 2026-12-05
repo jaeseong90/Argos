@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert.routing;
 
+import io.argos.server.alert.api.AlertNotification.Kind;
+import io.argos.server.alert.api.AlertNotification.Severity;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -17,6 +21,12 @@ import java.util.UUID;
  * channels, and evaluation stops there unless the policy continues. A channel is notified once: it
  * counts for the first source that named it (the rule, else the first matched policy). Without
  * policies the result is the rule's channels, as before C-274.
+ *
+ * <p>People routing ({@link #route(Map, List, Audience, Integer, String, Severity, Kind)}, ADR-0010
+ * C-284 (5)): the targets are the rule's channels, then for each matched policy its channels, its
+ * teams (each by its notification settings: channels and, with member e-mail on, its members) and
+ * its users, then the teams owning the application, then the personal subscriptions. Each channel
+ * and each user is a target once, attributed to its first source.
  *
  * @param policies every policy in position order (disabled ones included; routing skips them)
  * @param inhibitions every inhibition rule (disabled ones included)
@@ -56,6 +66,153 @@ public record RoutingConfig(List<NotificationPolicy> policies, List<InhibitionRu
         }
       }
       return Optional.empty();
+    }
+  }
+
+  /**
+   * One target of a notification routed with people (C-284 (5)).
+   *
+   * @param user true: an e-mail to the user {@code id}; false: the channel {@code id}
+   * @param id the channel or the user
+   * @param policyId the policy it came from, or null (the rule, an owning team, a subscription)
+   * @param teamId the team it was added for (a team's channel or member), or null
+   */
+  public record Recipient(boolean user, UUID id, UUID policyId, UUID teamId) {
+
+    /**
+     * The source kind of the preview: {@code rule}, {@code policy}, {@code team} or {@code
+     * subscription}.
+     */
+    public String source() {
+      if (policyId != null) {
+        return "policy";
+      }
+      if (teamId != null) {
+        return "team";
+      }
+      return user ? "subscription" : "rule";
+    }
+  }
+
+  /**
+   * The result of routing one notification with people.
+   *
+   * @param matched the matched policies, in evaluation order
+   * @param recipients every channel and user, each once, with its first source
+   */
+  public record PeopleRoute(List<NotificationPolicy> matched, List<Recipient> recipients) {
+
+    /** Copies. */
+    public PeopleRoute {
+      matched = List.copyOf(matched);
+      recipients = List.copyOf(recipients);
+    }
+
+    /** The matched policy of {@code id}, if any. */
+    public Optional<NotificationPolicy> policy(UUID id) {
+      for (NotificationPolicy p : matched) {
+        if (p.id().equals(id)) {
+          return Optional.of(p);
+        }
+      }
+      return Optional.empty();
+    }
+
+    /** Whether a recipient came from the policy {@code id}. */
+    public boolean hasPolicy(UUID id) {
+      for (Recipient r : recipients) {
+        if (id.equals(r.policyId())) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Routes a notification with {@code labels} whose rule names {@code ruleChannels}, with the teams
+   * and subscriptions of {@code audience} (C-284 (5), (6)).
+   *
+   * @param appId the alert's application, or null for a server self alert (no owning team, no
+   *     subscription)
+   * @param appGroup the application's group, or null
+   * @param severity the notification's severity
+   * @param kind the notification's kind (a team or subscription without resolved notices skips a
+   *     RESOLVED one)
+   */
+  public PeopleRoute route(
+      Map<String, String> labels,
+      List<UUID> ruleChannels,
+      Audience audience,
+      Integer appId,
+      String appGroup,
+      Severity severity,
+      Kind kind) {
+    Audience people = audience == null ? Audience.EMPTY : audience;
+    Collector c = new Collector();
+    for (UUID ch : ruleChannels) {
+      c.channel(ch, null, null);
+    }
+    List<NotificationPolicy> matched = new ArrayList<>();
+    for (NotificationPolicy p : policies) {
+      if (!p.matches(labels)) {
+        continue;
+      }
+      matched.add(p);
+      for (UUID ch : p.channels()) {
+        c.channel(ch, p.id(), null);
+      }
+      for (UUID teamId : p.teams()) {
+        Audience.Team t = people.team(teamId);
+        if (t != null && t.receives(severity, kind)) {
+          c.team(t, p.id());
+        }
+      }
+      for (UUID u : p.users()) {
+        c.user(u, p.id(), null);
+      }
+      if (!p.continueMatching()) {
+        break;
+      }
+    }
+    for (Audience.Team t : people.owners(appId, appGroup)) {
+      if (t.receives(severity, kind)) {
+        c.team(t, null);
+      }
+    }
+    for (UUID u : people.subscribers(appId, appGroup, severity, kind)) {
+      c.user(u, null, null);
+    }
+    return new PeopleRoute(matched, c.out);
+  }
+
+  /** Collects targets, each channel and user once. */
+  private static final class Collector {
+    private final List<Recipient> out = new ArrayList<>();
+    private final Set<UUID> channels = new HashSet<>();
+    private final Set<UUID> users = new HashSet<>();
+
+    void channel(UUID id, UUID policyId, UUID teamId) {
+      if (channels.add(id)) {
+        out.add(new Recipient(false, id, policyId, teamId));
+      }
+    }
+
+    void user(UUID id, UUID policyId, UUID teamId) {
+      if (users.add(id)) {
+        out.add(new Recipient(true, id, policyId, teamId));
+      }
+    }
+
+    void team(Audience.Team t, UUID policyId) {
+      for (UUID ch : t.channels()) {
+        channel(ch, policyId, t.id());
+      }
+      if (t.memberEmail()) {
+        for (UUID m : t.members()) {
+          user(m, policyId, t.id());
+        }
+      }
     }
   }
 

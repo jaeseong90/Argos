@@ -6,6 +6,7 @@ import io.argos.server.alert.api.AlertNotification.Group;
 import io.argos.server.alert.api.AlertNotification.Item;
 import io.argos.server.alert.api.AlertNotification.Recipients;
 import io.argos.server.alert.api.AlertNotification.Severity;
+import io.argos.server.alert.api.AlertNotification.UserTarget;
 import io.argos.server.alert.api.ChannelHealthEvent;
 import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.engine.StateMachine.Change;
@@ -22,6 +23,7 @@ import io.argos.server.alert.metric.RegistryProvider;
 import io.argos.server.alert.metric.SelfProvider;
 import io.argos.server.alert.metric.WindowProvider;
 import io.argos.server.alert.routing.AlertLabels;
+import io.argos.server.alert.routing.Audience;
 import io.argos.server.alert.routing.NotificationPolicy;
 import io.argos.server.alert.routing.RoutingConfig;
 import io.argos.server.alert.routing.RoutingConfig.ActiveAlertLabels;
@@ -83,6 +85,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -115,6 +118,14 @@ import org.springframework.context.event.EventListener;
  * rule's own renotify). The {@code channel_failure} self alert keeps its delivery to every other
  * enabled channel and is neither routed nor inhibited.
  *
+ * <p>Teams and personal subscriptions (ADR-0010 C-284 (5), (6)): a notification also reaches the
+ * teams and users of its matched policies, the teams whose services include its application (by
+ * each team's notification settings) and the users whose subscriptions take it, each channel and
+ * user once ({@link RoutingConfig#route(Map, List, Audience, Integer, String, Severity,
+ * AlertNotification.Kind)}). The people snapshot ({@link Audience}) is read again after a change
+ * and at the latest every {@value #AUDIENCE_RELOAD_MS} ms; the delivery side checks every user
+ * again at the send.
+ *
  * <p>State lives in memory and is restored from {@code alert_states} at the start. Calls from other
  * threads ({@link #ack}, {@link #reload}, {@link #evaluateNow}) run on the engine thread and wait.
  */
@@ -134,6 +145,13 @@ public final class AlertEngine implements SmartLifecycle {
 
   /** How long a call from another thread waits for the engine thread. */
   static final long CALL_TIMEOUT_SECONDS = 10;
+
+  /**
+   * The people snapshot (teams, members, team services, subscriptions) is read again at the latest
+   * after this long (C-284: membership and team service changes of the team screens reach routing
+   * within it; the delivery side checks access and membership again at every send).
+   */
+  static final long AUDIENCE_RELOAD_MS = 30_000;
 
   private static final Logger LOG = LoggerFactory.getLogger(AlertEngine.class);
 
@@ -180,6 +198,14 @@ public final class AlertEngine implements SmartLifecycle {
 
   /** Per unit key: the last renotify per policy with its own renotify interval (C-274 (2)). */
   private final Map<String, Map<UUID, Long>> policyRenotify = new HashMap<>();
+
+  /** Where the people snapshot comes from (C-284), or null: no teams and no subscriptions. */
+  private volatile Supplier<Audience> audienceSource;
+
+  /** The teams and subscriptions in effect (engine thread). */
+  private Audience audience = Audience.EMPTY;
+
+  private long audienceLoadedMs = Long.MIN_VALUE / 2;
 
   private List<MuteRow> mutes = List.of();
   private volatile List<ActiveAlert> active = List.of();
@@ -405,6 +431,26 @@ public final class AlertEngine implements SmartLifecycle {
     router.crashes(provider);
   }
 
+  /**
+   * The source of the teams and personal subscriptions (ADR-0010 C-284 (5), (6)); set once when the
+   * server starts. Without it no team or subscription is a target.
+   */
+  public void audienceSource(Supplier<Audience> source) {
+    this.audienceSource = source;
+  }
+
+  /**
+   * Reads the teams and personal subscriptions again after a change of a team's notification
+   * settings or of a user's subscriptions (C-284).
+   */
+  public void reloadAudience() {
+    call(
+        () -> {
+          loadAudience(clock.millis());
+          return null;
+        });
+  }
+
   /** Reloads the rules after a change (resolving the alerts of removed or disabled rules). */
   public void reload() {
     call(
@@ -420,6 +466,7 @@ public final class AlertEngine implements SmartLifecycle {
     call(
         () -> {
           loadRouting();
+          loadAudience(clock.millis());
           return null;
         });
   }
@@ -1051,13 +1098,12 @@ public final class AlertEngine implements SmartLifecycle {
     }
     Severity sev = s.severity == null ? Severity.WARN : s.severity;
     Map<String, String> labels = labels(lr, s, sev);
-    RoutingConfig.Route route = routing.route(labels, ruleChannels(lr, sev));
+    RoutingConfig.PeopleRoute route =
+        route(lr, s, sev, AlertNotification.Kind.RENOTIFY, labels, now);
     Map<UUID, Long> last = null;
     for (NotificationPolicy p : route.matched()) {
       Duration interval = p.renotifyInterval();
-      if (interval == null
-          || interval.isZero()
-          || route.targets().stream().noneMatch(t -> p.id().equals(t.policyId()))) {
+      if (interval == null || interval.isZero() || !route.hasPolicy(p.id())) {
         continue;
       }
       if (last == null) {
@@ -1126,6 +1172,50 @@ public final class AlertEngine implements SmartLifecycle {
       default -> {}
     }
     return AlertLabels.of(b, lr.spec.labels());
+  }
+
+  /**
+   * The people route of a unit's notification (C-284): the rule's channels, the matched policies'
+   * targets, the owning teams and the subscriptions.
+   */
+  private RoutingConfig.PeopleRoute route(
+      LoadedRule lr,
+      UnitState s,
+      Severity sev,
+      AlertNotification.Kind kind,
+      Map<String, String> labels,
+      long now) {
+    AppInfo app = s.appId == null ? null : app(s.appId);
+    return routing.route(
+        labels,
+        ruleChannels(lr, sev),
+        audience(now),
+        s.appId,
+        app == null ? null : app.appGroup(),
+        sev,
+        kind);
+  }
+
+  /** The people snapshot, read again when it is older than {@link #AUDIENCE_RELOAD_MS}. */
+  private Audience audience(long now) {
+    if (audienceSource != null && now - audienceLoadedMs >= AUDIENCE_RELOAD_MS) {
+      loadAudience(now);
+    }
+    return audience;
+  }
+
+  private void loadAudience(long now) {
+    Supplier<Audience> source = audienceSource;
+    if (source == null) {
+      return;
+    }
+    audienceLoadedMs = now;
+    try {
+      Audience loaded = source.get();
+      audience = loaded == null ? Audience.EMPTY : loaded;
+    } catch (RuntimeException e) {
+      logError("The teams and alert subscriptions could not be loaded (the last ones stay)", e);
+    }
   }
 
   private void loadRouting() {
@@ -1224,49 +1314,89 @@ public final class AlertEngine implements SmartLifecycle {
               List.of(eventId)));
       return;
     }
-    RoutingConfig.Route route = routing.route(labels, ruleChannels(lr, sev));
-    List<UUID> direct = new ArrayList<>();
-    Map<UUID, List<UUID>> byPolicy = new LinkedHashMap<>();
-    for (RoutingConfig.Target t : route.targets()) {
+    RoutingConfig.PeopleRoute route = route(lr, s, sev, c.notification(), labels, now);
+    Targets direct = new Targets();
+    Map<UUID, Targets> byPolicy = new LinkedHashMap<>();
+    for (RoutingConfig.Recipient r : route.recipients()) {
       if (onlyPolicy != null) {
-        if (onlyPolicy.equals(t.policyId())) {
-          byPolicy.computeIfAbsent(t.policyId(), k -> new ArrayList<>()).add(t.channelId());
+        if (onlyPolicy.equals(r.policyId())) {
+          byPolicy.computeIfAbsent(r.policyId(), k -> new Targets()).add(r);
         }
         continue;
       }
-      if (t.policyId() == null) {
-        direct.add(t.channelId());
+      if (r.policyId() == null) {
+        direct.add(r);
         continue;
       }
-      NotificationPolicy p = route.policy(t.policyId()).orElseThrow();
+      NotificationPolicy p = route.policy(r.policyId()).orElseThrow();
       if (renotify && p.renotifyInterval() != null) {
         continue;
       }
-      byPolicy.computeIfAbsent(p.id(), k -> new ArrayList<>()).add(t.channelId());
+      byPolicy.computeIfAbsent(p.id(), k -> new Targets()).add(r);
     }
     if (onlyPolicy == null) {
       // The rule's own group is offered even without channels, as before C-274 (it keeps the
-      // group window of the application).
-      AlertNotification n = grouper.offer(group, item, direct, now);
+      // group window of the application). The owning teams' targets and the subscriptions share
+      // it (one application per window, C-284).
+      AlertNotification n =
+          grouper.offer(
+              Grouper.GroupKey.direct(group),
+              group,
+              item,
+              Recipients.of(direct.channels, direct.channelTeams, direct.users),
+              now);
       if (n != null) {
         submit(n);
       }
     }
     String unit = key(s.ruleId, s.unitKey);
-    for (Map.Entry<UUID, List<UUID>> e : byPolicy.entrySet()) {
+    for (Map.Entry<UUID, Targets> e : byPolicy.entrySet()) {
       NotificationPolicy p = route.policy(e.getKey()).orElseThrow();
       if (p.renotifyInterval() != null) {
         policyRenotify.computeIfAbsent(unit, k -> new HashMap<>()).put(p.id(), now);
       }
-      AlertNotification n =
-          grouper.offer(
-              Grouper.GroupKey.policy(p.id(), p.effectiveGroupBy(), labels),
-              group,
-              item,
-              e.getValue(),
-              now);
-      if (n != null) {
-        submit(n);
+      Targets t = e.getValue();
+      if (!t.channels.isEmpty()) {
+        AlertNotification n =
+            grouper.offer(
+                Grouper.GroupKey.policy(p.id(), p.effectiveGroupBy(), labels),
+                group,
+                item,
+                Recipients.of(t.channels, t.channelTeams, List.of()),
+                now);
+        if (n != null) {
+          submit(n);
+        }
+      }
+      if (!t.users.isEmpty()) {
+        AlertNotification n =
+            grouper.offer(
+                Grouper.GroupKey.people(p.id(), p.effectiveGroupBy(), labels, s.appId),
+                group,
+                item,
+                Recipients.of(List.of(), Map.of(), t.users),
+                now);
+        if (n != null) {
+          submit(n);
+        }
+      }
+    }
+  }
+
+  /** The channels and users of one window of a notification (C-284). */
+  private static final class Targets {
+    final List<UUID> channels = new ArrayList<>();
+    final Map<UUID, UUID> channelTeams = new LinkedHashMap<>();
+    final List<UserTarget> users = new ArrayList<>();
+
+    void add(RoutingConfig.Recipient r) {
+      if (r.user()) {
+        users.add(new UserTarget(r.id(), r.teamId()));
+        return;
+      }
+      channels.add(r.id());
+      if (r.teamId() != null) {
+        channelTeams.put(r.id(), r.teamId());
       }
     }
   }

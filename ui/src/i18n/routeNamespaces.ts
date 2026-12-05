@@ -68,6 +68,7 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-instances': ['admin'],
   'admin-tokens': ['admin'],
   'admin-users': ['admin'],
+  'admin-teams': ['admin', 'alerts'],
   licenses: ['admin'],
   about: ['admin'],
   'admin-config': ['admin'],

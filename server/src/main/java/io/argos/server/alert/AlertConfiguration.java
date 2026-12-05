@@ -5,6 +5,7 @@ import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.metric.AlertSampleIntake;
 import io.argos.server.alert.metric.JvmCrashesProvider;
+import io.argos.server.alert.routing.Audiences;
 import io.argos.server.alert.routing.RoutingService;
 import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateService;
@@ -12,6 +13,7 @@ import io.argos.server.config.ArgosProperties;
 import io.argos.server.crash.CrashReportService;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
+import io.argos.server.storage.postgres.alert.audience.AudienceRepository;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository;
@@ -74,7 +76,8 @@ public class AlertConfiguration {
       ObjectProvider<NotificationSink> sinks,
       ObjectProvider<RealtimeBus> bus,
       ObjectProvider<RoutingRepository> routing,
-      ObjectProvider<CrashReportService> crashes) {
+      ObjectProvider<CrashReportService> crashes,
+      ObjectProvider<AudienceRepository> audience) {
     AlertEngine engine =
         new AlertEngine(
             properties,
@@ -98,14 +101,22 @@ public class AlertConfiguration {
     if (crashReports != null) {
       engine.crashCounts(new JvmCrashesProvider(crashReports::count));
     }
+    // ADR-0010 C-284 (5), (6): teams and personal subscriptions are routing targets.
+    AudienceRepository people = audience.getIfAvailable();
+    if (people != null) {
+      engine.audienceSource(() -> Audiences.load(people));
+    }
     return engine;
   }
 
   /** Notification policies, inhibition rules and the routing preview (ADR-0010 C-274, REST). */
   @Bean
   public RoutingService alertRoutingService(
-      RoutingRepository routing, AppDirectory apps, AlertEngine engine) {
-    return new RoutingService(routing, apps, engine);
+      RoutingRepository routing,
+      AppDirectory apps,
+      AlertEngine engine,
+      ObjectProvider<AudienceRepository> audience) {
+    return new RoutingService(routing, apps, engine, audience.getIfAvailable());
   }
 
   /** Rule management (REST, step A2). */

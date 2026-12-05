@@ -49,6 +49,80 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - memory:build_resources
+  /api/v1/account/email:
+    get:
+      description: The caller's e-mail address, or null (ADR-0010 C-284 (4)).
+      operationId: account_email_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAccountEmail'
+          description: OK
+      summary: My e-mail address
+      tags:
+      - teams-controller
+      x-argos-role: viewer
+    put:
+      description: current is the caller's password (422 password_policy, detail current incorrect, counted towards the lockout like a failed login; 423 account_locked). An absent or empty email clears the address; otherwise at most 254 characters of the form local@domain (400 invalid_request, email invalid). No session ends.
+      operationId: account_email_update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountEmailRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAccountEmail'
+          description: OK
+      summary: Change my e-mail address
+      tags:
+      - teams-controller
+      x-argos-audit: USER_EMAIL_CHANGED,ACCOUNT_LOCKED
+      x-argos-role: viewer
+  /api/v1/account/notifications:
+    get:
+      description: 'The alerts the caller receives by e-mail (ADR-0010 C-284 (6)): subscriptions to applications, application groups and the services of the caller''s teams, each with a lowest severity and resolved notices. accessible is false for an entry whose application the caller may no longer see (it sends nothing); smtp_configured and has_email tell whether a mail can be sent at all.'
+      operationId: account_notifications_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertSubscriptions'
+          description: OK
+      summary: My notifications
+      tags:
+      - account-notifications-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:user_alert_subscriptions
+    put:
+      description: 'subscriptions is the complete new list (400 limit_exceeded above 50). 400 invalid_request with one detail per entry: kind required or invalid, app_id required or not_found (also for an application the caller may not see), app_group required, invalid or not_found (no application of the group is visible), min_severity invalid, duplicate. Records USER_SUBSCRIPTIONS_CHANGED with before and after when something changed.'
+      operationId: account_notifications_update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertSubscriptionsRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertSubscriptions'
+          description: OK
+      summary: Change my notifications
+      tags:
+      - account-notifications-controller
+      x-argos-audit: USER_SUBSCRIPTIONS_CHANGED
+      x-argos-role: viewer
   /api/v1/admin/apps/{appId}/config:
     get:
       description: 'remote_allowed_keys: the agent keys every instance''s remote-config.allow names; remote_allowed_by_instance: each instance''s list (the live session''s, else its last Hello''s); current: the values the server holds for the app (pushed to connected instances, sent to the others in their next ServerHello.config; secret-like values ****); drift: instances whose configuration hash differs from the app''s majority (key null) and server-held values an instance does not run (not_allowed, rejected, pending).'
@@ -666,6 +740,212 @@ paths:
       - system.disks
       - system.mutations
       - memory:meters
+  /api/v1/admin/teams:
+    get:
+      description: Every team (at most 200) by name with its member and service counts.
+      operationId: admin_teams_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAdminTeam'
+          description: OK
+      summary: Teams
+      tags:
+      - admin-teams-controller
+      x-argos-role: admin
+    post:
+      description: A team without members or services. 400 limit_exceeded beyond 200 teams (detail teams too_many), 409 already_exists for a name taken ignoring case.
+      operationId: admin_teams_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeamRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAdminTeamDetail'
+          description: Created
+      summary: Create a team
+      tags:
+      - admin-teams-controller
+      x-argos-audit: TEAM_CREATED
+      x-argos-role: admin
+  /api/v1/admin/teams/{teamId}:
+    delete:
+      description: The team goes with its memberships, services and dashboard shares. Every member whose application scope shrinks loses its sessions at once (reason role_changed).
+      operationId: admin_teams_delete
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a team
+      tags:
+      - admin-teams-controller
+      x-argos-audit: TEAM_DELETED,SESSION_REVOKED
+      x-argos-role: admin
+    get:
+      description: The team, its members by name and its services (applications and groups).
+      operationId: admin_teams_get
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAdminTeamDetail'
+          description: OK
+      summary: A team
+      tags:
+      - admin-teams-controller
+      x-argos-role: admin
+    patch:
+      description: Absent fields stay; an empty description clears it. 409 already_exists.
+      operationId: admin_teams_update
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchTeamRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAdminTeamDetail'
+          description: OK
+      summary: Change a team
+      tags:
+      - admin-teams-controller
+      x-argos-audit: TEAM_UPDATED
+      x-argos-role: admin
+  /api/v1/admin/teams/{teamId}/apps:
+    put:
+      description: Applications and application groups, as the grants of a listed user (at most 200; a group also covers the applications put into it later). Every member whose application scope changes loses its sessions at once (reason role_changed).
+      operationId: admin_teams_apps_replace
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamServicesRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAdminTeamDetail'
+          description: OK
+      summary: Replace the services of a team
+      tags:
+      - admin-teams-controller
+      x-argos-audit: TEAM_APPS_CHANGED,SESSION_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/teams/{teamId}/members:
+    put:
+      description: user_ids is the complete new set (at most 500). A user belongs to at most 20 teams. Every added or removed member whose application scope changes loses its sessions at once (reason role_changed).
+      operationId: admin_teams_members_replace
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamMembersRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAdminTeamDetail'
+          description: OK
+      summary: Replace the members of a team
+      tags:
+      - admin-teams-controller
+      x-argos-audit: TEAM_MEMBERS_CHANGED,SESSION_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/teams/{teamId}/notifications:
+    get:
+      description: 'How the team is notified (ADR-0010 C-284 (5)): its alert channels, member e-mail (each member with an address gets an e-mail), the lowest severity and whether resolved notices are sent. The alerts of the team''s services reach it by these settings, and a notification policy may name the team. members_with_email and smtp_configured tell whether member e-mail can reach anyone. 404 for an unknown team.'
+      operationId: admin_teams_notifications_get
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTeamNotifications'
+          description: OK
+      summary: Team notification settings
+      tags:
+      - team-notifications-controller
+      x-argos-limits:
+        rows_max: 10
+      x-argos-role: admin
+      x-argos-source:
+      - postgres:team_notification_settings
+      - postgres:team_notification_channels
+      - postgres:team_members
+    put:
+      description: 'A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid. 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.'
+      operationId: admin_teams_notifications_update
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamNotificationsRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTeamNotifications'
+          description: OK
+      summary: Change team notification settings
+      tags:
+      - team-notifications-controller
+      x-argos-audit: TEAM_NOTIFICATION_CHANGED
+      x-argos-role: admin
   /api/v1/admin/tls/reload:
     post:
       operationId: admin_tls_reload
@@ -755,7 +1035,7 @@ paths:
           description: Created
       tags:
       - admin-users-controller
-      x-argos-audit: USER_CREATED
+      x-argos-audit: USER_CREATED,TEAM_MEMBERS_CHANGED
       x-argos-role: admin
   /api/v1/admin/users/{id}:
     delete:
@@ -797,7 +1077,7 @@ paths:
           description: OK
       tags:
       - admin-users-controller
-      x-argos-audit: USER_UPDATED,ROLE_CHANGED,APP_ACCESS_CHANGED,USER_DISABLED,SESSION_REVOKED
+      x-argos-audit: USER_UPDATED,ROLE_CHANGED,APP_ACCESS_CHANGED,USER_EMAIL_CHANGED,TEAM_MEMBERS_CHANGED,USER_DISABLED,SESSION_REVOKED
       x-argos-role: admin
   /api/v1/admin/users/{id}/password/reset:
     post:
@@ -1026,6 +1306,12 @@ paths:
         schema:
           format: int32
           type: integer
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller''s teams); keeps the team''s applications that the caller may see'
+        in: query
+        name: team
+        required: false
+        schema:
+          type: string
       responses:
         '200':
           content:
@@ -1240,7 +1526,7 @@ paths:
       x-argos-role: operator
   /api/v1/alerts/routing/policies:
     get:
-      description: 'Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule''s channels plus those of every matched policy (each channel once).'
+      description: 'Every notification policy (at most 100) in evaluation order: the engine evaluates the enabled ones from position 0 and stops at the first match unless it continues; a notification goes to its rule''s channels plus those of every matched policy (each channel once), and to its teams (by their notification settings) and users (by e-mail), ADR-0010 C-284 (5).'
       operationId: alerts_routing_policies_list
       responses:
         '200':
@@ -1258,7 +1544,7 @@ paths:
       x-argos-source:
       - postgres:notification_policies
     post:
-      description: Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, glob 1 to 64 characters with * and ? only), channels/channel_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
+      description: Appended after the last policy. 400 invalid_request with one detail per invalid field (matchers at most 8, in values at most 20, channels at most 10, group_by at most 10, teams at most 10, users at most 20, glob 1 to 64 characters with * and ? only), channels/channel_not_found, teams/team_not_found, users/user_not_found for an unknown channel, 400 limit_exceeded (policies/max_100) at 100 policies.
       operationId: alerts_routing_policies_create
       requestBody:
         content:
@@ -1351,7 +1637,7 @@ paths:
       x-argos-role: operator
   /api/v1/alerts/routing/preview:
     post:
-      description: 'For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule or policy), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.'
+      description: 'For a rule (need not be saved; validated as POST /alerts/rules) one result per severity of its condition, for a label set one result: the labels evaluated (instance, service and host depend on the unit and are absent unless given in labels), the matched policies in order, the final channels with their source (rule, policy or team), the teams and users that receive it (ADR-0010 C-284 (5), (6): policy targets, the teams owning the rule''s application and the personal subscriptions, each user once; the send checks access again), the inhibition rules that have these labels as a target and the active alert that would hold the notification now. Nothing is stored or sent.'
       operationId: alerts_routing_preview
       requestBody:
         content:
@@ -1376,7 +1662,30 @@ paths:
       x-argos-source:
       - postgres:notification_policies
       - postgres:inhibition_rules
+      - postgres:team_notification_settings
+      - postgres:user_alert_subscriptions
       - memory:alerts
+  /api/v1/alerts/routing/recipients:
+    get:
+      description: The teams (at most 200, with member count and notification settings) and the enabled users (at most 2,000 by name, truncated beyond) that a notification policy can name (ADR-0010 C-284 (5)). has_email tells whether a user can get an e-mail; no address is returned.
+      operationId: alerts_routing_recipients_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertRoutingRecipients'
+          description: OK
+      summary: Policy recipients
+      tags:
+      - routing-controller
+      x-argos-limits:
+        rows_max: 2000
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:teams
+      - postgres:team_notification_settings
+      - postgres:users
   /api/v1/alerts/rules:
     get:
       description: The rules that are not deleted, newest first, at most 1,000 (meta.truncated at the limit). Without app every rule, server self rules included; env matches the rules of that environment and those of every environment.
@@ -1691,6 +2000,12 @@ paths:
           type: string
       - in: query
         name: q
+        required: false
+        schema:
+          type: string
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller''s teams); keeps the team''s applications that the caller may see'
+        in: query
+        name: team
         required: false
         schema:
           type: string
@@ -4272,6 +4587,12 @@ paths:
         required: false
         schema:
           type: string
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller''s teams); keeps the team''s applications that the caller may see'
+        in: query
+        name: team
+        required: false
+        schema:
+          type: string
       responses:
         '200':
           content:
@@ -4314,6 +4635,12 @@ paths:
       - description: FIRING or ACKED
         in: query
         name: state
+        required: false
+        schema:
+          type: string
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller''s teams); keeps the team''s applications that the caller may see'
+        in: query
+        name: team
         required: false
         schema:
           type: string
@@ -4470,6 +4797,14 @@ paths:
       - description: meta.next_cursor of the previous page
         in: query
         name: cursor
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller''s teams); keeps the team''s applications that the caller may see'
+        in: query
+        name: team
         required: false
         schema:
           type:
@@ -4819,6 +5154,21 @@ paths:
       tags:
       - setup-controller
       x-argos-role: public
+  /api/v1/teams:
+    get:
+      description: 'Every team (at most 200) by name: its member count, whether the caller belongs to it (mine) and the applications of its services that the caller may see (app_ids, groups resolved now). The team=<id>|mine parameter of the overview, the application list, the alert history of every application and the report list narrows those lists to the team''s applications.'
+      operationId: teams_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListTeam'
+          description: OK
+      summary: Teams for filters
+      tags:
+      - teams-controller
+      x-argos-role: viewer
   /api/v1/traces/{traceId}:
     get:
       description: 'Searched range: window (1h, 24h, 7d, 30d until now; 30d counts against the heavy bucket, 10 a minute), else ?ts +-1 h, else the time in an Argos-generated id +-1 h (then 24 h when nothing is there), else the last 24 h. At most 500 transactions (meta.truncated). meta.retention_exceeded is true when the searched range starts before the raw retention (argos.retention.xlog). 404 not_found (trace_id/not_in_window) when the range holds none. A user who sees only some applications gets the transactions of the others as restricted nodes (timing only, restricted: true; their outgoing calls without host and path) and 404 not_found when the root transaction''s application is one of them (ADR-0010 C-276).'
@@ -5132,6 +5482,28 @@ components:
       - server
       - ui
       type: object
+    AccountEmail:
+      properties:
+        email:
+          description: The caller's e-mail address, or null
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - email
+      type: object
+    AccountEmailRequest:
+      properties:
+        current:
+          description: The current password
+          type: string
+        email:
+          description: The new address (at most 254 characters, checked for its form only); absent or empty clears it
+          type: string
+      required:
+      - current
+      type: object
     ActiveInstance:
       properties:
         buckets:
@@ -5278,6 +5650,55 @@ components:
       - per_instance
       - snapshot_at
       type: object
+    AdminTeam:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          type: string
+        member_count:
+          format: int32
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        service_count:
+          description: Rows of the team's services (applications and groups)
+          format: int32
+          type: integer
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - created_at
+      - description
+      - id
+      - member_count
+      - name
+      - service_count
+      - updated_at
+      type: object
+    AdminTeamDetail:
+      properties:
+        members:
+          items:
+            $ref: '#/components/schemas/TeamMember'
+          type: array
+        services:
+          $ref: '#/components/schemas/TeamServices'
+        team:
+          $ref: '#/components/schemas/AdminTeam'
+      required:
+      - members
+      - services
+      - team
+      type: object
     AdminUserView:
       properties:
         app_access:
@@ -5285,6 +5706,12 @@ components:
         created_at:
           format: date-time
           type: string
+        email:
+          description: The user's e-mail address (ADR-0010 C-284 (4)), or null; personal data shown to administrators and the user only
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
         enabled:
           type: boolean
         id:
@@ -5312,6 +5739,11 @@ components:
             - admin
             type: string
           type: array
+        team_ids:
+          description: The teams the user belongs to (ADR-0010 C-284 (1)), by name; a listed user also sees their services
+          items:
+            type: string
+          type: array
         updated_at:
           format: date-time
           type: string
@@ -5321,6 +5753,7 @@ components:
       required:
       - app_access
       - created_at
+      - email
       - enabled
       - id
       - kiosk_session
@@ -5328,6 +5761,7 @@ components:
       - must_change_password
       - permissions
       - roles
+      - team_ids
       - updated_at
       - username
       type: object
@@ -5449,13 +5883,21 @@ components:
           format: int32
           type: integer
         channel_id:
-          type: string
+          description: The channel; null for an e-mail to a user (ADR-0010 C-284 (7))
+          type:
+          - string
+          - 'null'
         last_error_code:
           type:
           - string
           - 'null'
         policy_id:
           description: 'The notification policy of the channel; null: the rule''s own channel'
+          type:
+          - string
+          - 'null'
+        recipient_user_id:
+          description: The user (users.id) of an e-mail delivery; null for a channel
           type:
           - string
           - 'null'
@@ -5466,12 +5908,27 @@ components:
           - failed
           - dropped
           type: string
+        target_id:
+          description: The channel, team or user of the target
+          type:
+          - string
+          - 'null'
+        target_kind:
+          description: 'channel: a channel of the rule or of a policy; team: a team''s channel or the e-mail to one of its members; user: the e-mail to a user (a policy''s user target or a personal subscription). Addresses are never recorded'
+          enum:
+          - channel
+          - team
+          - user
+          type: string
       required:
       - attempts
       - channel_id
       - last_error_code
       - policy_id
+      - recipient_user_id
       - status
+      - target_id
+      - target_kind
       type: object
     AlertEvent:
       properties:
@@ -5961,6 +6418,11 @@ components:
           type:
           - string
           - 'null'
+        teams:
+          description: Team targets (ADR-0010 C-284 (5))
+          items:
+            type: string
+          type: array
         updated_at:
           format: date-time
           type:
@@ -5971,6 +6433,11 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        users:
+          description: User targets (ADR-0010 C-284 (5))
+          items:
+            type: string
+          type: array
         version:
           format: int32
           type: integer
@@ -5985,8 +6452,10 @@ components:
       - policy_id
       - position
       - renotify_interval
+      - teams
       - updated_at
       - updated_by_name
+      - users
       - version
       type: object
     AlertPolicyOrderRequest:
@@ -6027,6 +6496,16 @@ components:
         renotify_interval:
           description: 'Renotify interval of this policy''s channels instead of the rule''s (0s: never, else at least 5m); null: the rule''s'
           type: string
+        teams:
+          description: 'Team ids, at most 10 (ADR-0010 C-284 (5)): each team is notified by its notification settings'
+          items:
+            type: string
+          type: array
+        users:
+          description: 'User ids, at most 20 (C-284 (5)): each user gets an e-mail when it has an address and may see the alert''s application at the send'
+          items:
+            type: string
+          type: array
       required:
       - name
       type: object
@@ -6124,14 +6603,22 @@ components:
           - string
           - 'null'
         source:
+          description: 'rule: the rule''s own channel; policy: a policy''s channel (or a channel of a team a policy names, then team_id is set); team: a channel of a team that owns the application'
           enum:
           - rule
           - policy
+          - team
           type: string
+        team_id:
+          description: The team the channel was added for (ADR-0010 C-284 (5))
+          type:
+          - string
+          - 'null'
       required:
       - channel_id
       - policy_id
       - source
+      - team_id
       type: object
     AlertRoutingInhibitedBy:
       properties:
@@ -6238,6 +6725,19 @@ components:
           type:
           - string
           - 'null'
+        teams:
+          description: The teams that receive the notification (ADR-0010 C-284 (5)); owning teams only for a rule with an application
+          items:
+            $ref: '#/components/schemas/AlertRoutingTeam'
+          type: array
+        users:
+          description: The users that get an e-mail, each once, at most 100 (C-284 (5), (6)); the send checks again that each is enabled, has an address and may see the application
+          items:
+            $ref: '#/components/schemas/AlertRoutingUser'
+          type: array
+        users_omitted:
+          format: int32
+          type: integer
       required:
       - channels
       - inhibited_by
@@ -6245,6 +6745,133 @@ components:
       - labels
       - matched_policies
       - severity
+      - teams
+      - users
+      - users_omitted
+      type: object
+    AlertRoutingRecipientTeam:
+      properties:
+        channels:
+          description: The team's channels
+          items:
+            type: string
+          type: array
+        member_email:
+          type: boolean
+        members:
+          description: Enabled members
+          format: int32
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        team_id:
+          type: string
+      required:
+      - channels
+      - member_email
+      - members
+      - name
+      - team_id
+      type: object
+    AlertRoutingRecipientUser:
+      properties:
+        has_email:
+          description: Whether the user has an e-mail address
+          type: boolean
+        id:
+          description: The user (users.id)
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - has_email
+      - id
+      - name
+      type: object
+    AlertRoutingRecipients:
+      properties:
+        teams:
+          items:
+            $ref: '#/components/schemas/AlertRoutingRecipientTeam'
+          type: array
+        users:
+          items:
+            $ref: '#/components/schemas/AlertRoutingRecipientUser'
+          type: array
+      required:
+      - teams
+      - users
+      type: object
+    AlertRoutingTeam:
+      properties:
+        channels:
+          description: The team's channels
+          items:
+            type: string
+          type: array
+        member_email:
+          type: boolean
+        members:
+          description: Members (enabled users) of the team
+          format: int32
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        policy_id:
+          type:
+          - string
+          - 'null'
+        source:
+          description: 'policy: named by a matched policy; owner: owns the application'
+          enum:
+          - policy
+          - owner
+          type: string
+        team_id:
+          type: string
+      required:
+      - channels
+      - member_email
+      - members
+      - name
+      - policy_id
+      - source
+      - team_id
+      type: object
+    AlertRoutingUser:
+      properties:
+        id:
+          description: The user (users.id)
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        policy_id:
+          type:
+          - string
+          - 'null'
+        source:
+          description: 'policy: a matched policy''s user (team_id set when it is a member of a team the policy names); team: a member of a team that owns the application; subscription: the user''s own subscription'
+          enum:
+          - policy
+          - team
+          - subscription
+          type: string
+        team_id:
+          type:
+          - string
+          - 'null'
+      required:
+      - id
+      - name
+      - policy_id
+      - source
+      - team_id
       type: object
     AlertRule:
       properties:
@@ -6950,6 +7577,102 @@ components:
           type: string
       required:
       - type
+      type: object
+    AlertSubscription:
+      properties:
+        accessible:
+          description: 'Whether the caller may see the application (a group: one of its applications) now; an inaccessible subscription sends nothing'
+          type: boolean
+        app_group:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        include_resolved:
+          type: boolean
+        kind:
+          enum:
+          - app
+          - group
+          - my_teams
+          type: string
+        min_severity:
+          enum:
+          - warn
+          - critical
+          type: string
+      required:
+      - accessible
+      - app_group
+      - app_id
+      - include_resolved
+      - kind
+      - min_severity
+      type: object
+    AlertSubscriptionRequest:
+      properties:
+        app_group:
+          description: The application group of kind group, 1 to 64 characters
+          type: string
+        app_id:
+          description: The application of kind app (one the caller may see)
+          format: int32
+          type: integer
+        include_resolved:
+          description: Default true
+          type: boolean
+        kind:
+          enum:
+          - app
+          - group
+          - my_teams
+          type: string
+        min_severity:
+          description: Default warn
+          enum:
+          - warn
+          - critical
+          type: string
+      required:
+      - kind
+      type: object
+    AlertSubscriptions:
+      properties:
+        has_email:
+          description: Whether the caller has an e-mail address (PUT /account/email)
+          type: boolean
+        smtp_configured:
+          description: Whether the server can send e-mail
+          type: boolean
+        subscriptions:
+          items:
+            $ref: '#/components/schemas/AlertSubscription'
+          type: array
+        team_ids:
+          description: The caller's teams ("my teams' services")
+          items:
+            type: string
+          type: array
+      required:
+      - has_email
+      - smtp_configured
+      - subscriptions
+      - team_ids
+      type: object
+    AlertSubscriptionsRequest:
+      properties:
+        subscriptions:
+          description: At most 50, each target once
+          items:
+            $ref: '#/components/schemas/AlertSubscriptionRequest'
+          type: array
+      required:
+      - subscriptions
       type: object
     AlertTarget:
       properties:
@@ -8383,11 +9106,25 @@ components:
       - target
       - type
       type: object
+    CreateTeamRequest:
+      properties:
+        description:
+          description: At most 256 characters
+          type: string
+        name:
+          description: 1 to 64 characters, unique ignoring case (409 already_exists)
+          type: string
+      required:
+      - name
+      type: object
     CreateUserRequest:
       properties:
         app_access:
           $ref: '#/components/schemas/AppAccessRequest'
           description: 'The application scope; absent: all (ADR-0010 C-276)'
+        email:
+          description: 'The e-mail address (at most 254 characters, checked for its form only: 400 invalid_request, email invalid); absent or empty: none (ADR-0010 C-284 (4))'
+          type: string
         must_change_password:
           type: boolean
         password:
@@ -8398,6 +9135,11 @@ components:
             - viewer
             - operator
             - admin
+            type: string
+          type: array
+        team_ids:
+          description: The teams (at most 20; unknown ids answer team_ids not_found, a full team team_ids team_full)
+          items:
             type: string
           type: array
         username:
@@ -8466,6 +9208,11 @@ components:
           description: Raised by every update; send it back with PUT
           format: int32
           type: integer
+        team_ids:
+          description: The teams of a team dashboard; empty otherwise
+          items:
+            type: string
+          type: array
         title:
           type: string
           x-argos-untrusted: true
@@ -8481,6 +9228,7 @@ components:
           enum:
           - private
           - shared
+          - team
           type: string
         widget_count:
           format: int32
@@ -8495,6 +9243,7 @@ components:
       - owner_id
       - owner_name
       - revision
+      - team_ids
       - title
       - updated_at
       - updated_by_name
@@ -8511,15 +9260,21 @@ components:
           description: Line breaks allowed; blank is none
           maxLength: 500
           type: string
+        team_ids:
+          description: 'With visibility team: 1 to 10 team ids of GET /teams (team_ids required, not_found, too_many); with another visibility absent or empty (team_ids not_allowed)'
+          items:
+            type: string
+          type: array
         title:
           maxLength: 120
           minLength: 1
           type: string
         visibility:
-          description: 'private (default): the owner only; shared: every signed-in user'
+          description: 'private (default): the owner only; shared: every signed-in user; team: the members of team_ids, the owner and administrators (ADR-0010 C-284 (3))'
           enum:
           - private
           - shared
+          - team
           type: string
       required:
       - definition
@@ -8555,6 +9310,11 @@ components:
         revision:
           format: int32
           type: integer
+        team_ids:
+          description: The teams of a team dashboard; empty otherwise
+          items:
+            type: string
+          type: array
         title:
           type: string
           x-argos-untrusted: true
@@ -8570,6 +9330,7 @@ components:
           enum:
           - private
           - shared
+          - team
           type: string
         widget_count:
           format: int32
@@ -8582,6 +9343,7 @@ components:
       - owner_id
       - owner_name
       - revision
+      - team_ids
       - title
       - updated_at
       - updated_by_name
@@ -8603,6 +9365,11 @@ components:
           format: int32
           minimum: 1
           type: integer
+        team_ids:
+          description: 'With visibility team: 1 to 10 team ids of GET /teams (team_ids required, not_found, too_many); with another visibility absent or empty (team_ids not_allowed)'
+          items:
+            type: string
+          type: array
         title:
           maxLength: 120
           minLength: 1
@@ -8611,6 +9378,7 @@ components:
           enum:
           - private
           - shared
+          - team
           type: string
       required:
       - definition
@@ -9208,6 +9976,26 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAccountEmail:
+      properties:
+        data:
+          $ref: '#/components/schemas/AccountEmail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAdminTeamDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/AdminTeamDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAdminUserView:
       properties:
         data:
@@ -9268,6 +10056,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAlertRoutingRecipients:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertRoutingRecipients'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAlertRule:
       properties:
         data:
@@ -9292,6 +10090,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AlertRulePreview'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAlertSubscriptions:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertSubscriptions'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -9512,6 +10320,18 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/IssuedTokenResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAdminTeam:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AdminTeam'
+          type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -9746,6 +10566,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListTeam:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Team'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeLoginResponse:
       properties:
         data:
@@ -9890,6 +10722,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/SetupStatusResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeTeamNotifications:
+      properties:
+        data:
+          $ref: '#/components/schemas/TeamNotifications'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -11616,11 +12458,23 @@ components:
       - current
       - new
       type: object
+    PatchTeamRequest:
+      properties:
+        description:
+          description: At most 256 characters; an empty string clears it
+          type: string
+        name:
+          description: 1 to 64 characters, unique ignoring case
+          type: string
+      type: object
     PatchUserRequest:
       properties:
         app_access:
           $ref: '#/components/schemas/AppAccessRequest'
           description: The new application scope, replacing the grants (ADR-0010 C-276); a change ends every session of the user like a role change
+        email:
+          description: The new e-mail address (ADR-0010 C-284 (4)); an empty string clears it. At most 254 characters, checked for its form only (400 invalid_request, email invalid); no session ends
+          type: string
         enabled:
           type: boolean
         kiosk_session:
@@ -11637,6 +12491,11 @@ components:
             - viewer
             - operator
             - admin
+            type: string
+          type: array
+        team_ids:
+          description: The complete new set of teams (ADR-0010 C-284 (1)), at most 20; when the user's resulting application scope differs, its sessions end like a scope change
+          items:
             type: string
           type: array
       type: object
@@ -14314,6 +15173,183 @@ components:
       required:
       - bytes
       - segments
+      type: object
+    Team:
+      properties:
+        app_ids:
+          description: The applications of the team's services that the caller may see (groups resolved now)
+          items:
+            format: int32
+            type: integer
+          type: array
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          type: string
+        member_count:
+          format: int32
+          type: integer
+        mine:
+          description: Whether the caller belongs to it
+          type: boolean
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - app_ids
+      - description
+      - id
+      - member_count
+      - mine
+      - name
+      type: object
+    TeamMember:
+      properties:
+        app_scope:
+          description: 'The member''s application scope: team services widen only a listed scope'
+          enum:
+          - all
+          - listed
+          type: string
+        enabled:
+          type: boolean
+        id:
+          type: string
+        roles:
+          items:
+            enum:
+            - viewer
+            - operator
+            - admin
+            type: string
+          type: array
+        username:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - app_scope
+      - enabled
+      - id
+      - roles
+      - username
+      type: object
+    TeamMembersRequest:
+      properties:
+        user_ids:
+          description: The complete new set of member user ids (at most 500; unknown ids answer user_ids not_found, a user already in 20 other teams user_ids too_many_teams)
+          items:
+            type: string
+          type: array
+      required:
+      - user_ids
+      type: object
+    TeamNotifications:
+      properties:
+        channels:
+          items:
+            type: string
+          type: array
+        include_resolved:
+          type: boolean
+        member_email:
+          type: boolean
+        members:
+          description: Enabled members of the team
+          format: int32
+          type: integer
+        members_with_email:
+          description: Members with an e-mail address (only those get member e-mail)
+          format: int32
+          type: integer
+        min_severity:
+          enum:
+          - warn
+          - critical
+          type: string
+        smtp_configured:
+          description: Whether the server has an SMTP server (argos.alert.smtp.host); without it no e-mail is sent
+          type: boolean
+        team_id:
+          type: string
+        team_name:
+          type: string
+          x-argos-untrusted: true
+        updated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - channels
+      - include_resolved
+      - member_email
+      - members
+      - members_with_email
+      - min_severity
+      - smtp_configured
+      - team_id
+      - team_name
+      - updated_at
+      - updated_by_name
+      type: object
+    TeamNotificationsRequest:
+      properties:
+        channels:
+          description: Alert channel ids, at most 10
+          items:
+            type: string
+          type: array
+        include_resolved:
+          description: Also send the resolved notices (default true)
+          type: boolean
+        member_email:
+          description: Send each member an e-mail to its address (default false)
+          type: boolean
+        min_severity:
+          description: The lowest severity the team receives (default warn)
+          enum:
+          - warn
+          - critical
+          type: string
+      type: object
+    TeamServices:
+      properties:
+        apps:
+          items:
+            format: int32
+            type: integer
+          type: array
+        groups:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+      required:
+      - apps
+      - groups
+      type: object
+    TeamServicesRequest:
+      properties:
+        apps:
+          description: 'Application ids (each must exist: apps not_found); at most 200 services with groups (400 limit_exceeded)'
+          items:
+            format: int32
+            type: integer
+          type: array
+        groups:
+          description: Application group names (1 to 64 characters); a group also covers the applications put into it later
+          items:
+            type: string
+          type: array
       type: object
     TestResultView:
       properties:

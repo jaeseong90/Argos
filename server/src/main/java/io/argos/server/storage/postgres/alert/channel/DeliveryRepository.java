@@ -50,18 +50,48 @@ public class DeliveryRepository {
    * @return the row ids, in the order of {@code eventIds}
    */
   public List<UUID> insertPending(List<UUID> eventIds, UUID channelId, UUID policyId, Instant now) {
+    return insertPending(eventIds, channelId, policyId, "channel", channelId, null, now);
+  }
+
+  /**
+   * Inserts the rows of one delivery with its target (V024, ADR-0010 C-284 (7)): {@code channel}
+   * (target the channel), {@code team} (target the team: one of its channels, or the e-mail to the
+   * member {@code recipientUserId}) or {@code user} (target and recipient the user). No address is
+   * stored.
+   *
+   * @param channelId the channel, or null for an e-mail to {@code recipientUserId}
+   * @return the row ids, in the order of {@code eventIds}
+   */
+  public List<UUID> insertPending(
+      List<UUID> eventIds,
+      UUID channelId,
+      UUID policyId,
+      String targetKind,
+      UUID targetId,
+      UUID recipientUserId,
+      Instant now) {
     List<UUID> events = eventIds.isEmpty() ? java.util.Collections.singletonList(null) : eventIds;
     List<UUID> ids = new ArrayList<>(events.size());
     List<Object[]> args = new ArrayList<>(events.size());
     for (UUID event : events) {
       UUID id = UUID.randomUUID();
       ids.add(id);
-      args.add(new Object[] {id, event, channelId, Timestamp.from(now), policyId});
+      args.add(
+          new Object[] {
+            id,
+            event,
+            channelId,
+            Timestamp.from(now),
+            policyId,
+            targetKind,
+            targetId,
+            recipientUserId
+          });
     }
     jdbc.batchUpdate(
         "INSERT INTO argos.notification_deliveries (id, alert_event_id, channel_id, attempt,"
-            + " status, http_status, error, sent_at, policy_id)"
-            + " VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?, ?)",
+            + " status, http_status, error, sent_at, policy_id, target_kind, target_id,"
+            + " recipient_user_id) VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?, ?, ?, ?, ?)",
         args);
     return ids;
   }

@@ -54,6 +54,12 @@
     }
   },
   "history": {
+    "delivery": {
+      "teamMail": "E-mail to a member",
+      "userMail": "E-mail to a person",
+      "mailToYou": "E-mail to you",
+      "team": "team"
+    },
     "title": "Alert history",
     "tabs": "Alert history views",
     "tab": {
@@ -605,6 +611,19 @@
       "none": "No label."
     },
     "routing": {
+      "noChannel": "No channel.",
+      "fromTeam": "team",
+      "teams": "Teams",
+      "noTeams": "No team receives it.",
+      "teamOwner": "owns the application",
+      "memberEmail_one": "e-mail to {{count, number}} member",
+      "memberEmail_other": "e-mail to {{count, number}} members",
+      "users": "People (e-mail)",
+      "noUsers": "Nobody gets an e-mail.",
+      "fromSubscription": "subscription",
+      "usersOmitted_one": "and {{count, number}} more person",
+      "usersOmitted_other": "and {{count, number}} more people",
+      "usersCheck": "At the send each person is checked again: enabled, with an address and able to see the application.",
       "title": "Routing",
       "description": "Where this rule's notifications go now, with the notification policies and inhibition rules.",
       "waiting": "Complete the rule to see where its notifications go.",
@@ -636,6 +655,9 @@
       "inhibitions": "Inhibition rules"
     },
     "policies": {
+      "noTargets": "No target",
+      "teamPrefix": "Team",
+      "userPrefix": "Person",
       "caption": "Notification policies",
       "helpShort": "Checked from the top: the first matching policy decides, unless it continues.",
       "help": "Evaluated from the top. The first matching policy stops the evaluation unless it continues. A notification goes to its rule's channels plus the channels of every matched policy, each channel once.",
@@ -643,7 +665,7 @@
         "order": "Order",
         "name": "Name",
         "matchers": "Conditions",
-        "channels": "Channels",
+        "channels": "Targets",
         "continue": "Continue",
         "groupBy": "Group by",
         "renotify": "Renotify",
@@ -713,6 +735,17 @@
       }
     },
     "editor": {
+      "teams": "Teams",
+      "teamsHelp": "Each team is notified by its own notification settings (its channels, and member e-mail when on), at most {{max, number}}.",
+      "addTeam": "Add a team",
+      "teamGone": "A team that no longer exists",
+      "teamReachesNobody": "reaches nobody yet",
+      "users": "People (e-mail)",
+      "usersHelp": "Each person gets an e-mail when they have an address and can see the alert's application, at most {{max, number}}.",
+      "addUser": "Add a person",
+      "userGone": "A user that no longer exists",
+      "noEmail": "no e-mail address",
+      "removeTarget": "Remove",
       "newPolicy": "New notification policy",
       "editPolicy": "Edit notification policy",
       "newInhibition": "New inhibition rule",
@@ -749,6 +782,8 @@
       "glob": "matches (glob)"
     },
     "errors": {
+      "teamMissing": "A chosen team no longer exists.",
+      "userMissing": "A chosen user no longer exists.",
       "required": "Required.",
       "length": "Too long.",
       "labelKey": "Use lower case letters, digits and _ (starting with a letter or _), at most 32 characters.",

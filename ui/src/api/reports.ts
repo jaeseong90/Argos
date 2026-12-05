@@ -42,13 +42,25 @@ export interface ReportFilter {
   /** Only reports of all applications. */
   readonly allApps?: boolean | undefined;
   readonly kind?: ReportKind | undefined;
+  /**
+   * The team filter (a team id or `mine`, ADR-0010 C-284 (3)): without an application and outside
+   * "all applications", only the reports of the team's applications.
+   */
+  readonly team?: string | undefined;
 }
 
 /** Cache keys (all start with 'reports'). */
 export const reportKeys = {
   all: () => ['reports'] as const,
   list: (filter: ReportFilter) =>
-    ['reports', 'list', filter.app ?? null, filter.allApps === true, filter.kind ?? null] as const,
+    [
+      'reports',
+      'list',
+      filter.app ?? null,
+      filter.allApps === true,
+      filter.kind ?? null,
+      filter.team ?? null,
+    ] as const,
   detail: (id: string) => ['reports', 'detail', id] as const,
   schedules: () => ['reports', 'schedules'] as const,
   deliveries: (scheduleId: string) => ['reports', 'deliveries', scheduleId] as const,
@@ -70,6 +82,8 @@ export async function listReports(
     query.app = filter.app;
   } else if (filter.allApps === true) {
     query.all_apps = true;
+  } else if (filter.team !== undefined) {
+    query.team = filter.team;
   }
   if (filter.kind !== undefined) {
     query.kind = filter.kind;

@@ -84,6 +84,7 @@ export const queryKeys = {
       readonly state: string;
       readonly ruleId: string | null;
       readonly failedOnly: boolean;
+      readonly team?: string | null | undefined;
     }) =>
       [
         'alerts',
@@ -97,10 +98,12 @@ export const queryKeys = {
           state: params.state,
           ruleId: params.ruleId,
           failedOnly: params.failedOnly,
+          team: params.team ?? null,
         },
       ] as const,
     /** Active (FIRING and ACKED) alerts of every application, `GET /overview/alerts`. */
-    pinned: (env: string | null) => ['alerts', 'pinned', env] as const,
+    pinned: (env: string | null, team: string | null = null) =>
+      ['alerts', 'pinned', env, team] as const,
     stats: (days: number, appId: number | null) => ['alerts', 'stats', { days, appId }] as const,
     channels: () => ['alerts', 'channels'] as const,
     mutes: () => ['alerts', 'mutes'] as const,

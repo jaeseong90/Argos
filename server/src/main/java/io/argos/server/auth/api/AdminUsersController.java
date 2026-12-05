@@ -11,13 +11,16 @@ import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.ObjectAccessPolicy;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.users.Emails;
 import io.argos.server.auth.users.UserAdministration;
 import io.argos.server.storage.postgres.auth.UserRecord;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,17 +54,24 @@ public class AdminUsersController {
     List<UserRecord> users = administration.list(UserAdministration.MAX_LISTED + 1);
     boolean truncated = users.size() > UserAdministration.MAX_LISTED;
     List<UserRecord> shown = truncated ? users.subList(0, UserAdministration.MAX_LISTED) : users;
-    return Envelope.of(shown.stream().map(AuthDtos.AdminUserView::of).toList(), truncated);
+    Map<UUID, List<UUID>> teams = administration.teamIdsByUser();
+    return Envelope.of(
+        shown.stream()
+            .map(u -> AuthDtos.AdminUserView.of(u, teams.getOrDefault(u.id(), List.of())))
+            .toList(),
+        truncated);
   }
 
   /** Creates a user; a generated initial password is in this response once. */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @ArgosAudit(AuditEvent.USER_CREATED)
+  @ArgosAudit({AuditEvent.USER_CREATED, AuditEvent.TEAM_MEMBERS_CHANGED})
   public Envelope<AuthDtos.CreateUserResponse> create(
       @RequestBody(required = false) AuthDtos.CreateUserRequest body, HttpServletRequest request) {
     AuthDtos.CreateUserRequest r =
-        body == null ? new AuthDtos.CreateUserRequest(null, null, null, null, null) : body;
+        body == null
+            ? new AuthDtos.CreateUserRequest(null, null, null, null, null, null, null)
+            : body;
     UserAdministration.Created created =
         administration.create(
             r.username(),
@@ -69,19 +79,28 @@ public class AdminUsersController {
             r.mustChangePassword(),
             r.password(),
             appAccess(r.appAccess()),
+            Emails.normalize(r.email(), "email"),
+            teamIds(r.teamIds()),
             principal(),
             request);
     return Envelope.of(
         new AuthDtos.CreateUserResponse(
-            AuthDtos.AdminUserView.of(created.user()), created.initialPassword()));
+            AuthDtos.AdminUserView.of(
+                created.user(), administration.teamIdsOf(created.user().id())),
+            created.initialPassword()));
   }
 
-  /** Changes the role, state, permissions, kiosk approval or application scope of a user. */
+  /**
+   * Changes the role, state, permissions, kiosk approval, application scope, e-mail address or
+   * teams of a user.
+   */
   @PatchMapping("/{id}")
   @ArgosAudit({
     AuditEvent.USER_UPDATED,
     AuditEvent.ROLE_CHANGED,
     AuditEvent.APP_ACCESS_CHANGED,
+    AuditEvent.USER_EMAIL_CHANGED,
+    AuditEvent.TEAM_MEMBERS_CHANGED,
     AuditEvent.USER_DISABLED,
     AuditEvent.SESSION_REVOKED
   })
@@ -95,7 +114,9 @@ public class AdminUsersController {
             && body.enabled() == null
             && body.permissions() == null
             && body.kioskSession() == null
-            && body.appAccess() == null)) {
+            && body.appAccess() == null
+            && body.email() == null
+            && body.teamIds() == null)) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The request changes nothing");
     }
     UserAdministration.Change change =
@@ -104,9 +125,11 @@ public class AdminUsersController {
             body.enabled(),
             permissions(body.permissions()),
             kiosk(body.kioskSession()),
-            appAccess(body.appAccess()));
-    return Envelope.of(
-        AuthDtos.AdminUserView.of(administration.patch(userId, change, principal(), request)));
+            appAccess(body.appAccess()),
+            body.email() == null ? null : orEmpty(Emails.normalize(body.email(), "email")),
+            teamIds(body.teamIds()));
+    UserRecord patched = administration.patch(userId, change, principal(), request);
+    return Envelope.of(AuthDtos.AdminUserView.of(patched, administration.teamIdsOf(userId)));
   }
 
   /** Deletes a user (ADR-0010 C-136 (3)). */
@@ -239,6 +262,34 @@ public class AdminUsersController {
       names.add(group);
     }
     return AppAccess.listed(ids, names);
+  }
+
+  /** An empty string for a cleared address (the {@link UserAdministration.Change} convention). */
+  private static String orEmpty(String value) {
+    return value == null ? "" : value;
+  }
+
+  /**
+   * The requested teams, null when absent: UUIDv4 values, duplicates dropped.
+   *
+   * @throws ApiException 400 {@code invalid_request} ({@code team_ids: invalid})
+   */
+  static Set<UUID> teamIds(List<String> values) {
+    if (values == null) {
+      return null;
+    }
+    Set<UUID> out = new TreeSet<>();
+    for (String value : values) {
+      if (value == null) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST).detail("team_ids", "invalid");
+      }
+      try {
+        out.add(ObjectAccessPolicy.requireUuidV4(value, "team_ids"));
+      } catch (ApiException e) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST).detail("team_ids", "invalid");
+      }
+    }
+    return out;
   }
 
   /** Most characters of an application group name ({@code apps.app_group}). */

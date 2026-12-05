@@ -5,6 +5,7 @@ import io.argos.server.alert.api.AlertNotification;
 import io.argos.server.alert.api.AlertNotification.Group;
 import io.argos.server.alert.api.AlertNotification.Item;
 import io.argos.server.alert.api.AlertNotification.Kind;
+import io.argos.server.alert.api.AlertNotification.Recipients;
 import io.argos.server.alert.api.AlertNotification.Severity;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -30,6 +31,12 @@ import java.util.UUID;
  * S). The channels a notification policy adds are grouped per policy by its {@code group_by} labels
  * (ADR-0010 C-274 (2); default app, env, severity): {@link GroupKey}. A window whose items differ
  * in application, environment or severity carries the common values only (the highest severity).
+ *
+ * <p>User e-mails (ADR-0010 C-284 (5), (6)) always go to windows of one application, so the
+ * delivery side checks one application per recipient: the users of the owning teams and the
+ * personal subscriptions share the rule's own window (application, environment, severity); a
+ * policy's users get a window of the policy's {@code group_by} values plus the application ({@link
+ * GroupKey#people}).
  *
  * <p>Not thread-safe: the alert engine's thread only.
  */
@@ -74,6 +81,18 @@ public final class Grouper {
       }
       return new GroupKey(Objects.requireNonNull(policyId, "policyId"), v);
     }
+
+    /**
+     * The key of a policy's user e-mails (C-284 (5)): its {@code group_by} values plus the
+     * application, so such a window never mixes applications.
+     */
+    public static GroupKey people(
+        UUID policyId, List<String> groupBy, Map<String, String> labels, Integer appId) {
+      List<String> v = new ArrayList<>(policy(policyId, groupBy, labels).values());
+      v.add("people");
+      v.add(Objects.toString(appId, ""));
+      return new GroupKey(policyId, v);
+    }
   }
 
   /**
@@ -96,13 +115,24 @@ public final class Grouper {
    */
   public AlertNotification offer(
       GroupKey key, Group group, Item item, List<UUID> channels, long nowMs) {
+    return offer(key, group, item, Recipients.of(channels), nowMs);
+  }
+
+  /**
+   * Offers one item with its channels and users (C-284 (5)) to the window of {@code key}.
+   *
+   * @param recipients the targets of this window for the item
+   * @return the notification to send now (leading edge), or null when the item waits
+   */
+  public AlertNotification offer(
+      GroupKey key, Group group, Item item, Recipients recipients, long nowMs) {
     Window w = windows.get(key);
     if (w != null && w.endsMs > nowMs) {
-      w.add(group, item, channels);
+      w.add(group, item, recipients);
       return null;
     }
     windows.put(key, new Window(nowMs + windowMs));
-    return build(group, key.policyId(), List.of(item), new ArrayList<>(channels), server(group));
+    return build(group, key.policyId(), List.of(item), recipients, server(group));
   }
 
   /** The notifications of the windows that closed at {@code nowMs}, in group order. */
@@ -116,8 +146,7 @@ public final class Grouper {
       }
       it.remove();
       if (!w.items.isEmpty()) {
-        out.add(
-            build(w.group, e.getKey().policyId(), w.items, new ArrayList<>(w.channels), w.server));
+        out.add(build(w.group, e.getKey().policyId(), w.items, w.recipients, w.server));
       }
     }
     return out;
@@ -132,11 +161,11 @@ public final class Grouper {
    * The notification of {@code items} (oldest first): at most 20 of them plus the count left out.
    */
   static AlertNotification build(Group group, List<Item> items, List<UUID> channels) {
-    return build(group, null, items, channels, server(group));
+    return build(group, null, items, Recipients.of(channels), server(group));
   }
 
   private static AlertNotification build(
-      Group group, UUID policyId, List<Item> items, List<UUID> channels, boolean server) {
+      Group group, UUID policyId, List<Item> items, Recipients recipients, boolean server) {
     List<Item> shown =
         items.size() > AlertNotification.MAX_ITEMS
             ? items.subList(0, AlertNotification.MAX_ITEMS)
@@ -169,7 +198,7 @@ public final class Grouper {
         omitted,
         title(group, kind, shown, items.size(), server),
         body.toString(),
-        AlertNotification.Recipients.of(channels),
+        recipients,
         eventIds,
         policyId);
   }
@@ -238,7 +267,7 @@ public final class Grouper {
   private static final class Window {
     final long endsMs;
     final List<Item> items = new ArrayList<>();
-    final Set<UUID> channels = new LinkedHashSet<>();
+    Recipients recipients = Recipients.of(List.of());
     Group group;
     boolean server = true;
 
@@ -246,11 +275,11 @@ public final class Grouper {
       this.endsMs = endsMs;
     }
 
-    void add(Group g, Item item, List<UUID> itemChannels) {
+    void add(Group g, Item item, Recipients itemRecipients) {
       group = group == null ? g : merge(group, g);
       server &= Grouper.server(g);
       items.add(item);
-      channels.addAll(itemChannels);
+      recipients = recipients.plus(itemRecipients);
     }
   }
 }

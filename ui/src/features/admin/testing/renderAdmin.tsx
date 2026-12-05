@@ -17,6 +17,7 @@ import {
   AdminAppsQ,
   AdminInstancesQ,
   AdminTokensQ,
+  AdminTeamsQ,
   AdminUsersQ,
   CommonQ,
 } from '../../../state/urlState';
@@ -25,6 +26,7 @@ import { LicensesPage } from '../about/LicensesPage';
 import { AdminAppsPage } from '../apps/AdminAppsPage';
 import { AdminInstancesPage } from '../instances/AdminInstancesPage';
 import { AdminPendingPage } from '../pending/AdminPendingPage';
+import { AdminTeamsPage } from '../teams/AdminTeamsPage';
 import { AdminTokensPage } from '../tokens/AdminTokensPage';
 import { AdminUsersPage } from '../users/AdminUsersPage';
 
@@ -55,6 +57,7 @@ export function adminApp(path: string, options: AdminAppOptions = {}) {
       },
       { path: '/admin/tokens', element: <AdminTokensPage />, handle: { urlSchema: AdminTokensQ } },
       { path: '/admin/users', element: <AdminUsersPage />, handle: { urlSchema: AdminUsersQ } },
+      { path: '/admin/teams', element: <AdminTeamsPage />, handle: { urlSchema: AdminTeamsQ } },
       { path: '/admin/about', element: <AboutPage />, handle: { urlSchema: CommonQ } },
       { path: '/admin/licenses', element: <LicensesPage />, handle: { urlSchema: CommonQ } },
       {

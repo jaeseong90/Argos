@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -280,9 +281,31 @@ final class AuthDtos {
       @JsonProperty("app_access") @Schema(requiredMode = RequiredMode.REQUIRED)
           AppAccessView appAccess,
       @JsonProperty("created_at") Instant createdAt,
-      @JsonProperty("updated_at") Instant updatedAt) {
+      @JsonProperty("updated_at") Instant updatedAt,
+      @Schema(
+              description =
+                  "The user's e-mail address (ADR-0010 C-284 (4)), or null; personal data shown to"
+                      + " administrators and the user only")
+          @ArgosUntrusted
+          @Nullable String email,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description =
+                  "The teams the user belongs to (ADR-0010 C-284 (1)), by name; a listed user also"
+                      + " sees their services")
+          @JsonProperty("team_ids")
+          List<String> teamIds) {
+
+    @Override
+    public String toString() {
+      return "AdminUserView[id=" + id + ", username=" + username + "]";
+    }
 
     static AdminUserView of(UserRecord user) {
+      return of(user, List.of());
+    }
+
+    static AdminUserView of(UserRecord user, List<UUID> teamIds) {
       return new AdminUserView(
           user.id().toString(),
           user.username(),
@@ -294,14 +317,15 @@ final class AuthDtos {
           new KioskSession(user.kioskAllowed(), user.kioskCidrs()),
           AppAccessView.of(user.role() == Role.ADMIN ? AppAccess.ALL : user.appAccess()),
           millis(user.createdAt()),
-          millis(user.updatedAt()));
+          millis(user.updatedAt()),
+          user.email(),
+          teamIds == null ? List.of() : teamIds.stream().map(UUID::toString).toList());
     }
   }
 
   /**
    * {@code POST /admin/users}. {@code password} is optional: without it the server generates one.
-   * There is no {@code email}: nothing would store it (no column holds one), so the API does not
-   * offer it.
+   * {@code email} and {@code team_ids} are optional (ADR-0010 C-284).
    */
   record CreateUserRequest(
       @Schema(requiredMode = RequiredMode.REQUIRED) String username,
@@ -313,7 +337,20 @@ final class AuthDtos {
       @Sensitive String password,
       @Schema(description = "The application scope; absent: all (ADR-0010 C-276)")
           @JsonProperty("app_access")
-          AppAccessRequest appAccess) {
+          AppAccessRequest appAccess,
+      @Schema(
+              description =
+                  "The e-mail address (at most 254 characters, checked for its form only: 400"
+                      + " invalid_request, email invalid); absent or empty: none (ADR-0010 C-284"
+                      + " (4))")
+          @Sensitive
+          String email,
+      @Schema(
+              description =
+                  "The teams (at most 20; unknown ids answer team_ids not_found, a full team"
+                      + " team_ids team_full)")
+          @JsonProperty("team_ids")
+          List<String> teamIds) {
 
     @Override
     public String toString() {
@@ -346,7 +383,27 @@ final class AuthDtos {
                   "The new application scope, replacing the grants (ADR-0010 C-276); a change"
                       + " ends every session of the user like a role change")
           @JsonProperty("app_access")
-          AppAccessRequest appAccess) {}
+          AppAccessRequest appAccess,
+      @Schema(
+              description =
+                  "The new e-mail address (ADR-0010 C-284 (4)); an empty string clears it. At most"
+                      + " 254 characters, checked for its form only (400 invalid_request, email"
+                      + " invalid); no session ends")
+          @Sensitive
+          String email,
+      @Schema(
+              description =
+                  "The complete new set of teams (ADR-0010 C-284 (1)), at most 20; when the"
+                      + " user's resulting application scope differs, its sessions end like a"
+                      + " scope change")
+          @JsonProperty("team_ids")
+          List<String> teamIds) {
+
+    @Override
+    public String toString() {
+      return "PatchUserRequest[roles=" + roles + ", enabled=" + enabled + "]";
+    }
+  }
 
   /** {@code POST /admin/users/{id}/password/reset}: the new password, chosen by the admin. */
   record ResetPasswordRequest(

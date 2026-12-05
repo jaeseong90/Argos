@@ -85,6 +85,33 @@ public enum AuditEvent {
    */
   APP_ACCESS_CHANGED,
   /**
+   * A user's e-mail address was set, changed or cleared, by an administrator or by the user
+   * (ADR-0010 C-284 (4)); before and after record only whether an address is set ({@code
+   * email_set}), never the address.
+   */
+  USER_EMAIL_CHANGED,
+  /** A team was created (ADR-0010 C-284 (1)); target team, after: name, description. */
+  TEAM_CREATED,
+  /** A team's name or description changed; before and after are recorded. */
+  TEAM_UPDATED,
+  /** A team was deleted with its memberships and services; before: name, member and service ids. */
+  TEAM_DELETED,
+  /** A team's members changed; before and after are the member user ids. */
+  TEAM_MEMBERS_CHANGED,
+  /** A team's services changed; before and after are {@code app_ids} and {@code app_groups}. */
+  TEAM_APPS_CHANGED,
+  /**
+   * A team's notification settings changed (ADR-0010 C-284 (5)); target team, before and after:
+   * {@code channels}, {@code member_email}, {@code min_severity}, {@code include_resolved}.
+   */
+  TEAM_NOTIFICATION_CHANGED,
+  /**
+   * A user's personal alert subscriptions changed (C-284 (6)); target user, before and after: the
+   * subscriptions ({@code kind}, {@code app_id}, {@code app_group}, {@code min_severity}, {@code
+   * include_resolved}), never an address.
+   */
+  USER_SUBSCRIPTIONS_CHANGED,
+  /**
    * A user was deleted (WO-26, ADR-0010 C-136 (3)): the row is anonymised and disabled, its
    * sessions revoked; the target name is the name it had.
    */

@@ -49,6 +49,10 @@ export interface PolicyForm {
   readonly enabled: boolean;
   readonly matchers: readonly MatcherRow[];
   readonly channels: readonly string[];
+  /** Team targets (ADR-0010 C-284 (5)): each team is notified by its notification settings. */
+  readonly teams: readonly string[];
+  /** User targets (C-284 (5)): each user gets an e-mail. */
+  readonly users: readonly string[];
   readonly continueMatching: boolean;
   /** Comma separated label keys; '' = the default grouping. */
   readonly groupBy: string;
@@ -76,6 +80,8 @@ export type RoutingError =
   | 'duration'
   | 'outOfRange'
   | 'channelMissing'
+  | 'teamMissing'
+  | 'userMissing'
   | 'invalid';
 
 /** Field ids: `name`, `matchers`, `matchers[2].label`, `source[0].value`, `group_by`, ... */
@@ -91,6 +97,8 @@ export function emptyPolicyForm(): PolicyForm {
     enabled: true,
     matchers: [emptyMatcher()],
     channels: [],
+    teams: [],
+    users: [],
     continueMatching: false,
     groupBy: '',
     renotify: '',
@@ -139,6 +147,8 @@ export function policyFormOf(p: AlertPolicy): PolicyForm {
     enabled: p.enabled,
     matchers: p.matchers.map(matcherRowOf),
     channels: [...p.channels],
+    teams: [...p.teams],
+    users: [...p.users],
     continueMatching: p.continue,
     groupBy: p.group_by === null ? '' : p.group_by.join(', '),
     renotify: p.renotify_interval ?? '',
@@ -166,6 +176,8 @@ export function policyRequest(form: PolicyForm): AlertPolicyRequest {
     enabled: form.enabled,
     matchers: filledMatchers(form.matchers).map(matcherRequest),
     channels: [...form.channels],
+    teams: [...form.teams],
+    users: [...form.users],
     continue: form.continueMatching,
   };
   if (form.groupBy.trim() !== '') {
@@ -300,6 +312,12 @@ export function validatePolicyForm(
   ) {
     errors.channels = 'channelMissing';
   }
+  if (form.teams.length > ROUTING_LIMITS.teams) {
+    errors.teams = 'tooMany';
+  }
+  if (form.users.length > ROUTING_LIMITS.users) {
+    errors.users = 'tooMany';
+  }
   if (form.groupBy.trim() !== '') {
     checkLabelList(errors, 'group_by', form.groupBy);
   }
@@ -343,6 +361,10 @@ export function routingErrorOf(reason: string): RoutingError {
       return 'outOfRange';
     case 'channel_not_found':
       return 'channelMissing';
+    case 'team_not_found':
+      return 'teamMissing';
+    case 'user_not_found':
+      return 'userMissing';
     default:
       return 'invalid';
   }

@@ -267,3 +267,44 @@
 .routing-labels > .control-button {
   align-self: flex-start;
 }
+
+/* The team and user targets of a policy (ADR-0010 C-284 (5)): removable chips above the add
+   select. */
+.routing-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routing-targets__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.routing-targets__chip {
+  align-items: center;
+}
+
+.routing-targets__remove {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.routing-targets__remove:hover {
+  color: var(--color-text);
+}

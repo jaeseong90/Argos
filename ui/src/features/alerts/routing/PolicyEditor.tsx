@@ -2,12 +2,15 @@
 //
 // Create or edit a notification policy (docs/15 §9.9 routing, ADR-0010 C-274 (2)): name, enabled,
 // the conditions (AND, at most 8), the channels it adds (chosen by name, at most 10), whether the
-// evaluation continues after it, its grouping labels and its own renotify interval. The client
+// evaluation continues after it, its grouping labels and its own renotify interval, and the teams
+// and users it notifies (ADR-0010 C-284 (5): a team by its notification settings, a user by
+// e-mail; chosen from the recipient directory). The client
 // checks mirror the server's; a 400 maps its details to the same fields, 400 limit_exceeded says
 // the 100-policy limit is reached. Channel names are entered strings (SafeText).
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRecipients } from '../../../api/alertAudience';
 import {
   createPolicy,
   ROUTING_LIMITS,
@@ -23,6 +26,7 @@ import { AlertDialog } from '../common/AlertDialog';
 import { channelTypeLabel } from '../common/labels';
 
 import { MatcherEditor } from './MatcherEditor';
+import { PolicyTargetsField } from './PolicyTargetsField';
 import { RoutingFieldError } from './RoutingFieldError';
 import {
   emptyPolicyForm,
@@ -51,6 +55,7 @@ export function PolicyEditor({ policy, channels, onClose, onSaved }: PolicyEdito
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const recipients = useRecipients();
   const known = channels.map((channel) => channel.channel_id);
   const clientErrors = validatePolicyForm(form, channels.length === 0 ? null : known);
   const errors: RoutingErrors = touched ? { ...serverErrors(error), ...clientErrors } : {};
@@ -184,6 +189,17 @@ export function PolicyEditor({ policy, channels, onClose, onSaved }: PolicyEdito
         ))}
       </fieldset>
       <RoutingFieldError field="channels" errors={errors} />
+      <PolicyTargetsField
+        teams={form.teams}
+        users={form.users}
+        directoryTeams={recipients.data?.teams ?? []}
+        directoryUsers={recipients.data?.users ?? []}
+        loading={recipients.isPending}
+        errors={errors}
+        onChange={(next) => {
+          patch(next);
+        }}
+      />
       <Switch
         checked={form.continueMatching}
         onChange={(continueMatching) => {

@@ -175,7 +175,12 @@ public final class DashboardDefinitions {
     /** Read by the owner only. */
     PRIVATE,
     /** Read by every signed-in user. */
-    SHARED;
+    SHARED,
+    /**
+     * Read by the members of the chosen teams (1 to 10), the owner and administrators (ADR-0010
+     * C-284 (3)).
+     */
+    TEAM;
 
     /** The wire and column value. */
     public String wire() {

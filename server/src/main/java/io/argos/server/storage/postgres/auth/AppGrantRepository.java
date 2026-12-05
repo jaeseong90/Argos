@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -60,5 +61,34 @@ public class AppGrantRepository {
           out.add(rs.getInt(1));
         });
     return out;
+  }
+
+  /**
+   * Whether the user {@code userId} may see the application {@code appId} by the current database
+   * state (ADR-0010 C-276, C-284 (2)): an enabled user that is not deleted, and an administrator,
+   * an {@code all} scope, or a {@code listed} scope whose personal grants or whose teams' services
+   * name the application or its group (groups resolved now). One statement, no cache.
+   */
+  public boolean userCanSeeApp(UUID userId, int appId) {
+    Boolean visible =
+        jdbc.query(
+            "SELECT u.role = 'ADMIN' OR u.app_scope = 'all'"
+                + " OR EXISTS (SELECT 1 FROM argos.user_app_grants g WHERE g.user_id = u.id"
+                + " AND ((g.kind = 'app' AND g.app_id = ?)"
+                + " OR (g.kind = 'group' AND g.app_group = (SELECT a.app_group FROM argos.apps a"
+                + " WHERE a.id = ?))))"
+                + " OR EXISTS (SELECT 1 FROM argos.team_members m"
+                + " JOIN argos.team_apps t ON t.team_id = m.team_id WHERE m.user_id = u.id"
+                + " AND ((t.kind = 'app' AND t.app_id = ?)"
+                + " OR (t.kind = 'group' AND t.app_group = (SELECT a.app_group FROM argos.apps a"
+                + " WHERE a.id = ?))))"
+                + " FROM argos.users u WHERE u.id = ? AND u.enabled AND u.deleted_at IS NULL",
+            rs -> rs.next() && rs.getBoolean(1),
+            appId,
+            appId,
+            appId,
+            appId,
+            userId);
+    return Boolean.TRUE.equals(visible);
   }
 }

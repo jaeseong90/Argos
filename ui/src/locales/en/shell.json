@@ -101,6 +101,7 @@
     "adminTokens": "Agent tokens",
     "adminConfig": "Configuration",
     "adminUsers": "Users",
+    "adminTeams": "Teams",
     "adminAudit": "Audit log",
     "adminPrivacy": "Privacy",
     "licenses": "Open source licenses",

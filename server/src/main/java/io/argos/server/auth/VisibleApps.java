@@ -47,6 +47,22 @@ public record VisibleApps(boolean all, Set<Integer> ids) {
     return !all && ids.isEmpty();
   }
 
+  /**
+   * The applications visible in both: what a team filter leaves of a user's visibility (ADR-0010
+   * C-284 (3)).
+   */
+  public VisibleApps intersect(VisibleApps other) {
+    if (other == null || other.all) {
+      return this;
+    }
+    if (all) {
+      return other;
+    }
+    Set<Integer> out = new TreeSet<>(ids);
+    out.retainAll(other.ids);
+    return only(out);
+  }
+
   /** The visible ids as an array (for a query parameter); empty for {@link #all}. */
   public long[] idArray() {
     return ids.stream().mapToLong(Integer::longValue).toArray();

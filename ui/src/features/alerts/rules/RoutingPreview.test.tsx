@@ -44,11 +44,14 @@ function result(overrides: Partial<AlertRoutingPreviewResult> = {}): AlertRoutin
       { policy_id: 'p-1', name: untrusted('payments team'), position: 0, continue: true },
     ],
     channels: [
-      { channel_id: 'c-1', source: 'rule', policy_id: null },
-      { channel_id: 'c-2', source: 'policy', policy_id: 'p-1' },
+      { channel_id: 'c-1', source: 'rule', policy_id: null, team_id: null },
+      { channel_id: 'c-2', source: 'policy', policy_id: 'p-1', team_id: null },
     ],
     inhibition_rules: [{ inhibition_id: 'i-1', name: untrusted('instance down') }],
     inhibited_by: null,
+    teams: [],
+    users: [],
+    users_omitted: 0,
     ...overrides,
   };
 }
@@ -272,5 +275,147 @@ describe('T-UI-080d alert history: notifications held by an inhibition rule', ()
       expect(within(cell).getByTestId('alerts-deliveries-none')).toBeInTheDocument();
     });
     expect(within(cell).queryByTestId('alerts-inhibited-by')).not.toBeInTheDocument();
+  });
+});
+
+describe('T-UI-099c routing preview: teams and people (ADR-0010 C-284 (5), (6))', () => {
+  it('lists the receiving teams with their source and the people with theirs, never an address', async () => {
+    stub.on(ROUTE, () =>
+      envelope({
+        results: [
+          result({
+            channels: [
+              { channel_id: 'c-1', source: 'rule', policy_id: null, team_id: null },
+              { channel_id: 'c-2', source: 'team', policy_id: null, team_id: 't-1' },
+            ],
+            teams: [
+              {
+                team_id: 't-1',
+                name: untrusted('payments'),
+                source: 'owner',
+                policy_id: null,
+                channels: ['c-2'],
+                member_email: true,
+                members: 4,
+              },
+            ],
+            users: [
+              {
+                id: 'u-1',
+                name: untrusted('kim'),
+                source: 'policy',
+                policy_id: 'p-1',
+                team_id: null,
+              },
+              {
+                id: 'u-2',
+                name: untrusted('lee'),
+                source: 'team',
+                policy_id: null,
+                team_id: 't-1',
+              },
+              {
+                id: 'u-3',
+                name: untrusted('park'),
+                source: 'subscription',
+                policy_id: null,
+                team_id: null,
+              },
+            ],
+            users_omitted: 2,
+          }),
+        ],
+      }),
+    );
+    renderPreview(rule());
+    const res = await screen.findByTestId('alert-rule-routing-result', {}, FIND);
+    const channels = within(res).getAllByTestId('alert-rule-routing-channel');
+    expect(channels.map((c) => c.getAttribute('data-source'))).toEqual(['rule', 'team']);
+    const team = within(res).getByTestId('alert-rule-routing-team');
+    expect(team).toHaveTextContent('payments');
+    expect(team).toHaveTextContent('owns the application');
+    expect(team).toHaveTextContent('e-mail to 4 members');
+    const users = within(res).getAllByTestId('alert-rule-routing-user');
+    expect(users.map((u) => u.getAttribute('data-source'))).toEqual([
+      'policy',
+      'team',
+      'subscription',
+    ]);
+    expect(users[2]).toHaveTextContent('subscription');
+    expect(res).toHaveTextContent('and 2 more people');
+    expect(res.textContent).not.toContain('@');
+  });
+
+  it('says when no team and nobody receives it', async () => {
+    stub.on(ROUTE, () => envelope({ results: [result()] }));
+    renderPreview(rule());
+    const res = await screen.findByTestId('alert-rule-routing-result', {}, FIND);
+    expect(within(res).getByTestId('alert-rule-routing-no-team')).toBeInTheDocument();
+    expect(within(res).getByTestId('alert-rule-routing-no-user')).toBeInTheDocument();
+  });
+});
+
+describe('T-UI-099e alert history: deliveries to teams and people (ADR-0010 C-284 (7))', () => {
+  it('names the target of each delivery without an address', () => {
+    const i18n = createI18n('en');
+    const columns = eventColumns({
+      t: i18n.t.bind(i18n),
+      format: createFormatter('en'),
+      channelNames: new Map([['c-1', untrusted('ops')]]),
+      teamNames: new Map([['t-1', untrusted('payments')]]),
+      selfUserId: 'u-me',
+      timeLink: (_event, time) => time,
+      sameDay: true,
+    });
+    const column = columns.find((c) => c.id === 'deliveries');
+    if (column?.render === undefined) {
+      throw new Error('no deliveries column');
+    }
+    const delivery = (
+      kind: 'channel' | 'team' | 'user',
+      channel: string | null,
+      target: string,
+      user: string | null,
+    ) => ({
+      channel_id: channel,
+      status: 'sent' as const,
+      attempts: 1,
+      last_error_code: null,
+      policy_id: null,
+      target_kind: kind,
+      target_id: target,
+      recipient_user_id: user,
+    });
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <div data-testid="cell">
+          {column.render(
+            event({
+              deliveries: [
+                delivery('channel', 'c-1', 'c-1', null),
+                delivery('team', 'c-1', 't-1', null),
+                delivery('team', null, 't-1', 'u-2'),
+                delivery('user', null, 'u-me', 'u-me'),
+                delivery('user', null, 'u-3', 'u-3'),
+              ],
+            }),
+          )}
+        </div>
+      </I18nextProvider>,
+    );
+    const items = within(container).getAllByTestId('alerts-delivery');
+    expect(items.map((i) => i.getAttribute('data-target-kind'))).toEqual([
+      'channel',
+      'team',
+      'team',
+      'user',
+      'user',
+    ]);
+    expect(items[1]).toHaveTextContent('ops');
+    expect(items[1]).toHaveTextContent('team payments');
+    expect(items[2]).toHaveTextContent('E-mail to a member');
+    expect(items[3]).toHaveTextContent('E-mail to you');
+    expect(items[4]).toHaveTextContent('E-mail to a person');
+    expect(container.textContent).not.toContain('@');
   });
 });

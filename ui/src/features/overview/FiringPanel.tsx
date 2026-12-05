@@ -28,6 +28,8 @@ export interface FiringPanelProps {
   /** `alerts_firing_total` of the overview: null = a server without the alert engine. */
   readonly total: number | null;
   readonly env: string | undefined;
+  /** The team filter (`team` of the overview, ADR-0010 C-284 (3)). */
+  readonly team?: string | undefined;
   /**
    * The alert history link, optionally to one alert event and filtered to its state (an ACKED
    * row opens the acknowledged alerts, ADR-0010 C-226 (8)).
@@ -145,11 +147,11 @@ function useFittingRows(panelRef: RefObject<HTMLElement | null>, candidates: num
   return Math.min(fit, candidates);
 }
 
-export function FiringPanel({ total, env, historyHref, summary = true }: FiringPanelProps) {
+export function FiringPanel({ total, env, team, historyHref, summary = true }: FiringPanelProps) {
   const { t } = useTranslation(['common', 'overview']);
   const panelRef = useRef<HTMLElement>(null);
   const available = total !== null;
-  const query = useFiringAlertsQuery(env, available);
+  const query = useFiringAlertsQuery(env, available, team);
   const parsed = available && query.data !== undefined ? firingAlerts(query.data) : null;
   const state = !available
     ? 'unavailable'

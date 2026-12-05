@@ -168,6 +168,30 @@
   color: var(--color-info-text);
 }
 
+/* A dashboard shared with teams (ADR-0010 C-284 (3)). */
+.cdash-pill--team {
+  border-color: var(--color-primary);
+  background: var(--color-bg);
+  color: var(--color-primary-text);
+}
+
+.cdash-team-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 200px;
+  margin-left: 24px;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.cdash-team-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .cdash-pill--editing {
   border-color: var(--color-warning-border);
   background: var(--color-warning-bg);

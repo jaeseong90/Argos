@@ -627,6 +627,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 로그아웃 | 현재 세션 revoked(logout), 쿠키 삭제 |
 | 비밀번호 변경·초기화 | 사용자의 모든 세션 revoked(password_changed), 현재 세션은 재발급 |
 | 역할·권한 변경, 앱 범위(`app_scope`·`user_app_grants`) 변경(C-276) | 모든 세션 revoked(role_changed) → 재로그인. 앱 범위 변경은 감사 APP_ACCESS_CHANGED(before/after) |
+| 조직 구성원·담당 서비스 변경, 조직 삭제, 사용자의 조직 변경(C-284 (2)) | 결과 범위(개인 부여 ∪ 조직 담당)가 달라진 `listed` 구성원만 모든 세션 revoked(role_changed) → 재로그인, 범위가 같은 구성원(`all`·관리자·이미 가진 서비스)은 유지. 감사 TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED·TEAM_DELETED(before/after) |
 | 관리자 강제 종료 | 지정 세션 또는 사용자 전체 revoked(admin_terminated), 감사 |
 | 계정 비활성화·삭제 | 전체 revoked(account_disabled). 사용자 삭제는 soft delete다: `users.deleted_at`, 같은 문장에서 사용자명 `deleted-<id>` 익명화·비밀번호 해시를 아무도 모르는 무작위 비밀의 해시로 교체·비활성화·kiosk 승인과 추가 권한 제거·세션 폐기. 행은 `agent_tokens.issued_by`·`commands.requested_by` 참조 때문에 남고, 감사 로그의 옛 이름은 그대로 둔다(감사 USER_DELETED, C-231 (5)) |
 | 앱 삭제 | soft delete: `apps.deleted_at`, 저장 이름 뒤에 `#deleted-<id>`(같은 (name, env)로 새 앱 등록 가능), 앱의 모든 토큰 폐기(사유 `app_deleted`) → 그 토큰의 에이전트 세션 종료(2.4). ClickHouse 데이터는 보존 기간까지 남는다(감사 APP_DELETED, C-231 (5)) |
@@ -702,6 +703,8 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 토큰 발급·회전·폐기 | × | × | ○ |
 | 설정 변경(F-S29)·되돌리기·킬 스위치·커스텀 메서드(모두 `ConfigPush`, 5.1·C-103) | × | × | ○ |
 | 사용자·역할·세션 강제 종료·잠금 해제·애플리케이션 범위(모든 애플리케이션 / 지정 앱·앱 그룹, C-276) | × | × | ○ |
+| 조직 생성·수정·삭제, 구성원·담당 서비스 교체, 사용자의 조직·이메일 설정(14 §4.14, C-284 (1)·(4)) | × | × | ○ |
+| 조직 목록 읽기(`GET /teams`: 이름·구성원 수·내 소속·볼 수 있는 담당 앱 id), 조직 필터, 내 이메일 조회·변경(현재 비밀번호 확인, C-284 (3)·(4)) | ○ | ○ | ○ |
 | 감사 로그 조회·내보내기 | × | × | ○(감사) |
 | 개인정보 삭제 API·개인정보 설정 | × | × | ○ |
 | 보존 설정·TLS 리로드·마스터 키 상태 | × | × | ○ |
@@ -728,6 +731,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 - **`all` 범위만**: 앱이 없는 전역 객체(서버 자기 규칙·자기 알림, 통지 정책·억제 C-274, 모든 애플리케이션 리포트·예약 C-275, 대상 없는 음소거). `listed`에게는 목록에서 빠지고 id로는 404, 만들기는 403 `forbidden`(`app_access: all_required`). `listed` 운영자는 자기 앱 규칙만 만든다. 채널 이름 목록은 전역이라 그대로 보인다(URL·비밀값은 원래 관리자 전용).
 - **변경 반영**: 범위·부여 변경은 역할 변경처럼 사용자의 세션을 모두 폐기(`role_changed`, 7.4)하고 WS는 `reauth` 뒤 4401, 감사 `APP_ACCESS_CHANGED`(before/after: `app_scope`, `app_ids`, `app_groups`). 앱 그룹 변경은 사용자 변경이 아니므로 세션을 끊지 않는다: 정책의 앱 그룹 지도(5초 캐시)를 관리자가 그룹을 바꿀 때 즉시 비우고, WS 세션 점검이 가시 집합을 다시 계산한다.
 - **누락 방지**: 계약 시험 T-SEC-49d가 OpenAPI의 `{appId}`·`{instanceId}` 경로 또는 `app` 질의 매개변수를 가진 모든 operation(관리자 전용은 관리자가 늘 `all`이라 제외)을 부여 없는 `listed` 사용자로 불러 404와 정책의 거절을 단언한다. 새 엔드포인트가 검사를 빠뜨리면 실패한다.
+- **조직(C-284 (1)~(4), SEC-95)**: 조직(`teams`, 평면, 역할 없음)의 구성원(`team_members`, 사용자당 ≤ 20)과 담당 서비스(`team_apps`, 앱 id·앱 그룹, 조직당 ≤ 200). `listed` 사용자의 범위 = 개인 부여 ∪ 속한 조직들의 담당 서비스이고, 세션 레코드(7.3)가 이 합집합을 싣는다(관리 API의 `app_access`는 개인 부여만, `team_ids`는 따로). `all`·관리자는 조직과 무관. 구성원·담당 서비스 변경과 조직 삭제는 같은 트랜잭션에서 영향받는 구성원의 범위를 전후로 계산해 **달라진 구성원만** 세션을 폐기(`role_changed`, WS `reauth` 뒤 4401), 감사 `TEAM_MEMBERS_CHANGED`·`TEAM_APPS_CHANGED`·`TEAM_DELETED`. 조직 필터 `team=<id>|mine`(전체 현황·앱 목록·전 앱 알림 이력·리포트 목록)은 볼 수 있는 앱과의 교집합만 남기며(모르는 조직 400 `filter_invalid`), `GET /teams`의 `app_ids`는 호출자가 볼 수 있는 앱만. 통지 발송은 세션이 없으므로 `AppAccessPolicy.canUserSeeApp(userId, appId)`가 현재 DB 상태(활성·미삭제, 관리자·`all`, 개인 부여 ∪ 조직 담당, 그룹은 호출 시점)로 답한다(캐시 없음). 조직 대시보드(`visibility=team`, 지정 조직 ≤ 10)는 그 조직 구성원·소유자·관리자만 읽고 그 밖은 404. 사용자 이메일(`users.email`)은 관리자 API와 본인 `/account/email`만 보이고, 본인 변경은 현재 비밀번호 확인(틀리면 로그인 실패처럼 잠금 계산), 감사에는 `email_set`만 남는다.
 
 ### 7.12 Actuator
 
@@ -972,12 +976,12 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 
 ### 11.1 이벤트 카탈로그
 
-열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 78개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
+열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 86개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3) + 조직·사용자 이메일의 USER_EMAIL_CHANGED·TEAM_CREATED·TEAM_UPDATED·TEAM_DELETED·TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED, C-284 (7) + 조직 통지·개인 구독의 TEAM_NOTIFICATION_CHANGED·USER_SUBSCRIPTIONS_CHANGED, C-284 (5)·(6)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
 
 | 그룹 | 이벤트 | 단계 | 대상·추가 필드 |
 |---|---|---|---|
 | 인증 | LOGIN_SUCCESS, LOGIN_FAILED, ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, LOGOUT, SESSION_REVOKED(reason), SESSION_REUSE_DETECTED, KIOSK_SESSION_ISSUED, PASSWORD_CHANGED, PASSWORD_RESET, MUST_CHANGE_ENFORCED | M | user, sid, ip, ua |
-| 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after), APP_ACCESS_CHANGED(before/after: `app_scope` all·listed, `app_ids`, `app_groups`, C-276) | M | target user |
+| 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after), APP_ACCESS_CHANGED(before/after: `app_scope` all·listed, `app_ids`, `app_groups`, C-276), USER_EMAIL_CHANGED(before/after `email_set`만, 주소 값 없음, C-284 (4)), TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED, TEAM_MEMBERS_CHANGED, TEAM_APPS_CHANGED(before/after: 이름·설명, 구성원 user id, `app_ids`·`app_groups`, C-284 (7)), TEAM_NOTIFICATION_CHANGED(before/after: `channels`·`member_email`·`min_severity`·`include_resolved`, C-284 (5)), USER_SUBSCRIPTIONS_CHANGED(before/after: 구독 목록 `kind`·`app_id`·`app_group`·`min_severity`·`include_resolved`, 주소 값 없음, C-284 (6)) | M | target user(조직 이벤트는 target team) |
 | 토큰 | TOKEN_ISSUED(prefix, expires), TOKEN_ROTATED, TOKEN_REVOKED, TOKEN_EXPIRED, AGENT_AUTH_FAILED(ip, prefix?), AGENT_AUTH_BLOCKED(ip), AGENT_SESSION_REJECTED(reason) | M | app, token prefix |
 | 앱·인스턴스 | APP_CREATED, APP_UPDATED, APP_DELETED, APP_APPROVED, APP_REJECTED, INSTANCE_ARCHIVED, INSTANCE_DELETED, EVENT_CREATED, EVENT_DELETED(배포 등 이벤트 마커 `POST`/`DELETE /events`, 행위자는 사용자 또는 앱 토큰 prefix) | M | app, env |
 | 알림 | RULE_CREATED/UPDATED/DELETED/DISABLED, RULE_ACKED, MUTE_CREATED/DELETED, CHANNEL_CREATED/UPDATED/DELETED, CHANNEL_TEST_SENT(status), CHANNEL_SIGNING_KEY_ROTATED | M | rule, channel |

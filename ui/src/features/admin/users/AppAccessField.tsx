@@ -66,9 +66,15 @@ export interface AppAccessFieldProps {
   readonly role: UserRole;
   readonly value: AccessDraft;
   readonly onChange: (value: AccessDraft) => void;
+  /**
+   * `team`: the services of a team (ADR-0010 C-284 (1)), always a list of applications and groups
+   * with the team's texts and no all / selected choice. Default `user`.
+   */
+  readonly mode?: 'user' | 'team';
 }
 
-export function AppAccessField({ role, value, onChange }: AppAccessFieldProps) {
+export function AppAccessField({ role, value, onChange, mode = 'user' }: AppAccessFieldProps) {
+  const team = mode === 'team';
   const { t } = useTranslation(['common', 'admin']);
   const ids = useId();
   const [search, setSearch] = useState('');
@@ -76,7 +82,7 @@ export function AppAccessField({ role, value, onChange }: AppAccessFieldProps) {
     queryKey: queryKeys.apps.list(),
     queryFn: () => listApps(),
     staleTime: 60_000,
-    enabled: role !== 'admin',
+    enabled: role !== 'admin' || mode === 'team',
   });
   const rows = useMemo(
     () =>
@@ -96,7 +102,7 @@ export function AppAccessField({ role, value, onChange }: AppAccessFieldProps) {
   );
   const shownGroups = groups.filter((g) => needle === '' || g.toLowerCase().includes(needle));
 
-  if (role === 'admin') {
+  if (role === 'admin' && !team) {
     return (
       <span className="admin-field" data-testid="admin-user-access">
         <span className="admin-field__label">{t('admin:users.access.label')}</span>
@@ -117,33 +123,37 @@ export function AppAccessField({ role, value, onChange }: AppAccessFieldProps) {
   };
 
   return (
-    <span className="admin-field" data-testid="admin-user-access">
-      <span className="admin-field__label" aria-hidden="true">
-        {t('admin:users.access.label')}
+    <span className="admin-field" data-testid={team ? 'admin-team-services' : 'admin-user-access'}>
+      <span className="admin-field__label" aria-hidden={team ? undefined : true}>
+        {team ? t('admin:teams.services.label') : t('admin:users.access.label')}
       </span>
-      <Segmented<'all' | 'listed'>
-        ariaLabel={t('admin:users.access.label')}
-        value={value.scope}
-        onChange={(scope) => {
-          onChange({ ...value, scope });
-        }}
-        options={[
-          {
-            value: 'all',
-            label: t('admin:users.access.all'),
-            'data-testid': 'admin-user-access-all',
-          },
-          {
-            value: 'listed',
-            label: t('admin:users.access.listed'),
-            'data-testid': 'admin-user-access-listed',
-          },
-        ]}
-        data-testid="admin-user-access-scope"
-      />
-      {value.scope === 'listed' ? (
+      {team ? null : (
+        <Segmented<'all' | 'listed'>
+          ariaLabel={t('admin:users.access.label')}
+          value={value.scope}
+          onChange={(scope) => {
+            onChange({ ...value, scope });
+          }}
+          options={[
+            {
+              value: 'all',
+              label: t('admin:users.access.all'),
+              'data-testid': 'admin-user-access-all',
+            },
+            {
+              value: 'listed',
+              label: t('admin:users.access.listed'),
+              'data-testid': 'admin-user-access-listed',
+            },
+          ]}
+          data-testid="admin-user-access-scope"
+        />
+      )}
+      {team || value.scope === 'listed' ? (
         <span className="admin-access" data-testid="admin-user-access-lists">
-          <span className="admin-field__help">{t('admin:users.access.help')}</span>
+          <span className="admin-field__help">
+            {team ? t('admin:teams.services.help') : t('admin:users.access.help')}
+          </span>
           <input
             className="admin-input"
             type="search"
@@ -202,7 +212,7 @@ export function AppAccessField({ role, value, onChange }: AppAccessFieldProps) {
           </fieldset>
           {value.apps.length === 0 && value.groups.length === 0 ? (
             <span className="admin-field__help" data-testid="admin-user-access-none">
-              {t('admin:users.access.none')}
+              {team ? t('admin:teams.services.noneSelected') : t('admin:users.access.none')}
             </span>
           ) : null}
         </span>

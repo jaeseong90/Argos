@@ -370,6 +370,55 @@ public class RoutingRepository {
             (Object) ids.stream().map(UUID::toString).toArray(String[]::new)));
   }
 
+  /** The given team ids that exist (V023, ADR-0010 C-284 (5): policy team targets). */
+  public Set<UUID> liveTeams(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return new HashSet<>(
+        jdbc.query(
+            "SELECT id FROM argos.teams WHERE id = ANY(CAST(? AS uuid[]))",
+            (rs, i) -> rs.getObject(1, UUID.class),
+            (Object) ids.stream().map(UUID::toString).toArray(String[]::new)));
+  }
+
+  /** The given user ids of users that are not deleted (C-284 (5): policy user targets). */
+  public Set<UUID> liveUsers(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return new HashSet<>(
+        jdbc.query(
+            "SELECT id FROM argos.users WHERE deleted_at IS NULL AND id = ANY(CAST(? AS uuid[]))",
+            (rs, i) -> rs.getObject(1, UUID.class),
+            (Object) ids.stream().map(UUID::toString).toArray(String[]::new)));
+  }
+
+  /**
+   * The names of the notification policies whose {@code spec.teams} names the team, in position
+   * order (C-284 (7): deleting such a team answers 409 {@code in_use}).
+   */
+  public List<String> policiesReferencingTeam(UUID teamId) {
+    return referencing("teams", teamId);
+  }
+
+  /**
+   * The names of the notification policies whose {@code spec.users} names the user, in position
+   * order (C-284 (7): deleting such a user answers 409 {@code in_use}).
+   */
+  public List<String> policiesReferencingUser(UUID userId) {
+    return referencing("users", userId);
+  }
+
+  private List<String> referencing(String field, UUID id) {
+    return jdbc.query(
+        "SELECT name FROM argos.notification_policies WHERE COALESCE(spec->?, '[]'::jsonb) @>"
+            + " to_jsonb(CAST(? AS text)) ORDER BY position, id",
+        (rs, i) -> rs.getString(1),
+        field,
+        id.toString());
+  }
+
   private void history(
       String kind,
       UUID objectId,

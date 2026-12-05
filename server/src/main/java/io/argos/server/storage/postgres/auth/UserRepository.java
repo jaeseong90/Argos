@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +48,24 @@ public class UserRepository {
           + " ARRAY(SELECT g.app_group FROM argos.user_app_grants g WHERE g.user_id = u.id"
           + " AND g.kind = 'group' ORDER BY g.app_group) AS app_grant_groups";
 
+  /**
+   * The application scope a session applies (ADR-0010 C-276, C-284 (2)): {@code app_scope} and the
+   * union of the user's own grants ({@code user_app_grants}) and the services of every team it
+   * belongs to ({@code team_members}, {@code team_apps}), read like {@link #APP_ACCESS_COLUMNS}.
+   */
+  static final String EFFECTIVE_APP_ACCESS_COLUMNS =
+      " u.app_scope,"
+          + " ARRAY(SELECT g.app_id FROM argos.user_app_grants g WHERE g.user_id = u.id"
+          + " AND g.kind = 'app'"
+          + " UNION SELECT t.app_id FROM argos.team_members m"
+          + " JOIN argos.team_apps t ON t.team_id = m.team_id"
+          + " WHERE m.user_id = u.id AND t.kind = 'app' ORDER BY 1) AS app_grant_ids,"
+          + " ARRAY(SELECT g.app_group FROM argos.user_app_grants g WHERE g.user_id = u.id"
+          + " AND g.kind = 'group'"
+          + " UNION SELECT t.app_group FROM argos.team_members m"
+          + " JOIN argos.team_apps t ON t.team_id = m.team_id"
+          + " WHERE m.user_id = u.id AND t.kind = 'group' ORDER BY 1) AS app_grant_groups";
+
   private static final String COLUMNS =
       "u.id, u.username, u.password_hash, u.role, u.enabled, u.must_change_password,"
           + " u.failed_logins, u.locked_until, u.lockout_level, u.kiosk_allowed,"
@@ -54,7 +73,7 @@ public class UserRepository {
           + " ARRAY(SELECT p.permission FROM argos.user_permissions p WHERE p.user_id = u.id"
           + " ORDER BY p.permission) AS permissions,"
           + APP_ACCESS_COLUMNS
-          + ", u.created_at, u.updated_at";
+          + ", u.created_at, u.updated_at, u.email";
 
   private static final String SELECT = "SELECT " + COLUMNS + " FROM argos.users u";
 
@@ -261,8 +280,9 @@ public class UserRepository {
   public void markDeleted(UUID id, String anonymousName, String passwordHash, Instant now) {
     jdbc.update("DELETE FROM argos.user_permissions WHERE user_id = ?", id);
     jdbc.update("DELETE FROM argos.user_app_grants WHERE user_id = ?", id);
+    jdbc.update("DELETE FROM argos.team_members WHERE user_id = ?", id);
     jdbc.update(
-        "UPDATE argos.users SET username = ?, display_name = NULL, password_hash = ?,"
+        "UPDATE argos.users SET username = ?, display_name = NULL, email = NULL, password_hash = ?,"
             + " enabled = FALSE, must_change_password = TRUE, failed_logins = 0,"
             + " locked_until = NULL, lockout_level = 0, kiosk_allowed = FALSE,"
             + " kiosk_ip_allowlist = NULL, deleted_at = ?, updated_at = ? WHERE id = ?",
@@ -271,6 +291,37 @@ public class UserRepository {
         timestamp(now),
         timestamp(now),
         id);
+  }
+
+  /**
+   * The e-mail address of a user (ADR-0010 C-284 (4)); null clears it.
+   *
+   * @return whether the stored value changed
+   */
+  public boolean updateEmail(UUID id, String email) {
+    return jdbc.update(
+            "UPDATE argos.users SET email = ?, updated_at = now() WHERE id = ?"
+                + " AND email IS DISTINCT FROM ?",
+            email,
+            id,
+            email)
+        > 0;
+  }
+
+  /** The users among {@code ids} that exist and are not deleted. */
+  public Set<UUID> existingUsers(Collection<UUID> ids) {
+    Set<UUID> out = new LinkedHashSet<>();
+    if (ids.isEmpty()) {
+      return out;
+    }
+    jdbc.query(
+        "SELECT id FROM argos.users WHERE id = ANY (?) AND deleted_at IS NULL",
+        (PreparedStatement ps) ->
+            ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids.toArray())),
+        rs -> {
+          out.add(rs.getObject(1, UUID.class));
+        });
+    return out;
   }
 
   /** Kiosk permission and address ranges ({@code network/prefix} values). */
@@ -329,7 +380,8 @@ public class UserRepository {
         new LinkedHashSet<>(strings(rs.getArray("permissions"))),
         appAccess(rs),
         instant(rs, "created_at"),
-        instant(rs, "updated_at"));
+        instant(rs, "updated_at"),
+        rs.getString("email"));
   }
 
   /**

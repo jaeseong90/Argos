@@ -110,6 +110,11 @@ export interface AlertEventsRequest {
   readonly failedOnly: boolean;
   /** Rows per page (clamped to 1..500). */
   readonly limit?: number;
+  /**
+   * The team filter of every application's history: a team id or `mine` (ADR-0010 C-284 (3)),
+   * sent only without an application.
+   */
+  readonly team?: string | null | undefined;
 }
 
 export interface AlertEventsQuery {
@@ -123,6 +128,7 @@ export interface AlertEventsQuery {
   delivery?: string;
   cursor?: string;
   limit?: number;
+  team?: string;
 }
 
 /** The query of an event request as the generated client types it (defaults left out). */
@@ -136,6 +142,8 @@ export function alertEventsQuery(
   };
   if (request.appId !== null) {
     query.app = request.appId;
+  } else if (request.team !== undefined && request.team !== null) {
+    query.team = request.team;
   }
   if (request.env !== null && request.env !== '') {
     query.env = request.env;
@@ -267,10 +275,14 @@ export async function listAlertRuleOptions(
 export async function listActiveAlerts(
   env: string | null,
   signal?: AbortSignal,
+  team?: string | null,
 ): Promise<Enveloped<AlertEventItem[]>> {
-  const query: { env?: string } = {};
+  const query: { env?: string; team?: string } = {};
   if (env !== null && env !== '') {
     query.env = env;
+  }
+  if (team !== undefined && team !== null) {
+    query.team = team;
   }
   return unwrap<OverviewAlertsEnvelope>(
     api().client.GET('/api/v1/overview/alerts', { params: { query }, ...withSignal(signal) }),

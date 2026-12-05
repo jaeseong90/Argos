@@ -49,7 +49,12 @@ import org.springframework.stereotype.Component;
  *       the other channels.
  *   <li>Meters: {@code argos_notifications_total{channel,result}} ({@code sent}, {@code failed},
  *       {@code retried}, {@code dropped}) and {@code argos_notification_failures_total{channel}};
- *       the {@code channel} label is the channel type.
+ *       the {@code channel} label is the channel type ({@code user_email} for personal mails).
+ *   <li>User e-mails (ADR-0010 C-284 (5), (6)): {@link PersonalMail} checks every user of the
+ *       notification at the send and gives one mail per distinct address; each gets a delivery row
+ *       ({@code target_kind} team or user, {@code recipient_user_id}, no address) and the same
+ *       retries, without channel health. A channel row names its target too ({@code channel}, or
+ *       {@code team} for a team's channel).
  * </ul>
  *
  * Log lines name the channel id, type and error code only: never a URL, recipient, payload or key.
@@ -81,6 +86,7 @@ public class Notifier implements NotificationSink {
   private final Clock clock;
   private final List<Duration> retryDelays;
   private final ScheduledThreadPoolExecutor executor;
+  private final PersonalMail personal;
   private final AtomicInteger pending = new AtomicInteger();
   private final AtomicLong lastDropWarning = new AtomicLong();
 
@@ -93,7 +99,8 @@ public class Notifier implements NotificationSink {
       ApplicationEventPublisher events,
       MeterRegistry meters,
       Clock clock,
-      TestingHooks hooks) {
+      TestingHooks hooks,
+      PersonalMail personal) {
     this(
         channels,
         deliveries,
@@ -103,7 +110,8 @@ public class Notifier implements NotificationSink {
         meters,
         clock,
         retryDelays(
-            hooks.active().map(ArgosProperties.Testing::notifyRetryDelays).orElse(List.of())));
+            hooks.active().map(ArgosProperties.Testing::notifyRetryDelays).orElse(List.of())),
+        personal);
   }
 
   /** A notifier with explicit retry delays (tests). */
@@ -116,6 +124,24 @@ public class Notifier implements NotificationSink {
       MeterRegistry meters,
       Clock clock,
       List<Duration> retryDelays) {
+    this(channels, deliveries, vault, senders, events, meters, clock, retryDelays, null);
+  }
+
+  /**
+   * A notifier with explicit retry delays and the sender of user e-mails (tests).
+   *
+   * @param personal the user e-mails (C-284), or null: users of a notification get nothing
+   */
+  public Notifier(
+      ChannelRepository channels,
+      DeliveryRepository deliveries,
+      ChannelVault vault,
+      ChannelSenders senders,
+      ApplicationEventPublisher events,
+      MeterRegistry meters,
+      Clock clock,
+      List<Duration> retryDelays,
+      PersonalMail personal) {
     this.channels = Objects.requireNonNull(channels, "channels");
     this.deliveries = Objects.requireNonNull(deliveries, "deliveries");
     this.vault = Objects.requireNonNull(vault, "vault");
@@ -135,6 +161,22 @@ public class Notifier implements NotificationSink {
             });
     executor.setRemoveOnCancelPolicy(true);
     executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+    this.personal = personal;
+    if (personal != null) {
+      ScheduledFuture<?> unused =
+          executor.scheduleWithFixedDelay(
+              () -> {
+                try {
+                  personal.release(clock.millis());
+                } catch (RuntimeException e) {
+                  LOG.debug(
+                      "The personal e-mail cap check failed: {}", e.getClass().getSimpleName());
+                }
+              },
+              1,
+              1,
+              TimeUnit.MINUTES);
+    }
   }
 
   @Override
@@ -210,7 +252,16 @@ public class Notifier implements NotificationSink {
         }
         List<UUID> rows;
         try {
-          rows = deliveries.insertPending(n.eventIds(), channelId, n.policyId(), now);
+          UUID team = n.recipients().channelTeams().get(channelId);
+          rows =
+              deliveries.insertPending(
+                  n.eventIds(),
+                  channelId,
+                  n.policyId(),
+                  team == null ? "channel" : "team",
+                  team == null ? channelId : team,
+                  null,
+                  now);
         } catch (RuntimeException e) {
           pending.decrementAndGet();
           LOG.warn(
@@ -222,10 +273,99 @@ public class Notifier implements NotificationSink {
         Delivery delivery = new Delivery(channelId, type, message, rows, 1);
         executor.execute(() -> attempt(delivery));
       }
+      dispatchMails(n, message, now);
     } catch (RuntimeException e) {
       LOG.warn("Notification dispatch failed: {}", e.getClass().getSimpleName());
     } finally {
       pending.decrementAndGet();
+    }
+  }
+
+  /** Starts one delivery per mail of the notification's users (C-284). */
+  private void dispatchMails(AlertNotification n, ChannelMessage message, Instant now) {
+    if (n.recipients().users().isEmpty()) {
+      return;
+    }
+    if (personal == null) {
+      return;
+    }
+    for (PersonalMail.Mail mail : personal.plan(n, now)) {
+      if (!admit()) {
+        counter(PersonalMail.METER_CHANNEL, "dropped").increment();
+        warnDropped();
+        continue;
+      }
+      List<UUID> rows;
+      try {
+        rows =
+            deliveries.insertPending(
+                n.eventIds(),
+                null,
+                n.policyId(),
+                mail.targetKind(),
+                mail.targetId(),
+                mail.userId(),
+                now);
+      } catch (RuntimeException e) {
+        pending.decrementAndGet();
+        LOG.warn(
+            "Notification e-mail to user {} not recorded: {}",
+            mail.userId(),
+            e.getClass().getSimpleName());
+        continue;
+      }
+      MailDelivery delivery = new MailDelivery(mail, message, rows, 1);
+      executor.execute(() -> attemptMail(delivery));
+    }
+  }
+
+  /**
+   * One attempt of a user e-mail; schedules the next one or records the end (no channel health).
+   */
+  private void attemptMail(MailDelivery d) {
+    boolean rescheduled = false;
+    try {
+      Integer status = null;
+      String error;
+      try {
+        NotificationChannel.Outcome outcome = personal.send(d.mail(), d.message());
+        deliveries.recordAttempt(
+            d.rows(), d.attempt(), "sent", outcome.statusCode(), null, clock.instant());
+        counter(PersonalMail.METER_CHANNEL, "sent").increment();
+        return;
+      } catch (DeliveryException e) {
+        error = e.code();
+        status = e.statusCode();
+      } catch (RuntimeException e) {
+        error = "internal_error";
+      }
+      Instant end = clock.instant();
+      if (d.attempt() <= retryDelays.size()) {
+        deliveries.recordAttempt(d.rows(), d.attempt(), "pending", status, error, end);
+        counter(PersonalMail.METER_CHANNEL, "retried").increment();
+        MailDelivery next = new MailDelivery(d.mail(), d.message(), d.rows(), d.attempt() + 1);
+        Duration wait = retryDelays.get(d.attempt() - 1);
+        ScheduledFuture<?> unused =
+            executor.schedule(() -> attemptMail(next), wait.toMillis(), TimeUnit.MILLISECONDS);
+        rescheduled = true;
+        return;
+      }
+      deliveries.recordAttempt(d.rows(), d.attempt(), "failed", status, error, end);
+      counter(PersonalMail.METER_CHANNEL, "failed").increment();
+      LOG.warn(
+          "Notification e-mail to user {} failed after {} attempts: {}",
+          d.mail().userId(),
+          d.attempt(),
+          error);
+    } catch (RuntimeException e) {
+      LOG.warn(
+          "Notification e-mail to user {} could not be recorded: {}",
+          d.mail().userId(),
+          e.getClass().getSimpleName());
+    } finally {
+      if (!rescheduled) {
+        pending.decrementAndGet();
+      }
     }
   }
 
@@ -361,4 +501,14 @@ public class Notifier implements NotificationSink {
   /** One delivery of a message to one channel, at its {@code attempt}. */
   private record Delivery(
       UUID channelId, String type, ChannelMessage message, List<UUID> rows, int attempt) {}
+
+  /** One delivery of a message to one user's address, at its {@code attempt}. */
+  private record MailDelivery(
+      PersonalMail.Mail mail, ChannelMessage message, List<UUID> rows, int attempt) {
+
+    @Override
+    public String toString() {
+      return "MailDelivery[" + mail + ", attempt=" + attempt + "]";
+    }
+  }
 }

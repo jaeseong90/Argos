@@ -31,6 +31,8 @@ export const ROUTING_LIMITS = {
   matchers: 8,
   inValues: 20,
   channels: 10,
+  teams: 10,
+  users: 20,
   labelList: 10,
   nameChars: 128,
   matchValueChars: 256,

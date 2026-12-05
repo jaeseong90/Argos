@@ -7,8 +7,10 @@
 // lockout, set a new password the user must change, grant `pii.view` to an administrator, and
 // delete (not one's own account; the server also keeps the last administrator), and set the
 // application access: all applications or selected applications and groups (ADR-0010 C-276; a
-// change ends the user's sessions like a role change; administrators are always all). Administrators
-// only (`users.manage`). User names are entered strings (SafeText).
+// change ends the user's sessions like a role change; administrators are always all), the e-mail
+// address and the teams of a user (ADR-0010 C-284: a user with selected access also sees the
+// services of its teams). Administrators only (`users.manage`). User names, team names and e-mail
+// addresses are entered strings (SafeText).
 //
 // Look (docs/15 §13.1, ADR-0010 C-271): the shared page header, the table in a card with the name
 // search in its toolbar, the role as a chip (changed through the row menu, the new role picked in
@@ -35,6 +37,7 @@ import {
   type UserRole,
 } from '../../../api/admin/users';
 import { errorInfo } from '../../../api/errors';
+import { EMAIL_MAX, isNamedByPolicy, useAdminTeams, validEmail } from '../../../api/teams';
 import { untrusted } from '../../../api/untrusted';
 import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
@@ -64,6 +67,7 @@ import {
   sameAccess,
   type AccessDraft,
 } from './AppAccessField';
+import { sameTeams, TeamsCell, TeamsField } from './TeamsField';
 
 import '../../../components/controls.css';
 import '../common/admin.css';
@@ -76,6 +80,8 @@ type Action =
   | { readonly kind: 'enabled'; readonly user: AdminUser; readonly enabled: boolean }
   | { readonly kind: 'pii'; readonly user: AdminUser; readonly grant: boolean }
   | { readonly kind: 'access'; readonly user: AdminUser; readonly draft: AccessDraft }
+  | { readonly kind: 'email'; readonly user: AdminUser; readonly email: string }
+  | { readonly kind: 'teams'; readonly user: AdminUser; readonly teamIds: readonly string[] }
   | { readonly kind: 'sessions'; readonly user: AdminUser }
   | { readonly kind: 'unlock'; readonly user: AdminUser }
   | { readonly kind: 'reset'; readonly user: AdminUser }
@@ -118,6 +124,12 @@ export function AdminUsersPage() {
   const [newRole, setNewRole] = useState<UserRole>('viewer');
   const [mustChange, setMustChange] = useState(true);
   const [createAccess, setCreateAccess] = useState<AccessDraft>(ALL_ACCESS);
+  const [createEmail, setCreateEmail] = useState('');
+  const [createTeams, setCreateTeams] = useState<readonly string[]>([]);
+  const teamsQuery = useAdminTeams();
+  const teamNames = new Map<string, string>(
+    (teamsQuery.data?.data ?? []).map((team) => [team.id, String(team.name)]),
+  );
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -140,6 +152,8 @@ export function AdminUsersPage() {
       setNewRole('viewer');
       setMustChange(true);
       setCreateAccess(ALL_ACCESS);
+      setCreateEmail('');
+      setCreateTeams([]);
     }
     setAction(next);
   };
@@ -157,10 +171,15 @@ export function AdminUsersPage() {
           if (name === null) {
             return;
           }
+          if (!validEmail(createEmail)) {
+            return;
+          }
           const created = await createUser({
             username: name,
             role: newRole,
             mustChangePassword: mustChange,
+            email: createEmail.trim(),
+            teamIds: createTeams,
             // Absent: all applications (the server's default).
             ...(createAccess.scope === 'listed' && newRole !== 'admin'
               ? { appAccess: accessRequest(createAccess, newRole) }
@@ -189,6 +208,17 @@ export function AdminUsersPage() {
           await patchUser(action.user.id, {
             app_access: accessRequest(action.draft, roleOf(action.user)),
           });
+          setAction(null);
+          break;
+        case 'email':
+          if (!validEmail(action.email)) {
+            return;
+          }
+          await patchUser(action.user.id, { email: action.email.trim() });
+          setAction(null);
+          break;
+        case 'teams':
+          await patchUser(action.user.id, { team_ids: [...action.teamIds] });
           setAction(null);
           break;
         case 'sessions':
@@ -246,6 +276,31 @@ export function AdminUsersPage() {
       value: (row) => (draftOfAccess(row.app_access, roleOf(row)).scope === 'all' ? 0 : 1),
       width: 150,
       render: (row) => <AccessSummary access={row.app_access} role={roleOf(row)} />,
+    },
+    {
+      id: 'teams',
+      header: t('admin:users.column.teams'),
+      value: (row) => row.team_ids.length,
+      width: 160,
+      render: (row) => <TeamsCell teamIds={row.team_ids} names={teamNames} />,
+    },
+    {
+      id: 'email',
+      header: t('admin:users.column.email'),
+      value: (row) => row.email ?? null,
+      width: 200,
+      // Personal data: shown on demand through the Columns menu.
+      defaultHidden: true,
+      render: (row) =>
+        row.email === null ? (
+          <span className="admin-muted" data-testid="admin-user-email-cell">
+            {t('admin:users.email.none')}
+          </span>
+        ) : (
+          <span data-testid="admin-user-email-cell">
+            <SafeText value={row.email} />
+          </span>
+        ),
     },
     {
       id: 'enabled',
@@ -357,6 +412,20 @@ export function AdminUsersPage() {
             'data-testid': 'admin-user-access-edit',
           },
           {
+            label: t('admin:users.teams.action'),
+            onClick: () => {
+              open({ kind: 'teams', user: row, teamIds: row.team_ids });
+            },
+            'data-testid': 'admin-user-teams-edit',
+          },
+          {
+            label: t('admin:users.email.action'),
+            onClick: () => {
+              open({ kind: 'email', user: row, email: row.email ?? '' });
+            },
+            'data-testid': 'admin-user-email-edit',
+          },
+          {
             label: row.enabled ? t('admin:users.disable') : t('admin:users.enable'),
             disabled: self,
             onClick: () => {
@@ -415,7 +484,19 @@ export function AdminUsersPage() {
       title = t('admin:users.createTitle');
       impact = t('admin:users.createImpact');
       okLabel = t('admin:users.create');
-      okDisabled = validUsername(username) === null;
+      okDisabled = validUsername(username) === null || !validEmail(createEmail);
+      break;
+    case 'email':
+      title = t('admin:users.email.title');
+      impact = t('admin:users.email.impact');
+      okLabel = t('admin:users.roleOk');
+      okDisabled = !validEmail(action.email) || action.email.trim() === (action.user.email ?? '');
+      break;
+    case 'teams':
+      title = t('admin:users.teams.title');
+      impact = t('admin:users.teams.impact');
+      okLabel = t('admin:users.roleOk');
+      okDisabled = sameTeams(action.teamIds, action.user.team_ids);
       break;
     case 'role':
       title = t('admin:users.roleTitle');
@@ -561,7 +642,7 @@ export function AdminUsersPage() {
         okLabel={okLabel}
         okDisabled={okDisabled}
         pending={pending}
-        error={error}
+        error={isNamedByPolicy(error, 'user') ? null : error}
         onCancel={() => {
           setAction(null);
           setPassword('');
@@ -573,6 +654,11 @@ export function AdminUsersPage() {
         {action !== null && action.kind !== 'create' ? (
           <p className="admin-note" data-testid="admin-user-subject">
             <SafeText value={action.user.username} />
+          </p>
+        ) : null}
+        {isNamedByPolicy(error, 'user') ? (
+          <p className="admin-error" role="alert" data-testid="admin-user-in-use">
+            {t('admin:users.inUse')}
           </p>
         ) : null}
         {action?.kind === 'role' ? (
@@ -640,7 +726,25 @@ export function AdminUsersPage() {
               <span>{t('admin:users.mustChange')}</span>
             </label>
             <AppAccessField role={newRole} value={createAccess} onChange={setCreateAccess} />
+            <EmailField value={createEmail} onChange={setCreateEmail} />
+            <TeamsField value={createTeams} onChange={setCreateTeams} />
           </>
+        ) : null}
+        {action?.kind === 'email' ? (
+          <EmailField
+            value={action.email}
+            onChange={(email) => {
+              setAction({ ...action, email });
+            }}
+          />
+        ) : null}
+        {action?.kind === 'teams' ? (
+          <TeamsField
+            value={action.teamIds}
+            onChange={(teamIds) => {
+              setAction({ ...action, teamIds });
+            }}
+          />
         ) : null}
         {action?.kind === 'access' ? (
           <AppAccessField
@@ -677,5 +781,38 @@ export function AdminUsersPage() {
         }}
       />
     </section>
+  );
+}
+
+/** The e-mail address of a user (ADR-0010 C-284 (4)): optional, checked for its form only. */
+function EmailField({
+  value,
+  onChange,
+}: {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation(['common', 'admin']);
+  const invalid = !validEmail(value);
+  return (
+    <label className="admin-field">
+      <span className="admin-field__label">{t('admin:users.email.label')}</span>
+      <input
+        className="admin-input"
+        type="email"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={EMAIL_MAX}
+        value={value}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        data-testid="admin-user-field-email"
+      />
+      <span className={invalid ? 'admin-error' : 'admin-field__help'}>
+        {invalid ? t('admin:users.email.invalid') : t('admin:users.email.help')}
+      </span>
+    </label>
   );
 }

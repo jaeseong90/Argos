@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One notification policy (ADR-0010 C-274 (2)): when every matcher holds for a notification's
- * labels, its channels are added to the rule's own; evaluation stops at the first matching policy
- * unless that policy continues.
+ * One notification policy (ADR-0010 C-274 (2), C-284 (5)): when every matcher holds for a
+ * notification's labels, its channels, teams and users are added to the rule's own channels;
+ * evaluation stops at the first matching policy unless that policy continues.
  *
  * @param id the policy id
  * @param position its place in the ordered list (0 first)
@@ -22,6 +22,8 @@ import java.util.UUID;
  *     AlertLabels#DEFAULT_GROUP_BY}
  * @param renotifyInterval the renotify interval for its channels instead of the rule's, or null:
  *     the rule's ({@code 0s}: never)
+ * @param teams the teams to notify by their notification settings (at most 10, C-284 (5))
+ * @param users the users to send an e-mail to (at most 20, C-284 (5))
  */
 public record NotificationPolicy(
     UUID id,
@@ -32,7 +34,9 @@ public record NotificationPolicy(
     List<UUID> channels,
     boolean continueMatching,
     List<String> groupBy,
-    Duration renotifyInterval) {
+    Duration renotifyInterval,
+    List<UUID> teams,
+    List<UUID> users) {
 
   /** Validates and copies. */
   public NotificationPolicy {
@@ -41,6 +45,33 @@ public record NotificationPolicy(
     matchers = List.copyOf(matchers);
     channels = List.copyOf(channels);
     groupBy = groupBy == null ? null : List.copyOf(groupBy);
+    teams = teams == null ? List.of() : List.copyOf(teams);
+    users = users == null ? List.of() : List.copyOf(users);
+  }
+
+  /** A policy with channels only (before C-284). */
+  public NotificationPolicy(
+      UUID id,
+      int position,
+      String name,
+      boolean enabled,
+      List<LabelMatcher> matchers,
+      List<UUID> channels,
+      boolean continueMatching,
+      List<String> groupBy,
+      Duration renotifyInterval) {
+    this(
+        id,
+        position,
+        name,
+        enabled,
+        matchers,
+        channels,
+        continueMatching,
+        groupBy,
+        renotifyInterval,
+        List.of(),
+        List.of());
   }
 
   /** The grouping labels in effect. */
@@ -51,5 +82,15 @@ public record NotificationPolicy(
   /** Whether the policy matches the labels (enabled and every matcher holds). */
   public boolean matches(java.util.Map<String, String> labels) {
     return enabled && LabelMatcher.all(matchers, labels);
+  }
+
+  /** Whether the policy names {@code teamId} as a target. */
+  public boolean targetsTeam(UUID teamId) {
+    return teams.contains(teamId);
+  }
+
+  /** Whether the policy names {@code userId} as a target. */
+  public boolean targetsUser(UUID userId) {
+    return users.contains(userId);
   }
 }

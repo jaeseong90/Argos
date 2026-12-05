@@ -35,6 +35,7 @@ export const NAV_ICON_NAMES = [
   'admin-tokens',
   'admin-config',
   'admin-users',
+  'admin-teams',
   'admin-audit',
   'admin-privacy',
   'licenses',

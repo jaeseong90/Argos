@@ -37,6 +37,7 @@ import { Segmented } from '../../components/Segmented';
 import { Select, type SelectOption } from '../../components/Select';
 import { useFormat } from '../../i18n/format';
 import { useCan } from '../../state/permissions';
+import { useTeamFilter } from '../../state/teamFilter';
 import { carriedQuery, ReportsQ } from '../../state/urlState';
 import { useUrlState } from '../../state/useUrlState';
 
@@ -317,14 +318,18 @@ function ReportList({
   const format = useFormat();
   const { state } = useUrlState(ReportsQ);
   const carried = carriedQuery(state);
+  // The viewer's team filter narrows the list of every application (ADR-0010 C-284 (3)).
+  const teamFilter = useTeamFilter();
   const filter: ReportFilter = {
     app: app > 0 ? app : undefined,
     allApps: app === 0,
     kind: kind === 'all' ? undefined : kind,
+    team: app === EVERY ? teamFilter.param : undefined,
   };
   const list = useInfiniteQuery({
     queryKey: reportKeys.list(filter),
     queryFn: ({ pageParam, signal }) => listReports(filter, pageParam, PAGE, signal),
+    enabled: teamFilter.ready,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.meta.next_cursor ?? null,
   });

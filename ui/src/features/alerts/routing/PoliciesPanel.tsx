@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRecipients } from '../../../api/alertAudience';
 import {
   deletePolicy,
   reorderPolicies,
@@ -70,6 +71,9 @@ export function PoliciesPanel({
 
   const list = policies ?? [];
   const channelName = new Map(channels.map((channel) => [channel.channel_id, channel.name]));
+  const recipients = useRecipients();
+  const teamName = new Map((recipients.data?.teams ?? []).map((team) => [team.team_id, team.name]));
+  const userName = new Map((recipients.data?.users ?? []).map((user) => [user.id, user.name]));
   const refresh = (): void => {
     void queryClient.invalidateQueries({ queryKey: routingKeys.all() });
   };
@@ -194,8 +198,8 @@ export function PoliciesPanel({
       grow: 1,
       sortable: false,
       render: (row) =>
-        row.channels.length === 0 ? (
-          <span className="alerts-muted">{t('alerts:routing.policies.noChannels')}</span>
+        row.channels.length === 0 && row.teams.length === 0 && row.users.length === 0 ? (
+          <span className="alerts-muted">{t('alerts:routing.policies.noTargets')}</span>
         ) : (
           <span className="routing-chips routing-chips--list">
             {row.channels.map((id) => {
@@ -206,6 +210,32 @@ export function PoliciesPanel({
                 </span>
               ) : (
                 <SafeText key={id} value={name} />
+              );
+            })}
+            {row.teams.map((id) => {
+              const name = teamName.get(id);
+              return (
+                <span key={id} data-testid="routing-policy-row-team" data-team-id={id}>
+                  <span className="alerts-muted">{t('alerts:routing.policies.teamPrefix')} </span>
+                  {name === undefined ? (
+                    <span className="alerts-muted">{t('alerts:routing.editor.teamGone')}</span>
+                  ) : (
+                    <SafeText value={name} />
+                  )}
+                </span>
+              );
+            })}
+            {row.users.map((id) => {
+              const name = userName.get(id);
+              return (
+                <span key={id} data-testid="routing-policy-row-user" data-user-id={id}>
+                  <span className="alerts-muted">{t('alerts:routing.policies.userPrefix')} </span>
+                  {name === undefined ? (
+                    <span className="alerts-muted">{t('alerts:routing.editor.userGone')}</span>
+                  ) : (
+                    <SafeText value={name} />
+                  )}
+                </span>
               );
             })}
           </span>

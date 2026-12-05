@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.auth.users;
 
+import io.argos.server.alert.routing.NotificationReferences;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.audit.Actor;
@@ -16,6 +17,7 @@ import io.argos.server.auth.password.PasswordHasher;
 import io.argos.server.auth.password.PasswordPolicy;
 import io.argos.server.auth.session.RevocationReason;
 import io.argos.server.auth.session.SessionInvalidation;
+import io.argos.server.auth.teams.TeamAdministration;
 import io.argos.server.auth.token.SecureTokens;
 import io.argos.server.config.CidrRange;
 import io.argos.server.storage.postgres.auth.AppGrantRepository;
@@ -23,6 +25,7 @@ import io.argos.server.storage.postgres.auth.AuthTransactions;
 import io.argos.server.storage.postgres.auth.NewUser;
 import io.argos.server.storage.postgres.auth.RevokedRows;
 import io.argos.server.storage.postgres.auth.SessionRepository;
+import io.argos.server.storage.postgres.auth.TeamRepository;
 import io.argos.server.storage.postgres.auth.UserRecord;
 import io.argos.server.storage.postgres.auth.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,8 +36,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -57,10 +62,19 @@ import org.springframework.stereotype.Service;
  *       administrator makes it {@code all}. A change of the scope or the grants revokes every
  *       session of the user like a role change (reason {@code role_changed}, the WebSockets get
  *       {@code reauth}) and writes {@code APP_ACCESS_CHANGED} with before and after.
+ *   <li>The e-mail address (ADR-0010 C-284 (4)) is optional and checked for its form only; a change
+ *       writes {@code USER_EMAIL_CHANGED} with whether an address is set, never the address. It
+ *       does not end any session.
+ *   <li>The teams of a user (ADR-0010 C-284 (1), (2)) replace its memberships; when the user's
+ *       resulting application scope (personal grants plus team services) differs, its sessions are
+ *       revoked like a scope change (reason {@code role_changed}). Each team whose members changed
+ *       gets {@code TEAM_MEMBERS_CHANGED}.
  * </ul>
  */
 @Service
 public class UserAdministration {
+
+  private volatile NotificationReferences notificationReferences;
 
   /** Upper bound of the user list. */
   public static final int MAX_LISTED = 1000;
@@ -95,13 +109,33 @@ public class UserAdministration {
    * @param kiosk new kiosk approval
    * @param appAccess the new application scope with its grants, replacing the old ones (ADR-0010
    *     C-276)
+   * @param email the new e-mail address, already normalised ({@link Emails#normalize}); an empty
+   *     string clears it, null leaves it (ADR-0010 C-284 (4))
+   * @param teamIds the complete new set of teams, or null to leave them (ADR-0010 C-284 (1))
    */
   public record Change(
-      Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk, AppAccess appAccess) {
+      Role role,
+      Boolean enabled,
+      Set<String> permissions,
+      Kiosk kiosk,
+      AppAccess appAccess,
+      @Sensitive String email,
+      Set<UUID> teamIds) {
 
-    /** A change that leaves the application scope as it is. */
+    /** A change that leaves the application scope, the e-mail address and the teams as they are. */
     public Change(Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk) {
-      this(role, enabled, permissions, kiosk, null);
+      this(role, enabled, permissions, kiosk, null, null, null);
+    }
+
+    /** A change that leaves the e-mail address and the teams as they are. */
+    public Change(
+        Role role, Boolean enabled, Set<String> permissions, Kiosk kiosk, AppAccess appAccess) {
+      this(role, enabled, permissions, kiosk, appAccess, null, null);
+    }
+
+    @Override
+    public String toString() {
+      return "Change[role=" + role + ", enabled=" + enabled + "]";
     }
   }
 
@@ -122,6 +156,8 @@ public class UserAdministration {
   private final AuditService audit;
   private final Clock clock;
   private final AppGrantRepository appGrants;
+  private final TeamRepository teamRepository;
+  private final TeamAdministration teams;
 
   public UserAdministration(
       UserRepository users,
@@ -132,8 +168,12 @@ public class UserAdministration {
       SessionInvalidation invalidation,
       AuditService audit,
       Clock clock,
-      AppGrantRepository appGrants) {
+      AppGrantRepository appGrants,
+      TeamRepository teamRepository,
+      TeamAdministration teams) {
     this.appGrants = appGrants;
+    this.teamRepository = teamRepository;
+    this.teams = teams;
     this.users = users;
     this.sessions = sessions;
     this.transactions = transactions;
@@ -147,6 +187,16 @@ public class UserAdministration {
   /** The users by name, at most {@code limit}. */
   public List<UserRecord> list(int limit) {
     return users.findFirst(limit);
+  }
+
+  /** The teams of every user that belongs to one (ADR-0010 C-284). */
+  public Map<UUID, List<UUID>> teamIdsByUser() {
+    return teamRepository.teamIdsByUser();
+  }
+
+  /** The teams of one user, by name. */
+  public List<UUID> teamIdsOf(UUID userId) {
+    return teamRepository.teamIdsOf(userId);
   }
 
   /**
@@ -166,9 +216,35 @@ public class UserAdministration {
       AppAccess appAccess,
       ArgosPrincipal admin,
       HttpServletRequest request) {
+    return create(username, role, mustChange, password, appAccess, null, null, admin, request);
+  }
+
+  /**
+   * Creates a user with an e-mail address and teams (ADR-0010 C-284).
+   *
+   * @param email the normalised address ({@link Emails#normalize}), or null
+   * @param teamIds the teams, or null for none
+   * @throws ApiException 400, 409 {@code already_exists}, 422 {@code password_policy}
+   */
+  public Created create(
+      String username,
+      Role role,
+      Boolean mustChange,
+      @Sensitive String password,
+      AppAccess appAccess,
+      @Sensitive String email,
+      Set<UUID> teamIds,
+      ArgosPrincipal admin,
+      HttpServletRequest request) {
     Usernames.require(username, "username");
     AppAccess access = appAccess == null ? AppAccess.ALL : appAccess;
     validateAccess(access, role);
+    Set<UUID> wantedTeams = teamIds == null ? Set.of() : teamIds;
+    if (!wantedTeams.isEmpty()) {
+      teams.validateUserTeams(wantedTeams);
+    }
+    String address = email == null || email.isEmpty() ? null : email;
+    List<TeamAdministration.MembershipChange> memberships = new ArrayList<>();
     String initial = password == null ? generatePassword(username) : null;
     String effective = password == null ? initial : password;
     policy.require(effective, username, "password");
@@ -185,17 +261,27 @@ public class UserAdministration {
             if (!access.all()) {
               users.replaceAppAccess(id, access, admin.userId());
             }
+            if (address != null) {
+              users.updateEmail(id, address);
+            }
+            if (!wantedTeams.isEmpty()) {
+              memberships.addAll(teams.applyUserTeams(id, wantedTeams, admin.userId()));
+            }
           });
     } catch (DuplicateKeyException e) {
       throw alreadyExists();
     }
+    Actor actor = Actor.user(admin, request);
+    Map<String, Object> created = createdDetail(role, change, access);
+    created.put("email_set", address != null);
     audit.record(
         AuditEvent.USER_CREATED,
-        Actor.user(admin, request),
+        actor,
         Target.user(id, username),
         AuditResult.success(),
         null,
-        createdDetail(role, change, access));
+        created);
+    teams.auditMembershipChanges(memberships, actor);
     return new Created(required(id), initial);
   }
 
@@ -209,7 +295,11 @@ public class UserAdministration {
     Instant now = clock.instant();
     List<String> cidrs = change.kiosk() == null ? null : normalizedCidrs(change.kiosk());
     Set<String> permissions = change.permissions();
+    if (change.teamIds() != null) {
+      teams.validateUserTeams(change.teamIds());
+    }
     Revocation revocation = new Revocation();
+    List<TeamAdministration.MembershipChange> memberships = new ArrayList<>();
     UserRecord before =
         transactions.inTransaction(
             () -> {
@@ -246,11 +336,25 @@ public class UserAdministration {
               if (change.kiosk() != null) {
                 users.updateKiosk(id, change.kiosk().allowed(), cidrs);
               }
+              if (change.email() != null) {
+                users.updateEmail(id, change.email().isEmpty() ? null : change.email());
+              }
+              boolean scopeChanged = false;
+              if (change.teamIds() != null) {
+                AppAccess was = teamRepository.effectiveAccess(List.of(id)).get(id);
+                memberships.addAll(teams.applyUserTeams(id, change.teamIds(), admin.userId()));
+                AppAccess is = teamRepository.effectiveAccess(List.of(id)).get(id);
+                scopeChanged = !Objects.equals(was, is);
+              }
               if (change.enabled() != null && !change.enabled() && old.enabled()) {
                 revocation.reason = RevocationReason.ACCOUNT_DISABLED;
                 revocation.rows =
                     sessions.revokeUserSessions(id, revocation.reason.code(), now, null, false);
-              } else if (roleChanged || grantsChanged || adminLeft || accessChanged) {
+              } else if (roleChanged
+                  || grantsChanged
+                  || adminLeft
+                  || accessChanged
+                  || scopeChanged) {
                 revocation.reason = RevocationReason.ROLE_CHANGED;
                 revocation.rows =
                     sessions.revokeUserSessions(id, revocation.reason.code(), now, null, false);
@@ -267,6 +371,7 @@ public class UserAdministration {
       invalidation.announce(revocation.rows, revocation.reason, actor);
     }
     auditPatch(before, after, actor);
+    teams.auditMembershipChanges(memberships, actor);
     return after;
   }
 
@@ -283,6 +388,11 @@ public class UserAdministration {
     if (id.equals(admin.userId())) {
       throw new ApiException(ErrorCode.INVALID_STATE, "Administrators cannot delete themselves")
           .detail("id", "self");
+    }
+    // A user named by a notification policy answers 409 in_use (ADR-0010 C-284 (7)).
+    NotificationReferences refs = notificationReferences;
+    if (refs != null) {
+      refs.checkUserDeletable(id);
     }
     String unusable = hasher.hash(SecureTokens.newToken());
     Instant now = clock.instant();
@@ -310,6 +420,19 @@ public class UserAdministration {
         AuditResult.success(),
         Map.of("role", deleted[0].role().name(), "enabled", deleted[0].enabled()),
         null);
+    if (refs != null) {
+      // Its personal alert subscriptions go with it (C-284 (7)).
+      refs.userDeleted(id);
+    }
+  }
+
+  /**
+   * The notification side of a user deletion (ADR-0010 C-284 (7)): the policy lookup of the 409 and
+   * the deletion of the user's alert subscriptions. Set by Spring; absent in unit tests.
+   */
+  @Autowired(required = false)
+  void notificationReferences(NotificationReferences references) {
+    this.notificationReferences = references;
   }
 
   /** Ends every session of a user (reason {@code admin_terminated}). */
@@ -456,6 +579,15 @@ public class UserAdministration {
           AuditResult.success(),
           accessDetail(before.appAccess()),
           accessDetail(after.appAccess()));
+    }
+    if (!Objects.equals(before.email(), after.email())) {
+      audit.record(
+          AuditEvent.USER_EMAIL_CHANGED,
+          actor,
+          target,
+          AuditResult.success(),
+          Map.of("email_set", before.email() != null),
+          Map.of("email_set", after.email() != null));
     }
     if (before.enabled() && !after.enabled()) {
       audit.record(AuditEvent.USER_DISABLED, actor, target, AuditResult.success());

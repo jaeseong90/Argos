@@ -13,6 +13,42 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Teams (ADR-0010 C-284 (1) to (4)): administrators group users into teams under Administration >
+  Teams (at most 200 teams; a user can be in 20 teams, a team holds 500 members) and assign each
+  team its services, applications or application groups like the grants of a user with selected
+  access. A user with selected access now sees its own grants plus the services of its teams;
+  changing members or services, or deleting a team, ends the sessions of exactly the members whose
+  applications change. The Users screen shows each user's teams and an optional e-mail address
+  (both editable there), and every user can change their own address on the account page after
+  confirming the current password. A team filter in the top bar ("All teams", "My teams" or one
+  team, remembered per browser; members start on "My teams") narrows the application selector, the
+  overview, the alert history of every application and the report list (`team=<id>|mine` on those
+  APIs, never wider than what the user may see). A custom dashboard can be shared with up to 10
+  teams. New APIs: `/api/v1/admin/teams*`, `GET /api/v1/teams`, `GET|PUT /api/v1/account/email`;
+  `email` and `team_ids` in the user administration API; dashboard visibility `team` with
+  `team_ids`. New audit events `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`,
+  `TEAM_MEMBERS_CHANGED`, `TEAM_APPS_CHANGED` and `USER_EMAIL_CHANGED` (the address itself is never
+  recorded). PostgreSQL migration V023.
+- Team and personal alert notifications (ADR-0010 C-284 (5) to (7)): each team has notification
+  settings (Administration > Teams > Notifications: up to 10 alert channels, an e-mail to every
+  member with an address, the lowest severity, resolved notices), and the alerts of a team's
+  services reach it automatically. Notification policies can name up to 10 teams and 20 people next
+  to channels, and the routing preview lists the teams and people an alert reaches. Every user can
+  choose under "My notifications" on the account page which alerts they receive by e-mail
+  (applications, application groups or their teams' services, each with a lowest severity), only
+  for applications they can see. The final targets are the rule's channels, the policy targets, the
+  owning teams and the subscriptions, each channel and each address once; at every send a person
+  who can no longer see the application, is disabled or deleted, left the team or has no address
+  gets nothing, and an address gets at most 60 alert mails an hour (then one "Channel failure"
+  server alert). Personal mails use the server's SMTP settings (`argos.alert.smtp.*`); without an
+  SMTP server the screens say so and nothing is sent. The delivery history names each target
+  (channel, team or person) and never stores an address. A channel a team uses, and a team or user
+  a policy names, cannot be deleted (409). New APIs: `GET|PUT
+  /api/v1/admin/teams/{teamId}/notifications`, `GET|PUT /api/v1/account/notifications`, `GET
+  /api/v1/alerts/routing/recipients`; `teams` and `users` in notification policies, team and
+  person targets in the routing preview, `target_kind`, `target_id` and `recipient_user_id`
+  in alert deliveries. New audit events `TEAM_NOTIFICATION_CHANGED` and `USER_SUBSCRIPTIONS_CHANGED`, new
+  server metric `argos_alert_user_notifications_skipped_total{reason}`. PostgreSQL migration V024.
 - GC events and JVM crash logs (ADR-0010 C-282 (1), (2)): the agent now sends one event per
   garbage collection with the metric batch (start, duration, collector with its `gc` and `gc_type`
   labels, pause or cycle, major, cause, heap used before and after, the four fullest heap pools),

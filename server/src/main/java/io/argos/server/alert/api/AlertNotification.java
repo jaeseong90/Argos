@@ -214,14 +214,25 @@ public record AlertNotification(
   }
 
   /**
-   * The channels of a notification: either the listed channel ids, or every enabled channel except
-   * one (a server self alert about that channel, 12 §5.5).
+   * The targets of a notification: either the listed channel ids and user e-mails, or every enabled
+   * channel except one (a server self alert about that channel, 12 §5.5).
+   *
+   * <p>A channel or a user is listed once; its attribution is the first one given (ADR-0010 C-284
+   * (5): the final targets are the rule's channels, the policy targets, the owning teams' targets
+   * and the personal subscriptions, each channel and each user once).
    *
    * @param channelIds the channels ({@code notification_channels.id}), deduplicated, in order
    * @param allEnabledExcept when not null: every enabled channel except this one ({@code
-   *     channelIds} is then empty)
+   *     channelIds} and {@code users} are then empty)
+   * @param channelTeams the team a listed channel was added for (a team's notification settings),
+   *     absent for the channel of a rule or a policy
+   * @param users the users to send an e-mail to, deduplicated by user, in order
    */
-  public record Recipients(List<UUID> channelIds, UUID allEnabledExcept) {
+  public record Recipients(
+      List<UUID> channelIds,
+      UUID allEnabledExcept,
+      Map<UUID, UUID> channelTeams,
+      List<UserTarget> users) {
 
     /** Validates and copies. */
     public Recipients {
@@ -232,9 +243,34 @@ public record AlertNotification(
         }
       }
       channelIds = List.copyOf(distinct);
-      if (allEnabledExcept != null && !channelIds.isEmpty()) {
+      Map<UUID, UUID> teams = new LinkedHashMap<>();
+      if (channelTeams != null) {
+        channelTeams.forEach(
+            (channel, team) -> {
+              if (channel != null && team != null && distinct.contains(channel)) {
+                teams.put(channel, team);
+              }
+            });
+      }
+      channelTeams = Collections.unmodifiableMap(teams);
+      List<UserTarget> people = new ArrayList<>();
+      if (users != null) {
+        for (UserTarget u : users) {
+          Objects.requireNonNull(u, "user target");
+          if (people.stream().noneMatch(p -> p.userId().equals(u.userId()))) {
+            people.add(u);
+          }
+        }
+      }
+      users = List.copyOf(people);
+      if (allEnabledExcept != null && (!channelIds.isEmpty() || !users.isEmpty())) {
         throw new IllegalArgumentException("channelIds must be empty with allEnabledExcept");
       }
+    }
+
+    /** Channels only. */
+    public Recipients(List<UUID> channelIds, UUID allEnabledExcept) {
+      this(channelIds, allEnabledExcept, Map.of(), List.of());
     }
 
     /** The listed channels. */
@@ -242,14 +278,73 @@ public record AlertNotification(
       return new Recipients(channelIds, null);
     }
 
+    /** The listed channels (with the teams some were added for) and users. */
+    public static Recipients of(
+        List<UUID> channelIds, Map<UUID, UUID> channelTeams, List<UserTarget> users) {
+      return new Recipients(channelIds, null, channelTeams, users);
+    }
+
     /** Every enabled channel except {@code channelId}. */
     public static Recipients allEnabledExcept(UUID channelId) {
       return new Recipients(List.of(), Objects.requireNonNull(channelId, "channelId"));
     }
 
-    /** Whether nothing would be delivered (no channel listed and no "all except"). */
+    /** Whether nothing would be delivered (no channel or user listed and no "all except"). */
     public boolean isEmpty() {
-      return channelIds.isEmpty() && allEnabledExcept == null;
+      return channelIds.isEmpty() && users.isEmpty() && allEnabledExcept == null;
+    }
+
+    /**
+     * These targets followed by those of {@code other} that are not here yet (the first attribution
+     * of a channel or a user stays).
+     */
+    public Recipients plus(Recipients other) {
+      if (other == null || other.isEmpty()) {
+        return this;
+      }
+      if (allEnabledExcept != null || other.allEnabledExcept != null) {
+        throw new IllegalArgumentException("an \"all except\" recipient set cannot be merged");
+      }
+      List<UUID> ch = new ArrayList<>(channelIds);
+      Map<UUID, UUID> teams = new LinkedHashMap<>(channelTeams);
+      for (UUID c : other.channelIds) {
+        if (!ch.contains(c)) {
+          ch.add(c);
+          UUID team = other.channelTeams.get(c);
+          if (team != null) {
+            teams.put(c, team);
+          }
+        }
+      }
+      List<UserTarget> people = new ArrayList<>(users);
+      people.addAll(other.users);
+      return new Recipients(ch, null, teams, people);
+    }
+  }
+
+  /**
+   * One user to send an e-mail to (ADR-0010 C-284 (5), (6)). The address is not here: the delivery
+   * side reads it at the send and checks again that the user may see the alert's application.
+   *
+   * @param userId the user ({@code users.id})
+   * @param teamId the team the user is notified as a member of (a team's member e-mail), or null
+   *     for the user itself (a policy's user target or a personal subscription)
+   */
+  public record UserTarget(UUID userId, UUID teamId) {
+
+    /** Validates. */
+    public UserTarget {
+      Objects.requireNonNull(userId, "userId");
+    }
+
+    /** {@code notification_deliveries.target_kind}: {@code team} or {@code user}. */
+    public String targetKind() {
+      return teamId == null ? "user" : "team";
+    }
+
+    /** {@code notification_deliveries.target_id}: the team or the user. */
+    public UUID targetId() {
+      return teamId == null ? userId : teamId;
     }
   }
 }

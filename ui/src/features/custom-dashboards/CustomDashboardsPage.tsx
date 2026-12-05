@@ -50,6 +50,7 @@ const NEW_DASHBOARD: SettingsValue = {
   title: '',
   description: '',
   visibility: 'private',
+  teamIds: [],
   start: 'empty',
   apps: [],
 };
@@ -97,6 +98,7 @@ export function CustomDashboardsPage() {
         title: value.title,
         description: value.description === '' ? null : value.description,
         visibility: value.visibility,
+        teamIds: value.teamIds,
         definition: serializeDefinition(
           value.start === 'empty'
             ? {
@@ -478,7 +480,7 @@ export function CustomDashboardsPage() {
               <SafeText value={deleting.title} />
             </p>
             <p>
-              {deleting.visibility === 'shared'
+              {deleting.visibility !== 'private'
                 ? t('dashboards:delete.bodyShared')
                 : t('dashboards:delete.body')}
             </p>

@@ -54,7 +54,7 @@ export function useStableRange(
   return { range: snapshot.value, refresh };
 }
 
-export function useAlertEventsQuery(request: AlertEventsRequest) {
+export function useAlertEventsQuery(request: AlertEventsRequest, enabled = true) {
   return useInfiniteQuery<
     Enveloped<AlertEvent[]>,
     Error,
@@ -64,6 +64,7 @@ export function useAlertEventsQuery(request: AlertEventsRequest) {
   >({
     queryKey: queryKeys.alerts.events(request),
     queryFn: ({ pageParam, signal }) => listAlertEvents(request, pageParam, signal),
+    enabled,
     initialPageParam: null,
     getNextPageParam: (last) =>
       last.meta.next_cursor === null || last.meta.next_cursor === undefined
@@ -73,10 +74,10 @@ export function useAlertEventsQuery(request: AlertEventsRequest) {
   });
 }
 
-export function usePinnedQuery(env: string | null, polling: boolean) {
+export function usePinnedQuery(env: string | null, polling: boolean, team: string | null = null) {
   return useQuery({
-    queryKey: queryKeys.alerts.pinned(env),
-    queryFn: ({ signal }) => listActiveAlerts(env, signal),
+    queryKey: queryKeys.alerts.pinned(env, team),
+    queryFn: ({ signal }) => listActiveAlerts(env, signal, team),
     refetchInterval: polling ? PINNED_REFRESH_MS : false,
     refetchIntervalInBackground: false,
   });

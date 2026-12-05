@@ -38,6 +38,7 @@ import org.springframework.web.servlet.function.support.RouterFunctionMapping;
 import org.springframework.web.servlet.handler.AbstractUrlHandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The OpenAPI document of the current server and the permission matrix generated from it (T-API-001
@@ -114,7 +115,7 @@ class PermissionMatrixContractTest {
   @Test
   @DisplayName(
       "T-API-001a POST /api/v1/admin/users documents username, roles, must_change_password,"
-          + " password and app_access (ADR-0010 C-276); no email, which nothing would store")
+          + " password, app_access (ADR-0010 C-276), email and team_ids (C-284)")
   void createUserBody() {
     OpenApiSpec.Operation create =
         spec.operations().stream()
@@ -131,7 +132,61 @@ class PermissionMatrixContractTest {
                 .path("schema"));
     assertThat(schema.path("properties").propertyNames())
         .containsExactlyInAnyOrder(
-            "username", "roles", "must_change_password", "password", "app_access");
+            "username",
+            "roles",
+            "must_change_password",
+            "password",
+            "app_access",
+            "email",
+            "team_ids");
+  }
+
+  @Test
+  @DisplayName(
+      "T-API-026a the teams API (ADR-0010 C-284): /admin/teams* administrators only, GET /teams"
+          + " and /account/email every signed-in role, the team filter on the overview, the"
+          + " application list, the alert history and the report list, team_ids and email in"
+          + " the user views, team visibility of dashboards")
+  void teamsApi() {
+    Map<String, String> roles = new HashMap<>();
+    spec.operations().forEach(op -> roles.put(op.key(), op.role().orElse("(none)")));
+    assertThat(roles)
+        .containsEntry("GET /api/v1/admin/teams", "admin")
+        .containsEntry("POST /api/v1/admin/teams", "admin")
+        .containsEntry("GET /api/v1/admin/teams/{teamId}", "admin")
+        .containsEntry("PATCH /api/v1/admin/teams/{teamId}", "admin")
+        .containsEntry("DELETE /api/v1/admin/teams/{teamId}", "admin")
+        .containsEntry("PUT /api/v1/admin/teams/{teamId}/members", "admin")
+        .containsEntry("PUT /api/v1/admin/teams/{teamId}/apps", "admin")
+        .containsEntry("GET /api/v1/teams", "viewer")
+        .containsEntry("GET /api/v1/account/email", "viewer")
+        .containsEntry("PUT /api/v1/account/email", "viewer");
+    for (String key :
+        List.of(
+            "GET /api/v1/overview",
+            "GET /api/v1/overview/alerts",
+            "GET /api/v1/apps",
+            "GET /api/v1/alerts/events",
+            "GET /api/v1/reports")) {
+      OpenApiSpec.Operation op =
+          spec.operations().stream().filter(o -> o.key().equals(key)).findFirst().orElseThrow();
+      List<String> names = new ArrayList<>();
+      op.node().path("parameters").forEach(p -> names.add(spec.resolve(p).path("name").asString()));
+      assertThat(names).as(key).contains("team");
+    }
+    JsonNode user = spec.resolve(componentRef("AdminUserView"));
+    assertThat(user.path("properties").propertyNames()).contains("email", "team_ids");
+    JsonNode dashboard = spec.resolve(componentRef("CustomDashboard"));
+    assertThat(dashboard.path("properties").propertyNames()).contains("team_ids");
+    assertThat(dashboard.path("properties").path("visibility").path("enum").toString())
+        .contains("team");
+  }
+
+  /** A {@code $ref} to a component schema, for {@link OpenApiSpec#resolve}. */
+  private static JsonNode componentRef(String name) {
+    return JsonMapper.builder()
+        .build()
+        .readTree("{\"$ref\":\"#/components/schemas/" + name + "\"}");
   }
 
   @Test

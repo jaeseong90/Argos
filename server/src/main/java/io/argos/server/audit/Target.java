@@ -22,6 +22,11 @@ public record Target(String type, String id, String name) {
     return new Target("user", userId == null ? null : userId.toString(), username);
   }
 
+  /** A team ({@code teams.id}, ADR-0010 C-284). */
+  public static Target team(UUID teamId, String name) {
+    return new Target("team", teamId == null ? null : teamId.toString(), name);
+  }
+
   /** A session ({@code user_sessions.id}). */
   public static Target session(UUID sid) {
     return new Target("session", sid == null ? null : sid.toString(), null);

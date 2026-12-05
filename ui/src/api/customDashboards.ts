@@ -59,6 +59,13 @@ export interface DashboardInput {
   readonly visibility: Visibility;
   /** The definition as a JSON object (version, variables, widgets). */
   readonly definition: Record<string, unknown>;
+  /** The teams of a `team` dashboard (1 to 10, ADR-0010 C-284 (3)); ignored otherwise. */
+  readonly teamIds?: readonly string[];
+}
+
+/** The `team_ids` of a request: the teams of a team dashboard, none otherwise. */
+function teamIdsOf(input: DashboardInput): string[] {
+  return input.visibility === 'team' ? [...(input.teamIds ?? [])] : [];
 }
 
 /** Creates a dashboard owned by the caller (201). */
@@ -67,6 +74,7 @@ export async function createCustomDashboard(input: DashboardInput): Promise<Cust
     title: input.title,
     visibility: input.visibility,
     definition: input.definition,
+    team_ids: teamIdsOf(input),
   };
   if (input.description !== null && input.description.trim() !== '') {
     body.description = input.description;
@@ -86,6 +94,7 @@ export async function updateCustomDashboard(
     visibility: input.visibility,
     definition: input.definition,
     revision,
+    team_ids: teamIdsOf(input),
   };
   if (input.description !== null && input.description.trim() !== '') {
     body.description = input.description;

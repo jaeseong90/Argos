@@ -17,6 +17,7 @@ import io.argos.server.storage.postgres.customdashboard.DashboardRepository.Dash
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -53,9 +54,9 @@ public class CustomDashboardsController {
           + " nor access (16 §11.1 closed catalogue, ADR-0010 C-266)";
 
   private static final Set<String> CREATE_FIELDS =
-      Set.of("title", "description", "visibility", "definition");
+      Set.of("title", "description", "visibility", "definition", "team_ids");
   private static final Set<String> UPDATE_FIELDS =
-      Set.of("title", "description", "visibility", "definition", "revision");
+      Set.of("title", "description", "visibility", "definition", "revision", "team_ids");
   private static final Set<String> DUPLICATE_FIELDS = Set.of("title");
 
   private final CustomDashboardService service;
@@ -109,7 +110,8 @@ public class CustomDashboardsController {
             DashboardDefinitions.title(text(b, "title")),
             DashboardDefinitions.description(text(b, "description")),
             DashboardDefinitions.visibility(text(b, "visibility")),
-            DashboardDefinitions.validate(b.get("definition")));
+            DashboardDefinitions.validate(b.get("definition")),
+            teamIds(b.get("team_ids")));
     return Envelope.of(CustomDashboardDtos.Dashboard.of(service.create(p, draft), p));
   }
 
@@ -162,7 +164,8 @@ public class CustomDashboardsController {
             DashboardDefinitions.title(text(b, "title")),
             DashboardDefinitions.description(text(b, "description")),
             DashboardDefinitions.visibility(visibilityText),
-            DashboardDefinitions.validate(b.get("definition")));
+            DashboardDefinitions.validate(b.get("definition")),
+            teamIds(b.get("team_ids")));
     return Envelope.of(CustomDashboardDtos.Dashboard.of(service.update(p, id, revision, draft), p));
   }
 
@@ -207,6 +210,36 @@ public class CustomDashboardsController {
     ArgosPrincipal p = principal();
     DashboardRow copy = service.duplicate(p, id, title);
     return Envelope.of(CustomDashboardDtos.Dashboard.of(copy, p));
+  }
+
+  /**
+   * {@code team_ids}: an array of at most {@value CustomDashboardService#MAX_TEAMS} team ids
+   * (UUIDv4), duplicates dropped; absent or null is none.
+   *
+   * @throws ApiException 400 {@code invalid_request} ({@code team_ids: invalid}), 400 {@code
+   *     limit_exceeded} ({@code team_ids: too_many})
+   */
+  private static List<UUID> teamIds(@Nullable JsonNode node) {
+    if (node == null || node.isNull()) {
+      return List.of();
+    }
+    if (!node.isArray()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "The dashboard is invalid")
+          .detail("team_ids", "invalid");
+    }
+    if (node.size() > CustomDashboardService.MAX_TEAMS) {
+      throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "At most 10 teams")
+          .detail("team_ids", "too_many");
+    }
+    Set<UUID> out = new LinkedHashSet<>();
+    for (JsonNode item : node) {
+      if (!item.isString() || !ObjectAccessPolicy.isUuidV4(item.asString())) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "The dashboard is invalid")
+            .detail("team_ids", "invalid");
+      }
+      out.add(UUID.fromString(item.asString()));
+    }
+    return List.copyOf(out);
   }
 
   /** The body as an object with only the {@code allowed} fields. */

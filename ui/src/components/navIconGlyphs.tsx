@@ -4,6 +4,7 @@
 import {
   AimOutlined,
   AlignLeftOutlined,
+  ApartmentOutlined,
   ApiOutlined,
   AppstoreAddOutlined,
   AppstoreOutlined,
@@ -79,6 +80,7 @@ const ICONS = {
   'admin-tokens': KeyOutlined,
   'admin-config': SettingOutlined,
   'admin-users': TeamOutlined,
+  'admin-teams': ApartmentOutlined,
   'admin-audit': FileSearchOutlined,
   'admin-privacy': SafetyOutlined,
   licenses: FileTextOutlined,

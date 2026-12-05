@@ -99,6 +99,7 @@
     "adminTokens": "에이전트 토큰",
     "adminConfig": "설정",
     "adminUsers": "사용자",
+    "adminTeams": "조직",
     "adminAudit": "감사 로그",
     "adminPrivacy": "개인정보",
     "licenses": "오픈소스 라이선스",

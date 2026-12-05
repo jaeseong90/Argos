@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Teams `/admin/teams` (docs/15 §9.10, ADR-0010 C-284): the team table beside the selected team.
+   At 1366 px the two cards sit side by side (list 2 : detail 3); below 1100 px they stack. The page
+   never scrolls sideways (tables scroll inside their own box). */
+.admin-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+  align-items: start;
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .admin-teams {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.admin-teams__list,
+.admin-teams__detail {
+  min-width: 0;
+}
+
+.admin-team-tabs {
+  min-width: 0;
+}
+
+.admin-team-tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.admin-team-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-team-tabs__tab:hover {
+  color: var(--color-text);
+}
+
+.admin-team-tabs__tab--active {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+.admin-team-tabs__tab:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-w));
+}
+
+.admin-team-tabs__panel {
+  padding-top: var(--space-3);
+  min-width: 0;
+}
+
+.admin-team-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.admin-team-panel > .admin-toolbar {
+  justify-content: space-between;
+}
+
+.admin-team-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.admin-team-services__title {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.admin-team-services__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.admin-team-services__list > li {
+  min-width: 0;
+}

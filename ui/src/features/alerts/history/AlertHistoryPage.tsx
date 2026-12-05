@@ -17,6 +17,7 @@ import { type AlertEvent, type AlertEventItem, type AlertEventsRequest } from '.
 import { listApps } from '../../../api/apps';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
+import { useTeams } from '../../../api/teams';
 import type { Untrusted } from '../../../api/untrusted';
 import { Card } from '../../../components/Card';
 import { DataTable, type RowAttributes } from '../../../components/DataTable';
@@ -32,7 +33,9 @@ import { Segmented } from '../../../components/Segmented';
 import { useFormat } from '../../../i18n/format';
 import { usePollingFallback, useTopic } from '../../../realtime/hooks';
 import { hrefWithState } from '../../../routes/navigation';
+import { useAuthStore } from '../../../state/authStore';
 import { useCan } from '../../../state/permissions';
+import { useTeamFilter } from '../../../state/teamFilter';
 import { AlertsQ, type AlertsState } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
@@ -84,6 +87,9 @@ export function AlertHistoryPage() {
   const appId = state.app ?? null;
   const highlightId = state.alert ?? null;
   const realtime = time.live || state.kiosk;
+  // The viewer's team filter applies to every application's history (ADR-0010 C-284 (3)).
+  const teamFilter = useTeamFilter();
+  const team = appId === null ? (teamFilter.param ?? null) : null;
 
   const stable = useStableRange(time.range, time.queryRange, time.live);
   const request: AlertEventsRequest = {
@@ -95,9 +101,10 @@ export function AlertHistoryPage() {
     state: state.state,
     ruleId: state.rule ?? null,
     failedOnly: state.failedOnly,
+    team,
   };
-  const events = useAlertEventsQuery(request);
-  const pinned = usePinnedQuery(env, !realtime || polling);
+  const events = useAlertEventsQuery(request, teamFilter.ready);
+  const pinned = usePinnedQuery(env, !realtime || polling, team);
   const channels = useChannelsQuery();
   const ruleOptions = useRuleOptionsQuery(appId);
   const stats = useAlertStatsQuery(state.days === '30' ? 30 : 7, appId, state.tab === 'stats');
@@ -111,7 +118,7 @@ export function AlertHistoryPage() {
   // active alerts, the badge and the event list of a live range.
   useTopic('alert', realtime ? (env === null ? {} : { env }) : null, {
     onData: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.pinned(env) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.pinned(env, team) });
       void queryClient.invalidateQueries({ queryKey: ['alerts', 'firing-count'] });
       void queryClient.invalidateQueries({ queryKey: ['alerts', 'events'] });
     },
@@ -151,6 +158,16 @@ export function AlertHistoryPage() {
     }
     return map;
   }, [channels.data]);
+  // Deliveries to a team name it; an e-mail to the signed-in user reads "to you" (C-284 (7)).
+  const teams = useTeams();
+  const teamNames = useMemo(() => {
+    const map = new Map<string, Untrusted>();
+    for (const team of teams.data?.data ?? []) {
+      map.set(team.id, team.name);
+    }
+    return map;
+  }, [teams.data]);
+  const selfUserId = useAuthStore((s) => s.user?.id ?? null);
   const ruleList: RuleOption[] = useMemo(
     () => (ruleOptions.data?.data ?? []).map((rule) => ({ id: rule.rule_id, name: rule.name })),
     [ruleOptions.data],
@@ -269,6 +286,8 @@ export function AlertHistoryPage() {
     t,
     format,
     channelNames,
+    teamNames,
+    selfUserId,
     timeLink,
     sameDay,
     ...(hasActions ? { actions } : {}),

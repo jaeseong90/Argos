@@ -1065,6 +1065,20 @@ export const AdminUsersQ = {
   q: textField('q'),
 } as const satisfies UrlSchema;
 
+/** The tabs of a team on `/admin/teams` (ADR-0010 C-284). */
+export const ADMIN_TEAM_TABS = ['members', 'services', 'notifications'] as const;
+
+/**
+ * Teams `/admin/teams` (docs/15 §9.10, ADR-0010 C-284): the name search, the selected team and
+ * its tab.
+ */
+export const AdminTeamsQ = {
+  ...CommonQ,
+  q: textField('q'),
+  team: textField('team'),
+  tab: enumField('tab', ADMIN_TEAM_TABS, 'members'),
+} as const satisfies UrlSchema;
+
 /**
  * Reports `/reports` (docs/15 §9.17, ADR-0010 C-275): the tab (reports or schedules) and the list
  * filters (one application, or only reports of all applications; the report kind as `rkind`, since

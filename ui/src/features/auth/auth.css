@@ -480,6 +480,29 @@ html:has(.auth-page) {
   font-weight: 600;
 }
 
+/* "Teams" of the account facts (ADR-0010 C-284 (3)): one team per line, names clipped with the
+   truncation peek. */
+.account-page__teams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.account-page__muted {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* The e-mail form inside its card, as the password form. */
+.account-card--email .auth-form {
+  gap: var(--space-3);
+  max-width: 420px;
+}
+
 /* The password form inside its card: fields at a readable width, the button at its own width
    (the sign-in panel keeps its full-width button). */
 .account-card--password .auth-form {

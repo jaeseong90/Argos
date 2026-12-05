@@ -29,12 +29,15 @@ export interface OverviewRequest {
   readonly env?: string | undefined;
   readonly group?: string | undefined;
   readonly kind: Kind;
+  /** The team filter: a team id or `mine` (ADR-0010 C-284 (3)); undefined for every team. */
+  readonly team?: string | undefined;
 }
 
 interface OverviewQuery {
   env?: string;
   group?: string;
   kind?: string;
+  team?: string;
 }
 
 /** The query of a request as the generated client types it (HTTP, the default, left out). */
@@ -48,6 +51,9 @@ export function overviewQuery(request: OverviewRequest): OverviewQuery {
   }
   if (request.kind !== 'HTTP') {
     query.kind = request.kind;
+  }
+  if (request.team !== undefined) {
+    query.team = request.team;
   }
   return query;
 }
@@ -73,10 +79,14 @@ export async function getOverview(
 export async function listFiringAlerts(
   env: string | undefined,
   signal?: AbortSignal,
+  team?: string,
 ): Promise<readonly unknown[]> {
-  const query: { env?: string } = {};
+  const query: { env?: string; team?: string } = {};
   if (env !== undefined) {
     query.env = env;
+  }
+  if (team !== undefined) {
+    query.team = team;
   }
   const result = await unwrap<OverviewAlertsEnvelope>(
     api().client.GET('/api/v1/overview/alerts', {
@@ -91,7 +101,12 @@ export async function listFiringAlerts(
 export function overviewKey(request: OverviewRequest) {
   return [
     'overview',
-    { env: request.env ?? null, group: request.group ?? null, kind: request.kind },
+    {
+      env: request.env ?? null,
+      group: request.group ?? null,
+      kind: request.kind,
+      team: request.team ?? null,
+    },
   ] as const;
 }
 
@@ -99,10 +114,14 @@ export function overviewKey(request: OverviewRequest) {
  * The overview of a question, refetched every 10 s while the tab is visible. The previous answer
  * stays on screen while a changed question loads (no blank table between two filters).
  */
-export function useOverviewQuery(request: OverviewRequest): UseQueryResult<Enveloped<Overview>> {
+export function useOverviewQuery(
+  request: OverviewRequest,
+  enabled = true,
+): UseQueryResult<Enveloped<Overview>> {
   return useQuery({
     queryKey: overviewKey(request),
     queryFn: ({ signal }) => getOverview(request, signal),
+    enabled,
     refetchInterval: OVERVIEW_REFRESH_MS,
     refetchIntervalInBackground: false,
     placeholderData: (previous) => previous,
@@ -116,10 +135,11 @@ export function useOverviewQuery(request: OverviewRequest): UseQueryResult<Envel
 export function useFiringAlertsQuery(
   env: string | undefined,
   enabled: boolean,
+  team?: string,
 ): UseQueryResult<readonly unknown[]> {
   return useQuery({
-    queryKey: ['overview', 'alerts', 'active', env ?? null] as const,
-    queryFn: ({ signal }) => listFiringAlerts(env, signal),
+    queryKey: ['overview', 'alerts', 'active', env ?? null, team ?? null] as const,
+    queryFn: ({ signal }) => listFiringAlerts(env, signal, team),
     enabled,
     refetchInterval: OVERVIEW_REFRESH_MS,
     refetchIntervalInBackground: false,

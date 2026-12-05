@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert.routing;
 
+import io.argos.server.alert.api.AlertNotification;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.storage.postgres.alert.audience.AudienceRepository;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository.CreateResult;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository.HistoryRow;
@@ -16,6 +18,7 @@ import io.argos.server.storage.query.lookup.AppDirectory.AppInfo;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,8 +37,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code /alerts/routing/*} (ADR-0010 C-274). Every change validates the object ({@link
  * RoutingCodec}: {@code 400 invalid_request} with one detail per field), checks the limits ({@code
  * 400 limit_exceeded}: {@value #MAX_POLICIES} policies, {@value #MAX_INHIBITIONS} inhibition rules)
- * and that the channels exist, writes {@code alert_policy_history} (no audit event, C-274 (6)) and
- * reloads the engine's routing.
+ * and that the channels, teams and users exist (C-284 (5)), writes {@code alert_policy_history} (no
+ * audit event, C-274 (6)) and reloads the engine's routing.
  */
 public class RoutingService {
 
@@ -49,14 +52,33 @@ public class RoutingService {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  /** Users a preview lists at most (the rest are counted). */
+  public static final int MAX_PREVIEW_USERS = 100;
+
   private final RoutingRepository repository;
   private final AppDirectory apps;
   private final AlertEngine engine;
+  private final AudienceRepository people;
 
   public RoutingService(RoutingRepository repository, AppDirectory apps, AlertEngine engine) {
+    this(repository, apps, engine, null);
+  }
+
+  /**
+   * The service.
+   *
+   * @param people the teams and subscriptions (C-284), or null: previews show no team or
+   *     subscription and policy team and user targets are not checked
+   */
+  public RoutingService(
+      RoutingRepository repository,
+      AppDirectory apps,
+      AlertEngine engine,
+      AudienceRepository people) {
     this.repository = repository;
     this.apps = apps;
     this.engine = engine;
+    this.people = people;
   }
 
   /**
@@ -105,7 +127,7 @@ public class RoutingService {
   /** Creates a policy at the end of the list. */
   public PolicyView createPolicy(JsonNode body, UUID actor) {
     RoutingCodec.PolicySpec spec = RoutingCodec.parsePolicy(body);
-    checkChannels(spec.channels());
+    checkTargets(spec);
     UUID id = UUID.randomUUID();
     CreateResult r =
         repository.insertPolicy(
@@ -130,7 +152,7 @@ public class RoutingService {
       throw new ApiException(ErrorCode.NOT_FOUND);
     }
     RoutingCodec.PolicySpec spec = RoutingCodec.parsePolicy(body);
-    checkChannels(spec.channels());
+    checkTargets(spec);
     if (repository
         .updatePolicy(
             id,
@@ -237,6 +259,32 @@ public class RoutingService {
     return repository.history(limit);
   }
 
+  /** Users the recipient directory lists at most. */
+  public static final int MAX_DIRECTORY_USERS = 2_000;
+
+  /**
+   * The teams and users a policy can name (ADR-0010 C-284 (5)): every team with its member count
+   * and settings, and the enabled users with whether they have an address (never the address).
+   *
+   * @param teams the teams by name
+   * @param users the users by name, at most {@value #MAX_DIRECTORY_USERS}
+   * @param truncated whether more users exist
+   */
+  public record Directory(
+      List<Audience.Team> teams, List<AudienceRepository.UserRef> users, boolean truncated) {}
+
+  /** The recipient directory of the policy editor. */
+  public Directory directory() {
+    if (people == null) {
+      return new Directory(List.of(), List.of(), false);
+    }
+    List<Audience.Team> teams = new ArrayList<>(Audiences.load(people).teams().values());
+    List<AudienceRepository.UserRef> users = people.activeUsers(MAX_DIRECTORY_USERS + 1);
+    boolean truncated = users.size() > MAX_DIRECTORY_USERS;
+    return new Directory(
+        teams, truncated ? users.subList(0, MAX_DIRECTORY_USERS) : users, truncated);
+  }
+
   // --- preview --------------------------------------------------------------------------------
 
   /**
@@ -245,9 +293,17 @@ public class RoutingService {
    * @param severity {@code warn} or {@code critical}, or null for a label set without one
    * @param labels the evaluated labels
    * @param matched the matched policies in order
-   * @param targets the channels with their source
+   * @param targets the channels with their source (rule or policy)
    * @param inhibitionRules the enabled inhibition rules that have these labels as a target
    * @param inhibitedBy the active alert that would hold the notification now, if any
+   * @param recipients every target with its first source (C-284 (5): rule and policy channels,
+   *     teams' channels and members, policy users, subscriptions), at most {@value
+   *     #MAX_PREVIEW_USERS} users
+   * @param teams the teams that receive the notification, each once, with the policy that named it
+   *     (null: it owns the application)
+   * @param usersOmitted the users left out of {@code recipients}
+   * @param teamNames the names of the teams of {@code recipients} and {@code teams}
+   * @param userNames the names of the users of {@code recipients}
    */
   public record PreviewResult(
       String severity,
@@ -255,7 +311,20 @@ public class RoutingService {
       List<NotificationPolicy> matched,
       List<RoutingConfig.Target> targets,
       List<InhibitionRule> inhibitionRules,
-      Optional<AlertEngine.InhibitionView> inhibitedBy) {}
+      Optional<AlertEngine.InhibitionView> inhibitedBy,
+      List<RoutingConfig.Recipient> recipients,
+      List<PreviewTeam> teams,
+      int usersOmitted,
+      Map<UUID, String> teamNames,
+      Map<UUID, String> userNames) {}
+
+  /**
+   * A team of a preview.
+   *
+   * @param team the team with its settings
+   * @param policyId the policy that named it, or null: it owns the application
+   */
+  public record PreviewTeam(Audience.Team team, UUID policyId) {}
 
   /**
    * The routing of a rule (need not be saved) or a label set ({@code POST /alerts/routing/preview},
@@ -283,9 +352,17 @@ public class RoutingService {
     }
     Map<String, String> extra = RoutingCodec.parseLabelSet(labelNode, "labels");
     RoutingConfig config = RoutingConfigs.load(repository);
+    Audience audience = people == null ? Audience.EMPTY : Audiences.load(people);
     List<PreviewResult> out = new ArrayList<>();
     if (!hasRule) {
-      out.add(result(config, extra.get("severity"), AlertLabels.of(extra, extra), List.of()));
+      out.add(
+          result(
+              config,
+              audience,
+              null,
+              extra.get("severity"),
+              AlertLabels.of(extra, extra),
+              List.of()));
       return out;
     }
     RuleSpec spec = RuleCodec.parse(ruleNode);
@@ -325,14 +402,61 @@ public class RoutingService {
       b.putIfAbsent("severity", sev);
       List<UUID> channels =
           sev.equals("critical") ? spec.channels().critical() : spec.channels().warn();
-      out.add(result(config, sev, AlertLabels.of(b, own), channels));
+      out.add(result(config, audience, app, sev, AlertLabels.of(b, own), channels));
     }
     return out;
   }
 
   private PreviewResult result(
-      RoutingConfig config, String severity, Map<String, String> labels, List<UUID> channels) {
+      RoutingConfig config,
+      Audience audience,
+      AppInfo app,
+      String severity,
+      Map<String, String> labels,
+      List<UUID> channels) {
     RoutingConfig.Route route = config.route(labels, channels);
+    AlertNotification.Severity sev =
+        "critical".equals(severity)
+            ? AlertNotification.Severity.CRITICAL
+            : AlertNotification.Severity.WARN;
+    RoutingConfig.PeopleRoute people =
+        config.route(
+            labels,
+            channels,
+            audience,
+            app == null ? null : app.appId(),
+            app == null ? null : app.appGroup(),
+            sev,
+            AlertNotification.Kind.FIRING);
+    List<RoutingConfig.Recipient> recipients = new ArrayList<>();
+    int users = 0;
+    int omitted = 0;
+    Set<UUID> teamIds = new LinkedHashSet<>();
+    Set<UUID> userIds = new LinkedHashSet<>();
+    for (RoutingConfig.Recipient r : people.recipients()) {
+      if (r.user()) {
+        if (users >= MAX_PREVIEW_USERS) {
+          omitted++;
+          continue;
+        }
+        users++;
+        userIds.add(r.id());
+      }
+      if (r.teamId() != null) {
+        teamIds.add(r.teamId());
+      }
+      recipients.add(r);
+    }
+    List<PreviewTeam> teams = previewTeams(audience, people, app, sev);
+    teams.forEach(t -> teamIds.add(t.team().id()));
+    Map<UUID, String> teamNames = new HashMap<>();
+    for (UUID id : teamIds) {
+      Audience.Team t = audience.team(id);
+      if (t != null) {
+        teamNames.put(id, t.name());
+      }
+    }
+    Map<UUID, String> userNames = this.people == null ? Map.of() : this.people.userNames(userIds);
     List<InhibitionRule> targeting = config.inhibitionsTargeting(labels);
     Optional<AlertEngine.InhibitionView> by = Optional.empty();
     if (!targeting.isEmpty()) {
@@ -342,19 +466,75 @@ public class RoutingService {
         LOG.debug("The alert engine did not answer the preview: {}", e.getMessage());
       }
     }
-    return new PreviewResult(severity, labels, route.matched(), route.targets(), targeting, by);
+    return new PreviewResult(
+        severity,
+        labels,
+        route.matched(),
+        route.targets(),
+        targeting,
+        by,
+        recipients,
+        teams,
+        omitted,
+        teamNames,
+        userNames);
+  }
+
+  /**
+   * The teams that receive a previewed FIRING notification: those named by its matched policies,
+   * then those owning the application, each once, when its settings take the severity.
+   */
+  private static List<PreviewTeam> previewTeams(
+      Audience audience,
+      RoutingConfig.PeopleRoute route,
+      AppInfo app,
+      AlertNotification.Severity sev) {
+    List<PreviewTeam> out = new ArrayList<>();
+    Set<UUID> seen = new LinkedHashSet<>();
+    for (NotificationPolicy p : route.matched()) {
+      for (UUID id : p.teams()) {
+        Audience.Team t = audience.team(id);
+        if (t != null && t.receives(sev, AlertNotification.Kind.FIRING) && seen.add(id)) {
+          out.add(new PreviewTeam(t, p.id()));
+        }
+      }
+    }
+    if (app != null) {
+      for (Audience.Team t : audience.owners(app.appId(), app.appGroup())) {
+        if (t.receives(sev, AlertNotification.Kind.FIRING) && seen.add(t.id())) {
+          out.add(new PreviewTeam(t, null));
+        }
+      }
+    }
+    return out;
   }
 
   // --- helpers --------------------------------------------------------------------------------
 
-  private void checkChannels(List<UUID> channels) {
-    if (channels.isEmpty()) {
-      return;
+  /** Checks that the channels, teams and users of a policy exist ({@code 400 invalid_request}). */
+  private void checkTargets(RoutingCodec.PolicySpec spec) {
+    ApiException e = null;
+    if (!spec.channels().isEmpty()
+        && repository.liveChannels(spec.channels()).size() != spec.channels().size()) {
+      e = invalid(e).detail("channels", "channel_not_found");
     }
-    if (repository.liveChannels(channels).size() != channels.size()) {
-      throw new ApiException(ErrorCode.INVALID_REQUEST, "The notification policy is invalid")
-          .detail("channels", "channel_not_found");
+    if (!spec.teams().isEmpty()
+        && repository.liveTeams(spec.teams()).size() != spec.teams().size()) {
+      e = invalid(e).detail("teams", "team_not_found");
     }
+    if (!spec.users().isEmpty()
+        && repository.liveUsers(spec.users()).size() != spec.users().size()) {
+      e = invalid(e).detail("users", "user_not_found");
+    }
+    if (e != null) {
+      throw e;
+    }
+  }
+
+  private static ApiException invalid(ApiException e) {
+    return e != null
+        ? e
+        : new ApiException(ErrorCode.INVALID_REQUEST, "The notification policy is invalid");
   }
 
   private void reload() {

@@ -2,12 +2,15 @@
 //
 // Name, description and sharing of a dashboard: the create dialog of the list (with the starting
 // template and its applications) and the "rename and share" dialog of the editor. The limits are
-// the server's (title 1 to 120 characters, description at most 500, private or shared).
+// the server's (title 1 to 120 characters, description at most 500, private, shared or shared with
+// 1 to 10 teams: ADR-0010 C-284 (3)). Team names are typed strings: SafeText only.
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { App } from '../../api/apps';
 import type { Visibility } from '../../api/customDashboards';
+import { useTeams } from '../../api/teams';
+import { SafeText } from '../../components/SafeText';
 
 import { AppsSelect } from './AppsSelect';
 import { MAX_DESCRIPTION_CHARS, MAX_TITLE_CHARS } from './definition';
@@ -19,6 +22,8 @@ export interface SettingsValue {
   readonly title: string;
   readonly description: string;
   readonly visibility: Visibility;
+  /** The teams of a team dashboard (1 to 10). */
+  readonly teamIds: readonly string[];
   /** Create dialog only: the starting point ('empty' or a template) and its applications. */
   readonly start: 'empty' | TemplateKind;
   readonly apps: readonly number[];
@@ -37,7 +42,10 @@ export interface SettingsDialogProps {
   readonly onClose: () => void;
 }
 
-const VISIBILITIES: readonly Visibility[] = ['private', 'shared'];
+const VISIBILITIES: readonly Visibility[] = ['private', 'team', 'shared'];
+
+/** Teams a dashboard is shared with at most (server limit). */
+export const DASHBOARD_TEAMS_MAX = 10;
 const STARTS: readonly ('empty' | TemplateKind)[] = ['empty', ...TEMPLATE_KINDS];
 
 /** One radio choice with its name and a help line (the help describes the radio). */
@@ -102,12 +110,21 @@ function SettingsForm({
 
   const title = value.title.trim();
   const titleError = title === '' ? t('dashboards:settings.titleRequired') : null;
+  const teamsError =
+    value.visibility === 'team' && value.teamIds.length === 0
+      ? t('dashboards:settings.teamsRequired')
+      : null;
   const submit = (): void => {
     setTouched(true);
-    if (titleError !== null) {
+    if (titleError !== null || teamsError !== null) {
       return;
     }
-    onSubmit({ ...value, title, description: value.description.trim() });
+    onSubmit({
+      ...value,
+      title,
+      description: value.description.trim(),
+      teamIds: value.visibility === 'team' ? value.teamIds : [],
+    });
   };
 
   return (
@@ -193,6 +210,23 @@ function SettingsForm({
               }}
             />
           ))}
+          {value.visibility === 'team' ? (
+            <TeamChoices
+              value={value.teamIds}
+              onChange={(teamIds) => {
+                setValue({ ...value, teamIds });
+              }}
+            />
+          ) : null}
+          {touched && teamsError !== null ? (
+            <span
+              className="cdash-field__error"
+              role="alert"
+              data-testid="cdash-settings-teams-error"
+            >
+              {teamsError}
+            </span>
+          ) : null}
         </fieldset>
         {mode === 'create' ? (
           <>
@@ -236,5 +270,54 @@ function SettingsForm({
         )}
       </form>
     </Dialog>
+  );
+}
+
+/** The teams of a team dashboard: every team with a checkbox, at most 10 chosen. */
+function TeamChoices({
+  value,
+  onChange,
+}: {
+  readonly value: readonly string[];
+  readonly onChange: (value: readonly string[]) => void;
+}) {
+  const { t } = useTranslation(['common', 'dashboards']);
+  const teams = useTeams();
+  const rows = [...(teams.data?.data ?? [])].sort((a, b) =>
+    String(a.name).localeCompare(String(b.name)),
+  );
+  const full = value.length >= DASHBOARD_TEAMS_MAX;
+  if (rows.length === 0) {
+    return (
+      <span className="cdash-muted" data-testid="cdash-settings-teams-none">
+        {teams.isPending ? t('common:component.loading.label') : t('dashboards:settings.noTeams')}
+      </span>
+    );
+  }
+  return (
+    <span className="cdash-team-choices" data-testid="cdash-settings-teams">
+      {rows.map((team) => {
+        const checked = value.includes(team.id);
+        return (
+          <label key={team.id} className="cdash-team-choice">
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={!checked && full}
+              onChange={(event) => {
+                onChange(
+                  event.target.checked ? [...value, team.id] : value.filter((v) => v !== team.id),
+                );
+              }}
+              data-testid={`cdash-settings-team-${team.id}`}
+            />
+            <SafeText value={team.name} />
+          </label>
+        );
+      })}
+      <span className="cdash-muted">
+        {t('dashboards:settings.teamsHelp', { max: DASHBOARD_TEAMS_MAX })}
+      </span>
+    </span>
   );
 }

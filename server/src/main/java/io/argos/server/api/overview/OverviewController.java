@@ -8,9 +8,9 @@ import io.argos.server.api.openapi.ArgosLimits;
 import io.argos.server.api.openapi.ArgosSource;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.ResponseEnvelope;
-import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.teams.TeamDirectory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import java.util.List;
@@ -29,11 +29,11 @@ public class OverviewController {
   private static final Set<String> ALERT_STATES = Set.of("FIRING", "ACKED");
 
   private final OverviewService overview;
-  private final AppAccessPolicy access;
+  private final TeamDirectory teams;
 
-  public OverviewController(OverviewService overview, AppAccessPolicy access) {
+  public OverviewController(OverviewService overview, TeamDirectory teams) {
     this.overview = overview;
-    this.access = access;
+    this.teams = teams;
   }
 
   /** The overview (14 §4.2). */
@@ -74,14 +74,19 @@ public class OverviewController {
       @RequestParam(value = "group", required = false) String group,
       @Parameter(description = "HTTP (default), BATCH, MESSAGE or ALL")
           @RequestParam(value = "kind", required = false)
-          String kind) {
+          String kind,
+      @Parameter(
+              description =
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+          @RequestParam(value = "team", required = false)
+          String team) {
     QueryLimits.TxKind k = QueryLimits.kind(kind);
     OverviewService.Result r =
         overview.overview(
             blankToNull(QueryLimits.text("env", env)),
             blankToNull(QueryLimits.text("group", group)),
             k,
-            access.visibility());
+            teams.visibility(team));
     return ResponseEnvelope.builder(r.overview()).truncated(r.truncated()).build();
   }
 
@@ -105,7 +110,12 @@ public class OverviewController {
           @RequestParam(value = "severity", required = false)
           String severity,
       @Parameter(description = "FIRING or ACKED") @RequestParam(value = "state", required = false)
-          String state) {
+          String state,
+      @Parameter(
+              description =
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+          @RequestParam(value = "team", required = false)
+          String team) {
     String e = blankToNull(QueryLimits.text("env", env));
     String sev = null;
     if (severity != null && !severity.isBlank()) {
@@ -121,7 +131,7 @@ public class OverviewController {
         throw new ApiException(ErrorCode.FILTER_INVALID).detail("state", "unsupported_value");
       }
     }
-    OverviewService.Alerts a = overview.alerts(e, sev, st, access.visibility());
+    OverviewService.Alerts a = overview.alerts(e, sev, st, teams.visibility(team));
     return ResponseEnvelope.builder(a.rows()).truncated(a.truncated()).build();
   }
 

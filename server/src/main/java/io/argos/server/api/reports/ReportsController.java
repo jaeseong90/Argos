@@ -15,6 +15,7 @@ import io.argos.server.auth.ObjectAccessPolicy;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.auth.VisibleApps;
+import io.argos.server.auth.teams.TeamDirectory;
 import io.argos.server.report.ReportKind;
 import io.argos.server.report.ReportScheduleService;
 import io.argos.server.report.ReportService;
@@ -93,18 +94,21 @@ public class ReportsController {
   private final AppAccessPolicy access;
   private final CursorCodec cursors;
   private final ReportRepository repository;
+  private final TeamDirectory teams;
 
   public ReportsController(
       ReportService reports,
       ReportScheduleService schedules,
       AppAccessPolicy access,
       CursorCodec cursors,
-      ReportRepository repository) {
+      ReportRepository repository,
+      TeamDirectory teams) {
     this.reports = reports;
     this.schedules = schedules;
     this.access = access;
     this.cursors = cursors;
     this.repository = repository;
+    this.teams = teams;
   }
 
   // --- reports ---------------------------------------------------------------------------------
@@ -142,7 +146,12 @@ public class ReportsController {
           @Nullable Integer limit,
       @Parameter(description = "meta.next_cursor of the previous page")
           @RequestParam(value = "cursor", required = false)
-          @Nullable String cursor) {
+          @Nullable String cursor,
+      @Parameter(
+              description =
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+          @RequestParam(value = "team", required = false)
+          @Nullable String team) {
     ArgosPrincipal p = principal();
     if (app != null) {
       if (app <= 0) {
@@ -166,7 +175,7 @@ public class ReportsController {
     if (Boolean.TRUE.equals(allApps)) {
       access.requireAll(p);
     }
-    VisibleApps visible = access.visibility(p);
+    VisibleApps visible = teams.visibility(p, team);
     ReportRepository.ReportFilter filter =
         new ReportRepository.ReportFilter(
             app,

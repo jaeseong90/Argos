@@ -317,7 +317,9 @@
       "must_change_password": "Must change password",
       "pii": "Personal data",
       "created_at": "Created",
-      "access": "Access"
+      "access": "Access",
+      "email": "E-mail",
+      "teams": "Teams"
     },
     "role": {
       "viewer": "Viewer",
@@ -362,6 +364,7 @@
     "passwordHelp": "At least {{min, number}} characters; the server also refuses common passwords.",
     "deleteTitle": "Delete user",
     "deleteImpact": "The account is anonymised and disabled and its sessions end. The audit log keeps its name. The last administrator cannot be deleted.",
+    "inUse": "Notification policies still name this user. Remove the user from those policies on the Routing screen first.",
     "description": "The people who can sign in to Argos and what each of them may do.",
     "searchPlaceholder": "Search by user name",
     "changeRole": "Change role",
@@ -389,6 +392,127 @@
       "action": "Application access",
       "title": "Change application access",
       "impact": "The user’s sessions end; the new access applies from the next sign-in."
+    },
+    "email": {
+      "label": "E-mail address",
+      "help": "Optional. Used only to send alert notifications to this user.",
+      "invalid": "Enter an address like name@example.com, or leave it empty.",
+      "action": "E-mail address",
+      "title": "Change e-mail address",
+      "impact": "No session ends. An empty address removes it.",
+      "none": "No address"
+    },
+    "teams": {
+      "label": "Teams",
+      "help": "A user with selected access also sees the services of these teams.",
+      "none": "No team",
+      "noTeams": "No team exists yet. Create teams under Administration > Teams.",
+      "search": "Filter teams",
+      "action": "Teams",
+      "title": "Change teams",
+      "impact": "When the change gives the user other applications, their sessions end.",
+      "tooMany": "A user belongs to at most {{max, number}} teams."
+    }
+  },
+  "teams": {
+    "title": "Teams",
+    "description": "Group users by team. A team's services decide which applications its members with selected access see, and which alerts reach the team.",
+    "create": "New team",
+    "search": "Search teams by name",
+    "searchPlaceholder": "Search by team name",
+    "column": {
+      "name": "Team",
+      "members": "Members",
+      "services": "Services",
+      "updated": "Updated"
+    },
+    "empty": {
+      "title": "No teams yet.",
+      "description": "Create a team, add its members and assign the services it is responsible for."
+    },
+    "noMatch": {
+      "title": "No team matches this name.",
+      "description": "Change or clear the name filter."
+    },
+    "select": {
+      "title": "Select a team",
+      "description": "Choose a team in the list to see its members, services and notifications."
+    },
+    "notFound": "This team no longer exists.",
+    "tabs": {
+      "label": "Team details",
+      "members": "Members",
+      "services": "Services",
+      "notifications": "Notifications"
+    },
+    "name": "Name",
+    "nameHelp": "1 to {{max, number}} characters, unique ignoring case.",
+    "descriptionLabel": "Description",
+    "descriptionHelp": "Optional, at most {{max, number}} characters.",
+    "createTitle": "New team",
+    "createImpact": "The team starts without members or services.",
+    "edit": "Rename",
+    "editTitle": "Change team",
+    "editImpact": "Changes the name and description only.",
+    "delete": "Delete team",
+    "deleteTitle": "Delete team",
+    "deleteImpact": "Removes the team, its memberships, services and dashboard shares. Members who saw applications only through this team lose them; their sessions end.",
+    "inUse": "Notification policies still name this team. Remove it from those policies on the Routing screen first.",
+    "save": "Save",
+    "more": "More actions for this team",
+    "memberCount_one": "{{count, number}} member",
+    "memberCount_other": "{{count, number}} members",
+    "serviceCount_one": "{{count, number}} service",
+    "serviceCount_other": "{{count, number}} services",
+    "members": {
+      "edit": "Edit members",
+      "title": "Edit members",
+      "impact": "Members with selected access gain or lose the team's services; when their applications change, their sessions end.",
+      "search": "Filter users",
+      "none": "No members yet.",
+      "noUsers": "No user matches.",
+      "scopeAll": "Sees all applications",
+      "scopeListed": "Selected access",
+      "disabled": "Disabled",
+      "tooMany": "A team has at most {{max, number}} members.",
+      "note": "Team services widen only the access of members with selected access; administrators and members with all applications see everything anyway."
+    },
+    "services": {
+      "edit": "Edit services",
+      "title": "Edit services",
+      "impact": "Members with selected access see these applications and the applications of these groups, also ones put into a group later. When a member's applications change, their sessions end.",
+      "label": "Services",
+      "help": "The applications and application groups this team is responsible for.",
+      "apps": "Applications",
+      "groups": "Application groups",
+      "none": "No services yet.",
+      "noneSelected": "Nothing selected: the team gives its members no application.",
+      "unknownApp": "Application {{id}}",
+      "tooMany": "A team has at most {{max, number}} services."
+    },
+    "notifications": {
+      "intro": "The alerts of this team's services reach it by these settings. A notification policy can also send other alerts to the team.",
+      "channels": "Alert channels",
+      "channelsHelp": "Channels that receive this team's alerts, at most {{max, number}}. A channel that a rule or a policy also uses gets each alert once.",
+      "noChannels": "No alert channel exists yet. An administrator adds channels under Alerts > Channels.",
+      "missingChannel": "A channel that no longer exists (clear it)",
+      "tooManyChannels": "A team has at most {{max, number}} channels.",
+      "memberEmail": "E-mail every member",
+      "memberEmailHelp": "{{withEmail, number}} of {{members, number}} members have an e-mail address. A member gets the e-mail only for applications they can see.",
+      "membersWithoutEmail_one": "{{count, number}} member has no address and gets nothing.",
+      "membersWithoutEmail_other": "{{count, number}} members have no address and get nothing.",
+      "noSmtp": "The server has no SMTP server configured, so no e-mail is sent. Ask the operator to set argos.alert.smtp.host.",
+      "minSeverity": "Lowest severity",
+      "minSeverityHelp": "Alerts below this severity do not reach the team.",
+      "severityWarn": "Warning and critical",
+      "severityCritical": "Critical only",
+      "includeResolved": "Also send resolved notices",
+      "reachesNobody": "With no channel and member e-mail off, this team receives nothing.",
+      "channelGone": "A chosen channel no longer exists. Clear it and save again.",
+      "invalid": "The settings are not valid. Check the fields and save again.",
+      "save": "Save notification settings",
+      "saving": "Saving…",
+      "saved": "Saved."
     }
   },
   "about": {
@@ -818,6 +942,14 @@
       "userDisabled": "User disabled",
       "roleChanged": "Role changed",
       "appAccessChanged": "Application access changed",
+      "userEmailChanged": "E-mail address changed",
+      "teamCreated": "Team created",
+      "teamUpdated": "Team changed",
+      "teamDeleted": "Team deleted",
+      "teamMembersChanged": "Team members changed",
+      "teamAppsChanged": "Team services changed",
+      "teamNotificationChanged": "Team notifications changed",
+      "userSubscriptionsChanged": "Personal alert subscriptions changed",
       "userDeleted": "User deleted",
       "appCreated": "Application created",
       "appUpdated": "Application changed",
