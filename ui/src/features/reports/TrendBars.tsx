@@ -6,6 +6,8 @@
 // attribute; prints crisply on paper), colours from the metric tokens of docs/15 §13.1 by class.
 // The values are also in a visually hidden table (docs/15 §13 "차트 대체 표"); empty buckets
 // (no requests: no rate, no mean) draw no bar.
+// Design round 5 (audit S-08): a value axis at the left (the top of the scale in the series' unit
+// and 0, 12px) with a faint line at the top, and hour labels with their unit ("14:00").
 import { useTranslation } from 'react-i18next';
 
 import { ValueText } from '../../components/ValueText';
@@ -49,40 +51,49 @@ export function TrendBars({
     <figure className="report-trend" data-testid={testId}>
       <figcaption className="report-trend__title">
         <span>{title}</span>
-        <span className="report-trend__max">{max > 0 ? formatValue(max, unit, locale) : '0'}</span>
       </figcaption>
-      <svg
-        className="report-trend__plot"
-        viewBox={`0 0 ${String(width)} ${String(HEIGHT)}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={title}
-      >
-        <line className="report-trend__axis" x1={0} x2={width} y1={HEIGHT} y2={HEIGHT} />
-        {values.map((v, i) => {
-          if (v === null || v <= 0 || max <= 0) {
-            return null;
-          }
-          const h = Math.max(1, (v / max) * (HEIGHT - 2));
-          return (
-            <rect
-              // Buckets keep their position: the index is the key.
-              key={i}
-              className={`report-trend__bar report-trend__bar--${tone}`}
-              x={i * (BAR + GAP)}
-              y={HEIGHT - h}
-              width={BAR}
-              height={h}
-            />
-          );
-        })}
-      </svg>
-      <div className="report-trend__labels" aria-hidden="true">
-        {labels.map((label, i) => (
-          <span key={label + String(i)} className="report-trend__label">
-            {i % every === 0 ? label : ''}
+      <div className="report-trend__body">
+        <div className="report-trend__scale" aria-hidden="true">
+          <span className="report-trend__max">
+            {max > 0 ? formatValue(max, unit, locale) : '0'}
           </span>
-        ))}
+          <span>0</span>
+        </div>
+        <svg
+          className="report-trend__plot"
+          viewBox={`0 0 ${String(width)} ${String(HEIGHT)}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={title}
+        >
+          <line className="report-trend__grid" x1={0} x2={width} y1={1} y2={1} />
+          <line className="report-trend__axis" x1={0} x2={width} y1={HEIGHT} y2={HEIGHT} />
+          {values.map((v, i) => {
+            if (v === null || v <= 0 || max <= 0) {
+              return null;
+            }
+            const h = Math.max(1, (v / max) * (HEIGHT - 2));
+            return (
+              <rect
+                // Buckets keep their position: the index is the key.
+                key={i}
+                className={`report-trend__bar report-trend__bar--${tone}`}
+                x={i * (BAR + GAP)}
+                y={HEIGHT - h}
+                width={BAR}
+                height={h}
+              />
+            );
+          })}
+        </svg>
+        <span />
+        <div className="report-trend__labels" aria-hidden="true">
+          {labels.map((label, i) => (
+            <span key={label + String(i)} className="report-trend__label">
+              {i % every === 0 ? label : ''}
+            </span>
+          ))}
+        </div>
       </div>
       <table className="report-sr-only">
         <caption>{title}</caption>

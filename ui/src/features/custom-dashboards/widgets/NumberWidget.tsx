@@ -93,6 +93,12 @@ export function NumberWidget({ options, env }: NumberWidgetProps) {
       className={`cdash-number${single ? '' : ' cdash-number--multi'}`}
       data-testid="cdash-widget-number"
     >
+      {/* The thresholds first, on one muted line (audit A-10: at the bottom they were cut by the
+          widget's height); the line is kept when empty, so the figures of a row of number
+          widgets line up. */}
+      <p className="cdash-muted cdash-number__thresholds">
+        {thresholds.length === 0 ? '\u00a0' : thresholds.join(' · ')}
+      </p>
       <ul className="cdash-number__list">
         {apps.map((appId, index) => {
           const value = queries[index]?.data?.data.tiles[options.metric] ?? null;
@@ -114,25 +120,23 @@ export function NumberWidget({ options, env }: NumberWidgetProps) {
                   )}
                 </span>
               )}
-              <KpiValue
-                value={value}
-                unit={unit}
-                size={single ? 'large' : 'default'}
-                className="cdash-number__value"
-              />
-              {level === 'none' || level === 'ok' ? null : (
-                <span className={`cdash-number__state cdash-number__state--${level}`}>
-                  {t(`dashboards:widget.number.state.${level}`)}
-                </span>
-              )}
+              <span className="cdash-number__figure">
+                <KpiValue
+                  value={value}
+                  unit={unit}
+                  size={single ? 'large' : 'default'}
+                  className="cdash-number__value"
+                />
+                {level === 'none' || level === 'ok' ? null : (
+                  <span className={`cdash-number__state cdash-number__state--${level}`}>
+                    {t(`dashboards:widget.number.state.${level}`)}
+                  </span>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {/* The line is kept when empty, so the figures of a row of number widgets line up. */}
-      <p className="cdash-muted cdash-number__thresholds">
-        {thresholds.length === 0 ? '\u00a0' : thresholds.join(' · ')}
-      </p>
     </div>
   );
 }

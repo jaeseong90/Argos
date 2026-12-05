@@ -13,7 +13,7 @@
 // Collection health) as a segmented control, the table in a card whose toolbar holds the
 // application select, the archived switch and the automatic archive rule as an info tip. An agent
 // older than the server (GET /about version; the server serves its own agent version, C-273) gets
-// an "Update available" mark next to its version, unless the server already calls it outdated or
+// an "Update" mark next to its version, unless the server already calls it outdated or
 // unsupported (`compat`).
 import { useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -39,9 +39,12 @@ import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
 import { Hint } from '../../../components/Hint';
 import { InfoTip } from '../../../components/InfoTip';
+import { InstanceName } from '../../../components/InstanceName';
 import { LoadingState } from '../../../components/LoadingState';
+import { NavIcon } from '../../../components/NavIcon';
 import { PageHeader } from '../../../components/PageHeader';
 import { RowActions, type RowAction } from '../../../components/RowActions';
+import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import { Segmented } from '../../../components/Segmented';
 import { StatusBadge } from '../../../components/StatusBadge';
@@ -53,6 +56,7 @@ import { useUrlState } from '../../../state/useUrlState';
 import { MISSING_DASH } from '../../../utils/missing';
 import { compatOf, ipModeOf, warnReasons } from '../../instances/header/model';
 import { instanceUrl } from '../../instances/links';
+import { STATE_COLUMN_WIDTH } from '../../instances/listModel';
 import { CollectionRanking } from '../collection/CollectionRanking';
 import { AdminAppPicker } from '../common/AdminAppPicker';
 import { RelativeTimeCell, ROW_ACTIONS_WIDTH } from '../common/cells';
@@ -184,13 +188,16 @@ export function AdminInstancesPage() {
     }
   };
 
+  // The ten columns fit 1366×768 without a sideways scroll (readability audit X-09, C-283 (4)):
+  // the state badge has room for "Not responding", the instance name keeps its distinguishing tail
+  // (InstanceName, X-01) and opens the instance, a version or hash mark is a short badge or icon
+  // with its explanation in a hint, and the cut values are read through the truncation peek.
   const columns: DataTableColumn<Instance>[] = [
     {
       id: 'state',
       header: t('admin:instances.column.state'),
       value: (row) => row.state,
-      // The nine columns of 05 §2.11-2 fit 1366 without a sideways scroll (round 3 review P1 5).
-      width: 112,
+      width: STATE_COLUMN_WIDTH,
       render: (row) => (
         <StatusBadge
           status={row.state}
@@ -203,15 +210,24 @@ export function AdminInstancesPage() {
       id: 'name',
       header: t('admin:instances.column.name'),
       value: (row) => row.name,
-      width: 144,
+      width: 120,
       grow: 2,
-      render: (row) => <SafeText value={row.name} data-testid="admin-instance-name" />,
+      render: (row) => (
+        <SafeLink
+          href={instanceUrl(row.app.app_id, row.instance_id, carried)}
+          onNavigate={(path) => {
+            void navigate(path);
+          }}
+        >
+          <InstanceName name={row.name} data-testid="admin-instance-name" />
+        </SafeLink>
+      ),
     },
     {
       id: 'agent_version',
       header: t('admin:instances.column.agent_version'),
       value: (row) => row.agent_version,
-      width: 168,
+      width: 136,
       render: (row) => {
         const compat = compatOf(row);
         const agentVersion = row.agent_version === null ? null : String(row.agent_version);
@@ -221,25 +237,31 @@ export function AdminInstancesPage() {
           olderThanServer(agentVersion, serverVersion);
         return (
           <span
-            className="admin-cell-line"
+            className="admin-cell-split"
             data-compat={compat ?? undefined}
             data-older={older ? 'true' : 'false'}
           >
             <SafeText value={row.agent_version} mono />
             {compat === 'old' ? (
-              <span className="admin-badge admin-badge--warn" data-testid="admin-instance-compat">
-                {' '}
+              <span
+                className="admin-badge admin-badge--sm admin-badge--warn"
+                data-testid="admin-instance-compat"
+              >
                 {t('admin:instances.compatOld')}
               </span>
             ) : compat === 'unsupported' ? (
-              <span className="admin-badge admin-badge--error" data-testid="admin-instance-compat">
-                {' '}
+              <span
+                className="admin-badge admin-badge--sm admin-badge--error"
+                data-testid="admin-instance-compat"
+              >
                 {t('admin:instances.compatUnsupported')}
               </span>
             ) : older && serverVersion !== null ? (
               <Hint title={t('admin:instances.updateTooltip', { version: serverVersion })}>
-                <span className="admin-badge admin-badge--info" data-testid="admin-instance-update">
-                  {' '}
+                <span
+                  className="admin-badge admin-badge--sm admin-badge--info"
+                  data-testid="admin-instance-update"
+                >
                   {t('admin:instances.updateAvailable')}
                 </span>
               </Hint>
@@ -252,17 +274,26 @@ export function AdminInstancesPage() {
       id: 'config_hash',
       header: t('admin:instances.column.config_hash'),
       value: (row) => row.config_hash,
-      width: 96,
+      width: 104,
       render: (row) => {
         const drift = hasConfigDrift(row, majority);
         return (
           <span
-            className={drift ? 'admin-drift' : undefined}
+            className={drift ? 'admin-cell-split admin-drift' : 'admin-cell-split'}
             data-drift={drift ? 'true' : 'false'}
             data-testid="admin-instance-config-hash"
           >
             <SafeText value={row.config_hash} mono />
-            {drift ? <span> {t('admin:instances.drift')}</span> : null}
+            {drift ? (
+              <Hint title={t('admin:instances.driftHint')}>
+                <span className="admin-drift__mark" data-testid="admin-instance-drift">
+                  <span aria-hidden="true">
+                    <NavIcon name="notice-warn" />
+                  </span>
+                  <span className="visually-hidden">{t('admin:instances.drift')}</span>
+                </span>
+              </Hint>
+            ) : null}
           </span>
         );
       },
@@ -272,8 +303,9 @@ export function AdminInstancesPage() {
       header: t('admin:instances.column.last_heartbeat'),
       value: (row) => row.last_heartbeat_at,
       kind: 'datetime',
-      // "12 s ago" with the exact time in the tooltip: a full date-time took 148 px.
-      width: 96,
+      // "12 s ago" with the exact time and its UTC offset in the hint: no zone in the header.
+      timeZone: false,
+      width: 104,
       render: (row) => <RelativeTimeCell iso={row.last_heartbeat_at} now={now} />,
     },
     {
@@ -300,7 +332,7 @@ export function AdminInstancesPage() {
         row.modules_disabled === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
         ) : row.modules_disabled.length === 0 ? (
-          <span>{t('admin:instances.noModulesDisabled')}</span>
+          <span className="admin-muted">{t('admin:instances.noModulesDisabled')}</span>
         ) : (
           <SafeText value={row.modules_disabled.join(', ')} />
         ),

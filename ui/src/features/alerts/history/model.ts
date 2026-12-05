@@ -5,6 +5,7 @@
 import {
   ACK_NOTE_MAX_CHARS,
   MUTE_MAX_MS,
+  type AlertChannel,
   type AlertEvent,
   type AlertEventItem,
   type AlertMuteRequest,
@@ -25,6 +26,20 @@ export function pinnedRows(
     .map((item, index) => ({ item, index }))
     .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
     .map(({ item }) => item);
+}
+
+/**
+ * The channel status strip (design round 5, audit S-09): channels that fail now first (most
+ * consecutive failures first), then the others in the server's order.
+ */
+export function channelStatusOrder(channels: readonly AlertChannel[]): AlertChannel[] {
+  return channels
+    .map((channel, index) => ({ channel, index }))
+    .sort(
+      (a, b) =>
+        b.channel.consecutive_failures - a.channel.consecutive_failures || a.index - b.index,
+    )
+    .map(({ channel }) => channel);
 }
 
 export interface SeverityCounts {

@@ -62,6 +62,20 @@ export interface CommandsTabProps {
 /** History refresh while a command of this tab runs. */
 const HISTORY_REFRESH_MS = 2_000;
 
+/**
+ * Commands that only read the JVM's state (no effect on the application); the others change or
+ * load the running JVM (configuration reload, heap histogram, GC run). The tab shows them as two
+ * groups so that a reading command is never next to one that pauses the JVM (readability audit
+ * O-06, ADR-0010 C-283).
+ */
+export const READ_COMMANDS: readonly CommandType[] = [
+  'thread_dump',
+  'thread_stack',
+  'self_diagnosis',
+  'loaded_classes',
+  'env_dump',
+];
+
 function typeLabelKey(type: string): `commands:type.${CommandType | 'unknown'}` {
   return isCommandType(type) ? `commands:type.${type}` : 'commands:type.unknown';
 }
@@ -71,6 +85,8 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
   const format = useFormat();
   const headingId = useId();
   const historyId = useId();
+  const readGroupId = useId();
+  const impactGroupId = useId();
   const access = useCommandAccess();
   const instanceId = instance.instance_id;
   const runner = useCommandRun(instanceId);
@@ -97,6 +113,11 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
     return Number.isNaN(ms) ? null : ms;
   };
   const rows = history.data ?? [];
+  const readTypes = allowedTypes.filter((type) => READ_COMMANDS.includes(type));
+  const impactTypes = allowedTypes.filter((type) => !READ_COMMANDS.includes(type));
+  const runButton = (type: CommandType) => (
+    <RunCommandButton key={type} type={type} runner={runner} availableAt={availableAt(type)} />
+  );
 
   const columns: DataTableColumn<CommandView>[] = [
     {
@@ -232,15 +253,35 @@ export function CommandsTab({ appId, instance }: CommandsTabProps) {
           </Notice>
         ) : (
           <>
-            <div className="cmd-buttons" role="group" aria-label={t('commands:tab.run')}>
-              {allowedTypes.map((type) => (
-                <RunCommandButton
-                  key={type}
-                  type={type}
-                  runner={runner}
-                  availableAt={availableAt(type)}
-                />
-              ))}
+            <div className="cmd-groups">
+              {readTypes.length === 0 ? null : (
+                <div
+                  className="cmd-group"
+                  role="group"
+                  aria-labelledby={readGroupId}
+                  data-testid="command-group-read"
+                >
+                  <h3 id={readGroupId} className="cmd-group__title">
+                    {t('commands:tab.groupRead')}
+                  </h3>
+                  <p className="cmd-group__note">{t('commands:tab.groupReadNote')}</p>
+                  <div className="cmd-buttons">{readTypes.map(runButton)}</div>
+                </div>
+              )}
+              {impactTypes.length === 0 ? null : (
+                <div
+                  className="cmd-group cmd-group--impact"
+                  role="group"
+                  aria-labelledby={impactGroupId}
+                  data-testid="command-group-impact"
+                >
+                  <h3 id={impactGroupId} className="cmd-group__title">
+                    {t('commands:tab.groupImpact')}
+                  </h3>
+                  <p className="cmd-group__note">{t('commands:tab.groupImpactNote')}</p>
+                  <div className="cmd-buttons">{impactTypes.map(runButton)}</div>
+                </div>
+              )}
             </div>
             {instance.state !== 'UP' && instance.state !== 'WARN' ? (
               <p className="cmd-muted" data-testid="command-offline-hint">

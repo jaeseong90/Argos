@@ -203,7 +203,7 @@ describe('overview: request and rows (docs/14 §4.2, 05 §2.10)', () => {
     expect(screen.getByTestId('overview-basis')).toHaveTextContent('last 5 minutes');
   });
 
-  it('T-UI-008 colours the status badges and pins abnormal applications on top (T-UI-004)', async () => {
+  it('T-UI-008 colours the status badges and pins abnormal applications on top (T-UI-004, T-UI-095h short status)', async () => {
     answer();
     await openOverview();
     // Default order: abnormal (DOWN, STALE, WARN) first, worst first, then the rest by name.
@@ -222,6 +222,15 @@ describe('overview: request and rows (docs/14 §4.2, 05 §2.10)', () => {
       const badge = within(row).getByTestId(`overview-status-${id}`);
       expect(badge).toHaveClass(`status-badge--${status.toLowerCase()}`);
     }
+    // T-UI-095h (audit A-02): the dense row shows the abbreviated label of the same word, the full
+    // label stays for assistive technology; the deploy cell leads with the short time.
+    const stale = within(screen.getByTestId('overview-row-3')).getByTestId('overview-status-3');
+    expect(stale.querySelector('.status-badge__label')).toHaveTextContent('Not resp.');
+    expect(stale.querySelector('.status-badge__label')).toHaveAttribute('aria-hidden', 'true');
+    expect(stale).toHaveTextContent('Not responding');
+    const deploy = screen.getByTestId('overview-cell-deploy-1');
+    expect(deploy.firstElementChild?.tagName).toBe('TIME');
+    expect(deploy).toHaveTextContent('1.4.2');
   });
 
   it('T-UI-004 sorts by error rate, p95 and alerts through the URL; abnormal apps stay pinned', async () => {
@@ -438,7 +447,7 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     expect(screen.getByTestId('overview-table')).toBeInTheDocument();
   });
 
-  it('T-UI-008 a tile shows every required item; DOWN, WARN and STALE tiles take their status tone and link to the dashboard with the range', async () => {
+  it('T-UI-008 T-UI-095h a tile shows every required item; DOWN, WARN and STALE tiles take their status tone and link to the dashboard with the range', async () => {
     localStorage.removeItem('argos.ui.overviewView');
     answer();
     await openOverview('from=2026-11-23T08:00:00.000Z&to=2026-11-23T09:00:00.000Z&kind=ALL');
@@ -446,7 +455,7 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     const stale = screen.getByTestId('overview-card-3');
     expect(stale).toHaveClass('overview-card--stale');
     expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('Not responding');
-    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('1 instance not up');
+    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('1 not up');
     expect(screen.getByTestId('overview-card-2')).toHaveClass('overview-card--down');
     expect(screen.getByTestId('overview-card-4')).toHaveClass('overview-card--warn');
     // The faint tint is for the critical tiles only (round 3): DOWN, or a critical alert firing;
@@ -459,8 +468,18 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     const payments = screen.getByTestId('overview-card-4');
     const firing = within(payments).getByTestId('overview-cell-firing-4');
     expect(firing).toHaveAttribute('data-state', 'firing');
+    // T-UI-095h (audit A-01): one badge, the most severe ("Critical 1"), on the status row; both
+    // counts in the data attributes and the text for assistive technology. The name owns its line.
     expect(firing).toHaveTextContent('Critical 1');
-    expect(firing).toHaveTextContent('Warning 2');
+    expect(firing).not.toHaveTextContent('Warning 2');
+    expect(firing).toHaveAttribute('data-critical', '1');
+    expect(firing).toHaveAttribute('data-warn', '2');
+    expect(firing).toHaveTextContent('2 warnings');
+    expect(firing.closest('.overview-card__head')).not.toBeNull();
+    expect(payments.querySelector('.overview-card__title [data-state]')).toBeNull();
+    expect(
+      within(payments).getByTestId('overview-cell-tps-4').querySelector('.overview-card__unit'),
+    ).toHaveTextContent('/s');
     expect(within(payments).getByTestId('overview-cell-batches-4')).toHaveAttribute(
       'data-value',
       '2',
@@ -967,7 +986,8 @@ describe('overview: panels (05 §2.10, ADR-0010 C-212 (2))', () => {
       panel.querySelector('[data-alert-id="0f9a3c1e-0000-4000-8000-000000000022"]') as HTMLElement,
     ).getByTestId('alert-row-rule');
     expect(rule).toHaveTextContent(longRule);
-    expect(rule).toHaveAttribute('title', longRule);
+    // The full name: the truncation peek, not a title attribute (ADR-0010 C-283 (3)).
+    expect(rule).not.toHaveAttribute('title');
   });
 });
 

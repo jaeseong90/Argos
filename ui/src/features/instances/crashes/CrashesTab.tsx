@@ -54,7 +54,7 @@ export function CrashesTab({ instanceId }: CrashesTabProps) {
       render: (row) => (
         <SafeText
           value={row.summary === '' ? null : row.summary}
-          showTitle={false}
+          peek={false}
           className="crashes-tab__summary"
         />
       ),
@@ -71,7 +71,7 @@ export function CrashesTab({ instanceId }: CrashesTabProps) {
       header: t('instance:crashes.column.file'),
       value: (row) => row.file_name,
       grow: 1,
-      render: (row) => <SafeText value={row.file_name} mono showTitle={false} />,
+      render: (row) => <SafeText value={row.file_name} mono peek={false} />,
     },
     {
       id: 'size',
@@ -110,7 +110,6 @@ export function CrashesTab({ instanceId }: CrashesTabProps) {
           rows={reports}
           rowKey={(row) => String(row.crash_id)}
           dataComplete
-          density="dense"
           onRowOpen={(row) => {
             setSelected(row.crash_id);
           }}
@@ -135,7 +134,7 @@ export function CrashesTab({ instanceId }: CrashesTabProps) {
             <dd>{format.dateTimeWithOffset(Date.parse(chosen.ts))}</dd>
             <dt>{t('instance:crashes.column.file')}</dt>
             <dd>
-              <SafeText value={chosen.file_name} mono showTitle={false} />
+              <SafeText value={chosen.file_name} mono peek={false} />
             </dd>
             <dt>{t('instance:crashes.modified')}</dt>
             <dd>{format.dateTimeWithOffset(Date.parse(chosen.file_modified_at))}</dd>

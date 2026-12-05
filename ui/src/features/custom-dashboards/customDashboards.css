@@ -127,7 +127,7 @@
 
 .cdash-card__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 
@@ -855,6 +855,15 @@
   min-width: 0;
 }
 
+/* The value and its state on one line ("1.87s Critical"), so a one-row widget has room for both. */
+.cdash-number__figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+}
+
 .cdash-number__item--warn .cdash-number__value {
   color: var(--status-warn-text);
 }
@@ -882,7 +891,10 @@
 }
 
 .cdash-number__thresholds {
+  flex: none;
   margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

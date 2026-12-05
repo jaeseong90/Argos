@@ -11,72 +11,249 @@
   gap: var(--space-3);
 }
 
+/* Filter bar (design round 5, audit S-04): the searched text first and widest, then how it
+   matches, the logger prefix and the instance; the buttons at the end of the same row. */
 .logs-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
 }
 
 .logs-filters__field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  font-size: var(--fs-sm);
+  min-width: 0;
   color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
-.logs-filters__field input,
-.logs-filters__field select {
-  height: 32px;
-  min-width: 160px;
+.logs-filters__field--search {
+  flex: 1 1 280px;
+}
+
+.logs-filters__field input {
+  height: var(--control-h);
+  min-width: 180px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
+  font-size: var(--fs-md);
 }
 
-.logs-filters__levels {
+.logs-filters__actions {
   display: flex;
   gap: var(--space-2);
-  align-items: center;
-  height: 32px;
 }
 
-.logs-filters__levels label {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  color: var(--color-text);
-}
-
+/* Level toggles: the filter and the legend of the bars. A pressed pill shows its colour and the
+   number of lines in the range; a released one is a quiet outline. */
 .logs-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
 }
 
+.logs-levels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.logs-levels__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.logs-level-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.logs-level-toggle:hover {
+  background: var(--color-hover);
+}
+
+.logs-level-toggle:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.logs-level-toggle__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--status-unknown);
+  border-radius: 3px;
+}
+
+.logs-level-toggle[aria-pressed='true'] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.logs-level-toggle--error[aria-pressed='true'] {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+}
+
+.logs-level-toggle--warn[aria-pressed='true'] {
+  border-color: var(--status-stale-border);
+  background: var(--status-stale-bg);
+}
+
+.logs-level-toggle[aria-pressed='true'] .logs-level-toggle__dot {
+  border-color: transparent;
+  background: var(--status-unknown);
+}
+
+.logs-level-toggle--error .logs-level-toggle__dot {
+  border-color: var(--status-down);
+}
+
+.logs-level-toggle--error[aria-pressed='true'] .logs-level-toggle__dot {
+  background: var(--status-down);
+}
+
+.logs-level-toggle--warn .logs-level-toggle__dot {
+  border-color: var(--status-stale);
+}
+
+.logs-level-toggle--warn[aria-pressed='true'] .logs-level-toggle__dot {
+  background: var(--status-stale);
+}
+
+.logs-level-toggle__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.logs-toolbar__facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bars with a value axis (largest bucket and 0) and time labels (audit S-05). */
 .logs-histogram {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.logs-histogram__caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.logs-histogram__plot {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.logs-histogram__axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 80px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+  text-align: end;
+}
+
+.logs-histogram__bars {
+  display: flex;
+  align-items: stretch;
   gap: 1px;
-  height: 72px;
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--color-border);
+  height: 80px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border-strong);
 }
 
 .logs-histogram__bar {
-  display: flex;
+  position: relative;
   flex: 1 1 0;
-  flex-direction: column-reverse;
   min-width: 2px;
+}
+
+.logs-histogram__bar--zoom {
+  cursor: zoom-in;
+}
+
+.logs-histogram__bar--zoom:hover {
+  background: var(--color-hover);
+}
+
+.logs-histogram__hit {
+  display: block;
+  width: 100%;
   height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: inherit;
+}
+
+.logs-histogram__hit:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.logs-histogram__stack {
+  display: flex;
+  flex-direction: column-reverse;
+  height: 100%;
+}
+
+.logs-histogram__tick {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.logs-histogram__tick::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 1px;
+  height: 4px;
+  background: var(--color-border-strong);
 }
 
 .logs-histogram__part--error {
@@ -87,8 +264,20 @@
   background: var(--status-stale);
 }
 
+/* Info is the bulk; errors and warnings sit on the baseline and never shrink below 3 px when a
+   bucket has any, so a single error stays visible next to thousands of info lines. */
 .logs-histogram__part--info {
   background: var(--status-unknown);
+}
+
+.logs-histogram__part--seen {
+  min-height: 3px;
+}
+
+.logs-histogram__empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
 }
 
 .log-list {

@@ -21,6 +21,7 @@ import {
 } from '../../../components/DataTable';
 import type { ApiErrorInfo } from '../../../components/ErrorState';
 import type { CellFilter } from '../../../components/filters';
+import { InstanceName } from '../../../components/InstanceName';
 import { ValueText } from '../../../components/ValueText';
 import type { ValueUnit } from '../../../utils/format';
 
@@ -81,6 +82,8 @@ export function compareColumns(
       hideable: false,
       width: 200,
       grow: 2,
+      // The distinguishing tail of a pod name stays visible (audit X-01).
+      render: (row) => <InstanceName name={row.name} />,
     },
     {
       id: 'state',

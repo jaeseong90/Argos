@@ -290,6 +290,26 @@ export function formatUtcOffset(epochMs: number): string {
   return `UTC${sign}${hours}:${minutes}`;
 }
 
+/**
+ * The short UTC offset of the browser time zone at `epochMs` ("UTC+9", "UTC+5:30", "UTC−3",
+ * "UTC"): the time zone label next to times people read, in the time column headers of every
+ * table and in the time range control (readability audit X-06, ADR-0010 C-283). The full form
+ * with minutes (formatUtcOffset) stays in the absolute-time tooltips.
+ */
+export function formatUtcOffsetShort(epochMs: number): string {
+  const offsetMinutes = -new Date(epochMs).getTimezoneOffset();
+  if (offsetMinutes === 0) {
+    return 'UTC';
+  }
+  const sign = offsetMinutes > 0 ? '+' : '−';
+  const abs = Math.abs(offsetMinutes);
+  const minutes = abs % 60;
+  const hours = String(Math.floor(abs / 60));
+  return minutes === 0
+    ? `UTC${sign}${hours}`
+    : `UTC${sign}${hours}:${String(minutes).padStart(2, '0')}`;
+}
+
 const DATE_TIME_PARTS = new Map<string, Intl.DateTimeFormat>();
 
 /** The 2-digit, 24-hour date and time parts of an instant in the browser time zone. */

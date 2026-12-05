@@ -6,6 +6,7 @@
 // instances' and its own first start left out, C-277 (4)), the clock skew warning at 1 s, the four
 // links of 05 §2.7-6 with the carried range, and collected strings rendered as text (SEC-61).
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -211,6 +212,60 @@ describe('InstanceHeader (05 §2.7-1)', () => {
       within(screen.getByTestId('instance-modules-disabled')).getAllByRole('listitem'),
     ).toHaveLength(2);
     expect(item('restarts')).toHaveTextContent('At least 1');
+  });
+
+  it('T-UI-097g says next to the state what needs attention and when the JVM last crashed (O-01)', async () => {
+    const user = userEvent.setup();
+    const opened: string[] = [];
+    const crashAt = NOW - 2 * 86_400_000;
+    const { rerender } = render(
+      <InstanceHeader
+        instance={instanceBody({
+          compat: 'old',
+          clock_skew_ms: 2340,
+          drops_24h: 14,
+          modules_disabled: [untrusted('kafka-consumer')],
+        })}
+        events={[]}
+        eventsTruncated={false}
+        now={NOW}
+        current={CURRENT}
+        lastCrashMs={crashAt}
+        onOpenCrashes={() => opened.push('crashes')}
+      />,
+      { wrapper },
+    );
+    const title = screen.getByTestId('instance-header').querySelector('.page-header');
+    expect(title).not.toBeNull();
+    const row = within(title as HTMLElement);
+    expect(row.getByTestId('instance-compat-warning')).toHaveTextContent('Old agent version');
+    expect(row.getByTestId('instance-clock-skew-warning')).toHaveTextContent('Clock skew 2.34s');
+    expect(row.getByTestId('instance-drops-warning')).toHaveTextContent('14 drops (24h)');
+    expect(row.getByTestId('instance-modules-warning')).toHaveTextContent('1 module disabled');
+    // The facts that need attention are marked; the others are not.
+    for (const id of ['clock-skew', 'drops', 'modules-disabled', 'last-crash']) {
+      expect(item(id)).toHaveClass('instance-header__item--warn');
+    }
+    expect(item('version')).not.toHaveClass('instance-header__item--warn');
+    expect(item('last-crash')).toHaveAttribute('data-value', String(crashAt));
+    expect(item('last-crash')).toHaveTextContent('2 days ago');
+    await user.click(screen.getByTestId('instance-last-crash-open'));
+    expect(opened).toEqual(['crashes']);
+    rerender(
+      <InstanceHeader
+        instance={instanceBody({})}
+        events={[]}
+        eventsTruncated={false}
+        now={NOW}
+        current={CURRENT}
+        lastCrashMs={null}
+      />,
+    );
+    expect(item('last-crash')).toHaveTextContent('None');
+    expect(item('last-crash')).not.toHaveClass('instance-header__item--warn');
+    for (const id of ['instance-drops-warning', 'instance-modules-warning']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
   });
 
   it('links to this instance XLog (color=instance), active transactions, alert history and config history', () => {

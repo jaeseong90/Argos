@@ -67,6 +67,12 @@
     },
     "appRequired": "Choose an application to open these screens"
   },
+  "menuLabel": {
+    "adminPending": "Approvals",
+    "adminInstances": "Agent instances",
+    "alertRouting": "Routing",
+    "alertChannels": "Channels"
+  },
   "screen": {
     "overview": "$t(common:term.overview)",
     "dashboard": "Dashboard",

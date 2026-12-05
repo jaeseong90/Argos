@@ -19,6 +19,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { Notice } from '../../components/Notice';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
+import { useClock } from '../../state/useTimeRange';
 import { MISSING_DASH } from '../../utils/missing';
 
 type RevokeState =
@@ -56,6 +57,9 @@ function TimeValue({ iso }: { readonly iso: string }) {
 
 export function OwnSessions() {
   const { t } = useTranslation(['common', 'auth']);
+  const format = useFormat();
+  // The time zone named after the description (X-06); the offset of now (daylight saving).
+  const now = useClock();
   const queryClient = useQueryClient();
   const sessions = useQuery({
     queryKey: queryKeys.auth.sessions(),
@@ -193,7 +197,7 @@ export function OwnSessions() {
       id="account-sessions"
       className="account-card account-card--sessions"
       title={t('auth:account.sessions.title')}
-      description={t('auth:account.sessions.description')}
+      description={`${t('auth:account.sessions.description')} ${t('auth:account.sessions.timeZone', { zone: format.utcOffsetShort(now) })}`}
       data-testid="account-sessions"
     >
       {revoke.status === 'done' ? (

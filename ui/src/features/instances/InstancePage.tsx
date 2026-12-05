@@ -16,6 +16,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 
 import { errorInfo, isApiError } from '../../api/errors';
 import { useInstance, useInstanceEvents } from '../../api/instances';
+import { useCrashes } from '../../api/postmortem';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
@@ -40,6 +41,26 @@ import { useInstanceRange } from './useInstanceRange';
 import './instance.css';
 
 const ID_PATTERN = /^[1-9]\d{0,9}$/;
+
+/**
+ * Epoch ms of the newest crash report (by crash time), null without reports, undefined while the
+ * list is not loaded.
+ */
+export function newestCrashMs(
+  reports: readonly { readonly ts: string }[] | undefined,
+): number | null | undefined {
+  if (reports === undefined) {
+    return undefined;
+  }
+  let newest: number | null = null;
+  for (const report of reports) {
+    const ms = Date.parse(report.ts);
+    if (Number.isFinite(ms) && (newest === null || ms > newest)) {
+      newest = ms;
+    }
+  }
+  return newest;
+}
 
 /** The :instanceId of the route, or null when it is not an instance id. */
 function parseInstanceId(raw: string | undefined): number | null {
@@ -72,6 +93,10 @@ export function InstancePage() {
     () => (instance === null ? [] : instanceMarkers(eventList, instance.instance_id)),
     [eventList, instance],
   );
+  // The newest JVM crash for the header (newest first, ADR-0010 C-282 (2)); the crashes tab shares
+  // the query.
+  const crashes = useCrashes(instance === null ? null : instance.instance_id);
+  const lastCrashMs = newestCrashMs(crashes.data?.data);
 
   // Ids belong to an application: show the instance under its own application.
   const ownApp = instance?.app.app_id;
@@ -237,6 +262,10 @@ export function InstancePage() {
           eventsTruncated={events.data?.meta.truncated === true}
           now={now}
           current={current}
+          lastCrashMs={crashes.isError ? undefined : lastCrashMs}
+          onOpenCrashes={() => {
+            setTab('crashes');
+          }}
         />
         <InstanceTabs active={state.tab} onChange={setTab}>
           {panel}

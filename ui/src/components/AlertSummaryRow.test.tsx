@@ -36,7 +36,7 @@ function renderRow(
 const LONG_RULE = 'E2E seed error rate on the checkout service of the order application';
 
 describe('AlertSummaryRow (C-227 (4))', () => {
-  it('gives the rule name its own line with the full name as the tooltip', () => {
+  it('T-UI-095c gives the rule name its own line, the time beside the state, the names below', () => {
     renderRow({
       state: 'FIRING',
       severity: 'critical',
@@ -48,12 +48,17 @@ describe('AlertSummaryRow (C-227 (4))', () => {
     const row = screen.getByTestId('alert-summary-row');
     const rule = within(row).getByTestId('alert-row-rule');
     expect(rule).toHaveTextContent(LONG_RULE);
-    expect(rule).toHaveAttribute('title', LONG_RULE);
-    // The rule shares its line only with the state and the time; app and target go below.
+    // The full name: the truncation peek, not a title attribute (ADR-0010 C-283 (3)).
+    expect(rule).not.toHaveAttribute('title');
+    // T-UI-095c (audit A-04, S-01): state, rule and time are the head (the rule on a line of its
+    // own in a narrow row); application and target get the whole line below it.
     const head = rule.closest('.alert-summary-row__head');
     expect(head).not.toBeNull();
     expect(head).not.toHaveTextContent('order-api-with');
-    expect(row.querySelector('.alert-summary-row__meta')).toHaveTextContent('order-api-with');
+    expect(head?.querySelector('.alert-summary-row__since')).not.toBeNull();
+    const meta = row.querySelector('.alert-summary-row__meta');
+    expect(meta).toHaveTextContent('order-api-with');
+    expect(meta?.querySelector('.alert-summary-row__since')).toBeNull();
     expect(within(row).getByTestId('alert-state')).toHaveAttribute('data-state', 'FIRING');
     expect(row).toHaveAttribute('href', '/alerts?alert=e-1&state=acked');
   });

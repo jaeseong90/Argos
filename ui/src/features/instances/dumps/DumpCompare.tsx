@@ -110,7 +110,7 @@ export function DumpCompare({ appId, dumps, selected }: DumpCompareProps) {
             at
           ) : (
             <span className="dump-compare__option">
-              {at} · <SafeText value={name} showTitle={false} />
+              {at} · <SafeText value={name} peek={false} />
             </span>
           ),
         'data-testid': `dump-compare-${side}-${view.command_id}`,

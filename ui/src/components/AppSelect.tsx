@@ -8,6 +8,11 @@
 // environment, so the pair never repeats it (ADR-0010 C-271). With `allLabel` the list starts with
 // "All applications", which is also what an empty value shows (global routes): an enabled choice,
 // not a greyed placeholder.
+//
+// No collected name goes into a `title` attribute (readability audit X-08, ADR-0010 C-283 (3)):
+// Ant Design copies an option's or a group's `title` (or a string label) into the attribute, so
+// the options carry an empty title and the environment groups none; a cut name is read in full
+// through the truncation peek of its SafeText.
 import { Select } from 'antd';
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,13 +31,16 @@ export interface AppOption {
 interface SearchableOption {
   readonly value: number;
   readonly label: ReactNode;
+  /** Always empty: Ant Design would otherwise put the option's text into `title` (X-08). */
+  readonly title: '';
   readonly search: string;
   readonly 'data-testid'?: string;
 }
 
 interface OptionGroup {
   readonly label: ReactNode;
-  readonly title: string;
+  /** Translated group names only ("Recent"); an environment group has none (X-08). */
+  readonly title?: string;
   readonly options: SearchableOption[];
 }
 
@@ -121,6 +129,7 @@ export function AppSelect({
     const toOption = (app: AppOption): SearchableOption => ({
       value: app.app_id,
       label: appLabel(app),
+      title: '',
       search: `${app.name}\u0000${app.env}`.toLowerCase(),
       'data-testid': `app-select-option-${String(app.app_id)}`,
     });
@@ -129,6 +138,7 @@ export function AppSelect({
       groups.push({
         value: ALL_APPS,
         label: allLabel,
+        title: '',
         search: allLabel.toLowerCase(),
         'data-testid': 'app-select-option-all',
       });
@@ -137,7 +147,7 @@ export function AppSelect({
       groups.push({ label: recentLabel, title: recentLabel, options: recent.map(toOption) });
     }
     for (const [env, list] of byEnv) {
-      groups.push({ label: <SafeText value={env} />, title: env, options: list.map(toOption) });
+      groups.push({ label: <SafeText value={env} />, options: list.map(toOption) });
     }
     return groups;
   }, [apps, recentAppIds, recentLabel, allLabel]);

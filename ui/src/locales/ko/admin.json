@@ -156,6 +156,7 @@
     "compatOld": "구버전",
     "compatUnsupported": "호환 불가",
     "drift": "불일치",
+    "driftHint": "이 설정은 애플리케이션의 대부분 인스턴스가 쓰는 설정과 다릅니다.",
     "noModulesDisabled": "없음",
     "ipMode": {
       "full": "전체",
@@ -185,7 +186,7 @@
     "description": "애플리케이션의 에이전트별 연결 상태, 에이전트 버전, 데이터 수집 상태를 봅니다.",
     "viewLabel": "보기",
     "autoArchiveLabel": "보관 규칙",
-    "updateAvailable": "업데이트 가능",
+    "updateAvailable": "업데이트",
     "updateTooltip": "서버 버전은 {{version}}입니다. 이 서버에서 같은 버전의 에이전트를 설치하세요(애플리케이션의 설치 안내). 새 버전은 애플리케이션을 다시 시작할 때 적용됩니다.",
     "summary": {
       "label": "인스턴스 요약",
@@ -234,7 +235,8 @@
     "createdBySystem": "서버",
     "noExpiry": "없음",
     "expiring": "만료 임박",
-    "graceUntil": "이전 토큰 유효 기한",
+    "graceShort": "유예",
+    "graceHint": "회전됨: 모든 호스트가 새 토큰으로 바꿀 수 있도록 {{time}}까지 이 토큰도 계속 쓸 수 있습니다.",
     "state": {
       "active": "활성",
       "rotating": "회전 중",
@@ -802,6 +804,7 @@
       "userUpdated": "사용자 변경",
       "userDisabled": "사용자 비활성화",
       "roleChanged": "역할 변경",
+      "appAccessChanged": "애플리케이션 접근 변경",
       "userDeleted": "사용자 삭제",
       "appCreated": "애플리케이션 생성",
       "appUpdated": "애플리케이션 변경",

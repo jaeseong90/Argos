@@ -55,7 +55,7 @@ export function IngestStatusPanel({
         <span>{t('dashboard:collection.reasonsTitle')}</span>
         {excludedReasons.byReason.map(([reason, count]) => (
           <span key={reason} className="dashboard-collection__reason">
-            <SafeText value={reason} mono showTitle={false} />
+            <SafeText value={reason} mono peek={false} />
             <span>{format.number(count)}</span>
           </span>
         ))}

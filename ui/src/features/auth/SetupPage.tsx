@@ -110,20 +110,51 @@ export function SetupPage({ version }: SetupPageProps) {
   return <AuthPageFrame version={version}>{body}</AuthPageFrame>;
 }
 
-/** The step list; `current` is marked as the current step. */
+type StepState = 'done' | 'current' | 'todo';
+
+/** The check in the circle of a step done (decorative; the label says "(done)"). */
+const STEP_DONE_MARK = '✓';
+
+/** Whether step `index` is done, current or still to do when step `at` is open. */
+function stepState(index: number, at: number): StepState {
+  if (index < at) {
+    return 'done';
+  }
+  return index === at ? 'current' : 'todo';
+}
+
+/**
+ * The step list as a stepper (readability audit O-05): a numbered circle per step, a check for the
+ * steps done, the current one marked (aria-current) and the line between the circles filled up to
+ * it. Labels sit under their circles, so the five steps fit the 374px card in one row.
+ */
 function SetupSteps({ current }: { readonly current: Step }) {
   const { t } = useTranslation(['common', 'auth']);
+  const at = STEPS.indexOf(current);
   return (
     <ol className="setup-steps" aria-label={t('auth:setup.steps')}>
-      {STEPS.map((s) => (
-        <li
-          key={s}
-          aria-current={s === current ? 'step' : undefined}
-          className={s === current ? 'setup-steps__current' : undefined}
-        >
-          {t(`auth:${STEP_LABELS[s]}`)}
-        </li>
-      ))}
+      {STEPS.map((s, index) => {
+        const state = stepState(index, at);
+        return (
+          <li
+            key={s}
+            aria-current={s === current ? 'step' : undefined}
+            className={s === current ? 'setup-steps__current' : undefined}
+            data-state={state}
+            data-testid={`setup-step-${s}`}
+          >
+            <span className="setup-steps__dot" aria-hidden="true">
+              {state === 'done' ? STEP_DONE_MARK : String(index + 1)}
+            </span>
+            <span className="setup-steps__label">
+              {t(`auth:${STEP_LABELS[s]}`)}
+              {state === 'done' ? (
+                <span className="visually-hidden"> {t('auth:setup.stepDone')}</span>
+              ) : null}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

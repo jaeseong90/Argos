@@ -154,7 +154,7 @@
 }
 
 .hub-signal__value {
-  font-size: 22px;
+  font-size: var(--fs-kpi);
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.25;
@@ -199,13 +199,18 @@
   margin-left: 0;
 }
 
+/* The foot (deploy line and its version, the Apdex explanation) reads whole on up to two lines
+   instead of an ellipsis after the time (design round 5, audit S-11). */
 .hub-signal__foot {
+  display: -webkit-box;
   min-height: 15px;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--lh-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .hub-spark {

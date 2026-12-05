@@ -27,7 +27,7 @@ import { Card } from '../../components/Card';
 import { DeltaValue } from '../../components/DeltaValue';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
-import { KpiValue } from '../../components/KpiValue';
+import { KpiValue, splitFigure } from '../../components/KpiValue';
 import { LoadingState } from '../../components/LoadingState';
 import { Notice } from '../../components/Notice';
 import { PageHeader } from '../../components/PageHeader';
@@ -43,6 +43,7 @@ import {
   bucketLabel,
   kpiItems,
   localDateTime,
+  outageFigure,
   periodDays,
   periodQuery,
   trendSeries,
@@ -231,8 +232,14 @@ function ReportView({ report, listHref }: { readonly report: Report; readonly li
 }
 
 function Kpis({ body }: { readonly body: ReportBody }) {
-  const { t } = useTranslation(['common', 'reports']);
+  const { t, i18n } = useTranslation(['common', 'reports']);
+  const locale = i18n.resolvedLanguage ?? 'en';
   const items = kpiItems(body);
+  // Outages are minutes, not a response time: "14m" and "0m", never "0ms" (audit S-08).
+  const outage = (ms: number | null) => {
+    const text = outageFigure(ms, locale);
+    return text === null ? null : splitFigure(text);
+  };
   return (
     <dl className={items.length === 3 ? 'report-kpis report-kpis--3' : 'report-kpis'}>
       {items.map((kpi) => (
@@ -246,13 +253,22 @@ function Kpis({ body }: { readonly body: ReportBody }) {
         >
           <dt className="report-kpi__label">{t(`reports:kpi.${kpi.key}`)}</dt>
           <dd>
-            <KpiValue value={kpi.value} unit={kpi.unit} />
+            {kpi.key === 'outage_minutes' && kpi.value !== null ? (
+              <KpiValue text={outage(kpi.value)?.number} suffix={outage(kpi.value)?.unit} />
+            ) : (
+              <KpiValue value={kpi.value} unit={kpi.unit} />
+            )}
           </dd>
           <dd className="report-kpi__change">
             <KpiChange kpi={kpi} />
           </dd>
           <dd className="report-kpi__previous">
-            {t('reports:kpi.previous')} <ValueText value={kpi.previous} unit={kpi.unit} />
+            {t('reports:kpi.previous')}{' '}
+            {kpi.key === 'outage_minutes' && kpi.previous !== null ? (
+              <span className="report-num-text">{outageFigure(kpi.previous, locale)}</span>
+            ) : (
+              <ValueText value={kpi.previous} unit={kpi.unit} />
+            )}
           </dd>
         </div>
       ))}
@@ -531,7 +547,8 @@ function HostsTable({ body }: { readonly body: ReportBody }) {
 }
 
 function AppsTable({ body }: { readonly body: ReportBody }) {
-  const { t } = useTranslation(['common', 'reports']);
+  const { t, i18n } = useTranslation(['common', 'reports']);
+  const locale = i18n.resolvedLanguage ?? 'en';
   return (
     <Card title={t('reports:apps.title')} description={t('reports:apps.hint')} flush>
       {body.apps.length === 0 ? (
@@ -581,7 +598,9 @@ function AppsTable({ body }: { readonly body: ReportBody }) {
                   <ValueText value={a.p95_ms.current ?? null} unit="ms" />
                 </td>
                 <td className="report-num">
-                  <ValueText value={a.outage_minutes * 60_000} unit="ms" />
+                  <span className="report-num-text">
+                    {outageFigure(a.outage_minutes * 60_000, locale)}
+                  </span>
                 </td>
                 <td className="report-num">
                   <ValueText value={a.alerts} unit="count" />

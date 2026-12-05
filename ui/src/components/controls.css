@@ -48,6 +48,27 @@
   padding: 0;
 }
 
+/* A copy button right after a value (CopyValueButton): dense icon button, a green check when
+   copied. */
+.copy-value {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.copy-value__button {
+  color: var(--color-text-muted);
+}
+
+.copy-value__button:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.copy-value__done {
+  color: var(--status-up-text);
+}
+
 /* Destructive: red text and border, filled red on hover. */
 .control-button--danger:not(:disabled) {
   border-color: var(--status-down-border);
@@ -221,6 +242,23 @@
 
 .time-range__popup {
   min-width: 460px;
+}
+
+/* The browser time zone next to clock times (readability audit X-06): muted, never cut. */
+.time-range__zone {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The range in clock times at the top of the panel. */
+.time-range__resolved {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Previous, the range and next read as one control. */

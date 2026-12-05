@@ -20,6 +20,7 @@ import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { Hint } from '../../../components/Hint';
+import { InstanceName } from '../../../components/InstanceName';
 import { NavIcon } from '../../../components/NavIcon';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
@@ -97,7 +98,8 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
               {named.map((instance, index) => (
                 <span key={instance.instanceId}>
                   {index > 0 ? ', ' : null}
-                  <SafeText value={instance.name ?? untrusted(String(instance.instanceId))} />
+                  {/* Pods of one application differ at the end (audit X-01). */}
+                  <InstanceName name={instance.name ?? untrusted(String(instance.instanceId))} />
                 </span>
               ))}
               {rest > 0 ? (

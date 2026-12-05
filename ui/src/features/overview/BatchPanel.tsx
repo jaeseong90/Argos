@@ -61,7 +61,7 @@ export function BatchPanel({ apps, activeHref }: BatchPanelProps) {
                 data-value={count}
               >
                 <span className="overview-batch-panel__name">
-                  <SafeText value={app.name} showTitle={false} />
+                  <SafeText value={app.name} peek={false} />
                   <SafeText value={app.env} className="overview-batch-panel__env" />
                 </span>
                 <span className="overview-batch-panel__count">

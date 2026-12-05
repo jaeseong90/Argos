@@ -33,6 +33,7 @@ import type { DashboardInstance } from '../../../api/dashboard';
 import { errorInfo } from '../../../api/errors';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { InstanceName } from '../../../components/InstanceName';
 import { SafeText } from '../../../components/SafeText';
 import { normalizeStatus, STATUS_LABEL_KEYS } from '../../../components/StatusBadge';
 import { ValueText } from '../../../components/ValueText';
@@ -315,7 +316,7 @@ export function ActivePanel({
                 {bar.name === null ? (
                   t('dashboard:activePanel.unnamed', { id: bar.instanceId })
                 ) : (
-                  <SafeText value={bar.name} showTitle={false} />
+                  <InstanceName name={bar.name} />
                 )}
               </span>
               {live ? (
@@ -443,7 +444,7 @@ export function ActivePanel({
                         {t('dashboard:activePanel.noService')}
                       </span>
                     ) : (
-                      <SafeText value={item.service} mono showTitle={false} />
+                      <SafeText value={item.service} mono />
                     )}
                   </span>
                   <span className="dashboard-active__state">
@@ -455,7 +456,7 @@ export function ActivePanel({
                   {(names.get(item.instance_id) ?? null) === null ? null : (
                     <span className="visually-hidden">
                       {' · '}
-                      <SafeText value={names.get(item.instance_id) ?? ''} showTitle={false} />
+                      <SafeText value={names.get(item.instance_id) ?? ''} peek={false} />
                     </span>
                   )}
                 </li>

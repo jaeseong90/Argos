@@ -35,7 +35,7 @@ export function GroupSelect({ groups, value, onChange, disabled = false }: Group
         .sort((a, b) => a.localeCompare(b))
         .map((group) => ({
           value: group,
-          label: <SafeText value={untrusted(group)} showTitle={false} />,
+          label: <SafeText value={untrusted(group)} peek={false} />,
           search: group.toLowerCase(),
         })),
     ],

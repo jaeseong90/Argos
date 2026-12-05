@@ -17,6 +17,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { Card } from '../../components/Card';
+import { CopyValueButton } from '../../components/CopyValueButton';
 import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
 import { ValueText } from '../../components/ValueText';
@@ -93,6 +94,11 @@ export function SummaryBar({
                 <SafeText value={detail.http_method} mono data-testid="transaction-http-method" />
               )}
               <SafeText value={detail.url} mono data-testid="transaction-url-value" />
+              <CopyValueButton
+                value={detail.url}
+                label={t('tx:summary.copyUrlLabel')}
+                data-testid="transaction-url-copy"
+              />
             </span>
           )}
         </Field>

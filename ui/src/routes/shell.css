@@ -308,9 +308,10 @@
   margin-top: var(--space-1);
 }
 
+/* Group headings: 28px rows (8px above), so that the groups fit a 768px window (O-03). */
 .side-menu__heading {
   margin: 0;
-  padding: var(--space-3) var(--space-4) var(--space-1);
+  padding: var(--space-2) var(--space-4) var(--space-1);
   color: var(--color-ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -440,7 +441,7 @@
   margin: 0 var(--space-4) var(--space-1);
   color: var(--color-ink-muted);
   font-size: var(--fs-xs);
-  line-height: 16px;
+  line-height: var(--lh-xs);
 }
 
 .side-menu__link--unavailable,

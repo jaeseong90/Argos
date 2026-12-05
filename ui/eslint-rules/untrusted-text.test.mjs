@@ -37,6 +37,9 @@ import type { Untrusted } from '../../api/untrusted';
 declare function SafeText(props: { value: string; maxLines?: number; title?: string }): ReactElement;
 declare function SafeLink(props: { href: string; children?: ReactNode }): ReactElement;
 declare function CodeBlock(props: { value: string; lang?: string }): ReactElement;
+declare function InstanceName(props: { name: string | null }): ReactElement;
+declare function QualifiedName(props: { name: string | null }): ReactElement;
+declare function CopyValueButton(props: { value: string; label: string }): ReactElement;
 declare function Input(props: { value: string }): ReactElement;
 declare function Trans(props: { i18nKey: string; components?: Record<string, ReactElement> }): ReactElement;
 declare function t(key: string, options?: Record<string, unknown>): string;
@@ -69,6 +72,9 @@ ruleTester.run('argos/untrusted-text (T-SEC-60)', untrustedText, {
     tsx('export const a = <SafeText value={maybe ?? label} maxLines={2} />;'),
     tsx('export const a = <SafeLink href={url}><SafeText value={url} /></SafeLink>;'),
     tsx('export const a = <CodeBlock value={name} lang="sql" />;'),
+    tsx('export const a = <InstanceName name={maybe} />;'),
+    tsx('export const a = <QualifiedName name={name} />;'),
+    tsx('export const a = <CopyValueButton value={url} label={label} />;'),
     tsx('export const a = <ul>{names.map((n) => <li key={n}><SafeText value={n} /></li>)}</ul>;'),
     tsx('export const a = <span title={label}>{label}{count}</span>;'),
     tsx('export const a = <span>{name.length}</span>;'),
@@ -97,6 +103,11 @@ export const c = <SafeText value={app.name.split('/')[0] ?? ''} />;`),
     },
   ],
   invalid: [
+    // Only the copied value is exempt: a label is rendered (aria-label, title).
+    {
+      ...tsx('export const a = <CopyValueButton value={url} label={name} />;'),
+      errors: [attribute('CopyValueButton', 'label')],
+    },
     { ...tsx('export const a = <td>{name}</td>;'), errors: [child] },
     { ...tsx('export const a = <>{names}</>;'), errors: [child] },
     { ...tsx("export const a = <span>{maybe ?? '—'}</span>;"), errors: [child] },

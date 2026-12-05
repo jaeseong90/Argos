@@ -15,10 +15,8 @@ import { UnresolvedName, unresolvedNameId } from './UnresolvedName';
 
 import './safe.css';
 
-/** Longest text rendered as is; longer values end in an ellipsis (title keeps the start). */
+/** Longest text rendered as is; longer values end in an ellipsis. */
 export const SAFE_TEXT_MAX_CHARS = 4096;
-/** Longest tooltip (title attribute) text. */
-const TITLE_MAX_CHARS = 1024;
 const ELLIPSIS = '…';
 
 export interface SafeTextProps {
@@ -28,8 +26,12 @@ export interface SafeTextProps {
   readonly maxLines?: number;
   /** Monospace font (SQL, ids, paths). */
   readonly mono?: boolean;
-  /** Show the full value as a native tooltip (title). Default true. */
-  readonly showTitle?: boolean;
+  /**
+   * Offer the full value when the text is clipped (TruncationPeek: a card with the whole text and
+   * a copy button on hover or focus, ADR-0010 C-283 (3)). Default true; false where the full value
+   * is shown elsewhere. Collected values never go into a `title` attribute.
+   */
+  readonly peek?: boolean;
   readonly className?: string;
   /**
    * A searched text to mark in the value (UI review round 4): its case-insensitive occurrences
@@ -44,14 +46,14 @@ function truncate(value: string, max: number): string {
 }
 
 /**
- * Renders a collected string as a text node with an optional line clamp and the full value as
- * its tooltip. Never pass the value to anything that parses markup (SEC-60).
+ * Renders a collected string as a text node with an optional line clamp; a clipped value opens
+ * its full text in the truncation peek. Never pass the value to anything that parses markup (SEC-60).
  */
 export function SafeText({
   value,
   maxLines = 1,
   mono = false,
-  showTitle = true,
+  peek = true,
   className,
   mark,
   'data-testid': testId,
@@ -96,7 +98,7 @@ export function SafeText({
       className={classes.join(' ')}
       // React sets style through the CSSOM, which CSP style-src allows (docs/16 §9.9).
       style={maxLines > 1 ? { WebkitLineClamp: maxLines, lineClamp: maxLines } : undefined}
-      title={showTitle ? truncate(value, TITLE_MAX_CHARS) : undefined}
+      data-peek={peek ? undefined : 'off'}
       data-testid={testId}
     >
       {mark === undefined || mark.trim() === ''

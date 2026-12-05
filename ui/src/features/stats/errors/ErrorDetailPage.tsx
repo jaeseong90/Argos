@@ -24,6 +24,7 @@ import { getErrorGroup, type ErrorGroupDetail, type StatsBreakdown } from '../..
 import { untrusted } from '../../../api/untrusted';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
 import { Card } from '../../../components/Card';
+import { CopyValueButton } from '../../../components/CopyValueButton';
 import { InfoTip } from '../../../components/InfoTip';
 import { Notice } from '../../../components/Notice';
 import { SafeLink } from '../../../components/SafeLink';
@@ -47,9 +48,10 @@ import {
 } from '../common/DetailParts';
 import { fillSlots } from '../common/Headline';
 import { useNamedInstanceRows } from '../common/instances';
-import { errorsListHref, serviceHref, xlogAtRangeHref, xlogHref } from '../common/links';
+import { errorsListHref, logsHref, serviceHref, xlogAtRangeHref, xlogHref } from '../common/links';
 import { PartialNotices, SourceTip } from '../common/ListControls';
 import { xlogFilters } from '../common/model';
+import { splitClassName } from '../common/names';
 import { RelatedTxList } from '../common/RelatedTxList';
 import { StatsScreen, type StatsScreenState } from '../common/StatsScreen';
 import { TrendChart } from '../common/TrendChart';
@@ -149,7 +151,16 @@ export function ErrorDetailPage() {
         detail === null ? (
           t('stats:errors.detailTitle')
         ) : (
-          <SafeText value={detail.group.error_class} mono data-testid="stats-error-class" />
+          <span className="stats-title-copy">
+            <SafeText value={detail.group.error_class} mono data-testid="stats-error-class" />
+            {detail.group.error_class === null ? null : (
+              <CopyValueButton
+                value={detail.group.error_class}
+                label={t('stats:errors.copyClass')}
+                data-testid="stats-error-class-copy"
+              />
+            )}
+          </span>
         )
       }
       description={t('stats:errors.detailDescription')}
@@ -182,6 +193,22 @@ export function ErrorDetailPage() {
             backHref={errorsListHref(id, carried)}
             xlogHref={enabled ? xlogHref(id, carried, filters) : null}
           />
+          {detail === null || detail.group.error_class === null ? null : (
+            // The error lines of the same range that name this exception (design round 5:
+            // from an error group to its logs in one click; the Logs filters live in the URL).
+            <SafeLink
+              href={logsHref(id, carried, {
+                q: splitClassName(detail.group.error_class).simple,
+                levels: 'ERROR',
+              })}
+              onNavigate={(path) => {
+                void navigate(path);
+              }}
+              data-testid="stats-error-logs"
+            >
+              {t('stats:errors.openLogs')}
+            </SafeLink>
+          )}
           {detail === null ? null : (
             // The status actions (Resolve first, primary); `issue-panel` keeps the stored status
             // for tests. Viewers get no buttons (IssueActions renders nothing).

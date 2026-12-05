@@ -38,10 +38,19 @@ export function rawValue(value: unknown): string {
   return number === null ? 'null' : String(number);
 }
 
+/**
+ * The status of a table row: dot and the abbreviated label of the same word (audit A-02: "Not
+ * resp." in the 20 px rows of the 30-application table), the full label for screen readers and in
+ * the tooltip.
+ */
 export function StatusCell({ app }: { readonly app: OverviewApp }) {
   return (
     <span data-testid={cellTestId('status', app.app_id)} data-value={app.status}>
-      <StatusBadge status={app.status} data-testid={`overview-status-${String(app.app_id)}`} />
+      <StatusBadge
+        status={app.status}
+        short
+        data-testid={`overview-status-${String(app.app_id)}`}
+      />
     </span>
   );
 }
@@ -164,10 +173,38 @@ export function FiringCell({ app }: { readonly app: OverviewApp }) {
   );
 }
 
+const SHORT_RELATIVE = new Map<string, Intl.RelativeTimeFormat>();
+
 /**
- * Last deploy: version (collected) and how long ago, the absolute time as tooltip. In a tile's
- * footer (round 4) the time says what it is ("Deployed 23 minutes ago") and an application
- * without a deploy shows nothing there (assistive technology still reads "No deploy").
+ * "17h ago" / "17시간 전" (narrow style) for the table's deploy column, where the long form ("17
+ * hours ago") left no room for the version (audit A-02). Same unit steps as format.relative.
+ */
+export function shortRelative(epochMs: number, now: number, locale: string): string {
+  let format = SHORT_RELATIVE.get(locale);
+  if (format === undefined) {
+    format = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'narrow' });
+    SHORT_RELATIVE.set(locale, format);
+  }
+  const delta = epochMs - now;
+  const abs = Math.abs(delta);
+  if (abs < 60_000) {
+    return format.format(Math.trunc(delta / 1000), 'second');
+  }
+  if (abs < 3_600_000) {
+    return format.format(Math.trunc(delta / 60_000), 'minute');
+  }
+  if (abs < 86_400_000) {
+    return format.format(Math.trunc(delta / 3_600_000), 'hour');
+  }
+  return format.format(Math.trunc(delta / 86_400_000), 'day');
+}
+
+/**
+ * Last deploy: how long ago and the version (collected), the absolute time as tooltip. The table
+ * puts the short time first ("17h ago 5.14.0", audit A-02): the time always shows, a long version
+ * is cut and opens in the truncation peek. In a tile's footer (round 4) the time says what it is
+ * ("Deployed 23 minutes ago") and an application without a deploy shows nothing there (assistive
+ * technology still reads "No deploy").
  */
 export function DeployCell({
   app,
@@ -213,25 +250,33 @@ export function DeployCell({
     >
       {variant === 'tile' ? (
         <span className="overview-deploy__label">{t('overview:tile.deployed')}</span>
-      ) : null}
+      ) : (
+        <time className="overview-deploy__time" dateTime={new Date(ts).toISOString()}>
+          {shortRelative(ts, now, format.locale)}
+        </time>
+      )}
       {deploy.version === null ? null : (
         <SafeText
           value={deploy.version}
-          showTitle={false}
           className="overview-deploy__version"
           data-testid={`overview-deploy-version-${String(app.app_id)}`}
         />
       )}
-      <time className="overview-deploy__time" dateTime={new Date(ts).toISOString()}>
-        {format.relative(ts, now)}
-      </time>
+      {variant === 'tile' ? (
+        <time className="overview-deploy__time" dateTime={new Date(ts).toISOString()}>
+          {format.relative(ts, now)}
+        </time>
+      ) : null}
     </span>
   );
 }
 
 /** The three one-hour sparklines (TPS, p95, error rate). */
-/** Width of each table trend (three per row, docs/15 §9.1 "1h 추이"). */
-const TREND_SPARK_WIDTH = 32;
+/**
+ * Width of each table trend (three per row, docs/15 §9.1 "1h 추이"): 22 px each, so the
+ * application column keeps 160 px at 1366 (audit A-02).
+ */
+const TREND_SPARK_WIDTH = 22;
 
 export function TrendCell({ app }: { readonly app: OverviewApp }) {
   const { t } = useTranslation(['common', 'overview']);

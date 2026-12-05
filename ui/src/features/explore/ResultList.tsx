@@ -20,6 +20,8 @@ import { CompositionBar } from '../../components/CompositionBar';
 import { DataTable, type DataTableColumn, type SortSpec } from '../../components/DataTable';
 import type { CellFilter } from '../../components/filters';
 import { InfoTip } from '../../components/InfoTip';
+import { InstanceName } from '../../components/InstanceName';
+import { QualifiedName } from '../../components/QualifiedName';
 import { SafeText } from '../../components/SafeText';
 import { Segmented } from '../../components/Segmented';
 import { ValueText } from '../../components/ValueText';
@@ -114,7 +116,9 @@ function buildColumns(
       },
       sortable: true,
       hideable: false,
-      // "Dec 3 12:20:43" (round 4 review: every pixel the fixed columns spare goes to the service).
+      // "Dec 3 12:20:43" (round 4 review: every pixel the fixed columns spare goes to the service);
+      // the header names the browser time zone (audit X-06).
+      timeZone: true,
       width: 112,
     },
     {
@@ -125,10 +129,11 @@ function buildColumns(
       sortable: true,
       hideable: false,
       // The value and its composition bar fill a fixed width: the service next to it takes the
-      // spare width (round 3 review P1 2).
+      // spare width (round 3 review P1 2); the bar is a short sketch (audit A-08: 136 px, the
+      // service got the 24 px).
       align: 'start',
       fill: true,
-      width: 160,
+      width: 136,
       grow: 0,
       render: (row) => <RowElapsed row={row} maxMs={maxMs} />,
     },
@@ -167,9 +172,11 @@ function buildColumns(
       filterField: 'instance',
       filterValue: (row) => String(row.instance_id),
       sortable: false,
-      // "app-01-1:8080" uncut next to the cell's include / exclude buttons; it does not grow.
+      // "app-01-1:8080" uncut next to the cell's include / exclude buttons; it does not grow. A
+      // longer pod name keeps its distinguishing tail (audit X-01).
       width: 140,
       grow: 0,
+      render: (row) => <InstanceName name={row.instance} />,
     },
     {
       id: 'error_class',
@@ -181,9 +188,11 @@ function buildColumns(
       sortable: false,
       mono: true,
       // Narrow while most rows have no error (the dash): at 1366 the service took the cut
-      // ("GET /api/v1/r1/items/…", round 4 review); it grows with the width at 1920.
-      width: 80,
+      // ("GET /api/v1/r1/items/…", round 4 review); it grows with the width at 1920. The simple
+      // class name ("ResourceAccessException", not "ja…"); the full name in the peek (audit A-08).
+      width: 96,
       grow: 1,
+      render: (row) => <QualifiedName name={row.error_class} mono />,
     },
     {
       id: 'sql_count',

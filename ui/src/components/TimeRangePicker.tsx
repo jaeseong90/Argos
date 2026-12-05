@@ -20,6 +20,7 @@ import {
   formatShortDateTime,
   formatTime,
   formatUtcOffset,
+  formatUtcOffsetShort,
   parseDateTimeLocalValue,
   toDateTimeLocalValue,
 } from '../utils/format';
@@ -258,6 +259,12 @@ export function TimeRangePicker({
           >
             <ClockCircleOutlined aria-hidden="true" />
             <span className="time-range__label">{label}</span>
+            {/* The times of an absolute range are read against the browser time zone (X-06). */}
+            {value.kind === 'absolute' ? (
+              <span className="time-range__zone" data-testid="time-range-zone">
+                {formatUtcOffsetShort(value.from)}
+              </span>
+            ) : null}
           </button>
           <Popup
             open={open && !disabled}
@@ -269,6 +276,17 @@ export function TimeRangePicker({
             className="time-range__popup"
           >
             <div className="time-range__panel">
+              {/* What the range is in clock times, with the time zone every screen shows times in
+                  (readability audit X-06): "Last 15 minutes" = "12-04 14:15:00 – 14:30:00 UTC+9". */}
+              <p className="time-range__resolved" data-testid="time-range-resolved">
+                <span>
+                  {t(
+                    'component.timeRange.absoluteValue',
+                    compactRange(resolved.from, resolved.to, locale),
+                  )}
+                </span>{' '}
+                <span className="time-range__zone">{formatUtcOffsetShort(resolved.from)}</span>
+              </p>
               {/* Zoom and "now" live here and on the keys + - n (docs/15 §13). */}
               <div className="time-range__steps">
                 <button

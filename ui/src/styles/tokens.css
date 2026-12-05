@@ -184,14 +184,30 @@
     'Malgun Gothic', sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'D2Coding', monospace;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
-  --fs-xl: 20px;
-  /* Section and card titles (14px 700) and key figures (KPI, 22px 700), docs/15 §13.1. */
-  --fs-title: 14px;
-  --fs-kpi: 22px;
+  /* Type scale (ADR-0010 C-283 (3)): nothing below 12px anywhere (chart axes included), body and
+     table body 14px. xs labels, captions, badges and chart axes; sm secondary text, table headers
+     and meta lines; md body, table body and controls; lg emphasised lines; xl the screen title. */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 22px;
+  /* Section and card titles (15px 700), key figures (KPI, 24px 700) and the large single number of
+     a big-number widget (36px 700), docs/15 §13.1. */
+  --fs-title: 15px;
+  --fs-kpi: 24px;
+  --fs-display: 36px;
+  /* Line heights (C-283 (3)): single-line boxes take the px heights (a pill, a table cell), wrapping
+     text the ratios. Korean prose >= 1.5, tables >= 1.4. */
+  --lh-xs: 18px;
+  --lh-sm: 20px;
+  --lh-md: 22px;
+  --lh-title: 22px;
+  --lh-lg: 24px;
+  --lh-tight: 1.25;
+  --lh-table: 1.45;
+  --lh-body: 1.5;
+  --lh-prose: 1.6;
 
   /* Shape */
   --radius-sm: 4px;
@@ -210,10 +226,13 @@
   --scrim: rgb(0 0 0 / 35%);
   /* The range being dragged on a chart (uPlot's own default, made a token for the dark theme) */
   --chart-selection: rgb(0 0 0 / 7%);
+  /* Density (C-283 (4)): comfortable rows by default (32px), dense tables 24px, and the compact
+     20px rows of the overview status table only (30 applications at 1366x768, T-E2E-090). */
   --control-h: 32px;
   --control-h-dense: 22px;
-  --row-h: 28px;
-  --row-h-dense: 20px;
+  --row-h: 32px;
+  --row-h-dense: 24px;
+  --row-h-compact: 20px;
 
   /* Layout (docs/15 §13) */
   --layout-topbar-h: 48px;

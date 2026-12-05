@@ -35,3 +35,11 @@ export function installDomStubs(): void {
     dispatchEvent: () => false,
   });
 }
+
+/**
+ * SafeText nodes under `root` whose text is exactly `value` (collected strings render as text
+ * nodes; since ADR-0010 C-283 (3) they never go into a title attribute, so tests find them by text).
+ */
+export function safeTextsWith(root: Element, value: string): Element[] {
+  return [...root.querySelectorAll('.safe-text')].filter((el) => el.textContent === value);
+}

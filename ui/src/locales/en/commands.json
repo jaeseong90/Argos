@@ -77,6 +77,10 @@
   },
   "tab": {
     "run": "Run a command",
+    "groupRead": "Read the JVM",
+    "groupReadNote": "No effect on the application: each returns a result you can read, copy or download.",
+    "groupImpact": "Change or load the JVM",
+    "groupImpactNote": "Each asks first. The heap histogram pauses the JVM and the GC run starts a collection; both can run once per 10 minutes.",
     "viewerNotice": "Running commands and reading their history needs the operator role.",
     "offlineHint": "The instance is not connected now: a command will be refused until its agent is online.",
     "limits": "One command at a time per instance, at most 10 per minute. A command not sent within 60s expires.",

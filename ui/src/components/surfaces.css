@@ -39,7 +39,7 @@
   color: var(--color-text);
   font-size: var(--fs-title);
   font-weight: 700;
-  line-height: 20px;
+  line-height: var(--lh-title);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -50,7 +50,7 @@
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  line-height: 18px;
+  line-height: var(--lh-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -193,7 +193,7 @@
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-md);
-  line-height: 20px;
+  line-height: var(--lh-md);
 }
 
 /* Notice: one style for info, warning, error and success; a muted line for routine facts. */
@@ -208,7 +208,7 @@
   background: var(--color-info-bg);
   color: var(--color-info-text);
   font-size: var(--fs-md);
-  line-height: 20px;
+  line-height: var(--lh-md);
 }
 
 .notice--warn {
@@ -235,7 +235,7 @@
   background: transparent;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  line-height: 18px;
+  line-height: var(--lh-sm);
 }
 
 .notice__icon {
@@ -293,15 +293,17 @@
   background: color-mix(in srgb, currentcolor 10%, transparent);
 }
 
-/* KpiValue: the number at 22px 700, the unit at 14px muted (docs/15 §13.1). */
+/* KpiValue: the number at 24px 700, the unit smaller and muted right after it with no space
+   ("0.54%", "2,246/s", like tiles and tables: docs/15 §13.1 "값과 단위 사이 공백 없음", audit X-05).
+   The 1px keeps a bold digit from touching the unit. */
 .kpi-value {
   display: inline-flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
-  line-height: 28px;
+  line-height: var(--lh-tight);
   white-space: nowrap;
 }
 
@@ -323,7 +325,7 @@
 }
 
 .kpi-value--large .kpi-value__number {
-  font-size: 36px;
+  font-size: var(--fs-display);
 }
 
 .kpi-value--large {

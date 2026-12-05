@@ -12,7 +12,7 @@ import { Link } from 'react-router';
 
 import type { ActiveInstance } from '../../api/active';
 import type { Untrusted } from '../../api/untrusted';
-import { SafeText } from '../../components/SafeText';
+import { InstanceName } from '../../components/InstanceName';
 import { normalizeStatus, StatusBadge } from '../../components/StatusBadge';
 import { ValueText } from '../../components/ValueText';
 import { useFormat } from '../../i18n/format';
@@ -75,7 +75,7 @@ export function InstanceBars({
                 {instance.name === null ? (
                   t('active:bars.unnamed', { id })
                 ) : (
-                  <SafeText value={instance.name} />
+                  <InstanceName name={instance.name} />
                 )}
               </span>
               <span className="active-bar__track" aria-hidden="true">
@@ -198,7 +198,7 @@ export function OfflineInstances({ instances, instanceHref }: OfflineInstancesPr
           >
             <span className="active-bar__row">
               <span className="active-bar__name">
-                <SafeText value={instance.name} />
+                <InstanceName name={instance.name} />
               </span>
               <span className="active-bar__track active-bar__track--offline">
                 <span className="active-bar__offline">{t('active:bars.noAgent')}</span>

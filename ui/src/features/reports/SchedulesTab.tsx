@@ -88,6 +88,8 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
   const [editing, setEditing] = useState<{ id: string | null; draft: ScheduleDraft } | null>(null);
   const [opened, setOpened] = useState<ReportSchedule | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The table's column chooser sits in the card header (one row less above the table).
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const rows = useMemo(() => schedules.data?.data ?? [], [schedules.data]);
   const appNames = useMemo(() => new Map(apps.map((a) => [a.app_id, a])), [apps]);
 
@@ -145,10 +147,11 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       header: t('reports:schedules.columns.name'),
       value: (row) => row.name,
       sortable: true,
-      width: 220,
+      width: 180,
+      grow: 1,
       render: (row) => (
         <span className="report-list__name">
-          <SafeText value={row.name} />
+          <SafeText value={row.name} maxLines={2} />
           {row.app_deleted ? (
             <span className="report-muted">{t('reports:schedules.appDeleted')}</span>
           ) : null}
@@ -159,17 +162,20 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       id: 'scope',
       header: t('reports:schedules.columns.scope'),
       value: (row) => row.app_id ?? 0,
-      width: 180,
+      width: 148,
+      grow: 1,
       render: (row) => scopeName(row, appNames, t('reports:scope.all')),
     },
     {
       id: 'timing',
       header: t('reports:schedules.columns.timing'),
       value: (row) => `${row.kind} ${row.send_time}`,
-      width: 170,
+      width: 148,
+      // The schedule's own time zone under its time (it can differ from the browser's).
       render: (row) => (
-        <span>
-          {timing(row)} <span className="report-muted">{row.timezone}</span>
+        <span className="report-list__name">
+          <span>{timing(row)}</span>
+          <span className="report-muted">{row.timezone}</span>
         </span>
       ),
     },
@@ -177,7 +183,8 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       id: 'channels',
       header: t('reports:schedules.columns.channels'),
       value: (row) => row.channels.length,
-      width: 200,
+      width: 148,
+      grow: 1,
       render: (row) => (
         <span className="report-list__name">
           {row.channels.map((c) => (
@@ -197,7 +204,9 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       header: t('reports:schedules.columns.next'),
       value: (row) => (row.next_send_at === null ? null : Date.parse(row.next_send_at)),
       sortable: true,
-      width: 170,
+      width: 148,
+      // Shown in the browser's time zone: the header says which (audit X-06).
+      timeZone: true,
       render: (row) =>
         row.next_send_at === null ? (
           <span className="report-muted">{t('reports:schedules.off')}</span>
@@ -209,7 +218,7 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       id: 'last',
       header: t('reports:schedules.columns.last'),
       value: (row) => deliveryState(row.last_delivery),
-      width: 140,
+      width: 120,
       render: (row) => {
         const state = deliveryState(row.last_delivery);
         return (
@@ -227,7 +236,7 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
       id: 'enabled',
       header: t('reports:schedules.columns.enabled'),
       value: (row) => (row.enabled ? 1 : 0),
-      width: 110,
+      width: 64,
       render: (row) => (
         <Switch
           checked={row.enabled}
@@ -328,6 +337,7 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
             <span className="report-muted" data-testid="report-schedules-count">
               {t('reports:schedules.count', { count: rows.length, max: MAX_SCHEDULES })}
             </span>
+            <span ref={setToolbar} className="report-toolbar__table" />
             {canEdit ? (
               <button
                 type="button"
@@ -378,6 +388,7 @@ export function SchedulesTab({ apps, appOptions, envOptions }: SchedulesTabProps
             dataComplete
             maxHeight={480}
             showRowCount={false}
+            toolbarTarget={toolbar}
           />
         )}
       </Card>

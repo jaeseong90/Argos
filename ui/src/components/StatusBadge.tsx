@@ -93,19 +93,40 @@ export function normalizeStatus(value: string | null | undefined): InstanceStatu
     : 'UNKNOWN';
 }
 
+/**
+ * Abbreviated labels of the same words for the dense overview table (audit A-02): "Not resp."
+ * for "Not responding" in English; Korean labels are short already. The full label stays the
+ * tooltip and the text for assistive technology.
+ */
+export const STATUS_SHORT_LABEL_KEYS = {
+  UP: 'common:component.status.short.up',
+  WARN: 'common:component.status.short.warn',
+  STALE: 'common:component.status.short.stale',
+  DOWN: 'common:component.status.short.down',
+  UNKNOWN: 'common:component.status.short.unknown',
+} as const satisfies Record<InstanceStatus | 'UNKNOWN', string>;
+
 export interface StatusBadgeProps {
   /** Status from the API (UP, STALE, DOWN, WARN; any case). */
   readonly status: string | null | undefined;
   /** WARN reasons for the tooltip; unknown reason codes are listed as "Other". */
   readonly warnReasons?: readonly string[];
+  /** The abbreviated label (STATUS_SHORT_LABEL_KEYS) on screen, the full one for screen readers. */
+  readonly short?: boolean;
   readonly 'data-testid'?: string;
 }
 
 /** Coloured dot plus the status label, with the C-8 explanation as tooltip. */
-export function StatusBadge({ status, warnReasons = [], 'data-testid': testId }: StatusBadgeProps) {
+export function StatusBadge({
+  status,
+  warnReasons = [],
+  short = false,
+  'data-testid': testId,
+}: StatusBadgeProps) {
   const { t } = useTranslation(['common']);
   const normalized = normalizeStatus(status);
   const label = t(STATUS_LABEL_KEYS[normalized]);
+  const shown = short ? t(STATUS_SHORT_LABEL_KEYS[normalized]) : label;
   const reasonLabel = (reason: string): string => t(warnReasonKey(reason));
   const description =
     normalized === 'STALE'
@@ -129,7 +150,16 @@ export function StatusBadge({ status, warnReasons = [], 'data-testid': testId }:
         data-testid={testId ?? 'status-badge'}
       >
         <span className="status-badge__dot" aria-hidden="true" />
-        <span className="status-badge__label">{label}</span>
+        {shown === label ? (
+          <span className="status-badge__label">{label}</span>
+        ) : (
+          <>
+            <span className="status-badge__label" aria-hidden="true">
+              {shown}
+            </span>
+            <span className="visually-hidden">{label}</span>
+          </>
+        )}
         <span className="visually-hidden">{description}</span>
       </span>
     </Tooltip>

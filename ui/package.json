@@ -34,6 +34,7 @@
     "e2e:stack:down": "node e2e/stack/cli.ts down",
     "perf": "vite build --mode perf --outDir build/perf-dist && playwright test --config playwright.perf.config.ts",
     "perf:initial-load": "playwright test --project initial-load",
+    "design-review": "vite build --mode design-review --outDir build/design-review-dist && playwright test --config e2e/design-review/design-review.config.ts",
     "playwright:install": "playwright install chromium"
   },
   "dependencies": {

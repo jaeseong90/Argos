@@ -17,6 +17,7 @@ import {
   CloseCircleOutlined,
   CloseOutlined,
   CompassOutlined,
+  CopyOutlined,
   CloudServerOutlined,
   ClusterOutlined,
   DashboardOutlined,
@@ -101,6 +102,7 @@ const ICONS = {
   'arrow-left': ArrowLeftOutlined,
   'chevron-left': LeftOutlined,
   'chevron-right': RightOutlined,
+  copy: CopyOutlined,
 } as const satisfies Record<NavIconName, ComponentType>;
 
 export default function NavIconGlyph({ name }: { readonly name: NavIconName }) {

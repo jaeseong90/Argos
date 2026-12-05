@@ -24,12 +24,16 @@
     },
     "apply": "검색",
     "clear": "필터 지우기",
-    "autoRefresh": "10초마다 새로고침"
+    "autoRefresh": "10초마다 새로고침",
+    "levelsHint": "레벨을 누르면 그 줄을 보이거나 숨깁니다"
   },
   "histogram": {
     "label": "시간대별 레벨별 로그 수",
     "bucket": "{{time}}: 에러 {{error}}, 경고 {{warn}}, 정보 {{info}}",
-    "empty": "이 범위에 로그가 없습니다"
+    "empty": "이 범위에 로그가 없습니다",
+    "per": "{{step}}당 줄 수",
+    "zoomHint": "막대를 누르면 그 구간으로 좁힙니다",
+    "zoomTo": "{{bucket}} 구간으로 좁히기"
   },
   "table": {
     "label": "로그",
@@ -60,6 +64,7 @@
   },
   "list": {
     "shown": "{{total}}줄 중 {{shown}}줄",
+    "timeZone": "시각 기준 {{zone}}",
     "more": "이전 로그 더 보기",
     "exportCsv": "CSV 내보내기",
     "retentionExceeded": "범위 일부가 로그 보존 기간보다 오래되어 그 로그는 없습니다."

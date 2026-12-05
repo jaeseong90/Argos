@@ -36,6 +36,11 @@
     "restarts": "기간 내 재기동",
     "restartsHint": "선택한 기간에 새로 시작된 에이전트 프로세스(start 이벤트) 수입니다. 인스턴스의 첫 기동은 재기동으로 세지 않습니다.",
     "atLeast_other": "{{count, number}} 이상",
+    "clockSkewPill": "$t(common:term.clockSkew) {{value}}",
+    "dropsPill_other": "$t(common:term.drop) {{count, number}}건(24시간)",
+    "modulesPill_other": "비활성 모듈 {{count, number}}개",
+    "lastCrash": "마지막 비정상 종료",
+    "noCrash": "없음",
     "clockSkewWarn": "1초 이상 차이: 이 인스턴스의 시각이 어긋날 수 있습니다",
     "drops": "$t(common:term.drop) (24시간)",
     "modulesDisabled": "비활성 모듈",
@@ -276,6 +281,30 @@
       "pid": "PID",
       "file": "파일",
       "size": "크기"
+    }
+  },
+  "health": {
+    "label": "최근 값",
+    "heap": "힙",
+    "heapOf": "{{max}} 중 {{used}}",
+    "heapNoMax": "{{used}} 사용, 최대 없음",
+    "gc": "기간 내 GC 정지",
+    "gcTotal": "수집기 합계",
+    "gcMax": "최장 {{max}}",
+    "gcLong_other": "최장 {{max}} · 1초 이상 {{count, number}}회",
+    "threads": "스레드",
+    "threadsLive": "활성 스레드",
+    "threadsPeak": "활성 · 최대 {{peak}}",
+    "cpu": "CPU",
+    "cpuProcess": "이 프로세스",
+    "pool": "커넥션 풀",
+    "poolBusiest": "풀 {{count, number}}개 중 가장 바쁜 풀",
+    "poolValue": "{{active}} / {{max}}",
+    "poolWaiting_other": "대기 {{count, number}}",
+    "notReported": "보고 안 됨",
+    "tone": {
+      "warn": "높음",
+      "critical": "매우 높음"
     }
   }
 }

@@ -21,7 +21,7 @@
     "active": "$t(common:term.activeTransactions)"
   },
   "tileRef": {
-    "label": "증감",
+    "label": "증감 기준",
     "prev": "직전 구간",
     "sevenDays": "7일 전"
   },
@@ -139,7 +139,8 @@
     "deployed": "배포 {{time}}",
     "noDeploy": "최근 30일 배포 없음",
     "critical": "심각 {{count, number}}",
-    "warn": "경고 {{count, number}}"
+    "warn": "경고 {{count, number}}",
+    "showNotUp": "정상이 아닌 인스턴스 보기"
   },
   "xlogPanel": {
     "title": "XLog",

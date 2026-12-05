@@ -15,6 +15,7 @@ import {
   formatNumber,
   formatTime,
   formatUtcOffset,
+  formatUtcOffsetShort,
 } from '../utils/format';
 
 const SECOND = 1000;
@@ -83,6 +84,8 @@ export interface Formatter {
   /** Local date-time with the UTC offset, for absolute-time tooltips (05 §2.0-9). */
   dateTimeWithOffset(epochMs: number): string;
   utcOffset(epochMs: number): string;
+  /** The short time zone label ("UTC+9") of time columns and the time range (X-06). */
+  utcOffsetShort(epochMs: number): string;
   relative(epochMs: number, now?: number): string;
 }
 
@@ -97,6 +100,7 @@ export function createFormatter(locale: string): Formatter {
     time: (ms) => formatTime(ms, locale),
     dateTimeWithOffset: (ms) => formatDateTimeWithOffset(ms, locale),
     utcOffset: (ms) => formatUtcOffset(ms),
+    utcOffsetShort: (ms) => formatUtcOffsetShort(ms),
     relative: (ms, now = Date.now()) => formatRelativeTime(ms - now, locale),
   };
 }

@@ -12,7 +12,9 @@ import { useTranslation } from 'react-i18next';
 import type { ErrorInfo } from '../../api/errors';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
+import { InstanceName } from '../../components/InstanceName';
 import { NavIcon } from '../../components/NavIcon';
+import { QualifiedName } from '../../components/QualifiedName';
 import { SafeText } from '../../components/SafeText';
 import { formatCount, formatPercent } from '../../utils/format';
 
@@ -121,6 +123,11 @@ export function FacetPanel({
                   <span>{t(`explore:facets.${row.labelKey}`)}</span>
                 ) : row.code !== null ? (
                   <span className="explore-facet__code">{row.code}</span>
+                ) : row.field === 'instance' ? (
+                  // The distinguishing tail of a pod name (audit X-01).
+                  <InstanceName name={row.label} />
+                ) : row.field === 'error_class' ? (
+                  <QualifiedName name={row.label} />
                 ) : (
                   <SafeText value={row.label} />
                 )}

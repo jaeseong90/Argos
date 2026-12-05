@@ -6,14 +6,16 @@
 // event markers on every chart, full on the TPS, response-time and error charts and quiet ticks on
 // the others (the `alert=` event emphasised on all nine), and collection outages shaded on every
 // chart with
-// the "N outages" legend (C-5, T-ACC-18 display). Notes say what a panel cannot show (active
+// the "N outages" legend (C-5, T-ACC-18 display). The event types are explained once above the
+// panels (ChartMarkerLegend, audit X-02), not under each of the three full charts. Notes say what a
+// panel cannot show (active
 // transactions without samples, no pools, no error source). Each panel keeps a short summary of
 // its series values (`dashboard-chart-<panel>-values`, data-summary) for tests and tooling.
 import { useTranslation } from 'react-i18next';
 
 import type { ResponseMeta } from '../../../api/client';
 import type { ChartMarker, ChartOutage, TimeRange } from '../../../charts/chartModel';
-import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
+import { ChartMarkerLegend, TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import type { DashboardModel } from '../data/model';
 
 import {
@@ -129,6 +131,12 @@ export function DashboardCharts({
   const panels = dashboardPanels(model, seriesLabel);
   return (
     <div className="dashboard-charts" role="group" aria-label={t('dashboard:charts.label')}>
+      <ChartMarkerLegend
+        markers={markers}
+        range={range}
+        className="dashboard-charts__markers"
+        data-testid="dashboard-chart-markers"
+      />
       {panels.map((panel) => (
         <section
           key={panel.id}
@@ -149,6 +157,7 @@ export function DashboardCharts({
             baseline={panel.baseline}
             markers={markers}
             markerStyle={MARKER_PANELS.has(panel.id) ? 'full' : 'quiet'}
+            markerLegend="none"
             emphasizedMarkerId={emphasizedMarkerId}
             outages={outages}
             source={source}

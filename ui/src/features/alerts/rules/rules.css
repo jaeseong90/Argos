@@ -22,6 +22,17 @@
   gap: var(--space-1);
 }
 
+.alert-rule-editor__actions {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The header's "⋯" menu at the height of the header buttons (the shared trigger is a row's). */
+.alert-rule-editor__more .row-actions__more {
+  width: var(--control-h);
+  height: var(--control-h);
+}
+
 .alert-rules__filters {
   display: flex;
   flex-wrap: wrap;
@@ -155,9 +166,41 @@
 }
 
 .alert-rule-field__hint {
-  margin: 0;
+  margin: 2px 0 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-table);
+}
+
+/* Native selects of the editor at the shared Select's look (design round 5, audit S-07): the
+   control height, a white field and one chevron drawn from the tokens, so they no longer differ
+   from the application and environment selects next to them. */
+.alert-rule-native-select {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.alert-rule-native-select > select.alert-rule-input {
+  height: var(--control-h);
+  padding-right: 28px;
+  background: var(--color-bg);
+  appearance: none;
+  cursor: pointer;
+}
+
+.alert-rule-native-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  margin-top: -6px;
+  border-right: 1.5px solid var(--color-text-muted);
+  border-bottom: 1.5px solid var(--color-text-muted);
+  transform: rotate(45deg);
+  pointer-events: none;
 }
 
 .alert-rule-field--error .alert-rule-input {
@@ -416,11 +459,43 @@
 }
 
 .alert-rule-app,
+/* Channels: one line, cut at the cell edge, in a virtualized group (more than 100 rules); in a
+   normal group one channel per line and the row grows (design round 5: two channel names spilled
+   out of the 32 px row into the next one). */
 .alert-rule-channel-names {
   display: inline-flex;
-  flex-wrap: wrap;
   gap: 0 var(--space-1);
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.data-table[data-table-id='alert-rules']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .data-table__body
+  .data-table__row {
+  height: auto;
+  min-height: var(--row-h);
+}
+
+.data-table[data-table-id='alert-rules']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .data-table__body
+  .data-table__cell {
+  padding-block: var(--space-1);
+}
+
+.data-table[data-table-id='alert-rules']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alert-rule-channel-names {
+  flex-direction: column;
+  line-height: var(--lh-sm);
+}
+
+.alert-rule-channel-names > .safe-text {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .alert-rule-thresholds {

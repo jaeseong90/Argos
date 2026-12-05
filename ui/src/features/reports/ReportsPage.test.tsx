@@ -82,6 +82,8 @@ describe('T-UI-083 reports list and schedules', () => {
       expect(within(list).getAllByTestId('report-list-link')).toHaveLength(2);
     }, FIND);
     expect(list).toHaveTextContent('2026-11-23 – 2026-11-29');
+    // Absolute local times: the header names the browser time zone (audit X-06).
+    expect(list.querySelector('th[data-column="created_at"] .data-table__zone')).not.toBeNull();
     expect(list).toHaveTextContent('<b>weekly</b>');
     expect(list.querySelector('b')).toBeNull();
     fireEvent.click(within(screen.getByTestId('report-filter-kind')).getByText('Weekly'));
@@ -130,6 +132,10 @@ describe('T-UI-083 reports list and schedules', () => {
       expect(within(tab).getByTestId('report-schedule-last')).toHaveAttribute('data-state', 'sent');
     }, FIND);
     expect(within(tab).getByTestId('report-schedule-enabled')).toBeDisabled();
+    // The next send in the browser's time zone, named in the header (X-06); the schedule's own
+    // zone is under its time.
+    expect(tab.querySelector('th[data-column="next"] .data-table__zone')).not.toBeNull();
+    expect(tab.querySelector('th[data-column="timing"] .data-table__zone')).toBeNull();
   });
 
   it('an operator creates a schedule with its channel after the editor checks the fields', async () => {

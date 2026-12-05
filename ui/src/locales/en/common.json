@@ -80,6 +80,9 @@
       "noData": "No data",
       "notMeasurable": "Not measurable"
     },
+    "peek": {
+      "label": "Full value"
+    },
     "safeLink": {
       "newTab": "(opens in a new tab)",
       "blocked": "(link disabled: unsupported address)"
@@ -94,6 +97,9 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Copy failed",
+      "copyValue": "Copy {{label}}",
+      "copiedValue": "Copied {{label}}",
+      "copyValueFailed": "Could not copy {{label}}",
       "showAll": "Show all {{count, number}} lines",
       "collapse": "Show less"
     },
@@ -103,6 +109,13 @@
       "down": "Down",
       "warn": "Warning",
       "unknown": "Unknown",
+      "short": {
+        "up": "Up",
+        "warn": "Warning",
+        "stale": "Not resp.",
+        "down": "Down",
+        "unknown": "Unknown"
+      },
       "tooltip": {
         "up": "The agent is connected and sends heartbeats.",
         "stale": "No heartbeat for 60s or more.",
@@ -335,6 +348,7 @@
       "companion": "Dashed line: maximum",
       "markerLegend": "{{label}} ({{count, number}})",
       "markerLegendHint": "Events in this range. Point at a marker over the chart for its details.",
+      "markerLegendGroup": "Events in these charts",
       "markerCount_one": "{{count, number}} event",
       "markerCount_other": "{{count, number}} events"
     },

@@ -41,7 +41,7 @@
   color: var(--color-text);
   font-size: var(--fs-title);
   font-weight: 700;
-  line-height: 20px;
+  line-height: var(--lh-title);
 }
 
 .admin-muted {
@@ -162,6 +162,47 @@
 .admin-drift {
   font-weight: 600;
   color: var(--color-warning-text);
+}
+
+/* A value that needs attention in a table cell: the warning colour at the regular weight, so a
+   fixed-width column (a timestamp) is not cut. */
+.admin-warn-text {
+  color: var(--color-warning-text);
+}
+
+/* The drift mark after a configuration hash: an icon with its explanation in a hint (X-09). */
+.admin-drift__mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--color-warning-text);
+  font-size: var(--fs-md);
+}
+
+/* A badge inside a table cell: label size, so the value next to it keeps its room (X-09). */
+.admin-badge--sm {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+/* A value and its mark in one table cell: the value is cut (truncation peek), the mark never. */
+.admin-cell-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.admin-cell-split > .safe-text {
+  min-width: 0;
+}
+
+.admin-cell-split__fixed {
+  flex: 0 0 auto;
 }
 
 .admin-secret {
@@ -553,7 +594,7 @@
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   letter-spacing: -0.01em;
-  line-height: 28px;
+  line-height: var(--lh-tight);
 }
 
 .admin-figure--wide {
@@ -691,4 +732,13 @@
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+/* The actor type of an audit row as an icon (user, agent, server; named in its hint, O-02). */
+.admin-actor-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-md);
 }

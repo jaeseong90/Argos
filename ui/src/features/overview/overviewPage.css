@@ -104,12 +104,23 @@
   box-shadow: inset 0 -2px 0 var(--color-primary);
 }
 
-.overview-kpi__label,
-.overview-kpi__sub {
+.overview-kpi__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The line under a figure may take two lines ("1 down · 1 not responding · 1 warning" was cut at
+   1366, audit A-04); the cells of the card keep one height. */
+.overview-kpi__sub {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: var(--lh-xs);
 }
 
 .overview-kpi__label {
@@ -123,7 +134,6 @@
 }
 
 .overview-kpi__figure .kpi-value__unit {
-  margin-left: var(--space-1);
   font-weight: 400;
 }
 
@@ -254,7 +264,7 @@
 
 .overview-toolbar__mark {
   margin-left: 2px;
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 
 .overview-group-select {
@@ -271,10 +281,18 @@
   font-size: var(--fs-sm);
 }
 
+/* The status of a dense row: dot and abbreviated label without the pill (audit A-02); WARN keeps
+   its orange as the dot colour instead of the pill border. */
 .overview-table .status-badge {
-  padding: 0 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-size: var(--fs-xs);
-  line-height: 14px;
+  line-height: 16px;
+}
+
+.overview-table .status-badge--warn .status-badge__dot {
+  background: var(--status-warn);
 }
 
 /* Pinned rows (status not UP or firing alerts) take the faint tone of their status (docs/15 §13.1
@@ -323,13 +341,16 @@
 }
 
 .overview-name__text {
+  flex: 0 1 auto;
   min-width: 0;
   font-weight: 600;
 }
 
+/* The environment tells "order-api prod" from "order-api stage": it never shrinks away, the name
+   is cut first (and opens in the truncation peek). */
 .overview-name__env {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  max-width: 45%;
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
 }
@@ -397,11 +418,12 @@
 }
 
 .overview-deploy__version {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 56px;
 }
 
 .overview-deploy__time {
+  flex: none;
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
 }
@@ -468,9 +490,15 @@
 }
 
 /* Tiles (docs/15 §9.13): white cards; DOWN, WARN and STALE take the faint tone of their status. */
+/* At least 264 px per tile (four values side by side) and at most four tiles per row, so a wide
+   screen gives roomier tiles instead of a fifth cramped column (audit A-01): three columns at
+   1366 px, four at 1920 px (the 1px keeps subpixel rounding from dropping the fourth). */
 .overview-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(264px, calc((100% - 3 * var(--space-3)) / 4 - 1px)), 1fr)
+  );
   gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -533,10 +561,12 @@
   background: var(--color-bg);
 }
 
-/* The status pill alone on the first row, cut with an ellipsis (the full reason is its tooltip). */
+/* First row: the status pill (its reason is cut first; the full reason is its tooltip) and the
+   firing badge at the right end, which never shrinks. */
 .overview-card__head {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   height: 22px;
 }
@@ -565,10 +595,12 @@
   flex: none;
 }
 
+/* The name owns its line (audit A-01): only the environment (never hidden, it tells "order-api
+   prod" from "order-api stage") and the group (cut first) share it. */
 .overview-card__title {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
   height: 24px;
   white-space: nowrap;
@@ -585,12 +617,23 @@
 
 .overview-card__env {
   display: flex;
-  flex: 0 1000 auto;
+  flex: 0 0 auto;
   overflow: hidden;
   gap: var(--space-1);
   min-width: 0;
+  max-width: 45%;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+}
+
+.overview-card__env-name {
+  flex: none;
+  max-width: 100%;
+}
+
+.overview-card__group {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .overview-card__group::before {
@@ -600,7 +643,7 @@
 .overview-card__values {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1) var(--space-3);
   margin: 0;
 }
 
@@ -634,6 +677,21 @@
   font-weight: 400;
 }
 
+/* The number bold, the unit small and muted right after it ("182.4/s", no space), like KpiValue. */
+.overview-card__number {
+  min-width: 0;
+}
+
+.overview-card__unit {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.overview-card__number.overview-value--error .overview-card__unit {
+  color: inherit;
+}
+
 .overview-card__mini {
   min-width: 36px;
 }
@@ -650,7 +708,7 @@
 .overview-card__trend-label {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
-  line-height: 14px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -670,6 +728,10 @@
 .overview-card__foot .overview-deploy {
   margin-left: auto;
   overflow: hidden;
+}
+
+.overview-card__foot .overview-deploy__version {
+  max-width: 72px;
 }
 
 .overview-card__instances,
@@ -705,6 +767,12 @@
   font-size: var(--fs-sm);
 }
 
+/* Table view: the side column's single-line rows at the 1.4 table minimum (C-283 (3)), so that the
+   30-application table and its side column stay within 1366x768 (T-E2E-090) at 13px text. */
+.overview-page[data-view='table'] .overview-panel {
+  line-height: 1.4;
+}
+
 .overview-page[data-view='cards'] .overview-panel {
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
@@ -720,7 +788,7 @@
 
 .overview-panel__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 

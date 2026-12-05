@@ -1091,35 +1091,45 @@ function Trends({
                 comparison.series[chart.key],
                 comparisonPeriod.from,
               );
+        // Each small chart says what it shows (audit A-05: three untitled charts read only by
+        // their axis unit).
         return (
-          <TimeSeriesChart
+          <section
             key={chart.key}
-            title={label}
-            ts={ts}
-            range={basePeriod}
-            series={[
-              {
-                key: chart.key,
-                label,
-                unit: chart.unit,
-                values: base.series[chart.key],
-                colorToken: chart.color,
-              },
-            ]}
-            baseline={
-              aligned === null
-                ? undefined
-                : {
-                    offset: '1d',
-                    label: comparisonName,
-                    colorToken: COMPARISON_TOKEN,
-                    values: { [chart.key]: aligned },
-                  }
-            }
-            height={160}
-            syncKey="compare"
-            data-testid={`compare-chart-${chart.key}`}
-          />
+            className="compare-trend"
+            aria-labelledby={`compare-trend-${chart.key}`}
+          >
+            <h3 id={`compare-trend-${chart.key}`} className="compare-trend__title">
+              {label}
+            </h3>
+            <TimeSeriesChart
+              title={label}
+              ts={ts}
+              range={basePeriod}
+              series={[
+                {
+                  key: chart.key,
+                  label,
+                  unit: chart.unit,
+                  values: base.series[chart.key],
+                  colorToken: chart.color,
+                },
+              ]}
+              baseline={
+                aligned === null
+                  ? undefined
+                  : {
+                      offset: '1d',
+                      label: comparisonName,
+                      colorToken: COMPARISON_TOKEN,
+                      values: { [chart.key]: aligned },
+                    }
+              }
+              height={160}
+              syncKey="compare"
+              data-testid={`compare-chart-${chart.key}`}
+            />
+          </section>
         );
       })}
     </div>
@@ -1455,7 +1465,7 @@ function ChangeRow<Row extends SqlStats | ExternalStats>({
               <SafeText
                 value={splitScheme(name).scheme}
                 mono
-                showTitle={false}
+                peek={false}
                 className="compare-host__scheme"
               />
             )}

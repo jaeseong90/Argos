@@ -22,7 +22,7 @@
     "active": "$t(common:term.activeTransactions)"
   },
   "tileRef": {
-    "label": "Changes",
+    "label": "Changes vs",
     "prev": "Previous period",
     "sevenDays": "7 days ago"
   },
@@ -145,7 +145,8 @@
     "deployed": "Deployed {{time}}",
     "noDeploy": "No deploy in the last 30 days",
     "critical": "Critical {{count, number}}",
-    "warn": "Warning {{count, number}}"
+    "warn": "Warning {{count, number}}",
+    "showNotUp": "Show the instances that are not up"
   },
   "xlogPanel": {
     "title": "XLog",

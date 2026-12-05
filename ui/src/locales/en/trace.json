@@ -18,9 +18,8 @@
   },
   "actions": {
     "label": "Trace actions",
-    "copyId": "Copy trace ID",
-    "copied": "Trace ID copied",
-    "copyFailed": "Copy failed. Select the trace ID and copy it by hand.",
+    "idLabel": "trace ID",
+    "more": "More trace actions",
     "openLogs": "Open logs",
     "openLogsUnavailable": "Open the root transaction first, or no log link template is configured.",
     "exportJson": "Export JSON",

@@ -28,9 +28,9 @@ export function DbTargetName({ db, mono = false, 'data-testid': testId }: DbTarg
     return <SafeText value={target} mono={mono} data-testid={testId} />;
   }
   return (
-    <Tooltip title={<SafeText value={target} maxLines={0} showTitle={false} mono />}>
+    <Tooltip title={<SafeText value={target} maxLines={0} peek={false} mono />}>
       <span className="db-target-name" data-testid={testId}>
-        <SafeText value={label} mono={mono} showTitle={false} />
+        <SafeText value={label} mono={mono} peek={false} />
       </span>
     </Tooltip>
   );

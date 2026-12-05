@@ -185,8 +185,9 @@ export function errorColumns(
       sortable: false,
       hideable: false,
       // The name that tells groups apart takes the width: the simple class name first, its
-      // package after it, muted (round 3 review P1 2).
-      width: 280,
+      // package after it, muted (round 3 review P1 2). 256 + the other default columns fit the
+      // 1366 px card (design round 5, audit X-09: 28 px too wide, the last column scrolled away).
+      width: 256,
       grow: 2,
       render: (row) =>
         renderClassName(row.error_class, {
@@ -221,6 +222,8 @@ export function errorColumns(
       value: (row) => row.last_seen,
       sortable: sortable('last_seen'),
       kind: 'datetime',
+      // Relative ("15 minutes ago", the exact time is the tooltip): no time zone in the header.
+      timeZone: false,
       // "15 minutes ago" uncut in English at 1366 and 1920 (round 4 review).
       width: SEEN_WIDTH,
       render: (row) => <SeenCell iso={row.last_seen} />,
@@ -231,6 +234,7 @@ export function errorColumns(
       value: (row) => row.first_seen,
       sortable: sortable('first_seen'),
       kind: 'datetime',
+      timeZone: false,
       width: SEEN_WIDTH,
       render: (row) => <SeenCell iso={row.first_seen} muted />,
     },
@@ -239,7 +243,7 @@ export function errorColumns(
       header: t('stats:columns.affectedServices'),
       value: (row) => row.services.map((service) => service.name ?? service.id).join(', '),
       sortable: false,
-      width: 168,
+      width: 160,
       render: (row) => <ServicesCell row={row} t={t} />,
     },
     {

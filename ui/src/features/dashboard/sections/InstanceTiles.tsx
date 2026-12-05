@@ -7,12 +7,12 @@
 // instance detail in the same range. A WARN tile lists the server's WARN reasons (`warn_reasons`,
 // docs/12 §4.2, ADR-0010 C-216 (2)) as text under the name and in the badge tooltip. The active
 // count follows the `counter` push (the model carries it). Instance names are collected strings
-// (SafeText).
+// (InstanceName: text nodes that keep the distinguishing tail of a pod name, audit X-01).
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { EmptyState } from '../../../components/EmptyState';
-import { SafeText } from '../../../components/SafeText';
+import { InstanceName } from '../../../components/InstanceName';
 import { normalizeStatus, StatusBadge, warnReasonKey } from '../../../components/StatusBadge';
 import { ValueText } from '../../../components/ValueText';
 
@@ -69,8 +69,8 @@ export function InstanceTiles({ tiles, detailHref, metricsPending = false }: Ins
                   warnReasons={reasons}
                   data-testid="dashboard-instance-tile-status"
                 />
-                <SafeText
-                  value={instance.name}
+                <InstanceName
+                  name={instance.name}
                   className="dashboard-instance-tile__name"
                   data-testid="dashboard-instance-tile-name"
                 />

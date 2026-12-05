@@ -3,7 +3,9 @@ import ts from 'typescript';
 
 /**
  * argos/untrusted-text (SEC-60, docs/15 §6.6, docs/16 §9.3, T-SEC-60): collected strings reach
- * the DOM only through SafeText, SafeLink or CodeBlock.
+ * the DOM only through SafeText, SafeLink or CodeBlock (and InstanceName and QualifiedName, which
+ * render an instance or class name as text nodes inside a SafeText-styled element, readability
+ * audit X-01 and A-08; CopyValueButton's `value` goes to the clipboard only, never to the DOM).
  *
  * The generated API types mark collected strings with the `Untrusted` brand
  * (src/api/untrusted.ts, scripts/gen-api.mjs). This type-aware rule reports an expression whose
@@ -11,7 +13,8 @@ import ts from 'typescript';
  *
  *   - a JSX child (`<td>{row.service}</td>`, `<>{names}</>`, `{...items}`),
  *   - a JSX attribute value, except the props listed in the `allowed` option (by default `value`
- *     of SafeText and CodeBlock, `href` of SafeLink); `key` is never rendered and always allowed,
+ *     of SafeText and CodeBlock, `href` of SafeLink, `name` of InstanceName and QualifiedName,
+ *     `value` of CopyValueButton); `key` is never rendered and always allowed,
  *   - a property of an object spread into JSX props (`<span {...{ title: row.service }} />`),
  *   - a child or prop of `createElement(type, props, ...children)`.
  *
@@ -53,7 +56,14 @@ const untrustedText = {
     defaultOptions: [
       {
         brand: '__argosUntrusted',
-        allowed: { SafeText: ['value'], SafeLink: ['href'], CodeBlock: ['value'] },
+        allowed: {
+          SafeText: ['value'],
+          SafeLink: ['href'],
+          CodeBlock: ['value'],
+          InstanceName: ['name'],
+          QualifiedName: ['name'],
+          CopyValueButton: ['value'],
+        },
       },
     ],
     messages: {
@@ -78,6 +88,9 @@ const untrustedText = {
       SafeText: ['value'],
       SafeLink: ['href'],
       CodeBlock: ['value'],
+      InstanceName: ['name'],
+      QualifiedName: ['name'],
+      CopyValueButton: ['value'],
     };
     const services = /** @type {any} */ (context.sourceCode.parserServices);
     if (services?.program == null || services.esTreeNodeToTSNodeMap == null) {

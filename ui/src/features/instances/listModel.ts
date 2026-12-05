@@ -8,6 +8,12 @@ import type { InstanceComparison } from '../../api/dashboard';
 import type { Instance } from '../../api/instances';
 import type { InstanceStatus } from '../../components/StatusBadge';
 
+/**
+ * Width of an instance table's state column: the widest badge ("Not responding" with its dot at the
+ * 12px semibold badge size of ADR-0010 C-283) uncut; COLUMN_WIDTH.status (132) cuts it.
+ */
+export const STATE_COLUMN_WIDTH = 144;
+
 /** One row: the instance and its figures of the range (null when the comparison has none). */
 export interface HealthRow {
   readonly instance: Instance;

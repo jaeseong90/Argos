@@ -4,11 +4,12 @@
 // mute target of a row and the 30-day mute limit, the ACK note limits (512 characters and 1 KB).
 import { describe, expect, it } from 'vitest';
 
-import type { AlertEventItem } from '../../../api/alerts';
+import type { AlertChannel, AlertEventItem } from '../../../api/alerts';
 import { untrusted } from '../../../api/untrusted';
 
 import {
   alertTextFits,
+  channelStatusOrder,
   deepLinkTarget,
   muteRequest,
   muteTargetOf,
@@ -126,5 +127,17 @@ describe('ACK note and mute reason limits (ADR-0010 C-226 (7))', () => {
     // 400 Hangul syllables are 1,200 UTF-8 bytes: under 512 characters but over 1 KB.
     expect(alertTextFits('가'.repeat(341))).toBe(true);
     expect(alertTextFits('가'.repeat(400))).toBe(false);
+  });
+});
+
+describe('channel status order (design round 5, audit S-09)', () => {
+  it('T-UI-096b lists failing channels first, most consecutive failures first, else in order', () => {
+    const channel = (id: string, failures: number): AlertChannel =>
+      ({ channel_id: id, consecutive_failures: failures }) as AlertChannel;
+    expect(
+      channelStatusOrder([channel('a', 0), channel('b', 2), channel('c', 0), channel('d', 7)]).map(
+        (c) => c.channel_id,
+      ),
+    ).toEqual(['d', 'b', 'a', 'c']);
   });
 });

@@ -7,7 +7,7 @@
 // note and the shell's chip, the per-version split, the server CSV with the same parameters
 // (T-UI-004), collected names as text (T-UI-005), null apart from 0 (T-UI-007), the empty and
 // error states with their next action, and the links to the detail and the XLog.
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ import {
   signedIn,
 } from '../../../../test/renderApp';
 import { untrusted } from '../../../api/untrusted';
+import { safeTextsWith } from '../../../components/testing/dom';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -120,12 +121,44 @@ afterEach(() => {
 describe('application trend above the list (round 4 review P3 1)', () => {
   const DASHBOARD = 'GET /api/v1/apps/1/dashboard';
 
+  beforeEach(() => {
+    localStorage.removeItem('argos.ui.statsTrend');
+  });
+
+  it('T-UI-096a starts folded so the list leads, opens on request and remembers it', async () => {
+    stub.on(LIST, () => envelope(serviceRows()));
+    stub.on(DASHBOARD, () => envelope(dashboardBody({ from: Date.parse(FROM_ISO) })));
+    await open(RANGE_QUERY);
+    await ready();
+    const strip = await screen.findByTestId('stats-app-trend', {}, FIND);
+    const toggle = within(strip).getByTestId('stats-app-trend-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(strip).queryByTestId('stats-app-trend-tps')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => {
+      expect(within(strip).getByTestId('stats-app-trend-tps')).toBeInTheDocument();
+    }, FIND);
+    // The three charts share one legend of the event markers above them (X-02): each marker
+    // type once, not once per chart.
+    const markers = within(strip).getByTestId('stats-app-trend-markers');
+    const entries = within(strip).getAllByTestId('chart-legend-marker');
+    expect(entries.every((entry) => markers.contains(entry))).toBe(true);
+    expect(entries.map((entry) => entry.dataset.markerType).sort()).toEqual(['alert', 'deploy']);
+    expect(localStorage.getItem('argos.ui.statsTrend')).toBe('open');
+    fireEvent.click(toggle);
+    expect(within(strip).queryByTestId('stats-app-trend-tps')).toBeNull();
+    expect(localStorage.getItem('argos.ui.statsTrend')).toBe('closed');
+  });
+
   it('asks the dashboard once for the range and kind and draws requests/s, error rate and p95', async () => {
     stub.on(LIST, () => envelope(serviceRows()));
     stub.on(DASHBOARD, () => envelope(dashboardBody({ from: Date.parse(FROM_ISO) })));
     await open(`${RANGE_QUERY}&kind=BATCH`);
     await ready();
     const strip = await screen.findByTestId('stats-app-trend', {}, FIND);
+    // Folded by default (S-06): the ranking table starts in the first view; one click opens it.
+    fireEvent.click(within(strip).getByTestId('stats-app-trend-toggle'));
     await waitFor(() => {
       expect(within(strip).getByTestId('stats-app-trend-tps')).toBeInTheDocument();
     }, FIND);
@@ -163,6 +196,7 @@ describe('application trend above the list (round 4 review P3 1)', () => {
     stub.on(DASHBOARD, () => errorBody(503, 'unavailable'));
     await open(RANGE_QUERY);
     await ready();
+    fireEvent.click(await screen.findByTestId('stats-app-trend-toggle', {}, FIND));
     expect(await screen.findByTestId('stats-app-trend-error', {}, FIND)).toBeInTheDocument();
     expect(screen.queryByTestId('key-figure-p95_ms')).toBeNull();
     expect(screen.getByTestId('key-figure-avg_ms')).toBeInTheDocument();
@@ -484,7 +518,7 @@ describe('services list: links, states and collected text', () => {
     expect(rowKeys()).toHaveLength(XSS_PAYLOADS.length);
     for (const payload of XSS_PAYLOADS) {
       // The service and version cells show the payload as text (its full value as the tooltip).
-      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(2);
+      expect(safeTextsWith(table(), payload).length).toBeGreaterThanOrEqual(2);
     }
     expect(findInjectedMarkup(page)).toEqual([]);
     expect(xssFired()).toBe(false);

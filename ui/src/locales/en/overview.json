@@ -114,8 +114,8 @@
     "instancesCount": "{{up, number}}/{{total, number}} up"
   },
   "tile": {
-    "notUp_one": "{{count, number}} instance not up",
-    "notUp_other": "{{count, number}} instances not up",
+    "notUp_one": "{{count, number}} not up",
+    "notUp_other": "{{count, number}} not up",
     "trend": "TPS · 1h",
     "instances": "Instances",
     "batches": "Batches",

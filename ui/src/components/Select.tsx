@@ -4,7 +4,9 @@
 // control height (32px, 22px inside a table), the control border and radius, used instead of a
 // native <select> so every dropdown on every screen looks and behaves the same (39 native selects
 // and three select styles before). Option labels are translated text, or a SafeText node for a
-// collected name (never a plain collected string: Ant Design copies a string label into `title`).
+// collected name. Every option gets an empty `title`: Ant Design copies a string label into the
+// `title` attribute of the option and of the chosen value, and no collected or entered value may
+// end up there (readability audit X-08, ADR-0010 C-283 (3)).
 //
 //   <Select ariaLabel={stateLabel} value={state} onChange={setState}
 //     options={[{ value: 'firing', label: firingLabel }, …]} width="md" />
@@ -64,12 +66,12 @@ export function Select<T extends string | number>({
     classes.push(className);
   }
   return (
-    <AntSelect<T, SelectOption<T>>
+    <AntSelect<T, SelectOption<T> & { readonly title: '' }>
       id={id}
       className={classes.join(' ')}
       aria-label={ariaLabel}
       value={value ?? undefined}
-      options={options as SelectOption<T>[]}
+      options={options.map((option) => ({ ...option, title: '' }))}
       onChange={(next) => {
         onChange(next);
       }}

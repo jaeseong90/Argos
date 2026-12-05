@@ -343,17 +343,46 @@ export const spaceTokens = {
   'space-6': 24,
 } as const;
 
-/** Font sizes in px (docs/15 §13). */
+/**
+ * Font sizes in px (docs/15 §13, ADR-0010 C-283 (3)): nothing below 12px, body and table body
+ * 14px. tokens.test.ts keeps tokens.css identical and the minimum at 12.
+ */
 export const fontSizeTokens = {
-  'fs-xs': 11,
-  'fs-sm': 12,
-  'fs-md': 13,
-  'fs-lg': 15,
-  'fs-xl': 20,
-  // Section and card titles, key figures (docs/15 §13.1).
-  'fs-title': 14,
-  'fs-kpi': 22,
+  'fs-xs': 12,
+  'fs-sm': 13,
+  'fs-md': 14,
+  'fs-lg': 16,
+  'fs-xl': 22,
+  // Section and card titles, key figures, the big-number widget (docs/15 §13.1).
+  'fs-title': 15,
+  'fs-kpi': 24,
+  'fs-display': 36,
 } as const;
+
+/** The smallest text size anywhere, chart axes and canvas labels included (C-283 (3)). */
+export const MIN_FONT_SIZE = 12;
+
+/**
+ * Line heights (C-283 (3)): px heights for single-line boxes of each size step, ratios for text
+ * that wraps (Korean prose >= 1.5, tables >= 1.4).
+ */
+export const lineHeightTokens = {
+  'lh-xs': '18px',
+  'lh-sm': '20px',
+  'lh-md': '22px',
+  'lh-title': '22px',
+  'lh-lg': '24px',
+  'lh-tight': '1.25',
+  'lh-table': '1.45',
+  'lh-body': '1.5',
+  'lh-prose': '1.6',
+} as const;
+
+/** A canvas font of a size token (chart axes, XLog labels): system UI fonts, never below 12px. */
+export function canvasFont(size: keyof typeof fontSizeTokens = 'fs-xs', weight = 400): string {
+  const px = Math.max(MIN_FONT_SIZE, fontSizeTokens[size]);
+  return `${weight === 400 ? '' : `${String(weight)} `}${String(px)}px ${fontFamilies.sans}`;
+}
 
 /**
  * Font stacks. No font is bundled (C-169): system UI fonts with Korean fallbacks; nothing is
@@ -364,11 +393,17 @@ export const fontFamilies = {
   mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "D2Coding", monospace',
 } as const;
 
-/** Radius and row heights in px (docs/15 §13). */
+/**
+ * Radius, control and row heights in px (docs/15 §13). Rows (C-283 (4)): comfortable 32px by
+ * default, dense tables 24px, the compact 20px rows of the overview status table only.
+ */
 export const shapeTokens = {
   radius: 6,
-  'row-h': 28,
-  'row-h-dense': 20,
+  'control-h': 32,
+  'control-h-dense': 22,
+  'row-h': 32,
+  'row-h-dense': 24,
+  'row-h-compact': 20,
 } as const;
 
 /** Layout constants in px (docs/15 §13): top bar, side menu, content padding, minimum width. */

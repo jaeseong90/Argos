@@ -132,7 +132,8 @@
       "leaked": "누수 감시로 종료",
       "summarized": "요약 모드"
     },
-    "threadPool": "스레드 풀"
+    "threadPool": "스레드 풀",
+    "copyUrlLabel": "요청 URL"
   },
   "baseline": {
     "title": "같은 서비스와 비교:",
@@ -353,7 +354,8 @@
     "previous": "이전 트랜잭션",
     "next": "다음 트랜잭션",
     "whyUnavailable": "이전·다음을 쓸 수 없는 이유",
-    "id": "ID"
+    "id": "ID",
+    "copyIdLabel": "트랜잭션 ID"
   },
   "head": {
     "label": "트랜잭션 요약",

@@ -57,11 +57,22 @@
 }
 
 .running-sql__instances {
-  display: inline-block;
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Each name keeps its distinguishing tail; the two share the width. */
+.running-sql__instances > span {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.running-sql__instances .instance-name {
+  min-width: 0;
 }
 
 .running-sql__skeleton {

@@ -64,6 +64,8 @@ export function RelatedTxList({
           void navigate(path);
         },
         hideable: false,
+        // Local times: the header names the zone ("Time UTC+9", audit X-06).
+        timeZone: true,
         width: COLUMN_WIDTH.datetime,
       }),
       {

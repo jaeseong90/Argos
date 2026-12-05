@@ -11,6 +11,7 @@ import type { ReportBody } from '../../api/reports';
 
 import {
   bucketLabel,
+  outageFigure,
   deliveryState,
   draftProblems,
   emptyDraft,
@@ -67,11 +68,19 @@ describe('T-UI-081 report view model', () => {
   });
 
   it('trend labels are local hours of the report time zone, not of the browser', () => {
-    expect(bucketLabel({ from: '2026-12-02T15:00:00Z' }, 'daily', 'Asia/Seoul', 'en')).toBe('00');
-    expect(bucketLabel({ from: '2026-12-03T03:00:00Z' }, 'daily', 'Asia/Seoul', 'en')).toBe('12');
+    expect(bucketLabel({ from: '2026-12-02T15:00:00Z' }, 'daily', 'Asia/Seoul', 'en')).toBe(
+      '00:00',
+    );
+    expect(bucketLabel({ from: '2026-12-03T03:00:00Z' }, 'daily', 'Asia/Seoul', 'en')).toBe(
+      '12:00',
+    );
     // Asia/Kolkata (+05:30): the local day starts at 18:30 UTC.
-    expect(bucketLabel({ from: '2026-12-02T18:30:00Z' }, 'daily', 'Asia/Kolkata', 'en')).toBe('00');
-    expect(bucketLabel({ from: '2026-12-03T17:30:00Z' }, 'daily', 'Asia/Kolkata', 'en')).toBe('23');
+    expect(bucketLabel({ from: '2026-12-02T18:30:00Z' }, 'daily', 'Asia/Kolkata', 'en')).toBe(
+      '00:00',
+    );
+    expect(bucketLabel({ from: '2026-12-03T17:30:00Z' }, 'daily', 'Asia/Kolkata', 'en')).toBe(
+      '23:00',
+    );
     // Weekly: weekday and day of the month (Monday 2026-11-23 in Seoul).
     expect(bucketLabel({ from: '2026-11-22T15:00:00Z' }, 'weekly', 'Asia/Seoul', 'en')).toBe(
       'Mon 23',
@@ -126,5 +135,14 @@ describe('T-UI-081 report view model', () => {
     expect(
       scheduleInput({ ...emptyDraft(), name: 'All', env: 'prod', channelIds: ['c'] }).env,
     ).toBe('prod');
+  });
+});
+
+describe('outage figures (design round 5, audit S-08)', () => {
+  it('T-UI-096g shows outages as minutes and hours, none as 0m (not the response time 0ms)', () => {
+    expect(outageFigure(0, 'en')).toBe('0m');
+    expect(outageFigure(14 * 60_000, 'en')).toBe('14m');
+    expect(outageFigure(65 * 60_000, 'en')).toBe('1h 5m');
+    expect(outageFigure(null, 'en')).toBeNull();
   });
 });

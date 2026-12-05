@@ -84,14 +84,14 @@ export function GcEventsPanel({
       header: t('instance:gcEvents.column.collector'),
       value: (row) => row.collector,
       grow: 1,
-      render: (row) => <SafeText value={row.collector} showTitle={false} />,
+      render: (row) => <SafeText value={row.collector} peek={false} />,
     },
     {
       id: 'cause',
       header: t('instance:gcEvents.column.cause'),
       value: (row) => row.cause,
       grow: 1,
-      render: (row) => <SafeText value={row.cause} showTitle={false} />,
+      render: (row) => <SafeText value={row.cause} peek={false} />,
     },
     {
       id: 'duration',

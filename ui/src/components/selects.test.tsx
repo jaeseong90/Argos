@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AppSelect, buildAppGroups, matchesSearch, type AppOption } from './AppSelect';
 import { EnvSelect } from './EnvSelect';
+import { Select } from './Select';
 import { installDomStubs } from './testing/dom';
 import { withI18n } from './testing/withI18n';
 import { findInjectedMarkup, XSS_PAYLOADS, xssFired } from './testing/xssPayloads';
@@ -44,6 +45,13 @@ function optionByText(text: string): HTMLElement {
     throw new Error(`option ${text} not shown`);
   }
   return option;
+}
+
+/** The `title` attributes in the document that contain one of `values` (X-08: none may). */
+function collectedTitles(values: readonly string[]): string[] {
+  return [...document.body.querySelectorAll('[title]')]
+    .map((node) => node.getAttribute('title') ?? '')
+    .filter((title) => title !== '' && values.some((value) => title.includes(value)));
 }
 
 async function openSelect(testId: string): Promise<void> {
@@ -141,12 +149,10 @@ describe('AppSelect (docs/15 §6.5, 05 §2.0-6)', () => {
     }));
     render(<AppSelect apps={apps} value={1} onChange={vi.fn()} recentAppIds={[2]} />, { wrapper });
     await openSelect('app-select');
-    // The selected value and every option the list renders (it is virtualised) show the names as
-    // text with the full value as title.
-    const titles = new Set(
-      [...document.body.querySelectorAll('[title]')].map((node) => node.getAttribute('title')),
-    );
-    expect(titles.has(XSS_PAYLOADS[0] ?? '')).toBe(true);
+    // The selected value, the environment groups and every option the list renders (it is
+    // virtualised) show the names as text only: no collected name in a `title` attribute (X-08).
+    expect(collectedTitles(XSS_PAYLOADS)).toEqual([]);
+    expect(screen.getByTestId('app-select')).toHaveTextContent(XSS_PAYLOADS[0] ?? '');
     const options = [...document.querySelectorAll('.ant-select-item-option')];
     expect(options.length).toBeGreaterThanOrEqual(5);
     for (const option of options) {
@@ -156,6 +162,58 @@ describe('AppSelect (docs/15 §6.5, 05 §2.0-6)', () => {
     }
     expect(findInjectedMarkup(document.body)).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+});
+
+describe('selects and title attributes (readability audit X-08, C-283 (3))', () => {
+  it('T-UI-097d puts no app or environment name into a title attribute', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <AppSelect
+          apps={APPS}
+          value={2}
+          onChange={vi.fn()}
+          recentAppIds={[3]}
+          allLabel="All applications"
+          onAll={vi.fn()}
+          showEnvInValue
+        />
+        <EnvSelect
+          envs={['prod', 'stage']}
+          value="stage"
+          onChange={vi.fn()}
+          recentEnvs={['prod']}
+        />
+        <Select
+          ariaLabel="Host"
+          value="db-primary.internal"
+          onChange={vi.fn()}
+          options={[
+            { value: 'db-primary.internal', label: 'db-primary.internal' },
+            { value: 'db-replica.internal', label: 'db-replica.internal' },
+          ]}
+          data-testid="host-select"
+        />
+      </>,
+      { wrapper },
+    );
+    const names = ['shop-api', 'billing', 'auth', 'admin', 'prod', 'stage', 'dev', 'db-'];
+    expect(collectedTitles(names)).toEqual([]);
+    await openSelect('app-select');
+    expect(collectedTitles(names)).toEqual([]);
+    await user.keyboard('{Escape}');
+    await openSelect('env-select');
+    expect(collectedTitles(names)).toEqual([]);
+    await user.keyboard('{Escape}');
+    await user.click(within(screen.getByTestId('host-select')).getByRole('combobox'));
+    await waitFor(() => {
+      expect(document.querySelectorAll('.ant-select-item-option').length).toBeGreaterThan(0);
+    });
+    expect(collectedTitles(names)).toEqual([]);
+    // The names are still on screen as text.
+    expect(screen.getByTestId('app-select')).toHaveTextContent('billingprod');
+    expect(screen.getByTestId('host-select')).toHaveTextContent('db-primary.internal');
   });
 });
 

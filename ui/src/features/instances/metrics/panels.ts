@@ -19,11 +19,12 @@
 // mixes scales more than 20× apart, so a limit above 20× the largest value it bounds in the window
 // (Tomcat's 8,192 connections next to a dozen, a file descriptor limit of 524,288) is not drawn but
 // written after that series' label in the legend and the tooltip ("max 8,192"). Tomcat threads and
-// connections are two panels for the same reason. Where lines tend to overlap (connection pools,
-// Tomcat, file descriptors) the legend shows each line's latest value. Network counters are drawn
-// as bytes per second: the bucket's increase over the bucket length. The memory pool panel draws
-// the 5 pools with the largest use (the others are counted in a note). `series` keeps every series
-// with the values of the API answer for the values summary; `chart` is what the chart draws.
+// connections are two panels for the same reason. The legend shows each line's latest value on
+// every panel (first where lines overlap: pools, Tomcat, file descriptors; all panels since the
+// readability audit O-04, ADR-0010 C-283: values readable without hovering). Network counters are
+// drawn as bytes per second: the bucket's increase over the bucket length. The memory pool panel
+// draws the 5 pools with the largest use (the others are counted in a note). `series` keeps every
+// series with the values of the API answer for the values summary; `chart` is what it draws.
 //
 // Interval maxima (ADR-0010 C-277 (5), C-279 (7)): the agent also reports the largest count within
 // each 5-second interval, `argos_http_inflight_max` (HTTP requests in progress) on the Tomcat
@@ -143,6 +144,7 @@ export const MAX_SCALE_RATIO = 20;
 export const PANELS: readonly PanelDef[] = [
   {
     id: 'heap',
+    legendValues: true,
     byUse: true,
     rules: [
       { metric: 'jvm_memory_used_bytes', kind: 'memoryUsed', unit: 'bytes', labels: ['area'] },
@@ -157,6 +159,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'memory-pools',
+    legendValues: true,
     byUse: true,
     maxGroups: MAX_DRAWN_POOLS,
     rules: [
@@ -172,6 +175,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'gc-count',
+    legendValues: true,
     rules: [
       {
         metric: 'jvm_gc_collection_count_total',
@@ -183,12 +187,14 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'gc-pause',
+    legendValues: true,
     rules: [
       { metric: 'jvm_gc_pause_seconds_total', kind: 'gcPause', unit: 'seconds', labels: ['gc'] },
     ],
   },
   {
     id: 'threads',
+    legendValues: true,
     rules: [
       { metric: 'jvm_threads_live', kind: 'threadsLive', unit: 'count' },
       { metric: 'jvm_threads_daemon', kind: 'threadsDaemon', unit: 'count' },
@@ -198,6 +204,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'classes',
+    legendValues: true,
     rules: [
       { metric: 'jvm_classes_loaded', kind: 'classesLoaded', unit: 'count' },
       { metric: 'jvm_classes_unloaded_total', kind: 'classesUnloaded', unit: 'count' },
@@ -205,6 +212,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'cpu',
+    legendValues: true,
     rules: [
       { metric: 'process_cpu_usage_ratio', kind: 'cpuProcess', unit: 'ratio' },
       { metric: 'system_cpu_usage_ratio', kind: 'cpuSystem', unit: 'ratio' },
@@ -297,6 +305,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'system-memory',
+    legendValues: true,
     rules: [
       { metric: 'system_memory_used_bytes', kind: 'systemMemoryUsed', unit: 'bytes' },
       { metric: 'system_memory_total_bytes', kind: 'systemMemoryTotal', unit: 'bytes' },
@@ -305,6 +314,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'disk',
+    legendValues: true,
     byUse: true,
     rules: [
       { metric: 'system_disk_used_bytes', kind: 'diskUsed', unit: 'bytes', labels: ['mount'] },
@@ -319,6 +329,7 @@ export const PANELS: readonly PanelDef[] = [
   },
   {
     id: 'network',
+    legendValues: true,
     rate: 'bytesPerSecond',
     rules: [
       {

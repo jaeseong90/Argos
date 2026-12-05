@@ -14,7 +14,7 @@ export function NoteWidget({ text }: { readonly text: string }) {
   }
   return (
     <div className="cdash-note" data-testid="cdash-widget-note">
-      <SafeText value={text} maxLines={0} showTitle={false} className="cdash-note__text" />
+      <SafeText value={text} maxLines={0} peek={false} className="cdash-note__text" />
     </div>
   );
 }

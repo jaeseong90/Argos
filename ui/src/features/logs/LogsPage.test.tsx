@@ -17,7 +17,7 @@ import { installDomStubs } from '../../components/testing/dom';
 import { findInjectedMarkup, XSS_PAYLOADS, xssFired } from '../../components/testing/xssPayloads';
 import { createI18n } from '../../i18n';
 import { useAuthStore } from '../../state/authStore';
-import { CommonQ } from '../../state/urlState';
+import { CommonQ, LogsQ } from '../../state/urlState';
 
 import { LogsPage } from './LogsPage';
 import { TransactionLogs } from './TransactionLogs';
@@ -65,7 +65,7 @@ function renderLogs(
   });
   const router = createMemoryRouter(
     [
-      { path: '/apps/:appId/logs', element: <LogsPage />, handle: { urlSchema: CommonQ } },
+      { path: '/apps/:appId/logs', element: <LogsPage />, handle: { urlSchema: LogsQ } },
       {
         path: '/apps/:appId/transactions/:txId',
         element: <p data-testid="tx-stub" />,
@@ -201,6 +201,88 @@ describe('Logs screen (docs/15 §9.18)', () => {
     expect(screen.getByTestId('logs-filters').tagName).toBe('FORM');
     expect(findInjectedMarkup(document.body).filter((f) => f !== 'element <form>')).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+});
+
+describe('Logs screen: filters in the URL, level toggles, bars (design round 5)', () => {
+  it('T-UI-096c the level toggles show their lines and write the URL; the URL filters are asked and shown', async () => {
+    stub.on(SEARCH, () => envelope([row()], { total: 1 }));
+    stub.on(HISTOGRAM, () =>
+      envelope({
+        step_seconds: 120,
+        buckets: [
+          { ts: '2026-12-04T09:00:00Z', error: 3, warn: 1, info: 1200 },
+          { ts: '2026-12-04T09:02:00Z', error: 0, warn: 2, info: 800 },
+        ],
+      }),
+    );
+    const router = renderLogs();
+    await screen.findAllByTestId('log-row', {}, FIND);
+    const info = screen.getByTestId('logs-level-INFO');
+    expect(info).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(info).toHaveTextContent('2,000');
+    }, FIND);
+    expect(screen.getByTestId('logs-level-ERROR')).toHaveTextContent('3');
+    expect(screen.getByTestId('logs-level-WARN')).toHaveTextContent('3');
+    fireEvent.click(info);
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).get('levels')).toBe('ERROR,WARN');
+    }, FIND);
+    expect(screen.getByTestId('logs-level-INFO')).toHaveAttribute('aria-pressed', 'false');
+    // The last shown level cannot be turned off (nothing would match).
+    fireEvent.click(screen.getByTestId('logs-level-WARN'));
+    fireEvent.click(screen.getByTestId('logs-level-ERROR'));
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).get('levels')).toBe('ERROR');
+    }, FIND);
+    // Search text and match mode apply on submit and land in the URL; Clear removes them all.
+    fireEvent.change(screen.getByTestId('logs-search'), { target: { value: 'order failed' } });
+    fireEvent.click(screen.getByTestId('logs-apply'));
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).get('q')).toBe('order failed');
+    }, FIND);
+    fireEvent.click(screen.getByTestId('logs-clear'));
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search);
+      expect([params.get('levels'), params.get('q')]).toEqual([null, null]);
+    }, FIND);
+    expect(screen.getByTestId<HTMLInputElement>('logs-search').value).toBe('');
+  });
+
+  it('T-UI-096c a link with filters asks for them and fills the form', async () => {
+    stub.on(SEARCH, () => envelope([row()], { total: 1 }));
+    renderLogs(
+      '/apps/3/logs?from=2026-12-04T08:00:00.000Z&to=2026-12-04T10:00:00.000Z&levels=ERROR&q=IllegalStateException&match=substring&logger=com.shop',
+    );
+    await screen.findAllByTestId('log-row', {}, FIND);
+    const body = stub.calls(SEARCH)[0]?.body as { filters: Record<string, unknown> };
+    expect(body.filters).toEqual({
+      level: ['ERROR'],
+      logger: 'com.shop',
+      q: 'IllegalStateException',
+      match: 'substring',
+    });
+    expect(screen.getByTestId<HTMLInputElement>('logs-search').value).toBe('IllegalStateException');
+    expect(screen.getByTestId<HTMLInputElement>('logs-logger').value).toBe('com.shop');
+    expect(screen.getByTestId('logs-level-INFO')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('logs-time-zone')).toHaveTextContent(/UTC[+-]?/);
+  });
+
+  it('T-UI-096c a click on a bar narrows the range to its bucket (at least a minute)', async () => {
+    stub.on(SEARCH, () => envelope([row()], { total: 1 }));
+    const router = renderLogs();
+    await screen.findAllByTestId('log-row', {}, FIND);
+    const zoom = await screen.findByTestId('logs-histogram-zoom', {}, FIND);
+    expect(screen.getByTestId('logs-histogram')).toHaveTextContent('Lines per 2m');
+    fireEvent.click(zoom);
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search);
+      expect([params.get('from'), params.get('to')]).toEqual([
+        '2026-12-04T09:00:00.000Z',
+        '2026-12-04T09:02:00.000Z',
+      ]);
+    }, FIND);
   });
 });
 

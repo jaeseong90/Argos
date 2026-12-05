@@ -221,7 +221,7 @@ describe('limits as dashed companions, at most 8 memory pools (ADR-0010 C-271)',
     expect(pools?.notes).toEqual(['morePools']);
   });
 
-  it('leaves panels without limits as they are', () => {
+  it('T-UI-097h draws panels without limits as answered, with the latest value in the legend (O-04)', () => {
     const threads = buildPanels(
       [live],
       {
@@ -230,9 +230,15 @@ describe('limits as dashed companions, at most 8 memory pools (ADR-0010 C-271)',
       },
       label,
     ).find((p) => p.id === 'threads');
-    expect(threads?.chart).toEqual(threads?.series);
+    expect(threads?.chart).toEqual(
+      threads?.series.map((one) => ({ ...one, colorToken: 'series-1', legendValue: 2 })),
+    );
     expect(threads?.companion).toBeNull();
     expect(threads?.omitted).toBe(0);
+    // Every panel of the instance screen shows its lines' latest values (no hover needed).
+    for (const def of PANELS) {
+      expect(def.legendValues, def.id).toBe(true);
+    }
   });
 });
 
@@ -431,7 +437,8 @@ describe('C-277 (3) one scale per axis: limits as text, legend values, Tomcat sp
     const heap = panel(panels, 'heap');
     expect(heap.chart).toHaveLength(1);
     expect(heap.chart[0]?.limitNote).toEqual({ label: 'limit:max', value: 4000 });
-    expect(heap.chart[0]?.legendValue).toBeUndefined();
+    // Every panel's legend carries the latest value (O-04).
+    expect(heap.chart[0]?.legendValue).toBe(150);
     expect(heap.companion).toBeNull();
   });
 
@@ -451,12 +458,15 @@ describe('C-277 (3) one scale per axis: limits as text, legend values, Tomcat sp
       build([[rx, [6_000_000, null, 12_000_000]]], { [rx.name]: [600, 1200, null] }),
       'network',
     );
+    // The legend's latest value is the latest rate (O-04).
     expect(network.chart).toEqual([
       {
         key: rx.name,
         label: 'networkReceive:eth0',
         unit: 'bytesPerSecond',
         values: [100_000, null, 200_000],
+        colorToken: 'series-1',
+        legendValue: 200_000,
       },
     ]);
     expect(network.series[0]).toMatchObject({

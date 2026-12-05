@@ -14,8 +14,11 @@ import {
 import {
   colorTokens,
   darkColorTokens,
+  canvasFont,
   fontSizeTokens,
   layout,
+  lineHeightTokens,
+  MIN_FONT_SIZE,
   resolveColor,
   seriesColors,
   shapeTokens,
@@ -310,16 +313,26 @@ describe('design tokens (docs/15 §13)', () => {
       expect(css.get(name), `--${name}`).toBe(`${String(value)}px`);
     }
     expect(css.get('radius')).toBe(`${String(shapeTokens.radius)}px`);
-    expect(css.get('row-h')).toBe(`${String(shapeTokens['row-h'])}px`);
-    expect(css.get('row-h-dense')).toBe(`${String(shapeTokens['row-h-dense'])}px`);
+    for (const name of [
+      'control-h',
+      'control-h-dense',
+      'row-h',
+      'row-h-dense',
+      'row-h-compact',
+    ] as const) {
+      expect(css.get(name), `--${name}`).toBe(`${String(shapeTokens[name])}px`);
+    }
+    for (const [name, value] of Object.entries(lineHeightTokens)) {
+      expect(css.get(name), `--${name}`).toBe(value);
+    }
     expect(css.get('layout-topbar-h')).toBe('48px');
     expect(css.get('layout-menu-w')).toBe('200px');
     expect(css.get('layout-menu-w-collapsed')).toBe('56px');
     expect(css.get('layout-content-pad')).toBe('16px');
     expect(css.get('focus-ring-w')).toBe('2px');
     expect(css.get('control-h')).toBe('32px');
-    expect(fontSizeTokens['fs-title']).toBe(14);
-    expect(fontSizeTokens['fs-kpi']).toBe(22);
+    expect(fontSizeTokens['fs-title']).toBe(15);
+    expect(fontSizeTokens['fs-kpi']).toBe(24);
     expect(layout).toMatchObject({
       topBarHeight: 48,
       menuWidth: 200,
@@ -327,6 +340,76 @@ describe('design tokens (docs/15 §13)', () => {
       contentPadding: 16,
       focusRingWidth: 2,
     });
+  });
+
+  it('T-UI-094a type scale of C-283 (3): nothing below 12px, body and table body 14px, ascending steps', () => {
+    const sizes = Object.values(fontSizeTokens);
+    expect(Math.min(...sizes)).toBe(MIN_FONT_SIZE);
+    expect(MIN_FONT_SIZE).toBe(12);
+    expect(fontSizeTokens['fs-md']).toBe(14);
+    expect(fontSizeTokens['fs-sm']).toBeGreaterThanOrEqual(13);
+    const ladder = [
+      'fs-xs',
+      'fs-sm',
+      'fs-md',
+      'fs-title',
+      'fs-lg',
+      'fs-xl',
+      'fs-kpi',
+      'fs-display',
+    ] as const;
+    for (let i = 1; i < ladder.length; i += 1) {
+      const [lower, upper] = [ladder[i - 1], ladder[i]] as const;
+      if (lower !== undefined && upper !== undefined) {
+        expect(fontSizeTokens[upper], `${upper} > ${lower}`).toBeGreaterThan(fontSizeTokens[lower]);
+      }
+    }
+    // Line boxes: each px step holds its size at >= 1.4 (tables), prose ratios >= 1.5 (Korean).
+    const px = (value: string) => Number.parseFloat(value);
+    expect(px(lineHeightTokens['lh-xs']) / fontSizeTokens['fs-xs']).toBeGreaterThanOrEqual(1.4);
+    expect(px(lineHeightTokens['lh-sm']) / fontSizeTokens['fs-sm']).toBeGreaterThanOrEqual(1.4);
+    expect(px(lineHeightTokens['lh-md']) / fontSizeTokens['fs-md']).toBeGreaterThanOrEqual(1.4);
+    expect(px(lineHeightTokens['lh-title']) / fontSizeTokens['fs-title']).toBeGreaterThanOrEqual(
+      1.4,
+    );
+    expect(px(lineHeightTokens['lh-lg']) / fontSizeTokens['fs-lg']).toBeGreaterThanOrEqual(1.4);
+    expect(Number(lineHeightTokens['lh-table'])).toBeGreaterThanOrEqual(1.4);
+    expect(Number(lineHeightTokens['lh-body'])).toBeGreaterThanOrEqual(1.5);
+    expect(Number(lineHeightTokens['lh-prose'])).toBeGreaterThanOrEqual(1.5);
+    // Rows hold one line of table body text at 1.4 (the compact overview rows its 13px cells).
+    expect(shapeTokens['row-h']).toBeGreaterThanOrEqual(fontSizeTokens['fs-md'] * 1.4);
+    expect(shapeTokens['row-h-dense']).toBeGreaterThanOrEqual(fontSizeTokens['fs-md'] * 1.4);
+    expect(shapeTokens['row-h-compact']).toBeGreaterThanOrEqual(fontSizeTokens['fs-sm'] * 1.4);
+    // Canvas text (chart axes, XLog labels) uses the same floor.
+    expect(canvasFont()).toMatch(/^12px /);
+    expect(canvasFont('fs-sm', 600)).toMatch(/^600 13px /);
+  });
+
+  it('T-UI-094a no stylesheet sets a font size below 12px (C-283 (3))', async () => {
+    const fsModule = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsModule)) as {
+      readdirSync(path: string, options: { recursive: true }): string[];
+      readFileSync(path: string, encoding: 'utf8'): string;
+    };
+    // src/ under the ui/ directory Vitest runs in.
+    const cwd = (globalThis as { process?: { cwd(): string } }).process?.cwd() ?? '.';
+    const root = `${cwd.replaceAll('\\', '/')}/src`;
+    const offenders: string[] = [];
+    const files = fs
+      .readdirSync(root, { recursive: true })
+      .map((file) => file.replace(/\\/g, '/'))
+      .filter((file) => file.endsWith('.css') && !file.endsWith('tokens.css'));
+    expect(files.length).toBeGreaterThan(20);
+    for (const file of files) {
+      const text = fs.readFileSync(`${root}/${file}`, 'utf8');
+      for (const match of text.matchAll(/font-size:\s*([0-9.]+)px/g)) {
+        const value = Number(match[1]);
+        if (value < MIN_FONT_SIZE) {
+          offenders.push(`${file}: ${String(value)}px`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 
   it('declares the elevation and scrim tokens the screens use instead of raw shadows', () => {
@@ -486,7 +569,9 @@ describe('design tokens (docs/15 §13)', () => {
     expect(theme.token.colorSuccess).toBe(colorTokens['status-up']);
     expect(theme.token.colorError).toBe(colorTokens['status-down']);
     expect(theme.token.colorBgElevated).toBe(colorTokens['color-overlay']);
-    expect(theme.token.fontSize).toBe(13);
+    expect(theme.token.fontSize).toBe(14);
+    expect(theme.token.fontSizeSM).toBe(13);
+    expect(theme.token.controlHeight).toBe(32);
     expect(theme.token.motion).toBe(true);
     expect(createAntdTheme({ reducedMotion: true }).token.motion).toBe(false);
   });

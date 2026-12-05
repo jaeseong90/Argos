@@ -437,6 +437,39 @@ export function SearchPage() {
                     ? t('search:empty.descriptionText')
                     : t('search:empty.descriptionId')
               }
+              // The next step as buttons (design round 5, audit S-12): a wider range for a
+              // range search; the same value read as a user or request id otherwise.
+              onWidenRange={
+                plan.needsRange
+                  ? () => {
+                      time.dispatch({ type: 'zoomOut' });
+                    }
+                  : undefined
+              }
+              actions={
+                plan.needsRange
+                  ? []
+                  : [
+                      {
+                        label: t('search:empty.asUser'),
+                        onClick: () => {
+                          set({ type: 'user' });
+                        },
+                        'data-testid': 'search-empty-as-user',
+                      },
+                      ...(plan.kind === 'text'
+                        ? [
+                            {
+                              label: t('search:empty.asRequest'),
+                              onClick: () => {
+                                set({ type: 'request' });
+                              },
+                              'data-testid': 'search-empty-as-request',
+                            },
+                          ]
+                        : []),
+                    ]
+              }
               data-testid="search-empty"
             />
             {emptyUserSearch && modes.data !== undefined && modes.data.off > 0 ? (

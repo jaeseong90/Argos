@@ -42,7 +42,9 @@ describe('SafeText (docs/15 §6.6)', () => {
     expect(span.childNodes).toHaveLength(1);
     expect(span.firstChild?.nodeType).toBe(Node.TEXT_NODE);
     expect(span.textContent).toBe(payload);
-    expect(span.getAttribute('title')).toBe(payload);
+    // Collected values never go into a title attribute (ADR-0010 C-283 (3)): the truncation peek shows them.
+    expect(span).not.toHaveAttribute('title');
+    expect(span).not.toHaveAttribute('data-peek');
     expect(findInjectedMarkup(container)).toEqual([]);
     expect(xssFired()).toBe(false);
   });

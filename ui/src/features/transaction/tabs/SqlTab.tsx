@@ -39,7 +39,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       id: 'type',
       header: t('tx:sql.colType'),
       value: (r) => r.type,
-      width: 96,
+      width: 72,
       render: (r) => <StepTypeBadge type={r.type} />,
     },
     {
@@ -47,14 +47,17 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       header: t('tx:sql.colSql'),
       value: (r) => r.sql ?? r.target,
       mono: true,
-      width: 360,
+      // The statement takes the spare width; the fixed columns fit the 1366 px card (audit X-09:
+      // the table was 81 px wider than its card and hid the statistics link).
+      width: 240,
+      grow: 1,
     },
     {
       id: 'exec',
       header: t('tx:sql.exec'),
       value: (r) => r.execMs,
       kind: 'ms',
-      width: 92,
+      width: 80,
       sortable: true,
     },
     {
@@ -62,7 +65,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       header: t('tx:sql.fetch'),
       value: (r) => r.fetchMs,
       kind: 'ms',
-      width: 92,
+      width: 80,
       sortable: true,
     },
     {
@@ -70,7 +73,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       header: t('tx:sql.rows'),
       value: (r) => r.rows,
       kind: 'count',
-      width: 80,
+      width: 72,
       sortable: true,
     },
     {
@@ -78,7 +81,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       header: t('tx:sql.elapsed'),
       value: (r) => r.elapsedMs,
       kind: 'ms',
-      width: 92,
+      width: 80,
       sortable: true,
     },
     {
@@ -93,7 +96,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       id: 'params',
       header: t('tx:sql.colParams'),
       value: (r) => r.paramsMode,
-      width: 150,
+      width: 120,
       render: (r) =>
         r.paramsMode === null ? <SafeText value={null} /> : <ParamsModeLabel mode={r.paramsMode} />,
     },
@@ -101,7 +104,7 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
       id: 'stats',
       header: t('tx:sql.colStats'),
       value: (r) => r.sqlId,
-      width: 110,
+      width: 88,
       render: (r) =>
         r.sqlId === null ? (
           <SafeText value={null} />

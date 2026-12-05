@@ -231,6 +231,8 @@ afterEach(() => {
 describe('alert history: columns and filters (05 §2.9-2, 2.9-3)', () => {
   it('T-UI-004 shows the ten required items in nine columns (application with its target)', async () => {
     await open(RANGE, ['operator']);
+    // The local times name the browser time zone in the header (audit X-06).
+    expect(table().querySelector('th[data-column="ts"] .data-table__zone')).not.toBeNull();
     const headers = [...table().querySelectorAll('th')].map((th) => th.getAttribute('data-column'));
     expect(headers).toEqual([
       'ts',
@@ -403,6 +405,59 @@ describe('alert history: pinned panel and every-application view (05 §2.9-1, 2.
       expect(lastEventsQuery()).not.toHaveProperty('app');
       expect(screen.getAllByTestId('alerts-pinned-row')).toHaveLength(2);
     }, FIND);
+  });
+
+  it('T-UI-096b an active alert row: the rule on its own line, a link to where it happened, Acknowledge in its own column, failing channels first', async () => {
+    currentAnswers = {
+      active: [
+        active('e-1', {
+          rule: {
+            id: RULE_ID,
+            name: untrusted('Payment confirm p95 above 1.5 s for 5 minutes in production'),
+            metric: 'error_rate',
+            unit: 'ratio',
+          },
+        }),
+        active('e-2', {
+          value: null,
+          threshold: null,
+          target: { type: 'app', id: '1', name: null },
+        }),
+      ],
+      channels: [
+        channel('c-ok', {
+          name: untrusted('ops-slack'),
+          status: 'ok',
+          consecutive_failures: 0,
+          last_failure_at: null,
+        }),
+        channel('c-bad', { name: untrusted('noc-webhook'), consecutive_failures: 7 }),
+      ],
+    };
+    await open(RANGE, ['operator']);
+    const rows = await screen.findAllByTestId('alerts-pinned-row', {}, FIND);
+    const first = rows[0] as HTMLElement;
+    // The shared alert row: the whole rule name as its own text, the row a link to the deep link.
+    const link = within(first).getByTestId('alert-summary-row');
+    expect(link.getAttribute('href')).toBe('/apps/1/dashboard?alert=e-1');
+    expect(within(first).getByTestId('alert-row-rule')).toHaveTextContent(
+      'Payment confirm p95 above 1.5 s for 5 minutes in production',
+    );
+    // Acknowledge sits beside the link, never inside it (a button in a link is not operable).
+    const ack = within(first).getByTestId('alerts-pinned-ack');
+    expect(link.contains(ack)).toBe(false);
+    // A rule without a value shows no value part (not a dash); a whole-application rule names
+    // the application once.
+    const second = rows[1] as HTMLElement;
+    expect(within(second).queryByTestId('alert-value')).toBeNull();
+    expect(within(second).queryByTestId('alerts-pinned-target')).toBeNull();
+    // Channel status: the failing channel first, relative times with the exact time as tooltip.
+    const status = await screen.findAllByTestId('alerts-channel-status-row', {}, FIND);
+    expect(status.map((r) => r.dataset.channelId)).toEqual(['c-bad', 'c-ok']);
+    const times = (status[0] as HTMLElement).querySelectorAll('time');
+    expect(times.length).toBe(2);
+    expect(times[0]?.getAttribute('title')).toMatch(/[(]UTC/);
+    expect(status[1]).not.toHaveTextContent('last failure');
   });
 
   it('alert= highlights that event in the table and in the pinned panel', async () => {

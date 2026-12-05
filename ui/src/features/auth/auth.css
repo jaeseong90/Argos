@@ -82,7 +82,7 @@ html:has(.auth-page) {
 
 .auth-page__header h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -186,7 +186,7 @@ html:has(.auth-page) {
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--color-text);
   background: var(--color-bg);
   transition:
@@ -314,7 +314,7 @@ html:has(.auth-page) {
 .auth-form > .auth-form__submit {
   height: 40px;
   margin-top: var(--space-1);
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .auth-form__submit:disabled {
@@ -353,24 +353,74 @@ html:has(.auth-page) {
   font-weight: 600;
 }
 
+/* The wizard's steps as a stepper (readability audit O-05): numbered circles joined by a line,
+   the steps done checked and the line filled up to the current one; labels under the circles. */
 .setup-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 0 0 var(--space-4);
   padding: 0;
   list-style: none;
-  counter-reset: setup-step;
   color: var(--color-text-muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .setup-steps li {
-  counter-increment: setup-step;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: center;
 }
 
-.setup-steps li::before {
-  content: counter(setup-step) '. ';
+/* The line from the previous circle to this one. */
+.setup-steps li + li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  right: calc(50% + 14px);
+  left: calc(-50% + 14px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-border-strong);
+}
+
+.setup-steps li[data-state='done'] + li::before {
+  background: var(--color-primary);
+}
+
+.setup-steps__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-steps li[data-state='done'] .setup-steps__dot {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.setup-steps li[data-state='current'] .setup-steps__dot {
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+.setup-steps__label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .setup-steps__current {

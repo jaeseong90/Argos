@@ -135,7 +135,6 @@ export function ChangeHistory({ appId, selected, onOpen }: ChangeHistoryProps) {
         rows={rows}
         rowKey={(row) => row.change_id}
         dataComplete={!query.hasNextPage}
-        density="dense"
         loading={query.isPending}
         error={query.isError ? errorInfo(query.error) : null}
         onRetry={() => {

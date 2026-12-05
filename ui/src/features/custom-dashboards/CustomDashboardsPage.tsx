@@ -210,6 +210,8 @@ export function CustomDashboardsPage() {
       header: t('dashboards:list.columns.updated'),
       value: (row) => Date.parse(row.updated_at),
       sortable: true,
+      // The header names the browser time zone (audit X-06).
+      timeZone: true,
       width: 180,
       render: (row) => {
         const at = Date.parse(row.updated_at);

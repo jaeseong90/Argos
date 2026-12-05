@@ -184,7 +184,7 @@ export function ProfilingTab({ appId, instanceId }: ProfilingTabProps) {
         row.method === null ? (
           <span className="cmd-muted">{row.method_id}</span>
         ) : (
-          <SafeText value={row.method} mono showTitle={false} />
+          <SafeText value={row.method} mono peek={false} />
         ),
     },
     {
@@ -438,7 +438,7 @@ export function ProfilingTab({ appId, instanceId }: ProfilingTabProps) {
           <ul className="cmd-args" data-testid="profiling-summary-methods">
             {selected.methods.map((method) => (
               <li key={method}>
-                <SafeText value={untrusted(method)} mono showTitle={false} />
+                <SafeText value={untrusted(method)} mono peek={false} />
               </li>
             ))}
           </ul>

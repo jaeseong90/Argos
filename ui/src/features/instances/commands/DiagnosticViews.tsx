@@ -96,13 +96,13 @@ export function HeapHistogramView({ result }: { readonly result: ResultText }) {
               <tr key={`${String(row.rank)}#${row.name}`} data-testid="heap-histogram-row">
                 <td className="cmd-num">{format.number(row.rank)}</td>
                 <th scope="row">
-                  <SafeText value={row.name} mono showTitle={false} />
+                  <SafeText value={row.name} mono peek={false} />
                 </th>
                 <td>
                   {row.module === null ? (
                     <span className="cmd-muted">{MISSING_DASH}</span>
                   ) : (
-                    <SafeText value={row.module} mono showTitle={false} />
+                    <SafeText value={row.module} mono peek={false} />
                   )}
                 </td>
                 <td className="cmd-num">{format.number(row.instances)}</td>
@@ -153,7 +153,7 @@ export function LoadedClassesView({ result }: { readonly result: ResultText }) {
         {report.prefix === null ? null : (
           <>
             {' '}
-            <SafeText value={report.prefix} mono showTitle={false} />
+            <SafeText value={report.prefix} mono peek={false} />
           </>
         )}
       </p>
@@ -191,7 +191,7 @@ export function LoadedClassesView({ result }: { readonly result: ResultText }) {
         <ul className="cmd-args cmd-class-list" data-testid="loaded-classes-list">
           {drawn.map((className, index) => (
             <li key={`${className}#${String(index)}`}>
-              <SafeText value={className} mono showTitle={false} mark={filter.trim()} />
+              <SafeText value={className} mono peek={false} mark={filter.trim()} />
             </li>
           ))}
         </ul>

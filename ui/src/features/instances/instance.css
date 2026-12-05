@@ -139,50 +139,109 @@
   margin: 0;
 }
 
+/* The facts as label-value pairs, four to a row at 1366 (six at 1920): about 110px instead of the
+   300px of stacked items, so the tabs start in the first screen (readability audit O-01). A value
+   is one line; a cut one opens in the truncation peek. */
 .instance-header__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-3) var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: var(--space-1) var(--space-6);
   margin: 0;
   min-width: 0;
 }
 
 .instance-header__item {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
+  line-height: var(--lh-md);
 }
 
 .instance-header__label {
+  flex: 0 0 auto;
+  min-width: 112px;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  line-height: 18px;
+  white-space: nowrap;
 }
 
 .instance-header__value {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
   align-items: baseline;
   gap: var(--space-1);
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* A value that needs attention; the title row says why (pills). */
+.instance-header__item--warn .instance-header__value {
+  color: var(--color-warning-text);
+  font-weight: 600;
+}
+
+.instance-header__line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.instance-header__line > * {
+  min-width: 0;
 }
 
 .instance-header__env,
 .instance-header__muted {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .instance-header__modules {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-1);
+  min-width: 0;
   margin: 0;
   padding: 0;
+  overflow: hidden;
   list-style: none;
+}
+
+.instance-header__modules > li + li::before {
+  content: ', ';
+}
+
+/* What needs attention, next to the state in the title row (old agent, clock offset, drops,
+   disabled modules): a short pill, its explanation in a hint. */
+.instance-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+}
+
+.instance-pill--warn {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.instance-pill--error {
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+}
+
+.instance-pill:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
 }
 
 .instance-header__links {
@@ -190,8 +249,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
   font-size: var(--fs-md);
 }
@@ -332,7 +391,7 @@
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 700;
-  line-height: 20px;
+  line-height: var(--lh-title);
 }
 
 .instance-metrics__note {
@@ -377,7 +436,7 @@
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 700;
-  line-height: 20px;
+  line-height: var(--lh-title);
 }
 
 .instance-section__meta {
@@ -481,4 +540,103 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+}
+
+/* Health strip at the top of the metrics tab (functional UX, ADR-0010 C-283): five tiles that say
+   whether the JVM is healthy and which figure says why. A tile needing attention gets its status
+   border and a word ("High"), never colour alone; it scrolls to its chart. */
+.instance-vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.instance-vitals__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.instance-vitals__tile:hover {
+  border-color: var(--color-border-strong);
+}
+
+.instance-vitals__tile:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.instance-vitals__tile--warn {
+  border-color: var(--status-warn-border);
+}
+
+.instance-vitals__tile--critical {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+}
+
+.instance-vitals__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: var(--lh-xs);
+}
+
+.instance-vitals__tone {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.instance-vitals__tile--critical .instance-vitals__tone {
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+}
+
+.instance-vitals__value {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: var(--lh-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.instance-vitals__sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-vitals__pool {
+  display: inline-flex;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.instance-vitals__pool > .safe-text {
+  min-width: 0;
+}
+
+.instance-vitals__pool > span + span::before {
+  content: '· ';
 }

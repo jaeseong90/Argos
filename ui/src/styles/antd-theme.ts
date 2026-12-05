@@ -69,11 +69,15 @@ export function createAntdTheme(options: AntdThemeOptions = {}) {
     colorBorderSecondary: color('color-border'),
     fontFamily: fontFamilies.sans,
     fontFamilyCode: fontFamilies.mono,
+    // The type scale of C-283 (3): body 14px, small 13px (Ant Design's small size), large 16px;
+    // its smallest text size is fontSizeSM (13px); only icon glyph sizes derive below it.
     fontSize: fontSizeTokens['fs-md'],
     fontSizeSM: fontSizeTokens['fs-sm'],
     fontSizeLG: fontSizeTokens['fs-lg'],
     borderRadius: shapeTokens.radius,
-    controlHeight: shapeTokens['row-h'] + 4,
+    // Controls are 32px everywhere (docs/15 §13.1), independent of the table row height.
+    controlHeight: shapeTokens['control-h'],
+    controlHeightSM: 24,
     lineWidthFocus: 2,
     motion: options.reducedMotion !== true,
   };

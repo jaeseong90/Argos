@@ -21,6 +21,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isApiError } from '../../api/errors';
+import { CopyValueButton } from '../../components/CopyValueButton';
 import { Hint } from '../../components/Hint';
 import { InfoTip } from '../../components/InfoTip';
 import { NavIcon } from '../../components/NavIcon';
@@ -176,6 +177,11 @@ export function DetailNav({ detail, back, adjacent, onNavigate, onAdjacent }: De
       <span className="tx-nav__id">
         <span>{t('tx:nav.id')}</span>
         <SafeText value={detail.tx_id} mono data-testid="transaction-id" />
+        <CopyValueButton
+          value={detail.tx_id}
+          label={t('tx:nav.copyIdLabel')}
+          data-testid="transaction-id-copy"
+        />
       </span>
     </nav>
   );

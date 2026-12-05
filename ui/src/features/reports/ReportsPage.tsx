@@ -411,6 +411,8 @@ function ReportList({
       value: (row) => Date.parse(row.created_at),
       sortable: true,
       width: 170,
+      // Local times: the header names the zone (audit X-06).
+      timeZone: true,
       render: (row) => (
         <time dateTime={row.created_at}>{format.dateTime(Date.parse(row.created_at))}</time>
       ),

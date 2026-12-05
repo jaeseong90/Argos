@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, logs (C-280
-// (10)), alerts and administration (foldable: folded unless the current screen is an administration screen). About
+// (10)), alerts and administration. Every group but the first folds (readability audit O-03): the
+// group of the current screen is always open, alerts and administration start folded, and the
+// groups the user opened or folded stay so in this browser ('argos.ui.sidebar.groups'); at 1366×768 every
+// item above administration fits without scrolling. A few long names have a shorter menu label
+// (shell:menuLabel.*, "Channels" under "Alerts"); the page title keeps the full name. About
 // and the open-source licences are in the account menu (UI review round 3), so the menu fits a
 // 1080 px window. Application screens keep their place on global routes and are shown unavailable
 // until an application is chosen. The current item is scrolled into view on every route change
@@ -21,6 +25,7 @@ import { NavLink, useLocation } from 'react-router';
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
+import { readSidebarGroups, writeSidebarGroups } from '../state/preferences';
 import { useUiStore } from '../state/uiStore';
 
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
@@ -34,6 +39,48 @@ const GROUPS: readonly Exclude<MenuGroup, null>[] = [
   'alerts',
   'admin',
 ];
+type Group = Exclude<MenuGroup, null>;
+
+/**
+ * Groups folded until the user opens them (the current screen's group is always open): alerts
+ * (the top bar's bell leads to the alert history) and administration, so that at 1366×768 the menu
+ * shows every other item without scrolling (O-03).
+ */
+const DEFAULT_FOLDED: ReadonlySet<Group> = new Set<Group>(['alerts', 'admin']);
+
+/** Shorter menu labels for names that do not fit the 200px menu (O-03); others use the screen's. */
+const MENU_LABELS = {
+  adminPending: 'shell:menuLabel.adminPending',
+  adminInstances: 'shell:menuLabel.adminInstances',
+  alertRouting: 'shell:menuLabel.alertRouting',
+  alertChannels: 'shell:menuLabel.alertChannels',
+} as const;
+type MenuLabelKey = (typeof MENU_LABELS)[keyof typeof MENU_LABELS];
+
+/** The short menu label key of a screen label, if it has one. */
+function menuLabelKey(label: string): MenuLabelKey | undefined {
+  return (MENU_LABELS as Readonly<Partial<Record<string, MenuLabelKey>>>)[label];
+}
+
+/**
+ * Whether a group is folded: the current screen's group never (unless the user just folded it on
+ * this screen), the others by the user's stored choice, else by default (administration).
+ */
+export function groupFolded(
+  group: Group,
+  currentGroup: MenuGroup | undefined,
+  stored: Readonly<Record<string, boolean>>,
+  transient: { readonly group: Group; readonly folded: boolean } | null,
+): boolean {
+  if (group === 'global') {
+    return false;
+  }
+  if (group === currentGroup) {
+    return transient !== null && transient.group === group ? transient.folded : false;
+  }
+  return stored[group] ?? DEFAULT_FOLDED.has(group);
+}
+
 const GROUP_KEYS = {
   global: 'shell:menu.group.global',
   monitor: 'shell:menu.group.monitor',
@@ -83,15 +130,29 @@ export function SideMenu() {
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
 
-  // Administration is open on an administration screen and folded elsewhere; a click overrides
-  // that until the route moves into or out of administration.
-  const onAdmin = current?.menu === 'admin';
-  const [foldChoice, setFoldChoice] = useState<{
-    readonly onAdmin: boolean;
+  // Folded groups (O-03): the user's choices are kept per browser; folding the current screen's
+  // group lasts until the route moves to another group.
+  const currentGroup = current?.menu ?? undefined;
+  const [stored, setStored] = useState<Readonly<Record<string, boolean>>>(readSidebarGroups);
+  const [transient, setTransient] = useState<{
+    readonly group: Group;
     readonly folded: boolean;
+    readonly on: MenuGroup | undefined;
   } | null>(null);
-  const adminFolded =
-    foldChoice !== null && foldChoice.onAdmin === onAdmin ? foldChoice.folded : !onAdmin;
+  const transientNow = transient !== null && transient.on === currentGroup ? transient : null;
+  const folded = (group: Group): boolean =>
+    !collapsed && groupFolded(group, currentGroup, stored, transientNow);
+  const toggle = (group: Group): void => {
+    const next = !folded(group);
+    if (group === currentGroup) {
+      setTransient({ group, folded: next, on: currentGroup });
+      return;
+    }
+    const choices = { ...stored, [group]: next };
+    setStored(choices);
+    writeSidebarGroups(choices);
+  };
+  const foldKey = GROUPS.map((group) => (folded(group) ? '1' : '0')).join('');
 
   // The current item in view after every route change (the menu scrolls on its own).
   useEffect(() => {
@@ -99,7 +160,7 @@ export function SideMenu() {
     if (active !== null && active !== undefined && typeof active.scrollIntoView === 'function') {
       active.scrollIntoView({ block: 'nearest' });
     }
-  }, [pathname, adminFolded]);
+  }, [pathname, foldKey]);
   // The "choose an application" hint: once, above the first group with application screens.
   const hintGroup =
     appId === null
@@ -120,9 +181,9 @@ export function SideMenu() {
           return null;
         }
         const needsApp = group === hintGroup;
-        // The administration group folds (the icon rail always shows its items).
-        const foldable = group === 'admin';
-        const folded = foldable && adminFolded && !collapsed;
+        // Every group but the first folds (the icon rail always shows every item).
+        const foldable = group !== 'global';
+        const isFolded = folded(group);
         return (
           <section key={group} className="side-menu__group" aria-labelledby={`side-menu-${group}`}>
             {foldable ? (
@@ -130,15 +191,19 @@ export function SideMenu() {
                 <button
                   type="button"
                   className="side-menu__fold"
-                  aria-expanded={!folded}
+                  aria-expanded={!isFolded}
                   aria-controls={`side-menu-list-${group}`}
                   onClick={() => {
-                    setFoldChoice({ onAdmin, folded: !adminFolded });
+                    toggle(group);
                   }}
-                  data-testid="side-menu-fold-admin"
+                  data-testid={`side-menu-fold-${group}`}
                 >
                   <span>{t(GROUP_KEYS[group])}</span>
-                  <span className="side-menu__fold-mark" data-folded={folded} aria-hidden="true" />
+                  <span
+                    className="side-menu__fold-mark"
+                    data-folded={isFolded}
+                    aria-hidden="true"
+                  />
                 </button>
               </h2>
             ) : (
@@ -146,14 +211,15 @@ export function SideMenu() {
                 {t(GROUP_KEYS[group])}
               </h2>
             )}
-            {needsApp && (
+            {needsApp && !isFolded && (
               <p className="side-menu__hint" data-testid={`side-menu-hint-${group}`}>
                 {t('shell:menu.appRequired')}
               </p>
             )}
-            <ul id={`side-menu-list-${group}`} className="side-menu__list" hidden={folded}>
+            <ul id={`side-menu-list-${group}`} className="side-menu__list" hidden={isFolded}>
               {items.map((screen) => {
-                const label = t(`shell:screen.${screen.label}`);
+                const short = menuLabelKey(screen.label);
+                const label = short === undefined ? t(`shell:screen.${screen.label}`) : t(short);
                 const icon = (
                   <span className="side-menu__icon" aria-hidden="true">
                     {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}

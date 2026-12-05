@@ -9,6 +9,8 @@ import { I18nextProvider } from 'react-i18next';
 import type { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 
+import { TruncationPeek } from '../components/TruncationPeek';
+
 export interface AppProps {
   readonly i18n: I18n;
   readonly queryClient: QueryClient;
@@ -20,6 +22,8 @@ export function App({ i18n, queryClient, router }: AppProps) {
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
+        {/* The full value of clipped collected text (ADR-0010 C-283 (3)). */}
+        <TruncationPeek />
       </QueryClientProvider>
     </I18nextProvider>
   );

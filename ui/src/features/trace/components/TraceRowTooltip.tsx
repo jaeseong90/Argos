@@ -56,17 +56,17 @@ export function TraceRowTooltip({
       return (
         <div className="trace-tip" data-testid="trace-tooltip">
           <div className="trace-tip__title">
-            <SafeText value={node.app} showTitle={false} />{' '}
+            <SafeText value={node.app} peek={false} />{' '}
             <span className="trace-env">
-              <SafeText value={node.env} showTitle={false} />
+              <SafeText value={node.env} peek={false} />
             </span>
             <span className="trace-sep" aria-hidden="true" />
-            <SafeText value={node.service} showTitle={false} maxLines={2} />
+            <SafeText value={node.service} peek={false} maxLines={2} />
           </div>
           <div className="trace-tip__line">
-            <SafeText value={node.instance} showTitle={false} />
+            <SafeText value={node.instance} peek={false} />
             <span className="trace-sep" aria-hidden="true" />
-            <SafeText value={node.version} showTitle={false} />
+            <SafeText value={node.version} peek={false} />
             <span className="trace-sep" aria-hidden="true" />
             {t('trace:tip.status', { status: String(node.status) })}
             {node.error ? (
@@ -113,8 +113,8 @@ export function TraceRowTooltip({
       return (
         <div className="trace-tip" data-testid="trace-tooltip">
           <div className="trace-tip__title">
-            <SafeText value={external.host} mono showTitle={false} />{' '}
-            <SafeText value={external.path_pattern} mono showTitle={false} maxLines={2} />
+            <SafeText value={external.host} mono peek={false} />{' '}
+            <SafeText value={external.path_pattern} mono peek={false} maxLines={2} />
           </div>
           <div className="trace-tip__line">
             {t('trace:tip.status', {

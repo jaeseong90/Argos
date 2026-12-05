@@ -49,6 +49,7 @@ import { shellLiveSubscription } from './liveStatus';
 import { hrefWithState, screenForAppSwitch } from './navigation';
 import { kioskApplies, screenById, SCREENS, screenPath } from './screens';
 import { KioskLayout } from './Shell';
+import { groupFolded } from './SideMenu';
 import { StaleBadge } from './TopBar';
 
 let sockets: FakeSockets;
@@ -256,6 +257,49 @@ describe('shell: side menu (docs/15 §3.3)', () => {
       expect(screen.getByTestId('side-menu-admin-users')).toHaveClass('side-menu__link--active');
     }, FIND);
     expect(screen.getByTestId('side-menu-fold-admin')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('T-UI-097f folds alerts and administration by default, keeps the current group open and remembers choices (O-03)', async () => {
+    const user = userEvent.setup();
+    await shellAt('/overview', ['admin']);
+    const fold = (group: string) => screen.getByTestId(`side-menu-fold-${group}`);
+    // The first group never folds; monitoring, analysis and logs start open; alerts and
+    // administration start folded.
+    expect(screen.queryByTestId('side-menu-fold-global')).toBeNull();
+    for (const group of ['monitor', 'analysis', 'logs']) {
+      expect(fold(group)).toHaveAttribute('aria-expanded', 'true');
+    }
+    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('side-menu-alert-rules')).not.toBeVisible();
+    // Shorter menu labels where the screen name does not fit; the item is still the screen.
+    expect(screen.getByTestId('side-menu-alert-channels')).toHaveTextContent(
+      enShell.menuLabel.alertChannels,
+    );
+    await user.click(fold('alerts'));
+    await user.click(fold('analysis'));
+    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
+    expect(fold('analysis')).toHaveAttribute('aria-expanded', 'false');
+    expect(JSON.parse(localStorage.getItem('argos.ui.sidebar.groups') ?? '{}')).toEqual({
+      alerts: false,
+      analysis: true,
+    });
+    // On a screen of a folded group, that group opens (the current item stays in view).
+    await user.click(screen.getByTestId('side-menu-alert-rules'));
+    await waitFor(() => {
+      expect(screen.getByTestId('side-menu-alert-rules')).toHaveClass('side-menu__link--active');
+    }, FIND);
+    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
+    expect(fold('analysis')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('T-UI-097f the current group opens even when folded by choice (groupFolded)', () => {
+    expect(groupFolded('global', 'monitor', { global: true }, null)).toBe(false);
+    expect(groupFolded('admin', 'monitor', {}, null)).toBe(true);
+    expect(groupFolded('alerts', 'monitor', {}, null)).toBe(true);
+    expect(groupFolded('analysis', 'monitor', {}, null)).toBe(false);
+    expect(groupFolded('analysis', 'analysis', { analysis: true }, null)).toBe(false);
+    expect(groupFolded('analysis', 'analysis', {}, { group: 'analysis', folded: true })).toBe(true);
+    expect(groupFolded('admin', 'monitor', { admin: false }, null)).toBe(false);
   });
 
   it('moves About and the licences to the account menu (round 3)', async () => {

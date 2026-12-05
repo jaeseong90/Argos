@@ -304,6 +304,21 @@
   min-width: 0;
 }
 
+/* A titled small chart (audit A-05): the metric name above its plot. */
+.compare-trend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.compare-trend__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
 @media (max-width: 1300px) {
   .compare-trends {
     grid-template-columns: minmax(0, 1fr);

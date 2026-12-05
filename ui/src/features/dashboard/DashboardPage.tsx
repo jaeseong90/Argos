@@ -328,14 +328,17 @@ export function DashboardPage() {
           // the key figures always have a basis (previous period or 7 days ago, server
           // `tiles.delta.basis`, C-212 (1)·C-220 (5)), while the charts' baseline is optional and
           // may be 1 day ago (docs/15 §9.2): one control could not say "changes against the
-          // previous period with a 7-day baseline" or a baseline of 1 day.
+          // previous period with a 7-day baseline" or a baseline of 1 day. Design round 5 (audit
+          // A-12): the group caption is for assistive technology only ("Compare" beside
+          // "Changes" read as one label); each choice names what it changes ("Changes vs",
+          // "Chart baseline") and a rule separates them.
           <div
             className="dashboard-page__toggles dashboard-compare"
             role="group"
             aria-labelledby="dashboard-compare-label"
             data-testid="dashboard-compare"
           >
-            <span id="dashboard-compare-label" className="dashboard-compare__label">
+            <span id="dashboard-compare-label" className="visually-hidden">
               {t('dashboard:compare.label')}
             </span>
             <Segmented
@@ -375,8 +378,8 @@ export function DashboardPage() {
               key={`${filter.field}:${filter.op}:${String(index)}`}
               className="dashboard-page__filter"
             >
-              <SafeText value={filter.field} showTitle={false} />{' '}
-              {OP_SYMBOLS[filter.op] ?? filter.op} <SafeText value={filter.value} mono />
+              <SafeText value={filter.field} peek={false} /> {OP_SYMBOLS[filter.op] ?? filter.op}{' '}
+              <SafeText value={filter.value} mono />
             </span>
           ))}
         </p>

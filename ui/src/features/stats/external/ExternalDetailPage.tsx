@@ -14,6 +14,7 @@ import { useParams } from 'react-router';
 import { getExternalStats, type ExternalDetail } from '../../../api/stats';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
 import { Card } from '../../../components/Card';
+import { CopyValueButton } from '../../../components/CopyValueButton';
 import { InfoTip } from '../../../components/InfoTip';
 import { SafeText } from '../../../components/SafeText';
 import { useAppId } from '../../../routes/navigation';
@@ -108,7 +109,14 @@ export function ExternalDetailPage() {
         detail === null ? (
           t('stats:external.detailTitle')
         ) : (
-          <SafeText value={detail.host} mono data-testid="stats-external-host" />
+          <span className="stats-title-copy">
+            <SafeText value={detail.host} mono data-testid="stats-external-host" />
+            <CopyValueButton
+              value={detail.host}
+              label={t('stats:external.copyHost')}
+              data-testid="stats-external-host-copy"
+            />
+          </span>
         )
       }
       description={t('stats:external.detailDescription')}

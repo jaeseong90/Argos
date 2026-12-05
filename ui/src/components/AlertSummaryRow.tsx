@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// One active alert as a link row (ADR-0010 C-227 (4)): the state label with the severity and the
-// rule name on the first line; the application, target, value/threshold with the rule's unit and,
-// at the right end of that second line, the time since the firing. The rule name has the priority
-// width: it wraps to a second line before it is clamped (the full name stays in the title), so the
-// overview panel at 1366 px no longer cuts it to 'E…' and the time never wraps onto a line of its
-// own (UI review round 3). Rule, application and target names are entered or collected strings
-// (SafeText, SEC-60). Shared by the overview and dashboard firing panels and the alerts widget of
+// One active alert as a link row (ADR-0010 C-227 (4)): the state label with the severity, the
+// rule name and the time since the firing; below them the application, target and value/threshold
+// with the rule's unit. Design round 5 (audit A-04, S-01): in a narrow panel (the overview's side
+// column, a widget) the state and the time share the first line and the rule name gets the whole
+// second line (up to two lines, then the truncation peek), so it is never squeezed beside the
+// state; the application and target get the whole last line. In a row 440 px or wider (the
+// dashboard panel) state, rule and time stay on one line (a container query, alertRow.css). Rule,
+// application and target names are entered or collected strings (SafeText, SEC-60). Shared by the overview and dashboard firing panels and the alerts widget of
 // custom dashboards (one alert-row grammar); not imported by the shell (initial route, C-218 (1)).
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -88,8 +89,7 @@ export function AlertSummaryRow({
     target === null ? null : <SafeText value={target} className="alert-summary-row__target-text" />;
   const showValue = value !== undefined && value !== null;
   const fallback = app === null && appFallback !== undefined ? appFallback : null;
-  const hasMeta =
-    app !== null || fallback !== null || target !== null || showValue || since !== null;
+  const hasMeta = app !== null || fallback !== null || target !== null || showValue;
   return (
     <Link to={href} className={classes.join(' ')} data-testid="alert-summary-row">
       <span className="alert-summary-row__head">
@@ -97,6 +97,11 @@ export function AlertSummaryRow({
         <span className="alert-summary-row__rule" data-testid={ruleTestId}>
           {ruleText}
         </span>
+        {since === null ? null : (
+          <time className="alert-summary-row__since" dateTime={new Date(since).toISOString()}>
+            {sinceFormat === 'relative' ? format.relative(since) : format.dateTime(since)}
+          </time>
+        )}
       </span>
       {!hasMeta ? null : (
         <span className="alert-summary-row__meta">
@@ -108,11 +113,6 @@ export function AlertSummaryRow({
             </span>
           )}
           {showValue ? <span className="alert-summary-row__value">{value}</span> : null}
-          {since === null ? null : (
-            <time className="alert-summary-row__since" dateTime={new Date(since).toISOString()}>
-              {sinceFormat === 'relative' ? format.relative(since) : format.dateTime(since)}
-            </time>
-          )}
         </span>
       )}
     </Link>

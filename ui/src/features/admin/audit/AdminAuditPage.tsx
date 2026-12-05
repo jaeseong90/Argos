@@ -30,7 +30,8 @@ import { CodeBlock } from '../../../components/CodeBlock';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { ErrorState } from '../../../components/ErrorState';
 import { Hint } from '../../../components/Hint';
-import { NavIcon } from '../../../components/NavIcon';
+import { InstanceName } from '../../../components/InstanceName';
+import { NavIcon, type NavIconName } from '../../../components/NavIcon';
 import { Notice } from '../../../components/Notice';
 import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
@@ -68,6 +69,13 @@ function jsonText(value: unknown): string | null {
     return null;
   }
 }
+
+/** The icon of each actor type (user, agent, the server itself). */
+const ACTOR_ICONS = {
+  user: 'account',
+  agent: 'instances',
+  system: 'admin-config',
+} as const satisfies Record<AuditRecord['actor']['type'], NavIconName>;
 
 /** Window height minus the shell, header, filters and card chrome around the audit table. */
 const AUDIT_CHROME_PX = 360;
@@ -179,15 +187,24 @@ export function AdminAuditPage() {
       id: 'actor',
       header: t('admin:audit.column.actor'),
       value: (row) => row.actor.name ?? row.actor.id,
-      width: 140,
+      width: 128,
       grow: 1,
+      // The actor type is an icon (user, agent, server) named for screen readers and in its hint,
+      // so the name keeps the cell's width (readability audit O-02).
       render: (row) => (
-        <span className="admin-cell-line" data-actor-type={row.actor.type}>
-          <span className="admin-muted">{actorTypeLabel(t, row.actor.type)} </span>
+        <span className="admin-cell-split" data-actor-type={row.actor.type}>
+          <Hint title={actorTypeLabel(t, row.actor.type)}>
+            <span className="admin-actor-icon" data-testid="admin-audit-actor-type">
+              <span aria-hidden="true">
+                <NavIcon name={ACTOR_ICONS[row.actor.type]} />
+              </span>
+              <span className="visually-hidden">{actorTypeLabel(t, row.actor.type)}</span>
+            </span>
+          </Hint>
           {row.actor.name !== null ? (
             <SafeText value={row.actor.name} data-testid="admin-audit-actor" />
           ) : row.actor.id !== null ? (
-            <span className="admin-input--mono">{row.actor.id}</span>
+            <SafeText value={row.actor.id} mono />
           ) : null}
         </span>
       ),
@@ -226,19 +243,27 @@ export function AdminAuditPage() {
       header: t('admin:audit.column.target'),
       value: (row) => row.target.name ?? row.target.id,
       width: 140,
-      grow: 1,
+      grow: 2,
       render: (row) =>
         row.target.type === null && row.target.id === null && row.target.name === null ? (
           <span className="admin-muted">{MISSING_DASH}</span>
         ) : (
-          <span className="admin-cell-line">
+          <span className="admin-cell-split">
             {row.target.type === null ? null : (
-              <span className="admin-muted" data-target-type={row.target.type}>
-                {auditTargetTypeLabel(t, row.target.type)}{' '}
+              <span
+                className="admin-muted admin-cell-split__fixed"
+                data-target-type={row.target.type}
+              >
+                {auditTargetTypeLabel(t, row.target.type)}
               </span>
             )}
             {row.target.name !== null ? (
-              <SafeText value={row.target.name} data-testid="admin-audit-target" />
+              row.target.type === 'instance' ? (
+                // An instance keeps its distinguishing end ("order-api-7d9…-x2k4p", X-01).
+                <InstanceName name={row.target.name} data-testid="admin-audit-target" />
+              ) : (
+                <SafeText value={row.target.name} data-testid="admin-audit-target" />
+              )
             ) : (
               <span className="admin-input--mono">{row.target.id}</span>
             )}

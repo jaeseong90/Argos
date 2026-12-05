@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The width of the timeline's name column (round 4 review P3 3): a share of the timeline, 40 % by
+// The width of the timeline's name column (round 4 review P3 3): a share of the timeline, 45 % by
 // default (step names were cut at 300 px with half the screen free at 1920), changed by dragging
 // the separator between the names and the bars and remembered for this viewer only (docs/15 §4.1
 // user preference in localStorage under argos.ui.*; the key is written as a literal at each call).
@@ -9,8 +9,11 @@ import { useCallback, useState } from 'react';
 
 import { clampLabelRatio } from '../../components/waterfall';
 
-/** The name column's default share of the timeline. */
-export const DEFAULT_TIMELINE_LABEL_RATIO = 0.4;
+/**
+ * The name column's default share of the timeline: 45 % (design round 5, audit A-07: pool names
+ * and SQL were cut to a few characters at 1366; the bars keep more than half).
+ */
+export const DEFAULT_TIMELINE_LABEL_RATIO = 0.45;
 
 /** The remembered share, or the default when none is stored or it is not a number. */
 export function readTimelineLabelRatio(): number {

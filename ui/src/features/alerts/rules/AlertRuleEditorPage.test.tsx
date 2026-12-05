@@ -356,7 +356,7 @@ describe('save, clone, disable and delete (05 §2.4-4)', () => {
     );
   });
 
-  it('disables a rule without deleting it, and deletes only after the confirmation', async () => {
+  it('T-UI-096f one primary action (Save); disables a rule without deleting it, and deletes only after the confirmation', async () => {
     stub.on(`POST /api/v1/alerts/rules/${RULE_ID}/disable`, () => noContent());
     stub.on(`DELETE /api/v1/alerts/rules/${RULE_ID}`, () => noContent());
     const view = renderRules(`/alerts/rules/${RULE_ID}`);
@@ -371,6 +371,17 @@ describe('save, clone, disable and delete (05 §2.4-4)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('alert-rule-toggle')).toHaveAttribute('data-enabled', 'false');
     }, FIND);
+    // X-07 (design round 5): Save is the one primary action; delete is in the header's menu.
+    expect(
+      [...document.querySelectorAll('.alert-rule-editor__actions .control-button--primary')].map(
+        (button) => button.getAttribute('data-testid'),
+      ),
+    ).toEqual(['alert-rule-save']);
+    const more = document.querySelector<HTMLElement>(
+      '.alert-rule-editor__more [data-testid="row-actions-more"]',
+    );
+    expect(more).not.toBeNull();
+    fireEvent.click(more as HTMLElement);
     fireEvent.click(screen.getByTestId('alert-rule-delete'));
     expect(stub.calls(`DELETE /api/v1/alerts/rules/${RULE_ID}`)).toHaveLength(0);
     fireEvent.click(

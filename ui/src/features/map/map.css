@@ -381,7 +381,7 @@
   overflow: hidden;
   font-size: var(--fs-title);
   font-weight: 700;
-  line-height: 20px;
+  line-height: var(--lh-title);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -421,7 +421,7 @@
 .map-node__metrics dt {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
-  line-height: 14px;
+  line-height: 16px;
 }
 
 .map-node__metrics dd {
@@ -430,7 +430,7 @@
   font-size: var(--fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 16px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -657,7 +657,7 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--fs-title);
 }
 
 .map-panel__arrow {
@@ -709,10 +709,10 @@
 
 .map-panel__figure dd {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--fs-kpi);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  line-height: 28px;
+  line-height: var(--lh-tight);
 }
 
 .map-panel__value--bad {

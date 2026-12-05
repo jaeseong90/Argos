@@ -343,6 +343,8 @@ export function AlertRulesPage() {
       sortable: true,
       hideable: false,
       width: 112,
+      // Relative ("15 hours ago", the exact time is the tooltip): no time zone in the header.
+      timeZone: false,
       render: (rule) => {
         const at = Date.parse(rule.updated_at);
         return Number.isFinite(at) ? (

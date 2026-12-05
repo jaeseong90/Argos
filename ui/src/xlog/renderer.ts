@@ -20,6 +20,7 @@
 // the theme in effect colours the canvas (ADR-0010 C-271); XLogCanvas builds them again and the
 // engine redraws on a theme change. The exported constants are the light theme's values.
 import {
+  canvasFont,
   colorTokens,
   resolveColor,
   withAlpha,
@@ -801,10 +802,11 @@ export const LIGHT_OVERLAY_COLORS: OverlayColors = resolveOverlayColors(
   (token) => colorTokens[token],
 );
 
-const FONT = '11px system-ui, sans-serif';
+/** Axis and label text: 12px, the floor of C-283 (3) (styles/tokens.ts canvasFont). */
+const FONT = canvasFont('fs-xs');
 /** Height of the plate under the threshold label, CSS px. */
-const THRESHOLD_LABEL_HEIGHT = 14;
-const MARKER_FONT = '10px system-ui, sans-serif';
+const THRESHOLD_LABEL_HEIGHT = 16;
+const MARKER_FONT = canvasFont('fs-xs');
 /** Half size of a marker glyph, CSS px; glyphs sit in the top margin above the plot. */
 export const MARKER_GLYPH_HALF = 4;
 

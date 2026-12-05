@@ -82,6 +82,28 @@
   display: inline-flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
+  line-height: var(--lh-sm);
+}
+
+.report-list__name > * {
+  max-width: 100%;
+}
+
+/* Schedules (design round 5, audit X-09): at most 50 rows (never virtualized), so a row grows
+   with its two-line cells (name, time and its zone, one channel per line) instead of spilling into
+   the next row; the columns fit a 1366 px card without sideways scrolling. */
+.data-table[data-table-id='report-schedules'] .data-table__body .data-table__row {
+  height: auto;
+  min-height: var(--row-h);
+}
+
+.data-table[data-table-id='report-schedules'] .data-table__body .data-table__cell {
+  padding-block: var(--space-1);
+}
+
+.report-toolbar__table:empty {
+  display: none;
 }
 
 .report-pill {
@@ -250,11 +272,39 @@
   font-weight: 700;
 }
 
-.report-trend__max {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 400;
+.report-num-text {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.report-trend__body {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+}
+
+/* The value axis: the top of the scale and 0, in the series' unit. */
+.report-trend__scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 96px;
+  color: var(--chart-axis);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+  text-align: end;
+}
+
+.report-trend__max {
+  font-variant-numeric: tabular-nums;
+}
+
+.report-trend__grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
 }
 
 .report-trend__plot {

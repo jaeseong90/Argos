@@ -50,7 +50,9 @@
       "last1h": "Last 1 hour"
     },
     "description": "Every dot is one finished request: across is when it ended, up is how long it took. Drag over dots to see what they have in common.",
-    "chartTitle": "Response time of each request"
+    "chartTitle": "Response time of each request",
+    "logHint": "Try the log axis",
+    "logHintReason": "The slowest requests take more than 100 times the median, so most dots sit at the foot of the linear axis. A log axis spreads them out."
   },
   "live": {
     "running": "Live: the last 5 minutes",

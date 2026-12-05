@@ -79,7 +79,7 @@ export function renderHostName(
   return (
     <span className="stats-name stats-name--host">
       {scheme === null ? null : (
-        <SafeText value={scheme} mono showTitle={false} className="stats-name__prefix" />
+        <SafeText value={scheme} mono peek={false} className="stats-name__prefix" />
       )}
       {options.link === undefined ? name : options.link(name)}
     </span>

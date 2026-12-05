@@ -55,6 +55,7 @@ const AUDIT_ACTION_KEYS = {
   USER_UPDATED: 'admin:audit.action.userUpdated',
   USER_DISABLED: 'admin:audit.action.userDisabled',
   ROLE_CHANGED: 'admin:audit.action.roleChanged',
+  APP_ACCESS_CHANGED: 'admin:audit.action.appAccessChanged',
   USER_DELETED: 'admin:audit.action.userDeleted',
   APP_CREATED: 'admin:audit.action.appCreated',
   APP_UPDATED: 'admin:audit.action.appUpdated',

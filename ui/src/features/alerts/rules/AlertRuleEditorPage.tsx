@@ -35,6 +35,7 @@ import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
 import { Notice } from '../../../components/Notice';
 import { PageHeader } from '../../../components/PageHeader';
+import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { AlertRuleQ } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
@@ -398,31 +399,23 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
         }
         description={t('alerts:rules.editor.description')}
         actions={
+          // One primary action (design round 5, audit X-07): Save. A new rule offers its
+          // template next to it; a saved rule keeps Enable/Disable in view and puts clone,
+          // template and delete in the "⋯" menu.
           <div className="alert-rule-editor__actions">
-            <button
-              type="button"
-              className="control-button"
-              data-testid="alert-rule-from-template"
-              onClick={() => {
-                setDrawerOpen(true);
-              }}
-            >
-              {t('alerts:rules.actions.fromTemplate')}
-            </button>
-            {savedRule === null ? null : (
+            {savedRule === null ? (
+              <button
+                type="button"
+                className="control-button"
+                data-testid="alert-rule-from-template"
+                onClick={() => {
+                  setDrawerOpen(true);
+                }}
+              >
+                {t('alerts:rules.actions.fromTemplate')}
+              </button>
+            ) : (
               <>
-                {savedRule.target.type === 'server' ? null : (
-                  <button
-                    type="button"
-                    className="control-button"
-                    data-testid="alert-rule-clone"
-                    onClick={() => {
-                      setCloneOpen(true);
-                    }}
-                  >
-                    {t('alerts:rules.actions.clone')}
-                  </button>
-                )}
                 <button
                   type="button"
                   className="control-button"
@@ -437,16 +430,39 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
                     ? t('alerts:rules.actions.disable')
                     : t('alerts:rules.actions.enable')}
                 </button>
-                <button
-                  type="button"
-                  className="control-button control-button--danger"
-                  data-testid="alert-rule-delete"
-                  onClick={() => {
-                    setDeleteOpen(true);
-                  }}
-                >
-                  {t('alerts:rules.actions.delete')}
-                </button>
+                <span className="alert-rule-editor__more">
+                  <RowActions
+                    label={t('alerts:rules.actions.menu')}
+                    items={[
+                      ...(savedRule.target.type === 'server'
+                        ? []
+                        : [
+                            {
+                              label: t('alerts:rules.actions.clone'),
+                              onClick: () => {
+                                setCloneOpen(true);
+                              },
+                              'data-testid': 'alert-rule-clone',
+                            },
+                          ]),
+                      {
+                        label: t('alerts:rules.actions.fromTemplate'),
+                        onClick: () => {
+                          setDrawerOpen(true);
+                        },
+                        'data-testid': 'alert-rule-from-template',
+                      },
+                      {
+                        label: t('alerts:rules.actions.delete'),
+                        danger: true,
+                        onClick: () => {
+                          setDeleteOpen(true);
+                        },
+                        'data-testid': 'alert-rule-delete',
+                      },
+                    ]}
+                  />
+                </span>
               </>
             )}
             <button

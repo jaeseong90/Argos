@@ -110,7 +110,11 @@ export function InhibitionsPanel({
       grow: 1,
       render: (row) => (
         <span className="routing-name">
-          <SafeText value={row.name} data-testid="routing-inhibition-name-cell" />
+          <SafeText
+            value={row.name}
+            className="routing-name__text"
+            data-testid="routing-inhibition-name-cell"
+          />
           {row.enabled ? null : (
             <span className="routing-pill" data-testid="routing-inhibition-disabled">
               {t('alerts:routing.policies.disabled')}
@@ -211,7 +215,16 @@ export function InhibitionsPanel({
       <Card
         id="routing-inhibitions"
         title={t('alerts:routing.inhibitions.caption')}
-        description={t('alerts:routing.inhibitions.help')}
+        // One readable line and the whole explanation behind the (i) (audit S-03: the long
+        // sentence was cut by the one-line card description).
+        description={
+          <>
+            {t('alerts:routing.inhibitions.helpShort')}{' '}
+            <InfoTip label={t('alerts:routing.more')}>
+              {t('alerts:routing.inhibitions.help')}
+            </InfoTip>
+          </>
+        }
         flush
         actions={
           <span className="alerts-card-toolbar">
@@ -288,6 +301,8 @@ export function InhibitionsPanel({
             rowKey={(row) => row.inhibition_id}
             dataComplete
             toolbarTarget={toolbar}
+            // The card header already says "4 of 100 policies" (audit S-03: one count).
+            showRowCount={false}
             rowAttributes={(row) => ({
               'data-inhibition-id': row.inhibition_id,
               'data-enabled': row.enabled ? 'true' : 'false',

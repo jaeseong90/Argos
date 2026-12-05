@@ -18,6 +18,7 @@ import { useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode 
 import { useTranslation } from 'react-i18next';
 
 import { Card } from '../../../components/Card';
+import { InstanceName } from '../../../components/InstanceName';
 import { NavIcon, type NavIconName } from '../../../components/NavIcon';
 import { safeHref } from '../../../components/safeHref';
 import { SafeText } from '../../../components/SafeText';
@@ -49,8 +50,12 @@ import { MissingLabel, RestrictedAppLabel } from './labels';
 import { TraceNodePanel } from './TraceNodePanel';
 import { TraceRowTooltip } from './TraceRowTooltip';
 
-/** Width of the label column (tree side) in px: name, instance, version, status, time. */
-export const TRACE_LABEL_WIDTH = 640;
+/**
+ * Share of the label column (tree side: name, instance, version, status, time) in the timeline:
+ * about 640 px at 1366 px and wider on a wide screen, where the node names were cut at the same
+ * fixed width with half the screen free (audit A-07).
+ */
+export const TRACE_LABEL_RATIO = 0.57;
 
 export interface TraceLinks {
   /** The detail route of a transaction with the ts hint (and an optional tab). */
@@ -291,7 +296,7 @@ function TxCells({
       }
       trailing={
         <Columns
-          instance={<SafeText value={node.instance} data-testid="trace-node-instance" />}
+          instance={<InstanceName name={node.instance} data-testid="trace-node-instance" />}
           version={<SafeText value={node.version} data-testid="trace-node-version" />}
           status={
             <>
@@ -663,7 +668,7 @@ export function TraceTimeline({
           items={rows}
           getKey={(row) => row.key}
           label={t('trace:list.label')}
-          labelWidth={TRACE_LABEL_WIDTH}
+          labelRatio={TRACE_LABEL_RATIO}
           rowTestId="trace-row"
           data-testid="trace-rows"
           focusedIndex={focusedIndex}

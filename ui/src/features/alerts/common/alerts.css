@@ -154,6 +154,7 @@
 .alerts-card-toolbar {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
 }
 
 .alerts-card-toolbar:empty {
@@ -183,31 +184,13 @@
   transform: rotate(45deg);
 }
 
-/* Pinned panel: active alerts beside the channel status, stacked below 1100 px. */
-.alerts-pinned__body {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-@media (width < 1100px) {
-  .alerts-pinned__body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Without any channel the list takes the whole width; the fact is one line above it (round 4). */
-.alerts-pinned__body--wide {
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* Pinned panel (design round 5, audit S-01): the active alerts across the whole card width, the
+   channel status as a strip under them. */
 .alerts-channel-status--none {
   margin-bottom: var(--space-3);
 }
 
 .alerts-pinned__list,
-.alerts-channel-status__list,
 .alerts-mutes__list {
   display: flex;
   flex-direction: column;
@@ -219,8 +202,6 @@
   list-style: none;
 }
 
-.alerts-pinned__row,
-.alerts-channel-status__row,
 .alerts-mutes__row {
   display: flex;
   flex-wrap: wrap;
@@ -233,63 +214,47 @@
   font-size: var(--fs-sm);
 }
 
-/* Active alerts as a grid (round 3): state, rule, where, value, since and the action column line
-   up from row to row (each row is a subgrid of the list), the action at the right edge. */
+/* One active alert: the shared two-line alert row (a link to where it happened) and the action
+   column (Acknowledge, or who acknowledged it) at the right edge, never squeezed. */
 .alerts-pinned__list {
-  display: grid;
-  grid-template-columns:
-    max-content minmax(0, 1.4fr) minmax(140px, 1fr) max-content max-content
-    max-content;
-  column-gap: var(--space-3);
+  /* Five rows of two lines stay in view; more scroll inside the card. */
+  max-height: 272px;
 }
 
 .alerts-pinned__row {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-
-.alerts-pinned__row > * {
+  grid-template-columns: minmax(0, 1fr) minmax(112px, max-content);
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-surface);
 }
 
-.alerts-pinned__where {
-  display: inline-flex;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.alerts-pinned__target-part {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.alerts-pinned__since {
-  color: var(--color-text-muted);
+.alerts-pinned__summary {
+  padding-block: 2px;
 }
 
 .alerts-pinned__action {
   display: inline-flex;
+  align-items: center;
   justify-content: flex-end;
-  overflow: visible;
-}
-
-.alerts-pinned__rule {
+  gap: var(--space-2);
   min-width: 0;
-  max-width: 100%;
-  font-weight: 600;
+  font-size: var(--fs-sm);
 }
 
-.alerts-pinned__app,
-.alerts-pinned__target,
-.alerts-channel-status__name {
+.alerts-pinned__acked {
+  display: inline-flex;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 220px;
+  white-space: nowrap;
+}
+
+.alerts-pinned__acked-by {
+  min-width: 0;
 }
 
 .alerts-pinned__row[data-highlighted='true'],
@@ -299,9 +264,78 @@
   background: var(--color-selected);
 }
 
+/* Channel status strip (audit S-09): one chip per channel, failing channels first and tinted. */
+.alerts-channel-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.alerts-pinned .alerts-channel-status:not(.alerts-channel-status--none) {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.alerts-channel-status__title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.alerts-channel-status__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerts-channel-status__row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.alerts-channel-status__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-up);
+}
+
 .alerts-channel-status__row--failing {
-  border: 1px solid var(--status-down-border);
+  border-color: var(--status-down-border);
   background: var(--status-down-bg);
+}
+
+.alerts-channel-status__row--failing .alerts-channel-status__dot {
+  background: var(--status-down);
+}
+
+.alerts-channel-status__name {
+  min-width: 0;
+  max-width: 240px;
+  font-weight: 600;
+}
+
+.alerts-channel-status__time {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .alerts-mutes__target {
@@ -324,6 +358,7 @@
 
 .alerts-cell-pair,
 .alerts-transition,
+.alerts-transition__states,
 .alerts-deliveries,
 .alerts-actions {
   display: inline-flex;
@@ -338,49 +373,127 @@
   color: var(--color-text-muted);
 }
 
+/* The earlier state reads as quiet text before the arrow; the new state is the pill. */
+.alerts-transition__from .alert-state {
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.alerts-transition__from .alert-state__dot {
+  display: none;
+}
+
 .alerts-reason {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The transition fits its column: the states keep their width, the reason gives way (round 3). */
+/* The transition fits its column: the states keep their width, the reason gives way. */
 .alerts-transition {
   max-width: 100%;
   overflow: hidden;
 }
 
-.alerts-transition > :not(.alerts-reason) {
+.alerts-transition__states {
   flex: none;
 }
 
-/* Round 4: the reason on a second muted 12px line under the states, so it is read whole at 1366
-   px ("co…" before). A table of more than 100 rows (after "Load more") is virtualized at the
-   fixed row height, so there the reason stays on the line of the states. */
+/* Design round 5 (audit S-02): the rows of the event table grow with their content (the states
+   over the reason, several deliveries), so nothing spills into the next row. A table of more than
+   100 rows (after "Load more") is virtualized at the fixed row height: there every cell stays on
+   one line (states and reason side by side, deliveries clipped). */
 .data-table[data-table-id='alerts-events']
   .data-table__scroll:not(.data-table__scroll--virtual)
   .data-table__body
   .data-table__row {
-  height: 44px;
+  height: auto;
+  min-height: 48px;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .data-table__body
+  .data-table__cell {
+  padding-block: var(--space-1);
 }
 
 .data-table[data-table-id='alerts-events']
   .data-table__scroll:not(.data-table__scroll--virtual)
   .alerts-transition {
-  flex-wrap: wrap;
-  row-gap: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
 }
 
 .data-table[data-table-id='alerts-events']
   .data-table__scroll:not(.data-table__scroll--virtual)
   .alerts-reason {
-  flex: 1 0 100%;
+  max-width: 100%;
+  line-height: var(--lh-sm);
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-deliveries {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 100%;
+}
+
+/* Growing rows (non-virtual): the application over its target, and the rule name on up to two
+   lines, instead of both cut after a dozen letters at 1366 px (audit S-02). */
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-app-target,
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-acked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-acked
+  > * {
+  max-width: 100%;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-app-target
+  > .alerts-target {
+  max-width: 100%;
   font-size: var(--fs-sm);
-  line-height: 16px;
+  line-height: var(--lh-sm);
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-app-target
+  > .alerts-target::before {
+  content: none;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-rule-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: var(--lh-sm);
 }
 
 /* Application (env) and the target in one cell: the target after a middle dot, cut first. */
@@ -393,11 +506,49 @@
   flex: none;
 }
 
+.alerts-app-target > .alerts-app-target__app {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .alerts-app-target > .alerts-target {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The application with its environment, cut together (the environment keeps its width). */
+.alerts-app-target__app {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.alerts-app-target__app > .safe-text {
+  min-width: 0;
+}
+
+.alerts-app-target__app > .alerts-env {
+  flex: none;
+}
+
+/* "Instance order-api-…-x2k4p": the type word keeps its width, the name takes the rest. */
+.alerts-target {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alerts-target > .alerts-muted {
+  flex: none;
+}
+
+.alerts-target > .safe-text {
+  min-width: 0;
 }
 
 .alerts-target::before {
@@ -429,11 +580,80 @@
 
 .alerts-delivery {
   display: inline-flex;
-  gap: 2px;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   padding: 0 var(--space-1);
   border-radius: var(--radius);
   background: var(--color-surface);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.alerts-delivery > * {
+  flex: none;
+}
+
+.alerts-delivery-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* The status dot and the channel name stay together and shrink as one. */
+.alerts-delivery > .alerts-delivery__name {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.alerts-delivery__name > .safe-text {
+  min-width: 0;
+}
+
+.alerts-delivery__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-up);
+}
+
+.alerts-delivery--failed .alerts-delivery__dot {
+  background: var(--status-down);
+}
+
+.alerts-delivery--dropped .alerts-delivery__dot,
+.alerts-delivery--pending .alerts-delivery__dot {
+  background: var(--status-unknown);
+}
+
+/* Growing rows: a failed delivery's attempts and error go under its name when they do not fit. */
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-delivery {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-delivery
+  > .alerts-delivery__name {
+  flex: 1 1 100%;
+}
+
+.data-table[data-table-id='alerts-events']
+  .data-table__scroll:not(.data-table__scroll--virtual)
+  .alerts-delivery-cell {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .alerts-delivery--failed,

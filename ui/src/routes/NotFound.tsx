@@ -29,7 +29,7 @@ export function ShellNotFound() {
           <h1 className="not-found__title">{title}</h1>
           <p className="not-found__text">{t('route.notFound.description')}</p>
           <p className="not-found__path" data-testid="route-not-found-path">
-            <SafeText value={location.pathname} mono showTitle={false} />
+            <SafeText value={location.pathname} mono peek={false} />
           </p>
           <div className="not-found__actions">
             <Link className="control-button control-button--primary" to="/">

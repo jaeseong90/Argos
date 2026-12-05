@@ -3,8 +3,12 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { formatDateTime } from '../utils/format';
+
 import {
+  columnTracks,
   DataTable,
+  headerTextWidth,
   nextSort,
   replaceFieldFilters,
   VIRTUALIZE_THRESHOLD,
@@ -367,6 +371,58 @@ describe('DataTable filters (05 §2.0-4)', () => {
 });
 
 describe('DataTable columns and widths', () => {
+  it('T-UI-094a sizes headers at the 12px label size so the 14px body keeps the column fit (C-283 (3))', () => {
+    expect(headerTextWidth('Instances')).toBe(Math.ceil(9 * 6.6));
+    expect(headerTextWidth('인스턴스')).toBe(4 * 12);
+    const columns: DataTableColumn<{ s: string; n: number }>[] = [
+      { id: 's', header: 'Name', value: (row) => row.s },
+      {
+        id: 'n',
+        header: 'A very long header text',
+        value: (row) => row.n,
+        kind: 'count',
+        width: 60,
+      },
+    ];
+    // Header text + 16 padding + 10 sort mark.
+    expect(columnTracks(columns, {}, false)[1]).toBe(`${String(Math.ceil(23 * 6.6) + 26)}px`);
+  });
+
+  it('T-UI-097b names the browser time zone in the header of time columns (X-06)', () => {
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-540);
+    const columns: DataTableColumn<{ id: string; at: string; seen: string; n: number }>[] = [
+      { id: 'at', header: 'Time', value: (row) => row.at, kind: 'datetime' },
+      { id: 'seen', header: 'Last seen', value: (row) => row.seen, timeZone: true },
+      { id: 'n', header: 'Count', value: (row) => row.n, kind: 'count' },
+    ];
+    render(
+      <DataTable
+        tableId="t"
+        caption="S"
+        columns={columns}
+        rows={[{ id: 'a', at: '2026-12-04T05:30:00.000Z', seen: '2 min ago', n: 1 }]}
+        rowKey={(row) => row.id}
+      />,
+      { wrapper },
+    );
+    const header = (id: string) =>
+      screen.getAllByRole('columnheader').find((th) => th.getAttribute('data-column') === id);
+    // The header reads "Time UTC+9" (the zone is a flex item after the header text; browsers
+    // separate it in the accessible name, jsdom has no layout to tell).
+    expect(header('at')).toHaveTextContent(/^Time UTC\+9/);
+    expect(header('at')?.querySelector('.data-table__zone')).toHaveTextContent('UTC+9');
+    expect(header('seen')?.querySelector('.data-table__zone')).toHaveTextContent('UTC+9');
+    expect(header('n')?.querySelector('.data-table__zone')).toBeNull();
+    // The cell keeps the bare time; the zone widens the header minimum, never cuts the header.
+    expect(
+      screen.getByText(formatDateTime(Date.parse('2026-12-04T05:30:00.000Z'))),
+    ).toBeInTheDocument();
+    expect(columnTracks(columns, {}, false)[1]).toBe(
+      `minmax(${String(Math.max(160, Math.ceil(9 * 6.6) + 4 + Math.ceil(5 * 6.6) + 26))}px, 1fr)`,
+    );
+    vi.restoreAllMocks();
+  });
+
   it('T-UI-004 emits the chosen columns and hides unchosen ones', async () => {
     const user = userEvent.setup();
     const onVisibleColumnsChange = vi.fn();
@@ -465,7 +521,7 @@ describe('DataTable columns and widths', () => {
       { wrapper },
     );
     const tracks = screen.getByRole('table').style.getPropertyValue('--dt-cols');
-    // Header 'A very long header text' (23 chars): ceil(23 × 6.6) + 16 + 10 (sort) + 24 (filter).
+    // Header 'A very long header text' (23 chars at 12px): ceil(23 × 6.6) + 16 + 10 (sort) + 24 (filter).
     // The first and last tracks add the card edge share (--dt-edge: 0 outside a flush card).
     expect(tracks).toBe(
       `minmax(calc(200px + var(--dt-edge)), 2fr) minmax(160px, 1fr) 136px ${String(Math.ceil(23 * 6.6) + 50)}px 148px calc(132px + var(--dt-edge))`,
@@ -833,24 +889,24 @@ describe('DataTable virtualization (docs/15 §6.3, §18 #6)', () => {
     );
     const scroll = screen.getByRole('table').parentElement as HTMLElement;
     expect(scroll).toHaveAttribute('data-virtual', 'true');
-    // Viewport 560 px / 28 px rows (--row-h) = 20 visible rows (0..19) + 8 overscan rows below.
-    expect(screen.getAllByTestId('data-table-row')).toHaveLength(28);
+    // Viewport 560 px / 32 px rows (--row-h, C-283 (4)) = 18 visible rows (0..17) + 8 overscan rows below.
+    expect(screen.getAllByTestId('data-table-row')).toHaveLength(26);
     expect(screen.getByTestId('data-table-count')).toHaveTextContent('1,000 rows');
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '1001');
     const body = scroll.querySelector('tbody') as HTMLElement;
-    expect(body.style.height).toBe('28000px');
-    expect(scroll.style.height).toBe(`${String(560 + 34)}px`);
-    // Scrolling the table's own viewport moves the window: rows 492..527 around row 500.
+    expect(body.style.height).toBe('32000px');
+    expect(scroll.style.height).toBe(`${String(560 + 36)}px`);
+    // Scrolling the table's own viewport moves the window: rows 492..525 around row 500.
     act(() => {
-      scroll.scrollTop = 500 * 28;
+      scroll.scrollTop = 500 * 32;
       scroll.dispatchEvent(new Event('scroll'));
     });
     const indices = screen
       .getAllByTestId('data-table-row')
       .map((row) => Number(row.getAttribute('data-row-index')));
     expect(indices[0]).toBe(492);
-    expect(indices[indices.length - 1]).toBe(527);
-    expect(indices).toHaveLength(36);
+    expect(indices[indices.length - 1]).toBe(525);
+    expect(indices).toHaveLength(34);
   });
 });
 
@@ -916,8 +972,11 @@ describe('DataTable cells and states', () => {
       />,
       { wrapper },
     );
+    // As text nodes, never as a title attribute (ADR-0010 C-283 (3)).
+    const texts = [...container.querySelectorAll('.safe-text')];
     for (const payload of XSS_PAYLOADS) {
-      expect(screen.getAllByTitle(payload).length).toBeGreaterThanOrEqual(3);
+      expect(texts.filter((el) => el.textContent === payload).length).toBeGreaterThanOrEqual(3);
+      expect(container.querySelector(`[title="${CSS.escape(payload)}"]`)).toBeNull();
     }
     expect(findInjectedMarkup(container)).toEqual([]);
     expect(xssFired()).toBe(false);

@@ -40,6 +40,13 @@
   font-size: var(--fs-sm);
 }
 
+/* The marker types of a group of charts, once (ChartMarkerLegend, audit X-02): muted, no top
+   margin, so it sits in a card header or on the line above the charts. */
+.chart-legend--markers {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
 .chart-legend__item {
   display: inline-flex;
   align-items: center;
@@ -223,7 +230,7 @@
 /* "+N" of a marker group: small and quiet, the tooltip lists the events. */
 .chart-marker__more {
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 

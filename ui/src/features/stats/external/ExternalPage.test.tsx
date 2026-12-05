@@ -19,6 +19,7 @@ import {
   signedIn,
 } from '../../../../test/renderApp';
 import { untrusted } from '../../../api/untrusted';
+import { safeTextsWith } from '../../../components/testing/dom';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -249,7 +250,7 @@ describe('external calls list (docs/14 §4.8, 05 §2.5-4)', () => {
     );
     await open(`${RANGE_QUERY}&limit=50&cols=host,path_pattern,count`);
     for (const payload of XSS_PAYLOADS) {
-      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(2);
+      expect(safeTextsWith(table(), payload).length).toBeGreaterThanOrEqual(2);
     }
     expect(findInjectedMarkup(screen.getByTestId('stats-external'))).toEqual([]);
     expect(xssFired()).toBe(false);

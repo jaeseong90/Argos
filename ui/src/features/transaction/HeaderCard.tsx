@@ -18,6 +18,7 @@ import {
   CompositionSwatch,
   type CompositionPart,
 } from '../../components/CompositionBar';
+import { InstanceName } from '../../components/InstanceName';
 import { KpiValue } from '../../components/KpiValue';
 import { SafeLink } from '../../components/SafeLink';
 import { SafeText } from '../../components/SafeText';
@@ -112,14 +113,14 @@ export function FactsRow({ detail, instanceHref = null, onNavigate }: FactsRowPr
       </Field>
       <Field label={t('tx:summary.instance')} data-testid="transaction-field-instance">
         {instanceHref === null ? (
-          <SafeText value={detail.instance.name} />
+          <InstanceName name={detail.instance.name} />
         ) : (
           <SafeLink
             href={instanceHref}
             onNavigate={onNavigate}
             data-testid="transaction-instance-link"
           >
-            <SafeText value={detail.instance.name} />
+            <InstanceName name={detail.instance.name} />
           </SafeLink>
         )}
       </Field>

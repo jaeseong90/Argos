@@ -21,8 +21,9 @@ import { errorInfo } from '../../api/errors';
 import { useInstances, type Instance } from '../../api/instances';
 import { queryKeys } from '../../api/queryKeys';
 import { Card } from '../../components/Card';
-import { COLUMN_WIDTH, DataTable, type DataTableColumn } from '../../components/DataTable';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { ErrorState } from '../../components/ErrorState';
+import { InstanceName } from '../../components/InstanceName';
 import { Notice } from '../../components/Notice';
 import { PageHeader } from '../../components/PageHeader';
 import { SafeLink } from '../../components/SafeLink';
@@ -38,7 +39,13 @@ import type { ValueUnit } from '../../utils/format';
 
 import { compatOf, ipModeOf, uptimeMs, virtualThreadMode, warnReasons } from './header/model';
 import { instanceUrl } from './links';
-import { healthRows, stateCounts, type HealthRow, type OutlierFlag } from './listModel';
+import {
+  healthRows,
+  STATE_COLUMN_WIDTH,
+  stateCounts,
+  type HealthRow,
+  type OutlierFlag,
+} from './listModel';
 import { useInstanceRange } from './useInstanceRange';
 
 import './instance.css';
@@ -163,7 +170,7 @@ export function InstancesPage() {
               }}
               data-testid={`instances-link-${String(row.instance.instance_id)}`}
             >
-              <SafeText value={row.instance.name} />
+              <InstanceName name={row.instance.name} />
             </SafeLink>
             {compat === 'old' ? (
               <span className="instance-warning instance-warning--warn" data-compat="old">
@@ -183,7 +190,8 @@ export function InstancesPage() {
       header: t('instance:list.state'),
       value: (row) => row.instance.state,
       sortable: true,
-      width: COLUMN_WIDTH.status,
+      // "Not responding" with its dot at the 12px badge size (COLUMN_WIDTH.status cuts it).
+      width: STATE_COLUMN_WIDTH,
       render: (row) => (
         <StatusBadge status={row.instance.state} warnReasons={warnReasons(row.instance)} />
       ),

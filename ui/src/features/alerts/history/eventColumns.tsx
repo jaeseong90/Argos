@@ -18,6 +18,7 @@ import type { Untrusted } from '../../../api/untrusted';
 import { AlertStateLabel } from '../../../components/AlertStateLabel';
 import { AlertValue } from '../../../components/AlertValue';
 import { COLUMN_WIDTH, type DataTableColumn } from '../../../components/DataTable';
+import { InstanceName } from '../../../components/InstanceName';
 import { SafeText } from '../../../components/SafeText';
 import { ValueText } from '../../../components/ValueText';
 import type { Formatter } from '../../../i18n/format';
@@ -62,9 +63,10 @@ function shortId(id: string): string {
 }
 
 /**
- * The columns at 1366 px (round 3): the fixed widths with the header minimums (en "Value /
- * threshold" 129 px) and the card's 16 px edges add up to about 1,105 px of the 1,132 px the card
- * has, so the deliveries and the acknowledgement stay in view on a range within one day.
+ * The columns at 1366 px (round 3, design round 5): the fixed widths with the header minimums
+ * (en "Value / threshold" 129 px, "Actions" 63 px, "Time UTC+9" 80 px) and the card's 16 px edges
+ * add up to 1,124 px of the 1,132 px the card has, so the deliveries and the acknowledgement stay
+ * in view on a range within one day.
  */
 export function eventColumns(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
   // GET /alerts/events has one order (newest first) and no sort parameter: no sortable header.
@@ -86,7 +88,10 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       id: 'ts',
       header: t('alerts:history.column.ts'),
       value: (row) => Date.parse(row.ts),
-      width: ctx.sameDay ? 80 : COLUMN_WIDTH.datetime,
+      // The times are local: the header says which zone ("Time UTC+9", audit X-06).
+      timeZone: true,
+      // "Time UTC+9" over "14:30:00" (88); a range over several days shows the date too.
+      width: ctx.sameDay ? 88 : COLUMN_WIDTH.datetime,
       render: (row) => {
         const ms = Date.parse(row.ts);
         return Number.isNaN(ms)
@@ -110,14 +115,14 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
           {row.app === null ? (
             <span className="alerts-muted">{t('alerts:common.serverTarget')}</span>
           ) : (
-            <>
+            <span className="alerts-app-target__app">
               <SafeText value={row.app.name ?? String(row.app.id)} />
               {row.env === null ? null : (
                 <span className="alerts-env">
                   <SafeText value={row.env} />
                 </span>
               )}
-            </>
+            </span>
           )}
           {ownTarget(row) ? (
             <span
@@ -130,6 +135,9 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
                 row.target.id === null ? null : (
                   <SafeText value={row.target.id} mono />
                 )
+              ) : row.target.type === 'instance' ? (
+                // Pods of one application differ at the end (audit X-01): keep the tail.
+                <InstanceName name={row.target.name} />
               ) : (
                 <SafeText value={row.target.name} />
               )}
@@ -142,12 +150,16 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       id: 'rule',
       header: t('alerts:history.column.rule'),
       value: (row) => row.rule.name,
-      width: 128,
+      width: 120,
       // Round 4: the rule no longer takes most of a wide table (about 500 px at 1920 while the
       // transition had none to spare); the extra width goes to the transition as well.
       grow: 1,
       render: (row) => (
-        <SafeText value={ruleDisplayName(t, row.rule.name)} data-testid="alerts-rule-name" />
+        <SafeText
+          value={ruleDisplayName(t, row.rule.name)}
+          className="alerts-rule-name"
+          data-testid="alerts-rule-name"
+        />
       ),
     },
     {
@@ -168,22 +180,27 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       id: 'transition',
       header: t('alerts:history.column.transition'),
       value: (row) => row.state,
-      width: 188,
+      width: 192,
       grow: 1,
-      // The states on the first line, the reason on a muted second line (alerts.css, round 4).
+      // The states on the first line (the earlier state as quiet text, the new one as the pill),
+      // the reason on a muted second line (alerts.css, design round 5, audit S-02).
       render: (row) => {
         const reason = eventReason(row);
         const reasonText = reason === null ? MISSING_DASH : reasonLabel(t, reason);
         return (
           <span className="alerts-transition">
-            {row.from_state === null ? null : (
-              <>
-                <AlertStateLabel state={row.from_state} data-testid="alerts-from-state" />
-                <span className="alerts-transition__arrow" aria-hidden="true" />
-                <span className="visually-hidden">{t('alerts:history.transitionTo')}</span>
-              </>
-            )}
-            <AlertStateLabel state={row.state} data-testid="alerts-to-state" />
+            <span className="alerts-transition__states">
+              {row.from_state === null ? null : (
+                <>
+                  <span className="alerts-transition__from">
+                    <AlertStateLabel state={row.from_state} data-testid="alerts-from-state" />
+                  </span>
+                  <span className="alerts-transition__arrow" aria-hidden="true" />
+                  <span className="visually-hidden">{t('alerts:history.transitionTo')}</span>
+                </>
+              )}
+              <AlertStateLabel state={row.state} data-testid="alerts-to-state" />
+            </span>
             <span
               className="alerts-reason"
               data-testid="alerts-reason"
@@ -221,10 +238,11 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       id: 'deliveries',
       header: t('alerts:history.column.deliveries'),
       value: (row) => row.deliveries.length,
-      width: 120,
+      // One delivery per line (growing rows): the channel names take the rest of the width.
+      width: 112,
       grow: 1,
       render: (row) => (
-        <>
+        <span className="alerts-delivery-cell">
           {row.inhibited_by === null ? null : (
             <span
               className="alerts-inhibited"
@@ -260,15 +278,24 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
                     data-attempts={delivery.attempts}
                     data-error={delivery.last_error_code ?? undefined}
                   >
-                    {name === undefined ? (
-                      <span className="alerts-mono">{shortId(delivery.channel_id)}</span>
-                    ) : (
-                      <SafeText value={name} />
-                    )}
-                    <span>{deliveryStatusLabel(t, delivery.status)}</span>
-                    <span className="alerts-muted">
-                      {t('alerts:history.attempts', { count: delivery.attempts })}
+                    {/* The status is the dot's colour and its (hidden) word; the channel name
+                        gets the width (design round 5). Attempts show when it took more than one. */}
+                    <span className="alerts-delivery__name">
+                      <span className="alerts-delivery__dot" aria-hidden="true" />
+                      <span className="visually-hidden">
+                        {deliveryStatusLabel(t, delivery.status)}
+                      </span>
+                      {name === undefined ? (
+                        <span className="alerts-mono">{shortId(delivery.channel_id)}</span>
+                      ) : (
+                        <SafeText value={name} />
+                      )}
                     </span>
+                    {delivery.attempts > 1 || delivery.status !== 'sent' ? (
+                      <span className="alerts-muted">
+                        {t('alerts:history.attempts', { count: delivery.attempts })}
+                      </span>
+                    ) : null}
                     {delivery.last_error_code === null ? null : (
                       <span className="alerts-delivery__error">
                         {deliveryErrorLabel(t, delivery.last_error_code)}
@@ -279,19 +306,19 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
               })}
             </span>
           )}
-        </>
+        </span>
       ),
     },
     {
       id: 'acked_by',
       header: t('alerts:history.column.ackedBy'),
       value: (row) => row.acked_by,
-      width: 96,
+      width: 88,
       render: (row) =>
         row.acked_by === null ? (
           MISSING_DASH
         ) : (
-          <span className="alerts-cell-pair">
+          <span className="alerts-cell-pair alerts-acked">
             <SafeText value={row.acked_by} data-testid="alerts-acked-by" />
             {row.note === null ? null : (
               <span className="alerts-note">

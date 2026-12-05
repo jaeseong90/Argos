@@ -80,6 +80,9 @@
       "noData": "데이터 없음",
       "notMeasurable": "측정 불가"
     },
+    "peek": {
+      "label": "전체 값"
+    },
     "safeLink": {
       "newTab": "(새 탭에서 열림)",
       "blocked": "(링크 비활성: 지원하지 않는 주소)"
@@ -94,6 +97,9 @@
       "copy": "복사",
       "copied": "복사됨",
       "copyFailed": "복사 실패",
+      "copyValue": "{{label}} 복사",
+      "copiedValue": "{{label}} 복사됨",
+      "copyValueFailed": "{{label}}을(를) 복사하지 못했습니다",
       "showAll": "전체 {{count, number}}줄 보기",
       "collapse": "접기"
     },
@@ -103,6 +109,13 @@
       "down": "장애",
       "warn": "경고",
       "unknown": "알 수 없음",
+      "short": {
+        "up": "정상",
+        "warn": "경고",
+        "stale": "응답 없음",
+        "down": "장애",
+        "unknown": "알 수 없음"
+      },
       "tooltip": {
         "up": "에이전트가 연결되어 heartbeat를 보내고 있습니다.",
         "stale": "heartbeat를 60초 이상 받지 못했습니다.",
@@ -332,6 +345,7 @@
       "companion": "점선: 최대값",
       "markerLegend": "{{label}} ({{count, number}})",
       "markerLegendHint": "이 범위의 이벤트입니다. 차트 위 표시에 마우스를 올리면 자세한 내용을 볼 수 있습니다.",
+      "markerLegendGroup": "이 차트들의 이벤트",
       "markerCount_other": "이벤트 {{count, number}}건"
     },
     "notice": {

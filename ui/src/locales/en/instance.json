@@ -37,6 +37,13 @@
     "restartsHint": "New agent processes started in the selected time range (start events). The first start of the instance is not a restart.",
     "atLeast_one": "At least {{count, number}}",
     "atLeast_other": "At least {{count, number}}",
+    "clockSkewPill": "$t(common:term.clockSkew) {{value}}",
+    "dropsPill_one": "{{count, number}} drop (24h)",
+    "dropsPill_other": "{{count, number}} drops (24h)",
+    "modulesPill_one": "{{count, number}} module disabled",
+    "modulesPill_other": "{{count, number}} modules disabled",
+    "lastCrash": "Last crash",
+    "noCrash": "None",
     "clockSkewWarn": "Offset of 1s or more: times of this instance may be shifted",
     "drops": "Drops (24h)",
     "modulesDisabled": "Modules disabled",
@@ -279,6 +286,32 @@
       "pid": "PID",
       "file": "File",
       "size": "Size"
+    }
+  },
+  "health": {
+    "label": "Latest values",
+    "heap": "Heap",
+    "heapOf": "{{used}} of {{max}}",
+    "heapNoMax": "{{used}} used, no maximum",
+    "gc": "GC pause in range",
+    "gcTotal": "Total of the collectors",
+    "gcMax": "Longest {{max}}",
+    "gcLong_one": "Longest {{max}} · {{count, number}} over 1s",
+    "gcLong_other": "Longest {{max}} · {{count, number}} over 1s",
+    "threads": "Threads",
+    "threadsLive": "Live threads",
+    "threadsPeak": "Live · peak {{peak}}",
+    "cpu": "CPU",
+    "cpuProcess": "This process",
+    "pool": "Connection pool",
+    "poolBusiest": "Busiest of {{count, number}} pools",
+    "poolValue": "{{active}} / {{max}}",
+    "poolWaiting_one": "{{count, number}} waiting",
+    "poolWaiting_other": "{{count, number}} waiting",
+    "notReported": "Not reported",
+    "tone": {
+      "warn": "High",
+      "critical": "Very high"
     }
   }
 }

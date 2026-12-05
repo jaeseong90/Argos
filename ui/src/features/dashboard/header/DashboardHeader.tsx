@@ -25,6 +25,7 @@ import type { DashboardModel } from '../data/model';
 import { firingRows } from '../sections/sectionsModel';
 
 import {
+  appStatus,
   headerFiring,
   headerStatus,
   headerVersion,
@@ -33,6 +34,22 @@ import {
 } from './headerModel';
 
 const MINUTE = 60_000;
+
+/** Scrolls to the instance tiles and focuses the first one that is not up (DOWN or STALE). */
+function jumpToNotUp(): void {
+  const section = document.getElementById('dashboard-instances');
+  if (section === null) {
+    return;
+  }
+  const tile =
+    section.querySelector<HTMLElement>(
+      '[data-testid="dashboard-instance-tile"][data-state="DOWN"], [data-testid="dashboard-instance-tile"][data-state="STALE"]',
+    ) ?? section.querySelector<HTMLElement>('[data-testid="dashboard-instance-tile"]');
+  if (typeof section.scrollIntoView === 'function') {
+    section.scrollIntoView({ block: 'start' });
+  }
+  tile?.focus({ preventScroll: true });
+}
 
 export interface DashboardHeaderProps {
   readonly appId: number | null;
@@ -65,7 +82,14 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
   );
   const events = useInstanceEvents(appId, deployRange);
 
-  const status = model === null ? null : headerStatus(model.instances);
+  // The overview's state of the application (audit A-03); the dashboard's own instances only when
+  // the instance list failed (no pill while it loads, so the word never changes under the eye).
+  const status =
+    instances.data !== undefined
+      ? appStatus(instances.data.data, model?.instances ?? [])
+      : instances.isError && model !== null
+        ? headerStatus(model.instances)
+        : null;
   const version = instances.data === undefined ? null : headerVersion(instances.data.data);
   const deploy = events.data === undefined ? null : lastDeploy(events.data.data);
   const firing =
@@ -80,31 +104,50 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
   }
 
   const facts: ReactNode[] = [];
-  if (status !== null) {
+  if (status !== null && status.total > 0) {
+    const instancesText = t('dashboard:header.instances', { up: status.up, total: status.total });
+    // None up is the down tone, some not up the warning tone (round 4: "0 of 5 up" read in orange
+    // like a partial outage).
+    const tone =
+      status.up === 0
+        ? 'dashboard-header__none'
+        : status.up < status.total
+          ? 'dashboard-header__short'
+          : undefined;
     facts.push(
-      <span
-        key="instances"
-        // None up is the down tone, some not up the warning tone (round 4: "0 of 5 up" read in
-        // orange like a partial outage).
-        className={
-          status.total > 0 && status.up === 0
-            ? 'dashboard-header__none'
-            : status.up < status.total
-              ? 'dashboard-header__short'
-              : undefined
-        }
-        data-testid="dashboard-header-instances"
-        data-up={status.up}
-        data-total={status.total}
-      >
-        {t('dashboard:header.instances', { up: status.up, total: status.total })}
-      </span>,
+      status.up < status.total ? (
+        // One click to the answer (design round 5): the fact jumps to the first instance tile that
+        // is not up and focuses it.
+        <button
+          key="instances"
+          type="button"
+          className={`dashboard-header__jump ${tone ?? ''}`}
+          title={t('dashboard:header.showNotUp')}
+          onClick={jumpToNotUp}
+          data-testid="dashboard-header-instances"
+          data-up={status.up}
+          data-total={status.total}
+        >
+          {instancesText}
+          <span className="visually-hidden">{` ${t('dashboard:header.showNotUp')}`}</span>
+        </button>
+      ) : (
+        <span
+          key="instances"
+          className={tone}
+          data-testid="dashboard-header-instances"
+          data-up={status.up}
+          data-total={status.total}
+        >
+          {instancesText}
+        </span>
+      ),
     );
   }
   if (version !== null) {
     facts.push(
       <span key="version" data-testid="dashboard-header-version">
-        <SafeText value={version.version} showTitle={false} />
+        <SafeText value={version.version} peek={false} />
         {version.others > 0
           ? ` ${t('dashboard:header.otherVersions', { count: version.others })}`
           : null}
@@ -139,7 +182,7 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
       t('dashboard:page.title')
     ) : (
       <>
-        <SafeText value={app.name} showTitle={false} />
+        <SafeText value={app.name} peek={false} />
         <span className="visually-hidden">
           {' · '}
           {t('dashboard:page.title')}
@@ -185,7 +228,7 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
                 // The rule names the badge's link for assistive technology; on screen the badge
                 // stands alone (the firing alerts panel lists the rules).
                 <span className="visually-hidden">
-                  <SafeText value={firing.top.rule} showTitle={false} />
+                  <SafeText value={firing.top.rule} peek={false} />
                 </span>
               )}
             </Link>

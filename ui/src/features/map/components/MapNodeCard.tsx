@@ -64,9 +64,9 @@ function ShortName({ node }: { readonly node: AppMapNode & { readonly type: 'db'
     return <SafeText value={node.name} mono />;
   }
   return (
-    <Hint title={<SafeText value={node.name} maxLines={0} showTitle={false} mono />}>
+    <Hint title={<SafeText value={node.name} maxLines={0} peek={false} mono />}>
       <span className="map-node__short">
-        <SafeText value={short} mono showTitle={false} />
+        <SafeText value={short} mono peek={false} />
       </span>
     </Hint>
   );

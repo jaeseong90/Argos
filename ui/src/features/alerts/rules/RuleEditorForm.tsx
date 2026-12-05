@@ -262,36 +262,38 @@ export function RuleEditorForm({
             }
             {...common}
           >
-            <select
-              id={fieldId('metric')}
-              className="alert-rule-input"
-              value={form.metric}
-              data-testid="alert-rule-field-metric"
-              onChange={(event) => {
-                const metric = event.target.value;
-                const next = metricInfo(metric);
-                const patch: { -readonly [K in keyof RuleForm]?: RuleForm[K] } = { metric };
-                if (next !== null && !next.targets.includes(form.targetType)) {
-                  patch.targetType = next.targets[0] ?? 'app';
-                }
-                if (next !== null && !next.request) {
-                  patch.minSamples = '0';
-                }
-                onChange(patch);
-              }}
-            >
-              {info === null && form.metric !== '' ? (
-                <option value={form.metric}>{form.metric}</option>
-              ) : null}
-              {ALERT_METRICS.map((metric) => (
-                <option key={metric} value={metric}>
-                  {metricLabel(metric)}
-                  {METRIC_CATALOG[metric].available
-                    ? ''
-                    : ` (${t('alerts:rules.hints.notComputed')})`}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('metric')}
+                className="alert-rule-input"
+                value={form.metric}
+                data-testid="alert-rule-field-metric"
+                onChange={(event) => {
+                  const metric = event.target.value;
+                  const next = metricInfo(metric);
+                  const patch: { -readonly [K in keyof RuleForm]?: RuleForm[K] } = { metric };
+                  if (next !== null && !next.targets.includes(form.targetType)) {
+                    patch.targetType = next.targets[0] ?? 'app';
+                  }
+                  if (next !== null && !next.request) {
+                    patch.minSamples = '0';
+                  }
+                  onChange(patch);
+                }}
+              >
+                {info === null && form.metric !== '' ? (
+                  <option value={form.metric}>{form.metric}</option>
+                ) : null}
+                {ALERT_METRICS.map((metric) => (
+                  <option key={metric} value={metric}>
+                    {metricLabel(metric)}
+                    {METRIC_CATALOG[metric].available
+                      ? ''
+                      : ` (${t('alerts:rules.hints.notComputed')})`}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field
             field="kind"
@@ -299,21 +301,23 @@ export function RuleEditorForm({
             htmlFor={fieldId('kind')}
             {...common}
           >
-            <select
-              id={fieldId('kind')}
-              className="alert-rule-input"
-              value={form.kind}
-              data-testid="alert-rule-field-kind"
-              onChange={(event) => {
-                onChange({ kind: event.target.value as RuleForm['kind'] });
-              }}
-            >
-              {RULE_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {labels.kind(kind)}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('kind')}
+                className="alert-rule-input"
+                value={form.kind}
+                data-testid="alert-rule-field-kind"
+                onChange={(event) => {
+                  onChange({ kind: event.target.value as RuleForm['kind'] });
+                }}
+              >
+                {RULE_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {labels.kind(kind)}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field
             field="target_type"
@@ -321,28 +325,30 @@ export function RuleEditorForm({
             htmlFor={fieldId('target_type')}
             {...common}
           >
-            <select
-              id={fieldId('target_type')}
-              className="alert-rule-input"
-              value={form.targetType}
-              data-testid="alert-rule-field-target_type"
-              onChange={(event) => {
-                const targetType = event.target.value as AlertTargetType;
-                onChange(
-                  targetType === 'server'
-                    ? { targetType, appId: null, env: '' }
-                    : targetType === 'app' || targetType === 'instance'
-                      ? { targetType }
-                      : { targetType, evaluationUnit: 'app' },
-                );
-              }}
-            >
-              {TARGET_TYPES.map((type) => (
-                <option key={type} value={type} disabled={!allowedTargets.includes(type)}>
-                  {labels.targetType(type)}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('target_type')}
+                className="alert-rule-input"
+                value={form.targetType}
+                data-testid="alert-rule-field-target_type"
+                onChange={(event) => {
+                  const targetType = event.target.value as AlertTargetType;
+                  onChange(
+                    targetType === 'server'
+                      ? { targetType, appId: null, env: '' }
+                      : targetType === 'app' || targetType === 'instance'
+                        ? { targetType }
+                        : { targetType, evaluationUnit: 'app' },
+                  );
+                }}
+              >
+                {TARGET_TYPES.map((type) => (
+                  <option key={type} value={type} disabled={!allowedTargets.includes(type)}>
+                    {labels.targetType(type)}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field field="target_app" label={t('alerts:rules.fields.target_app')} {...common}>
             <span className="alert-rule-select" data-testid="alert-rule-field-target_app">
@@ -422,29 +428,31 @@ export function RuleEditorForm({
             htmlFor={fieldId('evaluation_unit')}
             {...common}
           >
-            <select
-              id={fieldId('evaluation_unit')}
-              className="alert-rule-input"
-              value={form.evaluationUnit}
-              data-testid="alert-rule-field-evaluation_unit"
-              onChange={(event) => {
-                onChange({ evaluationUnit: event.target.value as RuleForm['evaluationUnit'] });
-              }}
-            >
-              {EVALUATION_UNITS.map((unit) => (
-                <option
-                  key={unit}
-                  value={unit}
-                  disabled={
-                    unit === 'instance' &&
-                    form.targetType !== 'app' &&
-                    form.targetType !== 'instance'
-                  }
-                >
-                  {labels.evaluationUnit(unit)}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('evaluation_unit')}
+                className="alert-rule-input"
+                value={form.evaluationUnit}
+                data-testid="alert-rule-field-evaluation_unit"
+                onChange={(event) => {
+                  onChange({ evaluationUnit: event.target.value as RuleForm['evaluationUnit'] });
+                }}
+              >
+                {EVALUATION_UNITS.map((unit) => (
+                  <option
+                    key={unit}
+                    value={unit}
+                    disabled={
+                      unit === 'instance' &&
+                      form.targetType !== 'app' &&
+                      form.targetType !== 'instance'
+                    }
+                  >
+                    {labels.evaluationUnit(unit)}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field
             field="operator"
@@ -452,21 +460,23 @@ export function RuleEditorForm({
             htmlFor={fieldId('operator')}
             {...common}
           >
-            <select
-              id={fieldId('operator')}
-              className="alert-rule-input"
-              value={form.operator}
-              data-testid="alert-rule-field-operator"
-              onChange={(event) => {
-                onChange({ operator: event.target.value as RuleForm['operator'] });
-              }}
-            >
-              {OPERATORS.map((operator) => (
-                <option key={operator} value={operator}>
-                  {operator}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('operator')}
+                className="alert-rule-input"
+                value={form.operator}
+                data-testid="alert-rule-field-operator"
+                onChange={(event) => {
+                  onChange({ operator: event.target.value as RuleForm['operator'] });
+                }}
+              >
+                {OPERATORS.map((operator) => (
+                  <option key={operator} value={operator}>
+                    {operator}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           {THRESHOLD_FIELDS.map((field) => (
             <Field
@@ -525,21 +535,23 @@ export function RuleEditorForm({
             htmlFor={fieldId('no_data')}
             {...common}
           >
-            <select
-              id={fieldId('no_data')}
-              className="alert-rule-input"
-              value={form.noData}
-              data-testid="alert-rule-field-no_data"
-              onChange={(event) => {
-                onChange({ noData: event.target.value as RuleForm['noData'] });
-              }}
-            >
-              {NO_DATA_MODES.map((mode) => (
-                <option key={mode} value={mode}>
-                  {labels.noData(mode)}
-                </option>
-              ))}
-            </select>
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('no_data')}
+                className="alert-rule-input"
+                value={form.noData}
+                data-testid="alert-rule-field-no_data"
+                onChange={(event) => {
+                  onChange({ noData: event.target.value as RuleForm['noData'] });
+                }}
+              >
+                {NO_DATA_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {labels.noData(mode)}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field
             field="recover_threshold"

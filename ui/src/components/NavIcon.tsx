@@ -62,6 +62,8 @@ export const NAV_ICON_NAMES = [
   'arrow-left',
   'chevron-left',
   'chevron-right',
+  // Copy a value (ids, URLs) next to it (CopyValueButton, design round 5).
+  'copy',
 ] as const;
 
 export type NavIconName = (typeof NAV_ICON_NAMES)[number];

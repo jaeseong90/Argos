@@ -2,9 +2,12 @@
 //
 // Facts of the dashboard header (docs/15 §9.13 "머리: 앱 이름·상태 알약(사유)·인스턴스 UP·버전·최근
 // 배포"), all from existing answers (nothing is guessed):
-//   - status: the worst state of the dashboard's instances (DOWN > STALE > WARN > UP, docs/14 §4.2
-//     "최악 기준"; no instance: none), and its reason: the server's WARN reasons of the WARN
-//     instances (`warn_reasons`, ADR-0010 C-216 (2)) or the number of instances that are not up;
+//   - status: the application's state as the overview shows it (audit A-03: the same application
+//     read "Warning" there and "Not responding" here): the worst state of the application's
+//     instances that are not archived (`GET /apps/{id}/instances`, DOWN > STALE > WARN > UP, the
+//     rule of GET /overview `status`, docs/14 §4.2; DOWN without instances) — appStatus. Its WARN
+//     reasons are the server's `warn_reasons` of the dashboard's WARN instances (ADR-0010 C-216
+//     (2)). Until the instance list answers, the dashboard's own instances stand in (headerStatus);
 //   - instances up of total: UP and WARN instances count as up (the overview's rule);
 //   - version: the application version the running instances report (`GET /apps/{id}/instances`
 //     `version`), the most common one and how many other versions run beside it;
@@ -66,6 +69,49 @@ export function headerStatus(instances: readonly DashboardInstance[]): HeaderSta
     return status === 'DOWN' || status === 'STALE';
   }).length;
   return { status: worst, warnReasons: reasons, notUp, up, total: instances.length };
+}
+
+/**
+ * The application's state the way GET /overview reports it (OverviewService): the worst state of
+ * the instances that are not archived, up = UP and WARN ones, DOWN without instances. The WARN
+ * reasons come from the dashboard's instances (the instance list has none).
+ */
+export function appStatus(
+  instances: readonly Instance[],
+  dashboardInstances: readonly DashboardInstance[] = [],
+): HeaderStatus {
+  const live = instances.filter((instance) => instance.archived_at === null);
+  if (live.length === 0) {
+    return { status: 'DOWN', warnReasons: [], notUp: 0, up: 0, total: 0 };
+  }
+  let worst: InstanceStatus | 'UNKNOWN' = 'UP';
+  let up = 0;
+  let notUp = 0;
+  for (const instance of live) {
+    const status = normalizeStatus(instance.state);
+    if (RANK[status] < RANK[worst]) {
+      worst = status;
+    }
+    if (status === 'UP' || status === 'WARN') {
+      up += 1;
+    } else if (status === 'DOWN' || status === 'STALE') {
+      notUp += 1;
+    }
+  }
+  const reasons: string[] = [];
+  if (worst === 'WARN') {
+    for (const instance of dashboardInstances) {
+      if (normalizeStatus(instance.state) !== 'WARN') {
+        continue;
+      }
+      for (const reason of instance.warn_reasons) {
+        if (!reasons.includes(reason)) {
+          reasons.push(reason);
+        }
+      }
+    }
+  }
+  return { status: worst, warnReasons: reasons, notUp, up, total: live.length };
 }
 
 export interface HeaderVersion {

@@ -146,6 +146,7 @@
     "title": "서비스",
     "caption": "서비스 통계",
     "emptyTitle": "선택 기간에 서비스가 없습니다.",
+    "copyName": "서비스 이름",
     "detailTitle": "서비스",
     "detailEmptyTitle": "선택 기간에 이 서비스의 호출이 없습니다.",
     "cross": {
@@ -192,6 +193,7 @@
     "title": "외부 호출",
     "caption": "호스트별 외부 호출 통계",
     "emptyTitle": "선택 기간에 외부 호출이 없습니다.",
+    "copyHost": "호스트",
     "detailTitle": "외부 호스트",
     "detailEmptyTitle": "선택 기간에 이 호스트를 호출하지 않았습니다.",
     "xlogNote": "XLog는 호스트로 필터할 수 없어 링크에는 기간과 종류만 담깁니다. 아래 관련 트랜잭션이 이 호스트를 호출한 트랜잭션입니다.",
@@ -211,6 +213,8 @@
     "newOnly": "신규만",
     "newBadge": "신규",
     "newTooltip": "선택 기간에 처음 발생",
+    "openLogs": "에러 로그",
+    "copyClass": "예외 클래스",
     "detailTitle": "$t(common:term.errorGroup)",
     "detailEmptyTitle": "선택 기간에 이 에러 그룹이 발생하지 않았습니다.",
     "count": "발생 수",
@@ -527,6 +531,8 @@
     "description": "선택 기간 동안 애플리케이션 전체의 초당 요청 수·에러율·p95",
     "requests": "초당 요청 수",
     "errorRate": "에러율",
-    "p95": "p95 응답시간"
+    "p95": "p95 응답시간",
+    "show": "차트 보기",
+    "hide": "차트 접기"
   }
 }

@@ -152,14 +152,14 @@ export function AdminPendingPage() {
       id: 'first_attempt',
       header: t('admin:pending.column.first_attempt'),
       value: (row) => row.first_attempt_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.first_attempt_at} />,
     },
     {
       id: 'last_attempt',
       header: t('admin:pending.column.last_attempt'),
       value: (row) => row.last_attempt_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.last_attempt_at} />,
     },
     {

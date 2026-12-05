@@ -65,6 +65,12 @@
     },
     "appRequired": "앱을 고르면 열립니다"
   },
+  "menuLabel": {
+    "adminPending": "승인 대기",
+    "adminInstances": "인스턴스 관리",
+    "alertRouting": "알림 라우팅",
+    "alertChannels": "알림 채널"
+  },
   "screen": {
     "overview": "$t(common:term.overview)",
     "dashboard": "대시보드",

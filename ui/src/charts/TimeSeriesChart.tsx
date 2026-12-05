@@ -43,7 +43,7 @@ import { Hint } from '../components/Hint';
 import { Popup } from '../components/Popup';
 import { SafeText } from '../components/SafeText';
 import { ValueText } from '../components/ValueText';
-import { fontFamilies, resolveColor, type ColorToken } from '../styles/tokens';
+import { canvasFont, resolveColor, type ColorToken } from '../styles/tokens';
 import { formatDateTime, formatSignedPercent, type ValueUnit } from '../utils/format';
 
 import {
@@ -106,6 +106,13 @@ export interface TimeSeriesChartProps {
   readonly markerStyle?: 'full' | 'quiet';
   /** Event id of the `alert=` deep-link key (docs/15 §4.3 item 4). */
   readonly emphasizedMarkerId?: string | null;
+  /**
+   * Where the marker types of a 'full' chart are explained: 'chart' (default) lists them in the
+   * chart's own legend; 'none' leaves them out because the group of charts shows one
+   * ChartMarkerLegend above them (readability audit X-02: three small charts side by side
+   * repeated the same "Deploy · Restart · Alert" line under each).
+   */
+  readonly markerLegend?: 'chart' | 'none';
   readonly outages?: readonly ChartOutage[];
   /** Envelope `meta.source`: '1h' and '1m' are noted under the axis. */
   readonly source?: 'raw' | '1m' | '1h' | 'mixed' | null;
@@ -212,8 +219,8 @@ const X_AXIS_SIZE = 50;
 function estimatedPlotHeight(height: number): number {
   return height - X_AXIS_SIZE - Math.round(X_AXIS_SIZE / 3);
 }
-/** Axis glyphs: 11px muted (docs/15 §13.1). */
-const AXIS_FONT = `11px ${fontFamilies.sans}`;
+/** Axis glyphs: 12px muted, the floor of C-283 (3) (docs/15 §13.1). */
+const AXIS_FONT = canvasFont('fs-xs');
 const NO_PAINT: SeriesPaint = { token: 'series-1', color: null, dashed: false };
 
 /** The colour of a paint on the canvas, read now (tokens follow the theme). */
@@ -313,6 +320,98 @@ function MarkerGlyph({ shape }: { readonly shape: MarkerShape }) {
   }
 }
 
+/** Translation keys of the event marker types (legend, tooltip). */
+const MARKER_LABEL_KEYS = {
+  deploy: 'component.chart.marker.deploy',
+  start: 'component.chart.marker.start',
+  stop: 'component.chart.marker.stop',
+  config: 'component.chart.marker.config',
+  alert: 'component.chart.marker.alert',
+  state: 'component.chart.marker.state',
+  apdex: 'component.chart.marker.apdex',
+  crash: 'component.chart.marker.crash',
+  gc: 'component.chart.marker.gc',
+  custom: 'component.chart.marker.custom',
+} as const satisfies Record<MarkerType, string>;
+
+type MarkerLegendItem = ReturnType<typeof markerLegend>[number];
+
+/** One marker type in a legend: its glyph in the marker colour, its name and count. */
+function MarkerLegendEntry({
+  entry,
+  label,
+}: {
+  readonly entry: MarkerLegendItem;
+  readonly label: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <li
+      className="chart-legend__note"
+      title={t('component.chart.markerLegendHint')}
+      data-testid="chart-legend-marker"
+      data-marker-type={entry.type}
+      data-count={entry.count}
+    >
+      <svg
+        viewBox="0 0 10 10"
+        width="10"
+        height="10"
+        className={`chart-legend__glyph chart-legend__glyph--${markerColorToken({
+          type: entry.type,
+          severity: entry.critical ? 'critical' : null,
+        })}`}
+        aria-hidden="true"
+      >
+        <MarkerGlyph shape={markerShape(entry.type)} />
+      </svg>
+      {entry.count > 1 ? t('component.chart.markerLegend', { label, count: entry.count }) : label}
+    </li>
+  );
+}
+
+export interface ChartMarkerLegendProps {
+  /** The markers of the chart group (the same list the charts get). */
+  readonly markers: readonly ChartMarker[];
+  /** The shown range: markers outside it are not counted. */
+  readonly range: TimeRange;
+  readonly className?: string;
+  readonly 'data-testid'?: string;
+}
+
+/**
+ * The event marker types of a group of charts, once (readability audit X-02): put it above or
+ * under the group and give the charts `markerLegend="none"`. Renders nothing without markers in
+ * the range.
+ */
+export function ChartMarkerLegend({
+  markers,
+  range,
+  className,
+  'data-testid': testId,
+}: ChartMarkerLegendProps) {
+  const { t } = useTranslation();
+  const entries = useMemo(() => markerLegend(markers, range), [markers, range]);
+  if (entries.length === 0) {
+    return null;
+  }
+  return (
+    <ul
+      className={`chart-legend chart-legend--markers${className === undefined ? '' : ` ${className}`}`}
+      aria-label={t('component.chart.markerLegendGroup')}
+      data-testid={testId ?? 'chart-marker-legend'}
+    >
+      {entries.map((entry) => (
+        <MarkerLegendEntry
+          key={entry.type}
+          entry={entry}
+          label={t(MARKER_LABEL_KEYS[entry.type])}
+        />
+      ))}
+    </ul>
+  );
+}
+
 function yScaleKey(unit: ValueUnit): string {
   return `y-${unit}`;
 }
@@ -327,6 +426,7 @@ export function TimeSeriesChart({
   markers = NO_MARKERS,
   markerStyle = 'quiet',
   emphasizedMarkerId,
+  markerLegend: markerLegendPlace = 'chart',
   outages = NO_OUTAGES,
   source,
   syncKey,
@@ -883,30 +983,7 @@ export function TimeSeriesChart({
     applyVisibility(next);
   };
 
-  const markerLabel = (type: MarkerType): string => {
-    switch (type) {
-      case 'deploy':
-        return t('component.chart.marker.deploy');
-      case 'start':
-        return t('component.chart.marker.start');
-      case 'stop':
-        return t('component.chart.marker.stop');
-      case 'config':
-        return t('component.chart.marker.config');
-      case 'alert':
-        return t('component.chart.marker.alert');
-      case 'state':
-        return t('component.chart.marker.state');
-      case 'apdex':
-        return t('component.chart.marker.apdex');
-      case 'crash':
-        return t('component.chart.marker.crash');
-      case 'gc':
-        return t('component.chart.marker.gc');
-      case 'custom':
-        return t('component.chart.marker.custom');
-    }
-  };
+  const markerLabel = (type: MarkerType): string => t(MARKER_LABEL_KEYS[type]);
 
   const overWidth = over?.clientWidth ?? 0;
   // Right of the cursor; flipped to its left near the right edge, but never past the chart's own
@@ -1063,11 +1140,11 @@ export function TimeSeriesChart({
               {group.markers.slice(0, 10).map((marker) => (
                 <li key={marker.id}>
                   <strong>{markerLabel(marker.type)}</strong>{' '}
-                  <SafeText value={marker.title ?? null} showTitle={false} />
+                  <SafeText value={marker.title ?? null} peek={false} />
                   {marker.version === undefined || marker.version === null ? null : (
                     <>
                       {' '}
-                      <SafeText value={marker.version} showTitle={false} mono />
+                      <SafeText value={marker.version} peek={false} mono />
                     </>
                   )}
                   <span className="chart-marker-tip__time">
@@ -1130,8 +1207,8 @@ export function TimeSeriesChart({
   // Event markers in the range: one legend entry per type, so the shapes explain themselves.
   // Quiet charts list no marker types (their ticks explain themselves in the tooltip).
   const legendMarkers = useMemo(
-    () => (quietMarkers ? [] : markerLegend(markers, range)),
-    [quietMarkers, markers, range],
+    () => (quietMarkers || markerLegendPlace === 'none' ? [] : markerLegend(markers, range)),
+    [quietMarkers, markerLegendPlace, markers, range],
   );
   // The legend counts the outages that overlap the shown range, like the shading.
   const outagesInRange = outages.filter(
@@ -1148,7 +1225,7 @@ export function TimeSeriesChart({
             <th scope="col">{t('component.chart.time')}</th>
             {series.map((item) => (
               <th key={item.key} scope="col">
-                <SafeText value={item.label} showTitle={false} />
+                <SafeText value={item.label} peek={false} />
               </th>
             ))}
           </tr>
@@ -1264,33 +1341,7 @@ export function TimeSeriesChart({
           </li>
         ) : null}
         {legendMarkers.map((entry) => (
-          <li
-            key={entry.type}
-            className="chart-legend__note"
-            title={t('component.chart.markerLegendHint')}
-            data-testid="chart-legend-marker"
-            data-marker-type={entry.type}
-            data-count={entry.count}
-          >
-            <svg
-              viewBox="0 0 10 10"
-              width="10"
-              height="10"
-              className={`chart-legend__glyph chart-legend__glyph--${markerColorToken({
-                type: entry.type,
-                severity: entry.critical ? 'critical' : null,
-              })}`}
-              aria-hidden="true"
-            >
-              <MarkerGlyph shape={markerShape(entry.type)} />
-            </svg>
-            {entry.count > 1
-              ? t('component.chart.markerLegend', {
-                  label: markerLabel(entry.type),
-                  count: entry.count,
-                })
-              : markerLabel(entry.type)}
-          </li>
+          <MarkerLegendEntry key={entry.type} entry={entry} label={markerLabel(entry.type)} />
         ))}
         {outagesInRange > 0 ? (
           <li className="chart-legend__outages" data-testid="chart-outage-legend">

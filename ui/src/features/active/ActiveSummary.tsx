@@ -12,8 +12,8 @@ import { Link } from 'react-router';
 
 import type { ActiveInstance } from '../../api/active';
 import { untrusted } from '../../api/untrusted';
+import { InstanceName } from '../../components/InstanceName';
 import { KpiValue } from '../../components/KpiValue';
-import { SafeText } from '../../components/SafeText';
 import { normalizeStatus } from '../../components/StatusBadge';
 import { useFormat } from '../../i18n/format';
 import { useCan } from '../../state/permissions';
@@ -129,8 +129,8 @@ export function ActiveSummary({
           ) : maxInstance?.name === null || maxInstance === undefined ? (
             t('active:bars.unnamed', { id: max.instanceId })
           ) : (
-            <SafeText
-              value={maxInstance.name}
+            <InstanceName
+              name={maxInstance.name}
               className="active-summary__name"
               data-testid="active-summary-max-name"
             />

@@ -19,7 +19,8 @@
 
 .routing-chip {
   display: inline-flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
@@ -32,23 +33,65 @@
   line-height: 18px;
 }
 
+/* The label is a short key (app, env, severity): it keeps its width, the values give way. */
+.routing-chip > .safe-text:first-child {
+  flex: none;
+  max-width: 12em;
+}
+
 .routing-chip__op {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
 }
 
+/* The values of `in` flow in the chip's own lines, comma-separated (one chip, not a column). */
 .routing-chip__values {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px var(--space-1);
-  min-width: 0;
+  display: contents;
+}
+
+.routing-chip__values > :not(:last-child)::after {
+  content: ',';
 }
 
 .routing-name {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px var(--space-2);
   min-width: 0;
+}
+
+/* Design round 5 (audit S-03): the policy and inhibition tables hold at most 100 rows (never
+   virtualized), so their rows grow with the conditions instead of a fixed 32 px row the chips
+   spilled out of into the next row. Names take up to two lines; channels one per line. */
+.data-table[data-table-id='alert-routing-policies'] .data-table__body .data-table__row,
+.data-table[data-table-id='alert-routing-inhibitions'] .data-table__body .data-table__row {
+  height: auto;
+  min-height: var(--row-h);
+}
+
+.data-table[data-table-id='alert-routing-policies'] .data-table__body .data-table__cell,
+.data-table[data-table-id='alert-routing-inhibitions'] .data-table__body .data-table__cell {
+  padding-block: 6px;
+}
+
+.routing-name__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: var(--lh-sm);
+}
+
+.routing-chips--list {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.routing-chips--list > .safe-text {
+  max-width: 100%;
 }
 
 .routing-pill {

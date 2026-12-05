@@ -24,12 +24,16 @@
     },
     "apply": "Search",
     "clear": "Clear filters",
-    "autoRefresh": "Refresh every 10 s"
+    "autoRefresh": "Refresh every 10 s",
+    "levelsHint": "Click a level to show or hide its lines"
   },
   "histogram": {
     "label": "Log lines per level over time",
     "bucket": "{{time}}: {{error}} errors, {{warn}} warnings, {{info}} info",
-    "empty": "No lines in this range"
+    "empty": "No lines in this range",
+    "per": "Lines per {{step}}",
+    "zoomHint": "Click a bar to zoom in to it",
+    "zoomTo": "Zoom in to {{bucket}}"
   },
   "table": {
     "label": "Log lines",
@@ -60,6 +64,7 @@
   },
   "list": {
     "shown": "{{shown}} of {{total}} lines",
+    "timeZone": "Times in {{zone}}",
     "more": "Load older lines",
     "exportCsv": "Export CSV",
     "retentionExceeded": "Part of the range is older than the log retention; those lines are gone."

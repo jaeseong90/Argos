@@ -21,7 +21,9 @@
     "title": "Nothing found",
     "descriptionId": "No transaction or trace has this id in the kept data. Check the id, or open the XLog around the time it ran.",
     "descriptionRange": "Nothing matched in the selected time range. Widen the range (at most 24 hours) or check the value.",
-    "descriptionText": "No service, SQL or instance name contains this text. Try a shorter part of the name."
+    "descriptionText": "No service, SQL or instance name contains this text. Try a shorter part of the name.",
+    "asUser": "Search it as a user id",
+    "asRequest": "Search it as a request id"
   },
   "notCollected": {
     "all": "User ids are not collected: every instance of this environment runs with the user id mode off. Turn on capture.user-id.mode in the agent configuration to search by user.",

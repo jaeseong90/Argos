@@ -499,6 +499,14 @@ and loading states. `specs/dashboard.spec.ts` adds `dashboard-{loading,empty,err
 - Everywhere else the tests are skipped with the annotation `screenshot-linux-only`.
 - Fonts: the `system-ui` stack of the image (no bundled font, C-169).
 
+## Design review captures (ADR-0010 C-283)
+
+Not an E2E project: `e2e/design-review/` screenshots every screen with an example API answered inside
+the page (no server, database or Docker) at 1366x768 and 1920x1080, light and dark, English and
+Korean, and records font sizes, clipped text, overflow and contrast next to each picture. Run it
+under the lock with `corepack pnpm design-review`; options and output are in
+`e2e/design-review/README.md`. It is not part of `pnpm test`, these projects or CI.
+
 ## data-testid
 
 The specs use the WO-30 contract of `ui/README.md`. They also use these ids of the shell and

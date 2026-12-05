@@ -241,10 +241,11 @@ describe('T-UI-072 timeline: critical path, folded repeats, N+1 and the side pan
     // says how to open the panel.
     expect(screen.queryByTestId('transaction-step-panel')).toBeNull();
     expect(screen.getByTestId('transaction-step-hint')).toHaveTextContent(enTx.panel.emptyHint);
-    // The name column is a share of the timeline and resizable (40 % by default).
+    // The name column is a share of the timeline and resizable (45 % by default, design round 5
+    // audit A-07).
     const resize = screen.getByTestId('waterfall-label-resize');
-    expect(resize).toHaveAccessibleName(`${enTx.timeline.resizeNames} 40%`);
-    expect(resize).toHaveAttribute('data-ratio-pct', '40');
+    expect(resize).toHaveAccessibleName(`${enTx.timeline.resizeNames} 45%`);
+    expect(resize).toHaveAttribute('data-ratio-pct', '45');
     const group = screen.getByTestId('transaction-group');
     expect(group).toHaveTextContent('× 12');
     expect(within(group).getByTestId('transaction-n-plus-one')).toHaveAttribute('data-count', '12');

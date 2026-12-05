@@ -139,7 +139,11 @@ export function AlertChannelsPage() {
     return Number.isNaN(ms) ? (
       <span className="alerts-muted">{MISSING_DASH}</span>
     ) : (
-      <time dateTime={new Date(ms).toISOString()}>{format.dateTime(ms)}</time>
+      // Relative ("9 minutes ago") with the exact local time and offset as the tooltip (design
+      // round 5, audit S-09, X-09: the full timestamps widened the table past its card).
+      <time dateTime={new Date(ms).toISOString()} title={format.dateTimeWithOffset(ms)}>
+        {format.relative(ms)}
+      </time>
     );
   };
 
@@ -148,14 +152,14 @@ export function AlertChannelsPage() {
       id: 'type',
       header: t('alerts:channels.column.type'),
       value: (row) => row.type,
-      width: 100,
+      width: 88,
       render: (row) => channelTypeLabel(t, row.type),
     },
     {
       id: 'name',
       header: t('alerts:channels.column.name'),
       value: (row) => row.name,
-      width: 200,
+      width: 168,
       grow: 1,
       render: (row) => <SafeText value={row.name} data-testid="alert-channel-name" />,
     },
@@ -163,7 +167,8 @@ export function AlertChannelsPage() {
       id: 'target_masked',
       header: t('alerts:channels.column.target'),
       value: (row) => row.target_masked,
-      width: 260,
+      width: 200,
+      grow: 1,
       render: (row) => (
         <SafeText value={row.target_masked} mono data-testid="alert-channel-target-masked" />
       ),
@@ -172,14 +177,16 @@ export function AlertChannelsPage() {
       id: 'last_success_at',
       header: t('alerts:channels.column.lastSuccess'),
       value: (row) => row.last_success_at,
-      width: 160,
+      width: 132,
+      timeZone: false,
       render: (row) => time(row.last_success_at),
     },
     {
       id: 'last_failure_at',
       header: t('alerts:channels.column.lastFailure'),
       value: (row) => row.last_failure_at,
-      width: 160,
+      width: 132,
+      timeZone: false,
       render: (row) => time(row.last_failure_at),
     },
     {

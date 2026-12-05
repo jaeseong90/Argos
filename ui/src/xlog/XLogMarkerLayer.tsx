@@ -121,11 +121,11 @@ export function XLogMarkerLayer({ groups }: XLogMarkerLayerProps) {
                   {group.markers.slice(0, TOOLTIP_MAX_EVENTS).map((marker) => (
                     <li key={marker.id}>
                       <strong>{typeLabel(marker.type)}</strong>{' '}
-                      <SafeText value={marker.title ?? null} showTitle={false} />
+                      <SafeText value={marker.title ?? null} peek={false} />
                       {marker.version === undefined || marker.version === null ? null : (
                         <>
                           {' '}
-                          <SafeText value={marker.version} showTitle={false} mono />
+                          <SafeText value={marker.version} peek={false} mono />
                         </>
                       )}{' '}
                       <span className="xlog-marker-tip__time">{format.time(marker.ts)}</span>

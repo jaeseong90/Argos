@@ -19,6 +19,7 @@ import {
   signedIn,
 } from '../../../../test/renderApp';
 import { untrusted } from '../../../api/untrusted';
+import { safeTextsWith } from '../../../components/testing/dom';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -123,6 +124,9 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
     const headers = within(table())
       .getAllByRole('columnheader')
       .map((th) => th.getAttribute('data-column'));
+    // "3 minutes ago" is relative: no time zone in the seen headers (X-06).
+    expect(table().querySelector('th[data-column="last_seen"] .data-table__zone')).toBeNull();
+    expect(table().querySelector('th[data-column="first_seen"] .data-table__zone')).toBeNull();
     expect(headers.slice(0, 7)).toEqual([
       'error_class',
       'count',
@@ -353,7 +357,7 @@ describe('error groups list (docs/14 §4.8, 05 §2.5-5)', () => {
     );
     await open(`${RANGE_QUERY}&limit=50&cols=${ALL_COLUMNS}`);
     for (const payload of XSS_PAYLOADS) {
-      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(4);
+      expect(safeTextsWith(table(), payload).length).toBeGreaterThanOrEqual(4);
     }
     expect(findInjectedMarkup(screen.getByTestId('stats-errors'))).toEqual([]);
     expect(xssFired()).toBe(false);

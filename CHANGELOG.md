@@ -1377,6 +1377,64 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   still run an older version) and `--rollback`.
 ### Changed
 
+- Web UI readability, foundation of design round 5 (ADR-0010 C-283): a larger type scale with no
+  text below 12px anywhere, chart axes and the XLog canvas included (body and table body 14px,
+  secondary text 13px, labels, badges and table headers 12px, card titles 15px, key figures
+  24px, screen titles 22px), more line spacing for Korean text (1.6), and comfortable 32px table
+  rows (24px for dense tables; the overview table keeps 20px rows so that 30 applications still fit
+  1366x768 without scrolling). Clipped collected values (SQL, URLs, names, messages) no longer use a
+  native tooltip: hovering or focusing one opens a card with the full value and a Copy button.
+- Web UI readability of the monitoring and analysis screens (design round 5, ADR-0010 C-283):
+  overview tiles give the application name its own line (status and the most severe firing alert
+  share the first line, "N not up" only for a partial outage), values show the number bold and the
+  unit small, at most four tiles per row on wide screens; the 30-application overview table keeps
+  160px for the name (abbreviated status "Not resp.", short deploy time "17h ago", sorting from the
+  toolbar) and still fits 1366x768; firing-alert rows give the rule name a full line; the dashboard
+  header shows the same application state as the overview (worst live instance) and "Instances 5/6
+  up" jumps to the instance that is not up; the event types of the dashboard charts are explained
+  once above them; instance names keep their distinguishing end ("order-api-7d9…-x2k4p") in the
+  dashboard, active transactions, explorer, transaction and trace views; the explorer shows simple
+  exception class names; the trace view has one primary action (Open logs) with a More menu, a copy
+  button after the trace ID and a styled Timeline/Logs switch; copy buttons for the transaction ID
+  and request URL; the XLog offers the log axis when a few very slow requests flatten the rest;
+  titled comparison charts and readable custom-dashboard number thresholds.
+- Web UI readability of the statistics, logs, alerts, reports and search screens (design round 5,
+  ADR-0010 C-283): the active alerts of the alert history use the full card width (rule name on its
+  own line, the row opens where the alert happened, Acknowledge always in view) with the channel
+  status as a strip under them (failing channels first, relative times with the exact time as a
+  tooltip); state transition, notification policy, alert rule and report schedule rows grow with
+  their content instead of overlapping the next row (application over target, rule names on two
+  lines, the earlier state as quiet text before the new state, one delivery or channel per line),
+  and the notification channel and report schedule tables fit 1366x768 without sideways scrolling.
+  The rule editor has one primary action (Save; clone, template and delete in a More menu) and its
+  selects match the other selects. The Logs screen keeps its filters in the URL (levels, instance,
+  logger, search text and match mode survive reload, back and shared links), shows the levels as
+  colour-coded toggles with their line counts (also the legend of the bars), gives the bars a value
+  axis and time labels, zooms to a bar on click and names the time zone of the times. Statistics
+  lists start with the ranking table in the first screen (the application trend is folded until
+  "Show charts", remembered in this browser; opened, its three charts share one event legend);
+  service, host and exception class titles have copy buttons and an error group links to its error
+  log lines. Reports show outages as minutes ("0m", not "0ms") and their trend bars have a value
+  axis and hour labels ("14:00"); an empty search offers to search the value as a user or request
+  ID.
+- Web UI readability of the instance, administration, account and setup screens and the shell
+  (design round 5, ADR-0010 C-283): the instance screen puts what needs attention next to its state
+  (old agent, clock skew, drops, disabled modules), shows its facts as label-value rows (the tabs
+  now start in the first screen at 1366x768) with the time of the last JVM crash, and opens the
+  metrics tab with a health strip (heap of its maximum, GC pause and longest pause, threads, CPU,
+  busiest connection pool, each saying "High" when it needs a look); every instance chart legend
+  shows the latest values; the Commands tab separates the commands that only read the JVM from
+  those that change or load it. The agent token and instance administration tables fit 1366x768
+  without sideways scrolling (the state column says when a token expires soon or is in its rotation
+  grace, the last use is relative, the instance name keeps its distinguishing end and opens the
+  instance). Times in tables name the browser time zone in the column header ("Time UTC+9"), the
+  time range panel shows the range in clock times with the zone, and an absolute range shows it on
+  the button. The side menu folds every group (alerts and administration start folded, the current
+  screen's group is always open, choices are kept in this browser) and uses shorter labels for long
+  names. The setup wizard shows a numbered stepper. Every audit event has a readable name
+  (including "Application access changed"); the actor type is an icon. Short administration tables
+  use the comfortable row height. Application and environment names are no longer copied into
+  native tooltips by the selects.
 - Web UI round 2 and 3 redesign (ADR-0010 C-271): shared page header, cards, notices, empty
   states, selects, segmented controls, switches and row menus on every screen; tables size their
   columns by content (no horizontal page scroll at 1366, headers never cut); numbers without a space

@@ -9,7 +9,11 @@
 // charts keep the shared chart behaviour: markers of the range's events, collection outages
 // shaded, drag → the global absolute range, a point → the XLog around it. Colours are fixed per
 // metric (requests --series-1, p95 --series-5, error rate --status-down; docs/15 §13.1).
-import { useCallback, useMemo } from 'react';
+// Design round 5 (ADR-0010 C-283, audit S-06, X-02): the strip starts folded to its header so the
+// ranking table, the answer of the screen, starts in the first 1366x768 view; "Show charts" opens
+// it and the choice is remembered per browser (localStorage `argos.ui.statsTrend`). Opened, the
+// three charts share one legend of the event markers above them instead of one under each.
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -18,7 +22,7 @@ import { errorInfo } from '../../../api/errors';
 import type { StatsKind, StatsRange } from '../../../api/stats';
 import type { ChartSeries, TimeRange } from '../../../charts/chartModel';
 import { metricColorToken } from '../../../charts/metricColors';
-import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
+import { ChartMarkerLegend, TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { Card } from '../../../components/Card';
 import { ErrorState } from '../../../components/ErrorState';
 import { LoadingState } from '../../../components/LoadingState';
@@ -33,6 +37,23 @@ import './headline.css';
 /** Cursor sync group of the three strip charts. */
 export const APP_TREND_SYNC_KEY = 'stats-app-trend';
 const STRIP_CHART_HEIGHT_PX = 96;
+
+/** Whether this browser keeps the strip open (folded by default; storage may be unavailable). */
+export function readTrendOpen(): boolean {
+  try {
+    return localStorage.getItem('argos.ui.statsTrend') === 'open';
+  } catch {
+    return false;
+  }
+}
+
+function writeTrendOpen(open: boolean): void {
+  try {
+    localStorage.setItem('argos.ui.statsTrend', open ? 'open' : 'closed');
+  } catch {
+    // A per-viewer convenience: nothing to do when storage refuses.
+  }
+}
 
 /** The application's dashboard of the range (one request; the key is shared by its readers). */
 export function useAppTrend(
@@ -79,6 +100,10 @@ export interface AppTrendStripProps {
 export function AppTrendStrip({ appId, range, kind, xlogAt, onZoom }: AppTrendStripProps) {
   const { t } = useTranslation(['common', 'stats']);
   const navigate = useNavigate();
+  const bodyId = useId();
+  const [open, setOpen] = useState(readTrendOpen);
+  // Asked folded too: one request shared with the services headline (its sparklines), and the
+  // charts open at once.
   const query = useAppTrend(appId, range, kind);
   const dashboard = query.data;
   const chartRange = useMemo<TimeRange>(() => ({ from: range.from, to: range.to }), [range]);
@@ -116,7 +141,9 @@ export function AppTrendStrip({ appId, range, kind, xlogAt, onZoom }: AppTrendSt
   }, [dashboard, t]);
 
   let body;
-  if (query.status === 'loading') {
+  if (!open) {
+    body = null;
+  } else if (query.status === 'loading') {
     body = <LoadingState variant="chart" data-testid="stats-app-trend-loading" />;
   } else if (query.status === 'error') {
     body = (
@@ -129,43 +156,67 @@ export function AppTrendStrip({ appId, range, kind, xlogAt, onZoom }: AppTrendSt
     );
   } else {
     body = (
-      <div className="stats-app-trend__charts">
-        {charts.map((series) => (
-          <div
-            key={series.key}
-            className="stats-app-trend__chart"
-            data-testid={`stats-app-trend-${series.key}`}
-          >
-            <h3 className="stats-app-trend__title">{series.label}</h3>
-            <TimeSeriesChart
-              title={series.label}
-              ts={ts}
-              series={[series]}
-              range={chartRange}
-              markers={markers}
-              markerStyle="full"
-              outages={outages}
-              source={query.meta?.source ?? null}
-              syncKey={APP_TREND_SYNC_KEY}
-              height={STRIP_CHART_HEIGHT_PX}
-              onZoom={onZoom}
-              onOpenXLog={onOpenXLog}
-            />
-          </div>
-        ))}
-      </div>
+      <>
+        <ChartMarkerLegend
+          markers={markers}
+          range={chartRange}
+          className="stats-app-trend__markers"
+          data-testid="stats-app-trend-markers"
+        />
+        <div className="stats-app-trend__charts">
+          {charts.map((series) => (
+            <div
+              key={series.key}
+              className="stats-app-trend__chart"
+              data-testid={`stats-app-trend-${series.key}`}
+            >
+              <h3 className="stats-app-trend__title">{series.label}</h3>
+              <TimeSeriesChart
+                title={series.label}
+                ts={ts}
+                series={[series]}
+                range={chartRange}
+                markers={markers}
+                markerStyle="full"
+                markerLegend="none"
+                outages={outages}
+                source={query.meta?.source ?? null}
+                syncKey={APP_TREND_SYNC_KEY}
+                height={STRIP_CHART_HEIGHT_PX}
+                onZoom={onZoom}
+                onOpenXLog={onOpenXLog}
+              />
+            </div>
+          ))}
+        </div>
+      </>
     );
   }
   return (
     <Card
       title={t('stats:appTrend.title')}
       description={t('stats:appTrend.description')}
-      className="stats-app-trend"
+      className={`stats-app-trend${open ? '' : ' stats-app-trend--folded'}`}
       compact
+      actions={
+        <button
+          type="button"
+          className="control-button control-button--dense"
+          aria-expanded={open}
+          aria-controls={open ? bodyId : undefined}
+          onClick={() => {
+            setOpen(!open);
+            writeTrendOpen(!open);
+          }}
+          data-testid="stats-app-trend-toggle"
+        >
+          {open ? t('stats:appTrend.hide') : t('stats:appTrend.show')}
+        </button>
+      }
       data-testid="stats-app-trend"
       aria-label={t('stats:appTrend.title')}
     >
-      {body}
+      {body === null ? null : <div id={bodyId}>{body}</div>}
     </Card>
   );
 }

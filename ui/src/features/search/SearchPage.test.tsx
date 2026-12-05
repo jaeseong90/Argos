@@ -97,6 +97,17 @@ describe('search: input kinds and the URL (docs/15 §9.12)', () => {
     );
   });
 
+  it('T-UI-096e an empty text search offers the same value as a user or request id', async () => {
+    stub.on(SEARCH, () => envelope({ type: 'auto', matches: [] }));
+    const { app } = await open('q=kim.minjun');
+    const empty = await screen.findByTestId('search-empty', {}, FIND);
+    expect(within(empty).getByTestId('search-empty-as-request')).toBeInTheDocument();
+    fireEvent.click(within(empty).getByTestId('search-empty-as-user'));
+    await waitFor(() => {
+      expect(app.url()).toContain('type=user');
+    }, FIND);
+  });
+
   it('a query over 1 KB cannot be submitted', async () => {
     await open();
     fireEvent.change(screen.getByTestId('search-input'), { target: { value: 'x'.repeat(1025) } });

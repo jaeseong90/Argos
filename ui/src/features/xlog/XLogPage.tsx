@@ -57,6 +57,7 @@ import { transactionDetailUrl } from './list/detailLink';
 import type { ListPreviewSource, XLogListChange } from './list/TxListPanel';
 import { UnappliedFilters } from './list/UnappliedFilters';
 import type { UseXLogLiveOptions, XLogLiveState } from './live/useXLogLive';
+import { suggestLogAxis } from './logAxisHint';
 import type { SummaryTiming } from './summary/summaryModel';
 import { XLogThreshold, XLogToolbar } from './toolbar/XLogToolbar';
 
@@ -369,6 +370,13 @@ export function XLogPage() {
   );
 
   const hasData = !rangeTooLong && (buffer.size > 0 || status === 'ready');
+  // The distribution hides at the foot of a linear axis stretched by a few very slow requests:
+  // offer the log axis (audit A-11). The buffer changes in place: its version is the key.
+  const bufferVersion = buffer.version;
+  const offerLogAxis = useMemo(
+    () => state.y !== 'log' && hasData && bufferVersion >= 0 && suggestLogAxis(buffer),
+    [state.y, hasData, buffer, bufferVersion],
+  );
   const noPoints = !rangeTooLong && status === 'ready' && buffer.size === 0;
   // "N requests excluded in this range" for an empty chart (D-19, docs/15 §6.7, 05 §2.0-8); null
   // from the server means no source (not shown), never 0.
@@ -539,6 +547,23 @@ export function XLogPage() {
                 <span className="xlog-page__refreshing" role="status" data-testid="xlog-refreshing">
                   {t('xlog:page.refreshing')}
                 </span>
+              ) : null}
+              {offerLogAxis ? (
+                <button
+                  type="button"
+                  className="control-button control-button--dense xlog-page__log-hint"
+                  title={t('xlog:page.logHintReason')}
+                  aria-describedby="xlog-log-hint-reason"
+                  onClick={() => {
+                    set({ y: 'log' }, { replace: true });
+                  }}
+                  data-testid="xlog-log-hint"
+                >
+                  {t('xlog:page.logHint')}
+                  <span id="xlog-log-hint-reason" className="visually-hidden">
+                    {t('xlog:page.logHintReason')}
+                  </span>
+                </button>
               ) : null}
               <span ref={setLegendHost} className="xlog-page__legend" />
               <XLogThreshold threshold={threshold} />

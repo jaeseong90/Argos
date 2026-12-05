@@ -101,7 +101,6 @@
       "warn_other": "{{count}} warnings",
       "loading": "Loading active alerts…",
       "none": "No alert is firing or acknowledged now.",
-      "since": "since {{time}}",
       "ackedBy": "acknowledged by",
       "truncated": "Only the newest 1,000 active alerts are listed.",
       "noneNext": "This is the healthy normal. Alerts appear here as soon as a rule fires."
@@ -110,8 +109,8 @@
       "title": "Channel status",
       "loading": "Loading channels…",
       "noneLine": "No notification channel yet: alerts are recorded but reach nobody.",
-      "lastSuccess": "last success {{time}}",
-      "lastFailure": "last failure {{time}}",
+      "lastSuccessLabel": "last success",
+      "lastFailureLabel": "last failure",
       "failures_one": "{{count}} consecutive failure",
       "failures_other": "{{count}} consecutive failures",
       "open": "Open notification channels"
@@ -630,6 +629,7 @@
     "title": "Notification routing",
     "description": "Where alert notifications go by their labels, and which alerts hold the notifications of others.",
     "readOnly": "Only operators and administrators can change routing.",
+    "more": "How it works",
     "tabs": "Routing settings",
     "tab": {
       "policies": "Notification policies",
@@ -637,6 +637,7 @@
     },
     "policies": {
       "caption": "Notification policies",
+      "helpShort": "Checked from the top: the first matching policy decides, unless it continues.",
       "help": "Evaluated from the top. The first matching policy stops the evaluation unless it continues. A notification goes to its rule's channels plus the channels of every matched policy, each channel once.",
       "column": {
         "order": "Order",
@@ -680,6 +681,7 @@
     },
     "inhibitions": {
       "caption": "Inhibition rules",
+      "helpShort": "While a source alert is active, matching target alerts are not notified.",
       "help": "While an alert matching the source is firing or acknowledged, the notifications of the alerts matching the target with the same values of the listed labels are held. Their state and history are kept; when the source resolves, a target that is still firing is notified once.",
       "column": {
         "name": "Name",

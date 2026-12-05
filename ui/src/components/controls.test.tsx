@@ -100,6 +100,31 @@ describe('TimeRangePicker (docs/15 §5, §6.5)', () => {
     );
   });
 
+  it('T-UI-097c names the time zone of the clock times it shows (X-06)', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-540);
+    const props = pickerProps();
+    const { rerender } = render(<TimeRangePicker {...props} />, { wrapper });
+    // A relative range shows no clock time on the button; its panel says what the range is.
+    expect(screen.queryByTestId('time-range-zone')).toBeNull();
+    await user.click(screen.getByTestId('time-range-preset'));
+    expect(screen.getByTestId('time-range-resolved')).toHaveTextContent(
+      '11-14 09:45:00 – 10:00:00 UTC+9',
+    );
+    await user.keyboard('{Escape}');
+    const from = new Date(2026, 10, 14, 9, 0, 0).getTime();
+    const to = new Date(2026, 10, 14, 9, 30, 0).getTime();
+    rerender(
+      <TimeRangePicker
+        {...pickerProps({ value: { kind: 'absolute', from, to }, resolved: { from, to } })}
+      />,
+    );
+    expect(screen.getByTestId('time-range-zone')).toHaveTextContent('UTC+9');
+    expect(screen.getByTestId('time-range-preset')).toHaveTextContent(
+      '11-14 09:00:00 – 09:30:00UTC+9',
+    );
+  });
+
   it('shows an absolute value, the live state, Resume live and closes on Escape', async () => {
     const user = userEvent.setup();
     const from = new Date(2026, 10, 14, 9, 0, 0).getTime();
@@ -253,8 +278,9 @@ describe('FilterChipBar (docs/15 §6.5, deep link 3)', () => {
       />,
       { wrapper },
     );
+    const texts = [...container.querySelectorAll('.filter-chip__value')];
     for (const payload of XSS_PAYLOADS) {
-      expect(screen.getAllByTitle(payload)).toHaveLength(1);
+      expect(texts.filter((el) => el.textContent === payload)).toHaveLength(1);
     }
     expect(findInjectedMarkup(container)).toEqual([]);
     expect(xssFired()).toBe(false);

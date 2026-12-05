@@ -50,6 +50,11 @@
   min-width: 0;
 }
 
+/* "Try the log axis" when the linear axis hides the distribution (audit A-11). */
+.xlog-page__log-hint {
+  flex: none;
+}
+
 .xlog-page__legend .xlog-legend {
   justify-content: flex-end;
 }

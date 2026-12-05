@@ -133,7 +133,8 @@
       "leaked": "Ended by the leak watch",
       "summarized": "Summary mode"
     },
-    "threadPool": "thread pool"
+    "threadPool": "thread pool",
+    "copyUrlLabel": "request URL"
   },
   "baseline": {
     "title": "Compared with the same service:",
@@ -364,7 +365,8 @@
     "previous": "Previous transaction",
     "next": "Next transaction",
     "whyUnavailable": "Why previous and next are unavailable",
-    "id": "ID"
+    "id": "ID",
+    "copyIdLabel": "transaction ID"
   },
   "head": {
     "label": "Transaction summary",

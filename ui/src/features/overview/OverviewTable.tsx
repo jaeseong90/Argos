@@ -2,10 +2,11 @@
 //
 // Table view of the overview (docs/15 §9.1 `OverviewTable`, 05 §2.10): one dense row (20 px) per
 // application with the name and the ten required items, on the shared DataTable. The page sorts
-// (sortOverview: abnormal applications pinned on top whatever the sort), so the table only shows
-// the controlled sort on the four sortable headers and reports clicks. A row click (or Enter on a
-// focused row) opens the application's dashboard with the global keys (time range included); the
-// name is also a real link for middle-click and keyboard users.
+// (sortOverview: abnormal applications pinned on top whatever the sort) with the toolbar's sort
+// buttons; the headers carry no sort marks of their own (audit A-02: the 10 px mark of four
+// headers went to the application column, which keeps 160 px at 1366 next to the side column). A
+// row click (or Enter on a focused row) opens the application's dashboard with the global keys
+// (time range included); the name is also a real link for middle-click and keyboard users.
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -48,8 +49,9 @@ export function OverviewTable({
         id: 'name',
         header: t('overview:table.name'),
         value: (row) => row.app.name,
-        // The growing column: this is its minimum, it takes the width the others leave.
-        width: 100,
+        // The growing column: this is its minimum, it takes the width the others leave (about
+        // 160 px at 1366x768 next to the side column, audit A-02).
+        width: 140,
         sortable: false,
         hideable: false,
         render: (row) => <NameCell app={row.app} href={hrefOf(row.app.app_id)} />,
@@ -58,7 +60,9 @@ export function OverviewTable({
         id: 'status',
         header: t('overview:table.status'),
         value: (row) => row.app.status,
-        width: 80,
+        // Dot and the abbreviated label ("Not resp.", "응답 없음").
+        width: 88,
+        sortable: false,
         hideable: false,
         render: (row) => <StatusCell app={row.app} />,
       },
@@ -87,6 +91,7 @@ export function OverviewTable({
         value: (row) => row.app.p95_ms,
         kind: 'ms',
         width: 60,
+        sortable: false,
         render: (row) => <NumberCell app={row.app} field="p95" />,
       },
       {
@@ -95,6 +100,7 @@ export function OverviewTable({
         value: (row) => row.app.error_rate,
         kind: 'ratio',
         width: 60,
+        sortable: false,
         render: (row) => <NumberCell app={row.app} field="error-rate" />,
       },
       {
@@ -121,13 +127,14 @@ export function OverviewTable({
         value: () => null,
         kind: 'count',
         width: 60,
+        sortable: false,
         render: (row) => <FiringCell app={row.app} />,
       },
       {
         id: 'deploy',
         header: t('overview:table.deploy'),
         value: (row) => row.app.last_deploy?.ts ?? null,
-        // "47 minutes ago" fits; a version is cut first (cells.tsx DeployCell).
+        // "47m ago" and a short version fit; a long version is cut first (cells.tsx DeployCell).
         width: 104,
         sortable: false,
         render: (row) => <DeployCell app={row.app} now={now} />,
@@ -136,9 +143,9 @@ export function OverviewTable({
         id: 'trend',
         header: t('overview:table.trend'),
         value: () => null,
-        // Three 32 px sparklines, two 4 px gaps and the cell padding. The fixed widths add up to
-        // less than the 873 px the table has at 1366 px next to the side column (T-E2E-090).
-        width: 120,
+        // Three 22 px sparklines, two 4 px gaps and the cell padding. The fixed widths add up to
+        // about 730 px of the 890 px the table has at 1366 px next to the side column (T-E2E-090).
+        width: 90,
         sortable: false,
         render: (row) => <TrendCell app={row.app} />,
       },
@@ -164,7 +171,7 @@ export function OverviewTable({
         onRowOpen={(row) => {
           onOpen(row.app.app_id);
         }}
-        density="dense"
+        density="compact"
         toolbar={toolbar}
         rowAttributes={(row) => ({
           'data-testid': `overview-row-${String(row.app.app_id)}`,

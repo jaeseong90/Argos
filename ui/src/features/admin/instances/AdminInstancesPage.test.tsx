@@ -105,7 +105,7 @@ afterEach(() => {
 });
 
 describe('agent version against the server version (ADR-0010 C-273)', () => {
-  it('marks an agent older than the server with "Update available", not over the server badges', async () => {
+  it('marks an agent older than the server with "Update", not over the server badges', async () => {
     stub.on('GET /api/v1/about', () =>
       envelope({
         version: untrusted('1.1.0'),
@@ -123,7 +123,7 @@ describe('agent version against the server version (ADR-0010 C-273)', () => {
     await waitFor(() => {
       expect(
         within(cell(t, 1, 'agent_version')).getByTestId('admin-instance-update'),
-      ).toHaveTextContent('Update available');
+      ).toHaveTextContent('Update');
     });
     expect(cell(t, 1, 'agent_version').querySelector('[data-older]')).toHaveAttribute(
       'data-older',
@@ -155,7 +155,7 @@ describe('instance list (05 §2.11-2)', () => {
     ).toHaveTextContent('Outdated');
     expect(
       within(cell(t, 3, 'agent_version')).getByTestId('admin-instance-compat'),
-    ).toHaveTextContent('Not supported');
+    ).toHaveTextContent('Unsupported');
     expect(within(cell(t, 1, 'agent_version')).queryByTestId('admin-instance-compat')).toBeNull();
     // hash-a is the majority; hash-b differs.
     expect(

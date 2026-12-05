@@ -117,9 +117,14 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-/* Dense rows in the body only: the header row keeps its height (and its sort and filter marks). */
+/* Dense and compact rows in the body only: the header row keeps its height (and its sort and
+   filter marks). Compact rows (20px) are for status boards only (the overview table, C-283 (4)). */
 .data-table__grid--dense .data-table__body .data-table__row {
   height: var(--row-h-dense);
+}
+
+.data-table__grid--compact .data-table__body .data-table__row {
+  height: var(--row-h-compact);
 }
 
 .data-table__scroll--virtual .data-table__body .data-table__row {
@@ -130,7 +135,7 @@
 }
 
 .data-table__row--head {
-  height: 34px;
+  height: 36px;
   border-bottom: 1px solid var(--color-border-strong);
 }
 
@@ -167,12 +172,15 @@
   text-align: left;
   /* One line per row (--row-h): longer text ends in an ellipsis, never wraps into the next row. */
   white-space: nowrap;
+  line-height: var(--lh-table);
 }
 
+/* Headers at the label size (12px 600 muted, C-283 (3)): the 14px body is what is read; the
+   column widths follow the header estimate (DataTable headerTextWidth). */
 .data-table__th {
   overflow: visible;
   color: var(--color-text-muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -217,8 +225,17 @@
   white-space: nowrap;
 }
 
+/* The browser time zone after the header of a time column ("Time UTC+9", X-06): label size, the
+   regular weight so the header word stays the stronger one, never cut. */
+.data-table__zone {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .data-table__sort-indicator {
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 
 .data-table__filter-button {

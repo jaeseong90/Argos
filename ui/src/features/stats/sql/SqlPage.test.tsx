@@ -26,6 +26,7 @@ import {
   signedIn,
 } from '../../../../test/renderApp';
 import { untrusted } from '../../../api/untrusted';
+import { safeTextsWith } from '../../../components/testing/dom';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -257,7 +258,7 @@ describe('SQL list (docs/14 §4.8, 05 §2.5-1)', () => {
     await open(`${RANGE_QUERY}&limit=50`);
     for (const [index, payload] of XSS_PAYLOADS.entries()) {
       // The statement with its full text as the title; the target's short name as text.
-      expect(within(table()).getAllByTitle(payload).length).toBeGreaterThanOrEqual(1);
+      expect(safeTextsWith(table(), payload).length).toBeGreaterThanOrEqual(1);
       expect(cell(String(100 + index), 'db').textContent).toBe(shortJdbcUrl(payload));
     }
     expect(findInjectedMarkup(screen.getByTestId('stats-sql'))).toEqual([]);
@@ -337,7 +338,11 @@ describe('T-UI-053 running now (docs/15 §9.13, ADR-0010 C-265 (4))', () => {
     expect(
       within(rows[0] as HTMLElement).getByTestId('stats-sql-running-instances'),
     ).toHaveTextContent('order-2, order-1');
-    expect(within(rows[0] as HTMLElement).getByTitle(SELECT)).toBeInTheDocument();
+    expect(
+      [...(rows[0] as HTMLElement).querySelectorAll('.safe-text')].some(
+        (el) => el.textContent === SELECT,
+      ),
+    ).toBe(true);
     expect(screen.getByTestId('stats-sql-running-as-of')).toHaveTextContent(
       '4 requests running SQL',
     );

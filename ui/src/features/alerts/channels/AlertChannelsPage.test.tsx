@@ -184,6 +184,15 @@ describe('channel list (docs/15 §9.9)', () => {
     );
     expect(mail.querySelector('[data-column="consecutive_failures"]')).toHaveTextContent('4');
     expect(tableRow('c-1').querySelector('[data-column="last_failure_at"]')).toHaveTextContent('—');
+    // Relative times (the exact time is the tooltip): no time zone in their headers (X-06).
+    expect(
+      document.querySelector(
+        '[data-table-id="alert-channels"] th[data-column="last_success_at"] .data-table__zone',
+      ),
+    ).toBeNull();
+    expect(
+      mail.querySelector('[data-column="last_failure_at"] time')?.getAttribute('title'),
+    ).toMatch(/[(]UTC/);
   });
 
   it('an operator sees the list read-only (no create, edit, test, rotate or delete)', async () => {

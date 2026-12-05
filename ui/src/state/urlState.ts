@@ -887,6 +887,23 @@ export const OverviewQ = {
   group: stringField('group', z.string().regex(ENV_PATTERN).transform(untrusted)),
 } as const satisfies UrlSchema;
 
+/** The log levels of the Logs filter (`levels`, absent = all; docs/14 §4.20 `filters.level`). */
+export const LOG_LEVEL_LIST = /^(ERROR|WARN|INFO)(,(ERROR|WARN|INFO)){0,2}$/;
+
+/**
+ * Logs `/apps/:appId/logs` (docs/15 §9.18, design round 5): the filters live in the URL so a
+ * reload, the back button and a shared link keep them (levels, instance, logger prefix, the
+ * searched text and its match mode); range and environment are the global keys.
+ */
+export const LogsQ = {
+  ...CommonQ,
+  levels: stringField('levels', z.string().regex(LOG_LEVEL_LIST)),
+  instance: intField('instance'),
+  logger: textField('logger'),
+  q: textField('q'),
+  match: enumField('match', ['token', 'substring'], 'token'),
+} as const satisfies UrlSchema;
+
 export const SearchQ = {
   ...CommonQ,
   q: textField('q'),

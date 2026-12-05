@@ -293,15 +293,18 @@ describe('service detail (05 §2.5-2)', () => {
     if (more !== null) {
       fireEvent.click(more);
     }
+    // Collected strings as SafeText text nodes (never a title attribute, ADR-0010 C-283 (3)).
+    const texts = (root: Element, payload: string) =>
+      [...root.querySelectorAll('.safe-text')].filter((el) => el.textContent === payload);
     for (const payload of XSS_PAYLOADS) {
-      expect(within(tableOf('stats-by-version')).getAllByTitle(payload).length).toBeGreaterThan(0);
-      expect(within(tableOf('stats-top-sql')).getAllByTitle(payload).length).toBeGreaterThan(0);
-      expect(within(screen.getByTestId('service-hub-deps')).getAllByTitle(payload).length).toBe(1);
+      expect(texts(tableOf('stats-by-version'), payload).length).toBeGreaterThan(0);
+      expect(texts(tableOf('stats-top-sql'), payload).length).toBeGreaterThan(0);
+      expect(texts(screen.getByTestId('service-hub-deps'), payload)).toHaveLength(1);
     }
     // The trail repeats the service name as text.
     expect(
-      within(screen.getByTestId('service-hub-trail')).getByTitle(XSS_PAYLOADS[0] ?? ''),
-    ).toBeInTheDocument();
+      texts(screen.getByTestId('service-hub-trail'), XSS_PAYLOADS[0] ?? '').length,
+    ).toBeGreaterThan(0);
     expect(findInjectedMarkup(screen.getByTestId('stats-service-detail'))).toEqual([]);
     expect(xssFired()).toBe(false);
   });

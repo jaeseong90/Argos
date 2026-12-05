@@ -17,6 +17,7 @@ import {
   formatSignedPoints,
   formatTime,
   formatUtcOffset,
+  formatUtcOffsetShort,
   formatValue,
   parseDateTimeLocalValue,
   roundAbsoluteChange,
@@ -148,6 +149,20 @@ describe('format helpers (docs/15 §12)', () => {
     vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(0);
     expect(formatUtcOffset(at)).toBe('UTC');
     expect(formatDateTimeWithOffset(at, 'en')).toContain('(UTC)');
+  });
+
+  it('T-UI-097a shows the short time zone label of time columns and the time range (X-06)', () => {
+    const at = Date.UTC(2026, 10, 14, 0, 0, 0);
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-540);
+    expect(formatUtcOffsetShort(at)).toBe('UTC+9');
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-330);
+    expect(formatUtcOffsetShort(at)).toBe('UTC+5:30');
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(210);
+    expect(formatUtcOffsetShort(at)).toBe('UTC−3:30');
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(300);
+    expect(formatUtcOffsetShort(at)).toBe('UTC−5');
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(0);
+    expect(formatUtcOffsetShort(at)).toBe('UTC');
   });
 
   it('formats local date-times with seconds in one 24-hour form for every language', () => {

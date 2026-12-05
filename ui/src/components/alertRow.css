@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* AlertSummaryRow (ADR-0010 C-227 (4)), part of the overview chunk: keep it small. */
-/* The rule name owns the first line next to the state; the rest goes to the second line. In a
-   narrow panel (the overview's side panel at 1366 px) the name wraps below the state instead of
-   being squeezed to a letter. */
+/* Narrow rows (the overview's side panel, widgets): state and time on the first line, the rule
+   name on the whole second line, application and target on the whole last line (audit A-04,
+   S-01). Rows 440 px or wider: state, rule and time on one line. */
 .alert-summary-row {
   display: flex;
   flex-direction: column;
@@ -13,6 +13,7 @@
   border-radius: var(--radius);
   color: var(--color-text);
   text-decoration: none;
+  container-type: inline-size;
 }
 
 .alert-summary-row:hover {
@@ -24,22 +25,34 @@
 }
 
 .alert-summary-row__head {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-areas:
+    'state since'
+    'rule rule';
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px var(--space-2);
   min-width: 0;
 }
 
 .alert-summary-row__head > .alert-state {
-  flex: none;
+  grid-area: state;
+  justify-self: start;
 }
 
 .alert-summary-row__rule {
-  flex: 1 1 auto;
+  grid-area: rule;
   min-width: 0;
   font-weight: 600;
   line-height: 20px;
+}
+
+@container (min-width: 440px) {
+  .alert-summary-row__head {
+    grid-template-areas: 'state rule since';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+  }
 }
 
 .alert-summary-row__rule-text {
@@ -65,9 +78,8 @@
 }
 
 .alert-summary-row__since {
-  flex: none;
-  margin-left: auto;
-  padding-left: var(--space-2);
+  grid-area: since;
+  justify-self: end;
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;

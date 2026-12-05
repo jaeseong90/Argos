@@ -229,6 +229,13 @@ describe('T-SEC-47 /setup (docs/15 §9.11, docs/16 §7.8)', () => {
     expect(screen.queryByTestId('setup-wizard')).not.toBeInTheDocument();
   });
 
+  /** The stepper's step states in order (done, current, todo). */
+  function stepStates(): (string | null)[] {
+    return [...document.querySelectorAll('.setup-steps li')].map((li) =>
+      li.getAttribute('data-state'),
+    );
+  }
+
   it('T-SEC-47 walks through token, administrator and IP mode (masked preselected) to the agent hint', async () => {
     const user = userEvent.setup();
     stub.on('GET /api/v1/setup/status', () => envelope({ needs_setup: true, server_version: '1' }));
@@ -246,6 +253,7 @@ describe('T-SEC-47 /setup (docs/15 §9.11, docs/16 §7.8)', () => {
     await screen.findByTestId('setup-wizard', {}, FIND);
 
     // Step 1: the token is required.
+    expect(stepStates()).toEqual(['current', 'todo', 'todo', 'todo', 'todo']);
     await user.click(screen.getByTestId('setup-next'));
     expect(screen.getByTestId('setup-error')).toHaveTextContent(enAuth.setup.token.required);
     await user.type(screen.getByTestId('setup-token-input'), ' setup-token-value ');
@@ -267,6 +275,12 @@ describe('T-SEC-47 /setup (docs/15 §9.11, docs/16 §7.8)', () => {
 
     // Step 3: IP collection mode, masked preselected, every mode explained.
     const modes = await screen.findByTestId('setup-ip-mode', {}, FIND);
+    // T-UI-097j the stepper (O-05): steps done are checked, the current one is marked.
+    expect(stepStates()).toEqual(['done', 'done', 'current', 'todo', 'todo']);
+    expect(screen.getByTestId('setup-step-token')).toHaveTextContent(
+      `${enAuth.setup.stepToken} ${enAuth.setup.stepDone}`,
+    );
+    expect(screen.getByTestId('setup-step-ipMode')).toHaveAttribute('aria-current', 'step');
     expect(screen.getByTestId('setup-ip-mode-masked')).toBeChecked();
     expect(modes).toHaveTextContent(enAuth.setup.ipMode.fullHelp);
     expect(modes).toHaveTextContent(enAuth.setup.ipMode.maskedHelp);

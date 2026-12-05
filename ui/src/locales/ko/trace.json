@@ -18,9 +18,8 @@
   },
   "actions": {
     "label": "트레이스 동작",
-    "copyId": "트레이스 ID 복사",
-    "copied": "트레이스 ID를 복사했습니다",
-    "copyFailed": "복사하지 못했습니다. 트레이스 ID를 선택해 직접 복사하세요.",
+    "idLabel": "트레이스 ID",
+    "more": "트레이스 동작 더 보기",
     "openLogs": "로그 열기",
     "openLogsUnavailable": "루트 트랜잭션을 먼저 열면 로그 링크가 생깁니다. 로그 링크 템플릿이 설정되지 않았을 수도 있습니다.",
     "exportJson": "JSON 내보내기",

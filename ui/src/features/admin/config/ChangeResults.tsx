@@ -195,7 +195,7 @@ export function ChangeResults({ changeId, names, onOpenChange, onSettled }: Chan
       id: 'applied_at',
       header: t('admin:config.results.column.appliedAt'),
       value: (row) => row.applied_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.applied_at} />,
     },
     {
@@ -258,7 +258,6 @@ export function ChangeResults({ changeId, names, onOpenChange, onSettled }: Chan
           rows={shown.results}
           rowKey={(row) => String(row.instance_id)}
           dataComplete
-          density="dense"
           rowAttributes={(row) => ({ 'data-status': row.status })}
         />
       )}

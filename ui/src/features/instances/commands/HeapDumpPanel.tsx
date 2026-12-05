@@ -137,7 +137,7 @@ export function HeapDumpPanel({ instance, availableAt }: HeapDumpPanelProps) {
       render: (row) => (
         <SafeText
           value={row.requested_by_name ?? null}
-          showTitle={false}
+          peek={false}
           data-testid={`heap-dump-requester-${row.command_id}`}
         />
       ),
@@ -285,7 +285,7 @@ export function HeapDumpPanel({ instance, availableAt }: HeapDumpPanelProps) {
             value={tooLarge.agent_path ?? null}
             mono
             maxLines={0}
-            showTitle={false}
+            peek={false}
             data-testid="heap-dump-agent-path"
           />
         </Notice>
@@ -293,7 +293,7 @@ export function HeapDumpPanel({ instance, availableAt }: HeapDumpPanelProps) {
       {keptLocal === undefined ? null : (
         <p className="cmd-muted" data-testid="heap-dump-kept-local">
           {t('commands:heapDump.keptLocal')}{' '}
-          <SafeText value={keptLocal.agent_path ?? null} mono maxLines={0} showTitle={false} />
+          <SafeText value={keptLocal.agent_path ?? null} mono maxLines={0} peek={false} />
         </p>
       )}
       {data === undefined ? null : (
@@ -323,7 +323,6 @@ export function HeapDumpPanel({ instance, availableAt }: HeapDumpPanelProps) {
           rows={items}
           rowKey={(row) => row.command_id}
           dataComplete
-          density="dense"
           maxHeight={280}
           empty={{
             title: t('commands:heapDump.empty'),

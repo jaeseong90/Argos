@@ -41,7 +41,7 @@
   gap: var(--space-2);
   min-width: 0;
   margin: 0 0 var(--space-2);
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 
@@ -425,7 +425,7 @@
 
 .tx-card-title {
   margin: 0 0 var(--space-3);
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 
@@ -892,7 +892,7 @@
   color: var(--color-text);
   font-size: var(--fs-xs);
   font-weight: 700;
-  line-height: 14px;
+  line-height: 16px;
   text-align: center;
   white-space: nowrap;
 }
@@ -969,6 +969,17 @@
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+}
+
+/* The first name (a pool, a host) keeps up to 45 % and stays readable ("HikariPool-1", not "Hik…");
+   the URL or JDBC target after it takes the rest and is cut first (audit A-07). */
+.tx-name-pair > :first-child:not(:last-child) {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+
+.tx-name-pair > :last-child:not(:first-child) {
+  flex: 1 1 auto;
 }
 
 .tx-name-pair > * {
@@ -1091,7 +1102,7 @@
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-title);
   font-weight: 700;
 }
 

@@ -44,6 +44,53 @@
   display: none;
 }
 
+/* The trace ID and its copy button in the page header (design round 5). */
+.trace-page__id-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The "more" menu (export, query again): its own item style, the transaction page's stylesheet
+   is not loaded on /traces. */
+.trace-more {
+  display: inline-flex;
+}
+
+.trace-menu {
+  min-width: 200px;
+  padding: var(--space-1);
+}
+
+.trace-menu .tx-menu__item {
+  display: block;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trace-menu .tx-menu__item:hover,
+.trace-menu .tx-menu__item:focus-visible {
+  background: var(--color-hover);
+}
+
+.trace-menu .tx-menu__item:disabled {
+  color: var(--color-text-muted);
+  cursor: progress;
+}
+
+/* Timeline / Logs: the shared segmented control (audit A-06), on its own line above the view. */
+.trace-views {
+  align-self: flex-start;
+}
+
 /* An action that cannot be used here: aria-disabled, focusable for its tooltip (docs/15 §9.13). */
 .trace-action--unavailable,
 .trace-action--unavailable:hover {

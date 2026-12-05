@@ -701,8 +701,11 @@ const traceCopyLogsExport: TraceCheck = async ({ page, seed, apiAs }) => {
   });
   await openTrace(page, traceId, ts);
   const response = await apiTrace({ apiAs }, traceId, ts);
+  // The copy button right after the trace ID in the header (design round 5, audit X-07).
   await page.getByTestId('trace-copy-id').click();
-  await expect(page.getByTestId('trace-action-status')).toHaveText(t('trace:actions.copied'));
+  await expect(page.getByTestId('trace-copy-id-status')).toHaveText(
+    t('common:component.codeBlock.copiedValue', 'en', { label: t('trace:actions.idLabel') }),
+  );
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(traceId);
   // Open logs: the trace response has no log link; the root's server-built link is used only when
   // its detail is already loaded (opened directly here: not loaded), so the action is unavailable
@@ -720,6 +723,8 @@ const traceCopyLogsExport: TraceCheck = async ({ page, seed, apiAs }) => {
   expect(response.data.root_tx_id).toBe(rootTxId);
   // Export: the loaded response as a JSON file (ADR-0010 C-207 (1)).
   const download = page.waitForEvent('download');
+  // Export and query again are in the "more" menu (one primary action, audit X-07).
+  await page.getByTestId('trace-more').click();
   await page.getByTestId('trace-export-json').click();
   const file = await download;
   expect(file.suggestedFilename()).toBe(`argos-trace-${traceId.toLowerCase()}.json`);

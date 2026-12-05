@@ -208,6 +208,15 @@ export function AlertHistoryPage() {
       </SafeLink>
     );
   };
+  // A pinned row leads to where the alert happened (its deep link, like the time of a history
+  // row); without an in-app link it highlights its own events in this list.
+  const pinnedHref = (item: AlertEventItem): string => {
+    const link = deepLinkTarget(item.deeplink, origin);
+    if (link !== null && link.internal) {
+      return link.href;
+    }
+    return `/alerts?alert=${encodeURIComponent(item.event_id)}`;
+  };
   const openRow = (row: AlertEvent): void => {
     const link = deepLinkTarget(row.deeplink, origin);
     if (link !== null) {
@@ -386,6 +395,7 @@ export function AlertHistoryPage() {
               channels={channels}
               highlightId={highlightId}
               canAck={canAck}
+              hrefOf={pinnedHref}
               onAck={(item) => {
                 setAckTarget({ eventId: item.event_id, rule: item.rule.name });
               }}

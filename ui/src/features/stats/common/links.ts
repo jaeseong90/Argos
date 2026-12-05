@@ -19,6 +19,7 @@ import {
   CommonQ,
   defaultState,
   InstanceQ,
+  LogsQ,
   XLogQ,
   type CommonState,
   type Filter,
@@ -149,6 +150,24 @@ export function exploreHref(
     ...carriedState(current),
     ...(options.time === undefined ? {} : { time: options.time, live: false }),
     filters,
+  });
+}
+
+/**
+ * The Logs screen of an application (design round 5) with the carried range and environment and
+ * the given filters: an error group opens its error lines (`levels=ERROR&q=<class>`), so the log
+ * lines around the failures are one click away.
+ */
+export function logsHref(
+  appId: number,
+  current: Partial<CommonState>,
+  options: { readonly q?: string; readonly levels?: string } = {},
+): string {
+  return buildUrl(appPath(appId, 'logs'), LogsQ, {
+    ...defaultState(LogsQ),
+    ...carriedState(current),
+    ...(options.q === undefined || options.q === '' ? {} : { q: untrusted(options.q) }),
+    ...(options.levels === undefined ? {} : { levels: options.levels }),
   });
 }
 

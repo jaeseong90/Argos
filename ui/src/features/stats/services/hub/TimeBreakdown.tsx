@@ -95,6 +95,8 @@ export function TimeBreakdown({
                 date: shortDate(deploysKnownSince, format.locale),
               })
             : format.dateTime(row.deployedAt),
+        // Local times: the header names the zone (audit X-06).
+        timeZone: true,
         width: COLUMN_WIDTH.datetime,
       },
       {

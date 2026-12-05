@@ -19,9 +19,12 @@
 // may scroll sideways inside its own box or the default `cols=` shrinks is a PM decision (review
 // qa-ux-sec-7); T-E2E-075b measures it (a fixme until that decision).
 import type { TFunction } from 'i18next';
+import { createElement } from 'react';
 
 import type { TransactionSearchRow } from '../../../api/transactionSearch';
 import type { DataTableColumn } from '../../../components/DataTable';
+import { InstanceName } from '../../../components/InstanceName';
+import { QualifiedName } from '../../../components/QualifiedName';
 import { formatShortDateTime } from '../../../utils/format';
 
 export type TxRow = TransactionSearchRow;
@@ -116,6 +119,8 @@ export function listColumns(
       },
       sortable: true,
       hideable: false,
+      // The header names the browser time zone (audit X-06).
+      timeZone: true,
       width: 120,
     },
     {
@@ -163,6 +168,8 @@ export function listColumns(
       sortable: false,
       width: 128,
       mono: true,
+      // The simple class name; the package in the truncation peek (audit A-08).
+      render: (row) => createElement(QualifiedName, { name: row.error_class, mono: true }),
     },
     {
       id: 'instance',
@@ -173,6 +180,8 @@ export function listColumns(
       filterValue: (row) => String(row.instance_id),
       sortable: false,
       width: 136,
+      // The distinguishing tail of a pod name stays visible (audit X-01).
+      render: (row) => createElement(InstanceName, { name: row.instance }),
     },
     {
       id: 'sql_count',

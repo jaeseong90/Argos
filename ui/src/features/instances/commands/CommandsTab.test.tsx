@@ -66,6 +66,37 @@ function buttons(): string[] {
 }
 
 describe('commands tab: buttons by role (05 §2.7-4, SEC-21)', () => {
+  it('T-UI-097i groups the commands that read the JVM apart from those that change or load it (O-06)', async () => {
+    open('admin');
+    const read = await screen.findByTestId('command-group-read');
+    const impact = screen.getByTestId('command-group-impact');
+    const ids = (group: HTMLElement) =>
+      [...group.querySelectorAll('[data-testid^="command-run-"]')].map((b) =>
+        b.getAttribute('data-testid'),
+      );
+    expect(ids(read)).toEqual([
+      'command-run-thread_dump',
+      'command-run-thread_stack',
+      'command-run-self_diagnosis',
+      'command-run-loaded_classes',
+      'command-run-env_dump',
+    ]);
+    expect(ids(impact)).toEqual([
+      'command-run-reload_config',
+      'command-run-heap_histogram',
+      'command-run-gc_run',
+    ]);
+    expect(read).toHaveAccessibleName(enCommands.tab.groupRead);
+    expect(impact).toHaveAccessibleName(enCommands.tab.groupImpact);
+    expect(impact).toHaveTextContent(enCommands.tab.groupImpactNote);
+  });
+
+  it('T-UI-097i an operator sees only the reading group', async () => {
+    open('operator');
+    await screen.findByTestId('command-group-read');
+    expect(screen.queryByTestId('command-group-impact')).toBeNull();
+  });
+
   it('a viewer gets no button, no history call, and the reason', async () => {
     open('viewer');
     expect(await screen.findByTestId('command-buttons-forbidden')).toHaveTextContent(
@@ -97,8 +128,8 @@ describe('commands tab: buttons by role (05 §2.7-4, SEC-21)', () => {
       'command-run-thread_stack',
       'command-run-self_diagnosis',
       'command-run-loaded_classes',
-      'command-run-reload_config',
       'command-run-env_dump',
+      'command-run-reload_config',
       'command-run-heap_histogram',
       'command-run-gc_run',
     ]);

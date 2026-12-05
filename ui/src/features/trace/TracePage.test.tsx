@@ -521,7 +521,7 @@ describe('05 §2.8-4 critical path, node → detail, app → dashboard', () => {
 });
 
 describe('05 §2.8-5 copy, logs, JSON export; searched range', () => {
-  it('copies the trace id', async () => {
+  it('T-UI-095f copies the trace id with the button after it', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -529,17 +529,23 @@ describe('05 §2.8-5 copy, logs, JSON export; searched range', () => {
     });
     try {
       await openTrace(traceFixture());
-      fireEvent.click(screen.getByTestId('trace-copy-id'));
+      // T-UI-095f: the copy button sits right after the trace ID in the page header (audit X-07).
+      const copy = screen.getByTestId('trace-copy-id');
+      expect(copy.closest('.trace-page__id-group')).not.toBeNull();
+      expect(copy).toHaveAccessibleName('Copy trace ID');
+      fireEvent.click(copy);
       await waitFor(() => {
         expect(writeText).toHaveBeenCalledWith(FIXTURE_TRACE_ID);
       }, FIND);
-      expect(await screen.findByText(enTrace.actions.copied, {}, FIND)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('trace-copy-id-status')).toHaveTextContent('Copied trace ID');
+      }, FIND);
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }
   });
 
-  it('exports the loaded response as JSON without a request (ADR-0010 C-207 (1))', async () => {
+  it('T-UI-095f exports the loaded response as JSON from the more menu, without a request (ADR-0010 C-207 (1))', async () => {
     const blobs: Blob[] = [];
     const names: string[] = [];
     Object.defineProperty(URL, 'createObjectURL', {
@@ -558,6 +564,11 @@ describe('05 §2.8-5 copy, logs, JSON export; searched range', () => {
     try {
       await openTrace(traceFixture());
       const before = stub.requests.length;
+      // T-UI-095f: one primary action (logs); export and query again are in the "more" menu.
+      const actions = screen.getByTestId('trace-actions');
+      expect(actions.querySelectorAll('.control-button--primary')).toHaveLength(1);
+      expect(screen.queryByTestId('trace-export-json')).toBeNull();
+      fireEvent.click(screen.getByTestId('trace-more'));
       fireEvent.click(screen.getByTestId('trace-export-json'));
       expect(names).toEqual([`argos-trace-${FIXTURE_TRACE_ID}.json`]);
       const saved = JSON.parse((await blobs[0]?.text()) ?? '') as { data: Trace };

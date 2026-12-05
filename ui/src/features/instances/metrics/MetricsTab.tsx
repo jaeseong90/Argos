@@ -32,6 +32,8 @@ import { useUrlState } from '../../../state/useUrlState';
 import type { CarriedState } from '../links';
 
 import { gcEventMarkers, gcEventsError, GcEventsPanel } from './GcEventsPanel';
+import { instanceHealth } from './health';
+import { HealthStrip } from './HealthStrip';
 import {
   BASELINE_OFFSET_MS,
   buildPanels,
@@ -101,6 +103,18 @@ export function MetricsTab({
 
   const answer = seriesQuery.data ?? null;
   const ts = useMemo(() => gridMs(answer?.data), [answer]);
+  // The health strip (readability audit, functional UX): the latest values of the same answer and
+  // the GC summary of the range.
+  const health = useMemo(
+    () => instanceHealth(answer?.data, gcAnswer?.summary ?? null),
+    [answer, gcAnswer],
+  );
+  const openPanel = (panel: PanelId): void => {
+    const title = document.getElementById(panelTitleId(panel));
+    if (title !== null && typeof title.scrollIntoView === 'function') {
+      title.scrollIntoView({ block: 'start' });
+    }
+  };
   const baselineData = baselineQuery.data?.data;
   const shifted = useMemo(
     () => (baselineOn ? shiftBaseline(ts, baselineData, BASELINE_OFFSET_MS) : null),
@@ -325,6 +339,7 @@ export function MetricsTab({
         />
       ) : (
         <>
+          <HealthStrip health={health} onOpenPanel={openPanel} />
           <div
             className="instance-metrics__grid"
             role="group"

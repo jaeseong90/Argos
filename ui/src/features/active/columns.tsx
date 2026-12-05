@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Columns of the running transactions list (05 §2.6-2, docs/15 §9.6 ActiveTable): the nine
-// required columns instance, service, elapsed, current state (with its detail: the SQL summary, the
-// called host, the database of a connection wait), thread, user id, IP, kind and start. Every
+// required columns, in the order an operator reads a stuck request (design round 5, audit A-09):
+// elapsed, current state (with its detail: the SQL summary, the called host, the database of a
+// connection wait), service, instance (its pod tail always shown), thread, user id, IP, kind and
+// start. Every
 // collected string renders through SafeText (SEC-60); a user id or IP the instance does not
 // collect says so ("Not collected"), apart from a value that is simply absent (the dash, D-23).
 // The instance name links to the instance detail (WO-37).
@@ -12,6 +14,7 @@ import { Link } from 'react-router';
 import type { ActiveInstance, ActiveItem } from '../../api/active';
 import type { Untrusted } from '../../api/untrusted';
 import type { DataTableColumn } from '../../components/DataTable';
+import { InstanceName } from '../../components/InstanceName';
 import { SafeText } from '../../components/SafeText';
 import type { Formatter } from '../../i18n/format';
 
@@ -94,56 +97,12 @@ export function activeColumns(context: ColumnContext): DataTableColumn<ActiveIte
   const { t, format, thresholds, instances, instanceHref } = context;
   return [
     {
-      id: 'instance',
-      header: t('active:table.instance'),
-      value: (item) => instanceName(instances, item.instance_id) ?? `#${String(item.instance_id)}`,
-      filterable: true,
-      filterField: 'instance',
-      filterValue: (item) => String(item.instance_id),
-      // The nine columns fit the 1366 px layout without a sideways scroll (about 1,110 px).
-      width: 120,
-      render: (item) => {
-        const name = instanceName(instances, item.instance_id);
-        const label =
-          name === null ? (
-            <span data-testid={cellTestId('instance', item)}>
-              {t('active:bars.unnamed', { id: item.instance_id })}
-            </span>
-          ) : (
-            <SafeText value={name} data-testid={cellTestId('instance', item)} />
-          );
-        if (instanceHref === undefined) {
-          return label;
-        }
-        // The instance detail (WO-37); a click on the link opens it, the rest of the row selects.
-        return (
-          <Link
-            to={instanceHref(item.instance_id)}
-            className="active-instance-link"
-            title={t('active:table.instanceLink')}
-            data-testid={`active-instance-link-${item.tx_id}`}
-          >
-            {label}
-          </Link>
-        );
-      },
-    },
-    {
-      id: 'service',
-      header: t('active:table.service'),
-      value: (item) => item.service,
-      filterable: true,
-      filterField: 'service',
-      // The key, never the name (docs/14 §6 f.service=<service key>).
-      filterValue: (item) => item.service_id,
-      width: 160,
-      render: (item) => <SafeText value={item.service} data-testid={cellTestId('service', item)} />,
-    },
-    {
       id: 'elapsed_ms',
       header: t('active:table.elapsed'),
       value: (item) => item.elapsed_ms,
       kind: 'ms',
+      // First (design round 5, audit A-09): how long and what it is doing lead the row; the
+      // nine columns fit the 1366 px layout without a sideways scroll (about 1,090 px).
       width: 90,
       render: (item) => {
         const band = bandOf(item.elapsed_ms, thresholds);
@@ -167,14 +126,62 @@ export function activeColumns(context: ColumnContext): DataTableColumn<ActiveIte
       filterable: true,
       filterField: 'state',
       filterValue: (item) => item.state,
-      width: 230,
+      width: 210,
       render: (item) => <StateCell item={item} t={t} />,
+    },
+    {
+      id: 'service',
+      header: t('active:table.service'),
+      value: (item) => item.service,
+      filterable: true,
+      filterField: 'service',
+      // The key, never the name (docs/14 §6 f.service=<service key>).
+      filterValue: (item) => item.service_id,
+      // The column that takes the spare width: the service is what the row is about.
+      width: 160,
+      grow: 1,
+      render: (item) => <SafeText value={item.service} data-testid={cellTestId('service', item)} />,
+    },
+    {
+      id: 'instance',
+      header: t('active:table.instance'),
+      value: (item) => instanceName(instances, item.instance_id) ?? `#${String(item.instance_id)}`,
+      filterable: true,
+      filterField: 'instance',
+      filterValue: (item) => String(item.instance_id),
+      width: 120,
+      render: (item) => {
+        const name = instanceName(instances, item.instance_id);
+        const label =
+          name === null ? (
+            <span data-testid={cellTestId('instance', item)}>
+              {t('active:bars.unnamed', { id: item.instance_id })}
+            </span>
+          ) : (
+            // The distinguishing tail of a pod name stays visible (audit X-01, A-09).
+            <InstanceName name={name} data-testid={cellTestId('instance', item)} />
+          );
+        if (instanceHref === undefined) {
+          return label;
+        }
+        // The instance detail (WO-37); a click on the link opens it, the rest of the row selects.
+        return (
+          <Link
+            to={instanceHref(item.instance_id)}
+            className="active-instance-link"
+            title={t('active:table.instanceLink')}
+            data-testid={`active-instance-link-${item.tx_id}`}
+          >
+            {label}
+          </Link>
+        );
+      },
     },
     {
       id: 'thread',
       header: t('active:table.thread'),
       value: (item) => item.thread,
-      width: 140,
+      width: 130,
       render: (item) => (
         <span className="active-thread" data-testid={cellTestId('thread', item)}>
           <SafeText value={item.thread} mono />
@@ -194,7 +201,7 @@ export function activeColumns(context: ColumnContext): DataTableColumn<ActiveIte
       id: 'user_id',
       header: t('active:table.user'),
       value: (item) => item.user_id,
-      width: 100,
+      width: 112,
       render: (item) =>
         item.user_id === null && item.user_id_mode === 'off' ? (
           <NotCollected t={t} testId={cellTestId('user', item)} />
@@ -232,6 +239,8 @@ export function activeColumns(context: ColumnContext): DataTableColumn<ActiveIte
       id: 'started_at',
       header: t('active:table.started'),
       value: (item) => Date.parse(item.started_at),
+      // The header names the browser time zone ("Started UTC+9", audit X-06).
+      timeZone: true,
       width: 90,
       render: (item) => {
         const at = Date.parse(item.started_at);

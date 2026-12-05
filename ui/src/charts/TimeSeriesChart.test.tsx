@@ -16,7 +16,7 @@ import type { TimeSeriesChartProps } from './TimeSeriesChart';
 await vi.hoisted(async () => {
   (await import('./testing/uplotDom')).installUplotDom();
 });
-const { TimeSeriesChart } = await import('./TimeSeriesChart');
+const { ChartMarkerLegend, TimeSeriesChart } = await import('./TimeSeriesChart');
 // Ant Design tooltips (event markers) need ResizeObserver.
 installDomStubs();
 
@@ -330,6 +330,41 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     expect(screen.getAllByTestId('chart-legend-item')).toHaveLength(1);
   });
 
+  it('T-UI-095b explains the marker types once per chart group (audit X-02)', async () => {
+    const markers: ChartMarker[] = [
+      { id: 'deploy-1', ts: FROM + HOUR, type: 'deploy' },
+      { id: 'start-1', ts: FROM + 2 * HOUR, type: 'start' },
+      { id: 'start-2', ts: FROM + 3 * HOUR, type: 'start' },
+      { id: 'outside', ts: FROM - HOUR, type: 'config' },
+    ];
+    // The chart keeps its markers over the plot but lists no marker types in its own legend.
+    const { unmount } = await renderChart({ markerStyle: 'full', markerLegend: 'none', markers });
+    expect(screen.getAllByTestId('chart-marker').length).toBeGreaterThan(0);
+    expect(screen.queryAllByTestId('chart-legend-marker')).toHaveLength(0);
+    unmount();
+    // The group legend lists each type in the range once, with its count.
+    render(<ChartMarkerLegend markers={markers} range={RANGE} />, { wrapper: withI18n('en') });
+    const legend = screen.getByTestId('chart-marker-legend');
+    expect(legend).toHaveAccessibleName('Events in these charts');
+    const entries = within(legend).getAllByTestId('chart-legend-marker');
+    expect(entries.map((entry) => [entry.dataset.markerType, entry.dataset.count])).toEqual([
+      ['deploy', '1'],
+      ['start', '2'],
+    ]);
+    expect(entries[1]).toHaveTextContent('(2)');
+  });
+
+  it('T-UI-095b renders no group legend without markers in the range', () => {
+    render(
+      <ChartMarkerLegend
+        markers={[{ id: 'old', ts: FROM - HOUR, type: 'deploy' }]}
+        range={RANGE}
+      />,
+      { wrapper: withI18n('en') },
+    );
+    expect(screen.queryByTestId('chart-marker-legend')).toBeNull();
+  });
+
   it('paints a series by its colour token, so the legend follows the theme (docs/15 §13.1)', async () => {
     await renderChart({
       series: [
@@ -477,12 +512,15 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     const { container } = await renderChart({ series, markers, markerStyle: 'full' });
     hoverPlot(plotOver(container), 100);
     const tooltip = screen.getByTestId('chart-tooltip');
+    const tipTexts = [...tooltip.querySelectorAll('.safe-text')];
     for (const payload of XSS_PAYLOADS) {
-      expect(within(tooltip).getAllByTitle(payload)).toHaveLength(1);
+      expect(tipTexts.filter((el) => el.textContent === payload)).toHaveLength(1);
     }
-    const legend = within(container.querySelector('.chart-legend') as HTMLElement);
+    const legendTexts = [
+      ...(container.querySelector('.chart-legend') as HTMLElement).querySelectorAll('.safe-text'),
+    ];
     for (const payload of XSS_PAYLOADS) {
-      expect(legend.getAllByTitle(payload)).toHaveLength(1);
+      expect(legendTexts.filter((el) => el.textContent === payload)).toHaveLength(1);
     }
     await user.hover(screen.getByTestId('chart-marker'));
     // The chart tooltip is a tooltip too; wait for the Ant Design one with the marker list.

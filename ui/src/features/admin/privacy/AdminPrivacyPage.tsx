@@ -172,7 +172,7 @@ export function AdminPrivacyPage() {
       id: 'created_at',
       header: t('admin:privacy.jobs.column.createdAt'),
       value: (row) => row.created_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.created_at} />,
     },
     {
@@ -227,7 +227,7 @@ export function AdminPrivacyPage() {
       id: 'finished_at',
       header: t('admin:privacy.jobs.column.finishedAt'),
       value: (row) => row.finished_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.finished_at} />,
     },
   ];
@@ -298,7 +298,6 @@ export function AdminPrivacyPage() {
                 rows={instances.data?.data ?? []}
                 rowKey={(row) => String(row.instance_id)}
                 dataComplete
-                density="dense"
                 loading={instances.isPending}
                 error={instances.isError ? errorInfo(instances.error) : null}
                 onRetry={() => {
@@ -410,7 +409,6 @@ export function AdminPrivacyPage() {
               rows={jobRows}
               rowKey={(row) => row.job_id}
               dataComplete
-              density="dense"
               loading={jobIds.length > 0 && jobRows.length === 0 && jobError === null}
               empty={{
                 title: t('admin:privacy.jobs.emptyTitle'),

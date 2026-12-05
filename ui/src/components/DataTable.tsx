@@ -73,7 +73,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { shapeTokens } from '../styles/tokens';
-import { formatDateTime, type ValueUnit } from '../utils/format';
+import { formatDateTime, formatUtcOffsetShort, type ValueUnit } from '../utils/format';
 
 import {
   clampColumnWidth,
@@ -103,11 +103,22 @@ import './dataTable.css';
 export const VIRTUALIZE_THRESHOLD = 100;
 /** Default height of the virtualized viewport in px. */
 export const DEFAULT_TABLE_MAX_HEIGHT = 560;
-/** Row heights of docs/15 §13 (--row-h, --row-h-dense); dataTable.css uses the same tokens. */
-const ROW_HEIGHT = { normal: shapeTokens['row-h'], dense: shapeTokens['row-h-dense'] } as const;
+/**
+ * Row heights of docs/15 §13 (--row-h, --row-h-dense, --row-h-compact); dataTable.css uses the same
+ * tokens. Comfortable 32px by default; dense 24px; compact 20px only for a status board that must
+ * show many rows without scrolling (the overview table, T-E2E-090, ADR-0010 C-283 (4)).
+ */
+const ROW_HEIGHT = {
+  normal: shapeTokens['row-h'],
+  dense: shapeTokens['row-h-dense'],
+  compact: shapeTokens['row-h-compact'],
+} as const;
+
+/** Row density of a table (C-283 (4)). */
+export type TableDensity = keyof typeof ROW_HEIGHT;
 const OVERSCAN = 8;
 /** Height of the header row in px (dataTable.css .data-table__row--head). */
-const HEADER_HEIGHT = 34;
+const HEADER_HEIGHT = 36;
 const RESIZE_STEP = 16;
 const SORT_ASC_MARK = '▲';
 const SORT_DESC_MARK = '▼';
@@ -121,11 +132,11 @@ export type CellKind = 'text' | 'link' | 'status' | 'datetime' | ValueUnit;
 
 /** Default widths in px by kind (docs/15 §13.1); a header that needs more widens its column. */
 export const COLUMN_WIDTH = {
-  /** A number or a short code. */
+  /** A number or a short code (14px tabular figures up to six digits, "651,387" or "12.3 MiB"). */
   number: 80,
   /** A number followed by its change in the fixed change slot (stats-delta, 64px). */
   numberWithDelta: 136,
-  /** A table timestamp, "2026-12-03 07:57:47". */
+  /** A table timestamp, "2026-12-03 07:57:47" (14px tabular figures). */
   datetime: 148,
   /** A state badge ("Not responding"). */
   status: 132,
@@ -152,6 +163,12 @@ export interface DataTableColumn<Row> {
    * (C-14). No collected strings here.
    */
   readonly headerSuffix?: ReactNode;
+  /**
+   * The column shows times in the browser time zone: its header names the zone in the label style
+   * ("Issued UTC+9", readability audit X-06, ADR-0010 C-283). Default true for `kind: 'datetime'`;
+   * set it on a time column drawn by `render` (relative times, a date with a badge).
+   */
+  readonly timeZone?: boolean;
   /** Cell value; null/undefined render the missing marker (T-UI-007). */
   readonly value: (row: Row) => string | number | null | undefined;
   readonly kind?: CellKind;
@@ -261,7 +278,7 @@ export interface DataTableProps<Row> {
   readonly empty?: EmptyStateProps;
   /** Height of the virtualized viewport in px (above 100 rows). Default 560. */
   readonly maxHeight?: number;
-  readonly density?: 'normal' | 'dense';
+  readonly density?: TableDensity;
   /** Extra toolbar content (left side), e.g. a one-line note about the whole table. */
   readonly toolbar?: ReactNode;
   /**
@@ -353,8 +370,10 @@ function defaultWidth<Row>(column: DataTableColumn<Row>): number {
 }
 
 /**
- * Approximate width in px of a header text at 12px semibold (system UI fonts, on the generous
- * side): 6.6 px per Latin character, 12 px per CJK or Hangul character.
+ * Approximate width in px of a header text at 12px semibold (--fs-xs, the label size of
+ * ADR-0010 C-283 (3); system UI fonts, on the generous side): 6.6 px per Latin character, 12 px per
+ * CJK or Hangul character. Headers stay at the label size so that the bigger body text does not
+ * widen the columns: the tables keep their 1366 fit.
  */
 export function headerTextWidth(text: string): number {
   let width = 0;
@@ -367,20 +386,35 @@ export function headerTextWidth(text: string): number {
 
 /** Cell padding (2 × --space-2); the resize handle lies over the padding. */
 const HEADER_CHROME = 16;
-/** The sort mark (9px glyph) after the text. */
+/** The sort mark after the text (the ▲ glyph at 12px, --fs-xs, is about 10px wide). */
 const SORT_MARK_WIDTH = 10;
 /** The filter button (12px icon, 2px padding) and the gap before it. */
 const FILTER_BUTTON_WIDTH = 24;
 /** The estimated badge and similar suffixes. */
 const HEADER_SUFFIX_WIDTH = 64;
 
+/** True when a column's header names the browser time zone (X-06). */
+export function showsTimeZone<Row>(column: DataTableColumn<Row>): boolean {
+  return column.timeZone ?? column.kind === 'datetime';
+}
+
+/** The time zone label of time column headers ("UTC+9"), at the time of rendering. */
+export function timeZoneLabel(now: number = Date.now()): string {
+  return formatUtcOffsetShort(now);
+}
+
+/** The gap between a header text and its time zone label. */
+const ZONE_GAP = 4;
+
 /**
- * The narrowest width that shows a column's header uncut: its text, the sort mark, the filter
- * button and a header suffix, plus the cell padding (about chars × 7 + 36 px).
+ * The narrowest width that shows a column's header uncut: its text, the time zone label of a time
+ * column, the sort mark, the filter button and a header suffix, plus the cell padding (about
+ * chars × 7 + 36 px).
  */
 export function headerMinWidth<Row>(column: DataTableColumn<Row>, filterShown: boolean): number {
   return (
     headerTextWidth(column.header) +
+    (showsTimeZone(column) ? ZONE_GAP + headerTextWidth(timeZoneLabel()) : 0) +
     HEADER_CHROME +
     (column.sortable === false ? 0 : SORT_MARK_WIDTH) +
     (filterShown ? FILTER_BUTTON_WIDTH : 0) +
@@ -1037,6 +1071,10 @@ export function DataTable<Row extends object>({
       .map((column) => column.id);
     return ids.length === 0 ? NO_IDS : new Set(ids);
   }, [hideEmptyColumns, rows, columns]);
+  // The browser time zone after the header text of time columns (X-06): "Time UTC+9". It is never
+  // cut (outside the ellipsis; the header minimum counts it); the leading space keeps the words
+  // apart in the accessible name and is not drawn at the start of the flex item.
+  const zone = <span className="data-table__zone">{` ${timeZoneLabel()}`}</span>;
   const shownColumns = columns.filter(
     (column) => visible.includes(column.id) && !emptyColumns.has(column.id),
   );
@@ -1381,10 +1419,13 @@ export function DataTable<Row extends object>({
                     data-column={column.id}
                   >
                     {column.sortable === false ? (
-                      <span className="data-table__header-text" title={column.header}>
-                        {column.header}
-                        {column.headerSuffix}
-                      </span>
+                      <>
+                        <span className="data-table__header-text" title={column.header}>
+                          {column.header}
+                          {column.headerSuffix}
+                        </span>
+                        {showsTimeZone(column) ? zone : null}
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -1398,6 +1439,7 @@ export function DataTable<Row extends object>({
                           {column.header}
                           {column.headerSuffix}
                         </span>
+                        {showsTimeZone(column) ? zone : null}
                         <span className="data-table__sort-indicator" aria-hidden="true">
                           {sorted === null ? null : sorted.desc ? SORT_DESC_MARK : SORT_ASC_MARK}
                         </span>

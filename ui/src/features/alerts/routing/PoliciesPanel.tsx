@@ -22,6 +22,7 @@ import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { InfoTip } from '../../../components/InfoTip';
 import { LoadingState } from '../../../components/LoadingState';
 import { Notice } from '../../../components/Notice';
 import { RowActions } from '../../../components/RowActions';
@@ -163,7 +164,11 @@ export function PoliciesPanel({
       sortable: false,
       render: (row) => (
         <span className="routing-name">
-          <SafeText value={row.name} data-testid="routing-policy-name-cell" />
+          <SafeText
+            value={row.name}
+            className="routing-name__text"
+            data-testid="routing-policy-name-cell"
+          />
           {row.enabled ? null : (
             <span className="routing-pill" data-testid="routing-policy-disabled">
               {t('alerts:routing.policies.disabled')}
@@ -192,7 +197,7 @@ export function PoliciesPanel({
         row.channels.length === 0 ? (
           <span className="alerts-muted">{t('alerts:routing.policies.noChannels')}</span>
         ) : (
-          <span className="routing-chips">
+          <span className="routing-chips routing-chips--list">
             {row.channels.map((id) => {
               const name = channelName.get(id);
               return name === undefined ? (
@@ -291,7 +296,14 @@ export function PoliciesPanel({
       <Card
         id="routing-policies"
         title={t('alerts:routing.policies.caption')}
-        description={t('alerts:routing.policies.help')}
+        // One readable line and the whole explanation behind the (i) (audit S-03: the long
+        // sentence was cut by the one-line card description).
+        description={
+          <>
+            {t('alerts:routing.policies.helpShort')}{' '}
+            <InfoTip label={t('alerts:routing.more')}>{t('alerts:routing.policies.help')}</InfoTip>
+          </>
+        }
         flush
         actions={
           <span className="alerts-card-toolbar">
@@ -354,6 +366,8 @@ export function PoliciesPanel({
             rowKey={(row) => row.policy_id}
             dataComplete
             toolbarTarget={toolbar}
+            // The card header already says "4 of 100 policies" (audit S-03: one count).
+            showRowCount={false}
             rowAttributes={(row) => ({
               'data-policy-id': row.policy_id,
               'data-position': String(row.position),

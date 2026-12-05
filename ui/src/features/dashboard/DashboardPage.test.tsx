@@ -564,14 +564,15 @@ describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-
     const title = within(header).getByRole('heading', { level: 1 });
     expect(title).toHaveTextContent('order-api');
     expect(title).toHaveTextContent('Dashboard');
-    // Fixture instances: web-01 UP, web-02 DOWN → the worst is DOWN, 1 of 2 up.
-    const status = within(header).getByTestId('dashboard-header-status');
+    // The overview's rule on the application's instance list (audit A-03): web-12 UP, web-13 DOWN,
+    // web-14 UP live (web-15 archived) → the worst is DOWN, 2 of 3 up.
+    const status = await within(header).findByTestId('dashboard-header-status', {}, FIND);
     expect(status).toHaveAttribute('data-value', 'DOWN');
     expect(status).toHaveTextContent('Down');
     // Said once (round 3): the instances fact, not again as the pill's reason.
     expect(status).not.toHaveTextContent('not up');
     expect(within(header).getByTestId('dashboard-header-instances')).toHaveTextContent(
-      'Instances 1/2 up',
+      'Instances 2/3 up',
     );
     // The running version most instances report, the other running one counted, archived ignored.
     await waitFor(() => {
@@ -594,6 +595,49 @@ describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-
     // The page's controls stay in the header.
     expect(within(header).getByTestId('dashboard-tile-ref')).toBeInTheDocument();
     expect(within(header).getByTestId('dashboard-baseline')).toBeInTheDocument();
+  });
+
+  it("T-UI-095d the header's state is the overview's: the application's live instances, not the range's", async () => {
+    // The dashboard's own instances (fixture: web-01 UP, web-02 DOWN) differ from the live list:
+    // the header follows the list like GET /overview does (worst of the live instances).
+    answerDashboard();
+    stub.on(INSTANCES, () =>
+      envelope([
+        instance(21, 'UP', '2.0.0'),
+        instance(22, 'STALE', '2.0.0'),
+        { ...instance(23, 'DOWN', '2.0.0'), archived_at: '2026-11-01T00:00:00.000Z' },
+      ]),
+    );
+    await openDashboard(RANGE_QUERY);
+    await ready();
+    const header = screen.getByTestId('dashboard-header');
+    const status = await within(header).findByTestId('dashboard-header-status', {}, FIND);
+    expect(status).toHaveAttribute('data-value', 'STALE');
+    expect(status).toHaveTextContent('Not responding');
+    const instances = within(header).getByTestId('dashboard-header-instances');
+    expect(instances).toHaveTextContent('Instances 1/2 up');
+    // One click to the answer: the fact focuses the first instance tile that is not up.
+    expect(instances.tagName).toBe('BUTTON');
+    const notUp = (await screen.findAllByTestId('dashboard-instance-tile', {}, FIND)).find(
+      (tile) => tile.getAttribute('data-state') === 'DOWN',
+    );
+    expect(notUp).toBeDefined();
+    fireEvent.click(instances);
+    expect(document.activeElement).toBe(notUp);
+  });
+
+  it('T-UI-095d without the instance list the header falls back to the dashboard instances', async () => {
+    answerDashboard();
+    stub.on(INSTANCES, () => errorBody(500, 'internal'));
+    await openDashboard(RANGE_QUERY);
+    await ready();
+    const header = screen.getByTestId('dashboard-header');
+    const status = await within(header).findByTestId('dashboard-header-status', {}, FIND);
+    // Fixture dashboard instances: web-01 UP, web-02 DOWN.
+    expect(status).toHaveAttribute('data-value', 'DOWN');
+    expect(within(header).getByTestId('dashboard-header-instances')).toHaveTextContent(
+      'Instances 1/2 up',
+    );
   });
 
   it('T-UI-007 the six key metrics are the cells of one card; the baseline draws dashed behind the transaction metrics', async () => {

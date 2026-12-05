@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Environment picker of the top bar (docs/15 §3.2, §6.5, 05 §2.0-6): searchable, recently used
-// first, optional "All environments". Environment names are collected strings (SafeText).
-// Controlled: the shell maps a choice to the URL (`env=`).
+// first, optional "All environments". Environment names are collected strings (SafeText), never a
+// `title` attribute (the options carry an empty title, readability audit X-08). Controlled: the
+// shell maps a choice to the URL (`env=`).
 import { Select } from 'antd';
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +28,8 @@ export interface EnvSelectProps {
 interface EnvOption {
   readonly value: string;
   readonly label: ReactNode;
+  /** Always empty: Ant Design would otherwise put the option's text into `title` (X-08). */
+  readonly title: '';
   readonly search: string;
 }
 
@@ -51,6 +54,7 @@ export function EnvSelect({
     const toOption = (env: string): EnvOption => ({
       value: env,
       label: <SafeText value={env} />,
+      title: '',
       search: env.toLowerCase(),
     });
     const groups: (EnvOption | { label: string; title: string; options: EnvOption[] })[] = [];
@@ -58,6 +62,7 @@ export function EnvSelect({
       groups.push({
         value: ALL_ENVS,
         label: t('component.envSelect.all'),
+        title: '',
         search: t('component.envSelect.all').toLowerCase(),
       });
     }

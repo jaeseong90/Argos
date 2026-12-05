@@ -161,6 +161,32 @@
 }
 
 /* Deltas: arrow + signed percent, colour by good/bad direction (docs/15 §6.2). */
+/* A value and its change in a table cell (ValueWithDelta, audit X-04): the change sits in a slot
+   of fixed width, left-aligned, so the values of a column stay right-aligned. */
+.value-with-delta {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.value-with-delta__value {
+  min-width: 0;
+  text-align: right;
+}
+
+.delta-slot {
+  display: inline-block;
+  flex: none;
+  min-width: 64px;
+  margin-left: 6px;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
 .delta {
   display: inline-flex;
   align-items: center;
@@ -222,7 +248,7 @@ button.stat-tile:hover {
 }
 
 .stat-tile__value {
-  font-size: 22px;
+  font-size: var(--fs-kpi);
   font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
@@ -240,7 +266,7 @@ button.stat-tile:hover {
   min-height: 18px;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  line-height: 18px;
+  line-height: var(--lh-sm);
 }
 
 .stat-tile__footer > .delta {

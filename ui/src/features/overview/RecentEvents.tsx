@@ -253,10 +253,10 @@ function EventContent({ event, now }: { readonly event: RecentEvent; readonly no
       text =
         event.version !== null ? (
           <>
-            {t('overview:events.deployed')} <SafeText value={event.version} showTitle={false} />
+            {t('overview:events.deployed')} <SafeText value={event.version} peek={false} />
           </>
         ) : event.title !== null ? (
-          <SafeText value={event.title} showTitle={false} />
+          <SafeText value={event.title} peek={false} />
         ) : (
           t('overview:events.deployedNoVersion')
         );
@@ -270,7 +270,7 @@ function EventContent({ event, now }: { readonly event: RecentEvent; readonly no
     case 'config':
       text =
         event.title !== null ? (
-          <SafeText value={event.title} showTitle={false} />
+          <SafeText value={event.title} peek={false} />
         ) : (
           t('overview:events.config')
         );
@@ -282,7 +282,7 @@ function EventContent({ event, now }: { readonly event: RecentEvent; readonly no
           {event.kind === 'firing' ? t('overview:events.firing') : t('overview:events.resolved')}{' '}
           {/* A rule with its template name reads in the screen language (round 4). */}
           {event.title === null ? null : (
-            <SafeText value={ruleDisplayName(t, event.title)} showTitle={false} />
+            <SafeText value={ruleDisplayName(t, event.title)} peek={false} />
           )}
         </>
       );
@@ -304,7 +304,7 @@ function EventContent({ event, now }: { readonly event: RecentEvent; readonly no
           {event.appName === null ? null : (
             <>
               <span aria-hidden="true"> · </span>
-              <SafeText value={event.appName} showTitle={false} />
+              <SafeText value={event.appName} peek={false} />
             </>
           )}
         </span>

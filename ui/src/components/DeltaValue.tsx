@@ -9,6 +9,7 @@
 // few samples (`sample`: fewer than 30 in either period) is shown muted, without the good/bad
 // colour, and says so: a statement run 3 times that now runs 20 times is not an incident.
 import { Tooltip } from 'antd';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -189,4 +190,36 @@ export function DeltaValue({
     </span>
   );
   return tip === '' ? node : <Tooltip title={tip}>{node}</Tooltip>;
+}
+
+/** Width of the change slot after a table value ("▲ +0.14pp" fits; DataTable `delta` uses it too). */
+export const DELTA_SLOT_PX = 64;
+
+/**
+ * A change after a value in a table cell, in a slot of fixed width (readability audit X-04): the
+ * values of the column stay right-aligned whatever their change shows ("0%", "▲ +12%", "×12") or
+ * when a row has none. For cells with their own `render`; a DataTable column can use `delta`
+ * instead (the same slot).
+ *
+ *   <ValueWithDelta value={<ValueText value={row.count} unit="count" />}>
+ *     <DeltaValue value={row.count_change} goodWhen="neutral" />
+ *   </ValueWithDelta>
+ */
+export function ValueWithDelta({
+  value,
+  children,
+  'data-testid': testId,
+}: {
+  /** The formatted value (ValueText or similar). */
+  readonly value: ReactNode;
+  /** The change (DeltaValue), or nothing: the slot keeps its width either way. */
+  readonly children?: ReactNode;
+  readonly 'data-testid'?: string;
+}) {
+  return (
+    <span className="value-with-delta" data-testid={testId}>
+      <span className="value-with-delta__value">{value}</span>
+      <span className="delta-slot">{children}</span>
+    </span>
+  );
 }

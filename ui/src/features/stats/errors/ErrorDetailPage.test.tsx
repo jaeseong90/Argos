@@ -252,6 +252,20 @@ describe('error group detail (05 §2.5-5)', () => {
     expect(state.time).toEqual({ kind: 'absolute', from: FROM, to: TO });
   });
 
+  it('T-UI-096d opens the error log lines of the range that name the exception', async () => {
+    answer();
+    await open(RANGE_QUERY);
+    const href = screen.getByTestId('stats-error-logs').getAttribute('href') ?? '';
+    const url = new URL(href, 'http://localhost');
+    expect(url.pathname).toBe('/apps/1/logs');
+    expect(url.searchParams.get('levels')).toBe('ERROR');
+    // The simple class name (whole words match the logged exception and its stack).
+    const errorClass = screen.getByTestId('stats-error-class').textContent;
+    expect(url.searchParams.get('q')).toBe(errorClass.slice(errorClass.lastIndexOf('.') + 1));
+    expect(url.searchParams.get('from')).toBe(new Date(FROM).toISOString());
+    expect(screen.getByTestId('stats-error-class-copy')).toBeInTheDocument();
+  });
+
   it('T-UI-005 renders the class, message, stack frames and versions as text nodes', async () => {
     const payload = XSS_PAYLOADS.join(' ');
     answer(

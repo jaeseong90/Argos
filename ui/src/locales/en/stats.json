@@ -146,6 +146,7 @@
     "title": "Services",
     "caption": "Service statistics",
     "emptyTitle": "No services in the selected range.",
+    "copyName": "service name",
     "detailTitle": "Service",
     "detailEmptyTitle": "This service has no calls in the selected range.",
     "cross": {
@@ -193,6 +194,7 @@
     "title": "External calls",
     "caption": "External call statistics per host",
     "emptyTitle": "No external calls in the selected range.",
+    "copyHost": "host",
     "detailTitle": "External host",
     "detailEmptyTitle": "This host was not called in the selected range.",
     "xlogNote": "The XLog cannot filter by host: its link keeps the range and the kind only. The related transactions below called this host.",
@@ -212,6 +214,8 @@
     "newOnly": "New only",
     "newBadge": "New",
     "newTooltip": "First seen in the selected range",
+    "openLogs": "Error logs",
+    "copyClass": "exception class",
     "detailTitle": "$t(common:term.errorGroup)",
     "detailEmptyTitle": "This error group did not occur in the selected range.",
     "count": "Occurrences",
@@ -541,6 +545,8 @@
     "description": "Requests per second, error rate and p95 of the whole application in the selected range",
     "requests": "Requests/s",
     "errorRate": "Error rate",
-    "p95": "p95 response time"
+    "p95": "p95 response time",
+    "show": "Show charts",
+    "hide": "Hide charts"
   }
 }

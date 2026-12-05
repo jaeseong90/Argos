@@ -30,6 +30,7 @@ import { getServiceStats, type ServiceDetail, type StatsBreakdown } from '../../
 import type { TransactionSearchRow } from '../../../api/transactionSearch';
 import { untrusted } from '../../../api/untrusted';
 import type { TimeRange as ChartRange } from '../../../charts/chartModel';
+import { CopyValueButton } from '../../../components/CopyValueButton';
 import { SafeText } from '../../../components/SafeText';
 import { useAppId } from '../../../routes/navigation';
 import {
@@ -266,7 +267,14 @@ export function ServiceDetailPage() {
         detail === null ? (
           t('stats:services.detailTitle')
         ) : (
-          <SafeText value={detail.service} mono data-testid="stats-service-name" />
+          <span className="stats-title-copy">
+            <SafeText value={detail.service} mono data-testid="stats-service-name" />
+            <CopyValueButton
+              value={detail.service}
+              label={t('stats:services.copyName')}
+              data-testid="stats-service-name-copy"
+            />
+          </span>
         )
       }
       trail={

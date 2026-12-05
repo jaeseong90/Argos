@@ -31,17 +31,19 @@ import { Card } from '../../../components/Card';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { EmptyState } from '../../../components/EmptyState';
 import { ErrorState } from '../../../components/ErrorState';
+import { Hint } from '../../../components/Hint';
 import { InfoTip } from '../../../components/InfoTip';
 import { LoadingState } from '../../../components/LoadingState';
 import { Notice } from '../../../components/Notice';
 import { PageHeader } from '../../../components/PageHeader';
 import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
+import { useFormat } from '../../../i18n/format';
 import { AdminTokensQ } from '../../../state/urlState';
 import { useClock } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { AdminAppPicker } from '../common/AdminAppPicker';
-import { TimeCell } from '../common/cells';
+import { RelativeTimeCell, TimeCell } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { OnceSecretDialog, type OnceSecret } from '../common/OnceSecretDialog';
 import { InstallGuide } from '../install/InstallGuide';
@@ -54,6 +56,22 @@ type Action =
   | { readonly kind: 'issue' }
   | { readonly kind: 'rotate'; readonly token: AgentToken }
   | { readonly kind: 'revoke'; readonly token: AgentToken };
+
+/**
+ * When a token stops working: the end of its grace period while it is being rotated (the earlier of
+ * that and its expiry), else its expiry (null: never).
+ */
+export function tokenEnd(token: AgentToken): string | null {
+  if (token.state === 'rotating' && token.grace_until !== null) {
+    if (token.expires_at === null) {
+      return token.grace_until;
+    }
+    return Date.parse(token.grace_until) <= Date.parse(token.expires_at)
+      ? token.grace_until
+      : token.expires_at;
+  }
+  return token.expires_at;
+}
 
 /** A whole number of days within the server's range, or null. */
 export function expiryDays(raw: string): number | null {
@@ -80,6 +98,7 @@ export function AdminTokensPage() {
   const [publicAddress, setPublicAddress] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const now = useClock();
+  const format = useFormat();
 
   const tokens = query.data?.data ?? [];
 
@@ -142,12 +161,16 @@ export function AdminTokensPage() {
     }
   };
 
+  // Eight columns that fit 1366×768 without a sideways scroll (readability audit X-09, C-283 (4)):
+  // the prefix at its own width, times as table timestamps (the header names the time zone), the
+  // last use relative ("4 s ago", the exact time in the hint), and the state column says what
+  // needs doing: "Expires soon" next to the state, the old token's end of a rotation.
   const columns: DataTableColumn<AgentToken>[] = [
     {
       id: 'prefix',
       header: t('admin:tokens.column.prefix'),
       value: (row) => row.prefix,
-      width: 170,
+      width: 132,
       mono: true,
       render: (row) => <SafeText value={row.prefix} mono data-testid="admin-token-prefix" />,
     },
@@ -155,7 +178,8 @@ export function AdminTokensPage() {
       id: 'created_by',
       header: t('admin:tokens.column.created_by'),
       value: (row) => row.created_by,
-      width: 140,
+      width: 104,
+      grow: 1,
       render: (row) =>
         row.created_by === null ? (
           <span className="admin-muted">{t('admin:tokens.createdBySystem')}</span>
@@ -167,43 +191,43 @@ export function AdminTokensPage() {
       id: 'created_at',
       header: t('admin:tokens.column.created_at'),
       value: (row) => row.created_at,
-      width: 170,
+      kind: 'datetime',
       render: (row) => <TimeCell iso={row.created_at} />,
     },
     {
       id: 'expires_at',
       header: t('admin:tokens.column.expires_at'),
-      value: (row) => row.expires_at,
-      width: 220,
-      render: (row) => (
-        <span data-expiring={expiresSoon(row, now) ? 'true' : 'false'}>
-          {row.expires_at === null ? (
-            <span>{t('admin:tokens.noExpiry')}</span>
-          ) : (
-            <TimeCell iso={row.expires_at} />
-          )}
-          {expiresSoon(row, now) ? (
-            <span className="admin-badge admin-badge--warn" data-testid="admin-token-expiring">
-              {' '}
-              {t('admin:tokens.expiring')}
-            </span>
-          ) : null}
-        </span>
-      ),
+      value: (row) => tokenEnd(row),
+      kind: 'datetime',
+      render: (row) => {
+        const end = tokenEnd(row);
+        return (
+          <span
+            className={expiresSoon(row, now) ? 'admin-warn-text' : undefined}
+            data-expiring={expiresSoon(row, now) ? 'true' : 'false'}
+          >
+            {row.expires_at === null && row.state !== 'rotating' ? (
+              <span>{t('admin:tokens.noExpiry')}</span>
+            ) : (
+              <TimeCell iso={end} />
+            )}
+          </span>
+        );
+      },
     },
     {
       id: 'last_used_at',
       header: t('admin:tokens.column.last_used_at'),
       value: (row) => row.last_used_at,
-      width: 170,
-      render: (row) => <TimeCell iso={row.last_used_at} />,
+      width: 120,
+      render: (row) => <RelativeTimeCell iso={row.last_used_at} now={now} />,
     },
     {
       id: 'instances_using',
       header: t('admin:tokens.column.instances_using'),
       value: (row) => row.instances_using,
       kind: 'count',
-      width: 110,
+      width: 80,
     },
     {
       id: 'state',
@@ -211,12 +235,31 @@ export function AdminTokensPage() {
       value: (row) => row.state,
       width: 160,
       render: (row) => (
-        <span data-token-state={row.state}>
-          {t(`admin:tokens.state.${row.state}`)}
+        <span className="admin-cell-split" data-token-state={row.state}>
+          <span
+            className={
+              row.state === 'revoked' || row.state === 'expired' ? 'admin-muted' : undefined
+            }
+          >
+            {t(`admin:tokens.state.${row.state}`)}
+          </span>
           {row.state === 'rotating' && row.grace_until !== null ? (
-            <span className="admin-muted">
-              {' '}
-              {t('admin:tokens.graceUntil')} <TimeCell iso={row.grace_until} />
+            <Hint
+              title={t('admin:tokens.graceHint', {
+                time: format.dateTimeWithOffset(Date.parse(row.grace_until)),
+              })}
+            >
+              <span className="admin-badge admin-badge--sm admin-badge--info">
+                {t('admin:tokens.graceShort')}
+              </span>
+            </Hint>
+          ) : null}
+          {expiresSoon(row, now) ? (
+            <span
+              className="admin-badge admin-badge--sm admin-badge--warn"
+              data-testid="admin-token-expiring"
+            >
+              {t('admin:tokens.expiring')}
             </span>
           ) : null}
         </span>

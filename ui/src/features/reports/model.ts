@@ -14,7 +14,7 @@ import type {
   ReportSchedule,
   ScheduleInput,
 } from '../../api/reports';
-import type { ValueUnit } from '../../utils/format';
+import { formatDuration, type ValueUnit } from '../../utils/format';
 
 /** Which direction is an improvement (DeltaValue `goodWhen`). */
 export type Good = 'up' | 'down' | 'neutral';
@@ -122,8 +122,8 @@ export function periodDays(period: { readonly first_day: string; readonly last_d
 }
 
 /**
- * The label of a trend bucket in the report's time zone: the local hour ("00", "13") of a daily
- * report, the weekday and day ("Mon 23") of a weekly one.
+ * The label of a trend bucket in the report's time zone: the local hour with its unit ("00:00",
+ * "13:00", design round 5) of a daily report, the weekday and day ("Mon 23") of a weekly one.
  */
 export function bucketLabel(
   bucket: Pick<ReportBucket, 'from'>,
@@ -138,7 +138,7 @@ export function bucketLabel(
       hourCycle: 'h23',
       timeZone,
     }).format(at);
-    return hour.padStart(2, '0');
+    return `${hour.padStart(2, '0')}:00`;
   }
   const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone }).format(at);
   const day = new Intl.DateTimeFormat('en-GB', { day: '2-digit', timeZone }).format(at);
@@ -174,6 +174,17 @@ export function trendSeries(body: ReportBody): TrendSeries[] {
     });
   }
   return out;
+}
+
+/**
+ * The figure of a collection outage given in ms (design round 5, audit S-08): minutes and hours
+ * ("14m", "1h 5m"), and no outage as "0m", not the response time form "0ms".
+ */
+export function outageFigure(ms: number | null, locale: string): string | null {
+  if (ms === null) {
+    return null;
+  }
+  return ms <= 0 ? '0m' : formatDuration(ms, locale);
 }
 
 /** The largest value of a series (0 without any): the top of its bar scale. */

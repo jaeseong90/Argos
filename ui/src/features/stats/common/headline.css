@@ -126,7 +126,7 @@
   gap: 0 var(--space-2);
   min-height: 18px;
   font-size: var(--fs-sm);
-  line-height: 18px;
+  line-height: var(--lh-sm);
 }
 
 .key-figure__note {
@@ -154,7 +154,7 @@
 .stats-headline--subtitle .stats-headline__text {
   color: var(--color-text-muted);
   font-size: var(--fs-md);
-  line-height: 20px;
+  line-height: var(--lh-md);
 }
 
 .stats-headline--subtitle .stats-headline__part strong {
@@ -205,6 +205,11 @@
 
 .stats-app-trend__chart {
   min-width: 0;
+}
+
+/* One legend of the event markers for the three charts (audit X-02), above them. */
+.stats-app-trend__markers {
+  margin: 0 0 var(--space-2);
 }
 
 .stats-app-trend__title {

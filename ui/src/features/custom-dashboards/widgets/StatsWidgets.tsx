@@ -162,6 +162,8 @@ export function TableWidget(props: StatsWidgetProps & { readonly height: number 
         header: t(`dashboards:sorts.${asSortField(field)}`),
         value: (row) => row.values[field] ?? null,
         sortable: true,
+        // The header names the browser time zone (audit X-06).
+        timeZone: true,
         width: 170,
         render: (row) => {
           const at = row.values[field];

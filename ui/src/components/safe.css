@@ -14,6 +14,39 @@
   vertical-align: bottom;
 }
 
+/* A name cut in the middle (InstanceName, audit X-01): the head takes the ellipsis, the
+   distinguishing tail ("-x2k4p:8080") always stays. The element's text is the whole name. */
+.safe-text--split {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.safe-text__cut {
+  flex: 0 1 auto;
+  min-width: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.safe-text__tail {
+  flex: none;
+}
+
+/* A class name shown by its simple name (QualifiedName, audit A-08): the package takes no width
+   (it stays in the text for screen readers and the truncation peek); the simple name is cut last. */
+.safe-text__cut--collapsed {
+  flex: 0 0 0;
+  min-width: 0;
+  max-width: 0;
+}
+
+.safe-text__tail--shrink {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .safe-text--clamp {
   display: -webkit-box;
   overflow: hidden;
