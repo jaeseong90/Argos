@@ -28,6 +28,24 @@ export function pinnedRows(
     .map(({ item }) => item);
 }
 
+/** Seconds of each "firing for longer than" choice (ADR-0010 C-285 (4)). */
+export const FIRING_FOR_S = { '15m': 15 * 60, '1h': 3_600, '24h': 86_400 } as const;
+
+/**
+ * The active alerts firing for longer than `filter` (`all`: every one), by the server's duration
+ * since the firing (C-285 (4)).
+ */
+export function firingLongerThan(
+  rows: readonly AlertEventItem[],
+  filter: 'all' | keyof typeof FIRING_FOR_S,
+): AlertEventItem[] {
+  if (filter === 'all') {
+    return [...rows];
+  }
+  const min = FIRING_FOR_S[filter];
+  return rows.filter((row) => row.duration_s >= min);
+}
+
 /**
  * The channel status strip (design round 5, audit S-09): channels that fail now first (most
  * consecutive failures first), then the others in the server's order.

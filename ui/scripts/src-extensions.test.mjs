@@ -72,8 +72,11 @@ function disallowedFiles(dir) {
   return found;
 }
 
-/** A module specifier that names a documentation file, e.g. './untrusted.md' or 'x.md?raw'. */
-const DOC_SPECIFIER = /['"`][^'"`\n]*\.md(\?[^'"`\n]*)?['"`]/i;
+/**
+ * A module specifier that names a documentation file, e.g. './untrusted.md' or 'x.md?raw'. A server
+ * API path ('/api/v1/incidents/{id}/postmortem.md', ADR-0010 C-285 (8)) is a URL, not a module.
+ */
+const DOC_SPECIFIER = /['"`](?!\/api\/)[^'"`\n]*\.md(\?[^'"`\n]*)?['"`]/i;
 
 /**
  * @param {string} dir
@@ -139,6 +142,12 @@ describe('src/ file types', () => {
     });
     cleanups.push(importing.cleanup);
     expect(docImports(join(importing.root, 'src'))).toEqual(['main.tsx']);
+    const apiPath = createFixture({
+      'src/api/incidents.ts':
+        'export const url = (id: string) => `/api/v1/incidents/${id}/postmortem.md`;\n',
+    });
+    cleanups.push(apiPath.cleanup);
+    expect(docImports(join(apiPath.root, 'src'))).toEqual([]);
   });
 
   it.each([

@@ -124,7 +124,8 @@ class NotifierTest {
     UUID id = UUID.randomUUID();
     channel(id, "ok");
     List<UUID> rows = List.of(UUID.randomUUID());
-    when(deliveries.insertPending(anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), any()))
+    when(deliveries.insertPending(
+            anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), isNull(), any()))
         .thenReturn(rows);
     when(senders.of(ChannelType.WEBHOOK)).thenReturn(webhook);
     when(webhook.send(any(), any()))
@@ -167,7 +168,8 @@ class NotifierTest {
   void health() throws Exception {
     UUID id = UUID.randomUUID();
     channel(id, "ok");
-    when(deliveries.insertPending(anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), any()))
+    when(deliveries.insertPending(
+            anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), isNull(), any()))
         .thenReturn(List.of(UUID.randomUUID()));
     when(senders.of(ChannelType.WEBHOOK)).thenReturn(webhook);
     AtomicInteger failures = new AtomicInteger();
@@ -214,7 +216,7 @@ class NotifierTest {
     channel(other, "ok");
     when(channels.enabledIdsExcept(failing)).thenReturn(List.of(other));
     when(deliveries.insertPending(
-            anyList(), eq(other), any(), eq("channel"), eq(other), isNull(), any()))
+            anyList(), eq(other), any(), eq("channel"), eq(other), isNull(), isNull(), any()))
         .thenReturn(List.of(UUID.randomUUID()));
     when(senders.of(ChannelType.WEBHOOK)).thenReturn(webhook);
     when(webhook.send(any(), any())).thenReturn(new NotificationChannel.Outcome(204, 3));
@@ -235,9 +237,16 @@ class NotifierTest {
     await().atMost(5, TimeUnit.SECONDS).until(() -> count("sent") == 1.0);
     verify(deliveries)
         .insertPending(
-            eq(sample.eventIds()), eq(other), any(), eq("channel"), eq(other), isNull(), any());
+            eq(sample.eventIds()),
+            eq(other),
+            any(),
+            eq("channel"),
+            eq(other),
+            isNull(),
+            isNull(),
+            any());
     verify(deliveries, never())
-        .insertPending(anyList(), eq(failing), any(), any(), any(), any(), any());
+        .insertPending(anyList(), eq(failing), any(), any(), any(), any(), any(), any());
     verify(deliveries).recordAttempt(anyList(), eq(1), eq("sent"), eq(204), isNull(), any());
   }
 
@@ -247,7 +256,8 @@ class NotifierTest {
   void bounded() throws Exception {
     UUID id = UUID.randomUUID();
     channel(id, "ok");
-    when(deliveries.insertPending(anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), any()))
+    when(deliveries.insertPending(
+            anyList(), eq(id), any(), eq("channel"), eq(id), isNull(), isNull(), any()))
         .thenReturn(List.of(UUID.randomUUID()));
     when(senders.of(ChannelType.WEBHOOK)).thenReturn(webhook);
     CountDownLatch release = new CountDownLatch(1);

@@ -119,7 +119,10 @@ public final class RuleCodec {
           "renotify_interval",
           "runbook_url",
           "message_template",
-          "labels");
+          "labels",
+          "renotify_max",
+          "on_fire_capture",
+          "declare_incident");
 
   /** Response fields accepted and ignored on input. */
   public static final Set<String> READ_ONLY_FIELDS =
@@ -240,6 +243,7 @@ public final class RuleCodec {
       e.add("target.type", "not_for_metric");
     }
     Map<String, String> labels = labels(node.get("labels"), e);
+    RuleSpec.Options options = options(node, target, e);
     e.throwIfAny();
     if (template != null && !TemplateRenderer.forbiddenReferences(template).isEmpty()) {
       throw new ApiException(ErrorCode.TEMPLATE_VARIABLE_FORBIDDEN)
@@ -267,7 +271,33 @@ public final class RuleCodec {
         renotify,
         runbook,
         template == null || template.isBlank() ? null : template,
-        labels);
+        labels,
+        options);
+  }
+
+  /**
+   * The outage preparedness options (ADR-0010 C-285): {@code renotify_max} 0 (unlimited) to 100,
+   * {@code on_fire_capture} none, thread_dump or thread_dump_and_histogram (not for a server or SLO
+   * rule: no instance to capture), {@code declare_incident} off or on_critical.
+   */
+  private static RuleSpec.Options options(JsonNode node, Target target, Errors e) {
+    int max = integer(node, "renotify_max", 0, 0, RuleSpec.Options.MAX_RENOTIFY, e);
+    RuleSpec.Capture capture =
+        enumValue(node, "on_fire_capture", RuleSpec.Capture.class, RuleSpec.Capture.NONE, e);
+    RuleSpec.DeclareIncident incident =
+        enumValue(
+            node,
+            "declare_incident",
+            RuleSpec.DeclareIncident.class,
+            RuleSpec.DeclareIncident.OFF,
+            e);
+    if (capture != RuleSpec.Capture.NONE
+        && target != null
+        && (target.type() == TargetType.SERVER || "slo".equals(target.type().wire()))) {
+      e.add("on_fire_capture", "not_for_target");
+    }
+    return new RuleSpec.Options(
+        max < 0 || max > RuleSpec.Options.MAX_RENOTIFY ? 0 : max, capture, incident);
   }
 
   /** Parses a stored {@code spec} (the canonical JSON this class wrote). */
@@ -362,6 +392,9 @@ public final class RuleCodec {
     }
     ObjectNode labels = o.putObject("labels");
     r.labels().forEach(labels::put);
+    o.put("renotify_max", r.options().renotifyMax());
+    o.put("on_fire_capture", r.options().onFireCapture().wire());
+    o.put("declare_incident", r.options().declareIncident().wire());
     return o;
   }
 
@@ -452,6 +485,10 @@ public final class RuleCodec {
     }
     if (!ids.isEmpty() && (type == TargetType.APP || type == TargetType.SERVER)) {
       e.add("target.ids", "not_for_target");
+    }
+    // ADR-0010 C-285 (9): an SLO rule watches exactly one SLO.
+    if (type == TargetType.SLO && ids.size() != 1 && !e.has("target.ids")) {
+      e.add("target.ids", "one_slo_required");
     }
     return new Target(appId, env, type, ids);
   }

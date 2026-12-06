@@ -1,0 +1,428 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Incident screens (docs/15 §9.20, ADR-0010 C-285 (8)): list with its header numbers, one incident
+   with its controls and tabs, the declaration and edit dialogs. Colours only through tokens;
+   severity and status are signals. Texts keep their line breaks (pre-wrap), never HTML. */
+
+.incidents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.incidents-muted {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incidents-back {
+  align-self: flex-start;
+  color: var(--color-primary-text);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.incidents-back:hover {
+  text-decoration: underline;
+}
+
+.incidents-toolbar,
+.incident-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.incidents-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2);
+}
+
+.incidents-title-cell {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.incidents-apps {
+  min-width: 0;
+}
+
+/* --- header numbers ------------------------------------------------------------------------- */
+
+.incidents-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.incidents-stats__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.incidents-stats__item dt {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incidents-stats__item dd {
+  margin: 0;
+}
+
+.incidents-stats__value {
+  font-size: var(--fs-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* --- severity and status -------------------------------------------------------------------- */
+
+.incident-sev {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.incident-sev__meaning {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.incident-sev--critical {
+  color: var(--sev-critical-text);
+}
+
+.incident-sev--major {
+  color: var(--status-down-text);
+}
+
+.incident-sev--minor {
+  color: var(--sev-warn-text);
+}
+
+.incident-sev--low {
+  color: var(--status-unknown-text);
+}
+
+.incident-status {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.incident-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-unknown);
+}
+
+.incident-status--active .incident-status__dot {
+  background: var(--status-down);
+}
+
+.incident-status--stable .incident-status__dot {
+  background: var(--status-stale);
+}
+
+.incident-status--resolved .incident-status__dot {
+  background: var(--status-up);
+}
+
+/* --- one incident ----------------------------------------------------------------------------- */
+
+.incident-heading__name {
+  font-variant-numeric: tabular-nums;
+}
+
+.incident-heading__meta {
+  display: inline-flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.incident-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.incident-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.incident-summary__item dt {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incident-summary__item dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.incident-summary__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.incident-impact {
+  margin-top: var(--space-3);
+}
+
+.incident-impact__title {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+/* Operator text with its line breaks; React renders it as text. */
+.incident-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* --- timeline --------------------------------------------------------------------------------- */
+
+.incident-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.incident-filter__chip {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.incident-filter__chip--on {
+  border-color: var(--color-primary);
+  background: var(--color-selected);
+}
+
+.incident-filter__chip:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.incident-filter__count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.incident-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-timeline__item {
+  display: grid;
+  grid-template-columns: 150px 90px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.incident-timeline__time {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.incident-timeline__type {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incident-timeline__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.incident-timeline__item--note .incident-timeline__type,
+.incident-timeline__item--incident .incident-timeline__type {
+  color: var(--color-primary-text);
+}
+
+.incident-note-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+/* --- what changed ----------------------------------------------------------------------------- */
+
+.incident-changes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-changes__item {
+  display: grid;
+  grid-template-columns: 120px 150px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.incident-changes__before {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.incident-changes__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --- forms ------------------------------------------------------------------------------------ */
+
+.incident-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.incident-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.incident-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.incident-field--grow {
+  flex: 1 1 320px;
+}
+
+.incident-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.incident-field__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.incident-field__error {
+  color: var(--color-error-text);
+  font-size: var(--fs-sm);
+}
+
+.incident-input,
+.incident-textarea {
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.incident-input {
+  height: 32px;
+}
+
+.incident-textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.incident-textarea--mono {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-sm);
+}
+
+.incident-input:focus-visible,
+.incident-textarea:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.incident-check {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-right: var(--space-3);
+}
+
+.incident-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-chip {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px var(--space-1) 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: var(--fs-sm);
+}
+
+.incident-chip__remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}

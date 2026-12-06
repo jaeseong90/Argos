@@ -39,7 +39,7 @@ class TemplateRendererTest {
   @DisplayName(
       "T-SEC-39 T-API-008 the allowed template variables equal the snapshot template-variables.txt"
           + " (app, env, instance, service, host, metric, value, threshold, severity, duration,"
-          + " started_at, link, runbook, rule)")
+          + " started_at, link, runbook, rule, and ack_link of ADR-0010 C-285 (3))")
   void variableSetSnapshot() throws IOException {
     List<String> snapshot;
     try (InputStream in =
@@ -136,5 +136,8 @@ class TemplateRendererTest {
     assertThat(DeepLinks.alert("https://a.example", 3, "dev", TargetType.SERVICE, -1L, at, event))
         .as("64-bit service keys are unsigned decimal")
         .contains("&f.service=18446744073709551615&");
+    assertThat(DeepLinks.alert("https://a.example/", 3, "dev", TargetType.SLO, 12L, at, event))
+        .as("an SLO alert links its SLO detail (ADR-0010 C-285 (9))")
+        .isEqualTo("https://a.example/slos/12");
   }
 }

@@ -13,14 +13,17 @@
       "ruleDisabled": "rule disabled",
       "ruleDeleted": "rule deleted",
       "noData": "no data",
-      "dataReturned": "data returned"
+      "dataReturned": "data returned",
+      "unacked": "acknowledgement taken back",
+      "ackExpired": "acknowledgement expired"
     },
     "targetType": {
       "app": "Application",
       "instance": "Instance",
       "service": "Service",
       "extHost": "External host",
-      "server": "Server"
+      "server": "Server",
+      "slo": "SLO"
     },
     "delivery": {
       "pending": "pending",
@@ -64,7 +67,8 @@
     "tabs": "Alert history views",
     "tab": {
       "history": "Events",
-      "stats": "Statistics"
+      "stats": "Statistics",
+      "health": "Setup health"
     },
     "column": {
       "ts": "Time",
@@ -88,7 +92,9 @@
       "editRule": "Edit rule",
       "ack": "Acknowledge",
       "mute": "Mute target",
-      "more": "More actions for this alert"
+      "more": "More actions for this alert",
+      "unack": "Take back ACK",
+      "evidence": "Evidence"
     },
     "ack": {
       "title": "Acknowledge alert",
@@ -96,7 +102,11 @@
       "note": "Note (optional)",
       "count": "{{n}} / {{max}} characters",
       "tooLong": "The note is too long: at most 512 characters and 1 KB.",
-      "conflict": "This alert is no longer firing: someone acknowledged it or it recovered. The list has been refreshed."
+      "conflict": "This alert is no longer firing: someone acknowledged it or it recovered. The list has been refreshed.",
+      "expiry": "Acknowledgement expires",
+      "expiryNever": "Never",
+      "expiryHours_one": "After {{count}} hour",
+      "expiryHours_other": "After {{count}} hours"
     },
     "pinned": {
       "titleAll": "Active alerts in all applications",
@@ -109,7 +119,15 @@
       "none": "No alert is firing or acknowledged now.",
       "ackedBy": "acknowledged by",
       "truncated": "Only the newest 1,000 active alerts are listed.",
-      "noneNext": "This is the healthy normal. Alerts appear here as soon as a rule fires."
+      "noneNext": "This is the healthy normal. Alerts appear here as soon as a rule fires.",
+      "firingFor": "Firing for longer than",
+      "firingForOption": {
+        "all": "Any time",
+        "15m": "15 min",
+        "1h": "1 hour",
+        "24h": "24 hours"
+      },
+      "ackUntil": "ACK until {{time}}"
     },
     "channelStatus": {
       "title": "Channel status",
@@ -150,7 +168,8 @@
     "description": "Every alert and what happened to it: the alerts active now, every state change in the range and who was told.",
     "inhibitedBy": "Held by",
     "inhibitedByUnknown": "an alert (no longer in the history)",
-    "inhibitedTitle": "The notification was held by an inhibition rule; the state change is recorded."
+    "inhibitedTitle": "The notification was held by an inhibition rule; the state change is recorded.",
+    "maintenanceTitle": "The notification was held by a maintenance window; the alert was evaluated and recorded as usual."
   },
   "stats": {
     "titleAll": "Alert statistics of all applications",
@@ -385,6 +404,7 @@
       "target_instance": "Instances",
       "target_service": "Services",
       "target_host": "External hosts",
+      "target_slo": "SLO",
       "window": "Evaluation window",
       "for": "Duration (for)",
       "evaluation_unit": "Evaluated per",
@@ -409,7 +429,10 @@
       "renotify_interval": "Renotify every",
       "runbook_url": "Runbook URL",
       "message_template": "Message template",
-      "labels": "Labels"
+      "labels": "Labels",
+      "renotify_max": "Renotify at most",
+      "on_fire_capture": "Capture on critical",
+      "declare_incident": "Declare incident"
     },
     "hints": {
       "env": "Leave empty to watch every environment of the application.",
@@ -428,7 +451,10 @@
       "runbook": "An http or https link sent with the notification.",
       "metricUnavailable": "This version does not compute this metric: the rule never fires.",
       "notComputed": "not computed",
-      "labels": "Up to 10 labels for notification policies and inhibition rules, for example team = payments. Built-in labels (app, env, severity, ...) are added automatically."
+      "labels": "Up to 10 labels for notification policies and inhibition rules, for example team = payments. Built-in labels (app, env, severity, ...) are added automatically.",
+      "renotifyMax": "Renotifications of one firing at most; 0 is unlimited.",
+      "onFireCapture": "When the alert becomes critical, the server requests this from the affected instances (up to 3) once.",
+      "declareIncident": "A critical firing declares an incident, or joins the open incident of the application."
     },
     "unit": {
       "seconds": "s",
@@ -467,14 +493,18 @@
       "instance_state": "Instance down",
       "error_group_new": "New error group",
       "log_errors": "Error log lines per minute",
-      "jvm_crashes": "JVM crashes"
+      "jvm_crashes": "JVM crashes",
+      "slo_burn_rate": "SLO burn rate",
+      "slo_budget_remaining": "SLO budget left",
+      "active_longest_ms": "Longest running transaction"
     },
     "targetType": {
       "app": "Application",
       "instance": "Instance",
       "service": "Service",
       "extHost": "External host",
-      "server": "Argos server"
+      "server": "Argos server",
+      "slo": "SLO"
     },
     "kind": {
       "http": "Requests (HTTP)",
@@ -642,6 +672,15 @@
       "inhibitionRules": "Can be held by",
       "unitLabels": "instance, service and host labels depend on the unit and are not shown.",
       "open": "Open notification routing"
+    },
+    "onFireCapture": {
+      "none": "Nothing",
+      "thread_dump": "Thread dump",
+      "thread_dump_and_histogram": "Thread dump and heap histogram"
+    },
+    "declareIncident": {
+      "off": "Off",
+      "on_critical": "On critical"
     }
   },
   "routing": {
@@ -773,7 +812,9 @@
       "op": "Operator",
       "value": "Value",
       "valuesHelp": "Comma separated values",
-      "builtinLabels": "Built-in labels: app, env, app_group, severity, rule, metric, target_type, instance, service, host. Rules can add their own."
+      "builtinLabels": "Built-in labels: app, env, app_group, severity, rule, metric, target_type, instance, service, host. Rules can add their own.",
+      "renotifyMax": "Renotify at most",
+      "renotifyMaxHelp": "Renotifications of this policy's interval per firing; 0 is unlimited."
     },
     "op": {
       "eq": "equals",
@@ -795,6 +836,258 @@
       "channelMissing": "A chosen channel no longer exists.",
       "invalid": "Invalid value.",
       "limit": "The limit is reached. Delete one first."
+    }
+  },
+  "bulk": {
+    "ackTitle_one": "Acknowledge {{count}} alert",
+    "ackTitle_other": "Acknowledge {{count}} alerts",
+    "muteTitle_one": "Mute {{count}} alert",
+    "muteTitle_other": "Mute {{count}} alerts",
+    "ackSubmit": "Acknowledge",
+    "muteSubmit": "Mute",
+    "selectRow": "Select this alert",
+    "selectAll": "Select all",
+    "selectNone": "Clear selection",
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "ack": "Acknowledge selected",
+    "mute": "Mute selected",
+    "result": {
+      "acked_one": "{{count}} acknowledged",
+      "acked_other": "{{count}} acknowledged",
+      "muted_one": "{{count}} muted",
+      "muted_other": "{{count}} muted",
+      "not_found_one": "{{count}} not found or not visible",
+      "not_found_other": "{{count}} not found or not visible",
+      "not_firing_one": "{{count}} no longer firing",
+      "not_firing_other": "{{count}} no longer firing",
+      "duplicate_one": "{{count}} already covered by the same mute",
+      "duplicate_other": "{{count}} already covered by the same mute",
+      "limit_exceeded_one": "{{count}} not muted: the limit of 200 maintenance windows is reached",
+      "limit_exceeded_other": "{{count}} not muted: the limit of 200 maintenance windows is reached"
+    }
+  },
+  "captures": {
+    "title": "Evidence captured automatically",
+    "close": "Close",
+    "empty": {
+      "title": "Nothing was captured",
+      "description": "The rule captures a thread dump when the alert becomes critical, if its option is on."
+    },
+    "kind": {
+      "thread_dump": "Thread dump",
+      "heap_histogram": "Heap histogram"
+    },
+    "noInstance": "No instance",
+    "skip": {
+      "no_instance": "Skipped: no live instance",
+      "server_cap": "Skipped: server limit of 20 captures in 10 minutes",
+      "in_flight": "Skipped: another command was still running",
+      "rate_limited": "Skipped: per-instance command limit",
+      "cooldown": "Skipped: the command is cooling down",
+      "instance_offline": "Skipped: the instance went offline",
+      "secret_unavailable": "Skipped: no master key to store the result",
+      "maintenance": "Skipped: a maintenance window covers this alert",
+      "error": "Skipped: the command could not be issued"
+    },
+    "status": {
+      "queued": "Queued",
+      "sent": "Running",
+      "done": "Done",
+      "failed": "Failed",
+      "expired": "Expired",
+      "rejected": "Rejected"
+    },
+    "open": "Open"
+  },
+  "health": {
+    "title": "Alert setup health",
+    "description": "Settings that would keep an alert from reaching anyone during an outage.",
+    "caption": "Alert setup findings",
+    "fix": "Fix",
+    "empty": {
+      "title": "No problems found",
+      "description": "Every enabled rule reaches someone and every channel works."
+    },
+    "column": {
+      "severity": "Severity",
+      "kind": "Problem",
+      "target": "Target",
+      "fix": "Fix"
+    },
+    "severity": {
+      "critical": "Critical",
+      "warn": "Warning",
+      "info": "Info"
+    },
+    "count": {
+      "critical_one": "{{count}} critical",
+      "critical_other": "{{count}} critical",
+      "warn_one": "{{count}} warning",
+      "warn_other": "{{count}} warnings",
+      "info_one": "{{count}} info",
+      "info_other": "{{count}} info"
+    },
+    "target": {
+      "rule": "Rule",
+      "alert": "Alert",
+      "channel": "Channel",
+      "team": "Team",
+      "policy": "Notification policy",
+      "maintenance": "Maintenance window",
+      "app": "Application",
+      "server": "Server settings"
+    },
+    "kind": {
+      "rule_no_recipients": "An enabled rule reaches nobody (no channel, policy, team or subscription)",
+      "rule_no_data": "A rule has no data an hour after its creation, or has been NO_DATA for more than 24 hours",
+      "alert_unacked": "An alert has been firing for more than 24 hours without an acknowledgement",
+      "channel_failing": "A channel is failing",
+      "channel_never_succeeded": "A channel has never delivered successfully",
+      "channel_unused": "A channel is not used by any rule, policy or team",
+      "team_no_recipients": "A team with services reaches nobody",
+      "team_members_without_email": "Some members of a team with member e-mail have no address",
+      "smtp_missing": "E-mail targets exist but the server has no SMTP server",
+      "maintenance_long": "A maintenance window runs for more than 7 days without a break",
+      "app_no_rules": "An application has no enabled alert rule",
+      "escalation_step_empty": "An escalation step has no target"
+    }
+  },
+  "maintenance": {
+    "title": "Maintenance windows",
+    "description": "During a window the covered alerts are still evaluated and recorded; only their notifications are held. Alerts still firing when it ends get one notice.",
+    "heldBy": "Held by maintenance",
+    "empty": {
+      "title": "No maintenance windows",
+      "description": "Create a window before planned work so that its alerts do not page anyone."
+    },
+    "section": {
+      "active_one": "Active now ({{count}})",
+      "active_other": "Active now ({{count}})",
+      "upcoming_one": "Upcoming ({{count}})",
+      "upcoming_other": "Upcoming ({{count}})",
+      "recurring_one": "Recurring ({{count}})",
+      "recurring_other": "Recurring ({{count}})",
+      "past_one": "Recent past ({{count}})",
+      "past_other": "Recent past ({{count}})",
+      "activeNone": "No window is active now."
+    },
+    "column": {
+      "name": "Name",
+      "scope": "Scope",
+      "schedule": "Schedule",
+      "when": "When",
+      "reason": "Reason"
+    },
+    "scope": {
+      "allApps": "All applications",
+      "group": "Group",
+      "team": "Team",
+      "envs_one": "{{count}} environment",
+      "envs_other": "{{count}} environments",
+      "instances_one": "{{count}} instance",
+      "instances_other": "{{count}} instances",
+      "rules_one": "{{count}} rule",
+      "rules_other": "{{count}} rules"
+    },
+    "schedule": {
+      "weekly": "Every {{days}} at {{time}} for {{minutes}} min ({{zone}})",
+      "until": "until {{date}}"
+    },
+    "status": {
+      "endsAt": "Ends {{time}}",
+      "startsAt": "Starts {{time}}",
+      "nextAt": "Next {{time}}",
+      "endedAt": "Ended {{time}}"
+    },
+    "action": {
+      "new": "New window",
+      "edit": "Edit",
+      "end": "End now",
+      "delete": "Delete",
+      "more": "More actions for this window"
+    },
+    "origin": {
+      "mute": "Mute"
+    },
+    "delete": {
+      "title": "Delete maintenance window",
+      "body": "An active window ends with its deletion: the alerts still firing get one notice."
+    },
+    "editor": {
+      "new": "New maintenance window",
+      "edit": "Edit maintenance window",
+      "save": "Save"
+    },
+    "field": {
+      "name": "Name",
+      "reason": "Reason (optional)",
+      "scope": "Scope",
+      "allApps": "All applications and the server's own rules",
+      "apps": "Applications",
+      "groups": "Application groups",
+      "teams": "Teams (their services)",
+      "envs": "Environments (optional)",
+      "instances": "Instance IDs (optional)",
+      "rules": "Rules (optional)",
+      "listHint": "Comma separated",
+      "schedule": "Schedule",
+      "start": "Start",
+      "end": "End",
+      "days": "Days",
+      "startTime": "Start time ({{zone}})",
+      "duration": "Duration (minutes)",
+      "until": "Last day (optional)"
+    },
+    "kind": {
+      "once": "Once",
+      "weekly": "Every week"
+    },
+    "day": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "error": {
+      "name": "Enter a name of 1 to 100 characters.",
+      "scope": "Choose at least one application, group or team.",
+      "instances": "Instance IDs are numbers separated by commas.",
+      "list": "Each list holds at most 50 entries.",
+      "start": "Enter the start.",
+      "end": "The end must be after the start.",
+      "tooLong": "A one-off window lasts at most 30 days.",
+      "past": "The window must end in the future.",
+      "days": "Choose at least one day.",
+      "time": "Enter the start time as HH:mm.",
+      "duration": "The duration is 5 to 1,440 minutes."
+    }
+  },
+  "chips": {
+    "unknown": "Unknown ({{id}})",
+    "remove": "Remove",
+    "add": "Add…"
+  },
+  "escalation": {
+    "title": "Escalation steps",
+    "help": "When an alert stays firing without an acknowledgement or a recovery, each step notifies more targets (at most {{max}} steps). An acknowledgement, a recovery and a maintenance window stop the clock; taking the acknowledgement back and its expiry restart it.",
+    "step": "Step {{n}}",
+    "afterMinutes": "After (minutes)",
+    "includeWarn": "Warning alerts too (default: critical only)",
+    "channels": "Channels",
+    "teams": "Teams",
+    "users": "Users",
+    "empty": "This step has no target yet.",
+    "remove": "Remove step",
+    "add": "Add step",
+    "error": {
+      "outOfRange": "Enter 5 to 1,440 minutes.",
+      "notAscending": "Each step must come later than the one before.",
+      "tooMany": "Too many entries.",
+      "invalid": "Check this value."
     }
   }
 }

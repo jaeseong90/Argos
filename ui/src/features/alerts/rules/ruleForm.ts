@@ -35,6 +35,7 @@ export const TARGET_TYPES: readonly AlertTargetType[] = [
   'service',
   'ext_host',
   'server',
+  'slo',
 ];
 export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
@@ -82,6 +83,8 @@ export interface RuleForm {
   readonly serviceIds: string;
   /** External host keys (ext_host target), comma separated decimal ids. */
   readonly hostIds: string;
+  /** The SLO id of an slo target (ADR-0010 C-285 (9)), decimal, or ''. */
+  readonly sloId: string;
   readonly kind: RuleKind;
   readonly metric: string;
   readonly window: string;
@@ -105,6 +108,26 @@ export interface RuleForm {
   readonly messageTemplate: string;
   /** The rule's own labels (ADR-0010 C-274 (1)), as rows. */
   readonly labels: readonly LabelRow[];
+  /** Renotifications of one firing at most, '0' unlimited (ADR-0010 C-285 (3)). */
+  readonly renotifyMax: string;
+  /** Evidence captured on a critical firing (ADR-0010 C-285 (6)). */
+  readonly onFireCapture: OnFireCapture;
+  /** Whether a critical firing declares an incident (ADR-0010 C-285 (8)). */
+  readonly declareIncident: DeclareIncident;
+}
+
+/** The rule options of ADR-0010 C-285 (6), (8). */
+export const ON_FIRE_CAPTURES = ['none', 'thread_dump', 'thread_dump_and_histogram'] as const;
+export type OnFireCapture = (typeof ON_FIRE_CAPTURES)[number];
+export const DECLARE_INCIDENTS = ['off', 'on_critical'] as const;
+export type DeclareIncident = (typeof DECLARE_INCIDENTS)[number];
+
+function captureOf(value: unknown): OnFireCapture {
+  return ON_FIRE_CAPTURES.find((v) => v === value) ?? 'none';
+}
+
+function incidentOf(value: unknown): DeclareIncident {
+  return DECLARE_INCIDENTS.find((v) => v === value) ?? 'off';
 }
 
 /** A new rule: error rate of the application (the defaults of the server where it has them). */
@@ -120,6 +143,7 @@ export function emptyForm(appId: number | null): RuleForm {
     instanceIds: '',
     serviceIds: '',
     hostIds: '',
+    sloId: '',
     kind: 'HTTP',
     metric: 'error_rate',
     window: '5m',
@@ -141,6 +165,9 @@ export function emptyForm(appId: number | null): RuleForm {
     runbookUrl: '',
     messageTemplate: '',
     labels: [],
+    renotifyMax: '0',
+    onFireCapture: 'none',
+    declareIncident: 'off',
   };
 }
 
@@ -171,7 +198,12 @@ type RuleLike = Pick<
   | 'renotify_interval'
   | 'runbook_url'
   | 'message_template'
-> & { readonly labels?: Readonly<Record<string, string>> };
+> & {
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly renotify_max?: number;
+  readonly on_fire_capture?: string;
+  readonly declare_incident?: string;
+};
 
 function idsText(target: RuleLike['target'], type: AlertTargetType): string {
   return target.type === type ? target.ids.join(', ') : '';
@@ -196,6 +228,7 @@ export function formFromRule(rule: RuleLike | AlertRule, appOverride?: number | 
     instanceIds: idsText(rule.target, 'instance'),
     serviceIds: idsText(rule.target, 'service'),
     hostIds: idsText(rule.target, 'ext_host'),
+    sloId: idsText(rule.target, 'slo'),
     kind: rule.kind,
     metric: rule.metric,
     window: rule.window,
@@ -225,6 +258,9 @@ export function formFromRule(rule: RuleLike | AlertRule, appOverride?: number | 
     runbookUrl: rule.runbook_url ?? '',
     messageTemplate: rule.message_template ?? '',
     labels: labelRowsOf(rule.labels),
+    renotifyMax: String(rule.renotify_max ?? 0),
+    onFireCapture: captureOf(rule.on_fire_capture),
+    declareIncident: incidentOf(rule.declare_incident),
   };
 }
 
@@ -263,6 +299,7 @@ export type RuleField =
   | 'target_instance'
   | 'target_service'
   | 'target_host'
+  | 'target_slo'
   | 'window'
   | 'for'
   | 'evaluation_unit'
@@ -281,7 +318,10 @@ export type RuleField =
   | 'renotify_interval'
   | 'runbook_url'
   | 'message_template'
-  | 'labels';
+  | 'labels'
+  | 'renotify_max'
+  | 'on_fire_capture'
+  | 'declare_incident';
 
 /** Error codes of the client checks (and of mapped server details); the editor translates them. */
 export type FieldError =
@@ -326,6 +366,8 @@ function idsField(type: AlertTargetType): RuleField | null {
       return 'target_service';
     case 'ext_host':
       return 'target_host';
+    case 'slo':
+      return 'target_slo';
     case 'app':
     case 'server':
       return null;
@@ -340,6 +382,8 @@ function idsOf(form: RuleForm): string {
       return form.serviceIds;
     case 'ext_host':
       return form.hostIds;
+    case 'slo':
+      return form.sloId;
     case 'app':
     case 'server':
       return '';
@@ -403,6 +447,9 @@ export function validateForm(form: RuleForm): FieldErrors {
     const ids = parseIds(idsOf(form));
     if (ids.length > RULE_LIMITS.targetIds || ids.some((id) => !IDS.test(id))) {
       errors[field] = 'ids';
+    } else if (form.targetType === 'slo' && ids.length !== 1) {
+      // ADR-0010 C-285 (9): an SLO rule watches exactly one SLO.
+      errors[field] = 'required';
     }
   }
   checkDuration(errors, 'window', form.window, {
@@ -488,6 +535,13 @@ export function validateForm(form: RuleForm): FieldErrors {
     errors.renotify_interval = 'duration';
   } else if (renotify !== 0 && renotify < RULE_LIMITS.minRenotifyS) {
     errors.renotify_interval = 'outOfRange';
+  }
+  const renotifyMax = form.renotifyMax.trim();
+  if (!/^\d{1,3}$/.test(renotifyMax) || Number(renotifyMax) > 100) {
+    errors.renotify_max = 'outOfRange';
+  }
+  if (form.onFireCapture !== 'none' && form.targetType === 'server') {
+    errors.on_fire_capture = 'notForTarget';
   }
   const runbook = form.runbookUrl.trim();
   if (
@@ -576,6 +630,9 @@ export function toRequest(form: RuleForm): AlertRuleRequest {
     channels: { warn: [...form.channelsWarn], critical: [...form.channelsCritical] },
     renotify_interval: form.renotifyInterval.trim(),
     labels: labelsOf(form.labels),
+    renotify_max: Number(form.renotifyMax.trim() === '' ? '0' : form.renotifyMax.trim()),
+    on_fire_capture: form.onFireCapture,
+    declare_incident: form.declareIncident,
   };
   if (form.templateKey !== null) {
     body.template_key = form.templateKey;
@@ -620,8 +677,14 @@ export function toPreviewRequest(form: RuleForm, placeholderName: string): Alert
 
 // --- server errors --------------------------------------------------------------------------------
 
-/** The form field of a server error detail (`target.app_id`, `condition.warn`, ...), or null. */
-export function fieldOfDetail(field: string | null): RuleField | null {
+/**
+ * The form field of a server error detail (`target.app_id`, `condition.warn`, ...), or null.
+ * `target.ids` lands on the id field of the form's target type (instance when unknown).
+ */
+export function fieldOfDetail(
+  field: string | null,
+  targetType?: AlertTargetType,
+): RuleField | null {
   if (field === null) {
     return null;
   }
@@ -642,6 +705,9 @@ export function fieldOfDetail(field: string | null): RuleField | null {
     case 'runbook_url':
     case 'message_template':
     case 'labels':
+    case 'renotify_max':
+    case 'on_fire_capture':
+    case 'declare_incident':
       return head;
     case 'target.app_id':
       return 'target_app';
@@ -650,7 +716,7 @@ export function fieldOfDetail(field: string | null): RuleField | null {
     case 'target.type':
       return 'target_type';
     case 'target.ids':
-      return 'target_instance';
+      return (targetType === undefined ? null : idsField(targetType)) ?? 'target_instance';
     case 'condition':
     case 'condition.warn':
       return 'warn';
@@ -725,6 +791,7 @@ export const DIFF_FIELDS = [
   'mute_schedules',
   'renotify_interval',
   'message_template',
+  'on_fire_capture',
 ] as const;
 export type DiffField = (typeof DIFF_FIELDS)[number];
 
@@ -751,6 +818,7 @@ type Comparable = Pick<
   | 'mute_schedules'
   | 'renotify_interval'
   | 'message_template'
+  | 'on_fire_capture'
 >;
 
 function canonical(field: DiffField, rule: Comparable): unknown {
@@ -792,6 +860,8 @@ function canonical(field: DiffField, rule: Comparable): unknown {
       return rule.message_template === undefined || rule.message_template.trim() === ''
         ? null
         : rule.message_template;
+    case 'on_fire_capture':
+      return rule.on_fire_capture ?? 'none';
   }
 }
 
@@ -830,6 +900,7 @@ function defaultsComparable(defaults: AlertRuleDefaults): Comparable {
     ),
     renotify_interval: defaults.renotify_interval,
     ...(defaults.message_template === null ? {} : { message_template: defaults.message_template }),
+    on_fire_capture: defaults.on_fire_capture,
   };
 }
 

@@ -363,14 +363,17 @@ export function isoSeconds(ms: number): string {
 /**
  * The absolute range of the history checks: from an hour before the seed alert fired (at least
  * two hours back) to the start of the current minute, so it holds the seed alert and nothing that
- * happens while the check runs.
+ * happens while the check runs. A check that runs in the minute the seed alert fired (the stack
+ * becomes ready seconds after it) ends the range at the next minute instead, which still holds
+ * the seed alert: the start of the current minute would leave it out.
  */
 export function alertsWindow(
   alert: ManifestAlert,
   now: number = Date.now(),
 ): { from: string; to: string } {
-  const to = floorMinute(now);
-  const from = floorMinute(Math.min(Date.parse(alert.fired_at) - HOUR, to - 2 * HOUR));
+  const fired = Date.parse(alert.fired_at);
+  const to = Math.max(floorMinute(now), ceilMinute(fired + 1));
+  const from = floorMinute(Math.min(fired - HOUR, to - 2 * HOUR));
   return { from: isoSeconds(from), to: isoSeconds(to) };
 }
 

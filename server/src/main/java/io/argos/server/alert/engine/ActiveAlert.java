@@ -31,6 +31,10 @@ import java.util.UUID;
  * @param ackedAt the acknowledgement time, or null
  * @param note the acknowledgement note (untrusted text), or null
  * @param deeplink the 14 §6 deep link
+ * @param ackExpiresAt when the acknowledgement expires (ADR-0010 C-285 (4)), or null
+ * @param maintenanceId the maintenance window that holds the alert's notifications now (C-285 (2)),
+ *     or null
+ * @param maintenanceName that window's name (operator text), or null
  */
 public record ActiveAlert(
     UUID eventId,
@@ -53,4 +57,58 @@ public record ActiveAlert(
     String ackedByName,
     Instant ackedAt,
     String note,
-    String deeplink) {}
+    String deeplink,
+    Instant ackExpiresAt,
+    UUID maintenanceId,
+    String maintenanceName) {
+
+  /** An active alert without an acknowledgement expiry or maintenance (before C-285). */
+  public ActiveAlert(
+      UUID eventId,
+      Instant ts,
+      Integer appId,
+      String appName,
+      String env,
+      String targetType,
+      String targetId,
+      String targetName,
+      UUID ruleId,
+      String ruleName,
+      String ruleMetric,
+      String severity,
+      String state,
+      Double value,
+      Double threshold,
+      int durationS,
+      UUID ackedBy,
+      String ackedByName,
+      Instant ackedAt,
+      String note,
+      String deeplink) {
+    this(
+        eventId,
+        ts,
+        appId,
+        appName,
+        env,
+        targetType,
+        targetId,
+        targetName,
+        ruleId,
+        ruleName,
+        ruleMetric,
+        severity,
+        state,
+        value,
+        threshold,
+        durationS,
+        ackedBy,
+        ackedByName,
+        ackedAt,
+        note,
+        deeplink,
+        null,
+        null,
+        null);
+  }
+}

@@ -47,6 +47,8 @@ import java.util.UUID;
  * @param labels the rule's own labels (ADR-0010 C-274 (1)): at most 10, keys {@code
  *     [a-z_][a-z0-9_]{0,31}} other than the built-in label names, values of 1 to 64 characters;
  *     sorted by key
+ * @param options the outage preparedness options (ADR-0010 C-285): renotify limit, evidence capture
+ *     on a critical firing, incident declaration
  */
 public record RuleSpec(
     String name,
@@ -70,7 +72,8 @@ public record RuleSpec(
     Duration renotifyInterval,
     String runbookUrl,
     String messageTemplate,
-    Map<String, String> labels) {
+    Map<String, String> labels,
+    Options options) {
 
   /** Validates the references and copies the lists. */
   public RuleSpec {
@@ -89,6 +92,57 @@ public record RuleSpec(
     activeTime = List.copyOf(activeTime);
     muteSchedules = List.copyOf(muteSchedules);
     labels = labels == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(labels));
+    options = options == null ? Options.DEFAULT : options;
+  }
+
+  /** A rule with the default options (rules and templates made before ADR-0010 C-285). */
+  public RuleSpec(
+      String name,
+      boolean enabled,
+      String templateKey,
+      Integer templateVersion,
+      Target target,
+      Kind kind,
+      String metric,
+      Duration window,
+      Duration forDuration,
+      EvaluationUnit evaluationUnit,
+      Condition condition,
+      Recover recover,
+      int minSamples,
+      NoData noData,
+      Duration warmupGrace,
+      List<ActiveTime> activeTime,
+      List<MuteSchedule> muteSchedules,
+      Channels channels,
+      Duration renotifyInterval,
+      String runbookUrl,
+      String messageTemplate,
+      Map<String, String> labels) {
+    this(
+        name,
+        enabled,
+        templateKey,
+        templateVersion,
+        target,
+        kind,
+        metric,
+        window,
+        forDuration,
+        evaluationUnit,
+        condition,
+        recover,
+        minSamples,
+        noData,
+        warmupGrace,
+        activeTime,
+        muteSchedules,
+        channels,
+        renotifyInterval,
+        runbookUrl,
+        messageTemplate,
+        labels,
+        Options.DEFAULT);
   }
 
   /** A rule without labels (rules and templates made before ADR-0010 C-274). */
@@ -136,7 +190,8 @@ public record RuleSpec(
         renotifyInterval,
         runbookUrl,
         messageTemplate,
-        Map.of());
+        Map.of(),
+        Options.DEFAULT);
   }
 
   /** The same rule with {@code enabled} changed. */
@@ -163,7 +218,8 @@ public record RuleSpec(
         renotifyInterval,
         runbookUrl,
         messageTemplate,
-        labels);
+        labels,
+        options);
   }
 
   /** The same rule for another application and environment (rule clone, 14 §4.13). */
@@ -190,7 +246,90 @@ public record RuleSpec(
         renotifyInterval,
         runbookUrl,
         messageTemplate,
-        labels);
+        labels,
+        options);
+  }
+
+  /** The same rule with other options (ADR-0010 C-285). */
+  public RuleSpec withOptions(Options value) {
+    return new RuleSpec(
+        name,
+        enabled,
+        templateKey,
+        templateVersion,
+        target,
+        kind,
+        metric,
+        window,
+        forDuration,
+        evaluationUnit,
+        condition,
+        recover,
+        minSamples,
+        noData,
+        warmupGrace,
+        activeTime,
+        muteSchedules,
+        channels,
+        renotifyInterval,
+        runbookUrl,
+        messageTemplate,
+        labels,
+        value);
+  }
+
+  /**
+   * The outage preparedness options of a rule (ADR-0010 C-285 (3), (6), (8)).
+   *
+   * @param renotifyMax renotifications of one firing at most, 0: unlimited (at most 100)
+   * @param onFireCapture the evidence the server captures when the alert becomes critical FIRING
+   * @param declareIncident whether a critical firing declares an incident (or joins the open one of
+   *     the application)
+   */
+  public record Options(int renotifyMax, Capture onFireCapture, DeclareIncident declareIncident) {
+
+    /** No renotify limit, no capture, no incident. */
+    public static final Options DEFAULT = new Options(0, Capture.NONE, DeclareIncident.OFF);
+
+    /** Renotifications at most. */
+    public static final int MAX_RENOTIFY = 100;
+
+    /** Validates. */
+    public Options {
+      if (renotifyMax < 0 || renotifyMax > MAX_RENOTIFY) {
+        throw new IllegalArgumentException("renotifyMax out of range: " + renotifyMax);
+      }
+      onFireCapture = onFireCapture == null ? Capture.NONE : onFireCapture;
+      declareIncident = declareIncident == null ? DeclareIncident.OFF : declareIncident;
+    }
+  }
+
+  /** Evidence captured on a critical firing ({@code on_fire_capture}, C-285 (6)). */
+  public enum Capture {
+    /** Nothing. */
+    NONE,
+    /** One thread dump per instance. */
+    THREAD_DUMP,
+    /** A thread dump, then a heap histogram (an administrator command; it runs a full GC). */
+    THREAD_DUMP_AND_HISTOGRAM;
+
+    /** The API value. */
+    public String wire() {
+      return RuleSpec.wire(this);
+    }
+  }
+
+  /** Incident declaration of a rule ({@code declare_incident}, C-285 (8)). */
+  public enum DeclareIncident {
+    /** Never. */
+    OFF,
+    /** When the alert becomes critical FIRING. */
+    ON_CRITICAL;
+
+    /** The API value. */
+    public String wire() {
+      return RuleSpec.wire(this);
+    }
   }
 
   /** Lower-case wire name of an enum constant. */
@@ -217,7 +356,12 @@ public record RuleSpec(
     /** Outgoing call hosts of the application. */
     EXT_HOST,
     /** The server itself (self rules, no application). */
-    SERVER;
+    SERVER,
+    /**
+     * One SLO of the application (ADR-0010 C-285 (9)): {@code ids} names exactly one {@code
+     * slos.id}; the metrics {@code slo_burn_rate} and {@code slo_budget_remaining} only.
+     */
+    SLO;
 
     /** The wire name ({@code app}, {@code instance}, ...). */
     public String wire() {

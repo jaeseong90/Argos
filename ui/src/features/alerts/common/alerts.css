@@ -800,3 +800,137 @@
   min-width: 0;
   color: var(--sev-warn-text);
 }
+
+/* Outage preparedness (ADR-0010 C-285): the active list's toolbar and selection, maintenance
+   holds, the health check, the automatic evidence and the maintenance editor. */
+.alerts-pinned__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.alerts-pinned__bulk {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* With the selection box the row has three columns: the box, the alert (all the free width) and
+   the actions; with two columns the box took the alert's column and squeezed the alert. */
+.alerts-pinned__row--selectable {
+  grid-template-columns: auto minmax(0, 1fr) minmax(112px, max-content);
+}
+
+.alerts-pinned__select {
+  flex: none;
+  margin: 0;
+}
+
+.alerts-pinned__maintenance {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 220px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.alerts-health__severity {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+
+.alerts-health__severity--critical {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--sev-critical-text);
+  font-weight: 600;
+}
+
+.alerts-health__severity--warn {
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-pill-bg);
+  color: var(--sev-warn-text);
+  font-weight: 600;
+}
+
+.alerts-health__severity--info {
+  color: var(--color-text-muted);
+}
+
+.alerts-captures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerts-captures__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.alerts-captures__kind {
+  font-weight: 600;
+}
+
+.alerts-captures__skip {
+  color: var(--sev-warn-text);
+}
+
+.alerts-bulk-result {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.alerts-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-3);
+}
+
+.alerts-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.alerts-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.maintenance-name,
+.maintenance-scope {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.maintenance-scope__part:not(:last-of-type)::after {
+  content: ',';
+}

@@ -26,7 +26,6 @@ import io.argos.server.storage.postgres.alert.rule.AlertEventRepository.EventRow
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.AlertRuleRow;
 import io.argos.server.storage.postgres.alert.rule.AlertStateRepository;
-import io.argos.server.storage.postgres.alert.rule.MuteRepository;
 import io.argos.server.storage.query.DictionaryNames;
 import io.argos.server.storage.query.lookup.AppDirectory;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -132,8 +131,6 @@ class InhibitionTimingTest {
             })
         .when(eventStore)
         .insert(any());
-    MuteRepository mutes = mock(MuteRepository.class);
-    when(mutes.current(any())).thenReturn(List.of());
     AppDirectory apps = mock(AppDirectory.class);
     when(apps.app(anyInt()))
         .thenReturn(Optional.of(new AppDirectory.AppInfo(1, "shop", "prod", 1000, 500, "retail")));
@@ -193,7 +190,6 @@ class InhibitionTimingTest {
             ruleStore,
             stateStore,
             eventStore,
-            mutes,
             apps,
             mock(DictionaryNames.class),
             mock(SessionRegistry.class),

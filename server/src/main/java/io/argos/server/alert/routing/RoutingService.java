@@ -526,6 +526,22 @@ public class RoutingService {
         && repository.liveUsers(spec.users()).size() != spec.users().size()) {
       e = invalid(e).detail("users", "user_not_found");
     }
+    for (int i = 0; i < spec.escalation().size(); i++) {
+      EscalationStep step = spec.escalation().get(i);
+      String at = "escalation[" + i + "]";
+      if (!step.channels().isEmpty()
+          && repository.liveChannels(step.channels()).size() != step.channels().size()) {
+        e = invalid(e).detail(at + ".channels", "channel_not_found");
+      }
+      if (!step.teams().isEmpty()
+          && repository.liveTeams(step.teams()).size() != step.teams().size()) {
+        e = invalid(e).detail(at + ".teams", "team_not_found");
+      }
+      if (!step.users().isEmpty()
+          && repository.liveUsers(step.users()).size() != step.users().size()) {
+        e = invalid(e).detail(at + ".users", "user_not_found");
+      }
+    }
     if (e != null) {
       throw e;
     }

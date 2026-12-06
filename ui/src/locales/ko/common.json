@@ -155,7 +155,8 @@
       "instance": "인스턴스",
       "service": "서비스",
       "extHost": "외부 호스트",
-      "server": "Argos 서버"
+      "server": "Argos 서버",
+      "slo": "SLO"
     },
     "alertBanner": {
       "loading": "알림을 불러오는 중…",
@@ -329,6 +330,7 @@
       "source1h": "1시간 집계",
       "source1m": "1분 집계",
       "outages_other": "수집 중단 {{count, number}}건",
+      "maintenance_other": "점검 시간 {{count, number}}건",
       "menu": "지점 동작",
       "openXLog": "이 시각 XLog 보기",
       "related": "관련 목록",

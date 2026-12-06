@@ -180,8 +180,12 @@ public class ChannelRepository {
     Boolean found =
         jdbc.queryForObject(
             "SELECT EXISTS (SELECT 1 FROM argos.notification_policies p WHERE"
-                + " COALESCE(p.spec->'channels', '[]'::jsonb) @> to_jsonb(CAST(? AS text)))",
+                + " COALESCE(p.spec->'channels', '[]'::jsonb) @> to_jsonb(CAST(? AS text)) OR"
+                + " EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(p.spec->'escalation',"
+                + " '[]'::jsonb)) st WHERE COALESCE(st->'channels', '[]'::jsonb) @>"
+                + " to_jsonb(CAST(? AS text))))",
             Boolean.class,
+            id.toString(),
             id.toString());
     return Boolean.TRUE.equals(found);
   }
@@ -193,9 +197,13 @@ public class ChannelRepository {
   public boolean referencedByTeam(UUID id) {
     Boolean found =
         jdbc.queryForObject(
-            "SELECT EXISTS (SELECT 1 FROM argos.team_notification_channels WHERE channel_id = ?)",
+            "SELECT EXISTS (SELECT 1 FROM argos.team_notification_channels WHERE channel_id = ?)"
+                + " OR EXISTS (SELECT 1 FROM argos.team_notification_settings s,"
+                + " jsonb_array_elements(s.escalation) st WHERE COALESCE(st->'channels',"
+                + " '[]'::jsonb) @> to_jsonb(CAST(? AS text)))",
             Boolean.class,
-            id);
+            id,
+            id.toString());
     return Boolean.TRUE.equals(found);
   }
 

@@ -66,11 +66,14 @@ public final class OpenApiLint {
 
   /**
    * The binary downloads, each with the one media type it may answer (rule 7 exception): the heap
-   * dump file of ADR-0010 C-282 (3) ({@code .hprof.gz}, streamed, never JSON). A new entry is a
-   * reviewed decision like a new rule.
+   * dump file of ADR-0010 C-282 (3) ({@code .hprof.gz}, streamed, never JSON) and the postmortem of
+   * an incident of C-285 (8) (a Markdown attachment). A new entry is a reviewed decision like a new
+   * rule.
    */
   static final Map<String, String> BINARY_DOWNLOADS =
-      Map.of("GET /api/v1/heap-dumps/{commandId}/download", "application/gzip");
+      Map.of(
+          "GET /api/v1/heap-dumps/{commandId}/download", "application/gzip",
+          "GET /api/v1/incidents/{incidentId}/postmortem.md", "text/markdown");
 
   /** Roles of {@code x-argos-role}. */
   static final Set<String> ROLES = Set.of("public", "viewer", "operator", "admin");

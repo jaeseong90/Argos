@@ -1,0 +1,188 @@
+{
+  "list": {
+    "title": "SLO",
+    "subtitle": "HTTP 요청의 서비스 수준 목표: 오류 예산이 얼마나 남았고 얼마나 빨리 쓰이고 있는지 봅니다.",
+    "new": "새 SLO",
+    "filterApp": "애플리케이션",
+    "allApps": "모든 애플리케이션",
+    "filterState": "상태",
+    "allStates": "전체",
+    "caption": "서비스 수준 목표",
+    "truncated": "처음 500개 SLO만 표시합니다.",
+    "columns": {
+      "name": "SLO",
+      "scope": "애플리케이션 / 서비스",
+      "status": "상태",
+      "sli": "SLI",
+      "target": "목표",
+      "budget": "남은 예산",
+      "burn1h": "소진 속도(1시간)",
+      "window": "창",
+      "team": "담당 조직"
+    },
+    "empty": {
+      "title": "아직 SLO가 없습니다",
+      "description": "SLO는 서비스가 얼마나 안정적이어야 하는지 정합니다. 예: 28일 동안 결제 요청의 99.9%가 에러 없이 처리. 운영자가 여기서 만듭니다."
+    },
+    "emptyFiltered": {
+      "title": "조건에 맞는 SLO가 없습니다",
+      "description": "다른 애플리케이션, 상태나 조직을 고르세요."
+    }
+  },
+  "state": {
+    "healthy": "정상",
+    "at_risk": "위험",
+    "exhausted": "예산 소진",
+    "no_data": "데이터 없음"
+  },
+  "stateHint": {
+    "healthy": "오류 예산이 25% 넘게 남았고 창이 허용하는 속도보다 빨리 쓰이지 않습니다.",
+    "at_risk": "오류 예산이 25% 미만 남았거나 최근 1시간 동안 창이 허용하는 속도보다 빨리 쓰였습니다.",
+    "exhausted": "창의 오류 예산을 다 썼습니다: SLI가 목표보다 낮습니다.",
+    "no_data": "창 안에 요청이 없습니다. 트래픽이 없는 SLO를 100%로 셈하지 않습니다."
+  },
+  "sli": {
+    "availability": "가용성",
+    "latency": "지연",
+    "availabilityShort": "에러 없는 요청",
+    "latencyShort": "임계 이하 요청",
+    "apdex_t": "Apdex T 이하",
+    "apdex_4t": "Apdex T의 4배 이하"
+  },
+  "scope": {
+    "allServices": "모든 서비스"
+  },
+  "window": "{{days}}일",
+  "detail": {
+    "back": "SLO",
+    "notFound": "이 SLO가 없거나 볼 수 없는 애플리케이션의 SLO입니다.",
+    "edit": "수정",
+    "delete": "삭제",
+    "createAlerts": "소진 속도 알림 만들기",
+    "creatingAlerts": "만드는 중…",
+    "tiles": {
+      "sli": "SLI",
+      "target": "목표",
+      "budget": "남은 예산",
+      "burn1h": "소진 속도(1시간)",
+      "requests": "창 안의 요청",
+      "bad": "나쁜 요청(허용 {{allowed}})"
+    },
+    "definition": "정의",
+    "definitionText": "{{sli}}, {{days}}일 롤링, HTTP 요청만(배치 작업 제외):",
+    "latencyThreshold": "지연 임계",
+    "apdexNow": "현재 Apdex T: {{ms}}ms(각 요청은 도착 시점의 T로 판정합니다)",
+    "budgetMinutes": "오류 예산: {{days}}일 중 전면 장애 약 {{minutes}}분.",
+    "maxBurn": "가능한 최대 소진 속도: {{rate}}(모든 요청이 나쁠 때).",
+    "evaluated": "{{time}} 분·시간 롤업으로 계산했습니다.",
+    "notEvaluated": "지금은 값을 계산할 수 없습니다(저장소 사용 불가). 1분마다 다시 계산합니다.",
+    "charts": {
+      "sli": "시간별 SLI와 목표",
+      "sliSeries": "SLI",
+      "targetSeries": "목표",
+      "budget": "창의 남은 오류 예산",
+      "budgetSeries": "남은 예산",
+      "loading": "차트를 불러오는 중…"
+    },
+    "burn": {
+      "title": "소진 속도",
+      "description": "1이면 창 동안 예산을 정확히 다 씁니다. 알림은 긴 창과 짧은 창이 함께 임계를 넘어야 합니다: 빠름 14.4(1시간·5분, 심각), 느림 6(6시간·30분, 경고).",
+      "window": "창",
+      "rate": "소진 속도",
+      "level": "수준",
+      "levels": {
+        "fast": "빠른 소진",
+        "slow": "느린 소진",
+        "over": "예산 속도 초과",
+        "ok": "예산 속도 이내"
+      }
+    },
+    "rules": {
+      "title": "알림 규칙",
+      "empty": "이 SLO를 지켜보는 알림 규칙이 아직 없습니다. 소진 속도 알림 두 개를 만들거나 지표 \"SLO 소진 속도\"·\"SLO 남은 예산\"으로 규칙을 만드세요.",
+      "name": "규칙",
+      "metric": "지표",
+      "window": "창",
+      "threshold": "임계",
+      "enabled": "켜짐",
+      "disabled": "꺼짐",
+      "metrics": {
+        "slo_burn_rate": "소진 속도",
+        "slo_budget_remaining": "남은 예산"
+      }
+    },
+    "alertsResult": {
+      "created_other": "알림 규칙 {{count}}개를 만들었습니다.",
+      "none": "만든 알림 규칙이 없습니다.",
+      "skipped": {
+        "exists": "{{kind}} 규칙이 이미 있습니다.",
+        "threshold_above_max_burn_rate": "{{kind}} 규칙은 건너뛰었습니다: 임계가 이 목표의 최대 소진 속도보다 큽니다."
+      },
+      "kind": {
+        "fast": "빠른 소진",
+        "slow": "느린 소진"
+      },
+      "routing": "규칙에 채널이 없습니다: 규칙에 채널을 더하거나 통지 정책·조직 통지 설정으로 보내세요."
+    },
+    "deleteTitle": "이 SLO를 삭제할까요?",
+    "deleteImpact": "SLO와 알림 규칙 {{count}}개를 삭제합니다. 알림 이력은 계속 볼 수 있습니다.",
+    "deleteConfirm": "SLO 삭제",
+    "cancel": "취소"
+  },
+  "form": {
+    "createTitle": "새 SLO",
+    "editTitle": "SLO 수정",
+    "name": "이름",
+    "nameHelp": "예: \"결제 가용성\". 애플리케이션 안에서 유일해야 합니다.",
+    "description": "설명",
+    "descriptionHelp": "선택. 목표가 왜 중요한지, 누구에게 연락할지.",
+    "app": "애플리케이션",
+    "appFixed": "SLO의 애플리케이션은 바꿀 수 없습니다.",
+    "service": "서비스",
+    "allServices": "애플리케이션의 모든 서비스",
+    "servicesLoading": "서비스를 불러오는 중…",
+    "serviceHelp": "최근 24시간에 본 서비스입니다.",
+    "sliType": "지표(SLI)",
+    "latencyThreshold": "좋은 요청의 응답 시간",
+    "latencyHelp": "롤업이 세는 임계입니다: 각 요청이 도착할 때의 서비스(또는 애플리케이션) Apdex T.",
+    "target": "목표(%)",
+    "targetHelp": "90~99.99, 소수 둘째 자리까지.",
+    "window": "롤링 창",
+    "team": "담당 조직",
+    "noTeam": "조직 없음",
+    "save": "저장",
+    "saving": "저장 중…",
+    "cancel": "취소",
+    "invalid": {
+      "name": "1~100자의 이름을 입력하세요.",
+      "app": "애플리케이션을 고르세요.",
+      "target": "90~99.99 사이의 목표를 소수 둘째 자리까지 입력하세요."
+    },
+    "errors": {
+      "taken": "이 애플리케이션에 같은 이름의 SLO가 있습니다.",
+      "tooMany": "서버에 SLO를 최대 500개까지 둘 수 있습니다.",
+      "tooManyForApp": "애플리케이션당 SLO는 최대 50개입니다.",
+      "rule_threshold_above_max_burn_rate": "이 SLO의 소진 속도 알림 규칙 임계가 새 목표의 최대 소진 속도보다 큽니다. 먼저 규칙을 바꾸거나 삭제하세요.",
+      "service_not_found": "이 애플리케이션에 없는 서비스입니다.",
+      "team_not_found": "조직이 더 이상 없습니다.",
+      "generic": "SLO를 저장하지 못했습니다."
+    }
+  },
+  "summary": {
+    "label": "SLO",
+    "none": "SLO 없음",
+    "count": "{{state}} {{count}}",
+    "open": "SLO 열기",
+    "loadFailed": "SLO를 불러올 수 없음"
+  },
+  "picker": {
+    "label": "SLO",
+    "placeholder": "SLO를 고르세요",
+    "loading": "SLO를 불러오는 중…",
+    "chooseApp": "먼저 애플리케이션을 고르세요.",
+    "none": "이 애플리케이션에는 아직 SLO가 없습니다.",
+    "create": "SLO 만들기",
+    "burnHelp": "1h(짧은 창 5분), 6h(30분), 24h(2시간) 중에서 고르세요. 두 창이 모두 임계를 넘어야 합니다. 이 SLO의 가능한 최댓값: {{max}}.",
+    "budgetHelp": "SLO 창의 남은 오류 예산입니다(100% 그대로, 0% 소진, 음수는 초과)."
+  }
+}

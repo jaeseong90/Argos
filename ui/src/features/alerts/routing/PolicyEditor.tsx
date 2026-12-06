@@ -23,6 +23,8 @@ import { ErrorState } from '../../../components/ErrorState';
 import { SafeText } from '../../../components/SafeText';
 import { Switch } from '../../../components/Switch';
 import { AlertDialog } from '../common/AlertDialog';
+import { ESCALATION_LIMITS } from '../common/escalation';
+import { EscalationStepsField } from '../common/EscalationStepsField';
 import { channelTypeLabel } from '../common/labels';
 
 import { MatcherEditor } from './MatcherEditor';
@@ -242,7 +244,38 @@ export function PolicyEditor({ policy, channels, onClose, onSaved }: PolicyEdito
           <span className="alerts-field__help">{t('alerts:routing.editor.renotifyHelp')}</span>
           <RoutingFieldError field="renotify_interval" errors={errors} />
         </label>
+        <label className="alerts-field">
+          <span className="alerts-field__label">{t('alerts:routing.editor.renotifyMax')}</span>
+          <input
+            className="alerts-input"
+            type="number"
+            min={0}
+            max={100}
+            value={form.renotifyMax}
+            aria-invalid={errors.renotify_max !== undefined || undefined}
+            data-testid="routing-policy-renotify-max"
+            onChange={(event) => {
+              patch({ renotifyMax: event.target.value });
+            }}
+          />
+          <span className="alerts-field__help">{t('alerts:routing.editor.renotifyMaxHelp')}</span>
+          <RoutingFieldError field="renotify_max" errors={errors} />
+        </label>
       </div>
+      <EscalationStepsField
+        rows={form.escalation}
+        maxSteps={ESCALATION_LIMITS.policySteps}
+        channels={channels.map((channel) => ({ value: channel.channel_id, label: channel.name }))}
+        teams={(recipients.data?.teams ?? []).map((team) => ({
+          value: team.team_id,
+          label: team.name,
+        }))}
+        users={(recipients.data?.users ?? []).map((user) => ({ value: user.id, label: user.name }))}
+        errors={errors}
+        onChange={(escalation) => {
+          patch({ escalation });
+        }}
+      />
       {limit ? (
         <p className="alerts-field__error" role="alert" data-testid="routing-policy-limit">
           {t('alerts:routing.errors.limit')}

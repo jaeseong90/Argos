@@ -13,14 +13,17 @@
       "ruleDisabled": "규칙 비활성",
       "ruleDeleted": "규칙 삭제",
       "noData": "데이터 없음",
-      "dataReturned": "데이터 복귀"
+      "dataReturned": "데이터 복귀",
+      "unacked": "ACK 취소",
+      "ackExpired": "ACK 만료"
     },
     "targetType": {
       "app": "애플리케이션",
       "instance": "인스턴스",
       "service": "서비스",
       "extHost": "외부 호스트",
-      "server": "서버"
+      "server": "서버",
+      "slo": "SLO"
     },
     "delivery": {
       "pending": "대기",
@@ -64,7 +67,8 @@
     "tabs": "알림 이력 보기",
     "tab": {
       "history": "이벤트",
-      "stats": "통계"
+      "stats": "통계",
+      "health": "설정 점검"
     },
     "column": {
       "ts": "시각",
@@ -87,7 +91,9 @@
       "editRule": "규칙 편집",
       "ack": "확인",
       "mute": "대상 일시 중지",
-      "more": "이 알림의 다른 동작"
+      "more": "이 알림의 다른 동작",
+      "unack": "ACK 취소",
+      "evidence": "증거"
     },
     "ack": {
       "title": "알림 확인",
@@ -95,7 +101,10 @@
       "note": "메모(선택)",
       "count": "{{n}} / {{max}}자",
       "tooLong": "메모가 너무 깁니다. 512자, 1KB 이하로 입력하세요.",
-      "conflict": "이 알림은 더 이상 발생 상태가 아닙니다. 다른 사용자가 확인했거나 해제되었습니다. 목록을 새로 고쳤습니다."
+      "conflict": "이 알림은 더 이상 발생 상태가 아닙니다. 다른 사용자가 확인했거나 해제되었습니다. 목록을 새로 고쳤습니다.",
+      "expiry": "ACK 만료",
+      "expiryNever": "만료 없음",
+      "expiryHours_other": "{{count}}시간 뒤"
     },
     "pinned": {
       "titleAll": "전체 앱의 진행 중 알림",
@@ -106,7 +115,15 @@
       "none": "지금 발생하거나 확인 중인 알림이 없습니다.",
       "ackedBy": "확인:",
       "truncated": "최근 1,000건의 알림만 표시합니다.",
-      "noneNext": "정상 상태입니다. 규칙이 발생하면 바로 여기에 나타납니다."
+      "noneNext": "정상 상태입니다. 규칙이 발생하면 바로 여기에 나타납니다.",
+      "firingFor": "발생 지속 시간",
+      "firingForOption": {
+        "all": "전체",
+        "15m": "15분 이상",
+        "1h": "1시간 이상",
+        "24h": "24시간 이상"
+      },
+      "ackUntil": "{{time}}까지 ACK"
     },
     "channelStatus": {
       "title": "채널 상태",
@@ -146,7 +163,8 @@
     "description": "모든 알림과 그 처리 과정입니다. 지금 진행 중인 알림, 기간 안의 상태 변화, 누구에게 전달됐는지를 봅니다.",
     "inhibitedBy": "보류:",
     "inhibitedByUnknown": "알림(이력에 없음)",
-    "inhibitedTitle": "억제 규칙이 통지를 보류했습니다. 상태 변화는 기록됩니다."
+    "inhibitedTitle": "억제 규칙이 통지를 보류했습니다. 상태 변화는 기록됩니다.",
+    "maintenanceTitle": "점검 시간이 통지를 보류했습니다. 평가와 기록은 그대로 이뤄졌습니다."
   },
   "stats": {
     "titleAll": "전체 앱의 알림 통계",
@@ -374,6 +392,7 @@
       "target_instance": "인스턴스",
       "target_service": "서비스",
       "target_host": "외부 호스트",
+      "target_slo": "SLO",
       "window": "평가 창",
       "for": "지속 시간(for)",
       "evaluation_unit": "평가 단위",
@@ -398,7 +417,10 @@
       "renotify_interval": "재알림 간격",
       "runbook_url": "런북 URL",
       "message_template": "메시지 템플릿",
-      "labels": "라벨"
+      "labels": "라벨",
+      "renotify_max": "재통지 최대 횟수",
+      "on_fire_capture": "critical 때 수집",
+      "declare_incident": "장애 선언"
     },
     "hints": {
       "env": "비우면 애플리케이션의 모든 환경을 감시합니다.",
@@ -417,7 +439,10 @@
       "runbook": "알림과 함께 보내는 http 또는 https 링크.",
       "metricUnavailable": "이 버전은 이 지표를 계산하지 않습니다. 규칙이 발생하지 않습니다.",
       "notComputed": "계산 안 함",
-      "labels": "통지 정책과 억제 규칙에 쓰는 라벨(최대 10개). 예: team = payments. 내장 라벨(app, env, severity 등)은 자동으로 붙습니다."
+      "labels": "통지 정책과 억제 규칙에 쓰는 라벨(최대 10개). 예: team = payments. 내장 라벨(app, env, severity 등)은 자동으로 붙습니다.",
+      "renotifyMax": "한 번의 발생에서 재통지하는 최대 횟수입니다. 0은 무제한입니다.",
+      "onFireCapture": "알림이 critical이 되면 서버가 해당 인스턴스(최대 3개)에 한 번 요청합니다.",
+      "declareIncident": "critical 발생 때 장애를 선언하거나 그 앱의 진행 중 장애에 붙입니다."
     },
     "unit": {
       "seconds": "초",
@@ -456,14 +481,18 @@
       "instance_state": "인스턴스 장애",
       "error_group_new": "새 에러 그룹",
       "log_errors": "분당 에러 로그 수",
-      "jvm_crashes": "JVM 비정상 종료 수"
+      "jvm_crashes": "JVM 비정상 종료 수",
+      "slo_burn_rate": "SLO 소진 속도",
+      "slo_budget_remaining": "SLO 남은 예산",
+      "active_longest_ms": "가장 오래 실행 중인 트랜잭션"
     },
     "targetType": {
       "app": "애플리케이션",
       "instance": "인스턴스",
       "service": "서비스",
       "extHost": "외부 호스트",
-      "server": "Argos 서버"
+      "server": "Argos 서버",
+      "slo": "SLO"
     },
     "kind": {
       "http": "요청(HTTP)",
@@ -626,6 +655,15 @@
       "inhibitionRules": "보류될 수 있는 억제 규칙",
       "unitLabels": "instance, service, host 라벨은 평가 단위마다 달라 표시하지 않습니다.",
       "open": "알림 라우팅 열기"
+    },
+    "onFireCapture": {
+      "none": "수집 안 함",
+      "thread_dump": "스레드 덤프",
+      "thread_dump_and_histogram": "스레드 덤프와 힙 히스토그램"
+    },
+    "declareIncident": {
+      "off": "끔",
+      "on_critical": "critical 때"
     }
   },
   "routing": {
@@ -757,7 +795,9 @@
       "op": "연산자",
       "value": "값",
       "valuesHelp": "쉼표로 구분한 값",
-      "builtinLabels": "내장 라벨: app, env, app_group, severity, rule, metric, target_type, instance, service, host. 규칙에 자체 라벨을 더할 수 있습니다."
+      "builtinLabels": "내장 라벨: app, env, app_group, severity, rule, metric, target_type, instance, service, host. 규칙에 자체 라벨을 더할 수 있습니다.",
+      "renotifyMax": "재통지 최대 횟수",
+      "renotifyMaxHelp": "이 정책의 재통지 간격으로 한 번의 발생에서 보내는 최대 횟수입니다. 0은 무제한입니다."
     },
     "op": {
       "eq": "같음",
@@ -779,6 +819,239 @@
       "channelMissing": "고른 채널 중 삭제된 것이 있습니다.",
       "invalid": "올바르지 않은 값입니다.",
       "limit": "한도에 도달했습니다. 먼저 하나를 삭제하세요."
+    }
+  },
+  "bulk": {
+    "ackTitle_other": "알림 {{count}}건 ACK",
+    "muteTitle_other": "알림 {{count}}건 음소거",
+    "ackSubmit": "ACK",
+    "muteSubmit": "음소거",
+    "selectRow": "이 알림 선택",
+    "selectAll": "모두 선택",
+    "selectNone": "선택 해제",
+    "selected_other": "{{count}}건 선택",
+    "ack": "선택 ACK",
+    "mute": "선택 음소거",
+    "result": {
+      "acked_other": "{{count}}건 ACK",
+      "muted_other": "{{count}}건 음소거",
+      "not_found_other": "{{count}}건 없음 또는 볼 수 없음",
+      "not_firing_other": "{{count}}건 이미 발생 중이 아님",
+      "duplicate_other": "{{count}}건 같은 음소거에 포함",
+      "limit_exceeded_other": "{{count}}건 실패: 점검 시간 200개 한도"
+    }
+  },
+  "captures": {
+    "title": "자동 수집 증거",
+    "close": "닫기",
+    "empty": {
+      "title": "수집한 증거가 없습니다",
+      "description": "규칙의 옵션이 켜져 있으면 알림이 critical이 될 때 스레드 덤프를 수집합니다."
+    },
+    "kind": {
+      "thread_dump": "스레드 덤프",
+      "heap_histogram": "힙 히스토그램"
+    },
+    "noInstance": "인스턴스 없음",
+    "skip": {
+      "no_instance": "건너뜀: 살아 있는 인스턴스 없음",
+      "server_cap": "건너뜀: 서버 한도(10분에 20건)",
+      "in_flight": "건너뜀: 다른 명령 실행 중",
+      "rate_limited": "건너뜀: 인스턴스 명령 한도",
+      "cooldown": "건너뜀: 명령 쿨다운 중",
+      "instance_offline": "건너뜀: 인스턴스 연결 끊김",
+      "secret_unavailable": "건너뜀: 결과를 저장할 마스터 키 없음",
+      "maintenance": "건너뜀: 점검 시간에 포함된 알림",
+      "error": "건너뜀: 명령을 보내지 못함"
+    },
+    "status": {
+      "queued": "대기",
+      "sent": "실행 중",
+      "done": "완료",
+      "failed": "실패",
+      "expired": "만료",
+      "rejected": "거부"
+    },
+    "open": "열기"
+  },
+  "health": {
+    "title": "알림 설정 점검",
+    "description": "장애 때 알림이 아무에게도 가지 않게 만드는 설정입니다.",
+    "caption": "알림 설정 점검 결과",
+    "fix": "고치기",
+    "empty": {
+      "title": "문제가 없습니다",
+      "description": "켜진 규칙은 모두 받는 곳이 있고 채널도 정상입니다."
+    },
+    "column": {
+      "severity": "심각도",
+      "kind": "문제",
+      "target": "대상",
+      "fix": "고치기"
+    },
+    "severity": {
+      "critical": "심각",
+      "warn": "경고",
+      "info": "정보"
+    },
+    "count": {
+      "critical_other": "심각 {{count}}",
+      "warn_other": "경고 {{count}}",
+      "info_other": "정보 {{count}}"
+    },
+    "target": {
+      "rule": "규칙",
+      "alert": "알림",
+      "channel": "채널",
+      "team": "조직",
+      "policy": "통지 정책",
+      "maintenance": "점검 시간",
+      "app": "애플리케이션",
+      "server": "서버 설정"
+    },
+    "kind": {
+      "rule_no_recipients": "켜진 규칙이 아무에게도 가지 않습니다(채널·정책·조직·구독 없음)",
+      "rule_no_data": "생성 1시간 뒤에도 데이터가 없거나 24시간 넘게 NO_DATA인 규칙",
+      "alert_unacked": "ACK 없이 24시간 넘게 발생 중인 알림",
+      "channel_failing": "실패 중인 채널",
+      "channel_never_succeeded": "한 번도 전송에 성공하지 않은 채널",
+      "channel_unused": "어떤 규칙·정책·조직도 쓰지 않는 채널",
+      "team_no_recipients": "담당 서비스가 있는데 받는 곳이 없는 조직",
+      "team_members_without_email": "구성원 이메일을 켰지만 주소가 없는 구성원이 있는 조직",
+      "smtp_missing": "이메일 대상이 있는데 SMTP 서버가 설정되지 않음",
+      "maintenance_long": "7일 넘게 이어지는 점검 시간",
+      "app_no_rules": "켜진 알림 규칙이 하나도 없는 애플리케이션",
+      "escalation_step_empty": "대상이 없는 에스컬레이션 단계"
+    }
+  },
+  "maintenance": {
+    "title": "점검 시간",
+    "description": "점검 중에도 알림은 평가되고 기록되며 통지만 보류합니다. 끝날 때 아직 발생 중인 알림은 한 번 통지합니다.",
+    "heldBy": "점검으로 보류",
+    "empty": {
+      "title": "점검 시간이 없습니다",
+      "description": "계획된 작업 전에 점검 시간을 만들면 그동안의 알림이 사람을 깨우지 않습니다."
+    },
+    "section": {
+      "active_other": "진행 중 ({{count}})",
+      "upcoming_other": "예정 ({{count}})",
+      "recurring_other": "반복 ({{count}})",
+      "past_other": "최근 지난 점검 ({{count}})",
+      "activeNone": "지금 진행 중인 점검이 없습니다."
+    },
+    "column": {
+      "name": "이름",
+      "scope": "범위",
+      "schedule": "일정",
+      "when": "시각",
+      "reason": "사유"
+    },
+    "scope": {
+      "allApps": "모든 애플리케이션",
+      "group": "그룹",
+      "team": "조직",
+      "envs_other": "환경 {{count}}개",
+      "instances_other": "인스턴스 {{count}}개",
+      "rules_other": "규칙 {{count}}개"
+    },
+    "schedule": {
+      "weekly": "매주 {{days}} {{time}}부터 {{minutes}}분 ({{zone}})",
+      "until": "{{date}}까지"
+    },
+    "status": {
+      "endsAt": "{{time}} 종료",
+      "startsAt": "{{time}} 시작",
+      "nextAt": "다음 {{time}}",
+      "endedAt": "{{time}} 종료됨"
+    },
+    "action": {
+      "new": "새 점검 시간",
+      "edit": "수정",
+      "end": "지금 종료",
+      "delete": "삭제",
+      "more": "이 점검 시간의 다른 작업"
+    },
+    "origin": {
+      "mute": "음소거"
+    },
+    "delete": {
+      "title": "점검 시간 삭제",
+      "body": "진행 중인 점검은 삭제와 함께 끝나고, 아직 발생 중인 알림은 한 번 통지합니다."
+    },
+    "editor": {
+      "new": "새 점검 시간",
+      "edit": "점검 시간 수정",
+      "save": "저장"
+    },
+    "field": {
+      "name": "이름",
+      "reason": "사유(선택)",
+      "scope": "범위",
+      "allApps": "모든 애플리케이션과 서버 자체 규칙",
+      "apps": "애플리케이션",
+      "groups": "애플리케이션 그룹",
+      "teams": "조직(담당 서비스)",
+      "envs": "환경(선택)",
+      "instances": "인스턴스 ID(선택)",
+      "rules": "규칙(선택)",
+      "listHint": "쉼표로 구분",
+      "schedule": "일정",
+      "start": "시작",
+      "end": "끝",
+      "days": "요일",
+      "startTime": "시작 시각({{zone}})",
+      "duration": "길이(분)",
+      "until": "마지막 날(선택)"
+    },
+    "kind": {
+      "once": "1회",
+      "weekly": "매주"
+    },
+    "day": {
+      "mon": "월",
+      "tue": "화",
+      "wed": "수",
+      "thu": "목",
+      "fri": "금",
+      "sat": "토",
+      "sun": "일"
+    },
+    "error": {
+      "name": "1~100자 이름을 입력하세요.",
+      "scope": "애플리케이션·그룹·조직 중 하나 이상을 고르세요.",
+      "instances": "인스턴스 ID는 쉼표로 구분한 숫자입니다.",
+      "list": "각 목록은 50개까지입니다.",
+      "start": "시작을 입력하세요.",
+      "end": "끝은 시작보다 뒤여야 합니다.",
+      "tooLong": "1회 점검은 30일까지입니다.",
+      "past": "점검은 미래에 끝나야 합니다.",
+      "days": "요일을 하나 이상 고르세요.",
+      "time": "시작 시각을 HH:mm으로 입력하세요.",
+      "duration": "길이는 5~1,440분입니다."
+    }
+  },
+  "chips": {
+    "unknown": "알 수 없음({{id}})",
+    "remove": "빼기",
+    "add": "추가…"
+  },
+  "escalation": {
+    "title": "에스컬레이션 단계",
+    "help": "알림이 ACK도 복구도 없이 계속 발생하면 단계마다 더 많은 대상에게 알립니다(최대 {{max}}단계). ACK·복구·점검 시간이 시계를 멈추고, ACK 취소와 ACK 만료는 다시 셉니다.",
+    "step": "{{n}}단계",
+    "afterMinutes": "지난 뒤(분)",
+    "includeWarn": "경고 알림도 포함(기본: critical만)",
+    "channels": "채널",
+    "teams": "조직",
+    "users": "사용자",
+    "empty": "이 단계에는 아직 대상이 없습니다.",
+    "remove": "단계 삭제",
+    "add": "단계 추가",
+    "error": {
+      "outOfRange": "5~1,440분을 입력하세요.",
+      "notAscending": "각 단계는 앞 단계보다 늦어야 합니다.",
+      "tooMany": "항목이 너무 많습니다.",
+      "invalid": "값을 확인하세요."
     }
   }
 }

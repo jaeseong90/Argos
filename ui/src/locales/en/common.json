@@ -155,7 +155,8 @@
       "instance": "Instance",
       "service": "Service",
       "extHost": "External host",
-      "server": "Argos server"
+      "server": "Argos server",
+      "slo": "SLO"
     },
     "alertBanner": {
       "loading": "Loading the alert…",
@@ -332,6 +333,8 @@
       "source1m": "1-minute aggregates",
       "outages_one": "{{count, number}} collection gap",
       "outages_other": "{{count, number}} collection gaps",
+      "maintenance_one": "{{count, number}} maintenance window",
+      "maintenance_other": "{{count, number}} maintenance windows",
       "menu": "Point actions",
       "openXLog": "Open XLog at this time",
       "related": "Related list",

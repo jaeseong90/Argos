@@ -9,6 +9,7 @@ import type enCompare from '../locales/en/compare.json';
 import type enDashboard from '../locales/en/dashboard.json';
 import type enDashboards from '../locales/en/dashboards.json';
 import type enExplore from '../locales/en/explore.json';
+import type enIncidents from '../locales/en/incidents.json';
 import type enInstance from '../locales/en/instance.json';
 import type enLogs from '../locales/en/logs.json';
 import type enMap from '../locales/en/map.json';
@@ -16,6 +17,7 @@ import type enOverview from '../locales/en/overview.json';
 import type enReports from '../locales/en/reports.json';
 import type enSearch from '../locales/en/search.json';
 import enShell from '../locales/en/shell.json';
+import type enSlos from '../locales/en/slos.json';
 import type enStats from '../locales/en/stats.json';
 import type enTrace from '../locales/en/trace.json';
 import type enTx from '../locales/en/tx.json';
@@ -78,6 +80,8 @@ interface LazyCatalogs {
   compare: typeof enCompare;
   reports: typeof enReports;
   logs: typeof enLogs;
+  slos: typeof enSlos;
+  incidents: typeof enIncidents;
 }
 
 /** Screen namespaces, loaded with the route that renders them (routeNamespaces.ts). */
@@ -102,6 +106,8 @@ export const lazyNamespaces = [
   'compare',
   'reports',
   'logs',
+  'slos',
+  'incidents',
 ] as const satisfies readonly LazyNamespace[];
 
 /** English source catalogs of every namespace: the typed keys of i18next.d.ts. */

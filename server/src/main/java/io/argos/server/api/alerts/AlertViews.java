@@ -38,14 +38,16 @@ public final class AlertViews {
   /**
    * What an alert is about.
    *
-   * @param type {@code app}, {@code instance}, {@code service}, {@code ext_host} or {@code server}
+   * @param type {@code app}, {@code instance}, {@code service}, {@code ext_host}, {@code server} or
+   *     {@code slo}
    * @param id the instance id, service key or host key (decimal), or null for the application or
    *     the server
    * @param name the instance name, service or host text, or channel name, or null
    */
   @Schema(name = "AlertTarget")
   public record AlertTarget(
-      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server"}) String type,
+      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
+          String type,
       @Schema(pattern = "^[0-9]{1,20}$") @Nullable String id,
       @ArgosUntrusted @Nullable String name) {}
 
@@ -83,6 +85,7 @@ public final class AlertViews {
                 "apdex",
                 "active_transactions",
                 "active_ratio_to_max_threads",
+                "active_longest_ms",
                 "jvm_heap_used_ratio",
                 "jvm_old_gen_after_gc_ratio",
                 "jvm_gc_pause_ratio",
@@ -107,7 +110,9 @@ public final class AlertViews {
                 "instance_state",
                 "error_group_new",
                 "log_errors",
-                "jvm_crashes"
+                "jvm_crashes",
+                "slo_burn_rate",
+                "slo_budget_remaining"
               })
           String metric,
       @Schema(
@@ -120,11 +125,12 @@ public final class AlertViews {
                 "count",
                 "per_second",
                 "per_minute",
-                "state"
+                "state",
+                "factor"
               },
               description =
                   "Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is"
-                      + " Apdex 0..1, state 1 = DOWN")
+                      + " Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)")
           @Nullable String unit) {
 
     /** The reference of rule {@code id}; the unit follows from {@code metric}. */
@@ -132,6 +138,15 @@ public final class AlertViews {
       return new AlertRuleRef(id, name, metric, AlertViews.unit(metric));
     }
   }
+
+  /**
+   * The maintenance window that holds (or held) an alert's notifications (ADR-0010 C-285 (2)).
+   *
+   * @param id the window
+   * @param name its name while it exists, else null
+   */
+  @Schema(name = "AlertHeldByMaintenance")
+  public record HeldByMaintenance(String id, @ArgosUntrusted @Nullable String name) {}
 
   /**
    * One active alert (FIRING or ACKED).
@@ -152,6 +167,9 @@ public final class AlertViews {
    * @param ackedAt the acknowledgement time, or null
    * @param note the acknowledgement note, or null
    * @param deeplink the 14 §6 deep link (absolute times ±15 minutes around the firing, no live)
+   * @param ackExpiresAt when the acknowledgement expires (ADR-0010 C-285 (4)), or null
+   * @param heldByMaintenance the maintenance window that holds the alert's notifications now (C-285
+   *     (2)), or null
    */
   @Schema(name = "AlertEventItem")
   public record AlertEventItem(
@@ -169,7 +187,16 @@ public final class AlertViews {
       @JsonProperty("acked_by") @ArgosUntrusted @Nullable String ackedBy,
       @JsonProperty("acked_at") @Nullable Instant ackedAt,
       @ArgosUntrusted @Nullable String note,
-      String deeplink) {
+      String deeplink,
+      @Schema(description = "When the acknowledgement expires (ADR-0010 C-285 (4)); null: never")
+          @JsonProperty("ack_expires_at")
+          @Nullable Instant ackExpiresAt,
+      @Schema(
+              description =
+                  "The maintenance window that holds this alert's notifications now (ADR-0010"
+                      + " C-285 (2)); null: none")
+          @JsonProperty("held_by_maintenance")
+          @Nullable HeldByMaintenance heldByMaintenance) {
 
     /** The item of an active alert; its duration counted up to {@code now}. */
     public static AlertEventItem of(ActiveAlert a, Instant now) {
@@ -193,7 +220,11 @@ public final class AlertViews {
           ackedBy,
           millis(a.ackedAt()),
           a.note(),
-          a.deeplink());
+          a.deeplink(),
+          millis(a.ackExpiresAt()),
+          a.maintenanceId() == null
+              ? null
+              : new HeldByMaintenance(a.maintenanceId().toString(), a.maintenanceName()));
     }
   }
 

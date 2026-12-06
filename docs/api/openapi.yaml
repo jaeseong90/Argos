@@ -921,7 +921,7 @@ paths:
       - postgres:team_notification_channels
       - postgres:team_members
     put:
-      description: 'A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid. 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.'
+      description: 'A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid, escalation[i].<field> (ADR-0010 C-285 (3)). 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.'
       operationId: admin_teams_notifications_update
       parameters:
       - in: path
@@ -1331,9 +1331,51 @@ paths:
       - postgres:alert_events
       - postgres:alert_rules
       - postgres:notification_deliveries
+  /api/v1/alerts/events/bulk-ack:
+    post:
+      description: 'ADR-0010 C-285 (4): 1 to 100 event ids of the active list, each acknowledged as POST /alerts/events/{eventId}/ack would (one RULE_ACKED per acknowledged alert). The answer has one result per id in request order: acked, not_found (unknown or an application the user may not see) or not_firing. 400 for more than 100 ids.'
+      operationId: alerts_events_bulk_ack
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertBulkAckRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertBulkResult'
+          description: OK
+      summary: Acknowledge several alerts
+      tags:
+      - alert-events-controller
+      x-argos-audit: RULE_ACKED
+      x-argos-role: operator
+  /api/v1/alerts/events/bulk-mute:
+    post:
+      description: 'ADR-0010 C-285 (4): 1 to 100 event ids of the active list; each gets a one-off mute of its rule, application, environment and instance from from (absent: now) to to (at most 30 days), as the quick mute of an alert row. Evaluation goes on; only the notifications are held (C-285 (2)). The answer has one result per id in request order: muted (with mute_id), duplicate (same target as an earlier id), not_found (unknown or hidden) or limit_exceeded (200 maintenance windows).'
+      operationId: alerts_events_bulk_mute
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertBulkMuteRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertBulkResult'
+          description: OK
+      summary: Mute several alerts
+      tags:
+      - alert-events-controller
+      x-argos-audit: MUTE_CREATED
+      x-argos-role: operator
   /api/v1/alerts/events/{eventId}/ack:
     post:
-      description: 'eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications stop, the RESOLVED notification is still sent (F-S26). 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.'
+      description: 'eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.'
       operationId: alerts_events_ack
       parameters:
       - in: path
@@ -1358,6 +1400,212 @@ paths:
       - alert-events-controller
       x-argos-audit: RULE_ACKED
       x-argos-role: operator
+  /api/v1/alerts/events/{eventId}/captures:
+    get:
+      description: 'ADR-0010 C-285 (6): the thread dumps and heap histograms the server requested (actor system) when the alert of eventId (its FIRING event) became critical, or why it did not (skip_reason). A command''s result is GET /commands/{commandId}/result (operators; a heap histogram for administrators). 404 for an unknown or hidden event. Kept 30 days, as command results.'
+      operationId: alerts_events_captures
+      parameters:
+      - in: path
+        name: eventId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAlertCapture'
+          description: OK
+      summary: Automatic evidence of an alert
+      tags:
+      - alert-events-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:alert_event_captures
+      - postgres:commands
+  /api/v1/alerts/events/{eventId}/unack:
+    post:
+      description: 'ADR-0010 C-285 (4): the ACKED alert of eventId (the FIRING event of the current firing) becomes FIRING again; renotifications and the escalation clock start again from now. No notification is sent. 409 invalid_state when the alert is not ACKED, 404 for an unknown or hidden event.'
+      operationId: alerts_events_unack
+      parameters:
+      - in: path
+        name: eventId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertUnack'
+          description: OK
+      summary: Take an acknowledgement back
+      tags:
+      - alert-events-controller
+      x-argos-audit: RULE_UNACKED
+      x-argos-role: operator
+  /api/v1/alerts/health:
+    get:
+      description: 'ADR-0010 C-285 (5): the settings that would keep an alert from reaching anyone during an outage: enabled rules without a recipient, rules without data (an hour after their creation, or NO_DATA for more than 24 hours), alerts FIRING for more than 24 hours without an acknowledgement, failing, never successful or unused channels, teams that reach nobody, members without an e-mail address, e-mail targets without an SMTP server, maintenance windows running more than 7 days, applications without an enabled rule and empty escalation steps. Each finding has the UI path that fixes it. Global objects only for the ''all'' scope; at most 500 findings.'
+      operationId: alerts_health_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAlertHealth'
+          description: OK
+      summary: Alert setup health
+      tags:
+      - alert-health-controller
+      x-argos-limits:
+        rows_max: 500
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:alert_rules
+      - postgres:notification_channels
+      - postgres:notification_policies
+      - postgres:teams
+      - postgres:maintenance_windows
+  /api/v1/alerts/maintenance:
+    get:
+      description: 'Every maintenance window the user may see (a listed user: windows whose applications in scope are all visible, never an all_apps window), with its status (active, upcoming, recurring, past), the running, next and last occurrence. status filters. Past windows are kept 30 days. At most 200 windows exist.'
+      operationId: alerts_maintenance_list
+      parameters:
+      - description: active, upcoming, recurring or past
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListMaintenanceWindow'
+          description: OK
+      summary: Maintenance windows
+      tags:
+      - maintenance-controller
+      x-argos-limits:
+        rows_max: 200
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:maintenance_windows
+    post:
+      description: 'name 1 to 100 characters, reason at most 512; scope: at least one of all_apps (''all'' scope only, else 403), app_ids, app_groups, team_ids, each list at most 50, plus optional envs, instance_ids, rule_ids; schedule once (starts_at, ends_at: at most 30 days, ending in the future) or weekly (days, start_time HH:mm in the server''s display time zone, duration_minutes 5 to 1,440, optional until). 404 when an application in scope is not visible; 400 limit_exceeded beyond 200 windows.'
+      operationId: alerts_maintenance_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceWindowRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMaintenanceWindow'
+          description: Created
+      summary: Create a maintenance window
+      tags:
+      - maintenance-controller
+      x-argos-audit: MAINTENANCE_CREATED
+      x-argos-role: operator
+  /api/v1/alerts/maintenance/{windowId}:
+    delete:
+      description: An active window ends with its deletion (the alerts still firing get the 'still firing after maintenance' notice). 404 for an unknown or hidden window.
+      operationId: alerts_maintenance_delete
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a maintenance window
+      tags:
+      - maintenance-controller
+      x-argos-audit: MAINTENANCE_DELETED
+      x-argos-role: operator
+    get:
+      operationId: alerts_maintenance_get
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMaintenanceWindow'
+          description: OK
+      summary: A maintenance window
+      tags:
+      - maintenance-controller
+      x-argos-limits:
+        rows_max: 1
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:maintenance_windows
+    put:
+      description: 'The fields of POST. version (optional) is the version the caller saw: 409 invalid_state when it moved. A changed schedule forgets an early end.'
+      operationId: alerts_maintenance_update
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceWindowRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMaintenanceWindow'
+          description: OK
+      summary: Change a maintenance window
+      tags:
+      - maintenance-controller
+      x-argos-audit: MAINTENANCE_CHANGED
+      x-argos-role: operator
+  /api/v1/alerts/maintenance/{windowId}/end:
+    post:
+      description: A one-off window ends now; a weekly window skips the rest of its running occurrence. The alerts still firing and not acknowledged get one 'still firing after maintenance' notice at the next evaluation. 409 invalid_state when the window is not active.
+      operationId: alerts_maintenance_end
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMaintenanceWindow'
+          description: OK
+      summary: End a maintenance window now
+      tags:
+      - maintenance-controller
+      x-argos-audit: MAINTENANCE_CHANGED
+      x-argos-role: operator
   /api/v1/alerts/mutes:
     get:
       description: The one-off mutes that have not ended, by start, at most 1,000.
@@ -1376,9 +1624,9 @@ paths:
         rows_max: 1000
       x-argos-role: operator
       x-argos-source:
-      - postgres:mutes
+      - postgres:maintenance_windows
     post:
-      description: 'No rule matching the target (every target field optional: absent matches any) is evaluated between from and to. At most 30 days, ending in the future (400 invalid_request otherwise); reason at most 1 KB.'
+      description: 'The notifications of every rule matching the target (every target field optional: absent matches any) are held between from and to; evaluation and history go on and an alert still firing at the end gets one ''still firing after maintenance'' notice (ADR-0010 C-285 (2): a mute is a one-off maintenance window of origin mute). At most 30 days, ending in the future (400 invalid_request otherwise); reason at most 1 KB; 400 limit_exceeded beyond 200 maintenance windows.'
       operationId: alerts_mutes_create
       requestBody:
         content:
@@ -4029,6 +4277,482 @@ paths:
       x-argos-source:
       - postgres:heap_dumps
       - file:artifacts
+  /api/v1/incidents:
+    get:
+      description: The incidents the caller may see (one of their applications visible; incidents without an application for the all scope only), newest start first. status is a comma list of active, stable, resolved and open (active and stable). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
+      operationId: incidents_list
+      parameters:
+      - description: Comma list of active, stable, resolved, open
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      - description: SEV1, SEV2, SEV3 or SEV4
+        in: query
+        name: severity
+        required: false
+        schema:
+          type: string
+      - description: 'Application id: incidents that link it'
+        in: query
+        name: app
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine; keeps the incidents of the team''s applications the caller may see'
+        in: query
+        name: team
+        required: false
+        schema:
+          type: string
+      - description: Incidents started at or after (ISO-8601)
+        in: query
+        name: from
+        required: false
+        schema:
+          type: string
+      - description: Incidents started before (ISO-8601)
+        in: query
+        name: to
+        required: false
+        schema:
+          type: string
+      - description: Incidents that link this alert event
+        in: query
+        name: alert_event
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - description: Rows of a page, at most 200 (default 50)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListIncidentSummary'
+          description: OK
+      summary: Incidents
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_apps
+    post:
+      description: 'title 1 to 200 characters, severity SEV1 to SEV4, at most 20 applications the caller may see (404 not_found otherwise; none needs the all scope: 403 forbidden), commander (default the caller: an enabled operator or administrator who sees one of the applications), at most 10 channels to notify. With alert_event_id the alert is linked and title, severity (critical SEV2, warn SEV3), application and start default from it. The declaration is notified to the channels and to the teams owning the applications. 400 limit_exceeded (incidents: too_many_open) at 100 open incidents.'
+      operationId: incidents_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentDeclareRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncident'
+          description: Created
+      summary: Declare an incident
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_DECLARED
+      x-argos-role: operator
+  /api/v1/incidents/commanders:
+    get:
+      description: 'Enabled operators and administrators by name (at most 2,000): who may lead an incident. A commander must also see one of the incident''s applications.'
+      operationId: incidents_commanders_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListIncidentCommander'
+          description: OK
+      summary: Incident commanders
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 2000
+        timeout_s: 10
+      x-argos-role: operator
+      x-argos-source:
+      - postgres:users
+  /api/v1/incidents/open-count:
+    get:
+      description: The active and stable incidents the caller may see now (the count of the top bar; no team filter, so that a filtered view never hides an outage).
+      operationId: incidents_open_count_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncidentOpenCount'
+          description: OK
+      summary: Open incident count
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_apps
+  /api/v1/incidents/stats:
+    get:
+      description: 'Of the incidents the caller may see (with the team filter): incidents per severity started in the last 30 and 90 days, the mean time from start to resolution of the resolved ones, and the active and stable incidents now.'
+      operationId: incidents_stats_get
+      parameters:
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id or mine'
+        in: query
+        name: team
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncidentStats'
+          description: OK
+      summary: Incident statistics
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        range_max: 90d
+        rows_max: 4
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_apps
+  /api/v1/incidents/{incidentId}:
+    delete:
+      description: Administrators only; its notes and links go with it.
+      operationId: incidents_delete
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete an incident
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_DELETED
+      x-argos-role: admin
+    get:
+      description: With its texts. 404 not_found when it does not exist or is not visible.
+      operationId: incidents_get
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncident'
+          description: OK
+      summary: One incident
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_apps
+      - postgres:incident_channels
+    patch:
+      description: 'Absent fields keep their values; an empty string clears an optional text or time. status: active and stable go to each other and to resolved; resolved goes back to active within 7 days (409 invalid_state status: reopen_window_passed, resolved to stable status: not_allowed, a concurrent change status: conflict). app_ids replaces the applications the caller may see (the hidden ones stay). Status and severity changes are notified like the declaration.'
+      operationId: incidents_update
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentUpdateRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncident'
+          description: OK
+      summary: Change an incident
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_UPDATED
+      x-argos-role: operator
+  /api/v1/incidents/{incidentId}/alerts:
+    get:
+      description: 'The alerts linked to the incident that the caller may see, oldest first (at most 500), with the state of their last transition. auto: linked by the server.'
+      operationId: incidents_alerts_list
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListIncidentLinkedAlert'
+          description: OK
+      summary: Linked alerts
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incident_alerts
+      - postgres:alert_events
+      - postgres:alert_rules
+    post:
+      description: 'event_id of the alert history (404 when the caller may not see it); linking an alert twice changes nothing. 400 limit_exceeded (alerts: too_many) at 500.'
+      operationId: incidents_alerts_attach
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentAttachRequest'
+      responses:
+        '204':
+          description: No Content
+      summary: Link an alert
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_UPDATED
+      x-argos-role: operator
+  /api/v1/incidents/{incidentId}/alerts/{eventId}:
+    delete:
+      operationId: incidents_alerts_detach
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: eventId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Unlink an alert
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_UPDATED
+      x-argos-role: operator
+  /api/v1/incidents/{incidentId}/changes:
+    get:
+      description: 'Concrete changes of the 60 minutes before the incident''s start, nearest first: deployments, configuration changes, kill switches, agent restarts, instances that went DOWN, emergency retention drops and disk alerts of its applications the caller may see (server disk alerts for the all scope). Symptoms such as response time or errors are never listed. At most 200.'
+      operationId: incidents_changes_list
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListIncidentChange'
+          description: OK
+      summary: What changed before an incident
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        range_max: 1h
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:events
+      - postgres:alert_events
+      - postgres:alert_rules
+  /api/v1/incidents/{incidentId}/notes:
+    post:
+      description: 'text 1 to 4,000 characters (plain text); ts defaults to now and may go back to 24 hours before the incident''s start. 400 limit_exceeded (notes: too_many) at 1,000 notes.'
+      operationId: incidents_notes_create
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentNoteRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncidentTimelineEntry'
+          description: Created
+      summary: Add an incident note
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_UPDATED
+      x-argos-role: operator
+  /api/v1/incidents/{incidentId}/notes/{noteId}:
+    delete:
+      description: Its author or an administrator (403 not_owner otherwise).
+      operationId: incidents_notes_delete
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: noteId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete an incident note
+      tags:
+      - incidents-controller
+      x-argos-audit: INCIDENT_UPDATED
+      x-argos-role: operator
+  /api/v1/incidents/{incidentId}/postmortem.md:
+    get:
+      description: 'The incident as a Markdown document (text/markdown, Content-Disposition attachment INC-<n>-postmortem.md, Cache-Control no-store): fields, texts, the postmortem (or its draft), timeline summary, linked alerts and changes. Angle brackets are escaped.'
+      operationId: incidents_postmortem_download
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            text/markdown:
+              schema:
+                type: string
+          description: The Markdown document
+      summary: Download the postmortem
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_timeline
+      - postgres:alert_events
+  /api/v1/incidents/{incidentId}/postmortem/draft:
+    get:
+      description: A draft from the incident's fields, a summary of its timeline, its linked alerts and the changes before it (plain text with Markdown headings), for the editor. It holds operator text, server sentences and names only, never collected text.
+      operationId: incidents_postmortem_draft_get
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIncidentPostmortemDraft'
+          description: OK
+      summary: Postmortem draft
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incidents
+      - postgres:incident_timeline
+      - postgres:alert_events
+  /api/v1/incidents/{incidentId}/timeline:
+    get:
+      description: 'In time order: notes and the incident''s own changes, with, read-only, the transitions of its linked alerts, the events of its applications and of the server, the commands sent to their instances (type, actor and status only, never a result) and the evidence captured at a critical firing, in [start - 30 min, resolution (or now) + 10 min] (meta.range_from, range_to), as far as the caller may see the applications. At most 5,000 entries (meta.truncated).'
+      operationId: incidents_timeline_get
+      parameters:
+      - in: path
+        name: incidentId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListIncidentTimelineEntry'
+          description: OK
+      summary: Incident timeline
+      tags:
+      - incidents-controller
+      x-argos-limits:
+        range_max: 31d
+        rows_max: 5000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:incident_timeline
+      - postgres:alert_events
+      - postgres:events
+      - postgres:commands
+      - postgres:alert_event_captures
   /api/v1/instances/{instanceId}:
     delete:
       description: Only an archived instance that is not connected is deleted (409 invalid_state otherwise), with its command history; its events and collected data stay until their retention ends.
@@ -5154,6 +5878,204 @@ paths:
       tags:
       - setup-controller
       x-argos-role: public
+  /api/v1/slos:
+    get:
+      description: 'The SLOs of the applications the caller may see with their status (computed every minute from the minute and hour rollups), exhausted first, then at risk, healthy and no data. app: one application''s (404 for an application the caller may not see); team: a team id of GET /teams or mine, keeps the SLOs owned by the team(s) or of their services (ADR-0010 C-284 (3)); state: one status. At most 500 (meta.truncated).'
+      operationId: slos_list
+      parameters:
+      - description: Only this application's SLOs
+        in: query
+        name: app
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      - description: 'Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine; SLOs owned by the team(s) or of their services'
+        in: query
+        name: team
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: state
+        required: false
+        schema:
+          enum:
+          - healthy
+          - at_risk
+          - exhausted
+          - no_data
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListSlo'
+          description: OK
+      summary: SLOs
+      tags:
+      - slos-controller
+      x-argos-limits:
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:slos
+      - app_stat_1m
+      - app_stat_1h
+      - service_stat_1m
+      - service_stat_1h
+    post:
+      description: 'HTTP requests of an application or one of its services (batch jobs excluded). 400 invalid_request with one detail per invalid field (unknown fields included), limit_exceeded (detail slos: too_many above 500, too_many_for_app above 50 per application); 404 for an application the caller may not see; 409 already_exists for a name the application''s SLOs have (ignoring case).'
+      operationId: slos_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SloRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSlo'
+          description: Created
+      summary: Create an SLO
+      tags:
+      - slos-controller
+      x-argos-audit: SLO_CREATED
+      x-argos-role: operator
+  /api/v1/slos/{sloId}:
+    delete:
+      description: 'Deletes the SLO and its alert rules (soft, as DELETE /alerts/rules/{ruleId}: their active alerts resolve, their events stay readable).'
+      operationId: slos_delete
+      parameters:
+      - in: path
+        name: sloId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete an SLO
+      tags:
+      - slos-controller
+      x-argos-audit: SLO_DELETED,RULE_DELETED
+      x-argos-role: operator
+    get:
+      description: The SLO with its status, its alert rules (target type slo) and, for a latency SLI, the Apdex T in force now. 404 when it does not exist or its application is hidden.
+      operationId: slos_get
+      parameters:
+      - in: path
+        name: sloId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSloDetail'
+          description: OK
+      summary: One SLO
+      tags:
+      - slos-controller
+      x-argos-limits:
+        rows_max: 1
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:slos
+      - postgres:alert_rules
+      - app_stat_1m
+      - service_stat_1m
+    put:
+      description: 'The whole SLO; the application cannot change (400 app_id: immutable). Validation as for create; 400 target_percent: rule_threshold_above_max_burn_rate when a burn-rate alert rule of the SLO would exceed the new maximum burn rate.'
+      operationId: slos_update
+      parameters:
+      - in: path
+        name: sloId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SloRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSlo'
+          description: OK
+      summary: Replace an SLO
+      tags:
+      - slos-controller
+      x-argos-audit: SLO_CHANGED
+      x-argos-role: operator
+  /api/v1/slos/{sloId}/alert-rules:
+    post:
+      description: 'Two rules through the rules API (validation, history, engine reload): fast (metric slo_burn_rate, window 1h with its 5-minute short window, critical above 14.4) and slow (window 6h with 30 minutes, warn above 6), no channels (add them to the rules or route by notification policies and team settings). A rule is skipped when the SLO has a burn-rate rule of that window (exists) or the threshold exceeds the maximum burn rate 1 / (1 - target) (threshold_above_max_burn_rate).'
+      operationId: slos_alert_rules_create
+      parameters:
+      - in: path
+        name: sloId
+        required: true
+        schema:
+          type: string
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSloRuleCreation'
+          description: Created
+      summary: Create the burn-rate alert rules of an SLO
+      tags:
+      - slos-controller
+      x-argos-audit: RULE_CREATED
+      x-argos-role: operator
+  /api/v1/slos/{sloId}/series:
+    get:
+      description: 'One point per hour of the SLO window (7, 28 or 30 days and the current hour): requests, bad requests, the hour''s SLI and the budget left after the hour (cumulated from the window start over the bad requests the whole window allows). Read from the hour rollup, the current hour from the minute rollup.'
+      operationId: slos_series
+      parameters:
+      - in: path
+        name: sloId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeSloSeries'
+          description: OK
+      summary: SLO charts
+      tags:
+      - slos-controller
+      x-argos-limits:
+        range_max: 30d
+        rows_max: 721
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - app_stat_1h
+      - app_stat_1m
+      - service_stat_1h
+      - service_stat_1m
   /api/v1/teams:
     get:
       description: 'Every team (at most 200) by name: its member count, whether the caller belongs to it (mine) and the applications of its services that the caller may see (app_ids, groups resolved now). The team=<id>|mine parameter of the overview, the application list, the alert history of every application and the report list narrows those lists to the team''s applications.'
@@ -5841,6 +6763,12 @@ components:
           x-argos-untrusted: true
         event_id:
           type: string
+        expires_at:
+          description: 'When the acknowledgement expires (ADR-0010 C-285 (4)); null: never'
+          format: date-time
+          type:
+          - string
+          - 'null'
         note:
           type:
           - string
@@ -5854,11 +6782,16 @@ components:
       - acked_at
       - acked_by
       - event_id
+      - expires_at
       - note
       - state
       type: object
     AlertAckRequest:
       properties:
+        expires_in_hours:
+          description: 'Hours until the acknowledgement expires: 1, 4, 8 or 24 (ADR-0010 C-285 (4)); when it expires and the alert still fires, it becomes FIRING again with an ACK expired notice. Absent: never'
+          format: int32
+          type: integer
         note:
           description: A note, at most 1 KB (UTF-8) and 512 characters
           type: string
@@ -5877,6 +6810,137 @@ components:
       - id
       - name
       type: object
+    AlertBulkAckRequest:
+      properties:
+        event_ids:
+          description: Event ids of active alerts, 1 to 100
+          items:
+            type: string
+          type: array
+        expires_in_hours:
+          description: '1, 4, 8 or 24 hours; absent: never'
+          format: int32
+          type: integer
+        note:
+          description: A note for every alert, at most 1 KB
+          type: string
+      required:
+      - event_ids
+      type: object
+    AlertBulkItemResult:
+      properties:
+        event_id:
+          type: string
+        mute_id:
+          type:
+          - string
+          - 'null'
+        result:
+          enum:
+          - acked
+          - muted
+          - not_found
+          - not_firing
+          - duplicate
+          - limit_exceeded
+          type: string
+      required:
+      - event_id
+      - mute_id
+      - result
+      type: object
+    AlertBulkMuteRequest:
+      properties:
+        event_ids:
+          description: Event ids of active alerts, 1 to 100
+          items:
+            type: string
+          type: array
+        from:
+          description: 'ISO-8601 UTC; absent: now'
+          type: string
+        reason:
+          description: At most 1 KB (UTF-8) and 512 characters
+          type: string
+        to:
+          description: ISO-8601 UTC, in the future
+          type: string
+      required:
+      - event_ids
+      - to
+      type: object
+    AlertBulkResult:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AlertBulkItemResult'
+          type: array
+      required:
+      - items
+      type: object
+    AlertCapture:
+      properties:
+        capture_id:
+          type: string
+        command_id:
+          type:
+          - string
+          - 'null'
+        command_status:
+          enum:
+          - queued
+          - sent
+          - done
+          - failed
+          - expired
+          - rejected
+          - null
+          type:
+          - string
+          - 'null'
+        created_at:
+          format: date-time
+          type: string
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        instance_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        kind:
+          enum:
+          - thread_dump
+          - heap_histogram
+          type: string
+        skip_reason:
+          enum:
+          - no_instance
+          - server_cap
+          - in_flight
+          - rate_limited
+          - cooldown
+          - instance_offline
+          - secret_unavailable
+          - maintenance
+          - error
+          - null
+          type:
+          - string
+          - 'null'
+      required:
+      - capture_id
+      - command_id
+      - command_status
+      - created_at
+      - instance_id
+      - instance_name
+      - kind
+      - skip_reason
+      type: object
     AlertDelivery:
       properties:
         attempts:
@@ -5886,6 +6950,12 @@ components:
           description: The channel; null for an e-mail to a user (ADR-0010 C-284 (7))
           type:
           - string
+          - 'null'
+        escalation_step:
+          description: The escalation step (1 to 3) this delivery belongs to (ADR-0010 C-285 (3)); null for every other notification
+          format: int32
+          type:
+          - integer
           - 'null'
         last_error_code:
           type:
@@ -5923,6 +6993,7 @@ components:
       required:
       - attempts
       - channel_id
+      - escalation_step
       - last_error_code
       - policy_id
       - recipient_user_id
@@ -5930,8 +7001,79 @@ components:
       - target_id
       - target_kind
       type: object
+    AlertEscalationStep:
+      properties:
+        after_minutes:
+          description: Minutes since the firing (or since the clock restarted)
+          format: int32
+          maximum: 1440
+          minimum: 5
+          type: integer
+        channels:
+          description: Notification channel ids, at most 10
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+        include_warn:
+          description: 'Warn alerts escalate too (default false: critical only)'
+          type:
+          - boolean
+          - 'null'
+        teams:
+          description: Team ids, at most 10 (each by its notification settings)
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+        users:
+          description: User ids, at most 20 (an e-mail each)
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      required:
+      - after_minutes
+      - channels
+      - include_warn
+      - teams
+      - users
+      type: object
+    AlertEscalationStepRequest:
+      properties:
+        after_minutes:
+          format: int32
+          maximum: 1440
+          minimum: 5
+          type: integer
+        channels:
+          items:
+            type: string
+          type: array
+        include_warn:
+          type: boolean
+        teams:
+          items:
+            type: string
+          type: array
+        users:
+          items:
+            type: string
+          type: array
+      required:
+      - after_minutes
+      type: object
     AlertEvent:
       properties:
+        ack_expires_at:
+          description: 'On an ACKED event, when the acknowledgement expires; null: never'
+          format: date-time
+          type:
+          - string
+          - 'null'
         acked_at:
           format: date-time
           type:
@@ -5976,6 +7118,11 @@ components:
           type:
           - string
           - 'null'
+        held_by_maintenance:
+          anyOf:
+          - $ref: '#/components/schemas/AlertHeldByMaintenance'
+          - type: 'null'
+          description: 'The maintenance window that held this transition''s notification (ADR-0010 C-285 (2)); evaluation and history went on. null: not held by maintenance'
         inhibited_by:
           anyOf:
           - $ref: '#/components/schemas/AlertInhibitedBy'
@@ -5999,6 +7146,8 @@ components:
           - rule_deleted
           - no_data
           - data_returned
+          - unacked
+          - ack_expired
           - null
           type:
           - string
@@ -6038,6 +7187,7 @@ components:
           - number
           - 'null'
       required:
+      - ack_expires_at
       - acked_at
       - acked_by
       - app
@@ -6047,6 +7197,7 @@ components:
       - env
       - event_id
       - from_state
+      - held_by_maintenance
       - inhibited_by
       - note
       - reason
@@ -6060,6 +7211,12 @@ components:
       type: object
     AlertEventItem:
       properties:
+        ack_expires_at:
+          description: 'When the acknowledgement expires (ADR-0010 C-285 (4)); null: never'
+          format: date-time
+          type:
+          - string
+          - 'null'
         acked_at:
           format: date-time
           type:
@@ -6086,6 +7243,11 @@ components:
           x-argos-untrusted: true
         event_id:
           type: string
+        held_by_maintenance:
+          anyOf:
+          - $ref: '#/components/schemas/AlertHeldByMaintenance'
+          - type: 'null'
+          description: 'The maintenance window that holds this alert''s notifications now (ADR-0010 C-285 (2)); null: none'
         note:
           type:
           - string
@@ -6119,6 +7281,7 @@ components:
           - number
           - 'null'
       required:
+      - ack_expires_at
       - acked_at
       - acked_by
       - app
@@ -6126,6 +7289,7 @@ components:
       - duration_s
       - env
       - event_id
+      - held_by_maintenance
       - note
       - rule
       - severity
@@ -6134,6 +7298,100 @@ components:
       - threshold
       - ts
       - value
+      type: object
+    AlertHealth:
+      properties:
+        critical:
+          format: int32
+          type: integer
+        findings:
+          items:
+            $ref: '#/components/schemas/AlertHealthFinding'
+          type: array
+        info:
+          format: int32
+          type: integer
+        warn:
+          format: int32
+          type: integer
+      required:
+      - critical
+      - findings
+      - info
+      - warn
+      type: object
+    AlertHealthFinding:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        kind:
+          enum:
+          - rule_no_recipients
+          - rule_no_data
+          - alert_unacked
+          - channel_failing
+          - channel_never_succeeded
+          - channel_unused
+          - team_no_recipients
+          - team_members_without_email
+          - smtp_missing
+          - maintenance_long
+          - app_no_rules
+          - escalation_step_empty
+          type: string
+        link:
+          description: The UI path of the screen that fixes it
+          type: string
+        severity:
+          enum:
+          - critical
+          - warn
+          - info
+          type: string
+        target_id:
+          type:
+          - string
+          - 'null'
+        target_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        target_type:
+          enum:
+          - rule
+          - alert
+          - channel
+          - team
+          - policy
+          - maintenance
+          - app
+          - server
+          type: string
+      required:
+      - app_id
+      - kind
+      - link
+      - severity
+      - target_id
+      - target_name
+      - target_type
+      type: object
+    AlertHeldByMaintenance:
+      properties:
+        id:
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - id
+      - name
       type: object
     AlertInhibitedBy:
       properties:
@@ -6394,6 +7652,11 @@ components:
           - 'null'
         enabled:
           type: boolean
+        escalation:
+          description: Escalation steps (ADR-0010 C-285 (3))
+          items:
+            $ref: '#/components/schemas/AlertEscalationStep'
+          type: array
         group_by:
           description: 'Grouping labels; null: app, env, severity'
           items:
@@ -6418,6 +7681,10 @@ components:
           type:
           - string
           - 'null'
+        renotify_max:
+          description: 'Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))'
+          format: int32
+          type: integer
         teams:
           description: Team targets (ADR-0010 C-284 (5))
           items:
@@ -6446,12 +7713,14 @@ components:
       - continue
       - created_at
       - enabled
+      - escalation
       - group_by
       - matchers
       - name
       - policy_id
       - position
       - renotify_interval
+      - renotify_max
       - teams
       - updated_at
       - updated_by_name
@@ -6480,6 +7749,11 @@ components:
           type: boolean
         enabled:
           type: boolean
+        escalation:
+          description: Escalation steps, at most 3 with rising after_minutes (ADR-0010 C-285 (3))
+          items:
+            $ref: '#/components/schemas/AlertEscalationStepRequest'
+          type: array
         group_by:
           description: 'Grouping labels, at most 10; null: app, env, severity'
           items:
@@ -6496,6 +7770,10 @@ components:
         renotify_interval:
           description: 'Renotify interval of this policy''s channels instead of the rule''s (0s: never, else at least 5m); null: the rule''s'
           type: string
+        renotify_max:
+          description: 'Renotifications of this policy''s own interval per firing at most, 0 (default): unlimited, at most 100 (ADR-0010 C-285 (3))'
+          format: int32
+          type: integer
         teams:
           description: 'Team ids, at most 10 (ADR-0010 C-284 (5)): each team is notified by its notification settings'
           items:
@@ -6890,6 +8168,11 @@ components:
           type:
           - string
           - 'null'
+        declare_incident:
+          enum:
+          - 'off'
+          - on_critical
+          type: string
         enabled:
           type: boolean
         evaluation_unit:
@@ -6935,12 +8218,22 @@ components:
           - warn
           - critical
           type: string
+        on_fire_capture:
+          enum:
+          - none
+          - thread_dump
+          - thread_dump_and_histogram
+          type: string
         recover:
           anyOf:
           - $ref: '#/components/schemas/AlertRuleRecover'
           - type: 'null'
         renotify_interval:
           type: string
+        renotify_max:
+          description: 'Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))'
+          format: int32
+          type: integer
         rule_id:
           type: string
         runbook_url:
@@ -6975,6 +8268,7 @@ components:
       - condition
       - created_at
       - created_by
+      - declare_incident
       - enabled
       - evaluation_unit
       - for
@@ -6986,8 +8280,10 @@ components:
       - mute_schedules
       - name
       - no_data
+      - on_fire_capture
       - recover
       - renotify_interval
+      - renotify_max
       - rule_id
       - runbook_url
       - target
@@ -7123,6 +8419,11 @@ components:
           $ref: '#/components/schemas/AlertRuleChannels'
         condition:
           $ref: '#/components/schemas/AlertRuleCondition'
+        declare_incident:
+          enum:
+          - 'off'
+          - on_critical
+          type: string
         enabled:
           type: boolean
         evaluation_unit:
@@ -7166,12 +8467,21 @@ components:
           - warn
           - critical
           type: string
+        on_fire_capture:
+          enum:
+          - none
+          - thread_dump
+          - thread_dump_and_histogram
+          type: string
         recover:
           anyOf:
           - $ref: '#/components/schemas/AlertRuleRecover'
           - type: 'null'
         renotify_interval:
           type: string
+        renotify_max:
+          format: int32
+          type: integer
         runbook_url:
           type:
           - string
@@ -7195,6 +8505,7 @@ components:
       - active_time
       - channels
       - condition
+      - declare_incident
       - enabled
       - evaluation_unit
       - for
@@ -7206,8 +8517,10 @@ components:
       - mute_schedules
       - name
       - no_data
+      - on_fire_capture
       - recover
       - renotify_interval
+      - renotify_max
       - runbook_url
       - target
       - template_key
@@ -7365,6 +8678,7 @@ components:
           - apdex
           - active_transactions
           - active_ratio_to_max_threads
+          - active_longest_ms
           - jvm_heap_used_ratio
           - jvm_old_gen_after_gc_ratio
           - jvm_gc_pause_ratio
@@ -7390,12 +8704,14 @@ components:
           - error_group_new
           - log_errors
           - jvm_crashes
+          - slo_burn_rate
+          - slo_budget_remaining
           type: string
         name:
           type: string
           x-argos-untrusted: true
         unit:
-          description: 'Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN'
+          description: 'Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)'
           enum:
           - ms
           - seconds
@@ -7406,6 +8722,7 @@ components:
           - per_second
           - per_minute
           - state
+          - factor
           - null
           type:
           - string
@@ -7426,6 +8743,12 @@ components:
           $ref: '#/components/schemas/AlertRuleChannelsRequest'
         condition:
           $ref: '#/components/schemas/AlertRuleConditionRequest'
+        declare_incident:
+          description: 'on_critical: a critical firing declares an incident or joins the open one of the application (ADR-0010 C-285 (8))'
+          enum:
+          - 'off'
+          - on_critical
+          type: string
         enabled:
           type: boolean
         evaluation_unit:
@@ -7467,10 +8790,21 @@ components:
           - warn
           - critical
           type: string
+        on_fire_capture:
+          description: Evidence the server captures once when the alert becomes critical FIRING (ADR-0010 C-285 (6)); not for server or SLO rules
+          enum:
+          - none
+          - thread_dump
+          - thread_dump_and_histogram
+          type: string
         recover:
           $ref: '#/components/schemas/AlertRuleRecoverRequest'
         renotify_interval:
           type: string
+        renotify_max:
+          description: 'Renotifications of one firing at most, 0 (default): unlimited, at most 100 (ADR-0010 C-285 (3))'
+          format: int32
+          type: integer
         runbook_url:
           type: string
         target:
@@ -7546,6 +8880,7 @@ components:
           - service
           - ext_host
           - server
+          - slo
           type: string
       required:
       - app_id
@@ -7563,7 +8898,7 @@ components:
           description: The environment, or null for every environment of the application
           type: string
         ids:
-          description: 'Instance ids, service or host keys (decimal); empty: all, at most 100'
+          description: 'Instance ids, service or host keys (decimal); empty: all, at most 100; exactly one SLO id for an slo target'
           items:
             type: string
           type: array
@@ -7574,6 +8909,7 @@ components:
           - service
           - ext_host
           - server
+          - slo
           type: string
       required:
       - type
@@ -7693,6 +9029,7 @@ components:
           - service
           - ext_host
           - server
+          - slo
           type: string
       required:
       - id
@@ -7818,6 +9155,18 @@ components:
           type: array
       required:
       - app
+      type: object
+    AlertUnack:
+      properties:
+        event_id:
+          type: string
+        state:
+          enum:
+          - FIRING
+          type: string
+      required:
+      - event_id
+      - state
       type: object
     App:
       properties:
@@ -10016,6 +11365,26 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAlertBulkResult:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertBulkResult'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAlertHealth:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertHealth'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAlertInhibition:
       properties:
         data:
@@ -10110,6 +11479,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AlertTemplatesApplied'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeAlertUnack:
+      properties:
+        data:
+          $ref: '#/components/schemas/AlertUnack'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -10316,6 +11695,56 @@ components:
       - data
       - meta
       type: object
+    EnvelopeIncident:
+      properties:
+        data:
+          $ref: '#/components/schemas/Incident'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeIncidentOpenCount:
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentOpenCount'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeIncidentPostmortemDraft:
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentPostmortemDraft'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeIncidentStats:
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentStats'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeIncidentTimelineEntry:
+      properties:
+        data:
+          $ref: '#/components/schemas/IncidentTimelineEntry'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeIssuedTokenResponse:
       properties:
         data:
@@ -10355,6 +11784,18 @@ components:
         data:
           items:
             $ref: '#/components/schemas/AgentTokenView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAlertCapture:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AlertCapture'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -10506,6 +11947,42 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListIncidentCommander:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/IncidentCommander'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListIncidentLinkedAlert:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/IncidentLinkedAlert'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListMaintenanceWindow:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/MaintenanceWindow'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListOwnSession:
       properties:
         data:
@@ -10566,6 +12043,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListSlo:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Slo'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListTeam:
       properties:
         data:
@@ -10582,6 +12071,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/LoginResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeMaintenanceWindow:
+      properties:
+        data:
+          $ref: '#/components/schemas/MaintenanceWindow'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -10722,6 +12221,46 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/SetupStatusResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeSlo:
+      properties:
+        data:
+          $ref: '#/components/schemas/Slo'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeSloDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/SloDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeSloRuleCreation:
+      properties:
+        data:
+          $ref: '#/components/schemas/SloRuleCreation'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeSloSeries:
+      properties:
+        data:
+          $ref: '#/components/schemas/SloSeries'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -11464,6 +13003,771 @@ components:
       - retention_days
       - used_bytes
       type: object
+    Incident:
+      properties:
+        alert_count:
+          format: int32
+          type: integer
+        apps:
+          items:
+            $ref: '#/components/schemas/IncidentApp'
+          type: array
+        channels:
+          items:
+            $ref: '#/components/schemas/IncidentChannel'
+          type: array
+        commander_id:
+          type:
+          - string
+          - 'null'
+        commander_name:
+          type:
+          - string
+          - 'null'
+        created_at:
+          format: date-time
+          type: string
+        customer_impact_end:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        customer_impact_start:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        declared_by:
+          type:
+          - string
+          - 'null'
+        declared_by_name:
+          type:
+          - string
+          - 'null'
+        impact:
+          type:
+          - string
+          - 'null'
+        incident_id:
+          type: string
+        name:
+          description: INC-<number>
+          type: string
+        note_count:
+          format: int32
+          type: integer
+        number:
+          format: int64
+          type: integer
+        postmortem:
+          type:
+          - string
+          - 'null'
+        reopen_until:
+          description: Until when a resolved incident may be reopened; null otherwise
+          format: date-time
+          type:
+          - string
+          - 'null'
+        resolved_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        restricted_apps:
+          format: int32
+          type: integer
+        root_cause:
+          type:
+          - string
+          - 'null'
+        severity:
+          description: SEV1 total outage, SEV2 major function down, SEV3 partial degradation, SEV4 minor
+          enum:
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
+          type: string
+        source:
+          enum:
+          - manual
+          - alert
+          - auto
+          type: string
+        source_event_id:
+          type:
+          - string
+          - 'null'
+        stable_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        started_at:
+          format: date-time
+          type: string
+        status:
+          enum:
+          - active
+          - stable
+          - resolved
+          type: string
+        summary:
+          type:
+          - string
+          - 'null'
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        updated_by_name:
+          type:
+          - string
+          - 'null'
+      required:
+      - alert_count
+      - apps
+      - channels
+      - commander_id
+      - commander_name
+      - created_at
+      - customer_impact_end
+      - customer_impact_start
+      - declared_by
+      - declared_by_name
+      - impact
+      - incident_id
+      - name
+      - note_count
+      - number
+      - postmortem
+      - reopen_until
+      - resolved_at
+      - restricted_apps
+      - root_cause
+      - severity
+      - source
+      - source_event_id
+      - stable_at
+      - started_at
+      - status
+      - summary
+      - title
+      - updated_at
+      - updated_by_name
+      type: object
+    IncidentApp:
+      properties:
+        app_id:
+          format: int32
+          type: integer
+        deleted:
+          type: boolean
+        env:
+          type: string
+          x-argos-untrusted: true
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - deleted
+      - env
+      - name
+      type: object
+    IncidentAttachRequest:
+      properties:
+        event_id:
+          type: string
+      required:
+      - event_id
+      type: object
+    IncidentChange:
+      properties:
+        actor:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        change_id:
+          type: string
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        instance_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        kind:
+          enum:
+          - deploy
+          - config
+          - kill_switch
+          - agent_restart
+          - instance_down
+          - retention_emergency
+          - disk
+          type: string
+        rule_id:
+          type:
+          - string
+          - 'null'
+        rule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        seconds_before:
+          format: int64
+          type: integer
+        ts:
+          format: date-time
+          type: string
+        version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - actor
+      - app_id
+      - app_name
+      - change_id
+      - instance_id
+      - instance_name
+      - kind
+      - rule_id
+      - rule_name
+      - seconds_before
+      - ts
+      - version
+      type: object
+    IncidentChannel:
+      properties:
+        channel_id:
+          type: string
+        name:
+          type: string
+      required:
+      - channel_id
+      - name
+      type: object
+    IncidentCommander:
+      properties:
+        id:
+          description: The user (users.id)
+          type: string
+        name:
+          type: string
+      required:
+      - id
+      - name
+      type: object
+    IncidentDeclareRequest:
+      properties:
+        alert_event_id:
+          description: The alert event it is declared from (linked to the incident)
+          type: string
+        app_ids:
+          description: At most 20; defaults to the alert's application
+          items:
+            format: int32
+            type: integer
+          type: array
+        channel_ids:
+          description: Channels to notify, at most 10
+          items:
+            type: string
+          type: array
+        commander_id:
+          description: Defaults to the caller
+          type: string
+        customer_impact_end:
+          type: string
+        customer_impact_start:
+          type: string
+        impact:
+          description: At most 2,000 characters
+          type: string
+        severity:
+          description: Required unless declared from an alert (critical SEV2, warn SEV3)
+          enum:
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
+          type: string
+        started_at:
+          description: Defaults to the alert's time, else now; at most 30 days back
+          type: string
+        title:
+          description: 1 to 200 characters; defaults to the alert's rule name
+          type: string
+      type: object
+    IncidentLinkedAlert:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        attached_at:
+          format: date-time
+          type: string
+        attached_by_name:
+          type:
+          - string
+          - 'null'
+        auto:
+          description: Linked by the server (a new firing of a linked application)
+          type: boolean
+        current_state:
+          description: The state of the last transition of the alert since the event
+          type:
+          - string
+          - 'null'
+        current_ts:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        event_id:
+          type: string
+        event_ts:
+          format: date-time
+          type: string
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        rule_id:
+          type: string
+        rule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        severity:
+          enum:
+          - warn
+          - critical
+          - null
+          type:
+          - string
+          - 'null'
+        target_kind:
+          type:
+          - string
+          - 'null'
+        target_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - app_name
+      - attached_at
+      - attached_by_name
+      - auto
+      - current_state
+      - current_ts
+      - env
+      - event_id
+      - event_ts
+      - instance_id
+      - rule_id
+      - rule_name
+      - severity
+      - target_kind
+      - target_name
+      type: object
+    IncidentNoteRequest:
+      properties:
+        text:
+          description: 1 to 4,000 characters
+          type: string
+        ts:
+          description: The note's time (defaults to now; at most 24 hours before the incident's start)
+          type: string
+      required:
+      - text
+      type: object
+    IncidentOpenCount:
+      properties:
+        active:
+          format: int32
+          type: integer
+        stable:
+          format: int32
+          type: integer
+      required:
+      - active
+      - stable
+      type: object
+    IncidentPostmortemDraft:
+      properties:
+        text:
+          type: string
+      required:
+      - text
+      type: object
+    IncidentSeverityCount:
+      properties:
+        last_30d:
+          format: int32
+          type: integer
+        last_90d:
+          format: int32
+          type: integer
+        severity:
+          enum:
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
+          type: string
+      required:
+      - last_30d
+      - last_90d
+      - severity
+      type: object
+    IncidentStats:
+      properties:
+        active:
+          format: int32
+          type: integer
+        mttr_30d_s:
+          description: Mean seconds from start to resolution, null without any
+          format: int64
+          type:
+          - integer
+          - 'null'
+        mttr_90d_s:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        resolved_30d:
+          format: int32
+          type: integer
+        resolved_90d:
+          format: int32
+          type: integer
+        severities:
+          items:
+            $ref: '#/components/schemas/IncidentSeverityCount'
+          type: array
+        stable:
+          format: int32
+          type: integer
+      required:
+      - active
+      - mttr_30d_s
+      - mttr_90d_s
+      - resolved_30d
+      - resolved_90d
+      - severities
+      - stable
+      type: object
+    IncidentSummary:
+      properties:
+        alert_count:
+          format: int32
+          type: integer
+        apps:
+          items:
+            $ref: '#/components/schemas/IncidentApp'
+          type: array
+        commander_id:
+          type:
+          - string
+          - 'null'
+        commander_name:
+          type:
+          - string
+          - 'null'
+        incident_id:
+          type: string
+        name:
+          description: INC-<number>
+          type: string
+        note_count:
+          format: int32
+          type: integer
+        number:
+          format: int64
+          type: integer
+        resolved_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        restricted_apps:
+          description: Linked applications the caller may not see (never named)
+          format: int32
+          type: integer
+        severity:
+          description: SEV1 total outage, SEV2 major function down, SEV3 partial degradation, SEV4 minor
+          enum:
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
+          type: string
+        source:
+          enum:
+          - manual
+          - alert
+          - auto
+          type: string
+        stable_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        started_at:
+          format: date-time
+          type: string
+        status:
+          enum:
+          - active
+          - stable
+          - resolved
+          type: string
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - alert_count
+      - apps
+      - commander_id
+      - commander_name
+      - incident_id
+      - name
+      - note_count
+      - number
+      - resolved_at
+      - restricted_apps
+      - severity
+      - source
+      - stable_at
+      - started_at
+      - status
+      - title
+      - updated_at
+      type: object
+    IncidentTimelineEntry:
+      properties:
+        actor:
+          description: The user's name; null for the server
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        author_id:
+          type:
+          - string
+          - 'null'
+        command_id:
+          type:
+          - string
+          - 'null'
+        detail:
+          additionalProperties:
+            type: string
+          description: 'Values of an automatic row or a capture: ids, enum values and counts (for example from, to, from_name, to_name, added, removed, reason, channels_sent, skip_reason)'
+          type: object
+        entry_id:
+          type: string
+        event_id:
+          type:
+          - string
+          - 'null'
+        from_state:
+          type:
+          - string
+          - 'null'
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        instance_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        kind:
+          description: 'incident: declared, status, severity, commander, apps, alert_attached, alert_detached or notification; alert: the state led to (lower case); event: the stored event type; command: the command type; evidence: what was captured'
+          type: string
+        rule_id:
+          type:
+          - string
+          - 'null'
+        rule_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        severity:
+          enum:
+          - warn
+          - critical
+          - null
+          type:
+          - string
+          - 'null'
+        status:
+          description: A command's status (QUEUED, SENT, DONE, FAILED, EXPIRED)
+          type:
+          - string
+          - 'null'
+        text:
+          description: The note text (operator text, plain); null for other types
+          type:
+          - string
+          - 'null'
+        title:
+          description: An event's title
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        to_state:
+          type:
+          - string
+          - 'null'
+        ts:
+          format: date-time
+          type: string
+        type:
+          enum:
+          - note
+          - incident
+          - alert
+          - event
+          - command
+          - evidence
+          type: string
+        version:
+          description: A deploy's version
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - actor
+      - app_id
+      - app_name
+      - author_id
+      - command_id
+      - detail
+      - entry_id
+      - event_id
+      - from_state
+      - instance_id
+      - instance_name
+      - kind
+      - rule_id
+      - rule_name
+      - severity
+      - status
+      - text
+      - title
+      - to_state
+      - ts
+      - type
+      - version
+      type: object
+    IncidentUpdateRequest:
+      properties:
+        app_ids:
+          description: The linked applications the caller may see (the hidden ones stay); at most 20
+          items:
+            format: int32
+            type: integer
+          type: array
+        channel_ids:
+          items:
+            type: string
+          type: array
+        commander_id:
+          type: string
+        customer_impact_end:
+          description: Empty string clears it
+          type: string
+        customer_impact_start:
+          description: Empty string clears it
+          type: string
+        impact:
+          description: Empty string clears it
+          type: string
+        postmortem:
+          type: string
+        root_cause:
+          type: string
+        severity:
+          enum:
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
+          type: string
+        started_at:
+          type: string
+        status:
+          description: resolved goes back to active (reopen) within 7 days only
+          enum:
+          - active
+          - stable
+          - resolved
+          type: string
+        summary:
+          description: At most 20,000 characters; empty string clears it
+          type: string
+        title:
+          type: string
+      type: object
     Instance:
       properties:
         agent_version:
@@ -12116,6 +14420,283 @@ components:
       - roles
       - session_expires_at
       - user
+      type: object
+    MaintenanceOccurrence:
+      properties:
+        end:
+          format: date-time
+          type: string
+        start:
+          format: date-time
+          type: string
+      required:
+      - end
+      - start
+      type: object
+    MaintenanceSchedule:
+      properties:
+        days:
+          description: 'weekly: mon .. sun'
+          items:
+            type: string
+          type: array
+        duration_minutes:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        ends_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        kind:
+          enum:
+          - once
+          - weekly
+          type: string
+        start_time:
+          type:
+          - string
+          - 'null'
+        starts_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        time_zone:
+          description: The time zone of start_time (argos.server.timezone)
+          type: string
+        until:
+          type:
+          - string
+          - 'null'
+      required:
+      - days
+      - duration_minutes
+      - ends_at
+      - kind
+      - start_time
+      - starts_at
+      - time_zone
+      - until
+      type: object
+    MaintenanceScheduleRequest:
+      properties:
+        days:
+          description: 'weekly: mon, tue, wed, thu, fri, sat, sun'
+          items:
+            type: string
+          type: array
+        duration_minutes:
+          description: 'weekly: 5 to 1,440 minutes'
+          format: int32
+          type: integer
+        ends_at:
+          description: 'once: ISO-8601 UTC end (after the start, at most 30 days later)'
+          type: string
+        kind:
+          enum:
+          - once
+          - weekly
+          type: string
+        start_time:
+          description: 'weekly: HH:mm in the server''s display time zone'
+          type: string
+        starts_at:
+          description: 'once: ISO-8601 UTC start'
+          type: string
+        until:
+          description: 'weekly: the last day an occurrence starts (yyyy-MM-dd), optional'
+          type: string
+      required:
+      - kind
+      type: object
+    MaintenanceScope:
+      properties:
+        all_apps:
+          type: boolean
+        app_groups:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        app_ids:
+          items:
+            format: int32
+            type: integer
+          type: array
+        envs:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        instance_ids:
+          items:
+            format: int32
+            type: integer
+          type: array
+        rule_ids:
+          items:
+            type: string
+          type: array
+        team_ids:
+          items:
+            type: string
+          type: array
+      required:
+      - all_apps
+      - app_groups
+      - app_ids
+      - envs
+      - instance_ids
+      - rule_ids
+      - team_ids
+      type: object
+    MaintenanceScopeRequest:
+      properties:
+        all_apps:
+          description: Every application and the server's own rules ('all' scope only)
+          type: boolean
+        app_groups:
+          description: Application groups, at most 50 (every application of the group)
+          items:
+            type: string
+          type: array
+        app_ids:
+          description: Applications, at most 50
+          items:
+            format: int32
+            type: integer
+          type: array
+        envs:
+          description: 'Optional: environments, at most 50'
+          items:
+            type: string
+          type: array
+        instance_ids:
+          description: 'Optional: instances, at most 50'
+          items:
+            format: int32
+            type: integer
+          type: array
+        rule_ids:
+          description: 'Optional: rules, at most 50'
+          items:
+            type: string
+          type: array
+        team_ids:
+          description: Teams, at most 50 (the services of each team at the time)
+          items:
+            type: string
+          type: array
+      type: object
+    MaintenanceWindow:
+      properties:
+        created_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        created_by:
+          type:
+          - string
+          - 'null'
+        current:
+          anyOf:
+          - $ref: '#/components/schemas/MaintenanceOccurrence'
+          - type: 'null'
+          description: The running occurrence, null when not active
+        ended_early_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        last:
+          anyOf:
+          - $ref: '#/components/schemas/MaintenanceOccurrence'
+          - type: 'null'
+          description: The last occurrence that ended (its real end), null when none
+        name:
+          type: string
+          x-argos-untrusted: true
+        next:
+          anyOf:
+          - $ref: '#/components/schemas/MaintenanceOccurrence'
+          - type: 'null'
+          description: The next occurrence, null when none
+        origin:
+          description: 'mute: made by POST /alerts/mutes or the quick mute of an alert row'
+          enum:
+          - maintenance
+          - mute
+          type: string
+        reason:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        schedule:
+          $ref: '#/components/schemas/MaintenanceSchedule'
+        scope:
+          $ref: '#/components/schemas/MaintenanceScope'
+        status:
+          description: 'active: an occurrence is running; upcoming: a one-off window that has not started; recurring: a weekly window between occurrences; past: finished'
+          enum:
+          - active
+          - upcoming
+          - recurring
+          - past
+          type: string
+        updated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        version:
+          format: int32
+          type: integer
+      required:
+      - created_at
+      - created_by
+      - current
+      - ended_early_at
+      - id
+      - last
+      - name
+      - next
+      - origin
+      - reason
+      - schedule
+      - scope
+      - status
+      - updated_at
+      - version
+      type: object
+    MaintenanceWindowRequest:
+      properties:
+        name:
+          maxLength: 100
+          type: string
+        reason:
+          maxLength: 512
+          type: string
+        schedule:
+          $ref: '#/components/schemas/MaintenanceScheduleRequest'
+        scope:
+          $ref: '#/components/schemas/MaintenanceScopeRequest'
+        version:
+          description: 'PUT: the version the caller saw (409 when it moved); absent: any'
+          format: int32
+          type: integer
+      required:
+      - name
+      - schedule
+      - scope
       type: object
     MeResponse:
       properties:
@@ -13996,6 +16577,42 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeListIncidentChange:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/IncidentChange'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListIncidentSummary:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/IncidentSummary'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListIncidentTimelineEntry:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/IncidentTimelineEntry'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeListInstance:
       properties:
         data:
@@ -14708,6 +17325,393 @@ components:
       - needs_setup
       - server_version
       type: object
+    Slo:
+      properties:
+        app_env:
+          type: string
+          x-argos-untrusted: true
+        app_id:
+          format: int32
+          type: integer
+        app_name:
+          type: string
+          x-argos-untrusted: true
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          format: int64
+          type: integer
+        latency_threshold:
+          enum:
+          - apdex_t
+          - apdex_4t
+          - null
+          type:
+          - string
+          - 'null'
+        max_burn_rate:
+          description: '1 / (1 - target): the burn rate when every request is bad'
+          format: double
+          type: number
+        name:
+          type: string
+        service_id:
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        service_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        sli_type:
+          enum:
+          - availability
+          - latency
+          type: string
+        status:
+          $ref: '#/components/schemas/SloStatus'
+        target_percent:
+          format: double
+          type: number
+        team_id:
+          type:
+          - string
+          - 'null'
+        team_name:
+          type:
+          - string
+          - 'null'
+        updated_at:
+          format: date-time
+          type: string
+        window_days:
+          format: int32
+          type: integer
+      required:
+      - app_env
+      - app_id
+      - app_name
+      - created_at
+      - description
+      - env
+      - id
+      - latency_threshold
+      - max_burn_rate
+      - name
+      - service_id
+      - service_name
+      - sli_type
+      - status
+      - target_percent
+      - team_id
+      - team_name
+      - updated_at
+      - window_days
+      type: object
+    SloAlertRule:
+      properties:
+        critical:
+          format: double
+          type:
+          - number
+          - 'null'
+        enabled:
+          type: boolean
+        id:
+          type: string
+        metric:
+          enum:
+          - slo_burn_rate
+          - slo_budget_remaining
+          type: string
+        name:
+          type: string
+        operator:
+          type: string
+        warn:
+          format: double
+          type:
+          - number
+          - 'null'
+        window:
+          type: string
+      required:
+      - critical
+      - enabled
+      - id
+      - metric
+      - name
+      - operator
+      - warn
+      - window
+      type: object
+    SloBurnRates:
+      properties:
+        1h:
+          format: double
+          type:
+          - number
+          - 'null'
+        24h:
+          format: double
+          type:
+          - number
+          - 'null'
+        30m:
+          format: double
+          type:
+          - number
+          - 'null'
+        5m:
+          format: double
+          type:
+          - number
+          - 'null'
+        6h:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - 1h
+      - 24h
+      - 30m
+      - 5m
+      - 6h
+      type: object
+    SloCreatedRule:
+      properties:
+        kind:
+          enum:
+          - fast
+          - slow
+          type: string
+        name:
+          type: string
+        rule_id:
+          type: string
+      required:
+      - kind
+      - name
+      - rule_id
+      type: object
+    SloDetail:
+      properties:
+        apdex_t_ms:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        rules:
+          items:
+            $ref: '#/components/schemas/SloAlertRule'
+          type: array
+        slo:
+          $ref: '#/components/schemas/Slo'
+      required:
+      - apdex_t_ms
+      - rules
+      - slo
+      type: object
+    SloRequest:
+      properties:
+        app_id:
+          description: The application; it cannot change on PUT
+          format: int32
+          type: integer
+        description:
+          description: At most 1,000 characters, plain text
+          type: string
+        env:
+          description: Null, or the application's environment
+          type: string
+        latency_threshold:
+          description: 'Required for latency, absent for availability: apdex_t = elapsed at or under the Apdex T stamped on each request at receipt (the service''s override or the application''s T), apdex_4t = at or under 4 T'
+          enum:
+          - apdex_t
+          - apdex_4t
+          type: string
+        name:
+          description: 1 to 100 characters, one line
+          type: string
+        service_id:
+          description: One service of the application (its key), or null for all of them
+          pattern: ^[0-9]{1,20}$
+          type: string
+        sli_type:
+          description: 'availability: non-error requests / all (the error of the error rate); latency: requests at or under latency_threshold / all'
+          enum:
+          - availability
+          - latency
+          type: string
+        target_percent:
+          description: Percent, at most two decimals
+          format: double
+          maximum: 99.99
+          minimum: 90
+          type: number
+        team_id:
+          description: The owning team (GET /teams), or null
+          type: string
+        window_days:
+          description: 'The rolling window in days: 7, 28 or 30'
+          format: int32
+          type: integer
+      required:
+      - app_id
+      - name
+      - sli_type
+      - target_percent
+      - window_days
+      type: object
+    SloRuleCreation:
+      properties:
+        created:
+          items:
+            $ref: '#/components/schemas/SloCreatedRule'
+          type: array
+        skipped:
+          items:
+            $ref: '#/components/schemas/SloSkippedRule'
+          type: array
+      required:
+      - created
+      - skipped
+      type: object
+    SloSeries:
+      properties:
+        from:
+          format: date-time
+          type: string
+        points:
+          items:
+            $ref: '#/components/schemas/SloSeriesPoint'
+          type: array
+        step_seconds:
+          format: int64
+          type: integer
+        to:
+          format: date-time
+          type: string
+      required:
+      - from
+      - points
+      - step_seconds
+      - to
+      type: object
+    SloSeriesPoint:
+      properties:
+        bad:
+          format: int64
+          type: integer
+        budget_remaining:
+          format: double
+          type:
+          - number
+          - 'null'
+        sli:
+          format: double
+          type:
+          - number
+          - 'null'
+        total:
+          format: int64
+          type: integer
+        ts:
+          format: date-time
+          type: string
+      required:
+      - bad
+      - budget_remaining
+      - sli
+      - total
+      - ts
+      type: object
+    SloSkippedRule:
+      properties:
+        kind:
+          enum:
+          - fast
+          - slow
+          type: string
+        reason:
+          enum:
+          - exists
+          - threshold_above_max_burn_rate
+          type: string
+      required:
+      - kind
+      - reason
+      type: object
+    SloStatus:
+      properties:
+        allowed_bad:
+          format: double
+          type: number
+        bad:
+          format: int64
+          type: integer
+        budget_remaining:
+          format: double
+          type:
+          - number
+          - 'null'
+        burn_rates:
+          $ref: '#/components/schemas/SloBurnRates'
+        evaluated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        good:
+          format: int64
+          type: integer
+        sli:
+          format: double
+          type:
+          - number
+          - 'null'
+        state:
+          enum:
+          - healthy
+          - at_risk
+          - exhausted
+          - no_data
+          type: string
+        total:
+          format: int64
+          type: integer
+        window_from:
+          format: date-time
+          type: string
+        window_to:
+          format: date-time
+          type: string
+      required:
+      - allowed_bad
+      - bad
+      - budget_remaining
+      - burn_rates
+      - evaluated_at
+      - good
+      - sli
+      - state
+      - total
+      - window_from
+      - window_to
+      type: object
     SqlDetail:
       properties:
         by_db:
@@ -15252,6 +18256,11 @@ components:
           items:
             type: string
           type: array
+        escalation:
+          description: Escalation steps (ADR-0010 C-285 (3))
+          items:
+            $ref: '#/components/schemas/AlertEscalationStep'
+          type: array
         include_resolved:
           type: boolean
         member_email:
@@ -15289,6 +18298,7 @@ components:
           x-argos-untrusted: true
       required:
       - channels
+      - escalation
       - include_resolved
       - member_email
       - members
@@ -15306,6 +18316,11 @@ components:
           description: Alert channel ids, at most 10
           items:
             type: string
+          type: array
+        escalation:
+          description: Escalation steps, at most 2 with rising after_minutes (ADR-0010 C-285 (3)); absent keeps them, [] removes them
+          items:
+            $ref: '#/components/schemas/AlertEscalationStepRequest'
           type: array
         include_resolved:
           description: Also send the resolved notices (default true)

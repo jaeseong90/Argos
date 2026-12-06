@@ -26,9 +26,11 @@ import {
   ErrorsQ,
   InstanceQ,
   LogsQ,
+  MaintenanceQ,
   OverviewQ,
   ReportsQ,
   SearchQ,
+  SlosQ,
   ServiceDetailQ,
   StatsListQ,
   TraceQ,
@@ -61,6 +63,7 @@ export type ScreenLabel =
   | 'alertRule'
   | 'alertChannels'
   | 'alertRouting'
+  | 'alertMaintenance'
   | 'adminApps'
   | 'adminPending'
   | 'adminInstances'
@@ -81,7 +84,11 @@ export type ScreenLabel =
   | 'compare'
   | 'reports'
   | 'report'
-  | 'logs';
+  | 'logs'
+  | 'slos'
+  | 'slo'
+  | 'incidents'
+  | 'incident';
 
 /**
  * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
@@ -202,6 +209,60 @@ export const SCREENS: readonly ScreenDef[] = [
     unusedControls: ['app', 'kind'],
     load: () => import('../features/alerts/history').then((m) => m.AlertHistoryPage),
   },
+  // Incidents (ADR-0010 C-285 (8)): every role reads, operators declare and change them.
+  {
+    id: 'incidents',
+    path: 'incidents',
+    scope: 'global',
+    label: 'incidents',
+    schema: CommonQ,
+    menu: 'alerts',
+    permission: 'view',
+    owner: 'C-285 (8)',
+    // The list has its own status and severity filters and follows the team filter; the
+    // application, kind and time range of the top bar do not apply.
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/incidents').then((m) => m.IncidentsPage),
+  },
+  {
+    id: 'incident',
+    path: 'incidents/:incidentId',
+    scope: 'global',
+    label: 'incident',
+    schema: CommonQ,
+    menu: null,
+    permission: 'view',
+    owner: 'C-285 (8)',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/incidents').then((m) => m.IncidentPage),
+  },
+  // SLOs and error budgets (ADR-0010 C-285 (9)): every role reads, operators edit.
+  {
+    id: 'slos',
+    path: 'slos',
+    scope: 'global',
+    label: 'slos',
+    schema: SlosQ,
+    menu: 'alerts',
+    permission: 'view',
+    owner: 'C-285 (9)',
+    // The list has its own application filter (URL `app`); SLOs are HTTP requests over their own
+    // rolling window, so the kind and the time range do not apply.
+    unusedControls: ['app', 'time', 'kind'],
+    load: () => import('../features/slos').then((m) => m.SlosPage),
+  },
+  {
+    id: 'slo',
+    path: 'slos/:sloId',
+    scope: 'global',
+    label: 'slo',
+    schema: CommonQ,
+    menu: null,
+    permission: 'view',
+    owner: 'C-285 (9)',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/slos').then((m) => m.SloPage),
+  },
   {
     id: 'alert-rules',
     path: 'alerts/rules',
@@ -250,6 +311,20 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-274',
     unusedControls: NO_SCOPE,
     load: () => import('../features/alerts/routing').then((m) => m.AlertRoutingPage),
+  },
+  // Maintenance windows (ADR-0010 C-285 (2)): viewers read the windows they may see, operators
+  // create, change, end and delete them.
+  {
+    id: 'alert-maintenance',
+    path: 'alerts/maintenance',
+    scope: 'global',
+    label: 'alertMaintenance',
+    schema: MaintenanceQ,
+    menu: 'alerts',
+    permission: 'view',
+    owner: 'C-285 (2)',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/alerts/maintenance').then((m) => m.AlertMaintenancePage),
   },
   {
     id: 'alert-channels',

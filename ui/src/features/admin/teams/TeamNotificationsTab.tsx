@@ -6,7 +6,8 @@
 // e-mail (each member with an address gets an e-mail; off by default), the lowest severity and
 // resolved notices. Hints say when member e-mail cannot reach anyone (no SMTP server, members
 // without an address). Administrators only. Channel names are typed strings (SafeText); no
-// e-mail address is ever shown here.
+// e-mail address is ever shown here. Escalation steps (at most 2, ADR-0010 C-285 (3)) notify more
+// targets when an alert of the team's services stays FIRING without an acknowledgement.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +16,7 @@ import {
   AUDIENCE_LIMITS,
   audienceKeys,
   putTeamNotifications,
+  useRecipients,
   useTeamNotifications,
   type MinSeverity,
   type TeamNotifications,
@@ -27,6 +29,14 @@ import { LoadingState } from '../../../components/LoadingState';
 import { SafeText } from '../../../components/SafeText';
 import { Select } from '../../../components/Select';
 import { Switch } from '../../../components/Switch';
+import {
+  checkRows,
+  ESCALATION_LIMITS,
+  rowsOf,
+  stepsOf,
+  type EscalationRow,
+} from '../../alerts/common/escalation';
+import { EscalationStepsField } from '../../alerts/common/EscalationStepsField';
 import { channelTypeLabel } from '../../alerts/common/labels';
 
 import './teamNotifications.css';
@@ -42,6 +52,7 @@ interface Draft {
   readonly memberEmail: boolean;
   readonly minSeverity: MinSeverity;
   readonly includeResolved: boolean;
+  readonly escalation: readonly EscalationRow[];
 }
 
 function draftOf(n: TeamNotifications): Draft {
@@ -50,6 +61,7 @@ function draftOf(n: TeamNotifications): Draft {
     memberEmail: n.member_email,
     minSeverity: n.min_severity,
     includeResolved: n.include_resolved,
+    escalation: rowsOf(n.escalation),
   };
 }
 
@@ -59,7 +71,8 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.minSeverity === b.minSeverity &&
     a.includeResolved === b.includeResolved &&
     a.channels.length === b.channels.length &&
-    a.channels.every((id, i) => b.channels[i] === id)
+    a.channels.every((id, i) => b.channels[i] === id) &&
+    JSON.stringify(a.escalation) === JSON.stringify(b.escalation)
   );
 }
 
@@ -73,6 +86,7 @@ export function TeamNotificationsTab({ teamId }: TeamNotificationsTabProps) {
     queryKey: queryKeys.alerts.channels(),
     queryFn: ({ signal }) => listChannels(signal),
   });
+  const recipients = useRecipients();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -103,7 +117,10 @@ export function TeamNotificationsTab({ teamId }: TeamNotificationsTabProps) {
   const list = channels.data?.data ?? [];
   const known = new Set(list.map((c) => c.channel_id));
   const missing = draft.channels.filter((c) => !known.has(c));
-  const tooMany = draft.channels.length > AUDIENCE_LIMITS.teamChannels;
+  const escalationErrors = checkRows(draft.escalation, ESCALATION_LIMITS.teamSteps);
+  const tooMany =
+    draft.channels.length > AUDIENCE_LIMITS.teamChannels ||
+    Object.keys(escalationErrors).length > 0;
   const dirty = !sameDraft(draft, draftOf(stored));
   const fieldErrors = isApiError(error) && error.status === 400 ? error.details : [];
   const otherError = error !== null && fieldErrors.length === 0;
@@ -126,6 +143,7 @@ export function TeamNotificationsTab({ teamId }: TeamNotificationsTabProps) {
       member_email: draft.memberEmail,
       min_severity: draft.minSeverity,
       include_resolved: draft.includeResolved,
+      escalation: stepsOf(draft.escalation),
     })
       .then((next) => {
         queryClient.setQueryData(audienceKeys.team(teamId), next);
@@ -252,6 +270,20 @@ export function TeamNotificationsTab({ teamId }: TeamNotificationsTabProps) {
         }}
         label={t('admin:teams.notifications.includeResolved')}
         data-testid="team-notifications-include-resolved"
+      />
+      <EscalationStepsField
+        rows={draft.escalation}
+        maxSteps={ESCALATION_LIMITS.teamSteps}
+        channels={list.map((c) => ({ value: c.channel_id, label: c.name }))}
+        teams={(recipients.data?.teams ?? []).map((team) => ({
+          value: team.team_id,
+          label: team.name,
+        }))}
+        users={(recipients.data?.users ?? []).map((user) => ({ value: user.id, label: user.name }))}
+        errors={escalationErrors}
+        onChange={(escalation) => {
+          patch({ escalation });
+        }}
       />
       {reachesNobody ? (
         <p className="admin-note" data-testid="team-notifications-nobody">

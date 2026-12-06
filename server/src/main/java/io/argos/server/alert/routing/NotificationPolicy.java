@@ -24,6 +24,9 @@ import java.util.UUID;
  *     the rule's ({@code 0s}: never)
  * @param teams the teams to notify by their notification settings (at most 10, C-284 (5))
  * @param users the users to send an e-mail to (at most 20, C-284 (5))
+ * @param escalation the escalation steps (at most 3, ADR-0010 C-285 (3))
+ * @param renotifyMax renotifications of this policy's own interval per firing at most, 0: unlimited
+ *     (C-285 (3))
  */
 public record NotificationPolicy(
     UUID id,
@@ -36,7 +39,9 @@ public record NotificationPolicy(
     List<String> groupBy,
     Duration renotifyInterval,
     List<UUID> teams,
-    List<UUID> users) {
+    List<UUID> users,
+    List<EscalationStep> escalation,
+    int renotifyMax) {
 
   /** Validates and copies. */
   public NotificationPolicy {
@@ -47,6 +52,36 @@ public record NotificationPolicy(
     groupBy = groupBy == null ? null : List.copyOf(groupBy);
     teams = teams == null ? List.of() : List.copyOf(teams);
     users = users == null ? List.of() : List.copyOf(users);
+    escalation = escalation == null ? List.of() : List.copyOf(escalation);
+  }
+
+  /** A policy without escalation steps and renotify limit (before C-285). */
+  public NotificationPolicy(
+      UUID id,
+      int position,
+      String name,
+      boolean enabled,
+      List<LabelMatcher> matchers,
+      List<UUID> channels,
+      boolean continueMatching,
+      List<String> groupBy,
+      Duration renotifyInterval,
+      List<UUID> teams,
+      List<UUID> users) {
+    this(
+        id,
+        position,
+        name,
+        enabled,
+        matchers,
+        channels,
+        continueMatching,
+        groupBy,
+        renotifyInterval,
+        teams,
+        users,
+        List.of(),
+        0);
   }
 
   /** A policy with channels only (before C-284). */
@@ -71,7 +106,9 @@ public record NotificationPolicy(
         groupBy,
         renotifyInterval,
         List.of(),
-        List.of());
+        List.of(),
+        List.of(),
+        0);
   }
 
   /** The grouping labels in effect. */

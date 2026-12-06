@@ -61,12 +61,15 @@ class MigrationStartupIT {
    * C-279), V021 ({@code crash_reports}, C-282 (2)), V022 ({@code heap_dumps} and the heap dump
    * command type, C-282 (3)), V023 (teams, members, team services, team dashboards and {@code
    * users.email}, C-284 (1) to (4)), V024 (team notification settings, personal alert subscriptions
-   * and the delivery target columns, C-284 (5) to (7)).
+   * and the delivery target columns, C-284 (5) to (7)), V025 (outage preparedness: {@code
+   * maintenance_windows} replacing {@code mutes}, {@code alert_event_captures}, C-285 (2) to (6)),
+   * V026 (incidents, C-285 (8)), V027 ({@code slos}, C-285 (9)).
    */
   static final List<String> PG_VERSIONS =
       List.of(
           "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024");
+          "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026",
+          "027");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -86,6 +89,8 @@ class MigrationStartupIT {
   static final List<String> PG_TABLES =
       List.of(
           "agent_tokens",
+          // V025 (C-285 (6)): the automatic evidence of a critical firing.
+          "alert_event_captures",
           "alert_events",
           "alert_policy_history",
           "alert_rule_history",
@@ -108,10 +113,16 @@ class MigrationStartupIT {
           "error_issue_status",
           "events",
           "heap_dumps",
+          "incident_alerts",
+          "incident_apps",
+          "incident_channels",
+          "incident_timeline",
+          "incidents",
           "inhibition_rules",
           "instances",
           "login_failures_unknown",
-          "mutes",
+          // V025 (C-285 (2)): maintenance windows; the V007 mutes table moved into it.
+          "maintenance_windows",
           "notification_channels",
           "notification_deliveries",
           "notification_policies",
@@ -124,6 +135,7 @@ class MigrationStartupIT {
           "reports",
           "service_apdex_overrides",
           "settings",
+          "slos",
           "team_apps",
           "team_members",
           "team_notification_channels",
@@ -292,6 +304,9 @@ class MigrationStartupIT {
                     + " AND tablename NOT LIKE '%\\_p______' ORDER BY 1"))
         .containsExactly(
             "ix_agent_tokens_app",
+            // V025 (C-285 (6)): the captures of an event and their retention.
+            "ix_alert_event_captures_created",
+            "ix_alert_event_captures_event",
             "ix_alert_events_app_ts",
             "ix_alert_events_rule_ts",
             // V017 (C-274): the routing change history.
@@ -330,9 +345,16 @@ class MigrationStartupIT {
             // V022 (C-282 (3)): heap dumps per instance and the open ones.
             "ix_heap_dumps_instance",
             "ix_heap_dumps_open",
+            // V026 (C-285 (8)): incidents, their applications, alerts and timeline.
+            "ix_incident_alerts_event",
+            "ix_incident_apps_app",
+            "ix_incident_timeline_incident",
+            "ix_incidents_open",
+            "ix_incidents_started",
             "ix_instances_app_status",
             "ix_login_failures_unknown_last_failed",
-            "ix_mutes_ends",
+            // V025 (C-285 (2)): maintenance windows by end (the V007 mutes index went with mutes).
+            "ix_maintenance_windows_ends",
             "ix_pending_registrations_last_attempt",
             // V014 (WO-28): unfinished privacy deletion jobs.
             "ix_privacy_jobs_open",
@@ -346,6 +368,8 @@ class MigrationStartupIT {
             "ix_reports_app_created",
             "ix_reports_created",
             "ix_reports_schedule",
+            // V027 (C-285 (9)): the SLOs of a team.
+            "ix_slos_team",
             // V023 (C-284 (1)): the teams of an application, of a group and of a user.
             "ix_team_apps_app",
             "ix_team_apps_group",
@@ -419,7 +443,10 @@ class MigrationStartupIT {
                 "'rule_disabled'",
                 "'rule_deleted'",
                 "'no_data'",
-                "'data_returned'")) {
+                "'data_returned'",
+                // V025 (ADR-0010 C-285 (4)): an acknowledgement taken back and one expired.
+                "'unacked'",
+                "'ack_expired'")) {
           st.executeUpdate(probeEvent(rule, reason));
         }
         java.sql.Savepoint sp = c.setSavepoint();
@@ -440,8 +467,8 @@ class MigrationStartupIT {
                     + rule
                     + "'")) {
           rs.next();
-          assertThat(rs.getInt(1)).isEqualTo(11);
-          assertThat(rs.getInt(2)).isEqualTo(10);
+          assertThat(rs.getInt(1)).isEqualTo(13);
+          assertThat(rs.getInt(2)).isEqualTo(12);
         }
       } finally {
         c.rollback();

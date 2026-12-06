@@ -4,6 +4,8 @@ package io.argos.server.api.alerts.audience;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.argos.server.alert.audience.SubscriptionService;
 import io.argos.server.alert.audience.TeamNotificationService;
+import io.argos.server.api.alerts.routing.EscalationStepDto;
+import io.argos.server.api.alerts.routing.EscalationStepRequest;
 import io.argos.server.api.openapi.ArgosUntrusted;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
@@ -36,7 +38,12 @@ final class AudienceDtos {
           @Nullable String minSeverity,
       @Schema(description = "Also send the resolved notices (default true)")
           @JsonProperty("include_resolved")
-          @Nullable Boolean includeResolved) {}
+          @Nullable Boolean includeResolved,
+      @Schema(
+              description =
+                  "Escalation steps, at most 2 with rising after_minutes (ADR-0010 C-285 (3));"
+                      + " absent keeps them, [] removes them")
+          @Nullable List<EscalationStepRequest> escalation) {}
 
   /** A team's notification settings. */
   @Schema(name = "TeamNotifications")
@@ -59,7 +66,9 @@ final class AudienceDtos {
                   "Whether the server has an SMTP server (argos.alert.smtp.host); without it no"
                       + " e-mail is sent")
           @JsonProperty("smtp_configured")
-          boolean smtpConfigured) {
+          boolean smtpConfigured,
+      @Schema(description = "Escalation steps (ADR-0010 C-285 (3))")
+          List<EscalationStepDto> escalation) {
 
     static TeamNotifications of(TeamNotificationService.View v) {
       return new TeamNotifications(
@@ -73,7 +82,8 @@ final class AudienceDtos {
           v.updatedByName(),
           v.members(),
           v.membersWithEmail(),
-          v.smtpConfigured());
+          v.smtpConfigured(),
+          v.escalation().stream().map(EscalationStepDto::of).toList());
     }
   }
 

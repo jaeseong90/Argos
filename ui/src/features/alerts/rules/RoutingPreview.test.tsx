@@ -226,6 +226,8 @@ function event(overrides: Partial<AlertEvent> = {}): AlertEvent {
     acked_at: null,
     note: null,
     deeplink: '/apps/1/dashboard',
+    held_by_maintenance: null,
+    ack_expires_at: null,
     ...overrides,
   };
 }
@@ -385,6 +387,7 @@ describe('T-UI-099e alert history: deliveries to teams and people (ADR-0010 C-28
       target_kind: kind,
       target_id: target,
       recipient_user_id: user,
+      escalation_step: null,
     });
     const { container } = render(
       <I18nextProvider i18n={i18n}>

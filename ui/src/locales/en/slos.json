@@ -1,0 +1,189 @@
+{
+  "list": {
+    "title": "SLOs",
+    "subtitle": "Service level objectives of HTTP requests: how much of the error budget is left and how fast it is being spent.",
+    "new": "New SLO",
+    "filterApp": "Application",
+    "allApps": "All applications",
+    "filterState": "Status",
+    "allStates": "All",
+    "caption": "Service level objectives",
+    "truncated": "Only the first 500 SLOs are shown.",
+    "columns": {
+      "name": "SLO",
+      "scope": "Application / service",
+      "status": "Status",
+      "sli": "SLI",
+      "target": "Target",
+      "budget": "Budget left",
+      "burn1h": "Burn rate (1 h)",
+      "window": "Window",
+      "team": "Owner team"
+    },
+    "empty": {
+      "title": "No SLOs yet",
+      "description": "An SLO states how reliable a service must be, for example 99.9% of checkout requests without errors over 28 days. Operators create them here."
+    },
+    "emptyFiltered": {
+      "title": "No SLO matches the filters",
+      "description": "Choose another application, status or team."
+    }
+  },
+  "state": {
+    "healthy": "Healthy",
+    "at_risk": "At risk",
+    "exhausted": "Budget spent",
+    "no_data": "No data"
+  },
+  "stateHint": {
+    "healthy": "More than 25% of the error budget is left and it is not being spent faster than the window allows.",
+    "at_risk": "Less than 25% of the error budget is left, or the last hour spent it faster than the window allows.",
+    "exhausted": "The error budget of the window is spent: the SLI is below the target.",
+    "no_data": "No request in the window. An SLO without traffic is not counted as 100%."
+  },
+  "sli": {
+    "availability": "Availability",
+    "latency": "Latency",
+    "availabilityShort": "Requests without errors",
+    "latencyShort": "Requests at or under the threshold",
+    "apdex_t": "At or under Apdex T",
+    "apdex_4t": "At or under 4 × Apdex T"
+  },
+  "scope": {
+    "allServices": "All services"
+  },
+  "window": "{{days}} days",
+  "detail": {
+    "back": "SLOs",
+    "notFound": "This SLO does not exist or belongs to an application you cannot see.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "createAlerts": "Create burn-rate alerts",
+    "creatingAlerts": "Creating…",
+    "tiles": {
+      "sli": "SLI",
+      "target": "Target",
+      "budget": "Budget left",
+      "burn1h": "Burn rate (1 h)",
+      "requests": "Requests in the window",
+      "bad": "Bad requests (allowed {{allowed}})"
+    },
+    "definition": "Definition",
+    "definitionText": "{{sli}} over {{days}} rolling days of HTTP requests (batch jobs excluded):",
+    "latencyThreshold": "Latency threshold",
+    "apdexNow": "Apdex T now: {{ms}} ms (each request is judged by the T in force when it arrived)",
+    "budgetMinutes": "Error budget: about {{minutes}} minutes of total failure in {{days}} days.",
+    "maxBurn": "Highest possible burn rate: {{rate}} (every request bad).",
+    "evaluated": "Computed {{time}} from the minute and hour rollups.",
+    "notEvaluated": "The values could not be computed right now (storage unavailable). They are refreshed every minute.",
+    "charts": {
+      "sli": "SLI per hour against the target",
+      "sliSeries": "SLI",
+      "targetSeries": "Target",
+      "budget": "Error budget left in the window",
+      "budgetSeries": "Budget left",
+      "loading": "Loading charts…"
+    },
+    "burn": {
+      "title": "Burn rate",
+      "description": "1 spends the budget exactly over the window. Alerts need a long and a short window above the threshold together: fast 14.4 over 1 h and 5 min (critical), slow 6 over 6 h and 30 min (warning).",
+      "window": "Window",
+      "rate": "Burn rate",
+      "level": "Level",
+      "levels": {
+        "fast": "Fast burn",
+        "slow": "Slow burn",
+        "over": "Over budget pace",
+        "ok": "Within budget pace"
+      }
+    },
+    "rules": {
+      "title": "Alert rules",
+      "empty": "No alert rule watches this SLO yet. Create the two burn-rate alerts, or a rule with the metric \"SLO burn rate\" or \"SLO budget left\".",
+      "name": "Rule",
+      "metric": "Metric",
+      "window": "Window",
+      "threshold": "Threshold",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "metrics": {
+        "slo_burn_rate": "Burn rate",
+        "slo_budget_remaining": "Budget left"
+      }
+    },
+    "alertsResult": {
+      "created_one": "Created {{count}} alert rule.",
+      "created_other": "Created {{count}} alert rules.",
+      "none": "No alert rule was created.",
+      "skipped": {
+        "exists": "The {{kind}} rule exists already.",
+        "threshold_above_max_burn_rate": "The {{kind}} rule was skipped: its threshold is above the highest possible burn rate of this target."
+      },
+      "kind": {
+        "fast": "fast burn",
+        "slow": "slow burn"
+      },
+      "routing": "The rules have no channel: add channels to them, or let notification policies and team settings route them."
+    },
+    "deleteTitle": "Delete this SLO?",
+    "deleteImpact": "The SLO and its {{count}} alert rules are deleted. Their alert history stays readable.",
+    "deleteConfirm": "Delete SLO",
+    "cancel": "Cancel"
+  },
+  "form": {
+    "createTitle": "New SLO",
+    "editTitle": "Edit SLO",
+    "name": "Name",
+    "nameHelp": "For example \"Checkout availability\". Unique within the application.",
+    "description": "Description",
+    "descriptionHelp": "Optional. Why the objective matters and who to contact.",
+    "app": "Application",
+    "appFixed": "The application of an SLO cannot change.",
+    "service": "Service",
+    "allServices": "All services of the application",
+    "servicesLoading": "Loading services…",
+    "serviceHelp": "Services seen in the last 24 hours.",
+    "sliType": "Indicator (SLI)",
+    "latencyThreshold": "Good when the response time is",
+    "latencyHelp": "Thresholds the rollups count: the Apdex T of the service (or the application) when each request arrived.",
+    "target": "Target (%)",
+    "targetHelp": "90 to 99.99, at most two decimals.",
+    "window": "Rolling window",
+    "team": "Owner team",
+    "noTeam": "No team",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "invalid": {
+      "name": "Enter a name of 1 to 100 characters.",
+      "app": "Choose an application.",
+      "target": "Enter a target from 90 to 99.99 with at most two decimals."
+    },
+    "errors": {
+      "taken": "An SLO of this application already has this name.",
+      "tooMany": "The server keeps at most 500 SLOs.",
+      "tooManyForApp": "An application has at most 50 SLOs.",
+      "rule_threshold_above_max_burn_rate": "A burn-rate alert rule of this SLO has a threshold above the highest burn rate of the new target. Change or delete the rule first.",
+      "service_not_found": "The service is unknown to this application.",
+      "team_not_found": "The team no longer exists.",
+      "generic": "The SLO could not be saved."
+    }
+  },
+  "summary": {
+    "label": "SLOs",
+    "none": "No SLO",
+    "count": "{{count}} {{state}}",
+    "open": "Open SLOs",
+    "loadFailed": "SLOs unavailable"
+  },
+  "picker": {
+    "label": "SLO",
+    "placeholder": "Choose an SLO",
+    "loading": "Loading SLOs…",
+    "chooseApp": "Choose an application first.",
+    "none": "This application has no SLO yet.",
+    "create": "Create an SLO",
+    "burnHelp": "Use 1h (with its 5-minute short window), 6h (30 minutes) or 24h (2 hours). Both windows must exceed the threshold. Highest possible value for this SLO: {{max}}.",
+    "budgetHelp": "The remaining error budget of the SLO window (100% untouched, 0% spent, negative overspent)."
+  }
+}

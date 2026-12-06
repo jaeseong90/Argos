@@ -831,6 +831,10 @@ export const ALERT_STATE_FILTERS = [
   'all',
 ] as const;
 
+/** A UUID in canonical form (either case): a maintenance window id. */
+const WINDOW_ID_PATTERN =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
 /**
  * Alert history (docs/15 §9.9, 05 §2.9, WO-38): the filters of the event list (state, severity,
  * failed deliveries only, application, rule; env and the range are global keys), the tab (event
@@ -844,8 +848,18 @@ export const AlertsQ = {
   failedOnly: flagField('failedOnly'),
   app: intField('app'),
   rule: stringField('rule', z.string().regex(RULE_ID_PATTERN)),
-  tab: enumField('tab', ['history', 'stats'], 'history'),
+  tab: enumField('tab', ['history', 'stats', 'health'], 'history'),
   days: enumField('days', ['7', '30'], '7'),
+  // ADR-0010 C-285 (3), (4): a notification link opens the acknowledgement dialog of `alert`
+  // (action=ack); the active list keeps the alerts firing for longer than firingFor.
+  action: enumField('action', ['none', 'ack'], 'none'),
+  firingFor: enumField('firingFor', ['all', '15m', '1h', '24h'], 'all'),
+} as const satisfies UrlSchema;
+
+/** Maintenance windows (ADR-0010 C-285 (2)): the highlighted window (a health check link). */
+export const MaintenanceQ = {
+  ...CommonQ,
+  window: stringField('window', z.string().regex(WINDOW_ID_PATTERN)),
 } as const satisfies UrlSchema;
 
 /** Alert rule list (05 §2.4): application and enabled filters. */
@@ -1092,6 +1106,16 @@ export const ReportsQ = {
   rkind: enumField('rkind', ['all', 'daily', 'weekly'], 'all'),
 } as const satisfies UrlSchema;
 
+/**
+ * SLO list (docs/15 §9.18, ADR-0010 C-285 (9)): application and status filters (the team filter
+ * is the shell's).
+ */
+export const SlosQ = {
+  ...CommonQ,
+  app: intField('app'),
+  state: enumField('state', ['all', 'exhausted', 'at_risk', 'healthy', 'no_data'], 'all'),
+} as const satisfies UrlSchema;
+
 export type CommonState = UrlStateOf<typeof CommonQ>;
 export type StatsListState = UrlStateOf<typeof StatsListQ>;
 export type ErrorsState = UrlStateOf<typeof ErrorsQ>;
@@ -1101,6 +1125,7 @@ export type XLogState = UrlStateOf<typeof XLogQ>;
 export type TxDetailState = UrlStateOf<typeof TxDetailQ>;
 export type DashboardState = UrlStateOf<typeof DashboardQ>;
 export type AlertsState = UrlStateOf<typeof AlertsQ>;
+export type MaintenanceState = UrlStateOf<typeof MaintenanceQ>;
 export type AlertRulesState = UrlStateOf<typeof AlertRulesQ>;
 export type AlertRuleState = UrlStateOf<typeof AlertRuleQ>;
 

@@ -39,6 +39,10 @@ export function reasonLabel(t: T, reason: AlertReason): string {
       return t('alerts:common.reason.noData');
     case 'data_returned':
       return t('alerts:common.reason.dataReturned');
+    case 'unacked':
+      return t('alerts:common.reason.unacked');
+    case 'ack_expired':
+      return t('alerts:common.reason.ackExpired');
   }
 }
 
@@ -54,6 +58,8 @@ export function targetTypeLabel(t: T, type: AlertTarget['type']): string {
       return t('alerts:common.targetType.extHost');
     case 'server':
       return t('alerts:common.targetType.server');
+    case 'slo':
+      return t('alerts:common.targetType.slo');
   }
 }
 

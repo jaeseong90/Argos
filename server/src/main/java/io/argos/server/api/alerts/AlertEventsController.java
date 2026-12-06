@@ -27,6 +27,7 @@ import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.auth.VisibleApps;
 import io.argos.server.auth.teams.TeamDirectory;
+import io.argos.server.storage.postgres.alert.capture.AlertCaptureRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository.EventFilter;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -73,12 +74,19 @@ public class AlertEventsController {
       Set.of("OK", "PENDING", "FIRING", "ACKED", "RESOLVED", "NO_DATA");
   private static final Set<String> SEVERITIES = Set.of("warn", "critical");
 
+  /** Items of one bulk request at most (ADR-0010 C-285 (4)). */
+  static final int MAX_BULK = 100;
+
+  /** The acknowledgement expiries a request may ask for, in hours (C-285 (4)). */
+  static final Set<Integer> ACK_HOURS = Set.of(1, 4, 8, 24);
+
   private final AlertStatusService status;
   private final AlertEngine engine;
   private final MuteService mutes;
   private final AuditService audit;
   private final AlertAccess alertAccess;
   private final TeamDirectory teams;
+  private final AlertCaptureRepository captures;
 
   public AlertEventsController(
       AlertStatusService status,
@@ -86,8 +94,10 @@ public class AlertEventsController {
       MuteService mutes,
       AuditService audit,
       AlertAccess alertAccess,
-      TeamDirectory teams) {
+      TeamDirectory teams,
+      AlertCaptureRepository captures) {
     this.teams = teams;
+    this.captures = captures;
     this.status = status;
     this.engine = engine;
     this.mutes = mutes;
@@ -205,20 +215,24 @@ public class AlertEventsController {
       summary = "Acknowledge a firing alert",
       description =
           "eventId is the FIRING event of the current firing (event_id of the active alert). The"
-              + " alert becomes ACKED: renotifications stop, the RESOLVED notification is still"
-              + " sent (F-S26). 409 invalid_state when the alert is not FIRING (already"
-              + " acknowledged or resolved), 404 for an unknown event. note at most 1 KB.")
+              + " alert becomes ACKED: renotifications and escalations stop, the RESOLVED"
+              + " notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent:"
+              + " never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert"
+              + " still fires it becomes FIRING again with an ACK expired notice. 409"
+              + " invalid_state when the alert is not FIRING (already acknowledged or resolved),"
+              + " 404 for an unknown event. note at most 1 KB.")
   public Envelope<AlertEventDtos.Acked> ack(
       @PathVariable("eventId") String eventId,
       @RequestBody(required = false) AlertEventDtos.AckRequest body,
       HttpServletRequest request) {
     UUID id = id(eventId, "eventId");
     String note = body == null ? null : text("note", body.note());
+    Instant expiresAt = expiry(body == null ? null : body.expiresInHours());
     ArgosPrincipal p = principal();
     alertAccess.checkActiveEvent(id);
     AlertEngine.AckResult r;
     try {
-      r = engine.ack(id, p.userId(), p.username(), note);
+      r = engine.ack(id, p.userId(), p.username(), note, expiresAt);
     } catch (IllegalStateException e) {
       throw new ApiException(ErrorCode.STARTING);
     }
@@ -234,6 +248,9 @@ public class AlertEventsController {
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("state", "ACKED");
     after.put("note_chars", note == null ? 0 : note.length());
+    if (expiresAt != null) {
+      after.put("expires_at", expiresAt.toString());
+    }
     audit.record(
         AuditEvent.RULE_ACKED,
         actor(request),
@@ -244,7 +261,246 @@ public class AlertEventsController {
     Instant ackedAt = acked != null && acked.ackedAt() != null ? acked.ackedAt() : status.now();
     return Envelope.of(
         new AlertEventDtos.Acked(
-            id.toString(), "ACKED", p.username(), AlertViews.millis(ackedAt), note));
+            id.toString(),
+            "ACKED",
+            p.username(),
+            AlertViews.millis(ackedAt),
+            note,
+            AlertViews.millis(expiresAt)));
+  }
+
+  /** Takes an acknowledgement back. */
+  @PostMapping("/events/{eventId}/unack")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.RULE_UNACKED)
+  @Operation(
+      operationId = "alerts_events_unack",
+      summary = "Take an acknowledgement back",
+      description =
+          "ADR-0010 C-285 (4): the ACKED alert of eventId (the FIRING event of the current"
+              + " firing) becomes FIRING again; renotifications and the escalation clock start"
+              + " again from now. No notification is sent. 409 invalid_state when the alert is"
+              + " not ACKED, 404 for an unknown or hidden event.")
+  public Envelope<AlertEventDtos.Unacked> unack(
+      @PathVariable("eventId") String eventId, HttpServletRequest request) {
+    UUID id = id(eventId, "eventId");
+    alertAccess.checkActiveEvent(id);
+    AlertEngine.UnackResult r;
+    try {
+      r = engine.unack(id);
+    } catch (IllegalStateException e) {
+      throw new ApiException(ErrorCode.STARTING);
+    }
+    switch (r) {
+      case NOT_FOUND -> throw new ApiException(ErrorCode.NOT_FOUND);
+      case NOT_ACKED ->
+          throw new ApiException(ErrorCode.INVALID_STATE, "The alert is not acknowledged")
+              .detail("state", "not_acked");
+      default -> {}
+    }
+    ActiveAlert a =
+        status.active().stream().filter(x -> id.equals(x.eventId())).findFirst().orElse(null);
+    audit.record(
+        AuditEvent.RULE_UNACKED,
+        actor(request),
+        new Target("alert_event", id.toString(), a == null ? null : a.ruleName()),
+        AuditResult.success(),
+        Map.of("state", "ACKED"),
+        Map.of("state", "FIRING"));
+    return Envelope.of(new AlertEventDtos.Unacked(id.toString(), "FIRING"));
+  }
+
+  /** Acknowledges up to 100 active alerts. */
+  @PostMapping("/events/bulk-ack")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.RULE_ACKED)
+  @Operation(
+      operationId = "alerts_events_bulk_ack",
+      summary = "Acknowledge several alerts",
+      description =
+          "ADR-0010 C-285 (4): 1 to 100 event ids of the active list, each acknowledged as POST"
+              + " /alerts/events/{eventId}/ack would (one RULE_ACKED per acknowledged alert). The"
+              + " answer has one result per id in request order: acked, not_found (unknown or an"
+              + " application the user may not see) or not_firing. 400 for more than 100 ids.")
+  public Envelope<AlertEventDtos.BulkResult> bulkAck(
+      @RequestBody(required = false) AlertEventDtos.BulkAckRequest body,
+      HttpServletRequest request) {
+    List<UUID> ids = bulkIds(body == null ? null : body.eventIds());
+    String note = text("note", body.note());
+    Instant expiresAt = expiry(body.expiresInHours());
+    ArgosPrincipal p = principal();
+    List<AlertEventDtos.BulkItemResult> out = new ArrayList<>();
+    for (UUID id : ids) {
+      String result;
+      try {
+        alertAccess.checkActiveEvent(id);
+        AlertEngine.AckResult r = engine.ack(id, p.userId(), p.username(), note, expiresAt);
+        result =
+            switch (r) {
+              case ACKED -> "acked";
+              case NOT_FOUND -> "not_found";
+              case NOT_FIRING -> "not_firing";
+            };
+      } catch (ApiException e) {
+        result = "not_found";
+      } catch (IllegalStateException e) {
+        throw new ApiException(ErrorCode.STARTING);
+      }
+      if ("acked".equals(result)) {
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("state", "ACKED");
+        after.put("note_chars", note == null ? 0 : note.length());
+        after.put("bulk", true);
+        if (expiresAt != null) {
+          after.put("expires_at", expiresAt.toString());
+        }
+        audit.record(
+            AuditEvent.RULE_ACKED,
+            actor(request),
+            new Target("alert_event", id.toString(), null),
+            AuditResult.success(),
+            null,
+            after);
+      }
+      out.add(new AlertEventDtos.BulkItemResult(id.toString(), result, null));
+    }
+    return Envelope.of(new AlertEventDtos.BulkResult(out));
+  }
+
+  /** Mutes up to 100 active alerts. */
+  @PostMapping("/events/bulk-mute")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.MUTE_CREATED)
+  @Operation(
+      operationId = "alerts_events_bulk_mute",
+      summary = "Mute several alerts",
+      description =
+          "ADR-0010 C-285 (4): 1 to 100 event ids of the active list; each gets a one-off mute"
+              + " of its rule, application, environment and instance from from (absent: now) to to"
+              + " (at most 30 days), as the quick mute of an alert row. Evaluation goes on; only"
+              + " the notifications are held (C-285 (2)). The answer has one result per id in"
+              + " request order: muted (with mute_id), duplicate (same target as an earlier id),"
+              + " not_found (unknown or hidden) or limit_exceeded (200 maintenance windows).")
+  public Envelope<AlertEventDtos.BulkResult> bulkMute(
+      @RequestBody(required = false) AlertEventDtos.BulkMuteRequest body,
+      HttpServletRequest request) {
+    List<UUID> ids = bulkIds(body == null ? null : body.eventIds());
+    Instant to = QueryLimits.time("to", body.to());
+    Instant from =
+        body.from() == null || body.from().isBlank()
+            ? status.now()
+            : QueryLimits.time("from", body.from());
+    String reason = text("reason", body.reason());
+    ArgosPrincipal p = principal();
+    Map<UUID, ActiveAlert> active = new HashMap<>();
+    for (ActiveAlert a : status.active()) {
+      if (a.eventId() != null) {
+        active.put(a.eventId(), a);
+      }
+    }
+    Map<String, String> seen = new HashMap<>();
+    List<AlertEventDtos.BulkItemResult> out = new ArrayList<>();
+    for (UUID id : ids) {
+      ActiveAlert a = active.get(id);
+      if (a == null || !alertAccess.visible(a.appId())) {
+        out.add(new AlertEventDtos.BulkItemResult(id.toString(), "not_found", null));
+        continue;
+      }
+      Integer instance =
+          "instance".equals(a.targetType()) && a.targetId() != null
+              ? Integer.valueOf(a.targetId())
+              : null;
+      String target = a.ruleId() + "|" + a.appId() + "|" + a.env() + "|" + instance;
+      if (seen.containsKey(target)) {
+        out.add(new AlertEventDtos.BulkItemResult(id.toString(), "duplicate", seen.get(target)));
+        continue;
+      }
+      MuteRow m;
+      try {
+        m = mutes.create(a.appId(), a.env(), instance, a.ruleId(), from, to, reason, p.userId());
+      } catch (ApiException e) {
+        if (e.errorCode() == ErrorCode.LIMIT_EXCEEDED) {
+          out.add(new AlertEventDtos.BulkItemResult(id.toString(), "limit_exceeded", null));
+          continue;
+        }
+        throw e;
+      }
+      seen.put(target, m.id().toString());
+      recordMuteCreated(request, m, reason);
+      out.add(new AlertEventDtos.BulkItemResult(id.toString(), "muted", m.id().toString()));
+    }
+    return Envelope.of(new AlertEventDtos.BulkResult(out));
+  }
+
+  /** The automatic evidence of an alert episode. */
+  @GetMapping("/events/{eventId}/captures")
+  @RequiresRole(Role.VIEWER)
+  @Operation(
+      operationId = "alerts_events_captures",
+      summary = "Automatic evidence of an alert",
+      description =
+          "ADR-0010 C-285 (6): the thread dumps and heap histograms the server requested (actor"
+              + " system) when the alert of eventId (its FIRING event) became critical, or why it"
+              + " did not (skip_reason). A command's result is GET /commands/{commandId}/result"
+              + " (operators; a heap histogram for administrators). 404 for an unknown or hidden"
+              + " event. Kept 30 days, as command results.")
+  @ArgosLimits(rowsMax = AlertCaptureRepository.MAX_PER_EVENT)
+  @ArgosSource({"postgres:alert_event_captures", "postgres:commands"})
+  public Envelope<List<AlertEventDtos.Capture>> captures(@PathVariable("eventId") String eventId) {
+    UUID id = id(eventId, "eventId");
+    var rows = captures.byEvent(id);
+    if (rows.isEmpty()) {
+      if (!alertAccess.seesAll() && !alertAccess.visibleEvent(id)) {
+        throw new ApiException(ErrorCode.NOT_FOUND);
+      }
+      return Envelope.of(List.of());
+    }
+    alertAccess.checkExisting(rows.get(0).appId());
+    return Envelope.of(
+        rows.stream()
+            .map(
+                r ->
+                    new AlertEventDtos.Capture(
+                        r.id().toString(),
+                        r.kind(),
+                        r.instanceId(),
+                        r.instanceName(),
+                        r.commandId() == null ? null : r.commandId().toString(),
+                        r.commandStatus(),
+                        r.skipReason(),
+                        AlertViews.millis(r.createdAt())))
+            .toList());
+  }
+
+  /** The ids of a bulk request: 1 to 100 UUIDs, each once (in request order). */
+  static List<UUID> bulkIds(List<String> in) {
+    if (in == null || in.isEmpty()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("event_ids", "required");
+    }
+    if (in.size() > MAX_BULK) {
+      throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "At most 100 alerts per request")
+          .detail("event_ids", "too_many");
+    }
+    List<UUID> out = new ArrayList<>();
+    for (String s : in) {
+      UUID id = id(s == null ? "" : s.strip(), "event_ids");
+      if (!out.contains(id)) {
+        out.add(id);
+      }
+    }
+    return out;
+  }
+
+  /** The expiry of {@code hours} from now (1, 4, 8 or 24), or null. */
+  Instant expiry(Integer hours) {
+    if (hours == null) {
+      return null;
+    }
+    if (!ACK_HOURS.contains(hours)) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "expires_in_hours is 1, 4, 8 or 24")
+          .detail("expires_in_hours", "unsupported_value");
+    }
+    return status.now().plus(java.time.Duration.ofHours(hours));
   }
 
   /** The mutes that have not ended. */
@@ -255,7 +511,7 @@ public class AlertEventsController {
       summary = "Alert mutes",
       description = "The one-off mutes that have not ended, by start, at most 1,000.")
   @ArgosLimits(rowsMax = 1_000)
-  @ArgosSource({"postgres:mutes"})
+  @ArgosSource({"postgres:maintenance_windows"})
   public Envelope<List<AlertEventDtos.Mute>> mutesList() {
     List<MuteRow> rows = mutes.current();
     return Envelope.of(
@@ -272,9 +528,12 @@ public class AlertEventsController {
       operationId = "alerts_mutes_create",
       summary = "Create an alert mute",
       description =
-          "No rule matching the target (every target field optional: absent matches any) is"
-              + " evaluated between from and to. At most 30 days, ending in the future (400"
-              + " invalid_request otherwise); reason at most 1 KB.")
+          "The notifications of every rule matching the target (every target field optional:"
+              + " absent matches any) are held between from and to; evaluation and history go on"
+              + " and an alert still firing at the end gets one 'still firing after maintenance'"
+              + " notice (ADR-0010 C-285 (2): a mute is a one-off maintenance window of origin"
+              + " mute). At most 30 days, ending in the future (400 invalid_request otherwise);"
+              + " reason at most 1 KB; 400 limit_exceeded beyond 200 maintenance windows.")
   public Envelope<AlertEventDtos.Mute> mutesCreate(
       @RequestBody(required = false) AlertEventDtos.MuteRequest body, HttpServletRequest request) {
     if (body == null) {
@@ -296,6 +555,15 @@ public class AlertEventsController {
     String reason = text("reason", body.reason());
     alertAccess.checkMuteTarget(app, instance, rule);
     MuteRow m = mutes.create(app, env, instance, rule, from, to, reason, principal().userId());
+    recordMuteCreated(request, m, reason);
+    return Envelope.of(AlertEventDtos.Mute.of(m));
+  }
+
+  private void recordMuteCreated(HttpServletRequest request, MuteRow m, String reason) {
+    Integer app = m.appId();
+    String env = m.env();
+    Integer instance = m.instanceId();
+    UUID rule = m.ruleId();
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("from", m.startsAt().toString());
     after.put("to", m.endsAt().toString());
@@ -319,7 +587,6 @@ public class AlertEventsController {
         AuditResult.success(),
         null,
         after);
-    return Envelope.of(AlertEventDtos.Mute.of(m));
   }
 
   /** Deletes a mute. */

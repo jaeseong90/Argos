@@ -18,10 +18,13 @@
 // "alerts/rules") matches its own path only (NavLink `end`). On global routes the hint "Choose an
 // application" is shown once, above the first group of application screens, and the dimmed items
 // repeat it in their tooltip (ADR-0010 C-271).
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router';
 
+import { countAlertHealthFindings } from '../api/alertHealth';
+import { queryKeys } from '../api/queryKeys';
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
@@ -54,6 +57,7 @@ const MENU_LABELS = {
   adminInstances: 'shell:menuLabel.adminInstances',
   alertRouting: 'shell:menuLabel.alertRouting',
   alertChannels: 'shell:menuLabel.alertChannels',
+  alertMaintenance: 'shell:menuLabel.alertMaintenance',
 } as const;
 type MenuLabelKey = (typeof MENU_LABELS)[keyof typeof MENU_LABELS];
 
@@ -258,6 +262,7 @@ export function SideMenu() {
                     >
                       {icon}
                       <span className="side-menu__label">{label}</span>
+                      {screen.id === 'alerts' ? <HealthBadge /> : null}
                     </NavLink>
                   </li>
                 );
@@ -285,5 +290,36 @@ export function SideMenu() {
         </span>
       </button>
     </nav>
+  );
+}
+
+/**
+ * The alert setup health badge of "Alert history" (ADR-0010 C-285 (5)): the critical and warn
+ * findings the user may see, refreshed every 5 minutes; nothing when there are none or the check
+ * cannot be read.
+ */
+function HealthBadge() {
+  const { t } = useTranslation(['shell']);
+  const query = useQuery({
+    queryKey: [...queryKeys.alerts.health(), 'count'] as const,
+    queryFn: ({ signal }) => countAlertHealthFindings(signal),
+    refetchInterval: 300_000,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const count = query.data ?? 0;
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <span
+      className="side-menu__badge"
+      role="status"
+      aria-label={t('shell:menu.healthBadge', { count })}
+      data-testid="side-menu-alerts-health"
+      data-count={count}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
   );
 }

@@ -194,6 +194,9 @@ function ruleDefaults(seed: RuleSeed): Schemas['AlertRuleDefaults'] {
     template_key: seed.template,
     template_version: seed.template === null ? null : 2,
     enabled: seed.enabled,
+    renotify_max: 0,
+    on_fire_capture: 'none',
+    declare_incident: 'off',
   };
 }
 
@@ -264,6 +267,7 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
           target_kind: 'channel' as const,
           target_id: CHANNELS[0]?.id ?? '',
           recipient_user_id: null,
+          escalation_step: null,
         },
         ...(i % 5 === 2
           ? [
@@ -276,6 +280,7 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
                 target_kind: 'channel' as const,
                 target_id: CHANNELS[3]?.id ?? '',
                 recipient_user_id: null,
+                escalation_step: null,
               },
             ]
           : []),
@@ -295,6 +300,8 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
           ? u('결제 대행사 장애 공지 확인 (status.tosspayments.com), 복구 후 재확인 예정')
           : null,
       deeplink: f.deeplink,
+      held_by_maintenance: null,
+      ack_expires_at: null,
     });
   }
   const state = request.query.get('state');
@@ -388,6 +395,8 @@ function policies(): Schemas['AlertPolicy'][] {
     enabled: i !== 3,
     group_by: i === 0 ? ['app', 'rule'] : null,
     renotify_interval: i === 0 ? '15m' : null,
+    renotify_max: 0,
+    escalation: [],
     version: 2 + i,
     created_at: iso(NOW - 30 * DAY),
     updated_at: iso(NOW - i * DAY),

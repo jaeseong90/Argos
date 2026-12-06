@@ -327,7 +327,7 @@ rule:
   name: "p95 latency"                 # ≤ 128
   enabled: true
   env: [prod]                          # 비면 전체
-  target: { type: app | instance | service | ext_host | server, ids: [...] }   # server = 자기 규칙
+  target: { type: app | instance | service | ext_host | server | slo, ids: [...] }   # server = 자기 규칙, slo = SLO 하나(5.10)
   kind: HTTP                           # HTTP | BATCH (D-20). server 규칙은 무시
   metric: response_time_p95            # 5.3 지표 목록
   window: 1m                           # 평가 창
@@ -361,15 +361,16 @@ rule:
 | `SelfProvider` | 서버 자기 지표(적재 지연, 디스크, parts, 채널 실패, 인증서·토큰 만료) | Micrometer 레지스트리 | 실시간 |
 | `LogErrorsProvider` | `log_errors`(분당 ERROR 로그 줄, C-280) | ClickHouse `logs`(`argos_reader`, 창 평균) | 적재 지연 포함 |
 | `JvmCrashesProvider` | `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)) | PostgreSQL `crash_reports`(충돌 시각 기준, 10초 캐시) | 다음 에이전트 기동 약 1분 뒤 |
+| `SloMetricProvider` | `slo_burn_rate`·`slo_budget_remaining`(C-285 (9), 5.10) | `SloEvaluator`의 메모리 스냅샷(1분마다 `*_1m`·`*_1h` 롤업에서 계산, 평가 스레드에서 쿼리 없음). 5분 넘게 갱신되지 않은 값·모르는 SLO·지원하지 않는 창은 unavailable(상태 유지) | 최대 1분 + 적재 지연 |
 
 ### 5.3 지표 목록 (F-S31)
 
-`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
+`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)), `slo_burn_rate`(SLO 대상, 단위 factor ×, 규칙 창 1h·6h·24h와 그 1/12 짧은 창 중 작은 값, C-285 (9)), `slo_budget_remaining`(SLO 대상, 비율, 규칙 창 미사용). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
 
 ### 5.4 평가 루프와 상태 머신
 
 - `argos-alert-eval` 1 스레드, 10초 주기(`argos.alert.evaluation-interval`). 규칙 × 평가 단위(앱 또는 인스턴스)마다 `AlertState`를 메모리에 두고 PG `alert_states`에 전이만 기록한다.
-- 평가: 활성 시간대·음소거 일정 밖이면 skip(상태 유지). 대상 인스턴스가 `warmup_grace` 안이면 skip. `min_samples` 미만이면 skip(요청 지표). 값 없음 → `no_data` 정책.
+- 평가: 활성 시간대·규칙 자체 음소거 일정(`mute_schedules`) 밖이면 skip(상태 유지). 대상 인스턴스가 `warmup_grace` 안이면 skip. `min_samples` 미만이면 skip(요청 지표). 값 없음 → `no_data` 정책. 1회 음소거(`/alerts/mutes`)와 점검 시간은 평가를 멈추지 않고 통지만 보류한다(5.12, ADR-0010 C-285 (2)).
 - 전이:
 
 ```
@@ -386,22 +387,24 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 - NO_DATA: 요청 지표는 기본 ignore(저트래픽 오탐 방지). `instance_state` 규칙은 상태 머신이 아니라 레지스트리 전이 이벤트로 직접 FIRING/RESOLVED.
 - 그룹핑: `Grouper`가 (app, env, severity) 단위로 30초(`argos.alert.group-window`) 모아 한 통지로 합친다(최대 20건, 초과는 "외 N건"). 통지 정책이 더한 채널은 정책마다 그 `group_by` 라벨 값으로 따로 묶는다(5.8).
 - 억제(5.8): 통지만 보류하고 상태 전이·`alert_events`는 그대로 쓴다. 보류한 전이의 행에 `inhibited_by`(원인 발화의 이벤트 id).
+- 보류 판정은 한 곳(`AlertEngine.hold`)이 한다: 점검 시간(5.12)이 먼저, 그다음 억제. RESOLVED는 그 발화의 통지가 나갔을 때만 보낸다(점검·억제 중 시작해 그 안에서 끝난 발화는 조용히 끝남).
 
 ### 5.5 통지
 
 | 구성 | 설계 |
 |---|---|
-| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
+| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `ack_link`(그 알림의 ACK 대화상자 `/alerts?alert=<id>&action=ack`, RESOLVED에는 없음, C-285 (3)), `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
 | 채널 | `EmailChannel`(SMTP STARTTLS 기본·인증서 검증, 끄기는 플래그+WARN), `SlackChannel`(Incoming Webhook, 목적지 검증 적용), `WebhookChannel`(JSON `{schema_version:1, alert:{…}, link}`, `X-Argos-Signature: t=<unix>,v1=<hmac-sha256(t + "." + body)>`, 채널별 서명 키) |
 | 목적지 검증(SEC-51) | `DestinationValidator.validate(url)`: ① 스킴 https(또는 `allow-http`) ② 호스트의 모든 A/AAAA 해석 ③ 하나라도 거부 대역(127/8, ::1, 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, 224/4, ff00::/8, 169.254.169.254, 서버 자신의 모든 주소)이면 거부, 단 `allow-cidrs`에 있으면 통과 ④ 전송은 해석한 IP에 고정 연결(`Host` 헤더 유지, 커스텀 `Dns` 리졸버) ⑤ 리다이렉트 미추종 ⑥ 타임아웃 연결 2초·읽기 3초 ⑦ 응답 본문 폐기, 상태 코드만 기록. 저장·테스트 전송·실제 전송 모두 같은 경로 |
 | 재시도·실패 | 전송 실패 3회(1s·5s·30s) 후 `notification_deliveries{status=failed}`. 채널 연속 실패 3회 → 채널 상태 `failing` + 다른 활성 채널 전부로 자기 알림 `channel_failure`(심각) + 관리 배지(F-S27) |
 | 비밀값 | 웹훅 URL 전체·SMTP 비밀번호·서명 키는 `EnvelopeCipher`로 암호화 저장, API는 `https://hooks.slack.com/****`로 마스킹 반환(SEC-52) |
 | 이력 | `alert_events`(전이, 억제로 보류했으면 `inhibited_by`), `notification_deliveries`(채널별 결과·응답 코드·재시도 수, 정책 채널이면 `policy_id`). 1년 보존 |
 | 웹훅 라벨 | 본문 `alert.labels`(모든 항목에 같은 값인 라벨)와 `items[].labels`(항목의 라벨 전부)를 더한다. `schema_version` 1 유지(가산, C-274 (5)) |
+| 통지 표지(C-285) | 항목 `items[].notice`(`after_maintenance`·`ack_expired`·`escalation`, 없으면 생략), `items[].repeat`(재통지 n회째, 0이면 생략), `alert.escalation_step`(에스컬레이션 단계 1~3), 최상위 `ack_link`(RESOLVED 외). 메일 본문 끝에 `Acknowledge: <ack_link>`, Slack에 `<ack_link\|Acknowledge>`. 제목은 표지 이름(`STILL FIRING AFTER MAINTENANCE`, `ACK EXPIRED`, `ESCALATION n`)과 `(repeat #n)`. 모두 가산 |
 
 ### 5.6 기본 템플릿 (F-S24)
 
-`DefaultTemplates`는 01 문서 부록 A의 14종을 코드 상수(JSON)로 가진다. 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
+`DefaultTemplates`는 01 문서 부록 A의 14종과 '멈춘 요청'(C-285 (7), 추천)·'JVM 크래시'(C-282 (2), 수동)를 코드 상수(JSON)로 가진다. 응답 시간 p95·액티브·커넥션 풀·멈춘 요청 템플릿은 `on_fire_capture: thread_dump`이고 앞의 셋은 이 변경으로 버전 2가 됐다(기존 규칙은 '템플릿과 차이'로 보인다). 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
 
 ### 5.7 리포트 (F-S12, ADR-0010 C-275)
 
@@ -446,6 +449,62 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 | 메일 | 서버 SMTP 설정·TLS 정책·`allowed-recipient-domains`를 채널 메일과 같이 쓰고 주소 하나에 메시지 하나(다른 수신자가 보이지 않음). 본문·제목은 채널 메일과 같다. 재시도 1·5·30초 3회, 채널 상태(failing)에는 들어가지 않는다 |
 | 기록 | `notification_deliveries`에 `target_kind`(`channel`·`team`·`user`)·`target_id`(채널·조직·사용자)·`recipient_user_id`(메일만)를 남기고 주소는 남기지 않는다(V024). `policy_id`는 정책 출처. 사람에게 간 메일 행은 `channel_id`가 null |
 | 참조 | 정책이 지목한 조직·사용자 삭제는 409 `invalid_state`(detail `team`/`user` `in_use`, 메시지에 정책 이름 ≤ 10개, `NotificationReferences`). 사용자 삭제는 구독을 지운다 |
+
+### 5.10 SLO와 오류 예산 (ADR-0010 C-285 (9))
+
+| 구성 | 설계 |
+|---|---|
+| 모델 | PG `slos`(V027, `BIGSERIAL` id: 알림 규칙 대상 id와 `alert_states`·`alert_events`의 `target_id BIGINT`에 그대로 들어간다). 이름 1~100자(한 줄, 앱 안에서 대소문자 무시 유일, 409 `already_exists` `name: taken`), 설명 ≤ 1,000자(평문), 앱·선택 서비스(`service_id`, 사전 키, 64비트 비트 그대로 BIGINT)·선택 env(주면 앱의 env와 같아야 한다: 앱은 env 하나, DSN-02-14), SLI `availability`(에러 아닌 요청/전체, `error_count` = 에러율의 에러) 또는 `latency`(임계 이하/전체), 지연 임계 `apdex_t`(`apdex_satisfied`: 도착 때 찍힌 그 서비스의 Apdex T 이하) 또는 `apdex_4t`(`apdex_satisfied + apdex_tolerating`: 4T 이하), 목표 90.00~99.99(소수 둘째 자리), 창 7·28·30일, 담당 조직(선택, 조직 삭제 시 NULL). HTTP만(`kind = 'HTTP'`, 배치·메시지 제외). 상한 전체 500(advisory lock)·앱당 50(400 `limit_exceeded` `slos: too_many`·`too_many_for_app`). 삭제된(soft) 앱의 SLO는 목록·평가에서 빠진다 |
+| 계산 | `SloMath`: SLI = good/total, 허용 나쁨 = (1 − 목표) × total, 남은 예산 = 1 − 나쁨/허용 나쁨(음수 = 초과), 소진 속도 = (나쁨/total)/(1 − 목표), 최대 소진 속도 = 1/(1 − 목표). 요청이 없으면 SLI·예산·소진 속도는 null(데이터 없음, 100%가 아님). 상태: 남은 예산 ≤ 0 `exhausted`, < 25% 또는 1시간 소진 속도 > 1 `at_risk`, 그 밖 `healthy`, 창에 요청이 없으면 `no_data` |
+| 창 | 모든 창의 끝 = 다음 분의 시작(진행 중인 분 포함). 소진 속도 창 5분·30분·1시간·2시간(24시간 알림의 짧은 창, API 미노출)·6시간·24시간은 `*_1m`에서. SLO 창은 현재 시각의 정시로부터 N일 전 정시부터: 그 전 정시까지는 `*_1h`, 현재 시(時)는 `*_1m`(현재 시의 1h 행은 읽지 않아 이중 계산 없음). 따라서 창은 N일 + 현재 시의 경과분(최대 1시간 더) |
+| 평가기 | `SloEvaluator`(`argos-slo`, 60초마다, 첫 실행은 기동 15초 뒤): SLO 수와 무관하게 문장 2개(`slos/minutes`: `app_stat_1m`·`service_stat_1m` 24시간을 창별 `sumIf`로, `slos/hours`: `app_stat_1h`·`service_stat_1h` 30일을 7·28·30일 `sumIf`로; SLO 앱의 `app_id` 정렬 키 접두와 SLO 서비스만 읽고 결과는 앱당·서비스당 한 행, ≤ 5,000행). 결과는 메모리 스냅샷(SLO당 수백 바이트)이고 목록·상세·대시보드 줄·알림 지표가 읽는다. 요청마다 계산하면 SLO·화면마다 문장 2개(목록은 500개)이고 알림 평가 스레드에 쿼리가 들어가므로 택하지 않았다. 스냅샷에 없는 SLO(방금 만들거나 바꾼 것)는 요청 때 한 묶음으로 계산해 넣는다. 실패하면 이전 스냅샷을 두고(`evaluated_at`이 나이를 보인다) WARN은 분당 1줄 |
+| 알림 지표 | `slo_burn_rate`: 규칙 창(1h·6h·24h만, 그 밖은 400 `window: unsupported_for_slo`)과 1/12 짧은 창(5분·30분·2시간)의 소진 속도 중 작은 값 → 두 창이 함께 임계를 넘어야 조건이 참(빠름 14.4 = 1h·5분 critical, 느림 6 = 6h·30분 warn). 표본 = 규칙 창의 요청 수(`min_samples` 적용, 요청 지표). 긴 창에 요청이 없으면 no data, 짧은 창에 요청이 없으면 0(트래픽이 멈추면 해소). `slo_budget_remaining`: SLO 창의 남은 예산(규칙 창 미사용, 요청 없으면 no data). 대상 `slo` 규칙은 `target.ids`에 SLO id 정확히 하나(400 `one_slo_required`), 규칙 앱의 SLO여야 하고(400 `slo_not_found`), 소진 속도 임계(warn·critical·recover)는 0 초과·최대 소진 속도 이하(400 `above_max_burn_rate`), 예산 임계는 −1~1(`RuleTargetCheck` 훅, `AlertRuleService`가 모든 생성·수정에서 부른다). 엔진의 평가 단위 키 `slo:<id>`, 대상 이름은 SLO 이름 |
+| 소진 속도 알림 만들기 | `POST /slos/{id}/alert-rules`: 빠름(`slo_burn_rate` 1h, critical > 14.4)·느림(6h, warn > 6) 두 규칙을 기존 규칙 서비스(`AlertRuleService.create`: 검증·이력·엔진 재적재)로 만들고 각각 `RULE_CREATED`를 남긴다. 채널 없음(규칙에 더하거나 통지 정책·조직 통지 설정이 보낸다), `for` 0(짧은 창이 소음을 막는다), `min_samples` 20. 같은 창의 소진 속도 규칙이 이미 있으면 `exists`, 임계가 최대 소진 속도를 넘으면(목표 < 93.06%의 빠름) `threshold_above_max_burn_rate`로 건너뛴다 |
+| 변경·삭제 | 앱은 바꿀 수 없다(400 `app_id: immutable`). 목표를 바꿔 연결된 소진 속도 규칙 임계가 새 최대 소진 속도를 넘으면 400 `target_percent: rule_threshold_above_max_burn_rate`. 삭제는 연결 규칙(대상 `slo`가 그 id)을 먼저 soft 삭제(`RULE_DELETED`, reason `slo_deleted`)하고 SLO를 지운다 |
+| 권한·감사 | VIEWER 읽기, OPERATOR 생성·수정·삭제·알림 만들기. 앱 범위는 `AppAccessPolicy`(보이지 않는 앱의 SLO는 404, 목록에서 빠짐). 조직 필터 `team=<id>\|mine`은 그 조직이 담당 조직인 SLO와 그 조직 담당 서비스의 SLO를 남긴다(보이는 앱과 교집합). 감사 `SLO_CREATED`(필드)·`SLO_CHANGED`(바뀐 필드 전후)·`SLO_DELETED`(필드 + 지운 규칙 id) |
+
+### 5.11 장애 건 (ADR-0010 C-285 (8))
+
+| 구성 | 설계 |
+|---|---|
+| 모델 | PG V026: `incidents`(번호 `incident_number_seq` → `INC-<n>`, 제목 1~200자 한 줄, 심각도 SEV1 전면 중단·SEV2 주요 기능 장애·SEV3 일부 저하·SEV4 경미, 상태 active·stable·resolved, 지휘자, 선언자, 출처 manual·alert·auto와 출처 알림 이벤트, 시작·stable·해결 시각, 영향 ≤ 2,000자, 고객 영향 시작·끝, 요약·원인·사후 분석 각 ≤ 20,000자), `incident_apps`(≤ 20), `incident_channels`(선언 때 고른 채널 ≤ 10, 순서), `incident_alerts`(연결 알림 ≤ 500: FIRING 이벤트 `alert_events.id`·`ts`, 규칙, 앱, `auto`), `incident_timeline`(노트 ≤ 1,000개·각 ≤ 4,000자, 자동 행 ≤ 2,000개: declared·status·severity·commander·apps·alert_attached·alert_detached·notification, `detail`은 id·열거 값·건수만). 상한은 쓰기 트랜잭션 안에서 확인하고(진행 중 100건은 advisory lock `argos.incidents.open`, 나머지는 장애 행 잠금), 넘으면 400 `limit_exceeded`(`incidents: too_many_open`·`notes: too_many`·`alerts: too_many`·`app_ids: too_many`·`channel_ids: too_many`) |
+| 상태 | `IncidentRules.transition`: active ↔ stable, active·stable → resolved, resolved → active(재개)는 `resolved_at` + 7일까지(경계 포함), resolved → stable은 409 `status: not_allowed`, 기한 뒤 409 `status: reopen_window_passed`. 상태 변경은 `UPDATE … WHERE id = ? AND status = <읽은 값>`(행 잠금)으로 동시 변경을 409 `status: conflict`로 막는다. 재개도 진행 중 100건 상한 안에서만 |
+| 보는 범위 | 연결 앱 중 볼 수 있는 앱이 하나라도 있으면 보이고, 앱 없는 장애는 `all` 범위만(`IncidentRules.visible`). 그 밖은 404 `not_found`(C-276). 보이는 장애의 숨긴 앱은 `restricted_apps` 개수로만 알리고 이름·알림·이벤트·명령·증거는 응답에서 뺀다. 수정의 `app_ids`는 보이는 앱 부분만 바꾸고 숨긴 앱은 그대로 둔다. 목록·통계는 `TeamDirectory.visibility(team)`(C-284 (3))을 SQL 조건으로 넣고, 조직 필터가 걸리면 앱 없는 장애는 빠진다. 셸 배지 `GET /incidents/open-count`는 조직 필터를 쓰지 않는다(필터 때문에 장애를 놓치지 않게) |
+| 선언 | 직접(목록), 알림 행·고정 알림에서(`alert_event_id`: 그 알림을 연결하고 제목 = 규칙 이름, critical → SEV2, warn → SEV3, 앱·시작 = 알림의 값이 기본값), 자동(`IncidentAlertListener` → `IncidentService.onAlertTransition`). 지휘자 기본값은 선언자이고, 지휘자는 활성 OPERATOR·ADMIN이면서 장애를 볼 수 있어야 한다(`AppAccessPolicy.canUserSeeApp`, 앱 없는 장애는 `all`). 시작은 미래(1분 허용) 불가, 30일 전까지 |
+| 알림 엔진 연동 | `AlertTransitionListener`(엔진이 전이 저장 뒤 평가 스레드 밖에서 호출) 구현. 앱 있는 FIRING 전이만 본다. 새 발생(이전 상태가 FIRING·ACKED가 아님)은 그 앱이 연결된 진행 중 장애(active·stable) 모두에 `auto` 연결. `declare_incident = on_critical`이고 critical이면 그 앱의 가장 최근 진행 중 장애 하나에 붙이고, 없을 때만 새 장애를 선언한다(출처 auto, SEV2, 제목 = 규칙 이름, 지휘자 없음, 시작 = 전이 시각, 감사 행위자 system). 경고 → 심각 승격은 진행 중 장애가 없을 때만 선언한다. 같은 JVM 안의 동시 전이는 잠금 하나로 직렬화해 중복 선언을 막는다. 서버 자기 알림(앱 없음)은 자동 연결·선언 대상이 아니다. 자동 연결은 감사하지 않고 타임라인 행으로 남긴다 |
+| 타임라인 | `IncidentTimeline.merge`: 자체 행 + 연결 알림의 같은 규칙·대상 전이(`alert_events`, ≤ 1,000) + 연결 앱과 서버의 `events`(≤ 1,000: 배포·설정·킬 스위치·크래시·상태·시작/중지·점검·보존 비상 정리) + 연결 앱 인스턴스의 명령(`commands`, 종류·행위자·상태만, ≤ 500) + 자동 수집 증거(`alert_event_captures` V025, 종류·인스턴스·명령 id·건너뛴 사유, ≤ 500. 표가 없으면 빈 목록) 를 시각 순으로 합친다(≤ 5,000, 넘으면 `meta.truncated`). 읽기 전용 원천의 창은 [시작 − 30분, 해결(또는 지금) + 10분]. 볼 수 없는 앱의 행은 빼고, 서버 자기 알림은 `all` 범위만, 서버 자신의 이벤트(앱 없음)는 모두에게 보인다. 노트 시각은 시작 24시간 전까지 소급, 노트 삭제는 작성자·관리자 |
+| 무엇이 바뀌었나 | `IncidentChanges`: [시작 − 60분, 시작]의 배포·설정 변경·킬 스위치·에이전트 재시작(`start` 이벤트 중 인스턴스가 있는 것)·인스턴스 DOWN(`state` 이벤트 to = DOWN)·보존 비상 정리(서버 이벤트)·디스크 알림(지표 `system_disk_usage_ratio`, 서버 디스크 `argos_server_disk_usage_ratio`는 `all` 범위만의 FIRING 시작)만, 가까운 순으로 ≤ 200. 응답 시간·에러율 같은 증상 알림, 서버 시작·중지, 에이전트 중지, DOWN이 아닌 상태 변화는 넣지 않는다 |
+| 통지 | `IncidentNotifier`(`argos-incident-notify` 스레드 1개): 선언·심각도 변경·상태 변경 때 커밋 뒤 장애를 다시 읽어 보낸다. 대상 = 선언 때 고른 채널 + 연결 앱을 담당하는 조직의 통지 설정(C-284 (5): 채널, 구성원 이메일). 조직 최소 심각도 critical은 SEV1·SEV2만, 복구 통지 끔이면 해결 통지 제외, 같은 채널은 한 번. 채널 발송은 알림 통지기와 같은 `ChannelVault`·`ChannelSenders`(목적지 재검증·TLS·서명), 구성원 메일은 `PersonalMail`(발송 시점 접근 재확인·주소당 시간당 60통·주소 중복 제거)을 재사용하고, 점검 시간·음소거와 무관하다. 시도 3회(즉시, 5초 뒤, 30초 뒤. 개발 빌드는 `argos.testing.notify-retry-delays`의 앞 두 값). 메시지는 장애 필드만(번호·제목·심각도와 뜻·상태·지휘자·앱 이름·시작·해결·영향 텍스트·링크 `<public-url>/incidents/<id>`), 웹훅 `alert.kind` = `incident`, `alert.labels` = `incident`·`incident_severity`·`incident_status`(schema_version 1 가산). 모든 대상이 끝나면 `notification` 타임라인 행(사유·채널/메일 성공·실패 수·실패 채널 id와 오류 코드). 카운터 `argos_incident_notifications_total{result}` |
+| 사후 분석 | `PostmortemWriter`: 초안(요약·영향·고객 영향·타임라인 요약 ≤ 100줄·원인·변경 ≤ 30줄·연결 알림 ≤ 50줄·복구·조치 항목)과 Markdown 문서(필드 표, 영향·요약·원인, 사후 분석 본문 또는 초안, 타임라인·연결 알림·변경). 서버가 만든 문장·운영자 텍스트·이름(앱·인스턴스·버전·규칙)만 넣고 이벤트 제목·상세·명령 결과 같은 수집 텍스트는 넣지 않는다(SEC-39). 내려받기는 `<`·`>`를 이스케이프한 `text/markdown` 첨부(`INC-<n>-postmortem.md`, `Cache-Control: no-store`) |
+| 통계 | 볼 수 있는 장애(조직 필터 적용)의 심각도별 최근 30·90일 시작 건수, 그 안에서 해결된 건의 평균 해결 시간(시작 → 해결), 지금 active·stable 수 |
+| 권한·감사 | VIEWER 읽기(목록·상세·타임라인·연결 알림·변경·초안·내려받기·통계·배지), OPERATOR 선언·수정·노트·연결/해제·지휘자 목록, ADMIN 삭제. INCIDENT_DECLARED·INCIDENT_UPDATED·INCIDENT_DELETED(16 §11.1, 텍스트는 길이만). 카운터 `argos_incidents_total{event,source}` |
+
+### 5.12 장애 대비: 점검 시간·에스컬레이션·ACK·설정 점검·증거 수집 (ADR-0010 C-285 (2)~(7))
+
+**점검 시간**(`maintenance_windows`, V025, ≤ 200개). 이름 1~100자·사유 ≤ 512자(운영자 텍스트). 범위 = `all_apps`(모든 앱과 서버 자기 규칙, `all` 범위 사용자만) 또는 `app_ids`·`app_groups`·`team_ids`(평가 시점에 조직의 담당 서비스로 풀림) 중 하나 이상 + 선택 `envs`·`instance_ids`·`rule_ids`(목록마다 ≤ 50, 목록 사이 AND, 목록 안 OR). 일정 = 1회(`starts_at`~`ends_at`, 끝 제외, ≤ 30일) 또는 주간(요일 비트, `argos.server.timezone`의 `start_time`, 5~1,440분, 선택 `until` = 마지막 시작일). 주간 발생은 자정을 넘길 수 있고 DST 공백 시각은 공백만큼 뒤로(`ZonedDateTime.of`), 길이는 실제 시간이다(`MaintenanceSchedule`).
+- 엔진은 평가마다 창을 읽어 지금 활성인 창의 스냅샷(`MaintenanceCoverage`)을 만든다. 덮인 알림은 평가·전이·이력이 그대로이고 발화·재통지·에스컬레이션·ACK 만료 통지만 보류하며, 보류한 전이의 `alert_events.maintenance_id`에 창 id를 남긴다. 덮인 FIRING 단위는 보류할 통지가 없어도 `alert_states.maintenance_id`로 표시해 둔다.
+- 창이 더는 덮지 않으면(자연 종료·지금 종료·삭제·범위 변경, 재기동 뒤에도 `alert_states`로 이어짐) 아직 FIRING이고 ACK 안 된 알림마다 '점검 뒤에도 발생 중' 통지를 1회 보낸다(발화가 창 안에서 시작했으면 첫 통지이므로 kind FIRING, 아니면 RENOTIFY). 억제가 잡고 있으면 억제 해제 때 보낸다. ACKED는 표시만 지운다.
+- 창 안의 복구는 그 발화의 통지가 창 전에 나갔을 때만 RESOLVED를 보낸다.
+- 지금 종료: 1회 창은 `ends_at = now`, 주간 창은 그 발생 끝까지 `skip_until`(다음 발생은 그대로). `ended_early_at` 기록.
+- 이벤트: 발생 시작·끝마다 범위의 앱(현재 풀이, `all_apps`는 앱 ≤ 500개)에 `events` 형식 `maintenance`(detail `{"phase":"start|end","window_id","origin"}`)를 쓰고 `start_event_for`·`end_event_for`로 한 번만 쓴다. 대시보드 차트는 짝지은 띠로 그린다.
+- 1회 음소거(`/alerts/mutes`)는 origin `mute`인 1회 창이다(대상 앱 = 자기 앱, 없으면 인스턴스·규칙의 앱, 그것도 없으면 `all_apps`). V025가 기존 `mutes` 행(끝난 지 30일 안)을 옮기고 표를 지운다. 끝난 지 30일 넘은 1회 창과 `until`이 30일 지난 주간 창은 매시간 정리한다.
+- 규칙 자체의 `mute_schedules`(cron)는 지금처럼 평가 게이트로 남는다.
+
+**에스컬레이션**(C-285 (3)): 통지 정책 `escalation` ≤ 3단계, 조직 통지 설정 `team_notification_settings.escalation` ≤ 2단계. 단계 = `after_minutes`(5~1,440, 단계마다 증가)·`include_warn`(기본 critical만)·채널 ≤ 10·조직 ≤ 10(그 조직 설정의 채널·구성원 메일)·사용자 ≤ 20. 매 평가 끝에 FIRING이고 첫 통지가 나갔고 점검·억제가 잡지 않은 단위마다, 일치한 정책과 그 알림을 받는 조직(담당 조직·정책이 지목한 조직)의 단계를 시계 기준점(`escalation_base_at`)에서 지연이 지나면 한 번씩 보낸다(그룹 창을 거치지 않음, `alert_states.escalation_sent`에 `p:<정책>:<n>`·`t:<조직>:<n>`). 시계는 발화·ACK 취소·ACK 만료·점검 종료 때 다시 시작하고, ACK·복구·점검이 멈춘다(보낸 단계는 다시 보내지 않음). 전달 기록 `notification_deliveries.escalation_step`.
+
+**재통지 상한**: 규칙 `renotify_max`(0 = 무제한, ≤ 100)와 정책 `renotify_max`(정책 자체 간격의 재통지). 보낸 재통지만 센다(`alert_states.renotify_count`, 정책 몫은 메모리). 항목 `repeat` = n.
+
+**ACK 보강**(C-285 (4)): `expires_in_hours` ∈ {1, 4, 8, 24}이면 `alert_states.ack_expires_at`(ACKED 행 `alert_events.ack_expires_at`). 만료 때 아직 ACKED면 FIRING으로(사유 `ack_expired`) 'ACK 만료' 통지(보류 규칙 그대로). ACK 취소 `POST /alerts/events/{id}/unack`(OPERATOR, 사유 `unacked`, 통지 없음, 감사 `RULE_UNACKED`). 둘 다 재통지·에스컬레이션 시계를 다시 시작한다. 일괄 ACK·음소거는 요청당 ≤ 100, 볼 수 있는 앱만, 항목별 결과(음소거는 (규칙, 앱, env, 인스턴스)마다 1회 창, 같은 대상은 `duplicate`).
+
+**알림 설정 점검**(C-285 (5)): `AlertHealthService`가 요청마다 규칙·엔진 상태·라우팅·조직·채널·SMTP·점검 창·앱을 읽어 발견 사항(kind, severity, 대상, 고칠 화면 경로)을 낸다. 규칙의 받는 곳은 단위 없이 알 수 있는 라벨(app, env, app_group, severity, rule, metric, target_type, 사용자 라벨)로 라우팅해 본다(인스턴스·서비스 라벨 조건만 있는 정책은 일치하지 않은 것으로 본다). 평가 데이터 없음 = 생성 1시간 뒤에도 값이 한 번도 없음(이벤트 규칙·채널 실패 규칙 제외) 또는 NO_DATA 24시간 초과. 전역 객체(채널·정책·조직·SMTP)는 `all` 범위만, 나머지는 볼 수 있는 앱만. 발견 ≤ 500.
+
+**발생 순간 증거**(C-285 (6)): 규칙 `on_fire_capture` = none·thread_dump·thread_dump_and_histogram(서버·SLO 규칙 불가). 단위가 critical FIRING에 들어갈 때(발화 또는 warn→critical 상승) 발화 에피소드당 1회(`alert_states.captured`) 엔진이 `FireCaptureService`(`argos-alert-capture`, 큐 ≤ 200)에 넘긴다. 인스턴스 단위는 그 인스턴스, 그 밖은 세션이 있는 인스턴스 중 최신 액티브 수 순 ≤ 3개. 서버 전체 10분당 ≤ 20건(`CapturePlan.Budget`) 뒤 `CommandRouter.issueAsSystem`(행위자 `system`, `commands.requested_by` NULL, 인스턴스당 동시 1·분당 10·쿨다운 그대로). 히스토그램은 덤프가 끝나 인스턴스에 실행 중 명령이 없을 때(≤ 130초 대기). 시도마다 `alert_event_captures` 행(명령 id 또는 `skip_reason`: no_instance·server_cap·in_flight·rate_limited·cooldown·instance_offline·secret_unavailable·maintenance·error). 점검이 덮은 알림은 `maintenance`로 건너뛴다. 결과 열람은 SEC-97(운영자 이상 + 앱 범위, 히스토그램은 관리자). 보존 30일.
+
+**멈춘 요청 지표**(C-285 (7)): `active_longest_ms`(REGISTRY, ms) = 신선한 5초 액티브 스냅샷에서 규칙 `kind`(HTTP 기본)의 가장 긴 경과. 인스턴스 단위는 그 인스턴스, 앱은 워밍업 제외 인스턴스 최댓값. 스냅샷은 있는데 실행 중이 없으면 0, 스냅샷이 없으면 값 없음. 템플릿 '멈춘 요청': warn 30초·critical 60초·1분 지속·복구 10초·critical에 thread_dump.
+
+**전이 리스너**(교차 레인 계약): 저장된 전이마다 `AlertTransition`(이벤트 id·시각·규칙·앱·env·대상·전후 상태·심각도·`declare_incident == on_critical`)을 `AlertTransitionListener` 빈들에 별도 스레드(`argos-alert-transition`, 큐 ≤ 10,000, 넘치면 버리고 `argos.alert.transitions.dropped`)로 넘긴다. 리스너 실패는 로그만 남기고 평가·통지에 영향이 없다. 리스너는 첫 전이 때 지연 해석한다(엔진에 의존하는 빈 순환 방지).
+
+**카운터**: `argos.alert.notifications.maintenance`, `argos.alert.transitions.dropped`, `argos.alert.captures{outcome=issued|skipped|dropped}`.
 
 ## 6. 명령·설정 변경·킬 스위치
 

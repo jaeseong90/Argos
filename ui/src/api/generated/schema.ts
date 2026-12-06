@@ -541,7 +541,7 @@ export interface paths {
     get: operations['admin_teams_notifications_get'];
     /**
      * Change team notification settings
-     * @description A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid. 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.
+     * @description A field that is absent keeps its value. 400 invalid_request with one detail per field: channels too_many (more than 10), invalid_channel_id or channel_not_found, min_severity invalid, escalation[i].<field> (ADR-0010 C-285 (3)). 404 for an unknown team. Records TEAM_NOTIFICATION_CHANGED with before and after when something changed.
      */
     put: operations['admin_teams_notifications_update'];
     post?: never;
@@ -767,6 +767,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/alerts/events/bulk-ack': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Acknowledge several alerts
+     * @description ADR-0010 C-285 (4): 1 to 100 event ids of the active list, each acknowledged as POST /alerts/events/{eventId}/ack would (one RULE_ACKED per acknowledged alert). The answer has one result per id in request order: acked, not_found (unknown or an application the user may not see) or not_firing. 400 for more than 100 ids.
+     */
+    post: operations['alerts_events_bulk_ack'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/events/bulk-mute': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mute several alerts
+     * @description ADR-0010 C-285 (4): 1 to 100 event ids of the active list; each gets a one-off mute of its rule, application, environment and instance from from (absent: now) to to (at most 30 days), as the quick mute of an alert row. Evaluation goes on; only the notifications are held (C-285 (2)). The answer has one result per id in request order: muted (with mute_id), duplicate (same target as an earlier id), not_found (unknown or hidden) or limit_exceeded (200 maintenance windows).
+     */
+    post: operations['alerts_events_bulk_mute'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/alerts/events/{eventId}/ack': {
     parameters: {
       query?: never;
@@ -778,9 +818,138 @@ export interface paths {
     put?: never;
     /**
      * Acknowledge a firing alert
-     * @description eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications stop, the RESOLVED notification is still sent (F-S26). 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.
+     * @description eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.
      */
     post: operations['alerts_events_ack'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/events/{eventId}/captures': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Automatic evidence of an alert
+     * @description ADR-0010 C-285 (6): the thread dumps and heap histograms the server requested (actor system) when the alert of eventId (its FIRING event) became critical, or why it did not (skip_reason). A command's result is GET /commands/{commandId}/result (operators; a heap histogram for administrators). 404 for an unknown or hidden event. Kept 30 days, as command results.
+     */
+    get: operations['alerts_events_captures'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/events/{eventId}/unack': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take an acknowledgement back
+     * @description ADR-0010 C-285 (4): the ACKED alert of eventId (the FIRING event of the current firing) becomes FIRING again; renotifications and the escalation clock start again from now. No notification is sent. 409 invalid_state when the alert is not ACKED, 404 for an unknown or hidden event.
+     */
+    post: operations['alerts_events_unack'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/health': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Alert setup health
+     * @description ADR-0010 C-285 (5): the settings that would keep an alert from reaching anyone during an outage: enabled rules without a recipient, rules without data (an hour after their creation, or NO_DATA for more than 24 hours), alerts FIRING for more than 24 hours without an acknowledgement, failing, never successful or unused channels, teams that reach nobody, members without an e-mail address, e-mail targets without an SMTP server, maintenance windows running more than 7 days, applications without an enabled rule and empty escalation steps. Each finding has the UI path that fixes it. Global objects only for the 'all' scope; at most 500 findings.
+     */
+    get: operations['alerts_health_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/maintenance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Maintenance windows
+     * @description Every maintenance window the user may see (a listed user: windows whose applications in scope are all visible, never an all_apps window), with its status (active, upcoming, recurring, past), the running, next and last occurrence. status filters. Past windows are kept 30 days. At most 200 windows exist.
+     */
+    get: operations['alerts_maintenance_list'];
+    put?: never;
+    /**
+     * Create a maintenance window
+     * @description name 1 to 100 characters, reason at most 512; scope: at least one of all_apps ('all' scope only, else 403), app_ids, app_groups, team_ids, each list at most 50, plus optional envs, instance_ids, rule_ids; schedule once (starts_at, ends_at: at most 30 days, ending in the future) or weekly (days, start_time HH:mm in the server's display time zone, duration_minutes 5 to 1,440, optional until). 404 when an application in scope is not visible; 400 limit_exceeded beyond 200 windows.
+     */
+    post: operations['alerts_maintenance_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/maintenance/{windowId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A maintenance window */
+    get: operations['alerts_maintenance_get'];
+    /**
+     * Change a maintenance window
+     * @description The fields of POST. version (optional) is the version the caller saw: 409 invalid_state when it moved. A changed schedule forgets an early end.
+     */
+    put: operations['alerts_maintenance_update'];
+    post?: never;
+    /**
+     * Delete a maintenance window
+     * @description An active window ends with its deletion (the alerts still firing get the 'still firing after maintenance' notice). 404 for an unknown or hidden window.
+     */
+    delete: operations['alerts_maintenance_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/maintenance/{windowId}/end': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * End a maintenance window now
+     * @description A one-off window ends now; a weekly window skips the rest of its running occurrence. The alerts still firing and not acknowledged get one 'still firing after maintenance' notice at the next evaluation. 409 invalid_state when the window is not active.
+     */
+    post: operations['alerts_maintenance_end'];
     delete?: never;
     options?: never;
     head?: never;
@@ -802,7 +971,7 @@ export interface paths {
     put?: never;
     /**
      * Create an alert mute
-     * @description No rule matching the target (every target field optional: absent matches any) is evaluated between from and to. At most 30 days, ending in the future (400 invalid_request otherwise); reason at most 1 KB.
+     * @description The notifications of every rule matching the target (every target field optional: absent matches any) are held between from and to; evaluation and history go on and an alert still firing at the end gets one 'still firing after maintenance' notice (ADR-0010 C-285 (2): a mute is a one-off maintenance window of origin mute). At most 30 days, ending in the future (400 invalid_request otherwise); reason at most 1 KB; 400 limit_exceeded beyond 200 maintenance windows.
      */
     post: operations['alerts_mutes_create'];
     delete?: never;
@@ -2068,6 +2237,279 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/incidents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incidents
+     * @description The incidents the caller may see (one of their applications visible; incidents without an application for the all scope only), newest start first. status is a comma list of active, stable, resolved and open (active and stable). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
+     */
+    get: operations['incidents_list'];
+    put?: never;
+    /**
+     * Declare an incident
+     * @description title 1 to 200 characters, severity SEV1 to SEV4, at most 20 applications the caller may see (404 not_found otherwise; none needs the all scope: 403 forbidden), commander (default the caller: an enabled operator or administrator who sees one of the applications), at most 10 channels to notify. With alert_event_id the alert is linked and title, severity (critical SEV2, warn SEV3), application and start default from it. The declaration is notified to the channels and to the teams owning the applications. 400 limit_exceeded (incidents: too_many_open) at 100 open incidents.
+     */
+    post: operations['incidents_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/commanders': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incident commanders
+     * @description Enabled operators and administrators by name (at most 2,000): who may lead an incident. A commander must also see one of the incident's applications.
+     */
+    get: operations['incidents_commanders_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/open-count': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open incident count
+     * @description The active and stable incidents the caller may see now (the count of the top bar; no team filter, so that a filtered view never hides an outage).
+     */
+    get: operations['incidents_open_count_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incident statistics
+     * @description Of the incidents the caller may see (with the team filter): incidents per severity started in the last 30 and 90 days, the mean time from start to resolution of the resolved ones, and the active and stable incidents now.
+     */
+    get: operations['incidents_stats_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One incident
+     * @description With its texts. 404 not_found when it does not exist or is not visible.
+     */
+    get: operations['incidents_get'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an incident
+     * @description Administrators only; its notes and links go with it.
+     */
+    delete: operations['incidents_delete'];
+    options?: never;
+    head?: never;
+    /**
+     * Change an incident
+     * @description Absent fields keep their values; an empty string clears an optional text or time. status: active and stable go to each other and to resolved; resolved goes back to active within 7 days (409 invalid_state status: reopen_window_passed, resolved to stable status: not_allowed, a concurrent change status: conflict). app_ids replaces the applications the caller may see (the hidden ones stay). Status and severity changes are notified like the declaration.
+     */
+    patch: operations['incidents_update'];
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/alerts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Linked alerts
+     * @description The alerts linked to the incident that the caller may see, oldest first (at most 500), with the state of their last transition. auto: linked by the server.
+     */
+    get: operations['incidents_alerts_list'];
+    put?: never;
+    /**
+     * Link an alert
+     * @description event_id of the alert history (404 when the caller may not see it); linking an alert twice changes nothing. 400 limit_exceeded (alerts: too_many) at 500.
+     */
+    post: operations['incidents_alerts_attach'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/alerts/{eventId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Unlink an alert */
+    delete: operations['incidents_alerts_detach'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What changed before an incident
+     * @description Concrete changes of the 60 minutes before the incident's start, nearest first: deployments, configuration changes, kill switches, agent restarts, instances that went DOWN, emergency retention drops and disk alerts of its applications the caller may see (server disk alerts for the all scope). Symptoms such as response time or errors are never listed. At most 200.
+     */
+    get: operations['incidents_changes_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/notes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add an incident note
+     * @description text 1 to 4,000 characters (plain text); ts defaults to now and may go back to 24 hours before the incident's start. 400 limit_exceeded (notes: too_many) at 1,000 notes.
+     */
+    post: operations['incidents_notes_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/notes/{noteId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete an incident note
+     * @description Its author or an administrator (403 not_owner otherwise).
+     */
+    delete: operations['incidents_notes_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/postmortem.md': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download the postmortem
+     * @description The incident as a Markdown document (text/markdown, Content-Disposition attachment INC-<n>-postmortem.md, Cache-Control no-store): fields, texts, the postmortem (or its draft), timeline summary, linked alerts and changes. Angle brackets are escaped.
+     */
+    get: operations['incidents_postmortem_download'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/postmortem/draft': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Postmortem draft
+     * @description A draft from the incident's fields, a summary of its timeline, its linked alerts and the changes before it (plain text with Markdown headings), for the editor. It holds operator text, server sentences and names only, never collected text.
+     */
+    get: operations['incidents_postmortem_draft_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/incidents/{incidentId}/timeline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incident timeline
+     * @description In time order: notes and the incident's own changes, with, read-only, the transitions of its linked alerts, the events of its applications and of the server, the commands sent to their instances (type, actor and status only, never a result) and the evidence captured at a critical firing, in [start - 30 min, resolution (or now) + 10 min] (meta.range_from, range_to), as far as the caller may see the applications. At most 5,000 entries (meta.truncated).
+     */
+    get: operations['incidents_timeline_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/instances/{instanceId}': {
     parameters: {
       query?: never;
@@ -2625,6 +3067,98 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/slos': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * SLOs
+     * @description The SLOs of the applications the caller may see with their status (computed every minute from the minute and hour rollups), exhausted first, then at risk, healthy and no data. app: one application's (404 for an application the caller may not see); team: a team id of GET /teams or mine, keeps the SLOs owned by the team(s) or of their services (ADR-0010 C-284 (3)); state: one status. At most 500 (meta.truncated).
+     */
+    get: operations['slos_list'];
+    put?: never;
+    /**
+     * Create an SLO
+     * @description HTTP requests of an application or one of its services (batch jobs excluded). 400 invalid_request with one detail per invalid field (unknown fields included), limit_exceeded (detail slos: too_many above 500, too_many_for_app above 50 per application); 404 for an application the caller may not see; 409 already_exists for a name the application's SLOs have (ignoring case).
+     */
+    post: operations['slos_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/slos/{sloId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One SLO
+     * @description The SLO with its status, its alert rules (target type slo) and, for a latency SLI, the Apdex T in force now. 404 when it does not exist or its application is hidden.
+     */
+    get: operations['slos_get'];
+    /**
+     * Replace an SLO
+     * @description The whole SLO; the application cannot change (400 app_id: immutable). Validation as for create; 400 target_percent: rule_threshold_above_max_burn_rate when a burn-rate alert rule of the SLO would exceed the new maximum burn rate.
+     */
+    put: operations['slos_update'];
+    post?: never;
+    /**
+     * Delete an SLO
+     * @description Deletes the SLO and its alert rules (soft, as DELETE /alerts/rules/{ruleId}: their active alerts resolve, their events stay readable).
+     */
+    delete: operations['slos_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/slos/{sloId}/alert-rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create the burn-rate alert rules of an SLO
+     * @description Two rules through the rules API (validation, history, engine reload): fast (metric slo_burn_rate, window 1h with its 5-minute short window, critical above 14.4) and slow (window 6h with 30 minutes, warn above 6), no channels (add them to the rules or route by notification policies and team settings). A rule is skipped when the SLO has a burn-rate rule of that window (exists) or the threshold exceeds the maximum burn rate 1 / (1 - target) (threshold_above_max_burn_rate).
+     */
+    post: operations['slos_alert_rules_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/slos/{sloId}/series': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * SLO charts
+     * @description One point per hour of the SLO window (7, 28 or 30 days and the current hour): requests, bad requests, the hour's SLI and the budget left after the hour (cumulated from the window start over the bad requests the whole window allows). Read from the hour rollup, the current hour from the minute rollup.
+     */
+    get: operations['slos_series'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/teams': {
     parameters: {
       query?: never;
@@ -2912,11 +3446,21 @@ export interface components {
       acked_at: string;
       acked_by: Untrusted;
       event_id: string;
+      /**
+       * Format: date-time
+       * @description When the acknowledgement expires (ADR-0010 C-285 (4)); null: never
+       */
+      expires_at: string | null;
       note: Untrusted | null;
       /** @enum {string} */
       state: 'ACKED';
     };
     AlertAckRequest: {
+      /**
+       * Format: int32
+       * @description Hours until the acknowledgement expires: 1, 4, 8 or 24 (ADR-0010 C-285 (4)); when it expires and the alert still fires, it becomes FIRING again with an ACK expired notice. Absent: never
+       */
+      expires_in_hours?: number;
       /** @description A note, at most 1 KB (UTF-8) and 512 characters */
       note?: string;
     };
@@ -2925,11 +3469,71 @@ export interface components {
       id: number;
       name: Untrusted | null;
     };
+    AlertBulkAckRequest: {
+      /** @description Event ids of active alerts, 1 to 100 */
+      event_ids: string[];
+      /**
+       * Format: int32
+       * @description 1, 4, 8 or 24 hours; absent: never
+       */
+      expires_in_hours?: number;
+      /** @description A note for every alert, at most 1 KB */
+      note?: string;
+    };
+    AlertBulkItemResult: {
+      event_id: string;
+      mute_id: string | null;
+      /** @enum {string} */
+      result: 'acked' | 'muted' | 'not_found' | 'not_firing' | 'duplicate' | 'limit_exceeded';
+    };
+    AlertBulkMuteRequest: {
+      /** @description Event ids of active alerts, 1 to 100 */
+      event_ids: string[];
+      /** @description ISO-8601 UTC; absent: now */
+      from?: string;
+      /** @description At most 1 KB (UTF-8) and 512 characters */
+      reason?: string;
+      /** @description ISO-8601 UTC, in the future */
+      to: string;
+    };
+    AlertBulkResult: {
+      items: components['schemas']['AlertBulkItemResult'][];
+    };
+    AlertCapture: {
+      capture_id: string;
+      command_id: string | null;
+      /** @enum {string|null} */
+      command_status: 'queued' | 'sent' | 'done' | 'failed' | 'expired' | 'rejected' | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: int32 */
+      instance_id: number | null;
+      instance_name: Untrusted | null;
+      /** @enum {string} */
+      kind: 'thread_dump' | 'heap_histogram';
+      /** @enum {string|null} */
+      skip_reason:
+        | 'no_instance'
+        | 'server_cap'
+        | 'in_flight'
+        | 'rate_limited'
+        | 'cooldown'
+        | 'instance_offline'
+        | 'secret_unavailable'
+        | 'maintenance'
+        | 'error'
+        | null;
+    };
     AlertDelivery: {
       /** Format: int32 */
       attempts: number;
       /** @description The channel; null for an e-mail to a user (ADR-0010 C-284 (7)) */
       channel_id: string | null;
+      /**
+       * Format: int32
+       * @description The escalation step (1 to 3) this delivery belongs to (ADR-0010 C-285 (3)); null for every other notification
+       */
+      escalation_step: number | null;
       last_error_code: string | null;
       /** @description The notification policy of the channel; null: the rule's own channel */
       policy_id: string | null;
@@ -2945,7 +3549,35 @@ export interface components {
        */
       target_kind: 'channel' | 'team' | 'user';
     };
+    AlertEscalationStep: {
+      /**
+       * Format: int32
+       * @description Minutes since the firing (or since the clock restarted)
+       */
+      after_minutes: number;
+      /** @description Notification channel ids, at most 10 */
+      channels: string[] | null;
+      /** @description Warn alerts escalate too (default false: critical only) */
+      include_warn: boolean | null;
+      /** @description Team ids, at most 10 (each by its notification settings) */
+      teams: string[] | null;
+      /** @description User ids, at most 20 (an e-mail each) */
+      users: string[] | null;
+    };
+    AlertEscalationStepRequest: {
+      /** Format: int32 */
+      after_minutes: number;
+      channels?: string[];
+      include_warn?: boolean;
+      teams?: string[];
+      users?: string[];
+    };
     AlertEvent: {
+      /**
+       * Format: date-time
+       * @description On an ACKED event, when the acknowledgement expires; null: never
+       */
+      ack_expires_at: string | null;
       /** Format: date-time */
       acked_at: string | null;
       acked_by: Untrusted | null;
@@ -2958,6 +3590,8 @@ export interface components {
       event_id: string;
       /** @enum {string|null} */
       from_state: 'OK' | 'PENDING' | 'FIRING' | 'ACKED' | 'RESOLVED' | 'NO_DATA' | null;
+      /** @description The maintenance window that held this transition's notification (ADR-0010 C-285 (2)); evaluation and history went on. null: not held by maintenance */
+      held_by_maintenance: components['schemas']['AlertHeldByMaintenance'] | null;
       /** @description The active alert whose inhibition held this transition's notification (state and history are kept); null: not held */
       inhibited_by: components['schemas']['AlertInhibitedBy'] | null;
       note: Untrusted | null;
@@ -2976,6 +3610,8 @@ export interface components {
         | 'rule_deleted'
         | 'no_data'
         | 'data_returned'
+        | 'unacked'
+        | 'ack_expired'
         | null;
       rule: components['schemas']['AlertRuleRef'];
       /** @enum {string|null} */
@@ -2991,6 +3627,11 @@ export interface components {
       value: number | null;
     };
     AlertEventItem: {
+      /**
+       * Format: date-time
+       * @description When the acknowledgement expires (ADR-0010 C-285 (4)); null: never
+       */
+      ack_expires_at: string | null;
       /** Format: date-time */
       acked_at: string | null;
       acked_by: Untrusted | null;
@@ -3000,6 +3641,8 @@ export interface components {
       duration_s: number;
       env: Untrusted | null;
       event_id: string;
+      /** @description The maintenance window that holds this alert's notifications now (ADR-0010 C-285 (2)); null: none */
+      held_by_maintenance: components['schemas']['AlertHeldByMaintenance'] | null;
       note: Untrusted | null;
       rule: components['schemas']['AlertRuleRef'];
       /** @enum {string} */
@@ -3013,6 +3656,46 @@ export interface components {
       ts: string;
       /** Format: double */
       value: number | null;
+    };
+    AlertHealth: {
+      /** Format: int32 */
+      critical: number;
+      findings: components['schemas']['AlertHealthFinding'][];
+      /** Format: int32 */
+      info: number;
+      /** Format: int32 */
+      warn: number;
+    };
+    AlertHealthFinding: {
+      /** Format: int32 */
+      app_id: number | null;
+      /** @enum {string} */
+      kind:
+        | 'rule_no_recipients'
+        | 'rule_no_data'
+        | 'alert_unacked'
+        | 'channel_failing'
+        | 'channel_never_succeeded'
+        | 'channel_unused'
+        | 'team_no_recipients'
+        | 'team_members_without_email'
+        | 'smtp_missing'
+        | 'maintenance_long'
+        | 'app_no_rules'
+        | 'escalation_step_empty';
+      /** @description The UI path of the screen that fixes it */
+      link: string;
+      /** @enum {string} */
+      severity: 'critical' | 'warn' | 'info';
+      target_id: string | null;
+      target_name: Untrusted | null;
+      /** @enum {string} */
+      target_type:
+        'rule' | 'alert' | 'channel' | 'team' | 'policy' | 'maintenance' | 'app' | 'server';
+    };
+    AlertHeldByMaintenance: {
+      id: string;
+      name: Untrusted | null;
     };
     AlertInhibitedBy: {
       event_id: string;
@@ -3105,6 +3788,8 @@ export interface components {
       /** Format: date-time */
       created_at: string | null;
       enabled: boolean;
+      /** @description Escalation steps (ADR-0010 C-285 (3)) */
+      escalation: components['schemas']['AlertEscalationStep'][];
       /** @description Grouping labels; null: app, env, severity */
       group_by: string[] | null;
       matchers: components['schemas']['AlertLabelMatcher'][];
@@ -3114,6 +3799,11 @@ export interface components {
       position: number;
       /** @description Duration such as 30m; null: the rule's */
       renotify_interval: string | null;
+      /**
+       * Format: int32
+       * @description Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))
+       */
+      renotify_max: number;
       /** @description Team targets (ADR-0010 C-284 (5)) */
       teams: string[];
       /** Format: date-time */
@@ -3134,6 +3824,8 @@ export interface components {
       /** @description Evaluate the policies after this one too (default false) */
       continue?: boolean;
       enabled?: boolean;
+      /** @description Escalation steps, at most 3 with rising after_minutes (ADR-0010 C-285 (3)) */
+      escalation?: components['schemas']['AlertEscalationStepRequest'][];
       /** @description Grouping labels, at most 10; null: app, env, severity */
       group_by?: string[];
       /** @description AND of at most 8 conditions; none: every notification */
@@ -3141,6 +3833,11 @@ export interface components {
       name: string;
       /** @description Renotify interval of this policy's channels instead of the rule's (0s: never, else at least 5m); null: the rule's */
       renotify_interval?: string;
+      /**
+       * Format: int32
+       * @description Renotifications of this policy's own interval per firing at most, 0 (default): unlimited, at most 100 (ADR-0010 C-285 (3))
+       */
+      renotify_max?: number;
       /** @description Team ids, at most 10 (ADR-0010 C-284 (5)): each team is notified by its notification settings */
       teams?: string[];
       /** @description User ids, at most 20 (C-284 (5)): each user gets an e-mail when it has an address and may see the alert's application at the send */
@@ -3291,6 +3988,8 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       created_by: string | null;
+      /** @enum {string} */
+      declare_incident: 'off' | 'on_critical';
       enabled: boolean;
       /** @enum {string} */
       evaluation_unit: 'app' | 'instance';
@@ -3310,8 +4009,15 @@ export interface components {
       name: Untrusted;
       /** @enum {string} */
       no_data: 'ignore' | 'warn' | 'critical';
+      /** @enum {string} */
+      on_fire_capture: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
       recover: components['schemas']['AlertRuleRecover'] | null;
       renotify_interval: string;
+      /**
+       * Format: int32
+       * @description Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))
+       */
+      renotify_max: number;
       rule_id: string;
       runbook_url: Untrusted | null;
       target: components['schemas']['AlertRuleTarget'];
@@ -3372,6 +4078,8 @@ export interface components {
       active_time: components['schemas']['AlertRuleActiveTime'][];
       channels: components['schemas']['AlertRuleChannels'];
       condition: components['schemas']['AlertRuleCondition'];
+      /** @enum {string} */
+      declare_incident: 'off' | 'on_critical';
       enabled: boolean;
       /** @enum {string} */
       evaluation_unit: 'app' | 'instance';
@@ -3390,8 +4098,12 @@ export interface components {
       name: Untrusted;
       /** @enum {string} */
       no_data: 'ignore' | 'warn' | 'critical';
+      /** @enum {string} */
+      on_fire_capture: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
       recover: components['schemas']['AlertRuleRecover'] | null;
       renotify_interval: string;
+      /** Format: int32 */
+      renotify_max: number;
       runbook_url: string | null;
       target: components['schemas']['AlertRuleTarget'];
       template_key: string | null;
@@ -3471,6 +4183,7 @@ export interface components {
         | 'apdex'
         | 'active_transactions'
         | 'active_ratio_to_max_threads'
+        | 'active_longest_ms'
         | 'jvm_heap_used_ratio'
         | 'jvm_old_gen_after_gc_ratio'
         | 'jvm_gc_pause_ratio'
@@ -3495,10 +4208,12 @@ export interface components {
         | 'instance_state'
         | 'error_group_new'
         | 'log_errors'
-        | 'jvm_crashes';
+        | 'jvm_crashes'
+        | 'slo_burn_rate'
+        | 'slo_budget_remaining';
       name: Untrusted;
       /**
-       * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN
+       * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)
        * @enum {string|null}
        */
       unit:
@@ -3511,12 +4226,18 @@ export interface components {
         | 'per_second'
         | 'per_minute'
         | 'state'
+        | 'factor'
         | null;
     };
     AlertRuleRequest: {
       active_time?: components['schemas']['AlertRuleActiveTimeRequest'][];
       channels?: components['schemas']['AlertRuleChannelsRequest'];
       condition: components['schemas']['AlertRuleConditionRequest'];
+      /**
+       * @description on_critical: a critical firing declares an incident or joins the open one of the application (ADR-0010 C-285 (8))
+       * @enum {string}
+       */
+      declare_incident?: 'off' | 'on_critical';
       enabled?: boolean;
       /** @enum {string} */
       evaluation_unit?: 'app' | 'instance';
@@ -3536,8 +4257,18 @@ export interface components {
       name: string;
       /** @enum {string} */
       no_data?: 'ignore' | 'warn' | 'critical';
+      /**
+       * @description Evidence the server captures once when the alert becomes critical FIRING (ADR-0010 C-285 (6)); not for server or SLO rules
+       * @enum {string}
+       */
+      on_fire_capture?: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
       recover?: components['schemas']['AlertRuleRecoverRequest'];
       renotify_interval?: string;
+      /**
+       * Format: int32
+       * @description Renotifications of one firing at most, 0 (default): unlimited, at most 100 (ADR-0010 C-285 (3))
+       */
+      renotify_max?: number;
       runbook_url?: string;
       target: components['schemas']['AlertRuleTargetRequest'];
       template_key?: string;
@@ -3564,7 +4295,7 @@ export interface components {
       env: Untrusted | null;
       ids: string[];
       /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server';
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
     };
     AlertRuleTargetRequest: {
       /**
@@ -3574,10 +4305,10 @@ export interface components {
       app_id?: number;
       /** @description The environment, or null for every environment of the application */
       env?: string;
-      /** @description Instance ids, service or host keys (decimal); empty: all, at most 100 */
+      /** @description Instance ids, service or host keys (decimal); empty: all, at most 100; exactly one SLO id for an slo target */
       ids?: string[];
       /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server';
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
     };
     AlertSubscription: {
       /** @description Whether the caller may see the application (a group: one of its applications) now; an inaccessible subscription sends nothing */
@@ -3626,7 +4357,7 @@ export interface components {
       id: string | null;
       name: Untrusted | null;
       /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server';
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
     };
     AlertTemplate: {
       /** @enum {string} */
@@ -3675,6 +4406,11 @@ export interface components {
       env?: string;
       /** @description Template keys; default: every application template */
       keys?: string[];
+    };
+    AlertUnack: {
+      event_id: string;
+      /** @enum {string} */
+      state: 'FIRING';
     };
     App: {
       /** Format: int32 */
@@ -4446,6 +5182,14 @@ export interface components {
       data: components['schemas']['AlertAck'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAlertBulkResult: {
+      data: components['schemas']['AlertBulkResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAlertHealth: {
+      data: components['schemas']['AlertHealth'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAlertInhibition: {
       data: components['schemas']['AlertInhibition'];
       meta: components['schemas']['QueryMeta'];
@@ -4484,6 +5228,10 @@ export interface components {
     };
     EnvelopeAlertTemplatesApplied: {
       data: components['schemas']['AlertTemplatesApplied'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeAlertUnack: {
+      data: components['schemas']['AlertUnack'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeApp: {
@@ -4566,6 +5314,26 @@ export interface components {
       data: components['schemas']['HeapDumpList'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeIncident: {
+      data: components['schemas']['Incident'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeIncidentOpenCount: {
+      data: components['schemas']['IncidentOpenCount'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeIncidentPostmortemDraft: {
+      data: components['schemas']['IncidentPostmortemDraft'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeIncidentStats: {
+      data: components['schemas']['IncidentStats'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeIncidentTimelineEntry: {
+      data: components['schemas']['IncidentTimelineEntry'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeIssuedTokenResponse: {
       data: components['schemas']['IssuedTokenResponse'];
       meta: components['schemas']['QueryMeta'];
@@ -4580,6 +5348,10 @@ export interface components {
     };
     EnvelopeListAgentTokenView: {
       data: components['schemas']['AgentTokenView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListAlertCapture: {
+      data: components['schemas']['AlertCapture'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListAlertInhibition: {
@@ -4630,6 +5402,18 @@ export interface components {
       data: components['schemas']['EffectiveConfigEntry'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListIncidentCommander: {
+      data: components['schemas']['IncidentCommander'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListIncidentLinkedAlert: {
+      data: components['schemas']['IncidentLinkedAlert'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListMaintenanceWindow: {
+      data: components['schemas']['MaintenanceWindow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListOwnSession: {
       data: components['schemas']['OwnSession'][];
       meta: components['schemas']['QueryMeta'];
@@ -4650,12 +5434,20 @@ export interface components {
       data: components['schemas']['ReportSchedule'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListSlo: {
+      data: components['schemas']['Slo'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListTeam: {
       data: components['schemas']['Team'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeLoginResponse: {
       data: components['schemas']['LoginResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeMaintenanceWindow: {
+      data: components['schemas']['MaintenanceWindow'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeMeResponse: {
@@ -4712,6 +5504,22 @@ export interface components {
     };
     EnvelopeSetupStatusResponse: {
       data: components['schemas']['SetupStatusResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeSlo: {
+      data: components['schemas']['Slo'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeSloDetail: {
+      data: components['schemas']['SloDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeSloRuleCreation: {
+      data: components['schemas']['SloRuleCreation'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeSloSeries: {
+      data: components['schemas']['SloSeries'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTeamNotifications: {
@@ -4967,6 +5775,295 @@ export interface components {
       /** Format: int64 */
       used_bytes: number;
     };
+    Incident: {
+      /** Format: int32 */
+      alert_count: number;
+      apps: components['schemas']['IncidentApp'][];
+      channels: components['schemas']['IncidentChannel'][];
+      commander_id: string | null;
+      commander_name: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      customer_impact_end: string | null;
+      /** Format: date-time */
+      customer_impact_start: string | null;
+      declared_by: string | null;
+      declared_by_name: string | null;
+      impact: string | null;
+      incident_id: string;
+      /** @description INC-<number> */
+      name: string;
+      /** Format: int32 */
+      note_count: number;
+      /** Format: int64 */
+      number: number;
+      postmortem: string | null;
+      /**
+       * Format: date-time
+       * @description Until when a resolved incident may be reopened; null otherwise
+       */
+      reopen_until: string | null;
+      /** Format: date-time */
+      resolved_at: string | null;
+      /** Format: int32 */
+      restricted_apps: number;
+      root_cause: string | null;
+      /**
+       * @description SEV1 total outage, SEV2 major function down, SEV3 partial degradation, SEV4 minor
+       * @enum {string}
+       */
+      severity: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+      /** @enum {string} */
+      source: 'manual' | 'alert' | 'auto';
+      source_event_id: string | null;
+      /** Format: date-time */
+      stable_at: string | null;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: 'active' | 'stable' | 'resolved';
+      summary: string | null;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name: string | null;
+    };
+    IncidentApp: {
+      /** Format: int32 */
+      app_id: number;
+      deleted: boolean;
+      env: Untrusted;
+      name: Untrusted;
+    };
+    IncidentAttachRequest: {
+      event_id: string;
+    };
+    IncidentChange: {
+      actor: Untrusted | null;
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      change_id: string;
+      /** Format: int32 */
+      instance_id: number | null;
+      instance_name: Untrusted | null;
+      /** @enum {string} */
+      kind:
+        | 'deploy'
+        | 'config'
+        | 'kill_switch'
+        | 'agent_restart'
+        | 'instance_down'
+        | 'retention_emergency'
+        | 'disk';
+      rule_id: string | null;
+      rule_name: Untrusted | null;
+      /** Format: int64 */
+      seconds_before: number;
+      /** Format: date-time */
+      ts: string;
+      version: Untrusted | null;
+    };
+    IncidentChannel: {
+      channel_id: string;
+      name: string;
+    };
+    IncidentCommander: {
+      /** @description The user (users.id) */
+      id: string;
+      name: string;
+    };
+    IncidentDeclareRequest: {
+      /** @description The alert event it is declared from (linked to the incident) */
+      alert_event_id?: string;
+      /** @description At most 20; defaults to the alert's application */
+      app_ids?: number[];
+      /** @description Channels to notify, at most 10 */
+      channel_ids?: string[];
+      /** @description Defaults to the caller */
+      commander_id?: string;
+      customer_impact_end?: string;
+      customer_impact_start?: string;
+      /** @description At most 2,000 characters */
+      impact?: string;
+      /**
+       * @description Required unless declared from an alert (critical SEV2, warn SEV3)
+       * @enum {string}
+       */
+      severity?: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+      /** @description Defaults to the alert's time, else now; at most 30 days back */
+      started_at?: string;
+      /** @description 1 to 200 characters; defaults to the alert's rule name */
+      title?: string;
+    };
+    IncidentLinkedAlert: {
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      /** Format: date-time */
+      attached_at: string;
+      attached_by_name: string | null;
+      /** @description Linked by the server (a new firing of a linked application) */
+      auto: boolean;
+      /** @description The state of the last transition of the alert since the event */
+      current_state: string | null;
+      /** Format: date-time */
+      current_ts: string | null;
+      env: Untrusted | null;
+      event_id: string;
+      /** Format: date-time */
+      event_ts: string;
+      /** Format: int32 */
+      instance_id: number | null;
+      rule_id: string;
+      rule_name: Untrusted | null;
+      /** @enum {string|null} */
+      severity: 'warn' | 'critical' | null;
+      target_kind: string | null;
+      target_name: Untrusted | null;
+    };
+    IncidentNoteRequest: {
+      /** @description 1 to 4,000 characters */
+      text: string;
+      /** @description The note's time (defaults to now; at most 24 hours before the incident's start) */
+      ts?: string;
+    };
+    IncidentOpenCount: {
+      /** Format: int32 */
+      active: number;
+      /** Format: int32 */
+      stable: number;
+    };
+    IncidentPostmortemDraft: {
+      text: string;
+    };
+    IncidentSeverityCount: {
+      /** Format: int32 */
+      last_30d: number;
+      /** Format: int32 */
+      last_90d: number;
+      /** @enum {string} */
+      severity: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+    };
+    IncidentStats: {
+      /** Format: int32 */
+      active: number;
+      /**
+       * Format: int64
+       * @description Mean seconds from start to resolution, null without any
+       */
+      mttr_30d_s: number | null;
+      /** Format: int64 */
+      mttr_90d_s: number | null;
+      /** Format: int32 */
+      resolved_30d: number;
+      /** Format: int32 */
+      resolved_90d: number;
+      severities: components['schemas']['IncidentSeverityCount'][];
+      /** Format: int32 */
+      stable: number;
+    };
+    IncidentSummary: {
+      /** Format: int32 */
+      alert_count: number;
+      apps: components['schemas']['IncidentApp'][];
+      commander_id: string | null;
+      commander_name: string | null;
+      incident_id: string;
+      /** @description INC-<number> */
+      name: string;
+      /** Format: int32 */
+      note_count: number;
+      /** Format: int64 */
+      number: number;
+      /** Format: date-time */
+      resolved_at: string | null;
+      /**
+       * Format: int32
+       * @description Linked applications the caller may not see (never named)
+       */
+      restricted_apps: number;
+      /**
+       * @description SEV1 total outage, SEV2 major function down, SEV3 partial degradation, SEV4 minor
+       * @enum {string}
+       */
+      severity: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+      /** @enum {string} */
+      source: 'manual' | 'alert' | 'auto';
+      /** Format: date-time */
+      stable_at: string | null;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: 'active' | 'stable' | 'resolved';
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    IncidentTimelineEntry: {
+      /** @description The user's name; null for the server */
+      actor: Untrusted | null;
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      author_id: string | null;
+      command_id: string | null;
+      /** @description Values of an automatic row or a capture: ids, enum values and counts (for example from, to, from_name, to_name, added, removed, reason, channels_sent, skip_reason) */
+      detail: {
+        [key: string]: string;
+      };
+      entry_id: string;
+      event_id: string | null;
+      from_state: string | null;
+      /** Format: int32 */
+      instance_id: number | null;
+      instance_name: Untrusted | null;
+      /** @description incident: declared, status, severity, commander, apps, alert_attached, alert_detached or notification; alert: the state led to (lower case); event: the stored event type; command: the command type; evidence: what was captured */
+      kind: string;
+      rule_id: string | null;
+      rule_name: Untrusted | null;
+      /** @enum {string|null} */
+      severity: 'warn' | 'critical' | null;
+      /** @description A command's status (QUEUED, SENT, DONE, FAILED, EXPIRED) */
+      status: string | null;
+      /** @description The note text (operator text, plain); null for other types */
+      text: string | null;
+      /** @description An event's title */
+      title: Untrusted | null;
+      to_state: string | null;
+      /** Format: date-time */
+      ts: string;
+      /** @enum {string} */
+      type: 'note' | 'incident' | 'alert' | 'event' | 'command' | 'evidence';
+      /** @description A deploy's version */
+      version: Untrusted | null;
+    };
+    IncidentUpdateRequest: {
+      /** @description The linked applications the caller may see (the hidden ones stay); at most 20 */
+      app_ids?: number[];
+      channel_ids?: string[];
+      commander_id?: string;
+      /** @description Empty string clears it */
+      customer_impact_end?: string;
+      /** @description Empty string clears it */
+      customer_impact_start?: string;
+      /** @description Empty string clears it */
+      impact?: string;
+      postmortem?: string;
+      root_cause?: string;
+      /** @enum {string} */
+      severity?: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+      started_at?: string;
+      /**
+       * @description resolved goes back to active (reopen) within 7 days only
+       * @enum {string}
+       */
+      status?: 'active' | 'stable' | 'resolved';
+      /** @description At most 20,000 characters; empty string clears it */
+      summary?: string;
+      title?: string;
+    };
     Instance: {
       agent_version: Untrusted | null;
       app: components['schemas']['AppRef'];
@@ -5203,6 +6300,115 @@ export interface components {
       /** Format: date-time */
       session_expires_at: string;
       user: components['schemas']['UserView'];
+    };
+    MaintenanceOccurrence: {
+      /** Format: date-time */
+      end: string;
+      /** Format: date-time */
+      start: string;
+    };
+    MaintenanceSchedule: {
+      /** @description weekly: mon .. sun */
+      days: string[];
+      /** Format: int32 */
+      duration_minutes: number | null;
+      /** Format: date-time */
+      ends_at: string | null;
+      /** @enum {string} */
+      kind: 'once' | 'weekly';
+      start_time: string | null;
+      /** Format: date-time */
+      starts_at: string | null;
+      /** @description The time zone of start_time (argos.server.timezone) */
+      time_zone: string;
+      until: string | null;
+    };
+    MaintenanceScheduleRequest: {
+      /** @description weekly: mon, tue, wed, thu, fri, sat, sun */
+      days?: string[];
+      /**
+       * Format: int32
+       * @description weekly: 5 to 1,440 minutes
+       */
+      duration_minutes?: number;
+      /** @description once: ISO-8601 UTC end (after the start, at most 30 days later) */
+      ends_at?: string;
+      /** @enum {string} */
+      kind: 'once' | 'weekly';
+      /** @description weekly: HH:mm in the server's display time zone */
+      start_time?: string;
+      /** @description once: ISO-8601 UTC start */
+      starts_at?: string;
+      /** @description weekly: the last day an occurrence starts (yyyy-MM-dd), optional */
+      until?: string;
+    };
+    MaintenanceScope: {
+      all_apps: boolean;
+      app_groups: Untrusted[];
+      app_ids: number[];
+      envs: Untrusted[];
+      instance_ids: number[];
+      rule_ids: string[];
+      team_ids: string[];
+    };
+    MaintenanceScopeRequest: {
+      /** @description Every application and the server's own rules ('all' scope only) */
+      all_apps?: boolean;
+      /** @description Application groups, at most 50 (every application of the group) */
+      app_groups?: string[];
+      /** @description Applications, at most 50 */
+      app_ids?: number[];
+      /** @description Optional: environments, at most 50 */
+      envs?: string[];
+      /** @description Optional: instances, at most 50 */
+      instance_ids?: number[];
+      /** @description Optional: rules, at most 50 */
+      rule_ids?: string[];
+      /** @description Teams, at most 50 (the services of each team at the time) */
+      team_ids?: string[];
+    };
+    MaintenanceWindow: {
+      /** Format: date-time */
+      created_at: string | null;
+      created_by: string | null;
+      /** @description The running occurrence, null when not active */
+      current: components['schemas']['MaintenanceOccurrence'] | null;
+      /** Format: date-time */
+      ended_early_at: string | null;
+      id: string;
+      /** @description The last occurrence that ended (its real end), null when none */
+      last: components['schemas']['MaintenanceOccurrence'] | null;
+      name: Untrusted;
+      /** @description The next occurrence, null when none */
+      next: components['schemas']['MaintenanceOccurrence'] | null;
+      /**
+       * @description mute: made by POST /alerts/mutes or the quick mute of an alert row
+       * @enum {string}
+       */
+      origin: 'maintenance' | 'mute';
+      reason: Untrusted | null;
+      schedule: components['schemas']['MaintenanceSchedule'];
+      scope: components['schemas']['MaintenanceScope'];
+      /**
+       * @description active: an occurrence is running; upcoming: a one-off window that has not started; recurring: a weekly window between occurrences; past: finished
+       * @enum {string}
+       */
+      status: 'active' | 'upcoming' | 'recurring' | 'past';
+      /** Format: date-time */
+      updated_at: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    MaintenanceWindowRequest: {
+      name: string;
+      reason?: string;
+      schedule: components['schemas']['MaintenanceScheduleRequest'];
+      scope: components['schemas']['MaintenanceScopeRequest'];
+      /**
+       * Format: int32
+       * @description PUT: the version the caller saw (409 when it moved); absent: any
+       */
+      version?: number;
     };
     MeResponse: {
       /** @description The caller's application scope (ADR-0010 C-276) */
@@ -5880,6 +7086,18 @@ export interface components {
       data: components['schemas']['ExternalStats'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListIncidentChange: {
+      data: components['schemas']['IncidentChange'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListIncidentSummary: {
+      data: components['schemas']['IncidentSummary'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListIncidentTimelineEntry: {
+      data: components['schemas']['IncidentTimelineEntry'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListInstance: {
       data: components['schemas']['Instance'][];
       meta: components['schemas']['QueryMeta'];
@@ -6171,6 +7389,167 @@ export interface components {
       needs_setup: boolean;
       server_version: string;
     };
+    Slo: {
+      app_env: Untrusted;
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted;
+      /** Format: date-time */
+      created_at: string;
+      description: string | null;
+      env: Untrusted | null;
+      /** Format: int64 */
+      id: number;
+      /** @enum {string|null} */
+      latency_threshold: 'apdex_t' | 'apdex_4t' | null;
+      /**
+       * Format: double
+       * @description 1 / (1 - target): the burn rate when every request is bad
+       */
+      max_burn_rate: number;
+      name: string;
+      service_id: string | null;
+      service_name: Untrusted | null;
+      /** @enum {string} */
+      sli_type: 'availability' | 'latency';
+      status: components['schemas']['SloStatus'];
+      /** Format: double */
+      target_percent: number;
+      team_id: string | null;
+      team_name: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: int32 */
+      window_days: number;
+    };
+    SloAlertRule: {
+      /** Format: double */
+      critical: number | null;
+      enabled: boolean;
+      id: string;
+      /** @enum {string} */
+      metric: 'slo_burn_rate' | 'slo_budget_remaining';
+      name: string;
+      operator: string;
+      /** Format: double */
+      warn: number | null;
+      window: string;
+    };
+    SloBurnRates: {
+      /** Format: double */
+      '1h': number | null;
+      /** Format: double */
+      '24h': number | null;
+      /** Format: double */
+      '30m': number | null;
+      /** Format: double */
+      '5m': number | null;
+      /** Format: double */
+      '6h': number | null;
+    };
+    SloCreatedRule: {
+      /** @enum {string} */
+      kind: 'fast' | 'slow';
+      name: string;
+      rule_id: string;
+    };
+    SloDetail: {
+      /** Format: int32 */
+      apdex_t_ms: number | null;
+      rules: components['schemas']['SloAlertRule'][];
+      slo: components['schemas']['Slo'];
+    };
+    SloRequest: {
+      /**
+       * Format: int32
+       * @description The application; it cannot change on PUT
+       */
+      app_id: number;
+      /** @description At most 1,000 characters, plain text */
+      description?: string;
+      /** @description Null, or the application's environment */
+      env?: string;
+      /**
+       * @description Required for latency, absent for availability: apdex_t = elapsed at or under the Apdex T stamped on each request at receipt (the service's override or the application's T), apdex_4t = at or under 4 T
+       * @enum {string}
+       */
+      latency_threshold?: 'apdex_t' | 'apdex_4t';
+      /** @description 1 to 100 characters, one line */
+      name: string;
+      /** @description One service of the application (its key), or null for all of them */
+      service_id?: string;
+      /**
+       * @description availability: non-error requests / all (the error of the error rate); latency: requests at or under latency_threshold / all
+       * @enum {string}
+       */
+      sli_type: 'availability' | 'latency';
+      /**
+       * Format: double
+       * @description Percent, at most two decimals
+       */
+      target_percent: number;
+      /** @description The owning team (GET /teams), or null */
+      team_id?: string;
+      /**
+       * Format: int32
+       * @description The rolling window in days: 7, 28 or 30
+       */
+      window_days: number;
+    };
+    SloRuleCreation: {
+      created: components['schemas']['SloCreatedRule'][];
+      skipped: components['schemas']['SloSkippedRule'][];
+    };
+    SloSeries: {
+      /** Format: date-time */
+      from: string;
+      points: components['schemas']['SloSeriesPoint'][];
+      /** Format: int64 */
+      step_seconds: number;
+      /** Format: date-time */
+      to: string;
+    };
+    SloSeriesPoint: {
+      /** Format: int64 */
+      bad: number;
+      /** Format: double */
+      budget_remaining: number | null;
+      /** Format: double */
+      sli: number | null;
+      /** Format: int64 */
+      total: number;
+      /** Format: date-time */
+      ts: string;
+    };
+    SloSkippedRule: {
+      /** @enum {string} */
+      kind: 'fast' | 'slow';
+      /** @enum {string} */
+      reason: 'exists' | 'threshold_above_max_burn_rate';
+    };
+    SloStatus: {
+      /** Format: double */
+      allowed_bad: number;
+      /** Format: int64 */
+      bad: number;
+      /** Format: double */
+      budget_remaining: number | null;
+      burn_rates: components['schemas']['SloBurnRates'];
+      /** Format: date-time */
+      evaluated_at: string | null;
+      /** Format: int64 */
+      good: number;
+      /** Format: double */
+      sli: number | null;
+      /** @enum {string} */
+      state: 'healthy' | 'at_risk' | 'exhausted' | 'no_data';
+      /** Format: int64 */
+      total: number;
+      /** Format: date-time */
+      window_from: string;
+      /** Format: date-time */
+      window_to: string;
+    };
     SqlDetail: {
       by_db: components['schemas']['SqlStats'][];
       by_instance: components['schemas']['StatsBreakdown'][];
@@ -6351,6 +7730,8 @@ export interface components {
     };
     TeamNotifications: {
       channels: string[];
+      /** @description Escalation steps (ADR-0010 C-285 (3)) */
+      escalation: components['schemas']['AlertEscalationStep'][];
       include_resolved: boolean;
       member_email: boolean;
       /**
@@ -6376,6 +7757,8 @@ export interface components {
     TeamNotificationsRequest: {
       /** @description Alert channel ids, at most 10 */
       channels?: string[];
+      /** @description Escalation steps, at most 2 with rising after_minutes (ADR-0010 C-285 (3)); absent keeps them, [] removes them */
+      escalation?: components['schemas']['AlertEscalationStepRequest'][];
       /** @description Also send the resolved notices (default true) */
       include_resolved?: boolean;
       /** @description Send each member an e-mail to its address (default false) */
@@ -8092,6 +9475,54 @@ export interface operations {
       };
     };
   };
+  alerts_events_bulk_ack: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AlertBulkAckRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertBulkResult'];
+        };
+      };
+    };
+  };
+  alerts_events_bulk_mute: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AlertBulkMuteRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertBulkResult'];
+        };
+      };
+    };
+  };
   alerts_events_ack: {
     parameters: {
       query?: never;
@@ -8114,6 +9545,207 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeAlertAck'];
+        };
+      };
+    };
+  };
+  alerts_events_captures: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        eventId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAlertCapture'];
+        };
+      };
+    };
+  };
+  alerts_events_unack: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        eventId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertUnack'];
+        };
+      };
+    };
+  };
+  alerts_health_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAlertHealth'];
+        };
+      };
+    };
+  };
+  alerts_maintenance_list: {
+    parameters: {
+      query?: {
+        /** @description active, upcoming, recurring or past */
+        status?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListMaintenanceWindow'];
+        };
+      };
+    };
+  };
+  alerts_maintenance_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['MaintenanceWindowRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMaintenanceWindow'];
+        };
+      };
+    };
+  };
+  alerts_maintenance_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        windowId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMaintenanceWindow'];
+        };
+      };
+    };
+  };
+  alerts_maintenance_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        windowId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['MaintenanceWindowRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMaintenanceWindow'];
+        };
+      };
+    };
+  };
+  alerts_maintenance_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        windowId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  alerts_maintenance_end: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        windowId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMaintenanceWindow'];
         };
       };
     };
@@ -10079,6 +11711,401 @@ export interface operations {
       };
     };
   };
+  incidents_list: {
+    parameters: {
+      query?: {
+        /** @description Comma list of active, stable, resolved, open */
+        status?: string;
+        /** @description SEV1, SEV2, SEV3 or SEV4 */
+        severity?: string;
+        /** @description Application id: incidents that link it */
+        app?: number;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine; keeps the incidents of the team's applications the caller may see */
+        team?: string;
+        /** @description Incidents started at or after (ISO-8601) */
+        from?: string;
+        /** @description Incidents started before (ISO-8601) */
+        to?: string;
+        /** @description Incidents that link this alert event */
+        alert_event?: string;
+        cursor?: string;
+        /** @description Rows of a page, at most 200 (default 50) */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListIncidentSummary'];
+        };
+      };
+    };
+  };
+  incidents_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['IncidentDeclareRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncident'];
+        };
+      };
+    };
+  };
+  incidents_commanders_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListIncidentCommander'];
+        };
+      };
+    };
+  };
+  incidents_open_count_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncidentOpenCount'];
+        };
+      };
+    };
+  };
+  incidents_stats_get: {
+    parameters: {
+      query?: {
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id or mine */
+        team?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncidentStats'];
+        };
+      };
+    };
+  };
+  incidents_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncident'];
+        };
+      };
+    };
+  };
+  incidents_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  incidents_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['IncidentUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncident'];
+        };
+      };
+    };
+  };
+  incidents_alerts_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListIncidentLinkedAlert'];
+        };
+      };
+    };
+  };
+  incidents_alerts_attach: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['IncidentAttachRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  incidents_alerts_detach: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+        eventId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  incidents_changes_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListIncidentChange'];
+        };
+      };
+    };
+  };
+  incidents_notes_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['IncidentNoteRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncidentTimelineEntry'];
+        };
+      };
+    };
+  };
+  incidents_notes_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+        noteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  incidents_postmortem_download: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The Markdown document */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/markdown': string;
+        };
+      };
+    };
+  };
+  incidents_postmortem_draft_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIncidentPostmortemDraft'];
+        };
+      };
+    };
+  };
+  incidents_timeline_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        incidentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListIncidentTimelineEntry'];
+        };
+      };
+    };
+  };
   instances_get: {
     parameters: {
       query?: never;
@@ -10894,6 +12921,168 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeSetupStatusResponse'];
+        };
+      };
+    };
+  };
+  slos_list: {
+    parameters: {
+      query?: {
+        /** @description Only this application's SLOs */
+        app?: number | null;
+        /** @description Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine; SLOs owned by the team(s) or of their services */
+        team?: string | null;
+        state?: 'healthy' | 'at_risk' | 'exhausted' | 'no_data';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListSlo'];
+        };
+      };
+    };
+  };
+  slos_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SloRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeSlo'];
+        };
+      };
+    };
+  };
+  slos_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sloId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeSloDetail'];
+        };
+      };
+    };
+  };
+  slos_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sloId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SloRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeSlo'];
+        };
+      };
+    };
+  };
+  slos_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sloId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  slos_alert_rules_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sloId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeSloRuleCreation'];
+        };
+      };
+    };
+  };
+  slos_series: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sloId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeSloSeries'];
         };
       };
     };

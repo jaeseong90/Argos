@@ -81,6 +81,12 @@ public final class DefaultTemplates {
    */
   public static final String JVM_CRASH = "jvm_crash";
 
+  /**
+   * Stuck request (ADR-0010 C-285 (7)): the longest running transaction of the 5-second active
+   * snapshot, warn 30 s, critical 60 s for 1 minute, a thread dump on critical. A recommended rule.
+   */
+  public static final String STUCK_REQUEST = "stuck_request";
+
   /** Where a template part applies. */
   public enum Scope {
     /** Per application. */
@@ -180,7 +186,9 @@ public final class DefaultTemplates {
             r.channels(),
             r.renotifyInterval(),
             r.runbookUrl(),
-            r.messageTemplate());
+            r.messageTemplate(),
+            r.labels(),
+            r.options());
     return RuleCodec.parse(RuleCodec.toJson(withTemplate));
   }
 
@@ -226,10 +234,10 @@ public final class DefaultTemplates {
         new Template(
             P95_LATENCY,
             "Response time p95",
-            1,
+            2,
             "always",
             List.of(
-                app(
+                capture(
                     "Response time p95",
                     "response_time_p95",
                     TargetType.APP,
@@ -242,10 +250,10 @@ public final class DefaultTemplates {
         new Template(
             ACTIVE_TRANSACTIONS,
             "Active transactions",
-            1,
+            2,
             "always",
             List.of(
-                app(
+                capture(
                     "Active transactions",
                     "active_ratio_to_max_threads",
                     TargetType.APP,
@@ -258,10 +266,10 @@ public final class DefaultTemplates {
         new Template(
             CONNECTION_POOL,
             "Connection pool",
-            1,
+            2,
             "always",
             List.of(
-                app(
+                capture(
                     "Connection pool waiting",
                     "jdbc_pool_waiting",
                     TargetType.APP,
@@ -271,7 +279,7 @@ public final class DefaultTemplates {
                     new Condition(Operator.GTE, 1.0, null),
                     new Recover(0.0, null),
                     0),
-                app(
+                capture(
                     "Connection pool usage",
                     "jdbc_pool_usage_ratio",
                     TargetType.APP,
@@ -280,6 +288,22 @@ public final class DefaultTemplates {
                     Duration.ofMinutes(2),
                     new Condition(Operator.GTE, null, 1.0),
                     null,
+                    0))),
+        new Template(
+            STUCK_REQUEST,
+            "Stuck request",
+            1,
+            "always",
+            List.of(
+                capture(
+                    "Stuck request",
+                    "active_longest_ms",
+                    TargetType.APP,
+                    EvaluationUnit.INSTANCE,
+                    s5,
+                    m1,
+                    new Condition(Operator.GTE, 30000.0, 60000.0),
+                    new Recover(10000.0, null),
                     0))),
         new Template(
             HEAP,
@@ -471,6 +495,29 @@ public final class DefaultTemplates {
             condition,
             recover,
             minSamples));
+  }
+
+  /**
+   * An application part that captures a thread dump when it becomes critical (ADR-0010 C-285 (6):
+   * the active, pool, response time and stuck request templates).
+   */
+  private static Part capture(
+      String name,
+      String metric,
+      TargetType type,
+      EvaluationUnit unit,
+      Duration window,
+      Duration forDuration,
+      Condition condition,
+      Recover recover,
+      int minSamples) {
+    Part p = app(name, metric, type, unit, window, forDuration, condition, recover, minSamples);
+    return new Part(
+        p.scope(),
+        p.spec()
+            .withOptions(
+                new RuleSpec.Options(
+                    0, RuleSpec.Capture.THREAD_DUMP, RuleSpec.DeclareIncident.OFF)));
   }
 
   private static Part server(

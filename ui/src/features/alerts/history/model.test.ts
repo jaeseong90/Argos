@@ -37,6 +37,8 @@ function item(id: string, overrides: Partial<AlertEventItem> = {}): AlertEventIt
     acked_at: null,
     note: null,
     deeplink: '/apps/1/dashboard',
+    ack_expires_at: null,
+    held_by_maintenance: null,
     ...overrides,
   };
 }

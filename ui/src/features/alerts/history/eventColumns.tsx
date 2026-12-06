@@ -263,8 +263,21 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
               )}
             </span>
           )}
+          {row.held_by_maintenance === null ? null : (
+            <span
+              className="alerts-inhibited"
+              title={t('alerts:history.maintenanceTitle')}
+              data-testid="alerts-held-by-maintenance"
+              data-window-id={row.held_by_maintenance.id}
+            >
+              <span>{t('alerts:maintenance.heldBy')}</span>
+              {row.held_by_maintenance.name === null ? null : (
+                <SafeText value={row.held_by_maintenance.name} />
+              )}
+            </span>
+          )}
           {row.deliveries.length === 0 ? (
-            row.inhibited_by === null ? (
+            row.inhibited_by === null && row.held_by_maintenance === null ? (
               <span className="alerts-muted" data-testid="alerts-deliveries-none">
                 {t('alerts:history.noDeliveries')}
               </span>

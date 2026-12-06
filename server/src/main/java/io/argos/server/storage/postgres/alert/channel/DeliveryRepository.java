@@ -70,6 +70,26 @@ public class DeliveryRepository {
       UUID targetId,
       UUID recipientUserId,
       Instant now) {
+    return insertPending(
+        eventIds, channelId, policyId, targetKind, targetId, recipientUserId, null, now);
+  }
+
+  /**
+   * Inserts the rows of one delivery with its target and, for an escalation step, the step number
+   * (V025 {@code escalation_step}, ADR-0010 C-285 (3)).
+   *
+   * @param escalationStep 1 to 3, or null when the notification is not an escalation step
+   * @return the row ids, in the order of {@code eventIds}
+   */
+  public List<UUID> insertPending(
+      List<UUID> eventIds,
+      UUID channelId,
+      UUID policyId,
+      String targetKind,
+      UUID targetId,
+      UUID recipientUserId,
+      Integer escalationStep,
+      Instant now) {
     List<UUID> events = eventIds.isEmpty() ? java.util.Collections.singletonList(null) : eventIds;
     List<UUID> ids = new ArrayList<>(events.size());
     List<Object[]> args = new ArrayList<>(events.size());
@@ -85,13 +105,15 @@ public class DeliveryRepository {
             policyId,
             targetKind,
             targetId,
-            recipientUserId
+            recipientUserId,
+            escalationStep
           });
     }
     jdbc.batchUpdate(
         "INSERT INTO argos.notification_deliveries (id, alert_event_id, channel_id, attempt,"
             + " status, http_status, error, sent_at, policy_id, target_kind, target_id,"
-            + " recipient_user_id) VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?, ?, ?, ?, ?)",
+            + " recipient_user_id, escalation_step) VALUES (?, ?, ?, 0, 'pending', NULL, NULL, ?,"
+            + " ?, ?, ?, ?, ?::smallint)",
         args);
     return ids;
   }

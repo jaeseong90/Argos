@@ -31,6 +31,8 @@ import java.util.UUID;
  * @param eventIds the {@code alert_events.id} of every item, the left-out ones included
  * @param policyId the notification policy whose channels these are (ADR-0010 C-274 (5), {@code
  *     notification_deliveries.policy_id}), or null for the rule's own channels
+ * @param escalationStep the escalation step 1 to 3 this notification delivers (ADR-0010 C-285 (3),
+ *     {@code notification_deliveries.escalation_step}), or null for every other notification
  */
 public record AlertNotification(
     Group group,
@@ -41,14 +43,17 @@ public record AlertNotification(
     String body,
     Recipients recipients,
     List<UUID> eventIds,
-    UUID policyId) {
+    UUID policyId,
+    Integer escalationStep) {
 
   /** Items per notification (12 §5.4). */
   public static final int MAX_ITEMS = 20;
 
   /**
    * The allowed template variables, in the order of 12 §5.5 (SEC-39). {@code started_at} is in
-   * {@code argos.server.timezone} with its UTC offset; {@code link} is the 14 §6 deep link.
+   * {@code argos.server.timezone} with its UTC offset; {@code link} is the 14 §6 deep link; {@code
+   * ack_link} opens the alert's acknowledgement dialog ({@code /alerts?alert=<id>&action=ack},
+   * ADR-0010 C-285 (3)), absent on a RESOLVED notice.
    */
   public static final Set<String> VARIABLES =
       Set.of(
@@ -65,7 +70,8 @@ public record AlertNotification(
           "started_at",
           "link",
           "runbook",
-          "rule");
+          "rule",
+          "ack_link");
 
   /** Validates and copies. */
   public AlertNotification {
@@ -94,7 +100,21 @@ public record AlertNotification(
       String body,
       Recipients recipients,
       List<UUID> eventIds) {
-    this(group, kind, items, omitted, title, body, recipients, eventIds, null);
+    this(group, kind, items, omitted, title, body, recipients, eventIds, null, null);
+  }
+
+  /** A notification that is not an escalation step. */
+  public AlertNotification(
+      Group group,
+      Kind kind,
+      List<Item> items,
+      int omitted,
+      String title,
+      String body,
+      Recipients recipients,
+      List<UUID> eventIds,
+      UUID policyId) {
+    this(group, kind, items, omitted, title, body, recipients, eventIds, policyId, null);
   }
 
   /**
@@ -168,6 +188,12 @@ public record AlertNotification(
    * @param message the rule's rendered message template for this item
    * @param labels the item's labels (ADR-0010 C-274 (1): built-in labels and the rule's own), empty
    *     when unknown
+   * @param notice what kind of notice this item is beyond its transition (ADR-0010 C-285): {@link
+   *     #NOTICE_AFTER_MAINTENANCE}, {@link #NOTICE_ACK_EXPIRED}, {@link #NOTICE_ESCALATION}, or
+   *     null
+   * @param repeat the renotification number of a RENOTIFY item ("repeat #n", C-285 (3)), 0 for
+   *     every other item
+   * @param escalationStep the escalation step (1 to 3) of an escalation notice, or null
    */
   public record Item(
       UUID eventId,
@@ -177,7 +203,19 @@ public record AlertNotification(
       Instant at,
       Map<String, String> variables,
       String message,
-      Map<String, String> labels) {
+      Map<String, String> labels,
+      String notice,
+      int repeat,
+      Integer escalationStep) {
+
+    /** A still firing alert after its maintenance window ended (C-285 (2)). */
+    public static final String NOTICE_AFTER_MAINTENANCE = "after_maintenance";
+
+    /** An acknowledgement expired while the alert was still firing (C-285 (4)). */
+    public static final String NOTICE_ACK_EXPIRED = "ack_expired";
+
+    /** An escalation step: nobody acknowledged or resolved the alert in time (C-285 (3)). */
+    public static final String NOTICE_ESCALATION = "escalation";
 
     /** Validates and copies; refuses a variable outside {@link #VARIABLES}. */
     public Item {
@@ -198,6 +236,9 @@ public record AlertNotification(
       variables = Collections.unmodifiableMap(copy);
       Objects.requireNonNull(message, "message");
       labels = labels == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(labels));
+      if (repeat < 0) {
+        throw new IllegalArgumentException("repeat < 0");
+      }
     }
 
     /** An item without labels. */
@@ -210,6 +251,19 @@ public record AlertNotification(
         Map<String, String> variables,
         String message) {
       this(eventId, ruleId, kind, severity, at, variables, message, Map.of());
+    }
+
+    /** An item of a plain transition (no notice). */
+    public Item(
+        UUID eventId,
+        UUID ruleId,
+        Kind kind,
+        Severity severity,
+        Instant at,
+        Map<String, String> variables,
+        String message,
+        Map<String, String> labels) {
+      this(eventId, ruleId, kind, severity, at, variables, message, labels, null, 0, null);
     }
   }
 

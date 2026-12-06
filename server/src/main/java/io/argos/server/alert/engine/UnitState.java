@@ -52,6 +52,30 @@ public final class UnitState {
   boolean firingNotified = true;
 
   /**
+   * The maintenance window that covers the current firing (ADR-0010 C-285 (2)), or null: when it no
+   * longer covers a still FIRING unit, the unit gets one "still firing after maintenance" notice.
+   */
+  UUID maintenanceId;
+
+  /** When the current acknowledgement expires (C-285 (4)), -1: never. */
+  long ackExpiresMs = -1;
+
+  /** Where the escalation clock of the current firing started (C-285 (3)), -1: not firing. */
+  long escalationBaseMs = -1;
+
+  /**
+   * The escalation steps sent for the current firing ({@code p:<policy>:<n>}, {@code
+   * t:<team>:<n>}).
+   */
+  final java.util.Set<String> escalationSent = new java.util.LinkedHashSet<>();
+
+  /** Renotifications sent for the current firing (the "repeat #n"). */
+  int renotifyCount;
+
+  /** Whether the current firing already started its evidence capture (C-285 (6)). */
+  boolean captured;
+
+  /**
    * A unit in state OK.
    *
    * @param ruleId the rule
@@ -125,6 +149,36 @@ public final class UnitState {
   /** Whether the current firing's notification has been sent (not held). */
   public boolean firingNotified() {
     return firingNotified;
+  }
+
+  /** The maintenance window that covers the current firing, or null (C-285 (2)). */
+  public UUID maintenanceId() {
+    return maintenanceId;
+  }
+
+  /** When the acknowledgement expires, -1: never (C-285 (4)). */
+  public long ackExpiresMs() {
+    return ackExpiresMs;
+  }
+
+  /** Where the escalation clock started, -1: not firing (C-285 (3)). */
+  public long escalationBaseMs() {
+    return escalationBaseMs;
+  }
+
+  /** The escalation steps sent for the current firing (C-285 (3)). */
+  public java.util.Set<String> escalationSent() {
+    return java.util.Set.copyOf(escalationSent);
+  }
+
+  /** Renotifications sent for the current firing. */
+  public int renotifyCount() {
+    return renotifyCount;
+  }
+
+  /** Whether the current firing started its evidence capture. */
+  public boolean captured() {
+    return captured;
   }
 
   /** The instance id of an {@code instance:<id>} unit, or null. */

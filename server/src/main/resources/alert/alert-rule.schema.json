@@ -34,12 +34,12 @@
           "pattern": "^[A-Za-z0-9._-]{1,32}$",
           "description": "null: every environment of the application."
         },
-        "type": { "enum": ["app", "instance", "service", "ext_host", "server"] },
+        "type": { "enum": ["app", "instance", "service", "ext_host", "server", "slo"] },
         "ids": {
           "type": "array",
           "maxItems": 100,
           "items": { "type": ["string", "integer"], "pattern": "^[0-9]{1,20}$" },
-          "description": "Instance, service or host ids (decimal; empty: all). Not for app and server targets."
+          "description": "Instance, service or host ids (decimal; empty: all). Not for app and server targets. Exactly one SLO id for an slo target."
         }
       }
     },
@@ -78,7 +78,10 @@
         "instance_state",
         "error_group_new",
         "log_errors",
-        "jvm_crashes"
+        "jvm_crashes",
+        "active_longest_ms",
+        "slo_burn_rate",
+        "slo_budget_remaining"
       ]
     },
     "window": { "$ref": "#/$defs/duration", "default": "1m", "description": "5s to 24h; longer than 15m reads the minute rollups." },
@@ -157,7 +160,7 @@
     "message_template": {
       "type": ["string", "null"],
       "maxLength": 2048,
-      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule, and labels.<key> for a label of the notification (ADR-0010 C-274)."
+      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule, ack_link (ADR-0010 C-285), and labels.<key> for a label of the notification (ADR-0010 C-274)."
     },
     "labels": {
       "type": "object",
@@ -168,6 +171,23 @@
       },
       "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 },
       "description": "The rule's own labels for notification policies and inhibition rules (ADR-0010 C-274); built-in label names are reserved."
+    },
+    "renotify_max": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0,
+      "description": "Renotifications of one firing at most; 0: unlimited (ADR-0010 C-285 (3))."
+    },
+    "on_fire_capture": {
+      "enum": ["none", "thread_dump", "thread_dump_and_histogram"],
+      "default": "none",
+      "description": "Evidence the server captures (as actor system, through the remote command path) when the alert becomes critical FIRING, once per firing; not for server or SLO rules (ADR-0010 C-285 (6))."
+    },
+    "declare_incident": {
+      "enum": ["off", "on_critical"],
+      "default": "off",
+      "description": "on_critical: a critical firing declares an incident or joins the open incident of the application (ADR-0010 C-285 (8))."
     }
   },
   "$defs": {

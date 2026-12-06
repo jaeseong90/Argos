@@ -81,7 +81,17 @@ final class RoutingDtos {
                   "Renotify interval of this policy's channels instead of the rule's (0s: never,"
                       + " else at least 5m); null: the rule's")
           @JsonProperty("renotify_interval")
-          @Nullable String renotifyInterval) {}
+          @Nullable String renotifyInterval,
+      @Schema(
+              description =
+                  "Renotifications of this policy's own interval per firing at most, 0 (default):"
+                      + " unlimited, at most 100 (ADR-0010 C-285 (3))")
+          @JsonProperty("renotify_max")
+          @Nullable Integer renotifyMax,
+      @Schema(
+              description =
+                  "Escalation steps, at most 3 with rising after_minutes (ADR-0010 C-285 (3))")
+          @Nullable List<EscalationStepRequest> escalation) {}
 
   /** {@code PUT /alerts/routing/policies/order}. */
   @Schema(name = "AlertPolicyOrderRequest")
@@ -151,6 +161,11 @@ final class RoutingDtos {
       @Schema(description = "Duration such as 30m; null: the rule's")
           @JsonProperty("renotify_interval")
           @Nullable String renotifyInterval,
+      @Schema(description = "Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))")
+          @JsonProperty("renotify_max")
+          int renotifyMax,
+      @Schema(description = "Escalation steps (ADR-0010 C-285 (3))")
+          List<EscalationStepDto> escalation,
       int version,
       @JsonProperty("created_at") @Nullable Instant createdAt,
       @JsonProperty("updated_at") @Nullable Instant updatedAt,
@@ -170,6 +185,8 @@ final class RoutingDtos {
           p.continueMatching(),
           p.groupBy(),
           p.renotifyInterval() == null ? null : RuleDurations.format(p.renotifyInterval()),
+          p.renotifyMax(),
+          p.escalation().stream().map(EscalationStepDto::of).toList(),
           v.version(),
           millis(v.createdAt()),
           millis(v.updatedAt()),

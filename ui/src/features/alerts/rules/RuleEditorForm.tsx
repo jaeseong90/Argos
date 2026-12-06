@@ -19,6 +19,7 @@ import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import { EnvSelect, AppSelect } from '../../../routes/Shell';
 import { useCan } from '../../../state/permissions';
+import { SloPicker } from '../../slos/SloPicker';
 import { channelTypeLabel } from '../common/labels';
 
 import { useMetricLabel, useRuleLabels } from './labels';
@@ -26,8 +27,10 @@ import { LabelsEditor } from './LabelsEditor';
 import { MessageTemplateField } from './MessageTemplateField';
 import { ALERT_METRICS, metricInfo, METRIC_CATALOG, type AlertTargetType } from './metricCatalog';
 import {
+  DECLARE_INCIDENTS,
   EVALUATION_UNITS,
   NO_DATA_MODES,
+  ON_FIRE_CAPTURES,
   OPERATORS,
   RULE_KINDS,
   TARGET_TYPES,
@@ -164,7 +167,9 @@ export function RuleEditorForm({
                 ? '/s'
                 : info.unit === 'per_minute'
                   ? '/min'
-                  : '';
+                  : info.unit === 'factor'
+                    ? '×'
+                    : '';
   // Server rules are the all-applications scope's (ADR-0010 C-276): a listed operator cannot pick
   // the server target.
   const serverRules = useCan('alerts.rules.server');
@@ -382,6 +387,19 @@ export function RuleEditorForm({
           {idsInput('target_instance', 'instance', form.instanceIds, 'instanceIds')}
           {idsInput('target_service', 'service', form.serviceIds, 'serviceIds')}
           {idsInput('target_host', 'ext_host', form.hostIds, 'hostIds')}
+          {form.targetType === 'slo' ? (
+            // ADR-0010 C-285 (9): the SLO of an slo target (SLO metrics only).
+            <Field field="target_slo" label={t('alerts:rules.fields.target_slo')} {...common}>
+              <SloPicker
+                appId={form.appId}
+                value={form.sloId}
+                metric={form.metric}
+                onChange={(sloId) => {
+                  onChange({ sloId });
+                }}
+              />
+            </Field>
+          ) : null}
         </div>
       </section>
 
@@ -880,6 +898,83 @@ export function RuleEditorForm({
                 onChange({ renotifyInterval: event.target.value });
               }}
             />
+          </Field>
+          <Field
+            field="renotify_max"
+            label={t('alerts:rules.fields.renotify_max')}
+            hint={t('alerts:rules.hints.renotifyMax')}
+            htmlFor={fieldId('renotify_max')}
+            {...common}
+          >
+            <input
+              id={fieldId('renotify_max')}
+              className="alert-rule-input"
+              type="number"
+              min={0}
+              max={100}
+              value={form.renotifyMax}
+              data-testid="alert-rule-field-renotify_max"
+              onChange={(event) => {
+                onChange({ renotifyMax: event.target.value });
+              }}
+            />
+          </Field>
+          <Field
+            field="on_fire_capture"
+            label={t('alerts:rules.fields.on_fire_capture')}
+            hint={t('alerts:rules.hints.onFireCapture')}
+            htmlFor={fieldId('on_fire_capture')}
+            {...common}
+          >
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('on_fire_capture')}
+                className="alert-rule-input"
+                value={form.onFireCapture}
+                disabled={form.targetType === 'server' || form.targetType === 'slo'}
+                data-testid="alert-rule-field-on_fire_capture"
+                onChange={(event) => {
+                  const value = ON_FIRE_CAPTURES.find((v) => v === event.target.value);
+                  if (value !== undefined) {
+                    onChange({ onFireCapture: value });
+                  }
+                }}
+              >
+                {ON_FIRE_CAPTURES.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`alerts:rules.onFireCapture.${v}`)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </Field>
+          <Field
+            field="declare_incident"
+            label={t('alerts:rules.fields.declare_incident')}
+            hint={t('alerts:rules.hints.declareIncident')}
+            htmlFor={fieldId('declare_incident')}
+            {...common}
+          >
+            <span className="alert-rule-native-select">
+              <select
+                id={fieldId('declare_incident')}
+                className="alert-rule-input"
+                value={form.declareIncident}
+                data-testid="alert-rule-field-declare_incident"
+                onChange={(event) => {
+                  const value = DECLARE_INCIDENTS.find((v) => v === event.target.value);
+                  if (value !== undefined) {
+                    onChange({ declareIncident: value });
+                  }
+                }}
+              >
+                {DECLARE_INCIDENTS.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`alerts:rules.declareIncident.${v}`)}
+                  </option>
+                ))}
+              </select>
+            </span>
           </Field>
           <Field
             field="runbook_url"

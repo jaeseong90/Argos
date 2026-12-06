@@ -109,6 +109,12 @@ export const queryKeys = {
     mutes: () => ['alerts', 'mutes'] as const,
     /** Rule names of the history's rule filter. */
     ruleOptions: (appId: number | null) => ['alerts', 'rule-options', appId] as const,
+    /** Maintenance windows (ADR-0010 C-285 (2)). */
+    maintenance: () => ['alerts', 'maintenance'] as const,
+    /** The alert setup health check (ADR-0010 C-285 (5)). */
+    health: () => ['alerts', 'health'] as const,
+    /** The automatic evidence of an alert episode (ADR-0010 C-285 (6)). */
+    captures: (eventId: string) => ['alerts', 'captures', eventId] as const,
   },
   transactions: {
     /** Where a transaction lives (the /tx/:txId alias); txId stays a decimal string (C-175). */

@@ -1195,9 +1195,13 @@ export function TimeSeriesChart({
   const outageLayer = outageBoxes.map((box, index) => (
     <div
       key={`${String(box.outage.from)}:${String(index)}`}
-      className="chart-outage"
+      className={
+        box.outage.kind === 'maintenance'
+          ? 'chart-outage chart-outage--maintenance'
+          : 'chart-outage'
+      }
       style={{ left: box.left, width: box.width }}
-      data-testid="chart-outage"
+      data-testid={box.outage.kind === 'maintenance' ? 'chart-maintenance' : 'chart-outage'}
       data-from={box.outage.from}
       data-to={box.outage.to ?? undefined}
       aria-hidden="true"
@@ -1211,9 +1215,12 @@ export function TimeSeriesChart({
     [quietMarkers, markerLegendPlace, markers, range],
   );
   // The legend counts the outages that overlap the shown range, like the shading.
-  const outagesInRange = outages.filter(
+  const shown = outages.filter(
     (outage) => (outage.to ?? range.to) > range.from && outage.from < range.to,
-  ).length;
+  );
+  const outagesInRange = shown.filter((outage) => outage.kind !== 'maintenance').length;
+  // Maintenance windows (ADR-0010 C-285 (2)) have their own legend entry.
+  const maintenanceInRange = shown.length - outagesInRange;
   // The hidden data table changes with the data only, not with every cursor move.
   const a11yTable = useMemo(() => {
     const rows = downsampleIndices(ts.length);
@@ -1347,6 +1354,12 @@ export function TimeSeriesChart({
           <li className="chart-legend__outages" data-testid="chart-outage-legend">
             <span className="chart-swatch chart-swatch--hatch" aria-hidden="true" />
             {t('component.chart.outages', { count: outagesInRange })}
+          </li>
+        ) : null}
+        {maintenanceInRange > 0 ? (
+          <li className="chart-legend__outages" data-testid="chart-maintenance-legend">
+            <span className="chart-swatch chart-swatch--maintenance" aria-hidden="true" />
+            {t('component.chart.maintenance', { count: maintenanceInRange })}
           </li>
         ) : null}
       </ul>

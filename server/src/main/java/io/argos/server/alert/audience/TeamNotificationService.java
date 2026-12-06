@@ -3,6 +3,8 @@ package io.argos.server.alert.audience;
 
 import io.argos.server.alert.channel.PersonalMail;
 import io.argos.server.alert.engine.AlertEngine;
+import io.argos.server.alert.routing.Audiences;
+import io.argos.server.alert.routing.EscalationStep;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.audit.Actor;
@@ -25,6 +27,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 
 /**
  * A team's notification settings (ADR-0010 C-284 (5); 14 §4.14 {@code GET|PUT
@@ -78,6 +81,7 @@ public class TeamNotificationService {
    * @param members the team's enabled members
    * @param membersWithEmail those of them with an address
    * @param smtpConfigured whether the server can send mail
+   * @param escalation the team's escalation steps (at most 2, ADR-0010 C-285 (3))
    */
   public record View(
       UUID teamId,
@@ -90,7 +94,8 @@ public class TeamNotificationService {
       String updatedByName,
       int members,
       int membersWithEmail,
-      boolean smtpConfigured) {}
+      boolean smtpConfigured,
+      List<EscalationStep> escalation) {}
 
   /**
    * A change; a null field keeps its value.
@@ -99,9 +104,21 @@ public class TeamNotificationService {
    * @param memberEmail member e-mail on or off
    * @param minSeverity {@code warn} or {@code critical}
    * @param includeResolved resolved notices on or off
+   * @param escalation the escalation steps as JSON (at most 2), or null: keep
    */
   public record Command(
-      List<String> channels, Boolean memberEmail, String minSeverity, Boolean includeResolved) {}
+      List<String> channels,
+      Boolean memberEmail,
+      String minSeverity,
+      Boolean includeResolved,
+      JsonNode escalation) {
+
+    /** A change without escalation steps. */
+    public Command(
+        List<String> channels, Boolean memberEmail, String minSeverity, Boolean includeResolved) {
+      this(channels, memberEmail, minSeverity, includeResolved, null);
+    }
+  }
 
   /** The settings of a team; 404 when the team does not exist. */
   public View get(UUID teamId) {
@@ -147,6 +164,12 @@ public class TeamNotificationService {
     if (errors != null) {
       throw errors;
     }
+    List<EscalationStep> beforeSteps = Audiences.steps(people.teamEscalation(teamId));
+    List<EscalationStep> steps = beforeSteps;
+    if (c.escalation() != null) {
+      steps = EscalationStep.parse(c.escalation(), "escalation", EscalationStep.MAX_TEAM_STEPS);
+      checkSteps(steps);
+    }
     boolean memberEmail = c.memberEmail() != null ? c.memberEmail() : before.memberEmail();
     boolean resolved = c.includeResolved() != null ? c.includeResolved() : before.includeResolved();
     Instant now = clock.instant();
@@ -154,9 +177,16 @@ public class TeamNotificationService {
         teamId, memberEmail, minSeverity, resolved, channels, actorId, now)) {
       throw new ApiException(ErrorCode.NOT_FOUND);
     }
+    if (c.escalation() != null
+        && !people.saveTeamEscalation(
+            teamId, EscalationStep.toJson(steps).toString(), actorId, now)) {
+      throw new ApiException(ErrorCode.NOT_FOUND);
+    }
     TeamSettingsRow after = row(teamId);
     Map<String, Object> b = auditMap(before);
+    b.put("escalation", escalationAudit(beforeSteps));
     Map<String, Object> a = auditMap(after);
+    a.put("escalation", escalationAudit(steps));
     if (!b.equals(a)) {
       audit.record(
           AuditEvent.TEAM_NOTIFICATION_CHANGED,
@@ -195,7 +225,45 @@ public class TeamNotificationService {
         r.updatedByName(),
         counts.members(),
         counts.withEmail(),
-        mail.smtpConfigured());
+        mail.smtpConfigured(),
+        Audiences.steps(people.teamEscalation(r.teamId())));
+  }
+
+  /** Checks that the channels, teams and users of the steps exist. */
+  private void checkSteps(List<EscalationStep> steps) {
+    ApiException e = null;
+    for (int i = 0; i < steps.size(); i++) {
+      EscalationStep st = steps.get(i);
+      String at = "escalation[" + i + "]";
+      if (!st.channels().isEmpty()
+          && routing.liveChannels(st.channels()).size() != st.channels().size()) {
+        e = invalid(e).detail(at + ".channels", "channel_not_found");
+      }
+      if (!st.teams().isEmpty() && routing.liveTeams(st.teams()).size() != st.teams().size()) {
+        e = invalid(e).detail(at + ".teams", "team_not_found");
+      }
+      if (!st.users().isEmpty() && routing.liveUsers(st.users()).size() != st.users().size()) {
+        e = invalid(e).detail(at + ".users", "user_not_found");
+      }
+    }
+    if (e != null) {
+      throw e;
+    }
+  }
+
+  /** The audited form of escalation steps (delays, flags and ids only). */
+  private static List<Map<String, Object>> escalationAudit(List<EscalationStep> steps) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (EscalationStep st : steps) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("after_minutes", st.afterMinutes());
+      m.put("include_warn", st.includeWarn());
+      m.put("channels", st.channels().stream().map(UUID::toString).toList());
+      m.put("teams", st.teams().stream().map(UUID::toString).toList());
+      m.put("users", st.users().stream().map(UUID::toString).toList());
+      out.add(m);
+    }
+    return out;
   }
 
   /** The audited fields (ids and flags only). */

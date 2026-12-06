@@ -3,15 +3,18 @@ package io.argos.server.api.alerts;
 
 import io.argos.server.alert.AlertStatusService;
 import io.argos.server.alert.engine.ActiveAlert;
+import io.argos.server.alert.maintenance.MaintenanceWindow;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.VisibleApps;
+import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.AlertRuleRow;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -30,16 +33,90 @@ public class AlertAccess {
   private final AlertRuleRepository rules;
   private final CatalogRepository catalog;
   private final AlertStatusService status;
+  private final AlertEventRepository events;
 
   public AlertAccess(
       AppAccessPolicy policy,
       AlertRuleRepository rules,
       CatalogRepository catalog,
-      AlertStatusService status) {
+      AlertStatusService status,
+      AlertEventRepository events) {
     this.policy = policy;
     this.rules = rules;
     this.catalog = catalog;
     this.status = status;
+    this.events = events;
+  }
+
+  /** Whether the user may see the alert event {@code eventId} (false when it does not exist). */
+  boolean visibleEvent(UUID eventId) {
+    if (seesAll()) {
+      return events.find(eventId).isPresent();
+    }
+    return events.find(eventId).map(e -> visible(e.appId())).orElse(false);
+  }
+
+  /**
+   * Whether the user sees a maintenance window (ADR-0010 C-285 (2)): every window with the {@code
+   * all} scope; otherwise a window that is not {@code all_apps}, whose applications in scope now
+   * ({@code resolved}) are all visible, and whose instances and rules are visible.
+   */
+  public boolean visibleWindow(MaintenanceWindow w, Set<Integer> resolved) {
+    if (seesAll()) {
+      return true;
+    }
+    if (w.scope().allApps()) {
+      return false;
+    }
+    for (Integer app : resolved) {
+      if (!visible(app)) {
+        return false;
+      }
+    }
+    for (Integer inst : w.scope().instanceIds()) {
+      Integer owner = catalog.instance(inst).map(i -> i.appId()).orElse(null);
+      if (owner != null && !visible(owner)) {
+        return false;
+      }
+    }
+    for (UUID rule : w.scope().ruleIds()) {
+      Integer owner = rules.findAny(rule).map(AlertRuleRow::appId).orElse(null);
+      if (!visible(owner)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The scope of a new or changed window (ADR-0010 C-285 (2)): {@code all_apps} needs the {@code
+   * all} scope (403); every application in scope, instance and rule must be visible (404).
+   */
+  public void checkWindowScope(MaintenanceWindow.Scope scope, Set<Integer> resolved) {
+    if (seesAll()) {
+      return;
+    }
+    if (scope.allApps()) {
+      policy.requireAll(principal());
+    }
+    for (Integer app : scope.appIds()) {
+      checkApp(app);
+    }
+    for (Integer app : resolved) {
+      if (!visible(app)) {
+        throw new ApiException(ErrorCode.NOT_FOUND);
+      }
+    }
+    for (Integer inst : scope.instanceIds()) {
+      if (!visibleTarget(null, inst, null)) {
+        throw new ApiException(ErrorCode.NOT_FOUND);
+      }
+    }
+    for (UUID rule : scope.ruleIds()) {
+      if (!visibleTarget(null, null, rule)) {
+        throw new ApiException(ErrorCode.NOT_FOUND);
+      }
+    }
   }
 
   /** The requesting user (401 without one). */

@@ -203,6 +203,11 @@ public final class Grouper {
         policyId);
   }
 
+  /** The one-line title of a notification of {@code items} (all shown). */
+  public static String title(Group group, Kind kind, List<Item> items) {
+    return title(group, kind, items, items.size());
+  }
+
   static String title(Group group, Kind kind, List<Item> shown, int total) {
     return title(group, kind, shown, total, server(group));
   }
@@ -216,9 +221,12 @@ public final class Grouper {
     StringBuilder t = new StringBuilder("[").append(group.severity().name()).append("] ");
     if (total == 1) {
       Item i = shown.get(0);
-      t.append(kind.name())
+      t.append(label(kind, i))
           .append(": ")
           .append(Objects.toString(i.variables().get("rule"), "alert"));
+      if (i.repeat() > 0) {
+        t.append(" (repeat #").append(i.repeat()).append(')');
+      }
     } else {
       t.append(total).append(" alerts");
     }
@@ -236,6 +244,23 @@ public final class Grouper {
       t.append(" - ").append(String.join(" ", where));
     }
     return t.toString();
+  }
+
+  /**
+   * The title word of one item: its notice (ADR-0010 C-285: still firing after maintenance, ACK
+   * expired, escalation step n) or its kind.
+   */
+  static String label(Kind kind, Item i) {
+    if (i.notice() == null) {
+      return kind.name();
+    }
+    return switch (i.notice()) {
+      case Item.NOTICE_AFTER_MAINTENANCE -> "STILL FIRING AFTER MAINTENANCE";
+      case Item.NOTICE_ACK_EXPIRED -> "ACK EXPIRED";
+      case Item.NOTICE_ESCALATION ->
+          "ESCALATION" + (i.escalationStep() == null ? "" : " " + i.escalationStep());
+      default -> kind.name();
+    };
   }
 
   private static boolean server(Group group) {

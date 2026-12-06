@@ -121,7 +121,8 @@ export function eventMarkers(events: readonly DashboardEvent[]): ChartMarker[] {
   const markers: ChartMarker[] = [];
   for (const event of events) {
     const ts = Date.parse(event.ts);
-    if (!Number.isFinite(ts)) {
+    if (!Number.isFinite(ts) || event.type === 'maintenance') {
+      // Maintenance start and end events draw as bands (maintenanceBands), not markers.
       continue;
     }
     markers.push({
@@ -134,6 +135,61 @@ export function eventMarkers(events: readonly DashboardEvent[]): ChartMarker[] {
     });
   }
   return markers;
+}
+
+/** The phase and window of a maintenance event's detail (`{"phase":..,"window_id":..}`). */
+function maintenancePhase(
+  detail: string | null | undefined,
+): { readonly phase: 'start' | 'end'; readonly window: string } | null {
+  if (detail === null || detail === undefined) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(detail);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null;
+    }
+    const { phase, window_id: window } = parsed as { phase?: unknown; window_id?: unknown };
+    return (phase === 'start' || phase === 'end') && typeof window === 'string'
+      ? { phase, window }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Maintenance bands (ADR-0010 C-285 (2)): the server writes an event of type `maintenance` when a
+ * window's occurrence starts and when it ends; each start pairs with the next end of the same
+ * window. A start without an end in the range is still running (`to` null); an end without its
+ * start began before the range.
+ */
+export function maintenanceBands(events: readonly DashboardEvent[], rangeFrom = 0): ChartOutage[] {
+  const sorted = events
+    .filter((e) => e.type === 'maintenance')
+    .map((e) => ({ ts: Date.parse(e.ts), info: maintenancePhase(e.detail) }))
+    .filter((e) => Number.isFinite(e.ts) && e.info !== null)
+    .sort((a, b) => a.ts - b.ts);
+  const open = new Map<string, number>();
+  const out: ChartOutage[] = [];
+  for (const e of sorted) {
+    if (e.info === null) {
+      continue;
+    }
+    if (e.info.phase === 'start') {
+      open.set(e.info.window, e.ts);
+    } else {
+      const from = open.get(e.info.window) ?? rangeFrom;
+      open.delete(e.info.window);
+      if (e.ts > from) {
+        out.push({ from, to: e.ts, reason: 'maintenance', kind: 'maintenance' });
+      }
+    }
+  }
+  for (const from of open.values()) {
+    out.push({ from, to: null, reason: 'maintenance', kind: 'maintenance' });
+  }
+  return out.sort((a, b) => a.from - b.from);
 }
 
 /** Collection outages (C-5, D-18): `to` null = still ongoing; unparsable rows are left out. */
@@ -249,7 +305,10 @@ export function dashboardModel(
     },
     instances: dashboard.instances,
     markers: eventMarkers(dashboard.events),
-    outages: chartOutages(dashboard.outages),
+    outages: [
+      ...chartOutages(dashboard.outages),
+      ...maintenanceBands(dashboard.events, Number.isFinite(rangeFrom) ? rangeFrom : (first ?? 0)),
+    ],
     collection: dashboard.collection,
     firing: dashboard.firing,
     meta,

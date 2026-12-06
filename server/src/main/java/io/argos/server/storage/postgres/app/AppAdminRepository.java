@@ -77,7 +77,16 @@ public class AppAdminRepository {
   private static final String DELETE_OVERRIDES =
       "DELETE FROM argos.service_apdex_overrides WHERE app_id = ?";
 
-  private static final String DELETE_MUTES = "DELETE FROM argos.mutes WHERE app_id = ?";
+  // Maintenance windows and mutes (ADR-0010 C-285 (2)): a window that covers only this application
+  // goes with it; a wider window loses the application from its list.
+  private static final String DELETE_WINDOWS =
+      "DELETE FROM argos.maintenance_windows WHERE NOT all_apps AND ? = ANY(app_ids)"
+          + " AND cardinality(array_remove(app_ids, ?)) + cardinality(app_groups)"
+          + " + cardinality(team_ids) = 0";
+
+  private static final String UNSCOPE_WINDOWS =
+      "UPDATE argos.maintenance_windows SET app_ids = array_remove(app_ids, ?),"
+          + " version = version + 1, updated_at = now() WHERE ? = ANY(app_ids)";
 
   private static final String ARCHIVE_INSTANCE =
       "UPDATE argos.instances SET archived_at = ?, status = 'DOWN', warn_flags = NULL"
@@ -194,7 +203,8 @@ public class AppAdminRepository {
               jdbc.update(ARCHIVE_APP_INSTANCES, ts, appId);
               jdbc.update(DELETE_REQUESTS, appId);
               jdbc.update(DELETE_OVERRIDES, appId);
-              jdbc.update(DELETE_MUTES, appId);
+              jdbc.update(DELETE_WINDOWS, appId, appId);
+              jdbc.update(UNSCOPE_WINDOWS, appId, appId);
               return rows.get(0);
             });
     return Optional.ofNullable(deleted);

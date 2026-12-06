@@ -42,6 +42,8 @@ export function useAlertTargetLabel(): (type: string) => string {
         return t('component.alertTarget.extHost');
       case 'server':
         return t('component.alertTarget.server');
+      case 'slo':
+        return t('component.alertTarget.slo');
       default:
         return type;
     }

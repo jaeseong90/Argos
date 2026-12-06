@@ -30,6 +30,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // Notification routing (ADR-0010 C-274): viewers read it.
   { pattern: '/alerts/routing', kind: 'screen', role: 'viewer' },
   { pattern: '/alerts/channels', kind: 'screen', role: 'operator' },
+  // Maintenance windows (ADR-0010 C-285 (2)): viewers read them.
+  { pattern: '/alerts/maintenance', kind: 'screen', role: 'viewer' },
   { pattern: '/admin/apps', kind: 'screen', role: 'operator' },
   { pattern: '/admin/pending', kind: 'screen', role: 'admin' },
   { pattern: '/admin/instances', kind: 'screen', role: 'operator' },
@@ -72,6 +74,12 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/reports/:reportId', kind: 'screen', role: 'viewer' },
   // Logs (C-280, F-S13): the collected application log lines of one application.
   { pattern: '/apps/:appId/logs', kind: 'screen', role: 'viewer' },
+  // SLOs (ADR-0010 C-285 (9)): the list and one SLO.
+  { pattern: '/slos', kind: 'screen', role: 'viewer' },
+  { pattern: '/slos/:sloId', kind: 'screen', role: 'viewer' },
+  // Incidents (ADR-0010 C-285 (8)): the list and one incident.
+  { pattern: '/incidents', kind: 'screen', role: 'viewer' },
+  { pattern: '/incidents/:incidentId', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -92,6 +100,10 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     ruleId: seed.alert?.rule_id ?? '1',
     // A well-formed report id that does not exist: the report page's not-found state.
     reportId: '5b0a0000-0000-4000-8000-000000000000',
+    // A well-formed SLO id that does not exist: the SLO page's not-found state.
+    sloId: '999999999',
+    // A well-formed incident id that does not exist: the incident page's not-found state.
+    incidentId: '5e0a0000-0000-4000-8000-000000000000',
   };
   return pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => values[name] ?? '1');
 }

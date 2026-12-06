@@ -249,6 +249,20 @@ public enum AuditEvent {
   MUTE_CREATED,
   /** A one-off mute was deleted. */
   MUTE_DELETED,
+  /**
+   * An acknowledgement was taken back: ACKED became FIRING again (ADR-0010 C-285 (4)); the note is
+   * not recorded.
+   */
+  RULE_UNACKED,
+  /**
+   * A maintenance window was created (ADR-0010 C-285 (2)): scope ids, schedule; the reason is not
+   * recorded, only its length.
+   */
+  MAINTENANCE_CREATED,
+  /** A maintenance window was changed or ended early (before and after, ids and times only). */
+  MAINTENANCE_CHANGED,
+  /** A maintenance window was deleted. */
+  MAINTENANCE_DELETED,
 
   // Alert channels (16 §11.1 group 알림; WO-25 lane B): target channel
   /** A notification channel was created (type and masked target only, never the secret). */
@@ -261,6 +275,27 @@ public enum AuditEvent {
   CHANNEL_TEST_SENT,
   /** A webhook signing key was rotated; the previous key stays valid for 7 days (16 §8.4). */
   CHANNEL_SIGNING_KEY_ROTATED,
+
+  // SLOs (16 §11.1 group 알림, ADR-0010 C-285 (9)): target slo (id, name); operator text and ids
+  /** An SLO was created (its fields). */
+  SLO_CREATED,
+  /** An SLO was changed (the changed fields, before and after). */
+  SLO_CHANGED,
+  /** An SLO was deleted with its alert rules (its fields and the deleted rule ids). */
+  SLO_DELETED,
+
+  // Incidents (16 §11.1 group 알림, ADR-0010 C-285 (8)): target incident (id, INC-<n>); texts as
+  // lengths only
+  /** An incident was declared (by hand, from an alert, or automatically with actor system). */
+  INCIDENT_DECLARED,
+  /**
+   * An incident was changed (status, severity, commander, applications, channels, start, texts as
+   * lengths), a note was added or deleted, or an alert was linked or unlinked by a user ({@code
+   * after.change}).
+   */
+  INCIDENT_UPDATED,
+  /** An incident was deleted with its notes and links (administrators). */
+  INCIDENT_DELETED,
 
   // System (16 §11.1 group 시스템)
   /** The first administrator was created through the setup token or unattended setup (SEC-47). */

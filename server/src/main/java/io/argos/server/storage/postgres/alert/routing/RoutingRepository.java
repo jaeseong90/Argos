@@ -413,8 +413,12 @@ public class RoutingRepository {
   private List<String> referencing(String field, UUID id) {
     return jdbc.query(
         "SELECT name FROM argos.notification_policies WHERE COALESCE(spec->?, '[]'::jsonb) @>"
-            + " to_jsonb(CAST(? AS text)) ORDER BY position, id",
+            + " to_jsonb(CAST(? AS text)) OR EXISTS (SELECT 1 FROM"
+            + " jsonb_array_elements(COALESCE(spec->'escalation', '[]'::jsonb)) st WHERE"
+            + " COALESCE(st->?, '[]'::jsonb) @> to_jsonb(CAST(? AS text))) ORDER BY position, id",
         (rs, i) -> rs.getString(1),
+        field,
+        id.toString(),
         field,
         id.toString());
   }

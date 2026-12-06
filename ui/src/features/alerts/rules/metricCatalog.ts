@@ -35,6 +35,7 @@ const EXT_HOST: readonly AlertTargetType[] = ['ext_host'];
 const SERVICE: readonly AlertTargetType[] = ['service'];
 const SERVER: readonly AlertTargetType[] = ['server'];
 const APP_ONLY: readonly AlertTargetType[] = ['app'];
+const SLO: readonly AlertTargetType[] = ['slo'];
 
 function m(
   unit: AlertUnit,
@@ -60,6 +61,7 @@ export const ALERT_METRICS = [
   'apdex',
   'active_transactions',
   'active_ratio_to_max_threads',
+  'active_longest_ms',
   'jvm_heap_used_ratio',
   'jvm_old_gen_after_gc_ratio',
   'jvm_gc_pause_ratio',
@@ -85,6 +87,8 @@ export const ALERT_METRICS = [
   'error_group_new',
   'log_errors',
   'jvm_crashes',
+  'slo_burn_rate',
+  'slo_budget_remaining',
 ] as const;
 
 export type AlertMetricName = (typeof ALERT_METRICS)[number];
@@ -98,6 +102,8 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   apdex: m('score', REQUEST, { request: true, preview: true }),
   active_transactions: m('count', APP_INSTANCE),
   active_ratio_to_max_threads: m('ratio', APP_INSTANCE),
+  // ADR-0010 C-285 (7): the longest running transaction of the latest active snapshot.
+  active_longest_ms: m('ms', APP_INSTANCE),
   jvm_heap_used_ratio: m('ratio', APP_INSTANCE, { preview: true }),
   jvm_old_gen_after_gc_ratio: m('ratio', APP_INSTANCE, { available: false }),
   jvm_gc_pause_ratio: m('ratio', APP_INSTANCE, { preview: true }),
@@ -125,6 +131,10 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   log_errors: m('per_minute', APP_INSTANCE),
   // ADR-0010 C-282 (2): JVM crash reports in the window (PostgreSQL; no 7-day preview).
   jvm_crashes: m('count', APP_INSTANCE),
+  // ADR-0010 C-285 (9): an SLO's burn rate (min of the rule window and its short window) and its
+  // remaining error budget, from the SLO evaluator (no 7-day preview).
+  slo_burn_rate: m('factor', SLO, { request: true }),
+  slo_budget_remaining: m('ratio', SLO),
 };
 
 // Compile-time checks against the contract (ADR-0010 C-227 (4)): the metric enum of

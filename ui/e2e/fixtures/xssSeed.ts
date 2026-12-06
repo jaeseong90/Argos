@@ -159,6 +159,13 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/alerts/rules/:ruleId': { scope: 'once' },
   '/alerts/routing': { scope: 'once' },
   '/alerts/channels': { scope: 'once' },
+  // Outage preparedness (ADR-0010 C-285): maintenance windows, incidents and SLOs. The sweep makes
+  // one incident (title, impact and a note) and one SLO (name and description) with the payload.
+  '/alerts/maintenance': { scope: 'once' },
+  '/incidents': { scope: 'once' },
+  '/incidents/:incidentId': { scope: 'once' },
+  '/slos': { scope: 'once' },
+  '/slos/:sloId': { scope: 'once' },
   '/admin/apps': { scope: 'once' },
   '/admin/pending': { scope: 'once' },
   '/admin/instances': { scope: 'once' },
@@ -236,6 +243,10 @@ export interface RouteParams {
   readonly dashboardId: string;
   /** A report of the application made for the sweep (C-275). */
   readonly reportId: string;
+  /** An incident whose title, impact and note carry a payload (C-285 (8)). */
+  readonly incidentId: string;
+  /** An SLO of the primary application whose name and description carry a payload (C-285 (9)). */
+  readonly sloId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -258,6 +269,8 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     ruleId: p.ruleId,
     dashboardId: p.dashboardId,
     reportId: p.reportId,
+    incidentId: p.incidentId,
+    sloId: p.sloId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

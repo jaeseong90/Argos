@@ -254,6 +254,61 @@ public class AudienceRepository {
     return Boolean.TRUE.equals(done);
   }
 
+  // --- team escalation steps (ADR-0010 C-285 (3)) ---------------------------------------------
+
+  /** The stored escalation steps (JSON array text) of every team that has a settings row. */
+  public Map<UUID, String> teamEscalations() {
+    Map<UUID, String> out = new HashMap<>();
+    jdbc.query(
+        "SELECT team_id, escalation::text FROM argos.team_notification_settings",
+        rs -> {
+          out.put(rs.getObject(1, UUID.class), rs.getString(2));
+        });
+    return out;
+  }
+
+  /** The stored escalation steps of a team ({@code []} without a settings row). */
+  public String teamEscalation(UUID teamId) {
+    List<String> rows =
+        jdbc.query(
+            "SELECT escalation::text FROM argos.team_notification_settings WHERE team_id = ?",
+            (rs, i) -> rs.getString(1),
+            teamId);
+    return rows.isEmpty() ? "[]" : rows.get(0);
+  }
+
+  /**
+   * Replaces a team's escalation steps (creating the settings row with the defaults when there is
+   * none).
+   *
+   * @return false when the team does not exist
+   */
+  public boolean saveTeamEscalation(UUID teamId, String json, UUID actor, Instant now) {
+    Boolean done =
+        transactions.execute(
+            status -> {
+              Integer exists =
+                  jdbc.query(
+                      "SELECT 1 FROM argos.teams WHERE id = ? FOR UPDATE",
+                      rs -> rs.next() ? 1 : null,
+                      teamId);
+              if (exists == null) {
+                return false;
+              }
+              jdbc.update(
+                  "INSERT INTO argos.team_notification_settings (team_id, escalation, updated_by,"
+                      + " updated_at) VALUES (?, CAST(? AS jsonb), ?, ?) ON CONFLICT (team_id) DO"
+                      + " UPDATE SET escalation = EXCLUDED.escalation, updated_by ="
+                      + " EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+                  teamId,
+                  json,
+                  actor,
+                  Timestamp.from(now));
+              return true;
+            });
+    return Boolean.TRUE.equals(done);
+  }
+
   // --- personal subscriptions -----------------------------------------------------------------
 
   /**

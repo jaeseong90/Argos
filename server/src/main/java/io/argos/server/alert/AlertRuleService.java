@@ -4,6 +4,7 @@ package io.argos.server.alert;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.rule.RuleSpec;
+import io.argos.server.alert.rule.RuleTargetCheck;
 import io.argos.server.alert.templates.TemplateDiff;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.api.error.ApiException;
@@ -39,6 +40,7 @@ public class AlertRuleService {
   private final AlertRuleRepository rules;
   private final TemplateService templates;
   private final AlertEngine engine;
+  private volatile RuleTargetCheck targetCheck = RuleTargetCheck.NONE;
 
   public AlertRuleService(
       AlertRuleRepository rules, TemplateService templates, AlertEngine engine) {
@@ -165,7 +167,16 @@ public class AlertRuleService {
     return r;
   }
 
+  /**
+   * The check of targets that refer to stored objects (ADR-0010 C-285 (9) {@code slo}); set once
+   * when the server starts.
+   */
+  public void targetCheck(RuleTargetCheck check) {
+    this.targetCheck = check == null ? RuleTargetCheck.NONE : check;
+  }
+
   private void checkReferences(RuleSpec spec) {
+    targetCheck.check(spec);
     Integer appId = spec.target().appId();
     if (appId != null && !rules.appExists(appId)) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The alert rule is invalid")

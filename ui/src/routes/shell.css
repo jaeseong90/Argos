@@ -390,6 +390,25 @@
   text-overflow: ellipsis;
 }
 
+/* The alert setup health badge of "Alert history" (ADR-0010 C-285 (5)). */
+.side-menu__badge {
+  flex: none;
+  min-width: 18px;
+  margin-left: auto;
+  padding: 0 var(--space-1);
+  border-radius: 9px;
+  background: var(--status-warn-pill-bg);
+  color: var(--sev-warn-text);
+  font-size: var(--fs-xs, 11px);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.side-menu[data-collapsed='true'] .side-menu__badge {
+  display: none;
+}
+
 /* The administration heading folds its group. */
 .side-menu__fold {
   display: flex;

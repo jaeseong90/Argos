@@ -20,6 +20,7 @@ public final class MetricRouter implements MetricProvider {
   private final Duration retention;
   private final LogErrorsProvider logs;
   private volatile MetricProvider crashes;
+  private volatile MetricProvider slos;
 
   public MetricRouter(
       WindowProvider windows,
@@ -67,6 +68,10 @@ public final class MetricRouter implements MetricProvider {
         MetricProvider c = crashes;
         yield c != null ? c.read(r) : MetricValue.unavailable();
       }
+      case SLO -> {
+        MetricProvider s = slos;
+        yield s != null ? s.read(r) : MetricValue.unavailable();
+      }
       case EVENT, NONE -> MetricValue.unavailable();
     };
   }
@@ -74,6 +79,14 @@ public final class MetricRouter implements MetricProvider {
   /** The source of {@code jvm_crashes} (ADR-0010 C-282 (2)); set once when the server starts. */
   public void crashes(MetricProvider provider) {
     this.crashes = provider;
+  }
+
+  /**
+   * The source of {@code slo_burn_rate} and {@code slo_budget_remaining} (ADR-0010 C-285 (9)); set
+   * once when the server starts.
+   */
+  public void slos(MetricProvider provider) {
+    this.slos = provider;
   }
 
   private static MetricValue larger(MetricValue a, MetricValue b) {

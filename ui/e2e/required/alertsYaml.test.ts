@@ -264,6 +264,18 @@ describe('alertsChecks helpers', () => {
     expect(alertsWindow(alert, Date.parse('2030-01-01T15:00:00Z')).from).toBe(
       '2030-01-01T09:20:00Z',
     );
+    // A check in the minute the alert fired: the range ends at the next minute and holds it.
+    expect(alertsWindow(alert, Date.parse('2030-01-01T10:20:45Z'))).toEqual({
+      from: '2030-01-01T08:21:00Z',
+      to: '2030-01-01T10:21:00Z',
+    });
+    // Fired on the minute: the start of that minute would leave it out of [from, to).
+    expect(
+      alertsWindow(
+        { ...alert, fired_at: '2030-01-01T10:20:00Z' },
+        Date.parse('2030-01-01T10:20:10Z'),
+      ).to,
+    ).toBe('2030-01-01T10:21:00Z');
     expect(floorMinute(Date.parse('2030-01-01T10:20:30Z'))).toBe(
       Date.parse('2030-01-01T10:20:00Z'),
     );

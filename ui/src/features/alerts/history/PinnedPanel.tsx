@@ -12,8 +12,12 @@
 // failing channels first, times relative ("9 minutes ago") with the exact time as the tooltip.
 // Without any channel the status is one line above the list. Rule, application and target names
 // and channel names are entered or collected strings (SafeText, SEC-60).
+// Outage preparedness (ADR-0010 C-285): a toolbar above the list (the "firing for longer than"
+// filter and the bulk actions), a selection box per row for operators, the maintenance window that
+// holds a row's notifications, the acknowledgement's expiry, taking an acknowledgement back and the
+// automatic evidence of a critical alert.
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -30,6 +34,8 @@ import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat, type Formatter } from '../../../i18n/format';
 import { MISSING_DASH } from '../../../utils/missing';
+import { declareFromAlert } from '../../incidents/declareAction';
+import { DeclareIncidentButton } from '../../incidents/DeclareIncidentButton';
 import { channelTypeLabel } from '../common/labels';
 
 import { channelStatusOrder, severityCounts } from './model';
@@ -48,6 +54,15 @@ export interface PinnedPanelProps {
   readonly onAck: (item: AlertEventItem) => void;
   /** Where a row leads: the place of the alert (its deep link) or, without one, its history row. */
   readonly hrefOf: (item: AlertEventItem) => string;
+  /** Controls above the list (filter, bulk actions), or none. */
+  readonly toolbar?: ReactNode;
+  /** The selected rows (bulk actions); absent: no selection boxes. */
+  readonly selected?: ReadonlySet<string>;
+  readonly onSelect?: (eventId: string, on: boolean) => void;
+  /** Takes the acknowledgement of an ACKED row back (operator and above). */
+  readonly onUnack?: (item: AlertEventItem) => void;
+  /** Opens the automatic evidence of a row. */
+  readonly onEvidence?: (item: AlertEventItem) => void;
 }
 
 /** The target name a row shows: none for a rule on the whole application or on the server. */
@@ -77,8 +92,14 @@ export function PinnedPanel({
   canAck,
   onAck,
   hrefOf,
+  toolbar,
+  selected,
+  onSelect,
+  onUnack,
+  onEvidence,
 }: PinnedPanelProps) {
   const { t } = useTranslation(['common', 'alerts']);
+  const format = useFormat();
   const counts = severityCounts(rows);
   const listRef = useRef<HTMLUListElement>(null);
   const highlightShown = highlightId !== null && rows.some((row) => row.event_id === highlightId);
@@ -130,6 +151,7 @@ export function PinnedPanel({
         }
       >
         {noChannel ? <NoChannelNotice /> : null}
+        {toolbar === undefined ? null : <div className="alerts-pinned__toolbar">{toolbar}</div>}
         <div className="alerts-pinned__active">
           {query.isError ? (
             <ErrorState
@@ -155,13 +177,30 @@ export function PinnedPanel({
               {rows.map((row) => (
                 <li
                   key={row.event_id}
-                  className="alerts-pinned__row"
+                  className={
+                    selected === undefined || onSelect === undefined
+                      ? 'alerts-pinned__row'
+                      : 'alerts-pinned__row alerts-pinned__row--selectable'
+                  }
                   data-testid="alerts-pinned-row"
                   data-event-id={row.event_id}
                   data-state={row.state}
                   data-severity={row.severity}
                   data-highlighted={row.event_id === highlightId ? 'true' : undefined}
+                  data-maintenance={row.held_by_maintenance === null ? undefined : 'true'}
                 >
+                  {selected === undefined || onSelect === undefined ? null : (
+                    <input
+                      type="checkbox"
+                      className="alerts-pinned__select"
+                      checked={selected.has(row.event_id)}
+                      onChange={(event) => {
+                        onSelect(row.event_id, event.target.checked);
+                      }}
+                      aria-label={t('alerts:bulk.selectRow')}
+                      data-testid="alerts-pinned-select"
+                    />
+                  )}
                   <AlertSummaryRow
                     href={hrefOf(row)}
                     className="alerts-pinned__summary"
@@ -188,6 +227,53 @@ export function PinnedPanel({
                   />
                   {/* The action column: the acknowledgement or its author, always in view. */}
                   <span className="alerts-pinned__action">
+                    {row.held_by_maintenance === null ? null : (
+                      <span
+                        className="alerts-pinned__maintenance"
+                        data-testid="alerts-pinned-maintenance"
+                      >
+                        {t('alerts:maintenance.heldBy')}{' '}
+                        {row.held_by_maintenance.name === null ? null : (
+                          <SafeText value={row.held_by_maintenance.name} maxLines={1} />
+                        )}
+                      </span>
+                    )}
+                    {row.state === 'ACKED' && row.ack_expires_at !== null ? (
+                      <span className="alerts-muted" data-testid="alerts-pinned-ack-expires">
+                        {t('alerts:history.pinned.ackUntil', {
+                          time: format.dateTimeWithOffset(Date.parse(row.ack_expires_at)),
+                        })}
+                      </span>
+                    ) : null}
+                    <DeclareIncidentButton
+                      dense
+                      alert={declareFromAlert(row)}
+                      data-testid="alerts-pinned-declare-incident"
+                    />
+                    {onEvidence === undefined || row.severity !== 'critical' ? null : (
+                      <button
+                        type="button"
+                        className="control-button control-button--dense"
+                        onClick={() => {
+                          onEvidence(row);
+                        }}
+                        data-testid="alerts-pinned-evidence"
+                      >
+                        {t('alerts:history.action.evidence')}
+                      </button>
+                    )}
+                    {canAck && onUnack !== undefined && row.state === 'ACKED' ? (
+                      <button
+                        type="button"
+                        className="control-button control-button--dense"
+                        onClick={() => {
+                          onUnack(row);
+                        }}
+                        data-testid="alerts-pinned-unack"
+                      >
+                        {t('alerts:history.action.unack')}
+                      </button>
+                    ) : null}
                     {row.state === 'ACKED' && row.acked_by !== null ? (
                       <span className="alerts-pinned__acked">
                         <span className="alerts-muted">{t('alerts:history.pinned.ackedBy')}</span>{' '}

@@ -116,6 +116,10 @@ public class AlertQueryRepository {
    *     C-274 (3)), or null
    * @param inhibitedByRuleId that firing's rule, or null
    * @param inhibitedByRuleName that rule's name, or null
+   * @param maintenanceId the maintenance window that held this transition's notification (V025,
+   *     ADR-0010 C-285 (2)), or null
+   * @param maintenanceName that window's name while it exists, or null
+   * @param ackExpiresAt on an ACKED row, when the acknowledgement expires (V025), or null
    */
   public record EventRow(
       UUID id,
@@ -141,7 +145,10 @@ public class AlertQueryRepository {
       String ruleMetric,
       UUID inhibitedBy,
       UUID inhibitedByRuleId,
-      String inhibitedByRuleName) {}
+      String inhibitedByRuleName,
+      UUID maintenanceId,
+      String maintenanceName,
+      Instant ackExpiresAt) {}
 
   /**
    * The delivery of one event to one channel.
@@ -155,6 +162,8 @@ public class AlertQueryRepository {
    * @param targetKind {@code channel}, {@code team} or {@code user} (V024, ADR-0010 C-284 (7))
    * @param targetId the channel, team or user of the target (the channel for rows before V024)
    * @param recipientUserId the user of an e-mail delivery, or null for a channel
+   * @param escalationStep the escalation step 1 to 3 of an escalation delivery (V025, ADR-0010
+   *     C-285 (3)), or null
    */
   public record DeliveryRow(
       UUID eventId,
@@ -165,7 +174,32 @@ public class AlertQueryRepository {
       UUID policyId,
       String targetKind,
       UUID targetId,
-      UUID recipientUserId) {
+      UUID recipientUserId,
+      Integer escalationStep) {
+
+    /** A delivery that is not an escalation step (before V025). */
+    public DeliveryRow(
+        UUID eventId,
+        UUID channelId,
+        String status,
+        int attempts,
+        String lastErrorCode,
+        UUID policyId,
+        String targetKind,
+        UUID targetId,
+        UUID recipientUserId) {
+      this(
+          eventId,
+          channelId,
+          status,
+          attempts,
+          lastErrorCode,
+          policyId,
+          targetKind,
+          targetId,
+          recipientUserId,
+          null);
+    }
 
     /** A channel delivery (before V024). */
     public DeliveryRow(
@@ -218,9 +252,11 @@ public class AlertQueryRepository {
             "SELECT e.id, e.ts, e.rule_id, r.name, e.app_id, a.name, e.env, e.target_kind,"
                 + " e.target_id, e.target_name, e.from_state, e.to_state, e.severity, e.value,"
                 + " e.threshold, e.duration_s, e.acked_by, u.username, e.ack_note, e.reason,"
-                + " r.spec->>'metric', e.inhibited_by, src.rule_id, src.name"
+                + " r.spec->>'metric', e.inhibited_by, src.rule_id, src.name, e.maintenance_id,"
+                + " mw.name, e.ack_expires_at"
                 + " FROM argos.alert_events e"
                 + " JOIN argos.alert_rules r ON r.id = e.rule_id"
+                + " LEFT JOIN argos.maintenance_windows mw ON mw.id = e.maintenance_id"
                 + " LEFT JOIN argos.apps a ON a.id = e.app_id"
                 + " LEFT JOIN argos.users u ON u.id = e.acked_by"
                 + " LEFT JOIN LATERAL (SELECT s.rule_id, sr.name FROM argos.alert_events s"
@@ -282,7 +318,7 @@ public class AlertQueryRepository {
     }
     jdbc.query(
         "SELECT alert_event_id, channel_id, status, attempt, error, policy_id, target_kind,"
-            + " COALESCE(target_id, channel_id), recipient_user_id"
+            + " COALESCE(target_id, channel_id), recipient_user_id, escalation_step"
             + " FROM argos.notification_deliveries"
             + " WHERE alert_event_id = ANY(CAST(? AS uuid[]))"
             + " ORDER BY alert_event_id, sent_at, id",
@@ -297,7 +333,8 @@ public class AlertQueryRepository {
                   rs.getObject(6, UUID.class),
                   rs.getString(7),
                   rs.getObject(8, UUID.class),
-                  rs.getObject(9, UUID.class));
+                  rs.getObject(9, UUID.class),
+                  step(rs.getObject(10)));
           out.computeIfAbsent(d.eventId(), k -> new ArrayList<>()).add(d);
         },
         (Object) eventIds.stream().map(UUID::toString).toArray(String[]::new));
@@ -417,7 +454,14 @@ public class AlertQueryRepository {
         rs.getString(21),
         rs.getObject(22, UUID.class),
         rs.getObject(23, UUID.class),
-        rs.getString(24));
+        rs.getString(24),
+        rs.getObject(25, UUID.class),
+        rs.getString(26),
+        rs.getTimestamp(27) == null ? null : rs.getTimestamp(27).toInstant());
+  }
+
+  private static Integer step(Object v) {
+    return v == null ? null : ((Number) v).intValue();
   }
 
   /** A PostgreSQL array literal of ids ({@code {1,2,3}}), cast in the statement. */

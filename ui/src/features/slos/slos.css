@@ -1,0 +1,239 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* SLO screens (docs/15 §9.18, §13.1): tokens only, 1366×768 without horizontal scrolling. */
+
+.slos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.slo-muted {
+  color: var(--color-text-muted);
+}
+
+.slo-toolbar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slo-scope {
+  display: inline-flex;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.slo-value--bad {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.slo-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Burn-rate levels against the alert thresholds: fast (14.4) red, slow (6) amber, over 1 bold. */
+.slo-burn {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slo-burn--fast {
+  color: var(--sev-critical-text);
+  font-weight: 600;
+}
+
+.slo-burn--slow {
+  color: var(--status-stale-text);
+  font-weight: 600;
+}
+
+.slo-burn--over {
+  font-weight: 600;
+}
+
+.slo-burn--ok {
+  color: var(--color-text);
+}
+
+/* Detail tiles: six in one row at 1366, wrapping below. */
+.slo-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2);
+}
+
+.slo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.slo-tile__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.slo-tile__value {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.slo-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.slo-description {
+  white-space: pre-wrap;
+}
+
+.slo-burn-table {
+  width: 100%;
+  max-width: 560px;
+  border-collapse: collapse;
+}
+
+.slo-burn-table th,
+.slo-burn-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+}
+
+.slo-burn-table thead th {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.slo-burn-table .slo-num {
+  text-align: end;
+}
+
+/* Editor. */
+.slo-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.slo-form__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.slo-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.slo-field__label {
+  font-weight: 600;
+}
+
+.slo-field__help {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.slo-input {
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  max-width: 100%;
+}
+
+.slo-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-selected);
+  outline: none;
+}
+
+.slo-input[aria-invalid='true'] {
+  border-color: var(--status-down);
+}
+
+.slo-input--number {
+  max-width: 160px;
+  font-variant-numeric: tabular-nums;
+}
+
+.slo-textarea {
+  min-height: 72px;
+  padding: var(--space-1) var(--space-2);
+  resize: vertical;
+}
+
+.slo-error {
+  margin: 0;
+  color: var(--color-error-text);
+  overflow-wrap: anywhere;
+}
+
+/* The dashboard line (docs/15 §9.3). */
+.slo-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.slo-summary__label {
+  font-weight: 600;
+}
+
+.slo-summary__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.slo-summary__count--critical {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.slo-summary__count--warn {
+  color: var(--status-stale-text);
+  font-weight: 600;
+}
+
+.slo-summary__count--ok {
+  color: var(--status-up-text);
+}
+
+.slo-summary__count--muted {
+  color: var(--color-text-muted);
+}
+
+.slo-summary__link {
+  margin-inline-start: auto;
+}
+
+.slo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}

@@ -3,12 +3,13 @@ package io.argos.server.alert.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.server.alert.maintenance.MaintenanceCoverage;
+import io.argos.server.alert.maintenance.MaintenanceWindow;
 import io.argos.server.alert.metric.AlertMetric;
 import io.argos.server.alert.metric.MetricRequest;
 import io.argos.server.alert.metric.MetricValue;
 import io.argos.server.alert.metric.WindowProvider;
 import io.argos.server.alert.rule.RuleSpec;
-import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -22,8 +23,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The gates of 12 §5.4 before the state machine: active time slots, recurring mutes ({@code
- * mute_schedules}), one-off mutes ({@code mutes}), the warm-up grace and the minimum samples of
- * request metrics (S-15).
+ * mute_schedules}), the warm-up grace and the minimum samples of request metrics (S-15); and the
+ * coverage of one-off mutes, which since ADR-0010 C-285 (2) hold notifications instead of gating
+ * the evaluation.
  */
 @Tag("req:F-S25")
 class GatesTest {
@@ -69,29 +71,58 @@ class GatesTest {
 
   @Test
   @DisplayName(
-      "T-SV-032 one-off mutes match by rule, application, environment and instance (null matches"
-          + " any) between from and to")
+      "T-SV-032, T-SV-080b one-off mutes (one-off maintenance windows of origin mute since ADR-0010"
+          + " C-285 (2)) cover by rule, application, environment and instance (absent matches any)"
+          + " between from and to; they no longer gate the evaluation")
   void mutes() {
     UUID rule = UUID.randomUUID();
     Instant from = Instant.parse("2026-11-23T00:00:00Z");
     Instant to = from.plus(Duration.ofHours(1));
-    MuteRow app =
-        new MuteRow(UUID.randomUUID(), 7, null, null, null, from, to, "deploy", null, null);
-    MuteRow inst = new MuteRow(UUID.randomUUID(), 7, "prod", 42, null, from, to, null, null, null);
-    MuteRow other =
-        new MuteRow(
-            UUID.randomUUID(), null, null, null, UUID.randomUUID(), from, to, null, null, null);
+    MaintenanceWindow app = mute(List.of(7), List.of(), List.of(), List.of(), from, to);
+    MaintenanceWindow inst = mute(List.of(7), List.of("prod"), List.of(42), List.of(), from, to);
+    MaintenanceWindow other =
+        mute(List.of(7), List.of(), List.of(), List.of(UUID.randomUUID()), from, to);
     Instant mid = from.plusSeconds(600);
-    assertThat(Gates.muted(List.of(app), rule, 7, "prod", null, mid)).isTrue();
-    assertThat(Gates.muted(List.of(app), rule, 8, "prod", null, mid)).isFalse();
-    assertThat(Gates.muted(List.of(app), rule, 7, "prod", null, to)).as("end exclusive").isFalse();
-    assertThat(Gates.muted(List.of(app), rule, 7, "prod", null, from.minusSeconds(1))).isFalse();
-    assertThat(Gates.muted(List.of(inst), rule, 7, "prod", 42, mid)).isTrue();
-    assertThat(Gates.muted(List.of(inst), rule, 7, "prod", 43, mid)).isFalse();
-    assertThat(Gates.muted(List.of(inst), rule, 7, "dev", 42, mid)).isFalse();
-    assertThat(Gates.muted(List.of(other), rule, 7, "prod", null, mid))
-        .as("another rule")
-        .isFalse();
+    assertThat(covered(app, rule, 7, "prod", null, mid)).isTrue();
+    assertThat(covered(app, rule, 8, "prod", null, mid)).isFalse();
+    assertThat(covered(app, rule, 7, "prod", null, to)).as("end exclusive").isFalse();
+    assertThat(covered(app, rule, 7, "prod", null, from.minusSeconds(1))).isFalse();
+    assertThat(covered(inst, rule, 7, "prod", 42, mid)).isTrue();
+    assertThat(covered(inst, rule, 7, "prod", 43, mid)).isFalse();
+    assertThat(covered(inst, rule, 7, "dev", 42, mid)).isFalse();
+    assertThat(covered(other, rule, 7, "prod", null, mid)).as("another rule").isFalse();
+  }
+
+  private static MaintenanceWindow mute(
+      List<Integer> apps,
+      List<String> envs,
+      List<Integer> instances,
+      List<UUID> rules,
+      Instant from,
+      Instant to) {
+    return new MaintenanceWindow(
+        UUID.randomUUID(),
+        "Mute",
+        null,
+        MaintenanceWindow.Origin.MUTE,
+        new MaintenanceWindow.Scope(false, apps, List.of(), List.of(), envs, instances, rules),
+        MaintenanceWindow.Schedule.once(from, to),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        1);
+  }
+
+  private static boolean covered(
+      MaintenanceWindow w, UUID rule, int app, String env, Integer instance, Instant t) {
+    return MaintenanceCoverage.of(List.of(w), t, ZoneId.of("UTC"), null)
+            .covering(new MaintenanceCoverage.Unit(rule, app, null, env, instance))
+        != null;
   }
 
   @Test

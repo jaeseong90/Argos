@@ -691,8 +691,13 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 바인드 파라미터 `full` 복호화 표시 | × | × | `pii.view`를 부여받은 관리자만(감사) |
 | 명령: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS | × | ○ | ○ |
 | 명령: ENV_DUMP·CONFIG_RELOAD | × | × | ○ |
-| 명령 결과 조회 | × | 본인 요청분 | 전부 |
+| 명령 결과 조회 | × | 본인 요청분, 그리고 서버가 행위자 `system`으로 보낸 운영자 명령(알림 증거, C-285 (6), SEC-97) | 전부 |
 | 알림 규칙 생성·수정·삭제·비활성, 음소거, ACK | × | ○ | ○ |
+| ACK 취소·만료 있는 ACK·일괄 ACK·일괄 음소거(요청당 ≤ 100, 볼 수 있는 앱만, C-285 (4)) | × | ○ | ○ |
+| 점검 시간 조회(14 §4.13 `GET /alerts/maintenance`, C-285 (2)). `listed`는 범위의 앱이 모두 보이는 창만 | ○ | ○ | ○ |
+| 점검 시간 생성·수정·지금 종료·삭제(범위의 앱을 모두 볼 수 있어야 함, `all_apps`는 모든 애플리케이션 범위만, 감사 MAINTENANCE_*) | × | ○ | ○ |
+| 알림 설정 점검(`GET /alerts/health`, C-285 (5)): 전역 객체(채널·정책·조직·SMTP) 항목은 모든 애플리케이션 범위만 | ○ | ○ | ○ |
+| 알림 자동 증거 목록(`GET /alerts/events/{id}/captures`, C-285 (6)). 결과 본문은 명령 결과 조회 규칙(SEC-97) | ○ | ○ | ○ |
 | 알림 채널 생성·URL/비밀값 변경·삭제·테스트 전송 | × | × | ○ |
 | 알림 채널 선택(규칙에 연결) | × | ○ | ○ |
 | 알림 라우팅 조회: 통지 정책·억제 규칙·변경 이력·미리보기(`POST /alerts/routing/preview`, 저장·전송 없음)(14 §4.13, C-274). 앱 단위 권한(C-276)에서는 전역 객체라 모든 애플리케이션 범위만 | ○ | ○ | ○ |
@@ -713,6 +718,11 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | 사용자 정의 대시보드 수정·삭제 | 소유자 | 소유자 | ○(읽을 수 있는 것만: 자기 것·공유된 것) |
 | 리포트 목록·조회·즉시 생성(분당 10건)·예약과 발송 기록 조회(14 §4.19, C-275). 감사 이벤트 없음(`x-argos-audit: none`, 11.1 닫힌 목록: 리포트는 수집·알림·접근을 바꾸지 않음). 앱 단위 권한(C-276)에서는 볼 수 있는 앱의 리포트·예약만, 모든 애플리케이션 리포트·예약은 모든 애플리케이션 범위만 | ○ | ○ | ○ |
 | 리포트 예약 생성·수정·삭제(채널 선택 포함, 14 §4.19) | × | ○ | ○ |
+| SLO 목록·조회·차트(14 §4.21, C-285 (9)). 앱 단위 권한(C-276)에서는 볼 수 있는 앱의 SLO만(그 밖은 404) | ○ | ○ | ○ |
+| SLO 생성·수정·삭제(연결 알림 규칙 함께 삭제)·소진 속도 알림 규칙 만들기(그 앱을 볼 수 있어야 함, 감사 SLO_CREATED·SLO_CHANGED·SLO_DELETED·RULE_CREATED·RULE_DELETED) | × | ○ | ○ |
+| 장애 목록·조회·타임라인·연결 알림·무엇이 바뀌었나·사후 분석 초안과 Markdown 내려받기·통계·셸 배지(14 §4.22, C-285 (8)). 연결 앱 중 하나라도 볼 수 있으면 보이고 앱 없는 장애는 모든 애플리케이션 범위만(그 밖은 404), 숨긴 앱은 개수만 | ○ | ○ | ○ |
+| 장애 선언·수정(상태·심각도·지휘자·앱·채널·텍스트)·노트 추가·알림 연결/해제·지휘자 목록(새로 연결하는 앱을 볼 수 있어야 함, 앱 없는 장애는 모든 애플리케이션 범위만. 노트 삭제는 작성자·관리자, 감사 INCIDENT_DECLARED·INCIDENT_UPDATED) | × | ○ | ○ |
+| 장애 삭제(노트·연결 함께, 감사 INCIDENT_DELETED) | × | × | ○ |
 | `/actuator/health` | 무인증 | | |
 | `GET /downloads/argos-agent.tar.gz`·`GET /downloads/argos-agent.jar`(에이전트 내려받기, ADR-0010 C-273) | 무인증 | | |
 | `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
@@ -976,7 +986,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 
 ### 11.1 이벤트 카탈로그
 
-열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 86개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3) + 조직·사용자 이메일의 USER_EMAIL_CHANGED·TEAM_CREATED·TEAM_UPDATED·TEAM_DELETED·TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED, C-284 (7) + 조직 통지·개인 구독의 TEAM_NOTIFICATION_CHANGED·USER_SUBSCRIPTIONS_CHANGED, C-284 (5)·(6)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
+열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 96개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3) + 조직·사용자 이메일의 USER_EMAIL_CHANGED·TEAM_CREATED·TEAM_UPDATED·TEAM_DELETED·TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED, C-284 (7) + 조직 통지·개인 구독의 TEAM_NOTIFICATION_CHANGED·USER_SUBSCRIPTIONS_CHANGED, C-284 (5)·(6) + SLO의 SLO_CREATED·SLO_CHANGED·SLO_DELETED, C-285 (9) + 장애의 INCIDENT_DECLARED·INCIDENT_UPDATED·INCIDENT_DELETED, C-285 (8) + 알림 대비의 RULE_UNACKED·MAINTENANCE_CREATED·MAINTENANCE_CHANGED·MAINTENANCE_DELETED, C-285 (2)·(4)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
 
 | 그룹 | 이벤트 | 단계 | 대상·추가 필드 |
 |---|---|---|---|
@@ -984,7 +994,9 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 | 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after), APP_ACCESS_CHANGED(before/after: `app_scope` all·listed, `app_ids`, `app_groups`, C-276), USER_EMAIL_CHANGED(before/after `email_set`만, 주소 값 없음, C-284 (4)), TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED, TEAM_MEMBERS_CHANGED, TEAM_APPS_CHANGED(before/after: 이름·설명, 구성원 user id, `app_ids`·`app_groups`, C-284 (7)), TEAM_NOTIFICATION_CHANGED(before/after: `channels`·`member_email`·`min_severity`·`include_resolved`, C-284 (5)), USER_SUBSCRIPTIONS_CHANGED(before/after: 구독 목록 `kind`·`app_id`·`app_group`·`min_severity`·`include_resolved`, 주소 값 없음, C-284 (6)) | M | target user(조직 이벤트는 target team) |
 | 토큰 | TOKEN_ISSUED(prefix, expires), TOKEN_ROTATED, TOKEN_REVOKED, TOKEN_EXPIRED, AGENT_AUTH_FAILED(ip, prefix?), AGENT_AUTH_BLOCKED(ip), AGENT_SESSION_REJECTED(reason) | M | app, token prefix |
 | 앱·인스턴스 | APP_CREATED, APP_UPDATED, APP_DELETED, APP_APPROVED, APP_REJECTED, INSTANCE_ARCHIVED, INSTANCE_DELETED, EVENT_CREATED, EVENT_DELETED(배포 등 이벤트 마커 `POST`/`DELETE /events`, 행위자는 사용자 또는 앱 토큰 prefix) | M | app, env |
-| 알림 | RULE_CREATED/UPDATED/DELETED/DISABLED, RULE_ACKED, MUTE_CREATED/DELETED, CHANNEL_CREATED/UPDATED/DELETED, CHANNEL_TEST_SENT(status), CHANNEL_SIGNING_KEY_ROTATED | M | rule, channel |
+| 알림 | RULE_CREATED/UPDATED/DELETED/DISABLED, RULE_ACKED(만료가 있으면 after `expires_at`, 일괄이면 `bulk: true`), RULE_UNACKED(ACK 취소, C-285 (4)), MUTE_CREATED/DELETED, MAINTENANCE_CREATED/CHANGED/DELETED(점검 시간, C-285 (2): 범위 id·일정·`reason_chars`, 지금 종료는 CHANGED의 after `ended_early_at`), CHANNEL_CREATED/UPDATED/DELETED, CHANNEL_TEST_SENT(status), CHANNEL_SIGNING_KEY_ROTATED | M | rule, channel, alert_event, maintenance_window |
+| SLO(C-285 (9)) | SLO_CREATED(필드), SLO_CHANGED(바뀐 필드의 before/after), SLO_DELETED(필드와 함께 지운 규칙 id. 연결 규칙마다 RULE_DELETED, reason `slo_deleted`) | M | slo(id, 이름), app. 소진 속도 알림 만들기는 규칙마다 RULE_CREATED(reason `slo`, after에 `slo_id`) |
+| 장애(C-285 (8)) | INCIDENT_DECLARED(after: `severity`·`source` manual·alert·auto·`app_ids`·`commander_id`·`channel_ids`·`title_chars`·`alert_event_id`, 자동 선언은 행위자 system), INCIDENT_UPDATED(바뀐 필드의 before/after: `status`·`severity`·`commander_id`·`started_at`·`app_ids`·`channel_ids`·`customer_impact`, 텍스트는 `<필드>_chars` 길이만. 노트 추가·삭제와 사용자의 알림 연결·해제는 after `change` = `note_added`(`note_chars`)·`note_deleted`·`alert_attached`·`alert_detached`(`event_id`). 서버의 자동 연결은 감사하지 않고 장애 타임라인 행으로 남김), INCIDENT_DELETED(before: `severity`·`status`·`app_ids`·`alerts`·`notes`) | M | incident(id, `INC-<n>`). 제목·노트·영향·요약·원인·사후 분석 본문은 감사에 넣지 않음 |
 | 명령·설정 | 5.7 전부 | M | instance, command id |
 | 설정 변경 통제 | CONFIG_CHANGE_CREATED(reason, diff), CONFIG_CHANGE_APPLIED(instance results. 되돌리기는 별도 이름 없이 CONFIG_ROLLBACK(5.7)이다. CONFIG_CHANGE_ROLLED_BACK 삭제, C-238 (5)) | M | app, change id |
 | 개인정보·보존 | PRIVACY_SETTING_CHANGED, RETENTION_CHANGED, RETENTION_EMERGENCY_DROP(table, partition, disk ratio, 13 §8), PRIVACY_DELETE_REQUESTED(subject type, value hash, range), PRIVACY_DELETE_COMPLETED(rows) | M | |

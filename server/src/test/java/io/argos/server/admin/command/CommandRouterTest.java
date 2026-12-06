@@ -239,6 +239,29 @@ class CommandRouterTest {
   }
 
   @Test
+  @Tag("req:SEC-97")
+  @DisplayName(
+      "T-SEC-97a a command of the server itself (ADR-0010 C-285 (6) evidence capture) is stored"
+          + " with requested_by NULL, keeps the per-instance limits (one in flight), is readable by"
+          + " an operator who did not request it but not by a viewer, and a heap histogram of the"
+          + " server stays readable by administrators only")
+  void systemCommands() {
+    CommandRouter.Issued dump = router.issueAsSystem(INSTANCE, CommandKind.THREAD_DUMP);
+    assertThat(store.find(dump.commandId()).orElseThrow().requestedBy()).isNull();
+    assertThat(router.idle(INSTANCE)).isFalse();
+    assertThatThrownBy(() -> router.issueAsSystem(INSTANCE, CommandKind.HEAP_HISTOGRAM))
+        .satisfies(t -> assertThat(code(t)).isEqualTo(ErrorCode.INVALID_STATE));
+    assertThat(router.find(operator, dump.commandId()).id()).isEqualTo(dump.commandId());
+    assertThatThrownBy(() -> router.find(principal(Role.VIEWER), dump.commandId()))
+        .satisfies(t -> assertThat(code(t)).isEqualTo(ErrorCode.NOT_OWNER));
+    router.onResult(INSTANCE, CommandReplies.rejected(command(dump)).get(0));
+    assertThat(router.idle(INSTANCE)).isTrue();
+    CommandRouter.Issued histogram = router.issueAsSystem(OTHER, CommandKind.HEAP_HISTOGRAM);
+    assertThatThrownBy(() -> router.result(operator, actor(operator), histogram.commandId(), null))
+        .satisfies(t -> assertThat(code(t)).isEqualTo(ErrorCode.FORBIDDEN));
+  }
+
+  @Test
   @DisplayName(
       "T-SV-041d 10 per instance per minute: the 11th is 429 rate_limited with Retry-After;"
           + " a minute after the first, requests pass again")

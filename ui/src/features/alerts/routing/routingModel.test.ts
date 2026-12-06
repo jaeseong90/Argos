@@ -53,6 +53,8 @@ function policy(overrides: Partial<AlertPolicy> = {}): AlertPolicy {
     continue: true,
     group_by: ['app', 'team'],
     renotify_interval: '15m',
+    renotify_max: 0,
+    escalation: [],
     version: 1,
     created_at: null,
     updated_at: null,
@@ -82,6 +84,8 @@ describe('T-UI-080a policy form ↔ request', () => {
       continue: true,
       group_by: ['app', 'team'],
       renotify_interval: '15m',
+      renotify_max: 0,
+      escalation: [],
     });
   });
 
@@ -95,6 +99,9 @@ describe('T-UI-080a policy form ↔ request', () => {
       teams: [],
       users: [],
       continue: false,
+      // 0 = no renotification limit; no escalation steps (ADR-0010 C-285 (3)).
+      renotify_max: 0,
+      escalation: [],
     });
     expect(splitList(' a, ,b , a ')).toEqual(['a', 'b']);
   });

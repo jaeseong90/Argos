@@ -173,6 +173,9 @@ describe('client checks (server RuleCodec limits)', () => {
     expect(fieldOfDetail('condition.critical')).toBe('critical');
     expect(fieldOfDetail('active_time[2].to')).toBe('active_time');
     expect(fieldOfDetail('recover.for')).toBe('recover_for');
+    expect(fieldOfDetail('target.ids')).toBe('target_instance');
+    expect(fieldOfDetail('target.ids', 'slo')).toBe('target_slo');
+    expect(fieldOfDetail('target.ids', 'service')).toBe('target_service');
     expect(fieldOfDetail(null)).toBeNull();
     expect(fieldOfDetail('unknown')).toBeNull();
   });
@@ -258,8 +261,16 @@ describe('message template (docs/16 §6.11, ADR-0010 C-226 (6))', () => {
 
 describe('metric catalog (12 §5.3, server AlertMetric)', () => {
   it('knows every metric with its unit and target types', () => {
-    // 31 + log_errors (ADR-0010 C-280 (8)) + jvm_crashes (C-282 (2)).
-    expect(ALERT_METRICS).toHaveLength(33);
+    // 31 + log_errors (ADR-0010 C-280 (8)) + jvm_crashes (C-282 (2)) + active_longest_ms
+    // (C-285 (7)) + slo_burn_rate and slo_budget_remaining (C-285 (9)).
+    expect(ALERT_METRICS).toHaveLength(36);
+    expect(METRIC_CATALOG.slo_burn_rate).toMatchObject({
+      unit: 'factor',
+      request: true,
+      preview: false,
+      targets: ['slo'],
+    });
+    expect(METRIC_CATALOG.slo_budget_remaining).toMatchObject({ unit: 'ratio', targets: ['slo'] });
     expect(METRIC_CATALOG.log_errors).toMatchObject({ unit: 'per_minute', preview: false });
     expect(METRIC_CATALOG.jvm_crashes).toMatchObject({ unit: 'count', preview: false });
     expect(METRIC_CATALOG.error_rate).toMatchObject({

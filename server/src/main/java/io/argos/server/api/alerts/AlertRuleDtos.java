@@ -44,9 +44,12 @@ final class AlertRuleDtos {
           @Nullable String env,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
-              allowableValues = {"app", "instance", "service", "ext_host", "server"})
+              allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
           String type,
-      @Schema(description = "Instance ids, service or host keys (decimal); empty: all, at most 100")
+      @Schema(
+              description =
+                  "Instance ids, service or host keys (decimal); empty: all, at most 100;"
+                      + " exactly one SLO id for an slo target")
           @Nullable List<String> ids) {}
 
   /** {@code condition} of a rule request. */
@@ -124,7 +127,27 @@ final class AlertRuleDtos {
                   "The rule's own labels (ADR-0010 C-274): at most 10, keys [a-z_][a-z0-9_]{0,31}"
                       + " other than the built-in app, env, app_group, severity, rule, metric,"
                       + " target_type, instance, service and host; values 1 to 64 characters")
-          @Nullable Map<String, String> labels) {}
+          @Nullable Map<String, String> labels,
+      @Schema(
+              description =
+                  "Renotifications of one firing at most, 0 (default): unlimited, at most 100"
+                      + " (ADR-0010 C-285 (3))")
+          @JsonProperty("renotify_max")
+          @Nullable Integer renotifyMax,
+      @Schema(
+              allowableValues = {"none", "thread_dump", "thread_dump_and_histogram"},
+              description =
+                  "Evidence the server captures once when the alert becomes critical FIRING"
+                      + " (ADR-0010 C-285 (6)); not for server or SLO rules")
+          @JsonProperty("on_fire_capture")
+          @Nullable String onFireCapture,
+      @Schema(
+              allowableValues = {"off", "on_critical"},
+              description =
+                  "on_critical: a critical firing declares an incident or joins the open one of the"
+                      + " application (ADR-0010 C-285 (8))")
+          @JsonProperty("declare_incident")
+          @Nullable String declareIncident) {}
 
   /** {@code POST /alerts/rules/preview}. */
   @Schema(name = "AlertRulePreviewRequest")
@@ -155,7 +178,8 @@ final class AlertRuleDtos {
   record Target(
       @JsonProperty("app_id") @Nullable Integer appId,
       @ArgosUntrusted @Nullable String env,
-      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server"}) String type,
+      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
+          String type,
       List<String> ids) {}
 
   /** {@code condition} of a rule. */
@@ -217,7 +241,15 @@ final class AlertRuleDtos {
       @JsonProperty("runbook_url") @ArgosUntrusted @Nullable String runbookUrl,
       @JsonProperty("message_template") @ArgosUntrusted @Nullable String messageTemplate,
       @Schema(description = "The rule's own labels (ADR-0010 C-274), sorted by key") @ArgosUntrusted
-          Map<String, String> labels) {
+          Map<String, String> labels,
+      @Schema(description = "Renotify limit per firing, 0: unlimited (ADR-0010 C-285 (3))")
+          @JsonProperty("renotify_max")
+          int renotifyMax,
+      @Schema(allowableValues = {"none", "thread_dump", "thread_dump_and_histogram"})
+          @JsonProperty("on_fire_capture")
+          String onFireCapture,
+      @Schema(allowableValues = {"off", "on_critical"}) @JsonProperty("declare_incident")
+          String declareIncident) {
 
     static Rule of(AlertRuleService.RuleView v) {
       ObjectNode o = RuleCodec.toJson(v.spec());
@@ -261,7 +293,13 @@ final class AlertRuleDtos {
       @JsonProperty("runbook_url") @Nullable String runbookUrl,
       @JsonProperty("message_template") @Nullable String messageTemplate,
       @Schema(description = "The rule's own labels (none for a template)") @ArgosUntrusted
-          Map<String, String> labels) {
+          Map<String, String> labels,
+      @JsonProperty("renotify_max") int renotifyMax,
+      @Schema(allowableValues = {"none", "thread_dump", "thread_dump_and_histogram"})
+          @JsonProperty("on_fire_capture")
+          String onFireCapture,
+      @Schema(allowableValues = {"off", "on_critical"}) @JsonProperty("declare_incident")
+          String declareIncident) {
 
     /**
      * The rule of a template part with the template's key and version, as a rule made from it

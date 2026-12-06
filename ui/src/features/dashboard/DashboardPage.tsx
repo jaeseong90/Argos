@@ -31,6 +31,7 @@ import { buildUrl, carriedState, CommonQ, DashboardQ, defaultState } from '../..
 import { useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { collectionRankingUrl } from '../admin/collection/links';
+import { SloSummaryLine } from '../slos/SloSummaryLine';
 
 import { DashboardCharts, panelElementId } from './charts/DashboardCharts';
 import type { PanelId } from './charts/panels';
@@ -254,6 +255,8 @@ export function DashboardPage() {
         ) : (
           <DashboardTiles model={model} onOpenPanel={onOpenPanel} />
         )}
+        {/* The application's SLOs by status (ADR-0010 C-285 (9)): one line, a link to the list. */}
+        {appIdOrNull === null ? null : <SloSummaryLine appId={appIdOrNull} />}
         {appIdOrNull === null ? null : (
           // Second row (docs/15 §9.13, C-264 (2)): the last five minutes of requests and the
           // requests running now, both on the dashboard's realtime state.

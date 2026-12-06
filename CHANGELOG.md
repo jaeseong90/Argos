@@ -13,6 +13,93 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Incidents (ADR-0010 C-285 (8)): a new Incidents screen (Alerts > Incidents) records each outage
+  being handled as `INC-<n>` with a title, a fixed severity (SEV1 total outage, SEV2 major
+  function down, SEV3 partial degradation, SEV4 minor), a status (active, stable = mitigated while
+  the cause is investigated, resolved; reopen within 7 days), one commander, up to 20 linked
+  applications, an impact text with an optional customer impact window, and a summary, root cause
+  and postmortem in plain text. Operators declare an incident from the list, from an alert history
+  row or from an active alert (title from the rule, critical as SEV2, warning as SEV3, the alert's
+  application, the alert linked), and the alert rule option "declare incident on critical" does it
+  automatically, attaching to the newest open incident of the application instead of opening a
+  second one. While an incident is open, new firing alerts of its applications are linked
+  automatically (and can be unlinked). The detail page merges notes (back-dated up to 24 hours
+  before the start) and the incident's own changes with the linked alerts' transitions, the
+  applications' events (deploys, configuration, kill switch, crashes, state, starts and stops,
+  maintenance), the commands sent to their instances (type, user and status only) and the evidence
+  captured at a critical firing, with a type filter; a "What changed" tab lists only concrete
+  changes of the hour before the start (deploys, configuration changes, kill switches, agent
+  restarts, instances going DOWN, emergency retention, disk alerts), nearest first, never symptoms.
+  "Fill draft" writes a postmortem draft from the fields, a timeline summary, the linked alerts and
+  the changes; the postmortem downloads as Markdown. The list header counts incidents per severity
+  over 30 and 90 days with the mean time to resolve and follows the team filter; the top bar shows
+  the open incidents you may see. Declarations, severity changes and status changes are sent to the
+  channels picked at the declaration and to the notification settings of the teams owning the
+  applications (incident fields only, never collected data; webhook `alert.kind` = `incident`).
+  An incident is visible to users who may see one of its applications; one without an application
+  only to users who see every application. Viewers read, operators declare, change and write
+  notes, administrators delete. New APIs `/api/v1/incidents*`, new audit events
+  `INCIDENT_DECLARED`, `INCIDENT_UPDATED` and `INCIDENT_DELETED`, PostgreSQL migration V026
+  (`incidents`, `incident_apps`, `incident_channels`, `incident_alerts`, `incident_timeline`). At
+  most 100 open incidents, 500 linked alerts and 1,000 notes per incident.
+- Outage preparedness for alerts (ADR-0010 C-285 (2) to (7)). Maintenance windows (Alerts >
+  Maintenance): operators plan one-off windows (up to 30 days) or weekly windows (days, start time
+  in the server's time zone, 5 minutes to 24 hours, optional end date) for every application,
+  some applications, application groups or the services of teams, optionally narrowed to
+  environments, instances and rules. During a window alerts are still evaluated and recorded; only
+  their notifications (firing, renotification, escalation) are held, and at the end each alert
+  still firing and not acknowledged gets one "still firing after maintenance" notice. A recovery
+  inside a window is sent only when its firing was notified. Windows can be edited, ended now or
+  deleted; the screen lists active, upcoming, weekly and recent windows; window starts and ends are
+  application events (type `maintenance`) and show as bands on dashboard and instance charts. A
+  quick mute from an alert row is now a maintenance window too. Escalation: notification policies
+  take up to 3 escalation steps and team notification settings up to 2 (after N minutes of FIRING
+  without acknowledgement, notify more channels, teams or users; warning alerts only when the step
+  says so); acknowledgement, recovery and maintenance stop escalation, taking the acknowledgement
+  back or its expiry restarts it. Rules and policies take a renotification limit, renotifications
+  read "repeat #n", and every notification carries an acknowledgement link
+  (`/alerts?alert=<id>&action=ack`, template variable `ack_link`) that opens the acknowledgement
+  dialog. Acknowledgements can expire (1, 4, 8 or 24 hours; the alert then fires again with an
+  "ACK expired" notice) and be taken back; the active alert list adds a "firing longer than"
+  filter (15 minutes, 1 hour, 24 hours) and bulk acknowledge and bulk mute of up to 100 selected
+  alerts with a result per alert. A new health tab on the alert history (with a count badge on the
+  Alerts menu) lists setup problems with a fix link: rules that reach nobody or have no data,
+  alerts firing over 24 hours without acknowledgement, failing, never successful or unused
+  channels, teams that reach nobody, e-mail targets without an SMTP server, maintenance windows
+  longer than 7 days, applications without rules, empty escalation steps. Rule option "capture on
+  critical" (thread dump, or thread dump and heap histogram) asks the instance of an instance rule,
+  or the 3 busiest live instances of an application rule, once per firing through the regular
+  command path as the `system` user (at most 20 such commands per 10 minutes server-wide), records
+  what was captured or why not, and links the dumps from the alert's evidence dialog; rule option
+  "declare incident" (off, on critical) feeds the incidents feature. New alert metric
+  `active_longest_ms` (the longest running request in the active snapshots) and the recommended
+  template "Stuck request" (warning 30 s, critical 60 s for 1 minute, thread dump on critical); 16
+  templates now. New APIs `/api/v1/alerts/maintenance*`, `POST /api/v1/alerts/events/{id}/unack`,
+  `POST /api/v1/alerts/events/bulk-ack|bulk-mute`, `GET /api/v1/alerts/events/{id}/captures`,
+  `GET /api/v1/alerts/health`; `expires_in_hours` on acknowledgement; `escalation` and
+  `renotify_max` on policies and team notification settings; `renotify_max`, `on_fire_capture` and
+  `declare_incident` on rules; `ack_expires_at` and `held_by_maintenance` on active alerts;
+  webhook `items[].notice`, `items[].repeat`, `alert.escalation_step` and `ack_link`. New audit
+  events `RULE_UNACKED`, `MAINTENANCE_CREATED`, `MAINTENANCE_CHANGED` and `MAINTENANCE_DELETED`.
+  PostgreSQL migration V025 (`maintenance_windows`, `alert_event_captures`, preparedness columns
+  of alert states, events and deliveries).
+- Service level objectives and error budgets (ADR-0010 C-285 (9)): a new SLOs screen (Alerts >
+  SLOs) lists every SLO you may see with its status (healthy, at risk, budget spent, no data), SLI,
+  target, error budget left and one-hour burn rate, filtered by application, status and the team
+  filter. Operators define an SLO for the HTTP requests of an application or one of its services:
+  availability (requests without errors, as the error rate counts them) or latency (requests at or
+  under the Apdex T in force when each request arrived, or 4 × T), a target from 90% to 99.99% and
+  a rolling window of 7, 28 or 30 days, with an optional owner team. The detail page charts the SLI
+  per hour against the target and the error budget burn-down over the window with deploy markers,
+  lists the burn rates of 5 minutes to 24 hours and the alert rules that watch the SLO, and
+  creates the two recommended burn-rate alert rules in one step (fast: above 14.4 over 1 hour and
+  5 minutes, critical; slow: above 6 over 6 hours and 30 minutes, warning). The server computes
+  every SLO once a minute from the minute and hour rollups; a window without requests is "no data",
+  never 100%. The application dashboard shows one line with its SLOs by status. New alert metrics
+  `slo_burn_rate` (unit `factor`) and `slo_budget_remaining` with the rule target type `slo`;
+  thresholds above the highest possible burn rate, 1 / (1 - target), are refused. New APIs
+  `/api/v1/slos*`, new audit events `SLO_CREATED`, `SLO_CHANGED` and `SLO_DELETED`, PostgreSQL
+  migration V027 (`slos`). At most 500 SLOs, 50 per application.
 - Teams (ADR-0010 C-284 (1) to (4)): administrators group users into teams under Administration >
   Teams (at most 200 teams; a user can be in 20 teams, a team holds 500 members) and assign each
   team its services, applications or application groups like the grants of a user with selected
@@ -1413,6 +1500,12 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   still run an older version) and `--rollback`.
 ### Changed
 
+- Muting an alert (ADR-0010 C-285 (2)): a mute no longer freezes the alert's evaluation. The
+  alert keeps its state and history, and only its notifications are held, like a maintenance
+  window; the `/api/v1/alerts/mutes` API keeps its shape and stores mutes as maintenance windows
+  of origin `mute` (existing mutes that ended within 30 days move there; the `mutes` table is
+  dropped by V025). Viewing the result of a command issued by the server itself (an automatic
+  capture) needs the operator role on its application (SEC-97).
 - Web UI readability, foundation of design round 5 (ADR-0010 C-283): a larger type scale with no
   text below 12px anywhere, chart axes and the XLog canvas included (body and table body 14px,
   secondary text 13px, labels, badges and table headers 12px, card titles 15px, key figures

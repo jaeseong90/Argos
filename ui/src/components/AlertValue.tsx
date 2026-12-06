@@ -30,6 +30,8 @@ export const ALERT_UNITS = [
   'per_second',
   'per_minute',
   'state',
+  // A multiple (ADR-0010 C-285 (9) SLO burn rates), shown as ×14.4.
+  'factor',
 ] as const;
 export type AlertUnit = (typeof ALERT_UNITS)[number];
 
@@ -59,6 +61,7 @@ export function chartUnitOf(unit: AlertUnit | null): ValueUnit {
     case 'days':
     case 'score':
     case 'state':
+    case 'factor':
     case null:
       return 'none';
   }
@@ -100,6 +103,8 @@ function formatAlertNumberFixed(value: number, unit: AlertUnit | null, locale: s
       return formatRate(value, locale);
     case 'per_minute':
       return `${formatNumber(value, locale, 1)}/min`;
+    case 'factor':
+      return `×${formatNumber(value, locale, 1)}`;
     case 'state':
     case null:
       return formatNumber(value, locale);

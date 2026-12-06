@@ -1410,3 +1410,76 @@ GC 이벤트(10 §11.2, 11 §4.3, 12 §3.5, 13 §3.7, 14 §4.10, 15 §9.8)와 �
 | T-UI-099c | (C-284 (5)·(6)) 라우팅 미리보기의 조직·사람(`features/alerts/rules/RoutingPreview.test.tsx`): 조직 채널 출처, 조직(담당·구성원 이메일 수)·사람(정책·조직·구독)·외 N명, 주소 없음, 없으면 안내 | 단위 | F-S17, SEC-96 |
 | T-UI-099d | (C-284 (5)) 정책 편집의 조직·사람 대상(`features/alerts/routing/AlertRoutingPage.test.tsx`·`routingModel.test.ts`): 표의 대상 열에 조직·사람 이름, 없어진 조직 칩·주소 없음 표시, 칩 제거·검색 선택으로 추가 후 PUT `teams`·`users`, 한도(10·20)와 서버 사유 매핑 | 단위 | F-S17 |
 | T-UI-099e | (C-284 (7)) 이력의 전송 대상(`RoutingPreview.test.tsx` 안 `eventColumns`): 채널·조직 채널("조직 <이름>")·구성원 메일·사람 메일·"나에게 이메일", 주소 없음 | 단위 | F-S27, SEC-96 |
+
+### A.15 SLO와 오류 예산 (ADR-0010 C-285 (9))
+
+SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:test --tests 'io.argos.server.slo.*'`, 통합은 `:server:integrationTest --tests 'io.argos.server.slo.SloIT'`(실제 PG·CH, 알려진 오류 패턴을 `xlog`로 넣어 롤업 MV가 채우게 하고 `MutableClock`으로 시간을 옮김), UI는 `features/slos/*.test.ts(x)`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-100 | (C-285 (9)) 계산(`slo/SloMathTest`·`SloEvaluatorTest`): SLI·허용 나쁨·남은 예산(1,000건 99.9% → 0건 100%·1건 0%·3건 −200%), 요청 없음 = null·`no_data`(100%가 아님), 소진 속도(1.44% → 14.4)·최대 소진 속도(99.9% 1,000·90% 10·93.5% 15.38), 상태 경계(0 이하 소진·25% 미만 또는 1시간 > 1 위험), 다중 창 값 = min(긴, 짧은)·조용한 짧은 창 0, 목표 90~99.99·소수 둘째 자리, 창 경계(끝 = 다음 분 시작, SLO 창 = N일 전 정시, 소진 창은 끝에서 거꾸로), SLI 종류별 good(가용성·apdex_t·apdex_4t), 한 묶음 문장 2개와 바인딩(분·시 경계), 서비스 SLO는 자기 행, 행 없는 SLO는 데이터 없음, 요청 때 계산·실패 시 이전 스냅샷 유지 | 단위 | C-285 |
+| T-SV-101 | (C-285 (9)) 요청 본문(`SloRequestsTest`): 정상 본문(이름 정리·64비트 서비스 키·목표 둘째 자리·조직), 필드마다 detail(모르는 필드·이름 길이·제어 문자·앱 id·서비스 0·지연 임계 필수/금지·목표 범위·창), JSON 객체 아님 | 단위 | C-285 |
+| T-SV-102 | (C-285 (9)) 알림 지표·규칙 검사(`SloEvaluatorTest`·`SloRequestsTest`): `slo_burn_rate` = 1h/5분·6h/30분·24h/2시간 중 작은 값, 표본 = 긴 창 요청, 24시간 요청 없음 no data, 30분 창·모르는 SLO·5분 넘은 값 unavailable, `slo_budget_remaining` = 창 남은 예산. SLO 상세의 빠름·느림 규칙이 규칙 코덱을 통과(대상 `slo`·id·창·임계). 대상 검사: 다른 앱·없는 SLO `slo_not_found`, 최대 소진 속도 초과 `above_max_burn_rate`, 0 이하 `out_of_range`, 지원하지 않는 창 `unsupported_for_slo`, 예산 임계 −1~1 | 단위 | C-285, F-S31 |
+| T-SV-103 | (C-285 (9)) 실서버 계산(`slo/SloIT`): 알려진 패턴(150분 전 1,000건 중 에러 10·느림 100, 40분 전 400건 중 70, 2분 전 100건 중 20, 다른 서비스 500건, 배치 50건)에서 서비스 SLO 1,500건·나쁨 100·SLI·예산 −466.7%·`exhausted`·소진 5분 20·30분 20·1시간 18·6시간·24시간 6.67, 앱 SLO 2,000건(배치 제외)·6시간 5, 지연 SLI(apdex_t)는 느린 100건·5분 0·Apdex T 500, 시간 차트 합 = 창 합·첫 점 예산 100%·마지막 점 = 남은 예산 | 통합 | C-285 |
+| T-SV-104 | (C-285 (9)) 소진 속도 알림(`SloIT`): `POST /slos/{id}/alert-rules`가 빠름·느림 2개(다시 부르면 `exists`), 상세 `rules` 2개, 엔진 평가로 빠름 critical·느림 warn FIRING, 시계 35분 뒤 짧은 창이 조용해져 둘 다 RESOLVED, 목표 92% SLO는 빠름 `threshold_above_max_burn_rate`, 규칙 API에서 최대 소진 속도 초과 임계 400 `above_max_burn_rate`·30분 창 `unsupported_for_slo` | 통합 | C-285, F-S06 |
+| T-SV-105 | (C-285 (9)) API·상한·감사(`SloIT`·`SloServiceTest`): 생성(서비스 이름·최대 소진 속도·곧바로 계산한 상태), env·서비스·조직 참조 400, 이름 중복(대소문자 무시) 409, 조회자 403, 숨김 앱 404, `SLO_CREATED` 행, PUT(목표 변경 `SLO_CHANGED` before 99.00/after 99.50, 앱 변경 `immutable`), 앱당 50개 뒤 400 `limit_exceeded` `too_many_for_app`, 전체 500 `too_many`(잠금 안에서, 삽입 없음), 삭제 = 연결 규칙 soft 삭제·`SLO_DELETED`·`RULE_DELETED`(`slo_deleted`) | 통합·단위 | C-285, SEC-80 |
+| T-SV-106 | (C-285 (9)) 앱 범위·조직 필터(`SloIT`·`SloServiceTest`): `listed`(부여 없음) 목록 빈 값, `app` 필터·상세·차트·삭제 404, 다른 앱을 부여하면 그 앱의 SLO만, `team=<id>`는 그 조직이 담당하는 SLO, 모르는 조직 400 `filter_invalid`, `state` 필터 | 통합·단위 | C-285, SEC-50 |
+| T-SV-107 | (C-285 (9)) API 계약(`PermissionMatrixContractTest`·`AppScopeSweepContractTest`): `GET /slos`·`/slos/{sloId}`·`/series` viewer, `POST`·`PUT`·`DELETE /slos*`·`POST /slos/{sloId}/alert-rules` operator, `x-argos-audit`(`SLO_*`·`RULE_*`), `x-argos-limits`(목록 500행·차트 30d 721행·10초), `team` 매개변수, `GET /slos?app=`가 숨김 앱 404(스윕 포함), 규칙 대상 열거에 `slo`·단위 열거에 `factor` | 계약 | C-285, SEC-49 |
+| T-UI-120 | (C-285 (9)) SLO 목록·모델(`features/slos/SlosPage.test.tsx`·`model.test.ts`): 상태 배지·SLI(99.9% 이상 셋째 자리, 버림)·목표·예산(음수)·소진 1시간 ×·담당 조직, 수집 이름은 텍스트(XSS 시드), 앱·상태 필터가 서버로, 조회자에게 "새 SLO" 없음, 운영자 편집기 검사 뒤 보낸 본문과 상세 이동, 모델(개수·형식·소진 수준·폼 검사·차트 계열·예산 분) | 단위·컴포넌트 | C-285, SEC-61 |
+| T-UI-121 | (C-285 (9)) SLO 상세(`features/slos/SloPage.test.tsx`): 타일·정의(지연 임계·Apdex T·예산 분)·설명 텍스트, 소진 속도 표 수준, 차트와 창 범위 배포 표식 요청(`type=deploy`), 연결 규칙 링크, 운영자 "소진 속도 알림 만들기"(만든·건너뛴 규칙 안내)·확인 뒤 삭제와 목록 이동, 없는 SLO·잘못된 id의 없음 상태 | 컴포넌트 | C-285 |
+| T-UI-123 | (C-285 (9)) 대시보드 SLO 줄(`features/slos/SloSummaryLine.test.tsx`): 앱의 SLO를 상태별로 세고(0 생략) `/slos?app=<id>` 링크, 없으면 "SLO 없음"과 링크 | 컴포넌트 | C-285 |
+| T-UI-124 | (C-285 (9)) 규칙 편집기 SLO 선택(`features/slos/SloPicker.test.tsx`): 앱의 SLO 목록·고른 SLO의 최대 소진 속도 도움말, 예산 지표 도움말, 없으면 만들기 링크, 대상 `slo`는 SLO 하나 필수·`target.ids`로 전송 | 컴포넌트·단위 | C-285 |
+
+### A.16 장애 건 (ADR-0010 C-285 (8))
+
+장애 모델·타임라인·무엇이 바뀌었나·통지·사후 분석·API·화면의 시험. 단위는 `:server:test --tests 'io.argos.server.incident.*'`, 통합은 `:server:integrationTest --tests 'io.argos.server.incident.IncidentsIT'`(실제 PG·CH, 실제 로그인 세션, HTTPS 가짜 웹훅 수신기, 알림 엔진 훅은 `IncidentAlertListener` 빈을 직접 호출), UI는 `features/incidents/*.test.ts(x)`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-090a~e | (C-285 (8)) 고정 규칙(`incident/IncidentRulesTest`): 심각도 4개와 뜻·알림 기본값(critical SEV2, warn SEV3), 상태 전이(active ↔ stable, → resolved, resolved → active는 해결 + 7일 경계 포함·지나면 `reopen_window_passed`, resolved → stable `not_allowed`), 보는 범위(앱 하나라도·앱 없는 장애는 `all`), 타임라인 창 [시작 − 30분, 해결(지금) + 10분]·변경 창 60분, 텍스트 상한(제목 200 한 줄·영향 2,000·본문 20,000·노트 4,000, 줄바꿈 보존·제어 문자 거부), 시작 30일·노트 24시간 소급, 상한 상수 | 단위 | C-285, SEC-50 |
+| T-SV-091a~d | (C-285 (8)) 타임라인 병합(`IncidentTimelineTest`): 원천 6종 시각순·종류·세부, `listed`에게 숨긴 앱의 알림·이벤트·명령·증거와 서버 알림·숨긴 앱 알림 연결 행 제외, 서버 이벤트 유지, 앱 변경 행의 숨긴 id 제거, 지휘자 이름, 노트 줄바꿈, 5,000개 상한·깨진 detail | 단위 | C-285, SEC-50 |
+| T-SV-092a~c | (C-285 (8)) 무엇이 바뀌었나(`IncidentChangesTest`): 배포(버전·행위자)·설정·킬 스위치·에이전트 재시작·인스턴스 DOWN·보존 비상 정리·디스크 알림을 가까운 순·시작 전 초로, 증상 알림(에러율·응답 시간)·서버 시작/중지·에이전트 중지·DOWN 아닌 상태·크래시·시작 뒤 변경 제외, 200개 상한 | 단위 | C-285 |
+| T-SV-093a~c | (C-285 (8)) 사후 분석(`PostmortemWriterTest`): 초안 구획(요약·영향·고객 영향·타임라인·원인·변경·연결 알림·조치 항목)과 이벤트 제목 비포함, Markdown 필드 표·본문 또는 초안·`<`·`>` 이스케이프, 타임라인 100줄 상한, 기간 표기 | 단위 | C-285, SEC-39 |
+| T-SV-094a~c | (C-285 (8)) 통지 대상과 문구(`IncidentNotifierTest`): 고른 채널 먼저·담당 조직(앱·그룹) 채널 한 번씩·다른 앱 조직 제외·구성원 메일 조직별, 조직 최소 심각도 critical은 SEV1·SEV2만·복구 통지 끔은 해결 제외, 제목(선언·심각도·안정·해결·재개)과 본문(장애 필드만) | 단위 | C-285, SEC-39, SEC-96 |
+| T-SV-095a~f | (C-285 (8)) 서비스(`IncidentServiceTest`, 저장소 모의): 선언 규칙의 critical 발생이 가장 최근 진행 중 장애에 붙고 중복 선언 없음, 없으면 자동 선언(auto·SEV2·규칙 이름·지휘자 없음·system 감사·통지), 새 발생은 진행 중 장애 모두에 자동 연결·승격·서버 알림·다른 상태 무시, 100건이면 자동 선언 생략(감사·통지 없음), 알림에서 선언 기본값, 숨긴 앱 404·앱 없는 장애 403·100건 400·심각도 필수, 지휘자 조건, 재개 기한·`not_allowed`·`conflict` 409와 감사·통지, 숨긴 장애 404·숨긴 앱 개수·노트 상한, 목록 필터(`listed`·조직 필터의 앱 없는 장애 제외)·커서 | 단위 | C-285, SEC-50, SEC-80 |
+| T-SV-096a | (C-285 (8)) API 계약(`PermissionMatrixContractTest`·`AppScopeSweepContractTest`·`OpenApiContractTest`): 읽기 viewer·선언·수정·노트·연결 operator·삭제 admin, 감사 표시(INCIDENT_DECLARED·UPDATED·DELETED), 목록의 `team`·`app` 등 매개변수, 내려받기 `text/markdown`(린트 규칙 7 예외), `GET /incidents?app=`의 숨김 앱 404 스윕 | 계약 | C-285, SEC-49, SEC-50 |
+| T-SV-097a~e | (C-285 (8)) 실서버(`incident/IncidentsIT`): 선언 201·감사 행·고른 채널과 담당 조직 채널 웹훅(장애 필드만)·통지 결과 행, 숨긴 앱 장애 404·목록 제외·`app` 404·앱 없는 장애 `all`만·숨긴 앱 개수·역할, 안정·심각도 통지·해결·`not_allowed`·재개·7일 뒤 409·노트(소급 한도·작성자 규칙·감사 길이만·감사에 본문 없음), 직접 연결(중복 무변화)·엔진 훅 자동 연결·중복 선언 없음·다른 앱 자동 선언(system 감사)·연결 해제·병합 타임라인·무엇이 바뀌었나(가까운 순·증상·다른 앱·창 밖 제외), 초안·Markdown 내려받기 헤더·통계·셸 배지 수·조직 필터·관리자 삭제 | 통합 | C-285, SEC-50, SEC-80, SEC-39 |
+| T-UI-110 | (C-285 (8)) 화면 모델(`features/incidents/model.test.ts`): 상태 버튼과 재개 기한, 지속 시간, 알림 기본 심각도, 종류 필터·개수, 초안 덧붙임, 코드 포인트 상한, `datetime-local` 변환 | 단위 | C-285 |
+| T-UI-111 | (C-285 (8)) 목록(`IncidentsPage.test.tsx`): 심각도별 30·90일·평균 해결 시간·진행 중, 제목 텍스트 렌더(HTML 아님)·숨긴 앱 개수·지정 안 됨·앱 없음, 상태 필터 전송, 선언 버튼은 운영자만, ko | 컴포넌트 | C-285, SEC-60 |
+| T-UI-112 | (C-285 (8)) 상세(`IncidentPage.test.tsx`): 상태·심각도·지휘자 PATCH, 뷰어 조절 없음, 재개 기한 안내·409 문구, 타임라인 종류 필터·노트 텍스트(스크립트 문자열 그대로)·자기 노트만 삭제, 노트 추가, 연결 알림 해제, 변경 가까운 순, 초안 덧붙임·저장·내려받기 링크, 없음 상태 | 컴포넌트 | C-285, SEC-60 |
+| T-UI-113 | (C-285 (8)) 선언(`DeclareIncidentButton.test.tsx`): 뷰어에게 없음, 알림에서 제목·SEV2·앱·뜻, 채널·심각도 바꿔 전송(`alert_event_id` 포함) 뒤 그 장애로 이동, 100건 문구, 빈 제목 | 컴포넌트 | C-285, SEC-60 |
+| T-UI-114 | (C-285 (8)) 셸 배지(`IncidentsBadge.test.tsx`): active 빨강·stable만 주황·접근성 이름·`/incidents` 링크·조직 필터 없음, 0건·404 숨김 | 컴포넌트 | C-285, SEC-50 |
+
+### A.17 알림 대비: 점검 시간·에스컬레이션·ACK·설정 점검·증거 수집 (ADR-0010 C-285 (2)~(7))
+
+점검 시간·통지 보류·에스컬레이션·재통지 상한·ACK 취소·만료·일괄 처리·알림 설정 점검·발생 순간 증거·멈춘 요청 지표의 시험. 단위는 `:server:test --tests 'io.argos.server.alert.*'`(엔진은 `MutableClock`과 메모리 저장소), 통합은 `:server:integrationTest --tests 'io.argos.server.alert.PreparednessIT'`(실제 PG·CH, `FakeWebhookReceiver`, `FakeAgent` 명령 왕복), UI는 `features/alerts/**/*.test.ts(x)`. 예전 "음소거 중 평가 정지"를 단언하던 시험(`GatesTest`·`InhibitionTimingTest`)은 새 규칙(평가는 계속, 통지만 보류)으로 바뀌었다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-080a~c | (C-285 (2)) 보류와 해제(`alert/engine/PreparednessEngineTest`): 점검 시간 안 발화는 FIRING 행에 `maintenance_id`를 남기고 통지 없음, 끝나면 "점검 뒤에도 발화 중" 한 번(다시 없음), 시작·끝 이벤트 한 번씩, 그 뒤 RESOLVED는 통지. 점검 안에서 시작·복구한 발화는 아무것도 보내지 않음(RESOLVED 행에도 `maintenance_id`), 점검 전에 통지한 발화의 복구는 점검 안에서도 통지. 점검 안에서 ACK한 발화는 끝 통지 없음 | 단위 | C-285, F-S26 |
+| T-SV-080d | (C-285 (2)) 일정 계산(`alert/maintenance/MaintenanceScheduleTest`): 1회 [시작, 끝), 매주 일요일 23:00 2시간(Asia/Seoul)이 월요일 00:30을 덮고 01:00은 아님(자정 넘김)·다음 회차, 서머타임 시작일 02:30(Europe/Berlin)은 03:30 시작·실제 길이, `until` 마지막 날 시작 회차는 자정 넘어서도 진행·그 뒤 종료, 매주 회차 지금 종료(`skip_until`)는 그 회차만 | 단위 | C-285 |
+| T-SV-080e | (C-285 (2)) 범위(`MaintenanceCoverageTest`): 앱·그룹의 앱·조직 담당 앱과 그룹, 다른 앱 제외, env·인스턴스·규칙 목록은 비어 있지 않으면 모두 맞아야 함, `all_apps`는 모든 앱과 서버 자체 규칙(앱 범위는 서버 규칙을 덮지 않음), 범위가 푸는 앱 목록 | 단위 | C-285 |
+| T-SV-080f | (C-285 (2)·(4)) 통지 표지 제목(`alert/channel/ChannelMessageNoticeTest`): "STILL FIRING AFTER MAINTENANCE"·"ACK EXPIRED" | 단위 | C-285 |
+| T-SV-080g | (C-285 (2)) 실서버(`alert/PreparednessIT`): 점검 시간이 발화를 보류(FIRING 행 `maintenance_id`·배달 0·활성 목록 `held_by_maintenance`), 지금 종료 뒤 웹훅 한 번(`after_maintenance`·`ack_link`), `events` type `maintenance` start·end, `MAINTENANCE_CREATED`·`CHANGED`·`DELETED` 감사, 1회 음소거가 `origin = mute` 창(`/alerts/mutes` 응답 모양 그대로, 삭제 204) | 통합 | C-285, F-S26, SEC-80 |
+| T-SV-081a | (C-285 (3)) 에스컬레이션 시점(`PreparednessEngineTest`): 단계 지연 뒤 그 단계 채널로 단계 번호와 함께, ACK가 멈추고 ACK 취소가 시계를 다시 시작 | 단위 | C-285 |
+| T-SV-081b | (C-285 (3)) 에스컬레이션 통지(`ChannelMessageNoticeTest`): 제목 "ESCALATION 2", 웹훅 `items[].notice` escalation·`alert.escalation_step` 2·`ack_link`, 메일·Slack의 확인 링크 | 단위 | C-285, SEC-39 |
+| T-SV-081c | (C-285 (3)) 단계 검사(`alert/routing/EscalationStepTest`): `after_minutes` 5~1,440 오름차순, `include_warn` 기본 false, 정책 3·조직 2단계, 채널 10·조직 10·사용자 20, 저장 JSON 왕복, 정책 spec의 `escalation`·`renotify_max`(0~100) | 단위 | C-285 |
+| T-SV-081d | (C-285 (3)·(4)) 실서버(`PreparednessIT`): 단계 지연 뒤 그 채널로 배달(`alert.escalation_step`, `notification_deliveries.escalation_step`), ACK 취소(`RULE_UNACKED`)와 만료가 FIRING으로(reason `unacked`·`ack_expired`), ACKED 아닌 알림의 ACK 취소 409, 일괄 ACK 항목별 결과(`acked`·`not_found`) | 통합 | C-285, SEC-80 |
+| T-SV-082a~b | (C-285 (3)·(4)) 재통지 상한과 ACK 만료(`PreparednessEngineTest`): `renotify_max`가 재통지를 끝내고 각 통지에 반복 번호, 만료 있는 ACK는 만료 때 FIRING(reason `ack_expired`)과 "ACK 만료" 통지 | 단위 | C-285 |
+| T-SV-082c | (C-285 (3)) 반복 표기(`ChannelMessageNoticeTest`): "repeat #3"·`items[].repeat` 3, RESOLVED에는 `ack_link` 없음, 보통 통지에는 notice·repeat·escalation_step 없음 | 단위 | C-285 |
+| T-SV-083a | (C-285 (6)·(8)) 증거 요청과 전이 리스너(`PreparednessEngineTest`): critical 발화가 한 번만 증거 요청(단위의 인스턴스), 점검 안이면 요청에 그 표시, 리스너는 저장된 전이를 `declare_incident`와 함께 받음 | 단위 | C-285 |
+| T-SV-083b | (C-285 (6)) 대상과 상한(`alert/capture/CapturePlanTest`): 인스턴스 규칙은 그 인스턴스(없으면 없음), 앱 규칙은 액티브가 많은 UP 인스턴스 3개, 서버 전체 10분 20건 창·거부된 명령은 자리 반환, 명령 경로 거부의 건너뜀 사유(cooldown·rate_limited·in_flight·instance_offline·secret_unavailable·error) | 단위 | C-285 |
+| T-SV-083c | (C-285 (3)·(6)·(8)) 규칙 옵션(`EscalationStepTest`): `renotify_max` 0~100, `on_fire_capture` none·thread_dump·thread_dump_and_histogram(서버 규칙 불가), `declare_incident` off·on_critical, 기본값과 정규 JSON | 단위 | C-285 |
+| T-SV-083d | (C-285 (5)·(6)) 실서버(`PreparednessIT`): `on_fire_capture` thread_dump인 critical 인스턴스 알림이 행위자 system으로 스레드 덤프를 한 번 요청(`commands.requested_by` NULL, `alert_event_captures`), `GET /alerts/events/{id}/captures`, 설정 점검의 `app_no_rules` | 통합 | C-285, SEC-97 |
+| T-SV-084a | (C-285 (7)) 멈춘 요청 템플릿(`DefaultTemplatesTest`·`AlertApiInputTest`·`AlertTemplatesIT`): 템플릿 16종, `stuck_request`(`active_longest_ms`, warn 30초·critical 60초·1분, critical에 thread_dump), 권장 규칙 적용 11개 | 단위·통합 | C-285, F-S24 |
+| T-SV-085a | (C-285 (5)) 설정 점검(`alert/health/AlertHealthServiceTest`): 받는 곳 없는 규칙·1시간 데이터 없는 규칙·24시간 넘게 ACK 없는 FIRING·실패·성공 없음·안 쓰는 채널·아무에게도 안 가는 조직·SMTP 없는 메일 대상·7일 넘는 점검 시간·규칙 없는 앱·빈 에스컬레이션 단계, 심각도 순, 전역 대상 표시 | 단위 | C-285 |
+| T-SV-085d | (C-285 (5)) 가장 긴 연속 점검(`MaintenanceScheduleTest`): 1회 창의 길이, 매일 24시간 매주 창은 끝나지 않음, 짧은 매주 회차는 그 길이 | 단위 | C-285 |
+| T-SEC-97a | (C-285 (6), SEC-97) 시스템 명령 열람(`admin/command/CommandRouterTest`): `requested_by` NULL인 시스템 명령 결과는 그 앱을 보는 운영자 이상만, 조회자 403 | 단위 | SEC-97 |
+| T-UI-100a~b | (C-285 (3)) 통지 링크(`features/alerts/history/PreparednessHistory.test.tsx`): `action=ack`가 그 알림의 ACK 대화 상자를 한 번 열고 고른 만료(`expires_in_hours` 4)를 보낸 뒤 URL에서 빠짐, 조회자는 대화 상자·일괄 버튼 없음 | 컴포넌트 | C-285 |
+| T-UI-101a~c | (C-285 (4)) 활성 알림 목록(`PreparednessHistory.test.tsx`): "발화 지속" 필터(1시간), 일괄 ACK가 고른 id를 보내고 항목별 결과, ACKED 행의 만료 시각과 ACK 취소, 점검 보류 행의 점검 이름(텍스트, XSS 시드) | 컴포넌트 | C-285, SEC-60 |
+| T-UI-102a | (C-285 (6)) 증거 대화 상자(`PreparednessHistory.test.tsx`): 수집 목록, 명령이 있는 행만 덤프 뷰어 링크, 건너뜀 사유 | 컴포넌트 | C-285 |
+| T-UI-103a | (C-285 (5)) 설정 점검 탭(`PreparednessHistory.test.tsx`): 심각도 순 항목과 고치기 링크 이동 | 컴포넌트 | C-285 |
+| T-UI-104a | (C-285 (2)) 점검 화면 모델(`features/alerts/maintenance/maintenanceModel.test.ts`): 새 폼(다음 5분부터 2시간), 서버 상한과 같은 검사(이름·사유·범위·인스턴스 숫자·목록 50·끝 > 시작·30일·과거·매주 요일·HH:mm·5분~24시간), 요청 본문(1회 UTC, 매주 요일 달력 순, 모든 앱이면 앱 목록 비움), 저장된 창 → 폼, 구획 정렬 | 단위 | C-285 |
+| T-UI-104b | (C-285 (2)) 점검 화면(`AlertMaintenancePage.test.tsx`): 활성·매주·지난 구획, 이름·사유 텍스트(XSS 시드), 운영자의 모든 앱 1회 창 생성 본문, 범위 없는 창은 보내지 않음, 지금 종료·확인 뒤 삭제, 조회자는 새 창·행 동작 없음 | 컴포넌트 | C-285, SEC-60 |
+| T-UI-105a | (C-285 (3)) 에스컬레이션 단계(`features/alerts/common/escalation.test.ts`): 오름차순 5~1,440분, 필드별 오류(범위·오름차순·단계 수·대상 수), 새 단계는 마지막 + 15분(최대 1,440), 저장 단계 왕복 | 단위 | C-285 |
+| T-UI-106a | (C-285 (3)·(6)·(7)·(8)) 규칙 옵션(`features/alerts/rules/ruleOptions.test.ts`): 기본값(0·none·off), 재통지 상한 0~100, 서버 규칙 증거 불가, 요청과 저장 규칙 왕복, `active_longest_ms` 지표(ms, 앱·인스턴스) | 단위 | C-285 |

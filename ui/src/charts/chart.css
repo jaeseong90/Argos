@@ -151,6 +151,20 @@
   pointer-events: none;
 }
 
+/* A maintenance window (ADR-0010 C-285 (2)): a flat, quiet band, not the hatch of a collection
+   gap (the data is complete; only notifications were held). */
+.chart-outage--maintenance {
+  border-right: 1px dashed var(--color-border-strong);
+  border-left: 1px dashed var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-muted) 10%, transparent);
+}
+
+.chart-swatch--maintenance {
+  height: 10px;
+  border: 1px dashed var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-muted) 10%, transparent);
+}
+
 .chart-marker {
   position: absolute;
   top: -2px;

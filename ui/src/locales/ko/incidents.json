@@ -1,0 +1,241 @@
+{
+  "common": {
+    "cancel": "취소",
+    "save": "저장",
+    "saving": "저장 중…",
+    "failed": "변경을 저장하지 못했습니다. 다시 시도하세요.",
+    "invalid": "잘못된 항목이 있습니다. 값을 확인하고 다시 시도하세요.",
+    "conflict": "다른 사용자가 이 장애를 바꿨습니다. 다시 불러왔으니 다시 시도하세요.",
+    "chars": "{{count}} / {{max}}자"
+  },
+  "list": {
+    "title": "장애",
+    "subtitle": "대응 중인 장애: 누가 지휘하는지, 무슨 일이 있었는지, 시작 전에 무엇이 바뀌었는지.",
+    "caption": "장애",
+    "filterStatus": "상태",
+    "filterSeverity": "심각도",
+    "allSeverities": "모든 심각도",
+    "severityOption": "{{severity}} · {{meaning}}",
+    "status": {
+      "open": "진행 중",
+      "resolved": "해결됨",
+      "all": "전체"
+    },
+    "columns": {
+      "incident": "장애",
+      "severity": "심각도",
+      "status": "상태",
+      "commander": "지휘자",
+      "apps": "애플리케이션",
+      "started": "시작",
+      "duration": "지속 시간",
+      "alerts": "알림"
+    },
+    "empty": "장애가 없습니다.",
+    "emptyOpen": "진행 중인 장애가 없습니다.",
+    "more": "더 보기",
+    "noApps": "Argos 전체",
+    "restricted_other": "+{{count}}개 접근 제한"
+  },
+  "stats": {
+    "title": "최근 30일·90일 장애",
+    "none": "–",
+    "window": "30일 · 90일 {{d90}}",
+    "mttr": "평균 해결 시간",
+    "openNow": "지금 진행 중",
+    "openDetail": "활성 {{active}}, 안정 {{stable}}"
+  },
+  "severity": {
+    "meaning": {
+      "SEV1": "전면 중단",
+      "SEV2": "주요 기능 장애",
+      "SEV3": "일부 저하",
+      "SEV4": "경미"
+    }
+  },
+  "status": {
+    "active": "활성",
+    "stable": "안정",
+    "resolved": "해결됨",
+    "action": {
+      "stable": "안정으로 표시",
+      "resolve": "해결",
+      "reopen": "재개",
+      "active": "다시 활성으로"
+    },
+    "reopenUntil": "{{time}}까지 재개할 수 있습니다",
+    "reopenPassed": "해결 뒤 7일이 지나 재개할 수 없습니다.",
+    "notAllowed": "해결된 장애는 재개만 할 수 있습니다."
+  },
+  "source": {
+    "manual": "직접 선언",
+    "alert": "알림에서 선언",
+    "auto": "자동 선언"
+  },
+  "declare": {
+    "button": "장애 선언",
+    "title": "장애 선언",
+    "submit": "선언",
+    "busy": "선언 중…",
+    "fromAlert": "알림:",
+    "fields": {
+      "title": "제목",
+      "severity": "심각도",
+      "apps": "애플리케이션",
+      "commander": "지휘자",
+      "impact": "영향",
+      "channels": "통지할 채널"
+    },
+    "appId": "애플리케이션 {{id}}",
+    "addApp": "애플리케이션 추가",
+    "removeApp": "애플리케이션 빼기",
+    "appsHint": "최대 20개. 담당 조직에는 조직 통지 설정대로 통지합니다.",
+    "commanderMe": "나",
+    "impactPlaceholder": "누가 어떤 영향을 받는지",
+    "noChannels": "설정된 채널이 없습니다.",
+    "channelsHint": "조직 통지 설정과 별도로 최대 10개.",
+    "errors": {
+      "tooManyOpen": "이미 장애 100건이 진행 중입니다. 일부를 해결한 뒤 선언하세요.",
+      "allRequired": "애플리케이션을 하나 이상 고르세요. 애플리케이션 없는 장애는 모든 애플리케이션을 볼 수 있는 사용자만 선언할 수 있습니다.",
+      "notFound": "애플리케이션이나 알림이 없거나 볼 수 없습니다.",
+      "invalid": "잘못된 항목이 있습니다. 값을 확인하고 다시 시도하세요.",
+      "rateLimited": "요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.",
+      "failed": "장애를 선언하지 못했습니다. 다시 시도하세요."
+    }
+  },
+  "edit": {
+    "title": "{{name}} 수정",
+    "customerFrom": "고객 영향 시작",
+    "customerTo": "고객 영향 끝",
+    "restrictedStay_other": "볼 수 없는 애플리케이션 {{count}}개는 그대로 연결됩니다."
+  },
+  "detail": {
+    "back": "모든 장애",
+    "notFound": "이 장애가 없거나 볼 수 없습니다.",
+    "tabsLabel": "장애 구획",
+    "tabs": {
+      "timeline": "타임라인",
+      "alerts_other": "연결 알림 ({{count}})",
+      "changes": "무엇이 바뀌었나",
+      "postmortem": "사후 분석"
+    },
+    "edit": "수정",
+    "delete": "장애 삭제",
+    "deleteSubmit": "삭제",
+    "deleteConfirm": "{{name}}을(를) 노트·연결과 함께 삭제할까요? 되돌릴 수 없습니다.",
+    "severity": "심각도",
+    "status": "상태",
+    "commander": "지휘자",
+    "unassigned": "지정 안 됨",
+    "takeCommand": "내가 지휘",
+    "apps": "애플리케이션",
+    "started": "시작",
+    "duration": "지속 시간",
+    "ongoing": "진행 중",
+    "customerImpact": "고객 영향",
+    "customerImpactRange": "{{from}} ~ {{to}}",
+    "unknown": "알 수 없음",
+    "source": "선언",
+    "declaredAuto": "알림 규칙이 자동으로",
+    "impact": "영향"
+  },
+  "timeline": {
+    "window": "{{from}}부터 {{to}}까지의 알림·이벤트·명령",
+    "filter": "표시할 항목",
+    "types": {
+      "note": "노트",
+      "incident": "장애",
+      "alert": "알림",
+      "event": "이벤트",
+      "command": "명령",
+      "evidence": "증거"
+    },
+    "empty": "항목이 없습니다.",
+    "truncated": "처음 5,000개 항목만 보입니다.",
+    "by": "작성",
+    "entry": {
+      "declared": "{{severity}}로 선언",
+      "status": "상태를 {{to}}(으)로 변경",
+      "severity": "심각도를 {{from}}에서 {{to}}(으)로 변경",
+      "commander": "지휘자 변경:",
+      "apps": "애플리케이션 변경",
+      "alertAttached": "알림 연결",
+      "alertAttachedAuto": "알림 자동 연결",
+      "alertDetached": "알림 연결 해제",
+      "notification": "통지: {{sent}}건 전달, {{failed}}건 실패",
+      "alert": "알림",
+      "command": "명령 {{kind}} ({{status}})",
+      "evidence": "{{kind}} 수집",
+      "evidenceSkipped": "{{kind}} 수집 건너뜀: {{reason}}"
+    },
+    "event": {
+      "deploy": "배포",
+      "deployVersion": "버전 {{version}} 배포",
+      "config": "설정 변경",
+      "killSwitch": "킬 스위치",
+      "crash": "JVM 크래시",
+      "state": "인스턴스 {{to}}",
+      "serverStart": "Argos 서버 시작",
+      "agentStart": "에이전트 시작",
+      "serverStop": "Argos 서버 중지",
+      "agentStop": "에이전트 중지",
+      "maintenance": "점검 시간",
+      "retentionEmergency": "보존 비상 정리(Argos 저장소)",
+      "other": "이벤트"
+    },
+    "note": {
+      "add": "노트 추가",
+      "placeholder": "무슨 일이 있었고, 무엇을 했고, 다음은 무엇인지",
+      "time": "시각(선택)",
+      "submit": "노트 추가",
+      "delete": "삭제",
+      "limit": "이 장애에는 이미 노트가 1,000개 있습니다.",
+      "invalid": "노트가 비었거나 너무 길거나, 시각이 미래이거나 시작 24시간 전보다 이릅니다."
+    }
+  },
+  "alerts": {
+    "caption": "연결 알림",
+    "hint": "장애가 진행 중인 동안 연결된 애플리케이션의 새 발생 알림은 자동으로 연결됩니다.",
+    "empty": "연결된 알림이 없습니다.",
+    "columns": {
+      "rule": "규칙",
+      "severity": "심각도",
+      "app": "애플리케이션",
+      "fired": "발생",
+      "state": "현재",
+      "linked": "연결",
+      "actions": "작업"
+    },
+    "severity": {
+      "warn": "경고",
+      "critical": "심각"
+    },
+    "auto": "자동",
+    "manual": "직접",
+    "detach": "연결 해제"
+  },
+  "changes": {
+    "hint": "시작 전 60분 동안의 구체적인 변경만 가까운 순으로 보입니다. 응답 시간·에러 같은 증상은 여기에 나오지 않습니다.",
+    "empty": "시작 전 1시간 동안 배포·설정 변경·재시작·인프라 변경이 없었습니다.",
+    "before": "{{time}} 전",
+    "kind": {
+      "deploy": "배포",
+      "config": "설정 변경",
+      "kill_switch": "킬 스위치",
+      "agent_restart": "에이전트 재시작",
+      "instance_down": "인스턴스 DOWN",
+      "retention_emergency": "보존 비상 정리",
+      "disk": "디스크 알림"
+    }
+  },
+  "postmortem": {
+    "hint": "평문입니다. \"초안 채우기\"는 장애 필드·타임라인 요약·연결 알림·변경을 넣습니다.",
+    "fillDraft": "초안 채우기",
+    "download": "Markdown 내려받기",
+    "summary": "요약",
+    "rootCause": "원인",
+    "body": "사후 분석",
+    "empty": "아직 작성하지 않았습니다.",
+    "saved": "저장했습니다."
+  }
+}

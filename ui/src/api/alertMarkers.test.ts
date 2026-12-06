@@ -47,6 +47,8 @@ function event(id: string, ts: string, overrides: Partial<AlertEvent> = {}): Ale
     note: null,
     deliveries: [],
     inhibited_by: null,
+    held_by_maintenance: null,
+    ack_expires_at: null,
     deeplink: '/apps/1/dashboard',
     ...overrides,
   };

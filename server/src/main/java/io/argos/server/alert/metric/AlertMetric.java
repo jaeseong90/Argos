@@ -37,6 +37,12 @@ public enum AlertMetric {
   /** Active transactions / Tomcat max threads. */
   ACTIVE_RATIO_TO_MAX_THREADS(
       Source.REGISTRY, Unit.RATIO, false, Aggregation.MAX, Targets.APP_INSTANCE),
+  /**
+   * The elapsed time of the longest running transaction of the rule's kind in the latest 5-second
+   * active snapshot, ms (ADR-0010 C-285 (7)): the largest of the instances (a stuck request is an
+   * early sign of pool exhaustion); 0 with snapshots but nothing running.
+   */
+  ACTIVE_LONGEST_MS(Source.REGISTRY, Unit.MS, false, Aggregation.MAX, Targets.APP_INSTANCE),
   /** Heap used / heap max. */
   JVM_HEAP_USED_RATIO(Source.COUNTER, Unit.RATIO, false, Aggregation.MAX, Targets.APP_INSTANCE),
   /**
@@ -100,7 +106,19 @@ public enum AlertMetric {
    * JVM crash reports whose crash time is in the window (ADR-0010 C-282 (2)): the {@code
    * crash_reports} rows of the application or the instance (0 when none, never missing data).
    */
-  JVM_CRASHES(Source.CRASH, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE);
+  JVM_CRASHES(Source.CRASH, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /**
+   * The burn rate of an SLO's error budget (ADR-0010 C-285 (9)): the smaller of the burn rates of
+   * the rule window (1 h, 6 h or 24 h) and its short window (5 min, 30 min, 2 h), so that a
+   * threshold must be exceeded in both (fast 14.4 over 1 h and 5 min, slow 6 over 6 h and 30 min).
+   * The samples are the requests of the rule window.
+   */
+  SLO_BURN_RATE(Source.SLO, Unit.FACTOR, true, Aggregation.MAX, Targets.SLO),
+  /**
+   * The remaining error budget of an SLO over its window (ADR-0010 C-285 (9)): 1 untouched, 0
+   * spent, negative overspent; the rule window is not used.
+   */
+  SLO_BUDGET_REMAINING(Source.SLO, Unit.RATIO, false, Aggregation.MIN, Targets.SLO);
 
   private final Source source;
   private final Unit unit;
@@ -184,6 +202,8 @@ public enum AlertMetric {
     LOG,
     /** The {@code crash_reports} table in PostgreSQL (ADR-0010 C-282 (2)). */
     CRASH,
+    /** The SLO evaluator's snapshot of the minute and hour rollups (ADR-0010 C-285 (9)). */
+    SLO,
     /** Transitions decided outside the evaluation loop. */
     EVENT,
     /** Not computable in this version. */
@@ -209,7 +229,9 @@ public enum AlertMetric {
     /** Per minute (ADR-0010 C-280 {@code log_errors}). */
     PER_MINUTE,
     /** 1 = DOWN. */
-    STATE
+    STATE,
+    /** A multiple, shown as {@code ×14.4} (ADR-0010 C-285 (9) burn rates). */
+    FACTOR
   }
 
   /** How instance values combine. */
@@ -232,6 +254,7 @@ public enum AlertMetric {
     static final Set<TargetType> EXT_HOST = EnumSet.of(TargetType.EXT_HOST);
     static final Set<TargetType> SERVICE = EnumSet.of(TargetType.SERVICE);
     static final Set<TargetType> SERVER = EnumSet.of(TargetType.SERVER);
+    static final Set<TargetType> SLO = EnumSet.of(TargetType.SLO);
 
     private Targets() {}
   }

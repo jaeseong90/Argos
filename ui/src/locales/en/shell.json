@@ -28,6 +28,11 @@
       "count_one": "{{count}} firing alert",
       "count_other": "{{count}} firing alerts"
     },
+    "incidents": {
+      "label": "Incidents",
+      "count_one": "{{count}} active incident ({{stable}} stable)",
+      "count_other": "{{count}} active incidents ({{stable}} stable)"
+    },
     "account": {
       "label": "Account",
       "role": "Role: {{role}}",
@@ -65,13 +70,16 @@
       "alerts": "Alerts",
       "admin": "Administration"
     },
-    "appRequired": "Choose an application to open these screens"
+    "appRequired": "Choose an application to open these screens",
+    "healthBadge_one": "{{count}} alert setup problem",
+    "healthBadge_other": "{{count}} alert setup problems"
   },
   "menuLabel": {
     "adminPending": "Approvals",
     "adminInstances": "Agent instances",
     "alertRouting": "Routing",
-    "alertChannels": "Channels"
+    "alertChannels": "Channels",
+    "alertMaintenance": "Maintenance"
   },
   "screen": {
     "overview": "$t(common:term.overview)",
@@ -116,7 +124,12 @@
     "compare": "Compare periods",
     "reports": "Reports",
     "report": "Report",
-    "alertRouting": "Notification routing"
+    "alertRouting": "Notification routing",
+    "alertMaintenance": "Maintenance windows",
+    "slos": "SLOs",
+    "slo": "SLO",
+    "incidents": "Incidents",
+    "incident": "Incident"
   },
   "pending": {
     "title": "{{screen}} is not available yet",

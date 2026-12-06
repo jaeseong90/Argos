@@ -30,6 +30,7 @@ import { TeamSelect } from '../components/TeamSelect';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { TimeRangePicker, type TimeRangeValue } from '../components/TimeRangePicker';
 import { useLogout } from '../features/auth/session';
+import { IncidentsBadge } from '../features/incidents/IncidentsBadge';
 import { supportedLanguages } from '../i18n';
 import { useLanguage } from '../i18n/useLanguage';
 import { useStaleSeconds } from '../realtime/hooks';
@@ -573,6 +574,7 @@ export function TopBar() {
         />
       </ScopeOff>
       <GlobalSearch />
+      <IncidentsBadge />
       <AlertsBadge />
       <AccountMenu />
     </header>

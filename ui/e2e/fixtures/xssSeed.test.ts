@@ -34,6 +34,8 @@ const PARAMS: RouteParams = {
   ruleId: '6c3c34e1-1e9d-4215-a216-05e91ec51b5f',
   dashboardId: '0b3f5d2e-8c1a-4e7b-9d2f-3a6c8e1b5f40',
   reportId: '5b0a0000-0000-4000-8000-000000000001',
+  incidentId: '1c0a0000-0000-4000-8000-000000000002',
+  sloId: '7',
   from: '2026-11-25T22:42:49Z',
   to: '2026-11-25T22:45:09Z',
 };

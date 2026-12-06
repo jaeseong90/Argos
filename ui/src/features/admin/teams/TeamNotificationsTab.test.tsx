@@ -67,6 +67,7 @@ function settings(overrides: Partial<TeamNotifications> = {}): TeamNotifications
     members: 3,
     members_with_email: 2,
     smtp_configured: true,
+    escalation: [],
     ...overrides,
   };
 }
@@ -145,6 +146,8 @@ describe('T-UI-099a team notification settings (docs/15 §9.10a)', () => {
       member_email: true,
       min_severity: 'warn',
       include_resolved: false,
+      // No escalation steps (ADR-0010 C-285 (3)).
+      escalation: [],
     });
     expect(await screen.findByTestId('team-notifications-saved', {}, FIND)).toBeInTheDocument();
     expect(JSON.stringify(stub.requests.map((r) => r.body))).not.toContain('@');

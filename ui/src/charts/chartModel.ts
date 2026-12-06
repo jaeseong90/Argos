@@ -184,11 +184,16 @@ export interface ChartMarker {
   readonly severity?: 'warn' | 'critical' | null;
 }
 
-/** A collection outage (docs/14 `outages[]`, C-5): `to` null means still ongoing. */
+/**
+ * A collection outage (docs/14 `outages[]`, C-5) or a maintenance window (ADR-0010 C-285 (2),
+ * `kind: 'maintenance'`): `to` null means still ongoing.
+ */
 export interface ChartOutage {
   readonly from: number;
   readonly to: number | null;
   readonly reason?: string | null;
+  /** 'maintenance' draws a maintenance band (its own shade and legend entry); default outage. */
+  readonly kind?: 'outage' | 'maintenance';
 }
 
 export interface TimeRange {

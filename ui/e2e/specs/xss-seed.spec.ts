@@ -670,6 +670,77 @@ function payloadReport(seed: SeedManifest, api: ApiSession, appId: number): Prom
   return created;
 }
 
+/**
+ * One incident per sweep run (ADR-0010 C-285 (8), docs/15 §9.20) whose title, impact and note
+ * carry the payload: the list row and the detail page (header, timeline) render them as text.
+ */
+const incidents = new Map<string, Promise<string>>();
+
+function payloadIncident(seed: SeedManifest, api: ApiSession): Promise<string> {
+  const existing = incidents.get(seed.run_id);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const payload = '<img src=x onerror="window.__xss=1">ARGOS_SEED';
+  const created = api
+    .request<{ data: { incident_id: string } }>('POST', '/incidents', {
+      body: {
+        title: `${payload} incident`,
+        severity: 'SEV3',
+        app_ids: [seed.primary_app_id],
+        impact: `${payload} impact <script>window.__xss=1</script>`,
+      },
+    })
+    .then(async (response) => {
+      // The sweep must open the payload incident itself, never a not-found page.
+      const id = response.body?.data.incident_id;
+      if (id === undefined) {
+        throw new Error('POST /incidents: no incident_id in the response');
+      }
+      await api.request('POST', `/incidents/${encodeURIComponent(id)}/notes`, {
+        body: { text: `${payload} note` },
+      });
+      return id;
+    });
+  incidents.set(seed.run_id, created);
+  return created;
+}
+
+/**
+ * One SLO per sweep run on the primary application (ADR-0010 C-285 (9), docs/15 §9.19) whose name
+ * and description carry the payload: the list row and the detail page render them as text.
+ */
+const slos = new Map<string, Promise<string>>();
+
+function payloadSlo(seed: SeedManifest, api: ApiSession): Promise<string> {
+  const existing = slos.get(seed.run_id);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const payload = '<img src=x onerror="window.__xss=1">ARGOS_SEED';
+  const created = api
+    .request<{ data: { id: number } }>('POST', '/slos', {
+      body: {
+        // SLO names are unique per application: a reused stack (ARGOS_E2E_STACK_URL) sweeps again.
+        name: `${payload} SLO ${Date.now().toString(36)}`,
+        description: `${payload} description <script>window.__xss=1</script>`,
+        app_id: seed.primary_app_id,
+        sli_type: 'availability',
+        target_percent: 99.5,
+        window_days: 7,
+      },
+    })
+    .then((response) => {
+      const id = response.body?.data.id;
+      if (id === undefined) {
+        throw new Error('POST /slos: no id in the response');
+      }
+      return String(id);
+    });
+  slos.set(seed.run_id, created);
+  return created;
+}
+
 async function routeParams(
   seed: SeedManifest,
   api: ApiSession,
@@ -741,6 +812,8 @@ async function routeParams(
     ruleId: seed.alert?.rule_id ?? '0',
     dashboardId: await payloadDashboard(seed, api),
     reportId: await payloadReport(seed, api, app.app_id),
+    incidentId: await payloadIncident(seed, api),
+    sloId: await payloadSlo(seed, api),
     from: app.from,
     to: app.to,
   };

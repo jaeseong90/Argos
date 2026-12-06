@@ -20,7 +20,8 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   dashboards: ['dashboards'],
   'custom-dashboard': ['dashboards', 'xlog', 'active'],
   // The XLog panel of the dashboard (docs/15 §9.13) draws with the XLog canvas and its texts.
-  dashboard: ['dashboard', 'xlog'],
+  // The SLO line of the dashboard (ADR-0010 C-285 (9)) uses the SLO texts.
+  dashboard: ['dashboard', 'xlog', 'slos'],
   xlog: ['xlog'],
   // The Logs tab of the transaction detail (ADR-0010 C-280).
   transaction: ['tx', 'logs'],
@@ -54,14 +55,23 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   // Application map (C-266, F-U11): the application's map and the map of an environment.
   map: ['map'],
   'global-map': ['map'],
-  // Alert screens (WO-38).
-  alerts: ['alerts'],
-  'alert-rules': ['alerts'],
-  'alert-rule-new': ['alerts'],
-  'alert-rule': ['alerts'],
+  // Alert screens (WO-38); the history rows and the pinned alert declare incidents (C-285 (8)).
+  alerts: ['alerts', 'incidents'],
+  'alert-rules': ['alerts', 'slos'],
+  // Incidents (ADR-0010 C-285 (8)): the list and one incident (its dialogs reuse the alert dialog).
+  incidents: ['incidents'],
+  incident: ['incidents'],
+  // The SLO picker of an slo target (ADR-0010 C-285 (9)) uses the SLO texts.
+  'alert-rule-new': ['alerts', 'slos'],
+  'alert-rule': ['alerts', 'slos'],
+  // SLOs (ADR-0010 C-285 (9)): the list and one SLO.
+  slos: ['slos'],
+  slo: ['slos'],
   // Notification policies and inhibition rules (ADR-0010 C-274).
   'alert-routing': ['alerts'],
   'alert-channels': ['alerts'],
+  // Maintenance windows (ADR-0010 C-285 (2)).
+  'alert-maintenance': ['alerts'],
   // Administration screens (WO-39).
   'admin-apps': ['admin'],
   'admin-pending': ['admin'],

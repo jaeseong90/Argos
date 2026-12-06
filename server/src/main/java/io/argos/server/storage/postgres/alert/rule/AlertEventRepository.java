@@ -29,7 +29,8 @@ public class AlertEventRepository {
 
   private static final String COLUMNS =
       "id, rule_id, app_id, env, target_kind, target_id, target_name, from_state, to_state,"
-          + " severity, value, threshold, duration_s, acked_by, ack_note, ts, reason, inhibited_by";
+          + " severity, value, threshold, duration_s, acked_by, ack_note, ts, reason, inhibited_by,"
+          + " maintenance_id, ack_expires_at";
 
   private final JdbcTemplate jdbc;
 
@@ -45,7 +46,7 @@ public class AlertEventRepository {
         "INSERT INTO argos.alert_events ("
             + COLUMNS
             + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?)",
+            + " ?, ?, ?, ?, ?, ?, ?, ?)",
         e.id(),
         e.ruleId(),
         e.appId(),
@@ -63,7 +64,9 @@ public class AlertEventRepository {
         clip(e.ackNote(), MAX_NOTE_CHARS),
         Timestamp.from(e.ts()),
         e.reason(),
-        e.inhibitedBy());
+        e.inhibitedBy(),
+        e.maintenanceId(),
+        e.ackExpiresAt() == null ? null : Timestamp.from(e.ackExpiresAt()));
   }
 
   /** The event {@code id}. */
@@ -118,7 +121,9 @@ public class AlertEventRepository {
         rs.getString(15),
         instant(rs.getTimestamp(16)),
         rs.getString(17),
-        rs.getObject(18, UUID.class));
+        rs.getObject(18, UUID.class),
+        rs.getObject(19, UUID.class),
+        instant(rs.getTimestamp(20)));
   }
 
   /**
@@ -143,6 +148,9 @@ public class AlertEventRepository {
    * @param reason why ({@code AlertReason} wire name), null for rows written before V009
    * @param inhibitedBy the source firing that held this transition's notification (V017, ADR-0010
    *     C-274 (3)), or null
+   * @param maintenanceId the maintenance window that held this transition's notification (V025,
+   *     ADR-0010 C-285 (2)), or null
+   * @param ackExpiresAt on an ACKED row, when the acknowledgement expires (V025), or null
    */
   public record EventRow(
       UUID id,
@@ -162,7 +170,52 @@ public class AlertEventRepository {
       String ackNote,
       Instant ts,
       String reason,
-      UUID inhibitedBy) {
+      UUID inhibitedBy,
+      UUID maintenanceId,
+      Instant ackExpiresAt) {
+
+    /** A transition held by an inhibition at most (before V025). */
+    public EventRow(
+        UUID id,
+        UUID ruleId,
+        Integer appId,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String fromState,
+        String toState,
+        String severity,
+        Double value,
+        Double threshold,
+        Integer durationS,
+        UUID ackedBy,
+        String ackNote,
+        Instant ts,
+        String reason,
+        UUID inhibitedBy) {
+      this(
+          id,
+          ruleId,
+          appId,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          fromState,
+          toState,
+          severity,
+          value,
+          threshold,
+          durationS,
+          ackedBy,
+          ackNote,
+          ts,
+          reason,
+          inhibitedBy,
+          null,
+          null);
+    }
 
     /** A transition whose notification was not held. */
     public EventRow(

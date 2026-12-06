@@ -271,6 +271,33 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       refused(actor, instanceId, kind, "forbidden");
       throw new ApiException(ErrorCode.FORBIDDEN, "This command requires the administrator role");
     }
+    return issueChecked(principal.userId(), actor, instanceId, kind, args);
+  }
+
+  /**
+   * Requests a command as the server itself (actor {@code system}, {@code requested_by} NULL;
+   * ADR-0010 C-285 (6): the evidence capture of a critical alert). Every limit of {@link #issue}
+   * but the role applies: cooldown, master key, live session, one in flight, per-minute cap.
+   *
+   * @throws ApiException 404, 409, 429 as {@link #issue}
+   */
+  public Issued issueAsSystem(int instanceId, CommandKind kind) {
+    return issueChecked(null, Actor.system(), instanceId, kind, null);
+  }
+
+  /** Whether the instance has no command in flight now (C-285 (6): a capture waits for it). */
+  public boolean idle(int instanceId) {
+    synchronized (lock) {
+      return inflightOf(instanceId) == 0;
+    }
+  }
+
+  private Issued issueChecked(
+      @Nullable UUID requestedBy,
+      Actor actor,
+      int instanceId,
+      CommandKind kind,
+      @Nullable Map<String, String> args) {
     Map<String, String> checked = checkArgs(kind, args);
     long cooldownLeftS = cooldownLeftSeconds(instanceId, kind, clock.millis());
     if (cooldownLeftS > 0) {
@@ -301,13 +328,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     UUID id = UUID.randomUUID();
     InFlight command =
         new InFlight(
-            id,
-            instanceId,
-            kind,
-            checked,
-            principal.userId(),
-            now,
-            now + settings.ttl().toMillis());
+            id, instanceId, kind, checked, requestedBy, now, now + settings.ttl().toMillis());
     String refusal = null;
     long retryAfterS = 0;
     synchronized (lock) {
@@ -343,7 +364,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
               instanceId,
               kind.wire(),
               checked,
-              principal.userId(),
+              requestedBy,
               Instant.ofEpochMilli(now),
               Instant.ofEpochMilli(command.expiresAtMs)));
     } catch (RuntimeException e) {
@@ -360,7 +381,7 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     audit.record(
         AuditEvent.COMMAND_REQUESTED, actor, target(id, kind), AuditResult.success(), null, after);
     try {
-      hooks.issued(kind, id, instanceId, principal.userId(), actor, Instant.ofEpochMilli(now));
+      hooks.issued(kind, id, instanceId, requestedBy, actor, Instant.ofEpochMilli(now));
     } catch (RuntimeException e) {
       LOG.warn("A command hook failed: {}", e.getClass().getSimpleName());
     }
@@ -478,6 +499,13 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
    */
   public CommandRow find(ArgosPrincipal principal, UUID id) {
     CommandRow row = store.find(id).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    if (row.requestedBy() == null && principal.hasRole(Role.OPERATOR)) {
+      // ADR-0010 C-285 (6), SEC-97: a command of the server itself (the evidence of an alert) is
+      // readable by operators like one they could have requested; an administrator command's
+      // result stays for administrators (checked by result()). The caller checks the instance's
+      // application (C-276).
+      return row;
+    }
     ObjectAccessPolicy.requireOwnerOrAdmin(principal, row.requestedBy());
     return row;
   }

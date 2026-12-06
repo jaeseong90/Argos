@@ -25,6 +25,10 @@ const ROLE_PERMISSIONS = {
   'alerts.ack': 'operator',
   // Report schedules (ADR-0010 C-275 (7)): viewers read them, operators change them.
   'reports.schedules.edit': 'operator',
+  // SLOs and their burn-rate alert rules (ADR-0010 C-285 (9)): viewers read, operators change.
+  'slos.edit': 'operator',
+  // Incidents (ADR-0010 C-285 (8)): operators declare, change, write notes and link alerts.
+  'incidents.manage': 'operator',
   'instances.archive': 'operator',
   'config.view-effective': 'operator',
   'storage.view': 'operator',
@@ -47,6 +51,8 @@ const ROLE_PERMISSIONS = {
   'users.manage': 'admin',
   'audit.read': 'admin',
   'privacy.delete': 'admin',
+  // Deleting an incident with its notes and links (C-285 (8)).
+  'incidents.delete': 'admin',
 } as const satisfies Record<string, Role>;
 
 /** Keys granted individually by the server (`permissions` of /auth/me). */

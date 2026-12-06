@@ -61,7 +61,13 @@ final class AlertEventDtos {
           @Nullable String targetId,
       @Schema(description = "The user (users.id) of an e-mail delivery; null for a channel")
           @JsonProperty("recipient_user_id")
-          @Nullable String recipientUserId) {
+          @Nullable String recipientUserId,
+      @Schema(
+              description =
+                  "The escalation step (1 to 3) this delivery belongs to (ADR-0010 C-285 (3)); null"
+                      + " for every other notification")
+          @JsonProperty("escalation_step")
+          @Nullable Integer escalationStep) {
 
     static Delivery of(DeliveryRow d) {
       return new Delivery(
@@ -72,7 +78,8 @@ final class AlertEventDtos {
           d.policyId() == null ? null : d.policyId().toString(),
           d.targetKind() == null ? "channel" : d.targetKind(),
           d.targetId() == null ? null : d.targetId().toString(),
-          d.recipientUserId() == null ? null : d.recipientUserId().toString());
+          d.recipientUserId() == null ? null : d.recipientUserId().toString(),
+          d.escalationStep());
     }
   }
 
@@ -138,7 +145,9 @@ final class AlertEventDtos {
                 "rule_disabled",
                 "rule_deleted",
                 "no_data",
-                "data_returned"
+                "data_returned",
+                "unacked",
+                "ack_expired"
               },
               description =
                   "Why the transition happened; null for events stored before the reason was"
@@ -157,7 +166,16 @@ final class AlertEventDtos {
                   "The active alert whose inhibition held this transition's notification (state"
                       + " and history are kept); null: not held")
           @JsonProperty("inhibited_by")
-          @Nullable InhibitedBy inhibitedBy) {
+          @Nullable InhibitedBy inhibitedBy,
+      @Schema(
+              description =
+                  "The maintenance window that held this transition's notification (ADR-0010"
+                      + " C-285 (2)); evaluation and history went on. null: not held by maintenance")
+          @JsonProperty("held_by_maintenance")
+          AlertViews.@Nullable HeldByMaintenance heldByMaintenance,
+      @Schema(description = "On an ACKED event, when the acknowledgement expires; null: never")
+          @JsonProperty("ack_expires_at")
+          @Nullable Instant ackExpiresAt) {
 
     static Event of(EventRow e, List<DeliveryRow> deliveries, String deeplink) {
       return of(e, deliveries, deeplink, true);
@@ -203,7 +221,11 @@ final class AlertEventDtos {
                   !showInhibitor || e.inhibitedByRuleId() == null
                       ? null
                       : e.inhibitedByRuleId().toString(),
-                  showInhibitor ? e.inhibitedByRuleName() : null));
+                  showInhibitor ? e.inhibitedByRuleName() : null),
+          e.maintenanceId() == null
+              ? null
+              : new AlertViews.HeldByMaintenance(e.maintenanceId().toString(), e.maintenanceName()),
+          AlertViews.millis(e.ackExpiresAt()));
     }
   }
 
@@ -222,13 +244,121 @@ final class AlertEventDtos {
       @Schema(allowableValues = {"ACKED"}) String state,
       @JsonProperty("acked_by") @ArgosUntrusted String ackedBy,
       @JsonProperty("acked_at") Instant ackedAt,
-      @ArgosUntrusted @Nullable String note) {}
+      @ArgosUntrusted @Nullable String note,
+      @Schema(description = "When the acknowledgement expires (ADR-0010 C-285 (4)); null: never")
+          @JsonProperty("expires_at")
+          @Nullable Instant expiresAt) {}
 
   /** {@code POST /alerts/events/{eventId}/ack}. */
   @Schema(name = "AlertAckRequest")
   record AckRequest(
       @Schema(description = "A note, at most 1 KB (UTF-8) and 512 characters")
-          @Nullable String note) {}
+          @Nullable String note,
+      @Schema(
+              description =
+                  "Hours until the acknowledgement expires: 1, 4, 8 or 24 (ADR-0010 C-285 (4));"
+                      + " when it expires and the alert still fires, it becomes FIRING again with"
+                      + " an ACK expired notice. Absent: never")
+          @JsonProperty("expires_in_hours")
+          @Nullable Integer expiresInHours) {}
+
+  /** The answer of {@code POST /alerts/events/{eventId}/unack}. */
+  @Schema(name = "AlertUnack")
+  record Unacked(
+      @JsonProperty("event_id") String eventId,
+      @Schema(allowableValues = {"FIRING"}) String state) {}
+
+  /** {@code POST /alerts/events/bulk-ack} (ADR-0010 C-285 (4)). */
+  @Schema(name = "AlertBulkAckRequest")
+  record BulkAckRequest(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "Event ids of active alerts, 1 to 100")
+          @JsonProperty("event_ids")
+          List<String> eventIds,
+      @Schema(description = "A note for every alert, at most 1 KB") @Nullable String note,
+      @Schema(description = "1, 4, 8 or 24 hours; absent: never") @JsonProperty("expires_in_hours")
+          @Nullable Integer expiresInHours) {}
+
+  /** {@code POST /alerts/events/bulk-mute} (ADR-0010 C-285 (4)). */
+  @Schema(name = "AlertBulkMuteRequest")
+  record BulkMuteRequest(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "Event ids of active alerts, 1 to 100")
+          @JsonProperty("event_ids")
+          List<String> eventIds,
+      @Schema(requiredMode = RequiredMode.REQUIRED, description = "ISO-8601 UTC, in the future")
+          String to,
+      @Schema(description = "ISO-8601 UTC; absent: now") @Nullable String from,
+      @Schema(description = "At most 1 KB (UTF-8) and 512 characters") @Nullable String reason) {}
+
+  /**
+   * The result of one item of a bulk request.
+   *
+   * @param eventId the event
+   * @param result the outcome: acked, muted, not_found (unknown or not visible), not_firing (not
+   *     FIRING), duplicate (same target as an earlier item) or limit_exceeded (200 maintenance
+   *     windows)
+   * @param muteId the mute of an item that got one (also the earlier mute of a duplicate), else
+   *     null
+   */
+  @Schema(name = "AlertBulkItemResult")
+  record BulkItemResult(
+      @JsonProperty("event_id") String eventId,
+      @Schema(
+              allowableValues = {
+                "acked",
+                "muted",
+                "not_found",
+                "not_firing",
+                "duplicate",
+                "limit_exceeded"
+              })
+          String result,
+      @JsonProperty("mute_id") @Nullable String muteId) {}
+
+  /** The answer of a bulk request: one result per requested event, in request order. */
+  @Schema(name = "AlertBulkResult")
+  record BulkResult(List<BulkItemResult> items) {}
+
+  /**
+   * One automatic evidence capture of an alert episode (ADR-0010 C-285 (6)).
+   *
+   * @param captureId the capture row
+   * @param kind {@code thread_dump} or {@code heap_histogram}
+   * @param instanceId the instance, or null (no instance could be picked)
+   * @param instanceName its name at the time, or null
+   * @param commandId the command the server issued as actor system, or null when skipped
+   * @param commandStatus that command's status, or null
+   * @param skipReason why it was not issued, or null
+   * @param createdAt when
+   */
+  @Schema(name = "AlertCapture")
+  record Capture(
+      @JsonProperty("capture_id") String captureId,
+      @Schema(allowableValues = {"thread_dump", "heap_histogram"}) String kind,
+      @JsonProperty("instance_id") @Nullable Integer instanceId,
+      @JsonProperty("instance_name") @ArgosUntrusted @Nullable String instanceName,
+      @JsonProperty("command_id") @Nullable String commandId,
+      @Schema(allowableValues = {"queued", "sent", "done", "failed", "expired", "rejected"})
+          @JsonProperty("command_status")
+          @Nullable String commandStatus,
+      @Schema(
+              allowableValues = {
+                "no_instance",
+                "server_cap",
+                "in_flight",
+                "rate_limited",
+                "cooldown",
+                "instance_offline",
+                "secret_unavailable",
+                "maintenance",
+                "error"
+              })
+          @JsonProperty("skip_reason")
+          @Nullable String skipReason,
+      @JsonProperty("created_at") Instant createdAt) {}
 
   /** {@code target} of a mute request; every field optional (absent: any). */
   @Schema(name = "AlertMuteTargetRequest")

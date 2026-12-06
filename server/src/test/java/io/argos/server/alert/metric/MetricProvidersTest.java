@@ -63,7 +63,10 @@ class MetricProvidersTest {
           AlertMetric.JVM_OLD_GEN_AFTER_GC_RATIO,
           AlertMetric.ARGOS_SERVER_DISK_USAGE_RATIO,
           AlertMetric.ARGOS_SERVER_TLS_CERT_EXPIRY_DAYS,
-          AlertMetric.AGENT_TOKEN_EXPIRY_DAYS);
+          AlertMetric.AGENT_TOKEN_EXPIRY_DAYS,
+          // ADR-0010 C-285 (9): the SLO source is not part of this fixture (SloEvaluatorTest).
+          AlertMetric.SLO_BURN_RATE,
+          AlertMetric.SLO_BUDGET_REMAINING);
 
   @Test
   @DisplayName(

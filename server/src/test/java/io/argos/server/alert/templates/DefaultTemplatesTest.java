@@ -24,9 +24,11 @@ class DefaultTemplatesTest {
 
   @Test
   @DisplayName(
-      "T-SV-033 14 templates in Appendix A order and the JVM crash template (C-282 (2), manual"
-          + " only); 10 for applications (batch only with BATCH transactions), 4 server self rules;"
-          + " every part is a valid rule with the 3m warm-up")
+      "T-SV-033, T-SV-084a 14 templates in Appendix A order, the stuck request template (ADR-0010"
+          + " C-285 (7)) and the JVM crash template (C-282 (2), manual only); 11 for applications"
+          + " (batch only with BATCH transactions), 4 server self rules; every part is a valid rule"
+          + " with the 3m warm-up; the templates that capture a thread dump on critical (C-285 (6))"
+          + " are at version 2")
   void fourteenTemplates() {
     List<Template> all = DefaultTemplates.standard().all();
     assertThat(all)
@@ -37,6 +39,7 @@ class DefaultTemplatesTest {
             "p95_latency",
             "active_transactions",
             "connection_pool",
+            "stuck_request",
             "heap",
             "gc_pause",
             "ext_timeout",
@@ -52,12 +55,18 @@ class DefaultTemplatesTest {
         .extracting(Template::key)
         .containsExactly("jvm_crash");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("batch"))).hasSize(1);
+    java.util.Set<String> captureTemplates =
+        java.util.Set.of("p95_latency", "active_transactions", "connection_pool");
     for (Template t : all) {
-      assertThat(t.version()).isEqualTo(1);
+      assertThat(t.version()).as(t.key()).isEqualTo(captureTemplates.contains(t.key()) ? 2 : 1);
       for (Part p : t.parts()) {
         RuleSpec r = DefaultTemplates.instantiate(t, p, p.scope() == Scope.APP ? 5 : null, "prod");
         assertThat(r.templateKey()).isEqualTo(t.key());
-        assertThat(r.templateVersion()).isEqualTo(1);
+        assertThat(r.templateVersion()).isEqualTo(t.version());
+        boolean captures = captureTemplates.contains(t.key()) || t.key().equals("stuck_request");
+        assertThat(r.options().onFireCapture())
+            .as(t.key())
+            .isEqualTo(captures ? RuleSpec.Capture.THREAD_DUMP : RuleSpec.Capture.NONE);
         assertThat(r.warmupGrace()).isEqualTo(Duration.ofMinutes(3));
         assertThat(AlertMetric.of(r.metric())).isNotNull();
         if (AlertMetric.of(r.metric()).request()) {

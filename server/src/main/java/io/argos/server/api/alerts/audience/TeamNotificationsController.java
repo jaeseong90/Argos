@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A team's notification settings: {@code GET|PUT /api/v1/admin/teams/{teamId}/notifications}
@@ -30,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiresRole(Role.ADMIN)
 public class TeamNotificationsController {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final TeamNotificationService service;
 
@@ -68,7 +71,8 @@ public class TeamNotificationsController {
       description =
           "A field that is absent keeps its value. 400 invalid_request with one detail per field:"
               + " channels too_many (more than 10), invalid_channel_id or channel_not_found,"
-              + " min_severity invalid. 404 for an unknown team. Records"
+              + " min_severity invalid, escalation[i].<field> (ADR-0010 C-285 (3)). 404 for an"
+              + " unknown team. Records"
               + " TEAM_NOTIFICATION_CHANGED with before and after when something changed.")
   public Envelope<AudienceDtos.TeamNotifications> update(
       @PathVariable("teamId") String teamId,
@@ -77,13 +81,19 @@ public class TeamNotificationsController {
     UUID id = id(teamId);
     ArgosPrincipal principal = principal();
     AudienceDtos.TeamNotificationsRequest r =
-        body == null ? new AudienceDtos.TeamNotificationsRequest(null, null, null, null) : body;
+        body == null
+            ? new AudienceDtos.TeamNotificationsRequest(null, null, null, null, null)
+            : body;
     return Envelope.of(
         AudienceDtos.TeamNotifications.of(
             service.update(
                 id,
                 new TeamNotificationService.Command(
-                    r.channels(), r.memberEmail(), r.minSeverity(), r.includeResolved()),
+                    r.channels(),
+                    r.memberEmail(),
+                    r.minSeverity(),
+                    r.includeResolved(),
+                    r.escalation() == null ? null : JSON.valueToTree(r.escalation())),
                 Actor.user(principal, request),
                 principal.userId())));
   }

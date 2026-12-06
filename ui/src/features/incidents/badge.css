@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The open incident count of the top bar (docs/15 §3.2, ADR-0010 C-285 (8)): red while an incident
+   is active, amber when only stable ones are open. Colours only through status tokens. */
+
+.incidents-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--status-stale-border);
+  border-radius: 999px;
+  background: var(--status-stale-bg);
+  color: var(--status-stale-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.incidents-badge--active {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+}
+
+.incidents-badge__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.incidents-badge:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}

@@ -25,6 +25,7 @@ import {
   setAlertRuleEnabled,
   updateAlertRule,
   type AlertRule,
+  type AlertTargetType,
   type AlertTemplate,
   type AlertTemplatePart,
 } from '../../../api/alertRules';
@@ -143,7 +144,7 @@ function formFromTemplate(
 }
 
 /** Server errors of a failed save, by form field. */
-function serverErrorsOf(error: unknown): FieldErrors {
+function serverErrorsOf(error: unknown, targetType?: AlertTargetType): FieldErrors {
   if (!isApiError(error)) {
     return {};
   }
@@ -152,7 +153,7 @@ function serverErrorsOf(error: unknown): FieldErrors {
   }
   const out: FieldErrors = {};
   for (const detail of error.details) {
-    const field = fieldOfDetail(detail.field);
+    const field = fieldOfDetail(detail.field, targetType);
     if (field !== null && out[field] === undefined) {
       out[field] = errorOfReason(detail.reason);
     }
@@ -325,8 +326,8 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
         setEdited(formFromRule(rule));
       }
     },
-    onError: (error) => {
-      setServerErrors(serverErrorsOf(error));
+    onError: (error, body) => {
+      setServerErrors(serverErrorsOf(error, body.target.type));
     },
   });
   const toggle = useMutation({

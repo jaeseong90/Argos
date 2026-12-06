@@ -19,6 +19,7 @@ public final class Audiences {
   /** The current snapshot. */
   public static Audience load(AudienceRepository repository) {
     Map<UUID, Audience.Team> teams = new LinkedHashMap<>();
+    Map<UUID, String> escalations = repository.teamEscalations();
     for (TeamRow t : repository.teams()) {
       teams.put(
           t.id(),
@@ -31,7 +32,8 @@ public final class Audiences {
               t.channels(),
               t.memberEmail(),
               severity(t.minSeverity()),
-              t.includeResolved()));
+              t.includeResolved(),
+              steps(escalations.get(t.id()))));
     }
     List<Audience.Subscription> subscriptions = new ArrayList<>();
     for (SubscriptionRow s : repository.activeSubscriptions()) {
@@ -49,6 +51,21 @@ public final class Audiences {
               s.includeResolved()));
     }
     return new Audience(teams, subscriptions);
+  }
+
+  /** The escalation steps of a stored JSON array (none when absent or invalid, C-285 (3)). */
+  public static List<EscalationStep> steps(String json) {
+    if (json == null || json.isBlank()) {
+      return List.of();
+    }
+    try {
+      return EscalationStep.parse(
+          tools.jackson.databind.json.JsonMapper.builder().build().readTree(json),
+          "escalation",
+          EscalationStep.MAX_TEAM_STEPS);
+    } catch (RuntimeException e) {
+      return List.of();
+    }
   }
 
   /** The severity of a stored value ({@code critical}, else warn). */

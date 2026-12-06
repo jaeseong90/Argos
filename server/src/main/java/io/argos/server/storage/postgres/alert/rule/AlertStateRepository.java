@@ -24,7 +24,8 @@ public class AlertStateRepository {
       "rule_id, unit_key, app_id, env, target_kind, target_id, target_name, state, severity,"
           + " state_since, pending_since, firing_since, recover_since, last_notified_at,"
           + " deescalate_to, before_no_data, event_id, event_ts, value, threshold, acked_by,"
-          + " acked_at, ack_note, inhibited_by, firing_notified";
+          + " acked_at, ack_note, inhibited_by, firing_notified, maintenance_id, ack_expires_at,"
+          + " escalation_base_at, escalation_sent, renotify_count, captured";
 
   private final JdbcTemplate jdbc;
 
@@ -36,11 +37,13 @@ public class AlertStateRepository {
 
   /** Inserts or replaces the row of {@code (rule_id, unit_key)}. */
   public void upsert(StateRow r) {
+    Preparedness p = r.preparedness();
     jdbc.update(
         "INSERT INTO argos.alert_states ("
             + COLUMNS
             + ", updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, now()) ON CONFLICT (rule_id, unit_key) DO UPDATE SET app_id ="
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) ON CONFLICT (rule_id, unit_key) DO UPDATE SET"
+            + " app_id ="
             + " EXCLUDED.app_id, env = EXCLUDED.env, target_kind = EXCLUDED.target_kind, target_id"
             + " = EXCLUDED.target_id, target_name = EXCLUDED.target_name, state = EXCLUDED.state,"
             + " severity = EXCLUDED.severity, state_since = EXCLUDED.state_since, pending_since ="
@@ -50,8 +53,11 @@ public class AlertStateRepository {
             + " event_id = EXCLUDED.event_id, event_ts = EXCLUDED.event_ts, value ="
             + " EXCLUDED.value, threshold = EXCLUDED.threshold, acked_by = EXCLUDED.acked_by,"
             + " acked_at = EXCLUDED.acked_at, ack_note = EXCLUDED.ack_note, inhibited_by ="
-            + " EXCLUDED.inhibited_by, firing_notified = EXCLUDED.firing_notified, updated_at ="
-            + " now()",
+            + " EXCLUDED.inhibited_by, firing_notified = EXCLUDED.firing_notified, maintenance_id ="
+            + " EXCLUDED.maintenance_id, ack_expires_at = EXCLUDED.ack_expires_at,"
+            + " escalation_base_at = EXCLUDED.escalation_base_at, escalation_sent ="
+            + " EXCLUDED.escalation_sent, renotify_count = EXCLUDED.renotify_count, captured ="
+            + " EXCLUDED.captured, updated_at = now()",
         r.ruleId(),
         r.unitKey(),
         r.appId(),
@@ -76,7 +82,13 @@ public class AlertStateRepository {
         ts(r.ackedAt()),
         r.ackNote(),
         r.inhibitedBy(),
-        r.firingNotified());
+        r.firingNotified(),
+        p.maintenanceId(),
+        ts(p.ackExpiresAt()),
+        ts(p.escalationBaseAt()),
+        p.escalationSent().toArray(new String[0]),
+        p.renotifyCount(),
+        p.captured());
   }
 
   /** Every stored state (the engine's restore). */
@@ -135,7 +147,25 @@ public class AlertStateRepository {
         instant(rs.getTimestamp(22)),
         rs.getString(23),
         rs.getObject(24, UUID.class),
-        rs.getBoolean(25));
+        rs.getBoolean(25),
+        new Preparedness(
+            rs.getObject(26, UUID.class),
+            instant(rs.getTimestamp(27)),
+            instant(rs.getTimestamp(28)),
+            texts(rs.getArray(29)),
+            rs.getInt(30),
+            rs.getBoolean(31)));
+  }
+
+  private static List<String> texts(java.sql.Array a) throws SQLException {
+    if (a == null) {
+      return List.of();
+    }
+    List<String> out = new java.util.ArrayList<>();
+    for (Object o : (Object[]) a.getArray()) {
+      out.add(String.valueOf(o));
+    }
+    return out;
   }
 
   /**
@@ -166,6 +196,7 @@ public class AlertStateRepository {
    * @param ackNote the acknowledgement note
    * @param inhibitedBy the source firing that holds the unit's notifications (V017, C-274), or null
    * @param firingNotified false while the current firing's notification is held (V017)
+   * @param preparedness the outage preparedness state (V025, ADR-0010 C-285)
    */
   public record StateRow(
       UUID ruleId,
@@ -192,5 +223,95 @@ public class AlertStateRepository {
       Instant ackedAt,
       String ackNote,
       UUID inhibitedBy,
-      boolean firingNotified) {}
+      boolean firingNotified,
+      Preparedness preparedness) {
+
+    /** Defaults the preparedness state. */
+    public StateRow {
+      preparedness = preparedness == null ? Preparedness.NONE : preparedness;
+    }
+
+    /** A row without preparedness state (before V025). */
+    public StateRow(
+        UUID ruleId,
+        String unitKey,
+        Integer appId,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String state,
+        String severity,
+        Instant stateSince,
+        Instant pendingSince,
+        Instant firingSince,
+        Instant recoverSince,
+        Instant lastNotifiedAt,
+        String deescalateTo,
+        String beforeNoData,
+        UUID eventId,
+        Instant eventTs,
+        Double value,
+        Double threshold,
+        UUID ackedBy,
+        Instant ackedAt,
+        String ackNote,
+        UUID inhibitedBy,
+        boolean firingNotified) {
+      this(
+          ruleId,
+          unitKey,
+          appId,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          state,
+          severity,
+          stateSince,
+          pendingSince,
+          firingSince,
+          recoverSince,
+          lastNotifiedAt,
+          deescalateTo,
+          beforeNoData,
+          eventId,
+          eventTs,
+          value,
+          threshold,
+          ackedBy,
+          ackedAt,
+          ackNote,
+          inhibitedBy,
+          firingNotified,
+          Preparedness.NONE);
+    }
+  }
+
+  /**
+   * The outage preparedness state of a unit (V025, ADR-0010 C-285).
+   *
+   * @param maintenanceId the window covering the current firing, or null
+   * @param ackExpiresAt the acknowledgement's expiry, or null
+   * @param escalationBaseAt where the escalation clock started, or null
+   * @param escalationSent the escalation steps sent
+   * @param renotifyCount renotifications sent for the current firing
+   * @param captured whether the current firing started its evidence capture
+   */
+  public record Preparedness(
+      UUID maintenanceId,
+      Instant ackExpiresAt,
+      Instant escalationBaseAt,
+      List<String> escalationSent,
+      int renotifyCount,
+      boolean captured) {
+
+    /** Nothing. */
+    public static final Preparedness NONE = new Preparedness(null, null, null, List.of(), 0, false);
+
+    /** Copies. */
+    public Preparedness {
+      escalationSent = escalationSent == null ? List.of() : List.copyOf(escalationSent);
+    }
+  }
 }

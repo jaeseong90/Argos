@@ -1,37 +1,59 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert;
 
+import io.argos.server.alert.maintenance.MaintenanceService;
+import io.argos.server.alert.maintenance.MaintenanceWindow;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
+import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.AlertRuleRow;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.IntFunction;
 
 /**
- * One-off mutes of the alert engine ({@code /alerts/mutes} of 14 §4.13, WO-25; controllers are step
- * A2's): at most {@value #MAX_DAYS} days each, ending in the future. The engine reads the current
- * mutes at every evaluation, so a new mute applies within one evaluation interval.
+ * One-off mutes of the alert engine ({@code /alerts/mutes} of 14 §4.13, WO-25): at most {@value
+ * #MAX_DAYS} days each, ending in the future. Since ADR-0010 C-285 (2) a mute is a one-off
+ * maintenance window of origin {@code mute}: the covered rules keep being evaluated and recorded,
+ * only their notifications are held, and the alerts still firing when it ends get one "still firing
+ * after maintenance" notice. The engine reads the windows at every evaluation, so a new mute
+ * applies within one evaluation interval.
  */
 public class MuteService {
 
   /** Days a mute lasts at most (14 §4.13). */
   public static final int MAX_DAYS = 30;
 
-  /** Characters of a reason at most ({@code mutes.reason}). */
+  /** Characters of a reason at most. */
   public static final int MAX_REASON_CHARS = 512;
 
   private final MuteRepository mutes;
   private final AlertRuleRepository rules;
+  private final MaintenanceService windows;
+  private final IntFunction<Optional<Integer>> instanceApp;
   private final Clock clock;
 
-  public MuteService(MuteRepository mutes, AlertRuleRepository rules, Clock clock) {
+  /**
+   * The service.
+   *
+   * @param instanceApp the application of an instance id, empty when unknown
+   */
+  public MuteService(
+      MuteRepository mutes,
+      AlertRuleRepository rules,
+      MaintenanceService windows,
+      IntFunction<Optional<Integer>> instanceApp,
+      Clock clock) {
     this.mutes = mutes;
     this.rules = rules;
+    this.windows = windows;
+    this.instanceApp = instanceApp;
     this.clock = clock;
   }
 
@@ -40,7 +62,7 @@ public class MuteService {
    *
    * @throws ApiException {@code invalid_request} for a range that is empty, ends in the past or is
    *     longer than 30 days, a reason that is too long, or an application or rule that does not
-   *     exist
+   *     exist; {@code limit_exceeded} beyond 200 maintenance windows
    */
   public MuteRow create(
       Integer appId,
@@ -71,15 +93,22 @@ public class MuteService {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The application does not exist")
           .detail("target.app", "not_found");
     }
-    if (ruleId != null && rules.find(ruleId).isEmpty()) {
+    Optional<AlertRuleRow> rule = ruleId == null ? Optional.empty() : rules.find(ruleId);
+    if (ruleId != null && rule.isEmpty()) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The rule does not exist")
           .detail("target.rule", "not_found");
     }
-    MuteRow row =
-        new MuteRow(
-            UUID.randomUUID(), appId, env, instanceId, ruleId, from, to, reason, actor, null);
-    mutes.insert(row);
-    return mutes.find(row.id()).stream().findFirst().orElse(row);
+    Integer owner = null;
+    if (appId == null && instanceId != null) {
+      owner = instanceApp.apply(instanceId).orElse(null);
+    }
+    if (appId == null && owner == null && rule.isPresent()) {
+      owner = rule.get().appId();
+    }
+    String name = rule.map(r -> "Mute: " + r.name()).orElse("Mute");
+    MaintenanceWindow w =
+        windows.createMute(name, appId, owner, env, instanceId, ruleId, from, to, reason, actor);
+    return mutes.find(w.id()).stream().findFirst().orElseThrow();
   }
 
   /** The mutes that have not ended. */

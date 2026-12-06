@@ -50,6 +50,7 @@ public record Audience(Map<UUID, Team> teams, List<Subscription> subscriptions) 
    * @param memberEmail whether every member gets an e-mail
    * @param minSeverity the lowest severity it receives
    * @param includeResolved whether it receives RESOLVED notices
+   * @param escalation its escalation steps (at most 2, ADR-0010 C-285 (3))
    */
   public record Team(
       UUID id,
@@ -60,7 +61,8 @@ public record Audience(Map<UUID, Team> teams, List<Subscription> subscriptions) 
       List<UUID> channels,
       boolean memberEmail,
       Severity minSeverity,
-      boolean includeResolved) {
+      boolean includeResolved,
+      List<EscalationStep> escalation) {
 
     /** Validates and copies. */
     public Team {
@@ -70,6 +72,31 @@ public record Audience(Map<UUID, Team> teams, List<Subscription> subscriptions) 
       members = List.copyOf(members);
       channels = List.copyOf(channels);
       minSeverity = minSeverity == null ? Severity.WARN : minSeverity;
+      escalation = escalation == null ? List.of() : List.copyOf(escalation);
+    }
+
+    /** A team without escalation steps (before C-285). */
+    public Team(
+        UUID id,
+        String name,
+        Set<Integer> appIds,
+        Set<String> appGroups,
+        List<UUID> members,
+        List<UUID> channels,
+        boolean memberEmail,
+        Severity minSeverity,
+        boolean includeResolved) {
+      this(
+          id,
+          name,
+          appIds,
+          appGroups,
+          members,
+          channels,
+          memberEmail,
+          minSeverity,
+          includeResolved,
+          List.of());
     }
 
     /** Whether the application ({@code appGroup} its group, or null) is one of its services. */

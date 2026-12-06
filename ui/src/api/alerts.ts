@@ -31,6 +31,10 @@ export type UpdateChannelRequest = components['schemas']['UpdateChannelRequest']
 export type RotatedKey = components['schemas']['RotatedKeyView'];
 export type ChannelTestResult = components['schemas']['TestResultView'];
 export type AlertRuleSummary = components['schemas']['AlertRule'];
+export type AlertCapture = components['schemas']['AlertCapture'];
+export type AlertBulkItemResult = components['schemas']['AlertBulkItemResult'];
+export type AlertHealth = components['schemas']['AlertHealth'];
+export type AlertHealthFinding = components['schemas']['AlertHealthFinding'];
 
 /** Channel types (docs/14 §4.13). */
 export const CHANNEL_TYPES = ['webhook', 'slack', 'email'] as const;
@@ -45,6 +49,11 @@ export const ACK_NOTE_MAX_CHARS = 512;
 export const MUTE_REASON_MAX_CHARS = 512;
 /** A one-off mute lasts at most 30 days (docs/14 §4.13). */
 export const MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+/** Acknowledgement expiries the server accepts, in hours (ADR-0010 C-285 (4)); null: never. */
+export const ACK_EXPIRY_HOURS = [1, 4, 8, 24] as const;
+export type AckExpiryHours = (typeof ACK_EXPIRY_HOURS)[number];
+/** Alerts of one bulk request at most (ADR-0010 C-285 (4)). */
+export const BULK_MAX = 100;
 
 /**
  * Reasons of a state transition (ADR-0010 C-227 (3), `alert_events.reason`): the closed list the
@@ -64,6 +73,9 @@ const REASONS: Readonly<Record<AlertReason, true>> = {
   rule_deleted: true,
   no_data: true,
   data_returned: true,
+  // ADR-0010 C-285 (4): an acknowledgement taken back or expired (ACKED to FIRING).
+  unacked: true,
+  ack_expired: true,
 };
 export const ALERT_REASONS = Object.keys(REASONS) as readonly AlertReason[];
 
@@ -189,6 +201,11 @@ type ChannelTestEnvelope = EnvelopeOf<'/api/v1/alerts/channels/{id}/test', 'post
 type RotateEnvelope = EnvelopeOf<'/api/v1/alerts/channels/{id}/signing-key/rotate', 'post'>;
 type OverviewAlertsEnvelope = EnvelopeOf<'/api/v1/overview/alerts', 'get'>;
 type RulesEnvelope = EnvelopeOf<'/api/v1/alerts/rules', 'get'>;
+type UnackEnvelope = EnvelopeOf<'/api/v1/alerts/events/{eventId}/unack', 'post'>;
+type BulkAckEnvelope = EnvelopeOf<'/api/v1/alerts/events/bulk-ack', 'post'>;
+type BulkMuteEnvelope = EnvelopeOf<'/api/v1/alerts/events/bulk-mute', 'post'>;
+type CapturesEnvelope = EnvelopeOf<'/api/v1/alerts/events/{eventId}/captures', 'get'>;
+type HealthEnvelope = EnvelopeOf<'/api/v1/alerts/health', 'get'>;
 
 /** One page of the event history, newest first; `meta.next_cursor` continues it. */
 export async function listAlertEvents(
@@ -208,14 +225,97 @@ export async function listAlertEvents(
  * Acknowledges a firing alert (`eventId` = the FIRING event of the current firing). 409
  * invalid_state when it is no longer FIRING (already acknowledged or resolved).
  */
-export async function ackAlert(eventId: string, note: string): Promise<AlertAck> {
+export async function ackAlert(
+  eventId: string,
+  note: string,
+  expiresInHours: AckExpiryHours | null = null,
+): Promise<AlertAck> {
   const trimmed = note.trim();
+  // The dialog keeps the note within 512 characters and 1 KB; the server checks both again.
+  const body: { note?: string; expires_in_hours?: number } = {};
+  if (trimmed !== '') {
+    body.note = trimmed;
+  }
+  if (expiresInHours !== null) {
+    body.expires_in_hours = expiresInHours;
+  }
   const result = await unwrap<AckEnvelope>(
     api().client.POST('/api/v1/alerts/events/{eventId}/ack', {
       params: { path: { eventId } },
-      // The dialog keeps the note within 512 characters and 1 KB; the server checks both again.
-      body: trimmed === '' ? {} : { note: trimmed },
+      body,
     }),
+  );
+  return result.data;
+}
+
+/** Takes an acknowledgement back: ACKED becomes FIRING (ADR-0010 C-285 (4)); 409 when not ACKED. */
+export async function unackAlert(eventId: string): Promise<void> {
+  await unwrap<UnackEnvelope>(
+    api().client.POST('/api/v1/alerts/events/{eventId}/unack', {
+      params: { path: { eventId } },
+    }),
+  );
+}
+
+/** Acknowledges up to 100 active alerts; one result per id (ADR-0010 C-285 (4)). */
+export async function bulkAckAlerts(
+  eventIds: readonly string[],
+  note: string,
+  expiresInHours: AckExpiryHours | null,
+): Promise<AlertBulkItemResult[]> {
+  const trimmed = note.trim();
+  const body: { event_ids: string[]; note?: string; expires_in_hours?: number } = {
+    event_ids: eventIds.slice(0, BULK_MAX),
+  };
+  if (trimmed !== '') {
+    body.note = trimmed;
+  }
+  if (expiresInHours !== null) {
+    body.expires_in_hours = expiresInHours;
+  }
+  const result = await unwrap<BulkAckEnvelope>(
+    api().client.POST('/api/v1/alerts/events/bulk-ack', { body }),
+  );
+  return result.data.items;
+}
+
+/** Mutes up to 100 active alerts until `to` (each its own target); one result per id. */
+export async function bulkMuteAlerts(
+  eventIds: readonly string[],
+  to: string,
+  reason: string,
+): Promise<AlertBulkItemResult[]> {
+  const trimmed = reason.trim();
+  const body: { event_ids: string[]; to: string; reason?: string } = {
+    event_ids: eventIds.slice(0, BULK_MAX),
+    to,
+  };
+  if (trimmed !== '') {
+    body.reason = trimmed;
+  }
+  const result = await unwrap<BulkMuteEnvelope>(
+    api().client.POST('/api/v1/alerts/events/bulk-mute', { body }),
+  );
+  return result.data.items;
+}
+
+/** The automatic evidence of an alert episode (ADR-0010 C-285 (6)). */
+export async function listAlertCaptures(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<Enveloped<AlertCapture[]>> {
+  return unwrap<CapturesEnvelope>(
+    api().client.GET('/api/v1/alerts/events/{eventId}/captures', {
+      params: { path: { eventId } },
+      ...withSignal(signal),
+    }),
+  );
+}
+
+/** The alert setup health check (ADR-0010 C-285 (5)). */
+export async function getAlertHealth(signal?: AbortSignal): Promise<AlertHealth> {
+  const result = await unwrap<HealthEnvelope>(
+    api().client.GET('/api/v1/alerts/health', withSignal(signal)),
   );
   return result.data;
 }

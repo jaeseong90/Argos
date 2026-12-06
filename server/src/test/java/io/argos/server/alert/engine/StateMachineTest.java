@@ -358,8 +358,9 @@ class StateMachineTest {
 
   @Test
   @DisplayName(
-      "T-SV-032 the reason wire names are the closed list of V009's CHECK, each at most 16"
-          + " characters (alert_events.reason VARCHAR(16))")
+      "T-SV-032 the reason wire names are the closed list of the CHECK of V009 as V025 widened it"
+          + " (unacked, ack_expired: ADR-0010 C-285 (4)), each at most 16 characters"
+          + " (alert_events.reason VARCHAR(16))")
   void reasonWireNames() {
     assertThat(java.util.Arrays.stream(AlertReason.values()).map(AlertReason::wire))
         .containsExactly(
@@ -372,7 +373,9 @@ class StateMachineTest {
             "rule_disabled",
             "rule_deleted",
             "no_data",
-            "data_returned")
+            "data_returned",
+            "unacked",
+            "ack_expired")
         .allMatch(w -> w.length() <= 16);
   }
 }

@@ -23,6 +23,8 @@ export interface PopupProps {
   readonly className?: string;
   /** Position overrides (set through the CSSOM, allowed by CSP), e.g. a chart click point. */
   readonly style?: CSSProperties;
+  /** Receives the panel element, for a caller that places the panel by its size (RowActions). */
+  readonly panelRef?: RefObject<HTMLDivElement | null>;
   readonly children: ReactNode;
   readonly 'data-testid'?: string;
 }
@@ -69,10 +71,12 @@ export function Popup({
   role = 'dialog',
   className,
   style,
+  panelRef: externalPanelRef,
   children,
   'data-testid': testId,
 }: PopupProps) {
-  const panelRef = useRef<HTMLDivElement>(null);
+  const ownPanelRef = useRef<HTMLDivElement>(null);
+  const panelRef = externalPanelRef ?? ownPanelRef;
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -126,7 +130,7 @@ export function Popup({
       document.removeEventListener('mousedown', onPointerDown);
       panel?.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, triggerRef, role]);
+  }, [open, triggerRef, role, panelRef]);
 
   if (!open) {
     return null;

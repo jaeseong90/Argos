@@ -29,6 +29,8 @@ export function useRuleLabels() {
           return t('alerts:rules.targetType.extHost');
         case 'server':
           return t('alerts:rules.targetType.server');
+        case 'slo':
+          return t('alerts:rules.targetType.slo');
       }
     },
     kind: (kind: RuleKind): string =>

@@ -27,6 +27,10 @@
       "label": "발생 중인 알림",
       "count_other": "발생 중인 알림 {{count}}건"
     },
+    "incidents": {
+      "label": "장애",
+      "count_other": "활성 장애 {{count}}건(안정 {{stable}}건)"
+    },
     "account": {
       "label": "계정",
       "role": "역할: {{role}}",
@@ -63,13 +67,15 @@
       "alerts": "알림",
       "admin": "관리"
     },
-    "appRequired": "앱을 고르면 열립니다"
+    "appRequired": "앱을 고르면 열립니다",
+    "healthBadge_other": "알림 설정 문제 {{count}}건"
   },
   "menuLabel": {
     "adminPending": "승인 대기",
     "adminInstances": "인스턴스 관리",
     "alertRouting": "알림 라우팅",
-    "alertChannels": "알림 채널"
+    "alertChannels": "알림 채널",
+    "alertMaintenance": "점검 시간"
   },
   "screen": {
     "overview": "$t(common:term.overview)",
@@ -114,7 +120,12 @@
     "compare": "기간 비교",
     "reports": "리포트",
     "report": "리포트",
-    "alertRouting": "알림 라우팅"
+    "alertRouting": "알림 라우팅",
+    "alertMaintenance": "점검 시간",
+    "slos": "SLO",
+    "slo": "SLO",
+    "incidents": "장애",
+    "incident": "장애"
   },
   "pending": {
     "title": "{{screen}} 화면은 아직 없습니다",

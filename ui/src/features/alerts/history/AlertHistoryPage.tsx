@@ -8,12 +8,24 @@
 // overview's entry). `alert=` highlights that event in the table and the pinned panel (and turns
 // live off, urlState). In live mode the `alert` topic refreshes the pinned panel, the first page
 // and the top bar badge; otherwise the pinned panel polls every 10 s.
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+// Outage preparedness (ADR-0010 C-285): `action=ack` (the link of a notification) opens the
+// acknowledgement dialog of `alert` once; the active list filters by how long an alert has been
+// firing and acknowledges or mutes the selected alerts at once; an acknowledgement can be taken
+// back; a critical alert shows its automatic evidence; the health tab lists the settings that
+// would keep an alert from reaching anyone.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { type AlertEvent, type AlertEventItem, type AlertEventsRequest } from '../../../api/alerts';
+import {
+  BULK_MAX,
+  getAlertHealth,
+  unackAlert,
+  type AlertEvent,
+  type AlertEventItem,
+  type AlertEventsRequest,
+} from '../../../api/alerts';
 import { listApps } from '../../../api/apps';
 import { errorInfo } from '../../../api/errors';
 import { queryKeys } from '../../../api/queryKeys';
@@ -39,8 +51,11 @@ import { useTeamFilter } from '../../../state/teamFilter';
 import { AlertsQ, type AlertsState } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
+import { declareFromAlert, useDeclareIncidentAction } from '../../incidents/declareAction';
 
 import { AckDialog, type AckTarget } from './AckDialog';
+import { BulkDialog, type BulkTarget } from './BulkDialog';
+import { CapturesDialog, type CapturesTarget } from './CapturesDialog';
 import {
   useAlertEventsQuery,
   useAlertStatsQuery,
@@ -50,8 +65,9 @@ import {
   useStableRange,
 } from './data';
 import { eventColumns } from './eventColumns';
+import { HealthTab } from './HealthTab';
 import { HistoryFilters, type RuleOption } from './HistoryFilters';
-import { deepLinkTarget, muteTargetOf, pinnedRows } from './model';
+import { deepLinkTarget, firingLongerThan, muteTargetOf, pinnedRows } from './model';
 import { MuteDialog, type MuteDialogTarget } from './MuteDialog';
 import { MutesList } from './MutesList';
 import { PinnedPanel } from './PinnedPanel';
@@ -82,6 +98,8 @@ export function AlertHistoryPage() {
   const time = useTimeRange(AlertsQ);
   const canAck = useCan('alerts.ack');
   const canEditRule = useCan('alerts.rules.edit');
+  // Declare an incident from an alert row (ADR-0010 C-285 (8), operators).
+  const declareIncident = useDeclareIncidentAction();
   const polling = usePollingFallback();
   const env = state.env ?? null;
   const appId = state.app ?? null;
@@ -108,6 +126,12 @@ export function AlertHistoryPage() {
   const channels = useChannelsQuery();
   const ruleOptions = useRuleOptionsQuery(appId);
   const stats = useAlertStatsQuery(state.days === '30' ? 30 : 7, appId, state.tab === 'stats');
+  const health = useQuery({
+    queryKey: queryKeys.alerts.health(),
+    queryFn: ({ signal }) => getAlertHealth(signal),
+    enabled: state.tab === 'health',
+    staleTime: 30_000,
+  });
   const appsQuery = useQuery({
     queryKey: queryKeys.apps.list(),
     queryFn: () => listApps(),
@@ -131,14 +155,28 @@ export function AlertHistoryPage() {
   // The events table puts its row count and column chooser into the card header.
   const [eventsToolbar, setEventsToolbar] = useState<HTMLElement | null>(null);
   const [muteSubject, setMuteSubject] = useState<MuteDialogTarget | null>(null);
+  const [bulkTarget, setBulkTarget] = useState<BulkTarget | null>(null);
+  const [capturesTarget, setCapturesTarget] = useState<CapturesTarget | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const unack = useMutation({
+    mutationFn: (eventId: string) => unackAlert(eventId),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.alerts.all() });
+    },
+  });
 
   const rows = useMemo(
     () => dedupe(events.data?.pages.flatMap((page) => page.data) ?? []),
     [events.data],
   );
   const pinnedList = useMemo(
-    () => pinnedRows(pinned.data?.data ?? [], appId),
-    [pinned.data, appId],
+    () => firingLongerThan(pinnedRows(pinned.data?.data ?? [], appId), state.firingFor),
+    [pinned.data, appId, state.firingFor],
+  );
+  // The selection keeps the rows still listed only (an alert that resolved drops out).
+  const selectedShown = useMemo(
+    () => pinnedList.filter((row) => selected.has(row.event_id)).map((row) => row.event_id),
+    [pinnedList, selected],
   );
   // ACK targets the FIRING event of a current firing (docs/14 §4.13); while the active list is
   // not known, any FIRING row may try (a 409 then says it is no longer firing).
@@ -272,12 +310,97 @@ export function AlertHistoryPage() {
         'data-testid': 'alerts-action-mute',
       });
     }
+    const declare = declareIncident.item(declareFromAlert(row));
+    if (declare !== null) {
+      items.push(declare);
+    }
     return (
       <span className="alerts-actions">
         <RowActions label={t('alerts:history.action.more')} items={items} />
       </span>
     );
   };
+
+  // action=ack (a notification's link, C-285 (3)): the acknowledgement dialog of `alert` is open
+  // while the URL asks for it and the active list shows it FIRING; closing it drops the action
+  // from the URL, and so does a request that cannot be honoured (not firing, no permission).
+  const ackRequested = state.action === 'ack' && highlightId !== null;
+  const requestedItem = ackRequested
+    ? (pinned.data?.data.find((item) => item.event_id === highlightId) ?? null)
+    : null;
+  const requestedAck: AckTarget | null =
+    canAck && requestedItem !== null && requestedItem.state === 'FIRING'
+      ? { eventId: requestedItem.event_id, rule: requestedItem.rule.name }
+      : null;
+  const ackUnanswerable = ackRequested && pinned.data !== undefined && requestedAck === null;
+  useEffect(() => {
+    if (ackUnanswerable) {
+      set({ action: 'none' });
+    }
+  }, [ackUnanswerable, set]);
+
+  const pinnedToolbar = (
+    <>
+      <Segmented<'all' | '15m' | '1h' | '24h'>
+        ariaLabel={t('alerts:history.pinned.firingFor')}
+        value={state.firingFor}
+        onChange={(firingFor) => {
+          set({ firingFor });
+        }}
+        options={(['all', '15m', '1h', '24h'] as const).map((value) => ({
+          value,
+          label: t(`alerts:history.pinned.firingForOption.${value}`),
+          'data-testid': `alerts-firing-for-${value}`,
+        }))}
+      />
+      {canAck ? (
+        <span className="alerts-pinned__bulk" data-testid="alerts-bulk-actions">
+          <button
+            type="button"
+            className="control-button control-button--dense"
+            disabled={pinnedList.length === 0}
+            onClick={() => {
+              setSelected(
+                selectedShown.length === Math.min(pinnedList.length, BULK_MAX)
+                  ? new Set()
+                  : new Set(pinnedList.slice(0, BULK_MAX).map((row) => row.event_id)),
+              );
+            }}
+            data-testid="alerts-bulk-select-all"
+          >
+            {selectedShown.length === Math.min(pinnedList.length, BULK_MAX) && pinnedList.length > 0
+              ? t('alerts:bulk.selectNone')
+              : t('alerts:bulk.selectAll')}
+          </button>
+          <span className="alerts-muted" data-testid="alerts-bulk-count">
+            {t('alerts:bulk.selected', { count: selectedShown.length })}
+          </span>
+          <button
+            type="button"
+            className="control-button control-button--dense"
+            disabled={selectedShown.length === 0}
+            onClick={() => {
+              setBulkTarget({ mode: 'ack', eventIds: selectedShown });
+            }}
+            data-testid="alerts-bulk-ack"
+          >
+            {t('alerts:bulk.ack')}
+          </button>
+          <button
+            type="button"
+            className="control-button control-button--dense"
+            disabled={selectedShown.length === 0}
+            onClick={() => {
+              setBulkTarget({ mode: 'mute', eventIds: selectedShown });
+            }}
+            data-testid="alerts-bulk-mute"
+          >
+            {t('alerts:bulk.mute')}
+          </button>
+        </span>
+      ) : null}
+    </>
+  );
 
   // Every row of the range on one local day: the time column shows the clock time only.
   const sameDay =
@@ -348,7 +471,15 @@ export function AlertHistoryPage() {
           : stats.data.data.length === 0
             ? 'empty'
             : 'ready'
-      : historyState;
+      : state.tab === 'health'
+        ? health.isPending
+          ? 'loading'
+          : health.isError
+            ? 'error'
+            : health.data.findings.length === 0
+              ? 'empty'
+              : 'ready'
+        : historyState;
 
   return (
     <section
@@ -367,7 +498,7 @@ export function AlertHistoryPage() {
         title={t('alerts:history.title')}
         description={t('alerts:history.description')}
         actions={
-          <Segmented<'history' | 'stats'>
+          <Segmented<'history' | 'stats' | 'health'>
             ariaLabel={t('alerts:history.tabs')}
             value={state.tab}
             onChange={(tab) => {
@@ -384,6 +515,11 @@ export function AlertHistoryPage() {
                 label: t('alerts:history.tab.stats'),
                 'data-testid': 'alerts-tab-stats',
               },
+              {
+                value: 'health',
+                label: t('alerts:history.tab.health'),
+                'data-testid': 'alerts-tab-health',
+              },
             ]}
           />
         }
@@ -396,7 +532,9 @@ export function AlertHistoryPage() {
         set={setFilters}
       />
       <div id="alerts-tabpanel" className="alerts-page__panel">
-        {state.tab === 'stats' ? (
+        {state.tab === 'health' ? (
+          <HealthTab query={health} />
+        ) : state.tab === 'stats' ? (
           <StatsTab
             days={state.days}
             onDaysChange={(days) => {
@@ -417,6 +555,33 @@ export function AlertHistoryPage() {
               hrefOf={pinnedHref}
               onAck={(item) => {
                 setAckTarget({ eventId: item.event_id, rule: item.rule.name });
+              }}
+              toolbar={pinnedToolbar}
+              {...(canAck
+                ? {
+                    selected,
+                    onSelect: (eventId: string, on: boolean) => {
+                      setSelected((current) => {
+                        const next = new Set(current);
+                        if (on) {
+                          next.add(eventId);
+                        } else {
+                          next.delete(eventId);
+                        }
+                        return next;
+                      });
+                    },
+                    onUnack: (item: AlertEventItem) => {
+                      unack.mutate(item.event_id);
+                    },
+                  }
+                : {})}
+              onEvidence={(item) => {
+                setCapturesTarget({
+                  eventId: item.event_id,
+                  appId: item.app?.id ?? null,
+                  rule: item.rule.name,
+                });
               }}
             />
             <Card
@@ -528,9 +693,12 @@ export function AlertHistoryPage() {
         )}
       </div>
       <AckDialog
-        target={ackTarget}
+        target={ackTarget ?? requestedAck}
         onClose={() => {
           setAckTarget(null);
+          if (state.action === 'ack') {
+            set({ action: 'none' });
+          }
         }}
       />
       <MuteDialog
@@ -539,6 +707,20 @@ export function AlertHistoryPage() {
           setMuteSubject(null);
         }}
       />
+      <BulkDialog
+        target={bulkTarget}
+        onClose={() => {
+          setBulkTarget(null);
+          setSelected(new Set());
+        }}
+      />
+      <CapturesDialog
+        target={capturesTarget}
+        onClose={() => {
+          setCapturesTarget(null);
+        }}
+      />
+      {declareIncident.dialog}
     </section>
   );
 }

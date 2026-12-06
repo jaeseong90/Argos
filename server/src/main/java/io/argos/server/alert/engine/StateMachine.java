@@ -168,6 +168,44 @@ public final class StateMachine {
   }
 
   /**
+   * Takes an acknowledgement back (ADR-0010 C-285 (4)): ACKED becomes FIRING again; the renotify
+   * clock restarts now (the caller restarts the escalation clock).
+   *
+   * @return the change, or null when the unit is not ACKED
+   */
+  public static Change unack(UnitState s, long nowMs) {
+    return reopen(s, nowMs, null, AlertReason.UNACKED);
+  }
+
+  /**
+   * An acknowledgement expired while the alert still fires (C-285 (4)): ACKED becomes FIRING with
+   * an "ACK expired" notice (a RENOTIFY item); the renotify clock restarts now.
+   *
+   * @return the change, or null when the unit is not ACKED
+   */
+  public static Change ackExpired(UnitState s, long nowMs) {
+    return reopen(s, nowMs, AlertNotification.Kind.RENOTIFY, AlertReason.ACK_EXPIRED);
+  }
+
+  private static Change reopen(
+      UnitState s, long nowMs, AlertNotification.Kind notification, AlertReason reason) {
+    if (s.state != AlertState.ACKED) {
+      return null;
+    }
+    clearAck(s);
+    s.lastNotifiedMs = nowMs;
+    return move(
+        s,
+        AlertState.FIRING,
+        s.severity,
+        notification,
+        true,
+        nowMs,
+        seconds(nowMs - s.firingSinceMs),
+        reason);
+  }
+
+  /**
    * Fires directly (event-driven rules: instance DOWN, channel failure), unless already active.
    *
    * @return the changes (empty when already FIRING or ACKED)
@@ -389,6 +427,7 @@ public final class StateMachine {
     s.ackedByName = null;
     s.ackedAtMs = -1;
     s.ackNote = null;
+    s.ackExpiresMs = -1;
   }
 
   private static Change move(

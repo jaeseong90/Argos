@@ -15,9 +15,14 @@ import org.jspecify.annotations.Nullable;
 /** The event and outage types of the responses (14 §4.12, §4.4, §4.15). */
 public final class EventViews {
 
-  /** The types of 14 §4.12 ({@code crash}: a JVM crash report, ADR-0010 C-282 (2)). */
+  /**
+   * The types of 14 §4.12 ({@code crash}: a JVM crash report, ADR-0010 C-282 (2); {@code
+   * maintenance}: the start or end of a maintenance window, detail {@code phase} and {@code
+   * window_id}, ADR-0010 C-285 (2)).
+   */
   public static final Set<String> TYPES =
-      Set.of("deploy", "start", "stop", "config", "state", "apdex", "crash", "custom");
+      Set.of(
+          "deploy", "start", "stop", "config", "state", "apdex", "crash", "maintenance", "custom");
 
   /** Stored types that the API names differently (V001 {@code events.type}). */
   private static final Map<String, String> STORED_TO_API =
@@ -34,7 +39,7 @@ public final class EventViews {
    * @param eventId id
    * @param ts time
    * @param type {@code deploy}, {@code start}, {@code stop}, {@code config}, {@code state}, {@code
-   *     apdex}, {@code crash} or {@code custom}
+   *     apdex}, {@code crash}, {@code maintenance} or {@code custom}
    * @param title title
    * @param version version
    * @param detail the stored detail (JSON text), at most 2 KB

@@ -298,6 +298,42 @@ describe('RowActions (one action and a "⋯" menu)', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(more).toHaveFocus();
   });
+
+  /** A trigger rectangle at `top` (24 px high, right edge at 1300 px) in a 1366x768 viewport. */
+  function stubLayout(top: number, menuHeight: number): void {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(768);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1366);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 1276, y: top, width: 24, height: 24 }),
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(menuHeight);
+  }
+
+  it('opens under the button when the menu fits there', async () => {
+    const user = userEvent.setup();
+    stubLayout(300, 160);
+    render(<RowActions label="Actions" items={[{ label: 'Mute', onClick: vi.fn() }]} />, {
+      wrapper,
+    });
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    const menu = await screen.findByRole('menu');
+    expect(menu.style.top).toBe('328px');
+    expect(menu.style.bottom).toBe('');
+    expect(menu.style.right).toBe('66px');
+  });
+
+  it('opens above the button on the last rows, where the menu does not fit under it (1366x768)', async () => {
+    const user = userEvent.setup();
+    stubLayout(730, 160);
+    render(<RowActions label="Actions" items={[{ label: 'Mute', onClick: vi.fn() }]} />, {
+      wrapper,
+    });
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    const menu = await screen.findByRole('menu');
+    // bottom = viewport height - trigger top + 4 px gap: the menu ends just above the button.
+    expect(menu.style.bottom).toBe('42px');
+    expect(menu.style.top).toBe('auto');
+  });
 });
 
 describe('EmptyState (icon, fact, next step, button)', () => {

@@ -41,6 +41,7 @@ public final class RegistryProvider implements MetricProvider {
     }
     return switch (r.metric()) {
       case ACTIVE_TRANSACTIONS, ACTIVE_RATIO_TO_MAX_THREADS -> active(r);
+      case ACTIVE_LONGEST_MS -> longest(r);
       case BATCH_ELAPSED_SECONDS -> batch(r);
       default -> MetricValue.unavailable();
     };
@@ -75,6 +76,45 @@ public final class RegistryProvider implements MetricProvider {
       }
     }
     return out == null ? MetricValue.noData(0) : MetricValue.of(out);
+  }
+
+  /**
+   * The longest elapsed time of a running transaction of the rule's kind (ADR-0010 C-285 (7)), ms:
+   * the instance's own for an instance unit, the largest of the application's live snapshots
+   * (warming instances excluded) for the application; 0 when the snapshots list nothing running, no
+   * data without a fresh snapshot.
+   */
+  private MetricValue longest(MetricRequest r) {
+    TransactionKind kind =
+        r.kind() == io.argos.server.alert.rule.RuleSpec.Kind.BATCH
+            ? TransactionKind.BATCH
+            : TransactionKind.HTTP;
+    Double max = null;
+    boolean anySnapshot = false;
+    for (AgentSession s : registry.byApp(r.appId())) {
+      int id = s.instanceId();
+      if (r.targetType() == TargetType.INSTANCE
+          ? id != (int) r.targetIdAsLong()
+          : r.excludedInstances().contains(id)) {
+        continue;
+      }
+      AgentSession.ActiveSnapshot snap = s.latestSnapshot();
+      if (snap == null || r.nowMs() - snap.receivedAtMs() > SNAPSHOT_MAX_AGE_MS) {
+        continue;
+      }
+      anySnapshot = true;
+      for (ActiveTransaction t : snap.snapshot().getItemsList()) {
+        if (t.getKind() != kind) {
+          continue;
+        }
+        double ms = Integer.toUnsignedLong(t.getElapsedMs());
+        max = max == null ? ms : Math.max(max, ms);
+      }
+    }
+    if (max != null) {
+      return MetricValue.of(max);
+    }
+    return anySnapshot ? MetricValue.of(0) : MetricValue.noData(0);
   }
 
   /** The longest running BATCH transaction of the job (service), seconds. */

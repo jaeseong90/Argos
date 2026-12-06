@@ -35,7 +35,11 @@ public enum AlertReason {
   /** No value with {@code no_data: warn|critical}: to NO_DATA. */
   NO_DATA,
   /** A value again after NO_DATA: back to the state before. */
-  DATA_RETURNED;
+  DATA_RETURNED,
+  /** An operator took the acknowledgement back: ACKED to FIRING (ADR-0010 C-285 (4)). */
+  UNACKED,
+  /** The acknowledgement expired while the alert still fired: ACKED to FIRING (C-285 (4)). */
+  ACK_EXPIRED;
 
   /** The stored and API value. */
   public String wire() {

@@ -46,6 +46,8 @@ function alertEvent(overrides: Partial<AlertEvent> = {}): AlertEvent {
     note: null,
     deliveries: [],
     inhibited_by: null,
+    held_by_maintenance: null,
+    ack_expires_at: null,
     deeplink: 'http://argos.example/apps/1/dashboard?alert=ev-1',
     ...overrides,
   };

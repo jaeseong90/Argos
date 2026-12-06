@@ -72,9 +72,12 @@ function event(id: string, overrides: Partial<AlertEvent> = {}): AlertEvent {
         target_kind: 'channel',
         target_id: 'c-1',
         recipient_user_id: null,
+        escalation_step: null,
       },
     ],
     inhibited_by: null,
+    held_by_maintenance: null,
+    ack_expires_at: null,
     acked_by: null,
     acked_at: null,
     note: null,
@@ -101,6 +104,8 @@ function active(id: string, overrides: Partial<AlertEventItem> = {}): AlertEvent
     acked_at: null,
     note: null,
     deeplink: `/apps/1/dashboard?alert=${id}`,
+    ack_expires_at: null,
+    held_by_maintenance: null,
     ...overrides,
   };
 }

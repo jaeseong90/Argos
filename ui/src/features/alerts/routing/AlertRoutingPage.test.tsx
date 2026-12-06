@@ -72,6 +72,8 @@ function policy(id: string, position: number, overrides: Partial<AlertPolicy> = 
     continue: false,
     group_by: null,
     renotify_interval: null,
+    renotify_max: 0,
+    escalation: [],
     version: 1,
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-01T00:00:00.000Z',
@@ -228,6 +230,9 @@ describe('T-UI-080b notification policies (docs/15 §9.9)', () => {
       users: [],
       continue: true,
       renotify_interval: '15m',
+      // No renotification limit and no escalation steps (ADR-0010 C-285 (3)).
+      renotify_max: 0,
+      escalation: [],
     });
     await waitFor(() => {
       expect(screen.queryByTestId('routing-policy-editor')).not.toBeInTheDocument();

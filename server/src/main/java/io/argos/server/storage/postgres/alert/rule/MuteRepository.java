@@ -1,21 +1,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.storage.postgres.alert.rule;
 
-import static io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.instant;
-
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
+import io.argos.server.storage.postgres.alert.maintenance.MaintenanceRepository;
+import io.argos.server.storage.postgres.alert.maintenance.MaintenanceRepository.WindowRow;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import javax.sql.DataSource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * {@code mutes} (PostgreSQL V007; 14 §4.13 {@code /alerts/mutes}): one-off mutes of the alert
- * engine (WO-25).
+ * The one-off mutes of {@code /alerts/mutes} (14 §4.13) on top of the maintenance windows of origin
+ * {@code mute} (PostgreSQL V025, ADR-0010 C-285 (2): the {@code mutes} table of V007 was migrated
+ * into {@code maintenance_windows} and dropped). A mute is a one-off window; its target is the
+ * window's single application, environment, instance and rule (null: any).
  */
 @Repository
 public class MuteRepository {
@@ -23,70 +20,50 @@ public class MuteRepository {
   /** Mutes a list returns at most. */
   public static final int MAX_LIST = 1_000;
 
-  private static final String COLUMNS =
-      "id, app_id, env, instance_id, rule_id, starts_at, ends_at, reason, created_by, created_at";
+  private final MaintenanceRepository windows;
 
-  private final JdbcTemplate jdbc;
-
-  public MuteRepository(DataSource dataSource) {
-    JdbcTemplate t = new JdbcTemplate(dataSource);
-    t.setQueryTimeout(AlertRuleRepository.QUERY_TIMEOUT_SECONDS);
-    this.jdbc = t;
+  public MuteRepository(MaintenanceRepository windows) {
+    this.windows = windows;
   }
 
-  /** Inserts a mute. */
-  public void insert(MuteRow m) {
-    jdbc.update(
-        "INSERT INTO argos.mutes (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())",
-        m.id(),
-        m.appId(),
-        m.env(),
-        m.instanceId(),
-        m.ruleId(),
-        Timestamp.from(m.startsAt()),
-        Timestamp.from(m.endsAt()),
-        m.reason(),
-        m.createdBy());
-  }
-
-  /** Deletes a mute; false when it does not exist. */
+  /** Deletes a mute; false when it does not exist (or is not a mute). */
   public boolean delete(UUID id) {
-    return jdbc.update("DELETE FROM argos.mutes WHERE id = ?", id) > 0;
+    return windows.find(id).filter(w -> "mute".equals(w.origin())).isPresent()
+        && windows.delete(id);
   }
 
   /** The mutes that end after {@code now}, by start, at most {@link #MAX_LIST}. */
   public List<MuteRow> current(Instant now) {
-    return jdbc.query(
-        "SELECT "
-            + COLUMNS
-            + " FROM argos.mutes WHERE ends_at > ? ORDER BY starts_at, id LIMIT "
-            + MAX_LIST,
-        MuteRepository::row,
-        Timestamp.from(now));
+    return windows.byOrigin("mute").stream()
+        .filter(w -> "once".equals(w.scheduleKind()) && w.endsAt().isAfter(now))
+        .limit(MAX_LIST)
+        .map(MuteRepository::of)
+        .toList();
   }
 
   /** The mute {@code id}. */
   public List<MuteRow> find(UUID id) {
-    return jdbc.query(
-        "SELECT " + COLUMNS + " FROM argos.mutes WHERE id = ?", MuteRepository::row, id);
+    return windows.find(id).filter(w -> "mute".equals(w.origin())).map(MuteRepository::of).stream()
+        .toList();
   }
 
-  private static MuteRow row(ResultSet rs, int i) throws SQLException {
-    int app = rs.getInt(2);
-    Integer appId = rs.wasNull() ? null : app;
-    int inst = rs.getInt(4);
-    Integer instanceId = rs.wasNull() ? null : inst;
+  /** The mute of a window row of origin {@code mute}. */
+  public static MuteRow of(WindowRow w) {
     return new MuteRow(
-        rs.getObject(1, UUID.class),
-        appId,
-        rs.getString(3),
-        instanceId,
-        rs.getObject(5, UUID.class),
-        instant(rs.getTimestamp(6)),
-        instant(rs.getTimestamp(7)),
-        rs.getString(8),
-        rs.getObject(9, UUID.class),
-        instant(rs.getTimestamp(10)));
+        w.id(),
+        single(w.appIds()),
+        single(w.envs()),
+        single(w.instanceIds()),
+        single(w.ruleIds()),
+        w.startsAt(),
+        w.endsAt(),
+        w.reason(),
+        w.createdBy(),
+        w.createdAt());
+  }
+
+  private static <T> T single(List<T> values) {
+    return values.size() == 1 ? values.get(0) : null;
   }
 
   /**

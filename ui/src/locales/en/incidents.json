@@ -1,0 +1,244 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "failed": "The change could not be saved. Try again.",
+    "invalid": "A field is invalid. Check the values and try again.",
+    "conflict": "Someone else changed this incident. It was reloaded; try again.",
+    "chars": "{{count}} / {{max}} characters"
+  },
+  "list": {
+    "title": "Incidents",
+    "subtitle": "Outages being handled: who leads them, what happened, and what changed before they started.",
+    "caption": "Incidents",
+    "filterStatus": "Status",
+    "filterSeverity": "Severity",
+    "allSeverities": "All severities",
+    "severityOption": "{{severity}} · {{meaning}}",
+    "status": {
+      "open": "Open",
+      "resolved": "Resolved",
+      "all": "All"
+    },
+    "columns": {
+      "incident": "Incident",
+      "severity": "Severity",
+      "status": "Status",
+      "commander": "Commander",
+      "apps": "Applications",
+      "started": "Started",
+      "duration": "Duration",
+      "alerts": "Alerts"
+    },
+    "empty": "No incidents.",
+    "emptyOpen": "No open incidents.",
+    "more": "Load more",
+    "noApps": "All of Argos",
+    "restricted_one": "+{{count}} restricted",
+    "restricted_other": "+{{count}} restricted"
+  },
+  "stats": {
+    "title": "Incidents of the last 30 and 90 days",
+    "none": "–",
+    "window": "30 days · {{d90}} in 90 days",
+    "mttr": "Mean time to resolve",
+    "openNow": "Open now",
+    "openDetail": "{{active}} active, {{stable}} stable"
+  },
+  "severity": {
+    "meaning": {
+      "SEV1": "Total outage",
+      "SEV2": "Major function down",
+      "SEV3": "Partial degradation",
+      "SEV4": "Minor"
+    }
+  },
+  "status": {
+    "active": "Active",
+    "stable": "Stable",
+    "resolved": "Resolved",
+    "action": {
+      "stable": "Mark stable",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "active": "Back to active"
+    },
+    "reopenUntil": "Can be reopened until {{time}}",
+    "reopenPassed": "The 7-day reopening window has passed.",
+    "notAllowed": "A resolved incident can only be reopened."
+  },
+  "source": {
+    "manual": "Declared by hand",
+    "alert": "Declared from an alert",
+    "auto": "Declared automatically"
+  },
+  "declare": {
+    "button": "Declare incident",
+    "title": "Declare an incident",
+    "submit": "Declare",
+    "busy": "Declaring…",
+    "fromAlert": "From the alert",
+    "fields": {
+      "title": "Title",
+      "severity": "Severity",
+      "apps": "Applications",
+      "commander": "Commander",
+      "impact": "Impact",
+      "channels": "Notify these channels"
+    },
+    "appId": "Application {{id}}",
+    "addApp": "Add an application",
+    "removeApp": "Remove the application",
+    "appsHint": "Up to 20. The teams owning them are notified by their notification settings.",
+    "commanderMe": "Me",
+    "impactPlaceholder": "Who is affected, and how",
+    "noChannels": "No channel is set up.",
+    "channelsHint": "Up to 10, besides the teams' own settings.",
+    "errors": {
+      "tooManyOpen": "100 incidents are open already. Resolve some before declaring another.",
+      "allRequired": "Choose at least one application: only users who see every application can declare an incident without one.",
+      "notFound": "An application or the alert does not exist or you cannot see it.",
+      "invalid": "A field is invalid. Check the values and try again.",
+      "rateLimited": "Too many requests. Wait a moment and try again.",
+      "failed": "The incident could not be declared. Try again."
+    }
+  },
+  "edit": {
+    "title": "Edit {{name}}",
+    "customerFrom": "Customer impact from",
+    "customerTo": "Customer impact until",
+    "restrictedStay_one": "{{count}} application you cannot see stays linked.",
+    "restrictedStay_other": "{{count}} applications you cannot see stay linked."
+  },
+  "detail": {
+    "back": "All incidents",
+    "notFound": "This incident does not exist or you cannot see it.",
+    "tabsLabel": "Incident sections",
+    "tabs": {
+      "timeline": "Timeline",
+      "alerts_one": "Linked alert ({{count}})",
+      "alerts_other": "Linked alerts ({{count}})",
+      "changes": "What changed",
+      "postmortem": "Postmortem"
+    },
+    "edit": "Edit",
+    "delete": "Delete incident",
+    "deleteSubmit": "Delete",
+    "deleteConfirm": "Delete {{name}} with its notes and links? This cannot be undone.",
+    "severity": "Severity",
+    "status": "Status",
+    "commander": "Commander",
+    "unassigned": "Unassigned",
+    "takeCommand": "Take command",
+    "apps": "Applications",
+    "started": "Started",
+    "duration": "Duration",
+    "ongoing": "and counting",
+    "customerImpact": "Customer impact",
+    "customerImpactRange": "{{from}} to {{to}}",
+    "unknown": "unknown",
+    "source": "Declared",
+    "declaredAuto": "Automatically by an alert rule",
+    "impact": "Impact"
+  },
+  "timeline": {
+    "window": "Alerts, events and commands from {{from}} to {{to}}",
+    "filter": "Show entries",
+    "types": {
+      "note": "Notes",
+      "incident": "Incident",
+      "alert": "Alerts",
+      "event": "Events",
+      "command": "Commands",
+      "evidence": "Evidence"
+    },
+    "empty": "No entries.",
+    "truncated": "Only the first 5,000 entries are shown.",
+    "by": "by",
+    "entry": {
+      "declared": "Declared as {{severity}}",
+      "status": "Status changed to {{to}}",
+      "severity": "Severity changed from {{from}} to {{to}}",
+      "commander": "Commander changed to",
+      "apps": "Applications changed",
+      "alertAttached": "Alert linked",
+      "alertAttachedAuto": "Alert linked automatically",
+      "alertDetached": "Alert unlinked",
+      "notification": "Notified: {{sent}} delivered, {{failed}} failed",
+      "alert": "Alert",
+      "command": "Command {{kind}} ({{status}})",
+      "evidence": "Captured {{kind}}",
+      "evidenceSkipped": "Capture of {{kind}} skipped: {{reason}}"
+    },
+    "event": {
+      "deploy": "Deploy",
+      "deployVersion": "Deploy of version {{version}}",
+      "config": "Configuration change",
+      "killSwitch": "Kill switch",
+      "crash": "JVM crash",
+      "state": "Instance {{to}}",
+      "serverStart": "Argos server started",
+      "agentStart": "Agent started",
+      "serverStop": "Argos server stopped",
+      "agentStop": "Agent stopped",
+      "maintenance": "Maintenance window",
+      "retentionEmergency": "Emergency retention drop (Argos storage)",
+      "other": "Event"
+    },
+    "note": {
+      "add": "Add a note",
+      "placeholder": "What happened, what was tried, what is next",
+      "time": "Time (optional)",
+      "submit": "Add note",
+      "delete": "Delete",
+      "limit": "This incident has 1,000 notes already.",
+      "invalid": "The note is empty, too long, or its time is in the future or more than 24 hours before the start."
+    }
+  },
+  "alerts": {
+    "caption": "Linked alerts",
+    "hint": "New firing alerts of the incident's applications are linked automatically while it is open.",
+    "empty": "No linked alerts.",
+    "columns": {
+      "rule": "Rule",
+      "severity": "Severity",
+      "app": "Application",
+      "fired": "Fired",
+      "state": "Now",
+      "linked": "Linked",
+      "actions": "Actions"
+    },
+    "severity": {
+      "warn": "Warning",
+      "critical": "Critical"
+    },
+    "auto": "Automatically",
+    "manual": "By hand",
+    "detach": "Unlink"
+  },
+  "changes": {
+    "hint": "Concrete changes in the 60 minutes before the start, nearest first. Symptoms such as response time or errors are never listed here.",
+    "empty": "No deployment, configuration change, restart or infrastructure change in the hour before the start.",
+    "before": "{{time}} before",
+    "kind": {
+      "deploy": "Deploy",
+      "config": "Configuration change",
+      "kill_switch": "Kill switch",
+      "agent_restart": "Agent restart",
+      "instance_down": "Instance DOWN",
+      "retention_emergency": "Emergency retention drop",
+      "disk": "Disk alert"
+    }
+  },
+  "postmortem": {
+    "hint": "Plain text. \"Fill draft\" adds the incident's fields, a timeline summary, the linked alerts and the changes.",
+    "fillDraft": "Fill draft",
+    "download": "Download Markdown",
+    "summary": "Summary",
+    "rootCause": "Root cause",
+    "body": "Postmortem",
+    "empty": "Not written yet.",
+    "saved": "Saved."
+  }
+}

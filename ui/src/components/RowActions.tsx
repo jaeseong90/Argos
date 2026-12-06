@@ -5,13 +5,15 @@
 // buttons per row. Destructive items are red in the menu and come last; the caller still asks for
 // confirmation. The menu is rendered in a portal at the button (fixed position), so a table cell's
 // overflow never clips it; it follows its row while scrolling and closes on Esc, a click outside
-// (Popup) or when the row leaves the viewport.
+// (Popup) or when the row leaves the viewport. It opens under the button, or above it when it does
+// not fit under it and there is more room above (the last rows of a table at 1366x768), so every
+// item stays reachable without scrolling the page first.
 //
 //   <RowActions label={actionsForUserLabel}
 //     primary={{ label: editLabel, onClick: edit }}
 //     items={[{ label: resetPasswordLabel, onClick: reset },
 //             { label: deleteLabel, onClick: remove, danger: true }]} />
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -41,22 +43,51 @@ export interface RowActionsProps {
 
 const MENU_GAP_PX = 4;
 
-/** Where the fixed menu goes for a trigger at `rect`: under it, right-aligned with it. */
-function menuPosition(rect: DOMRect): CSSProperties {
-  return {
-    position: 'fixed',
-    top: rect.bottom + MENU_GAP_PX,
-    left: 'auto',
-    right: Math.max(0, window.innerWidth - rect.right),
-  };
+/**
+ * Where the fixed menu goes for a trigger at `rect`, right-aligned with it: under it, or above it
+ * when a menu of `menuHeight` px does not fit under it and there is more room above (0 before the
+ * menu has been measured: under it).
+ */
+function menuPosition(rect: DOMRect, menuHeight = 0): CSSProperties {
+  const right = Math.max(0, window.innerWidth - rect.right);
+  const roomBelow = window.innerHeight - rect.bottom - MENU_GAP_PX;
+  const roomAbove = rect.top - MENU_GAP_PX;
+  if (menuHeight > roomBelow && roomAbove > roomBelow) {
+    return {
+      position: 'fixed',
+      top: 'auto',
+      bottom: window.innerHeight - rect.top + MENU_GAP_PX,
+      left: 'auto',
+      right,
+    };
+  }
+  return { position: 'fixed', top: rect.bottom + MENU_GAP_PX, left: 'auto', right };
 }
 
 /** One visible action and a "⋯" menu. */
 export function RowActions({ label, primary, items = [], 'data-testid': testId }: RowActionsProps) {
   const { t } = useTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<CSSProperties | null>(null);
   const open = position !== null;
+
+  // The first frame places the menu under the button; once it is laid out its height decides
+  // whether it moves above (before paint, so it never flashes in the wrong place).
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+    const button = trigger.current;
+    const panel = menu.current;
+    if (button === null || panel === null) {
+      return;
+    }
+    const next = menuPosition(button.getBoundingClientRect(), panel.offsetHeight);
+    if (next.bottom !== undefined) {
+      setPosition((current) => (current === null || current.bottom !== undefined ? current : next));
+    }
+  }, [open]);
   // Destructive items last, the others in the caller's order.
   const ordered = [
     ...items.filter((item) => item.danger !== true),
@@ -81,7 +112,8 @@ export function RowActions({ label, primary, items = [], 'data-testid': testId }
         setPosition(null);
         return;
       }
-      setPosition((current) => (current === null ? null : menuPosition(rect)));
+      const height = menu.current?.offsetHeight ?? 0;
+      setPosition((current) => (current === null ? null : menuPosition(rect, height)));
     };
     window.addEventListener('scroll', follow, true);
     window.addEventListener('resize', follow);
@@ -146,6 +178,7 @@ export function RowActions({ label, primary, items = [], 'data-testid': testId }
               }}
               className="row-actions__menu"
               style={position}
+              panelRef={menu}
               data-testid="row-actions-menu"
             >
               {ordered.map((item) => (

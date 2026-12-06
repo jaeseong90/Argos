@@ -182,6 +182,123 @@ class PermissionMatrixContractTest {
         .contains("team");
   }
 
+  @Test
+  @DisplayName(
+      "T-SV-096a the incidents API (ADR-0010 C-285 (8)): viewers read, operators declare, change,"
+          + " write notes and link alerts, administrators delete; the audit events; the team and"
+          + " app filters of the list; the Markdown postmortem download")
+  void incidentsApi() {
+    Map<String, String> roles = new HashMap<>();
+    Map<String, String> audits = new HashMap<>();
+    spec.operations()
+        .forEach(
+            op -> {
+              roles.put(op.key(), op.role().orElse("(none)"));
+              op.audit().ifPresent(a -> audits.put(op.key(), a));
+            });
+    String base = "/api/v1/incidents";
+    String one = base + "/{incidentId}";
+    assertThat(roles)
+        .containsEntry("GET " + base, "viewer")
+        .containsEntry("GET " + base + "/stats", "viewer")
+        .containsEntry("GET " + base + "/open-count", "viewer")
+        .containsEntry("GET " + base + "/commanders", "operator")
+        .containsEntry("POST " + base, "operator")
+        .containsEntry("GET " + one, "viewer")
+        .containsEntry("PATCH " + one, "operator")
+        .containsEntry("DELETE " + one, "admin")
+        .containsEntry("GET " + one + "/timeline", "viewer")
+        .containsEntry("POST " + one + "/notes", "operator")
+        .containsEntry("DELETE " + one + "/notes/{noteId}", "operator")
+        .containsEntry("GET " + one + "/alerts", "viewer")
+        .containsEntry("POST " + one + "/alerts", "operator")
+        .containsEntry("DELETE " + one + "/alerts/{eventId}", "operator")
+        .containsEntry("GET " + one + "/changes", "viewer")
+        .containsEntry("GET " + one + "/postmortem/draft", "viewer")
+        .containsEntry("GET " + one + "/postmortem.md", "viewer");
+    assertThat(audits)
+        .containsEntry("POST " + base, "INCIDENT_DECLARED")
+        .containsEntry("PATCH " + one, "INCIDENT_UPDATED")
+        .containsEntry("POST " + one + "/notes", "INCIDENT_UPDATED")
+        .containsEntry("DELETE " + one + "/notes/{noteId}", "INCIDENT_UPDATED")
+        .containsEntry("POST " + one + "/alerts", "INCIDENT_UPDATED")
+        .containsEntry("DELETE " + one + "/alerts/{eventId}", "INCIDENT_UPDATED")
+        .containsEntry("DELETE " + one, "INCIDENT_DELETED");
+    OpenApiSpec.Operation list =
+        spec.operations().stream()
+            .filter(o -> o.key().equals("GET " + base))
+            .findFirst()
+            .orElseThrow();
+    List<String> names = new ArrayList<>();
+    list.node().path("parameters").forEach(p -> names.add(spec.resolve(p).path("name").asString()));
+    assertThat(names).contains("team", "app", "status", "severity", "cursor");
+    OpenApiSpec.Operation download =
+        spec.operations().stream()
+            .filter(o -> o.key().equals("GET " + one + "/postmortem.md"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(download.node().path("responses").path("200").path("content").propertyNames())
+        .containsExactly("text/markdown");
+  }
+
+  @Test
+  @Tag("req:C-285")
+  @DisplayName(
+      "T-SV-107 the SLO API (ADR-0010 C-285 (9)): reads for viewers, writes and the burn-rate"
+          + " alert rules for operators, the audit events, the app and team filters of the list,"
+          + " the query limits, and the slo target and factor unit of the alert schemas")
+  void slosApi() {
+    Map<String, String> roles = new HashMap<>();
+    spec.operations().forEach(op -> roles.put(op.key(), op.role().orElse("(none)")));
+    assertThat(roles)
+        .containsEntry("GET /api/v1/slos", "viewer")
+        .containsEntry("POST /api/v1/slos", "operator")
+        .containsEntry("GET /api/v1/slos/{sloId}", "viewer")
+        .containsEntry("GET /api/v1/slos/{sloId}/series", "viewer")
+        .containsEntry("PUT /api/v1/slos/{sloId}", "operator")
+        .containsEntry("DELETE /api/v1/slos/{sloId}", "operator")
+        .containsEntry("POST /api/v1/slos/{sloId}/alert-rules", "operator");
+    Map<String, String> audit =
+        Map.of(
+            "POST /api/v1/slos", "SLO_CREATED",
+            "PUT /api/v1/slos/{sloId}", "SLO_CHANGED",
+            "DELETE /api/v1/slos/{sloId}", "SLO_DELETED,RULE_DELETED",
+            "POST /api/v1/slos/{sloId}/alert-rules", "RULE_CREATED");
+    for (Map.Entry<String, String> e : audit.entrySet()) {
+      OpenApiSpec.Operation op =
+          spec.operations().stream()
+              .filter(o -> o.key().equals(e.getKey()))
+              .findFirst()
+              .orElseThrow();
+      assertThat(op.node().path("x-argos-audit").asString()).as(e.getKey()).isEqualTo(e.getValue());
+    }
+    OpenApiSpec.Operation list =
+        spec.operations().stream()
+            .filter(o -> o.key().equals("GET /api/v1/slos"))
+            .findFirst()
+            .orElseThrow();
+    List<String> names = new ArrayList<>();
+    list.node().path("parameters").forEach(p -> names.add(spec.resolve(p).path("name").asString()));
+    assertThat(names).contains("app", "team", "state");
+    assertThat(list.node().path("x-argos-limits").path("rows_max").asInt()).isEqualTo(500);
+    OpenApiSpec.Operation series =
+        spec.operations().stream()
+            .filter(o -> o.key().equals("GET /api/v1/slos/{sloId}/series"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(series.node().path("x-argos-limits").path("range_max").asString()).isEqualTo("30d");
+    assertThat(
+            spec.resolve(componentRef("AlertRuleTarget"))
+                .path("properties")
+                .path("type")
+                .path("enum")
+                .toString())
+        .contains("slo");
+    assertThat(
+            spec.resolve(componentRef("AlertRuleRef")).path("properties").path("unit").toString())
+        .contains("factor");
+  }
+
   /** A {@code $ref} to a component schema, for {@link OpenApiSpec#resolve}. */
   private static JsonNode componentRef(String name) {
     return JsonMapper.builder()

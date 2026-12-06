@@ -14,7 +14,8 @@ import java.util.UUID;
  * {@code <public-url>/apps/{appId}/dashboard?env=..&from=<firing − 15m>&to=<firing +
  * 15m>&f.<target>=..&alert=<eventId>} with absolute ISO times (no {@code live}: the UI stops the
  * live mode for an {@code alert} key). A server self alert has no dashboard: its link is the alert
- * history {@code <public-url>/alerts/events?from=..&to=..&alert=<eventId>}.
+ * history {@code <public-url>/alerts/events?from=..&to=..&alert=<eventId>}. An SLO alert links its
+ * SLO detail {@code <public-url>/slos/{sloId}} (ADR-0010 C-285 (9)).
  */
 public final class DeepLinks {
 
@@ -30,7 +31,7 @@ public final class DeepLinks {
    * @param appId the application, null for a server self alert
    * @param env the application's environment, or null
    * @param targetType the unit's target type
-   * @param targetId the unit's instance, service or host id, or null
+   * @param targetId the unit's instance, service, host or SLO id, or null
    * @param firingAt the firing time
    * @param eventId the event the UI highlights
    */
@@ -43,6 +44,9 @@ public final class DeepLinks {
       Instant firingAt,
       UUID eventId) {
     String base = publicUrl == null ? "" : publicUrl.replaceAll("/+$", "");
+    if (targetType == TargetType.SLO && targetId != null) {
+      return base + "/slos/" + Long.toUnsignedString(targetId);
+    }
     Instant at = firingAt.truncatedTo(ChronoUnit.SECONDS);
     StringBuilder b = new StringBuilder(base);
     if (appId == null) {
@@ -69,6 +73,18 @@ public final class DeepLinks {
     }
     b.append("&alert=").append(eventId);
     return b.toString();
+  }
+
+  /**
+   * The link that opens an alert's acknowledgement dialog (ADR-0010 C-285 (3)): {@code
+   * <public-url>/alerts?alert=<eventId>&action=ack} (the UI asks for a login first).
+   *
+   * @param publicUrl {@code argos.web.public-url} (trailing slashes ignored), or null for a path
+   * @param eventId the FIRING event of the current firing (the acknowledgement target)
+   */
+  public static String ack(String publicUrl, UUID eventId) {
+    String base = publicUrl == null ? "" : publicUrl.replaceAll("/+$", "");
+    return base + "/alerts?alert=" + eventId + "&action=ack";
   }
 
   private static String enc(String s) {

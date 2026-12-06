@@ -167,6 +167,8 @@ function alertItem(
     acked_by: acked ? u('kim.minjun') : null,
     note: acked ? u('결제 대행사 장애 공지 확인, 복구 대기 중') : null,
     deeplink: `/apps/${String(app.id)}/dashboard?from=${iso(ts - 30 * MINUTE)}&to=${iso(ts + 30 * MINUTE)}`,
+    ack_expires_at: null,
+    held_by_maintenance: null,
   };
 }
 

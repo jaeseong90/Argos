@@ -1,11 +1,20 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert;
 
+import io.argos.server.alert.api.AlertTransitionListener;
 import io.argos.server.alert.api.NotificationSink;
+import io.argos.server.alert.capture.FireCaptureSink;
+import io.argos.server.alert.channel.PersonalMail;
 import io.argos.server.alert.engine.AlertEngine;
+import io.argos.server.alert.health.AlertHealthService;
+import io.argos.server.alert.maintenance.MaintenanceEngineFeed;
+import io.argos.server.alert.maintenance.MaintenanceService;
 import io.argos.server.alert.metric.AlertSampleIntake;
 import io.argos.server.alert.metric.JvmCrashesProvider;
+import io.argos.server.alert.routing.Audience;
 import io.argos.server.alert.routing.Audiences;
+import io.argos.server.alert.routing.RoutingConfig;
+import io.argos.server.alert.routing.RoutingConfigs;
 import io.argos.server.alert.routing.RoutingService;
 import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateService;
@@ -14,6 +23,8 @@ import io.argos.server.crash.CrashReportService;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
 import io.argos.server.storage.postgres.alert.audience.AudienceRepository;
+import io.argos.server.storage.postgres.alert.channel.ChannelRepository;
+import io.argos.server.storage.postgres.alert.maintenance.MaintenanceRepository;
 import io.argos.server.storage.postgres.alert.routing.RoutingRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertQueryRepository;
@@ -21,11 +32,14 @@ import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertSetupRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertStateRepository;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository;
+import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.storage.query.DictionaryNames;
 import io.argos.server.storage.query.QueryExecutor;
 import io.argos.server.storage.query.lookup.AppDirectory;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.ZoneId;
+import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -66,7 +80,6 @@ public class AlertConfiguration {
       AlertRuleRepository rules,
       AlertStateRepository states,
       AlertEventRepository events,
-      MuteRepository mutes,
       AppDirectory apps,
       DictionaryNames names,
       SessionRegistry sessions,
@@ -77,7 +90,11 @@ public class AlertConfiguration {
       ObjectProvider<RealtimeBus> bus,
       ObjectProvider<RoutingRepository> routing,
       ObjectProvider<CrashReportService> crashes,
-      ObjectProvider<AudienceRepository> audience) {
+      ObjectProvider<AudienceRepository> audience,
+      ObjectProvider<MaintenanceRepository> maintenance,
+      ObjectProvider<MaintenanceService> maintenanceServices,
+      ObjectProvider<AlertTransitionListener> transitionListeners,
+      ObjectProvider<FireCaptureSink> captures) {
     AlertEngine engine =
         new AlertEngine(
             properties,
@@ -86,7 +103,6 @@ public class AlertConfiguration {
             rules,
             states,
             events,
-            mutes,
             apps,
             names,
             sessions,
@@ -106,7 +122,91 @@ public class AlertConfiguration {
     if (people != null) {
       engine.audienceSource(() -> Audiences.load(people));
     }
+    // ADR-0010 C-285 (2): maintenance windows hold notifications; C-285: transition listeners and
+    // the evidence capture of critical firings.
+    MaintenanceRepository windows = maintenance.getIfAvailable();
+    MaintenanceService windowService = maintenanceServices.getIfAvailable();
+    if (windows != null && windowService != null) {
+      engine.maintenanceFeed(new MaintenanceEngineFeed(windows, windowService));
+    }
+    engine.transitionListeners(() -> transitionListeners.orderedStream().toList());
+    engine.captureSink(
+        request -> {
+          FireCaptureSink sink = captures.getIfAvailable();
+          if (sink != null) {
+            sink.capture(request);
+          }
+        });
     return engine;
+  }
+
+  /** The alert setup health check (ADR-0010 C-285 (5), REST). */
+  @Bean
+  public AlertHealthService alertHealthService(
+      AlertRuleRepository rules,
+      AlertEngine engine,
+      ObjectProvider<RoutingRepository> routing,
+      ObjectProvider<AudienceRepository> audience,
+      ChannelRepository channels,
+      ObjectProvider<PersonalMail> mail,
+      MaintenanceService windows,
+      MaintenanceRepository windowStore,
+      AppDirectory apps,
+      Clock clock) {
+    return new AlertHealthService(
+        new AlertHealthService.Sources(
+            rules::listLive,
+            engine::ruleHealth,
+            engine::activeAlerts,
+            () -> {
+              RoutingRepository r = routing.getIfAvailable();
+              return r == null ? RoutingConfig.EMPTY : RoutingConfigs.load(r);
+            },
+            () -> {
+              AudienceRepository people = audience.getIfAvailable();
+              return people == null ? Audience.EMPTY : Audiences.load(people);
+            },
+            () -> channels.list(clock.instant(), 1_000),
+            id ->
+                channels.referencedByRule(id)
+                    || channels.referencedByPolicy(id)
+                    || channels.referencedByTeam(id),
+            () -> {
+              PersonalMail m = mail.getIfAvailable();
+              return m != null && m.smtpConfigured();
+            },
+            windows::list,
+            () -> List.copyOf(apps.apps(windowStore.allAppIds(5_000)).values()),
+            id -> {
+              AudienceRepository people = audience.getIfAvailable();
+              if (people == null) {
+                return null;
+              }
+              var c = people.memberCounts(id);
+              return new int[] {c.members(), c.withEmail()};
+            }),
+        clock,
+        windows.zone());
+  }
+
+  /** Maintenance windows (ADR-0010 C-285 (2), REST and the engine). */
+  @Bean
+  public MaintenanceService maintenanceService(
+      MaintenanceRepository windows,
+      AlertRuleRepository rules,
+      Clock clock,
+      ArgosProperties properties,
+      ObjectProvider<AudienceRepository> audience) {
+    ZoneId zone = properties.server() == null ? ZoneId.of("UTC") : properties.server().timezone();
+    return new MaintenanceService(
+        windows,
+        rules,
+        clock,
+        zone,
+        () -> {
+          AudienceRepository people = audience.getIfAvailable();
+          return people == null ? Audience.EMPTY : Audiences.load(people);
+        });
   }
 
   /** Notification policies, inhibition rules and the routing preview (ADR-0010 C-274, REST). */
@@ -126,10 +226,16 @@ public class AlertConfiguration {
     return new AlertRuleService(rules, templates, engine);
   }
 
-  /** One-off mutes (REST, step A2). */
+  /** One-off mutes (REST): one-off maintenance windows of origin mute (ADR-0010 C-285 (2)). */
   @Bean
-  public MuteService muteService(MuteRepository mutes, AlertRuleRepository rules, Clock clock) {
-    return new MuteService(mutes, rules, clock);
+  public MuteService muteService(
+      MuteRepository mutes,
+      AlertRuleRepository rules,
+      MaintenanceService windows,
+      CatalogRepository catalog,
+      Clock clock) {
+    return new MuteService(
+        mutes, rules, windows, id -> catalog.instance(id).map(i -> i.appId()), clock);
   }
 
   /** The read side: active alerts, event history, statistics, failed deliveries (REST). */

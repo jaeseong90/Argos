@@ -261,6 +261,7 @@ public class Notifier implements NotificationSink {
                   team == null ? "channel" : "team",
                   team == null ? channelId : team,
                   null,
+                  n.escalationStep(),
                   now);
         } catch (RuntimeException e) {
           pending.decrementAndGet();
@@ -305,6 +306,7 @@ public class Notifier implements NotificationSink {
                 mail.targetKind(),
                 mail.targetId(),
                 mail.userId(),
+                n.escalationStep(),
                 now);
       } catch (RuntimeException e) {
         pending.decrementAndGet();

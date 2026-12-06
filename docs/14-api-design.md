@@ -347,7 +347,7 @@
 | `POST /alerts/rules/{ruleId}/enable` · `/disable` (A) | operator | - | 204 | |
 | `POST /alerts/rules/{ruleId}/clone` (A) | operator | `{ app, env }` | 201 | |
 | `POST /alerts/rules/preview` | operator | `{ rule(저장 전 가능), days: 7 }` | `{ firings: [{ts_start, ts_end, peak_value}], count, max_duration_s, series: {ts[], value[]} }` | 무거운 조회 버킷. 현재 데이터(1분 롤업)로 규칙을 평가해 발화 단위만 돌려준다. 알림 상태·통지는 만들지 않는다(C-226 (7)) |
-| `GET /alerts/templates` | viewer | - | 부록 A 템플릿 14종 `{ key, name, defaults, applies_when }` | |
+| `GET /alerts/templates` | viewer | - | 템플릿 16종(부록 A 14종 + 멈춘 요청(C-285 (7)) + JVM 크래시) `{ key, name, defaults, applies_when }` | |
 | `POST /alerts/templates/apply` (A) | operator | `{ app, env, keys[]?(기본 전부) }` | `{ created: [rule_id], skipped: [{key, reason}] }` | 앱 등록 시 UI가 호출 |
 | `GET /alerts/channels` | viewer | - | `[{ channel_id, type: email\|slack\|webhook, name, target_masked, last_success_at, last_failure_at, consecutive_failures, signing_enabled }]` | URL은 항상 마스킹(SEC-52) |
 | `POST /alerts/channels` (A) | admin | `{ type, name, target(URL·수신자), secret?, allow_http? }` | 201 | 목적지 검증 실패 → 422 `webhook_destination_blocked`(SEC-51) |
@@ -355,11 +355,21 @@
 | `DELETE /alerts/channels/{id}` (A) | admin | - | 204 | 규칙이나 통지 정책이 참조 중이면 409(`channel`/`referenced_by_rule`·`referenced_by_policy`) |
 | `POST /alerts/channels/{id}/test` (A) | admin | - | `{ delivered, status_code, duration_ms }` | 같은 목적지 검증. 응답 본문 비노출 |
 | `GET /alerts/events` | viewer | `from`, `to`, `app?`, `env?`, `severity?`, `state?`, `rule?`, `delivery?: failed`, `cursor`, `limit≤500`, `team?`(조직 id\|`mine`, C-284 (3)) | `[{ event_id, ts, app, env, target: {type, id, name}, rule: {id, name, metric, unit}, severity, from_state?, state: PENDING\|FIRING\|ACKED\|RESOLVED\|NO_DATA, reason?: condition\|cleared\|escalated\|acked\|resolved\|target_gone\|rule_disabled\|rule_deleted\|no_data\|data_returned, value, threshold, duration_s, deliveries: [{channel_id, status, attempts, last_error_code}], acked_by?, acked_at?, note?, deeplink }]` | 전 앱은 `/overview/alerts`. `reason`은 전이 사유(닫힌 목록, `alert_events.reason` V009, 그 이전 행은 null, C-227 (3)·C-228 (2)). `rule` {id, name, metric, unit}은 이벤트·`/overview/alerts`·대시보드 `firing[]`·WS `alert` push 공통(C-228 (2)·C-230 (5)). 가산(C-274): `inhibited_by: {event_id, rule_id, rule_name}\|null`(억제가 이 전이의 통지를 보류했으면 원인 발화), `deliveries[].policy_id`(정책 채널이면 그 정책, 규칙 채널이면 null). 가산(C-284 (7)): `deliveries[].target_kind: channel\|team\|user`·`target_id`(채널·조직·사용자)·`recipient_user_id`(사람에게 간 메일만), 사람에게 간 메일은 `channel_id`가 null. 주소는 어디에도 없다(SEC-96) |
-| `POST /alerts/events/{eventId}/ack` (A) | operator | `{ note?(512자, UTF-8 1KB 이내) }` | 200 | FIRING만 → 409. 메모는 `alert_events.ack_note` VARCHAR(512)(C-226 (7)) |
-| `GET /alerts/mutes` · `POST /alerts/mutes` (A) · `DELETE /alerts/mutes/{id}` (A) | operator | `{ target: {app?, env?, instance?, rule?}, from, to, reason }` | | 최대 30일 |
+| `POST /alerts/events/{eventId}/ack` (A) | operator | `{ note?(512자, UTF-8 1KB 이내), expires_in_hours?: 1\|4\|8\|24 }` | 200 `{event_id, state: ACKED, acked_by, acked_at, note, expires_at\|null}` | FIRING만 → 409. 메모는 `alert_events.ack_note` VARCHAR(512)(C-226 (7)). 만료가 오면 아직 발생 중이면 FIRING(사유 `ack_expired`) + 'ACK 만료' 통지(C-285 (4)) |
+| `POST /alerts/events/{eventId}/unack` (A) | operator | - | 200 `{event_id, state: FIRING}` | ACKED만 → 409 `invalid_state`(`state`/`not_acked`). 사유 `unacked`, 통지 없음, 재통지·에스컬레이션 시계 재시작. 감사 `RULE_UNACKED`(C-285 (4)) |
+| `POST /alerts/events/bulk-ack` (A) | operator | `{ event_ids(1~100), note?, expires_in_hours? }` | 200 `{ items: [{event_id, result: acked\|not_found\|not_firing, mute_id: null}] }` 요청 순서 | 101개는 400 `limit_exceeded`. 볼 수 없는 앱은 `not_found`. 항목마다 감사 `RULE_ACKED`(`bulk: true`) |
+| `POST /alerts/events/bulk-mute` (A) | operator | `{ event_ids(1~100), to, from?(기본 지금), reason? }` | 200 `{ items: [{event_id, result: muted\|duplicate\|not_found\|limit_exceeded, mute_id}] }` | 항목의 (규칙, 앱, env, 인스턴스)마다 1회 음소거(점검 창 origin `mute`), 같은 대상은 `duplicate`(앞 항목의 `mute_id`). 감사 `MUTE_CREATED` |
+| `GET /alerts/events/{eventId}/captures` | viewer | - | `[{ capture_id, kind: thread_dump\|heap_histogram, instance_id, instance_name(untrusted), command_id\|null, command_status\|null, skip_reason\|null, created_at }]` | 그 발화의 자동 증거(C-285 (6)). 결과 본문은 `GET /commands/{commandId}/result`(운영자 이상 + 앱 범위, 히스토그램은 관리자, SEC-97). 볼 수 없는 앱은 404 |
+| `GET /alerts/mutes` · `POST /alerts/mutes` (A) · `DELETE /alerts/mutes/{id}` (A) | operator | `{ target: {app?, env?, instance?, rule?}, from, to, reason }` | | 최대 30일. 모양은 그대로이고 저장은 origin `mute`인 1회 점검 창이다: 평가를 멈추지 않고 통지만 보류(C-285 (2)). 대상에 앱이 없으면 인스턴스·규칙의 앱, 그것도 없으면 모든 앱(`all` 범위만). 점검 창 200개 한도 → 400 `limit_exceeded` |
+| `GET /alerts/maintenance` | viewer | `status?: active\|upcoming\|recurring\|past` | `[{ id, name, reason, origin: maintenance\|mute, scope: {all_apps, app_ids, app_groups, team_ids, envs, instance_ids, rule_ids}, schedule: {kind: once\|weekly, starts_at, ends_at, days: [mon..sun], start_time, duration_minutes, until, time_zone}, status, current\|null, next\|null, last\|null, ended_early_at, created_by, created_at, updated_at, version }]` | ≤ 200(C-285 (2)). `listed` 사용자는 범위의 앱(현재 풀이)이 모두 보이는 창만, `all_apps` 창은 안 보임. 지난 창은 30일 보관 |
+| `GET /alerts/maintenance/{windowId}` | viewer | - | 창 | 안 보이면 404 |
+| `POST /alerts/maintenance` (A) · `PUT /alerts/maintenance/{windowId}` (A) | operator | `{ name(1~100), reason?(≤ 512), scope: {all_apps?, app_ids?, app_groups?, team_ids?, envs?, instance_ids?, rule_ids?}(목록 ≤ 50, 앱 범위 하나 이상), schedule: {kind, starts_at?, ends_at?, days?, start_time?(HH:mm, 서버 표시 시간대), duration_minutes?(5~1,440), until?}, version?(PUT) }` | 201 · 200 창 | 400 필드별(`scope`/`empty`, `schedule.ends_at`/`longer_than_30_days`·`in_the_past` 등), `all_apps`는 `all` 범위만(403), 범위 앱이 안 보이면 404, 201번째 400 `limit_exceeded`, 버전 불일치 409. 감사 `MAINTENANCE_CREATED`·`MAINTENANCE_CHANGED` |
+| `POST /alerts/maintenance/{windowId}/end` (A) | operator | - | 200 창 | 활성 창만(아니면 409 `state`/`not_active`). 1회는 지금 종료, 주간은 진행 중 발생만 건너뜀. 감사 `MAINTENANCE_CHANGED` |
+| `DELETE /alerts/maintenance/{windowId}` (A) | operator | - | 204 | 활성 창은 삭제와 함께 끝(종료 이벤트). 감사 `MAINTENANCE_DELETED` |
+| `GET /alerts/health` | viewer | - | `{ findings: [{ kind, severity: critical\|warn\|info, target_type, target_id, target_name(untrusted), app_id, link }], critical, warn, info }` | 장애 때 알림이 가지 않을 설정(C-285 (5)): `rule_no_recipients`·`rule_no_data`·`alert_unacked`·`channel_failing`·`channel_never_succeeded`·`channel_unused`·`team_no_recipients`·`team_members_without_email`·`smtp_missing`·`maintenance_long`·`app_no_rules`·`escalation_step_empty`. 전역 객체는 `all` 범위만, 나머지는 볼 수 있는 앱만. ≤ 500 |
 | `GET /alerts/stats` | viewer | `days: 7\|30`, `app?` | `[{ rule_id, name, firings, avg_duration_s, avg_time_to_ack_s, avg_time_to_resolve_s }]` | 노이즈 규칙 식별용 |
-| `GET /alerts/routing/policies` | viewer | - | `[{ policy_id, position, name, enabled, matchers: [{label, op: =\|!=\|in\|glob, value?, values?}], channels[], teams[], users[], continue, group_by\|null, renotify_interval\|null, version, created_at, updated_at, updated_by_name }]` 평가 순서 | ≤ 100. 라벨 라우팅(C-274, 12 §5.8). 이름·조건 라벨·값은 untrusted |
-| `POST /alerts/routing/policies` (A) | operator | `{ name, enabled?, matchers?(≤ 8, AND, 없으면 모든 통지), channels?(≤ 10), teams?(≤ 10, 조직 id: 그 조직의 통지 설정대로, C-284 (5)), users?(≤ 20, 사용자 id: 이메일), continue?(기본 false), group_by?(≤ 10, 없으면 app·env·severity), renotify_interval?(0s 또는 ≥ 5m, 없으면 규칙 값) }` | 201, 맨 뒤에 추가 | 400 `invalid_request` 필드별 상세(`matchers[1].values`/`too_many`, `channels`/`channel_not_found`, `teams`/`team_not_found`, `users`/`user_not_found` 등), 101번째는 400 `limit_exceeded`(`policies`/`max_100`). `in` 값 ≤ 20·각 1~256자, `glob` 1~64자(`*`·`?`만, 정규식 없음) |
+| `GET /alerts/routing/policies` | viewer | - | `[{ policy_id, position, name, enabled, matchers: [{label, op: =\|!=\|in\|glob, value?, values?}], channels[], teams[], users[], continue, group_by\|null, renotify_interval\|null, renotify_max, escalation: [{after_minutes, include_warn, channels[], teams[], users[]}], version, created_at, updated_at, updated_by_name }]` 평가 순서 | ≤ 100. 라벨 라우팅(C-274, 12 §5.8). 이름·조건 라벨·값은 untrusted |
+| `POST /alerts/routing/policies` (A) | operator | `{ name, enabled?, matchers?(≤ 8, AND, 없으면 모든 통지), channels?(≤ 10), teams?(≤ 10, 조직 id: 그 조직의 통지 설정대로, C-284 (5)), users?(≤ 20, 사용자 id: 이메일), continue?(기본 false), group_by?(≤ 10, 없으면 app·env·severity), renotify_interval?(0s 또는 ≥ 5m, 없으면 규칙 값), renotify_max?(0~100, 0 무제한, C-285 (3)), escalation?(≤ 3단계: after_minutes 5~1,440 증가, include_warn?, channels ≤ 10, teams ≤ 10, users ≤ 20) }` | 201, 맨 뒤에 추가 | 400 `invalid_request` 필드별 상세(`matchers[1].values`/`too_many`, `channels`/`channel_not_found`, `teams`/`team_not_found`, `users`/`user_not_found` 등), 101번째는 400 `limit_exceeded`(`policies`/`max_100`). `in` 값 ≤ 20·각 1~256자, `glob` 1~64자(`*`·`?`만, 정규식 없음) |
 | `PUT /alerts/routing/policies/{policyId}` (A) · `DELETE …/{policyId}` (A) | operator | 정책 전체 | 200 · 204 | 순서는 유지, 삭제하면 뒤 정책이 한 칸씩 앞으로 |
 | `PUT /alerts/routing/policies/order` (A) | operator | `{ policy_ids: [모든 정책 id를 한 번씩, 새 순서] }` | 200 정책 목록 | 저장된 정책 집합과 다르면 409 `invalid_state`(`policy_ids`/`not_current`), 중복 400 |
 | `GET /alerts/routing/inhibitions` | viewer | - | `[{ inhibition_id, name, enabled, source: [matcher], target: [matcher], equal: [label], version, created_at, updated_at, updated_by_name }]` | ≤ 50 |
@@ -384,13 +394,18 @@
   "channels": {"warn": ["ch-slack-ops"], "critical": ["ch-slack-ops", "ch-webhook-sms"]},
   "renotify_interval": "30m", "runbook_url": "https://wiki/runbook/p95",
   "message_template": "{{app}}/{{env}} {{service}} p95 {{value}}ms >= {{threshold}}ms for {{duration}} {{link}}",
-  "labels": {"team": "payments"}
+  "labels": {"team": "payments"},
+  "renotify_max": 0, "on_fire_capture": "none", "declare_incident": "off"
 }
 ```
 
+C-285 규칙 옵션: `renotify_max` 0(무제한)~100(재통지 상한, 통지에 '반복 n회째'), `on_fire_capture` none\|thread_dump\|thread_dump_and_histogram(critical FIRING 진입 때 에피소드당 1회 서버가 행위자 `system`으로 명령, 서버·SLO 규칙은 400 `on_fire_capture`/`not_for_target`), `declare_incident` off\|on_critical(장애 선언, 장애 레인이 처리). 응답에 항상 있다.
+
 `metric`은 F-S31 지표 이름 문자열이다(oasdiff 호환을 위해 열거형이 아니라 string, C-228 (2)). `AlertRuleRef.metric`·`unit`(ms\|seconds\|days\|ratio\|score\|count\|per_second\|state)은 표시 전용이다.
 
-허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`, `link`, `runbook`, `rule`, 그리고 `labels.<key>`(통지의 라벨, C-274). 그 외 참조는 422.
+허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`, `link`, `runbook`, `rule`, `ack_link`(ACK 대화상자 링크, C-285 (3)), 그리고 `labels.<key>`(통지의 라벨, C-274). 그 외 참조는 422.
+
+이벤트·활성 알림 가산(C-285): `GET /alerts/events` 항목에 `held_by_maintenance: {id, name}\|null`(점검 창이 이 전이의 통지를 보류함), `ack_expires_at`(ACKED 행), `reason`에 `unacked`·`ack_expired`, `deliveries[].escalation_step`(1~3\|null). `/overview/alerts`·대시보드 `firing[]` 항목(AlertEventItem)에 `ack_expires_at`·`held_by_maintenance`. 이벤트 API(14 §4.12) 형식에 `maintenance`(detail `{phase: start\|end, window_id, origin}`). 조직 통지 설정(14 §4.14 `PUT /admin/teams/{teamId}/notifications`)에 `escalation`(≤ 2단계, 없으면 유지, `[]`는 삭제). 웹훅 본문 가산: `items[].notice`·`items[].repeat`·`alert.escalation_step`·`ack_link`(12 §5.5).
 
 `labels`(C-274 (1)): 규칙 자체 라벨, ≤ 10개, 키 `^[a-z_][a-z0-9_]{0,31}$`, 내장 라벨 이름(`app`·`env`·`app_group`·`severity`·`rule`·`metric`·`target_type`·`instance`·`service`·`host`)은 400 `labels.<key>`/`reserved_key`, 값 1~64자. 응답은 키 순서로 항상 객체(없으면 `{}`). 웹훅 본문은 `alert.labels`(모든 항목에 공통인 라벨)와 `items[].labels`를 더한다(`schema_version` 1 유지).
 
@@ -515,6 +530,48 @@
 - 화면의 10초 자동 새로고침이 검색·막대를 다시 부르므로 검색은 레이트 버킷 HEAVY가 아니다(조회 타임아웃·범위·행 상한으로 제한). 내보내기만 HEAVY.
 - 메시지·스택·MDC·로거·스레드는 수집 텍스트다(`x-argos-untrusted`, UI는 텍스트로만 렌더).
 - 보존: `GET/PUT /admin/settings/retention`에 `logs_days`(1~90) 추가.
+
+### 4.21 SLO (ADR-0010 C-285 (9))
+
+뷰어 읽기, 운영자 쓰기. 앱 범위(C-276 `AppAccessPolicy`: 볼 수 없는 앱의 SLO와 `app` 질의는 404, 목록에서 빠짐). 상태 값은 서버가 1분마다 `app_stat_1m/1h`·`service_stat_1m/1h`로 계산한 것이다(12 §5.10). 비율은 0..1(`budget_remaining`은 초과 시 음수), 목표는 퍼센트, 소진 속도는 배수. 요청이 필요한 값은 요청이 없으면 null(데이터 없음).
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /slos` | viewer | `app?`, `team?`(조직 id\|`mine`: 그 조직이 담당 조직인 SLO와 그 조직 담당 서비스의 SLO, C-284 (3)), `state?: healthy\|at_risk\|exhausted\|no_data` | `[Slo]` 소진 → 위험 → 정상 → 데이터 없음, 앱·이름순. `Slo` = `{ id(정수), name, description, app_id, app_name, app_env, service_id\|null(문자열 키), service_name, env, sli_type: availability\|latency, latency_threshold: apdex_t\|apdex_4t\|null, target_percent, window_days, team_id, team_name, max_burn_rate, status: { state, sli, total, good, bad, allowed_bad, budget_remaining, burn_rates: { 5m, 30m, 1h, 6h, 24h }, window_from, window_to, evaluated_at\|null }, created_at, updated_at }` | `x-argos-limits` rows 500, timeout 10초. `meta.truncated`. 모르는 조직 400 `filter_invalid`(`team: not_found`) |
+| `POST /slos` (A: `SLO_CREATED`) | operator | `{ name(1~100, 한 줄), description?(≤ 1,000), app_id, service_id?(문자열 키), env?(앱의 env), sli_type, latency_threshold?(latency면 필수, availability면 금지), target_percent(90~99.99, 소수 둘째 자리), window_days: 7\|28\|30, team_id? }` | 201 `Slo`(곧바로 계산한 상태 포함) | 필드마다 400 detail(`unknown_field`, `name: length\|invalid`, `target_percent: out_of_range`, `window_days: unsupported_value`, `latency_threshold: required\|not_for_availability`, `env: not_the_app_env`, `service_id: not_found`, `team_id: not_found`, `app_id: not_found`), 상한 400 `limit_exceeded`(`slos: too_many` 500, `too_many_for_app` 50), 이름 중복 409 `already_exists`(`name: taken`), 볼 수 없는 앱 404 |
+| `GET /slos/{sloId}` | viewer | - | `{ slo: Slo, rules: [{ id, name, metric: slo_burn_rate\|slo_budget_remaining, enabled, window, operator, warn, critical }], apdex_t_ms }`(지연 SLI면 지금 적용 중인 Apdex T) | rows 1, timeout 10초. 없거나 숨김 앱이면 404 |
+| `GET /slos/{sloId}/series` | viewer | - | `{ from, to, step_seconds: 3600, points: [{ ts, total, bad, sli, budget_remaining }] }`(SLO 창의 시간마다, 오래된 순, 예산은 창 시작부터 누적한 나쁨을 창 전체 허용 나쁨으로 나눔) | `x-argos-limits` range 30d, rows 721, timeout 10초 |
+| `PUT /slos/{sloId}` (A: `SLO_CHANGED`) | operator | 생성과 같은 본문(전체 교체) | 200 `Slo` | 앱은 바꿀 수 없다(400 `app_id: immutable`). 연결된 소진 속도 규칙 임계가 새 최대 소진 속도를 넘으면 400 `target_percent: rule_threshold_above_max_burn_rate` |
+| `DELETE /slos/{sloId}` (A: `SLO_DELETED`, `RULE_DELETED`) | operator | - | 204 | 연결된 알림 규칙도 soft 삭제(알림 이력은 남음) |
+| `POST /slos/{sloId}/alert-rules` (A: `RULE_CREATED`) | operator | - | 201 `{ created: [{ kind: fast\|slow, rule_id, name }], skipped: [{ kind, reason: exists\|threshold_above_max_burn_rate }] }` | 빠름(`slo_burn_rate` 1h, critical > 14.4)·느림(6h, warn > 6)을 규칙 API와 같은 검증·이력으로 만든다. 채널 없음 |
+
+알림 규칙(4.13)의 `target.type`에 `slo`(`ids` = SLO id 하나), 지표에 `slo_burn_rate`(단위 `factor`)·`slo_budget_remaining`(단위 `ratio`)이 더해진다. `AlertRuleRef.unit`·`AlertTarget.type` 열거에도 `factor`·`slo`가 더해진다.
+
+### 4.22 장애 (ADR-0010 C-285 (8))
+
+뷰어 읽기, 운영자 선언·수정·노트·알림 연결, 관리자 삭제. 보는 범위: 연결 앱 중 하나라도 볼 수 있으면 보이고, 앱 없는 장애는 `all` 범위만. 그 밖은 404 `not_found`(C-276, 없는 장애와 같다). 보이는 장애의 숨긴 앱은 `restricted_apps` 개수로만 나오고, 숨긴 앱의 알림·이벤트·명령·증거는 응답에 없다. 운영자 텍스트(제목·영향·노트·요약·원인·사후 분석)는 평문(줄바꿈 보존, HTML 아님)이다. `Incident` = `{ incident_id, number, name: "INC-<n>", title, severity: SEV1|SEV2|SEV3|SEV4, status: active|stable|resolved, commander_id|null, commander_name|null, declared_by|null, declared_by_name|null, source: manual|alert|auto, source_event_id|null, started_at, stable_at|null, resolved_at|null, reopen_until|null(해결 + 7일), impact|null, customer_impact_start|null, customer_impact_end|null, summary|null, root_cause|null, postmortem|null, apps: [{ app_id, name, env, deleted }], restricted_apps, channels: [{ channel_id, name }], alert_count, note_count, created_at, updated_at, updated_by_name|null }`. 목록 행 `IncidentSummary`는 텍스트·채널을 뺀 같은 필드.
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /incidents` | viewer | `status?`(쉼표 목록 `active,stable,resolved,open`: open = active+stable), `severity?`, `app?`(그 앱이 연결된 장애, 숨김 앱이면 404), `team?`(조직 id\|`mine`, C-284 (3): 조직 담당 앱이 연결된 장애, 앱 없는 장애 제외), `from?`·`to?`(시작 시각), `alert_event?`(그 알림이 연결된 장애), `cursor?`, `limit?`(기본 50, ≤ 200) | `[IncidentSummary]` 시작 최신순, `meta.next_cursor` | rows 200, timeout 10초 |
+| `GET /incidents/stats` | viewer | `team?` | `{ severities: [{ severity, last_30d, last_90d }], resolved_30d, mttr_30d_s\|null, resolved_90d, mttr_90d_s\|null, active, stable }`(최근 N일에 시작한 장애, 평균 해결 시간 = 해결된 건의 시작 → 해결 평균 초) | range 90d, timeout 10초 |
+| `GET /incidents/open-count` | viewer | - | `{ active, stable }`(볼 수 있는 진행 중 장애, 조직 필터 없음: 셸 상단 배지) | |
+| `GET /incidents/commanders` | operator | - | `[{ id, name }]` 활성 운영자·관리자 이름순 ≤ 2,000 | 지휘자는 장애를 볼 수 있어야 한다(저장 때 검사) |
+| `POST /incidents` (A: `INCIDENT_DECLARED`) | operator | `{ title?(1~200), severity?, app_ids?(≤ 20), commander_id?(기본 호출자), started_at?(기본 알림 시각 또는 지금, 30일 전까지, 미래 불가), impact?(≤ 2,000), customer_impact_start?, customer_impact_end?, channel_ids?(≤ 10), alert_event_id? }`. `alert_event_id`가 있으면 그 알림을 연결하고 제목(규칙 이름)·심각도(critical SEV2, warn SEV3)·앱·시작의 기본값이 된다. 없으면 `title`·`severity` 필수 | 201 `Incident` | 볼 수 없는 앱·알림은 404, 앱 없는 장애를 `listed`가 선언하면 403 `forbidden`(`app_access: all_required`), 진행 중 100건이면 400 `limit_exceeded`(`incidents: too_many_open`), 지휘자 400 `commander_id: not_found\|inactive\|role_too_low\|no_access`. 선언은 고른 채널과 담당 조직에 통지(12 §5.11) |
+| `GET /incidents/{incidentId}` | viewer | - | `Incident` | rows 1 |
+| `PATCH /incidents/{incidentId}` (A: `INCIDENT_UPDATED`) | operator | `{ title?, severity?, status?, commander_id?, started_at?, impact?, customer_impact_start?, customer_impact_end?, summary?(≤ 20,000), root_cause?, postmortem?, app_ids?, channel_ids? }`. 없는 필드는 그대로, 빈 문자열은 선택 텍스트·시각을 비운다. `app_ids`는 볼 수 있는 앱 부분을 바꾸고 숨긴 앱은 남는다 | 200 `Incident` | 상태: active ↔ stable, → resolved, resolved → active(7일 안) 그 밖 409 `invalid_state`(`status: not_allowed`·`reopen_window_passed`·`conflict`), 재개 시 100건 상한. 상태·심각도 변경은 통지 |
+| `DELETE /incidents/{incidentId}` (A: `INCIDENT_DELETED`) | admin | - | 204 | 노트·연결 함께 삭제 |
+| `GET /incidents/{incidentId}/timeline` | viewer | - | `[IncidentTimelineEntry]` 시각순: `{ entry_id, ts, type: note\|incident\|alert\|event\|command\|evidence, kind, text\|null(노트), author_id, actor, app_id, app_name, instance_id, instance_name, rule_id, rule_name, severity, from_state, to_state, event_id, command_id, status(명령), title·version(이벤트), detail: {문자열 맵} }`. `meta.from`·`to` = 읽기 전용 원천의 창 [시작 − 30분, 해결(또는 지금) + 10분] | rows 5,000(`meta.truncated`), timeout 10초. 명령은 종류·행위자·상태만(결과 본문 없음) |
+| `POST /incidents/{incidentId}/notes` (A: `INCIDENT_UPDATED`) | operator | `{ text(1~4,000), ts?(기본 지금, 시작 24시간 전까지 소급, 미래 불가) }` | 201 `IncidentTimelineEntry` | 1,000개면 400 `limit_exceeded`(`notes: too_many`) |
+| `DELETE /incidents/{incidentId}/notes/{noteId}` (A: `INCIDENT_UPDATED`) | operator | - | 204 | 작성자·관리자만(403 `not_owner`) |
+| `GET /incidents/{incidentId}/alerts` | viewer | - | `[IncidentLinkedAlert]` `{ event_id, event_ts, rule_id, rule_name, app_id, app_name, env, target_kind, target_name, instance_id, severity, auto, attached_at, attached_by_name, current_state, current_ts }`(같은 규칙·대상의 마지막 전이 상태) | rows 500 |
+| `POST /incidents/{incidentId}/alerts` (A: `INCIDENT_UPDATED`) | operator | `{ event_id }` | 204(이미 연결이면 변화 없음) | 볼 수 없는 알림 404, 500개면 400 `alerts: too_many` |
+| `DELETE /incidents/{incidentId}/alerts/{eventId}` (A: `INCIDENT_UPDATED`) | operator | - | 204 | 연결 안 됐거나 볼 수 없으면 404 |
+| `GET /incidents/{incidentId}/changes` | viewer | - | `[IncidentChange]` `{ change_id, ts, kind: deploy\|config\|kill_switch\|agent_restart\|instance_down\|retention_emergency\|disk, app_id, app_name, instance_id, instance_name, version, actor, rule_id, rule_name, seconds_before }` 가까운 순. `meta.from`·`to` = 시작 전 60분 | range 1h, rows 200. 증상(응답 시간·에러) 없음 |
+| `GET /incidents/{incidentId}/postmortem/draft` | viewer | - | `{ text }`(평문, Markdown 제목) | 수집 텍스트 없음(SEC-39) |
+| `GET /incidents/{incidentId}/postmortem.md` | viewer | - | `text/markdown` 첨부 `INC-<n>-postmortem.md`, `Cache-Control: no-store`(`<`·`>` 이스케이프) | OpenAPI 린트 규칙 7의 내려받기 예외(`BINARY_DOWNLOADS`) |
+
+웹훅 본문(16 §8.4)은 `alert.kind`에 `incident`가 더해진다(장애 통지: `items` 빈 배열, `alert.labels` = `incident`·`incident_severity`·`incident_status`, schema_version 1 가산).
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
@@ -651,6 +708,8 @@
 | 리포트 예약 생성·수정·삭제(4.19) | - | ○ | ○ |
 | 로그 검색·막대·로거·트레이스 로그(4.20, C-280) | ○ | ○ | ○ |
 | 로그 CSV 내보내기(4.20) | ○(감사) | ○(감사) | ○(감사) |
+| SLO 목록·조회·차트(4.21, C-285 (9)) | ○ | ○ | ○ |
+| SLO 생성·수정·삭제·소진 속도 알림 만들기(4.21, 그 앱을 볼 수 있어야 함) | - | ○ | ○ |
 | 설정 토큰 부트스트랩 | public(토큰) | | |
 
 - 권한 매트릭스 테스트는 OpenAPI `x-argos-role`에서 생성한다(3역할 × 전 operation, 허용은 2xx/4xx 비403, 거부는 403). 원천은 springdoc 런타임 스펙과 커밋된 `docs/api/openapi.yaml` 둘 다다(C-110). 역할 표기 없는 operation은 린트 실패(SEC-49).

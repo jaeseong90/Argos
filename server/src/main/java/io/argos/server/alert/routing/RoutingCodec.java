@@ -69,7 +69,9 @@ public final class RoutingCodec {
           "group_by",
           "renotify_interval",
           "teams",
-          "users");
+          "users",
+          "escalation",
+          "renotify_max");
 
   /** Fields of an inhibition rule. */
   public static final Set<String> INHIBITION_FIELDS =
@@ -104,6 +106,8 @@ public final class RoutingCodec {
    * @param renotifyInterval its renotify interval, or null for the rule's
    * @param teams its team targets (C-284 (5))
    * @param users its user targets (C-284 (5))
+   * @param escalation its escalation steps (ADR-0010 C-285 (3))
+   * @param renotifyMax its renotify limit per firing, 0: unlimited (C-285 (3))
    */
   public record PolicySpec(
       String name,
@@ -114,12 +118,40 @@ public final class RoutingCodec {
       List<String> groupBy,
       Duration renotifyInterval,
       List<UUID> teams,
-      List<UUID> users) {
+      List<UUID> users,
+      List<EscalationStep> escalation,
+      int renotifyMax) {
 
     /** Copies. */
     public PolicySpec {
       teams = teams == null ? List.of() : List.copyOf(teams);
       users = users == null ? List.of() : List.copyOf(users);
+      escalation = escalation == null ? List.of() : List.copyOf(escalation);
+    }
+
+    /** A policy spec without escalation steps and renotify limit (before C-285). */
+    public PolicySpec(
+        String name,
+        boolean enabled,
+        List<LabelMatcher> matchers,
+        List<UUID> channels,
+        boolean continueMatching,
+        List<String> groupBy,
+        Duration renotifyInterval,
+        List<UUID> teams,
+        List<UUID> users) {
+      this(
+          name,
+          enabled,
+          matchers,
+          channels,
+          continueMatching,
+          groupBy,
+          renotifyInterval,
+          teams,
+          users,
+          List.of(),
+          0);
     }
 
     /** A policy spec with channels only (before C-284). */
@@ -140,7 +172,9 @@ public final class RoutingCodec {
           groupBy,
           renotifyInterval,
           List.of(),
-          List.of());
+          List.of(),
+          List.of(),
+          0);
     }
 
     /** The policy at {@code position}. */
@@ -156,7 +190,9 @@ public final class RoutingCodec {
           groupBy,
           renotifyInterval,
           teams,
-          users);
+          users,
+          escalation,
+          renotifyMax);
     }
   }
 
@@ -212,9 +248,30 @@ public final class RoutingCodec {
         renotify = null;
       }
     }
+    int renotifyMax = 0;
+    JsonNode rm = node.get("renotify_max");
+    if (rm != null && !rm.isNull()) {
+      if (!rm.isIntegralNumber() || rm.intValue() < 0 || rm.intValue() > 100) {
+        e.add("renotify_max", "out_of_range");
+      } else {
+        renotifyMax = rm.intValue();
+      }
+    }
     e.throwIfAny();
+    List<EscalationStep> escalation =
+        EscalationStep.parse(node.get("escalation"), "escalation", EscalationStep.MAX_POLICY_STEPS);
     return new PolicySpec(
-        name.strip(), enabled, matchers, channels, cont, groupBy, renotify, teams, users);
+        name.strip(),
+        enabled,
+        matchers,
+        channels,
+        cont,
+        groupBy,
+        renotify,
+        teams,
+        users,
+        escalation,
+        renotifyMax);
   }
 
   /** Parses a stored policy {@code spec}. */
@@ -246,6 +303,8 @@ public final class RoutingCodec {
     p.teams().forEach(id -> teams.add(id.toString()));
     ArrayNode users = o.putArray("users");
     p.users().forEach(id -> users.add(id.toString()));
+    o.set("escalation", EscalationStep.toJson(p.escalation()));
+    o.put("renotify_max", p.renotifyMax());
     return o;
   }
 
@@ -260,7 +319,9 @@ public final class RoutingCodec {
         p.groupBy(),
         p.renotifyInterval(),
         p.teams(),
-        p.users());
+        p.users(),
+        p.escalation(),
+        p.renotifyMax());
   }
 
   // --- inhibition rules -----------------------------------------------------------------------

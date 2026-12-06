@@ -95,10 +95,11 @@ class AlertTemplatesIT {
 
   @Test
   @DisplayName(
-      "T-SV-033 apply recommended rules: an application created without the API gets the 9"
-          + " application templates (10 rules) and recommended_rules_applied = true; the batch"
-          + " template follows its first BATCH transaction; 14 template keys in all; no duplicates"
-          + " on a second run or an explicit apply")
+      "T-SV-033, T-SV-084a apply recommended rules: an application created without the API gets"
+          + " the 10 application templates (11 rules, the stuck request of ADR-0010 C-285 (7)"
+          + " included) and recommended_rules_applied = true; the batch template follows its first"
+          + " BATCH transaction; 15 template keys in all; no duplicates on a second run or an"
+          + " explicit apply")
   void recommendedRules() throws Exception {
     AgentTokens.IssuedToken token = stack.app("tmpl-shop");
     int appId = token.appId();
@@ -114,6 +115,7 @@ class AlertTemplatesIT {
             "active_transactions/active_ratio_to_max_threads",
             "connection_pool/jdbc_pool_waiting",
             "connection_pool/jdbc_pool_usage_ratio",
+            "stuck_request/active_longest_ms",
             "heap/jvm_heap_used_ratio",
             "gc_pause/jvm_gc_pause_ratio",
             "ext_timeout/ext_call_timeout_ratio",
@@ -124,7 +126,7 @@ class AlertTemplatesIT {
         .containsExactly(List.of("prod"));
     stack.engine().housekeepingNow();
     assertThat(stack.rows("SELECT count(*) FROM argos.alert_rules WHERE app_id = ?", appId))
-        .containsExactly(List.of(10L));
+        .containsExactly(List.of(11L));
 
     try (FakeAgent a = stack.agent(token, "tmpl-shop", "batch-host:1")) {
       assertThat(a.connect().accepted()).isTrue();
@@ -150,8 +152,9 @@ class AlertTemplatesIT {
             appId)) {
       keys.add((String) r.get(0));
     }
-    // The 14 recommended templates; the JVM crash template (C-282 (2)) is applied only when chosen.
-    assertThat(keys).hasSize(14);
+    // The 15 recommended templates (the stuck request of C-285 (7) included); the JVM crash
+    // template (C-282 (2)) is applied only when chosen.
+    assertThat(keys).hasSize(15);
     assertThat(keys)
         .containsExactlyInAnyOrderElementsOf(
             DefaultTemplates.standard().all().stream()
@@ -175,16 +178,17 @@ class AlertTemplatesIT {
 
   @Test
   @DisplayName(
-      "T-SV-033 template difference: a stored rule made from template version 1 has no difference"
-          + " to the current templates and shows the changed fields against a version 2 of its"
-          + " template")
+      "T-SV-033 template difference: a stored rule made from the current template version (2 since"
+          + " ADR-0010 C-285 (6)) has no difference to the current templates and shows the changed"
+          + " fields against a version 3 of its template")
   void templateDifference() throws Exception {
     AgentTokens.IssuedToken token = stack.app("tmpl-diff");
     stack.engine().housekeepingNow();
     UUID ruleId = stack.templateRule(token.appId(), "p95_latency");
     AlertRuleService rules = stack.server.bean(AlertRuleService.class);
     AlertRuleService.RuleDetail detail = rules.get(ruleId);
-    assertThat(detail.rule().spec().templateVersion()).isEqualTo(1);
+    // p95_latency is version 2 since its thread dump on critical (ADR-0010 C-285 (6)).
+    assertThat(detail.rule().spec().templateVersion()).isEqualTo(2);
     assertThat(detail.templateDiff()).isEmpty();
     assertThat(detail.history()).extracting(h -> h.version()).containsExactly(1);
 
@@ -197,12 +201,12 @@ class AlertTemplatesIT {
       bumped.add(
           t.key().equals("p95_latency")
               ? new Template(
-                  t.key(), t.name(), 2, t.appliesWhen(), List.of(new Part(Scope.APP, v2)))
+                  t.key(), t.name(), 3, t.appliesWhen(), List.of(new Part(Scope.APP, v2)))
               : t);
     }
     TemplateDiff.Diff diff =
         TemplateDiff.of(detail.rule().spec(), new DefaultTemplates(bumped)).orElseThrow();
-    assertThat(diff.templateVersion()).isEqualTo(2);
+    assertThat(diff.templateVersion()).isEqualTo(3);
     assertThat(diff.changes())
         .extracting(TemplateDiff.Change::field)
         .containsExactly("window", "min_samples");

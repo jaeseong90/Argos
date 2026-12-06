@@ -16,6 +16,13 @@ import {
   type MatcherOp,
 } from '../../../api/alertRouting';
 import { isApiError } from '../../../api/errors';
+import {
+  checkRows,
+  ESCALATION_LIMITS,
+  rowsOf,
+  stepsOf,
+  type EscalationRow,
+} from '../common/escalation';
 
 /** A label key: lower case letters, digits and underscores (server AlertLabels.KEY). */
 export const LABEL_KEY = /^[a-z_][a-z0-9_]{0,31}$/;
@@ -58,6 +65,10 @@ export interface PolicyForm {
   readonly groupBy: string;
   /** Duration such as 15m, '0s' never; '' = the rule's interval. */
   readonly renotify: string;
+  /** Renotifications of the policy's own interval per firing at most, '0' unlimited (C-285 (3)). */
+  readonly renotifyMax: string;
+  /** Escalation steps (C-285 (3)). */
+  readonly escalation: readonly EscalationRow[];
 }
 
 export interface InhibitionForm {
@@ -102,6 +113,8 @@ export function emptyPolicyForm(): PolicyForm {
     continueMatching: false,
     groupBy: '',
     renotify: '',
+    renotifyMax: '0',
+    escalation: [],
   };
 }
 
@@ -152,6 +165,8 @@ export function policyFormOf(p: AlertPolicy): PolicyForm {
     continueMatching: p.continue,
     groupBy: p.group_by === null ? '' : p.group_by.join(', '),
     renotify: p.renotify_interval ?? '',
+    renotifyMax: String(p.renotify_max),
+    escalation: rowsOf(p.escalation),
   };
 }
 
@@ -186,6 +201,8 @@ export function policyRequest(form: PolicyForm): AlertPolicyRequest {
   if (form.renotify.trim() !== '') {
     body.renotify_interval = form.renotify.trim();
   }
+  body.renotify_max = Number(form.renotifyMax.trim() === '' ? '0' : form.renotifyMax.trim());
+  body.escalation = stepsOf(form.escalation);
   return body;
 }
 
@@ -328,6 +345,14 @@ export function validatePolicyForm(
     } else if (s !== 0 && s < ROUTING_LIMITS.minRenotifyS) {
       errors.renotify_interval = 'outOfRange';
     }
+  }
+  if (!/^\d{1,3}$/.test(form.renotifyMax.trim()) || Number(form.renotifyMax.trim()) > 100) {
+    errors.renotify_max = 'outOfRange';
+  }
+  for (const [field, e] of Object.entries(
+    checkRows(form.escalation, ESCALATION_LIMITS.policySteps),
+  )) {
+    errors[field] = e === 'tooMany' ? 'tooMany' : 'outOfRange';
   }
   return errors;
 }

@@ -7,9 +7,17 @@ import io.argos.server.alert.api.AlertNotification.Item;
 import io.argos.server.alert.api.AlertNotification.Recipients;
 import io.argos.server.alert.api.AlertNotification.Severity;
 import io.argos.server.alert.api.AlertNotification.UserTarget;
+import io.argos.server.alert.api.AlertTransition;
+import io.argos.server.alert.api.AlertTransitionListener;
 import io.argos.server.alert.api.ChannelHealthEvent;
 import io.argos.server.alert.api.NotificationSink;
+import io.argos.server.alert.capture.FireCapture;
+import io.argos.server.alert.capture.FireCaptureSink;
 import io.argos.server.alert.engine.StateMachine.Change;
+import io.argos.server.alert.maintenance.MaintenanceCoverage;
+import io.argos.server.alert.maintenance.MaintenanceFeed;
+import io.argos.server.alert.maintenance.MaintenanceSchedule;
+import io.argos.server.alert.maintenance.MaintenanceWindow;
 import io.argos.server.alert.metric.AlertMetric;
 import io.argos.server.alert.metric.AlertSampleIntake;
 import io.argos.server.alert.metric.ClickHouseProvider;
@@ -24,6 +32,7 @@ import io.argos.server.alert.metric.SelfProvider;
 import io.argos.server.alert.metric.WindowProvider;
 import io.argos.server.alert.routing.AlertLabels;
 import io.argos.server.alert.routing.Audience;
+import io.argos.server.alert.routing.EscalationStep;
 import io.argos.server.alert.routing.NotificationPolicy;
 import io.argos.server.alert.routing.RoutingConfig;
 import io.argos.server.alert.routing.RoutingConfig.ActiveAlertLabels;
@@ -46,9 +55,8 @@ import io.argos.server.storage.postgres.alert.rule.AlertEventRepository.EventRow
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.AlertRuleRow;
 import io.argos.server.storage.postgres.alert.rule.AlertStateRepository;
+import io.argos.server.storage.postgres.alert.rule.AlertStateRepository.Preparedness;
 import io.argos.server.storage.postgres.alert.rule.AlertStateRepository.StateRow;
-import io.argos.server.storage.postgres.alert.rule.MuteRepository;
-import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.argos.server.storage.query.DictionaryNames;
 import io.argos.server.storage.query.QueryExecutor;
 import io.argos.server.storage.query.lookup.AppDirectory;
@@ -78,13 +86,18 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -126,6 +139,18 @@ import org.springframework.context.event.EventListener;
  * and at the latest every {@value #AUDIENCE_RELOAD_MS} ms; the delivery side checks every user
  * again at the send.
  *
+ * <p>Outage preparedness (ADR-0010 C-285): one place decides whether a notification is held and why
+ * ({@link #hold}): a maintenance window that covers the alert first (evaluation, state transitions
+ * and history go on, {@code alert_events.maintenance_id} names the window), then an inhibition.
+ * When no window covers a still FIRING, unacknowledged alert any more, it gets one "still firing
+ * after maintenance" notice ({@link #releaseHeld}). A RESOLVED is sent only when the firing was
+ * notified. Escalation steps of the matched policies and the owning teams ({@link #escalate}) go
+ * out when an alert stays FIRING without an acknowledgement or a recovery; an acknowledgement can
+ * expire ({@link #expireAcks}) or be taken back ({@link #unack}). A rule's {@code renotify_max}
+ * ends its renotifications; its {@code on_fire_capture} asks the {@link FireCaptureSink} for
+ * evidence once per critical firing. Every stored transition goes to the {@link
+ * AlertTransitionListener} beans on a separate thread.
+ *
  * <p>State lives in memory and is restored from {@code alert_states} at the start. Calls from other
  * threads ({@link #ack}, {@link #reload}, {@link #evaluateNow}) run on the engine thread and wait.
  */
@@ -153,6 +178,9 @@ public final class AlertEngine implements SmartLifecycle {
    */
   static final long AUDIENCE_RELOAD_MS = 30_000;
 
+  /** Stored transitions queued for the listeners at most (more are dropped and counted). */
+  static final int MAX_QUEUED_TRANSITIONS = 10_000;
+
   private static final Logger LOG = LoggerFactory.getLogger(AlertEngine.class);
 
   private static final DateTimeFormatter STARTED_AT =
@@ -162,7 +190,6 @@ public final class AlertEngine implements SmartLifecycle {
   private final AlertRuleRepository ruleStore;
   private final AlertStateRepository stateStore;
   private final AlertEventRepository eventStore;
-  private final MuteRepository muteStore;
   private final AppDirectory apps;
   private final DictionaryNames names;
   private final AlertSampleIntake intake;
@@ -180,6 +207,7 @@ public final class AlertEngine implements SmartLifecycle {
   private final RegistryProvider registry;
   private final SelfProvider self;
   private final MetricRouter router;
+  private volatile LongFunction<String> sloNames = id -> null;
   private final Grouper grouper;
 
   private final Map<UUID, LoadedRule> rules = new LinkedHashMap<>();
@@ -192,6 +220,31 @@ public final class AlertEngine implements SmartLifecycle {
   private final Counter evaluationErrors;
   private final Counter notificationsSubmitted;
   private final Counter notificationsHeld;
+  private final Counter maintenanceHeld;
+  private final Counter transitionsDropped;
+
+  /** Where the maintenance windows come from (C-285 (2)), or null: none. */
+  private volatile MaintenanceFeed maintenanceFeed;
+
+  /** The windows active at the last evaluation (engine thread). */
+  private MaintenanceCoverage coverage = MaintenanceCoverage.NONE;
+
+  /**
+   * The listeners of stored transitions (C-285 cross-lane contract), resolved on the listener
+   * thread at the first transition (beans that depend on the engine are created after it).
+   */
+  private volatile Supplier<List<AlertTransitionListener>> listenerSource = List::of;
+
+  private volatile List<AlertTransitionListener> transitionListeners;
+
+  /** The thread of the transition listeners ({@code argos-alert-transition}). */
+  private volatile ExecutorService transitionExecutor;
+
+  /** Where evidence captures go (C-285 (6)), or null: none. */
+  private volatile FireCaptureSink captureSink;
+
+  /** Per unit key: the renotifies sent per policy with its own renotify interval (C-285 (3)). */
+  private final Map<String, Map<UUID, Integer>> policyRenotifyCount = new HashMap<>();
 
   /** The notification policies and inhibition rules in effect (engine thread). */
   private RoutingConfig routing = RoutingConfig.EMPTY;
@@ -207,7 +260,6 @@ public final class AlertEngine implements SmartLifecycle {
 
   private long audienceLoadedMs = Long.MIN_VALUE / 2;
 
-  private List<MuteRow> mutes = List.of();
   private volatile List<ActiveAlert> active = List.of();
   private volatile boolean running;
   private volatile Thread engineThread;
@@ -232,7 +284,6 @@ public final class AlertEngine implements SmartLifecycle {
       AlertRuleRepository ruleStore,
       AlertStateRepository stateStore,
       AlertEventRepository eventStore,
-      MuteRepository muteStore,
       AppDirectory apps,
       DictionaryNames names,
       SessionRegistry sessions,
@@ -251,7 +302,6 @@ public final class AlertEngine implements SmartLifecycle {
     this.ruleStore = ruleStore;
     this.stateStore = stateStore;
     this.eventStore = eventStore;
-    this.muteStore = muteStore;
     this.apps = apps;
     this.names = names;
     this.intake = intake;
@@ -293,6 +343,14 @@ public final class AlertEngine implements SmartLifecycle {
         Counter.builder("argos.alert.notifications.inhibited")
             .description("Notifications held by an inhibition rule (ADR-0010 C-274)")
             .register(meters);
+    this.maintenanceHeld =
+        Counter.builder("argos.alert.notifications.maintenance")
+            .description("Notifications held by a maintenance window (ADR-0010 C-285 (2))")
+            .register(meters);
+    this.transitionsDropped =
+        Counter.builder("argos.alert.transitions.dropped")
+            .description("Stored transitions not handed to the listeners: queue full (C-285)")
+            .register(meters);
     for (Severity sev : Severity.values()) {
       for (AlertState st :
           List.of(AlertState.PENDING, AlertState.FIRING, AlertState.ACKED, AlertState.NO_DATA)) {
@@ -324,6 +382,20 @@ public final class AlertEngine implements SmartLifecycle {
               engineThread = t;
               return t;
             });
+    ThreadPoolExecutor listeners =
+        new ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(MAX_QUEUED_TRANSITIONS),
+            r -> {
+              Thread t = new Thread(r, "argos-alert-transition");
+              t.setDaemon(true);
+              return t;
+            },
+            (r, pool) -> transitionsDropped.increment());
+    transitionExecutor = listeners;
     executor.execute(this::startOnThread);
     ticks =
         executor.scheduleWithFixedDelay(this::safeCycle, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
@@ -359,8 +431,15 @@ public final class AlertEngine implements SmartLifecycle {
       ticks.cancel(false);
     }
     executor.shutdownNow();
+    ExecutorService listeners = transitionExecutor;
+    if (listeners != null) {
+      listeners.shutdown();
+    }
     try {
       executor.awaitTermination(5, TimeUnit.SECONDS);
+      if (listeners != null) {
+        listeners.awaitTermination(2, TimeUnit.SECONDS);
+      }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
@@ -405,21 +484,134 @@ public final class AlertEngine implements SmartLifecycle {
    * @param note the operator's note, or null
    */
   public AckResult ack(UUID eventId, UUID userId, String username, String note) {
+    return ack(eventId, userId, username, note, null);
+  }
+
+  /**
+   * Acknowledges the firing of {@code eventId} until {@code expiresAt} (ADR-0010 C-285 (4)): when
+   * the acknowledgement expires while the alert still fires, it becomes FIRING again with an "ACK
+   * expired" notice and its escalation clock restarts.
+   *
+   * @param note the operator's note, or null
+   * @param expiresAt when the acknowledgement expires, or null: never
+   */
+  public AckResult ack(UUID eventId, UUID userId, String username, String note, Instant expiresAt) {
     return call(
         () -> {
           for (UnitState s : units.values()) {
             if (eventId.equals(s.eventId) && s.state.active()) {
               LoadedRule lr = rules.get(s.ruleId);
-              Change c = StateMachine.ack(s, userId, username, note, clock.millis());
+              long now = clock.millis();
+              Change c = StateMachine.ack(s, userId, username, note, now);
               if (c == null) {
                 return AckResult.NOT_FIRING;
               }
-              persist(lr, s, c, clock.millis());
-              refreshActive(clock.millis());
+              s.ackExpiresMs = expiresAt == null ? -1 : expiresAt.toEpochMilli();
+              persist(lr, s, c, now, Hold.NONE);
+              afterTransition(lr, s, c, now, Hold.NONE);
+              refreshActive(now);
               return AckResult.ACKED;
             }
           }
           return eventStore.find(eventId).isPresent() ? AckResult.NOT_FIRING : AckResult.NOT_FOUND;
+        });
+  }
+
+  /** The outcome of taking an acknowledgement back. */
+  public enum UnackResult {
+    /** ACKED became FIRING. */
+    UNACKED,
+    /** No such event. */
+    NOT_FOUND,
+    /** The event exists but its alert is not ACKED (409). */
+    NOT_ACKED
+  }
+
+  /**
+   * Takes the acknowledgement of {@code eventId} back (ADR-0010 C-285 (4)): ACKED becomes FIRING,
+   * renotifications and the escalation clock start again from now. No notification is sent.
+   */
+  public UnackResult unack(UUID eventId) {
+    return call(
+        () -> {
+          for (UnitState s : units.values()) {
+            if (eventId.equals(s.eventId) && s.state.active()) {
+              LoadedRule lr = rules.get(s.ruleId);
+              long now = clock.millis();
+              Change c = StateMachine.unack(s, now);
+              if (c == null) {
+                return UnackResult.NOT_ACKED;
+              }
+              s.escalationBaseMs = now;
+              persist(lr, s, c, now, Hold.NONE);
+              afterTransition(lr, s, c, now, Hold.NONE);
+              refreshActive(now);
+              return UnackResult.UNACKED;
+            }
+          }
+          return eventStore.find(eventId).isPresent()
+              ? UnackResult.NOT_ACKED
+              : UnackResult.NOT_FOUND;
+        });
+  }
+
+  /** The source of the maintenance windows (C-285 (2)); set once when the server starts. */
+  public void maintenanceFeed(MaintenanceFeed feed) {
+    this.maintenanceFeed = feed;
+  }
+
+  /**
+   * The listeners of stored transitions (C-285); set once when the server starts, resolved at the
+   * first transition.
+   */
+  public void transitionListeners(Supplier<List<AlertTransitionListener>> source) {
+    this.listenerSource = source == null ? List::of : source;
+    this.transitionListeners = null;
+  }
+
+  /** Where evidence captures go (C-285 (6)); set once when the server starts. */
+  public void captureSink(FireCaptureSink sink) {
+    this.captureSink = sink;
+  }
+
+  /**
+   * The evaluation state of a rule for the alert health check (C-285 (5)).
+   *
+   * @param ruleId the rule
+   * @param units its units in memory
+   * @param valued whether any unit has had a value (or a state other than OK)
+   * @param noDataSinceMs the earliest NO_DATA start of its units, -1 when none is NO_DATA
+   */
+  public record RuleHealth(UUID ruleId, int units, boolean valued, long noDataSinceMs) {}
+
+  /** The evaluation state of every loaded rule (C-285 (5)). */
+  public Map<UUID, RuleHealth> ruleHealth() {
+    return call(
+        () -> {
+          Map<UUID, int[]> counts = new HashMap<>();
+          Map<UUID, Boolean> valued = new HashMap<>();
+          Map<UUID, Long> noData = new HashMap<>();
+          for (UnitState s : units.values()) {
+            counts.computeIfAbsent(s.ruleId, k -> new int[1])[0]++;
+            if (s.value != null || s.state != AlertState.OK) {
+              valued.put(s.ruleId, true);
+            }
+            if (s.state == AlertState.NO_DATA) {
+              noData.merge(s.ruleId, s.stateSinceMs, Math::min);
+            }
+          }
+          Map<UUID, RuleHealth> out = new LinkedHashMap<>();
+          for (UUID id : rules.keySet()) {
+            int[] n = counts.get(id);
+            out.put(
+                id,
+                new RuleHealth(
+                    id,
+                    n == null ? 0 : n[0],
+                    valued.getOrDefault(id, false),
+                    noData.getOrDefault(id, -1L)));
+          }
+          return out;
         });
   }
 
@@ -429,6 +621,15 @@ public final class AlertEngine implements SmartLifecycle {
    */
   public void crashCounts(MetricProvider provider) {
     router.crashes(provider);
+  }
+
+  /**
+   * The source of the SLO metrics and the names of SLO targets (ADR-0010 C-285 (9)); set once when
+   * the server starts.
+   */
+  public void sloSource(MetricProvider provider, LongFunction<String> names) {
+    router.slos(provider);
+    this.sloNames = names;
   }
 
   /**
@@ -612,6 +813,14 @@ public final class AlertEngine implements SmartLifecycle {
 
   private void housekeeping(long now) {
     loadRouting();
+    MaintenanceFeed feed = maintenanceFeed;
+    if (feed != null) {
+      try {
+        feed.housekeeping();
+      } catch (RuntimeException e) {
+        logError("Finished maintenance windows could not be deleted", e);
+      }
+    }
     resolveGoneTargets(null, now);
     windows.evict(now);
     counters.evict(now);
@@ -631,11 +840,7 @@ public final class AlertEngine implements SmartLifecycle {
 
   private void evaluateAll(long now) {
     self.sample(now);
-    try {
-      mutes = muteStore.current(Instant.ofEpochMilli(now));
-    } catch (RuntimeException e) {
-      logError("The alert mutes could not be read", e);
-    }
+    refreshMaintenance(now);
     for (LoadedRule lr : List.copyOf(rules.values())) {
       try {
         evaluateRule(lr, now);
@@ -645,10 +850,22 @@ public final class AlertEngine implements SmartLifecycle {
       }
     }
     try {
+      expireAcks(now);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("Expired acknowledgements could not be handled", e);
+    }
+    try {
       releaseHeld(now);
     } catch (RuntimeException e) {
       evaluationErrors.increment();
       logError("Held alert notifications could not be released", e);
+    }
+    try {
+      escalate(now);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("Alert escalations could not be sent", e);
     }
     refreshActive(now);
   }
@@ -675,9 +892,6 @@ public final class AlertEngine implements SmartLifecycle {
     String env = app == null ? r.target().env() : app.env();
     for (Unit u : units(lr, appId, now)) {
       UnitState s = units.computeIfAbsent(key(lr.row.id(), u.key), k -> newUnit(lr, u, env));
-      if (Gates.muted(mutes, lr.row.id(), appId, env, u.instanceId(), Instant.ofEpochMilli(now))) {
-        continue;
-      }
       Set<Integer> excluded = new HashSet<>();
       if (appId != null && lr.metric.source() != AlertMetric.Source.SELF) {
         boolean anyWarming = false;
@@ -704,6 +918,7 @@ public final class AlertEngine implements SmartLifecycle {
         apply(lr, s, changes, now);
       }
       policyRenotifies(lr, s, now);
+      markCovered(lr, s);
     }
   }
 
@@ -756,6 +971,8 @@ public final class AlertEngine implements SmartLifecycle {
               .forEach(id -> putUnit(out, TargetType.EXT_HOST, Long.toUnsignedString(id)));
         }
       }
+      // ADR-0010 C-285 (9): one unit, the SLO of target.ids.
+      case SLO -> r.target().ids().forEach(id -> putUnit(out, TargetType.SLO, id));
     }
     for (UnitState s : units.values()) {
       if (s.ruleId.equals(lr.row.id()) && s.state != AlertState.OK && !out.containsKey(s.unitKey)) {
@@ -805,15 +1022,7 @@ public final class AlertEngine implements SmartLifecycle {
       List<Change> changes;
       if (down) {
         var local = Instant.ofEpochMilli(now).atZone(zone);
-        if (!Gates.active(r, local)
-            || Gates.scheduleMuted(r, local)
-            || Gates.muted(
-                mutes,
-                lr.row.id(),
-                c.appId(),
-                c.env(),
-                c.instanceId(),
-                Instant.ofEpochMilli(now))) {
+        if (!Gates.active(r, local) || Gates.scheduleMuted(r, local)) {
           continue;
         }
         Severity sev = r.condition().critical() != null ? Severity.CRITICAL : Severity.WARN;
@@ -831,6 +1040,7 @@ public final class AlertEngine implements SmartLifecycle {
       if (!changes.isEmpty()) {
         apply(lr, s, changes, now);
       }
+      markCovered(lr, s);
     }
     refreshActive(now);
   }
@@ -946,53 +1156,180 @@ public final class AlertEngine implements SmartLifecycle {
       s.targetName = targetName(s);
     }
     for (Change c : changes) {
-      Hold hold = c.notification() == null || selfChannel != null ? Hold.NONE : hold(lr, s, c);
-      persist(lr, s, c, now, hold.source());
-      if (c.notification() != null && !hold.held()) {
-        notifyChange(
-            lr, s, c, now, selfChannel, null, c.notification() == AlertNotification.Kind.RENOTIFY);
+      boolean ruleRenotify =
+          c.notification() == AlertNotification.Kind.RENOTIFY && c.reason() == null;
+      if (ruleRenotify && renotifyCapped(lr, s)) {
+        // ADR-0010 C-285 (3): renotify_max reached; the firing stays, its renotifies end.
+        continue;
       }
+      Hold hold = c.notification() == null || selfChannel != null ? Hold.NONE : hold(lr, s, c, now);
+      persist(lr, s, c, now, hold);
+      if (c.notification() != null && !hold.held()) {
+        int repeat = 0;
+        if (ruleRenotify) {
+          s.renotifyCount++;
+          repeat = s.renotifyCount;
+          saveState(s);
+        }
+        String notice =
+            c.reason() == AlertReason.ACK_EXPIRED
+                ? AlertNotification.Item.NOTICE_ACK_EXPIRED
+                : null;
+        notifyChange(
+            lr,
+            s,
+            c,
+            now,
+            selfChannel,
+            null,
+            c.notification() == AlertNotification.Kind.RENOTIFY,
+            notice,
+            repeat);
+      }
+      afterTransition(lr, s, c, now, hold);
     }
   }
 
+  /** Whether the rule's {@code renotify_max} is reached for the unit's current firing. */
+  private static boolean renotifyCapped(LoadedRule lr, UnitState s) {
+    int max = lr.spec.options().renotifyMax();
+    return max > 0 && s.renotifyCount >= max;
+  }
+
   /**
-   * Whether a change's notification is held (ADR-0010 C-274 (3)), updating the unit's inhibition
-   * state: a new firing starts not notified; a firing, escalation, renotify or NO_DATA notification
-   * is held while an active alert inhibits the unit; a RESOLVED is held when the firing it ends was
-   * never notified, and is otherwise always sent.
+   * Whether a change's notification is held and why: the one place of that decision (ADR-0010 C-274
+   * (3), C-285 (2)), updating the unit's hold state. A new firing starts not notified (and its
+   * renotify count, escalation clock and capture start over). A firing, escalation, renotify, ACK
+   * expiry or NO_DATA notification is held while a maintenance window covers the unit (first) or an
+   * active alert inhibits it. A RESOLVED is held when the firing it ends was never notified (it
+   * fired inside a window or while inhibited), and is otherwise always sent.
    */
-  private Hold hold(LoadedRule lr, UnitState s, Change c) {
+  private Hold hold(LoadedRule lr, UnitState s, Change c, long now) {
     if (c.notification() == AlertNotification.Kind.RESOLVED) {
-      policyRenotify.remove(key(s.ruleId, s.unitKey));
+      String unit = key(s.ruleId, s.unitKey);
+      policyRenotify.remove(unit);
+      policyRenotifyCount.remove(unit);
       UUID source = s.inhibitedBy;
+      UUID window = s.maintenanceId;
       s.inhibitedBy = null;
+      s.maintenanceId = null;
       if (!s.firingNotified) {
         s.firingNotified = true;
-        notificationsHeld.increment();
-        return new Hold(true, source);
+        if (window != null) {
+          maintenanceHeld.increment();
+        } else {
+          notificationsHeld.increment();
+        }
+        return new Hold(true, window == null ? source : null, window);
       }
       return Hold.NONE;
     }
     if (c.notification() == AlertNotification.Kind.FIRING && !c.from().active()) {
       s.firingNotified = false;
       s.inhibitedBy = null;
-      policyRenotify.remove(key(s.ruleId, s.unitKey));
+      s.maintenanceId = null;
+      String unit = key(s.ruleId, s.unitKey);
+      policyRenotify.remove(unit);
+      policyRenotifyCount.remove(unit);
+      s.renotifyCount = 0;
+      s.escalationSent.clear();
+      s.escalationBaseMs = now;
+      s.captured = false;
+    }
+    MaintenanceWindow window = maintenance(lr, s);
+    if (window != null) {
+      s.maintenanceId = window.id();
+      maintenanceHeld.increment();
+      return new Hold(true, null, window.id());
     }
     Severity sev = c.severity() == null ? Severity.WARN : c.severity();
     Optional<RoutingConfig.Inhibition> inhibition = inhibition(lr, s, sev);
     if (inhibition.isPresent()) {
       s.inhibitedBy = inhibition.get().source().eventId();
       notificationsHeld.increment();
-      return new Hold(true, s.inhibitedBy);
+      return new Hold(true, s.inhibitedBy, null);
     }
     s.inhibitedBy = null;
     s.firingNotified = true;
     return Hold.NONE;
   }
 
-  /** Whether a notification is held, and by which source firing. */
-  private record Hold(boolean held, UUID source) {
-    static final Hold NONE = new Hold(false, null);
+  /**
+   * Whether a notification is held, by which source firing (an inhibition) or by which maintenance
+   * window.
+   */
+  private record Hold(boolean held, UUID source, UUID maintenanceId) {
+    static final Hold NONE = new Hold(false, null, null);
+  }
+
+  /** The active maintenance window that covers the unit now, or null (C-285 (2)). */
+  private MaintenanceWindow maintenance(LoadedRule lr, UnitState s) {
+    if (coverage.active().isEmpty()
+        || lr == null
+        || lr.metric == AlertMetric.ARGOS_NOTIFICATION_FAILURES_TOTAL
+        || s.unitKey.startsWith("channel:")) {
+      return null;
+    }
+    AppInfo app = s.appId == null ? null : app(s.appId);
+    return coverage.covering(
+        new MaintenanceCoverage.Unit(
+            s.ruleId, s.appId, app == null ? null : app.appGroup(), s.env, s.instanceId()));
+  }
+
+  /**
+   * Marks a FIRING unit that a maintenance window covers (C-285 (2)), so it gets the "still firing
+   * after maintenance" notice when the window ends even if nothing was held during it.
+   */
+  private void markCovered(LoadedRule lr, UnitState s) {
+    if (s.state != AlertState.FIRING || s.eventId == null) {
+      return;
+    }
+    MaintenanceWindow w = maintenance(lr, s);
+    if (w != null && !w.id().equals(s.maintenanceId)) {
+      s.maintenanceId = w.id();
+      saveState(s);
+    }
+  }
+
+  /** Reads the maintenance windows and writes the events of occurrences that started or ended. */
+  private void refreshMaintenance(long now) {
+    MaintenanceFeed feed = maintenanceFeed;
+    if (feed == null) {
+      coverage = MaintenanceCoverage.NONE;
+      return;
+    }
+    List<MaintenanceWindow> windows;
+    try {
+      windows = feed.windows();
+    } catch (RuntimeException e) {
+      logError("The maintenance windows could not be read (the last ones stay)", e);
+      return;
+    }
+    Instant t = Instant.ofEpochMilli(now);
+    coverage = MaintenanceCoverage.of(windows, t, zone, audience(now));
+    for (MaintenanceWindow w : windows) {
+      try {
+        Optional<MaintenanceSchedule.Occurrence> occ = MaintenanceSchedule.activeAt(w, t, zone);
+        Instant started = w.startEventFor();
+        if (started != null
+            && !started.equals(w.endEventFor())
+            && (occ.isEmpty() || !occ.get().start().equals(started))) {
+          Instant scheduledEnd =
+              w.schedule().kind() == MaintenanceWindow.Kind.ONCE
+                  ? w.schedule().endsAt()
+                  : started.plus(Duration.ofMinutes(w.schedule().durationMinutes()));
+          Instant end =
+              MaintenanceSchedule.realEnd(
+                  w, new MaintenanceSchedule.Occurrence(started, scheduledEnd));
+          feed.ended(w, started, end.isAfter(t) ? t : end);
+        }
+        if (occ.isPresent() && !occ.get().start().equals(started)) {
+          feed.started(w, occ.get().start());
+        }
+      } catch (RuntimeException e) {
+        logError("The maintenance events could not be written", e);
+      }
+    }
   }
 
   /** The inhibition of a unit's notification of {@code severity} now, if any. */
@@ -1037,6 +1374,10 @@ public final class AlertEngine implements SmartLifecycle {
     }
     var local = Instant.ofEpochMilli(now).atZone(zone);
     for (UnitState s : List.copyOf(units.values())) {
+      if (s.maintenanceId != null) {
+        releaseMaintenance(s, now, local);
+        continue;
+      }
       if (s.inhibitedBy == null) {
         continue;
       }
@@ -1048,10 +1389,13 @@ public final class AlertEngine implements SmartLifecycle {
       if (lr == null || s.state != AlertState.FIRING) {
         continue;
       }
-      if (!Gates.active(lr.spec, local)
-          || Gates.scheduleMuted(lr.spec, local)
-          || Gates.muted(
-              mutes, s.ruleId, s.appId, s.env, s.instanceId(), Instant.ofEpochMilli(now))) {
+      if (!Gates.active(lr.spec, local) || Gates.scheduleMuted(lr.spec, local)) {
+        continue;
+      }
+      MaintenanceWindow window = maintenance(lr, s);
+      if (window != null) {
+        s.maintenanceId = window.id();
+        saveState(s);
         continue;
       }
       Severity sev = s.severity == null ? Severity.WARN : s.severity;
@@ -1085,6 +1429,258 @@ public final class AlertEngine implements SmartLifecycle {
   }
 
   /**
+   * The end of the maintenance that covered a unit (C-285 (2)): while a window still covers it the
+   * unit keeps waiting; otherwise a still FIRING unit that no inhibition holds gets one "still
+   * firing after maintenance" notice (its first notification when the firing began inside the
+   * window) and its escalation clock restarts; an ACKED or resolved unit just forgets the window.
+   */
+  private void releaseMaintenance(UnitState s, long now, java.time.ZonedDateTime local) {
+    LoadedRule lr = rules.get(s.ruleId);
+    if (!s.state.active() || lr == null) {
+      s.maintenanceId = null;
+      saveState(s);
+      return;
+    }
+    MaintenanceWindow window = maintenance(lr, s);
+    if (window != null) {
+      if (!window.id().equals(s.maintenanceId)) {
+        s.maintenanceId = window.id();
+        saveState(s);
+      }
+      return;
+    }
+    if (s.state != AlertState.FIRING) {
+      s.maintenanceId = null;
+      saveState(s);
+      return;
+    }
+    if (!Gates.active(lr.spec, local) || Gates.scheduleMuted(lr.spec, local)) {
+      return;
+    }
+    Severity sev = s.severity == null ? Severity.WARN : s.severity;
+    s.maintenanceId = null;
+    Optional<RoutingConfig.Inhibition> inhibited = inhibition(lr, s, sev);
+    if (inhibited.isPresent()) {
+      s.inhibitedBy = inhibited.get().source().eventId();
+      saveState(s);
+      return;
+    }
+    AlertNotification.Kind kind =
+        s.firingNotified ? AlertNotification.Kind.RENOTIFY : AlertNotification.Kind.FIRING;
+    s.firingNotified = true;
+    s.lastNotifiedMs = now;
+    s.escalationBaseMs = now;
+    saveState(s);
+    Change c =
+        new Change(
+            s.state,
+            s.state,
+            sev,
+            kind,
+            false,
+            s.eventId,
+            StateMachine.seconds(now - (s.firingSinceMs >= 0 ? s.firingSinceMs : now)),
+            null);
+    notifyChange(
+        lr, s, c, now, null, null, false, AlertNotification.Item.NOTICE_AFTER_MAINTENANCE, 0);
+  }
+
+  /**
+   * Expired acknowledgements (C-285 (4)): an ACKED unit whose acknowledgement expired becomes
+   * FIRING again with an "ACK expired" notice (held like any other while a window or an inhibition
+   * holds the unit); its renotify and escalation clocks restart.
+   */
+  private void expireAcks(long now) {
+    for (UnitState s : List.copyOf(units.values())) {
+      if (s.state != AlertState.ACKED || s.ackExpiresMs < 0 || now < s.ackExpiresMs) {
+        continue;
+      }
+      LoadedRule lr = rules.get(s.ruleId);
+      if (lr == null) {
+        continue;
+      }
+      Change c = StateMachine.ackExpired(s, now);
+      if (c != null) {
+        s.escalationBaseMs = now;
+        apply(lr, s, List.of(c), now);
+      }
+    }
+  }
+
+  /**
+   * The escalation steps (C-285 (3)): for every FIRING unit whose firing was notified and that no
+   * window or inhibition holds, each step of a matched policy or of a team that receives the alert
+   * goes out once when the unit has been FIRING for its delay since the escalation clock started
+   * (critical alerts only unless the step includes warn). The notice skips the group window.
+   */
+  private void escalate(long now) {
+    var local = Instant.ofEpochMilli(now).atZone(zone);
+    for (UnitState s : List.copyOf(units.values())) {
+      if (s.state != AlertState.FIRING
+          || s.eventId == null
+          || !s.firingNotified
+          || s.maintenanceId != null
+          || s.inhibitedBy != null
+          || s.unitKey.startsWith("channel:")) {
+        continue;
+      }
+      LoadedRule lr = rules.get(s.ruleId);
+      if (lr == null
+          || lr.metric == AlertMetric.ARGOS_NOTIFICATION_FAILURES_TOTAL
+          || !Gates.active(lr.spec, local)
+          || Gates.scheduleMuted(lr.spec, local)) {
+        continue;
+      }
+      if (routing.policies().isEmpty() && audience.teams().isEmpty()) {
+        continue;
+      }
+      long base = s.escalationBaseMs >= 0 ? s.escalationBaseMs : s.firingSinceMs;
+      if (base < 0) {
+        continue;
+      }
+      Severity sev = s.severity == null ? Severity.WARN : s.severity;
+      boolean critical = sev == Severity.CRITICAL;
+      Map<String, String> labels = labels(lr, s, sev);
+      RoutingConfig.PeopleRoute route =
+          route(lr, s, sev, AlertNotification.Kind.FIRING, labels, now);
+      for (NotificationPolicy p : route.matched()) {
+        for (int i = 0; i < p.escalation().size(); i++) {
+          sendStep(
+              lr,
+              s,
+              sev,
+              critical,
+              base,
+              now,
+              "p:" + p.id() + ":" + (i + 1),
+              p.id(),
+              i,
+              p.escalation().get(i),
+              labels);
+        }
+      }
+      Set<UUID> teams = new java.util.LinkedHashSet<>();
+      AppInfo app = s.appId == null ? null : app(s.appId);
+      for (Audience.Team t : audience(now).owners(s.appId, app == null ? null : app.appGroup())) {
+        if (t.receives(sev, AlertNotification.Kind.FIRING)) {
+          teams.add(t.id());
+        }
+      }
+      for (NotificationPolicy p : route.matched()) {
+        teams.addAll(p.teams());
+      }
+      for (UUID teamId : teams) {
+        Audience.Team t = audience.team(teamId);
+        if (t == null) {
+          continue;
+        }
+        for (int i = 0; i < t.escalation().size(); i++) {
+          sendStep(
+              lr,
+              s,
+              sev,
+              critical,
+              base,
+              now,
+              "t:" + t.id() + ":" + (i + 1),
+              null,
+              i,
+              t.escalation().get(i),
+              labels);
+        }
+      }
+    }
+  }
+
+  private void sendStep(
+      LoadedRule lr,
+      UnitState s,
+      Severity sev,
+      boolean critical,
+      long base,
+      long now,
+      String key,
+      UUID policyId,
+      int index,
+      EscalationStep step,
+      Map<String, String> labels) {
+    if (s.escalationSent.contains(key)
+        || !step.applies(critical)
+        || now - base < step.afterMinutes() * 60_000L) {
+      return;
+    }
+    s.escalationSent.add(key);
+    saveState(s);
+    if (step.empty()) {
+      return;
+    }
+    List<UUID> channels = new ArrayList<>(step.channels());
+    Map<UUID, UUID> channelTeams = new LinkedHashMap<>();
+    List<UserTarget> users = new ArrayList<>();
+    for (UUID teamId : step.teams()) {
+      Audience.Team t = audience.team(teamId);
+      if (t == null) {
+        continue;
+      }
+      for (UUID ch : t.channels()) {
+        if (!channels.contains(ch)) {
+          channels.add(ch);
+          channelTeams.put(ch, t.id());
+        }
+      }
+      if (t.memberEmail()) {
+        for (UUID m : t.members()) {
+          users.add(new UserTarget(m, t.id()));
+        }
+      }
+    }
+    for (UUID u : step.users()) {
+      users.add(new UserTarget(u, null));
+    }
+    int stepNo = index + 1;
+    Change c =
+        new Change(
+            s.state,
+            s.state,
+            sev,
+            AlertNotification.Kind.RENOTIFY,
+            false,
+            s.eventId,
+            StateMachine.seconds(now - (s.firingSinceMs >= 0 ? s.firingSinceMs : now)),
+            null);
+    Map<String, String> vars = variables(lr, s, c, now, sev);
+    String message =
+        TemplateRenderer.render(lr.spec.messageTemplate(), TemplateRenderer.values(vars, labels));
+    Item item =
+        new Item(
+            s.eventId,
+            s.ruleId,
+            AlertNotification.Kind.RENOTIFY,
+            sev,
+            Instant.ofEpochMilli(now),
+            vars,
+            message,
+            labels,
+            AlertNotification.Item.NOTICE_ESCALATION,
+            0,
+            stepNo);
+    AppInfo app = s.appId == null ? null : app(s.appId);
+    Group group = new Group(s.appId, app == null ? null : app.name(), s.env, sev);
+    submit(
+        new AlertNotification(
+            group,
+            AlertNotification.Kind.RENOTIFY,
+            List.of(item),
+            0,
+            Grouper.title(group, AlertNotification.Kind.RENOTIFY, List.of(item), 1),
+            message,
+            Recipients.of(channels, channelTeams, users),
+            List.of(s.eventId),
+            policyId,
+            stepNo));
+  }
+
+  /**
    * The renotifies of the policies with their own {@code renotify_interval} (C-274 (2)) for a
    * FIRING unit that is not held: each such matched policy's channels get a RENOTIFY when its
    * interval has passed since its last notification ({@code 0s}: never).
@@ -1092,6 +1688,7 @@ public final class AlertEngine implements SmartLifecycle {
   private void policyRenotifies(LoadedRule lr, UnitState s, long now) {
     if (s.state != AlertState.FIRING
         || s.inhibitedBy != null
+        || s.maintenanceId != null
         || s.eventId == null
         || !routing.hasRenotifyOverride()) {
       return;
@@ -1120,6 +1717,13 @@ public final class AlertEngine implements SmartLifecycle {
       if (inhibition(lr, s, sev).isPresent()) {
         return;
       }
+      Map<UUID, Integer> counts =
+          policyRenotifyCount.computeIfAbsent(key(s.ruleId, s.unitKey), k -> new HashMap<>());
+      int sentCount = counts.getOrDefault(p.id(), 0);
+      if (p.renotifyMax() > 0 && sentCount >= p.renotifyMax()) {
+        continue;
+      }
+      counts.put(p.id(), sentCount + 1);
       last.put(p.id(), now);
       Change c =
           new Change(
@@ -1131,7 +1735,7 @@ public final class AlertEngine implements SmartLifecycle {
               s.eventId,
               StateMachine.seconds(now - (s.firingSinceMs >= 0 ? s.firingSinceMs : now)),
               null);
-      notifyChange(lr, s, c, now, null, p.id(), true);
+      notifyChange(lr, s, c, now, null, p.id(), true, null, sentCount + 1);
     }
   }
 
@@ -1229,11 +1833,7 @@ public final class AlertEngine implements SmartLifecycle {
     }
   }
 
-  private void persist(LoadedRule lr, UnitState s, Change c, long now) {
-    persist(lr, s, c, now, null);
-  }
-
-  private void persist(LoadedRule lr, UnitState s, Change c, long now, UUID inhibitedBy) {
+  private void persist(LoadedRule lr, UnitState s, Change c, long now, Hold hold) {
     try {
       if (c.persist()) {
         eventStore.insert(
@@ -1255,7 +1855,11 @@ public final class AlertEngine implements SmartLifecycle {
                 c.to() == AlertState.ACKED ? s.ackNote : null,
                 Instant.ofEpochMilli(now),
                 c.reason() == null ? null : c.reason().wire(),
-                inhibitedBy));
+                hold.source(),
+                hold.maintenanceId(),
+                c.to() == AlertState.ACKED && s.ackExpiresMs >= 0
+                    ? Instant.ofEpochMilli(s.ackExpiresMs)
+                    : null));
       }
       stateStore.upsert(row(s));
     } catch (RuntimeException e) {
@@ -1283,6 +1887,26 @@ public final class AlertEngine implements SmartLifecycle {
       UUID selfChannel,
       UUID onlyPolicy,
       boolean renotify) {
+    notifyChange(lr, s, c, now, selfChannel, onlyPolicy, renotify, null, 0);
+  }
+
+  /**
+   * Hands one notification to the grouper and the delivery side, with its notice and renotify
+   * number (C-285).
+   *
+   * @param notice an {@code Item.NOTICE_*} value, or null
+   * @param repeat the renotification number ("repeat #n"), 0 when none
+   */
+  private void notifyChange(
+      LoadedRule lr,
+      UnitState s,
+      Change c,
+      long now,
+      UUID selfChannel,
+      UUID onlyPolicy,
+      boolean renotify,
+      String notice,
+      int repeat) {
     Severity sev = c.severity() == null ? Severity.WARN : c.severity();
     UUID eventId = c.eventId() != null ? c.eventId() : s.eventId;
     Map<String, String> vars = variables(lr, s, c, now, sev);
@@ -1298,7 +1922,10 @@ public final class AlertEngine implements SmartLifecycle {
             Instant.ofEpochMilli(now),
             vars,
             message,
-            labels);
+            labels,
+            notice,
+            repeat,
+            null);
     AppInfo app = s.appId == null ? null : app(s.appId);
     Group group = new Group(s.appId, app == null ? null : app.name(), s.env, sev);
     if (selfChannel != null) {
@@ -1442,6 +2069,9 @@ public final class AlertEngine implements SmartLifecycle {
     v.put("link", link(s, firing));
     v.put("runbook", lr.spec.runbookUrl());
     v.put("rule", lr.spec.name());
+    if (c.notification() != AlertNotification.Kind.RESOLVED && s.eventId != null) {
+      v.put("ack_link", DeepLinks.ack(publicUrl, s.eventId));
+    }
     return v;
   }
 
@@ -1466,6 +2096,7 @@ public final class AlertEngine implements SmartLifecycle {
       case PER_SECOND -> String.format(Locale.ROOT, "%.1f/s", v);
       case PER_MINUTE -> String.format(Locale.ROOT, "%.1f/min", v);
       case STATE -> v >= 1 ? "DOWN" : "UP";
+      case FACTOR -> String.format(Locale.ROOT, "x%.1f", v);
       case COUNT ->
           v == Math.rint(v)
               ? String.format(Locale.ROOT, "%.0f", v)
@@ -1560,7 +2191,12 @@ public final class AlertEngine implements SmartLifecycle {
                   s.targetType,
                   s.targetId,
                   Instant.ofEpochMilli(firing),
-                  s.eventId)));
+                  s.eventId),
+              s.state == AlertState.ACKED && s.ackExpiresMs >= 0
+                  ? Instant.ofEpochMilli(s.ackExpiresMs)
+                  : null,
+              s.maintenanceId,
+              maintenanceName(s.maintenanceId)));
     }
     out.sort(Comparator.comparing(ActiveAlert::ts).reversed());
     active = List.copyOf(out);
@@ -1576,6 +2212,113 @@ public final class AlertEngine implements SmartLifecycle {
       b.updateFiring(firingByApp);
     }
     stateGauges.forEach((k, n) -> n.set(counts.getOrDefault(k, 0)));
+  }
+
+  /** The name of a window of the last snapshot, or null. */
+  private String maintenanceName(UUID id) {
+    if (id == null) {
+      return null;
+    }
+    for (MaintenanceWindow w : coverage.all()) {
+      if (w.id().equals(id)) {
+        return w.name();
+      }
+    }
+    return null;
+  }
+
+  // --- transitions to the listeners and captures ---------------------------------------------
+
+  /**
+   * After a stored transition: the evidence capture of a critical firing (C-285 (6)) and the
+   * transition listeners (the cross-lane contract).
+   */
+  private void afterTransition(LoadedRule lr, UnitState s, Change c, long now, Hold hold) {
+    if (!c.persist() || lr == null) {
+      return;
+    }
+    maybeCapture(lr, s, c, now, hold);
+    List<AlertTransitionListener> known = transitionListeners;
+    ExecutorService ex = transitionExecutor;
+    if ((known != null && known.isEmpty()) || ex == null) {
+      return;
+    }
+    AlertTransition t =
+        new AlertTransition(
+            c.eventId(),
+            Instant.ofEpochMilli(now),
+            s.ruleId,
+            lr.spec.name(),
+            s.appId,
+            s.env,
+            s.targetType.wire(),
+            s.targetId,
+            s.targetName,
+            c.from().name(),
+            c.to().name(),
+            c.severity() == null ? null : c.severity().wire(),
+            lr.spec.options().declareIncident() == RuleSpec.DeclareIncident.ON_CRITICAL);
+    try {
+      ex.execute(
+          () -> {
+            List<AlertTransitionListener> listeners = transitionListeners;
+            if (listeners == null) {
+              try {
+                listeners = List.copyOf(listenerSource.get());
+              } catch (RuntimeException e) {
+                LOG.warn("The alert transition listeners could not be resolved: {}", e.toString());
+                return;
+              }
+              transitionListeners = listeners;
+            }
+            for (AlertTransitionListener l : listeners) {
+              try {
+                l.onTransition(t);
+              } catch (RuntimeException e) {
+                LOG.warn("An alert transition listener failed: {}", e.getClass().getSimpleName());
+              }
+            }
+          });
+    } catch (RejectedExecutionException e) {
+      transitionsDropped.increment();
+    }
+  }
+
+  /**
+   * The evidence capture of a unit that just became critical FIRING (a firing or a rise to
+   * critical), once per firing (C-285 (6)).
+   */
+  private void maybeCapture(LoadedRule lr, UnitState s, Change c, long now, Hold hold) {
+    FireCaptureSink sink = captureSink;
+    RuleSpec.Capture mode = lr.spec.options().onFireCapture();
+    if (sink == null
+        || mode == RuleSpec.Capture.NONE
+        || s.captured
+        || s.appId == null
+        || s.eventId == null
+        || c.to() != AlertState.FIRING
+        || c.severity() != Severity.CRITICAL
+        || (c.notification() != AlertNotification.Kind.FIRING
+            && c.notification() != AlertNotification.Kind.ESCALATED)) {
+      return;
+    }
+    s.captured = true;
+    saveState(s);
+    Integer instance = s.targetType == TargetType.INSTANCE ? s.instanceId() : null;
+    try {
+      sink.capture(
+          new FireCapture(
+              s.eventId,
+              Instant.ofEpochMilli(s.eventTsMs >= 0 ? s.eventTsMs : now),
+              s.ruleId,
+              s.appId,
+              instance,
+              instance == null ? null : s.targetName,
+              mode,
+              hold.maintenanceId() != null || s.maintenanceId != null));
+    } catch (RuntimeException e) {
+      logError("An evidence capture could not be queued", e);
+    }
   }
 
   // --- rules and state ------------------------------------------------------------------------
@@ -1658,6 +2401,13 @@ public final class AlertEngine implements SmartLifecycle {
       s.ackNote = row.ackNote();
       s.inhibitedBy = s.state.active() ? row.inhibitedBy() : null;
       s.firingNotified = !s.state.active() || row.firingNotified();
+      Preparedness p = row.preparedness();
+      s.maintenanceId = s.state.active() ? p.maintenanceId() : null;
+      s.ackExpiresMs = s.state == AlertState.ACKED ? ms(p.ackExpiresAt()) : -1;
+      s.escalationBaseMs = ms(p.escalationBaseAt());
+      s.escalationSent.addAll(p.escalationSent());
+      s.renotifyCount = p.renotifyCount();
+      s.captured = p.captured();
       units.put(key(row.ruleId(), row.unitKey()), s);
     }
     refreshActive(clock.millis());
@@ -1687,6 +2437,7 @@ public final class AlertEngine implements SmartLifecycle {
           yield app == null ? null : app.name();
         }
         case SERVER -> "server";
+        case SLO -> sloNames.apply(s.targetId);
       };
     } catch (RuntimeException e) {
       return null;
@@ -1730,7 +2481,14 @@ public final class AlertEngine implements SmartLifecycle {
         instant(s.ackedAtMs),
         s.ackNote == null ? null : clip(s.ackNote, AlertEventRepository.MAX_NOTE_CHARS),
         s.inhibitedBy,
-        s.firingNotified);
+        s.firingNotified,
+        new Preparedness(
+            s.maintenanceId,
+            instant(s.ackExpiresMs),
+            instant(s.escalationBaseMs),
+            List.copyOf(s.escalationSent),
+            s.renotifyCount,
+            s.captured));
   }
 
   private static String clip(String s, int max) {
@@ -1814,6 +2572,7 @@ public final class AlertEngine implements SmartLifecycle {
             case INSTANCE -> "instance:";
             case SERVICE -> "service:";
             case EXT_HOST -> "host:";
+            case SLO -> "slo:";
             default -> "";
           };
       return new Unit(prefix + id, type, id);
@@ -1835,6 +2594,7 @@ public final class AlertEngine implements SmartLifecycle {
         case "instance" -> new Unit(key, TargetType.INSTANCE, id);
         case "service" -> new Unit(key, TargetType.SERVICE, id);
         case "host" -> new Unit(key, TargetType.EXT_HOST, id);
+        case "slo" -> new Unit(key, TargetType.SLO, id);
         default -> null;
       };
     }
