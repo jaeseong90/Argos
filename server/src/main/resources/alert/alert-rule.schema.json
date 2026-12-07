@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:argos:schema:alert-rule:v1",
   "title": "Argos alert rule",
-  "description": "An alert rule of the Argos REST API (docs/14 section 4.13, docs/12 section 5.1). The server validates every rule with the same rules (RuleCodec); a message template that references a variable outside the allowed set is refused with 422 template_variable_forbidden. Response-only fields (rule_id, version, created_at, updated_at, created_by, history, template_diff, deleted_at) are accepted and ignored on input.",
+  "description": "An alert rule of the Argos REST API (docs/14 section 4.13, docs/12 section 5.1). The server validates every rule with the same rules (RuleCodec); a message template that references a variable outside the allowed set is refused with 422 template_variable_forbidden. Response-only fields (rule_id, version, created_at, updated_at, created_by, history, template_diff, deleted_at, evaluation) are accepted and ignored on input. A metric_query rule (ADR-0011 C-295 (3)) has the target type metric (no application, no environment, no ids) and a query; every other metric refuses a query.",
   "type": "object",
   "required": ["name", "target", "metric", "condition"],
   "additionalProperties": false,
@@ -15,6 +15,7 @@
     "history": { "type": "array", "readOnly": true },
     "template_diff": { "type": ["object", "null"], "readOnly": true },
     "deleted_at": { "type": ["string", "null"], "readOnly": true },
+    "evaluation": { "type": ["object", "null"], "readOnly": true, "description": "The evaluation state of a metric_query rule (ADR-0011 C-295 (3))." },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "enabled": { "type": "boolean", "default": true },
     "template_key": { "type": ["string", "null"], "pattern": "^[a-z0-9_]{1,64}$" },
@@ -27,19 +28,19 @@
         "app_id": {
           "type": ["integer", "null"],
           "minimum": 1,
-          "description": "Required unless type is server; null for server rules."
+          "description": "Required unless type is server or metric; null for server and metric rules."
         },
         "env": {
           "type": ["string", "null"],
           "pattern": "^[A-Za-z0-9._-]{1,32}$",
-          "description": "null: every environment of the application."
+          "description": "null: every environment of the application. Not for a metric target (filter env in its query)."
         },
-        "type": { "enum": ["app", "instance", "service", "ext_host", "server", "slo"] },
+        "type": { "enum": ["app", "instance", "service", "ext_host", "server", "slo", "metric"] },
         "ids": {
           "type": "array",
           "maxItems": 100,
           "items": { "type": ["string", "integer"], "pattern": "^[0-9]{1,20}$" },
-          "description": "Instance, service or host ids (decimal; empty: all). Not for app and server targets. Exactly one SLO id for an slo target."
+          "description": "Instance, service or host ids (decimal; empty: all). Not for app, server and metric targets. Exactly one SLO id for an slo target."
         }
       }
     },
@@ -81,10 +82,11 @@
         "jvm_crashes",
         "active_longest_ms",
         "slo_burn_rate",
-        "slo_budget_remaining"
+        "slo_budget_remaining",
+        "metric_query"
       ]
     },
-    "window": { "$ref": "#/$defs/duration", "default": "1m", "description": "5s to 24h; longer than 15m reads the minute rollups." },
+    "window": { "$ref": "#/$defs/duration", "default": "1m", "description": "5s to 24h; longer than 15m reads the minute rollups. A metric_query rule: 1m to 24h, default 5m." },
     "for": { "$ref": "#/$defs/duration", "default": "0s", "description": "At most 24h." },
     "evaluation_unit": { "enum": ["app", "instance"], "default": "app" },
     "condition": {
@@ -160,7 +162,7 @@
     "message_template": {
       "type": ["string", "null"],
       "maxLength": 2048,
-      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule, ack_link (ADR-0010 C-285), and labels.<key> for a label of the notification (ADR-0010 C-274)."
+      "description": "{{variable}} placeholders; allowed variables: app, env, instance, service, host, metric, value, threshold, severity, duration, started_at, link, runbook, rule, ack_link (ADR-0010 C-285), group (the group of a metric_query alert, ADR-0011 C-295 (3)), and labels.<key> for a label of the notification (ADR-0010 C-274)."
     },
     "labels": {
       "type": "object",
@@ -170,7 +172,7 @@
         "not": { "enum": ["app", "env", "app_group", "severity", "rule", "metric", "target_type", "instance", "service", "host"] }
       },
       "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 },
-      "description": "The rule's own labels for notification policies and inhibition rules (ADR-0010 C-274); built-in label names are reserved."
+      "description": "The rule's own labels for notification policies and inhibition rules (ADR-0010 C-274); built-in label names are reserved, and a metric_query rule's group-by keys too."
     },
     "renotify_max": {
       "type": "integer",
@@ -188,6 +190,39 @@
       "enum": ["off", "on_critical"],
       "default": "off",
       "description": "on_critical: a critical firing declares an incident or joins the open incident of the application (ADR-0010 C-285 (8))."
+    },
+    "query": {
+      "type": ["object", "null"],
+      "required": ["name"],
+      "additionalProperties": false,
+      "description": "The metric query of a metric_query rule (ADR-0011 C-292, C-295 (3)): the series of name that match every filter, aggregated over the window per series (time_aggregation) and across the series of each group (space_aggregation); one alert per combination of the group_by values (at most 500 groups). Evaluated every 60 seconds.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,127}$" },
+        "filters": {
+          "type": "object",
+          "maxProperties": 20,
+          "propertyNames": { "pattern": "^[a-z_][a-z0-9_]{0,31}$" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+          },
+          "description": "Key to accepted values (any of). env, team, service, instance, host, db_instance, db_vendor and version refer to the series' entity tags; other keys to series labels."
+        },
+        "time_aggregation": { "enum": ["avg", "min", "max", "sum", "last"], "default": "avg" },
+        "space_aggregation": { "enum": ["avg", "min", "max", "sum", "count"], "default": "avg" },
+        "group_by": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,31}$",
+            "not": { "enum": ["app", "app_group", "severity", "rule", "metric", "target_type"] }
+          }
+        }
+      }
     }
   },
   "$defs": {

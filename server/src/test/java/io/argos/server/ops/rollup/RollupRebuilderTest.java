@@ -36,6 +36,7 @@ class RollupRebuilderTest {
           "ext_stat_1m",
           "instance_stat_1m",
           "metric_1m",
+          "metric_point_1m",
           "service_stat_1m",
           "sql_stat_1m");
   private static final List<String> HOUR =
@@ -44,13 +45,19 @@ class RollupRebuilderTest {
           "ext_stat_1h",
           "instance_stat_1h",
           "metric_1h",
+          "metric_point_1h",
           "service_stat_1h",
           "sql_stat_1h");
 
-  /** The bundled schema: 5 raw tables and the 13 rollups. */
+  /**
+   * The bundled schema: the raw tables and the 15 rollups (V006 adds metric_point with its two
+   * rollups, ADR-0011 C-290).
+   */
   private static List<String> existing() {
     List<String> tables =
-        new ArrayList<>(List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw"));
+        new ArrayList<>(
+            List.of(
+                "xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "metric_point"));
     tables.addAll(MINUTE);
     tables.addAll(HOUR);
     return tables;
@@ -113,7 +120,7 @@ class RollupRebuilderTest {
             .plan(LocalDate.of(2026, 11, 20), Set.of(), existing());
     assertThat(plan.minute()).containsExactlyElementsOf(MINUTE);
     assertThat(plan.hour()).containsExactlyElementsOf(HOUR);
-    assertThat(plan.tables()).hasSize(13);
+    assertThat(plan.tables()).hasSize(15);
   }
 
   @Test

@@ -5,6 +5,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyP
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -46,16 +47,31 @@ class StorageAccessRulesTest {
     "com.clickhouse.."
   };
 
+  /**
+   * The portable integrations core (ADR-0011 C-295 (4)) reaches monitored databases with plain JDBC
+   * ({@code java.sql}, {@code javax.sql}); it never uses the Argos storage clients (Spring JDBC,
+   * HikariCP, the PostgreSQL driver classes, Flyway, ClickHouse), which {@code
+   * IntegrationRulesTest} checks. Its server adapter ({@code .embedded}) follows SRV-01.
+   */
+  static final DescribedPredicate<JavaClass> MONITORED_DATABASE_JDBC =
+      DescribedPredicate.describe(
+          "the portable integrations core (JDBC to monitored databases)",
+          c ->
+              c.getPackageName().startsWith("io.argos.server.integrations")
+                  && !c.getPackageName().startsWith("io.argos.server.integrations.embedded"));
+
   static final ArchRule STORAGE_ACCESS_ONLY_IN_STORAGE =
       noClasses()
           .that()
           .resideOutsideOfPackages(STORAGE_PACKAGES)
+          .and(DescribedPredicate.not(MONITORED_DATABASE_JDBC))
           .should()
           .dependOnClassesThat()
           .resideInAnyPackage(STORAGE_CLIENTS)
           .because(
               "SRV-01 (12 §1, ADR-0003): JDBC, Flyway and the ClickHouse client are used only in"
-                  + " io.argos.server.storage and io.argos.server.ops.migration");
+                  + " io.argos.server.storage and io.argos.server.ops.migration (and plain JDBC to"
+                  + " monitored databases in the integrations core, ADR-0011 C-295 (4))");
 
   /** The production classes of the server (the fixtures of this source set excluded). */
   private static JavaClasses serverClasses() {

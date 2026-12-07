@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Metrics explorer and the metric query widget (docs/15 §9.21, ADR-0011 C-295 (2)) under docs/15
+   §13.1: one card per query editor (the query letter, the metric and the aggregations on the first
+   row, filters and group-by as chips below), the chart card with the legend table under it
+   (numbers right-aligned in the tabular figures of the table style). Spacing in steps of 4. */
+
+.metrics-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.metrics-queries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.metrics-queries__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.metrics-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.metrics-editor__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.metrics-editor__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.metrics-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.metrics-field__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.metrics-field__prefix {
+  width: 140px;
+}
+
+.metrics-option {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.metrics-option__meta {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.metrics-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 320px;
+  height: 24px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--fs-sm);
+}
+
+.metrics-chip__remove {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.metrics-chip__remove:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.metrics-chip__remove:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+}
+
+.metrics-muted {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.metrics-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.metrics-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.metrics-empty {
+  margin: var(--space-4) 0;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.metrics-legend {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.metrics-legend th,
+.metrics-legend td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.metrics-legend th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.metrics-legend__num {
+  width: 110px;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.metrics-legend__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-2);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.metrics-legend__query {
+  margin-right: var(--space-2);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.metrics-legend__group {
+  margin-right: var(--space-3);
+}
+
+.metrics-input {
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--fs-md);
+}
+
+.metrics-input:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}

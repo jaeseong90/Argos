@@ -197,6 +197,7 @@ function ruleDefaults(seed: RuleSeed): Schemas['AlertRuleDefaults'] {
     renotify_max: 0,
     on_fire_capture: 'none',
     declare_incident: 'off',
+    query: null,
   };
 }
 
@@ -211,6 +212,7 @@ function rule(seed: RuleSeed, i: number): Schemas['AlertRule'] {
     created_at: iso(NOW - (40 - i) * DAY),
     created_by: 'u-0002',
     updated_at: iso(NOW - i * 5 * HOUR),
+    evaluation: null,
   };
 }
 
@@ -245,6 +247,7 @@ function alertEvents(request: MockRequest): Schemas['AlertEvent'][] {
     const state = states[i % states.length] ?? 'FIRING';
     rows.push({
       event_id: `ev-${String(2000 + i)}`,
+      group: null,
       ts: iso(NOW - i * 41 * MINUTE),
       app: f.app,
       env: f.env,

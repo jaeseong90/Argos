@@ -393,8 +393,13 @@ class RollupViewsIT {
       "T-ST-030 D-14 rebuild: every rollup file SELECT into a staging table equals its view per key")
   void rebuildEqualsView() {
     SchemaRenderer renderer = SchemaRenderer.fromRepository();
-    assertThat(renderer.rollupTables()).hasSize(13).contains("instance_stat_1h");
+    assertThat(renderer.rollupTables()).hasSize(15).contains("instance_stat_1h");
     for (String table : renderer.rollupTables()) {
+      if (table.startsWith("metric_point_")) {
+        // V006 (ADR-0011 C-290): no app_id and no generator workload; the server's
+        // MetricStoreRollupIT compares their rebuild with the views (T-SV-122).
+        continue;
+      }
       // 1m: one day from the raw source; 1h: one month from the 1m source (1h partitions are
       // monthly). Every key (app_id, env, kind, dimensions, minute/hour) is compared; the
       // SimpleAggregateFunction and sumForEach columns must match exactly, the quantilesDD

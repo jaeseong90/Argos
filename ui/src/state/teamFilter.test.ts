@@ -37,6 +37,10 @@ describe('T-UI-098b team filter (ADR-0010 C-284 (3))', () => {
     expect(resolveTeamFilter(null, [team(A, false, [1])])).toBe('all');
     expect(resolveTeamFilter(null, [])).toBe('all');
     expect(resolveTeamFilter(null, null)).toBe('all');
+    // A member whose teams cover no application starts on All teams (empty screens otherwise);
+    // an explicit My teams stays.
+    expect(resolveTeamFilter(null, [team(A, true, []), team(B, false, [2])])).toBe('all');
+    expect(resolveTeamFilter('mine', [team(A, true, [])])).toBe('mine');
   });
 
   it('keeps a valid stored choice and falls back from a stale one', () => {

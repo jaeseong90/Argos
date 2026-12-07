@@ -1483,3 +1483,129 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-UI-104b | (C-285 (2)) 점검 화면(`AlertMaintenancePage.test.tsx`): 활성·매주·지난 구획, 이름·사유 텍스트(XSS 시드), 운영자의 모든 앱 1회 창 생성 본문, 범위 없는 창은 보내지 않음, 지금 종료·확인 뒤 삭제, 조회자는 새 창·행 동작 없음 | 컴포넌트 | C-285, SEC-60 |
 | T-UI-105a | (C-285 (3)) 에스컬레이션 단계(`features/alerts/common/escalation.test.ts`): 오름차순 5~1,440분, 필드별 오류(범위·오름차순·단계 수·대상 수), 새 단계는 마지막 + 15분(최대 1,440), 저장 단계 왕복 | 단위 | C-285 |
 | T-UI-106a | (C-285 (3)·(6)·(7)·(8)) 규칙 옵션(`features/alerts/rules/ruleOptions.test.ts`): 기본값(0·none·off), 재통지 상한 0~100, 서버 규칙 증거 불가, 요청과 저장 규칙 왕복, `active_longest_ms` 지표(ms, 앱·인스턴스) | 단위 | C-285 |
+
+### A.18 범용 메트릭 저장소 (ADR-0011 C-290·C-291·C-295 (2))
+
+범용 메트릭 저장소(쓰기·상한·조회·읽기 어댑터·API)와 메트릭 탐색·메트릭 쿼리 위젯의 시험. 단위는 `:server:test --tests 'io.argos.server.metricstore.*'`, 통합은 `:server:integrationTest --tests 'io.argos.server.metricstore.MetricStoreIT'`(실제 PG·CH·엔터티 카탈로그), UI는 `features/metrics`·`custom-dashboards/MetricQueryWidget.test.tsx`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-110a | (C-295 (1)) DB 정체성(`entity/DbTargetsTest`): `db_target` → `vendor://host:port`(업체 별칭 mariadb → mysql, 기본 포트, 대소문자·끝 점, 논리 DB 제외), Oracle 서비스 이름(대문자)·TNS 별칭, 루프백 → 에이전트 호스트(모르면 없음), 네 업체 밖·내장 DB·잘못된 포트·자격증명 같은 문자·과대 텍스트 거부, 저장 정체성 왕복 | 단위 | C-288, F-S05 |
+| T-SV-110b | (C-295 (1)) 호스트 정체성·태그 규칙(`DbTargetsTest`): 소문자·끝 점·`unknown`·이상 문자, 루프백 판정, 생산자 태그 키·값·예약 키·32개 상한과 사유별 계수 | 단위 | C-288 |
+| T-SV-111a | (C-295 (1)) Hello 등록(`entity/EntityCatalogTest`): service·instance·host와 instance_of·runs_on, 계산 태그(env·service·instance·host·version·team), `matching`; 같은 Hello 반복은 5분 간격 전까지 쓰기 없음, 출처별 태그·예약 키 무시, 잘못된 출처·정체성 거부 | 단위 | C-288 |
+| T-SV-111b | (C-295 (1)) 호스트 이동·재조정(`EntityCatalogTest`): 다른 호스트로 옮긴 인스턴스는 새 runs_on만(옛 관계 삭제), backfill이 행의 마지막 확인 시각으로 등록, 지운 앱(`#deleted-` 이름 변경)의 service·instance 삭제와 같은 이름 재등록은 새 엔터티 | 단위 | C-288 |
+| T-SV-112a | (C-289) 가시성(`EntityCatalogTest`): listed 사용자는 자기 앱의 service·instance, 그 호스트, 자기 서비스가 쓰는 DB·조직 배정 DB·`member_of` 한 단계만, all·관리자는 전부, 목록·관계 필터; 조직 여럿의 `team` 태그·변경 반영 | 단위 | C-289, SEC-50 |
+| T-SV-113a | (C-301) 별칭(`EntityCatalogTest`·`EntityAliasService`): 두 호스트 이름의 같은 DB가 별칭으로 합쳐짐(관계·조직 배정 이동, 이후 db_target은 같은 엔터티, 제거 뒤 다시 따로), Aurora 클러스터·리더 엔드포인트 별칭 → 클러스터 엔터티(새 엔터티 없음, `member_of`), 거절 사유(대상 없음·잘못된 키·등록된 엔터티·출처·20개 상한) | 단위 | C-288, C-301 |
+| T-SV-114a | (C-295 (1)) 상한·write-behind(`EntityCatalogTest`): 엔터티 50,000 초과·앱당 DB 200 초과는 버리고 계수, 모르는 엔터티의 관계 드롭; 거절된 배치는 다음 flush에 쓰이고 삭제·재생성 순서 유지 | 단위 | C-288 |
+| T-SV-115a | (C-295 (1)) 90일 정리(`EntityCatalogTest`): 90일 경계, 미갱신 host·database·aging 관계 삭제, service·instance·최근·운영자 손댄 엔터티(통합·조직 배정·별칭·admin) 유지 | 단위 | C-288 |
+| T-SV-116 | (C-295 (1)) 실서버(`entity/EntityCatalogIT`): FakeAgent Hello·`db_target`(루프백 포함) → 엔터티·관계·V028 행, 같은 인스턴스가 다른 호스트로 재접속하면 runs_on 교체, 목록 커서·kind/q, 잘못된 입력 400·없는 id 404 | 통합 | C-288, F-S05 |
+| T-SV-117 | (C-289) 실서버 가시성·조직 배정(`EntityCatalogIT`): listed 뷰어는 자기 앱의 엔터티와 그 DB만(숨긴 DB 404, 목록·관계에서 빠짐), 조직 배정 뒤 그 DB를 봄(`team` 태그·`team=mine`·`tag=team:`), 감사 TEAM_ENTITIES_CHANGED, DB 아닌 엔터티·없는 id 400, 뷰어 PUT 403 | 통합 | C-289, SEC-50, SEC-80 |
+| T-SV-118 | (C-301) 실서버 별칭·운영자 태그(`EntityCatalogIT`): 두 호스트 이름으로 발견된 DB를 별칭으로 합침(관계 이동, PG 행, 감사 ENTITY_ALIAS_ADDED), 이후 같은 주소의 db_target은 새 엔터티 없음, 제거(ENTITY_ALIAS_REMOVED)·없는 별칭 404, 루프백·자기 주소 400; 태그 예약 키·잘못된 키 400, 저장·필터·감사 ENTITY_TAGS_CHANGED | 통합 | C-301, SEC-80 |
+| T-SV-119 | (C-295 (1)) 실서버 backfill·정리(`EntityCatalogIT`): V028 이전에 있던 앱·인스턴스·`db_target` 행이 재조정에서 행의 마지막 확인 시각으로 등록, 91일 전 host 엔터티가 정리로 메모리·PG에서 삭제 | 통합 | C-288 |
+| T-UI-130a | (C-295 (1)) 앱 대시보드 관계 패널(`features/entities/RelatedPanel.test.tsx`): 쓰는 DB(데이터베이스 영역 링크·모니터링 상태·클러스터·별칭·소속 클러스터), 호스트별 인스턴스 수, 빈 목록 안내, 카탈로그에 없음(404 포함), 오류 재시도, 잘린 관계 안내, 다른 형태의 응답은 오류, 수집 이름 텍스트(XSS 시드) | 컴포넌트 | C-295, SEC-60 |
+| T-UI-130b | (C-295 (1)) 인스턴스 화면 관계 패널(`RelatedPanel.test.tsx`): 자기 호스트와 앱이 쓰는 DB(앱 관계를 한 번 더 읽음) | 컴포넌트 | C-295 |
+| T-UI-131a | (C-295 (1)) 관계 도우미(`RelatedPanel.test.tsx`): DB 중복 제거·호스트 묶음·인스턴스의 서비스 | 단위 | C-295 |
+| T-UI-132a | (C-289) 조직 관리의 데이터베이스 탭(`features/admin/teams/TeamDatabasesTab.test.tsx`): 배정 목록·모니터링 상태·빈 상태·오류(편집 비활성), 이름 텍스트(XSS 시드) | 컴포넌트 | C-289, SEC-60 |
+| T-UI-132b | (C-289) DB 배정 대화 상자(`TeamDatabasesTab.test.tsx`): 카탈로그 검색·선택·전체 집합 PUT 1회·저장 안내, 서버 거절(`not_database`)을 대화 상자에 표시하고 선택 유지 | 컴포넌트 | C-289 |
+| T-SV-120 | (C-295 (2)) 쓰기 쪽 검사와 상한 묶음(아래 a~e) | 단위 | C-290 |
+| T-SV-120a | (C-295 (2)) 카디널리티 상한(`metricstore/SeriesRegistryTest`): 엔터티당·이름당·전체 상한을 넘는 새 시리즈는 사유(`cap_entity`·`cap_name`·`cap_total`)로 거절, 이미 활성인 시리즈는 상한에서도 통과, 수는 활성 시리즈 | 단위 | C-290 |
+| T-SV-120b | (C-295 (2)) 이름의 종류(`SeriesRegistryTest`): 첫 점이 종류를 정하고 다른 종류는 `kind_conflict`, 모르는 엔터티 `unknown_entity`, 이름 상한 `name_limit`, 사전 행 대기열과 실패 시 되돌림 | 단위 | C-290 |
+| T-SV-120c | (C-295 (2)) 활성 창(`SeriesRegistryTest`): 24시간 점이 없던 시리즈는 상한 계산에서 빠지고 다음 점에 다시 세며, 기동 때 저장된 활성 시리즈를 센다 | 단위 | C-290 |
+| T-SV-120d | (C-295 (2)) `last_seen` 저장(`SeriesRegistryTest`): 간격마다 새 활동이 있을 때 한 번 | 단위 | C-290 |
+| T-SV-120e | (C-295 (2)) 점 검사·시리즈 id(`metricstore/PointValidationTest`): 이름·라벨(예약 키·길이·제어 문자·개수)·단위·값·시각·엔터티 0, 라벨 순서와 무관한 id·값 구분 | 단위 | C-290 |
+| T-SV-121 | (C-295 (2)) 쓰기 → 조회(`metricstore/MetricStoreIT`): `MetricSink`로 쓴 점이 `POST /metrics/query`로 쓴 값에서 계산한 값과 같다 | 통합 | C-290 |
+| T-SV-122 | (C-295 (2)) 롤업(`MetricStoreIT`): 완결된 두 시간을 원본·1m·1h(ADMIN 강제 소스)에서 읽은 값이 같고, `argos-admin rollup rebuild --table metric_point_1m`(1h 캐스케이드 포함)의 digest가 전후 같다(argMax 상태 포함, D-14) | 통합 | C-290, D-14 |
+| T-SV-123 | (C-295 (2)) counter·gauge(`MetricStoreIT`): gauge avg/avg·max/sum·last/max·min/count, counter sum/sum(시간당 증가량 합), counter의 max는 그 쿼리만 오류(`gauge_only`) | 통합 | C-290 |
+| T-SV-124 | (C-295 (2)) 필터·그룹(`MetricStoreIT`): 예약 태그(`db_vendor`·`db_instance`)·라벨(`database`) 필터, 예약 태그·라벨 group-by, 마지막 값 순위, 맞는 시리즈 없음 | 통합 | C-290 |
+| T-SV-125 | (C-291) 읽기 어댑터(`MetricStoreIT`): 에이전트 힙 gauge와 GC counter가 같은 인스턴스·범위·스텝에서 `GET /instances/{id}/metrics`와 같은 값(원본·1m·1h 강제) | 통합 | C-291 |
+| T-SV-126 | (C-289) 권한(`MetricStoreIT`): 앱 B만 볼 수 있는 사용자는 B 인스턴스의 시리즈만이고 자기 서비스가 쓰지 않는 DB의 시리즈는 못 본다, 관리자와 전체 앱 범위는 전부 | 통합 | C-289, C-290 |
+| T-SV-127 | (C-295 (2)) 요청 상한(`MetricStoreIT`): 11개 쿼리·잘못된 간격·범위는 요청 400, 이름·필터 키 오류는 그 쿼리의 `error`, 익명 401 | 통합 | C-290 |
+| T-SV-127a | (C-295 (2)) 쿼리 상한(`metricstore/MetricQueryPlannerTest`): 필터 키 20·값 32·group-by 4·키 형식·count/last 위치·이름 형식·counter 집계, 필드와 이유 | 단위 | C-290 |
+| T-SV-127b | (C-295 (2)) 소스와 자동 간격(`MetricQueryPlannerTest`): 6시간까지 원본·7일까지 1m·그 위 1h, 자동 간격 300스텝 이하 | 단위 | C-290 |
+| T-SV-127c | (C-295 (2)) 범위·간격 오류(`MetricQueryPlannerTest`): to ≤ from, 366일 초과, 범위 전체가 보존 밖, 목록 밖 간격, 소스보다 잘게, 720스텝이면 결과 시리즈 263개 | 단위 | C-290 |
+| T-SV-128 | (C-295 (2)) 저장소 쓰기 경로 묶음(아래 a~h) | 단위·통합 | C-290 |
+| T-SV-128a | (C-295 (2)) 쓰기 결과(`metricstore/MetricStoreTest`): accepted·invalid·capped 수, 사유별 드롭 카운터, 이름별 최근 드롭 기록 | 단위 | C-290 |
+| T-SV-128b | (C-295 (2)) 엔터티 상한(`MetricStoreTest`): 2,000을 넘는 새 시리즈 `cap_entity`, 드롭이 엔터티 기록에 보이고 기존 시리즈는 계속 받는다 | 단위 | C-290 |
+| T-SV-128c | (C-291) 이름 충돌(`MetricStoreTest`): 에이전트 메트릭 이름 `apm_name`, 다른 종류 `kind_conflict` | 단위 | C-290 |
+| T-SV-128d | (C-295 (2)) 같은 토큰 재시도(`MetricStoreTest`): 실패한 insert는 같은 `insert_deduplication_token`으로 다시 보내 블록이 한 번만 쓰이고 사전이 먼저 쓰인다 | 단위 | C-290 |
+| T-SV-128e | (C-295 (2)) 사전 장애(`MetricStoreTest`): 첫 쓰기 때 PG가 안 되면 점은 `store_unavailable`로 버리고 생산자에게 예외가 없다 | 단위 | C-290 |
+| T-SV-128f | (C-295 (2)) 사전 쓰기 재시도(`MetricStoreTest`): 실패한 사전 행은 다음 회차에 다시 | 단위 | C-290 |
+| T-SV-128g | (C-295 (2)) 저장 실패(`MetricStoreTest`): 10회 실패한 블록은 `write_failed`로 버리고 화면 기록에 보인다 | 단위 | C-290 |
+| T-SV-128h | (C-295 (2)) 상한이 보인다(`MetricStoreIT`): 엔터티당 2,000을 넘는 새 시리즈 드롭이 조회 `warnings`·이름 목록 `dropped_points_24h`·자기 메트릭에 보인다 | 통합 | C-290 |
+| T-SV-129 | (C-295 (2)) 선택기 목록(`MetricStoreIT`): 이름·시리즈 수·태그 키·태그 값이 볼 수 있는 엔터티만 센다 | 통합 | C-289, C-290 |
+| T-SV-129d | (C-295 (2)) 메트릭 쿼리 위젯 정의(`customdashboard/DashboardDefinitionsTest`): 쿼리 1~4·이름·필터·집계·group-by·표시 규칙, 필드마다 detail | 단위 | C-290 |
+| T-UI-135 | (C-295 (2)) 메트릭 쿼리 모델 묶음(아래 a~c) | 단위 | C-290 |
+| T-UI-135a | (C-295 (2)) 쿼리 모델(`features/metrics/model.test.ts`): API 상한 사전 검사, 요청 항목, 필터 값 추가·삭제 상한 | 단위 | C-290 |
+| T-UI-135b | (C-295 (2)) URL 형식(`model.test.ts`): `mq` 왕복, 잘못되거나 긴 값은 null(빈 탐색) | 단위 | C-290 |
+| T-UI-135c | (C-295 (2)) 범례·선(`model.test.ts`): null 스텝을 0으로 세지 않는 범례 값, 그룹 이름, 공유 격자 정렬·쿼리 글자·20개 상한, 드롭 사유 문구 | 단위 | C-290 |
+| T-UI-136 | (C-295 (2)) 메트릭 탐색 화면 묶음(아래 a~g) | 컴포넌트 | C-290 |
+| T-UI-136a | (C-295 (2)) 탐색 빈 상태(`features/metrics/MetricsExplorerPage.test.tsx`): 쿼리가 없으면 묻지 않고 시작 안내 | 컴포넌트 | C-290 |
+| T-UI-136b | (C-295 (2)) URL 쿼리(`MetricsExplorerPage.test.tsx`): URL 범위·쿼리를 그대로 묻고 차트와 범례 표 | 컴포넌트 | C-290 |
+| T-UI-136c | (C-295 (2)) 메트릭 고르기(`MetricsExplorerPage.test.tsx`): 고르면 실행하고 URL에 쓰며, 빈 둘째 쿼리는 보내지 않음 | 컴포넌트 | C-290 |
+| T-UI-136d | (C-295 (2)) 요청 오류(`MetricsExplorerPage.test.tsx`): 오류 상태와 다시 시도 | 컴포넌트 | C-290 |
+| T-UI-136e | (C-295 (2)) 부분 결과(`MetricsExplorerPage.test.tsx`): 쿼리 하나의 오류·그룹 잘림·저장소 드롭 알림 | 컴포넌트 | C-290 |
+| T-UI-136f | (C-295 (2)) 시리즈 없음·잘못된 URL(`MetricsExplorerPage.test.tsx`) | 컴포넌트 | C-290 |
+| T-UI-136g | (C-295 (2)) XSS 시드(`MetricsExplorerPage.test.tsx`): 그룹 값은 텍스트로 | 컴포넌트 | C-290, SEC-61 |
+| T-UI-137 | (C-295 (2)) 메트릭 쿼리 위젯 묶음(아래 a~c) | 단위·컴포넌트 | C-290 |
+| T-UI-137a | (C-295 (2)) 위젯 정의(`features/custom-dashboards/MetricQueryWidget.test.tsx`): 서버 규칙과 같은 엄격 파싱과 직렬화 | 단위 | C-290 |
+| T-UI-137b | (C-295 (2)) 위젯 패널(`MetricQueryWidget.test.tsx`): 메트릭 없는 새 위젯은 추가 불가, 저장 형식은 기본값 생략 | 단위 | C-290 |
+| T-UI-137c | (C-295 (2)) 위젯 표시(`MetricQueryWidget.test.tsx`): 대시보드 범위로 쿼리를 묻고 오류·드롭을 위젯 안에, XSS 시드 무해 | 컴포넌트 | C-290, SEC-61 |
+
+### A.19 통합 모니터링 내비게이션: 영역 메뉴·엔터티 선택·데이터베이스 영역 (ADR-0011 C-293·C-295 (5))
+
+영역 메뉴(15 §3.3), 상단 바의 영역별 엔터티 선택(15 §3.2), 데이터베이스 목록·요약(15 §9.22)의 시험. 모두 Vitest(`pnpm -C ui test`, HTTP 경계는 `test/apiStub.ts`), 역할별 메뉴의 E2E 기대표는 `ui/e2e/specs/roles.spec.ts`(T-E2E-roles-1~3, 영역 순서 포함), XSS 순회 계획은 `ui/e2e/fixtures/xssSeed.ts`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-150 | (C-295 (5)) 역할별 영역 메뉴(`routes/areas.test.tsx`): docs/16 §7.10·15 §3.3에서 쓴 기대표(레지스트리에서 읽지 않음)와 영역·항목·순서가 같음(조회자·운영자·관리자, `listed` 조회자는 라우팅 없음), 인프라는 화면이 영역을 달아도 숨김, 항목 하나인 영역은 머리 없이 링크 하나·둘 이상은 `section aria-labelledby` + `h2`, 마지막 영역 표시 하나, 새 항목(`/databases`·`/metrics`·`/admin/integrations`, 짧은 이름 "DB monitoring") | 단위·컴포넌트 | C-293, SEC-49 |
+| T-UI-151 | (C-295 (5)) 라우트별 영역과 엔터티 선택(`routes/areas.test.tsx`): 메뉴·상세 화면의 영역, 영역 없는 화면은 내 계정·검색·버전·라이선스 넷, 앱 라우트는 로그 화면만 APM 밖, `entitySelectorOf`: APM 화면·앱 라우트 앱, 데이터베이스 DB, 그 밖 없음, 찾을 수 없는 화면은 `/apps/:appId` 아래에서만 앱 | 단위 | C-293 |
+| T-UI-152 | (C-295 (5)) 상단 바 엔터티 선택(`routes/areas.test.tsx`): 전체 현황·알림·관리·대시보드는 선택 없음(환경·시간 유지, 묶음 이름 "Environment", 엔터티 요청 0), APM·로그는 앱 선택, 데이터베이스는 DB 선택("All databases", 고르면 `/databases/:id` + 전역 키, 이름 표시·강조, "All"로 목록), 200개 넘으면 서버 검색과 "처음 200개" 줄, 조직 목록 뒤 `team=` 전송 | 컴포넌트 | C-293 |
+| T-UI-153 | (C-295 (5)) 데이터베이스 목록(`features/databases/DatabasesPage.test.tsx`): 로딩(`aria-busy`), 빈 목록(조회자: 생기는 방법만, 관리자: 등록 다음 단계 → `/admin/integrations`), 조직 필터 때문에 빔(+ 모든 조직), 오류 + 다시 시도, 데이터(이름순, 종류·주소·모니터링 배지·클러스터 알약·사용 서비스 2개 + "+N more"·앱 대시보드 링크·보고 없음·셀 단위 실패·요약 줄), 관리자 행 설정 링크, 종류·모니터링 필터와 필터 지우기, 서버 검색(300ms 뒤 한 번, 행 유지, 결과 없음은 검색 상자 유지), 1,000행 상한과 안내, 관계 조회는 처음 25행만, 연결 점검 읽기 실패 경고와 "Monitored", 점 없는 모니터링 DB "No recent check", 모니터링 없으면 점검 요청 0, XSS 시드는 텍스트·`title` 없음 | 컴포넌트 | C-293, SEC-60 |
+| T-UI-154 | (C-295 (5)) 데이터베이스 하나(`features/databases/DatabasePage.test.tsx`): 발견된 DB의 식별(주소·식별 키·경로·조직·별칭·소속 클러스터 링크)·태그·사용 서비스(현재 앱 이름 링크·이름만)·호스트·클러스터, 조회자는 켜는 법 안내만, 관리자는 등록 버튼, 모니터링 DB는 그 주소 하나의 마지막 점검(필터 `db_instance`), 15분 점검 없음·읽기 실패 문구, 클러스터 구성원 링크, 찾을 수 없음(404·다른 종류·형식 틀린 id는 요청 없이) + 목록으로, 오류 + 다시 시도, 관계 읽기 실패는 그 카드만, XSS 시드 | 컴포넌트 | C-293, SEC-60 |
+| T-UI-155 | (C-295 (5)) 메뉴의 키보드·화면 낭독기(`routes/areas.test.tsx`): ↑/↓/Home/End 이동(접힌 영역 항목 건너뜀), →로 펼침·←로 접기, 항목에서 ←는 영역 머리, 항목 하나인 영역은 그대로, 지금 항목 `aria-current="page"`·지금 영역 머리의 "(current area)", 접은 메뉴는 접기 단추 없음·모든 항목 보임 | 컴포넌트 | C-293 |
+| T-UI-156 | (C-295 (5)) 앱 없는 라우트의 앱 화면(`routes/areas.test.tsx`): 볼 수 있는 최근 앱(없어진 앱 건너뜀)의 같은 화면으로 연결(전역 키 유지)과 "Opens <앱> <환경>", 쓸 수 있는 최근 앱이 없으면 흐린 항목과 "전체 현황에서 애플리케이션을 고르세요", `fallbackApp` 순서 | 컴포넌트·단위 | C-293 |
+| T-UI-157 | (C-295 (5)) 1366×768(`routes/areas.test.tsx`): 역할마다 기본 접힘에서 관리 머리까지의 메뉴 높이 ≤ 676px(두 줄·한 줄 안내 포함, shell.css 치수), 상단 바의 엔터티 선택은 언제나 하나 | 단위·컴포넌트 | C-293, F-U16 |
+| T-UI-158 | (C-295 (5)) 데이터베이스 호출(`api/databases.test.ts`): 엔터티 API 경로·`kind`·`limit` 200 상한·`q` 128자·`team`·커서, 64비트 id 문자열(숫자 id·필수 필드 빠짐·봉투 없음은 `invalid_response`), 서버 오류 통과, 하나 조회(다른 종류·404·400 `entityId invalid`·형식 틀린 id는 찾을 수 없음), `monitored`·`sources`로 모니터링 판정, 관계(엔터티에서 본 방향, `truncated`, 서비스 중복 제거), `argos_integration_status` 조회 본문(15분, `item=connection`, `last`·`max`, `db_instance`, 주소 하나 필터, CSRF)과 마지막 값 해석(0~3, 그 밖 unknown, 점 없음), 쿼리 오류, 병합(`none`·미조회), 종류 별칭·식별 키 분리 | 단위 | C-293, SEC-60 |
+| T-UI-159 | (C-295 (5)) DB 선택 컴포넌트(`components/DatabaseSelect.test.tsx`): "All databases" 먼저·이름순·고른 DB 유지(중복 없음), 선택·"All" 콜백, 이름·주소 로컬 검색과 서버 검색 위임, "처음 200개" 줄, XSS 시드 텍스트·`title` 없음 | 컴포넌트 | C-293, SEC-60 |
+
+### A.20 범용 메트릭 모니터 (ADR-0011 C-292·C-295 (3))
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-130 | (C-295 (3)) 규칙 JSON(`alert/rule/RuleCodecMetricQueryTest`·`templates/DefaultTemplatesTest`): `metric_query` 규칙의 쿼리(이름·필터 키 순·시간·공간 집계·group-by 순서), 기본값(창 5분·min_samples 0·avg·avg), 정규 JSON 왕복과 다른 지표 규칙의 정규 JSON 불변(`query` 없음), 대상 `metric`만(앱·env·ids·인스턴스 단위·증거 수집 400), 창 1분~24시간, 쿼리 검사 전부(필수·객체·모르는 필드·이름 형식·필터 ≤ 20 키·값 1~32개·256자·제어 문자·시간 count·공간 last 불가·group-by ≤ 4·중복·내장 라벨 6종), 라벨 키 = group-by 키 400, `db_status` 템플릿(서버 범위 수동, last·max·`db_instance`, ≥ 1 경고·≥ 2 위험, 3도 위험) | 단위 | C-292, F-S06 |
+| T-SV-131 | (C-295 (3)) 평가의 순수 부분(`alert/metric/MetricQueriesTest`): 한 평가의 쿼리(창 = 지금 이전 window, 단계 자동), 그룹 값 = 단계를 시간 집계로 다시 모은 값(avg·min·max·sum·last·count, 값 없음 null), 결과 순서·group-by 순서, 단위 키(`query`·`group:` 16진 16자, 순서 무관·값 경계 충돌 없음·≤ 64자), 표시 텍스트 ≤ 256자, 단위별 값 형식 | 단위 | C-292 |
+| T-SV-132 | (C-295 (3)) 그룹별 단위(`alert/engine/MetricQueryEngineTest`): 상태 2인 그룹만 critical FIRING, 이벤트 `target_kind` metric·그룹 텍스트·`group_values`, 통지 라벨에 그룹 값·`metric` metric_query·`target_type` metric, 변수 `metric` = 질의한 메트릭·`group`, 그룹 라벨에 맞는 정책이 라우팅, 전이 리스너가 장애 선언 표시를 받음, 상태 행 `group_values`, 규칙 상태 ok·그룹 2·알림 1·단위, 활성 알림의 그룹 | 단위 | C-292, C-274 |
+| T-SV-133 | (C-295 (3)) 60초 주기(`MetricQueryEngineTest`): 주기 안 두 번째 평가는 쿼리 없음, 60초 뒤 다시, principal 없이 호출, 창 5분 | 단위 | C-292 |
+| T-SV-133a | (C-295 (3)) 미리보기(`alert/MetricQueryRulesTest`): 요청 사용자의 principal로 쿼리 한 번, 버킷 ≥ days × 1440 / 300분, 그룹별 발화(그룹 포함)·값 큰 순 그룹·그룹 수·단위, 거부된 쿼리 400 `query`/`invalid_query`, 저장소 실패·없음 503 | 단위 | C-292, F-S06 |
+| T-SV-134 | (C-295 (3)) 사라진 그룹(`MetricQueryEngineTest`): `no_data: warn`이면 그 그룹만 NO_DATA(사유 no_data)·복귀 시 data_returned, `ignore`면 FIRING 유지·다른 그룹이 보고하는 동안 24시간 뒤 RESOLVED(target_gone, 통지)·메모리와 `alert_states`에서 삭제, OK 그룹은 바로 삭제, 쿼리가 시리즈를 하나도 주지 않으면 만료 없음·상태 no_series | 단위 | C-292 |
+| T-SV-135 | (C-295 (3)) 저장소 오류(`MetricQueryEngineTest`): 발화 뒤 예외는 어떤 단위도 바꾸지 않음(FIRING 유지·RESOLVED 없음), 상태 error/query_failed(예외 메시지 미노출)·마지막 성공 < 마지막 시도, 거부된 쿼리 invalid_query(저장소 문구), 복구 뒤 정상 해소·상태 ok, 저장소 없음 store_unavailable·단위 0 | 단위 | C-292 |
+| T-SV-136 | (C-295 (3)) 그룹 상한·없는 메트릭(`MetricQueryEngineTest`): 600그룹(truncated)이면 앞 500개만 평가·상태 group_limit·결과 밖 FIRING 단위를 사라짐으로 다루지 않음(25시간 뒤에도 유지), 없는 메트릭은 상태 no_series·단위·이벤트 없음 | 단위 | C-292 |
+| T-SV-137 | (C-295 (3)) 규칙 상한(`MetricQueryEngineTest`): 활성 규칙 201개면 생성 순 200개만 쿼리, 201번째는 rule_limit | 단위 | C-292 |
+| T-SV-137a | (C-295 (3)) API 상한·복제(`MetricQueryRulesTest`): 201번째 생성 400 `limit_exceeded`(`metric`/`max_metric_query_rules`)·저장 없음, 변경은 자기를 세지 않음, 복제 400 `metric_query_rule` | 단위 | C-292 |
+| T-SV-138 | (C-295 (3)) 점검 중 나타난 그룹(`MetricQueryEngineTest`): 규칙을 덮는 모든 앱 창 안에서 새 그룹이 FIRING(이벤트 `maintenance_id`, 통지 없음), 창이 끝나면 "점검 뒤에도 발화 중" 한 번(그룹 라벨 포함) | 단위 | C-292, C-285 |
+| T-SV-139 | (C-295 (3)) 깜빡임·재기동·쿼리 변경(`MetricQueryEngineTest`): for 2분에서 1분마다 오가는 값은 발화 없음, 유지되면 한 번 발화, 좋은 1분 뒤 다시 나쁘면 유지·좋은 2분이면 해소; 재기동 뒤 `alert_states.group_values`로 복원한 그룹의 RESOLVED가 그룹 라벨을 가짐; group-by가 바뀌면 활성 그룹 RESOLVED(rule_disabled)·삭제, 필터만 바뀌면 유지 | 단위 | C-292, F-S17 |
+| T-SV-139a | (C-295 (3)) 실서버(`alert/MetricQueryAlertIT`): 실제 PostgreSQL·ClickHouse 위 서버에서 DATABASE 엔터티 2개와 `argos_integration_status` 점을 `MetricSink`로 쓰고 `db_status` 규칙을 규칙 서비스로 만든 뒤 평가: 상태 2인 DB만 FIRING(이벤트·상태 행 `group_values`, 이벤트 목록 읽기 경로의 그룹, 활성 알림의 그룹, `target_kind` metric), 규칙 상태 ok·그룹 2·알림 1, 건강한 DB 전이 없음, 값을 0으로 쓰면 RESOLVED, 미리보기 그룹 2 | 통합 | C-292 |
+| T-UI-140 | (C-295 (3)) 규칙 편집기(`features/alerts/rules/MetricQueryEditor.test.tsx`): 메트릭 쿼리를 고르면 대상 칸 대신 쿼리 칸(창 5분·최소 표본 비활성), 저장 본문(대상 metric·앱 없음·쿼리·min_samples 없음) | 컴포넌트 | C-292, F-U09 |
+| T-UI-140a~c | (C-295 (3)) 폼 모델(`rules/metricQueryForm.test.ts`): 빈 쿼리·저장된 규칙의 쿼리·요청 본문, 서버와 같은 검사(이름·창·필터 키·값·중복·상한·group-by 상한·내장·중복·라벨 충돌·증거 불가), 서버 상세 `query.*` → 칸, 템플릿 차이의 query(필터 순서 무관) | 단위 | C-292 |
+| T-UI-141 | (C-295 (3)) 추천(`MetricQueryEditor.test.tsx`): 메트릭 이름·필터 키·값·group-by 키 추천이 메트릭 목록 API에서(XSS 시드는 텍스트), 메트릭 정보(시리즈 수), Enter로 목록 밖 값, 형식이 틀린 키는 안 넣음, 목록 API 실패 시 안내와 입력 유지 | 컴포넌트 | C-292, SEC-61 |
+| T-UI-142 | (C-295 (3)) 미리보기(`MetricQueryEditor.test.tsx`): 그룹 수·잘림 안내·발화 항목의 그룹 텍스트, 요청 규칙의 metric_query·대상 metric | 컴포넌트 | C-292 |
+| T-UI-143 | (C-295 (3)) 이력(`features/alerts/history/metricGroup.test.tsx`): 앱 칸 "Metric query", 대상 `data-target-type` metric과 그룹 값 쌍(순서·XSS 시드 텍스트), 그룹 값 없으면 대상 이름, 빈 그룹은 렌더 없음 | 컴포넌트 | C-292, SEC-61 |
+| T-UI-144 | (C-295 (3)) 평가 상태(`MetricQueryEditor.test.tsx`): 저장된 규칙의 상태 알림(오류 색·그룹·알림 수·쿼리 ms·서버 문장 텍스트), 규칙 목록의 메트릭 쿼리 묶음(앱 묶음 뒤)·질의한 메트릭·"<키>별"·상태 알약 | 컴포넌트 | C-292, F-U09 |
+
+### A.21 서버 내장 통합 실행기와 DB 모니터링 대상 (ADR-0011 C-287·C-295 (4), SEC-100)
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-140a~i | (C-295 (4)) 대상 필드 검증(`integrations/TargetRulesTest`): a 호스트(DNS 이름·IPv4·IPv6·괄호, 끝 점·대소문자, DNS 조회 없음, URL 구조 문자·미지정·멀티캐스트·브로드캐스트·존 거부) / b 포트 기본값·Oracle 서비스 필수/금지·초기 DB·계정·비밀번호(제어 문자·256자, 빈 값 거부) / c TLS 모드(업체별: require는 Oracle 불가, native_encryption은 Oracle만, CA 번들은 verify_full만, 약해짐 판정) / d variant(Aurora는 PostgreSQL·MySQL만, RDS는 Oracle 포함), AWS 필드는 AWS만, 클러스터는 리전 필요, 엔드포인트는 클러스터 필요, 클러스터 정체성·엔터티 id·별칭 키 / e 경고(클러스터·리더·사용자 지정 엔드포인트, 자체 운영인데 RDS 호스트) / f 드라이버 선택(auto·shipped·jar 이름, 경로 거부) / g CA 번들(인증서만·개인 키 거부·1~500개·1 MiB·정규화, 번들 변경은 목적지 변경) / h 같은 목적지 판정(업체·호스트·포트·서비스·계정·TLS) / i 오류의 필드·코드 | 단위 | C-295, SEC-100 |
+| T-SV-141a~e | (C-295 (4)) 연결 계획(`integrations/jdbc/ConnectionPlanTest`): 업체별 URL·드라이버 속성, 비밀번호는 URL·설정 사본에 없음, PostgreSQL verify-full + JVM 신뢰 저장소·GSS 끔·읽기 전용, SQL Server 속성 주소·SQL 인증·ApplicationIntent 없음, MySQL VERIFY_IDENTITY·LOCAL INFILE·역직렬화·다중 문장·공개 키 조회 끔, Oracle TCPS + DN 일치·네이티브 암호화 REQUIRED(SHA1 포함), CA 번들 = 드라이버별 유일한 신뢰 저장소(PEM·PKCS#12, POSIX 0700·0600, 정리) | 단위 | C-295, SEC-100 |
+| T-SV-142a~d | (C-295 (4)) 실패 분류(`jdbc/FailureClassifierTest`): a 업체 SQL 상태·오류 코드(인증·잠금·DB·서비스·연결 수·TLS 요구·드라이버 불일치 ORA-28040·MySQL 1251) / b 예외 사슬(호스트 없음·거부·시간 초과·인증서 검증·TLS, 메시지에만 원인이 있는 SQL Server, 순환 사슬) / c 상세는 한 줄 300자에 비밀번호(평문·URL 인코딩·`password=` 꼴) 없음 / d 쿼리 실패는 연결이 끊긴 경우만 연결을 닫음 | 단위 | C-295, SEC-100 |
+| T-SV-143a~e | (C-295 (4)) 드라이버(`jdbc/DriverRegistryTest`, 시험 시 컴파일한 대역 드라이버): a 폴더 없음 = 포함된 PostgreSQL·SQL Server만, 지원 서버 버전 / b 업체마다 여러 버전, 서버 버전에 따른 자동 선택(Connector/J 8.0은 5.6·5.7, 9.x는 8.0+), 버전 모름 = 최신, 명시 선택·없는 선택, SHA-256, 무시한 jar(MariaDB·드라이버 아님), 격리 클래스로더(부모 플랫폼, 서버 클래스 안 보임) / c Oracle ojdbc8 19.x와 ojdbc11 23.x, orai18n은 같은 주 버전에만, jar가 바뀌면 세대 증가 / d POSIX 그룹·타인 쓰기 가능 jar는 driver_insecure / e 지원 표 | 단위 | C-295, SEC-100 |
+| T-SV-144a~i | (C-295 (4)) 실행기 핵심(`runner/IntegrationRunnerTest`, 가짜 대상·세션·카탈로그·싱크): a 연결 재사용·항목 실행마다 `argos_integration_status` 점 하나(값·`item`·엔터티·GAUGE·단위 1)·상태·서버 버전 기억·DATABASE 엔터티 태그 / b 실패: 이유·힌트, 백오프 5초에서 두 배·최대 5분(10% 퍼짐), 성공하면 초기화 / c 비밀번호 복호화 불가 = 접속 시도 없음, 꺼진 대상은 실행 안 함 / d 바뀐 대상은 바로 다시 연결, 지운 대상은 연결 닫음·상태 없음 / e Aurora 클러스터 엔터티·member_of·엔드포인트 별칭, 엔드포인트 변경·삭제 때 별칭 제거 / f 거부된 세션 설정 경고, 서버 버전에 없는 설정은 사실만, 서버 버전을 지원하지 않는 드라이버 경고 / g 항목 중 연결이 끊기면 닫고 5초 뒤 재시도 / h 주기는 운영자 값, 최소 아래로 안 감, connection 항목은 못 끔 / i 동시에 최대 8개 대상 | 단위 | C-295 |
+| T-SV-145a~d | (C-295 (4)) 연결 시험(`runner/ConnectionTesterTest`): a 단계·서버 버전·드라이버 지원·세션 닫음 / b 드라이버 없음은 드라이버 단계 실패, 로그인 거부는 접속 단계 실패(이유·힌트·상세) / c 클러스터 엔드포인트·거부된 설정·지원 밖 서버 버전 경고 / d connection 항목의 버전 해석(PostgreSQL 9.6·10+, SQL Server 11, Oracle 11.2, MySQL 5.6)·지원 하한·Oracle 문장에 X$·V$ 없음 | 단위 | C-295 |
+| T-SV-146a~e | (C-295 (4)) 실 DB 연결 시험(`integrations/IntegrationConnectIT`, Testcontainers PostgreSQL 16·SQL Server 2022 다이제스트 고정, 무작위 비밀번호): a PostgreSQL 비슈퍼유저 성공·버전 16·포함 드라이버 지원·읽기 전용·문장/잠금 타임아웃·프로그램 이름 / b 틀린 비밀번호 auth_failed·닫힌 포트 connect_refused·없는 호스트 dns_failed·TLS 없는 서버에 verify_full tls_unsupported / c SQL Server TLS(검증 없음) 성공·버전 16·잠금 타임아웃·프로그램 이름 / d SQL Server 자체 서명 인증서에 verify_full tls_verification_failed·틀린 비밀번호 / e MySQL·Oracle jar 없음 driver_missing. 결과 어디에도 비밀번호 없음 | 통합 | C-295, SEC-100 |
+| T-SV-147a~g | (C-295 (4)) 관리 API 종단(`integrations/IntegrationsApiIT`, 실제 서버·PG·CH, 감시 대상은 시험 PG의 비슈퍼유저 계정): a 검증 400(필드·코드) / b 생성 201·`password_set`만·PG 봉투·감사·실행기 연결 상태 ok·서버 버전·드라이버 / c 이름 변경은 비밀번호 유지, 호스트 변경·약한 TLS는 재입력 400, 강한 TLS 허용, 이름·인스턴스 중복 409, 감사 `password_changed` / d 시험: 같은 목적지는 저장된 비밀번호, 틀린 비밀번호 auth_failed(본문에 없음), 다른 호스트 400 / e 드라이버(포함 PostgreSQL·SQL Server, 사용 대상, 깨진 MySQL jar의 SHA-256)·항목 카탈로그 / f 목록·삭제 204·404·감사 / g `/databases/{entityId}/monitoring`: 관리자 ok·항목 상태(비밀 없음), 볼 수 없는 조회자 404, 비DB 404, 형식 오류 400 | 통합 | C-295, C-289, SEC-100 |
+| T-SV-149a~c | (C-295 (4)) 코드 규칙(`integrations/IntegrationRulesTest`, 위반 픽스처 포함): a 이식 경계(핵심은 JDK·SLF4J·JSpecify·entity.api·metricstore.api만, Spring·다른 서버 패키지 없음) / b `FixedSql.of`는 정적 초기화에서만 / c 문장 생성·실행은 `TargetConnection`에서만 | 아키텍처 | C-295, SEC-100 |
+| T-SEC-100a~d | (SEC-100) 실제 로그인 세션(`security/integrations/IntegrationTargetSecurityTest`): a 조회자·운영자 403(엔드포인트 9개)·익명 401 / b 마스터 키 없음 409 `secret_unavailable` / c 응답·PG 행·감사·서버 로그에 시드 비밀번호 0, 열은 `v1:` 봉투 / d 다른 목적지로의 시험·변경은 비밀번호 없이 접속 전 400(가로챌 포트에 연결 0) | 보안 | SEC-100 |
+| T-UI-145a~e | (C-295 (4)) 목록·드라이버(`features/admin/integrations/AdminIntegrationsPage.test.tsx`): a 이름·엔진·variant·주소·서비스·암호화·상태와 이유(번역)·개수, 드라이버 패널 / b 목록 오류에도 드라이버 패널 동작 / c 수집·운영자 텍스트는 텍스트로(XSS 시드) / d 요청 본문(빈 선택 필드·자체 운영의 AWS 필드·유지 비밀번호 제외, 시험은 이름·항목 없음과 `target_id`) / e 빈 목록 안내·드라이버 실패는 패널 안 | 컴포넌트·단위 | C-295, SEC-60 |
+| T-UI-146a~d | (C-295 (4), SEC-100) 등록 폼: a 업체별 칸(Oracle 서비스·네이티브 암호화, Aurora는 Oracle 불가, AWS 칸, 폴더 드라이버 선택, 약한 암호화 경고) / b 연결 시험 본문과 단계·서버 버전·드라이버 지원·경고 / c 서버 필드 오류 표시, 닫은 뒤 DOM에 비밀번호 없음 / d 수정은 저장된 비밀번호 유지, 목적지가 바뀌면 저장이 비밀번호를 기다림, 보낸 본문에 비밀번호·CA 번들 없음 | 컴포넌트 | C-295, SEC-100 |
+| T-UI-147a~b | (C-295 (4)) 상세·삭제: a 항목별 상태·이유·힌트·사실·DB 메시지(텍스트), Escape로 닫기 / b 이름을 다시 입력해야 DELETE | 컴포넌트 | C-295 |

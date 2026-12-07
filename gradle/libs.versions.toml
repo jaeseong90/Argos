@@ -155,6 +155,11 @@ server-springdoc-webmvc-api = { module = "org.springdoc:springdoc-openapi-starte
 server-bucket4j = { module = "com.bucket4j:bucket4j_jdk17-core", version.ref = "bucket4j" }
 # WO-25: HdrHistogram of the alert windows (version above).
 server-hdrhistogram = { module = "org.hdrhistogram:HdrHistogram", version.ref = "hdrhistogram" }
+# ADR-0011 C-295 (4): the SQL Server JDBC driver of the integrations runner (MIT; version from
+# spring-boot-bom, 13.4.0.jre11; every dependency of its POM is optional, provided or test). MySQL
+# Connector/J (GPLv2 + FOSS exception) and Oracle ojdbc (FUTC) are never shipped: operators put them
+# into argos.integrations.driver-dir.
+server-mssql-jdbc = { module = "com.microsoft.sqlserver:mssql-jdbc" }
 # Parts of the above used directly by the server test fixtures (ApiTestClient, TestUsers).
 server-security-crypto = { module = "org.springframework.security:spring-security-crypto" }
 server-jackson-databind = { module = "tools.jackson.core:jackson-databind" }

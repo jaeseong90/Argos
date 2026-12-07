@@ -934,3 +934,29 @@
 .maintenance-scope__part:not(:last-of-type)::after {
   content: ',';
 }
+
+/* The group of a metric query alert (ADR-0011 C-295 (3)): key = value pairs as text. */
+.alerts-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+
+.alerts-group__pair {
+  display: inline-flex;
+  gap: 2px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.alerts-group__key,
+.alerts-group__eq {
+  color: var(--color-text-muted);
+}
+
+.alerts-group__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

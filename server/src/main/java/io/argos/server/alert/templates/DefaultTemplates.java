@@ -12,19 +12,20 @@ import io.argos.server.alert.rule.RuleSpec.Operator;
 import io.argos.server.alert.rule.RuleSpec.Recover;
 import io.argos.server.alert.rule.RuleSpec.Target;
 import io.argos.server.alert.rule.RuleSpec.TargetType;
+import io.argos.server.metricstore.api.Aggregation;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The 14 default alert rule templates of 01 Appendix A (F-S24, 12 §5.6) and the JVM crash template
- * of ADR-0010 C-282 (2) as code constants. A template has a key, a version, a scope and one or more
- * parts; a part is one rule (one metric). A template whose row of Appendix A names two metrics has
- * two parts (connection pool waiting and usage, agent and server drops, certificate and token
- * expiry), told apart by the metric. Rules made from a template record {@code template_key} and
- * {@code template_version}; when the version here rises, the rule shows its differences ({@link
- * TemplateDiff}) and is never overwritten.
+ * The 14 default alert rule templates of 01 Appendix A (F-S24, 12 §5.6), the JVM crash template of
+ * ADR-0010 C-282 (2) and the database status template of ADR-0011 C-295 (3) as code constants. A
+ * template has a key, a version, a scope and one or more parts; a part is one rule (one metric). A
+ * template whose row of Appendix A names two metrics has two parts (connection pool waiting and
+ * usage, agent and server drops, certificate and token expiry), told apart by the metric. Rules
+ * made from a template record {@code template_key} and {@code template_version}; when the version
+ * here rises, the rule shows its differences ({@link TemplateDiff}) and is never overwritten.
  *
  * <p>Thresholds are the starting points of Appendix A ("임계치는 출발점이며 7일 미리보기로 조정"); every rule has
  * the 3-minute warm-up grace and a recovery threshold. Where Appendix A gives two durations for two
@@ -86,6 +87,19 @@ public final class DefaultTemplates {
    * snapshot, warn 30 s, critical 60 s for 1 minute, a thread dump on critical. A recommended rule.
    */
   public static final String STUCK_REQUEST = "stuck_request";
+
+  /**
+   * Database status (ADR-0011 C-295 (3), docs/21 §7 "수집 상태"): the integration health metric {@code
+   * argos_integration_status} (0 ok, 1 warning, 2 critical, 3 unknown) of every monitored database,
+   * the worst item per {@code db_instance} (last value over 5 minutes, maximum across the items),
+   * warn at 1, critical at 2 (unknown counts as critical: the status could not be determined), for
+   * 2 minutes. A metric query rule without an application, applied only when an operator chooses
+   * it.
+   */
+  public static final String DB_STATUS = "db_status";
+
+  /** The metric of the integration health checks (ADR-0011 C-295 (4)). */
+  public static final String INTEGRATION_STATUS_METRIC = "argos_integration_status";
 
   /** Where a template part applies. */
   public enum Scope {
@@ -188,7 +202,8 @@ public final class DefaultTemplates {
             r.runbookUrl(),
             r.messageTemplate(),
             r.labels(),
-            r.options());
+            r.options(),
+            r.query());
     return RuleCodec.parse(RuleCodec.toJson(withTemplate));
   }
 
@@ -469,7 +484,33 @@ public final class DefaultTemplates {
                     Duration.ZERO,
                     new Condition(Operator.GTE, null, 1.0),
                     null,
-                    0))));
+                    0))),
+        new Template(
+            DB_STATUS,
+            "Database status",
+            1,
+            "manual",
+            List.of(
+                new Part(
+                    Scope.SERVER,
+                    spec(
+                            "Database status",
+                            "metric_query",
+                            new Target(null, null, TargetType.METRIC, List.of()),
+                            Kind.HTTP,
+                            EvaluationUnit.APP,
+                            Duration.ofMinutes(5),
+                            Duration.ofMinutes(2),
+                            new Condition(Operator.GTE, 1.0, 2.0),
+                            null,
+                            0)
+                        .withQuery(
+                            new RuleSpec.MetricQuerySpec(
+                                INTEGRATION_STATUS_METRIC,
+                                java.util.Map.of(),
+                                Aggregation.LAST,
+                                Aggregation.MAX,
+                                List.of("db_instance")))))));
   }
 
   private static Part app(

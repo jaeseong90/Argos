@@ -71,7 +71,7 @@ class ConsistencyChecksTest {
       String expected =
           switch (spec.source()) {
             case "xlog" -> "xlog-days";
-            case "sql_stat_raw", "ext_stat_raw", "metric" -> "raw-days";
+            case "sql_stat_raw", "ext_stat_raw", "metric", "metric_point" -> "raw-days";
             default -> "rollup-1m-days";
           };
       assertThat(spec.retentionKey()).as(spec.table()).isEqualTo(expected);

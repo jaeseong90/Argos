@@ -11,6 +11,7 @@ decisions C-50 to C-71 of `docs/adr/0007-storage-alignment-decisions.md` take pr
 | `schema/V003__instance_stat_1h.sql` | The hourly instance rollup `instance_stat_1h` and its view (ADR-0010 C-212 (1)). |
 | `schema/V004__logs.sql` | The raw table `logs` of collected application log lines (ADR-0010 C-280). |
 | `schema/V005__gc_events.sql` | The raw table `gc_events`: one row per garbage collection an agent reported, retention of the raw metrics (ADR-0010 C-282 (1)). |
+| `schema/V006__metric_point.sql` | The generic metric store (ADR-0011 C-290): the raw table `metric_point` (`ORDER BY (entity_id, name, series_id, ts)`, retention of the raw metrics), the rollups `metric_point_1m` and `metric_point_1h` and their views. Changing the users file needs a ClickHouse restart (docs/upgrade/0.1.md). |
 | `rollups/<table>.sql` | The SELECT of each rollup. The materialized view and the rollup rebuild use the same file (D-14). |
 | `config.d/argos.xml` | Server settings (13 §7.2): memory, merges, default compression ZSTD(1), listeners (HTTP 8123 and native 9000 only), empty `remote_url_allow_hosts` (no outbound URL), a TTL or removal for every system log of the bundled image. |
 | `users.d/argos.xml` | Profiles and the three accounts (13 §7.3, SEC-74, SEC-76, ADR-0007 C-60). |
@@ -31,9 +32,9 @@ single-file mount only. The password hashes reach the container as environment v
 
 | Kind | Tables | Partition | Retention (default) |
 |---|---|---|---|
-| raw | `xlog`, `profile_step`, `metric`, `sql_stat_raw`, `ext_stat_raw` | day | 30 / 7 / 14 / 14 / 14 days |
-| 1m rollup | `app_stat_1m`, `service_stat_1m`, `instance_stat_1m`, `error_stat_1m`, `sql_stat_1m`, `ext_stat_1m`, `metric_1m` | day | 90 days |
-| 1h rollup | `app_stat_1h`, `service_stat_1h`, `instance_stat_1h`, `sql_stat_1h`, `ext_stat_1h`, `metric_1h` | month | 365 days |
+| raw | `xlog`, `profile_step`, `metric`, `sql_stat_raw`, `ext_stat_raw`, `metric_point` (V006) | day | 30 / 7 / 14 / 14 / 14 / 14 days |
+| 1m rollup | `app_stat_1m`, `service_stat_1m`, `instance_stat_1m`, `error_stat_1m`, `sql_stat_1m`, `ext_stat_1m`, `metric_1m`, `metric_point_1m` | day | 90 days |
+| 1h rollup | `app_stat_1h`, `service_stat_1h`, `instance_stat_1h`, `sql_stat_1h`, `ext_stat_1h`, `metric_1h`, `metric_point_1h` | month | 365 days |
 
 Views: `<rollup>_mv`. 1m views read the raw tables (`xlog` feeds app, service, instance and error), 1h views read
 the 1m tables (cascade). `instance_stat_1h` (V003, ADR-0010 C-212 (1)) replaces "instance_stat_1m has no 1h table"
@@ -124,7 +125,7 @@ rebuilds every 1m rollup for day D and every 1h rollup for the month of D; `--ta
 1m table brings its 1h cascade along (C-59 (b)). Before and after each table it computes a digest of the partition:
 the number of keys and the sum of one `cityHash64` per key over the key columns, the merged
 `SimpleAggregateFunction` values and the hex of the merged aggregate states (`quantilesDDMergeState`,
-`sumForEachMergeState`). `anyLast` columns (`metric_*.last_v`) are left out, because their merged value depends on
+`sumForEachMergeState`, and `argMaxMergeState` of `metric_point_*.last_v`). `anyLast` columns (`metric_1m/1h.last_v`) are left out, because their merged value depends on
 the order in which parts are read. Equal digests mean the stored aggregates were already what the raw data gives
 (D-14); a different digest means the rebuild repaired the partition. Output is a table (or JSON with `--json`) on
 standard output, logs go to standard error; exit code 0 when every table was rebuilt, 1 on a failure (the failed table
@@ -156,7 +157,7 @@ The Docker image needs `CLICKHOUSE_SKIP_USER_SETUP=1`. `background_schedule_pool
 
 | Account | Rights | Used by |
 |---|---|---|
-| `argos_writer` | INSERT on the raw tables only: `argos.xlog`, `argos.profile_step`, `argos.metric`, `argos.sql_stat_raw`, `argos.ext_stat_raw` (ADR-0007 C-60, SEC-76), `argos.logs` (ADR-0010 C-280) and `argos.gc_events` (C-282 (1)); an INSERT into a rollup table is refused. async_insert off; deduplication on. Constraints: `async_insert`, `insert_deduplicate`, `deduplicate_blocks_in_dependent_materialized_views`, `log_queries`, `readonly`, `allow_ddl` cannot be changed (the profile value may be passed again), `max_insert_threads` stays 1, `max_memory_usage` may only be lowered | batch writer |
+| `argos_writer` | INSERT on the raw tables only: `argos.xlog`, `argos.profile_step`, `argos.metric`, `argos.sql_stat_raw`, `argos.ext_stat_raw` (ADR-0007 C-60, SEC-76), `argos.logs` (ADR-0010 C-280), `argos.gc_events` (C-282 (1)) and `argos.metric_point` (ADR-0011 C-290, the generic metric store); an INSERT into a rollup table is refused. async_insert off; deduplication on. Constraints: `async_insert`, `insert_deduplicate`, `deduplicate_blocks_in_dependent_materialized_views`, `log_queries`, `readonly`, `allow_ddl` cannot be changed (the profile value may be passed again), `max_insert_threads` stays 1, `max_memory_usage` may only be lowered | batch writer, log writer, metric store writer |
 | `argos_reader` | SELECT on `argos.*` and the storage health system tables; readonly; limits (10 s, `ARGOS_CH_READER_MAX_MEMORY_USAGE`, 4 threads, 2e9 rows, 20 GiB, 200,000 result rows) that a query may lower but not raise. With `result_overflow_mode = break` a result can exceed `max_result_rows` by up to one block (65,409 rows), so hard caps need `LIMIT` | query API |
 | `argos_migrator` | CREATE DATABASE, CREATE TABLE, CREATE VIEW, DROP DATABASE, DROP TABLE, DROP VIEW, ALTER, INSERT, SELECT, BACKUP on `argos.*` (no dictionary, function or named collection DDL), SELECT on `system.mutations` (C-60: the deletion job polls its own mutations), and READ, WRITE ON DISK: ClickHouse 26.8 needs them besides BACKUP for `BACKUP`/`RESTORE ... Disk(...)` and checks the unfiltered grant (a grant filtered to a disk name is refused), so `backups.allowed_disk` of `deploy/compose/config/clickhouse/backups.xml` limits backups to the disk `backups` (WO-43). No READ or WRITE ON FILE, URL or S3 | migrations, rollup rebuild, deletion mutations and their completion, emergency DROP PARTITION, ClickHouse backup and restore (`deploy/compose/backup.sh --clickhouse`, `restore.sh --clickhouse`) |
 | `default` | removed | - |

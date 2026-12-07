@@ -59,19 +59,19 @@ test.describe('signed in', () => {
   );
 
   test(
-    'T-E2E-056d axe: the overview (application selector without a value, empty search) has no critical or contrast violation',
+    'T-E2E-056d axe: the overview (no entity selector, empty search) has no critical or contrast violation',
     { annotation: A11Y },
     async ({ page }, testInfo) => {
-      // On a global route the application selector is disabled without a value (docs/15 §3.2,
-      // ADR-0010 C-189 (2)) and shows its placeholder (Ant Design colorTextPlaceholder); the
-      // global search is empty and shows its own.
+      // The overview belongs to no area with an entity selector (ADR-0011 C-293: the application
+      // selector is shown in the APM area only); the global search is empty and shows its
+      // placeholder (Ant Design colorTextPlaceholder).
       const apps = page.waitForResponse(
         (response) => new URL(response.url()).pathname === '/api/v1/apps' && response.ok(),
       );
       await page.goto('/overview');
       await expectShell(page);
       await apps;
-      await expect(page.getByTestId('app-select')).toBeVisible();
+      await expect(page.getByTestId('app-select')).toHaveCount(0);
       await expectNoCriticalA11y(page, testInfo, 'overview');
       await expectPlaceholderContrast(
         page.getByTestId('global-search'),

@@ -3,7 +3,9 @@
 // Menu exposure by role (WO-39, docs/16 §7.10 permission matrix, docs/15 §3.1 and §11, SEC-49): for
 // each seeded role the side menu holds exactly the screens of the expectation table below, written
 // here from docs/16 §7.10 and docs/15 §3.3 and not read from src/routes/screens.ts (an independent
-// oracle: a wrong permission in the registry fails here). A hidden screen opened by its URL shows
+// oracle: a wrong permission in the registry fails here). Since ADR-0011 C-293 the menu is grouped
+// by area (overview, APM, databases, logs, alerts, dashboards, administration); the table lists the
+// screens of every area, and the areas themselves are checked in order. A hidden screen opened by its URL shows
 // route-forbidden, and the server refuses a representative write of a higher role with 403 (the
 // server enforces, the UI only hides). The write buttons of the administration screens follow the
 // role too.
@@ -45,7 +47,15 @@ const VIEWER_MENU = [
   'alert-maintenance',
   'incidents',
   'slos',
+  // ADR-0011 C-295 (5): the database list (entity visibility C-289 decides what it lists) and the
+  // metrics explorer (C-295 (2)), query screens of every role.
+  'databases',
+  'metrics',
 ] as const;
+
+/** Menu areas in order (ADR-0011 C-293; infrastructure is hidden until stage 3). */
+const VIEWER_AREAS = ['overview', 'apm', 'databases', 'logs', 'alerts', 'dashboards'] as const;
+const STAFF_AREAS = [...VIEWER_AREAS, 'admin'] as const;
 
 /** docs/16 §7.10: alert rules and channel choice, instance archive, read-only administration. */
 const OPERATOR_MENU = [
@@ -60,6 +70,8 @@ const OPERATOR_MENU = [
 const ADMIN_MENU = [
   ...OPERATOR_MENU,
   'admin-pending',
+  // Database monitoring targets (ADR-0011 C-295 (4)): administrators only.
+  'admin-integrations',
   'admin-tokens',
   'admin-config',
   'admin-users',
@@ -76,6 +88,7 @@ const SCREEN_PATHS: Readonly<Record<string, string>> = {
   'admin-apps': '/admin/apps',
   'admin-pending': '/admin/pending',
   'admin-instances': '/admin/instances',
+  'admin-integrations': '/admin/integrations',
   'admin-tokens': '/admin/tokens',
   'admin-config': '/admin/config',
   'admin-users': '/admin/users',
@@ -88,6 +101,12 @@ const EXPECTED: Readonly<Record<Role, readonly string[]>> = {
   viewer: VIEWER_MENU,
   operator: OPERATOR_MENU,
   admin: ADMIN_MENU,
+};
+
+const EXPECTED_AREAS: Readonly<Record<Role, readonly string[]>> = {
+  viewer: VIEWER_AREAS,
+  operator: STAFF_AREAS,
+  admin: STAFF_AREAS,
 };
 
 /** A representative write per minimum role (docs/16 §7.10 rows) and its request. */
@@ -149,6 +168,13 @@ async function menuIds(page: Page): Promise<string[]> {
   return ids.sort();
 }
 
+async function menuAreas(page: Page): Promise<string[]> {
+  return page
+    .getByTestId('side-menu')
+    .locator('.side-menu__group')
+    .evaluateAll((groups) => groups.map((g) => g.getAttribute('data-area') ?? ''));
+}
+
 const CASES: readonly [number, Role][] = [
   [1, 'viewer'],
   [2, 'operator'],
@@ -174,6 +200,7 @@ for (const [n, role] of CASES) {
         await page.goto(`/apps/${String(seed.primary_app_id)}/dashboard`);
         await expectShell(page);
         expect(await menuIds(page), `menu of ${role}`).toEqual([...EXPECTED[role]].sort());
+        expect(await menuAreas(page), `menu areas of ${role}`).toEqual([...EXPECTED_AREAS[role]]);
         // About and the licences: in the account menu for every role.
         await page.getByTestId('account-menu').click();
         await expect(page.getByTestId('account-menu-about')).toBeVisible();

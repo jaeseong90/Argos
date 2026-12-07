@@ -25,6 +25,10 @@ export const NAV_ICON_NAMES = [
   'errors',
   'logs',
   'overview',
+  // Areas of ADR-0011 C-293: the database list, the metrics explorer, database monitoring.
+  'databases',
+  'metrics',
+  'admin-integrations',
   'alerts',
   'slos',
   'incidents',

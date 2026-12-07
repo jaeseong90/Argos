@@ -169,3 +169,41 @@ describe('Ant Design in the dark theme (ADR-0010 C-271)', () => {
     },
   );
 });
+
+describe('the chosen option of an open select and the chosen top bar application', () => {
+  const light: ThemeConfig = createAntdTheme();
+  const dark: ThemeConfig = {
+    ...createAntdTheme({ scheme: 'dark' }),
+    algorithm: theme.darkAlgorithm,
+  };
+
+  it.each([
+    ['light', light, colorTokens],
+    ['dark', dark, darkColorTokens],
+  ] as const)(
+    'shows the chosen option in the primary text colour at 4.5:1 on its face (%s)',
+    (_, config, tokens) => {
+      expect(config.components?.Select?.optionSelectedColor).toBe(tokens['color-primary-text']);
+      const face = theme.getDesignToken(config).controlItemBgActive;
+      expect(contrastOn(tokens['color-primary-text'], face)).toBeGreaterThanOrEqual(
+        MIN_TEXT_CONTRAST,
+      );
+    },
+  );
+
+  it.each([
+    ['light', colorTokens],
+    ['dark', darkColorTokens],
+  ] as const)(
+    'keeps the chosen application of the top bar readable: primary text on the selection face (%s)',
+    (_, tokens) => {
+      // routes/shell.css .app-select--chosen
+      expect(
+        contrastOn(tokens['color-primary-text'], tokens['color-selected']),
+      ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      expect(contrastOn(tokens['color-primary'], tokens['color-bg'])).toBeGreaterThanOrEqual(
+        MIN_NON_TEXT_CONTRAST,
+      );
+    },
+  );
+});

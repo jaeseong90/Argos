@@ -49,10 +49,14 @@ class SecretFieldTest {
             "command_results.body_enc",
             "apps.user_id_salt_enc",
             "heap_dumps.key_enc",
-            "crash_reports.body_enc");
+            "crash_reports.body_enc",
+            "integration_targets.password_enc");
     assertThat(SecretField.HEAP_DUMP_KEY.aad(id.toString())).isEqualTo("heap_dumps:key_enc:" + id);
     // ADR-0010 C-282 (2): a crash report body, row id the report id.
     assertThat(SecretField.CRASH_REPORT.aad("42")).isEqualTo("crash_reports:body_enc:42");
+    // ADR-0011 C-295 (4): a monitored database's password, row id the target id.
+    assertThat(SecretField.INTEGRATION_PASSWORD.aad(id.toString()))
+        .isEqualTo("integration_targets:password_enc:" + id);
   }
 
   @Test

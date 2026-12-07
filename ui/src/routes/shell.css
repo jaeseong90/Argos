@@ -95,6 +95,85 @@
   margin-left: -1px;
 }
 
+/* The database selector of the Databases area takes the application selector's place and size
+   (ADR-0011 C-293): joined to the environment select on its right. */
+.db-select {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.db-select__select {
+  min-width: 180px;
+  max-width: 260px;
+}
+
+.topbar__context .db-select__select,
+.topbar__context .db-select__select .ant-select-selector {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.topbar__context .db-select--chosen {
+  position: relative;
+  z-index: 1;
+}
+
+.db-select__more {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm, 18px);
+}
+
+/* Areas without an entity selector (overview, alerts, dashboards, administration): the environment
+   select stands alone, with both corners rounded. */
+.topbar__context--no-entity .env-select {
+  margin-left: 0;
+}
+
+.topbar__context--no-entity .env-select__select,
+.topbar__context--no-entity .env-select__select .ant-select-selector {
+  border-top-left-radius: var(--radius);
+  border-bottom-left-radius: var(--radius);
+}
+
+/* An application is chosen (AppSelect app-select--chosen): the primary border, the selection
+   face and the primary text say that the screens are scoped to it; "All applications" keeps the
+   neutral face of an enabled control (C-271). Above the environment select so that the shared
+   1px edge shows the primary border. */
+.topbar__context .app-select--chosen {
+  position: relative;
+  z-index: 1;
+}
+
+/* Ant Design 6 draws the select from variables on its root (--ant-select-border-color, -background-
+   color, -color). Its hover and focus rules set the background back to the container colour, so
+   the second rule keeps the selection face in those states (higher specificity). */
+.topbar__context .app-select--chosen .ant-select:not(.ant-select-disabled),
+.topbar__context .db-select--chosen .ant-select:not(.ant-select-disabled),
+.topbar__context .team-select--narrowed:not(.ant-select-disabled) {
+  --ant-select-border-color: var(--color-primary);
+  --ant-select-background-color: var(--color-selected);
+  --ant-select-color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.topbar__context
+  .app-select--chosen
+  .ant-select.ant-select:not(.ant-select-disabled):is(:hover, .ant-select-focused),
+.topbar__context
+  .db-select--chosen
+  .ant-select.ant-select:not(.ant-select-disabled):is(:hover, .ant-select-focused),
+.topbar__context
+  .team-select--narrowed.team-select--narrowed:not(.ant-select-disabled):is(
+    :hover,
+    .ant-select-focused
+  ) {
+  --ant-select-background-color: var(--color-selected);
+}
+
 .topbar__context .env-select__select,
 .topbar__context .env-select__select .ant-select-selector {
   border-top-left-radius: 0;
@@ -463,6 +542,25 @@
   line-height: var(--lh-xs);
 }
 
+/* "Opens <application> <environment>": the application the application screens open on a route
+   without one (the most recently used one, ADR-0011 C-295 (5)). */
+.side-menu__hint--app {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.side-menu__hint-name {
+  min-width: 0;
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__hint-env {
+  flex: none;
+}
+
 .side-menu__link--unavailable,
 .side-menu__link--unavailable:hover {
   background: transparent;
@@ -510,8 +608,9 @@
   pointer-events: none;
 }
 
-/* Keeps the last item clear of the toggle and its fade when the menu is scrolled to the end. */
-.side-menu__group:last-of-type {
+/* Keeps the last item clear of the toggle and its fade when the menu is scrolled to the end (a class:
+   the areas are sections and, for one-item areas, divs, so :last-of-type would match two). */
+.side-menu__group--last {
   padding-bottom: var(--space-6);
 }
 

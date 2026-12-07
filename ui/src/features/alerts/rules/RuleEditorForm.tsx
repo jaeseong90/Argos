@@ -26,7 +26,11 @@ import { useMetricLabel, useRuleLabels } from './labels';
 import { LabelsEditor } from './LabelsEditor';
 import { MessageTemplateField } from './MessageTemplateField';
 import { ALERT_METRICS, metricInfo, METRIC_CATALOG, type AlertTargetType } from './metricCatalog';
+import { MetricQueryFields } from './MetricQueryFields';
 import {
+  durationSeconds,
+  METRIC_QUERY,
+  RULE_LIMITS,
   DECLARE_INCIDENTS,
   EVALUATION_UNITS,
   NO_DATA_MODES,
@@ -152,6 +156,7 @@ export function RuleEditorForm({
   const id = useId();
   const fieldId = (field: RuleField): string => `${id}-${field}`;
   const info = metricInfo(form.metric);
+  const metricQuery = form.metric === METRIC_QUERY;
   const unitSuffix =
     info === null
       ? ''
@@ -283,6 +288,16 @@ export function RuleEditorForm({
                   if (next !== null && !next.request) {
                     patch.minSamples = '0';
                   }
+                  if (metric === METRIC_QUERY) {
+                    // ADR-0011 C-295 (3): no application; at least a 1-minute window.
+                    patch.targetType = 'metric';
+                    patch.appId = null;
+                    patch.env = '';
+                    const seconds = durationSeconds(form.window);
+                    if (seconds === null || seconds < RULE_LIMITS.minMetricQueryWindowS) {
+                      patch.window = '5m';
+                    }
+                  }
                   onChange(patch);
                 }}
               >
@@ -300,107 +315,122 @@ export function RuleEditorForm({
               </select>
             </span>
           </Field>
-          <Field
-            field="kind"
-            label={t('alerts:rules.fields.kind')}
-            htmlFor={fieldId('kind')}
-            {...common}
-          >
-            <span className="alert-rule-native-select">
-              <select
-                id={fieldId('kind')}
-                className="alert-rule-input"
-                value={form.kind}
-                data-testid="alert-rule-field-kind"
-                onChange={(event) => {
-                  onChange({ kind: event.target.value as RuleForm['kind'] });
-                }}
+          {metricQuery ? null : (
+            <>
+              <Field
+                field="kind"
+                label={t('alerts:rules.fields.kind')}
+                htmlFor={fieldId('kind')}
+                {...common}
               >
-                {RULE_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {labels.kind(kind)}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </Field>
-          <Field
-            field="target_type"
-            label={t('alerts:rules.fields.target_type')}
-            htmlFor={fieldId('target_type')}
-            {...common}
-          >
-            <span className="alert-rule-native-select">
-              <select
-                id={fieldId('target_type')}
-                className="alert-rule-input"
-                value={form.targetType}
-                data-testid="alert-rule-field-target_type"
-                onChange={(event) => {
-                  const targetType = event.target.value as AlertTargetType;
-                  onChange(
-                    targetType === 'server'
-                      ? { targetType, appId: null, env: '' }
-                      : targetType === 'app' || targetType === 'instance'
-                        ? { targetType }
-                        : { targetType, evaluationUnit: 'app' },
-                  );
-                }}
+                <span className="alert-rule-native-select">
+                  <select
+                    id={fieldId('kind')}
+                    className="alert-rule-input"
+                    value={form.kind}
+                    data-testid="alert-rule-field-kind"
+                    onChange={(event) => {
+                      onChange({ kind: event.target.value as RuleForm['kind'] });
+                    }}
+                  >
+                    {RULE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {labels.kind(kind)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </Field>
+              <Field
+                field="target_type"
+                label={t('alerts:rules.fields.target_type')}
+                htmlFor={fieldId('target_type')}
+                {...common}
               >
-                {TARGET_TYPES.map((type) => (
-                  <option key={type} value={type} disabled={!allowedTargets.includes(type)}>
-                    {labels.targetType(type)}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </Field>
-          <Field field="target_app" label={t('alerts:rules.fields.target_app')} {...common}>
-            <span className="alert-rule-select" data-testid="alert-rule-field-target_app">
-              <AppSelect
-                apps={apps}
-                value={form.appId}
-                disabled={form.targetType === 'server'}
-                onChange={(appId) => {
-                  onChange({ appId });
-                }}
-              />
-            </span>
-          </Field>
-          <Field
-            field="target_env"
-            label={t('alerts:rules.fields.target_env')}
-            hint={t('alerts:rules.hints.env')}
-            {...common}
-          >
-            <span className="alert-rule-select" data-testid="alert-rule-field-target_env">
-              <EnvSelect
-                envs={envs}
-                value={form.env === '' ? null : form.env}
-                disabled={form.targetType === 'server'}
-                onChange={(env) => {
-                  onChange({ env: env ?? '' });
-                }}
-              />
-            </span>
-          </Field>
-          {idsInput('target_instance', 'instance', form.instanceIds, 'instanceIds')}
-          {idsInput('target_service', 'service', form.serviceIds, 'serviceIds')}
-          {idsInput('target_host', 'ext_host', form.hostIds, 'hostIds')}
-          {form.targetType === 'slo' ? (
-            // ADR-0010 C-285 (9): the SLO of an slo target (SLO metrics only).
-            <Field field="target_slo" label={t('alerts:rules.fields.target_slo')} {...common}>
-              <SloPicker
-                appId={form.appId}
-                value={form.sloId}
-                metric={form.metric}
-                onChange={(sloId) => {
-                  onChange({ sloId });
-                }}
-              />
-            </Field>
-          ) : null}
+                <span className="alert-rule-native-select">
+                  <select
+                    id={fieldId('target_type')}
+                    className="alert-rule-input"
+                    value={form.targetType}
+                    data-testid="alert-rule-field-target_type"
+                    onChange={(event) => {
+                      const targetType = event.target.value as AlertTargetType;
+                      onChange(
+                        targetType === 'server'
+                          ? { targetType, appId: null, env: '' }
+                          : targetType === 'app' || targetType === 'instance'
+                            ? { targetType }
+                            : { targetType, evaluationUnit: 'app' },
+                      );
+                    }}
+                  >
+                    {TARGET_TYPES.map((type) => (
+                      <option key={type} value={type} disabled={!allowedTargets.includes(type)}>
+                        {labels.targetType(type)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </Field>
+              <Field field="target_app" label={t('alerts:rules.fields.target_app')} {...common}>
+                <span className="alert-rule-select" data-testid="alert-rule-field-target_app">
+                  <AppSelect
+                    apps={apps}
+                    value={form.appId}
+                    disabled={form.targetType === 'server'}
+                    onChange={(appId) => {
+                      onChange({ appId });
+                    }}
+                  />
+                </span>
+              </Field>
+              <Field
+                field="target_env"
+                label={t('alerts:rules.fields.target_env')}
+                hint={t('alerts:rules.hints.env')}
+                {...common}
+              >
+                <span className="alert-rule-select" data-testid="alert-rule-field-target_env">
+                  <EnvSelect
+                    envs={envs}
+                    value={form.env === '' ? null : form.env}
+                    disabled={form.targetType === 'server'}
+                    onChange={(env) => {
+                      onChange({ env: env ?? '' });
+                    }}
+                  />
+                </span>
+              </Field>
+              {idsInput('target_instance', 'instance', form.instanceIds, 'instanceIds')}
+              {idsInput('target_service', 'service', form.serviceIds, 'serviceIds')}
+              {idsInput('target_host', 'ext_host', form.hostIds, 'hostIds')}
+              {form.targetType === 'slo' ? (
+                // ADR-0010 C-285 (9): the SLO of an slo target (SLO metrics only).
+                <Field field="target_slo" label={t('alerts:rules.fields.target_slo')} {...common}>
+                  <SloPicker
+                    appId={form.appId}
+                    value={form.sloId}
+                    metric={form.metric}
+                    onChange={(sloId) => {
+                      onChange({ sloId });
+                    }}
+                  />
+                </Field>
+              ) : null}
+            </>
+          )}
         </div>
+        {metricQuery ? (
+          <MetricQueryFields
+            form={form}
+            onChange={onChange}
+            errors={errors}
+            diffDot={(field) => {
+              const diff = diffDots.get(field);
+              return diff === undefined ? null : <DiffDot field={diff} />;
+            }}
+          />
+        ) : null}
       </section>
 
       <section className="alert-rule-section" data-testid="alert-rule-section-condition">

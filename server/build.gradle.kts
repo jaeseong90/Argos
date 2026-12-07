@@ -68,6 +68,10 @@ dependencies {
   implementation(libs.flyway.core)
   runtimeOnly(libs.flyway.database.postgresql)
   implementation(libs.postgresql)
+  // ADR-0011 C-295 (4): the integrations runner loads the shipped JDBC drivers by class name
+  // (PostgreSQL above, SQL Server here, MIT); MySQL and Oracle drivers come from the operator's
+  // driver directory and are never a dependency.
+  runtimeOnly(libs.server.mssql.jdbc)
   implementation(libs.clickhouse.client)
   // WO-24: authentication, sessions, RBAC and rate limits (12 §7.2-7.4, 16 §7). Spring Security runs
   // stateless (io.argos.server.web.security.SecurityConfig); JWT signing uses the JDK's Ed25519
@@ -422,6 +426,12 @@ val serverNotices =
       "com.google.protobuf:protobuf-java",
       "4.36.2",
       UpstreamText("protobuf-java-LICENSE.txt", "https://github.com/protocolbuffers/protobuf/blob/v36.2/LICENSE"),
+    )
+    // ADR-0011 C-295 (4): the jar carries no license file.
+    licenseText(
+      "com.microsoft.sqlserver:mssql-jdbc",
+      "13.4.0.jre11",
+      UpstreamText("mssql-jdbc-LICENSE.txt", "https://github.com/microsoft/mssql-jdbc/blob/v13.4.0/LICENSE"),
     )
     licenseText(
       "org.ow2.asm:asm",

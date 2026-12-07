@@ -46,8 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
  * T-ACC-14 first half, ADR-0007 C-59, WO-20 hand-over "month boundary"): the server migrates the
  * schema (V001 to V003), the generator loads two days that straddle a month boundary (the last day
  * of the previous month and the 1st of the current month, UTC) into the raw tables as {@code
- * argos_writer}, the views fill the 13 rollups, and the command is run through its entry point
- * ({@link AdminCli#run}) for each day:
+ * argos_writer}, the views fill the 15 rollups (the two of V006 stay empty), and the command is run
+ * through its entry point ({@link AdminCli#run}) for each day:
  *
  * <ul>
  *   <li>every rollup partition has the same digest before and after (the rebuild reproduces the
@@ -74,7 +74,11 @@ class RollupRebuildIT {
   private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM", Locale.ROOT);
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
-  /** The 13 rollups of V001 and V003. */
+  /**
+   * The 15 rollups of V001, V003 and V006 (the generic metric store, ADR-0011 C-290: the generator
+   * writes no metric_point rows, so those two partitions are empty here; MetricStoreIT checks their
+   * rebuild with data, T-SV-122).
+   */
   private static final List<String> ROLLUPS =
       List.of(
           "app_stat_1m",
@@ -82,12 +86,14 @@ class RollupRebuildIT {
           "ext_stat_1m",
           "instance_stat_1m",
           "metric_1m",
+          "metric_point_1m",
           "service_stat_1m",
           "sql_stat_1m",
           "app_stat_1h",
           "ext_stat_1h",
           "instance_stat_1h",
           "metric_1h",
+          "metric_point_1h",
           "service_stat_1h",
           "sql_stat_1h");
 
@@ -186,8 +192,9 @@ class RollupRebuildIT {
   @Test
   @Order(1)
   @DisplayName(
-      "T-SV-019 T-ACC-14 rollup rebuild --date <last day of the month> --json: 13 rollups (7 day"
-          + " partitions, 6 month partitions incl. instance_stat_1h), every digest identical")
+      "T-SV-019 T-ACC-14 rollup rebuild --date <last day of the month> --json: 15 rollups (8 day"
+          + " partitions, 7 month partitions incl. instance_stat_1h and metric_point_1h), every"
+          + " digest identical")
   void lastDayOfMonth() {
     String day = lastDay.toString();
     assertThat(count("SELECT count() FROM argos.xlog WHERE toDate(ts) = '" + day + "'"))
@@ -214,14 +221,19 @@ class RollupRebuildIT {
       assertThat(t.get("partition").asString())
           .isEqualTo(hourly ? MONTH.format(lastDay) : day.replace("-", ""));
       assertThat(t.get("identical").asBoolean()).as(table).isTrue();
-      assertThat(t.get("dropped").asBoolean()).as(table).isFalse();
-      assertThat(t.get("before").get("keys").asLong()).as(table + " keys").isPositive();
-      assertThat(t.get("staging_rows").asLong()).as(table + " staging rows").isPositive();
+      boolean generic = table.startsWith("metric_point_");
+      if (!generic) {
+        // The empty partitions of the generic store may rebuild as dropped (no source row).
+        assertThat(t.get("dropped").asBoolean()).as(table).isFalse();
+        assertThat(t.get("before").get("keys").asLong()).as(table + " keys").isPositive();
+        assertThat(t.get("staging_rows").asLong()).as(table + " staging rows").isPositive();
+      }
       assertThat(t.get("after").get("hash").asString())
           .isEqualTo(t.get("before").get("hash").asString());
+      // metric_1m/1h keep an anyLast column; metric_point_* an argMax state (in the digest).
       assertThat(t.get("excluded_columns").size())
           .as(table)
-          .isEqualTo(table.startsWith("metric_") ? 1 : 0);
+          .isEqualTo(table.startsWith("metric_") && !generic ? 1 : 0);
     }
     assertThat(tables).containsExactlyElementsOf(ROLLUPS);
     lastDayRun = root;
@@ -237,8 +249,8 @@ class RollupRebuildIT {
     assertThat(run.exitCode()).as(run.err()).isZero();
     List<String> lines = run.out().lines().toList();
     assertThat(lines.get(0))
-        .startsWith("Rollup rebuild of " + firstDay + " (UTC): 13 tables, 13 identical, 0 changed");
-    assertThat(lines).hasSize(15);
+        .startsWith("Rollup rebuild of " + firstDay + " (UTC): 15 tables, 15 identical, 0 changed");
+    assertThat(lines).hasSize(17);
     for (String line : lines.subList(2, lines.size())) {
       assertThat(line).contains("identical");
       String partition = line.split("\\s+", -1)[2];
@@ -369,7 +381,7 @@ class RollupRebuildIT {
   @Order(6)
   @DisplayName(
       "T-SV-019b every rollup rebuild run is audited: ROLLUP_REBUILT success for both days (actor"
-          + " argos-admin, target day, the 13 tables), failure 'busy' while the lock was held and"
+          + " argos-admin, target day, the 15 tables), failure 'busy' while the lock was held and"
           + " 'usage' for the unknown table")
   void audited() throws Exception {
     List<String> rows = auditRows("ROLLUP_REBUILT");

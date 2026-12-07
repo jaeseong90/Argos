@@ -19,6 +19,7 @@ import io.argos.server.collector.limits.SlidingWindowCounter;
 import io.argos.server.collector.limits.Violation;
 import io.argos.server.session.api.HelloConfigSource;
 import io.argos.server.session.api.IpMode;
+import io.argos.server.session.api.SessionStartListener;
 import io.argos.server.session.api.UserIdMode;
 import io.grpc.Status;
 import java.time.Clock;
@@ -177,6 +178,8 @@ public final class HelloService {
   private volatile SaltSource salts = SaltSource.NONE;
   private volatile boolean saltsWired;
   private volatile RegistrationPolicySource policies = RegistrationPolicySource.NONE;
+  private volatile SessionStartListener startListener;
+  private final AtomicLong lastStartListenerWarn = new AtomicLong(Long.MIN_VALUE);
   private final AtomicLong lastSaltWarn = new AtomicLong(Long.MIN_VALUE);
   private final SessionStore store;
   private final SessionRegistry registry;
@@ -544,6 +547,7 @@ public final class HelloService {
         newSessions.record(token.tokenId(), now);
       }
       touchToken(token.tokenId());
+      notifyStart(app, session.instanceId(), name, metadata);
       ServerHello accepted =
           base.setAccepted(true)
               .putAllConfig(
@@ -859,6 +863,39 @@ public final class HelloService {
             e.getClass().getSimpleName());
       }
       return Map.of();
+    }
+  }
+
+  /**
+   * Connects the listener told about every accepted session (ADR-0011 C-295 (1), the entity
+   * catalog); none until then. Set once at startup.
+   */
+  public void sessionStartListener(SessionStartListener listener) {
+    this.startListener = listener;
+  }
+
+  private void notifyStart(AppRef app, int instanceId, String name, InstanceMetadata metadata) {
+    SessionStartListener l = startListener;
+    if (l == null) {
+      return;
+    }
+    try {
+      l.onSessionStart(
+          new SessionStartListener.Started(
+              app.id(),
+              app.name(),
+              app.env(),
+              instanceId,
+              name,
+              metadata.host(),
+              metadata.versionTag()));
+    } catch (RuntimeException e) {
+      long now = System.nanoTime();
+      long last = lastStartListenerWarn.get();
+      if ((last == Long.MIN_VALUE || now - last >= METADATA_WARN_INTERVAL_NANOS)
+          && lastStartListenerWarn.compareAndSet(last, now)) {
+        LOG.warn("A session start listener failed; the session is accepted: {}", e.toString());
+      }
     }
   }
 

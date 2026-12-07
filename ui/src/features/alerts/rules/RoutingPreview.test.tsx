@@ -227,6 +227,7 @@ function event(overrides: Partial<AlertEvent> = {}): AlertEvent {
     note: null,
     deeplink: '/apps/1/dashboard',
     held_by_maintenance: null,
+    group: null,
     ack_expires_at: null,
     ...overrides,
   };

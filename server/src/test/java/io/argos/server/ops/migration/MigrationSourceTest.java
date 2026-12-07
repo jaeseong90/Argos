@@ -30,7 +30,8 @@ class MigrationSourceTest {
 
     assertThat(bundled.files()).isEqualTo(repository.files());
     assertThat(bundled.names("schema")).contains("V001__init.sql");
-    assertThat(bundled.names("rollups")).hasSize(13);
+    // 13 rollups of V001 and V003, 2 of V006 (metric_point_1m/1h, ADR-0011 C-290).
+    assertThat(bundled.names("rollups")).hasSize(15);
     assertThat(bundled.files().keySet()).noneMatch(p -> p.endsWith("README.md"));
     MigrationCatalog catalog = MigrationCatalog.load(bundled, new SchemaTemplates(bundled));
     assertThat(catalog.scripts().get(0).version()).isEqualTo("V001");

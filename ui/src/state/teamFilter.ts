@@ -5,8 +5,10 @@
 // every application and the report list to the team's applications (the server intersects it
 // with what the user may see; it never widens it). Kept per viewer in this browser
 // (`argos.ui.teamFilter`, docs/15 §4.1); without a stored choice a member of a team starts on "My
-// teams" and everybody else on "All teams". A stored team that no longer exists, or "My teams"
-// for a user without teams, falls back to that default. Storage reads and writes never throw.
+// teams" when those teams cover at least one application it can see, and everybody else on "All
+// teams" (a member of a team without applications would otherwise land on empty screens). A stored
+// team that no longer exists, or "My teams" for a user without teams, falls back to that default.
+// Storage reads and writes never throw.
 import { useMemo, useSyncExternalStore } from 'react';
 
 import { useTeams, type Team } from '../api/teams';
@@ -53,7 +55,8 @@ function snapshot(): string | null {
 
 /**
  * The effective filter of a stored choice: valid choices stay; otherwise "My teams" for a member of
- * a team, "All teams" for anybody else (also while the team list is not known yet: `teams` null).
+ * a team whose teams cover an application, "All teams" for anybody else (also while the team list
+ * is not known yet: `teams` null). An explicit "My teams" stays even when it covers nothing.
  */
 export function resolveTeamFilter(
   stored: string | null,
@@ -63,6 +66,7 @@ export function resolveTeamFilter(
     return stored === 'all' || stored === null ? 'all' : stored;
   }
   const member = teams.some((team) => team.mine);
+  const mineHasApps = teams.some((team) => team.mine && team.app_ids.length > 0);
   if (stored === 'all') {
     return 'all';
   }
@@ -72,7 +76,7 @@ export function resolveTeamFilter(
   if (stored !== null && teams.some((team) => team.id === stored)) {
     return stored;
   }
-  return member ? 'mine' : 'all';
+  return mineHasApps ? 'mine' : 'all';
 }
 
 /**

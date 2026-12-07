@@ -8,11 +8,15 @@ import enCommon from '../locales/en/common.json';
 import type enCompare from '../locales/en/compare.json';
 import type enDashboard from '../locales/en/dashboard.json';
 import type enDashboards from '../locales/en/dashboards.json';
+import type enDatabases from '../locales/en/databases.json';
+import type enEntities from '../locales/en/entities.json';
 import type enExplore from '../locales/en/explore.json';
 import type enIncidents from '../locales/en/incidents.json';
 import type enInstance from '../locales/en/instance.json';
+import type enIntegrations from '../locales/en/integrations.json';
 import type enLogs from '../locales/en/logs.json';
 import type enMap from '../locales/en/map.json';
+import type enMetrics from '../locales/en/metrics.json';
 import type enOverview from '../locales/en/overview.json';
 import type enReports from '../locales/en/reports.json';
 import type enSearch from '../locales/en/search.json';
@@ -82,6 +86,10 @@ interface LazyCatalogs {
   logs: typeof enLogs;
   slos: typeof enSlos;
   incidents: typeof enIncidents;
+  databases: typeof enDatabases;
+  entities: typeof enEntities;
+  metrics: typeof enMetrics;
+  integrations: typeof enIntegrations;
 }
 
 /** Screen namespaces, loaded with the route that renders them (routeNamespaces.ts). */
@@ -108,6 +116,10 @@ export const lazyNamespaces = [
   'logs',
   'slos',
   'incidents',
+  'databases',
+  'entities',
+  'metrics',
+  'integrations',
 ] as const satisfies readonly LazyNamespace[];
 
 /** English source catalogs of every namespace: the typed keys of i18next.d.ts. */

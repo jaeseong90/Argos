@@ -1353,3 +1353,23 @@ of `docker compose config` (it would show the ClickHouse password hashes) or the
 (it shows the setup token of a new installation). List the content with `tar -tzf <file>`. Exit
 codes: 0 written (also when a part could not be collected), 1 not written, 2 usage error or no
 Docker.
+
+## 16. Database monitoring drivers
+
+Argos monitors PostgreSQL, MySQL, SQL Server and Oracle (self-hosted, Amazon RDS and Aurora) through
+a read-only monitoring account (Administration > Database monitoring). The PostgreSQL and SQL Server
+JDBC drivers ship with Argos. MySQL Connector/J and Oracle ojdbc are not shipped (their licenses do
+not allow it): download them from the vendor and put the jars into `drivers/` next to `compose.yaml`.
+The server sees that directory read-only at `/data/drivers`.
+
+- Several versions may sit side by side, for example `ojdbc8-19.x.jar` (Oracle 11g and 12c) next to
+  `ojdbc11-23.x.jar` (19c and later), or Connector/J 8.0 (MySQL 5.6 and 5.7) next to 9.x (8.0 and
+  later). Each database uses the newest driver that supports its server version unless a driver is
+  selected for it. For SQL Server 2012 and 2014 add `mssql-jdbc-11.2.x.jre11.jar`.
+- Put `orai18n.jar` of the same version next to the Oracle driver when the database uses a
+  non-Unicode character set.
+- The jars must not be writable by other users of the host (`chmod 644`, directory `755`): Argos
+  does not load jars that others can change.
+- The drivers panel of Administration > Database monitoring lists each jar with its version and
+  SHA-256; compare it with the vendor's published checksum. Changes are picked up within 30
+  seconds, no restart needed.

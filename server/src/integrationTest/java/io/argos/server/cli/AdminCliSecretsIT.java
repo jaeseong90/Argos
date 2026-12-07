@@ -141,6 +141,9 @@ class AdminCliSecretsIT {
               assertThat(java.util.HexFormat.of().formatHex(plain))
                   .isEqualTo(rows.heapDumpKeyHex());
           case CRASH_REPORT -> assertThat(plain).isNotEmpty();
+          case INTEGRATION_PASSWORD ->
+              assertThat(new String(plain, StandardCharsets.UTF_8))
+                  .isEqualTo(rows.integrationPassword());
         }
       }
     }
@@ -285,6 +288,7 @@ class AdminCliSecretsIT {
               case COMMAND_RESULT -> "FALSE";
               case HEAP_DUMP_KEY -> "command_id = '" + other.heapDumpId() + "'";
               case CRASH_REPORT -> "id = " + other.crashId();
+              case INTEGRATION_PASSWORD -> "id = '" + other.integrationTargetId() + "'";
             };
         try (PreparedStatement ps =
             c.prepareStatement(

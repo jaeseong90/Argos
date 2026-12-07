@@ -166,7 +166,13 @@
     "xlog": "XLog",
     "active": "Active bars",
     "alerts": "Alert status",
-    "note": "Note"
+    "note": "Note",
+    "metric_query": "Metric query"
+  },
+  "display": {
+    "line": "Lines",
+    "area": "Areas",
+    "bars": "Bars"
   },
   "panel": {
     "addTitle": "Add widget",
@@ -216,10 +222,13 @@
     "limit": "Rows",
     "text": "Text",
     "textHint": "Plain text. Formatting and links are shown as typed.",
+    "addMetricQuery": "Add query (at most {{max}})",
+    "display": "Display",
     "invalid": {
       "series": "Choose at least one series.",
       "metrics": "Choose at least one metric.",
-      "thresholds": "The warning threshold must be reached before the critical one."
+      "thresholds": "The warning threshold must be reached before the critical one.",
+      "metricQuery": "Choose a metric for every query, with at most 20 filter keys and 4 group-by keys."
     },
     "metricsSearch": "Search metrics",
     "metricsNone": "No metric matches.",

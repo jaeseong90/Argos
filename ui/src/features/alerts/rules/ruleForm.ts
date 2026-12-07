@@ -7,6 +7,9 @@
 // editor shows errors while typing; the server stays the authority (its 400 details map back to
 // the fields with fieldOfDetail). The template diff compares the fields the server compares
 // (TemplateDiff.FIELDS) on canonical values (durations in seconds, thresholds as API numbers).
+// A `metric_query` rule (ADR-0011 C-295 (3)) has the target type `metric` (no application, no
+// environment) and a metric query: name, filters (key → values), time and space aggregation and
+// group-by; its thresholds are entered as plain numbers in the queried metric's own unit.
 import type {
   AlertRule,
   AlertRuleDefaults,
@@ -36,7 +39,51 @@ export const TARGET_TYPES: readonly AlertTargetType[] = [
   'ext_host',
   'server',
   'slo',
+  'metric',
 ];
+
+/** The metric of a generic metric query rule (ADR-0011 C-295 (3)). */
+export const METRIC_QUERY = 'metric_query';
+/** Aggregations of a metric query: over the window per series, across the series of a group. */
+export const TIME_AGGREGATIONS = ['avg', 'min', 'max', 'sum', 'last'] as const;
+export const SPACE_AGGREGATIONS = ['avg', 'min', 'max', 'sum', 'count'] as const;
+export type TimeAggregation = (typeof TIME_AGGREGATIONS)[number];
+export type SpaceAggregation = (typeof SPACE_AGGREGATIONS)[number];
+/** Group-by keys that are built-in notification labels of the rule itself (RuleCodec). */
+export const GROUP_BY_RESERVED: readonly string[] = [
+  'app',
+  'app_group',
+  'severity',
+  'rule',
+  'metric',
+  'target_type',
+];
+/** Entity tag keys of the generic metric store (MetricTags.RESERVED); others are labels. */
+export const RESERVED_TAG_KEYS: readonly string[] = [
+  'env',
+  'team',
+  'service',
+  'instance',
+  'host',
+  'db_instance',
+  'db_vendor',
+  'version',
+];
+
+/** One filter of a metric query: a key and its accepted values (any of). */
+export interface QueryFilterRow {
+  readonly key: string;
+  readonly values: readonly string[];
+}
+
+/** The metric query of a rule as the API carries it. */
+export interface MetricQueryWire {
+  readonly name: string;
+  readonly filters?: Readonly<Record<string, readonly string[]>> | null;
+  readonly time_aggregation?: string | null;
+  readonly space_aggregation?: string | null;
+  readonly group_by?: readonly string[] | null;
+}
 export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
 
@@ -53,7 +100,17 @@ export const RULE_LIMITS = {
   minRenotifyS: 5 * 60,
   maxMuteS: 7 * 24 * 3600,
   maxMinSamples: 1_000_000,
+  // ADR-0011 C-295 (3): metric query rules.
+  minMetricQueryWindowS: 60,
+  queryFilterKeys: 20,
+  queryFilterValues: 32,
+  queryValueChars: 256,
+  queryGroupBy: 4,
 } as const;
+
+/** A metric name and a tag or label key (MetricTags.NAME, MetricTags.KEY). */
+export const METRIC_NAME = /^[a-z_][a-z0-9_]{0,127}$/;
+export const TAG_KEY = /^[a-z_][a-z0-9_]{0,31}$/;
 
 export interface ActiveTimeSlot {
   readonly days: readonly WeekDay[];
@@ -114,6 +171,12 @@ export interface RuleForm {
   readonly onFireCapture: OnFireCapture;
   /** Whether a critical firing declares an incident (ADR-0010 C-285 (8)). */
   readonly declareIncident: DeclareIncident;
+  /** The metric name of a metric query rule (ADR-0011 C-295 (3)). */
+  readonly queryName: string;
+  readonly queryFilters: readonly QueryFilterRow[];
+  readonly queryTimeAggregation: TimeAggregation;
+  readonly querySpaceAggregation: SpaceAggregation;
+  readonly queryGroupBy: readonly string[];
 }
 
 /** The rule options of ADR-0010 C-285 (6), (8). */
@@ -168,6 +231,56 @@ export function emptyForm(appId: number | null): RuleForm {
     renotifyMax: '0',
     onFireCapture: 'none',
     declareIncident: 'off',
+    queryName: '',
+    queryFilters: [],
+    queryTimeAggregation: 'avg',
+    querySpaceAggregation: 'avg',
+    queryGroupBy: [],
+  };
+}
+
+function timeAggregationOf(value: unknown): TimeAggregation {
+  return TIME_AGGREGATIONS.find((v) => v === value) ?? 'avg';
+}
+
+function spaceAggregationOf(value: unknown): SpaceAggregation {
+  return SPACE_AGGREGATIONS.find((v) => v === value) ?? 'avg';
+}
+
+/** The query fields of a form from a rule's query (empty without one). */
+export function queryFieldsOf(
+  query: MetricQueryWire | null | undefined,
+): Pick<
+  RuleForm,
+  'queryName' | 'queryFilters' | 'queryTimeAggregation' | 'querySpaceAggregation' | 'queryGroupBy'
+> {
+  return {
+    queryName: query?.name ?? '',
+    queryFilters: Object.entries(query?.filters ?? {}).map(([key, values]) => ({
+      key,
+      values: [...values],
+    })),
+    queryTimeAggregation: timeAggregationOf(query?.time_aggregation),
+    querySpaceAggregation: spaceAggregationOf(query?.space_aggregation),
+    queryGroupBy: [...(query?.group_by ?? [])],
+  };
+}
+
+/** The API query of a form (filters without values or keys left out). */
+export function queryOf(form: RuleForm): MetricQueryWire {
+  const filters: Record<string, string[]> = {};
+  for (const row of form.queryFilters) {
+    const key = row.key.trim();
+    if (key !== '' && row.values.length > 0) {
+      filters[key] = [...row.values];
+    }
+  }
+  return {
+    name: form.queryName.trim(),
+    filters,
+    time_aggregation: form.queryTimeAggregation,
+    space_aggregation: form.querySpaceAggregation,
+    group_by: [...form.queryGroupBy],
   };
 }
 
@@ -203,6 +316,7 @@ type RuleLike = Pick<
   readonly renotify_max?: number;
   readonly on_fire_capture?: string;
   readonly declare_incident?: string;
+  readonly query?: MetricQueryWire | null;
 };
 
 function idsText(target: RuleLike['target'], type: AlertTargetType): string {
@@ -219,7 +333,7 @@ export function formFromRule(rule: RuleLike | AlertRule, appOverride?: number | 
     templateVersion: rule.template_version,
     targetType: rule.target.type,
     appId:
-      rule.target.type === 'server'
+      rule.target.type === 'server' || rule.target.type === 'metric'
         ? null
         : appOverride !== undefined && appOverride !== null
           ? appOverride
@@ -261,6 +375,7 @@ export function formFromRule(rule: RuleLike | AlertRule, appOverride?: number | 
     renotifyMax: String(rule.renotify_max ?? 0),
     onFireCapture: captureOf(rule.on_fire_capture),
     declareIncident: incidentOf(rule.declare_incident),
+    ...queryFieldsOf(rule.query),
   };
 }
 
@@ -321,7 +436,12 @@ export type RuleField =
   | 'labels'
   | 'renotify_max'
   | 'on_fire_capture'
-  | 'declare_incident';
+  | 'declare_incident'
+  | 'query_name'
+  | 'query_filters'
+  | 'query_time_aggregation'
+  | 'query_space_aggregation'
+  | 'query_group_by';
 
 /** Error codes of the client checks (and of mapped server details); the editor translates them. */
 export type FieldError =
@@ -343,6 +463,14 @@ export type FieldError =
   | 'labelDuplicate'
   | 'labelValue'
   | 'labelsTooMany'
+  | 'labelGroupBy'
+  | 'queryName'
+  | 'queryKey'
+  | 'queryValue'
+  | 'queryDuplicateKey'
+  | 'tooMany'
+  | 'groupByReserved'
+  | 'groupByDuplicate'
   | 'invalid';
 
 export type FieldErrors = Partial<Record<RuleField, FieldError>>;
@@ -370,6 +498,7 @@ function idsField(type: AlertTargetType): RuleField | null {
       return 'target_slo';
     case 'app':
     case 'server':
+    case 'metric':
       return null;
   }
 }
@@ -386,6 +515,7 @@ function idsOf(form: RuleForm): string {
       return form.sloId;
     case 'app':
     case 'server':
+    case 'metric':
       return '';
   }
 }
@@ -439,8 +569,12 @@ export function validateForm(form: RuleForm): FieldErrors {
   } else if (info !== null && !info.targets.includes(form.targetType)) {
     errors.target_type = 'notForMetric';
   }
-  if (form.targetType !== 'server' && form.appId === null) {
+  const metricQuery = form.metric === METRIC_QUERY;
+  if (form.targetType !== 'server' && form.targetType !== 'metric' && form.appId === null) {
     errors.target_app = 'required';
+  }
+  if (metricQuery) {
+    validateQuery(form, errors);
   }
   const field = idsField(form.targetType);
   if (field !== null) {
@@ -453,7 +587,7 @@ export function validateForm(form: RuleForm): FieldErrors {
     }
   }
   checkDuration(errors, 'window', form.window, {
-    min: RULE_LIMITS.minWindowS,
+    min: metricQuery ? RULE_LIMITS.minMetricQueryWindowS : RULE_LIMITS.minWindowS,
     max: RULE_LIMITS.maxWindowS,
   });
   checkDuration(errors, 'for', form.for, { max: RULE_LIMITS.maxForS, zeroAllowed: true });
@@ -540,7 +674,10 @@ export function validateForm(form: RuleForm): FieldErrors {
   if (!/^\d{1,3}$/.test(renotifyMax) || Number(renotifyMax) > 100) {
     errors.renotify_max = 'outOfRange';
   }
-  if (form.onFireCapture !== 'none' && form.targetType === 'server') {
+  if (
+    form.onFireCapture !== 'none' &&
+    (form.targetType === 'server' || form.targetType === 'metric')
+  ) {
     errors.on_fire_capture = 'notForTarget';
   }
   const runbook = form.runbookUrl.trim();
@@ -560,8 +697,60 @@ export function validateForm(form: RuleForm): FieldErrors {
   const labelError = labelRowsError(form.labels);
   if (labelError !== null) {
     errors.labels = labelError === 'tooMany' ? 'labelsTooMany' : labelError;
+  } else if (metricQuery && form.labels.some((row) => form.queryGroupBy.includes(row.key.trim()))) {
+    errors.labels = 'labelGroupBy';
   }
   return errors;
+}
+
+function hasControl(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The checks of a metric query (RuleCodec.query). */
+function validateQuery(form: RuleForm, errors: FieldErrors): void {
+  const name = form.queryName.trim();
+  if (name === '') {
+    errors.query_name = 'required';
+  } else if (!METRIC_NAME.test(name)) {
+    errors.query_name = 'queryName';
+  }
+  const keys = form.queryFilters.map((row) => row.key.trim()).filter((key) => key !== '');
+  if (keys.length > RULE_LIMITS.queryFilterKeys) {
+    errors.query_filters = 'tooMany';
+  } else if (keys.some((key) => !TAG_KEY.test(key))) {
+    errors.query_filters = 'queryKey';
+  } else if (new Set(keys).size !== keys.length) {
+    errors.query_filters = 'queryDuplicateKey';
+  } else if (
+    form.queryFilters.some(
+      (row) =>
+        (row.key.trim() !== '' && row.values.length === 0) ||
+        row.values.length > RULE_LIMITS.queryFilterValues ||
+        row.values.some(
+          (value) =>
+            value === '' || value.length > RULE_LIMITS.queryValueChars || hasControl(value),
+        ),
+    )
+  ) {
+    errors.query_filters = 'queryValue';
+  }
+  const groupBy = form.queryGroupBy;
+  if (groupBy.length > RULE_LIMITS.queryGroupBy) {
+    errors.query_group_by = 'tooMany';
+  } else if (groupBy.some((key) => !TAG_KEY.test(key))) {
+    errors.query_group_by = 'queryKey';
+  } else if (groupBy.some((key) => GROUP_BY_RESERVED.includes(key))) {
+    errors.query_group_by = 'groupByReserved';
+  } else if (new Set(groupBy).size !== groupBy.length) {
+    errors.query_group_by = 'groupByDuplicate';
+  }
 }
 
 /** True when the rule part the preview evaluates (target, metric, condition) is valid. */
@@ -579,6 +768,9 @@ export function previewable(errors: FieldErrors): boolean {
     'warn',
     'critical',
     'min_samples',
+    'query_name',
+    'query_filters',
+    'query_group_by',
   ];
   return relevant.every((field) => errors[field] === undefined);
 }
@@ -588,11 +780,16 @@ export function previewable(errors: FieldErrors): boolean {
 /** The API rule of a form (call after validateForm found no errors). */
 export function toRequest(form: RuleForm): AlertRuleRequest {
   const unit = metricInfo(form.metric)?.unit ?? null;
-  const target: AlertRuleRequest['target'] = { type: form.targetType, ids: [] };
-  if (form.targetType !== 'server' && form.appId !== null) {
+  const metricQuery = form.metric === METRIC_QUERY;
+  const target: AlertRuleRequest['target'] = {
+    type: metricQuery ? 'metric' : form.targetType,
+    ids: [],
+  };
+  const appTarget = !metricQuery && form.targetType !== 'server' && form.targetType !== 'metric';
+  if (appTarget && form.appId !== null) {
     target.app_id = form.appId;
   }
-  if (form.targetType !== 'server' && form.env.trim() !== '') {
+  if (appTarget && form.env.trim() !== '') {
     target.env = form.env.trim();
   }
   target.ids = parseIds(idsOf(form));
@@ -640,7 +837,9 @@ export function toRequest(form: RuleForm): AlertRuleRequest {
   if (form.templateVersion !== null) {
     body.template_version = form.templateVersion;
   }
-  if (form.minSamples.trim() !== '') {
+  if (metricQuery) {
+    body.query = queryOf(form) as NonNullable<AlertRuleRequest['query']>;
+  } else if (form.minSamples.trim() !== '') {
     body.min_samples = Number(form.minSamples.trim());
   }
   const recoverThreshold = toApiValue(form.recoverThreshold, unit);
@@ -709,6 +908,15 @@ export function fieldOfDetail(
     case 'on_fire_capture':
     case 'declare_incident':
       return head;
+    case 'query':
+    case 'query.name':
+      return 'query_name';
+    case 'query.time_aggregation':
+      return 'query_time_aggregation';
+    case 'query.space_aggregation':
+      return 'query_space_aggregation';
+    case 'query.group_by':
+      return 'query_group_by';
     case 'target.app_id':
       return 'target_app';
     case 'target.env':
@@ -735,7 +943,7 @@ export function fieldOfDetail(
     case 'channels.critical':
       return 'channels_critical';
     default:
-      return null;
+      return head.startsWith('query.filters') ? 'query_filters' : null;
   }
 }
 
@@ -768,6 +976,14 @@ export function errorOfReason(reason: string): FieldError {
       return 'labelKey';
     case 'too_many':
       return 'labelsTooMany';
+    case 'conflicts_with_group_by':
+      return 'labelGroupBy';
+    case 'invalid_value':
+      return 'queryValue';
+    case 'duplicate':
+      return 'groupByDuplicate';
+    case 'reserved_label':
+      return 'groupByReserved';
     default:
       return 'invalid';
   }
@@ -792,6 +1008,7 @@ export const DIFF_FIELDS = [
   'renotify_interval',
   'message_template',
   'on_fire_capture',
+  'query',
 ] as const;
 export type DiffField = (typeof DIFF_FIELDS)[number];
 
@@ -819,7 +1036,23 @@ type Comparable = Pick<
   | 'renotify_interval'
   | 'message_template'
   | 'on_fire_capture'
->;
+> & { readonly query?: MetricQueryWire | null | undefined };
+
+function canonicalQuery(query: MetricQueryWire | null | undefined): unknown {
+  if (query === null || query === undefined) {
+    return null;
+  }
+  const filters = Object.entries(query.filters ?? {})
+    .map(([key, values]) => [key, [...values]] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return [
+    query.name,
+    filters,
+    query.time_aggregation ?? 'avg',
+    query.space_aggregation ?? 'avg',
+    [...(query.group_by ?? [])],
+  ];
+}
 
 function canonical(field: DiffField, rule: Comparable): unknown {
   switch (field) {
@@ -862,6 +1095,8 @@ function canonical(field: DiffField, rule: Comparable): unknown {
         : rule.message_template;
     case 'on_fire_capture':
       return rule.on_fire_capture ?? 'none';
+    case 'query':
+      return canonicalQuery(rule.query);
   }
 }
 
@@ -901,6 +1136,7 @@ function defaultsComparable(defaults: AlertRuleDefaults): Comparable {
     renotify_interval: defaults.renotify_interval,
     ...(defaults.message_template === null ? {} : { message_template: defaults.message_template }),
     on_fire_capture: defaults.on_fire_capture,
+    query: defaults.query ?? null,
   };
 }
 
@@ -930,6 +1166,8 @@ export function dotFieldOf(field: DiffField): RuleField {
       return 'operator';
     case 'recover':
       return 'recover_threshold';
+    case 'query':
+      return 'query_name';
     default:
       return field;
   }

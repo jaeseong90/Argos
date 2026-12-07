@@ -170,6 +170,10 @@ public final class TemplateService {
     int n = 0;
     try {
       for (Template t : templates.all()) {
+        if (t.appliesWhen().equals("manual")) {
+          // ADR-0011 C-295 (3): a manual server template (database status) only when chosen.
+          continue;
+        }
         for (Part p : t.parts()) {
           if (p.scope() == Scope.SERVER
               && !rules.templateRuleExists(null, t.key(), p.spec().metric())) {

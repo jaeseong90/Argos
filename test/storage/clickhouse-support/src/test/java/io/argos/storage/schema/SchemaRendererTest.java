@@ -25,7 +25,14 @@ class SchemaRendererTest {
 
   private static final List<String> RAW_TABLES =
       List.of(
-          "xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs", "gc_events");
+          "xlog",
+          "profile_step",
+          "metric",
+          "sql_stat_raw",
+          "ext_stat_raw",
+          "logs",
+          "gc_events",
+          "metric_point");
   private static final List<String> ROLLUP_TABLES =
       List.of(
           "app_stat_1m",
@@ -40,7 +47,9 @@ class SchemaRendererTest {
           "ext_stat_1m",
           "ext_stat_1h",
           "metric_1m",
-          "metric_1h");
+          "metric_1h",
+          "metric_point_1m",
+          "metric_point_1h");
   private static final List<String> TRANSACTION_ROLLUPS =
       List.of(
           "app_stat_1m",
@@ -56,14 +65,15 @@ class SchemaRendererTest {
   @DisplayName(
       "V001 renders to 1 database + 17 tables + 12 views, V002 to 2 ADD COLUMN statements (C-144),"
           + " V003 to instance_stat_1h and its view (C-212), V004 to logs (C-280), V005 to"
-          + " gc_events (C-282 (1)), every placeholder resolved")
+          + " gc_events (C-282 (1)), V006 to metric_point and its two rollups (ADR-0011 C-290),"
+          + " every placeholder resolved")
   void rendersEveryObject() {
     List<String> statements = renderer.renderAll(SchemaParameters.defaults());
 
     assertThat(renderer.render(renderer.migrations().get(0), SchemaParameters.defaults()))
         .hasSize(30);
     // V002 (ADR-0010 C-144, WO-21) only appends columns: one ALTER TABLE per table it changes.
-    assertThat(statements).hasSize(36);
+    assertThat(statements).hasSize(41);
     assertThat(statements.subList(30, 32))
         .allMatch(s -> s.contains("ADD COLUMN IF NOT EXISTS"))
         .anyMatch(s -> s.startsWith("ALTER TABLE argos.xlog ADD COLUMN IF NOT EXISTS url_path "))
@@ -83,6 +93,30 @@ class SchemaRendererTest {
     assertThat(statements.get(35))
         .startsWith("CREATE TABLE IF NOT EXISTS argos.gc_events\n")
         .contains("TTL toDateTime(ts) + INTERVAL 14 DAY");
+    // V006 (ADR-0011 C-290): the raw table, its two rollups, then the 1h view before the 1m view.
+    assertThat(statements.get(36))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point
+")
+        .contains("ORDER BY (entity_id, name, series_id, ts)")
+        .contains("TTL ts + INTERVAL 14 DAY");
+    assertThat(statements.get(37)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1m
+");
+    assertThat(statements.get(38)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1h
+");
+    assertThat(statements.get(39))
+        .startsWith(
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.metric_point_1h_mv TO"
+                + " argos.metric_point_1h
+")
+        .contains("FROM argos.metric_point_1m
+");
+    assertThat(statements.get(40))
+        .startsWith(
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.metric_point_1m_mv TO"
+                + " argos.metric_point_1m
+")
+        .contains("FROM argos.metric_point
+");
     assertThat(statements.get(0)).isEqualTo("CREATE DATABASE IF NOT EXISTS argos ENGINE = Atomic");
     for (String table : RAW_TABLES) {
       assertThat(statements)

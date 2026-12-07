@@ -110,7 +110,7 @@ public class AlertRulesController {
     List<AlertRuleDtos.Rule> out =
         all.stream()
             .filter(r -> access.visible(r.spec().target().appId()))
-            .map(AlertRuleDtos.Rule::of)
+            .map(r -> AlertRuleDtos.Rule.of(r, rules.evaluation(r.id()).orElse(null)))
             .toList();
     return Envelope.of(out, out.size() >= 1_000);
   }
@@ -157,7 +157,7 @@ public class AlertRulesController {
   public Envelope<AlertRuleDtos.Detail> get(@PathVariable("ruleId") String ruleId) {
     UUID id = id(ruleId, "ruleId");
     access.checkRule(id);
-    return Envelope.of(AlertRuleDtos.Detail.of(rules.get(id)));
+    return Envelope.of(AlertRuleDtos.Detail.of(rules.get(id), rules.evaluation(id).orElse(null)));
   }
 
   /** Replaces a rule. */
@@ -279,9 +279,21 @@ public class AlertRulesController {
               + " least for. Metrics outside the rollups (active transactions, server self"
               + " metrics, instance state, batch elapsed time) answer 400 with"
               + " metric/preview_unsupported; a service, instance or host rule needs one target"
-              + " id. Heavy rate-limit bucket (14 §2.7).")
+              + " id. A metric_query rule (ADR-0011 C-295 (3)) is previewed with one query of the"
+              + " generic metric store as the caller sees it (buckets of at least days × 1440 / 300"
+              + " minutes, each aggregated as the rule aggregates its window): the firings of every"
+              + " group (at most 1,000) and the values of the 20 groups with the highest last"
+              + " values; a query the store refuses answers 400 query/invalid_query. Heavy"
+              + " rate-limit bucket (14 §2.7).")
   @ArgosLimits(rangeMax = "7d", rowsMax = RulePreviewService.MAX_POINTS, timeoutS = 25)
-  @ArgosSource({"instance_stat_1m", "service_stat_1m", "ext_stat_1m", "metric_1m"})
+  @ArgosSource({
+    "instance_stat_1m",
+    "service_stat_1m",
+    "ext_stat_1m",
+    "metric_1m",
+    "metric_point",
+    "postgres:metric_series"
+  })
   public Envelope<AlertRuleDtos.Preview> preview(
       @io.swagger.v3.oas.annotations.parameters.RequestBody(
               required = true,
@@ -312,7 +324,8 @@ public class AlertRulesController {
           .detail("rule", "required");
     }
     checkTarget(rule);
-    RulePreviewService.Preview p = previews.preview(rule, d);
+    RulePreviewService.Preview p = previews.preview(rule, d, principal());
+    boolean metricQuery = "metric_query".equals(rule.path("metric").asString(""));
     return Envelope.of(
         new AlertRuleDtos.Preview(
             p.firings().stream()
@@ -321,12 +334,21 @@ public class AlertRulesController {
                         new AlertRuleDtos.PreviewFiring(
                             AlertViews.millis(f.start()),
                             AlertViews.millis(f.end()),
-                            f.peakValue()))
+                            f.peakValue(),
+                            f.group().isEmpty() ? null : f.group()))
                 .toList(),
             p.firings().size(),
             p.maxDurationS(),
             p.step().toSeconds(),
-            new AlertRuleDtos.PreviewSeries(p.ts(), p.values())));
+            new AlertRuleDtos.PreviewSeries(p.ts(), p.values()),
+            metricQuery
+                ? p.groups().stream()
+                    .map(g -> new AlertRuleDtos.PreviewGroup(g.group(), g.values(), g.firings()))
+                    .toList()
+                : null,
+            metricQuery ? p.groupCount() : null,
+            metricQuery ? p.groupsTruncated() : null,
+            metricQuery ? p.unit() : null));
   }
 
   /** The default templates. */

@@ -1,0 +1,320 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+package io.argos.server.entity;
+
+import io.argos.server.api.error.ApiException;
+import io.argos.server.api.error.ErrorCode;
+import io.argos.server.audit.Actor;
+import io.argos.server.audit.AuditEvent;
+import io.argos.server.audit.AuditResult;
+import io.argos.server.audit.AuditService;
+import io.argos.server.audit.Target;
+import io.argos.server.auth.ArgosPrincipal;
+import io.argos.server.entity.EntityAliasService.AliasRefusedException;
+import io.argos.server.entity.api.EntityIds;
+import io.argos.server.entity.api.EntityKind;
+import io.argos.server.entity.api.EntityView;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
+
+/**
+ * The administration of the entity catalog (ADR-0011 C-289, C-295 (1), C-301; 14 §4.23, 16 §11.1),
+ * administrators only, every change audited with before and after:
+ *
+ * <ul>
+ *   <li>operator tags of an entity ({@code ENTITY_TAGS_CHANGED}): at most {@value
+ *       EntityTagRules#MAX_TAGS}, keys {@code [a-z_][a-z0-9_]{0,31}} that are not reserved, values
+ *       1 to {@value EntityTagRules#MAX_VALUE_CHARS} characters;
+ *   <li>the database entities of a team ({@code TEAM_ENTITIES_CHANGED}): at most {@value
+ *       EntityCatalog#MAX_TEAM_ENTITIES}, database entities only;
+ *   <li>aliases of a database entity ({@code ENTITY_ALIAS_ADDED}, {@code ENTITY_ALIAS_REMOVED}):
+ *       {@code vendor://host:port[/SERVICE]}; an alias added by the integrations runner is removed
+ *       by it, not here.
+ * </ul>
+ *
+ * Every change first writes the catalog's pending changes, so each entity it names is in
+ * PostgreSQL.
+ */
+public final class EntityAdministration {
+
+  private final EntityCatalog catalog;
+  private final EntityStore store;
+  private final EntityWriter writer;
+  private final EntityAliasService aliases;
+  private final AuditService audit;
+  private final Clock clock;
+  private final Runnable contextRefresh;
+
+  public EntityAdministration(
+      EntityCatalog catalog,
+      EntityStore store,
+      EntityWriter writer,
+      EntityAliasService aliases,
+      AuditService audit,
+      Clock clock,
+      Runnable contextRefresh) {
+    this.catalog = Objects.requireNonNull(catalog, "catalog");
+    this.store = Objects.requireNonNull(store, "store");
+    this.writer = Objects.requireNonNull(writer, "writer");
+    this.aliases = Objects.requireNonNull(aliases, "aliases");
+    this.audit = Objects.requireNonNull(audit, "audit");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.contextRefresh = Objects.requireNonNull(contextRefresh, "contextRefresh");
+  }
+
+  /**
+   * Validates operator tags: the complete new set.
+   *
+   * @throws ApiException 400 {@code invalid_request} ({@code tags}: {@code invalid_key}, {@code
+   *     reserved_key}, {@code invalid_value}) or {@code limit_exceeded} ({@code tags: too_many})
+   */
+  public static Map<String, String> validTags(Map<String, String> tags) {
+    if (tags == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("tags", "required");
+    }
+    if (tags.size() > EntityTagRules.MAX_TAGS) {
+      throw new ApiException(
+              ErrorCode.LIMIT_EXCEEDED,
+              "At most " + EntityTagRules.MAX_TAGS + " operator tags per entity")
+          .detail("tags", "too_many");
+    }
+    Map<String, String> out = new TreeMap<>();
+    for (Map.Entry<String, String> e : tags.entrySet()) {
+      String key = e.getKey() == null ? "" : e.getKey().strip();
+      String value = e.getValue() == null ? "" : e.getValue().strip();
+      if (!EntityTagRules.validKey(key)) {
+        throw new ApiException(
+                ErrorCode.INVALID_REQUEST,
+                "A tag key is 1 to 32 characters: a-z, 0-9 and _, not starting with a digit")
+            .detail("tags", "invalid_key");
+      }
+      if (EntityTagRules.reserved(key)) {
+        throw new ApiException(
+                ErrorCode.INVALID_REQUEST,
+                "The tag key is reserved: env, team, service, instance, host, db_instance, db_vendor"
+                    + " and version are computed")
+            .detail("tags", "reserved_key");
+      }
+      if (!EntityTagRules.validValue(value)) {
+        throw new ApiException(
+                ErrorCode.INVALID_REQUEST,
+                "A tag value is 1 to " + EntityTagRules.MAX_VALUE_CHARS + " characters")
+            .detail("tags", "invalid_value");
+      }
+      out.put(key, value);
+    }
+    return out;
+  }
+
+  /** Replaces the operator tags of an entity. */
+  public EntityCatalog.Details replaceTags(
+      long entityId, Map<String, String> tags, ArgosPrincipal admin, HttpServletRequest request) {
+    Map<String, String> next = validTags(tags);
+    EntityCatalog.Details before = details(entityId);
+    if (before.adminTags().equals(next)) {
+      return before;
+    }
+    writer.flushNow();
+    Instant now = clock.instant();
+    store.replaceAdminTags(entityId, next, now);
+    catalog.adminTagsCommitted(entityId, next, now);
+    audit.record(
+        AuditEvent.ENTITY_TAGS_CHANGED,
+        Actor.user(admin, request),
+        target(before.view()),
+        AuditResult.success(),
+        Map.of("tags", new TreeMap<>(before.adminTags())),
+        Map.of("tags", next));
+    return details(entityId);
+  }
+
+  /**
+   * Replaces the database entities of a team.
+   *
+   * @throws ApiException 404 for an unknown team, 400 {@code invalid_request} ({@code entity_ids}:
+   *     {@code invalid}, {@code not_found}, {@code not_database}), {@code limit_exceeded} ({@code
+   *     entity_ids: too_many})
+   */
+  public List<EntityView> replaceTeamEntities(
+      UUID teamId, List<String> entityIds, ArgosPrincipal admin, HttpServletRequest request) {
+    if (entityIds == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("entity_ids", "required");
+    }
+    if (entityIds.size() > EntityCatalog.MAX_TEAM_ENTITIES) {
+      throw new ApiException(
+              ErrorCode.LIMIT_EXCEEDED,
+              "At most " + EntityCatalog.MAX_TEAM_ENTITIES + " databases per team")
+          .detail("entity_ids", "too_many");
+    }
+    Set<Long> ids = new TreeSet<>();
+    for (String text : entityIds) {
+      long id;
+      try {
+        id = EntityIds.parse(text);
+      } catch (IllegalArgumentException e) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "An entity id is not valid")
+            .detail("entity_ids", "invalid");
+      }
+      Optional<EntityKind> kind = catalog.kindOf(id);
+      if (kind.isEmpty()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "An entity does not exist")
+            .detail("entity_ids", "not_found");
+      }
+      if (kind.get() != EntityKind.DATABASE) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "Only databases are assigned to a team")
+            .detail("entity_ids", "not_database");
+      }
+      ids.add(id);
+    }
+    Set<Long> before = new TreeSet<>();
+    for (EntityView v : catalog.teamEntities(teamId)) {
+      before.add(v.id());
+    }
+    if (before.equals(ids)) {
+      return catalog.teamEntities(teamId);
+    }
+    writer.flushNow();
+    if (!store.replaceTeamEntities(teamId, ids, admin.userId())) {
+      throw new ApiException(ErrorCode.NOT_FOUND);
+    }
+    catalog.teamEntitiesCommitted(teamId, ids);
+    // The team name and members of a team created a moment ago reach the views at once.
+    contextRefresh.run();
+    audit.record(
+        AuditEvent.TEAM_ENTITIES_CHANGED,
+        Actor.user(admin, request),
+        Target.team(teamId, catalog.contextIndex().teamNames.get(teamId)),
+        AuditResult.success(),
+        Map.of("entity_ids", unsigned(before)),
+        Map.of("entity_ids", unsigned(ids)));
+    return catalog.teamEntities(teamId);
+  }
+
+  /**
+   * Adds an alias to a database entity.
+   *
+   * @throws ApiException 404 for an unknown entity, 400 {@code invalid_request} ({@code alias}:
+   *     {@code not_database}, {@code invalid}, {@code same_as_identity}), 400 {@code
+   *     limit_exceeded} ({@code alias: too_many}), 409 {@code already_exists} ({@code alias: taken}
+   *     by another entity), 409 {@code invalid_state} ({@code alias: curated_entity})
+   */
+  public EntityCatalog.Details addAlias(
+      long entityId, String alias, ArgosPrincipal admin, HttpServletRequest request) {
+    EntityCatalog.Details before = details(entityId);
+    if (before.view().kind() != EntityKind.DATABASE) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "Only a database has aliases")
+          .detail("alias", "not_database");
+    }
+    String key =
+        EntityAliasService.normalize(EntityKind.DATABASE, alias)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                            ErrorCode.INVALID_REQUEST,
+                            "An alias is vendor://host:port (Oracle: vendor://host:port/SERVICE)"
+                                + " of postgresql, mysql, sqlserver or oracle; not a loopback"
+                                + " address")
+                        .detail("alias", "invalid"));
+    if (key.equals(before.view().identityKey())) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "The alias is the entity's own address")
+          .detail("alias", "same_as_identity");
+    }
+    Optional<EntityCatalog.AliasTarget> existing = catalog.alias(EntityKind.DATABASE, key);
+    if (existing.isPresent()) {
+      if (existing.get().entityId() == entityId) {
+        return before;
+      }
+      throw new ApiException(ErrorCode.ALREADY_EXISTS, "The address is an alias of another entity")
+          .detail("alias", "taken");
+    }
+    Optional<Long> merged;
+    try {
+      merged = aliases.add(EntityKind.DATABASE, key, entityId, EntitySources.ADMIN, admin.userId());
+    } catch (AliasRefusedException e) {
+      throw switch (e.refusal()) {
+        case TOO_MANY ->
+            new ApiException(
+                    ErrorCode.LIMIT_EXCEEDED,
+                    "At most " + EntityCatalog.MAX_ALIASES + " aliases per entity")
+                .detail("alias", "too_many");
+        case CURATED_ENTITY ->
+            new ApiException(
+                    ErrorCode.INVALID_STATE,
+                    "A database registered by an administrator or a monitoring target has that"
+                        + " address; it is not merged")
+                .detail("alias", "curated_entity");
+        case UNKNOWN_TARGET -> new ApiException(ErrorCode.NOT_FOUND);
+        case INVALID_KEY, INVALID_SOURCE ->
+            new ApiException(ErrorCode.INVALID_REQUEST).detail("alias", "invalid");
+      };
+    }
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("alias", key);
+    merged.ifPresent(m -> after.put("merged", EntityIds.format(m)));
+    audit.record(
+        AuditEvent.ENTITY_ALIAS_ADDED,
+        Actor.user(admin, request),
+        target(before.view()),
+        AuditResult.success(),
+        null,
+        after);
+    return details(entityId);
+  }
+
+  /**
+   * Removes an alias an administrator added.
+   *
+   * @throws ApiException 404 for an unknown entity or alias, 409 {@code invalid_state} ({@code
+   *     alias: owned_by_integration})
+   */
+  public EntityCatalog.Details removeAlias(
+      long entityId, String alias, ArgosPrincipal admin, HttpServletRequest request) {
+    EntityCatalog.Details before = details(entityId);
+    String key = EntityAliasService.normalize(before.view().kind(), alias).orElse(alias);
+    Optional<EntityCatalog.AliasTarget> existing = catalog.alias(before.view().kind(), key);
+    if (existing.isEmpty() || existing.get().entityId() != entityId) {
+      throw new ApiException(ErrorCode.NOT_FOUND).detail("alias", "not_found");
+    }
+    if (!EntitySources.ADMIN.equals(existing.get().source())) {
+      throw new ApiException(
+              ErrorCode.INVALID_STATE,
+              "The alias belongs to a monitoring target; change the target instead")
+          .detail("alias", "owned_by_integration");
+    }
+    aliases.removeAlias(before.view().kind(), key, EntitySources.ADMIN);
+    audit.record(
+        AuditEvent.ENTITY_ALIAS_REMOVED,
+        Actor.user(admin, request),
+        target(before.view()),
+        AuditResult.success(),
+        Map.of("alias", key),
+        null);
+    return details(entityId);
+  }
+
+  private EntityCatalog.Details details(long entityId) {
+    return catalog.details(entityId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+  }
+
+  private static Target target(EntityView v) {
+    return new Target("entity", EntityIds.format(v.id()), v.name());
+  }
+
+  private static List<String> unsigned(Set<Long> ids) {
+    List<String> out = new ArrayList<>();
+    for (long id : ids) {
+      out.add(EntityIds.format(id));
+    }
+    return out;
+  }
+}

@@ -7,6 +7,7 @@
 // 'unsafe-inline'. Kept out of /xlog-poc so that the PoC stays exactly as WO-04 left it.
 // The theme follows the colour theme in effect (ADR-0010 C-271): on a change the token values are
 // read again from the page (resolveColor) and the dark theme adds Ant Design's dark algorithm.
+import { CheckOutlined } from '@ant-design/icons';
 import { ConfigProvider, theme as antdTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import koKR from 'antd/locale/ko_KR';
@@ -19,6 +20,14 @@ import { createAntdTheme, prefersReducedMotion } from '../styles/antd-theme';
 import { resolveColor } from '../styles/tokens';
 
 import { readCspNonce } from './nonce';
+
+/**
+ * Every select marks its chosen option with a check, in single mode too (Ant Design shows it only
+ * for multiple selection): the chosen option's background alone is close to the hover colour, so
+ * an open list did not say clearly which entry is the current one. Decorative: the option carries
+ * aria-selected.
+ */
+export const SELECT_CONFIG = { menuItemSelectedIcon: <CheckOutlined aria-hidden /> };
 
 export function AntdRoot() {
   const { i18n } = useTranslation();
@@ -35,7 +44,12 @@ export function AntdRoot() {
   }, [scheme]);
   const locale = i18n.resolvedLanguage === 'ko' ? koKR : enUS;
   return (
-    <ConfigProvider csp={nonce === undefined ? undefined : { nonce }} theme={theme} locale={locale}>
+    <ConfigProvider
+      csp={nonce === undefined ? undefined : { nonce }}
+      theme={theme}
+      locale={locale}
+      select={SELECT_CONFIG}
+    >
       <Outlet />
     </ConfigProvider>
   );

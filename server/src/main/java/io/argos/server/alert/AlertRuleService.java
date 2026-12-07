@@ -35,6 +35,9 @@ public class AlertRuleService {
   /** History rows a rule read returns. */
   public static final int HISTORY_ROWS = 20;
 
+  /** {@code metric_query} rules at most (ADR-0011 C-295 (3)), deleted ones not counted. */
+  public static final int MAX_METRIC_QUERY_RULES = AlertEngine.MAX_METRIC_QUERY_RULES;
+
   private static final Logger LOG = LoggerFactory.getLogger(AlertRuleService.class);
 
   private final AlertRuleRepository rules;
@@ -93,6 +96,7 @@ public class AlertRuleService {
   public RuleView create(JsonNode body, UUID actor) {
     RuleSpec spec = RuleCodec.parse(body);
     checkReferences(spec);
+    checkMetricQueryCap(spec, null);
     UUID id = UUID.randomUUID();
     rules.insert(newRule(id, spec), actor);
     reload();
@@ -106,6 +110,7 @@ public class AlertRuleService {
     }
     RuleSpec spec = RuleCodec.parse(body);
     checkReferences(spec);
+    checkMetricQueryCap(spec, id);
     if (rules.update(newRule(id, spec), actor).isEmpty()) {
       throw new ApiException(ErrorCode.NOT_FOUND);
     }
@@ -140,6 +145,11 @@ public class AlertRuleService {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "A server rule cannot be cloned")
           .detail("rule_id", "server_rule");
     }
+    if (spec.target().type() == RuleSpec.TargetType.METRIC) {
+      // ADR-0011 C-295 (3): a metric query rule has no application to copy it to.
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "A metric query rule cannot be cloned")
+          .detail("rule_id", "metric_query_rule");
+    }
     RuleSpec copy =
         RuleCodec.parse(
             RuleCodec.toJson(
@@ -173,6 +183,31 @@ public class AlertRuleService {
    */
   public void targetCheck(RuleTargetCheck check) {
     this.targetCheck = check == null ? RuleTargetCheck.NONE : check;
+  }
+
+  /**
+   * The evaluation state of a {@code metric_query} rule (ADR-0011 C-295 (3)), empty for any other
+   * rule or before its first evaluation.
+   */
+  public Optional<AlertEngine.MetricRuleStatus> evaluation(UUID ruleId) {
+    return Optional.ofNullable(engine.metricRuleStatus().get(ruleId));
+  }
+
+  /**
+   * At most {@value #MAX_METRIC_QUERY_RULES} {@code metric_query} rules (ADR-0011 C-295 (3)): one
+   * more answers {@code 400 limit_exceeded} with the detail {@code metric/max_metric_query_rules}.
+   *
+   * @param id the rule being replaced, or null for a new one
+   */
+  private void checkMetricQueryCap(RuleSpec spec, UUID id) {
+    if (spec.target().type() != RuleSpec.TargetType.METRIC) {
+      return;
+    }
+    if (rules.countLiveByMetric(spec.metric(), id) >= MAX_METRIC_QUERY_RULES) {
+      throw new ApiException(
+              ErrorCode.LIMIT_EXCEEDED, "At most " + MAX_METRIC_QUERY_RULES + " metric query rules")
+          .detail("metric", "max_metric_query_rules");
+    }
   }
 
   private void checkReferences(RuleSpec spec) {

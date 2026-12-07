@@ -36,6 +36,7 @@ const SERVICE: readonly AlertTargetType[] = ['service'];
 const SERVER: readonly AlertTargetType[] = ['server'];
 const APP_ONLY: readonly AlertTargetType[] = ['app'];
 const SLO: readonly AlertTargetType[] = ['slo'];
+const METRIC: readonly AlertTargetType[] = ['metric'];
 
 function m(
   unit: AlertUnit,
@@ -89,6 +90,7 @@ export const ALERT_METRICS = [
   'jvm_crashes',
   'slo_burn_rate',
   'slo_budget_remaining',
+  'metric_query',
 ] as const;
 
 export type AlertMetricName = (typeof ALERT_METRICS)[number];
@@ -135,6 +137,9 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   // remaining error budget, from the SLO evaluator (no 7-day preview).
   slo_burn_rate: m('factor', SLO, { request: true }),
   slo_budget_remaining: m('ratio', SLO),
+  // ADR-0011 C-295 (3): a generic metric query, one alert per group; the value is a plain number
+  // in the queried metric's own unit; the preview runs the query over the generic metric store.
+  metric_query: m('number', METRIC, { preview: true }),
 };
 
 // Compile-time checks against the contract (ADR-0010 C-227 (4)): the metric enum of

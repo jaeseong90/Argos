@@ -373,6 +373,13 @@ public final class SecretsRekeyService {
                 "body_enc",
                 "UPDATE argos.crash_reports SET body_enc = ? WHERE id = CAST(? AS BIGINT) AND"
                     + " body_enc = ?");
+        case INTEGRATION_PASSWORD ->
+            new Column(
+                field,
+                "id::text",
+                "password_enc",
+                "UPDATE argos.integration_targets SET password_enc = ? WHERE id = ?::uuid AND"
+                    + " password_enc = ?");
       };
     }
 

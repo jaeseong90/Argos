@@ -17,12 +17,20 @@ import java.util.regex.Pattern;
 public final class SchemaParameters {
 
   /**
-   * The raw tables (13 §3, {@code logs} of V004, ADR-0010 C-280, and {@code gc_events} of V005,
-   * C-282 (1)): the only tables the writer may insert into (ADR-0007 C-60).
+   * The raw tables (13 §3, {@code logs} of V004, ADR-0010 C-280, {@code gc_events} of V005, C-282
+   * (1), and {@code metric_point} of V006, ADR-0011 C-290): the only tables the writer may insert
+   * into (ADR-0007 C-60).
    */
   public static final List<String> RAW_TABLES =
       List.of(
-          "xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs", "gc_events");
+          "xlog",
+          "profile_step",
+          "metric",
+          "sql_stat_raw",
+          "ext_stat_raw",
+          "logs",
+          "gc_events",
+          "metric_point");
 
   /** Retention keys of 13 §8 ({@code argos.storage.retention.<key>}) and V004's logs-days. */
   public static final List<String> RETENTION_KEYS =

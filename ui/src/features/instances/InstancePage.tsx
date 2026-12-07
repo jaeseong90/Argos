@@ -26,6 +26,7 @@ import { useCan } from '../../state/permissions';
 import { carriedQuery, InstanceQ } from '../../state/urlState';
 import { useClock, useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
+import { RelatedPanel } from '../entities/RelatedPanel';
 
 import { CommandsTab } from './commands';
 import { CrashesTab } from './crashes/CrashesTab';
@@ -266,6 +267,10 @@ export function InstancePage() {
           onOpenCrashes={() => {
             setTab('crashes');
           }}
+        />
+        <RelatedPanel
+          subject={{ kind: 'instance', instanceId: instance.instance_id }}
+          data-testid="instance-related"
         />
         <InstanceTabs active={state.tab} onChange={setTab}>
           {panel}

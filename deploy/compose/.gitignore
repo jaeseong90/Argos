@@ -9,3 +9,5 @@ compose.override.yaml
 backups/
 .backup-restore.lock/
 upgrade-state.json
+# JDBC driver jars an operator puts there (MySQL Connector/J, Oracle ojdbc): never committed.
+drivers/

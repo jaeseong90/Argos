@@ -32,6 +32,8 @@ export const ALERT_UNITS = [
   'state',
   // A multiple (ADR-0010 C-285 (9) SLO burn rates), shown as ×14.4.
   'factor',
+  // A plain number in the unit of a queried generic metric (ADR-0011 C-295 (3) metric_query).
+  'number',
 ] as const;
 export type AlertUnit = (typeof ALERT_UNITS)[number];
 
@@ -62,6 +64,7 @@ export function chartUnitOf(unit: AlertUnit | null): ValueUnit {
     case 'score':
     case 'state':
     case 'factor':
+    case 'number':
     case null:
       return 'none';
   }
@@ -105,6 +108,8 @@ function formatAlertNumberFixed(value: number, unit: AlertUnit | null, locale: s
       return `${formatNumber(value, locale, 1)}/min`;
     case 'factor':
       return `×${formatNumber(value, locale, 1)}`;
+    case 'number':
+      return formatNumber(value, locale, Math.abs(value) >= 100 ? 1 : 3);
     case 'state':
     case null:
       return formatNumber(value, locale);

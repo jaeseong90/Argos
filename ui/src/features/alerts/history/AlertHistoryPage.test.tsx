@@ -77,6 +77,7 @@ function event(id: string, overrides: Partial<AlertEvent> = {}): AlertEvent {
     ],
     inhibited_by: null,
     held_by_maintenance: null,
+    group: null,
     ack_expires_at: null,
     acked_by: null,
     acked_at: null,
@@ -106,6 +107,7 @@ function active(id: string, overrides: Partial<AlertEventItem> = {}): AlertEvent
     deeplink: `/apps/1/dashboard?alert=${id}`,
     ack_expires_at: null,
     held_by_maintenance: null,
+    group: null,
     ...overrides,
   };
 }

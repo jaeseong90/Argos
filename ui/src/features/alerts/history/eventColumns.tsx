@@ -23,6 +23,7 @@ import { SafeText } from '../../../components/SafeText';
 import { ValueText } from '../../../components/ValueText';
 import type { Formatter } from '../../../i18n/format';
 import { MISSING_DASH } from '../../../utils/missing';
+import { GroupValues } from '../common/GroupValues';
 import {
   deliveryErrorLabel,
   deliveryStatusLabel,
@@ -118,7 +119,11 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
       render: (row) => (
         <span className="alerts-cell-pair alerts-app-target">
           {row.app === null ? (
-            <span className="alerts-muted">{t('alerts:common.serverTarget')}</span>
+            <span className="alerts-muted">
+              {row.target.type === 'metric'
+                ? t('alerts:common.metricTarget')
+                : t('alerts:common.serverTarget')}
+            </span>
           ) : (
             <span className="alerts-app-target__app">
               <SafeText value={row.app.name ?? String(row.app.id)} />
@@ -136,7 +141,12 @@ function columnsOf(ctx: EventColumnsContext): DataTableColumn<AlertEvent>[] {
               data-target-type={row.target.type}
             >
               <span className="alerts-muted">{targetTypeLabel(t, row.target.type)}</span>{' '}
-              {row.target.name === null ? (
+              {row.target.type === 'metric' &&
+              row.group !== null &&
+              Object.keys(row.group).length > 0 ? (
+                // ADR-0011 C-295 (3): the group of a metric query alert, key by key.
+                <GroupValues group={row.group} />
+              ) : row.target.name === null ? (
                 row.target.id === null ? null : (
                   <SafeText value={row.target.id} mono />
                 )

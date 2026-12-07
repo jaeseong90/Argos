@@ -1,0 +1,105 @@
+{
+  "kind": {
+    "gauge": "Gauge",
+    "counter": "Counter"
+  },
+  "entityKind": {
+    "service": "Service",
+    "instance": "Instance",
+    "host": "Host",
+    "database": "Database",
+    "entity": "Entity"
+  },
+  "time": {
+    "avg": "Average over time",
+    "sum": "Sum over time",
+    "min": "Minimum over time",
+    "max": "Maximum over time",
+    "last": "Last value"
+  },
+  "space": {
+    "avg": "Average across series",
+    "sum": "Sum across series",
+    "min": "Minimum across series",
+    "max": "Maximum across series",
+    "count": "Count of series"
+  },
+  "editor": {
+    "query": "Metric query",
+    "queryNamed": "Metric query {{label}}",
+    "metric": "Metric",
+    "prefixPlaceholder": "Filter names",
+    "pickMetric": "Choose a metric",
+    "loadingNames": "Loading metric names…",
+    "noNames": "No metric matches",
+    "namesFailed": "Metric names could not be loaded",
+    "namesTruncated": "More names exist: type the start of a name to narrow the list.",
+    "seriesCount_one": "{{count, number}} series",
+    "seriesCount_other": "{{count, number}} series",
+    "timeAggregation": "Time aggregation",
+    "spaceAggregation": "Space aggregation",
+    "remove": "Remove query",
+    "filters": "Filters",
+    "noFilters": "No filter: every series of the metric",
+    "filterKey": "Tag or label",
+    "filterValue": "Value",
+    "keysFailed": "Keys could not be loaded",
+    "valuesFailed": "Values could not be loaded",
+    "noValues": "No more values",
+    "valuesTruncated": "More values exist than listed.",
+    "removeFilter": "Remove filter",
+    "groupBy": "Group by",
+    "noGroupBy": "No grouping: one series",
+    "addGroup": "Add group key",
+    "groupByFull": "At most {{max}} keys",
+    "removeGroup": "Remove group key",
+    "entityTag": "entity tag",
+    "label": "label"
+  },
+  "results": {
+    "queryError": "Query {{label}} did not run:",
+    "truncated": "Query {{label}}: only the first {{shown}} groups by last value are shown. Add filters or group by fewer keys.",
+    "noSeries": "No series of this metric is visible to you in this range.",
+    "noData": "No data in the selected range.",
+    "moreLines": "The chart draws the first {{shown}} of {{total}} series; the table lists them.",
+    "dropped": {
+      "cap_one": "Query {{label}}: {{count, number}} point of new series was dropped in the last 24 hours because a series limit was reached (2,000 per entity, 50,000 per metric). The chart may miss series.",
+      "cap_other": "Query {{label}}: {{count, number}} points of new series were dropped in the last 24 hours because a series limit was reached (2,000 per entity, 50,000 per metric). The chart may miss series.",
+      "kind_one": "Query {{label}}: {{count, number}} point with a conflicting kind or name was dropped in the last 24 hours.",
+      "kind_other": "Query {{label}}: {{count, number}} points with a conflicting kind or name were dropped in the last 24 hours.",
+      "invalid_one": "Query {{label}}: {{count, number}} invalid point was dropped in the last 24 hours.",
+      "invalid_other": "Query {{label}}: {{count, number}} invalid points were dropped in the last 24 hours.",
+      "write_one": "Query {{label}}: {{count, number}} point could not be stored in the last 24 hours (storage busy or unavailable).",
+      "write_other": "Query {{label}}: {{count, number}} points could not be stored in the last 24 hours (storage busy or unavailable).",
+      "unavailable_one": "Query {{label}}: {{count, number}} point was dropped in the last 24 hours while the series dictionary was unavailable.",
+      "unavailable_other": "Query {{label}}: {{count, number}} points were dropped in the last 24 hours while the series dictionary was unavailable.",
+      "other_one": "Query {{label}}: {{count, number}} point was dropped in the last 24 hours.",
+      "other_other": "Query {{label}}: {{count, number}} points were dropped in the last 24 hours."
+    }
+  },
+  "legend": {
+    "series": "Series",
+    "last": "Last",
+    "avg": "Average",
+    "min": "Minimum",
+    "max": "Maximum",
+    "noValue": "(none)"
+  },
+  "explorer": {
+    "title": "Metric explorer",
+    "description": "Query any metric by name, filter by entity tags and labels, aggregate and group. Only entities you may see are included.",
+    "step": "Step",
+    "stepAuto": "Auto step",
+    "chart": "Metric chart",
+    "addQuery": "Add query",
+    "maxQueries": "At most {{max}} queries",
+    "urlInvalid": "The queries in the address could not be read; start with a new query.",
+    "urlTooLong": "These queries are too long to keep in the address; the link does not include them.",
+    "emptyTitle": "Choose a metric",
+    "emptyDescription": "Pick a metric name above. Add filters and group-by keys to narrow and split the series."
+  },
+  "widget": {
+    "noQuery": "No metric chosen",
+    "invalidQuery": "The query of this widget cannot run: check its metric, filters and group-by keys."
+  }
+}

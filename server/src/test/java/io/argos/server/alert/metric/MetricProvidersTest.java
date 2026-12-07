@@ -66,7 +66,10 @@ class MetricProvidersTest {
           AlertMetric.AGENT_TOKEN_EXPIRY_DAYS,
           // ADR-0010 C-285 (9): the SLO source is not part of this fixture (SloEvaluatorTest).
           AlertMetric.SLO_BURN_RATE,
-          AlertMetric.SLO_BUDGET_REMAINING);
+          AlertMetric.SLO_BUDGET_REMAINING,
+          // ADR-0011 C-295 (3): metric_query is evaluated by the engine's metric query threads
+          // (MetricQueryEngineTest), never through the router.
+          AlertMetric.METRIC_QUERY);
 
   @Test
   @DisplayName(

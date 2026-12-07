@@ -51,6 +51,9 @@ const ROLE_PERMISSIONS = {
   'users.manage': 'admin',
   'audit.read': 'admin',
   'privacy.delete': 'admin',
+  // Database monitoring targets (ADR-0011 C-295 (4)): listing, registering, changing, testing and
+  // removing them (Administration > Database monitoring).
+  'integrations.manage': 'admin',
   // Deleting an incident with its notes and links (C-285 (8)).
   'incidents.delete': 'admin',
 } as const satisfies Record<string, Role>;

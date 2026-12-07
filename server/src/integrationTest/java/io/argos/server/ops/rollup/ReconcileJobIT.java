@@ -297,7 +297,7 @@ class ReconcileJobIT {
   @Test
   @Order(1)
   @DisplayName(
-      "T-SV-019 a clean day: the cron run checks yesterday (13 rollup and 2 D-12 comparisons), 0"
+      "T-SV-019 a clean day: the cron run checks yesterday (15 rollup and 2 D-12 comparisons), 0"
           + " mismatches, nothing rebuilt, summary row 'clean', gauge 0 for every app; a second"
           + " cron run of the same day does nothing")
   void cleanDay() throws Exception {
@@ -306,7 +306,7 @@ class ReconcileJobIT {
     ReconcileReport report = run.get();
     assertThat(report.day()).isEqualTo(day);
     assertThat(report.skipped()).isEmpty();
-    assertThat(report.tables()).hasSize(13);
+    assertThat(report.tables()).hasSize(15);
     for (TableCheck t : report.tables()) {
       assertThat(t.first()).as(t.table()).isEmpty();
     }
@@ -545,7 +545,7 @@ class ReconcileJobIT {
             "d03 instance_stat_1m " + minutes + " not_rebuilt",
             "rollup_1h instance_stat_1h 60 not_rebuilt",
             "d12 sql_stat_raw 1 record_only");
-    assertThat(root.get("tables_checked").size()).isEqualTo(13);
+    assertThat(root.get("tables_checked").size()).isEqualTo(15);
     assertThat(resultRows("detail->>'trigger' = 'command' AND check_name = 'd03'"))
         .containsExactly(
             "d03 instance_stat_1m " + app + " " + minutes + " false not_rebuilt command");
@@ -553,7 +553,7 @@ class ReconcileJobIT {
     Run repair = admin("consistency", "check", "--date", day.toString(), "--rebuild");
     assertThat(repair.exitCode()).as(repair.err()).isZero();
     assertThat(repair.out())
-        .startsWith("Consistency check of " + day + " (UTC): 15 comparisons, result repaired, 1")
+        .startsWith("Consistency check of " + day + " (UTC): 17 comparisons, result repaired, 1")
         .contains("instance_stat_1m")
         .contains("D-12 differences (d12) are recorded only");
     assertThat(

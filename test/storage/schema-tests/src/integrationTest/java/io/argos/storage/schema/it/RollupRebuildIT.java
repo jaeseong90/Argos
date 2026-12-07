@@ -229,7 +229,12 @@ class RollupRebuildIT {
   }
 
   private static List<String> tables(SchemaRenderer renderer, boolean hourly) {
-    return renderer.rollupTables().stream().filter(t -> Rollups.hourly(t) == hourly).toList();
+    // The generic metric store rollups (V006, ADR-0011 C-290) have no app_id and no generator
+    // workload; the server's MetricStoreRollupIT checks their rebuild (T-SV-122).
+    return renderer.rollupTables().stream()
+        .filter(t -> Rollups.hourly(t) == hourly)
+        .filter(t -> !t.startsWith("metric_point_"))
+        .toList();
   }
 
   /** The finalized rows of the day that the rebuild must not touch, in a fixed order. */

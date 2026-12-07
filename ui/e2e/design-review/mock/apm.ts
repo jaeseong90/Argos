@@ -169,6 +169,7 @@ function alertItem(
     deeplink: `/apps/${String(app.id)}/dashboard?from=${iso(ts - 30 * MINUTE)}&to=${iso(ts + 30 * MINUTE)}`,
     ack_expires_at: null,
     held_by_maintenance: null,
+    group: null,
   };
 }
 

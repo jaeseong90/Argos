@@ -87,6 +87,51 @@ class DashboardDefinitionsTest {
   }
 
   @Test
+  @DisplayName(
+      "T-SV-129d the metric query widget (ADR-0011 C-295 (2)): 1 to 4 queries with a name,"
+          + " filters of tag keys to 1 to 32 values, aggregations, at most 4 group-by keys and a"
+          + " display; every violation is a detail of its field")
+  void metricQueryWidget() {
+    String ok =
+        """
+        {"version": 1, "widgets": [
+          {"id": "m1", "type": "metric_query", "title": "Connections", "x": 0, "y": 0, "w": 6,
+           "h": 2, "options": {"display": "area", "queries": [
+             {"name": "pg_connections", "filters": {"env": ["prod"], "database": ["shop"]},
+              "time_aggregation": "max", "space_aggregation": "sum",
+              "group_by": ["db_instance"]},
+             {"name": "jvm_memory_used_bytes"}]}}]}
+        """;
+    DashboardDefinitions.validate(JSON.readTree(ok));
+    String bad =
+        """
+        {"version": 1, "widgets": [
+          {"id": "m1", "type": "metric_query", "x": 0, "y": 0, "w": 6, "h": 2,
+           "options": {"display": "pie", "queries": [
+             {"name": "Bad Name", "filters": {"env": []}, "time_aggregation": "count",
+              "space_aggregation": "last", "group_by": ["a", "a"], "extra": 1},
+             {"filters": {"Bad": ["x"]}, "group_by": ["a", "b", "c", "d", "e"]}]}},
+          {"id": "m2", "type": "metric_query", "x": 6, "y": 0, "w": 6, "h": 2,
+           "options": {"queries": []}}]}
+        """;
+    Map<String, String> d = details(() -> DashboardDefinitions.validate(JSON.readTree(bad)));
+    String q0 = "definition.widgets[0].options.queries[0]";
+    String q1 = "definition.widgets[0].options.queries[1]";
+    assertThat(d)
+        .containsEntry("definition.widgets[0].options.display", "invalid")
+        .containsEntry(q0 + ".name", "invalid_name")
+        .containsEntry(q0 + ".filters.env", "required")
+        .containsEntry(q0 + ".time_aggregation", "invalid")
+        .containsEntry(q0 + ".space_aggregation", "invalid")
+        .containsEntry(q0 + ".group_by", "duplicate")
+        .containsEntry(q0 + ".extra", "unknown_field")
+        .containsEntry(q1 + ".name", "required")
+        .containsEntry(q1 + ".filters", "invalid_key")
+        .containsEntry(q1 + ".group_by", "too_many")
+        .containsEntry("definition.widgets[1].options.queries", "required");
+  }
+
+  @Test
   @DisplayName("T-API-015c an empty dashboard (no widgets, no variables) is valid")
   void emptyDashboard() {
     DashboardDefinitions.validate(JSON.readTree("{\"version\":1,\"widgets\":[]}"));

@@ -7,11 +7,11 @@ import java.util.stream.Collectors;
 
 /**
  * The raw ClickHouse tables the batch writer inserts into (13 §3, 12 §3.8, ADR-0007 C-60; logs of
- * V004, C-280; gc_events of V005, C-282 (1)) with their column catalogue: name and type of every
- * column in table order, as created by {@code deploy/clickhouse/schema/V001__init.sql} (names C-17,
- * C-67) and extended by {@code V002__ingest_columns.sql} (ADR-0010 C-144: {@code xlog.url_path},
- * {@code xlog.headers}, {@code profile_step.truncated}, {@code profile_step.total_steps}, appended
- * at the end).
+ * V004, C-280; gc_events of V005, C-282 (1); metric_point of V006, ADR-0011 C-290) with their
+ * column catalogue: name and type of every column in table order, as created by {@code
+ * deploy/clickhouse/schema/V001__init.sql} (names C-17, C-67) and extended by {@code
+ * V002__ingest_columns.sql} (ADR-0010 C-144: {@code xlog.url_path}, {@code xlog.headers}, {@code
+ * profile_step.truncated}, {@code profile_step.total_steps}, appended at the end).
  *
  * <p>Every insert names its columns explicitly (13 §7.4, DS-27) in this order and writes
  * RowBinaryWithNamesAndTypes with these types. {@code TableCatalogueTest} parses the schema scripts
@@ -209,7 +209,22 @@ public enum Table {
           c("pool_before_bytes", "Array(UInt64)"),
           c("pool_after_bytes", "Array(UInt64)"),
           c("gc_id", "UInt64"),
-          c("late", "UInt8")));
+          c("late", "UInt8"))),
+
+  /**
+   * 13 §3.8 ({@code V006__metric_point.sql}, ADR-0011 C-290), one row per point of the generic
+   * metric store; written by the metric store's own writer ({@code
+   * io.argos.server.metricstore.MetricWriter}), not the WAL.
+   */
+  METRIC_POINT(
+      8,
+      "metric_point",
+      List.of(
+          c("entity_id", "UInt64"),
+          c("name", Types.LOW_CARDINALITY_STRING),
+          c("series_id", "UInt64"),
+          c("ts", Types.DATETIME_S),
+          c("value", "Float64")));
 
   private final int code;
   private final String tableName;
@@ -226,10 +241,11 @@ public enum Table {
 
   /**
    * Whether the WAL batch writer feeds the table: every table but {@link #LOGS}, which the log
-   * component writes on its own (ADR-0010 C-280 (10)).
+   * component writes on its own (ADR-0010 C-280 (10)), and {@link #METRIC_POINT}, which the metric
+   * store writes on its own (ADR-0011 C-295 (2)).
    */
   public boolean walFed() {
-    return this != LOGS;
+    return this != LOGS && this != METRIC_POINT;
   }
 
   /** Stable number of the table in WAL block records ({@link BlockIntent}). */

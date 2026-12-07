@@ -1,10 +1,11 @@
 # Allowed alert message template variables (12 §5.5, 14 §4.13, SEC-39; T-SEC-39, T-API-008).
 # A public contract (O-R03): adding a variable is a reviewed change of this snapshot; removing one
-# breaks stored templates. One name per line, sorted.
+# breaks stored templates. One name per line, sorted. group: ADR-0011 C-295 (3) (metric query alerts).
 ack_link
 app
 duration
 env
+group
 host
 instance
 link

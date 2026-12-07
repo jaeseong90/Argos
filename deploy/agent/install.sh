@@ -192,18 +192,22 @@ history_add() {
   mv -f "$history.tmp.$$" "$history"
 }
 
-# running_jvms: one "<pid> <user> <slot or unknown>" line per process whose command line or
+# running_jvms: one "<pid> <user> <slot or unknown>" line per JVM whose command line or
 # JAVA_TOOL_OPTIONS names -javaagent:<DIR>/; the slot is the versions/<slot>/argos-agent.jar it
-# has open. Nothing on a system without /proc.
+# has open. A process that holds no agent jar and maps no libjvm.so is not a JVM (the shell of a
+# Jenkins sh step or a wrapper script that names the option on its own command line) and is not
+# listed. A process that ends while it is read is skipped silently. Nothing without /proc.
 running_jvms() {
   [ -d /proc ] || return 0
   for p in /proc/[0-9]*; do
     pid=${p#/proc/}
     [ "$pid" != "$$" ] || continue
     found=false
-    if tr '\0' '\n' <"$p/cmdline" 2>/dev/null | grep -qF -- "-javaagent:$dir/"; then
+    # 2>/dev/null before the input redirection: the shell opens the file, and a process that
+    # ended since the glob must not print "No such file or directory".
+    if tr '\0' '\n' 2>/dev/null <"$p/cmdline" | grep -qF -- "-javaagent:$dir/"; then
       found=true
-    elif tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qF -- "-javaagent:$dir/"; then
+    elif tr '\0' '\n' 2>/dev/null <"$p/environ" | grep -qF -- "-javaagent:$dir/"; then
       found=true
     fi
     $found || continue
@@ -218,6 +222,9 @@ running_jvms() {
           ;;
       esac
     done
+    if [ "$slot" = unknown ]; then
+      grep -q 'libjvm\.so' "$p/maps" 2>/dev/null || continue
+    fi
     printf '%s %s %s\n' "$pid" "$(owner_name_of "$p" 2>/dev/null || echo '?')" "$slot"
   done
 }

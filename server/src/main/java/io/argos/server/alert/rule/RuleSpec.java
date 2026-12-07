@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.alert.rule;
 
+import io.argos.server.metricstore.api.Aggregation;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalTime;
@@ -49,6 +50,8 @@ import java.util.UUID;
  *     sorted by key
  * @param options the outage preparedness options (ADR-0010 C-285): renotify limit, evidence capture
  *     on a critical firing, incident declaration
+ * @param query the metric query of a {@code metric_query} rule (ADR-0011 C-292, C-295 (3)), null
+ *     for every other metric
  */
 public record RuleSpec(
     String name,
@@ -73,7 +76,8 @@ public record RuleSpec(
     String runbookUrl,
     String messageTemplate,
     Map<String, String> labels,
-    Options options) {
+    Options options,
+    MetricQuerySpec query) {
 
   /** Validates the references and copies the lists. */
   public RuleSpec {
@@ -93,6 +97,58 @@ public record RuleSpec(
     muteSchedules = List.copyOf(muteSchedules);
     labels = labels == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(labels));
     options = options == null ? Options.DEFAULT : options;
+  }
+
+  /** A rule without a metric query (every metric but {@code metric_query}, ADR-0011 C-295 (3)). */
+  public RuleSpec(
+      String name,
+      boolean enabled,
+      String templateKey,
+      Integer templateVersion,
+      Target target,
+      Kind kind,
+      String metric,
+      Duration window,
+      Duration forDuration,
+      EvaluationUnit evaluationUnit,
+      Condition condition,
+      Recover recover,
+      int minSamples,
+      NoData noData,
+      Duration warmupGrace,
+      List<ActiveTime> activeTime,
+      List<MuteSchedule> muteSchedules,
+      Channels channels,
+      Duration renotifyInterval,
+      String runbookUrl,
+      String messageTemplate,
+      Map<String, String> labels,
+      Options options) {
+    this(
+        name,
+        enabled,
+        templateKey,
+        templateVersion,
+        target,
+        kind,
+        metric,
+        window,
+        forDuration,
+        evaluationUnit,
+        condition,
+        recover,
+        minSamples,
+        noData,
+        warmupGrace,
+        activeTime,
+        muteSchedules,
+        channels,
+        renotifyInterval,
+        runbookUrl,
+        messageTemplate,
+        labels,
+        options,
+        null);
   }
 
   /** A rule with the default options (rules and templates made before ADR-0010 C-285). */
@@ -219,7 +275,8 @@ public record RuleSpec(
         runbookUrl,
         messageTemplate,
         labels,
-        options);
+        options,
+        query);
   }
 
   /** The same rule for another application and environment (rule clone, 14 §4.13). */
@@ -247,7 +304,8 @@ public record RuleSpec(
         runbookUrl,
         messageTemplate,
         labels,
-        options);
+        options,
+        query);
   }
 
   /** The same rule with other options (ADR-0010 C-285). */
@@ -275,6 +333,36 @@ public record RuleSpec(
         runbookUrl,
         messageTemplate,
         labels,
+        value,
+        query);
+  }
+
+  /** The same rule with another metric query (ADR-0011 C-295 (3)). */
+  public RuleSpec withQuery(MetricQuerySpec value) {
+    return new RuleSpec(
+        name,
+        enabled,
+        templateKey,
+        templateVersion,
+        target,
+        kind,
+        metric,
+        window,
+        forDuration,
+        evaluationUnit,
+        condition,
+        recover,
+        minSamples,
+        noData,
+        warmupGrace,
+        activeTime,
+        muteSchedules,
+        channels,
+        renotifyInterval,
+        runbookUrl,
+        messageTemplate,
+        labels,
+        options,
         value);
   }
 
@@ -337,6 +425,40 @@ public record RuleSpec(
     return e.name().toLowerCase(Locale.ROOT);
   }
 
+  /**
+   * The metric query of a {@code metric_query} rule (ADR-0011 C-292, C-295 (3)): the series of
+   * {@code name} that match every filter, aggregated over the rule window per series ({@code
+   * timeAggregation}) and across the series of each group ({@code spaceAggregation}); one alert
+   * unit per combination of the {@code groupBy} values (none: one unit). Filter and group-by keys
+   * in {@code MetricTags.RESERVED} refer to the series' entity tags, others to series labels.
+   *
+   * @param name the metric name
+   * @param filters key to accepted values (any of), sorted by key
+   * @param timeAggregation over the window per series: avg, min, max, sum or last
+   * @param spaceAggregation across the series of a group: avg, min, max, sum or count
+   * @param groupBy the keys whose values form the groups, at most 4, in the order given
+   */
+  public record MetricQuerySpec(
+      String name,
+      Map<String, List<String>> filters,
+      Aggregation timeAggregation,
+      Aggregation spaceAggregation,
+      List<String> groupBy) {
+
+    /** Validates the required parts and copies the collections (filters sorted by key). */
+    public MetricQuerySpec {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(timeAggregation, "timeAggregation");
+      Objects.requireNonNull(spaceAggregation, "spaceAggregation");
+      Map<String, List<String>> f = new TreeMap<>();
+      if (filters != null) {
+        filters.forEach((k, v) -> f.put(k, List.copyOf(v)));
+      }
+      filters = Collections.unmodifiableMap(f);
+      groupBy = groupBy == null ? List.of() : List.copyOf(groupBy);
+    }
+  }
+
   /** Transaction kind of request metrics (D-20). */
   public enum Kind {
     /** HTTP transactions. */
@@ -361,7 +483,13 @@ public record RuleSpec(
      * One SLO of the application (ADR-0010 C-285 (9)): {@code ids} names exactly one {@code
      * slos.id}; the metrics {@code slo_burn_rate} and {@code slo_budget_remaining} only.
      */
-    SLO;
+    SLO,
+    /**
+     * The groups of a generic metric query (ADR-0011 C-292, C-295 (3)): the metric {@code
+     * metric_query} only, no application (the {@code all} scope), one unit per group-by value
+     * combination of {@link RuleSpec#query()}.
+     */
+    METRIC;
 
     /** The wire name ({@code app}, {@code instance}, ...). */
     public String wire() {

@@ -18,6 +18,7 @@ never download anything. Do not edit or reformat them (the SHA-256 is that of th
 | File | Upstream file (tag) | Applies to | SHA-256 |
 |---|---|---|---|
 | `protobuf-java-LICENSE.txt` | <https://github.com/protocolbuffers/protobuf/blob/v36.2/LICENSE> (`v36.2` = protobuf-java 4.36.2) | `com.google.protobuf:protobuf-java` (BSD-3-Clause) | `6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d` |
+| `mssql-jdbc-LICENSE.txt` | <https://github.com/microsoft/mssql-jdbc/blob/v13.4.0/LICENSE> (`v13.4.0` = mssql-jdbc 13.4.0.jre11) | `com.microsoft.sqlserver:mssql-jdbc` (MIT; the SQL Server driver of the integrations runner, ADR-0011 C-295 (4)) | `96783d7ed4ff39e20c9ae6642ac6de02692ec8909e9910700e3694d68211ee97` |
 | `asm-LICENSE.txt` | <https://gitlab.ow2.org/asm/asm/-/blob/ASM_9_7/LICENSE.txt> (`ASM_9_7`) | `org.ow2.asm:asm` (BSD-3-Clause) | `293b6af371eee28b0ff16f0334ea19e20a3d5522143faa4b95b346855507879a` |
 | `reactive-streams-LICENSE.txt` | <https://github.com/reactive-streams/reactive-streams-jvm/blob/v1.0.4/LICENSE> (`v1.0.4`) | `org.reactivestreams:reactive-streams` (MIT-0) | `96a3b2d45af72054d0676e8eb9a944a096812a7f8ff1b71bd82dadbc60ce0444` |
 | `zstd-jni-LICENSE.txt` | <https://github.com/luben/zstd-jni/blob/v1.5.7-23/LICENSE> (`v1.5.7-23`) | `com.github.luben:zstd-jni` (BSD-2-Clause) | `289a6adada5726047b9e68bf607cc44fbbac953bbb4fd29f53ffe75b5cb3e7b1` |
@@ -37,7 +38,7 @@ never download anything. Do not edit or reformat them (the SHA-256 is that of th
 Why these and no others (checked for the 2026-11 dependency set of the server):
 
 - Bundled modules with a license other than Apache-2.0 whose jar has no `META-INF/LICENSE*`:
-  protobuf-java, ASM, Reactive Streams and zstd-jni. `animal-sniffer-annotations` is
+  protobuf-java, ASM, Reactive Streams, zstd-jni and mssql-jdbc (ADR-0011 C-295 (4)). `animal-sniffer-annotations` is
   `Apache-2.0 OR MIT` and is used under Apache-2.0.
 - Apache-2.0 projects with a NOTICE file in their repository whose jars carry none: Netty, gRPC,
   PerfMark and the Prometheus Java client. ClickHouse Java, Guava, Gson, HikariCP, Bucket4j,

@@ -42,6 +42,9 @@ import java.util.zip.GZIPOutputStream;
  * @param heapDumpKeyHex the heap dump's 32-byte data key, hex
  * @param crashId the crash report whose body is {@link #crashBody} (ADR-0010 C-282 (2))
  * @param crashBody the crash report's stored sections
+ * @param integrationTargetId the monitored database whose password is {@link #integrationPassword}
+ *     (ADR-0011 C-295 (4))
+ * @param integrationPassword the monitoring account's password
  */
 public record SecretRows(
     int appId,
@@ -56,7 +59,9 @@ public record SecretRows(
     UUID heapDumpId,
     String heapDumpKeyHex,
     long crashId,
-    String crashBody) {
+    String crashBody,
+    UUID integrationTargetId,
+    String integrationPassword) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -189,6 +194,21 @@ public record SecretRows(
             SecretField.CRASH_REPORT.encrypt(
                 cipher, gzip(crashBody.getBytes(StandardCharsets.UTF_8)), Long.toString(crashId))),
         crashBody.length());
+    UUID integrationTargetId = UUID.randomUUID();
+    String integrationPassword = "rekey-dbm-password-" + token();
+    String identity = "postgresql://rekey-" + integrationTargetId + ".example.invalid:5432";
+    update(
+        app,
+        "INSERT INTO argos.integration_targets (id, vendor, name, host, port, username,"
+            + " password_enc, entity_id, identity_key) VALUES (?, 'postgresql', ?, ?, 5432,"
+            + " 'argos_mon', ?, 1, ?)",
+        integrationTargetId,
+        "rekey-" + integrationTargetId,
+        "rekey-" + integrationTargetId + ".example.invalid",
+        SecretField.stored(
+            SecretField.INTEGRATION_PASSWORD.encryptString(
+                cipher, integrationPassword, integrationTargetId.toString())),
+        identity);
     return new SecretRows(
         appId,
         instanceId,
@@ -202,7 +222,9 @@ public record SecretRows(
         heapDumpId,
         HexFormat.of().formatHex(dataKey),
         crashId,
-        crashBody);
+        crashBody,
+        integrationTargetId,
+        integrationPassword);
   }
 
   /** The application's salt. */
@@ -218,6 +240,7 @@ public record SecretRows(
         signingSecret,
         heapDumpKeyHex,
         crashBody,
+        integrationPassword,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -248,6 +271,12 @@ public record SecretRows(
     out.put(
         SecretField.CRASH_REPORT,
         text(c, "SELECT body_enc FROM argos.crash_reports WHERE id = ?", crashId));
+    out.put(
+        SecretField.INTEGRATION_PASSWORD,
+        text(
+            c,
+            "SELECT password_enc FROM argos.integration_targets WHERE id = ?",
+            integrationTargetId));
     return out;
   }
 
@@ -260,6 +289,7 @@ public record SecretRows(
       case WEBHOOK_SIGNING_KEY -> channelId + "/" + keyId;
       case HEAP_DUMP_KEY -> heapDumpId.toString();
       case CRASH_REPORT -> Long.toString(crashId);
+      case INTEGRATION_PASSWORD -> integrationTargetId.toString();
     };
   }
 

@@ -210,6 +210,14 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // Logs (C-280): every swept application (messages, logger and thread names are collected
   // strings; log collection is off by default, so a sweep without log lines checks the empty state).
   '/apps/:appId/logs': { scope: 'per-app' },
+  // The Databases area (ADR-0011 C-295 (5)): the database list (names and addresses of the
+  // discovered databases are collected strings) and the first database the administrator sees, or
+  // the not-found state when there is none.
+  '/databases': { scope: 'once' },
+  '/databases/:entityId': { scope: 'once' },
+  // The metrics explorer (C-295 (2)) and database monitoring (C-295 (4)).
+  '/metrics': { scope: 'once' },
+  '/admin/integrations': { scope: 'once' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -247,6 +255,8 @@ export interface RouteParams {
   readonly incidentId: string;
   /** An SLO of the primary application whose name and description carry a payload (C-285 (9)). */
   readonly sloId: string;
+  /** The first database entity the administrator sees, or a well-formed id of none (C-295 (5)). */
+  readonly entityId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -271,6 +281,7 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     reportId: p.reportId,
     incidentId: p.incidentId,
     sloId: p.sloId,
+    entityId: p.entityId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

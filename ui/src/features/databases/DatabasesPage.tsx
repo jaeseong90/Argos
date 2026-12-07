@@ -1,0 +1,498 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Database list `/databases` (docs/15 §9.22, ADR-0011 C-293, C-295 (5)): the first screen of the
+// Databases area. Every database instance the user may see (C-289: administrators, users who see
+// an application that uses it, members of a team it is assigned to): discovered from the agents'
+// connections (`db_target`) and registered for monitoring, with vendor, address, monitoring state,
+// the services that use it and when it was last seen. Narrowed by the team filter of the top bar;
+// the search goes to the server (`q`, name or address), the vendor and monitoring filters apply to
+// the loaded rows. Pages of 200 load on demand up to 1,000 rows, then the screen says to search.
+// Administrators get the way to Administration › Database monitoring (register, settings).
+//
+// States (docs/15 §6.7): loading, empty with the next step (how databases appear; administrators
+// can register one), empty because of the team filter (show all teams) or of the search and
+// filters (clear them), error with retry, and the data. Names, addresses and service names are
+// collected strings rendered as text (SafeText, SEC-60), never in a `title` attribute.
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate } from 'react-router';
+
+import {
+  DATABASE_LIST_MAX,
+  DATABASE_VENDORS,
+  databaseKeys,
+  listDatabases,
+  useDatabaseHealth,
+  withHealth,
+  type DatabaseEntity,
+  type DatabaseVendor,
+} from '../../api/databases';
+import { errorInfo } from '../../api/errors';
+import { untrusted } from '../../api/untrusted';
+import { Card } from '../../components/Card';
+import { COLUMN_WIDTH, DataTable, type DataTableColumn } from '../../components/DataTable';
+import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/ErrorState';
+import { Hint } from '../../components/Hint';
+import { LoadingState } from '../../components/LoadingState';
+import { Notice } from '../../components/Notice';
+import { PageHeader } from '../../components/PageHeader';
+import { SafeText } from '../../components/SafeText';
+import { Select } from '../../components/Select';
+import { useFormat } from '../../i18n/format';
+import { hrefWithState } from '../../routes/navigation';
+import { useApps } from '../../routes/TopBar';
+import { useCan } from '../../state/permissions';
+import { useTeamFilter } from '../../state/teamFilter';
+import { DatabasesQ } from '../../state/urlState';
+import { useClock } from '../../state/useTimeRange';
+import { useUrlState } from '../../state/useUrlState';
+import { MISSING_DASH } from '../../utils/missing';
+
+import { BADGE_ORDER, badgeState, MonitoringBadge } from './MonitoringBadge';
+import { UsedByCell, useUsedBy } from './usedBy';
+
+import '../../components/controls.css';
+import './databases.css';
+
+/** Delay between the last key of the search and the request. */
+export const DATABASE_LIST_SEARCH_DEBOUNCE_MS = 300;
+
+type VendorFilter = 'all' | DatabaseVendor;
+type MonitoringFilter = 'all' | 'monitored' | 'unmonitored';
+
+/** The rows the vendor and monitoring filters keep. */
+export function filterDatabases(
+  rows: readonly DatabaseEntity[],
+  vendor: VendorFilter,
+  monitoring: MonitoringFilter,
+): DatabaseEntity[] {
+  return rows.filter(
+    (row) =>
+      (vendor === 'all' || row.vendor === vendor) &&
+      (monitoring === 'all' || row.monitoring === monitoring),
+  );
+}
+
+/** The path of a database screen, carrying the global keys. */
+export function databasePath(id: string): string {
+  return `/databases/${id}`;
+}
+
+/** The admin screen of monitoring targets (ADR-0011 C-295 (4)). */
+export const INTEGRATIONS_PATH = '/admin/integrations';
+
+export function DatabasesPage() {
+  const { t } = useTranslation(['common', 'databases']);
+  const navigate = useNavigate();
+  const { state, set } = useUrlState(DatabasesQ);
+  const team = useTeamFilter();
+  const canManage = useCan('integrations.manage');
+  const { apps } = useApps();
+  const now = useClock(30_000);
+  const q = state.q === undefined ? null : String(state.q);
+
+  // The search box writes `q` to the URL 300 ms after the last key (one request per pause).
+  const [typed, setTyped] = useState(q ?? '');
+  useEffect(() => {
+    const next = typed.trim();
+    if (next === (q ?? '')) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      set({ q: next === '' ? undefined : untrusted(next) }, { replace: true });
+    }, DATABASE_LIST_SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [typed, q, set]);
+
+  const list = useInfiniteQuery({
+    queryKey: databaseKeys.list({ q, team: team.param ?? null }),
+    queryFn: ({ pageParam, signal }) =>
+      listDatabases(
+        { q: q ?? undefined, team: team.param, cursor: pageParam ?? undefined },
+        signal,
+      ),
+    // The team list first, so a team member never sees every database first (C-284 (3)).
+    enabled: team.ready,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: 30_000,
+    // A new search keeps the rows (and the search box) on screen until its answer arrives.
+    placeholderData: (previous) => previous,
+  });
+  const listed = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  // The last connection check of the monitored databases (one metrics query, every minute).
+  const anyMonitored = listed.some((row) => row.monitoring === 'monitored');
+  const health = useDatabaseHealth(null, anyMonitored);
+  const loaded = useMemo(
+    () => listed.map((row) => withHealth(row, health.data ?? null)),
+    [listed, health.data],
+  );
+  const capped = loaded.length >= DATABASE_LIST_MAX;
+  const hasMore = list.hasNextPage && !capped;
+  const vendor = state.vendor;
+  const monitoring = state.monitoring;
+  const rows = useMemo(
+    () =>
+      filterDatabases(loaded, vendor, monitoring).sort(
+        (a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address),
+      ),
+    [loaded, vendor, monitoring],
+  );
+  const usedBy = useUsedBy(rows);
+  const filtered = vendor !== 'all' || monitoring !== 'all';
+  const searched = q !== null;
+
+  const screenState: 'loading' | 'error' | 'empty' | 'ready' =
+    !team.ready || list.isPending
+      ? 'loading'
+      : list.isError && list.data === undefined
+        ? 'error'
+        : loaded.length === 0 && !searched
+          ? 'empty'
+          : 'ready';
+
+  const counts = useMemo(() => {
+    let monitored = 0;
+    let unmonitored = 0;
+    for (const row of loaded) {
+      if (row.monitoring === 'monitored') monitored += 1;
+      else unmonitored += 1;
+    }
+    return { monitored, unmonitored };
+  }, [loaded]);
+
+  const columns: DataTableColumn<DatabaseEntity>[] = [
+    {
+      id: 'name',
+      header: t('databases:list.col.name'),
+      value: (row) => row.name,
+      sortable: true,
+      grow: 2,
+      minWidth: 160,
+      render: (row) => (
+        <span className="db-name-cell">
+          <Link
+            className="db-name-link"
+            to={hrefWithState(databasePath(row.id), state)}
+            data-testid="db-row-link"
+          >
+            <SafeText value={row.name} />
+          </Link>
+          {row.memberCount > 0 && (
+            <span className="pill pill--info" data-testid="db-cluster">
+              {t('databases:list.cluster', { count: row.memberCount })}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: 'vendor',
+      header: t('databases:list.col.vendor'),
+      value: (row) => t(`databases:vendor.${row.vendor}`),
+      sortable: true,
+      width: 120,
+      render: (row) => <VendorName database={row} />,
+    },
+    {
+      id: 'address',
+      header: t('databases:list.col.address'),
+      value: (row) => row.address,
+      sortable: true,
+      grow: 2,
+      minWidth: 160,
+      render: (row) => <SafeText value={row.address} mono />,
+    },
+    {
+      id: 'monitoring',
+      header: t('databases:list.col.monitoring'),
+      value: (row) => BADGE_ORDER[badgeState(row)],
+      sortable: true,
+      width: 150,
+      render: (row) => <MonitoringBadge database={row} data-testid="db-monitoring" />,
+    },
+    {
+      id: 'usedBy',
+      header: t('databases:list.col.usedBy'),
+      value: (row) => {
+        const entry = usedBy.get(row.id);
+        return entry?.state === 'ready' ? entry.total : null;
+      },
+      sortable: true,
+      width: 240,
+      render: (row) => (
+        <UsedByCell
+          usedBy={usedBy.get(row.id)}
+          apps={apps}
+          databaseHref={hrefWithState(databasePath(row.id), state)}
+        />
+      ),
+    },
+    {
+      id: 'lastSeen',
+      header: t('databases:list.col.lastSeen'),
+      value: (row) => (row.lastSeen === null ? null : Date.parse(row.lastSeen)),
+      sortable: true,
+      width: COLUMN_WIDTH.number + 40,
+      render: (row) => <RelativeTime iso={row.lastSeen} now={now} />,
+    },
+    ...(canManage
+      ? [
+          {
+            id: 'actions',
+            header: t('databases:list.col.actions'),
+            value: () => null,
+            width: 170,
+            render: (row: DatabaseEntity) => (
+              <Link
+                className="db-muted-link"
+                to={INTEGRATIONS_PATH}
+                data-testid={row.monitoring === 'monitored' ? 'db-row-settings' : 'db-row-setup'}
+              >
+                {row.monitoring === 'monitored'
+                  ? t('databases:list.settings')
+                  : t('databases:list.setUp')}
+              </Link>
+            ),
+          } satisfies DataTableColumn<DatabaseEntity>,
+        ]
+      : []),
+  ];
+
+  const toolbar = (
+    <span className="db-toolbar">
+      <input
+        className="db-input db-search"
+        type="search"
+        maxLength={256}
+        value={typed}
+        placeholder={t('databases:list.searchPlaceholder')}
+        aria-label={t('databases:list.search')}
+        onChange={(event) => {
+          setTyped(event.target.value);
+        }}
+        data-testid="db-search"
+      />
+      <Select<VendorFilter>
+        ariaLabel={t('databases:list.vendorLabel')}
+        value={vendor}
+        options={[
+          { value: 'all', label: t('databases:list.vendorAll') },
+          ...DATABASE_VENDORS.map((v) => ({ value: v, label: t(`databases:vendor.${v}`) })),
+          { value: 'other', label: t('databases:vendor.other') },
+        ]}
+        width="md"
+        onChange={(next) => {
+          set({ vendor: next }, { replace: false });
+        }}
+        data-testid="db-filter-vendor"
+      />
+      <Select<MonitoringFilter>
+        ariaLabel={t('databases:list.monitoringLabel')}
+        value={monitoring}
+        options={[
+          { value: 'all', label: t('databases:list.monitoringAll') },
+          { value: 'monitored', label: t('databases:monitoring.monitored') },
+          { value: 'unmonitored', label: t('databases:monitoring.unmonitored') },
+        ]}
+        width="md"
+        onChange={(next) => {
+          set({ monitoring: next }, { replace: false });
+        }}
+        data-testid="db-filter-monitoring"
+      />
+    </span>
+  );
+
+  const clearFilters = (): void => {
+    setTyped('');
+    set({ q: undefined, vendor: 'all', monitoring: 'all' }, { replace: false });
+  };
+
+  return (
+    <section
+      className="databases"
+      aria-labelledby="databases-title"
+      data-testid="databases-page"
+      data-state={screenState}
+      aria-busy={list.isFetching}
+    >
+      <PageHeader
+        title={t('databases:list.title')}
+        titleId="databases-title"
+        description={t('databases:list.description')}
+        actions={
+          canManage ? (
+            <Link
+              className="control-button control-button--primary db-link-button"
+              to={INTEGRATIONS_PATH}
+              data-testid="db-register"
+            >
+              {t('databases:list.register')}
+            </Link>
+          ) : undefined
+        }
+      />
+      {screenState === 'ready' && loaded.length > 0 && (
+        <p className="db-summary" data-testid="db-summary">
+          <span>{t('databases:list.summary.total', { count: loaded.length })}</span>
+          {hasMore && <span>{t('databases:list.summary.more')}</span>}
+          <span>{t('databases:list.summary.monitored', { count: counts.monitored })}</span>
+          <span>{t('databases:list.summary.unmonitored', { count: counts.unmonitored })}</span>
+        </p>
+      )}
+      <Card
+        title={t('databases:list.caption')}
+        actions={screenState === 'ready' ? toolbar : undefined}
+        flush={screenState === 'ready' && rows.length > 0}
+        data-testid="db-list"
+      >
+        {screenState === 'loading' ? (
+          <LoadingState variant="table" rows={6} />
+        ) : screenState === 'error' ? (
+          <ErrorState
+            error={errorInfo(list.error)}
+            onRetry={() => {
+              void list.refetch();
+            }}
+          />
+        ) : screenState === 'empty' ? (
+          team.param !== undefined ? (
+            <EmptyState
+              title={t('databases:list.teamEmpty.title')}
+              description={t('databases:list.teamEmpty.description')}
+              actions={[
+                {
+                  label: t('databases:list.teamEmpty.action'),
+                  onClick: () => {
+                    team.set('all');
+                  },
+                  'data-testid': 'db-team-all',
+                },
+              ]}
+              data-testid="db-team-empty"
+            />
+          ) : (
+            <EmptyState
+              title={t('databases:list.empty.title')}
+              description={
+                canManage
+                  ? t('databases:list.empty.descriptionAdmin')
+                  : t('databases:list.empty.description')
+              }
+              actions={
+                canManage
+                  ? [
+                      {
+                        label: t('databases:list.register'),
+                        primary: true,
+                        onClick: () => {
+                          void navigate(INTEGRATIONS_PATH);
+                        },
+                        'data-testid': 'db-register-empty',
+                      },
+                    ]
+                  : []
+              }
+              data-testid="db-empty"
+            />
+          )
+        ) : (
+          <>
+            {health.isError && (
+              <Notice tone="warn" className="db-notice" data-testid="db-health-error">
+                {t('databases:list.healthError')}
+              </Notice>
+            )}
+            {filtered && hasMore && (
+              <Notice tone="info" className="db-notice" data-testid="db-filters-partial">
+                {t('databases:list.filtersPartial')}
+              </Notice>
+            )}
+            <DataTable
+              tableId="databases"
+              caption={t('databases:list.caption')}
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.id}
+              dataComplete
+              empty={{
+                title: t('databases:list.noMatch.title'),
+                description: t('databases:list.noMatch.description'),
+                onClearFilters: clearFilters,
+              }}
+              rowAttributes={(row) => ({
+                'data-entity-id': row.id,
+                'data-monitoring': row.monitoring,
+              })}
+            />
+            {list.isFetchNextPageError && (
+              <Notice tone="error" className="db-notice" data-testid="db-more-error">
+                {t('databases:list.moreError')}
+              </Notice>
+            )}
+            {hasMore && (
+              <div className="db-more">
+                <span className="db-muted">{t('databases:list.more')}</span>
+                <button
+                  type="button"
+                  className="control-button"
+                  disabled={list.isFetchingNextPage}
+                  onClick={() => {
+                    void list.fetchNextPage();
+                  }}
+                  data-testid="db-load-more"
+                >
+                  {list.isFetchingNextPage
+                    ? t('databases:list.loadingMore')
+                    : t('databases:list.loadMore')}
+                </button>
+              </div>
+            )}
+            {capped && list.hasNextPage && (
+              <Notice tone="warn" className="db-notice" data-testid="db-cap">
+                {t('databases:list.cap', { count: DATABASE_LIST_MAX })}
+              </Notice>
+            )}
+          </>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+/** The vendor's name; for a vendor outside the four, the reported name after "Other". */
+export function VendorName({ database }: { readonly database: DatabaseEntity }) {
+  const { t } = useTranslation(['common', 'databases']);
+  if (database.vendor !== 'other' || database.vendorName === null) {
+    return <span data-vendor={database.vendor}>{t(`databases:vendor.${database.vendor}`)}</span>;
+  }
+  return (
+    <span data-vendor="other" className="db-vendor-other">
+      {t('databases:vendor.other')} <SafeText value={database.vendorName} />
+    </span>
+  );
+}
+
+/** A relative time with the exact local time in its tooltip; the missing dash without one. */
+export function RelativeTime({ iso, now }: { readonly iso: string | null; readonly now: number }) {
+  const format = useFormat();
+  const { t } = useTranslation();
+  const ms = iso === null ? Number.NaN : Date.parse(iso);
+  if (Number.isNaN(ms)) {
+    return (
+      <span className="db-muted" title={t('component.missing.noData')}>
+        {MISSING_DASH}
+      </span>
+    );
+  }
+  return (
+    <Hint title={format.dateTimeWithOffset(ms)}>
+      <time dateTime={new Date(ms).toISOString()}>{format.relative(ms, now)}</time>
+    </Hint>
+  );
+}

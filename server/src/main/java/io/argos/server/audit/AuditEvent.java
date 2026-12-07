@@ -106,6 +106,41 @@ public enum AuditEvent {
    */
   TEAM_NOTIFICATION_CHANGED,
   /**
+   * The database entities assigned to a team changed (ADR-0011 C-289, C-295 (1)); target team,
+   * before and after: {@code entity_ids} (unsigned decimal strings).
+   */
+  TEAM_ENTITIES_CHANGED,
+  /**
+   * An entity's operator tags changed (ADR-0011 C-295 (1)); target entity (unsigned decimal id,
+   * name), before and after: {@code tags}.
+   */
+  ENTITY_TAGS_CHANGED,
+  /**
+   * An alias was added to an entity (ADR-0011 C-301); target entity, after: {@code alias} and the
+   * {@code merged} entity id when an entity under that key was merged into it.
+   */
+  ENTITY_ALIAS_ADDED,
+  /** An alias of an entity was removed (ADR-0011 C-301); target entity, before: {@code alias}. */
+  ENTITY_ALIAS_REMOVED,
+  /**
+   * A database monitoring target was registered (ADR-0011 C-295 (4), SEC-100); target
+   * integration_target (id, name), after: vendor, variant, address, account, TLS mode, driver
+   * selection, CA bundle digest; never the password.
+   */
+  INTEGRATION_TARGET_CREATED,
+  /**
+   * A database monitoring target was changed; before and after: the changed fields, {@code
+   * password_changed} as a flag only.
+   */
+  INTEGRATION_TARGET_UPDATED,
+  /** A database monitoring target was deleted with its encrypted password; before: its fields. */
+  INTEGRATION_TARGET_DELETED,
+  /**
+   * A dry connection test ran (saved or unsaved values); target the address, the reason is the
+   * outcome (status and reason code). Never the password or the database's message.
+   */
+  INTEGRATION_TARGET_TESTED,
+  /**
    * A user's personal alert subscriptions changed (C-284 (6)); target user, before and after: the
    * subscriptions ({@code kind}, {@code app_id}, {@code app_group}, {@code min_severity}, {@code
    * include_resolved}), never an address.

@@ -25,7 +25,8 @@ class DefaultTemplatesTest {
   @Test
   @DisplayName(
       "T-SV-033, T-SV-084a 14 templates in Appendix A order, the stuck request template (ADR-0010"
-          + " C-285 (7)) and the JVM crash template (C-282 (2), manual only); 11 for applications"
+          + " C-285 (7)), the JVM crash template (C-282 (2), manual only) and the database status"
+          + " template (ADR-0011 C-295 (3), manual only, a metric query rule); 11 for applications"
           + " (batch only with BATCH transactions), 4 server self rules; every part is a valid rule"
           + " with the 3m warm-up; the templates that capture a thread dump on critical (C-285 (6))"
           + " are at version 2")
@@ -49,11 +50,12 @@ class DefaultTemplatesTest {
             "ingest_lag",
             "channel_failure",
             "cert_token_expiry",
-            "jvm_crash");
+            "jvm_crash",
+            "db_status");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("server"))).hasSize(4);
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("manual")))
         .extracting(Template::key)
-        .containsExactly("jvm_crash");
+        .containsExactly("jvm_crash", "db_status");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("batch"))).hasSize(1);
     java.util.Set<String> captureTemplates =
         java.util.Set.of("p95_latency", "active_transactions", "connection_pool");
@@ -74,6 +76,40 @@ class DefaultTemplatesTest {
         }
       }
     }
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-130 the database status template (ADR-0011 C-295 (3), docs/21 §7): one server-scope"
+          + " metric query rule over argos_integration_status grouped by db_instance (last over"
+          + " 5m, max across items), warn at 1, critical at 2 (3 unknown counts as critical), for"
+          + " 2m, no_data ignore; never created by the server rules job")
+  void databaseStatusTemplate() {
+    Template t = DefaultTemplates.standard().get(DefaultTemplates.DB_STATUS).orElseThrow();
+    assertThat(t.appliesWhen()).isEqualTo("manual");
+    assertThat(t.parts())
+        .singleElement()
+        .satisfies(p -> assertThat(p.scope()).isEqualTo(Scope.SERVER));
+    RuleSpec r = DefaultTemplates.instantiate(t, t.parts().get(0), null, null);
+    assertThat(r.metric()).isEqualTo("metric_query");
+    assertThat(r.target().type()).isEqualTo(RuleSpec.TargetType.METRIC);
+    assertThat(r.target().appId()).isNull();
+    assertThat(r.window()).isEqualTo(Duration.ofMinutes(5));
+    assertThat(r.forDuration()).isEqualTo(Duration.ofMinutes(2));
+    assertThat(r.noData()).isEqualTo(RuleSpec.NoData.IGNORE);
+    RuleSpec.MetricQuerySpec q = r.query();
+    assertThat(q.name()).isEqualTo("argos_integration_status");
+    assertThat(q.timeAggregation()).isEqualTo(io.argos.server.metricstore.api.Aggregation.LAST);
+    assertThat(q.spaceAggregation()).isEqualTo(io.argos.server.metricstore.api.Aggregation.MAX);
+    assertThat(q.groupBy()).containsExactly("db_instance");
+    assertThat(q.filters()).isEmpty();
+    assertThat(io.argos.server.alert.engine.StateMachine.level(r.condition(), 0)).isNull();
+    assertThat(io.argos.server.alert.engine.StateMachine.level(r.condition(), 1))
+        .isEqualTo(io.argos.server.alert.api.AlertNotification.Severity.WARN);
+    assertThat(io.argos.server.alert.engine.StateMachine.level(r.condition(), 2))
+        .isEqualTo(io.argos.server.alert.api.AlertNotification.Severity.CRITICAL);
+    assertThat(io.argos.server.alert.engine.StateMachine.level(r.condition(), 3))
+        .isEqualTo(io.argos.server.alert.api.AlertNotification.Severity.CRITICAL);
   }
 
   @Test

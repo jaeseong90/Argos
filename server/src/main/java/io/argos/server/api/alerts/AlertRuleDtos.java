@@ -3,6 +3,7 @@ package io.argos.server.api.alerts;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.argos.server.alert.AlertRuleService;
+import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.alert.templates.DefaultTemplates;
@@ -44,13 +45,56 @@ final class AlertRuleDtos {
           @Nullable String env,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
-              allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
+              allowableValues = {
+                "app",
+                "instance",
+                "service",
+                "ext_host",
+                "server",
+                "slo",
+                "metric"
+              },
+              description =
+                  "metric: the groups of a metric_query rule (no application, no environment: the"
+                      + " query filters select the series, ADR-0011 C-295 (3))")
           String type,
       @Schema(
               description =
                   "Instance ids, service or host keys (decimal); empty: all, at most 100;"
                       + " exactly one SLO id for an slo target")
           @Nullable List<String> ids) {}
+
+  /** {@code query} of a {@code metric_query} rule request (ADR-0011 C-295 (3)). */
+  @Schema(name = "AlertRuleQueryRequest")
+  record QueryRequest(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "The metric name ([a-z_][a-z0-9_]{0,127})",
+              maxLength = 128)
+          String name,
+      @Schema(
+              description =
+                  "Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values"
+                      + " of 1 to 256 characters each. env, team, service, instance, host,"
+                      + " db_instance, db_vendor and version refer to the series' entity tags, other"
+                      + " keys to series labels")
+          @Nullable Map<String, List<String>> filters,
+      @Schema(
+              allowableValues = {"avg", "min", "max", "sum", "last"},
+              description = "Over the window per series (default avg)")
+          @JsonProperty("time_aggregation")
+          @Nullable String timeAggregation,
+      @Schema(
+              allowableValues = {"avg", "min", "max", "sum", "count"},
+              description = "Across the series of a group (default avg)")
+          @JsonProperty("space_aggregation")
+          @Nullable String spaceAggregation,
+      @Schema(
+              description =
+                  "Keys whose values form the groups, at most 4; one alert per group (at most"
+                      + " 500 groups). Not app, app_group, severity, rule, metric or target_type")
+          @JsonProperty("group_by")
+          @Nullable List<String> groupBy) {}
 
   /** {@code condition} of a rule request. */
   @Schema(name = "AlertRuleConditionRequest")
@@ -147,7 +191,12 @@ final class AlertRuleDtos {
                   "on_critical: a critical firing declares an incident or joins the open one of the"
                       + " application (ADR-0010 C-285 (8))")
           @JsonProperty("declare_incident")
-          @Nullable String declareIncident) {}
+          @Nullable String declareIncident,
+      @Schema(
+              description =
+                  "The metric query of a metric_query rule (required for it, refused for any other"
+                      + " metric; ADR-0011 C-295 (3))")
+          @Nullable QueryRequest query) {}
 
   /** {@code POST /alerts/rules/preview}. */
   @Schema(name = "AlertRulePreviewRequest")
@@ -178,9 +227,95 @@ final class AlertRuleDtos {
   record Target(
       @JsonProperty("app_id") @Nullable Integer appId,
       @ArgosUntrusted @Nullable String env,
-      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
+      @Schema(
+              allowableValues = {
+                "app",
+                "instance",
+                "service",
+                "ext_host",
+                "server",
+                "slo",
+                "metric"
+              })
           String type,
       List<String> ids) {}
+
+  /** {@code query} of a {@code metric_query} rule (ADR-0011 C-295 (3)). */
+  @Schema(name = "AlertRuleQuery")
+  record Query(
+      String name,
+      @Schema(description = "Key to accepted values, sorted by key") @ArgosUntrusted
+          Map<String, List<String>> filters,
+      @Schema(allowableValues = {"avg", "min", "max", "sum", "last"})
+          @JsonProperty("time_aggregation")
+          String timeAggregation,
+      @Schema(allowableValues = {"avg", "min", "max", "sum", "count"})
+          @JsonProperty("space_aggregation")
+          String spaceAggregation,
+      @JsonProperty("group_by") List<String> groupBy) {}
+
+  /**
+   * The evaluation state of a {@code metric_query} rule (ADR-0011 C-295 (3)).
+   *
+   * @param state pending, ok, no_series, group_limit, rule_limit or error
+   * @param errorCode the error of the last query, or null
+   * @param message an English sentence for the operator, or null
+   * @param groups the groups of the last successful evaluation
+   * @param alerting the rule's alerts FIRING or ACKED now
+   * @param lastEvaluatedAt the last successful evaluation, or null
+   * @param lastAttemptAt the last query, or null
+   * @param durationMs how long the last query took, or null
+   * @param unit the queried metric's unit, or null
+   */
+  @Schema(name = "AlertRuleEvaluation")
+  record Evaluation(
+      @Schema(
+              allowableValues = {
+                "pending",
+                "ok",
+                "no_series",
+                "group_limit",
+                "rule_limit",
+                "error"
+              },
+              description =
+                  "pending: not evaluated yet; no_series: no series matched the query in the window;"
+                      + " group_limit: more than 500 groups, the 500 with the highest values are"
+                      + " evaluated; rule_limit: beyond 200 metric query rules, not evaluated; error:"
+                      + " the last query failed and no alert changed")
+          String state,
+      @Schema(
+              allowableValues = {
+                "store_unavailable",
+                "invalid_query",
+                "query_failed",
+                "query_timeout",
+                "overloaded",
+                "rule_limit"
+              })
+          @JsonProperty("error_code")
+          @Nullable String errorCode,
+      @Nullable String message,
+      int groups,
+      int alerting,
+      @JsonProperty("last_evaluated_at") @Nullable Instant lastEvaluatedAt,
+      @JsonProperty("last_attempt_at") @Nullable Instant lastAttemptAt,
+      @JsonProperty("duration_ms") @Nullable Long durationMs,
+      @ArgosUntrusted @Nullable String unit) {
+
+    static Evaluation of(AlertEngine.MetricRuleStatus s) {
+      return new Evaluation(
+          s.state(),
+          s.errorCode(),
+          s.message(),
+          s.groups(),
+          s.alerting(),
+          AlertViews.millis(s.lastEvaluatedAt()),
+          AlertViews.millis(s.lastAttemptAt()),
+          s.durationMs(),
+          s.unit());
+    }
+  }
 
   /** {@code condition} of a rule. */
   @Schema(name = "AlertRuleCondition")
@@ -249,9 +384,21 @@ final class AlertRuleDtos {
           @JsonProperty("on_fire_capture")
           String onFireCapture,
       @Schema(allowableValues = {"off", "on_critical"}) @JsonProperty("declare_incident")
-          String declareIncident) {
+          String declareIncident,
+      @Schema(description = "The metric query of a metric_query rule; null for other metrics")
+          @Nullable Query query,
+      @Schema(
+              description =
+                  "The evaluation state of a metric_query rule (ADR-0011 C-295 (3)); null for other"
+                      + " metrics, a disabled rule and before the first evaluation")
+          @Nullable Evaluation evaluation) {
 
     static Rule of(AlertRuleService.RuleView v) {
+      return of(v, null);
+    }
+
+    /** A rule with the evaluation state of a metric query rule, or null. */
+    static Rule of(AlertRuleService.RuleView v, AlertEngine.@Nullable MetricRuleStatus status) {
       ObjectNode o = RuleCodec.toJson(v.spec());
       o.put("rule_id", v.id().toString());
       o.put("version", v.version());
@@ -262,7 +409,44 @@ final class AlertRuleDtos {
       }
       o.put("created_at", AlertViews.millis(v.createdAt()).toString());
       o.put("updated_at", AlertViews.millis(v.updatedAt()).toString());
-      return JSON.treeToValue(o, Rule.class);
+      Rule r = JSON.treeToValue(o, Rule.class);
+      return status == null ? r : r.withEvaluation(Evaluation.of(status));
+    }
+
+    private Rule withEvaluation(Evaluation e) {
+      return new Rule(
+          ruleId,
+          version,
+          createdBy,
+          createdAt,
+          updatedAt,
+          name,
+          enabled,
+          templateKey,
+          templateVersion,
+          target,
+          kind,
+          metric,
+          window,
+          forDuration,
+          evaluationUnit,
+          condition,
+          recover,
+          minSamples,
+          noData,
+          warmupGrace,
+          activeTime,
+          muteSchedules,
+          channels,
+          renotifyInterval,
+          runbookUrl,
+          messageTemplate,
+          labels,
+          renotifyMax,
+          onFireCapture,
+          declareIncident,
+          query,
+          e);
     }
   }
 
@@ -299,7 +483,9 @@ final class AlertRuleDtos {
           @JsonProperty("on_fire_capture")
           String onFireCapture,
       @Schema(allowableValues = {"off", "on_critical"}) @JsonProperty("declare_incident")
-          String declareIncident) {
+          String declareIncident,
+      @Schema(description = "The metric query of a metric_query template part; null otherwise")
+          @Nullable Query query) {
 
     /**
      * The rule of a template part with the template's key and version, as a rule made from it
@@ -374,8 +560,13 @@ final class AlertRuleDtos {
       @JsonProperty("template_diff") @Nullable Diff templateDiff) {
 
     static Detail of(AlertRuleService.RuleDetail d) {
+      return of(d, null);
+    }
+
+    /** A detail with the evaluation state of a metric query rule, or null. */
+    static Detail of(AlertRuleService.RuleDetail d, AlertEngine.@Nullable MetricRuleStatus status) {
       return new Detail(
-          Rule.of(d.rule()),
+          Rule.of(d.rule(), status),
           d.history().stream().map(HistoryEntry::of).toList(),
           d.templateDiff().map(Diff::of).orElse(null));
     }
@@ -436,7 +627,22 @@ final class AlertRuleDtos {
   record PreviewFiring(
       @JsonProperty("ts_start") Instant tsStart,
       @JsonProperty("ts_end") Instant tsEnd,
-      @JsonProperty("peak_value") double peakValue) {}
+      @JsonProperty("peak_value") double peakValue,
+      @Schema(
+              description =
+                  "The group of a metric_query rule's firing (ADR-0011 C-295 (3)); null for other"
+                      + " rules")
+          @ArgosUntrusted
+          @Nullable Map<String, String> group) {}
+
+  /** One group of a metric_query preview (ADR-0011 C-295 (3)). */
+  @Schema(name = "AlertPreviewGroup")
+  record PreviewGroup(
+      @Schema(description = "The group-by values in the rule's group-by order") @ArgosUntrusted
+          Map<String, String> group,
+      @Schema(description = "The value per bucket (series.ts), null without a value")
+          List<@Nullable Double> value,
+      int firings) {}
 
   /** The metric per bucket of a preview. */
   @Schema(name = "AlertPreviewSeries")
@@ -449,7 +655,24 @@ final class AlertRuleDtos {
       int count,
       @JsonProperty("max_duration_s") long maxDurationS,
       @JsonProperty("step_s") long stepS,
-      PreviewSeries series) {}
+      PreviewSeries series,
+      @Schema(
+              description =
+                  "The groups of a metric_query rule, the 20 with the highest last values (ADR-0011"
+                      + " C-295 (3)); null for other rules")
+          @Nullable List<PreviewGroup> groups,
+      @Schema(description = "The groups the metric query returned; null for other rules")
+          @JsonProperty("group_count")
+          @Nullable Integer groupCount,
+      @Schema(
+              description =
+                  "Whether groups were left out (beyond 20 here, or beyond the store's 500); null"
+                      + " for other rules")
+          @JsonProperty("groups_truncated")
+          @Nullable Boolean groupsTruncated,
+      @Schema(description = "The queried metric's unit; null for other rules or without a unit")
+          @ArgosUntrusted
+          @Nullable String unit) {}
 
   private static Object plain(JsonNode node) {
     return node == null || node.isNull() ? null : JSON.treeToValue(node, Object.class);

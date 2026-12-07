@@ -6,7 +6,15 @@
 import { useTranslation } from 'react-i18next';
 
 import { isAlertMetric, type AlertTargetType } from './metricCatalog';
-import type { EvaluationUnit, FieldError, NoData, RuleKind, WeekDay } from './ruleForm';
+import type {
+  EvaluationUnit,
+  FieldError,
+  NoData,
+  RuleKind,
+  SpaceAggregation,
+  TimeAggregation,
+  WeekDay,
+} from './ruleForm';
 
 /** Label of a metric wire name. */
 export function useMetricLabel(): (metric: string) => string {
@@ -31,8 +39,13 @@ export function useRuleLabels() {
           return t('alerts:rules.targetType.server');
         case 'slo':
           return t('alerts:rules.targetType.slo');
+        case 'metric':
+          return t('alerts:rules.targetType.metric');
       }
     },
+    timeAggregation: (agg: TimeAggregation): string => t(`alerts:rules.query.agg.${agg}`),
+    spaceAggregation: (agg: SpaceAggregation): string =>
+      agg === 'count' ? t('alerts:rules.query.agg.count') : t(`alerts:rules.query.agg.${agg}`),
     kind: (kind: RuleKind): string =>
       kind === 'HTTP' ? t('alerts:rules.kind.http') : t('alerts:rules.kind.batch'),
     evaluationUnit: (unit: EvaluationUnit): string =>
@@ -105,6 +118,22 @@ export function useRuleLabels() {
           return t('alerts:rules.errors.labelValue');
         case 'labelsTooMany':
           return t('alerts:rules.errors.labelsTooMany');
+        case 'labelGroupBy':
+          return t('alerts:rules.errors.labelGroupBy');
+        case 'queryName':
+          return t('alerts:rules.errors.queryName');
+        case 'queryKey':
+          return t('alerts:rules.errors.queryKey');
+        case 'queryValue':
+          return t('alerts:rules.errors.queryValue');
+        case 'queryDuplicateKey':
+          return t('alerts:rules.errors.queryDuplicateKey');
+        case 'tooMany':
+          return t('alerts:rules.errors.tooMany');
+        case 'groupByReserved':
+          return t('alerts:rules.errors.groupByReserved');
+        case 'groupByDuplicate':
+          return t('alerts:rules.errors.groupByDuplicate');
         case 'invalid':
           return t('alerts:rules.errors.invalid');
       }

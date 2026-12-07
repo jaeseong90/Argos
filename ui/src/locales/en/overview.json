@@ -7,7 +7,9 @@
     "empty": {
       "title": "No applications to show.",
       "description": "Clear the environment or group filter, or connect an agent: it registers its application on first contact.",
-      "noFilter": "No application has connected yet. Start an application with the Argos agent to see it here."
+      "noFilter": "No application has connected yet. Start an application with the Argos agent to see it here.",
+      "team": "The team filter of the top bar shows only the applications of the chosen team, and it has none you can see. Show all teams, or assign applications to the team in Administration > Teams.",
+      "allTeams": "Show all teams"
     },
     "clearFilters": "Clear environment and group",
     "description": "Every application at a glance: status, traffic and errors of the last 5 minutes, trends of the last hour. Select a tile to open its dashboard."

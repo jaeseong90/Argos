@@ -67,16 +67,56 @@ class MigrationStartupIT {
    */
   static final List<String> PG_VERSIONS =
       List.of(
-          "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013",
-          "014", "015", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026",
-          "027");
+          "001",
+          "002",
+          "003",
+          "004",
+          "005",
+          "006",
+          "007",
+          "008",
+          "009",
+          "010",
+          "011",
+          "012",
+          "013",
+          "014",
+          "015",
+          "016",
+          "017",
+          "018",
+          "019",
+          "020",
+          "021",
+          "022",
+          "023",
+          "024",
+          "025",
+          "026",
+          "027",
+          // V028: the entity catalog (ADR-0011 C-295 (1), C-301).
+          "028",
+          // V029: the series dictionary of the generic metric store (ADR-0011 C-295 (2)).
+          "029",
+          // V030: the database monitoring targets of the integrations runner (C-295 (4)).
+          "030",
+          // V031: group-by values of metric_query alert units (C-295 (3)).
+          "031");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
    * ({@code instance_stat_1h}, C-212 (1), WO-27), V004 ({@code logs}, C-280) and V005 ({@code
    * gc_events}, C-282 (1)).
    */
-  static final List<String> CH_VERSIONS = List.of("V001", "V002", "V003", "V004", "V005");
+  static final List<String> CH_VERSIONS =
+      List.of(
+          "V001",
+          "V002",
+          "V003",
+          "V004",
+          "V005",
+          // V006: metric_point and its rollups (ADR-0011 C-295 (2)).
+          "V006");
 
   /**
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
@@ -108,6 +148,12 @@ class MigrationStartupIT {
           "dashboard_teams",
           "dashboards",
           "dictionary",
+          // V028 (ADR-0011 C-295 (1), C-301): the entity catalog.
+          "entities",
+          "entity_aliases",
+          "entity_relations",
+          "entity_sources",
+          "entity_tags",
           "error_groups",
           "error_issue_history",
           "error_issue_status",
@@ -120,9 +166,14 @@ class MigrationStartupIT {
           "incidents",
           "inhibition_rules",
           "instances",
+          // V030 (ADR-0011 C-295 (4)): database monitoring targets.
+          "integration_targets",
           "login_failures_unknown",
           // V025 (C-285 (2)): maintenance windows; the V007 mutes table moved into it.
           "maintenance_windows",
+          // V029 (ADR-0011 C-295 (2)): the generic metric store's series dictionary.
+          "metric_names",
+          "metric_series",
           "notification_channels",
           "notification_deliveries",
           "notification_policies",
@@ -137,6 +188,8 @@ class MigrationStartupIT {
           "settings",
           "slos",
           "team_apps",
+          // V028 (ADR-0011 C-289): the databases of a team.
+          "team_entities",
           "team_members",
           "team_notification_channels",
           "team_notification_settings",
@@ -336,8 +389,13 @@ class MigrationStartupIT {
             "ix_deliveries_channel_sent",
             "ix_deliveries_event",
             "ix_deliveries_sent",
+            // V028 (ADR-0011 C-295 (1)): the db_target rows of the entity catalog's backfill.
+            "ix_dictionary_db_target",
             "ix_dictionary_last_seen",
             "ix_dictionary_text_trgm",
+            // V028: the entity catalog's aliases and incoming relations.
+            "ix_entity_aliases_entity",
+            "ix_entity_relations_to",
             // V016 (C-266): error issue status and its history.
             "ix_error_issue_history_group",
             "ix_error_issue_status_app_status",
@@ -355,6 +413,10 @@ class MigrationStartupIT {
             "ix_login_failures_unknown_last_failed",
             // V025 (C-285 (2)): maintenance windows by end (the V007 mutes index went with mutes).
             "ix_maintenance_windows_ends",
+            // V029 (ADR-0011 C-295 (2)): the series of a name and of an entity, by last_seen.
+            "ix_metric_series_entity",
+            "ix_metric_series_last_seen",
+            "ix_metric_series_name_entity",
             "ix_pending_registrations_last_attempt",
             // V014 (WO-28): unfinished privacy deletion jobs.
             "ix_privacy_jobs_open",
@@ -373,6 +435,8 @@ class MigrationStartupIT {
             // V023 (C-284 (1)): the teams of an application, of a group and of a user.
             "ix_team_apps_app",
             "ix_team_apps_group",
+            // V028 (ADR-0011 C-289): the teams of an entity.
+            "ix_team_entities_entity",
             "ix_team_members_user",
             // V024 (C-284 (5)): the teams that use a channel.
             "ix_team_notification_channels_channel",
@@ -386,6 +450,17 @@ class MigrationStartupIT {
                     + " AND tableowner <> current_user"))
         .as("the owner owns every table")
         .isEqualTo("0");
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'argos'"
+                    + " AND tablename = 'integration_targets' ORDER BY 1"))
+        .as("V030 (ADR-0011 C-295 (4)): one target per server instance, names unique ignoring case")
+        .containsExactly(
+            "integration_targets_pkey",
+            "ux_integration_targets_identity",
+            "ux_integration_targets_name_lower");
     String installedBy =
         pgScalar(
             env,
@@ -501,9 +576,16 @@ class MigrationStartupIT {
     assertThat(expected)
         .as(
             "5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003,"
-                + " logs of V004, gc_events of V005")
-        .hasSize(33)
-        .contains("instance_stat_1h", "instance_stat_1h_mv", "logs", "gc_events");
+                + " logs of V004, gc_events of V005, metric_point with 2 rollups and 2 views of V006")
+        .hasSize(38)
+        .contains(
+            "instance_stat_1h",
+            "instance_stat_1h_mv",
+            "logs",
+            "gc_events",
+            "metric_point",
+            "metric_point_1m_mv",
+            "metric_point_1h_mv");
     ClickHouseHttp migrator = env.clickHouse(Account.MIGRATOR);
     Set<String> actual = new LinkedHashSet<>();
     for (List<String> row :
@@ -643,8 +725,8 @@ class MigrationStartupIT {
                 env, "SELECT count() FROM system.tables WHERE database = 'argos'"))
         .as(
             "V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view;"
-                + " V004: logs; V005: gc_events")
-        .isEqualTo(33);
+                + " V004: logs; V005: gc_events; V006: metric_point, 2 rollups, 2 views")
+        .isEqualTo(38);
     assertThat(pg(env, PgAccount.APP, "SELECT version FROM argos.ch_schema_history ORDER BY 1"))
         .isEqualTo(before);
   }

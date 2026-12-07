@@ -1,0 +1,68 @@
+{
+  "related": {
+    "title": "관계",
+    "description": "엔터티 카탈로그의 데이터베이스와 호스트: 에이전트가 보고한 것과 관리자가 등록한 것.",
+    "loading": "관계를 불러오는 중",
+    "notInCatalog": "아직 엔터티 카탈로그에 없음",
+    "notInCatalogHint": "애플리케이션의 첫 에이전트가 접속하면 카탈로그에 애플리케이션과 호스트가 나타납니다.",
+    "databases": "사용하는 데이터베이스",
+    "databasesNone": "보고된 데이터베이스 없음",
+    "databasesNoneHint": "애플리케이션이 JDBC로 첫 SQL을 실행하면 에이전트가 데이터베이스를 보고합니다(PostgreSQL, MySQL, MariaDB, SQL Server, Oracle).",
+    "hosts": "호스트",
+    "hostsNone": "보고된 호스트 없음",
+    "hostsNoneHint": "에이전트가 호스트 이름을 보내지 않았습니다.",
+    "service": "애플리케이션",
+    "instances_one": "인스턴스 {{count}}개",
+    "instances_other": "인스턴스 {{count}}개",
+    "monitored": "모니터링 중",
+    "notMonitored": "모니터링 안 됨",
+    "cluster_one": "클러스터 · 인스턴스 {{count}}개",
+    "cluster_other": "클러스터 · 인스턴스 {{count}}개",
+    "memberOf": "소속 클러스터",
+    "alsoReachedAs": "다른 주소",
+    "lastSeen": "마지막 확인 {{when}}",
+    "hiddenNote": "볼 수 있는 엔터티만 나옵니다.",
+    "truncated": "처음 {{count}}개 관계만 표시합니다.",
+    "vendor": {
+      "postgresql": "PostgreSQL",
+      "mysql": "MySQL",
+      "sqlserver": "SQL Server",
+      "oracle": "Oracle",
+      "other": "데이터베이스"
+    }
+  },
+  "teamDatabases": {
+    "title": "데이터베이스",
+    "note": "이 조직의 구성원은 여기 배정된 데이터베이스와 그 모니터링 데이터를 보고, 각 데이터베이스의 team 태그에 이 조직이 붙습니다. 조직의 애플리케이션이 쓰는 데이터베이스는 배정하지 않아도 구성원에게 보입니다.",
+    "count_one": "데이터베이스 {{count}}개",
+    "count_other": "데이터베이스 {{count}}개",
+    "edit": "데이터베이스 배정",
+    "none": "이 조직에 배정된 데이터베이스 없음",
+    "noneHint": "이 조직이 책임지는 데이터베이스(장애 때 이 조직을 부르는 것)를 배정하세요.",
+    "column": {
+      "name": "데이터베이스",
+      "address": "주소",
+      "vendor": "엔진",
+      "monitoring": "모니터링",
+      "lastSeen": "마지막 확인"
+    },
+    "picker": {
+      "title": "데이터베이스 배정",
+      "search": "데이터베이스 검색",
+      "searchPlaceholder": "이름 또는 주소",
+      "selected_one": "{{count}}개 선택",
+      "selected_other": "{{count}}개 선택",
+      "limit": "한 조직에는 데이터베이스를 최대 {{max}}개까지 배정합니다.",
+      "noMatch": "일치하는 데이터베이스 없음",
+      "moreResults": "더 많은 데이터베이스가 일치합니다. 검색어를 좁히세요.",
+      "loading": "데이터베이스를 불러오는 중",
+      "save": "저장"
+    },
+    "error": {
+      "not_database": "조직에는 데이터베이스만 배정할 수 있습니다.",
+      "not_found": "없어진 데이터베이스가 있습니다. 다시 불러온 뒤 시도하세요.",
+      "limit": "한 조직에는 데이터베이스를 최대 {{max}}개까지 배정합니다."
+    },
+    "saved": "조직의 데이터베이스를 저장했습니다."
+  }
+}

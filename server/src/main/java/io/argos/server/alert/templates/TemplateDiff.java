@@ -38,7 +38,8 @@ public final class TemplateDiff {
           "mute_schedules",
           "renotify_interval",
           "message_template",
-          "on_fire_capture");
+          "on_fire_capture",
+          "query");
 
   private static final Set<String> NUMBER_FIELDS = Set.of("min_samples");
 

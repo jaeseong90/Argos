@@ -98,6 +98,7 @@ import org.springframework.util.unit.DataSize;
  * @param bootstrap applications and agent tokens registered at start (17 §3.8, §6.4; WO-41)
  * @param logs the log intake of collected application log lines (ADR-0010 C-280)
  * @param artifacts stored heap dumps (ADR-0010 C-282 (3))
+ * @param integrations the server-embedded integrations runner (ADR-0011 C-295 (4))
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -134,6 +135,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Bootstrap bootstrap,
     @Valid @DefaultValue Logs logs,
     @Valid @DefaultValue Artifacts artifacts,
+    @Valid @DefaultValue Integrations integrations,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -213,6 +215,8 @@ public record ArgosProperties(
         + logs
         + ", artifacts="
         + artifacts
+        + ", integrations="
+        + integrations
         + ", testing="
         + testing
         + "]";
@@ -457,6 +461,20 @@ public record ArgosProperties(
   public record Artifacts(
       @NotBlank @DefaultValue("data/artifacts") String dir,
       @NotNull @DefaultValue("10GB") DataSize maxTotalBytes) {}
+
+  /**
+   * The server-embedded integrations runner (ADR-0011 C-287, C-295 (4)): database monitoring
+   * targets registered by administrators.
+   *
+   * @param enabled whether the runner collects (false: targets can still be managed and tested)
+   * @param driverDir the operator's JDBC driver directory: MySQL Connector/J and Oracle ojdbc
+   *     (never shipped), and older pgjdbc or mssql-jdbc jars as overrides
+   * @param workDir the runner's own files (the CA bundle trust stores of targets)
+   */
+  public record Integrations(
+      @DefaultValue("true") boolean enabled,
+      @NotBlank @DefaultValue("/data/drivers") String driverDir,
+      @NotBlank @DefaultValue("data/integrations") String workDir) {}
 
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------

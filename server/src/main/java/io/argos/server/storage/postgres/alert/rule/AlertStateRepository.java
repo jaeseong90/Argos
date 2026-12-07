@@ -7,7 +7,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +28,7 @@ public class AlertStateRepository {
           + " state_since, pending_since, firing_since, recover_since, last_notified_at,"
           + " deescalate_to, before_no_data, event_id, event_ts, value, threshold, acked_by,"
           + " acked_at, ack_note, inhibited_by, firing_notified, maintenance_id, ack_expires_at,"
-          + " escalation_base_at, escalation_sent, renotify_count, captured";
+          + " escalation_base_at, escalation_sent, renotify_count, captured, group_values";
 
   private final JdbcTemplate jdbc;
 
@@ -42,7 +45,8 @@ public class AlertStateRepository {
         "INSERT INTO argos.alert_states ("
             + COLUMNS
             + ", updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) ON CONFLICT (rule_id, unit_key) DO UPDATE SET"
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), now())"
+            + " ON CONFLICT (rule_id, unit_key) DO UPDATE SET"
             + " app_id ="
             + " EXCLUDED.app_id, env = EXCLUDED.env, target_kind = EXCLUDED.target_kind, target_id"
             + " = EXCLUDED.target_id, target_name = EXCLUDED.target_name, state = EXCLUDED.state,"
@@ -57,7 +61,7 @@ public class AlertStateRepository {
             + " EXCLUDED.maintenance_id, ack_expires_at = EXCLUDED.ack_expires_at,"
             + " escalation_base_at = EXCLUDED.escalation_base_at, escalation_sent ="
             + " EXCLUDED.escalation_sent, renotify_count = EXCLUDED.renotify_count, captured ="
-            + " EXCLUDED.captured, updated_at = now()",
+            + " EXCLUDED.captured, group_values = EXCLUDED.group_values, updated_at = now()",
         r.ruleId(),
         r.unitKey(),
         r.appId(),
@@ -88,7 +92,8 @@ public class AlertStateRepository {
         ts(p.escalationBaseAt()),
         p.escalationSent().toArray(new String[0]),
         p.renotifyCount(),
-        p.captured());
+        p.captured(),
+        GroupValues.toJson(r.groupValues()));
   }
 
   /** Every stored state (the engine's restore). */
@@ -154,7 +159,8 @@ public class AlertStateRepository {
             instant(rs.getTimestamp(28)),
             texts(rs.getArray(29)),
             rs.getInt(30),
-            rs.getBoolean(31)));
+            rs.getBoolean(31)),
+        GroupValues.fromJson(rs.getString(32)));
   }
 
   private static List<String> texts(java.sql.Array a) throws SQLException {
@@ -197,6 +203,8 @@ public class AlertStateRepository {
    * @param inhibitedBy the source firing that holds the unit's notifications (V017, C-274), or null
    * @param firingNotified false while the current firing's notification is held (V017)
    * @param preparedness the outage preparedness state (V025, ADR-0010 C-285)
+   * @param groupValues the group-by values of a {@code metric_query} unit (V031, ADR-0011 C-295
+   *     (3)), empty for every other unit
    */
   public record StateRow(
       UUID ruleId,
@@ -224,11 +232,74 @@ public class AlertStateRepository {
       String ackNote,
       UUID inhibitedBy,
       boolean firingNotified,
-      Preparedness preparedness) {
+      Preparedness preparedness,
+      Map<String, String> groupValues) {
 
-    /** Defaults the preparedness state. */
+    /** Defaults the preparedness state and copies the group (its order kept). */
     public StateRow {
       preparedness = preparedness == null ? Preparedness.NONE : preparedness;
+      groupValues =
+          groupValues == null || groupValues.isEmpty()
+              ? Map.of()
+              : Collections.unmodifiableMap(new LinkedHashMap<>(groupValues));
+    }
+
+    /** A row of a unit without group values (every unit but a metric query's, before V031). */
+    public StateRow(
+        UUID ruleId,
+        String unitKey,
+        Integer appId,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String state,
+        String severity,
+        Instant stateSince,
+        Instant pendingSince,
+        Instant firingSince,
+        Instant recoverSince,
+        Instant lastNotifiedAt,
+        String deescalateTo,
+        String beforeNoData,
+        UUID eventId,
+        Instant eventTs,
+        Double value,
+        Double threshold,
+        UUID ackedBy,
+        Instant ackedAt,
+        String ackNote,
+        UUID inhibitedBy,
+        boolean firingNotified,
+        Preparedness preparedness) {
+      this(
+          ruleId,
+          unitKey,
+          appId,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          state,
+          severity,
+          stateSince,
+          pendingSince,
+          firingSince,
+          recoverSince,
+          lastNotifiedAt,
+          deescalateTo,
+          beforeNoData,
+          eventId,
+          eventTs,
+          value,
+          threshold,
+          ackedBy,
+          ackedAt,
+          ackNote,
+          inhibitedBy,
+          firingNotified,
+          preparedness,
+          Map.of());
     }
 
     /** A row without preparedness state (before V025). */

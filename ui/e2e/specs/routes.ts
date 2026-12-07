@@ -80,6 +80,13 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // Incidents (ADR-0010 C-285 (8)): the list and one incident.
   { pattern: '/incidents', kind: 'screen', role: 'viewer' },
   { pattern: '/incidents/:incidentId', kind: 'screen', role: 'viewer' },
+  // The Databases area (ADR-0011 C-295 (5)): the database list and one database (a well-formed id
+  // that may not exist: the page's not-found state).
+  { pattern: '/databases', kind: 'screen', role: 'viewer' },
+  { pattern: '/databases/:entityId', kind: 'screen', role: 'viewer' },
+  // The metrics explorer (C-295 (2)) and database monitoring (C-295 (4)).
+  { pattern: '/metrics', kind: 'screen', role: 'viewer' },
+  { pattern: '/admin/integrations', kind: 'screen', role: 'admin' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -104,6 +111,8 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     sloId: '999999999',
     // A well-formed incident id that does not exist: the incident page's not-found state.
     incidentId: '5e0a0000-0000-4000-8000-000000000000',
+    // A well-formed entity id (unsigned 64-bit decimal) that does not exist: not found.
+    entityId: '18446744073709551615',
   };
   return pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => values[name] ?? '1');
 }

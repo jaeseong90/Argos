@@ -100,6 +100,26 @@ class ThirdPartyNoticesTest {
   }
 
   @Test
+  @DisplayName(
+    "T-BLD-003 O-L04: the mssql-jdbc MIT text (*AS IS*, no copyright line upstream) passes only for that module"
+  )
+  fun mssqlJdbcLicense() {
+    val text = File(repositoryRoot, "server/src/notices/mssql-jdbc-LICENSE.txt").readText()
+    val mssql = Dependency("com.microsoft.sqlserver", "mssql-jdbc", "13.4.0.jre11", "MIT")
+    val other = Dependency("org.example", "mit", "1.0", "MIT")
+    assertThat(
+        ThirdPartyNotices.violations(notices(section(mssql, "  License text:", indented(text))), listOf(mssql), emptyList())
+      )
+      .isEmpty()
+    assertThat(
+        ThirdPartyNotices.violations(notices(section(other, "  License text:", indented(text))), listOf(other), emptyList())
+      )
+      .singleElement()
+      .asString()
+      .contains("no copyright line for MIT")
+  }
+
+  @Test
   @DisplayName("T-BLD-003 O-L04: every allow-listed license other than Apache-2.0 has license-text phrases")
   fun everyAllowedLicenseHasMarkers() {
     val allowed =

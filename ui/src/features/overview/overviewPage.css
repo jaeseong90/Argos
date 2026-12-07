@@ -183,6 +183,47 @@
   top: calc(var(--layout-topbar-h) + var(--space-3));
 }
 
+/* Table view: the rail never makes the page taller than the window (T-E2E-090: 30 applications at
+   1366x768 without a page scroll, also on a busy day with several firing alerts, running batches
+   and recent events). The collection server panel and every panel's title, summary and "view all"
+   link keep their size; only the lists shrink, recent events first, then batches, then firing
+   alerts, and cut their last rows instead of scrolling the page. The full lists are one click away
+   (alert history, active transactions, the dashboards). */
+.overview-page[data-view='table'] .overview-page__side {
+  max-height: calc(100dvh - var(--layout-topbar-h) - 2 * var(--layout-content-pad));
+  overflow: hidden;
+}
+
+.overview-page[data-view='table'] .overview-events--panel,
+.overview-page[data-view='table'] .overview-batch-panel,
+.overview-page[data-view='table'] .overview-firing-panel {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.overview-page[data-view='table'] .overview-events--panel {
+  flex: 0 8 auto;
+}
+
+.overview-page[data-view='table'] .overview-batch-panel {
+  flex: 0 3 auto;
+}
+
+.overview-page[data-view='table'] .overview-firing-panel {
+  flex: 0 1 auto;
+}
+
+.overview-page[data-view='table'] .overview-server-panel {
+  flex: 0 0 auto;
+}
+
+.overview-page[data-view='table'] .overview-events__list,
+.overview-page[data-view='table'] .overview-batch-panel__list,
+.overview-page[data-view='table'] .overview-firing-panel__list {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .overview-page__basis {
   margin: 0;
   color: var(--color-text-muted);

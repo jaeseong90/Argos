@@ -60,6 +60,8 @@ export function targetTypeLabel(t: T, type: AlertTarget['type']): string {
       return t('alerts:common.targetType.server');
     case 'slo':
       return t('alerts:common.targetType.slo');
+    case 'metric':
+      return t('alerts:common.targetType.metric');
   }
 }
 

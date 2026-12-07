@@ -1080,7 +1080,7 @@ export const AdminUsersQ = {
 } as const satisfies UrlSchema;
 
 /** The tabs of a team on `/admin/teams` (ADR-0010 C-284). */
-export const ADMIN_TEAM_TABS = ['members', 'services', 'notifications'] as const;
+export const ADMIN_TEAM_TABS = ['members', 'services', 'databases', 'notifications'] as const;
 
 /**
  * Teams `/admin/teams` (docs/15 §9.10, ADR-0010 C-284): the name search, the selected team and
@@ -1115,6 +1115,50 @@ export const SlosQ = {
   app: intField('app'),
   state: enumField('state', ['all', 'exhausted', 'at_risk', 'healthy', 'no_data'], 'all'),
 } as const satisfies UrlSchema;
+
+/**
+ * Database list `/databases` (docs/15 §9.22, ADR-0011 C-295 (5)): the name or address search (sent
+ * to the entity API as `q`), the vendor and the monitoring state. Environment and team are the
+ * shell's.
+ */
+export const DatabasesQ = {
+  ...CommonQ,
+  q: textField('q'),
+  vendor: enumField(
+    'vendor',
+    ['all', 'postgresql', 'mysql', 'sqlserver', 'oracle', 'other'],
+    'all',
+    { caseInsensitive: true },
+  ),
+  monitoring: enumField('monitoring', ['all', 'monitored', 'unmonitored'], 'all'),
+} as const satisfies UrlSchema;
+
+export type DatabasesState = UrlStateOf<typeof DatabasesQ>;
+
+/**
+ * The metrics explorer /metrics (docs/15 §9.21, ADR-0011 C-295 (2)): `mq` = the queries as
+ * compact JSON (at most 1,500 characters; features/metrics/model.ts checks the content and falls
+ * back to an empty explorer when it is not valid), `step` = the step of POST /metrics/query
+ * (`auto`, the default, is not written).
+ */
+export const MetricsQ = {
+  ...CommonQ,
+  mq: stringField(
+    'mq',
+    z
+      .string()
+      .min(2)
+      .max(1500)
+      .refine((v) => !hasControlCharacter(v)),
+  ),
+  step: enumField(
+    'step',
+    ['auto', '10s', '30s', '1m', '5m', '15m', '30m', '1h', '3h', '6h', '12h', '1d'],
+    'auto',
+  ),
+} as const satisfies UrlSchema;
+
+export type MetricsState = UrlStateOf<typeof MetricsQ>;
 
 export type CommonState = UrlStateOf<typeof CommonQ>;
 export type StatsListState = UrlStateOf<typeof StatsListQ>;

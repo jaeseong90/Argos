@@ -53,7 +53,9 @@ public record AlertNotification(
    * The allowed template variables, in the order of 12 §5.5 (SEC-39). {@code started_at} is in
    * {@code argos.server.timezone} with its UTC offset; {@code link} is the 14 §6 deep link; {@code
    * ack_link} opens the alert's acknowledgement dialog ({@code /alerts?alert=<id>&action=ack},
-   * ADR-0010 C-285 (3)), absent on a RESOLVED notice.
+   * ADR-0010 C-285 (3)), absent on a RESOLVED notice. {@code group} is the group of a {@code
+   * metric_query} alert ({@code key=value, ...}, ADR-0011 C-295 (3)), absent for every other alert;
+   * for such an alert {@code metric} is the queried metric's name.
    */
   public static final Set<String> VARIABLES =
       Set.of(
@@ -71,7 +73,8 @@ public record AlertNotification(
           "link",
           "runbook",
           "rule",
-          "ack_link");
+          "ack_link",
+          "group");
 
   /** Validates and copies. */
   public AlertNotification {

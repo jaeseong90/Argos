@@ -13,6 +13,124 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Database monitoring targets (ADR-0011 C-287, C-295 (4)): administrators register PostgreSQL,
+  MySQL, SQL Server and Oracle servers (self-hosted, Amazon RDS, Amazon Aurora) under
+  Administration > Database monitoring (`/admin/integrations`) and `/api/v1/admin/integrations`
+  (targets CRUD, a dry connection test of unsaved values, per-item health, the JDBC drivers, the
+  collection items), at most 200, one per server instance. A server-embedded runner keeps one
+  read-only connection per target with the vendor's statement and lock timeouts, runs the items
+  of a target one after another, at most 8 targets at a time, retries after 5 seconds doubling to
+  5 minutes, reports each item as ok, warning, critical or unknown with a reason code and a fix
+  hint, writes the gauge `argos_integration_status` (label `item`) and registers the DATABASE
+  entity (tag `db_variant`; the catalog computes `db_vendor` and `db_instance`); an Aurora or
+  RDS target with a cluster identifier also registers the cluster entity, `member_of` and its
+  endpoints as aliases. Stage 1
+  collects the item `connection` (connect and server version) for PostgreSQL 9.6+, MySQL 5.6+,
+  SQL Server 2012+ and Oracle 11g+; the collector SPI (`io.argos.server.integrations.spi`) is
+  plain Java so the runner can later run outside the server. New PostgreSQL table
+  `integration_targets` (V030), settings `argos.integrations.enabled`,
+  `argos.integrations.driver-dir` (default `/data/drivers`) and `argos.integrations.work-dir`, and
+  audit events `INTEGRATION_TARGET_CREATED`, `_UPDATED`, `_DELETED` and `_TESTED`.
+- JDBC drivers for database monitoring: the SQL Server driver (mssql-jdbc 13.4, MIT) now ships
+  with the server next to the PostgreSQL driver. MySQL Connector/J and Oracle ojdbc are never
+  shipped: operators put their jars into the driver directory (Compose: `./drivers`, bound
+  read-only), several versions per vendor; each target uses the newest driver that supports its
+  server version or one selected for it, and the drivers panel shows each jar's version, SHA-256
+  and supported server versions.
+- `GET /api/v1/databases/{entityId}/monitoring`: whether a database (or an AWS cluster through its
+  instances) is monitored, its last connection check and the status of each item, for everyone
+  who may see the database (no account, address or driver details).
+
+- Metric query alert rules (ADR-0011 C-292, C-295 (3)): the new rule metric `metric_query`
+  evaluates a query of the generic metric store (metric name, tag and label filters, an
+  aggregation over the window and one across the series of a group, up to 4 group-by keys) every
+  60 seconds and keeps one alert per group (up to 500 groups per rule, 200 metric query rules).
+  The group values become labels of the notification, so notification policies, inhibition,
+  maintenance windows, escalation, renotification and incidents work as for every other rule;
+  the alert history, the event list, the active alerts and the `{{group}}` message variable show
+  them. A group that stops reporting gets the rule's no-data handling and resolves
+  (`target_gone`) after 24 hours while other groups report. A failed query changes no alert: the
+  rule shows its evaluation state (`pending`, `ok`, `no_series`, `group_limit`, `rule_limit`,
+  `error`) in `GET /alerts/rules` and the rule editor. New PostgreSQL columns
+  `alert_states.group_values` and `alert_events.group_values` (V031).
+- Rule editor: a metric query section with metric, filter key and value and group-by suggestions
+  from the metric catalog, both aggregations, and a preview that draws one line per group and
+  names the group of each firing. The rule list groups the metric query rules and shows each
+  rule's queried metric and evaluation state.
+- Default template `db_status` ("Database status", applied only when chosen): the integration
+  health metric `argos_integration_status` per `db_instance`, warning at 1 and critical at 2 (an
+  unknown status counts as critical).
+
+- Entity catalog (ADR-0011 C-288, C-289, C-295 (1), C-301): every monitored thing is an entity
+  (service, instance, host, database) with tags and relations, kept in memory and written behind
+  to the new PostgreSQL tables `entities`, `entity_sources`, `entity_tags`, `entity_relations`,
+  `entity_aliases` and `team_entities` (V028). Agent Hellos register the application, the
+  instance and its host (`instance_of`, `runs_on`; an instance that moves to another machine
+  follows it); the agents' JDBC targets register the databases an application uses (`uses`;
+  PostgreSQL, MySQL/MariaDB, SQL Server and Oracle; a loopback address counts as the agent's own
+  machine). Applications, instances and JDBC targets that existed before the upgrade are filled in
+  at start-up and reconciled every 10 minutes. Hosts and databases nobody has seen for 90 days are
+  removed unless an administrator tagged, assigned or aliased them or a monitoring target
+  registered them. Limits: 50,000 entities, 200,000 relations, 200 databases per application;
+  what is dropped is counted in `argos_entity_dropped_total{reason}`.
+- Entity API: `GET /api/v1/entities` (kind, name or address search, `tag=key:value` filters,
+  `team`, `app_id`, `instance_id`, pages of up to 200), `GET /api/v1/entities/{id}` and
+  `GET /api/v1/entities/{id}/relations`. Ids are unsigned decimal strings. Computed tags (env,
+  team, service, instance, host, version, db_vendor, db_instance) always show the current
+  applications, instances and team assignments. A user with selected application access sees
+  the entities of its applications, the hosts they run on and the databases they use or that one
+  of its teams is assigned to; everything else answers 404 like an unknown entity.
+- Entity administration (audited): operator tags of an entity (`ENTITY_TAGS_CHANGED`), aliases of a
+  database, for example a second host name or an AWS Aurora/RDS cluster or reader endpoint, under
+  which agent targets count as that database (`ENTITY_ALIAS_ADDED`, `ENTITY_ALIAS_REMOVED`; a
+  database already discovered under the alias is merged), and the databases of a team
+  (`TEAM_ENTITIES_CHANGED`). Database clusters and their members (`member_of`) appear in the
+  entity API and the Related panel.
+- UI: a "Related" panel on the application dashboard and the instance screen lists the databases
+  the application uses (with monitoring state, cluster membership and other addresses, each
+  opening the Databases area) and the hosts it runs on; the team administration has a
+  "Databases" tab to assign databases to a team.
+- Area navigation (ADR-0011 C-293, C-295 (5)): the side menu is grouped by area: Overview, APM
+  (the application screens and reports), Databases, Logs, Alerts, Dashboards (your dashboards and
+  the metric explorer) and Administration (with Database monitoring for administrators).
+  One-screen areas show their item without a heading, the area of the current screen stays open,
+  and the menu answers the arrow keys, Home and End. The top bar's entity selector follows the
+  area: the application in APM and on every application route, a database instance in
+  Databases, none elsewhere; environment, team and time stay global. Application screens opened
+  from a route without an application open the most recently used one. Existing addresses do
+  not change.
+- Databases area: `/databases` lists the database servers the applications connect to and the
+  ones registered for monitoring, with vendor, address, cluster, the last connection check of
+  monitored ones, the services that use each and when it was last seen; it searches on the
+  server, filters by vendor and monitoring state, loads up to 1,000 rows and narrows with the
+  team filter. `/databases/:entityId` summarises one database (identity, aliases, teams, cluster
+  membership, tags, related services and host) and says how to enable monitoring.
+
+- Generic metric store (ADR-0011 C-290, C-291, C-295 (2)): series keyed by entity, metric name
+  and labels for the server's own producers (the integrations runner first). Points are checked
+  (name, up to 16 labels, reserved tag keys refused as labels, finite values, times within the
+  last 24 hours), held to cardinality caps of 2,000 active series per entity, 50,000 per metric
+  name and 200,000 in all, buffered for 2 seconds and written to the new ClickHouse table
+  `metric_point` with deduplication tokens; minute and hour rollups follow the existing rollup
+  rules and the `argos-admin rollup rebuild` covers them. The series dictionary is in PostgreSQL
+  (`metric_names`, `metric_series`). Dropped points are never silent: they are counted in
+  `argos_metricstore_dropped_total{reason}` and shown next to query results and in the metric
+  name list. The buffer is memory only: points not yet written when the server dies are lost.
+- Metrics API (ADR-0011 C-295 (2)): `POST /api/v1/metrics/query` runs 1 to 10 queries over one
+  range: a metric name, filters on entity tags (env, team, service, instance, host, db_instance,
+  db_vendor, version) and labels, a time aggregation (avg, sum, min, max, last), a space
+  aggregation (avg, sum, min, max, count) and up to 4 group-by keys, read from raw points or the
+  1m/1h rollups like the other time series, at most 5,000 series read and 500 groups returned by
+  last value. Only series of entities the caller may see are read. The agents' metrics are
+  queried the same way through a read adapter (the label part of a stored name becomes series
+  labels) and give the same values as the instance metrics. `GET /api/v1/metrics/names`,
+  `/tag-keys` and `/tag-values` feed the pickers.
+- Metric explorer (`/metrics`) and a "Metric query" widget for user-defined dashboards: up to 4
+  queries with a metric picker, filter and group-by chips and aggregations, one chart with a
+  legend table (last, average, minimum, maximum), the queries kept in the URL, and every state
+  said on screen (a query error next to the other results, groups cut at the limit, dropped
+  points, no visible series).
+
 - Incidents (ADR-0010 C-285 (8)): a new Incidents screen (Alerts > Incidents) records each outage
   being handled as `INC-<n>` with a title, a fixed severity (SEV1 total outage, SEV2 major
   function down, SEV3 partial degradation, SEV4 minor), a status (active, stable = mitigated while
@@ -1785,6 +1903,10 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   `ARGOS_WRITER_DEADLETTER_DIR=/data/dead-letter`, and the Compose server configuration sets
   `argos.artifacts.dir: /data/artifacts`. Apply it to an existing Compose installation by updating
   `deploy/` and restarting the `server` service.
+- The agent installer (`install.sh`, also `--status`) listed the shell that starts the
+  application (a Jenkins `sh` step or a wrapper script with `-javaagent` on its command line) as a
+  JVM with an unknown agent version, and printed "No such file or directory" for a process that
+  ended while it was read. Only processes that hold an agent jar or map `libjvm.so` are listed now.
 - ClickHouse wrote about 13 GB a day for its own diagnostic logs even without traffic, mostly
   `system.metric_log` (a wide row every second, flushed every 7.5 s and merged over and over).
   `deploy/clickhouse/config.d/argos.xml` now samples `metric_log` every 10 s in the transposed
@@ -1914,6 +2036,13 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   builds as before.
 
 ### Security
+
+- Database monitoring passwords are write-only, encrypted with the master key
+  (`integration_targets.password_enc`, re-encrypted by `argos-admin secrets rekey`) and sent only
+  to the destination they were entered for: changing the host, port, service, account or CA
+  bundle, or weakening TLS, needs the password again (SEC-100). Connections verify TLS by default
+  (an uploaded CA bundle such as the AWS RDS bundle is trusted alone), run only SQL fixed in the
+  code, and need no superuser or SYSDBA privileges.
 
 - Release builds of the agent ignore `argos.test.*` and `argos.testing.*` settings (system properties
   and `ARGOS_TEST_*` environment variables) and log one warning naming them. The check fails closed:

@@ -49,7 +49,7 @@ import { shellLiveSubscription } from './liveStatus';
 import { hrefWithState, screenForAppSwitch } from './navigation';
 import { kioskApplies, screenById, SCREENS, screenPath } from './screens';
 import { KioskLayout } from './Shell';
-import { groupFolded } from './SideMenu';
+import { areaFolded } from './SideMenu';
 import { StaleBadge } from './TopBar';
 
 let sockets: FakeSockets;
@@ -109,12 +109,18 @@ describe('shell: route tree and placeholders (docs/15 §3.1)', () => {
     },
   );
 
-  it('opens the overview (WO-31) at /overview with the application selector on "All applications" (docs/15 §3.2, C-271)', async () => {
+  it('opens the overview (WO-31) at /overview without an entity selector, and the application selector on APM screens (docs/15 §3.2, C-271, ADR-0011 C-293)', async () => {
     const app = await shellAt('/overview');
     expect(await screen.findByTestId('overview-page', {}, FIND)).toBeInTheDocument();
     expect(screen.queryByTestId('route-pending')).not.toBeInTheDocument();
-    // An enabled choice, not a greyed placeholder.
-    const selector = screen.getByTestId('app-select');
+    // The overview area has no entity selector; environment and team stay.
+    expect(screen.queryByTestId('app-select')).not.toBeInTheDocument();
+    expect(screen.getByTestId('env-select')).toBeInTheDocument();
+    // A global APM screen: "All applications", an enabled choice, not a greyed placeholder.
+    act(() => {
+      void app.router.navigate('/map');
+    });
+    const selector = await screen.findByTestId('app-select', {}, FIND);
     expect(selector.querySelector('.ant-select-disabled')).toBeNull();
     expect(selector).toHaveTextContent(enCommon.component.appSelect.all);
     // On an application route the selector names the application, without its environment
@@ -263,10 +269,12 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     const user = userEvent.setup();
     await shellAt('/overview', ['admin']);
     const fold = (group: string) => screen.getByTestId(`side-menu-fold-${group}`);
-    // The first group never folds; monitoring, analysis and logs start open; alerts and
-    // administration start folded.
-    expect(screen.queryByTestId('side-menu-fold-global')).toBeNull();
-    for (const group of ['monitor', 'analysis', 'logs']) {
+    // One-screen areas (overview, databases, logs) have no heading to fold (ADR-0011 C-293); APM
+    // and dashboards start open; alerts and administration start folded.
+    for (const single of ['overview', 'databases', 'logs']) {
+      expect(screen.queryByTestId(`side-menu-fold-${single}`)).toBeNull();
+    }
+    for (const group of ['apm', 'dashboards']) {
       expect(fold(group)).toHaveAttribute('aria-expanded', 'true');
     }
     expect(fold('alerts')).toHaveAttribute('aria-expanded', 'false');
@@ -276,12 +284,12 @@ describe('shell: side menu (docs/15 §3.3)', () => {
       enShell.menuLabel.alertChannels,
     );
     await user.click(fold('alerts'));
-    await user.click(fold('analysis'));
+    await user.click(fold('apm'));
     expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
-    expect(fold('analysis')).toHaveAttribute('aria-expanded', 'false');
+    expect(fold('apm')).toHaveAttribute('aria-expanded', 'false');
     expect(JSON.parse(localStorage.getItem('argos.ui.sidebar.groups') ?? '{}')).toEqual({
       alerts: false,
-      analysis: true,
+      apm: true,
     });
     // On a screen of a folded group, that group opens (the current item stays in view).
     await user.click(screen.getByTestId('side-menu-alert-rules'));
@@ -289,17 +297,17 @@ describe('shell: side menu (docs/15 §3.3)', () => {
       expect(screen.getByTestId('side-menu-alert-rules')).toHaveClass('side-menu__link--active');
     }, FIND);
     expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
-    expect(fold('analysis')).toHaveAttribute('aria-expanded', 'false');
+    expect(fold('apm')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('T-UI-097f the current group opens even when folded by choice (groupFolded)', () => {
-    expect(groupFolded('global', 'monitor', { global: true }, null)).toBe(false);
-    expect(groupFolded('admin', 'monitor', {}, null)).toBe(true);
-    expect(groupFolded('alerts', 'monitor', {}, null)).toBe(true);
-    expect(groupFolded('analysis', 'monitor', {}, null)).toBe(false);
-    expect(groupFolded('analysis', 'analysis', { analysis: true }, null)).toBe(false);
-    expect(groupFolded('analysis', 'analysis', {}, { group: 'analysis', folded: true })).toBe(true);
-    expect(groupFolded('admin', 'monitor', { admin: false }, null)).toBe(false);
+  it('T-UI-097f the current area opens even when folded by choice (areaFolded)', () => {
+    expect(areaFolded('admin', 'apm', {}, null)).toBe(true);
+    expect(areaFolded('alerts', 'apm', {}, null)).toBe(true);
+    expect(areaFolded('dashboards', 'apm', {}, null)).toBe(false);
+    expect(areaFolded('apm', 'apm', { apm: true }, null)).toBe(false);
+    expect(areaFolded('apm', 'apm', {}, { area: 'apm', folded: true })).toBe(true);
+    expect(areaFolded('admin', 'apm', { admin: false }, null)).toBe(false);
+    expect(areaFolded('alerts', null, { alerts: false }, null)).toBe(false);
   });
 
   it('moves About and the licences to the account menu (round 3)', async () => {
@@ -320,14 +328,15 @@ describe('shell: side menu (docs/15 §3.3)', () => {
 
   it('disables the scope controls a screen does not use, with the reason (round 3)', async () => {
     await shellAt('/account');
+    // The account screen has no area, so no entity selector at all (ADR-0011 C-293).
+    expect(screen.queryByTestId('app-select')).not.toBeInTheDocument();
     const off = screen.getAllByTestId('topbar-scope-off');
     expect(off.map((wrapper) => wrapper.getAttribute('data-control'))).toEqual([
-      'app',
       'env',
       'time',
       'kind',
     ]);
-    expect(off[2]).toHaveTextContent(enShell.topbar.scopeOff.time);
+    expect(off[1]).toHaveTextContent(enShell.topbar.scopeOff.time);
     expect(screen.getByTestId('time-range-prev')).toBeDisabled();
     expect(screen.getByTestId('live-toggle')).toBeDisabled();
     expect(screen.getByTestId('kind-filter-http')).toHaveAttribute('aria-disabled', 'true');
@@ -348,7 +357,7 @@ describe('shell: side menu (docs/15 §3.3)', () => {
   });
 
   it('gives every menu screen an icon, so the collapsed menu shows one per item', async () => {
-    const menuScreens = SCREENS.filter((s) => s.menu !== null).map((s) => s.id);
+    const menuScreens = SCREENS.filter((s) => s.menu).map((s) => s.id);
     expect(menuScreens.filter((id) => !hasNavIcon(id))).toEqual([]);
     const user = userEvent.setup();
     await shellAt('/apps/1/dashboard', ['admin']);

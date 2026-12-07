@@ -67,6 +67,8 @@ export function ruleBody(overrides: Partial<AlertRule> = {}): AlertRule {
     renotify_max: 0,
     on_fire_capture: 'none',
     declare_incident: 'off',
+    query: null,
+    evaluation: null,
     ...overrides,
   };
 }
@@ -140,6 +142,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_max: 0,
           on_fire_capture: 'none',
           declare_incident: 'off',
+          query: null,
         },
       },
     ],
@@ -178,6 +181,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_max: 0,
           on_fire_capture: 'none',
           declare_incident: 'off',
+          query: null,
         },
       },
       {
@@ -208,6 +212,7 @@ export const TEMPLATES: AlertTemplate[] = [
           renotify_max: 0,
           on_fire_capture: 'none',
           declare_incident: 'off',
+          query: null,
         },
       },
     ],

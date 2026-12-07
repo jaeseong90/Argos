@@ -5,7 +5,9 @@
 // data choices. The server validates the same rules (DashboardDefinitions.java); this module parses
 // what the server returns (zod, strict: an unknown field means a newer format this UI cannot edit)
 // and builds new widgets. Widget data comes only from what Argos collects: dashboard API series,
-// instance metric names and statistics sort fields (no query language, docs/01 §6.4).
+// instance metric names, statistics sort fields and metric queries of the generic metric store (a
+// metric name with tag filters, aggregations and group-by keys, ADR-0011 C-295 (2); no query
+// language, docs/01 §6.4).
 //
 // Every string of a definition (titles, note text, metric names) is user content or a collected
 // name: it reaches the DOM only through SafeText (docs/16 §9).
@@ -31,6 +33,8 @@ export const MAX_INSTANCE_METRICS = 8;
 export const MAX_VARIABLE_APPS = 20;
 export const MAX_TOPLIST_ROWS = 20;
 export const MAX_TABLE_ROWS = 50;
+/** Queries of a metric query widget (ADR-0011 C-295 (2)). */
+export const MAX_METRIC_QUERIES = 4;
 
 /** The application variable: the applications chosen in the variables bar. */
 export const APPS_VARIABLE = '$apps';
@@ -46,6 +50,7 @@ export const WIDGET_TYPES = [
   'active',
   'alerts',
   'note',
+  'metric_query',
 ] as const;
 export type WidgetType = (typeof WIDGET_TYPES)[number];
 
@@ -145,6 +150,20 @@ export interface NumberOptions {
   readonly direction?: 'above' | 'below' | null;
 }
 
+/** One query of a metric query widget, in the form of POST /metrics/query (docs/14 §4.22). */
+export interface MetricWidgetQuery {
+  readonly name: string;
+  readonly filters?: Readonly<Record<string, readonly string[]>> | null;
+  readonly time_aggregation?: 'avg' | 'sum' | 'min' | 'max' | 'last' | null;
+  readonly space_aggregation?: 'avg' | 'sum' | 'min' | 'max' | 'count' | null;
+  readonly group_by?: readonly string[] | null;
+}
+
+export interface MetricQueryOptions {
+  readonly queries: readonly MetricWidgetQuery[];
+  readonly display?: 'line' | 'area' | 'bars' | null;
+}
+
 export interface StatsOptions<S extends StatsList = StatsList> {
   readonly app: AppRef;
   readonly stats: S;
@@ -178,7 +197,8 @@ export type Widget =
       readonly type: 'alerts';
       readonly options: { readonly app?: AppRef | null };
     })
-  | (WidgetBase & { readonly type: 'note'; readonly options: { readonly text: string } });
+  | (WidgetBase & { readonly type: 'note'; readonly options: { readonly text: string } })
+  | (WidgetBase & { readonly type: 'metric_query'; readonly options: MetricQueryOptions });
 
 export interface Definition {
   readonly version: typeof DEFINITION_VERSION;
@@ -278,6 +298,34 @@ const NumberOptionsSchema = z
       (o.direction === 'below' ? o.warn >= o.critical : o.warn <= o.critical),
   );
 
+const TagKey = z.string().regex(/^[a-z_][a-z0-9_]{0,31}$/);
+
+const MetricWidgetQuerySchema = z.strictObject({
+  name: z.string().regex(/^[a-z_][a-z0-9_]{0,127}$/),
+  filters: z
+    .record(
+      TagKey,
+      z
+        .array(Text(256).refine((v) => v !== ''))
+        .min(1)
+        .max(32),
+    )
+    .refine((filters) => Object.keys(filters).length <= 20)
+    .nullish(),
+  time_aggregation: z.enum(['avg', 'sum', 'min', 'max', 'last']).nullish(),
+  space_aggregation: z.enum(['avg', 'sum', 'min', 'max', 'count']).nullish(),
+  group_by: z
+    .array(TagKey)
+    .max(4)
+    .refine((keys) => new Set(keys).size === keys.length)
+    .nullish(),
+});
+
+const MetricQueryOptionsSchema = z.strictObject({
+  queries: z.array(MetricWidgetQuerySchema).min(1).max(MAX_METRIC_QUERIES),
+  display: z.enum(['line', 'area', 'bars']).nullish(),
+});
+
 function statsOptions(lists: readonly StatsList[], maxRows: number) {
   return z
     .strictObject({
@@ -335,6 +383,11 @@ const WidgetSchema = z
       ...Base,
       type: z.literal('note'),
       options: z.strictObject({ text: Text(MAX_NOTE_CHARS, true) }),
+    }),
+    z.strictObject({
+      ...Base,
+      type: z.literal('metric_query'),
+      options: MetricQueryOptionsSchema,
     }),
   ])
   .refine((widget) => widget.x + widget.w <= GRID_COLUMNS);
@@ -425,6 +478,7 @@ export const DEFAULT_SIZE: Readonly<
   active: { w: 4, h: 2 },
   alerts: { w: 4, h: 2 },
   note: { w: 4, h: 1 },
+  metric_query: { w: 6, h: 2 },
 };
 
 /** The applications an application reference stands for (the variable's choice or the id). */

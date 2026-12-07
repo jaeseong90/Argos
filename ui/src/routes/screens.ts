@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Screen registry (docs/15 §3.1, §3.3): every shell route with its path, URL schema, label, side
-// menu group, required permission and the work order that builds it. The route tree
-// (routeTree.tsx), the side menu (SideMenu.tsx) and the g-shortcuts read this one table, so a
-// screen work order (WO-31..39) adds `load` to its entry (its features/<screen> component) and
-// nothing else in the shell.
+// Screen registry (docs/15 §3.1, §3.3): every shell route with its path, URL schema, label, area
+// (ADR-0011 C-293: the menu area and the top bar's entity selector), whether the side menu lists
+// it, required permission and the work order that builds it. The route tree (routeTree.tsx), the
+// side menu (SideMenu.tsx), the top bar and the g-shortcuts read this one table, so a screen work
+// order adds `load` to its entry (its features/<screen> component) and nothing else in the shell.
+// Within an area the menu keeps the order of this table.
 import type { ComponentType } from 'react';
 
 import type { Permission } from '../state/permissions';
@@ -23,10 +24,12 @@ import {
   CommonQ,
   CompareQ,
   DashboardQ,
+  DatabasesQ,
   ErrorsQ,
   InstanceQ,
   LogsQ,
   MaintenanceQ,
+  MetricsQ,
   OverviewQ,
   ReportsQ,
   SearchQ,
@@ -38,6 +41,8 @@ import {
   XLogQ,
   type UrlSchema,
 } from '../state/urlState';
+
+import type { Area } from './areas';
 
 /** Keys of shell:screen.* (the screen's title). */
 export type ScreenLabel =
@@ -88,17 +93,16 @@ export type ScreenLabel =
   | 'slos'
   | 'slo'
   | 'incidents'
-  | 'incident';
+  | 'incident'
+  | 'databases'
+  | 'database'
+  | 'metrics'
+  | 'adminIntegrations';
 
 /**
- * Side menu groups of docs/15 §3.3 (ADR-0010 C-263; null: not in the menu): everything, monitoring
- * (one application at a glance), analysis (from a service to the cause), logs (the collected log
- * lines, a group of its own between analysis and alerts: ADR-0010 C-280 (10)), alerts and
- * administration. About and the open-source licences are in the account menu (UI review round 3).
+ * The scope controls of the top bar (docs/15 §3.2): application (the APM area's entity selector),
+ * environment, time, kind.
  */
-export type MenuGroup = 'global' | 'monitor' | 'analysis' | 'logs' | 'alerts' | 'admin' | null;
-
-/** The scope controls of the top bar (docs/15 §3.2): application, environment, time, kind. */
 export type ScopeControl = 'app' | 'env' | 'time' | 'kind';
 
 /** Every scope control: screens that use none of them (settings, account, about). */
@@ -112,7 +116,14 @@ export interface ScreenDef {
   readonly scope: 'app' | 'global';
   readonly label: ScreenLabel;
   readonly schema: UrlSchema;
-  readonly menu: MenuGroup;
+  /**
+   * The area (ADR-0011 C-293, routes/areas.ts): the menu section of a menu screen, the section kept
+   * open on a detail screen, and the top bar's entity selector. Null: screens of no area (account,
+   * search, About and the open-source licences, which the account menu opens).
+   */
+  readonly area: Area | null;
+  /** Listed in the side menu under its area (detail and editor screens are not). */
+  readonly menu: boolean;
   /** Hidden from the menu and refused by the route without it (the server enforces anyway). */
   readonly permission: Permission;
   /** Work order that builds the screen; until then the route shows the placeholder. */
@@ -144,7 +155,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'overview',
     schema: OverviewQ,
-    menu: 'global',
+    area: 'overview',
+    menu: true,
     permission: 'view',
     owner: 'WO-31',
     live: true,
@@ -156,7 +168,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'customDashboards',
     schema: CommonQ,
-    menu: 'global',
+    area: 'dashboards',
+    menu: true,
     permission: 'view',
     owner: 'C-266 (F-U15)',
     unusedControls: NO_SCOPE,
@@ -171,7 +184,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'customDashboard',
     schema: CommonQ,
-    menu: null,
+    area: 'dashboards',
+    menu: false,
     permission: 'view',
     owner: 'C-266 (F-U15)',
     // Widgets follow the global range; live mode moves it with the clock (docs/15 §9.14).
@@ -181,13 +195,29 @@ export const SCREENS: readonly ScreenDef[] = [
         (m) => m.CustomDashboardPage,
       ),
   },
+  // The metrics explorer (ADR-0011 C-295 (2)), in the Dashboards area.
+  {
+    id: 'metrics',
+    path: 'metrics',
+    scope: 'global',
+    label: 'metrics',
+    schema: MetricsQ,
+    area: 'dashboards',
+    menu: true,
+    permission: 'view',
+    owner: 'C-295 (2)',
+    // Series of every entity, not transactions: the request kind does not apply.
+    unusedControls: ['kind'],
+    load: () => import('../features/metrics').then((m) => m.MetricsExplorerPage),
+  },
   {
     id: 'global-map',
     path: 'map',
     scope: 'global',
     label: 'globalMap',
     schema: CommonQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'C-266 (F-U11)',
     load: () => import('../features/map').then((m) => m.GlobalMapPage),
@@ -198,7 +228,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alerts',
     schema: AlertsQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'view',
     owner: 'WO-38',
     // Live: the shell's overview subscription keeps the stale badge honest; the screen adds the
@@ -216,7 +247,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'incidents',
     schema: CommonQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'view',
     owner: 'C-285 (8)',
     // The list has its own status and severity filters and follows the team filter; the
@@ -230,7 +262,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'incident',
     schema: CommonQ,
-    menu: null,
+    area: 'alerts',
+    menu: false,
     permission: 'view',
     owner: 'C-285 (8)',
     unusedControls: NO_SCOPE,
@@ -243,7 +276,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'slos',
     schema: SlosQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'view',
     owner: 'C-285 (9)',
     // The list has its own application filter (URL `app`); SLOs are HTTP requests over their own
@@ -257,7 +291,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'slo',
     schema: CommonQ,
-    menu: null,
+    area: 'alerts',
+    menu: false,
     permission: 'view',
     owner: 'C-285 (9)',
     unusedControls: NO_SCOPE,
@@ -269,7 +304,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertRules',
     schema: AlertRulesQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
     unusedControls: ['app', 'time', 'kind'],
@@ -281,7 +317,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertRule',
     schema: AlertRuleQ,
-    menu: null,
+    area: 'alerts',
+    menu: false,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
     unusedControls: NO_SCOPE,
@@ -293,7 +330,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertRule',
     schema: AlertRuleQ,
-    menu: null,
+    area: 'alerts',
+    menu: false,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
     unusedControls: NO_SCOPE,
@@ -306,7 +344,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertRouting',
     schema: CommonQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'alerts.routing.view',
     owner: 'C-274',
     unusedControls: NO_SCOPE,
@@ -320,7 +359,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertMaintenance',
     schema: MaintenanceQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'view',
     owner: 'C-285 (2)',
     unusedControls: NO_SCOPE,
@@ -332,7 +372,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'alertChannels',
     schema: CommonQ,
-    menu: 'alerts',
+    area: 'alerts',
+    menu: true,
     permission: 'alerts.rules.edit',
     owner: 'WO-38',
     unusedControls: NO_SCOPE,
@@ -344,7 +385,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminApps',
     schema: AdminAppsQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'admin.view',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -356,7 +398,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminPending',
     schema: CommonQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     // Administrators only, as the API (docs/14 §4.14, docs/16 §7.10; WO-39 PM question 1).
     permission: 'apps.manage',
     owner: 'WO-39',
@@ -370,12 +413,31 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminInstances',
     schema: AdminInstancesQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'admin.view',
     owner: 'WO-39',
     unusedControls: ['app', 'env', 'kind'],
     load: () =>
       import('../features/admin/instances/AdminInstancesPage').then((m) => m.AdminInstancesPage),
+  },
+  // Database monitoring targets (ADR-0011 C-295 (4)): administrators register, change, test and
+  // remove them; the INTEGRATION lane adds its `load` line.
+  {
+    id: 'admin-integrations',
+    path: 'admin/integrations',
+    scope: 'global',
+    label: 'adminIntegrations',
+    schema: CommonQ,
+    area: 'admin',
+    menu: true,
+    permission: 'integrations.manage',
+    owner: 'C-295 (4)',
+    unusedControls: NO_SCOPE,
+    load: () =>
+      import('../features/admin/integrations/AdminIntegrationsPage').then(
+        (m) => m.AdminIntegrationsPage,
+      ),
   },
   {
     id: 'admin-tokens',
@@ -383,7 +445,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminTokens',
     schema: AdminTokensQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'tokens.manage',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -395,7 +458,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminConfig',
     schema: AdminConfigQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'config.push',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -407,7 +471,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminUsers',
     schema: AdminUsersQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'users.manage',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -419,7 +484,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminTeams',
     schema: AdminTeamsQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'users.manage',
     owner: 'C-284',
     unusedControls: NO_SCOPE,
@@ -431,7 +497,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminAudit',
     schema: AdminAuditQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'audit.read',
     owner: 'WO-39',
     unusedControls: ['app', 'env', 'kind'],
@@ -443,7 +510,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'adminPrivacy',
     schema: AdminPrivacyQ,
-    menu: 'admin',
+    area: 'admin',
+    menu: true,
     permission: 'privacy.delete',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -455,7 +523,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'licenses',
     schema: CommonQ,
-    menu: null,
+    area: null,
+    menu: false,
     permission: 'view',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -467,7 +536,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'about',
     schema: CommonQ,
-    menu: null,
+    area: null,
+    menu: false,
     permission: 'view',
     owner: 'WO-39',
     unusedControls: NO_SCOPE,
@@ -479,7 +549,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'search',
     schema: SearchQ,
-    menu: null,
+    area: null,
+    menu: false,
     permission: 'view',
     owner: 'WO-39',
     unusedControls: ['kind'],
@@ -491,7 +562,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'trace',
     schema: TraceQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-34',
     load: () => import('../features/trace/TracePage').then((m) => m.TracePage),
@@ -502,11 +574,42 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'account',
     schema: CommonQ,
-    menu: null,
+    area: null,
+    menu: false,
     permission: 'view',
     owner: 'WO-30',
     unusedControls: NO_SCOPE,
     load: () => import('../features/auth/AccountPage').then((m) => m.AccountPage),
+  },
+  // The Databases area (ADR-0011 C-293, C-295 (5)): the list of the database instances the user
+  // may see (discovered from the agents' connections and registered for monitoring) and one
+  // database's summary (stage 2 adds the DBM tabs, docs/21 §8). Not time-bound in stage 1.
+  {
+    id: 'databases',
+    path: 'databases',
+    scope: 'global',
+    label: 'databases',
+    schema: DatabasesQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-295 (5)',
+    unusedControls: ['time', 'kind'],
+    load: () => import('../features/databases').then((m) => m.DatabasesPage),
+  },
+  {
+    id: 'database',
+    path: 'databases/:entityId',
+    scope: 'global',
+    label: 'database',
+    schema: CommonQ,
+    area: 'databases',
+    menu: false,
+    permission: 'view',
+    owner: 'C-295 (5)',
+    // One database: its environment is its own, and stage 1 shows no time-bound data.
+    unusedControls: ['env', 'time', 'kind'],
+    load: () => import('../features/databases').then((m) => m.DatabasePage),
   },
   // Application screens (AppLayout, /apps/:appId/...).
   {
@@ -515,7 +618,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'dashboard',
     schema: DashboardQ,
-    menu: 'monitor',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-32',
     live: true,
@@ -527,7 +631,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'xlog',
     schema: XLogQ,
-    menu: 'monitor',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-33',
     live: true,
@@ -539,7 +644,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'transaction',
     schema: TxDetailQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-34',
     load: () => import('../features/transaction/TransactionPage').then((m) => m.TransactionPage),
@@ -550,11 +656,48 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'active',
     schema: CommonQ,
-    menu: 'monitor',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-35',
     live: true,
     load: () => import('../features/active').then((m) => m.ActivePage),
+  },
+  {
+    id: 'instances',
+    path: 'instances',
+    scope: 'app',
+    label: 'instances',
+    schema: CommonQ,
+    area: 'apm',
+    menu: true,
+    permission: 'view',
+    owner: 'WO-37',
+    load: () => import('../features/instances/InstancesPage').then((m) => m.InstancesPage),
+  },
+  {
+    id: 'instance',
+    path: 'instances/:instanceId',
+    scope: 'app',
+    label: 'instanceDetail',
+    schema: InstanceQ,
+    area: 'apm',
+    menu: false,
+    permission: 'view',
+    owner: 'WO-37',
+    load: () => import('../features/instances/InstancePage').then((m) => m.InstancePage),
+  },
+  {
+    id: 'map',
+    path: 'map',
+    scope: 'app',
+    label: 'map',
+    schema: CommonQ,
+    area: 'apm',
+    menu: true,
+    permission: 'view',
+    owner: 'F-U11 (S)',
+    load: () => import('../features/map').then((m) => m.MapPage),
   },
   {
     id: 'services',
@@ -562,7 +705,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'services',
     schema: StatsListQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/services/ServicesPage').then((m) => m.ServicesPage),
@@ -573,7 +717,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'explore',
     schema: XLogQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'C-265',
     ownsFilterChips: true,
@@ -585,7 +730,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'serviceDetail',
     schema: ServiceDetailQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-36',
     load: () =>
@@ -597,7 +743,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'sql',
     schema: StatsListQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/sql/SqlPage').then((m) => m.SqlPage),
@@ -608,7 +755,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'sqlDetail',
     schema: CommonQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/sql/SqlDetailPage').then((m) => m.SqlDetailPage),
@@ -619,7 +767,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'external',
     schema: StatsListQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/external/ExternalPage').then((m) => m.ExternalPage),
@@ -630,7 +779,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'externalDetail',
     schema: CommonQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-36',
     load: () =>
@@ -642,7 +792,8 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'errors',
     schema: ErrorsQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/errors/ErrorsPage').then((m) => m.ErrorsPage),
@@ -653,20 +804,22 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'compare',
     schema: CompareQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'C-266 (F-U12)',
     load: () => import('../features/compare').then((m) => m.ComparePage),
   },
   // Reports (C-275, F-S12): a global screen (one application or all of them) listed last in the
-  // analysis group, so it sits here among the application screens.
+  // APM area, so it sits here among the application screens.
   {
     id: 'reports',
     path: 'reports',
     scope: 'global',
     label: 'reports',
     schema: ReportsQ,
-    menu: 'analysis',
+    area: 'apm',
+    menu: true,
     permission: 'view',
     owner: 'C-275 (F-S12)',
     unusedControls: NO_SCOPE,
@@ -678,20 +831,23 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'global',
     label: 'report',
     schema: CommonQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'C-275 (F-S12)',
     unusedControls: NO_SCOPE,
     load: () => import('../features/reports').then((m) => m.ReportPage),
   },
-  // Collected application log lines (ADR-0010 C-280): the menu group of its own.
+  // Collected application log lines (ADR-0010 C-280): the Logs area (ADR-0011 C-293); an
+  // application screen, so the top bar keeps the application selector on it.
   {
     id: 'logs',
     path: 'logs',
     scope: 'app',
     label: 'logs',
     schema: LogsQ,
-    menu: 'logs',
+    area: 'logs',
+    menu: true,
     permission: 'view',
     owner: 'C-280 (F-S13)',
     unusedControls: ['kind'],
@@ -703,43 +859,11 @@ export const SCREENS: readonly ScreenDef[] = [
     scope: 'app',
     label: 'errorDetail',
     schema: CommonQ,
-    menu: null,
+    area: 'apm',
+    menu: false,
     permission: 'view',
     owner: 'WO-36',
     load: () => import('../features/stats/errors/ErrorDetailPage').then((m) => m.ErrorDetailPage),
-  },
-  {
-    id: 'instances',
-    path: 'instances',
-    scope: 'app',
-    label: 'instances',
-    schema: CommonQ,
-    menu: 'monitor',
-    permission: 'view',
-    owner: 'WO-37',
-    load: () => import('../features/instances/InstancesPage').then((m) => m.InstancesPage),
-  },
-  {
-    id: 'instance',
-    path: 'instances/:instanceId',
-    scope: 'app',
-    label: 'instanceDetail',
-    schema: InstanceQ,
-    menu: null,
-    permission: 'view',
-    owner: 'WO-37',
-    load: () => import('../features/instances/InstancePage').then((m) => m.InstancePage),
-  },
-  {
-    id: 'map',
-    path: 'map',
-    scope: 'app',
-    label: 'map',
-    schema: CommonQ,
-    menu: 'monitor',
-    permission: 'view',
-    owner: 'F-U11 (S)',
-    load: () => import('../features/map').then((m) => m.MapPage),
   },
 ];
 

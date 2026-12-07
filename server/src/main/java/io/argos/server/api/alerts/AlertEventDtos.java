@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -119,6 +120,7 @@ final class AlertEventDtos {
    * @param deeplink the 14 §6 deep link around the transition
    * @param inhibitedBy the source firing whose inhibition held this transition's notification
    *     (C-274 (3)), or null
+   * @param group the group-by values of a metric query unit (ADR-0011 C-295 (3)), or null
    */
   @Schema(name = "AlertEvent")
   record Event(
@@ -151,7 +153,8 @@ final class AlertEventDtos {
               },
               description =
                   "Why the transition happened; null for events stored before the reason was"
-                      + " recorded")
+                      + " recorded. target_gone also ends a metric query group missing for 24 hours"
+                      + " while other groups report (ADR-0011 C-295 (3))")
           @Nullable String reason,
       @Nullable Double value,
       @Nullable Double threshold,
@@ -175,7 +178,15 @@ final class AlertEventDtos {
           AlertViews.@Nullable HeldByMaintenance heldByMaintenance,
       @Schema(description = "On an ACKED event, when the acknowledgement expires; null: never")
           @JsonProperty("ack_expires_at")
-          @Nullable Instant ackExpiresAt) {
+          @Nullable Instant ackExpiresAt,
+      @Schema(
+              description =
+                  "The group of a metric query unit (ADR-0011 C-295 (3)): its group-by key values"
+                      + " in the rule's group-by order (entity tags and series labels, shown as"
+                      + " text; they were the notification's routing labels); null for every other"
+                      + " unit")
+          @ArgosUntrusted
+          @Nullable Map<String, String> group) {
 
     static Event of(EventRow e, List<DeliveryRow> deliveries, String deeplink) {
       return of(e, deliveries, deeplink, true);
@@ -225,7 +236,8 @@ final class AlertEventDtos {
           e.maintenanceId() == null
               ? null
               : new AlertViews.HeldByMaintenance(e.maintenanceId().toString(), e.maintenanceName()),
-          AlertViews.millis(e.ackExpiresAt()));
+          AlertViews.millis(e.ackExpiresAt()),
+          e.groupValues().isEmpty() ? null : e.groupValues());
     }
   }
 

@@ -8,6 +8,9 @@
 // notification, ADR-0010 C-226 (7)). A metric outside the minute rollups (catalog, or the server's
 // 400 metric/preview_unsupported) says the preview is not available; 429 shows the retry hint
 // with Retry-After and a retry button (no automatic retry loop, C-176).
+// A metric query rule (ADR-0011 C-295 (3)) draws one line per group (the groups with the highest
+// last values, at most PREVIEW_GROUP_LINES) with the threshold, counts its groups, says when
+// groups were left out and names the group of each firing (collected text, rendered as text).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,10 +20,12 @@ import {
   type AlertRuleRequest,
 } from '../../../api/alertRules';
 import { isApiError } from '../../../api/errors';
+import { untrusted } from '../../../api/untrusted';
 import type { ChartMarker, ChartSeries } from '../../../charts/chartModel';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { chartUnitOf, useAlertValueFormat, type AlertUnit } from '../../../components/AlertValue';
 import { LoadingState } from '../../../components/LoadingState';
+import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 
 /** Wait after the last change before the preview request (docs/15 §9.9). */
@@ -28,6 +33,19 @@ export const PREVIEW_DEBOUNCE_MS = 500;
 
 /** Firing times listed under the chart. */
 const FIRINGS_LISTED = 10;
+
+/** Group lines a metric query preview draws at most. */
+export const PREVIEW_GROUP_LINES = 8;
+
+/** The text of a group (`key=value, …`), or '' without group-by. */
+export function groupText(group: Readonly<Record<string, string>> | null | undefined): string {
+  if (group === null || group === undefined) {
+    return '';
+  }
+  return Object.entries(group)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(', ');
+}
 
 type PreviewStatus =
   | { readonly status: 'pending' }
@@ -86,6 +104,39 @@ function chartOf(
     .filter((firing) => Number.isFinite(firing.from) && Number.isFinite(firing.to));
   const values = data.series.value;
   const chartUnit = chartUnitOf(unit);
+  const groups = data.groups ?? null;
+  if (groups !== null) {
+    const lines: ChartSeries[] = groups.slice(0, PREVIEW_GROUP_LINES).map((g, index) => ({
+      key: `group-${String(index)}`,
+      label: groupText(g.group) === '' ? labels.metric : groupText(g.group),
+      unit: chartUnit,
+      values: g.value,
+      kind: 'line',
+    }));
+    if (threshold !== null) {
+      lines.push({
+        key: 'threshold',
+        label: labels.threshold,
+        unit: chartUnit,
+        kind: 'line',
+        colorToken: 'sev-warn',
+        dash: true,
+        values: ts.map(() => threshold),
+      });
+    }
+    const end = ts[ts.length - 1] ?? 0;
+    return {
+      ts,
+      series: lines,
+      markers: firings.map((firing, index) => ({
+        id: `preview-${String(index)}`,
+        ts: firing.from,
+        type: 'alert',
+        severity: 'warn',
+      })),
+      range: { from: ts[0] ?? end, to: end + data.step_s * 1000 },
+    };
+  }
   const series: ChartSeries[] = [
     { key: 'value', label: labels.metric, unit: chartUnit, values, kind: 'line' },
     {
@@ -272,6 +323,14 @@ export function RulePreview({ request, unsupported, unit, metricLabel }: RulePre
                 {data.count === 0 ? '—' : format.duration(data.max_duration_s * 1000)}
               </dd>
             </div>
+            {data.group_count === null ? null : (
+              <div>
+                <dt>{t('alerts:rules.preview.groups')}</dt>
+                <dd data-testid="alert-rule-preview-groups" data-value={data.group_count}>
+                  {format.number(data.group_count)}
+                </dd>
+              </div>
+            )}
             {state.status === 'loading' ? (
               <div>
                 <dt className="visually-hidden">{t('alerts:rules.preview.updating')}</dt>
@@ -279,6 +338,14 @@ export function RulePreview({ request, unsupported, unit, metricLabel }: RulePre
               </div>
             ) : null}
           </dl>
+          {data.groups_truncated === true ? (
+            <p
+              className="alert-rule-preview__muted"
+              data-testid="alert-rule-preview-groups-truncated"
+            >
+              {t('alerts:rules.preview.groupsTruncated', { shown: PREVIEW_GROUP_LINES })}
+            </p>
+          ) : null}
           {chart === null ? (
             <p className="alert-rule-preview__note">{t('alerts:rules.preview.noSeries')}</p>
           ) : (
@@ -301,8 +368,15 @@ export function RulePreview({ request, unsupported, unit, metricLabel }: RulePre
               {data.firings.slice(0, FIRINGS_LISTED).map((firing) => {
                 const from = Date.parse(firing.ts_start);
                 const to = Date.parse(firing.ts_end);
+                const group = groupText(firing.group);
                 return (
-                  <li key={firing.ts_start} data-testid="alert-rule-preview-firing">
+                  <li key={`${firing.ts_start}|${group}`} data-testid="alert-rule-preview-firing">
+                    {group === '' ? null : (
+                      <>
+                        <SafeText value={untrusted(group)} className="alert-rule-preview__group" />
+                        {' · '}
+                      </>
+                    )}
                     <time dateTime={firing.ts_start}>{format.dateTime(from)}</time>
                     {' · '}
                     {Number.isFinite(to - from) ? format.duration(to - from) : '—'}

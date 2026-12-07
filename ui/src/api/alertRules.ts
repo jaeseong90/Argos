@@ -22,6 +22,10 @@ export type AlertRuleHistoryEntry = components['schemas']['AlertRuleHistoryEntry
 export type AlertTemplate = components['schemas']['AlertTemplate'];
 export type AlertTemplatePart = components['schemas']['AlertTemplatePart'];
 export type AlertRuleDefaults = components['schemas']['AlertRuleDefaults'];
+/** The metric query of a metric_query rule (ADR-0011 C-295 (3)). */
+export type AlertRuleQuery = components['schemas']['AlertRuleQuery'];
+/** The evaluation state of a metric_query rule (ADR-0011 C-295 (3)). */
+export type AlertRuleEvaluation = components['schemas']['AlertRuleEvaluation'];
 export type AlertTemplateDiff = components['schemas']['AlertTemplateDiff'];
 export type AlertTemplatesApplied = components['schemas']['AlertTemplatesApplied'];
 export type AlertChannelView = components['schemas']['ChannelView'];

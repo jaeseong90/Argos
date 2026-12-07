@@ -23,7 +23,8 @@
       "service": "Service",
       "extHost": "External host",
       "server": "Server",
-      "slo": "SLO"
+      "slo": "SLO",
+      "metric": "Metric group"
     },
     "delivery": {
       "pending": "pending",
@@ -54,7 +55,8 @@
       "secretUnavailable": "secret unavailable (no master key)",
       "noSigningKey": "no signing key",
       "other": "failed ({{code}})"
-    }
+    },
+    "metricTarget": "Metric query"
   },
   "history": {
     "delivery": {
@@ -496,7 +498,8 @@
       "jvm_crashes": "JVM crashes",
       "slo_burn_rate": "SLO burn rate",
       "slo_budget_remaining": "SLO budget left",
-      "active_longest_ms": "Longest running transaction"
+      "active_longest_ms": "Longest running transaction",
+      "metric_query": "Metric query"
     },
     "targetType": {
       "app": "Application",
@@ -504,7 +507,8 @@
       "service": "Service",
       "extHost": "External host",
       "server": "Argos server",
-      "slo": "SLO"
+      "slo": "SLO",
+      "metric": "Metric query groups"
     },
     "kind": {
       "http": "Requests (HTTP)",
@@ -572,7 +576,9 @@
       "rateLimitedAfter": "Too many previews right now. Try again in {{seconds}}s.",
       "error": "The preview could not be calculated.",
       "requestId": "Request id: {{id}}",
-      "retry": "Retry"
+      "retry": "Retry",
+      "groups": "Groups",
+      "groupsTruncated": "The {{shown}} groups with the highest values are drawn; firings count every group."
     },
     "history": {
       "title": "Revision history",
@@ -613,7 +619,15 @@
       "labelReserved": "This key is a built-in label (app, env, app_group, severity, rule, metric, target_type, instance, service, host).",
       "labelDuplicate": "Each key once.",
       "labelValue": "A value has 1 to 64 characters without control characters.",
-      "labelsTooMany": "At most 10 labels."
+      "labelsTooMany": "At most 10 labels.",
+      "labelGroupBy": "A label key cannot repeat an \"Alert per\" key: the group value is that label.",
+      "queryName": "Use lower case letters, digits and _ (starting with a letter or _), at most 128 characters.",
+      "queryKey": "Use lower case letters, digits and _ (starting with a letter or _), at most 32 characters.",
+      "queryValue": "Each key needs 1 to 32 values of 1 to 256 characters without control characters.",
+      "queryDuplicateKey": "Each key once.",
+      "tooMany": "Too many entries.",
+      "groupByReserved": "app, app_group, severity, rule, metric and target_type are labels of the rule itself.",
+      "groupByDuplicate": "Each key once."
     },
     "thresholds": {
       "warn": "Warn",
@@ -681,6 +695,56 @@
     "declareIncident": {
       "off": "Off",
       "on_critical": "On critical"
+    },
+    "query": {
+      "name": "Metric",
+      "nameHint": "A metric of the metric store, for example a database or integration metric.",
+      "unknownMetric": "No series of this metric yet: the rule shows \"No matching series\" until data arrives.",
+      "metricInfo": "{{kind}}, unit {{unit}}, {{count}} series you can see.",
+      "catalogUnavailable": "Suggestions are unavailable right now; you can still type the metric.",
+      "timeAggregation": "Over the window",
+      "timeAggregationHint": "How each series is summarised over the rule window.",
+      "spaceAggregation": "Across series",
+      "spaceAggregationHint": "How the series of one group are combined.",
+      "filters": "Filters",
+      "filtersHint": "Only series with one of the values of every key. {{reserved}} are entity tags; other keys are series labels.",
+      "filterKey": "Key",
+      "filterValues": "Values",
+      "filterValuesPlaceholder": "Type a value and press Enter",
+      "addFilter": "Add filter",
+      "removeFilter": "Remove",
+      "remove": "Remove value",
+      "groupBy": "Alert per",
+      "groupByHint": "One alert for each combination of these keys (at most {{max}} keys, 500 groups). Without keys the rule has one alert. The values become labels of the notification.",
+      "groupByPlaceholder": "Type a key and press Enter",
+      "agg": {
+        "avg": "Average",
+        "min": "Minimum",
+        "max": "Maximum",
+        "sum": "Sum",
+        "last": "Last value",
+        "count": "Number of series"
+      },
+      "namePlaceholder": "for example argos_integration_status"
+    },
+    "evaluation": {
+      "state": {
+        "pending": "Not evaluated yet",
+        "ok": "Evaluating",
+        "noSeries": "No matching series",
+        "groupLimit": "Over 500 groups",
+        "ruleLimit": "Not evaluated: rule limit",
+        "error": "Evaluation error"
+      },
+      "byKeys": "per {{keys}}",
+      "groups_one": "{{count}} group",
+      "groups_other": "{{count}} groups",
+      "disabled": "The rule is disabled: it is not evaluated.",
+      "pendingHint": "Metric query rules are evaluated every 60 seconds.",
+      "facts": "{{groups}} groups, {{alerting}} alerting",
+      "neverEvaluated": "never evaluated successfully",
+      "lastEvaluated": "last evaluated {{at}}",
+      "duration": "query {{ms}} ms"
     }
   },
   "routing": {

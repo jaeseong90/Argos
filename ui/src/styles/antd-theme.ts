@@ -81,13 +81,17 @@ export function createAntdTheme(options: AntdThemeOptions = {}) {
     lineWidthFocus: 2,
     motion: options.reducedMotion !== true,
   };
+  // The chosen option of an open select in the primary text colour (with the check of
+  // app/AntdRoot.tsx): its background alone is close to the hover colour.
+  const components = { Select: { optionSelectedColor: color('color-primary-text') } };
   if (scheme === 'light') {
     // The light theme keeps Ant Design's derived hover, selection and tooltip colours.
-    return { hashed: false, token };
+    return { hashed: false, token, components };
   }
   return {
     // One Ant Design version in the bundle: no hashed class names needed.
     hashed: false,
+    components,
     token: {
       ...token,
       // The dark algorithm derives these from its own neutral greys; the shell's tokens keep

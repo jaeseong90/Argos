@@ -35,6 +35,8 @@ import java.util.UUID;
  * @param maintenanceId the maintenance window that holds the alert's notifications now (C-285 (2)),
  *     or null
  * @param maintenanceName that window's name (operator text), or null
+ * @param group the group-by values of a {@code metric_query} alert (ADR-0011 C-295 (3)), empty for
+ *     every other alert
  */
 public record ActiveAlert(
     UUID eventId,
@@ -60,7 +62,70 @@ public record ActiveAlert(
     String deeplink,
     Instant ackExpiresAt,
     UUID maintenanceId,
-    String maintenanceName) {
+    String maintenanceName,
+    java.util.Map<String, String> group) {
+
+  /** Copies the group (its order kept). */
+  public ActiveAlert {
+    group =
+        group == null || group.isEmpty()
+            ? java.util.Map.of()
+            : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(group));
+  }
+
+  /** An active alert without group values (every alert but a metric query's). */
+  public ActiveAlert(
+      UUID eventId,
+      Instant ts,
+      Integer appId,
+      String appName,
+      String env,
+      String targetType,
+      String targetId,
+      String targetName,
+      UUID ruleId,
+      String ruleName,
+      String ruleMetric,
+      String severity,
+      String state,
+      Double value,
+      Double threshold,
+      int durationS,
+      UUID ackedBy,
+      String ackedByName,
+      Instant ackedAt,
+      String note,
+      String deeplink,
+      Instant ackExpiresAt,
+      UUID maintenanceId,
+      String maintenanceName) {
+    this(
+        eventId,
+        ts,
+        appId,
+        appName,
+        env,
+        targetType,
+        targetId,
+        targetName,
+        ruleId,
+        ruleName,
+        ruleMetric,
+        severity,
+        state,
+        value,
+        threshold,
+        durationS,
+        ackedBy,
+        ackedByName,
+        ackedAt,
+        note,
+        deeplink,
+        ackExpiresAt,
+        maintenanceId,
+        maintenanceName,
+        java.util.Map.of());
+  }
 
   /** An active alert without an acknowledgement expiry or maintenance (before C-285). */
   public ActiveAlert(
@@ -109,6 +174,7 @@ public record ActiveAlert(
         deeplink,
         null,
         null,
-        null);
+        null,
+        java.util.Map.of());
   }
 }

@@ -4,14 +4,16 @@
 // application and environment of the rules' targets (the server's own rules last), the groups
 // with a firing rule first. Each group counts its firing rules (from the active alerts of
 // GET /overview/alerts), the rules that reach nobody (no notification channel) and the disabled
-// ones, so the collapsed list still says where to look. Pure functions, unit-tested.
+// ones, so the collapsed list still says where to look. Pure functions, unit-tested. The metric
+// query rules (no application, ADR-0011 C-295 (3)) form one group after the applications and
+// before the server's own rules.
 import type { AlertRule } from '../../../api/alertRules';
 import type { Untrusted } from '../../../api/untrusted';
 
 export interface RuleGroup {
-  /** Stable key: `app:<id>:<env or *>` or `server`. */
+  /** Stable key: `app:<id>:<env or *>`, `metric` or `server`. */
   readonly key: string;
-  readonly kind: 'app' | 'server';
+  readonly kind: 'app' | 'metric' | 'server';
   readonly appId: number | null;
   /** The rules' environment; null = every environment. */
   readonly env: Untrusted | null;
@@ -31,6 +33,9 @@ export function hasNoChannel(rule: AlertRule): boolean {
 function groupKey(rule: AlertRule): string {
   if (rule.target.type === 'server') {
     return 'server';
+  }
+  if (rule.target.type === 'metric') {
+    return 'metric';
   }
   return `app:${String(rule.target.app_id ?? '?')}:${rule.target.env ?? '*'}`;
 }
@@ -60,12 +65,13 @@ export function groupRules(
     if (first === undefined) {
       continue;
     }
-    const server = first.target.type === 'server';
+    const kind =
+      first.target.type === 'server' || first.target.type === 'metric' ? first.target.type : 'app';
     groups.push({
       key,
-      kind: server ? 'server' : 'app',
-      appId: server ? null : first.target.app_id,
-      env: server ? null : first.target.env,
+      kind,
+      appId: kind === 'app' ? first.target.app_id : null,
+      env: kind === 'app' ? first.target.env : null,
       rules: list,
       firing: list.filter((rule) => activeRuleIds.has(rule.rule_id)).length,
       withoutChannel: list.filter(hasNoChannel).length,
@@ -79,7 +85,8 @@ export function groupRules(
       return a.firing > 0 ? -1 : 1;
     }
     if (a.kind !== b.kind) {
-      return a.kind === 'server' ? 1 : -1;
+      const order = { app: 0, metric: 1, server: 2 } as const;
+      return order[a.kind] - order[b.kind];
     }
     const byName = name(a).localeCompare(name(b), undefined, { sensitivity: 'base' });
     if (byName !== 0) {

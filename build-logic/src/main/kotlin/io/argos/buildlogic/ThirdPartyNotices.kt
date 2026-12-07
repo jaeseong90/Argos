@@ -103,6 +103,17 @@ object ThirdPartyNotices {
   /** Licenses whose text carries no copyright line of its own (a public-domain dedication). */
   private val NO_COPYRIGHT_LINE = setOf("CC0-1.0")
 
+  /**
+   * Bundled modules whose upstream license file has no copyright line, with the reason: their
+   * section reproduces the upstream text verbatim, nothing to add a line from (ADR-0011 C-295 (4)).
+   */
+  val MODULES_WITHOUT_COPYRIGHT_LINE: Map<String, String> =
+    mapOf(
+      "com.microsoft.sqlserver:mssql-jdbc" to
+        "the upstream LICENSE (MIT) of microsoft/mssql-jdbc has no copyright line; the sources say" +
+          " 'Copyright(c) Microsoft Corporation' without a year"
+    )
+
   /** The license every Argos artifact ships as META-INF/LICENSE (O-L01). */
   private const val PROJECT_LICENSE = "Apache-2.0"
 
@@ -166,6 +177,8 @@ object ThirdPartyNotices {
       .joinToString(" ") { it.trim().trimStart('*', '/', '#').trim() }
       .replace(Regex("\\s+"), " ")
       .lowercase()
+      // The MIT text of some projects writes the disclaimer as *AS IS* (microsoft/mssql-jdbc).
+      .replace("*as is*", "\"as is\"")
 
   private fun covers(pattern: String, dependency: Dependency) =
     if (pattern.contains(':')) pattern == dependency.key else pattern == dependency.group
@@ -241,7 +254,8 @@ object ThirdPartyNotices {
           missing +=
             "the $id license text is missing (expected: " +
               markers.filter { !text.contains(normalize(listOf(it))) }.joinToString("; ") { "\"$it\"" } + ")"
-        !hasCopyright && id !in NO_COPYRIGHT_LINE -> missing += "no copyright line for $id"
+        !hasCopyright && id !in NO_COPYRIGHT_LINE && dependency.key !in MODULES_WITHOUT_COPYRIGHT_LINE ->
+          missing += "no copyright line for $id"
         else -> reproduced += id
       }
     }

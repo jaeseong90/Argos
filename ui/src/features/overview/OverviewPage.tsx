@@ -360,15 +360,36 @@ export function OverviewPage() {
     );
   } else if (rows.length === 0) {
     pageState = 'empty';
+    // The team filter of the top bar narrows the list (C-284 (3)): say so and offer every team,
+    // instead of "no application has connected yet" while applications exist.
+    const teamNarrowed = teamFilter.param !== undefined;
+    let description = t('overview:page.empty.noFilter');
+    if (teamNarrowed) {
+      description = t('overview:page.empty.team');
+    } else if (filtered) {
+      description = t('overview:page.empty.description');
+    }
     body = (
       <>
         {toolbar}
         <EmptyState
           title={t('overview:page.empty.title')}
-          description={
-            filtered ? t('overview:page.empty.description') : t('overview:page.empty.noFilter')
-          }
+          description={description}
           onClearFilters={filtered ? clearFilters : undefined}
+          actions={
+            teamNarrowed
+              ? [
+                  {
+                    label: t('overview:page.empty.allTeams'),
+                    onClick: () => {
+                      teamFilter.set('all');
+                    },
+                    primary: true,
+                    'data-testid': 'overview-empty-all-teams',
+                  },
+                ]
+              : undefined
+          }
           data-testid="overview-empty"
         />
       </>

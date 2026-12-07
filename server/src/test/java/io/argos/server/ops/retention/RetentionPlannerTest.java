@@ -40,6 +40,10 @@ class RetentionPlannerTest {
     assertThat(RetentionPlanner.fieldOf("metric")).contains("metric_raw_days");
     // ADR-0010 C-282 (1): GC events are kept like the raw metrics.
     assertThat(RetentionPlanner.fieldOf("gc_events")).contains("metric_raw_days");
+    // ADR-0011 C-290: the generic metric store keeps the retentions of the APM metrics.
+    assertThat(RetentionPlanner.fieldOf("metric_point")).contains("metric_raw_days");
+    assertThat(RetentionPlanner.fieldOf("metric_point_1m")).contains("rollup_1m_days");
+    assertThat(RetentionPlanner.fieldOf("metric_point_1h")).contains("rollup_1h_days");
     for (String t :
         List.of(
             "app_stat_1m",

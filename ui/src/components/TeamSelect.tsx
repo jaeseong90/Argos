@@ -52,7 +52,7 @@ export function TeamSelect({ disabled = false, 'data-testid': testId }: TeamSele
       searchable
       width="md"
       disabled={disabled}
-      className="team-select"
+      className={filter.value === 'all' ? 'team-select' : 'team-select team-select--narrowed'}
       data-testid={testId ?? 'team-select'}
     />
   );

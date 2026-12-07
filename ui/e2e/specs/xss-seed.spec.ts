@@ -741,6 +741,19 @@ function payloadSlo(seed: SeedManifest, api: ApiSession): Promise<string> {
   return created;
 }
 
+/**
+ * The first database entity the administrator sees (ADR-0011 C-295 (5)), or a well-formed id of
+ * none (the database page's not-found state) when the catalog has no database or cannot be read.
+ */
+async function firstDatabase(api: ApiSession): Promise<string> {
+  try {
+    const rows = await api.data<{ id: string }[]>('/entities', { kind: 'database', limit: 1 });
+    return rows[0]?.id ?? '18446744073709551615';
+  } catch {
+    return '18446744073709551615';
+  }
+}
+
 async function routeParams(
   seed: SeedManifest,
   api: ApiSession,
@@ -814,6 +827,7 @@ async function routeParams(
     reportId: await payloadReport(seed, api, app.app_id),
     incidentId: await payloadIncident(seed, api),
     sloId: await payloadSlo(seed, api),
+    entityId: await firstDatabase(api),
     from: app.from,
     to: app.to,
   };

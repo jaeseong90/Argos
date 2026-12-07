@@ -20,6 +20,7 @@ import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.crash.CrashReportService;
+import io.argos.server.metricstore.api.MetricQueryService;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
 import io.argos.server.storage.postgres.alert.audience.AudienceRepository;
@@ -94,7 +95,8 @@ public class AlertConfiguration {
       ObjectProvider<MaintenanceRepository> maintenance,
       ObjectProvider<MaintenanceService> maintenanceServices,
       ObjectProvider<AlertTransitionListener> transitionListeners,
-      ObjectProvider<FireCaptureSink> captures) {
+      ObjectProvider<FireCaptureSink> captures,
+      ObjectProvider<MetricQueryService> metricQueries) {
     AlertEngine engine =
         new AlertEngine(
             properties,
@@ -130,6 +132,9 @@ public class AlertConfiguration {
       engine.maintenanceFeed(new MaintenanceEngineFeed(windows, windowService));
     }
     engine.transitionListeners(() -> transitionListeners.orderedStream().toList());
+    // ADR-0011 C-295 (3): metric_query rules read the generic metric store (looked up at each
+    // query: the store's beans may start after the engine).
+    engine.metricQuerySource(metricQueries::getIfAvailable);
     engine.captureSink(
         request -> {
           FireCaptureSink sink = captures.getIfAvailable();
@@ -248,7 +253,10 @@ public class AlertConfiguration {
 
   /** Rule previews over the minute rollups (REST, heavy bucket). */
   @Bean
-  public RulePreviewService rulePreviewService(ObjectProvider<QueryExecutor> queries, Clock clock) {
-    return new RulePreviewService(queries::getIfAvailable, clock);
+  public RulePreviewService rulePreviewService(
+      ObjectProvider<QueryExecutor> queries,
+      Clock clock,
+      ObjectProvider<MetricQueryService> metricQueries) {
+    return new RulePreviewService(queries::getIfAvailable, clock, metricQueries::getIfAvailable);
   }
 }

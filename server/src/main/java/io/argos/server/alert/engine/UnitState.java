@@ -76,6 +76,18 @@ public final class UnitState {
   boolean captured;
 
   /**
+   * The group-by values of a {@code metric_query} unit (ADR-0011 C-295 (3)), in the rule's group-by
+   * order; empty for every other unit.
+   */
+  java.util.Map<String, String> group = java.util.Map.of();
+
+  /**
+   * When the group was last in a result of its {@code metric_query} rule (ADR-0011 C-295 (3)), -1
+   * for other units; a group missing for 24 hours while others report is dropped.
+   */
+  long groupSeenMs = -1;
+
+  /**
    * A unit in state OK.
    *
    * @param ruleId the rule
@@ -179,6 +191,11 @@ public final class UnitState {
   /** Whether the current firing started its evidence capture. */
   public boolean captured() {
     return captured;
+  }
+
+  /** The group-by values of a {@code metric_query} unit, empty otherwise (ADR-0011 C-295 (3)). */
+  public java.util.Map<String, String> group() {
+    return group;
   }
 
   /** The instance id of an {@code instance:<id>} unit, or null. */

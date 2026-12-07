@@ -530,6 +530,244 @@ paths:
       - postgres:config_changes
       - postgres:config_change_results
       - memory:sessions
+  /api/v1/admin/entities/{entityId}/aliases:
+    delete:
+      description: 'alias: the alias as listed. The address no longer counts as this database (a later db_target of it registers a database of its own). 404 not_found for an unknown alias, 409 invalid_state (alias: owned_by_integration) for an alias of a monitoring target. Recorded as ENTITY_ALIAS_REMOVED.'
+      operationId: admin_entities_aliases_remove
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      - in: query
+        name: alias
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeEntityDetail'
+          description: OK
+      summary: Remove an alias of a database
+      tags:
+      - admin-entities-controller
+      x-argos-audit: ENTITY_ALIAS_REMOVED
+      x-argos-role: admin
+    post:
+      description: 'Another address of the same database server (a second host name or IP, an Aurora cluster or reader endpoint): vendor://host:port, Oracle vendor://host:port/SERVICE. The agents'' db_target of that address counts as this database from now on; a database discovered under it before is merged into this one (its relations and team assignments move). At most 20 per entity. 400 invalid_request (alias: invalid, not_database, same_as_identity), 400 limit_exceeded (alias: too_many), 409 already_exists (alias: taken by another entity), 409 invalid_state (alias: curated_entity: a registered database has that address). Recorded as ENTITY_ALIAS_ADDED.'
+      operationId: admin_entities_aliases_add
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityAliasRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeEntityDetail'
+          description: OK
+      summary: Add an alias to a database
+      tags:
+      - admin-entities-controller
+      x-argos-audit: ENTITY_ALIAS_ADDED
+      x-argos-role: admin
+  /api/v1/admin/entities/{entityId}/tags:
+    put:
+      description: tags is the complete new set (at most 32). Keys a-z, 0-9 and _ (1 to 32 characters, not starting with a digit); the reserved keys env, team, service, instance, host, db_instance, db_vendor and version are computed and refused (400 invalid_request, tags/reserved_key). Values 1 to 128 characters. Recorded as ENTITY_TAGS_CHANGED.
+      operationId: admin_entities_tags_replace
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityTagsRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeEntityDetail'
+          description: OK
+      summary: Replace the operator tags of an entity
+      tags:
+      - admin-entities-controller
+      x-argos-audit: ENTITY_TAGS_CHANGED
+      x-argos-role: admin
+  /api/v1/admin/integrations/drivers:
+    get:
+      operationId: integrations_drivers
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeDriversView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-role: admin
+  /api/v1/admin/integrations/items:
+    get:
+      operationId: integrations_items
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListItemCatalogView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-role: admin
+  /api/v1/admin/integrations/targets:
+    get:
+      operationId: integrations_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListTargetView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-limits:
+        rows_max: 200
+      x-argos-role: admin
+    post:
+      operationId: integrations_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTargetView'
+          description: Created
+      tags:
+      - integrations-controller
+      x-argos-audit: INTEGRATION_TARGET_CREATED
+      x-argos-role: admin
+  /api/v1/admin/integrations/targets/test:
+    post:
+      operationId: integrations_test
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTestResultView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-audit: INTEGRATION_TARGET_TESTED
+      x-argos-role: admin
+  /api/v1/admin/integrations/targets/{id}:
+    delete:
+      operationId: integrations_delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      tags:
+      - integrations-controller
+      x-argos-audit: INTEGRATION_TARGET_DELETED
+      x-argos-role: admin
+    get:
+      operationId: integrations_get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTargetView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-role: admin
+    put:
+      operationId: integrations_update
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTargetView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-audit: INTEGRATION_TARGET_UPDATED
+      x-argos-role: admin
+  /api/v1/admin/integrations/targets/{id}/health:
+    get:
+      operationId: integrations_health
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHealthView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-role: admin
   /api/v1/admin/pending-registrations:
     get:
       description: 'Hellos of an application (name, env) that the server did not register automatically (12 §4.4: its environment does not register automatically, or the token''s home application has 8 automatic variants), most recently attempted first, at most 1,000. env filters by environment.'
@@ -865,6 +1103,57 @@ paths:
       tags:
       - admin-teams-controller
       x-argos-audit: TEAM_APPS_CHANGED,SESSION_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/teams/{teamId}/entities:
+    get:
+      description: 'The database entities assigned to the team (C-289: its members see them), by name, at most 200.'
+      operationId: admin_teams_entities_list
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListEntity'
+          description: OK
+      summary: Databases of a team
+      tags:
+      - admin-entities-controller
+      x-argos-limits:
+        rows_max: 200
+      x-argos-role: admin
+      x-argos-source:
+      - memory:entity_catalog
+    put:
+      description: 'entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.'
+      operationId: admin_teams_entities_replace
+      parameters:
+      - in: path
+        name: teamId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamEntitiesRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListEntity'
+          description: OK
+      summary: Replace the databases of a team
+      tags:
+      - admin-entities-controller
+      x-argos-audit: TEAM_ENTITIES_CHANGED
       x-argos-role: admin
   /api/v1/admin/teams/{teamId}/members:
     put:
@@ -1996,7 +2285,7 @@ paths:
       x-argos-role: operator
   /api/v1/alerts/rules/preview:
     post:
-      description: 'The rule''s metric over the last days (default and at most 7) from the minute rollups, in consecutive buckets of step_s (the rule window rounded up to whole minutes, at least days × 1440 / 336 minutes, so short windows are smoothed), and the firings its warn (or critical) threshold would have caused: a run of breaching buckets (with at least min_samples requests for request metrics) lasting at least for. Metrics outside the rollups (active transactions, server self metrics, instance state, batch elapsed time) answer 400 with metric/preview_unsupported; a service, instance or host rule needs one target id. Heavy rate-limit bucket (14 §2.7).'
+      description: 'The rule''s metric over the last days (default and at most 7) from the minute rollups, in consecutive buckets of step_s (the rule window rounded up to whole minutes, at least days × 1440 / 336 minutes, so short windows are smoothed), and the firings its warn (or critical) threshold would have caused: a run of breaching buckets (with at least min_samples requests for request metrics) lasting at least for. Metrics outside the rollups (active transactions, server self metrics, instance state, batch elapsed time) answer 400 with metric/preview_unsupported; a service, instance or host rule needs one target id. A metric_query rule (ADR-0011 C-295 (3)) is previewed with one query of the generic metric store as the caller sees it (buckets of at least days × 1440 / 300 minutes, each aggregated as the rule aggregates its window): the firings of every group (at most 1,000) and the values of the 20 groups with the highest last values; a query the store refuses answers 400 query/invalid_query. Heavy rate-limit bucket (14 §2.7).'
       operationId: alerts_rules_preview
       requestBody:
         content:
@@ -2025,6 +2314,8 @@ paths:
       - service_stat_1m
       - ext_stat_1m
       - metric_1m
+      - metric_point
+      - postgres:metric_series
   /api/v1/alerts/rules/{ruleId}:
     delete:
       description: 'Soft delete: the rule leaves the lists and the engine (its active alerts resolve), its events stay readable for their retention.'
@@ -4159,6 +4450,154 @@ paths:
       - custom-dashboards-controller
       x-argos-audit: none
       x-argos-role: viewer
+  /api/v1/databases/{entityId}/monitoring:
+    get:
+      operationId: database_monitoring
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMonitoringView'
+          description: OK
+      tags:
+      - database-monitoring-controller
+      x-argos-role: viewer
+  /api/v1/entities:
+    get:
+      description: 'The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host or database. q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.'
+      operationId: entities_list
+      parameters:
+      - description: service, instance, host or database
+        in: query
+        name: kind
+        required: false
+        schema:
+          enum:
+          - service
+          - instance
+          - host
+          - database
+          type: string
+      - description: Part of the name or identity, ignoring case
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: key:value, repeated
+        in: query
+        name: tag
+        required: false
+        schema:
+          items:
+            type: string
+          type: array
+      - description: 'A team id (UUIDv4) or mine (the teams of the caller): entities that belong to it, assigned or through their applications'
+        in: query
+        name: team
+        required: false
+        schema:
+          type: string
+      - description: The service and instances of this application
+        in: query
+        name: app_id
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - description: The entity of this instance
+        in: query
+        name: instance_id
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - description: Rows of a page, at most 200 (default 50)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListEntity'
+          description: OK
+      summary: Entities
+      tags:
+      - entities-controller
+      x-argos-limits:
+        rows_max: 200
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:entity_catalog
+  /api/v1/entities/{entityId}:
+    get:
+      description: The entity with its operator tags, the teams it is assigned to and its aliases. 404 not_found for an unknown entity and for one the user may not see.
+      operationId: entities_get
+      parameters:
+      - description: Unsigned decimal entity id
+        in: path
+        name: entityId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeEntityDetail'
+          description: OK
+      summary: An entity
+      tags:
+      - entities-controller
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:entity_catalog
+  /api/v1/entities/{entityId}/relations:
+    get:
+      description: 'The relations in both directions whose other end the user may see: instance_of, runs_on, uses, hosted_on, calls and member_of (direction out: this entity is the source). One row per relation and other end (the most recently seen producer), by relation and name, at most 1,000 (meta.truncated beyond).'
+      operationId: entities_relations
+      parameters:
+      - description: Unsigned decimal entity id
+        in: path
+        name: entityId
+        required: true
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListEntityRelation'
+          description: OK
+      summary: Relations of an entity
+      tags:
+      - entities-controller
+      x-argos-limits:
+        rows_max: 1000
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:entity_catalog
   /api/v1/events:
     post:
       description: 'The application is app_id, or app (name) with env. type deploy or custom, title 1 to 256 characters, version at most 128, detail at most 2 KB (stored as {"text": detail}), ts default now (400 days ago to 1 hour ahead). At most 60 events per application a minute (429 rate_limited with Retry-After). Instead of a session, a deploy pipeline may send ''Authorization: Bearer argos_...'' with an agent token of the application (no CSRF header then): the token writes only its home application (403 otherwise, the home application when app_id and app are absent), an invalid, expired or revoked token is 401, and the audit records the token''s prefix.'
@@ -5290,6 +5729,159 @@ paths:
       - postgres:apps
       - postgres:instances
       - postgres:dictionary
+  /api/v1/metrics/names:
+    get:
+      description: 'Names starting with prefix (lower-case letters, digits, underscore; empty: every name), of entities of entity_kind (service, instance, host, database; absent: every kind), that the caller may see, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut). The agents'' metrics have entity_kind instance.'
+      operationId: metrics_names_list
+      parameters:
+      - description: Name prefix
+        in: query
+        name: prefix
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: service, instance, host or database
+        in: query
+        name: entity_kind
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListMetricCatalogName'
+          description: OK
+      summary: Metric names
+      tags:
+      - metric-query-controller
+      x-argos-limits:
+        rows_max: 1000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:metric_series
+      - metric_1h
+  /api/v1/metrics/query:
+    post:
+      description: 1 to 10 queries over [from, to) (at most 366 days). Each query selects the series of one metric whose tags and labels match every filter (reserved keys env, team, service, instance, host, db_instance, db_vendor, version are entity tags, other keys labels; at most 20 keys with 32 values each), aggregates each series over time into steps (avg, sum, min, max, last; counters take sum or avg), then across the series of each group (avg, sum, min, max, count; at most 4 group-by keys). The source (raw, 1m, 1h) follows the range like the other time series. At most 5,000 series are read and 500 groups returned (fewer for steps with more than 380 buckets), ranked by their last value. Only entities the caller may see count. A query beyond a limit answers its own error; the others still run.
+      operationId: metrics_query
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MetricQueryRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeMetricQueryResponse'
+          description: OK
+      summary: Query metric series by name, tags and labels
+      tags:
+      - metric-query-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 366d
+        rows_max: 190000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - metric_point
+      - metric_point_1m
+      - metric_point_1h
+      - metric
+      - metric_1m
+      - metric_1h
+      - postgres:metric_series
+  /api/v1/metrics/tag-keys:
+    get:
+      description: The reserved entity tag keys present on the entities that report the metric, then the label keys of its series, of what the caller may see.
+      operationId: metrics_tag_keys_list
+      parameters:
+      - in: query
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListMetricTagKey'
+          description: OK
+      summary: Tag and label keys of a metric
+      tags:
+      - metric-query-controller
+      x-argos-limits:
+        rows_max: 1000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:metric_series
+      - metric_1h
+  /api/v1/metrics/tag-values:
+    get:
+      description: The values of key (a reserved entity tag key or a label key) among the series of the metric the caller may see, starting with prefix, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut).
+      operationId: metrics_tag_values_list
+      parameters:
+      - in: query
+        name: name
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: key
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: prefix
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListString'
+          description: OK
+      summary: Values of a tag or label of a metric
+      tags:
+      - metric-query-controller
+      x-argos-limits:
+        rows_max: 1000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:metric_series
+      - metric_1h
   /api/v1/overview:
     get:
       description: 'At most 500 applications (meta.truncated when there are more) with instance counts, status, the TPS, p95 and error rate of the last 5 minutes, the last hour per minute (app_stat_1m with the raw live tail), live active and batch counts, the last deploy marker and the server summary. Cached for 5 s per filter. status is the worst state of the application''s instances that are not archived (DOWN, then STALE, then WARN, then UP; DOWN without instances), each state as in GET /apps/{appId}/instances (12 §4.2); instances.up counts the instances in UP or WARN, instances.total those that are not archived. firing counts the application''s active alerts (FIRING and ACKED) by severity and alerts_firing_total the rows of GET /overview/alerts with the same env (server self alerts included), both from the alert engine now (ADR-0010 C-212 (2)); server.channel_failures_24h counts the deliveries that failed in the last 24 h; server.disk_usage_ratio is the largest used ratio of the write-ahead log and ClickHouse disks and server.cert_expiry_days the days until the collector''s TLS certificate expires, each null until the server has measured it (no TLS: no certificate).'
@@ -7118,6 +7710,15 @@ components:
           type:
           - string
           - 'null'
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: 'The group of a metric query unit (ADR-0011 C-295 (3)): its group-by key values in the rule''s group-by order (entity tags and series labels, shown as text; they were the notification''s routing labels); null for every other unit'
+          type:
+          - object
+          - 'null'
+          x-argos-untrusted: true
         held_by_maintenance:
           anyOf:
           - $ref: '#/components/schemas/AlertHeldByMaintenance'
@@ -7134,7 +7735,7 @@ components:
           - 'null'
           x-argos-untrusted: true
         reason:
-          description: Why the transition happened; null for events stored before the reason was recorded
+          description: Why the transition happened; null for events stored before the reason was recorded. target_gone also ends a metric query group missing for 24 hours while other groups report (ADR-0011 C-295 (3))
           enum:
           - condition
           - cleared
@@ -7197,6 +7798,7 @@ components:
       - env
       - event_id
       - from_state
+      - group
       - held_by_maintenance
       - inhibited_by
       - note
@@ -7243,6 +7845,15 @@ components:
           x-argos-untrusted: true
         event_id:
           type: string
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: 'The group of a metric query alert (ADR-0011 C-295 (3)): its group-by key values in the rule''s group-by order (entity tags and series labels, shown as text); null for every other alert'
+          type:
+          - object
+          - 'null'
+          x-argos-untrusted: true
         held_by_maintenance:
           anyOf:
           - $ref: '#/components/schemas/AlertHeldByMaintenance'
@@ -7289,6 +7900,7 @@ components:
       - duration_s
       - env
       - event_id
+      - group
       - held_by_maintenance
       - note
       - rule
@@ -7789,6 +8401,15 @@ components:
       type: object
     AlertPreviewFiring:
       properties:
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The group of a metric_query rule's firing (ADR-0011 C-295 (3)); null for other rules
+          type:
+          - object
+          - 'null'
+          x-argos-untrusted: true
         peak_value:
           format: double
           type: number
@@ -7799,9 +8420,35 @@ components:
           format: date-time
           type: string
       required:
+      - group
       - peak_value
       - ts_end
       - ts_start
+      type: object
+    AlertPreviewGroup:
+      properties:
+        firings:
+          format: int32
+          type: integer
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The group-by values in the rule's group-by order
+          type: object
+          x-argos-untrusted: true
+        value:
+          description: The value per bucket (series.ts), null without a value
+          items:
+            format: double
+            type:
+            - number
+            - 'null'
+          type: array
+      required:
+      - firings
+      - group
+      - value
       type: object
     AlertPreviewSeries:
       properties:
@@ -8175,6 +8822,11 @@ components:
           type: string
         enabled:
           type: boolean
+        evaluation:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRuleEvaluation'
+          - type: 'null'
+          description: The evaluation state of a metric_query rule (ADR-0011 C-295 (3)); null for other metrics, a disabled rule and before the first evaluation
         evaluation_unit:
           enum:
           - app
@@ -8224,6 +8876,11 @@ components:
           - thread_dump
           - thread_dump_and_histogram
           type: string
+        query:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRuleQuery'
+          - type: 'null'
+          description: The metric query of a metric_query rule; null for other metrics
         recover:
           anyOf:
           - $ref: '#/components/schemas/AlertRuleRecover'
@@ -8270,6 +8927,7 @@ components:
       - created_by
       - declare_incident
       - enabled
+      - evaluation
       - evaluation_unit
       - for
       - kind
@@ -8281,6 +8939,7 @@ components:
       - name
       - no_data
       - on_fire_capture
+      - query
       - recover
       - renotify_interval
       - renotify_max
@@ -8473,6 +9132,11 @@ components:
           - thread_dump
           - thread_dump_and_histogram
           type: string
+        query:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRuleQuery'
+          - type: 'null'
+          description: The metric query of a metric_query template part; null otherwise
         recover:
           anyOf:
           - $ref: '#/components/schemas/AlertRuleRecover'
@@ -8518,6 +9182,7 @@ components:
       - name
       - no_data
       - on_fire_capture
+      - query
       - recover
       - renotify_interval
       - renotify_max
@@ -8544,6 +9209,71 @@ components:
       - history
       - rule
       - template_diff
+      type: object
+    AlertRuleEvaluation:
+      properties:
+        alerting:
+          format: int32
+          type: integer
+        duration_ms:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        error_code:
+          enum:
+          - store_unavailable
+          - invalid_query
+          - query_failed
+          - query_timeout
+          - overloaded
+          - rule_limit
+          - null
+          type:
+          - string
+          - 'null'
+        groups:
+          format: int32
+          type: integer
+        last_attempt_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_evaluated_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        message:
+          type:
+          - string
+          - 'null'
+        state:
+          description: 'pending: not evaluated yet; no_series: no series matched the query in the window; group_limit: more than 500 groups, the 500 with the highest values are evaluated; rule_limit: beyond 200 metric query rules, not evaluated; error: the last query failed and no alert changed'
+          enum:
+          - pending
+          - ok
+          - no_series
+          - group_limit
+          - rule_limit
+          - error
+          type: string
+        unit:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - alerting
+      - duration_ms
+      - error_code
+      - groups
+      - last_attempt_at
+      - last_evaluated_at
+      - message
+      - state
+      - unit
       type: object
     AlertRuleHistoryEntry:
       properties:
@@ -8610,6 +9340,24 @@ components:
           items:
             $ref: '#/components/schemas/AlertPreviewFiring'
           type: array
+        group_count:
+          description: The groups the metric query returned; null for other rules
+          format: int32
+          type:
+          - integer
+          - 'null'
+        groups:
+          description: The groups of a metric_query rule, the 20 with the highest last values (ADR-0011 C-295 (3)); null for other rules
+          items:
+            $ref: '#/components/schemas/AlertPreviewGroup'
+          type:
+          - array
+          - 'null'
+        groups_truncated:
+          description: Whether groups were left out (beyond 20 here, or beyond the store's 500); null for other rules
+          type:
+          - boolean
+          - 'null'
         max_duration_s:
           format: int64
           type: integer
@@ -8618,12 +9366,22 @@ components:
         step_s:
           format: int64
           type: integer
+        unit:
+          description: The queried metric's unit; null for other rules or without a unit
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
       required:
       - count
       - firings
+      - group_count
+      - groups
+      - groups_truncated
       - max_duration_s
       - series
       - step_s
+      - unit
       type: object
     AlertRulePreviewRequest:
       properties:
@@ -8638,6 +9396,86 @@ components:
           description: The rule (need not be saved)
       required:
       - rule
+      type: object
+    AlertRuleQuery:
+      properties:
+        filters:
+          additionalProperties:
+            items:
+              type: string
+              x-argos-untrusted: true
+            type: array
+            x-argos-untrusted: true
+          description: Key to accepted values, sorted by key
+          type: object
+          x-argos-untrusted: true
+        group_by:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        space_aggregation:
+          enum:
+          - avg
+          - min
+          - max
+          - sum
+          - count
+          type: string
+        time_aggregation:
+          enum:
+          - avg
+          - min
+          - max
+          - sum
+          - last
+          type: string
+      required:
+      - filters
+      - group_by
+      - name
+      - space_aggregation
+      - time_aggregation
+      type: object
+    AlertRuleQueryRequest:
+      properties:
+        filters:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          description: 'Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values of 1 to 256 characters each. env, team, service, instance, host, db_instance, db_vendor and version refer to the series'' entity tags, other keys to series labels'
+          type: object
+        group_by:
+          description: Keys whose values form the groups, at most 4; one alert per group (at most 500 groups). Not app, app_group, severity, rule, metric or target_type
+          items:
+            type: string
+          type: array
+        name:
+          description: The metric name ([a-z_][a-z0-9_]{0,127})
+          maxLength: 128
+          type: string
+        space_aggregation:
+          description: Across the series of a group (default avg)
+          enum:
+          - avg
+          - min
+          - max
+          - sum
+          - count
+          type: string
+        time_aggregation:
+          description: Over the window per series (default avg)
+          enum:
+          - avg
+          - min
+          - max
+          - sum
+          - last
+          type: string
+      required:
+      - name
       type: object
     AlertRuleRecover:
       properties:
@@ -8706,12 +9544,13 @@ components:
           - jvm_crashes
           - slo_burn_rate
           - slo_budget_remaining
+          - metric_query
           type: string
         name:
           type: string
           x-argos-untrusted: true
         unit:
-          description: 'Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)'
+          description: 'Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate), number a plain number in the queried metric''s own unit (metric_query)'
           enum:
           - ms
           - seconds
@@ -8723,6 +9562,7 @@ components:
           - per_minute
           - state
           - factor
+          - number
           - null
           type:
           - string
@@ -8797,6 +9637,9 @@ components:
           - thread_dump
           - thread_dump_and_histogram
           type: string
+        query:
+          $ref: '#/components/schemas/AlertRuleQueryRequest'
+          description: The metric query of a metric_query rule (required for it, refused for any other metric; ADR-0011 C-295 (3))
         recover:
           $ref: '#/components/schemas/AlertRuleRecoverRequest'
         renotify_interval:
@@ -8881,6 +9724,7 @@ components:
           - ext_host
           - server
           - slo
+          - metric
           type: string
       required:
       - app_id
@@ -8903,6 +9747,7 @@ components:
             type: string
           type: array
         type:
+          description: 'metric: the groups of a metric_query rule (no application, no environment: the query filters select the series, ADR-0011 C-295 (3))'
           enum:
           - app
           - instance
@@ -8910,6 +9755,7 @@ components:
           - ext_host
           - server
           - slo
+          - metric
           type: string
       required:
       - type
@@ -9030,6 +9876,7 @@ components:
           - ext_host
           - server
           - slo
+          - metric
           type: string
       required:
       - id
@@ -9777,6 +10624,87 @@ components:
       - id
       - name
       - type
+      type: object
+    CaBundleView:
+      properties:
+        certificates:
+          format: int32
+          type: integer
+        earliest_expiry:
+          format: date-time
+          type: string
+        sha256:
+          type: string
+        subjects:
+          description: Subjects of the first three certificates
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+      required:
+      - certificates
+      - earliest_expiry
+      - sha256
+      - subjects
+      type: object
+    CandidateView:
+      properties:
+        detail:
+          type:
+          - string
+          - 'null'
+        driver_class:
+          type: string
+        helpers:
+          items:
+            $ref: '#/components/schemas/JarView'
+          type: array
+        id:
+          description: shipped, or the jar file name
+          type: string
+          x-argos-untrusted: true
+        jar:
+          anyOf:
+          - $ref: '#/components/schemas/JarView'
+          - type: 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        source:
+          enum:
+          - shipped
+          - directory
+          type: string
+        supported_servers:
+          description: Server versions it supports, e.g. 19.0+
+          type:
+          - string
+          - 'null'
+        usable:
+          type: boolean
+        used_by:
+          items:
+            $ref: '#/components/schemas/UsedByView'
+          type: array
+        version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - detail
+      - driver_class
+      - helpers
+      - id
+      - jar
+      - reason
+      - source
+      - supported_servers
+      - usable
+      - used_by
+      - version
       type: object
     ChannelView:
       properties:
@@ -11273,6 +12201,37 @@ components:
       - from
       - to
       type: object
+    DriversView:
+      properties:
+        directory:
+          type: string
+          x-argos-untrusted: true
+        directory_state:
+          enum:
+          - ok
+          - missing
+          - not_directory
+          - unreadable
+          - insecure_permissions
+          type: string
+        ignored:
+          items:
+            $ref: '#/components/schemas/JarView'
+          type: array
+        scanned_at:
+          format: date-time
+          type: string
+        vendors:
+          items:
+            $ref: '#/components/schemas/VendorDriversView'
+          type: array
+      required:
+      - directory
+      - directory_state
+      - ignored
+      - scanned_at
+      - vendors
+      type: object
     EffectiveConfigEntry:
       properties:
         key:
@@ -11304,6 +12263,352 @@ components:
       - server_value
       - source
       - value
+      type: object
+    Entity:
+      properties:
+        aliases:
+          description: 'Other identities that count as this entity (C-301): a second host name, an Aurora/RDS cluster or reader endpoint'
+          items:
+            $ref: '#/components/schemas/EntityAlias'
+          type: array
+        app_id:
+          description: The application of a service or instance
+          format: int32
+          type:
+          - integer
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        first_seen:
+          format: date-time
+          type: string
+        id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        identity_key:
+          description: service app:<app_id>, instance instance:<instance_id>, host the host name, database vendor://host:port[/SERVICE]
+          type: string
+          x-argos-untrusted: true
+        instance_id:
+          description: The instance of an instance entity
+          format: int32
+          type:
+          - integer
+          - 'null'
+        kind:
+          enum:
+          - service
+          - instance
+          - host
+          - database
+          type: string
+        last_seen:
+          format: date-time
+          type: string
+        member_count:
+          description: Member instances of a database cluster
+          format: int32
+          type: integer
+        member_of:
+          description: The clusters a database instance is a member of (member_of)
+          items:
+            $ref: '#/components/schemas/EntityClusterRef'
+          type: array
+        monitored:
+          description: A database registered as a monitoring target (source integration)
+          type: boolean
+        name:
+          type: string
+          x-argos-untrusted: true
+        sources:
+          description: The producers that registered it
+          items:
+            enum:
+            - agent
+            - discovery
+            - integration
+            - admin
+            type: string
+          type: array
+        tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: 'Current tags: computed reserved keys (env, team, service, instance, host, db_instance, db_vendor, version; several teams joined with '', '') and producer and operator tags'
+          type: object
+          x-argos-untrusted: true
+        teams:
+          description: Teams by name
+          items:
+            $ref: '#/components/schemas/EntityTeam'
+          type: array
+        used_by:
+          description: 'A database: the first 3 of those services by name'
+          items:
+            $ref: '#/components/schemas/EntityServiceRef'
+          type: array
+        used_by_count:
+          description: 'A database: the services that use it and that the caller may see (0 for other kinds)'
+          format: int32
+          type: integer
+      required:
+      - aliases
+      - app_id
+      - env
+      - first_seen
+      - id
+      - identity_key
+      - instance_id
+      - kind
+      - last_seen
+      - member_count
+      - member_of
+      - monitored
+      - name
+      - sources
+      - tags
+      - teams
+      - used_by
+      - used_by_count
+      type: object
+    EntityAlias:
+      properties:
+        identity_key:
+          type: string
+          x-argos-untrusted: true
+        source:
+          enum:
+          - admin
+          - integration
+          type: string
+      required:
+      - identity_key
+      - source
+      type: object
+    EntityAliasRequest:
+      properties:
+        alias:
+          description: 'vendor://host:port (Oracle: vendor://host:port/SERVICE) of postgresql, mysql, sqlserver or oracle'
+          type: string
+      required:
+      - alias
+      type: object
+    EntityClusterRef:
+      properties:
+        id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - id
+      - name
+      type: object
+    EntityDetail:
+      properties:
+        aliases:
+          items:
+            $ref: '#/components/schemas/EntityAlias'
+          type: array
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        assigned_teams:
+          description: Teams the database is assigned to directly
+          items:
+            $ref: '#/components/schemas/EntityTeam'
+          type: array
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        first_seen:
+          format: date-time
+          type: string
+        id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        identity_key:
+          type: string
+          x-argos-untrusted: true
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        kind:
+          enum:
+          - service
+          - instance
+          - host
+          - database
+          type: string
+        last_seen:
+          format: date-time
+          type: string
+        member_count:
+          format: int32
+          type: integer
+        member_of:
+          items:
+            $ref: '#/components/schemas/EntityClusterRef'
+          type: array
+        monitored:
+          type: boolean
+        name:
+          type: string
+          x-argos-untrusted: true
+        operator_tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: Operator tags (source admin)
+          type: object
+          x-argos-untrusted: true
+        sources:
+          items:
+            enum:
+            - agent
+            - discovery
+            - integration
+            - admin
+            type: string
+          type: array
+        tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        teams:
+          items:
+            $ref: '#/components/schemas/EntityTeam'
+          type: array
+        used_by:
+          items:
+            $ref: '#/components/schemas/EntityServiceRef'
+          type: array
+        used_by_count:
+          format: int32
+          type: integer
+      required:
+      - aliases
+      - app_id
+      - assigned_teams
+      - env
+      - first_seen
+      - id
+      - identity_key
+      - instance_id
+      - kind
+      - last_seen
+      - member_count
+      - member_of
+      - monitored
+      - name
+      - operator_tags
+      - sources
+      - tags
+      - teams
+      - used_by
+      - used_by_count
+      type: object
+    EntityRelation:
+      properties:
+        direction:
+          description: 'out: this entity is the source (it uses, runs on, is a member of)'
+          enum:
+          - out
+          - in
+          type: string
+        entity:
+          $ref: '#/components/schemas/Entity'
+        first_seen:
+          format: date-time
+          type: string
+        last_seen:
+          format: date-time
+          type: string
+        relation:
+          enum:
+          - instance_of
+          - runs_on
+          - uses
+          - hosted_on
+          - calls
+          - member_of
+          type: string
+        source:
+          enum:
+          - agent
+          - discovery
+          - integration
+          - admin
+          type: string
+      required:
+      - direction
+      - entity
+      - first_seen
+      - last_seen
+      - relation
+      - source
+      type: object
+    EntityServiceRef:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        kind:
+          enum:
+          - service
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - env
+      - id
+      - kind
+      - name
+      type: object
+    EntityTagsRequest:
+      properties:
+        tags:
+          additionalProperties:
+            type: string
+          description: The complete new set of operator tags, at most 32; reserved keys are refused
+          type: object
+      required:
+      - tags
+      type: object
+    EntityTeam:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - id
+      - name
       type: object
     EnvelopeAbout:
       properties:
@@ -11655,6 +12960,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeDriversView:
+      properties:
+        data:
+          $ref: '#/components/schemas/DriversView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeErrorIssueStatus:
       properties:
         data:
@@ -11669,6 +12984,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/EventCreated'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHealthView:
+      properties:
+        data:
+          $ref: '#/components/schemas/HealthView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -11971,6 +13296,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListItemCatalogView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ItemCatalogView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListMaintenanceWindow:
       properties:
         data:
@@ -12055,6 +13392,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListTargetView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/TargetView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListTeam:
       properties:
         data:
@@ -12091,6 +13440,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/MeResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeMonitoringView:
+      properties:
+        data:
+          $ref: '#/components/schemas/MonitoringView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -12261,6 +13620,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/SloSeries'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeTargetView:
+      properties:
+        data:
+          $ref: '#/components/schemas/TargetView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -12876,6 +14245,47 @@ components:
       required:
       - ts
       - value
+      type: object
+    HealthView:
+      properties:
+        driver_in_use:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        driver_support:
+          type: string
+        driver_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        items:
+          items:
+            $ref: '#/components/schemas/ItemHealthView'
+          type: array
+        server_version:
+          type:
+          - string
+          - 'null'
+        server_version_text:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        status:
+          $ref: '#/components/schemas/StatusView'
+        target_id:
+          type: string
+      required:
+      - driver_in_use
+      - driver_support
+      - driver_version
+      - items
+      - server_version
+      - server_version_text
+      - status
+      - target_id
       type: object
     HeapDump:
       properties:
@@ -14091,6 +15501,75 @@ components:
       - error_rate
       - p95
       type: object
+    InstanceView:
+      properties:
+        enabled:
+          type: boolean
+        entity_id:
+          description: The DATABASE entity of the instance (unsigned decimal)
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/ItemView'
+          type: array
+        last_check_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        next_check_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        overall:
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          type: string
+        reason:
+          type:
+          - string
+          - 'null'
+        role:
+          description: instance (the entity itself) or cluster_member
+          type: string
+        server_version:
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - pending
+          - connected
+          - backoff
+          - disabled
+          - runner_disabled
+          type: string
+        variant:
+          type: string
+        vendor:
+          type: string
+      required:
+      - enabled
+      - entity_id
+      - items
+      - last_check_at
+      - name
+      - next_check_at
+      - overall
+      - reason
+      - role
+      - server_version
+      - state
+      - variant
+      - vendor
+      type: object
     IssueTokenRequest:
       properties:
         expires_in_days:
@@ -14145,6 +15624,170 @@ components:
       - rotated_token_id
       - token
       - token_id
+      type: object
+    ItemCatalogView:
+      properties:
+        default_interval_seconds:
+          format: int64
+          type: integer
+        enabled_by_default:
+          type: boolean
+        id:
+          type: string
+        minimum_interval_seconds:
+          format: int64
+          type: integer
+        optional:
+          description: 'false: always collected (the connection item)'
+          type: boolean
+        vendors:
+          items:
+            type: string
+          type: array
+      required:
+      - default_interval_seconds
+      - enabled_by_default
+      - id
+      - minimum_interval_seconds
+      - optional
+      - vendors
+      type: object
+    ItemHealthView:
+      properties:
+        detail:
+          description: The database's own message, scrubbed of the password
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        duration_ms:
+          format: int64
+          type: integer
+        facts:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: server_version, version, driver, driver_version, driver_support, ...
+          type: object
+          x-argos-untrusted: true
+        hint:
+          type:
+          - string
+          - 'null'
+        item:
+          type: string
+        last_ok_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        next_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          type: string
+      required:
+      - detail
+      - duration_ms
+      - facts
+      - hint
+      - item
+      - last_ok_at
+      - last_run_at
+      - next_run_at
+      - reason
+      - status
+      type: object
+    ItemSettingRequest:
+      properties:
+        enabled:
+          description: Collect the item; the connection item cannot be turned off
+          type: boolean
+        interval_seconds:
+          description: Interval in seconds (at least the item's minimum, at most 86400)
+          format: int32
+          type: integer
+      type: object
+    ItemView:
+      properties:
+        item:
+          type: string
+        last_ok_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          type: string
+      required:
+      - item
+      - last_ok_at
+      - last_run_at
+      - reason
+      - status
+      type: object
+    JarView:
+      properties:
+        file:
+          type: string
+          x-argos-untrusted: true
+        note:
+          type:
+          - string
+          - 'null'
+        sha256:
+          type:
+          - string
+          - 'null'
+        size_bytes:
+          format: int64
+          type: integer
+        vendor:
+          type:
+          - string
+          - 'null'
+        version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - file
+      - note
+      - sha256
+      - size_bytes
+      - vendor
+      - version
       type: object
     JobTable:
       properties:
@@ -14735,6 +16378,33 @@ components:
       - session_expires_at
       - user
       type: object
+    MetricCatalogName:
+      properties:
+        dropped_points_24h:
+          format: int64
+          type: integer
+        entity_kind:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        series_count:
+          format: int64
+          type: integer
+        unit:
+          type:
+          - string
+          - 'null'
+      required:
+      - dropped_points_24h
+      - entity_kind
+      - kind
+      - name
+      - series_count
+      - unit
+      type: object
     MetricName:
       properties:
         kind:
@@ -14765,6 +16435,184 @@ components:
       - metric
       - name
       - unit
+      type: object
+    MetricQueryError:
+      properties:
+        code:
+          type: string
+        field:
+          type: string
+        message:
+          type: string
+        reason:
+          type: string
+      required:
+      - code
+      - field
+      - message
+      - reason
+      type: object
+    MetricQueryItem:
+      properties:
+        filters:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
+        group_by:
+          items:
+            type: string
+          type: array
+        id:
+          type: string
+        name:
+          description: The metric name
+          type: string
+        space_aggregation:
+          enum:
+          - avg
+          - sum
+          - min
+          - max
+          - count
+          type: string
+        time_aggregation:
+          enum:
+          - avg
+          - sum
+          - min
+          - max
+          - last
+          type: string
+      required:
+      - name
+      type: object
+    MetricQueryRequest:
+      properties:
+        from:
+          description: Range start, ISO-8601 UTC
+          example: '2026-12-07T09:00:00Z'
+          type: string
+        queries:
+          description: 1 to 10 queries
+          items:
+            $ref: '#/components/schemas/MetricQueryItem'
+          type: array
+        step:
+          description: '10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps)'
+          type: string
+        to:
+          description: Range end, exclusive, at most 366 days after from
+          type: string
+      required:
+      - from
+      - queries
+      - to
+      type: object
+    MetricQueryResponse:
+      properties:
+        results:
+          items:
+            $ref: '#/components/schemas/MetricQueryResult'
+          type: array
+      required:
+      - results
+      type: object
+    MetricQueryResult:
+      properties:
+        error:
+          anyOf:
+          - $ref: '#/components/schemas/MetricQueryError'
+          - type: 'null'
+        id:
+          type: string
+        kind:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        series:
+          items:
+            $ref: '#/components/schemas/MetricQuerySeries'
+          type: array
+        series_read:
+          format: int32
+          type: integer
+        source:
+          type:
+          - string
+          - 'null'
+        step_seconds:
+          format: int64
+          type: integer
+        timestamps:
+          items:
+            format: date-time
+            type: string
+          type: array
+        truncated:
+          type: boolean
+        unit:
+          type:
+          - string
+          - 'null'
+        warnings:
+          items:
+            $ref: '#/components/schemas/MetricQueryWarning'
+          type: array
+      required:
+      - error
+      - id
+      - kind
+      - name
+      - series
+      - series_read
+      - source
+      - step_seconds
+      - timestamps
+      - truncated
+      - unit
+      - warnings
+      type: object
+    MetricQuerySeries:
+      properties:
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        values:
+          items:
+            format: double
+            type:
+            - number
+            - 'null'
+          type: array
+      required:
+      - group
+      - values
+      type: object
+    MetricQueryWarning:
+      properties:
+        code:
+          type: string
+        last_at:
+          format: date-time
+          type: string
+        points:
+          format: int64
+          type: integer
+        reason:
+          type: string
+      required:
+      - code
+      - last_at
+      - points
+      - reason
       type: object
     MetricSeries:
       properties:
@@ -14824,6 +16672,52 @@ components:
       - ts
       - unit
       - value
+      type: object
+    MetricTagKey:
+      properties:
+        key:
+          type: string
+          x-argos-untrusted: true
+        reserved:
+          type: boolean
+      required:
+      - key
+      - reserved
+      type: object
+    MonitoringView:
+      properties:
+        entity_id:
+          type: string
+        instances:
+          items:
+            $ref: '#/components/schemas/InstanceView'
+          type: array
+        last_check_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        monitored:
+          type: boolean
+        overall:
+          description: The worst status of the monitored instances; unknown when none
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          type: string
+        reason:
+          type:
+          - string
+          - 'null'
+      required:
+      - entity_id
+      - instances
+      - last_check_at
+      - monitored
+      - overall
+      - reason
       type: object
     Outage:
       properties:
@@ -16431,6 +18325,16 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeEntityDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/EntityDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeErrorGroupDetail:
       properties:
         data:
@@ -16534,6 +18438,30 @@ components:
         data:
           items:
             $ref: '#/components/schemas/ConfigChange'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListEntity:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Entity'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListEntityRelation:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/EntityRelation'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -16661,11 +18589,35 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeListMetricCatalogName:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/MetricCatalogName'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeListMetricName:
       properties:
         data:
           items:
             $ref: '#/components/schemas/MetricName'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListMetricTagKey:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/MetricTagKey'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -16709,10 +18661,32 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeListString:
+      properties:
+        data:
+          items:
+            type: string
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeLogHistogram:
       properties:
         data:
           $ref: '#/components/schemas/LogHistogram'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeMetricQueryResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/MetricQueryResponse'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -18004,6 +19978,59 @@ components:
       - p95_ms
       - ts
       type: object
+    StatusView:
+      properties:
+        connected_since:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        consecutive_failures:
+          format: int32
+          type: integer
+        hint:
+          type:
+          - string
+          - 'null'
+        last_check_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        next_check_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        overall:
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          type: string
+        reason:
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - pending
+          - connected
+          - backoff
+          - disabled
+          - runner_disabled
+          type: string
+      required:
+      - connected_since
+      - consecutive_failures
+      - hint
+      - last_check_at
+      - next_check_at
+      - overall
+      - reason
+      - state
+      type: object
     StorageDeadLetter:
       properties:
         blocks:
@@ -18178,6 +20205,269 @@ components:
       - bytes
       - segments
       type: object
+    TargetItemView:
+      properties:
+        effective_interval_seconds:
+          format: int64
+          type: integer
+        enabled:
+          type: boolean
+        id:
+          type: string
+        interval_seconds:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      required:
+      - effective_interval_seconds
+      - enabled
+      - id
+      - interval_seconds
+      type: object
+    TargetRequest:
+      properties:
+        aws_region:
+          description: AWS variants only
+          type: string
+        ca_bundle:
+          description: 'PEM CA bundle (verify_full only). On update: absent keeps it, an empty text removes it'
+          type: string
+        cluster_endpoint:
+          description: AWS variants only; needs cluster_identifier
+          type: string
+        cluster_identifier:
+          description: AWS variants only; needs aws_region
+          type: string
+        database:
+          description: The initial database (not Oracle)
+          maxLength: 128
+          type: string
+        driver:
+          description: auto (default), shipped, or a jar file name of the driver directory
+          type: string
+        enabled:
+          type: boolean
+        host:
+          description: DNS name or IP address; for AWS the instance endpoint
+          maxLength: 253
+          type: string
+        items:
+          additionalProperties:
+            $ref: '#/components/schemas/ItemSettingRequest'
+          description: Per collection item id
+          type: object
+        name:
+          maxLength: 100
+          type: string
+        oracle_service:
+          description: Oracle only (required there)
+          maxLength: 128
+          type: string
+        password:
+          description: Write-only. Required on create, and on update when the destination (vendor, host, port, service, account, CA bundle) changes or TLS gets weaker
+          maxLength: 256
+          type: string
+        port:
+          description: 1 to 65535; the vendor default when absent
+          format: int32
+          type: integer
+        reader_endpoint:
+          description: AWS variants only; needs cluster_identifier
+          type: string
+        tls_mode:
+          enum:
+          - verify_full
+          - require
+          - native_encryption
+          - disable
+          type: string
+        username:
+          maxLength: 128
+          type: string
+        variant:
+          enum:
+          - self_hosted
+          - aws_rds
+          - aws_aurora
+          type: string
+        vendor:
+          enum:
+          - postgresql
+          - mysql
+          - sqlserver
+          - oracle
+          type: string
+      required:
+      - host
+      - name
+      - username
+      - vendor
+      type: object
+    TargetView:
+      properties:
+        aws_region:
+          type:
+          - string
+          - 'null'
+        ca_bundle:
+          anyOf:
+          - $ref: '#/components/schemas/CaBundleView'
+          - type: 'null'
+        cluster_endpoint:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        cluster_entity_id:
+          description: The AWS cluster entity (unsigned decimal), or null
+          type:
+          - string
+          - 'null'
+        cluster_identifier:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        database:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        driver:
+          description: auto, shipped or a jar file name
+          type: string
+          x-argos-untrusted: true
+        driver_in_use:
+          description: The driver of the current or last connection
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        driver_support:
+          enum:
+          - supported
+          - unverified
+          - unsupported
+          - unknown
+          type: string
+        driver_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        enabled:
+          type: boolean
+        entity_id:
+          description: The DATABASE entity of the instance (unsigned decimal)
+          type: string
+        host:
+          type: string
+          x-argos-untrusted: true
+        identity_key:
+          type: string
+          x-argos-untrusted: true
+        items:
+          items:
+            $ref: '#/components/schemas/TargetItemView'
+          type: array
+        name:
+          type: string
+          x-argos-untrusted: true
+        oracle_service:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        password_set:
+          description: 'Always true: the password is write-only'
+          type: boolean
+        port:
+          format: int32
+          type: integer
+        reader_endpoint:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        server_version:
+          type:
+          - string
+          - 'null'
+        server_version_text:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        status:
+          $ref: '#/components/schemas/StatusView'
+        target_id:
+          type: string
+        tls_mode:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        username:
+          type: string
+          x-argos-untrusted: true
+        variant:
+          type: string
+        vendor:
+          type: string
+        warnings:
+          description: cluster_endpoint_host, aws_host_self_hosted
+          items:
+            type: string
+          type: array
+      required:
+      - aws_region
+      - ca_bundle
+      - cluster_endpoint
+      - cluster_entity_id
+      - cluster_identifier
+      - created_at
+      - created_by
+      - database
+      - driver
+      - driver_in_use
+      - driver_support
+      - driver_version
+      - enabled
+      - entity_id
+      - host
+      - identity_key
+      - items
+      - name
+      - oracle_service
+      - password_set
+      - port
+      - reader_endpoint
+      - server_version
+      - server_version_text
+      - status
+      - target_id
+      - tls_mode
+      - updated_at
+      - updated_by
+      - username
+      - variant
+      - vendor
+      - warnings
+      type: object
     Team:
       properties:
         app_ids:
@@ -18209,6 +20499,17 @@ components:
       - member_count
       - mine
       - name
+      type: object
+    TeamEntitiesRequest:
+      properties:
+        entity_ids:
+          description: The complete new set of database entity ids, at most 200
+          items:
+            pattern: ^[0-9]{1,20}$
+            type: string
+          type: array
+      required:
+      - entity_ids
       type: object
     TeamMember:
       properties:
@@ -18365,6 +20666,64 @@ components:
           items:
             type: string
           type: array
+      type: object
+    TestRequest:
+      properties:
+        aws_region:
+          type: string
+        ca_bundle:
+          type: string
+        cluster_endpoint:
+          type: string
+        cluster_identifier:
+          type: string
+        database:
+          type: string
+        driver:
+          type: string
+        host:
+          maxLength: 253
+          type: string
+        oracle_service:
+          type: string
+        password:
+          description: Write-only; may be absent with target_id for the same destination
+          type: string
+        port:
+          format: int32
+          type: integer
+        reader_endpoint:
+          type: string
+        target_id:
+          description: A saved target whose password is used when none is given
+          type: string
+        tls_mode:
+          enum:
+          - verify_full
+          - require
+          - native_encryption
+          - disable
+          type: string
+        username:
+          maxLength: 128
+          type: string
+        variant:
+          enum:
+          - self_hosted
+          - aws_rds
+          - aws_aurora
+          type: string
+        vendor:
+          enum:
+          - postgresql
+          - mysql
+          - sqlserver
+          - oracle
+          type: string
+      required:
+      - host
+      - username
+      - vendor
       type: object
     TestResultView:
       properties:
@@ -19373,6 +21732,17 @@ components:
           description: A new URL or recipient list (re-entered in full)
           type: string
       type: object
+    UsedByView:
+      properties:
+        name:
+          type: string
+          x-argos-untrusted: true
+        target_id:
+          type: string
+      required:
+      - name
+      - target_id
+      type: object
     UserView:
       properties:
         id:
@@ -19399,6 +21769,22 @@ components:
       - permissions
       - roles
       - username
+      type: object
+    VendorDriversView:
+      properties:
+        candidates:
+          items:
+            $ref: '#/components/schemas/CandidateView'
+          type: array
+        shipped:
+          description: Whether the server ships a driver for the vendor
+          type: boolean
+        vendor:
+          type: string
+      required:
+      - candidates
+      - shipped
+      - vendor
       type: object
     VersionRef:
       properties:

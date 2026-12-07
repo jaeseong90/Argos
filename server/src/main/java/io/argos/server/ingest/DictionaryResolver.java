@@ -9,6 +9,7 @@ import io.argos.proto.v1.DictionaryKind;
 import io.argos.proto.v1.DictionaryRef;
 import io.argos.proto.v1.DictionaryRequest;
 import io.argos.server.config.ArgosProperties;
+import io.argos.server.ingest.api.DbTargetListener;
 import io.argos.server.ingest.api.DictionaryIntake;
 import io.argos.server.ingest.hash.Xxh3;
 import io.argos.server.session.api.SessionMessenger;
@@ -149,6 +150,8 @@ public class DictionaryResolver implements DictionaryIntake, DisposableBean {
   private volatile boolean stopping;
   // Set by forgetStored (any thread); the writer thread then reloads the app totals.
   private volatile boolean appTotalsStale;
+  private volatile DbTargetListener dbTargets;
+  private volatile long lastDbTargetWarnNanos = Long.MIN_VALUE;
 
   /** The bean of the server. */
   @Autowired
@@ -290,6 +293,14 @@ public class DictionaryResolver implements DictionaryIntake, DisposableBean {
 
   // --- DictionaryIntake ---------------------------------------------------------------------
 
+  /**
+   * Connects the listener told about every {@code DB_TARGET} text (ADR-0011 C-295 (1), the entity
+   * catalog's database discovery); none until then. Set once at startup.
+   */
+  public void dbTargetListener(DbTargetListener listener) {
+    this.dbTargets = listener;
+  }
+
   @Override
   public void onDictionaryEntries(int appId, int instanceId, List<DictionaryEntry> entries) {
     for (DictionaryEntry entry : entries) {
@@ -297,8 +308,28 @@ public class DictionaryResolver implements DictionaryIntake, DisposableBean {
         metrics.error("dictionary_entry");
         continue;
       }
+      if (entry.getKind() == DictionaryKind.DB_TARGET) {
+        notifyDbTarget(appId, instanceId, entry.getText());
+      }
       if (!incoming.offer(new Incoming(appId, instanceId, entry, false))) {
         metrics.error("dictionary_queue");
+      }
+    }
+  }
+
+  private void notifyDbTarget(int appId, int instanceId, String text) {
+    DbTargetListener l = dbTargets;
+    if (l == null) {
+      return;
+    }
+    try {
+      l.onDbTarget(appId, instanceId, text);
+    } catch (RuntimeException e) {
+      long now = System.nanoTime();
+      if (lastDbTargetWarnNanos == Long.MIN_VALUE
+          || now - lastDbTargetWarnNanos >= TimeUnit.MINUTES.toNanos(1)) {
+        lastDbTargetWarnNanos = now;
+        LOG.warn("The database target listener failed; the entry is kept: {}", e.toString());
       }
     }
   }

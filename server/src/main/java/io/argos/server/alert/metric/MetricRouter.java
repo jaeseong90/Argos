@@ -72,7 +72,8 @@ public final class MetricRouter implements MetricProvider {
         MetricProvider s = slos;
         yield s != null ? s.read(r) : MetricValue.unavailable();
       }
-      case EVENT, NONE -> MetricValue.unavailable();
+      // ADR-0011 C-295 (3): metric_query rules are evaluated by the engine's own query threads.
+      case EVENT, NONE, METRIC_STORE -> MetricValue.unavailable();
     };
   }
 

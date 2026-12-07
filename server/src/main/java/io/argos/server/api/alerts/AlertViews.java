@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,15 +39,24 @@ public final class AlertViews {
   /**
    * What an alert is about.
    *
-   * @param type {@code app}, {@code instance}, {@code service}, {@code ext_host}, {@code server} or
-   *     {@code slo}
+   * @param type {@code app}, {@code instance}, {@code service}, {@code ext_host}, {@code server},
+   *     {@code slo} or {@code metric} (a group of a metric query rule, ADR-0011 C-295 (3))
    * @param id the instance id, service key or host key (decimal), or null for the application or
    *     the server
    * @param name the instance name, service or host text, or channel name, or null
    */
   @Schema(name = "AlertTarget")
   public record AlertTarget(
-      @Schema(allowableValues = {"app", "instance", "service", "ext_host", "server", "slo"})
+      @Schema(
+              allowableValues = {
+                "app",
+                "instance",
+                "service",
+                "ext_host",
+                "server",
+                "slo",
+                "metric"
+              })
           String type,
       @Schema(pattern = "^[0-9]{1,20}$") @Nullable String id,
       @ArgosUntrusted @Nullable String name) {}
@@ -112,7 +122,8 @@ public final class AlertViews {
                 "log_errors",
                 "jvm_crashes",
                 "slo_burn_rate",
-                "slo_budget_remaining"
+                "slo_budget_remaining",
+                "metric_query"
               })
           String metric,
       @Schema(
@@ -126,11 +137,13 @@ public final class AlertViews {
                 "per_second",
                 "per_minute",
                 "state",
-                "factor"
+                "factor",
+                "number"
               },
               description =
                   "Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is"
-                      + " Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)")
+                      + " Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate), number a"
+                      + " plain number in the queried metric's own unit (metric_query)")
           @Nullable String unit) {
 
     /** The reference of rule {@code id}; the unit follows from {@code metric}. */
@@ -170,6 +183,7 @@ public final class AlertViews {
    * @param ackExpiresAt when the acknowledgement expires (ADR-0010 C-285 (4)), or null
    * @param heldByMaintenance the maintenance window that holds the alert's notifications now (C-285
    *     (2)), or null
+   * @param group the group-by values of a metric query alert (ADR-0011 C-295 (3)), or null
    */
   @Schema(name = "AlertEventItem")
   public record AlertEventItem(
@@ -196,7 +210,14 @@ public final class AlertViews {
                   "The maintenance window that holds this alert's notifications now (ADR-0010"
                       + " C-285 (2)); null: none")
           @JsonProperty("held_by_maintenance")
-          @Nullable HeldByMaintenance heldByMaintenance) {
+          @Nullable HeldByMaintenance heldByMaintenance,
+      @Schema(
+              description =
+                  "The group of a metric query alert (ADR-0011 C-295 (3)): its group-by key"
+                      + " values in the rule's group-by order (entity tags and series labels,"
+                      + " shown as text); null for every other alert")
+          @ArgosUntrusted
+          @Nullable Map<String, String> group) {
 
     /** The item of an active alert; its duration counted up to {@code now}. */
     public static AlertEventItem of(ActiveAlert a, Instant now) {
@@ -224,7 +245,8 @@ public final class AlertViews {
           millis(a.ackExpiresAt()),
           a.maintenanceId() == null
               ? null
-              : new HeldByMaintenance(a.maintenanceId().toString(), a.maintenanceName()));
+              : new HeldByMaintenance(a.maintenanceId().toString(), a.maintenanceName()),
+          a.group().isEmpty() ? null : a.group());
     }
   }
 

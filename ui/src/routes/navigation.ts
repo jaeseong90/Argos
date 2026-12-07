@@ -40,6 +40,21 @@ export function useAppId(): number | null {
   return null;
 }
 
+/**
+ * The :entityId of the current route (the database screen, ADR-0011 C-295 (5)) when it is an
+ * unsigned 64-bit decimal (EntityIds.format), or null.
+ */
+export function useEntityId(): string | null {
+  const matches = useMatches();
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const raw = matches[i]?.params.entityId;
+    if (raw !== undefined) {
+      return /^(0|[1-9]\d{0,19})$/.test(raw) ? raw : null;
+    }
+  }
+  return null;
+}
+
 /** Detail screens fall back to their list when the application changes (ids belong to an app). */
 const LIST_OF: Readonly<Record<string, string>> = {
   transaction: 'xlog',

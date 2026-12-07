@@ -122,6 +122,7 @@ public final class StoredSecretScan {
           case APP_USER_ID_SALT -> "id::text";
           case HEAP_DUMP_KEY -> "command_id::text";
           case CRASH_REPORT -> "id::text";
+          case INTEGRATION_PASSWORD -> "id::text";
         };
     String value = field.column();
     return "SELECT k, v FROM (SELECT "

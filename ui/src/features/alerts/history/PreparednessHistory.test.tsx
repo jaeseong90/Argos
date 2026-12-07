@@ -55,6 +55,7 @@ function active(id: string, overrides: Partial<AlertEventItem> = {}): AlertEvent
     deeplink: `/apps/1/dashboard?alert=${id}`,
     ack_expires_at: null,
     held_by_maintenance: null,
+    group: null,
     ...overrides,
   };
 }

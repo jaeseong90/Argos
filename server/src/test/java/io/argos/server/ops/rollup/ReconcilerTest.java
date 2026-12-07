@@ -78,7 +78,13 @@ class ReconcilerTest {
       if (query.startsWith("SELECT name FROM system.tables")) {
         List<String> tables =
             new ArrayList<>(
-                List.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw"));
+                List.of(
+                    "xlog",
+                    "profile_step",
+                    "metric",
+                    "sql_stat_raw",
+                    "ext_stat_raw",
+                    "metric_point"));
         tables.addAll(SELECTS.tables());
         return tables;
       }
@@ -123,13 +129,13 @@ class ReconcilerTest {
 
   @Test
   @DisplayName(
-      "T-SV-019 a clean day: every comparison runs (13 rollups, 2 D-12), nothing is rebuilt, one"
+      "T-SV-019 a clean day: every comparison runs (15 rollups, 2 D-12), nothing is rebuilt, one"
           + " summary row 'clean'")
   void cleanDay() throws Exception {
     FakeClickHouse ch = new FakeClickHouse();
     ch.d12Day.add("1\t500\t500\t0");
     ReconcileReport report = reconciler(ch).run(DAY, ReconcileReport.SCHEDULED, true);
-    assertThat(report.tables()).hasSize(13);
+    assertThat(report.tables()).hasSize(15);
     assertThat(report.d12()).hasSize(2);
     assertThat(report.result()).isEqualTo("clean");
     assertThat(report.rebuilds()).isEmpty();

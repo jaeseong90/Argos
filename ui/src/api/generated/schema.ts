@@ -276,6 +276,146 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/entities/{entityId}/aliases': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add an alias to a database
+     * @description Another address of the same database server (a second host name or IP, an Aurora cluster or reader endpoint): vendor://host:port, Oracle vendor://host:port/SERVICE. The agents' db_target of that address counts as this database from now on; a database discovered under it before is merged into this one (its relations and team assignments move). At most 20 per entity. 400 invalid_request (alias: invalid, not_database, same_as_identity), 400 limit_exceeded (alias: too_many), 409 already_exists (alias: taken by another entity), 409 invalid_state (alias: curated_entity: a registered database has that address). Recorded as ENTITY_ALIAS_ADDED.
+     */
+    post: operations['admin_entities_aliases_add'];
+    /**
+     * Remove an alias of a database
+     * @description alias: the alias as listed. The address no longer counts as this database (a later db_target of it registers a database of its own). 404 not_found for an unknown alias, 409 invalid_state (alias: owned_by_integration) for an alias of a monitoring target. Recorded as ENTITY_ALIAS_REMOVED.
+     */
+    delete: operations['admin_entities_aliases_remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/entities/{entityId}/tags': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace the operator tags of an entity
+     * @description tags is the complete new set (at most 32). Keys a-z, 0-9 and _ (1 to 32 characters, not starting with a digit); the reserved keys env, team, service, instance, host, db_instance, db_vendor and version are computed and refused (400 invalid_request, tags/reserved_key). Values 1 to 128 characters. Recorded as ENTITY_TAGS_CHANGED.
+     */
+    put: operations['admin_entities_tags_replace'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/drivers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['integrations_drivers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['integrations_items'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/targets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['integrations_list'];
+    put?: never;
+    post: operations['integrations_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/targets/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['integrations_test'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/targets/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['integrations_get'];
+    put: operations['integrations_update'];
+    post?: never;
+    delete: operations['integrations_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/targets/{id}/health': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['integrations_health'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/pending-registrations': {
     parameters: {
       query?: never;
@@ -500,6 +640,30 @@ export interface paths {
      * @description Applications and application groups, as the grants of a listed user (at most 200; a group also covers the applications put into it later). Every member whose application scope changes loses its sessions at once (reason role_changed).
      */
     put: operations['admin_teams_apps_replace'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/teams/{teamId}/entities': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Databases of a team
+     * @description The database entities assigned to the team (C-289: its members see them), by name, at most 200.
+     */
+    get: operations['admin_teams_entities_list'];
+    /**
+     * Replace the databases of a team
+     * @description entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.
+     */
+    put: operations['admin_teams_entities_replace'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1202,7 +1366,7 @@ export interface paths {
     put?: never;
     /**
      * Preview an alert rule
-     * @description The rule's metric over the last days (default and at most 7) from the minute rollups, in consecutive buckets of step_s (the rule window rounded up to whole minutes, at least days × 1440 / 336 minutes, so short windows are smoothed), and the firings its warn (or critical) threshold would have caused: a run of breaching buckets (with at least min_samples requests for request metrics) lasting at least for. Metrics outside the rollups (active transactions, server self metrics, instance state, batch elapsed time) answer 400 with metric/preview_unsupported; a service, instance or host rule needs one target id. Heavy rate-limit bucket (14 §2.7).
+     * @description The rule's metric over the last days (default and at most 7) from the minute rollups, in consecutive buckets of step_s (the rule window rounded up to whole minutes, at least days × 1440 / 336 minutes, so short windows are smoothed), and the firings its warn (or critical) threshold would have caused: a run of breaching buckets (with at least min_samples requests for request metrics) lasting at least for. Metrics outside the rollups (active transactions, server self metrics, instance state, batch elapsed time) answer 400 with metric/preview_unsupported; a service, instance or host rule needs one target id. A metric_query rule (ADR-0011 C-295 (3)) is previewed with one query of the generic metric store as the caller sees it (buckets of at least days × 1440 / 300 minutes, each aggregated as the rule aggregates its window): the firings of every group (at most 1,000) and the values of the 20 groups with the highest last values; a query the store refuses answers 400 query/invalid_query. Heavy rate-limit bucket (14 §2.7).
      */
     post: operations['alerts_rules_preview'];
     delete?: never;
@@ -2153,6 +2317,82 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/databases/{entityId}/monitoring': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['database_monitoring'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/entities': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Entities
+     * @description The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host or database. q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
+     */
+    get: operations['entities_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/entities/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An entity
+     * @description The entity with its operator tags, the teams it is assigned to and its aliases. 404 not_found for an unknown entity and for one the user may not see.
+     */
+    get: operations['entities_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/entities/{entityId}/relations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Relations of an entity
+     * @description The relations in both directions whose other end the user may see: instance_of, runs_on, uses, hosted_on, calls and member_of (direction out: this entity is the source). One row per relation and other end (the most recently seen producer), by relation and name, at most 1,000 (meta.truncated beyond).
+     */
+    get: operations['entities_relations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/events': {
     parameters: {
       query?: never;
@@ -2774,6 +3014,86 @@ export interface paths {
      * @description Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller's transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller's outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host's statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.
      */
     get: operations['map_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/metrics/names': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Metric names
+     * @description Names starting with prefix (lower-case letters, digits, underscore; empty: every name), of entities of entity_kind (service, instance, host, database; absent: every kind), that the caller may see, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut). The agents' metrics have entity_kind instance.
+     */
+    get: operations['metrics_names_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/metrics/query': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Query metric series by name, tags and labels
+     * @description 1 to 10 queries over [from, to) (at most 366 days). Each query selects the series of one metric whose tags and labels match every filter (reserved keys env, team, service, instance, host, db_instance, db_vendor, version are entity tags, other keys labels; at most 20 keys with 32 values each), aggregates each series over time into steps (avg, sum, min, max, last; counters take sum or avg), then across the series of each group (avg, sum, min, max, count; at most 4 group-by keys). The source (raw, 1m, 1h) follows the range like the other time series. At most 5,000 series are read and 500 groups returned (fewer for steps with more than 380 buckets), ranked by their last value. Only entities the caller may see count. A query beyond a limit answers its own error; the others still run.
+     */
+    post: operations['metrics_query'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/metrics/tag-keys': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tag and label keys of a metric
+     * @description The reserved entity tag keys present on the entities that report the metric, then the label keys of its series, of what the caller may see.
+     */
+    get: operations['metrics_tag_keys_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/metrics/tag-values': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Values of a tag or label of a metric
+     * @description The values of key (a reserved entity tag key or a label key) among the series of the metric the caller may see, starting with prefix, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut).
+     */
+    get: operations['metrics_tag_values_list'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3590,13 +3910,17 @@ export interface components {
       event_id: string;
       /** @enum {string|null} */
       from_state: 'OK' | 'PENDING' | 'FIRING' | 'ACKED' | 'RESOLVED' | 'NO_DATA' | null;
+      /** @description The group of a metric query unit (ADR-0011 C-295 (3)): its group-by key values in the rule's group-by order (entity tags and series labels, shown as text; they were the notification's routing labels); null for every other unit */
+      group: {
+        [key: string]: Untrusted;
+      } | null;
       /** @description The maintenance window that held this transition's notification (ADR-0010 C-285 (2)); evaluation and history went on. null: not held by maintenance */
       held_by_maintenance: components['schemas']['AlertHeldByMaintenance'] | null;
       /** @description The active alert whose inhibition held this transition's notification (state and history are kept); null: not held */
       inhibited_by: components['schemas']['AlertInhibitedBy'] | null;
       note: Untrusted | null;
       /**
-       * @description Why the transition happened; null for events stored before the reason was recorded
+       * @description Why the transition happened; null for events stored before the reason was recorded. target_gone also ends a metric query group missing for 24 hours while other groups report (ADR-0011 C-295 (3))
        * @enum {string|null}
        */
       reason:
@@ -3641,6 +3965,10 @@ export interface components {
       duration_s: number;
       env: Untrusted | null;
       event_id: string;
+      /** @description The group of a metric query alert (ADR-0011 C-295 (3)): its group-by key values in the rule's group-by order (entity tags and series labels, shown as text); null for every other alert */
+      group: {
+        [key: string]: Untrusted;
+      } | null;
       /** @description The maintenance window that holds this alert's notifications now (ADR-0010 C-285 (2)); null: none */
       held_by_maintenance: components['schemas']['AlertHeldByMaintenance'] | null;
       note: Untrusted | null;
@@ -3844,12 +4172,26 @@ export interface components {
       users?: string[];
     };
     AlertPreviewFiring: {
+      /** @description The group of a metric_query rule's firing (ADR-0011 C-295 (3)); null for other rules */
+      group: {
+        [key: string]: Untrusted;
+      } | null;
       /** Format: double */
       peak_value: number;
       /** Format: date-time */
       ts_end: string;
       /** Format: date-time */
       ts_start: string;
+    };
+    AlertPreviewGroup: {
+      /** Format: int32 */
+      firings: number;
+      /** @description The group-by values in the rule's group-by order */
+      group: {
+        [key: string]: Untrusted;
+      };
+      /** @description The value per bucket (series.ts), null without a value */
+      value: (number | null)[];
     };
     AlertPreviewSeries: {
       ts: string[];
@@ -3991,6 +4333,8 @@ export interface components {
       /** @enum {string} */
       declare_incident: 'off' | 'on_critical';
       enabled: boolean;
+      /** @description The evaluation state of a metric_query rule (ADR-0011 C-295 (3)); null for other metrics, a disabled rule and before the first evaluation */
+      evaluation: components['schemas']['AlertRuleEvaluation'] | null;
       /** @enum {string} */
       evaluation_unit: 'app' | 'instance';
       for: string;
@@ -4011,6 +4355,8 @@ export interface components {
       no_data: 'ignore' | 'warn' | 'critical';
       /** @enum {string} */
       on_fire_capture: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
+      /** @description The metric query of a metric_query rule; null for other metrics */
+      query: components['schemas']['AlertRuleQuery'] | null;
       recover: components['schemas']['AlertRuleRecover'] | null;
       renotify_interval: string;
       /**
@@ -4100,6 +4446,8 @@ export interface components {
       no_data: 'ignore' | 'warn' | 'critical';
       /** @enum {string} */
       on_fire_capture: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
+      /** @description The metric query of a metric_query template part; null otherwise */
+      query: components['schemas']['AlertRuleQuery'] | null;
       recover: components['schemas']['AlertRuleRecover'] | null;
       renotify_interval: string;
       /** Format: int32 */
@@ -4116,6 +4464,34 @@ export interface components {
       history: components['schemas']['AlertRuleHistoryEntry'][];
       rule: components['schemas']['AlertRule'];
       template_diff: components['schemas']['AlertTemplateDiff'] | null;
+    };
+    AlertRuleEvaluation: {
+      /** Format: int32 */
+      alerting: number;
+      /** Format: int64 */
+      duration_ms: number | null;
+      /** @enum {string|null} */
+      error_code:
+        | 'store_unavailable'
+        | 'invalid_query'
+        | 'query_failed'
+        | 'query_timeout'
+        | 'overloaded'
+        | 'rule_limit'
+        | null;
+      /** Format: int32 */
+      groups: number;
+      /** Format: date-time */
+      last_attempt_at: string | null;
+      /** Format: date-time */
+      last_evaluated_at: string | null;
+      message: string | null;
+      /**
+       * @description pending: not evaluated yet; no_series: no series matched the query in the window; group_limit: more than 500 groups, the 500 with the highest values are evaluated; rule_limit: beyond 200 metric query rules, not evaluated; error: the last query failed and no alert changed
+       * @enum {string}
+       */
+      state: 'pending' | 'ok' | 'no_series' | 'group_limit' | 'rule_limit' | 'error';
+      unit: Untrusted | null;
     };
     AlertRuleHistoryEntry: {
       /** Format: date-time */
@@ -4142,11 +4518,22 @@ export interface components {
       /** Format: int32 */
       count: number;
       firings: components['schemas']['AlertPreviewFiring'][];
+      /**
+       * Format: int32
+       * @description The groups the metric query returned; null for other rules
+       */
+      group_count: number | null;
+      /** @description The groups of a metric_query rule, the 20 with the highest last values (ADR-0011 C-295 (3)); null for other rules */
+      groups: components['schemas']['AlertPreviewGroup'][] | null;
+      /** @description Whether groups were left out (beyond 20 here, or beyond the store's 500); null for other rules */
+      groups_truncated: boolean | null;
       /** Format: int64 */
       max_duration_s: number;
       series: components['schemas']['AlertPreviewSeries'];
       /** Format: int64 */
       step_s: number;
+      /** @description The queried metric's unit; null for other rules or without a unit */
+      unit: Untrusted | null;
     };
     AlertRulePreviewRequest: {
       /**
@@ -4156,6 +4543,38 @@ export interface components {
       days?: number;
       /** @description The rule (need not be saved) */
       rule: components['schemas']['AlertRuleRequest'];
+    };
+    AlertRuleQuery: {
+      /** @description Key to accepted values, sorted by key */
+      filters: {
+        [key: string]: Untrusted[];
+      };
+      group_by: string[];
+      name: string;
+      /** @enum {string} */
+      space_aggregation: 'avg' | 'min' | 'max' | 'sum' | 'count';
+      /** @enum {string} */
+      time_aggregation: 'avg' | 'min' | 'max' | 'sum' | 'last';
+    };
+    AlertRuleQueryRequest: {
+      /** @description Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values of 1 to 256 characters each. env, team, service, instance, host, db_instance, db_vendor and version refer to the series' entity tags, other keys to series labels */
+      filters?: {
+        [key: string]: string[];
+      };
+      /** @description Keys whose values form the groups, at most 4; one alert per group (at most 500 groups). Not app, app_group, severity, rule, metric or target_type */
+      group_by?: string[];
+      /** @description The metric name ([a-z_][a-z0-9_]{0,127}) */
+      name: string;
+      /**
+       * @description Across the series of a group (default avg)
+       * @enum {string}
+       */
+      space_aggregation?: 'avg' | 'min' | 'max' | 'sum' | 'count';
+      /**
+       * @description Over the window per series (default avg)
+       * @enum {string}
+       */
+      time_aggregation?: 'avg' | 'min' | 'max' | 'sum' | 'last';
     };
     AlertRuleRecover: {
       for: string | null;
@@ -4210,10 +4629,11 @@ export interface components {
         | 'log_errors'
         | 'jvm_crashes'
         | 'slo_burn_rate'
-        | 'slo_budget_remaining';
+        | 'slo_budget_remaining'
+        | 'metric_query';
       name: Untrusted;
       /**
-       * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate)
+       * @description Unit of value and threshold: ratio is 0..1 (shown as a percentage), score is Apdex 0..1, state 1 = DOWN, factor a multiple (an SLO burn rate), number a plain number in the queried metric's own unit (metric_query)
        * @enum {string|null}
        */
       unit:
@@ -4227,6 +4647,7 @@ export interface components {
         | 'per_minute'
         | 'state'
         | 'factor'
+        | 'number'
         | null;
     };
     AlertRuleRequest: {
@@ -4262,6 +4683,8 @@ export interface components {
        * @enum {string}
        */
       on_fire_capture?: 'none' | 'thread_dump' | 'thread_dump_and_histogram';
+      /** @description The metric query of a metric_query rule (required for it, refused for any other metric; ADR-0011 C-295 (3)) */
+      query?: components['schemas']['AlertRuleQueryRequest'];
       recover?: components['schemas']['AlertRuleRecoverRequest'];
       renotify_interval?: string;
       /**
@@ -4295,7 +4718,7 @@ export interface components {
       env: Untrusted | null;
       ids: string[];
       /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo' | 'metric';
     };
     AlertRuleTargetRequest: {
       /**
@@ -4307,8 +4730,11 @@ export interface components {
       env?: string;
       /** @description Instance ids, service or host keys (decimal); empty: all, at most 100; exactly one SLO id for an slo target */
       ids?: string[];
-      /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
+      /**
+       * @description metric: the groups of a metric_query rule (no application, no environment: the query filters select the series, ADR-0011 C-295 (3))
+       * @enum {string}
+       */
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo' | 'metric';
     };
     AlertSubscription: {
       /** @description Whether the caller may see the application (a group: one of its applications) now; an inaccessible subscription sends nothing */
@@ -4357,7 +4783,7 @@ export interface components {
       id: string | null;
       name: Untrusted | null;
       /** @enum {string} */
-      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo';
+      type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo' | 'metric';
     };
     AlertTemplate: {
       /** @enum {string} */
@@ -4626,6 +5052,31 @@ export interface components {
       id: string | null;
       name: Untrusted | null;
       type: string | null;
+    };
+    CaBundleView: {
+      /** Format: int32 */
+      certificates: number;
+      /** Format: date-time */
+      earliest_expiry: string;
+      sha256: string;
+      /** @description Subjects of the first three certificates */
+      subjects: Untrusted[];
+    };
+    CandidateView: {
+      detail: string | null;
+      driver_class: string;
+      helpers: components['schemas']['JarView'][];
+      /** @description shipped, or the jar file name */
+      id: Untrusted;
+      jar: components['schemas']['JarView'] | null;
+      reason: string | null;
+      /** @enum {string} */
+      source: 'shipped' | 'directory';
+      /** @description Server versions it supports, e.g. 19.0+ */
+      supported_servers: string | null;
+      usable: boolean;
+      used_by: components['schemas']['UsedByView'][];
+      version: Untrusted | null;
     };
     ChannelView: {
       allow_http: boolean;
@@ -5150,6 +5601,15 @@ export interface components {
       /** @description The user id (normalised like the search) */
       user_id?: string;
     };
+    DriversView: {
+      directory: Untrusted;
+      /** @enum {string} */
+      directory_state: 'ok' | 'missing' | 'not_directory' | 'unreadable' | 'insecure_permissions';
+      ignored: components['schemas']['JarView'][];
+      /** Format: date-time */
+      scanned_at: string;
+      vendors: components['schemas']['VendorDriversView'][];
+    };
     EffectiveConfigEntry: {
       key: string;
       remote_allowed: boolean;
@@ -5157,6 +5617,138 @@ export interface components {
       server_value: Untrusted | null;
       source: string | null;
       value: Untrusted | null;
+    };
+    Entity: {
+      /** @description Other identities that count as this entity (C-301): a second host name, an Aurora/RDS cluster or reader endpoint */
+      aliases: components['schemas']['EntityAlias'][];
+      /**
+       * Format: int32
+       * @description The application of a service or instance
+       */
+      app_id: number | null;
+      env: Untrusted | null;
+      /** Format: date-time */
+      first_seen: string;
+      id: string;
+      /** @description service app:<app_id>, instance instance:<instance_id>, host the host name, database vendor://host:port[/SERVICE] */
+      identity_key: Untrusted;
+      /**
+       * Format: int32
+       * @description The instance of an instance entity
+       */
+      instance_id: number | null;
+      /** @enum {string} */
+      kind: 'service' | 'instance' | 'host' | 'database';
+      /** Format: date-time */
+      last_seen: string;
+      /**
+       * Format: int32
+       * @description Member instances of a database cluster
+       */
+      member_count: number;
+      /** @description The clusters a database instance is a member of (member_of) */
+      member_of: components['schemas']['EntityClusterRef'][];
+      /** @description A database registered as a monitoring target (source integration) */
+      monitored: boolean;
+      name: Untrusted;
+      /** @description The producers that registered it */
+      sources: ('agent' | 'discovery' | 'integration' | 'admin')[];
+      /** @description Current tags: computed reserved keys (env, team, service, instance, host, db_instance, db_vendor, version; several teams joined with ', ') and producer and operator tags */
+      tags: {
+        [key: string]: Untrusted;
+      };
+      /** @description Teams by name */
+      teams: components['schemas']['EntityTeam'][];
+      /** @description A database: the first 3 of those services by name */
+      used_by: components['schemas']['EntityServiceRef'][];
+      /**
+       * Format: int32
+       * @description A database: the services that use it and that the caller may see (0 for other kinds)
+       */
+      used_by_count: number;
+    };
+    EntityAlias: {
+      identity_key: Untrusted;
+      /** @enum {string} */
+      source: 'admin' | 'integration';
+    };
+    EntityAliasRequest: {
+      /** @description vendor://host:port (Oracle: vendor://host:port/SERVICE) of postgresql, mysql, sqlserver or oracle */
+      alias: string;
+    };
+    EntityClusterRef: {
+      id: string;
+      name: Untrusted;
+    };
+    EntityDetail: {
+      aliases: components['schemas']['EntityAlias'][];
+      /** Format: int32 */
+      app_id: number | null;
+      /** @description Teams the database is assigned to directly */
+      assigned_teams: components['schemas']['EntityTeam'][];
+      env: Untrusted | null;
+      /** Format: date-time */
+      first_seen: string;
+      id: string;
+      identity_key: Untrusted;
+      /** Format: int32 */
+      instance_id: number | null;
+      /** @enum {string} */
+      kind: 'service' | 'instance' | 'host' | 'database';
+      /** Format: date-time */
+      last_seen: string;
+      /** Format: int32 */
+      member_count: number;
+      member_of: components['schemas']['EntityClusterRef'][];
+      monitored: boolean;
+      name: Untrusted;
+      /** @description Operator tags (source admin) */
+      operator_tags: {
+        [key: string]: Untrusted;
+      };
+      sources: ('agent' | 'discovery' | 'integration' | 'admin')[];
+      tags: {
+        [key: string]: Untrusted;
+      };
+      teams: components['schemas']['EntityTeam'][];
+      used_by: components['schemas']['EntityServiceRef'][];
+      /** Format: int32 */
+      used_by_count: number;
+    };
+    EntityRelation: {
+      /**
+       * @description out: this entity is the source (it uses, runs on, is a member of)
+       * @enum {string}
+       */
+      direction: 'out' | 'in';
+      entity: components['schemas']['Entity'];
+      /** Format: date-time */
+      first_seen: string;
+      /** Format: date-time */
+      last_seen: string;
+      /** @enum {string} */
+      relation: 'instance_of' | 'runs_on' | 'uses' | 'hosted_on' | 'calls' | 'member_of';
+      /** @enum {string} */
+      source: 'agent' | 'discovery' | 'integration' | 'admin';
+    };
+    EntityServiceRef: {
+      /** Format: int32 */
+      app_id: number | null;
+      env: Untrusted | null;
+      id: string;
+      /** @enum {string} */
+      kind: 'service';
+      name: Untrusted;
+    };
+    EntityTagsRequest: {
+      /** @description The complete new set of operator tags, at most 32; reserved keys are refused */
+      tags: {
+        [key: string]: string;
+      };
+    };
+    EntityTeam: {
+      id: string;
+      name: Untrusted;
     };
     EnvelopeAbout: {
       data: components['schemas']['About'];
@@ -5298,12 +5890,20 @@ export interface components {
       data: components['schemas']['DeletionAccepted'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeDriversView: {
+      data: components['schemas']['DriversView'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeErrorIssueStatus: {
       data: components['schemas']['ErrorIssueStatus'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeEventCreated: {
       data: components['schemas']['EventCreated'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHealthView: {
+      data: components['schemas']['HealthView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeHeapDump: {
@@ -5410,6 +6010,10 @@ export interface components {
       data: components['schemas']['IncidentLinkedAlert'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListItemCatalogView: {
+      data: components['schemas']['ItemCatalogView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListMaintenanceWindow: {
       data: components['schemas']['MaintenanceWindow'][];
       meta: components['schemas']['QueryMeta'];
@@ -5438,6 +6042,10 @@ export interface components {
       data: components['schemas']['Slo'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListTargetView: {
+      data: components['schemas']['TargetView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListTeam: {
       data: components['schemas']['Team'][];
       meta: components['schemas']['QueryMeta'];
@@ -5452,6 +6060,10 @@ export interface components {
     };
     EnvelopeMeResponse: {
       data: components['schemas']['MeResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeMonitoringView: {
+      data: components['schemas']['MonitoringView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopePrivacyJobView: {
@@ -5520,6 +6132,10 @@ export interface components {
     };
     EnvelopeSloSeries: {
       data: components['schemas']['SloSeries'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeTargetView: {
+      data: components['schemas']['TargetView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTeamNotifications: {
@@ -5731,6 +6347,16 @@ export interface components {
     HealthSeries: {
       ts: string[];
       value: (number | null)[];
+    };
+    HealthView: {
+      driver_in_use: Untrusted | null;
+      driver_support: string;
+      driver_version: Untrusted | null;
+      items: components['schemas']['ItemHealthView'][];
+      server_version: string | null;
+      server_version_text: Untrusted | null;
+      status: components['schemas']['StatusView'];
+      target_id: string;
     };
     HeapDump: {
       agent_path: Untrusted | null;
@@ -6157,6 +6783,27 @@ export interface components {
       error_rate: boolean | null;
       p95: boolean | null;
     };
+    InstanceView: {
+      enabled: boolean;
+      /** @description The DATABASE entity of the instance (unsigned decimal) */
+      entity_id: string;
+      items: components['schemas']['ItemView'][];
+      /** Format: date-time */
+      last_check_at: string | null;
+      name: Untrusted;
+      /** Format: date-time */
+      next_check_at: string | null;
+      /** @enum {string} */
+      overall: 'ok' | 'warning' | 'critical' | 'unknown';
+      reason: string | null;
+      /** @description instance (the entity itself) or cluster_member */
+      role: string;
+      server_version: string | null;
+      /** @enum {string} */
+      state: 'pending' | 'connected' | 'backoff' | 'disabled' | 'runner_disabled';
+      variant: string;
+      vendor: string;
+    };
     IssueTokenRequest: {
       /**
        * Format: int32
@@ -6189,6 +6836,66 @@ export interface components {
       token: string;
       /** Format: uuid */
       token_id: string;
+    };
+    ItemCatalogView: {
+      /** Format: int64 */
+      default_interval_seconds: number;
+      enabled_by_default: boolean;
+      id: string;
+      /** Format: int64 */
+      minimum_interval_seconds: number;
+      /** @description false: always collected (the connection item) */
+      optional: boolean;
+      vendors: string[];
+    };
+    ItemHealthView: {
+      /** @description The database's own message, scrubbed of the password */
+      detail: Untrusted | null;
+      /** Format: int64 */
+      duration_ms: number;
+      /** @description server_version, version, driver, driver_version, driver_support, ... */
+      facts: {
+        [key: string]: Untrusted;
+      };
+      hint: string | null;
+      item: string;
+      /** Format: date-time */
+      last_ok_at: string | null;
+      /** Format: date-time */
+      last_run_at: string | null;
+      /** Format: date-time */
+      next_run_at: string | null;
+      reason: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'critical' | 'unknown';
+    };
+    ItemSettingRequest: {
+      /** @description Collect the item; the connection item cannot be turned off */
+      enabled?: boolean;
+      /**
+       * Format: int32
+       * @description Interval in seconds (at least the item's minimum, at most 86400)
+       */
+      interval_seconds?: number;
+    };
+    ItemView: {
+      item: string;
+      /** Format: date-time */
+      last_ok_at: string | null;
+      /** Format: date-time */
+      last_run_at: string | null;
+      reason: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'critical' | 'unknown';
+    };
+    JarView: {
+      file: Untrusted;
+      note: string | null;
+      sha256: string | null;
+      /** Format: int64 */
+      size_bytes: number;
+      vendor: string | null;
+      version: Untrusted | null;
     };
     JobTable: {
       done: boolean;
@@ -6421,6 +7128,16 @@ export interface components {
       session_expires_at: string;
       user: components['schemas']['UserView'];
     };
+    MetricCatalogName: {
+      /** Format: int64 */
+      dropped_points_24h: number;
+      entity_kind: string;
+      kind: string;
+      name: Untrusted;
+      /** Format: int64 */
+      series_count: number;
+      unit: string | null;
+    };
     MetricName: {
       kind: string;
       labels: {
@@ -6431,6 +7148,71 @@ export interface components {
       metric: Untrusted;
       name: Untrusted;
       unit: string | null;
+    };
+    MetricQueryError: {
+      code: string;
+      field: string;
+      message: string;
+      reason: string;
+    };
+    MetricQueryItem: {
+      filters?: {
+        [key: string]: string[];
+      };
+      group_by?: string[];
+      id?: string;
+      /** @description The metric name */
+      name: string;
+      /** @enum {string} */
+      space_aggregation?: 'avg' | 'sum' | 'min' | 'max' | 'count';
+      /** @enum {string} */
+      time_aggregation?: 'avg' | 'sum' | 'min' | 'max' | 'last';
+    };
+    MetricQueryRequest: {
+      /**
+       * @description Range start, ISO-8601 UTC
+       * @example 2026-12-07T09:00:00Z
+       */
+      from: string;
+      /** @description 1 to 10 queries */
+      queries: components['schemas']['MetricQueryItem'][];
+      /** @description 10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps) */
+      step?: string;
+      /** @description Range end, exclusive, at most 366 days after from */
+      to: string;
+    };
+    MetricQueryResponse: {
+      results: components['schemas']['MetricQueryResult'][];
+    };
+    MetricQueryResult: {
+      error: components['schemas']['MetricQueryError'] | null;
+      id: string;
+      kind: string | null;
+      name: Untrusted;
+      series: components['schemas']['MetricQuerySeries'][];
+      /** Format: int32 */
+      series_read: number;
+      source: string | null;
+      /** Format: int64 */
+      step_seconds: number;
+      timestamps: string[];
+      truncated: boolean;
+      unit: string | null;
+      warnings: components['schemas']['MetricQueryWarning'][];
+    };
+    MetricQuerySeries: {
+      group: {
+        [key: string]: Untrusted;
+      };
+      values: (number | null)[];
+    };
+    MetricQueryWarning: {
+      code: string;
+      /** Format: date-time */
+      last_at: string;
+      /** Format: int64 */
+      points: number;
+      reason: string;
     };
     MetricSeries: {
       kind: string | null;
@@ -6444,6 +7226,23 @@ export interface components {
       ts: string[];
       unit: string | null;
       value: (number | null)[];
+    };
+    MetricTagKey: {
+      key: Untrusted;
+      reserved: boolean;
+    };
+    MonitoringView: {
+      entity_id: string;
+      instances: components['schemas']['InstanceView'][];
+      /** Format: date-time */
+      last_check_at: string | null;
+      monitored: boolean;
+      /**
+       * @description The worst status of the monitored instances; unknown when none
+       * @enum {string}
+       */
+      overall: 'ok' | 'warning' | 'critical' | 'unknown';
+      reason: string | null;
     };
     Outage: {
       /** Format: date-time */
@@ -7034,6 +7833,10 @@ export interface components {
       data: components['schemas']['Dashboard'];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeEntityDetail: {
+      data: components['schemas']['EntityDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeErrorGroupDetail: {
       data: components['schemas']['ErrorGroupDetail'];
       meta: components['schemas']['QueryMeta'];
@@ -7072,6 +7875,14 @@ export interface components {
     };
     ResponseEnvelopeListConfigChange: {
       data: components['schemas']['ConfigChange'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListEntity: {
+      data: components['schemas']['Entity'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListEntityRelation: {
+      data: components['schemas']['EntityRelation'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListErrorGroup: {
@@ -7114,8 +7925,16 @@ export interface components {
       data: components['schemas']['LogRow'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListMetricCatalogName: {
+      data: components['schemas']['MetricCatalogName'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListMetricName: {
       data: components['schemas']['MetricName'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListMetricTagKey: {
+      data: components['schemas']['MetricTagKey'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListReportSummary: {
@@ -7130,8 +7949,16 @@ export interface components {
       data: components['schemas']['SqlStats'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListString: {
+      data: string[];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeLogHistogram: {
       data: components['schemas']['LogHistogram'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeMetricQueryResponse: {
+      data: components['schemas']['MetricQueryResponse'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeOverview: {
@@ -7636,6 +8463,22 @@ export interface components {
       timeouts?: (number | null)[];
       ts: string[];
     };
+    StatusView: {
+      /** Format: date-time */
+      connected_since: string | null;
+      /** Format: int32 */
+      consecutive_failures: number;
+      hint: string | null;
+      /** Format: date-time */
+      last_check_at: string | null;
+      /** Format: date-time */
+      next_check_at: string | null;
+      /** @enum {string} */
+      overall: 'ok' | 'warning' | 'critical' | 'unknown';
+      reason: string | null;
+      /** @enum {string} */
+      state: 'pending' | 'connected' | 'backoff' | 'disabled' | 'runner_disabled';
+    };
     StorageDeadLetter: {
       /** Format: int64 */
       blocks: number;
@@ -7702,6 +8545,99 @@ export interface components {
       /** Format: int64 */
       segments: number | null;
     };
+    TargetItemView: {
+      /** Format: int64 */
+      effective_interval_seconds: number;
+      enabled: boolean;
+      id: string;
+      /** Format: int32 */
+      interval_seconds: number | null;
+    };
+    TargetRequest: {
+      /** @description AWS variants only */
+      aws_region?: string;
+      /** @description PEM CA bundle (verify_full only). On update: absent keeps it, an empty text removes it */
+      ca_bundle?: string;
+      /** @description AWS variants only; needs cluster_identifier */
+      cluster_endpoint?: string;
+      /** @description AWS variants only; needs aws_region */
+      cluster_identifier?: string;
+      /** @description The initial database (not Oracle) */
+      database?: string;
+      /** @description auto (default), shipped, or a jar file name of the driver directory */
+      driver?: string;
+      enabled?: boolean;
+      /** @description DNS name or IP address; for AWS the instance endpoint */
+      host: string;
+      /** @description Per collection item id */
+      items?: {
+        [key: string]: components['schemas']['ItemSettingRequest'];
+      };
+      name: string;
+      /** @description Oracle only (required there) */
+      oracle_service?: string;
+      /** @description Write-only. Required on create, and on update when the destination (vendor, host, port, service, account, CA bundle) changes or TLS gets weaker */
+      password?: string;
+      /**
+       * Format: int32
+       * @description 1 to 65535; the vendor default when absent
+       */
+      port?: number;
+      /** @description AWS variants only; needs cluster_identifier */
+      reader_endpoint?: string;
+      /** @enum {string} */
+      tls_mode?: 'verify_full' | 'require' | 'native_encryption' | 'disable';
+      username: string;
+      /** @enum {string} */
+      variant?: 'self_hosted' | 'aws_rds' | 'aws_aurora';
+      /** @enum {string} */
+      vendor: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle';
+    };
+    TargetView: {
+      aws_region: string | null;
+      ca_bundle: components['schemas']['CaBundleView'] | null;
+      cluster_endpoint: Untrusted | null;
+      /** @description The AWS cluster entity (unsigned decimal), or null */
+      cluster_entity_id: string | null;
+      cluster_identifier: Untrusted | null;
+      /** Format: date-time */
+      created_at: string;
+      created_by: Untrusted | null;
+      database: Untrusted | null;
+      /** @description auto, shipped or a jar file name */
+      driver: Untrusted;
+      /** @description The driver of the current or last connection */
+      driver_in_use: Untrusted | null;
+      /** @enum {string} */
+      driver_support: 'supported' | 'unverified' | 'unsupported' | 'unknown';
+      driver_version: Untrusted | null;
+      enabled: boolean;
+      /** @description The DATABASE entity of the instance (unsigned decimal) */
+      entity_id: string;
+      host: Untrusted;
+      identity_key: Untrusted;
+      items: components['schemas']['TargetItemView'][];
+      name: Untrusted;
+      oracle_service: Untrusted | null;
+      /** @description Always true: the password is write-only */
+      password_set: boolean;
+      /** Format: int32 */
+      port: number;
+      reader_endpoint: Untrusted | null;
+      server_version: string | null;
+      server_version_text: Untrusted | null;
+      status: components['schemas']['StatusView'];
+      target_id: string;
+      tls_mode: string;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by: Untrusted | null;
+      username: Untrusted;
+      variant: string;
+      vendor: string;
+      /** @description cluster_endpoint_host, aws_host_self_hosted */
+      warnings: string[];
+    };
     Team: {
       /** @description The applications of the team's services that the caller may see (groups resolved now) */
       app_ids: number[];
@@ -7712,6 +8648,10 @@ export interface components {
       /** @description Whether the caller belongs to it */
       mine: boolean;
       name: Untrusted;
+    };
+    TeamEntitiesRequest: {
+      /** @description The complete new set of database entity ids, at most 200 */
+      entity_ids: string[];
     };
     TeamMember: {
       /**
@@ -7778,6 +8718,30 @@ export interface components {
       apps?: number[];
       /** @description Application group names (1 to 64 characters); a group also covers the applications put into it later */
       groups?: string[];
+    };
+    TestRequest: {
+      aws_region?: string;
+      ca_bundle?: string;
+      cluster_endpoint?: string;
+      cluster_identifier?: string;
+      database?: string;
+      driver?: string;
+      host: string;
+      oracle_service?: string;
+      /** @description Write-only; may be absent with target_id for the same destination */
+      password?: string;
+      /** Format: int32 */
+      port?: number;
+      reader_endpoint?: string;
+      /** @description A saved target whose password is used when none is given */
+      target_id?: string;
+      /** @enum {string} */
+      tls_mode?: 'verify_full' | 'require' | 'native_encryption' | 'disable';
+      username: string;
+      /** @enum {string} */
+      variant?: 'self_hosted' | 'aws_rds' | 'aws_aurora';
+      /** @enum {string} */
+      vendor: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle';
     };
     TestResultView: {
       delivered: boolean;
@@ -8129,11 +9093,21 @@ export interface components {
       /** @description A new URL or recipient list (re-entered in full) */
       target?: string;
     };
+    UsedByView: {
+      name: Untrusted;
+      target_id: string;
+    };
     UserView: {
       id: string;
       permissions: 'pii.view'[];
       roles: ('viewer' | 'operator' | 'admin')[];
       username: Untrusted;
+    };
+    VendorDriversView: {
+      candidates: components['schemas']['CandidateView'][];
+      /** @description Whether the server ships a driver for the vendor */
+      shipped: boolean;
+      vendor: string;
     };
     VersionRef: {
       version: Untrusted | null;
@@ -8644,6 +9618,280 @@ export interface operations {
       };
     };
   };
+  admin_entities_aliases_add: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['EntityAliasRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeEntityDetail'];
+        };
+      };
+    };
+  };
+  admin_entities_aliases_remove: {
+    parameters: {
+      query: {
+        alias: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeEntityDetail'];
+        };
+      };
+    };
+  };
+  admin_entities_tags_replace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['EntityTagsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeEntityDetail'];
+        };
+      };
+    };
+  };
+  integrations_drivers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDriversView'];
+        };
+      };
+    };
+  };
+  integrations_items: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListItemCatalogView'];
+        };
+      };
+    };
+  };
+  integrations_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListTargetView'];
+        };
+      };
+    };
+  };
+  integrations_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TargetRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTargetView'];
+        };
+      };
+    };
+  };
+  integrations_test: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TestRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTestResultView'];
+        };
+      };
+    };
+  };
+  integrations_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTargetView'];
+        };
+      };
+    };
+  };
+  integrations_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TargetRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTargetView'];
+        };
+      };
+    };
+  };
+  integrations_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  integrations_health: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHealthView'];
+        };
+      };
+    };
+  };
   admin_pending_registrations_list: {
     parameters: {
       query?: {
@@ -9000,6 +10248,54 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeAdminTeamDetail'];
+        };
+      };
+    };
+  };
+  admin_teams_entities_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListEntity'];
+        };
+      };
+    };
+  };
+  admin_teams_entities_replace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        teamId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TeamEntitiesRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListEntity'];
         };
       };
     };
@@ -11601,6 +12897,110 @@ export interface operations {
       };
     };
   };
+  database_monitoring: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMonitoringView'];
+        };
+      };
+    };
+  };
+  entities_list: {
+    parameters: {
+      query?: {
+        /** @description service, instance, host or database */
+        kind?: 'service' | 'instance' | 'host' | 'database';
+        /** @description Part of the name or identity, ignoring case */
+        q?: string;
+        /** @description key:value, repeated */
+        tag?: string[];
+        /** @description A team id (UUIDv4) or mine (the teams of the caller): entities that belong to it, assigned or through their applications */
+        team?: string;
+        /** @description The service and instances of this application */
+        app_id?: number;
+        /** @description The entity of this instance */
+        instance_id?: number;
+        cursor?: string;
+        /** @description Rows of a page, at most 200 (default 50) */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListEntity'];
+        };
+      };
+    };
+  };
+  entities_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Unsigned decimal entity id */
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeEntityDetail'];
+        };
+      };
+    };
+  };
+  entities_relations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Unsigned decimal entity id */
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListEntityRelation'];
+        };
+      };
+    };
+  };
   events_create: {
     parameters: {
       query?: never;
@@ -12487,6 +13887,103 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeAppMap'];
+        };
+      };
+    };
+  };
+  metrics_names_list: {
+    parameters: {
+      query?: {
+        /** @description Name prefix */
+        prefix?: string | null;
+        /** @description service, instance, host or database */
+        entity_kind?: string | null;
+        limit?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListMetricCatalogName'];
+        };
+      };
+    };
+  };
+  metrics_query: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['MetricQueryRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeMetricQueryResponse'];
+        };
+      };
+    };
+  };
+  metrics_tag_keys_list: {
+    parameters: {
+      query: {
+        name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListMetricTagKey'];
+        };
+      };
+    };
+  };
+  metrics_tag_values_list: {
+    parameters: {
+      query: {
+        name: string;
+        key: string;
+        prefix?: string | null;
+        limit?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListString'];
         };
       };
     };

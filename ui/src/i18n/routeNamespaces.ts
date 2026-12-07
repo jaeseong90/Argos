@@ -18,10 +18,12 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   // User-defined dashboards (ADR-0010 C-266): the list, and a dashboard whose XLog and active
   // widgets draw with the XLog canvas and the active bars (their texts are in xlog and active).
   dashboards: ['dashboards'],
-  'custom-dashboard': ['dashboards', 'xlog', 'active'],
+  // The metric query widget (ADR-0011 C-295 (2)) uses the metrics texts.
+  'custom-dashboard': ['dashboards', 'xlog', 'active', 'metrics'],
   // The XLog panel of the dashboard (docs/15 §9.13) draws with the XLog canvas and its texts.
   // The SLO line of the dashboard (ADR-0010 C-285 (9)) uses the SLO texts.
-  dashboard: ['dashboard', 'xlog', 'slos'],
+  // The Related panel (ADR-0011 C-295 (1)) uses the entity texts.
+  dashboard: ['dashboard', 'xlog', 'slos', 'entities'],
   xlog: ['xlog'],
   // The Logs tab of the transaction detail (ADR-0010 C-280).
   transaction: ['tx', 'logs'],
@@ -51,7 +53,7 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   // Instance list and detail (WO-37).
   instances: ['instance'],
   // The commands, environment dump and thread dump parts use the command texts (lane C).
-  instance: ['instance', 'commands'],
+  instance: ['instance', 'commands', 'entities'],
   // Application map (C-266, F-U11): the application's map and the map of an environment.
   map: ['map'],
   'global-map': ['map'],
@@ -76,14 +78,22 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-apps': ['admin'],
   'admin-pending': ['admin'],
   'admin-instances': ['admin'],
+  // Database monitoring targets (ADR-0011 C-295 (4)); the confirmation dialog uses admin texts.
+  'admin-integrations': ['admin', 'integrations'],
   'admin-tokens': ['admin'],
   'admin-users': ['admin'],
-  'admin-teams': ['admin', 'alerts'],
+  // The team databases tab (ADR-0011 C-295 (1)) uses the entity texts.
+  'admin-teams': ['admin', 'alerts', 'entities'],
   licenses: ['admin'],
   about: ['admin'],
   'admin-config': ['admin'],
   'admin-audit': ['admin'],
   'admin-privacy': ['admin'],
+  // The Databases area (ADR-0011 C-295 (5)): the database list and one database.
+  databases: ['databases'],
+  database: ['databases'],
+  // The metrics explorer (ADR-0011 C-295 (2)).
+  metrics: ['metrics'],
   // Global search (WO-39 lane B).
   search: ['search'],
   // /tx/:txId deep-link alias (routeTree.tsx), before it redirects to the transaction screen.

@@ -12,6 +12,16 @@
       "placeholder": "Select an application",
       "globalHint": "Choose an application from the overview"
     },
+    "database": {
+      "label": "Database",
+      "all": "All databases",
+      "placeholder": "Select a database",
+      "empty": "No database found",
+      "loading": "Loading databases…",
+      "error": "The databases could not be loaded.",
+      "more": "Showing the first {{count, number}}. Type to search all databases.",
+      "searching": "Searching…"
+    },
     "env": {
       "label": "Environment",
       "all": "All environments",
@@ -50,7 +60,9 @@
       "time": "The time range does not apply to this screen.",
       "kind": "The request kind does not apply to this screen."
     },
-    "context": "Application and environment"
+    "context": "Application and environment",
+    "contextDatabase": "Database and environment",
+    "contextEnv": "Environment"
   },
   "role": {
     "viewer": "Viewer",
@@ -62,21 +74,26 @@
     "label": "Main menu",
     "collapse": "Collapse menu",
     "expand": "Expand menu",
-    "group": {
-      "global": "All",
-      "monitor": "Monitoring",
-      "analysis": "Analysis",
+    "area": {
+      "overview": "Overview",
+      "apm": "APM",
+      "databases": "Databases",
+      "infrastructure": "Infrastructure",
       "logs": "Logs",
       "alerts": "Alerts",
+      "dashboards": "Dashboards",
       "admin": "Administration"
     },
-    "appRequired": "Choose an application to open these screens",
+    "currentArea": "(current area)",
+    "appRequired": "Choose an application on the overview",
+    "lastApp": "Opens",
     "healthBadge_one": "{{count}} alert setup problem",
     "healthBadge_other": "{{count}} alert setup problems"
   },
   "menuLabel": {
     "adminPending": "Approvals",
     "adminInstances": "Agent instances",
+    "adminIntegrations": "DB monitoring",
     "alertRouting": "Routing",
     "alertChannels": "Channels",
     "alertMaintenance": "Maintenance"
@@ -129,7 +146,11 @@
     "slos": "SLOs",
     "slo": "SLO",
     "incidents": "Incidents",
-    "incident": "Incident"
+    "incident": "Incident",
+    "databases": "Databases",
+    "database": "Database",
+    "metrics": "Metrics explorer",
+    "adminIntegrations": "Database monitoring"
   },
   "pending": {
     "title": "{{screen}} is not available yet",

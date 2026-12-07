@@ -178,12 +178,12 @@ class AlertApiInputTest {
 
     List<AlertRuleDtos.Template> templates =
         DefaultTemplates.standard().all().stream().map(AlertRuleDtos.Template::of).toList();
-    // 14 recommended templates, the stuck request template (C-285 (7)) and the JVM crash template,
-    // applied only when chosen (C-282 (2)).
-    assertThat(templates).hasSize(16);
+    // 14 recommended templates, the stuck request template (C-285 (7)), and the JVM crash and
+    // database status templates, applied only when chosen (C-282 (2), ADR-0011 C-295 (3)).
+    assertThat(templates).hasSize(17);
     assertThat(templates.stream().filter(tpl -> tpl.appliesWhen().equals("manual")))
         .extracting(AlertRuleDtos.Template::key)
-        .containsExactly("jvm_crash");
+        .containsExactly("jvm_crash", "db_status");
     assertThat(templates)
         .allSatisfy(
             tpl -> {

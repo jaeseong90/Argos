@@ -153,7 +153,12 @@ export function AppSelect({
   }, [apps, recentAppIds, recentLabel, allLabel]);
 
   return (
-    <span className="app-select" data-testid="app-select">
+    // app-select--chosen: an application is chosen (not "All applications"); the top bar gives
+    // that state the primary colour, so the scope reads at a glance (shell.css).
+    <span
+      className={value !== null ? 'app-select app-select--chosen' : 'app-select'}
+      data-testid="app-select"
+    >
       <Select<number, SearchableOption | OptionGroup>
         className="app-select__select"
         aria-label={t('component.appSelect.label')}

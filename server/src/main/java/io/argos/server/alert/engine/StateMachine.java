@@ -281,6 +281,51 @@ public final class StateMachine {
     return out;
   }
 
+  /**
+   * Ends a group of a {@code metric_query} rule that stopped reporting (ADR-0011 C-295 (3)): a
+   * FIRING or ACKED unit resolves (reason {@code target_gone}); a NO_DATA unit resolves too, with a
+   * RESOLVED notice that closes its no-data notice; a PENDING unit returns to OK ({@code cleared}).
+   *
+   * @return the changes (empty for OK or RESOLVED)
+   */
+  public static List<Change> expireGroup(UnitState s, long nowMs) {
+    List<Change> out = new ArrayList<>();
+    switch (s.state) {
+      case FIRING, ACKED -> {
+        s.value = null;
+        resolve(s, AlertNotification.Kind.RESOLVED, nowMs, out, AlertReason.TARGET_GONE);
+      }
+      case NO_DATA -> {
+        int since = seconds(nowMs - s.stateSinceMs);
+        Severity sev = s.severity;
+        s.value = null;
+        s.beforeNoData = null;
+        s.severityBeforeNoData = null;
+        out.add(
+            move(
+                s,
+                AlertState.RESOLVED,
+                sev,
+                AlertNotification.Kind.RESOLVED,
+                true,
+                nowMs,
+                since,
+                AlertReason.TARGET_GONE));
+        s.pendingSinceMs = -1;
+        s.recoverSinceMs = -1;
+        s.deescalateTo = null;
+        s.lastNotifiedMs = nowMs;
+      }
+      case PENDING -> {
+        s.pendingSinceMs = -1;
+        s.threshold = null;
+        out.add(move(s, AlertState.OK, null, null, true, nowMs, 0, AlertReason.CLEARED));
+      }
+      default -> {}
+    }
+    return out;
+  }
+
   private static void noValue(RuleSpec rule, UnitState s, long nowMs, List<Change> out) {
     switch (rule.noData()) {
       case IGNORE -> {

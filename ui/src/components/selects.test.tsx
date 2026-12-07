@@ -141,6 +141,16 @@ describe('AppSelect (docs/15 §6.5, 05 §2.0-6)', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it('marks a chosen application on its wrapper, not "All applications" (top bar scope)', () => {
+    const { rerender } = render(
+      <AppSelect apps={APPS} value={null} onChange={vi.fn()} allLabel="All applications" />,
+      { wrapper },
+    );
+    expect(screen.getByTestId('app-select')).not.toHaveClass('app-select--chosen');
+    rerender(<AppSelect apps={APPS} value={2} onChange={vi.fn()} allLabel="All applications" />);
+    expect(screen.getByTestId('app-select')).toHaveClass('app-select--chosen');
+  });
+
   it('T-UI-005 renders collected app and environment names as text', async () => {
     const apps = XSS_PAYLOADS.map((payload, index) => ({
       app_id: index + 1,

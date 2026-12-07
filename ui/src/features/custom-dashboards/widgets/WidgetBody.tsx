@@ -7,6 +7,7 @@ import type { Widget } from '../definition';
 import { ActiveWidget } from './ActiveWidget';
 import { AlertsWidget } from './AlertsWidget';
 import type { WidgetEnv } from './data';
+import { MetricQueryWidget } from './MetricQueryWidget';
 import { NoteWidget } from './NoteWidget';
 import { NumberWidget } from './NumberWidget';
 import { TableWidget, TopListWidget } from './StatsWidgets';
@@ -48,5 +49,15 @@ export function WidgetBody({ widget, title, env, height }: WidgetBodyProps) {
       return <AlertsWidget app={widget.options.app} env={env} />;
     case 'note':
       return <NoteWidget text={widget.options.text} />;
+    case 'metric_query':
+      // The chart's legend and axis take about 56 px under the plot (as the time series).
+      return (
+        <MetricQueryWidget
+          title={title}
+          options={widget.options}
+          env={env}
+          height={Math.max(60, height - 56)}
+        />
+      );
   }
 }

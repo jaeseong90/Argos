@@ -97,6 +97,9 @@ argos.commands.ttl	duration	1m
 argos.demo.enabled	boolean	false
 argos.instance.archive-after	duration	7d
 argos.instance.purge-after	duration	30d
+argos.integrations.driver-dir	string	/data/drivers
+argos.integrations.enabled	boolean	true
+argos.integrations.work-dir	string	data/integrations
 argos.jwt-key	string	(none)
 argos.jwt-key-file	string	conf/jwt.key
 argos.jwt-previous-key	string	(none)

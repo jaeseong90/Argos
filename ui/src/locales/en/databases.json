@@ -1,0 +1,151 @@
+{
+  "list": {
+    "title": "Databases",
+    "description": "Database servers the applications connect to, discovered from the agents, and the ones registered for monitoring.",
+    "register": "Register a database",
+    "search": "Search databases by name or address",
+    "searchPlaceholder": "Name or address",
+    "vendorLabel": "Vendor",
+    "vendorAll": "All vendors",
+    "monitoringLabel": "Monitoring",
+    "monitoringAll": "Any monitoring state",
+    "caption": "Databases",
+    "summary": {
+      "total_one": "{{count, number}} database",
+      "total_other": "{{count, number}} databases",
+      "monitored_one": "{{count, number}} monitored",
+      "monitored_other": "{{count, number}} monitored",
+      "unmonitored_one": "{{count, number}} not monitored",
+      "unmonitored_other": "{{count, number}} not monitored",
+      "more": "more exist"
+    },
+    "loadMore": "Load more",
+    "loadingMore": "Loading more…",
+    "more": "More databases exist than are loaded. Load more, or search by name or address.",
+    "cap": "The first {{count, number}} databases are loaded. Search by name or address to find the others.",
+    "filtersPartial": "The vendor and monitoring filters apply to the loaded databases only.",
+    "moreError": "The next databases could not be loaded.",
+    "healthError": "The last connection checks of the monitored databases could not be read; they show as Monitored.",
+    "cluster_one": "Cluster · {{count, number}} member",
+    "cluster_other": "Cluster · {{count, number}} members",
+    "col": {
+      "name": "Name",
+      "vendor": "Vendor",
+      "address": "Address",
+      "monitoring": "Monitoring",
+      "usedBy": "Used by",
+      "lastSeen": "Last seen",
+      "actions": "Monitoring setup"
+    },
+    "usedByMore": "+{{count, number}} more",
+    "usedByNone": "None reported",
+    "usedByOpen": "Open to see",
+    "usedByLoading": "Loading…",
+    "usedByError": "Not available",
+    "setUp": "Set up monitoring",
+    "settings": "Monitoring settings",
+    "empty": {
+      "title": "No databases yet",
+      "description": "Databases appear here when an application with the Argos agent connects to one, or when an administrator registers one for monitoring.",
+      "descriptionAdmin": "Databases appear here when an application with the Argos agent connects to one, or when you register one for monitoring."
+    },
+    "noMatch": {
+      "title": "No database matches",
+      "description": "Change the search or the filters."
+    },
+    "teamEmpty": {
+      "title": "No database for the chosen team",
+      "description": "The team filter keeps the databases assigned to the team and the ones its applications use.",
+      "action": "Show all teams"
+    }
+  },
+  "vendor": {
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL",
+    "sqlserver": "SQL Server",
+    "oracle": "Oracle",
+    "other": "Other"
+  },
+  "monitoring": {
+    "monitored": "Monitored",
+    "unmonitored": "Not monitored",
+    "health": {
+      "ok": "OK",
+      "warning": "Warning",
+      "critical": "Critical",
+      "unknown": "Unknown",
+      "no_recent": "No recent check"
+    },
+    "tooltip": {
+      "unmonitored": "Known from the applications' connections. Argos does not connect to it.",
+      "monitored": "Registered for monitoring. The last connection check is not shown.",
+      "ok": "Argos connects to it with the registered account; the last check passed.",
+      "warning": "The last check passed with a warning: some items cannot be collected.",
+      "critical": "The last check failed: Argos cannot connect to this database or read from it.",
+      "unknown": "The last check could not tell the state of this database.",
+      "no_recent": "No connection check in the last 15 minutes: the target may be new, turned off, or its checks stopped."
+    }
+  },
+  "detail": {
+    "back": "All databases",
+    "identity": "Identity",
+    "vendor": "Vendor",
+    "address": "Address",
+    "identityKey": "Identity key",
+    "copyIdentityKey": "Copy the identity key",
+    "env": "Environment",
+    "firstSeen": "First seen",
+    "lastSeen": "Last seen",
+    "sources": "Known from",
+    "teams": "Teams",
+    "aliases": "Also known as",
+    "cluster": "Cluster",
+    "memberOf": "Member of",
+    "members_one": "{{count, number}} member instance",
+    "members_other": "{{count, number}} member instances",
+    "source": {
+      "agent": "Agent",
+      "discovery": "Application connections",
+      "integration": "Monitoring registration",
+      "admin": "Administrator"
+    },
+    "tags": "Tags",
+    "tagsEmpty": "No tags.",
+    "tagKey": "Key",
+    "tagValue": "Value",
+    "related": "Related services",
+    "usedBy": "Used by",
+    "usedByEmpty": "No application has reported a connection to this database yet.",
+    "hostedOn": "Runs on host",
+    "clusterMembers": "Cluster members",
+    "memberOfCluster": "Member of cluster",
+    "other": "Other relations",
+    "relation": {
+      "uses": "uses",
+      "hosted_on": "runs on",
+      "calls": "calls",
+      "instance_of": "instance of",
+      "runs_on": "runs on",
+      "member_of": "member of",
+      "other": "related to"
+    },
+    "relatedError": "The related entities could not be loaded.",
+    "relatedCut": "{{count, number}} relations are shown; the rest are left out.",
+    "unnamed": "Entity {{id}}",
+    "monitoringTitle": "Monitoring",
+    "unmonitoredText": "Argos knows this database from the connections of the applications that use it. It is not monitored: Argos does not connect to it.",
+    "unmonitoredAdmin": "Register it under Administration › Database monitoring with a read-only account, and Argos checks its connection on every cycle.",
+    "unmonitoredAsk": "An administrator can register it for monitoring under Administration › Database monitoring.",
+    "monitoredText": "Argos connects to this database with the registered read-only account and checks it on every cycle.",
+    "lastCheck": "Last check",
+    "noCheck": "No connection check in the last 15 minutes.",
+    "checkUnavailable": "The last connection check could not be read.",
+    "notCollected": "Query metrics, active sessions, locks and execution plans are not collected yet.",
+    "openSettings": "Open Database monitoring",
+    "registerAction": "Register for monitoring",
+    "notFound": {
+      "title": "Database not found",
+      "description": "It does not exist, was removed after 90 days without a connection, or you may not see it."
+    }
+  }
+}

@@ -19,11 +19,12 @@ import java.util.regex.Pattern;
  *
  * <p>Tables (names without the configured prefix): {@code xlog} ({@code xlog_days}), {@code
  * profile_step} ({@code profile_days}), {@code sql_stat_raw} and {@code ext_stat_raw} ({@code
- * stat_raw_days}), {@code metric} and {@code gc_events} ({@code metric_raw_days}, ADR-0010 C-282
- * (1)), every {@code <name>_1m} or {@code <name>_1m_v<n>} ({@code rollup_1m_days}) and every {@code
- * <name>_1h} or {@code <name>_1h_v<n>} ({@code rollup_1h_days}; the {@code _v<n>} names are rebuilt
- * rollups switched in by an alias, 13 §13.2). Staging tables ({@code _rebuild}, {@code _backfill})
- * and every other table are left alone.
+ * stat_raw_days}), {@code metric}, {@code gc_events} ({@code metric_raw_days}, ADR-0010 C-282 (1))
+ * and {@code metric_point} (the generic metric store, ADR-0011 C-290), every {@code <name>_1m} or
+ * {@code <name>_1m_v<n>} ({@code rollup_1m_days}) and every {@code <name>_1h} or {@code
+ * <name>_1h_v<n>} ({@code rollup_1h_days}; the {@code _v<n>} names are rebuilt rollups switched in
+ * by an alias, 13 §13.2). Staging tables ({@code _rebuild}, {@code _backfill}) and every other
+ * table are left alone.
  *
  * <p>A day partition {@code d} is outside a retention of {@code n} days when its last row has
  * expired at the start of today (UTC): {@code d + 1 + n <= today}. A month partition of a 1h rollup
@@ -69,7 +70,7 @@ public final class RetentionPlanner {
       case "xlog" -> Optional.of("xlog_days");
       case "profile_step" -> Optional.of("profile_days");
       case "sql_stat_raw", "ext_stat_raw" -> Optional.of("stat_raw_days");
-      case "metric", "gc_events" -> Optional.of("metric_raw_days");
+      case "metric", "gc_events", "metric_point" -> Optional.of("metric_raw_days");
       case "logs" -> Optional.of("logs_days");
       default -> {
         if (ROLLUP_1M.matcher(table).matches()) {

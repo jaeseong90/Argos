@@ -51,6 +51,7 @@ import { usePinnedQuery } from '../history/data';
 import { CloneRuleDialog } from './CloneRuleDialog';
 import { useMetricLabel, useRuleLabels } from './labels';
 import { metricInfo } from './metricCatalog';
+import { MetricQueryCell } from './MetricQueryCell';
 import { groupRules, hasNoChannel, openByDefault, type RuleGroup } from './ruleGroups';
 
 import './rules.css';
@@ -192,11 +193,18 @@ export function AlertRulesPage() {
     {
       id: 'metric',
       header: t('alerts:rules.columns.metric'),
-      value: (rule) => metricLabel(rule.metric),
+      value: (rule) => (rule.query === null ? metricLabel(rule.metric) : rule.query.name),
       sortable: true,
       hideable: false,
       width: 160,
       grow: 1,
+      // ADR-0011 C-295 (3): a metric query rule shows the queried metric and its evaluation state.
+      render: (rule) =>
+        rule.query === null ? (
+          metricLabel(rule.metric)
+        ) : (
+          <MetricQueryCell query={rule.query} evaluation={rule.evaluation} />
+        ),
     },
     {
       id: 'thresholds',
@@ -375,7 +383,7 @@ export function AlertRulesPage() {
               },
               'data-testid': 'alert-rule-edit',
             },
-            ...(rule.target.type === 'server'
+            ...(rule.target.type === 'server' || rule.target.type === 'metric'
               ? []
               : [
                   {
@@ -429,8 +437,8 @@ export function AlertRulesPage() {
   const allOpen = groups.every(isOpen);
 
   const groupTitle = (group: RuleGroup) => {
-    if (group.kind === 'server') {
-      return <span>{labels.targetType('server')}</span>;
+    if (group.kind === 'server' || group.kind === 'metric') {
+      return <span>{labels.targetType(group.kind)}</span>;
     }
     const app = group.appId === null ? undefined : appsById.get(group.appId);
     return app === undefined ? (
@@ -630,7 +638,7 @@ export function AlertRulesPage() {
                   >
                     <span className="alert-rule-group__chevron" aria-hidden="true" />
                     <span className="alert-rule-group__name">{groupTitle(group)}</span>
-                    {group.kind === 'server' ? null : (
+                    {group.kind !== 'app' ? null : (
                       <span className="alert-rule-group__env">
                         {group.env === null ? (
                           t('alerts:rules.columns.allEnvs')

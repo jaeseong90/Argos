@@ -55,8 +55,9 @@ public record ReaderQuery(
     List<String> tables) {
 
   /**
-   * The rollup tables of V001 (13 §4) and {@code instance_stat_1h} of V003 (ADR-0010 C-212 (1));
-   * their names go through {@link RollupAliases}.
+   * The rollup tables of V001 (13 §4), {@code instance_stat_1h} of V003 (ADR-0010 C-212 (1)) and
+   * {@code metric_point_1m/1h} of V006 (ADR-0011 C-290); their names go through {@link
+   * RollupAliases}.
    */
   public static final Set<String> ROLLUP_TABLES =
       Set.of(
@@ -72,14 +73,24 @@ public record ReaderQuery(
           "ext_stat_1m",
           "ext_stat_1h",
           "metric_1m",
-          "metric_1h");
+          "metric_1h",
+          "metric_point_1m",
+          "metric_point_1h");
 
   /**
-   * The raw tables of V001 (13 §3), {@code logs} of V004 (ADR-0010 C-280) and {@code gc_events} of
-   * V005 (C-282 (1)).
+   * The raw tables of V001 (13 §3), {@code logs} of V004 (ADR-0010 C-280), {@code gc_events} of
+   * V005 (C-282 (1)) and {@code metric_point} of V006 (ADR-0011 C-290).
    */
   public static final Set<String> RAW_TABLES =
-      Set.of("xlog", "profile_step", "metric", "sql_stat_raw", "ext_stat_raw", "logs", "gc_events");
+      Set.of(
+          "xlog",
+          "profile_step",
+          "metric",
+          "sql_stat_raw",
+          "ext_stat_raw",
+          "logs",
+          "gc_events",
+          "metric_point");
 
   /** Placeholder of the segment union in an outer template. */
   public static final String SEGMENTS = "{segments}";

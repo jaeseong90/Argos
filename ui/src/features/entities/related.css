@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Related panel (docs/15 §9.2, §9.8, ADR-0011 C-295 (1)): databases and hosts side by side,
+   stacked when the card is narrow; long names and addresses wrap inside their box (the page never
+   scrolls sideways at 1366 px). Colours come from the tokens (light and dark). */
+.related-panel__groups {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (max-width: 1099px) {
+  .related-panel__groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.related-panel__group {
+  min-width: 0;
+}
+
+.related-panel__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.related-panel__count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.related-panel__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.related-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.related-panel__row + .related-panel__row {
+  border-top: 1px solid var(--color-border);
+}
+
+.related-panel__row--database {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.related-panel__primary,
+.related-panel__secondary,
+.related-panel__aliases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.related-panel__name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.related-panel__link {
+  min-width: 0;
+  color: var(--color-primary-text);
+  text-decoration: none;
+}
+
+.related-panel__link:hover,
+.related-panel__link:focus-visible {
+  text-decoration: underline;
+}
+
+.related-panel__meta {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.related-panel__meta--muted,
+.related-panel__note--muted {
+  color: var(--color-text-muted);
+}
+
+.related-panel__badge {
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.related-panel__badge--on {
+  border-color: var(--status-up);
+  color: var(--status-up-text);
+}
+
+.related-panel__badge--off {
+  color: var(--color-text-muted);
+}
+
+.related-panel__note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-sm);
+}

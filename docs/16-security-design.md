@@ -727,6 +727,8 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 | `GET /downloads/argos-agent.tar.gz`·`GET /downloads/argos-agent.jar`(에이전트 내려받기, ADR-0010 C-273) | 무인증 | | |
 | `/actuator/prometheus` | 메트릭 베어러 토큰 + IP 허용 목록(7.12) | | |
 
+메뉴 노출(15 §3.3, ADR-0011 C-293·C-295 (5)): 좌측 메뉴는 영역(전체 현황·APM·데이터베이스·로그·알림·대시보드·관리, 인프라는 3단계 전까지 숨김)으로 묶고, 항목은 위 표의 조회·변경 권한을 따라 숨긴다(서버가 어쨌든 판정). 데이터베이스 목록·DB 하나(`/databases`·`/databases/:entityId`)와 메트릭 탐색(`/metrics`)은 모든 역할의 조회 화면이며 무엇이 보이는지는 엔터티 가시성(C-289, 아래 7.11 엔터티)이 정한다. 관리 › 데이터베이스 모니터링(`/admin/integrations`, 모니터링 대상 등록·변경·연결 시험·삭제, SEC-100)은 관리자만 메뉴에 보이고 다른 역할이 주소로 열면 403 화면이다(UI 권한 키 `integrations.manage`). 역할별 메뉴의 기대표는 E2E `ui/e2e/specs/roles.spec.ts`(영역 순서 포함)와 단위 시험 T-UI-150이다.
+
 에이전트 내려받기(C-273)는 UI 정적 파일처럼 `/api` 밖의 공개 경로다(`AgentDownloadController`, `PUBLIC`, 권한은 핸들러 단위라 URL 규칙 추가 없음, DSN-12-11). 무인증으로 두는 근거: 에이전트 jar는 공개 소스의 빌드 산출물이고 설정·비밀값을 담지 않으며, 에이전트 인증은 여전히 앱별 토큰(§2)이다. 경계: 정확히 두 GET(HEAD) 경로만 제공하고 `/downloads` 아래 다른 경로는 404(UI 라우트도 아님), 세션·쿠키를 만들지 않으며 보안 헤더(§9.8)는 그대로, 동시 8건 초과는 429 `rate_limited`(`Retry-After`), 내용은 서버 빌드에 들어간 tarball뿐(디스크·사용자 입력 경로 없음). 응답 `ETag`는 SHA-256이라 운영자가 받은 파일을 대조할 수 있다.
 
 ### 7.11 객체 수준 권한
@@ -742,6 +744,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 - **변경 반영**: 범위·부여 변경은 역할 변경처럼 사용자의 세션을 모두 폐기(`role_changed`, 7.4)하고 WS는 `reauth` 뒤 4401, 감사 `APP_ACCESS_CHANGED`(before/after: `app_scope`, `app_ids`, `app_groups`). 앱 그룹 변경은 사용자 변경이 아니므로 세션을 끊지 않는다: 정책의 앱 그룹 지도(5초 캐시)를 관리자가 그룹을 바꿀 때 즉시 비우고, WS 세션 점검이 가시 집합을 다시 계산한다.
 - **누락 방지**: 계약 시험 T-SEC-49d가 OpenAPI의 `{appId}`·`{instanceId}` 경로 또는 `app` 질의 매개변수를 가진 모든 operation(관리자 전용은 관리자가 늘 `all`이라 제외)을 부여 없는 `listed` 사용자로 불러 404와 정책의 거절을 단언한다. 새 엔드포인트가 검사를 빠뜨리면 실패한다.
 - **조직(C-284 (1)~(4), SEC-95)**: 조직(`teams`, 평면, 역할 없음)의 구성원(`team_members`, 사용자당 ≤ 20)과 담당 서비스(`team_apps`, 앱 id·앱 그룹, 조직당 ≤ 200). `listed` 사용자의 범위 = 개인 부여 ∪ 속한 조직들의 담당 서비스이고, 세션 레코드(7.3)가 이 합집합을 싣는다(관리 API의 `app_access`는 개인 부여만, `team_ids`는 따로). `all`·관리자는 조직과 무관. 구성원·담당 서비스 변경과 조직 삭제는 같은 트랜잭션에서 영향받는 구성원의 범위를 전후로 계산해 **달라진 구성원만** 세션을 폐기(`role_changed`, WS `reauth` 뒤 4401), 감사 `TEAM_MEMBERS_CHANGED`·`TEAM_APPS_CHANGED`·`TEAM_DELETED`. 조직 필터 `team=<id>|mine`(전체 현황·앱 목록·전 앱 알림 이력·리포트 목록)은 볼 수 있는 앱과의 교집합만 남기며(모르는 조직 400 `filter_invalid`), `GET /teams`의 `app_ids`는 호출자가 볼 수 있는 앱만. 통지 발송은 세션이 없으므로 `AppAccessPolicy.canUserSeeApp(userId, appId)`가 현재 DB 상태(활성·미삭제, 관리자·`all`, 개인 부여 ∪ 조직 담당, 그룹은 호출 시점)로 답한다(캐시 없음). 조직 대시보드(`visibility=team`, 지정 조직 ≤ 10)는 그 조직 구성원·소유자·관리자만 읽고 그 밖은 404. 사용자 이메일(`users.email`)은 관리자 API와 본인 `/account/email`만 보이고, 본인 변경은 현재 비밀번호 확인(틀리면 로그인 실패처럼 잠금 계산), 감사에는 `email_set`만 남는다.
+- **엔터티(ADR-0011 C-289, C-295 (1))**: 엔터티 API(14 §4.23)와 범용 메트릭·알림의 엔터티 범위는 `EntityAccess` 하나로 거른다. `all` 범위(관리자 포함)는 모든 엔터티, `listed` 사용자는 볼 수 있는 앱의 서비스·인스턴스(`AppAccessPolicy`), 그 인스턴스가 도는 호스트, 볼 수 있는 서비스가 쓰는(`uses`) 데이터베이스와 자기 조직에 배정된(`team_entities`) 데이터베이스, 그리고 그런 데이터베이스와 `member_of`로 한 단계 이어진 클러스터·멤버만 본다. 볼 수 없는 엔터티는 404 `not_found`(없는 엔터티와 같다), 목록·관계에서는 말없이 빠지고 개수도 드러내지 않는다. 조직 소속은 15초마다 다시 읽는 카탈로그 문맥에서 판단한다(조직 구성원 변경 후 최대 15초, 앱 범위는 세션 레코드라 즉시). 운영자 태그·별칭·조직 배정 변경은 관리자만 하고 감사 기록을 남긴다(11.1).
 
 ### 7.12 Actuator
 
@@ -812,6 +815,8 @@ v1:<kid 16hex>:<base64url(nonce 12B)>:<base64url(ciphertext||tag 16B)>
 AES-256-GCM, nonce는 CSPRNG 12바이트(행마다 새로), AAD = `<table>:<column>:<row id>`(열 바꿔치기 방지). 복호화 실패는 `DecryptionException` → 500이 아니라 `409 secret_unavailable`(키 교체 중 안내). 구현 클래스 `io.argos.server.secrets.EnvelopeCipher`(C-226 (2)). 암호화 대상 컬럼은 `*_enc` 접미로 통일하고 JPA `AttributeConverter`로 투명 처리한다. 힙 덤프 파일은 이 봉투에 담기에 커서, 파일마다의 데이터 키만 `heap_dumps.key_enc`에 봉투로 두고 파일은 5.8의 세그먼트 형식으로 암호화한다(C-282 (3)).
 
 JVM 비정상 종료 로그(ADR-0010 C-282 (2)): `crash_reports.body_enc`는 명령 결과와 같은 봉투(gzip 후 암호화, AAD `crash_reports:body_enc:<id>`, `SecretField.CRASH_REPORT`)다. 에이전트는 hs_err 파일에서 허용 구획만 읽고(레지스터·스택 상단·명령어·메모리 맵·환경 변수·동적 라이브러리·이벤트 로그·스레드 목록 제외) 남는 줄을 SEC-20 환경 덤프 규칙으로 마스킹한 뒤 보낸다(대시 없는 `key=value`도 키 규칙). 파일은 심볼릭 링크를 따라가지 않고(`NOFOLLOW_LINKS`) 읽기만 한다. 서버는 본문을 운영자 이상에게만 복호화해 주고 `SENSITIVE_VIEW`(type `crash_report`)로 감사하며 목록(오류 첫 줄·파일 이름)은 viewer 이상·앱 범위다. 보존 90일.
+
+- DB 모니터링 계정 비밀번호(ADR-0011 C-295 (4), SEC-100): `integration_targets.password_enc`, AAD `integration_targets:password_enc:<대상 id>`(`SecretField.INTEGRATION_PASSWORD`). `secrets rekey`·`secrets verify` 대상. 쓰기 전용이며 연결 때만 복호화해 드라이버 속성으로 넘기고, 입력된 목적지에만 보낸다.
 
 ### 8.4 웹훅 HMAC 서명
 
@@ -986,7 +991,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 
 ### 11.1 이벤트 카탈로그
 
-열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 1.0 닫힌 목록 96개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3) + 조직·사용자 이메일의 USER_EMAIL_CHANGED·TEAM_CREATED·TEAM_UPDATED·TEAM_DELETED·TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED, C-284 (7) + 조직 통지·개인 구독의 TEAM_NOTIFICATION_CHANGED·USER_SUBSCRIPTIONS_CHANGED, C-284 (5)·(6) + SLO의 SLO_CREATED·SLO_CHANGED·SLO_DELETED, C-285 (9) + 장애의 INCIDENT_DECLARED·INCIDENT_UPDATED·INCIDENT_DELETED, C-285 (8) + 알림 대비의 RULE_UNACKED·MAINTENANCE_CREATED·MAINTENANCE_CHANGED·MAINTENANCE_DELETED, C-285 (2)·(4)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
+열거형 `AuditEvent`(서버 `io.argos.server.audit.AuditEvent`), 닫힌 목록 104개(C-238 (5) 최종 승인 74개 + 앱 단위 권한의 APP_ACCESS_CHANGED, C-276 + 힙 덤프의 HEAP_DUMP_REQUESTED·HEAP_DUMP_DOWNLOADED·HEAP_DUMP_DELETED, C-282 (3) + 조직·사용자 이메일의 USER_EMAIL_CHANGED·TEAM_CREATED·TEAM_UPDATED·TEAM_DELETED·TEAM_MEMBERS_CHANGED·TEAM_APPS_CHANGED, C-284 (7) + 조직 통지·개인 구독의 TEAM_NOTIFICATION_CHANGED·USER_SUBSCRIPTIONS_CHANGED, C-284 (5)·(6) + SLO의 SLO_CREATED·SLO_CHANGED·SLO_DELETED, C-285 (9) + 장애의 INCIDENT_DECLARED·INCIDENT_UPDATED·INCIDENT_DELETED, C-285 (8) + 알림 대비의 RULE_UNACKED·MAINTENANCE_CREATED·MAINTENANCE_CHANGED·MAINTENANCE_DELETED, C-285 (2)·(4) + 엔터티 카탈로그의 TEAM_ENTITIES_CHANGED·ENTITY_TAGS_CHANGED·ENTITY_ALIAS_ADDED·ENTITY_ALIAS_REMOVED, ADR-0011 C-295 (1)·C-301 + DB 모니터링 대상의 INTEGRATION_TARGET_* 4개, C-295 (4)). 단계 M = Gate 1 전, G2 = Gate 2 전. 카탈로그 스냅샷 테스트(`ST-80-1`, 커밋본 `audit-catalog.txt`)가 열거형과 이 표의 일치를 검사한다. 새 기능은 새 이름을 늘리기보다 기존 이름과 detail로 남긴다(예: 백업·복원은 ADMIN_COMMAND_EXECUTED, C-247 (5)).
 
 | 그룹 | 이벤트 | 단계 | 대상·추가 필드 |
 |---|---|---|---|
@@ -1003,6 +1008,8 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 | 민감 열람 | SENSITIVE_VIEW(type=env_dump|thread_dump|sql_params_full, tx_id?, command id?) | G2 | |
 | 내보내기 | EXPORT_CSV(view, filters, rows, `format`은 csv 또는 json: 목록·단건 내보내기 전부, 별도 EXPORT 이름 없음), AUDIT_LOG_VIEWED, AUDIT_LOG_EXPORTED | G2 | |
 | 힙 덤프(C-282 (3), 5.8) | HEAP_DUMP_REQUESTED, HEAP_DUMP_DOWNLOADED(bytes), HEAP_DUMP_DELETED | M | heap_dump(command id), instance, app |
+| DB 모니터링 대상(ADR-0011 C-295 (4), SEC-100) | INTEGRATION_TARGET_CREATED(after: 업체·variant·주소·계정·TLS 모드·드라이버 선택·CA 번들 SHA-256), INTEGRATION_TARGET_UPDATED(바뀐 필드의 before/after, 비밀번호는 `password_changed` 표시만), INTEGRATION_TARGET_DELETED(before: 필드), INTEGRATION_TARGET_TESTED(reason = 결과 상태·이유 코드, target = 주소. 저장 안 한 값의 시험도 기록) | M | integration_target(id, 이름). 비밀번호·DB가 돌려준 메시지는 넣지 않음 |
+| 엔터티 카탈로그(ADR-0011 C-295 (1)·C-301) | TEAM_ENTITIES_CHANGED(before/after: `entity_ids` 부호 없는 10진 문자열), ENTITY_TAGS_CHANGED(before/after: 운영자 태그 `tags`), ENTITY_ALIAS_ADDED(after: `alias`, 합쳐진 엔터티 `merged`), ENTITY_ALIAS_REMOVED(before: `alias`) | M | 조직 배정은 team, 그 밖은 entity(id = 부호 없는 10진, 이름) |
 | 시스템 | SETUP_COMPLETED, TLS_RELOADED, MASTER_KEY_ROTATED, SERVER_STARTED(version), MIGRATION_APPLIED(version) | M | |
 | 운영(argos-admin·야간 잡) | ROLLUP_REBUILT(date, tables, digests), CONSISTENCY_CHECKED, APDEX_REAPPLIED(C-220 (3)), ADMIN_COMMAND_EXECUTED(전용 이벤트가 없는 argos-admin 서브커맨드, target 유형 `cli`·이름 = 서브커맨드. 읽기 전용 `version`·`retention show`는 감사 생략, C-238 (10)) | M | |
 

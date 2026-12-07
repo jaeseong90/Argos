@@ -31,6 +31,7 @@ import { buildUrl, carriedState, CommonQ, DashboardQ, defaultState } from '../..
 import { useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { collectionRankingUrl } from '../admin/collection/links';
+import { RelatedPanel } from '../entities/RelatedPanel';
 import { SloSummaryLine } from '../slos/SloSummaryLine';
 
 import { DashboardCharts, panelElementId } from './charts/DashboardCharts';
@@ -306,6 +307,7 @@ export function DashboardPage() {
           realtime={realtime}
           onFilterInstance={onFilterInstance}
         />
+        <RelatedPanel subject={{ kind: 'service', appId }} data-testid="dashboard-related" />
       </>
     );
   }

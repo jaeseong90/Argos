@@ -120,6 +120,8 @@ public class AlertQueryRepository {
    *     ADR-0010 C-285 (2)), or null
    * @param maintenanceName that window's name while it exists, or null
    * @param ackExpiresAt on an ACKED row, when the acknowledgement expires (V025), or null
+   * @param groupValues the group-by values of a {@code metric_query} unit (V031, ADR-0011 C-295
+   *     (3)), empty for every other unit
    */
   public record EventRow(
       UUID id,
@@ -148,7 +150,77 @@ public class AlertQueryRepository {
       String inhibitedByRuleName,
       UUID maintenanceId,
       String maintenanceName,
-      Instant ackExpiresAt) {}
+      Instant ackExpiresAt,
+      Map<String, String> groupValues) {
+
+    /** Copies the group (its order kept). */
+    public EventRow {
+      groupValues =
+          groupValues == null || groupValues.isEmpty()
+              ? Map.of()
+              : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(groupValues));
+    }
+
+    /** An event of a unit without group values (before V031). */
+    public EventRow(
+        UUID id,
+        Instant ts,
+        UUID ruleId,
+        String ruleName,
+        Integer appId,
+        String appName,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String fromState,
+        String toState,
+        String severity,
+        Double value,
+        Double threshold,
+        Integer durationS,
+        UUID ackedBy,
+        String ackedByName,
+        String ackNote,
+        String reason,
+        String ruleMetric,
+        UUID inhibitedBy,
+        UUID inhibitedByRuleId,
+        String inhibitedByRuleName,
+        UUID maintenanceId,
+        String maintenanceName,
+        Instant ackExpiresAt) {
+      this(
+          id,
+          ts,
+          ruleId,
+          ruleName,
+          appId,
+          appName,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          fromState,
+          toState,
+          severity,
+          value,
+          threshold,
+          durationS,
+          ackedBy,
+          ackedByName,
+          ackNote,
+          reason,
+          ruleMetric,
+          inhibitedBy,
+          inhibitedByRuleId,
+          inhibitedByRuleName,
+          maintenanceId,
+          maintenanceName,
+          ackExpiresAt,
+          Map.of());
+    }
+  }
 
   /**
    * The delivery of one event to one channel.
@@ -253,7 +325,7 @@ public class AlertQueryRepository {
                 + " e.target_id, e.target_name, e.from_state, e.to_state, e.severity, e.value,"
                 + " e.threshold, e.duration_s, e.acked_by, u.username, e.ack_note, e.reason,"
                 + " r.spec->>'metric', e.inhibited_by, src.rule_id, src.name, e.maintenance_id,"
-                + " mw.name, e.ack_expires_at"
+                + " mw.name, e.ack_expires_at, e.group_values"
                 + " FROM argos.alert_events e"
                 + " JOIN argos.alert_rules r ON r.id = e.rule_id"
                 + " LEFT JOIN argos.maintenance_windows mw ON mw.id = e.maintenance_id"
@@ -457,7 +529,8 @@ public class AlertQueryRepository {
         rs.getString(24),
         rs.getObject(25, UUID.class),
         rs.getString(26),
-        rs.getTimestamp(27) == null ? null : rs.getTimestamp(27).toInstant());
+        rs.getTimestamp(27) == null ? null : rs.getTimestamp(27).toInstant(),
+        GroupValues.fromJson(rs.getString(28)));
   }
 
   private static Integer step(Object v) {

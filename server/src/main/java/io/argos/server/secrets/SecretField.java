@@ -41,7 +41,13 @@ public enum SecretField {
    * {@code crash_reports.body_enc}: a JVM crash log's allowed sections, gzip-compressed (ADR-0010
    * C-282 (2)); row id the report id.
    */
-  CRASH_REPORT("crash_reports", "body_enc");
+  CRASH_REPORT("crash_reports", "body_enc"),
+
+  /**
+   * {@code integration_targets.password_enc}: the password of a monitored database's account
+   * (ADR-0011 C-295 (4), SEC-100); row id the target id (UUID).
+   */
+  INTEGRATION_PASSWORD("integration_targets", "password_enc");
 
   private final String table;
   private final String column;

@@ -1,60 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Side menu (docs/15 §3.3, ADR-0010 C-263): groups everything, monitoring, analysis, logs (C-280
-// (10)), alerts and administration. Every group but the first folds (readability audit O-03): the
-// group of the current screen is always open, alerts and administration start folded, and the
-// groups the user opened or folded stay so in this browser ('argos.ui.sidebar.groups'); at 1366×768 every
-// item above administration fits without scrolling. A few long names have a shorter menu label
-// (shell:menuLabel.*, "Channels" under "Alerts"); the page title keeps the full name. About
-// and the open-source licences are in the account menu (UI review round 3), so the menu fits a
-// 1080 px window. Application screens keep their place on global routes and are shown unavailable
-// until an application is chosen. The current item is scrolled into view on every route change
-// (a short window keeps the item under the pinned "Collapse menu" otherwise); it is marked by its
-// background and accent edge, not by bold text (bold cut "Instance managem…").
+// Side menu (docs/15 §3.3, ADR-0011 C-293, C-295 (5)): the areas of the integrated monitoring UI,
+// in order overview, APM, databases, logs, alerts, dashboards and administration (infrastructure
+// stays hidden until stage 3, routes/areas.ts). An area with one menu screen is that screen's item
+// alone (no heading: "Overview", "Databases", "Logs"); an area with more has a heading that folds
+// it (readability audit O-03): the area of the current screen (detail screens included) is always
+// open, alerts and administration start folded, and the areas the user opened or folded stay so in
+// this browser ('argos.ui.sidebar.groups'); at 1366×768 every item above administration fits
+// without scrolling. A few long names have a shorter menu label (shell:menuLabel.*); the page title
+// keeps the full name. About and the open-source licences are in the account menu.
+//
+// Application screens keep their place on routes without an application: they open the same
+// screen of the most recently used application the user can still see (as the g shortcuts do),
+// named once above the first area of them; without one they are shown unavailable, with the hint
+// to open an application from the overview (ADR-0010 C-271). The current item is scrolled into
+// view on every route change and marked by its background and accent edge (not bold) and by
+// aria-current; the heading of the current area says so to screen readers.
+//
+// Keyboard (WAI-ARIA disclosure navigation): Tab moves through the items and area headings as
+// usual; Up/Down move between them, Home/End to the first and last; Right opens a folded area,
+// Left folds an open one or, on an item, moves to its area's heading. The collapsed menu (an icon
+// rail, 'argos.ui.sidebar') shows every item and no fold buttons, so the focus never lands on a
+// hidden control.
 // Items the user's role cannot open are hidden (useCan; the server enforces regardless). Links
-// carry the global state (docs/15 §5). The collapsed state is a browser preference
-// ('argos.ui.sidebar'): the menu then shows each screen's icon only, its name in the tooltip.
-// One item is highlighted at a time: a menu screen whose path prefixes another's ("alerts" of
-// "alerts/rules") matches its own path only (NavLink `end`). On global routes the hint "Choose an
-// application" is shown once, above the first group of application screens, and the dimmed items
-// repeat it in their tooltip (ADR-0010 C-271).
+// carry the global state (docs/15 §5). A menu screen whose path prefixes another's ("alerts" of
+// "alerts/rules") matches its own path only (NavLink `end`), so one item is highlighted at a time.
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router';
 
 import { countAlertHealthFindings } from '../api/alertHealth';
+import type { App } from '../api/apps';
 import { queryKeys } from '../api/queryKeys';
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
+import { SafeText } from '../components/SafeText';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
-import { readSidebarGroups, writeSidebarGroups } from '../state/preferences';
+import { readRecentApps, readSidebarGroups, writeSidebarGroups } from '../state/preferences';
 import { useUiStore } from '../state/uiStore';
 
+import { AREAS, DEFAULT_FOLDED_AREAS, HIDDEN_AREAS, type Area } from './areas';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
-import { SCREENS, type MenuGroup, type ScreenDef } from './screens';
-
-const GROUPS: readonly Exclude<MenuGroup, null>[] = [
-  'global',
-  'monitor',
-  'analysis',
-  'logs',
-  'alerts',
-  'admin',
-];
-type Group = Exclude<MenuGroup, null>;
-
-/**
- * Groups folded until the user opens them (the current screen's group is always open): alerts
- * (the top bar's bell leads to the alert history) and administration, so that at 1366×768 the menu
- * shows every other item without scrolling (O-03).
- */
-const DEFAULT_FOLDED: ReadonlySet<Group> = new Set<Group>(['alerts', 'admin']);
+import { SCREENS, type ScreenDef } from './screens';
+import { useApps } from './TopBar';
 
 /** Shorter menu labels for names that do not fit the 200px menu (O-03); others use the screen's. */
 const MENU_LABELS = {
   adminPending: 'shell:menuLabel.adminPending',
   adminInstances: 'shell:menuLabel.adminInstances',
+  adminIntegrations: 'shell:menuLabel.adminIntegrations',
   alertRouting: 'shell:menuLabel.alertRouting',
   alertChannels: 'shell:menuLabel.alertChannels',
   alertMaintenance: 'shell:menuLabel.alertMaintenance',
@@ -66,44 +61,52 @@ function menuLabelKey(label: string): MenuLabelKey | undefined {
   return (MENU_LABELS as Readonly<Partial<Record<string, MenuLabelKey>>>)[label];
 }
 
+const AREA_KEYS = {
+  overview: 'shell:menu.area.overview',
+  apm: 'shell:menu.area.apm',
+  databases: 'shell:menu.area.databases',
+  infrastructure: 'shell:menu.area.infrastructure',
+  logs: 'shell:menu.area.logs',
+  alerts: 'shell:menu.area.alerts',
+  dashboards: 'shell:menu.area.dashboards',
+  admin: 'shell:menu.area.admin',
+} as const satisfies Record<Area, string>;
+
 /**
- * Whether a group is folded: the current screen's group never (unless the user just folded it on
- * this screen), the others by the user's stored choice, else by default (administration).
+ * Whether an area is folded: the current screen's area never (unless the user just folded it on
+ * this screen), the others by the user's stored choice, else by default (alerts, administration).
  */
-export function groupFolded(
-  group: Group,
-  currentGroup: MenuGroup | undefined,
+export function areaFolded(
+  area: Area,
+  currentArea: Area | null,
   stored: Readonly<Record<string, boolean>>,
-  transient: { readonly group: Group; readonly folded: boolean } | null,
+  transient: { readonly area: Area; readonly folded: boolean } | null,
 ): boolean {
-  if (group === 'global') {
-    return false;
+  if (area === currentArea) {
+    return transient !== null && transient.area === area ? transient.folded : false;
   }
-  if (group === currentGroup) {
-    return transient !== null && transient.group === group ? transient.folded : false;
-  }
-  return stored[group] ?? DEFAULT_FOLDED.has(group);
+  return stored[area] ?? DEFAULT_FOLDED_AREAS.has(area);
 }
 
-const GROUP_KEYS = {
-  global: 'shell:menu.group.global',
-  monitor: 'shell:menu.group.monitor',
-  analysis: 'shell:menu.group.analysis',
-  logs: 'shell:menu.group.logs',
-  alerts: 'shell:menu.group.alerts',
-  admin: 'shell:menu.group.admin',
-} as const;
-
 /**
- * Screens of a menu group the user may open. Application screens are listed on global routes too
- * (shown unavailable until an application is chosen), so the menu keeps the same items in the same
- * places on every screen (docs/15 §3.3, ADR-0010 C-263).
+ * The menu screens of an area the user may open, in registry order. Application screens are listed
+ * on routes without an application too (docs/15 §3.3), so the menu keeps the same items in the
+ * same places on every screen. A hidden area (infrastructure until stage 3) has none.
  */
-export function menuItems(
-  group: Exclude<MenuGroup, null>,
+export function menuItems(area: Area, allowed: (screen: ScreenDef) => boolean): ScreenDef[] {
+  if (HIDDEN_AREAS.has(area)) {
+    return [];
+  }
+  return SCREENS.filter((screen) => screen.menu && screen.area === area && allowed(screen));
+}
+
+/** The areas the menu shows for a user, each with its items (areas without items left out). */
+export function menuAreas(
   allowed: (screen: ScreenDef) => boolean,
-): ScreenDef[] {
-  return SCREENS.filter((screen) => screen.menu === group && allowed(screen));
+): { readonly area: Area; readonly items: ScreenDef[] }[] {
+  return AREAS.map((area) => ({ area, items: menuItems(area, allowed) })).filter(
+    (entry) => entry.items.length > 0,
+  );
 }
 
 /**
@@ -114,10 +117,40 @@ export function needsExactMatch(screen: ScreenDef): boolean {
   return SCREENS.some(
     (other) =>
       other !== screen &&
-      other.menu !== null &&
+      other.menu &&
       other.scope === screen.scope &&
       other.path.startsWith(`${screen.path}/`),
   );
+}
+
+/**
+ * The application the application screens open on a route without one: the most recently used
+ * application that is still in the user's application list (null while the list loads, when the
+ * user has used none, or when none of them can be seen any more).
+ */
+export function fallbackApp(recentIds: readonly number[], apps: readonly App[]): App | null {
+  for (const id of recentIds) {
+    const app = apps.find((candidate) => candidate.app_id === id);
+    if (app !== undefined) {
+      return app;
+    }
+  }
+  return null;
+}
+
+/** Focusable menu controls in order: items, area headings and the collapse toggle. */
+const FOCUSABLE = 'a.side-menu__link, button.side-menu__fold, button.side-menu__toggle';
+
+/** The class of an area: one-screen areas have no heading; the last one keeps clear of the toggle. */
+function groupClassName(single: boolean, last: boolean): string {
+  const names = ['side-menu__group'];
+  if (single) {
+    names.push('side-menu__group--single');
+  }
+  if (last) {
+    names.push('side-menu__group--last');
+  }
+  return names.join(' ');
 }
 
 export function SideMenu() {
@@ -133,30 +166,36 @@ export function SideMenu() {
   const current = useCurrentScreen();
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
+  const { apps } = useApps();
+  // The recent applications change when an application route opens (AppLayout): read on every
+  // render (a small localStorage read; the menu renders on route changes).
+  const recentIds = readRecentApps();
+  const fallback = appId === null ? fallbackApp(recentIds, apps) : null;
+  const linkAppId = appId ?? fallback?.app_id ?? null;
 
-  // Folded groups (O-03): the user's choices are kept per browser; folding the current screen's
-  // group lasts until the route moves to another group.
-  const currentGroup = current?.menu ?? undefined;
+  // Folded areas (O-03): the user's choices are kept per browser; folding the current screen's
+  // area lasts until the route moves to another area.
+  const currentArea = current?.area ?? null;
   const [stored, setStored] = useState<Readonly<Record<string, boolean>>>(readSidebarGroups);
   const [transient, setTransient] = useState<{
-    readonly group: Group;
+    readonly area: Area;
     readonly folded: boolean;
-    readonly on: MenuGroup | undefined;
+    readonly on: Area | null;
   } | null>(null);
-  const transientNow = transient !== null && transient.on === currentGroup ? transient : null;
-  const folded = (group: Group): boolean =>
-    !collapsed && groupFolded(group, currentGroup, stored, transientNow);
-  const toggle = (group: Group): void => {
-    const next = !folded(group);
-    if (group === currentGroup) {
-      setTransient({ group, folded: next, on: currentGroup });
+  const transientNow = transient !== null && transient.on === currentArea ? transient : null;
+  const folded = (area: Area): boolean =>
+    !collapsed && areaFolded(area, currentArea, stored, transientNow);
+  const setFolded = (area: Area, next: boolean): void => {
+    if (area === currentArea) {
+      setTransient({ area, folded: next, on: currentArea });
       return;
     }
-    const choices = { ...stored, [group]: next };
+    const choices = { ...stored, [area]: next };
     setStored(choices);
     writeSidebarGroups(choices);
   };
-  const foldKey = GROUPS.map((group) => (folded(group) ? '1' : '0')).join('');
+  const areas = menuAreas(allowed);
+  const foldKey = areas.map(({ area }) => (folded(area) ? '1' : '0')).join('');
 
   // The current item in view after every route change (the menu scrolls on its own).
   useEffect(() => {
@@ -165,11 +204,77 @@ export function SideMenu() {
       active.scrollIntoView({ block: 'nearest' });
     }
   }, [pathname, foldKey]);
-  // The "choose an application" hint: once, above the first group with application screens.
-  const hintGroup =
+  // The application hint: once, above the first area with application screens.
+  const hintArea =
     appId === null
-      ? GROUPS.find((group) => menuItems(group, allowed).some((screen) => screen.scope === 'app'))
+      ? areas.find(({ items }) => items.some((screen) => screen.scope === 'app'))?.area
       : undefined;
+
+  // Arrow keys of every menu control (items, area headings, the collapse toggle).
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const nav = navRef.current;
+    const target = event.currentTarget;
+    if (nav === null) {
+      return;
+    }
+    const controls = [...nav.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (element) => element.closest('[hidden]') === null,
+    );
+    const index = controls.indexOf(target);
+    if (index < 0) {
+      return;
+    }
+    const focusAt = (next: number): void => {
+      controls[Math.max(0, Math.min(controls.length - 1, next))]?.focus();
+    };
+    const area = target.dataset.area as Area | undefined;
+    switch (event.key) {
+      case 'ArrowDown':
+        focusAt(index + 1);
+        break;
+      case 'ArrowUp':
+        focusAt(index - 1);
+        break;
+      case 'Home':
+        focusAt(0);
+        break;
+      case 'End':
+        focusAt(controls.length - 1);
+        break;
+      case 'ArrowRight':
+        if (area === undefined || !target.classList.contains('side-menu__fold')) {
+          return;
+        }
+        if (folded(area)) {
+          setFolded(area, false);
+        }
+        break;
+      case 'ArrowLeft':
+        if (area === undefined) {
+          return;
+        }
+        if (target.classList.contains('side-menu__fold')) {
+          if (!folded(area)) {
+            setFolded(area, true);
+          }
+        } else {
+          const heading = nav.querySelector<HTMLElement>(
+            `button.side-menu__fold[data-area="${area}"]`,
+          );
+          if (heading === null) {
+            return;
+          }
+          heading.focus();
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
 
   return (
     <nav
@@ -179,95 +284,93 @@ export function SideMenu() {
       data-testid="side-menu"
       data-collapsed={collapsed}
     >
-      {GROUPS.map((group) => {
-        const items = menuItems(group, allowed);
-        if (items.length === 0) {
-          return null;
+      {areas.map(({ area, items }, index) => {
+        const single = items.length === 1;
+        const groupClass = groupClassName(single, index === areas.length - 1);
+        const isFolded = !single && folded(area);
+        const isCurrent = area === currentArea;
+        const areaName = t(AREA_KEYS[area]);
+        const hint =
+          area === hintArea && !isFolded ? (
+            fallback === null ? (
+              <p className="side-menu__hint" data-testid={`side-menu-hint-${area}`}>
+                {t('shell:menu.appRequired')}
+              </p>
+            ) : (
+              <p
+                className="side-menu__hint side-menu__hint--app"
+                data-testid={`side-menu-hint-${area}`}
+              >
+                <span>{t('shell:menu.lastApp')}</span>{' '}
+                <SafeText value={fallback.name} className="side-menu__hint-name" />{' '}
+                <span className="side-menu__hint-env">
+                  <SafeText value={fallback.env} />
+                </span>
+              </p>
+            )
+          ) : null;
+        const list = (
+          <ul id={`side-menu-list-${area}`} className="side-menu__list" hidden={isFolded}>
+            {items.map((screen) => (
+              <MenuItem
+                key={screen.id}
+                screen={screen}
+                area={single ? undefined : area}
+                appId={screen.scope === 'app' ? linkAppId : appId}
+                collapsed={collapsed}
+                hrefFor={hrefFor}
+                onKeyDown={onKeyDown}
+              />
+            ))}
+          </ul>
+        );
+        if (single) {
+          return (
+            <div key={area} className={groupClass} data-area={area} data-current={isCurrent}>
+              {hint}
+              {list}
+            </div>
+          );
         }
-        const needsApp = group === hintGroup;
-        // Every group but the first folds (the icon rail always shows every item).
-        const foldable = group !== 'global';
-        const isFolded = folded(group);
         return (
-          <section key={group} className="side-menu__group" aria-labelledby={`side-menu-${group}`}>
-            {foldable ? (
-              <h2 id={`side-menu-${group}`} className="side-menu__heading">
+          <section
+            key={area}
+            className={groupClass}
+            aria-labelledby={`side-menu-${area}`}
+            data-area={area}
+            data-current={isCurrent}
+          >
+            <h2 id={`side-menu-${area}`} className="side-menu__heading">
+              {collapsed ? (
+                // The icon rail shows every item: no fold button to land on while it is hidden.
+                <span>{areaName}</span>
+              ) : (
                 <button
                   type="button"
                   className="side-menu__fold"
                   aria-expanded={!isFolded}
-                  aria-controls={`side-menu-list-${group}`}
+                  aria-controls={`side-menu-list-${area}`}
+                  data-area={area}
                   onClick={() => {
-                    toggle(group);
+                    setFolded(area, !isFolded);
                   }}
-                  data-testid={`side-menu-fold-${group}`}
+                  onKeyDown={onKeyDown}
+                  data-testid={`side-menu-fold-${area}`}
                 >
-                  <span>{t(GROUP_KEYS[group])}</span>
+                  <span>{areaName}</span>
+                  {isCurrent && (
+                    <span className="visually-hidden">{t('shell:menu.currentArea')}</span>
+                  )}
                   <span
                     className="side-menu__fold-mark"
                     data-folded={isFolded}
                     aria-hidden="true"
                   />
                 </button>
-              </h2>
-            ) : (
-              <h2 id={`side-menu-${group}`} className="side-menu__heading">
-                {t(GROUP_KEYS[group])}
-              </h2>
-            )}
-            {needsApp && !isFolded && (
-              <p className="side-menu__hint" data-testid={`side-menu-hint-${group}`}>
-                {t('shell:menu.appRequired')}
-              </p>
-            )}
-            <ul id={`side-menu-list-${group}`} className="side-menu__list" hidden={isFolded}>
-              {items.map((screen) => {
-                const short = menuLabelKey(screen.label);
-                const label = short === undefined ? t(`shell:screen.${screen.label}`) : t(short);
-                const icon = (
-                  <span className="side-menu__icon" aria-hidden="true">
-                    {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
-                  </span>
-                );
-                if (screen.scope === 'app' && appId === null) {
-                  // Not a link: the screen needs an application (docs/15 §3.3).
-                  return (
-                    <li key={screen.id}>
-                      <span
-                        className="side-menu__link side-menu__link--unavailable"
-                        aria-disabled="true"
-                        title={
-                          collapsed
-                            ? `${label} · ${t('shell:menu.appRequired')}`
-                            : t('shell:menu.appRequired')
-                        }
-                        data-testid={`side-menu-${screen.id}-unavailable`}
-                      >
-                        {icon}
-                        <span className="side-menu__label">{label}</span>
-                      </span>
-                    </li>
-                  );
-                }
-                return (
-                  <li key={screen.id}>
-                    <NavLink
-                      to={hrefFor(screen, appId)}
-                      end={needsExactMatch(screen)}
-                      className={({ isActive }) =>
-                        isActive ? 'side-menu__link side-menu__link--active' : 'side-menu__link'
-                      }
-                      title={collapsed ? label : undefined}
-                      data-testid={`side-menu-${screen.id}`}
-                    >
-                      {icon}
-                      <span className="side-menu__label">{label}</span>
-                      {screen.id === 'alerts' ? <HealthBadge /> : null}
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
+              )}
+            </h2>
+            {hint}
+            {list}
           </section>
         );
       })}
@@ -280,6 +383,7 @@ export function SideMenu() {
         onClick={() => {
           setCollapsed(!collapsed);
         }}
+        onKeyDown={onKeyDown}
         data-testid="side-menu-toggle"
       >
         <span className="side-menu__icon" aria-hidden="true">
@@ -290,6 +394,71 @@ export function SideMenu() {
         </span>
       </button>
     </nav>
+  );
+}
+
+/** One menu item: a link, or the unavailable entry of an application screen without one. */
+function MenuItem({
+  screen,
+  area,
+  appId,
+  collapsed,
+  hrefFor,
+  onKeyDown,
+}: {
+  readonly screen: ScreenDef;
+  /** The foldable area the item is in (Left moves to its heading); none for a single item. */
+  readonly area: Area | undefined;
+  /** The application the item opens (application screens), or the route's. */
+  readonly appId: number | null;
+  readonly collapsed: boolean;
+  readonly hrefFor: (screen: ScreenDef, appId?: number | null) => string;
+  readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+}) {
+  const { t } = useTranslation(['common', 'shell']);
+  const short = menuLabelKey(screen.label);
+  const label = short === undefined ? t(`shell:screen.${screen.label}`) : t(short);
+  const icon = (
+    <span className="side-menu__icon" aria-hidden="true">
+      {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
+    </span>
+  );
+  if (screen.scope === 'app' && appId === null) {
+    // Not a link: the screen needs an application (docs/15 §3.3).
+    return (
+      <li>
+        <span
+          className="side-menu__link side-menu__link--unavailable"
+          aria-disabled="true"
+          title={
+            collapsed ? `${label} · ${t('shell:menu.appRequired')}` : t('shell:menu.appRequired')
+          }
+          data-testid={`side-menu-${screen.id}-unavailable`}
+        >
+          {icon}
+          <span className="side-menu__label">{label}</span>
+        </span>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <NavLink
+        to={hrefFor(screen, appId)}
+        end={needsExactMatch(screen)}
+        className={({ isActive }) =>
+          isActive ? 'side-menu__link side-menu__link--active' : 'side-menu__link'
+        }
+        title={collapsed ? label : undefined}
+        data-area={area}
+        onKeyDown={onKeyDown}
+        data-testid={`side-menu-${screen.id}`}
+      >
+        {icon}
+        <span className="side-menu__label">{label}</span>
+        {screen.id === 'alerts' ? <HealthBadge /> : null}
+      </NavLink>
+    </li>
   );
 }
 

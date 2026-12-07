@@ -336,6 +336,16 @@ chbackup_config() {
   done
 }
 expect_exit 0 "T-NFR-20c T-SEC-75: compose.chbackup.yaml binds ARGOS_CH_BACKUP_DIR to /backups and mounts backups.xml read-only; published ports and networks stay as in compose.yaml" chbackup_config
+
+# --- JDBC driver directory (ADR-0011 C-295 (4)) ---------------------------------------------------
+drivers_config() {
+  local out m
+  out=$(config -f compose.yaml) || { echo "$out"; return 1; }
+  m=$(mount_of "$(section "$out" server)" /data/drivers)
+  [[ "$m" == bind\|*drivers\|ro ]] || { echo "/data/drivers: '$m'"; return 1; }
+  grep -q 'driver-dir: /data/drivers' config/server/application-compose.yaml     || { echo "application-compose.yaml does not name /data/drivers"; return 1; }
+}
+expect_exit 0 "SEC-100: compose.yaml binds ./drivers read-only at /data/drivers, the integrations driver directory of the server" drivers_config
 chbackup_needs_dir() { ! env -u ARGOS_CH_BACKUP_DIR docker compose -f compose.yaml -f compose.chbackup.yaml config >/dev/null 2>&1; }
 expect_exit 0 "compose.chbackup.yaml refuses to render without ARGOS_CH_BACKUP_DIR" chbackup_needs_dir
 chbackup_disk() {

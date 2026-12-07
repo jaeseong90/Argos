@@ -12,12 +12,15 @@ import type { App } from '../../api/apps';
 import { useInstances, useMetricNames } from '../../api/instances';
 import { SafeText } from '../../components/SafeText';
 import { Select } from '../../components/Select';
+import { MetricQueryEditor } from '../metrics/MetricQueryEditor';
+import { emptySpec, QUERY_LABELS, specProblem } from '../metrics/model';
 
 import {
   APP_SERIES_KEYS,
   APPS_VARIABLE,
   INSTANCE_VARIABLE,
   MAX_APP_SERIES,
+  MAX_METRIC_QUERIES,
   MAX_INSTANCE_METRICS,
   MAX_NOTE_CHARS,
   MAX_TABLE_ROWS,
@@ -34,6 +37,7 @@ import {
   type AppRef,
   type AppSeries,
   type InstanceRef,
+  type MetricQueryOptions,
   type NumberMetric,
   type NumberOptions,
   type StatsList,
@@ -44,6 +48,7 @@ import {
   type Widget,
   type WidgetType,
 } from './definition';
+import { specOfWidgetQuery, widgetQueryOfSpec } from './widgets/MetricQueryWidget';
 
 type ContentOf<W> = W extends Widget
   ? { readonly type: W['type']; readonly options: W['options']; readonly title: string }
@@ -53,7 +58,7 @@ type ContentOf<W> = W extends Widget
 export type WidgetContent = ContentOf<Widget>;
 
 /** Problems that keep a widget from being added (keys of dashboards:panel.invalid.*). */
-export type ContentProblem = 'series' | 'metrics' | 'thresholds';
+export type ContentProblem = 'series' | 'metrics' | 'thresholds' | 'metricQuery';
 
 /** The content of an existing widget. */
 export function contentOf(widget: Widget): WidgetContent {
@@ -80,6 +85,8 @@ export function defaultContent(type: WidgetType, title = ''): WidgetContent {
       return { type, title, options: { app: null } };
     case 'note':
       return { type, title, options: { text: '' } };
+    case 'metric_query':
+      return { type, title, options: { queries: [{ name: '' }], display: 'line' } };
   }
 }
 
@@ -100,6 +107,11 @@ export function contentProblem(content: WidgetContent): ContentProblem | null {
       }
       return (direction === 'below' ? warn < critical : warn > critical) ? 'thresholds' : null;
     }
+    case 'metric_query':
+      return content.options.queries.length === 0 ||
+        content.options.queries.some((q) => specProblem(specOfWidgetQuery(q)) !== null)
+        ? 'metricQuery'
+        : null;
     default:
       return null;
   }
@@ -117,6 +129,7 @@ const TYPE_ICONS: Readonly<Record<WidgetType, string>> = {
   active: 'M4 7h10M4 12h14M4 17h7',
   alerts: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z',
   note: 'M5 4h14v16H5zM8 9h8M8 13h6',
+  metric_query: 'M4 18l4-5 4 2 4-6 4 3M4 6h6',
 };
 
 export interface WidgetPanelProps {
@@ -613,6 +626,64 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
           <span className="cdash-muted">{t('dashboards:panel.textHint')}</span>
         </Field>
       );
+    case 'metric_query': {
+      const o = content.options;
+      const set = (options: MetricQueryOptions): void => {
+        onChange({ ...content, options });
+      };
+      return (
+        <>
+          {o.queries.map((q, index) => (
+            <MetricQueryEditor
+              // Queries have no id: the position is the key (a removed query re-renders the rest).
+              key={`${String(index)}:${String(o.queries.length)}`}
+              spec={specOfWidgetQuery(q)}
+              label={QUERY_LABELS[index]}
+              data-testid={`cdash-panel-metric-${String(index)}`}
+              onChange={(spec) => {
+                set({
+                  ...o,
+                  queries: o.queries.map((old, i) => (i === index ? widgetQueryOfSpec(spec) : old)),
+                });
+              }}
+              {...(o.queries.length > 1
+                ? {
+                    onRemove: () => {
+                      set({ ...o, queries: o.queries.filter((_, i) => i !== index) });
+                    },
+                  }
+                : {})}
+            />
+          ))}
+          <button
+            type="button"
+            className="control-button cdash-button-outline"
+            disabled={o.queries.length >= MAX_METRIC_QUERIES}
+            data-testid="cdash-panel-metric-add"
+            onClick={() => {
+              set({ ...o, queries: [...o.queries, widgetQueryOfSpec(emptySpec())] });
+            }}
+          >
+            {t('dashboards:panel.addMetricQuery', { max: MAX_METRIC_QUERIES })}
+          </button>
+          <Field label={t('dashboards:panel.display')}>
+            <Select<'line' | 'area' | 'bars'>
+              ariaLabel={t('dashboards:panel.display')}
+              value={o.display ?? 'line'}
+              options={(['line', 'area', 'bars'] as const).map((d) => ({
+                value: d,
+                label: t(`dashboards:display.${d}`),
+              }))}
+              width="sm"
+              data-testid="cdash-panel-metric-display"
+              onChange={(display) => {
+                set({ ...o, display });
+              }}
+            />
+          </Field>
+        </>
+      );
+    }
   }
 }
 

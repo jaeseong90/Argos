@@ -7,6 +7,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -30,7 +33,7 @@ public class AlertEventRepository {
   private static final String COLUMNS =
       "id, rule_id, app_id, env, target_kind, target_id, target_name, from_state, to_state,"
           + " severity, value, threshold, duration_s, acked_by, ack_note, ts, reason, inhibited_by,"
-          + " maintenance_id, ack_expires_at";
+          + " maintenance_id, ack_expires_at, group_values";
 
   private final JdbcTemplate jdbc;
 
@@ -46,7 +49,7 @@ public class AlertEventRepository {
         "INSERT INTO argos.alert_events ("
             + COLUMNS
             + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))",
         e.id(),
         e.ruleId(),
         e.appId(),
@@ -66,7 +69,8 @@ public class AlertEventRepository {
         e.reason(),
         e.inhibitedBy(),
         e.maintenanceId(),
-        e.ackExpiresAt() == null ? null : Timestamp.from(e.ackExpiresAt()));
+        e.ackExpiresAt() == null ? null : Timestamp.from(e.ackExpiresAt()),
+        GroupValues.toJson(e.groupValues()));
   }
 
   /** The event {@code id}. */
@@ -123,7 +127,8 @@ public class AlertEventRepository {
         rs.getString(17),
         rs.getObject(18, UUID.class),
         rs.getObject(19, UUID.class),
-        instant(rs.getTimestamp(20)));
+        instant(rs.getTimestamp(20)),
+        GroupValues.fromJson(rs.getString(21)));
   }
 
   /**
@@ -151,6 +156,8 @@ public class AlertEventRepository {
    * @param maintenanceId the maintenance window that held this transition's notification (V025,
    *     ADR-0010 C-285 (2)), or null
    * @param ackExpiresAt on an ACKED row, when the acknowledgement expires (V025), or null
+   * @param groupValues the group-by values of a {@code metric_query} unit (V031, ADR-0011 C-295
+   *     (3)), empty for every other unit
    */
   public record EventRow(
       UUID id,
@@ -172,7 +179,62 @@ public class AlertEventRepository {
       String reason,
       UUID inhibitedBy,
       UUID maintenanceId,
-      Instant ackExpiresAt) {
+      Instant ackExpiresAt,
+      Map<String, String> groupValues) {
+
+    /** Copies the group (its order kept). */
+    public EventRow {
+      groupValues =
+          groupValues == null || groupValues.isEmpty()
+              ? Map.of()
+              : Collections.unmodifiableMap(new LinkedHashMap<>(groupValues));
+    }
+
+    /** A transition of a unit without group values (before V031). */
+    public EventRow(
+        UUID id,
+        UUID ruleId,
+        Integer appId,
+        String env,
+        String targetKind,
+        Long targetId,
+        String targetName,
+        String fromState,
+        String toState,
+        String severity,
+        Double value,
+        Double threshold,
+        Integer durationS,
+        UUID ackedBy,
+        String ackNote,
+        Instant ts,
+        String reason,
+        UUID inhibitedBy,
+        UUID maintenanceId,
+        Instant ackExpiresAt) {
+      this(
+          id,
+          ruleId,
+          appId,
+          env,
+          targetKind,
+          targetId,
+          targetName,
+          fromState,
+          toState,
+          severity,
+          value,
+          threshold,
+          durationS,
+          ackedBy,
+          ackNote,
+          ts,
+          reason,
+          inhibitedBy,
+          maintenanceId,
+          ackExpiresAt,
+          Map.of());
+    }
 
     /** A transition held by an inhibition at most (before V025). */
     public EventRow(

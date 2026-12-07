@@ -23,7 +23,8 @@
       "service": "서비스",
       "extHost": "외부 호스트",
       "server": "서버",
-      "slo": "SLO"
+      "slo": "SLO",
+      "metric": "메트릭 그룹"
     },
     "delivery": {
       "pending": "대기",
@@ -54,7 +55,8 @@
       "secretUnavailable": "비밀값 사용 불가(마스터 키 없음)",
       "noSigningKey": "서명 키 없음",
       "other": "실패({{code}})"
-    }
+    },
+    "metricTarget": "메트릭 쿼리"
   },
   "history": {
     "delivery": {
@@ -484,7 +486,8 @@
       "jvm_crashes": "JVM 비정상 종료 수",
       "slo_burn_rate": "SLO 소진 속도",
       "slo_budget_remaining": "SLO 남은 예산",
-      "active_longest_ms": "가장 오래 실행 중인 트랜잭션"
+      "active_longest_ms": "가장 오래 실행 중인 트랜잭션",
+      "metric_query": "메트릭 쿼리"
     },
     "targetType": {
       "app": "애플리케이션",
@@ -492,7 +495,8 @@
       "service": "서비스",
       "extHost": "외부 호스트",
       "server": "Argos 서버",
-      "slo": "SLO"
+      "slo": "SLO",
+      "metric": "메트릭 쿼리 그룹"
     },
     "kind": {
       "http": "요청(HTTP)",
@@ -559,7 +563,9 @@
       "rateLimitedAfter": "지금은 미리보기 요청이 너무 많습니다. {{seconds}}초 후 다시 시도하세요.",
       "error": "미리보기를 계산하지 못했습니다.",
       "requestId": "요청 id: {{id}}",
-      "retry": "다시 시도"
+      "retry": "다시 시도",
+      "groups": "그룹",
+      "groupsTruncated": "값이 큰 그룹 {{shown}}개만 그립니다. 발화는 모든 그룹을 셉니다."
     },
     "history": {
       "title": "변경 이력",
@@ -600,7 +606,15 @@
       "labelReserved": "내장 라벨 키입니다(app, env, app_group, severity, rule, metric, target_type, instance, service, host).",
       "labelDuplicate": "같은 키는 한 번만 씁니다.",
       "labelValue": "값은 제어 문자 없이 1~64자입니다.",
-      "labelsTooMany": "라벨은 최대 10개입니다."
+      "labelsTooMany": "라벨은 최대 10개입니다.",
+      "labelGroupBy": "라벨 키는 \"알림 단위\" 키와 같을 수 없습니다. 그룹 값이 그 라벨입니다.",
+      "queryName": "영문 소문자·숫자·_만(첫 글자는 영문 소문자 또는 _), 128자 이하.",
+      "queryKey": "영문 소문자·숫자·_만(첫 글자는 영문 소문자 또는 _), 32자 이하.",
+      "queryValue": "키마다 값 1~32개, 값은 제어 문자 없이 1~256자.",
+      "queryDuplicateKey": "같은 키는 한 번만.",
+      "tooMany": "항목이 너무 많습니다.",
+      "groupByReserved": "app, app_group, severity, rule, metric, target_type은 규칙 자체의 라벨입니다.",
+      "groupByDuplicate": "같은 키는 한 번만."
     },
     "thresholds": {
       "warn": "경고",
@@ -664,6 +678,56 @@
     "declareIncident": {
       "off": "끔",
       "on_critical": "critical 때"
+    },
+    "query": {
+      "name": "메트릭",
+      "nameHint": "메트릭 저장소의 메트릭(예: 데이터베이스·통합 메트릭).",
+      "unknownMetric": "아직 이 메트릭의 시리즈가 없습니다. 데이터가 들어올 때까지 규칙은 \"일치하는 시리즈 없음\"으로 보입니다.",
+      "metricInfo": "{{kind}}, 단위 {{unit}}, 볼 수 있는 시리즈 {{count}}개.",
+      "catalogUnavailable": "지금은 추천 목록을 가져올 수 없습니다. 메트릭 이름을 직접 입력할 수 있습니다.",
+      "timeAggregation": "창 안 집계",
+      "timeAggregationHint": "각 시리즈를 규칙 창 동안 하나의 값으로 모으는 방법.",
+      "spaceAggregation": "시리즈 간 집계",
+      "spaceAggregationHint": "한 그룹에 속한 시리즈를 합치는 방법.",
+      "filters": "필터",
+      "filtersHint": "모든 키에서 값 중 하나를 가진 시리즈만. {{reserved}}는 엔터티 태그이고 다른 키는 시리즈 라벨입니다.",
+      "filterKey": "키",
+      "filterValues": "값",
+      "filterValuesPlaceholder": "값을 입력하고 Enter",
+      "addFilter": "필터 추가",
+      "removeFilter": "삭제",
+      "remove": "값 삭제",
+      "groupBy": "알림 단위",
+      "groupByHint": "이 키 값의 조합마다 알림 하나(키 최대 {{max}}개, 그룹 500개). 키가 없으면 알림 하나입니다. 값은 통지의 라벨이 됩니다.",
+      "groupByPlaceholder": "키를 입력하고 Enter",
+      "agg": {
+        "avg": "평균",
+        "min": "최소",
+        "max": "최대",
+        "sum": "합계",
+        "last": "마지막 값",
+        "count": "시리즈 수"
+      },
+      "namePlaceholder": "예: argos_integration_status"
+    },
+    "evaluation": {
+      "state": {
+        "pending": "아직 평가 전",
+        "ok": "평가 중",
+        "noSeries": "일치하는 시리즈 없음",
+        "groupLimit": "그룹 500개 초과",
+        "ruleLimit": "평가 안 함: 규칙 수 상한",
+        "error": "평가 오류"
+      },
+      "byKeys": "{{keys}}별",
+      "groups_one": "그룹 {{count}}개",
+      "groups_other": "그룹 {{count}}개",
+      "disabled": "비활성 규칙이라 평가하지 않습니다.",
+      "pendingHint": "메트릭 쿼리 규칙은 60초마다 평가합니다.",
+      "facts": "그룹 {{groups}}개, 알림 중 {{alerting}}개",
+      "neverEvaluated": "성공한 평가 없음",
+      "lastEvaluated": "마지막 평가 {{at}}",
+      "duration": "쿼리 {{ms}} ms"
     }
   },
   "routing": {

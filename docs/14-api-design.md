@@ -339,15 +339,15 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 제한·비고 |
 |---|---|---|---|---|
-| `GET /alerts/rules` | viewer | `app?`, `env?`, `enabled?` | 규칙 목록(아래 규칙 스키마) | 1,000 |
-| `POST /alerts/rules` (A) | operator | 규칙 | 201 | 템플릿 변수 검증(SEC-39) → 422 `template_variable_forbidden` |
+| `GET /alerts/rules` | viewer | `app?`, `env?`, `enabled?` | 규칙 목록(아래 규칙 스키마, `metric_query` 규칙은 `evaluation` 포함) | 1,000 |
+| `POST /alerts/rules` (A) | operator | 규칙 | 201 | 템플릿 변수 검증(SEC-39) → 422 `template_variable_forbidden`. `metric_query` 규칙은 `all` 범위만(아니면 403), 201번째는 400 `limit_exceeded`(`metric`/`max_metric_query_rules`, ADR-0011 C-295 (3)) |
 | `GET /alerts/rules/{ruleId}` | viewer | - | 규칙 + 변경 이력 요약 `history: [{ version, changed_at, changed_by, changed_by_name(untrusted, 서버·삭제 사용자는 null) }]` | C-228 (2) |
 | `PUT /alerts/rules/{ruleId}` (A) | operator | 규칙 | 200 | 채널 URL 변경 불가(채널 선택만) |
 | `DELETE /alerts/rules/{ruleId}` (A) | operator | - | 204 | |
 | `POST /alerts/rules/{ruleId}/enable` · `/disable` (A) | operator | - | 204 | |
-| `POST /alerts/rules/{ruleId}/clone` (A) | operator | `{ app, env }` | 201 | |
-| `POST /alerts/rules/preview` | operator | `{ rule(저장 전 가능), days: 7 }` | `{ firings: [{ts_start, ts_end, peak_value}], count, max_duration_s, series: {ts[], value[]} }` | 무거운 조회 버킷. 현재 데이터(1분 롤업)로 규칙을 평가해 발화 단위만 돌려준다. 알림 상태·통지는 만들지 않는다(C-226 (7)) |
-| `GET /alerts/templates` | viewer | - | 템플릿 16종(부록 A 14종 + 멈춘 요청(C-285 (7)) + JVM 크래시) `{ key, name, defaults, applies_when }` | |
+| `POST /alerts/rules/{ruleId}/clone` (A) | operator | `{ app, env }` | 201 | 서버·`metric_query` 규칙은 400(`rule_id`/`server_rule`·`metric_query_rule`) |
+| `POST /alerts/rules/preview` | operator | `{ rule(저장 전 가능), days: 7 }` | `{ firings: [{ts_start, ts_end, peak_value, group\|null}], count, max_duration_s, series: {ts[], value[]}, groups\|null: [{group, value[], firings}], group_count\|null, groups_truncated\|null, unit\|null }` | 무거운 조회 버킷. 현재 데이터(1분 롤업)로 규칙을 평가해 발화 단위만 돌려준다. 알림 상태·통지는 만들지 않는다(C-226 (7)). `metric_query` 규칙은 범용 메트릭 쿼리 한 번(요청 사용자 권한, 버킷 ≥ `days × 1440 / 300`분): 모든 그룹의 발화(≤ 1,000)와 마지막 값 상위 20개 그룹의 값, 저장소가 거부한 쿼리는 400 `query`/`invalid_query`(ADR-0011 C-295 (3)) |
+| `GET /alerts/templates` | viewer | - | 템플릿 17종(부록 A 14종 + 멈춘 요청(C-285 (7)) + JVM 크래시 + 데이터베이스 상태(`db_status`, 서버 범위 `metric_query`, ADR-0011 C-295 (3))) `{ key, name, defaults, applies_when }` | 수동(`manual`) 서버 범위 템플릿은 일괄 적용에서 `server_scope`로 빠지고 규칙 편집기에서만 만든다 |
 | `POST /alerts/templates/apply` (A) | operator | `{ app, env, keys[]?(기본 전부) }` | `{ created: [rule_id], skipped: [{key, reason}] }` | 앱 등록 시 UI가 호출 |
 | `GET /alerts/channels` | viewer | - | `[{ channel_id, type: email\|slack\|webhook, name, target_masked, last_success_at, last_failure_at, consecutive_failures, signing_enabled }]` | URL은 항상 마스킹(SEC-52) |
 | `POST /alerts/channels` (A) | admin | `{ type, name, target(URL·수신자), secret?, allow_http? }` | 201 | 목적지 검증 실패 → 422 `webhook_destination_blocked`(SEC-51) |
@@ -383,7 +383,7 @@
 ```json
 {
   "rule_id": "uuid", "name": "p95 지연", "enabled": true, "template_key": "p95_latency",
-  "target": {"app_id": 3, "env": "prod", "type": "app|instance|service|ext_host", "ids": []},
+  "target": {"app_id": 3, "env": "prod", "type": "app|instance|service|ext_host|server|slo|metric", "ids": []},
   "kind": "HTTP", "metric": "response_time_p95",
   "window": "1m", "for": "5m", "evaluation_unit": "app",
   "condition": {"operator": ">=", "warn": 3000, "critical": 10000},
@@ -401,9 +401,20 @@
 
 C-285 규칙 옵션: `renotify_max` 0(무제한)~100(재통지 상한, 통지에 '반복 n회째'), `on_fire_capture` none\|thread_dump\|thread_dump_and_histogram(critical FIRING 진입 때 에피소드당 1회 서버가 행위자 `system`으로 명령, 서버·SLO 규칙은 400 `on_fire_capture`/`not_for_target`), `declare_incident` off\|on_critical(장애 선언, 장애 레인이 처리). 응답에 항상 있다.
 
-`metric`은 F-S31 지표 이름 문자열이다(oasdiff 호환을 위해 열거형이 아니라 string, C-228 (2)). `AlertRuleRef.metric`·`unit`(ms\|seconds\|days\|ratio\|score\|count\|per_second\|state)은 표시 전용이다.
+`metric`은 F-S31 지표 이름 문자열이다(oasdiff 호환을 위해 열거형이 아니라 string, C-228 (2)). `AlertRuleRef.metric`·`unit`(ms\|seconds\|days\|ratio\|score\|count\|per_second\|per_minute\|state\|factor\|number)은 표시 전용이다. `number`는 `metric_query`의 단위(질의한 메트릭의 단위를 따르는 숫자)다.
 
-허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`, `link`, `runbook`, `rule`, `ack_link`(ACK 대화상자 링크, C-285 (3)), 그리고 `labels.<key>`(통지의 라벨, C-274). 그 외 참조는 422.
+범용 메트릭 규칙(ADR-0011 C-292, C-295 (3), 12 §5.13): `metric: "metric_query"`, `target: {"type": "metric", "app_id": null, "env": null, "ids": []}`(앱·환경·ids는 400 `not_for_target`), 그리고
+
+```json
+"query": {"name": "argos_integration_status", "filters": {"db_vendor": ["postgresql"]},
+          "time_aggregation": "last", "space_aggregation": "max", "group_by": ["db_instance"]}
+```
+
+`name` `^[a-z_][a-z0-9_]{0,127}$`(필수), `filters` 키 ≤ 20(`^[a-z_][a-z0-9_]{0,31}$`)·값 1~32개(1~256자, 제어 문자 없음, 예약 키는 엔터티 태그), `time_aggregation` avg(기본)\|min\|max\|sum\|last, `space_aggregation` avg(기본)\|min\|max\|sum\|count, `group_by` ≤ 4(중복·내장 라벨 `app`·`app_group`·`severity`·`rule`·`metric`·`target_type` 불가). 창 1분~24시간(기본 5분), `evaluation_unit: instance`·`on_fire_capture`는 400. 오류 상세: `query`/`required`\|`invalid`\|`not_for_metric`, `query.<field>`/`unknown_field`, `query.name`/`invalid`, `query.filters`/`too_many`, `query.filters.<key>`/`invalid_key`\|`invalid_value`, `query.time_aggregation`·`query.space_aggregation`/`invalid`, `query.group_by`/`too_many`\|`invalid_key`\|`duplicate`\|`reserved_label`, `labels.<key>`/`conflicts_with_group_by`. 응답의 규칙에는 읽기 전용 `evaluation: {state: pending|ok|no_series|group_limit|rule_limit|error, error_code|null: store_unavailable|invalid_query|query_failed|query_timeout|overloaded|rule_limit, message|null, groups, alerting, last_evaluated_at|null, last_attempt_at|null, duration_ms|null, unit|null}`(비활성 규칙·첫 평가 전은 null)이 붙고, 입력에서는 무시한다.
+
+허용 템플릿 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`, `link`, `runbook`, `rule`, `ack_link`(ACK 대화상자 링크, C-285 (3)), `group`(`metric_query` 알림의 그룹 `key=value, …`, ADR-0011 C-295 (3); 그 알림의 `metric`은 질의한 메트릭 이름), 그리고 `labels.<key>`(통지의 라벨, C-274; `metric_query` 알림은 그룹 키도 라벨). 그 외 참조는 422.
+
+그룹 가산(ADR-0011 C-295 (3)): `GET /alerts/events` 항목과 `AlertEventItem`(대시보드 `firing[]`·`/overview/alerts`)에 `group: {key: value}|null`(`metric_query` 단위의 그룹 값, 규칙의 group_by 순서, untrusted 텍스트), `target.type`에 `metric`(`target.name` = 그룹 텍스트, `id` null), `reason` `target_gone`은 24시간 보고 없는 그룹의 종료에도 쓴다. WS `alert` 푸시는 바꾸지 않는다(`target.type: metric`, `target.name` = 그룹 텍스트).
 
 이벤트·활성 알림 가산(C-285): `GET /alerts/events` 항목에 `held_by_maintenance: {id, name}\|null`(점검 창이 이 전이의 통지를 보류함), `ack_expires_at`(ACKED 행), `reason`에 `unacked`·`ack_expired`, `deliveries[].escalation_step`(1~3\|null). `/overview/alerts`·대시보드 `firing[]` 항목(AlertEventItem)에 `ack_expires_at`·`held_by_maintenance`. 이벤트 API(14 §4.12) 형식에 `maintenance`(detail `{phase: start\|end, window_id, origin}`). 조직 통지 설정(14 §4.14 `PUT /admin/teams/{teamId}/notifications`)에 `escalation`(≤ 2단계, 없으면 유지, `[]`는 삭제). 웹훅 본문 가산: `items[].notice`·`items[].repeat`·`alert.escalation_step`·`ack_link`(12 §5.5).
 
@@ -572,6 +583,57 @@ C-285 규칙 옵션: `renotify_max` 0(무제한)~100(재통지 상한, 통지에
 | `GET /incidents/{incidentId}/postmortem.md` | viewer | - | `text/markdown` 첨부 `INC-<n>-postmortem.md`, `Cache-Control: no-store`(`<`·`>` 이스케이프) | OpenAPI 린트 규칙 7의 내려받기 예외(`BINARY_DOWNLOADS`) |
 
 웹훅 본문(16 §8.4)은 `alert.kind`에 `incident`가 더해진다(장애 통지: `items` 빈 배열, `alert.labels` = `incident`·`incident_severity`·`incident_status`, schema_version 1 가산).
+
+### 4.23 엔터티 카탈로그 (ADR-0011 C-288·C-289·C-295 (1)·C-301)
+
+엔터티(서비스·인스턴스·호스트·데이터베이스)와 관계를 읽는다. 엔터티 id는 `xxh3_64(kind + ":" + identity_key)`의 부호 없는 10진 문자열(`^[0-9]{1,20}$`, C-175)이다. 보는 범위는 C-289(16 §7.11): `all` 범위(관리자 포함)는 전부, `listed` 사용자는 볼 수 있는 앱의 서비스·인스턴스, 그 인스턴스의 호스트, 볼 수 있는 서비스가 쓰거나(`uses`) 자기 조직에 배정된 데이터베이스(클러스터 소속 `member_of` 한 단계 포함)만 본다. 볼 수 없는 엔터티는 없는 엔터티와 같은 404 `not_found`이고 목록·관계에서는 말없이 빠진다. 서버 메모리 카탈로그만 읽는다(`x-argos-source: memory:entity_catalog`). 이름·주소·태그·별칭은 수집·운영자 텍스트(`x-argos-untrusted`, 평문 렌더).
+
+`Entity` = `{ id, kind: service|instance|host|database, name, identity_key(service app:<app_id>, instance instance:<instance_id>, host 정규화 호스트 이름, database vendor://host:port[/SERVICE]), env|null, tags: {키: 값}(계산 예약 키 env·team·service·instance·host·db_instance·db_vendor·version + 수집·운영자 태그, 조직 여럿은 이름순 ", " 연결), teams: [{ id, name }], app_id|null, instance_id|null, sources: [agent|discovery|integration|admin], monitored(integration 출처), aliases: [{ identity_key, source: admin|integration }], member_of: [{ id, name }](DB 인스턴스의 클러스터), member_count(클러스터의 멤버 수), used_by_count(DB: 그 DB를 쓰는 서비스 중 호출자가 볼 수 있는 수, 다른 종류 0), used_by: [{ id, kind: service, name, env, app_id }](그중 이름순 처음 3개, 데이터베이스 목록이 행마다 관계를 따로 읽지 않게), first_seen, last_seen }`. `EntityDetail` = `Entity` 필드 + `operator_tags: {키: 값}`, `assigned_teams: [{ id, name }]`.
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /entities` | viewer | `kind?`, `q?`(이름·정체성 부분 일치, 대소문자 무시, ≤ 128자), `tag=key:value` 반복(≤ 10, 키마다 모두 만족·한 키의 값들은 OR, `key:`는 키 존재, `team:<이름>`은 조직 중 하나), `team?`(조직 id\|`mine`), `app_id?`, `instance_id?`, `cursor?`, `limit?`(기본 50, ≤ 200) | `[Entity]` (kind, 이름, id) 순, `meta.next_cursor`·`truncated` | rows 200. 잘못된 kind·tag·team은 400 `filter_invalid` |
+| `GET /entities/{entityId}` | viewer | - | `EntityDetail` | 잘못된 id 400 `invalid_request`(`entityId/invalid`) |
+| `GET /entities/{entityId}/relations` | viewer | - | `[EntityRelation]` `{ relation: instance_of\|runs_on\|uses\|hosted_on\|calls\|member_of, direction: out\|in(out: 이 엔터티가 출발점), entity: Entity, source, first_seen, last_seen }`. 관계·상대마다 한 행(가장 최근 출처), 관계·이름순 | rows 1,000(`meta.truncated`) |
+| `PUT /admin/entities/{entityId}/tags` (A: `ENTITY_TAGS_CHANGED`) | admin | `{ tags: {키: 값} }` 전체 집합(≤ 32, 키 `^[a-z_][a-z0-9_]{0,31}$`, 값 1~128자) | 200 `EntityDetail` | 예약 키 400 `invalid_request`(`tags/reserved_key`), `tags/invalid_key\|invalid_value`, 33개 이상 400 `limit_exceeded`(`tags/too_many`) |
+| `POST /admin/entities/{entityId}/aliases` (A: `ENTITY_ALIAS_ADDED`) | admin | `{ alias: "vendor://host:port[/SERVICE]" }`(DB 엔터티만, 루프백 거부) | 200 `EntityDetail` | 그 주소로 이미 발견된 DB는 이 엔터티로 합쳐진다(관계·조직 배정 이동). `alias/invalid\|not_database\|same_as_identity` 400, 21개째 400 `limit_exceeded`(`alias/too_many`), 다른 엔터티의 별칭 409 `already_exists`(`alias/taken`), 운영자·통합 등록 DB가 그 주소면 409 `invalid_state`(`alias/curated_entity`) |
+| `DELETE /admin/entities/{entityId}/aliases` (A: `ENTITY_ALIAS_REMOVED`) | admin | `alias` 쿼리 | 200 `EntityDetail` | 없는 별칭 404, 통합 대상의 별칭 409 `invalid_state`(`alias/owned_by_integration`) |
+| `GET /admin/teams/{teamId}/entities` | admin | - | `[Entity]` 조직에 배정된 DB, 이름순 | rows 200 |
+| `PUT /admin/teams/{teamId}/entities` (A: `TEAM_ENTITIES_CHANGED`) | admin | `{ entity_ids: [id] }` 전체 집합(≤ 200, DB 엔터티만) | 200 `[Entity]` | 없는 조직 404, `entity_ids/invalid\|not_found\|not_database` 400, 201개 이상 400 `limit_exceeded`(`entity_ids/too_many`) |
+
+### 4.24 범용 메트릭 (ADR-0011 C-290·C-291·C-295 (2))
+
+범용 메트릭 저장소(12 §3.11)와 읽기 어댑터(에이전트 메트릭)를 같은 모델로 읽는다. 대시보드 "메트릭 쿼리" 위젯·메트릭 탐색 화면(15 §9.21)·알림 엔진(`MetricQueryService`, principal 없이)이 같은 엔진을 쓴다. 모든 시리즈는 그 엔터티를 볼 수 있을 때만 읽는다(`EntityAccess`, C-289): 저장소 시리즈는 그 엔터티, 어댑터 시리즈는 인스턴스 엔터티(앱 범위 C-276). 쓰기 API는 없다(서버 내부 생산자만 `MetricSink`).
+
+필터·group-by 키: 예약 키(`env`·`team`·`service`·`instance`·`host`·`db_instance`·`db_vendor`·`version`)는 엔터티의 현재 태그, 그 밖의 키는 시리즈 라벨(예: DBM의 논리 DB `database`). 어댑터 시리즈의 라벨은 저장 이름의 `{...}` 부분이다(`jvm_memory_used_bytes{area="heap"}` → 이름 `jvm_memory_used_bytes`, 라벨 `area=heap`).
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `POST /metrics/query` (A: 없음, 읽기) | viewer | `MetricQueryRequest { from, to(≤ 366일), step?(10s·30s·1m·5m·15m·30m·1h·3h·6h·12h·1d, 없으면 자동 ≤ 300스텝), queries: [MetricQueryItem { id?(^[A-Za-z0-9_-]{1,32}$, 없으면 순번), name, filters?: {키: [값]}(키 ≤ 20, 값 1~32개·각 1~256자), time_aggregation?(avg 기본·sum·min·max·last), space_aggregation?(avg 기본·sum·min·max·count), group_by?: [키](≤ 4) }](1~10) }` | `MetricQueryResponse { results: [MetricQueryResult { id, name, kind: gauge\|counter\|null(맞는 시리즈 없음), unit, source: raw\|1m\|1h, step_seconds, timestamps, series: [{ group: {키: 값}("" = 그 태그·라벨 없음), values: [값\|null] }](마지막 값 내림차순), truncated, series_read, warnings: [{ code: series_dropped, reason, points, last_at }](최근 24시간 저장소가 버린 점), error: { code, message, field, reason }\|null }] }`. meta: `source`(raw\|1m\|1h\|mixed, 첫 결과의 계획)·`range`·`retention_exceeded`·`truncated` | 소스 선택은 14 §3과 같다(ADMIN의 `X-Argos-Debug-Source` 포함). 시간 집계 뒤 공간 집계. counter는 sum·avg만(`time_aggregation/gauge_only`), `count`는 공간 전용·`last`는 시간 전용. 쿼리별 오류는 그 결과의 `error`로(다른 쿼리는 실행): `name/invalid`, `filters/invalid_key\|too_many_keys\|too_many_entities\|too_many_series`(엔터티·시리즈 > 5,000), `filters.<키>/empty\|too_many_values\|invalid_value`, `group_by/too_many\|duplicate\|invalid_key`, `*_aggregation/unsupported\|unsupported_value`. 요청 전체 400: 본문 없음, 쿼리 0개(`queries/missing`)·11개 이상(`queries/too_many`, `limit_exceeded`), id 중복·형식, `from`/`to`(`range_invalid`: `to/before_from\|too_long`, `from/outside_retention` = 범위 전체가 1h 보존 밖), `step/unsupported_value\|finer_than_source\|too_many_buckets`. 결과 그룹 ≤ 500(그룹 × 스텝 ≤ 190,000), 타임아웃 10초, 503·504는 14 §2.6 |
+| `GET /metrics/names` | viewer | `prefix?`(`^[a-z0-9_]{0,128}$`), `entity_kind?`(service\|instance\|host\|database), `limit?`(1~1,000, 기본 200) | `[MetricCatalogName { name, kind, unit, entity_kind, series_count(볼 수 있는 시리즈), dropped_points_24h }]` 이름순, meta.truncated | 어댑터 이름은 `entity_kind = instance`(최근 24시간 `metric_1h`, 5분 캐시) |
+| `GET /metrics/tag-keys` | viewer | `name` | `[MetricTagKey { key, reserved }]`: 볼 수 있는 엔터티에 있는 예약 키 먼저, 그다음 라벨 키(각각 이름순) | ≤ 1,000. 볼 수 있는 시리즈가 없으면 `[]` |
+| `GET /metrics/tag-values` | viewer | `name`, `key`, `prefix?`(≤ 128자), `limit?`(1~1,000, 기본 200) | `[문자열]` 값순, meta.truncated | 예약 키는 볼 수 있는 엔터티의 태그 값, 라벨은 시리즈 라벨 값 |
+
+이름·라벨 키·값·그룹 값은 수집된 문자열이다(`x-argos-untrusted`, 화면은 텍스트로만). 권한 매트릭스: 네 경로 모두 viewer 이상, 익명 401(T-API-010 자동 생성 행).
+
+### 4.25 DB 모니터링 대상 (ADR-0011 C-295 (4), SEC-100)
+
+서버 내장 통합 실행기(12 §6.5)의 대상 관리. `/api/v1/admin/integrations/*`는 관리자 전용(관리자는 언제나 `all` 범위), 변경과 시험은 감사. 비밀번호는 쓰기 전용(응답은 `password_set`만). 이름·호스트·계정·드라이버 파일 이름·인증서 주체·DB 메시지는 `x-argos-untrusted`.
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /admin/integrations/targets` | admin | | `[TargetView]` 이름순(상태 요약 `status`: state pending·connected·backoff·disabled·runner_disabled, overall ok·warning·critical·unknown, reason, hint, 시각, 연속 실패), meta.truncated | 200개 |
+| `POST /admin/integrations/targets` (A: `INTEGRATION_TARGET_CREATED`) | admin | `TargetRequest { vendor, variant?(self_hosted·aws_rds·aws_aurora), name, host, port?, oracle_service?, database?, username, password, tls_mode?(verify_full 기본·require·native_encryption·disable), ca_bundle?(PEM), driver?(auto·shipped·jar 이름), aws_region?, cluster_identifier?, cluster_endpoint?, reader_endpoint?, items?{id: {enabled, interval_seconds}}, enabled? }` | 201 `TargetView`(+ `warnings`: cluster_endpoint_host·aws_host_self_hosted, `entity_id`·`cluster_entity_id` 부호 없는 10진, `driver_in_use`·`driver_support`, `ca_bundle` 요약) | 400 `invalid_request`(details: 필드·코드), 409 `already_exists`(name `duplicate`·host `duplicate_instance`), 409 `secret_unavailable`, 400 `limit_exceeded`(200) |
+| `GET /admin/integrations/targets/{id}` | admin | id UUIDv4 | `TargetView` | 404 |
+| `PUT /admin/integrations/targets/{id}` (A: `INTEGRATION_TARGET_UPDATED`) | admin | `TargetRequest`(전체 교체, `password` 없으면 유지, `ca_bundle` 없으면 유지·빈 문자열이면 제거) | `TargetView` | 목적지(업체·호스트·포트·서비스·계정·CA 번들)가 바뀌거나 TLS가 약해지면 `password` 필수(400 `password`/`required_for_destination_change`) |
+| `DELETE /admin/integrations/targets/{id}` (A: `INTEGRATION_TARGET_DELETED`) | admin | | 204 | 암호화 비밀번호와 함께 삭제 |
+| `POST /admin/integrations/targets/test` (A: `INTEGRATION_TARGET_TESTED`) | admin | `TestRequest`(TargetRequest의 접속 필드 + `target_id?`: 같은 목적지면 저장된 비밀번호) | `TestResultView { status ok·warning·failed, reason, hint, detail(DB 메시지, 비밀번호 제거·300자), duration_ms, steps[driver·connect·version], server_version, server_version_text, driver, driver_version, driver_support supported·unverified·unsupported·unknown, unsupported_settings, refused_settings, warnings }` | HEAVY 레이트 리밋, 동시 2(초과 429 `rate_limited` `test`/`busy`), 90초 |
+| `GET /admin/integrations/targets/{id}/health` | admin | | `HealthView { status, server_version(_text), driver_in_use, driver_version, driver_support, items[{ item, status, reason, hint, detail, facts, last_run_at, last_ok_at, duration_ms, next_run_at }] }` | 메모리(재기동 뒤 pending) |
+| `GET /admin/integrations/drivers` | admin | | `DriversView { directory, directory_state ok·missing·not_directory·unreadable·insecure_permissions, scanned_at, vendors[{ vendor, shipped, candidates[{ id, source shipped·directory, driver_class, version, supported_servers, jar{file, size_bytes, sha256, version}, helpers, usable, reason, used_by[{target_id, name}] }] }], ignored[{ file, note }] }` | 폴더를 즉시 다시 읽음, HEAVY |
+| `GET /admin/integrations/items` | admin | | `[ItemCatalogView { id, vendors, default_interval_seconds, minimum_interval_seconds, enabled_by_default, optional }]` | 1단계: `connection`(60초, 최소 15초, 끌 수 없음) |
+| `GET /databases/{entityId}/monitoring` | viewer | entityId 부호 없는 10진 | `MonitoringView { entity_id, monitored, overall, reason, last_check_at, instances[{ entity_id, name, vendor, variant, role instance·cluster_member, enabled, state, overall, reason, last_check_at, next_check_at, server_version, items[{ item, status, reason, last_run_at, last_ok_at }] }] }` | 엔터티 가시성(C-289): 숨김·없음·DB 아님 404, 형식 오류 400. 계정·주소·드라이버·DB 메시지 없음 |
+
+권한 매트릭스: admin 경로는 viewer·operator 403, 익명 401(T-API-010 자동 생성, T-SEC-100a). 이유 코드는 닫힌 목록(`Reasons`, UI는 `integrations:reason.<code>` 번역, 없으면 `hint`).
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 

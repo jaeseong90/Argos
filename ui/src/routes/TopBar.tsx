@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Top bar of the shell (docs/15 §3.2): application and environment selectors, the global time
-// range picker with live toggle, the kind filter, global search (Ctrl/Cmd+K), the firing-alerts
-// badge and the account menu. The controls are the shared components (src/components); this file
-// connects them to the URL state (useUrlState, useTimeRange). Icons are 16px line icons
-// (NavIcon, docs/15 §13.1: no emoji); the application select is enabled on every route ("All
-// applications" on global routes) and the environment is named once, by the environment select.
+// Top bar of the shell (docs/15 §3.2): the team filter, the area's entity selector and the
+// environment selector, the global time range picker with live toggle, the kind filter, global
+// search (Ctrl/Cmd+K), the firing-alerts badge and the account menu. The controls are the shared
+// components (src/components); this file connects them to the URL state (useUrlState,
+// useTimeRange). Icons are 16px line icons (NavIcon, docs/15 §13.1: no emoji).
+// The entity selector follows the area of the screen (ADR-0011 C-293, routes/areas.ts): the
+// application in APM and on every application route ("All applications" on the APM's global
+// routes), the database instance in Databases, none in the other areas; environment, team and
+// time stay global. The environment is named once, by the environment select.
 // A screen lists the scope controls it does not use (ScreenDef.unusedControls: account, settings,
 // administration): they are shown disabled with a tooltip that says why (UI review round 3). The
 // search box grows to 420 px and the bell and account sit at the right edge; the account menu
@@ -51,6 +54,8 @@ import {
 import { useTimeRange } from '../state/useTimeRange';
 import { useUrlState } from '../state/useUrlState';
 
+import { entitySelectorOf, type EntitySelector } from './areas';
+import { DatabasePicker } from './DatabasePicker';
 import { screenForAppSwitch, useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
 import { screenById, type ScopeControl } from './screens';
 
@@ -188,11 +193,20 @@ export function StaleBadge() {
   );
 }
 
-function AppAndEnv({
+const CONTEXT_LABEL_KEYS = {
+  app: 'shell:topbar.context',
+  database: 'shell:topbar.contextDatabase',
+  none: 'shell:topbar.contextEnv',
+} as const;
+
+function ScopeContext({
   unused,
+  selector,
 }: {
   /** Scope controls the current screen does not use. */
   readonly unused: ReadonlySet<ScopeControl>;
+  /** The area's entity selector (C-293). */
+  readonly selector: EntitySelector;
 }) {
   const { t } = useTranslation(['common', 'shell']);
   const navigate = useNavigate();
@@ -247,26 +261,38 @@ function AppAndEnv({
   // EnvSelect renders every name through SafeText; the names are passed as plain strings.
   const envValue: string | null = current !== null ? current.env : (state.env ?? null);
   return (
-    <div className="topbar__context" role="group" aria-label={t('shell:topbar.context')}>
+    <div
+      className={
+        selector === null ? 'topbar__context topbar__context--no-entity' : 'topbar__context'
+      }
+      role="group"
+      aria-label={t(CONTEXT_LABEL_KEYS[selector ?? 'none'])}
+      data-entity-selector={selector ?? 'none'}
+      data-testid="topbar-context"
+    >
       {/*
-        docs/15 §3.2, ADR-0010 C-271: on global routes the selector shows "All applications" and
-        choosing an application opens its dashboard; on an application route "All applications"
-        returns to the overview. The chosen name carries no environment: the environment select
-        next to it names it, enabled even when the application has one environment.
+        docs/15 §3.2, ADR-0010 C-271: on the APM's global routes the selector shows "All
+        applications" and choosing an application opens its dashboard; on an application route
+        "All applications" returns to the overview. The chosen name carries no environment: the
+        environment select next to it names it, enabled even when the application has one
+        environment. The Databases area puts the database selector in the same place (C-293).
       */}
       <TeamSelect data-testid="topbar-team-select" />
-      <ScopeOff control="app" off={unused.has('app')}>
-        <AppSelect
-          apps={choices}
-          value={appId}
-          onChange={switchApp}
-          recentAppIds={recent}
-          loading={loading}
-          disabled={unused.has('app')}
-          allLabel={t('component.appSelect.all')}
-          onAll={showAllApps}
-        />
-      </ScopeOff>
+      {selector === 'app' && (
+        <ScopeOff control="app" off={unused.has('app')}>
+          <AppSelect
+            apps={choices}
+            value={appId}
+            onChange={switchApp}
+            recentAppIds={recent}
+            loading={loading}
+            disabled={unused.has('app')}
+            allLabel={t('component.appSelect.all')}
+            onAll={showAllApps}
+          />
+        </ScopeOff>
+      )}
+      {selector === 'database' && <DatabasePicker />}
       <ScopeOff control="env" off={unused.has('env')}>
         <EnvSelect
           envs={envs}
@@ -544,6 +570,8 @@ export function TopBar() {
   const { hrefFor } = useCarriedNavigation();
   const batchAvailable = useBatchAvailable();
   const unused: ReadonlySet<ScopeControl> = new Set(screen?.unusedControls ?? []);
+  const routeAppId = useAppId();
+  const selector = entitySelectorOf(screen, routeAppId);
   return (
     <header
       className="argos-shell__topbar topbar"
@@ -558,7 +586,7 @@ export function TopBar() {
         <BrandMark className="topbar__brand-mark" />
         <span className="topbar__brand-name">{t('app.name')}</span>
       </Link>
-      <AppAndEnv unused={unused} />
+      <ScopeContext unused={unused} selector={selector} />
       <ScopeOff control="time" off={unused.has('time')}>
         <GlobalTimeRange liveAvailable={screen?.live === true} disabled={unused.has('time')} />
       </ScopeOff>

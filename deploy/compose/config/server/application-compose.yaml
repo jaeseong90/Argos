@@ -78,6 +78,12 @@ argos:
   # relative and would resolve against the root-owned working directory /opt/argos of the image.
   artifacts:
     dir: /data/artifacts
+  # Database monitoring (ADR-0011 C-295 (4)): the operator's JDBC driver jars (MySQL Connector/J,
+  # Oracle ojdbc; compose.yaml binds ./drivers read-only) and the runner's own files (CA bundle
+  # trust stores of targets) on the data volume.
+  integrations:
+    driver-dir: /data/drivers
+    work-dir: /data/integrations
 
 logging:
   file:

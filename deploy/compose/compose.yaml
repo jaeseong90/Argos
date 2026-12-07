@@ -85,6 +85,15 @@ services:
       # image.
       - argos-data:/data
       - argos-logs:/logs
+      # JDBC drivers that Argos does not ship (MySQL Connector/J, Oracle ojdbc; ADR-0011 C-295 (4)):
+      # put the jars into ./drivers next to this file. Read-only: the server never writes there, and
+      # it loads no jar that other users of the host can change.
+      - type: bind
+        source: ./drivers
+        target: /data/drivers
+        read_only: true
+        bind:
+          create_host_path: true
       # The directory, not the single file: on Docker Desktop for Windows single-file mounts below
       # config/ intermittently answered EIO to the non-root server user (WO-40 smoke runs).
       - type: bind

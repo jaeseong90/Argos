@@ -218,10 +218,18 @@ jar_untouched() {
   cmp -s "$D/versions/0.2.0/argos-agent.jar" "$T2/argos-agent-0.2.0.jar"
 }
 check "T-BLD-044 upgrade: the jar the JVM has open is neither rewritten nor replaced (same inode and content)" jar_untouched
+# The shell that starts the JVM (a Jenkins sh step, a wrapper script) names -javaagent on its own
+# command line but is no JVM: it holds no agent jar and maps no libjvm.so, so it is not listed.
+sh -c "while :; do sleep 1; done" fake-launcher "java -javaagent:$D/argos-agent.jar=config=$D/argos-agent.yml -jar app.jar" &
+LAUNCHER_PID=$!
+sleep 1
 expect_exit 0 "T-BLD-044 status: --status exits 0" inst "$T3" --status
 output_has "active: 0.3.0" "T-BLD-044 status: the active version"
 output_has "installed (newest first): 0.3.0 0.2.0 0.1.0" "T-BLD-044 status: the installed versions"
 output_has "pid $JVM_PID (user root): 0.2.0; restart it to use 0.3.0" "T-BLD-044 status: the JVM on the older version"
+output_lacks "pid $LAUNCHER_PID " "T-BLD-044 status: the launching shell (option on its command line, no jar, no libjvm.so) is not listed as a JVM"
+kill "$LAUNCHER_PID" 2>/dev/null
+wait "$LAUNCHER_PID" 2>/dev/null
 
 expect_exit 0 "T-BLD-044 keep 3: upgrade to 0.4.0 (exit 0)" inst "$T4"
 output_has "removed versions/0.1.0" "T-BLD-044 keep 3: the oldest version is removed"

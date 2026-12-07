@@ -223,6 +223,23 @@ public class AlertRuleRepository {
     return n != null && n > 0;
   }
 
+  /**
+   * The rules that are not deleted whose {@code spec.metric} is {@code metric}, other than {@code
+   * excluding} (ADR-0011 C-295 (3): the cap of {@code metric_query} rules).
+   *
+   * @param excluding a rule left out of the count (the one being changed), or null
+   */
+  public int countLiveByMetric(String metric, UUID excluding) {
+    Integer n =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM argos.alert_rules WHERE deleted_at IS NULL"
+                + " AND spec->>'metric' = ? AND id IS DISTINCT FROM ?",
+            Integer.class,
+            metric,
+            excluding);
+    return n == null ? 0 : n;
+  }
+
   /** Whether {@code appId} is an application. */
   public boolean appExists(int appId) {
     Integer n =

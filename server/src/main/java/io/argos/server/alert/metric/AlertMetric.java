@@ -17,7 +17,9 @@ import java.util.Set;
  * {@link Source#SELF} the server's Micrometer registry ({@code SelfProvider}), {@link Source#EVENT}
  * transitions decided outside the evaluation loop (instance state, channel health), {@link
  * Source#NONE} not computable in this version. A window longer than 15 minutes reads the minute
- * rollups instead ({@code ClickHouseProvider}) for the request and metric sources.
+ * rollups instead ({@code ClickHouseProvider}) for the request and metric sources. {@link
+ * Source#METRIC_STORE} ({@code metric_query}, ADR-0011 C-295 (3)) is read by the engine's metric
+ * query evaluation, not by a provider.
  */
 public enum AlertMetric {
   /** Median response time, ms. */
@@ -118,7 +120,13 @@ public enum AlertMetric {
    * The remaining error budget of an SLO over its window (ADR-0010 C-285 (9)): 1 untouched, 0
    * spent, negative overspent; the rule window is not used.
    */
-  SLO_BUDGET_REMAINING(Source.SLO, Unit.RATIO, false, Aggregation.MIN, Targets.SLO);
+  SLO_BUDGET_REMAINING(Source.SLO, Unit.RATIO, false, Aggregation.MIN, Targets.SLO),
+  /**
+   * A generic metric query (ADR-0011 C-292, C-295 (3)): the rule's {@code query} over the generic
+   * metric store, one value per group, evaluated every 60 seconds outside the 10-second loop. The
+   * value has the queried metric's own unit.
+   */
+  METRIC_QUERY(Source.METRIC_STORE, Unit.NUMBER, false, Aggregation.MAX, Targets.METRIC);
 
   private final Source source;
   private final Unit unit;
@@ -204,6 +212,11 @@ public enum AlertMetric {
     CRASH,
     /** The SLO evaluator's snapshot of the minute and hour rollups (ADR-0010 C-285 (9)). */
     SLO,
+    /**
+     * The generic metric store's query service (ADR-0011 C-290), read per rule on the engine's
+     * metric query threads, never through {@link MetricRouter}.
+     */
+    METRIC_STORE,
     /** Transitions decided outside the evaluation loop. */
     EVENT,
     /** Not computable in this version. */
@@ -231,7 +244,11 @@ public enum AlertMetric {
     /** 1 = DOWN. */
     STATE,
     /** A multiple, shown as {@code ×14.4} (ADR-0010 C-285 (9) burn rates). */
-    FACTOR
+    FACTOR,
+    /**
+     * A plain number in the unit of the queried metric ({@code metric_query}, ADR-0011 C-295 (3)).
+     */
+    NUMBER
   }
 
   /** How instance values combine. */
@@ -255,6 +272,7 @@ public enum AlertMetric {
     static final Set<TargetType> SERVICE = EnumSet.of(TargetType.SERVICE);
     static final Set<TargetType> SERVER = EnumSet.of(TargetType.SERVER);
     static final Set<TargetType> SLO = EnumSet.of(TargetType.SLO);
+    static final Set<TargetType> METRIC = EnumSet.of(TargetType.METRIC);
 
     private Targets() {}
   }

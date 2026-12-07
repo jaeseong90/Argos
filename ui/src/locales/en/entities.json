@@ -1,0 +1,68 @@
+{
+  "related": {
+    "title": "Related",
+    "description": "Databases and hosts from the entity catalog: what the agents reported and what administrators registered.",
+    "loading": "Loading related entities",
+    "notInCatalog": "Not in the entity catalog yet",
+    "notInCatalogHint": "The catalog lists an application and its hosts after its first agent connects.",
+    "databases": "Databases used",
+    "databasesNone": "No database reported",
+    "databasesNoneHint": "An agent reports a database after the application's first SQL statement through JDBC (PostgreSQL, MySQL, MariaDB, SQL Server, Oracle).",
+    "hosts": "Hosts",
+    "hostsNone": "No host reported",
+    "hostsNoneHint": "The agent did not send a host name.",
+    "service": "Application",
+    "instances_one": "{{count}} instance",
+    "instances_other": "{{count}} instances",
+    "monitored": "Monitored",
+    "notMonitored": "Not monitored",
+    "cluster_one": "Cluster · {{count}} instance",
+    "cluster_other": "Cluster · {{count}} instances",
+    "memberOf": "Member of",
+    "alsoReachedAs": "Also reached as",
+    "lastSeen": "Last seen {{when}}",
+    "hiddenNote": "Only entities you may see are listed.",
+    "truncated": "Only the first {{count}} relations are shown.",
+    "vendor": {
+      "postgresql": "PostgreSQL",
+      "mysql": "MySQL",
+      "sqlserver": "SQL Server",
+      "oracle": "Oracle",
+      "other": "Database"
+    }
+  },
+  "teamDatabases": {
+    "title": "Databases",
+    "note": "Members of this team see these databases and their monitoring data, and the team tag of each database names this team. Databases that a team's applications use are visible to its members anyway.",
+    "count_one": "{{count}} database",
+    "count_other": "{{count}} databases",
+    "edit": "Assign databases",
+    "none": "No database is assigned to this team",
+    "noneHint": "Assign the databases this team owns, for example the ones it is called for when they fail.",
+    "column": {
+      "name": "Database",
+      "address": "Address",
+      "vendor": "Engine",
+      "monitoring": "Monitoring",
+      "lastSeen": "Last seen"
+    },
+    "picker": {
+      "title": "Assign databases",
+      "search": "Search databases",
+      "searchPlaceholder": "Name or address",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "limit": "A team holds at most {{max}} databases.",
+      "noMatch": "No database matches",
+      "moreResults": "More databases match: refine the search.",
+      "loading": "Loading databases",
+      "save": "Save"
+    },
+    "error": {
+      "not_database": "Only databases can be assigned to a team.",
+      "not_found": "A database no longer exists. Reload and try again.",
+      "limit": "A team holds at most {{max}} databases."
+    },
+    "saved": "The team's databases were saved."
+  }
+}

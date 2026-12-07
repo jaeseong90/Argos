@@ -262,8 +262,15 @@ describe('message template (docs/16 §6.11, ADR-0010 C-226 (6))', () => {
 describe('metric catalog (12 §5.3, server AlertMetric)', () => {
   it('knows every metric with its unit and target types', () => {
     // 31 + log_errors (ADR-0010 C-280 (8)) + jvm_crashes (C-282 (2)) + active_longest_ms
-    // (C-285 (7)) + slo_burn_rate and slo_budget_remaining (C-285 (9)).
-    expect(ALERT_METRICS).toHaveLength(36);
+    // (C-285 (7)) + slo_burn_rate and slo_budget_remaining (C-285 (9)) + metric_query (ADR-0011
+    // C-295 (3)).
+    expect(ALERT_METRICS).toHaveLength(37);
+    expect(METRIC_CATALOG.metric_query).toMatchObject({
+      unit: 'number',
+      request: false,
+      preview: true,
+      targets: ['metric'],
+    });
     expect(METRIC_CATALOG.slo_burn_rate).toMatchObject({
       unit: 'factor',
       request: true,

@@ -24,6 +24,7 @@ import io.argos.server.alert.metric.ClickHouseProvider;
 import io.argos.server.alert.metric.CounterProvider;
 import io.argos.server.alert.metric.LogErrorsProvider;
 import io.argos.server.alert.metric.MetricProvider;
+import io.argos.server.alert.metric.MetricQueries;
 import io.argos.server.alert.metric.MetricRequest;
 import io.argos.server.alert.metric.MetricRouter;
 import io.argos.server.alert.metric.MetricValue;
@@ -45,6 +46,9 @@ import io.argos.server.alert.template.DeepLinks;
 import io.argos.server.alert.template.TemplateRenderer;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.config.ArgosProperties;
+import io.argos.server.metricstore.api.MetricQuery;
+import io.argos.server.metricstore.api.MetricQueryResult;
+import io.argos.server.metricstore.api.MetricQueryService;
 import io.argos.server.realtime.RealtimeBus;
 import io.argos.server.session.SessionRegistry;
 import io.argos.server.session.api.InstanceState;
@@ -151,6 +155,16 @@ import org.springframework.context.event.EventListener;
  * evidence once per critical firing. Every stored transition goes to the {@link
  * AlertTransitionListener} beans on a separate thread.
  *
+ * <p>Metric query rules (ADR-0011 C-292, C-295 (3)): a {@code metric_query} rule is evaluated every
+ * {@value #METRIC_QUERY_INTERVAL_MS} ms on the metric query threads ({@code argos-alert-metric}),
+ * which call {@link MetricQueryService} without a principal; the outcome comes back to the engine
+ * thread, which keeps one unit per group (at most {@value #MAX_METRIC_GROUPS}) and runs the same
+ * state machine, holds, routing, escalation and incident hand-off as for every other unit. The
+ * group values become labels of the notification. A failed query changes no unit (the rule shows
+ * the error, {@link #metricRuleStatus}); a group missing from a result gets no value (the rule's
+ * {@code no_data} policy), and one missing for {@value #METRIC_GROUP_EXPIRY_MS} ms while other
+ * groups report resolves ({@code target_gone}) and is dropped.
+ *
  * <p>State lives in memory and is restored from {@code alert_states} at the start. Calls from other
  * threads ({@link #ack}, {@link #reload}, {@link #evaluateNow}) run on the engine thread and wait.
  */
@@ -180,6 +194,45 @@ public final class AlertEngine implements SmartLifecycle {
 
   /** Stored transitions queued for the listeners at most (more are dropped and counted). */
   static final int MAX_QUEUED_TRANSITIONS = 10_000;
+
+  /** How often a {@code metric_query} rule is evaluated (ADR-0011 C-295 (3)). */
+  public static final long METRIC_QUERY_INTERVAL_MS = 60_000;
+
+  /**
+   * Groups of one {@code metric_query} rule evaluated at most (ADR-0011 C-295 (3)): the store
+   * returns the groups worst first (descending last value), the rest are not evaluated and the rule
+   * shows {@code group_limit}.
+   */
+  public static final int MAX_METRIC_GROUPS = 500;
+
+  /**
+   * {@code metric_query} rules evaluated at most (ADR-0011 C-295 (3)); the API refuses more, and an
+   * enabled rule beyond them (by creation) shows {@code rule_limit} and is not evaluated.
+   */
+  public static final int MAX_METRIC_QUERY_RULES = 200;
+
+  /**
+   * A group missing from the results of its rule while other groups report is resolved ({@code
+   * target_gone}) and dropped after this long (ADR-0011 C-295 (3)).
+   */
+  public static final long METRIC_GROUP_EXPIRY_MS = 24L * 3_600_000L;
+
+  /** A metric query that has not answered after this long is cancelled ({@code query_timeout}). */
+  static final long METRIC_QUERY_TIMEOUT_MS = 3 * METRIC_QUERY_INTERVAL_MS;
+
+  /** Units of one {@code metric_query} rule in memory at most (groups now plus missing ones). */
+  static final int MAX_METRIC_UNITS_PER_RULE = 2 * MAX_METRIC_GROUPS;
+
+  /** Threads of the metric queries ({@code argos-alert-metric}). */
+  static final int METRIC_QUERY_THREADS = 2;
+
+  /**
+   * The message of a {@code metric_query} rule without a template (ADR-0011 C-295 (3)): the queried
+   * metric and the group instead of the application.
+   */
+  public static final String METRIC_QUERY_TEMPLATE =
+      "[{{severity}}] {{rule}}: {{metric}} {{group}} {{value}} (threshold {{threshold}}) for"
+          + " {{duration}} {{link}}";
 
   private static final Logger LOG = LoggerFactory.getLogger(AlertEngine.class);
 
@@ -261,6 +314,19 @@ public final class AlertEngine implements SmartLifecycle {
   private long audienceLoadedMs = Long.MIN_VALUE / 2;
 
   private volatile List<ActiveAlert> active = List.of();
+
+  /** Where the metric queries go (ADR-0011 C-295 (3)); null until the metric store exists. */
+  private volatile Supplier<MetricQueryService> metricQueries = () -> null;
+
+  /** The metric query threads ({@code argos-alert-metric}). */
+  private volatile ExecutorService metricExecutor;
+
+  /** Per {@code metric_query} rule: its schedule and last outcome (engine thread). */
+  private final Map<UUID, MetricRun> metricRuns = new HashMap<>();
+
+  /** The evaluation state of every {@code metric_query} rule (a snapshot for other threads). */
+  private volatile Map<UUID, MetricRuleStatus> metricStatus = Map.of();
+
   private volatile boolean running;
   private volatile Thread engineThread;
   private ScheduledExecutorService executor;
@@ -396,6 +462,19 @@ public final class AlertEngine implements SmartLifecycle {
             },
             (r, pool) -> transitionsDropped.increment());
     transitionExecutor = listeners;
+    AtomicInteger metricThread = new AtomicInteger(1);
+    metricExecutor =
+        new ThreadPoolExecutor(
+            METRIC_QUERY_THREADS,
+            METRIC_QUERY_THREADS,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(MAX_METRIC_QUERY_RULES),
+            r -> {
+              Thread t = new Thread(r, "argos-alert-metric-" + metricThread.getAndIncrement());
+              t.setDaemon(true);
+              return t;
+            });
     executor.execute(this::startOnThread);
     ticks =
         executor.scheduleWithFixedDelay(this::safeCycle, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
@@ -431,6 +510,10 @@ public final class AlertEngine implements SmartLifecycle {
       ticks.cancel(false);
     }
     executor.shutdownNow();
+    ExecutorService metrics = metricExecutor;
+    if (metrics != null) {
+      metrics.shutdownNow();
+    }
     ExecutorService listeners = transitionExecutor;
     if (listeners != null) {
       listeners.shutdown();
@@ -707,7 +790,8 @@ public final class AlertEngine implements SmartLifecycle {
 
   /**
    * One full cycle with an evaluation now, on the engine thread (tests; the scheduled cycle
-   * evaluates every {@code evaluation-interval}).
+   * evaluates every {@code evaluation-interval}). The {@code metric_query} rules due now are
+   * queried too and their outcomes applied before it returns.
    */
   public void evaluateNow() {
     call(
@@ -715,7 +799,55 @@ public final class AlertEngine implements SmartLifecycle {
           cycle(true);
           return null;
         });
+    awaitMetricQueries();
   }
+
+  /**
+   * Where the {@code metric_query} rules read the generic metric store (ADR-0011 C-295 (3)); set
+   * once when the server starts. Without it (or while it supplies null) such a rule shows the error
+   * {@code store_unavailable}.
+   */
+  public void metricQuerySource(Supplier<MetricQueryService> source) {
+    this.metricQueries = source == null ? () -> null : source;
+  }
+
+  /**
+   * The evaluation state of each enabled {@code metric_query} rule (ADR-0011 C-295 (3)), by rule
+   * id: a snapshot, readable from any thread without waiting for the engine.
+   */
+  public Map<UUID, MetricRuleStatus> metricRuleStatus() {
+    return metricStatus;
+  }
+
+  /**
+   * The evaluation state of one {@code metric_query} rule (ADR-0011 C-295 (3)).
+   *
+   * @param state {@code pending} (not evaluated yet), {@code ok}, {@code no_series} (no series
+   *     matched the query in the window), {@code group_limit} (more than {@value
+   *     #MAX_METRIC_GROUPS} groups: the worst ones evaluated), {@code rule_limit} (beyond {@value
+   *     #MAX_METRIC_QUERY_RULES} rules: not evaluated) or {@code error} (the last query failed; no
+   *     unit changed)
+   * @param errorCode with {@code error}: {@code store_unavailable}, {@code invalid_query}, {@code
+   *     query_failed}, {@code query_timeout} or {@code overloaded}; with {@code rule_limit}: {@code
+   *     rule_limit}; else null
+   * @param message an English sentence for the operator, or null
+   * @param groups the groups of the last successful evaluation
+   * @param alerting the rule's units FIRING or ACKED now
+   * @param lastEvaluatedAt the last successful evaluation, or null
+   * @param lastAttemptAt the last query (successful or not), or null
+   * @param durationMs how long the last query took, or null
+   * @param unit the queried metric's unit of the last result, or null
+   */
+  public record MetricRuleStatus(
+      String state,
+      String errorCode,
+      String message,
+      int groups,
+      int alerting,
+      Instant lastEvaluatedAt,
+      Instant lastAttemptAt,
+      Long durationMs,
+      String unit) {}
 
   /**
    * The minute job now, on the engine thread: recommended rules of new applications, idle windows
@@ -867,6 +999,12 @@ public final class AlertEngine implements SmartLifecycle {
       evaluationErrors.increment();
       logError("Alert escalations could not be sent", e);
     }
+    try {
+      scheduleMetricQueries(now);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("The metric query rules could not be scheduled", e);
+    }
     refreshActive(now);
   }
 
@@ -874,6 +1012,7 @@ public final class AlertEngine implements SmartLifecycle {
     RuleSpec r = lr.spec;
     if (!r.enabled()
         || lr.metric.source() == AlertMetric.Source.EVENT
+        || lr.metric.source() == AlertMetric.Source.METRIC_STORE
         || lr.metric == AlertMetric.ARGOS_NOTIFICATION_FAILURES_TOTAL) {
       return;
     }
@@ -973,6 +1112,8 @@ public final class AlertEngine implements SmartLifecycle {
       }
       // ADR-0010 C-285 (9): one unit, the SLO of target.ids.
       case SLO -> r.target().ids().forEach(id -> putUnit(out, TargetType.SLO, id));
+      // ADR-0011 C-295 (3): the groups come from the rule's metric query (scheduleMetricQueries).
+      case METRIC -> {}
     }
     for (UnitState s : units.values()) {
       if (s.ruleId.equals(lr.row.id()) && s.state != AlertState.OK && !out.containsKey(s.unitKey)) {
@@ -1650,7 +1791,7 @@ public final class AlertEngine implements SmartLifecycle {
             null);
     Map<String, String> vars = variables(lr, s, c, now, sev);
     String message =
-        TemplateRenderer.render(lr.spec.messageTemplate(), TemplateRenderer.values(vars, labels));
+        TemplateRenderer.render(messageTemplate(lr), TemplateRenderer.values(vars, labels));
     Item item =
         new Item(
             s.eventId,
@@ -1773,9 +1914,31 @@ public final class AlertEngine implements SmartLifecycle {
       case INSTANCE -> b.put("instance", s.targetName);
       case SERVICE -> b.put("service", s.targetName);
       case EXT_HOST -> b.put("host", s.targetName);
+      case METRIC -> {
+        // ADR-0011 C-295 (3): the group values are labels; env, service, instance and host fill
+        // the built-in label of that name, the other keys come before the rule's own labels.
+        Map<String, String> extra = new java.util.TreeMap<>(lr.spec.labels());
+        for (Map.Entry<String, String> g : s.group.entrySet()) {
+          if (AlertLabels.RESERVED.contains(g.getKey())) {
+            b.put(g.getKey(), g.getValue());
+          } else {
+            extra.put(g.getKey(), g.getValue());
+          }
+        }
+        return AlertLabels.of(b, extra);
+      }
       default -> {}
     }
     return AlertLabels.of(b, lr.spec.labels());
+  }
+
+  /** The message template of a rule: its own, or the default of its kind. */
+  private static String messageTemplate(LoadedRule lr) {
+    String t = lr.spec.messageTemplate();
+    if ((t == null || t.isBlank()) && lr.metric == AlertMetric.METRIC_QUERY) {
+      return METRIC_QUERY_TEMPLATE;
+    }
+    return t;
   }
 
   /**
@@ -1859,7 +2022,8 @@ public final class AlertEngine implements SmartLifecycle {
                 hold.maintenanceId(),
                 c.to() == AlertState.ACKED && s.ackExpiresMs >= 0
                     ? Instant.ofEpochMilli(s.ackExpiresMs)
-                    : null));
+                    : null,
+                s.group));
       }
       stateStore.upsert(row(s));
     } catch (RuntimeException e) {
@@ -1912,7 +2076,7 @@ public final class AlertEngine implements SmartLifecycle {
     Map<String, String> vars = variables(lr, s, c, now, sev);
     Map<String, String> labels = labels(lr, s, sev);
     String message =
-        TemplateRenderer.render(lr.spec.messageTemplate(), TemplateRenderer.values(vars, labels));
+        TemplateRenderer.render(messageTemplate(lr), TemplateRenderer.values(vars, labels));
     Item item =
         new Item(
             eventId,
@@ -2055,9 +2219,25 @@ public final class AlertEngine implements SmartLifecycle {
       case EXT_HOST -> v.put("host", s.targetName);
       default -> {}
     }
-    v.put("metric", m.wire());
-    v.put("value", format(m, s.value));
-    v.put("threshold", format(m, s.threshold));
+    if (m == AlertMetric.METRIC_QUERY && lr.spec.query() != null) {
+      // ADR-0011 C-295 (3): the queried metric, its unit and the group of the unit.
+      MetricRun run = metricRuns.get(s.ruleId);
+      String unit = run == null ? null : run.unit;
+      for (String k : List.of("instance", "service", "host")) {
+        String g = s.group.get(k);
+        if (g != null) {
+          v.put(k, g);
+        }
+      }
+      v.put("metric", lr.spec.query().name());
+      v.put("group", s.group.isEmpty() ? null : s.targetName);
+      v.put("value", MetricQueries.format(s.value, unit));
+      v.put("threshold", MetricQueries.format(s.threshold, unit));
+    } else {
+      v.put("metric", m.wire());
+      v.put("value", format(m, s.value));
+      v.put("threshold", format(m, s.threshold));
+    }
     v.put("severity", sev.wire());
     int seconds =
         c.durationS() > 0
@@ -2097,6 +2277,7 @@ public final class AlertEngine implements SmartLifecycle {
       case PER_MINUTE -> String.format(Locale.ROOT, "%.1f/min", v);
       case STATE -> v >= 1 ? "DOWN" : "UP";
       case FACTOR -> String.format(Locale.ROOT, "x%.1f", v);
+      case NUMBER -> MetricQueries.format(v, null);
       case COUNT ->
           v == Math.rint(v)
               ? String.format(Locale.ROOT, "%.0f", v)
@@ -2196,7 +2377,8 @@ public final class AlertEngine implements SmartLifecycle {
                   ? Instant.ofEpochMilli(s.ackExpiresMs)
                   : null,
               s.maintenanceId,
-              maintenanceName(s.maintenanceId)));
+              maintenanceName(s.maintenanceId),
+              s.group));
     }
     out.sort(Comparator.comparing(ActiveAlert::ts).reversed());
     active = List.copyOf(out);
@@ -2225,6 +2407,423 @@ public final class AlertEngine implements SmartLifecycle {
       }
     }
     return null;
+  }
+
+  // --- metric query rules (ADR-0011 C-295 (3)) ------------------------------------------------
+
+  /**
+   * Starts the queries of the {@code metric_query} rules that are due: enabled, at most {@value
+   * #MAX_METRIC_QUERY_RULES} by creation (the others show {@code rule_limit}), inside their active
+   * time and outside their recurring mutes, not in flight, and evaluated {@value
+   * #METRIC_QUERY_INTERVAL_MS} ms ago or never. A query in flight for {@value
+   * #METRIC_QUERY_TIMEOUT_MS} ms is cancelled ({@code query_timeout}).
+   */
+  private void scheduleMetricQueries(long now) {
+    List<LoadedRule> due = new ArrayList<>();
+    for (LoadedRule lr : rules.values()) {
+      if (lr.metric == AlertMetric.METRIC_QUERY && lr.spec.enabled() && lr.spec.query() != null) {
+        due.add(lr);
+      }
+    }
+    Set<UUID> live = new HashSet<>();
+    due.forEach(lr -> live.add(lr.row.id()));
+    for (Map.Entry<UUID, MetricRun> e : List.copyOf(metricRuns.entrySet())) {
+      if (!live.contains(e.getKey())) {
+        Future<?> f = e.getValue().inFlight;
+        if (f != null) {
+          f.cancel(true);
+        }
+        metricRuns.remove(e.getKey());
+      }
+    }
+    due.sort(
+        Comparator.comparing(
+                (LoadedRule lr) -> lr.row.createdAt(),
+                Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(lr -> lr.row.id()));
+    var local = Instant.ofEpochMilli(now).atZone(zone);
+    int n = 0;
+    for (LoadedRule lr : due) {
+      MetricRun run = metricRuns.computeIfAbsent(lr.row.id(), k -> new MetricRun());
+      if (++n > MAX_METRIC_QUERY_RULES) {
+        run.fail(
+            "rule_limit",
+            "rule_limit",
+            "More than "
+                + MAX_METRIC_QUERY_RULES
+                + " metric query rules: this rule is not evaluated",
+            now);
+        continue;
+      }
+      if (run.inFlight != null) {
+        if (now - run.inFlightSinceMs >= METRIC_QUERY_TIMEOUT_MS) {
+          run.inFlight.cancel(true);
+          run.inFlight = null;
+          run.seq++;
+          evaluationErrors.increment();
+          run.fail(
+              "error",
+              "query_timeout",
+              "The metric store did not answer within "
+                  + (METRIC_QUERY_TIMEOUT_MS / 60_000)
+                  + " minutes",
+              now);
+        }
+        continue;
+      }
+      if (run.lastStartMs != Long.MIN_VALUE && now - run.lastStartMs < METRIC_QUERY_INTERVAL_MS) {
+        continue;
+      }
+      if (!Gates.active(lr.spec, local) || Gates.scheduleMuted(lr.spec, local)) {
+        continue;
+      }
+      submitMetricQuery(lr, run, now);
+    }
+    publishMetricStatus();
+  }
+
+  /** Hands one rule's query to the metric query threads; its outcome comes back by the inbox. */
+  private void submitMetricQuery(LoadedRule lr, MetricRun run, long now) {
+    run.lastStartMs = now;
+    MetricQueryService service;
+    try {
+      service = metricQueries.get();
+    } catch (RuntimeException e) {
+      service = null;
+    }
+    ExecutorService ex = metricExecutor;
+    if (service == null || ex == null) {
+      run.fail(
+          "error",
+          "store_unavailable",
+          "The generic metric store is not available on this server",
+          now);
+      return;
+    }
+    MetricQuery query = MetricQueries.request(lr.spec.query(), lr.spec.window(), now);
+    UUID ruleId = lr.row.id();
+    int version = lr.row.version();
+    long seq = ++run.seq;
+    MetricQueryService svc = service;
+    try {
+      run.inFlightSinceMs = now;
+      run.inFlight =
+          ex.submit(
+              () -> {
+                long started = System.nanoTime();
+                MetricOutcome outcome;
+                try {
+                  MetricQueryResult r = svc.query(query, null);
+                  outcome =
+                      r == null
+                          ? MetricOutcome.failed(
+                              "query_failed", "The metric store returned no result", started)
+                          : MetricOutcome.of(r, started);
+                } catch (IllegalArgumentException e) {
+                  outcome =
+                      MetricOutcome.failed(
+                          "invalid_query",
+                          "The metric store refused the query: "
+                              + clip(String.valueOf(e.getMessage()), 300),
+                          started);
+                } catch (RuntimeException e) {
+                  outcome =
+                      MetricOutcome.failed(
+                          "query_failed",
+                          "The metric store query failed (" + e.getClass().getSimpleName() + ")",
+                          started);
+                }
+                MetricOutcome done = outcome;
+                inbox.add(() -> applyMetricOutcome(ruleId, version, seq, done));
+              });
+    } catch (RejectedExecutionException e) {
+      run.inFlight = null;
+      evaluationErrors.increment();
+      run.fail("error", "overloaded", "Too many metric queries are waiting; retried", now);
+    }
+  }
+
+  /**
+   * Applies one rule's query outcome on the engine thread (ADR-0011 C-295 (3)). An outcome of an
+   * older query, of a changed, disabled or removed rule is dropped. A failure changes no unit: the
+   * rule shows the error and its open alerts stay as they are.
+   */
+  private void applyMetricOutcome(UUID ruleId, int version, long seq, MetricOutcome outcome) {
+    MetricRun run = metricRuns.get(ruleId);
+    if (run == null || run.seq != seq) {
+      return;
+    }
+    run.inFlight = null;
+    LoadedRule lr = rules.get(ruleId);
+    if (lr == null
+        || lr.metric != AlertMetric.METRIC_QUERY
+        || !lr.spec.enabled()
+        || lr.spec.query() == null
+        || lr.row.version() != version) {
+      return;
+    }
+    long now = clock.millis();
+    run.durationMs = outcome.durationMs();
+    if (outcome.result() == null) {
+      evaluationErrors.increment();
+      logError(
+          "A metric query alert rule could not be evaluated",
+          new IllegalStateException(outcome.errorCode() + ": " + outcome.message()));
+      run.fail("error", outcome.errorCode(), outcome.message(), now);
+      publishMetricStatus();
+      return;
+    }
+    MetricQueryResult r = outcome.result();
+    run.unit = r.unit();
+    List<MetricQueries.Group> groups = MetricQueries.groups(r, lr.spec.query());
+    boolean truncated = r.truncated() || groups.size() > MAX_METRIC_GROUPS;
+    if (groups.size() > MAX_METRIC_GROUPS) {
+      groups = groups.subList(0, MAX_METRIC_GROUPS);
+    }
+    evaluateMetricGroups(lr, groups, truncated, now);
+    run.lastAttemptMs = now;
+    run.lastEvaluatedMs = now;
+    run.groups = groups.size();
+    run.errorCode = null;
+    if (truncated) {
+      run.state = "group_limit";
+      run.message =
+          "The query returns more than "
+              + MAX_METRIC_GROUPS
+              + " groups: the "
+              + MAX_METRIC_GROUPS
+              + " with the highest values are evaluated; narrow the filters or the group-by";
+    } else if (groups.isEmpty()) {
+      run.state = "no_series";
+      run.message =
+          "No series of "
+              + lr.spec.query().name()
+              + " matches the query in the window: check the metric name and the filters";
+    } else {
+      run.state = "ok";
+      run.message = null;
+    }
+    publishMetricStatus();
+    refreshActive(now);
+  }
+
+  /**
+   * One evaluation of a rule's groups: every group of the result is evaluated with its value (a
+   * group without a value in the window gets the {@code no_data} policy); unless the result was cut
+   * at the group limit, a unit missing from it gets no value too, is dropped when it has nothing to
+   * remember (OK or resolved with {@code no_data: ignore}), and resolves ({@code target_gone}) and
+   * is dropped after {@value #METRIC_GROUP_EXPIRY_MS} ms without data while other groups report.
+   */
+  private void evaluateMetricGroups(
+      LoadedRule lr, List<MetricQueries.Group> groups, boolean truncated, long now) {
+    UUID ruleId = lr.row.id();
+    String defaultEnv = singleEnv(lr.spec.query());
+    Set<String> seen = new HashSet<>();
+    for (MetricQueries.Group g : groups) {
+      String unitKey = MetricQueries.unitKey(g.group());
+      if (!seen.add(unitKey)) {
+        continue;
+      }
+      UnitState s =
+          units.computeIfAbsent(
+              key(ruleId, unitKey), k -> newMetricUnit(lr, unitKey, g.group(), defaultEnv));
+      s.groupSeenMs = now;
+      evaluateMetricUnit(lr, s, g.value(), now);
+    }
+    if (truncated) {
+      // The groups beyond the limit were cut: whether a missing unit still reports is unknown.
+      return;
+    }
+    boolean anySeries = !groups.isEmpty();
+    List<UnitState> missing = new ArrayList<>();
+    for (UnitState s : units.values()) {
+      if (s.ruleId.equals(ruleId) && !seen.contains(s.unitKey)) {
+        missing.add(s);
+      }
+    }
+    missing.sort(Comparator.comparingLong(s -> s.groupSeenMs));
+    int over = seen.size() + missing.size() - MAX_METRIC_UNITS_PER_RULE;
+    for (UnitState s : missing) {
+      if (s.groupSeenMs < 0) {
+        s.groupSeenMs = now;
+      }
+      boolean expired = anySeries && now - s.groupSeenMs >= METRIC_GROUP_EXPIRY_MS;
+      if (expired || over > 0) {
+        over--;
+        List<Change> changes = StateMachine.expireGroup(s, now);
+        if (!changes.isEmpty()) {
+          apply(lr, s, changes, now);
+        }
+        dropUnit(s);
+        continue;
+      }
+      if (lr.spec.noData() == RuleSpec.NoData.IGNORE
+          && (s.state == AlertState.OK || s.state == AlertState.RESOLVED)) {
+        dropUnit(s);
+        continue;
+      }
+      evaluateMetricUnit(lr, s, null, now);
+    }
+  }
+
+  /** One evaluation of one metric query unit (the same steps as every other evaluated unit). */
+  private void evaluateMetricUnit(LoadedRule lr, UnitState s, Double value, long now) {
+    MetricValue v = value == null ? MetricValue.noData(0) : MetricValue.of(value);
+    evaluations.increment();
+    List<Change> changes = UnitEvaluation.evaluate(lr.spec, lr.metric, s, v, now);
+    if (!changes.isEmpty()) {
+      apply(lr, s, changes, now);
+    }
+    policyRenotifies(lr, s, now);
+    markCovered(lr, s);
+  }
+
+  /** A new unit of a group: no application, the group's or the query's single environment. */
+  private UnitState newMetricUnit(
+      LoadedRule lr, String unitKey, Map<String, String> group, String defaultEnv) {
+    UnitState s = new UnitState(lr.row.id(), unitKey);
+    s.appId = null;
+    String env = group.getOrDefault("env", defaultEnv);
+    s.env = env == null || env.isEmpty() || env.length() > 32 ? null : env;
+    s.targetType = TargetType.METRIC;
+    s.targetId = null;
+    s.group = group;
+    s.targetName = MetricQueries.text(group, lr.spec.query().name());
+    s.stateSinceMs = clock.millis();
+    return s;
+  }
+
+  /** The environment a query filters to (exactly one {@code env} value), or null. */
+  private static String singleEnv(RuleSpec.MetricQuerySpec q) {
+    List<String> envs = q == null ? null : q.filters().get("env");
+    return envs != null && envs.size() == 1 ? envs.get(0) : null;
+  }
+
+  /** Removes a unit from memory and from {@code alert_states}. */
+  private void dropUnit(UnitState s) {
+    String unit = key(s.ruleId, s.unitKey);
+    units.remove(unit);
+    policyRenotify.remove(unit);
+    policyRenotifyCount.remove(unit);
+    try {
+      stateStore.delete(s.ruleId, s.unitKey);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("An alert state could not be removed", e);
+    }
+  }
+
+  /** Publishes the evaluation state of every metric query rule (with its alerting units now). */
+  private void publishMetricStatus() {
+    if (metricRuns.isEmpty()) {
+      if (!metricStatus.isEmpty()) {
+        metricStatus = Map.of();
+      }
+      return;
+    }
+    Map<UUID, Integer> alerting = new HashMap<>();
+    for (UnitState u : units.values()) {
+      if (u.state.active() && metricRuns.containsKey(u.ruleId)) {
+        alerting.merge(u.ruleId, 1, Integer::sum);
+      }
+    }
+    Map<UUID, MetricRuleStatus> out = new LinkedHashMap<>();
+    metricRuns.forEach((id, run) -> out.put(id, run.status(alerting.getOrDefault(id, 0))));
+    metricStatus = java.util.Collections.unmodifiableMap(out);
+  }
+
+  /**
+   * Waits (from a caller thread) for the metric queries in flight, then runs one cycle so that
+   * their outcomes are applied (tests; {@link #evaluateNow}).
+   */
+  private void awaitMetricQueries() {
+    if (Thread.currentThread() == engineThread) {
+      return;
+    }
+    List<Future<?>> pending =
+        call(
+            () -> {
+              List<Future<?>> out = new ArrayList<>();
+              for (MetricRun run : metricRuns.values()) {
+                if (run.inFlight != null) {
+                  out.add(run.inFlight);
+                }
+              }
+              return out;
+            });
+    if (pending.isEmpty()) {
+      return;
+    }
+    for (Future<?> f : pending) {
+      try {
+        f.get(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      } catch (ExecutionException
+          | TimeoutException
+          | java.util.concurrent.CancellationException e) {
+        // the outcome (or its absence) is the rule's status
+      }
+    }
+    call(
+        () -> {
+          cycle(false);
+          return null;
+        });
+  }
+
+  /** The outcome of one metric query: a result, or an error code with its message. */
+  private record MetricOutcome(
+      MetricQueryResult result, String errorCode, String message, long durationMs) {
+
+    static MetricOutcome of(MetricQueryResult r, long startedNanos) {
+      return new MetricOutcome(r, null, null, elapsedMs(startedNanos));
+    }
+
+    static MetricOutcome failed(String code, String message, long startedNanos) {
+      return new MetricOutcome(null, code, message, elapsedMs(startedNanos));
+    }
+
+    private static long elapsedMs(long startedNanos) {
+      return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
+    }
+  }
+
+  /** The schedule and last outcome of one metric query rule (engine thread). */
+  private static final class MetricRun {
+    long lastStartMs = Long.MIN_VALUE;
+    long seq;
+    Future<?> inFlight;
+    long inFlightSinceMs = -1;
+    String state = "pending";
+    String errorCode;
+    String message;
+    int groups;
+    long lastEvaluatedMs = -1;
+    long lastAttemptMs = -1;
+    Long durationMs;
+    String unit;
+
+    void fail(String state, String code, String message, long now) {
+      this.state = state;
+      this.errorCode = code;
+      this.message = message;
+      this.lastAttemptMs = now;
+    }
+
+    MetricRuleStatus status(int alerting) {
+      return new MetricRuleStatus(
+          state,
+          errorCode,
+          message,
+          groups,
+          alerting,
+          lastEvaluatedMs < 0 ? null : Instant.ofEpochMilli(lastEvaluatedMs),
+          lastAttemptMs < 0 ? null : Instant.ofEpochMilli(lastAttemptMs),
+          durationMs,
+          unit);
+    }
   }
 
   // --- transitions to the listeners and captures ---------------------------------------------
@@ -2365,8 +2964,60 @@ public final class AlertEngine implements SmartLifecycle {
         logError("Alert states could not be removed", e);
       }
     }
+    metricQueryChanges(loaded, now);
     rules.clear();
     rules.putAll(loaded);
+  }
+
+  /**
+   * The units of a {@code metric_query} rule whose query now names another metric or other group-by
+   * keys (ADR-0011 C-295 (3)): their groups no longer exist, so the active ones resolve ({@code
+   * rule_disabled}: these units can no longer be evaluated) and all are dropped. A rule whose
+   * version changed is evaluated again at the next cycle.
+   */
+  private void metricQueryChanges(Map<UUID, LoadedRule> loaded, long now) {
+    for (Map.Entry<UUID, LoadedRule> e : loaded.entrySet()) {
+      LoadedRule old = rules.get(e.getKey());
+      LoadedRule lr = e.getValue();
+      if (old == null || old.metric != AlertMetric.METRIC_QUERY) {
+        continue;
+      }
+      MetricRun run = metricRuns.get(e.getKey());
+      if (run != null && old.row.version() != lr.row.version()) {
+        run.lastStartMs = Long.MIN_VALUE;
+        run.seq++;
+        run.inFlight = null;
+      }
+      RuleSpec.MetricQuerySpec a = old.spec.query();
+      RuleSpec.MetricQuerySpec b = lr.spec.query();
+      boolean sameGroups =
+          a != null
+              && b != null
+              && lr.metric == AlertMetric.METRIC_QUERY
+              && a.name().equals(b.name())
+              && a.groupBy().equals(b.groupBy());
+      if (sameGroups) {
+        continue;
+      }
+      for (UnitState s : List.copyOf(units.values())) {
+        if (!s.ruleId.equals(e.getKey())) {
+          continue;
+        }
+        if (s.state.active()) {
+          apply(
+              old,
+              s,
+              StateMachine.resolveNow(
+                  s,
+                  s.value == null ? 0 : s.value,
+                  AlertNotification.Kind.RESOLVED,
+                  AlertReason.RULE_DISABLED,
+                  now),
+              now);
+        }
+        dropUnit(s);
+      }
+    }
   }
 
   private void restoreStates() {
@@ -2408,6 +3059,11 @@ public final class AlertEngine implements SmartLifecycle {
       s.escalationSent.addAll(p.escalationSent());
       s.renotifyCount = p.renotifyCount();
       s.captured = p.captured();
+      if (s.targetType == TargetType.METRIC) {
+        // ADR-0011 C-295 (3): the group values; the 24-hour expiry clock starts again now.
+        s.group = row.groupValues();
+        s.groupSeenMs = clock.millis();
+      }
       units.put(key(row.ruleId(), row.unitKey()), s);
     }
     refreshActive(clock.millis());
@@ -2438,6 +3094,11 @@ public final class AlertEngine implements SmartLifecycle {
         }
         case SERVER -> "server";
         case SLO -> sloNames.apply(s.targetId);
+        case METRIC -> {
+          LoadedRule lr = rules.get(s.ruleId);
+          String name = lr == null || lr.spec.query() == null ? s.unitKey : lr.spec.query().name();
+          yield MetricQueries.text(s.group, name);
+        }
       };
     } catch (RuntimeException e) {
       return null;
@@ -2488,7 +3149,8 @@ public final class AlertEngine implements SmartLifecycle {
             instant(s.escalationBaseMs),
             List.copyOf(s.escalationSent),
             s.renotifyCount,
-            s.captured));
+            s.captured),
+        s.group);
   }
 
   private static String clip(String s, int max) {
@@ -2581,6 +3243,9 @@ public final class AlertEngine implements SmartLifecycle {
     static Unit of(String key) {
       if (key.equals("app")) {
         return new Unit(key, TargetType.APP, null);
+      }
+      if (MetricQueries.isUnitKey(key)) {
+        return new Unit(key, TargetType.METRIC, null);
       }
       if (key.equals("server") || key.startsWith("channel:")) {
         return new Unit(key, TargetType.SERVER, null);

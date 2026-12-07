@@ -268,6 +268,23 @@ WebSocket(`/ws`, `WebSocketHandler`):
 | 잃는 경우 | 메모리 큐라 서버 프로세스가 죽으면 큐의 줄(최대 1초 + 재시도분)은 사라진다. 로그는 정합 대상(D-03·D-13 xlog 정합)이 아니며 드롭은 모두 카운터로 남는다 |
 | 조회 | 14 §4.20. 앱 범위(C-276 `AppAccessPolicy`)·뷰어 이상 |
 
+### 3.11 범용 메트릭 저장소 (ADR-0011 C-290·C-291·C-295 (2))
+
+에이전트 없는 대상(통합 실행기, 나중의 수집기)이 쓰는 엔터티 기반 시리즈 저장소. 에이전트 메트릭(`metric`)의 쓰기 경로는 바꾸지 않고(C-291), 조회만 읽기 어댑터로 같은 API에 붙인다. 패키지 `io.argos.server.metricstore`, 계약 `io.argos.server.metricstore.api`.
+
+| 항목 | 설계 |
+|---|---|
+| 쓰기 경계 | `MetricSink.write(List<MetricPoint>)`(`MetricStore`): 호출 스레드에서 ClickHouse·PostgreSQL을 기다리지 않는다. 예외를 던지지 않고 버린 점은 `WriteResult`(`accepted`·`droppedInvalid`·`droppedByCap`)와 카운터로 돌려준다. `queue_full`·`write_failed`·`store_unavailable`은 `accepted`에서 빠지고 카운터에만 남는다 |
+| 검증 | 이름 `MetricTags.NAME`, 라벨 ≤ 16개·키 `MetricTags.KEY`·예약 키 금지·값 1~256자·제어 문자 없음, 단위 `[A-Za-z0-9_%/.]{1,32}`, 값 유한, 시각 `now − 24h` ~ `now + 5분`, 엔터티는 엔터티 카탈로그에 있어야 한다(`EntityRegistry.find`, 새 시리즈만 묻는다). 이름의 종류(gauge·counter)·단위는 첫 점이 정하고 다른 종류는 `kind_conflict`. 에이전트 메트릭 이름(어댑터 카탈로그에 있는 이름)은 `apm_name`으로 거절해 한 이름이 두 저장소에 나뉘지 않게 한다 |
+| 시리즈 id | `xxh3_64("<entity id>|<name>|<k>=<len>:<v>|...")`(라벨 키 정렬, `MetricSeriesIds`). 생산자마다 같은 시리즈 = 같은 id |
+| 카디널리티 상한 | **활성 시리즈**(최근 24시간 안에 점이 온 시리즈)를 센다: 엔터티당 2,000, 이름당 50,000, 전체 200,000(메모리 상한, 시리즈당 약 100바이트), 이름 10,000. 넘는 새 시리즈의 점은 버리고 `argos_metricstore_dropped_total{reason=cap_entity|cap_name|cap_total|name_limit}`로 센다. 이름·엔터티별 최근 24시간 드롭은 메모리(`DropLog`, 키 5,000개 상한)에 두어 조회 API의 `warnings`와 이름 목록의 `dropped_points_24h`로 화면에 보인다(조용히 잃지 않음). 24시간 점이 없던 시리즈는 10분마다 상한 계산에서 빠지고(사전 행은 남아 과거 점을 계속 읽는다), 다시 점이 오면 새로 센다 |
+| 사전 | PostgreSQL V029 `metric_names`(이름·종류·단위)·`metric_series`(시리즈 id·엔터티·이름·라벨·first/last_seen). 기동 뒤 첫 쓰기 때 이름 전부와 최근 24시간 활성 시리즈를 읽는다(실패하면 10초 뒤 다시, 그동안 점은 `store_unavailable`). 새 이름·시리즈 행은 라이터 스레드가 다음 플러시에 쓰고(실패하면 다음 회차에 다시), `last_seen`은 1시간마다, 1h 보존(365일)보다 오래된 행은 하루 1번 지운다 |
+| 라이터 | 전용 스레드 `argos-metric-writer`: 2초(`FLUSH_INTERVAL`, C-295 (2)의 1~5초) 또는 50,000점마다 `metric_point`에 `RowBinaryWithNamesAndTypes` 블록 1개를 `argos_writer`로 넣는다. `insert_deduplication_token = metrics-<프로세스 난수>:<기동 ms>:<seq>-<seq>`라 같은 블록의 재시도는 중복되지 않는다(1초부터 2배씩 30초까지, 10회 뒤 버리고 `write_failed`). 메모리 버퍼 200,000점, 넘으면 `queue_full`. 비상 보존 0.95(9.2)에서는 삽입을 멈춘다 |
+| 잃는 경우 | **WAL을 쓰지 않는다**(서버 내부 수집분, C-295 (2)). 서버 프로세스가 죽으면 버퍼의 점(최대 2초 + 재시도분)은 사라지고 생산자의 다음 수집 주기부터 다시 채워진다. 정상 종료는 최대 5초 동안 버퍼를 비운다. 그 밖의 손실은 모두 카운터로 남는다 |
+| 조회 | `MetricQueryService.query(MetricQuery, principal)`(`MetricQueryEngine`): 이름이 `metric_names`에 있으면 저장소, 없으면 읽기 어댑터. 엔터티 먼저: 예약 태그 필터는 `EntityRegistry.matching`, 없으면 그 이름의 시리즈를 가진 엔터티 → `EntityAccess.visible`(principal null이면 전부) → 라벨 필터로 시리즈(PG, 어댑터는 `metric_1h` 기본 키 앞부분) → ClickHouse는 그 시리즈만 읽는다. 상한: 엔터티 5,000·시리즈 5,000(넘으면 400 `limit_exceeded`), 결과 그룹 500(스텝이 380개 넘으면 190,000값 안으로 줄임), 필터 키 20·값 32, group-by 4. 원본·1m·1h 선택과 스텝은 APM 조회와 같은 `SourceSelector`(자동 스텝은 300개 이하). 시간 집계(avg·sum·min·max·last) 뒤 공간 집계(avg·sum·min·max·count), counter는 sum·avg만. 13 §6.5 |
+| 읽기 어댑터 (C-291) | `metric`의 (앱, 인스턴스, 저장 이름)을 인스턴스 엔터티의 시리즈로 보인다: 이름 = 저장 이름의 라벨 앞부분, 라벨 = `{...}` 부분(예약 키·키 규칙 밖 라벨은 뺀다), 엔터티 = `instance:<instance_id>`. gauge는 표본 평균·최소·최대·마지막, counter는 증가량(`delta`·`increase`) 합 — `GET /instances/{id}/metrics`와 같은 값. 카탈로그(`ApmMetricCatalog`)는 `metric_1h` 최근 24시간을 5분마다 한 번 읽어 메모리에 둔다((인스턴스, 시리즈) 150,000쌍 상한) |
+| 자기 메트릭 | 9.4 범용 메트릭 저장소 줄 |
+
 ## 4. 세션 레지스트리·인스턴스 상태
 
 ### 4.1 레지스트리
@@ -317,6 +334,24 @@ auto-register가 꺼진 env이거나 변형 상한에 이른 미등록 (name, en
 
 조회(14 §4.10): 목록은 viewer 이상·앱 범위(C-276), 본문은 운영자 이상이며 복호화할 때마다 `SENSITIVE_VIEW`(type `crash_report`) 감사. 알림 지표 `jvm_crashes`(§5)는 윈도 안의 충돌 시각 행 수를 센다. `argos-admin secrets rekey`·`secrets verify`가 이 열도 다룬다.
 
+### 4.6 엔터티 카탈로그 (ADR-0011 C-288·C-289·C-295 (1)·C-301)
+
+패키지 `io.argos.server.entity`. 계약 `entity.api`의 `EntityRegistry`·`EntityAccess`는 `EntityCatalog` 하나가, `EntityAliases`는 `EntityAliasService`가 구현한다. 저장은 PG V028(13 §12).
+
+- **메모리 모델**: 엔터티·출처별 상태(source, first/last seen, 태그)·관계(양방향 색인)·별칭·조직 배정을 읽기-쓰기 락 하나 뒤에 둔다. 읽기(`find`·`matching`·API·가시성)는 PostgreSQL에 가지 않는다. 뷰(`EntityView`)는 엔터티 변경 또는 카탈로그 세대(관계·문맥·배정 변경)가 바뀔 때만 다시 계산해 캐시한다.
+- **기동**: 시작 단계 `entity-catalog`(LISTENERS, `bootstrap-apps` 다음·`grpc-collector` 앞)가 문맥(앱·인스턴스·조직·조직 담당 앱·구성원)과 V028 전체를 읽어 올리고, 쓰기 스레드와 동기화 스케줄러를 시작한다. 읽기 실패는 기동을 막지 않는다(WARN 1줄, 빈 카탈로그로 시작해 재조정이 다시 읽음).
+- **쓰기(write-behind)**: 생산자 호출은 메모리만 바꾸고 변경을 대기열에 둔다. `argos-entity-writer`가 1초마다 대기분을 한 트랜잭션으로 쓴다(엔터티 삭제 → 엔터티 → 출처 → 태그 교체 → 관계 삭제 → 관계, `last_seen`은 큰 값 유지). 실패한 배치는 더 새로운 변경 아래로 되돌리고 5초부터 60초까지 지수 백오프, WARN은 분당 1줄. 대기분이 10만 행을 넘으면 그 배치는 버리고(`argos_entity_dropped_total{reason="write_backlog"}`) 다음 재조정이 메모리 상태를 다시 쓴다. 내용이 같고 시간만 바뀐 갱신은 엔터티·출처·관계마다 5분에 한 번만 쓴다(Hello·수집 주기마다 호출해도 쓰기 부하가 없다).
+- **생산자**:
+  - 에이전트 Hello(`HelloService` → `SessionStartListener`, gRPC 스레드, 메모리만): `service`(`app:<app_id>`)·`instance`(`instance:<instance_id>`)·`host`(호스트 이름 소문자·끝 점 제거, `unknown`·공백·호스트 이름에 없는 문자는 호스트 없음)와 `instance_of`·`runs_on`. 다른 호스트로 옮긴 인스턴스는 옛 `runs_on`을 지운다.
+  - `db_target` 사전 항목(`DictionaryResolver` → `DbTargetListener`, 사전 상한 판단 전, 메모리만): `vendor://host:port/name`을 `DbTargets`로 읽어 `database`(출처 `discovery`)와 `service uses database`. 업체는 PostgreSQL·MySQL(MariaDB)·SQL Server·Oracle 넷만, 포트 없으면 업체 기본, Oracle은 서비스 이름(대문자)을 정체성에 넣고 나머지 업체의 논리 DB는 넣지 않는다. 루프백 호스트(localhost·127/8·::1)는 보낸 인스턴스의 호스트로 바꾸고, 모르면 엔터티를 만들지 않는다(서로 다른 서버를 "localhost" 하나로 합치지 않음). 등록 전에 별칭을 먼저 푼다(C-301): 별칭(두 번째 호스트 이름, Aurora·RDS 클러스터·리더 엔드포인트)은 언제나 그 엔터티로 센다. 앱당 데이터베이스 ≤ 200(넘으면 버리고 `app_database_limit`로 계수).
+  - 통합 실행기(C-295 (4)): `upsert`(출처 `integration`)·`relate`(`member_of` 등)·`EntityAliases.addAlias`.
+- **재조정(`argos-entity-sync`)**: 15초마다(그리고 문맥에 없는 인스턴스의 Hello 뒤 약 1초에 한 번 더) 문맥을 다시 읽고(계산 태그·가시성; 그 전까지 새 인스턴스의 `service`·`env` 태그는 Hello가 등록한 서비스 엔터티에서), 기동 직후 한 번(V028 전에 있던 앱·인스턴스·`db_target`의 일회 backfill)과 10분마다 재조정한다: PG에서 카탈로그를 다시 읽고(다른 서버 노드가 쓴 것), 살아 있는 앱마다 `service`, 인스턴스 행마다 `instance`·`host`·관계를 그 행의 마지막 확인 시각으로, `db_target` 행(최근 순 ≤ 20,000, 부분 색인 `ix_dictionary_db_target`)마다 `database`·`uses`. 앱이 지워졌거나 인스턴스 행이 없어진 `service`·`instance`는 관계와 함께 지운다(이름이 바뀐 앱: 앱 삭제 뒤 같은 이름으로 다시 등록되면 새 `app_id`의 새 엔터티). 루프백 `db_target`은 사전에 인스턴스가 없으므로 앱의 호스트가 하나일 때만 푼다.
+- **정리**: 하루 한 번, 90일 동안 갱신되지 않은 `agent`·`discovery` 출처 관계와, 그런 출처만 있는 `host`·`database` 중 90일 동안 갱신되지 않은 것을 지운다. `admin`·`integration` 출처, 운영자 태그, 조직 배정, 별칭이 있는 엔터티는 남는다. `service`·`instance`는 앱·인스턴스 행을 따른다(앱 목록과 어긋나지 않게).
+- **계산 태그**(예약 키, 생산자·운영자 값은 받지 않음): `env`(서비스·인스턴스는 앱, 호스트는 인스턴스들의 환경이 하나일 때, DB는 생산자 값), `service`·`instance`·`host`·`version`(인스턴스 `version_tag`), `db_vendor`·`db_instance`(정체성의 `host:port[/SERVICE]`)·DB의 `host`, `team`(서비스·인스턴스는 `team_apps`의 앱·그룹, 호스트는 그 위 인스턴스들의 조직 합, DB는 `team_entities`와 소속 클러스터의 배정). 조직 여럿은 뷰에서 이름순 `", "`로 잇고 `matching`·`team` 필터는 각각을 맞춘다. 생산자 태그는 discovery < agent < integration < admin 순으로 덮는다.
+- **가시성(`EntityAccess`, C-289, 16 §7.11)**: `all` 범위는 전부. `listed`는 볼 수 있는 앱의 서비스·인스턴스, 그 인스턴스의 호스트, 볼 수 있는 서비스가 쓰거나 자기 조직에 배정된 DB, 그런 DB와 `member_of` 한 단계로 이어진 클러스터·멤버.
+- **상한**: 엔터티 50,000(넘는 새 엔터티는 버리고 `entity_limit`로 계수), 관계 200,000, 출처당 태그 32, 엔터티당 운영자 태그 32·별칭 20, 조직당 DB 200, API 목록 200·관계 1,000.
+- **자기 메트릭**(9.4): `argos_entity_catalog_entities{kind}`, `argos_entity_catalog_relations`, `argos_entity_catalog_pending`, `argos_entity_dropped_total{reason}`, `argos_entity_tags_dropped_total{reason}`, `argos_entity_write_failures_total`.
+
 ## 5. 알림 엔진
 
 ### 5.1 규칙 모델
@@ -327,7 +362,7 @@ rule:
   name: "p95 latency"                 # ≤ 128
   enabled: true
   env: [prod]                          # 비면 전체
-  target: { type: app | instance | service | ext_host | server | slo, ids: [...] }   # server = 자기 규칙, slo = SLO 하나(5.10)
+  target: { type: app | instance | service | ext_host | server | slo | metric, ids: [...] }   # server = 자기 규칙, slo = SLO 하나(5.10), metric = 범용 메트릭 쿼리의 그룹(5.13)
   kind: HTTP                           # HTTP | BATCH (D-20). server 규칙은 무시
   metric: response_time_p95            # 5.3 지표 목록
   window: 1m                           # 평가 창
@@ -346,6 +381,12 @@ rule:
   message_template: "..."              # 허용 변수만(SEC-39), labels.<key> 포함(C-274)
   template_id: "p95_latency"           # 기본 템플릿에서 만든 경우(F-S24 차이 표시용)
   labels: { team: payments }           # 규칙 자체 라벨 ≤ 10(키 [a-z_][a-z0-9_]{0,31}, 내장 이름 예약, 값 1~64자). 5.8
+  query:                               # metric: metric_query만(5.13, ADR-0011 C-295 (3))
+    name: argos_integration_status     # 범용 메트릭 이름
+    filters: { db_vendor: [postgresql] }   # 키 ≤ 20, 값 1~32개
+    time_aggregation: last             # 창 안 시리즈별: avg|min|max|sum|last
+    space_aggregation: max             # 그룹 안 시리즈 사이: avg|min|max|sum|count
+    group_by: [db_instance]            # ≤ 4, 그룹마다 알림 단위 하나(≤ 500)
 ```
 
 저장은 PG `alert_rules`(JSONB `spec` + 인덱스 컬럼 app·env·enabled). 변경 이력은 `alert_rule_history`(13 §12, C-111 (3)). 스키마 검증은 JSON Schema(14 문서가 공개).
@@ -365,7 +406,7 @@ rule:
 
 ### 5.3 지표 목록 (F-S31)
 
-`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)), `slo_burn_rate`(SLO 대상, 단위 factor ×, 규칙 창 1h·6h·24h와 그 1/12 짧은 창 중 작은 값, C-285 (9)), `slo_budget_remaining`(SLO 대상, 비율, 규칙 창 미사용). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
+`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)), `slo_burn_rate`(SLO 대상, 단위 factor ×, 규칙 창 1h·6h·24h와 그 1/12 짧은 창 중 작은 값, C-285 (9)), `slo_budget_remaining`(SLO 대상, 비율, 규칙 창 미사용), `metric_query`(범용 메트릭 쿼리, 대상 `metric`, 단위 number = 질의한 메트릭의 단위, 5.13). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
 
 ### 5.4 평가 루프와 상태 머신
 
@@ -393,7 +434,7 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 | 구성 | 설계 |
 |---|---|
-| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `ack_link`(그 알림의 ACK 대화상자 `/alerts?alert=<id>&action=ack`, RESOLVED에는 없음, C-285 (3)), `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
+| 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `ack_link`(그 알림의 ACK 대화상자 `/alerts?alert=<id>&action=ack`, RESOLVED에는 없음, C-285 (3)), `group`(`metric_query` 알림의 그룹 `key=value, …`, 그 밖에는 없음, ADR-0011 C-295 (3)), `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
 | 채널 | `EmailChannel`(SMTP STARTTLS 기본·인증서 검증, 끄기는 플래그+WARN), `SlackChannel`(Incoming Webhook, 목적지 검증 적용), `WebhookChannel`(JSON `{schema_version:1, alert:{…}, link}`, `X-Argos-Signature: t=<unix>,v1=<hmac-sha256(t + "." + body)>`, 채널별 서명 키) |
 | 목적지 검증(SEC-51) | `DestinationValidator.validate(url)`: ① 스킴 https(또는 `allow-http`) ② 호스트의 모든 A/AAAA 해석 ③ 하나라도 거부 대역(127/8, ::1, 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, 224/4, ff00::/8, 169.254.169.254, 서버 자신의 모든 주소)이면 거부, 단 `allow-cidrs`에 있으면 통과 ④ 전송은 해석한 IP에 고정 연결(`Host` 헤더 유지, 커스텀 `Dns` 리졸버) ⑤ 리다이렉트 미추종 ⑥ 타임아웃 연결 2초·읽기 3초 ⑦ 응답 본문 폐기, 상태 코드만 기록. 저장·테스트 전송·실제 전송 모두 같은 경로 |
 | 재시도·실패 | 전송 실패 3회(1s·5s·30s) 후 `notification_deliveries{status=failed}`. 채널 연속 실패 3회 → 채널 상태 `failing` + 다른 활성 채널 전부로 자기 알림 `channel_failure`(심각) + 관리 배지(F-S27) |
@@ -404,7 +445,7 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 ### 5.6 기본 템플릿 (F-S24)
 
-`DefaultTemplates`는 01 문서 부록 A의 14종과 '멈춘 요청'(C-285 (7), 추천)·'JVM 크래시'(C-282 (2), 수동)를 코드 상수(JSON)로 가진다. 응답 시간 p95·액티브·커넥션 풀·멈춘 요청 템플릿은 `on_fire_capture: thread_dump`이고 앞의 셋은 이 변경으로 버전 2가 됐다(기존 규칙은 '템플릿과 차이'로 보인다). 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
+`DefaultTemplates`는 01 문서 부록 A의 14종과 '멈춘 요청'(C-285 (7), 추천)·'JVM 크래시'(C-282 (2), 수동)·'데이터베이스 상태'(`db_status`, ADR-0011 C-295 (3), 수동·서버 범위, 5.13)를 코드 상수(JSON)로 가진다. 응답 시간 p95·액티브·커넥션 풀·멈춘 요청 템플릿은 `on_fire_capture: thread_dump`이고 앞의 셋은 이 변경으로 버전 2가 됐다(기존 규칙은 '템플릿과 차이'로 보인다). 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
 
 ### 5.7 리포트 (F-S12, ADR-0010 C-275)
 
@@ -506,6 +547,22 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 **카운터**: `argos.alert.notifications.maintenance`, `argos.alert.transitions.dropped`, `argos.alert.captures{outcome=issued|skipped|dropped}`.
 
+### 5.13 범용 메트릭 모니터 (ADR-0011 C-292, C-295 (3))
+
+규칙 지표 `metric_query`는 범용 메트릭 저장소(20 문서 4장)의 쿼리 하나를 평가한다. 대상은 `target.type: metric`(앱 없음·환경 없음·ids 없음, 범위는 쿼리 필터가 정한다)이고, 만들고 고치는 것은 `all` 앱 범위의 운영자만(앱 범위 `listed` 사용자에게는 서버 규칙과 같이 403·목록 제외). 기존 지표 규칙의 동작은 바뀌지 않는다.
+
+- **쿼리**: `query.name`(메트릭 이름), `filters`(키 → 허용 값, 예약 키 `env`·`team`·`service`·`instance`·`host`·`db_instance`·`db_vendor`·`version`은 엔터티 태그, 그 밖은 시리즈 라벨), `time_aggregation`(창 안 시리즈별, avg·min·max·sum·last, 기본 avg), `space_aggregation`(그룹 안 시리즈 사이, avg·min·max·sum·count, 기본 avg), `group_by`(≤ 4). `group_by`에 `app`·`app_group`·`severity`·`rule`·`metric`·`target_type`은 쓸 수 없고(내장 라벨), 규칙 자체 라벨 키가 그룹 키와 같으면 400(`labels.<key>/conflicts_with_group_by`). 창은 1분~24시간(기본 5분).
+- **평가**: 60초마다(`AlertEngine.METRIC_QUERY_INTERVAL_MS`) 활성 시간대·자체 음소거 일정 안이면 별도 스레드 2개(`argos-alert-metric`)가 `MetricQueryService.query(쿼리, principal = null)`를 부른다(창 = 지금 이전 `window`, 단계 자동). 결과는 엔진 스레드로 돌아와 그룹마다 값 = 그룹의 단계 값들을 `time_aggregation`으로 다시 모은 값(avg는 값 있는 단계의 평균, last는 마지막 값 있는 단계), 값 있는 단계가 없으면 값 없음(`no_data` 정책). 쿼리가 3분 넘게 답하지 않으면 취소(`query_timeout`). 평가 루프(10초)는 쿼리를 기다리지 않는다.
+- **알림 단위**: `group_by` 값 조합마다 하나. 단위 키는 `query`(그룹 없음) 또는 `group:<xxh3 16진 16자>`(값 원문은 `alert_states.group_values`·`alert_events.group_values`, PG V031), 표시 텍스트 `target_name` = `key=value, …`(≤ 256자). 상태 머신·조건·창·지속·no_data·복구·재통지·점검 시간·억제·에스컬레이션·장애 건 연결은 다른 단위와 같은 코드다. 그룹의 `env`는 그룹 값(없으면 쿼리 필터의 `env`가 하나일 때 그 값)이다.
+- **라벨·통지**: 그룹 값은 통지 라벨이 된다. `env`·`service`·`instance`·`host` 키는 그 이름의 내장 라벨에, 다른 키(`db_instance` 등)는 규칙 자체 라벨 앞에 더한다(라우팅 C-274의 매처가 그대로 쓴다). `metric` 라벨은 `metric_query`, `target_type`은 `metric`. 템플릿 변수 `metric`은 질의한 메트릭 이름, `group`은 그룹 텍스트, `value`·`threshold`는 결과 단위(`ms`, `%` 등)로. 템플릿이 없으면 기본 메시지 `[{{severity}}] {{rule}}: {{metric}} {{group}} {{value}} (threshold {{threshold}}) for {{duration}} {{link}}`. 딥링크는 알림 이력(앱 없음).
+- **사라진 그룹**: 결과에 없는 단위는 값 없음으로 평가한다(`no_data: warn|critical`이면 그룹별 NO_DATA, `ignore`면 상태 유지). `ignore`에서 OK·RESOLVED인 사라진 단위는 기억할 것이 없으니 바로 메모리·`alert_states`에서 지운다. 다른 그룹은 보고하는데 24시간(`METRIC_GROUP_EXPIRY_MS`) 동안 빠진 그룹은 RESOLVED(사유 `target_gone`, 발화·NO_DATA 통지가 나갔으면 RESOLVED 통지)로 끝내고 지운다. 쿼리가 시리즈를 하나도 돌려주지 않으면(메트릭 중단·없는 메트릭) 만료하지 않는다(규칙 상태 `no_series`). 재기동 뒤 만료 시계는 다시 시작한다.
+- **쿼리 변경**: 메트릭 이름이나 `group_by`가 바뀌면 그 규칙의 단위는 더는 평가할 수 없으므로 활성 단위를 RESOLVED(`rule_disabled`)로 끝내고 모두 지운다. 필터·집계만 바뀌면 단위를 유지한다. 버전이 바뀐 규칙은 다음 주기에 바로 평가한다.
+- **상한**: 규칙당 그룹 ≤ 500(`MAX_METRIC_GROUPS`): 저장소는 마지막 값 내림차순으로 주므로 큰 값 500개를 평가하고 규칙 상태 `group_limit`, 이때는 결과에 없는 단위를 '사라짐'으로 다루지 않는다. 메모리의 단위는 규칙당 ≤ 1,000(넘으면 가장 오래 안 보인 사라진 단위부터 만료). `metric_query` 규칙 ≤ 200: API는 201번째 생성·변경을 400 `limit_exceeded`(`metric/max_metric_query_rules`)로 거부하고, 그래도 넘는 활성 규칙(생성 순)은 상태 `rule_limit`로 평가하지 않는다.
+- **오류**: 저장소가 거부한 쿼리(`IllegalArgumentException`)는 `invalid_query`(저장소의 고정 문구 포함), 그 밖의 예외는 `query_failed`(예외 이름만, 메시지는 로그·API에 넣지 않음), 저장소 빈이 없으면 `store_unavailable`, 대기열이 차면 `overloaded`. 오류는 어떤 단위도 바꾸지 않는다(열린 알림이 잘못 RESOLVED되지 않는다). `argos.alert.evaluation.errors`가 늘고 로그는 분당 1줄.
+- **규칙 상태**(`AlertEngine.metricRuleStatus()`, 다른 스레드에서 기다림 없이 읽는 스냅샷): `pending`·`ok`·`no_series`·`group_limit`·`rule_limit`·`error`, 오류 코드·문장, 마지막 성공 평가의 그룹 수, 지금 FIRING·ACKED 단위 수, 마지막 성공·시도 시각, 쿼리 소요 ms, 결과 단위. 규칙 API(14 §4.13 `evaluation`)와 규칙 화면이 보인다. 한 시간 넘게 값이 없으면 설정 점검(5.12)의 `rule_no_data`가 잡는다.
+- **미리보기**: `POST /alerts/rules/preview`는 같은 쿼리를 요청한 사용자의 principal로(볼 수 있는 엔터티의 시리즈만) 범위 전체에 한 번 부른다. 버킷 = 규칙 창을 분으로 올림, 최소 `days × 1440 / 300`분. 그룹마다 버킷 판정·발화를 계산하고, 마지막 값 상위 20개 그룹의 값과 모든 그룹의 발화(≤ 1,000)를 돌려준다.
+- **상태 체크 템플릿** `db_status`('Database status', 수동, 서버 범위): `argos_integration_status`(0 정상·1 경고·2 위험·3 알 수 없음, 엔터티 = DB)를 `db_instance`로 묶어 5분 창 last·항목 사이 max, `>=` 경고 1·위험 2(3 알 수 없음도 위험: 상태를 확인할 수 없음, 21 문서 7장 '≥ 2'), `for` 2분, `no_data: ignore`(대상 삭제 뒤 24시간 경고를 피함. 수집 실행기 자체의 중단은 규칙 상태 `no_series`와 설정 점검이 보인다). 서버 규칙 최초 생성(5.6)에서 빠지고 규칙 편집기의 '템플릿에서 만들기'로만 만든다.
+
 ## 6. 명령·설정 변경·킬 스위치
 
 ### 6.1 명령 라우팅 (`CommandRouter`)
@@ -539,6 +596,19 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 - 업로드: `ArtifactUploadCall`(수집기, `UploadArtifact` 클라이언트 스트리밍, 토큰·세션 인터셉터 뒤 `CollectorCalls.SESSION`)이 `ArtifactReceiver`(= `HeapDumpService`)에 넘긴다. 헤더 검사(종류·`gzip`·UUIDv4) → 그 세션 인스턴스의 `requested|dumping` 행을 `uploading`으로 원자적으로 차지(명령 id당 1회) → 무작위 데이터 키를 마스터 키 봉투로 `key_enc`에 → `<id>.argos-artifact.part`(0600)에 `SegmentedAead`로 암호화하며 기록. 메시지 1 MiB, 산출물 2 GiB, 전체 상한, 60초 무메시지면 `DEADLINE_EXCEEDED`(`upload_timeout`). 트레일러 `COMPLETE`는 크기·SHA-256 확인 뒤 이름 바꾸고 `available`(만료 = 완료 + `argos.retention.heap-dumps-days`), `TOO_LARGE`는 경로만 남기고 `too_large`, `FAILED`는 `dump_failed`. 진행률은 2초마다 `received_source_bytes`.
 - 내려받기·삭제: `HeapDumpsController`(관리자, 앱 범위) — 세그먼트마다 인증하며 스트리밍 복호화, 감사 `HEAP_DUMP_DOWNLOADED`·`HEAP_DUMP_DELETED`.
 - 보존: `argos-artifacts` 스레드가 10분마다(첫 회 1분 뒤) 만료(파일·키 삭제 `expired`), 15분 넘게 업로드 없는 요청 `no_upload`, 이 프로세스가 돌리지 않는 `uploading` 행 `server_restarted`, 행 없는 파일 삭제, 끝난 행은 `argos.retention.command-results`(30일) 뒤 삭제. 자기 메트릭은 9.4.
+
+### 6.5 서버 내장 통합 실행기 (`io.argos.server.integrations`, ADR-0011 C-287·C-295 (4), SEC-100)
+
+관리자가 등록한 DB(PostgreSQL·MySQL·SQL Server·Oracle, 자체 운영·AWS RDS·AWS Aurora)에 읽기 전용 모니터링 계정으로 JDBC 접속해 항목을 수집한다. 1단계 항목은 `connection`(접속 + 서버 버전 조회)뿐이고 2단계 DBM 수집기는 SPI(`integrations.spi`: `CollectionItem`·`CollectionContext`·`SqlSession`·`FixedSql`·`Capability`)로 붙는다.
+
+- **이식 경계**: `integrations`·`.runner`·`.jdbc`·`.items`·`.spi`는 JDK(JDBC 포함)·SLF4J·JSpecify·`entity.api`·`metricstore.api`만 쓴다(Spring·다른 서버 패키지 없음, `IntegrationRulesTest`). 서버는 얇은 어댑터 `.embedded`(Spring 구성, PG 대상 소스, 관리 서비스)로 묶고, 나중 독립 수집기는 같은 핵심을 다른 어댑터로 띄운다. SRV-01은 이 핵심에 한해 `java.sql`(감시 대상 접속)만 허용한다.
+- **실행기**: 1초 타이머(`argos-integrations-timer`)가 기한이 된 대상을 최대 8개 작업자(`argos-integrations-<n>`)에 넘긴다. 대상마다 한 번에 한 주기, 연결 하나를 재사용(대상 변경·드라이버 선택 변경·연결 끊김 때 다시 연결). 실패하면 5초에서 두 배씩 최대 5분(10% 퍼짐) 뒤 재시도. 주기 안의 항목은 차례로, 항목마다 예산(주기의 절반, 30초 이하)과 문장 타임아웃(5초와 남은 예산 중 작은 값). 대상 목록은 기동·60초마다·관리 변경 때 다시 읽는다. 상태는 메모리(재기동 때 비움)이고, 항목 실행마다 `argos_integration_status`(GAUGE, 단위 1, 0 정상·1 경고·2 위험·3 알 수 없음, 라벨 `item`, 엔터티 = 인스턴스 DATABASE 엔터티)를 `MetricSink`로 쓴다.
+- **연결**: 드라이버 속성으로만 계정·비밀번호(URL에 없음), 연결 10~15초·소켓 30초, 프로그램 이름 `argos-dbm`, autocommit·읽기 전용(Oracle 제외: 읽기 전용 트랜잭션이 읽기 시점을 고정), 세션 제한(PostgreSQL `statement_timeout` 5s·`lock_timeout` 100ms·`idle_in_transaction_session_timeout` 30s·읽기 전용, MySQL `max_execution_time`·`lock_wait_timeout`·`innodb_lock_wait_timeout`·읽기 전용, SQL Server `LOCK_TIMEOUT` 1000·`DEADLOCK_PRIORITY LOW`·READ UNCOMMITTED, Oracle은 JDBC 타임아웃). 서버 버전에 없는 변수(MySQL 5.6의 `max_execution_time` 등)는 사실로만 남기고, 그 밖의 거부는 경고 `session_settings_partial`. 슈퍼유저·SYSDBA·X$를 가정하지 않는다. SQL Server는 `ApplicationIntent=ReadOnly`를 쓰지 않는다(AG 리스너가 다른 복제본으로 보냄).
+- **TLS**: `verify_full`(기본, JVM 신뢰 저장소 또는 대상의 CA 번들만), `require`(검증 없음, Oracle 불가), `native_encryption`(Oracle 네이티브 암호화·체크섬 REQUIRED), `disable`. CA 번들은 `argos.integrations.work-dir/trust/<대상>-<digest>.pem|.p12`(0700·0600)로 써서 드라이버가 읽는다(pgjdbc `sslrootcert`, mssql-jdbc `trustStore`, Connector/J `trustCertificateKeyStoreUrl`, ojdbc `javax.net.ssl.trustStore`).
+- **드라이버**: PostgreSQL(pgjdbc)·SQL Server(mssql-jdbc 13.4, MIT)는 포함. MySQL Connector/J·Oracle ojdbc는 운영자가 `argos.integrations.driver-dir`(기본 `/data/drivers`, Compose는 `./drivers`를 읽기 전용으로 묶음)에 둔다. 업체마다 여러 버전 가능(ojdbc8 19.x는 11g부터, ojdbc11 23.x는 19c부터, Connector/J 8.0은 5.6·5.7부터, 9.x는 8.0부터), 오래된 pgjdbc·mssql-jdbc는 포함 드라이버를 대신할 수 있다(SQL Server 2012·2014에는 mssql-jdbc 10.2·11.2 권장: Microsoft는 지원 중인 서버 버전만 보장하므로 12.x 이상에서 2012·2014는 "검증 안 됨"). jar마다 격리 클래스로더(부모 = 플랫폼 로더, Oracle `orai18n`은 같은 주 버전 드라이버에), `Driver.connect` 직접 호출. 대상의 선택이 없으면 자동: 서버 버전을 지원하는 가장 새 드라이버(지원 표 `DriverSupport`), 버전을 모르면 가장 새 것, 그 드라이버가 `driver_incompatible`(ORA-28040·MySQL 1251)로 실패하면 다음 후보. 마지막 서버 버전은 `integration_targets.server_version`에 남겨 재기동 뒤에도 선택에 쓴다. 폴더는 30초마다(드라이버 API는 즉시) 다시 읽고, jar가 바뀌면 새 로더(세대 증가 → 세션 재연결), 옛 로더는 10분 뒤 닫는다. POSIX에서 그룹·타인 쓰기 가능한 jar·폴더는 읽지 않는다.
+- **엔터티**: 대상마다 인스턴스 DATABASE 엔터티(정체성 `DatabaseIdentity.key`, 이름 = 대상 이름, 생산자 태그 `db_variant`·`aws_region`·`db_cluster`, 출처 `integration`. 예약 태그 `db_vendor`·`db_instance`(= `host:port[/SERVICE]`)는 카탈로그가 정체성에서 계산하므로 보내지 않는다. 메트릭 점은 엔터티 id로 DB에 묶인다). AWS 대상에 클러스터 식별자와 리전이 있으면 클러스터 엔터티(`<vendor>://aws-cluster/<region>/<cluster>`), 인스턴스 `member_of` 클러스터, 클러스터·리더 엔드포인트를 클러스터의 별칭(`EntityAliases`)으로 등록하고 바뀌거나 지우면 별칭을 뺀다. 엔터티 카탈로그·메트릭 싱크 빈이 없으면 그 부분만 건너뛴다.
+- **관리**: 등록·변경·삭제·연결 시험은 관리자만(14 §4.25, 감사 `INTEGRATION_TARGET_*`). 대상 200개 이하, 대상당 한 서버 인스턴스, 이름은 대소문자 무시 고유. 저장된 비밀번호는 같은 목적지에만(SEC-100 (2)). 연결 시험은 저장하지 않는 값으로 접속·`connection` 항목 한 번·닫기, 2스레드(`argos-integrations-test`)·90초, 세 번째 동시 요청은 429.
+- **설정**: `argos.integrations.enabled`(기본 true: false면 대상 관리·시험만 되고 수집 안 함), `argos.integrations.driver-dir`(기본 `/data/drivers`), `argos.integrations.work-dir`(기본 `data/integrations`, Compose `/data/integrations`).
 
 ## 7. 인증·세션·권한·토큰
 
@@ -634,6 +704,8 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 
 힙 덤프(6.4, ADR-0010 C-282 (3)): `argos_heap_dumps_total{outcome=requested|upload_started|available|too_large|failed|expired}`(사건이 있을 때), `argos_artifacts_stored_bytes`(저장한 힙 덤프 파일 바이트, 기동부터).
 
+범용 메트릭 저장소(3.11, ADR-0011 C-295 (2), 기동부터): `argos_metricstore_points_received_total`, `argos_metricstore_points_written_total`, `argos_metricstore_dropped_total{reason=invalid_name|invalid_label|invalid_unit|invalid_value|invalid_timestamp|unknown_entity|kind_conflict|apm_name|name_limit|cap_entity|cap_name|cap_total|queue_full|store_unavailable|write_failed}`, `argos_metricstore_insert_errors_total`, `argos_metricstore_queue_points`, `argos_metricstore_series_active`.
+
 ### 9.5 인증서·진단 번들
 
 - `CertReloader`(16 §3.1, C-238 (9)): `argos.collector.tls.reload.watch=true`(기본)면 cert·key·키 비밀번호 파일 디렉터리의 `WatchService`(`argos-tls-watch`)가 마지막 변경 5초 뒤(디바운스) 파일을 확인해 내용이 바뀌었으면 `SslContext`를 교체한다(새 연결부터, 디렉터리 교체형 갱신 포함). `false`면 수동 리로드만: `POST /api/v1/admin/tls/reload`, 또는 `argos-admin tls reload`가 남기는 요청 파일(`<data>/tls/reload.request`, 5초마다 확인). 실패하면 이전 컨텍스트를 유지하고 ERROR 1줄. 리로드 시도마다 감사 `TLS_RELOADED`. 만료 게이지 `argos_server_tls_cert_expiry_seconds{listener}`(만료 뒤 음수)와 알림용 `argos_server_tls_cert_expiry_days`.
@@ -716,6 +788,7 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos-alert-eval` / `argos-notify` | 1 / 4 | 평가 / 채널 전송 |
 | `argos-command` | 1 | TTL·결과 조립 |
 | `argos-profiling` | 1 | 프로파일링 세션 응답·5초 틱·보존(C-279 (6)) |
+| `argos-integrations-timer` / `argos-integrations-<n>` / `argos-integrations-test-<n>` | 1 / 8 / 2 | 통합 실행기 1초 틱 / 대상 수집 주기(동시 대상 8개 이하) / 연결 시험(동시 2, 6.5) |
 | `argos-ops` | 1 | 정합·상태·보존·GC |
 | `argos-privacy-job` | 1 | 삭제 뮤테이션 |
 | `argos-log-writer` | 1 | 로그 블록 insert(3.10, C-280) |

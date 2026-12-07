@@ -1271,3 +1271,12 @@ sudo ./argos-compose.sh diag --since 24h --out /tmp
 `tls/`의 내용, `docker compose config` 출력(ClickHouse 비밀번호 해시가 드러남), 서버 콘솔(새 설치의 설정 토큰이
 보임)은 넣지 않습니다. 내용은 `tar -tzf <파일>`로 확인하세요. 종료 코드: 0 작성(일부를 수집하지 못한 경우 포함),
 1 작성 못 함, 2 사용법 오류 또는 Docker 없음.
+
+## 16. 데이터베이스 모니터링 드라이버
+
+Argos는 PostgreSQL·MySQL·SQL Server·Oracle(자체 운영, Amazon RDS·Aurora)을 읽기 전용 모니터링 계정으로 모니터링한다(관리 > 데이터베이스 모니터링). PostgreSQL·SQL Server JDBC 드라이버는 Argos에 들어 있다. MySQL Connector/J와 Oracle ojdbc는 라이선스 때문에 포함하지 않으므로 공급사에서 받아 `compose.yaml` 옆 `drivers/`에 jar를 넣는다. 서버는 이 폴더를 `/data/drivers`에서 읽기 전용으로 본다.
+
+- 여러 버전을 함께 둘 수 있다. 예: `ojdbc8-19.x.jar`(Oracle 11g·12c)와 `ojdbc11-23.x.jar`(19c 이상), Connector/J 8.0(MySQL 5.6·5.7)과 9.x(8.0 이상). 드라이버를 따로 고르지 않은 DB는 서버 버전을 지원하는 가장 새로운 드라이버를 쓴다. SQL Server 2012·2014에는 `mssql-jdbc-11.2.x.jre11.jar`를 더한다.
+- DB가 유니코드가 아닌 문자 집합을 쓰면 같은 버전의 `orai18n.jar`를 Oracle 드라이버 옆에 둔다.
+- jar는 호스트의 다른 사용자가 바꿀 수 없어야 한다(`chmod 644`, 폴더 `755`). 다른 사용자가 바꿀 수 있는 jar는 읽지 않는다.
+- 관리 > 데이터베이스 모니터링의 드라이버 카드가 jar마다 버전과 SHA-256을 보여 주므로 공급사가 공개한 체크섬과 비교한다. 바뀐 내용은 30초 안에 반영되며 재시작은 필요 없다.

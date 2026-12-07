@@ -90,6 +90,9 @@ public final class ConsistencyChecks {
    * @param sourceMeasure the count on the source side
    * @param rollupMeasure the count on the rollup side
    * @param keys the rollup's {@code GROUP BY} columns without {@code app_id} and the time
+   * @param reportKey the expression whose value a mismatch is reported under (the {@code app_id} of
+   *     {@code reconcile_results}): {@code app_id}, or {@code toUInt32(0)} for tables without an
+   *     application (the generic metric store, ADR-0011 C-290: its series belong to entities)
    */
   public record Spec(
       String check,
@@ -99,10 +102,26 @@ public final class ConsistencyChecks {
       String sourceFilter,
       String sourceMeasure,
       String rollupMeasure,
-      List<String> keys) {
+      List<String> keys,
+      String reportKey) {
 
     public Spec {
       keys = List.copyOf(keys);
+      reportKey = reportKey == null || reportKey.isBlank() ? "app_id" : reportKey;
+    }
+
+    /** A comparison reported per application. */
+    public Spec(
+        String check,
+        String table,
+        String source,
+        Bucket bucket,
+        String sourceFilter,
+        String sourceMeasure,
+        String rollupMeasure,
+        List<String> keys) {
+      this(
+          check, table, source, bucket, sourceFilter, sourceMeasure, rollupMeasure, keys, "app_id");
     }
 
     /**
@@ -191,8 +210,29 @@ public final class ConsistencyChecks {
           hour("instance_stat_1h", "instance_stat_1m", "sum(count)", "env", "instance_id", "kind"),
           hour("sql_stat_1h", "sql_stat_1m", "sum(count)", "env", "kind", "sql_id", "db_id"),
           hour("ext_stat_1h", "ext_stat_1m", "sum(count)", "env", "kind", "host_id"),
-          hour(
-              "metric_1h", "metric_1m", "sum(sample_count)", "env", "instance_id", "name", "kind"));
+          hour("metric_1h", "metric_1m", "sum(sample_count)", "env", "instance_id", "name", "kind"),
+          // The generic metric store (ADR-0011 C-290): no application; mismatches are reported
+          // under app_id 0, like the server's own metrics in the metric table.
+          new Spec(
+              ROLLUP_1M,
+              "metric_point_1m",
+              "metric_point",
+              Bucket.MINUTE,
+              "true",
+              "count()",
+              "sum(sample_count)",
+              List.of("entity_id", "name", "series_id"),
+              "toUInt32(0)"),
+          new Spec(
+              ROLLUP_1H,
+              "metric_point_1h",
+              "metric_point_1m",
+              Bucket.HOUR,
+              "true",
+              "sum(sample_count)",
+              "sum(sample_count)",
+              List.of("entity_id", "name", "series_id"),
+              "toUInt32(0)"));
 
   /**
    * One D-12 comparison.
@@ -219,6 +259,7 @@ public final class ConsistencyChecks {
   public static String mismatchQuery(
       Spec spec, String table, String source, SchemaParameters params, LocalDate day) {
     String keys = String.join(", ", spec.keys());
+    String app = "app_id".equals(spec.reportKey()) ? "app_id" : spec.reportKey() + " AS app_id";
     String sourceBucket;
     String sourceDay;
     String rollupBucket;
@@ -241,7 +282,9 @@ public final class ConsistencyChecks {
         + " FROM (SELECT app_id, b, "
         + keys
         + ", sum(s0) AS s, sum(r0) AS r FROM ("
-        + "SELECT app_id, toDateTime("
+        + "SELECT "
+        + app
+        + ", toDateTime("
         + sourceBucket
         + ", 'UTC') AS b, "
         + keys
@@ -255,7 +298,9 @@ public final class ConsistencyChecks {
         + spec.sourceFilter()
         + ") GROUP BY app_id, b, "
         + keys
-        + " UNION ALL SELECT app_id, toDateTime("
+        + " UNION ALL SELECT "
+        + app
+        + ", toDateTime("
         + rollupBucket
         + ", 'UTC') AS b, "
         + keys

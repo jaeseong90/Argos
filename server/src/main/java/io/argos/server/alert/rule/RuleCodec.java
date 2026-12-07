@@ -17,6 +17,8 @@ import io.argos.server.alert.rule.RuleSpec.TargetType;
 import io.argos.server.alert.template.TemplateRenderer;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.metricstore.api.Aggregation;
+import io.argos.server.metricstore.api.MetricTags;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.DayOfWeek;
@@ -95,6 +97,36 @@ public final class RuleCodec {
   /** The default minimum samples of a request metric (01 Appendix A: 20 per minute). */
   public static final int DEFAULT_MIN_SAMPLES = 20;
 
+  /**
+   * The shortest window of a {@code metric_query} rule: it is evaluated every 60 seconds (ADR-0011
+   * C-295 (3)).
+   */
+  public static final Duration MIN_METRIC_QUERY_WINDOW = Duration.ofMinutes(1);
+
+  /** The default window of a {@code metric_query} rule. */
+  public static final Duration DEFAULT_METRIC_QUERY_WINDOW = Duration.ofMinutes(5);
+
+  /** Filter keys of a metric query at most (the metric store's limit, {@code MetricQuery}). */
+  public static final int MAX_QUERY_FILTER_KEYS = 20;
+
+  /** Values of one filter key at most. */
+  public static final int MAX_QUERY_FILTER_VALUES = 32;
+
+  /** Group-by keys of a metric query at most. */
+  public static final int MAX_QUERY_GROUP_BY = 4;
+
+  /**
+   * Built-in label names a group-by key may not use (ADR-0011 C-295 (3)): the group values become
+   * labels of the notification, and these labels are the rule's own. {@code env}, {@code service},
+   * {@code instance} and {@code host} are allowed: their group value is that label's value.
+   */
+  public static final Set<String> GROUP_BY_RESERVED =
+      Set.of("app", "app_group", "severity", "rule", "metric", "target_type");
+
+  /** Fields of a rule's {@code query}. */
+  public static final Set<String> QUERY_FIELDS =
+      Set.of("name", "filters", "time_aggregation", "space_aggregation", "group_by");
+
   /** Top-level fields of the rule JSON. */
   public static final Set<String> FIELDS =
       Set.of(
@@ -122,7 +154,8 @@ public final class RuleCodec {
           "labels",
           "renotify_max",
           "on_fire_capture",
-          "declare_incident");
+          "declare_incident",
+          "query");
 
   /** Response fields accepted and ignored on input. */
   public static final Set<String> READ_ONLY_FIELDS =
@@ -134,7 +167,8 @@ public final class RuleCodec {
           "created_by",
           "history",
           "template_diff",
-          "deleted_at");
+          "deleted_at",
+          "evaluation");
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final Pattern ENV = Pattern.compile("[A-Za-z0-9._-]{1,32}");
@@ -189,8 +223,11 @@ public final class RuleCodec {
     }
     Target target = target(node.get("target"), e);
     Kind kind = enumValue(node, "kind", Kind.class, Kind.HTTP, e);
-    Duration window = duration(node, "window", DEFAULT_WINDOW, e);
-    if (window != null && (window.compareTo(MIN_WINDOW) < 0 || window.compareTo(MAX_WINDOW) > 0)) {
+    boolean metricQuery = metric == AlertMetric.METRIC_QUERY;
+    Duration window =
+        duration(node, "window", metricQuery ? DEFAULT_METRIC_QUERY_WINDOW : DEFAULT_WINDOW, e);
+    Duration minWindow = metricQuery ? MIN_METRIC_QUERY_WINDOW : MIN_WINDOW;
+    if (window != null && (window.compareTo(minWindow) < 0 || window.compareTo(MAX_WINDOW) > 0)) {
       e.add("window", "out_of_range");
     }
     Duration forDuration = duration(node, "for", Duration.ZERO, e);
@@ -244,6 +281,20 @@ public final class RuleCodec {
     }
     Map<String, String> labels = labels(node.get("labels"), e);
     RuleSpec.Options options = options(node, target, e);
+    RuleSpec.MetricQuerySpec query = null;
+    JsonNode q = node.get("query");
+    if (metricQuery) {
+      query = query(q, e);
+      if (query != null) {
+        for (String key : query.groupBy()) {
+          if (labels.containsKey(key)) {
+            e.add("labels." + key, "conflicts_with_group_by");
+          }
+        }
+      }
+    } else if (q != null && !q.isNull() && metric != null) {
+      e.add("query", "not_for_metric");
+    }
     e.throwIfAny();
     if (template != null && !TemplateRenderer.forbiddenReferences(template).isEmpty()) {
       throw new ApiException(ErrorCode.TEMPLATE_VARIABLE_FORBIDDEN)
@@ -272,7 +323,8 @@ public final class RuleCodec {
         runbook,
         template == null || template.isBlank() ? null : template,
         labels,
-        options);
+        options,
+        query);
   }
 
   /**
@@ -293,7 +345,9 @@ public final class RuleCodec {
             e);
     if (capture != RuleSpec.Capture.NONE
         && target != null
-        && (target.type() == TargetType.SERVER || "slo".equals(target.type().wire()))) {
+        && (target.type() == TargetType.SERVER
+            || target.type() == TargetType.SLO
+            || target.type() == TargetType.METRIC)) {
       e.add("on_fire_capture", "not_for_target");
     }
     return new RuleSpec.Options(
@@ -395,6 +449,27 @@ public final class RuleCodec {
     o.put("renotify_max", r.options().renotifyMax());
     o.put("on_fire_capture", r.options().onFireCapture().wire());
     o.put("declare_incident", r.options().declareIncident().wire());
+    if (r.query() != null) {
+      o.set("query", queryJson(r.query()));
+    }
+    return o;
+  }
+
+  /** The canonical JSON of a rule's metric query (ADR-0011 C-295 (3)). */
+  public static ObjectNode queryJson(RuleSpec.MetricQuerySpec q) {
+    ObjectNode o = JSON.createObjectNode();
+    o.put("name", q.name());
+    ObjectNode f = o.putObject("filters");
+    q.filters()
+        .forEach(
+            (k, values) -> {
+              ArrayNode a = f.putArray(k);
+              values.forEach(a::add);
+            });
+    o.put("time_aggregation", q.timeAggregation().key());
+    o.put("space_aggregation", q.spaceAggregation().key());
+    ArrayNode g = o.putArray("group_by");
+    q.groupBy().forEach(g::add);
     return o;
   }
 
@@ -453,7 +528,14 @@ public final class RuleCodec {
     if (type == TargetType.SERVER && appId != null) {
       e.add("target.app_id", "not_for_server");
     }
-    if (type != TargetType.SERVER && appId == null && !e.has("target.app_id")) {
+    // ADR-0011 C-295 (3): a metric query rule has no application (its query selects the series).
+    if (type == TargetType.METRIC && appId != null) {
+      e.add("target.app_id", "not_for_target");
+    }
+    if (type != TargetType.SERVER
+        && type != TargetType.METRIC
+        && appId == null
+        && !e.has("target.app_id")) {
       e.add("target.app_id", "required");
     }
     String env = null;
@@ -464,6 +546,10 @@ public final class RuleCodec {
       } else {
         env = en.asString();
       }
+    }
+    if (type == TargetType.METRIC && env != null) {
+      // The environment of a metric query rule is a filter of its query (env).
+      e.add("target.env", "not_for_target");
     }
     List<String> ids = new ArrayList<>();
     JsonNode idsNode = t.get("ids");
@@ -483,7 +569,8 @@ public final class RuleCodec {
         }
       }
     }
-    if (!ids.isEmpty() && (type == TargetType.APP || type == TargetType.SERVER)) {
+    if (!ids.isEmpty()
+        && (type == TargetType.APP || type == TargetType.SERVER || type == TargetType.METRIC)) {
       e.add("target.ids", "not_for_target");
     }
     // ADR-0010 C-285 (9): an SLO rule watches exactly one SLO.
@@ -491,6 +578,143 @@ public final class RuleCodec {
       e.add("target.ids", "one_slo_required");
     }
     return new Target(appId, env, type, ids);
+  }
+
+  /**
+   * The metric query of a {@code metric_query} rule (ADR-0011 C-295 (3)): {@code name} a metric
+   * name ({@code MetricTags.NAME}); {@code filters} an object of at most {@value
+   * #MAX_QUERY_FILTER_KEYS} keys ({@code MetricTags.KEY}) to arrays of 1 to {@value
+   * #MAX_QUERY_FILTER_VALUES} values (1 to {@code MetricTags.MAX_VALUE_LENGTH} characters, no
+   * control characters); {@code time_aggregation} avg (default), min, max, sum or last; {@code
+   * space_aggregation} avg (default), min, max, sum or count; {@code group_by} at most {@value
+   * #MAX_QUERY_GROUP_BY} distinct keys, none of {@link #GROUP_BY_RESERVED}.
+   */
+  private static RuleSpec.MetricQuerySpec query(JsonNode q, Errors e) {
+    if (q == null || q.isNull()) {
+      e.add("query", "required");
+      return null;
+    }
+    if (!q.isObject()) {
+      e.add("query", "invalid");
+      return null;
+    }
+    for (String f : q.propertyNames()) {
+      if (!QUERY_FIELDS.contains(f)) {
+        e.add("query." + f, "unknown_field");
+      }
+    }
+    String name = null;
+    JsonNode n = q.get("name");
+    if (n == null || n.isNull()) {
+      e.add("query.name", "required");
+    } else if (!n.isString() || !MetricTags.NAME.matcher(n.asString()).matches()) {
+      e.add("query.name", "invalid");
+    } else {
+      name = n.asString();
+    }
+    Map<String, List<String>> filters = new TreeMap<>();
+    JsonNode f = q.get("filters");
+    if (f != null && !f.isNull()) {
+      if (!f.isObject()) {
+        e.add("query.filters", "invalid");
+      } else if (f.size() > MAX_QUERY_FILTER_KEYS) {
+        e.add("query.filters", "too_many");
+      } else {
+        for (Map.Entry<String, JsonNode> entry : f.properties()) {
+          String key = entry.getKey();
+          String path = "query.filters." + key;
+          if (!MetricTags.KEY.matcher(key).matches()) {
+            e.add(path, "invalid_key");
+            continue;
+          }
+          List<String> values = filterValues(entry.getValue());
+          if (values == null) {
+            e.add(path, "invalid_value");
+          } else {
+            filters.put(key, values);
+          }
+        }
+      }
+    }
+    Aggregation time = aggregation(q, "time_aggregation", Aggregation.AVG, Aggregation.COUNT, e);
+    Aggregation space = aggregation(q, "space_aggregation", Aggregation.AVG, Aggregation.LAST, e);
+    List<String> groupBy = new ArrayList<>();
+    JsonNode g = q.get("group_by");
+    if (g != null && !g.isNull()) {
+      if (!g.isArray()) {
+        e.add("query.group_by", "invalid");
+      } else if (g.size() > MAX_QUERY_GROUP_BY) {
+        e.add("query.group_by", "too_many");
+      } else {
+        for (JsonNode k : g.values()) {
+          String key = k.isString() ? k.asString() : null;
+          if (key == null || !MetricTags.KEY.matcher(key).matches()) {
+            e.add("query.group_by", "invalid_key");
+            break;
+          }
+          if (GROUP_BY_RESERVED.contains(key)) {
+            e.add("query.group_by", "reserved_label");
+            break;
+          }
+          if (groupBy.contains(key)) {
+            e.add("query.group_by", "duplicate");
+            break;
+          }
+          groupBy.add(key);
+        }
+      }
+    }
+    if (name == null || time == null || space == null) {
+      return null;
+    }
+    return new RuleSpec.MetricQuerySpec(name, filters, time, space, groupBy);
+  }
+
+  /** The values of one query filter (an array of valid label values, deduplicated), or null. */
+  private static List<String> filterValues(JsonNode v) {
+    if (v == null || !v.isArray() || v.isEmpty() || v.size() > MAX_QUERY_FILTER_VALUES) {
+      return null;
+    }
+    List<String> out = new ArrayList<>();
+    for (JsonNode item : v.values()) {
+      if (!item.isString()) {
+        return null;
+      }
+      String s = item.asString();
+      if (s.isEmpty() || s.length() > MetricTags.MAX_VALUE_LENGTH) {
+        return null;
+      }
+      for (int i = 0; i < s.length(); i++) {
+        if (Character.isISOControl(s.charAt(i))) {
+          return null;
+        }
+      }
+      if (!out.contains(s)) {
+        out.add(s);
+      }
+    }
+    return out;
+  }
+
+  /** An aggregation of a query ({@code forbidden} is not valid there), or null on an error. */
+  private static Aggregation aggregation(
+      JsonNode q, String field, Aggregation dflt, Aggregation forbidden, Errors e) {
+    JsonNode v = q.get(field);
+    if (v == null || v.isNull()) {
+      return dflt;
+    }
+    if (v.isString()) {
+      try {
+        Aggregation a = Aggregation.of(v.asString());
+        if (a != forbidden) {
+          return a;
+        }
+      } catch (IllegalArgumentException ex) {
+        // an unknown name: reported below
+      }
+    }
+    e.add("query." + field, "invalid");
+    return null;
   }
 
   private static Condition condition(JsonNode c, Errors e) {

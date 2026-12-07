@@ -45,6 +45,7 @@ import { AlertDialog } from '../common/AlertDialog';
 import { CloneRuleDialog } from './CloneRuleDialog';
 import { useMetricLabel } from './labels';
 import { metricInfo } from './metricCatalog';
+import { EvaluationNotice } from './MetricQueryCell';
 import { RoutingPreview } from './RoutingPreview';
 import { RuleEditorForm } from './RuleEditorForm';
 import {
@@ -529,6 +530,10 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
       ) : (
         <div className="alert-rule-editor__body">
           <div className="alert-rule-editor__main">
+            {savedRule !== null && savedRule.metric === 'metric_query' ? (
+              // ADR-0011 C-295 (3): the evaluation state of a saved metric query rule.
+              <EvaluationNotice evaluation={savedRule.evaluation} enabled={savedRule.enabled} />
+            ) : null}
             <RuleEditorForm
               form={form}
               onChange={onChange}
@@ -548,7 +553,11 @@ function RuleEditor({ ruleId }: { readonly ruleId: string | null }) {
               request={previewRequest}
               unsupported={info !== null && !info.preview}
               unit={info?.unit ?? null}
-              metricLabel={metricLabel(form.metric)}
+              metricLabel={
+                form.metric === 'metric_query' && form.queryName.trim() !== ''
+                  ? form.queryName.trim()
+                  : metricLabel(form.metric)
+              }
             />
             <h2 className="alert-rule-section__title">{t('alerts:rules.routing.title')}</h2>
             <RoutingPreview request={routingRequest} channels={channels.data ?? []} />

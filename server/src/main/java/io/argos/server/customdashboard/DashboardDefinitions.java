@@ -26,10 +26,12 @@ import tools.jackson.databind.json.JsonMapper;
  * widget types or data choices outside the closed lists answer {@code 400 invalid_request} with one
  * detail per field (the JSON path, e.g. {@code definition.widgets[2].options.series}). Widget data
  * is picked from what Argos collects (the dashboard API series, the instance metric names, the
- * statistics sort fields); there is no query language. More than {@value #MAX_WIDGETS} widgets
- * answer {@code 400 limit_exceeded}, a definition above {@value #MAX_DEFINITION_BYTES} bytes of
- * compact UTF-8 JSON {@code 400 payload_too_large}. Application and instance ids are not checked
- * against the catalogue: a widget of a deleted application shows that it has no data.
+ * statistics sort fields, and the metric queries of the generic metric store: a metric name with
+ * tag filters, aggregations and group-by keys, ADR-0011 C-295 (2)); there is no query language.
+ * More than {@value #MAX_WIDGETS} widgets answer {@code 400 limit_exceeded}, a definition above
+ * {@value #MAX_DEFINITION_BYTES} bytes of compact UTF-8 JSON {@code 400 payload_too_large}.
+ * Application and instance ids are not checked against the catalogue: a widget of a deleted
+ * application shows that it has no data.
  *
  * <pre>{@code
  * {"version": 1,
@@ -103,9 +105,44 @@ public final class DashboardDefinitions {
   /** The instance variable, usable wherever a widget names an instance. */
   public static final String INSTANCE_VARIABLE = "$instance";
 
-  /** Widget types (15 §9.14). */
+  /** Queries of a metric query widget (ADR-0011 C-295 (2)). */
+  public static final int MAX_METRIC_QUERIES = 4;
+
+  /** Filter keys of one metric query (the limit of the metric query API). */
+  public static final int MAX_METRIC_FILTER_KEYS = 20;
+
+  /** Values of one filter key of a metric query. */
+  public static final int MAX_METRIC_FILTER_VALUES = 32;
+
+  /** Group-by keys of one metric query. */
+  public static final int MAX_METRIC_GROUP_BY = 4;
+
+  /** Characters of a metric query filter value. */
+  public static final int MAX_METRIC_FILTER_VALUE_CHARS = 256;
+
+  /** Widget types (15 §9.14; {@code metric_query}: ADR-0011 C-295 (2)). */
   public static final Set<String> WIDGET_TYPES =
-      Set.of("timeseries", "number", "toplist", "table", "xlog", "active", "alerts", "note");
+      Set.of(
+          "timeseries",
+          "number",
+          "toplist",
+          "table",
+          "xlog",
+          "active",
+          "alerts",
+          "note",
+          "metric_query");
+
+  /** Time aggregations of a metric query (POST /metrics/query). */
+  public static final Set<String> METRIC_TIME_AGGREGATIONS =
+      Set.of("avg", "sum", "min", "max", "last");
+
+  /** Space aggregations of a metric query. */
+  public static final Set<String> METRIC_SPACE_AGGREGATIONS =
+      Set.of("avg", "sum", "min", "max", "count");
+
+  /** Displays of a metric query widget. */
+  public static final Set<String> METRIC_DISPLAYS = Set.of("line", "area", "bars");
 
   /**
    * Series of {@code GET /apps/{appId}/dashboard} a time series widget may draw ({@code
@@ -162,7 +199,13 @@ public final class DashboardDefinitions {
           "xlog", Set.of("app"),
           "active", Set.of("app"),
           "alerts", Set.of("app"),
-          "note", Set.of("text"));
+          "note", Set.of("text"),
+          "metric_query", Set.of("queries", "display"));
+
+  private static final Set<String> METRIC_QUERY_FIELDS =
+      Set.of("name", "filters", "time_aggregation", "space_aggregation", "group_by");
+  private static final Pattern METRIC_NAME = Pattern.compile("[a-z_][a-z0-9_]{0,127}");
+  private static final Pattern TAG_KEY = Pattern.compile("[a-z_][a-z0-9_]{0,31}");
 
   private static final Pattern WIDGET_ID = Pattern.compile("[A-Za-z0-9_-]{1,32}");
   private static final Pattern ENV = Pattern.compile("[A-Za-z0-9._-]{1,32}");
@@ -409,6 +452,7 @@ public final class DashboardDefinitions {
       case "xlog", "active" -> appRef(options, "app", optionsPath, true, e);
       case "alerts" -> appRef(options, "app", optionsPath, false, e);
       case "note" -> text(options, "text", optionsPath, MAX_NOTE_CHARS, true, true, e);
+      case "metric_query" -> metricQuery(options, optionsPath, e);
       default -> throw new IllegalStateException("unhandled widget type " + type);
     }
   }
@@ -433,6 +477,123 @@ public final class DashboardDefinitions {
         names(o, "metrics", path, MAX_INSTANCE_METRICS, e, null);
       }
       default -> e.add(path + ".source", "invalid");
+    }
+  }
+
+  /**
+   * A metric query widget (ADR-0011 C-295 (2)): 1 to {@value #MAX_METRIC_QUERIES} queries of the
+   * metric query API (name, filters of tag or label keys to 1 to 32 values, aggregations, at most 4
+   * group-by keys) and a display. Names and keys are checked by form only: a metric that does not
+   * exist (yet) shows that it has no data.
+   */
+  private static void metricQuery(JsonNode o, String path, Errors e) {
+    JsonNode display = o.get("display");
+    if (display != null
+        && !display.isNull()
+        && (!display.isString() || !METRIC_DISPLAYS.contains(display.asString()))) {
+      e.add(path + ".display", "invalid");
+    }
+    JsonNode queries = o.get("queries");
+    String qp = path + ".queries";
+    if (queries == null || queries.isNull()) {
+      e.add(qp, "required");
+      return;
+    }
+    if (!queries.isArray()) {
+      e.add(qp, "not_an_array");
+      return;
+    }
+    if (queries.isEmpty()) {
+      e.add(qp, "required");
+      return;
+    }
+    if (queries.size() > MAX_METRIC_QUERIES) {
+      e.add(qp, "too_many");
+      return;
+    }
+    for (int i = 0; i < queries.size(); i++) {
+      JsonNode q = queries.get(i);
+      String p = qp + "[" + i + "]";
+      if (q == null || !q.isObject()) {
+        e.add(p, "not_an_object");
+        continue;
+      }
+      unknownFields(q, METRIC_QUERY_FIELDS, p, e);
+      JsonNode name = q.get("name");
+      if (name == null || !name.isString()) {
+        e.add(p + ".name", "required");
+      } else if (!METRIC_NAME.matcher(name.asString()).matches()) {
+        e.add(p + ".name", "invalid_name");
+      }
+      choice(q, "time_aggregation", p, METRIC_TIME_AGGREGATIONS, e);
+      choice(q, "space_aggregation", p, METRIC_SPACE_AGGREGATIONS, e);
+      metricFilters(q.get("filters"), p + ".filters", e);
+      JsonNode groupBy = q.get("group_by");
+      if (groupBy != null && !groupBy.isNull()) {
+        if (!groupBy.isArray()) {
+          e.add(p + ".group_by", "not_an_array");
+        } else if (groupBy.size() > MAX_METRIC_GROUP_BY) {
+          e.add(p + ".group_by", "too_many");
+        } else {
+          Set<String> seen = new HashSet<>();
+          for (JsonNode key : groupBy) {
+            if (!key.isString() || !TAG_KEY.matcher(key.asString()).matches()) {
+              e.add(p + ".group_by", "invalid_key");
+              break;
+            }
+            if (!seen.add(key.asString())) {
+              e.add(p + ".group_by", "duplicate");
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static void metricFilters(@Nullable JsonNode filters, String path, Errors e) {
+    if (filters == null || filters.isNull()) {
+      return;
+    }
+    if (!filters.isObject()) {
+      e.add(path, "not_an_object");
+      return;
+    }
+    if (filters.size() > MAX_METRIC_FILTER_KEYS) {
+      e.add(path, "too_many_keys");
+      return;
+    }
+    for (String key : filters.propertyNames()) {
+      String p = path + "." + key;
+      if (!TAG_KEY.matcher(key).matches()) {
+        e.add(path, "invalid_key");
+        return;
+      }
+      JsonNode values = filters.get(key);
+      if (values == null || !values.isArray() || values.isEmpty()) {
+        e.add(p, "required");
+        continue;
+      }
+      if (values.size() > MAX_METRIC_FILTER_VALUES) {
+        e.add(p, "too_many_values");
+        continue;
+      }
+      for (JsonNode v : values) {
+        if (!v.isString()
+            || v.asString().isEmpty()
+            || v.asString().length() > MAX_METRIC_FILTER_VALUE_CHARS
+            || hasControl(v.asString(), false)) {
+          e.add(p, "invalid_value");
+          break;
+        }
+      }
+    }
+  }
+
+  private static void choice(JsonNode o, String field, String path, Set<String> allowed, Errors e) {
+    JsonNode v = o.get(field);
+    if (v != null && !v.isNull() && (!v.isString() || !allowed.contains(v.asString()))) {
+      e.add(path + "." + field, "invalid");
     }
   }
 

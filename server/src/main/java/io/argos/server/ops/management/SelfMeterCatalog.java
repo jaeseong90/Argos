@@ -390,7 +390,44 @@ public final class SelfMeterCatalog {
               "argos.artifacts.stored.bytes",
               Meter.Type.GAUGE,
               Appears.AT_START,
-              "C-282"));
+              "C-282"),
+          // The generic metric store (12 §3.11, ADR-0011 C-295 (2)): registered when it starts.
+          meter(
+              "argos_metricstore_points_received_total",
+              "argos.metricstore.points.received",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-295"),
+          meter(
+              "argos_metricstore_points_written_total",
+              "argos.metricstore.points.written",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-295"),
+          meter(
+              "argos_metricstore_dropped_total",
+              "argos.metricstore.dropped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-295"),
+          meter(
+              "argos_metricstore_insert_errors_total",
+              "argos.metricstore.insert.errors",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-295"),
+          meter(
+              "argos_metricstore_queue_points",
+              "argos.metricstore.queue.points",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-295"),
+          meter(
+              "argos_metricstore_series_active",
+              "argos.metricstore.series.active",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-295"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

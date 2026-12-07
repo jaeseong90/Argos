@@ -51,6 +51,7 @@ import { TimeCell } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { AppAccessField, type AccessDraft } from '../users/AppAccessField';
 
+import { TeamDatabasesTab } from './TeamDatabasesTab';
 import { TeamNotificationsTab } from './TeamNotificationsTab';
 
 import '../../../components/controls.css';
@@ -582,6 +583,8 @@ function TeamDetailCard({
             <MembersTab detail={detail} onEdit={onEditMembers} />
           ) : tab === 'services' ? (
             <ServicesTab detail={detail} onEdit={onEditServices} />
+          ) : tab === 'databases' ? (
+            <TeamDatabasesTab teamId={team.id} />
           ) : (
             <TeamNotificationsTab teamId={team.id} />
           )}
