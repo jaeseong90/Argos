@@ -29,6 +29,8 @@ class ServerImageTest {
     assertThat(ServerImage.ENVIRONMENT)
       .containsEntry("LOGGING_FILE_PATH", "/logs/server")
       .containsEntry("ARGOS_WAL_DIR", "/data/wal")
+      .containsEntry("ARGOS_WRITER_DEADLETTER_DIR", "/data/dead-letter")
+      .containsEntry("ARGOS_ARTIFACTS_DIR", "/data/artifacts")
       .containsEntry("ARGOS_AUTH_SETUP_TOKEN_FILE", "/data/setup-token")
       .containsEntry("ARGOS_JWT_KEY_FILE", "/data/jwt.key")
     // Nothing the server writes may default to the root-owned working directory of the image.

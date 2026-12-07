@@ -1778,6 +1778,13 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- Heap dumps could not be stored by a server running from the container image: the default
+  directory `data/artifacts` resolved against the read-only working directory `/opt/argos`, so the
+  server logged "The heap dump directory could not be prepared" at start and refused uploads. The
+  image now sets `ARGOS_ARTIFACTS_DIR=/data/artifacts` and
+  `ARGOS_WRITER_DEADLETTER_DIR=/data/dead-letter`, and the Compose server configuration sets
+  `argos.artifacts.dir: /data/artifacts`. Apply it to an existing Compose installation by updating
+  `deploy/` and restarting the `server` service.
 - ClickHouse wrote about 13 GB a day for its own diagnostic logs even without traffic, mostly
   `system.metric_log` (a wide row every second, flushed every 7.5 s and merged over and over).
   `deploy/clickhouse/config.d/argos.xml` now samples `metric_log` every 10 s in the transposed

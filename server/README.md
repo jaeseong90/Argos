@@ -19,6 +19,8 @@ next to it). The multi-arch image, its publication and signing belong to the rel
 | Heap and other JVM options | `JAVA_TOOL_OPTIONS`, for example `-Xms1g -Xmx1g`. Without `-Xmx` the JVM takes 25% of the container memory limit. A flag of the row above keeps its value even when `JAVA_TOOL_OPTIONS` repeats it (the command line wins) |
 | `LOGGING_FILE_PATH` | `/logs/server`: JSON Lines server log `argos-server.log`, 100 MB x 10 (17 section 11.3) |
 | `ARGOS_WAL_DIR` | `/data/wal` (`argos.wal.dir`) |
+| `ARGOS_WRITER_DEADLETTER_DIR` | `/data/dead-letter` (`argos.writer.dead-letter.dir`: blocks ClickHouse refused three times) |
+| `ARGOS_ARTIFACTS_DIR` | `/data/artifacts` (`argos.artifacts.dir`: encrypted heap dumps) |
 | `ARGOS_AUTH_SETUP_TOKEN_FILE` | `/data/setup-token` (`argos.auth.setup-token-file`; the image's place for `conf/setup-token` below) |
 | `ARGOS_JWT_KEY_FILE` | `/data/jwt.key` (`argos.jwt-key-file`; created owner-only at the first start when missing) |
 | Creation time | the Unix epoch, or the commit time from `SOURCE_DATE_EPOCH` when set: the same inputs give the same image id |

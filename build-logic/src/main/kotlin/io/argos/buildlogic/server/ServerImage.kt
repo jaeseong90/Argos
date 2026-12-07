@@ -66,6 +66,9 @@ object ServerImage {
    * - HOME for uid 10001 (no passwd entry): the data volume.
    * - The server log directory (`logging.file.path`, read by log4j2-spring.xml as LOG_PATH).
    * - The WAL directory (`argos.wal.dir`).
+   * - The dead-letter directory (`argos.writer.dead-letter.dir`, ADR-0010 C-158 (3)) and the
+   *   encrypted heap dumps (`argos.artifacts.dir`, C-282 (3)): their key defaults are relative
+   *   (`data/...`) and would resolve against the root-owned working directory.
    * - The setup token file (`argos.auth.setup-token-file`, 17 §6.4, 16 §7.8; DSN-17-06's
    *   `conf/setup-token` maps to the data volume, which is the writable place in a container).
    * - The JWT signing key file (`argos.jwt-key-file`, 16 §7.1): created owner-only at the first
@@ -79,6 +82,8 @@ object ServerImage {
       "HOME" to DATA_VOLUME,
       "LOGGING_FILE_PATH" to "$LOGS_VOLUME/server",
       "ARGOS_WAL_DIR" to "$DATA_VOLUME/wal",
+      "ARGOS_WRITER_DEADLETTER_DIR" to "$DATA_VOLUME/dead-letter",
+      "ARGOS_ARTIFACTS_DIR" to "$DATA_VOLUME/artifacts",
       "ARGOS_AUTH_SETUP_TOKEN_FILE" to "$DATA_VOLUME/setup-token",
       "ARGOS_JWT_KEY_FILE" to "$DATA_VOLUME/jwt.key",
     )

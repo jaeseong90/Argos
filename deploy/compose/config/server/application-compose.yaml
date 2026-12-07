@@ -74,6 +74,10 @@ argos:
   writer:
     dead-letter:
       dir: /data/dead-letter
+  # Encrypted heap dumps (ADR-0010 C-282 (3), 17 section 3.2): the key default data/artifacts is
+  # relative and would resolve against the root-owned working directory /opt/argos of the image.
+  artifacts:
+    dir: /data/artifacts
 
 logging:
   file:
