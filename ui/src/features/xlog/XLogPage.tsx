@@ -112,8 +112,9 @@ const LIVE_PENDING: XLogLiveState = { ...LIVE_IDLE, status: 'loading' };
 /** A relative range that is not live is resolved again at most once a minute (100,000 points). */
 export const STATIC_REFRESH_MS = 60_000;
 /*
- * Height of the chart: a share of the viewport set in CSS (xlogPage.css .xlog-page__chart,
- * clamp(320px, 100vh - 416px, 720px)), so a 1920×1080 screen gets a tall plot and at 1366×768 the
+ * Height of the chart: a share of the viewport set in CSS on the whole chart card (xlogPage.css
+ * .xlog-page__chart-card, clamp(386px, 100vh - 350px, 786px); a legend that wraps takes its lines
+ * from the plot, never under 200 px), so a 1920×1080 screen gets a tall plot and at 1366×768 the
  * chart and, beside the summary's first rows, the list's header and first rows are still on the
  * first screen right after a drag, without scrolling (docs/15 §9.3, §13; T-E2E-075 measures it).
  */

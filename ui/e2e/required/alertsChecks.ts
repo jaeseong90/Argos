@@ -89,6 +89,16 @@ export interface ApiAlertEvent {
   }[];
   readonly acked_by: string | null;
   readonly acked_at: string | null;
+  /** When the acknowledgement expires (ADR-0010 C-285 (4)); null: never. */
+  readonly ack_expires_at: string | null;
+  /** The maintenance window that holds the notification back (C-285 (2)). */
+  readonly held_by_maintenance: { readonly id: string; readonly name: string | null } | null;
+  /** The alert that inhibits this one (C-274). */
+  readonly inhibited_by: {
+    readonly event_id: string;
+    readonly rule_id: string | null;
+    readonly rule_name: string | null;
+  } | null;
   readonly note: string | null;
   readonly deeplink: string;
 }

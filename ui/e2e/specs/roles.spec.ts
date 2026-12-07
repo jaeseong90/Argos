@@ -36,6 +36,15 @@ const VIEWER_MENU = [
   'sql',
   'external',
   'errors',
+  // docs/16 §7.10 read rows of every role: reports (ADR-0010 C-275), the logs screen (C-280 (10),
+  // a query API), alert routing (C-274, read by viewers), maintenance windows (C-285 (2)),
+  // incidents (C-285 (8)) and SLOs (C-285 (9)).
+  'reports',
+  'logs',
+  'alert-routing',
+  'alert-maintenance',
+  'incidents',
+  'slos',
 ] as const;
 
 /** docs/16 §7.10: alert rules and channel choice, instance archive, read-only administration. */
@@ -47,13 +56,15 @@ const OPERATOR_MENU = [
   'admin-instances',
 ] as const;
 
-/** docs/16 §7.10: approval, tokens, configuration and kill switch, users, audit, privacy. */
+/** docs/16 §7.10: approval, tokens, configuration and kill switch, users, teams, audit, privacy. */
 const ADMIN_MENU = [
   ...OPERATOR_MENU,
   'admin-pending',
   'admin-tokens',
   'admin-config',
   'admin-users',
+  // docs/16 §7.10: creating and changing teams, members and their services (ADR-0010 C-284 (1)).
+  'admin-teams',
   'admin-audit',
   'admin-privacy',
 ] as const;
@@ -68,6 +79,7 @@ const SCREEN_PATHS: Readonly<Record<string, string>> = {
   'admin-tokens': '/admin/tokens',
   'admin-config': '/admin/config',
   'admin-users': '/admin/users',
+  'admin-teams': '/admin/teams',
   'admin-audit': '/admin/audit',
   'admin-privacy': '/admin/privacy',
 };

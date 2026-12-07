@@ -27,6 +27,7 @@ import { t } from '../fixtures/i18n';
 import { apiAs, expect, test } from '../fixtures/stack';
 import { expectUrl, horizontalOverflow } from '../fixtures/ui';
 import {
+  buttonOrder,
   COMMAND_BUTTONS,
   commandEnd,
   commandList,
@@ -106,7 +107,7 @@ test.describe('the operator', () => {
       const operator = await as('operator');
       const instanceId = feed.instanceIds.normal;
       await openInstanceTab(page, feed.appId, instanceId, 'commands');
-      expect(await shownButtons(page), "the operator's buttons").toEqual(COMMAND_BUTTONS.operator);
+      expect(await shownButtons(page), "the operator's buttons").toEqual(buttonOrder('operator'));
       // Every state the screen polled (GET /commands/{id}, every second, C-231 (3)).
       const polled: string[] = [];
       page.on('response', (response) => {
@@ -568,7 +569,7 @@ test(
     for (const role of ['viewer', 'operator', 'admin'] as const satisfies readonly Role[]) {
       await signInAs(page, as, role);
       await openInstanceTab(page, feed.appId, instanceId, 'commands');
-      expect(await shownButtons(page), `${role}: buttons`).toEqual(COMMAND_BUTTONS[role]);
+      expect(await shownButtons(page), `${role}: buttons`).toEqual(buttonOrder(role));
       expect(await serverAllows(await as(role), instanceId), `${role}: the server agrees`).toEqual(
         COMMAND_BUTTONS[role],
       );

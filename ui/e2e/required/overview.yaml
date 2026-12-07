@@ -56,8 +56,10 @@ items:
     owner: WO-31
     route: /overview
     assert:
-      - visible: overview-table
+      # The check opens the table view itself (12 applications or fewer open as tiles, C-264 (1)),
+      # so the table is asserted after it, whatever other tests created before.
       - check: overviewRowFields
+      - visible: overview-table
 
   - id: 2.10-3
     title: sort by status, error rate, p95 and alerts with abnormal applications pinned on top
@@ -121,5 +123,7 @@ items:
     owner: WO-31
     route: /overview
     assert:
-      - visible: overview-table
+      # The check opens the table view itself (12 applications or fewer open as tiles, C-264 (1)),
+      # so the table is asserted after it, whatever other tests created before.
       - check: overviewThirtyRowsFit
+      - visible: overview-table

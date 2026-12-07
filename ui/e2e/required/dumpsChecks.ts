@@ -74,6 +74,19 @@ export const COMMAND_BUTTONS: Readonly<Record<Role, readonly string[]>> = {
     'gc_run',
   ],
 };
+/**
+ * Commands the tab shows in its second group, after the ones that only read the JVM (they change or
+ * load it: ADR-0010 C-283, readability audit O-06).
+ */
+const IMPACT_COMMANDS: readonly string[] = ['reload_config', 'heap_histogram', 'gc_run'];
+/** The buttons of `role` in the tab's order: the reading group first, then the impact group. */
+export function buttonOrder(role: Role): string[] {
+  const all = COMMAND_BUTTONS[role];
+  return [
+    ...all.filter((type) => !IMPACT_COMMANDS.includes(type)),
+    ...all.filter((type) => IMPACT_COMMANDS.includes(type)),
+  ];
+}
 /** Every command type (docs/14 §4.10; the diagnostic commands of ADR-0010 C-279 (5)). */
 export const COMMAND_TYPES = [
   'thread_dump',
@@ -1039,7 +1052,7 @@ export const commandsTabElements: DumpsCheck = async (ctx) => {
   await openInstanceTab(page, feed.appId, instanceId, 'commands');
   await expect(page.getByTestId('instance-commands')).toBeVisible();
   expect(await shownButtons(page), 'the administrator offers every command').toEqual(
-    COMMAND_BUTTONS.admin,
+    buttonOrder('admin'),
   );
   expect(await serverAllows(admin, instanceId), 'the server agrees').toEqual(COMMAND_BUTTONS.admin);
   const list = await commandList(admin, instanceId);

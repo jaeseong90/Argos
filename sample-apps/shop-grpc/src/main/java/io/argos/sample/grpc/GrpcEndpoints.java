@@ -60,6 +60,15 @@ public class GrpcEndpoints implements SmartLifecycle {
     return server != null && !server.isShutdown();
   }
 
+  /**
+   * Starts before the embedded web server (and stops after it): a client that waits for the HTTP
+   * port, as the agent harness does, must never reach an endpoint before the channel exists.
+   */
+  @Override
+  public int getPhase() {
+    return SmartLifecycle.DEFAULT_PHASE - 4096;
+  }
+
   /** The port the server listens on. */
   public int port() {
     return server == null ? -1 : server.getPort();

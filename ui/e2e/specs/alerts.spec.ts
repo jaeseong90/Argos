@@ -979,6 +979,9 @@ function visualData(seed: SeedManifest): {
     deliveries: [],
     acked_by: null,
     acked_at: null,
+    ack_expires_at: null,
+    held_by_maintenance: null,
+    inhibited_by: null,
     note: null,
     deeplink: `/apps/${String(seed.primary_app_id)}/dashboard?from=2030-01-01T09:45:00Z&to=2030-01-01T10:15:00Z&alert=00000000-0000-4000-8000-000000000001`,
   };

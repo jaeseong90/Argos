@@ -22,9 +22,19 @@
   min-width: 0;
 }
 
-/* Chart card: the plot is a share of the viewport (docs/15 §9.3, ADR-0010 C-271): 320 px at least,
-   720 px at most, and at 1366×768 the list's first row still ends above the fold after a drag
-   (T-E2E-075). The card is the plot's frame (XLogCanvas framed={false}). */
+/* Chart card: a share of the viewport (docs/15 §9.3, ADR-0010 C-271), so that at 1366×768 the
+   list's first row still ends above the fold after a drag (T-E2E-075). The height belongs to the
+   whole card, not to the plot: a colour legend that wraps to more lines (ten top services, the
+   log-axis hint, the threshold) takes its room from the plot instead of pushing the summary and
+   the list down. With a one-line header the plot is 320 px at least and 720 px at most, as
+   before (card = plot + 66 px: header 44, body padding 20, border 2); it never gets shorter than
+   200 px (min-height: min-content then lets the card grow). The card is the plot's frame
+   (XLogCanvas framed={false}). */
+.xlog-page__chart-card {
+  height: clamp(386px, calc(100vh - 350px), 786px);
+  min-height: min-content;
+}
+
 .xlog-page__chart-card > .card__header {
   flex-wrap: wrap;
 }
@@ -42,6 +52,10 @@
 }
 
 .xlog-page__chart-card > .card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
@@ -67,9 +81,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   justify-content: center;
-  height: clamp(320px, calc(100vh - 416px), 720px);
   min-width: 0;
+  min-height: 200px;
 }
 
 .xlog-page__chart > .xlog-canvas-frame {

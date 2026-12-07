@@ -55,10 +55,10 @@ export function firingSummaryText(
     return t('overview:panel.firing.summary', { critical, warn });
   }
   if (critical > 0) {
-    return t('overview:panel.firing.summaryCritical', { count: critical });
+    return t('overview:panel.firing.summaryCritical', { critical });
   }
   if (warn > 0) {
-    return t('overview:panel.firing.summaryWarn', { count: warn });
+    return t('overview:panel.firing.summaryWarn', { warn });
   }
   return null;
 }
