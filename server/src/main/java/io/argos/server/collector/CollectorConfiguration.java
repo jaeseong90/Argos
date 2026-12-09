@@ -36,6 +36,7 @@ import io.argos.server.session.InstanceStateMachine;
 import io.argos.server.session.InstanceStateStore;
 import io.argos.server.session.InstanceStateTracker;
 import io.argos.server.session.InstanceStateWriter;
+import io.argos.server.session.JdbcLeakEventSink;
 import io.argos.server.session.RegistrySessionMessenger;
 import io.argos.server.session.SessionClockOffsets;
 import io.argos.server.session.SessionHandler;
@@ -126,9 +127,11 @@ public class CollectorConfiguration {
   }
 
   /**
-   * The instance states (12 §4.2, WO-22): STALE, DOWN and the {@code AgentBye} grace from {@code
-   * argos.collector.stale-after}, {@code down-after} and {@code bye-grace}; transitions published
-   * as {@link io.argos.server.session.api.InstanceStateChange}.
+   * The instance states (12 §4.2, WO-22, ADR-0011 C-320): STALE, BUSY, DOWN and the {@code
+   * AgentBye} grace from {@code argos.collector.suspect-after}, {@code down-after}, {@code
+   * down-after-close}, {@code busy-max}, {@code busy-evidence-window}, {@code bye-grace} and {@code
+   * startup-grace}; transitions published as {@link
+   * io.argos.server.session.api.InstanceStateChange}.
    */
   @Bean
   public InstanceStateTracker instanceStateTracker(
@@ -141,14 +144,23 @@ public class CollectorConfiguration {
     ArgosProperties.Collector c = properties.collector();
     return new InstanceStateTracker(
         new InstanceStateMachine(
-            clock, c.staleAfter(), c.downAfter(), c.byeGrace(), InstanceStateMachine.SKEW_WARN_MS),
+            clock,
+            new InstanceStateMachine.Liveness(
+                c.suspectAfter(),
+                c.downAfter(),
+                c.downAfterClose(),
+                c.busyMax(),
+                c.busyEvidenceWindow(),
+                c.byeGrace(),
+                c.startupGrace()),
+            InstanceStateMachine.SKEW_WARN_MS),
         registry,
         new AgentVersionRange(build.version()),
         writer,
         events::publishEvent);
   }
 
-  /** The 10 s state monitor, the server's start and stop events and the instance meters. */
+  /** The 1 s state monitor, the server's start and stop events and the instance meters. */
   @Bean(destroyMethod = "close")
   public SessionMonitor sessionMonitor(
       InstanceStateTracker tracker,
@@ -157,6 +169,16 @@ public class CollectorConfiguration {
       Clock clock,
       MeterRegistry meters) {
     return new SessionMonitor(tracker, writer, store.getIfAvailable(), clock, meters);
+  }
+
+  /**
+   * The agent events {@code JDBC_LEAK_SUSPECTED} as {@code events} rows (12 §5.14.1, ADR-0011
+   * C-310), one of the {@code AgentEventSink} beans the administration wiring composes.
+   */
+  @Bean
+  public JdbcLeakEventSink jdbcLeakEventSink(
+      SessionRegistry registry, InstanceStateWriter writer, Clock clock) {
+    return new JdbcLeakEventSink(registry, writer, clock);
   }
 
   /** The clock offsets of live instances (input of the C-84 correction). */
@@ -287,7 +309,8 @@ public class CollectorConfiguration {
         timer.executor(),
         SessionSettings.HELLO_TIMEOUT,
         states,
-        properties.collector().heartbeatInterval().multipliedBy(SessionSettings.IDLE_HEARTBEATS),
+        // fixed, independent of the heartbeat interval (11 §15 #6, ADR-0011 C-320)
+        properties.collector().sessionIdleTimeout(),
         System::nanoTime);
   }
 

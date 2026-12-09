@@ -268,6 +268,8 @@ public final class InstanceStateWriter implements AutoCloseable {
         newer.status(),
         newer.warnFlags(),
         newer.clockOffsetMs() != null ? newer.clockOffsetMs() : older.clockOffsetMs(),
-        newer.lastSeenAt() != null ? newer.lastSeenAt() : older.lastSeenAt());
+        newer.lastSeenAt() != null ? newer.lastSeenAt() : older.lastSeenAt(),
+        // the cause belongs to the status: the newer row's, even when null (UP, WARN)
+        newer.statusCause());
   }
 }

@@ -41,10 +41,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every alert metric of 12 §5.3 (F-S31) is computable by its provider (12 §5.2) from the inputs the
- * server receives, or is explicitly without value: {@code instance_state} is event driven (the
- * instance state transitions, T-SV-023), {@code error_group_new} is S, {@code
- * jvm_old_gen_after_gc_ratio} has no agent series, and the server disk, certificate and token
- * meters belong to WO-28 and WO-26 (unavailable until they exist, a value once they do).
+ * server receives, or is explicitly without value: {@code instance_state} and {@code instance_busy}
+ * are event driven (the instance state transitions, T-SV-023, C-320), {@code error_group_new} is S,
+ * {@code jvm_old_gen_after_gc_ratio} has no agent series, and the server disk, certificate and
+ * token meters belong to WO-28 and WO-26 (unavailable until they exist, a value once they do).
  */
 @Tag("req:F-S31")
 class MetricProvidersTest {
@@ -59,6 +59,8 @@ class MetricProvidersTest {
   private static final Set<AlertMetric> WITHOUT_VALUE =
       Set.of(
           AlertMetric.INSTANCE_STATE,
+          // ADR-0011 C-320: instance_busy is event driven like instance_state (BUSY transitions).
+          AlertMetric.INSTANCE_BUSY,
           AlertMetric.ERROR_GROUP_NEW,
           AlertMetric.JVM_OLD_GEN_AFTER_GC_RATIO,
           AlertMetric.ARGOS_SERVER_DISK_USAGE_RATIO,
@@ -74,7 +76,8 @@ class MetricProvidersTest {
   @Test
   @DisplayName(
       "T-SV-036 every F-S31 metric yields a value from its provider or an explicit no value"
-          + " (instance_state event driven, error_group_new S, old gen after GC without series,"
+          + " (instance_state and instance_busy event driven, error_group_new S, old gen after GC"
+          + " without series,"
           + " WO-28/WO-26 meters absent)")
   void everyMetricComputable() {
     Fixture f = new Fixture(false);

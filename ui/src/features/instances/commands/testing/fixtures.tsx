@@ -94,6 +94,7 @@ export function dumpResult(
     text: null,
     threads,
     deadlocks: [],
+    active_profile: null,
     ...overrides,
   };
 }
@@ -110,6 +111,7 @@ export function textResult(type: string, text: string, id?: string): CommandResu
     text: untrusted(text),
     threads: null,
     deadlocks: null,
+    active_profile: null,
   };
 }
 

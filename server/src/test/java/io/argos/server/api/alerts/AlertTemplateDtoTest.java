@@ -4,6 +4,7 @@ package io.argos.server.api.alerts;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.argos.server.alert.templates.DefaultTemplates;
+import io.argos.server.alert.templates.NetworkTemplates;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,9 +17,11 @@ class AlertTemplateDtoTest {
       "T-SV-033 every part of GET /alerts/templates carries the template's key and version in"
           + " defaults (C-228 (6)), like a rule made from it")
   void partsNameTheirTemplate() {
-    // 14 of 01 Appendix A, the stuck request (ADR-0010 C-285 (7)), the JVM crash template
-    // (C-282 (2)) and the database status template (ADR-0011 C-295 (3)).
-    assertThat(DefaultTemplates.standard().all()).hasSize(17);
+    // 16 of 01 Appendix A with the stuck request (ADR-0010 C-285 (7)), the JVM crash template
+    // (C-282 (2)), four JDBC templates (ADR-0011 C-310), the database status template (C-295
+    // (3)), the seven database monitoring templates (C-306) and the network device monitoring
+    // templates (C-307 (8)).
+    assertThat(DefaultTemplates.standard().all()).hasSize(29 + NetworkTemplates.all().size());
     for (DefaultTemplates.Template t : DefaultTemplates.standard().all()) {
       AlertRuleDtos.Template dto = AlertRuleDtos.Template.of(t);
       assertThat(dto.defaults()).as(t.key()).isNotEmpty();

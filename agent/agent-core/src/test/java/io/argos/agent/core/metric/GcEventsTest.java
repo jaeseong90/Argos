@@ -218,8 +218,9 @@ class GcEventsTest {
 
   @Test
   @DisplayName(
-      "T-AG-085f the metric batch carries the GC events of its interval and the counter"
-          + " argos_agent_gc_events_dropped_total; metrics.gc-events.enabled=false sends none")
+      "T-AG-085f, T-AG-122c the metric batch carries the GC events of its interval and the counter"
+          + " argos_agent_gc_events_dropped_total; metrics.gc-events.enabled=false sends none but"
+          + " keeps the listener for the liveness signals")
   void metricBatchCarriesEvents() throws Exception {
     Map<String, String> on = new HashMap<String, String>();
     TraceRuntime runtime = TraceRuntime.create(AgentConfig.of(on), new AgentCounters());
@@ -251,6 +252,16 @@ class GcEventsTest {
     off.put("metrics.gc-events.enabled", "false");
     MetricCollector disabled = MetricCollector.create(AgentConfig.of(off), runtime, null);
     assertThat(disabled.collect(5_000L).getGcEventsCount()).isZero();
-    assertThat(disabled.gcEventRecorder()).as("nothing is installed while off").isNull();
+    // ADR-0011 C-320, T-AG-122c: the listener is installed for the heartbeat's liveness signals
+    // whatever the setting says; no event is sent while it is off.
+    GcEvents offRecorder = disabled.gcEventRecorder();
+    assertThat(offRecorder).as("installed for the liveness signals while off").isNotNull();
+    try {
+      assertThat(offRecorder.installed()).isTrue();
+      offRecorder.offer(event(10_500, 3, false, true));
+      assertThat(disabled.collect(10_000L).getGcEventsCount()).as("no event while off").isZero();
+    } finally {
+      offRecorder.uninstall();
+    }
   }
 }

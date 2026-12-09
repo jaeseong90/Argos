@@ -254,15 +254,14 @@ public final class ArgosClickHouse implements AutoCloseable {
     }
 
     /**
-     * Table prefixes ({@code {p}}, DSN-13-11) whose five raw tables the writer may insert into,
-     * besides the default empty prefix of users.d/argos.xml. users.d/argos.xml grants INSERT on
-     * {@code argos.xlog}, {@code argos.profile_step}, {@code argos.metric}, {@code
-     * argos.sql_stat_raw} and {@code argos.ext_stat_raw} only (ADR-0007 C-60); an installation with
-     * another prefix writes the same five grants with its prefix (WO-40). The tests keep several
-     * schemas in one server under different prefixes, so the launcher adds those grants in a
-     * test-only users.d file ({@link #WRITER_PREFIX_GRANTS}): GRANT queries tagged with an
-     * attribute, which ClickHouse appends to the writer's grants instead of replacing them. The
-     * rollup tables of a prefix are never granted.
+     * Table prefixes ({@code {p}}, DSN-13-11) whose raw tables the writer may insert into, besides
+     * the default empty prefix of users.d/argos.xml. users.d/argos.xml grants INSERT on the raw
+     * tables ({@code SchemaParameters.RAW_TABLES}) only (ADR-0007 C-60); an installation with
+     * another prefix writes the same grants with its prefix (WO-40). The tests keep several schemas
+     * in one server under different prefixes, so the launcher adds those grants in a test-only
+     * users.d file ({@link #WRITER_PREFIX_GRANTS}): GRANT queries tagged with an attribute, which
+     * ClickHouse appends to the writer's grants instead of replacing them. The rollup tables of a
+     * prefix are never granted.
      */
     public Builder writerTablePrefixes(String... prefixes) {
       for (String prefix : prefixes) {
@@ -449,8 +448,8 @@ public final class ArgosClickHouse implements AutoCloseable {
   public record HttpPublication(List<String> configured, List<String> effective) {}
 
   /**
-   * The test-only users.d file of {@link Builder#writerTablePrefixes}: INSERT on the five raw
-   * tables of each prefix in the database {@code argos}.
+   * The test-only users.d file of {@link Builder#writerTablePrefixes}: INSERT on the raw tables of
+   * each prefix in the database {@code argos}.
    */
   static String writerPrefixGrants(Set<String> prefixes) {
     StringBuilder sb = new StringBuilder();

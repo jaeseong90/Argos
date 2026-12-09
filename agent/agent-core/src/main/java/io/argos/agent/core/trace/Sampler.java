@@ -28,6 +28,13 @@ public final class Sampler {
   /** Captured: chosen at random ({@code normal-rate}). */
   public static final int RANDOM = 3;
 
+  /**
+   * Captured: the transaction had a JDBC resource issue (10 §20.1, C-310: like an error, at most
+   * {@code jdbc.leak.profile-per-minute} per minute). Decided by the tracer, not by {@link
+   * #decide}.
+   */
+  public static final int JDBC_ISSUE = 4;
+
   /** Default slow threshold (10 §15). */
   public static final int DEFAULT_SLOW_THRESHOLD_MS = 1000;
 

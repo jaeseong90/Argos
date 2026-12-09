@@ -91,7 +91,8 @@ public class MetricQueryController {
       description =
           "1 to 10 queries over [from, to) (at most 366 days). Each query selects the series of"
               + " one metric whose tags and labels match every filter (reserved keys env, team,"
-              + " service, instance, host, db_instance, db_vendor, version are entity tags, other"
+              + " service, instance, host, db_instance, db_vendor, version, device, device_namespace,"
+              + " device_vendor, device_type, interface are entity tags, other"
               + " keys labels; at most 20 keys with 32 values each), aggregates each series over"
               + " time into steps (avg, sum, min, max, last; counters take sum or avg), then across"
               + " the series of each group (avg, sum, min, max, count; at most 4 group-by keys)."
@@ -191,7 +192,8 @@ public class MetricQueryController {
       summary = "Metric names",
       description =
           "Names starting with prefix (lower-case letters, digits, underscore; empty: every"
-              + " name), of entities of entity_kind (service, instance, host, database; absent:"
+              + " name), of entities of entity_kind (service, instance, host, database, network_device,"
+              + " network_interface; absent:"
               + " every kind), that the caller may see, sorted, at most limit (1 to 1,000, default"
               + " 200; meta.truncated when cut). The agents' metrics have entity_kind instance.")
   @ArgosLimits(rowsMax = MetricStoreLimits.MAX_CATALOG_NAMES, timeoutS = 10)

@@ -242,9 +242,9 @@ public final class RollupPartitions {
 
   /**
    * Builds the digest query from the columns ({@code name<TAB>type}, in table order) of a rollup
-   * table: plain columns are the key; {@code SimpleAggregateFunction(sum|min|max)} columns are
-   * merged with their function; {@code AggregateFunction(f(params), ...)} columns as the hex of
-   * {@code fMergeState(params)}; {@code anyLast} is left out.
+   * table: plain columns are the key; {@code SimpleAggregateFunction(sum|min|max|groupBitOr)}
+   * columns are merged with their function; {@code AggregateFunction(f(params), ...)} columns as
+   * the hex of {@code fMergeState(params)}; {@code anyLast} is left out.
    */
   static DigestQuery digestQuery(String qualifiedTable, List<String> columns, String predicate) {
     if (columns.isEmpty()) {
@@ -265,7 +265,8 @@ public final class RollupPartitions {
       if (simple.matches()) {
         String function = simple.group(1);
         switch (function) {
-          case "sum", "min", "max" -> {
+          // groupBitOr: the DBM "present" bit sets (ADR-0011 C-306), order-independent like sum.
+          case "sum", "min", "max", "groupBitOr" -> {
             measures.add(function + "(" + name + ") AS " + alias);
             hashed.add(alias);
           }

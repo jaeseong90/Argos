@@ -427,7 +427,96 @@ public final class SelfMeterCatalog {
               "argos.metricstore.series.active",
               Meter.Type.GAUGE,
               Appears.AT_START,
-              "C-295"));
+              "C-295"),
+          // Network device monitoring (docs/24 section 6.8, ADR-0011 C-307 (13) PD-11).
+          meter(
+              "argos_ndm_devices",
+              "argos.ndm.devices",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_poll_duration_seconds",
+              "argos.ndm.poll.duration",
+              Meter.Type.TIMER,
+              Appears.ON_EVENT,
+              "C-307"),
+          meter(
+              "argos_ndm_poll_lag_seconds",
+              "argos.ndm.poll.lag.seconds",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_workers_busy",
+              "argos.ndm.workers.busy",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_requests_total",
+              "argos.ndm.requests",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_varbinds_total",
+              "argos.ndm.varbinds",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_dropped_total",
+              "argos.ndm.dropped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_utilization_clamped_total",
+              "argos.ndm.utilization.clamped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_discovery_probes_total",
+              "argos.ndm.discovery.probes",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          // The ndm_event writer (docs/24 section 9.3, NdmEventWriter), registered at start.
+          meter(
+              "argos_ndm_events_written_total",
+              "argos.ndm.events.written",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_events_dropped_total",
+              "argos.ndm.events.dropped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_events_queue",
+              "argos.ndm.events.queue",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-307"),
+          // SNMP trap reception (docs/24 section 8.3, ADR-0011 C-307, NDM-TRAP), registered at
+          // start
+          // whether or not the listener is on.
+          meter(
+              "argos_ndm_traps_total",
+              "argos.ndm.traps",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-307"),
+          meter(
+              "argos_ndm_trap_queue_depth",
+              "argos.ndm.trap.queue.depth",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-307"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

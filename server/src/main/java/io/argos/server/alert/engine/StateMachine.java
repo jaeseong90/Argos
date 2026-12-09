@@ -237,6 +237,61 @@ public final class StateMachine {
   }
 
   /**
+   * Starts the {@code for} wait of an event-driven rule (ADR-0011 C-321: {@code instance_state} and
+   * {@code instance_busy} follow the rule's {@code for}): an OK or RESOLVED unit becomes PENDING
+   * now; {@link #firePending} fires it once {@code for} has passed and the event still holds,
+   * {@link #clearPending} ends the wait when the event ends first (no notification).
+   *
+   * @return the changes (empty when already PENDING, FIRING or ACKED)
+   */
+  public static List<Change> pendNow(
+      UnitState s, Severity severity, double value, Double threshold, long nowMs) {
+    List<Change> out = new ArrayList<>();
+    if (s.state.active() || s.state == AlertState.PENDING) {
+      return out;
+    }
+    s.value = value;
+    s.pendingSinceMs = nowMs;
+    s.threshold = threshold;
+    out.add(move(s, AlertState.PENDING, severity, null, true, nowMs, 0, AlertReason.CONDITION));
+    return out;
+  }
+
+  /**
+   * Fires a PENDING event-driven unit whose {@code for} has passed (see {@link #pendNow}).
+   *
+   * @return the changes (empty when not PENDING or the wait is not over)
+   */
+  public static List<Change> firePending(RuleSpec rule, UnitState s, long nowMs) {
+    List<Change> out = new ArrayList<>();
+    if (s.state != AlertState.PENDING
+        || s.pendingSinceMs < 0
+        || nowMs - s.pendingSinceMs < rule.forDuration().toMillis()) {
+      return out;
+    }
+    Severity level = s.severity == null ? Severity.WARN : s.severity;
+    fire(rule.condition(), s, level, nowMs, out);
+    return out;
+  }
+
+  /**
+   * Ends the {@code for} wait of an event-driven unit whose event ended first: PENDING returns to
+   * OK ({@code cleared}) without a notification.
+   *
+   * @return the changes (empty when not PENDING)
+   */
+  public static List<Change> clearPending(UnitState s, long nowMs) {
+    List<Change> out = new ArrayList<>();
+    if (s.state != AlertState.PENDING) {
+      return out;
+    }
+    s.pendingSinceMs = -1;
+    s.threshold = null;
+    out.add(move(s, AlertState.OK, null, null, true, nowMs, 0, AlertReason.CLEARED));
+    return out;
+  }
+
+  /**
    * Resolves directly (event-driven rules), when active.
    *
    * @return the changes (empty when not FIRING or ACKED)

@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for WLSX-SYSTEMEXT-MIB (https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1);
+# IANA PEN 14823 (Aruba, a Hewlett Packard Enterprise company); RFC 6933, LLDP-MIB.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: aruba-controller
+version: 1
+description: >-
+  Aruba mobility controllers and gateways running ArubaOS: CPU, memory, per-processor load, fan and
+  power supply state.
+extends: [base, if-mib, ip-mib, entity, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.14823.*"]
+device:
+  vendor: aruba
+  type: wireless
+metadata:
+  os_name:
+    value: ArubaOS
+  os_version:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: 'Version (\S+)'
+  model:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: 'MODEL: ([^)]+)\)'
+metrics:
+  - name: snmp_cpu_utilization_percent
+    source: "WLSX-SYSTEMEXT-MIB::wlsxSysExtCpuUsedPercent"
+    ref: https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1.30
+    scalar: 1.3.6.1.4.1.14823.2.2.1.2.1.30.0
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        value: system
+  - name: snmp_memory_utilization_percent
+    source: "WLSX-SYSTEMEXT-MIB::wlsxSysExtMemoryUsedPercent"
+    ref: https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1.31
+    scalar: 1.3.6.1.4.1.14823.2.2.1.2.1.31.0
+    kind: gauge
+    unit: percent
+    labels:
+      pool:
+        value: system
+  - name: snmp_aruba_processor_load_percent
+    source: "WLSX-SYSTEMEXT-MIB::sysExtProcessorLoad"
+    ref: https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1.13.1.3
+    table: 1.3.6.1.4.1.14823.2.2.1.2.1.13
+    column: 1.3.6.1.4.1.14823.2.2.1.2.1.13.1.3
+    kind: gauge
+    unit: percent
+    labels:
+      processor:
+        index: true
+  - name: snmp_fan_status
+    source: "WLSX-SYSTEMEXT-MIB::sysExtFanStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1.17.1.2
+    table: 1.3.6.1.4.1.14823.2.2.1.2.1.17
+    column: 1.3.6.1.4.1.14823.2.2.1.2.1.17.1.2
+    kind: gauge
+    status_map: { 1: ok, 2: critical }               # ArubaActiveState active(1), inactive(2)
+    labels:
+      fan:
+        index: true
+  - name: snmp_psu_status
+    source: "WLSX-SYSTEMEXT-MIB::sysExtPowerSupplyStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.14823.2.2.1.2.1.18.1.2
+    table: 1.3.6.1.4.1.14823.2.2.1.2.1.18
+    column: 1.3.6.1.4.1.14823.2.2.1.2.1.18.1.2
+    kind: gauge
+    status_map: { 1: ok, 2: critical }
+    labels:
+      psu:
+        index: true

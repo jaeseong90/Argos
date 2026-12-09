@@ -83,7 +83,10 @@ public final class RegistrySessionMessenger implements SessionMessenger {
       case TOKEN_REVOKED_CLOSE -> Status.UNAUTHENTICATED.withDescription(close.getMessage());
       case SERVER_SHUTDOWN -> Status.UNAVAILABLE.withDescription(close.getMessage());
       case PROTOCOL_ERROR -> Status.FAILED_PRECONDITION.withDescription(close.getMessage());
-      case REPLACED, IDLE_TIMEOUT, CLOSE_REASON_UNSPECIFIED, UNRECOGNIZED -> Status.OK;
+      // LIVENESS_TIMEOUT (ADR-0011 C-320) ends like IDLE_TIMEOUT: the server closed a quiet
+      // session.
+      case REPLACED, IDLE_TIMEOUT, LIVENESS_TIMEOUT, CLOSE_REASON_UNSPECIFIED, UNRECOGNIZED ->
+          Status.OK;
     };
   }
 }

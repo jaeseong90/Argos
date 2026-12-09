@@ -77,7 +77,7 @@ public class ChannelVault {
         ChannelType.of(row.type()).orElseThrow(() -> new SecretUnavailableException("malformed"));
     ChannelConfig config = decryptConfig(row);
     List<String> secrets = new ArrayList<>();
-    if (type == ChannelType.WEBHOOK) {
+    if (type.signable()) {
       for (SigningKeyRow key : channels.validKeys(row.id(), now)) {
         secrets.add(cipher.decryptString(key.keyEnc(), keyAad(row.id(), key.keyId())));
       }

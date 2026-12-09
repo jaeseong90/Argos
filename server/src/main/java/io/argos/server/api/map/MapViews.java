@@ -83,7 +83,7 @@ public final class MapViews {
       @JsonProperty("app_id") @Nullable Integer appId,
       @ArgosUntrusted String name,
       @ArgosUntrusted @Nullable String env,
-      @Schema(allowableValues = {"UP", "WARN", "STALE", "DOWN"}) @Nullable String status,
+      @Schema(allowableValues = {"UP", "WARN", "BUSY", "STALE", "DOWN"}) @Nullable String status,
       @JsonProperty("db_id") @Nullable String dbId,
       @ArgosUntrusted @Nullable String vendor,
       @JsonProperty("host_id") @Nullable String hostId,

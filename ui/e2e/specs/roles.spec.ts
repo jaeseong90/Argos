@@ -4,8 +4,9 @@
 // each seeded role the side menu holds exactly the screens of the expectation table below, written
 // here from docs/16 §7.10 and docs/15 §3.3 and not read from src/routes/screens.ts (an independent
 // oracle: a wrong permission in the registry fails here). Since ADR-0011 C-293 the menu is grouped
-// by area (overview, APM, databases, logs, alerts, dashboards, administration); the table lists the
-// screens of every area, and the areas themselves are checked in order. A hidden screen opened by its URL shows
+// by area (overview, APM, databases, infrastructure, logs, alerts, dashboards, administration);
+// the table lists the screens of every area, and the areas themselves are checked in order. A
+// hidden screen opened by its URL shows
 // route-forbidden, and the server refuses a representative write of a higher role with 403 (the
 // server enforces, the UI only hides). The write buttons of the administration screens follow the
 // role too.
@@ -51,10 +52,20 @@ const VIEWER_MENU = [
   // metrics explorer (C-295 (2)), query screens of every role.
   'databases',
   'metrics',
+  // ADR-0011 C-307: the network devices (device visibility decides what the screens list).
+  'network',
 ] as const;
 
-/** Menu areas in order (ADR-0011 C-293; infrastructure is hidden until stage 3). */
-const VIEWER_AREAS = ['overview', 'apm', 'databases', 'logs', 'alerts', 'dashboards'] as const;
+/** Menu areas in order (ADR-0011 C-293; infrastructure opened with the network screens, C-307). */
+const VIEWER_AREAS = [
+  'overview',
+  'apm',
+  'databases',
+  'infrastructure',
+  'logs',
+  'alerts',
+  'dashboards',
+] as const;
 const STAFF_AREAS = [...VIEWER_AREAS, 'admin'] as const;
 
 /** docs/16 §7.10: alert rules and channel choice, instance archive, read-only administration. */
@@ -72,6 +83,8 @@ const ADMIN_MENU = [
   'admin-pending',
   // Database monitoring targets (ADR-0011 C-295 (4)): administrators only.
   'admin-integrations',
+  // Network devices, credentials, discovery and trap settings (ADR-0011 C-307): administrators only.
+  'admin-network',
   'admin-tokens',
   'admin-config',
   'admin-users',
@@ -89,6 +102,7 @@ const SCREEN_PATHS: Readonly<Record<string, string>> = {
   'admin-pending': '/admin/pending',
   'admin-instances': '/admin/instances',
   'admin-integrations': '/admin/integrations',
+  'admin-network': '/admin/network',
   'admin-tokens': '/admin/tokens',
   'admin-config': '/admin/config',
   'admin-users': '/admin/users',

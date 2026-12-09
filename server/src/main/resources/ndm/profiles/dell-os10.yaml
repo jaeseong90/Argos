@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references (MIB browser mirror https://mibs.observium.org) for
+# DELLEMC-OS10-CHASSIS-MIB; RFC 2790 (CPU and memory through HOST-RESOURCES-MIB), RFC 6933, RFC 4273,
+# LLDP-MIB; IANA PEN 674 (Dell Inc.), OS10 product arc 1.3.6.1.4.1.674.11000.5000.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: dell-os10
+version: 1
+description: >-
+  Dell EMC switches running OS10: CPU and memory (HOST-RESOURCES-MIB), chassis and card temperature,
+  power supply and fan tray state (verified with synthetic data only).
+extends: [base, if-mib, ip-mib, host-resources, entity, bgp4, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.674.11000.5000.*"]
+device:
+  vendor: dell
+  type: switch
+metadata:
+  os_name:
+    value: OS10
+  os_version:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: 'OS Version: (\S+)'
+  model:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: 'System Type: (\S+)'
+metrics:
+  - name: snmp_temperature_celsius
+    source: "DELLEMC-OS10-CHASSIS-MIB::os10ChassisTemp"
+    ref: https://mibs.observium.org/mib/DELLEMC-OS10-CHASSIS-MIB/
+    table: 1.3.6.1.4.1.674.11000.5000.100.4.1.1.3
+    column: 1.3.6.1.4.1.674.11000.5000.100.4.1.1.3.1.11
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        index: true
+  - name: snmp_temperature_celsius
+    source: "DELLEMC-OS10-CHASSIS-MIB::os10CardTemp"
+    ref: https://mibs.observium.org/mib/DELLEMC-OS10-CHASSIS-MIB/
+    table: 1.3.6.1.4.1.674.11000.5000.100.4.1.1.4
+    column: 1.3.6.1.4.1.674.11000.5000.100.4.1.1.4.1.5
+    kind: gauge
+    unit: celsius
+    labels:
+      module:
+        index: true
+  # Oper status, read with the interface-style convention up(1) down(2) testing(3) unknown(4)
+  # dormant(5) notPresent(6) lowerLayerDown(7) failed(8): to be confirmed on a device.
+  - name: snmp_psu_status
+    source: "DELLEMC-OS10-CHASSIS-MIB::os10PowerSupplyOperStatus"
+    ref: https://mibs.observium.org/mib/DELLEMC-OS10-CHASSIS-MIB/
+    table: 1.3.6.1.4.1.674.11000.5000.100.4.1.2.1
+    column: 1.3.6.1.4.1.674.11000.5000.100.4.1.2.1.1.4
+    kind: gauge
+    status_map: { 1: ok, 2: critical, 3: warning, 4: unknown, 5: warning, 6: absent, 7: critical, 8: critical }
+    labels:
+      psu:
+        index: true
+  - name: snmp_fan_status
+    source: "DELLEMC-OS10-CHASSIS-MIB::os10FanTrayOperStatus"
+    ref: https://mibs.observium.org/mib/DELLEMC-OS10-CHASSIS-MIB/
+    table: 1.3.6.1.4.1.674.11000.5000.100.4.1.2.2
+    column: 1.3.6.1.4.1.674.11000.5000.100.4.1.2.2.1.4
+    kind: gauge
+    status_map: { 1: ok, 2: critical, 3: warning, 4: unknown, 5: warning, 6: absent, 7: critical, 8: critical }
+    labels:
+      fan:
+        index: true

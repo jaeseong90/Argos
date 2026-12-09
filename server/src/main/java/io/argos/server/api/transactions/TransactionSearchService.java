@@ -3,6 +3,7 @@ package io.argos.server.api.transactions;
 
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.api.jdbc.JdbcIssueKinds;
 import io.argos.server.api.query.CursorCodec;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.QuerySources;
@@ -256,6 +257,8 @@ public class TransactionSearchService {
     note(set, "version_id", !versions.isEmpty());
     note(set, "has_profile", f.hasProfile() != null);
     note(set, "trace_id", trace != null);
+    int jdbcMask = JdbcIssueKinds.mask(f.jdbcIssue());
+    note(set, "jdbc_issue", jdbcMask != 0);
 
     boolean byElapsed = sort.field().equals("elapsed_ms");
     String scope =
@@ -281,7 +284,8 @@ public class TransactionSearchService {
                 sql,
                 versions,
                 f.hasProfile(),
-                trace);
+                trace,
+                jdbcMask);
     List<String> cursor = null;
     if (req.cursor() != null && !req.cursor().isEmpty()) {
       List<String> values = cursors.decode(scope, req.cursor());
@@ -326,7 +330,8 @@ public class TransactionSearchService {
             .uint64("sql", sql)
             .uint64Array("versions", versions)
             .int64("has_profile", f.hasProfile() == null ? -1 : (f.hasProfile() ? 1 : 0))
-            .string("trace", trace == null ? "" : trace);
+            .string("trace", trace == null ? "" : trace)
+            .int64("jdbc_mask", jdbcMask);
     boolean exceeded = from.isBefore(sources.now().minus(sources.xlogRetention()));
     return new Plan(
         appId,

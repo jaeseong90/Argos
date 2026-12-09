@@ -69,6 +69,7 @@ public final class TransactionSearch {
    * @param versionId application versions
    * @param hasProfile whether profile steps were captured
    * @param traceId a trace (32 hex digits)
+   * @param jdbcIssue JDBC resource issues: {@code true} or a kind name (ADR-0011 C-310)
    */
   @Schema(name = "TransactionSearchFilters")
   public record Filters(
@@ -86,12 +87,20 @@ public final class TransactionSearch {
       @JsonProperty("sql_id") String sqlId,
       @JsonProperty("version_id") List<String> versionId,
       @JsonProperty("has_profile") Boolean hasProfile,
-      @JsonProperty("trace_id") String traceId) {
+      @JsonProperty("trace_id") String traceId,
+      @JsonProperty("jdbc_issue")
+          @Schema(
+              description =
+                  "JDBC resource issues (ADR-0011 C-310): true (any kind) or one of"
+                      + " connection_not_closed, statement_not_closed, resultset_not_closed,"
+                      + " commit_missing, fetch_excess, connection_held_long")
+          String jdbcIssue) {
 
     /** No filter. */
     public static Filters none() {
       return new Filters(
-          null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+          null);
     }
   }
 

@@ -342,6 +342,39 @@ public final class Records {
     return b.build();
   }
 
+  /**
+   * A JDBC_ISSUE step as encoded by the agent (proto/README.md, ADR-0011 C-310): {@code status} =
+   * the JdbcIssueKind number, {@code name_id} = the SQL_TEXT of the statement (kinds 2, 3 and 5) or
+   * the POOL of the connection, {@code target_id} = DB_TARGET, {@code rows} = the count, {@code
+   * elapsed_us} = how long the connection was held, {@code frame_ids} = the acquisition stack.
+   */
+  public ProfileStep jdbcIssueStep(
+      int seq,
+      int parentSeq,
+      int startOffsetUs,
+      int kind,
+      String name,
+      String dbTarget,
+      int count,
+      int heldUs,
+      List<String> frames) {
+    boolean bySql = kind == 2 || kind == 3 || kind == 5;
+    ProfileStep.Builder b =
+        ProfileStep.newBuilder()
+            .setSeq(seq)
+            .setParentSeq(parentSeq)
+            .setType(StepType.JDBC_ISSUE)
+            .setStartOffsetUs(startOffsetUs)
+            .setElapsedUs(heldUs)
+            .setStatus(kind)
+            .setNameId(id(bySql ? DictionaryKind.SQL_TEXT : DictionaryKind.POOL, name))
+            .setTargetId(id(DictionaryKind.DB_TARGET, dbTarget))
+            .setRows(count)
+            .setRepeatCount(1);
+    frames.forEach(f -> b.addFrameIds(id(DictionaryKind.FRAME, f)));
+    return b.build();
+  }
+
   /** A STACK step (slow-stack sample) with up to 64 frames (FRAME). */
   public ProfileStep stackStep(int seq, int startOffsetUs, List<String> frames) {
     ProfileStep.Builder b =

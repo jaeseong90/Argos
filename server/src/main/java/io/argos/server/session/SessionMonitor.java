@@ -3,6 +3,7 @@ package io.argos.server.session;
 
 import io.argos.server.session.InstanceStateStore.EventRow;
 import io.argos.server.session.api.InstanceState;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.MultiGauge;
@@ -28,19 +29,21 @@ import org.springframework.context.SmartLifecycle;
  * state writer; it also writes the server's own lifecycle events (the {@code api.events.Outages}
  * server-down contract: {@code events} {@code type = 'start'} when the server has started, {@code
  * type = 'stop'} on a graceful stop, both without application and instance) and the meters {@code
- * argos_instances{state}} and {@code argos_clock_offset_ms{instance}} (12 §10, ADR-0010 C-158 (4)).
+ * argos_instances{state}}, {@code argos_clock_offset_ms{instance}} (12 §10, ADR-0010 C-158 (4)) and
+ * {@code argos_session_state_events_suppressed_total} (12 §4.2, ADR-0011 C-321).
  *
- * <p>At its start it takes the instances PostgreSQL still has up, warning or stale (the previous
- * run stopped without marking them) as last seen at the start (WO-22 assumption), so that an agent
- * that does not come back is STALE after 60 s and DOWN after 180 s.
+ * <p>At its start it takes the instances PostgreSQL still has up, warning, busy or stale (the
+ * previous run stopped without marking them) and holds their stored state for {@code startup-grace}
+ * (60 s, ADR-0011 C-320): an agent that does not come back by then is DOWN ({@code
+ * no_reconnect_after_restart}), never STALE first.
  *
  * <p>Lifecycle phase {@value #PHASE}: it starts before and stops after the gRPC collector ({@code
  * CollectorLifecycle.PHASE}), so the {@code stop} event follows the sessions' close.
  */
 public final class SessionMonitor implements SmartLifecycle, AutoCloseable {
 
-  /** Seconds between two evaluations (12 §4.2). */
-  public static final int PERIOD_SECONDS = 10;
+  /** Seconds between two evaluations (12 §4.2: 1 s since ADR-0011 C-320, 10 s before). */
+  public static final int PERIOD_SECONDS = 1;
 
   /** Lifecycle phase: below the collector's ({@code DEFAULT_PHASE − 512}). */
   public static final int PHASE = SmartLifecycle.DEFAULT_PHASE - 768;
@@ -88,6 +91,15 @@ public final class SessionMonitor implements SmartLifecycle, AutoCloseable {
           .tag("state", s.name())
           .register(meters);
     }
+    FunctionCounter.builder(
+            "argos.session.state.events.suppressed",
+            tracker,
+            InstanceStateTracker::suppressedEvents)
+        .description(
+            "Instance state transitions not written as events: more than "
+                + InstanceStateTracker.MAX_EVENTS_PER_HOUR
+                + " per instance and hour (12 §4.2, C-321)")
+        .register(meters);
     this.offsets =
         MultiGauge.builder("argos.clock.offset.ms")
             .description("Clock offset of live instances, server minus agent (11 §9, largest 50)")
@@ -107,7 +119,8 @@ public final class SessionMonitor implements SmartLifecycle, AutoCloseable {
     int notDown =
         counts.get(InstanceState.UP)
             + counts.get(InstanceState.WARN)
-            + counts.get(InstanceState.STALE);
+            + counts.get(InstanceState.STALE)
+            + counts.get(InstanceState.BUSY);
     return Math.max(0, total - notDown);
   }
 

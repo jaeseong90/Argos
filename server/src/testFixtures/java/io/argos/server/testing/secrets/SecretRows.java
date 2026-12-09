@@ -45,6 +45,12 @@ import java.util.zip.GZIPOutputStream;
  * @param integrationTargetId the monitored database whose password is {@link #integrationPassword}
  *     (ADR-0011 C-295 (4))
  * @param integrationPassword the monitoring account's password
+ * @param ndmV2cCredentialId the SNMP v2c credential whose community is {@link #ndmCommunity}
+ *     (ADR-0011 C-307)
+ * @param ndmCommunity the v2c community
+ * @param ndmV3CredentialId the SNMPv3 credential of {@link #ndmAuthKey} and {@link #ndmPrivKey}
+ * @param ndmAuthKey the v3 authentication passphrase
+ * @param ndmPrivKey the v3 privacy passphrase
  */
 public record SecretRows(
     int appId,
@@ -61,7 +67,12 @@ public record SecretRows(
     long crashId,
     String crashBody,
     UUID integrationTargetId,
-    String integrationPassword) {
+    String integrationPassword,
+    UUID ndmV2cCredentialId,
+    String ndmCommunity,
+    UUID ndmV3CredentialId,
+    String ndmAuthKey,
+    String ndmPrivKey) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -209,6 +220,30 @@ public record SecretRows(
             SecretField.INTEGRATION_PASSWORD.encryptString(
                 cipher, integrationPassword, integrationTargetId.toString())),
         identity);
+    UUID ndmV2c = UUID.randomUUID();
+    String community = "rekey-community-" + token();
+    update(
+        app,
+        "INSERT INTO argos.ndm_credentials (id, name, version, community_enc, scope_cidrs)"
+            + " VALUES (?, ?, 'v2c', ?, '{192.0.2.0/24}'::cidr[])",
+        ndmV2c,
+        "rekey-v2c-" + ndmV2c,
+        SecretField.stored(
+            SecretField.NDM_COMMUNITY.encryptString(cipher, community, ndmV2c.toString())));
+    UUID ndmV3 = UUID.randomUUID();
+    String authKey = "rekey-auth-" + token();
+    String privKey = "rekey-priv-" + token();
+    update(
+        app,
+        "INSERT INTO argos.ndm_credentials (id, name, version, v3_user, auth_protocol,"
+            + " auth_key_enc, priv_protocol, priv_key_enc, scope_cidrs) VALUES (?, ?, 'v3',"
+            + " 'rekey', 'sha256', ?, 'aes128', ?, '{192.0.2.0/24}'::cidr[])",
+        ndmV3,
+        "rekey-v3-" + ndmV3,
+        SecretField.stored(
+            SecretField.NDM_AUTH_KEY.encryptString(cipher, authKey, ndmV3.toString())),
+        SecretField.stored(
+            SecretField.NDM_PRIV_KEY.encryptString(cipher, privKey, ndmV3.toString())));
     return new SecretRows(
         appId,
         instanceId,
@@ -224,7 +259,12 @@ public record SecretRows(
         crashId,
         crashBody,
         integrationTargetId,
-        integrationPassword);
+        integrationPassword,
+        ndmV2c,
+        community,
+        ndmV3,
+        authKey,
+        privKey);
   }
 
   /** The application's salt. */
@@ -241,6 +281,9 @@ public record SecretRows(
         heapDumpKeyHex,
         crashBody,
         integrationPassword,
+        ndmCommunity,
+        ndmAuthKey,
+        ndmPrivKey,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -277,6 +320,16 @@ public record SecretRows(
             c,
             "SELECT password_enc FROM argos.integration_targets WHERE id = ?",
             integrationTargetId));
+    out.put(
+        SecretField.NDM_COMMUNITY,
+        text(
+            c, "SELECT community_enc FROM argos.ndm_credentials WHERE id = ?", ndmV2cCredentialId));
+    out.put(
+        SecretField.NDM_AUTH_KEY,
+        text(c, "SELECT auth_key_enc FROM argos.ndm_credentials WHERE id = ?", ndmV3CredentialId));
+    out.put(
+        SecretField.NDM_PRIV_KEY,
+        text(c, "SELECT priv_key_enc FROM argos.ndm_credentials WHERE id = ?", ndmV3CredentialId));
     return out;
   }
 
@@ -290,6 +343,8 @@ public record SecretRows(
       case HEAP_DUMP_KEY -> heapDumpId.toString();
       case CRASH_REPORT -> Long.toString(crashId);
       case INTEGRATION_PASSWORD -> integrationTargetId.toString();
+      case NDM_COMMUNITY -> ndmV2cCredentialId.toString();
+      case NDM_AUTH_KEY, NDM_PRIV_KEY -> ndmV3CredentialId.toString();
     };
   }
 

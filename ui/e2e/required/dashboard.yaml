@@ -48,10 +48,10 @@ items:
       - check: dashboardInstanceTiles
 
   - id: 2.3-3
-    title: STALE (yellow) and WARN (orange border) instance tiles
+    title: STALE ("Suspected down", yellow) and WARN (orange border) instance tiles
     req: [F-U01, F-S28]
     owner: WO-39
-    coverage: real agent of the check's own (ADR-0010 C-217 (2)) - the kill switch makes it WARN kill_switch, stopping it makes it STALE, each tile = GET /dashboard; also T-E2E-admin-22 (WARN through the admin screen) and T-E2E-admin-24 (STALE after the token is revoked); T-UI-008 component tests of the tiles (UP, STALE, DOWN, WARN colours, the seven WARN reasons as text)
+    coverage: real agent of the check's own (ADR-0010 C-217 (2)) - the kill switch makes it WARN kill_switch, stopping it makes it STALE ("Suspected down", ADR-0011 C-321), each tile = GET /dashboard with the badge label; the BUSY tile ("Busy", hourglass) on a live push is T-E2E-instance-liveness-3/4; also T-E2E-admin-22 (WARN through the admin screen) and T-E2E-admin-24 (STALE after the token is revoked); T-UI-008 component tests of the tiles (UP, STALE, DOWN, WARN colours, the seven WARN reasons as text)
     route: /overview
     assert:
       - check: dashboardWarnStaleLive

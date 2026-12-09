@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.integrations.spi;
 
+import io.argos.server.integrations.spi.dbm.DbmSink;
 import io.argos.server.metricstore.api.MetricSink;
 import java.time.Clock;
 import java.time.Duration;
@@ -25,6 +26,14 @@ public interface CollectionContext {
    * points were kept).
    */
   MetricSink metrics();
+
+  /**
+   * The Database Monitoring sink (docs/21, C-306): statement statistics, session snapshots, plans,
+   * settings and indexes. {@link DbmSink#NOOP} until the DBM core is wired.
+   */
+  default DbmSink dbm() {
+    return DbmSink.NOOP;
+  }
 
   /** The server clock. */
   Clock clock();

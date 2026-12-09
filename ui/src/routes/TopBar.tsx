@@ -32,6 +32,7 @@ import { Popup } from '../components/Popup';
 import { TeamSelect } from '../components/TeamSelect';
 import { ThemeSwitch } from '../components/ThemeSwitch';
 import { TimeRangePicker, type TimeRangeValue } from '../components/TimeRangePicker';
+import { AlertSoundButton } from '../features/alerts/sound';
 import { useLogout } from '../features/auth/session';
 import { IncidentsBadge } from '../features/incidents/IncidentsBadge';
 import { supportedLanguages } from '../i18n';
@@ -604,6 +605,8 @@ export function TopBar() {
       <GlobalSearch />
       <IncidentsBadge />
       <AlertsBadge />
+      {/* This device's alert sound mute and the "click to enable sound" pill (C-313). */}
+      <AlertSoundButton />
       <AccountMenu />
     </header>
   );

@@ -768,6 +768,11 @@ export const CommonQ = {
   cols: stringField('cols', z.string().regex(/^[a-z0-9_.,]{1,512}$/)),
   /** Alert deep link (docs/14 §6): highlight that event; turns live off. */
   alert: stringField('alert', z.string().regex(/^[0-9A-Za-z_-]{1,64}$/)),
+  /**
+   * The kiosk's alert sound over the user's setting (docs/15 §3.4, ADR-0011 C-314): `on` or
+   * `off`, this screen only; ignored outside the kiosk.
+   */
+  alertSound: stringField('alert_sound', z.enum(['on', 'off'])),
 } as const satisfies UrlSchema;
 
 export const XLogQ = {
@@ -806,6 +811,15 @@ export const TraceQ = {
 } as const satisfies UrlSchema;
 
 export type TraceState = UrlStateOf<typeof TraceQ>;
+
+/**
+ * Active transactions (docs/15 §9.6): the common keys plus the view of the list (`view`, ADR-0011
+ * C-319): every running transaction, the running SQL or the running external calls.
+ */
+export const ActiveQ = {
+  ...CommonQ,
+  view: enumField('view', ['all', 'sql', 'http'], 'all'),
+} as const satisfies UrlSchema;
 
 export const DashboardQ = {
   ...CommonQ,
@@ -955,6 +969,22 @@ export const ErrorsQ = {
   ...StatsListQ,
   new: flagField('new'),
   status: enumField('status', ERROR_STATUS_FILTERS, 'open'),
+} as const satisfies UrlSchema;
+
+/**
+ * Tabs of the SQL statistics screen (docs/15 §9.7, ADR-0011 C-310): the statements and the JDBC
+ * resource issues (`tab=jdbc-issues`).
+ */
+export const SQL_TABS = ['sql', 'jdbc-issues'] as const;
+
+/** Grouping of the JDBC resource issues tab (docs/14 §4.8 `group_by`). */
+export const JDBC_ISSUE_GROUP_BY = ['kind', 'sql', 'pool', 'service'] as const;
+
+/** The SQL list with its tab and the grouping of the JDBC resource issues tab (`group`). */
+export const SqlQ = {
+  ...StatsListQ,
+  tab: enumField('tab', SQL_TABS, 'sql'),
+  group: enumField('group', JDBC_ISSUE_GROUP_BY, 'kind'),
 } as const satisfies UrlSchema;
 
 /**
@@ -1131,9 +1161,83 @@ export const DatabasesQ = {
     { caseInsensitive: true },
   ),
   monitoring: enumField('monitoring', ['all', 'monitored', 'unmonitored'], 'all'),
+  /** A tag of the database, `key=value` (ADR-0011 C-306). */
+  tag: textField('tag'),
+  /** An application calling the database, by id (ADR-0011 C-306). */
+  caller: stringField('caller', z.string().regex(/^[1-9]\d{0,9}$/)),
 } as const satisfies UrlSchema;
 
 export type DatabasesState = UrlStateOf<typeof DatabasesQ>;
+
+/**
+ * The tabs of one database `/databases/:entityId` (docs/21 §8 (2), ADR-0011 C-293): overview (load
+ * by wait group, connections, throughput, latency), top queries, active sessions (now or a past
+ * snapshot, the lock chains), blocking summary, wait events, engine metrics, plans, deadlocks
+ * (SQL Server), calling services, server settings, recommendations and collection status.
+ */
+export const DATABASE_TABS = [
+  'overview',
+  'queries',
+  'activity',
+  'blocking',
+  'waits',
+  'metrics',
+  'plans',
+  'deadlocks',
+  'callers',
+  'settings',
+  'recommendations',
+  'collection',
+] as const;
+
+export type DatabaseTab = (typeof DATABASE_TABS)[number];
+
+/** A query signature (docs/21 §2: xxh3_64 of the normalised text, unsigned decimal or hex). */
+export const QUERY_SIGNATURE_PATTERN = /^(0|[1-9]\d{0,19}|[0-9a-f]{16})$/;
+
+/** A plan signature (xxh3 of the normalised plan, or the engine's plan hash). */
+export const PLAN_SIGNATURE_PATTERN = /^[0-9A-Za-z_-]{1,64}$/;
+
+/**
+ * An activity sample id: the session id of one snapshot as the engine names it (PostgreSQL pid,
+ * MySQL processlist id, SQL Server session id, Oracle `sid,serial#`).
+ */
+export const SAMPLE_ID_PATTERN = /^[0-9A-Za-z_.:,-]{1,128}$/;
+
+/**
+ * One database `/databases/:entityId` (docs/15 §9.22, docs/21 §8): the tab, the activity snapshot
+ * (`at`, absent = now with a 10-second refresh), the logical database and user filters of the
+ * query and session lists, the text filter of the query list and the settings view (only the
+ * values that differ from the default, or all of them).
+ */
+export const DatabaseQ = {
+  ...CommonQ,
+  tab: enumField('tab', DATABASE_TABS, 'overview'),
+  at: instantField('at'),
+  db: textField('db'),
+  user: textField('user'),
+  q: textField('q'),
+  settings: enumField('settings', ['changed', 'all'], 'changed'),
+} as const satisfies UrlSchema;
+
+export type DatabaseState = UrlStateOf<typeof DatabaseQ>;
+
+/**
+ * One query of a database `/databases/:entityId/queries/:signature` (docs/21 §8 (3)): the plan
+ * shown (`plan`, absent = the plan with the most samples).
+ */
+export const DatabaseQueryQ = {
+  ...CommonQ,
+  plan: stringField('plan', z.string().regex(PLAN_SIGNATURE_PATTERN)),
+} as const satisfies UrlSchema;
+
+export type DatabaseQueryState = UrlStateOf<typeof DatabaseQueryQ>;
+
+/** One activity sample `/databases/:entityId/samples/:sampleId` (docs/21 §8 (4)): its time hint. */
+export const DatabaseSampleQ = {
+  ...CommonQ,
+  ts: instantField('ts'),
+} as const satisfies UrlSchema;
 
 /**
  * The metrics explorer /metrics (docs/15 §9.21, ADR-0011 C-295 (2)): `mq` = the queries as
@@ -1301,6 +1405,8 @@ export function carriedState(state: Partial<CommonState>): Partial<CommonState> 
   if (state.kind !== undefined) carried.kind = state.kind;
   if (state.env !== undefined) carried.env = state.env;
   if (state.kiosk !== undefined) carried.kiosk = state.kiosk;
+  // The kiosk's sound key stays with the kiosk (ADR-0011 C-314).
+  if (state.kiosk === true && state.alertSound !== undefined) carried.alertSound = state.alertSound;
   return carried;
 }
 

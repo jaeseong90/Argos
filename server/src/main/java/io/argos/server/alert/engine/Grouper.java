@@ -259,6 +259,10 @@ public final class Grouper {
       case Item.NOTICE_ACK_EXPIRED -> "ACK EXPIRED";
       case Item.NOTICE_ESCALATION ->
           "ESCALATION" + (i.escalationStep() == null ? "" : " " + i.escalationStep());
+      // ADR-0011 C-320: the confirmed cause of an instance recovery
+      case Item.NOTICE_CONFIRMED_GC_PAUSE -> "RESOLVED (GC PAUSE CONFIRMED)";
+      case Item.NOTICE_CONFIRMED_STALL -> "RESOLVED (STALL CONFIRMED)";
+      case Item.NOTICE_CONFIRMED_RECONNECT -> "RESOLVED (RECONNECTED)";
       default -> kind.name();
     };
   }

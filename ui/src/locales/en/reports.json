@@ -237,7 +237,11 @@
   "channelType": {
     "email": "E-mail",
     "slack": "Slack",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "teams": "Microsoft Teams",
+    "telegram": "Telegram",
+    "snmp_trap": "SNMP trap",
+    "webhook_template": "Webhook (body template)"
   },
   "weekday": {
     "1": "Monday",

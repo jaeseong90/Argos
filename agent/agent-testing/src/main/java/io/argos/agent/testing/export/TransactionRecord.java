@@ -141,6 +141,15 @@ public record TransactionRecord(Map<String, Object> fields, String line, RecordS
     return value == null ? null : value.intValue();
   }
 
+  /**
+   * The JdbcIssueKind bits of the transaction (ADR-0011 C-310: 1 << (kind - 1)), null if absent (an
+   * agent before JENNIFER P0).
+   */
+  public Integer jdbcIssueFlags() {
+    Number value = number("jdbc_issue_flags");
+    return value == null ? null : value.intValue();
+  }
+
   /** The sampler decision (10 §9.2 step 3), null while absent. */
   public Boolean profileCaptured() {
     Object value = fields.get("profile_captured");

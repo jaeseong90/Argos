@@ -277,7 +277,7 @@ WebSocket(`/ws`, `WebSocketHandler`):
 | 쓰기 경계 | `MetricSink.write(List<MetricPoint>)`(`MetricStore`): 호출 스레드에서 ClickHouse·PostgreSQL을 기다리지 않는다. 예외를 던지지 않고 버린 점은 `WriteResult`(`accepted`·`droppedInvalid`·`droppedByCap`)와 카운터로 돌려준다. `queue_full`·`write_failed`·`store_unavailable`은 `accepted`에서 빠지고 카운터에만 남는다 |
 | 검증 | 이름 `MetricTags.NAME`, 라벨 ≤ 16개·키 `MetricTags.KEY`·예약 키 금지·값 1~256자·제어 문자 없음, 단위 `[A-Za-z0-9_%/.]{1,32}`, 값 유한, 시각 `now − 24h` ~ `now + 5분`, 엔터티는 엔터티 카탈로그에 있어야 한다(`EntityRegistry.find`, 새 시리즈만 묻는다). 이름의 종류(gauge·counter)·단위는 첫 점이 정하고 다른 종류는 `kind_conflict`. 에이전트 메트릭 이름(어댑터 카탈로그에 있는 이름)은 `apm_name`으로 거절해 한 이름이 두 저장소에 나뉘지 않게 한다 |
 | 시리즈 id | `xxh3_64("<entity id>|<name>|<k>=<len>:<v>|...")`(라벨 키 정렬, `MetricSeriesIds`). 생산자마다 같은 시리즈 = 같은 id |
-| 카디널리티 상한 | **활성 시리즈**(최근 24시간 안에 점이 온 시리즈)를 센다: 엔터티당 2,000, 이름당 50,000, 전체 200,000(메모리 상한, 시리즈당 약 100바이트), 이름 10,000. 넘는 새 시리즈의 점은 버리고 `argos_metricstore_dropped_total{reason=cap_entity|cap_name|cap_total|name_limit}`로 센다. 이름·엔터티별 최근 24시간 드롭은 메모리(`DropLog`, 키 5,000개 상한)에 두어 조회 API의 `warnings`와 이름 목록의 `dropped_points_24h`로 화면에 보인다(조용히 잃지 않음). 24시간 점이 없던 시리즈는 10분마다 상한 계산에서 빠지고(사전 행은 남아 과거 점을 계속 읽는다), 다시 점이 오면 새로 센다 |
+| 카디널리티 상한 | **활성 시리즈**(최근 24시간 안에 점이 온 시리즈)를 센다: 엔터티당 2,000, 이름당 50,000, 전체 600,000(메모리 상한, 시리즈당 약 100바이트 → 약 60 MB. 네트워크 장비 모니터링 때문에 200,000에서 올림, ADR-0011 C-307 (13) PD-3), 이름 10,000. 넘는 새 시리즈의 점은 버리고 `argos_metricstore_dropped_total{reason=cap_entity|cap_name|cap_total|name_limit}`로 센다. 이름·엔터티별 최근 24시간 드롭은 메모리(`DropLog`, 키 5,000개 상한)에 두어 조회 API의 `warnings`와 이름 목록의 `dropped_points_24h`로 화면에 보인다(조용히 잃지 않음). 24시간 점이 없던 시리즈는 10분마다 상한 계산에서 빠지고(사전 행은 남아 과거 점을 계속 읽는다), 다시 점이 오면 새로 센다 |
 | 사전 | PostgreSQL V029 `metric_names`(이름·종류·단위)·`metric_series`(시리즈 id·엔터티·이름·라벨·first/last_seen). 기동 뒤 첫 쓰기 때 이름 전부와 최근 24시간 활성 시리즈를 읽는다(실패하면 10초 뒤 다시, 그동안 점은 `store_unavailable`). 새 이름·시리즈 행은 라이터 스레드가 다음 플러시에 쓰고(실패하면 다음 회차에 다시), `last_seen`은 1시간마다, 1h 보존(365일)보다 오래된 행은 하루 1번 지운다 |
 | 라이터 | 전용 스레드 `argos-metric-writer`: 2초(`FLUSH_INTERVAL`, C-295 (2)의 1~5초) 또는 50,000점마다 `metric_point`에 `RowBinaryWithNamesAndTypes` 블록 1개를 `argos_writer`로 넣는다. `insert_deduplication_token = metrics-<프로세스 난수>:<기동 ms>:<seq>-<seq>`라 같은 블록의 재시도는 중복되지 않는다(1초부터 2배씩 30초까지, 10회 뒤 버리고 `write_failed`). 메모리 버퍼 200,000점, 넘으면 `queue_full`. 비상 보존 0.95(9.2)에서는 삽입을 멈춘다 |
 | 잃는 경우 | **WAL을 쓰지 않는다**(서버 내부 수집분, C-295 (2)). 서버 프로세스가 죽으면 버퍼의 점(최대 2초 + 재시도분)은 사라지고 생산자의 다음 수집 주기부터 다시 채워진다. 정상 종료는 최대 5초 동안 버퍼를 비운다. 그 밖의 손실은 모두 카운터로 남는다 |
@@ -297,17 +297,53 @@ WebSocket(`/ws`, `WebSocketHandler`):
 
 | 상태 | 진입 조건 | 이탈 |
 |---|---|---|
-| UP | Hello 수락, heartbeat 정상(30초 이내), WARN 조건 없음 | — |
-| STALE | 마지막 heartbeat로부터 **60초**(= 주기 30초 × 2) 경과, `AgentBye` 없음 | heartbeat 수신 → UP, 2분 더 경과 → DOWN |
-| DOWN | STALE 2분 경과(총 3분 무응답) **또는** `AgentBye` 후 5분 내 미재접속 | 재접속 → UP |
+| UP | Hello 수락, heartbeat 정상(12초 이내), WARN 조건 없음 | — |
+| STALE(화면 '다운 의심') | 세션 스트림이 `AgentBye` 없이 닫힘(**즉시**, cause `stream_closed`) **또는** heartbeat 공백 ≥ **12초**이고 바쁨 증거 없음(cause `heartbeat_missed`) | heartbeat·Hello 수락 → UP, `stream_closed`는 닫힌 뒤 **15초**·`heartbeat_missed`는 공백 **20초** → DOWN |
+| BUSY(화면 '바쁨', 가산) | heartbeat 공백 ≥ 12초이고 최근 10분 바쁨 증거 있음(아래 표, cause `gc_pressure`·`stall`·`command`) | heartbeat 수신 → UP, 공백 **60초** → DOWN(cause `busy_timeout`), 스트림이 Bye 없이 닫힘 → STALE(`stream_closed`) |
+| DOWN | 위 시간 경과 **또는** `AgentBye` 후 5분 내 미재접속(`agent_bye`) **또는** 서버 기동 유예 60초 안에 재접속 없음(`no_reconnect_after_restart`) | 재접속 → UP |
 | WARN | UP이면서 다음 중 하나: `|clock_offset| ≥ 1,000ms`, 최근 5분 드롭 > 0(에이전트·서버), 에이전트 버전이 호환 범위 하한·`MODULE_DISABLED`·`KILL_SWITCH_ON` 이벤트, 설정 해시가 앱 내 다수와 불일치(drift), 최근 5분 누수 컨텍스트 카운터 증가(01 F-S28) | 조건 해소 → UP |
 
-- 저장: `instances.status`는 `UP|STALE|DOWN|WARN` 네 값이고, WARN 사유는 `instances.warn_flags`에 `clock_skew|drops|old_version|module_disabled|kill_switch|config_drift|context_leak`로 둔다(C-255 (4)). STALE·DOWN 전이의 사유는 `session_lost`(heartbeat 미수신) 또는 `agent_bye`(Bye 유예 5분 만료)다.
+- 저장: `instances.status`는 `UP|STALE|DOWN|WARN|BUSY` 다섯 값이고(BUSY는 C-320 가산), WARN 사유는 `instances.warn_flags`에 `clock_skew|drops|old_version|module_disabled|kill_switch|config_drift|context_leak|liveness_flap`로 둔다(C-255 (4), `liveness_flap`은 C-320 가산). STALE·DOWN 전이의 사유는 `session_lost`(연결·heartbeat 잃음) 또는 `agent_bye`(Bye 유예 5분 만료), BUSY 전이의 사유는 `busy`다. 세부 원인은 새 열 `instances.status_cause`(`stream_closed|heartbeat_missed|gc_pressure|stall|command|busy_timeout|no_reconnect_after_restart`, 그 밖 NULL)와 이벤트 detail `cause`에 둔다.
 - 상태 전이는 `events` 테이블에 `type = state`로 기록하고 실시간 버스 `instance_state` 토픽과 알림 엔진(`instance_down` 규칙)에 전달한다.
 - 수집 중단 구간(D-18, 14 §4.4 `outages[]`)은 이 전이 이벤트에서 만든다: STALE·DOWN 전이가 구간을 열고 UP·WARN 전이가 닫는다. `agent_bye` 사유의 DOWN(Bye 뒤 유예 5분 만료)은 계획된 종료라 수집 중단이 아니다(인스턴스 상태는 DOWN 유지, 화면 음영 없음). 사유는 `session_lost`와 서버 정지·기동 이벤트의 `server_down`이고, `queue_overflow`는 열거값으로 예약만 하고 Phase 1에는 생산자가 없다(C-214).
 - 보관(archived)·삭제된 인스턴스의 `instance_down` FIRING은 알림 엔진 정리 주기가 '대상 없음'으로 해제한다(RESOLVED, reason `target_gone`). DOWN 전이·저장된 DOWN은 발화 조건일 뿐 해제하지 않는다(C-236 (2), C-226 (12)).
 - `AgentBye{SHUTDOWN}`은 "정상 종료" 이벤트를 남기고 5분 유예 타이머를 건다. 유예 안에 재접속하면 다운 알림이 발화하지 않는다(S-17).
-- 상태 평가는 `argos-session-monitor` 1 스레드가 10초마다 전체 세션을 훑는다.
+- 상태 평가는 `argos-session-monitor` 1 스레드가 **1초**마다 전체 세션을 훑는다(이전 10초). 스트림 종료는 gRPC 콜백(onError·onCompleted·cancel)에서 바로 전이한다.
+
+**생존 판정 (2026-12-08 변경, 사용자 승인, ADR 초안 C-320·C-321)**. 이전 수치(STALE 60초·DOWN 180초·평가 10초)는 이력이다. 근거 분석은 PM 보관 문서, 수치는 아래.
+
+| 설정 키 | 기본 | 뜻 |
+|---|---|---|
+| `argos.collector.heartbeat-interval` | 5s(이전 30s) | `ServerHello.heartbeat_interval_s` |
+| `argos.collector.suspect-after`(이전 `stale-after`는 별칭) | 12s(이전 60s) | 공백 → STALE·BUSY |
+| `argos.collector.down-after` | 20s(이전 180s) | 공백 → DOWN(증거 없음) |
+| `argos.collector.down-after-close` | 15s | Bye 없는 스트림 종료 뒤 재접속 없음 → DOWN |
+| `argos.collector.busy-max` | 60s | BUSY 상한 |
+| `argos.collector.busy-evidence-window` | 10m | 증거 유효 기간 |
+| `argos.collector.bye-grace` | 5m(변경 없음) | S-17 |
+| `argos.collector.startup-grace` | 60s | 서버 기동 뒤 재접속 대기(이전 에이전트 백오프 상한 30초 + 지터) |
+| `argos.collector.session-idle-timeout` | 90s | 주기와 무관한 고정값(11 §15 #6). 바쁨 상한보다 길어야 한다 |
+| `argos.collector.outage-min` | 10s | 이보다 짧은 비정상 구간은 수집 중단 구간이 아니다 |
+
+설정 검증(기동 거부, `ConfigValidation`): `2s ≤ heartbeat-interval`, `2 × heartbeat-interval ≤ suspect-after < down-after`, `5s ≤ down-after-close ≤ down-after`, `down-after < busy-max < session-idle-timeout`, `startup-grace ≥ 30s`.
+
+바쁨 증거(최근 `busy-evidence-window`, 하나라도 참):
+
+| # | 조건 | 원천 |
+|---|---|---|
+| E1 | 단일 GC 정지 ≥ 2,000ms | heartbeat `gc_pause_max_ms`(11 §4.2) 또는 실시간 카운터의 인스턴스 5초 `gc_pause_ms`(C-212 (1), 이전 에이전트도 보냄) |
+| E2 | 틱 지연 ≥ 2,000ms | heartbeat `stall_max_ms` |
+| E3 | GC 뒤 힙 ≥ 90%, 연속 2회 보고 | heartbeat `heap_after_gc_permille`, 없으면 카운터 `heap_used/heap_max` |
+| E4 | GC 정지 비율 ≥ 30%(1분 창) | heartbeat `gc_pause_total_ms` 합 또는 카운터 |
+| E5 | `HEAP_DUMP`·`GC_RUN` 명령 결과 대기 중 | 명령 라우터(§6) |
+
+- 회복 확인: STALE·BUSY·DOWN에서 UP으로 갈 때 전이 이벤트 detail에 `recovered_after_ms`와 `confirmed_cause`(회복 heartbeat의 `gc_pause_max_ms` 또는 `stall_max_ms`가 공백의 60% 이상이면 `gc_pause`·`stall`, 새 Hello면 `reconnect`, 그 밖 `unknown`)를 남긴다. 이미 보낸 알림은 되돌리지 않고 RESOLVED 통지에 원인을 적는다.
+- 공백 경로로 DOWN을 정하면 서버는 `SessionClose{LIVENESS_TIMEOUT}`(11 §4.2 가산) 뒤 세션을 취소한다. 깨어난 에이전트는 Hello로 다시 붙는다.
+- 흔들림: 10분 안에 STALE·BUSY 구간이 5번 이상이면 WARN 사유 `liveness_flap`을 마지막 구간 뒤 10분 동안 단다(`warn_flags` 닫힌 목록에 가산). 상태 이벤트는 인스턴스당 시간당 30건 상한, 넘친 전이는 `argos_session_state_events_suppressed_total`로 센다.
+- 서버 기동: `startup-grace` 동안 세션이 없는 인스턴스는 판정하지 않고 저장된 상태를 보인다. 지나도 재접속이 없으면 STALE을 거치지 않고 DOWN(`no_reconnect_after_restart`).
+- 수집 중단 구간(D-18): 비정상 생존 상태(STALE·BUSY·DOWN)의 연속을 한 구간으로 본다. STALE 또는 DOWN을 포함하고 길이 ≥ `outage-min`이면 `outages[]`(사유 `session_lost`, 시작 = 구간 시작). BUSY만으로 된 구간은 앱 정지이므로 `pauses[]`(14, 가산)에 넣는다. 위 '수집 중단 구간' 항목의 STALE 전이 규칙은 이 규칙으로 바뀐다. `agent_bye`·`server_down`은 그대로.
+- 알림(§5): `instance_down`은 DOWN 전이로 FIRING, UP·WARN으로 RESOLVED(이전과 같다). 이벤트 규칙(`instance_state`)도 규칙의 `for`를 따른다(기본 0 = 즉시, 운영자가 `30s` 등으로 짧은 끊김 알림을 줄일 수 있다). 새 이벤트 지표 `instance_busy`(BUSY = 1)와 템플릿 `instance_busy`(§5.6). STALE은 알리지 않는다. 경고 워밍업(`warmup_grace`)은 세션이 있는 인스턴스의 지표 규칙에만 적용되므로(DOWN은 세션 없음) 이벤트 규칙과 무관하다. Bye 유예 5분은 그대로다.
+- 부하: heartbeat 5,000 인스턴스 × 0.2/초 = 초당 1,000건(메시지 약 100B, PG 쓰기 없음: `instances`는 60초마다), 1초 훑기는 5,000 비교. 서버 재기동 뒤 재접속 몰림은 새 에이전트 8초 상한 + 지터(10 §20.3)로 퍼진다(부하 시험 재기동 장면, 18 A.28).
 
 ### 4.3 인스턴스 이름·보관
 
@@ -406,7 +442,7 @@ rule:
 
 ### 5.3 지표 목록 (F-S31)
 
-`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)), `slo_burn_rate`(SLO 대상, 단위 factor ×, 규칙 창 1h·6h·24h와 그 1/12 짧은 창 중 작은 값, C-285 (9)), `slo_budget_remaining`(SLO 대상, 비율, 규칙 창 미사용), `metric_query`(범용 메트릭 쿼리, 대상 `metric`, 단위 number = 질의한 메트릭의 단위, 5.13). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
+`response_time_p50|p95|p99`, `tps`, `error_rate`, `apdex`, `active_transactions`, `active_ratio_to_max_threads`, `jvm_heap_used_ratio`, `jvm_old_gen_after_gc_ratio`(가능 시), `jvm_gc_pause_ratio`(pause만, D-25), `jvm_threads_live`, `tomcat_threads_usage_ratio`, `jdbc_pool_waiting`, `jdbc_pool_usage_ratio`, `ext_call_p95{host}`, `ext_call_error_ratio{host}`, `ext_call_timeout_ratio{host}`, `batch_elapsed_seconds{job}`, `system_cpu_ratio`(컨테이너 한도 기준), `system_memory_ratio`, `system_disk_usage_ratio`, `argos_agent_dropped_total`, `argos_server_dropped_total`, `argos_server_ingest_lag_seconds`, `argos_server_disk_usage_ratio`, `argos_notification_failures_total`, `argos_server_tls_cert_expiry_days`, `agent_token_expiry_days`, `instance_state`(DOWN 판정), `error_group_new`(S), `log_errors`(분당 ERROR 로그 줄, 로그 수집을 켠 앱만, C-280), `jvm_crashes`(창 안의 JVM 비정상 종료 보고 수, C-282 (2)), `slo_burn_rate`(SLO 대상, 단위 factor ×, 규칙 창 1h·6h·24h와 그 1/12 짧은 창 중 작은 값, C-285 (9)), `slo_budget_remaining`(SLO 대상, 비율, 규칙 창 미사용), `metric_query`(범용 메트릭 쿼리, 대상 `metric`, 단위 number = 질의한 메트릭의 단위, 5.13), 가산(JENNIFER P0, 5.14): `instance_busy`(BUSY 판정, 이벤트 규칙), `jdbc_connection_leaks`·`jdbc_commit_missing`·`jdbc_statement_leaks`·`jdbc_fetch_excess`(창 안의 JDBC 자원 문제 수, 인스턴스·앱 단위, 단위 count), `jdbc_connections_held_long`(지금 임계를 넘어 쥔 커넥션 수, 풀 라벨, 5초). 템플릿 `jvm_crash`('JVM crash', `jvm_crashes` ≥ 1, 10분 창, 인스턴스 단위)는 `applies_when: manual`이라 권장 규칙 일괄 적용에서 빠지고(`manual_only`) 고를 때만 만든다.
 
 ### 5.4 평가 루프와 상태 머신
 
@@ -435,7 +471,7 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 | 구성 | 설계 |
 |---|---|
 | 템플릿 | 변수: `app`, `env`, `instance`, `service`, `host`, `metric`, `value`, `threshold`, `severity`, `duration`, `started_at`(서버 TZ + UTC 오프셋), `link`(딥링크, 발화 시각 ±15분 고정, 필터 적용), `runbook`, `rule`, `ack_link`(그 알림의 ACK 대화상자 `/alerts?alert=<id>&action=ack`, RESOLVED에는 없음, C-285 (3)), `group`(`metric_query` 알림의 그룹 `key=value, …`, 그 밖에는 없음, ADR-0011 C-295 (3)), `labels.<key>`(통지의 라벨, C-274). 그 외 변수 참조는 저장 시 422(SEC-39). 수집 원문은 변수로 제공하지 않는다 |
-| 채널 | `EmailChannel`(SMTP STARTTLS 기본·인증서 검증, 끄기는 플래그+WARN), `SlackChannel`(Incoming Webhook, 목적지 검증 적용), `WebhookChannel`(JSON `{schema_version:1, alert:{…}, link}`, `X-Argos-Signature: t=<unix>,v1=<hmac-sha256(t + "." + body)>`, 채널별 서명 키) |
+| 채널 | `EmailChannel`(SMTP STARTTLS 기본·인증서 검증, 끄기는 플래그+WARN), `SlackChannel`(Incoming Webhook, 목적지 검증 적용), `WebhookChannel`(JSON `{schema_version:1, alert:{…}, link}`, `X-Argos-Signature: t=<unix>,v1=<hmac-sha256(t + "." + body)>`, 채널별 서명 키). 가산 채널 `TeamsChannel`·`TelegramChannel`·`SnmpTrapChannel`·`TemplatedWebhookChannel`은 5.14.2(C-315~C-318) |
 | 목적지 검증(SEC-51) | `DestinationValidator.validate(url)`: ① 스킴 https(또는 `allow-http`) ② 호스트의 모든 A/AAAA 해석 ③ 하나라도 거부 대역(127/8, ::1, 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, 224/4, ff00::/8, 169.254.169.254, 서버 자신의 모든 주소)이면 거부, 단 `allow-cidrs`에 있으면 통과 ④ 전송은 해석한 IP에 고정 연결(`Host` 헤더 유지, 커스텀 `Dns` 리졸버) ⑤ 리다이렉트 미추종 ⑥ 타임아웃 연결 2초·읽기 3초 ⑦ 응답 본문 폐기, 상태 코드만 기록. 저장·테스트 전송·실제 전송 모두 같은 경로 |
 | 재시도·실패 | 전송 실패 3회(1s·5s·30s) 후 `notification_deliveries{status=failed}`. 채널 연속 실패 3회 → 채널 상태 `failing` + 다른 활성 채널 전부로 자기 알림 `channel_failure`(심각) + 관리 배지(F-S27) |
 | 비밀값 | 웹훅 URL 전체·SMTP 비밀번호·서명 키는 `EnvelopeCipher`로 암호화 저장, API는 `https://hooks.slack.com/****`로 마스킹 반환(SEC-52) |
@@ -445,7 +481,7 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 
 ### 5.6 기본 템플릿 (F-S24)
 
-`DefaultTemplates`는 01 문서 부록 A의 14종과 '멈춘 요청'(C-285 (7), 추천)·'JVM 크래시'(C-282 (2), 수동)·'데이터베이스 상태'(`db_status`, ADR-0011 C-295 (3), 수동·서버 범위, 5.13)를 코드 상수(JSON)로 가진다. 응답 시간 p95·액티브·커넥션 풀·멈춘 요청 템플릿은 `on_fire_capture: thread_dump`이고 앞의 셋은 이 변경으로 버전 2가 됐다(기존 규칙은 '템플릿과 차이'로 보인다). 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
+`DefaultTemplates`는 01 문서 부록 A의 14종과 '멈춘 요청'(C-285 (7), 추천)·'JVM 크래시'(C-282 (2), 수동)·'데이터베이스 상태'(`db_status`, ADR-0011 C-295 (3), 수동·서버 범위, 5.13)를 코드 상수(JSON)로 가진다. 응답 시간 p95·액티브·커넥션 풀·멈춘 요청 템플릿은 `on_fire_capture: thread_dump`이고 앞의 셋은 이 변경으로 버전 2가 됐다(기존 규칙은 '템플릿과 차이'로 보인다). JENNIFER P0 템플릿 5종(JDBC 자원 문제 4·`instance_busy`)은 5.14.1(01 부록 A의 '인스턴스 바쁨' 행은 이 5종에 셈, 14종 셈은 그대로). 앱 등록 시 `apply_recommended_rules = true`(기본)면 앱 범위 규칙을 생성한다(`template_id`, `template_version` 기록). 서버 자기 규칙(디스크·적재 지연·채널 실패·인증서·토큰 만료)은 최초 기동 시 1회 생성. 템플릿 버전이 오르면 관리 화면이 "템플릿과 차이"를 표시하고 운영자가 갱신을 선택한다(자동 덮어쓰기 없음). 배치 템플릿은 앱에 `kind=BATCH` 트랜잭션이 처음 관측될 때 생성한다.
 
 ### 5.7 리포트 (F-S12, ADR-0010 C-275)
 
@@ -563,11 +599,83 @@ OK ──(조건 참)──▶ PENDING ──(for 지속)──▶ FIRING ──
 - **미리보기**: `POST /alerts/rules/preview`는 같은 쿼리를 요청한 사용자의 principal로(볼 수 있는 엔터티의 시리즈만) 범위 전체에 한 번 부른다. 버킷 = 규칙 창을 분으로 올림, 최소 `days × 1440 / 300`분. 그룹마다 버킷 판정·발화를 계산하고, 마지막 값 상위 20개 그룹의 값과 모든 그룹의 발화(≤ 1,000)를 돌려준다.
 - **상태 체크 템플릿** `db_status`('Database status', 수동, 서버 범위): `argos_integration_status`(0 정상·1 경고·2 위험·3 알 수 없음, 엔터티 = DB)를 `db_instance`로 묶어 5분 창 last·항목 사이 max, `>=` 경고 1·위험 2(3 알 수 없음도 위험: 상태를 확인할 수 없음, 21 문서 7장 '≥ 2'), `for` 2분, `no_data: ignore`(대상 삭제 뒤 24시간 경고를 피함. 수집 실행기 자체의 중단은 규칙 상태 `no_series`와 설정 점검이 보인다). 서버 규칙 최초 생성(5.6)에서 빠지고 규칙 편집기의 '템플릿에서 만들기'로만 만든다.
 
+### 5.14 JENNIFER 수준 P0 확장 (2026-12-08, ADR 초안 C-308~C-321)
+
+묶음 전체는 22 §5, 에이전트는 10 §20, 보안은 16 §8.6~8.9, 시험은 18 A.28. 생존 판정은 §4.2.
+
+#### 5.14.1 JDBC 자원 문제 (C-310·C-311)
+
+| 단계 | 설계 |
+|---|---|
+| Hello | `ServerHello.features`에 `jdbc_issue_step`(11 §4.2). 이 이름이 없는 서버에는 에이전트가 JDBC_ISSUE step을 보내지 않는다 |
+| 적재 | `TransactionRecord.jdbc_issue_flags` → `xlog.jdbc_issues UInt8`(ClickHouse 가산 열, 기본 0). `JDBC_ISSUE` step → `profile_step.type` Enum8에 `'JDBC_ISSUE' = 12` 가산(13 §3.2 표, 가산 목록은 13 §3.9), 필드 뜻은 11 §4.3 주석. 에이전트 이벤트 `JDBC_LEAK_SUSPECTED` → 기존 에이전트 이벤트 경로(`events`, 실시간 `event` 토픽) |
+| 지표 | 에이전트 counter `jdbc_resource_issues_total{kind,pool}`·gauge `jdbc_connections_held_long{pool}`는 범용 메트릭 경로(3.11)로 저장. 알림 지표(5.3): `jdbc_connection_leaks` = connection_not_closed + connection_held_long, `jdbc_commit_missing`, `jdbc_statement_leaks` = statement_not_closed + resultset_not_closed, `jdbc_fetch_excess`의 창 합(인스턴스·앱 단위), `jdbc_connections_held_long`(5초 last, 풀 라벨) |
+| 조회 | 14 §4.8 `GET /apps/{appId}/jdbc-issues`(종류·SQL·풀·서비스별 묶음, `profile_step` type=12 + `xlog.jdbc_issues`), XLog·트랜잭션 검색 필터 `jdbc_issue`, 트랜잭션 상세 step(이름은 사전으로 풂, 획득 스택은 FRAME 사전) |
+| 실시간 | XLog push 점에 `jdbc_issues`(비트, 0이면 생략, 가산) |
+
+템플릿(5.6에 더함, 이름은 영어 원본, ko는 i18n):
+
+| id | 이름 | 지표·조건 | 창 / 지속 | 복구 | 심각도 | 적용 |
+|---|---|---|---|---|---|---|
+| `jdbc_connection_leak` | JDBC connection leak | `jdbc_connection_leaks` ≥ 1(인스턴스) | 5분 / 즉시 | 0, 10분 | 심각 | 권장(JDBC 풀이 보고된 앱) |
+| `jdbc_commit_missing` | Uncommitted work returned to pool | `jdbc_commit_missing` ≥ 1(앱) | 5분 / 즉시 | 0, 10분 | 심각 | 권장 |
+| `jdbc_statement_leak` | JDBC statements not closed | `jdbc_statement_leaks` ≥ 10(앱) | 10분 / 즉시 | 0, 10분 | 경고 | 수동 |
+| `jdbc_fetch_excess` | Excessive JDBC fetch | `jdbc_fetch_excess` ≥ 1(앱) | 10분 / 즉시 | 0, 10분 | 경고 | 수동 |
+| `instance_busy` | Instance unresponsive (busy) | `instance_busy`(BUSY 전이) | 상태 모델 / 즉시 | UP 복귀 | 경고 | 권장 |
+
+`jdbc_connection_leak`·`jdbc_commit_missing`은 `on_fire_capture: thread_dump`(C-285 (6)): 쥐고 있는 스레드가 보인다. 이미 있는 앱에는 자동으로 만들지 않고 템플릿 목록에 '새 템플릿'으로 보인다(5.6 규칙).
+
+#### 5.14.2 새 통지 채널 (C-315~C-318)
+
+`ChannelType`에 `TEAMS`(`teams`), `TELEGRAM`(`telegram`), `SNMP_TRAP`(`snmp_trap`), `TEMPLATED_WEBHOOK`(`webhook_template`)을 가산한다(`notification_channels.type` VARCHAR(16) 그대로). 공통 규칙:
+
+| 규칙 | 내용 |
+|---|---|
+| 목적지 | 운영자가 저장한 목적지만 호출한다(DSN-02-22). 저장·시험 전송·실제 전송·(HTTP) 리다이렉트 응답의 네 지점에서 `DestinationValidator`(5.5, 16 §8.1)를 같은 코드로 지난다. SNMP는 UDP 목적지에 같은 IP 규칙을 쓴다. 허용 대역 키는 `argos.alert.allow-cidrs`(새 공통 키, 이전 `argos.alert.webhook.allow-cidrs`는 별칭. 사내 EMS·SMS 중계기는 보통 사설 대역이라 운영자가 여기에 넣는다) |
+| 비밀값 | 아래 표의 '비밀' 필드는 `config_enc`(EnvelopeCipher, AAD `notification_channels:config_enc:<id>`)에만, API·화면은 마스킹 값(16 §8.6). 마스터 키가 없으면 409 `secret_unavailable`(기존과 같다) |
+| 재시도 | 1s·5s·30s 3회(기존). HTTP 408·429·5xx·연결 실패·타임아웃만 재시도, 그 밖 4xx는 즉시 실패. 429의 `Retry-After`(Telegram은 본문 `parameters.retry_after`)가 30초 이하면 그 시간을 기다린 뒤 다음 시도, 넘으면 실패. 연속 실패 3회 → `failing`(기존) |
+| 본문 | 수집 원문 없음. 변수는 SEC-39 목록(5.5) + 아래 추가 변수. 모든 값은 채널 형식의 이스케이프를 거친다(16 §8.8) |
+| 기록 | `notification_deliveries`(기존): HTTP는 상태 코드, SNMP는 0(보냄)·inform 응답의 error-status. 오류 문자열에 URL·토큰·커뮤니티·암호 없음 |
+| 시험 전송 | `POST /alerts/channels/{id}/test`(기존)는 고정 견본 값(`kind = test`)으로 실제 형식 그대로 보낸다 |
+
+| 종류 | 설정 필드(비밀은 ★) | 보내는 것 | 성공 판정 | 상한 |
+|---|---|---|---|---|
+| `teams` | `url`★(Teams Workflows 웹훅 또는 이전 커넥터 URL, https만) | `{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":<Adaptive Card 1.4>}]}`. 카드: 제목 TextBlock(심각도 색), FactSet(앱·env·대상·지표·값·임계·시작·심각도), 항목 TextBlock ≤ 10줄, `Action.OpenUrl`(link·ack_link) | 200·202 | 본문 ≤ 28KB(넘으면 항목을 줄이고 '외 N건') |
+| `telegram` | `bot_token`★, `chat_id`(숫자 또는 `@채널`, ≤ 64자), `api_base`(기본 `https://api.telegram.org`, 자체 Bot API 서버 주소로 바꿀 수 있음), `silent_warn`(경고는 무음 통지, 기본 true) | `POST {api_base}/bot<token>/sendMessage` JSON `{chat_id, text, disable_web_page_preview: true, disable_notification}`. `parse_mode` 없음(평문) | 200 + 본문 `"ok":true`(본문은 64KB까지 읽고 `ok`만 보고 버림) | text ≤ 4,096자 |
+| `snmp_trap` | `host`, `port`(기본 162), `version`(`v2c`·`v3`), `pdu`(`trap` 기본·`inform`), v2c `community`★, v3 `user`·`auth_protocol`(SHA-256 기본, SHA-224·384·512, SHA-1은 경고와 함께 허용, MD5 거부)·`auth_passphrase`★(≥ 8자)·`priv_protocol`(AES-128 기본, AES-192·256, DES 거부)·`priv_passphrase`★·`security_level`(`authPriv` 기본, `authNoPriv`는 경고, `noAuthNoPriv` 거부)·`context_name`, `base_oid`(기본 아래) | 항목마다 SNMPv2-Trap 또는 InformRequest 1개(≤ 20, 넘으면 요약 1개): `sysUpTime.0`, `snmpTrapOID.0` = `<base>.0.1`(firing)·`.0.2`(resolved)·`.0.3`(test), 변수 `<base>.1.1` eventId, `.2` severity(1 warn·2 critical), `.3` state(1 firing·2 resolved·3 renotify), `.4` app, `.5` env, `.6` target, `.7` rule, `.8` metric, `.9` value, `.10` threshold, `.11` startedAt(ISO-8601), `.12` title, `.13` link, `.14` labels(`k=v;…`), `.15` itemCount, `.16` escalationStep | trap: UDP 송신 성공. inform: 3초 안 응답 error-status 0 | 문자열 OCTET STRING UTF-8 각 ≤ 255B(문자 경계에서 자름), PDU ≤ 1,400B(넘으면 title·labels부터 줄임) |
+| `webhook_template` | `url`★, `method`(POST·PUT), `content_type`(`json`·`form`·`text`), `headers`(≤ 10, 이름 `[A-Za-z0-9-]{1,64}`, 값 ≤ 1KiB, 값마다 `secret` 표시 시 ★), `body_template`(≤ 8KiB, 16 §8.8 문법), `per_item`(true면 항목마다 1요청 ≤ 20), `success_match`(선택, ≤ 128자 리터럴), `sign`(true면 `X-Argos-Signature`, 채널 서명 키) | 렌더한 본문. `Content-Type`은 `application/json; charset=utf-8`·`application/x-www-form-urlencoded; charset=utf-8`·`text/plain; charset=utf-8` | 2xx, `success_match`가 있으면 응답 본문(≤ 64KB, 저장·로그 안 함)에 그 문자열 포함 | 렌더 결과 ≤ 16KiB |
+
+SNMP 세부:
+
+- 라이브러리: SNMP4J 3.13.2(Apache-2.0) 코어만. 애드온(에이전트·SMI 모듈) 미사용. 네트워크 장비 모니터링(24 문서)과 같은 버전·같은 의존성 항목을 쓴다(배포물 하나). `org.snmp4j` import는 24 §2.4 규칙대로 `io.argos.server.ndm.snmp4j` 아래 어댑터(예 `…snmp4j.notify.TrapSender`)에서만 하고, 채널 클래스(`alert.channel.SnmpTrapChannel`)는 SNMP4J 형식이 없는 인터페이스로 부른다. 어댑터는 SET PDU를 만들지 않는다(24 ArchUnit 규칙 그대로).
+- v3 trap은 보내는 쪽이 authoritative다. 서버 엔진 ID는 24 문서와 같은 `settings` `ndm.engine_id`(설치 때 생성, 서버 하나에 엔진 ID 하나)를 쓰고, 엔진 부트 횟수 `settings` `snmp.engine_boots`를 기동마다 올려 **첫 송신 전에** 저장한다(24 문서가 같은 값을 쓰면 공유). 채널 설정 화면에 엔진 ID를 보여 수신기(EMS)에 사용자 등록을 할 수 있게 한다. inform은 수신기가 authoritative라 SNMP4J 발견 절차 결과를 채널별로 메모리에 캐시한다. 트랩 송신은 NDM 폴링·트랩 수신과 다른 `Snmp` 인스턴스·USM을 쓴다.
+- `base_oid` 기본 `1.3.6.1.4.1.32473.1`. 32473은 RFC 5612의 문서용 기업 번호로, 감사 syslog SD-ID `argos@32473`과 같은 임시 선택이다. 프로젝트 IANA PEN을 받으면 기본값과 MIB를 바꾼다(미결). 운영자는 채널마다 `1.3.6.1.4.1.`·`1.3.6.1.3.` 아래 값으로 바꿀 수 있다(형식 검사, 길이 ≤ 32 아크).
+- MIB 파일 `docs/snmp/ARGOS-ALERT-MIB.txt`(구현 갈래가 작성, 위 OID와 같아야 한다는 시험 T-SV-376).
+- UDP만(TCP 전송은 미결). 송신 소켓은 `argos.alert.snmp.bind-address`(기본 모든 주소), 임시 포트. v2c 커뮤니티는 평문으로 실린다는 경고를 화면에 둔다.
+
+스크립트 실행 채널(서버에서 운영자 스크립트 실행)은 이번 범위 밖이다. 하려면 보안 설계(실행 계정·샌드박스·인자 주입·감사)가 먼저다(C-315).
+
+#### 5.14.3 브라우저 소리·데스크톱 알림 설정 (C-313·C-314)
+
+| 구성 | 설계 |
+|---|---|
+| 저장 | PG `user_preferences`(user_id PK·FK, `prefs` JSONB ≤ 4KiB, updated_at). 사용자 삭제 시 함께 삭제 |
+| API | 14 §4.1 `GET·PUT /auth/me/preferences`. 서버는 알려진 키만 받고 값 범위를 검사한다(16 §8.9) |
+| 판정 | 서버는 소리·통지를 결정하지 않는다. 클라이언트가 WS `alert` push(14 §4.13 이벤트 스키마: 상태·심각도·`held_by_maintenance`·`inhibited_by`·`escalation_step`)와 자기 설정으로 정한다(15 §9.9a). 서버 push 서비스·서비스 워커·외부 push 중계 없음 |
+
+#### 5.14.4 액티브 상세 (C-319)
+
+| 구성 | 설계 |
+|---|---|
+| 스냅샷 | `ActiveTransaction` 13~17을 최신 스냅샷(메모리, 저장 안 함)에 그대로 둔다. `step_target_id`·이름은 사전으로 푼다 |
+| 바인드 값 | SQL `step_detail`(바인드)은 WS `active` push와 목록 REST에서 빼고, 단건 `GET /apps/{appId}/active/{txId}`에서만 준다. 인스턴스의 `sql_param_mode`가 `full`이면 `pii.view`가 없는 사용자에게는 비우고 `step_detail_restricted: true`, 있으면 감사 `SENSITIVE_VIEW`(type `active_binds`). `partial`은 트랜잭션 상세와 같이 모두에게 |
+| 부분 프로파일 | `ACTIVE_PROFILE` 결과는 기존 명령 결과 경로(청크 조립 → `EnvelopeCipher` → `command_results`, 보존 30일). `GET /commands/{id}/result`가 사전 id를 이름으로 풀어 트랜잭션 상세 step 형식으로 돌려준다(`approximate: true`, `running` step 표시). step `detail`의 바인드는 트랜잭션 상세와 같은 `pii.view` 규칙(`full`이면 `masked_by_role` 강등, 열람 감사) |
+
 ## 6. 명령·설정 변경·킬 스위치
 
 ### 6.1 명령 라우팅 (`CommandRouter`)
 
-1. `issue()`: 권한 검사(운영자: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS·LOADED_CLASSES, 관리자: CONFIG_RELOAD·ENV_DUMP·HEAP_HISTOGRAM·GC_RUN, C-279 (5)) → 인자 검사(LOADED_CLASSES는 선택 `prefix` `[A-Za-z0-9_$.]{0,256}`) → **서버 쿨다운**: HEAP_HISTOGRAM·GC_RUN은 그 인스턴스에서 에이전트가 시작한(보냄·완료·`agent_failed`) 같은 종류 명령의 `sent_at`에서 10분 안이면 429 `rate_limited`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown`. 거부·쿨다운·미전달 명령은 세지 않는다(`GET /instances/{id}/commands/cooldowns`가 다시 가능한 시각을 준다) → 인스턴스 세션 존재 → 인스턴스당 동시 1건(실행 중이면 409) → 분당 10건 → `commands` 행(UUID, 요청자, type, args, issued_at, ttl 60s, status QUEUED) → 감사 → 세션 스트림으로 `Command` 전송 → status SENT.
+1. `issue()`: 권한 검사(운영자: THREAD_DUMP·THREAD_STACK·SELF_DIAGNOSTICS·LOADED_CLASSES·ACTIVE_PROFILE(C-319, 인자 `tx_id` 10진 u64 필수, 그 인스턴스의 최신 액티브 스냅샷에 있는 tx만, 없으면 409 `invalid_state` detail `not_active`), 관리자: CONFIG_RELOAD·ENV_DUMP·HEAP_HISTOGRAM·GC_RUN, C-279 (5)) → 인자 검사(LOADED_CLASSES는 선택 `prefix` `[A-Za-z0-9_$.]{0,256}`) → **서버 쿨다운**: HEAP_HISTOGRAM·GC_RUN은 그 인스턴스에서 에이전트가 시작한(보냄·완료·`agent_failed`) 같은 종류 명령의 `sent_at`에서 10분 안이면 429 `rate_limited`(`details.type=cooldown`, `Retry-After`), `COMMAND_REJECTED` `cooldown`. 거부·쿨다운·미전달 명령은 세지 않는다(`GET /instances/{id}/commands/cooldowns`가 다시 가능한 시각을 준다) → 인스턴스 세션 존재 → 인스턴스당 동시 1건(실행 중이면 409) → 분당 10건 → `commands` 행(UUID, 요청자, type, args, issued_at, ttl 60s, status QUEUED) → 감사 → 세션 스트림으로 `Command` 전송 → status SENT.
 2. 에이전트 `CommandResult` 청크 수신 → 조립(≤ 1 MiB) → `EnvelopeCipher.encrypt(payload, aad = command_id)` → `command_results` 저장 → status DONE/FAILED/EXPIRED/COOLDOWN → 감사 → 실시간 `event` 토픽. `REJECTED`의 사유가 `unsupported`로 시작하면(이 JVM이 실행할 수 없음: HotSpot DiagnosticCommand 없음·명시적 GC 비활성·Instrumentation 없음) `error_code = unsupported`(PG V020), 그 밖의 거부는 `rejected`.
 3. TTL 만료(서버 타이머 60초 + 10초 여유)면 EXPIRED. 세션이 끊기면 QUEUED/SENT 명령은 EXPIRED.
 4. 결과 조회(`GET /commands/{id}`)는 요청자 본인 또는 관리자(SEC-50). 열람은 감사(`COMMAND_RESULT_VIEWED`). 보존 30일(`argos.retention.command-results`) 후 삭제.
@@ -706,6 +814,8 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 
 범용 메트릭 저장소(3.11, ADR-0011 C-295 (2), 기동부터): `argos_metricstore_points_received_total`, `argos_metricstore_points_written_total`, `argos_metricstore_dropped_total{reason=invalid_name|invalid_label|invalid_unit|invalid_value|invalid_timestamp|unknown_entity|kind_conflict|apm_name|name_limit|cap_entity|cap_name|cap_total|queue_full|store_unavailable|write_failed}`, `argos_metricstore_insert_errors_total`, `argos_metricstore_queue_points`, `argos_metricstore_series_active`.
 
+네트워크 장비 모니터링(ADR-0011 C-307 (13) PD-11, docs/24 6.8, `argos.ndm.enabled`면 기동부터): `argos_ndm_devices{state=unknown|up|unresponsive|down|disabled}`, `argos_ndm_poll_duration_seconds{item}`(항목 실행 소요, 첫 실행부터), `argos_ndm_poll_lag_seconds`(가장 늦은 예정 대비 지연), `argos_ndm_workers_busy`, `argos_ndm_requests_total{type=get|getnext|getbulk,result=ok|timeout|error}`, `argos_ndm_varbinds_total`, `argos_ndm_dropped_total{reason=counter_reset|budget|varbind_cap|series_cap}`, `argos_ndm_utilization_clamped_total`, `argos_ndm_discovery_probes_total{result=found|no_answer|error}`, `argos_ndm_events_written_total{table=ndm_event}`·`argos_ndm_events_dropped_total{reason=queue_full|write_failed}`·`argos_ndm_events_queue`(장비 상태 이벤트 기록기 `NdmEventWriter`, docs/24 9.3: 넣은 행, 큐가 가득 차거나 쓰기가 끝내 실패해 버린 이벤트, 쓰기 대기 수. 기동부터), `argos_ndm_traps_total{result=accepted|rate_limited|too_big|auth_failed|unknown_community|malformed|queue_full|store_failed|deduplicated}`(트랩 수신, docs/24 8.3: 데이터그램마다 리스너 결과 1개, `deduplicated`·`store_failed`는 알림·행마다 추가로 센다), `argos_ndm_trap_queue_depth`(디코딩 뒤 처리 대기 알림 수, 상한 10,000). 트랩 계수 둘은 리스너가 꺼져 있어도 기동부터 있다.
+
 ### 9.5 인증서·진단 번들
 
 - `CertReloader`(16 §3.1, C-238 (9)): `argos.collector.tls.reload.watch=true`(기본)면 cert·key·키 비밀번호 파일 디렉터리의 `WatchService`(`argos-tls-watch`)가 마지막 변경 5초 뒤(디바운스) 파일을 확인해 내용이 바뀌었으면 `SslContext`를 교체한다(새 연결부터, 디렉터리 교체형 갱신 포함). `false`면 수동 리로드만: `POST /api/v1/admin/tls/reload`, 또는 `argos-admin tls reload`가 남기는 요청 파일(`<data>/tls/reload.request`, 5초마다 확인). 실패하면 이전 컨텍스트를 유지하고 ERROR 1줄. 리로드 시도마다 감사 `TLS_RELOADED`. 만료 게이지 `argos_server_tls_cert_expiry_seconds{listener}`(만료 뒤 음수)와 알림용 `argos_server_tls_cert_expiry_days`.
@@ -730,7 +840,7 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos.collector.session.max-per-token` / `new-per-minute` / `instances-per-app` / `new-instances-per-hour` | 100 / 60 / 1000 / 100 | |
 | (설정 키 없음) 서버 전체 동시 세션 | 5000 | 상수 `HelloService.MAX_SESSIONS`(C-157 (1)). 초과 Hello는 `RESOURCE_EXHAUSTED`(사유 `server_sessions`, retry-after 60초), 활성 세션이 있는 인스턴스의 재접속(REPLACED)은 상한과 무관. 세션당 힙 약 14.6KiB(5,000개 약 71MiB, 공유 머신 INVALID 실측)로 상수를 유지한다(C-244 (5)) |
 | `argos.collector.auth-fail.per-ip-per-minute` / `block-minutes` | 20 / 10 | |
-| `argos.collector.heartbeat-interval` / `stale-after` / `down-after` / `bye-grace` | 30s / 60s / 180s / 5m | F-S28 |
+| `argos.collector.heartbeat-interval` / `suspect-after`(별칭 `stale-after`) / `down-after` / `down-after-close` / `busy-max` / `busy-evidence-window` / `bye-grace` / `startup-grace` / `session-idle-timeout` / `outage-min` | 5s / 12s / 20s / 15s / 60s / 10m / 5m / 60s / 90s / 10s (2026-12-08 변경, 사용자 승인, C-320. 이전 30s / 60s / 180s / - / - / - / 5m) | F-S28, §4.2 |
 | `argos.wal.dir` / `max-bytes` / `segment-bytes` / `fsync-interval-ms` / `warn-ratio` | `data/wal` / 10GiB / 256MiB / 10 / 0.8 | |
 | `argos.writer.flush-interval-ms` / `flush-rows` / `queue-rows` | 2000 / 50000 / 200000 | |
 | `argos.clickhouse.url` / `database` / `table-prefix` / `writer.user` / `writer.password-file` / `reader.user` / `reader.password-file` / `migrator.user` / `migrator.password-file` / `timezone` | `http://clickhouse:8123` / `argos` / `""` / `argos_writer` / … / `argos_reader` / … / `argos_migrator` / … / UTC | migrator는 기동 중 CH 러너만(C-96, DSN-13-11·13-12) |
@@ -767,6 +877,8 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | `argos.audit.sinks` | `[postgres]` | + `syslog://host:514`, `file:logs/audit.jsonl` |
 | `argos.ui.log-link-template` | (없음) | F-U18 |
 | `argos.ui.active-thresholds-ms` | 1000,3000,8000 | 액티브 트랜잭션 화면 경과시간 색 기준(ms 3개, 양수·오름차순·최대 1일). 틀리면 기동 WARN 1줄 + 기본값. `GET /apps/{id}/active`의 `default_thresholds_ms`로만 전달(REST 전용, WS push에는 없음). 화면은 뷰어 브라우저 값 > 이 값 > 1/3/8초(C-225 (3), C-241 (1)) |
+| `argos.ndm.enabled` / `workers` / `sockets` / `receive-buffer-bytes` / `profile-dir` / `max-devices` | true / 32 / 1 / 4194304 / `/data/ndm/profiles` / 5000 | 네트워크 장비 모니터링(ADR-0011 C-307, docs/24 2.3·2.4·4.5): 폴링 켜기(등록·API는 꺼져도 동작), 플랫폼 작업자 1~128, 공유 UDP 소켓 1~4, 소켓당 요청 수신 버퍼, 사용자 프로필 디렉터리, 장비 상한 |
+| `argos.testing.ndm-allow-loopback` | false | 개발 빌드 전용(릴리스 무시): 루프백 주소 장비를 허용(JVM 안 가짜 SNMP 에이전트 시험) |
 | `argos.server.timezone` | UTC | 알림 메시지 표기용(저장은 항상 UTC, `ARGOS_TZ_DISPLAY`, C-115 (a)) |
 | `management.server.port` / `management.server.address` / `argos.metrics.allow-cidrs` / `argos.metrics.token-file` | 8081 / 127.0.0.1 / [] / (없음) | SEC-55, C-7. 스크랩은 베어러 토큰 필수(베이직 없음, C-115 (b)~(d)). 컨테이너는 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0` + 호스트 게시 기본 `127.0.0.1:8081`(C-114) |
 | `argos.security.kiosk.enabled` / `idle-ttl` / `max-ttl` | false / 1d / 30d | 상황판 세션(7.2, 16 §15 #15, C-106 (5)) |
@@ -809,8 +921,10 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | 쿼터 | 과다 전송 → `ACK_PARTIAL_DROP`, 다른 인스턴스 지연 영향 없음 | 3.5 SEC-12 |
 | 상한 5종·gzip 폭탄 | 1MB→1GB 거부, 메모리 상한 유지 | 3.5 SEC-11 |
 | 토큰 수명주기 | 발급 원문 1회·해시 보관·회전 동시 유효·폐기 5초 내 세션 종료·만료 거부 | 3.5 SEC-01~06 |
+| 생존 판정(C-320) | 스트림 종료 즉시 STALE·15초 DOWN, 공백 12초 STALE·20초 DOWN, 증거 있으면 BUSY·60초 DOWN, 기동 유예 60초, Bye 5분, 흔들림 WARN, 수집 중단 구간·`pauses[]` | 18 A.28 T-SV-386~399 |
+| JENNIFER P0 서버(C-310~C-319) | JDBC 자원 문제 적재·조회·템플릿, 새 채널 4종(형식·목적지 검증·비밀값·재시도), 사용자 설정, 액티브 상세·부분 프로파일 | 18 A.28 T-SV-360~385 |
 | 세션 검사 순서 | 11 문서 5장 7개 경로 각각의 코드·사유 | 3.5 |
-| 상태 머신 | heartbeat 중단 60s → STALE, 180s → DOWN, Bye 후 5분 내 재접속 → 알림 0 | 3.2 F-S28 |
+| 상태 머신 | heartbeat 중단 12s → STALE, 20s → DOWN(2026-12-08 변경, 이전 60s·180s, C-320), Bye 후 5분 내 재접속 → 알림 0 | 3.2 F-S28 |
 | 알림 | 지속·복구 임계치·NO_DATA·기동 유예·최소 표본·그룹핑·재알림·ACK 전이 테스트 | 3.2 |
 | SSRF | 금지 대역 10종 저장 400, 리다이렉트 미추종, allow-cidrs 통과, 응답 본문 비노출 | 3.5 SEC-51 |
 | 채널 비밀값 | DB 평문 부재, GET 마스킹, 키 교체 후 복호화 | 3.5 SEC-52 |
@@ -874,7 +988,7 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | DSN-12-05 | 사전 해석을 기다리지 않고 id만 적재, PG upsert 비동기 | 동기 해석 | 적재 지연·결합도 | D-08, N-15 |
 | DSN-12-06 | 에러 그룹 지문은 서버가 insert 전에 계산해 `xlog.error_group_id`에 저장 | 조회 시 계산 | 30일 관련 트랜잭션 조회를 원본 컬럼으로 | F-S19 |
 | DSN-12-07 | 알림 지표는 15분 메모리 윈도(HdrHistogram) + 그 이상은 1m 롤업 쿼리 | 전부 ClickHouse | 10초 평가·30초 통지(N-23)를 적재 지연과 무관하게 | N-23 |
-| DSN-12-08 | 상태 모델 STALE 60초 / DOWN 180초 / Bye 유예 5분 | 더 짧게 | heartbeat 30초 × 2 여유, 롤링 재기동 오탐 0 | F-S28, S-17 |
+| DSN-12-08 | 상태 모델 STALE 60초 / DOWN 180초 / Bye 유예 5분 → **2026-12-08 변경(사용자 승인, ADR 초안 C-320)**: 스트림 종료 즉시 STALE('다운 의심'), heartbeat 5초·공백 12초 STALE·20초 DOWN, 종료 뒤 15초 DOWN, GC·정지 증거가 있으면 BUSY(최대 60초), Bye 유예 5분 유지, 서버 기동 유예 60초 | 이전 값 유지 / TCP 탐침 / 서버 PING | 프로세스 종료를 0초에, 다운을 20초 안에 판정하면서 긴 GC를 다운과 구분. 탐침은 DSN-02-22 위반, PING은 GC 정지를 다운으로 만든다. 롤링 재기동(Bye) 오탐 0 유지 | F-S28, S-17 |
 | DSN-12-09 | 설정 변경은 대상 인스턴스 `remote_config_allow` 교집합으로 서버에서 선검증, 에이전트가 재검증 | 서버 검증만 | 하드 캡 이중 안전 | SEC-23 |
 | DSN-12-10 | 사용자 세션은 JWT 15분 + 서버 세션 레코드(5초 캐시) 조합 | 순수 JWT / 순수 세션 | 즉시 무효화와 무상태 검증 비용의 균형 | SEC-40~42 |
 | DSN-12-11 | 권한은 `@RequiresRole` 주석 → OpenAPI `x-argos-role` → 기동 시 전수 검사 | 설정 파일 매트릭스 | 누락이 컴파일·기동 단계에서 잡힘 | SEC-49 |
@@ -896,6 +1010,12 @@ Micrometer → Prometheus 레지스트리. 전체 목록: `argos_collector_recei
 | 7 | 알림 윈도 백분위를 HdrHistogram으로 할 때 롤업(tDigest/BFloat16/DD)과의 값 차이 | 알림 평가용이므로 허용 | 문서에 "알림 p95는 메모리 윈도 기준" 명시 |
 | 8 | 서버 TZ 기본 `Asia/Seoul` | 알림 메시지 표기용만, 저장은 UTC | — |
 | 9 | gRPC health 서비스 미인증 노출 | 닫음(C-130 (5)): 등록하지 않는다. HTTP health는 관리 포트 8081 | - |
+| 10 | (C-320) 5,000 인스턴스 서버 재기동 뒤 재접속 몰림에서 IP당 Hello 상한(T-SEC-15)이 NAT 뒤 다수 에이전트를 막는지 | 상한 안 | 부하 시험 재기동 장면(T-SV-396) |
+| 11 | (C-320) 증거 없는 첫 긴 GC가 DOWN 오탐을 만드는 빈도 | 드묾(대개 힙 압박 보고가 앞선다) | 도그푸딩 1주: `confirmed_cause = gc_pause`인 DOWN 수 |
+| 12 | (C-317) SNMP `base_oid` 기본값을 문서용 PEN 32473 아래에 둠 | 임시. 프로젝트 IANA PEN을 받으면 바꾼다 | PM |
+| 13 | (C-315) Teams 수신 URL이 Workflows(Power Automate)와 이전 Office 365 커넥터에서 같은 본문을 받는지 | 둘 다 `type: message` + Adaptive Card 첨부를 받는다 | 시험 수신기 형식 시험 + 사람 확인(실제 Teams 테넌트) |
+| 14 | (C-318) 본문 템플릿의 EUC-KR 등 비 UTF-8 인코딩 | 지원 안 함(UTF-8만) | 국내 SMS 중계기 수요가 생기면 `charset` 필드 가산 |
+| 15 | (C-310) SQL별 FETCH_EXCESS 집계(롤업) | 하지 않음. `profile_step` 표본 기준 묶음만 | 사용 피드백 |
 
 ## 16. 다른 설계 문서에 요구하는 것
 

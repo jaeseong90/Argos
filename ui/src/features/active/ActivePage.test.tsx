@@ -198,7 +198,7 @@ describe('active: snapshot, bars, summary and list (05 §2.6-1, -2, -5)', () => 
     expect(screen.queryByTestId('active-bar-status-1')).not.toBeInTheDocument();
     for (const [id, status, label] of [
       [2, 'WARN', 'Warning'],
-      [3, 'STALE', 'Not responding'],
+      [3, 'STALE', 'Suspected down'],
       [4, 'DOWN', 'Down'],
     ] as const) {
       expect(screen.getByTestId(`active-bar-${String(id)}`)).toHaveAttribute('data-state', status);

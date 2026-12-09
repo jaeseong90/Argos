@@ -276,34 +276,42 @@ class RealtimeE2eIT {
 
   @Test
   @Order(4)
+  @Tag("req:C-320")
   @DisplayName(
       "T-SV-022 a state change of the state machine reaches counter.per_instance[].state: no"
-          + " heartbeat for more than 60 s (server clock) -> STALE in a counter push")
+          + " heartbeat for more than suspect-after (12 s, server clock) -> STALE in a counter"
+          + " push, more than down-after (20 s) -> DOWN (ADR-0011 C-320)")
   void stateChangeInCounter() throws InterruptedException {
     heartbeats.shutdownNow();
     assertThat(heartbeats.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
-    // Two steps with a ping between: the viewer's connection must not reach the 60 s client
-    // timeout of the WebSocket (14 §5.3) while the agent stays silent for 65 s.
-    stack.clock.advance(Duration.ofSeconds(35));
-    ws.ping(35);
+    // 13 s of silence: past suspect-after (12 s), short of down-after (20 s).
+    stack.clock.advance(Duration.ofSeconds(13));
+    ws.ping(13);
     ws.expect("pong", null, WAIT);
-    stack.clock.advance(Duration.ofSeconds(30));
-    ws.ping(65);
-    Frame stale =
-        ws.await(
-                f ->
-                    f.op().equals("push")
-                        && "c".equals(f.json().path("id").asString())
-                        && instanceRow(f.json().path("data"), agent.instanceId()) != null
-                        && !"UP"
-                            .equals(
-                                instanceRow(f.json().path("data"), agent.instanceId())
-                                    .path("state")
-                                    .asString()),
-                Duration.ofSeconds(45))
-            .orElseThrow(() -> new AssertionError("no state change in counter: " + ws.frames()));
+    Frame stale = awaitInstanceState(state -> !"UP".equals(state));
     assertThat(instanceRow(stale.json().path("data"), agent.instanceId()).path("state").asString())
         .isEqualTo("STALE");
+    // 21 s of silence: past down-after.
+    stack.clock.advance(Duration.ofSeconds(8));
+    ws.ping(21);
+    Frame down = awaitInstanceState("DOWN"::equals);
+    assertThat(instanceRow(down.json().path("data"), agent.instanceId()).path("state").asString())
+        .isEqualTo("DOWN");
+  }
+
+  /** The first counter push whose row of the agent's instance has a state matching {@code test}. */
+  private Frame awaitInstanceState(java.util.function.Predicate<String> test) {
+    return ws.await(
+            f ->
+                f.op().equals("push")
+                    && "c".equals(f.json().path("id").asString())
+                    && instanceRow(f.json().path("data"), agent.instanceId()) != null
+                    && test.test(
+                        instanceRow(f.json().path("data"), agent.instanceId())
+                            .path("state")
+                            .asString()),
+            Duration.ofSeconds(45))
+        .orElseThrow(() -> new AssertionError("no state change in counter: " + ws.frames()));
   }
 
   private static JsonNode instanceRow(JsonNode data, int instanceId) {

@@ -131,10 +131,12 @@ class BlockTokenTest {
     byte[] truncated = java.util.Arrays.copyOf(encoded, encoded.length - 3);
     assertThatThrownBy(() -> BlockIntent.decode(truncated))
         .isInstanceOf(IllegalArgumentException.class);
-    encoded[1] = 9;
+    // A code no table uses: one past the largest (new tables append codes).
+    int unknown = java.util.Arrays.stream(Table.values()).mapToInt(Table::code).max().orElse(0) + 1;
+    encoded[1] = (byte) unknown;
     assertThatThrownBy(() -> BlockIntent.decode(encoded))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("table code 9");
+        .hasMessageContaining("table code " + unknown);
   }
 
   private static WalPosition position(SplittableRandom random) {

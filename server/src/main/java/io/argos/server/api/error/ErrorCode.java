@@ -90,6 +90,13 @@ public enum ErrorCode {
   /** A remote configuration key is outside the allow list (SEC-23). */
   REMOTE_KEY_NOT_ALLOWED(422, "The configuration key is not allowed"),
   /**
+   * A setting of a notification channel is well-formed but not acceptable (14 §4.13, ADR-0011
+   * C-315~C-318): a body template that does not render as its format, a weak SNMPv3 protocol, a
+   * forbidden header. The wire code is {@code invalid_request} like the 400 one, with the field's
+   * detail; the status 422 says that the request is understood but refused.
+   */
+  CHANNEL_SETTING_INVALID(422, "invalid_request", "A channel setting is not acceptable"),
+  /**
    * A well-formed filter that cannot be applied to the data, e.g. a {@code user_id} filter on an
    * application in hashed mode before its salt exists (ADR-0010 C-152, detail {@code
    * user_id_hash_unavailable}). The wire code is {@code filter_invalid} like the 400 one; the

@@ -111,7 +111,21 @@ final class XlogSubscription implements SubscriberOutbox.XlogOwner {
     each(b, points, p -> b.append('"').append(Long.toUnsignedString(p.serviceId())).append('"'));
     b.append("],\"kind\":[");
     each(b, points, p -> b.append(p.kind()));
+    if (anyJdbcIssues(points)) {
+      // ADR-0011 C-310: additive column, only in a push that has a point with JDBC issues.
+      b.append("],\"jdbc_issues\":[");
+      each(b, points, p -> b.append(p.jdbcIssues()));
+    }
     return b.append("]}").toString();
+  }
+
+  private static boolean anyJdbcIssues(List<BusPoint> points) {
+    for (BusPoint p : points) {
+      if (p.jdbcIssues() != 0) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static void each(StringBuilder b, List<BusPoint> points, Consumer<BusPoint> column) {

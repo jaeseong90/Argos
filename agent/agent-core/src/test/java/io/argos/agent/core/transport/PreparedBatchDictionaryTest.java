@@ -12,6 +12,7 @@ import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.metric.ActiveSnapshotter;
 import io.argos.agent.core.trace.TraceRuntime;
 import io.argos.agent.core.trace.TracerImpl;
+import io.argos.proto.v1.ActiveState;
 import io.argos.proto.v1.ActiveTransaction;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.DictionaryEntries;
@@ -93,6 +94,51 @@ class PreparedBatchDictionaryTest {
     } finally {
       tracer.end(ctx, 200, null, null, null, System.nanoTime());
     }
+  }
+
+  @Test
+  @DisplayName(
+      "T-AG-116a an active snapshot pre-sends the step target of a running SQL and of a fetch"
+          + " (DB_TARGET), the SQL text of a fetch and the host of an outgoing call before its RPC"
+          + " (C-319, 11 §7): the screen names the database and the host")
+  void stepTargetsPreSent() {
+    long dbA = runtime.dictionary().id(DictKind.DB_TARGET, "h2:mem:shop");
+    long dbB = runtime.dictionary().id(DictKind.DB_TARGET, "postgresql://db:5432/orders");
+    long sqlA = runtime.tracerImpl().sqlId("select 1 from dual", dbA);
+    long sqlB = runtime.tracerImpl().sqlId("select * from orders", dbB);
+    long hostId = runtime.tracerImpl().hostId("http", "127.0.0.1", 9);
+    ActiveTransactionSnapshot snapshot =
+        ActiveTransactionSnapshot.newBuilder()
+            .setTotalActive(3)
+            .addItems(
+                ActiveTransaction.newBuilder()
+                    .setTxId(1)
+                    .setState(ActiveState.IN_SQL)
+                    .setStateNameId(sqlA)
+                    .setStepTargetId(dbA))
+            .addItems(
+                ActiveTransaction.newBuilder()
+                    .setTxId(2)
+                    .setState(ActiveState.IN_FETCH)
+                    .setStateNameId(sqlB)
+                    .setStepTargetId(dbB)
+                    .setStepRows(120))
+            .addItems(
+                ActiveTransaction.newBuilder()
+                    .setTxId(3)
+                    .setState(ActiveState.IN_HTTP)
+                    .setStateNameId(hostId)
+                    .setStepTargetId(hostId))
+            .build();
+
+    assembler.prepared(BatchKind.ACTIVE, snapshot);
+
+    Map<Long, DictionaryEntry> entries = pending();
+    assertThat(entries).containsOnlyKeys(sqlA, dbA, sqlB, dbB, hostId);
+    assertThat(entries.get(dbA).getKind()).isEqualTo(DictionaryKind.DB_TARGET);
+    assertThat(entries.get(dbB).getKind()).isEqualTo(DictionaryKind.DB_TARGET);
+    assertThat(entries.get(sqlB).getKind()).isEqualTo(DictionaryKind.SQL_TEXT);
+    assertThat(entries.get(hostId).getKind()).isEqualTo(DictionaryKind.HOST);
   }
 
   @Test

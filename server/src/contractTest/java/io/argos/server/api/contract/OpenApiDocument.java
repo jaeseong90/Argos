@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,7 +75,11 @@ public final class OpenApiDocument {
 
   /** The committed form of the document of a running web layer. */
   public static String generate(ContractServer server) {
-    ApiResponse response = server.client("viewer").get("/api/v1/openapi");
+    // springdoc builds the document on the first request: about 15 s alone and over 30 s on a
+    // busy machine (full check in parallel) for some 400 operations, so wait longer than the
+    // client's default 30 s.
+    ApiResponse response =
+        server.client("viewer").timeout(Duration.ofMinutes(3)).get("/api/v1/openapi");
     if (response.status() != 200) {
       throw new IllegalStateException("No OpenAPI document: HTTP " + response.status());
     }

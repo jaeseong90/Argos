@@ -159,6 +159,22 @@
   background: color-mix(in srgb, var(--color-text-muted) 10%, transparent);
 }
 
+/* A pause (BUSY, ADR-0011 C-321, docs/15 §6.4): the app was alive but paused by GC or a stall; a
+   purple hatch, apart from the grey hatch of a collection gap. */
+.chart-outage--pause {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--status-busy) 40%, transparent) 0 2px,
+    color-mix(in srgb, var(--status-busy-bg) 60%, transparent) 2px 6px
+  );
+}
+
+.chart-swatch--pause {
+  height: 10px;
+  border: 1px solid var(--status-busy);
+  background: repeating-linear-gradient(45deg, var(--status-busy) 0 2px, transparent 2px 5px);
+}
+
 .chart-swatch--maintenance {
   height: 10px;
   border: 1px dashed var(--color-border-strong);

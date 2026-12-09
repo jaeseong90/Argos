@@ -163,7 +163,8 @@ message ServerHello {
   int64 server_time_ms = 12;
   // Pushed configuration the server holds for this app (keys inside remote_config_allow only).
   map<string, string> config = 13;
-  // Default 30.
+  // Default 5 (C-320, user-approved 2026-12-08; 30 before). Agents follow this value (older
+  // agents included); the server judges liveness from it (12 §4.2).
   uint32 heartbeat_interval_s = 14;
   // Default 5.
   uint32 active_snapshot_interval_s = 15;
@@ -175,6 +176,10 @@ message ServerHello {
   // capture.user-id.mode: hashed. Sent over TLS only; the agent keeps it in memory only and never
   // logs it. Empty when the mode is not hashed.
   bytes user_id_salt = 18;
+  // Additive (JENNIFER P0, C-310, DSN-11-12): names of the additive features this server accepts
+  // (<= 32 names, each <= 32 B). "jdbc_issue_step": the server stores StepType.JDBC_ISSUE steps.
+  // An older server sends none; the agent ignores names it does not know.
+  repeated string features = 19;
 }
 
 enum RejectReason {
@@ -234,6 +239,19 @@ message Heartbeat {
   uint64 last_profile_seq = 7;
   uint64 last_metric_seq = 8;
   uint64 last_stat_seq = 9;
+  // Additive (JENNIFER P0, C-320): 'busy' evidence of the liveness judgement (12 §4.2), values
+  // since the previous heartbeat. 0 means "none or unknown". An older server ignores them.
+  // Longest single stop-the-world GC pause (D-25 pause classification only).
+  uint32 gc_pause_max_ms = 10;
+  // Sum of the stop-the-world GC pauses.
+  uint32 gc_pause_total_ms = 11;
+  // Heap usage right after the last GC, per mille (1..1000). 0 = unknown.
+  uint32 heap_after_gc_permille = 12;
+  // Largest delay of the agent's 1-second watch tick (safepoints and CPU starvation, not only GC).
+  uint32 stall_max_ms = 13;
+  // Sent right after a stall ended (GC pause >= 1 s or tick delay >= 2 s) instead of waiting for
+  // the interval. At most one per second.
+  bool early = 14;
 }
 
 message HeartbeatAck {
@@ -251,12 +269,17 @@ message HeartbeatAck {
   InstanceState state = 5;
 }
 
+// STALE means "connection lost, suspected down" since 2026-12-08 (UI 'Suspected down'); the value
+// name stays for compatibility (C-320, C-321).
 enum InstanceState {
   INSTANCE_STATE_UNSPECIFIED = 0;
   UP = 1;
   STALE = 2;
   DOWN = 3;
   WARN = 4;
+  // Additive (C-320): heartbeats stopped but recent GC or stall evidence says the JVM is alive and
+  // paused (UI 'Busy'). An older agent maps it to UNSPECIFIED.
+  BUSY = 5;
 }
 
 message DictionaryEntry {
@@ -410,6 +433,10 @@ enum AgentEventType {
   // A profiling session ended on the agent (TTL or stop, ADR-0010 C-279 (6)); detail: the session
   // id (the change_id of its ConfigPush) and the reason ("ttl" or "stopped").
   PROFILING_ENDED = 8;
+  // Additive (JENNIFER P0, C-310, 10 §20.1): a connection borrowed outside a transaction was held
+  // above the threshold. detail "<pool> held=<seconds>s count=<n>" (pool name = POOL dictionary
+  // text <= 128 B; no SQL, binds or stack). At most one per instance and minute.
+  JDBC_LEAK_SUSPECTED = 9;
 }
 
 message SessionClose {
@@ -425,8 +452,13 @@ enum CloseReason {
   SERVER_SHUTDOWN = 2;
   REPLACED = 3;
   PROTOCOL_ERROR = 4;
-  // No heartbeat for 3 intervals (90 s, C-19).
+  // No message for argos.collector.session-idle-timeout (90 s, fixed and independent of the
+  // heartbeat interval since C-320; C-19).
   IDLE_TIMEOUT = 5;
+  // Additive (C-320): the server judged the instance DOWN from the heartbeat gap and closed the
+  // session. The agent reconnects with the fast schedule (10 §20.3); an older agent treats it as
+  // UNSPECIFIED.
+  LIVENESS_TIMEOUT = 6;
 }
 
 // Server load hints (11 §6). Absent fields leave the agent unchanged (11 §4.4).

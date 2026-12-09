@@ -681,6 +681,7 @@ ARGOS_MGMT_EXPOSE=true
 | `ARGOS_HTTP_BIND` | `0.0.0.0` | `8080`을 게시할 호스트 주소(`--http-bind`). 같은 호스트의 리버스 프록시 뒤라면 `127.0.0.1` |
 | `ARGOS_GRPC_BIND` | `0.0.0.0` | `9100`을 게시할 호스트 주소(`--grpc-bind`) |
 | `ARGOS_MGMT_EXPOSE` | `false` | 관리 포트를 `127.0.0.1`에 게시([7.2절](#72-관리-포트)) |
+| `ARGOS_SNMP_TRAPS`, `ARGOS_SNMP_TRAP_BIND`, `ARGOS_SNMP_TRAP_PORT` | `false`, `0.0.0.0`, `162` | SNMP 트랩 수신기를 호스트 UDP 포트에 게시([18절](#18-snmp-트랩)) |
 | `ARGOS_PROXY`, `ARGOS_PROXY_BIND` | `false`, `0.0.0.0` | `compose.proxy.yaml`의 리버스 프록시 시작, 그 포트 `443`의 호스트 주소([8장](#8-리버스-프록시443-https)) |
 | `ARGOS_PROXY_SUBNET`, `ARGOS_PROXY_IP` | `172.16.240.0/24`, `172.16.240.254` | `front` 네트워크의 서브넷과 그 안의 프록시 고정 주소. 서버는 이 주소에서 온 `X-Forwarded-*` 헤더만 받아들입니다([8장](#8-리버스-프록시443-https)) |
 | `ARGOS_UNATTENDED`, `ARGOS_IP_MODE`, `ARGOS_ADMIN_USERNAME` | `false` | 무인 설치([6장](#6-무인-설치)) |
@@ -1280,3 +1281,67 @@ Argos는 PostgreSQL·MySQL·SQL Server·Oracle(자체 운영, Amazon RDS·Aurora
 - DB가 유니코드가 아닌 문자 집합을 쓰면 같은 버전의 `orai18n.jar`를 Oracle 드라이버 옆에 둔다.
 - jar는 호스트의 다른 사용자가 바꿀 수 없어야 한다(`chmod 644`, 폴더 `755`). 다른 사용자가 바꿀 수 있는 jar는 읽지 않는다.
 - 관리 > 데이터베이스 모니터링의 드라이버 카드가 jar마다 버전과 SHA-256을 보여 주므로 공급사가 공개한 체크섬과 비교한다. 바뀐 내용은 30초 안에 반영되며 재시작은 필요 없다.
+
+## 17. 상황판 화면과 알림 소리
+
+벽면 화면은 지원하는 화면(전체 현황, 대시보드, 액티브 트랜잭션)을 `?kiosk=1`로 연다. 로그인한 계정의 알림 소리 설정(내 계정 > 알림 소리·데스크톱 알림)을 따르며, URL에 `alert_sound=on` 또는 `alert_sound=off`를 붙이면 그 화면만 소리 켜기를 바꾼다. 예: `https://argos.example.com/overview?kiosk=1&alert_sound=on`. 확인 안 한 심각 알림은 누군가 확인할 때까지 계정의 반복 간격마다 다시 울린다.
+
+브라우저는 페이지를 한 번 누르기 전에는 소리를 내지 않는다. 그동안 상황판 배지에 "재생 차단됨, 화면을 한 번 누르세요"가 보이고, 화면 아무 곳이나 한 번 누르면 소리가 켜진다. 아무도 누를 수 없는 화면은 그 프로필의 자동 재생 정책을 풀어서 브라우저를 띄운다. 예: Chromium·Chrome `--autoplay-policy=no-user-gesture-required`(상황판 전용 브라우저 프로필 사용). Argos는 이 정책을 우회하지 않는다. 소리는 브라우저가 직접 만든다. 소리 파일을 읽지 않고 Argos 서버 밖으로 아무것도 요청하지 않으며, Argos 탭이 열려 있지 않으면 울리지 않는다.
+
+## 18. SNMP 트랩
+
+Argos는 폴링하는 네트워크 장비가 보내는 SNMP 트랩과 inform(v1, v2c, v3)을 받아 장비에 붙이고, 반복을 묶고, 30일(7~90일) 보관한다. 수신기는 기본으로 꺼져 있고, 둘 다 켜기 전에는 UDP 포트를 게시하지 않는다.
+
+### 켜기
+
+1. 포트를 게시한다. `.env`에
+
+   ```sh
+   ARGOS_SNMP_TRAPS=true
+   # 선택: 다른 호스트 포트나 호스트 주소 하나
+   # ARGOS_SNMP_TRAP_PORT=162
+   # ARGOS_SNMP_TRAP_BIND=0.0.0.0
+   ```
+
+   를 넣고 `sudo ./argos-compose.sh up`을 실행한다. `argos-compose.sh`가 `compose.snmp-traps.yaml`을 더해 호스트 UDP `ARGOS_SNMP_TRAP_BIND:ARGOS_SNMP_TRAP_PORT`를 컨테이너 `9162/udp`로 게시한다. `./smoke.sh`는 `ARGOS_SNMP_TRAPS=true`일 때만 이 UDP 포트를 허용한다.
+2. 호스트 방화벽에서 장비 대역에서만 이 포트를 연다(예: `ufw allow from 10.20.0.0/16 to any port 162 proto udp`). 인터넷에 열지 않는다.
+3. 트랩 자격 증명을 만든다: 관리 > 네트워크 > 자격 증명, 용도 "trap". v1·v2c는 커뮤니티와 장비의 출발지 범위를 넣는다. 모르는 커뮤니티나 범위 밖에서 온 트랩에는 응답하지 않고 세기만 한다. v3는 사용자, 인증 프로토콜과 비밀번호(noAuthNoPriv는 거부), 권장으로 암호 프로토콜과 비밀번호를 넣는다.
+4. 수신기를 켠다: 관리 > 네트워크 > SNMP 트랩, "트랩 받기". 같은 화면에 Argos SNMP 엔진 ID, 수신기 상태, 최근 1시간 수, 출발지 주소가 바뀐 트랩의 비율이 보인다.
+
+트랩은 Argos가 폴링하는 장비에만 붙는다. 순서는 폴링 때 얻은 v3 엔진 ID, v1 agent-addr, varbind `snmpTrapAddress.0`, 그다음 UDP 출발지 = 장비 관리 주소 또는 인터페이스 주소다. 어느 장비에도 붙지 않은 트랩은 관리자만 보며, 화면에 가장 많이 보내는 출발지 목록이 나온다.
+
+### 보낸 쪽 주소 보존
+
+출발지 주소로 맞추려면 실제 송신 주소가 필요하다. Docker는 Linux Docker Engine에서 IPv4로 게시한 포트의 송신 주소를 그대로 둔다(기본 bind `0.0.0.0`은 IPv4만 게시). IPv6, Docker Desktop(Windows, macOS), Argos 호스트 자신에서 보낸 경우에는 컨테이너 게이트웨이 주소로 바뀐다. Argos는 그런 트랩에 `source_rewritten` 표시를 하고 엔진 ID, agent-addr, `snmpTrapAddress.0`으로만 맞춘다. 바뀐 주소 비율이 높으면 Linux 호스트에서 IPv4로 게시하거나, 장비가 v3 트랩(엔진 ID로 매칭)을 보내거나 `snmpTrapAddress.0`을 넣도록 설정한다.
+
+### 장비 설정
+
+정확한 명령은 장비마다 다르지만 필요한 값은 같다.
+
+| 설정 | 값 |
+|---|---|
+| 트랩 수신 호스트 | 장비에서 닿는 Argos 호스트 주소 |
+| UDP 포트 | `ARGOS_SNMP_TRAP_PORT`(기본 `162`) |
+| 버전과 보안 | 트랩 자격 증명의 커뮤니티로 v2c, 또는 그 사용자·인증·암호(authPriv)로 v3 |
+| 알림 형식 | trap, 또는 Argos가 확인할 때까지 장비가 다시 보내야 하면 inform |
+
+v3 트랩은 장비가 권한 엔진이다. Argos는 장비 자신의 엔진 ID로 키를 현지화하므로 따로 설정할 것이 없다. v3 inform은 Argos가 권한 엔진이다. 장비에서 수신기 엔진 ID를 SNMP 트랩 화면에 보이는 엔진 ID로 설정한다(흔히 트랩 호스트나 사용자의 원격 엔진 ID라고 부른다). Argos는 인증한 inform에만, 받은 바이트보다 크지 않게 응답한다.
+
+net-snmp가 있는 Linux 호스트에서 시험할 수 있다(Argos 호스트 자신에서 보내면 출발지가 바뀐다).
+
+```sh
+# 인터페이스 2의 v2c linkDown 트랩
+snmptrap -v 2c -c '<커뮤니티>' <argos-host>:162 '' 1.3.6.1.6.3.1.1.5.3   1.3.6.1.2.1.2.2.1.1.2 i 2
+# Argos 엔진 ID로 v3 inform
+snmpinform -v 3 -e <SNMP 트랩 화면의 엔진 ID> -u <사용자> -l authPriv   -a SHA-256 -A '<인증 비밀번호>' -x AES -X '<암호 비밀번호>' <argos-host>:162 ''   1.3.6.1.6.3.1.1.5.1
+```
+
+시험 장비는 Argos가 폴링하는 장비여야 한다. 아니면 미매칭으로 보인다.
+
+### 상한과 개인정보
+
+- 디코드 전: 출발지마다 초당 20개(버스트 200), 전체 초당 1,000개(버스트 5,000), 16 KiB를 넘는 데이터그램은 버린다. 디코드 뒤: varbind 128개, 값 1 KiB·합계 16 KiB에서 자른다.
+- 같은 장비의 같은 트랩이 같은 varbind로 60초 안에 다시 오면 첫 건은 바로, 나머지는 창 끝에 반복 수를 담은 요약 한 행으로 저장한다.
+- varbind 값은 기본으로 저장 전에 마스킹한다(관리 > 네트워크 > SNMP 트랩, 개인정보). 트랩 정의가 민감하다고 표시한 값은 항상 `****`로 저장한다.
+- 심각도는 트랩 정의(내장, 그리고 서버 볼륨 `/data/ndm/traps`의 YAML 파일)에서 온다. SNMP 트랩 화면에서 심각도를 바꾸거나 트랩을 무시할 수 있다.
+- 관리 포트의 `argos_ndm_traps_total{result}`가 데이터그램을 결과별로 센다(`accepted`, `rate_limited`, `too_big`, `auth_failed`, `unknown_community`, `malformed`, `queue_full`, `store_failed`, `deduplicated`).

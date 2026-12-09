@@ -150,6 +150,7 @@ org.roaringbitmap:RoaringBitmap:1.0.6=archTestRuntimeClasspath,runtimeClasspath,
 org.safere:safere:1.0.0=annotationProcessor,archTestAnnotationProcessor,testAnnotationProcessor
 org.slf4j:slf4j-api:2.0.19=archTestCompileClasspath
 org.slf4j:slf4j-api:2.0.20=archTestRuntimeClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.snmp4j:snmp4j:3.13.2=archTestRuntimeClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 org.springdoc:springdoc-openapi-starter-common:3.2.0=archTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath
 org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.0=archTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath
 org.springframework.boot:spring-boot-actuator-autoconfigure:4.1.2=archTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath

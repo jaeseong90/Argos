@@ -311,6 +311,14 @@
     var(--shadow-card);
 }
 
+/* BUSY (ADR-0011 C-321): alive but paused. */
+.map-node--busy {
+  border-color: var(--status-busy);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--status-busy) 22%, transparent),
+    var(--shadow-card);
+}
+
 /* The node under the pointer: its edges are highlighted (MapCanvas), the node is raised. */
 .map-node--hover {
   z-index: 2;

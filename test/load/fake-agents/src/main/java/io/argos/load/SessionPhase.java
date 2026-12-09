@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -22,7 +23,9 @@ import java.util.concurrent.TimeUnit;
  * 100), each on a TLS connection of its own like a real agent, over apps of 100 instances (the
  * hourly cap of new instances per app); the server's heap after a full GC, NMT committed memory and
  * resident set before and after give the bytes per session and the extrapolation to {@value
- * #SERVER_CAP} sessions. The sessions send a heartbeat every 20 s while they are held.
+ * #SERVER_CAP} sessions. The sessions send a heartbeat every {@value #HEARTBEAT_SECONDS} s while
+ * they are held, from the first connect on (ADR-0011 C-320: a session silent for 20 s is DOWN and
+ * closed by the server).
  */
 final class SessionPhase implements LoadPhase {
 
@@ -31,6 +34,9 @@ final class SessionPhase implements LoadPhase {
 
   /** New instances per app and hour (server default), so idle apps hold 100 sessions each. */
   static final int SESSIONS_PER_APP = 100;
+
+  /** Seconds between two heartbeats of the held sessions (below the server's 5 s interval). */
+  static final int HEARTBEAT_SECONDS = 4;
 
   private final List<ReportSection> sections = new ArrayList<>();
   private final List<Criterion> criteria = new ArrayList<>();
@@ -95,6 +101,11 @@ final class SessionPhase implements LoadPhase {
     long epoch = System.currentTimeMillis() * 1_000 + 500_000;
     long connectStart = System.nanoTime();
     ExecutorService pool = Executors.newFixedThreadPool(16, Generator.daemonThreads("idle-"));
+    ScheduledExecutorService beats =
+        Executors.newSingleThreadScheduledExecutor(Generator.daemonThreads("idle-heartbeat-"));
+    var unused =
+        beats.scheduleWithFixedDelay(
+            () -> heartbeats(agents), HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
     try {
       List<Future<?>> futures = new ArrayList<>();
       for (int i = 0; i < n; i++) {
@@ -158,6 +169,7 @@ final class SessionPhase implements LoadPhase {
           released,
           drift);
     } finally {
+      beats.shutdownNow();
       closeAll(agents, pool);
       pool.shutdownNow();
     }
@@ -293,7 +305,7 @@ final class SessionPhase implements LoadPhase {
             Locale.ROOT,
             "%,d idle sessions planned, %,d accepted in %,d ms (refused: %s), %,d still open at the"
                 + " measurement; `argos_sessions_active` %,d -> %,d. One TLS connection per session,"
-                + " %d sessions per app (the hourly cap of new instances), a heartbeat every 10-20 s."
+                + " %d sessions per app (the hourly cap of new instances), a heartbeat every 4 s."
                 + " Measured after the load stopped and drained.%n%n",
             planned,
             opened,

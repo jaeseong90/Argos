@@ -130,6 +130,9 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   /** The argument of LOADED_CLASSES: a package prefix (ADR-0010 C-279 (5)). */
   static final String PREFIX_ARG = "prefix";
 
+  /** The argument of {@code active_profile} (and one of {@code thread_stack}). */
+  static final String TX_ID_ARG = "tx_id";
+
   /** {@code error_code} of an agent that cannot run the command in its JVM (V020). */
   static final String UNSUPPORTED = "unsupported";
 
@@ -141,6 +144,12 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
 
   /** {@code error_code} of a heap dump refused for too little free disk at the agent (V022). */
   static final String INSUFFICIENT_SPACE = "insufficient_space";
+
+  /** {@code error_code} of an {@code active_profile} whose transaction ended (C-319, V038). */
+  static final String NOT_ACTIVE = "not_active";
+
+  /** {@code error_code} of an {@code active_profile} for an unknown transaction (C-319, V038). */
+  static final String NOT_FOUND = "not_found";
 
   /** The agent reasons of {@code REJECTED} that keep their own error code (prefix: code). */
   static final List<String> REJECT_CODES = List.of(UNSUPPORTED, DISABLED, INSUFFICIENT_SPACE);
@@ -212,6 +221,18 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   private final MeterRegistry meters;
 
   private volatile CommandHooks hooks = new CommandHooks() {};
+
+  /**
+   * Whether a transaction runs on an instance now by its latest active snapshot (ADR-0011 C-319, 12
+   * §6.1: an {@code active_profile} for a transaction outside it is 409 {@code not_active}).
+   */
+  @FunctionalInterface
+  public interface RunningTransactions {
+    /** True when the latest active snapshot of {@code instanceId} holds {@code txId}. */
+    boolean running(int instanceId, long txId);
+  }
+
+  private volatile @Nullable RunningTransactions runningTransactions;
 
   private final Object lock = new Object();
   private final Map<UUID, InFlight> inflight = new HashMap<>();
@@ -285,6 +306,30 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
     return issueChecked(null, Actor.system(), instanceId, kind, null);
   }
 
+  /**
+   * Whether the instance has a heap dump or GC run in flight now: busy evidence E5 of the liveness
+   * judgement (12 §4.2, ADR-0011 C-320), the JVM may be paused until its result.
+   */
+  public boolean pausing(int instanceId) {
+    synchronized (lock) {
+      for (InFlight c : inflight.values()) {
+        if (c.instanceId == instanceId
+            && (c.kind == CommandKind.HEAP_DUMP || c.kind == CommandKind.GC_RUN)) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Sets the probe of the running transactions ({@code active_profile}, ADR-0011 C-319); without
+   * one every transaction id is accepted (the agent still answers {@code not_active}).
+   */
+  public void runningTransactions(@Nullable RunningTransactions value) {
+    this.runningTransactions = value;
+  }
+
   /** Whether the instance has no command in flight now (C-285 (6): a capture waits for it). */
   public boolean idle(int instanceId) {
     synchronized (lock) {
@@ -323,6 +368,16 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       }
       refused(actor, instanceId, kind, "instance_offline");
       throw new ApiException(ErrorCode.INSTANCE_OFFLINE);
+    }
+    RunningTransactions running = runningTransactions;
+    if (kind == CommandKind.ACTIVE_PROFILE
+        && running != null
+        && !running.running(instanceId, Long.parseUnsignedLong(checked.get(TX_ID_ARG)))) {
+      // 12 §6.1: only a transaction of the instance's latest active snapshot (C-319).
+      refused(actor, instanceId, kind, "not_active");
+      throw new ApiException(
+              ErrorCode.INVALID_STATE, "The transaction is not running on this instance")
+          .detail("tx_id", "not_active");
     }
     long now = clock.millis();
     UUID id = UUID.randomUUID();
@@ -418,6 +473,25 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       String prefix = in.get(PREFIX_ARG);
       return prefix == null || prefix.isEmpty() ? Map.of() : Map.of(PREFIX_ARG, prefix);
     }
+    if (kind == CommandKind.ACTIVE_PROFILE) {
+      // ADR-0011 C-319: exactly tx_id, an unsigned decimal.
+      for (Map.Entry<String, String> e : in.entrySet()) {
+        if (!TX_ID_ARG.equals(e.getKey())) {
+          throw new ApiException(ErrorCode.INVALID_REQUEST, "Unknown command argument")
+              .detail("args", "unknown_argument");
+        }
+      }
+      String tx = in.get(TX_ID_ARG);
+      if (tx == null) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "An active profile takes tx_id")
+            .detail("args.tx_id", "required");
+      }
+      if (!DIGITS.matcher(tx).matches() || !unsignedLong(tx)) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST, "A command argument is invalid")
+            .detail("args.tx_id", "invalid_format");
+      }
+      return Map.of(TX_ID_ARG, tx);
+    }
     if (kind != CommandKind.THREAD_STACK) {
       if (!in.isEmpty()) {
         throw new ApiException(ErrorCode.INVALID_REQUEST, "This command takes no arguments")
@@ -447,6 +521,15 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
           .detail("args", "one_of_thread_id_tx_id");
     }
     return Map.copyOf(out);
+  }
+
+  private static boolean unsignedLong(String digits) {
+    try {
+      Long.parseUnsignedLong(digits);
+      return true;
+    } catch (NumberFormatException e) {
+      return false;
+    }
   }
 
   /**
@@ -705,7 +788,12 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
       case COOLDOWN ->
           end(command, CommandStore.FAILED, "cooldown", AuditEvent.COMMAND_REJECTED, now);
       case FAILED ->
-          end(command, CommandStore.FAILED, "agent_failed", AuditEvent.COMMAND_COMPLETED, now);
+          end(
+              command,
+              CommandStore.FAILED,
+              failCode(command.kind, result.getError()),
+              AuditEvent.COMMAND_COMPLETED,
+              now);
       case EXPIRED ->
           end(command, CommandStore.EXPIRED, "agent_expired", AuditEvent.COMMAND_EXPIRED, now);
       case COMMAND_STATUS_UNSPECIFIED, UNRECOGNIZED ->
@@ -935,6 +1023,23 @@ public class CommandRouter implements CommandResultSink, SessionEndListener {
   }
 
   // --- Helpers ---------------------------------------------------------------------------------
+
+  /**
+   * The {@code error_code} of an agent {@code FAILED}: {@code agent_failed}, except the two reasons
+   * of {@code active_profile} (ADR-0011 C-319, 11 §8.2) that the screen tells apart: {@code
+   * not_active} (the transaction ended meanwhile) and {@code not_found}.
+   */
+  static String failCode(CommandKind kind, String error) {
+    if (kind == CommandKind.ACTIVE_PROFILE && error != null) {
+      if (error.endsWith(NOT_ACTIVE)) {
+        return NOT_ACTIVE;
+      }
+      if (error.endsWith(NOT_FOUND)) {
+        return NOT_FOUND;
+      }
+    }
+    return "agent_failed";
+  }
 
   /**
    * The error code of an agent's {@code REJECTED}: {@code unsupported}, {@code disabled} or {@code

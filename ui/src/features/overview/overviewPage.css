@@ -357,6 +357,13 @@
 }
 
 .overview-table
+  .data-table__row[data-pinned='true'][data-status='BUSY']:not(:hover):not(
+    .data-table__row--focused
+  ) {
+  background: var(--status-busy-bg);
+}
+
+.overview-table
   .data-table__row[data-pinned='true'][data-status='WARN']:not(:hover):not(
     .data-table__row--focused
   ),
@@ -1149,4 +1156,40 @@ a.overview-event__body:hover .overview-event__title {
   .overview-skeleton {
     animation: none;
   }
+}
+
+/* The network line (docs/24 §12.1, ADR-0011 C-307): one line in the rail, the tone on the left
+   edge; hidden when the user sees no network device. */
+.overview-network {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--status-up-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--fs-sm);
+}
+
+.overview-network--warn {
+  border-left-color: var(--status-warn-border);
+}
+
+.overview-network--critical {
+  border-left-color: var(--status-down-border);
+}
+
+.overview-network__label {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.overview-network a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

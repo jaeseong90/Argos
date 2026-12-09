@@ -24,9 +24,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Destination validation of webhook and Slack channels (16 §8.1, 12 §5.5, SEC-51), run at every
- * save, update, test send and real send, so that a host that later resolves to an internal address
- * is caught at the next delivery (DNS rebinding).
+ * Destination validation of every notification channel (16 §8.1, §8.7, 12 §5.5, §5.14.2, SEC-51,
+ * SEC-126): the URL of a webhook, Slack, Teams, Telegram ({@code api_base}) or templated webhook
+ * channel ({@link #validate}) and the UDP receiver of an SNMP trap channel ({@link #validateUdp}),
+ * run at every save, update, test send and real send, so that a host that later resolves to an
+ * internal address is caught at the next delivery (DNS rebinding).
  *
  * <ol>
  *   <li>The URL must parse as an absolute {@code http(s)} URL of printable ASCII, at most 2,048
@@ -38,10 +40,10 @@ import org.springframework.stereotype.Component;
  *   <li>User information ({@code user:pass@}) is refused: {@code userinfo}.
  *   <li>An IP literal is its own address; a name is resolved (every A and AAAA, 2 seconds): no
  *       address is {@code dns}.
- *   <li>Every address must pass: one inside {@code argos.alert.webhook.allow-cidrs} passes; one in
- *       a range of {@link BlockedRanges} is refused with that range's reason; an address of this
- *       server's interfaces or of the public origin's host ({@code argos.web.public-url}) is {@code
- *       own_address}.
+ *   <li>Every address must pass: one inside {@code argos.alert.allow-cidrs} (or the former {@code
+ *       argos.alert.webhook.allow-cidrs}, C-316) passes; one in a range of {@link BlockedRanges} is
+ *       refused with that range's reason; an address of this server's interfaces or of the public
+ *       origin's host ({@code argos.web.public-url}) is {@code own_address}.
  *   <li>The first address is the one the connection is pinned to ({@link Destination#pinned()});
  *       the delivery connects to it, never resolves again ({@link PinnedHttpClient}).
  *   <li>Redirects, time limits and the response body are the client's ({@link PinnedHttpClient}).
@@ -60,6 +62,10 @@ public class DestinationValidator {
 
   private static final Duration OWN_ADDRESSES_TTL = Duration.ofSeconds(60);
   private static final Pattern NUMERIC_HOST = Pattern.compile("[0-9.]+");
+
+  /** A host name or IP literal of a UDP destination (no path, port, user or spaces). */
+  private static final Pattern VALID_HOST = Pattern.compile("[a-z0-9.:_-]+");
+
   private static final Pattern HEX_LABEL = Pattern.compile("(^|\\.)0x[0-9a-f]*(\\.|$)");
 
   private final boolean allowHttp;
@@ -79,7 +85,7 @@ public class DestinationValidator {
     ArgosProperties.Alert.Webhook webhook = properties.alert().webhook();
     this.allowHttp = webhook.allowHttp();
     List<CidrRange> ranges = new ArrayList<>();
-    for (String cidr : webhook.allowCidrs()) {
+    for (String cidr : properties.alert().destinationAllowCidrs()) {
       ranges.add(CidrRange.parse(cidr));
     }
     this.allowCidrs = List.copyOf(ranges);
@@ -119,6 +125,46 @@ public class DestinationValidator {
     if (port < 1 || port > 65535) {
       throw new DestinationBlockedException("invalid_url");
     }
+    List<InetAddress> addresses = checkedAddresses(host);
+    return new Destination(uri, host, port, https, addresses, addresses.get(0));
+  }
+
+  /**
+   * Validates the UDP destination of an SNMP trap channel (16 §8.7, C-316): steps 4 and 5 of the
+   * URL rules with the same code (name resolution, blocked ranges, {@code allow-cidrs}, own
+   * addresses), run at save, test send and before every send.
+   *
+   * @param host a host name or an IP literal (IPv6 with or without brackets)
+   * @param port the UDP port, 1 to 65535
+   * @return the checked addresses, the first one the datagram goes to
+   * @throws DestinationBlockedException {@code invalid_host} for a malformed host or port, {@code
+   *     dns}, a blocked range's reason or {@code own_address}
+   */
+  public UdpDestination validateUdp(String host, int port) {
+    if (host == null || port < 1 || port > 65535) {
+      throw new DestinationBlockedException("invalid_host");
+    }
+    String h = host.strip().toLowerCase(Locale.ROOT);
+    if (h.startsWith("[") && h.endsWith("]")) {
+      h = h.substring(1, h.length() - 1);
+    }
+    if (h.isEmpty() || h.length() > 253 || !VALID_HOST.matcher(h).matches()) {
+      throw new DestinationBlockedException("invalid_host");
+    }
+    List<InetAddress> addresses;
+    try {
+      addresses = checkedAddresses(h);
+    } catch (DestinationBlockedException e) {
+      if ("invalid_url".equals(e.reason())) {
+        throw new DestinationBlockedException("invalid_host");
+      }
+      throw e;
+    }
+    return new UdpDestination(h, port, addresses, addresses.get(0));
+  }
+
+  /** Steps 4 and 5: the addresses of {@code host}, each allowed or refused. */
+  private List<InetAddress> checkedAddresses(String host) {
     List<InetAddress> addresses = addresses(host);
     Set<String> ownAddresses = ownAddresses();
     for (InetAddress address : addresses) {
@@ -133,7 +179,7 @@ public class DestinationValidator {
         throw new DestinationBlockedException("own_address");
       }
     }
-    return new Destination(uri, host, port, https, addresses, addresses.get(0));
+    return addresses;
   }
 
   private boolean allowed(InetAddress address) {

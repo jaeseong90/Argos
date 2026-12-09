@@ -11,6 +11,7 @@ import io.argos.server.integrations.runner.ConnectionTester;
 import io.argos.server.integrations.runner.EntityPublisher;
 import io.argos.server.integrations.runner.IntegrationRunner;
 import io.argos.server.integrations.runner.JdbcConnector;
+import io.argos.server.integrations.spi.dbm.DbmSink;
 import io.argos.server.metricstore.api.MetricSink;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -27,8 +28,9 @@ import org.springframework.context.annotation.Configuration;
  * {@code argos.integrations.driver-dir}, the CA bundle files under {@code
  * argos.integrations.work-dir}, the JDBC connector, the connection tester and the runner with the
  * built-in collection items, the entity catalog and the metric store of the other stage 1 lanes
- * (each optional: absent beans skip registration or points), and the lifecycle that starts the
- * runner when {@code argos.integrations.enabled} is true.
+ * (each optional: absent beans skip registration or points), the Database Monitoring core (ADR-0011
+ * C-306, optional the same way), and the lifecycle that starts the runner when {@code
+ * argos.integrations.enabled} is true.
  */
 @Configuration(proxyBeanMethods = false)
 public class IntegrationsConfiguration {
@@ -68,7 +70,8 @@ public class IntegrationsConfiguration {
       Clock clock,
       ObjectProvider<EntityRegistry> entities,
       ObjectProvider<EntityAliases> aliases,
-      ObjectProvider<MetricSink> metrics) {
+      ObjectProvider<MetricSink> metrics,
+      ObjectProvider<DbmSink> dbm) {
     EntityRegistry registry = entities.getIfAvailable();
     MetricSink sink = metrics.getIfAvailable();
     if (registry == null || sink == null) {
@@ -84,6 +87,7 @@ public class IntegrationsConfiguration {
         clock,
         new EntityPublisher(registry, aliases.getIfAvailable()),
         sink,
+        dbm.getIfAvailable(() -> DbmSink.NOOP),
         new SecureRandom());
   }
 

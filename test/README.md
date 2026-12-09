@@ -29,6 +29,7 @@ enforces what it can (section 3); everything else here is a review rule.
 | `test/lint` | `check-spdx.sh` and its exclusions (T-BLD-007) |
 | `test/lock` | `argos-lock.sh`, the working-tree locks `.gradle/argos-locks/<name>` (ADR-0010 C-235 (8), section 2), and its tests `argos-lock.test.sh` |
 | `test/seed` | PII and XSS seed traffic with the sentinel `ARGOS_SEED` (18 §4.3) |
+| `test/ndm` | Network device monitoring test data (ADR-0011 C-307, docs/24 16.1): `recordings/` self-generated SNMP recordings of the built-in device profiles (one per profile, `SyntheticRecordingsTest` T-SV-353d keeps them equal to the generator), `snmpsim/` the snmpsim test image (pinned base and hashed packages, 13 SNMPv3 users, net-snmp tools; `build.sh`, `image.test.sh` T-SV-355) |
 | `sample-apps/` | The only agent integration fixtures (DSN-18-03): shop apps, ext-stub, load generator |
 | `ui/src/**/*.test.ts(x)` | UI unit and component tests (Vitest) |
 | `ui/e2e`, `ui/perf` | Playwright E2E and the XLog frame-time spec |

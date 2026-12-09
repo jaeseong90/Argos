@@ -82,6 +82,8 @@ io.argos.agent.core.guard.SelfDiagnosticsFile
 io.argos.agent.core.guard.SelfProtection
 io.argos.agent.core.guard.TransformErrorListener
 io.argos.agent.core.guard.TransformErrorListener$Recorder
+io.argos.agent.core.jdbc.JdbcLeakTracker$Events
+io.argos.agent.core.jdbc.JdbcLeakTracker$Recorder
 io.argos.agent.core.log.AgentLogger
 io.argos.agent.core.log.LogLevel
 io.argos.agent.core.log.LogPipeline
@@ -98,7 +100,6 @@ io.argos.agent.core.masking.MaskPatterns$Rule
 io.argos.agent.core.metric.CounterSource
 io.argos.agent.core.metric.PoolWaitSource
 io.argos.agent.core.sql.SqlIds
-io.argos.agent.core.sql.SqlNormalizer
 io.argos.agent.core.trace.ActiveRegistry
 io.argos.agent.core.trace.Dictionary
 io.argos.agent.core.trace.IgnoreRules
@@ -237,6 +238,7 @@ io.argos.agent.instrumentation.springwebmvc.SpringWebMvcModule
 io.argos.agent.instrumentation.springwebmvc.SpringWebMvcModule$HandlerAdapterInstrumentation
 io.argos.agent.instrumentation.tomcat.TomcatModule
 io.argos.agent.instrumentation.tomcat.TomcatModule$1
+io.argos.agent.shaded.io.argos.sql.SqlNormalizer
 io.argos.agent.shaded.net.bytebuddy.ByteBuddy
 io.argos.agent.shaded.net.bytebuddy.ClassFileVersion
 io.argos.agent.shaded.net.bytebuddy.ClassFileVersion$VersionLocator

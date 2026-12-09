@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: CISCO-CDP-MIB cdpCacheTable, public OID reference https://oidref.com/1.3.6.1.4.1.9.9.23.1.2.1.1
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: cdp
+version: 1
+description: >-
+  CDP neighbors (Cisco Discovery Protocol), read by the built-in topology item; no profile metrics.

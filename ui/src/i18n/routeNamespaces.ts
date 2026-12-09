@@ -79,7 +79,8 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-pending': ['admin'],
   'admin-instances': ['admin'],
   // Database monitoring targets (ADR-0011 C-295 (4)); the confirmation dialog uses admin texts.
-  'admin-integrations': ['admin', 'integrations'],
+  // The registration form's setup SQL step (ADR-0011 C-306) uses the database monitoring texts.
+  'admin-integrations': ['admin', 'dbm', 'integrations'],
   'admin-tokens': ['admin'],
   'admin-users': ['admin'],
   // The team databases tab (ADR-0011 C-295 (1)) uses the entity texts.
@@ -90,10 +91,24 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-audit': ['admin'],
   'admin-privacy': ['admin'],
   // The Databases area (ADR-0011 C-295 (5)): the database list and one database.
-  databases: ['databases'],
-  database: ['databases'],
+  // The list's monitoring columns (ADR-0011 C-306) use the database monitoring texts.
+  databases: ['databases', 'dbm'],
+  // One database: the monitoring tabs (ADR-0011 C-306) use the integration reasons and the metric
+  // charts; the query and the sample pages only the database monitoring texts.
+  database: ['databases', 'dbm', 'integrations', 'metrics'],
+  'database-query': ['dbm'],
+  'database-sample': ['dbm'],
   // The metrics explorer (ADR-0011 C-295 (2)).
   metrics: ['metrics'],
+  // Network devices (ADR-0011 C-307): the list, one device (its metrics tab is the metrics
+  // explorer's result view), one interface, traps and profiles; the administration page's
+  // confirmation dialogs use the admin texts.
+  network: ['network'],
+  'network-device': ['network', 'metrics'],
+  'network-interface': ['network'],
+  'network-traps': ['network'],
+  'network-profiles': ['network'],
+  'admin-network': ['admin', 'network'],
   // Global search (WO-39 lane B).
   search: ['search'],
   // /tx/:txId deep-link alias (routeTree.tsx), before it redirects to the transaction screen.

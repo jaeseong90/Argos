@@ -31,6 +31,7 @@
     "rabbitmq": "RabbitMQ",
     "grpc": "gRPC",
     "summary": "요약",
+    "jdbc_issue": "JDBC 문제",
     "unknown": "기타"
   },
   "actions": {
@@ -293,7 +294,10 @@
     "text": "SQL 원문",
     "truncated": "여기서는 2KB에서 잘렸습니다. 전체 문장은 SQL 통계에 있습니다.",
     "emptyTitle": "SQL 없음",
-    "empty": "이 프로파일에 기록된 SQL 문이 없습니다."
+    "empty": "이 프로파일에 기록된 SQL 문이 없습니다.",
+    "colDbm": "DB 쿼리",
+    "dbmShort": "쿼리",
+    "dbmLink": "DB 모니터링에서 열기"
   },
   "ext": {
     "count": "외부 호출",
@@ -390,5 +394,11 @@
   },
   "details": {
     "title": "요청 상세"
+  },
+  "jdbc": {
+    "pill": "JDBC 자원 문제",
+    "kindLabel": "문제",
+    "count": "개수",
+    "acquisitionStack": "획득 스택"
   }
 }

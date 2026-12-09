@@ -29,6 +29,10 @@ export type CreatedChannel = components['schemas']['CreatedChannelView'];
 export type CreateChannelRequest = components['schemas']['CreateChannelRequest'];
 export type UpdateChannelRequest = components['schemas']['UpdateChannelRequest'];
 export type RotatedKey = components['schemas']['RotatedKeyView'];
+export type ChannelSettings = components['schemas']['ChannelSettingsView'];
+export type ChannelHeaderRequest = components['schemas']['ChannelHeaderRequest'];
+export type TemplatePreviewRequest = components['schemas']['TemplatePreviewRequest'];
+export type TemplatePreview = components['schemas']['TemplatePreviewView'];
 export type ChannelTestResult = components['schemas']['TestResultView'];
 export type AlertRuleSummary = components['schemas']['AlertRule'];
 export type AlertCapture = components['schemas']['AlertCapture'];
@@ -36,9 +40,87 @@ export type AlertBulkItemResult = components['schemas']['AlertBulkItemResult'];
 export type AlertHealth = components['schemas']['AlertHealth'];
 export type AlertHealthFinding = components['schemas']['AlertHealthFinding'];
 
-/** Channel types (docs/14 §4.13). */
-export const CHANNEL_TYPES = ['webhook', 'slack', 'email'] as const;
+/** Channel types (docs/14 §4.13; teams to webhook_template: ADR-0011 C-315~C-318). */
+export const CHANNEL_TYPES = [
+  'webhook',
+  'slack',
+  'email',
+  'teams',
+  'telegram',
+  'snmp_trap',
+  'webhook_template',
+] as const;
 export type ChannelType = (typeof CHANNEL_TYPES)[number];
+
+/** Channel types whose requests can carry `X-Argos-Signature` (signing key rotation). */
+export const SIGNABLE_CHANNEL_TYPES: readonly ChannelType[] = ['webhook', 'webhook_template'];
+
+/**
+ * Channel types that can carry a scheduled report (server `PayloadSender`): a body template and an
+ * SNMP trap are alert formats only (docs/12 §5.14.2), so the report editor does not offer them.
+ */
+export const REPORT_CHANNEL_TYPES: readonly ChannelType[] = [
+  'email',
+  'slack',
+  'webhook',
+  'teams',
+  'telegram',
+];
+
+/**
+ * SNMPv3 authentication protocols a channel may use, the default first (docs/16 §8.7: MD5 is
+ * refused, so it is not offered; SHA-1 is allowed with a warning).
+ */
+export const SNMP_AUTH_PROTOCOLS = ['sha256', 'sha224', 'sha384', 'sha512', 'sha1'] as const;
+/** SNMPv3 privacy protocols, the default first (DES is refused, so it is not offered). */
+export const SNMP_PRIV_PROTOCOLS = [
+  'aes128',
+  'aes192-blumenthal',
+  'aes256-blumenthal',
+  'aes192-cisco',
+  'aes256-cisco',
+] as const;
+/** One of {@link SNMP_AUTH_PROTOCOLS}. */
+export type SnmpAuthProtocol = (typeof SNMP_AUTH_PROTOCOLS)[number];
+/** One of {@link SNMP_PRIV_PROTOCOLS}. */
+export type SnmpPrivProtocol = (typeof SNMP_PRIV_PROTOCOLS)[number];
+/** The base OID of a new SNMP trap channel (the documentation enterprise number, C-317). */
+export const SNMP_DEFAULT_BASE_OID = '1.3.6.1.4.1.32473.1';
+
+/**
+ * The variables of a body template (docs/16 §8.8, server `BodyTemplate.VARIABLES`): the SEC-39
+ * list and the notification variables; `labels.<key>` is allowed too.
+ */
+export const TEMPLATE_VARIABLES = [
+  'title',
+  'text',
+  'severity',
+  'kind',
+  'state',
+  'app',
+  'env',
+  'instance',
+  'service',
+  'host',
+  'metric',
+  'value',
+  'threshold',
+  'duration',
+  'started_at',
+  'rule',
+  'group',
+  'link',
+  'ack_link',
+  'runbook',
+  'event_id',
+  'items_count',
+  'omitted',
+  'items_text',
+] as const;
+/** Headers of a templated webhook at most (C-318). */
+export const TEMPLATE_HEADERS_MAX = 10;
+/** Longest body template, bytes of UTF-8 (C-318). */
+export const TEMPLATE_MAX_BYTES = 8 * 1024;
 
 /** Rows of an event page: the server default 100, at most 500 (docs/14 §4.13). */
 export const EVENTS_PAGE_SIZE = 100;
@@ -199,6 +281,7 @@ type ChannelCreateEnvelope = EnvelopeOf<'/api/v1/alerts/channels', 'post'>;
 type ChannelUpdateEnvelope = EnvelopeOf<'/api/v1/alerts/channels/{id}', 'put'>;
 type ChannelTestEnvelope = EnvelopeOf<'/api/v1/alerts/channels/{id}/test', 'post'>;
 type RotateEnvelope = EnvelopeOf<'/api/v1/alerts/channels/{id}/signing-key/rotate', 'post'>;
+type TemplatePreviewEnvelope = EnvelopeOf<'/api/v1/alerts/channels/template-preview', 'post'>;
 type OverviewAlertsEnvelope = EnvelopeOf<'/api/v1/overview/alerts', 'get'>;
 type RulesEnvelope = EnvelopeOf<'/api/v1/alerts/rules', 'get'>;
 type UnackEnvelope = EnvelopeOf<'/api/v1/alerts/events/{eventId}/unack', 'post'>;
@@ -436,6 +519,17 @@ export async function testChannel(channelId: string): Promise<ChannelTestResult>
   return result.data;
 }
 
+/**
+ * Renders a body template with the server's fixed sample values (administrator, C-318): nothing is
+ * sent. The answer is the rendered text, shown as text only.
+ */
+export async function previewTemplate(request: TemplatePreviewRequest): Promise<TemplatePreview> {
+  const result = await unwrap<TemplatePreviewEnvelope>(
+    api().client.POST('/api/v1/alerts/channels/template-preview', { body: request }),
+  );
+  return result.data;
+}
+
 /** Rotates a webhook signing key: the new secret is returned once. */
 export async function rotateSigningKey(channelId: string): Promise<RotatedKey> {
   const result = await unwrap<RotateEnvelope>(
@@ -466,26 +560,46 @@ export const DESTINATION_REASONS = [
   'documentation',
   'benchmarking',
   'protocol_assignment',
+  'invalid_host',
 ] as const;
 export type DestinationReason = (typeof DESTINATION_REASONS)[number];
 
 /**
- * The destination refusal of a channel request: the reason of a 422 webhook_destination_blocked
- * ('blocked' for a reason outside the known list), or null for any other error.
+ * The destination refusal of a channel request: the field (`target`, Telegram `api_base`, SNMP
+ * `host`) and the reason of a 422 webhook_destination_blocked ('blocked' for a reason outside the
+ * known list), or null for any other error.
  */
-export function destinationBlockedReason(error: unknown): DestinationReason | 'blocked' | null {
+export function destinationBlocked(
+  error: unknown,
+): { readonly field: string; readonly reason: DestinationReason | 'blocked' } | null {
   if (!isApiError(error) || error.status !== 422 || error.code !== 'webhook_destination_blocked') {
     return null;
   }
-  const reason = error.details.find((detail) => detail.field === 'target')?.reason;
-  return reason !== undefined && (DESTINATION_REASONS as readonly string[]).includes(reason)
-    ? (reason as DestinationReason)
-    : 'blocked';
+  const detail = error.details.find((d) => d.field !== null);
+  const reason = detail?.reason;
+  return {
+    field: detail?.field ?? 'target',
+    reason:
+      reason !== undefined && (DESTINATION_REASONS as readonly string[]).includes(reason)
+        ? (reason as DestinationReason)
+        : 'blocked',
+  };
 }
 
-/** The `{field, reason}` of the first detail of a 400 invalid_request, if any. */
+/** The reason of a destination refusal of any field, or null (see {@link destinationBlocked}). */
+export function destinationBlockedReason(error: unknown): DestinationReason | 'blocked' | null {
+  return destinationBlocked(error)?.reason ?? null;
+}
+
+/**
+ * The `{field, reason}` of the first detail of an invalid_request: a 400, or the 422 of a channel
+ * setting the server refuses (ADR-0011 C-315~C-318), if any.
+ */
 export function invalidField(error: unknown): { field: string; reason: string } | null {
-  if (!isApiError(error) || error.status !== 400) {
+  if (
+    !isApiError(error) ||
+    !(error.status === 400 || (error.status === 422 && error.code === 'invalid_request'))
+  ) {
     return null;
   }
   const detail = error.details.find((d) => d.field !== null);

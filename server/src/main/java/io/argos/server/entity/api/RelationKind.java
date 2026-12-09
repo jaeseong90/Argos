@@ -19,7 +19,19 @@ public enum RelationKind {
    * database instance -> database cluster (an Aurora or RDS cluster member, a replica set member;
    * ADR-0011 C-301).
    */
-  MEMBER_OF("member_of");
+  MEMBER_OF("member_of"),
+  /** network interface -> network device (ADR-0011 C-307 (7)). */
+  INTERFACE_OF("interface_of"),
+  /**
+   * network interface -> network interface, from LLDP or CDP neighbours (both directions are
+   * recorded; ADR-0011 C-307 (7)).
+   */
+  CONNECTED_TO("connected_to"),
+  /**
+   * network device -> upstream network device, set by an administrator (LLDP only suggests it);
+   * topology inhibition follows it (ADR-0011 C-307 (13) PD-4).
+   */
+  DEPENDS_ON("depends_on");
 
   private final String key;
 

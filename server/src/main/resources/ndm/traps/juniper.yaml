@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for JUNIPER-CHASSIS-DEFINES-MIB / JUNIPER-MIB chassis notifications
+# (https://oidref.com/1.3.6.1.4.1.2636.4.1, https://oidref.com/1.3.6.1.4.1.2636.4.2) and
+# jnxContentsTable / jnxOperatingTable (https://oidref.com/1.3.6.1.4.1.2636.3.1).
+# Numeric OIDs only; names and MIB names are attribution. No MIB text is included.
+traps_version: 1
+group: juniper
+traps:
+  - oid: 1.3.6.1.4.1.2636.4.1.1
+    name: jnxPowerSupplyFailure
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.1
+    severity: critical
+    description: A power supply failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.2636.3.1.8.1.6, name: jnxContentsDescr }
+      - { oid: 1.3.6.1.4.1.2636.3.1.13.1.6, name: jnxOperatingState }
+  - oid: 1.3.6.1.4.1.2636.4.1.2
+    name: jnxFanFailure
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.2
+    severity: critical
+    description: A cooling fan failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.2636.3.1.8.1.6, name: jnxContentsDescr }
+      - { oid: 1.3.6.1.4.1.2636.3.1.13.1.6, name: jnxOperatingState }
+  - oid: 1.3.6.1.4.1.2636.4.1.3
+    name: jnxOverTemperature
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.3
+    severity: critical
+    description: A component is over its temperature threshold.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.2636.3.1.8.1.6, name: jnxContentsDescr }
+      - { oid: 1.3.6.1.4.1.2636.3.1.13.1.7, name: jnxOperatingTemp }
+  - oid: 1.3.6.1.4.1.2636.4.1.4
+    name: jnxRedundancySwitchover
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.4
+    severity: warning
+    description: A routing engine switchover happened.
+  - oid: 1.3.6.1.4.1.2636.4.1.5
+    name: jnxFruRemoval
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.5
+    severity: warning
+    description: A field-replaceable unit was removed.
+  - oid: 1.3.6.1.4.1.2636.4.1.6
+    name: jnxFruInsertion
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.6
+    severity: info
+    description: A field-replaceable unit was inserted.
+  - oid: 1.3.6.1.4.1.2636.4.1.7
+    name: jnxFruPowerOff
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.7
+    severity: warning
+    description: A field-replaceable unit was powered off.
+  - oid: 1.3.6.1.4.1.2636.4.1.8
+    name: jnxFruPowerOn
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.8
+    severity: info
+    description: A field-replaceable unit was powered on.
+  - oid: 1.3.6.1.4.1.2636.4.1.9
+    name: jnxFruFailed
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.9
+    severity: critical
+    description: A field-replaceable unit failed.
+  - oid: 1.3.6.1.4.1.2636.4.1.10
+    name: jnxFruOffline
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.10
+    severity: warning
+    description: A field-replaceable unit went offline.
+  - oid: 1.3.6.1.4.1.2636.4.1.11
+    name: jnxFruOnline
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.11
+    severity: info
+    description: A field-replaceable unit came online.
+  - oid: 1.3.6.1.4.1.2636.4.1.12
+    name: jnxFruCheck
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.1.12
+    severity: warning
+    description: A field-replaceable unit needs to be checked.
+  - oid: 1.3.6.1.4.1.2636.4.2.1
+    name: jnxPowerSupplyOK
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.2.1
+    severity: info
+    description: A power supply recovered.
+  - oid: 1.3.6.1.4.1.2636.4.2.2
+    name: jnxFanOK
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.2.2
+    severity: info
+    description: A cooling fan recovered.
+  - oid: 1.3.6.1.4.1.2636.4.2.3
+    name: jnxTemperatureOK
+    mib: JUNIPER-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.2636.4.2.3
+    severity: info
+    description: A component is back under its temperature threshold.

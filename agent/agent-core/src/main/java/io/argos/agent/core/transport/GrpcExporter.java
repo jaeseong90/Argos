@@ -6,6 +6,7 @@ import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.export.QueueExporter;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.metric.LivenessSignals;
 import io.argos.agent.core.trace.ProfileRecord;
 import io.argos.agent.core.trace.Sampler;
 import io.argos.agent.core.trace.TraceRuntime;
@@ -108,6 +109,16 @@ final class GrpcExporter
             new Backoff(),
             !settings.tls,
             settings.tls && settings.insecureSkipVerify);
+    // 10 §20.3, ADR-0011 C-320: a stall that ended sends a heartbeat at once (queued on argos-io).
+    final SessionClient early = this.session;
+    LivenessSignals.get()
+        .earlyTrigger(
+            new Runnable() {
+              @Override
+              public void run() {
+                early.heartbeatNow();
+              }
+            });
     this.sender =
         new Sender(
             parts.runtime.queues(),
@@ -267,6 +278,7 @@ final class GrpcExporter
     if (stopped) {
       return;
     }
+    LivenessSignals.get().earlyTrigger(null);
     stopped = true;
     sender.disable();
     session.close();
@@ -288,6 +300,10 @@ final class GrpcExporter
     // WO-16: the active snapshot period the server asks for (11 §3), read by argos-metrics.
     runtime.serverActiveSnapshotIntervalSeconds(hello.getActiveSnapshotIntervalS());
     agentSession.userIdSalt(hello.getUserIdSalt().toByteArray());
+    // ADR-0011 C-310, DSN-11-12: the additive features this server stores.
+    agentSession.serverFeatures(hello.getFeaturesList());
+    // C-310: JDBC_ISSUE steps only to a server that stores them (also for profiles queued before).
+    assembler.dropJdbcIssues(!agentSession.serverAccepts(AgentSession.JDBC_ISSUE_STEP));
     // WO-17, ADR-0010 C-231 (4): the values the server holds for this agent; applied on
     // argos-command (the kill switch at once), nothing reported back.
     dispatcher.helloConfig(hello.getConfigMap());
@@ -342,6 +358,8 @@ final class GrpcExporter
 
   @Override
   public Heartbeat.Builder fill(Heartbeat.Builder heartbeat) {
+    // 10 §20.3, ADR-0011 C-320: the busy evidence of the server's liveness judgement.
+    LivenessSignals.get().fill(heartbeat, false);
     return heartbeat
         .setActiveTransactions(runtime.activeRegistry().size())
         .setDroppedTotal(counters.droppedTotal())

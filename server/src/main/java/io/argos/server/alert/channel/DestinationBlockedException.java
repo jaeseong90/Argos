@@ -12,7 +12,8 @@ import io.argos.server.api.error.ErrorCode;
  * <p>Reasons: {@code invalid_url}, {@code scheme} (not https and http not allowed), {@code
  * userinfo}, {@code dns} (no address, or the lookup timed out), a blocked range of {@link
  * BlockedRanges} ({@code loopback}, {@code private}, {@code link_local}, ...) and {@code
- * own_address} (an address of this server or of its public origin).
+ * own_address} (an address of this server or of its public origin); {@code invalid_host} for a
+ * malformed SNMP receiver host or port.
  */
 public final class DestinationBlockedException extends ApiException {
 
@@ -20,11 +21,24 @@ public final class DestinationBlockedException extends ApiException {
 
   private final String reason;
 
-  /** The exception with a fixed reason code. */
+  /** The exception with a fixed reason code, about the field {@code target}. */
   public DestinationBlockedException(String reason) {
+    this("target", reason);
+  }
+
+  /**
+   * The exception with a fixed reason code about another field: {@code api_base} of a Telegram
+   * channel, {@code host} of an SNMP trap channel (12 §5.14.2, C-316).
+   */
+  public DestinationBlockedException(String field, String reason) {
     super(ErrorCode.WEBHOOK_DESTINATION_BLOCKED, "The destination is not allowed");
     this.reason = reason;
-    detail("target", reason);
+    detail(field, reason);
+  }
+
+  /** The same refusal about {@code field}. */
+  public DestinationBlockedException about(String field) {
+    return new DestinationBlockedException(field, reason);
   }
 
   /** The reason code. */

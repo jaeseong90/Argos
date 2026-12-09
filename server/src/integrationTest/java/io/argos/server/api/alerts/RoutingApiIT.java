@@ -286,7 +286,10 @@ class RoutingApiIT {
     assertThat(full.json().path("error").path("code").asString()).isEqualTo("limit_exceeded");
     assertThat(details(full)).containsEntry("policies", "max_100");
 
-    for (int i = 0; i < 50; i++) {
+    // The default network inhibition rules of PG V036 (docs/24 section 10) count toward the 50.
+    int existingInhibitions = viewer.get(BASE + "/inhibitions").json().path("data").size();
+    assertThat(existingInhibitions).isLessThan(50);
+    for (int i = existingInhibitions; i < 50; i++) {
       ApiResponse r = operator.post(BASE + "/inhibitions", inhibition("i" + i));
       assertThat(r.status()).as(r.toString()).isEqualTo(201);
     }
@@ -418,7 +421,14 @@ class RoutingApiIT {
     assertThat(viewer.post(BASE + "/preview", Map.of()).status()).isEqualTo(400);
     assertThat(details(viewer.post(BASE + "/preview", Map.of("labels", Map.of("Bad", "x")))))
         .containsEntry("labels.Bad", "invalid_key");
-    assertThat(viewer.get(BASE + "/inhibitions").json().path("data").size()).isEqualTo(1);
+    // Network device monitoring inserts default inhibition rules with fixed 6e646d00- ids (V036).
+    int own = 0;
+    for (JsonNode inh : viewer.get(BASE + "/inhibitions").json().path("data")) {
+      if (!inh.path("inhibition_id").asString().startsWith("6e646d00-")) {
+        own++;
+      }
+    }
+    assertThat(own).isEqualTo(1);
     assertThat(operator.delete(BASE + "/inhibitions/" + inhibitionId).status()).isEqualTo(204);
   }
 }

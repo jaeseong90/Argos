@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: RFC 3433 (ENTITY-SENSOR-MIB entPhySensorTable), RFC 6933 (ENTITY-MIB entPhysicalName).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: entity-sensor
+version: 1
+description: >-
+  Sensors of the physical entities (ENTITY-SENSOR-MIB, RFC 3433). Values are scaled by the sensor's
+  scale and precision; labels are the entPhysicalName of the same index.
+metrics:
+  - name: snmp_temperature_celsius
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 8 }   # celsius(8)
+    kind: gauge
+    unit: celsius
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_temperature_status
+    source: "ENTITY-SENSOR-MIB::entPhySensorOperStatus"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.5
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 8 }
+    kind: gauge
+    status_map: { 1: ok, 2: unknown, 3: critical }        # ok, unavailable, nonoperational
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_fan_speed_rpm
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 10 }  # rpm(10)
+    kind: gauge
+    unit: rpm
+    transform: entity_sensor
+    labels:
+      fan:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_fan_status
+    source: "ENTITY-SENSOR-MIB::entPhySensorOperStatus"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.5
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 10 }
+    kind: gauge
+    status_map: { 1: ok, 2: unknown, 3: critical }
+    labels:
+      fan:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_voltage_volts
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, in: [3, 4] }  # voltsAC(3), voltsDC(4)
+    kind: gauge
+    unit: volts
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_current_amperes
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 5 }   # amperes(5)
+    kind: gauge
+    unit: amperes
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_power_watts
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 6 }   # watts(6)
+    kind: gauge
+    unit: watts
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_humidity_percent
+    source: "ENTITY-SENSOR-MIB::entPhySensorValue"
+    ref: https://www.rfc-editor.org/rfc/rfc3433.html
+    table: 1.3.6.1.2.1.99.1.1
+    column: 1.3.6.1.2.1.99.1.1.1.4
+    filter: { column: 1.3.6.1.2.1.99.1.1.1.1, equals: 9 }   # percentRH(9)
+    kind: gauge
+    unit: percent
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }

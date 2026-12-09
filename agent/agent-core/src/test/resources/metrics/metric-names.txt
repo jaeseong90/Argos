@@ -40,6 +40,14 @@ gauge tomcat_connections_current{connector}
 gauge tomcat_connections_max{connector}
 gauge argos_http_inflight_max{}
 
+# --- JDBC resource tracking (JdbcLeakTracker, ADR-0011 C-310, 10 §20.1) ---
+counter jdbc_resource_issues_total{kind,pool}
+gauge jdbc_connections_held_long{pool}
+counter argos_agent_jdbc_track_overflow_total{}
+counter argos_agent_jdbc_track_collected_total{}
+counter argos_agent_jdbc_stack_captures_total{}
+counter argos_agent_jdbc_stack_disabled_total{}
+
 # --- System and container (SystemMetrics, CgroupReader) ---
 gauge system_cpu_usage_ratio{}
 gauge system_memory_used_bytes{}

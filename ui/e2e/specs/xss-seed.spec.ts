@@ -754,6 +754,36 @@ async function firstDatabase(api: ApiSession): Promise<string> {
   }
 }
 
+/**
+ * The busiest query and a current session of database `entityId` (ADR-0011 C-306), or well-formed
+ * values of none when the database is not monitored or the server does not offer the readers.
+ */
+async function databaseSamples(
+  api: ApiSession,
+  entityId: string,
+): Promise<{ signature: string; sampleId: string }> {
+  const id = encodeURIComponent(entityId);
+  let signature = '1';
+  let sampleId = '1';
+  try {
+    const queries = await api.data<{ signature: string }[]>(`/databases/${id}/dbm/queries`, {
+      limit: 1,
+    });
+    signature = queries.find((q) => q.signature !== '0')?.signature ?? signature;
+  } catch {
+    // Not monitored or not offered: the query page's not-found state.
+  }
+  try {
+    const activity = await api.data<{ sessions?: { session_id: string }[] }>(
+      `/databases/${id}/dbm/activity`,
+    );
+    sampleId = activity.sessions?.[0]?.session_id ?? sampleId;
+  } catch {
+    // Not monitored or not offered: the sample page's not-found state.
+  }
+  return { signature, sampleId };
+}
+
 async function routeParams(
   seed: SeedManifest,
   api: ApiSession,
@@ -811,6 +841,7 @@ async function routeParams(
     txId = d?.tx_id ?? '';
     txTs = d?.ts ?? '';
   }
+  const database = await firstDatabase(api);
   return {
     appId: app.app_id,
     txId,
@@ -827,7 +858,8 @@ async function routeParams(
     reportId: await payloadReport(seed, api, app.app_id),
     incidentId: await payloadIncident(seed, api),
     sloId: await payloadSlo(seed, api),
-    entityId: await firstDatabase(api),
+    entityId: database,
+    ...(await databaseSamples(api, database)),
     from: app.from,
     to: app.to,
   };

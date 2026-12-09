@@ -132,7 +132,8 @@
     "countExecutions": "Executions",
     "countCalls": "Calls",
     "countOccurrences": "Occurrences",
-    "connect_failuresShort": "Conn. failures"
+    "connect_failuresShort": "Conn. failures",
+    "dbm": "DB monitoring"
   },
   "breakdown": {
     "byVersion": "By version",
@@ -188,7 +189,9 @@
     "errorRate": "{{rate}} of executions",
     "total": "Total time",
     "totalParts": "execution [[exec]] · fetch [[fetch]]",
-    "waitNote": "Connection wait: [[wait]]."
+    "waitNote": "Connection wait: [[wait]].",
+    "dbmLink": "Query",
+    "dbmOpen": "Open in database monitoring"
   },
   "external": {
     "title": "External calls",
@@ -548,5 +551,50 @@
     "p95": "p95 response time",
     "show": "Show charts",
     "hide": "Hide charts"
+  },
+  "jdbc": {
+    "tabsLabel": "SQL views",
+    "tabSql": "SQL",
+    "tabIssues": "Resource issues",
+    "description": "JDBC connections and statements that were not closed, missing commits, oversized fetches and connections held too long.",
+    "caption": "JDBC resource issues",
+    "totalsLabel": "Transactions with each issue",
+    "heldNow_one": "{{count}} connection held long right now",
+    "heldNow_other": "{{count}} connections held long right now",
+    "clamped": "This view covers at most 7 days: showing the last 7 days of the selected range.",
+    "retention": "Part of the range is older than the profile retention: issue groups cover only the retained part.",
+    "sampleNote": "Totals count every transaction. Groups come from profiled transactions only, so their counts are a sample.",
+    "groupLabel": "Group issues by",
+    "group": {
+      "kind": "Kind",
+      "sql": "SQL",
+      "pool": "Pool",
+      "service": "Service"
+    },
+    "columns": {
+      "kind": "Issue",
+      "name": "SQL or pool",
+      "service": "Service",
+      "db": "Database",
+      "count": "Occurrences",
+      "transactions": "Transactions",
+      "maxHeld": "Longest hold",
+      "maxRows": "Most rows",
+      "first": "First seen",
+      "last": "Last seen",
+      "example": "Example",
+      "stack": "Acquisition stack"
+    },
+    "example": "Open transaction",
+    "stackYes": "Captured",
+    "stackNo": "None",
+    "groupsEmpty": "No issue in the profiled transactions of this range.",
+    "emptyTitle": "No JDBC resource issues in the selected range.",
+    "emptyDescription": "Widen the range, or check that the agent reports JDBC issues (jdbc.leak settings).",
+    "outsideTitle": "Connections held outside a transaction",
+    "outsideDescription": "Batches and schedulers that kept a connection past the threshold, from agent events.",
+    "outsideEmpty": "None in this range.",
+    "outsideHeld": "held {{seconds}} s, {{count}} connections",
+    "outsideInstance": "instance {{id}}"
   }
 }

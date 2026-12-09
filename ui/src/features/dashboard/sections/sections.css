@@ -84,6 +84,12 @@
   background: var(--status-stale-bg);
 }
 
+/* BUSY (ADR-0011 C-320): alive but paused, a faint purple tint. */
+.dashboard-instance-tile--busy {
+  border-color: var(--status-busy-border);
+  background: var(--status-busy-bg);
+}
+
 .dashboard-instance-tile--down {
   border-color: var(--status-down-border);
   background: var(--status-down-bg);

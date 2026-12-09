@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# req: N-16, N-20, SEC-55, SEC-73, SEC-74, SEC-75
+# req: N-16, N-20, SEC-55, SEC-73, SEC-74, SEC-75, C-307
 #
 # Static and `docker compose config` tests of the Compose files (docs/17 section 3; SEC-73, SEC-75,
 # SEC-55; ADR-0010 C-113, C-171): image references equal the single sources
@@ -136,6 +136,27 @@ mgmt_config() {
     || { echo "server ports: $(published "$(section "$out" server)")"; return 1; }
 }
 expect_exit 0 "SEC-55: compose.mgmt.yaml adds 127.0.0.1:8081 only" mgmt_config
+
+# T-SV-349a (ADR-0011 C-307 PD-1): the SNMP trap overlay publishes one UDP port to 9162, IPv4 by default.
+traps_config() {
+  local out s
+  out=$(env -u ARGOS_SNMP_TRAP_PORT -u ARGOS_SNMP_TRAP_BIND docker compose -f compose.yaml -f compose.snmp-traps.yaml config 2>&1)     || { echo "$out"; return 1; }
+  s=$(section "$out" server)
+  [[ "$(published "$s")" == "0.0.0.0:162->9162 0.0.0.0:8080->8080 0.0.0.0:9100->9100 " ]]     || { echo "server ports: $(published "$s")"; return 1; }
+  awk '/^    ports:/ { p = 1; next } p && /^    [a-z]/ { p = 0 } p && /target: 9162/ { t = 1 } t && /protocol: udp/ { ok = 1 } END { exit !ok }' <<<"$s"     || { echo "9162 is not UDP"; return 1; }
+  out=$(env ARGOS_SNMP_TRAP_PORT=1162 ARGOS_SNMP_TRAP_BIND=192.0.2.10 docker compose -f compose.yaml -f compose.snmp-traps.yaml config 2>&1)     || { echo "$out"; return 1; }
+  [[ "$(published "$(section "$out" server)")" == "0.0.0.0:8080->8080 0.0.0.0:9100->9100 192.0.2.10:1162->9162 " ]]     || { echo "server ports with variables: $(published "$(section "$out" server)")"; return 1; }
+}
+expect_exit 0 "T-SV-349a: compose.snmp-traps.yaml publishes \${ARGOS_SNMP_TRAP_BIND:-0.0.0.0}:\${ARGOS_SNMP_TRAP_PORT:-162}/udp to 9162 only" traps_config
+
+traps_files() {
+  local out
+  out=$(env -u ARGOS_SNMP_TRAPS sh ./argos-compose.sh files 2>&1) || { echo "$out"; return 1; }
+  if grep -q 'compose.snmp-traps.yaml' <<<"$out"; then echo "without ARGOS_SNMP_TRAPS: $out"; return 1; fi
+  out=$(env ARGOS_SNMP_TRAPS=true sh ./argos-compose.sh files 2>&1) || { echo "$out"; return 1; }
+  grep -q -- '-f compose.snmp-traps.yaml' <<<"$out" || { echo "with ARGOS_SNMP_TRAPS=true: $out"; return 1; }
+}
+expect_exit 0 "T-SV-349a: argos-compose.sh adds compose.snmp-traps.yaml only when ARGOS_SNMP_TRAPS=true" traps_files
 
 audit_account() {
   local out s

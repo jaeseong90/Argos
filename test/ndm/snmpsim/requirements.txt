@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Python packages of the snmpsim test image (test/ndm/snmpsim/Dockerfile; development only, never
+# shipped). Every requirement is pinned to one version and to the SHA-256 of its wheels on PyPI
+# (pip install --require-hashes --only-binary=:all:): the pure-Python wheels and the manylinux
+# x86_64 and aarch64 wheels of the native ones. Hashes taken from the PyPI JSON API on 2026-12-08.
+#
+#   snmpsim      BSD-2-Clause                 SNMP agent simulator (https://github.com/lextudio/snmpsim)
+#   pysnmp       BSD-2-Clause                 SNMP engine of snmpsim
+#   pyasn1       BSD-2-Clause                 ASN.1/BER of pysnmp
+#   cryptography Apache-2.0 OR BSD-3-Clause   DES and AES privacy of pysnmp
+#   cffi         MIT-0                        native bindings of cryptography
+#   pycparser    BSD-3-Clause                 C parser of cffi
+#
+# Licence records: docs/licenses/dev-only.md (tool:snmpsim-image).
+snmpsim==1.3.0 \
+    --hash=sha256:b973dd6bc135f66935c308434fd5e269d325c200576b0b3b771055c1830f220d
+pysnmp==7.1.35 \
+    --hash=sha256:b84aa607e213d8d8ee063bad76c4083939072135a67b3d60c50b3be31b92af30
+pyasn1==0.6.5 \
+    --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587
+cryptography==51.0.1 \
+    --hash=sha256:51cc4746ce08b4c6eb6d923e2951e020f4caf4f42a9859a9e24a6fa9ca448536 \
+    --hash=sha256:aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 \
+    --hash=sha256:ebbced27e4707c8871ba65533b3375a2686592f14a5e928d8006ecce8d548c95 \
+    --hash=sha256:da039a0be9bf0d9f45d9993dc73335791f254049fb0acedf83b8af86d6dd99d4 \
+    --hash=sha256:5aab91224c3816f77309554a2ffa0d00df12c335fee028e17d448678a2bd71c3 \
+    --hash=sha256:17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54 \
+    --hash=sha256:1910e35b139d9521455c7883e17b07d11a47ecbf45c75abf31324e27b0987eae \
+    --hash=sha256:b5490f60ed5d4f30ac82248c09ed32fbf9c6db71d1bf71037063e4bbd7fce94f \
+    --hash=sha256:ac0637b46738379d47752aba8beeb081fb5872e185616037a9879d5c3bf9d1cd \
+    --hash=sha256:a9ce87e3b7c2c61e1372b350b2456e8944704f816fb1d9c16e884e783bf013e3 \
+    --hash=sha256:e144bf3a24ddf7aeec2310e9ffb56d55fc690e8a2e6f6c1b4bb6a565acc152ce \
+    --hash=sha256:0555f595f0c11827b2560d7f426cb8e7f149647fea4c51c459145864aca46d4c
+cffi==2.1.1 \
+    --hash=sha256:68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890 \
+    --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e

@@ -9,19 +9,21 @@ import type { OverviewApp } from '../../api/overview';
 import { z } from '../../app/zod';
 import { normalizeStatus, type InstanceStatus } from '../../components/StatusBadge';
 
-/** A status as the UI knows it (anything the API sends outside the four is UNKNOWN). */
+/** A status as the UI knows it (anything the API sends outside the five is UNKNOWN). */
 export type RowStatus = InstanceStatus | 'UNKNOWN';
 
 /**
- * Rank of a status, worst first (0 = DOWN): DOWN > STALE > WARN (docs/14 §4.2 "최악 기준"). An
- * unknown value ranks between WARN and UP: it is not healthy, but nothing says how bad it is.
+ * Rank of a status, worst first (0 = DOWN): DOWN > STALE > BUSY > WARN (docs/14 §4.2 "최악 기준",
+ * BUSY since ADR-0011 C-321). An unknown value ranks between WARN and UP: it is not healthy, but
+ * nothing says how bad it is.
  */
 const STATUS_RANK: Readonly<Record<RowStatus, number>> = {
   DOWN: 0,
   STALE: 1,
-  WARN: 2,
-  UNKNOWN: 3,
-  UP: 4,
+  BUSY: 2,
+  WARN: 3,
+  UNKNOWN: 4,
+  UP: 5,
 };
 
 /** The rank of an API status string (0 = worst). */
@@ -90,6 +92,8 @@ export interface StatusSummary {
   readonly warn: number;
   readonly down: number;
   readonly stale: number;
+  /** Applications whose worst instance is BUSY (alive, paused; ADR-0011 C-321). */
+  readonly busy: number;
   /** Applications whose status the UI does not know (counted in `apps` only). */
   readonly unknown: number;
   /** Σ instances.up (UP or WARN instances, docs/14 §4.2). */
@@ -106,6 +110,7 @@ export function statusSummary(
   let warn = 0;
   let down = 0;
   let stale = 0;
+  let busy = 0;
   let unknown = 0;
   let instancesUp = 0;
   let instancesTotal = 0;
@@ -123,6 +128,9 @@ export function statusSummary(
       case 'STALE':
         stale += 1;
         break;
+      case 'BUSY':
+        busy += 1;
+        break;
       case 'UNKNOWN':
         unknown += 1;
         break;
@@ -130,7 +138,17 @@ export function statusSummary(
     instancesUp += Math.max(0, finite(app.instances.up) ?? 0);
     instancesTotal += Math.max(0, finite(app.instances.total) ?? 0);
   }
-  return { apps: apps.length, up, warn, down, stale, unknown, instancesUp, instancesTotal };
+  return {
+    apps: apps.length,
+    up,
+    warn,
+    down,
+    stale,
+    busy,
+    unknown,
+    instancesUp,
+    instancesTotal,
+  };
 }
 
 /** An application with running batch transactions (the right column's "running batches"). */

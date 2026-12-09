@@ -129,7 +129,7 @@ describe('instance tiles (05 §2.3-3, F-S28)', () => {
     ]);
     const expected = [
       ['dashboard-instance-tile--up', 'UP', 'status-badge--up', 'Up'],
-      ['dashboard-instance-tile--stale', 'STALE', 'status-badge--stale', 'Not responding'],
+      ['dashboard-instance-tile--stale', 'STALE', 'status-badge--stale', 'Suspected down'],
       ['dashboard-instance-tile--down', 'DOWN', 'status-badge--down', 'Down'],
       ['dashboard-instance-tile--warn', 'WARN', 'status-badge--warn', 'Warning'],
     ] as const;

@@ -34,6 +34,7 @@ import { addCellFilter, type CellFilter, type FilterSpec } from '../../component
 import { LoadingState } from '../../components/LoadingState';
 import { Notice } from '../../components/Notice';
 import { PageHeader } from '../../components/PageHeader';
+import { SafeText } from '../../components/SafeText';
 import { Segmented } from '../../components/Segmented';
 import { normalizeStatus } from '../../components/StatusBadge';
 import { useFormat } from '../../i18n/format';
@@ -42,9 +43,10 @@ import { useAppId } from '../../routes/navigation';
 import { screenById, screenPath } from '../../routes/screens';
 import { toUrlFilters } from '../../state/filters';
 import { useUiStore } from '../../state/uiStore';
-import { carriedQuery, CommonQ, FILTER_MAX, type Filter } from '../../state/urlState';
+import { ActiveQ, carriedQuery, FILTER_MAX, type Filter } from '../../state/urlState';
 import { useUrlState } from '../../state/useUrlState';
 
+import { ActiveDetailPanel } from './ActiveDetailPanel';
 import { ActiveGuide } from './ActiveGuide';
 import { ActiveSummary, RuleLink } from './ActiveSummary';
 import { BandLegend } from './bands';
@@ -67,6 +69,15 @@ import {
   type Thresholds,
 } from './model';
 import { instanceHref, RowActions } from './RowActions';
+import {
+  ACTIVE_VIEWS,
+  groupRunning,
+  httpColumns,
+  lacksStepDetail,
+  sqlColumns,
+  viewItems,
+  type ActiveView,
+} from './runningViews';
 import {
   operatorThresholds,
   readStoredThresholds,
@@ -124,7 +135,9 @@ export function ActivePage() {
   const format = useFormat();
   const navigate = useNavigate();
   const appId = useAppId();
-  const { state, set } = useUrlState(CommonQ);
+  const { state, set } = useUrlState(ActiveQ);
+  const view: ActiveView = state.view;
+  const [grouped, setGrouped] = useState(false);
   const filters = state.filters;
   const kind = state.kind;
   const snapshot = useActiveSnapshot(appId);
@@ -191,7 +204,13 @@ export function ActivePage() {
   );
 
   const filtered = useMemo(() => filterItems(items, filters, kind), [items, filters, kind]);
-  const rows = filtered.items;
+  // docs/15 §9.6 (C-319): the view narrows the list to running SQL or running external calls.
+  const rows = useMemo(() => viewItems(filtered.items, view), [filtered.items, view]);
+  const oldAgents = view !== 'all' && lacksStepDetail(rows);
+  const groups = useMemo(
+    () => (view === 'all' || !grouped ? null : groupRunning(rows, view)),
+    [rows, view, grouped],
+  );
 
   // Chip names: instance ids and service keys are keys (docs/14 §6), states are codes.
   const serviceNames = useMemo(() => {
@@ -277,17 +296,21 @@ export function ActivePage() {
     [appId, time, live, carriedKind, env, kiosk],
   );
 
-  const columns = useMemo(
-    () =>
-      activeColumns({
-        t,
-        format,
-        thresholds,
-        instances: instanceMap,
-        ...(instanceLink === undefined ? {} : { instanceHref: instanceLink }),
-      }),
-    [t, format, thresholds, instanceMap, instanceLink],
-  );
+  const columns = useMemo(() => {
+    if (view === 'sql') {
+      return sqlColumns({ t, format, thresholds, instances: instanceMap });
+    }
+    if (view === 'http') {
+      return httpColumns({ t, format, thresholds, instances: instanceMap });
+    }
+    return activeColumns({
+      t,
+      format,
+      thresholds,
+      instances: instanceMap,
+      ...(instanceLink === undefined ? {} : { instanceHref: instanceLink }),
+    });
+  }, [view, t, format, thresholds, instanceMap, instanceLink]);
 
   const currentState = selectedState(filters);
   const stateChoice: StateChoice =
@@ -484,37 +507,106 @@ export function ActivePage() {
               title={t('active:table.caption')}
               description={t('active:table.description')}
               toolbar={
-                <Segmented<StateChoice>
-                  ariaLabel={t('active:state.filterLabel')}
-                  value={stateChoice}
-                  onChange={(next) => {
-                    chooseState(next === 'all' ? null : next);
-                  }}
-                  options={STATE_CHOICES.map((code) => ({
-                    value: code,
-                    label: code === 'all' ? t('active:state.all') : t(STATE_LABEL_KEYS[code]),
-                    'data-testid': `active-state-filter-${code}`,
-                  }))}
-                  className="active-page__states"
-                  data-testid="active-state-filter"
-                />
+                <div className="active-page__list-toolbar">
+                  <Segmented<ActiveView>
+                    ariaLabel={t('active:view.label')}
+                    value={view}
+                    onChange={(next) => {
+                      setGrouped(false);
+                      set({ view: next }, { replace: false });
+                    }}
+                    options={ACTIVE_VIEWS.map((code) => ({
+                      value: code,
+                      label: t(`active:view.${code}`),
+                      'data-testid': `active-view-${code}`,
+                    }))}
+                    data-testid="active-view"
+                  />
+                  {view === 'all' ? (
+                    <Segmented<StateChoice>
+                      ariaLabel={t('active:state.filterLabel')}
+                      value={stateChoice}
+                      onChange={(next) => {
+                        chooseState(next === 'all' ? null : next);
+                      }}
+                      options={STATE_CHOICES.map((code) => ({
+                        value: code,
+                        label: code === 'all' ? t('active:state.all') : t(STATE_LABEL_KEYS[code]),
+                        'data-testid': `active-state-filter-${code}`,
+                      }))}
+                      className="active-page__states"
+                      data-testid="active-state-filter"
+                    />
+                  ) : (
+                    <label className="active-page__group">
+                      <input
+                        type="checkbox"
+                        checked={grouped}
+                        onChange={(event) => {
+                          setGrouped(event.target.checked);
+                        }}
+                        data-testid="active-group-toggle"
+                      />
+                      {view === 'sql' ? t('active:view.groupSql') : t('active:view.groupHost')}
+                    </label>
+                  )}
+                </div>
               }
               flush
             >
+              {oldAgents ? (
+                <Notice tone="muted" data-testid="active-old-agent">
+                  {t('active:view.oldAgent')}
+                </Notice>
+              ) : null}
               {selectedItem === null ? null : (
-                <RowActions
-                  appId={appId}
-                  item={selectedItem}
-                  running={selectedNow !== null}
-                  current={state}
-                  onClear={() => {
-                    setSelection(null);
-                  }}
-                />
+                <>
+                  <RowActions
+                    appId={appId}
+                    item={selectedItem}
+                    running={selectedNow !== null}
+                    current={state}
+                    onClear={() => {
+                      setSelection(null);
+                    }}
+                  />
+                  <ActiveDetailPanel
+                    key={itemKey(selectedItem)}
+                    appId={appId}
+                    item={selectedItem}
+                    running={selectedNow !== null}
+                  />
+                </>
               )}
-              <div data-testid="active-table">
+              {groups === null ? null : (
+                <table className="active-groups" data-testid="active-groups">
+                  <thead>
+                    <tr>
+                      <th scope="col">
+                        {view === 'sql' ? t('active:running.statement') : t('active:running.host')}
+                      </th>
+                      <th scope="col">{t('active:view.groupCount')}</th>
+                      <th scope="col">{t('active:view.groupLongest')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.map((group, index) => (
+                      <tr key={group.key} data-testid={`active-group-${String(index)}`}>
+                        <td>
+                          <SafeText value={group.label} mono={view === 'sql'} />
+                        </td>
+                        <td data-value={group.count}>{format.number(group.count)}</td>
+                        <td data-value={group.longestMs}>{format.duration(group.longestMs)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <div data-testid="active-table" hidden={groups !== null}>
                 <DataTable<ActiveItem>
-                  tableId="active"
+                  // A view has its own columns: a new table keeps no column state of another.
+                  key={view}
+                  tableId={view === 'all' ? 'active' : `active-${view}`}
                   caption={t('active:table.caption')}
                   columns={columns}
                   rows={rows}

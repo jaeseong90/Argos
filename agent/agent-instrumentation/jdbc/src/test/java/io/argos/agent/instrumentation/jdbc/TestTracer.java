@@ -2,7 +2,9 @@
 package io.argos.agent.instrumentation.jdbc;
 
 import io.argos.agent.bootstrap.CaptureConfig;
+import io.argos.agent.bootstrap.ConnTrack;
 import io.argos.agent.bootstrap.DictKind;
+import io.argos.agent.bootstrap.FetchState;
 import io.argos.agent.bootstrap.Scope;
 import io.argos.agent.bootstrap.SqlState;
 import io.argos.agent.bootstrap.TraceContext;
@@ -286,5 +288,47 @@ final class TestTracer implements Tracer {
   @Override
   public CaptureConfig capture() {
     return delegate.capture();
+  }
+
+  /**
+   * True: the JDBC resource tracking calls (10 §20.1) reach the core; false (default): they keep
+   * the {@link Tracer} defaults (nothing tracked), so the tests of the SQL, DBC and COMMIT steps
+   * see the steps of the tracking-off case (T-AG-110a: steps unchanged).
+   */
+  volatile boolean jdbcTracking;
+
+  @Override
+  public ConnTrack jdbcBorrow(
+      TraceContext ctx,
+      Object dataSource,
+      Object connection,
+      long poolId,
+      long targetId,
+      int dbcSeq,
+      long borrowNanos) {
+    return jdbcTracking
+        ? delegate.jdbcBorrow(ctx, dataSource, connection, poolId, targetId, dbcSeq, borrowNanos)
+        : null;
+  }
+
+  @Override
+  public void jdbcReturn(ConnTrack track) {
+    if (jdbcTracking) {
+      delegate.jdbcReturn(track);
+    }
+  }
+
+  @Override
+  public void jdbcExecuted(SqlState state, int seq) {
+    if (jdbcTracking) {
+      delegate.jdbcExecuted(state, seq);
+    }
+  }
+
+  @Override
+  public void jdbcFetchExcess(TraceContext ctx, FetchState fetch, long nowNanos) {
+    if (jdbcTracking) {
+      delegate.jdbcFetchExcess(ctx, fetch, nowNanos);
+    }
   }
 }

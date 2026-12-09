@@ -50,5 +50,7 @@ public final class CommitRollbackAdvice {
     if (outermost) {
       JdbcHelper.transactionEnd(context, connection, method, start, error);
     }
+    // 10 §20.1, C-311: at every level, the borrow of this connection object is clean again.
+    JdbcHelper.committed(connection, error);
   }
 }

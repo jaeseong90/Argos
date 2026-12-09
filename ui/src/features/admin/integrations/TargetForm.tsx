@@ -37,6 +37,7 @@ import { ErrorState } from '../../../components/ErrorState';
 import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
+import { InstallSqlFormStep } from '../../databases/dbm/InstallSqlSection';
 
 import { Drawer, StatusPill, useReasonText } from './parts';
 
@@ -699,6 +700,8 @@ export function TargetForm({
           {t('integrations:warning.cluster_endpoint_host')}
         </Notice>
       ) : null}
+      {/* Before the items: the setup SQL the DBA runs once (docs/21 §5.1, ADR-0011 C-306). */}
+      <InstallSqlFormStep vendor={s.vendor} variant={s.variant} />
       {items.length === 0 ? null : (
         <fieldset className="admin-panel">
           <legend className="admin-panel__title">{t('integrations:form.items')}</legend>

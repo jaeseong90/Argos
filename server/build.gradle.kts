@@ -86,6 +86,8 @@ dependencies {
   // No grpc-services: no reflection and no gRPC health service (16 §4.1, 12 open item 9,
   // ADR-0010 C-130 (5)). Caffeine (token cache) is already above (WO-24).
   implementation(project(":proto"))
+  // DBM (ADR-0011 C-297): the agent's SQL normalizer for query signatures and masked texts.
+  implementation(project(":sql-normalizer"))
   implementation(platform(libs.grpc.bom))
   implementation(platform(libs.netty.bom))
   implementation(libs.grpc.netty)
@@ -99,6 +101,9 @@ dependencies {
   // WO-25: alert windows (12 §5.2, DSN-12-07): per-second HdrHistogram buckets merged for the
   // percentiles of a rule window. Already on the runtime classpath through Micrometer (same version).
   implementation(libs.server.hdrhistogram)
+  // Network device monitoring (ADR-0011 C-307 (11), docs/24 section 15): SNMP4J core (Apache-2.0,
+  // no dependencies) for polling and traps. Only io.argos.server.ndm.snmp4j imports it (T-SEC-116).
+  implementation(libs.server.snmp4j)
 
   testFixturesImplementation(platform(libs.spring.boot.bom))
   testFixturesApi(project(":test:storage:clickhouse-support"))
@@ -125,6 +130,20 @@ dependencies {
   // the development command loadQueryTestData below. A development-only project (never shipped);
   // no new external artifact.
   testFixturesApi(project(":test:storage:generator"))
+  // testing.snmp (ADR-0011 C-307, docs/24 section 16.1): FakeSnmpAgent, an in-JVM SNMP agent on
+  // SNMP4J core's CommandResponder (no SNMP4J-Agent). Same artifact as the server's.
+  testFixturesApi(libs.server.snmp4j)
+}
+
+// ADR-0011 C-307 (11), docs/24 section 15: SNMP4J core is the only SNMP4J module the server may
+// have. SNMP4J-SMI-PRO, AgentX, Model and CLT are commercial or GPL, SNMP4J-Agent is not used (the
+// fake agent is built on core); every other org.snmp4j module and com.agentpp fail resolution.
+configurations.configureEach {
+  resolutionStrategy.componentSelection.all {
+    if (candidate.group == "com.agentpp" || (candidate.group == "org.snmp4j" && candidate.module != "snmp4j")) {
+      reject("forbidden SNMP4J module (ADR-0011 C-307 (11)): only org.snmp4j:snmp4j is allowed")
+    }
+  }
 }
 
 testing {
@@ -284,6 +303,74 @@ tasks.named<Test>("integrationTest") {
     "argos.test.apiBenchReportDir",
     layout.buildDirectory.dir("reports/api-bench").get().asFile.absolutePath,
   )
+  // DBM PostgreSQL collector (ADR-0011 C-306, PostgresCollectorIT): default 9.6 and the newest two
+  // majors, -Pdbm.pg.versions=all for 9.6, 12, 14, 16, 17 and 18, or a list such as 12,16.
+  systemProperty("argos.test.pgVersions", providers.gradleProperty("dbm.pg.versions").getOrElse("default"))
+}
+
+// DBM MySQL collector (ADR-0011 C-306, MysqlCollectorIT): MySQL Connector/J (GPL-2.0 with the
+// Universal FOSS exception, docs/licenses/dev-only.md) never ships. The test puts two versions into a
+// driver directory of its own, as an operator does: 8.0.x for MySQL 5.6 and 5.7, 9.x for 8.0 and
+// later. One resolvable configuration per version (both in one would resolve to the newer); the
+// *RuntimeClasspath names put them under checkDevOnlyLicenses. MySQL versions: default 8.4 and 5.7,
+// -Pdbm.mysql.versions=all adds 5.6, 8.0, 9.x and MariaDB 11.4, or a list such as 5.6,9,mariadb.
+val itMysqlDriverConfigurations =
+  mapOf("8" to "8.0.33", "9" to "9.7.0").map { (major, version) ->
+    val scope = configurations.dependencyScope("itMysql${major}Driver")
+    dependencies {
+      add(scope.name, "com.mysql:mysql-connector-j:$version") { isTransitive = false }
+    }
+    configurations.resolvable("itMysql${major}RuntimeClasspath") {
+      extendsFrom(scope.get())
+      attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME)) }
+    }
+  }
+val itMysqlDrivers =
+  tasks.register<Sync>("itMysqlDrivers") {
+    group = "argos dev"
+    description = "Copies the dev-only MySQL Connector/J jars for MysqlCollectorIT."
+    itMysqlDriverConfigurations.forEach { from(it) }
+    into(layout.buildDirectory.dir("it-drivers/mysql"))
+  }
+tasks.named<Test>("integrationTest") {
+  inputs.files(itMysqlDrivers).withPropertyName("mysqlDrivers").withPathSensitivity(PathSensitivity.NAME_ONLY)
+  systemProperty(
+    "argos.test.mysqlDriverDir",
+    layout.buildDirectory.dir("it-drivers/mysql").get().asFile.absolutePath,
+  )
+  systemProperty("argos.test.mysqlVersions", providers.gradleProperty("dbm.mysql.versions").getOrElse("default"))
+}
+
+// DBM SQL Server and Oracle collectors (ADR-0011 C-306, SqlServerCollectorIT, OracleCollectorIT):
+// Oracle ojdbc (Oracle Free Use Terms and Conditions, docs/licenses/dev-only.md) never ships. The
+// test puts ojdbc11 (the version shop-boot3 already verifies) into a driver directory of its own, as
+// an operator does. SQL Server uses the shipped mssql-jdbc. Versions: SQL Server default 2022,
+// -Pdbm.mssql.versions=all adds 2017 and 2019 (or a list such as 2019,2022); Oracle default 23ai
+// Free, -Pdbm.oracle.versions=all adds XE 21c and 11g (or a list such as 21,11).
+val itOracleDriverScope = configurations.dependencyScope("itOracleDriver")
+dependencies {
+  add(itOracleDriverScope.name, "com.oracle.database.jdbc:ojdbc11:23.7.0.25.01") { isTransitive = false }
+}
+val itOracleDriverConfiguration =
+  configurations.resolvable("itOracleRuntimeClasspath") {
+    extendsFrom(itOracleDriverScope.get())
+    attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME)) }
+  }
+val itOracleDrivers =
+  tasks.register<Sync>("itOracleDrivers") {
+    group = "argos dev"
+    description = "Copies the dev-only Oracle ojdbc jar for OracleCollectorIT."
+    from(itOracleDriverConfiguration)
+    into(layout.buildDirectory.dir("it-drivers/oracle"))
+  }
+tasks.named<Test>("integrationTest") {
+  inputs.files(itOracleDrivers).withPropertyName("oracleDrivers").withPathSensitivity(PathSensitivity.NAME_ONLY)
+  systemProperty(
+    "argos.test.oracleDriverDir",
+    layout.buildDirectory.dir("it-drivers/oracle").get().asFile.absolutePath,
+  )
+  systemProperty("argos.test.mssqlVersions", providers.gradleProperty("dbm.mssql.versions").getOrElse("default"))
+  systemProperty("argos.test.oracleVersions", providers.gradleProperty("dbm.oracle.versions").getOrElse("default"))
 }
 
 // T-NFR-10c (WO-46, PiiSeedGrepSecurityTest): the PII seed grep runs the real agent jar on shop-boot3
@@ -498,10 +585,20 @@ val serverNotices =
         "https://github.com/prometheus/client_java/blob/v1.7.0/NOTICE",
       ),
     )
+    // ADR-0011 C-307 (11): the NOTICE of the SNMP4J distribution (the jar carries none).
+    noticeText(
+      "org.snmp4j:snmp4j",
+      "3.13.2",
+      UpstreamText(
+        "snmp4j-NOTICE.txt",
+        "https://snmp.app/dist/release/org/snmp4j/snmp4j/3.13.2/snmp4j-3.13.2-distribution.tar.gz (snmp4j-3.13.2/NOTICE)",
+      ),
+    )
   }
 
 /** Bundled projects whose upstream NOTICE must be in THIRD-PARTY-NOTICES (verifyServerJar). */
-val serverNoticeRequired = listOf("io.netty", "io.grpc", "io.perfmark:perfmark-api", "io.prometheus")
+val serverNoticeRequired =
+  listOf("io.netty", "io.grpc", "io.perfmark:perfmark-api", "io.prometheus", "org.snmp4j:snmp4j")
 
 // SBOM (SEC-70, 16 §10.1): every module of the runtime classpath, with the Argos protocol project.
 tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom") {

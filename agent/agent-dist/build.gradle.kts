@@ -313,7 +313,8 @@ val agentSbom =
     inputFile = tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom").flatMap { it.jsonOutput }
     timestamp = argosSourceDateInstant()
     requiredProjects =
-      listOf(ArgosProject.AGENT_BOOTSTRAP_PATH, ":agent:agent-core", ":proto") + instrumentationPaths
+      listOf(ArgosProject.AGENT_BOOTSTRAP_PATH, ":agent:agent-core", ":proto", ":sql-normalizer") +
+        instrumentationPaths
     outputFile = layout.buildDirectory.file("sbom/agent.cdx.json")
   }
 
@@ -571,11 +572,13 @@ tasks.check { dependsOn(verifyAgentJar) }
 // javadoc jar. Bootstrap API javadoc replaces the empty javadoc jar once the API exists (WO-10).
 val agentSourcesJar =
   tasks.register<Jar>("agentSourcesJar") {
-    description = "Sources jar of the published agent (agent-bootstrap and agent-core)."
+    description =
+      "Sources jar of the published agent (agent-bootstrap, agent-core and the shared SQL normalizer)."
     archiveFileName = "${ArgosProject.AGENT_ARTIFACT_ID}-$version-sources.jar"
     destinationDirectory = layout.buildDirectory.dir("libs")
     from(layout.settingsDirectory.dir("agent/agent-bootstrap/src/main/java"))
     from(layout.settingsDirectory.dir("agent/agent-core/src/main/java"))
+    from(layout.settingsDirectory.dir("sql-normalizer/src/main/java"))
   }
 
 val agentJavadocJar =

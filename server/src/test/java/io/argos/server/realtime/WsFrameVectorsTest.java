@@ -276,9 +276,52 @@ class WsFrameVectorsTest {
                     TargetType.INSTANCE,
                     12L,
                     Instant.ofEpochMilli(firedAt - 60_000),
-                    eventId))
+                    eventId),
+                "PENDING",
+                null,
+                null)
             .toJson());
     out.add(new Vector("push alert (FIRING, reason condition)", find(transport, "s4")));
+
+    // A transition whose notification a maintenance window holds (ADR-0011 C-313: the browser
+    // neither sounds nor notifies it; the push names the hold like the REST event).
+    UUID heldId = new UUID(0x0193_5a2b_7c00_7000L, 0x8000_0000_0000_0003L);
+    bus.publishAlert(
+        APP,
+        "prod",
+        firedAt,
+        new AlertPushEvent(
+                heldId,
+                firedAt,
+                APP,
+                "shop",
+                "prod",
+                TargetType.INSTANCE.wire(),
+                13L,
+                "host-b:8080",
+                new UUID(0x0193_5a2b_7c00_7000L, 0x8000_0000_0000_0002L),
+                "Error rate high",
+                "error_rate",
+                "warn",
+                "FIRING",
+                0.07,
+                0.05,
+                0,
+                "condition",
+                DeepLinks.alert(
+                    "https://argos.example.com",
+                    APP,
+                    "prod",
+                    TargetType.INSTANCE,
+                    13L,
+                    Instant.ofEpochMilli(firedAt - 60_000),
+                    heldId),
+                "PENDING",
+                new AlertPushEvent.HeldByMaintenance(
+                    new UUID(0x0193_5a2b_7c00_7000L, 0x8000_0000_0000_0004L), "Release window"),
+                null)
+            .toJson());
+    out.add(new Vector("push alert (FIRING, held by maintenance)", find(transport, "s4")));
 
     // admin (WO-26): an administrator's subscription to one command and the push of its state
     // transition as CommandRouter writes it (no result, no argument values).

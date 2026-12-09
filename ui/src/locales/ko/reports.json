@@ -235,7 +235,11 @@
   "channelType": {
     "email": "이메일",
     "slack": "Slack",
-    "webhook": "웹훅"
+    "webhook": "웹훅",
+    "teams": "Microsoft Teams",
+    "telegram": "Telegram",
+    "snmp_trap": "SNMP 트랩",
+    "webhook_template": "웹훅(본문 템플릿)"
   },
   "weekday": {
     "1": "월요일",

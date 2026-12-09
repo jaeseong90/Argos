@@ -57,6 +57,8 @@ class AgentConfigTest {
             "instrumentation.app-packages",
             "async.step",
             "active.snapshot-interval-seconds",
+            // The active detail (ADR-0011 C-319).
+            "active.detail-min-ms",
             "metrics.interval-seconds",
             "transaction.max-duration-ms",
             // Log collection (ADR-0010 C-280 (12)) and app Micrometer meters (C-279 (9)).
@@ -69,7 +71,10 @@ class AgentConfigTest {
             "metrics.micrometer.enabled",
             // GC events and JVM crash logs (ADR-0010 C-282 (1), (2)).
             "metrics.gc-events.enabled",
-            "diagnostics.crash-log.enabled");
+            "diagnostics.crash-log.enabled",
+            // JDBC resource tracking (ADR-0011 C-309~C-312, PM decision PJ-8).
+            "jdbc.leak.**",
+            "jdbc.fetch.*");
     assertThat(config.instrumentationAppPackages()).isEmpty();
     assertThat(config.serverToken().isPresent()).isFalse();
     assertThat(config.missingRequired()).containsExactly("server.address", "app.name");

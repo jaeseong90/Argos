@@ -33,6 +33,7 @@ FROM (
           AND (length({services:Array(UInt64)}) = 0 OR service_id IN {services:Array(UInt64)})
           AND (length({instances:Array(UInt32)}) = 0 OR instance_id IN {instances:Array(UInt32)})
           AND ({error:Int8} < 0 OR error = {error:Int8})
+          AND ({jdbc_mask:UInt8} = 0 OR bitAnd(jdbc_issues, {jdbc_mask:UInt8}) != 0)
           AND elapsed_ms >= {min_ms:UInt32} AND elapsed_ms <= {max_ms:UInt32}
           AND (error = 1 OR elapsed_ms >= {slow_ms:UInt32} OR cityHash64(tx_id) % {n:UInt64} = 0)
         ORDER BY special DESC, h, tx_id

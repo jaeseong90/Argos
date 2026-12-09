@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The collection outage seed (e2e/stack/seed/outage.ts) cuts until the API reports STALE, restores
-// the path, waits for UP and records the API's outage only when it matches the cut.
+// The collection outage seed (e2e/stack/seed/outage.ts) cuts until the API reports STALE, keeps the
+// cut 11 s longer (ADR-0011 C-321: a shorter suspicion is no outage), restores the path, waits for
+// UP and records the API's outage only when it matches the cut.
 import { describe, expect, it } from 'vitest';
 
 import { runOutage, type OutageApi } from './outage';
@@ -106,20 +107,22 @@ function options(f: Fake) {
 }
 
 describe('collection outage seed (WO-22, 05 §2.1-10)', () => {
-  it('cuts until STALE, thaws, waits for UP and records the matching API outage', async () => {
-    const f = fake(46_000, 3000, matching);
+  it('T-SV-020e cuts until STALE (12 s, C-320), holds 11 s more, thaws, waits for UP and records the matching API outage', async () => {
+    // The server defaults of C-320: STALE 12 s after the cut (was 46 s with the old 20 s stale-after
+    // of the E2E stack and 60 s by default).
+    const f = fake(12_000, 3000, matching);
     const outage = await runOutage(options(f));
-    expect(f.events).toEqual(['freeze@0', 'thaw@46000']);
+    expect(f.events).toEqual(['freeze@0', 'thaw@23000']);
     expect(outage).toEqual({
       app_id: 9,
       instance_id: 7,
       instance_name: 'e2e-shop-1',
       cut_at: '2030-01-01T00:00:00.000Z',
-      stale_seen_at: '2030-01-01T00:00:46.000Z',
-      thawed_at: '2030-01-01T00:00:46.000Z',
-      up_seen_at: '2030-01-01T00:00:50.000Z',
-      outage_from: '2030-01-01T00:00:46.000Z',
-      outage_to: '2030-01-01T00:00:47.000Z',
+      stale_seen_at: '2030-01-01T00:00:12.000Z',
+      thawed_at: '2030-01-01T00:00:23.000Z',
+      up_seen_at: '2030-01-01T00:00:27.000Z',
+      outage_from: '2030-01-01T00:00:12.000Z',
+      outage_to: '2030-01-01T00:00:24.000Z',
       reason: 'session_lost',
     });
     // The outage is read for [cut - 1 min, UP + 61 s) at whole seconds.
@@ -127,7 +130,7 @@ describe('collection outage seed (WO-22, 05 §2.1-10)', () => {
       path: '/apps/9/xlog',
       query: {
         from: '2029-12-31T23:59:00Z',
-        to: '2030-01-01T00:01:51Z',
+        to: '2030-01-01T00:01:28Z',
         kind: 'ALL',
         limit: 1,
         instance: ['7'],

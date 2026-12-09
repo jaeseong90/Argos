@@ -19,8 +19,12 @@ public final class MetricStoreLimits {
   /** Active series per metric name (C-295 (2)). */
   public static final int MAX_SERIES_PER_NAME = 50_000;
 
-  /** Active series in all: bounds the server's memory (about 100 bytes each). */
-  public static final int MAX_SERIES_TOTAL = 200_000;
+  /**
+   * Active series in all: bounds the server's memory (about 100 bytes each, about 60 MB). 600,000
+   * since network device monitoring (ADR-0011 C-307 (13) PD-3: 1,000 devices with 24 monitored
+   * interfaces of 19 series each need about 500,000); was 200,000.
+   */
+  public static final int MAX_SERIES_TOTAL = 600_000;
 
   /** Distinct metric names in the dictionary. */
   public static final int MAX_NAMES = 10_000;

@@ -3,6 +3,7 @@ package io.argos.agent.core.sql;
 
 import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.core.trace.Dictionary;
+import io.argos.sql.SqlDialect;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**

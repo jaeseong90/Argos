@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.argos.proto.v1.TransactionRecord;
 import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.metric.AlertSampleIntake;
+import io.argos.server.alert.templates.DefaultTemplates;
+import io.argos.server.alert.templates.DefaultTemplates.Template;
 import io.argos.server.auth.Role;
 import io.argos.server.session.api.InstanceState;
 import io.argos.server.session.api.InstanceStateChange;
@@ -240,15 +242,22 @@ class AlertsApiIT {
   @Test
   @Order(3)
   @DisplayName(
-      "T-SV-033 GET /alerts/templates lists the 16 templates (14 + stuck request + JVM crash);"
-          + " apply creates the"
-          + " application"
-          + " rules once and skips them the second time")
+      "T-SV-033 GET /alerts/templates lists every template of the catalogue (APM, JVM crash,"
+          + " database, JDBC, network); apply creates the application rules once and skips them"
+          + " the second time")
   void templates() throws Exception {
     ApiResponse list = viewer.get("/api/v1/alerts/templates");
     assertThat(list.status()).isEqualTo(200);
-    // 14 of 01 Appendix A and the JVM crash template (ADR-0010 C-282 (2)).
-    assertThat(list.json().path("data")).hasSize(16);
+    // The whole catalogue in its order: 01 Appendix A, the stuck request and JVM crash templates
+    // (ADR-0010 C-282 (2), C-285 (7)), database, JDBC and network templates (ADR-0011 C-296,
+    // C-310, C-307 (8)). A fixed count went stale with every owner that added templates.
+    List<String> listed = new java.util.ArrayList<>();
+    for (JsonNode t : list.json().path("data")) {
+      listed.add(t.path("key").asString());
+    }
+    assertThat(listed)
+        .containsExactlyElementsOf(
+            DefaultTemplates.standard().all().stream().map(Template::key).toList());
     JsonNode errorRate = find(list.json().path("data"), "key", "error_rate");
     assertThat(errorRate).isNotNull();
     assertThat(errorRate.path("defaults").get(0).path("rule").path("metric").asString())

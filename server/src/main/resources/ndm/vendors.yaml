@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Vendor of a device from the private enterprise number (PEN) in its sysObjectID
+# (1.3.6.1.4.1.<pen>...), docs/24 section 4.2. A profile's device.vendor takes precedence.
+#
+# Source: IANA "Private Enterprise Numbers" registry,
+# https://www.iana.org/assignments/enterprise-numbers/ (file dated 2026-12-07). Every number
+# below was checked against that file; "name" is the registered organization name (shortened
+# only where the registry carries a "formerly ..." note). Only numbers, no contact data.
+# "key" is the device_vendor tag value ([a-z0-9-]{1,64}).
+vendors:
+  # --- Network, security and load balancing ---------------------------------------------------
+  - { pen: 9, key: cisco, name: Cisco Systems }
+  - { pen: 11, key: hp, name: Hewlett-Packard }
+  - { pen: 43, key: 3com, name: 3Com }
+  - { pen: 171, key: d-link, name: "D-Link Systems, Inc." }
+  - { pen: 207, key: allied-telesis, name: "Allied Telesis, Inc." }
+  - { pen: 890, key: zyxel, name: ZyXEL Communications Corp. }
+  - { pen: 1588, key: brocade, name: "Brocade Communications Systems, Inc." }
+  - { pen: 1916, key: extreme, name: Extreme Networks }
+  - { pen: 1991, key: foundry, name: "Brocade Communication Systems, Inc. (Foundry Networks)" }
+  - { pen: 2011, key: huawei, name: "HUAWEI Technology Co.,Ltd" }
+  - { pen: 2604, key: sophos, name: Sophos Plc }
+  - { pen: 2620, key: checkpoint, name: Check Point Software Technologies Ltd }
+  - { pen: 2636, key: juniper, name: "Juniper Networks, Inc." }
+  - { pen: 3097, key: watchguard, name: WatchGuard Technologies Inc. }
+  - { pen: 3224, key: netscreen, name: "NetScreen Technologies, Inc." }
+  - { pen: 3375, key: f5, name: "F5 Labs, Inc." }
+  - { pen: 3417, key: cacheflow, name: CacheFlow Inc. }
+  - { pen: 3845, key: citrix, name: Citrix Systems Inc. }
+  - { pen: 3902, key: zte, name: "Zhongxing Telecom Co.,ltd. (ZTE)" }
+  - { pen: 4526, key: netgear, name: Netgear }
+  - { pen: 4874, key: juniper, name: Juniper Networks/Unisphere }
+  - { pen: 4881, key: ruijie, name: "Ruijie Networks Co., Ltd." }
+  - { pen: 5624, key: enterasys, name: Enterasys Networks }
+  - { pen: 5951, key: netscaler, name: Netscaler }
+  - { pen: 6027, key: force10, name: "Force10 Networks, Inc." }
+  - { pen: 6486, key: alcatel-lucent-enterprise, name: Alcatel-Lucent Enterprise }
+  - { pen: 7779, key: infoblox, name: InfoBlox Inc. }
+  - { pen: 8741, key: sonicwall, name: "SonicWALL, Inc." }
+  - { pen: 11863, key: tp-link, name: TP-Link Systems Inc. }
+  - { pen: 12356, key: fortinet, name: "Fortinet, Inc." }
+  - { pen: 14823, key: aruba, name: "Aruba, a Hewlett Packard Enterprise company" }
+  - { pen: 14988, key: mikrotik, name: MikroTik }
+  - { pen: 17163, key: riverbed, name: "Riverbed Technology, Inc." }
+  - { pen: 20632, key: barracuda, name: "Barracuda Networks, Inc." }
+  - { pen: 22610, key: a10, name: A10 Networks }
+  - { pen: 25053, key: ruckus, name: "Ruckus Wireless, Inc." }
+  - { pen: 25461, key: paloalto, name: PALO ALTO NETWORKS }
+  - { pen: 25506, key: h3c, name: H3C }
+  - { pen: 26866, key: gigamon, name: Gigamon Systems LLC }
+  - { pen: 29671, key: meraki, name: "Meraki Networks, Inc." }
+  - { pen: 30065, key: arista, name: "Arista Networks, Inc." }
+  - { pen: 33049, key: mellanox, name: Mellanox Technologies LTD }
+  - { pen: 40310, key: cumulus, name: "Cumulus Networks, inc" }
+  - { pen: 41112, key: ubiquiti, name: "Ubiquiti Networks, Inc." }
+  - { pen: 47196, key: hpe, name: Hewlett Packard Enterprise }
+  # --- Servers, storage, virtualization -------------------------------------------------------
+  - { pen: 2, key: ibm, name: IBM }
+  - { pen: 111, key: oracle, name: Oracle }
+  - { pen: 116, key: hitachi, name: "Hitachi, Ltd." }
+  - { pen: 211, key: fujitsu, name: Fujitsu Limited }
+  - { pen: 311, key: microsoft, name: Microsoft }
+  - { pen: 674, key: dell, name: Dell Inc. }
+  - { pen: 789, key: netapp, name: Network Appliance Corporation }
+  - { pen: 1139, key: emc, name: EMC Corp }
+  - { pen: 4413, key: broadcom, name: Broadcom Limited }
+  - { pen: 6574, key: synology, name: Synology Inc. }
+  - { pen: 6876, key: vmware, name: VMware Inc. }
+  - { pen: 10876, key: supermicro, name: Super Micro Computer Inc. }
+  - { pen: 19046, key: lenovo, name: Lenovo Enterprise Business Group }
+  # --- Generic SNMP agents ----------------------------------------------------------------------
+  - { pen: 2021, key: net-snmp, name: "U.C. Davis, ECE Dept. (UCD-SNMP, net-snmp)" }
+  - { pen: 8072, key: net-snmp, name: net-snmp }
+  # --- Telecom ----------------------------------------------------------------------------------
+  - { pen: 94, key: nokia, name: Nokia }
+  - { pen: 193, key: ericsson, name: Ericsson AB }
+  # --- Power and environment --------------------------------------------------------------------
+  - { pen: 318, key: apc, name: American Power Conversion Corp. }
+  - { pen: 476, key: vertiv, name: Vertiv }
+  - { pen: 534, key: eaton, name: Eaton Corporation }
+  - { pen: 850, key: tripp-lite, name: Tripp Lite }
+  - { pen: 935, key: phoenixtec, name: "Phoenixtec Power Co., Ltd." }
+  - { pen: 2254, key: delta, name: "Delta Electronics, Inc." }
+  - { pen: 3808, key: cyberpower, name: Cyber Power System Inc. }
+  - { pen: 3833, key: schneider-electric, name: Schneider Electric }
+  - { pen: 4555, key: socomec, name: Socomec Sicon Ups }
+  - { pen: 5491, key: ups-manufacturing, name: UPS Manufacturing }
+  - { pen: 13742, key: raritan, name: "Raritan Computer, Inc." }
+  # --- Printers ---------------------------------------------------------------------------------
+  - { pen: 236, key: samsung, name: "Samsung Electronics Co., LTD." }
+  - { pen: 253, key: xerox, name: Xerox }
+  - { pen: 297, key: fujifilm-bi, name: FUJIFILM Business Innovation Corp. }
+  - { pen: 367, key: ricoh, name: RICOH Co. Ltd. }
+  - { pen: 641, key: lexmark, name: Lexmark International }
+  - { pen: 1248, key: epson, name: SEIKO EPSON CORPORATION }
+  - { pen: 1347, key: kyocera, name: KYOCERA Corporation }
+  - { pen: 1602, key: canon, name: CANON Inc. }
+  - { pen: 2385, key: sharp, name: SHARP Corporation }
+  - { pen: 2435, key: brother, name: "Brother Industries, Ltd." }
+  - { pen: 18334, key: konica-minolta, name: "KONICA MINOLTA HOLDINGS, INC." }
+  # --- Korean vendors (docs/24 section 4.2) -----------------------------------------------------
+  - { pen: 6296, key: dasan, name: "DASAN Co.,LTD." }
+  - { pen: 7259, key: oullim, name: "OULLIM Information Technology, Inc." }
+  - { pen: 7824, key: lg-electronics, name: LG Electronics Inc. }
+  - { pen: 8103, key: wins, name: "Winstechnet Co.,Ltd" }
+  - { pen: 9560, key: secui, name: SECUI }
+  - { pen: 9772, key: pentasecurity, name: pentasecurity }
+  - { pen: 10058, key: hauri, name: HAURI Inc. }
+  - { pen: 10188, key: piolink, name: "Piolink, Inc" }
+  - { pen: 11563, key: ahnlab, name: "Ahnlab, Inc" }
+  - { pen: 12874, key: efm-networks, name: EFM networks Inc. }
+  - { pen: 15706, key: igloo-security, name: "IGLOO SECURITY, Inc." }
+  - { pen: 20140, key: davolink, name: DAVOLINK }
+  - { pen: 20442, key: samsung-sds, name: "Samsung SDS Co., Ltd." }
+  - { pen: 26224, key: monitorapp, name: "MONITORAPP Co.,Ltd." }
+  - { pen: 26976, key: nexg, name: "NexG Co., Ltd." }
+  - { pen: 27278, key: sindoh, name: "Sindoh Co., Ltd." }
+  - { pen: 27837, key: handreamnet, name: HanDreamNet }
+  - { pen: 28937, key: dasan, name: DASANTPS Inc. }
+  - { pen: 30117, key: telefield, name: "Telefield, Inc." }
+  - { pen: 30533, key: dasan, name: DASANCNS }
+  - { pen: 36141, key: ubiquoss, name: Ubiquoss }
+  - { pen: 36849, key: hanwha-vision, name: "Hanwha Vision Co., Ltd." }
+  - { pen: 37288, key: axgate, name: "AXGATE CO., LTD" }
+  - { pen: 37425, key: ericsson-lg, name: "Ericsson-LG Enterprise Co., Ltd." }
+  - { pen: 38803, key: woori-net, name: Woori-Net Inc. }

@@ -101,6 +101,8 @@ public final class HealthViews {
    * @param clockSkew the clock offsets of the live instances (live: null unless the range ends in
    *     the last 2 minutes)
    * @param outages collection outages (D-18)
+   * @param pauses periods in which an instance was BUSY only (alive, paused; additive, ADR-0011
+   *     C-321), not collection outages
    * @param perInstance per instance
    */
   @Schema(name = "CollectionHealth")
@@ -113,6 +115,7 @@ public final class HealthViews {
       @JsonProperty("late_rows") @Nullable Long lateRows,
       @JsonProperty("clock_skew") @Nullable List<Skew> clockSkew,
       List<EventViews.Outage> outages,
+      List<EventViews.Pause> pauses,
       @JsonProperty("per_instance") List<PerInstance> perInstance) {}
 
   /**

@@ -298,7 +298,15 @@ final class MetricsThread {
       return active;
     }
     try {
-      final ActiveSnapshotter snapshotter = ActiveSnapshotter.create(runtime);
+      final ActiveSnapshotter snapshotter =
+          ActiveSnapshotter.create(
+              runtime,
+              new java.util.function.Supplier<AgentConfig>() {
+                @Override
+                public AgentConfig get() {
+                  return current();
+                }
+              });
       active =
           new ActiveTask() {
             @Override

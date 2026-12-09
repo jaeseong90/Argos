@@ -28,6 +28,10 @@ class MetricNamesTest {
     assertThat(MetricNames.unit("jvm_gc_pause_seconds_total")).isEqualTo("seconds");
     assertThat(MetricNames.unit("process_cpu_usage_ratio")).isEqualTo("ratio");
     assertThat(MetricNames.unit("argos_agent_dropped_total")).isNull();
+    // Network and database metrics name their unit too (ADR-0011 C-307).
+    assertThat(MetricNames.unit("snmp_if_utilization_percent")).isEqualTo("percent");
+    assertThat(MetricNames.unit("snmp_if_bits_per_second")).isEqualTo("bits_per_second");
+    assertThat(MetricNames.unit("max_rate_bytes_per_second")).isEqualTo("bytes_per_second");
     assertThat(MetricNames.labels("jvm_threads_live")).isEmpty();
     assertThat(MetricNames.labels("broken{area=heap}")).isEmpty();
   }

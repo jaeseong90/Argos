@@ -15,6 +15,10 @@ import net.bytebuddy.asm.Advice;
  * {@code setAutoCommit} does not go through {@code commit()}). A COMMIT or ROLLBACK step is the
  * application's own {@code commit()}/{@code rollback()} call (10 §6.3, C-1), as an SQL step is the
  * outermost execution (D-24).
+ *
+ * <p>JDBC resource tracking (10 §20.1, ADR-0011 C-311): at every level the exit tells the borrow of
+ * the connection object, if it holds one, the mode set ({@link JdbcHelper#autoCommitSet}); {@code
+ * setAutoCommit(true)} commits.
  */
 public final class AutoCommitGuardAdvice {
   private AutoCommitGuardAdvice() {}
@@ -33,10 +37,16 @@ public final class AutoCommitGuardAdvice {
   }
 
   @Advice.OnMethodExit(suppress = Throwable.class, onThrowable = Throwable.class)
-  public static void exit(@Advice.Enter TraceContext context) {
+  public static void exit(
+      @Advice.Enter TraceContext context,
+      @Advice.This Object connection,
+      @Advice.Argument(0) boolean autoCommit,
+      @Advice.Thrown Throwable error) {
     if (context == null) {
       return;
     }
     CallDepth.exit(CallDepth.JDBC_CONNECTION);
+    // 10 §20.1, C-311: the borrow of this connection object knows its auto-commit mode.
+    JdbcHelper.autoCommitSet(connection, autoCommit, error);
   }
 }

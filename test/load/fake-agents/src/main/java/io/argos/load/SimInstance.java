@@ -42,7 +42,12 @@ final class SimInstance {
 
   private static final int MAX_RETRIES = 4;
   private static final int MAX_TX_PER_BATCH = 5_000;
-  private static final long HEARTBEAT_NANOS = TimeUnit.SECONDS.toNanos(10);
+
+  /**
+   * The heartbeat interval of the server (ADR-0011 C-320: 5 s; a session silent for 12 s is
+   * suspected down, for 20 s DOWN and closed).
+   */
+  private static final long HEARTBEAT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
   /**
    * Ids remembered against a seq wrap-around: start times lie within the last 31 s, and an instance

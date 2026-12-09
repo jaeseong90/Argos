@@ -51,6 +51,7 @@ public record XlogSummary(
    * @param service services (unsigned decimal keys), at most 100
    * @param instance instances, at most 100
    * @param error failed or not
+   * @param jdbcIssue JDBC resource issues: {@code true} or a kind name (ADR-0011 C-310)
    */
   @Schema(name = "XlogSummaryRequest")
   public record Request(
@@ -61,7 +62,12 @@ public record XlogSummary(
       @JsonProperty("kind") String kind,
       @JsonProperty("service") @ArgosUnsignedId List<String> service,
       @JsonProperty("instance") List<Integer> instance,
-      @JsonProperty("error") Boolean error) {}
+      @JsonProperty("error") Boolean error,
+      @JsonProperty("jdbc_issue")
+          @Schema(
+              description =
+                  "JDBC resource issues (ADR-0011 C-310): true (any kind) or one kind name")
+          String jdbcIssue) {}
 
   /**
    * A service group.

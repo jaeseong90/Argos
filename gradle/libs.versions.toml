@@ -28,6 +28,10 @@ bucket4j = "8.21.0"
 # Alert windows: per-second latency histograms of the alert engine (12 §5.2, DSN-12-07; WO-25;
 # BSD-2-Clause OR CC0-1.0, no dependencies). The same version Micrometer brings at run time.
 hdrhistogram = "2.2.2"
+# Network device monitoring (ADR-0011 C-307 (11), docs/24 section 15): SNMP4J core only (Apache-2.0,
+# no runtime dependencies, Java 9+). SNMP4J-SMI-PRO, AgentX, Model, CLT and SNMP4J-Agent are never a
+# dependency (server/build.gradle.kts rejects every other org.snmp4j module and com.agentpp).
+snmp4j = "3.13.2"
 # --- tests ---
 # JUnit stays on the 5.x line: JUnit 6 requires Java 17, but agent tests run on Java 8
 # (DSN-19-02). Projects that import the Spring Boot BOM get the Boot-managed JUnit version.
@@ -155,6 +159,9 @@ server-springdoc-webmvc-api = { module = "org.springdoc:springdoc-openapi-starte
 server-bucket4j = { module = "com.bucket4j:bucket4j_jdk17-core", version.ref = "bucket4j" }
 # WO-25: HdrHistogram of the alert windows (version above).
 server-hdrhistogram = { module = "org.hdrhistogram:HdrHistogram", version.ref = "hdrhistogram" }
+# ADR-0011 C-307: SNMP polling and trap reception (version above). org.snmp4j is imported only below
+# io.argos.server.ndm.snmp4j (ArchUnit, T-SEC-116).
+server-snmp4j = { module = "org.snmp4j:snmp4j", version.ref = "snmp4j" }
 # ADR-0011 C-295 (4): the SQL Server JDBC driver of the integrations runner (MIT; version from
 # spring-boot-bom, 13.4.0.jre11; every dependency of its POM is optional, provided or test). MySQL
 # Connector/J (GPLv2 + FOSS exception) and Oracle ojdbc (FUTC) are never shipped: operators put them

@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/05 §2.12 "네트워크 장비" (proposed by the NDM-UI lane, ADR-0011 C-307; screen design in
+# docs/24 §12) as data-driven E2E items (docs/18 §13, DSN-18-10). The E2E stack seeds three SNMP
+# devices (e2e/stack/seed/ndmDevices.ts: snmpsim containers of the synthetic recordings, a router
+# over SNMPv3, a firewall over SNMPv2c that sent the seed's traps and a device whose strings are
+# the XSS seed payloads), so the items run on the real stack under the decision C-307 (a running
+# owner of schema.ts). Each names one check of required/ndmChecks.ts that compares the screen with
+# the answer the page received and the API asked the same question; the coverage names the
+# component tests and the end-to-end specs (specs/network.spec.ts, T-E2E-ndm-1 .. 18). Numbered
+# from 40 (T-E2E-ndm-1 .. 18 are the end-to-end specs, 30 .. 33 the visual baselines).
+screen: ndm
+title: Network device screens
+source: docs/05 §2.12, docs/24 §12
+first_number: 40
+items:
+  - id: 2.12-1
+    title: the network list summary tiles (total, down, not answering SNMP, critical links down, collection errors, traps in the last hour) filter by state; down devices are shortcuts
+    owner: C-307
+    coverage: component T-UI-ndm-1 (NetworkListPage.test.tsx); E2E T-E2E-ndm-1
+    route: /network
+    assert:
+      - visible: ndm-summary
+      - check: ndmSummaryTiles
+
+  - id: 2.12-2
+    title: the device table shows state, name, address, vendor and model, type, profile, CPU, memory, uptime, interfaces down of all, response, last poll and teams, worst first; filters and sort live in the URL
+    owner: C-307
+    coverage: component T-UI-ndm-2, T-UI-ndm-3 and T-UI-ndm-4 (NetworkListPage.test.tsx); E2E T-E2E-ndm-1
+    route: /network
+    assert:
+      - visible: ndm-list
+      - check: ndmDeviceTable
+
+  - id: 2.12-3
+    title: the device header shows the state since when, address, vendor, model and OS, availability over 24 hours, 7 and 30 days, and a collection problem in words with its hint
+    owner: C-307
+    coverage: component T-UI-ndm-10 and T-UI-ndm-17 (DevicePage.test.tsx), unit T-UI-ndm-24 (model.test.ts); E2E T-E2E-ndm-2
+    route: /network/devices/{ndm.router.entity_id}
+    assert:
+      - visible: ndm-device-header
+      - check: ndmDeviceHeader
+
+  - id: 2.12-4
+    title: the overview tab charts CPU, memory, response time and ping, lists the five busiest interfaces and the latest events, and links the device's traps
+    owner: C-307
+    coverage: component T-UI-ndm-10 (DevicePage.test.tsx); E2E T-E2E-ndm-2
+    route: /network/devices/{ndm.router.entity_id}
+    assert:
+      - visible: ndm-device-panel-overview
+      - check: ndmDeviceOverview
+
+  - id: 2.12-5
+    title: the interfaces tab shows state, name and alias, speed (a slow link stands out), utilisation, rates, errors and discards, last change, critical and why not monitored; administrators override the expected speed
+    owner: C-307
+    coverage: component T-UI-ndm-11 (DevicePage.test.tsx); E2E T-E2E-ndm-3
+    route: /network/devices/{ndm.router.entity_id}?tab=interfaces
+    assert:
+      - urlParam:
+          name: tab
+          equals: interfaces
+      - check: ndmInterfacesTab
+
+  - id: 2.12-6
+    title: the hardware tree, LLDP and CDP neighbours (Argos devices as links), state events in words and the metric explorer fixed to the device
+    owner: C-307
+    coverage: component T-UI-ndm-12, T-UI-ndm-13, T-UI-ndm-14 and T-UI-ndm-15 (DevicePage.test.tsx); E2E T-E2E-ndm-5 .. 7
+    route: /network/devices/{ndm.router.entity_id}?tab=hardware
+    assert:
+      - visible: ndm-device-panel-hardware
+      - check: ndmDeviceDetailTabs
+
+  - id: 2.12-7
+    title: administrators see the settings tab (credential, profile pin, interface rules, teams, upstream devices); everyone sees each item's collection state, failures in a row, reason and hint
+    owner: C-307
+    role: admin
+    coverage: component T-UI-ndm-16 and T-UI-ndm-17 (DevicePage.test.tsx); E2E T-E2E-ndm-8
+    route: /network/devices/{ndm.router.entity_id}?tab=collection
+    assert:
+      - visible: ndm-device-tab-settings
+      - check: ndmSettingsAndCollection
+
+  - id: 2.12-8
+    title: the interface page charts bits, utilisation, packets, errors and discards, shows the state timeline with its flaps, the speed and the availability, and links back to its device
+    owner: C-307
+    coverage: component T-UI-ndm-20 (NetworkScreens.test.tsx); E2E T-E2E-ndm-4
+    route: /network/interfaces/{ndm.router.interface_entity_id}
+    assert:
+      - visible: ndm-interface-page
+      - check: ndmInterfacePage
+
+  - id: 2.12-9
+    title: the trap list (severity in words, name or OID, device or unmatched, repeats) filters from the URL and opens a trap with its varbind table; unmatched traps and the listener are for administrators only
+    req: [SEC-124]
+    owner: C-307
+    coverage: component T-UI-ndm-21, T-UI-ndm-22 and T-SEC-120c (component) (NetworkScreens.test.tsx); E2E T-E2E-ndm-11 .. 15
+    route: /network/traps
+    assert:
+      - visible: ndm-traps-page
+      - check: ndmTrapList
+
+  - id: 2.12-10
+    title: the profiles page lists built-in and own profiles with the devices using them, their problems and conflicts; administrators reload them
+    owner: C-307
+    coverage: component T-UI-ndm-23 (NetworkScreens.test.tsx); E2E T-E2E-ndm-9
+    route: /network/profiles
+    assert:
+      - visible: ndm-profiles-page
+      - hidden: ndm-profiles-reload
+      - check: ndmProfiles
+
+  - id: 2.12-11
+    title: administration registers a device with a connection test in steps, imports CSV after a dry run, keeps credential secrets write-only, estimates and confirms discovery ranges, copies the trap engine ID and edits upstream devices
+    req: [SEC-120, SEC-122]
+    owner: C-307
+    role: admin
+    coverage: component T-UI-ndm-30 .. 36 (admin/AdminNetworkPage.test.tsx), unit T-UI-ndm-30 .. 35 (model.test.ts)
+    route: /admin/network
+    assert:
+      - visible: ndm-admin-page
+      - check: ndmAdminNetwork
+
+  - id: 2.12-12
+    title: the overview has one network line (down devices, critical links down, collection errors) in the colour of the worst, and none without visible network devices
+    owner: C-307
+    coverage: component T-UI-ndm-1 (overview) (overview/NetworkStatusLine.test.tsx)
+    route: /overview
+    assert:
+      - visible: overview-network
+      - check: ndmOverviewLine
+
+  - id: 2.12-13
+    title: strings the devices send render as text only (no title attribute, no HTML) on every network screen, with no horizontal scroll at 1366x768
+    req: [SEC-124]
+    owner: C-307
+    coverage: component T-UI-ndm-5, T-UI-ndm-10, T-UI-ndm-22 and T-SEC-120a (component); E2E T-SEC-120a (E2E), T-E2E-ndm-10 (1366x768)
+    route: /network/devices/{ndm.xss.entity_id}
+    assert:
+      - visible: ndm-device-header
+      - check: ndmDeviceStringsAsText

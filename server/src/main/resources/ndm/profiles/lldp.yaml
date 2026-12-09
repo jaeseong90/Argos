@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: IEEE 802.1AB LLDP-MIB (lldpLocPortTable, lldpRemTable, lldpRemManAddrTable).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: lldp
+version: 1
+description: >-
+  LLDP neighbors (IEEE 802.1AB), read by the built-in topology item; no profile metrics.

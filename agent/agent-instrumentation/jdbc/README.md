@@ -37,7 +37,8 @@ State lives in `ContextStore`s with bootstrap values only (10 §5.3 A-9): `State
 
 ## What leaves the application
 
-- SQL text: normalized in the core (`core.sql.SqlNormalizer`, 10 §9.4): literals become `?`,
+- SQL text: normalized in the core (`SqlNormalizer` of the shared `:sql-normalizer` module, package
+  `io.argos.sql`, ADR-0011 C-297; 10 §9.4): literals become `?`,
   comments and whitespace collapse, `IN (?, ?)` becomes `IN (?)`, multi-row `VALUES` keep one row.
   The dialect of the target decides how `"..."`, backslashes, `#`, `--`, `[...]` and `$` read
   (MySQL and MariaDB: strings and comments; SQL Server: `[...]` identifiers and `$` money
@@ -50,7 +51,7 @@ State lives in `ContextStore`s with bootstrap values only (10 §5.3 A-9): `State
   `sql.backslash-escape: false`). An unknown target is read the MySQL way, and the cases known to
   read differently in the MySQL and the ANSI family, or across a SQL Server `[...]` or backticks in
   the unknown, ANSI and CUBRID dialects, or a quote inside a `[name` that no `]` closes, give
-  `<unparsed>` (`core.sql.SqlDialect`). Any failure, budget overrun or ambiguity gives
+  `<unparsed>` (`io.argos.sql.SqlDialect`). Any failure, budget overrun or ambiguity gives
   `<unparsed>` and `argos_agent_sql_unparsed_total`; the raw text is never sent or logged
   (SEC-35, DSN-10-17).
 - Target: `getMetaData().getURL()` at most once per connection object, under a `CallDepth` guard,
@@ -128,6 +129,6 @@ generated JDBC classes (two routing data sources over a pool over a driver wrapp
 T-AG-031a, T-AG-032b, T-AG-030a, T-AG-036a, T-AG-033b; a lazy proxy data source, a pool handing
 out JDK proxies and a driver committing inside `setAutoCommit(true)`: T-AG-032e) against the real
 tracer;
-`JdbcModuleTest` checks the matchers. The SQL normalizer, URL parser and parameter rendering are
-tested in `agent-core` (`core.sql`: T-AG-034, T-AG-035, T-ACC-22, T-SEC-35,
-`normalization-cases.yaml`).
+`JdbcModuleTest` checks the matchers. The SQL normalizer is tested in `:sql-normalizer` (T-AG-034,
+T-SEC-35) and, with the URL parser and parameter rendering, in `agent-core` (`core.sql`: T-AG-035,
+T-ACC-22, `normalization-cases.yaml`).

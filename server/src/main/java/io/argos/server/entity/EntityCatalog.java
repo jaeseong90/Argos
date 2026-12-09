@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,23 +71,37 @@ import org.jspecify.annotations.Nullable;
  *   <li>Views ({@link EntityView}) carry the current computed tags: {@code env}, {@code service},
  *       {@code instance}, {@code host}, {@code version}, {@code db_vendor}, {@code db_instance}
  *       from the applications and instances, {@code team} from {@code team_apps} (services,
- *       instances, and the hosts they run on) and {@code team_entities} (databases). Several teams
- *       are joined with {@code ", "} in name order in the view; {@link #matching} matches any of
- *       them. The context (applications, instances, teams) is reloaded every {@value
+ *       instances, and the hosts they run on) and {@code team_entities} (databases assigned on the
+ *       team, network devices assigned on the device, C-307 PD-5; interfaces follow their device).
+ *       Several teams are joined with {@code ", "} in name order in the view; {@link #matching}
+ *       matches any of them. The context (applications, instances, teams) is reloaded every {@value
  *       EntitySync#CONTEXT_SECONDS} seconds and after every catalog administration.
  *   <li>Visibility ({@link EntityAccess}, C-289): an {@code all} user (every administrator) sees
  *       every entity; a {@code listed} user sees a service or instance of an application it may
- *       see, a host one of whose instances it sees, and a database used by a service it sees or
- *       assigned to one of its teams.
+ *       see, a host one of whose instances it sees, a database used by a service it sees or
+ *       assigned to one of its teams, and a network device (with its interfaces) assigned to one of
+ *       its teams.
  * </ul>
  */
 public final class EntityCatalog implements EntityRegistry, EntityAccess {
 
-  /** Entities at most (C-295 (1), 12 §4.6). */
+  /**
+   * Entities at most (C-295 (1), 12 §4.6), not counting network interfaces, which have their own
+   * limit {@link #MAX_INTERFACE_ENTITIES}.
+   */
   public static final int MAX_ENTITIES = 50_000;
 
-  /** Relations at most. */
-  public static final int MAX_RELATIONS = 200_000;
+  /**
+   * Network interface entities at most (ADR-0011 C-307 (13) PD-3): about 1,000 devices with a
+   * monitored average of 24 interfaces each, with room to spare.
+   */
+  public static final int MAX_INTERFACE_ENTITIES = 100_000;
+
+  /**
+   * Relations at most: 200,000 for the other kinds plus two per interface entity ({@code
+   * interface_of} and a {@code connected_to} neighbour, PD-3).
+   */
+  public static final int MAX_RELATIONS = 200_000 + 2 * MAX_INTERFACE_ENTITIES;
 
   /** Database aliases of one entity at most. */
   public static final int MAX_ALIASES = 20;
@@ -109,7 +124,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
   private static final Duration TOUCH = Duration.ofMinutes(TOUCH_MINUTES);
 
   /** Pending writes kept at most while PostgreSQL fails (beyond them the oldest batch is lost). */
-  static final int MAX_PENDING = 2 * MAX_ENTITIES;
+  static final int MAX_PENDING = 2 * (MAX_ENTITIES + MAX_INTERFACE_ENTITIES);
 
   /** Separator of several teams in the {@code team} tag of a view. */
   public static final String TEAM_SEPARATOR = ", ";
@@ -181,7 +196,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     if (identity.isBlank() || identity.length() > MAX_IDENTITY_CHARS) {
       throw new IllegalArgumentException("identity key must be 1 to 512 characters");
     }
-    EntityTagRules.Cleaned cleaned = EntityTagRules.clean(upsert.tags());
+    EntityTagRules.Cleaned cleaned = EntityTagRules.clean(upsert.kind(), upsert.tags());
     cleaned.dropped().forEach(metrics::tagsDropped);
     String name = cut(upsert.name(), MAX_NAME_CHARS);
     String env =
@@ -193,7 +208,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
       long id = resolveAlias(upsert.kind(), identity, upsert.id());
       Node n = nodes.get(id);
       if (n == null) {
-        if (nodes.size() >= MAX_ENTITIES) {
+        if (full(upsert.kind())) {
           metrics.dropped("entity_limit");
           return id;
         }
@@ -414,6 +429,36 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     return out;
   }
 
+  @Override
+  public boolean seesAll(ArgosPrincipal principal) {
+    return principal != null && apps.seesAll(principal);
+  }
+
+  @Override
+  public Set<Long> visibleIds(ArgosPrincipal principal, int max) {
+    Set<Long> out = new LinkedHashSet<>();
+    if (principal == null || max <= 0) {
+      return out;
+    }
+    Visibility v = visibility(principal);
+    List<Long> ids;
+    lock.readLock().lock();
+    try {
+      ids = new ArrayList<>(nodes.keySet());
+    } finally {
+      lock.readLock().unlock();
+    }
+    for (Long id : ids) {
+      if (out.size() >= max) {
+        break;
+      }
+      if (v.test(id)) {
+        out.add(id);
+      }
+    }
+    return out;
+  }
+
   /**
    * The visibility of a principal as a predicate on entity ids, for filtering a list (C-289). Call
    * it under no lock; the predicate takes the read lock itself on each test.
@@ -481,7 +526,36 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
       }
       case HOST -> usedFromVisibleApp(n, RelationKind.RUNS_ON, visible);
       case DATABASE -> databaseVisible(n, visible, userTeams, true);
+      case NETWORK_DEVICE -> assignedToAny(n, userTeams);
+      case NETWORK_INTERFACE -> {
+        // Interfaces follow their device (ADR-0011 C-307 (13) PD-5).
+        Node device = deviceOf(n);
+        yield device != null && assignedToAny(device, userTeams);
+      }
     };
+  }
+
+  /** Whether the entity is assigned to one of {@code userTeams} ({@code team_entities}). */
+  private boolean assignedToAny(Node n, Set<UUID> userTeams) {
+    for (UUID t : teamsByEntity.getOrDefault(n.id, Set.of())) {
+      if (userTeams.contains(t)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The network device of a network interface ({@code interface_of}), or null. */
+  private @Nullable Node deviceOf(Node n) {
+    for (RelationKey k : outgoing.getOrDefault(n.id, Set.of())) {
+      if (k.relation() == RelationKind.INTERFACE_OF) {
+        Node d = nodes.get(k.toId());
+        if (d != null && d.kind == EntityKind.NETWORK_DEVICE) {
+          return d;
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -883,12 +957,21 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
 
   /** The entities assigned to a team ({@code team_entities}), as views. */
   public List<EntityView> teamEntities(UUID teamId) {
+    return teamEntities(teamId, null);
+  }
+
+  /**
+   * The entities of one kind assigned to a team ({@code team_entities}), as views.
+   *
+   * @param kind the kind, or null for every kind
+   */
+  public List<EntityView> teamEntities(UUID teamId, @Nullable EntityKind kind) {
     lock.readLock().lock();
     try {
       List<EntityView> out = new ArrayList<>();
       for (long id : entitiesByTeam.getOrDefault(teamId, Set.of())) {
         Node n = nodes.get(id);
-        if (n != null) {
+        if (n != null && (kind == null || n.kind == kind)) {
           out.add(view(n));
         }
       }
@@ -1009,20 +1092,28 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     }
   }
 
-  /** Sets the entities of a team after the store committed them. */
+  /**
+   * Sets the database entities of a team after the store committed them. The team's other
+   * assignments (network devices, assigned on the device: ADR-0011 C-307 PD-5) stay.
+   */
   void teamEntitiesCommitted(UUID teamId, Set<Long> entityIds) {
     lock.writeLock().lock();
     try {
-      for (long id : entitiesByTeam.getOrDefault(teamId, Set.of())) {
-        Set<UUID> teams = teamsByEntity.get(id);
-        if (teams != null) {
-          teams.remove(teamId);
-          if (teams.isEmpty()) {
-            teamsByEntity.remove(id);
+      Set<Long> current = entitiesByTeam.get(teamId);
+      if (current != null) {
+        for (Iterator<Long> it = current.iterator(); it.hasNext(); ) {
+          long id = it.next();
+          Node n = nodes.get(id);
+          if (n != null && n.kind != EntityKind.DATABASE) {
+            continue;
           }
+          it.remove();
+          unassign(id, teamId);
+        }
+        if (current.isEmpty()) {
+          entitiesByTeam.remove(teamId);
         }
       }
-      entitiesByTeam.remove(teamId);
       for (long id : entityIds) {
         entitiesByTeam.computeIfAbsent(teamId, k -> new LinkedHashSet<>()).add(id);
         teamsByEntity.computeIfAbsent(id, k -> new LinkedHashSet<>()).add(teamId);
@@ -1033,11 +1124,67 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     }
   }
 
+  /**
+   * Sets the teams of one entity (a network device, ADR-0011 C-307 PD-5) after the store committed
+   * them; nothing for an entity the catalog does not hold (the store wrote no row for it either).
+   */
+  void entityTeamsCommitted(long entityId, Set<UUID> teamIds) {
+    lock.writeLock().lock();
+    try {
+      if (!nodes.containsKey(entityId)) {
+        return;
+      }
+      Set<UUID> before = teamsByEntity.remove(entityId);
+      if (before != null) {
+        for (UUID team : before) {
+          Set<Long> members = entitiesByTeam.get(team);
+          if (members != null) {
+            members.remove(entityId);
+            if (members.isEmpty()) {
+              entitiesByTeam.remove(team);
+            }
+          }
+        }
+      }
+      for (UUID team : teamIds) {
+        entitiesByTeam.computeIfAbsent(team, k -> new LinkedHashSet<>()).add(entityId);
+        teamsByEntity.computeIfAbsent(entityId, k -> new LinkedHashSet<>()).add(team);
+      }
+      // The views of the entity and its interfaces carry the team tag: recompute them.
+      bumpGeneration();
+    } finally {
+      lock.writeLock().unlock();
+    }
+  }
+
+  private void unassign(long entityId, UUID teamId) {
+    Set<UUID> teams = teamsByEntity.get(entityId);
+    if (teams != null) {
+      teams.remove(teamId);
+      if (teams.isEmpty()) {
+        teamsByEntity.remove(entityId);
+      }
+    }
+  }
+
   /** The team ids an entity is assigned to directly. */
   public Set<UUID> assignedTeams(long entityId) {
     lock.readLock().lock();
     try {
       return Set.copyOf(teamsByEntity.getOrDefault(entityId, Set.of()));
+    } finally {
+      lock.readLock().unlock();
+    }
+  }
+
+  /**
+   * The teams an entity is assigned to directly ({@code team_entities}), with their names, by name;
+   * a team the context does not know yet is left out.
+   */
+  public List<TeamInfo> assignedTeamInfos(long entityId) {
+    lock.readLock().lock();
+    try {
+      return teamInfos(teamsByEntity.getOrDefault(entityId, Set.of()));
     } finally {
       lock.readLock().unlock();
     }
@@ -1348,9 +1495,9 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
         if (pendingDeletes.contains(e.id())) {
           continue;
         }
-        if (nodes.size() >= MAX_ENTITIES) {
+        if (full(e.kind())) {
           metrics.dropped("entity_limit");
-          break;
+          continue;
         }
         Node n = new Node(e.id(), e.kind(), e.identityKey(), e.name(), e.env(), e.firstSeen());
         n.lastSeen = e.lastSeen();
@@ -1360,7 +1507,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
         counts.merge(n.kind, 1, Integer::sum);
       }
       for (Node p : pendingNodes.values()) {
-        if (!nodes.containsKey(p.id) && nodes.size() < MAX_ENTITIES) {
+        if (!nodes.containsKey(p.id) && !full(p.kind)) {
           nodes.put(p.id, p);
           counts.merge(p.kind, 1, Integer::sum);
         }
@@ -1723,6 +1870,18 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     viewGeneration.incrementAndGet();
   }
 
+  /**
+   * Whether a new entity of {@code kind} is over its limit: network interfaces count against {@link
+   * #MAX_INTERFACE_ENTITIES}, every other kind against {@link #MAX_ENTITIES} (PD-3).
+   */
+  private boolean full(EntityKind kind) {
+    int interfaces = counts.getOrDefault(EntityKind.NETWORK_INTERFACE, 0);
+    if (kind == EntityKind.NETWORK_INTERFACE) {
+      return interfaces >= MAX_INTERFACE_ENTITIES;
+    }
+    return nodes.size() - interfaces >= MAX_ENTITIES;
+  }
+
   private static String cut(String value, int max) {
     String v = value.strip();
     if (v.isEmpty()) {
@@ -1803,6 +1962,15 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
           }
         }
       }
+      case NETWORK_DEVICE -> {
+        // Assigned teams only (ADR-0011 C-307 (13) PD-5).
+      }
+      case NETWORK_INTERFACE -> {
+        Node device = deviceOf(n);
+        if (device != null) {
+          out.addAll(teamsByEntity.getOrDefault(device.id, Set.of()));
+        }
+      }
     }
     return out;
   }
@@ -1874,7 +2042,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
       if (s != null) {
         s.tags.forEach(
             (k, val) -> {
-              if (!EntityTagRules.reserved(k)) {
+              if (!EntityTagRules.reserved(k) || EntityTagRules.producerReserved(n.kind, k)) {
                 tags.put(k, val);
               }
             });
@@ -1952,6 +2120,32 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
           }
         }
         env = envs.size() == 1 ? envs.iterator().next() : null;
+      }
+      case NETWORK_DEVICE -> {
+        // C-307 (13) PD-2: device and device_namespace from the identity and name; device_vendor
+        // and device_type come from the SNMP producer (EntityTagRules.producerReserved).
+        tags.put("device", name);
+        int slash = n.identityKey.indexOf('/');
+        if (slash > 0) {
+          tags.put("device_namespace", n.identityKey.substring(0, slash));
+        }
+      }
+      case NETWORK_INTERFACE -> {
+        tags.put("interface", name);
+        Node device = deviceOf(n);
+        if (device != null) {
+          // Interfaces inherit the device's tags (docs/24 section 9.1); their own win.
+          EntityView dv = view(device);
+          for (Map.Entry<String, String> e : dv.tags().entrySet()) {
+            if (!e.getKey().equals("team") && !e.getKey().equals("interface")) {
+              tags.putIfAbsent(e.getKey(), e.getValue());
+            }
+          }
+          tags.put("device", dv.name());
+          if (env == null) {
+            env = dv.env();
+          }
+        }
       }
       case DATABASE -> {
         DbTargets.ofIdentity(n.identityKey)

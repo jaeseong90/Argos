@@ -140,7 +140,8 @@
     "lastCheck": "Last check",
     "noCheck": "No connection check in the last 15 minutes.",
     "checkUnavailable": "The last connection check could not be read.",
-    "notCollected": "Query metrics, active sessions, locks and execution plans are not collected yet.",
+    "notCollected": "Query metrics, active sessions, locks and execution plans are collected once it is registered for monitoring.",
+    "collectedHint": "Query metrics, active sessions, locks, execution plans and settings are in the tabs above.",
     "openSettings": "Open Database monitoring",
     "registerAction": "Register for monitoring",
     "notFound": {

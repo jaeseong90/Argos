@@ -24,8 +24,10 @@ import org.junit.jupiter.api.Test;
 /**
  * The column catalogue of {@link Table} against the ClickHouse schema scripts: every {@code
  * deploy/clickhouse/schema/V<NNN>__*.sql} is parsed in version order ({@code CREATE TABLE} column
- * lists, then {@code ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... [AFTER x | FIRST]}), and the
- * resulting columns of the five raw tables must equal the catalogue in name, type and position.
+ * lists, then {@code ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... [AFTER x | FIRST]} and the Enum
+ * extensions {@code MODIFY COLUMN x Enum8(...)} of ADR-0011 C-310, which replace the type in
+ * place), and the resulting columns of the raw tables must equal the catalogue in name, type and
+ * position.
  */
 @Tag("req:C-17")
 @Tag("req:C-67")
@@ -40,6 +42,9 @@ class TableCatalogueTest {
       Pattern.compile("(?is)^ALTER\\s+TABLE\\s+\\{db}\\.\\{p}([a-z0-9_]+)\\s+(.*)$");
   private static final Pattern ADD_COLUMN =
       Pattern.compile("(?is)^ADD\\s+COLUMN\\s+IF\\s+NOT\\s+EXISTS\\s+(.*)$");
+  private static final Pattern MODIFY_ENUM =
+      Pattern.compile(
+          "(?is)^MODIFY\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?([a-z0-9_]+)\\s+(Enum(?:8|16)\\s*\\(.*)$");
   private static final Pattern AFTER = Pattern.compile("(?is)^(.*?)\\s+AFTER\\s+([a-z0-9_]+)$");
   private static final Pattern FIRST = Pattern.compile("(?is)^(.*?)\\s+FIRST$");
   private static final Set<String> TYPE_END =
@@ -97,6 +102,38 @@ class TableCatalogueTest {
   }
 
   @Test
+  @Tag("req:C-310")
+  @DisplayName(
+      "T-SV-379b V008 appends xlog.jdbc_issues and extends profile_step.type by 'JDBC_ISSUE' = 12"
+          + " in place, every earlier step type keeping its number")
+  void v008JdbcIssues() throws IOException {
+    List<Path> scripts = schemaScripts();
+    int v008 =
+        scripts.stream()
+            .map(p -> p.getFileName().toString())
+            .toList()
+            .indexOf("V008__jdbc_issues.sql");
+    assertThat(v008).as("V008__jdbc_issues.sql").isEqualTo(7);
+    Map<String, List<Column>> before = parseSchema(scripts.subList(0, v008));
+    Map<String, List<Column>> after = parseSchema(scripts.subList(0, v008 + 1));
+
+    assertThat(added(before.get("xlog"), after.get("xlog"))).containsExactly("jdbc_issues");
+    assertThat(Table.XLOG.column("jdbc_issues")).hasValue(new Column("jdbc_issues", "UInt8"));
+    List<Column> stepBefore = before.get("profile_step");
+    List<Column> stepAfter = after.get("profile_step");
+    assertThat(stepAfter)
+        .extracting(Column::name)
+        .isEqualTo(stepBefore.stream().map(Column::name).toList());
+    int type = indexOf(stepAfter, "type");
+    String oldType = stepBefore.get(type).type();
+    String newType = stepAfter.get(type).type();
+    assertThat(newType)
+        .isEqualTo(oldType.substring(0, oldType.length() - 1) + ", 'JDBC_ISSUE' = 12)")
+        .contains("'SUMMARY' = 11");
+    assertThat(Table.PROFILE_STEP.column("type")).hasValue(new Column("type", newType));
+  }
+
+  @Test
   @DisplayName("the explicit insert column list names every catalogue column once, in order")
   void columnList() {
     for (Table table : Table.values()) {
@@ -105,16 +142,34 @@ class TableCatalogueTest {
           .doesNotHaveDuplicates();
       assertThat(Table.fromCode(table.code())).hasValue(table);
     }
-    assertThat(Table.XLOG.columnNames()).hasSize(42).startsWith("app_id", "env", "instance_id");
+    // 42 columns up to V007, 43 with xlog.jdbc_issues of V008 (ADR-0011 C-310).
+    assertThat(Table.XLOG.columnNames()).hasSize(43).startsWith("app_id", "env", "instance_id");
     assertThat(Table.fromCode(0)).isEmpty();
     // Code 6 is the log lines of ADR-0010 C-280, 7 the GC events of C-282 (1), 8 the generic metric
-    // points of ADR-0011 C-290 (not WAL-fed); the next is free.
+    // points of ADR-0011 C-290 (not WAL-fed), 9 to 14 the DBM tables of C-306 (not WAL-fed), 15
+    // the received SNMP traps of C-307 (not WAL-fed, PD-8), 16 the network state events of C-307
+    // (not WAL-fed, CH V010); the next is free.
     assertThat(Table.fromCode(6)).hasValue(Table.LOGS);
     assertThat(Table.fromCode(7)).hasValue(Table.GC_EVENTS);
     assertThat(Table.GC_EVENTS.walFed()).isTrue();
     assertThat(Table.fromCode(8)).hasValue(Table.METRIC_POINT);
     assertThat(Table.METRIC_POINT.walFed()).isFalse();
-    assertThat(Table.fromCode(9)).isEmpty();
+    assertThat(Table.fromCode(9)).hasValue(Table.DBM_QUERY_STAT);
+    assertThat(Table.fromCode(14)).hasValue(Table.DBM_DEADLOCK);
+    assertThat(Table.fromCode(15)).hasValue(Table.NDM_TRAP);
+    assertThat(Table.NDM_TRAP.isNdm()).isTrue();
+    assertThat(Table.fromCode(16)).hasValue(Table.NDM_EVENT);
+    assertThat(Table.NDM_EVENT.isNdm()).isTrue();
+    for (Table table : Table.values()) {
+      assertThat(table.walFed())
+          .as(table.name())
+          .isEqualTo(
+              table != Table.LOGS
+                  && table != Table.METRIC_POINT
+                  && !table.tableName().startsWith("dbm_")
+                  && !table.tableName().startsWith("ndm_"));
+    }
+    assertThat(Table.fromCode(17)).isEmpty();
   }
 
   @Test
@@ -207,10 +262,19 @@ class TableCatalogueTest {
         }
         for (String action : splitTopLevel(alter.group(2), ',')) {
           Matcher add = ADD_COLUMN.matcher(action.strip());
-          if (!add.matches()) {
+          if (add.matches()) {
+            addColumn(columns, add.group(1).strip());
+            continue;
+          }
+          Matcher modify = MODIFY_ENUM.matcher(action.strip());
+          if (!modify.matches()) {
             throw new AssertionError("Unsupported ALTER action in a schema script: " + action);
           }
-          addColumn(columns, add.group(1).strip());
+          int index = indexOf(columns, modify.group(1));
+          if (index < 0) {
+            throw new AssertionError("MODIFY COLUMN of an unknown column: " + modify.group(1));
+          }
+          columns.set(index, column(modify.group(1) + " " + modify.group(2).strip()));
         }
       }
     }

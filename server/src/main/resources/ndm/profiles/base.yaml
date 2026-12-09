@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: RFC 3418 (SNMPv2-MIB system group), RFC 3411 (SNMP-FRAMEWORK-MIB snmpEngine).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: base
+version: 1
+description: >-
+  System group and SNMP engine (RFC 3418, RFC 3411). sysUpTime, sysObjectID, sysName, sysDescr and
+  snmpEngineBoots are read by the built-in reachability and inventory items; no profile metrics.

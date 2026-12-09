@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.entity;
 
+import io.argos.server.entity.api.EntityKind;
 import io.argos.server.metricstore.api.MetricTags;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Tag rules of the entity catalog (ADR-0011 C-288, C-295 (1)): keys {@code [a-z_][a-z0-9_]{0,31}}
@@ -41,6 +43,17 @@ public final class EntityTagRules {
     return MetricTags.RESERVED.contains(key);
   }
 
+  /**
+   * Whether a producer may set the reserved {@code key} on an entity of {@code kind}: the SNMP
+   * producer sets {@code device_vendor} and {@code device_type} of a network device (ADR-0011 C-307
+   * (13) PD-2; the catalog computes {@code device}, {@code device_namespace} and {@code
+   * interface}).
+   */
+  public static boolean producerReserved(EntityKind kind, String key) {
+    return kind == EntityKind.NETWORK_DEVICE
+        && ("device_vendor".equals(key) || "device_type".equals(key));
+  }
+
   /** Whether {@code key} is a valid tag key. */
   public static boolean validKey(String key) {
     return key != null && MetricTags.KEY.matcher(key).matches();
@@ -64,6 +77,14 @@ public final class EntityTagRules {
    * #MAX_TAGS} in key order.
    */
   public static Cleaned clean(Map<String, String> tags) {
+    return clean(null, tags);
+  }
+
+  /**
+   * As {@link #clean(Map)}, keeping the reserved keys a producer may set on {@code kind} ({@link
+   * #producerReserved}).
+   */
+  public static Cleaned clean(@Nullable EntityKind kind, Map<String, String> tags) {
     TreeMap<String, String> kept = new TreeMap<>();
     Map<Dropped, Integer> dropped = new TreeMap<>();
     if (tags == null) {
@@ -74,7 +95,7 @@ public final class EntityTagRules {
       Dropped why = null;
       if (!validKey(key)) {
         why = Dropped.INVALID_KEY;
-      } else if (reserved(key)) {
+      } else if (reserved(key) && (kind == null || !producerReserved(kind, key))) {
         why = Dropped.RESERVED;
       } else if (!validValue(e.getValue())) {
         why = Dropped.INVALID_VALUE;

@@ -5,6 +5,7 @@ import io.argos.agent.core.command.SamplingControl;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.config.AppPackages;
 import io.argos.agent.core.config.RuntimeConfig;
+import io.argos.agent.core.jdbc.JdbcLeakTracker;
 import io.argos.agent.core.log.AgentLogger;
 import io.argos.agent.core.trace.Sampler;
 import io.argos.agent.core.trace.TraceRuntime;
@@ -31,11 +32,12 @@ public final class WatchTasks {
     installAppPackages(runtime, startConfig);
     SlowStackWatcher stacks =
         new SlowStackWatcher(runtime.activeRegistry(), runtime.tracerImpl(), startConfig);
+    Runnable jdbc = jdbcSweep(runtime);
     if (!overheadMonitorEnabled(startConfig)) {
       AgentLogger.info(
           "the CPU guard is off (argos.test.overhead-monitor=off, development build): the profile"
               + " normal-rate is never halved");
-      return new Runnable[] {stacks};
+      return new Runnable[] {stacks, jdbc};
     }
     OverheadMonitor overhead =
         new OverheadMonitor(
@@ -56,7 +58,22 @@ public final class WatchTasks {
                 sessionEvent(detail);
               }
             });
-    return new Runnable[] {stacks, overhead};
+    return new Runnable[] {stacks, overhead, jdbc};
+  }
+
+  /**
+   * The JDBC borrow registry sweep (10 §20.1, ADR-0011 C-309, DSN-10-23): held connections,
+   * collected borrows, the held gauge, {@code JDBC_LEAK_SUSPECTED} and the stack cost guard.
+   * Creates the tracker here, on {@code argos-watch}, if no borrow did before.
+   */
+  static Runnable jdbcSweep(final TraceRuntime runtime) {
+    final JdbcLeakTracker tracker = runtime.tracerImpl().jdbcLeaks();
+    return new Runnable() {
+      @Override
+      public void run() {
+        tracker.sweep();
+      }
+    };
   }
 
   /**

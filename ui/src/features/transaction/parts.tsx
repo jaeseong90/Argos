@@ -98,6 +98,21 @@ export function StepName({ step }: { readonly step: TransactionStep }) {
         </span>
       );
     }
+    case 'JDBC_ISSUE':
+      // JDBC resource issue (ADR-0011 C-310): the kind as a fixed key, then the statement (statement,
+      // result set and fetch issues) or the pool (connection issues) as collected text.
+      return (
+        <span className="tx-name-pair" data-jdbc-issue={step.jdbc_issue ?? ''}>
+          <span className="tx-jdbc-kind">
+            {t(`common:term.jdbcIssue.kind.${step.jdbc_issue ?? 'unknown'}`)}
+          </span>
+          {step.sql === undefined ? (
+            <SafeText value={step.name ?? null} />
+          ) : (
+            <SafeText value={step.sql} mono />
+          )}
+        </span>
+      );
     default:
       return <SafeText value={step.name ?? null} />;
   }

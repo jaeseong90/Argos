@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { ADMIN_COMMANDS, OPERATOR_COMMANDS, PANEL_COMMANDS } from '../../src/api/commands';
-import type { CommandResultView } from '../../src/api/commands';
+import type { CommandResultView, CommandType } from '../../src/api/commands';
 import { buildDumpModel, MAX_DUMP_FRAMES } from '../../src/features/instances/dumps/dumpModel';
 import type { SeedManifest } from '../stack/manifest';
 
@@ -231,11 +231,15 @@ describe('dumps checks: pure parts', () => {
 
   it('the role buttons are the UI command lists (SEC-21) and the feed states cover every active state', () => {
     expect(COMMAND_BUTTONS.viewer).toEqual([]);
-    expect(COMMAND_BUTTONS.operator).toEqual([...OPERATOR_COMMANDS]);
-    // The heap dump has a panel of its own (HeapDumpPanel, C-282 (3)), not a button among the others.
+    // The heap dump has a panel of its own (HeapDumpPanel, C-282 (3)) and active_profile is opened
+    // from a row of the active screen (ADR-0011 C-319): neither is a button among the others.
+    const buttons = (types: readonly CommandType[]) =>
+      types.filter((type) => !PANEL_COMMANDS.includes(type));
+    expect(PANEL_COMMANDS).toContain('active_profile');
+    expect(COMMAND_BUTTONS.operator).toEqual(buttons(OPERATOR_COMMANDS));
     expect(COMMAND_BUTTONS.admin).toEqual([
-      ...OPERATOR_COMMANDS,
-      ...ADMIN_COMMANDS.filter((type) => !PANEL_COMMANDS.includes(type)),
+      ...buttons(OPERATOR_COMMANDS),
+      ...buttons(ADMIN_COMMANDS),
     ]);
     expect(Object.keys(FEED_THREAD_STATE).sort()).toEqual([
       'ASYNC',

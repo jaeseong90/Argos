@@ -35,7 +35,11 @@
     "channelType": {
       "webhook": "Webhook",
       "slack": "Slack",
-      "email": "E-mail"
+      "email": "E-mail",
+      "teams": "Microsoft Teams",
+      "telegram": "Telegram",
+      "snmpTrap": "SNMP trap",
+      "webhookTemplate": "Webhook (body template)"
     },
     "deliveryError": {
       "connectTimeout": "connection timed out",
@@ -54,7 +58,14 @@
       "destinationBlocked": "destination blocked",
       "secretUnavailable": "secret unavailable (no master key)",
       "noSigningKey": "no signing key",
-      "other": "failed ({{code}})"
+      "other": "failed ({{code}})",
+      "unexpectedStatus": "Unexpected answer status",
+      "telegramNotOk": "Telegram did not accept the message",
+      "successMatchFailed": "The answer did not contain the success text",
+      "renderedTooLong": "The rendered body is larger than 16 KiB",
+      "informTimeout": "The SNMP receiver did not answer the inform",
+      "informError": "The SNMP receiver answered the inform with an error",
+      "snmpUnavailable": "SNMP sending is not available on this server"
     },
     "metricTarget": "Metric query"
   },
@@ -244,7 +255,7 @@
     },
     "empty": {
       "title": "No notification channel yet.",
-      "descriptionAdmin": "Add a webhook, Slack or e-mail channel, then choose it in the alert rules.",
+      "descriptionAdmin": "Add a webhook, Slack, e-mail, Teams, Telegram, SNMP trap or templated webhook channel, then choose it in the alert rules.",
       "descriptionReadOnly": "Ask an administrator to add a notification channel."
     },
     "test": {
@@ -291,7 +302,22 @@
       "target": "The destination is not valid.",
       "name": "Enter a valid name.",
       "secret": "The secret must have 32 to 256 printable characters.",
-      "allowHttp": "Plain http is not allowed for this channel type."
+      "allowHttp": "Plain http is not allowed for this channel type.",
+      "required": "This field is required.",
+      "notAllowed": "This setting is not allowed: it is too weak.",
+      "invalidJson": "The template does not render as JSON.",
+      "invalidForm": "The template does not render as a form body (name=value&...).",
+      "invalidSyntax": "Only {{plain}} and {{cut}} are allowed; every pair of opening braces must start one.",
+      "variableOutsideString": "In JSON, put each variable inside a string (\"...\").",
+      "unknownVariable": "Unknown variable: {{name}}",
+      "templateTooLong": "The template is larger than 8 KiB.",
+      "renderedTooLong": "With the longest values the body exceeds 16 KiB. Shorten variables with |N.",
+      "tooManyHeaders": "At most 10 headers.",
+      "forbiddenHeader": "This header cannot be set: {{name}}",
+      "variableNotAllowed": "Variables are not allowed in a URL or a header.",
+      "header": "Check the header {{name}}.",
+      "passphraseShort": "Use at least 8 characters.",
+      "value": "This value is not valid."
     },
     "blocked": {
       "scheme": "Refused: use an https URL (http only when the server allows it).",
@@ -305,7 +331,8 @@
       "uniqueLocal": "Refused: unique local IPv6 addresses are blocked.",
       "sharedAddress": "Refused: shared address space (100.64.0.0/10) is blocked.",
       "specialPurpose": "Refused: special-purpose addresses are blocked.",
-      "other": "Refused: the destination is not allowed."
+      "other": "Refused: the destination is not allowed.",
+      "invalidHost": "Refused: the host or port is not valid."
     },
     "secret": {
       "title": "Signing secret",
@@ -317,7 +344,75 @@
       "close": "Done",
       "previousValid": "The previous key keeps signing until {{time}}."
     },
-    "description": "Where alerts are sent: webhooks, Slack and email. Send a test to check a channel before a real alert needs it."
+    "description": "Where alerts are sent: webhooks, Slack, e-mail, Teams, Telegram, SNMP traps and SMS or messenger relays. Send a test to check a channel before a real alert needs it.",
+    "warning": {
+      "short": "Warning",
+      "snmpV2c": "SNMPv2c sends the community in clear text on the network. Prefer SNMPv3 with authPriv.",
+      "snmpSha1": "SHA-1 is a weak authentication protocol. Prefer SHA-256 or stronger.",
+      "snmpAuthNoPriv": "authNoPriv sends the alert contents unencrypted. Prefer authPriv.",
+      "other": "Warning: {{code}}"
+    },
+    "form": {
+      "teamsHelp": "Paste the webhook URL of a Teams workflow (or of a former connector). https only.",
+      "botToken": "Bot token",
+      "botTokenHelp": "The token of your bot. It is stored encrypted and never shown again.",
+      "secretKeepHelp": "Leave empty to keep the stored value.",
+      "chatId": "Chat ID",
+      "chatIdHelp": "A numeric chat ID (groups start with -100) or @channelname.",
+      "apiBase": "Bot API address (advanced)",
+      "apiBaseHelp": "Leave empty for the official address. An own Bot API server must pass the same destination checks.",
+      "silentWarn": "Send warnings without a notification sound",
+      "host": "Receiver host",
+      "port": "UDP port",
+      "version": "SNMP version",
+      "pdu": "Notification",
+      "pduTrap": "Trap",
+      "pduInform": "Inform (acknowledged)",
+      "community": "Community",
+      "user": "User",
+      "securityLevel": "Security level",
+      "authPriv": "Authentication and encryption (authPriv)",
+      "authNoPriv": "Authentication only (authNoPriv)",
+      "authProtocol": "Authentication",
+      "authPassphrase": "Authentication passphrase",
+      "privProtocol": "Encryption",
+      "privPassphrase": "Encryption passphrase",
+      "passphraseHelp": "At least 8 characters.",
+      "weak": "{{name}} (weak)",
+      "contextName": "Context name (optional)",
+      "baseOid": "Base OID (advanced)",
+      "baseOidHelp": "Notifications and variables are defined under this OID (see the MIB).",
+      "engineId": "This server's SNMP engine ID",
+      "engineIdAfterSave": "Shown after the channel is saved.",
+      "engineIdCopy": "engine ID",
+      "engineIdHelp": "Register the user under this engine ID on the receiver to accept SNMPv3 traps.",
+      "mibDownload": "Download the MIB",
+      "method": "Method",
+      "contentType": "Body format",
+      "contentTypeForm": "Form (name=value)",
+      "contentTypeText": "Plain text",
+      "headers": "Headers",
+      "headerName": "Header name",
+      "headerValue": "Header value",
+      "headerSecret": "Secret",
+      "headerRemove": "Remove",
+      "headerAdd": "Add header",
+      "headersHelp": "At most 10. Put tokens in a header marked secret: it is stored encrypted and never shown again. Headers cannot use variables.",
+      "secretKept": "Stored (leave empty to keep)",
+      "bodyTemplate": "Body template",
+      "bodyTemplateHelp": "Use {{plain}} for a value and {{cut}} to cut it to N characters. Values are escaped for the chosen format.",
+      "insertVariable": "Insert a variable:",
+      "relayHelpTitle": "Connecting an SMS or messenger relay",
+      "relayHelp": "Most SMS and messenger relays take a JSON or form request with the recipient and the text. Copy the format of your relay's API, put the API key in a secret header, and use Preview to check the result.",
+      "exampleJson": "Example (JSON):",
+      "exampleForm": "Example (form):",
+      "preview": "Preview",
+      "previewHelp": "Rendered with sample values, not sent ({{bytes}} bytes):",
+      "perItem": "One request per alert (at most 20 per notification)",
+      "successMatch": "Success text (optional)",
+      "successMatchHelp": "If set, a delivery counts only when the answer contains this text.",
+      "sign": "Sign requests with X-Argos-Signature"
+    }
   },
   "rules": {
     "list": {
@@ -493,6 +588,12 @@
       "argos_server_tls_cert_expiry_days": "Collector certificate expiry",
       "agent_token_expiry_days": "Agent token expiry",
       "instance_state": "Instance down",
+      "instance_busy": "Instance busy",
+      "jdbc_connection_leaks": "JDBC connection leaks",
+      "jdbc_commit_missing": "JDBC writes without commit",
+      "jdbc_statement_leaks": "JDBC statements not closed",
+      "jdbc_fetch_excess": "Excessive JDBC fetches",
+      "jdbc_connections_held_long": "JDBC connections held long",
       "error_group_new": "New error group",
       "log_errors": "Error log lines per minute",
       "jvm_crashes": "JVM crashes",

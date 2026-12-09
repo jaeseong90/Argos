@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references (MIB browser mirror https://mibs.observium.org/mib/DASAN-SWITCH-MIB/)
+# for DASAN-SWITCH-MIB; IANA PEN 6296 (DASAN Co.,LTD.); RFC 6933, LLDP-MIB.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: dasan
+version: 1
+description: >-
+  DASAN Networks switches: CPU load (5 seconds, 1 and 10 minutes) and memory usage. Power, fan and
+  temperature state are not mapped until their value meanings are confirmed on a device.
+extends: [base, if-mib, ip-mib, entity, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.6296.*"]
+device:
+  vendor: dasan
+  type: switch
+metrics:
+  - name: snmp_cpu_utilization_percent
+    source: "DASAN-SWITCH-MIB::dsCpuLoad1m"
+    ref: https://mibs.observium.org/mib/DASAN-SWITCH-MIB/
+    scalar: 1.3.6.1.4.1.6296.9.1.1.1.9.0
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        value: system
+  - name: snmp_dasan_cpu_5sec_percent
+    source: "DASAN-SWITCH-MIB::dsCpuLoad5s"
+    ref: https://mibs.observium.org/mib/DASAN-SWITCH-MIB/
+    scalar: 1.3.6.1.4.1.6296.9.1.1.1.8.0
+    kind: gauge
+    unit: percent
+  - name: snmp_dasan_cpu_10min_percent
+    source: "DASAN-SWITCH-MIB::dsCpuLoad10m"
+    ref: https://mibs.observium.org/mib/DASAN-SWITCH-MIB/
+    scalar: 1.3.6.1.4.1.6296.9.1.1.1.10.0
+    kind: gauge
+    unit: percent
+  # The system group is a set of scalars; read as a one-row table (row index 0) for percent_of.
+  - name: snmp_memory_utilization_percent
+    source: "DASAN-SWITCH-MIB::dsUsedMem / dsTotalMem"
+    ref: https://mibs.observium.org/mib/DASAN-SWITCH-MIB/
+    table: 1.3.6.1.4.1.6296.9.1.1.1
+    column: 1.3.6.1.4.1.6296.9.1.1.1.15
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.6296.9.1.1.1.14, used: 1.3.6.1.4.1.6296.9.1.1.1.15 }
+    labels:
+      pool:
+        value: system

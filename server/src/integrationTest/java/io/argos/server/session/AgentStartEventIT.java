@@ -142,6 +142,9 @@ class AgentStartEventIT {
     assertThat(lifecycle(id))
         .extracting(e -> e.substring(0, e.indexOf('|')))
         .containsExactly("start", "stop");
+    // A stream that ends without a Bye (the cancelled sessions above) is STALE at once (ADR-0011
+    // C-320); after the Bye nothing may move the instance until the new process is up.
+    long transitionsAtBye = downOrStale(id);
 
     // The application restarts within the Bye grace: a new process (epoch, process start).
     CLOCK.advance(Duration.ofSeconds(40));
@@ -159,17 +162,21 @@ class AgentStartEventIT {
       assertThat(lifecycle(id))
           .extracting(e -> e.substring(0, e.indexOf('|')))
           .containsExactly("start", "stop", "start");
+      assertThat(downOrStale(id))
+          .as("the start rows make no transition; the Bye grace kept the instance UP")
+          .isEqualTo(transitionsAtBye);
       restarted.cancelSession();
     }
     assertThat(stack.count("SELECT count(*) FROM argos.alert_events WHERE rule_id = ?", rule))
         .as("no instance-down alert across the stop and the start")
         .isZero();
-    assertThat(
-            stack.count(
-                "SELECT count(*) FROM argos.events WHERE instance_id = ? AND type = 'state'"
-                    + " AND detail->>'to' IN ('DOWN', 'STALE')",
-                id))
-        .as("the start rows make no transition; the Bye grace kept the instance UP")
-        .isZero();
+  }
+
+  /** State events of the instance into DOWN or STALE. */
+  private static long downOrStale(int id) throws java.sql.SQLException {
+    return stack.count(
+        "SELECT count(*) FROM argos.events WHERE instance_id = ? AND type = 'state'"
+            + " AND detail->>'to' IN ('DOWN', 'STALE')",
+        id);
   }
 }

@@ -627,6 +627,41 @@ public final class AgentConfig {
     return getBoolean(ConfigKeys.REDIS_CAPTURE_KEY);
   }
 
+  /** {@code jdbc.leak.enabled}: JDBC resource tracking (10 §20.4, ADR-0011 C-312). */
+  public boolean jdbcLeakEnabled() {
+    return getBoolean(ConfigKeys.JDBC_LEAK_ENABLED);
+  }
+
+  /** {@code jdbc.leak.held-threshold-ms}: CONNECTION_HELD_LONG threshold (60,000). */
+  public int jdbcLeakHeldThresholdMs() {
+    return getInt(ConfigKeys.JDBC_LEAK_HELD_THRESHOLD_MS);
+  }
+
+  /** {@code jdbc.leak.capture-stack}: {@code off}, {@code on-leak} or {@code sampled}. */
+  public String jdbcLeakCaptureStack() {
+    return getString(ConfigKeys.JDBC_LEAK_CAPTURE_STACK);
+  }
+
+  /** {@code jdbc.leak.commit-missing.enabled}. */
+  public boolean jdbcLeakCommitMissingEnabled() {
+    return getBoolean(ConfigKeys.JDBC_LEAK_COMMIT_MISSING_ENABLED);
+  }
+
+  /** {@code jdbc.leak.commit-missing.ignore-pools}: POOL names (at most 32). */
+  public List<String> jdbcLeakCommitMissingIgnorePools() {
+    return getList(ConfigKeys.JDBC_LEAK_COMMIT_MISSING_IGNORE_POOLS);
+  }
+
+  /** {@code jdbc.leak.profile-per-minute}: forced profiles per minute (60). */
+  public int jdbcLeakProfilePerMinute() {
+    return getInt(ConfigKeys.JDBC_LEAK_PROFILE_PER_MINUTE);
+  }
+
+  /** {@code jdbc.fetch.excess-rows}: FETCH_EXCESS threshold (10,000). */
+  public int jdbcFetchExcessRows() {
+    return getInt(ConfigKeys.JDBC_FETCH_EXCESS_ROWS);
+  }
+
   public int statsWindowSeconds() {
     return getInt(ConfigKeys.STATS_WINDOW_SECONDS);
   }
@@ -637,6 +672,11 @@ public final class AgentConfig {
 
   public int activeSnapshotIntervalSeconds() {
     return getInt(ConfigKeys.ACTIVE_SNAPSHOT_INTERVAL_SECONDS);
+  }
+
+  /** {@code active.detail-min-ms} (C-319, 10 §20.4). */
+  public int activeDetailMinMs() {
+    return getInt(ConfigKeys.ACTIVE_DETAIL_MIN_MS);
   }
 
   // --- sql.* ----------------------------------------------------------------------------------

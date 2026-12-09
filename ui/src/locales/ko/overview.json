@@ -140,7 +140,8 @@
       "label": "주의 필요",
       "none": "모든 앱 정상, 발생 중 알림 없음",
       "down_other": "장애 {{count, number}}",
-      "stale_other": "응답 없음 {{count, number}}",
+      "stale_other": "다운 의심 {{count, number}}",
+      "busy_other": "바쁨 {{count, number}}",
       "warn_other": "경고 {{count, number}}",
       "unknown_other": "알 수 없음 {{count, number}}",
       "alerts_other": "알림 {{count, number}}",
@@ -172,5 +173,13 @@
       "notUp_other": "{{count, number}}대 정상 아님",
       "sort": "앱을 상태 순(나쁜 것 먼저)으로 정렬"
     }
+  },
+  "network": {
+    "label": "네트워크",
+    "down_other": "장비 {{count, number}}대 다운",
+    "unresponsive_other": "{{count, number}}대 SNMP 응답 없음",
+    "criticalLinks_other": "중요 링크 {{count, number}}개 다운",
+    "collection_other": "수집 문제 장비 {{count, number}}대",
+    "allUp_other": "장비 {{count, number}}대, 문제 없음"
   }
 }

@@ -790,9 +790,9 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
   }
 
   /**
-   * The worst instance state of an application (DOWN > STALE > WARN > UP), DOWN with none, from the
-   * live sessions and the remembered state changes: the fallback of the {@code overview} status
-   * when {@link #summaries} cannot answer.
+   * The worst instance state of an application (DOWN > STALE > BUSY > WARN > UP, C-321), DOWN with
+   * none, from the live sessions and the remembered state changes: the fallback of the {@code
+   * overview} status when {@link #summaries} cannot answer.
    */
   private String worst(int appId, Collection<AgentSession> sessions) {
     InstanceState worst = null;
@@ -828,8 +828,10 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
     return switch (s) {
       case UP -> 0;
       case WARN -> 1;
-      case STALE -> 2;
-      case DOWN -> 3;
+      // C-321: DOWN > STALE > BUSY > WARN > UP.
+      case BUSY -> 2;
+      case STALE -> 3;
+      case DOWN -> 4;
     };
   }
 

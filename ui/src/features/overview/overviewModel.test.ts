@@ -41,9 +41,13 @@ export const REQ = { type: 'req', description: 'F-U17' };
 const ids = (rows: { app: OverviewApp }[]): number[] => rows.map((row) => row.app.app_id);
 
 describe('overview: status and firing model', () => {
-  it('T-UI-008 ranks DOWN > STALE > WARN > unknown > UP and takes the worse of two', () => {
-    expect(['UP', 'WARN', 'STALE', 'DOWN', 'odd'].map(statusRank)).toEqual([4, 2, 1, 0, 3]);
+  it('T-UI-008, T-UI-391 ranks DOWN > STALE > BUSY > WARN > unknown > UP and takes the worse of two', () => {
+    expect(['UP', 'WARN', 'BUSY', 'STALE', 'DOWN', 'odd'].map(statusRank)).toEqual([
+      5, 3, 2, 1, 0, 4,
+    ]);
     expect(worseStatus('UP', 'WARN')).toBe('WARN');
+    expect(worseStatus('WARN', 'busy')).toBe('BUSY');
+    expect(worseStatus('BUSY', 'STALE')).toBe('STALE');
     expect(worseStatus('stale', 'DOWN')).toBe('DOWN');
     expect(worseStatus('DOWN', 'UP')).toBe('DOWN');
     expect(worseStatus('up', 'up')).toBe('UP');
@@ -319,23 +323,26 @@ describe('overview: views, status summary, batches and recent events (docs/15 §
     expect(defaultOverviewView(13)).toBe('table');
   });
 
-  it('T-UI-007 counts statuses and instances; an unknown status counts as an application only', () => {
+  it('T-UI-007, T-UI-391 counts statuses (BUSY on its own) and instances; an unknown status counts as an application only', () => {
     const summary = statusSummary([
       overviewApp(1, 'a'),
       overviewApp(2, 'b', { status: 'down', instances: { up: 0, total: 3 } }),
       overviewApp(3, 'c', { status: 'STALE', instances: { up: 1, total: 2 } }),
       overviewApp(4, 'd', { status: 'WARN' }),
       overviewApp(5, 'e', { status: 'MAINTENANCE', instances: { up: 0, total: 0 } }),
+      // ADR-0011 C-321: BUSY is its own count; its instances are not up.
+      overviewApp(6, 'f', { status: 'BUSY', instances: { up: 1, total: 2 } }),
     ]);
     expect(summary).toEqual({
-      apps: 5,
+      apps: 6,
       up: 1,
       warn: 1,
       down: 1,
       stale: 1,
+      busy: 1,
       unknown: 1,
-      instancesUp: 5,
-      instancesTotal: 9,
+      instancesUp: 6,
+      instancesTotal: 11,
     });
   });
 

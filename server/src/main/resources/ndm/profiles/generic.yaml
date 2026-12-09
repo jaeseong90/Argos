@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: the standard profiles it extends (RFC 3418, RFC 2863, RFC 2790, RFC 6933, RFC 3433).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: generic
+version: 1
+description: >-
+  Fall-back for devices no profile matches (docs/24 section 4.2 rule 6): standard MIBs only; an OID
+  the device does not have is skipped quietly.
+extends: [base, if-mib, ip-mib, host-resources, entity, entity-sensor, lldp]

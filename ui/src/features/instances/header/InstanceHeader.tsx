@@ -149,6 +149,9 @@ export function InstanceHeader({
             <StatusBadge
               status={instance.state}
               warnReasons={warnReasons(instance)}
+              cause={instance.state_cause ?? null}
+              since={instance.state_since ?? null}
+              liveness={instance.liveness ?? null}
               data-testid="instance-meta-state"
             />
             {compat === 'old' || compat === 'unsupported' ? (

@@ -6,6 +6,7 @@
 argos.admin-password-file	string	(none)
 argos.admin-username	string	(none)
 argos.agent.auto-register	map<string,boolean>	{default=true}
+argos.alert.allow-cidrs	list<string>	[]
 argos.alert.evaluation-interval	duration	10s
 argos.alert.group-window	duration	30s
 argos.alert.recommended-rules.enabled	boolean	true
@@ -19,6 +20,7 @@ argos.alert.smtp.password-file	string	(none)
 argos.alert.smtp.port	int	587
 argos.alert.smtp.starttls	enum(required|optional)	required
 argos.alert.smtp.username	string	(none)
+argos.alert.snmp.bind-address	string	(none)
 argos.alert.webhook.allow-cidrs	list<string>	[]
 argos.alert.webhook.allow-http	boolean	false
 argos.alert.webhook.timeout	duration	5s
@@ -60,9 +62,12 @@ argos.collector.allow-plaintext	boolean	false
 argos.collector.auth-fail.block-minutes	int	10
 argos.collector.auth-fail.per-ip-per-minute	int	20
 argos.collector.bind	string	0.0.0.0
+argos.collector.busy-evidence-window	duration	10m
+argos.collector.busy-max	duration	1m
 argos.collector.bye-grace	duration	5m
-argos.collector.down-after	duration	3m
-argos.collector.heartbeat-interval	duration	30s
+argos.collector.down-after	duration	20s
+argos.collector.down-after-close	duration	15s
+argos.collector.heartbeat-interval	duration	5s
 argos.collector.limits.max-active-items	int	500
 argos.collector.limits.max-detail-bytes	int	4096
 argos.collector.limits.max-dictionary-entries-per-hour	int	10000
@@ -73,17 +78,21 @@ argos.collector.limits.max-steps-per-batch	int	50000
 argos.collector.limits.max-string-bytes	int	2048
 argos.collector.limits.max-transactions-per-batch	int	5000
 argos.collector.max-message-bytes	int	4194304
+argos.collector.outage-min	duration	10s
 argos.collector.port	int	9100
 argos.collector.public-address	string	(none)
 argos.collector.quota.metrics-per-5s	int	1000
 argos.collector.quota.stats-per-10s	int	6000
 argos.collector.quota.steps-per-second	int	20000
 argos.collector.quota.tx-per-second	int	2000
+argos.collector.session-idle-timeout	duration	90s
 argos.collector.session.instances-per-app	int	1000
 argos.collector.session.max-per-token	int	100
 argos.collector.session.new-instances-per-hour	int	100
 argos.collector.session.new-per-minute	int	60
-argos.collector.stale-after	duration	1m
+argos.collector.stale-after	duration	(none)
+argos.collector.startup-grace	duration	1m
+argos.collector.suspect-after	duration	12s
 argos.collector.tls.cert-file	string	conf/tls/server.crt
 argos.collector.tls.enabled	boolean	true
 argos.collector.tls.key-file	string	conf/tls/server.key
@@ -115,6 +124,15 @@ argos.master-key-file	string	conf/master.key
 argos.metrics.allow-cidrs	list<string>	[]
 argos.metrics.token	string	(none)
 argos.metrics.token-file	string	(none)
+argos.ndm.enabled	boolean	true
+argos.ndm.max-devices	int	5000
+argos.ndm.profile-dir	string	/data/ndm/profiles
+argos.ndm.receive-buffer-bytes	int	4194304
+argos.ndm.sockets	int	1
+argos.ndm.trap-bind	string	0.0.0.0
+argos.ndm.trap-dir	string	/data/ndm/traps
+argos.ndm.trap-port	int	9162
+argos.ndm.workers	int	32
 argos.ops.dictionary-cleanup.cron	string	0 30 3 * * *
 argos.ops.dictionary-cleanup.enabled	boolean	true
 argos.ops.disk.emergency-ratio	double	0.9
@@ -173,6 +191,7 @@ argos.testing.hold-before-phase	enum(config|keys|postgres-migration|clickhouse-m
 argos.testing.hold-file	string	(none)
 argos.testing.hold-timeout	duration	5m
 argos.testing.ingest-fault-file	string	(none)
+argos.testing.ndm-allow-loopback	boolean	false
 argos.testing.notify-retry-delays	list<duration>	[]
 argos.ui.active-thresholds-ms	list<int>	[1000, 3000, 8000]
 argos.ui.log-link-template	string	(none)

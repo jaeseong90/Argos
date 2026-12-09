@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for F5-BIGIP-COMMON-MIB notifications
+# (https://oidref.com/1.3.6.1.4.1.3375.2.4.0) and notification objects (https://oidref.com/1.3.6.1.4.1.3375.2.4.1).
+# Numeric OIDs only; names and MIB names are attribution. No MIB text is included.
+traps_version: 1
+group: f5
+traps:
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.1, name: bigipAgentStart, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.1", severity: info, description: The SNMP agent started. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.2, name: bigipAgentShutdown, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.2", severity: warning, description: The SNMP agent is shutting down. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.3, name: bigipAgentRestart, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.3", severity: info, description: The SNMP agent restarted. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.4, name: bigipCpuTempHigh, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.4", severity: critical, description: A CPU temperature is too high. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.5, name: bigipCpuFanSpeedLow, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.5", severity: warning, description: A CPU fan speed is too low. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.6, name: bigipCpuFanBad, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.6", severity: critical, description: A CPU fan is not receiving a signal. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.7, name: bigipChassisTempHigh, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.7", severity: critical, description: The chassis temperature is too high. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.8, name: bigipChassisFanBad, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.8", severity: critical, description: A chassis fan is not operating properly. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.9, name: bigipChassisPowerSupplyBad, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.9", severity: critical, description: A chassis power supply is not operating properly. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.10, name: bigipServiceDown, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.10", severity: warning, description: A pool member service failed its health monitor. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.11, name: bigipServiceUp, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.11", severity: info, description: A pool member service passed its health monitor. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.12, name: bigipNodeDown, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.12", severity: warning, description: A node failed its health monitor. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.13, name: bigipNodeUp, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.13", severity: info, description: A node passed its health monitor. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.14, name: bigipStandby, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.14", severity: warning, description: The system went into standby (failover). }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.15, name: bigipActive, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.15", severity: warning, description: The system became active (failover). }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.16, name: bigipActiveActive, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.16", severity: info, description: The system entered active-active mode. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.17, name: bigipFeatureFailed, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.17", severity: critical, description: A high-availability feature triggered a failure action. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.18, name: bigipFeatureOnline, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.18", severity: info, description: A high-availability feature is responding again. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.19, name: bigipLicenseFailed, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.19", severity: critical, description: License validation failed. }
+  - { oid: 1.3.6.1.4.1.3375.2.4.0.20, name: bigipLicenseExpired, mib: F5-BIGIP-COMMON-MIB, ref: "https://oidref.com/1.3.6.1.4.1.3375.2.4.0.20", severity: critical, description: The license expired. }

@@ -74,6 +74,9 @@ public final class RecordDecoder {
 
   private static final int ENUM8_COUNTER = 2;
 
+  /** {@code xlog.jdbc_issues}: the six JdbcIssueKind bits (11 §4.1, ADR-0011 C-310). */
+  static final int JDBC_ISSUE_MASK = 0x3F;
+
   /** At most one WARN line per this interval for items skipped by a decode failure. */
   private static final long SKIP_WARN_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
 
@@ -295,11 +298,22 @@ public final class RecordDecoder {
       out.string(header.getKey());
       out.string(header.getValue());
     }
+    // V008 (ADR-0011 C-310): JdbcIssueKind bits 1 to 6; an older agent sends 0.
+    int jdbcIssues = r.getJdbcIssueFlags() & JDBC_ISSUE_MASK;
+    out.u8(jdbcIssues);
     c.rows(Table.XLOG);
     if (!t.late()) {
       c.points.add(
           new XlogPoint(
-              r.getTxId(), t.tsMs(), elapsedMs, kind, serviceId, error, httpStatus, errorGroupId));
+              r.getTxId(),
+              t.tsMs(),
+              elapsedMs,
+              kind,
+              serviceId,
+              error,
+              httpStatus,
+              errorGroupId,
+              jdbcIssues));
     }
   }
 
@@ -404,6 +418,10 @@ public final class RecordDecoder {
 
   /** {@code name_id}: of the summarized step type for SUMMARY (C-141), else by the step type. */
   private static long name(Context c, StepType type, ProfileStep step) {
+    if (type == StepType.JDBC_ISSUE) {
+      // C-310: a statement issue is named after its SQL, a connection issue after its pool.
+      return c.resolve(DictKinds.jdbcIssueName(step.getStatus()), step.getNameId());
+    }
     StepType named = type;
     if (type == StepType.SUMMARY) {
       StepType summarized = StepType.forNumber(step.getStatus());

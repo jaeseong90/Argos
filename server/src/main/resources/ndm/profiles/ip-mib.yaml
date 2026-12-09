@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: RFC 4293 (IP-MIB ipAddrTable, ipAddressTable).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: ip-mib
+version: 1
+description: >-
+  IP addresses of the interfaces (RFC 4293), read by the built-in inventory item for trap matching
+  and routed-interface detection; no profile metrics.

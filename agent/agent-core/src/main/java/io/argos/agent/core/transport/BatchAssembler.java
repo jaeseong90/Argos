@@ -69,6 +69,14 @@ final class BatchAssembler {
   private final DictionaryCache dictionaryCache;
   private volatile Limits limits = ProtocolLimits.defaults();
 
+  /**
+   * True while the session's server did not announce {@code jdbc_issue_step} in {@code
+   * ServerHello.features} (11 DSN-11-12, ADR-0011 C-310): profiles are encoded without their {@code
+   * JDBC_ISSUE} steps, also those queued before a reconnect to an older server. Set at each
+   * established session; false without a session (test and benchmark encoders keep every step).
+   */
+  private volatile boolean dropJdbcIssues;
+
   BatchAssembler(Dictionary dictionary, DictionaryCache dictionaryCache) {
     this.dictionary = dictionary;
     this.dictionaryCache = dictionaryCache;
@@ -101,6 +109,11 @@ final class BatchAssembler {
 
   Limits limits() {
     return limits;
+  }
+
+  /** Whether profiles leave their {@code JDBC_ISSUE} steps out (see {@link #dropJdbcIssues}). */
+  void dropJdbcIssues(boolean value) {
+    dropJdbcIssues = value;
   }
 
   /** Records per {@code TransactionBatch}: {@code Limits} and 11 §4.4 (5,000). */
@@ -155,7 +168,9 @@ final class BatchAssembler {
             .setStreaming(ctx.streaming)
             .setTimedOut(ctx.timedOut)
             .setDispatchCount(Math.max(0, ctx.dispatchCount))
-            .setFlags(tx.flags() & TraceContext.FLAG_MASK);
+            .setFlags(tx.flags() & TraceContext.FLAG_MASK)
+            // ADR-0011 C-310: JdbcIssueKind bits, sent to every server (an older one ignores it).
+            .setJdbcIssueFlags(tx.jdbcIssueFlags());
     long serviceId = dictionary.id(DictKind.SERVICE, ctx.serviceName);
     record.setServiceId(serviceId);
     dictionaryCache.reference(DictKind.SERVICE, serviceId);
@@ -220,7 +235,7 @@ final class BatchAssembler {
 
   /** The {@code TransactionProfile} of a sampled transaction. */
   TransactionProfile profile(ProfileRecord profile) {
-    ProfileSteps steps = profile.build();
+    ProfileSteps steps = profile.build(dropJdbcIssues);
     int maxDetail = limits.getMaxDetailBytes();
     int maxFrames = Math.max(0, limits.getMaxFrames());
     TransactionProfile.Builder out =
@@ -347,6 +362,11 @@ final class BatchAssembler {
         if (stateKind != 0) {
           dictionaryCache.reference(stateKind, item.getStateNameId());
         }
+        // ADR-0011 C-319: the database or host of the current step, named on the screen.
+        int targetKind = activeTargetKind(item.getStateValue());
+        if (targetKind != 0) {
+          dictionaryCache.reference(targetKind, item.getStepTargetId());
+        }
       }
       return snapshot;
     }
@@ -357,11 +377,29 @@ final class BatchAssembler {
   static int activeStateKind(int state) {
     switch (state) {
       case ActiveState.IN_SQL_VALUE:
+      case ActiveState.IN_FETCH_VALUE:
         return DictKind.SQL;
       case ActiveState.IN_HTTP_VALUE:
         return DictKind.HOST;
       case ActiveState.IN_DBC_WAIT_VALUE:
         return DictKind.DB_TARGET;
+      default:
+        return 0;
+    }
+  }
+
+  /**
+   * The dictionary kind of {@code ActiveTransaction.step_target_id} by state (C-319, 11 §4.4: the
+   * database of a running SQL, fetch or connection wait, the host of an outgoing call); 0: none.
+   */
+  static int activeTargetKind(int state) {
+    switch (state) {
+      case ActiveState.IN_SQL_VALUE:
+      case ActiveState.IN_FETCH_VALUE:
+      case ActiveState.IN_DBC_WAIT_VALUE:
+        return DictKind.DB_TARGET;
+      case ActiveState.IN_HTTP_VALUE:
+        return DictKind.HOST;
       default:
         return 0;
     }

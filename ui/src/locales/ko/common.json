@@ -60,7 +60,20 @@
       "all": "전체 종류"
     },
     "dbcStep": "커넥션 대기",
-    "overview": "전체 현황"
+    "overview": "전체 현황",
+    "jdbcIssue": {
+      "label": "JDBC 문제",
+      "any": "JDBC 문제 전체",
+      "kind": {
+        "connection_not_closed": "커넥션 미반납",
+        "statement_not_closed": "Statement 미종료",
+        "resultset_not_closed": "ResultSet 미종료",
+        "commit_missing": "커밋 누락",
+        "fetch_excess": "과도한 fetch",
+        "connection_held_long": "커넥션 장기 보유",
+        "unknown": "알 수 없는 문제"
+      }
+    }
   },
   "route": {
     "loading": "불러오는 중…",
@@ -105,23 +118,39 @@
     },
     "status": {
       "up": "정상",
-      "stale": "응답 없음",
+      "stale": "다운 의심",
       "down": "장애",
       "warn": "경고",
+      "busy": "바쁨",
       "unknown": "알 수 없음",
       "short": {
         "up": "정상",
         "warn": "경고",
-        "stale": "응답 없음",
+        "busy": "바쁨",
+        "stale": "의심",
         "down": "장애",
         "unknown": "알 수 없음"
       },
       "tooltip": {
         "up": "에이전트가 연결되어 heartbeat를 보내고 있습니다.",
-        "stale": "heartbeat를 60초 이상 받지 못했습니다.",
-        "down": "heartbeat를 180초 이상 받지 못했거나 에이전트 종료 후 5분이 지났습니다.",
+        "stale": "연결을 잃었습니다. 다운이 의심됩니다.",
+        "down": "heartbeat와 재접속이 없거나 에이전트 종료 뒤 5분이 지났습니다.",
         "warn": "경고와 함께 동작 중:",
-        "unknown": "상태를 알 수 없습니다."
+        "unknown": "상태를 알 수 없습니다.",
+        "staleClosed": "종료 알림 없이 연결이 끊겼습니다.",
+        "staleClosedAgo_other": "{{count, number}}초 전 연결이 끊겼습니다.",
+        "staleMissed_other": "heartbeat가 {{count, number}}초 없습니다.",
+        "downIn_other": "재접속이 없으면 {{count, number}}초 뒤 장애",
+        "busy_other": "살아 있으나 {{count, number}}초째 응답이 없습니다.",
+        "busyGcPause": "최근 GC 정지 {{seconds}}초",
+        "busyHeap": "GC 뒤 힙 {{percent}}%",
+        "busyStall": "정지 지연 {{seconds}}초",
+        "busyCommand": "힙 덤프 또는 GC 실행 중",
+        "downClosed": "연결이 끊긴 뒤 15초 안에 재접속하지 않았습니다.",
+        "downMissed": "heartbeat가 20초 이상 없습니다.",
+        "downBusy": "heartbeat 없이 60초 넘게 바쁨 상태였습니다.",
+        "downRestart": "서버가 다시 시작된 뒤 60초 안에 재접속하지 않았습니다.",
+        "downBye": "에이전트가 종료된 뒤 5분 안에 재접속하지 않았습니다."
       },
       "warnReason": {
         "clockSkew": "$t(term.clockSkew)",
@@ -131,6 +160,7 @@
         "killSwitch": "킬 스위치 작동",
         "configDrift": "설정 불일치",
         "contextLeak": "컨텍스트 누수",
+        "livenessFlap": "연결 흔들림",
         "other": "기타"
       }
     },
@@ -331,6 +361,7 @@
       "source1m": "1분 집계",
       "outages_other": "수집 중단 {{count, number}}건",
       "maintenance_other": "점검 시간 {{count, number}}건",
+      "pauses_other": "앱 정지(GC 등) {{count, number}}건",
       "menu": "지점 동작",
       "openXLog": "이 시각 XLog 보기",
       "related": "관련 목록",

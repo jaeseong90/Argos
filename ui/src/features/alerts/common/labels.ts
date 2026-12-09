@@ -86,6 +86,28 @@ export function channelTypeLabel(t: T, type: ChannelType): string {
       return t('alerts:common.channelType.slack');
     case 'email':
       return t('alerts:common.channelType.email');
+    case 'teams':
+      return t('alerts:common.channelType.teams');
+    case 'telegram':
+      return t('alerts:common.channelType.telegram');
+    case 'snmp_trap':
+      return t('alerts:common.channelType.snmpTrap');
+    case 'webhook_template':
+      return t('alerts:common.channelType.webhookTemplate');
+  }
+}
+
+/** A save warning of a channel (docs/16 §8.7: v2c, SHA-1, authNoPriv), or the code itself. */
+export function channelWarningLabel(t: T, code: string): string {
+  switch (code) {
+    case 'snmp_v2c':
+      return t('alerts:channels.warning.snmpV2c');
+    case 'snmp_sha1':
+      return t('alerts:channels.warning.snmpSha1');
+    case 'snmp_auth_no_priv':
+      return t('alerts:channels.warning.snmpAuthNoPriv');
+    default:
+      return t('alerts:channels.warning.other', { code });
   }
 }
 
@@ -137,6 +159,20 @@ export function deliveryErrorLabel(t: T, code: string): string {
       return t('alerts:common.deliveryError.secretUnavailable');
     case 'no_signing_key':
       return t('alerts:common.deliveryError.noSigningKey');
+    case 'unexpected_status':
+      return t('alerts:common.deliveryError.unexpectedStatus');
+    case 'telegram_not_ok':
+      return t('alerts:common.deliveryError.telegramNotOk');
+    case 'success_match_failed':
+      return t('alerts:common.deliveryError.successMatchFailed');
+    case 'rendered_too_long':
+      return t('alerts:common.deliveryError.renderedTooLong');
+    case 'inform_timeout':
+      return t('alerts:common.deliveryError.informTimeout');
+    case 'inform_error':
+      return t('alerts:common.deliveryError.informError');
+    case 'snmp_unavailable':
+      return t('alerts:common.deliveryError.snmpUnavailable');
     default:
       return t('alerts:common.deliveryError.other', { code });
   }
@@ -174,6 +210,8 @@ export function destinationReasonLabel(t: T, reason: DestinationReason | 'blocke
     case 'benchmarking':
     case 'protocol_assignment':
       return t('alerts:channels.blocked.specialPurpose');
+    case 'invalid_host':
+      return t('alerts:channels.blocked.invalidHost');
     case 'blocked':
       return t('alerts:channels.blocked.other');
   }

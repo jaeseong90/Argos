@@ -31,6 +31,9 @@ export type CommandView = components['schemas']['CommandView'];
 export type CommandResultView = components['schemas']['CommandResultView'];
 export type CommandThread = components['schemas']['CommandThread'];
 export type CommandDeadlock = components['schemas']['CommandDeadlock'];
+/** The steps of a running transaction so far (`active_profile`, ADR-0011 C-319). */
+export type ActiveProfile = components['schemas']['ActiveProfile'];
+export type ActiveProfileStep = components['schemas']['ActiveProfileStep'];
 /** The instance a command tab shows (GET /instances/{id}). */
 export type CommandInstance = components['schemas']['Instance'];
 
@@ -45,6 +48,8 @@ export const COMMAND_TYPES = [
   'heap_histogram',
   'gc_run',
   'heap_dump',
+  // The steps of a running transaction so far (ADR-0011 C-319), from the active screen only.
+  'active_profile',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -54,6 +59,7 @@ export const OPERATOR_COMMANDS: readonly CommandType[] = [
   'thread_stack',
   'self_diagnosis',
   'loaded_classes',
+  'active_profile',
 ];
 /**
  * Commands only administrators request, and whose results only administrators read (SEC-21; the
@@ -71,7 +77,7 @@ export const ADMIN_COMMANDS: readonly CommandType[] = [
  * Commands with a panel of their own instead of a button among the others (the heap dump: its
  * warning, progress, download and deletion, features/instances/commands/HeapDumpPanel).
  */
-export const PANEL_COMMANDS: readonly CommandType[] = ['heap_dump'];
+export const PANEL_COMMANDS: readonly CommandType[] = ['heap_dump', 'active_profile'];
 
 /**
  * Commands with a 10-minute server cooldown per instance that load the JVM (C-279 (5)): their
@@ -100,6 +106,9 @@ export const COMMAND_END_REASONS = [
   // The heap dump (ADR-0010 C-282 (3)): off in the agent's local configuration, too little disk.
   'disabled',
   'insufficient_space',
+  // active_profile (ADR-0011 C-319): the transaction ended meanwhile, or the agent does not know it.
+  'not_active',
+  'not_found',
 ] as const;
 export type CommandEndReason = (typeof COMMAND_END_REASONS)[number] | 'unknown';
 

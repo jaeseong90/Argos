@@ -148,8 +148,10 @@
       "none": "all applications are up, no firing alerts",
       "down_one": "{{count, number}} down",
       "down_other": "{{count, number}} down",
-      "stale_one": "{{count, number}} not responding",
-      "stale_other": "{{count, number}} not responding",
+      "stale_one": "{{count, number}} suspected down",
+      "stale_other": "{{count, number}} suspected down",
+      "busy_one": "{{count, number}} busy",
+      "busy_other": "{{count, number}} busy",
       "warn_one": "{{count, number}} warning",
       "warn_other": "{{count, number}} warning",
       "unknown_one": "{{count, number}} unknown",
@@ -187,5 +189,18 @@
       "notUp_other": "{{count, number}} not up",
       "sort": "Sort the applications by status, worst first"
     }
+  },
+  "network": {
+    "label": "Network",
+    "down_one": "{{count, number}} device down",
+    "down_other": "{{count, number}} devices down",
+    "unresponsive_one": "{{count, number}} not answering SNMP",
+    "unresponsive_other": "{{count, number}} not answering SNMP",
+    "criticalLinks_one": "{{count, number}} critical link down",
+    "criticalLinks_other": "{{count, number}} critical links down",
+    "collection_one": "{{count, number}} device with collection problems",
+    "collection_other": "{{count, number}} devices with collection problems",
+    "allUp_one": "{{count, number}} device, no problems",
+    "allUp_other": "{{count, number}} devices, no problems"
   }
 }

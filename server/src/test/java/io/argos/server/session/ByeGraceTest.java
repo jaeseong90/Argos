@@ -33,7 +33,8 @@ class ByeGraceTest {
 
   @Test
   @DisplayName(
-      "T-SV-023 Bye, reconnect after 4:59: no DOWN transition and no down event, the instance stays UP")
+      "T-SV-023, T-SV-388a,c Bye, reconnect after 4:59: no DOWN transition and no down event, the"
+          + " instance stays UP")
   void reconnectInsideGrace() {
     AgentSession first = f.connect(f.session(11, 1, "1.4.0", "0123456789abcdef"));
     assertThat(f.tracker.state(11)).isEqualTo(InstanceState.UP);
@@ -73,7 +74,8 @@ class ByeGraceTest {
   }
 
   @Test
-  @DisplayName("T-SV-023 Bye and no reconnect: DOWN at 5:00 with reason agent_bye, never STALE")
+  @DisplayName(
+      "T-SV-023, T-SV-388b Bye and no reconnect: DOWN at 5:00 with reason agent_bye, never STALE")
   void downAtFiveMinutes() {
     AgentSession first = f.connect(f.session(12, 1, "1.4.0", "0123456789abcdef"));
     f.tracker.onBye(first, ByeReason.SHUTDOWN);
@@ -103,15 +105,28 @@ class ByeGraceTest {
   }
 
   @Test
+  @Tag("req:C-320")
   @DisplayName(
-      "T-SV-023 a heartbeat after the Bye ends the grace: the silence rules apply again (STALE at 60 s)")
+      "T-SV-023 a heartbeat after the Bye ends the grace: the silence rules apply again (C-320:"
+          + " STALE heartbeat_missed at 12 s, DOWN at 20 s)")
   void heartbeatEndsGrace() {
     AgentSession s = f.connect(f.session(13, 1, "1.4.0", "0123456789abcdef"));
     f.tracker.onBye(s, ByeReason.SHUTDOWN);
     f.tracker.onHeartbeat(s, f.clock.millis(), 0);
     f.registry.unregister(s);
-    f.clock.advance(Duration.ofMinutes(1));
+    f.clock.advance(Duration.ofSeconds(11));
     f.tracker.tick();
-    assertThat(f.tracker.state(13)).isEqualTo(InstanceState.STALE);
+    assertThat(f.tracker.state(13)).as("11 s of silence").isEqualTo(InstanceState.UP);
+    f.clock.advance(Duration.ofSeconds(1));
+    f.tracker.tick();
+    assertThat(f.tracker.state(13)).as("12 s of silence").isEqualTo(InstanceState.STALE);
+    assertThat(f.tracker.liveness(13).cause()).isEqualTo(InstanceStateMachine.HEARTBEAT_MISSED);
+    f.clock.advance(Duration.ofSeconds(8));
+    f.tracker.tick();
+    assertThat(f.tracker.state(13)).as("20 s of silence").isEqualTo(InstanceState.DOWN);
+    InstanceStateChange down = f.changes.get(f.changes.size() - 1);
+    assertThat(down.to()).isEqualTo(InstanceState.DOWN);
+    assertThat(down.cause()).isEqualTo(InstanceStateMachine.HEARTBEAT_MISSED);
+    assertThat(down.reasons()).containsExactly(InstanceStateMachine.SESSION_LOST);
   }
 }

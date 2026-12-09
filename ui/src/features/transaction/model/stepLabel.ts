@@ -25,6 +25,7 @@ const STEP_TYPES = [
   'stack',
   'message',
   'summary',
+  'jdbc_issue',
 ] as const;
 
 /** The i18n key part of a step type (`tx:stepType.<key>`); also the tone of its badge. */

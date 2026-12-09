@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.argos.agent.bootstrap.CaptureConfig;
 import io.argos.agent.bootstrap.SqlState;
 import io.argos.agent.core.masking.Masker;
+import io.argos.sql.SqlDialect;
+import io.argos.sql.SqlNormalizer;
 import java.io.InputStream;
 import java.io.Reader;
 import java.lang.reflect.InvocationHandler;

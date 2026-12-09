@@ -263,8 +263,13 @@ describe('metric catalog (12 §5.3, server AlertMetric)', () => {
   it('knows every metric with its unit and target types', () => {
     // 31 + log_errors (ADR-0010 C-280 (8)) + jvm_crashes (C-282 (2)) + active_longest_ms
     // (C-285 (7)) + slo_burn_rate and slo_budget_remaining (C-285 (9)) + metric_query (ADR-0011
-    // C-295 (3)).
-    expect(ALERT_METRICS).toHaveLength(37);
+    // C-295 (3)) + instance_busy (ADR-0011 C-320) + the five JDBC problem metrics (C-310).
+    expect(ALERT_METRICS).toHaveLength(43);
+    expect(METRIC_CATALOG.instance_busy).toMatchObject({
+      unit: 'state',
+      preview: false,
+      targets: ['app', 'instance'],
+    });
     expect(METRIC_CATALOG.metric_query).toMatchObject({
       unit: 'number',
       request: false,

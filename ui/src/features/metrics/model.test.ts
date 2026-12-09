@@ -10,6 +10,7 @@ import type { MetricQueryResult } from '../../api/metrics';
 import { untrusted } from '../../api/untrusted';
 
 import {
+  chartUnit,
   emptySpec,
   legendValues,
   MAX_CHART_LINES,
@@ -173,5 +174,14 @@ describe('metric query model', () => {
     expect(dropKey('invalid_label')).toBe('invalid');
     expect(dropKey('write_failed')).toBe('write');
     expect(dropKey('store_unavailable')).toBe('unavailable');
+  });
+
+  it('T-UI-135c charts the units the server names, network rates and percentages included', () => {
+    expect(chartUnit('bytes')).toBe('bytes');
+    expect(chartUnit('percent')).toBe('percent');
+    expect(chartUnit('bits_per_second')).toBe('bitsPerSecond');
+    expect(chartUnit('bytes_per_second')).toBe('bytesPerSecond');
+    expect(chartUnit(null)).toBe('none');
+    expect(chartUnit('furlongs')).toBe('none');
   });
 });

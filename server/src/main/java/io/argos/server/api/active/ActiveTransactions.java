@@ -88,7 +88,8 @@ public record ActiveTransactions(
    * @param service service name
    * @param serviceId its key
    * @param elapsedMs elapsed at the snapshot
-   * @param state {@code SQL}, {@code HTTP}, {@code DBC}, {@code METHOD}, {@code ASYNC}
+   * @param state {@code SQL}, {@code HTTP}, {@code DBC}, {@code METHOD}, {@code ASYNC}, {@code
+   *     FETCH} (reading the rows of a query, C-319)
    * @param stateDetail the SQL (2 KB), the called host or the database of a connection wait
    * @param thread the normalized thread name
    * @param virtualThread runs on a virtual thread
@@ -98,6 +99,16 @@ public record ActiveTransactions(
    * @param ipMode the instance's address mode
    * @param kind {@code HTTP}, {@code BATCH}, {@code MESSAGE}
    * @param startedAt start
+   * @param stepElapsedMs how long the current SQL, fetch, connection wait or outgoing call has run
+   *     (C-319); absent when the agent does not send it or the transaction is in a method
+   * @param stepTarget the database (SQL, fetch, connection wait) or host (outgoing call) of the
+   *     current step (C-319)
+   * @param stepRows rows read so far while fetching ({@code FETCH}, C-319)
+   * @param httpDetail {@code "METHOD /path"} of the running outgoing HTTP call (no query string,
+   *     the XLog url_path masking) or the operation of another call, once it has run {@code
+   *     active.detail-min-ms} (C-319). SQL bind values are never in a list row or a push: only in
+   *     {@code GET /apps/{appId}/active/{txId}}
+   * @param sqlCount SQL statements the transaction has run so far (C-319)
    */
   @Schema(name = "ActiveTransaction")
   public record Item(
@@ -116,6 +127,14 @@ public record ActiveTransactions(
       @JsonProperty("remote_ip") @Nullable String remoteIp,
       @JsonProperty("ip_mode") @Nullable String ipMode,
       @JsonProperty("kind") @Schema(requiredMode = RequiredMode.REQUIRED) String kind,
-      @JsonProperty("started_at") @Schema(requiredMode = RequiredMode.REQUIRED)
-          Instant startedAt) {}
+      @JsonProperty("started_at") @Schema(requiredMode = RequiredMode.REQUIRED) Instant startedAt,
+      @JsonProperty("step_elapsed_ms") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable Long stepElapsedMs,
+      @JsonProperty("step_target") @JsonInclude(JsonInclude.Include.NON_NULL) @ArgosUntrusted
+          @Nullable String stepTarget,
+      @JsonProperty("step_rows") @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Long stepRows,
+      @JsonProperty("http_detail") @JsonInclude(JsonInclude.Include.NON_NULL) @ArgosUntrusted
+          @Nullable String httpDetail,
+      @JsonProperty("sql_count") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable Long sqlCount) {}
 }

@@ -55,7 +55,9 @@ class BootstrapContractTest {
                 "MESSAGE",
                 10,
                 "SUMMARY",
-                11));
+                11,
+                "JDBC_ISSUE",
+                12));
     assertThat(constants(DictKind.class))
         .isEqualTo(
             map(

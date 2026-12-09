@@ -81,6 +81,9 @@ export const colorTokens = {
   'status-up-text': '#1a7f37',
   'status-stale': '#b58900',
   'status-stale-text': '#6f5400',
+  // BUSY (ADR-0011 C-320, docs/15 §6.4): alive but paused, purple with an hourglass.
+  'status-busy': '#7b3fb5',
+  'status-busy-text': '#5e2d91',
   'status-down': '#c62828',
   'status-down-text': '#c62828',
   'status-warn': '#e65100',
@@ -96,6 +99,8 @@ export const colorTokens = {
   'status-warn-pill-bg': '#fff3e8',
   'status-stale-bg': '#fffdf5',
   'status-stale-border': '#ead9a0',
+  'status-busy-bg': '#f8f4fd',
+  'status-busy-border': '#d6c2ee',
   'status-down-bg': '#fff6f5',
   'status-down-border': '#f0b4ae',
   // XLog points (docs/15 §7.2; ui/src/xlog keeps its own copy, WO-04 PoC).
@@ -232,6 +237,8 @@ export const darkColorTokens: Readonly<Record<ColorToken, string>> = {
   'status-up-text': '#5dcf88',
   'status-stale': '#d2a630',
   'status-stale-text': '#e6c35c',
+  'status-busy': '#b07ee8',
+  'status-busy-text': '#c9a3f2',
   'status-down': '#d63a40',
   'status-down-text': '#ff8a84',
   'status-warn': '#ef7a2c',
@@ -246,6 +253,8 @@ export const darkColorTokens: Readonly<Record<ColorToken, string>> = {
   'status-warn-pill-bg': '#33210f',
   'status-stale-bg': '#242010',
   'status-stale-border': '#5f501d',
+  'status-busy-bg': '#1f1729',
+  'status-busy-border': '#4e3570',
   'status-down-bg': '#2a1719',
   'status-down-border': '#702d30',
   // XLog points.

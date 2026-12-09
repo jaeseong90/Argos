@@ -1,19 +1,25 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.active;
 
-import io.argos.proto.v1.ActiveState;
 import io.argos.proto.v1.ActiveTransaction;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
-import io.argos.proto.v1.TransactionKind;
+import io.argos.proto.v1.SqlParamMode;
 import io.argos.server.api.apps.InstanceStates;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.api.openapi.ArgosAudit;
 import io.argos.server.api.openapi.ArgosLimits;
+import io.argos.server.api.openapi.ArgosPii;
 import io.argos.server.api.openapi.ArgosSource;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.ResponseEnvelope;
 import io.argos.server.api.query.UntrustedStrings;
-import io.argos.server.api.transactions.Ids;
+import io.argos.server.api.transactions.BindParams;
+import io.argos.server.audit.Actor;
+import io.argos.server.audit.AuditEvent;
+import io.argos.server.audit.AuditResult;
+import io.argos.server.audit.AuditService;
+import io.argos.server.audit.Target;
 import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.RequiresRole;
@@ -25,17 +31,18 @@ import io.argos.server.storage.query.DictionaryNames.Kind;
 import io.argos.server.storage.query.lookup.AppDirectory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -56,7 +63,12 @@ public class ActiveController {
   /** Most items of a response (14 §4.9). */
   public static final int MAX_ITEMS = 2_000;
 
-  private static final Set<String> STATES = Set.of("SQL", "HTTP", "DBC", "METHOD", "ASYNC");
+  /** Bind values in a single-transaction response (10 §20.2 "≤ 16개"). */
+  public static final int MAX_BINDS = 16;
+
+  private static final Set<String> STATES = ActiveItems.STATES;
+
+  private static final Pattern TX_ID = Pattern.compile("[0-9]{1,20}");
 
   private final SessionRegistry sessions;
   private final DictionaryNames names;
@@ -64,6 +76,7 @@ public class ActiveController {
   private final AppAccessPolicy access;
   private final InstanceStates states;
   private final ActiveThresholds thresholds;
+  private final AuditService audit;
 
   public ActiveController(
       SessionRegistry sessions,
@@ -71,13 +84,15 @@ public class ActiveController {
       AppDirectory directory,
       AppAccessPolicy access,
       InstanceStates states,
-      ActiveThresholds thresholds) {
+      ActiveThresholds thresholds,
+      AuditService audit) {
     this.sessions = sessions;
     this.names = names;
     this.directory = directory;
     this.access = access;
     this.states = states;
     this.thresholds = thresholds;
+    this.audit = audit;
   }
 
   /** The running transactions (14 §4.9). */
@@ -90,7 +105,10 @@ public class ActiveController {
               + " items, longest first (meta.truncated). per_instance lists only the instances"
               + " with a live session, each with its instance state (UP, WARN, STALE, DOWN) as in"
               + " GET /apps/{appId}/instances. default_thresholds_ms are the operator-wide default"
-              + " elapsed-colour thresholds of the screen (argos.ui.active-thresholds-ms).")
+              + " elapsed-colour thresholds of the screen (argos.ui.active-thresholds-ms)."
+              + " step_elapsed_ms, step_target, step_rows, http_detail and sql_count describe the"
+              + " current SQL, fetch, connection wait or outgoing call when the agent sends them"
+              + " (C-319); SQL bind values are never in this list (GET /apps/{appId}/active/{txId}).")
   @ArgosLimits(rowsMax = MAX_ITEMS)
   @ArgosSource({"memory:active_snapshots", "postgres:dictionary"})
   public ResponseEnvelope<ActiveTransactions> active(
@@ -101,7 +119,7 @@ public class ActiveController {
       @Parameter(description = "HTTP (default), BATCH, MESSAGE, ALL")
           @RequestParam(value = "kind", required = false)
           String kind,
-      @Parameter(description = "SQL, HTTP, DBC, METHOD, ASYNC")
+      @Parameter(description = "SQL, HTTP, DBC, METHOD, ASYNC, FETCH")
           @RequestParam(value = "state", required = false)
           String state,
       @RequestParam(value = "min_elapsed_ms", required = false) Long minElapsedMs) {
@@ -144,25 +162,20 @@ public class ActiveController {
           long e = t.getElapsedMs();
           buckets[e < 1_000 ? 0 : e < 3_000 ? 1 : e < 8_000 ? 2 : 3]++;
           max = Math.max(max, e);
-          String st = state(t.getState());
-          if (!kinds.storedValues().contains(kind(t.getKind()))
+          String st = ActiveItems.state(t.getState());
+          if (!kinds.storedValues().contains(ActiveItems.kind(t.getKind()))
               || (wantedState != null && !wantedState.equals(st))
               || e < minElapsed) {
             continue;
           }
           pending.add(new Pending(s, t, st));
-          add(keys, Kind.SERVICE, t.getServiceId());
-          add(keys, Kind.THREAD, t.getThreadNameId());
-          Kind detail = detailKind(st);
-          if (detail != null) {
-            add(keys, detail, t.getStateNameId());
-          }
+          ActiveItems.keys(keys, t, st);
         }
       }
       perInstance.add(
           new ActiveTransactions.PerInstance(
               s.instanceId(),
-              clean(s.instanceName()),
+              ActiveItems.clean(s.instanceName()),
               states.state(s.instanceId()),
               at,
               snap == null ? 0 : snap.getTotalActive(),
@@ -181,26 +194,8 @@ public class ActiveController {
     keys.forEach((k, ids) -> resolved.put(k, names.names(appId, k, ids)));
     List<ActiveTransactions.Item> items = new ArrayList<>(shown.size());
     for (Pending p : shown) {
-      ActiveTransaction t = p.tx();
-      Kind detail = detailKind(p.state());
-      String userId = t.getUserId();
-      items.add(
-          new ActiveTransactions.Item(
-              p.session().instanceId(),
-              Ids.text(t.getTxId()),
-              name(resolved, Kind.SERVICE, t.getServiceId()),
-              Ids.keyOrNull(t.getServiceId()),
-              t.getElapsedMs(),
-              p.state(),
-              detail == null ? null : name(resolved, detail, t.getStateNameId()),
-              name(resolved, Kind.THREAD, t.getThreadNameId()),
-              t.getVirtualThread(),
-              userId.isEmpty() ? null : userId,
-              p.session().userIdMode().storedName(),
-              address(t.getRemoteIp().toByteArray()),
-              p.session().ipMode().storedName(),
-              kind(t.getKind()),
-              Instant.ofEpochMilli(t.getStartTsMs())));
+      // ADR-0011 C-319: a list row never carries the bind values of a running SQL.
+      items.add(ActiveItems.item(p.session(), p.tx(), p.state(), resolved));
     }
     return ResponseEnvelope.builder(
             new ActiveTransactions(newest, perInstance, items, thresholds.values()))
@@ -211,62 +206,138 @@ public class ActiveController {
 
   private record Pending(AgentSession session, ActiveTransaction tx, String state) {}
 
-  private static String state(ActiveState state) {
-    return switch (state) {
-      case IN_SQL -> "SQL";
-      case IN_HTTP -> "HTTP";
-      case IN_DBC_WAIT -> "DBC";
-      case IN_ASYNC -> "ASYNC";
-      default -> "METHOD";
-    };
-  }
-
-  private static String kind(TransactionKind kind) {
-    return switch (kind) {
-      case BATCH -> "BATCH";
-      case MESSAGE -> "MESSAGE";
-      default -> "HTTP";
-    };
-  }
-
-  /** The dictionary of {@code state_name_id} (proto: SQL sql_id, HTTP host, DBC DB target). */
-  private static Kind detailKind(String state) {
-    return switch (state) {
-      case "SQL" -> Kind.SQL;
-      case "HTTP" -> Kind.HOST;
-      case "DBC" -> Kind.DB_TARGET;
-      default -> null;
-    };
-  }
-
-  private static void add(Map<Kind, Set<Long>> keys, Kind kind, long id) {
-    if (id != 0) {
-      keys.computeIfAbsent(kind, k -> new HashSet<>()).add(id);
+  /**
+   * One running transaction with its SQL and bind values (14 §4.9, ADR-0011 C-319, 12 §5.14.4,
+   * SEC-128): the row of the list plus the normalized SQL and the bind values of a running SQL or
+   * fetch by the instance's mode. {@code full} values only for an administrator with {@code
+   * pii.view} (audited {@code SENSITIVE_VIEW} type {@code active_binds}); anyone else gets none,
+   * {@code params_mode: masked_by_role} and {@code step_detail_restricted}. 404 when the latest
+   * snapshot of the instance does not hold the transaction.
+   */
+  @GetMapping(
+      value = "/api/v1/apps/{appId}/active/{txId}",
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  @ArgosPii
+  @ArgosAudit(AuditEvent.SENSITIVE_VIEW)
+  @Operation(
+      operationId = "active_transaction_get",
+      summary = "One running transaction with its SQL and bind values",
+      description =
+          "The transaction in the latest 5-second snapshot of the instance's live session"
+              + " (memory, never stored): the row of GET /apps/{appId}/active plus sql_text (the"
+              + " normalized SQL of a running SQL or fetch) and binds (at most 16, as the agent"
+              + " rendered them for its capture.sql-parameters mode, sent only once the step ran"
+              + " active.detail-min-ms). A full-mode value goes only to an administrator with"
+              + " pii.view and is audited (SENSITIVE_VIEW type active_binds); anyone else gets"
+              + " params_mode masked_by_role and step_detail_restricted without values. 404 when"
+              + " the snapshot does not hold the transaction.")
+  @ArgosLimits(rowsMax = 1)
+  @ArgosSource({"memory:active_snapshots", "postgres:dictionary"})
+  public ResponseEnvelope<ActiveTransactionDetail> transaction(
+      @PathVariable("appId") int appId,
+      @PathVariable("txId") String txId,
+      @Parameter(description = "The instance that runs it (required)", required = true)
+          @RequestParam(value = "instance")
+          int instance,
+      HttpServletRequest request) {
+    ArgosPrincipal principal = ArgosPrincipal.current().orElse(null);
+    access.check(principal, appId);
+    if (appId <= 0 || directory.app(appId).isEmpty()) {
+      throw new ApiException(ErrorCode.NOT_FOUND).detail("appId", "unknown");
     }
-  }
-
-  private static String name(Map<Kind, Map<Long, String>> resolved, Kind kind, long id) {
-    if (id == 0) {
-      return null;
+    if (txId == null || !TX_ID.matcher(txId).matches()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("txId", "invalid_format");
     }
-    Map<Long, String> m = resolved.get(kind);
-    String text = m == null ? null : m.get(id);
-    return clean(text == null ? DictionaryNames.unknown(id) : text);
-  }
-
-  private static String clean(String raw) {
-    return raw == null ? null : UntrustedStrings.name(raw).value();
-  }
-
-  /** The text of 4 or 16 address bytes as the agent's mode sent them; null when none. */
-  static String address(byte[] bytes) {
-    if (bytes.length != 4 && bytes.length != 16) {
-      return null;
-    }
+    long id;
     try {
-      return InetAddress.getByAddress(bytes).getHostAddress();
-    } catch (UnknownHostException e) {
-      return null;
+      id = Long.parseUnsignedLong(txId);
+    } catch (NumberFormatException e) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("txId", "invalid_format");
     }
+    AgentSession session =
+        sessions
+            .find(instance)
+            .filter(s -> s.appId() == appId)
+            .orElseThrow(
+                () -> new ApiException(ErrorCode.NOT_FOUND).detail("instance", "no_session"));
+    AgentSession.ActiveSnapshot latest = session.latestSnapshot();
+    ActiveTransaction found = null;
+    if (latest != null) {
+      for (ActiveTransaction t : latest.snapshot().getItemsList()) {
+        if (t.getTxId() == id) {
+          found = t;
+          break;
+        }
+      }
+    }
+    if (found == null) {
+      throw new ApiException(ErrorCode.NOT_FOUND).detail("txId", "not_active");
+    }
+    String state = ActiveItems.state(found.getState());
+    Map<Kind, Set<Long>> keys = new EnumMap<>(Kind.class);
+    ActiveItems.keys(keys, found, state);
+    Map<Kind, Map<Long, String>> resolved = new EnumMap<>(Kind.class);
+    keys.forEach((k, ids) -> resolved.put(k, names.names(appId, k, ids)));
+    ActiveTransactions.Item item = ActiveItems.item(session, found, state, resolved);
+
+    boolean sql = "SQL".equals(state) || "FETCH".equals(state);
+    String sqlText = null;
+    Boolean sqlTruncated = null;
+    List<String> binds = null;
+    String paramsMode = null;
+    boolean restricted = false;
+    if (sql) {
+      long sqlId = found.getStateNameId();
+      if (sqlId != 0) {
+        String raw = names.name(appId, Kind.SQL, sqlId);
+        UntrustedStrings.Text text =
+            UntrustedStrings.sql(raw == null ? DictionaryNames.unknown(sqlId) : raw);
+        sqlText = text.value();
+        sqlTruncated = text.truncated();
+      }
+      SqlParamMode mode = session.sqlParamMode();
+      paramsMode = paramsMode(mode);
+      String detail = found.getStepDetail();
+      boolean full = session.sendsFullBindValues();
+      boolean mayViewFull =
+          principal != null
+              && principal.hasRole(Role.ADMIN)
+              && principal.hasPermission(ArgosPrincipal.PII_VIEW);
+      if (full && !mayViewFull) {
+        paramsMode = "masked_by_role";
+        restricted = !detail.isEmpty();
+      } else if (!detail.isEmpty() && mode != SqlParamMode.SQL_PARAM_MASKED) {
+        binds = new ArrayList<>();
+        for (String entry : BindParams.entries(detail, MAX_BINDS)) {
+          binds.add(UntrustedStrings.name(entry).value());
+        }
+        if (full && principal != null) {
+          Map<String, Object> after = new LinkedHashMap<>();
+          after.put("type", "active_binds");
+          after.put("tx_id", Long.toUnsignedString(id));
+          after.put("app_id", appId);
+          after.put("instance_id", instance);
+          audit.record(
+              AuditEvent.SENSITIVE_VIEW,
+              Actor.user(principal, request),
+              new Target("transaction", Long.toUnsignedString(id), null),
+              AuditResult.success(),
+              null,
+              after);
+        }
+      }
+    }
+    return ResponseEnvelope.builder(
+            ActiveTransactionDetail.of(item, sqlText, sqlTruncated, binds, paramsMode, restricted))
+        .build();
+  }
+
+  /** The {@code params_mode} name of the session's {@code capture.sql-parameters}. */
+  private static String paramsMode(SqlParamMode mode) {
+    return switch (mode) {
+      case SQL_PARAM_MASKED -> "masked";
+      case SQL_PARAM_PARTIAL -> "partial";
+      default -> "full";
+    };
   }
 }

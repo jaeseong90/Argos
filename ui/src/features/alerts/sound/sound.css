@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Alert sound controls: the top bar's speaker button and pill, the kiosk badge's sound part
+   (docs/15 §3.2, §3.4, §9.9a). */
+
+.alert-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.alert-sound__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.alert-sound__toggle:hover {
+  background: var(--color-hover);
+}
+
+.alert-sound__toggle:focus-visible,
+.alert-sound__pill:focus-visible,
+.kiosk-sound__unlock:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.alert-sound__toggle[aria-pressed='true'] {
+  color: var(--color-text-muted);
+}
+
+.alert-sound__pill {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 12px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.kiosk-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+}
+
+.kiosk-sound__state,
+.kiosk-sound__unlock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.kiosk-sound__unlock {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kiosk-sound__count--critical {
+  color: var(--sev-critical-text);
+  font-weight: 600;
+}
+
+/* One colour inversion per announced alert; none with reduced motion (docs/15 §3.4, §9.9a). */
+.kiosk-sound--flash {
+  background: var(--sev-critical);
+  color: var(--color-on-primary);
+}
+
+.kiosk-sound--flash .kiosk-sound__count--critical {
+  color: var(--color-on-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-sound--flash {
+    background: transparent;
+    color: inherit;
+  }
+
+  .kiosk-sound--flash .kiosk-sound__count--critical {
+    color: var(--sev-critical-text);
+  }
+}
+
+/* The account card (docs/15 §9.9a): one block per section, label and control on one row. */
+.alert-sound-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.alert-sound-settings .account-preference {
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.alert-sound-settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.alert-sound-settings__label {
+  min-width: 140px;
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+}
+
+.alert-sound-settings__value {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.alert-sound-settings__permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.alert-sound-settings > .auth-form__submit {
+  align-self: flex-start;
+}

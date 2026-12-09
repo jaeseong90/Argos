@@ -54,6 +54,8 @@ class NotifierChannelFailureIT {
   private static ArgosTestServer server;
   private static FakeWebhookReceiver failing;
   private static FakeWebhookReceiver healthy;
+  private static FakeWebhookReceiver teams404;
+  private static FakeWebhookReceiver healthy2;
 
   @BeforeAll
   static void start() throws Exception {
@@ -63,6 +65,8 @@ class NotifierChannelFailureIT {
     SSLContext tls = TestTls.serverContext(pki);
     failing = FakeWebhookReceiver.https(tls).respond(500);
     healthy = FakeWebhookReceiver.https(tls);
+    teams404 = FakeWebhookReceiver.https(tls).respond(404);
+    healthy2 = FakeWebhookReceiver.https(tls);
     TestMasterKey key = TestMasterKey.create(dir);
     Map<String, Object> p = new LinkedHashMap<>();
     p.put(key.property(), key.file().toString());
@@ -84,6 +88,12 @@ class NotifierChannelFailureIT {
     }
     if (healthy != null) {
       healthy.close();
+    }
+    if (teams404 != null) {
+      teams404.close();
+    }
+    if (healthy2 != null) {
+      healthy2.close();
     }
     if (env != null) {
       env.close();
@@ -141,6 +151,24 @@ class NotifierChannelFailureIT {
       }
     }
     return rows;
+  }
+
+  /** The ids of the FIRING events of the units whose target name is {@code name}. */
+  private static List<String> firingEventIds(String name) throws Exception {
+    List<String> ids = new ArrayList<>();
+    try (Connection c = env.connect(PgAccount.APP);
+        PreparedStatement ps =
+            c.prepareStatement(
+                "SELECT id FROM argos.alert_events"
+                    + " WHERE target_name = ? AND to_state = 'FIRING'")) {
+      ps.setString(1, name);
+      try (ResultSet rs = ps.executeQuery()) {
+        while (rs.next()) {
+          ids.add(rs.getObject(1, UUID.class).toString());
+        }
+      }
+    }
+    return ids;
   }
 
   private static boolean selfRuleExists() throws Exception {
@@ -268,5 +296,67 @@ class NotifierChannelFailureIT {
         assertThat(rs.getInt(3)).as("the current key").isEqualTo(1);
       }
     }
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-369b,c a Teams channel answered 404 fails at the first attempt (no retry, 12 §5.14.2);"
+          + " 3 such deliveries make it failing and another channel gets channel_failure")
+  void classifiedFailureAndSelfAlert() throws Exception {
+    await().atMost(90, TimeUnit.SECONDS).until(NotifierChannelFailureIT::selfRuleExists);
+    ChannelService service = server.bean(ChannelService.class);
+    UUID teams =
+        service
+            .create(
+                new ChannelService.CreateCommand(
+                    "teams", "teams-404", teams404.url("/workflows/x"), null, null),
+                Actor.system())
+            .channel()
+            .id();
+    UUID other = channel("healthy-hook-2", healthy2);
+    NotificationSink sink = server.bean(NotificationSink.class);
+    List<UUID> events = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    for (UUID event : events) {
+      sink.submit(notification(teams, event));
+    }
+    await()
+        .atMost(60, TimeUnit.SECONDS)
+        .until(
+            () ->
+                deliveries(teams).stream().filter(r -> "failed".equals(r.get("status"))).count()
+                    == 3);
+    for (Map<String, Object> row : deliveries(teams)) {
+      assertThat(row.get("attempt")).as("no retry after a 404").isEqualTo(1);
+      assertThat(row.get("http_status")).isEqualTo(404);
+      assertThat(row.get("error")).isEqualTo("http_status");
+    }
+    assertThat(teams404.requests()).hasSize(3);
+    ChannelService.Summary now =
+        service.list().stream().filter(x -> x.id().equals(teams)).findFirst().orElseThrow();
+    assertThat(now.status()).isEqualTo("failing");
+    // The self alert names no channel in its payload (T-SV-034 path: a SERVER target, no target
+    // variable); its event id is the FIRING event of the unit whose target name is the channel.
+    await()
+        .atMost(60, TimeUnit.SECONDS)
+        .until(
+            () -> {
+              List<String> ids = firingEventIds("teams-404");
+              return !ids.isEmpty()
+                  && healthy2.requests().stream()
+                      .anyMatch(
+                          r ->
+                              r.bodyText().contains("\"self\"")
+                                  && ids.stream().anyMatch(r.bodyText()::contains));
+            });
+    List<String> selfEvents = firingEventIds("teams-404");
+    assertThat(
+            teams404.requests().stream()
+                .filter(r -> selfEvents.stream().anyMatch(r.bodyText()::contains)))
+        .as("the failing channel gets no self alert about itself")
+        .isEmpty();
+    assertThat(teams404.requests()).as("no delivery after the 3 failed ones").hasSize(3);
+    await()
+        .atMost(10, TimeUnit.SECONDS)
+        .until(() -> deliveries(other).stream().anyMatch(r -> "sent".equals(r.get("status"))));
   }
 }

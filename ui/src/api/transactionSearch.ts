@@ -114,6 +114,8 @@ export interface XlogPointFilters {
   readonly service: string[];
   readonly instance: number[];
   readonly error?: boolean;
+  /** JDBC resource issues (ADR-0011 C-310): `true` (any kind) or one kind name. */
+  readonly jdbcIssue?: string;
   readonly minMs?: number;
   readonly maxMs?: number;
   readonly unapplied: readonly UnappliedFilter[];
@@ -128,7 +130,17 @@ export interface ConversionOptions {
   readonly timeZone?: string;
 }
 
-type ValueType = 'id64' | 'int' | 'bool' | 'text' | 'trace';
+type ValueType = 'id64' | 'int' | 'bool' | 'text' | 'trace' | 'jdbc';
+
+/** The kinds of `f.jdbc_issue` (docs/14 §4.5 `jdbc_issue: true | <kind>`, ADR-0011 C-310). */
+export const JDBC_ISSUE_KINDS = [
+  'connection_not_closed',
+  'statement_not_closed',
+  'resultset_not_closed',
+  'commit_missing',
+  'fetch_excess',
+  'connection_held_long',
+] as const;
 
 interface FieldRule {
   /** Name in TransactionSearchFilters. */
@@ -137,7 +149,7 @@ interface FieldRule {
   /** Several values allowed (an array filter). */
   readonly list: boolean;
   /** Name in the XLog points / summary request, when the endpoint has it. */
-  readonly points?: 'service' | 'instance' | 'error';
+  readonly points?: 'service' | 'instance' | 'error' | 'jdbc_issue';
 }
 
 /** The f.<field> vocabulary of the XLog screen (see the table at the top). */
@@ -155,7 +167,17 @@ export const XLOG_FILTER_FIELDS: Readonly<Record<string, FieldRule>> = {
   sql: { search: 'sql_id', type: 'id64', list: false },
   error_group: { search: 'error_group_id', type: 'id64', list: false },
   remote_ip: { search: 'remote_ip', type: 'text', list: false },
+  jdbc_issue: { search: 'jdbc_issue', type: 'jdbc', list: false, points: 'jdbc_issue' },
 };
+
+/**
+ * The xlog.jdbc_issues bits of an `f.jdbc_issue` value (bit k - 1 is kind k, ADR-0011 C-310): every
+ * kind for `true`, the kind's bit otherwise.
+ */
+export function jdbcIssueMask(value: string): number {
+  const index = (JDBC_ISSUE_KINDS as readonly string[]).indexOf(value);
+  return index < 0 ? 0x3f : 1 << index;
+}
 
 /** The elapsed-time field of the range operators (`f.elapsed_ms.gte=1000`). */
 export const ELAPSED_FIELD = 'elapsed_ms';
@@ -198,6 +220,10 @@ function parseValue(type: ValueType, raw: string): Parsed {
       return TRACE.test(raw.toLowerCase()) ? { ok: true, value: raw.toLowerCase() } : { ok: false };
     case 'text':
       return raw.length > 0 ? { ok: true, value: raw } : { ok: false };
+    case 'jdbc':
+      return raw === 'true' || (JDBC_ISSUE_KINDS as readonly string[]).includes(raw)
+        ? { ok: true, value: raw }
+        : { ok: false };
   }
 }
 
@@ -416,10 +442,12 @@ export function toXlogPointFilters(filters: readonly Filter[]): XlogPointFilters
     (v): v is number => typeof v === 'number',
   );
   const error = converted.values.get('error')?.[0];
+  const jdbcIssue = converted.values.get('jdbc_issue')?.[0];
   return {
     service,
     instance,
     ...(typeof error === 'boolean' ? { error } : {}),
+    ...(typeof jdbcIssue === 'string' ? { jdbcIssue } : {}),
     ...(converted.minMs === undefined ? {} : { minMs: converted.minMs }),
     ...(converted.maxMs === undefined ? {} : { maxMs: converted.maxMs }),
     unapplied: converted.unapplied,
@@ -452,6 +480,7 @@ export function toXlogSummaryRequest(
   if (points.service.length > 0) body.service = points.service;
   if (points.instance.length > 0) body.instance = points.instance;
   if (points.error !== undefined) body.error = points.error;
+  if (points.jdbcIssue !== undefined) body.jdbc_issue = points.jdbcIssue;
   const empty = points.empty || (minMs !== undefined && maxMs !== undefined && minMs > maxMs);
   return { appId, body, unapplied: points.unapplied, empty };
 }

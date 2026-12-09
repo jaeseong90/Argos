@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.agent.core.trace;
 
+import io.argos.agent.bootstrap.StepType;
+
 /**
  * The step builder of 11 §16 (DSN-11-03): the steps of one transaction as they are sent ({@code
  * TransactionProfile.steps}, {@code truncated}, {@code total_steps}), built from a sealed {@link
@@ -57,13 +59,20 @@ public final class ProfileSteps {
   private final long[] summaryMax;
   private final long[] summaryErrors;
 
-  private ProfileSteps(StepBuffer buffer) {
+  private ProfileSteps(StepBuffer buffer, boolean withSummary) {
+    this(buffer, withSummary, false);
+  }
+
+  private ProfileSteps(StepBuffer buffer, boolean withSummary, boolean dropJdbcIssues) {
     int n = buffer.size();
     recordedSteps = n;
     int[] children = new int[n];
     boolean[] written = new boolean[n];
     for (int s = 0; s < n; s++) {
-      written[s] = buffer.isRecorded(s);
+      // C-310: a server without the jdbc_issue_step feature gets no JDBC_ISSUE step (they are
+      // leaves, so dropping them renumbers the others without losing a parent).
+      written[s] =
+          buffer.isRecorded(s) && !(dropJdbcIssues && buffer.type(s) == StepType.JDBC_ISSUE);
       if (written[s]) {
         int p = buffer.parent(s);
         if (p >= 0 && p < n) {
@@ -130,8 +139,8 @@ public final class ProfileSteps {
     size = emitted;
     truncated = buffer.summarized();
     totalSteps = buffer.totalSteps();
-    summaryOverflow = buffer.summaryOverflow();
-    int keys = buffer.summaryKeys();
+    summaryOverflow = withSummary ? buffer.summaryOverflow() : 0L;
+    int keys = withSummary ? buffer.summaryKeys() : 0;
     summaryType = new int[keys];
     summaryNameId = new long[keys];
     summaryCount = new long[keys];
@@ -166,7 +175,9 @@ public final class ProfileSteps {
   }
 
   private static boolean foldable(StepBuffer buffer, int[] children, int previous, int s) {
-    return children[previous] == 0
+    // A JDBC_ISSUE step is one issue each (10 §20.1, C-310): never folded into a repeat.
+    return buffer.type(s) != StepType.JDBC_ISSUE
+        && children[previous] == 0
         && children[s] == 0
         && buffer.isClosed(previous)
         && buffer.isClosed(s)
@@ -189,7 +200,31 @@ public final class ProfileSteps {
 
   /** The folded steps of the sealed {@code buffer}. */
   public static ProfileSteps of(StepBuffer buffer) {
-    return new ProfileSteps(buffer);
+    return new ProfileSteps(buffer, true);
+  }
+
+  /**
+   * {@link #of(StepBuffer)} without the {@code JDBC_ISSUE} steps when {@code dropJdbcIssues}: the
+   * profile of a server that did not announce {@code jdbc_issue_step} in {@code
+   * ServerHello.features} (11 DSN-11-12, ADR-0011 C-310); the other steps are numbered without
+   * gaps.
+   */
+  public static ProfileSteps of(StepBuffer buffer, boolean dropJdbcIssues) {
+    return new ProfileSteps(buffer, true, dropJdbcIssues);
+  }
+
+  /**
+   * An approximate copy of the steps of a transaction that still runs ({@code ACTIVE_PROFILE},
+   * C-319, 10 §20.2, U-23), taken on an agent thread while application threads keep writing. The
+   * number of steps is read once ({@link StepBuffer#size()}); a slot is used only once its state
+   * says it was written (the state is written last, so the fields of the step are complete: never a
+   * torn step), and its elapsed time only once it is closed ({@link #elapsedNanos(int)} -1: still
+   * running). Chunks never move, so a step seen once stays valid. The summary entries are not read
+   * at all ({@link #summarySize()} 0): {@link #truncated()} only tells that the summary mode
+   * started. Steps that begin after the count was read are not in the copy.
+   */
+  public static ProfileSteps live(StepBuffer buffer) {
+    return new ProfileSteps(buffer, false);
   }
 
   /** Folded steps. */

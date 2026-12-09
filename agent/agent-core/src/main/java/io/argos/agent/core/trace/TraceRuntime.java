@@ -8,11 +8,11 @@ import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.config.HttpSettings;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.logs.LogSettings;
-import io.argos.agent.core.sql.SqlNormalizer;
 import io.argos.agent.core.stats.StatsAggregator;
 import io.argos.agent.core.transport.AgentQueue;
 import io.argos.agent.core.transport.QueueItem;
 import io.argos.agent.core.transport.Queues;
+import io.argos.sql.SqlNormalizer;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -159,6 +159,8 @@ public final class TraceRuntime {
     tracer.setServiceNames(HttpSettings.serviceNames(config));
     tracer.setPropagation(HttpSettings.propagation(config));
     tracer.setRedisCaptureKey(config.redisCaptureKey());
+    // 10 §20.1: the JDBC resource tracker is built by its first use, from this configuration.
+    tracer.jdbcStartConfig(config);
     tracer.logs().settings(LogSettings.of(config));
     return new TraceRuntime(tracer, queues, registry, dictionary);
   }

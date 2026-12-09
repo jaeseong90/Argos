@@ -377,6 +377,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | ResultSet | `next()` enter: `FetchInfo.rows++`(ThreadLocal 접근 없음, 주입 필드 int 증가), 첫 호출 시각 기록; `close()` 또는 같은 Statement의 다음 execute에서 `fetch_ms`·`rows`를 직전 SQL step에 합산(`stepEnd`의 rows 갱신 API: `tracer.stepFetch(ctx, seq, rows, fetchNanos)` — 11 문서에 `fetch_ms` 필드 요구) |
 | commit/rollback | `CallDepth.enter(JDBC_CONNECTION)==1`일 때 COMMIT/ROLLBACK step(name = dbId 호스트) |
 | 바인드 파라미터 | `set*(int idx, …)` Advice는 항상 설치, `capture().sqlParamMode==MASKED`면 즉시 return. 렌더링은 core `tracer.sqlParam(state, idx, value, setter)`(C-184). 허용 타입: `String`, `Number`, `Boolean`, `java.util.Date`·`java.sql.Date/Time/Timestamp`, `java.time.*`, `UUID`, `byte[]`(길이만). 그 외(`InputStream`·`Reader`·`Blob`·`Clob`·`Array`·엔티티)는 `<type>`. 임의 `toString()` 금지. 값 ≤256자, 인덱스 ≤64, 배치는 첫 세트만. `partial`: 컬럼 화이트리스트(정규화 SQL의 `col = ?` 패턴에서 추출 가능할 때) 외는 마스킹 + `Masker` 정규식. `full`: 그대로(서버가 `pii.view` 권한으로만 노출) |
+| 자원 추적 | 커넥션 반납·Statement 닫기·커밋 누락·과도한 fetch·장기 보유 판정은 20.1(JENNIFER P0, C-309~C-312) |
 | 설정 | `capture.sql-parameters`, `capture.sql-parameters.whitelist-columns`, `capture.mask-patterns`, `sql.max-length`(65536) |
 | 버전 | JDBC 4.0~4.3. 드라이버: MySQL 8, MariaDB 3, PostgreSQL 42, MSSQL 12, Oracle 19/21/23, Tibero 6/7, Altibase 7, CUBRID 10/11, DB2 11, H2(테스트) |
 | 테스트 | Hikari+드라이버별 SQL 1회 = step 1, `sql_count` 1; 라우팅 DataSource 중첩 `getConnection` DBC 1개; 정규화 50케이스(D-22 + PII 시드); 실패 안전(`<unparsed>`); 파라미터 3모드·타입 화이트리스트·LOB 비접근; fetch 분리; 트랜잭션 밖 SQL 고아 카운터 |
@@ -679,7 +680,7 @@ Advice 메서드의 매개변수·반환 타입은 primitive, `java.*`, bootstra
 | RPC | 배치 단위 unary: `SendTransactions`, `SendProfiles`, `SendStats`, `SendMetrics`, `SendActiveSnapshot`(11 문서). deadline 5초(`server.deadline-ms`). in-flight ≤ `sender.max-in-flight`(4, 세마포어). 상한 도달 시 배치는 큐에 남긴다(큐 드롭 정책이 적용) |
 | 멱등 | `seq`: 배치 종류별 `AtomicLong`, 1부터 단조 증가(프로세스 수명, 세션 재수립과 무관). 모든 `BatchHeader`에 `agent_epoch`(프로세스마다 `SecureRandom` u64). 일시 실패(`UNAVAILABLE`·`DEADLINE_EXCEEDED` 등)는 같은 배치·같은 seq로 최대 3회(200ms → 1s → 3s) 재전송하고 그 뒤 드롭 + 카운터(11 §6·§16, C-105). 서버는 `(instance_id, agent_epoch, 종류, seq)` 창으로 중복 제거(11 §6, 12 문서) |
 | 압축 | gRPC `gzip`(`sender.compression`). 배치 직렬화 후 4MB 초과 시 반으로 분할 |
-| 재접속 | `Backoff` 1s→2s→…→30s + 지터. 접속 전·끊김 중에도 큐는 쌓이고 정책대로 드롭. 세션 끊김 시 in-flight 배치는 실패 처리. `UNAUTHENTICATED`·Hello `TOKEN_*` 거부·`SessionClose{TOKEN_REVOKED_CLOSE}`는 `retry_after_s`와 무관하게 5분 고정(지터 없음, WARN 시간당 1회, C-102·C-140 (1)). `SessionClose{REPLACED}`를 받으면 재접속하지 않고 중복 기동 WARN 1회 후 재시작까지 전송을 멈춘다(C-140 (2), 12 §16) |
+| 재접속 | (세션 스트림이 뜻밖에 끊긴 경우는 20.3의 빠른 스케줄, C-320) `Backoff` 1s→2s→…→30s + 지터. 접속 전·끊김 중에도 큐는 쌓이고 정책대로 드롭. 세션 끊김 시 in-flight 배치는 실패 처리. `UNAUTHENTICATED`·Hello `TOKEN_*` 거부·`SessionClose{TOKEN_REVOKED_CLOSE}`는 `retry_after_s`와 무관하게 5분 고정(지터 없음, WARN 시간당 1회, C-102·C-140 (1)). `SessionClose{REPLACED}`를 받으면 재접속하지 않고 중복 기동 WARN 1회 후 재시작까지 전송을 멈춘다(C-140 (2), 12 §16) |
 | 종료 훅 | `Runtime.addShutdownHook(ArgosThread)`: `AgentBye`(deadline 1초) → 큐에 남은 배치를 최대 1초 동안 **훅 스레드에서** 직접 전송(블로킹 호출 없이 deadline으로) → `channel.shutdownNow()`. 앱 훅과 동시 실행되므로 앱 객체에 접근하지 않는다 |
 
 ### 10.3 gRPC·Netty 고정 설정 (F-A35, N-26)
@@ -745,7 +746,7 @@ GC 이름 매핑(`GcNameMapper`)
 
 수집(5초)마다 큐를 비우고 `GcEventSelector`가 인스턴스당 분(격자 분)당 120개 상한을 적용한다: major와 1초 이상 정지는 분의 남은 몫 전부를 쓸 수 있고(긴 것부터), 나머지는 남은 몫 ÷ 그 분의 남은 수집 횟수만큼 긴 것부터. 보내지 못한 것은 `argos_agent_gc_events_dropped_total`(카운터, `dropped_total`과 별도라 인스턴스 WARN을 만들지 않음, GC 메트릭은 그대로 완전). 이벤트는 그 주기의 `MetricBatch.gc_events`로 나가며 샘플 없이 이벤트만 있는 배치도 보낸다. 알림을 쓸 수 없는 JVM(`com.sun.management` 알림 클래스나 `NotificationEmitter` 없음)은 INFO 1줄 후 꺼진다. 원격으로 끄면 알림을 바로 무시하고 큐를 비운다. GC 로그 파일은 읽지 않는다.
 
-`ActiveSnapshotter`(5초): `ActiveRegistry`의 진행 중 트랜잭션 → `ActiveTransactionSnapshot{tx_id, service_id, kind, elapsed_ms, state(11 `ActiveState`: IN_METHOD|IN_SQL|IN_DBC_WAIT|IN_HTTP|IN_ASYNC), state_name_id, thread_name_id, user_id, remote_ip, start_ts}` (11 문서, C-229 (3)).
+`ActiveSnapshotter`(5초): `ActiveRegistry`의 진행 중 트랜잭션 → `ActiveTransactionSnapshot{tx_id, service_id, kind, elapsed_ms, state(11 `ActiveState`: IN_METHOD|IN_SQL|IN_DBC_WAIT|IN_HTTP|IN_ASYNC|IN_FETCH), state_name_id, thread_name_id, user_id, remote_ip, start_ts}` (11 문서, C-229 (3)). 현재 단계 세부(`step_elapsed_ms`·`step_target_id`·`step_rows`·`step_detail`·`sql_count`)는 20.2(C-319).
 
 ## 12. 원격 명령·동적 설정 (F-A12, F-A13, SEC-20~25)
 
@@ -764,6 +765,7 @@ GC 이름 매핑(`GcNameMapper`)
 | LOADED_CLASSES(C-279 (5)) | `Instrumentation.getAllLoadedClasses()`의 이름만(로드·초기화·검사 없음, 배열 클래스 제외). 인자 `prefix`(패키지 접두, `[A-Za-z0-9_$.]` ≤ 256자)로 거르고 정렬해 ≤ 5,000개 + 전체 수·일치 수. Instrumentation이 없으면 `REJECTED` `unsupported: ...` | 이름 5,000(초과는 `truncated`), 쿨다운 5초 |
 | HEAP_DUMP(C-282 (3), SEC-94) | `diagnostics.heap-dump.enabled`(로컬 전용, 기본 false, `diagnostics.heap-dump.*`는 원격 불변 접두)가 아니면 `REJECTED disabled: …`. HotSpot(`HotSpotDiagnosticMXBean`, J9 제외) 아니면 `unsupported`, 실행 중이면 `busy`, `diagnostics.heap-dump.dir`(기본 `<java.io.tmpdir>/argos-heapdumps`, POSIX 0700) 여유 공간 < 사용 힙 × 1.5면 `insufficient_space`. 통과하면 곧바로 `OK {"state":"dumping",…}`로 답하고 **`argos-artifact` 스레드**(덤프 동안만 있는 7번째 에이전트 스레드)가 `dumpHeap(argos-heap-<id>.hprof, live=true)` → 0600 → `ArtifactStreamer`(gzip BEST_SPEED, `ArtifactData` ≤ 1 MiB, `max-rate` 8 MiB/s 페이싱, `isReady` 흐름 제어, 60초 넘게 준비 안 되면 중단, SHA-256) → `UploadArtifact` 트레일러 → 확인 응답(2분) → 로컬 파일 삭제(`keep-local` 제외). 압축본이 `max-bytes`(2 GiB)를 넘으면 그 앞에서 멈추고 `TOO_LARGE`+경로(파일 유지), 덤프·읽기 실패는 `FAILED`+사유(파일 삭제). 로그는 크기·ms·gRPC 상태 이름만 | 쿨다운 1,800초(서버도 30분), 압축본 2 GiB |
 | ENV_DUMP | `System.getenv()`, `System.getProperties()`, `RuntimeMXBean.getInputArguments()` → `EnvMasker`: 키 정규식 `(?i)(pass|pwd|secret|token|key|credential|auth|cert|private|session|cookie|salt|argos)` 또는 값 정규식(JWT `^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.`, `AKIA[0-9A-Z]{16}`, 32자 이상 base64/hex 연속) → `****(len=N)`. 사용자 추가 `commands.env-dump.mask-patterns`. **끄는 설정 없음** | 256KB |
+| ACTIVE_PROFILE(JENNIFER P0, C-319) | 실행 중 트랜잭션의 `StepBuffer` 근사 사본(20.2, 11 §8.2). 끝났으면 `FAILED not_active` | step 1,000개, 쿨다운 1초 |
 | 공통 | 모든 결과는 `CommandResult{id, status, started_at, duration_ms, payload(bytes), truncated}`. 실행 중 예외는 `status=FAILED` + 메시지(스택 없음). 핸들러가 이 JVM에서 실행할 수 없다고 판단하면(`CommandRejectedException`) `status=REJECTED` + `unsupported: <사유>`이고 그 종류의 쿨다운은 시작하지 않는다(C-279 (5)). 진단 명령 핸들러도 `core.command`의 ST-91-1(스크립트·프로세스·동적 클래스 로딩 없음, 상수 이름만)을 지킨다 |
 
 ### 12.2 동적 설정 (DSN-02-17)
@@ -1048,3 +1050,106 @@ GC 이름 매핑(`GcNameMapper`)
 | 18 테스트 | `agent-testing` 하네스: 샘플 앱 기동(JDK×Boot 매트릭스), 수집 결과 JSONL/가짜 서버 단언 DSL, 변환 목록 베이스라인 녹화·diff, fail-safe 주입용 테스트 모듈, `BytecodeVerificationLocal`, 재배포 50회, 가짜 gRPC 서버(지연·거부·명령 발행), 벤치 러너(01 문서 7.3) | 16.2 |
 | 19 빌드 | `inst/*.classdata` 재패키징 태스크, 셰이딩 relocate 규칙(`io.argos.agent.shaded.`), ServiceLoader 파일 relocate, Netty 프로퍼티 relocate 확정, `minimize`, `--release 8`, `check-shading.sh`(클래스·META-INF 파일·Unsafe 참조), 매니페스트 속성, SBOM·NOTICE·deps.txt 동봉, ArchUnit·allowlist 파일 위치 | 4장, 14장 |
 | 02 아키텍처(PM) | DSN-02-01의 "readOnly=false 금지"를 "allowlist로 제한(관찰 데이터 부가 목적)"으로 완화 반영(DSN-10-04). `StepType`에 DBC·COMMIT·ROLLBACK·SUMMARY 추가 | 5.3, 9.1 |
+
+## 20. JENNIFER 수준 P0 확장 (2026-12-08, ADR 초안 C-308~C-321)
+
+국내 표준 APM 수준의 장애 대응 기능 다섯 묶음 중 에이전트 몫이다. 묶음 전체는 22 §5. 프로토콜은 가산만(11 DSN-11-12). 시험은 18 부록 A.28.
+
+### 20.1 JDBC 자원 추적 (F-A03 확장, C-309~C-312)
+
+목적: 커넥션 풀 고갈의 직접 원인(반납 안 한 커넥션, 커밋 없이 반납, 닫지 않은 Statement, 과도한 fetch)을 트랜잭션·SQL·획득 위치와 함께 잡는다.
+
+**판정 항목**
+
+| 종류(`JdbcIssueKind`) | 조건 | 판정 시점 | 기본 임계 | 오탐 방지 |
+|---|---|---|---|---|
+| `CONNECTION_NOT_CLOSED` | 트랜잭션이 빌린 커넥션이 트랜잭션 종료 때 닫히지 않음 | 트랜잭션 종료(`tracer.end`) | - | 비동기로 넘긴 커넥션(빌린 스레드 ≠ 트랜잭션 스레드)은 제외. 지연 핸들(C-184 (3))은 실제 풀 획득만 센다 |
+| `STATEMENT_NOT_CLOSED` | 반납 때 이번 대여에서 만든 Statement 중 닫히지 않은 것이 있음 | 커넥션 `close()` | 1개 이상 | 같은 커넥션의 Statement만. 풀이 반납 때 대신 닫아도 코드 결함으로 기록(경고 등급) |
+| `RESULTSET_NOT_CLOSED` | 반납 때 Statement도 ResultSet도 열려 있음 | 커넥션 `close()` | 1개 이상 | Statement를 닫으면 ResultSet도 닫히므로(JDBC 규약) Statement가 닫힌 경우는 세지 않는다 |
+| `COMMIT_MISSING` | autocommit=false(이번 대여에서 `setAutoCommit(false)`를 봤거나 풀 기본값이 false) + 마지막 commit·rollback 뒤 쓰기 SQL 실행 + commit·rollback 없이 반납 | 커넥션 `close()` | - | XA·JTA 데이터소스 제외(아래 표), `jdbc.leak.commit-missing.ignore-pools`, `setAutoCommit(true)`는 커밋으로 본다(JDBC 규약). 읽기만 한 대여는 세지 않는다 |
+| `FETCH_EXCESS` | 한 Statement 실행에서 읽은 행 수 ≥ 임계 | 임계 도달 때 표시, fetch 마감(close·다음 execute·트랜잭션 종료) 때 기록 | `jdbc.fetch.excess-rows` 10,000 | 실행당 1건 |
+| `CONNECTION_HELD_LONG` | 대여 뒤 임계 시간 넘게 반납 안 함 | `argos-watch` 1초 틱 | `jdbc.leak.held-threshold-ms` 60,000 | 대여당 1회. 트랜잭션 밖 대여도 본다(배치·스케줄러·직접 만든 스레드) |
+
+쓰기 SQL 판정: 정규화 때 첫 키워드로 분류해 sqlId 캐시에 1바이트로 둔다. `INSERT`·`UPDATE`·`DELETE`·`MERGE`·`UPSERT`·`REPLACE`·`CALL`·`EXEC`·`{call`·DDL, 그리고 `SELECT … FOR UPDATE`·`FOR SHARE`는 쓰기, 그 밖은 읽기, 해석 실패(`<unparsed>`)는 쓰기로 본다(놓치는 것보다 낫다).
+
+XA·JTA 자동 제외(데이터소스 클래스 이름 접두): `com.atomikos.`, `com.arjuna.`·`org.jboss.jca.`, `bitronix.`, `weblogic.jdbc.jta.`, `com.ibm.ws.rsadapter.jdbc.`, `org.apache.geronimo.connector.`, 그리고 `javax.sql.XADataSource`·`XAConnection`을 구현한 객체가 돌려준 커넥션. 이 목록은 판정에서만 빼고 나머지 종류는 그대로 본다.
+
+**계측 추가**(6.3 표에 더함)
+
+| 지점 | 동작 | 비용 상한 |
+|---|---|---|
+| `DataSource.getConnection` exit(최외곽, 기존 Advice) | 돌려받은 커넥션에 `ConnTrack`(3장 bootstrap 값 타입) 부착: 대여 시각(ns)·트랜잭션 id(long, A-9: 값 타입은 bootstrap 타입만)·빌린 스레드 id·풀 id·autocommit 관찰값·dirty·열린 Statement 수와 sqlId 슬롯 `long[8]`·`WeakReference<Connection>`. 전역 대여 등록부(`AtomicReferenceArray` 1,024칸, 빈칸 CAS, 가득 차면 `argos_agent_jdbc_track_overflow_total`만 세고 추적 안 함)에 올린다. 트랜잭션은 자기 대여의 `ConnTrack` 참조를 core 쪽에 8개까지 둔다(넘으면 수만) | 대여당 ≤ 150ns(객체 1개, CAS 1회) |
+| `Connection.close()`(새 Advice, 깊이 제한 없음) | `ConnTrack`이 있으면 닫힘 표시(멱등) → 반납 판정(STATEMENT·RESULTSET·COMMIT) → 등록부 칸 비움. 래퍼가 안쪽 커넥션을 닫는 중첩 호출도 표시만 하므로 해가 없다. close가 예외를 던져도 닫힘으로 본다 | 반납당 ≤ 100ns + 열린 Statement 수 |
+| `createStatement`·`prepareStatement`·`prepareCall` exit(기존 Advice 확장) | `SqlState.owner = ConnTrack`, 열린 수 +1, sqlId 슬롯 기록(8개 넘으면 수만) | ≤ 20ns |
+| `Statement.close()`(새 Advice) | `SqlState.closed`, 소유 `ConnTrack` 열린 수 −1 | ≤ 20ns |
+| `setAutoCommit`·`commit`·`rollback`(기존 Advice 확장) | autocommit 관찰값 갱신, dirty 지움 | ≤ 5ns |
+| execute*(기존) | 쓰기 SQL이고 autocommit=false면 dirty | ≤ 2ns |
+| `ResultSet.next()`(기존) | 기존 `rows++` 뒤 `rows == 임계`이면 FETCH_EXCESS 표시(정수 비교 1회) | ≤ 2ns |
+| `argos-watch` 틱(기존 1초) | 등록부 1,024칸 훑기: 임계 넘은 대여는 `ConnTrack.heldLong` 표시(앱 스레드가 반납·종료 때 step으로 기록), 트랜잭션 밖이면 `JDBC_LEAK_SUSPECTED`(분당 1건, 그 분의 수 합산). 약참조가 비었으면(닫지 않고 버려져 GC됨) 칸을 비우고 `CONNECTION_NOT_CLOSED`(where=`gc`)로 센다 | 틱당 ≤ 20µs |
+
+풀 기본 autocommit은 풀 레지스트리(6.4)가 이미 읽는 getter로 1회 읽는다(Hikari `isAutoCommit()`, DBCP2 `getDefaultAutoCommit()`, Tomcat `getDefaultAutoCommit()`). 커넥션마다 `getAutoCommit()`을 부르지 않는다. 다른 스레드가 같은 커넥션을 쓰면 수는 근사가 될 수 있고(JDBC 커넥션은 스레드 간 공유를 권하지 않는다) 예외는 내지 않는다.
+
+**획득 위치 스택**(`jdbc.leak.capture-stack`, 기본 `on-leak`): `off` | `on-leak`(그 풀에서 최근 10분 안에 CONNECTION_NOT_CLOSED·HELD_LONG·COMMIT_MISSING이 한 번이라도 나왔으면 다음 대여 1,000건의 획득 스택을 잡는다) | `sampled`(대여 100건마다 1건). 잡는 것은 앱 스레드에서 `Thread.getStackTrace()` 1회, 에이전트·`java.`·`javax.`·`jdk.`·`sun.`·풀·드라이버·Spring `datasource` 프레임을 건너뛴 위 30개를 FRAME 사전 id로. 인스턴스당 초당 10건 상한, `OverheadMonitor`(13.1)와 같은 방식으로 1분 비용이 앱 CPU의 0.5%를 넘으면 10분 동안 끄고 자가 진단·WARN 1줄.
+
+**보내는 것**
+
+| 대상 | 내용 |
+|---|---|
+| `ProfileStep` `JDBC_ISSUE` | 11 §4.3 주석. 트랜잭션당 8개 상한(넘으면 수만 `jdbc_issue_flags`와 카운터에). 서버 `features`에 `jdbc_issue_step`이 없으면 만들지 않는다 |
+| `TransactionRecord.jdbc_issue_flags` | 비트 합. 0이 아니면 프로파일 강제 수집 대상(에러와 같은 취급, 인스턴스당 분당 `jdbc.leak.profile-per-minute` 60건) |
+| 메트릭(`MetricBatch`, 새 시리즈) | `jdbc_resource_issues_total{kind,pool}` counter(kind 소문자, 풀 16개 넘으면 `_other_`), `jdbc_connections_held_long{pool}` gauge(지금 임계를 넘은 대여 수), `argos_agent_jdbc_track_overflow_total` counter |
+| `AgentEvent` `JDBC_LEAK_SUSPECTED` | 트랜잭션 밖 대여만. detail에 풀 이름·최장 보유 초·수(11 §4.2) |
+
+### 20.2 액티브 상세 (F-U04 확장, C-319)
+
+| 항목 | 내용 |
+|---|---|
+| 스냅샷 필드 | `ActiveTransaction` 13~17(11 §4.3). 트랜잭션에 평범한 필드 `stepStartNanos`·`stepTargetId`·`stepFetch`(현재 `FetchState` 참조)·`stepDetailRef`(HTTP 원문 URL 문자열 또는 현재 `SqlState` 참조)를 두고, 기존 `active(state, nameId)`의 volatile `activeState` 쓰기 **앞에** 쓴다(쓰기 순서로 공개, volatile 쓰기 추가 없음). 스냅샷 스레드는 `activeState`를 먼저 읽고 나머지를 읽는다. 어긋나도 값 하나가 한 주기 늦을 뿐이다 |
+| `IN_FETCH` | `executeQuery`가 ResultSet을 돌려주면 `leave` 대신 `IN_FETCH`(이름 = sqlId), ResultSet `close`·같은 Statement의 다음 execute·Statement `close`에서 `IN_METHOD`. volatile 쓰기는 질의당 1회 늘어난다 |
+| `step_detail` | 스냅샷 스레드(`argos-metrics`)가 만든다. 현재 단계 경과 ≥ `active.detail-min-ms`(기본 1,000)인 항목만. HTTP: 원문 URL에서 쿼리를 버리고 xlog `url_path`와 같은 경로 마스킹을 적용한 "METHOD /path". SQL: `capture.sql-parameters`가 `masked`가 아니면 `SqlState`에 이미 모드대로 렌더된 바인드 문자열 ≤ 16개(다른 스레드에서 읽으므로 비었거나 이전 값일 수 있다). `masked`면 비운다 |
+| `sql_count` | 트랜잭션의 SQL 카운터(이미 있음)를 그대로 |
+| `ACTIVE_PROFILE` 명령 | `argos-command` 스레드: `ActiveRegistry.find(tx_id)` → `StepBuffer` 근사 사본. 앱 스레드는 step을 쓸 때마다 개수를 순서 보장 쓰기(`lazySet`)로 공개한다(그 밖 변화 없음). 읽는 쪽은 배열 참조를 먼저, 개수를 나중에 읽고 개수를 배열 길이로 자른다(성장 중이면 이전 배열의 앞부분). 끝나지 않은 step은 `running = true`, 경과 = 지금 − 시작. 요약 모드의 집계 맵(`HashMap`)은 다른 스레드에서 읽지 않고 `summarized = true`만 알린다. 결과 형식은 11 §8.2 |
+| 비용 | 핫 경로: step당 `lazySet` 1회, 질의당 volatile 쓰기 1회. 나머지는 스냅샷 주기(5초)·명령(쿨다운 1초)에서만 |
+
+### 20.3 생존 신호 (F-S28, C-320, 사용자 승인 2026-12-08)
+
+| 항목 | 내용 |
+|---|---|
+| 주기 | `ServerHello.heartbeat_interval_s`를 따른다(새 서버 5초, 이전 서버 30초) |
+| GC 증거 필드 | GC 알림 리스너(11.2)를 `metrics.gc-events.enabled`와 관계없이 생존 신호용으로 단다(이벤트 전송은 그 설정일 때만). 리스너는 직전 heartbeat 뒤 `gc_pause_max_ms`·`gc_pause_total_ms`(D-25 pause만)와 마지막 GC 뒤 힙 사용률 ‰을 원자 변수에 둔다. `stall_max_ms`는 `argos-watch` 틱의 (실제 − 예정) 최댓값 |
+| 즉시 heartbeat | 단일 정지 ≥ 1,000ms의 GC 알림이나 틱 지연 ≥ 2,000ms를 보면 `argos-io` 루프에 heartbeat 작업을 넣는다(`early = true`, 초당 1회 상한, 큐잉만 하고 기다리지 않는다) |
+| 재접속(10.2 보강) | 세션 스트림이 뜻밖에 끊기면(`REPLACED`·토큰 거부·`SERVER_SHUTDOWN{retry_after}` 제외) 0.5 → 1 → 2 → 4 → 8초(±20% 지터), 그 뒤 8초 간격을 10분, 이후 기존 30초 상한. `LIVENESS_TIMEOUT`도 같은 스케줄. 데이터 배치 백오프는 그대로 |
+| 비용 | heartbeat 5초에 1건(약 100B), GC 알림당 원자 갱신 몇 개. 새 스레드 없음 |
+
+### 20.4 설정 키 (15장에 더함)
+
+| 키 | 타입 | 기본값 | 원격 | 설명 |
+|---|---|---|---|---|
+| `jdbc.leak.enabled` | bool | true | Y | JDBC 자원 추적 전체(킬 스위치). 꺼도 기존 SQL·DBC 계측은 그대로 |
+| `jdbc.leak.held-threshold-ms` | int | 60000 | Y | CONNECTION_HELD_LONG 임계(5,000~3,600,000) |
+| `jdbc.leak.capture-stack` | enum | `on-leak` | Y | `off` \| `on-leak` \| `sampled` |
+| `jdbc.leak.commit-missing.enabled` | bool | true | Y | |
+| `jdbc.leak.commit-missing.ignore-pools` | list | [] | Y | POOL 이름(≤ 32개) |
+| `jdbc.leak.profile-per-minute` | int | 60 | Y | 자원 문제 트랜잭션 프로파일 강제 수집 상한 |
+| `jdbc.fetch.excess-rows` | int | 10000 | Y | FETCH_EXCESS 임계(100~10,000,000) |
+| `active.detail-min-ms` | int | 1000 | Y | 액티브 `step_detail`을 채우는 최소 단계 경과(0~60,000). 바인드 값은 이 키와 무관하게 `capture.sql-parameters`(원격 불가)가 정한다 |
+
+`remote-config.allow` 기본값에 `jdbc.leak.*`·`jdbc.fetch.*`·`active.detail-min-ms`를 더한다(수집 범위를 넓히지 않는 키). 설정 키 스냅숏(`agent-config-keys.txt`, T-API-009)과 `docs/agent-config.md`를 함께 고친다.
+
+### 20.5 결정과 미결
+
+| ID | 결정 | 대안 | 선택 이유 |
+|---|---|---|---|
+| DSN-10-21 | 커넥션 반납은 `Connection.close()`를 깊이 제한 없이 표시만 하고, 판정은 `ConnTrack`이 붙은 객체(최외곽 대여 결과)에서만 | 최외곽 close만 계측 | 지연 핸들·라우팅 프록시가 안쪽 풀 커넥션을 중첩 호출로 닫으므로 최외곽만 보면 반납을 놓쳐 오탐이 된다 |
+| DSN-10-22 | COMMIT_MISSING은 autocommit=false 관찰 + 쓰기 SQL + 반납까지 commit·rollback 없음, XA·JTA 제외 | 모든 autocommit=false 반납 | 읽기 전용·전역 트랜잭션 관리자 경로의 오탐 제거 |
+| DSN-10-23 | 보유 시간 판정은 `argos-watch`가 표시만 하고 step 기록은 앱 스레드가 | 감시 스레드가 step 추가 | `StepBuffer`는 단일 작성자 |
+| DSN-10-24 | 액티브 세부는 기존 volatile 쓰기 앞의 평범한 쓰기로 공개, 바인드·URL 렌더는 스냅샷 스레드 | 단계마다 문자열 생성 | 핫 경로 비용 0에 가깝게 |
+| DSN-10-25 | 부분 프로파일은 명령으로 받는 근사 사본 | 주기 전송 | 필요한 순간에만 비용, 결과는 기존 명령 결과 암호화 경로 |
+
+| # | 항목 | 가정 | 확인 방법 |
+|---|---|---|---|
+| U-21 | HikariCP가 반납 때 열린 Statement를 닫는 동작(STATEMENT_NOT_CLOSED가 풀 누수가 아닌 경우) | 닫는다. 그래도 코드 결함으로 경고 등급 기록 | 모듈 시험(Hikari·Tomcat·DBCP2) |
+| U-22 | 풀 getter `isAutoCommit`·`getDefaultAutoCommit` 이름이 지원 범위에서 안정 | 안정(U-7과 같은 근거) | 모듈 시험 |
+| U-23 | `StepBuffer` 성장 중 근사 사본이 앞부분을 잃지 않는지 | 잃지 않는다(이전 배열 앞부분이 유효) | 동시성 단위 시험(T-AG-118) |
+| U-24 | OpenJ9 등 GC 알림 정보가 다른 JVM에서 `gc_pause_max_ms` 정확도 | HotSpot 계열 정확, 그 밖은 0(증거 없음)으로 남음 | 매트릭스 |
+| U-25 | 프레임워크가 쓰기 SQL 뒤 의도적으로 롤백하는 패턴(시험용 롤백 등)이 COMMIT_MISSING 오탐을 만드는지 | 롤백을 부르면 오탐 아님. 풀이 대신 롤백하는 경로만 잡는다 | 도그푸딩 |

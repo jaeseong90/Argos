@@ -8,6 +8,8 @@ import io.argos.server.api.dashboard.SeriesGrid;
 import io.argos.server.api.dashboard.TimeQueries;
 import io.argos.server.api.dashboard.Values;
 import io.argos.server.api.events.EventService;
+import io.argos.server.api.events.EventViews;
+import io.argos.server.api.events.Outages;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.query.SourcePlan;
@@ -199,6 +201,7 @@ public class HealthService {
               null));
     }
     perInstance.sort(Comparator.comparingInt(HealthViews.PerInstance::instanceId));
+    Outages.Spans spans = events.spans(app.id(), from, to, Set.of());
     HealthViews.Collection health =
         new HealthViews.Collection(
             new HealthViews.Series(grid.ts(), drops),
@@ -208,7 +211,8 @@ public class HealthService {
             new HealthViews.Series(grid.ts(), lag),
             late,
             skew,
-            events.outages(app.id(), from, to, Set.of()),
+            spans.outages().stream().map(EventViews::of).toList(),
+            spans.pauses().stream().map(EventViews::of).toList(),
             perInstance);
     return new CollectionAnswer(health, plan);
   }

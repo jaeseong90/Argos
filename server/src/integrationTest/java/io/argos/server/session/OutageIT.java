@@ -29,10 +29,11 @@ import tools.jackson.databind.JsonNode;
  * writes ({@code api.events.Outages} input contract), on the real server with real PostgreSQL and
  * ClickHouse and a server clock moved by hand: a session lost without {@code AgentBye} shows in
  * {@code outages[]} of {@code /apps/{appId}/collection-health} and {@code /apps/{appId}/dashboard}
- * as {@code session_lost} from its STALE transition, open while it lasts and closed by the
- * reconnect; a graceful server stop and start is a {@code server_down} outage; an {@code AgentBye}
- * followed by the 5 minute grace (DOWN, reason {@code agent_bye}) is a planned stop and no outage
- * (ADR-0010 C-214).
+ * as {@code session_lost} from its STALE transition (at the stream end, ADR-0011 C-320), open while
+ * it lasts and closed by the reconnect; a suspicion shorter than 10 s is none, a BUSY-only period
+ * is a pause ({@code pauses[]}, C-321); a graceful server stop and start is a {@code server_down}
+ * outage; an {@code AgentBye} followed by the 5 minute grace (DOWN, reason {@code agent_bye}) is a
+ * planned stop and no outage (ADR-0010 C-214).
  */
 @Tag("integration")
 @Tag("req:D-18")
@@ -76,8 +77,11 @@ class OutageIT {
 
   @Test
   @Order(1)
+  @Tag("req:C-321")
   @DisplayName(
-      "T-ACC-18 a session lost without Bye for 5 minutes: outages[] session_lost from the STALE transition in collection-health and dashboard, closed by the reconnect")
+      "T-ACC-18, T-SV-393b a session lost without Bye for 5 minutes: outages[] session_lost from"
+          + " the STALE transition (the stream end, C-320; was 60 s later) in collection-health and"
+          + " dashboard, closed by the reconnect")
   void sessionLost() throws Exception {
     AgentTokens.IssuedToken token = stack.token("outage-app");
     int appId = token.appId();
@@ -98,7 +102,8 @@ class OutageIT {
     }
     assertThat(stack.state(id)).isEqualTo(InstanceState.DOWN);
     stack.flush();
-    Instant staleAt = t0.plusSeconds(60);
+    // C-320: STALE at the stream end (the clock did not move since t0), not 60 s later.
+    Instant staleAt = t0;
     Instant now = CLOCK.instant();
     String r = range(t0.minusSeconds(60), now);
 
@@ -201,12 +206,17 @@ class OutageIT {
     assertThat(stack.state(byeId)).isEqualTo(InstanceState.DOWN);
     assertThat(stack.state(lostId)).isEqualTo(InstanceState.DOWN);
     stack.flush();
+    assertThat(stack.events(lostId))
+        .filteredOn(e -> e.type().equals("state"))
+        .extracting(e -> e.to() + ":" + e.cause())
+        .containsExactly("UP:null", "STALE:stream_closed", "DOWN:stream_closed");
     assertThat(stack.events(byeId))
         .filteredOn(e -> e.type().equals("state"))
         .extracting(e -> e.to() + ":" + e.reason())
         .as("the Bye instance is DOWN for agent_bye (instance state kept)")
         .endsWith("DOWN:agent_bye");
-    Instant staleAt = t0.plusSeconds(60);
+    // C-320: the lost session is STALE at its stream end (t0), no longer 60 s later.
+    Instant staleAt = t0;
     String r = range(t0.minusSeconds(5), CLOCK.instant());
     List<Outage> health = outages(stack.get("/api/v1/apps/" + appId + "/collection-health?" + r));
     assertThat(health)
@@ -215,5 +225,82 @@ class OutageIT {
     assertThat(health).noneMatch(o -> Integer.valueOf(byeId).equals(o.instanceId()));
     List<Outage> dashboard = outages(stack.get("/api/v1/apps/" + appId + "/dashboard?" + r));
     assertThat(dashboard).containsExactly(new Outage(staleAt, null, "session_lost", lostId));
+  }
+
+  private record Pause(
+      Integer instanceId, Instant from, Instant to, String cause, Long maxPauseMs) {}
+
+  private static List<Pause> pauses(JsonNode data) {
+    List<Pause> out = new ArrayList<>();
+    for (JsonNode p : data.path("pauses")) {
+      out.add(
+          new Pause(
+              p.path("instance_id").asInt(),
+              Instant.parse(p.path("from").asString()),
+              p.path("to").isNull() || p.path("to").isMissingNode()
+                  ? null
+                  : Instant.parse(p.path("to").asString()),
+              p.path("cause").isMissingNode() || p.path("cause").isNull()
+                  ? null
+                  : p.path("cause").asString(),
+              p.path("max_pause_ms").isMissingNode() || p.path("max_pause_ms").isNull()
+                  ? null
+                  : p.path("max_pause_ms").asLong()));
+    }
+    return out;
+  }
+
+  @Test
+  @Order(4)
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-393a,c a suspicion shorter than outage-min (10 s) is no outage; a BUSY-only period is a"
+          + " pause (pauses[] with its cause and max pause) in collection-health and dashboard, not"
+          + " an outage")
+  void shortSuspicionAndPause() throws Exception {
+    AgentTokens.IssuedToken token = stack.token("outage-pause");
+    int appId = token.appId();
+    CLOCK.advance(Duration.ofSeconds(10));
+    Instant t0 = CLOCK.instant();
+    try (FakeAgent a = stack.agent(token, "outage-pause", "host-p:8080", Duration.ZERO)) {
+      assertThat(a.connect().accepted()).isTrue();
+      int id = a.instanceId();
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      // a 5 s suspicion: the stream ends and the agent is back 5 s later
+      a.cancelSession();
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .until(() -> stack.state(id) == InstanceState.STALE);
+      CLOCK.advance(Duration.ofSeconds(5));
+      assertThat(a.connect().accepted()).isTrue();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.UP);
+      // a GC pause the server sees as BUSY, then the recovering heartbeat with a 20 s pause
+      assertThat(
+              a.heartbeatRound(
+                  Duration.ofSeconds(5), hb -> hb.setGcPauseMaxMs(2_500).setGcPauseTotalMs(2_500)))
+          .isPresent();
+      CLOCK.advance(Duration.ofSeconds(12));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.BUSY);
+      Instant busyAt = CLOCK.instant();
+      CLOCK.advance(Duration.ofSeconds(8));
+      assertThat(
+              a.heartbeatRound(
+                  Duration.ofSeconds(5),
+                  hb -> hb.setGcPauseMaxMs(20_000).setGcPauseTotalMs(20_000).setEarly(true)))
+          .isPresent();
+      Instant backAt = CLOCK.instant();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.UP);
+      stack.flush();
+      String r = range(t0.minusSeconds(5), CLOCK.instant().plusSeconds(1));
+      JsonNode health = stack.get("/api/v1/apps/" + appId + "/collection-health?" + r);
+      assertThat(outages(health)).as("no outage: 5 s suspicion, BUSY only").isEmpty();
+      assertThat(pauses(health))
+          .containsExactly(new Pause(id, busyAt, backAt, "gc_pressure", 20_000L));
+      JsonNode dashboard = stack.get("/api/v1/apps/" + appId + "/dashboard?" + r);
+      assertThat(outages(dashboard)).isEmpty();
+      assertThat(pauses(dashboard))
+          .containsExactly(new Pause(id, busyAt, backAt, "gc_pressure", 20_000L));
+    }
   }
 }

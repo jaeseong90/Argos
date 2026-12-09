@@ -225,9 +225,9 @@ describe('overview: request and rows (docs/14 §4.2, 05 §2.10)', () => {
     // T-UI-095h (audit A-02): the dense row shows the abbreviated label of the same word, the full
     // label stays for assistive technology; the deploy cell leads with the short time.
     const stale = within(screen.getByTestId('overview-row-3')).getByTestId('overview-status-3');
-    expect(stale.querySelector('.status-badge__label')).toHaveTextContent('Not resp.');
+    expect(stale.querySelector('.status-badge__label')).toHaveTextContent('Suspect');
     expect(stale.querySelector('.status-badge__label')).toHaveAttribute('aria-hidden', 'true');
-    expect(stale).toHaveTextContent('Not responding');
+    expect(stale).toHaveTextContent('Suspected down');
     const deploy = screen.getByTestId('overview-cell-deploy-1');
     expect(deploy.firstElementChild?.tagName).toBe('TIME');
     expect(deploy).toHaveTextContent('1.4.2');
@@ -454,7 +454,7 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     // search: STALE with 1 of 2 instances up, the reason stated from the counts.
     const stale = screen.getByTestId('overview-card-3');
     expect(stale).toHaveClass('overview-card--stale');
-    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('Not responding');
+    expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('Suspected down');
     expect(within(stale).getByTestId('overview-status-3')).toHaveTextContent('1 not up');
     expect(screen.getByTestId('overview-card-2')).toHaveClass('overview-card--down');
     expect(screen.getByTestId('overview-card-4')).toHaveClass('overview-card--warn');
@@ -525,7 +525,7 @@ describe('overview: tile and table views (05 §2.10 "카드/표 전환", docs/15
     const pinned = [...document.querySelectorAll('[data-pinned="true"]')].length;
     expect(kpi('attention')).toHaveAttribute('data-value', String(pinned));
     expect(kpi('attention')).toHaveTextContent('1 down');
-    expect(kpi('attention')).toHaveTextContent('1 not responding');
+    expect(kpi('attention')).toHaveTextContent('1 suspected down');
     expect(kpi('attention')).toHaveTextContent('1 warning');
     expect(kpi('instances')).toHaveAttribute('data-value', '7/10');
     expect(kpi('instances')).toHaveTextContent('3 not up');

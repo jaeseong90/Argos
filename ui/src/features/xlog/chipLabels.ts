@@ -58,6 +58,7 @@ function nameAt(names: readonly string[], index: number): Untrusted | null {
 export function xlogFilterValueLabel(
   dictionary: SummaryDictionary,
   errorClasses: ErrorClassNames,
+  jdbcIssueLabel?: (value: string) => string,
 ): FilterValueLabel {
   return (filter) => {
     switch (filter.field) {
@@ -71,6 +72,9 @@ export function xlogFilterValueLabel(
         );
       case 'error_class':
         return errorClasses.get(filter.value) ?? null;
+      case 'jdbc_issue':
+        // A fixed vocabulary (true or a kind name, ADR-0011 C-310): the translated kind.
+        return jdbcIssueLabel === undefined ? null : untrusted(jdbcIssueLabel(filter.value));
       default:
         return null;
     }

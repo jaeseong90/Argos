@@ -48,7 +48,10 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -133,6 +136,9 @@ public final class AgentServiceImpl {
    * metric batch is the {@code context_leak} WARN condition (WO-22, PM question 4 assumption).
    */
   static final String LEAK_COUNTER = "argos_agent_transactions_leaked_total";
+
+  /** Sample times of one metric batch reported as JVM counters (12 §4.2 busy evidence). */
+  static final int MAX_COUNTER_TIMES = 64;
 
   private final AtomicLong lastWalSlowWarnNanos = new AtomicLong(NEVER);
 
@@ -562,6 +568,7 @@ public final class AgentServiceImpl {
     metrics.dropped("quota", quotaDropped);
     if (kept instanceof MetricBatch metricsBatch) {
       contextLeaks(session, metricsBatch);
+      jvmCounters(session, metricsBatch);
     }
     try {
       kind.pipeline().accept(context, position, kept);
@@ -624,6 +631,63 @@ public final class AgentServiceImpl {
         }
         return;
       }
+    }
+  }
+
+  /**
+   * Reports the JVM counters of {@code batch} to the instance states (busy evidence E1, E3, E4 of
+   * 12 §4.2 from every agent, ADR-0011 C-320): per sample time the summed {@code
+   * jvm_gc_pause_seconds_total} increase (pauses only, D-25) and the heap used and max ({@code
+   * area="heap"}). At most 500 series and the batch's samples are scanned, both bounded by the 11
+   * §4.4 caps; at most {@value #MAX_COUNTER_TIMES} sample times are reported.
+   */
+  private void jvmCounters(AgentSession session, MetricBatch batch) {
+    InstanceStateTracker t = states;
+    if (t == null) {
+      return;
+    }
+    Map<Integer, Integer> kinds = new HashMap<>();
+    for (MetricSeries s : batch.getSeriesList()) {
+      String name = s.getName();
+      if (name.startsWith("jvm_gc_pause_seconds_total")) {
+        kinds.put(s.getIndex(), 0);
+      } else if (name.startsWith("jvm_memory_used_bytes") && name.contains("area=\"heap\"")) {
+        kinds.put(s.getIndex(), 1);
+      } else if (name.startsWith("jvm_memory_max_bytes") && name.contains("area=\"heap\"")) {
+        kinds.put(s.getIndex(), 2);
+      }
+    }
+    if (kinds.isEmpty()) {
+      return;
+    }
+    // per sample time: pause seconds, heap used, heap max (-1: absent)
+    TreeMap<Long, double[]> byTime = new TreeMap<>();
+    for (MetricSample sample : batch.getSamplesList()) {
+      Integer kind = kinds.get(sample.getSeriesIndex());
+      if (kind == null) {
+        continue;
+      }
+      double[] v = byTime.get(sample.getTsMs());
+      if (v == null) {
+        if (byTime.size() >= MAX_COUNTER_TIMES) {
+          continue;
+        }
+        v = new double[] {-1, -1, -1};
+        byTime.put(sample.getTsMs(), v);
+      }
+      if (kind == 0) {
+        v[0] = Math.max(0, v[0]) + Math.max(0, sample.getDelta());
+      } else {
+        v[kind] = Math.max(0, v[kind]) + Math.max(0, sample.getValue());
+      }
+    }
+    try {
+      for (double[] v : byTime.values()) {
+        long pauseMs = v[0] < 0 ? -1 : Math.round(v[0] * 1000);
+        t.onJvmCounters(session.instanceId(), pauseMs, v[1], v[2]);
+      }
+    } catch (RuntimeException e) {
+      LOG.error("Reporting the JVM counters of {} failed", session, e);
     }
   }
 

@@ -69,7 +69,26 @@ public class PayloadSender {
               .email()
               .sendAlternative(
                   channel, payload.mailSubject(), payload.mailText(), payload.mailHtml());
+      case TEAMS, TELEGRAM -> senders.of(channel.type()).send(channel, report(payload));
+      // A body template and an EMS trap are alert formats (12 §5.14.2): no report body to send.
+      case TEMPLATED_WEBHOOK, SNMP_TRAP ->
+          throw DeliveryException.permanent("channel_not_supported", null);
     };
+  }
+
+  /** A report as a message without items: its mail subject and plain text (Teams, Telegram). */
+  private static ChannelMessage report(Payload payload) {
+    return new ChannelMessage(
+        "report",
+        "warn",
+        null,
+        null,
+        null,
+        payload.mailSubject(),
+        payload.mailText(),
+        java.util.List.of(),
+        0,
+        null);
   }
 
   private NotificationChannel.Outcome webhook(NotificationChannel.OpenChannel channel, byte[] body)

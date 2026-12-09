@@ -55,21 +55,26 @@ The built-in alert templates that watch Argos itself: **Instance down**, **Colle
 
 ## 2. Instance states
 
-The server evaluates every instance every 10 seconds (`argos.collector.stale-after`, `down-after`, `bye-grace`):
+The server evaluates every instance every second, and at once when a session stream ends. Agents send a heartbeat every 5 seconds (`argos.collector.heartbeat-interval`). The timings are settings (`argos.collector.suspect-after`, `down-after`, `down-after-close`, `busy-max`, `busy-evidence-window`, `bye-grace`, `startup-grace`; the former `stale-after` is read as `suspect-after` with a warning):
 
-| State | When | Notes |
+| State (screen name) | When | Notes |
 |---|---|---|
-| UP | a live session with a heartbeat younger than 60 s | the agent sends a heartbeat every 30 s |
-| WARN | UP, with at least one warning: clock offset of 1 s or more, agent or server drops in the last 5 minutes, the lowest accepted agent version, a disabled module, kill switch on, configuration drift, context leak | the tooltip lists the reasons |
-| STALE | 60 s or more without a heartbeat, and no `AgentBye` | starts a collection outage (`session_lost`) |
-| DOWN | 180 s or more without a heartbeat, or 5 minutes after an `AgentBye` without a reconnect | a DOWN after a planned stop (Bye) starts no outage and no shading; a reconnect inside the 5 minutes never makes the instance DOWN |
+| UP (Up) | a live session with a heartbeat younger than 12 s | |
+| WARN (Warning) | UP, with at least one warning: clock offset of 1 s or more, agent or server drops in the last 5 minutes, the lowest accepted agent version, a disabled module, kill switch on, configuration drift, context leak, connection flapping (5 or more suspected-down or busy periods within 10 minutes) | the tooltip lists the reasons |
+| BUSY (Busy) | 12 s or more without a heartbeat while the agent reported recent GC or stall evidence (a GC pause of 2 s or more, heap after GC of 90% or more twice, GC pauses over 30% of a minute, a watch tick 2 s late, or a heap dump or GC command in flight; last 10 minutes) | alive but paused; not a collection outage but a *pause* (purple hatch on the charts); DOWN after 60 s |
+| STALE (Suspected down) | the session stream ended without an `AgentBye` (at once), or 12 s or more without a heartbeat and no busy evidence | no alert; the tooltip says how long and how many seconds remain before DOWN |
+| DOWN (Down) | 15 s after the stream ended, 20 s without a heartbeat, 60 s busy, 5 minutes after an `AgentBye` without a reconnect, or 60 s after a server start without a reconnect | the server closes a silent session (`LIVENESS_TIMEOUT`); the agent reconnects with a new Hello when it wakes up. A DOWN after a planned stop (Bye) starts no outage and no shading; a reconnect inside the 5 minutes never makes the instance DOWN |
+
+Every transition is an event with its cause (`stream_closed`, `heartbeat_missed`, `gc_pressure`, `stall`, `command`, `busy_timeout`, `no_reconnect_after_restart`, `agent_bye`); a recovery records how long it took and the confirmed cause (`gc_pause`, `stall`, `reconnect` or `unknown`), which the RESOLVED notification also names. At most 30 state events are written per instance and hour (`argos_session_state_events_suppressed_total` counts the rest).
+
+The **Instance down** alert fires on DOWN (give the rule a `for`, for example `30s`, to ignore shorter cuts); **Instance unresponsive (busy)** (warning) fires on BUSY. A suspected-down instance alerts nobody.
 
 Collection outages are shaded on the charts and hatched on the XLog, so that missing data is not read as zero:
 
-- `session_lost`: an instance went STALE or DOWN without a Bye, until it is UP or WARN again;
-- `server_down`: from a graceful server stop to the next server start, for every application. A server that crashed writes no stop event, so its downtime shows only as `session_lost` of the instances that did not come back within 60 s.
+- `session_lost`: an instance was STALE or DOWN without a Bye for 10 s or more (`argos.collector.outage-min`), from the start of the period until it is UP or WARN again; a BUSY-only period is a pause, not an outage;
+- `server_down`: from a graceful server stop to the next server start, for every application. A server that crashed writes no stop event, so its downtime shows only as `session_lost` of the instances that did not come back.
 
-At its start the server takes the instances it had left up as last seen at that moment. An agent that reconnects within 60 s keeps its instance UP.
+At its start the server keeps the states it had stored for 60 s (`argos.collector.startup-grace`) without judging them; an instance whose agent has not reconnected by then is DOWN (`no_reconnect_after_restart`). Agents reconnect after an unexpected loss at 0.5, 1, 2, 4 and 8 s (then every 8 s for 10 minutes).
 
 ## 3. How the agent behaves when it cannot deliver
 
@@ -148,7 +153,7 @@ The heartbeat carries the agent's drop count, so the server shows the drops once
 
 - **Likely causes:** SMTP server down, webhook URL removed, destination refused by the destination check, TLS problem.
 - **How to check:** Overview > Collection server > Channel failures (24 h); `argos_notification_failures_total{channel}`; the Channel failure alert (sent through the other channels); the alert history of the channel.
-- **What to do:** send a test message from the channel (it runs the same checks), replace the URL or certificate, or allow the destination (`argos.alert.webhook.allow-cidrs`) when it is an internal address on purpose.
+- **What to do:** send a test message from the channel (it runs the same checks), replace the URL or certificate, or allow the destination (`argos.alert.allow-cidrs`; the former `argos.alert.webhook.allow-cidrs` still works) when it is an internal address on purpose.
 
 ### 4.8 Session storms and refusals
 

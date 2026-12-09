@@ -11,6 +11,7 @@ import type {
   DashboardEvent,
   DashboardInstance,
   DashboardOutage,
+  DashboardPause,
 } from '../../../api/dashboard';
 import { untrustedEntries, type Untrusted } from '../../../api/untrusted';
 import type { ChartMarker, ChartOutage, MarkerType } from '../../../charts/chartModel';
@@ -192,6 +193,23 @@ export function maintenanceBands(events: readonly DashboardEvent[], rangeFrom = 
   return out.sort((a, b) => a.from - b.from);
 }
 
+/**
+ * BUSY periods (docs/14 `pauses[]`, ADR-0011 C-321) as purple-hatched chart bands: the app was alive
+ * but paused (GC, a stall, a heap dump), so the data is complete; `to` null = still going on.
+ */
+export function chartPauses(pauses: readonly DashboardPause[] | undefined): ChartOutage[] {
+  const out: ChartOutage[] = [];
+  for (const pause of pauses ?? []) {
+    const from = Date.parse(pause.from);
+    const to = pause.to === null ? null : Date.parse(pause.to);
+    if (!Number.isFinite(from) || (to !== null && !Number.isFinite(to))) {
+      continue;
+    }
+    out.push({ from, to, reason: pause.cause ?? null, kind: 'pause' });
+  }
+  return out;
+}
+
 /** Collection outages (C-5, D-18): `to` null = still ongoing; unparsable rows are left out. */
 export function chartOutages(outages: readonly DashboardOutage[]): ChartOutage[] {
   const out: ChartOutage[] = [];
@@ -307,6 +325,7 @@ export function dashboardModel(
     markers: eventMarkers(dashboard.events),
     outages: [
       ...chartOutages(dashboard.outages),
+      ...chartPauses(dashboard.pauses),
       ...maintenanceBands(dashboard.events, Number.isFinite(rangeFrom) ? rangeFrom : (first ?? 0)),
     ],
     collection: dashboard.collection,

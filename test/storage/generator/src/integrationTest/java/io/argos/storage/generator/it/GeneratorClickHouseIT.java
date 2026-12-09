@@ -52,6 +52,10 @@ class GeneratorClickHouseIT {
           "profile_step",
           orderedOf("truncated", "UInt8", "total_steps", "UInt32"));
 
+  /** The column deploy/clickhouse/schema/V008__jdbc_issues.sql appends (ADR-0011 C-310). */
+  private static final Map<String, Map<String, String>> V008_COLUMNS =
+      Map.of("xlog", Map.of("jdbc_issues", "UInt8"));
+
   private static ArgosClickHouse server;
   private static ClickHouseHttp reader;
   private static Path reports;
@@ -270,6 +274,7 @@ class GeneratorClickHouseIT {
       // The generator writes the V001 columns; V002 (ADR-0010 C-144) appends these, which the
       // generator's inserts leave at their defaults (explicit column lists, 13 §7.4).
       ours.putAll(V002_COLUMNS.getOrDefault(table.name(), Map.of()));
+      ours.putAll(V008_COLUMNS.getOrDefault(table.name(), Map.of()));
       assertThat(ours).as(table.name()).containsExactlyEntriesOf(server);
     }
     assertThat(config.tablePrefix).isEqualTo("gt_");

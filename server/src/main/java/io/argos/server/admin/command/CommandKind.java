@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * names): nothing outside this enum can be requested or sent (SEC-91). The role is the minimum to
  * request the command (operator: thread dump, thread stack, self diagnosis, loaded classes;
  * administrator: config reload, environment dump, heap histogram, GC run, SEC-21, ADR-0010 C-279
- * (5); heap dump, SEC-94, C-282 (3)).
+ * (5); heap dump, SEC-94, C-282 (3); operator: active profile, ADR-0011 C-319).
  */
 public enum CommandKind {
   /** Full thread dump. */
@@ -35,7 +35,13 @@ public enum CommandKind {
    * A heap dump (ADR-0010 C-282 (3)): the result is the agent's acknowledgement only; the dump
    * travels over {@code UploadArtifact} into {@code heap_dumps}.
    */
-  HEAP_DUMP("heap_dump", CommandType.HEAP_DUMP, Role.ADMIN, null);
+  HEAP_DUMP("heap_dump", CommandType.HEAP_DUMP, Role.ADMIN, null),
+  /**
+   * The steps a running transaction ({@code tx_id}) has recorded so far, an approximate copy
+   * (ADR-0011 C-319, 12 §5.14.4). Viewing it is {@code SENSITIVE_VIEW} only when it shows {@code
+   * full} bind values (decided when the result is read).
+   */
+  ACTIVE_PROFILE("active_profile", CommandType.ACTIVE_PROFILE, Role.OPERATOR, null);
 
   /**
    * The server-side cooldown of the commands that stop or load the JVM (ADR-0010 C-279 (5): heap
@@ -48,6 +54,9 @@ public enum CommandKind {
    * agent enforces the same).
    */
   public static final Duration HEAP_DUMP_COOLDOWN = Duration.ofMinutes(30);
+
+  /** The server-side cooldown of the active profile (ADR-0011 C-319: 1 second per instance). */
+  public static final Duration ACTIVE_PROFILE_COOLDOWN = Duration.ofSeconds(1);
 
   private final String wire;
   private final CommandType proto;
@@ -92,6 +101,9 @@ public enum CommandKind {
   public Duration cooldown() {
     if (this == HEAP_DUMP) {
       return HEAP_DUMP_COOLDOWN;
+    }
+    if (this == ACTIVE_PROFILE) {
+      return ACTIVE_PROFILE_COOLDOWN;
     }
     return this == HEAP_HISTOGRAM || this == GC_RUN ? HEAVY_COOLDOWN : Duration.ZERO;
   }

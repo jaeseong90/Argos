@@ -71,9 +71,13 @@ class WalBacklogTest {
     seg1.add(intentEntry(metric, 1, H + 900));
     long end1 = H + 1000;
 
-    // Everything committed: no backlog.
+    // Everything committed: no backlog. METRIC records also feed gc_events (ADR-0010 C-282), so
+    // that table needs its own committed intent.
+    BlockIntent gc = intent(Table.GC_EVENTS, pos(1, H + 200), pos(1, H + 200));
     List<Entry> withMetricCommit = new ArrayList<>(seg1);
     withMetricCommit.add(commit(metric, 1, H + 1000));
+    withMetricCommit.add(intentEntry(gc, 1, H + 1020));
+    withMetricCommit.add(commit(gc, 1, H + 1040));
     assertThat(WalBacklog.backlog(List.of(new Segment(1, H + 1100, withMetricCommit)))).isZero();
 
     // The metric intent has no commit: the STAT record at H+100 (it feeds metric too) is the

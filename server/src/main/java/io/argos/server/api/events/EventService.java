@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.events;
 
+import io.argos.server.config.ArgosProperties;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
@@ -26,10 +29,14 @@ public class EventService {
 
   private final CatalogRepository catalog;
   private final Clock clock;
+  private final Duration outageMin;
 
-  public EventService(CatalogRepository catalog, Clock clock) {
+  public EventService(
+      CatalogRepository catalog, Clock clock, ObjectProvider<ArgosProperties> properties) {
     this.catalog = catalog;
     this.clock = clock;
+    ArgosProperties p = properties.getIfAvailable();
+    this.outageMin = p == null ? Outages.DEFAULT_OUTAGE_MIN : p.collector().outageMin();
   }
 
   /**
@@ -51,14 +58,21 @@ public class EventService {
    */
   public List<EventViews.Outage> outages(
       int appId, Instant from, Instant to, Set<Integer> instances) {
-    return Outages.derive(
-            catalog.stateEvents(appId, from, to, MAX_STATE_EVENTS),
-            from,
-            to,
-            instances,
-            clock.instant())
-        .stream()
-        .map(EventViews::of)
-        .toList();
+    return spans(appId, from, to, instances).outages().stream().map(EventViews::of).toList();
+  }
+
+  /**
+   * The collection outages and the pauses (BUSY periods, ADR-0011 C-321) of an application in
+   * {@code [from, to)} (rules: {@link Outages}), of {@code instances} (all when empty) and of the
+   * server, from one read of the state events.
+   */
+  public Outages.Spans spans(int appId, Instant from, Instant to, Set<Integer> instances) {
+    return Outages.spans(
+        catalog.stateEvents(appId, from, to, MAX_STATE_EVENTS),
+        from,
+        to,
+        instances,
+        clock.instant(),
+        outageMin);
   }
 }

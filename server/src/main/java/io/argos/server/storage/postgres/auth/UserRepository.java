@@ -281,6 +281,8 @@ public class UserRepository {
     jdbc.update("DELETE FROM argos.user_permissions WHERE user_id = ?", id);
     jdbc.update("DELETE FROM argos.user_app_grants WHERE user_id = ?", id);
     jdbc.update("DELETE FROM argos.team_members WHERE user_id = ?", id);
+    // V039 (ADR-0011 C-313): the alert sound and desktop notification settings go with the user.
+    jdbc.update("DELETE FROM argos.user_preferences WHERE user_id = ?", id);
     jdbc.update(
         "UPDATE argos.users SET username = ?, display_name = NULL, email = NULL, password_hash = ?,"
             + " enabled = FALSE, must_change_password = TRUE, failed_logins = 0,"

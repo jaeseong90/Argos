@@ -9,7 +9,7 @@ import type { Instance } from '../../api/instances';
 import type { InstanceStatus } from '../../components/StatusBadge';
 
 /**
- * Width of an instance table's state column: the widest badge ("Not responding" with its dot at the
+ * Width of an instance table's state column: the widest badge ("Suspected down" with its dot at the
  * 12px semibold badge size of ADR-0010 C-283) uncut; COLUMN_WIDTH.status (132) cuts it.
  */
 export const STATE_COLUMN_WIDTH = 144;
@@ -38,8 +38,8 @@ export function healthRows(
   }));
 }
 
-/** States in the order of the header counts: problems first. */
-const ORDER: readonly InstanceStatus[] = ['DOWN', 'STALE', 'WARN', 'UP'];
+/** States in the order of the header counts: problems first (C-321: DOWN > STALE > BUSY > WARN > UP). */
+const ORDER: readonly InstanceStatus[] = ['DOWN', 'STALE', 'BUSY', 'WARN', 'UP'];
 
 /** How many instances are in each state (states without instances left out), worst first. */
 export function stateCounts(

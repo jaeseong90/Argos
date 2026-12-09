@@ -16,6 +16,7 @@
 // Pure TypeScript (no React): the page drives it through useXLogLive; tests drive it with a fake
 // fetch and fake timers.
 import type { ResponseMeta } from '../../../api/client';
+import { jdbcIssueMask } from '../../../api/transactionSearch';
 import type { PushFrame } from '../../../realtime/frames';
 import { STATUS_ERROR, type XLogBuffer } from '../../../xlog/XLogBuffer';
 import { appendPointColumns, type AppendStats, type XLogPointColumns } from '../data/columns';
@@ -58,6 +59,8 @@ export interface LivePointFilter {
   readonly error?: boolean;
   readonly minMs?: number;
   readonly maxMs?: number;
+  /** `f.jdbc_issue` (ADR-0011 C-310): `true` or one kind; a point must have such an issue. */
+  readonly jdbcIssue?: string;
 }
 
 /** Whether a pushed point passes `filter` (status 2 = error, the server's point status). */
@@ -65,8 +68,12 @@ export function livePointAccepts(
   filter: LivePointFilter,
   elapsedMs: number,
   status: number,
+  jdbcIssues = 0,
 ): boolean {
   if (filter.error !== undefined && filter.error !== (status === STATUS_ERROR)) {
+    return false;
+  }
+  if (filter.jdbcIssue !== undefined && (jdbcIssues & jdbcIssueMask(filter.jdbcIssue)) === 0) {
     return false;
   }
   if (filter.minMs !== undefined && !(elapsedMs >= filter.minMs)) {
@@ -79,7 +86,12 @@ export function livePointAccepts(
 }
 
 function hasPointFilter(filter: LivePointFilter): boolean {
-  return filter.error !== undefined || filter.minMs !== undefined || filter.maxMs !== undefined;
+  return (
+    filter.error !== undefined ||
+    filter.minMs !== undefined ||
+    filter.maxMs !== undefined ||
+    filter.jdbcIssue !== undefined
+  );
 }
 
 export interface LiveWindow {
@@ -160,6 +172,7 @@ function acceptsRow(filter: LivePointFilter, columns: XLogPointColumns, row: num
     filter,
     columns.elapsed_ms[row] ?? Number.NaN,
     columns.status[row] ?? Number.NaN,
+    columns.jdbc_issues?.[row] ?? 0,
   );
 }
 

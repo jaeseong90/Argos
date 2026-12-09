@@ -76,7 +76,8 @@ final class AlertRuleDtos {
               description =
                   "Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values"
                       + " of 1 to 256 characters each. env, team, service, instance, host,"
-                      + " db_instance, db_vendor and version refer to the series' entity tags, other"
+                      + " db_instance, db_vendor, version, device, device_namespace, device_vendor,"
+                      + " device_type and interface refer to the series' entity tags, other"
                       + " keys to series labels")
           @Nullable Map<String, List<String>> filters,
       @Schema(

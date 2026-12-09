@@ -4,11 +4,14 @@ package io.argos.server.storage.postgres.entity;
 import io.argos.server.entity.EntityStore;
 import io.argos.server.entity.api.EntityKind;
 import io.argos.server.entity.api.RelationKind;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -341,8 +344,11 @@ public class EntityRepository implements EntityStore {
               if (team.isEmpty()) {
                 return false;
               }
+              // Database rows only: network devices are assigned on the device (C-307 PD-5).
               jdbc.update(
-                  "DELETE FROM argos.team_entities WHERE team_id = ? AND NOT (entity_id = ANY(?))",
+                  "DELETE FROM argos.team_entities te WHERE te.team_id = ?"
+                      + " AND NOT (te.entity_id = ANY(?)) AND EXISTS (SELECT 1 FROM"
+                      + " argos.entities e WHERE e.entity_id = te.entity_id AND e.kind = 'database')",
                   ps -> {
                     ps.setObject(1, teamId);
                     ps.setArray(2, ps.getConnection().createArrayOf("bigint", entityIds.toArray()));
@@ -361,6 +367,72 @@ public class EntityRepository implements EntityStore {
               return true;
             });
     return Boolean.TRUE.equals(done);
+  }
+
+  @Override
+  public Set<UUID> replaceEntityTeams(long entityId, Set<UUID> teamIds, @Nullable UUID actor) {
+    Set<UUID> missing =
+        transactions.execute(
+            status -> {
+              Set<UUID> found = new HashSet<>();
+              if (!teamIds.isEmpty()) {
+                // FOR SHARE: a team deleted meanwhile waits for this transaction.
+                jdbc.query(
+                    "SELECT id FROM argos.teams WHERE id = ANY(?) FOR SHARE",
+                    (PreparedStatement ps) ->
+                        ps.setArray(1, ps.getConnection().createArrayOf("uuid", teamIds.toArray())),
+                    rs -> {
+                      found.add(rs.getObject(1, UUID.class));
+                    });
+              }
+              Set<UUID> absent = new LinkedHashSet<>(teamIds);
+              absent.removeAll(found);
+              if (!absent.isEmpty()) {
+                return absent;
+              }
+              Set<UUID> changed = new HashSet<>();
+              jdbc.query(
+                  "DELETE FROM argos.team_entities WHERE entity_id = ? AND NOT (team_id = ANY(?))"
+                      + " RETURNING team_id",
+                  (PreparedStatement ps) -> {
+                    ps.setLong(1, entityId);
+                    ps.setArray(2, ps.getConnection().createArrayOf("uuid", teamIds.toArray()));
+                  },
+                  rs -> {
+                    changed.add(rs.getObject(1, UUID.class));
+                  });
+              for (UUID team : teamIds) {
+                int added =
+                    jdbc.update(
+                        "INSERT INTO argos.team_entities (team_id, entity_id, added_by)"
+                            + " SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM argos.entities WHERE"
+                            + " entity_id = ?) ON CONFLICT (team_id, entity_id) DO NOTHING",
+                        team,
+                        entityId,
+                        actor,
+                        entityId);
+                if (added > 0) {
+                  changed.add(team);
+                }
+              }
+              if (!changed.isEmpty()) {
+                jdbc.update(
+                    "UPDATE argos.teams SET updated_at = now() WHERE id = ANY(?)",
+                    ps ->
+                        ps.setArray(
+                            1, ps.getConnection().createArrayOf("uuid", changed.toArray())));
+              }
+              return Set.<UUID>of();
+            });
+    return missing == null ? Set.of() : missing;
+  }
+
+  @Override
+  public List<TeamInfo> teams(int max) {
+    return jdbc.query(
+        "SELECT id, name FROM argos.teams ORDER BY lower(name), id LIMIT ?",
+        (rs, i) -> new TeamInfo(rs.getObject(1, UUID.class), rs.getString(2)),
+        max);
   }
 
   @Override

@@ -78,7 +78,15 @@ public final class StorageHealthJob implements InitializingBean, DisposableBean 
           "ext_stat_raw",
           "logs",
           "gc_events",
-          "metric_point");
+          "metric_point",
+          "dbm_query_stat",
+          "dbm_procedure_stat",
+          "dbm_activity",
+          "dbm_plan",
+          "dbm_plan_sample",
+          "dbm_deadlock",
+          "ndm_trap",
+          "ndm_event");
 
   /** Most tables with a parts gauge. */
   static final int MAX_TABLES = 64;

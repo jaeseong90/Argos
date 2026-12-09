@@ -113,7 +113,7 @@
 
 | 역할 | 책임 | 설계 문서 |
 |---|---|---|
-| collector | gRPC 수신(상한·쿼터 검사 → WAL → ack), 세션 레지스트리(인스턴스 상태 모델 UP/STALE/DOWN/WARN), 사전 해석, 시계 차이 측정, 타임스탬프 가드, 실시간 버스 publish, 배치 라이터(dedup 토큰, 명시 컬럼), 에러 그룹 지문 계산, 전수 통계 적재 | 12 |
+| collector | gRPC 수신(상한·쿼터 검사 → WAL → ack), 세션 레지스트리(인스턴스 상태 모델 UP/STALE/BUSY/DOWN/WARN, STALE 화면 이름 '다운 의심', BUSY는 2026-12-08 가산 C-320), 사전 해석, 시계 차이 측정, 타임스탬프 가드, 실시간 버스 publish, 배치 라이터(dedup 토큰, 명시 컬럼), 에러 그룹 지문 계산, 전수 통계 적재 | 12 |
 | web | REST `/api/v1`(OpenAPI, `x-argos-role`), 소스 자동 선택(≤6h 원본 / ≤7d 1m / 그 이상 1h, 마지막 2분은 원본), WebSocket 멀티플렉스, 쿠키 세션·CSRF, 레이트 리밋 | 12, 14 |
 | alert | 규칙 모델(평가 창·지속·최소 표본·단위·no-data·기동 유예·2단계·복구·재알림·그룹핑·음소거·ACK), 10초 평가, 상태 머신, 채널(목적지 검증·서명·재시도·실패 자기 알림), 기본 템플릿 | 12 |
 | admin | 앱·인스턴스·승인 대기·토큰(해시·회전·폐기)·사용자·역할·권한 매트릭스·감사 로그·설정 변경 통제(사유·diff·결과·되돌리기)·킬 스위치·명령 라우팅(TTL·동시 1건·권한 분리)·개인정보 삭제 API | 12, 16 |
@@ -324,6 +324,39 @@
 | DB 모니터링 계정 비밀번호(`integration_targets.password_enc`) | **비밀값** | 관리자가 입력할 때 | 쓰기 전용(API 응답은 `password_set`만), 마스터 키 봉투(`SecretField.INTEGRATION_PASSWORD`, AAD = 대상 id, `secrets rekey`·`verify` 대상), 로그·감사·오류 메시지·진단 번들에 평문 0(드라이버 메시지는 비밀번호를 지운 뒤 300자), 입력된 대상(업체·호스트·포트·서비스·계정·CA 번들, TLS 같거나 강함)에만 보냄 | 대상 삭제까지 | 대상 삭제와 함께 |
 | DB 모니터링 CA 번들(`integration_targets.ca_bundle`, PEM 인증서만) | 공개(인증서) | 관리자가 올릴 때(검증하는 TLS에서만) | 인증서 블록만(개인 키 거부), ≤ 1 MiB·≤ 500개, 응답은 개수·SHA-256·가장 이른 만료·주체 3개만. 드라이버용 파일은 `argos.integrations.work-dir/trust`(0700·0600), 대상 삭제·교체 때 지움 | 대상 삭제까지 | 대상 삭제·번들 제거 |
 | DB 연결 상태(실행기 메모리의 항목별 상태·이유 코드·드라이버가 돌려준 메시지, 메트릭 `argos_integration_status`) | 내부(DB 메시지에는 DB 계정 이름·호스트가 들어갈 수 있음) | 수집(대상마다 확인 주기) | 메시지는 비밀번호·`password=` 꼴을 지우고 한 줄 300자, 관리자 API에서만 보임(`/databases/{id}/monitoring`은 상태·이유 코드만) | 상태는 메모리(재기동 때 비움), 메트릭은 범용 메트릭 보존 | 대상 삭제 |
+| DBM 쿼리 통계(CH `dbm_query_stat`·`_1m`·`_1h`: 엔터티·쿼리 서명·DB 이름·DB 사용자·창 증가분(호출·시간·행·오류·엔진 열 48종)·present 비트, `dbm_procedure_stat`: SQL Server 모듈 이름·종류·증가분, V007, ADR-0011 C-306) | 내부 + 운영 식별자(DB·DB 사용자·스키마·모듈 이름) | 통계 항목을 켠 대상의 폴링마다 | 창마다 서명 상위 200 + 기타 행(서명 0), 이름은 제어 문자 제거·256자 | 원본 15일, 1m 90일, 1h 400일(`retention.rollup-*`) | TTL, 대상 삭제 뒤 TTL로 소멸 |
+| DBM 쿼리 텍스트(PG `dbm_query_text`: 엔터티·서명·마스킹 정규화 텍스트·잘림·첫 키워드·모듈·처음/마지막 시각, V032) | 내부(리터럴 마스킹된 SQL. 원문·바인드 값은 저장하지 않음) | 새 서명을 처음 볼 때 | 공유 정규화기로 리터럴 → `?`, 읽지 못하면 `<unparsed>`(원문 없음), 16,384자 절단·표시, 바인드 표기 통일(21 §2), `x-argos-untrusted` | 마지막 사용 + 90일(정리 잡 6시간마다) | 정리 잡, 대상 삭제 뒤 90일 |
+| DBM 활성 세션 샘플(CH `dbm_activity`: 스냅숏 표시 행·세션 id·DB·DB 사용자·프로그램 이름·클라이언트 주소·상태·대기 묶음·대기 이벤트·서명·경과 시간·차단자 목록·차단 수, V007) | 운영 식별자(DB 사용자·프로그램·클라이언트 주소·세션 id. 클라이언트 주소는 개인정보 가능) | 활성 세션 항목을 켠 대상의 스냅숏마다 | 클라이언트 주소는 앱 IP 수집 모드(기본 masked: IPv4 마지막 옥텟·IPv6 하위 80비트 0, 포트 제거, off면 저장 안 함), 쿼리 텍스트는 서명만(텍스트는 `dbm_query_text`), 스냅숏 ≤ 1,000세션, 화면은 텍스트로만(`title` 금지) | 15일 | TTL |
+| DBM 실행 계획(CH `dbm_plan`: 마스킹 문서·형식·엔진 계획 해시·비용·행 추정, `dbm_plan_sample`: 관측 시각·비용, V007) | 내부(리터럴 마스킹된 계획) | `wantsPlan`이 허락한 쿼리(쿼리당 시간 60, 계획당 샘플 시간 15) | PG `Filter`·`Index Cond`, MySQL `attached_condition`, Oracle 조건절, SQL Server `ParameterCompiledValue` 등 리터럴 → `?`, 읽지 못한 문서는 버림, 512 KiB 상한 | 30일 | TTL |
+| DBM 데드락(CH `dbm_deadlock`: id·시각·희생 세션·참여자별 세션·DB·사용자·프로그램·대기 자원·잠금 모드·문장 서명, 마스킹 보고서, V007) | 운영 식별자 + 내부(마스킹 SQL) | SQL Server 데드락 항목 | 보고서 XML은 문장 리터럴 마스킹(엔티티 확장 없음), 64 KiB 절단, id 중복 제거 | 30일 | TTL |
+| DBM 서버 설정(PG `dbm_settings`: 이름·값·단위·기본값·출처·재시작 대기·값 변경 시각, `dbm_settings_history`: 이전·새 값·시각, V032) | 운영 설정(이름이 비밀을 뜻하는 설정은 값 `****`) | 설정 항목 스냅숏마다 | 비밀 이름(password·secret·token·passphrase·`*_key` 등)은 값을 저장하지 않음, 값 4,096자 | 현재 값은 대상이 있는 동안, 이력 400일 | 정리 잡, 대상 삭제 |
+| DBM 인덱스(PG `dbm_indexes`: DB·스키마·테이블·인덱스 이름·열·유일·기본 키·스캔 수·크기, V032) | 운영 식별자(스키마 이름) | 인덱스 항목 스냅숏마다 | 식 열은 리터럴 마스킹, 열 ≤ 64·512자 | 마지막 스냅숏만 | 다음 스냅숏이 교체 |
+| DBM 누락 인덱스 제안(PG `dbm_missing_indexes`: DB·스키마·테이블·등호·부등호·포함 열 이름·탐색·스캔 수·평균 비용·예상 영향, V033) | 운영 식별자(스키마·테이블·열 이름) | 인덱스 항목 스냅숏마다(SQL Server 최적화기 `sys.dm_db_missing_index_*`) | 이름만(식·리터럴 없음), 제어 문자 제거·256자, 열 ≤ 64, 엔터티당 200개 | 마지막 스냅숏만 | 다음 스냅숏이 교체 |
+| DBM APM 연결(PG `dbm_apm_links`: 앱·에이전트 SQL 사전 id·DB 엔터티·쿼리 서명·마지막 확인, V032) | 내부 | 5분마다 연결 잡(앱의 서비스가 그 DB를 USES할 때만) | 텍스트 없음(id만) | 7일 미확인 시 정리 | 정리 잡 |
+| DBM 파생 메트릭(`db_active_sessions{wait_group}`·`db_blocked_sessions`·`db_blocking_duration_max_seconds`·`db_longest_query_seconds`·`db_idle_in_transaction_max_seconds`·`db_plan_cost_regressions`, 범용 메트릭) | 내부(수치) | 활성 세션 스냅숏·계획 비용 변화 때 | - | 범용 메트릭과 같음 | TTL |
+| PostgreSQL DBM 엔진 메트릭과 항목 사실(ADR-0011 C-306: `postgresql_*` 범용 메트릭(라벨: DB 이름 `database`·스키마 `schema`·테이블 `table`·잠금 모드 `lock_mode`·`granted`·대기 서버 `application_name`·복제 슬롯 `slot_name`·`slot_type`·Aurora 인스턴스 `server_id`), 공통 `db_connections_used`·`db_connections_max`·`db_connection_usage`·`db_deadlocks`·`db_replication_lag_seconds`, 항목 결과 사실: 행·텍스트 수(읽음·연기·늦음·잘림)·숨은 행·숨은 세션 수, 확장 버전·`pg_stat_statements.max`, 세션·차단 수·시계 차, 계획 후보·거부 이유 코드·EXPLAIN 오류 SQLSTATE, 실패한 메트릭 묶음, Aurora 역할 `db_role`) | 내부(수치·개체 이름) | 수집(10초~1시간, 항목 주기) | 라벨 값은 범용 메트릭 상한, 사실 ≤ 16개·256자(오류는 SQLSTATE·이유 코드만, 서버 메시지 없음). 문장 텍스트(쿼리·세션·계획 대상)의 `PASSWORD '<리터럴>'`·연결 문자열 `password=` 값은 수집기가 먼저 `****`로 바꾸고 나머지 리터럴은 코어 마스킹. 이름이 비밀인 설정과 conninfo(`primary_conninfo` 등)의 `password=` 값은 가린다 | 범용 메트릭과 같음(사실은 실행기 메모리의 마지막 결과) | TTL(사실은 대상 삭제·재기동 때) |
+| SQL Server·Oracle DBM 엔진 메트릭과 항목 사실(ADR-0011 C-306: `sqlserver_*`·`oracle_*` 범용 메트릭(라벨: DB·파일 종류·대기 묶음·대기 클래스·가용성 그룹·복제본·테이블스페이스 이름), 항목 결과 사실: SQL Server 누락 인덱스 제안 상위 8개(테이블·같음/부등 비교/포함 열·탐색 수·개선 추정)·데드락 원천, Oracle 필요 이상 역할·권한 이름) | 내부(수치·개체 이름) | 수집(15초~1시간, 항목 주기) | 라벨 값은 범용 메트릭 상한, 사실 ≤ 16개·256자. 문장 텍스트(쿼리·세션·계획·데드락 입력 버퍼)의 비밀번호 리터럴은 수집기가 먼저 `****`로 바꾼다(SQL Server `PASSWORD`·`OLD_PASSWORD`·`SECRET = '...'`, Oracle `IDENTIFIED BY ...`·`REPLACE ...`), 나머지 리터럴은 코어 마스킹 | 범용 메트릭과 같음(사실은 실행기 메모리의 마지막 결과) | TTL(사실은 대상 삭제·재기동 때) |
+| MySQL DBM 엔진 메트릭과 항목 사실(ADR-0011 C-306: `mysql_*` 범용 메트릭(라벨: 명령 종류 `command`·InnoDB 행 작업 `operation`·복제 채널 이름 `channel`), 공통 `db_connections_used`·`db_connections_max`·`db_connection_usage`·`db_deadlocks`·`db_replication_lag_seconds`, 항목 결과 사실: 행·텍스트 수·조회 창·텍스트 원천, 세션·차단 수, 계획 후보·거부·EXPLAIN 오류 코드, 실패한 메트릭 묶음, 설정 수·값 숨김 수·재시작 대기 수, 인덱스 수) | 내부(수치·채널 이름) | 수집(10초~1시간, 항목 주기) | 라벨 값은 범용 메트릭 상한, 사실 ≤ 16개·256자(오류는 코드만, 서버 메시지 없음). 문장 텍스트(쿼리 샘플·digest·세션·계획 대상)의 비밀번호 리터럴은 수집기가 먼저 `'****'`로 바꾼다(`IDENTIFIED BY`·`PASSWORD()`·`SET PASSWORD`·`MASTER_PASSWORD`·`SOURCE_PASSWORD`·`PASSWORD =`), 나머지 리터럴은 코어 마스킹. `init_connect`·`init_file`·`init_replica`·비밀 같은 이름의 설정은 값 없이 넘긴다. 5.6·5.7 데드락 수를 위해 읽는 `SHOW ENGINE INNODB STATUS`는 최근 데드락 시각 줄만 대상 상태(메모리)에 두고 나머지(트랜잭션 문장)는 바로 버린다 | 범용 메트릭과 같음(사실은 실행기 메모리의 마지막 결과) | TTL(사실은 대상 삭제·재기동 때) |
+| SNMP 자격 증명 비밀값(PG `ndm_credentials.community_enc`·`auth_key_enc`·`priv_key_enc`, V034, ADR-0011 C-307 초안, `docs/24` 3.3) | **비밀값** | 관리자가 입력할 때 | 쓰기 전용(응답은 `set: true`만), 마스터 키 봉투(`SecretField` 용도 `NDM_COMMUNITY`·`NDM_AUTH_KEY`·`NDM_PRIV_KEY`, `secrets rekey`·`verify` 대상), 로그·감사·오류 본문·진단 번들에 평문 0, `scope_cidrs` 밖 주소로 보내지 않음(SEC-120) | 삭제할 때까지 | 관리자 삭제(장비가 쓰는 중이면 409) |
+| SNMP 자격 증명 메타(`ndm_credentials`: 이름·버전·용도(poll·trap)·v3 사용자 이름·인증/암호 프로토콜·컨텍스트·`scope_cidrs`·우선순위, V034) | 운영 식별자(v3 사용자 이름은 장비 계정 이름) | 관리자가 입력할 때 | 관리자만 조회·변경, 범위를 넓히면 비밀값 재입력 | 삭제할 때까지 | 관리자 삭제 |
+| 네트워크 장비 등록 정보(`ndm_devices`: namespace·IP 주소·포트·표시 이름·자격 증명 참조·프로필 고정·주기·출처·발견 범위·핑 방식과 TCP 포트·인터페이스 규칙·운영자 태그, V034. 팀 배정은 기존 `team_entities`(장비 엔터티), ADR-0011 C-307 결정) | 운영 식별자(인프라 주소) | 관리자 등록·CSV·발견 때 | 루프백·링크 로컬·멀티캐스트·브로드캐스트 주소 거부(SEC-122) | 장비 삭제까지(발견 장비는 무응답 7일 비활성, 90일 삭제, 고정 제외) | 관리자 삭제 → 엔터티 보관 규칙 |
+| 장비 식별 정보(sysName·sysDescr·sysObjectID·벤더·모델·OS 버전·일련번호·엔진 ID·engineBoots, `ndm_devices`) | 내부(장비가 보낸 문자열, untrusted) | 수집(인벤토리 1시간) | 텍스트로만 렌더(`x-argos-untrusted`), 정규식 입력 ≤ 1 KiB | 장비 삭제까지 | 장비 삭제 |
+| 장비 담당자 `sysContact` | **개인정보 가능**(담당자 이름·전화·이메일) | **수집 안 함**(기본 `off`) | `off`·`masked`(Masker)·`plain`, `off`로 바꾸면 다음 인벤토리 수집에서 저장값 삭제(SEC-124) | 장비 삭제까지 | 모드 `off`·장비 삭제 |
+| 장비 위치 `sysLocation` | 개인정보 가능(사람 이름·주소) | 수집 | 기본 `masked`(Masker), `plain`·`off` 선택 | 장비 삭제까지 | 모드 `off`·장비 삭제 |
+| 인터페이스 별칭 `ifAlias`, LLDP·CDP 원격 포트 설명(`ndm_interfaces.if_alias`, `ndm_neighbors.remote_port_desc`, V035) | 개인정보 가능(고객명·회선 번호·사람 이름) | 수집 | 기본 `masked`, `plain` 선택. 텍스트로만 렌더 | 장비 삭제까지(이웃은 마지막 확인 30일) | 장비 삭제 |
+| 인터페이스·하드웨어·이웃 인벤토리(`ndm_interfaces`: ifIndex·ifName·ifDescr·ifType·MAC·속도·상태·`ever_up`·중요 표시, `ndm_hardware`: entPhysical 이름·모델·일련번호·펌웨어, `ndm_neighbors`: 원격 chassis id·sysName·포트 id·관리 주소, V035) | 내부(장비·포트 식별자) | 수집(인벤토리 1시간, 이웃 15분) | 장비당 하드웨어 ≤ 2,000행, 감시 인터페이스 ≤ 1,024 | 장비 삭제까지 | 장비 삭제 |
+| 장비·인터페이스 메트릭(`snmp_*`, CH `metric_point`, 엔터티 `network_device`·`network_interface`) | 내부(수치, 라벨은 부품·피어·방향 이름) | 수집(15~300초) | 범용 메트릭 상한(엔터티당·이름당·전체) | 범용 메트릭 보존(14일·90일·365일) | 엔터티 삭제 규칙 |
+| SNMP 트랩(CH `ndm_trap`, V009: 행 id(UUIDv7)·수신 시각·장비 엔터티·namespace·UDP 출발지 IP·버전·자격 증명 id·트랩 OID·정의 이름·MIB·심각도·v1 enterprise·generic·specific·agent-addr·v3 엔진 ID·매칭 방법·플래그·반복 수·sysUpTime·varbind OID·이름·형식·값(평행 배열 4개), ADR-0011 C-307) | **개인정보 가능**(varbind에 사용자 이름·IP·자유 문자열) | 트랩 수신을 켰을 때만(기본 꺼짐), 인증된 송신자만 | varbind 값 기본 `masked`(Masker, `ndm.privacy`의 `trap_varbinds`, `off` 불가), 정의의 `sensitive` 항목은 `****`, 값 ≤ 1 KiB·합계 ≤ 16 KiB·varbind ≤ 128, 텍스트로만 렌더(`x-argos-untrusted`), 미매칭 트랩은 관리자만, 비밀값(커뮤니티·v3 키)은 저장·로그 0(SEC-120·123·124) | 30일(7~90일 설정, `MODIFY TTL`) | TTL, 비상 보존(1군). 개인정보 삭제 API의 IP 삭제를 이 테이블까지 넓히는 것은 후속(docs/24 18장 AS-7, NDM-TRAP 미구현) |
+| 네트워크 상태 이벤트(CH `ndm_event` V010: 시각·장비 엔터티·인터페이스 엔터티(0 = 장비)·종류(장비 다운·회복·SNMP 무응답·재부팅·인터페이스 상태·속도 변경·프로필 변경·인벤토리 변경·엔진 ID 변경·발견·사라짐)·이전·이후 상태·상세. 서버 자체 기록기(WAL 없음, 큐 50,000·가득 차면 드롭 계수), 서버 메모리에도 장비당 최근 500·전체 200,000 보관) | 내부 | 상태가 바뀔 때 | 상세 ≤ 1 KiB, 수집 문자열 없음(상태 이름·짧은 영어 설명만) | 90일(고정) | TTL, 장비 삭제 때 메모리만 비움 |
+| 발견 대역·실행·결과(`ndm_discovery_ranges`(CIDR·제외·pps·UDP 포트·주기·자격 증명 순서)·`runs`·`results`, V036) | 운영 식별자 | 관리자 설정·실행 때 | IPv4 접두 ≥ /20·전체 ≤ 65,536 주소·공인 대역은 명시 플래그, 변경·실행 감사(SEC-122) | 결과 90일, 대역은 삭제까지 | 관리자 삭제·TTL |
+| 트랩 덮어쓰기·장비 의존 관계(`ndm_trap_overrides` V037: 숫자 OID·심각도·무시·변경자·시각, ≤ 2,000행, `ndm_dependencies` V035)와 Argos SNMP 엔진 ID(`settings` `ndm.engine_id`)·트랩 수신 설정(`settings` `ndm.trap`: 켜기·보존 일수) | 내부 | 관리자 설정 때(엔진 ID는 설치 때 생성) | 엔진 ID는 비밀 아님(트랩 송신 장비 설정에 쓰임), 덮어쓰기·설정 변경은 감사 `NDM_TRAP_SETTINGS_CHANGED` | 삭제까지 | 관리자 삭제 |
+| JDBC 자원 문제(JENNIFER P0, C-310): `xlog.jdbc_issues`(비트), `profile_step` type `JDBC_ISSUE`(종류·개수·보유 시간·sql_id·풀·DB 대상·획득 스택 FRAME id), 메트릭 `jdbc_resource_issues_total{kind,pool}`·`jdbc_connections_held_long{pool}`, 에이전트 이벤트 `JDBC_LEAK_SUSPECTED`(풀 이름·초·수) | 내부(수치·코드 위치·풀 이름) | 수집(`jdbc.leak.enabled` 기본 on, 획득 스택은 `on-leak` 기본) | 바인드·원문 SQL 없음, step `detail` 비움(SEC-128) | xlog·profile_step·metric 보존 규칙 그대로 | TTL |
+| 액티브 스냅샷 세부(C-319): 단계 경과·DB 대상·HOST·읽은 행 수·SQL 수, `step_detail`(HTTP "METHOD /path", SQL 바인드) | 내부. 바인드는 **개인정보 가능** | 경과·대상·행 수는 수집. 바인드는 `capture.sql-parameters` ≠ masked이고 단계 경과 ≥ 1초일 때만 | 경로는 xlog `url_path`와 같은 마스킹·쿼리 없음, 바인드는 모드 적용 뒤 값 ≤ 16개·512B. 서버는 WS·목록에서 바인드를 빼고 단건 REST만(`full`은 `pii.view` + 감사) | 저장 안 함(메모리 최신 스냅샷만) | - |
+| 부분 프로파일 명령 결과(`ACTIVE_PROFILE`, C-319) | 트랜잭션 상세와 같음(바인드는 개인정보 가능) | 운영자 요청 때 | 봉투 암호화(`command_results.body_enc`), 바인드 `pii.view` 규칙 | 30일(`argos.retention.command-results`) | 기존 명령 결과 정리 |
+| heartbeat 생존 증거(C-320): `gc_pause_max_ms`·`gc_pause_total_ms`·`heap_after_gc_permille`·`stall_max_ms`, `instances.status_cause`, 상태 이벤트 detail `cause`·`recovered_after_ms`·`confirmed_cause` | 내부(JVM 통계) | 수집(항상) | - | heartbeat 값은 메모리(10분 창), 상태·이벤트는 기존 보존 | 인스턴스 삭제 |
+| 새 채널 설정(C-315~C-318): Teams URL·Telegram 봇 토큰·SNMP v2c 커뮤니티·v3 암호·본문 템플릿 웹훅 URL과 '비밀' 헤더 값(★), Telegram chat id·SNMP 호스트·사용자 이름·base OID·본문 템플릿·비밀 아닌 헤더 | ★ **비밀**, 그 밖 운영 설정 | 관리자 입력 | ★는 `notification_channels.config_enc` 봉투 암호화·마스킹 반환(SEC-125), 로그·전송 기록 금지. 본문 템플릿·비밀 아닌 헤더는 평문(운영자가 비밀을 넣지 않도록 화면 안내) | 채널 삭제까지 | 관리자 삭제 |
+| SNMP 엔진 부트 횟수(`settings` `snmp.engine_boots`, C-317) | 내부 | 서버 기동 때 | 비밀 아님 | 영구 | - |
+| 사용자 알림 소리·데스크톱 알림 설정(`user_preferences.prefs`, C-313) | 내부(사용자 선호) | 사용자 입력 | 알려진 키만, ≤ 4KiB, 비밀 없음 | 사용자 삭제까지 | 사용자 삭제 시 함께 |
 
 ## 6. 데이터 흐름
 
@@ -349,7 +382,7 @@
 ```
 에이전트 ─ Session 스트림 ─▶ AgentHello(버전·JVM·호스트·app·env·설정 해시·remote-config.allow·IP 모드)
 서버 ─▶ ServerHello(app_id·instance_id·시계 오프셋·적용 설정) 또는 거부(버전·토큰·미등록·상한)
-heartbeat 30초 ↔ 시계 재측정, 상태 모델 UP/STALE/DOWN
+heartbeat 5초(2026-12-08 변경, 이전 30초, C-320) ↔ 시계 재측정·GC 증거, 상태 모델 UP/STALE(다운 의심)/BUSY/DOWN(스트림 종료 즉시 의심, 20초 안 DOWN)
 서버 ─▶ ConfigPush(키·값·change_id) ─▶ 에이전트: allow 검사 ─▶ 적용 또는 거부 ─▶ ConfigApplyResult(rejected_keys)
 서버 ─▶ Command(id UUID, type, TTL) ─▶ 에이전트: 권한은 서버가, 마스킹·쿨다운은 에이전트가 ─▶ CommandResult(암호화 저장)
 에이전트 ─▶ InstanceUpdate(포트 확정·가상 스레드 감지·버전 변경), AgentBye(정상 종료)
@@ -481,7 +514,7 @@ Apache-2.0이므로 참고·차용할 수 있으나 원 저작권 헤더·`NOTIC
 | C-5 | 수집 중단 필드명(14: `outages`, 15·18: `gaps`) | `outages` | 15, 18 |
 | C-6 | 응답 봉투 필드(13: `rawRetentionExceeded`) | `retention_exceeded`(14 기준) | 13 |
 | C-7 | 관리 포트(12: 9101, 17: 8081) | 8081, 127.0.0.1, 베어러 인증 | 12 |
-| C-8 | 인스턴스 상태 수치(01 초안: STALE 30초, 12: 60초/180초) | STALE = heartbeat 60초 미수신(2회 누락), DOWN = 180초 또는 Bye 후 5분(DSN-12-08). 01 F-S28 갱신 완료 | 14·15 표시 문구 |
+| C-8 | 인스턴스 상태 수치(01 초안: STALE 30초, 12: 60초/180초) | STALE = heartbeat 60초 미수신(2회 누락), DOWN = 180초 또는 Bye 후 5분(DSN-12-08). 01 F-S28 갱신 완료. → 2026-12-08 변경(사용자 승인, ADR 초안 C-320): heartbeat 5초, 스트림 종료 즉시 STALE(화면 '다운 의심'), heartbeat 공백 12초 STALE·20초 DOWN, 종료 뒤 15초 DOWN, GC 증거가 있으면 BUSY(최대 60초 뒤 DOWN), Bye 뒤 5분 유지, 서버 기동 유예 60초. 이전 값(60초/180초)은 폐기 | 12 §4.2, 14·15 표시 문구, 01 F-S28 |
 | C-9 | `readOnly=false` 금지(02 초안) vs 허용 목록(10) | DSN-02-01 완화 반영 완료 | — |
 | C-10 | 테스트 ID(16: `ST-xx`, 18: `T-SEC-xx`) | 18의 `T-` 체계. 16의 `ST-xx`는 별칭 | 16 대응표 주석 |
 | C-11 | DB 계정(13: CH 3종, 16: 6종) | CH `argos_writer/reader/migrator` + PG `argos_app/argos_audit/argos_backup`(마이그레이션은 PG 소유자 계정) = 6종 | 13 PG 절 |
@@ -492,5 +525,5 @@ Apache-2.0이므로 참고·차용할 수 있으나 원 저작권 헤더·`NOTIC
 | C-16 | 사전 kind 추가(10: FRAME·METRIC·ERROR_GROUP, 11: DB_TARGET·APP_VERSION) | 전부 채택: `SERVICE, SQL, CLASS, METHOD, THREAD, HOST, FRAME, METRIC, ERROR_GROUP, DB_TARGET, APP_VERSION` | 11 enum, 13 PG enum |
 | C-17 | xlog 추가 컬럼 요구(11·12: dbc_wait_ms, request_id, dispatch_count, streaming, timed_out, incoming_trace, app_version_id, late, flags) | 채택. 13 DDL에 추가 | 13 |
 | C-18 | 샘플 앱 세트(18: shop-heavy·shop-batch·ext-stub 추가) | 채택. 04 WO-01 범위 확대 | 04 |
-| C-19 | 세션 스트림 idle 타임아웃(11: heartbeat 3회 90초) | 채택. 상태 모델과 별개(연결 종료 후 STALE/DOWN은 12 규칙) | 12 |
+| C-19 | 세션 스트림 idle 타임아웃(11: heartbeat 3회 90초) | 채택. 상태 모델과 별개(연결 종료 후 STALE/DOWN은 12 규칙). → 2026-12-08 변경(C-320): heartbeat가 5초로 줄어도 idle 타임아웃은 주기와 분리한 90초 고정(18회 누락). 생존 판정은 12 §4.2 규칙이 맡는다 | 11 §15, 12 |
 | C-20 | 알림 백분위 소스(12: HdrHistogram 메모리 윈도) | A-15로 확정 | 14 응답 표기 |

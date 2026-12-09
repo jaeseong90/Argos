@@ -9,7 +9,7 @@
 // leaves the rest of the page. Collected strings render as text.
 // Requirements (test/README.md §5): { type: 'req', description: 'C-293' }, { type: 'req', description: 'SEC-60' }
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   envelope,
@@ -36,6 +36,11 @@ import {
   relation,
   serviceRef,
 } from './testing/fixtures';
+
+// The overview tab's metric charts draw with uPlot (ADR-0011 C-306).
+await vi.hoisted(async () => {
+  (await import('../../charts/testing/uplotDom')).installUplotDom();
+});
 
 let stub: ApiStub;
 const FIND = { timeout: 5000 };
@@ -179,10 +184,12 @@ describe('T-UI-154 one database', () => {
       'warning',
     );
     expect(card.querySelector('time')).toHaveAttribute('dateTime', '2026-12-07T09:00:00.000Z');
-    const body = stub.calls('POST /api/v1/metrics/query')[0]?.body as {
-      queries: { filters: Record<string, string[]> }[];
-    };
-    expect(body.queries[0]?.filters).toEqual({
+    // The check is the metrics query of the connection item (the overview tab asks its own).
+    const check = stub
+      .calls('POST /api/v1/metrics/query')
+      .map((call) => call.body as { queries: { filters?: Record<string, string[]> }[] })
+      .find((body) => body.queries[0]?.filters?.item?.[0] === 'connection');
+    expect(check?.queries[0]?.filters).toEqual({
       item: ['connection'],
       db_instance: ['billing:3306'],
     });

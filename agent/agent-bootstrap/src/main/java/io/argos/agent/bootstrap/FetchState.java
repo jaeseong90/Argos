@@ -35,6 +35,19 @@ public final class FetchState {
   /** Rows read so far. */
   public long rows;
 
+  /**
+   * {@code jdbc.fetch.excess-rows} when the result set was linked (10 §20.1 FETCH_EXCESS, ADR-0011
+   * C-309); 0: not checked. The row count reaching it sets {@link #excess} (one comparison per
+   * row).
+   */
+  public long excessAt;
+
+  /** True once {@link #rows} reached {@link #excessAt}: one FETCH_EXCESS for this execution. */
+  public boolean excess;
+
+  /** {@code POOL} id of the borrow of the statement (metric label of FETCH_EXCESS); 0 unknown. */
+  public long poolId;
+
   /** {@code System.nanoTime()} of the first {@code next()}; valid when {@link #started()}. */
   public long firstNextNanos;
 
@@ -73,6 +86,9 @@ public final class FetchState {
       if (rows < Long.MAX_VALUE) {
         rows++;
       }
+      if (rows == excessAt) {
+        excess = true;
+      }
     } else {
       ended = true;
     }
@@ -99,6 +115,9 @@ public final class FetchState {
     if (row) {
       if (rows < Long.MAX_VALUE) {
         rows++;
+      }
+      if (rows == excessAt) {
+        excess = true;
       }
     } else if (!ended) {
       ended = true;
@@ -128,6 +147,11 @@ public final class FetchState {
    */
   public long endNanos(long nowNanos) {
     return ended ? lastNextNanos : nowNanos;
+  }
+
+  /** True once the rows were reported ({@link #markReported()}). */
+  public boolean reported() {
+    return reported;
   }
 
   /**

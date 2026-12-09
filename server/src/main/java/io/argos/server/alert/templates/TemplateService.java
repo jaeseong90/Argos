@@ -12,6 +12,7 @@ import io.argos.server.storage.postgres.alert.rule.AlertSetupRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,9 +59,9 @@ public final class TemplateService {
    * One skipped template.
    *
    * @param key the template key
-   * @param reason {@code exists}, {@code server_scope}, {@code no_batch_transactions}, {@code
-   *     manual_only} (a template applied only when chosen, ADR-0010 C-282 (2)) or {@code
-   *     unknown_template}
+   * @param reason {@code exists}, {@code server_scope}, {@code app_scope} (a server apply of an
+   *     application template), {@code no_batch_transactions}, {@code manual_only} (a template
+   *     applied only when chosen, ADR-0010 C-282 (2)) or {@code unknown_template}
    */
   public record Skipped(String key, String reason) {}
 
@@ -187,6 +188,79 @@ public final class TemplateService {
       throw e;
     }
     return n;
+  }
+
+  /**
+   * One server-scope template and whether its rules were created (a deleted rule counts: the
+   * operator removed it on purpose).
+   *
+   * @param key the template key
+   * @param name the English name
+   * @param created every server part has a rule
+   */
+  public record ServerTemplateState(String key, String name, boolean created) {}
+
+  /** The server-scope templates {@code eligible} accepts and whether their rules exist. */
+  public List<ServerTemplateState> serverStates(Predicate<Template> eligible) {
+    List<ServerTemplateState> out = new ArrayList<>();
+    for (Template t : templates.all()) {
+      if (!eligible.test(t) || t.parts().stream().noneMatch(p -> p.scope() == Scope.SERVER)) {
+        continue;
+      }
+      boolean all = true;
+      for (Part p : t.parts()) {
+        if (p.scope() == Scope.SERVER
+            && !rules.templateRuleExists(null, t.key(), p.spec().metric())) {
+          all = false;
+        }
+      }
+      out.add(new ServerTemplateState(t.key(), t.name(), all));
+    }
+    return out;
+  }
+
+  /**
+   * Creates the server rules of the templates {@code eligible} accepts (manual ones included: the
+   * operator chose them), skipping parts whose rule exists (deleted ones included).
+   *
+   * @param keys the templates, or null for every eligible one
+   * @param actor the user
+   */
+  public ApplyResult applyServer(List<String> keys, Predicate<Template> eligible, UUID actor) {
+    List<UUID> created = new ArrayList<>();
+    List<Skipped> skipped = new ArrayList<>();
+    List<Template> chosen = new ArrayList<>();
+    if (keys == null) {
+      templates.all().stream().filter(eligible).forEach(chosen::add);
+    } else {
+      for (String k : keys) {
+        templates
+            .get(k)
+            .filter(eligible)
+            .ifPresentOrElse(chosen::add, () -> skipped.add(new Skipped(k, "unknown_template")));
+      }
+    }
+    for (Template t : chosen) {
+      boolean any = false;
+      boolean serverPart = false;
+      for (Part p : t.parts()) {
+        if (p.scope() != Scope.SERVER) {
+          continue;
+        }
+        serverPart = true;
+        if (rules.templateRuleExists(null, t.key(), p.spec().metric())) {
+          continue;
+        }
+        created.add(create(t, p, null, null, actor));
+        any = true;
+      }
+      if (!serverPart) {
+        skipped.add(new Skipped(t.key(), "app_scope"));
+      } else if (!any) {
+        skipped.add(new Skipped(t.key(), "exists"));
+      }
+    }
+    return new ApplyResult(created, skipped);
   }
 
   /**

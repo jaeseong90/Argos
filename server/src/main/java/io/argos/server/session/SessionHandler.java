@@ -77,11 +77,12 @@ import org.slf4j.LoggerFactory;
  * (C-128).
  *
  * <p>Idle timeout (ADR-0002 C-19, 11 open item 6, WO-22): a session without any agent message for
- * {@code idleTimeout} (3 heartbeat intervals, 90 s by default) is closed with {@code
- * SessionClose{IDLE_TIMEOUT}} and removed; the instance state then follows the silence rules of 12
- * §4.2 (independent of this timeout). Agent messages are the session stream's messages and the
- * session's accepted data calls ({@link AgentSession#markActive}), measured on a monotonic clock (a
- * wall clock step never closes a session), checked every {@value #IDLE_CHECK_PERIOD_MS} ms.
+ * {@code idleTimeout} ({@code argos.collector.session-idle-timeout}, 90 s, fixed since ADR-0011
+ * C-320) is closed with {@code SessionClose{IDLE_TIMEOUT}} and removed; the instance state then
+ * follows the silence rules of 12 §4.2 (independent of this timeout). Agent messages are the
+ * session stream's messages and the session's accepted data calls ({@link
+ * AgentSession#markActive}), measured on a monotonic clock (a wall clock step never closes a
+ * session), checked every {@value #IDLE_CHECK_PERIOD_MS} ms.
  *
  * <p>Instance merge (12 §4.3, ADR-0010 C-158 (2), WO-22): an agent whose port was not known at its
  * Hello registers under its temporary name {@code host:pid}; its later {@code InstanceUpdate}
@@ -99,7 +100,7 @@ public final class SessionHandler
 
   private static final Logger LOG = LoggerFactory.getLogger(SessionHandler.class);
 
-  /** The idle timeout without a configured one: 3 heartbeat intervals of 30 s (C-19). */
+  /** The idle timeout without a configured one: 90 s, fixed (C-19, ADR-0011 C-320). */
   public static final Duration DEFAULT_IDLE_TIMEOUT = Duration.ofSeconds(90);
 
   /** How often a session's idle time is checked. */
@@ -251,6 +252,7 @@ public final class SessionHandler
       case STALE -> InstanceState.STALE;
       case DOWN -> InstanceState.DOWN;
       case WARN -> InstanceState.WARN;
+      case BUSY -> InstanceState.BUSY;
     };
   }
 
@@ -448,9 +450,7 @@ public final class SessionHandler
       session.clock().onHeartbeat(hb.getPrevT1Ms(), hb.getPrevT4Ms());
       registry.onHeartbeat(session.instanceId(), t2);
       InstanceState state =
-          states == null
-              ? InstanceState.UP
-              : toProto(states.onHeartbeat(session, t2, hb.getDroppedTotal()));
+          states == null ? InstanceState.UP : toProto(states.onHeartbeat(session, t2, hb));
       long t3 = clock.millis();
       long offset = session.clock().estimateMs();
       boolean sent =

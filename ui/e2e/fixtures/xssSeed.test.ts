@@ -6,9 +6,11 @@
 // docs/18 §4.3 and docs/16 §9.4, and the pure helpers build what the spec opens and runs.
 import { describe, expect, it } from 'vitest';
 
+import { DATABASE_TABS as SCREEN_DATABASE_TABS } from '../../src/state/urlState';
 import { SHELL_ROUTES } from '../specs/routes';
 
 import {
+  DATABASE_TABS,
   INJECTED_SELECTOR,
   payloadStrings,
   planCoverage,
@@ -37,6 +39,8 @@ const PARAMS: RouteParams = {
   incidentId: '1c0a0000-0000-4000-8000-000000000002',
   sloId: '7',
   entityId: '9007199254740993',
+  signature: '1234567890123456789',
+  sampleId: '4242',
   from: '2026-11-25T22:42:49Z',
   to: '2026-11-25T22:45:09Z',
 };
@@ -76,6 +80,9 @@ describe('XSS sweep plan', () => {
       'profiling',
       'crashes',
     ]);
+    // T-UI-dbm-30 (ADR-0011 C-306): every database tab is swept.
+    expect(DATABASE_TABS).toEqual([...SCREEN_DATABASE_TABS]);
+    expect(XSS_ROUTE_PLAN['/databases/:entityId']?.tabs).toEqual(DATABASE_TABS);
   });
 });
 
@@ -91,6 +98,12 @@ describe('sweepPath', () => {
       '/alerts/rules/6c3c34e1-1e9d-4215-a216-05e91ec51b5f',
     );
     expect(sweepPath('/admin/audit', PARAMS)).toBe('/admin/audit');
+    expect(sweepPath('/databases/:entityId/queries/:signature', PARAMS)).toBe(
+      '/databases/9007199254740993/queries/1234567890123456789',
+    );
+    expect(sweepPath('/databases/:entityId/samples/:sampleId', PARAMS)).toBe(
+      '/databases/9007199254740993/samples/4242',
+    );
   });
 
   it('opens every route of the plan with its parameters', () => {

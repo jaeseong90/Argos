@@ -32,6 +32,7 @@ import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 import { useClock } from '../../../state/useTimeRange';
+import { InstallSqlFix } from '../../databases/dbm/InstallSqlSection';
 import { RelativeTimeCell, TimeCell } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
@@ -427,6 +428,8 @@ function HealthDrawer({
   const format = useFormat();
   const now = useClock();
   const h = health.data;
+  // The reported version picks the setup script version (a lookup key, never rendered by it).
+  const serverVersion: string | null = h?.serverVersion ?? null;
   return (
     <Drawer
       title={
@@ -527,6 +530,15 @@ function HealthDrawer({
                       </>
                     )}
                   </p>
+                )}
+                {/* The setup statements this item needs (ADR-0011 C-306). */}
+                {item.status === 'ok' || item.reason === null ? null : (
+                  <InstallSqlFix
+                    vendor={target.vendor}
+                    variant={target.variant}
+                    serverVersion={serverVersion}
+                    item={item.item}
+                  />
                 )}
                 <dl className="integrations-facts">
                   <dt>{t('integrations:health.lastRun')}</dt>

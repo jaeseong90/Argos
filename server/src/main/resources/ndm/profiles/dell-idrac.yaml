@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for IDRAC-MIB-SMIv2 (https://oidref.com/1.3.6.1.4.1.674.10892.5.2,
+# https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.20.1, https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.12.1,
+# https://oidref.com/1.3.6.1.4.1.674.10892.5.4.600.12.1, https://oidref.com/1.3.6.1.4.1.674.10892.5.1);
+# IANA PEN 674 (Dell Inc.).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: dell-idrac
+version: 1
+description: >-
+  Dell PowerEdge servers through the iDRAC out-of-band controller: global and storage status,
+  temperature probes, fans, power supplies and their output power.
+extends: [base, if-mib, ip-mib]
+match:
+  sys_object_id: ["1.3.6.1.4.1.674.10892.5", "1.3.6.1.4.1.674.10892.5.*"]
+device:
+  vendor: dell
+  type: server
+metadata:
+  os_name:
+    value: iDRAC
+  os_version:
+    oid: 1.3.6.1.4.1.674.10892.5.1.1.8.0          # racFirmwareVersion
+  model:
+    oid: 1.3.6.1.4.1.674.10892.5.1.3.12.0         # systemModelName
+  serial:
+    oid: 1.3.6.1.4.1.674.10892.5.1.3.2.0          # systemServiceTag
+metrics:
+  # ObjectStatusEnum: other(1) unknown(2) ok(3) nonCritical(4) critical(5) nonRecoverable(6)
+  - name: snmp_dell_system_status
+    source: "IDRAC-MIB-SMIv2::globalSystemStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.2.1
+    scalar: 1.3.6.1.4.1.674.10892.5.2.1.0
+    kind: gauge
+    status_map: { 1: unknown, 2: unknown, 3: ok, 4: warning, 5: critical, 6: critical }
+  - name: snmp_dell_storage_status
+    source: "IDRAC-MIB-SMIv2::globalStorageStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.2.3
+    scalar: 1.3.6.1.4.1.674.10892.5.2.3.0
+    kind: gauge
+    status_map: { 1: unknown, 2: unknown, 3: ok, 4: warning, 5: critical, 6: critical }
+  - name: snmp_temperature_celsius
+    source: "IDRAC-MIB-SMIv2::temperatureProbeReading"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.20.1.6
+    table: 1.3.6.1.4.1.674.10892.5.4.700.20
+    column: 1.3.6.1.4.1.674.10892.5.4.700.20.1.6
+    kind: gauge
+    unit: celsius
+    scale: 0.1                                      # tenths of a degree
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.674.10892.5.4.700.20.1.8   # temperatureProbeLocationName
+  # StatusProbeEnum: other(1) unknown(2) ok(3) nonCriticalUpper(4) criticalUpper(5)
+  # nonRecoverableUpper(6) nonCriticalLower(7) criticalLower(8) nonRecoverableLower(9) failed(10)
+  - name: snmp_temperature_status
+    source: "IDRAC-MIB-SMIv2::temperatureProbeStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.20.1.5
+    table: 1.3.6.1.4.1.674.10892.5.4.700.20
+    column: 1.3.6.1.4.1.674.10892.5.4.700.20.1.5
+    kind: gauge
+    status_map: { 1: unknown, 2: unknown, 3: ok, 4: warning, 5: critical, 6: critical, 7: warning, 8: critical, 9: critical, 10: critical }
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.674.10892.5.4.700.20.1.8
+  - name: snmp_fan_speed_rpm
+    source: "IDRAC-MIB-SMIv2::coolingDeviceReading"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.12.1.6
+    table: 1.3.6.1.4.1.674.10892.5.4.700.12
+    column: 1.3.6.1.4.1.674.10892.5.4.700.12.1.6
+    kind: gauge
+    unit: rpm
+    labels:
+      fan:
+        column: 1.3.6.1.4.1.674.10892.5.4.700.12.1.8   # coolingDeviceLocationName
+  - name: snmp_fan_status
+    source: "IDRAC-MIB-SMIv2::coolingDeviceStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.700.12.1.5
+    table: 1.3.6.1.4.1.674.10892.5.4.700.12
+    column: 1.3.6.1.4.1.674.10892.5.4.700.12.1.5
+    kind: gauge
+    status_map: { 1: unknown, 2: unknown, 3: ok, 4: warning, 5: critical, 6: critical, 7: warning, 8: critical, 9: critical, 10: critical }
+    labels:
+      fan:
+        column: 1.3.6.1.4.1.674.10892.5.4.700.12.1.8
+  - name: snmp_psu_status
+    source: "IDRAC-MIB-SMIv2::powerSupplyStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.600.12.1.5
+    table: 1.3.6.1.4.1.674.10892.5.4.600.12
+    column: 1.3.6.1.4.1.674.10892.5.4.600.12.1.5
+    kind: gauge
+    status_map: { 1: unknown, 2: unknown, 3: ok, 4: warning, 5: critical, 6: critical }
+    labels:
+      psu:
+        column: 1.3.6.1.4.1.674.10892.5.4.600.12.1.8   # powerSupplyLocationName
+  - name: snmp_psu_power_watts
+    source: "IDRAC-MIB-SMIv2::powerSupplyOutputWatts"
+    ref: https://oidref.com/1.3.6.1.4.1.674.10892.5.4.600.12.1.6
+    table: 1.3.6.1.4.1.674.10892.5.4.600.12
+    column: 1.3.6.1.4.1.674.10892.5.4.600.12.1.6
+    kind: gauge
+    unit: watts
+    scale: 0.1                                      # tenths of a watt
+    labels:
+      psu:
+        column: 1.3.6.1.4.1.674.10892.5.4.600.12.1.8

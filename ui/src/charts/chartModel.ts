@@ -192,8 +192,12 @@ export interface ChartOutage {
   readonly from: number;
   readonly to: number | null;
   readonly reason?: string | null;
-  /** 'maintenance' draws a maintenance band (its own shade and legend entry); default outage. */
-  readonly kind?: 'outage' | 'maintenance';
+  /**
+   * 'maintenance' draws a maintenance band (its own shade and legend entry); 'pause' a BUSY period
+   * of docs/14 `pauses[]` (ADR-0011 C-321: the app was alive but paused, purple hatch apart from
+   * the collection gaps); default outage.
+   */
+  readonly kind?: 'outage' | 'maintenance' | 'pause';
 }
 
 export interface TimeRange {

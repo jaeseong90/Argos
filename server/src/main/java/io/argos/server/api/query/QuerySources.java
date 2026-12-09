@@ -205,6 +205,24 @@ public class QuerySources {
     return family("statistics", "stat_raw_days", retention.stat(), true);
   }
 
+  /**
+   * {@code dbm_query_stat} with {@code dbm_query_stat_1m/1h} (Database Monitoring, ADR-0011 C-306):
+   * the raw table keeps a fixed 15 days that the operator retention does not change.
+   */
+  public SourceSelector.Family dbm() {
+    Map<String, Integer> o = overrides();
+    return new SourceSelector.Family(
+        "dbm",
+        new SourceSelector.Retention(
+            DBM_RAW,
+            effective(o, "rollup_1m_days", retention.rollup1m()),
+            effective(o, "rollup_1h_days", retention.rollup1h())),
+        true);
+  }
+
+  /** The fixed raw retention of the Database Monitoring statistics (V007). */
+  public static final Duration DBM_RAW = Duration.ofDays(15);
+
   private SourceSelector.Family family(String name, String rawField, Duration raw, boolean hourly) {
     Map<String, Integer> o = overrides();
     return new SourceSelector.Family(

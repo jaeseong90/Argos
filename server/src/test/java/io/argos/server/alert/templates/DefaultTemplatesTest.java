@@ -8,6 +8,7 @@ import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.alert.templates.DefaultTemplates.Part;
 import io.argos.server.alert.templates.DefaultTemplates.Scope;
 import io.argos.server.alert.templates.DefaultTemplates.Template;
+import io.argos.server.metricstore.api.Aggregation;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,7 +27,8 @@ class DefaultTemplatesTest {
   @DisplayName(
       "T-SV-033, T-SV-084a 14 templates in Appendix A order, the stuck request template (ADR-0010"
           + " C-285 (7)), the JVM crash template (C-282 (2), manual only) and the database status"
-          + " template (ADR-0011 C-295 (3), manual only, a metric query rule); 11 for applications"
+          + " template (ADR-0011 C-295 (3), manual only, a metric query rule), the instance busy"
+          + " template (ADR-0011 C-320, T-SV-362a/d, recommended); 12 for applications"
           + " (batch only with BATCH transactions), 4 server self rules; every part is a valid rule"
           + " with the 3m warm-up; the templates that capture a thread dump on critical (C-285 (6))"
           + " are at version 2")
@@ -36,6 +38,7 @@ class DefaultTemplatesTest {
         .extracting(Template::key)
         .containsExactly(
             "instance_down",
+            "instance_busy",
             "error_rate",
             "p95_latency",
             "active_transactions",
@@ -51,11 +54,70 @@ class DefaultTemplatesTest {
             "channel_failure",
             "cert_token_expiry",
             "jvm_crash",
-            "db_status");
+            // JDBC resource issues (ADR-0011 C-310, T-SV-362a): two recommended, two manual.
+            "jdbc_connection_leak",
+            "jdbc_commit_missing",
+            "jdbc_statement_leak",
+            "jdbc_fetch_excess",
+            "db_status",
+            "db_connections",
+            "db_replication_lag",
+            "db_blocked_sessions",
+            "db_long_query",
+            "db_idle_in_transaction",
+            "db_deadlocks",
+            "db_plan_regression",
+            // Network device monitoring (ADR-0011 C-307 (8), T-SV-336a).
+            "ndm_device_down",
+            "ndm_snmp_unresponsive",
+            "ndm_link_down",
+            "ndm_flaps",
+            "ndm_bandwidth",
+            "ndm_errors",
+            "ndm_discards",
+            "ndm_speed_degraded",
+            "ndm_cpu",
+            "ndm_memory",
+            "ndm_hardware",
+            "ndm_reboot",
+            "ndm_bgp_peer_down",
+            "ndm_ha",
+            "ndm_ups",
+            "ndm_collection",
+            "ndm_trap");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("server"))).hasSize(4);
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("manual")))
         .extracting(Template::key)
-        .containsExactly("jvm_crash", "db_status");
+        .containsExactly(
+            "jvm_crash",
+            "jdbc_statement_leak",
+            "jdbc_fetch_excess",
+            "db_status",
+            "db_connections",
+            "db_replication_lag",
+            "db_blocked_sessions",
+            "db_long_query",
+            "db_idle_in_transaction",
+            "db_deadlocks",
+            "db_plan_regression",
+            // Network device monitoring (ADR-0011 C-307 (8), T-SV-336a).
+            "ndm_device_down",
+            "ndm_snmp_unresponsive",
+            "ndm_link_down",
+            "ndm_flaps",
+            "ndm_bandwidth",
+            "ndm_errors",
+            "ndm_discards",
+            "ndm_speed_degraded",
+            "ndm_cpu",
+            "ndm_memory",
+            "ndm_hardware",
+            "ndm_reboot",
+            "ndm_bgp_peer_down",
+            "ndm_ha",
+            "ndm_ups",
+            "ndm_collection",
+            "ndm_trap");
     assertThat(all.stream().filter(t -> t.appliesWhen().equals("batch"))).hasSize(1);
     java.util.Set<String> captureTemplates =
         java.util.Set.of("p95_latency", "active_transactions", "connection_pool");
@@ -65,7 +127,12 @@ class DefaultTemplatesTest {
         RuleSpec r = DefaultTemplates.instantiate(t, p, p.scope() == Scope.APP ? 5 : null, "prod");
         assertThat(r.templateKey()).isEqualTo(t.key());
         assertThat(r.templateVersion()).isEqualTo(t.version());
-        boolean captures = captureTemplates.contains(t.key()) || t.key().equals("stuck_request");
+        // T-SV-362c: the JDBC connection leak and missing commit templates capture a thread dump.
+        boolean captures =
+            captureTemplates.contains(t.key())
+                || t.key().equals("stuck_request")
+                || t.key().equals("jdbc_connection_leak")
+                || t.key().equals("jdbc_commit_missing");
         assertThat(r.options().onFireCapture())
             .as(t.key())
             .isEqualTo(captures ? RuleSpec.Capture.THREAD_DUMP : RuleSpec.Capture.NONE);
@@ -75,6 +142,107 @@ class DefaultTemplatesTest {
           assertThat(r.minSamples()).as(t.key()).isPositive();
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-158 the database templates of docs/21 section 7 (ADR-0011 C-306): manual server-scope"
+          + " metric query rules per db_instance (max across a database's series) on the db_*"
+          + " metrics with the documented thresholds; never created by the server rules job")
+  void databaseTemplates() {
+    record Expect(
+        String key,
+        String metric,
+        Aggregation time,
+        Duration window,
+        Duration forDuration,
+        RuleSpec.Operator op,
+        Double warn,
+        Double critical) {}
+    List<Expect> expected =
+        List.of(
+            new Expect(
+                "db_connections",
+                "db_connection_usage",
+                Aggregation.AVG,
+                Duration.ofMinutes(15),
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                0.8,
+                0.9),
+            new Expect(
+                "db_replication_lag",
+                "db_replication_lag_seconds",
+                Aggregation.AVG,
+                Duration.ofMinutes(1),
+                Duration.ofMinutes(5),
+                RuleSpec.Operator.GT,
+                30.0,
+                60.0),
+            new Expect(
+                "db_blocked_sessions",
+                "db_blocked_sessions",
+                Aggregation.AVG,
+                Duration.ofMinutes(1),
+                Duration.ofMinutes(2),
+                RuleSpec.Operator.GT,
+                0.0,
+                10.0),
+            new Expect(
+                "db_long_query",
+                "db_longest_query_seconds",
+                Aggregation.MAX,
+                Duration.ofMinutes(1),
+                Duration.ofMinutes(1),
+                RuleSpec.Operator.GT,
+                30.0,
+                300.0),
+            new Expect(
+                "db_idle_in_transaction",
+                "db_idle_in_transaction_max_seconds",
+                Aggregation.MAX,
+                Duration.ofMinutes(1),
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                300.0,
+                1800.0),
+            new Expect(
+                "db_deadlocks",
+                "db_deadlocks",
+                Aggregation.SUM,
+                Duration.ofMinutes(5),
+                Duration.ZERO,
+                RuleSpec.Operator.GTE,
+                1.0,
+                5.0),
+            new Expect(
+                "db_plan_regression",
+                "db_plan_cost_regressions",
+                Aggregation.SUM,
+                Duration.ofMinutes(15),
+                Duration.ZERO,
+                RuleSpec.Operator.GTE,
+                1.0,
+                null));
+    for (Expect e : expected) {
+      Template t = DefaultTemplates.standard().get(e.key()).orElseThrow();
+      assertThat(t.appliesWhen()).as(e.key()).isEqualTo("manual");
+      assertThat(t.parts()).as(e.key()).hasSize(1);
+      Part p = t.parts().get(0);
+      assertThat(p.scope()).as(e.key()).isEqualTo(Scope.SERVER);
+      RuleSpec r = DefaultTemplates.instantiate(t, p, null, null);
+      assertThat(r.metric()).isEqualTo("metric_query");
+      assertThat(r.target().type()).isEqualTo(RuleSpec.TargetType.METRIC);
+      assertThat(r.window()).as(e.key()).isEqualTo(e.window());
+      assertThat(r.forDuration()).as(e.key()).isEqualTo(e.forDuration());
+      assertThat(r.condition().operator()).as(e.key()).isEqualTo(e.op());
+      assertThat(r.condition().warn()).as(e.key()).isEqualTo(e.warn());
+      assertThat(r.condition().critical()).as(e.key()).isEqualTo(e.critical());
+      assertThat(r.query().name()).as(e.key()).isEqualTo(e.metric());
+      assertThat(r.query().timeAggregation()).as(e.key()).isEqualTo(e.time());
+      assertThat(r.query().spaceAggregation()).as(e.key()).isEqualTo(Aggregation.MAX);
+      assertThat(r.query().groupBy()).as(e.key()).containsExactly("db_instance");
     }
   }
 

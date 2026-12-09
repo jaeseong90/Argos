@@ -25,6 +25,7 @@
 // - Linux Docker Engine on the host: the host gateway does not forward to the host's loopback, so
 //   deliveries are skipped; a reused stack without receivers.json (started before WO-38) as well.
 // Each skip names its reason; the destination validation (422) never needs a receiver.
+import { createSocket } from 'node:dgram';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createTcpServer, type Socket } from 'node:net';
@@ -108,6 +109,11 @@ export interface HttpReceiver {
   ): Promise<RecordedRequest>;
   /** The status of the next answers (default 200). */
   setStatus(status: number): void;
+  /**
+   * The body of the next answers (default `ok` / `refused` as text): a Telegram receiver answers
+   * `{"ok":true}` as JSON (JP0-CHANNELS, C-315).
+   */
+  setBody(body: string | null, contentType?: string): void;
   close(): Promise<void>;
 }
 
@@ -167,6 +173,8 @@ export function startHttpReceiver(options: ReceiverOptions = {}): Promise<HttpRe
   const bindHost = options.bindHost ?? RECEIVER_BIND;
   const recorded = new Waiters<RecordedRequest>();
   let status = 200;
+  let answerBody: string | null = null;
+  let answerType = 'text/plain';
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -193,8 +201,8 @@ export function startHttpReceiver(options: ReceiverOptions = {}): Promise<HttpRe
         status: answered,
         receivedAt: Date.now(),
       });
-      response.writeHead(answered, { 'Content-Type': 'text/plain', Connection: 'close' });
-      response.end(answered < 300 ? 'ok' : 'refused');
+      response.writeHead(answered, { 'Content-Type': answerType, Connection: 'close' });
+      response.end(answerBody ?? (answered < 300 ? 'ok' : 'refused'));
     });
     request.on('error', () => {
       response.destroy();
@@ -219,10 +227,124 @@ export function startHttpReceiver(options: ReceiverOptions = {}): Promise<HttpRe
         setStatus: (next) => {
           status = next;
         },
+        setBody: (next, contentType = 'application/json') => {
+          answerBody = next;
+          answerType = next === null ? 'text/plain' : contentType;
+        },
         close: () =>
           new Promise<void>((done) => {
             server.closeAllConnections();
             server.close(() => {
+              done();
+            });
+          }),
+      });
+    });
+  });
+}
+
+// ------------------------------------------------------------------------------ SNMP receiver
+
+/**
+ * One SNMP datagram as far as the test reads it (JP0-CHANNELS, 18 A.28 T-E2E-notify-channels): its
+ * length, the message version, the v2c community (null for v3) and the tag of the PDU (0xa7 an
+ * SNMPv2-Trap, 0xa6 an InformRequest; null for v3, whose PDU is encrypted). Nothing is answered.
+ */
+export interface RecordedDatagram {
+  readonly length: number;
+  readonly version: number | null;
+  readonly community: string | null;
+  readonly pduTag: number | null;
+  readonly receivedAt: number;
+}
+
+export interface UdpReceiver {
+  readonly port: number;
+  datagrams(): readonly RecordedDatagram[];
+  waitForDatagram(
+    predicate: (datagram: RecordedDatagram) => boolean,
+    timeoutMs?: number,
+  ): Promise<RecordedDatagram>;
+  close(): Promise<void>;
+}
+
+/** Reads a BER length at `at`: [length, header bytes], or null. */
+function berLength(buf: Buffer, at: number): [number, number] | null {
+  const first = buf[at];
+  if (first === undefined) {
+    return null;
+  }
+  if (first < 0x80) {
+    return [first, 1];
+  }
+  const count = first & 0x7f;
+  if (count === 0 || count > 3 || at + count >= buf.length) {
+    return null;
+  }
+  let length = 0;
+  for (let i = 1; i <= count; i += 1) {
+    length = length * 256 + (buf[at + i] ?? 0);
+  }
+  return [length, count + 1];
+}
+
+/** Version, community and PDU tag of an SNMP message (SEQUENCE { INTEGER, OCTET STRING, PDU }). */
+export function parseSnmpHead(buf: Buffer): Omit<RecordedDatagram, 'receivedAt'> {
+  const none = { length: buf.length, version: null, community: null, pduTag: null };
+  if (buf[0] !== 0x30) {
+    return none;
+  }
+  const seq = berLength(buf, 1);
+  if (seq === null) {
+    return none;
+  }
+  let at = 1 + seq[1];
+  if (buf[at] !== 0x02) {
+    return none;
+  }
+  const intLen = berLength(buf, at + 1);
+  if (intLen === null) {
+    return none;
+  }
+  let version = 0;
+  for (let i = 0; i < intLen[0]; i += 1) {
+    version = version * 256 + (buf[at + 1 + intLen[1] + i] ?? 0);
+  }
+  at += 1 + intLen[1] + intLen[0];
+  if (version === 3 || buf[at] !== 0x04) {
+    return { ...none, version };
+  }
+  const strLen = berLength(buf, at + 1);
+  if (strLen === null) {
+    return { ...none, version };
+  }
+  const start = at + 1 + strLen[1];
+  const community = buf.subarray(start, start + strLen[0]).toString('utf8');
+  const pduTag = buf[start + strLen[0]] ?? null;
+  return { length: buf.length, version, community, pduTag };
+}
+
+/** Starts an SNMP notification receiver on UDP that records and never answers (node:dgram). */
+export function startUdpReceiver(options: ReceiverOptions = {}): Promise<UdpReceiver> {
+  const bindHost = options.bindHost ?? RECEIVER_BIND;
+  const recorded = new Waiters<RecordedDatagram>();
+  const socket = createSocket(bindHost.includes(':') ? 'udp6' : 'udp4');
+  socket.on('message', (message: Buffer) => {
+    recorded.push({ ...parseSnmpHead(message), receivedAt: Date.now() });
+  });
+  return new Promise((resolve, reject) => {
+    socket.once('error', reject);
+    socket.bind(options.port ?? 0, bindHost, () => {
+      socket.off('error', reject);
+      const port = socket.address().port;
+      resolve({
+        port,
+        datagrams: () => recorded.all(),
+        waitForDatagram: (predicate, timeoutMs = 30_000) =>
+          recorded.wait(predicate, timeoutMs, `UDP receiver :${String(port)}`),
+        close: () =>
+          new Promise<void>((done) => {
+            socket.close(() => {
               done();
             });
           }),

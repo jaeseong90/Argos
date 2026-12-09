@@ -66,7 +66,7 @@ public class CatalogRepository {
       "id, app_id, name, host, pid, jvm_version, jvm_vendor, os, cgroup, virtual_threads,"
           + " agent_version, protocol_version, version_tag, ip_mode, user_id_mode,"
           + " query_string_mode, sql_param_mode, config_hash, remote_config_allow,"
-          + " clock_offset_ms, first_seen_at, last_seen_at, started_at, archived_at";
+          + " clock_offset_ms, first_seen_at, last_seen_at, started_at, archived_at, status_cause";
 
   private static final String EVENT_SELECT =
       "SELECT e.id, e.app_id, e.instance_id, e.type, e.title, e.detail::text, e.version, e.ts,"
@@ -75,23 +75,26 @@ public class CatalogRepository {
 
   /** State transitions in the range, the last one of each instance before it, server stops. */
   private static final String STATE_EVENTS =
-      "SELECT e.instance_id, e.ts, e.type, e.detail->>'to', e.detail->>'reason'"
+      "SELECT e.instance_id, e.ts, e.type, e.detail->>'to', e.detail->>'reason',"
+          + " e.detail->>'cause', e.detail->>'max_pause_ms'"
           + " FROM argos.events e WHERE e.app_id = ? AND e.type = 'state'"
           + " AND e.instance_id IS NOT NULL AND e.ts >= ? AND e.ts < ?"
           + " UNION ALL"
-          + " SELECT p.instance_id, p.ts, p.type, p.to_state, p.reason"
+          + " SELECT p.instance_id, p.ts, p.type, p.to_state, p.reason, p.cause, p.max_pause_ms"
           + " FROM argos.instances i CROSS JOIN LATERAL ("
           + "SELECT e.instance_id, e.ts, e.type, e.detail->>'to' AS to_state,"
-          + " e.detail->>'reason' AS reason FROM argos.events e WHERE e.app_id = i.app_id"
+          + " e.detail->>'reason' AS reason, e.detail->>'cause' AS cause,"
+          + " e.detail->>'max_pause_ms' AS max_pause_ms FROM argos.events e"
+          + " WHERE e.app_id = i.app_id"
           + " AND e.instance_id = i.id AND e.type = 'state' AND e.ts < ?"
           + " ORDER BY e.ts DESC LIMIT 1) p WHERE i.app_id = ?"
           + " UNION ALL"
-          + " SELECT NULL, e.ts, e.type, NULL, NULL FROM argos.events e"
+          + " SELECT NULL, e.ts, e.type, NULL, NULL, NULL, NULL FROM argos.events e"
           + " WHERE e.app_id IS NULL AND e.instance_id IS NULL AND e.type IN ('start', 'stop')"
           + " AND e.ts >= ? AND e.ts < ?"
           + " UNION ALL"
-          + " SELECT * FROM (SELECT NULL::int, e.ts, e.type, NULL::text, NULL::text"
-          + " FROM argos.events e WHERE e.app_id IS NULL AND e.instance_id IS NULL"
+          + " SELECT * FROM (SELECT NULL::int, e.ts, e.type, NULL::text, NULL::text, NULL::text,"
+          + " NULL::text FROM argos.events e WHERE e.app_id IS NULL AND e.instance_id IS NULL"
           + " AND e.type IN ('start', 'stop') AND e.ts < ? ORDER BY e.ts DESC LIMIT 1) s"
           + " LIMIT ?";
 
@@ -197,6 +200,7 @@ public class CatalogRepository {
    * @param lastSeenAt last connection, or null
    * @param startedAt process start (agent clock), or null
    * @param archivedAt archive time, or null
+   * @param statusCause stored liveness cause of STALE, BUSY or DOWN (V038, ADR-0011 C-320), or null
    */
   public record InstanceRecord(
       int id,
@@ -222,7 +226,8 @@ public class CatalogRepository {
       Instant firstSeenAt,
       Instant lastSeenAt,
       Instant startedAt,
-      Instant archivedAt) {
+      Instant archivedAt,
+      String statusCause) {
 
     /** Copies the list. */
     public InstanceRecord {
@@ -265,9 +270,26 @@ public class CatalogRepository {
    * @param toState the {@code detail.to} of a state event ({@code UP}, {@code STALE}, {@code DOWN},
    *     {@code WARN}), or null
    * @param reason the {@code detail.reason} of a state event, or null
+   * @param cause the {@code detail.cause} of a state event (liveness cause, ADR-0011 C-320), or
+   *     null
+   * @param maxPauseMs the {@code detail.max_pause_ms} of a recovery (the longest pause or stall the
+   *     recovering heartbeat reported), or null
    */
   public record StateEventRecord(
-      Integer instanceId, Instant ts, String type, String toState, String reason) {}
+      Integer instanceId,
+      Instant ts,
+      String type,
+      String toState,
+      String reason,
+      String cause,
+      Long maxPauseMs) {
+
+    /** A record without liveness details. */
+    public StateEventRecord(
+        Integer instanceId, Instant ts, String type, String toState, String reason) {
+      this(instanceId, ts, type, toState, reason, null, null);
+    }
+  }
 
   /**
    * The last deploy marker of an application.
@@ -513,7 +535,9 @@ public class CatalogRepository {
                 instant(rs, 2),
                 rs.getString(3),
                 rs.getString(4),
-                rs.getString(5)));
+                rs.getString(5),
+                rs.getString(6),
+                longOrNull(rs.getString(7))));
   }
 
   /** The latest deploy marker of each of {@code appIds} that has one. */
@@ -654,7 +678,8 @@ public class CatalogRepository {
         instant(rs, 21),
         instant(rs, 22),
         instant(rs, 23),
-        instant(rs, 24));
+        instant(rs, 24),
+        rs.getString(25));
   }
 
   private static String trimmed(String value) {
@@ -677,5 +702,17 @@ public class CatalogRepository {
       out.append(c);
     }
     return out.toString();
+  }
+
+  /** A JSON number read as text, or null when absent or not a whole number. */
+  private static Long longOrNull(String text) {
+    if (text == null || text.isBlank()) {
+      return null;
+    }
+    try {
+      return Long.parseLong(text.strip());
+    } catch (NumberFormatException e) {
+      return null;
+    }
   }
 }

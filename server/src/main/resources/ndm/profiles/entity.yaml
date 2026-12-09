@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: RFC 6933 (ENTITY-MIB entPhysicalTable).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: entity
+version: 1
+description: >-
+  Physical inventory (ENTITY-MIB, RFC 6933). The inventory item reads the whole entPhysicalTable;
+  model and serial come from the chassis row (entPhysicalIndex 1) when the device reports it.
+metadata:
+  model:
+    oid: 1.3.6.1.2.1.47.1.1.1.1.13.1
+  serial:
+    oid: 1.3.6.1.2.1.47.1.1.1.1.11.1

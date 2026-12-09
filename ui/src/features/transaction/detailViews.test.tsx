@@ -8,10 +8,14 @@
 // frames and group link, the STACK view's common and stuck frames, and XSS payloads in SQL,
 // parameters, URLs, headers, exception and frames rendered as text (T-UI-005).
 // Requirements (test/README.md §5): { type: 'req', description: 'D-07' }, { type: 'req', description: 'SEC-3A' }, { type: 'req', description: 'SEC-60' }, { type: 'req', description: 'F-U02' }
+import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installApiStub, uninstallApiStub } from '../../../test/apiStub';
+import { createQueryClient } from '../../api/queryClient';
 import { untrusted } from '../../api/untrusted';
 import { withI18n } from '../../components/testing/withI18n';
 import { findInjectedMarkup, XSS_PAYLOADS } from '../../components/testing/xssPayloads';
@@ -34,9 +38,27 @@ import { HeadersTab } from './tabs/HeadersTab';
 import { SqlTab } from './tabs/SqlTab';
 import { StackTab } from './tabs/StackTab';
 
-const wrapper = withI18n('en');
+const I18nWrapper = withI18n('en');
+
+// The SQL tab asks database monitoring for its query pages (ADR-0011 C-306): a query client and
+// the HTTP stub (unhandled routes answer 404: no link, the tab as before).
+function wrapper({ children }: { readonly children: ReactNode }) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nWrapper>{children}</I18nWrapper>
+    </QueryClientProvider>
+  );
+}
+
+let queryClient = createQueryClient();
+
+beforeEach(() => {
+  queryClient = createQueryClient();
+  installApiStub();
+});
 
 afterEach(() => {
+  uninstallApiStub();
   Reflect.deleteProperty(window, '__xss');
 });
 

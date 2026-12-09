@@ -14,6 +14,7 @@ import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.entity.EntityAdministration;
 import io.argos.server.entity.EntityCatalog;
+import io.argos.server.entity.api.EntityKind;
 import io.argos.server.entity.api.EntityView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -58,7 +59,8 @@ public class AdminEntitiesController {
       description =
           "tags is the complete new set (at most 32). Keys a-z, 0-9 and _ (1 to 32 characters, not"
               + " starting with a digit); the reserved keys env, team, service, instance, host,"
-              + " db_instance, db_vendor and version are computed and refused (400 invalid_request,"
+              + " db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type"
+              + " and interface are computed and refused (400 invalid_request,"
               + " tags/reserved_key). Values 1 to 128 characters. Recorded as ENTITY_TAGS_CHANGED.")
   public ResponseEnvelope<EntityDtos.Detail> tags(
       @Parameter(schema = @Schema(pattern = EntityDtos.ID_PATTERN)) @PathVariable("entityId")
@@ -134,13 +136,14 @@ public class AdminEntitiesController {
       summary = "Databases of a team",
       description =
           "The database entities assigned to the team (C-289: its members see them), by name, at"
-              + " most 200.")
+              + " most 200. Network devices assigned to the team (on the device, C-307 PD-5) are"
+              + " not listed here.")
   @ArgosLimits(rowsMax = 200)
   @ArgosSource({"memory:entity_catalog"})
   public ResponseEnvelope<List<EntityDtos.Entity>> teamEntities(
       @PathVariable("teamId") String teamId) {
     UUID id = ObjectAccessPolicy.requireUuidV4(teamId, "teamId");
-    return ResponseEnvelope.builder(rows(catalog.teamEntities(id))).build();
+    return ResponseEnvelope.builder(rows(catalog.teamEntities(id, EntityKind.DATABASE))).build();
   }
 
   /** Replaces the databases assigned to a team. */
@@ -151,7 +154,9 @@ public class AdminEntitiesController {
       summary = "Replace the databases of a team",
       description =
           "entity_ids is the complete new set of database entity ids (at most 200). Members of the"
-              + " team see these databases and the team tag of each names the team. 404 for an"
+              + " team see these databases and the team tag of each names the team. Only the"
+              + " team's databases are replaced: its network devices (assigned on the device,"
+              + " C-307 PD-5) stay. 404 for an"
               + " unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database),"
               + " 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.")
   public ResponseEnvelope<List<EntityDtos.Entity>> replaceTeamEntities(

@@ -8,13 +8,14 @@ import type { ThresholdProblem } from './model';
 
 export const STATE_LABEL_KEYS = {
   SQL: 'active:state.SQL',
+  FETCH: 'active:state.FETCH',
   HTTP: 'active:state.HTTP',
   DBC: 'active:state.DBC',
   METHOD: 'active:state.METHOD',
   ASYNC: 'active:state.ASYNC',
 } as const satisfies Record<ActiveState, string>;
 
-/** A server state as one of the five, or null for a value this UI does not know. */
+/** A server state as one of the six, or null for a value this UI does not know. */
 export function activeState(value: string): ActiveState | null {
   const upper = value.trim().toUpperCase();
   return (ACTIVE_STATES as readonly string[]).includes(upper) ? (upper as ActiveState) : null;

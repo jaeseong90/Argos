@@ -127,4 +127,83 @@ class OutagesTest {
     assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW))
         .containsExactly(new Outages.Outage(at(30), TO, Outages.SESSION_LOST, 8));
   }
+
+  private static StateEventRecord liveness(
+      int instance, Instant ts, String to, String reason, String cause, Long maxPauseMs) {
+    return new StateEventRecord(instance, ts, "state", to, reason, cause, maxPauseMs);
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-393a a suspected-down period shorter than outage-min (10 s) is no outage; 10 s is")
+  void shortSuspicionIsNoOutage() {
+    Instant t = at(10);
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, t, "STALE", "session_lost", "stream_closed", null),
+            liveness(7, t.plusMillis(9_999), "UP", "recovered", null, null),
+            liveness(8, t, "STALE", "session_lost", "heartbeat_missed", null),
+            liveness(8, t.plusSeconds(10), "UP", "recovered", null, null));
+    Outages.Spans spans =
+        Outages.spans(events, FROM, TO, Set.of(), NOW, Outages.DEFAULT_OUTAGE_MIN);
+    assertThat(spans.outages())
+        .containsExactly(new Outages.Outage(t, t.plusSeconds(10), Outages.SESSION_LOST, 8));
+    assertThat(spans.pauses()).isEmpty();
+    assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW)).isEqualTo(spans.outages());
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-393b,c a period with STALE or DOWN is a session_lost outage from its start (a BUSY that"
+          + " turned DOWN included); a BUSY-only period is a pause with its cause and max pause")
+  void busyPeriods() {
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, at(10), "BUSY", "busy", "gc_pressure", null),
+            liveness(7, at(11), "UP", "recovered", null, 41_000L),
+            liveness(8, at(20), "BUSY", "busy", "stall", null),
+            liveness(8, at(21), "DOWN", "session_lost", "busy_timeout", null),
+            liveness(8, at(25), "UP", "recovered", null, null),
+            liveness(9, at(30), "BUSY", "busy", "command", null),
+            liveness(9, at(31), "STALE", "session_lost", "stream_closed", null),
+            liveness(9, at(32), "DOWN", "session_lost", "stream_closed", null),
+            liveness(10, at(50), "BUSY", "busy", "gc_pressure", null));
+    Outages.Spans spans =
+        Outages.spans(events, FROM, TO, Set.of(), NOW, Outages.DEFAULT_OUTAGE_MIN);
+    assertThat(spans.outages())
+        .containsExactly(
+            new Outages.Outage(at(20), at(25), Outages.SESSION_LOST, 8),
+            new Outages.Outage(at(30), TO, Outages.SESSION_LOST, 9));
+    assertThat(spans.pauses())
+        .containsExactly(
+            new Outages.Pause(7, at(10), at(11), "gc_pressure", 41_000L),
+            new Outages.Pause(10, at(50), TO, "gc_pressure", null));
+    Outages.Spans live =
+        Outages.spans(events, FROM, TO, Set.of(), TO.minusSeconds(1), Outages.DEFAULT_OUTAGE_MIN);
+    assertThat(live.pauses()).contains(new Outages.Pause(10, at(50), null, "gc_pressure", null));
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-393d agent_bye is still no outage and server_down is unchanged next to the new rules")
+  void byeAndServerUnchanged() {
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, at(10), "DOWN", "agent_bye", "agent_bye", null),
+            liveness(7, at(20), "UP", "recovered", null, null),
+            new StateEventRecord(null, at(40), "stop", null, null),
+            new StateEventRecord(null, at(45), "start", null, null),
+            liveness(8, at(41), "DOWN", "session_lost", "no_reconnect_after_restart", null),
+            liveness(8, at(46), "UP", "recovered", null, null));
+    Outages.Spans spans =
+        Outages.spans(events, FROM, TO, Set.of(), NOW, Outages.DEFAULT_OUTAGE_MIN);
+    assertThat(spans.outages())
+        .containsExactly(
+            new Outages.Outage(at(40), at(45), Outages.SERVER_DOWN, null),
+            new Outages.Outage(at(41), at(46), Outages.SESSION_LOST, 8));
+    assertThat(spans.pauses()).isEmpty();
+  }
 }

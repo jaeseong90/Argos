@@ -313,6 +313,7 @@ function dashboard(request: MockRequest): Schemas['Dashboard'] {
         instance_id: app.instances[4]?.id ?? null,
       },
     ],
+    pauses: [],
     instances: app.instances.map((inst, i) => ({
       instance_id: inst.id,
       name: u(inst.name),
@@ -458,6 +459,7 @@ function collectionHealth(request: MockRequest): Schemas['CollectionHealth'] {
         instance_id: app.instances[4]?.id ?? null,
       },
     ],
+    pauses: [],
     per_instance: app.instances.map((inst, i) => ({
       instance_id: inst.id,
       name: u(inst.name),
@@ -784,6 +786,7 @@ function transaction(request: MockRequest): Schemas['TransactionDetail'] {
     },
     flags: {
       dispatch_count: 0,
+      jdbc_issues: [],
       incoming_trace: false,
       late: false,
       leaked: false,

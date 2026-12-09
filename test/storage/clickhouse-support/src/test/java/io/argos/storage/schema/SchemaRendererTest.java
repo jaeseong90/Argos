@@ -32,7 +32,15 @@ class SchemaRendererTest {
           "ext_stat_raw",
           "logs",
           "gc_events",
-          "metric_point");
+          "metric_point",
+          "dbm_query_stat",
+          "dbm_procedure_stat",
+          "dbm_activity",
+          "dbm_plan",
+          "dbm_plan_sample",
+          "dbm_deadlock",
+          "ndm_trap",
+          "ndm_event");
   private static final List<String> ROLLUP_TABLES =
       List.of(
           "app_stat_1m",
@@ -49,7 +57,9 @@ class SchemaRendererTest {
           "metric_1m",
           "metric_1h",
           "metric_point_1m",
-          "metric_point_1h");
+          "metric_point_1h",
+          "dbm_query_stat_1m",
+          "dbm_query_stat_1h");
   private static final List<String> TRANSACTION_ROLLUPS =
       List.of(
           "app_stat_1m",
@@ -66,14 +76,15 @@ class SchemaRendererTest {
       "V001 renders to 1 database + 17 tables + 12 views, V002 to 2 ADD COLUMN statements (C-144),"
           + " V003 to instance_stat_1h and its view (C-212), V004 to logs (C-280), V005 to"
           + " gc_events (C-282 (1)), V006 to metric_point and its two rollups (ADR-0011 C-290),"
-          + " every placeholder resolved")
+          + " V007 to the DBM tables and the two dbm_query_stat rollups (C-306), V008 to two ALTERs"
+          + " (C-310), V009 to ndm_trap and V010 to ndm_event (C-307), every placeholder resolved")
   void rendersEveryObject() {
     List<String> statements = renderer.renderAll(SchemaParameters.defaults());
 
     assertThat(renderer.render(renderer.migrations().get(0), SchemaParameters.defaults()))
         .hasSize(30);
     // V002 (ADR-0010 C-144, WO-21) only appends columns: one ALTER TABLE per table it changes.
-    assertThat(statements).hasSize(41);
+    assertThat(statements).hasSize(55);
     assertThat(statements.subList(30, 32))
         .allMatch(s -> s.contains("ADD COLUMN IF NOT EXISTS"))
         .anyMatch(s -> s.startsWith("ALTER TABLE argos.xlog ADD COLUMN IF NOT EXISTS url_path "))
@@ -95,28 +106,52 @@ class SchemaRendererTest {
         .contains("TTL toDateTime(ts) + INTERVAL 14 DAY");
     // V006 (ADR-0011 C-290): the raw table, its two rollups, then the 1h view before the 1m view.
     assertThat(statements.get(36))
-        .startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point
-")
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point\n")
         .contains("ORDER BY (entity_id, name, series_id, ts)")
         .contains("TTL ts + INTERVAL 14 DAY");
-    assertThat(statements.get(37)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1m
-");
-    assertThat(statements.get(38)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1h
-");
+    assertThat(statements.get(37)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1m\n");
+    assertThat(statements.get(38)).startsWith("CREATE TABLE IF NOT EXISTS argos.metric_point_1h\n");
     assertThat(statements.get(39))
         .startsWith(
             "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.metric_point_1h_mv TO"
-                + " argos.metric_point_1h
-")
-        .contains("FROM argos.metric_point_1m
-");
+                + " argos.metric_point_1h\n")
+        .contains("FROM argos.metric_point_1m\n");
     assertThat(statements.get(40))
         .startsWith(
             "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.metric_point_1m_mv TO"
-                + " argos.metric_point_1m
-")
-        .contains("FROM argos.metric_point
-");
+                + " argos.metric_point_1m\n")
+        .contains("FROM argos.metric_point\n");
+    // V007 (ADR-0011 C-306): dbm_query_stat with fixed 15 days, its two rollups and views (1h
+    // first), then dbm_procedure_stat, dbm_activity, dbm_plan, dbm_plan_sample and dbm_deadlock.
+    assertThat(statements.get(41))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.dbm_query_stat\n")
+        .contains("TTL ts + INTERVAL 15 DAY");
+    assertThat(statements.get(43))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.dbm_query_stat_1h\n")
+        .contains("TTL hour + INTERVAL 365 DAY");
+    assertThat(statements.get(44))
+        .startsWith(
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS argos.dbm_query_stat_1h_mv TO"
+                + " argos.dbm_query_stat_1h\n");
+    assertThat(statements.get(47))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.dbm_activity\n")
+        .contains("TTL ts + INTERVAL 15 DAY");
+    assertThat(statements.get(50)).startsWith("CREATE TABLE IF NOT EXISTS argos.dbm_deadlock\n");
+    // V008 (ADR-0011 C-310): xlog.jdbc_issues appended, the step type Enum extended in place.
+    assertThat(statements.get(51))
+        .isEqualTo("ALTER TABLE argos.xlog ADD COLUMN IF NOT EXISTS jdbc_issues UInt8 DEFAULT 0");
+    assertThat(statements.get(52))
+        .startsWith("ALTER TABLE argos.profile_step MODIFY COLUMN type\n")
+        .endsWith("'SUMMARY' = 11, 'JDBC_ISSUE' = 12)");
+    // V009 (ADR-0011 C-307): the received SNMP traps, 30 days until the trap settings change it.
+    assertThat(statements.get(53))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.ndm_trap\n")
+        .contains("TTL toDateTime(ts) + INTERVAL 30 DAY");
+    // V010 (ADR-0011 C-307): the network device and interface state events, 90 days fixed.
+    assertThat(statements.get(54))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.ndm_event\n")
+        .contains("ORDER BY (device_entity_id, ts)")
+        .contains("TTL toDateTime(ts) + INTERVAL 90 DAY");
     assertThat(statements.get(0)).isEqualTo("CREATE DATABASE IF NOT EXISTS argos ENGINE = Atomic");
     for (String table : RAW_TABLES) {
       assertThat(statements)
@@ -460,7 +495,9 @@ class SchemaRendererTest {
     LocalDate day = LocalDate.parse("2026-10-24");
     List<String> statements = RollupRebuild.dayStatements(renderer, params, day);
 
-    assertThat(statements).hasSize(13 * 5);
+    // 17 rollup tables (ROLLUP_TABLES: V001's 13, V006's metric_point_1m/1h, V007's
+    // dbm_query_stat_1m/1h), 5 statements each.
+    assertThat(statements).hasSize(ROLLUP_TABLES.size() * 5).hasSize(17 * 5);
     assertThat(statements.subList(0, 5))
         .containsExactly(
             "DROP TABLE IF EXISTS argos.r_app_stat_1m_rebuild SYNC",
@@ -487,7 +524,10 @@ class SchemaRendererTest {
       }
     }
     assertThat(lastMinute).isLessThan(firstHour);
-    assertThat(statements.stream().filter(s -> s.startsWith("ALTER TABLE")).count()).isEqualTo(13);
+    // One REPLACE PARTITION per rollup table (17, see above).
+    assertThat(statements.stream().filter(s -> s.startsWith("ALTER TABLE")).count())
+        .isEqualTo(ROLLUP_TABLES.size())
+        .isEqualTo(17);
     assertThat(statements).noneMatch(s -> s.contains("app_id ="));
     assertThat(statements)
         .contains(

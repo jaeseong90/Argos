@@ -53,10 +53,15 @@ public final class FaultInjector {
   /** Trailer: the {@code RejectReason} name (11 §10). */
   public static final String REJECT_REASON_TRAILER = "argos-reject-reason";
 
-  /** {@code CloseReason} names of 11 §4.2. */
+  /** {@code CloseReason} names of 11 §4.2 ({@code LIVENESS_TIMEOUT}: ADR-0011 C-320). */
   static final Set<String> CLOSE_REASONS =
       Set.of(
-          "TOKEN_REVOKED_CLOSE", "SERVER_SHUTDOWN", "REPLACED", "PROTOCOL_ERROR", "IDLE_TIMEOUT");
+          "TOKEN_REVOKED_CLOSE",
+          "SERVER_SHUTDOWN",
+          "REPLACED",
+          "PROTOCOL_ERROR",
+          "IDLE_TIMEOUT",
+          "LIVENESS_TIMEOUT");
 
   /**
    * How the collector refuses a hello (11 §5 check table).

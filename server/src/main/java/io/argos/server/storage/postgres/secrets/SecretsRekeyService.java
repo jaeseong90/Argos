@@ -380,6 +380,27 @@ public final class SecretsRekeyService {
                 "password_enc",
                 "UPDATE argos.integration_targets SET password_enc = ? WHERE id = ?::uuid AND"
                     + " password_enc = ?");
+        case NDM_COMMUNITY ->
+            new Column(
+                field,
+                "id::text",
+                "community_enc",
+                "UPDATE argos.ndm_credentials SET community_enc = ? WHERE id = ?::uuid AND"
+                    + " community_enc = ?");
+        case NDM_AUTH_KEY ->
+            new Column(
+                field,
+                "id::text",
+                "auth_key_enc",
+                "UPDATE argos.ndm_credentials SET auth_key_enc = ? WHERE id = ?::uuid AND"
+                    + " auth_key_enc = ?");
+        case NDM_PRIV_KEY ->
+            new Column(
+                field,
+                "id::text",
+                "priv_key_enc",
+                "UPDATE argos.ndm_credentials SET priv_key_enc = ? WHERE id = ?::uuid AND"
+                    + " priv_key_enc = ?");
       };
     }
 

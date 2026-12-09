@@ -53,13 +53,24 @@ public final class DictKinds {
   }
 
   /**
+   * The kind of {@code ProfileStep.name_id} of a {@code JDBC_ISSUE} step (proto/README.md
+   * profile_step, ADR-0011 C-310): {@code SQL_TEXT} for STATEMENT_NOT_CLOSED (2),
+   * RESULTSET_NOT_CLOSED (3) and FETCH_EXCESS (5), {@code POOL} for the connection issues.
+   */
+  public static DictionaryKind jdbcIssueName(int status) {
+    return status == 2 || status == 3 || status == 5
+        ? DictionaryKind.SQL_TEXT
+        : DictionaryKind.POOL;
+  }
+
+  /**
    * The kind of {@code ProfileStep.target_id} for a step of {@code type}: SQL, DBC, COMMIT and
    * ROLLBACK name a DB_TARGET, HTTP calls and message sends (Redis and Kafka, C-279 A) a HOST.
    */
   public static Optional<DictionaryKind> stepTarget(StepType type) {
     return Optional.ofNullable(
         switch (type) {
-          case SQL, DBC, COMMIT, ROLLBACK -> DictionaryKind.DB_TARGET;
+          case SQL, DBC, COMMIT, ROLLBACK, JDBC_ISSUE -> DictionaryKind.DB_TARGET;
           case HTTP_CALL, MESSAGE_STEP -> DictionaryKind.HOST;
           default -> null;
         });

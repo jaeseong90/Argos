@@ -55,6 +55,8 @@ export interface StatsListShellProps<Row extends object> {
   /** Toggles of the screen (split by version, new only). */
   readonly extraControls?: ReactNode;
   readonly headerActions?: ReactNode;
+  /** Right after the title (StatsScreen `titleAside`): the SQL screen's tab switch. */
+  readonly titleAside?: ReactNode;
   /** A block above the list shown in every state (StatsScreen `lead`). */
   readonly lead?: ReactNode;
   readonly query: StatsQueryResult<Row[]>;
@@ -127,6 +129,7 @@ export function StatsListShell<Row extends object>({
   sortOptions,
   extraControls,
   headerActions,
+  titleAside,
   lead,
   query,
   filtered,
@@ -199,6 +202,7 @@ export function StatsListShell<Row extends object>({
       onNarrowRange={list.narrowRange}
       refreshing={query.refreshing}
       headerActions={headerActions}
+      titleAside={titleAside}
       lead={lead}
       empty={{
         title: filteredEmpty ? t('stats:state.filteredTitle') : empty.title,

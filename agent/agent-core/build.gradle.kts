@@ -27,6 +27,9 @@ dependencies {
   compileOnly(project(":agent:agent-bootstrap"))
   implementation(project(":agent:agent-instrumentation:api"))
   implementation(libs.jctools.core)
+  // The shared SQL normalizer (ADR-0011 C-297): io.argos.sql, relocated by agent-dist below
+  // io.argos.agent.shaded like :proto.
+  implementation(project(":sql-normalizer"))
 
   // Transport (shipped by :agent:agent-dist, see above).
   compileOnly(project(":proto"))
@@ -36,6 +39,8 @@ dependencies {
   // Unit and integration tests run on Java 8 with the bootstrap classes on the class path.
   testImplementation(project(":agent:agent-bootstrap"))
   "integrationTestImplementation"(project(":agent:agent-bootstrap"))
+  // SqlNormalizerTimingIntegrationTest measures the shared normalizer directly.
+  "integrationTestImplementation"(project(":sql-normalizer"))
   // The transport's unit tests run against the shipped stack (Netty 4.1, C-73) on Java 8.
   testImplementation(project(":proto"))
   testImplementation(enforcedPlatform(libs.agent.netty.bom))

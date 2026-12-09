@@ -18,8 +18,9 @@ public final class SchemaParameters {
 
   /**
    * The raw tables (13 §3, {@code logs} of V004, ADR-0010 C-280, {@code gc_events} of V005, C-282
-   * (1), and {@code metric_point} of V006, ADR-0011 C-290): the only tables the writer may insert
-   * into (ADR-0007 C-60).
+   * (1), {@code metric_point} of V006, ADR-0011 C-290, the six {@code dbm_*} tables of V007, C-306,
+   * {@code ndm_trap} of V009 and {@code ndm_event} of V010, C-307): the only tables the writer may
+   * insert into (ADR-0007 C-60).
    */
   public static final List<String> RAW_TABLES =
       List.of(
@@ -30,7 +31,15 @@ public final class SchemaParameters {
           "ext_stat_raw",
           "logs",
           "gc_events",
-          "metric_point");
+          "metric_point",
+          "dbm_query_stat",
+          "dbm_procedure_stat",
+          "dbm_activity",
+          "dbm_plan",
+          "dbm_plan_sample",
+          "dbm_deadlock",
+          "ndm_trap",
+          "ndm_event");
 
   /** Retention keys of 13 §8 ({@code argos.storage.retention.<key>}) and V004's logs-days. */
   public static final List<String> RETENTION_KEYS =

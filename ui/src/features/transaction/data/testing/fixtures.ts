@@ -127,6 +127,7 @@ export function transactionDetailFixture(
     profile: profileFixture(),
     flags: {
       dispatch_count: 0,
+      jdbc_issues: [],
       incoming_trace: false,
       late: false,
       leaked: false,

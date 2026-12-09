@@ -347,13 +347,22 @@ public final class FakeAgent implements AutoCloseable {
    * first round, 11 §9).
    */
   public Heartbeat heartbeat() {
+    return heartbeat(UnaryOperator.identity());
+  }
+
+  /**
+   * {@link #heartbeat()} with {@code extra} applied to the message (the busy evidence fields 10 to
+   * 14 of ADR-0011 C-320: {@code gc_pause_max_ms}, {@code gc_pause_total_ms}, {@code
+   * heap_after_gc_permille}, {@code stall_max_ms}, {@code early}).
+   */
+  public Heartbeat heartbeat(UnaryOperator<Heartbeat.Builder> extra) {
     long prevT1;
     long prevT4;
     synchronized (lock) {
       prevT1 = lastAckT1;
       prevT4 = lastAckT4;
     }
-    Heartbeat hb =
+    Heartbeat.Builder hb =
         Heartbeat.newBuilder()
             .setT1Ms(clock.nowMs())
             .setPrevT1Ms(prevT1)
@@ -363,10 +372,10 @@ public final class FakeAgent implements AutoCloseable {
             .setLastTxSeq(batches.peekSeq(BatchKind.TRANSACTIONS) - 1)
             .setLastProfileSeq(batches.peekSeq(BatchKind.PROFILES) - 1)
             .setLastMetricSeq(batches.peekSeq(BatchKind.METRICS) - 1)
-            .setLastStatSeq(batches.peekSeq(BatchKind.STATS) - 1)
-            .build();
-    send(AgentMessage.newBuilder().setHeartbeat(hb).build());
-    return hb;
+            .setLastStatSeq(batches.peekSeq(BatchKind.STATS) - 1);
+    Heartbeat built = extra.apply(hb).build();
+    send(AgentMessage.newBuilder().setHeartbeat(built).build());
+    return built;
   }
 
   /**
@@ -380,7 +389,13 @@ public final class FakeAgent implements AutoCloseable {
 
   /** Sends a heartbeat and waits for its {@link HeartbeatAck} (matched by {@code t1}). */
   public Optional<HeartbeatAck> heartbeatRound(Duration timeout) {
-    Heartbeat hb = heartbeat();
+    return heartbeatRound(timeout, UnaryOperator.identity());
+  }
+
+  /** {@link #heartbeatRound(Duration)} of {@link #heartbeat(UnaryOperator)}. */
+  public Optional<HeartbeatAck> heartbeatRound(
+      Duration timeout, UnaryOperator<Heartbeat.Builder> extra) {
+    Heartbeat hb = heartbeat(extra);
     return awaitServerMessage(
             m -> m.hasHeartbeatAck() && m.getHeartbeatAck().getT1Ms() == hb.getT1Ms(), timeout)
         .map(ServerMessage::getHeartbeatAck);

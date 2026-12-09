@@ -287,9 +287,11 @@ class SchemaApplyIT {
             migrator.scalar(
                 "SELECT type FROM system.columns WHERE database = 'argos' AND table = 'profile_step'"
                     + " AND name = 'type'"))
+        .as("the V001 step type extended in place by V008 (ADR-0011 C-310)")
         .isEqualTo(
             "Enum8('SQL' = 1, 'DBC' = 2, 'COMMIT' = 3, 'ROLLBACK' = 4, 'HTTP' = 5, 'METHOD' = 6,"
-                + " 'ASYNC' = 7, 'ERROR' = 8, 'STACK' = 9, 'MESSAGE' = 10, 'SUMMARY' = 11)");
+                + " 'ASYNC' = 7, 'ERROR' = 8, 'STACK' = 9, 'MESSAGE' = 10, 'SUMMARY' = 11,"
+                + " 'JDBC_ISSUE' = 12)");
     assertThat(
             migrator.scalar(
                 "SELECT type FROM system.columns WHERE database = 'argos' AND table = 'sql_stat_1m'"

@@ -5,6 +5,8 @@ import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.hash.Xxh3;
 import io.argos.agent.core.trace.Dictionary;
+import io.argos.sql.SqlDialect;
+import io.argos.sql.SqlNormalizer;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;

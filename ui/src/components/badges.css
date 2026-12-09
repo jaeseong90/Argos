@@ -49,6 +49,17 @@
   background: var(--status-down);
 }
 
+/* BUSY (ADR-0011 C-320, docs/15 §6.4): alive but paused; purple with an hourglass instead of the
+   dot, so it reads apart from the yellow "Suspected down" without the colour. */
+.status-badge--busy {
+  color: var(--status-busy-text);
+}
+
+.status-badge--busy .status-badge__hourglass {
+  color: var(--status-busy);
+  font-size: 0.85em;
+}
+
 /* WARN: the base (UP) colour with an orange border (docs/15 §6.4). */
 .status-badge--warn {
   border: 2px solid var(--status-warn);

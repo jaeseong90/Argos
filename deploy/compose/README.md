@@ -69,6 +69,7 @@ use `compose.demo.yaml` and the profile. A production installation never sets th
 | `compose.yaml` | The three services, networks `front` and `back` (internal), four volumes, secrets, health checks and start order. Host ports 8080 and 9100 only |
 | `compose.unattended.yaml` | Unattended setup: the first administrator from `secrets/admin_password` (`ARGOS_UNATTENDED=true`) |
 | `compose.mgmt.yaml` | Publishes the management port on `127.0.0.1:8081` (`ARGOS_MGMT_EXPOSE=true`) |
+| `compose.snmp-traps.yaml` | Publishes the SNMP trap listener: host UDP `${ARGOS_SNMP_TRAP_BIND:-0.0.0.0}:${ARGOS_SNMP_TRAP_PORT:-162}` to container `9162/udp` (`ARGOS_SNMP_TRAPS=true`; the listener itself is turned on in the UI). See [SNMP traps](../../docs/install/compose.md#18-snmp-traps) |
 | `compose.demo.yaml` | Demo profile (`ARGOS_DEMO_MODE=true`, `argos-env-init.sh --demo`): the server in demo mode without TLS files, and `demo-db`, `sample-app-a` (order-api), `sample-app-b` (payment-api) and `load-generator` on the internal network only, with the profile `demo` |
 | `config/demo/` | Demo agent configuration (`argos-agent.yml`, the production defaults) and the applications the server registers in demo mode (`bootstrap-apps.yaml`); no secret |
 | `compose.proxy.yaml`, `config/proxy/nginx.conf` | Optional nginx reverse proxy with TLS on 443 (`ARGOS_PROXY=true`); an example checked with `docker compose config` |

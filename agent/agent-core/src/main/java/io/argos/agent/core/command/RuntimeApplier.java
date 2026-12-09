@@ -8,6 +8,7 @@ import io.argos.agent.core.config.AppPackages;
 import io.argos.agent.core.config.ConfigKeys;
 import io.argos.agent.core.config.HttpSettings;
 import io.argos.agent.core.config.KeySpec;
+import io.argos.agent.core.jdbc.JdbcLeakSettings;
 import io.argos.agent.core.log.AgentLogger;
 import io.argos.agent.core.logs.LogSettings;
 import io.argos.agent.core.masking.Masker;
@@ -50,8 +51,9 @@ import java.util.TreeSet;
  *       Masker} (add-only, enforced by the gate);
  *   <li>{@code commands.*}: read by the command handlers and the cooldown at each command ({@code
  *       commands.env-dump.mask-patterns} add-only, enforced by the gate);
- *   <li>{@code metrics.interval-seconds}, {@code active.snapshot-interval-seconds}: read by {@code
- *       argos-metrics} from the configuration in force at each tick;
+ *   <li>{@code metrics.interval-seconds}, {@code active.snapshot-interval-seconds}, {@code
+ *       active.detail-min-ms} (C-319): read by {@code argos-metrics} from the configuration in
+ *       force at each tick;
  *   <li>{@code metrics.micrometer.enabled}: read by {@code argos-metrics} from the configuration in
  *       force at each collection (ADR-0010 C-279 A (4));
  *   <li>{@code transaction.max-duration-ms}: the {@code argos-watch} enforcer;
@@ -62,7 +64,9 @@ import java.util.TreeSet;
  *       remote {@code transaction.slow-stack.enabled=true} also re-enables a sampler that disabled
  *       itself over its cost budget;
  *   <li>{@code logs.*} (and {@code capture.remote-ip}, the IP mode of log masking): a new {@code
- *       LogSettings} for the log collector (ADR-0010 C-280).
+ *       LogSettings} for the log collector (ADR-0010 C-280);
+ *   <li>{@code jdbc.*}: new {@code JdbcLeakSettings} for the JDBC resource tracker, the kill switch
+ *       {@code jdbc.leak.enabled} included (10 §20.4, ADR-0011 C-312; no retransformation).
  * </ul>
  *
  * Every other key is read once at agent start: {@link #appliesAtRunTime} is false and the apply
@@ -142,10 +146,12 @@ public final class RuntimeApplier {
         || key.equals(ConfigKeys.METRICS_INTERVAL_SECONDS)
         || key.equals(ConfigKeys.METRICS_MICROMETER_ENABLED)
         || key.equals(ConfigKeys.ACTIVE_SNAPSHOT_INTERVAL_SECONDS)
+        || key.equals(ConfigKeys.ACTIVE_DETAIL_MIN_MS)
         || key.equals(ConfigKeys.TRANSACTION_MAX_DURATION_MS)
         || key.equals(ConfigKeys.INSTRUMENTATION_APP_PACKAGES)
         || key.startsWith("transaction.slow-stack.")
-        || key.startsWith("logs.");
+        || key.startsWith("logs.")
+        || key.startsWith("jdbc.");
   }
 
   /**
@@ -225,6 +231,10 @@ public final class RuntimeApplier {
         && (anyStartsWith(changed, "logs.") || changed.contains(ConfigKeys.CAPTURE_REMOTE_IP))) {
       // ADR-0010 C-280: the gate, rate, masking keys, MDC keys and the IP mode of log masking.
       tracer.logs().settings(LogSettings.of(next));
+    }
+    if (tracer != null && anyStartsWith(changed, "jdbc.")) {
+      // ADR-0011 C-312: JDBC resource tracking settings (kill switch included), no retransform.
+      tracer.jdbcSettings(JdbcLeakSettings.of(next));
     }
     return changed;
   }

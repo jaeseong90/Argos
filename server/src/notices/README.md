@@ -34,6 +34,7 @@ never download anything. Do not edit or reformat them (the SHA-256 is that of th
 | `grpc-java-NOTICE.txt` | <https://github.com/grpc/grpc-java/blob/v1.85.1/NOTICE.txt> (`v1.85.1`) | every `io.grpc` module | `d891421cec918666dce9dc4516dad6a76557d12203fec121662efff365e72d63` |
 | `perfmark-NOTICE.txt` | <https://github.com/perfmark/perfmark/blob/v0.27.0/NOTICE> (`v0.27.0`) | `io.perfmark:perfmark-api` | `7fd15f7217ae4bb4f9b7000b709dbe05f90caf2387c707bfe3a1840e0fc11a4c` |
 | `prometheus-client_java-NOTICE.txt` | <https://github.com/prometheus/client_java/blob/v1.7.0/NOTICE> (`v1.7.0`) | every `io.prometheus` module (`prometheus-metrics-*`) | `3ac53f224952affb6160f29912f6be7472219dd2089f7e2474072ed4f39c230c` |
+| `snmp4j-NOTICE.txt` | `snmp4j-3.13.2/NOTICE` of <https://snmp.app/dist/release/org/snmp4j/snmp4j/3.13.2/snmp4j-3.13.2-distribution.tar.gz> (the release distribution; SNMP4J has no public repository) | `org.snmp4j:snmp4j` (network device monitoring, ADR-0011 C-307 (11)) | `406940068b08f0d779f52245259e3013422c42aba839f64eeb9bd258414d4bce` (upstream CRLF line endings stored as LF by `.gitattributes`; upstream file `873d7f578f10260f263300abc0dacc344095812adcbde28f62662af80af69995`) |
 
 Why these and no others (checked for the 2026-11 dependency set of the server):
 
@@ -41,7 +42,7 @@ Why these and no others (checked for the 2026-11 dependency set of the server):
   protobuf-java, ASM, Reactive Streams, zstd-jni and mssql-jdbc (ADR-0011 C-295 (4)). `animal-sniffer-annotations` is
   `Apache-2.0 OR MIT` and is used under Apache-2.0.
 - Apache-2.0 projects with a NOTICE file in their repository whose jars carry none: Netty, gRPC,
-  PerfMark and the Prometheus Java client. ClickHouse Java, Guava, Gson, HikariCP, Bucket4j,
+  PerfMark, the Prometheus Java client and SNMP4J (in its release distribution). ClickHouse Java, Guava, Gson, HikariCP, Bucket4j,
   RoaringBitmap, lz4-java, SnakeYAML, Flyway and proto-google-common-protos
   (googleapis/sdk-platform-java) have none at the bundled tags.
 - Netty's NOTICE names third-party code it contains. The texts of the components under a license

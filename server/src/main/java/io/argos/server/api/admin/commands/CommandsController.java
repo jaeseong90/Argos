@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.admin.commands;
 
+import io.argos.server.admin.command.CommandKind;
 import io.argos.server.admin.command.CommandRouter;
 import io.argos.server.api.Envelope;
 import io.argos.server.api.apps.AppScope;
@@ -9,6 +10,8 @@ import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
 import io.argos.server.api.openapi.ArgosLimits;
 import io.argos.server.api.openapi.ArgosSource;
+import io.argos.server.api.transactions.ActiveProfileView;
+import io.argos.server.api.transactions.ActiveProfileViews;
 import io.argos.server.audit.Actor;
 import io.argos.server.audit.AuditEvent;
 import io.argos.server.auth.ArgosPrincipal;
@@ -45,10 +48,12 @@ public class CommandsController {
 
   private final CommandRouter commands;
   private final AppScope scope;
+  private final ActiveProfileViews profiles;
 
-  public CommandsController(CommandRouter commands, AppScope scope) {
+  public CommandsController(CommandRouter commands, AppScope scope, ActiveProfileViews profiles) {
     this.commands = commands;
     this.scope = scope;
+    this.profiles = profiles;
   }
 
   /** Requests a command. */
@@ -61,14 +66,18 @@ public class CommandsController {
       summary = "Request a command of an instance",
       description =
           "Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis,"
-              + " loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run,"
+              + " loaded_classes, active_profile: operator; reload_config, env_dump, heap_histogram,"
+              + " gc_run,"
               + " heap_dump: admin, 403 otherwise) and sends it on the instance's agent session."
               + " heap_dump cools down 30 minutes per instance, is refused by an agent without"
               + " diagnostics.heap-dump.enabled (failed, error disabled) and is followed through GET"
               + " /instances/{instanceId}/heap-dumps (409 invalid_state with details.artifacts"
               + " storage_full when the heap dump storage is full). thread_stack takes"
               + " exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional"
-              + " args.prefix (a package prefix); the others take no args. heap_histogram and"
+              + " args.prefix (a package prefix); active_profile exactly args.tx_id (digits) of a"
+              + " transaction in the instance's latest active snapshot (409 invalid_state with"
+              + " details.tx_id not_active otherwise, ADR-0011 C-319); the others take no args."
+              + " active_profile cools down 1 second per instance. heap_histogram and"
               + " gc_run cool down 10 minutes per instance (429 rate_limited with details.type"
               + " cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline"
               + " without a"
@@ -123,8 +132,11 @@ public class CommandsController {
           "The decrypted result of a done command for its requester or an administrator (the"
               + " result of reload_config and env_dump for administrators only). format=json"
               + " (default) parses a thread dump or stack into threads[] and deadlocks[], other"
-              + " results come as text; format=text returns every result as text. Viewing is"
-              + " audited (COMMAND_RESULT_VIEWED; SENSITIVE_VIEW for env_dump and thread dumps)."
+              + " results come as text; format=text returns every result as text, except"
+              + " active_profile, which always comes as active_profile (steps with names, running"
+              + " steps marked, bind values by the transaction detail's pii.view rule) and never"
+              + " as raw text. Viewing is audited (COMMAND_RESULT_VIEWED; SENSITIVE_VIEW for"
+              + " env_dump, thread dumps and active_profile results that show full bind values)."
               + " 409 invalid_state when the command has no result.")
   @ArgosLimits(timeoutS = 10)
   @ArgosSource({"postgres:commands", "postgres:command_results"})
@@ -138,9 +150,13 @@ public class CommandsController {
     UUID id = ObjectAccessPolicy.requireUuidV4(commandId, "commandId");
     // The application of the command's instance before anything is decrypted or audited.
     scope.checkInstance(commands.find(principal, id).instanceId());
-    return Envelope.of(
-        CommandDtos.CommandResultView.of(
-            commands.result(principal, Actor.user(principal, request), id, format)));
+    Actor actor = Actor.user(principal, request);
+    CommandRouter.ResultView view = commands.result(principal, actor, id, format);
+    ActiveProfileView profile =
+        view.kind() == CommandKind.ACTIVE_PROFILE
+            ? profiles.view(id, view.command().instanceId(), view.text(), principal, actor)
+            : null;
+    return Envelope.of(CommandDtos.CommandResultView.of(view, profile));
   }
 
   /** The cooldowns of an instance's commands. */

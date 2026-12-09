@@ -11,7 +11,9 @@
 //   - SqlStat: dbc_wait_sum_us = 9 removed and reserved (ADR-0007 C-68); buckets = 10,
 //     optional sum_exec_us = 11, optional sum_fetch_us = 12 added; ExtStat.buckets = 9 added
 //     (DSN-13-03, 13 §18, ADR-0010 C-101);
-//   - TransactionProfile.kind = 6 added (ADR-0010 C-138).
+//   - TransactionProfile.kind = 6 added (ADR-0010 C-138);
+//   - TransactionRecord.jdbc_issue_flags = 38: 11 §4.3 numbers it 37, which flags already holds
+//     (JENNIFER P0, C-310).
 //
 // Missing values (C-4, D-23): only optional fields express "not measured" (cpu_time_us,
 // alloc_bytes, SqlStat.sum_exec_us, sum_fetch_us); every other numeric 0 is the value 0. Time:
@@ -136,6 +138,9 @@ message TransactionRecord {
   uint64 app_version_id = 36;
   // ADR-0007 C-69 bits: 1 = virtual thread, 2 = leaked, 4 = summarized; other bits reserved (0).
   uint32 flags = 37;
+  // Additive (JENNIFER P0, C-310): JdbcIssueKind bits found in this transaction, bit
+  // 1 << (kind - 1). 0: none. An older server ignores it.
+  uint32 jdbc_issue_flags = 38;
 }
 
 // Total steps of all profiles <= 50,000.
@@ -187,6 +192,12 @@ message ProfileStep {
   uint32 batch_size = 15;
   // Folded consecutive repeats (same name_id and type). 0 or 1: a single step.
   uint32 repeat_count = 16;
+  // JDBC_ISSUE step (additive, C-310, 10 §20.1), <= 8 per transaction, added when judged
+  // (parent_seq = the SQL or DBC step that caused it, 0 if unknown): status = JdbcIssueKind value,
+  // name_id = SQL_TEXT (sql_id of the Statement) or POOL (connection issues), target_id = DB_TARGET,
+  // rows = count (open Statements, fetched rows), elapsed_us = time the connection was held
+  // (saturates at u32 max), start_offset_us = borrow time, frame_ids = acquisition stack
+  // (jdbc.leak.capture-stack only, <= 30). detail, fetch_us, failure and error stay empty.
 }
 
 message MetricBatch {
@@ -338,6 +349,20 @@ message ActiveTransaction {
   // Mode applied (as TransactionRecord).
   string user_id = 11;
   bytes remote_ip = 12;
+  // Additive (JENNIFER P0, C-319, 10 §20.2): detail of the current work. Empty for IN_METHOD and
+  // IN_ASYNC. An older server ignores them.
+  // Elapsed time since the current SQL, outgoing call, connection wait or fetch started.
+  uint32 step_elapsed_ms = 13;
+  // SQL, DBC_WAIT, FETCH: DB_TARGET; HTTP: HOST.
+  uint64 step_target_id = 14;
+  // IN_FETCH: rows read so far; otherwise 0.
+  uint32 step_rows = 15;
+  // <= 512 B. HTTP: "METHOD /path" (no query; path masked like xlog url_path). SQL: bind values
+  // (mode applied, <= 16) only when capture.sql-parameters != masked and the current step has run
+  // for >= active.detail-min-ms (default 1,000). Otherwise empty.
+  string step_detail = 16;
+  // SQL statements this transaction has executed so far.
+  uint32 sql_count = 17;
 }
 
 enum ActiveState {
@@ -347,6 +372,9 @@ enum ActiveState {
   IN_DBC_WAIT = 3;
   IN_HTTP = 4;
   IN_ASYNC = 5;
+  // Additive (C-319): executeQuery returned and the ResultSet is being read (state_name_id =
+  // sql_id).
+  IN_FETCH = 6;
 }
 
 // Additive (ADR-0010 C-280, 11 §4.3, protocol_version stays 1): application log lines of one

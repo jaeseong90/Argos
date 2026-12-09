@@ -45,8 +45,10 @@ import javax.management.openmbean.CompositeData;
  * class) has no GC events: {@link #install} returns false with one INFO line and the GC metrics
  * stay as they are.
  *
- * <p>Off ({@code metrics.gc-events.enabled: false}): notifications are ignored at once (not
- * counted) and the queue is emptied at the next collection.
+ * <p>Off ({@code metrics.gc-events.enabled: false}): no event is queued (not counted) and the queue
+ * is emptied at the next collection. The listener is installed either way: every notification also
+ * feeds the heartbeat's liveness signals ({@link LivenessSignals}: pause length of the D-25 pause
+ * collectors and the heap after GC, 10 §20.3, ADR-0011 C-320), which do not depend on that setting.
  */
 public final class GcEvents implements NotificationListener {
   /** Events waiting for the next collection at most (about 25 s at 20 collections a second). */
@@ -67,6 +69,8 @@ public final class GcEvents implements NotificationListener {
   private final AtomicLong mapFailures = new AtomicLong();
   private final GcEventSelector selector = new GcEventSelector();
   private final GcNameMapper names;
+  private final LivenessSignals signals;
+  private volatile long maxHeapBytes = -1;
   private volatile boolean enabled = true;
   private volatile boolean installed;
   private volatile Set<String> heapPools = Collections.<String>emptySet();
@@ -76,7 +80,13 @@ public final class GcEvents implements NotificationListener {
 
   /** A recorder that maps collector names with {@code names} (its unknown-name WARN). */
   public GcEvents(GcNameMapper names) {
+    this(names, LivenessSignals.get());
+  }
+
+  /** A recorder that also feeds {@code signals} (null: none; tests). */
+  GcEvents(GcNameMapper names, LivenessSignals signals) {
     this.names = names == null ? new GcNameMapper() : names;
+    this.signals = signals;
   }
 
   /** Turns the events on or off (the configuration in force at each collection). */
@@ -121,6 +131,7 @@ public final class GcEvents implements NotificationListener {
       }
       heapPools = Collections.unmodifiableSet(heap);
       jvmStartMs = ManagementFactory.getRuntimeMXBean().getStartTime();
+      maxHeapBytes = Runtime.getRuntime().maxMemory();
       int count = 0;
       for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
         if (count >= MAX_COLLECTORS) {
@@ -172,7 +183,7 @@ public final class GcEvents implements NotificationListener {
    */
   @Override
   public void handleNotification(Notification notification, Object handback) {
-    if (!enabled || notification == null) {
+    if (notification == null) {
       return;
     }
     try {
@@ -186,10 +197,48 @@ public final class GcEvents implements NotificationListener {
       }
       GarbageCollectionNotificationInfo info =
           GarbageCollectionNotificationInfo.from((CompositeData) data);
+      GcInfo gc = info.getGcInfo();
+      if (gc != null) {
+        liveness(nz(info.getGcName()), gc.getDuration(), gc.getMemoryUsageAfterGc());
+      }
+      if (!enabled) {
+        return;
+      }
       offer(map(info));
     } catch (Throwable t) {
       mapFailures.incrementAndGet();
     }
+  }
+
+  /**
+   * Feeds the liveness signals of one collection (10 §20.3): its length when {@code collector} is a
+   * pause collector (D-25), and the heap used after it over the JVM's maximum heap.
+   */
+  void liveness(String collector, long durationMs, Map<String, MemoryUsage> after) {
+    LivenessSignals s = signals;
+    if (s == null) {
+      return;
+    }
+    if (names.map(collector).pause()) {
+      s.gcPause(durationMs);
+    }
+    if (after != null) {
+      long used = 0;
+      Set<String> heap = heapPools;
+      for (Map.Entry<String, MemoryUsage> e : after.entrySet()) {
+        if (e.getKey() != null && heap.contains(e.getKey()) && e.getValue() != null) {
+          used += Math.max(0L, e.getValue().getUsed());
+        }
+      }
+      if (!heap.isEmpty()) {
+        s.heapAfterGc(used, maxHeapBytes);
+      }
+    }
+  }
+
+  /** The maximum heap used for the heap-after-GC share (tests). */
+  void maxHeapBytes(long value) {
+    maxHeapBytes = value;
   }
 
   /** Queues {@code event}, or counts it as dropped when {@value #QUEUE_CAPACITY} are waiting. */

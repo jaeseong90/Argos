@@ -138,7 +138,7 @@ export const COLUMN_WIDTH = {
   numberWithDelta: 136,
   /** A table timestamp, "2026-12-03 07:57:47" (14px tabular figures). */
   datetime: 148,
-  /** A state badge ("Not responding"). */
+  /** A state badge ("Suspected down"). */
   status: 132,
   /** Minimum of a growing text column. */
   text: 160,

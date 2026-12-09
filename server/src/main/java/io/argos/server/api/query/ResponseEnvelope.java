@@ -75,6 +75,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
    * @param retentionExceeded whether part of the range is older than the raw retention (D-03)
    * @param outages collection outages in the range (D-18)
    * @param slowThresholdMs the slow threshold of the XLog status (14 §4.5)
+   * @param pauses BUSY periods in the range where {@code outages} is given (additive, ADR-0011
+   *     C-321), drawn apart from outages
    */
   @JsonPropertyOrder({
     "request_id",
@@ -89,7 +91,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
     "next_cursor",
     "retention_exceeded",
     "outages",
-    "slow_threshold_ms"
+    "slow_threshold_ms",
+    "pauses"
   })
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @Schema(
@@ -112,10 +115,12 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
       @JsonProperty("next_cursor") Optional<String> nextCursor,
       @JsonProperty("retention_exceeded") Boolean retentionExceeded,
       @JsonProperty("outages") List<Outage> outages,
-      @JsonProperty("slow_threshold_ms") Integer slowThresholdMs) {
+      @JsonProperty("slow_threshold_ms") Integer slowThresholdMs,
+      @JsonProperty("pauses") List<Pause> pauses) {
 
     public Meta {
       outages = outages == null ? null : List.copyOf(outages);
+      pauses = pauses == null ? null : List.copyOf(pauses);
     }
   }
 
@@ -148,6 +153,26 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
       @JsonProperty("to") Instant to,
       @JsonProperty("reason") @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String reason) {}
 
+  /**
+   * A pause (14 §4.4, ADR-0011 C-321): an instance was BUSY (alive, paused) and never lost.
+   *
+   * @param instanceId the instance
+   * @param from start
+   * @param to end, absent while it lasts
+   * @param cause {@code gc_pressure}, {@code stall} or {@code command}
+   * @param maxPauseMs the longest pause or stall the recovering heartbeat reported
+   */
+  @JsonPropertyOrder({"instance_id", "from", "to", "cause", "max_pause_ms"})
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(name = "QueryPause")
+  public record Pause(
+      @JsonProperty("instance_id") @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
+          Integer instanceId,
+      @JsonProperty("from") @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant from,
+      @JsonProperty("to") Instant to,
+      @JsonProperty("cause") String cause,
+      @JsonProperty("max_pause_ms") Long maxPauseMs) {}
+
   /** Builds an envelope. */
   public static final class Builder<T> {
 
@@ -164,6 +189,7 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
     private Optional<String> nextCursor;
     private Boolean retentionExceeded;
     private List<Outage> outages;
+    private List<Pause> pauses;
     private Integer slowThresholdMs;
 
     private Builder(T data) {
@@ -246,6 +272,12 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
       return this;
     }
 
+    /** {@code pauses}; an empty list is written as {@code []}. */
+    public Builder<T> pauses(List<Pause> value) {
+      this.pauses = value == null ? List.of() : value;
+      return this;
+    }
+
     /** {@code slow_threshold_ms}. */
     public Builder<T> slowThresholdMs(int value) {
       this.slowThresholdMs = value;
@@ -269,7 +301,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
               nextCursor,
               retentionExceeded,
               outages,
-              slowThresholdMs));
+              slowThresholdMs,
+              pauses));
     }
 
     private static Instant millis(Instant t) {

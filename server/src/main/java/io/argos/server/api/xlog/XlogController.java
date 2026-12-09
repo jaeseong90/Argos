@@ -115,6 +115,13 @@ public class XlogController {
           @RequestParam(value = "instance", required = false)
           List<Integer> instance,
       @RequestParam(value = "error", required = false) Boolean error,
+      @Parameter(
+              description =
+                  "JDBC resource issues (ADR-0011 C-310): true (any kind) or one of"
+                      + " connection_not_closed, statement_not_closed, resultset_not_closed,"
+                      + " commit_missing, fetch_excess, connection_held_long")
+          @RequestParam(value = "jdbc_issue", required = false)
+          String jdbcIssue,
       @RequestParam(value = "min_ms", required = false) Long minMs,
       @RequestParam(value = "max_ms", required = false) Long maxMs,
       @Parameter(description = "Most points, 1 to 100,000 (default 100,000)")
@@ -130,7 +137,7 @@ public class XlogController {
     }
     int max = QueryLimits.limit("limit", limit, XlogService.MAX_LIMIT, XlogService.MAX_LIMIT);
     XlogService.Filter filter =
-        xlog.filter(appId, from, to, kind, service, instance, error, minMs, maxMs);
+        xlog.filter(appId, from, to, kind, service, instance, error, minMs, maxMs, jdbcIssue);
     ResponseEnvelope<XlogPoints> envelope = xlog.points(filter, max);
     byte[] body = json.writeValueAsBytes(envelope);
     ResponseEntity.BodyBuilder response =
@@ -173,7 +180,8 @@ public class XlogController {
             body.instance(),
             body.error(),
             body.minMs(),
-            body.maxMs());
+            body.maxMs(),
+            body.jdbcIssue());
     return xlog.summary(filter);
   }
 

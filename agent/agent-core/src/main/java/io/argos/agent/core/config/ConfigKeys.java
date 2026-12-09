@@ -155,6 +155,29 @@ public final class ConfigKeys {
   /** The first key name of a Redis command in its operation text (ADR-0010 C-279 A (1)). */
   public static final String REDIS_CAPTURE_KEY = "redis.capture-key";
 
+  // --- jdbc.* (JENNIFER P0, 10 §20.4, ADR-0011 C-309 to C-312) -------------------------------
+  /** JDBC resource tracking as a whole (kill switch; SQL and DBC steps stay). */
+  public static final String JDBC_LEAK_ENABLED = "jdbc.leak.enabled";
+
+  /** CONNECTION_HELD_LONG threshold in milliseconds. */
+  public static final String JDBC_LEAK_HELD_THRESHOLD_MS = "jdbc.leak.held-threshold-ms";
+
+  /** Acquisition stacks of borrows: {@code off}, {@code on-leak} or {@code sampled}. */
+  public static final String JDBC_LEAK_CAPTURE_STACK = "jdbc.leak.capture-stack";
+
+  /** COMMIT_MISSING judgment. */
+  public static final String JDBC_LEAK_COMMIT_MISSING_ENABLED = "jdbc.leak.commit-missing.enabled";
+
+  /** POOL names without COMMIT_MISSING judgment. */
+  public static final String JDBC_LEAK_COMMIT_MISSING_IGNORE_POOLS =
+      "jdbc.leak.commit-missing.ignore-pools";
+
+  /** Profiles forced per minute for transactions with a JDBC resource issue. */
+  public static final String JDBC_LEAK_PROFILE_PER_MINUTE = "jdbc.leak.profile-per-minute";
+
+  /** FETCH_EXCESS threshold: rows fetched by one statement execution. */
+  public static final String JDBC_FETCH_EXCESS_ROWS = "jdbc.fetch.excess-rows";
+
   // --- buffer.*, sender.* ---------------------------------------------------------------------
   public static final String TRANSACTION_CAPACITY = "buffer.transaction.capacity";
   public static final String BUFFER_MAX_AGE_SECONDS = "buffer.max-age-seconds";
@@ -186,6 +209,9 @@ public final class ConfigKeys {
   public static final String STATS_WINDOW_SECONDS = "stats.window-seconds";
   public static final String STATS_MAX_KEYS = "stats.max-keys";
   public static final String ACTIVE_SNAPSHOT_INTERVAL_SECONDS = "active.snapshot-interval-seconds";
+
+  /** Least step elapsed time before an active item carries its step detail (C-319, 10 §20.4). */
+  public static final String ACTIVE_DETAIL_MIN_MS = "active.detail-min-ms";
 
   // --- sql.* ----------------------------------------------------------------------------------
   public static final String SQL_MAX_LENGTH = "sql.max-length";
@@ -283,10 +309,11 @@ public final class ConfigKeys {
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
+          + " active.detail-min-ms,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
           + " metrics.micrometer.enabled, metrics.gc-events.enabled,"
-          + " diagnostics.crash-log.enabled";
+          + " diagnostics.crash-log.enabled, jdbc.leak.**, jdbc.fetch.*";
 
   private static final Map<String, KeySpec> SPECS = new LinkedHashMap<String, KeySpec>();
   private static final List<KeySpec> FAMILIES = new ArrayList<KeySpec>();
@@ -619,6 +646,60 @@ public final class ConfigKeys {
                 "Adds the first key name (never a value) to a Redis command's operation text.")
             .remote(KeySpec.Remote.N));
 
+    // jdbc.* (JENNIFER P0, 10 §20.4)
+    add(
+        bool(
+                JDBC_LEAK_ENABLED,
+                "true",
+                "JDBC resource tracking (connection, statement and commit leaks); SQL steps stay.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                JDBC_LEAK_HELD_THRESHOLD_MS,
+                "60000",
+                5_000,
+                3_600_000,
+                "A borrowed connection held longer is reported as held long.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        enumeration(
+                JDBC_LEAK_CAPTURE_STACK,
+                "on-leak",
+                "Acquisition stack of borrows: off, on-leak or sampled.",
+                "off",
+                "on-leak",
+                "sampled")
+            .remote(KeySpec.Remote.Y));
+    add(
+        bool(
+                JDBC_LEAK_COMMIT_MISSING_ENABLED,
+                "true",
+                "Reports a write returned to the pool without commit or rollback.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        list(
+                JDBC_LEAK_COMMIT_MISSING_IGNORE_POOLS,
+                "",
+                "Pool names without the missing-commit check.")
+            .items(32, 256)
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                JDBC_LEAK_PROFILE_PER_MINUTE,
+                "60",
+                0,
+                10_000,
+                "Profiles sent per minute for transactions with a JDBC resource issue.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                JDBC_FETCH_EXCESS_ROWS,
+                "10000",
+                100,
+                10_000_000,
+                "Rows fetched by one statement execution that count as an excessive fetch.")
+            .remote(KeySpec.Remote.Y));
+
     // buffer.*, sender.*
     add(
         integer(
@@ -706,6 +787,14 @@ public final class ConfigKeys {
                 1,
                 3600,
                 "Seconds between active transaction snapshots.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                ACTIVE_DETAIL_MIN_MS,
+                "1000",
+                0,
+                60_000,
+                "Step milliseconds before an active item carries its step detail.")
             .remote(KeySpec.Remote.Y));
 
     // sql.*

@@ -232,6 +232,28 @@ public final class ConsistencyChecks {
               "sum(sample_count)",
               "sum(sample_count)",
               List.of("entity_id", "name", "series_id"),
+              "toUInt32(0)"),
+          // The DBM statement statistics (ADR-0011 C-306): poll windows per signature, under
+          // app_id 0 like the generic store.
+          new Spec(
+              ROLLUP_1M,
+              "dbm_query_stat_1m",
+              "dbm_query_stat",
+              Bucket.MINUTE,
+              "true",
+              "count()",
+              "sum(windows)",
+              List.of("entity_id", "query_signature", "database", "user"),
+              "toUInt32(0)"),
+          new Spec(
+              ROLLUP_1H,
+              "dbm_query_stat_1h",
+              "dbm_query_stat_1m",
+              Bucket.HOUR,
+              "true",
+              "sum(windows)",
+              "sum(windows)",
+              List.of("entity_id", "query_signature", "database", "user"),
               "toUInt32(0)"));
 
   /**

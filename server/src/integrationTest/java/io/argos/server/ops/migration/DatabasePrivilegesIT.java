@@ -253,10 +253,20 @@ class DatabasePrivilegesIT {
     chDenied(writer, "CREATE TABLE argos.t_sec_76 (x UInt8) ENGINE = Memory");
     chDenied(writer, "DROP TABLE argos.app_stat_1m");
     chDenied(writer, "INSERT INTO argos.app_stat_1m (app_id) VALUES (1)");
+    // The refused DDL changed nothing: no new table, the dropped one still there. (A fixed table
+    // count of the whole schema went stale with every migration that added tables.)
     assertThat(
             MigrationApps.chCount(
-                env, "SELECT count() FROM system.tables WHERE database = 'argos'"))
-        .as("V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view")
-        .isEqualTo(31);
+                env,
+                "SELECT count() FROM system.tables WHERE database = 'argos' AND name = 't_sec_76'"))
+        .as("the writer's CREATE TABLE was refused")
+        .isZero();
+    assertThat(
+            MigrationApps.chCount(
+                env,
+                "SELECT count() FROM system.tables WHERE database = 'argos' AND name ="
+                    + " 'app_stat_1m'"))
+        .as("the writer's DROP TABLE was refused")
+        .isEqualTo(1);
   }
 }

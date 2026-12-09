@@ -81,6 +81,19 @@ public final class SqlState {
   /** True once {@link #paramWhitelist} was computed. */
   public boolean paramWhitelistKnown;
 
+  /**
+   * The borrow this statement was made on (10 §20.1, ADR-0011 C-309): set when the statement was
+   * created on a tracked connection ({@link ConnTrack#statementOpened}); null otherwise. JENNIFER
+   * P0 addition.
+   */
+  public ConnTrack owner;
+
+  /** Slot of this statement in {@link #owner}'s statements, -1 when counted only. */
+  public int ownerSlot = -1;
+
+  /** True once {@code Statement.close()} was seen for this statement object. */
+  public boolean closed;
+
   /** Rendered values by index - 1; null until the first one. */
   private String[] params;
 

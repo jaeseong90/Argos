@@ -31,6 +31,7 @@ export const COMMAND_PERMISSION: Readonly<Record<CommandType, Permission>> = {
   gc_run: 'commands.gc-run',
   loaded_classes: 'commands.loaded-classes',
   heap_dump: 'commands.heap-dump',
+  active_profile: 'commands.active-profile',
 };
 
 export interface CommandAccess {

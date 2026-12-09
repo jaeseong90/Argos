@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Publishes the SNMP trap listener (docs/24 section 8, ADR-0011 C-307 PD-1): host UDP
+# ${ARGOS_SNMP_TRAP_BIND:-0.0.0.0}:${ARGOS_SNMP_TRAP_PORT:-162} to container port 9162/udp.
+# argos-compose.sh adds this file when ARGOS_SNMP_TRAPS=true in .env; Compose has no conditional
+# ports. Without it no UDP port is published and smoke.sh refuses one.
+#
+# The listener itself stays off until an administrator turns it on (Settings > Network > SNMP
+# traps, or PUT /api/v1/admin/network/traps/settings). Devices must send to this host's address and
+# port; v1 and v2c traps need a trap credential (community and source range), v3 traps and informs
+# a v3 trap credential.
+#
+# Source address: a Linux Docker Engine keeps the sender's address for an IPv4 published port, so
+# traps match their device. On IPv6, Docker Desktop and senders on this host Docker rewrites the
+# source to the container gateway; Argos marks those traps source_rewritten and can match them only
+# by the v3 engine ID, the v1 agent-addr or snmpTrapAddress.0. The default bind 0.0.0.0 publishes
+# IPv4 only. See docs/install/compose.md "SNMP traps".
+
+services:
+  server:
+    ports:
+      - "${ARGOS_SNMP_TRAP_BIND:-0.0.0.0}:${ARGOS_SNMP_TRAP_PORT:-162}:9162/udp"

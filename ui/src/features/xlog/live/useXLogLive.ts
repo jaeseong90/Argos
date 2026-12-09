@@ -104,6 +104,7 @@ function pointFilterOf(filters: XlogPointFilters): LivePointFilter {
     ...(filters.error === undefined ? {} : { error: filters.error }),
     ...(filters.minMs === undefined ? {} : { minMs: filters.minMs }),
     ...(filters.maxMs === undefined ? {} : { maxMs: filters.maxMs }),
+    ...(filters.jdbcIssue === undefined ? {} : { jdbcIssue: filters.jdbcIssue }),
   };
 }
 

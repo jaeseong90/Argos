@@ -13,6 +13,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { jdbcIssueKindKey } from '../../api/jdbcIssues';
 import {
   CompositionBar,
   CompositionSwatch,
@@ -79,6 +80,30 @@ export function StatusPill({ detail }: { readonly detail: TransactionDetail }) {
       ) : status > 0 ? (
         <span className="tx-status__label">{t('tx:head.statusOk')}</span>
       ) : null}
+    </span>
+  );
+}
+
+/**
+ * The JDBC resource issues of the transaction (xlog.jdbc_issues, ADR-0011 C-310, docs/15 §9.4) as
+ * one warning pill with the kind names; nothing when the transaction has none.
+ */
+export function JdbcIssuePill({ detail }: { readonly detail: TransactionDetail }) {
+  const { t } = useTranslation(['common', 'tx']);
+  const kinds = detail.flags.jdbc_issues;
+  if (kinds.length === 0) {
+    return null;
+  }
+  return (
+    <span
+      className="tx-status tx-status--warning"
+      data-testid="transaction-jdbc-issues"
+      data-kinds={kinds.join(',')}
+    >
+      <span className="tx-status__label">{t('tx:jdbc.pill')}</span>
+      <span>
+        {kinds.map((kind) => t(`common:term.jdbcIssue.kind.${jdbcIssueKindKey(kind)}`)).join(', ')}
+      </span>
     </span>
   );
 }
@@ -298,6 +323,7 @@ export function HeaderCard({
     >
       <div className="tx-head__top">
         <StatusPill detail={detail} />
+        <JdbcIssuePill detail={detail} />
         <h1 className="tx-head__title">
           <span className="visually-hidden">{t('tx:page.title')} </span>
           <SafeText value={detail.service} mono data-testid="transaction-service" />

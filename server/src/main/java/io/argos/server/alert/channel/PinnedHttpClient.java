@@ -18,17 +18,20 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 
 /**
- * The HTTP client of webhook and Slack deliveries (16 §8.1 steps 6 and 7, SEC-51): HTTP/1.1 {@code
- * POST} over a JDK socket to the <em>pinned</em> address of a {@link Destination}, never a new name
- * lookup (DNS rebinding). For https the TLS session uses the original host name for SNI and for the
- * certificate's host name check, and the {@code Host} header carries it too.
+ * The HTTP client of every HTTP notification channel (16 §8.1 steps 6 and 7, §8.7, SEC-51,
+ * SEC-126): HTTP/1.1 {@code POST} (or {@code PUT} for a templated webhook) over a JDK socket to the
+ * <em>pinned</em> address of a {@link Destination}, never a new name lookup (DNS rebinding). For
+ * https the TLS session uses the original host name for SNI and for the certificate's host name
+ * check, and the {@code Host} header carries it too.
  *
  * <ul>
  *   <li>Redirects are never followed: a 3xx answer is the failure {@code redirect}.
  *   <li>Connect within 3 seconds, everything (connect, TLS, request, response head) within the
  *       total time limit ({@code argos.alert.webhook.timeout}, 5 seconds).
- *   <li>The response body is read and discarded, at most 64 KB; it is never stored, logged or
- *       shown. Only the status code and the duration are reported ({@link HttpOutcome}).
+ *   <li>The response body is read, at most 64 KB, and discarded, or handed to the channel for its
+ *       success check (Telegram {@code ok}, a templated webhook's success literal) and then
+ *       dropped; it is never stored, logged or shown. Only the status code and the duration are
+ *       recorded.
  *   <li>One request per connection ({@code Connection: close}).
  * </ul>
  */
@@ -64,6 +67,51 @@ public final class PinnedHttpClient {
   public record HttpOutcome(int status, long durationMs) {}
 
   /**
+   * One request (12 §5.14.2).
+   *
+   * @param method {@code POST} or {@code PUT}
+   * @param requestTarget the path and query to send, or null for the destination URL's own; a
+   *     Telegram request path holds the bot token (never logged, never part of an exception)
+   * @param headers extra request headers (names and values without CR or LF)
+   * @param contentType the body's media type
+   * @param body the body
+   * @param readBody keep the response body (at most {@link #MAX_BODY_BYTES}) for the caller's check
+   *     (Telegram {@code ok}, a templated webhook's success literal); it is never stored, logged or
+   *     shown
+   */
+  @SuppressWarnings("ArrayRecordComponent") // a one-shot carrier, never compared or hashed
+  public record HttpRequest(
+      String method,
+      String requestTarget,
+      Map<String, String> headers,
+      String contentType,
+      byte[] body,
+      boolean readBody) {
+
+    @Override
+    public String toString() {
+      return "HttpRequest[" + method + ", " + body.length + " bytes]";
+    }
+  }
+
+  /**
+   * The final answer of a request, whatever its status.
+   *
+   * @param status the HTTP status
+   * @param durationMs the duration
+   * @param retryAfter the {@code Retry-After} wait (seconds or an HTTP date), or null
+   * @param body the response body when the request asked for it (at most 64 KB), else empty
+   */
+  @SuppressWarnings("ArrayRecordComponent") // a one-shot carrier, never compared or hashed
+  public record HttpResponse(int status, long durationMs, Duration retryAfter, byte[] body) {
+
+    @Override
+    public String toString() {
+      return "HttpResponse[" + status + "]";
+    }
+  }
+
+  /**
    * Posts {@code body} to {@code destination}.
    *
    * @param headers extra request headers (names and values without CR or LF)
@@ -74,9 +122,39 @@ public final class PinnedHttpClient {
   public HttpOutcome post(
       Destination destination, Map<String, String> headers, String contentType, byte[] body)
       throws DeliveryException {
+    HttpResponse response =
+        exchange(destination, new HttpRequest("POST", null, headers, contentType, body, false));
+    int status = response.status();
+    if (status >= 200 && status < 300) {
+      return new HttpOutcome(status, response.durationMs());
+    }
+    if (status >= 300 && status < 400) {
+      throw DeliveryException.permanent("redirect", status);
+    }
+    throw DeliveryException.ofStatus("http_status", status, response.retryAfter());
+  }
+
+  /**
+   * Sends {@code request} to {@code destination} and returns the final answer, whatever its status
+   * (a 3xx is returned too and never followed). Transport failures are exceptions: {@code
+   * connect_timeout}, {@code connect_failed}, {@code tls_failed}, {@code timeout} and {@code
+   * io_error} are transient, {@code protocol_error} is permanent.
+   */
+  public HttpResponse exchange(Destination destination, HttpRequest request)
+      throws DeliveryException {
     long start = System.nanoTime();
     long deadline = start + total.toNanos();
-    byte[] head = requestHead(destination, headers, contentType, body.length);
+    byte[] body = request.body();
+    String target =
+        request.requestTarget() == null ? destination.requestTarget() : request.requestTarget();
+    byte[] head =
+        requestHead(
+            request.method(),
+            target,
+            destination,
+            request.headers(),
+            request.contentType(),
+            body.length);
     Socket raw = new Socket();
     Socket socket = raw;
     try {
@@ -85,9 +163,9 @@ public final class PinnedHttpClient {
             (int) Math.max(1, Math.min(CONNECT_TIMEOUT.toMillis(), remainingMs(deadline)));
         raw.connect(new InetSocketAddress(destination.pinned(), destination.port()), connectMs);
       } catch (SocketTimeoutException e) {
-        throw new DeliveryException("connect_timeout");
+        throw DeliveryException.transientFailure("connect_timeout", null);
       } catch (IOException e) {
-        throw new DeliveryException("connect_failed");
+        throw DeliveryException.transientFailure("connect_failed", null);
       }
       if (destination.https()) {
         try {
@@ -101,14 +179,15 @@ public final class PinnedHttpClient {
           socket = ssl;
           ssl.startHandshake();
         } catch (SocketTimeoutException e) {
-          throw new DeliveryException("timeout");
+          throw DeliveryException.transientFailure("timeout", null);
         } catch (SSLException e) {
-          throw new DeliveryException("tls_failed");
+          throw DeliveryException.transientFailure("tls_failed", null);
         } catch (IOException e) {
-          throw new DeliveryException("tls_failed");
+          throw DeliveryException.transientFailure("tls_failed", null);
         }
       }
-      int status;
+      Head answer;
+      byte[] responseBody;
       try {
         socket.setSoTimeout(timeoutMs(deadline));
         OutputStream out = socket.getOutputStream();
@@ -116,23 +195,17 @@ public final class PinnedHttpClient {
         out.write(body);
         out.flush();
         InputStream in = new BufferedInputStream(socket.getInputStream(), 8192);
-        status = readStatus(socket, in, deadline);
-        discardBody(socket, in, deadline);
+        answer = readStatus(socket, in, deadline);
+        responseBody = readBody(socket, in, deadline, request.readBody());
       } catch (SocketTimeoutException e) {
-        throw new DeliveryException("timeout");
+        throw DeliveryException.transientFailure("timeout", null);
       } catch (SSLException e) {
-        throw new DeliveryException("tls_failed");
+        throw DeliveryException.transientFailure("tls_failed", null);
       } catch (IOException e) {
-        throw new DeliveryException("io_error");
+        throw DeliveryException.transientFailure("io_error", null);
       }
       long durationMs = (System.nanoTime() - start) / 1_000_000L;
-      if (status >= 200 && status < 300) {
-        return new HttpOutcome(status, durationMs);
-      }
-      if (status >= 300 && status < 400) {
-        throw new DeliveryException("redirect", status);
-      }
-      throw new DeliveryException("http_status", status);
+      return new HttpResponse(answer.status(), durationMs, answer.retryAfter(), responseBody);
     } finally {
       try {
         socket.close();
@@ -143,14 +216,35 @@ public final class PinnedHttpClient {
   }
 
   private byte[] requestHead(
-      Destination destination, Map<String, String> headers, String contentType, int length) {
+      String method,
+      String target,
+      Destination destination,
+      Map<String, String> headers,
+      String contentType,
+      int length) {
+    if (!"POST".equals(method) && !"PUT".equals(method)) {
+      throw new IllegalArgumentException("method");
+    }
+    if (!safe(target) || target.indexOf(' ') >= 0 || !target.startsWith("/")) {
+      throw new IllegalArgumentException("request target");
+    }
     StringBuilder sb = new StringBuilder(256);
-    sb.append("POST ").append(destination.requestTarget()).append(" HTTP/1.1\r\n");
+    sb.append(method).append(' ').append(target).append(" HTTP/1.1\r\n");
     header(sb, "Host", destination.hostHeader());
-    header(sb, "User-Agent", userAgent);
+    boolean ownAgent = false;
+    boolean ownAccept = false;
+    for (String name : headers.keySet()) {
+      ownAgent |= "user-agent".equalsIgnoreCase(name);
+      ownAccept |= "accept".equalsIgnoreCase(name);
+    }
+    if (!ownAgent) {
+      header(sb, "User-Agent", userAgent);
+    }
     header(sb, "Content-Type", contentType);
     header(sb, "Content-Length", Integer.toString(length));
-    header(sb, "Accept", "*/*");
+    if (!ownAccept) {
+      header(sb, "Accept", "*/*");
+    }
     header(sb, "Connection", "close");
     for (Map.Entry<String, String> e : headers.entrySet()) {
       header(sb, e.getKey(), e.getValue());
@@ -176,8 +270,11 @@ public final class PinnedHttpClient {
     return true;
   }
 
+  /** The status and {@code Retry-After} of a final response head. */
+  private record Head(int status, Duration retryAfter) {}
+
   /** Reads response heads until a final (non-1xx) status; the head is bounded. */
-  private static int readStatus(Socket socket, InputStream in, long deadline)
+  private static Head readStatus(Socket socket, InputStream in, long deadline)
       throws IOException, DeliveryException {
     while (true) {
       String head = readHead(socket, in, deadline);
@@ -185,21 +282,50 @@ public final class PinnedHttpClient {
       String statusLine = lineEnd < 0 ? head : head.substring(0, lineEnd);
       String[] parts = statusLine.split(" ", 3);
       if (parts.length < 2 || !parts[0].toUpperCase(Locale.ROOT).startsWith("HTTP/1.")) {
-        throw new DeliveryException("protocol_error");
+        throw DeliveryException.permanent("protocol_error", null);
       }
       int status;
       try {
         status = Integer.parseInt(parts[1]);
       } catch (NumberFormatException e) {
-        throw new DeliveryException("protocol_error");
+        throw DeliveryException.permanent("protocol_error", null);
       }
       if (status < 100 || status > 599) {
-        throw new DeliveryException("protocol_error");
+        throw DeliveryException.permanent("protocol_error", null);
       }
       if (status >= 200 || status == 101) {
-        return status;
+        return new Head(status, retryAfter(head));
       }
     }
+  }
+
+  /**
+   * The {@code Retry-After} of a response head (RFC 9110 §10.2.3): delay seconds or an HTTP date;
+   * null when absent or unreadable, never negative.
+   */
+  static Duration retryAfter(String head) {
+    for (String line : head.split("\r\n", -1)) {
+      int colon = line.indexOf(':');
+      if (colon <= 0 || !"retry-after".equalsIgnoreCase(line.substring(0, colon).strip())) {
+        continue;
+      }
+      String value = line.substring(colon + 1).strip();
+      try {
+        long seconds = Long.parseLong(value);
+        return seconds < 0 ? null : Duration.ofSeconds(Math.min(seconds, 86_400L));
+      } catch (NumberFormatException e) {
+        try {
+          java.time.ZonedDateTime at =
+              java.time.ZonedDateTime.parse(
+                  value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
+          Duration d = Duration.between(java.time.Instant.now(), at.toInstant());
+          return d.isNegative() ? Duration.ZERO : d;
+        } catch (java.time.format.DateTimeParseException ignored) {
+          return null;
+        }
+      }
+    }
+    return null;
   }
 
   private static String readHead(Socket socket, InputStream in, long deadline)
@@ -210,11 +336,11 @@ public final class PinnedHttpClient {
       socket.setSoTimeout(timeoutMs(deadline));
       int b = in.read();
       if (b < 0) {
-        throw new DeliveryException("protocol_error");
+        throw DeliveryException.permanent("protocol_error", null);
       }
       head.write(b);
       if (head.size() > MAX_HEAD_BYTES) {
-        throw new DeliveryException("protocol_error");
+        throw DeliveryException.permanent("protocol_error", null);
       }
       matched =
           switch (matched) {
@@ -228,26 +354,34 @@ public final class PinnedHttpClient {
     }
   }
 
-  /** Reads and drops at most {@link #MAX_BODY_BYTES}; a slow or endless body only ends the read. */
-  private static void discardBody(Socket socket, InputStream in, long deadline) {
+  /**
+   * Reads at most {@link #MAX_BODY_BYTES}; a slow or endless body only ends the read. The bytes are
+   * kept only when {@code keep} (for the caller's check), otherwise dropped.
+   */
+  private static byte[] readBody(Socket socket, InputStream in, long deadline, boolean keep) {
     byte[] buffer = new byte[8192];
+    ByteArrayOutputStream kept = keep ? new ByteArrayOutputStream(1024) : null;
     int read = 0;
     try {
       while (read < MAX_BODY_BYTES) {
         long left = remainingMs(deadline);
         if (left <= 0) {
-          return;
+          break;
         }
         socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, left));
         int n = in.read(buffer, 0, Math.min(buffer.length, MAX_BODY_BYTES - read));
         if (n < 0) {
-          return;
+          break;
+        }
+        if (kept != null) {
+          kept.write(buffer, 0, n);
         }
         read += n;
       }
     } catch (IOException e) {
-      // the status is what counts; the body is dropped anyway
+      // the status is what counts; a partial body is checked as it is
     }
+    return kept == null ? new byte[0] : kept.toByteArray();
   }
 
   private static long remainingMs(long deadline) {

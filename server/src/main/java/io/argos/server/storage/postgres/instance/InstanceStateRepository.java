@@ -17,10 +17,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * {@link InstanceStateStore} over PostgreSQL (V001): the state columns of {@code instances} ({@code
- * status}, {@code warn_flags}, {@code clock_offset_ms}, {@code last_seen_at}; ADR-0010 C-128 gives
- * them to WO-22) and the {@code events} rows of transitions, {@code AgentBye} and the server's
- * start and stop. Called only from the state writer thread.
+ * {@link InstanceStateStore} over PostgreSQL (V001, V038): the state columns of {@code instances}
+ * ({@code status}, {@code warn_flags}, {@code clock_offset_ms}, {@code last_seen_at}; ADR-0010
+ * C-128 gives them to WO-22; {@code status_cause}, ADR-0011 C-320) and the {@code events} rows of
+ * transitions, {@code AgentBye} and the server's start and stop. Called only from the state writer
+ * thread.
  *
  * <p>A state row of an instance that is up again ({@code UP}, {@code WARN}) also clears {@code
  * archived_at}: an archived instance that reconnects is listed again (12 §4.3).
@@ -35,7 +36,8 @@ public class InstanceStateRepository implements InstanceStateStore {
       "UPDATE argos.instances SET status = ?, warn_flags = ?,"
           + " clock_offset_ms = COALESCE(?, clock_offset_ms),"
           + " last_seen_at = COALESCE(?, last_seen_at),"
-          + " archived_at = CASE WHEN ? THEN NULL ELSE archived_at END WHERE id = ?";
+          + " archived_at = CASE WHEN ? THEN NULL ELSE archived_at END, status_cause = ?"
+          + " WHERE id = ?";
 
   private static final String ARCHIVE =
       "UPDATE argos.instances SET status = 'DOWN', warn_flags = NULL, archived_at = ? WHERE id = ?";
@@ -45,7 +47,7 @@ public class InstanceStateRepository implements InstanceStateStore {
           + " VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?) ON CONFLICT (id) DO NOTHING";
 
   private static final String OPEN =
-      "SELECT i.id, i.app_id, a.env, i.status, i.warn_flags, i.clock_offset_ms"
+      "SELECT i.id, i.app_id, a.env, i.status, i.warn_flags, i.clock_offset_ms, i.status_cause"
           + " FROM argos.instances i JOIN argos.apps a ON a.id = i.app_id"
           + " WHERE i.archived_at IS NULL AND i.status <> 'DOWN'";
 
@@ -87,7 +89,8 @@ public class InstanceStateRepository implements InstanceStateStore {
                 ps.setTimestamp(4, Timestamp.from(r.lastSeenAt()));
               }
               ps.setBoolean(5, r.status().equals("UP") || r.status().equals("WARN"));
-              ps.setInt(6, r.instanceId());
+              setText(ps, 6, r.statusCause());
+              ps.setInt(7, r.instanceId());
               ps.addBatch();
             }
             ps.executeBatch();
@@ -144,7 +147,13 @@ public class InstanceStateRepository implements InstanceStateStore {
           int offset = rs.getInt(6);
           Integer clock = rs.wasNull() ? null : offset;
           return new OpenInstance(
-              rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4), warn, clock);
+              rs.getInt(1),
+              rs.getInt(2),
+              rs.getString(3),
+              rs.getString(4),
+              warn,
+              clock,
+              rs.getString(7));
         });
   }
 

@@ -560,6 +560,8 @@ public final class HelloService {
               .setStatWindowS(STAT_WINDOW_S)
               .setLimits(settings.limits())
               .setUserIdSalt(userIdSalt(app.id()))
+              // ADR-0011 C-310, DSN-11-12: the additive features this server stores.
+              .addAllFeatures(ServerFeatures.ANNOUNCED)
               .build();
       return HelloOutcome.accepted(accepted, session);
     } catch (RuntimeException e) {

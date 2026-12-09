@@ -60,4 +60,34 @@ class SchemaLintTest {
 
     assertThat(SchemaLint.violations(good)).isEmpty();
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-379b an Enum MODIFY COLUMN passes only as an append-only extension of the earlier"
+          + " definition (C-310, the server runner's rule)")
+  void enumExtension() {
+    String create =
+        "CREATE TABLE IF NOT EXISTS argos.t (x Enum8('a' = 1, 'b' = 2)) ENGINE = Memory";
+
+    assertThat(
+            SchemaLint.violations(
+                List.of(
+                    create,
+                    "ALTER TABLE argos.t MODIFY COLUMN x Enum8('a' = 1, 'b' = 2, 'c' = 3)")))
+        .isEmpty();
+    List<String> refused =
+        SchemaLint.violations(
+            List.of(
+                create,
+                "ALTER TABLE argos.t MODIFY COLUMN x Enum8('a' = 1, 'b' = 3)",
+                "ALTER TABLE argos.t MODIFY COLUMN x Enum16('a' = 1, 'b' = 2)",
+                "ALTER TABLE argos.t MODIFY COLUMN y Enum8('a' = 1)",
+                "ALTER TABLE argos.t MODIFY COLUMN x Enum8('a' = 1, 'b' = 2, 'c' = 3), MODIFY COLUMN"
+                    + " z UInt16"));
+    assertThat(refused).hasSize(4);
+    assertThat(refused.get(0)).startsWith("statement 2:").contains("renumbers Enum value 'b'");
+    assertThat(refused.get(1)).contains("changes the Enum width");
+    assertThat(refused.get(2)).contains("argos.t.y has no earlier Enum definition");
+    assertThat(refused.get(3)).contains("MODIFY COLUMN is forbidden");
+  }
 }

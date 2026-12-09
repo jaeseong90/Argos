@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.agent.core.sql;
 
+import io.argos.sql.NormalizerFaultInjection;
+import io.argos.sql.SqlDialect;
+import io.argos.sql.SqlNormalizer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -98,7 +101,8 @@ final class NormalizationCases {
       boolean backslash = options == null || !options.contains("backslash_escape=false");
       boolean keepHints = options != null && options.contains("keep_hints=true");
       int budget = "budget".equals(string("inject")) ? 0 : SqlNormalizer.BUDGET_PER_CHAR;
-      return new SqlNormalizer(backslash, SqlNormalizer.MAX_LENGTH, keepHints, budget);
+      return NormalizerFaultInjection.withBudget(
+          backslash, SqlNormalizer.MAX_LENGTH, keepHints, budget);
     }
 
     /** {@code sql_id} as a signed 64-bit value. */

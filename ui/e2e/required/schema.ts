@@ -69,7 +69,9 @@ export type Assertion = z.infer<typeof Assertion>;
  * statistics screens; WO-25: the firing alert panels of the dashboard and the overview; WO-35:
  * the active transactions screen; WO-38: the alert history, rule and channel screens and the alert
  * transition markers of deep link 4; WO-37: the instance detail and the thread dump viewer; WO-39:
- * the administration screens, the global search and the real STALE/WARN tiles of 2.3-3).
+ * the administration screens, the global search and the real STALE/WARN tiles of 2.3-3). A
+ * decision runs here only once the stack seeds what its items need: C-307, the network device
+ * screens of required/ndm.yaml, since the stack seeds SNMP devices (e2e/stack/seed/ndmDevices.ts).
  */
 export const RUNNING_OWNERS: ReadonlySet<string> = new Set([
   'WO-22',
@@ -85,6 +87,7 @@ export const RUNNING_OWNERS: ReadonlySet<string> = new Set([
   'WO-37',
   'WO-38',
   'WO-39',
+  'C-307',
 ]);
 
 export const RequiredItem = z
@@ -95,9 +98,11 @@ export const RequiredItem = z
     ),
     title: z.string().min(3),
     req: z.array(z.string().regex(/^(F|SEC|D|N|O|S|DSN)-[A-Z0-9-]+$/)).default([]),
+    // A work order, or the ADR decision of work outside the work-order table (database
+    // monitoring stage 2 is ADR-0011 C-306): a decision owner never runs until a work order takes it.
     owner: z
       .string()
-      .regex(/^WO-\d+$/)
+      .regex(/^(WO-\d+|C-\d{3})$/)
       .default('WO-30'),
     coverage: z.string().optional(),
     role: z.enum(['admin', 'operator', 'viewer', 'anonymous']).default('viewer'),

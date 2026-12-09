@@ -4,6 +4,8 @@ package io.argos.agent.core.sql;
 import io.argos.agent.bootstrap.CaptureConfig;
 import io.argos.agent.bootstrap.SqlState;
 import io.argos.agent.core.masking.Masker;
+import io.argos.sql.SqlNormalizer;
+import io.argos.sql.SqlTokenizer;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.UUID;

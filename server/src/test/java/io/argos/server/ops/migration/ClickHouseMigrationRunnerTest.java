@@ -235,6 +235,51 @@ class ClickHouseMigrationRunnerTest {
   }
 
   @Test
+  @DisplayName(
+      "T-SV-379b an Enum extension that appends values is checked against the column of an applied"
+          + " script (C-310); a renumbering is refused before anything runs")
+  void enumExtensionAcrossScripts() throws Exception {
+    String v002 =
+        "ALTER TABLE {db}.{p}xlog ADD COLUMN IF NOT EXISTS kind Enum8('A' = 1, 'B' = 2);\n";
+    runner(source(Map.of("schema/V002__kind.sql", v002)), false).run();
+    assertThat(store.rows).containsKeys("V001", "V002");
+    clickHouse.executed.clear();
+
+    MigrationSource extended =
+        source(
+            Map.of(
+                "schema/V002__kind.sql",
+                v002,
+                "schema/V003__kind_c.sql",
+                "ALTER TABLE {db}.{p}xlog MODIFY COLUMN kind Enum8('A' = 1, 'B' = 2, 'C' = 3);\n"));
+    ClickHouseMigrationRunner.Result result = runner(extended, false).run();
+
+    assertThat(result.applied())
+        .extracting(ClickHouseMigrationRunner.Applied::version)
+        .containsExactly("V003");
+    assertThat(clickHouse.executed)
+        .containsExactly(
+            "ALTER TABLE argos.xlog MODIFY COLUMN kind Enum8('A' = 1, 'B' = 2, 'C' = 3)");
+
+    MigrationSource renumbered =
+        source(
+            Map.of(
+                "schema/V002__kind.sql",
+                v002,
+                "schema/V003__kind_c.sql",
+                "ALTER TABLE {db}.{p}xlog MODIFY COLUMN kind Enum8('A' = 1, 'B' = 3, 'C' = 2);\n"));
+    store.rows.remove("V003");
+    clickHouse.executed.clear();
+    assertThatThrownBy(() -> runner(renumbered, false).run())
+        .isInstanceOf(MigrationException.class)
+        .hasMessageContaining("nothing was applied")
+        .hasMessageContaining(
+            "schema/V003__kind_c.sql statement 1: MODIFY COLUMN of argos.xlog.kind renumbers Enum"
+                + " value 'B' (2 to 3)");
+    assertThat(clickHouse.executed).isEmpty();
+  }
+
+  @Test
   @DisplayName("T-ST-052 unknown placeholder refuses the start before anything runs (C-56)")
   void unknownPlaceholder() {
     MigrationSource bad =

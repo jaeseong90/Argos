@@ -41,6 +41,17 @@ final class TrackerFixture implements AutoCloseable {
 
   /** A session of instance {@code instanceId} of app 7 accepted now (not registered). */
   AgentSession session(int instanceId, long agentEpoch, String agentVersion, String configHash) {
+    return session(
+        instanceId, agentEpoch, agentVersion, configHash, new RecordingObserver<ServerMessage>());
+  }
+
+  /** {@link #session(int, long, String, String)} whose stream writes to {@code out}. */
+  AgentSession session(
+      int instanceId,
+      long agentEpoch,
+      String agentVersion,
+      String configHash,
+      RecordingObserver<ServerMessage> out) {
     return new AgentSession(
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -58,7 +69,7 @@ final class TrackerFixture implements AutoCloseable {
         List.of(),
         clock.millis(),
         new ClockSync(clock.millis(), clock.millis()),
-        new SessionStream(new RecordingObserver<ServerMessage>()));
+        new SessionStream(out));
   }
 
   /** Registers {@code s} and reports its Hello. */

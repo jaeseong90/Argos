@@ -3,6 +3,7 @@ package io.argos.server.api.apps;
 
 import io.argos.proto.v1.ActiveTransaction;
 import io.argos.proto.v1.TransactionKind;
+import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.ServerBuild;
 import io.argos.server.session.AgentSession;
 import io.argos.server.session.AgentVersionRange;
@@ -31,17 +32,19 @@ import org.springframework.stereotype.Component;
  * Instance states and live values of the query API from the in-memory session registry (WO-21,
  * {@code session/api}) and the instance state machine (WO-22).
  *
- * <p><b>State (12 §4.2, F-S28).</b> The value of the server's {@link InstanceStateTracker}: {@code
- * UP}, {@code STALE} (60 s without a heartbeat), {@code DOWN} (180 s without a heartbeat, 5 minutes
- * after an {@code AgentBye}, or never connected since) or {@code WARN} (up with a WARN condition).
- * A context without the collector (no state machine) falls back to "live session = UP, otherwise
- * DOWN".
+ * <p><b>State (12 §4.2, F-S28, ADR-0011 C-320).</b> The value of the server's {@link
+ * InstanceStateTracker}: {@code UP}, {@code WARN} (up with a WARN condition), {@code BUSY} (silent
+ * while GC or stall evidence holds), {@code STALE} (suspected down: stream ended without a Bye, or
+ * 12 s without a heartbeat) or {@code DOWN} (the liveness rules, 5 minutes after an {@code
+ * AgentBye}, or never connected since). A context without the collector (no state machine) falls
+ * back to "live session = UP, otherwise DOWN".
  *
  * <p><b>Application summary.</b> The status of an application is the worst state of its instances
- * that are not archived ({@code DOWN} &gt; {@code STALE} &gt; {@code WARN} &gt; {@code UP}; {@code
- * DOWN} without instances), and its up count is the number of those instances in {@code UP} or
- * {@code WARN} (a {@code WARN} instance is connected and collecting; ADR-0010 C-216 (3), WO-31
- * assumption): {@link #summarize(Collection)}, used by the overview and the application views.
+ * that are not archived ({@code DOWN} &gt; {@code STALE} &gt; {@code BUSY} &gt; {@code WARN} &gt;
+ * {@code UP}, C-321; {@code DOWN} without instances), and its up count is the number of those
+ * instances in {@code UP} or {@code WARN} (a {@code WARN} instance is connected and collecting;
+ * ADR-0010 C-216 (3), WO-31 assumption): {@link #summarize(Collection)}, used by the overview and
+ * the application views.
  *
  * <p><b>Live values.</b> Active transactions, running batches and clock offsets exist only now
  * (latest active snapshot of each session, 5 s; 14 §4.9): {@link #live} answers them only for a
@@ -58,14 +61,26 @@ public class InstanceStates {
   /** A state of 14 §4.3: connected, no WARN condition. */
   public static final String UP = "UP";
 
-  /** A state of 14 §4.3: no heartbeat for 180 s, after a Bye grace, or never connected. */
+  /**
+   * A state of 14 §4.3: down after the liveness rules (15 s after a stream end, 20 s without a
+   * heartbeat, 60 s busy), after a Bye grace, or never connected.
+   */
   public static final String DOWN = "DOWN";
 
-  /** A state of 14 §4.3: no heartbeat for 60 s. */
+  /**
+   * A state of 14 §4.3: connection lost, suspected down (UI "Suspected down"): the session stream
+   * ended without a Bye, or 12 s without a heartbeat (ADR-0011 C-320).
+   */
   public static final String STALE = "STALE";
 
   /** A state of 14 §4.3: up with a WARN condition. */
   public static final String WARN = "WARN";
+
+  /**
+   * A state of 14 §4.3 (additive, ADR-0011 C-320): no heartbeat while GC or stall evidence says the
+   * JVM is alive and paused (UI "Busy").
+   */
+  public static final String BUSY = "BUSY";
 
   /**
    * Most instance ids read for the summaries of one application list (the overview and {@code GET
@@ -88,21 +103,27 @@ public class InstanceStates {
   private final AgentVersionRange versions;
   private final Clock clock;
   private final InstanceStateTracker tracker;
+  private final Integer heartbeatIntervalS;
 
   public InstanceStates(
       SessionRegistry registry,
       ServerBuild build,
       Clock clock,
-      ObjectProvider<InstanceStateTracker> tracker) {
+      ObjectProvider<InstanceStateTracker> tracker,
+      ObjectProvider<ArgosProperties> properties) {
     this.registry = registry;
     this.versions = new AgentVersionRange(build.version());
     this.clock = clock;
     this.tracker = tracker.getIfAvailable();
+    ArgosProperties p = properties.getIfAvailable();
+    this.heartbeatIntervalS =
+        p == null ? null : (int) Math.max(1, p.collector().heartbeatInterval().toSeconds());
   }
 
   /**
-   * {@code UP}, {@code STALE}, {@code DOWN} or {@code WARN} (12 §4.2); without a state machine (no
-   * collector in the context) {@code UP} with a live session and {@code DOWN} without.
+   * {@code UP}, {@code WARN}, {@code BUSY}, {@code STALE} or {@code DOWN} (12 §4.2); without a
+   * state machine (no collector in the context) {@code UP} with a live session and {@code DOWN}
+   * without.
    */
   public String state(int instanceId) {
     if (tracker != null) {
@@ -112,8 +133,9 @@ public class InstanceStates {
   }
 
   /**
-   * The rank of a state for {@link #worst}: {@code UP} 0, {@code WARN} 1, {@code STALE} 2, {@code
-   * DOWN} 3; an unknown value ranks as {@code DOWN} (never hide a state the API does not know).
+   * The rank of a state for {@link #worst} (ADR-0011 C-321): {@code UP} 0, {@code WARN} 1, {@code
+   * BUSY} 2, {@code STALE} 3, {@code DOWN} 4; an unknown value ranks as {@code DOWN} (never hide a
+   * state the API does not know).
    */
   static int rank(String state) {
     if (UP.equals(state)) {
@@ -122,20 +144,24 @@ public class InstanceStates {
     if (WARN.equals(state)) {
       return 1;
     }
-    if (STALE.equals(state)) {
+    if (BUSY.equals(state)) {
       return 2;
     }
-    return 3;
+    if (STALE.equals(state)) {
+      return 3;
+    }
+    return 4;
   }
 
   /**
-   * The worst of {@code states} ({@code DOWN} &gt; {@code STALE} &gt; {@code WARN} &gt; {@code
-   * UP}); {@code DOWN} when there is none (an application without instances collects nothing).
+   * The worst of {@code states} ({@code DOWN} &gt; {@code STALE} &gt; {@code BUSY} &gt; {@code
+   * WARN} &gt; {@code UP}, C-321); {@code DOWN} when there is none (an application without
+   * instances collects nothing).
    */
   public static String worst(Collection<String> states) {
     String out = null;
     for (String s : states) {
-      String known = rank(s) == 3 ? DOWN : s;
+      String known = rank(s) == 4 ? DOWN : s;
       if (out == null || rank(known) > rank(out)) {
         out = known;
       }
@@ -143,7 +169,10 @@ public class InstanceStates {
     return out == null ? DOWN : out;
   }
 
-  /** Whether an instance in {@code state} counts as up: {@code UP} or {@code WARN}. */
+  /**
+   * Whether an instance in {@code state} counts as up: {@code UP} or {@code WARN} ({@code BUSY}
+   * does not: it collects nothing while paused, C-321).
+   */
   public static boolean countsAsUp(String state) {
     return UP.equals(state) || WARN.equals(state);
   }
@@ -177,6 +206,19 @@ public class InstanceStates {
    * @param up instances in {@code UP} or {@code WARN}
    */
   public record Summary(String status, int up) {}
+
+  /**
+   * The liveness of a tracked instance ({@code state_cause}, {@code state_since}, busy evidence;
+   * ADR-0011 C-320), null for an instance that is not tracked or without a state machine.
+   */
+  public InstanceStateTracker.Liveness liveness(int instanceId) {
+    return tracker == null ? null : tracker.liveness(instanceId);
+  }
+
+  /** The heartbeat interval agents are asked for ({@code argos.collector.heartbeat-interval}). */
+  public Integer heartbeatIntervalS() {
+    return heartbeatIntervalS;
+  }
 
   /** The WARN conditions of an instance while it is {@code WARN}, sorted; otherwise empty. */
   public List<String> warnReasons(int instanceId) {

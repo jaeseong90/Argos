@@ -15,7 +15,6 @@ import io.argos.server.integrations.TargetSpec;
 import io.argos.server.integrations.TlsMode;
 import io.argos.server.integrations.Variant;
 import io.argos.server.integrations.items.ConnectionItem;
-import io.argos.server.integrations.items.ItemCatalog;
 import io.argos.server.integrations.jdbc.FailureClassifier;
 import io.argos.server.integrations.spi.ItemStatus;
 import io.argos.server.metricstore.api.MetricKind;
@@ -58,7 +57,8 @@ class IntegrationRunnerTest {
     return new IntegrationRunner(
         source,
         connector,
-        ItemCatalog.builtIn(),
+        // The connection item only: the engine collectors of ItemCatalog have their own tests.
+        List.of(new ConnectionItem()),
         c,
         new EntityPublisher(registry, aliases),
         sink,

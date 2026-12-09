@@ -43,6 +43,7 @@ import org.springframework.stereotype.Component;
  *   <li>Secrets given as plain values outside the environment (17 §6.1): one WARN per key, naming
  *       the {@code *-file} key to use instead. A value from the environment ({@code
  *       ARGOS_METRICS_TOKEN}, {@code ARGOS_MASTER_KEY}, ...) is accepted silently.
+ *   <li>{@code argos.collector.stale-after}, the former name of {@code suspect-after} (C-320).
  *   <li>{@code argos.alert.smtp.insecure=true} (SEC-54).
  *   <li>{@code argos.testing.*} set in a release build: ignored, said once ({@link TestingHooks}).
  * </ul>
@@ -96,6 +97,14 @@ public class ConfigKeyWarnings implements StartupPhase {
     for (String warning : plaintextSecrets()) {
       LOG.warn(warning);
     }
+    String renamed = renamedKeyWarning();
+    if (renamed != null) {
+      LOG.warn(renamed);
+    }
+    String alertCidrs = alertAllowCidrsWarning();
+    if (alertCidrs != null) {
+      LOG.warn(alertCidrs);
+    }
     if (properties.alert().smtp().insecure()) {
       LOG.warn(
           "argos.alert.smtp.insecure=true: e-mail may be sent without TLS and without"
@@ -105,6 +114,42 @@ public class ConfigKeyWarnings implements StartupPhase {
       // A release build says once that it ignores argos.testing.* (18 §15).
       testingHooks.active();
     }
+  }
+
+  /**
+   * The warning about the former key {@code argos.collector.stale-after} (ADR-0011 C-320: renamed
+   * to {@code suspect-after}, still read as its alias when {@code suspect-after} is not set), or
+   * null when it is not set.
+   */
+  public String renamedKeyWarning() {
+    if (properties.collector().staleAfter() == null) {
+      return null;
+    }
+    return "argos.collector.stale-after is the former name of argos.collector.suspect-after"
+        + (properties.collector().suspectAfter().equals(properties.collector().staleAfter())
+            ? " and is used as its value"
+            : " and is ignored because suspect-after is set")
+        + "; rename the setting (12 §4.2)";
+  }
+
+  /**
+   * The warning about the former key {@code argos.alert.webhook.allow-cidrs} (ADR-0011 C-316: the
+   * common key of every notification channel is {@code argos.alert.allow-cidrs}; the former one is
+   * still read and both lists apply), or null when it is not set. One line, no address.
+   */
+  public String alertAllowCidrsWarning() {
+    int former = properties.alert().webhook().allowCidrs().size();
+    if (former == 0) {
+      return null;
+    }
+    return "argos.alert.webhook.allow-cidrs is the former name of argos.alert.allow-cidrs: its "
+        + former
+        + (former == 1 ? " range applies" : " ranges apply")
+        + " to every notification channel"
+        + (properties.alert().allowCidrs().isEmpty()
+            ? ""
+            : " together with argos.alert.allow-cidrs")
+        + "; rename the setting (16 §8.7)";
   }
 
   /**

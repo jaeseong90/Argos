@@ -1,0 +1,996 @@
+{
+  "common": {
+    "actions": "작업",
+    "add": "추가",
+    "cancel": "취소",
+    "close": "닫기",
+    "delete": "삭제",
+    "edit": "편집",
+    "no": "아니요",
+    "yes": "예",
+    "remove": "빼기",
+    "reset": "변경 취소",
+    "save": "저장",
+    "saved": "저장했습니다.",
+    "saving": "저장 중…"
+  },
+  "state": {
+    "device": {
+      "up": "정상",
+      "down": "다운",
+      "unresponsive": "SNMP 응답 없음",
+      "unknown": "알 수 없음",
+      "disabled": "꺼짐"
+    },
+    "interface": {
+      "up": "업",
+      "down": "다운",
+      "degraded": "저하",
+      "off": "관리자 다운",
+      "absent": "없음",
+      "unknown": "알 수 없음"
+    },
+    "item": {
+      "ok": "정상",
+      "warning": "경고",
+      "critical": "실패",
+      "unknown": "알 수 없음"
+    }
+  },
+  "item": {
+    "snmp_reachability": "SNMP 응답",
+    "ping": "핑",
+    "snmp_if_state": "인터페이스 상태",
+    "snmp_interfaces": "인터페이스 카운터",
+    "snmp_health": "CPU·메모리·센서",
+    "snmp_inventory": "인벤토리",
+    "snmp_topology": "이웃(LLDP, CDP)"
+  },
+  "reason": {
+    "timeout": {
+      "text": "재시도 후에도 응답 없음",
+      "hint": "장비의 SNMP 접근 목록(ACL)에 Argos 서버(또는 Docker 호스트) 주소가 있는지, UDP 161이 열려 있는지 확인하세요."
+    },
+    "usm_unknown_user": {
+      "text": "장비에 그 SNMPv3 사용자가 없음",
+      "hint": "장비와 자격 증명의 사용자 이름을 확인하세요."
+    },
+    "usm_wrong_digest": {
+      "text": "인증 실패",
+      "hint": "인증 비밀번호나 프로토콜이 장비와 다릅니다."
+    },
+    "usm_decryption_error": {
+      "text": "복호화 실패",
+      "hint": "암호 비밀번호, 프로토콜 또는 AES 키 확장이 다릅니다. AES-192·AES-256이면 다른 키 확장(Blumenthal 또는 Cisco)으로 시도해 보세요."
+    },
+    "usm_not_in_time_window": {
+      "text": "SNMPv3 시간 창 밖",
+      "hint": "장비 시계와 engineBoots 값을 확인하세요. 백업에서 복원한 장비는 옛 엔진 ID를 다시 쓸 수 있습니다."
+    },
+    "usm_unsupported_security_level": {
+      "text": "장비가 보안 수준을 거부함",
+      "hint": "장비 사용자에 설정된 보안 수준(authPriv 또는 authNoPriv)을 쓰세요."
+    },
+    "credential_out_of_scope": {
+      "text": "주소가 자격 증명 범위 밖",
+      "hint": "자격 증명 범위에 주소를 넣거나 다른 자격 증명을 고르세요."
+    },
+    "secret_unavailable": {
+      "text": "자격 증명 비밀을 복호화할 수 없음",
+      "hint": "서버 마스터 키를 확인하세요. 키가 바뀌었다면 자격 증명 비밀을 다시 입력하세요."
+    },
+    "no_such_object": {
+      "text": "장비에 프로필의 객체가 없음",
+      "hint": "장비에 고른 프로필과 장비가 그 MIB를 내보내는지(SNMP view) 확인하세요."
+    },
+    "too_big": {
+      "text": "응답이 장비에 너무 큼",
+      "hint": "작은 요청에도 응답하지 못했습니다. 장비의 SNMP 메시지 크기 설정을 확인하세요."
+    },
+    "poll_budget_exceeded": {
+      "text": "주기 안에 수집을 끝내지 못함",
+      "hint": "주기를 늘리거나 감시 인터페이스를 줄이세요."
+    },
+    "series_cap": {
+      "text": "시리즈 상한에 닿아 일부 지표를 버림",
+      "hint": "감시 인터페이스를 줄이거나 확장 인터페이스 지표를 끄세요."
+    },
+    "icmp_unavailable": {
+      "text": "이 서버에서 핑을 쓸 수 없음",
+      "hint": "서버가 ICMP 소켓을 열 수 없습니다. TCP 핑을 쓰거나 호스트에서 비특권 ICMP를 허용하세요."
+    },
+    "address_blocked": {
+      "text": "허용되지 않는 주소",
+      "hint": "루프백·링크 로컬·멀티캐스트·브로드캐스트·미지정 주소는 수집하지 않습니다."
+    },
+    "no_credential": {
+      "text": "응답하는 자격 증명이 없음",
+      "hint": "연결 시험을 하고, 범위에 이 주소가 든 자격 증명을 추가하세요."
+    },
+    "speed_mismatch": {
+      "text": "인터페이스 속도가 기대 속도보다 낮음",
+      "hint": "링크 협상을 확인하거나 인터페이스의 기대 속도를 바꾸세요."
+    },
+    "ping_off": {
+      "text": "이 장비는 핑이 꺼져 있음",
+      "hint": "가용성은 SNMP 응답만으로 판단합니다."
+    },
+    "no_inventory": {
+      "text": "인벤토리를 아직 수집하지 않음",
+      "hint": "장비가 SNMP에 처음 응답한 뒤 인벤토리를 수집합니다."
+    },
+    "device_unresponsive": {
+      "text": "장비가 SNMP에 응답하지 않음",
+      "hint": "장비가 다시 응답할 때까지 항목이 기다립니다."
+    },
+    "poll_varbind_cap": {
+      "text": "한 번 수집하는 값이 너무 많음",
+      "hint": "감시 인터페이스를 줄이거나 확장 인터페이스 지표를 끄세요."
+    },
+    "interface_cap": {
+      "text": "인터페이스 상한에 닿음",
+      "hint": "인터페이스 일부만 감시합니다. 인터페이스 규칙을 좁히세요."
+    },
+    "missing_metrics": {
+      "text": "프로필 지표 일부가 없음",
+      "hint": "장비가 프로필의 일부 객체 없이 응답했습니다. 프로필과 장비의 SNMP view를 확인하세요."
+    },
+    "internal_error": {
+      "text": "내부 오류",
+      "hint": "이 장비에 대한 서버 로그를 보세요."
+    }
+  },
+  "type": {
+    "router": "라우터",
+    "switch": "스위치",
+    "firewall": "방화벽",
+    "load_balancer": "로드 밸런서",
+    "wireless": "무선",
+    "ups": "UPS",
+    "printer": "프린터",
+    "server": "서버",
+    "storage": "스토리지"
+  },
+  "event": {
+    "device_down": "장비 다운",
+    "device_up": "장비 복구",
+    "snmp_unresponsive": "SNMP 응답 없음",
+    "reboot": "재시작",
+    "if_state": "인터페이스 상태",
+    "speed_change": "속도 변경",
+    "profile_changed": "프로필 변경",
+    "inventory_changed": "인벤토리 변경",
+    "engine_id_changed": "엔진 ID 변경",
+    "discovered": "발견",
+    "missing": "사라짐"
+  },
+  "summary": {
+    "label": "네트워크 요약",
+    "devices": "장비",
+    "down": "다운",
+    "unresponsive": "SNMP 응답 없음",
+    "criticalLinks": "중요 링크 다운",
+    "collectionErrors": "수집 문제",
+    "traps": "트랩(1시간)",
+    "trapsOff": "수신 꺼짐 또는 집계 불가",
+    "error": "요약을 불러오지 못했습니다."
+  },
+  "list": {
+    "title": "네트워크 장비",
+    "description": "SNMP로 감시하는 라우터·스위치·방화벽 등. 15초마다 갱신합니다.",
+    "caption": "네트워크 장비",
+    "search": "장비 검색",
+    "searchPlaceholder": "이름, 주소 또는 sysName",
+    "filter": {
+      "state": "상태",
+      "allStates": "모든 상태",
+      "vendor": "벤더",
+      "allVendors": "모든 벤더",
+      "type": "유형",
+      "allTypes": "모든 유형",
+      "namespace": "네임스페이스",
+      "allNamespaces": "모든 네임스페이스"
+    },
+    "col": {
+      "state": "상태",
+      "name": "이름",
+      "address": "주소",
+      "model": "벤더·모델",
+      "type": "유형",
+      "profile": "프로필",
+      "cpu": "CPU",
+      "memory": "메모리",
+      "uptime": "가동 시간",
+      "interfaces": "인터페이스 업",
+      "response": "응답",
+      "lastPoll": "마지막 수집",
+      "teams": "팀"
+    },
+    "collectionProblem": "수집 문제",
+    "interfacesUp": "{{up, number}} / {{total, number}}",
+    "downNow": "지금 다운",
+    "downMore_other": "외 {{count, number}}대",
+    "loadMore": "더 보기",
+    "loadingMore": "불러오는 중…",
+    "moreError": "장비를 더 불러오지 못했습니다.",
+    "cap_other": "처음 {{count, number}}대만 보여 줍니다. 나머지는 필터를 좁혀 보세요.",
+    "empty": {
+      "title": "아직 네트워크 장비가 없습니다",
+      "description": "관리자가 관리 › 네트워크 장비에서 장비·SNMP 자격 증명·발견 대역을 등록합니다.",
+      "descriptionAdmin": "장비나 발견 대역을 등록하면 SNMP 감시를 시작합니다."
+    },
+    "noMatch": {
+      "title": "필터에 맞는 장비가 없습니다",
+      "description": "필터를 바꾸거나 지우세요."
+    },
+    "teamEmpty": {
+      "title": "이 팀에 배정된 네트워크 장비가 없습니다",
+      "description": "장비는 배정된 팀, 관리자, 모든 앱을 보는 사용자에게 보입니다.",
+      "action": "모든 팀 보기"
+    },
+    "register": "장비 등록",
+    "profiles": "프로필",
+    "traps": "트랩",
+    "updated": "{{ago}} 갱신",
+    "refreshError": "목록을 갱신하지 못해 마지막 데이터를 보여 줍니다."
+  },
+  "device": {
+    "back": "네트워크 장비",
+    "facts": "장비 정보",
+    "since": "부터",
+    "address": "주소",
+    "vendorModel": "벤더·모델",
+    "type": "유형",
+    "osVersion": "OS 버전",
+    "profile": "프로필",
+    "pinned": "고정",
+    "uptime": "가동 시간",
+    "response": "응답",
+    "lastPoll": "마지막 수집",
+    "interfaces": "인터페이스 업",
+    "sysName": "sysName",
+    "location": "위치",
+    "contact": "담당자",
+    "serial": "일련번호",
+    "sysObjectId": "sysObjectID",
+    "source": "등록 경로",
+    "sourceOf": {
+      "manual": "수동 등록",
+      "csv": "CSV 가져오기",
+      "discovery": "발견"
+    },
+    "counters": "카운터",
+    "counterBits": "{{bits}}비트",
+    "teams": "팀",
+    "traps": "이 장비의 트랩",
+    "collectionFailing": "수집 실패",
+    "collectionWarning": "수집 문제",
+    "moreItems_other": "외 {{count, number}}개 항목",
+    "noReason": "사유 없음",
+    "openCollection": "수집 상태 열기",
+    "disabled": "이 장비는 수집이 꺼져 있습니다. 보이는 값은 마지막으로 수집한 값입니다.",
+    "notFound": {
+      "title": "장비를 찾을 수 없습니다",
+      "description": "장비가 없거나 삭제되었거나, 볼 권한이 없습니다."
+    },
+    "tabs": "장비 보기",
+    "tab": {
+      "overview": "개요",
+      "interfaces": "인터페이스",
+      "hardware": "하드웨어",
+      "neighbors": "이웃",
+      "events": "이벤트",
+      "metrics": "메트릭",
+      "settings": "설정",
+      "collection": "수집 상태"
+    },
+    "busiest": "사용률 상위 인터페이스",
+    "noInterfaces": "감시하는 인터페이스가 없습니다",
+    "latestEvents": "최근 이벤트"
+  },
+  "availability": {
+    "h24": "24시간",
+    "d7": "7일",
+    "d30": "30일"
+  },
+  "chart": {
+    "cpu": "CPU",
+    "memory": "메모리",
+    "response": "SNMP 응답 시간",
+    "ping": "핑 왕복 시간",
+    "traffic": "트래픽",
+    "utilization": "사용률",
+    "packets": "패킷",
+    "errors": "오류율",
+    "discards": "폐기율",
+    "speed": "속도",
+    "in": "수신",
+    "out": "송신",
+    "noData": "이 시간 범위에 데이터가 없습니다"
+  },
+  "interfaces": {
+    "title": "인터페이스",
+    "summary": "감시 {{monitored, number}}개 중 {{up, number}}개 업, 전체 {{total, number}}개",
+    "search": "인터페이스 검색",
+    "searchPlaceholder": "이름, 별칭 또는 설명",
+    "filter": {
+      "state": "상태",
+      "allStates": "모든 상태",
+      "monitored": "감시"
+    },
+    "monitored": {
+      "true": "감시 중",
+      "all": "모든 인터페이스",
+      "false": "감시 안 함"
+    },
+    "criticalOnly": "중요만",
+    "critical": "중요",
+    "col": {
+      "status": "상태",
+      "index": "ifIndex",
+      "name": "인터페이스",
+      "speed": "속도",
+      "utilization": "사용률 수신 / 송신",
+      "traffic": "트래픽 수신 / 송신",
+      "errors": "오류",
+      "discards": "폐기",
+      "lastChange": "마지막 변경",
+      "monitored": "감시",
+      "type": "유형",
+      "mac": "MAC 주소",
+      "actions": "작업"
+    },
+    "expected": "기대 {{speed}}",
+    "ago": "{{duration}} 전",
+    "monitoredYes": "감시 중",
+    "notMonitored": "감시 안 함",
+    "filterReason": {
+      "software_loopback": "루프백 인터페이스",
+      "null_name": "Null 인터페이스",
+      "never_up_admin_down": "관리자 다운이고 업인 적 없음",
+      "rule": "인터페이스 규칙으로 제외",
+      "cap": "인터페이스 상한 초과",
+      "override": "이 인터페이스만 끔"
+    },
+    "edit": "변경",
+    "none": "인터페이스가 없습니다",
+    "noneHint": "장비가 아직 인터페이스를 보고하지 않았습니다.",
+    "noMatch": "필터에 맞는 인터페이스가 없습니다"
+  },
+  "override": {
+    "title": "인터페이스 설정",
+    "monitor": "감시",
+    "critical": "중요 링크",
+    "auto": "자동",
+    "on": "켜기",
+    "off": "끄기",
+    "criticalAuto": "자동이면 이 인터페이스는 {{value}}입니다(업링크·묶음 링크가 중요).",
+    "expectedSpeed": "기대 속도(Mbit/s)",
+    "extended": "확장 지표(유형별 패킷, 추가 오류 카운터)",
+    "notMonitoredYet": "지금 감시하지 않는 인터페이스입니다. 변경은 다음 수집부터 적용됩니다."
+  },
+  "hardware": {
+    "title": "하드웨어",
+    "none": "하드웨어 인벤토리가 없습니다",
+    "noneHint": "장비가 부품(ENTITY-MIB)을 보고하지 않았거나 인벤토리를 아직 수집하지 않았습니다.",
+    "class": {
+      "chassis": "섀시",
+      "backplane": "백플레인",
+      "container": "슬롯",
+      "powerSupply": "전원 공급 장치",
+      "fan": "팬",
+      "sensor": "센서",
+      "module": "모듈",
+      "port": "포트",
+      "stack": "스택",
+      "cpu": "CPU",
+      "other": "기타",
+      "unknown": "알 수 없음"
+    },
+    "model": "모델",
+    "serial": "일련번호",
+    "revision": "하드웨어 리비전",
+    "firmware": "펌웨어",
+    "software": "소프트웨어",
+    "fru": "교체 가능"
+  },
+  "neighbors": {
+    "title": "이웃(LLDP, CDP)",
+    "none": "이웃이 없습니다",
+    "noneHint": "장비가 LLDP·CDP를 쓰지 않거나 토폴로지를 아직 수집하지 않았습니다.",
+    "col": {
+      "local": "로컬 포트",
+      "remote": "이웃",
+      "port": "이웃 포트",
+      "address": "주소",
+      "chassis": "섀시 ID",
+      "protocol": "프로토콜",
+      "lastSeen": "마지막 확인"
+    },
+    "unknownSystem": "이름 없는 시스템"
+  },
+  "events": {
+    "title": "이벤트",
+    "range": "{{from}} ~ {{to}}",
+    "clamped": "이벤트는 시간 범위의 마지막 90일까지만 보여 줍니다.",
+    "filter": "이벤트 종류",
+    "allTypes": "모든 이벤트",
+    "col": {
+      "time": "시각",
+      "type": "이벤트",
+      "interface": "인터페이스",
+      "change": "변경"
+    },
+    "openInterface": "인터페이스 열기",
+    "none": "이 시간 범위에 이벤트가 없습니다",
+    "none24h": "최근 24시간 이벤트가 없습니다",
+    "noneHint": "상태 변경, 재시작, 인벤토리 변경이 여기에 나타납니다.",
+    "cap_other": "최근 {{count, number}}개만 보여 줍니다. 이전 이벤트는 시간 범위를 좁혀 보세요."
+  },
+  "metrics": {
+    "title": "메트릭",
+    "hint": "전역 시간 범위에서 이 장비의 SNMP 메트릭을 봅니다.",
+    "pick": "메트릭",
+    "none": "이 장비의 SNMP 메트릭이 아직 없습니다."
+  },
+  "settings": {
+    "title": "설정",
+    "edit": "관리에서 변경",
+    "enabled": "수집",
+    "namespace": "네임스페이스",
+    "credential": "자격 증명",
+    "credentialAuto": "자동(범위·우선순위)",
+    "credentialLearnt": "학습됨",
+    "profile": "프로필",
+    "profileAuto": "자동(sysObjectID)",
+    "ping": "핑",
+    "pingMethod": {
+      "auto": "자동(ICMP, 안 되면 TCP)",
+      "tcp": "TCP 연결",
+      "off": "끔"
+    },
+    "items": "수집 항목",
+    "intervalDefault": "기본 주기",
+    "seconds_other": "{{count, number}}초",
+    "parents": "상위 장비",
+    "noParents": "없음",
+    "teams": "팀",
+    "noTeams": "팀 없음: 관리자와 모든 애플리케이션 사용자가 봅니다.",
+    "saveTeams": "팀 저장",
+    "teamsSaved": "팀을 저장했습니다. 이제 이 팀의 구성원이 장비를 봅니다.",
+    "source": "등록 경로"
+  },
+  "rules": {
+    "title": "인터페이스 규칙",
+    "default": "기본 규칙",
+    "includeName": "포함할 이름(정규식)",
+    "excludeName": "제외할 이름(정규식)",
+    "includeAlias": "포함할 별칭(정규식)",
+    "excludeAlias": "제외할 별칭(정규식)",
+    "includeTypes": "포함할 ifType",
+    "excludeTypes": "제외할 ifType",
+    "extended": "확장 인터페이스 지표",
+    "recommended": "권장 네트워크 알림 규칙",
+    "recommendedHint": "네트워크 장비용 서버 알림 규칙: 장비 다운, SNMP 응답 없음, 중요 링크 다운, 플랩, 사용률, 오류, 하드웨어, 수집. 만들어도 기존 규칙은 바꾸지 않습니다.",
+    "apply_other": "없는 규칙 묶음 {{count, number}}개 만들기",
+    "applied": "규칙 {{created, number}}개를 만들었습니다. 규칙이 이미 있는 템플릿 {{skipped, number}}개는 건너뛰었습니다.",
+    "col": {
+      "name": "템플릿",
+      "recommended": "권장",
+      "state": "규칙"
+    },
+    "exists": "만듦",
+    "missing": "안 만듦",
+    "devices_other": "네트워크 장비 {{count, number}}대가 등록되어 있습니다.",
+    "openRules": "알림 규칙 열기",
+    "template": {
+      "ndm_device_down": "네트워크 장비 다운",
+      "ndm_snmp_unresponsive": "SNMP 응답 없음",
+      "ndm_link_down": "네트워크 링크 다운",
+      "ndm_flaps": "네트워크 링크 플랩",
+      "ndm_bandwidth": "인터페이스 대역폭 사용률",
+      "ndm_errors": "인터페이스 오류율",
+      "ndm_discards": "인터페이스 폐기율",
+      "ndm_speed_degraded": "인터페이스 속도 저하",
+      "ndm_cpu": "네트워크 장비 CPU",
+      "ndm_memory": "네트워크 장비 메모리",
+      "ndm_hardware": "네트워크 장비 하드웨어",
+      "ndm_reboot": "네트워크 장비 재시작",
+      "ndm_bgp_peer_down": "BGP 피어 다운",
+      "ndm_ha": "고가용성",
+      "ndm_ups": "UPS",
+      "ndm_collection": "네트워크 수집 상태",
+      "ndm_trap": "선택한 SNMP 트랩 수신"
+    }
+  },
+  "collection": {
+    "title": "수집 상태",
+    "hint": "수집 항목별 마지막 결과와, 실패하면 사유와 확인할 점을 보여 줍니다.",
+    "runnerOff": "이 서버는 네트워크 수집이 꺼져 있어 아무것도 수집하지 않습니다.",
+    "none": "수집 항목이 없습니다",
+    "off": "꺼짐",
+    "budgetInARow_other": "{{count, number}}회 연속 주기 초과",
+    "col": {
+      "item": "항목",
+      "status": "상태",
+      "reason": "사유",
+      "lastRun": "마지막 실행",
+      "lastSuccess": "마지막 성공",
+      "duration": "소요",
+      "interval": "주기",
+      "requests": "요청",
+      "varbinds": "값",
+      "batch": "배치 크기",
+      "facts": "상세"
+    }
+  },
+  "interface": {
+    "back": "장비로 돌아가기",
+    "facts": "인터페이스 정보",
+    "device": "장비",
+    "alias": "별칭",
+    "descr": "설명",
+    "index": "ifIndex",
+    "type": "유형",
+    "speed": "속도",
+    "traffic": "현재 트래픽",
+    "mac": "MAC 주소",
+    "metricGroups": "지표",
+    "groupsCore": "기본",
+    "groupsExtended": "기본·확장",
+    "lastSeen": "마지막 확인",
+    "timeline": "상태 타임라인",
+    "timelineLabel_other": "상태 변경 {{count, number}}번이 있는 상태 타임라인",
+    "changes_other": "상태 변경 {{count, number}}번",
+    "notFound": {
+      "title": "인터페이스를 찾을 수 없습니다",
+      "description": "인터페이스가 더는 없거나, 그 장비를 볼 권한이 없습니다."
+    }
+  },
+  "profiles": {
+    "title": "장비 프로필",
+    "description": "프로필은 장비 종류마다 수집할 SNMP 객체를 정하며, sysObjectID로 장비에 맞춥니다.",
+    "caption": "장비 프로필",
+    "filter": "프로필 출처",
+    "origin": {
+      "all": "전체",
+      "builtin": "내장",
+      "user": "사용자",
+      "used": "사용 중"
+    },
+    "builtin": "내장",
+    "user": "사용자",
+    "overrides": "내장 프로필을 대체",
+    "col": {
+      "name": "프로필",
+      "origin": "출처",
+      "vendor": "벤더",
+      "type": "유형",
+      "devices": "장비",
+      "metrics": "지표",
+      "match": "sysObjectID 패턴",
+      "extends": "상속",
+      "version": "버전",
+      "description": "설명"
+    },
+    "more_other": "외 {{count, number}}개",
+    "problems_other": "프로필 파일 {{count, number}}개를 건너뛰었습니다:",
+    "conflicts": "같은 패턴에 똑같이 맞는 내장 프로필:",
+    "reload": "프로필 다시 읽기",
+    "reloading": "다시 읽는 중…",
+    "reloaded_other": "다시 읽었습니다: 프로필 {{count, number}}개.",
+    "none": "프로필이 없습니다",
+    "noMatch": "필터에 맞는 프로필이 없습니다"
+  },
+  "traps": {
+    "title": "SNMP 트랩",
+    "description": "장비가 Argos로 보낸 알림입니다. 15초마다 갱신합니다.",
+    "caption": "SNMP 트랩",
+    "search": "트랩 검색",
+    "searchPlaceholder": "트랩 이름, OID 또는 값",
+    "filter": {
+      "severity": "심각도",
+      "allSeverities": "모든 심각도",
+      "match": "매칭 방법",
+      "allMatches": "모든 매칭"
+    },
+    "severity": {
+      "critical": "심각",
+      "warning": "경고",
+      "info": "정보"
+    },
+    "match": {
+      "engine_id": "엔진 ID",
+      "agent_addr": "에이전트 주소(v1)",
+      "trap_address": "snmpTrapAddress",
+      "source": "출발지 주소",
+      "unmatched": "미매칭"
+    },
+    "flag": {
+      "source_rewritten": "컨테이너 게이트웨이가 출발지 주소를 바꿈",
+      "dedup_summary": "반복 요약",
+      "truncated": "값 잘림",
+      "auth_no_priv": "암호화 안 됨(authNoPriv)",
+      "inform": "인폼(응답함)"
+    },
+    "col": {
+      "time": "시각",
+      "severity": "심각도",
+      "trap": "트랩",
+      "device": "장비",
+      "source": "출발지",
+      "version": "버전",
+      "varbinds": "값",
+      "repeat": "반복",
+      "flags": "참고",
+      "count": "트랩",
+      "lastSeen": "마지막 수신",
+      "lastOid": "마지막 트랩 OID"
+    },
+    "unmatched": "미매칭",
+    "unmatchedOnly": "미매칭만",
+    "deviceGone": "삭제된 장비",
+    "oneDevice": "장비 하나",
+    "clamped": "트랩은 시간 범위의 마지막 90일까지만 보여 줍니다.",
+    "settings": "트랩 설정",
+    "listenerOff": "트랩 수신이 꺼져 있습니다. 관리자가 트랩 설정에서 켤 수 있습니다.",
+    "listening_other": "UDP {{port}} 포트에서 수신 중, 최근 1시간 트랩 {{count, number}}건.",
+    "listenerError": {
+      "bind_failed": "트랩 포트를 열지 못했습니다. 다른 프로세스가 쓰고 있지 않은지 확인하세요.",
+      "engine_unavailable": "SNMP 엔진을 시작하지 못해 SNMPv3 트랩·인폼을 받을 수 없습니다."
+    },
+    "rewrittenTitle": "출발지 주소가 바뀌고 있습니다",
+    "rewritten_other": "최근 1시간 트랩의 {{share}}({{count, number}}건)가 컨테이너 게이트웨이를 거쳐 출발지 주소가 장비 주소가 아닙니다. SNMPv3(엔진 ID 매칭), v1 에이전트 주소나 snmpTrapAddress를 쓰거나, 출발지 주소가 보존되도록 트랩 포트를 게시하세요.",
+    "unmatchedSources": "미매칭 출발지",
+    "unmatchedSourcesHint": "서버 시작 이후 등록 장비와 매칭되지 않은 트랩을 보낸 곳입니다. 장비를 등록하거나 트랩 출발지를 고치세요.",
+    "noUnmatched": "미매칭 트랩이 없습니다",
+    "none": "이 시간 범위에 트랩이 없습니다",
+    "noneHint": "볼 수 있는 장비의 트랩이 여기에 나타납니다.",
+    "noneHintAdmin": "트랩 수신을 켜고 장비가 이 서버로 보내면 여기에 나타납니다.",
+    "noMatch": "필터에 맞는 트랩이 없습니다",
+    "detail": "트랩",
+    "detailGone": "이 트랩은 더는 볼 수 없습니다",
+    "detailGoneHint": "트랩 보존 기간이 지났거나, 그 장비를 볼 권한이 없습니다.",
+    "oid": "트랩 OID",
+    "matchedBy": "매칭 방법",
+    "engineId": "엔진 ID",
+    "uptime": "장비 가동 시간",
+    "v1": {
+      "enterprise": "Enterprise",
+      "agent": "에이전트 주소",
+      "generic": "일반 트랩",
+      "specific": "특정 트랩"
+    },
+    "varbinds": "값",
+    "noVarbinds": "값 없음",
+    "varbind": {
+      "oid": "OID",
+      "name": "이름",
+      "type": "형식",
+      "value": "값"
+    }
+  },
+  "admin": {
+    "title": "네트워크 장비",
+    "description": "장비, SNMP 자격 증명, 발견, 트랩 수신, 권장 알림 규칙. 모든 변경은 감사 로그에 남습니다.",
+    "openNetwork": "네트워크 목록 열기",
+    "tabs": "네트워크 관리",
+    "tab": {
+      "devices": "장비",
+      "credentials": "자격 증명",
+      "discovery": "발견",
+      "traps": "트랩",
+      "rules": "알림 규칙"
+    },
+    "devices": {
+      "title": "장비",
+      "hint": "장비를 하나씩 또는 CSV로 등록합니다. 저장 전에 연결 시험으로 주소·자격 증명·프로필을 확인합니다.",
+      "add": "장비 등록",
+      "import": "CSV 가져오기",
+      "search": "장비 검색",
+      "col": {
+        "name": "이름",
+        "address": "주소",
+        "namespace": "네임스페이스",
+        "state": "상태",
+        "credential": "자격 증명",
+        "profile": "프로필",
+        "source": "등록 경로",
+        "actions": "작업"
+      },
+      "learnt": "학습됨",
+      "auto": "자동",
+      "none": "등록한 장비가 없습니다",
+      "noneHint": "장비를 등록하거나 CSV를 가져오거나 발견 대역을 추가하세요.",
+      "deleteTitle": "이 장비를 삭제할까요?",
+      "deleteImpact": "수집이 멈추고 목록에서 사라집니다. 수집한 지표는 보존 기간까지 남습니다."
+    },
+    "form": {
+      "addTitle": "장비 등록",
+      "editTitle": "장비 변경",
+      "address": "주소",
+      "addressHelp": "IPv4 또는 IPv6 주소(호스트 이름 안 됨).",
+      "port": "SNMP 포트",
+      "namespace": "네임스페이스",
+      "namespaceHelp": "겹치는 사설 주소 대역을 구분합니다. 아니면 그대로 두세요.",
+      "name": "이름",
+      "nameHelp": "비우면 장비의 sysName을 씁니다.",
+      "credential": "자격 증명",
+      "credentialAuto": "자동(범위·우선순위)",
+      "credentialHelp": "자동이면 범위에 이 주소가 든 자격 증명을 우선순위대로 시도해 응답하는 것을 씁니다.",
+      "profile": "프로필",
+      "profileAuto": "자동(sysObjectID)",
+      "profileHelp": "자동 매칭이 잘못 고를 때만 프로필을 고정하세요.",
+      "ping": "핑",
+      "tcpPorts": "핑용 TCP 포트",
+      "enabled": "이 장비에서 수집",
+      "advanced": "고급: 항목, 인터페이스 규칙, 태그",
+      "itemEnabled": "{{item}} 수집",
+      "itemInterval": "{{item}} 주기",
+      "regexHelp": "정규식, 한 줄에 하나.",
+      "typesHelp": "쉼표로 구분한 ifType 번호(예: 6, 161).",
+      "tags": "태그",
+      "tagsHelp": "key:value, 한 줄에 하나.",
+      "teams": "팀",
+      "teamsHelp": "이 팀의 구성원이 장비와 인터페이스, 트랩을 봅니다. 관리자와 모든 애플리케이션 사용자는 모든 장비를 봅니다.",
+      "teamsSearch": "팀 검색",
+      "noTeams": "아직 팀이 없습니다. 팀은 관리 › 팀에서 만듭니다.",
+      "teamsFull": "장비 하나에 팀은 최대 {{max}}개입니다.",
+      "addParent": "상위 장비 추가",
+      "removeParent": "빼기",
+      "parentsHelp": "상위 장비가 다운인 동안 이 장비의 알림을 보류합니다(상위 장비 최대 8대).",
+      "error": {
+        "required": "필수입니다.",
+        "ip_literal": "IPv4 또는 IPv6 주소를 입력하세요.",
+        "port": "1~65535 포트를 입력하세요.",
+        "tag": "영문자·숫자·'_'·'.'·'-'·'/'로 key:value를 쓰세요.",
+        "tcp_ports": "1~65535 포트를 쉼표로 구분해 입력하세요.",
+        "types": "ifType 번호를 쉼표로 구분해 입력하세요."
+      }
+    },
+    "import": {
+      "title": "CSV로 장비 가져오기",
+      "help": "머리 줄이 {{header}}인 CSV를 붙여 넣으세요. teams는 선택이며 팀 이름을 ';'로 구분합니다(없는 팀을 적은 줄은 거부). 최대 {{max}}줄이며, 먼저 확인한 뒤 가져옵니다.",
+      "check": "확인",
+      "run_other": "장비 {{count, number}}대 가져오기",
+      "rows_other": "{{count, number}}줄",
+      "tooMany_other": "{{count, number}}줄은 허용 {{max}}줄을 넘습니다.",
+      "checked": "{{rows, number}}줄 확인: {{refused, number}}줄 거부.",
+      "created_other": "장비 {{count, number}}대를 가져왔습니다. {{refused, number}}줄은 거부했습니다.",
+      "refusedRows": "거부한 줄",
+      "row": "줄",
+      "reason": "사유"
+    }
+  },
+  "test": {
+    "run": "연결 시험",
+    "running": "시험 중…",
+    "help": "이 주소에만, 고른 자격 증명(또는 범위의 각 자격 증명)으로 SNMP 요청을 보냅니다.",
+    "ok": "장비가 응답했습니다.",
+    "failed": "시험이 실패했습니다.",
+    "step": {
+      "address": "주소 허용",
+      "scope": "자격 증명 범위",
+      "engine": "SNMPv3 엔진 발견",
+      "system": "시스템 정보",
+      "profile": "프로필 매칭",
+      "sample": "시험 수집"
+    },
+    "suggestion": "{{protocol}}(으)로 복호화되었습니다. 자격 증명의 암호 프로토콜을 그것으로 바꾸세요.",
+    "missing_other": "장비에 프로필 객체 {{count, number}}개가 없습니다."
+  },
+  "credentials": {
+    "title": "SNMP 자격 증명",
+    "hint": "커뮤니티와 비밀번호는 쓰기 전용입니다. 다시 보여 주지 않고 로그·감사에도 남기지 않습니다. 자격 증명은 범위 안의 주소에만 씁니다.",
+    "add": "자격 증명 추가",
+    "addTitle": "자격 증명 추가",
+    "editTitle": "자격 증명 변경",
+    "col": {
+      "name": "이름",
+      "version": "버전·보안 수준",
+      "protocols": "프로토콜",
+      "user": "사용자",
+      "scope": "범위",
+      "usage": "용도",
+      "priority": "우선순위",
+      "devices": "장비",
+      "warnings": "경고"
+    },
+    "name": "이름",
+    "version": "SNMP 버전",
+    "community": "커뮤니티",
+    "user": "사용자 이름",
+    "context": "컨텍스트 이름",
+    "auth": "인증 프로토콜",
+    "authPassphrase": "인증 비밀번호",
+    "priv": "암호 프로토콜",
+    "privPassphrase": "암호 비밀번호",
+    "noPrivacy": "암호화 없음",
+    "weak": "약함",
+    "stored": "저장됨(변경 없음)",
+    "keepSecret": "비우면 저장된 비밀을 그대로 둡니다.",
+    "scope": "범위",
+    "scopeHelp": "CIDR 표기 주소 대역, 한 줄에 하나(예: 10.20.0.0/16).",
+    "usage": {
+      "poll": "수집",
+      "trap": "트랩 수신"
+    },
+    "priorityHelp": "숫자가 작을수록 먼저 시도합니다.",
+    "warning": {
+      "v2c_plaintext": {
+        "short": "평문",
+        "long": "SNMPv2c는 커뮤니티를 평문으로 보냅니다. 장비가 지원하면 암호화한 SNMPv3를 쓰세요."
+      },
+      "weak_auth": {
+        "short": "약한 인증",
+        "long": "MD5와 SHA-1은 약합니다. 장비가 지원하면 SHA-256 이상을 쓰세요."
+      },
+      "weak_privacy": {
+        "short": "약한 암호화",
+        "long": "DES는 약합니다. 장비가 지원하면 AES를 쓰세요."
+      },
+      "v3_no_privacy": {
+        "short": "암호화 안 됨",
+        "long": "authNoPriv는 인증만 하고 암호화하지 않아 값이 평문으로 오갑니다."
+      }
+    },
+    "error": {
+      "short": "8자 이상이어야 합니다.",
+      "cidr": "CIDR 표기 주소 대역을 한 줄에 하나씩 입력하세요."
+    },
+    "none": "자격 증명이 없습니다",
+    "noneHint": "장비를 등록하기 전에 SNMPv3 또는 SNMPv2c 자격 증명을 추가하세요.",
+    "deleteTitle": "이 자격 증명을 삭제할까요?",
+    "deleteImpact": "비밀이 삭제됩니다. 이 자격 증명을 쓰던 장비는 자동 선택으로 바뀝니다.",
+    "deleteInUse_other": "장비 {{count, number}}대가 이 자격 증명을 씁니다. 자동 선택으로 바뀝니다."
+  },
+  "discovery": {
+    "title": "발견 대역",
+    "hint": "대역의 각 주소를 고른 자격 증명으로 시험해, 응답한 장비를 등록하거나 등록할 수 있게 보여 줍니다.",
+    "add": "대역 추가",
+    "addTitle": "발견 대역 추가",
+    "editTitle": "발견 대역 변경",
+    "col": {
+      "name": "이름",
+      "cidrs": "대역",
+      "addresses": "주소 수",
+      "estimate": "예상 시간",
+      "schedule": "일정",
+      "lastRun": "마지막 실행",
+      "options": "옵션"
+    },
+    "excluding_other": "{{count, number}}개 대역 제외",
+    "manual": "수동",
+    "every_other": "{{count, number}}시간마다",
+    "disabled": "꺼짐",
+    "autoMonitor": "새 장비 자동 감시",
+    "public": "공인 주소",
+    "run": "지금 실행",
+    "runs": "실행 이력",
+    "runsOf": "{{name}} 실행 이력",
+    "runTitle": "지금 발견을 실행할까요?",
+    "runImpact": "{{name}}: 주소 {{addresses}}개를 초당 {{pps}}패킷, 자격 증명 {{credentials}}개로 시험합니다. 약 {{duration}} 걸립니다.",
+    "deleteTitle": "이 대역을 삭제할까요?",
+    "deleteImpact": "{{name}}(으)로 찾은 장비는 등록된 채로 남습니다.",
+    "runCol": {
+      "started": "시작",
+      "trigger": "실행 방식",
+      "status": "상태",
+      "probed": "시험",
+      "found": "응답",
+      "new": "신규",
+      "missing": "사라짐",
+      "reason": "사유"
+    },
+    "status": {
+      "running": "실행 중",
+      "done": "완료",
+      "failed": "실패",
+      "cancelled": "취소됨"
+    },
+    "trigger": {
+      "manual": "수동",
+      "schedule": "일정"
+    },
+    "results": "결과",
+    "noRuns": "아직 실행하지 않았습니다",
+    "noResults": "응답한 장비가 없습니다",
+    "resultCol": {
+      "address": "주소",
+      "sysName": "sysName",
+      "sysDescr": "sysDescr",
+      "outcome": "결과"
+    },
+    "outcome": {
+      "new": "새 장비",
+      "known": "이미 등록됨",
+      "duplicate": "다른 주소와 같은 장비",
+      "missing": "더는 응답 없음"
+    },
+    "cidrsHelp": "CIDR 대역, 한 줄에 하나(합계 최대 65,536개 주소).",
+    "excludes": "제외 대역",
+    "excludesHelp": "시험하지 않을 주소(CIDR, 한 줄에 하나).",
+    "estimate": "주소 {{addresses}}개, 약 {{duration}}.",
+    "estimateUnknown": "올바른 대역을 입력하면 주소 수를 보여 줍니다.",
+    "pps": "초당 패킷",
+    "ppsHelp": "초당 보내는 시험 수입니다. 느린 회선에서는 낮게 두세요.",
+    "credentials": "자격 증명",
+    "credentialsHelp": "각 주소를 이 자격 증명으로 차례로 시험합니다.",
+    "noCredentials": "수집용 자격 증명이 없습니다. 먼저 추가하세요.",
+    "autoMonitorLabel": "새 장비를 자동으로 감시",
+    "publicLabel": "공인 주소 허용",
+    "publicWarning": "공인 주소가 들어 있습니다. 우리 주소인지 확인하세요.",
+    "enabledLabel": "켜기",
+    "error": {
+      "cidr": "CIDR 대역을 한 줄에 하나씩 입력하세요.",
+      "pps": "1~9999 사이 숫자를 입력하세요.",
+      "tooLarge": "대역당 최대 {{max}}개 주소입니다."
+    },
+    "none": "발견 대역이 없습니다",
+    "noneHint": "서브넷의 SNMP 장비를 찾으려면 대역을 추가하세요."
+  },
+  "trapAdmin": {
+    "listener": "트랩 수신기",
+    "openTraps": "트랩 목록 열기",
+    "off": "트랩 수신이 꺼져 있습니다.",
+    "listening": "{{bind}}, UDP {{port}} 포트에서 수신 중.",
+    "notListening": "트랩 수신을 켰지만 수신기가 동작하지 않습니다.",
+    "storeFailing_other": "트랩 저장이 실패하고 있습니다. {{count, number}}건이 대기 중입니다.",
+    "rewritten_other": "최근 1시간 트랩 {{total}}건 중 {{share}}({{count, number}}건)가 컨테이너 게이트웨이를 거쳐 출발지 주소가 바뀌었습니다. SNMPv3 엔진 ID, v1 에이전트 주소, snmpTrapAddress로만 장비와 매칭할 수 있습니다.",
+    "engineId": "Argos 엔진 ID",
+    "copyEngineId": "엔진 ID 복사",
+    "engineIdHelp": "SNMPv3 인폼을 보내는 장비는 트랩 사용자에 이 엔진 ID를 써야 합니다.",
+    "address": "수신 주소",
+    "definitions": "트랩 정의",
+    "queue": "대기",
+    "lastHour": "최근 1시간",
+    "results": "서버 시작 이후 수신",
+    "result": "결과",
+    "total": "건수",
+    "resultOf": {
+      "accepted": "수락",
+      "deduplicated": "반복 요약",
+      "rate_limited": "속도 제한",
+      "too_big": "너무 큼",
+      "auth_failed": "인증 실패",
+      "unknown_community": "모르는 커뮤니티",
+      "malformed": "형식 오류",
+      "queue_full": "대기열 가득 참",
+      "store_failed": "저장 실패"
+    },
+    "definitionErrors_other": "트랩 정의 {{count, number}}개를 건너뛰었습니다:",
+    "settings": "설정",
+    "enabled": "트랩 수신",
+    "retention": "트랩 보존(일)",
+    "retentionRange": "{{min}}~{{max}}일을 입력하세요.",
+    "retentionNotApplied": "새 보존 기간을 저장했지만 데이터베이스에 아직 적용되지 않아 다시 시도합니다.",
+    "privacy": "수집하는 장비 문자열",
+    "privacyHelp": "마스킹은 저장 전에 개인정보(이름·전화번호·이메일)를 가립니다. 끄면 수집하지 않습니다.",
+    "privacyField": {
+      "if_alias": "인터페이스 별칭과 이웃 포트 설명",
+      "sys_contact": "sysContact",
+      "sys_location": "sysLocation",
+      "trap_varbinds": "트랩 값"
+    },
+    "privacyMode": {
+      "off": "끔",
+      "masked": "마스킹",
+      "plain": "원문"
+    },
+    "overrides": "트랩 재정의",
+    "overridesHelp": "트랩 OID의 심각도를 바꾸거나 무시합니다(건수만 세고 저장하지 않음).",
+    "noOverrides": "재정의가 없습니다",
+    "oid": "트랩 OID",
+    "definition": "정의",
+    "noDefinition": "정의 없음",
+    "severity": "심각도",
+    "severityOf": "{{oid}} 심각도",
+    "keepSeverity": "정의대로",
+    "ignored": "무시",
+    "ignore": "무시",
+    "addOid": "추가할 트랩 OID",
+    "oidInvalid": "숫자 OID를 입력하세요(예: 1.3.6.1.6.3.1.1.5.3).",
+    "oidDuplicate": "이미 목록에 있는 OID입니다.",
+    "overridesMax": "재정의는 최대 {{max}}개입니다."
+  }
+}

@@ -170,6 +170,13 @@ proxy_enabled=false
 if is_true "$(env_value ARGOS_PROXY false)"; then
   proxy_enabled=true
 fi
+# The SNMP trap port of compose.snmp-traps.yaml (ADR-0011 C-307 PD-1): UDP, only when turned on.
+traps_exposed=false
+if is_true "$(env_value ARGOS_SNMP_TRAPS false)"; then
+  traps_exposed=true
+fi
+trap_port=$(env_value ARGOS_SNMP_TRAP_PORT 162)
+trap_bind=$(env_value ARGOS_SNMP_TRAP_BIND 0.0.0.0)
 if $check_admin_login && ! $unattended; then
   die "--check-admin-login applies to the unattended setup (ARGOS_UNATTENDED=true, secrets/admin_password) only"
 fi
@@ -229,21 +236,23 @@ check_files() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# ports: the published ports are exactly {8080, 9100} (+ 127.0.0.1:8081) (SEC-75, SEC-55)
+# ports: the published ports are exactly {8080, 9100} (+ 127.0.0.1:8081, + the SNMP trap UDP port)
+# (SEC-75, SEC-55, ADR-0011 C-307 PD-1)
 
-# Prints "<host address> <published port> <container port>" for every published port of the JSON of
-# docker compose ps --format json (one object per line, or one array).
+# Prints "<host address> <published port> <container port> <protocol>" for every published port of
+# the JSON of docker compose ps --format json (one object per line, or one array).
 published_ports() {
   awk '{
     s = $0
     while (match(s, /\{[^{}]*"PublishedPort"[^{}]*\}/)) {
       obj = substr(s, RSTART, RLENGTH)
       s = substr(s, RSTART + RLENGTH)
-      url = ""; pub = 0; target = 0
+      url = ""; pub = 0; target = 0; proto = "tcp"
       if (match(obj, /"URL":"[^"]*"/)) url = substr(obj, RSTART + 7, RLENGTH - 8)
       if (match(obj, /"PublishedPort":[0-9]+/)) pub = substr(obj, RSTART + 16, RLENGTH - 16)
       if (match(obj, /"TargetPort":[0-9]+/)) target = substr(obj, RSTART + 13, RLENGTH - 13)
-      if (pub + 0 > 0) print (url == "" ? "-" : url), pub, target
+      if (match(obj, /"Protocol":"[a-z]*"/)) proto = substr(obj, RSTART + 12, RLENGTH - 13)
+      if (pub + 0 > 0) print (url == "" ? "-" : url), pub, target, proto
     }
   }'
 }
@@ -288,12 +297,23 @@ check_ports() {
   seen_grpc=false
   seen_mgmt=false
   seen_https=false
-  while read -r addr port target; do
+  seen_trap=false
+  while read -r addr port target proto; do
     [ -n "$port" ] || continue
     case $target in
       5432 | 8123 | 9000 | 9004 | 9005 | 9009)
         fail "database port $target is published on the host as $addr:$port; PostgreSQL and ClickHouse must not publish ports (SEC-75)" ;;
     esac
+    if [ "${proto:-tcp}" = udp ] || [ "$target" = 9162 ]; then
+      # The SNMP trap listener of compose.snmp-traps.yaml, the only UDP port (PD-1).
+      $traps_exposed || fail "port $addr:$port -> $target/${proto:-tcp} is published although ARGOS_SNMP_TRAPS is not true (SEC-75)"
+      [ "${proto:-tcp}" = udp ] || fail "the SNMP trap port $addr:$port -> $target is published as ${proto:-tcp}; only UDP is allowed"
+      [ "$target" = 9162 ] || fail "host UDP port $port leads to container port $target; the SNMP trap listener is 9162"
+      [ "$port" = "$trap_port" ] || fail "the SNMP trap port is published as $port, expected ARGOS_SNMP_TRAP_PORT=$trap_port"
+      bind_matches "$addr" "$trap_bind" || fail "the SNMP trap port is published on $addr, expected ARGOS_SNMP_TRAP_BIND=$trap_bind"
+      seen_trap=true
+      continue
+    fi
     case $port in
       8080)
         [ "$target" = 8080 ] || fail "host port 8080 leads to container port $target"
@@ -324,6 +344,11 @@ check_ports() {
   done <"$tmp/ports"
   $seen_http || fail "port 8080 is not published"
   $seen_grpc || fail "port 9100 is not published"
+  trap_note=
+  if $traps_exposed; then
+    $seen_trap || fail "ARGOS_SNMP_TRAPS=true but UDP port $trap_port is not published"
+    trap_note="; SNMP traps $trap_port/udp"
+  fi
   if $proxy_enabled; then
     # ADR-0010 C-272 (1): the proxy of compose.proxy.yaml must run and publish 443; docker compose
     # up has been seen to leave it "created" while the other services were healthy.
@@ -334,11 +359,11 @@ check_ports() {
   fi
   if $mgmt_exposed; then
     $seen_mgmt || fail "ARGOS_MGMT_EXPOSE=true but 127.0.0.1:8081 is not published"
-    ok "published ports: 8080 and 9100, management 127.0.0.1:8081$(if $proxy_enabled; then printf ', proxy 443'; fi); no database port"
+    ok "published ports: 8080 and 9100, management 127.0.0.1:8081$(if $proxy_enabled; then printf ', proxy 443'; fi); no database port$trap_note"
   elif $proxy_enabled; then
-    ok "published ports: 443 (proxy, running), 127.0.0.1:8080 and 9100; no database or management port"
+    ok "published ports: 443 (proxy, running), 127.0.0.1:8080 and 9100; no database or management port$trap_note"
   else
-    ok "published ports: exactly 8080 and 9100; no database or management port"
+    ok "published ports: exactly 8080 and 9100; no database or management port$trap_note"
   fi
 }
 

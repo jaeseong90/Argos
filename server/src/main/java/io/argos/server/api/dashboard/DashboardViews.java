@@ -30,6 +30,7 @@ public final class DashboardViews {
    * @param collection the collection health block
    * @param events events of the range (14 §4.12), at most 1,000, newest first
    * @param outages collection outages of the range (D-18)
+   * @param pauses BUSY periods of the range (additive, ADR-0011 C-321), drawn apart from outages
    */
   @Schema(name = "Dashboard")
   public record Dashboard(
@@ -40,7 +41,8 @@ public final class DashboardViews {
       List<AlertViews.AlertEventItem> firing,
       CollectionBlock collection,
       List<EventViews.Event> events,
-      List<EventViews.Outage> outages) {}
+      List<EventViews.Outage> outages,
+      List<EventViews.Pause> pauses) {}
 
   /**
    * Values of the whole range.
@@ -178,7 +180,8 @@ public final class DashboardViews {
    *
    * @param instanceId instance
    * @param name stored name
-   * @param state {@code UP}, {@code STALE}, {@code DOWN} or {@code WARN} (12 §4.2)
+   * @param state {@code UP}, {@code WARN}, {@code BUSY}, {@code STALE} or {@code DOWN} (12 §4.2,
+   *     ADR-0011 C-320)
    * @param count transactions
    * @param tps TPS over the range
    * @param avgMs average
@@ -187,8 +190,11 @@ public final class DashboardViews {
    * @param active active transactions now (live), or null
    * @param warnReasons the WARN conditions of the instance while it is {@code WARN} (12 §4.2:
    *     {@code clock_skew}, {@code drops}, {@code old_version}, {@code module_disabled}, {@code
-   *     kill_switch}, {@code config_drift}, {@code context_leak}), sorted; empty otherwise
-   *     (ADR-0010 C-216 (2))
+   *     kill_switch}, {@code config_drift}, {@code context_leak}, {@code liveness_flap}), sorted;
+   *     empty otherwise (ADR-0010 C-216 (2))
+   * @param stateCause why the instance is {@code STALE}, {@code BUSY} or {@code DOWN} (additive,
+   *     ADR-0011 C-320, the {@code state_cause} of the instance list), absent otherwise or unknown
+   * @param stateSince when the instance entered its state, absent when unknown
    */
   @Schema(name = "DashboardInstance")
   public record InstanceTile(
@@ -201,7 +207,11 @@ public final class DashboardViews {
       @JsonProperty("p95_ms") @Nullable Double p95Ms,
       @JsonProperty("error_rate") @Nullable Double errorRate,
       @Nullable Long active,
-      @JsonProperty("warn_reasons") List<String> warnReasons) {}
+      @JsonProperty("warn_reasons") List<String> warnReasons,
+      @JsonProperty("state_cause") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable String stateCause,
+      @JsonProperty("state_since") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable Instant stateSince) {}
 
   /**
    * The collection block (14 §4.4, F-S10). Null means "no source" (D-23), not 0.

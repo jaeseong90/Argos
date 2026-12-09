@@ -82,11 +82,14 @@ public final class Table {
               col("kind", KIND),
               col("seq", "UInt16"),
               col("parent_seq", "UInt16"),
+              // The type of V001 extended in place by V008 (ADR-0011 C-310): the header type of
+              // RowBinaryWithNamesAndTypes must equal the server column. The generator writes no
+              // JDBC_ISSUE step.
               col(
                   "type",
                   "Enum8('SQL' = 1, 'DBC' = 2, 'COMMIT' = 3, 'ROLLBACK' = 4, 'HTTP' = 5,"
                       + " 'METHOD' = 6, 'ASYNC' = 7, 'ERROR' = 8, 'STACK' = 9, 'MESSAGE' = 10,"
-                      + " 'SUMMARY' = 11)"),
+                      + " 'SUMMARY' = 11, 'JDBC_ISSUE' = 12)"),
               col("start_offset_ms", "UInt32"),
               col("elapsed_ms", "UInt32"),
               col("exec_ms", "UInt32"),

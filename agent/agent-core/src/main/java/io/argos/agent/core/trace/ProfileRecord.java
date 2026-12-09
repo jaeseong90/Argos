@@ -60,6 +60,14 @@ public final class ProfileRecord implements QueueItem {
     return ProfileSteps.of(steps);
   }
 
+  /**
+   * {@link #build()} without the {@code JDBC_ISSUE} steps when {@code dropJdbcIssues} (a server
+   * without the {@code jdbc_issue_step} feature, ADR-0011 C-310).
+   */
+  public ProfileSteps build(boolean dropJdbcIssues) {
+    return ProfileSteps.of(steps, dropJdbcIssues);
+  }
+
   @Override
   public long estimatedBytes() {
     return estimatedBytes;

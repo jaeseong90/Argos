@@ -67,6 +67,8 @@ export function InstanceTiles({ tiles, detailHref, metricsPending = false }: Ins
                 <StatusBadge
                   status={instance.state}
                   warnReasons={reasons}
+                  cause={instance.state_cause ?? null}
+                  since={instance.state_since ?? null}
                   data-testid="dashboard-instance-tile-status"
                 />
                 <InstanceName

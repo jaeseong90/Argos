@@ -1,0 +1,810 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Database monitoring screens (docs/15 §9.22, docs/21 §8, ADR-0011 C-306): the wait-group palette,
+   the load chart, the tab strip, lock chains, plan trees, query and settings tables, collection
+   status and install SQL. Colours come from the theme tokens only, so the dark theme follows. */
+
+/* Wait groups: one fixed colour each, the same on every screen (waitGroups.ts WAIT_GROUP_TOKENS). */
+.dbm-wait--cpu {
+  fill: var(--series-3);
+}
+.dbm-wait--io {
+  fill: var(--series-1);
+}
+.dbm-wait--lock {
+  fill: var(--series-6);
+}
+.dbm-wait--commit_log {
+  fill: var(--series-7);
+}
+.dbm-wait--network {
+  fill: var(--series-4);
+}
+.dbm-wait--other {
+  fill: var(--series-8);
+}
+.dbm-wait-bg--cpu {
+  background: var(--series-3);
+}
+.dbm-wait-bg--io {
+  background: var(--series-1);
+}
+.dbm-wait-bg--lock {
+  background: var(--series-6);
+}
+.dbm-wait-bg--commit_log {
+  background: var(--series-7);
+}
+.dbm-wait-bg--network {
+  background: var(--series-4);
+}
+.dbm-wait-bg--other {
+  background: var(--series-8);
+}
+
+.dbm-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dbm-muted {
+  color: var(--color-text-muted);
+}
+
+.dbm-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.dbm-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.dbm-swatch--dash {
+  height: 0;
+  border-top: 2px dashed var(--color-text-muted);
+  border-radius: 0;
+}
+
+/* Load chart */
+.dbm-load {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.dbm-load__frame {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: auto 18px;
+  column-gap: var(--space-1);
+}
+
+.dbm-load__y {
+  position: relative;
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.dbm-load__y-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dbm-load__plot {
+  position: relative;
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border-strong);
+  outline: none;
+}
+
+.dbm-load__plot:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-focus);
+}
+
+.dbm-load__svg {
+  display: block;
+  width: 100%;
+}
+
+.dbm-load__grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.dbm-load__gap {
+  fill: var(--color-surface-muted);
+}
+
+.dbm-load__cpu {
+  stroke: var(--color-text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.dbm-load__hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.dbm-load__hit--focus {
+  fill: var(--color-hover);
+  fill-opacity: 0.45;
+}
+
+.dbm-load__hit--selected {
+  fill: var(--color-selected);
+  fill-opacity: 0.6;
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+}
+
+.dbm-load__x {
+  position: relative;
+  grid-row: 2;
+  grid-column: 2;
+}
+
+.dbm-load__x-label {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.dbm-load__tip {
+  position: absolute;
+  top: var(--space-1);
+  z-index: 2;
+  min-width: 160px;
+  padding: var(--space-2);
+  transform: translateX(-50%);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-overlay);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+
+.dbm-load__tip-time {
+  margin-bottom: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.dbm-load__tip-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dbm-load__tip-hint {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.dbm-load__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.dbm-load__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  font-size: var(--fs-xs);
+}
+
+.dbm-load__unit {
+  color: var(--color-text-muted);
+}
+
+.dbm-legend-item {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+/* Wait-group mini bar (the list, query rows) */
+.dbm-waitbar {
+  display: flex;
+  width: 100%;
+  min-width: 48px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-surface-muted);
+}
+
+.dbm-waitbar__part {
+  height: 100%;
+}
+
+.dbm-waitbar-cell {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+/* Tabs */
+.dbm-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: thin;
+}
+
+.dbm-tab {
+  flex: none;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dbm-tab:hover {
+  color: var(--color-text);
+}
+
+.dbm-tab[aria-selected='true'] {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.dbm-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.dbm-tab__count {
+  margin-left: var(--space-1);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dbm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dbm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (width < 1100px) {
+  .dbm-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.dbm-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+
+.dbm-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+
+.dbm-kpi__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.dbm-kpi__value {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dbm-kpi--warn .dbm-kpi__value {
+  color: var(--status-warn-text);
+}
+
+.dbm-kpi--down .dbm-kpi__value {
+  color: var(--status-down-text);
+}
+
+.dbm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dbm-toolbar__spacer {
+  flex: 1;
+}
+
+.dbm-refresh {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.dbm-refresh--stale {
+  color: var(--status-warn-text);
+  font-weight: 600;
+}
+
+.dbm-refresh--down {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+/* Lock chains */
+.dbm-locks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.dbm-lock {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) 90px 90px minmax(120px, 1fr) minmax(160px, 2fr);
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 30px;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dbm-lock--root {
+  background: var(--status-down-bg);
+}
+
+.dbm-lock--selected {
+  background: var(--color-selected);
+}
+
+.dbm-lock__who {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.dbm-lock__indent {
+  flex: none;
+}
+
+.dbm-lock__toggle {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.dbm-lock__toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+.dbm-lock__id {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.dbm-lock__role {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.dbm-lock__role--root {
+  background: var(--status-down);
+  color: var(--color-on-primary);
+}
+
+.dbm-lock__role--cycle {
+  background: var(--status-warn-pill-bg);
+  color: var(--status-warn-text);
+}
+
+.dbm-lock__text {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbm-lock-head {
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+
+/* Plan tree */
+.dbm-plan {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.dbm-plan-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 3fr) minmax(120px, 1fr) 90px 90px 90px;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 28px;
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dbm-plan-row--head {
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
+.dbm-plan-row--costliest {
+  background: var(--status-warn-bg);
+}
+
+.dbm-plan-row--selected {
+  background: var(--color-selected);
+}
+
+.dbm-plan__op {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.dbm-plan__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbm-plan__object {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.dbm-share {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dbm-share__track {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-surface-muted);
+}
+
+.dbm-share__fill {
+  height: 100%;
+  background: var(--series-2);
+}
+
+.dbm-share__value {
+  width: 44px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dbm-plan-details {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.dbm-plan-details dt {
+  color: var(--color-text-muted);
+}
+
+.dbm-plan-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* Query text cell */
+.dbm-sql-cell {
+  display: block;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbm-proc {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* Settings */
+.dbm-setting-changed {
+  font-weight: 600;
+}
+
+.dbm-pending {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--status-warn-pill-bg);
+  color: var(--status-warn-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* Collection status */
+.dbm-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dbm-item {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 110px minmax(200px, 3fr) 140px;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--fs-sm);
+}
+
+.dbm-cap {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.dbm-cap::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.dbm-cap--available {
+  color: var(--status-up-text);
+}
+
+.dbm-cap--reduced {
+  color: var(--status-warn-text);
+}
+
+.dbm-cap--unavailable {
+  color: var(--status-down-text);
+}
+
+.dbm-cap--unknown {
+  color: var(--status-unknown-text);
+}
+
+/* Install SQL */
+.dbm-install {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dbm-install__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: dbm-step;
+}
+
+.dbm-install__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  counter-increment: dbm-step;
+}
+
+.dbm-install__purpose {
+  font-weight: 600;
+}
+
+.dbm-install__purpose::before {
+  content: counter(dbm-step) '. ';
+}
+
+.dbm-install__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* Header facts */
+.dbm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-sm);
+}
+
+.dbm-fact {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.dbm-fact__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.dbm-pending-api {
+  padding: var(--space-3);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* A button that reads as a link (plan nodes, session ids). */
+.dbm-text-button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dbm-text-button:hover {
+  text-decoration: underline;
+}
+
+.dbm-text-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.dbm-num--warn {
+  color: var(--status-warn-text);
+  font-weight: 600;
+}
+
+/* Recommendations: one card per finding, severity named in text next to its colour. */
+.dbm-recs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dbm-rec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: var(--fs-sm);
+}
+
+.dbm-rec__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dbm-rec__sql {
+  min-width: 0;
+}
+
+.dbm-rec__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.dbm-rec__facts dd {
+  margin: 0;
+}
+
+.dbm-rec__hint {
+  margin: 0;
+}
+
+.dbm-sev {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dbm-sev--critical {
+  background: var(--status-down);
+  color: var(--color-on-primary);
+}
+
+.dbm-sev--warning {
+  background: var(--status-warn-pill-bg);
+  color: var(--status-warn-text);
+}
+
+.dbm-sev--info {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}

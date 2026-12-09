@@ -25,16 +25,17 @@ import org.springframework.context.ConfigurableApplicationContext;
  * The incremental migration path of 13 §13.2 (T-ST-052 path 2, T-SV-002): the bundled scripts
  * (V001, the V002 ingest columns of ADR-0010 C-144 and the V003 instance_stat_1h of C-212 (1)) on
  * empty databases, generator data in every raw table (rollups filled by the views), then the
- * next-version fixture ({@code migration-fixtures/upgrade-v004}: V004 with {@code ADD COLUMN IF NOT
- * EXISTS}, the M001 procedure that replaces the 1m rollup {@code error_stat_1m} in four steps with
- * a daily backfill, and the M002 procedure that replaces the 1h rollup {@code app_stat_1h} with a
- * monthly backfill). M001 replaced {@code instance_stat_1m} until WO-27; since V003 cascades {@code
- * instance_stat_1h} from it, a procedure may not drop that table (the ordering rule of {@link
- * MigrationCatalog}), so the fixture replaces the other 1m rollup without a 1h cascade. Row counts
- * must be the same before and after, the new rollups must equal their source per minute and per
- * hour (D-03 form), D-12 must hold before and after (Q13 form), {@code settings.rollup_alias} must
- * point at the new tables, every script, step and backfill partition must finish within 10 minutes,
- * and a further start applies nothing.
+ * next-version fixture ({@code migration-fixtures/upgrade-v004}: its V004 script, renumbered to the
+ * version after the last bundled one, with {@code ADD COLUMN IF NOT EXISTS}, the M001 procedure
+ * that replaces the 1m rollup {@code error_stat_1m} in four steps with a daily backfill, and the
+ * M002 procedure that replaces the 1h rollup {@code app_stat_1h} with a monthly backfill). M001
+ * replaced {@code instance_stat_1m} until WO-27; since V003 cascades {@code instance_stat_1h} from
+ * it, a procedure may not drop that table (the ordering rule of {@link MigrationCatalog}), so the
+ * fixture replaces the other 1m rollup without a 1h cascade. Row counts must be the same before and
+ * after, the new rollups must equal their source per minute and per hour (D-03 form), D-12 must
+ * hold before and after (Q13 form), {@code settings.rollup_alias} must point at the new tables,
+ * every script, step and backfill partition must finish within 10 minutes, and a further start
+ * applies nothing.
  *
  * <p>Generated rows are placed relative to the current time (the generator's default range ends
  * before now and crosses the last UTC midnight), so they are inside every retention whatever the
@@ -118,10 +119,10 @@ final class SchemaUpgradeScenario {
         upgrade.applied().stream().map(ClickHouseMigrationRunner.Applied::version).toList();
     // Scripts first, then the procedures in number and step order; backfill progress rows (one per
     // day of M001, one per month of M002) come right before their step.
-    assertThat(versions).startsWith("V004", "M001.create_v2");
+    assertThat(versions).startsWith(MigrationApps.fixtureVersion(), "M001.create_v2");
     assertThat(versions.stream().filter(v -> !v.contains("/")).toList())
         .containsExactly(
-            "V004",
+            MigrationApps.fixtureVersion(),
             "M001.create_v2",
             "M001.backfill",
             "M001.switch",

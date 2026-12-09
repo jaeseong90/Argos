@@ -85,6 +85,45 @@ class BatchAssemblerTest {
   }
 
   @Test
+  @Tag("req:C-310")
+  @DisplayName(
+      "T-AG-108a/b a server without jdbc_issue_step gets the profile without JDBC_ISSUE steps"
+          + " (renumbered, no gap) and the record's jdbc_issue_flags; with the feature the step is"
+          + " sent with its fields (status = kind, rows, name = pool)")
+  void jdbcIssueStepsByFeature() {
+    TracerImpl tracer = runtime.tracerImpl();
+    long pool = tracer.dict(DictKind.POOL, "HikariPool-orders");
+    TraceContext ctx = tracer.begin(Kind.HTTP, "GET /orders", 1_000_000);
+    tracer.jdbcBorrow(ctx, "ds", new Object(), pool, 0L, -1, 2_000_000);
+    int sql =
+        tracer.stepStart(ctx, StepType.SQL, tracer.dict(DictKind.SQL, "select 1"), 0, 3_000_000);
+    tracer.stepEnd(ctx, sql, 0, false, 0, 3_500_000);
+    tracer.end(ctx, 200, null, null, null, 4_000_000);
+    Transaction tx = endedTransaction();
+    ProfileRecord recorded = endedProfile();
+    TransactionRecord record = assembler.record(tx);
+    assertThat(record.getJdbcIssueFlags()).isEqualTo(1);
+
+    assembler.dropJdbcIssues(true);
+    TransactionProfile old = assembler.profile(recorded);
+    assertThat(old.getStepsList())
+        .extracting(ProfileStep::getType)
+        .containsExactly(io.argos.proto.v1.StepType.SQL);
+    assertThat(old.getSteps(0).getSeq()).isEqualTo(1);
+
+    assembler.dropJdbcIssues(false);
+    TransactionProfile current = assembler.profile(recorded);
+    assertThat(current.getStepsList())
+        .extracting(ProfileStep::getType)
+        .containsExactly(io.argos.proto.v1.StepType.SQL, io.argos.proto.v1.StepType.JDBC_ISSUE);
+    ProfileStep issue = current.getSteps(1);
+    assertThat(issue.getStatus()).isEqualTo(1);
+    assertThat(issue.getNameId()).isEqualTo(pool);
+    assertThat(issue.getElapsedUs()).isEqualTo(2_000);
+    assertThat(issue.getStartOffsetUs()).isEqualTo(1_000);
+  }
+
+  @Test
   @DisplayName(
       "the record carries ids, kind, times, status, the service id and the 16-byte trace id")
   void record() {

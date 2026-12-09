@@ -57,9 +57,15 @@ public final class OpenApiLint {
 
   /**
    * Response object schemas that may have no {@code required} property, with the reason (rule 8).
-   * Empty: every response object has at least one property that is always written.
+   * Every other response object has at least one property that is always written.
    */
-  static final Map<String, String> REQUIRED_EXEMPT = Map.of();
+  static final Map<String, String> REQUIRED_EXEMPT =
+      Map.of(
+          "ChannelSettingsView",
+          "the non-secret settings of one channel type (14 §4.13, ADR-0011 C-315): every property"
+              + " belongs to Telegram, SNMP trap or the templated webhook and is absent for the"
+              + " other types, so none is always written; the channel's own ChannelView carries"
+              + " the required properties");
 
   /** The media types of 2xx response content (rule 7). */
   static final Set<String> RESPONSE_MEDIA_TYPES = Set.of("application/json", "text/csv");

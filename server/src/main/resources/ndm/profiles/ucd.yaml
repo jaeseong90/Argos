@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: net-snmp UCD-SNMP-MIB (memory group, laTable), public OID reference
+# https://oidref.com/1.3.6.1.4.1.2021 ; RFC 2790 through host-resources.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: ucd
+version: 1
+description: >-
+  net-snmp agents (Linux servers and appliances): HOST-RESOURCES CPU and storage, memory from
+  UCD-SNMP-MIB (available memory, excludes buffers and cache) and load averages.
+extends: [host-resources, base, if-mib, ip-mib, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.8072.3.2.*"]
+device:
+  vendor: net-snmp
+  type: server
+metadata:
+  os_name:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: '^(\S+)'
+  os_version:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: '^\S+ \S+ (\S+)'
+metrics:
+  # The memory group is a set of scalars; read as a one-row table (row index 0) so that
+  # percent_of and difference apply. Values are in kB. The pool label comes from the row index
+  # (not a constant) so that these definitions replace the HOST-RESOURCES memory definitions
+  # inherited from host-resources (same name and label key; docs/24 4.1 extends).
+  - name: snmp_memory_total_bytes
+    source: "UCD-SNMP-MIB::memTotalReal"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.5
+    table: 1.3.6.1.4.1.2021.4
+    column: 1.3.6.1.4.1.2021.4.5
+    kind: gauge
+    unit: bytes
+    scale: 1024
+    labels:
+      pool:
+        index: true                 # the one row of the scalar group: index 0
+        map: { "0": real }
+  - name: snmp_memory_used_bytes
+    source: "UCD-SNMP-MIB::memTotalReal - memAvailReal"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.6
+    table: 1.3.6.1.4.1.2021.4
+    column: 1.3.6.1.4.1.2021.4.5
+    kind: gauge
+    unit: bytes
+    scale: 1024
+    transform: difference
+    difference: { minuend: 1.3.6.1.4.1.2021.4.5, subtrahend: 1.3.6.1.4.1.2021.4.6 }
+    labels:
+      pool:
+        index: true                 # the one row of the scalar group: index 0
+        map: { "0": real }
+  - name: snmp_memory_utilization_percent
+    source: "UCD-SNMP-MIB::memAvailReal"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.6
+    table: 1.3.6.1.4.1.2021.4
+    column: 1.3.6.1.4.1.2021.4.6
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.2021.4.5, free: 1.3.6.1.4.1.2021.4.6 }
+    labels:
+      pool:
+        index: true                 # the one row of the scalar group: index 0
+        map: { "0": real }
+  - name: snmp_netsnmp_swap_total_bytes
+    source: "UCD-SNMP-MIB::memTotalSwap"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.3
+    scalar: 1.3.6.1.4.1.2021.4.3.0
+    kind: gauge
+    unit: bytes
+    scale: 1024
+  - name: snmp_netsnmp_swap_available_bytes
+    source: "UCD-SNMP-MIB::memAvailSwap"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.4
+    scalar: 1.3.6.1.4.1.2021.4.4.0
+    kind: gauge
+    unit: bytes
+    scale: 1024
+  - name: snmp_netsnmp_memory_buffer_bytes
+    source: "UCD-SNMP-MIB::memBuffer"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.14
+    scalar: 1.3.6.1.4.1.2021.4.14.0
+    kind: gauge
+    unit: bytes
+    scale: 1024
+  - name: snmp_netsnmp_memory_cached_bytes
+    source: "UCD-SNMP-MIB::memCached"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.4.15
+    scalar: 1.3.6.1.4.1.2021.4.15.0
+    kind: gauge
+    unit: bytes
+    scale: 1024
+  - name: snmp_netsnmp_load_average
+    source: "UCD-SNMP-MIB::laLoadInt"
+    ref: https://oidref.com/1.3.6.1.4.1.2021.10.1.5
+    table: 1.3.6.1.4.1.2021.10
+    column: 1.3.6.1.4.1.2021.10.1.5
+    kind: gauge
+    unit: "1"
+    scale: 0.01
+    labels:
+      period:
+        column: 1.3.6.1.4.1.2021.10.1.2          # laNames: Load-1, Load-5, Load-15
+        extract: 'Load-(\d+)'

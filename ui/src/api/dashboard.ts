@@ -19,6 +19,8 @@ export type DashboardCollection = components['schemas']['DashboardCollection'];
 export type InstanceComparison = components['schemas']['InstanceComparison'];
 export type DashboardEvent = components['schemas']['Event'];
 export type DashboardOutage = components['schemas']['Outage'];
+/** A BUSY period (docs/14 `pauses[]`, ADR-0011 C-321): alive but paused, not a collection gap. */
+export type DashboardPause = components['schemas']['Pause'];
 
 /** Instance filter of the dashboard: at most 100 ids (docs/14 dashboard_get `instance`). */
 export const DASHBOARD_INSTANCE_MAX = 100;

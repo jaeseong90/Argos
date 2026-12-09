@@ -32,6 +32,14 @@ public final class DbInfo {
   /** The data source's {@code DbInfo} of a connection; null for a data source or when unknown. */
   public DbInfo source;
 
+  /**
+   * The open borrow of this connection object (10 §20.1, ADR-0011 C-309): the connection the
+   * application received from the outermost {@code getConnection}, and for a pool that hands out
+   * JDK proxies (Tomcat JDBC) also its pooled physical connection while it is lent. Null otherwise.
+   * JENNIFER P0 addition.
+   */
+  public ConnTrack track;
+
   public DbInfo() {}
 
   /** The {@code DbInfo} of a connection handed out by the data source of {@code source}. */

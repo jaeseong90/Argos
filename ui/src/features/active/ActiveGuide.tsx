@@ -18,6 +18,7 @@ import { STATE_LABEL_KEYS } from './labels';
 
 const STATE_HELP_KEYS = {
   SQL: 'active:guide.state.SQL',
+  FETCH: 'active:guide.state.FETCH',
   HTTP: 'active:guide.state.HTTP',
   DBC: 'active:guide.state.DBC',
   METHOD: 'active:guide.state.METHOD',

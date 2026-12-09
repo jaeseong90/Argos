@@ -89,6 +89,7 @@ export function axisIncrements(unit: ValueUnit): readonly number[] {
       return BYTE_INCRS;
     case 'count':
       return COUNT_INCRS;
+    case 'bitsPerSecond':
     case 'percent':
     case 'ratio':
     case 'rate':
@@ -384,6 +385,18 @@ function bytes(splits: readonly number[], incr: number, locale: string, suffix =
   return scaled(splits, incr, 1024 ** index, `${BYTE_UNITS[index] ?? 'B'}${suffix}`, locale);
 }
 
+const BIT_UNITS = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps', 'Pbps'] as const;
+
+/** Bit rates with decimal (SI) prefixes, one prefix for the whole axis (ADR-0011 C-307). */
+function bits(splits: readonly number[], incr: number, locale: string): string[] {
+  const max = largest(splits);
+  let index = 0;
+  while (index < BIT_UNITS.length - 1 && max >= 1000 ** (index + 1)) {
+    index += 1;
+  }
+  return scaled(splits, incr, 1000 ** index, BIT_UNITS[index] ?? 'bps', locale);
+}
+
 /**
  * The labels of the value-axis ticks `splits` spaced `incr` apart, in `unit`: one unit and one
  * precision for the whole axis. Non-finite ticks get an empty label.
@@ -407,6 +420,8 @@ export function axisTickLabels(
       return bytes(splits, incr, locale);
     case 'bytesPerSecond':
       return bytes(splits, incr, locale, '/s');
+    case 'bitsPerSecond':
+      return bits(splits, incr, locale);
     case 'ratio':
       return scaled(
         splits.map((value) => value * 100),

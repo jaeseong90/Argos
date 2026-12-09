@@ -303,6 +303,19 @@ SETTINGS ttl_only_drop_parts = 1,
 
 - 롤업 `metric_point_1m`·`metric_point_1h`는 4.8, 조회 순서는 6.5.
 
+### 3.9 JENNIFER 수준 P0 가산(ADR 초안 C-310·C-313·C-317·C-320)
+
+전부 가산이다. 기존 열·값의 뜻은 바뀌지 않는다. 마이그레이션 번호는 구현 갈래가 그때 비어 있는 다음 번호를 쓴다.
+
+| 저장소 | 가산 | 기본·제약 | 근거 |
+|---|---|---|---|
+| CH `xlog` | `jdbc_issues UInt8`(JdbcIssueKind 비트, 11 §4.1) | `DEFAULT 0`. 롤업에 넣지 않는다(검색 필터·목록 아이콘용) | 12 §5.14.1 |
+| CH `profile_step` | `type` Enum8에 `'JDBC_ISSUE' = 12` | 행 뜻은 11 §4.3 ProfileStep 주석. `detail` 빈 문자열 | 12 §5.14.1 |
+| PG `instances` | `status` 값 `BUSY` 가산, 새 열 `status_cause text NULL`(닫힌 목록 `stream_closed`·`heartbeat_missed`·`gc_pressure`·`stall`·`command`·`busy_timeout`·`no_reconnect_after_restart`, UP·WARN이면 NULL. API의 `agent_bye`는 기존 사유에서 유도) | `status VARCHAR(8)`에 CHECK 없음(값만 늘어남). 열 주석 갱신 | 12 §4.2 |
+| PG `notification_channels` | `type` 값 `teams`·`telegram`·`snmp_trap`·`webhook_template`(`VARCHAR(16)` 안) | 비밀값은 기존 `config_enc` 봉투(16 §8.6) | 12 §5.14.2 |
+| PG `settings` | 키 `snmp.engine_boots`(정수, 서버 기동마다 1 증가) | 엔진 ID는 24 문서의 `ndm.engine_id` 재사용 | 12 §5.14.2 |
+| PG `user_preferences` | 새 테이블: `user_id` PK·FK(`users` ON DELETE CASCADE), `prefs jsonb`(≤ 4KiB, 서버가 키 허용 목록 검사), `updated_at` | 사용자 삭제 시 함께 삭제 | 12 §5.14.3 |
+
 ## 4. 롤업 테이블과 Materialized View
 
 ### 4.1 규약
@@ -1195,7 +1208,7 @@ CREATE TABLE ch_schema_history (                   -- 13장
 | `notification_policies`·`inhibition_rules` | 정리 작업 없음(사람이 삭제). 서버 상한 정책 100개·억제 50개(C-274) |
 | `alert_policy_history` | 정리 작업 없음. 변경 1건에 1행이라 작다(규칙의 `alert_rule_history`와 같이 영구) |
 | `entities`·`entity_sources`·`entity_tags`·`entity_relations`·`entity_aliases`·`team_entities`·부분 색인 `ix_dictionary_db_target` (V028, ADR-0011 C-288·C-295 (1)·C-301) | 엔터티 카탈로그(12 §4.6). `entities(entity_id PK = xxh3_64(kind:identity_key) BIGINT 비트, kind service·instance·host·database, identity_key ≤ 512, name ≤ 255, env, app_id, instance_id, first_seen, last_seen, UNIQUE(kind, identity_key))`, `entity_sources(entity_id, source agent·discovery·integration·admin, first_seen, last_seen)`, `entity_tags(entity_id, source, key, value ≤ 128)` 출처별, `entity_relations(from_id, rel instance_of·runs_on·uses·hosted_on·calls·member_of, to_id, source, first_seen, last_seen)` 색인 `(to_id)`, `entity_aliases(kind, alias_key PK, entity_id, source admin·integration, created_by, created_at)` 색인 `(entity_id)`, `team_entities(team_id, entity_id)` 색인 `(entity_id)`. 모두 엔터티 삭제에 CASCADE. 정리: 하루 한 번 90일 동안 갱신되지 않은 agent·discovery 관계와 그런 출처만 있는 host·database(운영자 태그·조직 배정·별칭·admin·integration 출처가 있으면 남김). service·instance는 앱 삭제·인스턴스 행 삭제를 따라 10분 재조정에서 지운다. 상한(서버): 엔터티 50,000·관계 200,000·조직당 DB 200·엔터티당 별칭 20. `apps`·`instances`에 `entity_id` 열은 더하지 않았다: id는 `app:<id>`·`instance:<id>`에서 계산되므로 열이 같은 값을 한 번 더 둘 뿐이다(C-295 (7) 제안) |
-| `metric_names`·`metric_series` (V029, ADR-0011 C-290) | 범용 메트릭 저장소의 시리즈 사전. `metric_series(series_id PK, entity_id, entity_kind, name FK, labels JSONB, first_seen, last_seen)`, 인덱스 `(name, entity_id)`·`(entity_id)`·`(last_seen)`. `last_seen`은 활성 시리즈만 1시간마다 갱신하고, 1h 롤업 보존(`argos.retention.rollup-1h`, 365일) + 1일보다 오래된 행은 저장소 라이터가 하루 1번 지운다(점이 남아 있는 동안은 사전도 남아 과거 점을 읽는다). 이름은 10,000개, 활성 시리즈는 200,000개 상한(서버 메모리) |
+| `metric_names`·`metric_series` (V029, ADR-0011 C-290) | 범용 메트릭 저장소의 시리즈 사전. `metric_series(series_id PK, entity_id, entity_kind, name FK, labels JSONB, first_seen, last_seen)`, 인덱스 `(name, entity_id)`·`(entity_id)`·`(last_seen)`. `last_seen`은 활성 시리즈만 1시간마다 갱신하고, 1h 롤업 보존(`argos.retention.rollup-1h`, 365일) + 1일보다 오래된 행은 저장소 라이터가 하루 1번 지운다(점이 남아 있는 동안은 사전도 남아 과거 점을 읽는다). 이름은 10,000개, 활성 시리즈는 600,000개 상한(서버 메모리, ADR-0011 C-307 (13) PD-3) |
 | `integration_targets` (V030, ADR-0011 C-295 (4)) | 서버 내장 통합 실행기의 DB 모니터링 대상(12 §6.5). `id UUID PK, vendor postgresql·mysql·sqlserver·oracle, variant self_hosted·aws_rds·aws_aurora(Aurora는 PostgreSQL·MySQL만), name ≤ 100(lower(name) UNIQUE), host ≤ 253, port 1~65535, oracle_service(Oracle만 필수), database_name(Oracle 불가), username ≤ 128, password_enc BYTEA(마스터 키 봉투, SecretField.INTEGRATION_PASSWORD), tls_mode verify_full·require(Oracle 불가)·native_encryption(Oracle만)·disable, ca_bundle TEXT ≤ 1 MiB(verify_full만), driver(NULL = 자동, shipped, jar 이름), aws_region·cluster_identifier(리전 필요)·cluster_endpoint·reader_endpoint(AWS variant만), items JSONB 객체, enabled, entity_id BIGINT(FK 없음: 정체성의 순수 함수), identity_key ≤ 400 UNIQUE(서버 인스턴스당 대상 하나), server_version·server_version_text·server_version_at(실행기가 본 마지막 버전, 자동 드라이버 선택), created_by·updated_by(users FK SET NULL), created_at·updated_at`. 조합 규칙은 CHECK 제약으로도 막는다. 권한: argos_app SELECT·INSERT·UPDATE·DELETE, argos_backup SELECT. 상한(서버): 대상 200 |
 
 ## 13. 마이그레이션 러너(N-22, N-21)
@@ -1214,7 +1227,7 @@ Flyway. `server/src/main/resources/db/pg/V{N}__{desc}.sql`. 기동 시 PG 소유
 | 플레이스홀더 | `{db}`, `{p}`, `{where}`, `{retention.*}`만 허용 |
 | MV 교체 4단계 | (1) 새 롤업 테이블·MV를 `_v2` 접미로 생성 → (2) 원본 보존 내 날짜를 재구축 CLI로 백필(하루 단위, 진행률 기록) → (3) `settings.rollup_alias` 갱신으로 조회를 `_v2`로 전환 → (4) 다음 마이너에서 구 MV·테이블 DROP. 단계는 `M` 절차 파일의 `steps:`로 선언하고 각 단계가 `ch_schema_history`에 기록된다 |
 | 1h 캐스케이드 | 1h MV는 1m 테이블을 읽으므로(`instance_stat_1h`는 V003부터), 1m 테이블에 행을 직접 INSERT(백필 포함)하면 그 행이 1h에 다시 더해진다(1m 파티션을 DROP한 뒤에도). 백필·재구축은 스테이징 테이블 + `REPLACE PARTITION`(MV를 거치지 않음)으로 1m 일 파티션을 바꾼 뒤 같은 달 1h 파티션을 1m에서 같은 방식으로 다시 만든다. 뒤의 `V` 스크립트가 1h MV를 만든 1m 테이블(V003 이후 `instance_stat_1m`)은 러너의 순서 규칙(`V` 스크립트는 절차가 DROP하는 객체를 참조하지 않는다, 그 객체를 만든 첫 `V` 스크립트만 예외)에 걸려 지금의 4단계 절차로 교체할 수 없다. 교체하려면 그 규칙을 먼저 확장한다(`deploy/clickhouse/migrations/README.md`) |
-| 대용량 ALTER | `ADD COLUMN`은 메타데이터 변경(즉시). `MODIFY COLUMN` 타입 변경·`MODIFY ORDER BY`는 금지(새 테이블 + 4단계). `MODIFY TTL`은 `materialize_ttl_after_modify=0` 필수 |
+| 대용량 ALTER | `ADD COLUMN`은 메타데이터 변경(즉시). `MODIFY COLUMN` 타입 변경·`MODIFY ORDER BY`는 금지(새 테이블 + 4단계). 예외로 `Enum8`·`Enum16` 열에 값만 덧붙이는 확장(앞선 스크립트들이 정한 그 열의 `'이름' = 번호` 쌍을 모두 같은 번호로 두고 새 쌍만 더함)은 메타데이터 변경이라 허용한다(ADR-0011 C-310, 러너가 스크립트 순서대로 열 정의를 따라가 검사, 폭 변경·값 삭제·번호 변경·다른 절 동반은 거부). `MODIFY TTL`은 `materialize_ttl_after_modify=0` 필수 |
 | 롤백 | 직전 마이너만. 롤백 스크립트 `U{NNN}__`은 컬럼·MV 추가의 역만 지원. 데이터 파괴 롤백은 없음 |
 | 테스트 | CI 두 경로: 빈 DB → 전부 적용 / "이전 마이너 스키마 + 1/100 데이터" → 증분 적용. 각 스크립트 소요 ≤ 10분(1/100 데이터), 적용 후 D-03·D-12 정합 쿼리 0 |
 | 버전 고정 | Compose·tar 번들에 ClickHouse 정확 버전(예: `clickhouse/clickhouse-server:<LTS>.x`). 지원 범위 = 그 LTS와 다음 LTS. 업그레이드는 한 LTS 단위, 17 문서 `clickhouse-upgrade.md` 체크(설정 기본값 변경, 집계 상태 호환, `system.*` 스키마 변경). 릴리스 노트에 CH 버전 변경 명시 |

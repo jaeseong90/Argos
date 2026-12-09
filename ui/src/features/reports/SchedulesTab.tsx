@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { listChannels } from '../../api/alerts';
+import { listChannels, REPORT_CHANNEL_TYPES } from '../../api/alerts';
 import type { App } from '../../api/apps';
 import { errorInfo } from '../../api/errors';
 import {
@@ -471,7 +471,9 @@ function ScheduleEditor({
   const set = (patch: Partial<ScheduleDraft>): void => {
     setDraft({ ...draft, ...patch });
   };
-  const channelRows = channels.data?.data ?? [];
+  const channelRows = (channels.data?.data ?? []).filter((c) =>
+    REPORT_CHANNEL_TYPES.includes(c.type),
+  );
   return (
     <Card
       title={creating ? t('reports:editor.newTitle') : t('reports:editor.editTitle')}

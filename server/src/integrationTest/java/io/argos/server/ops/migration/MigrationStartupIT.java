@@ -101,7 +101,23 @@ class MigrationStartupIT {
           // V030: the database monitoring targets of the integrations runner (C-295 (4)).
           "030",
           // V031: group-by values of metric_query alert units (C-295 (3)).
-          "031");
+          "031",
+          // V032: Database Monitoring texts, settings, indexes and APM links (C-306).
+          "032",
+          // V033: Database Monitoring missing index suggestions (C-306).
+          "033",
+          // V034 to V036: network device monitoring (ADR-0011 C-307): credentials, devices and
+          // the entity kinds (V034), inventory and dependencies (V035), discovery and the default
+          // inhibition rules (V036).
+          "034",
+          "035",
+          "036",
+          // V037: SNMP trap severity overrides (ADR-0011 C-307, NDM-TRAP).
+          "037",
+          // V038: instances.status_cause, the liveness cause (ADR-0011 C-320, JP0-DOWN).
+          "038",
+          // V039: user_preferences, alert sound and desktop notification settings (C-313).
+          "039");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -116,7 +132,15 @@ class MigrationStartupIT {
           "V004",
           "V005",
           // V006: metric_point and its rollups (ADR-0011 C-295 (2)).
-          "V006");
+          "V006",
+          // V007: the DBM tables (ADR-0011 C-306).
+          "V007",
+          // V008: xlog.jdbc_issues and the JDBC_ISSUE step type (ADR-0011 C-310).
+          "V008",
+          // V009: ndm_trap, the received SNMP traps (ADR-0011 C-307).
+          "V009",
+          // V010: ndm_event, the network device and interface state events (ADR-0011 C-307).
+          "V010");
 
   /**
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
@@ -147,6 +171,14 @@ class MigrationStartupIT {
           "crash_reports",
           "dashboard_teams",
           "dashboards",
+          // V032 (ADR-0011 C-306): Database Monitoring.
+          "dbm_apm_links",
+          "dbm_indexes",
+          // V033 (C-306): the optimizer's missing index suggestions.
+          "dbm_missing_indexes",
+          "dbm_query_text",
+          "dbm_settings",
+          "dbm_settings_history",
           "dictionary",
           // V028 (ADR-0011 C-295 (1), C-301): the entity catalog.
           "entities",
@@ -174,6 +206,19 @@ class MigrationStartupIT {
           // V029 (ADR-0011 C-295 (2)): the generic metric store's series dictionary.
           "metric_names",
           "metric_series",
+          // V034 to V036 (ADR-0011 C-307): network device monitoring.
+          "ndm_credentials",
+          "ndm_dependencies",
+          "ndm_devices",
+          "ndm_discovery_ranges",
+          "ndm_discovery_results",
+          "ndm_discovery_runs",
+          "ndm_hardware",
+          "ndm_interfaces",
+          "ndm_ip_addresses",
+          "ndm_neighbors",
+          // V037 (ADR-0011 C-307, NDM-TRAP): trap severity overrides.
+          "ndm_trap_overrides",
           "notification_channels",
           "notification_deliveries",
           "notification_policies",
@@ -197,6 +242,8 @@ class MigrationStartupIT {
           "user_alert_subscriptions",
           "user_app_grants",
           "user_permissions",
+          // V039 (ADR-0011 C-313): alert sound and desktop notification settings.
+          "user_preferences",
           "user_sessions",
           "users",
           "webhook_signing_keys");
@@ -263,6 +310,8 @@ class MigrationStartupIT {
 
       assertPostgresSchema();
       assertAlertEventReason();
+      assertInstanceStatusCause();
+      assertUserPreferences();
       assertClickHouseSchema();
       assertConnections(ctx);
       flywayBefore = flywayHistory();
@@ -386,6 +435,11 @@ class MigrationStartupIT {
             // V015 (C-266): user-defined dashboards.
             "ix_dashboards_owner_updated",
             "ix_dashboards_shared_updated",
+            // V032 (ADR-0011 C-306): Database Monitoring links, query texts and settings history.
+            "ix_dbm_apm_links_signature",
+            "ix_dbm_query_text_last_seen",
+            "ix_dbm_settings_history_changed",
+            "ix_dbm_settings_history_entity",
             "ix_deliveries_channel_sent",
             "ix_deliveries_event",
             "ix_deliveries_sent",
@@ -417,6 +471,13 @@ class MigrationStartupIT {
             "ix_metric_series_entity",
             "ix_metric_series_last_seen",
             "ix_metric_series_name_entity",
+            // V034 to V036 (ADR-0011 C-307): network device monitoring.
+            "ix_ndm_dependencies_parent",
+            "ix_ndm_devices_engine",
+            "ix_ndm_discovery_results_seen",
+            "ix_ndm_discovery_runs_range",
+            "ix_ndm_interfaces_entity",
+            "ix_ndm_ip_addresses_address",
             "ix_pending_registrations_last_attempt",
             // V014 (WO-28): unfinished privacy deletion jobs.
             "ix_privacy_jobs_open",
@@ -467,6 +528,150 @@ class MigrationStartupIT {
             PgAccount.OWNER,
             "SELECT installed_by FROM argos.flyway_schema_history WHERE version = '001'");
     assertThat(installedBy).isEqualTo(PgAccount.OWNER.user());
+  }
+
+  /**
+   * V038 (T-SV-379a, ADR-0011 C-320): {@code instances.status_cause} VARCHAR(32), nullable, with
+   * its column comment; {@code instances.status} still has no CHECK, so {@code BUSY} is stored as
+   * is; the commands CHECKs take {@code active_profile} and its codes {@code not_active} and {@code
+   * not_found} (C-319); running the script again changes nothing. The probe row is rolled back.
+   */
+  private static void assertInstanceStatusCause() throws Exception {
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT data_type || ' ' || character_maximum_length || ' ' || is_nullable"
+                    + " FROM information_schema.columns WHERE table_schema = 'argos'"
+                    + " AND table_name = 'instances' AND column_name = 'status_cause'"))
+        .isEqualTo("character varying 32 YES");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT col_description('argos.instances'::regclass, a.attnum) FROM pg_attribute a"
+                    + " WHERE a.attrelid = 'argos.instances'::regclass"
+                    + " AND a.attname = 'status_cause'"))
+        .contains("stream_closed")
+        .contains("no_reconnect_after_restart");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT count(*) FROM pg_constraint WHERE conrelid = 'argos.instances'::regclass"
+                    + " AND contype = 'c'"))
+        .as("no CHECK on instances: BUSY needs no schema change")
+        .isEqualTo("0");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                    + " WHERE conrelid = 'argos.commands'::regclass AND conname = 'ck_commands_type'"))
+        .as("V038 adds the command type active_profile (C-319)")
+        .contains("'active_profile'")
+        .contains("'heap_dump'");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                    + " WHERE conrelid = 'argos.commands'::regclass"
+                    + " AND conname = 'ck_commands_error_code'"))
+        .as("V038 adds the failure codes of active_profile (C-319)")
+        .contains("'not_active'")
+        .contains("'not_found'")
+        .contains("'insufficient_space'");
+    String script;
+    try (var in =
+        MigrationStartupIT.class.getResourceAsStream("/db/pg/V038__instance_status_cause.sql")) {
+      assertThat(in).isNotNull();
+      script = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+    try (Connection c = env.connect(PgAccount.OWNER)) {
+      c.setAutoCommit(false);
+      try (Statement st = c.createStatement()) {
+        st.execute(script);
+        st.executeUpdate("INSERT INTO argos.apps (name, env) VALUES ('v045-probe', 'prod')");
+        st.executeUpdate(
+            "INSERT INTO argos.instances (app_id, name, status, status_cause) SELECT id,"
+                + " 'v045:1', 'BUSY', 'gc_pressure' FROM argos.apps WHERE name = 'v045-probe'");
+      } finally {
+        c.rollback();
+      }
+    }
+  }
+
+  /**
+   * V039 (T-SV-379a, ADR-0011 C-313): {@code user_preferences} keyed by the user with ON DELETE
+   * CASCADE, {@code prefs} JSONB that must be an object of at most 4 KiB (23514 otherwise),
+   * argos_app may write it and argos_backup read it; running the script again changes nothing. The
+   * probe rows are rolled back.
+   */
+  private static void assertUserPreferences() throws Exception {
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT string_agg(column_name || ' ' || data_type, ',' ORDER BY ordinal_position)"
+                    + " FROM information_schema.columns WHERE table_schema = 'argos'"
+                    + " AND table_name = 'user_preferences'"))
+        .isEqualTo("user_id uuid,prefs jsonb,updated_at timestamp with time zone");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT confdeltype FROM pg_constraint WHERE conrelid ="
+                    + " 'argos.user_preferences'::regclass AND contype = 'f'"))
+        .as("ON DELETE CASCADE")
+        .isEqualTo("c");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT has_table_privilege('argos_app', 'argos.user_preferences',"
+                    + " 'INSERT,UPDATE,DELETE') AND has_table_privilege('argos_backup',"
+                    + " 'argos.user_preferences', 'SELECT')"))
+        .isEqualTo("t");
+    String script;
+    try (var in =
+        MigrationStartupIT.class.getResourceAsStream("/db/pg/V039__user_preferences.sql")) {
+      assertThat(in).isNotNull();
+      script = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+    try (Connection c = env.connect(PgAccount.OWNER)) {
+      c.setAutoCommit(false);
+      try (Statement st = c.createStatement()) {
+        st.execute(script);
+        st.executeUpdate(
+            "INSERT INTO argos.users (id, username, password_hash, role) VALUES"
+                + " ('00000000-0000-4000-8000-000000000046', 'v046-probe', 'x', 'VIEWER')");
+        st.executeUpdate(
+            "INSERT INTO argos.user_preferences (user_id, prefs) VALUES"
+                + " ('00000000-0000-4000-8000-000000000046', '{\"alert_scope\": \"my_teams\"}')");
+        st.execute("SAVEPOINT too_large");
+        try {
+          st.executeUpdate(
+              "UPDATE argos.user_preferences SET prefs = jsonb_build_object('x', repeat('a', 5000))"
+                  + " WHERE user_id = '00000000-0000-4000-8000-000000000046'");
+          throw new AssertionError("a prefs object above 4 KiB was stored");
+        } catch (java.sql.SQLException e) {
+          assertThat(e.getSQLState()).isEqualTo("23514");
+          st.execute("ROLLBACK TO SAVEPOINT too_large");
+        }
+        st.executeUpdate(
+            "DELETE FROM argos.users WHERE id = '00000000-0000-4000-8000-000000000046'");
+        try (ResultSet rs =
+            st.executeQuery(
+                "SELECT count(*) FROM argos.user_preferences"
+                    + " WHERE user_id = '00000000-0000-4000-8000-000000000046'")) {
+          assertThat(rs.next()).isTrue();
+          assertThat(rs.getInt(1)).as("deleted with the user").isZero();
+        }
+      } finally {
+        c.rollback();
+      }
+    }
   }
 
   /**
@@ -576,8 +781,10 @@ class MigrationStartupIT {
     assertThat(expected)
         .as(
             "5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003,"
-                + " logs of V004, gc_events of V005, metric_point with 2 rollups and 2 views of V006")
-        .hasSize(38)
+                + " logs of V004, gc_events of V005, metric_point with 2 rollups and 2 views of V006,"
+                + " 6 DBM tables, dbm_query_stat's 2 rollups and 2 views of V007, ndm_trap of V009,"
+                + " ndm_event of V010")
+        .hasSize(50)
         .contains(
             "instance_stat_1h",
             "instance_stat_1h_mv",
@@ -585,7 +792,17 @@ class MigrationStartupIT {
             "gc_events",
             "metric_point",
             "metric_point_1m_mv",
-            "metric_point_1h_mv");
+            "metric_point_1h_mv",
+            "dbm_query_stat",
+            "dbm_query_stat_1m_mv",
+            "dbm_query_stat_1h_mv",
+            "dbm_procedure_stat",
+            "dbm_activity",
+            "dbm_plan",
+            "dbm_plan_sample",
+            "dbm_deadlock",
+            "ndm_trap",
+            "ndm_event");
     ClickHouseHttp migrator = env.clickHouse(Account.MIGRATOR);
     Set<String> actual = new LinkedHashSet<>();
     for (List<String> row :
@@ -597,6 +814,21 @@ class MigrationStartupIT {
             migrator.scalar(
                 "SELECT engine FROM system.tables WHERE database = 'argos' AND name = 'app_stat_1m_mv'"))
         .isEqualTo("MaterializedView");
+    // T-SV-379b (V008, ADR-0011 C-310): the appended column with its default and the step type
+    // Enum extended in place, every earlier value keeping its number.
+    assertThat(
+            migrator.rows(
+                "SELECT type, default_kind, default_expression FROM system.columns WHERE database"
+                    + " = 'argos' AND table = 'xlog' AND name = 'jdbc_issues'"))
+        .containsExactly(List.of("UInt8", "DEFAULT", "0"));
+    assertThat(
+            migrator.scalar(
+                "SELECT type FROM system.columns WHERE database = 'argos' AND table ="
+                    + " 'profile_step' AND name = 'type'"))
+        .isEqualTo(
+            "Enum8('SQL' = 1, 'DBC' = 2, 'COMMIT' = 3, 'ROLLBACK' = 4, 'HTTP' = 5, 'METHOD' = 6,"
+                + " 'ASYNC' = 7, 'ERROR' = 8, 'STACK' = 9, 'MESSAGE' = 10, 'SUMMARY' = 11,"
+                + " 'JDBC_ISSUE' = 12)");
   }
 
   private static void assertConnections(ConfigurableApplicationContext ctx) throws Exception {
@@ -725,9 +957,163 @@ class MigrationStartupIT {
                 env, "SELECT count() FROM system.tables WHERE database = 'argos'"))
         .as(
             "V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view;"
-                + " V004: logs; V005: gc_events; V006: metric_point, 2 rollups, 2 views")
-        .isEqualTo(38);
+                + " V004: logs; V005: gc_events; V006: metric_point, 2 rollups, 2 views; V007: 6 DBM"
+                + " tables, 2 rollups, 2 views; V009: ndm_trap; V010: ndm_event")
+        .isEqualTo(50);
     assertThat(pg(env, PgAccount.APP, "SELECT version FROM argos.ch_schema_history ORDER BY 1"))
         .isEqualTo(before);
+  }
+
+  @Test
+  @Order(4)
+  @Tag("req:C-307")
+  @DisplayName(
+      "T-SV-326a T-SV-326b T-SV-326c T-SV-326d network devices (PG V034 to V036): tables and unique"
+          + " keys, SNMP secrets only as envelopes, the dependency trigger refuses cycles and chains"
+          + " over 8 devices, the default inhibition rules once")
+  void networkDeviceSchema() throws Exception {
+    // a: tables and keys.
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'argos'"
+                    + " AND table_name LIKE 'ndm\\_%' AND table_name NOT LIKE 'ndm\\_trap%'"
+                    + " ORDER BY 1"))
+        .containsExactly(
+            "ndm_credentials",
+            "ndm_dependencies",
+            "ndm_devices",
+            "ndm_discovery_ranges",
+            "ndm_discovery_results",
+            "ndm_discovery_runs",
+            "ndm_hardware",
+            "ndm_interfaces",
+            "ndm_ip_addresses",
+            "ndm_neighbors");
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'argos' AND indexdef LIKE"
+                    + " 'CREATE UNIQUE INDEX%' AND tablename IN ('ndm_devices', 'ndm_credentials',"
+                    + " 'ndm_discovery_ranges') ORDER BY 1"))
+        .contains(
+            "ux_ndm_credentials_name_lower",
+            "ux_ndm_devices_entity",
+            "ux_ndm_devices_identity",
+            "ux_ndm_discovery_ranges_name");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT count(*) FROM pg_constraint WHERE conrelid = 'argos.ndm_devices'::regclass"
+                    + " AND contype = 'u'"))
+        .as("UNIQUE (namespace, address, port)")
+        .isEqualTo("1");
+    // b: the secrets are envelopes (bytea) and no column holds them in plain text.
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT column_name || ' ' || data_type FROM information_schema.columns WHERE"
+                    + " table_schema = 'argos' AND table_name = 'ndm_credentials' AND (column_name"
+                    + " LIKE '%community%' OR column_name LIKE '%key%' OR column_name LIKE"
+                    + " '%pass%' OR column_name LIKE '%secret%') ORDER BY 1"))
+        .containsExactly("auth_key_enc bytea", "community_enc bytea", "priv_key_enc bytea");
+    // c: the dependency trigger (V035).
+    List<String> ids = new ArrayList<>();
+    for (int i = 0; i < 9; i++) {
+      String id = java.util.UUID.randomUUID().toString();
+      ids.add(id);
+      MigrationApps.pgExecute(
+          env,
+          PgAccount.OWNER,
+          "INSERT INTO argos.ndm_devices (id, entity_id, identity_key, namespace, address,"
+              + " display_name) VALUES ('"
+              + id
+              + "', "
+              + (9_000_000_000L + i)
+              + ", 't-sv-326-"
+              + id
+              + "', 't-sv-326', '192.0.2."
+              + (10 + i)
+              + "', 'mig-"
+              + i
+              + "')");
+    }
+    // d1 -> d0, d2 -> d1, ... d7 -> d6: eight devices in one chain.
+    for (int i = 1; i < 8; i++) {
+      MigrationApps.pgExecute(env, PgAccount.OWNER, dependency(ids.get(i), ids.get(i - 1)));
+    }
+    String ninth = dependency(ids.get(8), ids.get(7));
+    assertThat(sqlState(ninth)).as("a ninth device in the chain").isEqualTo("23514");
+    assertThat(sqlState(dependency(ids.get(0), ids.get(7)))).as("a cycle").isEqualTo("23514");
+    assertThat(
+            sqlState(
+                "INSERT INTO argos.ndm_dependencies (child_device_id, parent_device_id, source)"
+                    + " VALUES ('"
+                    + ids.get(0)
+                    + "', '"
+                    + ids.get(0)
+                    + "', 'admin')"))
+        .as("itself")
+        .isEqualTo("23514");
+    // LLDP suggestions are not part of chains.
+    MigrationApps.pgExecute(
+        env,
+        PgAccount.OWNER,
+        "INSERT INTO argos.ndm_dependencies (child_device_id, parent_device_id, source) VALUES ('"
+            + ids.get(8)
+            + "', '"
+            + ids.get(7)
+            + "', 'lldp_suggested')");
+    MigrationApps.pgExecute(
+        env, PgAccount.OWNER, "DELETE FROM argos.ndm_devices WHERE namespace = 't-sv-326'");
+    assertThat(
+            pgScalar(
+                env,
+                PgAccount.OWNER,
+                "SELECT count(*) FROM argos.ndm_dependencies d JOIN argos.ndm_devices n ON"
+                    + " n.id = d.child_device_id WHERE n.namespace = 't-sv-326'"))
+        .isEqualTo("0");
+    // d: the default inhibition rules exist once after the second start of test 1.
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT id::text FROM argos.inhibition_rules WHERE id::text LIKE '6e646d00-%'"
+                    + " ORDER BY 1"))
+        .containsExactly(
+            "6e646d00-0000-4000-8000-000000000001",
+            "6e646d00-0000-4000-8000-000000000002",
+            "6e646d00-0000-4000-8000-000000000003",
+            "6e646d00-0000-4000-8000-000000000004");
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT version FROM argos.flyway_schema_history WHERE version IN ('034', '035',"
+                    + " '036') ORDER BY 1"))
+        .containsExactly("034", "035", "036");
+  }
+
+  private static String dependency(String child, String parent) {
+    return "INSERT INTO argos.ndm_dependencies (child_device_id, parent_device_id, source) VALUES"
+        + " ('"
+        + child
+        + "', '"
+        + parent
+        + "', 'admin')";
+  }
+
+  /** The SQLSTATE of a refused statement, or "ok". */
+  private static String sqlState(String sql) {
+    try {
+      MigrationApps.pgExecute(env, PgAccount.OWNER, sql);
+      return "ok";
+    } catch (java.sql.SQLException e) {
+      return e.getSQLState();
+    }
   }
 }

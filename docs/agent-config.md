@@ -191,6 +191,7 @@ remote-config:
     - instrumentation.app-packages
     - async.step
     - active.snapshot-interval-seconds
+    - active.detail-min-ms
     - metrics.interval-seconds
     - transaction.max-duration-ms
     - logs.enabled
@@ -202,6 +203,8 @@ remote-config:
     - metrics.micrometer.enabled
     - metrics.gc-events.enabled
     - diagnostics.crash-log.enabled
+    - jdbc.leak.**     # JDBC resource tracking (see SQL and connection pools)
+    - jdbc.fetch.*
 ```
 
 None of the `N` keys is in it: `capture.error-message-max-length` and `capture.stack-depth` only
@@ -228,6 +231,7 @@ remote-config:
     - instrumentation.app-packages
     - async.step
     - active.snapshot-interval-seconds
+    - active.detail-min-ms
     - metrics.interval-seconds
     - transaction.max-duration-ms
     - logs.enabled
@@ -239,6 +243,8 @@ remote-config:
     - metrics.micrometer.enabled
     - metrics.gc-events.enabled
     - diagnostics.crash-log.enabled
+    - jdbc.leak.**
+    - jdbc.fetch.*
     - instrumentation.exclude-classes
 ```
 
@@ -272,8 +278,9 @@ keep.
   [Profiling sessions](#profiling-sessions)), `instrumentation.app-packages` (for errors that end afterwards; `[]` returns to the derived
   packages), `metrics.interval-seconds`, `metrics.micrometer.enabled`, the `logs.*` keys
   (see [Log collection](#log-collection)),
-  `active.snapshot-interval-seconds`, `transaction.max-duration-ms` and the
-  `transaction.slow-stack.*` keys. `instrumentation.disabled` can turn off any module and turn
+  `active.snapshot-interval-seconds`, `active.detail-min-ms`, `transaction.max-duration-ms`, the
+  `transaction.slow-stack.*` keys and the `jdbc.*` keys (see
+  [JDBC resource issues](#jdbc-resource-issues)). `instrumentation.disabled` can turn off any module and turn
   back on a module the agent installed at start; a module that was already off at start was never
   installed, so a change that would turn it on is rejected `restart_required`.
 - **Keys read only at start.** Every other key (for example the `buffer.*`, `sender.*`, `sql.*`,
@@ -369,7 +376,7 @@ The kill switch has two stages:
 
 ## Commands
 
-A collector can ask a connected agent to run one of nine commands, which an operator or
+A collector can ask a connected agent to run one of ten commands, which an operator or
 administrator starts from the server. The list is closed: the agent rejects any other command
 type, and no command runs code that the collector sends.
 
@@ -384,6 +391,7 @@ type, and no command runs code that the collector sends.
 | GC run | JSON: heap used before and after one explicit GC, freed bytes, duration, collections | 600 s | - |
 | Loaded classes | JSON: the number of loaded classes and the names under an optional package prefix, sorted, at most 5,000 | 5 s | 1 MiB |
 | Heap dump | JSON acknowledgement (`{"state":"dumping", ...}`); the dump itself is uploaded separately, see [Heap dumps](#heap-dumps). Off unless `diagnostics.heap-dump.enabled: true` in the local configuration. | 1,800 s | `diagnostics.heap-dump.max-bytes` (2 GiB compressed) |
+| Active profile | JSON: the steps a transaction that still runs has recorded so far, by transaction id: an approximate copy (steps still open are marked running with the time so far), step details already masked for the capture modes in force. A transaction that already ended answers `not_active`, an unknown id `not_found`. | 1 s | 1 MiB |
 
 - The agent runs one command at a time and queues at most 8; a further command is rejected
   `busy`. A command that waits longer than its time to live (60 seconds unless the collector says
@@ -903,6 +911,33 @@ application's connections, apart from `Statement.getConnection()` to find the co
 statement (once per statement object): no validation query, no catalog read. Pool and Tomcat
 connector values come from the pools' and connectors' own getters, never from JMX.
 
+### JDBC resource issues
+
+The agent also follows each connection it sees handed out by the outermost
+`DataSource.getConnection()` until it is closed, and reports what exhausts a pool:
+
+| Issue | When |
+|---|---|
+| `connection_not_closed` | The transaction that borrowed the connection ended and the connection is still open (a connection handed to another thread is left out), or the connection was garbage collected without `close()`. |
+| `statement_not_closed` | The connection was closed while statements made on it were open (also when the pool closes them for you: HikariCP and DBCP 2 do, Tomcat JDBC does not). |
+| `resultset_not_closed` | The connection was closed while a statement and its result set were open. |
+| `commit_missing` | Auto-commit was off (set on the connection or the pool's default), a write ran (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, calls, DDL, `SELECT ... FOR UPDATE`; a statement that cannot be parsed counts as a write) and the connection went back without `commit()` or `rollback()`. XA and JTA data sources and the pools of `jdbc.leak.commit-missing.ignore-pools` are left out. |
+| `fetch_excess` | One statement execution read at least `jdbc.fetch.excess-rows` rows. |
+| `connection_held_long` | A connection was held longer than `jdbc.leak.held-threshold-ms`. |
+
+Inside a transaction an issue becomes a `JDBC_ISSUE` step (at most 8 per transaction; the
+transaction's profile is then sent like an error's, at most `jdbc.leak.profile-per-minute` a
+minute) and a flag of the transaction. Every issue counts in
+`jdbc_resource_issues_total{kind,pool}`; `jdbc_connections_held_long{pool}` is the number of
+connections held over the threshold now. A connection of a known pool held too long outside a
+transaction (a batch, a thread of its own) also sends the event `JDBC_LEAK_SUSPECTED`, at most
+once a minute. With `jdbc.leak.capture-stack: on-leak` (default) the agent records where the next
+1,000 connections of a pool were borrowed after that pool had a leak; `sampled` records every
+100th borrow; at most 10 stacks a second, paused for 10 minutes when they cost more than 0.5% of
+the application's CPU. No SQL text, bind value or result value leaves the agent for these issues
+beyond the normalized SQL of the statement steps. `jdbc.leak.enabled: false` switches all of it
+off; the SQL and connection steps stay.
+
 ### SQL normalization
 
 SQL text is normalized in the application before it is sent: every literal (strings, numbers, hex
@@ -1219,6 +1254,7 @@ on for a limited time when you need to see where executor tasks start.
 | `stats.window-seconds` | int [1, 3600] | `10` | N | Seconds of one statistics window. |
 | `stats.max-keys` | int [1, 5000] | `5000` | N | SQL statements per statistics window; further ones are counted as `_other_`. |
 | `active.snapshot-interval-seconds` | int [1, 3600] | `5` | Y | Seconds between active transaction snapshots. |
+| `active.detail-min-ms` | int [0, 60000] | `1000` | Y | Step milliseconds before an active item carries its step detail. A running SQL, outgoing call or fetch that has run this long shows its detail on the active transactions screen: `METHOD /path` of an HTTP call (no query string) and, only when `capture.sql-parameters` is not `masked`, the bind values (at most 16, 512 bytes). Bind values are never sent in the default `masked` mode, whatever this key says. |
 
 ### SQL
 
@@ -1227,6 +1263,13 @@ on for a limited time when you need to see where executor tasks start.
 | `sql.max-length` | int [64, 65536] | `65536` | N | Characters of SQL text that are normalized; a longer statement is cut and flagged as truncated. |
 | `sql.backslash-escape` | bool | `true` | N | A backslash escapes a quote inside SQL strings of MySQL and MariaDB. |
 | `sql.keep-hints` | bool | `false` | N | Keeps optimizer hint comments (`/*+ ... */`) in normalized SQL, their literals replaced. See [SQL normalization](#sql-normalization). |
+| `jdbc.leak.enabled` | bool | `true` | Y | JDBC resource tracking (connection, statement and commit leaks); the SQL steps stay. See [JDBC resource issues](#jdbc-resource-issues). |
+| `jdbc.leak.held-threshold-ms` | int [5000, 3600000] | `60000` | Y | A borrowed connection held longer is reported as held long. |
+| `jdbc.leak.capture-stack` | enum: off, on-leak, sampled | `on-leak` | Y | Acquisition stack of borrows. |
+| `jdbc.leak.commit-missing.enabled` | bool | `true` | Y | Reports a write returned to the pool without commit or rollback. |
+| `jdbc.leak.commit-missing.ignore-pools` | list (<= 32 items) | `[]` | Y | Pool names without the missing-commit check. |
+| `jdbc.leak.profile-per-minute` | int [0, 10000] | `60` | Y | Profiles sent per minute for transactions with a JDBC resource issue. |
+| `jdbc.fetch.excess-rows` | int [100, 10000000] | `10000` | Y | Rows fetched by one statement execution that count as an excessive fetch. |
 
 ### Commands
 
@@ -1269,7 +1312,7 @@ on for a limited time when you need to see where executor tasks start.
 
 | Key | Type | Default | Remote | Description |
 |---|---|---|---|---|
-| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled, metrics.gc-events.enabled, diagnostics.crash-log.enabled` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
+| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, active.detail-min-ms, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled, metrics.gc-events.enabled, diagnostics.crash-log.enabled, jdbc.leak.**, jdbc.fetch.*` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
 | `log.level` | enum: ERROR, WARN, INFO, DEBUG, TRACE | `INFO` | Y | Agent log level. `DEBUG` and `TRACE` may write collected data, which can include personal data. |
 | `log.dir` | path | (automatic) | - | Agent log directory (created owner-only, `0700`); see [Known limitations](#known-limitations). |
 | `log.max-file-mb` | int [1, 1024] | `10` | - | Megabytes of one log file. |

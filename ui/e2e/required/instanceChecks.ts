@@ -377,7 +377,7 @@ export function expectedHeader(
 /** The normalized state the status badge shows (StatusBadge normalizeStatus). */
 export function badgeState(state: string): string {
   const upper = state.toUpperCase();
-  return ['UP', 'STALE', 'DOWN', 'WARN'].includes(upper) ? upper : 'UNKNOWN';
+  return ['UP', 'STALE', 'DOWN', 'WARN', 'BUSY'].includes(upper) ? upper : 'UNKNOWN';
 }
 
 // ---------------------------------------------------------------------------------------------

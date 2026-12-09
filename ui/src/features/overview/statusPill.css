@@ -48,6 +48,13 @@
   --pill-dot: var(--status-stale);
 }
 
+/* BUSY (ADR-0011 C-321): alive but paused. */
+.status-pill--busy {
+  --pill-fg: var(--status-busy-text);
+  --pill-bg: var(--status-busy-bg);
+  --pill-dot: var(--status-busy);
+}
+
 .status-pill--neutral {
   --pill-fg: var(--color-text);
   --pill-bg: var(--color-bg);

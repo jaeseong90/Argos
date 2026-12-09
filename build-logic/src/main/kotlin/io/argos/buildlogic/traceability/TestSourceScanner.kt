@@ -9,14 +9,15 @@ object TestIds {
   /**
    * T-<prefix>-<number>, an optional capital letter of the catalogue ID (T-SEC-3A) and an optional
    * lower-case letter of a partial check (T-AG-031a, T-SEC-3Aa; 18 appendix A, ADR-0010 C-122, C-182);
-   * or a named E2E ID of the required-elements engine: T-E2E-<lower-case area, hyphens allowed>-<number>
-   * with an optional lower-case letter (T-E2E-stats-1, T-E2E-service-version-2; 18 appendix A). A
+   * or a named E2E or UI ID: T-E2E-<lower-case area, hyphens allowed>-<number> of the required-elements
+   * engine and T-UI-<area>-<number> of an area's screen tests, each with an optional lower-case letter
+   * (T-E2E-stats-1, T-E2E-service-version-2, T-UI-dbm-3; 18 appendix A, ADR-0011 C-306). A
    * parenthesized variant after an ID ("T-SEC-47 (fresh)", "T-ACC-13 (b) Compose") is the same ID:
    * the variant stays in the test name only.
    */
   private val pattern =
     Regex(
-      """(?<![A-Za-z0-9-])T-(?:E2E-[a-z]+(?:-[a-z]+)*-[0-9]+[a-z]?|(?:${PREFIXES.joinToString("|")})-[0-9]+[A-Z]?[a-z]?)(?![A-Za-z0-9])"""
+      """(?<![A-Za-z0-9-])T-(?:(?:E2E|UI)-[a-z]+(?:-[a-z]+)*-[0-9]+[a-z]?|(?:${PREFIXES.joinToString("|")})-[0-9]+[A-Z]?[a-z]?)(?![A-Za-z0-9])"""
     )
 
   /** Catalogue IDs that end in a lower-case letter themselves (18 §3: N-10a..d -> T-NFR-10a..d). */

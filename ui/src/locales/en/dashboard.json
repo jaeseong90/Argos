@@ -177,6 +177,7 @@
     },
     "state": {
       "SQL": "Running SQL",
+      "FETCH": "Reading rows",
       "HTTP": "Calling out",
       "DBC": "Connection wait",
       "METHOD": "Running method",

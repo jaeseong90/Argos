@@ -8,6 +8,7 @@ import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.events.EventService;
 import io.argos.server.api.events.EventViews;
+import io.argos.server.api.events.Outages;
 import io.argos.server.api.health.ServerMeters;
 import io.argos.server.api.health.ServerSeries;
 import io.argos.server.api.query.QueryLimits;
@@ -15,6 +16,7 @@ import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.query.SourcePlan;
 import io.argos.server.api.query.UntrustedStrings;
 import io.argos.server.session.AgentSession;
+import io.argos.server.session.InstanceStateTracker;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.AppRecord;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.InstanceRecord;
@@ -239,9 +241,16 @@ public class DashboardService {
         series(grid, current, metricPlan, metricValues, extPlan, extErrors);
     List<DashboardViews.InstanceTile> tiles2 = instanceTiles(r, grid, live);
     DashboardViews.CollectionBlock collection = collection(r, metricValues, metricPlan, live);
+    Outages.Spans spans = events.spans(appId, r.from(), r.to(), instances);
     List<EventViews.Outage> outages =
-        events.outages(appId, r.from(), r.to(), instances).stream()
+        spans.outages().stream()
             .filter(o -> o.instanceId() == null || !excluded.contains(o.instanceId()))
+            .map(EventViews::of)
+            .toList();
+    List<EventViews.Pause> pauses =
+        spans.pauses().stream()
+            .filter(p -> !excluded.contains(p.instanceId()))
+            .map(EventViews::of)
             .toList();
     return new Answer(
         new DashboardViews.Dashboard(
@@ -252,7 +261,8 @@ public class DashboardService {
             firing(appId),
             collection,
             events.events(appId, r.from(), r.to(), List.of(), EventService.MAX_EVENTS),
-            outages),
+            outages,
+            pauses),
         plan);
   }
 
@@ -485,6 +495,7 @@ public class DashboardService {
     double seconds = grid.rangeSeconds();
     for (int id : ids) {
       TxSeries.Aggregate a = rows.getOrDefault(id, TxSeries.Aggregate.EMPTY);
+      InstanceStateTracker.Liveness liveness = states.liveness(id);
       out.add(
           new DashboardViews.InstanceTile(
               id,
@@ -496,7 +507,9 @@ public class DashboardService {
               a.p95(),
               a.errorRate(),
               live.activeByInstance().get(id),
-              states.warnReasons(id)));
+              states.warnReasons(id),
+              liveness == null ? null : liveness.cause(),
+              liveness == null ? null : liveness.since()));
     }
     return out;
   }

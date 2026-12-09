@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.trace.Dictionary;
+import io.argos.sql.SqlNormalizer;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;

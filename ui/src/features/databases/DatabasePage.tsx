@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// One database `/databases/:entityId` (docs/15 §9.22, ADR-0011 C-293, C-295 (5)): the summary
-// until database monitoring collects more (stage 2 adds the tabs of docs/21 §8). Identity (vendor,
+// One database `/databases/:entityId` (docs/15 §9.22, ADR-0011 C-293, C-295 (5), C-306): a
+// monitored database opens on the database monitoring tabs of docs/21 §8 (dbm/DatabaseDbmView, the
+// summary below on its overview tab); one that is not monitored shows the summary. Identity (vendor,
 // address, identity key, how Argos knows it, first and last seen), the monitoring state with how to
 // enable monitoring (administrators: Administration › Database monitoring; others: who to ask),
 // the related services (the applications that use it, linked to their dashboards; the host it
@@ -40,6 +41,7 @@ import { useUrlState } from '../../state/useUrlState';
 import { MISSING_DASH } from '../../utils/missing';
 
 import { INTEGRATIONS_PATH, RelativeTime, VendorName } from './DatabasesPage';
+import { DatabaseDbmView } from './dbm/DatabaseDbmView';
 import { MonitoringBadge } from './MonitoringBadge';
 import { ServiceLink } from './usedBy';
 
@@ -135,10 +137,17 @@ function DatabaseSummary({ database: entity }: { readonly database: DatabaseEnti
   const { t } = useTranslation(['common', 'databases']);
   const canManage = useCan('integrations.manage');
   const now = useClock(30_000);
-  const { state } = useUrlState();
   // The last connection check of a monitored database (the metrics query of its address).
   const health = useDatabaseHealth(entity.address, entity.monitoring === 'monitored');
   const database = withHealth(entity, health.data ?? null);
+  const cards = (
+    <SummaryCards
+      database={database}
+      canManage={canManage}
+      now={now}
+      healthFailed={health.isError}
+    />
+  );
   return (
     <>
       <PageHeader
@@ -173,158 +182,180 @@ function DatabaseSummary({ database: entity }: { readonly database: DatabaseEnti
           ) : undefined
         }
       />
-      <div className="db-detail">
-        <Card title={t('databases:detail.identity')} data-testid="database-identity">
-          <dl className="db-facts">
-            <div>
-              <dt>{t('databases:detail.vendor')}</dt>
-              <dd>
-                <VendorName database={database} />
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.address')}</dt>
-              <dd>
-                <SafeText value={database.address} mono data-testid="database-address" />
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.identityKey')}</dt>
-              <dd className="db-facts__copy">
-                <SafeText value={database.identityKey} mono data-testid="database-identity-key" />
-                <CopyValueButton
-                  value={database.identityKey}
-                  label={t('databases:detail.copyIdentityKey')}
-                />
-              </dd>
-            </div>
-            {database.aliases.length > 0 && (
-              <div>
-                <dt>{t('databases:detail.aliases')}</dt>
-                <dd>
-                  <ul className="db-related__list" data-testid="database-aliases">
-                    {database.aliases.map((alias) => (
-                      <li key={alias}>
-                        <SafeText value={alias} mono />
-                      </li>
-                    ))}
-                  </ul>
-                </dd>
-              </div>
-            )}
-            {database.memberOf.length > 0 && (
-              <div>
-                <dt>{t('databases:detail.memberOf')}</dt>
-                <dd>
-                  <ul className="db-related__list" data-testid="database-member-of">
-                    {database.memberOf.map((cluster) => (
-                      <li key={cluster.id}>
-                        <Link to={hrefWithState(`/databases/${cluster.id}`, state)}>
-                          <SafeText value={cluster.name} />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </dd>
-              </div>
-            )}
-            {database.memberCount > 0 && (
-              <div>
-                <dt>{t('databases:detail.cluster')}</dt>
-                <dd data-testid="database-members">
-                  {t('databases:detail.members', { count: database.memberCount })}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>{t('databases:detail.env')}</dt>
-              <dd>
-                <SafeText value={database.env} />
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.teams')}</dt>
-              <dd data-testid="database-teams">
-                {database.teams.length === 0 ? (
-                  MISSING_DASH
-                ) : (
-                  <span className="db-inline-list">
-                    {database.teams.map((team) => (
-                      <SafeText key={team} value={team} />
-                    ))}
-                  </span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.sources')}</dt>
-              <dd data-testid="database-sources">
-                {database.sources.length === 0
-                  ? MISSING_DASH
-                  : database.sources
-                      .map((source) =>
-                        source in SOURCE_KEYS
-                          ? t(SOURCE_KEYS[source as keyof typeof SOURCE_KEYS])
-                          : source,
-                      )
-                      .join(', ')}
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.firstSeen')}</dt>
-              <dd>
-                <RelativeTime iso={database.firstSeen} now={now} />
-              </dd>
-            </div>
-            <div>
-              <dt>{t('databases:detail.lastSeen')}</dt>
-              <dd>
-                <RelativeTime iso={database.lastSeen} now={now} />
-              </dd>
-            </div>
-          </dl>
-        </Card>
-        <Card title={t('databases:detail.monitoringTitle')} data-testid="database-monitoring-card">
-          <MonitoringSection
-            database={database}
-            canManage={canManage}
-            now={now}
-            healthFailed={health.isError}
-          />
-        </Card>
-        <Card title={t('databases:detail.related')} data-testid="database-related">
-          <RelatedSection database={database} />
-        </Card>
-        <Card title={t('databases:detail.tags')} data-testid="database-tags">
-          {database.tags.length === 0 ? (
-            <p className="db-muted" data-testid="database-tags-empty">
-              {t('databases:detail.tagsEmpty')}
-            </p>
-          ) : (
-            <table className="db-tags">
-              <thead>
-                <tr>
-                  <th scope="col">{t('databases:detail.tagKey')}</th>
-                  <th scope="col">{t('databases:detail.tagValue')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {database.tags.map(([key, value]) => (
-                  <tr key={key} data-testid="database-tag">
-                    <td>
-                      <SafeText value={key} mono />
-                    </td>
-                    <td>
-                      <SafeText value={value} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Card>
-      </div>
+      {database.monitoring === 'monitored' ? (
+        <DatabaseDbmView database={database} summary={cards} />
+      ) : (
+        cards
+      )}
     </>
+  );
+}
+
+function SummaryCards({
+  database,
+  canManage,
+  now,
+  healthFailed,
+}: {
+  readonly database: DatabaseEntity;
+  readonly canManage: boolean;
+  readonly now: number;
+  readonly healthFailed: boolean;
+}) {
+  const { t } = useTranslation(['common', 'databases']);
+  const { state } = useUrlState();
+  return (
+    <div className="db-detail">
+      <Card title={t('databases:detail.identity')} data-testid="database-identity">
+        <dl className="db-facts">
+          <div>
+            <dt>{t('databases:detail.vendor')}</dt>
+            <dd>
+              <VendorName database={database} />
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.address')}</dt>
+            <dd>
+              <SafeText value={database.address} mono data-testid="database-address" />
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.identityKey')}</dt>
+            <dd className="db-facts__copy">
+              <SafeText value={database.identityKey} mono data-testid="database-identity-key" />
+              <CopyValueButton
+                value={database.identityKey}
+                label={t('databases:detail.copyIdentityKey')}
+              />
+            </dd>
+          </div>
+          {database.aliases.length > 0 && (
+            <div>
+              <dt>{t('databases:detail.aliases')}</dt>
+              <dd>
+                <ul className="db-related__list" data-testid="database-aliases">
+                  {database.aliases.map((alias) => (
+                    <li key={alias}>
+                      <SafeText value={alias} mono />
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
+          {database.memberOf.length > 0 && (
+            <div>
+              <dt>{t('databases:detail.memberOf')}</dt>
+              <dd>
+                <ul className="db-related__list" data-testid="database-member-of">
+                  {database.memberOf.map((cluster) => (
+                    <li key={cluster.id}>
+                      <Link to={hrefWithState(`/databases/${cluster.id}`, state)}>
+                        <SafeText value={cluster.name} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
+          {database.memberCount > 0 && (
+            <div>
+              <dt>{t('databases:detail.cluster')}</dt>
+              <dd data-testid="database-members">
+                {t('databases:detail.members', { count: database.memberCount })}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>{t('databases:detail.env')}</dt>
+            <dd>
+              <SafeText value={database.env} />
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.teams')}</dt>
+            <dd data-testid="database-teams">
+              {database.teams.length === 0 ? (
+                MISSING_DASH
+              ) : (
+                <span className="db-inline-list">
+                  {database.teams.map((team) => (
+                    <SafeText key={team} value={team} />
+                  ))}
+                </span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.sources')}</dt>
+            <dd data-testid="database-sources">
+              {database.sources.length === 0
+                ? MISSING_DASH
+                : database.sources
+                    .map((source) =>
+                      source in SOURCE_KEYS
+                        ? t(SOURCE_KEYS[source as keyof typeof SOURCE_KEYS])
+                        : source,
+                    )
+                    .join(', ')}
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.firstSeen')}</dt>
+            <dd>
+              <RelativeTime iso={database.firstSeen} now={now} />
+            </dd>
+          </div>
+          <div>
+            <dt>{t('databases:detail.lastSeen')}</dt>
+            <dd>
+              <RelativeTime iso={database.lastSeen} now={now} />
+            </dd>
+          </div>
+        </dl>
+      </Card>
+      <Card title={t('databases:detail.monitoringTitle')} data-testid="database-monitoring-card">
+        <MonitoringSection
+          database={database}
+          canManage={canManage}
+          now={now}
+          healthFailed={healthFailed}
+        />
+      </Card>
+      <Card title={t('databases:detail.related')} data-testid="database-related">
+        <RelatedSection database={database} />
+      </Card>
+      <Card title={t('databases:detail.tags')} data-testid="database-tags">
+        {database.tags.length === 0 ? (
+          <p className="db-muted" data-testid="database-tags-empty">
+            {t('databases:detail.tagsEmpty')}
+          </p>
+        ) : (
+          <table className="db-tags">
+            <thead>
+              <tr>
+                <th scope="col">{t('databases:detail.tagKey')}</th>
+                <th scope="col">{t('databases:detail.tagValue')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {database.tags.map(([key, value]) => (
+                <tr key={key} data-testid="database-tag">
+                  <td>
+                    <SafeText value={key} mono />
+                  </td>
+                  <td>
+                    <SafeText value={value} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -362,7 +393,7 @@ function MonitoringSection({
             </>
           )}
         </p>
-        <p className="db-muted">{t('databases:detail.notCollected')}</p>
+        <p className="db-muted">{t('databases:detail.collectedHint')}</p>
       </div>
     );
   }

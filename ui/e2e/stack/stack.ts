@@ -9,7 +9,7 @@
 //   on stdin so that they appear on no command line).
 // - ClickHouse: deploy/clickhouse/image.properties with config.d/argos.xml and users.d/argos.xml
 //   mounted read-only, the account passwords as the SHA-256 from_env variables of users.d (an env
-//   file, like Compose's secrets/clickhouse.env), the RAM variables of a 2 GiB container
+//   file, like Compose's secrets/clickhouse.env), the RAM variables of a 1.5 GiB container
 //   (test/storage/clickhouse-support MemoryBudget proportions).
 // - Server: server/build/libs/argos-server-<version>.jar (with ui/dist under static/) on the Jib base
 //   JRE (ServerImage.BASE_IMAGE) as uid 10001, configured through the documented short names and
@@ -28,8 +28,11 @@
 // --add-host <alias>:host-gateway puts in the container's /etc/hosts; a short probe container
 // resolves it before the server starts), and SMTP to that alias on a port chosen here (STARTTLS
 // optional with insecure, the receiver offers none). The settings go to receivers.json of the run.
-// Memory limits: ClickHouse 2 GiB + PostgreSQL 0.5 GiB + server 1.25 GiB = 3.75 GiB, plus the Linux
-// Playwright container of e2e:docker (PLAYWRIGHT_MEMORY_BYTES, 1.25 GiB) = 5 GiB per run at most.
+// Memory limits: ClickHouse 1.5 GiB + PostgreSQL 0.5 GiB + server 1.25 GiB + the seeded targets
+// (the PostgreSQL target of database monitoring 192 MiB, three snmpsim devices 80 MiB each and the
+// short-lived trap sender 32 MiB, e2e/stack/seed/) = 3.71 GiB, plus the Linux Playwright container
+// of e2e:docker (PLAYWRIGHT_MEMORY_BYTES, 1.25 GiB) = 4.96 GiB per run at most (STACK_MEMORY_BYTES,
+// at most 5 GiB, stack.test.ts).
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -78,16 +81,32 @@ import {
   sha256Hex,
   type StackSecrets,
 } from './secrets.ts';
+import { DBM_TARGET_MEMORY_BYTES } from './seed/dbmTarget.ts';
+import { DEVICES, SNMPSIM_MEMORY_BYTES, TRAPPER_MEMORY_BYTES } from './seed/ndmDevices.ts';
 import { SESSION_FILE } from './session.ts';
 import { FatalWait, freePort, httpGet, waitFor } from './wait.ts';
 
 const GIB = 1024 * 1024 * 1024;
-export const CLICKHOUSE_MEMORY_BYTES = 2 * GIB;
+/** 1.5 GiB since the seeded targets (C-306, C-307) joined the 5 GiB of a run (was 2 GiB). */
+export const CLICKHOUSE_MEMORY_BYTES = 1.5 * GIB;
 export const POSTGRES_MEMORY_BYTES = 0.5 * GIB;
 /** The server runs with -Xmx768m; heap plus metaspace, code cache and threads stay below this. */
 export const SERVER_MEMORY_BYTES = 1.25 * GIB;
 /** The Linux Playwright container of e2e:docker (Chromium with one page, Node.js). */
 export const PLAYWRIGHT_MEMORY_BYTES = 1.25 * GIB;
+
+/**
+ * The memory limits of everything one run starts: the stack, the seeded targets and the Playwright
+ * container of e2e:docker (docs/18 §13: at most 5 GiB).
+ */
+export const STACK_MEMORY_BYTES =
+  CLICKHOUSE_MEMORY_BYTES +
+  POSTGRES_MEMORY_BYTES +
+  SERVER_MEMORY_BYTES +
+  DBM_TARGET_MEMORY_BYTES +
+  DEVICES.length * SNMPSIM_MEMORY_BYTES +
+  TRAPPER_MEMORY_BYTES +
+  PLAYWRIGHT_MEMORY_BYTES;
 
 /** The unattended administrator (17 §6.4 default name). */
 export const ADMIN_USERNAME = 'admin';
@@ -336,10 +355,9 @@ export function serverArguments(
     `--argos.metrics.token-file=${SECRETS_MOUNT}/${SECRET_FILES.metricsToken}`,
     '--argos.metrics.allow-cidrs=0.0.0.0/0,::/0',
     `--argos.ratelimit.login-per-ip-per-minute=${String(E2E_LOGIN_RATE_PER_MINUTE)}`,
-    // Test stack only (ADR-0010 C-216 (1)): a short heartbeat and stale-after so that the
-    // collection outage seed (seed/outage.ts) reaches STALE within about 20 s of the cut.
-    '--argos.collector.heartbeat-interval=5s',
-    '--argos.collector.stale-after=20s',
+    // ADR-0011 C-320: the server defaults (5 s heartbeat, STALE 12 s and DOWN 20 s after the last
+    // heartbeat) are short enough for the collection outage seed (seed/outage.ts); the E2E stack
+    // no longer sets its own (ADR-0010 C-216 (1) set 5 s and a 20 s stale-after).
     ...(receivers === null ? [] : receiverArguments(receivers)),
   ];
 }
@@ -705,11 +723,24 @@ export async function stopStack(state: RunState, keep: boolean, log: Log): Promi
   if (state.containers !== null) {
     const dir = logsDir(state.run_id);
     mkdirSync(dir, { recursive: true });
-    for (const name of [
-      state.containers.server,
-      state.containers.clickhouse,
-      state.containers.postgres,
-    ]) {
+    // The stack's containers and the seeded targets (database target, SNMP devices) of the run.
+    const labelled = (
+      await docker(
+        ['ps', '-a', '--filter', `label=${STACK_LABEL}=${state.run_id}`, '--format', '{{.Names}}'],
+        { allowFailure: true },
+      )
+    )
+      .split(/\s+/)
+      .filter((n) => n.startsWith(NAME_PREFIX));
+    const names = [
+      ...new Set([
+        state.containers.server,
+        state.containers.clickhouse,
+        state.containers.postgres,
+        ...labelled,
+      ]),
+    ];
+    for (const name of names) {
       writeFileSync(join(dir, `${name}.log`), await containerLogs(name, 2000, secrets), 'utf8');
     }
   }
@@ -727,7 +758,8 @@ export async function stopStack(state: RunState, keep: boolean, log: Log): Promi
 
 /**
  * Deletes what a removed run leaves below ui/e2e/.stack except its logs: the secrets, the loader
- * and seed-traffic outputs, the XSS sweep's record and smoke reports (xss-seed/, WO-46), the CSP
+ * and seed-traffic outputs, the seeded targets' env files and recording (targets/), the XSS
+ * sweep's record and smoke reports (xss-seed/, WO-46), the CSP
  * control record, the fake receiver settings (receivers.json), the
  * seed manifest and the session. Only `*.log`
  * files stay (diagnostics),
@@ -735,7 +767,14 @@ export async function stopStack(state: RunState, keep: boolean, log: Log): Promi
  */
 export function removeRunOutputs(runId: string): void {
   rmSync(secretsDir(runId), { recursive: true, force: true });
-  for (const name of ['querydata', 'seed-traffic', 'jars', 'container-install', 'xss-seed']) {
+  for (const name of [
+    'querydata',
+    'seed-traffic',
+    'jars',
+    'container-install',
+    'xss-seed',
+    'targets',
+  ]) {
     rmSync(join(runDir(runId), name), { recursive: true, force: true });
   }
   rmSync(cspControlFile(runId), { force: true });

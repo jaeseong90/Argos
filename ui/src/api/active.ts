@@ -19,6 +19,10 @@ type ActiveEnvelope = EnvelopeOf<'/api/v1/apps/{appId}/active', 'get'>;
 export type ActiveTransactions = components['schemas']['ActiveTransactions'];
 export type ActiveInstance = components['schemas']['ActiveInstance'];
 export type ActiveItem = components['schemas']['ActiveTransaction'];
+/** One running transaction with its SQL and bind values (C-319, `GET /apps/{appId}/active/{txId}`). */
+export type ActiveDetail = components['schemas']['ActiveTransactionDetail'];
+
+type ActiveDetailEnvelope = EnvelopeOf<'/api/v1/apps/{appId}/active/{txId}', 'get'>;
 
 /** Snapshot period of the agents and of the `active` topic (docs/14 §5.3). */
 export const ACTIVE_REFRESH_MS = 5_000;
@@ -27,8 +31,11 @@ export const ACTIVE_MAX_ITEMS = 2_000;
 /** Instances accepted from one push (an application has far fewer live sessions). */
 export const ACTIVE_MAX_INSTANCES = 1_000;
 
-/** States of a running transaction (docs/11 ActiveState; ASYNC is the fifth, IN_ASYNC). */
-export const ACTIVE_STATES = ['SQL', 'HTTP', 'DBC', 'METHOD', 'ASYNC'] as const;
+/**
+ * States of a running transaction (docs/11 ActiveState; ASYNC is the fifth, IN_ASYNC; FETCH the
+ * sixth, reading the rows of a query, ADR-0011 C-319).
+ */
+export const ACTIVE_STATES = ['SQL', 'FETCH', 'HTTP', 'DBC', 'METHOD', 'ASYNC'] as const;
 export type ActiveState = (typeof ACTIVE_STATES)[number];
 
 /** `GET /apps/{appId}/active?kind=ALL`: the latest snapshot of every live session. */
@@ -42,6 +49,48 @@ export async function getActive(
       ...(signal === undefined ? {} : { signal }),
     }),
   );
+}
+
+/**
+ * `GET /apps/{appId}/active/{txId}?instance=` (C-319): the running transaction with its SQL and
+ * the bind values the user may see (never in the list or the push).
+ */
+export async function getActiveDetail(
+  appId: number,
+  txId: string,
+  instance: number,
+  signal?: AbortSignal,
+): Promise<Enveloped<ActiveDetail>> {
+  return unwrap<ActiveDetailEnvelope>(
+    api().client.GET('/api/v1/apps/{appId}/active/{txId}', {
+      params: { path: { appId, txId }, query: { instance } },
+      ...(signal === undefined ? {} : { signal }),
+    }),
+  );
+}
+
+/**
+ * The detail of one running transaction, read once when its row is opened (a bind value read is
+ * audited for the full mode, so it is not polled); `null` arguments disable the query.
+ */
+export function useActiveDetail(
+  appId: number | null,
+  txId: string | null,
+  instance: number | null,
+): UseQueryResult<Enveloped<ActiveDetail>> {
+  return useQuery({
+    queryKey: ['active', 'detail', { appId, txId, instance }] as const,
+    queryFn: ({ signal }) => {
+      if (appId === null || txId === null || instance === null) {
+        throw new Error('no transaction');
+      }
+      return getActiveDetail(appId, txId, instance, signal);
+    },
+    enabled: appId !== null && txId !== null && instance !== null,
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
 }
 
 /** Cache key of the active snapshot of an application. */
@@ -94,6 +143,17 @@ function nullish<T extends z.ZodType>(schema: T) {
     .transform((value) => value ?? null);
 }
 
+/**
+ * A field the server leaves out when it has no value (C-319 step fields, absent from an older
+ * agent); a null reads as absent too, so the frame is still applied.
+ */
+function absent<T extends z.ZodType>(schema: T) {
+  return schema
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined);
+}
+
 /** A collected string (render through SafeText only). */
 function collected(max: number) {
   return nullish(z.string().max(max).transform(untrusted));
@@ -131,6 +191,13 @@ const ActiveItemData = z.object({
   ip_mode: nullish(Code),
   kind: Code,
   started_at: Instant,
+  // ADR-0011 C-319: the current step, absent from an older agent (kept absent, not null); a push
+  // never carries SQL bind values.
+  step_elapsed_ms: absent(z.number().nonnegative()),
+  step_target: absent(z.string().max(4096).transform(untrusted)),
+  step_rows: absent(z.number().nonnegative()),
+  http_detail: absent(z.string().max(2048).transform(untrusted)),
+  sql_count: absent(z.number().int().nonnegative()),
 });
 
 const ActivePushData = z.object({

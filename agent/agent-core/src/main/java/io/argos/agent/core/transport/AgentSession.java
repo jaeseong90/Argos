@@ -58,11 +58,28 @@ public final class AgentSession {
   /** {@code AgentEvent.detail} cap (11 §4.2: at most 1 KiB). */
   static final int MAX_EVENT_DETAIL_BYTES = 1024;
 
+  /**
+   * {@code ServerHello.features} name (11 §4.2, DSN-11-12, ADR-0011 C-310): the server stores
+   * {@code StepType.JDBC_ISSUE} steps.
+   */
+  public static final String FEATURE_JDBC_ISSUE_STEP = "jdbc_issue_step";
+
+  /** Bit of {@link #FEATURE_JDBC_ISSUE_STEP} for {@link #serverAccepts(int)}. */
+  public static final int JDBC_ISSUE_STEP = 1;
+
+  /** 11 §4.2: the agent reads at most 32 feature names of a {@code ServerHello}. */
+  static final int MAX_FEATURES = 32;
+
+  /** 11 §4.2: a feature name has at most 32 bytes; a longer one is no known name. */
+  static final int MAX_FEATURE_NAME_BYTES = 32;
+
   private static volatile AgentSession current;
 
   private final AgentIdentity identity;
   private final SessionClient session;
   private volatile byte[] userIdSalt = new byte[0];
+  // Bits of the known ServerHello.features of the last accepted session (0 before it).
+  private volatile int serverFeatures;
 
   // The last value each update method sent (null: nothing sent yet).
   private volatile String lastInstanceName;
@@ -122,6 +139,39 @@ public final class AgentSession {
 
   void userIdSalt(byte[] value) {
     userIdSalt = value == null ? new byte[0] : value.clone();
+  }
+
+  /**
+   * Whether the server of the last accepted session announced {@code feature} (a bit such as {@link
+   * #JDBC_ISSUE_STEP}) in {@code ServerHello.features}. False before the first session and with an
+   * older server. Any thread, no blocking.
+   */
+  public boolean serverAccepts(int feature) {
+    return (serverFeatures & feature) != 0;
+  }
+
+  /** Records the features of an accepted {@code ServerHello} (argos-io). */
+  void serverFeatures(List<String> names) {
+    serverFeatures = featureBits(names);
+  }
+
+  /**
+   * The bits of the known names among the first {@link #MAX_FEATURES} of {@code names}; unknown and
+   * over-long names are ignored (11 §4.2).
+   */
+  static int featureBits(List<String> names) {
+    int bits = 0;
+    int n = Math.min(names.size(), MAX_FEATURES);
+    for (int i = 0; i < n; i++) {
+      String name = names.get(i);
+      if (name == null || name.length() > MAX_FEATURE_NAME_BYTES) {
+        continue;
+      }
+      if (FEATURE_JDBC_ISSUE_STEP.equals(name)) {
+        bits |= JDBC_ISSUE_STEP;
+      }
+    }
+    return bits;
   }
 
   /**

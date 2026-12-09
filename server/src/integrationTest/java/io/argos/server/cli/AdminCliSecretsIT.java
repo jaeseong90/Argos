@@ -144,6 +144,12 @@ class AdminCliSecretsIT {
           case INTEGRATION_PASSWORD ->
               assertThat(new String(plain, StandardCharsets.UTF_8))
                   .isEqualTo(rows.integrationPassword());
+          case NDM_COMMUNITY ->
+              assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.ndmCommunity());
+          case NDM_AUTH_KEY ->
+              assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.ndmAuthKey());
+          case NDM_PRIV_KEY ->
+              assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.ndmPrivKey());
         }
       }
     }
@@ -289,6 +295,8 @@ class AdminCliSecretsIT {
               case HEAP_DUMP_KEY -> "command_id = '" + other.heapDumpId() + "'";
               case CRASH_REPORT -> "id = " + other.crashId();
               case INTEGRATION_PASSWORD -> "id = '" + other.integrationTargetId() + "'";
+              case NDM_COMMUNITY -> "id = '" + other.ndmV2cCredentialId() + "'";
+              case NDM_AUTH_KEY, NDM_PRIV_KEY -> "id = '" + other.ndmV3CredentialId() + "'";
             };
         try (PreparedStatement ps =
             c.prepareStatement(
@@ -337,5 +345,129 @@ class AdminCliSecretsIT {
 
     Run usage = run(Map.of(), "secrets", "rekey", "--batch", "0");
     assertThat(usage.code()).isEqualTo(AdminCli.EXIT_USAGE);
+  }
+
+  @Test
+  @Order(4)
+  @DisplayName(
+      "T-SV-373 secrets rekey and verify cover the channel types of C-315: Teams URL, Telegram bot"
+          + " token, SNMP community and v3 passphrases, secret header and URL of a templated webhook"
+          + " move to the new key")
+  void newChannelTypes() throws Exception {
+    io.argos.server.alert.channel.ChannelConfig[] configs = {
+      io.argos.server.alert.channel.ChannelConfig.url(
+          "https://teams.example.test/workflows/" + SecretRows.token(), false),
+      io.argos.server.alert.channel.ChannelConfig.telegram(
+          new io.argos.server.alert.channel.ChannelConfig.Telegram(
+              "123456:" + SecretRows.token(), "-100", "https://api.telegram.org", true),
+          false),
+      io.argos.server.alert.channel.ChannelConfig.snmp(
+          new io.argos.server.alert.channel.ChannelConfig.Snmp(
+              "ems.example.test",
+              162,
+              "v3",
+              "trap",
+              null,
+              "argos",
+              "authPriv",
+              "sha256",
+              "auth-" + SecretRows.token(),
+              "aes128",
+              "priv-" + SecretRows.token(),
+              null,
+              "1.3.6.1.4.1.32473.1")),
+      io.argos.server.alert.channel.ChannelConfig.template(
+          "https://relay.example.test/send?key=" + SecretRows.token(),
+          false,
+          new io.argos.server.alert.channel.ChannelConfig.Template(
+              "POST",
+              "json",
+              List.of(
+                  new io.argos.server.alert.channel.ChannelConfig.Header(
+                      "Authorization", "Bearer " + SecretRows.token(), true)),
+              "{\"m\":\"{{title}}\"}",
+              false,
+              null,
+              false))
+    };
+    String[] types = {"teams", "telegram", "snmp_trap", "webhook_template"};
+    List<UUID> ids = new ArrayList<>();
+    EnvelopeCipher cipher = SecretRows.cipher(current.hex());
+    try (Connection c = env.connect(PgAccount.APP);
+        PreparedStatement ps =
+            c.prepareStatement(
+                "INSERT INTO argos.notification_channels (id, name, type, config_enc,"
+                    + " config_masked, enabled, created_at, updated_at) VALUES (?, ?, ?, ?,"
+                    + " '{\"target\":\"****\"}'::jsonb, FALSE, now(), now())")) {
+      for (int i = 0; i < configs.length; i++) {
+        UUID id = UUID.randomUUID();
+        ids.add(id);
+        ps.setObject(1, id);
+        ps.setString(2, "rekey-" + types[i] + "-" + id.toString().substring(0, 8));
+        ps.setString(3, types[i]);
+        ps.setBytes(
+            4,
+            SecretField.stored(
+                SecretField.CHANNEL_CONFIG.encryptString(
+                    cipher, configs[i].toJson(), id.toString())));
+        ps.executeUpdate();
+      }
+    }
+    TestMasterKey next = newKey();
+    Run r =
+        run(
+            Map.of(
+                "argos.master-key-file",
+                next.file().toString(),
+                "argos.security.master-key.previous-file",
+                current.file().toString()),
+            "secrets",
+            "rekey",
+            "--json");
+    JsonNode channelsColumn = null;
+    for (JsonNode col : r.json().path("columns")) {
+      if (col.path("column").asString().equals("notification_channels.config_enc")) {
+        channelsColumn = col;
+      }
+    }
+    assertThat(channelsColumn).as(r.out()).isNotNull();
+    assertThat(channelsColumn.path("failed").asLong()).isZero();
+    assertThat(channelsColumn.path("reencrypted").asLong()).isGreaterThanOrEqualTo(4);
+    EnvelopeCipher only = SecretRows.cipher(next.hex());
+    try (Connection c = env.connect(PgAccount.APP);
+        PreparedStatement ps =
+            c.prepareStatement("SELECT config_enc FROM argos.notification_channels WHERE id = ?")) {
+      for (int i = 0; i < ids.size(); i++) {
+        ps.setObject(1, ids.get(i));
+        try (ResultSet rs = ps.executeQuery()) {
+          assertThat(rs.next()).isTrue();
+          String envelope = SecretField.envelope(rs.getBytes(1));
+          assertThat(SecretField.kidOf(envelope)).isEqualTo(kid(next));
+          String plain =
+              new String(
+                  SecretField.CHANNEL_CONFIG.decrypt(only, envelope, ids.get(i).toString()),
+                  StandardCharsets.UTF_8);
+          assertThat(plain).isEqualTo(configs[i].toJson());
+          assertThat(new String(rs.getBytes(1), StandardCharsets.ISO_8859_1))
+              .as("no plaintext secret in the stored bytes")
+              .doesNotContain("Bearer ")
+              .doesNotContain("123456:")
+              .doesNotContain("auth-")
+              .doesNotContain("priv-");
+        }
+      }
+    }
+    current = next;
+    Run verify =
+        run(Map.of("argos.master-key-file", next.file().toString()), "secrets", "verify", "--json");
+    JsonNode verifyChannels = null;
+    for (JsonNode col : verify.json().path("columns")) {
+      if (col.path("table").asString().equals("notification_channels")
+          && col.path("column").asString().equals("config_enc")) {
+        verifyChannels = col;
+      }
+    }
+    assertThat(verifyChannels).as(verify.out()).isNotNull();
+    assertThat(verifyChannels.path("failed").asLong()).as(verify.out()).isZero();
   }
 }

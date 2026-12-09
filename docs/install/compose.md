@@ -714,6 +714,7 @@ loopback and the private Docker address ranges). `/actuator/env` does not exist.
 | `ARGOS_HTTP_BIND` | `0.0.0.0` | host address on which `8080` is published (`--http-bind`); `127.0.0.1` behind a reverse proxy on the same host |
 | `ARGOS_GRPC_BIND` | `0.0.0.0` | host address on which `9100` is published (`--grpc-bind`) |
 | `ARGOS_MGMT_EXPOSE` | `false` | publish the management port on `127.0.0.1` ([section 7.2](#72-management-port)) |
+| `ARGOS_SNMP_TRAPS`, `ARGOS_SNMP_TRAP_BIND`, `ARGOS_SNMP_TRAP_PORT` | `false`, `0.0.0.0`, `162` | publish the SNMP trap listener on a host UDP port ([section 18](#18-snmp-traps)) |
 | `ARGOS_PROXY`, `ARGOS_PROXY_BIND` | `false`, `0.0.0.0` | start the reverse proxy of `compose.proxy.yaml`, and the host address of its port `443` ([section 8](#8-reverse-proxy-https-on-443)) |
 | `ARGOS_PROXY_SUBNET`, `ARGOS_PROXY_IP` | `172.16.240.0/24`, `172.16.240.254` | subnet of the `front` network and the proxy's fixed address in it, the only address from which the server accepts `X-Forwarded-*` headers ([section 8](#8-reverse-proxy-https-on-443)) |
 | `ARGOS_UNATTENDED`, `ARGOS_IP_MODE`, `ARGOS_ADMIN_USERNAME` | `false` | unattended installation ([section 6](#6-unattended-installation)) |
@@ -1373,3 +1374,109 @@ The server sees that directory read-only at `/data/drivers`.
 - The drivers panel of Administration > Database monitoring lists each jar with its version and
   SHA-256; compare it with the vendor's published checksum. Changes are picked up within 30
   seconds, no restart needed.
+
+## 17. Kiosk displays and alert sound
+
+A wall display opens a supported screen with `?kiosk=1` (overview, dashboard, active transactions).
+It follows the alert sound settings of the account it is signed in with (My account > Alert sound
+and desktop notifications); `alert_sound=on` or `alert_sound=off` in its URL overrides the sound
+switch for that display only, for example `https://argos.example.com/overview?kiosk=1&alert_sound=on`.
+Unacknowledged critical alerts repeat their alarm at the account's repeat interval until someone
+acknowledges them.
+
+Browsers do not play sound until someone has clicked or tapped the page once. The kiosk badge then
+says "Sound blocked, tap the screen"; one tap anywhere starts the sound. A display that nobody can
+touch needs the browser started with its autoplay policy relaxed for that profile, for example
+Chromium or Chrome with `--autoplay-policy=no-user-gesture-required` (use a dedicated browser profile
+for the display). Argos does not work around the policy. The sound is made by the browser itself: no
+sound files are loaded and nothing is requested from outside the Argos server, and nothing sounds
+while no Argos tab is open.
+
+## 18. SNMP traps
+
+Argos can receive SNMP traps and informs (v1, v2c, v3) from the network devices it polls, match
+them to their device, group repeats and keep them for 30 days (7 to 90). The listener is off by
+default and no UDP port is published until you turn both on.
+
+### Turn it on
+
+1. Publish the port. In `.env` set
+
+   ```sh
+   ARGOS_SNMP_TRAPS=true
+   # optional: another host port or a single host address
+   # ARGOS_SNMP_TRAP_PORT=162
+   # ARGOS_SNMP_TRAP_BIND=0.0.0.0
+   ```
+
+   and run `sudo ./argos-compose.sh up`. `argos-compose.sh` adds `compose.snmp-traps.yaml`, which
+   publishes host UDP `ARGOS_SNMP_TRAP_BIND:ARGOS_SNMP_TRAP_PORT` to the container's `9162/udp`.
+   `./smoke.sh` accepts this UDP port only while `ARGOS_SNMP_TRAPS=true`.
+2. Allow the port in the host firewall from your device networks only (for example `ufw allow from
+   10.20.0.0/16 to any port 162 proto udp`). Do not expose it to the Internet.
+3. Create a trap credential: Administration > Network > Credentials, usage "trap". For v1 and v2c
+   give the community and the source range of the devices; a trap with an unknown community or from
+   outside the range gets no answer and is only counted. For v3 give the user, an authentication
+   protocol and password (noAuthNoPriv is refused) and, recommended, a privacy protocol and password.
+4. Turn the listener on: Administration > Network > SNMP traps, "Receive traps". The same page shows
+   Argos's SNMP engine ID, the listener state, the counts of the last hour and the share of traps
+   whose source address was rewritten.
+
+Traps are matched only to devices that Argos polls, in this order: the v3 engine ID learnt while
+polling, the v1 agent-addr, the `snmpTrapAddress.0` varbind, then the UDP source as the device's
+management address or one of its interface addresses. Traps that match no device are kept for
+administrators, and the page lists the sources that send them most.
+
+### Keep the sender's address
+
+Matching by source address needs the real sender address. Docker keeps it for an IPv4 port
+published on a Linux Docker Engine (the default bind `0.0.0.0` publishes IPv4 only). Docker rewrites
+it to the container gateway for IPv6, on Docker Desktop (Windows, macOS) and for senders on the
+Argos host itself. Argos marks those traps `source_rewritten` and matches them only by the engine ID,
+the agent-addr or `snmpTrapAddress.0`. If the share of rewritten addresses is high, publish the port
+over IPv4 on a Linux host, or configure the devices to send v3 traps (matched by engine ID) or to
+include `snmpTrapAddress.0`.
+
+### Configure the devices
+
+The exact commands depend on the device; every device needs the same four facts:
+
+| Setting | Value |
+|---|---|
+| Trap receiver (host) | the address of the Argos host as the device reaches it |
+| UDP port | `ARGOS_SNMP_TRAP_PORT` (default `162`) |
+| Version and security | v2c with the community of the trap credential, or v3 with its user, authentication and privacy (authPriv) |
+| Notification type | trap, or inform where the device should retry until Argos acknowledges |
+
+For v3 traps the device is the authoritative engine: Argos localizes the keys with the device's own
+engine ID, nothing else to configure. For v3 informs Argos is the authoritative engine: configure the
+receiver's engine ID on the device as the engine ID shown on the SNMP traps page (often called the
+remote engine ID of the trap host or user). Argos answers an inform only after it authenticated it,
+and never with more bytes than it received.
+
+To try the listener from a Linux host with net-snmp (not from the Argos host itself, or the source
+is rewritten):
+
+```sh
+# v2c linkDown trap for interface 2
+snmptrap -v 2c -c '<community>' <argos-host>:162 '' 1.3.6.1.6.3.1.1.5.3   1.3.6.1.2.1.2.2.1.1.2 i 2
+# v3 inform with Argos's engine ID
+snmpinform -v 3 -e <engine ID from the SNMP traps page> -u <user> -l authPriv   -a SHA-256 -A '<auth password>' -x AES -X '<privacy password>' <argos-host>:162 ''   1.3.6.1.6.3.1.1.5.1
+```
+
+The test device must be one that Argos polls, or the trap shows as unmatched.
+
+### Limits and privacy
+
+- Before decoding: at most 20 datagrams per second per source (burst 200) and 1,000 per second in
+  total (burst 5,000); datagrams over 16 KiB are dropped. After decoding: at most 128 varbinds,
+  values cut at 1 KiB and 16 KiB in total.
+- The same trap from the same device with the same varbinds within 60 seconds is stored once at
+  once, then as one summary row with the repeat count at the end of the window.
+- Varbind values are masked before storage by default (Administration > Network > SNMP traps,
+  privacy); values a trap definition marks sensitive are always stored as `****`.
+- Severities come from the trap definitions (built-in, and YAML files in `/data/ndm/traps` of the
+  server volume); the SNMP traps page can override a severity or ignore a trap.
+- `argos_ndm_traps_total{result}` on the management port counts every datagram by result
+  (`accepted`, `rate_limited`, `too_big`, `auth_failed`, `unknown_community`, `malformed`,
+  `queue_full`, `store_failed`, `deduplicated`).

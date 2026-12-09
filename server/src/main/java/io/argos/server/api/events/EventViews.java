@@ -74,6 +74,24 @@ public final class EventViews {
       String reason,
       @JsonProperty("instance_id") @Nullable Integer instanceId) {}
 
+  /**
+   * A pause (14 §4.4 {@code pauses[]}, ADR-0011 C-321): an instance was BUSY (alive, paused by GC,
+   * a stall or a command) and never lost, so no collection outage.
+   *
+   * @param instanceId the instance
+   * @param from start
+   * @param to end, null while it lasts
+   * @param cause {@code gc_pressure}, {@code stall} or {@code command}, null when unknown
+   * @param maxPauseMs the longest pause or stall the recovering heartbeat reported, null without
+   */
+  @Schema(name = "Pause")
+  public record Pause(
+      @JsonProperty("instance_id") Integer instanceId,
+      Instant from,
+      @Nullable Instant to,
+      @Nullable String cause,
+      @JsonProperty("max_pause_ms") @Nullable Long maxPauseMs) {}
+
   /** The API type of a stored type ({@code custom} for one the API does not know). */
   public static String apiType(String stored) {
     String s = stored == null ? "" : stored.toLowerCase(Locale.ROOT);
@@ -108,5 +126,10 @@ public final class EventViews {
   /** The view of an outage. */
   public static Outage of(Outages.Outage o) {
     return new Outage(o.from(), o.to(), o.reason(), o.instanceId());
+  }
+
+  /** The API pause of a derived one. */
+  public static Pause of(Outages.Pause p) {
+    return new Pause(p.instanceId(), p.from(), p.to(), p.cause(), p.maxPauseMs());
   }
 }

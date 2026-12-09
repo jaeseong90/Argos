@@ -21,6 +21,7 @@ import {
   createChannel,
   deleteAlertMute,
   deleteChannel,
+  destinationBlocked,
   destinationBlockedReason,
   eventReason,
   getAlertStats,
@@ -28,6 +29,7 @@ import {
   isConflict,
   listActiveAlerts,
   listAlertEvents,
+  previewTemplate,
   rotateSigningKey,
   ruleUnit,
   testChannel,
@@ -271,6 +273,49 @@ describe('channel calls (docs/14 §4.13 channels, docs/16 §8)', () => {
       (caught: unknown) => caught,
     );
     expect(invalidField(invalid)).toEqual({ field: 'target', reason: 'invalid_address' });
+  });
+});
+
+describe('channel types of JENNIFER P0 (ADR-0011 C-315~C-318)', () => {
+  it('a refusal of api_base or host names its field; a 422 invalid_request is a field detail', async () => {
+    stub.on('POST /api/v1/alerts/channels', () =>
+      errorBody(422, 'webhook_destination_blocked', {
+        details: [{ field: 'host', reason: 'invalid_host' }],
+      }),
+    );
+    const blocked = await createChannel({ type: 'snmp_trap', name: 'x', host: 'a b' }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(destinationBlocked(blocked)).toEqual({ field: 'host', reason: 'invalid_host' });
+    stub.on('POST /api/v1/alerts/channels', () =>
+      errorBody(422, 'invalid_request', {
+        details: [{ field: 'body_template', reason: 'unknown_variable:sql' }],
+      }),
+    );
+    const invalid = await createChannel({
+      type: 'webhook_template',
+      name: 'x',
+      target: 'https://relay.example/send',
+      content_type: 'json',
+      body_template: '{"t":"{{sql}}"}',
+    }).catch((caught: unknown) => caught);
+    expect(invalidField(invalid)).toEqual({
+      field: 'body_template',
+      reason: 'unknown_variable:sql',
+    });
+    expect(destinationBlocked(invalid)).toBeNull();
+  });
+
+  it('template-preview posts the template and returns the rendered text', async () => {
+    stub.on('POST /api/v1/alerts/channels/template-preview', () =>
+      envelope({ rendered: 'ALERT sample-app', content_type: 'text', bytes: 16 }),
+    );
+    const preview = await previewTemplate({ content_type: 'text', body_template: 'ALERT {{app}}' });
+    expect(preview.rendered).toBe('ALERT sample-app');
+    expect(stub.calls('POST /api/v1/alerts/channels/template-preview')[0]?.body).toEqual({
+      content_type: 'text',
+      body_template: 'ALERT {{app}}',
+    });
   });
 });
 

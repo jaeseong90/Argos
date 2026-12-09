@@ -801,7 +801,7 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-SV-021c | counter·active·overview는 느린 구독자에게 최신 push만 유지 | 단위 | F-S03 |
 | T-SV-021d | `publishXlog`는 블로킹하지 않음: 막힌 구독자는 버스 스레드만 지연, 큐 가득은 드롭·카운트 | 단위 | F-S03 |
 | T-SV-021e | 제어 프레임과 최신 우선 push는 드롭하지 않고 xlog push부터 버림 | 단위 | F-S03 |
-| T-SV-022 | 인스턴스 상태 UP/STALE/DOWN/WARN 전이·이벤트. 전체 현황·앱 목록의 `status`(최악 상태)·`instances_up`(UP + WARN)과 `GET /apps/{id}/active`의 `per_instance.state`가 상태 머신을 따름(WO-31, C-216 (3)·C-218 (2)(4)) | 단위·통합 | F-S28, F-U17 |
+| T-SV-022 | 인스턴스 상태 UP/STALE/DOWN/WARN/BUSY 전이·이벤트(BUSY·수치 12·20·15·60초는 C-320, 기대값 갱신 목록 T-SV-399). 전체 현황·앱 목록의 `status`(최악 상태 DOWN > STALE > BUSY > WARN > UP)·`instances_up`(UP + WARN)과 `GET /apps/{id}/active`의 `per_instance.state`가 상태 머신을 따름(WO-31, C-216 (3)·C-218 (2)(4)) | 단위·통합 | F-S28, F-U17 |
 | T-SV-023 | AgentBye 후 5분 내 재접속 시 다운 알림 없음, 기동 유예 3분 | 통합 | F-S25, S-17 |
 | T-SV-030 | 알림: 조건 충족 → 전송 요청 ≤ 30초 | 통합 | N-23 |
 | T-SV-031 | 설정 푸시·킬 스위치 50 인스턴스 ≤ 10초, 결과 집계 | 통합 | N-25 |
@@ -1609,3 +1609,382 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-UI-145a~e | (C-295 (4)) 목록·드라이버(`features/admin/integrations/AdminIntegrationsPage.test.tsx`): a 이름·엔진·variant·주소·서비스·암호화·상태와 이유(번역)·개수, 드라이버 패널 / b 목록 오류에도 드라이버 패널 동작 / c 수집·운영자 텍스트는 텍스트로(XSS 시드) / d 요청 본문(빈 선택 필드·자체 운영의 AWS 필드·유지 비밀번호 제외, 시험은 이름·항목 없음과 `target_id`) / e 빈 목록 안내·드라이버 실패는 패널 안 | 컴포넌트·단위 | C-295, SEC-60 |
 | T-UI-146a~d | (C-295 (4), SEC-100) 등록 폼: a 업체별 칸(Oracle 서비스·네이티브 암호화, Aurora는 Oracle 불가, AWS 칸, 폴더 드라이버 선택, 약한 암호화 경고) / b 연결 시험 본문과 단계·서버 버전·드라이버 지원·경고 / c 서버 필드 오류 표시, 닫은 뒤 DOM에 비밀번호 없음 / d 수정은 저장된 비밀번호 유지, 목적지가 바뀌면 저장이 비밀번호를 기다림, 보낸 본문에 비밀번호·CA 번들 없음 | 컴포넌트 | C-295, SEC-100 |
 | T-UI-147a~b | (C-295 (4)) 상세·삭제: a 항목별 상태·이유·힌트·사실·DB 메시지(텍스트), Escape로 닫기 / b 이름을 다시 입력해야 DELETE | 컴포넌트 | C-295 |
+
+### A.22 DBM 코어 (ADR-0011 C-306)
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-150a~f | (C-306, C-297) 쿼리 서명(`dbm/text/SqlSignaturesTest`): a 표(엔진별 원문·바인드 표기 `$1`·`:1`·`:name`·`@P0`·SQL Server 선언 머리·주석·IN 목록 → 같은 서명·같은 텍스트, 리터럴 없음) / b 다른 쿼리·대소문자·`@@`·`::type`은 다름 / c 유틸리티 문장 PASSWORD 리터럴 마스킹 / d `<unparsed>`(원문 없음, 키별 서명)·16,384자 절단·첫 키워드 / e 부호 없는 10진 왕복 / f 에이전트 정규화문 재서명 = DB 서명(APM 연결 전제) | 단위 | C-306 |
+| T-SV-151a~f | (C-306) 증가분 엔진(`dbm/DeltaEngineTest`): a 첫 폴링 기준선·증가분 / b 재생성(호출 수 감소·entrySince 변화) = 현재 값 / c 재설정 시각 변화·15분 초과 간격·시계 역행 = 기준선 / d 새 행(entrySince 뒤·잘리지 않은 두 폴링)은 전체, 아니면 기준선 / e 엔진 열 증가분·present 비트(`bit()`)·오류 비트 63·감소·NaN 음수 없음 / f 30분 미관측 정리·20,000 상한(untracked)·clear | 단위 | C-306 |
+| T-SV-152 | (C-306) 상위 200 + 기타(`dbm/TopQueriesTest`): 총 시간 상위 200 서명의 행 유지, 나머지·서명 0은 기타 행, 호출·시간·엔진 열 합 보존 | 단위 | C-306 |
+| T-SV-153a~c | (C-306) 계획(`dbm/text/PlanDocumentsTest`): a PostgreSQL Filter·Index Cond 리터럴 마스킹, 노드 표(부모·깊이·인덱스·대상·비용) / b 계획 서명은 리터럴·비용·행 추정에 불변, 구조에 민감, 엔진 해시 우선 / c MySQL attached_condition·Oracle 조건절·SQL Server 값 마스킹, 읽지 못한 문서는 버림 | 단위 | C-306 |
+| T-SV-154a~c | (C-306) 운영 식별자·XML(`dbm/text/IdentifiersAndXmlTest`): a 클라이언트 주소 off·masked·full(포트 제거) / b 비밀 이름 설정 `****`·제어 문자 제거·길이 상한 / c 데드락 보고서 마스킹(inputbuf·frame 리터럴, 엔티티 확장 없음, 주석 제거), 닫히지 않은 문서는 버림 | 단위 | C-306 |
+| T-SV-156a~b | (C-306) 활성 세션 분석(`dbm/ActivityAnalysisTest`): a 차단 사슬의 근원 차단자·차단 수·최장 차단·최장 쿼리·트랜잭션 열린 채 대기·대기 묶음별 활성 세션(대기 없음 = CPU), 배경 프로세스 제외 / b 대기 순환의 근원(가장 작은 id), 1,000세션 초과 시 차단자 먼저·잘림 표시 | 단위 | C-306 |
+| T-SV-157a~g | (C-306) DBM 코어(`dbm/DbmCoreTest`, 쓰기기 미기동): a 첫 폴링 기준선·서명·DB·사용자별 행·잘못된 행·중복 버림 계수·`needsText` / b 넘침 행·텍스트 없는 행 → 기타 / c `wantsPlan` 쿼리당 시간 60·잘린 텍스트 거부·계획당 샘플 15·문서 10분 1회 / d 계획 비용 변화 카운터(첫 계획 기준선, 2배 이상 새 계획 1회) / e 활성 세션 행·`db_*` 메트릭·데드락 id 중복 제거·`forget` / f `dbm_query_stat` 엔진 열 순서 = `QueryStatColumn`, 문서 테이블 큐 상한 / g 누락 인덱스 제안(이름 정리·키 열 없음·음수 사용 버림 계수·영향 100 상한·200개 상한) | 단위 | C-306 |
+| T-SV-158 | (C-306) DB 알림 템플릿 7종(`alert/templates/DefaultTemplatesTest`): 수동 적용·서버 범위 메트릭 쿼리 규칙·`db_instance`별 최대·21 §7 임계값 | 단위 | C-306 |
+| T-SV-159a~c | (C-306) 조회 계산(`api/databases/DbmQueriesTest`): a 차단 트리(근원부터 재귀, 중복·순환 1회) / b 인덱스 권장(미사용·접두 중복·유일 인덱스와 같은 열, 유일·기본 키 제외) / c 최적화기 누락 인덱스 제안 → `missing_index` 권장(엔진 순서, 등호·부등호·포함 열, 개선 척도 = 비용 × 영향 × 사용, 100,000 이상 warning) | 단위 | C-306 |
+| T-SV-160 | (C-306) 통계 종단(`dbm/DbmCoreIT`, 실제 서버·CH·PG): 싱크 두 폴링 → 증가분 행 → 상위 쿼리·쿼리 상세(시리즈·사용자별)·개요 값 = 넣은 값, 6시간 초과 범위는 1m 롤업에서 같은 합, 텍스트 마스킹·PG 1회 저장, 정렬, 없는 쿼리 404 | 통합 | C-306 |
+| T-SV-161 | (C-306) 상위 200 + 기타 종단: 230 쿼리 → 200행 + 기타(서명 "0", 마지막), 합 보존 | 통합 | C-306 |
+| T-SV-162 | (C-306) 활성 세션 종단: 스냅숏 수·세션(마스킹 텍스트·주소, 프로그램 이름 → 앱)·차단 트리·차단 요약·대기·스냅숏 목록·쿼리 샘플 일치, `db_blocked_sessions` 기록 | 통합 | C-306 |
+| T-SV-163 | (C-306) 계획 종단: `wantsPlan` 60·샘플 15행·문서 1개(ReplacingMergeTree), 계획 보기(마스킹 문서·노드)·쿼리 상세의 계획 목록 | 통합 | C-306 |
+| T-SV-164 | (C-306) 설정·인덱스 종단: 첫 스냅숏 이력 없음·변경 이력·비밀 설정 `****`·기본값과 다른 설정, 미사용·중복 인덱스 권장, 최적화기 누락 인덱스 제안 → `missing_index`(열·개선 척도) | 통합 | C-306 |
+| T-SV-165 | (C-306) 데드락 종단: 같은 보고서 2번 → 1건, 참여자 SQL 마스킹·서명, 단건의 마스킹 보고서, 없는 id 404 | 통합 | C-306 |
+| T-SV-166 | (C-306) APM 연결 종단: USES 관계가 있는 앱의 SQL 사전 문장 → 같은 서명의 쿼리로 연결(관계 없는 앱은 없음), `/apps/{appId}/sql/dbm-links`·호출 서비스·쿼리 상세 services | 통합 | C-306 |
+| T-SV-167 | (C-306) 정리·보존: 90일 미사용 텍스트·400일 지난 설정 이력·7일 미확인 연결 삭제(정리 잡), 원본 테이블 TTL 15·30일 | 통합 | C-306 |
+| T-SV-168a~f | (C-306) PostgreSQL 종단(`dbm/DbmPostgresEndToEndIT`, PostgreSQL 17 컨테이너 + 실제 서버·CH·PG): a API의 설치 SQL을 슈퍼유저로 실행, API로 대상 등록 → 실행기의 `pg_*` 항목 ok / b 앱의 준비문이 상위 쿼리 행(`$1` → `?`, DB·사용자별 분해) / c 계획 항목의 추정 계획이 쿼리 상세·계획 보기(노드 표)에 / d 행 잠금 사슬 → 활성 세션 스냅숏의 차단 1·근원 차단자 트리·차단 요약·대기 `lock` / e 설정(기본값과 다른 `track_io_timing`)·개요 시리즈·DB 목록 열 / f 작업량 리터럴의 센티널이 API 응답·CH dbm String 열·PG dbm 행·서버 로그에 0, 감시 비밀번호 0 | 통합 | C-306, SEC-30 |
+| T-SEC-101 | (C-306, 21 §6) 저장소: 싱크에 넣은 PII 센티널(SQL 리터럴·계획 필터·데드락 문장과 보고서·인덱스 식·비밀 설정)이 CH dbm 테이블의 모든 String 열과 PG dbm 행에 0 | 통합 | C-306, SEC-30 |
+| T-SEC-102 | (C-306) API: 이 시험이 읽은 DBM API 응답 전부에 센티널 0 | 통합 | C-306, SEC-30 |
+| T-SEC-103 | (C-306) 로그: 그 실행의 서버 로그에 센티널 0 | 통합 | C-306, SEC-30 |
+| T-SEC-104 | (C-306) 운영 식별자: 저장된 클라이언트 주소 = IP 수집 모드(기본 마스킹), 비밀 설정은 `****`만 | 통합 | C-306, SEC-30 |
+
+### A.23 DBM PostgreSQL 수집기 (ADR-0011 C-306)
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-190a~e | 수집기 공용 도구(`integrations/collectors/CollectorHelpersTest`): a 카운터 증가분(첫 값은 기준선, 감소는 새 기준선·음수 없음, 시리즈 상한·오래된 기준선 정리) / b 1% 비용 예산(5분 창 3초, 초과 비율만큼 주기 늘림·최대 8배·창 밖 만료·계측 세션) / c EXPLAIN 토큰 버킷(초당 1·폭발 5) / d 메트릭 점(이름·라벨 쌍·값 자르기·비유한 값 버림) / e 대상 상태(LRU·유휴 정리·상한) | 단위 | C-306 |
+| T-SV-191 | 대기 묶음 표(`collectors/postgres/PostgresCollectorUnitTest`): 대기 없음·Aurora CPU = CPU, Lock·BufferPin·LWLock = LOCK, IO·WAL·커밋(XactSync 포함) 분류, 9.6 LWLockNamed/Tranche, 모르는 값 = OTHER | 단위 | C-306 |
+| T-SV-192 | EXPLAIN 사전 검사(자바 쪽): 평범한 SELECT/WITH/VALUES 하나(FOR UPDATE 허용), DML·INTO·다중 문장·미종결·32,768자 초과·16 미만의 `$n` 거부, 리터럴·주석·달러 인용 안의 키워드는 무시 | 단위 | C-306, SEC-100 |
+| T-SV-193a~c | 설치 SQL: a 자체 운영 17(역할 제한·`pg_monitor`·`ALTER SYSTEM track_activity_query_size`·확장·`argos_explain` 소유 함수·PUBLIC 실행 회수·비밀번호 자리표시) / b RDS·Aurora(마스터 사용자, 파라미터 그룹 안내, 소유권 이전용 일시 GRANT·REVOKE, ALTER SYSTEM 없음, Aurora 인스턴스 엔드포인트 안내) / c 9.6(SECURITY DEFINER 함수)·13(스키마별 GRANT)·버전 모름(최신 기준 안내)·인용이 필요한 계정 이름 | 단위 | C-306 |
+| T-SV-194a~b | 가리기: a 설정 값(이름이 비밀인 설정 전체, conninfo·명령의 `password=`·`*_key=` 값) / b 문장 텍스트의 `PASSWORD '<리터럴>'`(E'', 겹친 따옴표)·연결 문자열 `password=` 값은 `****`, 자리표시(`$1`·`?`)는 그대로 | 단위 | C-306, SEC-100 |
+| T-SV-195a~b | a 항목 목록(6개 `pg_*`, PostgreSQL 전용, 주기·하한, 카탈로그 등록) / b 이유 코드마다 영어 힌트와 en·ko 번역 키 | 단위 | C-306 |
+| T-SV-196 | 실서버(`collectors/postgres/PostgresCollectorIT`, 공식 이미지 다이제스트 고정, 기본 9.6·17·18, `-Pdbm.pg.versions=all`이면 9.6·12·14·16·17·18, 한 번에 컨테이너 1개, 무작위 비밀번호): 설치 SQL을 슈퍼유저로 실행 → 비슈퍼유저·역할 기본값(읽기 전용·5초·100ms·30초)·연결 5개·EXPLAIN 함수 소유자·PUBLIC 실행 없음, 미적재 상태에서 쿼리 지표 불가(`pg_stat_statements_not_loaded` + 고칠 SQL)·활동·계획 축소(`pg_query_size_small`) | 통합 | C-306 |
+| T-SV-197 | 작은 `track_activity_query_size`: 긴 실행 문장 잘림(텍스트 ≤ 1023바이트·`texts_cut`), 계획은 잘린 텍스트 건너뜀, 설치 SQL의 ALTER SYSTEM이 설정에 `pending_restart` | 통합 | C-306 |
+| T-SV-198 | 대상 재시작(사전 적재): 이전 세션 오류는 끊긴 연결(실행기 재연결 분류, 비밀번호 없음), 새 세션에서 전 항목 사용 가능, 카운터 음수 없음·가동 시간 재시작 | 통합 | C-306 |
+| T-SV-199 | 쿼리 지표 = `pg_stat_statements`: 두 사용자의 같은 문장 = 같은 queryid 두 행, 호출·시간·행·블록 값 일치, 정규화 텍스트(리터럴·센티널 없음), 많은 행·느린 문장, `statsResetAt`(14+)·`entrySince`(17+), 텍스트는 한 번만 읽음, 유틸리티 문장의 비밀번호 가림 | 통합 | C-306 |
+| T-SV-200 | 활동: 세 세션 잠금 사슬(`blockedBy`·Lock 대기·대기자 먼저), 트랜잭션 중 유휴 차단자, 잠자는 문장(14+ `sourceId` = 그 쿼리 행), 시각 = `pg_stat_activity` + 측정한 시계 차, 활동 게이지 | 통합 | C-306 |
+| T-SV-201 | 계획: 실행 중 문장 계획 비용 = 슈퍼유저 EXPLAIN, CREATE INDEX + ANALYZE 뒤 Seq Scan → 인덱스, 실행당 최대 5개, 16+ 정규화 텍스트(`$1`, GENERIC_PLAN)와 쿼리 행 `sourceId` | 통합 | C-306 |
+| T-SV-202 | 설정·인덱스 = `pg_settings`·`pg_index`: 인스턴스 값 일치, `primary_conninfo` 비밀번호 가림(12+), 기본 키·표현식 인덱스·INCLUDE 인덱스(11+ 키 열만)·스캔·크기 | 통합 | C-306, SEC-100 |
+| T-SV-203 | 메트릭 = 서버 뷰: 데드락 1건(`db_deadlocks`·DB별), `max_connections`·`db_connections_*`, 잡힌 잠금 모드, 물리 슬롯, 죽은·산 행, WAL 파일(10+), 가동 시간, DB 크기, 실패 그룹 없음·카운터 음수 없음 | 통합 | C-306 |
+| T-SV-204 | 수집 중 권한 회수: 숨은 행·세션, 경고 + GRANT 힌트, 오류 아님(10+ `pg_monitor`, 9.6 함수 EXECUTE, EXPLAIN 함수 EXECUTE), 다시 GRANT하면 전 항목 사용 가능 | 통합 | C-306 |
+| T-SV-205 | `pg_stat_statements_reset()`: 다음 폴링의 새 `statsResetAt`(14+)·행 감소, 카운터 음수 없음 | 통합 | C-306 |
+| T-SV-206 | 확장 없음: 쿼리 지표 경고(`CREATE EXTENSION` 힌트)·검사 불가, 다른 항목은 계속, 설치 단계 재실행 뒤 사용 가능 | 통합 | C-306 |
+| T-SV-207 | 큰 `pg_stat_statements`(약 1만 행): 한 폴링이 항목 예산(5초) 안, 텍스트 폴링당 1,000개(나머지 연기), 계속 축출되면 6회 뒤 `pg_stat_statements_evicting` 경고(14+ dealloc, 14 미만 가득 찬 뷰). `[c306-pg-large]` 줄에 행 수·소요 | 통합 | C-306 |
+| T-SV-208a~b | 관리형(`collectors/postgres/PostgresManagedIT`, `ARGOS_TEST_AURORA_PG_*`·`ARGOS_TEST_RDS_PG_*`가 없으면 사유와 skip, 사람 확인): a Aurora 감지·전 항목 오류 없음·writer/reader·WAL 디렉터리 안 읽음 / b RDS 감지·힌트가 마스터 사용자 기준 | 통합 | C-306 |
+| T-SEC-105 | 모니터링 계정은 쓸 수 없다: 실행기 세션이 DML·DDL·시퀀스·통계 재설정·세션 취소/종료를 거부(25006·42501), 맨 접속도 역할 기본값으로 읽기 전용, 읽기 전용을 꺼도 앱 표 쓰기 권한 없음(15+는 public 스키마 CREATE도 없음), 데이터 변화 없음 | 통합 | C-306, SEC-100 |
+| T-SEC-106 | EXPLAIN 함수는 평범한 쿼리만 계획: DML·데이터 변경 CTE·SELECT INTO·두 번째 문장(따옴표·주석·E 문자열 뒤 포함), 사용자 함수(`public.upper` 가리기 포함)·연산자·사용자 함수 뷰·행 보안·사용자 캐스트·`standard_conforming_strings` 꺼짐을 실행 없이 거부(메시지에 문장·센티널 없음), 슈퍼유저 소유·PUBLIC 실행 함수는 수집기가 부르지 않음 | 통합 | C-306, SEC-100 |
+| T-SEC-107 | 결과·능력·오류에 비밀번호·원문 SQL 없음: 센티널 문장 실행·거부 중에도 전 항목 결과·힌트·던진 오류에 센티널·비밀번호 0, 싱크 값에 비밀번호 0, 패키지에 로거·콘솔 출력 없음 | 통합 | C-306, SEC-100 |
+
+### A.24 DBM MySQL 수집기 (ADR-0011 C-306)
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-220 | 버전(`collectors/mysql/MysqlCollectorUnitTest`): MySQL·MariaDB(`5.5.5-` 접두 포함)·Aurora `VERSION()` 해석, 비교, 8.0 기능은 MySQL 8+만, `SHOW REPLICA STATUS`는 8.0.22·MariaDB 10.5.1부터, 설정 문자열(major.minor = 그 줄의 최신 패치, 10+ = MariaDB, 모름 = 8.4) | 단위 | C-306 |
+| T-SV-221 | 대기 묶음 표: 대기 없음 = CPU, InnoDB 행 잠금·메타데이터·표 잠금·뮤텍스·rw-lock = LOCK(redo·binlog·커밋 순서 synch는 COMMIT_LOG), redo·binlog 파일 = COMMIT_LOG, 다른 파일·표 I/O = IO, 소켓 = NETWORK, sleep·계기 꺼짐 = OTHER, Aurora 대기, 이벤트 없을 때 스레드 상태 | 단위 | C-306 |
+| T-SV-223a~c | 설치 SQL: a 자체 운영 8.4(연결 3개 계정, PROCESS·REPLICATION CLIENT·`performance_schema.*` SELECT만, 소비자, 무작위 비밀번호로 잠근 EXPLAIN 소유자, 라우터·스키마별 프로시저, 스키마별 REFERENCES, my.cnf·caching_sha2 안내, 단계별 목적·실행자·`requiredFor`, 비밀번호는 자리표시만) / b 버전별(5.7 쓸 수 없는 해시 + MDL 계기, 5.6 `GRANT USAGE ... MAX_USER_CONNECTIONS`·ACCOUNT LOCK 없음·`max_execution_time` 없음 안내, MariaDB `BINLOG MONITOR`·`REPLICA MONITOR`·unix_socket 잠금 계정, 모름 = 8.4, `<schema>` 자리표시) / c RDS·Aurora(마스터 사용자, EXPLAIN 소유자 없음, 소비자 유지 이벤트, 파라미터 그룹·클러스터 파라미터 그룹·인스턴스 엔드포인트 안내) | 단위 | C-306 |
+| T-SV-224a~b | a 항목 목록(6개 `mysql_*`, MySQL 전용, 주기·하한, 카탈로그 등록, 기본 켜짐·선택) / b 이유 코드마다 영어 힌트와 en·ko 번역 키 | 단위 | C-306 |
+| T-SV-225 | 문장 텍스트: 온전한 샘플 문장 > digest 텍스트(digest 길이에서 `...`로 끝나면 잘림) > 잘린 샘플, 16,384자 상한, 행 키 `schema:digest` | 단위 | C-306 |
+| T-SV-226 | 설정: `init_connect`·`init_file`·`init_replica`, 끝이 비밀번호 단어인 이름, secret·token·credential이 든 이름은 값 없이(비밀번호 정책 변수는 그대로), 지속 값은 실행 값과 다를 때만 재시작 대기(ON = 1, OFF = 0) | 단위 | C-306, SEC-100 |
+| T-SV-227 | 수집 중 오류: 표·열·권한·DB·루틴 거부 = `privilege_missing`(계정 포함 힌트), 없는 표·열 = `mysql_performance_schema_off`, 프로시저 삭제 = `mysql_explain_procedure_missing`, 타임아웃 = `query_timeout`, 그 밖은 실행기로, 상세는 코드·SQLSTATE만(서버 메시지·센티널 없음) | 단위 | C-306, SEC-100 |
+| T-SV-228 | 힌트: `'user'@'host'` 인용, 소비자 고칠 SQL + my.cnf 줄(자체 운영) 또는 재부팅 안내(AWS), REPLICATION CLIENT 또는 MariaDB 감시 권한, digest 표 크기, 텍스트 길이, REFERENCES | 단위 | C-306 |
+| T-SV-229 | 비밀번호 리터럴 `'****'`: `IDENTIFIED BY`·`WITH plugin BY|AS`·`BY PASSWORD`·`PASSWORD()`·`SET PASSWORD [FOR]`·`MASTER_PASSWORD`·`SOURCE_PASSWORD`·`PASSWORD =`, 큰따옴표·이스케이프·미종결, 없는 문장은 그대로, 쿼리 지표 텍스트에 적용 | 단위 | C-306, SEC-100 |
+| T-SV-230a~c | 실서버(`collectors/mysql/MysqlCollectorIT`, 공식 이미지 다이제스트 고정, 기본 8.4·5.7, `-Pdbm.mysql.versions=all`이면 5.6·5.7·8.0·8.4·9.x·MariaDB 11.4, 한 번에 컨테이너 1개, 무작위 비밀번호, Connector/J는 개발 전용 드라이버 디렉터리): a 설치 SQL을 root로 mysql 클라이언트에서 실행(DELIMITER·프로시저) 오류 없음 / b 1단계 연결기 세션: 서버 버전에 맞는 드라이버(5.x = 8.0.33, 8.0+ = 9.7.0)·읽기 전용 트랜잭션·항목별 능력(계획만 `mysql_text_length_short` 저하, `[mysql-cap]` 줄) / c MariaDB: 전 항목 검사·수집에 CRITICAL·예외 없음, 되는 것을 `[mysql-cap]`로, 메트릭은 모든 묶음을 읽고(OK) 데드락 1건 = `db_deadlocks` 1(`Innodb_deadlocks`)·`mysql_innodb_history_list_length` | 통합 | C-306 |
+| T-SV-231 | 쿼리 지표 = digest 표: 호출·시간·행(보낸 + 바뀐)·오류·엔진 열(읽은 행·인덱스 없음·전체 스캔·잠금 시간·정렬·CPU 8.0+)·FIRST_SEEN, 샘플 문장(8.0+) 또는 digest 텍스트, `statsResetAt` = 기동 시각, 느린 문장·실패 문장·큰 결과, 두 번째 폴링은 `LAST_SEEN` 창의 누적값 | 통합 | C-306 |
+| T-SV-232 | 활동: 느린 문장(OTHER·텍스트·시작 시각), 트랜잭션 연 채 유휴(IDLE_IN_TRANSACTION·트랜잭션 시작), 행 잠금 사슬 D → C → B(LOCK·`blockedBy`), 5.7+ 메타데이터 잠금 대기(LOCK·`blockedBy` 소유자), 사실 blocked·idle_in_transaction, 5.6은 `NESTING_EVENT_LEVEL` 없는 문장으로 | 통합 | C-306 |
+| T-SV-233 | 계획: 원하는 문장의 JSON 계획(형식 1: 9.x도 절차가 `explain_json_format_version = 1`로, 5.7+ 비용, `sourceId` = digest 행), 인덱스 추가 뒤 ALL → ref(새 인덱스), 대상 데이터 불변 | 통합 | C-306 |
+| T-SV-234 | 메트릭: `db_connections_used`(Threads_connected)·`db_connections_max`·`db_connection_usage`·버퍼 풀 사용률·읽기 전용·가동 시간, 카운터는 두 번째 폴링부터 증가분, 데드락 1건 = `db_deadlocks` 1(5.6·5.7은 `lock_deadlocks`가 놓쳐도 최근 데드락 시각으로)·`mysql_innodb_deadlocks` = 서버 카운터 증가분, 행 잠금 대기, `mysql_commands{command=select}`, 복제본 아님 | 통합 | C-306 |
+| T-SV-235 | 설정 = SHOW GLOBAL VARIABLES(max_connections·버퍼 풀), 센티널을 넣은 `init_connect`는 값 없이, 8.0+ `SET PERSIST`의 출처 persisted·`SET PERSIST_ONLY back_log`의 재시작 대기 | 통합 | C-306, SEC-100 |
+| T-SV-236 | 인덱스: 기본 키·유일·보조 인덱스의 열·유일·기본, 스캔 = `table_io_waits_summary_by_index_usage`, 크기(`innodb_index_stats`), 시스템 스키마 없음 | 통합 | C-306 |
+| T-SV-237 | digest 표 가득 참(`performance_schema_digests_size=500`): `mysql_digest_table_full` 경고(크기 힌트)·`truncated`·NULL digest 행 = `overflow`, `Performance_schema_digest_lost`, `mysql_digest_overflow_calls` 증가분 | 통합 | C-306 |
+| T-SV-238 | digest 표 TRUNCATE: overflow 없음·잘림 없음, 행 호출이 처음부터·새 FIRST_SEEN, 같은 서버 기동 시각 | 통합 | C-306 |
+| T-SV-239 | 수집 중 권한 회수: PROCESS → 활동·메트릭 `mysql_process_missing` 저하(GRANT 힌트), `performance_schema` SELECT → `privilege_missing` 경고(코드·SQLSTATE 상세, 예외 없음)·다음 실행은 능력 불가, 다시 GRANT하면 시간 점검을 기다리지 않고 복구 | 통합 | C-306 |
+| T-SV-240 | 5.6·5.7 데드락(`collectors/mysql/MysqlCollectorUnitTest`): `SHOW ENGINE INNODB STATUS`에서 최근 데드락 시각 줄만 읽음(5.6·5.7 모양, 없으면 빈 값, 문장 센티널 없음), 폴링마다 `lock_deadlocks` 증가분 또는 그것이 0이고 시각 줄이 바뀌면 1, 첫 폴링은 기준만·아무것도 못 읽은 폴링은 점 없음, 카운터 초기화는 증가 아님, 5.6·MariaDB 10.5 미만 세션 문장은 `NESTING_EVENT_LEVEL` 없이 | 단위 | C-306 |
+| T-SEC-108 | 모니터링 계정은 쓸 수 없다: DML·DDL·DB·프로시저 생성, 앱 행·`mysql.user` 읽기, 소비자 변경, digest 표 TRUNCATE, SET GLOBAL, 사용자 생성, GRANT, 저장 함수 실행, 남의 세션 KILL이 거부(1044·1142·1227·1370·1095), 연결 4번째는 1226, EXPLAIN 소유자는 로그인 불가, 대상 데이터·설정 불변 | 통합 | C-306, SEC-100 |
+| T-SEC-109a~b | a 수집기 패키지에 로거·콘솔 출력·`getMessage()` 없음(`collectors/mysql/MysqlCollectorUnitTest`) / b 결과·능력·메트릭 점·DBM 싱크 값에 모니터링·root 비밀번호 0(관리자가 `ALTER USER ... IDENTIFIED BY` 실행 뒤에도), 센티널은 문장 텍스트 밖(결과·메트릭·설정·인덱스)에 0(`collectors/mysql/MysqlCollectorIT`) | 단위·통합 | C-306, SEC-100 |
+| T-SEC-110a~c | a 자바 사전 검사: SELECT 하나(괄호·앞 주석 허용)만, DML·DDL·CALL·WITH·SET·다중 문장·INTO(OUTFILE·변수)·본문 주석·버전 주석·NUL·부작용 함수·16,384자 초과 거부 / b 프로시저 SQL이 같은 검사·저장 함수·뷰 거부·메타데이터 잠금 1초·EXPLAIN 앞 JSON 형식 1 요청(오류 1193·1243은 건너뜀, MariaDB 절차는 없음)을 담고 라우터는 INVOKER, 스키마 프로시저는 잠긴 소유자(AWS는 CURRENT_USER)(`collectors/mysql/MysqlCollectorUnitTest`) / c 실서버 프로시저: DML·다중 문장·INTO·SLEEP·GET_LOCK·저장 함수(백틱·공백·대소문자·한정 이름)·함수 쓰는 뷰·뷰·주석·CTE·직접 CALL·준비 안 된 스키마·스키마 이름 주입 거부, 함수가 한 번도 안 돌고 데이터 불변, 정의자의 뷰 EXPLAIN이 함수를 돌리는지 `[mysql-sec]`로 기록(`collectors/mysql/MysqlCollectorIT`) | 단위·통합 | C-306, SEC-100 |
+
+### A.25 DBM SQL Server·Oracle 수집기 (ADR-0011 C-306)
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-250a~c | SQL Server 공용 규칙(`collectors/sqlserver/SqlServerCollectorUnitTest`): a 대기 묶음(실행 중·SOS_SCHEDULER_YIELD·병렬 = CPU, `LCK_M_*` = LOCK, PAGEIOLATCH·IO_COMPLETION = IO, WRITELOG = COMMIT_LOG, ASYNC_NETWORK_IO = NETWORK, 무해한 대기 제외) / b 행 키(쿼리 해시 hex:계획 핸들 FNV-64:오프셋)·차단자 목록(음수·자기 자신 제외) / c 조회 범위(직전 폴링 간격의 2배, 5분~6시간) | 단위 | C-306 |
+| T-SV-251 | 데드락 보고서: 같은 시각·문서의 행 = 보고서 하나, 희생자·참여자(세션·DB·로그인·프로그램·대기 자원·잠금 모드·입력 버퍼), id `xe:<µs>:<프로세스 id 해시>`가 다시 읽어도 같음, 큰 문서(1 MiB 초과)는 문서 없이, 시각 없는 행은 버림, XE 시각 문자열 | 단위 | C-306 |
+| T-SV-252 | 설정·인덱스·계획 도움 함수: 사용 중 값, 설정 값이 다르면 `pending_reconfigure`(동적)·`pending_restart`(정적), 문서화된 기본값·단위, 누락 인덱스 사실 문자열, 버퍼 캐시 적중률, Showplan 루트 비용·행 추정 | 단위 | C-306 |
+| T-SV-253a~c | a 버전별 설치 SQL(2022·2025 `VIEW SERVER PERFORMANCE STATE`, 2014~2019 `VIEW SERVER STATE`, 2012는 DB마다 `CREATE USER`·`CONNECT ANY DATABASE` 없음, RDS 마스터 사용자, 모르는 버전은 최신 + 안내, 비밀번호 자리표시) / b 항목 목록(7개 `sqlserver_*`, SQL Server 전용, 주기·하한, 카탈로그 등록) / c 두 엔진 이유 코드마다 영어 힌트와 en·ko 번역 키 | 단위 | C-306 |
+| T-SV-254a~b | Oracle 공용 규칙(`collectors/oracle/OracleCollectorUnitTest`): a 대기 묶음(log file·LGWR = COMMIT_LOG, resmgr:cpu = CPU, enq: TX·TM = LOCK, User I/O·System I/O = IO, SQL*Net = NETWORK, 유휴 클래스 = OTHER) / b 세션 상태(ACTIVE, INACTIVE + 트랜잭션 = 트랜잭션 중 유휴)·`SID,SERIAL#`·차단자·`sql_id:plan_hash[:con_id]`·조회 범위 | 단위 | C-306 |
+| T-SV-255a~c | a 메트릭 도움 함수(Data Guard 지연 `+DD HH:MI:SS[.f]` → 초, `UNLIMITED` 한도, 버퍼 캐시 적중률) / b 계획 JSON(`V$SQL_PLAN` 행 → 대문자 열 키 객체 배열, 숫자·문자열 이스케이프, null 생략, 비용·행 추정은 첫 값 있는 줄) / c 설정(사용 중 값, 출처 default·alter_system·parameter_file, 기본값, 정적 파라미터의 SPFILE 값이 다르면 재시작 대기) | 단위 | C-306 |
+| T-SV-256a | Oracle 설치 SQL(19·11.2·23 `C##` 공통 사용자·PDB 목록 6단계·RDS `rdsadmin_util.grant_sys_object`·모르는 버전·잘못된 이름 거부, 실행 주체 `SYS AS SYSDBA`·RDS 마스터 사용자): 프로파일(세션 5·호출당 CPU 30초·논리 읽기 1천만·로그인 실패 10), `CREATE SESSION`, 허용 뷰마다 GRANT, 11g는 `V$CONTAINERS` 없음·`RESOURCE_LIMIT` 안내, 공통 사용자 `CONTAINER = ALL`·`CONTAINER_DATA` | 단위 | C-306, C-298 |
+| T-SV-257a~b | a 버전 번호(점 표기의 첫째·둘째 수)·GRANT 이름(`V$x` → `V_$x`) / b 항목 목록(6개 `oracle_*`, Oracle 전용, 주기·하한, 카탈로그 등록) | 단위 | C-306 |
+| T-SV-260 | 실서버(`collectors/sqlserver/SqlServerCollectorIT`, Microsoft 이미지 다이제스트 고정, 기본 2022, `-Pdbm.mssql.versions=all`이면 2017·2019·2022·2025, 한 번에 컨테이너 1개(3 GiB 상한), 무작위 비밀번호): sa로 설치 SQL 실행 → 로그인 권한 = 정확히 CONNECT SQL·서버 상태(2022+ 성능 상태)·VIEW ANY DEFINITION·CONNECT ANY DATABASE, 서버 역할 없음, msdb는 CONNECT·`backupset` SELECT만, 앱 DB 사용자 없음, `argos_deadlocks` 세션 시작, 전 항목 사용 가능, 프로브(버전·권한·데드락 원천) | 통합 | C-306, SEC-100 |
+| T-SV-261 | 쿼리 지표 = `dm_exec_query_stats`: 느린 문장 호출 3·시간 ≥ 클라이언트 측정의 30%·논리 읽기·메모리 승인·스필(2017+), 5만 행 문장 행 수, 저장 프로시저 행(스키마·DB·호출 3)과 그 안 문장의 모듈 `dbo.usp_…`, 재설정 시각 = 인스턴스 시작, `DBCC FREEPROCCACHE` 뒤 같은 문장의 새 `entrySince`·호출 1 | 통합 | C-306 |
+| T-SV-262 | 활동: 세 세션 잠금 사슬(A 트랜잭션 중 유휴·트랜잭션 시작, B UPDATE·C SELECT는 ACTIVE·LOCK·`LCK_M_*`, B 차단자 = A, C 차단자 ⊆ {A, B}), 실행 중 문장 텍스트, 모니터링 세션 제외, `blocked` ≥ 2 | 통합 | C-306 |
+| T-SV-263 | 계획: 캐시된 Showplan XML·루트 비용·행 추정·`query_plan_hash`, `CREATE INDEX` 뒤 같은 문장의 새 계획 해시(새 인덱스 사용) | 통합 | C-306 |
+| T-SV-264 | 데드락: 두 세션 교착(1205 한 번) → `argos_deadlocks` 링 버퍼에서 150초 안 보고서(참여자 2·희생자 1·세션 id = 두 세션·DB·로그인·잠금 모드·대기 자원·입력 버퍼·문서), 다시 읽어도 중복 없음 | 통합 | C-306 |
+| T-SV-265 | 메트릭 = 서버 값: `db_connections_max` = `@@MAX_CONNECTIONS`, CPU 수, `db_connection_usage` 0~1, DB 상태, 데드락 뒤 `db_deadlocks` ≥ 1, 카운터(배치 요청) 증가분 | 통합 | C-306 |
+| T-SV-266 | 설정·인덱스 = `sys.configurations`·카탈로그: `sp_configure` 뒤 RECONFIGURE 전 `pending_reconfigure`·후 새 값, `max server memory (MB)` 값·단위, DB 옵션, 인덱스 열·크기·사용 수·기본 키, 누락 인덱스 제안(`customer_id`) 사실 | 통합 | C-306 |
+| T-SV-267 | 수집 중 서버 상태 권한 회수: 이전 능력으로 실행하면 분류된 실패(`privilege_missing`, 예외 없음), 다음 점검에서 쿼리·활동·계획·데드락 사용 불가·메트릭·인덱스 부분(`sqlserver_server_state_missing` + GRANT 힌트, 사용 수 없음), 설정은 계속, 다시 GRANT하면 복구 | 통합 | C-306, SEC-100 |
+| T-SV-268 | 외부 SQL Server(`collectors/DbmExternalTargetsIT`, 2012~2016·RDS, `ARGOS_TEST_MSSQL_URL`·`_USER`·`_PASSWORD`가 없으면 사유와 skip, 사람 확인): 기존 모니터링 로그인으로 전 항목 점검·수집 2회, 실패 없음, 비밀번호 0, `[c306-mssql-external]` 줄 | 통합 | C-306 |
+| T-SV-270 | 실서버(`collectors/oracle/OracleCollectorIT`, gvenzl 이미지 다이제스트 고정, 기본 Free 23ai, `-Pdbm.oracle.versions=all`이면 23ai·XE 21·XE 18·XE 11, 한 번에 컨테이너 1개(4 GiB 상한), ojdbc11은 드라이버 디렉터리(개발 전용)): `SYS AS SYSDBA`로 설치 SQL 실행(단계의 connectAs도 SYS, DBA는 SYS 뷰 GRANT가 ORA-01031) → GRANT 집합 = 허용 뷰 집합(각 이름이 허용 목록 검사 통과), 시스템 권한은 CREATE SESSION뿐, 역할 없음, 프로파일 한도, 전 항목 사용 가능, 프로브(버전·컨테이너·블록 크기·과한 권한 없음) | 통합 | C-306, C-298, SEC-100 |
+| T-SV-271 | 쿼리 지표 = `V$SQLSTATS`: 느린 문장 호출 3·시간·CPU·버퍼 읽기·대기 클래스별 시간·파싱 호출·물리 읽기 바이트, 5만 행 문장 행 수·fetch 수, `sourceId` 형식·컨테이너 이름(12c+), 재설정 시각 = 인스턴스 시작, 공유 풀 비운 뒤 호출 1부터 | 통합 | C-306 |
+| T-SV-272 | 설정·인덱스: `ALTER SYSTEM` 값·출처 `alter_system`, `db_block_size`·`processes`·`cursor_sharing` = `V$PARAMETER`(기본값 12.2+), 앱 스키마 인덱스(키 열·유일·기본 키·리프 블록 크기, 사용 수 없음, SYS·SYSTEM 제외) | 통합 | C-306 |
+| T-SV-273 | 계획: `V$SQL_PLAN` 행 JSON·비용·행 추정(루트 줄에 없으면 첫 값 있는 줄)·계획 해시, `CREATE INDEX` 뒤 같은 문장의 새 계획 해시와 새 인덱스 | 통합 | C-306, C-298 |
+| T-SV-274 | 활동: 행 잠금 사슬 A ← B ← D(A 트랜잭션 중 유휴·시작 시각, B·D ACTIVE·LOCK·`enq: TX`, 차단자 `SID,SERIAL#`), 실행 중 문장 텍스트·통계 키, 컨테이너 이름, 모니터링 세션 제외 | 통합 | C-306 |
+| T-SV-275 | 메트릭 = DB 값: `db_connections_max` = `V$RESOURCE_LIMIT` sessions 한도(PDB는 그 뷰가 0행이라 `SESSIONS` 파라미터, `oracle_sessions_limit`), `db_connection_usage` 0~1, 교착(ORA-00060 한 번) 뒤 `db_deadlocks` ≥ 1, Oracle 데드락 보고서는 없음 | 통합 | C-306 |
+| T-SV-276 | 수집 중 뷰 권한 회수: 이전 능력으로 실행하면 분류된 실패(`privilege_missing`), 다음 점검에서 활동 사용 불가(`oracle_view_access_missing`, 힌트에 `V$SESSION`), 메트릭 세션 묶음 건너뜀, `DBA_INDEXES` 없으면 `ALL_*`로 줄임(`oracle_index_scope_limited`, 앱 표 인덱스 안 보임), 다시 GRANT하면 복구 | 통합 | C-306, SEC-100 |
+| T-SV-278 | 외부 Oracle(`collectors/DbmExternalTargetsIT`, 19c·RDS for Oracle, `ARGOS_TEST_ORACLE_URL`·`_USER`·`_PASSWORD`가 없으면 사유와 skip, 사람 확인): 기존 모니터링 계정으로 전 항목 점검·수집 2회, 실패 없음, 비밀번호 0, `[c306-oracle-external]` 줄 | 통합 | C-306 |
+| T-SEC-111 | 모니터링 계정은 쓸 수 없다(SQL Server·Oracle 실서버): 실행기 세션의 INSERT·UPDATE·DELETE·앱 표 SELECT·DDL·`DBCC`·`ALTER SYSTEM`·msdb 작업·라이선스 팩 뷰가 권한 오류(SQL Server 229·262·297·300·2571 등, Oracle ORA-00942·01031), 데이터 불변, Oracle 세션 권한 = CREATE SESSION·역할 없음 | 통합 | C-306, C-298, SEC-100 |
+| T-SEC-112a~c | Oracle 뷰 허용 목록(archTest `collectors/oracle/OracleViewAllowListTest`): a `OracleSql` 전 문장(30개 넘음)과 연결 항목 문장이 허용 뷰만 읽고 라이선스 팩 객체 0, 허용 목록 자체에 금지 접두 없음 / b 음성 텍스트 21종(AWR·ASH·SQL Monitor·메트릭 뷰·`DBMS_*`·`X$`·허용 밖 `V$`·`DBA_`·리터럴·주석 안 금지 이름) 전부 잡음 / c 패키지의 `FixedSql`은 `OracleSql` 상수뿐(ArchUnit, 위반 픽스처가 실제로 잡힘) | 아키텍처 | C-298, SEC-100 |
+| T-SEC-113 | 결과·로그에 비밀번호·원문 SQL 없음(두 엔진 실서버): 모니터링·앱·관리자 비밀번호가 항목 결과·실패·DBM 기록·메트릭·서버 로그에 0(Oracle 공유 풀의 `CREATE USER … IDENTIFIED BY`를 읽어도), 센티널 문장은 코어로 넘긴 텍스트에만 | 통합 | C-306, SEC-100 |
+| T-SEC-113a~b | 수집기의 비밀번호 가리기: a SQL Server `PASSWORD`·`OLD_PASSWORD`·`SECRET = N'…'`(겹친 따옴표·잘린 리터럴) → `'****'` / b Oracle `IDENTIFIED BY …`·`REPLACE …` → `****`, 평범한 문장·`CREATE OR REPLACE`는 그대로 | 단위 | C-306, SEC-100 |
+| T-SEC-114a~b | 설치 SQL 최소 권한: a SQL Server 서버·DB 역할 없음, 객체 GRANT는 `msdb.dbo.backupset` SELECT뿐, CONTROL·ALTER·IMPERSONATE·sysadmin 없음 / b Oracle GRANT 집합 ⊆ 허용 뷰 ∧ ⊇ 각 항목의 필요 뷰(11.2~23 × 자체 운영·RDS × 로컬·공통 사용자), 카탈로그 역할·ANY 권한·DBMS 패키지·라이선스 팩 없음 | 단위 | C-306, C-298, SEC-100 |
+
+### A.26 데이터베이스 영역 화면 (ADR-0011 C-306)
+
+데이터베이스 모니터링 2단계 화면(21 §8, 15 §9.22.1)의 시험. Vitest(`pnpm -C ui test`, HTTP 경계는 `test/apiStub.ts`, 응답은 생성 타입(`DbmWire`, `docs/api/openapi.yaml`)으로 타입을 맞춘 `features/databases/testing/dbmFixtures.ts`), E2E는 `ui/e2e/specs/dbm.spec.ts`(T-E2E-dbm-1~6)와 필수 요소 `ui/e2e/required/dbm.yaml`(T-E2E-dbm-30~43, 소유 C-306이라 `test.fixme` + 대체 근거). E2E 스택 시드 (f)(`ui/e2e/stack/seed/dbmTarget.ts`)가 감시 대상을 만든다: 스택 PostgreSQL과 같은 다이제스트 고정 이미지의 대상 컨테이너(`shared_preload_libraries=pg_stat_statements`, 스택 라벨·접두·네트워크, 게시 포트 없음, 메모리 192MiB, 슈퍼유저 비밀번호는 실행마다 무작위로 0600 env 파일에만), 관리 API `GET /admin/integrations/install-sql`이 낸 설치 SQL을 슈퍼유저로 실행해 읽기 전용 감시 계정(무작위 비밀번호, psql 표준 입력과 등록 본문으로만)을 만들고 `POST /admin/integrations/targets`로 컨테이너 이름 주소로 등록, 부하는 pgbench(준비된 문장 2개, 초당 10건)와 `lock_demo` 행 잠금 보유 세션 1개 + 대기 세션 1개. 수집 항목이 ok가 되고 가장 바쁜 문장·활동 스냅숏이 보일 때까지 기다린 뒤 매니페스트 `dbm`에 적고, 못 만들면 missing_optional `dbm_target`(사유)으로 남기며 dbm.spec.ts는 그 사유로 실패한다(skip 없음).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-dbm-1 | (C-306) 대기 묶음 부하(`features/databases/dbm/model.test.ts`): 엔진 대기 이름 → 묶음 8개, 단계별 누적·빈 단계는 0이 아니라 틈, 요약(평균·최대), 축 눈금 | 단위 | C-306 |
+| T-UI-dbm-2 | (C-306) 잠금 사슬: 근원 차단자·깊이·순환(데드락)·스냅숏 밖 차단자·상한과 생략 수, 펼침 상태 평탄화 | 단위 | C-306 |
+| T-UI-dbm-3 | (C-306) 실행 계획 4형식(PG·MySQL v1/v2 JSON, SQL Server showplan XML, Oracle 행): 트리·범주·대상·인덱스·자기 비용·비중·가장 비싼 노드, 읽을 수 없는 문서는 null, SQL Server XML은 DOM 없이(`xmlLite.ts`: 엔티티·접두사·CDATA·DOCTYPE 내부 부분집합 거부·깊이·요소 상한) | 단위 | C-306, SEC-60 |
+| T-UI-dbm-4 | (C-306) 쿼리 지표 행: 엔진별 열(PG·MySQL·SQL Server·Oracle)·단위·"기타" 행 | 단위 | C-306 |
+| T-UI-dbm-5 | (C-306) 설정: 기본값과 다름·재시작 대기·최근 변경·검색 | 단위 | C-306 |
+| T-UI-dbm-6 | (C-306) 수집 상태·설치 SQL: 상태 → 능력(가능·축소·불가), 항목 순서, 항목의 고칠 단계, `<password>` 자리, 보고된 버전 → 스크립트 버전(`16.4` → 16, `8.0.36` → 8.0, Oracle 19.x → 19c) | 단위 | C-306 |
+| T-UI-dbm-7 | (C-306) 활성 세션: 상태 이름·개수·대기 묶음, 필터(차단자는 남김)·정렬 | 단위 | C-306 |
+| T-UI-dbm-8 | (C-306) 목록 열·필터 계산: 대기 묶음 합산·총합만 있으면 "기타"·연결 사용률(직접 값 또는 사용/최대)·태그 선택지 200개·태그 판정·호출 앱 | 단위 | C-306 |
+| T-UI-dbm-9 | (C-306) "지금" 갱신 줄(`dbm/components.test.tsx`): 갱신 전·10초마다 갱신(시각)·3주기 넘으면 오래됨·실패면 끊김 상태, `role=status` | 컴포넌트 | C-306 |
+| T-UI-dbm-10 | (C-306) 부하 차트: 키보드 한 정지점(`role=slider`, valuemin·max·now), ←/→/Home/End, Enter로 단계 선택, 범례·숨은 표, 스냅숏 없음 문구 | 컴포넌트 | C-306, F-U16 |
+| T-UI-dbm-11 | (C-306) 잠금 사슬 트리: `role=tree`·`aria-level`, 근원 차단자 표시, 차단 안 된 세션 제외, 페이지가 있는 서명만 쿼리 링크, 트리 키보드(↓·Enter 선택·← 접기), XSS 시드 텍스트·`title` 없음 | 컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-12 | (C-306) 계획 트리 보기: 가장 비싼 노드·노드 수·노드 선택 시 속성 표(조건 문자열은 텍스트) | 컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-13 | (C-306) 설치 SQL 패널: 비밀번호 안내, 단계(이유·실행 계정·대상 DB·켜는 항목), `<password>` 안내, 메모, 전체 복사, 호스팅·버전 선택, 비밀번호 입력 칸 없음, 항목의 고칠 SQL만, 스크립트 없음 문구 | 컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-14 | (C-306) DB 하나 탭(`dbm/DatabaseDbmView.test.tsx`, 앱 전체): PostgreSQL 탭 10개 순서(데드락·권장 없음)·사실 줄 버전·축소 항목 수 → 수집 상태 탭, 개요 차트 4개·수치·1단계 요약 카드, URL `tab=`·화살표 이동 | 컴포넌트 | C-306 |
+| T-UI-dbm-15 | (C-306) 서버가 주지 않는 읽기(404)는 "제공하지 않음", 실패(500)는 다시 시도(요청 다시) | 컴포넌트 | C-306 |
+| T-UI-dbm-16 | (C-306) 쿼리 탭 → 쿼리 상세(문장·APM SQL 링크·계획 목록·표본 링크 `ts=`·돌아가기 `tab=queries`), "기타" 행 링크 없음, 형식 틀린 서명은 요청 없이 찾을 수 없음, 표본 상세(스냅숏 `at`·차단한 세션·쿼리 링크), XSS 시드 | 컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-17 | (C-306) 활성 세션 탭: "지금"은 `at` 없이 읽고 갱신 줄 정상, 차단이 있으면 잠금 사슬 먼저, 과거(`at=`)는 그 시각을 읽고 갱신 줄 없음 | 컴포넌트 | C-306 |
+| T-UI-dbm-18 | (C-306) 수집 상태 탭: 관리자는 축소 항목·고칠 SQL(그 항목 단계만)·설치 SQL 카드(보고 버전 16.4 → `version=16`, 호스팅 self_hosted), 조회자는 "관리자에게 요청"·설치 SQL 요청 0 | 컴포넌트 | C-306 |
+| T-UI-dbm-19 | (C-306) API 형식이 다른 응답은 빈 화면이 아니라 오류 상태 | 컴포넌트 | C-306 |
+| T-UI-dbm-20 | (C-306) 목록 모니터링 열(`features/databases/DatabasesPage.dbm.test.tsx`): 모니터링 행만 요약 1회(`entity_ids`, 15분), 연결 사용률·80% 경고·부하 막대, 모니터링 안 하는 행 없음, 요약 실패 경고, 404는 1단계 목록 그대로 | 컴포넌트 | C-306 |
+| T-UI-dbm-21 | (C-306) 목록 필터: URL `tag=key=value`, `caller=<appId>`(관계를 읽은 행 안에서) | 컴포넌트 | C-306 |
+| T-UI-dbm-22 | (C-306) APM 연결(`dbm/apmLinks.test.tsx`): SQL 통계 목록이 행의 `sql_ids`로 `dbm-links` 1회, 아는 문장만 링크(서명 0·다른 문장 무시), 링크가 없거나 읽기가 없으면 열 없음 | 컴포넌트 | C-306 |
+| T-UI-dbm-23 | (C-306) 관리 등록 폼의 "데이터베이스 준비" 단계(접힘이면 요청 0, 폼의 엔진·호스팅으로 설치 SQL, 비밀번호 칸 없음)와 상세 서랍의 축소 항목 고칠 SQL(그 항목 단계만, 보고 버전 → 16)(`AdminIntegrationsPage.test.tsx`) | 컴포넌트 | C-306, SEC-100 |
+| T-UI-dbm-24 | (C-306) 생성 타입 읽기·변환(`ui/src/api/dbm.test.ts`, `dbm/adapters.test.ts`): 요약·APM 링크는 쉼표 목록 1개·ISO 시각, 시각 → epoch ms, 쿼리 목록 200개 상한·정렬, 활성 세션 `at`, 읽기별 최대 범위(표본·스냅숏 24시간, 차단·대기·프로시저 15일, 데드락 30일, 설정 이력 400일)를 넘으면 가장 최근 부분을 읽고 그 시작을 알림, 설치 SQL `version`은 서버 형식, 형식이 다른 응답은 `invalid_response`, 빈 문자열은 보고 안 함·대기 묶음 `none`은 대기 없음(활성이면 CPU), Oracle `sid,serial` 표본 id, MySQL 엔진 열, 서버가 쓴 문자열은 전부 Untrusted | 단위 | C-306, SEC-60 |
+| T-UI-dbm-25 | (C-306) 권장 8종(`dbm/adapters.test.ts`, `dbm/DatabaseDbmView.test.tsx`): 심각도 → 종류 순서 → 응답 순, 근거 키별 형식(횟수·초·ms·배율·%·바이트, 이름은 텍스트, 빈 값 생략), 종류 필터·개수, 대상·쿼리 링크·안내 문구 | 단위·컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-26 | (C-306) SQL Server 모듈 통계(프로시저·함수·트리거, `sort=total_time_ms:desc`)와 Oracle `sid,serial` 표본 상세(대기 없음 + 활성 → CPU, 호출 앱 링크) | 컴포넌트 | C-306 |
+| T-UI-dbm-27 | (C-306) 계획 문서를 읽지 못하면 서버 노드 행으로 트리(뿌리·순서·비용·세부, 고아·부모 순환은 뿌리 아래, 행 손실 0), 둘 다 없으면 계획 없음 | 단위·컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-28 | (C-306) 설치 SQL 버전 선택지는 서버 형식 `major[.minor]`, 표시는 운영자가 아는 이름(SQL Server 2012~2025, Oracle 11g~23ai), 보고 버전·연도·릴리스 이름 → 선택지(`16.0` → 16, `2019` → 15, `19.21.0.0.0` → 19, `9.6.24` → 9.6), 맞는 것이 없으면 null | 단위 | C-306 |
+| T-UI-dbm-29 | (C-306) 차단(`range=30d` → 15일 요청·알림, 활성 근원 차단자 표시)·대기(CPU 이벤트 이름 없음 → 묶음 이름)·데드락(희생자·프로세스, 보고서 본문은 텍스트)·호출 앱(관계만 있는 행) 탭 | 컴포넌트 | C-306, SEC-60 |
+| T-UI-dbm-30 | (C-306) XSS 순회 계획(`ui/e2e/fixtures/xssSeed.test.ts`): DB 탭 목록이 화면의 `DATABASE_TABS`와 같고 쿼리·표본 라우트 경로 채움 | 단위 | C-306, SEC-60 |
+| T-E2E-dbm-1 | (C-306) 실서버: 목록의 모니터링 행 연결 사용률·부하 막대 = 요약 API | E2E | C-306 |
+| T-E2E-dbm-2 | (C-306) 모니터링 DB가 탭으로 열리고 개요 차트·수치 | E2E | C-306 |
+| T-E2E-dbm-3 | (C-306) 쿼리 API의 가장 바쁜 문장 → 쿼리 상세 같은 문장·계획 | E2E | C-306, SEC-60 |
+| T-E2E-dbm-4 | (C-306) 활성 세션 "지금" 갱신 줄·과거 스냅숏 유지 | E2E | C-306 |
+| T-E2E-dbm-5 | (C-306) 관리자 수집 상태 탭 설치 SQL·비밀번호 안내, 조회자는 없음 | E2E | C-306 |
+| T-E2E-dbm-6 | (C-306) 1366×768 모든 탭 가로 스크롤 없음 | E2E | C-306, F-U16 |
+| T-E2E-dbm-30~43 | (C-306) 필수 요소 `required/dbm.yaml`(21 §8 (1)~(5) 14항목, 소유 C-306 → `test.fixme`, 대체 근거는 위 T-UI-dbm·T-E2E-dbm) | E2E | C-306 |
+
+### A.27 네트워크 장비 모니터링 (ADR-0011 C-307 초안, SEC-120~124, `docs/24`)
+
+예약 범위: T-SV-300~359(NDM-CORE 300~339, NDM-TRAP 340~349, NDM-PROFILES 350~359), T-SEC-115~120, T-UI-ndm-*, T-E2E-ndm-*. 아래 행은 설계 초안이며 시험 클래스 이름은 제안이다(갈래가 바꾸면 이 표도 고친다). 루프백 가짜 에이전트·snmpsim 게시 포트를 쓰는 시험은 개발 빌드 전용 키 `argos.testing.ndm-allow-loopback=true`를 쓴다(`docs/24` 16.1). 사내 장비·사내 주소에 연결하는 시험은 두지 않는다. 녹화는 자체 합성 데이터뿐이다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-300a~f | (C-307) SNMP 세션 어댑터(`ndm/snmp4j/SnmpSessionAdapterTest`, JVM 안 `FakeSnmpAgent`): a GET·GETNEXT·GETBULK 값 형식 변환(정수·Counter32/64·Gauge32·TimeTicks·OctetString·IpAddress·OID·noSuchObject·noSuchInstance·endOfMibView) / b walk 종료(범위 밖·endOfMibView·OID 비증가 루프 차단·limit) / c `tooBig` 배치 절반·장비별 기억·24시간 뒤 한 단계 복구 / d 재시도 수(데이터 2·도달성 1·무응답 장비 0, 도달성의 OID 2개 GET은 GET 배치 축소 없이 그 재시도만) / e 장비당 미해결 PDU 1·초당 20 요청 / f 요청 id 불일치·잘못된 PDU 무시 | 단위 | C-307 |
+| T-SV-301a~e | (C-307) v3 USM(`ndm/snmp4j/UsmSessionTest`, `FakeSnmpAgent` v3): a 엔진 ID 발견·저장 / b 같은 사용자 이름·다른 비밀번호 장비 둘 / c `notInTimeWindow` 재동기 1회 / d engineBoots 증가 → 기준선 재설정 신호, 엔진 ID 바뀜 → `engine_id_changed` / e 사유 코드 `usm_unknown_user`·`usm_wrong_digest`·`usm_decryption_error`·`usm_not_in_time_window`·`usm_unsupported_security_level` | 단위 | C-307 |
+| T-SV-302a~m | (C-307) v3 상호운용(`ndm/SnmpsimInteropIT`, 자체 snmpsim 이미지, 베이스 다이제스트 고정): a~f 인증 `md5`·`sha1`·`sha224`·`sha256`·`sha384`·`sha512`(암호 `aes128`) / g `des` / h `aes128` / i `aes192-blumenthal` ↔ AES192BLMT / j `aes256-blumenthal` ↔ AES256BLMT / k `aes192-cisco` ↔ AES192 / l `aes256-cisco` ↔ AES256 / m 키 확장을 엇갈리게 고르면 `usm_decryption_error` + 다른 확장 이름 제안(저장값 불변) | 통합 | C-307, SEC-120 |
+| T-SV-303a~i | (C-307) 실행기(`ndm/runner/SnmpRunnerTest`, 가짜 세션·시계): a 장비 위상 분산·저장 ts = 주기 격자·같은 칸 두 번이면 나중 값 / b 항목 예산(주기 절반·≤ 30초) 초과 → WARNING `poll_budget_exceeded`·테이블 순서 회전·3회 연속 힌트 / c 도달성 2회 실패 → 다른 항목 멈춤·도달성만 재시도 0 / d 회복 때 인벤토리 먼저 / e 백오프 5초 → 5분·지터 / f 대상 60초 재적재(추가·삭제·변경) / g `argos_integration_status{item}`(엔터티 network_device, 값 0~3) / h 운영자 주기: 허용 값·최소 주기 이상만, 아니면 기본값 / i 인벤토리 항목은 점을 쓰지 않음·도달성 항목의 MIB OID | 단위 | C-307 |
+| T-SV-304a~c | (C-307) 자원 상한(`ndm/runner/SnmpRunnerResourceTest`): a 워커 상한(기본 32·최대 128, 설정 검사가 0·129 거부)·장비당 대기 1건·큐 거부 뒤 회복 / b 장비당 상태 ≤ 64 KiB(인터페이스 100 장비 50대, 같은 JVM에서 전체 GC 뒤 클래스 히스토그램 증가분. 기준 히스토그램은 파일로 빼고 가짜 전송·스텁이 기록한 요청은 비운 뒤 잰다. `[t-sv-304b]`에 클래스별 증가 출력) / c 폴링 1회 varbind 10,000(하드 50,000, 인터페이스 항목은 하드) 초과 → WARNING `poll_varbind_cap`·감시 인터페이스 1,024 우선순위 잘림·잘린 인벤토리는 저장된 인터페이스·주소·하드웨어 유지(세션 어댑터 몫은 `ndm/snmp4j/SnmpSessionAdapterTest`) | 단위 | C-307 |
+| T-SV-305a~e | (C-307, SEC-120) 자격 증명(`ndm/credentials/CredentialRulesTest`): a 범위 밖 주소 → `credential_out_of_scope`·보내지 않음 / b 범위 넓힘은 비밀 재입력 없으면 400 / c 자동 선택 `priority` 순 ≤ 5개·맞은 것 기억 / d 프로토콜 미지정·noAuthNoPriv 422, 3DES·확장 없는 `aes192`·`aes256` 거부, MD5·SHA-1·DES·authNoPriv 경고 / e 원 비밀번호는 현지화 뒤 참조 없음 | 단위 | C-307, SEC-120 |
+| T-SV-306a~d | (C-307) 연결 시험(`ndm/NetworkAdminApiIT`, c는 `ndm/SnmpsimInteropIT` T-SV-302m): a 단계(주소·범위·엔진 발견·시스템 GET·프로필·표본 OID)별 결과·사유·응답 시간·누락 OID 수 / b 사용자당 분당 10회 / c 키 확장 대체 제안 / d 감사 `NDM_DEVICE_TESTED` | 통합 | C-307 |
+| T-SV-307a~e | (C-307, SEC-122) 주소 규칙(`ndm/device/AddressRulesTest`): a IP 리터럴만(호스트 이름 거부, DNS 조회 없음) / b 루프백·링크 로컬·미지정·멀티캐스트·브로드캐스트 거부, 개발 키로만 루프백 허용 / c IPv6 RFC 5952 표기·identity `snmp://<namespace>/<주소>[:포트]` / d (namespace, 주소, 포트) 고유 / e 자격 증명 범위 CIDR 해석·포함·덮음 | 단위 | C-307, SEC-122 |
+| T-SV-308a~i | (C-307) 대역폭 규칙(`ndm/metrics/InterfaceRatesTest`, `docs/24` 6.3 규칙 1~8): a 64비트 우선·32비트 대체와 `counter_bits=32` / b 32비트 한 번 넘침 보정은 `속도/8 × 경과 < 2^32`일 때만 / c 64비트 감소 버림 / d sysUpTime 감소·engineBoots 증가·ifCounterDiscontinuityTime·속도 변경·식별 기준 재대응이면 회차 버림 / e 첫 표본 기준선만 / f 속도 우선순위(사용자 → ifHighSpeed × 10^6 → ifSpeed → 모름) / g 110% 이하 100으로 자름·계수, 초과 버림·`speed_mismatch` / h 분모 = 단조 수신 시각 차 / i 방향별 오류·폐기 백분율, 카운터 없으면 값 없음 | 단위 | C-307 |
+| T-SV-309a~b | (C-307) sysUpTime 497일 넘침(engineBoots 불변 = 넘침) 대 재부팅, ifLastChange 넘침 | 단위 | C-307 |
+| T-SV-310a~v | (C-307) 인터페이스 상태 표(`ndm/metrics/InterfaceStateTest`): a~u `docs/24` 6.4 표 21칸(admin up·down·testing × oper 7종)을 칸마다 하나씩 / v `snmp_if_status` 값 0~5 | 단위 | C-307 |
+| T-SV-311a~d | (C-307) 링크 이벤트(`ndm/metrics/LinkEventsTest`): a `snmp_if_link_down`은 `ever_up`일 때만 / b 상태 같고 ifLastChange 바뀜 = 플랩 2 / c 속도 저하(이더넷 ifType·oper up·기대 속도 또는 30일 최대 미만) / d linkDown 트랩 → 즉시 `snmp_if_state`, 장비당 10초 1회 | 단위 | C-307 |
+| T-SV-312a~d | (C-307) 인터페이스 선택·식별(`ndm/items/InterfaceSelectionTest`): a 기본 제외(ifType 24·`Null*`·`lo`)·한 번도 up 아님 + admin down은 엔터티 없음 / b 운영자 규칙 포함·제외·덮어쓰기 / c 식별 기준 ifName → ifDescr → `idx:`, ifIndex 재번호에도 같은 엔터티 / d 색인별 GET 대 열 walk 전환(25%·100개) | 단위 | C-307 |
+| T-SV-313a~c | (C-307) 중요 인터페이스·지표 묶음(a `ndm/metrics/LinkEventsTest`, b·c `ndm/runner/InterfaceGroupsTest`): a 자동 판정(Argos 장비가 LLDP·CDP 이웃·LAG·WAN 형식·IP 주소) / b 운영자 덮어쓰기(양쪽 방향, 재인벤토리에도 유지, 상한 잘림 우선순위·`interface_critical` 태그가 따름) / c 묶음 core 11·extended 8 시리즈, extended 끄면 8개 안 씀, 인터페이스별 묶음이 장비 기본보다 우선 | 단위 | C-307 |
+| T-SV-314a~d | (C-307) 인터페이스 종단(`ndm/InterfacesIT`, `FakeSnmpAgent` + 실제 PG·ClickHouse): a 녹화 재생(`test/ndm/recordings/if-mib.snmprec`, 카운터를 고정 속도로 올림) → `metric_point` 시리즈 19종·값(bps·pps·사용률·속도)·ts 격자 / b PG 인벤토리 행(마스킹된 ifAlias, API도 마스킹) / c 32비트 넘침·재부팅(`counter_reset`, 이벤트)·ifIndex 재번호(같은 엔터티·시리즈) 저장 결과 / d 15초 주기 장비와 60초 장비 혼합 | 통합 | C-307 |
+| T-SV-315a~b | (C-307, PD-3) 엔터티 규모: a 카탈로그가 요청자에게 보이는 엔터티 id를 직접 낸다(팀 배정 장비 1대·인터페이스 24개를 다른 엔터티 25,001개 사이에서, 관리자·`all` 조회자는 필터 없음, `entity/EntityCatalogTest`) / b 메트릭 선택기(이름·라벨 키·값)가 카탈로그 용량 150,000까지의 엔터티를 본다(관리자는 엔터티 필터 없음, 팀 조회자는 카탈로그의 자기 엔터티로, 20,000번째 뒤 엔터티의 시리즈도 셈, `metricstore/MetricCatalogScaleTest`) | 단위 | C-307 |
+| T-SV-316a~f | (C-307) 프로필 적재(`ndm/profile/ProfileLoaderTest`): a 스키마·숫자 OID·이름 규칙·정규식 ≤ 256자 / b `extends` 깊이 ≤ 4·순환 거부 / c 파일 ≤ 1 MiB·≤ 500개·지표 ≤ 500 / d 잘못된 파일만 건너뜀·오류 노출 / e 사용자 디렉터리가 같은 이름 내장을 덮음 / f 다시 읽기·감사 `NDM_PROFILE_RELOADED` | 단위 | C-307 |
+| T-SV-317a~e | (C-307) 매칭(`ndm/profile/ProfileMatcherTest`): a 고정 우선 / b 최장 고정 접두 / c `sys_descr_contains` 우선 / d 사용자 > 내장, 사용자끼리 동률은 이름순 + WARN / e 없으면 `generic`, sysObjectID 변경 때 재선택 | 단위 | C-307 |
+| T-SV-318a~i | (C-307) 평가(`ndm/profile/ProfileEvaluatorTest`): a scalar / b table·column / c 라벨 `index`·같은 색인 `column` / d `lookup`(`index_from`) / e `extract`(입력 ≤ 1 KiB) / f `scale`·`status_map` / g `transform` `entity_sensor`·`percent_of` / h `value_map`(`default`)·누락 OID 보고·중복 시리즈 버림 / i 메타데이터 `oid`·`extract`·상수 | 단위 | C-307 |
+| T-SV-319a~c | (C-307) 하드웨어 상태 정규화: a 0 ok·1 warning·2 critical·3 unknown / b 전에 있던 부품이 없음 → 1 / c 처음부터 없는 부품은 시리즈 없음 | 단위 | C-307 |
+| T-SV-320a~b | (C-307) 벤더 표: a sysObjectID PEN → 벤더 이름(국내 벤더 포함) / b 모르는 PEN은 `unknown` + 숫자 | 단위 | C-307 |
+| T-SV-321a~d | (C-307) 인벤토리 즉시 실행(`docs/24` 5.8, `ndm/runner/InventoryTriggerTest`): a sysUpTime 감소(engineBoots 없는 v2c)·engineBoots 증가(sysUpTime이 늘어도), engineBoots가 그대로면 sysUpTime 감소는 32비트 순환 / b ifNumber·ifTableLastChange / c entLastChangeTime / d sysObjectID 변경 → 프로필 재선택 | 단위 | C-307 |
+| T-SV-322a~d | (C-307) 장비 지표: a CPU·메모리 `percent_of` / b 센서 단위·배율 / c `snmp_bgp_peer_down`(admin start·전에 established) / d `snmp_trap_count` 장비당 `trap` 값 200 상한 → `other` | 단위 | C-307 |
+| T-SV-323a~f | (C-307 PD-5, NDM-TEAMS 갈래) 장비 ↔ 팀 배정(`ndm/NetworkDeviceTeamsIT`, 실제 서버·PG·CH, 응답 없는 루프백 주소): a 생성·수정의 `teams`(팀 UUID, 생략 = 그대로, 빈 목록 = 모두 해제), 응답·설정의 `teams`(id·name), 팀 구성원은 재적재 없이 즉시 보고 다른 팀은 404, 목록 `?team=` 필터, 주소·포트가 바뀌어 새 엔터티가 되면 팀이 따라감(이전 엔터티 행 0) / b 형식 오류 `teams: invalid`·없는 팀 `not_found`·17개 `max_16`은 400 `invalid_request`, 아무것도 저장하지 않음 / c 감사 `NDM_DEVICE_CREATED`·`UPDATED`·`DELETED`의 before·after에 팀 id 목록, 장비 삭제 → 그 행 0 / d 팀 화면 `PUT /admin/teams/{id}/entities`는 데이터베이스 행만 교체(장비 행·가시성 유지), `GET …/entities`는 데이터베이스만, 장비 id는 여전히 `not_database` / e CSV 선택 열 `teams`(팀 이름 `a;b`, 대소문자 무시): 없는 팀은 dry run에서도 그 줄 `team_not_found`, 가져오기는 나머지 줄에 배정 / f 카탈로그(`entity/EntityCatalogTest`, 단위): 팀의 데이터베이스 교체가 장비 배정을 지우지 않음, 장비 팀 교체는 그 장비 행만, 인터페이스가 장비를 따름, 뷰의 `team` 태그 즉시 반영 | 통합·단위 | C-307 |
+| T-SV-324a~e | (C-307) 엔터티(`ndm/NdmEntitiesTest`): a `NETWORK_DEVICE`·`NETWORK_INTERFACE` / b 관계 `interface_of`·`connected_to`·`depends_on` / c 감시 인터페이스만 엔터티 / d 태그 `device`·`device_namespace`·`device_vendor`·`device_type`·`interface`·`interface_critical` / e identity 문자열 | 단위 | C-307 |
+| T-SV-325a~c | (C-307) 시리즈 상한(`ndm/NdmSeriesCapIT`, 장비당 상한 2,000을 운영자 프로필 센서 2,100행으로 실제 도달): a 상한 도달 시 새 시리즈 버림(PG·ClickHouse 시리즈 = 2,000, 다음 회차도 같음) / b `argos_ndm_dropped_total{reason=series_cap}` / c 그 장비 수집 상태 WARNING `series_cap` | 통합 | C-307 |
+| T-SV-326a~d | (C-307) PG V034~V036(`MigrationStartupIT` 확장, V037은 TRAP의 T-SV-346): a 테이블·고유 제약 / b 비밀 열은 봉투만(평문 열 없음) / c `ndm_dependencies`(V035) 순환·깊이 거부 / d 멱등 재실행 | 통합 | C-307 |
+| T-SV-327a~d | (C-307) CH V010 `ndm_event`(`ndm/NetworkApiIT`·`ndm/NdmEventWriterTest`): a 상태 변화마다 한 행(재부팅 1회 = 1행) / b TTL 90일 / c 정렬 키 (장비, 시각)·이벤트 API가 그 테이블을 최신순으로 읽음 / d 기록기: 테이블 머리 한 블록·실패한 삽입은 같은 중복 제거 토큰으로 재시도·큐 가득 참 드롭 계수(단위) | 통합·단위 | C-307 |
+| T-SV-328a~j | (C-307) 조회 API(`ndm/NetworkApiIT`, 실제 서버·PG·CH): a `/network/summary` / b `/network/devices` 필터·정렬·커서·`limit` ≤ 200 / c 인터페이스 / d 하드웨어 / e 이웃 / f 이벤트 / g `/monitoring` 항목별 상태·사유·힌트 / h 가용률 = 1 − `snmp_device_down` 1분 롤업 평균 / i 인터페이스 `rates`(카운터 두 번 뒤, 4분 신선도)·정렬 utilization·traffic·errors·잘못된 정렬 400, 인터페이스 가용률, events `interface` 필터 / j 요약 `traps_1h`: 트랩 수신 꺼짐 null, 켜면 지난 1시간 `ndm_trap` `repeat_count` 합(묶음 요약 행은 반복 수, 1시간 밖 제외)·미매칭은 관리자만·`all` 조회자는 미매칭 제외·장비 없는 조회자 0, 다시 끄면 null | 통합 | C-307 |
+| T-SV-329a~f | (C-307) 관리 API(`ndm/NetworkAdminApiIT`, 팀 배정은 T-SV-323): a 장비 CRUD / b CSV `dry_run`·500행 상한 / c 자격 증명 쓰기 전용 / d 인터페이스 덮어쓰기 / e 의존 관계 순환 거부 / f 감사 `NDM_*` | 통합 | C-307 |
+| T-SV-330a~b | (C-307) OpenAPI(`api/openapi/NetworkApiContractTest`, 실행 중 웹 계층의 문서): a 장비가 보고한 문자열(sysName·sysDescr·ifName·ifDescr·ifAlias·하드웨어·LLDP/CDP·`facts`, 연결 시험·탐색 결과의 sysName·sysDescr) `x-argos-untrusted`, 네트워크 목록 GET 전부 `x-argos-limits.rows_max`(장비·인터페이스 200, 하드웨어 2,000, 이웃 2,048, 이벤트 500·90d) / b 조회 viewer·관리 admin, 관리 쓰기마다 감사 이벤트(docs/14 표), 네트워크 연산만의 권한 매트릭스(익명·역할마다 허용은 핸들러 도달, 거부는 그 전 401·403, `server/build/reports/permission-matrix-network.md`) | 계약 | C-307 |
+| T-SV-331a~d | (C-307) 도달성·ping(`ndm/items/ReachabilityTest`): a `snmp_device_down` 판정 표 / b `snmp_device_snmp_unresponsive` 2회 연속 / c `ping.method=auto`: ICMP 불가면 UNKNOWN `icmp_unavailable` / d TCP 방식 RST = 도달, 운영자 포트만 | 단위 | C-307 |
+| T-SV-332a~e | (C-307, SEC-122) 발견 대역 규칙(`ndm/discovery/DiscoveryRangeRulesTest`): a 접두 ≥ /20 / b 전체 ≤ 65,536·대역 ≤ 50 / c 공인 대역은 명시 플래그 / d 제외 목록 ≤ 1,000 / e 네트워크·브로드캐스트 주소 제외 | 단위 | C-307, SEC-122 |
+| T-SV-333a~d | (C-307) 발견 실행(`ndm/discovery/DiscoveryRunnerTest`, 가짜 시계·세션): a pps 실측 ≤ 설정 × 1.1 / b 동시 실행 1 / c 자격 증명 ≤ 5개 순서 / d 중복(엔진 ID, v2c는 sysName + 일련번호) | 단위 | C-307 |
+| T-SV-334a~c | (C-307) 발견 수명(a·c `ndm/discovery/DiscoveryRunnerTest`, b `ndm/discovery/DiscoveryLifecycleIT` 실제 PostgreSQL): a 3회 못 찾음 → 사라짐 / b 7일 무응답 비활성·90일 삭제·고정·수동 제외, 다시 답하면 폴링 재개(운영자가 끈 장비는 그대로) / c `auto_monitor` | 단위·통합 | C-307 |
+| T-SV-335a~b | (C-307) 발견 종단(`ndm/discovery/DiscoveryIT`, 루프백 가짜 에이전트 여러 개 + 개발 키): a 찾은 장비 등록·감시 시작 / b 실행·결과 API와 감사 | 통합 | C-307 |
+| T-SV-336a~d | (C-307) 알림 템플릿: a 템플릿 17종이 규칙으로 만들어짐(`NetworkAdminApiIT`: 권장 규칙 API 적용 → 서버 범위 규칙 16개 + 트랩 키 지정 1개, 재적용 `exists`) / b 조건·회복 임계(히스테리시스, 단위 `alert/templates/NetworkTemplatesTest`: 회복 값이 가장 낮은 발화 임계의 건강한 쪽) / c 링크 다운·플랩 기본 범위 `interface_critical:true`(단위 같은 클래스) / d 처음 등록 때 권장 규칙 안내(`GET /admin/network/recommended-rules`의 `show_hint`: 장비 0이면 false, 장비 등록 뒤 true, 적용 뒤 false) | 통합·단위 | C-307 |
+| T-SV-337a~e | (C-307) 기본 억제: a 장비 다운 → 같은 `device` NDM 알림 `inhibited_by` / b 링크 다운 → 같은 `interface` 사용률·오류·폐기·속도 저하 / c SNMP 무응답 → 같은 `device` 건강·인터페이스 / d V036의 기본 규칙 4행(고정 id, 토폴로지 1행 포함)이 라우팅 코덱으로 그대로 읽힘(단위 `NdmInhibitionTest`: V036 JSON을 엔진과 같은 코덱으로 읽어 판정) / e 기본 규칙이 이름 붙인 `ndm` 값이 전부 템플릿 라벨 | 단위 | C-307 |
+| T-SV-338a~c | (C-307, PD-4) 토폴로지 억제(고정 id 규칙 `6e646d00-…-0004` + 관리자 의존 관계, 원천 `ndm=device_down` → 대상 `device_down`·`snmp_unresponsive`): a `depends_on` 상위 다운 → 하위 장비 다운·SNMP 무응답 억제, 무관·상위 방향·관계 없음은 억제 안 함 / b 전이 깊이 ≤ 8(9단계는 아님), 순환은 유한 / c 상위 알림 비활성 또는 관계 삭제 뒤 억제 없음(보류 알림은 엔진이 다음 평가에 해제, C-274 (3)) | 단위 | C-307 |
+| T-SV-339a~b | (C-307) 다운 시간과 자기 메트릭(`ndm/NdmDeviceDownIT`, 실제 PG·ClickHouse, 서버 시계 = 실시간 + 늘어나는 오프셋): a 장비 다운 → 권장 규칙 `ndm_device_down` FIRING 시간(가짜 시계, 목표 약 2분, 장비 상태 down이 먼저, 75초 이상·210초 이하 = 2분 + 규칙 주기 60초 + 도달성 2주기) / b 관리 포트 `/actuator/prometheus`의 `argos_ndm_*` 이름·라벨 값 = 12 §9.4 목록(양방향) + 다운 장비 값 | 통합 | C-307 |
+| T-SV-340a~d | (C-307) 트랩 리스너(`ndm/trap/TrapListenerTest`, 실제 UDP 루프백·`Snmp4jTrapReceiverFactory`): a 기본 꺼짐(포트 안 엶) / b 설정 켜면 `argos.ndm.trap-port`(시험은 임시 포트)에 바인드하고 트랩 수용, 끄면 즉시 닫음(같은 포트 재바인드 가능), 저장된 켜짐 설정이면 기동 때 엶 / c v1·v2c·v3 수신 / d 처리 큐 10,000 초과 → `queue_full`, 그 inform에는 응답 안 함 | 단위 | C-307 |
+| T-SV-341a~f | (C-307, SEC-123) 트랩 인증(`ndm/snmp4j/trap/TrapAuthTest`, 실제 UDP 루프백, 송신은 testFixtures `FakeTrapSender`): a 커뮤니티 + 출발지 범위 / b 모르는 커뮤니티·사용자 응답 없음 / c v3 트랩: 보낸 엔진 ID로 현지화·캐시 10,000 / d v3 noAuthNoPriv 거부, authNoPriv 경고 / e inform: Argos 엔진 ID 현지화·인증된 송신자에게만 응답 / f 결과 카운터 `argos_ndm_traps_total{result}` | 단위 | C-307, SEC-123 |
+| T-SV-342a~c | (C-307) v1 변환(RFC 3584): a 일반 트랩 0~5 → `snmpTraps.1~6` / b 기업 고유 → `<enterprise>.0.<specific>`(a·b `ndm/trap/TrapProcessorTest`) / c 실제 v1 PDU의 agent-addr·enterprise·time-stamp 보존(`TrapListenerTest`) | 단위 | C-307 |
+| T-SV-343a~f | (C-307) 장비 매칭(`ndm/trap/TrapMatcherTest`, `DeviceDirectory` 가짜): a 엔진 ID / b v1 agent-addr / c `snmpTrapAddress.0` / d 출발지 = 관리 주소·IP-MIB 주소 / e 출발지가 게이트웨이면 `source_rewritten`·d 단계 건너뜀(게이트웨이 판정 단위) / f 미매칭 `device_entity_id = 0`·상한·상위 출발지 목록 | 단위 | C-307 |
+| T-SV-344a~d | (C-307) 중복 묶음(`ndm/trap/TrapProcessorTest`): a 60초 안 같은 (장비·OID·varbind 해시) / b 첫 건 즉시 저장 / c 창 끝 한 행 `repeat_count`·`dedup_summary` / d 해시에서 sysUpTime 등 변하는 값 제외 | 단위 | C-307 |
+| T-SV-345a~d | (C-307) 트랩 정의(`ndm/trap/TrapDefinitionsTest`): a 내장 정의 적재 / b 운영자 디렉터리 / c 심각도·무시 덮어쓰기 / d `sensitive` → `****`, 정의 없는 OID는 숫자 그대로 | 단위 | C-307, SEC-124 |
+| T-SV-346a~c | (C-307) 트랩 저장(`ndm/TrapStoreIT`, 실제 ClickHouse·PostgreSQL): a CH V009 `ndm_trap` 열·순서 = `Table.NDM_TRAP`·파티션·정렬 키·TTL 30일, 전 필드 한 행을 `argos_writer`로 넣어 되읽기, PG V037 `ndm_trap_overrides` CHECK(숫자 OID·심각도·심각도 또는 무시)·저장소 교체 / b ClickHouse 컨테이너 일시 정지 중 행이 메모리에서 기다리고 재개 뒤 같은 블록 토큰으로 한 번만 적재(중복 0) / c 50,000행 초과분과 60초 넘게 기다린 행은 버리고 `store_failed` 계수, 복구 뒤 새 행 적재 | 통합 | C-307 |
+| T-SV-347a~c | (C-307) 트랩 연결(`ndm/trap/TrapProcessorTest`): a `snmp_trap_count{trap,severity}`, 장비당 트랩 라벨 200개 넘으면 `other` / b coldStart·warmStart → `reboot` 이벤트·인벤토리 재수집, entConfigChange → 설정 변경 재수집 / c linkDown·linkUp → 즉시 상태 수집 | 단위 | C-307 |
+| T-SV-348a~e | (C-307) 트랩 API·종단(`ndm/TrapApiIT`, 실제 서버·PG·CH, 루프백 장비, 실행마다 무작위 커뮤니티·v3 비밀번호): a 설정 API로 켠 리스너에 `FakeTrapSender` v1·v2c·v3 트랩과 v2c inform(응답) → 저장·매칭(agent-addr·출발지·미매칭)·목록 필터(장비·심각도·OID 접두·이름·매칭)·최신순 limit·커서·잘못된 매개변수 400 / b 상세: v1 필드·uptime·자격 증명 id·varbind 표, ifAlias `****`·이메일 `<email>`, 비밀 0 / c 가시성(장비 따름, 미매칭은 관리자만: 조회자 `unmatched`·`match=unmatched` 403·상세 404, listed 조회자 0건), 관리 API 403, 미매칭 상위 출발지, 덮어쓰기(심각도·무시), 보존 기간 → CH TTL, `NDM_TRAP_SETTINGS_CHANGED` 감사(비밀 0) / d 시험 이미지(`test/ndm/snmpsim`) 컨테이너의 net-snmp `snmptrap` v2c·`snmpinform` v3(`-e` Argos 엔진 ID) → `host.docker.internal`, `snmpTrapAddress.0` 매칭·inform 응답·저장 / e 끄면 포트 즉시 닫힘 | 통합 | C-307, SEC-124 |
+| T-SV-349a~b | (C-307, 트랩 포트 PM 결정 PD-1 채택 시) Compose 오버레이(`deploy/compose/test`): a `compose.snmp-traps.yaml` 게시 포트 162/udp → 9162 / b `smoke.sh` 포트 집합은 오버레이가 켜졌을 때만 UDP 포트 허용 | 셸 | C-307 |
+| T-SV-350a~c | (C-307) 내장 프로필 정적 검사(`ndm/profile/BuiltinProfilesTest`): a 31개(표준 12 + 벤더 19) 전부 적재 오류 0·파일 이름 = 프로필 이름·폴더에 다른 파일 없음 / b 내장끼리 매칭 동률 0·같은 패턴 공유 0·벤더 프로필은 매칭·벤더·유형·`base` 상속, 추상 프로필은 매칭 없음 / c 지표마다 `source`(`MIB::object`)·https `ref`, 이름 = 6.6 표·표준 MIB 추가·`snmp_<vendor>_`, 접미 = 단위, `_status`는 `status_map`(ok 포함), 한 파일 안 덮어쓰기 키 중복 0; 벤더 표(`ndm/vendors.yaml`) 오류 0·벤더 프로필 PEN·국내 벤더 포함 | 단위 | C-307 |
+| T-SV-351a~b | (C-307) 출처 규칙(`ndm/profile/ProfileSourcesTest`): a 저장소(빌드 출력·의존성 제외)에 MIB 모듈 원문(줄 머리 `<모듈> DEFINITIONS ::= BEGIN`)·`.mib`·`.my` 파일 없음 / b 프로필·트랩 정의 파일 머리에 SPDX·`# Sources:`·숫자 OID 표기, 녹화 파일(`.snmprec`·`.snmpwalk` 등)은 `test/ndm/recordings`에만 | 단위 | C-307 |
+| T-SV-352 | (C-307) 프로필 적합성(`ndm/profile/ProfileConformanceTest`, 내장 31개 매개변수 시험): 합성 녹화(시드 307, step 0·1)를 `MapSnmpSession`으로 엔진(`ProfileEvaluator`)에 재생 → 지표 정의마다 값(죽은 OID 0, 중복 시리즈 0, 잘림 없음), 상태 지표 = 0(ok), 퍼센트 0~100, counter ≥ 0, 라벨 비지 않음, 메타데이터 키 전부, 자기 장비 sysObjectID·sysDescr로 그 프로필이 선택됨(경고 없음) | 단위 | C-307 |
+| T-SV-353a~d | (C-307) 합성 녹화 생성기(`ndm/recording/SyntheticRecordingsTest`, testFixtures `SyntheticRecordings`): a 같은 시드 = 같은 출력, 다른 시드 = 다른 값 / b `STEADY` 카운터·sysUpTime 증가, `COUNTER32_WRAP` ifInOctets 넘침 = ifHCInOctets 증가분, `REBOOT` sysUpTime 감소·engineBoots +1·카운터 재시작, `RENUMBER` 같은 이름·ifIndex +100·ifTableLastChange 변경, `LINK_DOWN` 포트 2 oper down·카운터 정지·ifLastChange 변경 / c 녹화 머리·폴더 README에 SPDX·자체 생성 표기 / d `test/ndm/recordings`(내장 프로필마다 1개) = 생성기 출력(다르면 `server/build/ndm-recordings`에 새 파일) | 단위 | C-307 |
+| T-SV-354a~c | (C-307) 내장 트랩 정의 정적 검사(`ndm/trap/BuiltinTrapDefinitionsTest`, 형식은 24 8.5 제안): a 적재 오류 0(모르는 키·숫자 OID·https `ref`·심각도·묶음 = 파일 이름)·24 8.5 표준 트랩 존재, 트랩 엔진 파서(`TrapCatalog.builtin()`)도 오류 0이고 정의 수·이름·심각도·묶음·varbind 이름과 `sensitive`(인스턴스 접미 붙인 OID로 조회)가 같음 / b 내장 전체에서 OID 중복 0 / c 개인정보 가능 varbind(별칭·사용자·연락처·위치·메시지 본문, ifAlias 등 OID)에 `sensitive: true`, 트랩 안 varbind OID 중복 0 | 단위 | C-307 |
+| T-SV-355a~b | (C-307) snmpsim 시험 이미지(`test/ndm/snmpsim/image.test.sh`, `--image <태그>`면 컨테이너까지): a 베이스 다이제스트 고정·요구 패키지 버전·SHA-256 고정·`pip --require-hashes`·휠만·ADD/curl 없음·COPY는 요구 파일·시작 스크립트·`recordings/*.snmprec`만·BuildKit 전용 문법(COPY --chmod 등) 없음(Testcontainers 고전 빌더)·비밀 ENV 없음; 컨테이너 uid 10001·이미지 안 녹화 전부 자체 생성 표기·`snmptrap`·`snmpinform` 있음·로그에 비밀번호 없음 / b v3 사용자 12조합 + authNoPriv 정의, 컨테이너가 v2c(녹화별 커뮤니티)와 13명 전부에 net-snmp 클라이언트로 응답, 암호 사용자는 SHA-1이라 키 확장이 실제로 쓰여 Cisco AES-192·256 사용자는 Blumenthal로, Blumenthal AES-256 사용자는 Cisco 확장으로는 무응답, 틀린 비밀번호 무응답 | 셸 | C-307 |
+| T-SV-356a~e | (C-307) 벤더 프로필 종단(`ndm/ProfilesSnmpsimIT`, 실제 서버·PG·CH + 자체 snmpsim 이미지, SNMPv3 SHA-256/AES-128 실행마다 무작위 비밀번호, 컨텍스트 이름 = 녹화): a 스위치 `cisco-ios` / b 방화벽 `fortinet-fortigate` / c 로드 밸런서 `f5-bigip` / d UPS `apc-ups` / e 서버 BMC `dell-idrac` — 장비마다 sysObjectID로 그 프로필 선택·벤더·유형, 메타데이터(OS 버전·모델·일련번호) = 녹화, 인터페이스 수, 프로필 지표가 메트릭 카탈로그에 그 장비 이름으로 존재, `snmp_health` 항목 ok, 시뮬레이터 로그에 비밀번호 없음 | 통합 | C-307 |
+| T-SEC-115a~e | (SEC-120) 실제 로그인 세션(`security/ndm/NdmCredentialSecurityTest`): a 조회자·운영자 403·익명 401 / b 마스터 키 없음(봉투의 키가 적재되지 않음·다른 행의 봉투) → 연결 시험 409 `secret_unavailable`, 수집 CRITICAL `secret_unavailable`, 패킷 0 / c 응답·감사·PG 행·서버 로그·진단 번들에 시드 비밀 0, 열은 봉투 / d 범위 밖 주소로 패킷 0(가로챌 UDP 포트 수신 0) / e `secrets rekey` 뒤 복호화·`secrets verify`에 NDM 열 | 보안 | SEC-120 |
+| T-SEC-116a~c | (SEC-121) 읽기 전용(`ndm/NdmReadOnlyRulesTest`, ArchUnit + 위반 픽스처): a `PDU.SET`·`Snmp.set` 참조 0 / b `org.snmp4j` import는 어댑터 패키지만 / c 가짜 에이전트가 받은 PDU 형식 전수에 SET 0 | 아키텍처 | SEC-121 |
+| T-SEC-117a~d | (SEC-122) 네트워크 범위(`security/ndm/NdmNetworkScopeSecurityTest`): a 금지 주소 400 `invalid_request`(`address_blocked_*`·`not_an_ip_literal`, docs/14 4.27): 장비 생성·수정·CSV·연결 시험·발견 대역, 그 뒤 루프백 포트 수신 0 / b 발견 대역 상한 / c 발견 pps 실측(pps = 초당 탐침, 탐침 = 주소 하나에 보내는 요청 묶음: sysObjectID·sysName·sysDescr GET 1 + v2c 응답이면 중복 규칙의 ENTITY-MIB 일련번호 GETBULK 1. 탐침 첫 요청으로 잰 속도 ≤ pps × 1.1, 1초 창 ≤ ⌊pps × 1.1⌋, 제외·네트워크·브로드캐스트·대역 밖 수신 0) / d 감사 행(장비·자격 증명·대역·실행·트랩 설정) | 보안 | SEC-122 |
+| T-SEC-118a~c | (SEC-124 (1)) 개인정보 시드(`security/ndm/NdmPrivacySecurityTest`): a sysContact 센티널이 저장·API·로그에 없음(기본 off) / b sysLocation·ifAlias·LLDP 설명 마스킹 / c varbind 센티널 마스킹·`sensitive` `****` | 보안 | SEC-124 |
+| T-SEC-119a~f | (SEC-123) 트랩 남용(`security/ndm/TrapAbuseSecurityTest`, 실제 UDP 루프백, 출발지 127.0.0.1·127.0.0.3): a 한 출발지 3,000건 폭주 → `rate_limited`, 다른 출발지 트랩 저장 ≤ 5초 / b 16 KiB 초과·60,000바이트 데이터그램·varbind 129개 → `too_big`(128개는 수용) / c 위조 커뮤니티 inform·v1 트랩 400건 → `unknown_community`, 응답 패킷 0 / d 무작위 엔진 ID v3 트랩 600건: 수용 ≤ 50 + 50/s·경과, 나머지 `auth_failed`, 응답 패킷 0 / e inform 응답 크기 ≤ 요청 / f 2만 건 수용 중 처리 큐 ≤ 10,000·힙 증가 < 256 MiB | 보안 | SEC-123 |
+| T-SEC-120a~c | (SEC-124 (2)(3)) 표시·가시성: a 장비 문자열(sysName·sysDescr·ifAlias·LLDP·varbind) XSS 시드 → 네트워크 화면 전부 텍스트·주입 요소 0 / b 팀 가시성 매트릭스(관리자·`all`·배정 팀·비배정) / c 미매칭 트랩은 관리자만. b·c 서버 몫은 실제 로그인 세션(`security/ndm/NdmVisibilitySecurityTest`: 장비 A의 팀 배정은 관리 API `PUT /admin/network/devices/{id}`의 `teams`로 하고 재적재 없이 바로 보임(NDM-TEAMS 갈래), 목록·상세·하위 조회·카탈로그 엔터티·트랩·요약, 숨은 장비는 모르는 id와 같은 404). a의 E2E 몫은 `network.spec.ts` "T-SEC-120a (E2E)"(XSS 녹화 장비의 목록·장비 머리·인터페이스 탭(`monitored=all`)·이웃 탭·인터페이스 화면, 응답이 시드 문자열을 실어 오는지 먼저 확인)·T-E2E-ndm-14(varbind)·`required/ndm.yaml` 2.12-13, c의 E2E 몫은 T-E2E-ndm-15·2.12-9 | E2E·보안 | SEC-124 |
+| T-UI-ndm-1~6 | (C-307) 장비 목록(`features/network/NetworkListPage.test.tsx`): 요약 타일, 표 열, 필터·정렬, 상태 표시, 수집 문자열 텍스트 렌더, 빈 상태 | 컴포넌트 | C-307 |
+| T-UI-ndm-10~17 | (C-307) 장비 상세 탭: 개요·인터페이스·하드웨어·이웃·이벤트·메트릭·설정·수집 상태(사유·힌트 번역) | 컴포넌트 | C-307 |
+| T-UI-ndm-20~24 | (C-307) 인터페이스 상세·트랩 목록·트랩 상세(varbind 표)·프로필 화면·가용률 표시 | 컴포넌트 | C-307 |
+| T-UI-ndm-30~36 | (C-307, SEC-120) 관리: 장비 등록 폼(v3 프로토콜 12종·경고), CSV 미리보기, 자격 증명 쓰기 전용(닫은 뒤 DOM에 비밀 0), 범위 입력, 발견 확인 대화상자(주소 수·예상 시간), 트랩 설정(엔진 ID 복사), 의존 관계 | 컴포넌트 | C-307, SEC-120 |
+| T-UI-ndm-37 | (C-307 PD-5) 장비 폼의 팀(`features/network/admin/AdminNetworkPage.test.tsx`): 현재 팀 체크·변경 → PUT 본문 `teams` 전체 목록, 새 장비는 빈 목록, 장비당 16개 상한(나머지 비활성·안내), 9개 이상이면 검색, 팀 이름 텍스트 렌더, CSV 머리 줄에 `teams` 열과 안내 | 컴포넌트 | C-307 |
+| T-UI-ndm-38 | (C-307 PD-5) 장비 설정 탭의 팀(`features/network/DevicePage.test.tsx`, 관리자): 이름 표시·없으면 "팀 없음", 체크 변경 시에만 저장 활성, 저장 = 주소 + 팀 전체 목록 PUT, 저장 뒤 새 값·안내, 거부(400 `teams: not_found`)는 오류 표시·선택 유지, XSS 팀 이름 텍스트 | 컴포넌트 | C-307 |
+| T-UI-ndm-39 | (C-307 PD-5) 팀 관리 화면의 장비 수·목록 링크(`features/admin/teams/TeamNetworkDevices.test.tsx`, 읽기 전용): 수 = `GET /network/devices?team=<이름>&limit=1`의 `meta.total`, 링크 `/network?team=<이름 인코딩>`, 0대면 링크 없음, 읽기 실패 안내, 배정 컨트롤 없음, XSS 팀 이름 텍스트. 목록 몫(`NetworkListPage.test.tsx`): URL `team`이 상단 팀 필터 대신 요청의 `team` | 컴포넌트 | C-307 |
+| T-E2E-ndm-1~10 | (C-307) 실서버 스택 + snmpsim 장비 3대(`ui/e2e/specs/network.spec.ts`, 시드 (g) `ui/e2e/stack/seed/ndmDevices.ts`: 스택 네트워크의 사설 주소라 루프백 키 불필요, cisco-ios SNMPv3(실행마다 무작위 암호, env 파일만)·fortinet-fortigate SNMPv2c·XSS 녹화 장비, 관리 API로 자격 증명·장비 등록 후 첫 폴링 대기). 1 목록 타일·행(순서·상태·이름·주소·인터페이스)·down 필터 = API, 2 장비 머리·개요 탭(차트 = 지표 응답, 바쁜 인터페이스·최근 이벤트), 3 인터페이스 탭(관리자는 행마다 예상 속도 편집), 4 인터페이스 화면·장비로 돌아가기, 5 하드웨어 트리, 6 LLDP 이웃, 7 이벤트·지표 탐색기, 8 수집 상태(ping auto의 icmp_unavailable 안내, 조회자는 설정 탭 없음, 관리자는 자격 증명 이름), 9 사용 중 프로필, 10 1366×768 모든 화면·탭 가로 스크롤 없음·axe Critical 0 | E2E | C-307 |
+| T-E2E-ndm-11~15 | (C-307) 트랩: 트랩 수신을 켜고(개인정보 모드 plain) 방화벽 컨테이너 안에서 `snmptrap`(외부망 없음): coldStart·같은 linkDown 3건·XSS varbind 엔터프라이즈 트랩, 장비 아닌 단명 컨테이너에서 coldStart 1건(미매칭). 11 목록 = API·OID 검색, 12 linkDown 1행 + 60초 창 끝 `dedup_summary` 1행 ×2, 13 coldStart → 장비 reboot 이벤트·장비 트랩 링크(device 필터) = API, 14 varbind 표 = 트랩 상세 API(XSS 값은 텍스트), 15 미매칭은 관리자만(토글 = API, 조회자 `unmatched=true` 403·기본 목록에 없음) | E2E | C-307, SEC-124 |
+| T-E2E-ndm-16~18 | (C-307) 알림(직렬, Docker CLI 필요라 e2e:docker 안은 사유와 skip): 권장 규칙 ndm_device_down·ndm_snmp_unresponsive 적용 → XSS 장비 컨테이너 `docker pause` → 16 device_down FIRING·장비 down(화면 = API), 17 같은 장비 snmp_unresponsive FIRING이 device_down에 억제(`inhibited_by`, V036 규칙 1. 장비가 응답하지 않으면 인터페이스 지표도 끊기므로 억제 확인 대상은 "SNMP 응답 없음"), 18 `docker unpause` → RESOLVED·장비 up. 권장 규칙은 남긴다(삭제한 템플릿은 다시 만들지 않으므로 재사용 스택에서 지우면 다음 실행이 실패) | E2E | C-307 |
+| T-E2E-ndm-30~33 | (C-307) 시각 기준 이미지(e2e:docker 전용): 목록·장비 상세·트랩·관리 | E2E | C-307 |
+| T-E2E-ndm-40~52 | (C-307) 필수 요소 `required/ndm.yaml`(05 §2.12 제안 13항목): 스택이 장비를 시드하므로 C-307을 실행 소유자(`RUNNING_OWNERS`)로 두고 항목마다 경로 + `required/ndmChecks.ts` 검사 1개(화면 = 페이지가 받은 응답 = 같은 질문의 API). 2.12-7·2.12-11은 관리자 | E2E | C-307, SEC-120, SEC-122, SEC-124 |
+
+### A.28 JENNIFER 수준 P0 (ADR 초안 C-308~C-321, SEC-125~129)
+
+예약 범위: T-AG-100~129, T-SV-360~399(JDBC·채널·설정·액티브 360~385, 생존 판정 386~399), T-SEC-121~130, T-UI-360~399, T-API-360~369, T-E2E-jdbc-issues-*·alert-sound-*·notify-channels-*·active-detail-*·instance-liveness-*. 설계는 10 §20, 11 DSN-11-12, 12 §4.2·§5.14, 14 DSN-14-21, 15 §6.4·§9.6·§9.9a, 16 §8.6~8.9. 아래 행은 설계 초안이며 시험 클래스 이름은 제안이다(갈래가 바꾸면 이 표도 고친다).
+
+생존 판정(C-320, 사용자 승인 2026-12-08)은 기존 시험의 기대값을 바꾼다: T-SV-022·022a·023, `OutageIT`, `ClockSkewIT`, T-SV-020e, T-E2E-dashboard-5, 에이전트 `ConnectionTransportTest`. 수치가 바뀐 설계를 따르는 갱신이며 단언을 빼거나 느슨하게 하는 변경이 아니다. 목록은 T-SV-399.
+
+**에이전트: JDBC 자원 추적(C-309~C-312)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-100a~f | (C-309) `CONNECTION_NOT_CLOSED`(`jdbc/ConnTrackTest`, 실제 H2 + Hikari): a 트랜잭션 종료 때 열린 대여 → step 1개·flags 비트 / b 정상 반납 0 / c 다른 스레드로 넘긴 커넥션 제외 / d 지연 핸들(C-184 (3))은 실제 획득만 / e 라우팅·위임 프록시가 안쪽 커넥션을 중첩 close → 오탐 0(DSN-10-21) / f close 예외도 닫힘 | 단위 | F-A03, C-309 |
+| T-AG-101a~d | (C-309) `STATEMENT_NOT_CLOSED`·`RESULTSET_NOT_CLOSED`: a 이번 대여의 열린 Statement 수 / b Statement를 닫으면 ResultSet은 세지 않음 / c 다른 커넥션 Statement 무관 / d 풀이 반납 때 대신 닫아도 기록(U-21) | 단위 | F-A03, C-309 |
+| T-AG-102a~h | (C-311) `COMMIT_MISSING`: a autocommit=false + 쓰기 + 반납 → 1 / b 읽기만 → 0 / c commit·rollback 뒤 → 0 / d `setAutoCommit(true)`는 커밋 / e 풀 기본 autocommit=false(getter 1회, U-22) / f XA·JTA 접두 6종·`XAConnection` 제외 / g `ignore-pools` / h `commit-missing.enabled=false` | 단위 | F-A03, C-311 |
+| T-AG-103a~c | (C-311) 쓰기 SQL 분류: a 키워드 표(INSERT~DDL·`{call`) / b `SELECT … FOR UPDATE`·`FOR SHARE` 쓰기 / c `<unparsed>`는 쓰기, sqlId 캐시 1바이트 | 단위 | C-311 |
+| T-AG-104a~c | (C-309) `FETCH_EXCESS`: a 임계 도달 표시·마감 때 기록 / b 실행당 1건 / c 임계 설정 범위(100~10,000,000) | 단위 | F-A03, C-309 |
+| T-AG-105a~d | (C-309) `CONNECTION_HELD_LONG`(가짜 시계·`argos-watch` 틱): a 임계 넘은 대여 표시, step은 앱 스레드가 반납·종료 때(DSN-10-23) / b 대여당 1회 / c 트랜잭션 밖 대여 → `JDBC_LEAK_SUSPECTED` 분당 1건·수 합산 / d 버려져 GC된 커넥션 → 칸 비움·`where=gc` | 단위 | F-A03, C-309 |
+| T-AG-106a~c | (C-312) 상한: a 등록부 1,024칸 가득 → `argos_agent_jdbc_track_overflow_total`만 / b 트랜잭션당 `ConnTrack` 8개·Statement sqlId 슬롯 8개 넘으면 수만 / c 트랜잭션당 `JDBC_ISSUE` step 8개 넘으면 flags·카운터만 | 단위 | C-312 |
+| T-AG-107a~e | (C-312) 획득 스택: a `off` / b `on-leak`: 문제 뒤 그 풀 다음 1,000건 / c `sampled` 100건당 1 / d 건너뛸 프레임 접두·위 30개·FRAME 사전 id / e 초당 10건 상한, 1분 비용 > 앱 CPU 0.5% → 10분 끔·자가 진단·WARN 1줄 | 단위 | C-312 |
+| T-AG-108a~b | (C-310) 기능 협상: a `ServerHello.features`에 `jdbc_issue_step` 없음 → step 0(flags 필드는 보냄) / b 있음 → step | 단위 | C-310, DSN-11-12 |
+| T-AG-109a~c | (C-310) 메트릭: a `jdbc_resource_issues_total{kind,pool}` delta / b `jdbc_connections_held_long{pool}` gauge / c 풀 16개 넘으면 `_other_` | 단위 | C-310 |
+| T-AG-110a~c | (C-312) 킬 스위치·원격 설정: a `jdbc.leak.enabled=false` → 자원 추적 0, 기존 SQL·DBC step 불변 / b 원격 push로 켜고 끔(재변환 없음) / c 새 키가 `remote-config.allow` 기본값에 있음 | 단위 | C-312 |
+| T-AG-111 | (C-312) 비용 실측(`jdbc/ConnTrackCostTest`, 참고값, 전용 장비에서만 판정): 대여 ≤ 150ns·반납 ≤ 100ns·Statement ≤ 20ns·틱 ≤ 20µs | 측정 | C-312, N-01 |
+| T-AG-112a~f | (C-309) 풀 모듈 시험(`jdbc` 모듈 check, Hikari·Tomcat·DBCP2 각각, JDK 8·17): a~c 종류별 판정 / d 풀 기본 autocommit getter / e 풀이 반납 때 Statement를 닫는 동작(U-21) / f `[jp0-jdbc]` 결과 줄 | 모듈 | F-A03, C-309 |
+| T-AG-113a~c | (C-309, 오탐) 정상 경로 무오탐(하네스, shop-boot2@8·shop-boot3@21): a Spring `@Transactional`·JPA·JdbcTemplate 1만 요청 → 자원 문제 0 / b 배치(shop-batch) 정상 실행 0 / c 라우팅 데이터소스(`SAMPLE_ROUTING_DS`)·위임 래퍼(`SAMPLE_DRIVER_WRAPPER`) 0 | 통합 | C-309 |
+| T-AG-114a~f | (C-309) 자원 문제 종단(하네스 + FakeCollector, 샘플 앱 스위치 `/api/jdbc-fault?kind=`): a~f 종류 6개마다 step·flags·메트릭·(트랜잭션 밖) 이벤트, 앱 응답·예외 불변 | 통합 | F-A03, C-309 |
+| T-AG-115a~b | (C-309) 계측 경계: a 변환 베이스라인·premain 클래스 예산 재녹화 diff를 PR에 / b 새 Advice가 ADV-01~04·A-1~A-9(`ConnTrack` bootstrap 값 타입, 트랜잭션 참조 없음) 규칙 통과(archTest) | 아키텍처 | C-309 |
+
+**에이전트: 액티브 상세(C-319)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-116a~d | (C-319) 스냅샷 필드(`active/ActiveDetailTest`): a `step_elapsed_ms`·`step_target_id`·`step_rows`·`sql_count` / b `IN_FETCH` 진입(ResultSet 반환)·이탈(ResultSet close·다음 execute·Statement close) / c 쓰기 순서 공개(volatile 쓰기 앞) / d 질의당 volatile 쓰기 1회 증가만 | 단위 | F-U04, C-319 |
+| T-AG-117a~d | (C-319) `step_detail`: a `active.detail-min-ms` 미만 비움 / b HTTP는 쿼리 버림 + `url_path` 마스킹, ≤ 512B / c SQL 바인드는 `capture.sql-parameters` ≠ masked일 때만 / d masked면 비움 | 단위 | C-319, SEC-128 |
+| T-AG-118 | (C-319, U-23) `StepBuffer` 동시성(`trace/StepBufferSnapshotTest`, 작성 스레드 1 + 읽기 스레드, 성장 반복): 근사 사본이 앞부분을 잃지 않음·찢긴 step 0 | 단위 | C-319 |
+| T-AG-119a~d | (C-319) `ACTIVE_PROFILE` 명령: a 끝난 트랜잭션 `FAILED not_active` / b 없는 id `not_found` / c 진행 중 step `running = true` / d 요약 모드 `summarized = true`·집계 맵 비접근 | 단위 | C-319 |
+| T-AG-120a~c | (C-319) 액티브 상세 종단(하네스, shop-boot3@21 `/api/slow?sql=…`·`/api/slow-ext`): a 실행 중 SQL 스냅샷 경과·대상·행 수 / b 실행 중 외부 호출 "METHOD /path"(쿼리 없음) / c 부분 프로파일 왕복 | 통합 | F-U04, C-319 |
+
+**에이전트: 생존 신호(C-320, 사용자 승인 2026-12-08)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-121a~b | (C-320) 주기: a `heartbeat_interval_s` 5 따름 / b 이전 서버 30 그대로 | 단위 | F-S28, C-320 |
+| T-AG-122a~d | (C-320) GC 증거: a `gc_pause_max_ms`·`gc_pause_total_ms`(pause만, D-25) / b `heap_after_gc_permille` / c `metrics.gc-events.enabled=false`여도 리스너 동작, 이벤트 전송은 없음 / d 알림 정보 없는 JVM은 0(U-24) | 단위 | F-S28, C-320 |
+| T-AG-123a~b | (C-320) `stall_max_ms`: a 틱 (실제 − 예정) 최댓값 / b heartbeat마다 초기화 | 단위 | C-320 |
+| T-AG-124a~c | (C-320) 즉시 heartbeat: a GC 정지 ≥ 1,000ms·틱 지연 ≥ 2,000ms → `early = true` / b 초당 1회 상한 / c 큐잉만(호출 스레드 대기 0) | 단위 | C-320 |
+| T-AG-125a~d | (C-320) 빠른 재접속(`ConnectionTransportTest` 확장, FakeCollector): a 뜻밖 끊김 0.5·1·2·4·8초(±20%) / b 8초 10분 뒤 30초 상한 / c `REPLACED`·토큰 거부·`SERVER_SHUTDOWN{retry_after}`은 이전 규칙 / d `LIVENESS_TIMEOUT`도 빠른 스케줄 | 통합 | F-S28, C-320 |
+| T-AG-126a~b | (C-320) 정지 종단(하네스, Linux 전용, 그 밖 사유와 skip): a 앱 JVM `SIGSTOP` 15초 → `SIGCONT` 뒤 첫 heartbeat `early`·`stall_max_ms` ≥ 15,000 / b 큰 힙 + Serial GC로 긴 정지 → `gc_pause_max_ms` | 통합 | C-320 |
+| T-AG-127 | (C-312·C-319·C-320) 설정 키 스냅숏 `agent-config-keys.txt`(T-API-009 에이전트 몫)에 10 §20.4 키 8개·`remote` 표시, `docs/agent-config.md` 행 | 계약 | C-312 |
+
+**서버: JDBC·채널·사용자 설정·액티브(C-310~C-319)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-360a~d | (C-310) JDBC 적재(`ingest/JdbcIssueIngestIT`, FakeAgent + 실제 PG·ClickHouse): a `ServerHello.features`에 `jdbc_issue_step` / b flags → `xlog.jdbc_issues` / c `JDBC_ISSUE` step → `profile_step.type = 12` 필드 왕복 / d `JDBC_LEAK_SUSPECTED` → `events`·실시간 `event` | 통합 | F-A03, C-310 |
+| T-SV-361a~c | (C-310) 알림 지표: a `jdbc_connection_leaks` = not_closed + held_long 창 합 / b `jdbc_statement_leaks` = statement + resultset / c 인스턴스·앱 단위 | 단위 | C-310 |
+| T-SV-362a~d | (C-310·C-320) 템플릿(`AlertTemplatesIT` 확장): a 새 5종(JDBC 4·`instance_busy`) 정의 / b 새 앱만 권장 규칙 생성, 기존 앱은 '새 템플릿' / c `jdbc_connection_leak`·`jdbc_commit_missing`의 `on_fire_capture: thread_dump` / d 기본 템플릿 수 단언을 새 수로(설계 변경 갱신) | 통합 | F-S24, C-310 |
+| T-SV-363a~d | (C-310) 조회(`api/jdbc/JdbcIssuesApiIT`): a `GET /apps/{id}/jdbc-issues` 종류·SQL·풀·서비스 묶음 / b 필터 `jdbc_issue`(XLog·검색) / c 트랜잭션 상세 `JDBC_ISSUE` step 이름·획득 스택 프레임 풀이 / d 보존 밖 `retention_exceeded` | 통합 | C-310 |
+| T-SV-364 | (C-310) XLog push 점 `jdbc_issues`(0이면 없음) | 통합 | C-310 |
+| T-SV-365a~d | (C-315) Teams(`alert/channel/TeamsChannelTest` + 루프백 수신기): a Adaptive Card 1.4 봉투 형식 / b FactSet·항목 ≤ 10줄·`Action.OpenUrl` / c 28KB 넘으면 항목 줄임 / d 200·202 성공, 그 밖 실패 | 단위 | F-S06, C-315 |
+| T-SV-366a~e | (C-315) Telegram: a `sendMessage` JSON·`parse_mode` 없음 / b `"ok":true` 판정 / c 429 `retry_after` ≤ 30초 대기·넘으면 실패 / d 경고 `disable_notification` / e `api_base` 변경(목적지 검증 대상) | 단위 | F-S06, C-315 |
+| T-SV-367a~g | (C-317) SNMP trap(`alert/channel/SnmpTrapChannelIT`, 루프백 SNMP4J 수신기, 시험 픽스처): a v2c trap varbind 표 / b v3 authPriv SHA-256·AES-128 / c inform 응답·error-status 기록 / d 엔진 ID = `settings ndm.engine_id` / e `snmp.engine_boots`가 첫 송신 전에 저장·기동마다 증가 / f 채널 클래스에 `org.snmp4j` import 없음(어댑터만, 24 §2.4) / g 수신 포트를 열지 않음 | 통합 | F-S06, C-317 |
+| T-SV-368a~f | (C-318) 본문 템플릿 웹훅: a JSON·form·text 렌더 / b `per_item` ≤ 20 / c `success_match` / d `sign` → `X-Argos-Signature` / e 헤더 ≤ 10·값 ≤ 1KiB / f 렌더 ≤ 16KiB | 단위 | F-S06, C-318 |
+| T-SV-369a~c | (C-315) 재시도 공통: a 408·429·5xx·연결 실패·타임아웃만 재시도 1s·5s·30s / b 그 밖 4xx 즉시 실패 / c 연속 3회 `failing` → 다른 채널 self 알림(T-SV-034 경로) | 통합 | C-315 |
+| T-SV-370a~d | (C-315·C-316) 채널 API(`api/alerts/ChannelsApiIT` 확장): a 4종 생성·수정·마스킹 GET / b 422 detail 코드(형식·약한 SNMP·변수 든 URL) / c 시험 전송 견본 값 / d 모르는 종류(`script` 포함) 422 | 통합 | C-315 |
+| T-SV-371a~b | (C-318) `POST /alerts/channels/template-preview`: a 렌더 결과만, 보내지 않음(수신기 요청 0) / b 관리자 전용 | 통합 | C-318 |
+| T-SV-372a~b | (C-316) 허용 대역 키: a `argos.alert.allow-cidrs`가 4종·기존 웹훅에 적용 / b 이전 키 별칭·WARN 1줄 | 단위 | C-316 |
+| T-SV-373 | (C-315) `secrets rekey`·`verify`가 새 채널 비밀 필드를 포함(`AdminCliSecretsIT` 확장) | 통합 | C-315, SEC-125 |
+| T-SV-374a~d | (C-313) 사용자 설정(`api/auth/PreferencesApiIT`): a GET 기본값 / b PUT 알려진 키·범위·≤ 4KiB, 그 밖 400 / c 사용자 삭제 시 함께 삭제 / d 다른 사용자 설정 접근 경로 없음 | 통합 | C-313 |
+| T-SV-375a~c | (C-319) 액티브 중계(`realtime/ActiveDetailIT`): a WS `active` push·목록 REST에 SQL `step_detail` 없음 / b 단건 `GET /apps/{id}/active/{txId}` 포함 / c 이름 사전 풀이 | 통합 | F-U04, C-319 |
+| T-SV-376 | (C-317) `docs/snmp/ARGOS-ALERT-MIB.txt`의 OID·varbind = 코드 상수(base OID 기본값 포함) | 단위 | C-317 |
+| T-SV-377a~d | (C-319) `ACTIVE_PROFILE`(`admin/CommandRoutingIT` 확장): a 운영자 이상 / b 쿨다운·동시 1건 / c 결과 봉투 암호화·30일·`approximate`·`running` / d `not_active`·`not_found` 표시 | 통합 | C-319, SEC-128 |
+| T-SV-378a~b | (C-310·C-315·C-319) OpenAPI: a 새 경로·필드 생성본 = 커밋본, `step_detail`·JDBC 이름에 `x-argos-untrusted` / b 목록 `x-argos-limits` | 계약 | DSN-14-21 |
+| T-SV-379a~c | (C-310·C-313·C-320) 마이그레이션(`MigrationStartupIT` 확장): a PG `user_preferences`·`instances.status_cause`·`status` 값 BUSY / b CH `xlog.jdbc_issues`·`profile_step` Enum8 12 / c 멱등 재실행·이전 행 기본값 | 통합 | C-310 |
+| T-SV-380 | (C-315) 4종 종단 지연(`AlertDeliveryLatencyIT` 확장): 조건 충족 → 루프백 수신기 4종 수신 ≤ 30초, `[jp0-channels]` 줄 | 통합 | F-S06, C-315, N-23 |
+| T-SV-381 | (C-313·C-314) WS `alert` push가 REST와 같은 이름으로 `from_state`·`held_by_maintenance`·`inhibited_by`를 싣는다(`alert/engine/AlertPushEventTest`, WS 프레임 벡터 갱신) | 단위 | C-313 |
+| T-SV-382~385 | 예약(구현 갈래가 필요 시 쓰고 이 표에 행 추가) | - | - |
+
+**서버: 생존 판정(C-320·C-321, 사용자 승인 2026-12-08)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-386a~j | (C-320) 상태 기계 표(`session/InstanceStateMachineTest`, 가짜 시계): a 스트림 종료 즉시 STALE `stream_closed` / b 종료 15초 → DOWN / c 공백 12초 STALE `heartbeat_missed` / d 공백 20초 DOWN / e 증거 있으면 12초 BUSY / f BUSY 60초 → DOWN `busy_timeout` / g BUSY 중 스트림 종료 → STALE / h 회복 → UP·`recovered_after_ms`·`confirmed_cause` / i WARN 겹침 / j 1초 평가 틱 | 단위 | F-S28, C-320 |
+| T-SV-387a~f | (C-320) 바쁨 증거 E1~E5 각각 + 10분 창 만료 뒤 증거 없음 | 단위 | C-320 |
+| T-SV-388a~c | (C-320) Bye: a Bye 뒤 5분 안 STALE·DOWN 없음 / b 5분 뒤 DOWN `agent_bye` / c 유예 안 재접속 이벤트만 | 단위 | F-S28, S-17 |
+| T-SV-389a~c | (C-320) 서버 기동 유예: a 60초 동안 저장 상태 유지·판정 없음 / b 재접속 없으면 DOWN `no_reconnect_after_restart`(STALE 거치지 않음) / c 유예 안 재접속 UP | 단위 | C-320 |
+| T-SV-390a~c | (C-320) 설정 검증(`ConfigValidation` 단위): a 기본값 통과 / b 규칙 5개 각각 위반 → 기동 거부 / c `stale-after` 별칭 | 단위 | C-320 |
+| T-SV-391a~d | (C-320) `LIVENESS_TIMEOUT`·흔들림: a 공백 DOWN → `SessionClose{LIVENESS_TIMEOUT}`·세션 취소 / b 10분 5구간 → WARN `liveness_flap` 10분 / c 상태 이벤트 시간당 30건 상한·`argos_session_state_events_suppressed_total` / d idle 타임아웃 90초 고정 | 단위 | C-320 |
+| T-SV-392a~e | (C-320) 상태 종단(`session/InstanceStateIT` 갱신, FakeAgent + `MutableClock` + 실제 PG): a 12·20·15·60초 경로 / b 이벤트 detail `cause` / c `instances.status_cause` / d 1분 저장 주기 / e 5초 heartbeat | 통합 | F-S28, C-320 |
+| T-SV-393a~d | (C-321) 수집 중단·정지 구간(`session/OutageIT` 갱신): a 10초 미만 의심은 구간 없음 / b STALE·DOWN 포함 ≥ 10초 → `outages[]` `session_lost` / c BUSY만 → `pauses[]` / d `agent_bye`·`server_down` 불변 | 통합 | D-18, C-321 |
+| T-SV-394a~e | (C-321) 알림(`alert/AlertInstanceStateIT` 갱신): a 스트림 종료 15초 → `instance_down` FIRING / b `for: 30s` 규칙은 20초 끊김에 FIRING 없음 / c `instance_busy` FIRING·RESOLVED / d STALE 알림 0 / e Bye 5분 무알림·워밍업 불변 | 통합 | F-S06, C-321 |
+| T-SV-395a~b | (C-321) 전체 현황·목록(`session/OverviewStateIT` 갱신): a 최악 순서 DOWN > STALE > BUSY > WARN > UP / b BUSY는 `instances_up`에 넣지 않음 | 통합 | C-321 |
+| T-SV-396a~c | (C-320) 부하 시험 재기동 장면(`serverLoadTest` 추가 단계): a 5,000 인스턴스 heartbeat 초당 1,000건 PG 쓰기 0 / b 서버 재기동 뒤 재접속 몰림이 8초 상한 + 지터로 퍼짐·IP당 Hello 상한(T-SEC-15) 안 / c 기동 유예 안 DOWN 0 | 측정 | C-320, N-06 |
+| T-SV-397a~b | (C-320) 시계 차(`session/ClockSkewIT` 갱신): a 5초 heartbeat 표본 5개 창 판정 / b WARN 흔들림 없음 | 통합 | C-320 |
+| T-SV-398a~b | (C-320) 생존 판정 종단(실제 에이전트 + 실서버, `-Pagent.e2e`): a 앱 JVM 강제 종료 → 15초 안 DOWN / b `SIGSTOP` 15초(Linux) → BUSY 또는 STALE → 회복 UP·`confirmed_cause` | 통합 | F-S28, C-320 |
+| T-SV-399 | (C-320) 바뀌는 기존 기대값 목록 = 구현 갈래 지시서 표(InstanceStateMachineTest, T-SV-022·022a·023, OutageIT, ClockSkewIT, ConfigValidation 단위, T-SV-020e·시드 `outage.ts`, T-E2E-dashboard-5, ConnectionTransportTest). 리뷰가 단언 수 감소 0을 확인 | 리뷰 | C-320 |
+
+**보안(SEC-125~129)**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SEC-121a~c | (SEC-125) 새 채널 비밀값(`security/alert/NewChannelSecretsSecurityTest`): a PG 덤프에 심은 URL·봇 토큰·커뮤니티·v3 암호·비밀 헤더 평문 0 / b GET 마스킹 / c rekey 뒤 복호화·이전 키 제거 | 보안 | SEC-125 |
+| T-SEC-122a~b | (SEC-125) 서버 로그·예외·`notification_deliveries`·진단 번들에 위 비밀값 0(Telegram 경로 토큰 포함, 실패·재시도 경로 포함) | 보안 | SEC-125 |
+| T-SEC-123a~d | (SEC-126) 목적지 검증: a 4종 × 금지 대역 10종 422 / b 저장·수정·시험·실제 전송 4지점 / c 리다이렉트 미추종 / d URL·헤더 변수 거부 | 보안 | SEC-126 |
+| T-SEC-124a~c | (SEC-126) SNMP: a MD5·DES·noAuthNoPriv 거부 / b v2c·SHA-1·authNoPriv 경고와 저장 / c 서버 UDP 수신 소켓 없음(채널 때문에 여는 포트 0) | 보안 | SEC-126 |
+| T-SEC-125a~d | (SEC-127) 본문 템플릿: a 형식별 이스케이프 벡터(JSON 따옴표·역슬래시·제어 문자, form 퍼센트, text 제어 문자) / b 문법 밖(`{{#if}}` 등) 422 / c 악성 견본 값 렌더 검사 / d 16KiB 초과 422 | 보안 | SEC-127 |
+| T-SEC-126a~c | (SEC-128) 액티브 바인드: a 시드 센티널 바인드가 WS·목록·서버 로그에 0 / b 단건 REST 권한별(`full`은 `pii.view`만, 그 밖 `step_detail_restricted`) / c 열람 감사 `SENSITIVE_VIEW active_binds` | 보안 | SEC-128 |
+| T-SEC-127a~c | (SEC-128) 부분 프로파일: a 조회자 403 / b `command_results` 평문 0 / c 열람 감사 | 보안 | SEC-128 |
+| T-SEC-128 | (SEC-128) JDBC 자원 문제 데이터(step·이벤트·메트릭·API)에 바인드·원문 SQL 센티널 0 | 보안 | SEC-128 |
+| T-SEC-129a~d | (SEC-129) 브라우저(Playwright): a 알림 중 외부 요청 0·서비스 워커 등록 0 / b 규칙 이름 XSS 시드가 데스크톱 알림·`aria-live`에 텍스트로 / c 볼 수 없는 앱 알림 소리·통지 0 / d 브라우저 저장소에 알림 내용 없음 | 보안 | SEC-129 |
+| T-SEC-130 | (SEC-129) 생존 판정 중 서버의 앱 호스트 방향 연결 0(서버 프로세스 아웃바운드 연결 감시, 인스턴스 DOWN·BUSY 경로 포함) | 보안 | SEC-129, N-17 |
+
+**UI·API·E2E**
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-360~364 | (C-313) 소리(`features/alerts/sound/*.test.ts`, 가짜 `AudioContext`): 360 사건별 소리 표 / 361 조건(심각도·점검·억제·범위) / 362 반복 `repeat_s`·ACK 멈춤 / 363 자동 재생 차단 알약·`resume()` / 364 기기 음소거 `argos.ui.alertMute` | 컴포넌트 | F-S06, C-313 |
+| T-UI-365~367 | (C-313) 탭 하나만 울림: 365 Web Locks 지도자 / 366 `BroadcastChannel` 나눔 / 367 둘 다 없을 때 `event_id` 30초 표식 | 컴포넌트 | C-313 |
+| T-UI-368~371 | (C-313) 데스크톱 알림: 368 권한 요청은 사용자 클릭에서만 / 369 제목·본문 ≤ 200자·`tag`·심각 `requireInteraction` / 370 클릭 딥링크 / 371 텍스트만(SafeText 규칙) | 컴포넌트 | C-313, SEC-129 |
+| T-UI-372~373 | (C-313) 내 계정 설정 카드: 372 폼·검증·저장 / 373 권한 상태 표시(허용·차단·미정) | 컴포넌트 | C-313 |
+| T-UI-374~375 | (C-314) 상황판: 374 소리 배지 3상태 / 375 확인 안 된 심각 반복 | 컴포넌트 | F-U21, C-314 |
+| T-UI-376~380 | (C-315~C-318) 채널 폼: 376 Teams / 377 Telegram(토큰 재입력·표시 안 함) / 378 SNMP(엔진 ID 복사·v2c 경고·약한 알고리즘 비활성) / 379 템플릿 웹훅(변수 삽입·미리보기 텍스트 표시) / 380 저장 뒤 DOM에 비밀 0 | 컴포넌트 | C-315, SEC-125 |
+| T-UI-381~384 | (C-310) JDBC: 381 SQL 통계 `tab=jdbc-issues` 표 / 382 트랜잭션 상세 경고 알약·`JDBC_ISSUE` 행·획득 스택 / 383 XLog 필터 칩 `jdbc_issue` / 384 빈 상태·`retention_exceeded` | 컴포넌트 | C-310 |
+| T-UI-385~388 | (C-319) 액티브: 385 세그먼트 `view=all\|sql\|http` / 386 실행 중 SQL 열(경과·대상·행 수·바인드는 단건 응답만) / 387 `step_detail_restricted` 표시 / 388 부분 프로파일 열기·`approximate`·`running` 표시 | 컴포넌트 | F-U04, C-319 |
+| T-UI-389~392 | (C-321) 상태 표시: 389 `StatusBadge` STALE '다운 의심'·BUSY '바쁨'·툴팁 원인 / 390 모르는 값 '알 수 없음' / 391 최악 순서·UP 수 / 392 차트 `pauses[]` 빗금 띠 ≠ `outages[]` | 컴포넌트 | F-S28, C-321 |
+| T-UI-393 | (C-314) 상단 바 스피커 단추: 사용자 소리가 켜졌을 때만 보이고 `aria-pressed`로 음소거 상태, 자동 재생 차단이면 알약(`alerts/sound/AlertSoundController.test.tsx`) | 컴포넌트 | C-314 |
+| T-UI-394~399 | 예약 | - | - |
+| T-API-360~363 | (DSN-14-21) 가산 계약: 360 인스턴스 `state` BUSY·`state_cause`·`state_since`·`liveness` / 361 `collection-health` `pauses[]` / 362 `/auth/me/preferences` / 363 채널 종류 4개 설정 스키마 | 계약 | DSN-14-21 |
+| T-API-364~366 | (DSN-14-21) 364 `/apps/{id}/jdbc-issues` / 365 단건 액티브·목록 가산 필드 / 366 명령 `active_profile` 결과 형식 | 계약 | DSN-14-21 |
+| T-API-367~369 | 예약 | - | - |
+| T-E2E-jdbc-issues-1~4 | (C-310) 실서버 스택 + 실제 에이전트(shop-boot3 `/api/jdbc-fault`): 자원 문제 탭 = API, 트랜잭션 상세 step, XLog 필터, 1366×768 | E2E | F-A03, C-310 |
+| T-E2E-alert-sound-1~5 | (C-313·C-314) 실서버 알림 → 소리 호출(가짜 `AudioContext` 주입)·데스크톱 알림(권한 허용 컨텍스트)·탭 2개 중 1개만·상황판 반복·외부 요청 0 | E2E | C-313, SEC-129 |
+| T-E2E-notify-channels-1~4 | (C-315) 채널 화면 4종 생성·시험 전송 → 루프백 가짜 수신기(`e2e/fixtures/fakeReceivers.ts` 확장, SNMP는 Node `dgram` 수신만) 수신·마스킹 표시 | E2E | C-315 |
+| T-E2E-active-detail-1~3 | (C-319) 액티브 세그먼트·실행 중 SQL·부분 프로파일(실제 에이전트, 호스트 JVM 시험은 e2e:docker 안 skip) | E2E | F-U04, C-319 |
+| T-E2E-instance-liveness-1~4 | (C-321) 1 실제 에이전트 강제 종료 → '다운 의심' 즉시·DOWN ≤ 20초 / 2 시드 프록시 정지 → 12초 안 '다운 의심' / 3 BUSY 스텁 WS 표시·빗금 띠 / 4 T-E2E-dashboard-5 갱신 라벨 | E2E | F-S28, C-321 |
+| T-E2E-ops-visual-30~33 | 시각 기준 이미지(e2e:docker 전용): 채널 폼·자원 문제 탭·액티브 세그먼트·상태 배지 | E2E | C-308 |

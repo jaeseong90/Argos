@@ -80,7 +80,8 @@ objects with the run's label.
   the passwords are psql variables on stdin. 0.5 GiB.
 - **ClickHouse**: `deploy/clickhouse/image.properties`, with `config.d/argos.xml` and
   `users.d/argos.xml` mounted read-only. The per-run CSPRNG passwords are passed as the SHA-256
-  `from_env` variables of `users.d`. 2 GiB, with the RAM variables of that limit.
+  `from_env` variables of `users.d`. 1.5 GiB (2 GiB before the monitored targets of seeds (f) and
+  (g)), with the RAM variables of that limit.
 - **Server**: `server/build/libs/argos-server-<version>.jar`, which carries `ui/dist` under
   `static/`, runs on the Jib base JRE (`ServerImage.BASE_IMAGE`) as uid 10001.
   - Configuration comes only from the documented short names and `*_FILE` secrets.
@@ -89,8 +90,10 @@ objects with the run's label.
   - The public URL is the URL the browser uses (`http://127.0.0.1:<port>`). Chromium treats it as
     a secure context, so the Secure cookies work and `cookie.secure` stays on.
   - gRPC is plaintext only through the collector's test settings.
-  - 1.25 GiB (heap 768 MiB). The stack totals 3.75 GiB; with the Playwright container of
-    `e2e:docker` (1.25 GiB) a run stays at 5 GiB.
+  - 1.25 GiB (heap 768 MiB). With the monitored targets (a PostgreSQL target 192 MiB, three
+    snmpsim devices 80 MiB each, a 32 MiB trap sender for a few seconds) the stack totals 3.71 GiB;
+    with the Playwright container of `e2e:docker` (1.25 GiB) a run stays at 4.96 GiB, under 5 GiB
+    (`STACK_MEMORY_BYTES`, checked by `stack.test.ts`).
   - Ready when `/actuator/health/readiness` on the management port is UP. That check includes the
     migrations.
   - Refused before anything starts when the jar has no `BOOT-INF/classes/static/index.html` (built
@@ -200,7 +203,42 @@ The manifest is `ui/e2e/.stack/seed-manifest.json`, typed by `e2e/stack/manifest
      range. The second one's title is an XSS seed payload. The setup checks them through
      `GET /apps/{appId}/events` and records them in the manifest's `events` (the XLog event
      markers and deep link 4, WO-33).
-5. **Alert** (WO-25, `e2e/stack/seed/alerts.ts`): after the resolution the operator creates one
+5. **Monitored targets** (ADR-0011 C-306 and C-307), started with the traffic seed and awaited
+   after the alert seed (one administrator API session of their own; neither fails the setup, a
+   failure goes into `missing_optional` with its reason and the specs fail with it). Their secret
+   and generated files are in `ui/e2e/.stack/<run>/targets/` (0600, not mounted into the server,
+   deleted at teardown); `session.json` timings `seed_dbm_s`, `seed_ndm_s` and
+   `seed_targets_extra_s` (what they added beyond the traffic and alert seeds).
+   - **(f) Database target** (`e2e/stack/seed/dbmTarget.ts`, manifest `dbm`, category
+     `dbm_target`): a PostgreSQL container of the stack's pinned image (label, prefix and network
+     of the stack, no published port, 192 MiB) with `pg_stat_statements` preloaded. Its superuser
+     password is random per run and reaches it through a 0600 env file. The setup loads a small
+     `shop` schema, runs the setup SQL of `GET /admin/integrations/install-sql` (the monitoring
+     account's random password on psql's stdin only), registers it with
+     `POST /admin/integrations/targets` (host = the container name), starts pgbench (two prepared
+     statements, 10 per second) and one session holding a row lock plus one waiting for it, and
+     waits until the collection items are ok, the busiest statement and an activity snapshot are
+     there. `specs/dbm.spec.ts` (T-E2E-dbm-1 .. 6) runs on it.
+   - **(g) Network devices** (`e2e/stack/seed/ndmDevices.ts`, manifest `ndm`, categories
+     `ndm_devices` and `ndm_traps`): the snmpsim test image (`test/ndm/snmpsim`, built by the
+     setup, cached) runs three devices on the stack network: `router` (cisco-ios over SNMPv3, the
+     two passphrases random per run in a 0600 env file, ping `auto`), `firewall`
+     (fortinet-fortigate over SNMPv2c, community = recording name) and `xss` (a per-run copy of
+     cisco-ios whose sysDescr, sysName, sysContact, sysLocation, two ifAlias values and the LLDP
+     neighbour strings are XSS seed payloads, bind-mounted read-only). The server reaches their
+     private addresses, so the loopback development key is not used. The setup turns trap
+     reception on with plain device strings (`PUT /admin/network/traps/settings`), creates one
+     credential per device (scope = the network's subnet) and the devices through
+     `/admin/network/*`, and waits for each first poll (state up, interfaces known). The firewall
+     container then sends, with net-snmp's `snmptrap` to the server container's port 9162 (no
+     external network), a coldStart, the same linkDown three times and an enterprise trap with an
+     XSS string varbind; a short-lived container of the same image sends one coldStart from an
+     address that is no device (an unmatched trap). `specs/network.spec.ts` (T-E2E-ndm-1 .. 18,
+     T-SEC-120a (E2E)) and `required/ndm.yaml` (T-E2E-ndm-40 .. 52) run on them. T-E2E-ndm-16 ..
+     18 pause the XSS device's container (`docker pause`, Docker CLI on the host: skipped inside
+     `e2e:docker`) and keep the recommended rules they applied: a deleted template rule is not
+     created again, so do not delete them on a reused stack.
+6. **Alert** (WO-25, `e2e/stack/seed/alerts.ts`): after the resolution the operator creates one
    rule on the primary app through `POST /alerts/rules` (`error_rate`, window `1h` so the
    ClickHouse provider reads the generator's 1-minute rollups, `for 0s`, `min_samples 1`,
    `warmup_grace 0s`, warn `>= 0`, no channel). It polls `GET /alerts/events?state=FIRING&rule=<id>` for up to 90 s and
@@ -324,6 +362,23 @@ error states and T-E2E-dumps-30 with the real agent (shop-boot3, `SAMPLE_VT=true
 baselines T-E2E-dumps-40/41 are in `specs/screenshots.spec.ts`. The active screen's stack and dump
 actions are T-E2E-active-8, -9 and -30 on the same feed. Partial run (about 8 min plus 2 to 4 min of stack start and seed):
 `corepack pnpm e2e:stack --grep "T-E2E-dumps|T-E2E-active"`.
+
+The network device screens (ADR-0011 C-307) have `required/ndm.yaml` (docs/05 §2.12-1 to 2.12-13,
+proposed, `T-E2E-ndm-40..52`; C-307 is in `RUNNING_OWNERS` since seed (g) gives them devices) and
+`required/ndmChecks.ts`: the summary tiles and device rows against the latest answer of the list
+they show (it refreshes every 15 s), the device header and every tab, the interface page, the trap
+list with seeded OIDs and the varbinds of a detail, the profiles in use, the administrator page
+(device and credential sets, no SNMP secret in the page or the credential answer, the listener),
+the overview line, and the XSS device's strings shown as text without overflow. Trap and event
+screens are opened with an absolute range around the seed times, so a reused stack still finds
+them. `specs/network.spec.ts` (T-E2E-ndm-1 to 18, T-SEC-120a (E2E)) adds the per-role tabs, the
+1366x768 layout and axe, the trap dedup summary (`×2` for the three linkDown traps, written after
+the 60 s window), the coldStart reboot event, the unmatched traps of the administrator, and the
+serial alert block 16 to 18 (pause the XSS device, `ndm_device_down` fires, `ndm_snmp_unresponsive`
+is held by inhibition, unpause, both resolve). The database target (ADR-0011 C-306) runs
+`specs/dbm.spec.ts` (T-E2E-dbm-1..6) on seed (f); `required/dbm.yaml` is still `test.fixme`.
+Partial run (stack start and seeds about 3 to 5 min, the alert block about 5 to 10 min):
+`corepack pnpm e2e:stack --grep "T-E2E-dbm|T-E2E-ndm|T-SEC-120"`.
 
 ## Async work (WO-15)
 

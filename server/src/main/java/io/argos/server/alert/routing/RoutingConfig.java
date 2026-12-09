@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The notification policies and inhibition rules the alert engine applies (ADR-0010 C-274), an
@@ -297,20 +298,64 @@ public record RoutingConfig(List<NotificationPolicy> policies, List<InhibitionRu
    */
   public Optional<Inhibition> inhibition(
       Map<String, String> labels, String selfKey, List<ActiveAlertLabels> active) {
+    return inhibition(labels, selfKey, active, null);
+  }
+
+  /**
+   * The relation between network devices that the topology inhibition rule {@link
+   * InhibitionRule#DEPENDS_ON_ID} requires (docs/24 section 10, PD-4): implemented by network
+   * device monitoring from the administrator dependencies; called on the engine thread, so it
+   * answers from memory.
+   */
+  public interface DeviceRelation {
+
+    /**
+     * Whether the device with display name {@code device} depends on the device {@code upstream},
+     * directly or through at most 8 levels of administrator dependencies.
+     */
+    boolean dependsOn(String device, String upstream);
+  }
+
+  /**
+   * As {@link #inhibition(Map, String, List)}; the rule {@link InhibitionRule#DEPENDS_ON_ID}
+   * additionally needs the target's {@code device} to depend on the source's {@code device} under
+   * {@code relation}, and without a relation it inhibits nothing.
+   */
+  public Optional<Inhibition> inhibition(
+      Map<String, String> labels,
+      String selfKey,
+      List<ActiveAlertLabels> active,
+      @Nullable DeviceRelation relation) {
     List<InhibitionRule> rules = inhibitionsTargeting(labels);
     if (rules.isEmpty()) {
       return Optional.empty();
     }
     for (InhibitionRule r : rules) {
+      boolean topology = InhibitionRule.DEPENDS_ON_ID.equals(r.id());
+      if (topology && relation == null) {
+        continue;
+      }
       for (ActiveAlertLabels a : active) {
         if (a.key().equals(selfKey) || a.eventId() == null) {
           continue;
         }
-        if (r.inhibits(a.labels(), labels)) {
+        if (r.inhibits(a.labels(), labels)
+            && (!topology || dependsOn(relation, labels, a.labels()))) {
           return Optional.of(new Inhibition(a, r));
         }
       }
     }
     return Optional.empty();
+  }
+
+  private static boolean dependsOn(
+      @Nullable DeviceRelation relation, Map<String, String> target, Map<String, String> source) {
+    String device = target.get("device");
+    String upstream = source.get("device");
+    return relation != null
+        && device != null
+        && upstream != null
+        && !device.equals(upstream)
+        && relation.dependsOn(device, upstream);
   }
 }

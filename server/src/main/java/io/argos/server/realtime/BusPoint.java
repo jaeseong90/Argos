@@ -13,9 +13,29 @@ package io.argos.server.realtime;
  * @param instanceId {@code instance_id}
  * @param serviceId {@code service_id} (unsigned 64 bits)
  * @param kind the ClickHouse {@code kind} number: 1 HTTP, 2 BATCH, 3 MESSAGE
+ * @param jdbcIssues {@code jdbc_issues} (ADR-0011 C-310): JdbcIssueKind bits, 0 when none
  */
 public record BusPoint(
-    long txId, long tsMs, int elapsedMs, boolean error, int instanceId, long serviceId, int kind) {
+    long txId,
+    long tsMs,
+    int elapsedMs,
+    boolean error,
+    int instanceId,
+    long serviceId,
+    int kind,
+    int jdbcIssues) {
+
+  /** A point without JDBC resource issues (the columns before ADR-0011 C-310). */
+  public BusPoint(
+      long txId,
+      long tsMs,
+      int elapsedMs,
+      boolean error,
+      int instanceId,
+      long serviceId,
+      int kind) {
+    this(txId, tsMs, elapsedMs, error, instanceId, serviceId, kind, 0);
+  }
 
   /** Status of a normal point. */
   public static final int NORMAL = 0;

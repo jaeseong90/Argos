@@ -217,6 +217,10 @@ public final class RollupRebuilder {
       String source = selects.sourceTable(table).orElse("");
       String key = rawRetentionKey(source);
       int days = params.retention(key);
+      if (source.startsWith("dbm_")) {
+        // The DBM raw tables keep a fixed TTL whatever raw-days says (ADR-0011 C-306).
+        days = Math.min(days, DBM_RAW_DAYS);
+      }
       if (!plan.day().plusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().isAfter(now)) {
         refused.add(table + " (source " + source + ", retention." + key + " " + days + " days)");
       }
@@ -247,6 +251,9 @@ public final class RollupRebuilder {
               + "; a rebuild would drop the expired rows from the rollup");
     }
   }
+
+  /** Days the DBM raw tables keep their rows (fixed TTL of V007, ADR-0011 C-306). */
+  static final int DBM_RAW_DAYS = 15;
 
   /** The retention key of a raw table (13 §8). */
   static String rawRetentionKey(String rawTable) {

@@ -50,13 +50,23 @@ class SecretFieldTest {
             "apps.user_id_salt_enc",
             "heap_dumps.key_enc",
             "crash_reports.body_enc",
-            "integration_targets.password_enc");
+            "integration_targets.password_enc",
+            "ndm_credentials.community_enc",
+            "ndm_credentials.auth_key_enc",
+            "ndm_credentials.priv_key_enc");
     assertThat(SecretField.HEAP_DUMP_KEY.aad(id.toString())).isEqualTo("heap_dumps:key_enc:" + id);
     // ADR-0010 C-282 (2): a crash report body, row id the report id.
     assertThat(SecretField.CRASH_REPORT.aad("42")).isEqualTo("crash_reports:body_enc:42");
     // ADR-0011 C-295 (4): a monitored database's password, row id the target id.
     assertThat(SecretField.INTEGRATION_PASSWORD.aad(id.toString()))
         .isEqualTo("integration_targets:password_enc:" + id);
+    // ADR-0011 C-307 (2): SNMP credentials, row id the credential id.
+    assertThat(SecretField.NDM_COMMUNITY.aad(id.toString()))
+        .isEqualTo("ndm_credentials:community_enc:" + id);
+    assertThat(SecretField.NDM_AUTH_KEY.aad(id.toString()))
+        .isEqualTo("ndm_credentials:auth_key_enc:" + id);
+    assertThat(SecretField.NDM_PRIV_KEY.aad(id.toString()))
+        .isEqualTo("ndm_credentials:priv_key_enc:" + id);
   }
 
   @Test

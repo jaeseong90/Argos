@@ -20,7 +20,10 @@ import net.bytebuddy.matcher.ElementMatcher;
  * <ul>
  *   <li>{@code com.zaxxer.hikari.pool.HikariPool.<init>} exit: {@code PoolKind.HIKARI}.
  *   <li>{@code org.apache.tomcat.jdbc.pool.ConnectionPool.<init>} exit: {@code
- *       PoolKind.TOMCAT_JDBC}.
+ *       PoolKind.TOMCAT_JDBC}; {@code setupConnection(PooledConnection)} exit and {@code
+ *       returnConnection(PooledConnection)} enter: the lent JDK proxy and its return for the JDBC
+ *       resource tracking (10 §20.1, ADR-0011 C-309, {@code Tracer.jdbcPoolLent}, {@code
+ *       jdbcPoolReturned}).
  *   <li>{@code org.apache.commons.dbcp2.BasicDataSource.createDataSource()} exit (the moment the
  *       pool exists; called again by every {@code getConnection()}, registered once): {@code
  *       PoolKind.DBCP2}.

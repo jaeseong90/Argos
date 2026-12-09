@@ -24,7 +24,15 @@ class AgentShadingTest {
   @DisplayName("T-BLD-005 the protocol and the whole gRPC stack are relocated below the shaded prefix")
   fun relocated() {
     assertThat(AgentShading.RELOCATED_PACKAGES)
-      .contains("io.argos.proto", "io.grpc", "io.netty", "com.google.protobuf", "com.google.common", "io.perfmark")
+      .contains(
+        "io.argos.proto",
+        "io.argos.sql",
+        "io.grpc",
+        "io.netty",
+        "com.google.protobuf",
+        "com.google.common",
+        "io.perfmark",
+      )
     assertThat(AgentShading.RELOCATED_PACKAGES).doesNotHaveDuplicates()
     assertThat(AgentShading.RELOCATED_PACKAGES).noneMatch { it.startsWith(AgentShading.OWN_PACKAGES[0] + ".") }
     assertThat(AgentShading.PROPERTY_STRING_POLICY).isEqualTo(RelocatedStringPolicy.RELOCATED)

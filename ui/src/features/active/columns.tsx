@@ -69,7 +69,7 @@ export function StateCell({
 }) {
   const state = activeState(item.state);
   const label = state === null ? t('active:state.unknown') : t(STATE_LABEL_KEYS[state]);
-  const showDetail = state === 'SQL' || state === 'HTTP' || state === 'DBC';
+  const showDetail = state === 'SQL' || state === 'FETCH' || state === 'HTTP' || state === 'DBC';
   return (
     <span
       className="active-state"
@@ -84,7 +84,7 @@ export function StateCell({
       {showDetail ? (
         <SafeText
           value={item.state_detail}
-          mono={state === 'SQL'}
+          mono={state === 'SQL' || state === 'FETCH'}
           className="active-state__detail"
           data-testid={`active-cell-state-detail-${item.tx_id}`}
         />

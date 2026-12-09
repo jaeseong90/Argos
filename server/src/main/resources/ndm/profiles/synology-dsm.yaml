@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for SYNOLOGY-SYSTEM-MIB (https://oidref.com/1.3.6.1.4.1.6574.1),
+# SYNOLOGY-DISK-MIB (https://oidref.com/1.3.6.1.4.1.6574.2.1.1), SYNOLOGY-RAID-MIB
+# (https://oidref.com/1.3.6.1.4.1.6574.3.1.1); net-snmp UCD-SNMP-MIB and RFC 2790 through ucd;
+# IANA PEN 6574. DSM reports the net-snmp sysObjectID with "synology" in sysDescr.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: synology-dsm
+version: 1
+description: >-
+  Synology NAS (DSM): CPU, memory and load (net-snmp), system, power and fan state, temperature,
+  disks (status, health, temperature, remaining life) and RAID volumes (status, size, usage).
+extends: [ucd]
+match:
+  sys_object_id: ["1.3.6.1.4.1.8072.3.2.10", "1.3.6.1.4.1.6574.*"]
+  sys_descr_contains: ["synology"]
+device:
+  vendor: synology
+  type: storage
+metadata:
+  os_name:
+    value: DSM
+  model:
+    oid: 1.3.6.1.4.1.6574.1.5.1.0                # modelName
+  serial:
+    oid: 1.3.6.1.4.1.6574.1.5.2.0                # serialNumber
+  os_version:
+    oid: 1.3.6.1.4.1.6574.1.5.3.0                # version, e.g. "DSM 7.2-64570"
+    extract: '([\d.]+-\d+)'
+metrics:
+  - name: snmp_synology_system_status
+    source: "SYNOLOGY-SYSTEM-MIB::systemStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.1.1
+    scalar: 1.3.6.1.4.1.6574.1.1.0
+    kind: gauge
+    status_map: { 1: ok, 2: critical }             # Normal(1), Failed(2)
+  - name: snmp_temperature_celsius
+    source: "SYNOLOGY-SYSTEM-MIB::temperature"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.1.2
+    scalar: 1.3.6.1.4.1.6574.1.2.0
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        value: system
+  - name: snmp_psu_status
+    source: "SYNOLOGY-SYSTEM-MIB::powerStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.1.3
+    scalar: 1.3.6.1.4.1.6574.1.3.0
+    kind: gauge
+    status_map: { 1: ok, 2: critical }
+    labels:
+      psu:
+        value: system
+  - name: snmp_fan_status
+    source: "SYNOLOGY-SYSTEM-MIB::systemFanStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.1.4.1
+    scalar: 1.3.6.1.4.1.6574.1.4.1.0
+    kind: gauge
+    status_map: { 1: ok, 2: critical }
+    labels:
+      fan:
+        value: system
+  - name: snmp_fan_status
+    source: "SYNOLOGY-SYSTEM-MIB::cpuFanStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.1.4.2
+    scalar: 1.3.6.1.4.1.6574.1.4.2.0
+    kind: gauge
+    status_map: { 1: ok, 2: critical }
+    labels:
+      fan:
+        value: cpu
+  # Disks: Normal(1) Initialized(2) NotInitialized(3) SystemPartitionFailed(4) Crashed(5)
+  - name: snmp_synology_disk_status
+    source: "SYNOLOGY-DISK-MIB::diskStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.2.1.1.5
+    table: 1.3.6.1.4.1.6574.2.1
+    column: 1.3.6.1.4.1.6574.2.1.1.5
+    kind: gauge
+    status_map: { 1: ok, 2: ok, 3: warning, 4: critical, 5: critical }
+    labels:
+      disk:
+        column: 1.3.6.1.4.1.6574.2.1.1.2           # diskID
+  - name: snmp_temperature_celsius
+    source: "SYNOLOGY-DISK-MIB::diskTemperature"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.2.1.1.6
+    table: 1.3.6.1.4.1.6574.2.1
+    column: 1.3.6.1.4.1.6574.2.1.1.6
+    kind: gauge
+    unit: celsius
+    labels:
+      disk:
+        column: 1.3.6.1.4.1.6574.2.1.1.2
+  - name: snmp_synology_disk_remaining_life_percent
+    source: "SYNOLOGY-DISK-MIB::diskRemainLife"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.2.1.1.11
+    table: 1.3.6.1.4.1.6574.2.1
+    column: 1.3.6.1.4.1.6574.2.1.1.11
+    kind: gauge
+    unit: percent
+    labels:
+      disk:
+        column: 1.3.6.1.4.1.6574.2.1.1.2
+  # Disk health (DSM 7.1 and later): Normal(1) Warning(2) Critical(3) Failing(4)
+  - name: snmp_synology_disk_health_status
+    source: "SYNOLOGY-DISK-MIB::diskHealthStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.2.1.1.13
+    table: 1.3.6.1.4.1.6574.2.1
+    column: 1.3.6.1.4.1.6574.2.1.1.13
+    kind: gauge
+    status_map: { 1: ok, 2: warning, 3: critical, 4: critical }
+    labels:
+      disk:
+        column: 1.3.6.1.4.1.6574.2.1.1.2
+  # RAID: Normal(1), 2..10 in progress (repairing, migrating, expanding, ...), Degrade(11), Crashed(12)
+  - name: snmp_synology_raid_status
+    source: "SYNOLOGY-RAID-MIB::raidStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.3.1.1.3
+    table: 1.3.6.1.4.1.6574.3.1
+    column: 1.3.6.1.4.1.6574.3.1.1.3
+    kind: gauge
+    status_map: { 1: ok, 2: warning, 3: warning, 4: warning, 5: warning, 6: warning, 7: warning, 8: warning, 9: warning, 10: warning, 11: critical, 12: critical }
+    labels:
+      raid:
+        column: 1.3.6.1.4.1.6574.3.1.1.2           # raidName
+  # Volumes replace the HOST-RESOURCES storage rows inherited through ucd (same name and label key).
+  - name: snmp_storage_total_bytes
+    source: "SYNOLOGY-RAID-MIB::raidTotalSize"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.3.1.1.5
+    table: 1.3.6.1.4.1.6574.3.1
+    column: 1.3.6.1.4.1.6574.3.1.1.5
+    kind: gauge
+    unit: bytes
+    labels:
+      storage:
+        column: 1.3.6.1.4.1.6574.3.1.1.2
+  - name: snmp_storage_used_bytes
+    source: "SYNOLOGY-RAID-MIB::raidTotalSize - raidFreeSize"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.3.1.1.4
+    table: 1.3.6.1.4.1.6574.3.1
+    column: 1.3.6.1.4.1.6574.3.1.1.5
+    kind: gauge
+    unit: bytes
+    transform: difference
+    difference: { minuend: 1.3.6.1.4.1.6574.3.1.1.5, subtrahend: 1.3.6.1.4.1.6574.3.1.1.4 }
+    labels:
+      storage:
+        column: 1.3.6.1.4.1.6574.3.1.1.2
+  - name: snmp_storage_utilization_percent
+    source: "SYNOLOGY-RAID-MIB::raidFreeSize / raidTotalSize"
+    ref: https://oidref.com/1.3.6.1.4.1.6574.3.1.1.4
+    table: 1.3.6.1.4.1.6574.3.1
+    column: 1.3.6.1.4.1.6574.3.1.1.4
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.6574.3.1.1.5, free: 1.3.6.1.4.1.6574.3.1.1.4 }
+    labels:
+      storage:
+        column: 1.3.6.1.4.1.6574.3.1.1.2

@@ -5,11 +5,13 @@ import io.argos.server.alert.api.AlertNotification;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.UUID;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -37,10 +39,11 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>{@code alert.labels} and {@code items[].labels} (ADR-0010 C-274 (5)) are additive: the schema
  * version stays 1. A test message has empty labels. ADR-0010 C-285 adds, also additively, {@code
- * items[].notice} ({@code after_maintenance}, {@code ack_expired}, {@code escalation}, or absent),
- * {@code items[].repeat} (the renotification number, absent for 0), {@code alert.escalation_step}
- * (absent for anything but an escalation step) and {@code ack_link} (the acknowledgement dialog,
- * absent for a RESOLVED notice).
+ * items[].notice} ({@code after_maintenance}, {@code ack_expired}, {@code escalation}; ADR-0011
+ * C-320 adds {@code confirmed_gc_pause}, {@code confirmed_stall}, {@code confirmed_reconnect} on
+ * the RESOLVED of an instance alert; or absent), {@code items[].repeat} (the renotification number,
+ * absent for 0), {@code alert.escalation_step} (absent for anything but an escalation step) and
+ * {@code ack_link} (the acknowledgement dialog, absent for a RESOLVED notice).
  *
  * @param kind lower-case kind
  * @param severity {@code warn} or {@code critical}
@@ -152,6 +155,79 @@ public record ChannelMessage(
         0,
         link,
         Map.of());
+  }
+
+  /** The event id of the sample item ({@link #sample}). */
+  public static final UUID SAMPLE_EVENT_ID =
+      UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+  /** The rule id of the sample item ({@link #sample}). */
+  public static final UUID SAMPLE_RULE_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
+
+  /** The time of the sample item ({@link #sample}). */
+  public static final Instant SAMPLE_AT = Instant.parse("2026-01-01T00:00:00Z");
+
+  /**
+   * The test message of the channel types of ADR-0011 C-315 (12 §5.14.2 "시험 전송은 고정 견본 값"): kind
+   * {@code test} with one item of fixed sample values, so that a Teams card, a Telegram text, an
+   * SNMP trap and a templated body look as a real notification does. Also the values of {@code POST
+   * /alerts/channels/template-preview}.
+   *
+   * @param channelName the channel's name, or null (preview)
+   * @param publicUrl {@code argos.web.public-url}, or null: the links are left out
+   */
+  public static ChannelMessage sample(String channelName, String publicUrl) {
+    String base = publicUrl == null ? null : publicUrl.replaceAll("/+$", "");
+    String link = base == null ? null : base + "/alerts";
+    String ack = base == null ? null : base + "/alerts?alert=" + SAMPLE_EVENT_ID + "&action=ack";
+    Map<String, String> v = new LinkedHashMap<>();
+    v.put("app", "sample-app");
+    v.put("env", "prod");
+    v.put("instance", "sample-app-1");
+    v.put("service", "GET /api/orders");
+    v.put("host", "app-host-1");
+    v.put("metric", "response_time_p95");
+    v.put("value", "1520 ms");
+    v.put("threshold", "1000 ms");
+    v.put("severity", "warn");
+    v.put("duration", "5m");
+    v.put("started_at", "2026-01-01 00:00:00 +00:00");
+    v.put("rule", "Sample alert rule");
+    if (link != null) {
+      v.put("link", link);
+      v.put("ack_link", ack);
+    }
+    AlertNotification.Item item =
+        new AlertNotification.Item(
+            SAMPLE_EVENT_ID,
+            SAMPLE_RULE_ID,
+            AlertNotification.Kind.FIRING,
+            AlertNotification.Severity.WARN,
+            SAMPLE_AT,
+            v,
+            "Sample alert rule: response_time_p95 1520 ms above 1000 ms on sample-app-1"
+                + " (test notification)",
+            Map.of("team", "sample"));
+    String text =
+        channelName == null
+            ? "This is a sample notification. No alert is firing."
+            : "This is a test notification of the channel \""
+                + channelName
+                + "\". No alert is firing.";
+    return new ChannelMessage(
+        "test",
+        "warn",
+        null,
+        "sample-app",
+        "prod",
+        "Argos test notification",
+        text,
+        List.of(item),
+        0,
+        link,
+        Map.of("team", "sample"),
+        ack,
+        null);
   }
 
   /** The webhook JSON body (UTF-8). */

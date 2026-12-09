@@ -152,7 +152,10 @@ class JdbcModuleTest {
         .containsExactly(
             PrepareStatementAdvice.class.getName(),
             CommitRollbackAdvice.class.getName(),
-            AutoCommitGuardAdvice.class.getName());
+            AutoCommitGuardAdvice.class.getName(),
+            // 10 §20.1, ADR-0011 C-309: JDBC resource tracking.
+            CreateStatementAdvice.class.getName(),
+            ConnectionCloseAdvice.class.getName());
     ElementMatcher<? super MethodDescription> prepare = recorder.methods.get(0);
     assertThat(prepare.matches(method(DriverConnection.class, "prepareStatement", String.class)))
         .isTrue();
@@ -221,7 +224,9 @@ class JdbcModuleTest {
             AddBatchSqlAdvice.class.getName(),
             StatementStateAdvice.class.getName(),
             GetResultSetAdvice.class.getName(),
-            SetParameterAdvice.class.getName());
+            SetParameterAdvice.class.getName(),
+            // 10 §20.1, ADR-0011 C-309: JDBC resource tracking.
+            StatementCloseAdvice.class.getName());
     ElementMatcher<? super MethodDescription> prepared = recorder.methods.get(0);
     ElementMatcher<? super MethodDescription> plain = recorder.methods.get(1);
     ElementMatcher<? super MethodDescription> setter = recorder.methods.get(5);

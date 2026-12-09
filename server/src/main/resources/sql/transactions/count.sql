@@ -18,6 +18,7 @@ WHERE kind IN {kinds:Array(String)}
   AND (length({instances:Array(UInt32)}) = 0 OR instance_id IN {instances:Array(UInt32)})
   AND (length({statuses:Array(UInt16)}) = 0 OR http_status IN {statuses:Array(UInt16)})
   AND ({error:Int8} < 0 OR error = {error:Int8})
+  AND ({jdbc_mask:UInt8} = 0 OR bitAnd(jdbc_issues, {jdbc_mask:UInt8}) != 0)
   AND (length({classes:Array(UInt64)}) = 0 OR error_class_id IN {classes:Array(UInt64)})
   AND ({group:UInt64} = 0 OR error_group_id = {group:UInt64})
   AND ({ip_filter:UInt8} = 0

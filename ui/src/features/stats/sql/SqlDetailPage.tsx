@@ -19,11 +19,13 @@ import { Card } from '../../../components/Card';
 import { CodeBlock } from '../../../components/CodeBlock';
 import { DataTable, type DataTableColumn } from '../../../components/DataTable';
 import { DbTargetName } from '../../../components/DbTargetName';
+import { SafeLink } from '../../../components/SafeLink';
 import { useAppId } from '../../../routes/navigation';
 import { carriedState, CommonQ, type Filter } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 import { formatValue } from '../../../utils/format';
+import { useDbmQueryHrefs } from '../../databases/dbm/apmLinks';
 import { BreakdownTable } from '../common/BreakdownTable';
 import { EstimatedBadge } from '../common/cells';
 import { numberColumn } from '../common/columns';
@@ -111,6 +113,9 @@ export function SqlDetailPage() {
   const detail = query.data;
   const id = appId ?? 0;
   const carried = useMemo(() => carriedState(state), [state]);
+  // The DB query page of this statement when database monitoring knows it (ADR-0011 C-306).
+  const dbmIds = useMemo(() => (sqlId === null ? [] : [sqlId]), [sqlId]);
+  const dbmHref = useDbmQueryHrefs(appId, dbmIds, carried).get(sqlId ?? '');
   const ownFilter = useMemo<Filter[]>(
     () => (sqlId === null ? [] : [{ field: 'sql', op: 'eq', value: untrusted(sqlId) }]),
     [sqlId],
@@ -214,10 +219,23 @@ export function SqlDetailPage() {
       refreshing={query.refreshing}
       loadingVariant="chart"
       headerActions={
-        <DetailLinks
-          backHref={sqlListHref(id, carried)}
-          xlogHref={enabled ? xlogHref(id, carried, filters) : null}
-        />
+        <>
+          <DetailLinks
+            backHref={sqlListHref(id, carried)}
+            xlogHref={enabled ? xlogHref(id, carried, filters) : null}
+          />
+          {dbmHref === undefined ? null : (
+            <SafeLink
+              href={dbmHref}
+              onNavigate={(path) => {
+                void navigate(path);
+              }}
+              data-testid="stats-sql-dbm-link"
+            >
+              {t('stats:sql.dbmOpen')}
+            </SafeLink>
+          )}
+        </>
       }
       empty={
         enabled

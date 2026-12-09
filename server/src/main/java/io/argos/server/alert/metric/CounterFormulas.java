@@ -32,7 +32,10 @@ public final class CounterFormulas {
           "system_memory_total_bytes",
           "system_disk_used_bytes",
           "system_disk_total_bytes",
-          "argos_agent_dropped_total");
+          "argos_agent_dropped_total",
+          // ADR-0011 C-310: JDBC resource issues (12 §5.14.1).
+          "jdbc_resource_issues_total",
+          "jdbc_connections_held_long");
 
   private static final Pattern LABEL = Pattern.compile("([a-z_]+)=\"([^\"]*)\"");
 
@@ -100,8 +103,40 @@ public final class CounterFormulas {
       case SYSTEM_DISK_USAGE_RATIO ->
           maxByLabel(series, "system_disk_used_bytes", "system_disk_total_bytes", "mount");
       case ARGOS_AGENT_DROPPED_TOTAL -> sumDelta(series, "argos_agent_dropped_total");
+      case JDBC_CONNECTION_LEAKS -> issues(series, "connection_not_closed", "connection_held_long");
+      case JDBC_COMMIT_MISSING -> issues(series, "commit_missing");
+      case JDBC_STATEMENT_LEAKS -> issues(series, "statement_not_closed", "resultset_not_closed");
+      case JDBC_FETCH_EXCESS -> issues(series, "fetch_excess");
+      case JDBC_CONNECTIONS_HELD_LONG -> {
+        Double held = maxByLabel(series, "jdbc_connections_held_long", null, "pool");
+        yield held != null ? held : (series.isEmpty() ? null : 0.0);
+      }
       default -> null;
     };
+  }
+
+  /** The kind label values of {@code jdbc_resource_issues_total} (ADR-0011 C-310). */
+  static final String JDBC_ISSUES = "jdbc_resource_issues_total";
+
+  /**
+   * The increase of {@code jdbc_resource_issues_total} of the {@code kinds} over the window, summed
+   * over the pools; 0 when the instance sent metrics but no issue of these kinds (the counter
+   * appears with its first issue), null without any series.
+   */
+  private static Double issues(Map<String, SeriesStats> series, String... kinds) {
+    double sum = 0;
+    for (Map.Entry<String, SeriesStats> e : series.entrySet()) {
+      if (!family(e.getKey(), JDBC_ISSUES) || e.getValue().samples() == 0) {
+        continue;
+      }
+      String kind = label(e.getKey(), "kind");
+      for (String k : kinds) {
+        if (k.equals(kind)) {
+          sum += e.getValue().deltaSum();
+        }
+      }
+    }
+    return series.isEmpty() ? null : sum;
   }
 
   /** {@code tomcat_threads_max} summed over the connectors, or null. */

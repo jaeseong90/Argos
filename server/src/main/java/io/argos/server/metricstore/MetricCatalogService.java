@@ -40,8 +40,13 @@ public class MetricCatalogService implements MetricCatalog {
   /** A catalog prefix: the characters of names and label values a picker may type. */
   static final Pattern NAME_PREFIX = Pattern.compile("[a-z0-9_]{0,128}");
 
-  /** Entities considered at most for the visibility of a name list. */
-  static final int MAX_ENTITIES = 20_000;
+  /**
+   * Visible entities a list considers at most for a principal who does not see every entity: every
+   * entity the catalog can hold (50,000 plus 100,000 network interfaces, ADR-0011 C-307 (13) PD-3),
+   * so a principal's entities count however many others exist. Principals who see every entity are
+   * not filtered at all.
+   */
+  static final int MAX_ENTITIES = 150_000;
 
   private final ObjectProvider<EntityRegistry> entities;
   private final ObjectProvider<EntityAccess> access;
@@ -68,8 +73,7 @@ public class MetricCatalogService implements MetricCatalog {
     }
     int max = Math.max(1, Math.min(MetricStoreLimits.MAX_CATALOG_NAMES, limit));
     Map<String, MetricName> out = new TreeMap<>();
-    Collection<Long> visibleEntities =
-        principal == null ? null : visible(principal, repository.entities(MAX_ENTITIES));
+    Collection<Long> visibleEntities = unrestricted(principal) ? null : scoped(principal);
     if (visibleEntities == null || !visibleEntities.isEmpty()) {
       for (MetricSeriesRepository.NameCount n :
           repository.nameCounts(p, kind == null ? null : kind.key(), visibleEntities, max)) {
@@ -117,7 +121,7 @@ public class MetricCatalogService implements MetricCatalog {
       }
       labels.addAll(
           repository.labelKeys(
-              name, principal == null ? null : ids, MetricStoreLimits.MAX_CATALOG_VALUES));
+              name, unrestricted(principal) ? null : ids, MetricStoreLimits.MAX_CATALOG_VALUES));
       reserved.addAll(reservedKeys(findAll(ids).values()));
     } else {
       BaseName base = apm.snapshot().names().get(name);
@@ -169,7 +173,8 @@ public class MetricCatalogService implements MetricCatalog {
           addPrefixed(values, MetricQueryEngine.tag(v, key), p);
         }
       } else {
-        values.addAll(repository.labelValues(name, key, p, principal == null ? null : ids, max));
+        values.addAll(
+            repository.labelValues(name, key, p, unrestricted(principal) ? null : ids, max));
       }
     } else {
       BaseName base = apm.snapshot().names().get(name);
@@ -224,10 +229,37 @@ public class MetricCatalogService implements MetricCatalog {
     return keys;
   }
 
-  /** The visible entities with series of a stored name. */
+  /**
+   * The visible entities with series of a stored name: for a principal who sees every entity the
+   * first {@value MetricStoreLimits#MAX_QUERY_ENTITIES} (their reserved tags; labels are read
+   * without a filter), for another the first that many of its own among all of them.
+   */
   private Collection<Long> entitiesOf(String name, @Nullable ArgosPrincipal principal) {
-    List<Long> ids = repository.entitiesOf(name, MetricStoreLimits.MAX_QUERY_ENTITIES);
-    return principal == null ? ids : visible(principal, ids);
+    if (unrestricted(principal)) {
+      return repository.entitiesOf(name, MetricStoreLimits.MAX_QUERY_ENTITIES);
+    }
+    return visible(principal, repository.entitiesOf(name, MAX_ENTITIES)).stream()
+        .limit(MetricStoreLimits.MAX_QUERY_ENTITIES)
+        .toList();
+  }
+
+  /** Whether the lists of {@code principal} need no entity filter (null: an internal caller). */
+  private boolean unrestricted(@Nullable ArgosPrincipal principal) {
+    if (principal == null) {
+      return true;
+    }
+    EntityAccess a = access.getIfAvailable();
+    return a == null ? principal.hasRole(Role.ADMIN) : a.seesAll(principal);
+  }
+
+  /** The entities a principal who does not see every entity may see (at most MAX_ENTITIES). */
+  private Collection<Long> scoped(ArgosPrincipal principal) {
+    EntityAccess a = access.getIfAvailable();
+    if (a == null) {
+      return Set.of();
+    }
+    Set<Long> ids = a.visibleIds(principal, MAX_ENTITIES);
+    return ids != null ? ids : visible(principal, repository.entities(MAX_ENTITIES));
   }
 
   private Set<Long> visible(ArgosPrincipal principal, Collection<Long> ids) {

@@ -20,6 +20,8 @@ const XLogPushData = z
     instance_id: z.array(z.number().int()).max(MAX_PUSH_ROWS),
     service_id: z.array(Id64).max(MAX_PUSH_ROWS),
     kind: z.array(z.number().int()).max(MAX_PUSH_ROWS),
+    // ADR-0011 C-310: additive, only in a push with a point that has JDBC resource issues.
+    jdbc_issues: z.array(z.number().int()).max(MAX_PUSH_ROWS).optional(),
   })
   .refine(
     (data) => {
@@ -30,7 +32,8 @@ const XLogPushData = z
         data.status.length === n &&
         data.instance_id.length === n &&
         data.service_id.length === n &&
-        data.kind.length === n
+        data.kind.length === n &&
+        (data.jdbc_issues === undefined || data.jdbc_issues.length === n)
       );
     },
     { message: 'columns of different lengths' },

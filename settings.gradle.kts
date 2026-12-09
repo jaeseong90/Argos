@@ -28,6 +28,10 @@ rootProject.name = "argos"
 // Shared protocol definitions (argos.v1) and PROTOCOL_VERSION.
 include(":proto")
 
+// Shared SQL normalizer (ADR-0011 C-297): Java 8, no dependencies; the agent ships it relocated
+// (io.argos.agent.shaded.io.argos.sql), the server uses it for Database Monitoring query signatures.
+include(":sql-normalizer")
+
 // Agent (Java 8 target). One Gradle project per instrumentation package (02 §4.1, 10 §2).
 include(":agent:agent-bootstrap")
 include(":agent:agent-core")

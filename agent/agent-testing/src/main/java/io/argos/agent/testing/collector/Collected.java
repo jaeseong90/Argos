@@ -216,6 +216,12 @@ public interface Collected {
    * @param threadName thread name text (null for 0)
    * @param threadId {@code thread_id}
    * @param virtualThread {@code virtual_thread}
+   * @param stepElapsedMs {@code step_elapsed_ms} (C-319), 0 when not sent
+   * @param stepTargetId {@code step_target_id}
+   * @param stepTarget its text ({@code #<id>} while unknown, null for 0)
+   * @param stepRows {@code step_rows}
+   * @param stepDetail {@code step_detail}, null when empty
+   * @param sqlCount {@code sql_count}
    * @param userId {@code user_id} (null when empty)
    * @param remoteIp {@code remote_ip} as text (null when empty)
    */
@@ -232,7 +238,13 @@ public interface Collected {
       long threadId,
       boolean virtualThread,
       String userId,
-      String remoteIp) {}
+      String remoteIp,
+      long stepElapsedMs,
+      long stepTargetId,
+      String stepTarget,
+      long stepRows,
+      String stepDetail,
+      long sqlCount) {}
 
   /**
    * One metric sample.

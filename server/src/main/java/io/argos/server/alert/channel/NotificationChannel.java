@@ -25,8 +25,38 @@ public interface NotificationChannel {
    */
   Outcome send(OpenChannel channel, ChannelMessage message) throws DeliveryException;
 
+  /**
+   * Sends {@code message}, resuming a delivery that takes several requests (a templated webhook
+   * with {@code per_item}, SNMP traps: one per item): the requests {@code progress} counts as
+   * accepted by an earlier attempt are not sent again, so a retry does not repeat them (12
+   * §5.14.2). The default sends the whole message.
+   */
+  default Outcome send(OpenChannel channel, ChannelMessage message, Progress progress)
+      throws DeliveryException {
+    return send(channel, message);
+  }
+
   /** An accepted delivery. */
   record Outcome(Integer statusCode, long durationMs) {}
+
+  /**
+   * The requests of one delivery that the destination accepted, kept across its attempts (one per
+   * delivery, used by one thread at a time).
+   */
+  final class Progress {
+    private final java.util.concurrent.atomic.AtomicInteger accepted =
+        new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Requests accepted so far. */
+    public int accepted() {
+      return accepted.get();
+    }
+
+    /** Counts one more accepted request. */
+    public void accept() {
+      accepted.incrementAndGet();
+    }
+  }
 
   /**
    * A channel with its decrypted configuration, alive for one send. {@link #toString()} hides the

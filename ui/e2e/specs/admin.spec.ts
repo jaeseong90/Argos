@@ -866,7 +866,7 @@ test.describe('administration with a real agent (WO-39)', () => {
         page.getByTestId('admin-confirm-ok').click(),
       );
       await expect(rowOf(table, first.token_id)).toHaveAttribute('data-state', 'revoked');
-      // The session ends; the instance goes STALE (stale-after 20 s on the E2E server) or DOWN.
+      // The session ends; the instance goes STALE (at once without a Bye, ADR-0011 C-320) or DOWN.
       const tile = await expectInstanceTileOfApi(
         page,
         admin,

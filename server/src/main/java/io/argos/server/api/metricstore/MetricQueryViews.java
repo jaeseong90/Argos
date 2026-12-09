@@ -58,8 +58,9 @@ public final class MetricQueryViews {
    *     [A-Za-z0-9_-]}); absent: its position
    * @param name the metric name
    * @param filters tag or label key to accepted values (any of); reserved keys (env, team, service,
-   *     instance, host, db_instance, db_vendor, version) are entity tags, other keys series labels.
-   *     At most 20 keys with 32 values each
+   *     instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor,
+   *     device_type, interface) are entity tags, other keys series labels. At most 20 keys with 32
+   *     values each
    * @param timeAggregation per series within a step: avg (default), sum, min, max, last (min, max
    *     and last for gauges only)
    * @param spaceAggregation across the series of a group: avg (default), sum, min, max, count

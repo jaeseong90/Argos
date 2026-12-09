@@ -198,6 +198,16 @@
   color: var(--color-error-text);
 }
 
+.tx-status--warning {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.tx-jdbc-kind {
+  font-weight: 600;
+}
+
 .tx-status > span:empty {
   display: none;
 }
@@ -918,6 +928,10 @@
 
 .tx-type--error {
   --tx-type-color: var(--step-error);
+}
+
+.tx-type--jdbc_issue {
+  --tx-type-color: var(--color-warning-text);
 }
 
 .tx-type--tx {

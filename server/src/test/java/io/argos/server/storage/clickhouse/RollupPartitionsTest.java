@@ -150,13 +150,26 @@ class RollupPartitionsTest {
   }
 
   @Test
+  @DisplayName(
+      "T-SV-019 a groupBitOr column (the DBM present bits, ADR-0011 C-306) merges with its function")
+  void digestMergesGroupBitOr() {
+    RollupPartitions.DigestQuery q =
+        RollupPartitions.digestQuery(
+            "argos.dbm_query_stat_1m",
+            List.of("entity_id\tUInt64", "present\tSimpleAggregateFunction(groupBitOr, UInt64)"),
+            "true");
+    assertThat(q.sql()).contains("groupBitOr(present) AS d_present");
+    assertThat(q.excluded()).isEmpty();
+  }
+
+  @Test
   @DisplayName("T-SV-019 the digest refuses an unknown aggregate instead of skipping a measure")
   void digestRefusesUnknownAggregate() {
     assertThatThrownBy(
             () ->
                 RollupPartitions.digestQuery(
                     "argos.x",
-                    List.of("app_id\tUInt32", "v\tSimpleAggregateFunction(groupBitOr, UInt64)"),
+                    List.of("app_id\tUInt32", "v\tSimpleAggregateFunction(any, UInt64)"),
                     "true"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("no digest");

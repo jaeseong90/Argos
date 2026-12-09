@@ -1198,10 +1198,18 @@ export function TimeSeriesChart({
       className={
         box.outage.kind === 'maintenance'
           ? 'chart-outage chart-outage--maintenance'
-          : 'chart-outage'
+          : box.outage.kind === 'pause'
+            ? 'chart-outage chart-outage--pause'
+            : 'chart-outage'
       }
       style={{ left: box.left, width: box.width }}
-      data-testid={box.outage.kind === 'maintenance' ? 'chart-maintenance' : 'chart-outage'}
+      data-testid={
+        box.outage.kind === 'maintenance'
+          ? 'chart-maintenance'
+          : box.outage.kind === 'pause'
+            ? 'chart-pause'
+            : 'chart-outage'
+      }
       data-from={box.outage.from}
       data-to={box.outage.to ?? undefined}
       aria-hidden="true"
@@ -1218,9 +1226,13 @@ export function TimeSeriesChart({
   const shown = outages.filter(
     (outage) => (outage.to ?? range.to) > range.from && outage.from < range.to,
   );
-  const outagesInRange = shown.filter((outage) => outage.kind !== 'maintenance').length;
-  // Maintenance windows (ADR-0010 C-285 (2)) have their own legend entry.
-  const maintenanceInRange = shown.length - outagesInRange;
+  const outagesInRange = shown.filter(
+    (outage) => outage.kind !== 'maintenance' && outage.kind !== 'pause',
+  ).length;
+  // Maintenance windows (ADR-0010 C-285 (2)) and pauses (BUSY, ADR-0011 C-321) have their own
+  // legend entries.
+  const maintenanceInRange = shown.filter((outage) => outage.kind === 'maintenance').length;
+  const pausesInRange = shown.filter((outage) => outage.kind === 'pause').length;
   // The hidden data table changes with the data only, not with every cursor move.
   const a11yTable = useMemo(() => {
     const rows = downsampleIndices(ts.length);
@@ -1360,6 +1372,12 @@ export function TimeSeriesChart({
           <li className="chart-legend__outages" data-testid="chart-maintenance-legend">
             <span className="chart-swatch chart-swatch--maintenance" aria-hidden="true" />
             {t('component.chart.maintenance', { count: maintenanceInRange })}
+          </li>
+        ) : null}
+        {pausesInRange > 0 ? (
+          <li className="chart-legend__outages" data-testid="chart-pause-legend">
+            <span className="chart-swatch chart-swatch--pause" aria-hidden="true" />
+            {t('component.chart.pauses', { count: pausesInRange })}
           </li>
         ) : null}
       </ul>

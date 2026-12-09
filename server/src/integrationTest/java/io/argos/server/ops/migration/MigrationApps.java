@@ -6,8 +6,11 @@ import io.argos.server.bootstrap.StartupAbortedException;
 import io.argos.server.testing.ServerTestEnvironment;
 import io.argos.server.testing.ServerTestEnvironment.PgAccount;
 import io.argos.storage.clickhouse.Account;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -16,7 +19,9 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
@@ -36,16 +41,67 @@ final class MigrationApps {
     return MigrationSource.fromClasspath(MigrationApps.class.getClassLoader());
   }
 
-  /** The bundled files with the fixture {@code migration-fixtures/<name>} on top. */
+  /**
+   * The number of versioned scripts in {@code deploy/clickhouse/schema} (the bundled ones; the
+   * server build copies that directory to db/clickhouse).
+   */
+  static int bundledSchemaScripts() {
+    Path dir =
+        Path.of(System.getProperty("argos.repositoryRoot", "."))
+            .resolve("deploy/clickhouse/schema");
+    try (Stream<Path> files = Files.list(dir)) {
+      return (int)
+          files
+              .filter(f -> f.getFileName().toString().matches("V\\d{3}__[a-z0-9_]+\\.sql"))
+              .count();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * The version a fixture's schema script takes: the one right after the last bundled script
+   * (numbers are contiguous from 001). The fixture files are named {@code V004__...} and renamed on
+   * use, so a new bundled script does not collide with them.
+   */
+  static String fixtureVersion() {
+    return String.format(Locale.ROOT, "V%03d", bundledSchemaScripts() + 1);
+  }
+
+  /**
+   * The bundled files with the fixture {@code migration-fixtures/<name>} on top, its schema scripts
+   * renumbered to {@link #fixtureVersion()} (a copy in a temporary directory).
+   */
   static MigrationSource withFixture(String name) {
     URL url = MigrationApps.class.getResource("/migration-fixtures/" + name);
     if (url == null) {
       throw new IllegalArgumentException("No fixture " + name);
     }
     try {
-      return bundled().overlay(MigrationSource.fromDirectory(Path.of(url.toURI())));
+      Path source = Path.of(url.toURI());
+      Path copy = Files.createTempDirectory("argos-migration-fixture-");
+      String version = fixtureVersion();
+      try (Stream<Path> files = Files.walk(source)) {
+        for (Path f : files.toList()) {
+          Path relative = source.relativize(f);
+          String fileName = f.getFileName().toString();
+          if (Files.isDirectory(f)) {
+            Files.createDirectories(copy.resolve(relative.toString()));
+            continue;
+          }
+          if (relative.getNameCount() == 2
+              && relative.getName(0).toString().equals("schema")
+              && fileName.startsWith("V004__")) {
+            relative = relative.resolveSibling(version + fileName.substring(4));
+          }
+          Files.copy(f, copy.resolve(relative.toString()));
+        }
+      }
+      return bundled().overlay(MigrationSource.fromDirectory(copy));
     } catch (URISyntaxException e) {
       throw new IllegalStateException(e);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 

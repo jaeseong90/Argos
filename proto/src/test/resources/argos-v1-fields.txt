@@ -30,12 +30,21 @@ argos.v1.StepType.ERROR = 8
 argos.v1.StepType.STACK = 9
 argos.v1.StepType.MESSAGE_STEP = 10
 argos.v1.StepType.SUMMARY = 11
+argos.v1.StepType.JDBC_ISSUE = 12
 enum argos.v1.FailureKind
 argos.v1.FailureKind.FAILURE_NONE = 0
 argos.v1.FailureKind.TIMEOUT = 1
 argos.v1.FailureKind.CONNECT_FAIL = 2
 argos.v1.FailureKind.HTTP_5XX = 3
 argos.v1.FailureKind.OTHER_ERROR = 4
+enum argos.v1.JdbcIssueKind
+argos.v1.JdbcIssueKind.JDBC_ISSUE_KIND_UNSPECIFIED = 0
+argos.v1.JdbcIssueKind.CONNECTION_NOT_CLOSED = 1
+argos.v1.JdbcIssueKind.STATEMENT_NOT_CLOSED = 2
+argos.v1.JdbcIssueKind.RESULTSET_NOT_CLOSED = 3
+argos.v1.JdbcIssueKind.COMMIT_MISSING = 4
+argos.v1.JdbcIssueKind.FETCH_EXCESS = 5
+argos.v1.JdbcIssueKind.CONNECTION_HELD_LONG = 6
 enum argos.v1.DictionaryKind
 argos.v1.DictionaryKind.DICTIONARY_KIND_UNSPECIFIED = 0
 argos.v1.DictionaryKind.SERVICE = 1
@@ -85,6 +94,7 @@ argos.v1.CommandType.HEAP_HISTOGRAM = 10
 argos.v1.CommandType.GC_RUN = 11
 argos.v1.CommandType.LOADED_CLASSES = 12
 argos.v1.CommandType.HEAP_DUMP = 13
+argos.v1.CommandType.ACTIVE_PROFILE = 14
 argos.v1.CommandType reserved 6..9
 message argos.v1.KeyValue
 argos.v1.KeyValue.key = 1, string, singular
@@ -110,6 +120,7 @@ argos.v1.InstanceState.UP = 1
 argos.v1.InstanceState.STALE = 2
 argos.v1.InstanceState.DOWN = 3
 argos.v1.InstanceState.WARN = 4
+argos.v1.InstanceState.BUSY = 5
 enum argos.v1.RejectCode
 argos.v1.RejectCode.REJECT_CODE_UNSPECIFIED = 0
 argos.v1.RejectCode.NOT_ALLOWED = 1
@@ -138,6 +149,7 @@ argos.v1.AgentEventType.KILL_SWITCH_OFF = 5
 argos.v1.AgentEventType.SELF_CPU_HIGH = 6
 argos.v1.AgentEventType.CONFIG_FILE_RELOADED = 7
 argos.v1.AgentEventType.PROFILING_ENDED = 8
+argos.v1.AgentEventType.JDBC_LEAK_SUSPECTED = 9
 enum argos.v1.CloseReason
 argos.v1.CloseReason.CLOSE_REASON_UNSPECIFIED = 0
 argos.v1.CloseReason.TOKEN_REVOKED_CLOSE = 1
@@ -145,6 +157,7 @@ argos.v1.CloseReason.SERVER_SHUTDOWN = 2
 argos.v1.CloseReason.REPLACED = 3
 argos.v1.CloseReason.PROTOCOL_ERROR = 4
 argos.v1.CloseReason.IDLE_TIMEOUT = 5
+argos.v1.CloseReason.LIVENESS_TIMEOUT = 6
 message argos.v1.AgentMessage
 argos.v1.AgentMessage.hello = 1, message argos.v1.AgentHello, oneof body
 argos.v1.AgentMessage.heartbeat = 2, message argos.v1.Heartbeat, oneof body
@@ -219,6 +232,7 @@ argos.v1.ServerHello.active_snapshot_interval_s = 15, uint32, singular
 argos.v1.ServerHello.stat_window_s = 16, uint32, singular
 argos.v1.ServerHello.limits = 17, message argos.v1.Limits, singular
 argos.v1.ServerHello.user_id_salt = 18, bytes, singular
+argos.v1.ServerHello.features = 19, string, repeated
 message argos.v1.Limits
 argos.v1.Limits.max_message_bytes = 1, uint32, singular
 argos.v1.Limits.max_transactions_per_batch = 2, uint32, singular
@@ -239,6 +253,11 @@ argos.v1.Heartbeat.last_tx_seq = 6, uint64, singular
 argos.v1.Heartbeat.last_profile_seq = 7, uint64, singular
 argos.v1.Heartbeat.last_metric_seq = 8, uint64, singular
 argos.v1.Heartbeat.last_stat_seq = 9, uint64, singular
+argos.v1.Heartbeat.gc_pause_max_ms = 10, uint32, singular
+argos.v1.Heartbeat.gc_pause_total_ms = 11, uint32, singular
+argos.v1.Heartbeat.heap_after_gc_permille = 12, uint32, singular
+argos.v1.Heartbeat.stall_max_ms = 13, uint32, singular
+argos.v1.Heartbeat.early = 14, bool, singular
 message argos.v1.HeartbeatAck
 argos.v1.HeartbeatAck.t1_ms = 1, int64, singular
 argos.v1.HeartbeatAck.t2_ms = 2, int64, singular
@@ -327,6 +346,7 @@ argos.v1.ActiveState.IN_SQL = 2
 argos.v1.ActiveState.IN_DBC_WAIT = 3
 argos.v1.ActiveState.IN_HTTP = 4
 argos.v1.ActiveState.IN_ASYNC = 5
+argos.v1.ActiveState.IN_FETCH = 6
 enum argos.v1.LogLevel
 argos.v1.LogLevel.LOG_LEVEL_UNSPECIFIED = 0
 argos.v1.LogLevel.LOG_LEVEL_ERROR = 1
@@ -383,6 +403,7 @@ argos.v1.TransactionRecord.headers = 34, message argos.v1.KeyValue, repeated
 argos.v1.TransactionRecord.request_id = 35, string, singular
 argos.v1.TransactionRecord.app_version_id = 36, uint64, singular
 argos.v1.TransactionRecord.flags = 37, uint32, singular
+argos.v1.TransactionRecord.jdbc_issue_flags = 38, uint32, singular
 message argos.v1.ProfileBatch
 argos.v1.ProfileBatch.header = 1, message argos.v1.BatchHeader, singular
 argos.v1.ProfileBatch.profiles = 2, message argos.v1.TransactionProfile, repeated
@@ -495,6 +516,11 @@ argos.v1.ActiveTransaction.thread_id = 9, int64, singular
 argos.v1.ActiveTransaction.virtual_thread = 10, bool, singular
 argos.v1.ActiveTransaction.user_id = 11, string, singular
 argos.v1.ActiveTransaction.remote_ip = 12, bytes, singular
+argos.v1.ActiveTransaction.step_elapsed_ms = 13, uint32, singular
+argos.v1.ActiveTransaction.step_target_id = 14, uint64, singular
+argos.v1.ActiveTransaction.step_rows = 15, uint32, singular
+argos.v1.ActiveTransaction.step_detail = 16, string, singular
+argos.v1.ActiveTransaction.sql_count = 17, uint32, singular
 message argos.v1.LogBatch
 argos.v1.LogBatch.header = 1, message argos.v1.BatchHeader, singular
 argos.v1.LogBatch.records = 2, message argos.v1.LogRecord, repeated

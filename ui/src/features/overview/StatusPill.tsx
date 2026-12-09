@@ -13,7 +13,7 @@ import { normalizeStatus } from '../../components/StatusBadge';
 import './statusPill.css';
 
 /** The tone of a pill: a status of docs/14 §4.2, or neutral (counts that carry no signal). */
-export type PillTone = 'up' | 'warn' | 'down' | 'stale' | 'unknown' | 'neutral';
+export type PillTone = 'up' | 'warn' | 'down' | 'stale' | 'busy' | 'unknown' | 'neutral';
 
 /** The tone of an API status string (anything outside the four is unknown). */
 export function statusTone(status: string | null | undefined): Exclude<PillTone, 'neutral'> {
@@ -26,6 +26,8 @@ export function statusTone(status: string | null | undefined): Exclude<PillTone,
       return 'down';
     case 'STALE':
       return 'stale';
+    case 'BUSY':
+      return 'busy';
     case 'UNKNOWN':
       return 'unknown';
   }

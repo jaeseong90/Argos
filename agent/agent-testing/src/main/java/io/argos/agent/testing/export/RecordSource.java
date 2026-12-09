@@ -58,6 +58,7 @@ public record RecordSource(String name, Set<String> transactionFields, Set<Strin
               "virtual_thread",
               "flags",
               "xlog_flags",
+              "jdbc_issue_flags",
               "dispatch_count",
               "request_id",
               "headers",

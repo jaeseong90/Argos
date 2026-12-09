@@ -9,6 +9,7 @@ import io.argos.server.api.query.SourcePlan;
 import io.argos.server.auth.VisibleApps;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.session.AgentSession;
+import io.argos.server.session.InstanceStateTracker;
 import io.argos.server.session.SessionSettings;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.storage.postgres.catalog.CatalogRepository.AppRecord;
@@ -205,6 +206,7 @@ public class AppsService {
             .filter(h -> h != null && !h.isBlank())
             .orElse(r.configHash());
     Boolean drift = (hash == null || majority == null) ? null : !hash.equals(majority);
+    InstanceStateTracker.Liveness live = states.liveness(r.id());
     return new AppViews.Instance(
         r.id(),
         new AppViews.AppRef(app.id(), app.name(), app.env()),
@@ -236,7 +238,24 @@ public class AppsService {
         r.firstSeenAt(),
         r.lastSeenAt(),
         r.archivedAt(),
-        session.map(AgentSession::appVersion).filter(v -> !v.isBlank()).orElse(r.versionTag()));
+        session.map(AgentSession::appVersion).filter(v -> !v.isBlank()).orElse(r.versionTag()),
+        live == null ? storedCause(r) : live.cause(),
+        live == null ? null : live.since(),
+        live == null
+            ? null
+            : new AppViews.Liveness(
+                live.gcPauseMax10mMs(),
+                live.heapAfterGcPct(),
+                live.stallMax10mMs(),
+                states.heartbeatIntervalS()));
+  }
+
+  /**
+   * The stored liveness cause of an instance the state machine does not track (its stored state is
+   * {@code DOWN}), null otherwise.
+   */
+  private String storedCause(InstanceRecord r) {
+    return InstanceStates.DOWN.equals(states.state(r.id())) ? r.statusCause() : null;
   }
 
   /**

@@ -20,6 +20,7 @@ export interface XLogRequestQuery {
   service?: string[];
   instance?: number[];
   error?: boolean;
+  jdbc_issue?: string;
   min_ms?: number;
   max_ms?: number;
   limit?: number;
@@ -52,6 +53,9 @@ export function xlogRequest(
   }
   if (filters.error !== undefined) {
     query.error = filters.error;
+  }
+  if (filters.jdbcIssue !== undefined) {
+    query.jdbc_issue = filters.jdbcIssue;
   }
   if (filters.minMs !== undefined) {
     query.min_ms = filters.minMs;
@@ -97,6 +101,7 @@ export function requestKey(appId: number, query: XLogRequestQuery): string {
     query.service ?? [],
     query.instance ?? [],
     query.error ?? null,
+    query.jdbc_issue ?? null,
     query.min_ms ?? null,
     query.max_ms ?? null,
   ]);

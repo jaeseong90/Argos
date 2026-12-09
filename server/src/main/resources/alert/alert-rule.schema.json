@@ -77,6 +77,12 @@
         "argos_server_tls_cert_expiry_days",
         "agent_token_expiry_days",
         "instance_state",
+        "instance_busy",
+        "jdbc_connection_leaks",
+        "jdbc_commit_missing",
+        "jdbc_statement_leaks",
+        "jdbc_fetch_excess",
+        "jdbc_connections_held_long",
         "error_group_new",
         "log_errors",
         "jvm_crashes",
@@ -208,7 +214,7 @@
             "maxItems": 32,
             "items": { "type": "string", "minLength": 1, "maxLength": 256 }
           },
-          "description": "Key to accepted values (any of). env, team, service, instance, host, db_instance, db_vendor and version refer to the series' entity tags; other keys to series labels."
+          "description": "Key to accepted values (any of). env, team, service, instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type and interface refer to the series' entity tags; other keys to series labels."
         },
         "time_aggregation": { "enum": ["avg", "min", "max", "sum", "last"], "default": "avg" },
         "space_aggregation": { "enum": ["avg", "min", "max", "sum", "count"], "default": "avg" },

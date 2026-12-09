@@ -324,6 +324,153 @@ class EntityCatalogTest {
     assertThat(catalog.find(db("postgresql://pg1:5432"))).as("the database stays").isPresent();
   }
 
+  // --- T-SV-315a ------------------------------------------------------------------------------
+
+  @Test
+  @Tag("req:C-307")
+  @DisplayName(
+      "T-SV-315a a team user's visible entities are listed from the catalog itself: its one"
+          + " network device and the device's 24 interfaces among 25,001 other entities (past the"
+          + " former 20,000-id scan of the metric picker); administrators and all users see every"
+          + " entity and need no filter")
+  void visibleIdsAtNetworkScale() {
+    context(
+        List.of(app(7, "orders")), List.of(), List.of(), List.of(new TeamMember(TEAM_DBA, USER)));
+    long core = networkDevice("default/192.0.2.1");
+    for (int i = 0; i < 25_000; i++) {
+      networkInterface(core, "default/192.0.2.1", "idx:" + i);
+    }
+    long mine = networkDevice("default/192.0.2.2");
+    Set<Long> expected = new java.util.HashSet<>(Set.of(mine));
+    for (int i = 1; i <= 24; i++) {
+      expected.add(networkInterface(mine, "default/192.0.2.2", "Gi1/0/" + i));
+    }
+    catalog.teamEntitiesCommitted(TEAM_DBA, Set.of(mine));
+
+    ArgosPrincipal team = listed();
+    assertThat(catalog.seesAll(team)).isFalse();
+    assertThat(catalog.visibleIds(team, 150_000)).containsExactlyInAnyOrderElementsOf(expected);
+    assertThat(catalog.visibleIds(team, 5)).hasSize(5).isSubsetOf(expected);
+    // a listed user of another team sees neither device nor their interfaces
+    ArgosPrincipal other =
+        new ArgosPrincipal(
+            UUID.randomUUID(),
+            "other",
+            UUID.randomUUID(),
+            Role.VIEWER,
+            Set.of(),
+            false,
+            AppAccess.listed(List.of(7), List.of()));
+    assertThat(catalog.visibleIds(other, 150_000)).doesNotContainAnyElementsOf(expected);
+    assertThat(catalog.visibleIds(other, 150_000)).doesNotContain(core);
+    ArgosPrincipal all =
+        new ArgosPrincipal(
+            UUID.randomUUID(), "all", UUID.randomUUID(), Role.VIEWER, Set.of(), false);
+    assertThat(catalog.seesAll(all)).isTrue();
+    assertThat(catalog.seesAll(admin())).isTrue();
+    assertThat(catalog.seesAll(null)).isFalse();
+    assertThat(catalog.visibleIds(admin(), 150_000))
+        .contains(core, mine)
+        .hasSizeGreaterThan(25_000);
+    assertThat(catalog.visibleIds(null, 10)).isEmpty();
+  }
+
+  // --- T-SV-323f ------------------------------------------------------------------------------
+
+  @Test
+  @Tag("req:C-307")
+  @DisplayName(
+      "T-SV-323f the teams of a network device are set on the device and the team's database"
+          + " set keeps them: replacing a team's databases removes only databases, a device's teams"
+          + " replace only that device's rows, its interfaces follow, and the views carry the team"
+          + " tag at once")
+  void deviceTeamsSurviveTeamDatabaseChanges() {
+    context(
+        List.of(app(7, "orders")), List.of(), List.of(), List.of(new TeamMember(TEAM_DBA, USER)));
+    long device = networkDevice("default/192.0.2.9");
+    long port = networkInterface(device, "default/192.0.2.9", "Gi1/0/1");
+    long dwh =
+        catalog.upsert(
+            new EntityUpsert(
+                EntityKind.DATABASE,
+                "mysql://dwh:3306",
+                "dwh",
+                null,
+                Map.of(),
+                EntitySources.INTEGRATION));
+    long olap =
+        catalog.upsert(
+            new EntityUpsert(
+                EntityKind.DATABASE,
+                "mysql://olap:3306",
+                "olap",
+                null,
+                Map.of(),
+                EntitySources.INTEGRATION));
+    catalog.teamEntitiesCommitted(TEAM_DBA, Set.of(dwh));
+    catalog.entityTeamsCommitted(device, Set.of(TEAM_DBA, TEAM_PAY));
+
+    ArgosPrincipal member = listed();
+    assertThat(catalog.canSee(member, device)).isTrue();
+    assertThat(catalog.canSee(member, port)).as("an interface follows its device").isTrue();
+    assertThat(catalog.find(device).orElseThrow().tags()).containsEntry("team", "dba, payments");
+    assertThat(catalog.assignedTeamInfos(device))
+        .extracting(TeamInfo::name)
+        .containsExactly("dba", "payments");
+
+    // the team screen replaces the team's databases only
+    catalog.teamEntitiesCommitted(TEAM_DBA, Set.of(olap));
+    assertThat(catalog.teamEntities(TEAM_DBA, EntityKind.DATABASE))
+        .extracting(EntityView::id)
+        .containsExactly(olap);
+    assertThat(catalog.teamEntities(TEAM_DBA))
+        .extracting(EntityView::id)
+        .containsExactlyInAnyOrder(olap, device);
+    assertThat(catalog.assignedTeams(device)).containsExactlyInAnyOrder(TEAM_DBA, TEAM_PAY);
+    assertThat(catalog.assignedTeams(dwh)).isEmpty();
+    catalog.teamEntitiesCommitted(TEAM_DBA, Set.of());
+    assertThat(catalog.canSee(member, device)).as("still assigned on the device").isTrue();
+
+    // the device's own change replaces its teams only
+    catalog.entityTeamsCommitted(device, Set.of(TEAM_PAY));
+    assertThat(catalog.canSee(member, device)).isFalse();
+    assertThat(catalog.canSee(member, port)).isFalse();
+    assertThat(catalog.find(device).orElseThrow().tags()).containsEntry("team", "payments");
+    assertThat(catalog.teamEntities(TEAM_PAY)).extracting(EntityView::id).containsExactly(device);
+    catalog.entityTeamsCommitted(device, Set.of());
+    assertThat(catalog.assignedTeams(device)).isEmpty();
+    assertThat(catalog.find(device).orElseThrow().tags()).doesNotContainKey("team");
+    assertThat(catalog.teamEntities(TEAM_PAY)).isEmpty();
+    // an entity the catalog does not hold is not assigned
+    catalog.entityTeamsCommitted(42L, Set.of(TEAM_PAY));
+    assertThat(catalog.assignedTeams(42L)).isEmpty();
+  }
+
+  private long networkDevice(String identity) {
+    return catalog.upsert(
+        new EntityUpsert(
+            EntityKind.NETWORK_DEVICE,
+            identity,
+            identity,
+            null,
+            Map.of(),
+            EntitySources.INTEGRATION));
+  }
+
+  private long networkInterface(long device, String deviceIdentity, String basis) {
+    long id =
+        catalog.upsert(
+            new EntityUpsert(
+                EntityKind.NETWORK_INTERFACE,
+                deviceIdentity + "#" + basis,
+                basis,
+                null,
+                Map.of(),
+                EntitySources.INTEGRATION));
+    catalog.relate(id, RelationKind.INTERFACE_OF, device, EntitySources.INTEGRATION);
+    return id;
+  }
+
   // --- T-SV-112a ------------------------------------------------------------------------------
 
   @Test

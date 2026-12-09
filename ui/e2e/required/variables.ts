@@ -65,6 +65,15 @@ export function manifestVariables(seed: SeedManifest): Record<string, string> {
       }
     }
   }
+  // The SNMP devices (ADR-0011 C-307, required/ndm.yaml): ndm.<key>.entity_id and the first
+  // monitored interface; absent when the setup made none (the item then names the variable).
+  for (const device of seed.ndm?.devices ?? []) {
+    vars[`ndm.${device.key}.entity_id`] = device.entity_id;
+    vars[`ndm.${device.key}.name`] = device.name;
+    if (device.interface_entity_id !== null) {
+      vars[`ndm.${device.key}.interface_entity_id`] = device.interface_entity_id;
+    }
+  }
   for (const window of seed.windows) {
     vars[`window.${window.name}.from`] = window.from;
     vars[`window.${window.name}.to`] = window.to;

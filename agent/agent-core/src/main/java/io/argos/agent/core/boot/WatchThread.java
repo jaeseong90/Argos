@@ -4,6 +4,7 @@ package io.argos.agent.core.boot;
 import io.argos.agent.bootstrap.ArgosThread;
 import io.argos.agent.core.config.AgentConfig;
 import io.argos.agent.core.log.AgentLogger;
+import io.argos.agent.core.metric.LivenessSignals;
 import io.argos.agent.core.trace.TraceRuntime;
 import io.argos.agent.core.watch.WatchTasks;
 import java.util.ArrayList;
@@ -18,7 +19,8 @@ import java.util.concurrent.locks.LockSupport;
  * core.watch.MaxDurationEnforcer}, registered by {@code AgentStarter}). WO-19 adds the slow-stack
  * sampler and the overhead monitor (10 §13.1, {@link WatchTasks}) on every tick: they are built on
  * this thread when it starts ({@link #recording}), so none of their classes loads on the premain
- * thread (C-79, T-NFR-30a).
+ * thread (C-79, T-NFR-30a). ADR-0011 C-320: every tick reports how late it ran (the time since the
+ * previous tick minus one second) to {@link LivenessSignals} ({@code stall_max_ms}, 10 §20.3).
  */
 final class WatchThread {
   private static final long TICK_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -67,9 +69,23 @@ final class WatchThread {
 
   private void loop() {
     addRecordingTasks();
+    long lastWake = System.nanoTime();
     while (running) {
       LockSupport.parkNanos(TICK_NANOS);
+      long now = System.nanoTime();
+      if (running) {
+        // 10 §20.3, ADR-0011 C-320: how late this tick is (safepoints, CPU starvation, GC).
+        tickDelay(now - lastWake - TICK_NANOS);
+      }
+      lastWake = now;
       runDue(false);
+    }
+  }
+
+  /** Reports a tick {@code lateNanos} after it was due to the heartbeat's liveness signals. */
+  static void tickDelay(long lateNanos) {
+    if (lateNanos > 0) {
+      LivenessSignals.get().tickDelay(TimeUnit.NANOSECONDS.toMillis(lateNanos));
     }
   }
 

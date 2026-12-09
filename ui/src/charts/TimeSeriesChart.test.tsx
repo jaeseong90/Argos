@@ -306,6 +306,28 @@ describe('TimeSeriesChart (docs/15 §6.1, DSN-15-04)', () => {
     expect(screen.getByTestId('chart-outage-legend')).toHaveTextContent('2 collection gaps');
   });
 
+  it('T-UI-392 draws pauses (BUSY, pauses[]) as their own purple band apart from outages, with their own legend entry', async () => {
+    await renderChart({
+      outages: [
+        { from: FROM + HOUR, to: FROM + HOUR + 30 * MIN },
+        { from: FROM + 2 * HOUR, to: FROM + 2 * HOUR + MIN, kind: 'pause', reason: 'gc_pressure' },
+        { from: FROM + 5 * HOUR, to: null, kind: 'pause', reason: 'stall' },
+      ],
+    });
+    expect(screen.getAllByTestId('chart-outage')).toHaveLength(1);
+    const pauses = screen.getAllByTestId('chart-pause');
+    expect(pauses.map((box) => box.dataset.from)).toEqual([
+      String(FROM + 2 * HOUR),
+      String(FROM + 5 * HOUR),
+    ]);
+    expect(pauses[0]).toHaveClass('chart-outage--pause');
+    expect(pauses[0]).not.toHaveClass('chart-outage--maintenance');
+    expect(screen.getByTestId('chart-outage-legend')).toHaveTextContent('1 collection gap');
+    expect(screen.getByTestId('chart-pause-legend')).toHaveTextContent(
+      '2 app pauses (GC or stall)',
+    );
+  });
+
   it('explains the event markers in the legend: one entry per type in the range (C-271)', async () => {
     await renderChart({
       markerStyle: 'full',

@@ -35,7 +35,7 @@ public interface InstanceStateStore {
 
   /**
    * The instances that are not archived and whose stored status is not {@code DOWN}: the ones the
-   * server left up, stale or warning when it stopped.
+   * server left up, warning, busy or stale when it stopped.
    */
   List<OpenInstance> openInstances();
 
@@ -46,22 +46,35 @@ public interface InstanceStateStore {
    * The state columns of one instance.
    *
    * @param instanceId {@code instances.id}
-   * @param status {@code UP}, {@code STALE}, {@code DOWN} or {@code WARN}
+   * @param status {@code UP}, {@code WARN}, {@code BUSY}, {@code STALE} or {@code DOWN}
    * @param warnFlags the WARN conditions (empty unless {@code WARN})
    * @param clockOffsetMs the clock offset (server − agent), null keeps the stored value
    * @param lastSeenAt the last heartbeat, null keeps the stored value
+   * @param statusCause the liveness cause of {@code STALE}, {@code BUSY} and {@code DOWN} ({@code
+   *     instances.status_cause}, V038, ADR-0011 C-320), null otherwise (written as NULL)
    */
   record StateRow(
       int instanceId,
       String status,
       List<String> warnFlags,
       Integer clockOffsetMs,
-      Instant lastSeenAt) {
+      Instant lastSeenAt,
+      String statusCause) {
 
     /** Validates and copies. */
     public StateRow {
       Objects.requireNonNull(status, "status");
       warnFlags = warnFlags == null ? List.of() : List.copyOf(warnFlags);
+    }
+
+    /** A row without a liveness cause. */
+    public StateRow(
+        int instanceId,
+        String status,
+        List<String> warnFlags,
+        Integer clockOffsetMs,
+        Instant lastSeenAt) {
+      this(instanceId, status, warnFlags, clockOffsetMs, lastSeenAt, null);
     }
   }
 
@@ -104,6 +117,7 @@ public interface InstanceStateStore {
    * @param status the stored status
    * @param warnFlags the stored WARN conditions
    * @param clockOffsetMs the stored clock offset, or null
+   * @param statusCause the stored liveness cause ({@code instances.status_cause}), or null
    */
   record OpenInstance(
       int instanceId,
@@ -111,11 +125,23 @@ public interface InstanceStateStore {
       String env,
       String status,
       List<String> warnFlags,
-      Integer clockOffsetMs) {
+      Integer clockOffsetMs,
+      String statusCause) {
 
     /** Copies. */
     public OpenInstance {
       warnFlags = warnFlags == null ? List.of() : List.copyOf(warnFlags);
+    }
+
+    /** An instance without a stored liveness cause. */
+    public OpenInstance(
+        int instanceId,
+        int appId,
+        String env,
+        String status,
+        List<String> warnFlags,
+        Integer clockOffsetMs) {
+      this(instanceId, appId, env, status, warnFlags, clockOffsetMs, null);
     }
   }
 }

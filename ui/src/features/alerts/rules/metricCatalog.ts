@@ -85,6 +85,12 @@ export const ALERT_METRICS = [
   'argos_server_tls_cert_expiry_days',
   'agent_token_expiry_days',
   'instance_state',
+  'instance_busy',
+  'jdbc_connection_leaks',
+  'jdbc_commit_missing',
+  'jdbc_statement_leaks',
+  'jdbc_fetch_excess',
+  'jdbc_connections_held_long',
   'error_group_new',
   'log_errors',
   'jvm_crashes',
@@ -128,6 +134,14 @@ export const METRIC_CATALOG: Readonly<Record<AlertMetricName, MetricInfo>> = {
   argos_server_tls_cert_expiry_days: m('days', SERVER),
   agent_token_expiry_days: m('days', SERVER),
   instance_state: m('state', APP_INSTANCE),
+  // ADR-0011 C-320: BUSY (heartbeats stopped with GC or stall evidence), an event rule like DOWN.
+  instance_busy: m('state', APP_INSTANCE),
+  // ADR-0011 C-310: JDBC resource issues in the window (agent counters), held connections now.
+  jdbc_connection_leaks: m('count', APP_INSTANCE, { preview: true }),
+  jdbc_commit_missing: m('count', APP_INSTANCE, { preview: true }),
+  jdbc_statement_leaks: m('count', APP_INSTANCE, { preview: true }),
+  jdbc_fetch_excess: m('count', APP_INSTANCE, { preview: true }),
+  jdbc_connections_held_long: m('count', APP_INSTANCE, { preview: true }),
   error_group_new: m('count', APP_ONLY, { available: false }),
   // ADR-0010 C-280 (8): ERROR log lines per minute (the logs table; no 7-day preview).
   log_errors: m('per_minute', APP_INSTANCE),

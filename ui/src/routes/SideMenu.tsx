@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Side menu (docs/15 §3.3, ADR-0011 C-293, C-295 (5)): the areas of the integrated monitoring UI,
-// in order overview, APM, databases, logs, alerts, dashboards and administration (infrastructure
-// stays hidden until stage 3, routes/areas.ts). An area with one menu screen is that screen's item
-// alone (no heading: "Overview", "Databases", "Logs"); an area with more has a heading that folds
-// it (readability audit O-03): the area of the current screen (detail screens included) is always
-// open, alerts and administration start folded, and the areas the user opened or folded stay so in
-// this browser ('argos.ui.sidebar.groups'); at 1366×768 every item above administration fits
-// without scrolling. A few long names have a shorter menu label (shell:menuLabel.*); the page title
+// in order overview, APM, databases, infrastructure (network devices, ADR-0011 C-307), logs,
+// alerts, dashboards and administration (routes/areas.ts). An area with one menu screen is that
+// screen's item alone (no heading: "Overview", "Databases", "Network", "Logs"); an area with more
+// has a heading that folds it (readability audit O-03): the area of the current screen (detail
+// screens included) is always open, alerts, dashboards and administration start folded, and the
+// areas the user opened or folded stay so in this browser ('argos.ui.sidebar.groups'); at
+// 1366×768 every item above administration fits without scrolling. A few long names have a shorter menu label (shell:menuLabel.*); the page title
 // keeps the full name. About and the open-source licences are in the account menu.
 //
 // Application screens keep their place on routes without an application: they open the same
@@ -91,7 +91,7 @@ export function areaFolded(
 /**
  * The menu screens of an area the user may open, in registry order. Application screens are listed
  * on routes without an application too (docs/15 §3.3), so the menu keeps the same items in the
- * same places on every screen. A hidden area (infrastructure until stage 3) has none.
+ * same places on every screen. A hidden area (none since C-307, routes/areas.ts) has none.
  */
 export function menuItems(area: Area, allowed: (screen: ScreenDef) => boolean): ScreenDef[] {
   if (HIDDEN_AREAS.has(area)) {

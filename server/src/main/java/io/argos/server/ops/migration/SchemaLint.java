@@ -21,7 +21,10 @@ import java.util.regex.Pattern;
  *   <li>{@code MODIFY ORDER BY} and a {@code MODIFY COLUMN} that changes the column type are
  *       forbidden (new table + 4-step replacement instead). {@code MODIFY COLUMN} without a type
  *       ({@code CODEC}, {@code COMMENT}, {@code TTL}, {@code DEFAULT}, {@code REMOVE}, settings)
- *       changes no stored data and is allowed.
+ *       changes no stored data and is allowed. The one allowed type change is an {@code Enum8} or
+ *       {@code Enum16} extension that keeps every value of the column's previous definition in the
+ *       scripts under its number and only appends values (metadata only, ADR-0011 C-310; checked by
+ *       {@link EnumColumns}, which follows the scripts in order).
  *   <li>{@code MODIFY TTL} needs {@code materialize_ttl_after_modify = 0}
  *   <li>only DDL ({@code CREATE}, {@code ALTER}, {@code DROP}); no data statements. The {@code
  *       RENAME} statement ({@code RENAME TABLE|DATABASE|DICTIONARY}) is refused: it has no {@code
@@ -32,11 +35,11 @@ import java.util.regex.Pattern;
  *
  * <p>Ported from {@code io.argos.storage.schema.SchemaLint} of {@code
  * test/storage/clickhouse-support}. Differences: (1) the reference refuses every {@code MODIFY
- * COLUMN}; this runner refuses only the type changes, as 13 §13.2 ("MODIFY COLUMN 타입 변경") states.
- * (2) The reference accepts every {@code RENAME} statement and {@code RENAME COLUMN} without {@code
- * IF EXISTS}; this runner refuses both, because neither is idempotent. No file of {@code
- * deploy/clickhouse} contains a {@code RENAME}, so both implementations accept the same bundled
- * files.
+ * COLUMN} except the Enum extension; this runner refuses only the type changes, as 13 §13.2
+ * ("MODIFY COLUMN 타입 변경") states, with the same Enum extension rule. (2) The reference accepts
+ * every {@code RENAME} statement and {@code RENAME COLUMN} without {@code IF EXISTS}; this runner
+ * refuses both, because neither is idempotent. No file of {@code deploy/clickhouse} contains a
+ * {@code RENAME}, so both implementations accept the same bundled files.
  */
 final class SchemaLint {
 
@@ -53,7 +56,12 @@ final class SchemaLint {
       Pattern.compile("\\bRENAME\\s+COLUMN\\s+(?!IF\\s+EXISTS\\b)");
   private static final Pattern MODIFY_ORDER_BY = Pattern.compile("\\bMODIFY\\s+ORDER\\s+BY\\b");
   private static final Pattern MODIFY_COLUMN =
-      Pattern.compile("\\bMODIFY\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?\\S+?(?=[\\s,]|$)\\s*([A-Z_]*)");
+      Pattern.compile(
+          "\\bMODIFY\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?\\S+?(?=[\\s,]|$)\\s*([A-Z_][A-Z_0-9]*|)");
+
+  /** Enum types whose {@code MODIFY COLUMN} {@link EnumColumns} decides (append-only extension). */
+  private static final Set<String> MODIFY_COLUMN_ENUM = Set.of("ENUM8", "ENUM16");
+
   private static final Set<String> MODIFY_COLUMN_WITHOUT_TYPE =
       Set.of(
           "",
@@ -77,12 +85,25 @@ final class SchemaLint {
   private SchemaLint() {}
 
   /**
-   * Violations of the rules, one message per offending statement; empty when the script is fine.
+   * Violations of the rules, one message per offending statement; empty when the script is fine. An
+   * Enum {@code MODIFY COLUMN} is checked against the Enum columns these statements define
+   * themselves only.
    */
   static List<String> violations(List<String> statements) {
+    return violations(statements, new EnumColumns());
+  }
+
+  /**
+   * Violations of the rules, one message per offending statement, with the Enum columns of the
+   * earlier scripts ({@code enums}, updated with these statements).
+   */
+  static List<String> violations(List<String> statements, EnumColumns enums) {
     List<String> violations = new ArrayList<>();
     for (int i = 0; i < statements.size(); i++) {
       String problem = check(normalize(statements.get(i)));
+      if (problem == null) {
+        problem = enums.accept(statements.get(i));
+      }
       if (problem != null) {
         violations.add(
             "statement " + (i + 1) + ": " + problem + ": " + abbreviate(statements.get(i)));
@@ -112,7 +133,8 @@ final class SchemaLint {
       }
       Matcher column = MODIFY_COLUMN.matcher(s);
       while (column.find()) {
-        if (!MODIFY_COLUMN_WITHOUT_TYPE.contains(column.group(1))) {
+        if (!MODIFY_COLUMN_WITHOUT_TYPE.contains(column.group(1))
+            && !MODIFY_COLUMN_ENUM.contains(column.group(1))) {
           return "MODIFY COLUMN with a type change is forbidden (new table + 4-step replacement)";
         }
       }

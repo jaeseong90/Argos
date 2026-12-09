@@ -33,6 +33,13 @@ import tools.jackson.databind.node.ObjectNode;
  * @param durationS seconds the alert fired, 0 when not applicable
  * @param reason the closed-list reason ({@code condition}, {@code cleared}, ...), as stored
  * @param deeplink the screen link of the alert
+ * @param fromState the state before the transition (as {@code alert_events.from_state}), null when
+ *     unknown
+ * @param heldByMaintenance the maintenance window that holds the transition's notification (as
+ *     {@code alert_events.maintenance_id}, ADR-0010 C-285 (2)), or null
+ * @param inhibitedBy the firing that inhibits the transition's notification (as {@code
+ *     alert_events.inhibited_by}, ADR-0010 C-274), or null. The browser neither sounds nor notifies
+ *     a held transition (ADR-0011 C-313, 12 §5.14.3).
  */
 public record AlertPushEvent(
     UUID eventId,
@@ -52,9 +59,73 @@ public record AlertPushEvent(
     Double threshold,
     int durationS,
     String reason,
-    String deeplink) {
+    String deeplink,
+    String fromState,
+    HeldByMaintenance heldByMaintenance,
+    InhibitedBy inhibitedBy) {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  /**
+   * The maintenance window of a held notification.
+   *
+   * @param id the window
+   * @param name its name while it is active, else null
+   */
+  public record HeldByMaintenance(UUID id, String name) {}
+
+  /**
+   * The firing that inhibits a notification.
+   *
+   * @param eventId the inhibiting alert's FIRING event
+   * @param ruleId its rule, null when no longer known
+   * @param ruleName the rule's name, null when no longer known
+   */
+  public record InhibitedBy(UUID eventId, UUID ruleId, String ruleName) {}
+
+  /** A push without the previous state and without a hold. */
+  public AlertPushEvent(
+      UUID eventId,
+      long tsMs,
+      Integer appId,
+      String appName,
+      String env,
+      String targetType,
+      Long targetId,
+      String targetName,
+      UUID ruleId,
+      String ruleName,
+      String ruleMetric,
+      String severity,
+      String state,
+      Double value,
+      Double threshold,
+      int durationS,
+      String reason,
+      String deeplink) {
+    this(
+        eventId,
+        tsMs,
+        appId,
+        appName,
+        env,
+        targetType,
+        targetId,
+        targetName,
+        ruleId,
+        ruleName,
+        ruleMetric,
+        severity,
+        state,
+        value,
+        threshold,
+        durationS,
+        reason,
+        deeplink,
+        null,
+        null,
+        null);
+  }
 
   /** The event as the JSON object of the push ({@code {"event": <this>}} is added by the bus). */
   public String toJson() {
@@ -79,6 +150,7 @@ public record AlertPushEvent(
     rule.put("metric", ruleMetric);
     rule.put("unit", unit(ruleMetric));
     e.put("severity", severity);
+    e.put("from_state", fromState);
     e.put("state", state);
     if (value == null) {
       e.putNull("value");
@@ -92,6 +164,21 @@ public record AlertPushEvent(
     }
     e.put("duration_s", durationS);
     e.put("reason", reason);
+    if (heldByMaintenance == null) {
+      e.putNull("held_by_maintenance");
+    } else {
+      ObjectNode h = e.putObject("held_by_maintenance");
+      h.put("id", heldByMaintenance.id().toString());
+      h.put("name", heldByMaintenance.name());
+    }
+    if (inhibitedBy == null) {
+      e.putNull("inhibited_by");
+    } else {
+      ObjectNode i = e.putObject("inhibited_by");
+      i.put("event_id", inhibitedBy.eventId().toString());
+      i.put("rule_id", inhibitedBy.ruleId() == null ? null : inhibitedBy.ruleId().toString());
+      i.put("rule_name", inhibitedBy.ruleName());
+    }
     e.put("deeplink", deeplink);
     return JSON.writeValueAsString(e);
   }

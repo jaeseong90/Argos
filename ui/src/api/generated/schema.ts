@@ -310,7 +310,7 @@ export interface paths {
     get?: never;
     /**
      * Replace the operator tags of an entity
-     * @description tags is the complete new set (at most 32). Keys a-z, 0-9 and _ (1 to 32 characters, not starting with a digit); the reserved keys env, team, service, instance, host, db_instance, db_vendor and version are computed and refused (400 invalid_request, tags/reserved_key). Values 1 to 128 characters. Recorded as ENTITY_TAGS_CHANGED.
+     * @description tags is the complete new set (at most 32). Keys a-z, 0-9 and _ (1 to 32 characters, not starting with a digit); the reserved keys env, team, service, instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type and interface are computed and refused (400 invalid_request, tags/reserved_key). Values 1 to 128 characters. Recorded as ENTITY_TAGS_CHANGED.
      */
     put: operations['admin_entities_tags_replace'];
     post?: never;
@@ -328,6 +328,26 @@ export interface paths {
       cookie?: never;
     };
     get: operations['integrations_drivers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/integrations/install-sql': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Setup SQL of a database engine
+     * @description The steps a DBA runs to prepare a database for monitoring (read-only account, grants, engine features), with the password as the placeholder <password>. variant self_hosted (default), aws_rds or aws_aurora; version major.minor (newest when absent); username the monitoring account (default argos_monitor); databases the per-database objects (at most 50). Argos never runs it.
+     */
+    get: operations['integrations_install_sql'];
     put?: never;
     post?: never;
     delete?: never;
@@ -408,6 +428,398 @@ export interface paths {
       cookie?: never;
     };
     get: operations['integrations_health'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/credentials': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List SNMP credentials */
+    get: operations['network_admin_credentials_list'];
+    put?: never;
+    /**
+     * Create an SNMP credential
+     * @description v2c: community. v3: user, auth_protocol and auth_passphrase (noAuthNoPriv is not supported), priv_protocol and priv_passphrase (absent: authNoPriv). scope is required: the credential is never sent outside it. 409 secret_unavailable without a master key.
+     */
+    post: operations['network_admin_credentials_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/credentials/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One SNMP credential */
+    get: operations['network_admin_credentials_get'];
+    /**
+     * Change an SNMP credential
+     * @description Absent secrets keep the stored ones. A wider scope needs the secrets again (400 scope secret_required_for_wider_scope).
+     */
+    put: operations['network_admin_credentials_update'];
+    post?: never;
+    /**
+     * Delete an SNMP credential
+     * @description 409 invalid_state while a device pins it.
+     */
+    delete: operations['network_admin_credentials_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/devices': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List network device settings */
+    get: operations['network_admin_devices_list'];
+    put?: never;
+    /**
+     * Register a network device
+     * @description address is an IP literal (no host names); loopback, link-local, multicast, broadcast and reserved addresses are refused (address_blocked_*). A pinned credential must contain the address in its scope. teams assigns the device to teams (PD-5: their members see it); an unknown team is 400 invalid_request (teams: not_found).
+     */
+    post: operations['network_admin_devices_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/devices/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import network devices from CSV
+     * @description At most 500 data rows; dry_run validates only. refused maps a row number (1 = the first data row) to its reason code.
+     */
+    post: operations['network_admin_devices_import'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/devices/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test a network device connection
+     * @description Steps: address, scope, engine (v3), system, profile, sample. Nothing is stored. At most 10 tests per user per minute (429). 409 secret_unavailable when no credential to try can be decrypted (no packet is sent).
+     */
+    post: operations['network_admin_devices_test'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/devices/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Network device settings */
+    get: operations['network_admin_devices_get'];
+    /**
+     * Change a network device
+     * @description Absent fields keep their values. teams replaces the device's teams (empty: none; absent: unchanged); a new address is another entity, which takes the teams along.
+     */
+    put: operations['network_admin_devices_update'];
+    post?: never;
+    /** Delete a network device */
+    delete: operations['network_admin_devices_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/devices/{id}/dependencies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Upstream devices of a network device */
+    get: operations['network_admin_dependencies_get'];
+    /**
+     * Set the upstream devices of a network device
+     * @description At most 8; a cycle or a chain deeper than 8 devices is refused (400 invalid_request, parents cycle_or_depth). Topology inhibition follows these relations.
+     */
+    put: operations['network_admin_dependencies_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/discovery/ranges': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List network discovery ranges */
+    get: operations['network_discovery_ranges_list'];
+    put?: never;
+    /**
+     * Create a network discovery range
+     * @description IPv4 only, each CIDR /20 or narrower, at most 50 CIDRs and 65,536 addresses, public ranges only with public_ranges true; 400 invalid_request with the field and reason otherwise.
+     */
+    post: operations['network_discovery_ranges_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/discovery/ranges/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One network discovery range */
+    get: operations['network_discovery_ranges_get'];
+    /** Change a network discovery range */
+    put: operations['network_discovery_ranges_update'];
+    post?: never;
+    /** Delete a network discovery range */
+    delete: operations['network_discovery_ranges_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/discovery/ranges/{id}/run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run a network discovery range now
+     * @description One run at a time: 409 invalid_state while another runs.
+     */
+    post: operations['network_discovery_run'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/discovery/ranges/{id}/runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Runs of a network discovery range */
+    get: operations['network_discovery_runs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/discovery/runs/{runId}/results': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Results of a network discovery run */
+    get: operations['network_discovery_results'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/interfaces/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Override an interface
+     * @description monitor, speed_in, speed_out, expected_speed (bit/s), critical, metric_groups (core or core,extended); null clears an override. The device's inventory runs next.
+     */
+    put: operations['network_admin_interfaces_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/profiles/reload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reload network device profiles
+     * @description Reads the built-in and user profiles again; devices pick the new ones at their next inventory.
+     */
+    post: operations['network_admin_profiles_reload'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/recommended-rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recommended network alert rules
+     * @description The 17 network alert templates (server rules, created only when chosen) and whether their rules exist; show_hint is true when devices are registered and a recommended template has no rule yet.
+     */
+    get: operations['network_admin_recommended_rules_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/recommended-rules/apply': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Apply recommended network alert rules
+     * @description Creates the server alert rules of the given ndm_* templates (absent: every recommended one, not the selected-trap template). A template whose rules exist or existed is skipped (exists); a key that is not a network template is skipped (unknown_template).
+     */
+    post: operations['network_admin_recommended_rules_apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/traps/overrides': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * SNMP trap severity overrides
+     * @description Per trap OID: a severity replacing the definition's, or ignored (counted, not stored); with the definition of the OID when there is one.
+     */
+    get: operations['network_admin_traps_overrides_get'];
+    /**
+     * Replace the SNMP trap severity overrides
+     * @description The list replaces the stored one (at most 2,000). Each entry: a numeric trap_oid, and a severity (info, warning, critical) or ignored true (or both). Takes effect for the next received trap.
+     */
+    put: operations['network_admin_traps_overrides_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/traps/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * SNMP trap settings
+     * @description The listener switch (default off), retention, privacy modes, Argos's engine ID (the engine ID devices use for v3 informs), the listener state, last hour totals (with the share from the container gateway: addresses rewritten by Docker), result totals and definition errors.
+     */
+    get: operations['network_admin_traps_settings_get'];
+    /**
+     * Change the SNMP trap settings
+     * @description enabled opens or closes the UDP listener at once; retention_days (7 to 90) changes the TTL of stored traps (warning retention_not_applied when ClickHouse refused it); privacy sets the modes of docs/24 section 14 (if_alias and trap_varbinds cannot be off). New modes apply to values collected afterwards.
+     */
+    put: operations['network_admin_traps_settings_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/network/traps/unmatched-sources': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Top sources of unmatched SNMP traps
+     * @description Sources whose traps matched no polled device since the server started (at most 1,000 tracked), most traps first; limit 1 to 100 (default 20). rewritten: the source is the container gateway, the real sender is unknown (see the install guide).
+     */
+    get: operations['network_admin_traps_unmatched_sources'];
     put?: never;
     post?: never;
     delete?: never;
@@ -656,12 +1068,12 @@ export interface paths {
     };
     /**
      * Databases of a team
-     * @description The database entities assigned to the team (C-289: its members see them), by name, at most 200.
+     * @description The database entities assigned to the team (C-289: its members see them), by name, at most 200. Network devices assigned to the team (on the device, C-307 PD-5) are not listed here.
      */
     get: operations['admin_teams_entities_list'];
     /**
      * Replace the databases of a team
-     * @description entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.
+     * @description entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. Only the team's databases are replaced: its network devices (assigned on the device, C-307 PD-5) stay. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.
      */
     put: operations['admin_teams_entities_replace'];
     post?: never;
@@ -857,6 +1269,22 @@ export interface paths {
     get: operations['channels_list'];
     put?: never;
     post: operations['channels_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/alerts/channels/template-preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['channels_preview'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1526,7 +1954,7 @@ export interface paths {
     };
     /**
      * Applications
-     * @description At most 500 applications by name (meta.truncated when there are more). q is a case-insensitive substring of the name (at most 1 KB). Instance state (12 §4.2): UP while heartbeats arrive, STALE after 60 s without a heartbeat, DOWN after 180 s without one, 5 minutes after the agent's shutdown message without a reconnect, or when never connected since the server started; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority or a leaked-context count in the last 5 minutes. instances_up counts the instances in UP or WARN.
+     * @description At most 500 applications by name (meta.truncated when there are more). q is a case-insensitive substring of the name (at most 1 KB). Instance state (12 §4.2, ADR-0011 C-320): UP while heartbeats arrive; STALE (shown as 'Suspected down') at once when the session stream ends without the agent's shutdown message, or after 12 s without a heartbeat and without busy evidence; BUSY after 12 s without a heartbeat while a long GC pause, a full heap after GC, a high GC time share, a stalled watch tick or a heap dump or GC command shows the JVM is paused; DOWN 15 s after the stream end, after 20 s without a heartbeat (60 s while BUSY), 5 minutes after the agent's shutdown message without a reconnect, or 60 s after a server start without a reconnect; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority, a leaked-context count in the last 5 minutes or 5 suspected-down or busy periods within 10 minutes. state_cause names the cause of STALE, BUSY and DOWN. Worst first: DOWN > STALE > BUSY > WARN > UP; instances_up counts the instances in UP or WARN.
      */
     get: operations['apps_list'];
     put?: never;
@@ -1550,7 +1978,7 @@ export interface paths {
     };
     /**
      * An application with its settings summary
-     * @description 404 not_found for an unknown application. kinds lists the transaction kinds recorded in the last 7 days (service_stat_1h; null when ClickHouse cannot answer). Instance state (12 §4.2): UP while heartbeats arrive, STALE after 60 s without a heartbeat, DOWN after 180 s without one, 5 minutes after the agent's shutdown message without a reconnect, or when never connected since the server started; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority or a leaked-context count in the last 5 minutes. instances_up counts the instances in UP or WARN.
+     * @description 404 not_found for an unknown application. kinds lists the transaction kinds recorded in the last 7 days (service_stat_1h; null when ClickHouse cannot answer). Instance state (12 §4.2, ADR-0011 C-320): UP while heartbeats arrive; STALE (shown as 'Suspected down') at once when the session stream ends without the agent's shutdown message, or after 12 s without a heartbeat and without busy evidence; BUSY after 12 s without a heartbeat while a long GC pause, a full heap after GC, a high GC time share, a stalled watch tick or a heap dump or GC command shows the JVM is paused; DOWN 15 s after the stream end, after 20 s without a heartbeat (60 s while BUSY), 5 minutes after the agent's shutdown message without a reconnect, or 60 s after a server start without a reconnect; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority, a leaked-context count in the last 5 minutes or 5 suspected-down or busy periods within 10 minutes. state_cause names the cause of STALE, BUSY and DOWN. Worst first: DOWN > STALE > BUSY > WARN > UP; instances_up counts the instances in UP or WARN.
      */
     get: operations['apps_get'];
     put?: never;
@@ -1578,9 +2006,29 @@ export interface paths {
     };
     /**
      * Running transactions of an application
-     * @description The latest 5-second snapshot of every live agent session (memory). At most 2,000 items, longest first (meta.truncated). per_instance lists only the instances with a live session, each with its instance state (UP, WARN, STALE, DOWN) as in GET /apps/{appId}/instances. default_thresholds_ms are the operator-wide default elapsed-colour thresholds of the screen (argos.ui.active-thresholds-ms).
+     * @description The latest 5-second snapshot of every live agent session (memory). At most 2,000 items, longest first (meta.truncated). per_instance lists only the instances with a live session, each with its instance state (UP, WARN, STALE, DOWN) as in GET /apps/{appId}/instances. default_thresholds_ms are the operator-wide default elapsed-colour thresholds of the screen (argos.ui.active-thresholds-ms). step_elapsed_ms, step_target, step_rows, http_detail and sql_count describe the current SQL, fetch, connection wait or outgoing call when the agent sends them (C-319); SQL bind values are never in this list (GET /apps/{appId}/active/{txId}).
      */
     get: operations['active_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/active/{txId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One running transaction with its SQL and bind values
+     * @description The transaction in the latest 5-second snapshot of the instance's live session (memory, never stored): the row of GET /apps/{appId}/active plus sql_text (the normalized SQL of a running SQL or fetch) and binds (at most 16, as the agent rendered them for its capture.sql-parameters mode, sent only once the step ran active.detail-min-ms). A full-mode value goes only to an administrator with pii.view and is audited (SENSITIVE_VIEW type active_binds); anyone else gets params_mode masked_by_role and step_detail_restricted without values. 404 when the snapshot does not hold the transaction.
+     */
+    get: operations['active_transaction_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1598,7 +2046,7 @@ export interface paths {
     };
     /**
      * Collection health of an application
-     * @description Per bucket of [from, to) (source rule of 14 §3, at most 1 year): agent drops (argos_agent_dropped_total), excluded transactions (argos_agent_ignored_total, by reason), the server's own drop and ingest lag series (server-wide, recorded by WO-28; null before), late rows (ranges up to 24 h), the clock offsets of the live instances (null unless the range ends in the last 2 minutes), the collection outages from state events (D-18) and per-instance totals. A value without a source is null, never 0.
+     * @description Per bucket of [from, to) (source rule of 14 §3, at most 1 year): agent drops (argos_agent_dropped_total), excluded transactions (argos_agent_ignored_total, by reason), the server's own drop and ingest lag series (server-wide, recorded by WO-28; null before), late rows (ranges up to 24 h), the clock offsets of the live instances (null unless the range ends in the last 2 minutes), the collection outages from state events (D-18: abnormal periods of 10 s or more that include STALE or DOWN), the pauses (periods in which an instance was BUSY only: alive and paused, no outage; ADR-0011 C-321) and per-instance totals. A value without a source is null, never 0.
      */
     get: operations['collection_health_get'];
     put?: never;
@@ -1758,7 +2206,7 @@ export interface paths {
     };
     /**
      * The instances of an application
-     * @description At most 1,000 instances by name; archived ones only with archived=true. state filters by UP, DOWN, STALE or WARN. drops_24h is the agent's argos_agent_dropped_total increase of the last 24 h (null when the agent reported no such series or ClickHouse cannot answer); modules_disabled lists the modules the agent reported disabled since it started (null for an instance the server has not seen since it started). Instance state (12 §4.2): UP while heartbeats arrive, STALE after 60 s without a heartbeat, DOWN after 180 s without one, 5 minutes after the agent's shutdown message without a reconnect, or when never connected since the server started; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority or a leaked-context count in the last 5 minutes. instances_up counts the instances in UP or WARN.
+     * @description At most 1,000 instances by name; archived ones only with archived=true. state filters by UP, DOWN, STALE, WARN or BUSY. drops_24h is the agent's argos_agent_dropped_total increase of the last 24 h (null when the agent reported no such series or ClickHouse cannot answer); modules_disabled lists the modules the agent reported disabled since it started (null for an instance the server has not seen since it started). Instance state (12 §4.2, ADR-0011 C-320): UP while heartbeats arrive; STALE (shown as 'Suspected down') at once when the session stream ends without the agent's shutdown message, or after 12 s without a heartbeat and without busy evidence; BUSY after 12 s without a heartbeat while a long GC pause, a full heap after GC, a high GC time share, a stalled watch tick or a heap dump or GC command shows the JVM is paused; DOWN 15 s after the stream end, after 20 s without a heartbeat (60 s while BUSY), 5 minutes after the agent's shutdown message without a reconnect, or 60 s after a server start without a reconnect; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority, a leaked-context count in the last 5 minutes or 5 suspected-down or busy periods within 10 minutes. state_cause names the cause of STALE, BUSY and DOWN. Worst first: DOWN > STALE > BUSY > WARN > UP; instances_up counts the instances in UP or WARN.
      */
     get: operations['instances_list'];
     put?: never;
@@ -1781,6 +2229,26 @@ export interface paths {
      * @description Per instance over [from, to) (at most 1 year): transactions from instance_stat_1m/1h (raw rows for the live tail and unaligned edges; ADR-0010 C-212 (1)), heap ratio, CPU and pool usage averages from metric*, and outlier flags (p95, error rate, CPU) by leave-one-out (ADR-0010 C-177): for each instance, mean and sample standard deviation of the other instances' values; the instance is an outlier when at least 3 instances have the value and |value - mean| > 2 x max(standard deviation, 0.05 x |mean|) (strict). With 2 or fewer instances with the value the flag is false; null without a value. exclude_instance leaves instances out (no row, not part of the outlier statistics). Also as CSV (format=csv, tz). Instance states (12 §4.2): UP, STALE (60 s without a heartbeat), DOWN (180 s without one, or 5 minutes after the agent's shutdown message) or WARN (up with a WARN condition).
      */
     get: operations['instances_compare'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apps/{appId}/jdbc-issues': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * JDBC resource issues
+     * @description Range at most 7 days. totals: transactions per issue kind (every transaction, xlog.jdbc_issues; the kind filter narrows the groups only). groups: the JDBC_ISSUE steps of the profiled transactions (a sample: meta.sampling.applied true), grouped by group_by kind (default), sql (statement for statement, result set and fetch issues, pool for connection issues, with the JDBC target), pool or service; transactions counts every transaction for kind and service groups and the profiled ones otherwise; max_held_ms for connection issues, max_rows (open statements, fetched rows) for the others; the example is the group's newest transaction and has_stack says whether its step carries the acquisition stack. held_long_now: connections held past the threshold right now (the latest jdbc_connections_held_long sample of the last minute per instance and pool). outside_tx: connections held outside a transaction (agent events jdbc_leak_suspected, newest first, at most 100). kind: comma list of connection_not_closed, statement_not_closed, resultset_not_closed, commit_missing, fetch_excess, connection_held_long. limit at most 200 (default 100). meta.retention_exceeded when from is before the profile retention. No bind value, SQL text beyond the normalized statement or stack text (SEC-128).
+     */
+    get: operations['jdbc_issues_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1953,6 +2421,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/apps/{appId}/sql/dbm-links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Database queries of application SQL statements
+     * @description For the application's statement ids (sql_id, at most 200), the monitored databases (entity_id) and query signatures they link to: the link to the Database Monitoring query page. Databases the caller may not see are left out.
+     */
+    get: operations['dbm_links_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/apps/{appId}/sql/stats': {
     parameters: {
       query?: never;
@@ -2117,6 +2605,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/auth/me/preferences': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * My alert sound and desktop notification settings
+     * @description The caller's own settings (ADR-0011 C-313): browser sound for new alerts (lowest severity, repeat of an unacknowledged critical alert, volume, resolved chime), desktop notifications (lowest severity) and the alert scope. A user that never saved any gets the defaults (sound off, desktop notifications off, critical, repeat 60 s, volume 70, no resolved chime, all_visible) with updated_at null. The server only stores these values; the browser decides every sound and notification from the WebSocket alert push.
+     */
+    get: operations['auth_preferences_get'];
+    /**
+     * Change my alert sound and desktop notification settings
+     * @description Any part of the settings: the keys given replace the stored values, the others stay; updated_at may be sent back and is ignored. 400 invalid_request with one detail per field: <key>: unknown_field (only the documented keys are stored), not_an_object, not_a_boolean, invalid (min_severity, repeat_s 0|30|60|300, alert_scope) or out_of_range (volume 0 to 100). 400 payload_too_large (body: too_large) above 4 KiB. Answers the stored settings.
+     */
+    put: operations['auth_preferences_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/password': {
     parameters: {
       query?: never;
@@ -2218,7 +2730,7 @@ export interface paths {
     };
     /**
      * A command's result
-     * @description The decrypted result of a done command for its requester or an administrator (the result of reload_config and env_dump for administrators only). format=json (default) parses a thread dump or stack into threads[] and deadlocks[], other results come as text; format=text returns every result as text. Viewing is audited (COMMAND_RESULT_VIEWED; SENSITIVE_VIEW for env_dump and thread dumps). 409 invalid_state when the command has no result.
+     * @description The decrypted result of a done command for its requester or an administrator (the result of reload_config and env_dump for administrators only). format=json (default) parses a thread dump or stack into threads[] and deadlocks[], other results come as text; format=text returns every result as text, except active_profile, which always comes as active_profile (steps with names, running steps marked, bind values by the transaction detail's pii.view rule) and never as raw text. Viewing is audited (COMMAND_RESULT_VIEWED; SENSITIVE_VIEW for env_dump, thread dumps and active_profile results that show full bind values). 409 invalid_state when the command has no result.
      */
     get: operations['commands_result'];
     put?: never;
@@ -2311,6 +2823,346 @@ export interface paths {
      * @description Any dashboard the caller can read; the copy is the caller's and private. The body is optional ({title}); 409 invalid_state when the caller owns 100 dashboards.
      */
     post: operations['custom_dashboards_duplicate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Database Monitoring columns of the database list
+     * @description Per visible DATABASE entity (at most 200; ids the caller may not see are left out): load (average active sessions, by wait group, last 6 h of the range at most), average latency and calls per second of the range, blocked session ratio, connections (latest within 15 min of to), collection status and calling applications.
+     */
+    get: operations['dbm_summary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/activity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Active sessions of a database
+     * @description The latest snapshot at or before at (default now, looked for within 15 min): counts, the sampled sessions (at most 1,001) with their query, and the blocking tree from the root blockers. snapshot is null when there is none.
+     */
+    get: operations['dbm_activity_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/activity/snapshots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Activity snapshots of a database
+     * @description Snapshot times and counts, oldest first, ranges up to 24 h, at most 1,000.
+     */
+    get: operations['dbm_activity_snapshots'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/blocking': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Lock blocking of a database
+     * @description Blocked sessions and the longest blocking per bucket, the root blockers (at most 50) and the queries that waited for locks (at most 50), ranges up to 15 days (activity samples).
+     */
+    get: operations['dbm_blocking_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/deadlocks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Deadlocks of a database
+     * @description Deadlocks with their participants (masked), newest first, ranges up to 30 days, at most 200.
+     */
+    get: operations['dbm_deadlocks_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/deadlocks/{deadlockId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One deadlock of a database
+     * @description The deadlock with its masked report (cut at 64 KiB). 404 after 30 days.
+     */
+    get: operations['dbm_deadlock_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Database Monitoring overview series of a database
+     * @description Series on the plan's grid: load by wait group and blocked sessions (activity samples, raw 15 days), calls, latency, rows and errors (query statistics), connections used and maximum (db_connections_* metrics); range totals; stats_truncated when the last statistics poll hit the collector's row limit.
+     */
+    get: operations['dbm_overview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/plans/{planSignature}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One execution plan of a database
+     * @description The masked plan document (the engine's format) and its nodes; signature narrows it to one query when several share the plan. 404 when the plan is not stored (30 days).
+     */
+    get: operations['dbm_plan_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/procedures': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Stored procedures of a database
+     * @description SQL Server modules with the sums of the range, sorted by total_time_ms, calls or avg_ms, ranges up to 15 days, at most 200.
+     */
+    get: operations['dbm_procedures_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/queries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Top queries of a database
+     * @description Normalized statements (signature) with the sums of the range, sorted by total_time_ms, calls, avg_ms, rows or errors (:asc or :desc), at most 200 rows plus the other queries row (signature 0) last. Filters: database, user, search (text substring, at most 1,000 matching statements), procedure (module name), group_by none, database or user. meta.truncated when more groups matched than the limit.
+     */
+    get: operations['dbm_queries_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/queries/{signature}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One query of a database
+     * @description The masked text, range totals, series on the plan's grid (share = this query's part of the database time), the split by database and user (at most 50), its plans (at most 50, with the cost relative to the cheapest) and the application statements linked to it that the caller may see. 404 when neither text nor statistics exist.
+     */
+    get: operations['dbm_query_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/queries/{signature}/samples': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Sampled sessions of one query
+     * @description The activity samples that ran the query, newest first, ranges up to 24 h, at most 200.
+     */
+    get: operations['dbm_query_samples'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/recommendations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recommendations for a database
+     * @description Findings of the last 24 h: long-running queries, high-impact blockers, queries reading many rows, queries without a usable index, temporary spills, regressions against the 7 days before, unused or duplicate indexes (last index snapshot) and the optimizer's missing index suggestions (SQL Server, last index snapshot).
+     */
+    get: operations['dbm_recommendations_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/services': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Applications calling a database
+     * @description Applications the caller may see whose SQL statements link to queries of the database (with the database-side calls of the range), and applications whose services use the database per the agent's db_target without a linked statement (relation_only).
+     */
+    get: operations['dbm_services_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Server settings of a database
+     * @description The last settings snapshot (at most 5,000; secret values as ****), changed=true for the ones that differ from the default.
+     */
+    get: operations['dbm_settings_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/settings/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Server setting changes of a database
+     * @description Changes seen between snapshots, newest first, ranges up to 400 days.
+     */
+    get: operations['dbm_settings_history'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/waits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Wait load of a database
+     * @description Average active sessions by wait group (series and range), the top wait events and the top queries by load (at most 50 each), ranges up to 15 days.
+     */
+    get: operations['dbm_waits_get'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2759,7 +3611,7 @@ export interface paths {
     };
     /**
      * An instance with all its metadata
-     * @description 404 not_found for an unknown instance. Instance state (12 §4.2): UP while heartbeats arrive, STALE after 60 s without a heartbeat, DOWN after 180 s without one, 5 minutes after the agent's shutdown message without a reconnect, or when never connected since the server started; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority or a leaked-context count in the last 5 minutes. instances_up counts the instances in UP or WARN.
+     * @description 404 not_found for an unknown instance. Instance state (12 §4.2, ADR-0011 C-320): UP while heartbeats arrive; STALE (shown as 'Suspected down') at once when the session stream ends without the agent's shutdown message, or after 12 s without a heartbeat and without busy evidence; BUSY after 12 s without a heartbeat while a long GC pause, a full heap after GC, a high GC time share, a stalled watch tick or a heap dump or GC command shows the JVM is paused; DOWN 15 s after the stream end, after 20 s without a heartbeat (60 s while BUSY), 5 minutes after the agent's shutdown message without a reconnect, or 60 s after a server start without a reconnect; WARN while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest accepted agent version, a disabled module, the kill switch on, a configuration hash that differs from the application's majority, a leaked-context count in the last 5 minutes or 5 suspected-down or busy periods within 10 minutes. state_cause names the cause of STALE, BUSY and DOWN. Worst first: DOWN > STALE > BUSY > WARN > UP; instances_up counts the instances in UP or WARN.
      */
     get: operations['instances_get'];
     put?: never;
@@ -2809,7 +3661,7 @@ export interface paths {
     put?: never;
     /**
      * Request a command of an instance
-     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes: operator; reload_config, env_dump, heap_histogram, gc_run, heap_dump: admin, 403 otherwise) and sends it on the instance's agent session. heap_dump cools down 30 minutes per instance, is refused by an agent without diagnostics.heap-dump.enabled (failed, error disabled) and is followed through GET /instances/{instanceId}/heap-dumps (409 invalid_state with details.artifacts storage_full when the heap dump storage is full). thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); the others take no args. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
+     * @description Queues one command of the closed list (thread_dump, thread_stack, self_diagnosis, loaded_classes, active_profile: operator; reload_config, env_dump, heap_histogram, gc_run, heap_dump: admin, 403 otherwise) and sends it on the instance's agent session. heap_dump cools down 30 minutes per instance, is refused by an agent without diagnostics.heap-dump.enabled (failed, error disabled) and is followed through GET /instances/{instanceId}/heap-dumps (409 invalid_state with details.artifacts storage_full when the heap dump storage is full). thread_stack takes exactly one of args.thread_id, args.tx_id (digits); loaded_classes an optional args.prefix (a package prefix); active_profile exactly args.tx_id (digits) of a transaction in the instance's latest active snapshot (409 invalid_state with details.tx_id not_active otherwise, ADR-0011 C-319); the others take no args. active_profile cools down 1 second per instance. heap_histogram and gc_run cool down 10 minutes per instance (429 rate_limited with details.type cooldown and Retry-After; see GET .../commands/cooldowns). 409 instance_offline without a live session, 409 invalid_state while another command of the instance runs, 429 rate_limited (Retry-After) beyond 10 per instance per minute, 409 secret_unavailable without a master key (results are stored encrypted). A command not sent within ttl_s expires and is never delivered; poll GET /commands/{commandId}.
      */
     post: operations['commands_create'];
     delete?: never;
@@ -3031,7 +3883,7 @@ export interface paths {
     };
     /**
      * Metric names
-     * @description Names starting with prefix (lower-case letters, digits, underscore; empty: every name), of entities of entity_kind (service, instance, host, database; absent: every kind), that the caller may see, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut). The agents' metrics have entity_kind instance.
+     * @description Names starting with prefix (lower-case letters, digits, underscore; empty: every name), of entities of entity_kind (service, instance, host, database, network_device, network_interface; absent: every kind), that the caller may see, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut). The agents' metrics have entity_kind instance.
      */
     get: operations['metrics_names_list'];
     put?: never;
@@ -3053,7 +3905,7 @@ export interface paths {
     put?: never;
     /**
      * Query metric series by name, tags and labels
-     * @description 1 to 10 queries over [from, to) (at most 366 days). Each query selects the series of one metric whose tags and labels match every filter (reserved keys env, team, service, instance, host, db_instance, db_vendor, version are entity tags, other keys labels; at most 20 keys with 32 values each), aggregates each series over time into steps (avg, sum, min, max, last; counters take sum or avg), then across the series of each group (avg, sum, min, max, count; at most 4 group-by keys). The source (raw, 1m, 1h) follows the range like the other time series. At most 5,000 series are read and 500 groups returned (fewer for steps with more than 380 buckets), ranked by their last value. Only entities the caller may see count. A query beyond a limit answers its own error; the others still run.
+     * @description 1 to 10 queries over [from, to) (at most 366 days). Each query selects the series of one metric whose tags and labels match every filter (reserved keys env, team, service, instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type, interface are entity tags, other keys labels; at most 20 keys with 32 values each), aggregates each series over time into steps (avg, sum, min, max, last; counters take sum or avg), then across the series of each group (avg, sum, min, max, count; at most 4 group-by keys). The source (raw, 1m, 1h) follows the range like the other time series. At most 5,000 series are read and 500 groups returned (fewer for steps with more than 380 buckets), ranked by their last value. Only entities the caller may see count. A query beyond a limit answers its own error; the others still run.
      */
     post: operations['metrics_query'];
     delete?: never;
@@ -3094,6 +3946,246 @@ export interface paths {
      * @description The values of key (a reserved entity tag key or a label key) among the series of the metric the caller may see, starting with prefix, sorted, at most limit (1 to 1,000, default 200; meta.truncated when cut).
      */
     get: operations['metrics_tag_values_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List network devices
+     * @description Filters: q (name, address or sysName substring), namespace, vendor, type, state, team, tag (key or key:value). sort: name (default), state, address, cpu, memory, response, uptime, last_poll. limit 1 to 200 (default 50), cursor from meta.next_cursor.
+     */
+    get: operations['network_devices_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One network device
+     * @description Basic information, state, profile, the last values of the list and the availability (1 - average of snmp_device_down) over 24 hours, 7 and 30 days.
+     */
+    get: operations['network_devices_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * State events of a network device
+     * @description from and to (ISO-8601, default the last 24 hours, at most 90 days), newest first, limit 1 to 500 (default 200); interface (a NETWORK_INTERFACE entity of the device) for that interface's events only (its status timeline).
+     */
+    get: operations['network_events_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/hardware': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Hardware of a network device
+     * @description ENTITY-MIB nodes; build the tree with parent_index (0 = root).
+     */
+    get: operations['network_hardware_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/interfaces': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Interfaces of a network device
+     * @description monitored true (default), false or all; state (up, degraded, down, off, absent, unknown); critical true or false; sort index (default), name, status, utilization, traffic or errors (the higher of in and out of the last poll, highest first; the device overview's top 5 is sort=utilization&limit=5); limit 1 to 200, cursor. Monitored interfaces carry the rates of their last poll.
+     */
+    get: operations['network_interfaces_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/monitoring': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Collection status of a network device
+     * @description Per item: status, reason code (docs/24 3.6), hint, last run and success, duration, requests, varbinds, the device's GET batch and GETBULK max-repetitions.
+     */
+    get: operations['network_monitoring_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/neighbors': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Neighbours of a network device
+     * @description LLDP and CDP neighbours; matched_device when the neighbour is a polled device the user may see.
+     */
+    get: operations['network_neighbors_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/interfaces/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One network interface
+     * @description The interface (monitored ones have an entity), its device and its availability (1 - the average of snmp_if_link_down over 24 hours, 7 and 30 days).
+     */
+    get: operations['network_interfaces_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/profiles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network device profiles
+     * @description Built-in and user profiles with the devices that use them, files that could not be used and their errors, and built-in conflicts.
+     */
+    get: operations['network_profiles_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network summary
+     * @description Visible devices by state, the down devices (at most 50), critical links down and devices with a critical collection item.
+     */
+    get: operations['network_summary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/traps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List SNMP traps
+     * @description Stored traps and informs, newest first; a repeat within 60 seconds is one dedup_summary row at the end of its window. from and to (ISO-8601, default the last 24 hours, at most 90 days); device (NETWORK_DEVICE entity); severity (info, warning, critical); q (a numeric OID: that OID and below, else a name substring); match (engine_id, agent_addr, trap_address, source, unmatched); unmatched=true for unmatched traps only (administrators, else 403). limit 1 to 500 (default 100), cursor from meta.next_cursor. Unmatched traps are listed to administrators only.
+     */
+    get: operations['network_traps_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/traps/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One SNMP trap
+     * @description The trap with its v1 fields, definition description and varbind table (OID, name, type, value; values masked before storage, sensitive varbinds '****'). 404 when unknown, expired, hidden or unmatched for a non-administrator.
+     */
+    get: operations['network_traps_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3659,9 +4751,59 @@ export interface components {
       state: string;
       truncated: boolean;
     };
+    ActiveProfile: {
+      approximate: boolean;
+      /** Format: date-time */
+      captured_at: string;
+      /** Format: int64 */
+      elapsed_ms: number;
+      params_mode: string | null;
+      steps: components['schemas']['ActiveProfileStep'][];
+      summarized: boolean;
+      /** Format: int64 */
+      total_steps: number;
+      truncated: boolean;
+      tx_id: string;
+    };
+    ActiveProfileStep: {
+      /** Format: int64 */
+      batch_size?: number;
+      /** Format: int64 */
+      elapsed_ms: number;
+      error: boolean;
+      /** Format: int64 */
+      exec_ms?: number;
+      failure?: string;
+      /** Format: int64 */
+      fetch_ms?: number;
+      name?: Untrusted;
+      name_id?: string;
+      params?: Untrusted;
+      params_mode?: string;
+      /** Format: int32 */
+      parent_seq: number;
+      /** Format: int32 */
+      repeat: number;
+      /** Format: int64 */
+      rows?: number;
+      running: boolean;
+      /** Format: int32 */
+      seq: number;
+      sql?: Untrusted;
+      sql_id?: string;
+      sql_truncated?: boolean;
+      /** Format: int64 */
+      start_offset_ms: number;
+      /** Format: int32 */
+      status?: number;
+      target?: Untrusted;
+      type: string;
+      url?: Untrusted;
+    };
     ActiveTransaction: {
       /** Format: int64 */
       elapsed_ms: number;
+      http_detail?: Untrusted;
       /** Format: int32 */
       instance_id: number;
       ip_mode: string | null;
@@ -3669,10 +4811,50 @@ export interface components {
       remote_ip: string | null;
       service: Untrusted | null;
       service_id: string | null;
+      /** Format: int64 */
+      sql_count?: number;
       /** Format: date-time */
       started_at: string;
       state: string;
       state_detail: Untrusted | null;
+      /** Format: int64 */
+      step_elapsed_ms?: number;
+      /** Format: int64 */
+      step_rows?: number;
+      step_target?: Untrusted;
+      thread: Untrusted | null;
+      tx_id: string;
+      user_id: Untrusted | null;
+      user_id_mode: string | null;
+      virtual_thread: boolean;
+    };
+    ActiveTransactionDetail: {
+      binds: Untrusted[] | null;
+      /** Format: int64 */
+      elapsed_ms: number;
+      http_detail?: Untrusted;
+      /** Format: int32 */
+      instance_id: number;
+      ip_mode: string | null;
+      kind: string;
+      params_mode: string | null;
+      remote_ip: string | null;
+      service: Untrusted | null;
+      service_id: string | null;
+      /** Format: int64 */
+      sql_count?: number;
+      sql_text: Untrusted | null;
+      sql_truncated: boolean | null;
+      /** Format: date-time */
+      started_at: string;
+      state: string;
+      state_detail: Untrusted | null;
+      step_detail_restricted: boolean;
+      /** Format: int64 */
+      step_elapsed_ms?: number;
+      /** Format: int64 */
+      step_rows?: number;
+      step_target?: Untrusted;
       thread: Untrusted | null;
       tx_id: string;
       user_id: Untrusted | null;
@@ -4557,7 +5739,7 @@ export interface components {
       time_aggregation: 'avg' | 'min' | 'max' | 'sum' | 'last';
     };
     AlertRuleQueryRequest: {
-      /** @description Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values of 1 to 256 characters each. env, team, service, instance, host, db_instance, db_vendor and version refer to the series' entity tags, other keys to series labels */
+      /** @description Tag or label key to accepted values (any of): at most 20 keys, 1 to 32 values of 1 to 256 characters each. env, team, service, instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type and interface refer to the series' entity tags, other keys to series labels */
       filters?: {
         [key: string]: string[];
       };
@@ -4625,6 +5807,12 @@ export interface components {
         | 'argos_server_tls_cert_expiry_days'
         | 'agent_token_expiry_days'
         | 'instance_state'
+        | 'instance_busy'
+        | 'jdbc_connection_leaks'
+        | 'jdbc_commit_missing'
+        | 'jdbc_statement_leaks'
+        | 'jdbc_fetch_excess'
+        | 'jdbc_connections_held_long'
         | 'error_group_new'
         | 'log_errors'
         | 'jvm_crashes'
@@ -4735,6 +5923,40 @@ export interface components {
        * @enum {string}
        */
       type: 'app' | 'instance' | 'service' | 'ext_host' | 'server' | 'slo' | 'metric';
+    };
+    AlertSoundPreferences: {
+      /** @description Whether new alerts sound in the browser */
+      enabled: boolean;
+      /**
+       * @description The lowest severity that sounds
+       * @enum {string}
+       */
+      min_severity: 'warn' | 'critical';
+      /**
+       * Format: int32
+       * @description Seconds between repeats of an unacknowledged critical alert: 0 (no repeat), 30, 60 or 300
+       */
+      repeat_s: number;
+      /** @description Whether a resolved alert chimes */
+      resolved_chime: boolean;
+      /**
+       * Format: int32
+       * @description Volume, 0 to 100
+       */
+      volume: number;
+    };
+    AlertSoundPreferencesRequest: {
+      enabled?: boolean;
+      /** @enum {string} */
+      min_severity?: 'warn' | 'critical';
+      /**
+       * Format: int32
+       * @description 0, 30, 60 or 300
+       */
+      repeat_s?: number;
+      resolved_chime?: boolean;
+      /** Format: int32 */
+      volume?: number;
     };
     AlertSubscription: {
       /** @description Whether the caller may see the application (a group: one of its applications) now; an inaccessible subscription sends nothing */
@@ -4973,7 +6195,7 @@ export interface components {
       /** Format: int64 */
       sql_time_ms: number | null;
       /** @enum {string|null} */
-      status: 'UP' | 'WARN' | 'STALE' | 'DOWN' | null;
+      status: 'UP' | 'WARN' | 'BUSY' | 'STALE' | 'DOWN' | null;
       /** Format: double */
       timeout_rate: number | null;
       /** Format: double */
@@ -5078,6 +6300,48 @@ export interface components {
       used_by: components['schemas']['UsedByView'][];
       version: Untrusted | null;
     };
+    ChannelHeaderRequest: {
+      name: string;
+      /** @description Store the value as a secret (shown as ****) */
+      secret?: boolean;
+      /** @description The value (at most 1 KiB of printable ASCII, no template variables). On a change, a secret header without a value keeps its stored value */
+      value?: string;
+    };
+    ChannelSettingsView: {
+      api_base_host?: string;
+      /** @enum {string} */
+      auth_protocol?: 'sha1' | 'sha224' | 'sha256' | 'sha384' | 'sha512';
+      base_oid?: string;
+      body_template?: Untrusted;
+      chat_id?: Untrusted;
+      /** @enum {string} */
+      content_type?: 'json' | 'form' | 'text';
+      context_name?: string;
+      header_names?: Untrusted[];
+      host?: Untrusted;
+      /** @description This server's SNMP engine ID (hex), for the receiver's user table */
+      local_engine_id?: string;
+      /** @enum {string} */
+      method?: 'POST' | 'PUT';
+      /** @enum {string} */
+      pdu?: 'trap' | 'inform';
+      per_item?: boolean;
+      /** Format: int32 */
+      port?: number;
+      /** @enum {string} */
+      priv_protocol?:
+        'aes128' | 'aes192-blumenthal' | 'aes256-blumenthal' | 'aes192-cisco' | 'aes256-cisco';
+      /** @description The headers whose value is a secret (shown as ****) */
+      secret_header_names?: Untrusted[];
+      /** @enum {string} */
+      security_level?: 'authPriv' | 'authNoPriv';
+      sign?: boolean;
+      silent_warn?: boolean;
+      success_match?: Untrusted;
+      user?: Untrusted;
+      /** @enum {string} */
+      version?: 'v2c' | 'v3';
+    };
     ChannelView: {
       allow_http: boolean;
       channel_id: string;
@@ -5091,15 +6355,19 @@ export interface components {
       /** Format: date-time */
       last_success_at: string | null;
       name: Untrusted;
+      /** @description The settings that are not secret (teams has none, email, slack and webhook have none; C-315) */
+      settings: components['schemas']['ChannelSettingsView'] | null;
       signing_enabled: boolean;
       /** @enum {string} */
       status: 'ok' | 'failing';
       /** @description The URL (scheme, host and port, rest ****) or masked recipients */
       target_masked: string;
       /** @enum {string} */
-      type: 'email' | 'slack' | 'webhook';
+      type: 'email' | 'slack' | 'webhook' | 'teams' | 'telegram' | 'snmp_trap' | 'webhook_template';
       /** Format: date-time */
       updated_at: string;
+      /** @description Save warnings: snmp_v2c (the community travels in clear text), snmp_sha1, snmp_auth_no_priv (16 §8.7) */
+      warnings: string[];
     };
     ClockSkew: {
       /** Format: int32 */
@@ -5115,6 +6383,7 @@ export interface components {
       /** Format: int64 */
       late_rows: number | null;
       outages: components['schemas']['Outage'][];
+      pauses: components['schemas']['Pause'][];
       per_instance: components['schemas']['InstanceCollection'][];
       server_drops: components['schemas']['HealthSeries'];
       server_drops_quota: components['schemas']['HealthSeries'];
@@ -5141,6 +6410,7 @@ export interface components {
       type: string;
     };
     CommandResultView: {
+      active_profile: components['schemas']['ActiveProfile'] | null;
       /** Format: uuid */
       command_id: string;
       content_type: string;
@@ -5310,15 +6580,78 @@ export interface components {
       report: components['schemas']['CrashReport'];
     };
     CreateChannelRequest: {
-      /** @description Allow a plain http URL; needs argos.alert.webhook.allow-http=true on the server */
+      /** @description Allow a plain http URL (Telegram: API address); needs argos.alert.webhook.allow-http=true on the server */
       allow_http?: boolean;
-      name: string;
-      /** @description Webhook only: a signing secret of 32 to 256 printable characters; generated (and returned once) when absent */
-      secret?: string;
-      /** @description The webhook or Slack URL (https; validated, SEC-51), or the e-mail recipients separated by commas */
-      target: string;
+      /** @description Telegram: Bot API server (default https://api.telegram.org) */
+      api_base?: string;
+      /** @description SNMPv3: at least 8 characters */
+      auth_passphrase?: string;
+      /**
+       * @description SNMPv3: default sha256; md5 is refused, sha1 warned
+       * @enum {string}
+       */
+      auth_protocol?: 'sha1' | 'sha224' | 'sha256' | 'sha384' | 'sha512';
+      /** @description SNMP trap: enterprise OID (default 1.3.6.1.4.1.32473.1) */
+      base_oid?: string;
+      /** @description Templated webhook: {{name}} and {{name|N}} only, at most 8 KiB */
+      body_template?: string;
+      /** @description Telegram: a numeric chat id or @channel (at most 64 characters) */
+      chat_id?: string;
+      /** @description SNMPv2c community (sent in clear text) */
+      community?: string;
       /** @enum {string} */
-      type: 'email' | 'slack' | 'webhook';
+      content_type?: 'json' | 'form' | 'text';
+      context_name?: string;
+      /** @description Templated webhook: at most 10 headers */
+      headers?: components['schemas']['ChannelHeaderRequest'][];
+      /** @description SNMP trap: receiver host name or IP address */
+      host?: string;
+      /**
+       * @description Templated webhook: default POST
+       * @enum {string}
+       */
+      method?: 'POST' | 'PUT';
+      name: string;
+      /**
+       * @description SNMP trap: default trap
+       * @enum {string}
+       */
+      pdu?: 'trap' | 'inform';
+      per_item?: boolean;
+      /**
+       * Format: int32
+       * @description SNMP trap: UDP port (default 162)
+       */
+      port?: number;
+      /** @description SNMPv3: at least 8 characters */
+      priv_passphrase?: string;
+      /**
+       * @description SNMPv3: default aes128; des is refused
+       * @enum {string}
+       */
+      priv_protocol?:
+        'aes128' | 'aes192-blumenthal' | 'aes256-blumenthal' | 'aes192-cisco' | 'aes256-cisco';
+      /** @description Webhook: a signing secret of 32 to 256 printable characters, generated (and returned once) when absent. Telegram: the bot token */
+      secret?: string;
+      /**
+       * @description SNMPv3: default authPriv; noAuthNoPriv is refused
+       * @enum {string}
+       */
+      security_level?: 'authPriv' | 'authNoPriv';
+      /** @description Templated webhook: add X-Argos-Signature */
+      sign?: boolean;
+      /** @description Telegram: send warnings without a notification sound (default true) */
+      silent_warn?: boolean;
+      /** @description Templated webhook: a literal the response must contain */
+      success_match?: string;
+      /** @description The webhook, Slack, Teams or templated webhook URL (https; validated, SEC-51), or the e-mail recipients separated by commas; not used by telegram and snmp_trap */
+      target?: string;
+      /** @enum {string} */
+      type: 'email' | 'slack' | 'webhook' | 'teams' | 'telegram' | 'snmp_trap' | 'webhook_template';
+      /** @description SNMPv3 user */
+      user?: string;
+      /** @enum {string} */
+      version?: 'v2c' | 'v3';
     };
     CreateTeamRequest: {
       /** @description At most 256 characters */
@@ -5344,7 +6677,7 @@ export interface components {
     };
     CreatedChannelView: {
       channel: components['schemas']['ChannelView'];
-      /** @description Webhook: the generated signing secret, shown once (null when the request gave one, and for other types) */
+      /** @description Webhook (and templated webhook with sign): the generated signing secret, shown once (null when the request gave one, and for other types) */
       signing_key: string | null;
     };
     CsrfResponse: {
@@ -5448,6 +6781,7 @@ export interface components {
       firing: components['schemas']['AlertEventItem'][];
       instances: components['schemas']['DashboardInstance'][];
       outages: components['schemas']['Outage'][];
+      pauses: components['schemas']['Pause'][];
       series: components['schemas']['DashboardSeries'];
       tiles: components['schemas']['DashboardTiles'];
     };
@@ -5509,6 +6843,9 @@ export interface components {
       /** Format: double */
       p95_ms: number | null;
       state: string;
+      state_cause?: string;
+      /** Format: date-time */
+      state_since?: string;
       /** Format: double */
       tps: number | null;
       warn_reasons: string[];
@@ -5558,6 +6895,447 @@ export interface components {
       target: Untrusted;
       vendor: Untrusted | null;
     };
+    DbmActivity: {
+      blocking_tree: components['schemas']['DbmTreeNode'][];
+      sessions: components['schemas']['DbmSample'][];
+      snapshot: components['schemas']['DbmSnapshot'] | null;
+    };
+    DbmBlocking: {
+      /**
+       * Format: int64
+       * @description Distinct blocked executions (session and query) in the range
+       */
+      blocked_executions: number;
+      blocked_sessions: (number | null)[];
+      blocking_duration_max_seconds: (number | null)[];
+      /**
+       * Format: double
+       * @description Blocked session time in the range (samples times the sampling interval)
+       */
+      blocking_seconds: number;
+      buckets: string[];
+      root_blockers: components['schemas']['DbmRootBlocker'][];
+      /** Format: int64 */
+      step_seconds: number;
+      waiting_queries: components['schemas']['DbmWaitingQuery'][];
+    };
+    DbmBreakdown: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      database: Untrusted;
+      /** Format: double */
+      total_time_ms: number;
+      user: Untrusted;
+    };
+    DbmCallingService: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted | null;
+      /**
+       * Format: int64
+       * @description Database-side calls of those queries in the range
+       */
+      calls: number;
+      /**
+       * Format: int32
+       * @description Linked query signatures of this database
+       */
+      queries: number;
+      /** @description Whether the link comes from the agent's db_target only (no statement) */
+      relation_only: boolean;
+    };
+    DbmDeadlock: {
+      deadlock_id: Untrusted;
+      processes: components['schemas']['DbmDeadlockProcess'][];
+      /** @description The masked report (XML text); only on the single deadlock */
+      report: Untrusted | null;
+      report_truncated: boolean | null;
+      /** Format: date-time */
+      ts: string;
+      victim_session: Untrusted;
+    };
+    DbmDeadlockProcess: {
+      application: Untrusted;
+      database: Untrusted;
+      lock_mode: Untrusted;
+      session_id: Untrusted;
+      signature: string | null;
+      text: Untrusted | null;
+      user: Untrusted;
+      victim: boolean;
+      wait_resource: Untrusted;
+    };
+    DbmInstallSql: {
+      notes: string[];
+      steps: components['schemas']['DbmInstallStep'][];
+      variant: string;
+      vendor: string;
+    };
+    DbmInstallStep: {
+      connect_as: string;
+      database: Untrusted | null;
+      purpose: string;
+      required_for: string[];
+      sql: Untrusted;
+    };
+    DbmNode: {
+      /** Format: int32 */
+      depth: number;
+      detail: Untrusted | null;
+      /** Format: double */
+      estimated_rows: number | null;
+      /** Format: int32 */
+      id: number;
+      index: Untrusted | null;
+      object: Untrusted | null;
+      operation: Untrusted;
+      /** Format: int32 */
+      parent_id: number | null;
+      /** Format: double */
+      total_cost: number | null;
+    };
+    DbmOverview: {
+      avg_latency_ms: (number | null)[];
+      blocked_sessions: (number | null)[];
+      buckets: string[];
+      calls_per_second: (number | null)[];
+      connections_max: (number | null)[];
+      connections_used: (number | null)[];
+      errors_per_second: (number | null)[];
+      load_by_wait_group: {
+        [key: string]: (number | null)[];
+      };
+      rows_per_second: (number | null)[];
+      /** @description Whether the last statistics poll was cut at the row limit */
+      stats_truncated: boolean;
+      /** Format: int64 */
+      step_seconds: number;
+      totals: components['schemas']['DbmTotals'];
+    };
+    DbmPlan: {
+      /** Format: double */
+      estimated_rows: number | null;
+      /** @enum {string} */
+      format: 'postgresql_json' | 'mysql_json' | 'sqlserver_xml' | 'oracle_rows_json';
+      /** Format: date-time */
+      last_seen: string;
+      nodes: components['schemas']['DbmNode'][];
+      /** @description The masked plan document (JSON or XML text) */
+      plan: Untrusted;
+      plan_signature: string;
+      signature: string;
+      /** Format: double */
+      total_cost: number | null;
+    };
+    DbmPlanSummary: {
+      /** Format: double */
+      estimated_rows: number | null;
+      /** Format: date-time */
+      first_seen: string;
+      format: string | null;
+      /** Format: date-time */
+      last_seen: string;
+      plan_signature: string;
+      /**
+       * Format: double
+       * @description Cost over the cheapest plan of the query (1 = cheapest)
+       */
+      relative_cost: number | null;
+      /** Format: int64 */
+      samples: number;
+      /** Format: double */
+      total_cost: number | null;
+    };
+    DbmProcedure: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      columns: {
+        [key: string]: number;
+      };
+      database: Untrusted;
+      name: Untrusted;
+      schema: Untrusted;
+      /** Format: double */
+      total_time_ms: number;
+      type: string | null;
+    };
+    DbmQueryDetail: {
+      breakdown: components['schemas']['DbmBreakdown'][];
+      buckets: string[];
+      command: string | null;
+      /** Format: date-time */
+      first_seen: string | null;
+      /** Format: date-time */
+      last_seen: string | null;
+      plans: components['schemas']['DbmPlanSummary'][];
+      procedure: Untrusted | null;
+      series: components['schemas']['DbmQuerySeries'];
+      services: components['schemas']['DbmServiceLink'][];
+      signature: string;
+      /** Format: int64 */
+      step_seconds: number;
+      text: Untrusted | null;
+      totals: components['schemas']['DbmQueryRow'];
+      truncated: boolean;
+    };
+    DbmQueryRow: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** @description The engine's own columns (only those the engine reports) */
+      columns: {
+        [key: string]: number;
+      };
+      command: string | null;
+      database: Untrusted | null;
+      /** Format: int64 */
+      errors: number | null;
+      /** @description True for the other-queries row (signature 0) */
+      other: boolean;
+      procedure: Untrusted | null;
+      /** Format: int64 */
+      rows: number;
+      /**
+       * Format: int32
+       * @description Applications whose SQL links to this query
+       */
+      services: number;
+      /**
+       * Format: double
+       * @description Share of the total time of the database in the range, 0 to 1
+       */
+      share: number | null;
+      signature: string;
+      text: Untrusted | null;
+      /** Format: double */
+      total_time_ms: number;
+      truncated: boolean;
+      user: Untrusted | null;
+    };
+    DbmQuerySeries: {
+      avg_ms: (number | null)[];
+      calls: (number | null)[];
+      columns: {
+        [key: string]: (number | null)[];
+      };
+      errors: (number | null)[];
+      rows: (number | null)[];
+      /** @description This query's share of the database time per bucket, 0 to 1 */
+      share: (number | null)[];
+      total_time_ms: (number | null)[];
+    };
+    DbmRecommendation: {
+      database: Untrusted | null;
+      /** @description The numbers behind the recommendation (kind-specific keys); missing_index from the optimizer also lists equality_columns, inequality_columns and included_columns (collected names, text only) */
+      detail: {
+        [key: string]: unknown;
+      };
+      index: Untrusted | null;
+      /** @enum {string} */
+      kind:
+        | 'long_running'
+        | 'high_impact_blocker'
+        | 'many_rows'
+        | 'missing_index'
+        | 'unused_index'
+        | 'duplicate_index'
+        | 'temp_spill'
+        | 'query_regression';
+      schema: Untrusted | null;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+      signature: string | null;
+      table: Untrusted | null;
+      text: Untrusted | null;
+    };
+    DbmRootBlocker: {
+      /** @description Seen in the latest snapshot of the range */
+      active: boolean;
+      application: Untrusted;
+      /** Format: date-time */
+      first_seen: string;
+      /** Format: date-time */
+      last_seen: string;
+      /** Format: int64 */
+      max_blocked: number;
+      /** Format: double */
+      max_duration_seconds: number | null;
+      /** Format: int64 */
+      samples: number;
+      session_id: Untrusted;
+      signature: string | null;
+      text: Untrusted | null;
+      user: Untrusted;
+    };
+    DbmSample: {
+      application: Untrusted;
+      background: boolean;
+      blocked_by: Untrusted[];
+      /** Format: int32 */
+      blocking_count: number;
+      /** @description Client address as the IP collection mode keeps it (masked by default) */
+      client_addr: Untrusted;
+      database: Untrusted;
+      /** @description The application whose name equals the session's program name, if the caller may see it */
+      matched_app: components['schemas']['DbmSessionService'] | null;
+      root_blocker: boolean;
+      session_id: Untrusted;
+      signature: string | null;
+      /** @enum {string} */
+      state: 'active' | 'idle_in_transaction' | 'idle' | 'other';
+      /** Format: int64 */
+      state_elapsed_ms: number | null;
+      /** Format: int64 */
+      statement_elapsed_ms: number | null;
+      text: Untrusted | null;
+      /** Format: int64 */
+      transaction_elapsed_ms: number | null;
+      truncated: boolean;
+      /** Format: date-time */
+      ts: string;
+      user: Untrusted;
+      wait_event: Untrusted;
+      /** @enum {string} */
+      wait_group: 'none' | 'cpu' | 'io' | 'lock' | 'commit_log' | 'network' | 'other';
+    };
+    DbmServiceLink: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted | null;
+      sql_id: string;
+    };
+    DbmSessionService: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted;
+    };
+    DbmSetting: {
+      changed_from_default: boolean;
+      default_value: Untrusted | null;
+      name: Untrusted;
+      pending_restart: boolean;
+      source: Untrusted | null;
+      unit: Untrusted | null;
+      /** @description The value; **** for a setting whose name says it holds a secret */
+      value: Untrusted | null;
+      /** Format: date-time */
+      value_changed_at: string | null;
+    };
+    DbmSettingChange: {
+      /** Format: date-time */
+      changed_at: string;
+      name: Untrusted;
+      new_value: Untrusted | null;
+      old_value: Untrusted | null;
+    };
+    DbmSnapshot: {
+      /** Format: int32 */
+      active: number;
+      /** Format: int32 */
+      blocked: number;
+      /** Format: int32 */
+      idle_in_transaction: number;
+      /** Format: int32 */
+      sessions: number;
+      truncated: boolean;
+      /** Format: date-time */
+      ts: string;
+    };
+    DbmSqlLink: {
+      entity_id: string;
+      signature: string;
+      sql_id: string;
+    };
+    DbmSummary: {
+      /** Format: double */
+      avg_latency_ms: number | null;
+      /**
+       * Format: double
+       * @description Blocked sessions over all sampled sessions, 0 to 1
+       */
+      blocked_ratio: number | null;
+      /** Format: int32 */
+      calling_services: number;
+      /** Format: double */
+      calls_per_second: number | null;
+      /** @enum {string} */
+      collection_status: 'ok' | 'warning' | 'critical' | 'unknown';
+      /** Format: double */
+      connection_usage: number | null;
+      /** Format: double */
+      connections_max: number | null;
+      /** Format: double */
+      connections_used: number | null;
+      entity_id: string;
+      /**
+       * Format: double
+       * @description Average active client sessions (database load) over the range
+       */
+      load: number | null;
+      load_by_wait_group: {
+        [key: string]: number;
+      };
+    };
+    DbmTotals: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** Format: double */
+      calls_per_second: number | null;
+      /** Format: int64 */
+      errors: number | null;
+      /** Format: int64 */
+      rows: number;
+      /** Format: double */
+      total_time_ms: number;
+    };
+    DbmTreeNode: {
+      children: components['schemas']['DbmTreeNode'][];
+      session_id: Untrusted;
+    };
+    DbmWaitEvent: {
+      /** Format: double */
+      load: number;
+      wait_event: Untrusted;
+      wait_group: string;
+    };
+    DbmWaitGroupLoad: {
+      /** Format: double */
+      load: number;
+      series: (number | null)[];
+      wait_group: string;
+    };
+    DbmWaitQuery: {
+      by_group: {
+        [key: string]: number;
+      };
+      /** Format: double */
+      load: number;
+      signature: string | null;
+      text: Untrusted | null;
+    };
+    DbmWaitingQuery: {
+      /** Format: double */
+      max_wait_seconds: number | null;
+      /** Format: int64 */
+      samples: number;
+      signature: string | null;
+      text: Untrusted | null;
+    };
+    DbmWaits: {
+      buckets: string[];
+      events: components['schemas']['DbmWaitEvent'][];
+      groups: components['schemas']['DbmWaitGroupLoad'][];
+      queries: components['schemas']['DbmWaitQuery'][];
+      /** Format: int64 */
+      step_seconds: number;
+    };
     DeletionAccepted: {
       /**
        * Format: int32
@@ -5601,6 +7379,20 @@ export interface components {
       /** @description The user id (normalised like the search) */
       user_id?: string;
     };
+    DesktopNotifyPreferences: {
+      /** @description Whether new alerts show a desktop notification while an Argos tab is open (the browser's permission aside) */
+      enabled: boolean;
+      /**
+       * @description The lowest severity that notifies
+       * @enum {string}
+       */
+      min_severity: 'warn' | 'critical';
+    };
+    DesktopNotifyPreferencesRequest: {
+      enabled?: boolean;
+      /** @enum {string} */
+      min_severity?: 'warn' | 'critical';
+    };
     DriversView: {
       directory: Untrusted;
       /** @enum {string} */
@@ -5638,7 +7430,7 @@ export interface components {
        */
       instance_id: number | null;
       /** @enum {string} */
-      kind: 'service' | 'instance' | 'host' | 'database';
+      kind: 'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
       /** Format: date-time */
       last_seen: string;
       /**
@@ -5653,7 +7445,7 @@ export interface components {
       name: Untrusted;
       /** @description The producers that registered it */
       sources: ('agent' | 'discovery' | 'integration' | 'admin')[];
-      /** @description Current tags: computed reserved keys (env, team, service, instance, host, db_instance, db_vendor, version; several teams joined with ', ') and producer and operator tags */
+      /** @description Current tags: computed reserved keys (env, team, service, instance, host, db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type, interface; several teams joined with ', ') and producer and operator tags */
       tags: {
         [key: string]: Untrusted;
       };
@@ -5694,7 +7486,7 @@ export interface components {
       /** Format: int32 */
       instance_id: number | null;
       /** @enum {string} */
-      kind: 'service' | 'instance' | 'host' | 'database';
+      kind: 'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
       /** Format: date-time */
       last_seen: string;
       /** Format: int32 */
@@ -5886,6 +7678,22 @@ export interface components {
       data: components['schemas']['CustomDashboard'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeDbmActivity: {
+      data: components['schemas']['DbmActivity'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeDbmDeadlock: {
+      data: components['schemas']['DbmDeadlock'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeDbmInstallSql: {
+      data: components['schemas']['DbmInstallSql'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeDbmPlan: {
+      data: components['schemas']['DbmPlan'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeDeletionAccepted: {
       data: components['schemas']['DeletionAccepted'];
       meta: components['schemas']['QueryMeta'];
@@ -5998,6 +7806,18 @@ export interface components {
       data: components['schemas']['CustomDashboardSummary'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListDbmRecommendation: {
+      data: components['schemas']['DbmRecommendation'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListDbmSetting: {
+      data: components['schemas']['DbmSetting'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListDbmSqlLink: {
+      data: components['schemas']['DbmSqlLink'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListEffectiveConfigEntry: {
       data: components['schemas']['EffectiveConfigEntry'][];
       meta: components['schemas']['QueryMeta'];
@@ -6018,6 +7838,30 @@ export interface components {
       data: components['schemas']['MaintenanceWindow'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListNetworkCredential: {
+      data: components['schemas']['NetworkCredential'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListNetworkDeviceSettings: {
+      data: components['schemas']['NetworkDeviceSettings'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListNetworkHardware: {
+      data: components['schemas']['NetworkHardware'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListNetworkNeighbor: {
+      data: components['schemas']['NetworkNeighbor'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListNetworkTrapOverride: {
+      data: components['schemas']['NetworkTrapOverride'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListNetworkTrapUnmatchedSource: {
+      data: components['schemas']['NetworkTrapUnmatchedSource'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListOwnSession: {
       data: components['schemas']['OwnSession'][];
       meta: components['schemas']['QueryMeta'];
@@ -6030,12 +7874,24 @@ export interface components {
       data: components['schemas']['ProfilingSession'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListRangeView: {
+      data: components['schemas']['RangeView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListReportDelivery: {
       data: components['schemas']['ReportDelivery'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListReportSchedule: {
       data: components['schemas']['ReportSchedule'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListResultView: {
+      data: components['schemas']['ResultView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListRunView: {
+      data: components['schemas']['RunView'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListSlo: {
@@ -6066,6 +7922,66 @@ export interface components {
       data: components['schemas']['MonitoringView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeNetworkCredential: {
+      data: components['schemas']['NetworkCredential'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkDependencies: {
+      data: components['schemas']['NetworkDependencies'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkDeviceDetail: {
+      data: components['schemas']['NetworkDeviceDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkDeviceSettings: {
+      data: components['schemas']['NetworkDeviceSettings'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkImportResult: {
+      data: components['schemas']['NetworkImportResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkInterface: {
+      data: components['schemas']['NetworkInterface'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkInterfaceDetail: {
+      data: components['schemas']['NetworkInterfaceDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkMonitoring: {
+      data: components['schemas']['NetworkMonitoring'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkProfiles: {
+      data: components['schemas']['NetworkProfiles'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkRecommendedRules: {
+      data: components['schemas']['NetworkRecommendedRules'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkRecommendedRulesApplied: {
+      data: components['schemas']['NetworkRecommendedRulesApplied'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkSummary: {
+      data: components['schemas']['NetworkSummary'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkTestResult: {
+      data: components['schemas']['NetworkTestResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkTrapDetail: {
+      data: components['schemas']['NetworkTrapDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkTrapSettings: {
+      data: components['schemas']['NetworkTrapSettings'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopePrivacyJobView: {
       data: components['schemas']['PrivacyJobView'];
       meta: components['schemas']['QueryMeta'];
@@ -6080,6 +7996,10 @@ export interface components {
     };
     EnvelopeProfilingSummary: {
       data: components['schemas']['ProfilingSummary'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeRangeView: {
+      data: components['schemas']['RangeView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeRefreshResponse: {
@@ -6104,6 +8024,10 @@ export interface components {
     };
     EnvelopeRotatedKeyView: {
       data: components['schemas']['RotatedKeyView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeRunView: {
+      data: components['schemas']['RunView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeServiceApdex: {
@@ -6142,12 +8066,20 @@ export interface components {
       data: components['schemas']['TeamNotifications'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeTemplatePreviewView: {
+      data: components['schemas']['TemplatePreviewView'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeTestResultView: {
       data: components['schemas']['TestResultView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTlsReloadView: {
       data: components['schemas']['TlsReloadView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeUserPreferences: {
+      data: components['schemas']['UserPreferences'];
       meta: components['schemas']['QueryMeta'];
     };
     ErrorGroup: {
@@ -6717,6 +8649,7 @@ export interface components {
       last_heartbeat_at: string | null;
       /** Format: date-time */
       last_seen_at: string | null;
+      liveness?: components['schemas']['InstanceLiveness'];
       modules_disabled: Untrusted[] | null;
       name: Untrusted;
       os: Untrusted | null;
@@ -6730,6 +8663,9 @@ export interface components {
       /** Format: date-time */
       started_at: string | null;
       state: string;
+      state_cause?: string;
+      /** Format: date-time */
+      state_since?: string;
       user_id_mode: string | null;
       version: Untrusted | null;
       virtual_threads: boolean | null;
@@ -6773,6 +8709,16 @@ export interface components {
       tps: number | null;
       /** Format: int64 */
       uptime_s: number | null;
+    };
+    InstanceLiveness: {
+      /** Format: int64 */
+      gc_pause_max_ms_10m: number | null;
+      /** Format: double */
+      heap_after_gc_pct: number | null;
+      /** Format: int32 */
+      heartbeat_interval_s: number | null;
+      /** Format: int64 */
+      stall_max_ms_10m: number | null;
     };
     InstanceMetrics: {
       series: components['schemas']['MetricSeries'][];
@@ -6896,6 +8842,76 @@ export interface components {
       size_bytes: number;
       vendor: string | null;
       version: Untrusted | null;
+    };
+    JdbcHeldLong: {
+      /** Format: int64 */
+      count: number;
+      /** Format: int32 */
+      instance_id: number;
+      pool: Untrusted;
+    };
+    JdbcIssueGroup: {
+      /** Format: int64 */
+      count: number;
+      db?: Untrusted;
+      /** Format: date-time */
+      example_ts: string;
+      example_tx_id: string;
+      /** Format: date-time */
+      first_ts: string;
+      has_stack: boolean;
+      /** @enum {string} */
+      kind:
+        | 'connection_not_closed'
+        | 'statement_not_closed'
+        | 'resultset_not_closed'
+        | 'commit_missing'
+        | 'fetch_excess'
+        | 'connection_held_long';
+      /** Format: date-time */
+      last_ts: string;
+      /** Format: int64 */
+      max_held_ms?: number;
+      /** Format: int64 */
+      max_rows?: number;
+      pool?: Untrusted;
+      service?: Untrusted;
+      service_id?: string;
+      sql_id?: string;
+      sql_normalized?: Untrusted;
+      /** Format: int64 */
+      transactions: number;
+    };
+    JdbcIssueTotals: {
+      /** Format: int64 */
+      commit_missing: number;
+      /** Format: int64 */
+      connection_held_long: number;
+      /** Format: int64 */
+      connection_not_closed: number;
+      /** Format: int64 */
+      fetch_excess: number;
+      /** Format: int64 */
+      resultset_not_closed: number;
+      /** Format: int64 */
+      statement_not_closed: number;
+    };
+    JdbcIssues: {
+      groups: components['schemas']['JdbcIssueGroup'][];
+      held_long_now: components['schemas']['JdbcHeldLong'][];
+      outside_tx: components['schemas']['JdbcOutsideTx'][];
+      totals: components['schemas']['JdbcIssueTotals'];
+    };
+    JdbcOutsideTx: {
+      /** Format: int64 */
+      count: number;
+      /** Format: int64 */
+      held_s: number;
+      /** Format: int32 */
+      instance_id: number;
+      pool: Untrusted;
+      /** Format: date-time */
+      ts: string;
     };
     JobTable: {
       done: boolean;
@@ -7244,6 +9260,858 @@ export interface components {
       overall: 'ok' | 'warning' | 'critical' | 'unknown';
       reason: string | null;
     };
+    NetworkAvailability: {
+      /**
+       * Format: double
+       * @description Over 30 days
+       */
+      d30: number | null;
+      /**
+       * Format: double
+       * @description Over 7 days
+       */
+      d7: number | null;
+      /**
+       * Format: double
+       * @description Ratio 0..1 over 24 hours, null without data
+       */
+      h24: number | null;
+    };
+    NetworkCredential: {
+      auth_passphrase_set: boolean;
+      auth_protocol: string | null;
+      /** @description Always set for v2c: write-only */
+      community_set: boolean;
+      context_name: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * Format: int32
+       * @description Devices that pin it
+       */
+      devices: number;
+      id: string;
+      name: string;
+      /** Format: int32 */
+      priority: number;
+      priv_passphrase_set: boolean;
+      priv_protocol: string | null;
+      scope: string[];
+      /** @enum {string|null} */
+      security_level: 'auth_no_priv' | 'auth_priv' | null;
+      /** Format: date-time */
+      updated_at: string;
+      usage: string[];
+      user: string | null;
+      /** @enum {string} */
+      version: 'v2c' | 'v3';
+      /** @description v2c_plaintext, weak_auth, weak_privacy, v3_no_privacy */
+      warnings: string[];
+    };
+    NetworkCredentialRequest: {
+      /** @description Write-only v3 authentication passphrase (8 to 128 characters) */
+      auth_passphrase?: string;
+      /** @enum {string} */
+      auth_protocol?: 'md5' | 'sha1' | 'sha224' | 'sha256' | 'sha384' | 'sha512';
+      /** @description Write-only v2c community */
+      community?: string;
+      context_name?: string;
+      name?: string;
+      /** Format: int32 */
+      priority?: number;
+      /** @description Write-only v3 privacy passphrase (8 to 128 characters) */
+      priv_passphrase?: string;
+      /**
+       * @description Absent: authNoPriv
+       * @enum {string}
+       */
+      priv_protocol?:
+        | 'des'
+        | 'aes128'
+        | 'aes192-blumenthal'
+        | 'aes256-blumenthal'
+        | 'aes192-cisco'
+        | 'aes256-cisco';
+      /** @description CIDR ranges the credential may be sent to (1 to 32) */
+      scope?: string[];
+      /** @description poll, trap or both */
+      usage?: string[];
+      user?: string;
+      /** @enum {string} */
+      version?: 'v2c' | 'v3';
+    };
+    NetworkDependencies: {
+      parents: components['schemas']['NetworkDeviceRef'][];
+    };
+    NetworkDependenciesRequest: {
+      /** @description Upstream device ids (at most 8) */
+      parents: string[];
+    };
+    NetworkDeviceDetail: {
+      availability: components['schemas']['NetworkAvailability'];
+      /** Format: int32 */
+      counter_bits: number | null;
+      device: components['schemas']['NetworkDeviceRow'];
+      enabled: boolean;
+      engine_id: string | null;
+      /** Format: date-time */
+      last_inventory_at: string | null;
+      profile_pinned: boolean;
+      /** Format: int32 */
+      profile_version: number | null;
+      serial: Untrusted | null;
+      /** @enum {string} */
+      source: 'manual' | 'csv' | 'discovery';
+      /** Format: date-time */
+      state_since: string | null;
+      /** @description Per the privacy mode (not collected by default) */
+      sys_contact: Untrusted | null;
+      sys_descr: Untrusted | null;
+      /** @description Per the privacy mode (masked by default) */
+      sys_location: Untrusted | null;
+      sys_object_id: string | null;
+    };
+    NetworkDeviceRef: {
+      /** @description The management address */
+      address: string;
+      /** @description The device id (admin API) */
+      device_id: string;
+      /** @description The NETWORK_DEVICE entity (unsigned decimal) */
+      entity_id: string;
+      /** @description The display name */
+      name: Untrusted;
+      /** @enum {string} */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+    };
+    NetworkDeviceRequest: {
+      /** @description IP address literal (no host names) */
+      address: string;
+      /** @description A pinned credential; absent: automatic selection by scope */
+      credential_id?: string;
+      enabled?: boolean;
+      interface_rules?: components['schemas']['NetworkInterfaceRulesRequest'];
+      items?: {
+        [key: string]: components['schemas']['NetworkItemSettingRequest'];
+      };
+      /** @description Display name, default the address */
+      name?: string;
+      /** @description Default 'default' */
+      namespace?: string;
+      ping?: components['schemas']['NetworkPingRequest'];
+      /** @description Kept by the discovery lifecycle */
+      pinned?: boolean;
+      /**
+       * Format: int32
+       * @description UDP port, default 161
+       */
+      port?: number;
+      profile_pin?: string;
+      /** @description Operator tags (at most 32, reserved keys refused) */
+      tags?: {
+        [key: string]: string;
+      };
+      /** @description Team ids the device is assigned to (at most 16; PD-5: members of these teams see the device, its interfaces and its traps). Absent: unchanged; empty: none. 400 invalid_request (teams: invalid, not_found, max_16) */
+      teams?: string[];
+    };
+    NetworkDeviceRow: {
+      address: string;
+      /**
+       * @description The worst status of the device's enabled items
+       * @enum {string}
+       */
+      collection: 'ok' | 'warning' | 'critical' | 'unknown';
+      /** Format: double */
+      cpu_percent: number | null;
+      device_id: string;
+      entity_id: string;
+      /** Format: int32 */
+      interfaces_monitored: number;
+      /** Format: int32 */
+      interfaces_total: number;
+      /** Format: int32 */
+      interfaces_up: number;
+      /** Format: date-time */
+      last_poll_at: string | null;
+      /** Format: double */
+      memory_percent: number | null;
+      model: Untrusted | null;
+      name: Untrusted;
+      namespace: string;
+      os_version: Untrusted | null;
+      /** Format: int32 */
+      port: number;
+      profile: string | null;
+      /** Format: double */
+      response_ms: number | null;
+      /** @enum {string} */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+      sys_name: Untrusted | null;
+      /** @description Assigned teams by name */
+      teams: Untrusted[];
+      /** @description Device type of the profile */
+      type: string | null;
+      /** Format: double */
+      uptime_seconds: number | null;
+      /** @description Vendor key (profile or enterprise number) */
+      vendor: Untrusted | null;
+    };
+    NetworkDeviceSettings: {
+      address: string;
+      /** Format: date-time */
+      created_at: string;
+      credential_id: string | null;
+      credential_learnt: string | null;
+      device_id: string;
+      enabled: boolean;
+      entity_id: string;
+      identity_key: string;
+      interface_rules: components['schemas']['NetworkInterfaceRules'];
+      items: {
+        [key: string]: components['schemas']['NetworkItemSetting'];
+      };
+      name: Untrusted;
+      namespace: string;
+      ping: components['schemas']['NetworkPing'];
+      pinned: boolean;
+      /** Format: int32 */
+      port: number;
+      profile_pin: string | null;
+      /** @enum {string} */
+      source: 'manual' | 'csv' | 'discovery';
+      /** @enum {string} */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down';
+      tags: {
+        [key: string]: Untrusted;
+      };
+      /** @description The teams the device is assigned to, by name */
+      teams: components['schemas']['NetworkTeam'][];
+      /** Format: date-time */
+      updated_at: string;
+    };
+    NetworkEvent: {
+      detail: string | null;
+      from: string | null;
+      interface_entity_id: string | null;
+      to: string | null;
+      /** Format: date-time */
+      ts: string;
+      /** @enum {string} */
+      type:
+        | 'device_down'
+        | 'device_up'
+        | 'snmp_unresponsive'
+        | 'reboot'
+        | 'if_state'
+        | 'speed_change'
+        | 'profile_changed'
+        | 'inventory_changed'
+        | 'engine_id_changed'
+        | 'discovered'
+        | 'missing';
+    };
+    NetworkHardware: {
+      /** @description chassis, backplane, container, power_supply, fan, sensor, module, port, stack, cpu or other */
+      class: string;
+      descr: Untrusted | null;
+      firmware: Untrusted | null;
+      fru: boolean | null;
+      hardware_rev: Untrusted | null;
+      /** Format: int64 */
+      index: number;
+      model: Untrusted | null;
+      name: Untrusted | null;
+      /**
+       * Format: int64
+       * @description entPhysicalContainedIn, 0 for the root
+       */
+      parent_index: number;
+      serial: Untrusted | null;
+      software: Untrusted | null;
+    };
+    NetworkImportRequest: {
+      /** @description CSV with a header: address, port, namespace, name, credential (name or id), profile, tags (k=v;k=v), teams (team names a;b, at most 16; an unknown team refuses the row: team_not_found); at most 500 rows */
+      csv: string;
+      /** @description Validate only */
+      dry_run?: boolean;
+    };
+    NetworkImportResult: {
+      /** Format: int32 */
+      created: number;
+      dry_run: boolean;
+      /** @description Row number (1 = first data row) to the reason code */
+      refused: {
+        [key: string]: string;
+      };
+      /** Format: int32 */
+      rows: number;
+    };
+    NetworkInterface: {
+      /** Format: int32 */
+      admin_status: number;
+      /** @description Identity basis: name:<ifName>, descr:<ifDescr> or idx:<ifIndex> */
+      basis: Untrusted;
+      /** Format: int32 */
+      counter_bits: number | null;
+      critical: boolean;
+      critical_auto: boolean;
+      critical_override: boolean | null;
+      /** Format: int64 */
+      custom_speed_in: number | null;
+      /** Format: int64 */
+      custom_speed_out: number | null;
+      /** @description The NETWORK_INTERFACE entity when monitored */
+      entity_id: string | null;
+      ever_up: boolean;
+      /** Format: int64 */
+      expected_speed: number | null;
+      /** @description Why it is not monitored: software_loopback, null_name, never_up_admin_down, rule, cap, override */
+      filter_reason: string | null;
+      /** @description ifAlias per the privacy mode (masked by default) */
+      if_alias: Untrusted | null;
+      if_descr: Untrusted | null;
+      /** Format: int64 */
+      if_index: number;
+      if_name: Untrusted | null;
+      /** Format: int32 */
+      if_type: number;
+      /** Format: int64 */
+      last_change_ticks: number | null;
+      /** Format: date-time */
+      last_seen: string;
+      mac: Untrusted | null;
+      /** Format: int64 */
+      max_speed_30d: number | null;
+      metric_groups: string | null;
+      monitor_override: boolean | null;
+      monitored: boolean;
+      name: Untrusted;
+      /** Format: int32 */
+      oper_status: number;
+      /** @description The rates of the last interface poll (monitored interfaces), or null */
+      rates: components['schemas']['NetworkInterfaceRates'] | null;
+      /**
+       * Format: int64
+       * @description Speed in bit/s by docs/24 6.3 rule 6, null when unknown
+       */
+      speed_bps: number | null;
+      /**
+       * @description docs/24 section 6.4
+       * @enum {string}
+       */
+      status: 'up' | 'degraded' | 'down' | 'off' | 'absent' | 'unknown';
+    };
+    NetworkInterfaceDetail: {
+      /** @description 1 - the average of snmp_if_link_down over 24 hours, 7 and 30 days (null without data) */
+      availability: components['schemas']['NetworkAvailability'];
+      device: components['schemas']['NetworkDeviceRef'];
+      interface: components['schemas']['NetworkInterface'];
+    };
+    NetworkInterfaceOverrideRequest: {
+      critical?: boolean;
+      /** Format: int64 */
+      expected_speed?: number;
+      /** @enum {string} */
+      metric_groups?: 'core' | 'core,extended';
+      monitor?: boolean;
+      /** Format: int64 */
+      speed_in?: number;
+      /** Format: int64 */
+      speed_out?: number;
+    };
+    NetworkInterfaceRates: {
+      /**
+       * Format: date-time
+       * @description The poll's time slot
+       */
+      at: string;
+      /** Format: double */
+      in_bps: number | null;
+      /** Format: double */
+      in_discard_percent: number | null;
+      /**
+       * Format: double
+       * @description Errors / (packets + errors) x 100
+       */
+      in_error_percent: number | null;
+      /** Format: double */
+      in_pps: number | null;
+      /**
+       * Format: double
+       * @description Percent of the speed, null without a speed
+       */
+      in_utilization_percent: number | null;
+      /** Format: double */
+      out_bps: number | null;
+      /** Format: double */
+      out_discard_percent: number | null;
+      /** Format: double */
+      out_error_percent: number | null;
+      /** Format: double */
+      out_pps: number | null;
+      /** Format: double */
+      out_utilization_percent: number | null;
+    };
+    NetworkInterfaceRules: {
+      exclude_alias: string | null;
+      exclude_name: string | null;
+      exclude_types: number[];
+      extended: boolean;
+      include_alias: string | null;
+      include_name: string | null;
+      include_types: number[];
+    };
+    NetworkInterfaceRulesRequest: {
+      exclude_alias?: string;
+      exclude_name?: string;
+      exclude_types?: number[];
+      /** @description The extended metric group (default true) */
+      extended?: boolean;
+      include_alias?: string;
+      include_name?: string;
+      include_types?: number[];
+    };
+    NetworkItemHealth: {
+      /** Format: int32 */
+      budget_exceeded_in_a_row: number;
+      /** Format: int64 */
+      duration_ms: number;
+      enabled: boolean;
+      /** @description Small facts of the last run (profile, counts) */
+      facts: {
+        [key: string]: Untrusted;
+      };
+      /** Format: int32 */
+      get_batch: number;
+      /** @description English hint; the UI translates the reason */
+      hint: string | null;
+      /** Format: int32 */
+      interval_seconds: number;
+      item: string;
+      /** Format: date-time */
+      last_run_at: string | null;
+      /** Format: date-time */
+      last_success_at: string | null;
+      /** Format: int32 */
+      max_repetitions: number;
+      /** @description Reason code (docs/24 section 3.6) */
+      reason: string | null;
+      /** Format: int32 */
+      requests: number;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'critical' | 'unknown';
+      /** Format: int32 */
+      varbinds: number;
+    };
+    NetworkItemSetting: {
+      enabled: boolean;
+      /** Format: int32 */
+      interval_seconds: number | null;
+    };
+    NetworkItemSettingRequest: {
+      enabled: boolean;
+      /**
+       * Format: int32
+       * @description 10 (reachability and ping only), 15, 20, 30, 60, 120, 300, 900 or 3600
+       */
+      interval_seconds?: number;
+    };
+    NetworkMonitoring: {
+      entity_id: string;
+      items: components['schemas']['NetworkItemHealth'][];
+      /** @enum {string} */
+      overall: 'ok' | 'warning' | 'critical' | 'unknown';
+      /** @description Whether polling runs on this server (argos.ndm.enabled) */
+      runner_enabled: boolean;
+      /** @enum {string} */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+    };
+    NetworkNeighbor: {
+      /** Format: date-time */
+      last_seen: string | null;
+      /** Format: int64 */
+      local_if_index: number;
+      local_interface: Untrusted | null;
+      /** @description The polled device it is, when matched */
+      matched_device: components['schemas']['NetworkDeviceRef'] | null;
+      /** @enum {string} */
+      protocol: 'lldp' | 'cdp';
+      remote_chassis_id: Untrusted;
+      remote_mgmt_address: string | null;
+      /** @description Per the ifAlias privacy mode */
+      remote_port_desc: Untrusted | null;
+      remote_port_id: Untrusted;
+      remote_sys_name: Untrusted | null;
+    };
+    NetworkPing: {
+      /** @enum {string} */
+      method: 'auto' | 'tcp' | 'off';
+      tcp_ports: number[];
+    };
+    NetworkPingRequest: {
+      /** @enum {string} */
+      method?: 'auto' | 'tcp' | 'off';
+      /** @description 1 to 4 TCP ports for method tcp */
+      tcp_ports?: number[];
+    };
+    NetworkPrivacyModes: {
+      /**
+       * @description ifAlias and LLDP/CDP remote port descriptions
+       * @enum {string}
+       */
+      if_alias: 'masked' | 'plain';
+      /** @enum {string} */
+      sys_contact: 'off' | 'masked' | 'plain';
+      /** @enum {string} */
+      sys_location: 'off' | 'masked' | 'plain';
+      /** @enum {string} */
+      trap_varbinds: 'masked' | 'plain';
+    };
+    NetworkPrivacyModesRequest: {
+      /** @enum {string} */
+      if_alias?: 'masked' | 'plain';
+      /** @enum {string} */
+      sys_contact?: 'off' | 'masked' | 'plain';
+      /** @enum {string} */
+      sys_location?: 'off' | 'masked' | 'plain';
+      /** @enum {string} */
+      trap_varbinds?: 'masked' | 'plain';
+    };
+    NetworkProfile: {
+      /** @description The profile and its ancestors, nearest first */
+      chain: string[];
+      description: string | null;
+      /**
+       * Format: int32
+       * @description Devices that use it now
+       */
+      devices: number;
+      /** Format: int32 */
+      metrics: number;
+      name: string;
+      /** @enum {string} */
+      origin: 'builtin' | 'user';
+      overrides_builtin: boolean;
+      /** Format: int32 */
+      profile_version: number;
+      sys_object_ids: string[];
+      type: string | null;
+      vendor: string | null;
+    };
+    NetworkProfileProblem: {
+      errors: string[];
+      file: string;
+      /** @enum {string} */
+      origin: 'builtin' | 'user';
+      profile: string | null;
+    };
+    NetworkProfiles: {
+      /** @description Built-in profiles that rank equally for a pattern (a build error) */
+      builtin_conflicts: string[];
+      problems: components['schemas']['NetworkProfileProblem'][];
+      profiles: components['schemas']['NetworkProfile'][];
+    };
+    NetworkRecommendedRule: {
+      /** @description Its rules exist (or existed: a deleted rule counts, it is not created again) */
+      created: boolean;
+      /** @description Template key (ndm_*); the UI translates by key */
+      key: string;
+      /** @description English name */
+      name: string;
+      /** @description Part of 'apply all' (the selected-trap template is not) */
+      recommended: boolean;
+    };
+    NetworkRecommendedRuleSkipped: {
+      key: string;
+      /**
+       * @description exists or unknown_template
+       * @enum {string}
+       */
+      reason: 'exists' | 'unknown_template';
+    };
+    NetworkRecommendedRules: {
+      /**
+       * Format: int32
+       * @description Registered network devices
+       */
+      devices: number;
+      /**
+       * Format: int32
+       * @description Recommended templates whose rules were never created
+       */
+      missing: number;
+      /** @description devices > 0 and missing > 0: offer 'apply recommended rules' */
+      show_hint: boolean;
+      templates: components['schemas']['NetworkRecommendedRule'][];
+    };
+    NetworkRecommendedRulesApplied: {
+      /** @description The new server alert rules */
+      created: string[];
+      skipped: components['schemas']['NetworkRecommendedRuleSkipped'][];
+    };
+    NetworkRecommendedRulesApplyRequest: {
+      /** @description Template keys (ndm_*); absent: every recommended template */
+      keys?: string[];
+    };
+    NetworkSummary: {
+      /**
+       * Format: int32
+       * @description Devices with an item in critical state
+       */
+      collection_errors: number;
+      /**
+       * Format: int32
+       * @description Monitored critical interfaces that are down after having been up (docs/24 6.5)
+       */
+      critical_links_down: number;
+      /** @description Visible devices by state (unknown, up, unresponsive, down, disabled) */
+      devices_by_state: {
+        [key: string]: number;
+      };
+      /** Format: int32 */
+      devices_total: number;
+      /** @description The devices that are down (at most 50) */
+      down_devices: components['schemas']['NetworkDeviceRef'][];
+      /**
+       * Format: int64
+       * @description SNMP traps received in the last hour on the visible devices (unmatched traps for administrators only; a repeat summary row counts its repeats); null while trap reception is off or when the count cannot be read
+       */
+      traps_1h: number | null;
+    };
+    NetworkTeam: {
+      /** @description The team id */
+      id: string;
+      /** @description The team name */
+      name: Untrusted;
+    };
+    NetworkTestRequest: {
+      address: string;
+      credential_id?: string;
+      /** @description A saved device (its engine memory is reused) */
+      device_id?: string;
+      /** Format: int32 */
+      port?: number;
+      profile_pin?: string;
+    };
+    NetworkTestResult: {
+      credential_id: string | null;
+      /** Format: int32 */
+      missing_oids: number;
+      ok: boolean;
+      profile: string | null;
+      steps: components['schemas']['NetworkTestStep'][];
+      /** @description Another privacy protocol name that decrypted (docs/24 3.2) */
+      suggestion: string | null;
+      sys_descr: Untrusted | null;
+      sys_name: Untrusted | null;
+      sys_object_id: string | null;
+    };
+    NetworkTestStep: {
+      /** Format: int64 */
+      millis: number;
+      ok: boolean;
+      reason: string | null;
+      /** @enum {string} */
+      step: 'address' | 'scope' | 'engine' | 'system' | 'profile' | 'sample';
+    };
+    NetworkTrap: {
+      /** @description The device when it still exists */
+      device: components['schemas']['NetworkDeviceRef'] | null;
+      /** @description The NETWORK_DEVICE entity (unsigned decimal), null when unmatched */
+      device_entity_id: string | null;
+      /** @description v3 authoritative engine ID (hex) of a trap */
+      engine_id: string | null;
+      /** @description source_rewritten, dedup_summary, truncated, auth_no_priv (v3 without privacy), inform */
+      flags: string[];
+      /** @description UUIDv7 of the row */
+      id: string;
+      /**
+       * @description How the device was found (docs/24 8.4)
+       * @enum {string}
+       */
+      match_method: 'engine_id' | 'agent_addr' | 'trap_address' | 'source' | 'unmatched';
+      /** @description The device namespace, empty when unmatched */
+      namespace: string;
+      /**
+       * Format: int64
+       * @description 1, or the repeats a dedup_summary row stands for
+       */
+      repeat_count: number;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+      /** @description UDP source address (the container gateway when rewritten) */
+      source: string;
+      /** @description MIB module of the definition */
+      trap_mib: Untrusted | null;
+      /** @description Definition name, null without definition */
+      trap_name: Untrusted | null;
+      /** @description Notification OID (v1: RFC 3584 form) */
+      trap_oid: string;
+      /**
+       * Format: date-time
+       * @description Receive time (a repeat summary: its last repeat)
+       */
+      ts: string;
+      /** Format: int32 */
+      varbind_count: number;
+      /** @enum {string} */
+      version: 'v1' | 'v2c' | 'v3';
+    };
+    NetworkTrapDefinition: {
+      /** @description The definition file group */
+      group: Untrusted;
+      mib: Untrusted;
+      name: Untrusted;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+    };
+    NetworkTrapDetail: {
+      /** @description The trap credential that authenticated it (no secret) */
+      credential_id: string;
+      /** @description Definition description */
+      description: Untrusted | null;
+      /** @description Public reference of the definition (https) */
+      reference: Untrusted | null;
+      trap: components['schemas']['NetworkTrap'];
+      /**
+       * Format: int64
+       * @description sysUpTime.0 or the v1 time-stamp, 1/100 s
+       */
+      uptime_ticks: number | null;
+      /** @description v1 PDU fields, null for v2c and v3 */
+      v1: components['schemas']['NetworkTrapV1'] | null;
+      /** @description Varbinds in received order without sysUpTime.0 and snmpTrapOID.0 */
+      varbinds: components['schemas']['NetworkTrapVarbind'][];
+    };
+    NetworkTrapOverride: {
+      /** @description The definition of the OID, null when there is none */
+      definition: components['schemas']['NetworkTrapDefinition'] | null;
+      /** @description Ignored traps are counted, not stored */
+      ignored: boolean;
+      /** @description The severity to use, null to keep the definition's */
+      severity: string | null;
+      trap_oid: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Who changed it last (user id), null when deleted */
+      updated_by: string | null;
+    };
+    NetworkTrapOverrideRequest: {
+      ignored?: boolean;
+      /** @enum {string} */
+      severity?: 'info' | 'warning' | 'critical';
+      /** @description Numeric OID */
+      trap_oid?: string;
+    };
+    NetworkTrapOverridesRequest: {
+      overrides?: components['schemas']['NetworkTrapOverrideRequest'][];
+    };
+    NetworkTrapSettings: {
+      /** @description argos.ndm.trap-bind */
+      bind: string;
+      /**
+       * Format: int32
+       * @description The bound port, 0 when not listening
+       */
+      bound_port: number;
+      /** @description Skipped definition files and entries (file: reason) */
+      definition_errors: Untrusted[];
+      /**
+       * Format: int32
+       * @description Trap definitions in effect
+       */
+      definitions: number;
+      /** @description Whether the listener should run (default off) */
+      enabled: boolean;
+      /** @description Argos's SNMP engine ID (hex): the engine ID devices must use for v3 informs */
+      engine_id: string;
+      /**
+       * @description Why the listener is not running although enabled
+       * @enum {string|null}
+       */
+      error: 'bind_failed' | 'engine_unavailable' | null;
+      /**
+       * Format: int64
+       * @description Of those, from the container gateway (source rewritten)
+       */
+      last_hour_rewritten: number;
+      /**
+       * Format: int64
+       * @description Notifications of the last hour
+       */
+      last_hour_total: number;
+      /** @description Whether the UDP port is bound */
+      listening: boolean;
+      /**
+       * Format: int32
+       * @description argos.ndm.trap-port (the container port)
+       */
+      port: number;
+      /** @description Privacy modes of collected device strings (docs/24 section 14) */
+      privacy: components['schemas']['NetworkPrivacyModes'];
+      /**
+       * Format: int32
+       * @description Decoded notifications waiting
+       */
+      queue_depth: number;
+      /** @description Totals since start by result (accepted, rate_limited, too_big, auth_failed, unknown_community, malformed, queue_full, store_failed, deduplicated) */
+      results: {
+        [key: string]: number;
+      };
+      /**
+       * Format: int32
+       * @description Days traps are kept, 7 to 90 (default 30)
+       */
+      retention_days: number;
+      /** @description Whether the last ClickHouse insert failed */
+      store_failing: boolean;
+      /**
+       * Format: int32
+       * @description Rows waiting for ClickHouse
+       */
+      store_waiting: number;
+      /** @description retention_not_applied when ClickHouse refused the new retention */
+      warnings: string[];
+    };
+    NetworkTrapSettingsRequest: {
+      enabled?: boolean;
+      privacy?: components['schemas']['NetworkPrivacyModesRequest'];
+      /** Format: int32 */
+      retention_days?: number;
+    };
+    NetworkTrapUnmatchedSource: {
+      /**
+       * Format: int64
+       * @description Notifications since the server started
+       */
+      count: number;
+      /** Format: date-time */
+      last_seen: string;
+      last_trap_oid: string;
+      /** @description Whether the source is the container gateway (address rewritten) */
+      rewritten: boolean;
+      source: string;
+    };
+    NetworkTrapV1: {
+      /** @description agent-addr, null for 0.0.0.0 */
+      agent_addr: string | null;
+      enterprise: Untrusted;
+      /**
+       * Format: int32
+       * @description 0 to 6
+       */
+      generic: number;
+      /** Format: int64 */
+      specific: number;
+    };
+    NetworkTrapVarbind: {
+      /** @description Name from the definition or a standard name, null when unknown */
+      name: Untrusted | null;
+      oid: string;
+      /** @description integer, octet_string, oid, ip_address, counter32, gauge32, timeticks, opaque, counter64, null, no_such_object, no_such_instance, end_of_mib_view */
+      type: string;
+      /** @description Text of the value, masked; '****' for a sensitive varbind */
+      value: Untrusted;
+    };
     Outage: {
       /** Format: date-time */
       from: string;
@@ -7332,6 +10200,17 @@ export interface components {
       roles?: ('viewer' | 'operator' | 'admin')[];
       /** @description The complete new set of teams (ADR-0010 C-284 (1)), at most 20; when the user's resulting application scope differs, its sessions end like a scope change */
       team_ids?: string[];
+    };
+    Pause: {
+      cause: string | null;
+      /** Format: date-time */
+      from: string;
+      /** Format: int32 */
+      instance_id: number;
+      /** Format: int64 */
+      max_pause_ms: number | null;
+      /** Format: date-time */
+      to: string | null;
     };
     PendingRegistration: {
       /** Format: int32 */
@@ -7463,6 +10342,7 @@ export interface components {
       generated_at: string;
       next_cursor?: string | null;
       outages?: components['schemas']['QueryOutage'][];
+      pauses?: components['schemas']['QueryPause'][];
       request_id: string;
       retention_exceeded?: boolean;
       sampling?: components['schemas']['QuerySampling'];
@@ -7485,9 +10365,81 @@ export interface components {
       /** Format: date-time */
       to?: string;
     };
+    QueryPause: {
+      cause?: string;
+      /** Format: date-time */
+      from: string;
+      /** Format: int32 */
+      instance_id: number;
+      /** Format: int64 */
+      max_pause_ms?: number;
+      /** Format: date-time */
+      to?: string;
+    };
     QuerySampling: {
       applied: boolean;
       rule?: string;
+    };
+    RangeRequest: {
+      /** @description Register found devices (default true) */
+      auto_monitor?: boolean;
+      /** @description IPv4 CIDRs, each /20 or narrower, at most 50 and 65,536 addresses */
+      cidrs: string[];
+      /** @description Credentials to try, at most 5 in order; empty: by scope and priority */
+      credential_ids?: string[];
+      enabled?: boolean;
+      /** @description Addresses or CIDRs never probed (at most 1,000) */
+      excludes?: string[];
+      /**
+       * Format: int32
+       * @description Schedule in hours, 1 to 8760 (default 24); null keeps manual runs only
+       */
+      interval_hours?: number;
+      name: string;
+      namespace?: string;
+      /**
+       * Format: int32
+       * @description UDP port probed and given to found devices, default 161
+       */
+      port?: number;
+      /**
+       * Format: int32
+       * @description Probes per second, 1 to 500 (default 50)
+       */
+      pps?: number;
+      /** @description Confirms ranges outside private address space */
+      public_ranges?: boolean;
+    };
+    RangeView: {
+      /**
+       * Format: int64
+       * @description Addresses a run probes (network and broadcast addresses and exclusions removed)
+       */
+      addresses: number;
+      auto_monitor: boolean;
+      cidrs: string[];
+      credential_ids: string[];
+      enabled: boolean;
+      /**
+       * Format: int64
+       * @description Expected duration of a run in seconds at one credential per address
+       */
+      estimated_seconds: number;
+      excludes: string[];
+      id: string;
+      /** Format: int32 */
+      interval_hours: number | null;
+      /** Format: date-time */
+      last_run_at: string | null;
+      name: string;
+      namespace: string;
+      /** Format: date-time */
+      next_run_at: string | null;
+      /** Format: int32 */
+      port: number;
+      /** Format: int32 */
+      pps: number;
+      public_ranges: boolean;
     };
     RawWindow: {
       /** Format: date-time */
@@ -7813,6 +10765,10 @@ export interface components {
     ResetPasswordRequest: {
       password: string;
     };
+    ResponseEnvelopeActiveTransactionDetail: {
+      data: components['schemas']['ActiveTransactionDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeActiveTransactions: {
       data: components['schemas']['ActiveTransactions'];
       meta: components['schemas']['QueryMeta'];
@@ -7831,6 +10787,22 @@ export interface components {
     };
     ResponseEnvelopeDashboard: {
       data: components['schemas']['Dashboard'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmBlocking: {
+      data: components['schemas']['DbmBlocking'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmOverview: {
+      data: components['schemas']['DbmOverview'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmQueryDetail: {
+      data: components['schemas']['DbmQueryDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmWaits: {
+      data: components['schemas']['DbmWaits'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeEntityDetail: {
@@ -7857,6 +10829,10 @@ export interface components {
       data: components['schemas']['InstanceMetrics'];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeJdbcIssues: {
+      data: components['schemas']['JdbcIssues'];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListAlertEvent: {
       data: components['schemas']['AlertEvent'][];
       meta: components['schemas']['QueryMeta'];
@@ -7875,6 +10851,38 @@ export interface components {
     };
     ResponseEnvelopeListConfigChange: {
       data: components['schemas']['ConfigChange'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmCallingService: {
+      data: components['schemas']['DbmCallingService'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmDeadlock: {
+      data: components['schemas']['DbmDeadlock'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmProcedure: {
+      data: components['schemas']['DbmProcedure'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmQueryRow: {
+      data: components['schemas']['DbmQueryRow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmSample: {
+      data: components['schemas']['DbmSample'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmSettingChange: {
+      data: components['schemas']['DbmSettingChange'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmSnapshot: {
+      data: components['schemas']['DbmSnapshot'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmSummary: {
+      data: components['schemas']['DbmSummary'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListEntity: {
@@ -7935,6 +10943,22 @@ export interface components {
     };
     ResponseEnvelopeListMetricTagKey: {
       data: components['schemas']['MetricTagKey'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkDeviceRow: {
+      data: components['schemas']['NetworkDeviceRow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkEvent: {
+      data: components['schemas']['NetworkEvent'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkInterface: {
+      data: components['schemas']['NetworkInterface'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkTrap: {
+      data: components['schemas']['NetworkTrap'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListReportSummary: {
@@ -8000,6 +11024,19 @@ export interface components {
     ResponseEnvelopeXlogSummary: {
       data: components['schemas']['XlogSummary'];
       meta: components['schemas']['QueryMeta'];
+    };
+    ResultView: {
+      address: string;
+      credential_id: string | null;
+      device_id: string | null;
+      engine_id: string | null;
+      /** @enum {string} */
+      outcome: 'new' | 'known' | 'duplicate' | 'missing';
+      /** Format: date-time */
+      seen_at: string;
+      sys_descr: Untrusted | null;
+      sys_name: Untrusted | null;
+      sys_object_id: string | null;
     };
     RetentionChange: {
       /** Format: int32 */
@@ -8111,6 +11148,29 @@ export interface components {
        */
       previous_valid_until: string;
       signing_key: string;
+    };
+    RunView: {
+      /** Format: int32 */
+      addresses: number;
+      /** Format: date-time */
+      finished_at: string | null;
+      /** Format: int32 */
+      found: number;
+      id: string;
+      /** Format: int32 */
+      missing: number;
+      /** Format: int32 */
+      new_devices: number;
+      /** Format: int32 */
+      probed: number;
+      range_id: string;
+      reason: string | null;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: 'running' | 'done' | 'failed' | 'cancelled';
+      /** @enum {string} */
+      trigger: 'manual' | 'schedule';
     };
     SearchMatch: {
       label: Untrusted;
@@ -8719,6 +11779,23 @@ export interface components {
       /** @description Application group names (1 to 64 characters); a group also covers the applications put into it later */
       groups?: string[];
     };
+    TemplatePreviewRequest: {
+      body_template: string;
+      /** @enum {string} */
+      content_type: 'json' | 'form' | 'text';
+      per_item?: boolean;
+    };
+    TemplatePreviewView: {
+      /**
+       * Format: int32
+       * @description UTF-8 bytes of the rendered body (at most 16 KiB)
+       */
+      bytes: number;
+      /** @enum {string} */
+      content_type: 'json' | 'form' | 'text';
+      /** @description The body rendered with the fixed sample values (show as text) */
+      rendered: Untrusted;
+    };
     TestRequest: {
       aws_region?: string;
       ca_bundle?: string;
@@ -8930,6 +12007,8 @@ export interface components {
       /** Format: int32 */
       dispatch_count: number;
       incoming_trace: boolean;
+      /** @description JDBC resource issue kinds of the transaction (xlog.jdbc_issues, ADR-0011 C-310), empty when none */
+      jdbc_issues: string[];
       late: boolean;
       leaked: boolean;
       streaming: boolean;
@@ -8972,6 +12051,8 @@ export interface components {
       has_profile?: boolean;
       http_status?: number[];
       instance_id?: number[];
+      /** @description JDBC resource issues (ADR-0011 C-310): true (any kind) or one of connection_not_closed, statement_not_closed, resultset_not_closed, commit_missing, fetch_excess, connection_held_long */
+      jdbc_issue?: string;
       /** Format: int64 */
       max_ms?: number;
       /** Format: int64 */
@@ -9051,6 +12132,17 @@ export interface components {
       /** Format: int64 */
       fetch_ms?: number;
       frames?: Untrusted[];
+      /**
+       * @description JDBC_ISSUE step (ADR-0011 C-310): the issue kind; name is the pool or, for a statement, result set or fetch issue, sql/sql_id the statement; rows the count (open statements, fetched rows); elapsed_ms how long the connection was held; frames the acquisition stack when captured
+       * @enum {string}
+       */
+      jdbc_issue?:
+        | 'connection_not_closed'
+        | 'statement_not_closed'
+        | 'resultset_not_closed'
+        | 'commit_missing'
+        | 'fetch_excess'
+        | 'connection_held_long';
       name?: Untrusted;
       name_id?: string;
       params?: Untrusted;
@@ -9088,14 +12180,61 @@ export interface components {
     };
     UpdateChannelRequest: {
       allow_http?: boolean;
+      api_base?: string;
+      auth_passphrase?: string;
+      auth_protocol?: string;
+      base_oid?: string;
+      body_template?: string;
+      chat_id?: string;
+      community?: string;
+      content_type?: string;
+      context_name?: string;
       enabled?: boolean;
+      /** @description The whole header list */
+      headers?: components['schemas']['ChannelHeaderRequest'][];
+      host?: string;
+      method?: string;
       name?: string;
+      pdu?: string;
+      per_item?: boolean;
+      /** Format: int32 */
+      port?: number;
+      priv_passphrase?: string;
+      priv_protocol?: string;
+      /** @description Telegram: a new bot token */
+      secret?: string;
+      security_level?: string;
+      sign?: boolean;
+      silent_warn?: boolean;
+      success_match?: string;
       /** @description A new URL or recipient list (re-entered in full) */
       target?: string;
+      user?: string;
+      version?: string;
     };
     UsedByView: {
       name: Untrusted;
       target_id: string;
+    };
+    UserPreferences: {
+      /**
+       * @description Which alerts sound or notify: every alert of the applications the user may see, or only those of its teams' applications
+       * @enum {string}
+       */
+      alert_scope: 'all_visible' | 'my_teams';
+      alert_sound: components['schemas']['AlertSoundPreferences'];
+      desktop_notify: components['schemas']['DesktopNotifyPreferences'];
+      /**
+       * Format: date-time
+       * @description The last change; null while the defaults apply (never saved)
+       */
+      updated_at: string | null;
+    };
+    UserPreferencesRequest: {
+      /** @enum {string} */
+      alert_scope?: 'all_visible' | 'my_teams';
+      alert_sound?: components['schemas']['AlertSoundPreferencesRequest'];
+      desktop_notify?: components['schemas']['DesktopNotifyPreferencesRequest'];
     };
     UserView: {
       id: string;
@@ -9171,6 +12310,8 @@ export interface components {
       error?: boolean;
       from: string;
       instance?: number[];
+      /** @description JDBC resource issues (ADR-0011 C-310): true (any kind) or one kind name */
+      jdbc_issue?: string;
       kind?: string;
       /** Format: int64 */
       max_ms?: number;
@@ -9714,6 +12855,33 @@ export interface operations {
       };
     };
   };
+  integrations_install_sql: {
+    parameters: {
+      query?: {
+        /** @description postgresql, mysql, sqlserver or oracle */
+        vendor?: string;
+        variant?: string;
+        version?: string;
+        username?: string;
+        databases?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDbmInstallSql'];
+        };
+      };
+    };
+  };
   integrations_items: {
     parameters: {
       query?: never;
@@ -9888,6 +13056,708 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeHealthView'];
+        };
+      };
+    };
+  };
+  network_admin_credentials_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkCredential'];
+        };
+      };
+    };
+  };
+  network_admin_credentials_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkCredentialRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkCredential'];
+        };
+      };
+    };
+  };
+  network_admin_credentials_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkCredential'];
+        };
+      };
+    };
+  };
+  network_admin_credentials_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkCredentialRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkCredential'];
+        };
+      };
+    };
+  };
+  network_admin_credentials_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  network_admin_devices_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkDeviceSettings'];
+        };
+      };
+    };
+  };
+  network_admin_devices_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkDeviceRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDeviceSettings'];
+        };
+      };
+    };
+  };
+  network_admin_devices_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkImportRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkImportResult'];
+        };
+      };
+    };
+  };
+  network_admin_devices_test: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkTestRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkTestResult'];
+        };
+      };
+    };
+  };
+  network_admin_devices_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDeviceSettings'];
+        };
+      };
+    };
+  };
+  network_admin_devices_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkDeviceRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDeviceSettings'];
+        };
+      };
+    };
+  };
+  network_admin_devices_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  network_admin_dependencies_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDependencies'];
+        };
+      };
+    };
+  };
+  network_admin_dependencies_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkDependenciesRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDependencies'];
+        };
+      };
+    };
+  };
+  network_discovery_ranges_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListRangeView'];
+        };
+      };
+    };
+  };
+  network_discovery_ranges_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['RangeRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeRangeView'];
+        };
+      };
+    };
+  };
+  network_discovery_ranges_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeRangeView'];
+        };
+      };
+    };
+  };
+  network_discovery_ranges_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['RangeRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeRangeView'];
+        };
+      };
+    };
+  };
+  network_discovery_ranges_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  network_discovery_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeRunView'];
+        };
+      };
+    };
+  };
+  network_discovery_runs: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListRunView'];
+        };
+      };
+    };
+  };
+  network_discovery_results: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        runId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListResultView'];
+        };
+      };
+    };
+  };
+  network_admin_interfaces_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkInterfaceOverrideRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkInterface'];
+        };
+      };
+    };
+  };
+  network_admin_profiles_reload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkProfiles'];
+        };
+      };
+    };
+  };
+  network_admin_recommended_rules_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkRecommendedRules'];
+        };
+      };
+    };
+  };
+  network_admin_recommended_rules_apply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkRecommendedRulesApplyRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkRecommendedRulesApplied'];
+        };
+      };
+    };
+  };
+  network_admin_traps_overrides_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkTrapOverride'];
+        };
+      };
+    };
+  };
+  network_admin_traps_overrides_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkTrapOverridesRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkTrapOverride'];
+        };
+      };
+    };
+  };
+  network_admin_traps_settings_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkTrapSettings'];
+        };
+      };
+    };
+  };
+  network_admin_traps_settings_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['NetworkTrapSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkTrapSettings'];
+        };
+      };
+    };
+  };
+  network_admin_traps_unmatched_sources: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkTrapUnmatchedSource'];
         };
       };
     };
@@ -10638,6 +14508,30 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeCreatedChannelView'];
+        };
+      };
+    };
+  };
+  channels_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TemplatePreviewRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTemplatePreviewView'];
         };
       };
     };
@@ -11789,7 +15683,7 @@ export interface operations {
         instance?: number[];
         /** @description HTTP (default), BATCH, MESSAGE, ALL */
         kind?: string;
-        /** @description SQL, HTTP, DBC, METHOD, ASYNC */
+        /** @description SQL, HTTP, DBC, METHOD, ASYNC, FETCH */
         state?: string;
         min_elapsed_ms?: number;
       };
@@ -11808,6 +15702,32 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeActiveTransactions'];
+        };
+      };
+    };
+  };
+  active_transaction_get: {
+    parameters: {
+      query: {
+        /** @description The instance that runs it (required) */
+        instance: number;
+      };
+      header?: never;
+      path: {
+        appId: number;
+        txId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeActiveTransactionDetail'];
         };
       };
     };
@@ -12058,7 +15978,7 @@ export interface operations {
   instances_list: {
     parameters: {
       query?: {
-        /** @description UP, DOWN, STALE or WARN */
+        /** @description UP, DOWN, STALE, WARN or BUSY */
         state?: string;
         archived?: boolean;
       };
@@ -12110,6 +16030,41 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListInstanceComparison'];
           'text/csv': string;
+        };
+      };
+    };
+  };
+  jdbc_issues_get: {
+    parameters: {
+      query: {
+        /** @description Range start, ISO-8601 UTC */
+        from: string;
+        /** @description Range end (exclusive) */
+        to: string;
+        /** @description Issue kinds, comma list (all when absent) */
+        kind?: string;
+        /** @description Instances, repeatable, at most 100 */
+        instance?: number[];
+        /** @description kind (default), sql, pool or service */
+        group_by?: string;
+        /** @description Most groups, 1 to 200 (default 100) */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeJdbcIssues'];
         };
       };
     };
@@ -12369,6 +16324,31 @@ export interface operations {
       };
     };
   };
+  dbm_links_list: {
+    parameters: {
+      query?: {
+        /** @description Statement ids (unsigned decimals, comma-separated) */
+        sql_ids?: string[];
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListDbmSqlLink'];
+        };
+      };
+    };
+  };
   sql_stats_list: {
     parameters: {
       query: {
@@ -12478,6 +16458,8 @@ export interface operations {
         /** @description Instances, repeatable, at most 100 */
         instance?: number[];
         error?: boolean;
+        /** @description JDBC resource issues (ADR-0011 C-310): true (any kind) or one of connection_not_closed, statement_not_closed, resultset_not_closed, commit_missing, fetch_excess, connection_held_long */
+        jdbc_issue?: string;
         min_ms?: number;
         max_ms?: number;
         /** @description Most points, 1 to 100,000 (default 100,000) */
@@ -12608,6 +16590,50 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeMeResponse'];
+        };
+      };
+    };
+  };
+  auth_preferences_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeUserPreferences'];
+        };
+      };
+    };
+  };
+  auth_preferences_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UserPreferencesRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeUserPreferences'];
         };
       };
     };
@@ -12897,6 +16923,444 @@ export interface operations {
       };
     };
   };
+  dbm_summary: {
+    parameters: {
+      query?: {
+        /** @description DATABASE entity ids (unsigned decimals, comma-separated) */
+        entity_ids?: string[];
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmSummary'];
+        };
+      };
+    };
+  };
+  dbm_activity_get: {
+    parameters: {
+      query?: {
+        at?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDbmActivity'];
+        };
+      };
+    };
+  };
+  dbm_activity_snapshots: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmSnapshot'];
+        };
+      };
+    };
+  };
+  dbm_blocking_get: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        step?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmBlocking'];
+        };
+      };
+    };
+  };
+  dbm_deadlocks_list: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmDeadlock'];
+        };
+      };
+    };
+  };
+  dbm_deadlock_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+        deadlockId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDbmDeadlock'];
+        };
+      };
+    };
+  };
+  dbm_overview: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        step?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmOverview'];
+        };
+      };
+    };
+  };
+  dbm_plan_get: {
+    parameters: {
+      query?: {
+        signature?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+        planSignature: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDbmPlan'];
+        };
+      };
+    };
+  };
+  dbm_procedures_list: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        sort?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmProcedure'];
+        };
+      };
+    };
+  };
+  dbm_queries_list: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        sort?: string;
+        limit?: number;
+        database?: string;
+        user?: string;
+        search?: string;
+        procedure?: string;
+        /** @description none (default), database or user */
+        group_by?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmQueryRow'];
+        };
+      };
+    };
+  };
+  dbm_query_get: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        step?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+        signature: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmQueryDetail'];
+        };
+      };
+    };
+  };
+  dbm_query_samples: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+        signature: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmSample'];
+        };
+      };
+    };
+  };
+  dbm_recommendations_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListDbmRecommendation'];
+        };
+      };
+    };
+  };
+  dbm_services_list: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmCallingService'];
+        };
+      };
+    };
+  };
+  dbm_settings_list: {
+    parameters: {
+      query?: {
+        changed?: boolean;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListDbmSetting'];
+        };
+      };
+    };
+  };
+  dbm_settings_history: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmSettingChange'];
+        };
+      };
+    };
+  };
+  dbm_waits_get: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        step?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmWaits'];
+        };
+      };
+    };
+  };
   database_monitoring: {
     parameters: {
       query?: never;
@@ -12923,7 +17387,8 @@ export interface operations {
     parameters: {
       query?: {
         /** @description service, instance, host or database */
-        kind?: 'service' | 'instance' | 'host' | 'database';
+        kind?:
+          'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
         /** @description Part of the name or identity, ignoring case */
         q?: string;
         /** @description key:value, repeated */
@@ -13984,6 +18449,295 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListString'];
+        };
+      };
+    };
+  };
+  network_devices_list: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        namespace?: string | null;
+        vendor?: string | null;
+        type?: string | null;
+        state?: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+        team?: string | null;
+        tag?: string | null;
+        sort?: string;
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkDeviceRow'];
+        };
+      };
+    };
+  };
+  network_devices_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDeviceDetail'];
+        };
+      };
+    };
+  };
+  network_events_list: {
+    parameters: {
+      query?: {
+        from?: string | null;
+        to?: string | null;
+        interface?: string;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkEvent'];
+        };
+      };
+    };
+  };
+  network_hardware_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkHardware'];
+        };
+      };
+    };
+  };
+  network_interfaces_list: {
+    parameters: {
+      query?: {
+        monitored?: 'true' | 'false' | 'all';
+        state?: string | null;
+        critical?: boolean | null;
+        sort?: string;
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkInterface'];
+        };
+      };
+    };
+  };
+  network_monitoring_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkMonitoring'];
+        };
+      };
+    };
+  };
+  network_neighbors_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListNetworkNeighbor'];
+        };
+      };
+    };
+  };
+  network_interfaces_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkInterfaceDetail'];
+        };
+      };
+    };
+  };
+  network_profiles_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkProfiles'];
+        };
+      };
+    };
+  };
+  network_summary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkSummary'];
+        };
+      };
+    };
+  };
+  network_traps_list: {
+    parameters: {
+      query?: {
+        from?: string | null;
+        to?: string | null;
+        device?: string;
+        severity?: 'info' | 'warning' | 'critical';
+        q?: string;
+        match?: 'engine_id' | 'agent_addr' | 'trap_address' | 'source' | 'unmatched';
+        unmatched?: boolean;
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkTrap'];
+        };
+      };
+    };
+  };
+  network_traps_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkTrapDetail'];
         };
       };
     };

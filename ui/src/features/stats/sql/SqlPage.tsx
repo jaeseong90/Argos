@@ -8,17 +8,22 @@
 // the server CSV and the XLog with `f.sql`. The statement is collected text: SafeText only.
 // Above the Top N, the "running now" card (docs/15 §9.13, ADR-0010 C-265 (4)): the statements the
 // application's requests are running right now, from the active snapshot (RunningSqlCard).
-import { useCallback, useMemo } from 'react';
+// A tab switch after the title (`tab=`, ADR-0011 C-310) leads to the JDBC resource issues
+// (JdbcIssuesTab): connections and statements not closed, missing commits, excessive fetches.
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { apiSort, listSqlStats, type SqlStats, type SqlStatsRequest } from '../../../api/stats';
 import type { Untrusted } from '../../../api/untrusted';
+import type { DataTableColumn } from '../../../components/DataTable';
 import type { FilterValueLabel } from '../../../components/FilterChipBar';
 import { SafeLink } from '../../../components/SafeLink';
 import { useRegisterFilterLabels } from '../../../routes/filterLabels';
-import { carriedState, StatsListQ } from '../../../state/urlState';
+import { carriedState, SqlQ } from '../../../state/urlState';
+import { useUrlState } from '../../../state/useUrlState';
 import { dbTargetLabel } from '../../../utils/dbTarget';
+import { useDbmQueryHrefs } from '../../databases/dbm/apmLinks';
 import { ListTrendStrip } from '../common/AppTrendStrip';
 import { statsKey, useStatsQuery } from '../common/data';
 import { sqlHref, xlogHref } from '../common/links';
@@ -29,15 +34,35 @@ import { listTotalMs, useShareText } from '../common/share';
 import { StatsListShell } from '../common/StatsListShell';
 import { useStatsList } from '../common/useStatsList';
 
+import { JdbcIssuesTab } from './JdbcIssuesTab';
 import { RunningSqlCard } from './RunningSqlCard';
 import { SQL_ACCESSORS, SQL_NARROW_HIDDEN, sqlColumns, sqlRowKeys } from './sqlColumns';
+import { SqlTabs } from './SqlTabs';
 
 const EMPTY_ROWS: readonly SqlStats[] = [];
 
+/** The SQL screen: the statements (default) or the JDBC resource issues (`tab=jdbc-issues`). */
 export function SqlPage() {
+  const { state, set } = useUrlState(SqlQ);
+  const tabs = (
+    <SqlTabs
+      value={state.tab}
+      onChange={(tab) => {
+        set({ tab });
+      }}
+    />
+  );
+  return state.tab === 'jdbc-issues' ? (
+    <JdbcIssuesTab tabs={tabs} />
+  ) : (
+    <SqlStatements tabs={tabs} />
+  );
+}
+
+function SqlStatements({ tabs }: { readonly tabs: ReactNode }) {
   const { t } = useTranslation(['common', 'stats']);
   const navigate = useNavigate();
-  const list = useStatsList(StatsListQ, 'sql');
+  const list = useStatsList(SqlQ, 'sql');
   const { appId, state, range, limit } = list;
   const kind = state.kind;
   const urlSort = state.sort;
@@ -76,22 +101,38 @@ export function SqlPage() {
     (row: SqlStats) => sqlHref(appId ?? 0, row.sql_id, carried),
     [appId, carried],
   );
+  // The DB query page of the statements database monitoring knows (ADR-0011 C-306).
+  const sqlIds = useMemo(() => rows.map((row) => row.sql_id), [rows]);
+  const dbmHrefs = useDbmQueryHrefs(appId, sqlIds, carried);
   const estimated = rows.some((row) => row.estimated);
   const totalMs = useMemo(() => listTotalMs(filtered.rows), [filtered.rows]);
   const shareText = useShareText();
-  const columns = useMemo(
-    () =>
-      sqlColumns(t, {
-        href: detailHref,
-        onNavigate: (path) => {
-          void navigate(path);
-        },
-        estimated,
-        totalMs,
-        shareText,
-      }),
-    [t, detailHref, navigate, estimated, totalMs, shareText],
-  );
+  const columns = useMemo(() => {
+    const onNavigate = (path: string): void => {
+      void navigate(path);
+    };
+    const base = sqlColumns(t, { href: detailHref, onNavigate, estimated, totalMs, shareText });
+    if (dbmHrefs.size === 0) {
+      return base;
+    }
+    // Only when database monitoring links at least one statement: the link column after the DB.
+    const at = base.findIndex((column) => column.id === 'db') + 1;
+    const dbm: DataTableColumn<SqlStats> = {
+      id: 'dbm',
+      header: t('stats:columns.dbm'),
+      value: (row) => (dbmHrefs.has(row.sql_id) ? 1 : 0),
+      width: 110,
+      render: (row) => {
+        const href = dbmHrefs.get(row.sql_id);
+        return href === undefined ? null : (
+          <SafeLink href={href} onNavigate={onNavigate} data-testid="stats-sql-dbm-link">
+            {t('stats:sql.dbmLink')}
+          </SafeLink>
+        );
+      },
+    };
+    return [...base.slice(0, at), dbm, ...base.slice(at)];
+  }, [t, detailHref, navigate, estimated, totalMs, shareText, dbmHrefs]);
   const rowKey = useMemo(() => sqlRowKeys(rows), [rows]);
 
   // The shell's chips name f.db and f.sql keys with the target and the statement.
@@ -140,6 +181,7 @@ export function SqlPage() {
       caption={t('stats:sql.caption')}
       list={list}
       sortOptions={sortOptions}
+      titleAside={tabs}
       headerActions={
         appId === null ? undefined : (
           <SafeLink

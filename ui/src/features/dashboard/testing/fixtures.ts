@@ -207,6 +207,7 @@ export function dashboardBody(fixture: DashboardFixture): Dashboard {
               instance_id: 12,
             },
           ],
+    pauses: [],
     instances: instanceRows(),
     collection: {
       agent_drops: 0,

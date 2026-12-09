@@ -93,6 +93,9 @@ final class AdvisedJdbc {
         builder =
             advise(builder, JdbcInstrumentation.commitOrRollback(), CommitRollbackAdvice.class);
         builder = advise(builder, JdbcInstrumentation.setAutoCommit(), AutoCommitGuardAdvice.class);
+        builder =
+            advise(builder, JdbcInstrumentation.createStatement(), CreateStatementAdvice.class);
+        builder = advise(builder, JdbcInstrumentation.close(), ConnectionCloseAdvice.class);
         break;
       case STATEMENT:
         builder =
@@ -106,6 +109,7 @@ final class AdvisedJdbc {
         builder = advise(builder, JdbcInstrumentation.statementState(), StatementStateAdvice.class);
         builder = advise(builder, JdbcInstrumentation.getResultSet(), GetResultSetAdvice.class);
         builder = advise(builder, JdbcInstrumentation.setParameter(), SetParameterAdvice.class);
+        builder = advise(builder, JdbcInstrumentation.close(), StatementCloseAdvice.class);
         break;
       default:
         builder = advise(builder, JdbcInstrumentation.next(), ResultSetNextAdvice.class);
@@ -156,6 +160,12 @@ final class AdvisedJdbc {
 
     /** Thrown by {@code getConnection} when set. */
     volatile SQLException connectFailure;
+
+    /** Thrown by {@code close()} of driver connections when set. */
+    volatile SQLException closeFailure;
+
+    /** {@code close()} calls the driver connections received. */
+    final AtomicInteger closes = new AtomicInteger();
 
     /** Sleep of each {@code execute*} and each {@code next()}, in milliseconds. */
     volatile int executeMillis;
@@ -230,6 +240,12 @@ final class AdvisedJdbc {
                 }
                 if (name.equals("commit")) {
                   driver.commits.incrementAndGet();
+                }
+                if (name.equals("close")) {
+                  driver.closes.incrementAndGet();
+                  if (driver.closeFailure != null) {
+                    throw driver.closeFailure;
+                  }
                 }
                 if (name.equals("setAutoCommit")
                     && Boolean.TRUE.equals(args[0])

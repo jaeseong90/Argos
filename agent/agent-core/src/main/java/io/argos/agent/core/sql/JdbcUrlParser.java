@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.agent.core.sql;
 
+import io.argos.sql.SqlTokenizer;
 import java.util.Locale;
 
 /**

@@ -28,6 +28,7 @@ import {
   type DatabaseEntity,
   type DatabaseVendor,
 } from '../../api/databases';
+import { useDbmSummary, type DbmSummaryRow } from '../../api/dbm';
 import { errorInfo } from '../../api/errors';
 import { untrusted } from '../../api/untrusted';
 import { Card } from '../../components/Card';
@@ -48,8 +49,21 @@ import { useTeamFilter } from '../../state/teamFilter';
 import { DatabasesQ } from '../../state/urlState';
 import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
+import { formatPercent } from '../../utils/format';
 import { MISSING_DASH } from '../../utils/missing';
 
+import {
+  callerApps,
+  connectionUsage,
+  hasTag,
+  LIST_SUMMARY_MAX,
+  LIST_SUMMARY_WINDOW_MS,
+  loadByGroup,
+  loadTotal,
+  tagOptions,
+} from './dbm/listSummary';
+import { notOffered } from './dbm/parts';
+import { WaitGroupBar } from './dbm/WaitGroupBar';
 import { BADGE_ORDER, badgeState, MonitoringBadge } from './MonitoringBadge';
 import { UsedByCell, useUsedBy } from './usedBy';
 
@@ -80,11 +94,23 @@ export function databasePath(id: string): string {
   return `/databases/${id}`;
 }
 
+/** Collection states of a database monitoring summary row (ADR-0011 C-306). */
+const COLLECTION_STATUSES = ['ok', 'warning', 'critical', 'unknown'] as const;
+
+/** The capability colour of each collection state (dbm.css). */
+const COLLECTION_CAP = {
+  ok: 'available',
+  warning: 'reduced',
+  critical: 'unavailable',
+  unknown: 'unknown',
+} as const;
+
 /** The admin screen of monitoring targets (ADR-0011 C-295 (4)). */
 export const INTEGRATIONS_PATH = '/admin/integrations';
 
 export function DatabasesPage() {
-  const { t } = useTranslation(['common', 'databases']);
+  const { t } = useTranslation(['common', 'databases', 'dbm']);
+  const format = useFormat();
   const navigate = useNavigate();
   const { state, set } = useUrlState(DatabasesQ);
   const team = useTeamFilter();
@@ -135,15 +161,73 @@ export function DatabasesPage() {
   const hasMore = list.hasNextPage && !capped;
   const vendor = state.vendor;
   const monitoring = state.monitoring;
-  const rows = useMemo(
+  const tag = state.tag === undefined ? null : String(state.tag);
+  const caller = state.caller === undefined ? null : Number(state.caller);
+  const base = useMemo(
     () =>
-      filterDatabases(loaded, vendor, monitoring).sort(
-        (a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address),
-      ),
-    [loaded, vendor, monitoring],
+      filterDatabases(loaded, vendor, monitoring)
+        .filter((row) => hasTag(row, tag))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address)),
+    [loaded, vendor, monitoring, tag],
   );
-  const usedBy = useUsedBy(rows);
-  const filtered = vendor !== 'all' || monitoring !== 'all';
+  const usedBy = useUsedBy(base);
+  // The calling-application filter keeps the rows whose services are read and include it; rows
+  // still loading or beyond the looked-up ones are left out (and a notice says so).
+  const rows = useMemo(() => {
+    if (caller === null) {
+      return base;
+    }
+    return base.filter((row) => {
+      const entry = usedBy.get(row.id);
+      return entry?.state === 'ready' && callerApps(entry.services).includes(caller);
+    });
+  }, [base, usedBy, caller]);
+  const callerPartial =
+    caller !== null && base.some((row) => usedBy.get(row.id)?.state !== 'ready');
+  const callerOptions = useMemo(() => {
+    const ids = new Set<number>();
+    for (const entry of usedBy.values()) {
+      if (entry.state === 'ready') {
+        for (const id of callerApps(entry.services)) ids.add(id);
+      }
+    }
+    if (caller !== null) ids.add(caller);
+    return [...ids]
+      .map((id) => ({ id, name: apps.find((a) => a.app_id === id)?.name ?? null }))
+      .sort((a, b) => String(a.name ?? a.id).localeCompare(String(b.name ?? b.id)));
+  }, [usedBy, caller, apps]);
+  const tags = useMemo(() => {
+    const options = tagOptions(loaded);
+    return tag !== null && !options.includes(tag) ? [tag, ...options] : options;
+  }, [loaded, tag]);
+
+  // Database monitoring columns (docs/21 §8 (1)): the last 15 minutes of the monitored rows.
+  const summaryIds = useMemo(
+    () =>
+      base
+        .filter((row) => row.monitoring === 'monitored')
+        .slice(0, LIST_SUMMARY_MAX)
+        .map((row) => row.id),
+    [base],
+  );
+  const summaryRange = useMemo(() => {
+    const to = Math.floor(now / 60_000) * 60_000;
+    return { from: to - LIST_SUMMARY_WINDOW_MS, to };
+  }, [now]);
+  const summary = useDbmSummary(summaryIds, summaryRange, summaryIds.length > 0);
+  const summaryById = useMemo(() => {
+    const out = new Map<string, DbmSummaryRow>();
+    for (const row of summary.data?.data ?? []) out.set(row.entity_id, row);
+    return out;
+  }, [summary.data]);
+  const loadScale = useMemo(() => {
+    let max = 0;
+    for (const row of summaryById.values()) max = Math.max(max, loadTotal(loadByGroup(row)) ?? 0);
+    return max > 0 ? max : null;
+  }, [summaryById]);
+  const showSummary = summaryIds.length > 0;
+  const summaryFailed = summary.isError && !notOffered(summary.error);
+  const filtered = vendor !== 'all' || monitoring !== 'all' || tag !== null || caller !== null;
   const searched = q !== null;
 
   const screenState: 'loading' | 'error' | 'empty' | 'ready' =
@@ -215,6 +299,7 @@ export function DatabasesPage() {
       width: 150,
       render: (row) => <MonitoringBadge database={row} data-testid="db-monitoring" />,
     },
+    ...(showSummary ? summaryColumns() : []),
     {
       id: 'usedBy',
       header: t('databases:list.col.usedBy'),
@@ -263,6 +348,113 @@ export function DatabasesPage() {
       : []),
   ];
 
+  function summaryColumns(): DataTableColumn<DatabaseEntity>[] {
+    const of = (row: DatabaseEntity): DbmSummaryRow | undefined => summaryById.get(row.id);
+    return [
+      {
+        id: 'load',
+        header: t('dbm:list.col.load'),
+        value: (row) => loadTotal(loadByGroup(of(row))),
+        sortable: true,
+        width: 170,
+        render: (row) =>
+          row.monitoring === 'monitored' ? (
+            <WaitGroupBar
+              average={loadByGroup(of(row))}
+              scaleMax={loadScale}
+              data-testid="db-load"
+            />
+          ) : (
+            <span className="db-muted">{MISSING_DASH}</span>
+          ),
+      },
+      {
+        id: 'latency',
+        header: t('dbm:list.col.latency'),
+        value: (row) => of(row)?.avg_latency_ms ?? null,
+        kind: 'ms',
+        sortable: true,
+        width: COLUMN_WIDTH.number + 10,
+      },
+      {
+        id: 'throughput',
+        header: t('dbm:list.col.throughput'),
+        value: (row) => of(row)?.calls_per_second ?? null,
+        kind: 'rate',
+        sortable: true,
+        width: COLUMN_WIDTH.number + 20,
+      },
+      {
+        id: 'blocked',
+        header: t('dbm:list.col.blocked'),
+        value: (row) => of(row)?.blocked_ratio ?? null,
+        kind: 'ratio',
+        sortable: true,
+        width: COLUMN_WIDTH.number + 10,
+        defaultHidden: true,
+      },
+      {
+        id: 'connections',
+        header: t('dbm:list.col.connections'),
+        value: (row) => connectionUsage(of(row)),
+        sortable: true,
+        width: COLUMN_WIDTH.number + 50,
+        align: 'end',
+        render: (row) => {
+          const usage = connectionUsage(of(row));
+          const s = of(row);
+          if (usage === null) {
+            return <span className="db-muted">{MISSING_DASH}</span>;
+          }
+          const used = s?.connections_used ?? null;
+          const max = s?.connections_max ?? null;
+          return (
+            <span
+              className={`dbm-num${usage >= 0.8 ? ' dbm-num--warn' : ''}`}
+              data-testid="db-connections"
+              data-usage={usage}
+            >
+              {formatPercent(usage, format.locale)}
+              {used !== null && max !== null && (
+                <span className="db-muted">
+                  {' '}
+                  {t('dbm:list.connectionsOf', {
+                    used: format.number(used, 0),
+                    max: format.number(max, 0),
+                  })}
+                </span>
+              )}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'collection',
+        header: t('dbm:list.col.collection'),
+        value: (row) => of(row)?.collection_status ?? null,
+        sortable: true,
+        width: 120,
+        defaultHidden: true,
+        render: (row) => {
+          const status = of(row)?.collection_status ?? null;
+          if (status === null) {
+            return <span className="db-muted">{MISSING_DASH}</span>;
+          }
+          const known = COLLECTION_STATUSES.find((c) => c === status) ?? 'unknown';
+          return (
+            <span
+              className={`dbm-cap dbm-cap--${COLLECTION_CAP[known]}`}
+              data-status={known}
+              data-testid="db-collection"
+            >
+              {t(`dbm:list.collection.${known}`)}
+            </span>
+          );
+        },
+      },
+    ];
+  }
+
   const toolbar = (
     <span className="db-toolbar">
       <input
@@ -305,12 +497,48 @@ export function DatabasesPage() {
         }}
         data-testid="db-filter-monitoring"
       />
+      {tags.length > 0 && (
+        <Select<string>
+          ariaLabel={t('dbm:list.tagLabel')}
+          value={tag ?? ''}
+          options={[
+            { value: '', label: t('dbm:list.tagAll') },
+            ...tags.map((text) => ({ value: text, label: text })),
+          ]}
+          width="md"
+          onChange={(next) => {
+            set({ tag: next === '' ? undefined : untrusted(next) }, { replace: false });
+          }}
+          data-testid="db-filter-tag"
+        />
+      )}
+      {callerOptions.length > 0 && (
+        <Select<string>
+          ariaLabel={t('dbm:list.callerLabel')}
+          value={caller === null ? '' : String(caller)}
+          options={[
+            { value: '', label: t('dbm:list.callerAll') },
+            ...callerOptions.map((app) => ({
+              value: String(app.id),
+              label: app.name === null ? `#${String(app.id)}` : String(app.name),
+            })),
+          ]}
+          width="md"
+          onChange={(next) => {
+            set({ caller: next === '' ? undefined : next }, { replace: false });
+          }}
+          data-testid="db-filter-caller"
+        />
+      )}
     </span>
   );
 
   const clearFilters = (): void => {
     setTyped('');
-    set({ q: undefined, vendor: 'all', monitoring: 'all' }, { replace: false });
+    set(
+      { q: undefined, vendor: 'all', monitoring: 'all', tag: undefined, caller: undefined },
+      { replace: false },
+    );
   };
 
   return (
@@ -406,6 +634,16 @@ export function DatabasesPage() {
             {health.isError && (
               <Notice tone="warn" className="db-notice" data-testid="db-health-error">
                 {t('databases:list.healthError')}
+              </Notice>
+            )}
+            {summaryFailed && (
+              <Notice tone="warn" className="db-notice" data-testid="db-summary-error">
+                {t('dbm:list.summaryError')}
+              </Notice>
+            )}
+            {callerPartial && (
+              <Notice tone="info" className="db-notice" data-testid="db-caller-partial">
+                {t('dbm:list.callerPartial')}
               </Notice>
             )}
             {filtered && hasMore && (

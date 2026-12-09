@@ -161,6 +161,13 @@ class PreparednessIT {
 
   private static void failures(FakeAgent agent, int count) {
     keepLive();
+    // ADR-0011 C-320: a clock jump past down-after (20 s) lets the 1 s liveness tick close the
+    // session (LIVENESS_TIMEOUT) before the batch goes out. A heartbeat keeps an open session; a
+    // closed one reconnects (the rules here count errors, not instance states).
+    boolean live = agent.sessionOpen() && agent.heartbeatRound(Duration.ofSeconds(5)).isPresent();
+    if (!live || !agent.sessionOpen()) {
+      assertThat(agent.connect().accepted()).isTrue();
+    }
     long before = server.bean(AlertSampleIntake.class).xlogPointsReceived();
     long now = agent.clock().nowMs();
     List<TransactionRecord> txs = new ArrayList<>();

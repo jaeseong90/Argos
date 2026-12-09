@@ -24,7 +24,8 @@ import java.util.function.Supplier;
  *   <li>{@code GC_RUN}: 600 s (C-279 (5));
  *   <li>{@code LOADED_CLASSES}: 5 s (not in the design documents: the thread dump's default);
  *   <li>{@code HEAP_DUMP}: 1,800 s (the JVM pauses and the file is as large as the used heap,
- *       ADR-0010 C-282 (3)).
+ *       ADR-0010 C-282 (3));
+ *   <li>{@code ACTIVE_PROFILE}: 1 s (ADR-0011 C-319, 11 §8.2).
  * </ul>
  *
  * Only a command that is started counts ({@link #tryStart}); a rejected, expired or cooled-down one
@@ -40,6 +41,7 @@ final class Cooldown {
   static final long GC_RUN_SECONDS = 600;
   static final long LOADED_CLASSES_SECONDS = 5;
   static final long HEAP_DUMP_SECONDS = 1800;
+  static final long ACTIVE_PROFILE_SECONDS = 1;
 
   private final Supplier<AgentConfig> config;
   private final Map<CommandType, Long> lastStartNanos =
@@ -73,6 +75,8 @@ final class Cooldown {
         return LOADED_CLASSES_SECONDS;
       case HEAP_DUMP:
         return HEAP_DUMP_SECONDS;
+      case ACTIVE_PROFILE:
+        return ACTIVE_PROFILE_SECONDS;
       default:
         return 0;
     }

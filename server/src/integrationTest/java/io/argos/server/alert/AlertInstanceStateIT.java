@@ -44,7 +44,9 @@ import tools.jackson.databind.JsonNode;
  * by hand (S-17 automatic part, F-S25): an {@code AgentBye} followed by a reconnect within 5
  * minutes fires no "instance down" alert, an instance that does not come back fires it (and its
  * reconnect resolves it, restored from {@code alert_states} after a server restart), and the p95
- * rule is not evaluated during the 3-minute warm-up of a new agent epoch.
+ * rule is not evaluated during the 3-minute warm-up of a new agent epoch. ADR-0011 C-320/C-321: a
+ * stream end fires {@code instance_down} 15 s later, never at its STALE suspicion; a rule's {@code
+ * for} delays the event rules; {@code instance_busy} fires on BUSY and resolves on recovery.
  */
 @Tag("integration")
 @Tag("req:F-S25")
@@ -127,8 +129,10 @@ class AlertInstanceStateIT {
     try (FakeAgent again = stack.agent(token, "alert-bye", "host-b:8080")) {
       assertThat(again.connect().accepted()).isTrue();
       assertThat(again.instanceId()).isEqualTo(id);
-      for (int s = 0; s < 4; s++) {
-        CLOCK.advance(Duration.ofSeconds(30));
+      // 5 s heartbeats (C-320): the monitor also ticks on its own, so the clock never moves past
+      // the 12 s suspicion between two heartbeats.
+      for (int s = 0; s < 24; s++) {
+        CLOCK.advance(Duration.ofSeconds(5));
         assertThat(again.heartbeatRound(Duration.ofSeconds(5))).isPresent();
         stack.tick();
         stack.engine().evaluateNow();
@@ -273,13 +277,13 @@ class AlertInstanceStateIT {
     keepLive();
     try (FakeAgent a = stack.agent(token, "alert-warm", "host-w:8080")) {
       assertThat(a.connect().accepted()).isTrue();
-      CLOCK.advance(Duration.ofSeconds(60));
+      beat(a, Duration.ofSeconds(60));
       slowTraffic(a);
       stack.engine().evaluateNow();
       assertThat(unitState(rule, "app")).as("within the 3-minute warm-up").isEqualTo(AlertState.OK);
       assertThat(stack.events(rule)).isEmpty();
 
-      CLOCK.advance(Duration.ofSeconds(121));
+      beat(a, Duration.ofSeconds(121));
       assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
       slowTraffic(a);
       stack.engine().evaluateNow();
@@ -329,7 +333,8 @@ class AlertInstanceStateIT {
         .as("stored UP, no session yet: not gone")
         .isEqualTo(AlertState.FIRING);
 
-    // The restored instance has no heartbeat: STALE after 60 s, DOWN after 180 s (12 §4.2).
+    // The restored instance does not reconnect: DOWN after the 60 s startup grace, without STALE
+    // first (12 §4.2, ADR-0011 C-320; was STALE after 60 s, DOWN after 180 s).
     for (int s = 0; s < 19 && state(id) != InstanceState.DOWN; s++) {
       CLOCK.advance(Duration.ofSeconds(10));
       stack.tick();
@@ -406,6 +411,181 @@ class AlertInstanceStateIT {
     assertThat(stack.engine().activeAlerts()).noneMatch(x -> x.ruleId().equals(rule));
   }
 
+  @Test
+  @Tag("req:C-321")
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-SV-394a,d a stream that ends without Bye: STALE at once fires nothing (no event, OK);"
+          + " DOWN 15 s later fires instance_down; [jp0-liveness] stream_end STALE, DOWN and FIRING"
+          + " offsets")
+  void streamEndFiresAfter15s() throws Exception {
+    AgentTokens.IssuedToken token = stack.app("alert-close");
+    stack.engine().housekeepingNow();
+    UUID rule = stack.templateRule(token.appId(), "instance_down");
+    UUID busyRule = stack.templateRule(token.appId(), "instance_busy");
+    int id;
+    long endAt;
+    try (FakeAgent a = stack.agent(token, "alert-close", "host-c:8080")) {
+      assertThat(a.connect().accepted()).isTrue();
+      id = a.instanceId();
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      endAt = CLOCK.millis();
+      a.cancelSession();
+      Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> state(id) == InstanceState.STALE);
+    }
+    String unit = "instance:" + id;
+    long staleMs = CLOCK.millis() - endAt;
+    stack.engine().evaluateNow();
+    assertThat(unitState(rule, unit)).as("T-SV-394d STALE: no alert").isEqualTo(AlertState.OK);
+    CLOCK.advance(Duration.ofSeconds(14));
+    stack.tick();
+    stack.engine().evaluateNow();
+    assertThat(state(id)).isEqualTo(InstanceState.STALE);
+    assertThat(unitState(rule, unit)).isEqualTo(AlertState.OK);
+    assertThat(stack.events(rule)).as("no event while suspected").isEmpty();
+    CLOCK.advance(Duration.ofSeconds(1));
+    stack.tick();
+    assertThat(state(id)).isEqualTo(InstanceState.DOWN);
+    long downMs = CLOCK.millis() - endAt;
+    Awaitility.await()
+        .atMost(20, TimeUnit.SECONDS)
+        .until(
+            () -> {
+              stack.engine().evaluateNow();
+              return unitState(rule, unit) == AlertState.FIRING;
+            });
+    long firingMs = CLOCK.millis() - endAt;
+    System.out.printf(
+        java.util.Locale.ROOT,
+        "[jp0-liveness] scenario=stream_end stale_ms=%d down_ms=%d firing_ms=%d%n",
+        staleMs,
+        downMs,
+        firingMs);
+    assertThat(downMs).isEqualTo(15_000);
+    assertThat(stack.events(rule)).containsExactly("FIRING");
+    assertThat(stack.events(busyRule)).as("instance_busy stays quiet").isEmpty();
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-394b an instance_down rule with for: 30s waits PENDING: a 20 s cut (DOWN 15 s after the"
+          + " stream end, back 5 s later) clears without FIRING or notification; a DOWN that lasts"
+          + " 30 s fires it")
+  void forDelaysInstanceDown() throws Exception {
+    AgentTokens.IssuedToken token = stack.app("alert-for");
+    stack.engine().housekeepingNow();
+    UUID rule = stack.templateRule(token.appId(), "instance_down");
+    stack.rows(
+        "UPDATE argos.alert_rules SET spec = jsonb_set(spec, '{for}', '\"30s\"') WHERE id = ?"
+            + " RETURNING id",
+        rule);
+    stack.engine().reload();
+    int id;
+    try (FakeAgent a = stack.agent(token, "alert-for", "host-f:8080")) {
+      assertThat(a.connect().accepted()).isTrue();
+      id = a.instanceId();
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      a.cancelSession();
+      Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> state(id) == InstanceState.STALE);
+      CLOCK.advance(Duration.ofSeconds(15));
+      stack.tick();
+      assertThat(state(id)).isEqualTo(InstanceState.DOWN);
+      String unit = "instance:" + id;
+      Awaitility.await()
+          .atMost(20, TimeUnit.SECONDS)
+          .until(
+              () -> {
+                stack.engine().evaluateNow();
+                return unitState(rule, unit) == AlertState.PENDING;
+              });
+      CLOCK.advance(Duration.ofSeconds(5));
+      stack.engine().evaluateNow();
+      assertThat(unitState(rule, unit)).isEqualTo(AlertState.PENDING);
+      assertThat(a.connect().accepted()).as("back 20 s after the cut").isTrue();
+      Awaitility.await()
+          .atMost(20, TimeUnit.SECONDS)
+          .until(
+              () -> {
+                stack.engine().evaluateNow();
+                return unitState(rule, unit) == AlertState.OK;
+              });
+      assertThat(stack.events(rule)).containsExactly("PENDING", "OK");
+
+      a.cancelSession();
+      Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> state(id) == InstanceState.STALE);
+      CLOCK.advance(Duration.ofSeconds(15));
+      stack.tick();
+      assertThat(state(id)).isEqualTo(InstanceState.DOWN);
+      Awaitility.await()
+          .atMost(20, TimeUnit.SECONDS)
+          .until(
+              () -> {
+                stack.engine().evaluateNow();
+                return unitState(rule, unit) == AlertState.PENDING;
+              });
+      CLOCK.advance(Duration.ofSeconds(29));
+      stack.engine().evaluateNow();
+      assertThat(unitState(rule, unit)).isEqualTo(AlertState.PENDING);
+      CLOCK.advance(Duration.ofSeconds(1));
+      stack.engine().evaluateNow();
+      assertThat(unitState(rule, unit)).isEqualTo(AlertState.FIRING);
+      assertThat(stack.events(rule)).containsExactly("PENDING", "OK", "PENDING", "FIRING");
+    }
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-394c the recommended instance_busy rule fires a warning when the instance becomes BUSY"
+          + " (GC evidence, 12 s without a heartbeat) and resolves on the recovering heartbeat;"
+          + " instance_down stays quiet")
+  void busyFiresAndResolves() throws Exception {
+    AgentTokens.IssuedToken token = stack.app("alert-busy");
+    stack.engine().housekeepingNow();
+    UUID busyRule = stack.templateRule(token.appId(), "instance_busy");
+    UUID downRule = stack.templateRule(token.appId(), "instance_down");
+    try (FakeAgent a = stack.agent(token, "alert-busy", "host-y:8080")) {
+      assertThat(a.connect().accepted()).isTrue();
+      int id = a.instanceId();
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5), hb -> hb.setGcPauseMaxMs(3_000)))
+          .isPresent();
+      CLOCK.advance(Duration.ofSeconds(12));
+      stack.tick();
+      assertThat(state(id)).isEqualTo(InstanceState.BUSY);
+      String unit = "instance:" + id;
+      Awaitility.await()
+          .atMost(20, TimeUnit.SECONDS)
+          .until(
+              () -> {
+                stack.engine().evaluateNow();
+                return unitState(busyRule, unit) == AlertState.FIRING;
+              });
+      assertThat(
+              stack.rows(
+                  "SELECT severity FROM argos.alert_states WHERE rule_id = ? AND unit_key = ?",
+                  busyRule,
+                  unit))
+          .containsExactly(List.of("warn"));
+      CLOCK.advance(Duration.ofSeconds(6));
+      assertThat(
+              a.heartbeatRound(
+                  Duration.ofSeconds(5), hb -> hb.setGcPauseMaxMs(17_000).setEarly(true)))
+          .isPresent();
+      assertThat(state(id)).isEqualTo(InstanceState.UP);
+      Awaitility.await()
+          .atMost(20, TimeUnit.SECONDS)
+          .until(
+              () -> {
+                stack.engine().evaluateNow();
+                return unitState(busyRule, unit) == AlertState.RESOLVED;
+              });
+      assertThat(stack.events(busyRule)).containsExactly("FIRING", "RESOLVED");
+      assertThat(stack.events(downRule)).isEmpty();
+      bye(a, id);
+    }
+  }
+
   /** A FIRING {@code alert_states} row of an instance unit (restored at the next start). */
   private static void firingRow(UUID rule, int appId, String unit, int instanceId)
       throws Exception {
@@ -440,9 +620,31 @@ class AlertInstanceStateIT {
     }
   }
 
+  /**
+   * {@link #keepLive()} in steps of at most 5 s with {@code a} heartbeating (C-320: a live session
+   * silent for 20 s is DOWN and closed).
+   */
+  private static void keepLive(FakeAgent a) {
+    long behind = System.currentTimeMillis() + 1_000 - CLOCK.millis();
+    if (behind > 0) {
+      beat(a, Duration.ofMillis(behind));
+    }
+  }
+
+  /** Moves the server clock by {@code total} in steps of at most 5 s, {@code a} heartbeating. */
+  private static void beat(FakeAgent a, Duration total) {
+    long left = total.toMillis();
+    while (left > 0) {
+      long step = Math.min(5_000, left);
+      CLOCK.advance(Duration.ofMillis(step));
+      left -= step;
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+    }
+  }
+
   /** 30 transactions of 20 s that ended now, and the wait for the alert windows to have them. */
   private static void slowTraffic(FakeAgent a) {
-    keepLive();
+    keepLive(a);
     long before = stack.xlogPoints();
     long now = a.clock().nowMs();
     List<TransactionRecord> txs = new ArrayList<>();

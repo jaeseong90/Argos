@@ -149,8 +149,16 @@
     "incident": "Incident",
     "databases": "Databases",
     "database": "Database",
+    "databaseQuery": "Database query",
+    "databaseSample": "Activity sample",
     "metrics": "Metrics explorer",
-    "adminIntegrations": "Database monitoring"
+    "adminIntegrations": "Database monitoring",
+    "network": "Network",
+    "networkDevice": "Network device",
+    "networkInterface": "Network interface",
+    "networkTraps": "SNMP traps",
+    "networkProfiles": "Device profiles",
+    "adminNetwork": "Network devices"
   },
   "pending": {
     "title": "{{screen}} is not available yet",
@@ -212,5 +220,30 @@
   "noApps": {
     "title": "No application is assigned to you yet",
     "description": "No application is assigned to you yet. Ask an administrator."
+  },
+  "alertSound": {
+    "mute": "Mute alert sound on this device",
+    "onTitle": "Alert sound is on. Click to mute it on this device.",
+    "mutedTitle": "Alert sound is muted on this device. Click to turn it on.",
+    "unlock": "Click to enable sound",
+    "announce": {
+      "critical": "Critical alert:",
+      "warn": "Warning alert:"
+    },
+    "desktop": {
+      "critical": "Critical",
+      "warn": "Warning",
+      "title": "{{severity}} · {{app}} ({{env}})",
+      "titleServer": "{{severity}} · Argos server",
+      "body": "{{rule}}: {{value}} (threshold {{threshold}})",
+      "bodyValue": "{{rule}}: {{value}}"
+    },
+    "kiosk": {
+      "on": "Sound on",
+      "off": "Sound off",
+      "blocked": "Sound blocked, tap the screen",
+      "unacked_one": "{{count}} unacknowledged critical",
+      "unacked_other": "{{count}} unacknowledged critical"
+    }
   }
 }

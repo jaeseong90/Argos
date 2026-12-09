@@ -377,4 +377,50 @@ class ConnectionTransportTest {
       AgentLogAssert.assertThatAgentLog(app.agentLog()).hasNoErrors();
     }
   }
+
+  /** The delays of the agent's "reconnecting in N ms" INFO lines that mention {@code cause}. */
+  private static List<Long> reconnectDelays(String agentLog, String cause) {
+    List<Long> out = new ArrayList<>();
+    java.util.regex.Matcher m =
+        java.util.regex.Pattern.compile("\\(" + cause + "\\); reconnecting in (\\d+) ms")
+            .matcher(agentLog);
+    while (m.find()) {
+      out.add(Long.parseLong(m.group(1)));
+    }
+    return out;
+  }
+
+  @Test
+  @Tag("req:F-S28")
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-AG-125a,c,d against a live FakeCollector: SessionClose LIVENESS_TIMEOUT and a stream that"
+          + " ends with UNAVAILABLE (server restart, no SessionClose) reconnect on the fast step"
+          + " (0.5 s ±20 %, was 1 s); SERVER_SHUTDOWN with retry_after_s 3 waits 3 s")
+  void fastReconnectAfterUnexpectedLoss() throws Exception {
+    try (FakeCollector collector = FakeCollector.builder().tls(true).tlsDirectory(work).start();
+        RunningApp app = jarApp(collector, "fast-reconnect", Map.of())) {
+      assertThat(collector.awaitSessions(1, Duration.ofSeconds(60))).isNotEmpty();
+
+      collector.faults().sessionClose("LIVENESS_TIMEOUT", Duration.ZERO);
+      assertThat(collector.awaitSessions(2, Duration.ofSeconds(10))).hasSize(2);
+      List<Long> liveness = reconnectDelays(app.agentLog(), "LIVENESS_TIMEOUT");
+      assertThat(liveness).as(app.agentLog()).hasSize(1);
+      assertThat(liveness.get(0)).isBetween(400L, 600L);
+
+      collector.faults().serverRestart();
+      assertThat(collector.awaitSessions(3, Duration.ofSeconds(10))).hasSize(3);
+      // the second "reconnecting in" line: the stream that the restart ended (its status code)
+      List<Long> all = reconnectDelays(app.agentLog(), "[A-Z_]+");
+      assertThat(all).as(app.agentLog()).hasSizeGreaterThanOrEqualTo(2);
+      assertThat(all.get(1)).isBetween(400L, 600L);
+
+      collector.faults().sessionClose("SERVER_SHUTDOWN", Duration.ofSeconds(3));
+      assertThat(collector.awaitSessions(4, Duration.ofSeconds(15))).hasSize(4);
+      List<Long> shutdown = reconnectDelays(app.agentLog(), "SERVER_SHUTDOWN");
+      assertThat(shutdown).as(app.agentLog()).hasSize(1);
+      assertThat(shutdown.get(0)).as("retry_after_s wins").isEqualTo(3_000L);
+      AgentLogAssert.assertThatAgentLog(app.agentLog()).hasNoErrors();
+    }
+  }
 }

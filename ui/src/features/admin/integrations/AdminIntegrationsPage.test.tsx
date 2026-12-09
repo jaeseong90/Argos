@@ -565,3 +565,110 @@ describe('request body', () => {
     expect(aws).not.toHaveProperty('name');
   });
 });
+
+describe('T-UI-dbm-23 setup SQL in the registration form and the details drawer (ADR-0011 C-306)', () => {
+  const INSTALL = 'GET /api/v1/admin/integrations/install-sql';
+  const script = {
+    vendor: 'postgresql',
+    variant: 'aws_rds',
+    steps: [
+      {
+        purpose: 'Create the monitoring user',
+        sql: "CREATE USER argos WITH PASSWORD '<password>';",
+        connect_as: 'rds_superuser master user',
+        database: null,
+        required_for: ['connection'],
+      },
+      {
+        purpose: 'Read query statistics',
+        sql: 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements;',
+        connect_as: 'rds_superuser master user',
+        database: 'orders',
+        required_for: ['postgresql_query_metrics'],
+      },
+    ],
+    notes: [],
+  };
+
+  it('T-UI-dbm-23 the form offers the setup SQL of its engine and hosting, without asking a password', async () => {
+    const user = userEvent.setup();
+    stub.on(INSTALL, () => envelope(script));
+    renderPage();
+    await ready();
+    await user.click(screen.getByTestId('integrations-add'));
+    const form = await screen.findByTestId('integrations-form', {}, FIND);
+    const step = within(form).getByTestId('integrations-install-sql');
+    // Closed until asked for: nothing is read.
+    expect(within(step).getByTestId('integrations-install-sql-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(stub.calls(INSTALL)).toHaveLength(0);
+    await user.selectOptions(within(form).getByTestId('integrations-variant'), 'aws_rds');
+    await user.click(within(step).getByTestId('integrations-install-sql-toggle'));
+    const panel = await within(step).findByTestId('integrations-install-sql-panel', {}, FIND);
+    expect(
+      await within(panel).findAllByTestId('integrations-install-sql-panel-step', {}, FIND),
+    ).toHaveLength(2);
+    expect(
+      within(panel).getByTestId('integrations-install-sql-panel-password-notice'),
+    ).toBeInTheDocument();
+    const request = stub.calls(INSTALL)[0];
+    expect(request?.query.get('vendor')).toBe('postgresql');
+    expect(request?.query.get('variant')).toBe('aws_rds');
+    expect(within(step).queryByLabelText(/password/i)).toBeNull();
+  });
+
+  it('T-UI-dbm-23 a reduced item in the details drawer opens only the SQL that fixes it', async () => {
+    const user = userEvent.setup();
+    stub.on(INSTALL, () => envelope(script));
+    stub.on(`GET /api/v1/admin/integrations/targets/${ID}/health`, () =>
+      envelope({
+        target_id: ID,
+        status: {
+          state: 'connected',
+          overall: 'warning',
+          reason: null,
+          hint: null,
+          connected_since: '2026-12-07T00:00:00.000Z',
+          last_check_at: '2026-12-07T00:01:00.000Z',
+          next_check_at: '2026-12-07T00:02:00.000Z',
+          consecutive_failures: 0,
+        },
+        server_version: '16.4',
+        server_version_text: 'PostgreSQL 16.4',
+        driver_in_use: 'shipped',
+        driver_version: '42.7.14',
+        driver_support: 'supported',
+        items: [
+          {
+            item: 'postgresql_query_metrics',
+            status: 'warning',
+            reason: 'insufficient_privilege',
+            hint: null,
+            detail: null,
+            facts: {},
+            last_run_at: '2026-12-07T00:01:00.000Z',
+            last_ok_at: null,
+            duration_ms: 12,
+            next_run_at: '2026-12-07T00:02:00.000Z',
+          },
+        ],
+      }),
+    );
+    renderPage();
+    await ready();
+    await user.click(screen.getByTestId('integrations-row-name'));
+    const drawer = await screen.findByTestId('integrations-health-drawer', {}, FIND);
+    const fix = await within(drawer).findByTestId('integrations-fix-sql', {}, FIND);
+    await user.click(within(fix).getByTestId('integrations-fix-sql-toggle'));
+    const panel = await within(fix).findByTestId('integrations-fix-sql-panel', {}, FIND);
+    const steps = await within(panel).findAllByTestId('integrations-fix-sql-panel-step', {}, FIND);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toHaveTextContent('pg_stat_statements');
+    // The reported 16.4 picks the version 16 script of the target's hosting.
+    const request = stub.calls(INSTALL)[0];
+    expect(request?.query.get('variant')).toBe('self_hosted');
+    expect(request?.query.get('version')).toBe('16');
+  });
+});

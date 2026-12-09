@@ -71,6 +71,7 @@
 
 1. **Java 에이전트(기존).** 바뀌는 것: Hello에 호스트 정체성(정규화 호스트 이름·machine-id 읽을 수 있으면)을 더한다. 시스템 메트릭은 호스트 엔터티에 붙여 같은 머신의 JVM 여럿이 보낸 값을 한 번만 보인다.
 2. **통합 실행기(integrations, 신규, C-287).** 서버 안의 모듈 `io.argos.server.integrations`. 대상별 스케줄러(가상 스레드 아님: 대상당 전용 실행 슬롯, 동시 실행 상한), 연결 관리(대상당 1개, 재사용, 실패 시 백오프), 결과는 내부 버스로 엔터티·메트릭·샘플 저장에 넘긴다. 플러그인 인터페이스 `Integration`: `checks()`(대상에서 확인할 권한·확장·버전), `collect(kind)`(수집 항목별 주기), `health()`. 첫 통합: PostgreSQL, MySQL, SQL Server, Oracle(DBM, `docs/21-database-monitoring.md`).
+   - 네트워크 장비(SNMP v2c·v3 폴링 + 트랩 수신, C-307 초안): 같은 실행기 안의 형제 SPI `spi.snmp`와 `SnmpRunner`, 새 엔터티 종류 `network_device`·`network_interface`. 설계는 `docs/24-network-device-monitoring.md`.
 3. **(나중) 독립 수집기 `argos-collector`.** 같은 통합 코드를 서버 밖에서 돌리고, 결과를 새 gRPC 서비스(수집기 토큰, 앱 토큰과 분리)로 보낸다. 호스트 메트릭(OSHI, MIT)·프로세스·HTTP/TCP/인증서 체크·Prometheus 형식 스크레이프가 여기에 붙는다.
 
 ## 6. 알림 (C-292)

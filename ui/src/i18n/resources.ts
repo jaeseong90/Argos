@@ -9,6 +9,7 @@ import type enCompare from '../locales/en/compare.json';
 import type enDashboard from '../locales/en/dashboard.json';
 import type enDashboards from '../locales/en/dashboards.json';
 import type enDatabases from '../locales/en/databases.json';
+import type enDbm from '../locales/en/dbm.json';
 import type enEntities from '../locales/en/entities.json';
 import type enExplore from '../locales/en/explore.json';
 import type enIncidents from '../locales/en/incidents.json';
@@ -17,6 +18,7 @@ import type enIntegrations from '../locales/en/integrations.json';
 import type enLogs from '../locales/en/logs.json';
 import type enMap from '../locales/en/map.json';
 import type enMetrics from '../locales/en/metrics.json';
+import type enNetwork from '../locales/en/network.json';
 import type enOverview from '../locales/en/overview.json';
 import type enReports from '../locales/en/reports.json';
 import type enSearch from '../locales/en/search.json';
@@ -87,6 +89,8 @@ interface LazyCatalogs {
   slos: typeof enSlos;
   incidents: typeof enIncidents;
   databases: typeof enDatabases;
+  dbm: typeof enDbm;
+  network: typeof enNetwork;
   entities: typeof enEntities;
   metrics: typeof enMetrics;
   integrations: typeof enIntegrations;
@@ -117,6 +121,8 @@ export const lazyNamespaces = [
   'slos',
   'incidents',
   'databases',
+  'dbm',
+  'network',
   'entities',
   'metrics',
   'integrations',

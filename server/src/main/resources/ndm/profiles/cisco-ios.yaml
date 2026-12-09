@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for CISCO-PROCESS-MIB, CISCO-MEMORY-POOL-MIB, CISCO-ENVMON-MIB,
+# CISCO-ENTITY-SENSOR-MIB and CISCO-ENTITY-FRU-CONTROL-MIB (https://oidref.com/1.3.6.1.4.1.9.9),
+# Cisco's published MIB index (https://github.com/cisco/cisco-mibs), RFC 4273, RFC 6933.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: cisco-ios
+version: 1
+description: >-
+  Cisco IOS and IOS XE routers and switches (any Cisco sysObjectID without a more specific profile):
+  CPU, memory pools, environment monitor, sensors and modules.
+extends: [base, if-mib, ip-mib, entity, bgp4, lldp, cdp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.9.*"]
+device:
+  vendor: cisco
+  type: switch
+metadata:
+  os_name:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: '^Cisco (IOS XE|IOS)'
+  os_version:
+    oid: 1.3.6.1.2.1.1.1.0
+    extract: 'Version ([^,\s]+)'
+metrics:
+  - name: snmp_cpu_utilization_percent
+    source: "CISCO-PROCESS-MIB::cpmCPUTotal1minRev"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.109.1.1.1.1.7
+    table: 1.3.6.1.4.1.9.9.109.1.1.1
+    column: 1.3.6.1.4.1.9.9.109.1.1.1.1.7
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        lookup:
+          column: 1.3.6.1.2.1.47.1.1.1.1.7              # entPhysicalName
+          index_from: 1.3.6.1.4.1.9.9.109.1.1.1.1.2     # cpmCPUTotalPhysicalIndex
+  - name: snmp_cisco_cpu_5sec_percent
+    source: "CISCO-PROCESS-MIB::cpmCPUTotal5secRev"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.109.1.1.1.1.6
+    table: 1.3.6.1.4.1.9.9.109.1.1.1
+    column: 1.3.6.1.4.1.9.9.109.1.1.1.1.6
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        lookup:
+          column: 1.3.6.1.2.1.47.1.1.1.1.7
+          index_from: 1.3.6.1.4.1.9.9.109.1.1.1.1.2
+  - name: snmp_memory_used_bytes
+    source: "CISCO-MEMORY-POOL-MIB::ciscoMemoryPoolUsed"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.48.1.1.1.5
+    table: 1.3.6.1.4.1.9.9.48.1.1
+    column: 1.3.6.1.4.1.9.9.48.1.1.1.5
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        column: 1.3.6.1.4.1.9.9.48.1.1.1.2              # ciscoMemoryPoolName
+  - name: snmp_memory_utilization_percent
+    source: "CISCO-MEMORY-POOL-MIB::ciscoMemoryPoolUsed / (ciscoMemoryPoolUsed + ciscoMemoryPoolFree)"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.48.1.1.1
+    table: 1.3.6.1.4.1.9.9.48.1.1
+    column: 1.3.6.1.4.1.9.9.48.1.1.1.5
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { used: 1.3.6.1.4.1.9.9.48.1.1.1.5, free: 1.3.6.1.4.1.9.9.48.1.1.1.6 }
+    labels:
+      pool:
+        column: 1.3.6.1.4.1.9.9.48.1.1.1.2
+  - name: snmp_cisco_memory_free_bytes
+    source: "CISCO-MEMORY-POOL-MIB::ciscoMemoryPoolFree"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.48.1.1.1.6
+    table: 1.3.6.1.4.1.9.9.48.1.1
+    column: 1.3.6.1.4.1.9.9.48.1.1.1.6
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        column: 1.3.6.1.4.1.9.9.48.1.1.1.2
+  - name: snmp_temperature_celsius
+    source: "CISCO-ENVMON-MIB::ciscoEnvMonTemperatureStatusValue"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.1.3.1.3
+    table: 1.3.6.1.4.1.9.9.13.1.3
+    column: 1.3.6.1.4.1.9.9.13.1.3.1.3
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.9.9.13.1.3.1.2              # ciscoEnvMonTemperatureStatusDescr
+  - name: snmp_temperature_status
+    source: "CISCO-ENVMON-MIB::ciscoEnvMonTemperatureState"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.1.3.1.6
+    table: 1.3.6.1.4.1.9.9.13.1.3
+    column: 1.3.6.1.4.1.9.9.13.1.3.1.6
+    kind: gauge
+    # normal(1) warning(2) critical(3) shutdown(4) notPresent(5) notFunctioning(6)
+    status_map: { 1: ok, 2: warning, 3: critical, 4: critical, 5: absent, 6: critical }
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.9.9.13.1.3.1.2
+  - name: snmp_fan_status
+    source: "CISCO-ENVMON-MIB::ciscoEnvMonFanState"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.1.4.1.3
+    table: 1.3.6.1.4.1.9.9.13.1.4
+    column: 1.3.6.1.4.1.9.9.13.1.4.1.3
+    kind: gauge
+    status_map: { 1: ok, 2: warning, 3: critical, 4: critical, 5: absent, 6: critical }
+    labels:
+      fan:
+        column: 1.3.6.1.4.1.9.9.13.1.4.1.2              # ciscoEnvMonFanStatusDescr
+  - name: snmp_psu_status
+    source: "CISCO-ENVMON-MIB::ciscoEnvMonSupplyState"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.1.5.1.3
+    table: 1.3.6.1.4.1.9.9.13.1.5
+    column: 1.3.6.1.4.1.9.9.13.1.5.1.3
+    kind: gauge
+    status_map: { 1: ok, 2: warning, 3: critical, 4: critical, 5: absent, 6: critical }
+    labels:
+      psu:
+        column: 1.3.6.1.4.1.9.9.13.1.5.1.2              # ciscoEnvMonSupplyStatusDescr
+  - name: snmp_optical_power_dbm
+    source: "CISCO-ENTITY-SENSOR-MIB::entSensorValue"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.91.1.1.1.1.4
+    table: 1.3.6.1.4.1.9.9.91.1.1.1
+    column: 1.3.6.1.4.1.9.9.91.1.1.1.1.4
+    filter: { column: 1.3.6.1.4.1.9.9.91.1.1.1.1.1, equals: 14 }   # entSensorType dBm(14)
+    kind: gauge
+    unit: dbm
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_voltage_volts
+    source: "CISCO-ENTITY-SENSOR-MIB::entSensorValue"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.91.1.1.1.1.4
+    table: 1.3.6.1.4.1.9.9.91.1.1.1
+    column: 1.3.6.1.4.1.9.9.91.1.1.1.1.4
+    filter: { column: 1.3.6.1.4.1.9.9.91.1.1.1.1.1, in: [3, 4] }   # voltsAC(3) voltsDC(4)
+    kind: gauge
+    unit: volts
+    transform: entity_sensor
+    labels:
+      sensor:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }
+  - name: snmp_module_status
+    source: "CISCO-ENTITY-FRU-CONTROL-MIB::cefcModuleOperStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.117.1.2.1.1.2
+    table: 1.3.6.1.4.1.9.9.117.1.2.1
+    column: 1.3.6.1.4.1.9.9.117.1.2.1.1.2
+    kind: gauge
+    # unknown(1) ok(2) disabled(3) okButDiagFailed(4) boot(5) selfTest(6) failed(7) missing(8)
+    # mismatchWithParent(9) mismatchConfig(10) diagFailed(11) dormant(12) outOfServiceAdmin(13)
+    # outOfServiceEnvTemp(14) poweredDown(15) poweredUp(16) powerDenied(17) powerCycled(18)
+    # okButPowerOverWarning(19) okButPowerOverCritical(20) syncInProgress(21) upgrading(22)
+    # okButAuthFailed(23)
+    status_map:
+      1: unknown
+      2: ok
+      3: warning
+      4: warning
+      5: warning
+      6: warning
+      7: critical
+      8: absent
+      9: critical
+      10: critical
+      11: critical
+      12: warning
+      13: warning
+      14: critical
+      15: critical
+      16: ok
+      17: critical
+      18: warning
+      19: warning
+      20: critical
+      21: warning
+      22: warning
+      23: warning
+    labels:
+      module:
+        lookup: { column: 1.3.6.1.2.1.47.1.1.1.1.7 }

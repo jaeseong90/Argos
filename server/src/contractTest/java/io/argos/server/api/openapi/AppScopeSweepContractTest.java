@@ -268,6 +268,7 @@ class AppScopeSweepContractTest {
         now,
         now,
         now,
+        null,
         null);
   }
 

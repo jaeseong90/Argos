@@ -568,3 +568,132 @@
   overflow: hidden;
   vertical-align: bottom;
 }
+
+/* Running SQL and external calls (docs/15 §9.6, ADR-0011 C-319) */
+.active-page__list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.active-page__group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+}
+
+.active-running__statement {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.active-running__badge {
+  margin-inline-start: var(--space-1);
+  padding: 0 4px;
+  border: 1px solid var(--status-warn-text);
+  border-radius: 3px;
+  color: var(--status-warn-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.active-groups {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.active-groups th,
+.active-groups td {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+}
+
+.active-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.active-detail__binds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.active-detail__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.active-detail__bind-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Profile so far */
+.active-profile__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.active-profile__step {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+.active-profile__type {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.active-profile__name,
+.active-profile__params {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.active-profile__params {
+  grid-column: 2 / -1;
+  color: var(--color-text-muted);
+}
+
+.active-profile__axis {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 6px;
+  background: var(--color-bg-subtle, transparent);
+}
+
+.active-profile__bar {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--color-primary-text);
+}
+
+.active-profile__bar--running {
+  border: 1px dashed var(--color-primary-text);
+  background: transparent;
+}

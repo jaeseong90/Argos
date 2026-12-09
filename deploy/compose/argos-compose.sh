@@ -46,8 +46,9 @@
 # Compose files: compose.yaml, plus compose.unattended.yaml when ARGOS_UNATTENDED=true,
 # compose.demo.yaml and the profile "demo" when ARGOS_DEMO_MODE=true (argos-env-init.sh --demo;
 # no gRPC certificate then), compose.chbackup.yaml when ARGOS_CH_BACKUP_DIR is set (the ClickHouse
-# backup target), compose.mgmt.yaml when ARGOS_MGMT_EXPOSE=true, compose.proxy.yaml when
-# ARGOS_PROXY=true, and compose.override.yaml when it exists (your own changes). The values come
+# backup target), compose.mgmt.yaml when ARGOS_MGMT_EXPOSE=true, compose.snmp-traps.yaml when
+# ARGOS_SNMP_TRAPS=true (the SNMP trap UDP port), compose.proxy.yaml when ARGOS_PROXY=true, and
+# compose.override.yaml when it exists (your own changes). The values come
 # from .env; a variable set in the environment of this script wins, as it does for docker compose.
 #
 # Exit codes: 0 done (also: upgrade to the version that runs already); 1 failure (upgrade: nothing
@@ -138,6 +139,10 @@ compose_files() {
   fi
   if is_true "$(env_value ARGOS_MGMT_EXPOSE false)"; then
     files="$files -f compose.mgmt.yaml"
+  fi
+  if is_true "$(env_value ARGOS_SNMP_TRAPS false)"; then
+    # The SNMP trap listener's UDP port (ADR-0011 C-307 PD-1, docs/24 section 8).
+    files="$files -f compose.snmp-traps.yaml"
   fi
   if is_true "$(env_value ARGOS_PROXY false)"; then
     files="$files -f compose.proxy.yaml"

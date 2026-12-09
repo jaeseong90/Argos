@@ -186,7 +186,7 @@ object TraceabilityCheck {
   fun malformed(id: String): Boolean {
     val fam = family(id)
     val rest = id.removePrefix("T-$fam-")
-    if (fam == "E2E" && rest.firstOrNull()?.isLetter() == true) return false
+    if ((fam == "E2E" || fam == "UI") && rest.firstOrNull()?.isLetter() == true) return false
     val number = Regex("""^[0-9]+[A-Z]?""").find(rest)?.value ?: return true
     return if (fam in twoDigitFamilies) number.length != 2 else number.length != 3
   }

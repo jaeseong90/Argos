@@ -332,8 +332,13 @@ export function XLogPage() {
     [],
   );
   const chipLabel = useMemo(
-    () => xlogFilterValueLabel(dictionary, errorClassNames),
-    [dictionary, errorClassNames],
+    () =>
+      xlogFilterValueLabel(dictionary, errorClassNames, (value) =>
+        value === 'true'
+          ? t('common:term.jdbcIssue.any')
+          : t(`common:term.jdbcIssue.kind.${value}`, { defaultValue: value }),
+      ),
+    [dictionary, errorClassNames, t],
   );
   useRegisterFilterLabels(chipLabel);
 

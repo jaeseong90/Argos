@@ -493,6 +493,7 @@ function commandResult(request: MockRequest): Schemas['CommandResultView'] {
     content_type: 'application/json',
     size_bytes: 48_200,
     truncated: false,
+    active_profile: null,
   };
   if (type === 'thread_dump') {
     return { ...base, text: null, threads: dumpThreads(), deadlocks: [{ thread_ids: [102, 103] }] };

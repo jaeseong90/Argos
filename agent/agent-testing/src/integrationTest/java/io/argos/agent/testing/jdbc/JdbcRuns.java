@@ -84,7 +84,12 @@ final class JdbcRuns implements BeforeAllCallback {
     /** SAMPLE_SECOND_POOL=true: HikariCP pools shop-primary and a restarted shop-secondary. */
     SECOND_POOL,
     /** SAMPLE_SECOND_POOL=true with SAMPLE_POOL=tomcat (Tomcat JDBC pools of the same names). */
-    SECOND_POOL_TOMCAT;
+    SECOND_POOL_TOMCAT,
+    /**
+     * JDBC resource tracking with short thresholds (10 §20.1, T-AG-114): {@code
+     * jdbc.leak.held-threshold-ms=5000} (the least), acquisition stacks of every 100th borrow.
+     */
+    LEAKS;
 
     Map<String, String> agentSettings() {
       Map<String, String> settings = new LinkedHashMap<>();
@@ -99,6 +104,10 @@ final class JdbcRuns implements BeforeAllCallback {
           settings.put("capture.sql-parameters.whitelist-columns", "name");
         }
         case FULL -> settings.put("capture.sql-parameters", "full");
+        case LEAKS -> {
+          settings.put("jdbc.leak.held-threshold-ms", "5000");
+          settings.put("jdbc.leak.capture-stack", "sampled");
+        }
         default -> {}
       }
       return settings;

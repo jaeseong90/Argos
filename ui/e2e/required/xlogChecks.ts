@@ -1146,8 +1146,8 @@ const xlogOutageShading: XLogCheck = async (ctx) => {
   const appId = recorded.app_id;
   // From the seed traffic (points on the plot) to 10 s after the instance was UP again. The setup
   // stops the agent right after that; where the stop sends no AgentBye (Windows ends the process
-  // at once) the instance turns STALE again 15 s or more after the stop (the E2E stack's
-  // stale-after 20 s and heartbeat 5 s, ADR-0010 C-216 (1)), a later outage this range leaves out.
+  // at once) the instance turns STALE at once after the stop and DOWN 15 s later (ADR-0011
+  // C-320), a later outage this range leaves out.
   const fromMs = Math.min(
     Math.floor(Date.parse(seed.traffic.range.start) / MINUTE) * MINUTE,
     Math.floor(Date.parse(recorded.cut_at) / MINUTE) * MINUTE - 2 * MINUTE,

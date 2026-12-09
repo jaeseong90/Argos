@@ -330,7 +330,23 @@ public record TransactionDetail(
       @JsonProperty("params_mode") String paramsMode,
       @JsonProperty("url") @ArgosUntrusted String url,
       @JsonProperty("frames") @ArgosUntrusted List<String> frames,
-      @JsonProperty("summary") Summary summary) {}
+      @JsonProperty("summary") Summary summary,
+      @JsonProperty("jdbc_issue")
+          @Schema(
+              description =
+                  "JDBC_ISSUE step (ADR-0011 C-310): the issue kind; name is the pool or, for a"
+                      + " statement, result set or fetch issue, sql/sql_id the statement; rows the"
+                      + " count (open statements, fetched rows); elapsed_ms how long the connection"
+                      + " was held; frames the acquisition stack when captured",
+              allowableValues = {
+                "connection_not_closed",
+                "statement_not_closed",
+                "resultset_not_closed",
+                "commit_missing",
+                "fetch_excess",
+                "connection_held_long"
+              })
+          String jdbcIssue) {}
 
   /**
    * A {@code SUMMARY} step (summary mode, 10 §9.1, ADR-0010 C-141): the steps of one type and name
@@ -374,7 +390,14 @@ public record TransactionDetail(
       @JsonProperty("incoming_trace") @Schema(requiredMode = RequiredMode.REQUIRED)
           boolean incomingTrace,
       @JsonProperty("dispatch_count") @Schema(requiredMode = RequiredMode.REQUIRED)
-          int dispatchCount) {}
+          int dispatchCount,
+      @JsonProperty("jdbc_issues")
+          @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description =
+                  "JDBC resource issue kinds of the transaction (xlog.jdbc_issues, ADR-0011"
+                      + " C-310), empty when none")
+          List<String> jdbcIssues) {}
 
   /**
    * Related pages.

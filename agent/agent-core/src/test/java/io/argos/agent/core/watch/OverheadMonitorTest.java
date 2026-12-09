@@ -220,14 +220,17 @@ class OverheadMonitorTest {
     assertThat(offConfig.testOverheadMonitorOff()).isTrue();
     assertThat(WatchTasks.overheadMonitorEnabled(offConfig)).isFalse();
     Runnable[] without = WatchTasks.create(runtime, offConfig);
-    assertThat(without).hasSize(1);
+    // ADR-0011 C-309: the JDBC borrow registry sweep runs last on every tick.
+    assertThat(without).hasSize(2);
     assertThat(without[0]).isInstanceOf(SlowStackWatcher.class);
+    assertThat(without[1]).isNotInstanceOf(OverheadMonitor.class);
 
     AgentConfig on = config("1.0");
     assertThat(on.testOverheadMonitorOff()).isFalse();
     assertThat(WatchTasks.overheadMonitorEnabled(on)).isTrue();
     Runnable[] with = WatchTasks.create(runtime, on);
-    assertThat(with).hasSize(2);
+    assertThat(with).hasSize(3);
     assertThat(with[1]).isInstanceOf(OverheadMonitor.class);
+    assertThat(with[2]).isNotInstanceOf(OverheadMonitor.class);
   }
 }

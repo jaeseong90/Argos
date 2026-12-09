@@ -218,10 +218,20 @@ public final class AgentKeySchema {
     key("stats.window-seconds", "int [1, 3600]", "N");
     key("stats.max-keys", "int [1, 5000]", "N");
     key("active.snapshot-interval-seconds", "int [1, 3600]", "Y");
+    // Active detail (ADR-0011 C-319)
+    key("active.detail-min-ms", "int [0, 60000]", "Y");
     // SQL
     key("sql.max-length", "int [64, 65536]", "N");
     key("sql.backslash-escape", "bool", "N");
     key("sql.keep-hints", "bool", "N");
+    // JDBC resource issues (ADR-0011 C-309 to C-312, 10 §20.4)
+    key("jdbc.leak.enabled", "bool", "Y");
+    key("jdbc.leak.held-threshold-ms", "int [5000, 3600000]", "Y");
+    key("jdbc.leak.capture-stack", "enum: off, on-leak, sampled", "Y");
+    key("jdbc.leak.commit-missing.enabled", "bool", "Y");
+    key("jdbc.leak.commit-missing.ignore-pools", "list (<= 32 items)", "Y");
+    key("jdbc.leak.profile-per-minute", "int [0, 10000]", "Y");
+    key("jdbc.fetch.excess-rows", "int [100, 10000000]", "Y");
     // Commands
     key("commands.env-dump.mask-patterns", "list (<= 64 items)", "N");
     key("commands.thread-dump.cooldown-seconds", "int [1, 3600]", "N");

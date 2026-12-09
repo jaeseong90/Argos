@@ -60,7 +60,20 @@
       "all": "All kinds"
     },
     "dbcStep": "DBC step",
-    "overview": "Overview"
+    "overview": "Overview",
+    "jdbcIssue": {
+      "label": "JDBC issue",
+      "any": "Any JDBC issue",
+      "kind": {
+        "connection_not_closed": "Connection not closed",
+        "statement_not_closed": "Statement not closed",
+        "resultset_not_closed": "ResultSet not closed",
+        "commit_missing": "Commit missing",
+        "fetch_excess": "Excessive fetch",
+        "connection_held_long": "Connection held long",
+        "unknown": "Unknown issue"
+      }
+    }
   },
   "route": {
     "loading": "Loading…",
@@ -105,23 +118,43 @@
     },
     "status": {
       "up": "Up",
-      "stale": "Not responding",
+      "stale": "Suspected down",
       "down": "Down",
       "warn": "Warning",
+      "busy": "Busy",
       "unknown": "Unknown",
       "short": {
         "up": "Up",
         "warn": "Warning",
-        "stale": "Not resp.",
+        "busy": "Busy",
+        "stale": "Suspect",
         "down": "Down",
         "unknown": "Unknown"
       },
       "tooltip": {
         "up": "The agent is connected and sends heartbeats.",
-        "stale": "No heartbeat for 60s or more.",
-        "down": "No heartbeat for 180s or more, or 5 minutes since the agent shut down.",
+        "stale": "Connection lost: suspected down.",
+        "down": "No heartbeat and no reconnect, or 5 minutes since the agent shut down.",
         "warn": "Running with warnings:",
-        "unknown": "The status is not known."
+        "unknown": "The status is not known.",
+        "staleClosed": "The connection closed without a shutdown notice.",
+        "staleClosedAgo_one": "Connection closed {{count, number}}s ago.",
+        "staleClosedAgo_other": "Connection closed {{count, number}}s ago.",
+        "staleMissed_one": "No heartbeat for {{count, number}}s.",
+        "staleMissed_other": "No heartbeat for {{count, number}}s.",
+        "downIn_one": "Down in {{count, number}}s without a reconnect",
+        "downIn_other": "Down in {{count, number}}s without a reconnect",
+        "busy_one": "Alive but not responding for {{count, number}}s.",
+        "busy_other": "Alive but not responding for {{count, number}}s.",
+        "busyGcPause": "Recent GC pause {{seconds}}s",
+        "busyHeap": "Heap after GC {{percent}}%",
+        "busyStall": "Stall {{seconds}}s",
+        "busyCommand": "Heap dump or GC run in progress",
+        "downClosed": "The connection closed and the agent did not reconnect within 15s.",
+        "downMissed": "No heartbeat for 20s or more.",
+        "downBusy": "Busy for 60s or more without a heartbeat.",
+        "downRestart": "The agent did not reconnect within 60s of a server restart.",
+        "downBye": "The agent shut down and did not reconnect within 5 minutes."
       },
       "warnReason": {
         "clockSkew": "$t(term.clockSkew)",
@@ -131,6 +164,7 @@
         "killSwitch": "Kill switch on",
         "configDrift": "Configuration drift",
         "contextLeak": "Context leak",
+        "livenessFlap": "Connection flapping",
         "other": "Other"
       }
     },
@@ -335,6 +369,8 @@
       "outages_other": "{{count, number}} collection gaps",
       "maintenance_one": "{{count, number}} maintenance window",
       "maintenance_other": "{{count, number}} maintenance windows",
+      "pauses_one": "{{count, number}} app pause (GC or stall)",
+      "pauses_other": "{{count, number}} app pauses (GC or stall)",
       "menu": "Point actions",
       "openXLog": "Open XLog at this time",
       "related": "Related list",

@@ -53,6 +53,7 @@ import { FiringPanel } from './FiringPanel';
 import { GroupSelect } from './GroupSelect';
 import { mergeLive, parseOverviewPush, type OverviewPush } from './mergeLive';
 import { finite, statusSummary } from './model';
+import { NetworkStatusLine } from './NetworkStatusLine';
 import { OverviewCards } from './OverviewCards';
 import { OverviewKpis } from './OverviewKpis';
 import { OverviewTable } from './OverviewTable';
@@ -515,6 +516,7 @@ export function OverviewPage() {
             {t('overview:page.basis')}
           </p>
         ) : null}
+        <NetworkStatusLine />
         {data === undefined ? (
           query.isError ? null : (
             <PanelSkeleton />

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# req: SEC-47, SEC-55, SEC-73, SEC-74, SEC-75, SEC-76
+# req: SEC-47, SEC-55, SEC-73, SEC-74, SEC-75, SEC-76, C-307
 #
 # Cases of smoke.sh without a running stack (T-SEC-74, T-SEC-75, SEC-55): the file check on a
 # container-local file system (POSIX modes) and the port check on the JSON of
@@ -136,6 +136,21 @@ expect_exit 0 "T-SEC-75: ARGOS_MGMT_EXPOSE=true with 127.0.0.1:8081 passes" env 
 output_has "management 127.0.0.1:8081" "T-SEC-75: the management port is reported"
 ports_fail /tmp/good.json "T-SEC-75 mutation: ARGOS_MGMT_EXPOSE=true but 8081 missing" "127.0.0.1:8081 is not published" ARGOS_MGMT_EXPOSE=true
 ports_fail /tmp/good.json "T-SEC-75 mutation: ARGOS_HTTP_BIND=127.0.0.1 but 8080 on every address" "port 8080 is published on 0.0.0.0" ARGOS_HTTP_BIND=127.0.0.1
+# T-SV-349b (ADR-0011 C-307 PD-1): the SNMP trap UDP port only with ARGOS_SNMP_TRAPS=true.
+udp() { printf '{"URL":"%s","TargetPort":%s,"PublishedPort":%s,"Protocol":"udp"}' "$1" "$2" "$3"; }
+write_ps /tmp/traps.json "$HTTP $GRPC $(udp 0.0.0.0 9162 162)" "$CH" "$PG"
+ports_fail /tmp/traps.json "T-SV-349b mutation: UDP 162 published without ARGOS_SNMP_TRAPS" "although ARGOS_SNMP_TRAPS is not true"
+expect_exit 0 "T-SV-349b: ARGOS_SNMP_TRAPS=true with 0.0.0.0:162/udp -> 9162 passes" env FAKE_PS_JSON=/tmp/traps.json ARGOS_SNMP_TRAPS=true sh ./smoke.sh --only ports
+output_has "SNMP traps 162/udp" "T-SV-349b: the trap port is reported"
+ports_fail /tmp/good.json "T-SV-349b mutation: ARGOS_SNMP_TRAPS=true but no UDP port" "UDP port 162 is not published" ARGOS_SNMP_TRAPS=true
+ports_fail /tmp/traps.json "T-SV-349b mutation: the trap port differs from ARGOS_SNMP_TRAP_PORT" "expected ARGOS_SNMP_TRAP_PORT=1162" ARGOS_SNMP_TRAPS=true ARGOS_SNMP_TRAP_PORT=1162
+write_ps /tmp/traps-tcp.json "$HTTP $GRPC $(pub 0.0.0.0 9162 162)" "$CH" "$PG"
+ports_fail /tmp/traps-tcp.json "T-SV-349b mutation: the trap port published as TCP" "only UDP is allowed" ARGOS_SNMP_TRAPS=true
+write_ps /tmp/traps-other.json "$HTTP $GRPC $(udp 0.0.0.0 161 162)" "$CH" "$PG"
+ports_fail /tmp/traps-other.json "T-SV-349b mutation: host UDP 162 leads to another container port" "leads to container port 161" ARGOS_SNMP_TRAPS=true
+write_ps /tmp/traps-local.json "$HTTP $GRPC $(udp 127.0.0.1 9162 162)" "$CH" "$PG"
+ports_fail /tmp/traps-local.json "T-SV-349b mutation: the trap port on another address than ARGOS_SNMP_TRAP_BIND" "expected ARGOS_SNMP_TRAP_BIND=0.0.0.0" ARGOS_SNMP_TRAPS=true
+expect_exit 0 "T-SV-349b: ARGOS_SNMP_TRAP_BIND=127.0.0.1 with 127.0.0.1:162/udp passes" env FAKE_PS_JSON=/tmp/traps-local.json ARGOS_SNMP_TRAPS=true ARGOS_SNMP_TRAP_BIND=127.0.0.1 sh ./smoke.sh --only ports
 write_ps /tmp/local.json "$(pub 127.0.0.1 8080 8080) $GRPC" "$CH" "$PG"
 expect_exit 0 "T-SEC-75: ARGOS_HTTP_BIND=127.0.0.1 with 127.0.0.1:8080 passes" env FAKE_PS_JSON=/tmp/local.json ARGOS_HTTP_BIND=127.0.0.1 sh ./smoke.sh --only ports
 write_ps /tmp/proxy.json "$HTTP $GRPC" "$CH" "$PG"

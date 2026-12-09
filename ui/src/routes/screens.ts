@@ -8,8 +8,16 @@
 // Within an area the menu keeps the order of this table.
 import type { ComponentType } from 'react';
 
+import {
+  AdminNetworkQ,
+  NetworkDeviceQ,
+  NetworkInterfaceQ,
+  NetworkListQ,
+  NetworkTrapsQ,
+} from '../state/networkUrlState';
 import type { Permission } from '../state/permissions';
 import {
+  ActiveQ,
   AdminAppsQ,
   AdminAuditQ,
   AdminConfigQ,
@@ -24,6 +32,9 @@ import {
   CommonQ,
   CompareQ,
   DashboardQ,
+  DatabaseQ,
+  DatabaseQueryQ,
+  DatabaseSampleQ,
   DatabasesQ,
   ErrorsQ,
   InstanceQ,
@@ -35,6 +46,7 @@ import {
   SearchQ,
   SlosQ,
   ServiceDetailQ,
+  SqlQ,
   StatsListQ,
   TraceQ,
   TxDetailQ,
@@ -96,8 +108,16 @@ export type ScreenLabel =
   | 'incident'
   | 'databases'
   | 'database'
+  | 'databaseQuery'
+  | 'databaseSample'
   | 'metrics'
-  | 'adminIntegrations';
+  | 'adminIntegrations'
+  | 'network'
+  | 'networkDevice'
+  | 'networkInterface'
+  | 'networkTraps'
+  | 'networkProfiles'
+  | 'adminNetwork';
 
 /**
  * The scope controls of the top bar (docs/15 §3.2): application (the APM area's entity selector),
@@ -439,6 +459,22 @@ export const SCREENS: readonly ScreenDef[] = [
         (m) => m.AdminIntegrationsPage,
       ),
   },
+  // Network device administration (docs/24 §12.7, ADR-0011 C-307): devices, SNMP credentials,
+  // discovery, the trap listener and the recommended network alert rules.
+  {
+    id: 'admin-network',
+    path: 'admin/network',
+    scope: 'global',
+    label: 'adminNetwork',
+    schema: AdminNetworkQ,
+    area: 'admin',
+    menu: true,
+    permission: 'network.manage',
+    owner: 'C-307',
+    unusedControls: NO_SCOPE,
+    load: () =>
+      import('../features/network/admin/AdminNetworkPage').then((m) => m.AdminNetworkPage),
+  },
   {
     id: 'admin-tokens',
     path: 'admin/tokens',
@@ -595,21 +631,122 @@ export const SCREENS: readonly ScreenDef[] = [
     permission: 'view',
     owner: 'C-295 (5)',
     unusedControls: ['time', 'kind'],
-    load: () => import('../features/databases').then((m) => m.DatabasesPage),
+    load: () => import('../features/databases/DatabasesPage').then((m) => m.DatabasesPage),
   },
   {
     id: 'database',
     path: 'databases/:entityId',
     scope: 'global',
     label: 'database',
-    schema: CommonQ,
+    schema: DatabaseQ,
     area: 'databases',
     menu: false,
     permission: 'view',
     owner: 'C-295 (5)',
-    // One database: its environment is its own, and stage 1 shows no time-bound data.
-    unusedControls: ['env', 'time', 'kind'],
-    load: () => import('../features/databases').then((m) => m.DatabasePage),
+    // One database: its environment is its own; the database monitoring tabs (docs/21 §8) run on
+    // the global time range, the activity tab has its own "now" (10-second refresh).
+    unusedControls: ['env', 'kind'],
+    live: true,
+    load: () => import('../features/databases/DatabasePage').then((m) => m.DatabasePage),
+  },
+  {
+    id: 'database-query',
+    path: 'databases/:entityId/queries/:signature',
+    scope: 'global',
+    label: 'databaseQuery',
+    schema: DatabaseQueryQ,
+    area: 'databases',
+    menu: false,
+    permission: 'view',
+    owner: 'C-306',
+    unusedControls: ['env', 'kind'],
+    load: () =>
+      import('../features/databases/dbm/DatabaseQueryPage').then((m) => m.DatabaseQueryPage),
+  },
+  {
+    id: 'database-sample',
+    path: 'databases/:entityId/samples/:sampleId',
+    scope: 'global',
+    label: 'databaseSample',
+    schema: DatabaseSampleQ,
+    area: 'databases',
+    menu: false,
+    permission: 'view',
+    owner: 'C-306',
+    unusedControls: ['env', 'kind'],
+    load: () =>
+      import('../features/databases/dbm/DatabaseSamplePage').then((m) => m.DatabaseSamplePage),
+  },
+  // The Infrastructure area: network devices over SNMP (docs/24 §12, ADR-0011 C-307).
+  {
+    id: 'network',
+    path: 'network',
+    scope: 'global',
+    label: 'network',
+    schema: NetworkListQ,
+    area: 'infrastructure',
+    menu: true,
+    permission: 'view',
+    owner: 'C-307',
+    // The device list is the current state (15-second refresh); environments are not a device notion.
+    unusedControls: ['time', 'kind', 'env'],
+    load: () => import('../features/network/NetworkListPage').then((m) => m.NetworkListPage),
+  },
+  {
+    id: 'network-device',
+    path: 'network/devices/:entityId',
+    scope: 'global',
+    label: 'networkDevice',
+    schema: NetworkDeviceQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-307',
+    // Charts, availability and events follow the global time range; the header is the current state.
+    unusedControls: ['env', 'kind'],
+    live: true,
+    load: () => import('../features/network/DevicePage').then((m) => m.DevicePage),
+  },
+  {
+    id: 'network-interface',
+    path: 'network/interfaces/:entityId',
+    scope: 'global',
+    label: 'networkInterface',
+    schema: NetworkInterfaceQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-307',
+    unusedControls: ['env', 'kind'],
+    live: true,
+    load: () => import('../features/network/InterfacePage').then((m) => m.InterfacePage),
+  },
+  {
+    id: 'network-traps',
+    path: 'network/traps',
+    scope: 'global',
+    label: 'networkTraps',
+    schema: NetworkTrapsQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-307',
+    unusedControls: ['env', 'kind'],
+    live: true,
+    load: () => import('../features/network/TrapsPage').then((m) => m.TrapsPage),
+  },
+  {
+    id: 'network-profiles',
+    path: 'network/profiles',
+    scope: 'global',
+    label: 'networkProfiles',
+    schema: CommonQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-307',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/network/ProfilesPage').then((m) => m.ProfilesPage),
   },
   // Application screens (AppLayout, /apps/:appId/...).
   {
@@ -655,7 +792,7 @@ export const SCREENS: readonly ScreenDef[] = [
     path: 'active',
     scope: 'app',
     label: 'active',
-    schema: CommonQ,
+    schema: ActiveQ,
     area: 'apm',
     menu: true,
     permission: 'view',
@@ -742,7 +879,7 @@ export const SCREENS: readonly ScreenDef[] = [
     path: 'stats/sql',
     scope: 'app',
     label: 'sql',
-    schema: StatsListQ,
+    schema: SqlQ,
     area: 'apm',
     menu: true,
     permission: 'view',

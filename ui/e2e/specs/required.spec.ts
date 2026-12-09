@@ -18,3 +18,5 @@ defineRequiredTests('instance');
 defineRequiredTests('dumps');
 defineRequiredTests('admin');
 defineRequiredTests('search');
+defineRequiredTests('dbm');
+defineRequiredTests('ndm');

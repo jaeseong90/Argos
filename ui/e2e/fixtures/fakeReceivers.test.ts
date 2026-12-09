@@ -5,6 +5,7 @@
 // (never its value), the SMTP receiver takes one message the way the server's SmtpClient sends it
 // (EHLO without STARTTLS, MAIL, RCPT, DATA with a base64 body and an RFC 2047 subject), and the
 // reachability plan says where a delivery can arrive and why it is skipped elsewhere.
+import { createSocket } from 'node:dgram';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 
@@ -25,6 +26,7 @@ import {
   envelopeAddress,
   MAX_HTTP_BODY,
   parseHeaders,
+  parseSnmpHead,
   readReceiverConfig,
   RECEIVER_HOST_ALIAS,
   receiverConfigFile,
@@ -32,6 +34,7 @@ import {
   signatureShape,
   startHttpReceiver,
   startSmtpReceiver,
+  startUdpReceiver,
   writeReceiverConfig,
   type HttpReceiver,
   type ReceiverStackConfig,
@@ -188,6 +191,49 @@ function smtpSession(port: number, commands: readonly string[]): Promise<string[
     });
   });
 }
+
+describe('JP0-CHANNELS receivers (Telegram answer, SNMP datagrams)', () => {
+  it('answers with a configured JSON body (Telegram ok)', async () => {
+    const receiver = await startHttpReceiver();
+    try {
+      receiver.setBody('{"ok":true}');
+      const answer = await fetch(receiver.url('/bot1:x/sendMessage'), {
+        method: 'POST',
+        body: '{}',
+      });
+      expect(answer.headers.get('content-type')).toBe('application/json');
+      expect(await answer.text()).toBe('{"ok":true}');
+    } finally {
+      await receiver.close();
+    }
+  });
+
+  it('records an SNMPv2c trap: length, version 1, community and the SNMPv2-Trap tag', async () => {
+    const receiver = await startUdpReceiver();
+    const client = createSocket('udp4');
+    try {
+      // SEQUENCE { INTEGER 1 (v2c), OCTET STRING "public-e2e", [7] {} }
+      const community = Buffer.from('public-e2e', 'utf8');
+      const body = Buffer.concat([
+        Buffer.from([0x02, 0x01, 0x01, 0x04, community.length]),
+        community,
+        Buffer.from([0xa7, 0x00]),
+      ]);
+      const message = Buffer.concat([Buffer.from([0x30, body.length]), body]);
+      client.send(message, receiver.port, '127.0.0.1');
+      const got = await receiver.waitForDatagram((d) => d.community === 'public-e2e', 5000);
+      expect(got).toMatchObject({ length: message.length, version: 1, pduTag: 0xa7 });
+      expect(parseSnmpHead(Buffer.from([0x30, 0x03, 0x02, 0x01, 0x03]))).toMatchObject({
+        version: 3,
+        community: null,
+      });
+      expect(parseSnmpHead(Buffer.from('not snmp'))).toMatchObject({ version: null });
+    } finally {
+      client.close();
+      await receiver.close();
+    }
+  });
+});
 
 describe('SMTP receiver (plain, no STARTTLS)', () => {
   it('takes one message as SmtpClient sends it and records envelope and headers', async () => {

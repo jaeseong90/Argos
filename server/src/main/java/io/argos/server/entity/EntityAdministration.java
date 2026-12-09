@@ -10,6 +10,7 @@ import io.argos.server.audit.AuditService;
 import io.argos.server.audit.Target;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.entity.EntityAliasService.AliasRefusedException;
+import io.argos.server.entity.EntityStore.TeamInfo;
 import io.argos.server.entity.api.EntityIds;
 import io.argos.server.entity.api.EntityKind;
 import io.argos.server.entity.api.EntityView;
@@ -17,8 +18,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,6 +29,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The administration of the entity catalog (ADR-0011 C-289, C-295 (1), C-301; 14 §4.23, 16 §11.1),
@@ -37,6 +41,8 @@ import java.util.UUID;
  *       1 to {@value EntityTagRules#MAX_VALUE_CHARS} characters;
  *   <li>the database entities of a team ({@code TEAM_ENTITIES_CHANGED}): at most {@value
  *       EntityCatalog#MAX_TEAM_ENTITIES}, database entities only;
+ *   <li>the teams of a network device (ADR-0011 C-307 PD-5), at most {@value #MAX_DEVICE_TEAMS},
+ *       audited by the device change that carries them ({@code NDM_DEVICE_*});
  *   <li>aliases of a database entity ({@code ENTITY_ALIAS_ADDED}, {@code ENTITY_ALIAS_REMOVED}):
  *       {@code vendor://host:port[/SERVICE]}; an alias added by the integrations runner is removed
  *       by it, not here.
@@ -46,6 +52,12 @@ import java.util.UUID;
  * PostgreSQL.
  */
 public final class EntityAdministration {
+
+  /** Teams of one network device at most (ADR-0011 C-307 PD-5). */
+  public static final int MAX_DEVICE_TEAMS = 16;
+
+  /** Teams read to resolve names and ids (well above the 200 teams a server may have). */
+  private static final int TEAMS_READ_MAX = 1_000;
 
   private final EntityCatalog catalog;
   private final EntityStore store;
@@ -176,12 +188,13 @@ public final class EntityAdministration {
       }
       ids.add(id);
     }
+    // Databases only: the team's network devices are assigned on the device (C-307 PD-5) and stay.
     Set<Long> before = new TreeSet<>();
-    for (EntityView v : catalog.teamEntities(teamId)) {
+    for (EntityView v : catalog.teamEntities(teamId, EntityKind.DATABASE)) {
       before.add(v.id());
     }
     if (before.equals(ids)) {
-      return catalog.teamEntities(teamId);
+      return catalog.teamEntities(teamId, EntityKind.DATABASE);
     }
     writer.flushNow();
     if (!store.replaceTeamEntities(teamId, ids, admin.userId())) {
@@ -197,7 +210,83 @@ public final class EntityAdministration {
         AuditResult.success(),
         Map.of("entity_ids", unsigned(before)),
         Map.of("entity_ids", unsigned(ids)));
-    return catalog.teamEntities(teamId);
+    return catalog.teamEntities(teamId, EntityKind.DATABASE);
+  }
+
+  /**
+   * The teams a network device is assigned to, by name (a team created a moment ago and not yet in
+   * the catalog's context is left out until the next context load).
+   */
+  public List<TeamInfo> deviceTeams(long entityId) {
+    return catalog.assignedTeamInfos(entityId);
+  }
+
+  /** The team ids a network device is assigned to now. */
+  public Set<UUID> deviceTeamIds(long entityId) {
+    return catalog.assignedTeams(entityId);
+  }
+
+  /** Every team by name, ignoring case (read from PostgreSQL: the CSV import of devices). */
+  public Map<String, UUID> teamsByName() {
+    Map<String, UUID> out = new LinkedHashMap<>();
+    for (TeamInfo t : store.teams(TEAMS_READ_MAX)) {
+      out.put(t.name().toLowerCase(Locale.ROOT), t.id());
+    }
+    return out;
+  }
+
+  /**
+   * Checks that every team exists (before a device that names them is stored).
+   *
+   * @throws ApiException 400 {@code invalid_request} ({@code teams}: {@code not_found})
+   */
+  public void requireTeams(Set<UUID> teamIds) {
+    if (teamIds.isEmpty()) {
+      return;
+    }
+    Set<UUID> known = new HashSet<>();
+    for (TeamInfo t : store.teams(TEAMS_READ_MAX)) {
+      known.add(t.id());
+    }
+    if (!known.containsAll(teamIds)) {
+      throw teamNotFound();
+    }
+  }
+
+  /**
+   * Replaces the teams a network device is assigned to ({@code team_entities}; ADR-0011 C-307 PD-5:
+   * members of these teams see the device, its interfaces and its traps). The catalog reflects it
+   * at once. Not audited here: the device change that carries it is ({@code NDM_DEVICE_*}).
+   *
+   * @param entityId the NETWORK_DEVICE entity
+   * @param teamIds the complete new set (empty: none)
+   * @param actor the administrator, or null
+   * @return whether the set changed
+   * @throws ApiException 400 {@code invalid_request} ({@code teams}: {@code not_found})
+   */
+  public boolean replaceDeviceTeams(long entityId, Set<UUID> teamIds, @Nullable UUID actor) {
+    Set<UUID> next = Set.copyOf(teamIds);
+    if (catalog.assignedTeams(entityId).equals(next)) {
+      return false;
+    }
+    // The device's entity may still be queued: write it first so the team rows can refer to it.
+    writer.flushNow();
+    Set<UUID> missing = store.replaceEntityTeams(entityId, next, actor);
+    if (!missing.isEmpty()) {
+      throw teamNotFound();
+    }
+    catalog.entityTeamsCommitted(entityId, next);
+    Map<UUID, String> names = catalog.contextIndex().teamNames;
+    if (!names.keySet().containsAll(next)) {
+      // A team created a moment ago: load its name now so the views carry it.
+      contextRefresh.run();
+    }
+    return true;
+  }
+
+  private static ApiException teamNotFound() {
+    return new ApiException(ErrorCode.INVALID_REQUEST, "A team does not exist")
+        .detail("teams", "not_found");
   }
 
   /**

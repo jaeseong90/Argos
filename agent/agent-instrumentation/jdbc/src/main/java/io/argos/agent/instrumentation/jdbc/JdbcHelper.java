@@ -4,6 +4,7 @@ package io.argos.agent.instrumentation.jdbc;
 import io.argos.agent.bootstrap.Argos;
 import io.argos.agent.bootstrap.CallDepth;
 import io.argos.agent.bootstrap.CaptureConfig;
+import io.argos.agent.bootstrap.ConnTrack;
 import io.argos.agent.bootstrap.ContextStore;
 import io.argos.agent.bootstrap.DbInfo;
 import io.argos.agent.bootstrap.DictKind;
@@ -68,13 +69,14 @@ public final class JdbcHelper {
    */
   public static long connectionStart() {
     CallDepth.setValue(CallDepth.JDBC_DATASOURCE, 0L);
+    long start = System.nanoTime();
     try {
       Tracer tracer = Argos.tracer();
-      tracer.connectionWait(tracer.current(), true);
+      tracer.connectionWait(tracer.current(), true, start);
     } catch (Throwable t) {
       Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
     }
-    return System.nanoTime();
+    return start;
   }
 
   /**
@@ -104,7 +106,10 @@ public final class JdbcHelper {
       long startNanos) {
     try {
       Tracer tracer = Argos.tracer();
-      if (error == null && connection instanceof Connection && dataSource instanceof DataSource) {
+      if (context != null
+          && error == null
+          && connection instanceof Connection
+          && dataSource instanceof DataSource) {
         link((Connection) connection, (DataSource) dataSource);
         // C-279 (7): the level whose data source is a registered pool records its active count.
         tracer.poolAcquired(dataSource);
@@ -116,16 +121,27 @@ public final class JdbcHelper {
         return;
       }
       long end = System.nanoTime();
-      tracer.connectionWait(context, false);
+      if (context != null) {
+        tracer.connectionWait(context, false);
+      }
       long nameId = CallDepth.value(CallDepth.JDBC_DATASOURCE);
       CallDepth.setValue(CallDepth.JDBC_DATASOURCE, 0L);
-      if (context.isEnded()) {
+      // 10 §20.1: outside a transaction (or after it ended) a borrow is only tracked.
+      boolean recording = context != null && !context.isEnded();
+      if (!recording && !ConnTrack.enabled) {
         return;
       }
       if (nameId == 0) {
         nameId = tracer.poolNameId(dataSource);
       }
       if (nameId == 0 && error == null && connection instanceof java.lang.reflect.Proxy) {
+        // A lazy handle: the real acquisition (a later outermost call) is the borrow (C-184 (3)).
+        return;
+      }
+      if (!recording && nameId == 0) {
+        // 10 §20.1: outside a transaction only borrows from a known pool are tracked. A pool's own
+        // thread filling it (HikariCP's DriverDataSource, a pool over a vendor data source) takes
+        // physical connections it keeps for good: they are no borrows of the application.
         return;
       }
       if (nameId == 0 && dataSource != null) {
@@ -136,9 +152,130 @@ public final class JdbcHelper {
         DbInfo info = connections().get((Connection) connection);
         target = info == null ? 0L : info.knownTarget();
       }
-      int seq = tracer.stepStart(context, StepType.DBC, nameId, target, startNanos);
-      tracer.stepEnd(context, seq, 0, error != null, 0L, end);
-      context.addDbcWait(end - startNanos);
+      int seq = -1;
+      if (recording) {
+        seq = tracer.stepStart(context, StepType.DBC, nameId, target, startNanos);
+        tracer.stepEnd(context, seq, 0, error != null, 0L, end);
+        context.addDbcWait(end - startNanos);
+      }
+      if (error == null && connection instanceof Connection && ConnTrack.enabled) {
+        borrowed(
+            tracer,
+            recording ? context : null,
+            dataSource,
+            (Connection) connection,
+            nameId,
+            target,
+            seq,
+            end);
+      }
+    } catch (Throwable t) {
+      Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
+    }
+  }
+
+  /**
+   * Enter of the outermost {@code getConnection} outside a transaction while JDBC resource tracking
+   * is on (10 §20.1): clears the pool name slot like {@link #connectionStart()}, no active state.
+   */
+  public static long untrackedStart() {
+    CallDepth.setValue(CallDepth.JDBC_DATASOURCE, 0L);
+    return System.nanoTime();
+  }
+
+  /**
+   * The borrow of {@code connection} (10 §20.1, ADR-0011 C-309): the core lists a {@link ConnTrack}
+   * and the connection object the application holds keeps it ({@code DbInfo.track}). A borrow still
+   * open on the same object (a data source that hands out one connection twice) is closed without a
+   * judgment.
+   */
+  private static void borrowed(
+      Tracer tracer,
+      TraceContext context,
+      Object dataSource,
+      Connection connection,
+      long poolId,
+      long target,
+      int seq,
+      long borrowNanos) {
+    ConnTrack track =
+        tracer.jdbcBorrow(context, dataSource, connection, poolId, target, seq, borrowNanos);
+    if (track == null) {
+      return;
+    }
+    ContextStore<Connection, DbInfo> store = connections();
+    DbInfo info = store.get(connection);
+    if (info == null) {
+      info = new DbInfo();
+      store.put(connection, info);
+    }
+    ConnTrack previous = info.track;
+    info.track = track;
+    if (previous != null && previous != track) {
+      previous.markClosed();
+    }
+  }
+
+  /** The open borrow of {@code connection} (or of a pooled physical connection), else null. */
+  private static ConnTrack trackOf(DbInfo info) {
+    ConnTrack track = info == null ? null : info.track;
+    return track != null && track.isOpen() ? track : null;
+  }
+
+  /**
+   * {@code Connection.close()} at any wrapper level (10 §20.1, DSN-10-21): the first close of the
+   * object that holds a borrow returns it ({@code Tracer.jdbcReturn}); every other close (a wrapper
+   * closing its inner connection, a second close) only finds nothing. Judged at the enter, so a
+   * close that throws still counts as closed.
+   */
+  public static void connectionClosed(Object connection) {
+    try {
+      if (!ConnTrack.enabled || !(connection instanceof Connection)) {
+        return;
+      }
+      DbInfo info = connections().get((Connection) connection);
+      ConnTrack track = info == null ? null : info.track;
+      if (track == null) {
+        return;
+      }
+      info.track = null;
+      Argos.tracer().jdbcReturn(track);
+    } catch (Throwable t) {
+      Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
+    }
+  }
+
+  /**
+   * Exit of {@code setAutoCommit(value)} at any level: the borrow of the connection knows the mode
+   * ({@code setAutoCommit(true)} commits, JDBC). Ignored when the call threw.
+   */
+  public static void autoCommitSet(Object connection, boolean value, Throwable error) {
+    try {
+      if (error != null || !(connection instanceof Connection)) {
+        return;
+      }
+      ConnTrack track = trackOf(connections().get((Connection) connection));
+      if (track != null) {
+        track.autoCommitSet(value);
+      }
+    } catch (Throwable t) {
+      Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
+    }
+  }
+
+  /**
+   * Exit of {@code commit()} or {@code rollback()} at any level: nothing is written since on the
+   * borrow of the connection (10 §20.1 C-311). Ignored when the call threw.
+   */
+  public static void committed(Object connection, Throwable error) {
+    try {
+      if (error != null || !(connection instanceof Connection)) {
+        return;
+      }
+      ConnTrack track = trackOf(connections().get((Connection) connection));
+      if (track != null) {
+        track.clean();
+      }
     } catch (Throwable t) {
       Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
     }
@@ -173,7 +310,77 @@ public final class JdbcHelper {
       }
       long dbId =
           connection instanceof Connection ? dbId(Argos.tracer(), (Connection) connection) : 0L;
-      statements().put((Statement) statement, new SqlState(sql, dbId));
+      SqlState state = new SqlState(sql, dbId);
+      statements().put((Statement) statement, state);
+      own(connection, state);
+    } catch (Throwable t) {
+      Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
+    }
+  }
+
+  /**
+   * Exit of the outermost {@code createStatement(..)} (10 §20.1): the plain statement gets its
+   * state now (the connection's target, the borrow it belongs to) instead of at its first
+   * execution.
+   */
+  public static void statementCreated(TraceContext context, Object connection, Object statement) {
+    try {
+      if (!(statement instanceof Statement) || context.isEnded()) {
+        return;
+      }
+      ContextStore<Statement, SqlState> store = statements();
+      if (store.get((Statement) statement) != null) {
+        return;
+      }
+      SqlState state = new SqlState();
+      state.dbId =
+          connection instanceof Connection ? dbId(Argos.tracer(), (Connection) connection) : 0L;
+      store.put((Statement) statement, state);
+      own(connection, state);
+    } catch (Throwable t) {
+      Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
+    }
+  }
+
+  /** Counts {@code state} as an open statement of the borrow of {@code connection}, if any. */
+  private static void own(Object connection, SqlState state) {
+    if (!ConnTrack.enabled || !(connection instanceof Connection)) {
+      return;
+    }
+    ConnTrack track = trackOf(connections().get((Connection) connection));
+    if (track != null) {
+      track.statementOpened(state, Thread.currentThread().getId());
+    }
+  }
+
+  /**
+   * {@code Statement.close()} at any level (10 §20.1): the statement with a state is closed once,
+   * the rows of its result set go to their step ({@code close} reaches the result set too), the
+   * transaction no longer reads it (C-319) and its borrow counts one statement less.
+   */
+  public static void statementClosed(Object statement) {
+    try {
+      if (!(statement instanceof Statement)) {
+        return;
+      }
+      SqlState state = statements().get((Statement) statement);
+      if (state == null || state.closed) {
+        return;
+      }
+      state.closed = true;
+      FetchState fetch = state.fetch;
+      if (fetch != null) {
+        state.fetch = null;
+        Tracer tracer = Argos.tracer();
+        TraceContext context = tracer.current();
+        report(tracer, context, fetch, System.nanoTime());
+        tracer.fetchEnd(context, fetch);
+      }
+      ConnTrack owner = state.owner;
+      if (owner != null) {
+        state.owner = null;
+        owner.statementClosed(state);
+      }
     } catch (Throwable t) {
       Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
     }
@@ -250,7 +457,12 @@ public final class JdbcHelper {
       state.execSqlId = sqlId;
       state.txId = context.txId;
       state.execStartNanos = now;
-      state.seq = tracer.stepStart(context, StepType.SQL, sqlId, state.dbId, now);
+      state.seq = tracer.sqlStepStart(context, state, sqlId, state.dbId, now);
+      ConnTrack owner = state.owner;
+      if (owner != null && owner.autoCommit == 0 && !owner.dirty) {
+        // C-311: a write with auto-commit off makes the borrow dirty until commit or rollback.
+        tracer.jdbcExecuted(state, state.seq);
+      }
       return state;
     } catch (Throwable t) {
       Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
@@ -274,6 +486,15 @@ public final class JdbcHelper {
       boolean failed = error != null;
       int seq = state.seq;
       long elapsed = Math.max(0L, end - state.execStartNanos);
+      FetchState fetch = null;
+      if (!failed && seq >= 0 && result instanceof ResultSet) {
+        fetch = new FetchState(seq, state.txId);
+        fetch.sqlId = state.execSqlId;
+        fetch.dbId = state.dbId;
+        excess(fetch, state);
+        // C-319: reading rows from here on (IN_FETCH), set before the step end leaves IN_SQL.
+        tracer.fetchStart(context, fetch, end);
+      }
       tracer.stepEnd(context, seq, 0, failed, 0L, end);
       String detail =
           tracer.capture().sqlParamMode() != CaptureConfig.SQL_PARAMS_MASKED
@@ -290,10 +511,7 @@ public final class JdbcHelper {
         context.addSqlExecution(elapsed);
         tracer.recordSqlStat(state.execSqlId, state.dbId, elapsed, failed, 0L);
       }
-      if (!failed && seq >= 0 && result instanceof ResultSet) {
-        FetchState fetch = new FetchState(seq, state.txId);
-        fetch.sqlId = state.execSqlId;
-        fetch.dbId = state.dbId;
+      if (fetch != null) {
         results().put((ResultSet) result, fetch);
         state.fetch = fetch;
       }
@@ -393,6 +611,18 @@ public final class JdbcHelper {
 
   // --- result sets -----------------------------------------------------------------------------
 
+  /**
+   * The FETCH_EXCESS threshold of a new fetch state ({@code jdbc.fetch.excess-rows}, 0 when
+   * tracking is off) and the pool of its statement's borrow (the metric label).
+   */
+  private static void excess(FetchState fetch, SqlState state) {
+    fetch.excessAt = ConnTrack.fetchExcessRows;
+    ConnTrack owner = state.owner;
+    if (owner != null) {
+      fetch.poolId = owner.poolId;
+    }
+  }
+
   /** {@code getResultSet()} exit: links the result set to the statement's last SQL step. */
   public static void resultSetOf(Object statement, Object resultSet) {
     try {
@@ -410,6 +640,7 @@ public final class JdbcHelper {
       FetchState fetch = new FetchState(state.seq, state.txId);
       fetch.sqlId = state.execSqlId;
       fetch.dbId = state.dbId;
+      excess(fetch, state);
       store.put((ResultSet) resultSet, fetch);
       state.fetch = fetch;
     } catch (Throwable t) {
@@ -446,7 +677,9 @@ public final class JdbcHelper {
       FetchState fetch = results().remove((ResultSet) resultSet);
       if (fetch != null) {
         Tracer tracer = Argos.tracer();
-        report(tracer, tracer.current(), fetch, System.nanoTime());
+        TraceContext context = tracer.current();
+        report(tracer, context, fetch, System.nanoTime());
+        tracer.fetchEnd(context, fetch);
       }
     } catch (Throwable t) {
       Argos.tracer().moduleError(JdbcModule.MODULE_ID, t);
@@ -462,6 +695,10 @@ public final class JdbcHelper {
   private static void report(Tracer tracer, TraceContext context, FetchState fetch, long now) {
     if (context == null || context.txId != fetch.txId || !fetch.markReported()) {
       return;
+    }
+    if (fetch.excess) {
+      // 10 §20.1 FETCH_EXCESS: one per execution, recorded when its fetch is reported.
+      tracer.jdbcFetchExcess(context, fetch, now);
     }
     long nanos = fetch.fetchNanos(fetch.endNanos(now));
     if (fetch.rows == 0 && nanos == 0) {

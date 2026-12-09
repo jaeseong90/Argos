@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for CHECKPOINT-MIB (https://oidref.com/1.3.6.1.4.1.2620.1.6.7,
+# https://oidref.com/1.3.6.1.4.1.2620.1.1.25, https://oidref.com/1.3.6.1.4.1.2620.1.5), Check Point
+# support article sk106291 (haState), IANA PEN 2620; LLDP-MIB.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: checkpoint-gaia
+version: 1
+description: >-
+  Check Point security gateways (Gaia): CPU (total and per core), memory, firewall connections,
+  ClusterXL state and failovers, temperature, fan and power supply state.
+extends: [base, if-mib, ip-mib, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.2620.*"]
+device:
+  vendor: checkpoint
+  type: firewall
+metadata:
+  os_name:
+    value: Gaia
+  os_version:
+    oid: 1.3.6.1.4.1.2620.1.6.4.1.0              # svnVersion
+metrics:
+  - name: snmp_cpu_utilization_percent
+    source: "CHECKPOINT-MIB::procUsage"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.2.4
+    scalar: 1.3.6.1.4.1.2620.1.6.7.2.4.0
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        value: system
+  - name: snmp_checkpoint_cpu_core_utilization_percent
+    source: "CHECKPOINT-MIB::multiProcUsage"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.5.1.5
+    table: 1.3.6.1.4.1.2620.1.6.7.5
+    column: 1.3.6.1.4.1.2620.1.6.7.5.1.5
+    kind: gauge
+    unit: percent
+    labels:
+      core:
+        index: true
+  # The memory group is a set of scalars; read as a one-row table (row index 0). Bytes.
+  - name: snmp_memory_total_bytes
+    source: "CHECKPOINT-MIB::memTotalReal64"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.4.3
+    table: 1.3.6.1.4.1.2620.1.6.7.4
+    column: 1.3.6.1.4.1.2620.1.6.7.4.3
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: real
+  - name: snmp_memory_used_bytes
+    source: "CHECKPOINT-MIB::memActiveReal64"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.4.4
+    table: 1.3.6.1.4.1.2620.1.6.7.4
+    column: 1.3.6.1.4.1.2620.1.6.7.4.4
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: real
+  - name: snmp_memory_utilization_percent
+    source: "CHECKPOINT-MIB::memFreeReal64 / memTotalReal64"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.4
+    table: 1.3.6.1.4.1.2620.1.6.7.4
+    column: 1.3.6.1.4.1.2620.1.6.7.4.5
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.2620.1.6.7.4.3, free: 1.3.6.1.4.1.2620.1.6.7.4.5 }
+    labels:
+      pool:
+        value: real
+  - name: snmp_firewall_sessions_active
+    source: "CHECKPOINT-MIB::fwNumConn"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.1.25.3
+    scalar: 1.3.6.1.4.1.2620.1.1.25.3.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_firewall_sessions_max
+    source: "CHECKPOINT-MIB::fwConnTableLimit"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.1.25.10
+    scalar: 1.3.6.1.4.1.2620.1.1.25.10.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_checkpoint_sessions_peak
+    source: "CHECKPOINT-MIB::fwPeakNumConn"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.1.25.4
+    scalar: 1.3.6.1.4.1.2620.1.1.25.4.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_checkpoint_connection_rate
+    source: "CHECKPOINT-MIB::fwConnsRate"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.1.25.22
+    scalar: 1.3.6.1.4.1.2620.1.1.25.22.0
+    kind: gauge
+    unit: "1"
+  # haState is a string ("Active", "Standby", ...); some versions append a newline (sk106291).
+  - name: snmp_ha_role
+    source: "CHECKPOINT-MIB::haState"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.5.6
+    scalar: 1.3.6.1.4.1.2620.1.5.6.0
+    kind: gauge
+    unit: "1"
+    value_map: { Active: 1, "Active Attention": 1, Standby: 2, default: 0 }
+  - name: snmp_ha_failovers
+    source: "CHECKPOINT-MIB::haState"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.5.6
+    scalar: 1.3.6.1.4.1.2620.1.5.6.0
+    kind: counter
+    unit: "1"
+    transform: change_count
+  - name: snmp_checkpoint_ha_status_code
+    source: "CHECKPOINT-MIB::haStatCode"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.5.101
+    scalar: 1.3.6.1.4.1.2620.1.5.101.0
+    kind: gauge
+    unit: "1"
+  # Sensor status: 0 normal, 1 out of range, 2 reading error.
+  - name: snmp_temperature_celsius
+    source: "CHECKPOINT-MIB::tempertureSensorValue"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.8.1.1.3
+    table: 1.3.6.1.4.1.2620.1.6.7.8.1
+    column: 1.3.6.1.4.1.2620.1.6.7.8.1.1.3
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.2620.1.6.7.8.1.1.2       # tempertureSensorName
+  - name: snmp_temperature_status
+    source: "CHECKPOINT-MIB::tempertureSensorStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.8.1.1.6
+    table: 1.3.6.1.4.1.2620.1.6.7.8.1
+    column: 1.3.6.1.4.1.2620.1.6.7.8.1.1.6
+    kind: gauge
+    status_map: { 0: ok, 1: critical, 2: unknown }
+    labels:
+      sensor:
+        column: 1.3.6.1.4.1.2620.1.6.7.8.1.1.2
+  - name: snmp_fan_status
+    source: "CHECKPOINT-MIB::fanSpeedSensorStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.8.2.1.6
+    table: 1.3.6.1.4.1.2620.1.6.7.8.2
+    column: 1.3.6.1.4.1.2620.1.6.7.8.2.1.6
+    kind: gauge
+    status_map: { 0: ok, 1: critical, 2: unknown }
+    labels:
+      fan:
+        column: 1.3.6.1.4.1.2620.1.6.7.8.2.1.2       # fanSpeedSensorName
+  - name: snmp_psu_status
+    source: "CHECKPOINT-MIB::powerSupplyStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.2620.1.6.7.9.1.1.2
+    table: 1.3.6.1.4.1.2620.1.6.7.9.1
+    column: 1.3.6.1.4.1.2620.1.6.7.9.1.1.2
+    kind: gauge
+    status_map: { Up: ok, Down: critical }
+    labels:
+      psu:
+        index: true

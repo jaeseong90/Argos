@@ -57,10 +57,11 @@ import java.util.concurrent.TimeUnit;
  * opens. So the TCP connects and the DNS lookups follow the session's {@link Backoff} (1 s to 30
  * s), not the channel's own faster connection back-off.
  *
- * <p><b>Heartbeat</b> every {@code ServerHello.heartbeat_interval_s} (30 s by default): {@code t1},
- * {@code prev_t1}, {@code prev_t4} ({@link ClockSync}), active transactions, cumulative drops and
- * the last {@code seq} per kind ({@link HeartbeatSource}); {@code HeartbeatAck} feeds the clock and
- * {@code argos_agent_clock_offset_ms}.
+ * <p><b>Heartbeat</b> every {@code ServerHello.heartbeat_interval_s} (5 s from a current server, 30
+ * s from an older one; ADR-0011 C-320), and at once with {@code early = true} when a stall ended
+ * ({@link #heartbeatNow}): {@code t1}, {@code prev_t1}, {@code prev_t4} ({@link ClockSync}), active
+ * transactions, cumulative drops and the last {@code seq} per kind ({@link HeartbeatSource});
+ * {@code HeartbeatAck} feeds the clock and {@code argos_agent_clock_offset_ms}.
  *
  * <p><b>Server messages</b>: {@code DictionaryRequest} is answered from the dictionary (misses are
  * skipped silently, 11 §7); {@code ConfigPush} and {@code Command} go to the {@link
@@ -610,6 +611,11 @@ final class SessionClient implements SessionLink {
         stopForGood();
         return;
       default:
+        if (wasEstablished) {
+          // 10 §20.3, ADR-0011 C-320: an established session that ends unexpectedly (the
+          // server's process or the network went away) reconnects on the fast steps.
+          backoff.lost();
+        }
         long delay = backoff.next();
         Long retryAfter = Sender.retryAfterMillis(trailers);
         if (retryAfter != null) {
@@ -769,6 +775,26 @@ final class SessionClient implements SessionLink {
         || reason == RejectReason.TOKEN_REVOKED;
   }
 
+  /**
+   * Sends a heartbeat now with {@code early = true} (a stall just ended, 10 §20.3, ADR-0011 C-320)
+   * and restarts the periodic one. Any thread: only queues a task on the event loop, never waits.
+   */
+  void heartbeatNow() {
+    loop.execute(
+        new Runnable() {
+          @Override
+          public void run() {
+            if (stopped || !established || stream == null) {
+              return;
+            }
+            Heartbeat.Builder heartbeat =
+                heartbeatSource.fill(Heartbeat.newBuilder()).setEarly(true);
+            write(AgentMessage.newBuilder().setHeartbeat(clock.stamp(heartbeat)).build());
+            scheduleHeartbeat();
+          }
+        });
+  }
+
   private void scheduleHeartbeat() {
     cancel(heartbeatTask);
     final int current = generation;
@@ -856,6 +882,12 @@ final class SessionClient implements SessionLink {
       // ADR-0010 C-102 / C-140: fixed 5 minutes, retry_after_s is ignored for token rejections.
       scheduleConnect(backoff.unauthenticatedMillis());
       return;
+    }
+    if (reason != CloseReason.SERVER_SHUTDOWN) {
+      // 10 §20.3, ADR-0011 C-320: LIVENESS_TIMEOUT (the server judged this instance DOWN after a
+      // stall), IDLE_TIMEOUT and other closes reconnect on the fast steps; SERVER_SHUTDOWN keeps
+      // its retry_after and the normal steps.
+      backoff.lost();
     }
     long delay = Math.max(retryMillis, backoff.next());
     AgentLogger.info("collector closed the session ({}); reconnecting in {} ms", reason, delay);

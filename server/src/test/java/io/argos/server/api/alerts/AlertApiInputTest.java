@@ -8,6 +8,7 @@ import io.argos.server.alert.AlertRuleService;
 import io.argos.server.alert.engine.ActiveAlert;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.templates.DefaultTemplates;
+import io.argos.server.alert.templates.NetworkTemplates;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import java.time.Instant;
@@ -178,12 +179,33 @@ class AlertApiInputTest {
 
     List<AlertRuleDtos.Template> templates =
         DefaultTemplates.standard().all().stream().map(AlertRuleDtos.Template::of).toList();
-    // 14 recommended templates, the stuck request template (C-285 (7)), and the JVM crash and
-    // database status templates, applied only when chosen (C-282 (2), ADR-0011 C-295 (3)).
-    assertThat(templates).hasSize(17);
-    assertThat(templates.stream().filter(tpl -> tpl.appliesWhen().equals("manual")))
+    // Catalogue owners (shared memo, 2026-12-08): 16 recommended and server templates (01
+    // Appendix A, the stuck request C-285 (7)), the JVM crash template (C-282 (2)), four JDBC
+    // templates (JP0, ADR-0011 C-310), the database status template (C-295 (3)), seven database
+    // monitoring templates (DBM, C-306) and the network device templates (NDM, C-307 (8)). The
+    // manual ones apply only when chosen.
+    assertThat(templates).extracting(AlertRuleDtos.Template::key).doesNotHaveDuplicates();
+    assertThat(templates).hasSize(29 + NetworkTemplates.all().size());
+    assertThat(
+            templates.stream()
+                .filter(tpl -> tpl.appliesWhen().equals("manual"))
+                .filter(tpl -> !tpl.key().startsWith("ndm_")))
         .extracting(AlertRuleDtos.Template::key)
-        .containsExactly("jvm_crash", "db_status");
+        .containsExactly(
+            "jvm_crash",
+            "jdbc_statement_leak",
+            "jdbc_fetch_excess",
+            "db_status",
+            "db_connections",
+            "db_replication_lag",
+            "db_blocked_sessions",
+            "db_long_query",
+            "db_idle_in_transaction",
+            "db_deadlocks",
+            "db_plan_regression");
+    assertThat(templates.stream().filter(tpl -> tpl.key().startsWith("ndm_")))
+        .hasSize(NetworkTemplates.all().size())
+        .allSatisfy(tpl -> assertThat(tpl.appliesWhen()).isEqualTo("manual"));
     assertThat(templates)
         .allSatisfy(
             tpl -> {

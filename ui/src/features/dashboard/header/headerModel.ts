@@ -3,7 +3,7 @@
 // Facts of the dashboard header (docs/15 §9.13 "머리: 앱 이름·상태 알약(사유)·인스턴스 UP·버전·최근
 // 배포"), all from existing answers (nothing is guessed):
 //   - status: the application's state as the overview shows it (audit A-03: the same application
-//     read "Warning" there and "Not responding" here): the worst state of the application's
+//     read "Warning" there and "Suspected down" here): the worst state of the application's
 //     instances that are not archived (`GET /apps/{id}/instances`, DOWN > STALE > WARN > UP, the
 //     rule of GET /overview `status`, docs/14 §4.2; DOWN without instances) — appStatus. Its WARN
 //     reasons are the server's `warn_reasons` of the dashboard's WARN instances (ADR-0010 C-216
@@ -22,12 +22,14 @@ import type { FiringRow } from '../sections/sectionsModel';
 /** Window of the "last deploy" question. */
 export const LAST_DEPLOY_WINDOW_MS = 30 * 24 * 60 * 60_000;
 
+// Worst first (docs/15 §6.4, ADR-0011 C-321): DOWN > STALE > BUSY > WARN > UP.
 const RANK: Readonly<Record<InstanceStatus | 'UNKNOWN', number>> = {
   DOWN: 0,
   STALE: 1,
-  WARN: 2,
-  UNKNOWN: 3,
-  UP: 4,
+  BUSY: 2,
+  WARN: 3,
+  UNKNOWN: 4,
+  UP: 5,
 };
 
 export interface HeaderStatus {
@@ -66,7 +68,8 @@ export function headerStatus(instances: readonly DashboardInstance[]): HeaderSta
   }
   const notUp = instances.filter((instance) => {
     const status = normalizeStatus(instance.state);
-    return status === 'DOWN' || status === 'STALE';
+    // "Not up" = DOWN, STALE and BUSY (docs/15 §6.4, C-321).
+    return status === 'DOWN' || status === 'STALE' || status === 'BUSY';
   }).length;
   return { status: worst, warnReasons: reasons, notUp, up, total: instances.length };
 }
@@ -94,7 +97,7 @@ export function appStatus(
     }
     if (status === 'UP' || status === 'WARN') {
       up += 1;
-    } else if (status === 'DOWN' || status === 'STALE') {
+    } else if (status === 'DOWN' || status === 'STALE' || status === 'BUSY') {
       notUp += 1;
     }
   }

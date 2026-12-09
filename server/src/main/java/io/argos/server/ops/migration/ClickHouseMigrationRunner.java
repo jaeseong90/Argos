@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -39,8 +40,10 @@ import org.slf4j.LoggerFactory;
  *       {@code repair.<timestamp>} history row lists the versions.
  *   <li>Render and lint every pending script and procedure statement before running anything
  *       ({@link SchemaLint}: idempotent DDL only, no {@code MODIFY ORDER BY}, no {@code MODIFY
- *       COLUMN} type change, {@code MODIFY TTL} only with {@code materialize_ttl_after_modify = 0},
- *       no {@code RENAME} statement, {@code RENAME COLUMN} only with {@code IF EXISTS}).
+ *       COLUMN} type change other than an Enum extension that appends values ({@link EnumColumns},
+ *       followed through all scripts), {@code MODIFY TTL} only with {@code
+ *       materialize_ttl_after_modify = 0}, no {@code RENAME} statement, {@code RENAME COLUMN} only
+ *       with {@code IF EXISTS}).
  *   <li>Run the pending scripts in number order, one statement per request, each limited to the
  *       statement timeout, with one progress line per statement; then the pending procedure steps
  *       ({@code ddl}, {@code backfill} per partition with progress rows, {@code switch} of {@code
@@ -161,7 +164,7 @@ public final class ClickHouseMigrationRunner {
       if (!repairChecksums) {
         refuseIfChanged(plan);
       }
-      List<Prepared> prepared = prepare(plan); // refuses before anything is written
+      List<Prepared> prepared = prepare(catalog, plan); // refuses before anything is written
       List<String> repaired = repair(plan);
       List<Applied> applied = new ArrayList<>();
       if (plan.upToDate()) {
@@ -284,30 +287,63 @@ public final class ClickHouseMigrationRunner {
 
   // --- preparation: render and lint everything before running anything ------------------------
 
-  private List<Prepared> prepare(MigrationPlan plan) throws MigrationException {
+  /**
+   * Renders and lints the pending scripts and steps. The Enum columns that an Enum extension is
+   * checked against ({@link EnumColumns}) are followed through every bundled script in number
+   * order, applied or pending, and then through every procedure statement step: a schema script
+   * never references a procedure object ({@link MigrationCatalog}), so both orders of 13 §13.2 see
+   * the same definitions. Only pending scripts and steps report violations (applied ones were
+   * linted when they ran).
+   */
+  private List<Prepared> prepare(MigrationCatalog catalog, MigrationPlan plan)
+      throws MigrationException {
     List<Prepared> prepared = new ArrayList<>();
     List<String> violations = new ArrayList<>();
+    EnumColumns enums = new EnumColumns();
+    Set<String> pendingScripts = new HashSet<>();
     for (SchemaScript script : plan.pendingScripts()) {
-      List<String> statements = TemplatesRendering.render(script.expanded(), params, script.path());
-      for (String v : SchemaLint.violations(statements)) {
-        violations.add(script.path() + " " + v);
-      }
-      prepared.add(new ScriptRun(script, statements));
+      pendingScripts.add(script.version());
     }
+    for (SchemaScript script : catalog.scripts()) {
+      List<String> statements = TemplatesRendering.render(script.expanded(), params, script.path());
+      List<String> scriptViolations = SchemaLint.violations(statements, enums);
+      if (pendingScripts.contains(script.version())) {
+        for (String v : scriptViolations) {
+          violations.add(script.path() + " " + v);
+        }
+        prepared.add(new ScriptRun(script, statements));
+      }
+    }
+    Set<String> pendingSteps = new HashSet<>();
     for (Procedure.Step step : plan.pendingSteps()) {
+      pendingSteps.add(step.version());
+    }
+    for (Procedure.Step step : catalog.steps()) {
+      boolean pending = pendingSteps.contains(step.version());
       switch (step.kind()) {
         case DDL, DROP -> {
           List<String> statements = new ArrayList<>();
           for (String statement : step.statements()) {
             statements.addAll(TemplatesRendering.render(statement, params, step.version()));
           }
-          for (String v : SchemaLint.violations(statements)) {
-            violations.add(step.version() + " " + v);
+          List<String> stepViolations = SchemaLint.violations(statements, enums);
+          if (pending) {
+            for (String v : stepViolations) {
+              violations.add(step.version() + " " + v);
+            }
+            prepared.add(new StatementStepRun(step, statements));
           }
-          prepared.add(new StatementStepRun(step, statements));
         }
-        case BACKFILL -> prepared.add(new BackfillRun(step, days(step)));
-        case SWITCH -> prepared.add(new SwitchRun(step));
+        case BACKFILL -> {
+          if (pending) {
+            prepared.add(new BackfillRun(step, days(step)));
+          }
+        }
+        case SWITCH -> {
+          if (pending) {
+            prepared.add(new SwitchRun(step));
+          }
+        }
       }
     }
     if (!violations.isEmpty()) {

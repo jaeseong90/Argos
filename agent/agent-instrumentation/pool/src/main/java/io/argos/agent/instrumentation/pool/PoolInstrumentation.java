@@ -3,6 +3,7 @@ package io.argos.agent.instrumentation.pool;
 
 import static net.bytebuddy.matcher.ElementMatchers.isConstructor;
 import static net.bytebuddy.matcher.ElementMatchers.named;
+import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 import io.argos.agent.instrumentation.api.TypeInstrumentation;
@@ -45,6 +46,16 @@ final class PoolInstrumentation implements TypeInstrumentation {
     return new PoolInstrumentation(DBCP2, PoolModule.DBCP2_DATA_SOURCE);
   }
 
+  /**
+   * Tomcat JDBC's {@code ConnectionPool.<name>(PooledConnection)} (one argument; {@code
+   * setupConnection} and {@code returnConnection} in tomcat-jdbc 9.0 to 11.0).
+   */
+  static ElementMatcher.Junction<MethodDescription> pooledConnectionMethod(String name) {
+    return named(name)
+        .and(takesArguments(1))
+        .and(takesArgument(0, named("org.apache.tomcat.jdbc.pool.PooledConnection")));
+  }
+
   /** {@code createDataSource()} without arguments (protected in DBCP 2.x). */
   static ElementMatcher.Junction<MethodDescription> createDataSource() {
     return named("createDataSource").and(takesArguments(0));
@@ -64,6 +75,11 @@ final class PoolInstrumentation implements TypeInstrumentation {
         break;
       case TOMCAT_JDBC:
         transformer.applyAdvice(isConstructor(), TomcatJdbcPoolAdvice.class.getName());
+        // 10 §20.1, C-309: the lent JDK proxy and its return (JDBC resource tracking).
+        transformer.applyAdvice(
+            pooledConnectionMethod("setupConnection"), TomcatJdbcLendAdvice.class.getName());
+        transformer.applyAdvice(
+            pooledConnectionMethod("returnConnection"), TomcatJdbcReturnAdvice.class.getName());
         break;
       default:
         transformer.applyAdvice(createDataSource(), Dbcp2DataSourceAdvice.class.getName());

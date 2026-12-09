@@ -132,7 +132,8 @@
     "countExecutions": "실행 수",
     "countCalls": "호출 수",
     "countOccurrences": "발생 수",
-    "connect_failuresShort": "연결 실패"
+    "connect_failuresShort": "연결 실패",
+    "dbm": "DB 모니터링"
   },
   "breakdown": {
     "byVersion": "버전별",
@@ -187,7 +188,9 @@
     "errorRate": "실행의 {{rate}}",
     "total": "총 시간",
     "totalParts": "실행 [[exec]] · 결과 읽기 [[fetch]]",
-    "waitNote": "커넥션 대기: [[wait]]."
+    "waitNote": "커넥션 대기: [[wait]].",
+    "dbmLink": "쿼리",
+    "dbmOpen": "DB 모니터링에서 열기"
   },
   "external": {
     "title": "외부 호출",
@@ -534,5 +537,50 @@
     "p95": "p95 응답시간",
     "show": "차트 보기",
     "hide": "차트 접기"
+  },
+  "jdbc": {
+    "tabsLabel": "SQL 보기",
+    "tabSql": "SQL",
+    "tabIssues": "자원 문제",
+    "description": "닫지 않은 JDBC 커넥션·Statement, 커밋 누락, 과도한 fetch, 너무 오래 쥔 커넥션을 보여 준다.",
+    "caption": "JDBC 자원 문제",
+    "totalsLabel": "문제별 트랜잭션 수",
+    "heldNow_one": "지금 장기 보유 중인 커넥션 {{count}}개",
+    "heldNow_other": "지금 장기 보유 중인 커넥션 {{count}}개",
+    "clamped": "이 화면은 최대 7일을 본다: 선택한 범위의 마지막 7일을 보여 준다.",
+    "retention": "범위 일부가 프로파일 보존 기간보다 오래되었다: 문제 묶음은 남아 있는 부분만 센다.",
+    "sampleNote": "종류별 건수는 모든 트랜잭션을 센다. 묶음은 프로파일된 트랜잭션에서만 오므로 표본 기준이다.",
+    "groupLabel": "묶기",
+    "group": {
+      "kind": "종류",
+      "sql": "SQL",
+      "pool": "풀",
+      "service": "서비스"
+    },
+    "columns": {
+      "kind": "문제",
+      "name": "SQL 또는 풀",
+      "service": "서비스",
+      "db": "데이터베이스",
+      "count": "건수",
+      "transactions": "트랜잭션",
+      "maxHeld": "최장 보유",
+      "maxRows": "최대 행",
+      "first": "처음",
+      "last": "마지막",
+      "example": "예시",
+      "stack": "획득 스택"
+    },
+    "example": "트랜잭션 열기",
+    "stackYes": "있음",
+    "stackNo": "없음",
+    "groupsEmpty": "이 범위의 프로파일된 트랜잭션에는 문제가 없다.",
+    "emptyTitle": "선택한 범위에 JDBC 자원 문제가 없다.",
+    "emptyDescription": "범위를 넓히거나, 에이전트가 JDBC 문제를 보고하는지(jdbc.leak 설정) 확인한다.",
+    "outsideTitle": "트랜잭션 밖에서 쥔 커넥션",
+    "outsideDescription": "임계값을 넘겨 커넥션을 쥔 배치·스케줄러(에이전트 이벤트).",
+    "outsideEmpty": "이 범위에는 없다.",
+    "outsideHeld": "{{seconds}}초 보유, 커넥션 {{count}}개",
+    "outsideInstance": "인스턴스 {{id}}"
   }
 }

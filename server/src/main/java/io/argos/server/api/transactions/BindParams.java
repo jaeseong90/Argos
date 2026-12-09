@@ -79,6 +79,59 @@ public final class BindParams {
     return String.join(", ", out);
   }
 
+  /**
+   * The values of a step detail one by one ({@code <index>=<value>}, the format above), at most
+   * {@code max}; a part that cannot be read is cut off there (never merged into a neighbour). The
+   * active transaction detail lists bind values this way (ADR-0011 C-319, 14 §4.9 {@code binds}).
+   */
+  public static List<String> entries(String detail, int max) {
+    List<String> out = new ArrayList<>();
+    if (detail == null || detail.isEmpty() || max <= 0) {
+      return out;
+    }
+    int i = 0;
+    int n = detail.length();
+    while (i < n && out.size() < max) {
+      int eq = indexIndex(detail, i);
+      if (eq < 0) {
+        break;
+      }
+      int valueStart = eq + 1;
+      int valueEnd;
+      if (valueStart < n && detail.charAt(valueStart) == '\'') {
+        int j = valueStart + 1;
+        boolean closed = false;
+        while (j < n) {
+          if (detail.charAt(j) == '\'') {
+            if (j + 1 < n && detail.charAt(j + 1) == '\'') {
+              j += 2;
+              continue;
+            }
+            closed = true;
+            j++;
+            break;
+          }
+          j++;
+        }
+        if (!closed) {
+          // A value cut by the agent's byte cap: kept as it came.
+          out.add(detail.substring(i));
+          break;
+        }
+        valueEnd = j;
+      } else {
+        int sep = detail.indexOf(", ", valueStart);
+        valueEnd = sep < 0 ? n : sep;
+      }
+      out.add(detail.substring(i, valueEnd));
+      if (valueEnd >= n || !detail.startsWith(", ", valueEnd)) {
+        break;
+      }
+      i = valueEnd + 2;
+    }
+    return out;
+  }
+
   /** The position of {@code =} after the digits of an index at {@code from}, or -1. */
   private static int indexIndex(String detail, int from) {
     int j = from;

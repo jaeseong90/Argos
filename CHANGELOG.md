@@ -13,6 +13,295 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Notification channels for Microsoft Teams, Telegram, SNMP traps and templated webhooks
+  (ADR-0011 C-315 to C-318). Teams receives an Adaptive Card 1.4 (title colored by severity,
+  facts, up to 10 alert lines, buttons to open and acknowledge, at most 28 KB). Telegram sends
+  plain text with `sendMessage` (warnings silent by default, own Bot API server possible); the bot
+  token is part of the request path only and is never logged or shown. SNMP traps go to an EMS as
+  SNMPv2-Trap or InformRequest, SNMPv2c or SNMPv3 (authPriv with SHA-256 and AES-128 by default;
+  MD5, DES and noAuthNoPriv are refused, SHA-1, authNoPriv and v2c are saved with a warning), with
+  the variables of the new `docs/snmp/ARGOS-ALERT-MIB.txt` under a configurable base OID
+  (default `1.3.6.1.4.1.32473.1`, the documentation enterprise number until the project has its
+  own), the server's SNMP engine ID (`ndm.engine_id`, shown on the channel screen) and its boot
+  counter `snmp.engine_boots`; the server only sends, from an ephemeral UDP port on
+  `argos.alert.snmp.bind-address`. Templated webhooks connect SMS and messenger relays without a
+  built-in vendor: `POST` or `PUT`, a JSON, form or text body from `{{name}}` and `{{name|N}}`
+  only (every value escaped for the format, a JSON variable only inside a string, checked at save
+  with hostile sample values, at most 8 KiB of template and 16 KiB rendered), up to 10 headers
+  whose values can be marked secret, one request per alert if wanted, an optional success text
+  and an optional signature. `POST /alerts/channels/template-preview` renders a template with
+  fixed sample values without sending it. Test sends of the new types use fixed sample values in
+  the real format. The four types retry only HTTP 408, 429 and 5xx, connection failures and
+  time-outs, and wait for a `Retry-After` (Telegram `retry_after`) of at most 30 seconds.
+
+- JDBC resource issues (ADR-0011 C-309 to C-312): the agent follows every pooled connection it
+  sees handed out until it is closed and reports connections not closed by the end of their
+  transaction (or garbage collected without close), statements and result sets left open at
+  return, writes returned to the pool without commit or rollback (XA and JTA data sources left
+  out), statement executions that read at least `jdbc.fetch.excess-rows` rows and connections
+  held longer than `jdbc.leak.held-threshold-ms`, also outside a transaction
+  (`JDBC_LEAK_SUSPECTED` event, at most one a minute). Issues of a transaction become
+  `JDBC_ISSUE` steps (at most 8, with the acquisition stack after a leak of the pool) and the
+  transaction flag `jdbc_issues`; every issue counts in `jdbc_resource_issues_total{kind,pool}`,
+  connections held too long now in `jdbc_connections_held_long{pool}`. New agent keys
+  `jdbc.leak.enabled`, `jdbc.leak.held-threshold-ms`, `jdbc.leak.capture-stack`,
+  `jdbc.leak.commit-missing.enabled`, `jdbc.leak.commit-missing.ignore-pools`,
+  `jdbc.leak.profile-per-minute` and `jdbc.fetch.excess-rows` (all remotely changeable by
+  default: `remote-config.allow` now includes `jdbc.leak.**` and `jdbc.fetch.*`). The server
+  announces the feature `jdbc_issue_step` and stores the steps (ClickHouse V008:
+  `xlog.jdbc_issues`, `profile_step.type` `JDBC_ISSUE`); the XLog push carries `jdbc_issues`.
+- Network device monitoring core (ADR-0011 C-307): register network devices by IP address (single,
+  CSV import of up to 500 rows with a dry run, or discovery of administrator IPv4 ranges) and poll
+  them read-only with SNMP v2c and v3 (authPriv by default; SHA-2 authentication, AES-128 and the
+  Blumenthal and Cisco AES-192/256 key extensions as separate names). SNMP credentials are stored
+  apart from devices, encrypted with the master key, write-only in the API and never sent outside
+  their address scope. Seven collection items (reachability, TCP ping, interface state, interface
+  counters, profile health metrics, inventory, LLDP/CDP topology) write `snmp_*` metrics for
+  devices and monitored interfaces: 64-bit-first bandwidth and utilisation, errors and discards,
+  the admin x oper interface status, change-based link down, flaps and speed degradation, CPU,
+  memory, sensors, BGP, HA and UPS from the device profile. Devices and monitored interfaces are
+  entities (`network_device`, `network_interface`) with the reserved tags `device`,
+  `device_namespace`, `device_vendor`, `device_type` and `interface`, visible to administrators,
+  `all` users and assigned teams. 17 alert templates, applied on request through
+  `GET/POST /api/v1/admin/network/recommended-rules` (16 recommended; the selected-trap template
+  only when named), and four default inhibition rules: device down, link down, SNMP not
+  answering, and topology (an upstream device down holds the down and SNMP alerts of the devices
+  that depend on it through the administrator dependencies, up to 8 levels). Interface lists carry
+  the last computed rates and sort by utilisation, traffic or errors; interface details carry
+  their availability; device events filter by interface; discovery ranges take a UDP port.
+  `GET /api/v1/network/summary` counts the traps of the last hour on the devices the caller can
+  see (`traps_1h`, null while trap reception is off). Discovery treats an address as a duplicate
+  when its engine ID, its address in the namespace, or its sysName and chassis serial number match
+  a registered device; a discovered device made inactive after 7 days down is polled again when a
+  later run finds it; an inventory larger than one poll's varbind cap keeps the stored interfaces,
+  addresses and hardware. The runner keeps about 64 KiB per device with 100 interfaces. Metric
+  pickers list up to 150,000 entities, so 100,000 interfaces fit. New settings `argos.ndm.*`;
+  self-metrics `argos_ndm_*`. The generic metric store now keeps up to 600,000 active series (was
+  200,000).
+- Built-in SNMP device profiles for network device monitoring (ADR-0011 C-307): 12 standard
+  profiles (system, interfaces, IP addresses, HOST-RESOURCES, net-snmp UCD, ENTITY and
+  ENTITY-SENSOR, BGP4, UPS-MIB, LLDP, CDP and a generic fall-back) and 19 vendor profiles (Cisco
+  IOS/IOS XE, NX-OS and ASA, Juniper Junos, Arista EOS, HPE ArubaOS-Switch, AOS-CX, Aruba
+  controllers, HPE Comware, FortiGate, PAN-OS, Check Point, F5 BIG-IP, Dell iDRAC and OS10,
+  Synology DSM, APC UPS, printers and DASAN) that read CPU, memory, storage, temperatures, fans,
+  power supplies, modules, sessions, HA state and failovers, BGP peers, UPS and printer supplies
+  with normalized names and states. Profiles use numeric OIDs only; MIB object names appear only
+  as attribution. A vendor table names devices from their enterprise number (109 IANA numbers,
+  Korean vendors included), and trap definitions give names, severities and masked personal
+  varbinds for the standard traps and the main Cisco, Juniper, Fortinet, F5 and APC traps.
+- SNMP trap and inform reception for network device monitoring (ADR-0011 C-307): an off-by-default
+  UDP listener (`argos.ndm.trap-bind`, `argos.ndm.trap-port`, 9162 in the container) switched on
+  and off at once from `PUT /api/v1/admin/network/traps/settings` (audited as
+  `NDM_TRAP_SETTINGS_CHANGED`; retention 7 to 90 days, 30 by default). SNMPv1 and v2c traps are
+  accepted from credentials marked for trap use whose community and address scope match, SNMPv3
+  traps and informs with authentication (authNoPriv is stored but flagged); informs are answered
+  only to authenticated senders, with Argos's engine ID (shown on the settings) as the
+  authoritative engine, whose boot counter is read from `snmp.engine_boots`. Packets are checked
+  before decoding (size, per-source and global rates, varbind limits, a bounded queue), unknown
+  communities and users get no answer. v1 traps are converted as in RFC 3584. A trap is matched to
+  a device by v3 engine ID, v1 agent address, `snmpTrapAddress.0` or source address (the Docker
+  gateway address is recognized and skipped); unmatched traps are kept for administrators with a
+  list of top unmatched sources. Built-in, operator (`argos.ndm.trap-dir`) and administrator
+  definitions (`/api/v1/admin/network/traps/overrides`: severity or ignore) name traps and their
+  varbinds; personal varbinds are stored as `****`, others masked by default. Repeats within 60
+  seconds are stored once plus one summary row. Traps are stored in ClickHouse (V009
+  `ndm_trap`, writer buffer of 60 seconds and 50,000 rows while ClickHouse is away), counted as
+  `snmp_trap_count{trap,severity}` for alerts, and coldStart/warmStart, linkDown/linkUp and
+  configuration-change traps trigger a reboot event, an immediate interface state poll or an
+  inventory refresh. `GET /api/v1/network/traps` (filters, cursor) and `/traps/{id}` (varbind
+  table) follow the device visibility. Compose: the overlay `compose.snmp-traps.yaml`
+  (`ARGOS_SNMP_TRAPS=true`, `ARGOS_SNMP_TRAP_BIND`, `ARGOS_SNMP_TRAP_PORT`, 162/udp by default)
+  publishes the port; `smoke.sh` accepts the UDP port only with the overlay. PostgreSQL V037
+  `ndm_trap_overrides`; self-metrics `argos_ndm_traps_total{result}` and `argos_ndm_trap_queue_depth`.
+- Network device screens (ADR-0011 C-307): the infrastructure area opens with one menu item,
+  Network (dashboards now start folded so that the 1366x768 menu still fits). `/network` lists
+  the visible devices worst first under summary tiles (total, down, not answering SNMP, critical
+  links down, collection errors, traps in the last hour; a tile filters, down devices are
+  shortcuts), with state, address, vendor and model, CPU, memory, uptime, interfaces down, response
+  time, last poll and teams; filters, search, sort and the team filter live in the URL and the
+  page refreshes every 15 seconds. A device opens on tabs: overview (charts, availability over 24
+  hours, 7 and 30 days, the five busiest interfaces, latest events), interfaces (slow links,
+  critical links, why an interface is not monitored, utilisation, errors; administrators set the
+  expected speed and metric groups), hardware tree, LLDP/CDP neighbours, events, metrics,
+  settings (administrators) and collection state with each reason and hint in words. An
+  interface has its own page with rates, utilisation, errors, a state timeline with flaps and its
+  availability. `/network/traps` lists traps with their varbind table (unmatched traps, the
+  listener and rewritten source addresses for administrators only) and `/network/profiles` the
+  profiles with their problems. Administration › Network devices registers devices with a
+  connection test that names the failing step and suggests the other AES key extension, imports
+  CSV after a dry run, keeps SNMP secrets write-only (nothing typed stays in the page, the browser
+  storage or the URL once the form closes), warns about weak protocols, shows a discovery range's
+  address count and estimated time before it runs, copies the trap engine ID, sets trap retention
+  and severity overrides, edits upstream devices and creates the recommended network alert rules.
+  The overview shows one network line when the user sees network devices. Strings sent by devices
+  are shown as text only.
+- Network devices assigned to teams (ADR-0011 C-307 PD-5): an administrator picks up to 16 teams
+  for a device in its form, on the device's settings tab, through `teams` (team ids) on
+  `POST`/`PUT /api/v1/admin/network/devices` or the optional CSV column `teams` (team names
+  separated by `;`; an unknown team refuses the row, in the dry run too). Members of those teams
+  see the device, its interfaces and its traps at once; the device change audit carries the team
+  ids before and after. A team's database list (`PUT /api/v1/admin/teams/{id}/entities`) no
+  longer removes the team's devices, and Administration › Teams shows how many devices a team has
+  with a link to `/network?team=<name>`.
+- Running SQL and external calls on the active transactions screen (ADR-0011 C-319): a
+  segment `All | Running SQL | Running external calls` (`view=all|sql|http` in the URL) lists
+  what is stuck right now. Running SQL shows how long the current statement has run, its stage
+  (executing, reading N rows of the result, waiting for a connection), the statement, the
+  database, the request's time and how many SQL statements it has run so far ("N+1 suspected"
+  from 20); running external calls show the host and `METHOD /path` (no query string). Both can
+  be grouped by statement or host. Opening a row shows the normalized SQL and, when the
+  instance collects them, its bind values with the mode; values of the `full` mode need the
+  `pii.view` permission (audited `SENSITIVE_VIEW` type `active_binds`), everyone else sees
+  "permission needed". Bind values are never in the list, the WebSocket push or the server log.
+  "Profile so far" (operators and administrators) asks the agent for the steps a running
+  transaction has recorded so far, shown with running steps marked; it is the new command
+  `active_profile` (closed list, 1-second cooldown, result stored encrypted for 30 days). New
+  state `FETCH` (reading the rows of a query). The agent sends the step time, target, rows read,
+  call path and SQL count with each active snapshot (bind values only when
+  `capture.sql-parameters` is not `masked` and the step has run `active.detail-min-ms`, a new
+  remotely changeable key, default 1,000 ms); `GET /apps/{appId}/active` gains `step_elapsed_ms`,
+  `step_target`, `step_rows`, `http_detail` and `sql_count`, and the new
+  `GET /apps/{appId}/active/{txId}` returns one running transaction with its SQL and bind values.
+  Older agents leave the new fields out and the screen says so.
+
+- Alert sound and desktop notifications in the browser (ADR-0011 C-313, C-314): with an Argos tab
+  open, new alerts can play a short tone (a two-beep warning, an alternating critical alarm, an
+  optional rising chime when an alert resolves) and show a desktop notification that opens the
+  alert when clicked. Each user sets it in their account ("Alert sound and desktop
+  notifications": sound on or off, lowest severity, repeat of an unacknowledged critical alert
+  every 30 seconds, 1 or 5 minutes, volume with a test button, resolved chime, desktop
+  notifications with their own lowest severity, all visible applications or only the user's
+  teams), stored by the new `GET` and `PUT /api/v1/auth/me/preferences` (known keys only, at most
+  4 KiB). Alerts held by a maintenance window or an inhibition stay silent, and only alerts of
+  applications the user may see arrive. With several tabs open only one sounds and notifies. A
+  speaker button next to the alert bell mutes this browser only; while the browser blocks audio
+  until the page is clicked, a "Click to enable sound" pill appears. The kiosk badge shows the
+  sound state and the number of unacknowledged critical alerts, repeats their alarm until they
+  are acknowledged, and `alert_sound=on|off` in the kiosk URL overrides the user's setting for
+  that screen. Tones are made by the browser (no sound files); there is no service worker and no
+  push service, so nothing sounds while no Argos tab is open. The WebSocket `alert` push now also
+  carries `from_state`, `held_by_maintenance` and `inhibited_by`.
+
+- Database monitoring core and API (ADR-0011 C-306): what the engine collectors read is stored
+  and computed on the server. Statement statistics become per-window increases (resets,
+  recreated rows and server restarts never give negative or doubled values), the 200 queries
+  with the most time per window keep their rows and the rest is summed into an "other queries"
+  row so totals stay whole; 15 days raw, 90 days per minute, 400 days per hour. SQL texts,
+  plans and deadlock reports are stored only with their literals masked (the original text and
+  bind values are never kept); the same statement from PostgreSQL, MySQL, SQL Server, Oracle and
+  the Java agent gets one query signature. Active sessions keep 15 days with blocking chains and
+  root blockers; client addresses follow the IP collection mode (masked by default); settings
+  whose name says they hold a secret are stored as `****`. New `db_*` metrics (load per wait
+  group, blocked sessions, longest block, longest query, idle in transaction, plan cost
+  regressions) and seven database alert templates (connections near the limit, replication lag,
+  blocked sessions, long-running queries, idle in transaction, deadlocks, plan cost change).
+  Agent SQL statements link to the database query they run as when the application's service
+  uses that database. Recommendations include unused and duplicate indexes and, for SQL Server,
+  the optimizer's missing index suggestions with their columns and expected gain. New read API
+  under `/api/v1/databases/{entityId}/dbm/*`,
+  `/api/v1/databases/dbm/summary`, `/api/v1/apps/{appId}/sql/dbm-links` and the setup SQL at
+  `/api/v1/admin/integrations/install-sql` (docs/14 section 4.26).
+- Database monitoring screens (ADR-0011 C-306): a monitored database at `/databases/:entityId`
+  opens on twelve tabs (overview, queries, active sessions, blocking, waits, metrics, plans,
+  deadlocks for SQL Server, calling services, settings, recommendations when the server has some,
+  collection state) with a facts line (version, address, hosting, reduced collection items). The
+  overview shows load stacked by wait group (click or Enter on a step opens that activity
+  snapshot), connections against the limit, throughput, latency and blocked sessions. Active
+  sessions "Now" refresh every 10 seconds and say when they last refreshed; a failing or stale
+  refresh is shown as such, never as current data; blocked sessions show the lock chain with the
+  root blocker first. New pages for one query (`/databases/:entityId/queries/:signature`: totals,
+  charts, plans as a tree with each node's share of the cost, samples, the services that run it)
+  and one sample (`/databases/:entityId/samples/:sampleId`). The database list adds load by wait
+  group, average latency, throughput, blocked ratio, connection usage and collection state of the
+  last 15 minutes, and tag and calling-application filters. SQL statistics and transaction SQL
+  steps link to the query page when database monitoring knows the statement. The collection tab
+  and the registration form show the setup SQL of the engine, hosting and version with the
+  reason for each step and a copy button; the password is never entered in Argos. Execution plan
+  XML is read without the browser's DOM parser.
+  The recommendations tab lists eight kinds (long-running query, high-impact blocker, many rows,
+  missing index, unused index, duplicate index, temp spill, query regression), most severe first,
+  with their evidence and a kind filter. SQL Server queries can be shown by stored procedure,
+  function and trigger; Oracle sessions (`sid,serial#`) open as samples; a plan document the
+  screen cannot read is drawn from the server's plan node rows. Tabs whose data covers a shorter
+  period than the chosen range (samples 24 hours, blocking and waits 15 days, deadlocks 30 days)
+  show the newest part and say from when. The overview adds total calls, errors and rows.
+- PostgreSQL database monitoring collector (ADR-0011 C-306), PostgreSQL 9.6 to 18, self-hosted,
+  Amazon RDS and Amazon Aurora: six items over the read-only monitoring connection,
+  `pg_query_metrics` (pg_stat_statements per statement and user every 10 s, normalized texts at
+  most 1,000 per poll), `pg_activity` (sessions, waits and blocking chains every 10 s),
+  `pg_plans` (JSON plans through the setup's `argos.explain_statement` function, at most 1 per
+  second, `GENERIC_PLAN` of normalized texts on 16+), `pg_metrics` (`postgresql_*` metrics named
+  after the Datadog integration plus the common `db_connections_used`, `db_connections_max`,
+  `db_connection_usage`, `db_deadlocks` and `db_replication_lag_seconds`), `pg_settings`
+  (pg_settings every 10 minutes, secrets masked) and `pg_indexes` (indexes, scans and sizes every
+  hour). The setup SQL (`GET /api/v1/admin/integrations/install-sql`, vendor `postgresql`) is
+  written per version and variant: a non-superuser read-only account with role-level timeouts,
+  `pg_monitor` (9.6: SECURITY DEFINER functions), `pg_stat_statements`, and an EXPLAIN function
+  owned by a role without login that plans only plain queries and refuses statements that could
+  run user code. Missing privileges or settings degrade an item with a reason code and the SQL to
+  run (`pg_stat_statements_missing`, `pg_stat_statements_not_loaded`, `pg_monitor_missing`,
+  `pg_query_size_small`, `pg_explain_function_missing`, `pg_explain_function_unsafe`, and more).
+  The collector spends at most 1% of each target's time (`collection_throttled`) and redacts
+  password literals from statement texts.
+- MySQL database monitoring collector (ADR-0011 C-306), MySQL 5.6 to 9.x (8.4 LTS included),
+  self-hosted, Amazon RDS for MySQL and Amazon Aurora MySQL; MariaDB as far as it goes (outside the
+  formal range, what works is listed in the collector's capability table): six items over the
+  read-only monitoring connection, `mysql_query_metrics` (the Performance Schema digest table every
+  10 s: calls, time, errors, rows sent, affected and examined, lock time, temporary tables, sorts,
+  full scans and joins, missing indexes, CPU time on 8.0.28+, with the sample statement on 8.0 or
+  the normalized digest text; a full digest table is reported, `mysql_digest_table_full`, and its
+  catch-all row counted as other queries), `mysql_activity` (busy sessions and open transactions
+  every 10 s with wait groups, row lock and metadata lock blocking chains), `mysql_plans` (JSON
+  plans of the statements the server shows, at most 1 per second, in JSON format version 1 also on
+  MySQL 9.x), `mysql_metrics` (`mysql_*` status, InnoDB, deadlock, replica and Aurora metrics plus
+  the common `db_*` metrics; `db_deadlocks` also counts the deadlocks that MySQL 5.6 and 5.7 leave
+  out of their own counter, from the time of the latest deadlock in `SHOW ENGINE INNODB STATUS`),
+  `mysql_settings` (global variables every 10 minutes; on 8.0 with their source and pending
+  restarts; secret-looking variables without value) and `mysql_indexes` (index definitions, use
+  since start and size every hour). The setup SQL (vendor `mysql`) is written per version and
+  variant: an account limited to 3 connections with `PROCESS`, `REPLICATION CLIENT` and `SELECT` on
+  `performance_schema` only, the consumers to turn on (with the my.cnf lines or, on RDS and Aurora,
+  an optional event), `REFERENCES` per application schema for index definitions, and EXPLAIN
+  procedures owned by a locked account that may only read the listed schemas: they plan one plain
+  SELECT and refuse anything else, stored functions and views included. Missing privileges or
+  settings degrade an item with a reason code and the SQL to run (`mysql_performance_schema_off`,
+  `mysql_consumer_disabled`, `mysql_process_missing`, `mysql_explain_procedure_missing`,
+  `mysql_text_length_short`, `mysql_metadata_hidden`). MySQL Connector/J is not shipped (GPL): put
+  8.0.x (for 5.6 and 5.7) and 9.x (for 8.0 and later) into the driver directory. The collector
+  spends at most 1% of each target's time and replaces password literals in statement texts
+  (`IDENTIFIED BY '...'`, `PASSWORD('...')`, `MASTER_PASSWORD = '...'`) with `****`.
+- SQL Server database monitoring collector (ADR-0011 C-306), SQL Server 2012 to 2025, self-hosted
+  and Amazon RDS: seven items over the read-only monitoring connection, `sqlserver_query_metrics`
+  (the plan cache every 60 s: calls, time, rows, CPU, reads, writes, memory grants, spills, the
+  stored procedure each statement belongs to and the procedures as whole modules; Query Store is
+  not needed), `sqlserver_activity` (sessions, waits, blocking chains and sessions idle in a
+  transaction every 10 s), `sqlserver_plans` (the cached Showplan XML with its plan hash, never
+  compiled or run), `sqlserver_deadlocks` (each `xml_deadlock_report` once, from the setup's
+  optional `argos_deadlocks` session or `system_health`), `sqlserver_metrics` (`sqlserver_*`
+  performance counters, waits, file IO, database state and log use, backup age, Always On queues
+  and lag, plus the common `db_*` metrics), `sqlserver_settings` (configuration options with
+  pending changes and database options every 10 minutes) and `sqlserver_indexes` (index use and
+  size, and the optimizer's missing index suggestions, every hour). The setup SQL (vendor
+  `sqlserver`) grants only `VIEW SERVER PERFORMANCE STATE` (2022 and later; before: `VIEW SERVER
+  STATE`), `VIEW ANY DEFINITION`, `CONNECT ANY DATABASE` and `SELECT` on `msdb.dbo.backupset`; a
+  missing permission degrades items with a reason code and the GRANT to run
+  (`sqlserver_server_state_missing`, `sqlserver_definition_missing`, `sqlserver_xe_session_missing`).
+- Oracle database monitoring collector (ADR-0011 C-306), Oracle 11g Release 2 to 23ai, non-CDB,
+  CDB and pluggable databases, self-hosted and Amazon RDS for Oracle: six items reading only base
+  views granted one by one, never a licensed option (no ASH, AWR, SQL Monitor or metric views, no
+  `SELECT_CATALOG_ROLE`; C-298): `oracle_query_metrics` (`V$SQLSTATS` every 60 s with wait-class
+  times, parse calls and IO bytes), `oracle_activity` (its own `V$SESSION` samples with wait
+  groups, `SID,SERIAL#` blocking chains and sessions idle in a transaction every 10 s),
+  `oracle_plans` (the `V$SQL_PLAN` rows a statement ran with, as JSON), `oracle_metrics`
+  (`oracle_*` system statistics, wait classes, limits, sessions, SGA and PGA, tablespaces, Data
+  Guard lag, plus the common `db_*` metrics), `oracle_settings` (parameters with their source and
+  pending restarts) and `oracle_indexes` (indexes with key columns and size). The setup SQL (vendor
+  `oracle`, run as `SYS AS SYSDBA` or, on RDS, the master user) creates a profile-capped account with only `CREATE SESSION` and `SELECT` on the allowed
+  views, as a local user per pluggable database or a `C##` common user from the root; reason codes
+  `oracle_view_access_missing`, `oracle_timed_statistics_off` and `oracle_index_scope_limited`
+  name the missing grants. The Oracle JDBC driver is not shipped (the operator's driver directory).
+  Both collectors spend at most 1% of each target's time and replace password literals in
+  statement texts (`PASSWORD = '...'`, `IDENTIFIED BY ...`) with `****` before anything leaves them.
 - Database monitoring targets (ADR-0011 C-287, C-295 (4)): administrators register PostgreSQL,
   MySQL, SQL Server and Oracle servers (self-hosted, Amazon RDS, Amazon Aurora) under
   Administration > Database monitoring (`/admin/integrations`) and `/api/v1/admin/integrations`
@@ -1617,6 +1906,37 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   touching a jar a running JVM has open, keep the last 3 versions, and offer `--status` (JVMs that
   still run an older version) and `--rollback`.
 ### Changed
+
+- Notification destinations: the allowed private ranges are now `argos.alert.allow-cidrs`, for
+  every channel type including SNMP receivers (ADR-0011 C-316). `argos.alert.webhook.allow-cidrs`
+  still applies together with it and logs one warning at start; rename it. An unknown channel
+  type is answered with 422 (was 400). A refused channel setting of the new types is a 422
+  `invalid_request` with the field (`body_template`, `headers`, `auth_protocol`, `base_oid`, ...).
+
+- Instance down detection is faster and tells a paused JVM from a dead one (ADR-0011 C-320,
+  C-321): agents heartbeat every 5 seconds (30 before); an instance whose agent connection closes
+  without a shutdown notice is "Suspected down" at once and Down 15 seconds later, one that stops
+  sending heartbeats is "Suspected down" after 12 seconds and Down after 20 (60 and 180 before).
+  An instance whose agent recently reported a long GC pause, a full heap after GC, a high GC time
+  share, a stalled watch tick or a running heap dump or GC command is "Busy" instead (purple,
+  hourglass) for up to 60 seconds, and its pause is drawn as a purple hatch on the charts instead of
+  a collection gap (`pauses[]` of the collection health, dashboard and XLog responses); suspicions
+  shorter than 10 seconds are no collection gap. The "Not responding" state is now named
+  "Suspected down" (the API value stays `STALE`); the worst-first order is DOWN, Suspected down,
+  Busy, Warning, Up, and Busy instances are not counted as up. Instances report `state_cause`,
+  `state_since` and `liveness` (recent GC pause, heap after GC, stall, heartbeat interval); every
+  state event carries its cause and a recovery its confirmed cause, also named in the RESOLVED
+  notification. The new recommended alert template "Instance unresponsive (busy)" (warning) fires
+  on Busy; "Instance down" fires on Down only (never on the suspicion) and, like every event
+  rule, now honours its rule's `for`. Five or more suspected-down or busy periods within 10
+  minutes add the warning "Connection flapping". After a server restart the stored states are
+  kept for 60 seconds and instances that did not reconnect become Down. The server closes a
+  silent session with the new `LIVENESS_TIMEOUT`, and agents reconnect after an unexpected loss
+  at 0.5, 1, 2, 4 and 8 seconds. New settings `argos.collector.suspect-after` (the former
+  `stale-after` still works with a warning), `down-after-close`, `busy-max`,
+  `busy-evidence-window`, `startup-grace`, `session-idle-timeout` (90 s, no longer three
+  heartbeat intervals) and `outage-min`; the start refuses inconsistent values. The server never
+  probes application hosts to decide.
 
 - Muting an alert (ADR-0010 C-285 (2)): a mute no longer freezes the alert's evaluation. The
   alert keeps its state and history, and only its notifications are held, like a maintenance

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: RFC 2863 (IF-MIB ifTable, ifXTable).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: if-mib
+version: 1
+description: >-
+  Interfaces (RFC 2863). Counters, speed, admin and oper state and identity are read from fixed OIDs
+  by the built-in interface items (docs/24 sections 6.2 to 6.5); no profile metrics.

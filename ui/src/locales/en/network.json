@@ -1,0 +1,1022 @@
+{
+  "common": {
+    "actions": "Actions",
+    "add": "Add",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "edit": "Edit",
+    "no": "No",
+    "yes": "Yes",
+    "remove": "Remove",
+    "reset": "Discard changes",
+    "save": "Save",
+    "saved": "Saved.",
+    "saving": "Saving…"
+  },
+  "state": {
+    "device": {
+      "up": "Up",
+      "down": "Down",
+      "unresponsive": "SNMP not responding",
+      "unknown": "Unknown",
+      "disabled": "Disabled"
+    },
+    "interface": {
+      "up": "Up",
+      "down": "Down",
+      "degraded": "Degraded",
+      "off": "Admin down",
+      "absent": "Not present",
+      "unknown": "Unknown"
+    },
+    "item": {
+      "ok": "OK",
+      "warning": "Warning",
+      "critical": "Failing",
+      "unknown": "Unknown"
+    }
+  },
+  "item": {
+    "snmp_reachability": "SNMP reachability",
+    "ping": "Ping",
+    "snmp_if_state": "Interface states",
+    "snmp_interfaces": "Interface counters",
+    "snmp_health": "CPU, memory and sensors",
+    "snmp_inventory": "Inventory",
+    "snmp_topology": "Neighbours (LLDP, CDP)"
+  },
+  "reason": {
+    "timeout": {
+      "text": "No answer after retries",
+      "hint": "Check that the device's SNMP access list allows the Argos server (or the Docker host) address and that UDP 161 is open."
+    },
+    "usm_unknown_user": {
+      "text": "The device has no such SNMPv3 user",
+      "hint": "Check the user name on the device and in the credential."
+    },
+    "usm_wrong_digest": {
+      "text": "Authentication failed",
+      "hint": "The authentication passphrase or protocol does not match the device."
+    },
+    "usm_decryption_error": {
+      "text": "Decryption failed",
+      "hint": "The privacy passphrase, protocol or AES key extension does not match. For AES-192 or AES-256, try the other key extension (Blumenthal or Cisco)."
+    },
+    "usm_not_in_time_window": {
+      "text": "Not in the SNMPv3 time window",
+      "hint": "Check the device clock and its engine boots counter; a device restored from a backup can reuse an old engine ID."
+    },
+    "usm_unsupported_security_level": {
+      "text": "The device refused the security level",
+      "hint": "Use the security level the device's user is set up for (authPriv or authNoPriv)."
+    },
+    "credential_out_of_scope": {
+      "text": "The address is outside the credential's scope",
+      "hint": "Add the address to the credential's scope or choose another credential."
+    },
+    "secret_unavailable": {
+      "text": "The credential's secret cannot be decrypted",
+      "hint": "Check the server's master key; enter the credential's secrets again if the key changed."
+    },
+    "no_such_object": {
+      "text": "The device does not have the profile's objects",
+      "hint": "Check the profile chosen for the device and whether the device exposes that MIB (SNMP view)."
+    },
+    "too_big": {
+      "text": "Responses too big for the device",
+      "hint": "The device could not answer even small requests; check its SNMP message size settings."
+    },
+    "poll_budget_exceeded": {
+      "text": "Collection did not finish within its interval",
+      "hint": "Increase the interval or monitor fewer interfaces."
+    },
+    "series_cap": {
+      "text": "Series limit reached; some metrics were dropped",
+      "hint": "Monitor fewer interfaces or turn off extended interface metrics."
+    },
+    "icmp_unavailable": {
+      "text": "Ping is not available on this server",
+      "hint": "The server cannot open an ICMP socket; use TCP ping or allow unprivileged ICMP on the host."
+    },
+    "address_blocked": {
+      "text": "The address is not allowed",
+      "hint": "Loopback, link-local, multicast, broadcast and unspecified addresses are never polled."
+    },
+    "no_credential": {
+      "text": "No credential answers",
+      "hint": "Run the connection test and add a credential whose scope includes the address."
+    },
+    "speed_mismatch": {
+      "text": "Interface speed below the expected speed",
+      "hint": "Check the link negotiation, or change the expected speed of the interface."
+    },
+    "ping_off": {
+      "text": "Ping is turned off for this device",
+      "hint": "Availability uses SNMP answers only."
+    },
+    "no_inventory": {
+      "text": "No inventory collected yet",
+      "hint": "The inventory runs after the device first answers SNMP."
+    },
+    "device_unresponsive": {
+      "text": "The device does not answer SNMP",
+      "hint": "Items wait until the device answers again."
+    },
+    "poll_varbind_cap": {
+      "text": "Too many values in one collection",
+      "hint": "Monitor fewer interfaces or turn off extended interface metrics."
+    },
+    "interface_cap": {
+      "text": "Interface limit reached",
+      "hint": "Only part of the interfaces are monitored; narrow the interface rules."
+    },
+    "missing_metrics": {
+      "text": "Some of the profile's metrics are missing",
+      "hint": "The device answered without some objects of the profile; check the profile and the device's SNMP view."
+    },
+    "internal_error": {
+      "text": "Internal error",
+      "hint": "See the server log for this device."
+    }
+  },
+  "type": {
+    "router": "Router",
+    "switch": "Switch",
+    "firewall": "Firewall",
+    "load_balancer": "Load balancer",
+    "wireless": "Wireless",
+    "ups": "UPS",
+    "printer": "Printer",
+    "server": "Server",
+    "storage": "Storage"
+  },
+  "event": {
+    "device_down": "Device down",
+    "device_up": "Device up",
+    "snmp_unresponsive": "SNMP not responding",
+    "reboot": "Restarted",
+    "if_state": "Interface state",
+    "speed_change": "Speed changed",
+    "profile_changed": "Profile changed",
+    "inventory_changed": "Inventory changed",
+    "engine_id_changed": "Engine ID changed",
+    "discovered": "Discovered",
+    "missing": "Missing"
+  },
+  "summary": {
+    "label": "Network summary",
+    "devices": "Devices",
+    "down": "Down",
+    "unresponsive": "SNMP not responding",
+    "criticalLinks": "Critical links down",
+    "collectionErrors": "Collection problems",
+    "traps": "Traps, last hour",
+    "trapsOff": "Reception off or count unavailable",
+    "error": "The summary could not be loaded."
+  },
+  "list": {
+    "title": "Network devices",
+    "description": "Routers, switches, firewalls and other devices monitored over SNMP. Refreshes every 15 seconds.",
+    "caption": "Network devices",
+    "search": "Search devices",
+    "searchPlaceholder": "Name, address or sysName",
+    "filter": {
+      "state": "State",
+      "allStates": "All states",
+      "vendor": "Vendor",
+      "allVendors": "All vendors",
+      "type": "Type",
+      "allTypes": "All types",
+      "namespace": "Namespace",
+      "allNamespaces": "All namespaces"
+    },
+    "col": {
+      "state": "State",
+      "name": "Name",
+      "address": "Address",
+      "model": "Vendor and model",
+      "type": "Type",
+      "profile": "Profile",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "uptime": "Uptime",
+      "interfaces": "Interfaces up",
+      "response": "Response",
+      "lastPoll": "Last collection",
+      "teams": "Teams"
+    },
+    "collectionProblem": "Collection problem",
+    "interfacesUp": "{{up, number}} / {{total, number}}",
+    "downNow": "Down now",
+    "downMore_one": "+{{count, number}} more",
+    "downMore_other": "+{{count, number}} more",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "moreError": "More devices could not be loaded.",
+    "cap_one": "Showing the first {{count, number}} device. Narrow the filters to see the others.",
+    "cap_other": "Showing the first {{count, number}} devices. Narrow the filters to see the others.",
+    "empty": {
+      "title": "No network devices yet",
+      "description": "An administrator registers devices, SNMP credentials and discovery ranges in Administration › Network devices.",
+      "descriptionAdmin": "Register a device or a discovery range to start monitoring over SNMP."
+    },
+    "noMatch": {
+      "title": "No device matches the filters",
+      "description": "Change or clear the filters."
+    },
+    "teamEmpty": {
+      "title": "No network device is assigned to this team",
+      "description": "Devices are visible to the teams they are assigned to, to administrators and to users who see all applications.",
+      "action": "Show all teams"
+    },
+    "register": "Register a device",
+    "profiles": "Profiles",
+    "traps": "Traps",
+    "updated": "Updated {{ago}}",
+    "refreshError": "The list could not be refreshed; showing the last data."
+  },
+  "device": {
+    "back": "Network devices",
+    "facts": "Device facts",
+    "since": "since",
+    "address": "Address",
+    "vendorModel": "Vendor and model",
+    "type": "Type",
+    "osVersion": "OS version",
+    "profile": "Profile",
+    "pinned": "pinned",
+    "uptime": "Uptime",
+    "response": "Response",
+    "lastPoll": "Last collection",
+    "interfaces": "Interfaces up",
+    "sysName": "sysName",
+    "location": "Location",
+    "contact": "Contact",
+    "serial": "Serial number",
+    "sysObjectId": "sysObjectID",
+    "source": "Added by",
+    "sourceOf": {
+      "manual": "Manual registration",
+      "csv": "CSV import",
+      "discovery": "Discovery"
+    },
+    "counters": "Counters",
+    "counterBits": "{{bits}}-bit",
+    "teams": "Teams",
+    "traps": "Traps of this device",
+    "collectionFailing": "Collection is failing",
+    "collectionWarning": "Collection has problems",
+    "moreItems_one": "and {{count, number}} more item",
+    "moreItems_other": "and {{count, number}} more items",
+    "noReason": "No reason given",
+    "openCollection": "Open the collection status",
+    "disabled": "Collection is turned off for this device; the values shown are the last collected.",
+    "notFound": {
+      "title": "Device not found",
+      "description": "The device does not exist, was removed, or is not visible to you."
+    },
+    "tabs": "Device views",
+    "tab": {
+      "overview": "Overview",
+      "interfaces": "Interfaces",
+      "hardware": "Hardware",
+      "neighbors": "Neighbours",
+      "events": "Events",
+      "metrics": "Metrics",
+      "settings": "Settings",
+      "collection": "Collection status"
+    },
+    "busiest": "Busiest interfaces",
+    "noInterfaces": "No monitored interface",
+    "latestEvents": "Latest events"
+  },
+  "availability": {
+    "h24": "24 hours",
+    "d7": "7 days",
+    "d30": "30 days"
+  },
+  "chart": {
+    "cpu": "CPU",
+    "memory": "Memory",
+    "response": "SNMP response time",
+    "ping": "Ping round-trip time",
+    "traffic": "Traffic",
+    "utilization": "Utilisation",
+    "packets": "Packets",
+    "errors": "Error rate",
+    "discards": "Discard rate",
+    "speed": "Speed",
+    "in": "In",
+    "out": "Out",
+    "noData": "No data in this time range"
+  },
+  "interfaces": {
+    "title": "Interfaces",
+    "summary": "{{up, number}} up of {{monitored, number}} monitored, {{total, number}} in total",
+    "search": "Search interfaces",
+    "searchPlaceholder": "Name, alias or description",
+    "filter": {
+      "state": "State",
+      "allStates": "All states",
+      "monitored": "Monitoring"
+    },
+    "monitored": {
+      "true": "Monitored",
+      "all": "All interfaces",
+      "false": "Not monitored"
+    },
+    "criticalOnly": "Critical only",
+    "critical": "Critical",
+    "col": {
+      "status": "State",
+      "index": "ifIndex",
+      "name": "Interface",
+      "speed": "Speed",
+      "utilization": "Utilisation in / out",
+      "traffic": "Traffic in / out",
+      "errors": "Errors",
+      "discards": "Discards",
+      "lastChange": "Last change",
+      "monitored": "Monitoring",
+      "type": "Type",
+      "mac": "MAC address",
+      "actions": "Actions"
+    },
+    "expected": "expected {{speed}}",
+    "ago": "{{duration}} ago",
+    "monitoredYes": "Monitored",
+    "notMonitored": "Not monitored",
+    "filterReason": {
+      "software_loopback": "Loopback interface",
+      "null_name": "Null interface",
+      "never_up_admin_down": "Admin down and never up",
+      "rule": "Excluded by the interface rules",
+      "cap": "Over the interface limit",
+      "override": "Turned off for this interface"
+    },
+    "edit": "Change",
+    "none": "No interfaces",
+    "noneHint": "The device has not reported interfaces yet.",
+    "noMatch": "No interface matches the filters"
+  },
+  "override": {
+    "title": "Interface settings",
+    "monitor": "Monitor",
+    "critical": "Critical link",
+    "auto": "Automatic",
+    "on": "On",
+    "off": "Off",
+    "criticalAuto": "Automatic means {{value}} for this interface (uplinks and aggregated links are critical).",
+    "expectedSpeed": "Expected speed (Mbit/s)",
+    "extended": "Extended metrics (packets by type, more error counters)",
+    "notMonitoredYet": "The interface is not monitored now; the change applies at the next collection."
+  },
+  "hardware": {
+    "title": "Hardware",
+    "none": "No hardware inventory",
+    "noneHint": "The device did not report components (ENTITY-MIB), or the inventory has not run yet.",
+    "class": {
+      "chassis": "Chassis",
+      "backplane": "Backplane",
+      "container": "Slot",
+      "powerSupply": "Power supply",
+      "fan": "Fan",
+      "sensor": "Sensor",
+      "module": "Module",
+      "port": "Port",
+      "stack": "Stack",
+      "cpu": "CPU",
+      "other": "Other",
+      "unknown": "Unknown"
+    },
+    "model": "Model",
+    "serial": "Serial",
+    "revision": "Hardware revision",
+    "firmware": "Firmware",
+    "software": "Software",
+    "fru": "Replaceable"
+  },
+  "neighbors": {
+    "title": "Neighbours (LLDP, CDP)",
+    "none": "No neighbours",
+    "noneHint": "The device does not run LLDP or CDP, or the topology has not been collected yet.",
+    "col": {
+      "local": "Local port",
+      "remote": "Neighbour",
+      "port": "Neighbour port",
+      "address": "Address",
+      "chassis": "Chassis ID",
+      "protocol": "Protocol",
+      "lastSeen": "Last seen"
+    },
+    "unknownSystem": "Unnamed system"
+  },
+  "events": {
+    "title": "Events",
+    "range": "{{from}} to {{to}}",
+    "clamped": "Events are shown for the last 90 days of the time range at most.",
+    "filter": "Event type",
+    "allTypes": "All events",
+    "col": {
+      "time": "Time",
+      "type": "Event",
+      "interface": "Interface",
+      "change": "Change"
+    },
+    "openInterface": "Open the interface",
+    "none": "No events in this time range",
+    "none24h": "No events in the last 24 hours",
+    "noneHint": "State changes, restarts and inventory changes appear here.",
+    "cap_one": "Showing the latest {{count, number}} event. Narrow the time range to see older ones.",
+    "cap_other": "Showing the latest {{count, number}} events. Narrow the time range to see older ones."
+  },
+  "metrics": {
+    "title": "Metrics",
+    "hint": "Any SNMP metric of this device in the global time range.",
+    "pick": "Metric",
+    "none": "No SNMP metric has been collected for this device yet."
+  },
+  "settings": {
+    "title": "Settings",
+    "edit": "Change in administration",
+    "enabled": "Collection",
+    "namespace": "Namespace",
+    "credential": "Credential",
+    "credentialAuto": "Automatic (by scope and priority)",
+    "credentialLearnt": "learnt",
+    "profile": "Profile",
+    "profileAuto": "Automatic (by sysObjectID)",
+    "ping": "Ping",
+    "pingMethod": {
+      "auto": "Automatic (ICMP, then TCP)",
+      "tcp": "TCP connect",
+      "off": "Off"
+    },
+    "items": "Collection items",
+    "intervalDefault": "Default interval",
+    "seconds_one": "{{count, number}} second",
+    "seconds_other": "{{count, number}} seconds",
+    "parents": "Upstream devices",
+    "noParents": "None",
+    "teams": "Teams",
+    "noTeams": "No team: administrators and users of every application see it.",
+    "saveTeams": "Save teams",
+    "teamsSaved": "Teams saved. Members of these teams see the device now.",
+    "source": "Added by"
+  },
+  "rules": {
+    "title": "Interface rules",
+    "default": "Default rules",
+    "includeName": "Include names (regex)",
+    "excludeName": "Exclude names (regex)",
+    "includeAlias": "Include aliases (regex)",
+    "excludeAlias": "Exclude aliases (regex)",
+    "includeTypes": "Include ifTypes",
+    "excludeTypes": "Exclude ifTypes",
+    "extended": "Extended interface metrics",
+    "recommended": "Recommended network alert rules",
+    "recommendedHint": "Server alert rules for network devices: device down, SNMP not responding, critical link down, flapping, utilisation, errors, hardware and collection. Creating them never changes existing rules.",
+    "apply_one": "Create {{count, number}} missing rule set",
+    "apply_other": "Create {{count, number}} missing rule sets",
+    "applied": "Created {{created, number}} rules; {{skipped, number}} templates skipped because their rules exist.",
+    "col": {
+      "name": "Template",
+      "recommended": "Recommended",
+      "state": "Rules"
+    },
+    "exists": "Created",
+    "missing": "Not created",
+    "devices_one": "{{count, number}} network device registered.",
+    "devices_other": "{{count, number}} network devices registered.",
+    "openRules": "Open the alert rules",
+    "template": {
+      "ndm_device_down": "Network device down",
+      "ndm_snmp_unresponsive": "SNMP not answering",
+      "ndm_link_down": "Network link down",
+      "ndm_flaps": "Network link flapping",
+      "ndm_bandwidth": "Interface bandwidth utilisation",
+      "ndm_errors": "Interface error rate",
+      "ndm_discards": "Interface discard rate",
+      "ndm_speed_degraded": "Interface speed degraded",
+      "ndm_cpu": "Network device CPU",
+      "ndm_memory": "Network device memory",
+      "ndm_hardware": "Network device hardware",
+      "ndm_reboot": "Network device restarted",
+      "ndm_bgp_peer_down": "BGP peer down",
+      "ndm_ha": "High availability",
+      "ndm_ups": "UPS",
+      "ndm_collection": "Network collection status",
+      "ndm_trap": "Selected SNMP trap received"
+    }
+  },
+  "collection": {
+    "title": "Collection status",
+    "hint": "Each collection item with its last result and, when it fails, the reason and what to check.",
+    "runnerOff": "Network collection is turned off on this server; nothing is collected.",
+    "none": "No collection item",
+    "off": "Off",
+    "budgetInARow_one": "over its interval {{count, number}} time in a row",
+    "budgetInARow_other": "over its interval {{count, number}} times in a row",
+    "col": {
+      "item": "Item",
+      "status": "State",
+      "reason": "Reason",
+      "lastRun": "Last run",
+      "lastSuccess": "Last success",
+      "duration": "Duration",
+      "interval": "Interval",
+      "requests": "Requests",
+      "varbinds": "Values",
+      "batch": "Batch size",
+      "facts": "Details"
+    }
+  },
+  "interface": {
+    "back": "Back to the device",
+    "facts": "Interface facts",
+    "device": "Device",
+    "alias": "Alias",
+    "descr": "Description",
+    "index": "ifIndex",
+    "type": "Type",
+    "speed": "Speed",
+    "traffic": "Traffic now",
+    "mac": "MAC address",
+    "metricGroups": "Metrics",
+    "groupsCore": "Core",
+    "groupsExtended": "Core and extended",
+    "lastSeen": "Last seen",
+    "timeline": "State timeline",
+    "timelineLabel_one": "State timeline with {{count, number}} change",
+    "timelineLabel_other": "State timeline with {{count, number}} changes",
+    "changes_one": "{{count, number}} state change",
+    "changes_other": "{{count, number}} state changes",
+    "notFound": {
+      "title": "Interface not found",
+      "description": "The interface does not exist any more, or its device is not visible to you."
+    }
+  },
+  "profiles": {
+    "title": "Device profiles",
+    "description": "Profiles say which SNMP objects to collect for each kind of device, matched by sysObjectID.",
+    "caption": "Device profiles",
+    "filter": "Profile origin",
+    "origin": {
+      "all": "All",
+      "builtin": "Built-in",
+      "user": "User",
+      "used": "In use"
+    },
+    "builtin": "Built-in",
+    "user": "User",
+    "overrides": "Overrides a built-in profile",
+    "col": {
+      "name": "Profile",
+      "origin": "Origin",
+      "vendor": "Vendor",
+      "type": "Type",
+      "devices": "Devices",
+      "metrics": "Metrics",
+      "match": "sysObjectID patterns",
+      "extends": "Extends",
+      "version": "Version",
+      "description": "Description"
+    },
+    "more_one": "+{{count, number}} more",
+    "more_other": "+{{count, number}} more",
+    "problems_one": "{{count, number}} profile file was skipped:",
+    "problems_other": "{{count, number}} profile files were skipped:",
+    "conflicts": "Built-in profiles that match the same pattern equally:",
+    "reload": "Reload profiles",
+    "reloading": "Reloading…",
+    "reloaded_one": "Reloaded: {{count, number}} profile.",
+    "reloaded_other": "Reloaded: {{count, number}} profiles.",
+    "none": "No profiles",
+    "noMatch": "No profile matches the filter"
+  },
+  "traps": {
+    "title": "SNMP traps",
+    "description": "Notifications that devices sent to Argos. Refreshes every 15 seconds.",
+    "caption": "SNMP traps",
+    "search": "Search traps",
+    "searchPlaceholder": "Trap name, OID or value",
+    "filter": {
+      "severity": "Severity",
+      "allSeverities": "All severities",
+      "match": "Matched by",
+      "allMatches": "Any match"
+    },
+    "severity": {
+      "critical": "Critical",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "match": {
+      "engine_id": "Engine ID",
+      "agent_addr": "Agent address (v1)",
+      "trap_address": "snmpTrapAddress",
+      "source": "Source address",
+      "unmatched": "Unmatched"
+    },
+    "flag": {
+      "source_rewritten": "Source address rewritten by the container gateway",
+      "dedup_summary": "Repeats summarised",
+      "truncated": "Values truncated",
+      "auth_no_priv": "Not encrypted (authNoPriv)",
+      "inform": "Inform (acknowledged)"
+    },
+    "col": {
+      "time": "Time",
+      "severity": "Severity",
+      "trap": "Trap",
+      "device": "Device",
+      "source": "Source",
+      "version": "Version",
+      "varbinds": "Values",
+      "repeat": "Repeats",
+      "flags": "Notes",
+      "count": "Traps",
+      "lastSeen": "Last seen",
+      "lastOid": "Last trap OID"
+    },
+    "unmatched": "Unmatched",
+    "unmatchedOnly": "Unmatched only",
+    "deviceGone": "Device removed",
+    "oneDevice": "One device",
+    "clamped": "Traps are shown for the last 90 days of the time range at most.",
+    "settings": "Trap settings",
+    "listenerOff": "Trap reception is off. An administrator can turn it on in the trap settings.",
+    "listening_one": "Listening on UDP port {{port}}; {{count, number}} trap in the last hour.",
+    "listening_other": "Listening on UDP port {{port}}; {{count, number}} traps in the last hour.",
+    "listenerError": {
+      "bind_failed": "The trap port could not be opened; check that no other process uses it.",
+      "engine_unavailable": "The SNMP engine could not start; SNMPv3 traps and informs cannot be received."
+    },
+    "rewrittenTitle": "Source addresses are rewritten",
+    "rewritten_one": "{{share}} of the last hour's traps ({{count, number}}) came through the container gateway, so their source address is not the device's. Use SNMPv3 (matched by engine ID), the v1 agent address or snmpTrapAddress, or publish the trap port so that the source address is kept.",
+    "rewritten_other": "{{share}} of the last hour's traps ({{count, number}}) came through the container gateway, so their source address is not the device's. Use SNMPv3 (matched by engine ID), the v1 agent address or snmpTrapAddress, or publish the trap port so that the source address is kept.",
+    "unmatchedSources": "Unmatched sources",
+    "unmatchedSourcesHint": "Senders whose traps matched no registered device, since the server started. Register the device or fix its trap source.",
+    "noUnmatched": "No unmatched traps",
+    "none": "No traps in this time range",
+    "noneHint": "Traps of the devices you can see appear here.",
+    "noneHintAdmin": "Traps appear here once trap reception is on and devices send to this server.",
+    "noMatch": "No trap matches the filters",
+    "detail": "Trap",
+    "detailGone": "This trap is not available any more",
+    "detailGoneHint": "It may be older than the trap retention, or its device is not visible to you.",
+    "oid": "Trap OID",
+    "matchedBy": "Matched by",
+    "engineId": "Engine ID",
+    "uptime": "Device uptime",
+    "v1": {
+      "enterprise": "Enterprise",
+      "agent": "Agent address",
+      "generic": "Generic trap",
+      "specific": "Specific trap"
+    },
+    "varbinds": "Values",
+    "noVarbinds": "No values",
+    "varbind": {
+      "oid": "OID",
+      "name": "Name",
+      "type": "Type",
+      "value": "Value"
+    }
+  },
+  "admin": {
+    "title": "Network devices",
+    "description": "Devices, SNMP credentials, discovery, trap reception and recommended alert rules. Every change is audited.",
+    "openNetwork": "Open the network list",
+    "tabs": "Network administration",
+    "tab": {
+      "devices": "Devices",
+      "credentials": "Credentials",
+      "discovery": "Discovery",
+      "traps": "Traps",
+      "rules": "Alert rules"
+    },
+    "devices": {
+      "title": "Devices",
+      "hint": "Register devices one by one or from a CSV file. The connection test checks the address, the credential and the profile before you save.",
+      "add": "Register a device",
+      "import": "Import CSV",
+      "search": "Search devices",
+      "col": {
+        "name": "Name",
+        "address": "Address",
+        "namespace": "Namespace",
+        "state": "State",
+        "credential": "Credential",
+        "profile": "Profile",
+        "source": "Added by",
+        "actions": "Actions"
+      },
+      "learnt": "learnt",
+      "auto": "Automatic",
+      "none": "No devices registered",
+      "noneHint": "Register a device, import a CSV file, or add a discovery range.",
+      "deleteTitle": "Remove this device?",
+      "deleteImpact": "Collection stops and the device disappears from the lists. Collected metrics stay until their retention ends."
+    },
+    "form": {
+      "addTitle": "Register a device",
+      "editTitle": "Change the device",
+      "address": "Address",
+      "addressHelp": "IPv4 or IPv6 address (no host names).",
+      "port": "SNMP port",
+      "namespace": "Namespace",
+      "namespaceHelp": "Separates overlapping private address ranges; leave it as is otherwise.",
+      "name": "Name",
+      "nameHelp": "Leave empty to use the device's sysName.",
+      "credential": "Credential",
+      "credentialAuto": "Automatic (by scope and priority)",
+      "credentialHelp": "Automatic tries the credentials whose scope includes the address, by priority, and keeps the one that answers.",
+      "profile": "Profile",
+      "profileAuto": "Automatic (by sysObjectID)",
+      "profileHelp": "Pin a profile only when automatic matching picks the wrong one.",
+      "ping": "Ping",
+      "tcpPorts": "TCP ports for ping",
+      "enabled": "Collect from this device",
+      "advanced": "Advanced: items, interface rules and tags",
+      "itemEnabled": "Collect {{item}}",
+      "itemInterval": "Interval of {{item}}",
+      "regexHelp": "Regular expressions, one per line.",
+      "typesHelp": "ifType numbers separated by commas (for example 6, 161).",
+      "tags": "Tags",
+      "tagsHelp": "key:value, one per line.",
+      "teams": "Teams",
+      "teamsHelp": "Members of these teams see the device, its interfaces and its traps. Administrators and users of every application see every device.",
+      "teamsSearch": "Search teams",
+      "noTeams": "No teams yet. Teams are created in Administration › Teams.",
+      "teamsFull": "At most {{max}} teams per device.",
+      "addParent": "Add an upstream device",
+      "removeParent": "Remove",
+      "parentsHelp": "While an upstream device is down, the alerts of this device are held back (at most 8 upstream devices).",
+      "error": {
+        "required": "Required.",
+        "ip_literal": "Enter an IPv4 or IPv6 address.",
+        "port": "Enter a port from 1 to 65535.",
+        "tag": "Use key:value with letters, digits, '_', '.', '-' or '/'.",
+        "tcp_ports": "Enter ports from 1 to 65535, separated by commas.",
+        "types": "Enter ifType numbers separated by commas."
+      }
+    },
+    "import": {
+      "title": "Import devices from CSV",
+      "help": "Paste CSV with the header {{header}}. teams is optional: team names separated by ';' (a row naming an unknown team is refused). At most {{max}} rows; check first, then import.",
+      "check": "Check",
+      "run_one": "Import {{count, number}} device",
+      "run_other": "Import {{count, number}} devices",
+      "rows_one": "{{count, number}} row",
+      "rows_other": "{{count, number}} rows",
+      "tooMany_one": "{{count, number}} row is more than the {{max}} allowed.",
+      "tooMany_other": "{{count, number}} rows are more than the {{max}} allowed.",
+      "checked": "Checked {{rows, number}} rows: {{refused, number}} refused.",
+      "created_one": "Imported {{count, number}} device; {{refused, number}} rows refused.",
+      "created_other": "Imported {{count, number}} devices; {{refused, number}} rows refused.",
+      "refusedRows": "Refused rows",
+      "row": "Row",
+      "reason": "Reason"
+    }
+  },
+  "test": {
+    "run": "Test the connection",
+    "running": "Testing…",
+    "help": "Sends SNMP requests to this address only, with the chosen credential (or each credential in scope).",
+    "ok": "The device answered.",
+    "failed": "The test failed.",
+    "step": {
+      "address": "Address allowed",
+      "scope": "Credential in scope",
+      "engine": "SNMPv3 engine discovery",
+      "system": "System information",
+      "profile": "Profile match",
+      "sample": "Sample collection"
+    },
+    "suggestion": "Decryption worked with {{protocol}}: use that privacy protocol in the credential.",
+    "missing_one": "{{count, number}} object of the profile is missing on the device.",
+    "missing_other": "{{count, number}} objects of the profile are missing on the device."
+  },
+  "credentials": {
+    "title": "SNMP credentials",
+    "hint": "Communities and passphrases are write-only: they are never shown again, logged or audited. A credential is used only for addresses in its scope.",
+    "add": "Add a credential",
+    "addTitle": "Add a credential",
+    "editTitle": "Change the credential",
+    "col": {
+      "name": "Name",
+      "version": "Version and security",
+      "protocols": "Protocols",
+      "user": "User",
+      "scope": "Scope",
+      "usage": "Used for",
+      "priority": "Priority",
+      "devices": "Devices",
+      "warnings": "Warnings"
+    },
+    "name": "Name",
+    "version": "SNMP version",
+    "community": "Community",
+    "user": "User name",
+    "context": "Context name",
+    "auth": "Authentication protocol",
+    "authPassphrase": "Authentication passphrase",
+    "priv": "Privacy protocol",
+    "privPassphrase": "Privacy passphrase",
+    "noPrivacy": "no privacy",
+    "weak": "weak",
+    "stored": "Stored (unchanged)",
+    "keepSecret": "Leave empty to keep the stored secret.",
+    "scope": "Scope",
+    "scopeHelp": "Address ranges in CIDR notation, one per line (for example 10.20.0.0/16).",
+    "usage": {
+      "poll": "Polling",
+      "trap": "Trap reception"
+    },
+    "priorityHelp": "Lower numbers are tried first.",
+    "warning": {
+      "v2c_plaintext": {
+        "short": "Plain text",
+        "long": "SNMPv2c sends the community in plain text; use SNMPv3 with privacy where the device supports it."
+      },
+      "weak_auth": {
+        "short": "Weak authentication",
+        "long": "MD5 and SHA-1 are weak; use SHA-256 or stronger where the device supports it."
+      },
+      "weak_privacy": {
+        "short": "Weak encryption",
+        "long": "DES is weak; use AES where the device supports it."
+      },
+      "v3_no_privacy": {
+        "short": "Not encrypted",
+        "long": "authNoPriv authenticates but does not encrypt; values travel in plain text."
+      }
+    },
+    "error": {
+      "short": "At least 8 characters.",
+      "cidr": "Enter address ranges in CIDR notation, one per line."
+    },
+    "none": "No credentials",
+    "noneHint": "Add an SNMPv3 or SNMPv2c credential before registering devices.",
+    "deleteTitle": "Delete this credential?",
+    "deleteImpact": "Its secrets are deleted. Devices that use it fall back to automatic selection.",
+    "deleteInUse_one": "{{count, number}} device uses this credential; it falls back to automatic selection.",
+    "deleteInUse_other": "{{count, number}} devices use this credential; they fall back to automatic selection."
+  },
+  "discovery": {
+    "title": "Discovery ranges",
+    "hint": "Argos probes each address of a range with the chosen credentials and registers the devices that answer, or lists them for you to register.",
+    "add": "Add a range",
+    "addTitle": "Add a discovery range",
+    "editTitle": "Change the discovery range",
+    "col": {
+      "name": "Name",
+      "cidrs": "Ranges",
+      "addresses": "Addresses",
+      "estimate": "Estimated time",
+      "schedule": "Schedule",
+      "lastRun": "Last run",
+      "options": "Options"
+    },
+    "excluding_one": "excluding {{count, number}} range",
+    "excluding_other": "excluding {{count, number}} ranges",
+    "manual": "Manual",
+    "every_one": "Every hour",
+    "every_other": "Every {{count, number}} hours",
+    "disabled": "Disabled",
+    "autoMonitor": "Monitors new devices",
+    "public": "Public addresses",
+    "run": "Run now",
+    "runs": "Runs",
+    "runsOf": "Runs of {{name}}",
+    "runTitle": "Run discovery now?",
+    "runImpact": "{{name}} probes {{addresses}} addresses at {{pps}} packets per second with {{credentials}} credentials, for about {{duration}}.",
+    "deleteTitle": "Delete this range?",
+    "deleteImpact": "Devices that {{name}} found stay registered.",
+    "runCol": {
+      "started": "Started",
+      "trigger": "Trigger",
+      "status": "State",
+      "probed": "Probed",
+      "found": "Answered",
+      "new": "New",
+      "missing": "Missing",
+      "reason": "Reason"
+    },
+    "status": {
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "schedule": "Schedule"
+    },
+    "results": "Results",
+    "noRuns": "Not run yet",
+    "noResults": "No device answered",
+    "resultCol": {
+      "address": "Address",
+      "sysName": "sysName",
+      "sysDescr": "sysDescr",
+      "outcome": "Result"
+    },
+    "outcome": {
+      "new": "New device",
+      "known": "Already registered",
+      "duplicate": "Same device as another address",
+      "missing": "No longer answers"
+    },
+    "cidrsHelp": "CIDR ranges, one per line (at most 65,536 addresses in all).",
+    "excludes": "Excluded ranges",
+    "excludesHelp": "Addresses that are never probed (CIDR, one per line).",
+    "estimate": "{{addresses}} addresses, about {{duration}}.",
+    "estimateUnknown": "Enter valid ranges to see the address count.",
+    "pps": "Packets per second",
+    "ppsHelp": "Probes sent per second; keep it low on slow links.",
+    "credentials": "Credentials",
+    "credentialsHelp": "Each address is tried with these credentials in order.",
+    "noCredentials": "No polling credential yet; add one first.",
+    "autoMonitorLabel": "Monitor new devices automatically",
+    "publicLabel": "Allow public addresses",
+    "publicWarning": "The range includes public addresses; make sure they are yours.",
+    "enabledLabel": "Enabled",
+    "error": {
+      "cidr": "Enter CIDR ranges, one per line.",
+      "pps": "Enter a number from 1 to 9999.",
+      "tooLarge": "At most {{max}} addresses per range."
+    },
+    "none": "No discovery ranges",
+    "noneHint": "Add a range to find SNMP devices in a subnet."
+  },
+  "trapAdmin": {
+    "listener": "Trap listener",
+    "openTraps": "Open the trap list",
+    "off": "Trap reception is off.",
+    "listening": "Listening on {{bind}}, UDP port {{port}}.",
+    "notListening": "Trap reception is on but the listener is not running.",
+    "storeFailing_one": "Storing traps fails; {{count, number}} trap is waiting.",
+    "storeFailing_other": "Storing traps fails; {{count, number}} traps are waiting.",
+    "rewritten_one": "{{share}} of the last hour's {{total}} traps ({{count, number}}) came through the container gateway: their source address was rewritten, so only SNMPv3 engine IDs, v1 agent addresses and snmpTrapAddress can match them to devices.",
+    "rewritten_other": "{{share}} of the last hour's {{total}} traps ({{count, number}}) came through the container gateway: their source address was rewritten, so only SNMPv3 engine IDs, v1 agent addresses and snmpTrapAddress can match them to devices.",
+    "engineId": "Argos engine ID",
+    "copyEngineId": "Copy the engine ID",
+    "engineIdHelp": "Devices that send SNMPv3 informs must use this engine ID for the trap user.",
+    "address": "Bind address",
+    "definitions": "Trap definitions",
+    "queue": "Waiting",
+    "lastHour": "Last hour",
+    "results": "Received since the server started",
+    "result": "Result",
+    "total": "Count",
+    "resultOf": {
+      "accepted": "Accepted",
+      "deduplicated": "Repeats summarised",
+      "rate_limited": "Rate limited",
+      "too_big": "Too big",
+      "auth_failed": "Authentication failed",
+      "unknown_community": "Unknown community",
+      "malformed": "Malformed",
+      "queue_full": "Queue full",
+      "store_failed": "Store failed"
+    },
+    "definitionErrors_one": "{{count, number}} trap definition was skipped:",
+    "definitionErrors_other": "{{count, number}} trap definitions were skipped:",
+    "settings": "Settings",
+    "enabled": "Receive traps",
+    "retention": "Keep traps (days)",
+    "retentionRange": "Enter {{min}} to {{max}} days.",
+    "retentionNotApplied": "The new retention was saved but the database has not applied it yet; it is retried.",
+    "privacy": "Collected device strings",
+    "privacyHelp": "Masked hides personal data (names, phone numbers, e-mail addresses) before storing. Off does not collect.",
+    "privacyField": {
+      "if_alias": "Interface aliases and neighbour port descriptions",
+      "sys_contact": "sysContact",
+      "sys_location": "sysLocation",
+      "trap_varbinds": "Trap values"
+    },
+    "privacyMode": {
+      "off": "Off",
+      "masked": "Masked",
+      "plain": "Plain"
+    },
+    "overrides": "Trap overrides",
+    "overridesHelp": "Change the severity of a trap OID, or ignore it (counted, not stored).",
+    "noOverrides": "No overrides",
+    "oid": "Trap OID",
+    "definition": "Definition",
+    "noDefinition": "No definition",
+    "severity": "Severity",
+    "severityOf": "Severity of {{oid}}",
+    "keepSeverity": "As defined",
+    "ignored": "Ignored",
+    "ignore": "Ignore",
+    "addOid": "Trap OID to add",
+    "oidInvalid": "Enter a numeric OID (for example 1.3.6.1.6.3.1.1.5.3).",
+    "oidDuplicate": "This OID is in the list already.",
+    "overridesMax": "At most {{max}} overrides."
+  }
+}

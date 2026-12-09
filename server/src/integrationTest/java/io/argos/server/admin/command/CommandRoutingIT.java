@@ -22,7 +22,6 @@ import io.argos.server.testing.fakeagent.AgentTokens;
 import io.argos.server.testing.fakeagent.CommandReplies;
 import io.argos.server.testing.fakeagent.FakeAgent;
 import io.argos.server.testing.fakeagent.HelloResult;
-import io.grpc.ManagedChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -71,7 +70,6 @@ class CommandRoutingIT {
 
   private static ServerTestEnvironment env;
   private static ArgosTestServer server;
-  private static ManagedChannel channel;
   private static ApiTestClient operator;
   private static ApiTestClient admin;
   private static String appName;
@@ -88,7 +86,6 @@ class CommandRoutingIT {
     p.put("argos.ratelimit.api-per-user-per-second", "100000");
     p.put("argos.ratelimit.api-burst-per-user", "100000");
     server = ArgosTestServer.start(env, p);
-    channel = AgentChannels.tls("localhost", server.collectorPort(), env.collectorCaCertificate());
     operator = login(Role.OPERATOR);
     admin = login(Role.ADMIN);
     appName = "cmd-it-" + Long.toHexString(System.nanoTime());
@@ -101,9 +98,6 @@ class CommandRoutingIT {
   @AfterAll
   static void stop() {
     AGENTS.forEach(FakeAgent::close);
-    if (channel != null) {
-      channel.shutdownNow();
-    }
     if (server != null) {
       server.close();
     }
@@ -122,8 +116,14 @@ class CommandRoutingIT {
 
   private static FakeAgent agent(
       String suffix, Function<Command, List<io.argos.proto.v1.CommandResult>> replies) {
+    // One connection per agent, as real agents have: the collector allows 8 concurrent calls per
+    // connection (12 section 3.1), so agents sharing one would queue behind each other's session
+    // streams once eight stay open (T-SV-377b timed out its ninth call).
     FakeAgent a =
-        FakeAgent.builder(channel)
+        FakeAgent.builder(
+                AgentChannels.tls(
+                    "localhost", server.collectorPort(), env.collectorCaCertificate()))
+            .ownsChannel(true)
             .token(token.token())
             .appName(appName)
             .instanceName(appName + "-" + suffix + ":8080")
@@ -395,5 +395,201 @@ class CommandRoutingIT {
               assertThat(row.reason()).isEqualTo(reason);
               assertThat(row.after()).matches("(?s).*\"instance_id\":\\s*" + instanceId + "\\b.*");
             });
+  }
+
+  // --- active_profile (T-SV-377, ADR-0011 C-319, 12 §5.14.4) ----------------------------------
+
+  /** An active snapshot of {@code agent} holding one running transaction; returns its tx id. */
+  private static long running(FakeAgent agent) {
+    long now = agent.clock().nowMs();
+    io.argos.proto.v1.TransactionRecord tx =
+        agent.records().http("GET /api/orders", now - 6_000, 0).build();
+    agent.sendNewDictionaryEntries();
+    var r =
+        agent.sendActive(
+            agent
+                .batches()
+                .active(
+                    List.of(
+                        agent
+                            .records()
+                            .active(tx, io.argos.proto.v1.ActiveState.IN_SQL, now)
+                            .build()),
+                    1));
+    assertThat(r.ackStatus()).as(r.toString()).isEqualTo(io.argos.proto.v1.AckStatus.ACK_OK);
+    return tx.getTxId();
+  }
+
+  /** The agent's JSON of 11 §8.2 for {@code txId}: one closed HTTP step, one running SQL step. */
+  private static String profileJson(FakeAgent agent, long txId, String detail) {
+    long host = agent.records().id(io.argos.proto.v1.DictionaryKind.HOST, "http://pay.example:80");
+    long sql =
+        agent.records().id(io.argos.proto.v1.DictionaryKind.SQL_TEXT, "select * from orders");
+    agent.sendNewDictionaryEntries();
+    return "{\"tx_id\":\""
+        + Long.toUnsignedString(txId)
+        + "\",\"captured_at_ms\":"
+        + agent.clock().nowMs()
+        + ",\"elapsed_ms\":6000,\"approximate\":true,\"total_steps\":2,"
+        + "\"summarized\":false,\"truncated\":false,\"steps\":["
+        + "{\"seq\":1,\"parent_seq\":0,\"type\":\"HTTP\",\"start_offset_us\":1000,"
+        + "\"elapsed_us\":40000,\"fetch_us\":0,\"running\":false,\"name_id\":\""
+        + Long.toUnsignedString(host)
+        + "\",\"target_id\":\""
+        + Long.toUnsignedString(host)
+        + "\",\"rows\":0,\"status\":200,\"failure\":0,\"error\":false,"
+        + "\"detail\":\"GET pay.example/v1/x\",\"batch_size\":0,\"repeat_count\":1},"
+        + "{\"seq\":2,\"parent_seq\":0,\"type\":\"SQL\",\"start_offset_us\":100000,"
+        + "\"elapsed_us\":5900000,\"fetch_us\":0,\"running\":true,\"name_id\":\""
+        + Long.toUnsignedString(sql)
+        + "\",\"target_id\":\"0\",\"rows\":0,\"status\":0,\"failure\":0,"
+        + "\"error\":false,\"detail\":\""
+        + detail
+        + "\",\"batch_size\":0,\"repeat_count\":1}]}";
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-377a T-SV-377c active_profile: viewer 403, a transaction outside the latest snapshot 409"
+          + " not_active, then the round trip: tx_id delivered, result stored encrypted and read"
+          + " back with names, approximate and the running step, never as raw text")
+  void activeProfileRoundTrip() throws Exception {
+    String[] payload = new String[1];
+    FakeAgent agent = agent("profile", c -> CommandReplies.json(c, payload[0], false, 3));
+    ApiTestClient viewer = login(Role.VIEWER);
+    ApiResponse refused =
+        viewer.post(
+            "/api/v1/instances/" + agent.instanceId() + "/commands",
+            "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\"1\"}}");
+    assertThat(refused.status()).as(refused.toString()).isEqualTo(403);
+    ApiResponse outside =
+        operator.post(
+            "/api/v1/instances/" + agent.instanceId() + "/commands",
+            "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\"12345\"}}");
+    assertThat(outside.status()).as(outside.toString()).isEqualTo(409);
+    assertThat(outside.json().path("error").path("code").asString()).isEqualTo("invalid_state");
+    assertThat(outside.body()).contains("not_active");
+    ApiResponse noArgs =
+        operator.post(
+            "/api/v1/instances/" + agent.instanceId() + "/commands",
+            "{\"type\":\"active_profile\"}");
+    assertThat(noArgs.status()).isEqualTo(400);
+
+    long txId = running(agent);
+    payload[0] = profileJson(agent, txId, "1='" + SENTINEL + "'");
+    UUID id =
+        request(
+            operator,
+            agent.instanceId(),
+            "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\""
+                + Long.toUnsignedString(txId)
+                + "\"}}");
+    Command command =
+        agent.awaitServerMessage(ServerMessage::hasCommand, WAIT).orElseThrow().getCommand();
+    assertThat(command.getType()).isEqualTo(CommandType.ACTIVE_PROFILE);
+    assertThat(command.getArgsMap()).containsEntry("tx_id", Long.toUnsignedString(txId));
+    awaitStatus(operator, id, "done");
+
+    Object[] stored = storedResult(id).orElseThrow();
+    String body = new String((byte[]) stored[0], StandardCharsets.ISO_8859_1);
+    assertThat(body).startsWith("v1:").doesNotContain(SENTINEL).doesNotContain("running");
+
+    for (String format : List.of("json", "text")) {
+      ApiResponse result = operator.get("/api/v1/commands/" + id + "/result?format=" + format);
+      assertThat(result.status()).as(result.toString()).isEqualTo(200);
+      JsonNode data = result.json().path("data");
+      assertThat(data.path("type").asString()).isEqualTo("active_profile");
+      assertThat(data.path("text").isNull() || data.path("text").isMissingNode()).isTrue();
+      JsonNode profile = data.path("active_profile");
+      assertThat(profile.path("approximate").asBoolean()).isTrue();
+      assertThat(profile.path("tx_id").asString()).isEqualTo(Long.toUnsignedString(txId));
+      assertThat(profile.path("steps").size()).isEqualTo(2);
+      JsonNode http = profile.path("steps").get(0);
+      assertThat(http.path("name").asString()).isEqualTo("http://pay.example:80");
+      assertThat(http.path("running").asBoolean()).isFalse();
+      assertThat(http.path("elapsed_ms").asLong()).isEqualTo(40);
+      JsonNode sql = profile.path("steps").get(1);
+      assertThat(sql.path("running").asBoolean()).isTrue();
+      assertThat(sql.path("sql").asString()).isEqualTo("select * from orders");
+      assertThat(sql.path("elapsed_ms").asLong()).isEqualTo(5_900);
+    }
+    assertThat(AuditLog.rows(env, "COMMAND_RESULT_VIEWED"))
+        .anySatisfy(row -> assertThat(row.targetId()).isEqualTo(id.toString()));
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-377b active_profile: one in flight per instance (409), a 1 s server cooldown after the"
+          + " agent started one (429 cooldown)")
+  void activeProfileLimits() throws Exception {
+    String[] payload = new String[1];
+    boolean[] answer = {false};
+    FakeAgent agent =
+        agent(
+            "profile-limits",
+            c -> answer[0] ? CommandReplies.json(c, payload[0], false, 1) : List.of());
+    long txId = running(agent);
+    payload[0] = profileJson(agent, txId, "");
+    String body =
+        "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\""
+            + Long.toUnsignedString(txId)
+            + "\"}}";
+    UUID first = request(operator, agent.instanceId(), body);
+    assertThat(agent.awaitServerMessage(ServerMessage::hasCommand, WAIT)).isPresent();
+    // The request order of 12 §6.1 checks the cooldown before the one-in-flight rule: within the
+    // first second the 1 s cooldown answers (429), on a slow machine the in-flight rule already.
+    ApiResponse early =
+        operator.post("/api/v1/instances/" + agent.instanceId() + "/commands", body);
+    assertThat(early.status()).as(early.toString()).isIn(409, 429);
+    // Past the cooldown the first one is still in flight (the agent never answers): 409.
+    Thread.sleep(1_100);
+    ApiResponse busy = operator.post("/api/v1/instances/" + agent.instanceId() + "/commands", body);
+    assertThat(busy.status()).as(busy.toString()).isEqualTo(409);
+    assertThat(busy.json().path("error").path("code").asString()).isEqualTo("invalid_state");
+    assertThat(first).isNotNull();
+
+    answer[0] = true;
+    FakeAgent quick = agent("profile-quick", c -> CommandReplies.json(c, payload[0], false, 1));
+    long quickTx = running(quick);
+    payload[0] = profileJson(quick, quickTx, "");
+    String quickBody =
+        "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\""
+            + Long.toUnsignedString(quickTx)
+            + "\"}}";
+    UUID done = request(operator, quick.instanceId(), quickBody);
+    awaitStatus(operator, done, "done");
+    ApiResponse cooling =
+        operator.post("/api/v1/instances/" + quick.instanceId() + "/commands", quickBody);
+    assertThat(cooling.status()).as(cooling.toString()).isIn(202, 429);
+    if (cooling.status() == 429) {
+      assertThat(cooling.header("Retry-After")).isPresent();
+    }
+    Thread.sleep(1_100);
+    ApiResponse later =
+        operator.post("/api/v1/instances/" + quick.instanceId() + "/commands", quickBody);
+    assertThat(later.status()).as(later.toString()).isEqualTo(202);
+  }
+
+  @Test
+  @DisplayName("T-SV-377d the agent's not_active and not_found come back as the command's error")
+  void activeProfileFailures() throws Exception {
+    String[] reason = {"failed: IllegalStateException: not_active"};
+    FakeAgent agent = agent("profile-ended", c -> CommandReplies.failed(c, reason[0]));
+    long txId = running(agent);
+    String body =
+        "{\"type\":\"active_profile\",\"args\":{\"tx_id\":\""
+            + Long.toUnsignedString(txId)
+            + "\"}}";
+    UUID ended = request(operator, agent.instanceId(), body);
+    JsonNode failed = awaitStatus(operator, ended, "failed");
+    assertThat(failed.path("error").asString()).isEqualTo("not_active");
+
+    Thread.sleep(1_100);
+    reason[0] = "failed: IllegalStateException: not_found";
+    UUID unknown = request(operator, agent.instanceId(), body);
+    assertThat(awaitStatus(operator, unknown, "failed").path("error").asString())
+        .isEqualTo("not_found");
+    ApiResponse result = operator.get("/api/v1/commands/" + unknown + "/result");
+    assertThat(result.status()).isEqualTo(409);
   }
 }

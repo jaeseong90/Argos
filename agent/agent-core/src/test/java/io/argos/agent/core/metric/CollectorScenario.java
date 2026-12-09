@@ -35,6 +35,9 @@ final class CollectorScenario implements AutoCloseable {
   /** Keeps the busy loop of the agent thread from being optimised away. */
   volatile long busyResult;
 
+  /** The connection object of the scenario's leaked borrow (kept reachable). */
+  final Object leaked = new Object();
+
   CollectorScenario() throws Exception {
     counters.setModuleNames(new String[] {"servlet", "jdbc"});
     runtime = TraceRuntime.create(AgentConfig.of(Collections.<String, String>emptyMap()), counters);
@@ -59,16 +62,22 @@ final class CollectorScenario implements AutoCloseable {
     endpoint.setMaxConnections(123);
     endpoint.createExecutor();
     runtime.tracerImpl().connectors().register(endpoint);
-    // C-279 (7): one HTTP transaction so that argos_http_inflight_max is reported.
+    // C-279 (7): one HTTP transaction so that argos_http_inflight_max is reported. ADR-0011 C-310:
+    // it borrows a connection of the pool and ends without closing it, so that
+    // jdbc_resource_issues_total and jdbc_connections_held_long are reported.
+    io.argos.agent.bootstrap.TraceContext scenarioTx =
+        runtime.tracerImpl().begin(io.argos.agent.bootstrap.Kind.HTTP, "/scenario", 0L);
     runtime
         .tracerImpl()
-        .end(
-            runtime.tracerImpl().begin(io.argos.agent.bootstrap.Kind.HTTP, "/scenario", 0L),
-            200,
-            null,
-            null,
-            null,
-            1_000L);
+        .jdbcBorrow(
+            scenarioTx,
+            dataSource,
+            leaked,
+            runtime.tracerImpl().poolNameId(dataSource),
+            0L,
+            -1,
+            0L);
+    runtime.tracerImpl().end(scenarioTx, 200, null, null, null, 1_000L);
 
     PoolWaitSource waits =
         new PoolWaitSource() {

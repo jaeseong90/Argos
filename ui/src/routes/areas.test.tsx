@@ -2,8 +2,8 @@
 //
 // The area navigation of ADR-0011 C-293, C-295 (5) (docs/15 §3.2, §3.3): T-UI-150 the menu areas
 // and their items per role (an expectation table written from docs/16 §7.10 and docs/15 §3.3, not
-// read from the registry), infrastructure hidden until stage 3, one-screen areas without a
-// heading; T-UI-151 the area and the entity selector of every route; T-UI-152 the top bar's entity
+// read from the registry), infrastructure opened with the network screens (C-307), one-screen
+// areas without a heading; T-UI-151 the area and the entity selector of every route; T-UI-152 the top bar's entity
 // selector per area (application, database, none) with environment, team and time global;
 // T-UI-155 keyboard and screen-reader behaviour of the menu; T-UI-156 application screens on a
 // route without an application open the most recently used one; T-UI-157 the 1366×768 menu
@@ -26,7 +26,7 @@ import enShell from '../locales/en/shell.json';
 import type { AppAccess, Role } from '../state/authStore';
 import { can } from '../state/permissions';
 
-import { AREAS, entitySelectorOf, HIDDEN_AREAS, type Area } from './areas';
+import { AREAS, DEFAULT_FOLDED_AREAS, entitySelectorOf, HIDDEN_AREAS, type Area } from './areas';
 import { SCREENS, screenById } from './screens';
 import { fallbackApp, menuAreas } from './SideMenu';
 
@@ -64,6 +64,7 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'reports',
   ],
   databases: ['databases'],
+  infrastructure: ['network'],
   logs: ['logs'],
   alerts: ['alerts', 'incidents', 'slos', 'alert-routing', 'alert-maintenance'],
   dashboards: ['dashboards', 'metrics'],
@@ -88,6 +89,7 @@ const ADMIN: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'admin-pending',
     'admin-instances',
     'admin-integrations',
+    'admin-network',
     'admin-tokens',
     'admin-config',
     'admin-users',
@@ -116,10 +118,19 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
     expect(Object.keys(menuOf(role))).toEqual(AREAS.filter((area) => expected[area] !== undefined));
   });
 
-  it('T-UI-150 infrastructure stays hidden until stage 3, even if a screen named the area', () => {
-    expect(HIDDEN_AREAS.has('infrastructure')).toBe(true);
-    expect(menuOf('admin').infrastructure).toBeUndefined();
-    expect(SCREENS.filter((s) => s.area === 'infrastructure')).toEqual([]);
+  it('T-UI-150 infrastructure is open with the network screens, one menu item "Network" (C-307 PD-6)', () => {
+    expect(HIDDEN_AREAS.has('infrastructure')).toBe(false);
+    expect(menuOf('viewer').infrastructure).toEqual(['network']);
+    expect(SCREENS.filter((s) => s.area === 'infrastructure').map((s) => s.id)).toEqual([
+      'network',
+      'network-device',
+      'network-interface',
+      'network-traps',
+      'network-profiles',
+    ]);
+    // Network administration is an administrator's item of the administration area.
+    expect(menuOf('operator').admin).not.toContain('admin-network');
+    expect(screenById('admin-network').area).toBe('admin');
   });
 
   it('T-UI-150 a listed viewer does not see the routing screen (all-scope only, C-276)', () => {
@@ -141,12 +152,13 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'overview',
       'apm',
       'databases',
+      'infrastructure',
       'logs',
       'alerts',
       'dashboards',
       'admin',
     ]);
-    for (const area of ['overview', 'databases', 'logs']) {
+    for (const area of ['overview', 'databases', 'infrastructure', 'logs']) {
       const group = groups.find((g) => g.dataset.area === area);
       expect(group?.querySelector('.side-menu__heading')).toBeNull();
       expect(group?.querySelectorAll('a.side-menu__link')).toHaveLength(1);
@@ -186,6 +198,11 @@ describe('T-UI-151 area and entity selector of every route', () => {
     'error-detail': 'apm',
     databases: 'databases',
     database: 'databases',
+    network: 'infrastructure',
+    'network-device': 'infrastructure',
+    'network-interface': 'infrastructure',
+    'network-traps': 'infrastructure',
+    'network-profiles': 'infrastructure',
     logs: 'logs',
     alerts: 'alerts',
     incident: 'alerts',
@@ -196,6 +213,7 @@ describe('T-UI-151 area and entity selector of every route', () => {
     metrics: 'dashboards',
     'admin-apps': 'admin',
     'admin-integrations': 'admin',
+    'admin-network': 'admin',
     account: null,
     search: null,
     about: null,
@@ -228,7 +246,16 @@ describe('T-UI-151 area and entity selector of every route', () => {
     expect(selector('logs')).toBe('app');
     expect(selector('databases')).toBe('database');
     expect(selector('database')).toBe('database');
-    for (const id of ['overview', 'alerts', 'dashboards', 'metrics', 'admin-apps', 'account']) {
+    for (const id of [
+      'overview',
+      'alerts',
+      'dashboards',
+      'metrics',
+      'admin-apps',
+      'account',
+      'network',
+      'network-device',
+    ]) {
       expect(selector(id), id).toBeNull();
     }
     // The not-found page: the application selector under /apps/:appId only.
@@ -498,7 +525,7 @@ describe('T-UI-157 1366×768 layout of the area menu', () => {
   const HINT_LINE = 18;
 
   function menuHeight(role: Role, hintLines: number): number {
-    const folded = new Set<Area>(['alerts', 'admin']);
+    const folded = DEFAULT_FOLDED_AREAS;
     const areas = menuAreas((s) => can(s.permission, role, [], ALL));
     let height = 0;
     areas.forEach(({ area, items }, index) => {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.argos.proto.v1.ServerMessage;
 import io.argos.proto.v1.SessionClose;
 import io.argos.server.api.apps.InstanceStates;
+import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.ServerBuild;
 import io.argos.server.session.AgentSession;
 import io.argos.server.session.AppRef;
@@ -61,23 +62,30 @@ class OverviewServiceTest {
   }
 
   @Test
-  @DisplayName("T-SV-022 the worst instance state wins: DOWN > STALE > WARN > UP")
+  @Tag("req:C-321")
+  @DisplayName("T-SV-395a the worst instance state wins: DOWN > STALE > BUSY > WARN > UP")
   void worstStateWins() {
     assertThat(summarize(Map.of(1, "UP", 2, "WARN")).status()).isEqualTo("WARN");
     assertThat(summarize(Map.of(1, "UP", 2, "WARN", 3, "STALE")).status()).isEqualTo("STALE");
+    assertThat(summarize(Map.of(1, "UP", 2, "WARN", 3, "BUSY")).status()).isEqualTo("BUSY");
+    assertThat(summarize(Map.of(1, "BUSY", 2, "STALE")).status()).isEqualTo("STALE");
+    assertThat(summarize(Map.of(1, "BUSY", 2, "DOWN")).status()).isEqualTo("DOWN");
+    assertThat(summarize(Map.of(1, "BUSY")).status()).isEqualTo("BUSY");
     assertThat(summarize(Map.of(1, "UP", 2, "WARN", 3, "STALE", 4, "DOWN")).status())
         .isEqualTo("DOWN");
     assertThat(summarize(Map.of(1, "STALE", 2, "DOWN")).status()).isEqualTo("DOWN");
     assertThat(summarize(Map.of(1, "WARN")).status()).isEqualTo("WARN");
     assertThat(summarize(Map.of(1, "STALE")).status()).isEqualTo("STALE");
     // Order does not matter.
-    List<String> order = List.of("DOWN", "UP", "STALE", "WARN");
+    List<String> order = List.of("DOWN", "UP", "STALE", "BUSY", "WARN");
     for (int shift = 0; shift < order.size(); shift++) {
       List<String> rotated = new ArrayList<>(order.subList(shift, order.size()));
       rotated.addAll(order.subList(0, shift));
       assertThat(InstanceStates.worst(rotated)).as(rotated.toString()).isEqualTo("DOWN");
     }
     assertThat(InstanceStates.worst(List.of("WARN", "UP", "STALE"))).isEqualTo("STALE");
+    assertThat(InstanceStates.worst(List.of("WARN", "BUSY", "UP"))).isEqualTo("BUSY");
+    assertThat(InstanceStates.worst(List.of("BUSY", "STALE", "WARN"))).isEqualTo("STALE");
     assertThat(InstanceStates.worst(List.of("UP", "WARN", "UP"))).isEqualTo("WARN");
   }
 
@@ -90,9 +98,12 @@ class OverviewServiceTest {
   }
 
   @Test
-  @DisplayName("T-SV-022 up counts the instances in UP or WARN, never STALE or DOWN")
+  @Tag("req:C-321")
+  @DisplayName("T-SV-395b up counts the instances in UP or WARN, never BUSY, STALE or DOWN")
   void upCountsUpAndWarn() {
     assertThat(summarize(Map.of(1, "UP", 2, "WARN", 3, "STALE", 4, "DOWN")).up()).isEqualTo(2);
+    assertThat(summarize(Map.of(1, "UP", 2, "WARN", 3, "BUSY")).up()).isEqualTo(2);
+    assertThat(InstanceStates.countsAsUp("BUSY")).isFalse();
     assertThat(summarize(Map.of(1, "WARN", 2, "WARN")))
         .isEqualTo(new InstanceStates.Summary("WARN", 2));
     assertThat(summarize(Map.of(1, "STALE", 2, "DOWN")).up()).isZero();
@@ -122,7 +133,8 @@ class OverviewServiceTest {
             new OneSession(live),
             new ServerBuild("1.0.0", null, null),
             Clock.fixed(Instant.ofEpochMilli(now), ZoneOffset.UTC),
-            new StaticListableBeanFactory().getBeanProvider(InstanceStateTracker.class));
+            new StaticListableBeanFactory().getBeanProvider(InstanceStateTracker.class),
+            new StaticListableBeanFactory().getBeanProvider(ArgosProperties.class));
     assertThat(states.state(11)).isEqualTo("UP");
     assertThat(states.state(12)).isEqualTo("DOWN");
     assertThat(states.summarize(List.of(11))).isEqualTo(new InstanceStates.Summary("UP", 1));

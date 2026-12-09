@@ -220,6 +220,34 @@ public record AlertNotification(
     /** An escalation step: nobody acknowledged or resolved the alert in time (C-285 (3)). */
     public static final String NOTICE_ESCALATION = "escalation";
 
+    /**
+     * RESOLVED of an instance alert: the recovering heartbeat reported a GC pause covering the gap
+     * (12 §4.2 {@code confirmed_cause gc_pause}, ADR-0011 C-320).
+     */
+    public static final String NOTICE_CONFIRMED_GC_PAUSE = "confirmed_gc_pause";
+
+    /** RESOLVED of an instance alert: a stall of the agent's watch tick covered the gap. */
+    public static final String NOTICE_CONFIRMED_STALL = "confirmed_stall";
+
+    /** RESOLVED of an instance alert: the agent came back with a new session. */
+    public static final String NOTICE_CONFIRMED_RECONNECT = "confirmed_reconnect";
+
+    /**
+     * The notice of a RESOLVED instance alert for a recovery's {@code confirmed_cause} ({@code
+     * gc_pause}, {@code stall}, {@code reconnect}); null for {@code unknown} or none.
+     */
+    public static String confirmedNotice(String confirmedCause) {
+      if (confirmedCause == null) {
+        return null;
+      }
+      return switch (confirmedCause) {
+        case "gc_pause" -> NOTICE_CONFIRMED_GC_PAUSE;
+        case "stall" -> NOTICE_CONFIRMED_STALL;
+        case "reconnect" -> NOTICE_CONFIRMED_RECONNECT;
+        default -> null;
+      };
+    }
+
     /** Validates and copies; refuses a variable outside {@link #VARIABLES}. */
     public Item {
       Objects.requireNonNull(eventId, "eventId");

@@ -60,7 +60,7 @@ export function OverviewTable({
         id: 'status',
         header: t('overview:table.status'),
         value: (row) => row.app.status,
-        // Dot and the abbreviated label ("Not resp.", "응답 없음").
+        // Dot and the abbreviated label ("Suspect", "의심").
         width: 88,
         sortable: false,
         hideable: false,

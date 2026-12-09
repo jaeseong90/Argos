@@ -43,6 +43,13 @@ class TraceabilityIngestTest {
     assertThat(TestIds.find("T-E2E-stats-1 list; T-E2E-service-version-2 p95, T-E2E-admin-20a / T-E2E-040 and T-E2E-common-7"))
       .containsExactly("T-E2E-stats-1", "T-E2E-service-version-2", "T-E2E-admin-20a", "T-E2E-040", "T-E2E-common-7")
     assertThat(TestIds.find("T-E2E-stats T-E2E-Stats-1 T-E2E-stats- XT-E2E-stats-1 T-E2E-stats-1ab T-E2E--1")).isEmpty()
+    // Named UI IDs of an area's screen tests follow the same grammar (ADR-0011 C-306).
+    assertThat(TestIds.find("T-UI-dbm-3 plans, T-UI-ndm-12a ports and T-UI-130"))
+      .containsExactly("T-UI-dbm-3", "T-UI-ndm-12a", "T-UI-130")
+    assertThat(TestIds.find("T-UI-dbm T-UI-Dbm-1 T-UI-dbm- XT-UI-dbm-1 T-UI-dbm-1ab")).isEmpty()
+    assertThat(TestIds.catalogId("T-UI-ndm-12a")).isEqualTo("T-UI-ndm-12")
+    assertThat(TraceabilityCheck.malformed("T-UI-dbm-3")).isFalse()
+    assertThat(TraceabilityCheck.malformed("T-UI-13")).isTrue()
     assertThat(TestIds.find("T-SEC-47 (fresh) without a token")).containsExactly("T-SEC-47")
     assertThat(TestIds.find("T-ACC-13 (b) Compose, T-SEC-47(fresh)")).containsExactly("T-ACC-13", "T-SEC-47")
     assertThat(TestIds.catalogId("T-E2E-stats-1a")).isEqualTo("T-E2E-stats-1")

@@ -4,7 +4,8 @@ package io.argos.server.api.xlog;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.events.EventService;
-import io.argos.server.api.events.EventViews;
+import io.argos.server.api.events.Outages;
+import io.argos.server.api.jdbc.JdbcIssueKinds;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.query.ResponseEnvelope;
@@ -101,6 +102,8 @@ public class XlogService {
    * @param error error filter, null for both
    * @param minMs elapsed at least
    * @param maxMs elapsed at most
+   * @param jdbcMask the {@code xlog.jdbc_issues} bits of the filter {@code jdbc_issue} (ADR-0011
+   *     C-310), 0 for none
    */
   public record Filter(
       AppDirectory.AppInfo app,
@@ -111,7 +114,8 @@ public class XlogService {
       List<Integer> instances,
       Boolean error,
       long minMs,
-      long maxMs) {
+      long maxMs,
+      int jdbcMask) {
 
     QueryParams params() {
       return QueryParams.create()
@@ -124,7 +128,8 @@ public class XlogService {
           .int64("error", error == null ? -1 : (error ? 1 : 0))
           .int64("min_ms", minMs)
           .int64("max_ms", maxMs)
-          .int64("slow_ms", app.slowThresholdMs());
+          .int64("slow_ms", app.slowThresholdMs())
+          .int64("jdbc_mask", jdbcMask);
     }
   }
 
@@ -142,7 +147,8 @@ public class XlogService {
       List<Integer> instances,
       Boolean error,
       Long minMs,
-      Long maxMs) {
+      Long maxMs,
+      String jdbcIssue) {
     AppDirectory.AppInfo app = appId <= 0 ? null : directory.app(appId).orElse(null);
     if (app == null) {
       throw new ApiException(ErrorCode.NOT_FOUND).detail("appId", "unknown");
@@ -165,7 +171,9 @@ public class XlogService {
     if (min > max) {
       throw new ApiException(ErrorCode.FILTER_INVALID).detail("max_ms", "below_min_ms");
     }
-    return new Filter(app, f, t, QueryLimits.kind(kind), serviceKeys, instanceIds, error, min, max);
+    int jdbcMask = JdbcIssueKinds.mask(jdbcIssue);
+    return new Filter(
+        app, f, t, QueryLimits.kind(kind), serviceKeys, instanceIds, error, min, max, jdbcMask);
   }
 
   /**
@@ -214,6 +222,7 @@ public class XlogService {
     int shown = c.size;
     XlogPoints points = c.toPoints(dictionary(filter.app().appId(), services, instances));
     boolean sampled = n > 1;
+    Outages.Spans spans = spans(filter);
     return ResponseEnvelope.builder(points)
         .range(filter.from(), filter.to())
         .source(Source.RAW)
@@ -222,19 +231,39 @@ public class XlogService {
         .sampling(sampled, "error OR slow OR cityHash64(tx_id) % " + n + " = 0")
         .retentionExceeded(filter.from().isBefore(sources.now().minus(sources.xlogRetention())))
         .slowThresholdMs(slow)
-        .outages(outages(filter))
+        .outages(outages(spans))
+        .pauses(pauses(spans))
         .build();
+  }
+
+  /** The collection outages of {@code spans} (D-18, 14 §4.5). */
+  static List<ResponseEnvelope.Outage> outages(Outages.Spans spans) {
+    List<ResponseEnvelope.Outage> out = new ArrayList<>();
+    for (Outages.Outage o : spans.outages()) {
+      out.add(new ResponseEnvelope.Outage(o.from(), o.to(), o.reason()));
+    }
+    return out;
+  }
+
+  /** The BUSY periods of {@code spans} (ADR-0011 C-321). */
+  static List<ResponseEnvelope.Pause> pauses(Outages.Spans spans) {
+    List<ResponseEnvelope.Pause> out = new ArrayList<>();
+    for (Outages.Pause p : spans.pauses()) {
+      out.add(
+          new ResponseEnvelope.Pause(p.instanceId(), p.from(), p.to(), p.cause(), p.maxPauseMs()));
+    }
+    return out;
+  }
+
+  /** The collection outages and pauses of the range and the filtered instances. */
+  Outages.Spans spans(Filter filter) {
+    return events.spans(
+        filter.app().appId(), filter.from(), filter.to(), new HashSet<>(filter.instances()));
   }
 
   /** The collection outages of the range and the filtered instances (D-18, 14 §4.5). */
   List<ResponseEnvelope.Outage> outages(Filter filter) {
-    List<ResponseEnvelope.Outage> out = new ArrayList<>();
-    for (EventViews.Outage o :
-        events.outages(
-            filter.app().appId(), filter.from(), filter.to(), new HashSet<>(filter.instances()))) {
-      out.add(new ResponseEnvelope.Outage(o.from(), o.to(), o.reason()));
-    }
-    return out;
+    return outages(spans(filter));
   }
 
   /** The summary of a dragged rectangle. */

@@ -43,6 +43,11 @@ import org.springframework.stereotype.Component;
  *       build may shorten them with {@code argos.testing.notify-retry-delays}); after the last one
  *       the rows are {@code failed}. Rows record the attempt count, status, HTTP status (or SMTP
  *       reply code) and an error code, never a response body.
+ *   <li>The channel types of ADR-0011 C-315 ({@link ChannelType#classifiedRetry()}) retry only HTTP
+ *       408, 429 and 5xx, connection failures and time-outs (and a name that did not resolve); any
+ *       other failure ends the delivery at once. A 429 that asks for at most {@link
+ *       #MAX_RETRY_AFTER} is retried after that wait, a longer one ends the delivery. Requests an
+ *       attempt got accepted (per-item requests, SNMP traps) are not sent again by the next.
  *   <li>3 consecutive failed deliveries make the channel {@code failing} and publish {@link
  *       ChannelHealthEvent}{@code (failing=true)}; the next successful delivery publishes {@code
  *       failing=false}. The engine turns those into the {@code channel_failure} self alert sent to
@@ -76,6 +81,13 @@ public class Notifier implements NotificationSink {
   /** The waits before the 3 retries (12 §5.5). */
   public static final List<Duration> RETRY_DELAYS =
       List.of(Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(30));
+
+  /**
+   * The longest wait a 429 may ask for (12 §5.14.2): a {@code Retry-After} (or Telegram {@code
+   * retry_after}) up to this is waited for before the next attempt, a longer one fails the
+   * delivery.
+   */
+  public static final Duration MAX_RETRY_AFTER = Duration.ofSeconds(30);
 
   private final ChannelRepository channels;
   private final DeliveryRepository deliveries;
@@ -271,7 +283,8 @@ public class Notifier implements NotificationSink {
               e.getClass().getSimpleName());
           continue;
         }
-        Delivery delivery = new Delivery(channelId, type, message, rows, 1);
+        Delivery delivery =
+            new Delivery(channelId, type, message, rows, 1, new NotificationChannel.Progress());
         executor.execute(() -> attempt(delivery));
       }
       dispatchMails(n, message, now);
@@ -385,9 +398,18 @@ public class Notifier implements NotificationSink {
       }
       Integer status = null;
       String error;
+      // 12 §5.14.2 (C-315): the types of ADR-0011 retry only what another attempt may fix.
+      boolean classified = ChannelType.of(d.type()).map(ChannelType::classifiedRetry).orElse(false);
+      boolean retry = true;
+      Duration asked = null;
       try {
         NotificationChannel.OpenChannel open = vault.open(row.get(), now);
-        NotificationChannel.Outcome outcome = senders.of(open.type()).send(open, d.message());
+        NotificationChannel sender = senders.of(open.type());
+        // Only the types of C-315 send several requests per delivery (per item, one trap each).
+        NotificationChannel.Outcome outcome =
+            classified
+                ? sender.send(open, d.message(), d.progress())
+                : sender.send(open, d.message());
         deliveries.recordAttempt(
             d.rows(), d.attempt(), "sent", outcome.statusCode(), null, clock.instant());
         counter(d.type(), "sent").increment();
@@ -396,20 +418,29 @@ public class Notifier implements NotificationSink {
       } catch (DeliveryException e) {
         error = e.code();
         status = e.statusCode();
+        retry = !Boolean.FALSE.equals(e.retryable());
+        asked = e.retryAfter();
       } catch (DestinationBlockedException e) {
         error = "destination_blocked";
+        retry = "dns".equals(e.reason());
       } catch (SecretUnavailableException e) {
         error = "secret_unavailable";
+        retry = false;
       } catch (RuntimeException e) {
         error = "internal_error";
+        retry = false;
       }
       Instant end = clock.instant();
-      if (d.attempt() <= retryDelays.size()) {
+      if (classified && asked != null && asked.compareTo(MAX_RETRY_AFTER) > 0) {
+        retry = false;
+      }
+      if (d.attempt() <= retryDelays.size() && (retry || !classified)) {
         deliveries.recordAttempt(d.rows(), d.attempt(), "pending", status, error, end);
         counter(d.type(), "retried").increment();
         Delivery next =
-            new Delivery(d.channelId(), d.type(), d.message(), d.rows(), d.attempt() + 1);
-        Duration wait = retryDelays.get(d.attempt() - 1);
+            new Delivery(
+                d.channelId(), d.type(), d.message(), d.rows(), d.attempt() + 1, d.progress());
+        Duration wait = classified && asked != null ? asked : retryDelays.get(d.attempt() - 1);
         ScheduledFuture<?> unused =
             executor.schedule(() -> attempt(next), wait.toMillis(), TimeUnit.MILLISECONDS);
         rescheduled = true;
@@ -500,9 +531,17 @@ public class Notifier implements NotificationSink {
     return List.copyOf(configured);
   }
 
-  /** One delivery of a message to one channel, at its {@code attempt}. */
+  /**
+   * One delivery of a message to one channel, at its {@code attempt}, with the requests an earlier
+   * attempt got accepted (per-item requests are not repeated).
+   */
   private record Delivery(
-      UUID channelId, String type, ChannelMessage message, List<UUID> rows, int attempt) {}
+      UUID channelId,
+      String type,
+      ChannelMessage message,
+      List<UUID> rows,
+      int attempt,
+      NotificationChannel.Progress progress) {}
 
   /** One delivery of a message to one user's address, at its {@code attempt}. */
   private record MailDelivery(

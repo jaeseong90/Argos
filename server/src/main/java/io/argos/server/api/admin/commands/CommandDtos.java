@@ -2,9 +2,11 @@
 package io.argos.server.api.admin.commands;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.argos.server.admin.command.CommandKind;
 import io.argos.server.admin.command.CommandRouter;
 import io.argos.server.admin.command.ThreadDump;
 import io.argos.server.api.openapi.ArgosUntrusted;
+import io.argos.server.api.transactions.ActiveProfileView;
 import io.argos.server.storage.postgres.command.CommandStore.CommandRow;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
@@ -24,10 +26,11 @@ public final class CommandDtos {
    * {@code POST /instances/{instanceId}/commands}.
    *
    * @param type {@code thread_dump}, {@code thread_stack}, {@code self_diagnosis}, {@code
-   *     loaded_classes}, {@code reload_config}, {@code env_dump}, {@code heap_histogram}, {@code
-   *     gc_run} or {@code heap_dump} (the last five: admin)
+   *     loaded_classes}, {@code active_profile}, {@code reload_config}, {@code env_dump}, {@code
+   *     heap_histogram}, {@code gc_run} or {@code heap_dump} (the last five: admin)
    * @param args {@code thread_stack}: exactly one of {@code thread_id}, {@code tx_id} (digits);
-   *     {@code loaded_classes}: an optional {@code prefix}
+   *     {@code loaded_classes}: an optional {@code prefix}; {@code active_profile}: {@code tx_id}
+   *     (digits, a transaction of the instance's latest active snapshot)
    */
   @Schema(name = "CommandRequest")
   public record CommandRequest(
@@ -123,7 +126,10 @@ public final class CommandDtos {
    * @param sizeBytes bytes of the result
    * @param threads the parsed threads, null when not parsed
    * @param deadlocks the deadlock cycles, null when not parsed
-   * @param text the result as UTF-8 text, null when parsed
+   * @param text the result as UTF-8 text, null when parsed (and always for {@code active_profile},
+   *     whose raw result may hold bind values)
+   * @param activeProfile the steps of an {@code active_profile} result with names (ADR-0011 C-319),
+   *     null for other commands
    */
   @Schema(name = "CommandResultView")
   public record CommandResultView(
@@ -137,9 +143,20 @@ public final class CommandDtos {
       @JsonProperty("size_bytes") @Schema(requiredMode = RequiredMode.REQUIRED) int sizeBytes,
       @JsonProperty("threads") @Nullable List<ThreadView> threads,
       @JsonProperty("deadlocks") @Nullable List<DeadlockView> deadlocks,
-      @JsonProperty("text") @ArgosUntrusted @Nullable String text) {
+      @JsonProperty("text") @ArgosUntrusted @Nullable String text,
+      @JsonProperty("active_profile") @Nullable ActiveProfileView activeProfile) {
 
     static CommandResultView of(CommandRouter.ResultView v) {
+      return of(v, null);
+    }
+
+    /**
+     * The view of {@code v}; an {@code active_profile} result shows {@code activeProfile} and never
+     * its raw text (bind values follow the {@code pii.view} rule only in the parsed form).
+     */
+    static CommandResultView of(
+        CommandRouter.ResultView v, @Nullable ActiveProfileView activeProfile) {
+      boolean profile = v.kind() == CommandKind.ACTIVE_PROFILE;
       ThreadDump dump = v.threads();
       return new CommandResultView(
           v.command().id(),
@@ -151,7 +168,8 @@ public final class CommandDtos {
           v.sizeBytes(),
           dump == null ? null : dump.threads().stream().map(ThreadView::of).toList(),
           dump == null ? null : dump.deadlocks().stream().map(DeadlockView::of).toList(),
-          v.text());
+          profile ? null : v.text(),
+          profile ? activeProfile : null);
     }
   }
 

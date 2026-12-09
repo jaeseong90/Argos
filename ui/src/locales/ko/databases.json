@@ -135,7 +135,8 @@
     "lastCheck": "마지막 점검",
     "noCheck": "최근 15분 동안 접속 점검이 없습니다.",
     "checkUnavailable": "마지막 접속 점검을 읽지 못했습니다.",
-    "notCollected": "쿼리 지표, 활성 세션, 잠금, 실행 계획은 아직 수집하지 않습니다.",
+    "notCollected": "쿼리 지표, 활성 세션, 잠금, 실행 계획은 모니터링에 등록하면 수집합니다.",
+    "collectedHint": "쿼리 지표, 활성 세션, 잠금, 실행 계획, 설정은 위 탭에서 봅니다.",
     "openSettings": "데이터베이스 모니터링 열기",
     "registerAction": "모니터링에 등록",
     "notFound": {

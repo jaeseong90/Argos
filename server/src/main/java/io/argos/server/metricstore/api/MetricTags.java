@@ -16,9 +16,25 @@ import java.util.regex.Pattern;
 public final class MetricTags {
   private MetricTags() {}
 
-  /** Unified entity tag keys (C-288). */
+  /**
+   * Unified entity tag keys (C-288; {@code device} to {@code interface}: network device monitoring,
+   * ADR-0011 C-307 (13) PD-2).
+   */
   public static final Set<String> RESERVED =
-      Set.of("env", "team", "service", "instance", "host", "db_instance", "db_vendor", "version");
+      Set.of(
+          "env",
+          "team",
+          "service",
+          "instance",
+          "host",
+          "db_instance",
+          "db_vendor",
+          "version",
+          "device",
+          "device_namespace",
+          "device_vendor",
+          "device_type",
+          "interface");
 
   /** A tag or label key. */
   public static final Pattern KEY = Pattern.compile("[a-z_][a-z0-9_]{0,31}");

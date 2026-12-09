@@ -2,7 +2,7 @@
 //
 // Key figures of the overview's tile view (docs/15 §9.13, §13.1 "핵심 수치", ADR-0010 C-271 round 2):
 // five large cells over the visible applications instead of the small count pills, each one a way
-// into the matching view: applications that need attention (DOWN, not responding, warning; a click
+// into the matching view: applications that need attention (DOWN, suspected down, busy, warning; a click
 // keeps only those tiles, screen state), firing alerts (the alert history of firing alerts), total
 // throughput (the application map), the overall error rate (sort by error rate) and instances up of
 // total (sort by status, worst first). Numbers come from the rows on screen (`GET /overview`, the
@@ -154,7 +154,7 @@ export function OverviewKpis({
   // Pinned applications that are up and only have firing alerts.
   const alertsOnly = Math.max(
     0,
-    attention - summary.down - summary.stale - summary.warn - summary.unknown,
+    attention - summary.down - summary.stale - summary.busy - summary.warn - summary.unknown,
   );
   const parts: string[] = [];
   if (summary.down > 0) {
@@ -162,6 +162,9 @@ export function OverviewKpis({
   }
   if (summary.stale > 0) {
     parts.push(t('overview:kpi.attention.stale', { count: summary.stale }));
+  }
+  if (summary.busy > 0) {
+    parts.push(t('overview:kpi.attention.busy', { count: summary.busy }));
   }
   if (summary.warn > 0) {
     parts.push(t('overview:kpi.attention.warn', { count: summary.warn }));

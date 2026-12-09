@@ -35,8 +35,10 @@ public final class PremainClassBudget {
    * AgentShading.RELOCATED_PACKAGES} (build-logic) that the gRPC transport brings, below {@code
    * io.argos.agent.shaded.}. Keep this list in step with that relocation list when a transport
    * dependency is added or removed. Not listed: ByteBuddy (premain builds the transformer with it),
-   * JCTools (premain may create the agent queues) and the annotation-only packages (errorprone,
-   * j2objc, checkerframework, animal_sniffer), which have no classes loaded at run time.
+   * JCTools (premain may create the agent queues), the shared SQL normalizer of {@code
+   * :sql-normalizer} ({@code io.argos.sql}, ADR-0011 C-297: premain builds the tracer's SQL id
+   * cache with it) and the annotation-only packages (errorprone, j2objc, checkerframework,
+   * animal_sniffer), which have no classes loaded at run time.
    */
   public static final List<String> FORBIDDEN_PREFIXES =
       List.of(

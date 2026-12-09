@@ -94,10 +94,22 @@ enum StepType {
   COMMIT = 3; ROLLBACK = 4;
   HTTP_CALL = 5; METHOD = 6; ASYNC = 7; ERROR = 8; STACK = 9; MESSAGE_STEP = 10;
   SUMMARY = 11;  // 요약 모드의 집계 step(10 §9.1). 필드 재사용은 §4.3 ProfileStep 주석(C-141)
+  JDBC_ISSUE = 12;  // 가산(JENNIFER P0, ADR 초안 C-310): JDBC 자원 문제 1건(10 §20.1). 필드 재사용은 §4.3 ProfileStep 주석. ServerHello.features에 "jdbc_issue_step"이 있을 때만 보낸다
 }
 
 // 외부 호출 실패 분류(F-A05)
 enum FailureKind { FAILURE_NONE = 0; TIMEOUT = 1; CONNECT_FAIL = 2; HTTP_5XX = 3; OTHER_ERROR = 4; }
+
+// 가산(C-310): JDBC 자원 문제 종류(10 §20.1). TransactionRecord.jdbc_issue_flags의 비트 = 1 << (값 − 1)
+enum JdbcIssueKind {
+  JDBC_ISSUE_KIND_UNSPECIFIED = 0;
+  CONNECTION_NOT_CLOSED = 1;   // 트랜잭션이 끝났는데 그 트랜잭션이 빌린 커넥션이 반납되지 않음
+  STATEMENT_NOT_CLOSED = 2;    // 커넥션 반납 때 닫히지 않은 Statement
+  RESULTSET_NOT_CLOSED = 3;    // 커넥션 반납 때 Statement도 ResultSet도 닫히지 않음
+  COMMIT_MISSING = 4;          // autocommit=false에서 쓰기 SQL 뒤 commit·rollback 없이 반납
+  FETCH_EXCESS = 5;            // 한 Statement의 fetch 행 수가 임계 이상
+  CONNECTION_HELD_LONG = 6;    // 커넥션을 임계 시간 넘게 쥐고 있음(트랜잭션 밖 포함)
+}
 
 // 사전 종류(DSN-02-10). 해시는 전부 xxh3_64(UTF-8 원문). 번호는 C-16(에이전트 DictKind·PostgreSQL 사전 kind와 같은 번호)
 enum DictionaryKind {
@@ -137,6 +149,7 @@ enum CommandType {
   GC_RUN = 11;            // 명시적 GC 1회. 관리자, 10분 쿨다운
   LOADED_CLASSES = 12;    // args "prefix"(패키지 접두, 선택), 이름 ≤ 5,000. 운영자 이상
   HEAP_DUMP = 13;         // 힙 덤프(UploadArtifact로 올림). 관리자, 30분 쿨다운, 에이전트 로컬 diagnostics.heap-dump.enabled 필요 (C-282 (3))
+  ACTIVE_PROFILE = 14;    // 가산(JENNIFER P0, C-319): 실행 중 트랜잭션의 지금까지 프로파일(args: tx_id 10진 문자열). 운영자 이상, 쿨다운 1초. 근사 사본(§8.2)
 }
 
 message KeyValue { string key = 1; string value = 2; }   // key ≤ 128B, value ≤ 1 KiB
@@ -221,11 +234,12 @@ message ServerHello {
   string min_agent_version = 10; string max_agent_version = 11;
   int64 server_time_ms = 12;           // 1차 시계 차이 추정용
   map<string,string> config = 13;      // 서버가 보유한 이 앱의 푸시 설정(allow 안의 키만)
-  uint32 heartbeat_interval_s = 14;    // 기본 30
+  uint32 heartbeat_interval_s = 14;    // 기본 5(2026-12-08 변경, 사용자 승인, C-320. 이전 30). 에이전트는 이 값을 따른다(이전 에이전트 포함)
   uint32 active_snapshot_interval_s = 15;  // 기본 5
   uint32 stat_window_s = 16;           // 기본 10
   Limits limits = 17;                  // 에이전트가 배치를 만들 때 지킬 상한
   bytes user_id_salt = 18;             // 가산(C-101, 16 §6.3): `capture.user-id.mode: hashed`용 앱 솔트 32B. TLS로만, 에이전트는 메모리에만 두고 로그에 쓰지 않는다. hashed가 아니면 빈 값
+  repeated string features = 19;       // 가산(JENNIFER P0, C-310): 서버가 받는 가산 기능 이름(≤ 32개, 각 ≤ 32B). "jdbc_issue_step"(StepType.JDBC_ISSUE 적재). 이전 서버는 비워 보낸다. 에이전트는 모르는 이름을 무시한다
 }
 
 enum RejectReason {
@@ -258,6 +272,12 @@ message Heartbeat {
   uint32 active_transactions = 4;      // 가벼운 상태 요약
   uint64 dropped_total = 5;            // 누적 에이전트 드롭(모든 큐 합)
   uint64 last_tx_seq = 6; uint64 last_profile_seq = 7; uint64 last_metric_seq = 8; uint64 last_stat_seq = 9;
+  // 가산(JENNIFER P0 (1), C-320): 생존 판정의 '바쁨' 증거(12 §4.2). 직전 heartbeat 이후 값. 0은 "없음·모름". 이전 서버는 무시한다
+  uint32 gc_pause_max_ms = 10;         // 가장 긴 단일 STW GC 정지(D-25 pause 분류만)
+  uint32 gc_pause_total_ms = 11;       // STW GC 정지 합
+  uint32 heap_after_gc_permille = 12;  // 마지막 GC 직후 힙 사용률 ‰(1~1000). 0은 모름
+  uint32 stall_max_ms = 13;            // argos-watch 1초 틱의 최대 지연(GC 아닌 safepoint·CPU 고갈 포함)
+  bool early = 14;                     // 정지(GC ≥ 1초 또는 틱 지연 ≥ 2초)가 끝나 주기를 기다리지 않고 보낸 heartbeat. 초당 1회 상한
 }
 message HeartbeatAck {
   int64 t1_ms = 1;                     // 에코
@@ -266,7 +286,9 @@ message HeartbeatAck {
   int32 clock_offset_ms = 4;           // 서버가 계산한 최신 오프셋(서버 − 에이전트, §9 공식. 서버 시계가 3초 앞서면 +3000, C-139). 정보용
   InstanceState state = 5;             // 서버가 본 인스턴스 상태(UP/WARN). 에이전트 자가 진단 표시용
 }
-enum InstanceState { INSTANCE_STATE_UNSPECIFIED = 0; UP = 1; STALE = 2; DOWN = 3; WARN = 4; }
+// STALE은 2026-12-08부터 "연결을 잃음, 다운 의심"(화면 '다운 의심')이다. 값 이름은 호환을 위해 유지(C-320).
+// BUSY는 가산(C-320): heartbeat가 끊겼으나 최근 GC·정지 증거가 있어 살아 있되 멈춘 것으로 본다(화면 '바쁨')
+enum InstanceState { INSTANCE_STATE_UNSPECIFIED = 0; UP = 1; STALE = 2; DOWN = 3; WARN = 4; BUSY = 5; }
 
 message DictionaryEntry {
   DictionaryKind kind = 1;
@@ -345,10 +367,13 @@ enum AgentEventType {
   SELF_CPU_HIGH = 6;                   // 에이전트 스레드 CPU 임계 초과 → 샘플링 자동 하향
   CONFIG_FILE_RELOADED = 7;
   PROFILING_ENDED = 8;    // 프로파일링 세션이 에이전트에서 끝남(TTL), detail "<세션 id> ttl" (C-279 (6))
+  JDBC_LEAK_SUSPECTED = 9; // 가산(JENNIFER P0, C-310): 트랜잭션 밖에서 빌린 커넥션을 임계 넘게 쥠(10 §20.1). detail "<pool> held=<초>s count=<n>"(풀 이름은 POOL 사전 원문 ≤ 128B, SQL·바인드·스택 없음), 인스턴스당 분당 1건
 }
 
 message SessionClose { CloseReason reason = 1; string message = 2; uint32 retry_after_s = 3; }
-enum CloseReason { CLOSE_REASON_UNSPECIFIED = 0; TOKEN_REVOKED_CLOSE = 1; SERVER_SHUTDOWN = 2; REPLACED = 3; PROTOCOL_ERROR = 4; IDLE_TIMEOUT = 5; }
+enum CloseReason { CLOSE_REASON_UNSPECIFIED = 0; TOKEN_REVOKED_CLOSE = 1; SERVER_SHUTDOWN = 2; REPLACED = 3; PROTOCOL_ERROR = 4; IDLE_TIMEOUT = 5;
+  LIVENESS_TIMEOUT = 6;   // 가산(C-320): 서버가 heartbeat 공백으로 DOWN을 판정해 세션을 닫음. 에이전트는 빠른 재접속(10 §20.3). 이전 에이전트는 UNSPECIFIED로 다룬다
+}
 
 message Throttle {
   optional float profile_normal_rate = 1;   // 서버 부하 시 하향 지시(A-3). 에이전트 설정값을 넘지 않는다
@@ -412,6 +437,7 @@ message TransactionRecord {
   repeated KeyValue headers = 34;      // 화이트리스트 헤더 ≤ 10
   string request_id = 35;              // 설정한 요청 ID 헤더 값 ≤ 128B
   uint64 app_version_id = 36;          // APP_VERSION 사전. 0이면 인스턴스 메타 값 사용
+  uint32 jdbc_issue_flags = 38;        // 가산(JENNIFER P0, C-310, 37은 flags가 이미 씀 → 38): 이 트랜잭션에서 판정한 JdbcIssueKind 비트 합(1 << (kind − 1)). 0이면 없음. 이전 서버는 무시
 }
 
 message ProfileBatch { BatchHeader header = 1; repeated TransactionProfile profiles = 2; }   // step 합 ≤ 50,000
@@ -428,6 +454,10 @@ message TransactionProfile {
 // SUMMARY step(C-141): 기록된 step 뒤에 (step 종류, 이름)마다 1개. parent_seq 0, name_id = 요약한 이름, status = 요약한 step 종류(C-1 번호),
 // repeat_count = step 수, elapsed_us = 합계, fetch_us = 최댓값, rows = 실패 수, error = 실패가 하나라도 있음. start_offset_us·target_id·failure는 0.
 // 규범은 proto/README.md profile_step 표다
+// JDBC_ISSUE step(가산, C-310, 10 §20.1): 트랜잭션당 ≤ 8개, 판정 시점에 추가(parent_seq = 문제를 만든 SQL·DBC step, 모르면 0).
+// status = JdbcIssueKind 값, name_id = SQL_TEXT(문제 Statement의 sql_id, 커넥션 문제는 POOL 사전 id), target_id = DB_TARGET,
+// rows = 개수(닫히지 않은 Statement 수·fetch 행 수), elapsed_us = 커넥션을 쥔 시간(≤ u32, 넘으면 u32 최댓값), start_offset_us = 빌린 시점,
+// frame_ids = 획득 지점 스택(jdbc.leak.capture-stack 켤 때만, ≤ 30). detail·fetch_us·failure·error는 비운다
 message ProfileStep {
   uint32 seq = 1; uint32 parent_seq = 2;   // 루트는 parent_seq = 0, seq ≥ 1
   StepType type = 3;
@@ -509,8 +539,17 @@ message ActiveTransaction {
   uint64 state_name_id = 7;            // SQL: sql_id, HTTP: host_id, DBC_WAIT: DB_TARGET, METHOD: 0
   uint64 thread_name_id = 8; int64 thread_id = 9; bool virtual_thread = 10;
   string user_id = 11; bytes remote_ip = 12;   // 모드 적용
+  // 가산(JENNIFER P0 (5), C-319, 10 §20.2): 지금 하고 있는 일의 세부. 상태가 IN_METHOD·IN_ASYNC면 비운다. 이전 서버는 무시
+  uint32 step_elapsed_ms = 13;         // 현재 SQL·외부 호출·커넥션 대기·fetch가 시작된 뒤 경과
+  uint64 step_target_id = 14;          // SQL·DBC_WAIT·FETCH: DB_TARGET, HTTP: HOST(state_name_id가 HOST면 같은 값)
+  uint32 step_rows = 15;               // IN_FETCH: 지금까지 읽은 행 수. 그 밖 0
+  string step_detail = 16;             // ≤ 512B. HTTP: "METHOD /path"(쿼리 없음, 경로는 xlog url_path와 같은 마스킹). SQL: 바인드 값(capture.sql-parameters ≠ masked이고
+                                       // 현재 단계 경과 ≥ active.detail-min-ms(기본 1,000)일 때만, 모드 적용 뒤 값, ≤ 16개). 그 밖 빈 값
+  uint32 sql_count = 17;               // 이 트랜잭션이 지금까지 실행한 SQL 수(N+1 진행 중 판단)
 }
-enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_DBC_WAIT = 3; IN_HTTP = 4; IN_ASYNC = 5; }
+enum ActiveState { ACTIVE_STATE_UNSPECIFIED = 0; IN_METHOD = 1; IN_SQL = 2; IN_DBC_WAIT = 3; IN_HTTP = 4; IN_ASYNC = 5;
+  IN_FETCH = 6;   // 가산(C-319): executeQuery가 끝났고 ResultSet을 읽는 중(state_name_id = sql_id)
+}
 
 // 가산(ADR-0010 C-280, 10 §6.9): 애플리케이션 로그 줄. 모든 텍스트는 에이전트가 마스킹해 보내고 서버가 다시 마스킹한다
 message LogBatch { BatchHeader header = 1; repeated LogRecord records = 2; }   // records ≤ 1,000
@@ -630,6 +669,7 @@ check-only Hello(C-240 (1)·C-244 (2)): `AgentHello.check_only = true`(에이전
 - `ENV_DUMP` payload는 에이전트가 키·값 패턴 마스킹을 적용한 뒤 보낸다. 마스킹을 끄는 설정은 없다(SEC-20).
 - 결과는 청크(≤ 256 KiB)로 나눠 보내고 합 ≤ 1 MiB. 초과는 `truncated = true`. 스레드 덤프는 스레드당 깊이 64로 먼저 줄인다.
 - `HEAP_DUMP`(C-282 (3)): 에이전트는 검사(로컬 설정·HotSpot·전송·실행 중 여부·여유 공간)만 하고 곧바로 `OK {"state":"dumping", ...}`로 답한 뒤, 덤프·압축·`UploadArtifact`를 `argos-artifact` 스레드에서 한다. 거부 사유 접두는 `disabled`(로컬 설정 꺼짐)·`unsupported`·`insufficient_space`·`busy`이고 서버 `error_code`로 그대로 남는다(`busy`는 `rejected`). 진행·결과는 명령 결과가 아니라 `UploadArtifact`의 데이터 오프셋과 트레일러(`COMPLETE`·`TOO_LARGE`+경로·`FAILED`+사유)로 서버에 알린다.
+- `ACTIVE_PROFILE`(가산, JENNIFER P0 (5), C-319): args = 실행 중 트랜잭션의 `tx_id`(10진). 에이전트는 그 트랜잭션의 step 버퍼를 다른 스레드에서 읽은 **근사 사본**을 JSON으로 답한다(10 §20.2). 형식 `{"tx_id":"…","captured_at_ms":…,"elapsed_ms":…,"approximate":true,"total_steps":n,"summarized":bool,"truncated":bool,"steps":[{"seq","parent_seq","type","start_offset_us","elapsed_us","running","name_id","target_id","rows","status","failure","error","detail","batch_size","repeat_count"}]}`. 값은 ProfileStep과 같은 뜻이고 `running = true`인 step의 `elapsed_us`는 지금까지의 경과다. 이름은 사전 id만 싣고 서버가 푼다. `detail`은 트랜잭션 종료 때와 같은 모드·마스킹을 이미 거친 값이다. 트랜잭션이 이미 끝났으면 `FAILED "not_active"`(완료 프로파일은 일반 경로로 온다), 실행 중 트랜잭션이 없으면 `FAILED "not_found"`. 결과 ≤ 1 MiB(step 1,000개 상한이라 넘지 않는다). 에이전트 쿨다운 1초(`COOLDOWN`).
 
 ## 9. 시계 동기화 (D-02)
 
@@ -723,6 +763,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`. `argos-reject-r
 | DSN-11-09 | WAL 상한 초과 시 서버는 `ACK_OK + dropped_items`로 응답(에이전트 재전송 무의미) | UNAVAILABLE | 에이전트 큐가 불필요하게 차지 않게, 드롭을 서버 드롭으로 정확히 집계 | D-06 |
 | DSN-11-10 | `remote_ip`·`user_id` 마스킹은 에이전트에서 적용하고 모드를 Hello로 보고 | 서버 마스킹 | 원문이 네트워크·WAL에 실리지 않게(최소 수집) | SEC-31·32 |
 | DSN-11-11 | 명령 타입은 폐쇄 enum, 코드·스크립트 인자 타입 없음 | 범용 "exec" | 임의 코드 실행 불가 보증 | SEC-91 |
+| DSN-11-12 | (JENNIFER P0, 2026-12-08) 가산만: `StepType.JDBC_ISSUE`·`JdbcIssueKind`·`TransactionRecord.jdbc_issue_flags`(C-310), `ActiveTransaction` 13~17·`IN_FETCH`·`CommandType.ACTIVE_PROFILE`(C-319), `Heartbeat` 10~14·`InstanceState.BUSY`·`CloseReason.LIVENESS_TIMEOUT`·heartbeat 기본 5초(C-320, 사용자 승인), `ServerHello.features`(C-310). 새 step 종류는 서버가 `features`로 받는다고 알릴 때만 보낸다 | 프로토콜 v2 | 이전 서버는 필수 enum의 모르는 값을 항목째 버리므로(§4.4) 기능 협상이 필요하다. 나머지는 모르는 필드 무시로 호환 | F-A03, F-S28, F-U04 |
 
 ## 15. 미결·가정
 
@@ -733,7 +774,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`. `argos-reject-r
 | 3 | 전송 스택(grpc-netty vs grpc-okhttp vs 자체 HTTP/1.1+protobuf) | grpc-netty NIO·JDK TLS | A-1, P-3. 자체 스택으로 가면 이 문서의 RPC 모델은 유지하고 프레이밍만 바뀐다 |
 | 4 | Java 8u252 ALPN 내장 여부와 8u261 TLS 1.3 | 8u252 ALPN, 8u261 TLS 1.3 | 릴리스 노트 확인. 설치 문서에 하한 명시 |
 | 5 | `tracestate` 엔트리 길이(W3C: 키 ≤ 256, 값 ≤ 256, 총 32개) 안에서 `argos=<app>:<inst>:<svc>` | 16진 u32·u32·u64 ≈ 40자 | 문제없음. 10 문서에서 포맷 확정 |
-| 6 | 세션 스트림의 서버 측 idle 타임아웃 | heartbeat 3회(90초) 미수신 시 `IDLE_TIMEOUT`으로 닫고 STALE/DOWN은 12 문서 상태 모델 | — |
+| 6 | 세션 스트림의 서버 측 idle 타임아웃 | heartbeat 3회(90초) 미수신 시 `IDLE_TIMEOUT`으로 닫고 STALE/DOWN은 12 문서 상태 모델. **2026-12-08 변경(C-320, 사용자 승인)**: heartbeat 주기가 5초가 되면서 idle 타임아웃은 주기와 떼어 `argos.collector.session-idle-timeout` 90초 고정이다(바쁨 최대 60초보다 길어야 한다). 생존 판정은 12 §4.2(스트림 종료 즉시 다운 의심, 공백 12초 의심·20초 DOWN) | 닫힘 |
 | 7 | 액티브 스냅샷 0건일 때도 매 5초 전송하는 비용 | 메시지 수십 바이트, 무시 | "N초 전 기준" 표시를 위해 유지 |
 
 ## 16. 다른 설계 문서에 요구하는 것

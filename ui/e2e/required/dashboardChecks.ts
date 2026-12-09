@@ -926,8 +926,8 @@ const dashboardOutageShading: DashboardCheck = async (ctx) => {
   const appId = recorded.app_id;
   // From the seed traffic (transactions on the charts) to 10 s after the instance was UP again:
   // the setup stops the agent right after that, and where the stop sends no AgentBye (Windows ends
-  // the process at once) the instance turns STALE again 15 s or more after the stop (stale-after
-  // 20 s, heartbeat 5 s, ADR-0010 C-216 (1)), a later outage this range leaves out.
+  // the process at once) the instance turns STALE at once and DOWN 15 s after the stop (ADR-0011
+  // C-320), a later outage this range ends before (it starts at least 10 s after the UP).
   const fromMs = Math.min(
     Math.floor(Date.parse(seed.traffic.range.start) / MINUTE) * MINUTE,
     Math.floor(Date.parse(recorded.cut_at) / MINUTE) * MINUTE - 2 * MINUTE,
@@ -1087,6 +1087,12 @@ const dashboardLiveServer: DashboardCheck = async (ctx) => {
   ).toEqual([]);
 };
 
+/** The English badge labels of the states (docs/15 §6.4, ADR-0011 C-321), the E2E locale. */
+const STATE_LABELS: Readonly<Record<string, RegExp>> = {
+  STALE: /^(Suspected down|다운 의심)$/,
+  BUSY: /^(Busy|바쁨)$/,
+};
+
 /**
  * The tile of `instanceId` on the dashboard of `appId` over [now - 15 min, now + 1 min) shows the
  * state and WARN reasons of GET /dashboard asked the same question (05 §2.3-3, C-216 (2): reasons
@@ -1140,6 +1146,14 @@ export async function expectInstanceTileOfApi(
     'data-status',
     apiTile.state.toUpperCase(),
   );
+  // ADR-0011 C-321 (T-E2E-dashboard-5): STALE reads "Suspected down" (was "Not responding"), BUSY
+  // "Busy"; the label is the vocabulary of the badge whatever the language of the page.
+  const label = STATE_LABELS[apiTile.state.toUpperCase()];
+  if (label !== undefined) {
+    await expect(
+      tileEl.getByTestId('dashboard-instance-tile-status').locator('.status-badge__label'),
+    ).toHaveText(label);
+  }
   return { state: apiTile.state, warn_reasons: reasons };
 }
 
@@ -1147,7 +1161,9 @@ export async function expectInstanceTileOfApi(
  * 05 §2.3-3 STALE and WARN tiles on real data (WO-39, ADR-0010 C-217 (2)): an application of the
  * check's own with shop-boot3 and the stack's agent (token issued through the API): the kill
  * switch makes its instance WARN kill_switch, then the agent stops and the instance goes STALE
- * (the E2E server's stale-after is 20 s); each time the tile = GET /dashboard. The app is deleted
+ * ("Suspected down", yellow; at once when the stop ends the stream without a Bye, else 12 s after
+ * the last heartbeat, ADR-0011 C-320/C-321, T-E2E-dashboard-5); each time the tile = GET /dashboard
+ * with the badge label of the state. The app is deleted
  * afterwards. Without a host JVM (e2e:docker) it is skipped with the reason.
  */
 const dashboardWarnStaleLive: DashboardCheck = async ({ seed, testInfo, apiAs, page }) => {

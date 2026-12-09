@@ -86,7 +86,10 @@ export function archivable(instance: Instance): boolean {
   return instance.archived_at === null && instance.state.toUpperCase() === 'DOWN';
 }
 
-/** The summary strip of the instance list: how many are up, warning, not responding and down. */
+/**
+ * The summary strip of the instance list: how many are up, warning, busy, suspected down and down
+ * (BUSY: ADR-0011 C-321).
+ */
 export function instancesSummary(
   instances: readonly Instance[],
   t: TFunction<['common', 'admin']>,
@@ -99,6 +102,7 @@ export function instancesSummary(
   const up = count('UP');
   const warn = count('WARN');
   const stale = count('STALE');
+  const busy = count('BUSY');
   const down = count('DOWN');
   return [
     { key: 'total', label: t('admin:instances.summary.total'), value: instances.length },
@@ -113,6 +117,12 @@ export function instancesSummary(
       label: t('admin:instances.summary.warn'),
       value: warn,
       tone: warn > 0 ? 'warn' : 'default',
+    },
+    {
+      key: 'busy',
+      label: t('admin:instances.summary.busy'),
+      value: busy,
+      tone: busy > 0 ? 'warn' : 'default',
     },
     {
       key: 'stale',
@@ -189,7 +199,7 @@ export function AdminInstancesPage() {
   };
 
   // The ten columns fit 1366×768 without a sideways scroll (readability audit X-09, C-283 (4)):
-  // the state badge has room for "Not responding", the instance name keeps its distinguishing tail
+  // the state badge has room for "Suspected down", the instance name keeps its distinguishing tail
   // (InstanceName, X-01) and opens the instance, a version or hash mark is a short badge or icon
   // with its explanation in a hint, and the cut values are read through the truncation peek.
   const columns: DataTableColumn<Instance>[] = [
@@ -202,6 +212,9 @@ export function AdminInstancesPage() {
         <StatusBadge
           status={row.state}
           warnReasons={warnReasons(row)}
+          cause={row.state_cause ?? null}
+          since={row.state_since ?? null}
+          liveness={row.liveness ?? null}
           data-testid="admin-instance-state"
         />
       ),

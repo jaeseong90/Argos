@@ -3,7 +3,6 @@ package io.argos.agent.core.transport;
 
 import com.google.protobuf.CodedOutputStream;
 import io.argos.agent.bootstrap.DictKind;
-import io.argos.agent.core.sql.SqlNormalizer;
 import io.argos.agent.core.trace.Dictionary;
 import io.argos.proto.ProtocolLimits;
 import io.argos.proto.v1.DictionaryEntries;
@@ -11,6 +10,7 @@ import io.argos.proto.v1.DictionaryEntry;
 import io.argos.proto.v1.DictionaryKind;
 import io.argos.proto.v1.DictionaryRef;
 import io.argos.proto.v1.DictionaryRequest;
+import io.argos.sql.SqlNormalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;

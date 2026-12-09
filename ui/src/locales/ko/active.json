@@ -101,6 +101,7 @@
   },
   "state": {
     "SQL": "SQL 실행 중",
+    "FETCH": "결과 읽는 중",
     "HTTP": "외부 호출 중",
     "DBC": "커넥션 대기",
     "METHOD": "메서드 실행 중",
@@ -142,11 +143,74 @@
     "finished": "최신 스냅샷에서는 더 이상 진행 중이 아님",
     "clear": "선택 해제"
   },
+  "view": {
+    "label": "보기",
+    "all": "전체",
+    "sql": "실행 중 SQL",
+    "http": "실행 중 외부 호출",
+    "groupSql": "같은 SQL끼리 묶기",
+    "groupHost": "호스트별 묶기",
+    "groupCount": "실행 중",
+    "groupLongest": "가장 긴 단계",
+    "oldAgent": "단계 시간·대상·SQL 수는 이를 보내는 에이전트(이번 릴리스 이상)에서 보입니다."
+  },
+  "running": {
+    "stepElapsed": "단계 시간",
+    "txElapsed": "요청 시간",
+    "stage": {
+      "header": "단계",
+      "exec": "실행 중",
+      "fetch_other": "{{count, number}}행 읽는 중",
+      "wait": "커넥션 대기"
+    },
+    "statement": "SQL",
+    "database": "데이터베이스",
+    "sqlCount": "지금까지 SQL",
+    "nPlusOne": "N+1 의심",
+    "nPlusOneTitle": "이 요청은 지금까지 SQL을 {{count, number}}번 실행했습니다.",
+    "host": "호스트",
+    "call": "호출"
+  },
+  "detail": {
+    "title": "실행 중 트랜잭션 상세",
+    "gone": "이 트랜잭션은 최신 스냅샷에 더 이상 없습니다.",
+    "stepFor": "현재 단계 {{duration}}째",
+    "sql": "SQL",
+    "binds": "바인드 값",
+    "mode": {
+      "masked": "masked",
+      "partial": "partial",
+      "full": "full",
+      "maskedByRole": "권한으로 가림"
+    },
+    "restricted": "에이전트가 바인드 값을 보냈지만 보려면 pii.view 권한이 필요합니다.",
+    "maskedMode": "이 인스턴스는 바인드 값을 수집하지 않습니다(masked).",
+    "noBinds": "아직 바인드 값이 없습니다. 단계가 1초 넘게 실행되면 보냅니다.",
+    "profile": "지금까지 프로파일",
+    "profileHint": "이 트랜잭션이 지금까지 기록한 단계를 에이전트에 요청합니다."
+  },
+  "profile": {
+    "title": "지금까지 프로파일",
+    "approximate": "트랜잭션이 실행되는 동안 떠 온 근사 사본입니다.",
+    "approximateAge": "트랜잭션이 실행되는 동안 떠 온 근사 사본입니다. {{seconds, number}}초 전 기준.",
+    "totals_other": "지금까지 {{elapsed}}, 시작한 단계 {{count, number}}개.",
+    "summarized": "단계 상한을 넘어 이후 단계는 요약으로 모여 여기에는 나오지 않습니다.",
+    "truncated": "사본이 1 MiB에서 잘려 이후 단계는 나오지 않습니다.",
+    "empty": "아직 기록된 단계가 없습니다.",
+    "repeat_other": "×{{count, number}}",
+    "running": "실행 중",
+    "ended": "트랜잭션이 이미 끝났습니다.",
+    "openDetail": "상세 보기",
+    "notFound": "에이전트가 모르는 트랜잭션입니다.",
+    "unreadable": "에이전트의 응답을 읽을 수 없습니다.",
+    "refetch": "다시 가져오기"
+  },
   "guide": {
     "title": "이 화면 읽는 법",
     "what": "에이전트는 5초마다 아직 끝나지 않은 요청을 보고합니다. 요청은 경과 시간에 따라 묶이며 초록은 짧고 빨강은 깁니다(구간은 막대 위에서 바꿀 수 있습니다). 요청마다 지금 하는 일도 보입니다.",
     "state": {
       "SQL": "데이터베이스 쿼리 결과를 기다리는 중입니다.",
+      "FETCH": "쿼리가 돌려준 행을 읽는 중입니다(결과가 크거나 행마다 하는 일이 느림).",
       "HTTP": "호출한 외부 호스트(HTTP나 다른 서비스)의 응답을 기다리는 중입니다.",
       "DBC": "커넥션 풀에서 빈 DB 커넥션을 기다리는 중입니다. 많으면 풀이 작거나 커넥션이 반환되지 않는다는 뜻입니다.",
       "METHOD": "애플리케이션 코드를 실행하는 중입니다. 지금은 DB나 외부 호출이 없습니다.",

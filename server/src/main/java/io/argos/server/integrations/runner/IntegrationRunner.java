@@ -14,6 +14,7 @@ import io.argos.server.integrations.spi.ItemResult;
 import io.argos.server.integrations.spi.ItemStatus;
 import io.argos.server.integrations.spi.SqlSession;
 import io.argos.server.integrations.spi.TargetInfo;
+import io.argos.server.integrations.spi.dbm.DbmSink;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
 import io.argos.server.metricstore.api.MetricSink;
@@ -94,6 +95,7 @@ public final class IntegrationRunner implements AutoCloseable {
   private final Clock clock;
   private final EntityPublisher entities;
   private final @Nullable MetricSink metrics;
+  private final DbmSink dbm;
   private final RandomGenerator random;
   private final Map<UUID, Slot> slots = new ConcurrentHashMap<>();
   private final AtomicBoolean running = new AtomicBoolean();
@@ -118,6 +120,26 @@ public final class IntegrationRunner implements AutoCloseable {
       EntityPublisher entities,
       @Nullable MetricSink metrics,
       RandomGenerator random) {
+    this(source, connector, items, clock, entities, metrics, DbmSink.NOOP, random);
+  }
+
+  /**
+   * A runner with the Database Monitoring core.
+   *
+   * @param items the collection items (the connection check among them)
+   * @param metrics the metric store, or null while it is not available
+   * @param dbm the Database Monitoring sink the items write to ({@link DbmSink#NOOP} without it);
+   *     told to forget a target when it is deleted, disabled or pointed elsewhere
+   */
+  public IntegrationRunner(
+      TargetSource source,
+      Connector connector,
+      List<CollectionItem> items,
+      Clock clock,
+      EntityPublisher entities,
+      @Nullable MetricSink metrics,
+      DbmSink dbm,
+      RandomGenerator random) {
     this.source = Objects.requireNonNull(source, "source");
     this.connector = Objects.requireNonNull(connector, "connector");
     List<CollectionItem> sorted = new ArrayList<>(items);
@@ -127,6 +149,7 @@ public final class IntegrationRunner implements AutoCloseable {
     this.clock = Objects.requireNonNull(clock, "clock");
     this.entities = Objects.requireNonNull(entities, "entities");
     this.metrics = metrics;
+    this.dbm = Objects.requireNonNull(dbm, "dbm");
     this.random = Objects.requireNonNull(random, "random");
     this.workers = Runnable::run;
   }
@@ -292,6 +315,10 @@ public final class IntegrationRunner implements AutoCloseable {
         if (!old.spec().equals(t.spec())) {
           s.serverVersion = t.serverVersion();
         }
+        if (!t.enabled() || !old.spec().equals(t.spec())) {
+          // Delta baselines and caches belong to the database the target pointed at.
+          forgetDbm(t.id());
+        }
       } else {
         s.target = t;
       }
@@ -301,6 +328,7 @@ public final class IntegrationRunner implements AutoCloseable {
         Slot s = slots.remove(id);
         if (s != null) {
           s.deleted = true;
+          forgetDbm(id);
           entities.unregisterAliases(s.aliases);
           if (!s.busy.get()) {
             s.closeSession();
@@ -404,7 +432,8 @@ public final class IntegrationRunner implements AutoCloseable {
           session.deadline(deadline);
           try {
             result =
-                item.collect(new Context(info, session, metricsOrNoop(), clock, budget, deadline));
+                item.collect(
+                    new Context(info, session, metricsOrNoop(), dbm, clock, budget, deadline));
             if (cap.state() == Capability.State.DEGRADED && result.status() == ItemStatus.OK) {
               result =
                   ItemResult.warning(
@@ -595,6 +624,14 @@ public final class IntegrationRunner implements AutoCloseable {
     }
   }
 
+  private void forgetDbm(UUID id) {
+    try {
+      dbm.forget(id);
+    } catch (RuntimeException e) {
+      LOG.warn("Dropping the monitoring state of a database failed: {}", e.getClass().getName());
+    }
+  }
+
   private MetricSink metricsOrNoop() {
     MetricSink sink = metrics;
     return sink != null ? sink : points -> new MetricSink.WriteResult(0, 0, 0);
@@ -766,6 +803,7 @@ public final class IntegrationRunner implements AutoCloseable {
       TargetInfo target,
       SqlSession sql,
       MetricSink metrics,
+      DbmSink dbm,
       Clock clock,
       Duration budget,
       Instant deadline)

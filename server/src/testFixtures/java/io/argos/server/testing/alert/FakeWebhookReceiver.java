@@ -104,6 +104,13 @@ public final class FakeWebhookReceiver implements AutoCloseable {
   private volatile String location;
   private volatile byte[] responseBody = "ok".getBytes(StandardCharsets.UTF_8);
   private volatile Duration delay = Duration.ZERO;
+  private volatile Map<String, String> responseHeaders = Map.of();
+  private final java.util.concurrent.ConcurrentLinkedDeque<Scripted> script =
+      new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+  /** One scripted answer: status, body and headers (JP0-CHANNELS: 429 with Retry-After). */
+  @SuppressWarnings("ArrayRecordComponent") // a queued answer, never compared or hashed
+  private record Scripted(int status, byte[] body, Map<String, String> headers) {}
 
   private FakeWebhookReceiver(HttpServer server, boolean https) {
     this.server = server;
@@ -163,6 +170,23 @@ public final class FakeWebhookReceiver implements AutoCloseable {
   /** The response body of the following requests (to prove it is never exposed). */
   public FakeWebhookReceiver body(String text) {
     this.responseBody = text.getBytes(StandardCharsets.UTF_8);
+    return this;
+  }
+
+  /**
+   * Headers of the following answers ({@code Retry-After} and the like); replaces the earlier ones.
+   */
+  public FakeWebhookReceiver responseHeaders(Map<String, String> headers) {
+    this.responseHeaders = Map.copyOf(headers);
+    return this;
+  }
+
+  /**
+   * Queues one answer for the next request (before the configured status, body and headers apply
+   * again): queued answers are used in order, one per request.
+   */
+  public FakeWebhookReceiver then(int code, String text, Map<String, String> headers) {
+    script.addLast(new Scripted(code, text.getBytes(StandardCharsets.UTF_8), Map.copyOf(headers)));
     return this;
   }
 
@@ -241,12 +265,16 @@ public final class FakeWebhookReceiver implements AutoCloseable {
         Thread.currentThread().interrupt();
       }
     }
-    String redirectTo = location;
+    Scripted scripted = script.pollFirst();
+    String redirectTo = scripted == null ? location : null;
     if (redirectTo != null) {
       exchange.getResponseHeaders().add("Location", redirectTo);
     }
-    byte[] answer = responseBody;
-    exchange.sendResponseHeaders(status, answer.length == 0 ? -1 : answer.length);
+    Map<String, String> extra = scripted == null ? responseHeaders : scripted.headers();
+    extra.forEach((k, v) -> exchange.getResponseHeaders().add(k, v));
+    byte[] answer = scripted == null ? responseBody : scripted.body();
+    int code = scripted == null ? status : scripted.status();
+    exchange.sendResponseHeaders(code, answer.length == 0 ? -1 : answer.length);
     try (OutputStream out = exchange.getResponseBody()) {
       out.write(answer);
     }

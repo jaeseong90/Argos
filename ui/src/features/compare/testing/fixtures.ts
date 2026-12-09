@@ -137,6 +137,7 @@ export function dashboardAnswer(
     },
     events: [],
     outages: [],
+    pauses: [],
     firing: [],
   };
 }

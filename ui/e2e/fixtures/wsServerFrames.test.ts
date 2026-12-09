@@ -95,7 +95,7 @@ const DOC_CLIENT_FRAMES: readonly string[] = [
 /** What T-API-007 needs the vectors to cover (WO-22 plan: ack, push of 4 topics, 4 error codes, ...). */
 const REQUIRED_PUSH_TOPICS: readonly Topic[] = ['xlog', 'counter', 'active', 'overview', 'alert'];
 const REQUIRED_ERROR_CODES = ['forbidden', 'limit_exceeded', 'invalid_params', 'topic_unknown'];
-const INSTANCE_STATES = ['UP', 'STALE', 'DOWN', 'WARN'];
+const INSTANCE_STATES = ['UP', 'STALE', 'DOWN', 'WARN', 'BUSY'];
 
 describe('the server frames of WO-22 pass the UI parsers (docs/14 §5.2)', () => {
   const present = existsSync(VECTOR_FILE);

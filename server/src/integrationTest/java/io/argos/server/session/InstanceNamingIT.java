@@ -110,7 +110,16 @@ class InstanceNamingIT {
     try (FakeAgent first = stack.agent(token, app, "fake-host:8080", Duration.ZERO)) {
       assertThat(first.connect().accepted()).isTrue();
       old = first.instanceId();
+      // A real agent's shutdown: AgentBye, then the half-close; the server has the Bye before the
+      // stream ends (a cancel racing the Bye would be a stream end without Bye: STALE at once,
+      // ADR-0011 C-320), as in InstanceStateIT and AlertInstanceStateIT.
+      int stops = stopEvents(old);
       first.sendBye(io.argos.proto.v1.ByeReason.SHUTDOWN);
+      first.completeSession();
+      int finalOld = old;
+      org.awaitility.Awaitility.await()
+          .atMost(Duration.ofSeconds(10))
+          .until(() -> stopEvents(finalOld) > stops);
       first.cancelSession();
     }
 
@@ -273,5 +282,10 @@ class InstanceNamingIT {
       ps.setInt(2, instanceId);
       ps.executeUpdate();
     }
+  }
+
+  private static int stopEvents(int instanceId) throws Exception {
+    stack.flush();
+    return (int) stack.events(instanceId).stream().filter(e -> e.type().equals("stop")).count();
   }
 }

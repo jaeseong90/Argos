@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for FORTINET-CORE-MIB notifications (https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0)
+# and FORTINET-FORTIGATE-MIB notifications (https://oidref.com/1.3.6.1.4.1.12356.101.2.0).
+# Numeric OIDs only; names and MIB names are attribution. No MIB text is included.
+traps_version: 1
+group: fortinet
+traps:
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.101
+    name: fnTrapCpuThreshold
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.101
+    severity: warning
+    description: CPU usage exceeded the configured threshold.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.102
+    name: fnTrapMemThreshold
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.102
+    severity: warning
+    description: Memory usage exceeded the configured threshold.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.103
+    name: fnTrapLogDiskThreshold
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.103
+    severity: warning
+    description: Log disk usage exceeded the configured threshold.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.104
+    name: fnTrapTempHigh
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.104
+    severity: critical
+    description: A temperature sensor is above its threshold.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.105
+    name: fnTrapVoltageOutOfRange
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.105
+    severity: critical
+    description: A voltage sensor is out of range.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.106
+    name: fnTrapPowerSupplyFailure
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.106
+    severity: critical
+    description: A power supply failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.201
+    name: fnTrapIpChange
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.201
+    severity: info
+    description: An interface IP address changed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.100.1.3.0.999
+    name: fnTrapTest
+    mib: FORTINET-CORE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.100.1.3.0.999
+    severity: info
+    description: Test trap sent from the device's management interface.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.301
+    name: fgTrapVpnTunUp
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.301
+    severity: info
+    description: An IPsec VPN tunnel came up.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.302
+    name: fgTrapVpnTunDown
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.302
+    severity: warning
+    description: An IPsec VPN tunnel went down.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.401
+    name: fgTrapHaSwitch
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.401
+    severity: warning
+    description: The HA primary unit changed (failover).
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.402
+    name: fgTrapHaStateChange
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.402
+    severity: warning
+    description: The HA state of this unit changed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.403
+    name: fgTrapHaHBFail
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.403
+    severity: critical
+    description: The HA heartbeat failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.404
+    name: fgTrapHaMemberDown
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.404
+    severity: critical
+    description: An HA cluster member went down.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.405
+    name: fgTrapHaMemberUp
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.405
+    severity: info
+    description: An HA cluster member came up.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.503
+    name: fgTrapIpsSignature
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.503
+    severity: warning
+    description: The intrusion prevention system detected an attack signature.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.504
+    name: fgTrapIpsAnomaly
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.504
+    severity: warning
+    description: The intrusion prevention system detected a traffic anomaly.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }
+  - oid: 1.3.6.1.4.1.12356.101.2.0.601
+    name: fgTrapAvVirus
+    mib: FORTINET-FORTIGATE-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.12356.101.2.0.601
+    severity: warning
+    description: The antivirus engine detected a virus.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.12356.100.1.1.1, name: fnSysSerial }
+      - { oid: 1.3.6.1.2.1.1.5, name: sysName }

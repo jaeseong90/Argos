@@ -72,11 +72,21 @@ public final class MetricNames {
 
   /**
    * The unit of a base name by its OpenMetrics suffix: {@code bytes}, {@code seconds}, {@code
-   * ratio}, {@code ms}; null when the name does not say ({@code _total} counters without a unit).
+   * ratio}, {@code ms}, {@code percent} (0 to 100), {@code bits_per_second}, {@code
+   * bytes_per_second}; null when the name does not say ({@code _total} counters without a unit).
    */
   public static String unit(String base) {
     String b =
         base.endsWith("_total") ? base.substring(0, base.length() - "_total".length()) : base;
+    if (b.endsWith("_bits_per_second")) {
+      return "bits_per_second";
+    }
+    if (b.endsWith("_bytes_per_second")) {
+      return "bytes_per_second";
+    }
+    if (b.endsWith("_percent")) {
+      return "percent";
+    }
     if (b.endsWith("_bytes")) {
       return "bytes";
     }

@@ -190,10 +190,16 @@ export function InstancesPage() {
       header: t('instance:list.state'),
       value: (row) => row.instance.state,
       sortable: true,
-      // "Not responding" with its dot at the 12px badge size (COLUMN_WIDTH.status cuts it).
+      // "Suspected down" with its dot at the 12px badge size (COLUMN_WIDTH.status cuts it).
       width: STATE_COLUMN_WIDTH,
       render: (row) => (
-        <StatusBadge status={row.instance.state} warnReasons={warnReasons(row.instance)} />
+        <StatusBadge
+          status={row.instance.state}
+          warnReasons={warnReasons(row.instance)}
+          cause={row.instance.state_cause ?? null}
+          since={row.instance.state_since ?? null}
+          liveness={row.instance.liveness ?? null}
+        />
       ),
     },
     {

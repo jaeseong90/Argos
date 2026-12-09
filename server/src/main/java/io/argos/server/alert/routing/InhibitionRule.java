@@ -27,6 +27,15 @@ public record InhibitionRule(
     List<LabelMatcher> target,
     List<String> equal) {
 
+  /**
+   * The default topology inhibition rule of network device monitoring (docs/24 section 10, PD-4,
+   * inserted by PG V036 with this fixed id): on top of its matchers, the target's {@code device}
+   * must depend on the source's {@code device} through administrator dependencies (at most 8
+   * levels, {@link RoutingConfig.DeviceRelation}). Operators may disable or change it like any
+   * rule.
+   */
+  public static final UUID DEPENDS_ON_ID = UUID.fromString("6e646d00-0000-4000-8000-000000000004");
+
   /** Validates and copies. */
   public InhibitionRule {
     Objects.requireNonNull(id, "id");

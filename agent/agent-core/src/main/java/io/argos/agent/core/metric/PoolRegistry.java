@@ -210,6 +210,49 @@ public final class PoolRegistry {
     return out;
   }
 
+  /**
+   * The default auto-commit of the pool that is {@code dataSourceOrPool} or belongs to it, else of
+   * the registered pool named {@code poolName} (a routing data source in front of it; 10 §20.1,
+   * U-22): 1 (true), 0 (false) or -1 when unknown. Read once per pool through its getter (Hikari
+   * {@code isAutoCommit()}, Tomcat JDBC {@code getDefaultAutoCommit()}, DBCP2 {@code
+   * getDefaultAutoCommit()}; a null Boolean is the JDBC default, true) and kept in the entry. Never
+   * throws.
+   */
+  public int defaultAutoCommit(Object dataSourceOrPool, String poolName) {
+    try {
+      Entry entry = entryFor(dataSourceOrPool);
+      if (entry == null && poolName != null) {
+        for (int i = 0; i < MAX_POOLS && entry == null; i++) {
+          Entry candidate = slots.get(i);
+          if (candidate != null && poolName.equals(candidate.name)) {
+            entry = candidate;
+          }
+        }
+      }
+      if (entry == null) {
+        return -1;
+      }
+      int known = entry.autoCommit;
+      if (known != Entry.UNREAD) {
+        return known;
+      }
+      Object pool = entry.pool.get();
+      if (pool == null) {
+        return -1;
+      }
+      Adapter adapter = ADAPTERS.get(pool.getClass());
+      int value = -1;
+      if (adapter.autoCommit != null) {
+        Object read = read(adapter.autoCommit, pool);
+        value = read == null ? 1 : read instanceof Boolean ? (((Boolean) read) ? 1 : 0) : -1;
+      }
+      entry.autoCommit = value;
+      return value;
+    } catch (Throwable t) {
+      return -1;
+    }
+  }
+
   /** The registered entry that is {@code dataSourceOrPool} or belongs to it, else null. */
   private Entry entryFor(Object dataSourceOrPool) {
     if (dataSourceOrPool == null) {
@@ -453,6 +496,12 @@ public final class PoolRegistry {
     /** The largest active count read at an acquisition this interval (-1: none). */
     final AtomicLong peakActive = new AtomicLong(Getters.MISSING);
 
+    /** Not read yet ({@link #autoCommit}). */
+    static final int UNREAD = -2;
+
+    /** The pool's default auto-commit once read (1, 0, -1 unknown; 10 §20.1). */
+    volatile int autoCommit = UNREAD;
+
     Entry(Object pool, Object alias, int kind, String name, long order) {
       this.pool = new WeakReference<Object>(pool);
       this.alias = alias == null ? null : new WeakReference<Object>(alias);
@@ -480,6 +529,12 @@ public final class PoolRegistry {
     final MethodHandle max;
     final MethodHandle name;
     final MethodHandle alias;
+
+    /**
+     * The default auto-commit getter (10 §20.1, U-22): not counted in {@link #missingGetters}, a
+     * missing one only leaves the mode unknown.
+     */
+    MethodHandle autoCommit;
 
     /** Getters the kind provides but this class lacks (another library version). */
     final int missingGetters;
@@ -544,17 +599,20 @@ public final class PoolRegistry {
               // HikariPool.toString() returns its pool name (PoolBase).
               name = Getters.method(owner, "toString");
             }
-            return new Adapter(
-                type,
-                kind,
-                Getters.adapt(Getters.method(owner, "getActiveConnections")),
-                Getters.adapt(Getters.method(owner, "getIdleConnections")),
-                Getters.adapt(Getters.method(owner, "getThreadsAwaitingConnection")),
-                Getters.adapt(Getters.method(owner, "getTotalConnections")),
-                Getters.adapt(Getters.then(config, "getMaximumPoolSize")),
-                Getters.adapt(name),
-                Getters.adapt(config),
-                7);
+            Adapter hikari =
+                new Adapter(
+                    type,
+                    kind,
+                    Getters.adapt(Getters.method(owner, "getActiveConnections")),
+                    Getters.adapt(Getters.method(owner, "getIdleConnections")),
+                    Getters.adapt(Getters.method(owner, "getThreadsAwaitingConnection")),
+                    Getters.adapt(Getters.method(owner, "getTotalConnections")),
+                    Getters.adapt(Getters.then(config, "getMaximumPoolSize")),
+                    Getters.adapt(name),
+                    Getters.adapt(config),
+                    7);
+            hikari.autoCommit = Getters.adapt(Getters.then(config, "isAutoCommit"));
+            return hikari;
           }
         case PoolKind.TOMCAT_JDBC:
           {
@@ -563,17 +621,20 @@ public final class PoolRegistry {
               return null;
             }
             MethodHandle properties = Getters.method(owner, "getPoolProperties");
-            return new Adapter(
-                type,
-                kind,
-                Getters.adapt(Getters.method(owner, "getActive")),
-                Getters.adapt(Getters.method(owner, "getIdle")),
-                Getters.adapt(Getters.method(owner, "getWaitCount")),
-                Getters.adapt(Getters.method(owner, "getSize")),
-                Getters.adapt(Getters.then(properties, "getMaxActive")),
-                Getters.adapt(Getters.method(owner, "getName")),
-                Getters.adapt(properties),
-                7);
+            Adapter tomcat =
+                new Adapter(
+                    type,
+                    kind,
+                    Getters.adapt(Getters.method(owner, "getActive")),
+                    Getters.adapt(Getters.method(owner, "getIdle")),
+                    Getters.adapt(Getters.method(owner, "getWaitCount")),
+                    Getters.adapt(Getters.method(owner, "getSize")),
+                    Getters.adapt(Getters.then(properties, "getMaxActive")),
+                    Getters.adapt(Getters.method(owner, "getName")),
+                    Getters.adapt(properties),
+                    7);
+            tomcat.autoCommit = Getters.adapt(Getters.then(properties, "getDefaultAutoCommit"));
+            return tomcat;
           }
         case PoolKind.DBCP2:
           {
@@ -581,17 +642,20 @@ public final class PoolRegistry {
             if (owner == null) {
               return null;
             }
-            return new Adapter(
-                type,
-                kind,
-                Getters.adapt(Getters.method(owner, "getNumActive")),
-                Getters.adapt(Getters.method(owner, "getNumIdle")),
-                null,
-                null,
-                Getters.adapt(Getters.method(owner, "getMaxTotal")),
-                null,
-                null,
-                3);
+            Adapter dbcp2 =
+                new Adapter(
+                    type,
+                    kind,
+                    Getters.adapt(Getters.method(owner, "getNumActive")),
+                    Getters.adapt(Getters.method(owner, "getNumIdle")),
+                    null,
+                    null,
+                    Getters.adapt(Getters.method(owner, "getMaxTotal")),
+                    null,
+                    null,
+                    3);
+            dbcp2.autoCommit = Getters.adapt(Getters.method(owner, "getDefaultAutoCommit"));
+            return dbcp2;
           }
         default:
           return null;

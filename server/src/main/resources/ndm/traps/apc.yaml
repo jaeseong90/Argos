@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for PowerNet-MIB traps (https://oidref.com/1.3.6.1.4.1.318) and the
+# trap argument objects (https://oidref.com/1.3.6.1.4.1.318.2.3). APC sends SNMPv1 enterprise traps
+# (enterprise 1.3.6.1.4.1.318); the OIDs below are their RFC 3584 form <enterprise>.0.<specific>.
+# Numeric OIDs only; names and MIB names are attribution. No MIB text is included.
+traps_version: 1
+group: apc
+traps:
+  - { oid: 1.3.6.1.4.1.318.0.1, name: communicationLost, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: critical, description: The network card lost communication with the UPS., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.2, name: upsOverload, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: critical, description: The UPS load exceeds its rating., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.3, name: upsDiagnosticsFailed, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: warning, description: The UPS failed its self-test., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.4, name: upsDischarged, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: warning, description: The UPS batteries are discharged; runtime may be insufficient., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.5, name: upsOnBattery, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: warning, description: The UPS switched to battery power., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.6, name: smartBoostOn, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: warning, description: The UPS is boosting a low input voltage., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.7, name: lowBattery, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: critical, description: The UPS battery is low and the UPS may shut down soon., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.8, name: communicationEstablished, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: info, description: The network card established communication with the UPS., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.9, name: powerRestored, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: info, description: Utility power was restored., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.10, name: upsDiagnosticsPassed, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: info, description: The UPS passed its self-test., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.11, name: returnFromLowBattery, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: info, description: The UPS battery returned from the low condition., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.12, name: upsTurnedOff, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: critical, description: The UPS was turned off., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }
+  - { oid: 1.3.6.1.4.1.318.0.17, name: upsBatteryNeedsReplacement, mib: PowerNet-MIB, ref: "https://oidref.com/1.3.6.1.4.1.318", severity: warning, description: The UPS battery needs to be replaced., varbinds: [ { oid: 1.3.6.1.4.1.318.2.3.3, name: mtrapargsString, sensitive: true } ] }

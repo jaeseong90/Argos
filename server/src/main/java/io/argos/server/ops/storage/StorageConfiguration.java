@@ -4,8 +4,11 @@ package io.argos.server.ops.storage;
 import io.argos.server.audit.AuditService;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.TestingHooks;
+import io.argos.server.dbm.DbmWriter;
 import io.argos.server.logs.LogIngestService;
 import io.argos.server.metricstore.MetricStore;
+import io.argos.server.ndm.NdmEventWriter;
+import io.argos.server.ndm.trap.TrapService;
 import io.argos.server.storage.clickhouse.ClickHouseBatchWriter;
 import io.argos.server.storage.clickhouse.DeadLetterStore;
 import io.argos.server.storage.postgres.ops.StorageOpsRepository;
@@ -52,6 +55,9 @@ public class StorageConfiguration {
       ObjectProvider<ClickHouseBatchWriter> writer,
       ObjectProvider<LogIngestService> logs,
       ObjectProvider<MetricStore> metrics,
+      ObjectProvider<DbmWriter> dbm,
+      ObjectProvider<TrapService> traps,
+      ObjectProvider<NdmEventWriter> ndmEvents,
       MeterRegistry registry,
       ObjectProvider<Clock> clock) {
     EmergencyRetention.InsertGate gate =
@@ -71,6 +77,21 @@ public class StorageConfiguration {
             if (m != null) {
               m.pauseInserts();
             }
+            // The Database Monitoring core's writer (ADR-0011 C-306).
+            DbmWriter d = dbm.getIfAvailable();
+            if (d != null) {
+              d.pauseInserts();
+            }
+            // The SNMP trap writer (ADR-0011 C-307).
+            TrapService t = traps.getIfAvailable();
+            if (t != null) {
+              t.store().pauseInserts();
+            }
+            // The network state event writer (ADR-0011 C-307, CH V010).
+            NdmEventWriter e = ndmEvents.getIfAvailable();
+            if (e != null) {
+              e.pauseInserts();
+            }
           }
 
           @Override
@@ -86,6 +107,18 @@ public class StorageConfiguration {
             MetricStore m = metrics.getIfAvailable();
             if (m != null) {
               m.resumeInserts();
+            }
+            DbmWriter d = dbm.getIfAvailable();
+            if (d != null) {
+              d.resumeInserts();
+            }
+            TrapService t = traps.getIfAvailable();
+            if (t != null) {
+              t.store().resumeInserts();
+            }
+            NdmEventWriter e = ndmEvents.getIfAvailable();
+            if (e != null) {
+              e.resumeInserts();
             }
           }
         };

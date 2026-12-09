@@ -145,8 +145,16 @@
     "incident": "장애",
     "databases": "데이터베이스",
     "database": "데이터베이스",
+    "databaseQuery": "DB 쿼리",
+    "databaseSample": "활동 샘플",
     "metrics": "메트릭 탐색",
-    "adminIntegrations": "데이터베이스 모니터링"
+    "adminIntegrations": "데이터베이스 모니터링",
+    "network": "네트워크",
+    "networkDevice": "네트워크 장비",
+    "networkInterface": "네트워크 인터페이스",
+    "networkTraps": "SNMP 트랩",
+    "networkProfiles": "장비 프로필",
+    "adminNetwork": "네트워크 장비"
   },
   "pending": {
     "title": "{{screen}} 화면은 아직 없습니다",
@@ -203,5 +211,29 @@
   "noApps": {
     "title": "아직 배정된 애플리케이션이 없습니다",
     "description": "아직 배정된 애플리케이션이 없습니다. 관리자에게 요청하세요."
+  },
+  "alertSound": {
+    "mute": "이 기기에서 알림 소리 끄기",
+    "onTitle": "알림 소리가 켜져 있습니다. 누르면 이 기기에서만 끕니다.",
+    "mutedTitle": "이 기기에서 알림 소리를 껐습니다. 누르면 다시 켭니다.",
+    "unlock": "소리 켜려면 누르세요",
+    "announce": {
+      "critical": "심각 알림:",
+      "warn": "경고 알림:"
+    },
+    "desktop": {
+      "critical": "심각",
+      "warn": "경고",
+      "title": "{{severity}} · {{app}} ({{env}})",
+      "titleServer": "{{severity}} · Argos 서버",
+      "body": "{{rule}}: {{value}} (임계 {{threshold}})",
+      "bodyValue": "{{rule}}: {{value}}"
+    },
+    "kiosk": {
+      "on": "소리 켜짐",
+      "off": "소리 꺼짐",
+      "blocked": "재생 차단됨, 화면을 한 번 누르세요",
+      "unacked_other": "확인 안 한 심각 {{count}}건"
+    }
   }
 }

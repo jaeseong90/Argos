@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/21 §8 "화면 (데이터베이스 영역)" (database monitoring stage 2, ADR-0011 C-306; screen design in
+# docs/15 §9.22.1) as data-driven E2E items (docs/18 §13, DSN-18-10). Every item is owned by the
+# decision C-306 (no work order yet), so the engine declares each as a test.fixme naming where it
+# is proven until the E2E stack seeds a monitored database target: the Vitest component and screen
+# tests T-UI-dbm-* and the end-to-end spec specs/dbm.spec.ts (T-E2E-dbm-1 .. 6, which skip with the
+# reason while the stack has no target). Numbered from 30 (dbm.spec.ts uses 1 .. 6). When a work
+# order takes these items it adds itself to RUNNING_OWNERS, a route and assertions.
+screen: dbm
+title: Database monitoring screens
+source: docs/21 §8
+first_number: 30
+items:
+  - id: 8.1-1
+    title: the list shows load by wait group, latency, throughput, blocked ratio, connection usage and collection state of the monitored rows
+    owner: C-306
+    coverage: component T-UI-dbm-20 (DatabasesPage.dbm.test.tsx), unit T-UI-dbm-8 (model.test.ts); E2E T-E2E-dbm-1
+    route: /databases
+
+  - id: 8.1-2
+    title: the list filters by engine, team, tag and calling application; clusters keep their member links
+    owner: C-306
+    coverage: component T-UI-dbm-21 and T-UI-153; unit T-UI-dbm-8
+    route: /databases
+
+  - id: 8.2-1
+    title: a monitored database opens on its tabs with the facts line (version, address, hosting, collection state)
+    owner: C-306
+    coverage: component T-UI-dbm-14 (DatabaseDbmView.test.tsx); E2E T-E2E-dbm-2
+
+  - id: 8.2-2
+    title: overview shows the key figures and the load (stacked by wait group), connections, throughput, latency and blocked charts; a load column opens its snapshot
+    owner: C-306
+    coverage: component T-UI-dbm-14 and T-UI-dbm-10; E2E T-E2E-dbm-2
+
+  - id: 8.2-3
+    title: the queries tab lists the top statements with engine columns and links each to its query page; the other bucket has none
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-dbm-16, unit T-UI-dbm-4; E2E T-E2E-dbm-3
+
+  - id: 8.2-4
+    title: active sessions put the lock chains (root blocker first) above the session table
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-dbm-11 and T-UI-dbm-17, unit T-UI-dbm-2 and T-UI-dbm-7
+
+  - id: 8.2-5
+    title: blocking, waits, metrics, plans, deadlocks, callers, settings and recommendations render their reads and say when the server does not offer one
+    owner: C-306
+    coverage: component T-UI-dbm-15 and T-UI-dbm-19, unit T-UI-dbm-3, T-UI-dbm-5 and T-UI-dbm-6
+
+  - id: 8.2-6
+    title: the collection tab shows each item's capability and reason, the fix SQL of a reduced item for administrators and who to ask for the others
+    owner: C-306
+    coverage: component T-UI-dbm-18, T-UI-dbm-13; E2E T-E2E-dbm-5
+
+  - id: 8.3-1
+    title: the query page shows the statement, totals, charts, breakdown, plans with the plan tree, samples and the services that run it (APM links)
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-dbm-16 and T-UI-dbm-12; E2E T-E2E-dbm-3
+
+  - id: 8.3-2
+    title: APM screens (SQL statistics, transaction SQL steps) link to the query page only when database monitoring knows the statement
+    owner: C-306
+    coverage: component T-UI-dbm-22 (apmLinks.test.tsx)
+
+  - id: 8.4-1
+    title: the sample page shows the session of its snapshot, its statement, its query link and the plan; a session gone says so
+    owner: C-306
+    coverage: component T-UI-dbm-16
+
+  - id: 8.5-1
+    title: active sessions "now" refresh every 10 s and say when; a failing or stale refresh says the data is old; a past snapshot stays put
+    owner: C-306
+    coverage: component T-UI-dbm-9 and T-UI-dbm-17; E2E T-E2E-dbm-4
+
+  - id: 8.5-2
+    title: the registration form offers the setup SQL of its engine and hosting (variant, version, per-step reasons, copy) and never asks for the password
+    owner: C-306
+    coverage: component T-UI-dbm-23 (AdminIntegrationsPage.test.tsx) and T-UI-dbm-13; E2E T-E2E-dbm-5
+
+  - id: 8.5-3
+    title: 1366×768 without horizontal scroll on every tab, both themes, en and ko
+    req: [F-U16]
+    owner: C-306
+    coverage: E2E T-E2E-dbm-6; i18n check:i18n

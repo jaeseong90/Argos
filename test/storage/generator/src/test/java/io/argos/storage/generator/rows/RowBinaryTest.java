@@ -68,14 +68,30 @@ class RowBinaryTest {
   }
 
   @Test
-  @DisplayName("Column names and types of the 5 raw tables equal deploy/clickhouse/schema/V001")
+  @DisplayName(
+      "Column names and types of the 5 raw tables equal deploy/clickhouse/schema/V001 (+ the V008"
+          + " step type)")
   void columnsMatchSchema() throws IOException {
     String sql =
         Files.readString(
             RepositoryLayout.clickhouseDir().resolve("schema/V001__init.sql"),
             StandardCharsets.UTF_8);
+    // V008 (ADR-0011 C-310) extends profile_step.type in place; the header type must follow it.
+    String v008 =
+        Files.readString(
+            RepositoryLayout.clickhouseDir().resolve("schema/V008__jdbc_issues.sql"),
+            StandardCharsets.UTF_8);
+    int modify = v008.indexOf("MODIFY COLUMN type");
+    assertThat(modify).as("V008 MODIFY COLUMN type").isNotNegative();
+    String stepType =
+        normalize(
+            v008.substring(modify + "MODIFY COLUMN type".length(), v008.indexOf(';', modify)));
     for (Table table : Table.ALL) {
       Map<String, String> schema = columns(sql, table.name());
+      if (table.name().equals("profile_step")) {
+        assertThat(stepType).startsWith(schema.get("type").replace(")", ","));
+        schema.put("type", stepType);
+      }
       Map<String, String> ours = new LinkedHashMap<>();
       for (Table.Column c : table.columns()) {
         ours.put(c.name(), normalize(c.type()));

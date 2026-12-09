@@ -41,8 +41,10 @@ public class HealthController {
               + " by reason), the server's own drop and ingest lag series (server-wide, recorded"
               + " by WO-28; null before), late rows (ranges up to 24 h), the clock offsets of the"
               + " live instances (null unless the range ends in the last 2 minutes), the"
-              + " collection outages from state events (D-18) and per-instance totals. A value"
-              + " without a source is null, never 0.")
+              + " collection outages from state events (D-18: abnormal periods of 10 s or more"
+              + " that include STALE or DOWN), the pauses (periods in which an instance was BUSY"
+              + " only: alive and paused, no outage; ADR-0011 C-321) and per-instance totals. A"
+              + " value without a source is null, never 0.")
   @ArgosLimits(rangeMax = "1y", timeoutS = 10)
   @ArgosSource({"metric", "metric_1m", "metric_1h", "xlog", "postgres:events", "memory:sessions"})
   public ResponseEnvelope<HealthViews.Collection> collectionHealth(

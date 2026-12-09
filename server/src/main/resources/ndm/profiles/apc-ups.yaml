@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for PowerNet-MIB (https://oidref.com/1.3.6.1.4.1.318.1.1.1.2.2,
+# https://oidref.com/1.3.6.1.4.1.318.1.1.1.3.2, https://oidref.com/1.3.6.1.4.1.318.1.1.1.4.1,
+# https://oidref.com/1.3.6.1.4.1.318.1.1.1.4.2, https://oidref.com/1.3.6.1.4.1.318.1.1.1.1);
+# IANA PEN 318 (American Power Conversion Corp.).
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: apc-ups
+version: 1
+description: >-
+  APC (Schneider Electric) UPS with a Network Management Card: on battery, charge, runtime, load,
+  battery temperature, replacement indicator, input voltage and the last transfer cause.
+extends: [base, if-mib, ip-mib]
+match:
+  sys_object_id: ["1.3.6.1.4.1.318.*"]
+device:
+  vendor: apc
+  type: ups
+metadata:
+  model:
+    oid: 1.3.6.1.4.1.318.1.1.1.1.1.1.0            # upsBasicIdentModel
+  serial:
+    oid: 1.3.6.1.4.1.318.1.1.1.1.2.3.0            # upsAdvIdentSerialNumber
+  os_version:
+    oid: 1.3.6.1.4.1.318.1.1.1.1.2.1.0            # upsAdvIdentFirmwareRevision
+metrics:
+  # upsBasicOutputStatus: onLine(2) onBattery(3) onSmartBoost(4) ... off(7) rebooting(8)
+  # switchedBypass(9) hardwareFailureBypass(10) ... onSmartTrim(12) ecoMode(13) ... onBatteryTest(15)
+  - name: snmp_ups_on_battery
+    source: "PowerNet-MIB::upsBasicOutputStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.4.1.1
+    scalar: 1.3.6.1.4.1.318.1.1.1.4.1.1.0
+    kind: gauge
+    unit: "1"
+    value_map: { 3: 1, default: 0 }
+  - name: snmp_ups_output_source
+    source: "PowerNet-MIB::upsBasicOutputStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.4.1.1
+    scalar: 1.3.6.1.4.1.318.1.1.1.4.1.1.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_ups_battery_percent
+    source: "PowerNet-MIB::upsAdvBatteryCapacity"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.2.2.1
+    scalar: 1.3.6.1.4.1.318.1.1.1.2.2.1.0
+    kind: gauge
+    unit: percent
+  - name: snmp_ups_runtime_seconds
+    source: "PowerNet-MIB::upsAdvBatteryRunTimeRemaining"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.2.2.3
+    scalar: 1.3.6.1.4.1.318.1.1.1.2.2.3.0
+    kind: gauge
+    unit: seconds
+    scale: 0.01                                     # TimeTicks (hundredths of a second)
+  - name: snmp_ups_load_percent
+    source: "PowerNet-MIB::upsAdvOutputLoad"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.4.2.3
+    scalar: 1.3.6.1.4.1.318.1.1.1.4.2.3.0
+    kind: gauge
+    unit: percent
+  - name: snmp_temperature_celsius
+    source: "PowerNet-MIB::upsAdvBatteryTemperature"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.2.2.2
+    scalar: 1.3.6.1.4.1.318.1.1.1.2.2.2.0
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        value: battery
+  - name: snmp_apc_battery_replace_needed
+    source: "PowerNet-MIB::upsAdvBatteryReplaceIndicator"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.2.2.4
+    scalar: 1.3.6.1.4.1.318.1.1.1.2.2.4.0
+    kind: gauge
+    unit: "1"
+    value_map: { 2: 1, default: 0 }                # batteryNeedsReplacing(2)
+  - name: snmp_voltage_volts
+    source: "PowerNet-MIB::upsAdvInputLineVoltage"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.3.2.1
+    scalar: 1.3.6.1.4.1.318.1.1.1.3.2.1.0
+    kind: gauge
+    unit: volts
+    labels:
+      sensor:
+        value: input
+  - name: snmp_apc_input_fail_cause
+    source: "PowerNet-MIB::upsAdvInputLineFailCause"
+    ref: https://oidref.com/1.3.6.1.4.1.318.1.1.1.3.2.5
+    scalar: 1.3.6.1.4.1.318.1.1.1.3.2.5.0
+    kind: gauge
+    unit: "1"

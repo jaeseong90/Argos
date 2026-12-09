@@ -32,7 +32,7 @@ final class AdvisingLoader extends ClassLoader {
   }
 
   private final String[] childFirst;
-  private final InstrumentationModule module;
+  private final InstrumentationModule[] modules;
   private final TypePool types;
   private final ClassFileLocator locator;
   private final List<String> advised = new ArrayList<String>();
@@ -46,8 +46,17 @@ final class AdvisingLoader extends ClassLoader {
       new ConcurrentHashMap<ClassLoader, TypePool>();
 
   AdvisingLoader(ClassLoader parent, InstrumentationModule module, String... childFirstPackages) {
+    this(parent, new InstrumentationModule[] {module}, childFirstPackages);
+  }
+
+  /**
+   * A loader that inlines the advice of every module of {@code modules} (the JDBC and the pool
+   * module together for the JDBC resource tracking of real pools over H2, 10 §20.1).
+   */
+  AdvisingLoader(
+      ClassLoader parent, InstrumentationModule[] modules, String... childFirstPackages) {
     super(parent);
-    this.module = module;
+    this.modules = modules.clone();
     this.childFirst = childFirstPackages.clone();
     this.locator = ClassFileLocator.ForClassLoader.of(parent);
     this.types = TYPE_POOLS.computeIfAbsent(parent, p -> TypePool.Default.of(locator));
@@ -87,12 +96,20 @@ final class AdvisingLoader extends ClassLoader {
   private Class<?> define(String name) throws ClassNotFoundException {
     byte[] bytes = read(name);
     TypeDescription type = types.describe(name).resolve();
-    for (TypeInstrumentation rule : module.types()) {
-      if (rule.typeMatcher().matches(type)) {
-        bytes = advise(type, rule);
-        synchronized (this) {
-          advised.add(name);
+    List<TypeInstrumentation> rules = new ArrayList<TypeInstrumentation>();
+    List<InstrumentationModule> owners = new ArrayList<InstrumentationModule>();
+    for (InstrumentationModule module : modules) {
+      for (TypeInstrumentation rule : module.types()) {
+        if (rule.typeMatcher().matches(type)) {
+          rules.add(rule);
+          owners.add(module);
         }
+      }
+    }
+    if (!rules.isEmpty()) {
+      bytes = advise(type, rules, owners);
+      synchronized (this) {
+        advised.add(name);
       }
     }
     definePackageOf(name);
@@ -114,24 +131,33 @@ final class AdvisingLoader extends ClassLoader {
     }
   }
 
-  private byte[] advise(TypeDescription type, TypeInstrumentation rule) {
+  private byte[] advise(
+      TypeDescription type, List<TypeInstrumentation> rules, List<InstrumentationModule> owners) {
     final List<ElementMatcher<? super MethodDescription>> methods =
         new ArrayList<ElementMatcher<? super MethodDescription>>();
     final List<String> advice = new ArrayList<String>();
-    rule.transform(
-        new TypeTransformer() {
-          @Override
-          public void applyAdvice(
-              ElementMatcher<? super MethodDescription> methodMatcher, String adviceClassName) {
-            methods.add(methodMatcher);
-            advice.add(adviceClassName);
-          }
-        });
+    final List<Integer> moduleIds = new ArrayList<Integer>();
+    for (int r = 0; r < rules.size(); r++) {
+      final int moduleId = owners.get(r).moduleId();
+      rules
+          .get(r)
+          .transform(
+              new TypeTransformer() {
+                @Override
+                public void applyAdvice(
+                    ElementMatcher<? super MethodDescription> methodMatcher,
+                    String adviceClassName) {
+                  methods.add(methodMatcher);
+                  advice.add(adviceClassName);
+                  moduleIds.add(moduleId);
+                }
+              });
+    }
     DynamicType.Builder<?> builder = new ByteBuddy().redefine(type, locator);
     for (int i = 0; i < methods.size(); i++) {
       try {
         Class<?> adviceClass = Class.forName(advice.get(i), false, getParent());
-        builder = builder.visit(TestAdvice.of(adviceClass, module.moduleId()).on(methods.get(i)));
+        builder = builder.visit(TestAdvice.of(adviceClass, moduleIds.get(i)).on(methods.get(i)));
       } catch (ClassNotFoundException e) {
         throw new IllegalStateException(e);
       }

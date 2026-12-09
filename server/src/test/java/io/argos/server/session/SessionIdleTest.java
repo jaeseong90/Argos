@@ -20,8 +20,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The session idle timeout of ADR-0002 C-19 (11 open item 6): a session without any agent message
- * for 3 heartbeat intervals (90 s) is closed with {@code SessionClose{IDLE_TIMEOUT}} and removed,
- * on a fake monotonic clock; the instance state is left to the 12 §4.2 rules.
+ * for 90 s (fixed, independent of the heartbeat interval since ADR-0011 C-320) is closed with
+ * {@code SessionClose{IDLE_TIMEOUT}} and removed, on a fake monotonic clock; the instance state is
+ * left to the 12 §4.2 rules.
  */
 @Tag("req:C-19")
 @Tag("req:DSN-11-05")
@@ -56,12 +57,17 @@ class SessionIdleTest {
   }
 
   @Test
+  @Tag("req:C-320")
   @DisplayName(
-      "C-19 the idle timeout is 3 heartbeat intervals: 90 s with the default 30 s interval")
+      "T-SV-391d the idle timeout is 90 s, fixed: no longer 3 heartbeat intervals (5 s now) and"
+          + " longer than busy-max (60 s)")
   void defaultTimeout() {
     assertThat(SessionHandler.DEFAULT_IDLE_TIMEOUT).isEqualTo(Duration.ofSeconds(90));
-    assertThat(Duration.ofSeconds(30).multipliedBy(SessionSettings.IDLE_HEARTBEATS))
-        .isEqualTo(SessionHandler.DEFAULT_IDLE_TIMEOUT);
+    assertThat(SessionSettings.DEFAULT_IDLE_TIMEOUT).isEqualTo(SessionHandler.DEFAULT_IDLE_TIMEOUT);
+    assertThat(SessionHandler.DEFAULT_IDLE_TIMEOUT)
+        .isGreaterThan(Duration.ofSeconds(InstanceStateMachine.BUSY_MAX_S))
+        .isNotEqualTo(
+            Duration.ofSeconds(5).multipliedBy(3)); // 3 × the new 5 s heartbeat would be 15 s
     long last = 5_000_000_000L;
     assertThat(SessionHandler.idle(last, last + Duration.ofSeconds(89).toNanos(), IDLE)).isFalse();
     assertThat(SessionHandler.idle(last, last + IDLE.toNanos() - 1, IDLE)).isFalse();
@@ -71,7 +77,8 @@ class SessionIdleTest {
   @Test
   @DisplayName(
       "C-19 no agent message for 89 s keeps the session; at 90 s it is closed with IDLE_TIMEOUT,"
-          + " completed, removed from the registry and counted; the state rules take over")
+          + " completed, removed from the registry and counted; the state rules take over (C-320:"
+          + " stream end without Bye, STALE at once, DOWN 15 s later)")
   void idleBoundary() {
     RecordingObserver<ServerMessage> out = new RecordingObserver<>();
     StreamObserver<Inbound<AgentMessage>> call = kit.open(out);
@@ -92,9 +99,17 @@ class SessionIdleTest {
     assertThat(out.completed).isTrue();
     assertThat(kit.registry.find(id)).isEmpty();
     assertThat(kit.closed("idle_timeout")).isEqualTo(1);
-    assertThat(kit.tracker.state(id))
-        .as("the server clock did not move: the 12 §4.2 silence rules decide, not the timeout")
-        .isEqualTo(InstanceState.UP);
+    // The server clock did not move: the 12 §4.2 rules decide, not the timeout. The stream ended
+    // without AgentBye, so the instance is STALE (stream_closed) at once and DOWN 15 s later
+    // (C-320; before C-320 the silence rules alone kept it UP here).
+    assertThat(kit.tracker.state(id)).isEqualTo(InstanceState.STALE);
+    assertThat(kit.tracker.liveness(id).cause()).isEqualTo(InstanceStateMachine.STREAM_CLOSED);
+    kit.clock.advance(Duration.ofSeconds(14));
+    kit.tracker.tick();
+    assertThat(kit.tracker.state(id)).isEqualTo(InstanceState.STALE);
+    kit.clock.advance(Duration.ofSeconds(1));
+    kit.tracker.tick();
+    assertThat(kit.tracker.state(id)).isEqualTo(InstanceState.DOWN);
 
     // A later check of the ended stream does nothing more.
     kit.advance(Duration.ofSeconds(90));

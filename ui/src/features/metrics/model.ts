@@ -275,6 +275,10 @@ export function chartUnit(unit: string | null | undefined): ValueUnit {
     case 'percent':
     case '%':
       return 'percent';
+    case 'bits_per_second':
+      return 'bitsPerSecond';
+    case 'bytes_per_second':
+      return 'bytesPerSecond';
     default:
       return 'none';
   }

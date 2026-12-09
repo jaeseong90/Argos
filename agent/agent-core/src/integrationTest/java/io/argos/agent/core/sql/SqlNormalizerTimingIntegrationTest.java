@@ -3,6 +3,7 @@ package io.argos.agent.core.sql;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.sql.SqlNormalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;

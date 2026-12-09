@@ -6,12 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.argos.proto.v1.AgentEvent;
 import io.argos.proto.v1.AgentEventType;
 import io.argos.proto.v1.ByeReason;
+import io.argos.proto.v1.CloseReason;
 import io.argos.proto.v1.HeartbeatAck;
 import io.argos.server.session.api.InstanceState;
 import io.argos.server.session.api.InstanceStateChange;
 import io.argos.server.testing.auth.MutableClock;
 import io.argos.server.testing.fakeagent.AgentTokens;
 import io.argos.server.testing.fakeagent.FakeAgent;
+import io.argos.server.testing.fakeagent.HelloResult;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.PayloadApplicationEvent;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The instance state machine of 12 §4.2 over the whole server (gRPC session, the monitor, the
@@ -70,24 +73,35 @@ class InstanceStateIT {
   }
 
   @Test
+  @Tag("req:C-320")
   @DisplayName(
-      "T-SV-022 heartbeats stop: STALE at 60 s, DOWN at 180 s (instances.status, state events with"
-          + " session_lost, REST state, argos_instances); a heartbeat makes it UP again")
+      "T-SV-022, T-SV-392a,b,c,e heartbeats stop: STALE at 12 s, DOWN at 20 s (C-320; were 60 s and"
+          + " 180 s) with instances.status and status_cause heartbeat_missed, state events with"
+          + " session_lost and cause, REST state, argos_instances; the server closes the session"
+          + " (LIVENESS_TIMEOUT) and a reconnect is UP again; the heartbeat interval is 5 s")
   void silence() throws Exception {
     AgentTokens.IssuedToken token = stack.token("state-silence");
+    int id;
+    long epoch;
     try (FakeAgent a = stack.agent(token, "state-silence", "host-a:8080", Duration.ZERO)) {
-      assertThat(a.connect().accepted()).isTrue();
-      int id = a.instanceId();
+      epoch = a.helloTemplate().getAgentEpoch();
+      HelloResult hello = a.connect();
+      assertThat(hello.accepted()).isTrue();
+      assertThat(a.serverHello().orElseThrow().getHeartbeatIntervalS())
+          .as("T-SV-392e")
+          .isEqualTo(5);
+      id = a.instanceId();
       HeartbeatAck ack = a.heartbeatRound(Duration.ofSeconds(5)).orElseThrow();
       assertThat(ack.getState()).isEqualTo(io.argos.proto.v1.InstanceState.UP);
       stack.flush();
       assertThat(stack.stored(id).status()).isEqualTo("UP");
+      assertThat(stack.stored(id).statusCause()).isNull();
       assertThat(stack.stored(id).lastSeenAt()).isNotNull();
       assertThat(stack.restState(token.appId(), id)).isEqualTo("UP");
       double upBefore = gauge("UP");
       assertThat(upBefore).isGreaterThanOrEqualTo(1);
 
-      CLOCK.advance(Duration.ofSeconds(59));
+      CLOCK.advance(Duration.ofSeconds(11));
       stack.tick();
       assertThat(stack.state(id)).isEqualTo(InstanceState.UP);
       CLOCK.advance(Duration.ofSeconds(1));
@@ -95,6 +109,7 @@ class InstanceStateIT {
       assertThat(stack.state(id)).isEqualTo(InstanceState.STALE);
       stack.flush();
       assertThat(stack.stored(id).status()).isEqualTo("STALE");
+      assertThat(stack.stored(id).statusCause()).as("T-SV-392c").isEqualTo("heartbeat_missed");
       assertThat(stack.restState(token.appId(), id)).isEqualTo("STALE");
       InstanceStateTracker tracker = stack.server.bean(InstanceStateTracker.class);
       assertThat(gauge("STALE"))
@@ -102,7 +117,7 @@ class InstanceStateIT {
           .isEqualTo((double) tracker.counts().get(InstanceState.STALE));
       assertThat(gauge("UP")).isEqualTo((double) tracker.counts().get(InstanceState.UP));
 
-      CLOCK.advance(Duration.ofSeconds(119));
+      CLOCK.advance(Duration.ofSeconds(7));
       stack.tick();
       assertThat(stack.state(id)).isEqualTo(InstanceState.STALE);
       CLOCK.advance(Duration.ofSeconds(1));
@@ -110,12 +125,25 @@ class InstanceStateIT {
       assertThat(stack.state(id)).isEqualTo(InstanceState.DOWN);
       stack.flush();
       assertThat(stack.stored(id).status()).isEqualTo("DOWN");
+      assertThat(stack.stored(id).statusCause()).isEqualTo("heartbeat_missed");
       assertThat(stack.restState(token.appId(), id)).isEqualTo("DOWN");
-
-      HeartbeatAck back = a.heartbeatRound(Duration.ofSeconds(5)).orElseThrow();
-      assertThat(back.getState()).isEqualTo(io.argos.proto.v1.InstanceState.UP);
+      Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> a.sessionClose().isPresent());
+      assertThat(a.sessionClose().orElseThrow().getReason())
+          .as("T-SV-391a")
+          .isEqualTo(CloseReason.LIVENESS_TIMEOUT);
+      assertThat(stack.server.bean(SessionRegistry.class).find(id)).isEmpty();
+    }
+    // The same agent process reconnects after LIVENESS_TIMEOUT (its agent_epoch): no new start.
+    try (FakeAgent back =
+        stack.agent(
+            token, "state-silence", "host-a:8080", Duration.ZERO, h -> h.setAgentEpoch(epoch))) {
+      assertThat(back.connect().accepted()).isTrue();
+      assertThat(back.instanceId()).isEqualTo(id);
+      HeartbeatAck up = back.heartbeatRound(Duration.ofSeconds(5)).orElseThrow();
+      assertThat(up.getState()).isEqualTo(io.argos.proto.v1.InstanceState.UP);
       stack.flush();
       assertThat(stack.stored(id).status()).isEqualTo("UP");
+      assertThat(stack.stored(id).statusCause()).isNull();
       List<StateStack.Event> all = stack.events(id);
       assertThat(all)
           .as(
@@ -127,20 +155,133 @@ class InstanceStateIT {
       List<StateStack.Event> events = all.stream().filter(e -> e.type().equals("state")).toList();
       assertThat(events).allMatch(e -> e.type().equals("state"));
       assertThat(events)
-          .extracting(e -> e.from() + ">" + e.to() + ":" + e.reason())
+          .extracting(e -> e.from() + ">" + e.to() + ":" + e.reason() + ":" + e.cause())
+          .as("T-SV-392b")
           .containsExactly(
-              "DOWN>UP:recovered",
-              "UP>STALE:session_lost",
-              "STALE>DOWN:session_lost",
-              "DOWN>UP:recovered");
+              "DOWN>UP:recovered:null",
+              "UP>STALE:session_lost:heartbeat_missed",
+              "STALE>DOWN:session_lost:heartbeat_missed",
+              "DOWN>UP:recovered:null");
+      assertThat(events.get(3).detail())
+          .as("jsonb text form puts a space after ':'")
+          .containsPattern("\"confirmed_cause\":\\s*\"reconnect\"")
+          .contains("\"recovered_after_ms\"");
       assertThat(events).allMatch(e -> e.appId() == token.appId() && "prod".equals(e.env()));
-      assertThat(events.get(1).ts()).isEqualTo(events.get(0).ts().plusSeconds(60));
+      assertThat(events.get(1).ts()).isEqualTo(events.get(0).ts().plusSeconds(12));
+      assertThat(events.get(2).ts()).isEqualTo(events.get(0).ts().plusSeconds(20));
       assertThat(CHANGES)
           .filteredOn(c -> c.instanceId() == id)
           .extracting(InstanceStateChange::to)
           .containsExactly(
               InstanceState.UP, InstanceState.STALE, InstanceState.DOWN, InstanceState.UP);
     }
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-SV-392a a stream that ends without AgentBye is STALE (stream_closed) at once and DOWN 15 s"
+          + " later; a reconnect inside the 15 s is UP with no DOWN")
+  void streamEnd() throws Exception {
+    AgentTokens.IssuedToken token = stack.token("state-close");
+    int id;
+    try (FakeAgent a = stack.agent(token, "state-close", "host-c:8080", Duration.ZERO)) {
+      assertThat(a.connect().accepted()).isTrue();
+      id = a.instanceId();
+      assertThat(a.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      a.cancelSession();
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .until(() -> stack.state(id) == InstanceState.STALE);
+      stack.flush();
+      assertThat(stack.stored(id).statusCause()).isEqualTo("stream_closed");
+      CLOCK.advance(Duration.ofSeconds(5));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.STALE);
+      assertThat(a.connect().accepted()).as("reconnect within 15 s").isTrue();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.UP);
+      a.cancelSession();
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .until(() -> stack.state(id) == InstanceState.STALE);
+      CLOCK.advance(Duration.ofSeconds(14));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.STALE);
+      CLOCK.advance(Duration.ofSeconds(1));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.DOWN);
+    }
+    stack.flush();
+    assertThat(stack.events(id))
+        .filteredOn(e -> e.type().equals("state"))
+        .extracting(e -> e.from() + ">" + e.to() + ":" + e.cause())
+        .containsExactly(
+            "DOWN>UP:null",
+            "UP>STALE:stream_closed",
+            "STALE>UP:null",
+            "UP>STALE:stream_closed",
+            "STALE>DOWN:stream_closed");
+    assertThat(stack.stored(id).statusCause()).isEqualTo("stream_closed");
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-SV-392a with GC evidence in the heartbeat (a 3 s pause) the silence is BUSY gc_pressure at"
+          + " 12 s (REST state BUSY, state_cause, liveness), not DOWN at 20 s; DOWN busy_timeout at"
+          + " 60 s")
+  void busy() throws Exception {
+    AgentTokens.IssuedToken token = stack.token("state-busy");
+    try (FakeAgent a = stack.agent(token, "state-busy", "host-g:8080", Duration.ZERO)) {
+      assertThat(a.connect().accepted()).isTrue();
+      int id = a.instanceId();
+      assertThat(
+              a.heartbeatRound(
+                  Duration.ofSeconds(5),
+                  hb ->
+                      hb.setGcPauseMaxMs(3_000)
+                          .setGcPauseTotalMs(3_200)
+                          .setHeapAfterGcPermille(930)))
+          .isPresent();
+      CLOCK.advance(Duration.ofSeconds(12));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.BUSY);
+      assertThat(stack.restState(token.appId(), id)).isEqualTo("BUSY");
+      JsonNode row = instanceRow(token.appId(), id);
+      assertThat(row.path("state_cause").asString()).isEqualTo("gc_pressure");
+      assertThat(row.path("state_since").isMissingNode()).isFalse();
+      assertThat(row.path("liveness").path("gc_pause_max_ms_10m").asLong()).isEqualTo(3_000);
+      assertThat(row.path("liveness").path("heap_after_gc_pct").asDouble()).isEqualTo(93.0);
+      assertThat(row.path("liveness").path("heartbeat_interval_s").asInt()).isEqualTo(5);
+      CLOCK.advance(Duration.ofSeconds(8));
+      stack.tick();
+      assertThat(stack.state(id)).as("20 s: still busy").isEqualTo(InstanceState.BUSY);
+      CLOCK.advance(Duration.ofSeconds(39));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.BUSY);
+      CLOCK.advance(Duration.ofSeconds(1));
+      stack.tick();
+      assertThat(stack.state(id)).isEqualTo(InstanceState.DOWN);
+      stack.flush();
+      assertThat(stack.stored(id).statusCause()).isEqualTo("busy_timeout");
+      assertThat(stack.events(id))
+          .filteredOn(e -> e.type().equals("state"))
+          .extracting(e -> e.from() + ">" + e.to() + ":" + e.reason() + ":" + e.cause())
+          .containsExactly(
+              "DOWN>UP:recovered:null",
+              "UP>BUSY:busy:gc_pressure",
+              "BUSY>DOWN:session_lost:busy_timeout");
+    }
+  }
+
+  /** The row of an instance in {@code GET /apps/{appId}/instances}. */
+  private static JsonNode instanceRow(int appId, int instanceId) {
+    for (JsonNode i : stack.get("/api/v1/apps/" + appId + "/instances")) {
+      if (i.path("instance_id").asInt() == instanceId) {
+        return i;
+      }
+    }
+    throw new AssertionError("instance " + instanceId + " not listed");
   }
 
   @Test
@@ -212,8 +353,10 @@ class InstanceStateIT {
     try (FakeAgent again = stack.agent(token, "state-bye", "host-b:8080", Duration.ZERO)) {
       assertThat(again.connect().accepted()).isTrue();
       assertThat(again.instanceId()).isEqualTo(id);
-      for (int s = 0; s < 4; s++) {
-        CLOCK.advance(Duration.ofSeconds(30));
+      // 5 s heartbeats (C-320): the monitor also ticks on its own every second, so the clock
+      // never moves past the 12 s suspicion between two heartbeats.
+      for (int s = 0; s < 24; s++) {
+        CLOCK.advance(Duration.ofSeconds(5));
         assertThat(again.heartbeatRound(Duration.ofSeconds(5))).isPresent();
         stack.tick();
       }

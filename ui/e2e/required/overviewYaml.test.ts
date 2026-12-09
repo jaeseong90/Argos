@@ -306,11 +306,13 @@ describe('overview sort oracle', () => {
     expect(sortParam({ id: 'error_rate', desc: false })).toBe('error_rate:asc');
   });
 
-  it('ranks DOWN > STALE > WARN > unknown > UP', () => {
-    expect(['UP', 'WARN', 'STALE', 'DOWN', 'X'].map(rankOf)).toEqual([4, 2, 1, 0, 3]);
+  it('ranks DOWN > STALE > BUSY > WARN > unknown > UP (ADR-0011 C-320)', () => {
+    expect(['UP', 'WARN', 'BUSY', 'STALE', 'DOWN', 'X'].map(rankOf)).toEqual([5, 3, 2, 1, 0, 4]);
     expect(worse('UP', 'STALE')).toBe('STALE');
     expect(worse('DOWN', 'WARN')).toBe('DOWN');
     expect(worse('UP', 'X')).toBe('UNKNOWN');
+    expect(worse('WARN', 'BUSY')).toBe('BUSY');
+    expect(worse('BUSY', 'STALE')).toBe('STALE');
   });
 });
 

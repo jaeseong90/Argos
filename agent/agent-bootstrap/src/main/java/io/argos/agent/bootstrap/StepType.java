@@ -20,6 +20,12 @@ public final class StepType {
   /** Aggregated step of the summary mode (10 §9.1); never passed to {@code stepStart}. */
   public static final int SUMMARY = 11;
 
+  /**
+   * One JDBC resource issue (10 §20.1, ADR-0011 C-310); sent only when the server announces the
+   * feature {@code jdbc_issue_step}. Never passed to {@code stepStart}.
+   */
+  public static final int JDBC_ISSUE = 12;
+
   private static final String[] NAMES = {
     "UNSPECIFIED",
     "SQL",
@@ -32,7 +38,8 @@ public final class StepType {
     "ERROR",
     "STACK",
     "MESSAGE",
-    "SUMMARY"
+    "SUMMARY",
+    "JDBC_ISSUE"
   };
 
   private StepType() {}

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.transactions;
 
+import io.argos.server.api.jdbc.JdbcIssueKinds;
 import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.query.UntrustedStrings;
 import io.argos.server.audit.Actor;
@@ -71,8 +72,12 @@ public class TransactionDetailService {
     "ERROR",
     "STACK",
     "MESSAGE",
-    "SUMMARY"
+    "SUMMARY",
+    "JDBC_ISSUE"
   };
+
+  /** C-1 number of {@code JDBC_ISSUE} (ADR-0011 C-310). */
+  static final int JDBC_ISSUE = 12;
 
   private static final String[] FAILURES = {
     null, "timeout", "connect_fail", "http_5xx", "other_error"
@@ -279,7 +284,8 @@ public class TransactionDetailService {
             (flags & 2) != 0,
             (flags & 4) != 0,
             x.getBoolean("incoming_trace"),
-            (int) x.getLong("dispatch_count")),
+            (int) x.getLong("dispatch_count"),
+            JdbcIssueKinds.names(x.getLong("jdbc_issues"))),
         new TransactionDetail.Links(
             hasTrace ? "/traces/" + traceHex + "?ts=" + ts : null,
             LogLinks.transaction(
@@ -353,14 +359,15 @@ public class TransactionDetailService {
     long targetId = s.getLong("target_id");
     int status = (int) s.getLong("status");
     boolean summary = typeNo == 11;
-    int nameType = summary ? status : typeNo;
+    boolean jdbc = typeNo == JDBC_ISSUE;
+    int nameType = summary ? status : jdbc ? jdbcNameType(status) : typeNo;
     Kind nameKind = nameKind(nameType);
     Kind targetKind = targetKind(typeNo);
     String name = nameKind == null || nameKind == Kind.SQL ? null : n.name(nameKind, nameId);
     String target = targetKind == null ? null : n.name(targetKind, targetId);
     Integer outStatus = null;
     String failure = null;
-    if (!summary) {
+    if (!summary && !jdbc) {
       if (typeNo == 5 && status >= 100) {
         outStatus = status;
       } else if (status != 0) {
@@ -368,14 +375,14 @@ public class TransactionDetailService {
         failure = status < FAILURES.length ? FAILURES[status] : "other_error";
       }
     }
-    boolean sqlStep = typeNo == 1 || (summary && status == 1);
+    boolean sqlStep = typeNo == 1 || (summary && status == 1) || (jdbc && nameType == 1);
     String sqlId = sqlStep ? Ids.keyOrNull(nameId) : null;
     // SQL text: the 64 KB cap of 14 §2.10 (names: 2 KB).
     UntrustedStrings.Text sql =
         sqlStep && nameId != 0 ? UntrustedStrings.sql(n.raw(Kind.SQL, nameId)) : null;
     String detail = s.getString("detail");
     List<String> frames = null;
-    if (typeNo == 9 || typeNo == 8) {
+    if (typeNo == 9 || typeNo == 8 || jdbc) {
       long[] stack = s.getLongArray("stack");
       frames = new ArrayList<>();
       for (int i = 0; i < stack.length && i < MAX_FRAMES; i++) {
@@ -397,7 +404,7 @@ public class TransactionDetailService {
         (int) Math.max(1, s.getLong("repeat_count")),
         typeNo == 1 ? s.getLong("exec_ms") : null,
         typeNo == 1 ? s.getLong("fetch_ms") : null,
-        typeNo == 1 || typeNo == 5 ? s.getLong("step_rows") : null,
+        typeNo == 1 || typeNo == 5 || jdbc ? s.getLong("step_rows") : null,
         typeNo == 1 && s.getLong("batch_size") > 0 ? s.getLong("batch_size") : null,
         sqlId,
         sql == null ? null : sql.value(),
@@ -407,7 +414,7 @@ public class TransactionDetailService {
         (typeNo == 5 || typeNo == 10) && detail != null && !detail.isEmpty()
             ? UntrustedStrings.name(detail).value()
             : null,
-        frames,
+        jdbc && (frames == null || frames.isEmpty()) ? null : frames,
         summary
             ? new TransactionDetail.Summary(
                 status > 0 && status < STEP_TYPES.length ? STEP_TYPES[status] : "UNKNOWN",
@@ -415,7 +422,17 @@ public class TransactionDetailService {
                 s.getLong("elapsed_ms"),
                 s.getLong("fetch_ms"),
                 s.getLong("step_rows"))
-            : null);
+            : null,
+        jdbc ? JdbcIssueKinds.name(status) : null);
+  }
+
+  /**
+   * The step type whose {@code name_id} dictionary a {@code JDBC_ISSUE} step of {@code kind} uses
+   * (proto/README.md profile_step, ADR-0011 C-310): SQL (1) for a statement, result set or fetch
+   * issue, DBC (2, the pool) for a connection issue.
+   */
+  static int jdbcNameType(int kind) {
+    return JdbcIssueKinds.namedBySql(kind) ? 1 : 2;
   }
 
   /** The C-1 number of a step type name, 0 for an unknown one. */
@@ -443,7 +460,7 @@ public class TransactionDetailService {
   /** The dictionary of a step's {@code target_id} by step type. */
   static Kind targetKind(int type) {
     return switch (type) {
-      case 1, 2, 3, 4 -> Kind.DB_TARGET;
+      case 1, 2, 3, 4, JDBC_ISSUE -> Kind.DB_TARGET;
       case 5, 10 -> Kind.HOST;
       default -> null;
     };
@@ -457,7 +474,10 @@ public class TransactionDetailService {
     add(keys, Kind.THREAD, x.getLong("thread_name_id"));
     for (QueryRow s : steps) {
       int type = typeNumber(s.getString("type"));
-      int nameType = type == 11 ? (int) s.getLong("status") : type;
+      int nameType =
+          type == 11
+              ? (int) s.getLong("status")
+              : type == JDBC_ISSUE ? jdbcNameType((int) s.getLong("status")) : type;
       Kind nk = nameKind(nameType);
       if (nk != null) {
         add(keys, nk, s.getLong("name_id"));
@@ -466,7 +486,7 @@ public class TransactionDetailService {
       if (tk != null) {
         add(keys, tk, s.getLong("target_id"));
       }
-      if (type == 8 || type == 9) {
+      if (type == 8 || type == 9 || type == JDBC_ISSUE) {
         long[] stack = s.getLongArray("stack");
         for (int i = 0; i < stack.length && i < MAX_FRAMES; i++) {
           add(keys, Kind.FRAME, stack[i]);

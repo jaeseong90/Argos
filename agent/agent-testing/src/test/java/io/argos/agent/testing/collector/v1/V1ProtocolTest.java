@@ -292,7 +292,7 @@ class V1ProtocolTest {
   @Test
   @DisplayName(
       "C-1: every argos.v1 StepType maps to the agent's StepType name of the same number (the"
-          + " bootstrap names of 02 §7: SQL=1 ... SUMMARY=11)")
+          + " bootstrap names of 02 §7: SQL=1 ... SUMMARY=11, ADR-0011 C-310 JDBC_ISSUE=12)")
   void stepTypeNames() {
     List<String> agentNames =
         List.of(
@@ -306,7 +306,8 @@ class V1ProtocolTest {
             "ERROR",
             "STACK",
             "MESSAGE",
-            "SUMMARY");
+            "SUMMARY",
+            "JDBC_ISSUE");
     for (StepType type : StepType.values()) {
       if (type == StepType.UNRECOGNIZED || type == StepType.STEP_TYPE_UNSPECIFIED) {
         continue;

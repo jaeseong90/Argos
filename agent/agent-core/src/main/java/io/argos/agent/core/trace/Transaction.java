@@ -2,7 +2,10 @@
 package io.argos.agent.core.trace;
 
 import io.argos.agent.bootstrap.CaptureConfig;
+import io.argos.agent.bootstrap.FetchState;
+import io.argos.agent.bootstrap.SqlState;
 import io.argos.agent.bootstrap.TraceContext;
+import io.argos.agent.core.jdbc.JdbcTxState;
 import io.argos.agent.core.transport.QueueItem;
 
 /**
@@ -42,6 +45,11 @@ public final class Transaction implements QueueItem {
   public static final int ACTIVE_IN_HTTP = 4;
   public static final int ACTIVE_IN_ASYNC = 5;
 
+  /**
+   * {@code executeQuery} returned and its result set is being read (C-319, 11 {@code IN_FETCH}).
+   */
+  public static final int ACTIVE_IN_FETCH = 6;
+
   private static final String[] NO_HEADERS = new String[0];
 
   private final TraceContext context;
@@ -49,6 +57,13 @@ public final class Transaction implements QueueItem {
   private final String threadNameNormalized;
   private final long threadNameId;
   private volatile StepBuffer steps;
+
+  /**
+   * JDBC resource state (10 §20.1, ADR-0011 C-309): the borrows and {@code jdbc_issue_flags} of
+   * this transaction, created by its first borrow ({@link #jdbc(boolean)}); null before.
+   * Package-private for its updater ({@code JdbcStates}).
+   */
+  volatile JdbcTxState jdbc;
 
   private volatile String httpMethod;
   private volatile String path;
@@ -69,6 +84,34 @@ public final class Transaction implements QueueItem {
   private volatile int activeState = ACTIVE_IN_METHOD;
 
   private volatile long activeNameId;
+
+  /**
+   * The detail of what the transaction does now (10 §20.2, DSN-10-24, C-319): plain fields that the
+   * tracer writes before the volatile {@link #activeState} write of the same change, so that a
+   * reader that reads {@link #activeState()} first sees them (publication by write order, no extra
+   * volatile write). The snapshot thread renders strings from them; the application thread never
+   * builds one. A reader may pair them with a neighbouring state for one snapshot (one value one
+   * period late), never with a torn object: each is one reference or one {@code long}.
+   *
+   * <ul>
+   *   <li>{@code stepStartNanos}: {@code System.nanoTime()} at which the current SQL, outgoing
+   *       call, connection wait or fetch started;
+   *   <li>{@code stepTargetId}: {@code DB_TARGET} (SQL, fetch, connection wait) or {@code HOST};
+   *   <li>{@code stepFetch}: the {@link FetchState} of the result set being read ({@code
+   *       IN_FETCH});
+   *   <li>{@code stepSql}: the {@link SqlState} of the statement running ({@code IN_SQL});
+   *   <li>{@code stepPath}: the raw path or the operation of the outgoing call ({@code IN_HTTP},
+   *       never sent as is);
+   *   <li>{@code stepMethod}: the HTTP method of the outgoing call, null for other calls.
+   * </ul>
+   */
+  private long stepStartNanos;
+
+  private long stepTargetId;
+  private FetchState stepFetch;
+  private SqlState stepSql;
+  private String stepPath;
+  private String stepMethod;
 
   /**
    * Slow-stack samples taken of this transaction and the {@code nanoTime} of the last one (10
@@ -238,14 +281,110 @@ public final class Transaction implements QueueItem {
   }
 
   /**
+   * {@link #active(int, long)} with the detail of the change (10 §20.2, DSN-10-24): the plain
+   * detail fields are written first, then the same two volatile writes, so a reader that reads
+   * {@link #activeState()} first sees the detail of that state (no extra volatile write).
+   *
+   * @param startNanos {@code System.nanoTime()} at which the step started
+   * @param targetId {@code DB_TARGET} or {@code HOST} id, 0 when unknown
+   * @param sql the running statement's {@link SqlState}, or null
+   * @param path the raw path (or the operation) of an outgoing call, never sent as is: the snapshot
+   *     thread renders it; or null
+   * @param method the HTTP method of an outgoing call, or null
+   */
+  void active(
+      int state,
+      long nameId,
+      long startNanos,
+      long targetId,
+      SqlState sql,
+      String path,
+      String method) {
+    stepStartNanos = startNanos;
+    stepTargetId = targetId;
+    stepFetch = null;
+    stepSql = sql;
+    stepPath = path;
+    stepMethod = method;
+    activeNameId = nameId;
+    activeState = state;
+  }
+
+  /**
+   * {@code executeQuery} returned the result set of {@code fetch} at {@code startNanos}: the
+   * transaction now reads rows ({@link #ACTIVE_IN_FETCH}, C-319). Replaces the {@code leave} of the
+   * SQL step, so the query costs one volatile write more than before (the state; the name stays the
+   * SQL id and is only rewritten when it differs).
+   */
+  void fetching(FetchState fetch, long startNanos) {
+    stepStartNanos = startNanos;
+    stepTargetId = fetch.dbId;
+    stepFetch = fetch;
+    stepSql = null;
+    stepPath = null;
+    stepMethod = null;
+    if (activeNameId != fetch.sqlId) {
+      activeNameId = fetch.sqlId;
+    }
+    activeState = ACTIVE_IN_FETCH;
+  }
+
+  /**
+   * The result set of {@code fetch} was closed: back to {@link #ACTIVE_IN_METHOD} when the
+   * transaction still reads that one (a nested query may have replaced it meanwhile).
+   */
+  void fetchDone(FetchState fetch) {
+    if (stepFetch == fetch && activeState == ACTIVE_IN_FETCH) {
+      stepFetch = null;
+      activeState = ACTIVE_IN_METHOD;
+      activeNameId = 0L;
+    }
+  }
+
+  /**
    * Back to {@link #ACTIVE_IN_METHOD} when the transaction is still in {@code state} (a step of
    * that kind ended); one volatile read when it is not.
    */
   void leave(int state) {
     if (activeState == state) {
+      stepSql = null;
+      stepPath = null;
+      stepFetch = null;
       activeState = ACTIVE_IN_METHOD;
       activeNameId = 0L;
     }
+  }
+
+  /**
+   * {@code System.nanoTime()} at which the current step began (read after {@link #activeState}).
+   */
+  public long stepStartNanos() {
+    return stepStartNanos;
+  }
+
+  /** {@code DB_TARGET} or {@code HOST} id of the current step, 0 when unknown. */
+  public long stepTargetId() {
+    return stepTargetId;
+  }
+
+  /** The fetch state of the result set being read ({@link #ACTIVE_IN_FETCH}), or null. */
+  public FetchState stepFetch() {
+    return stepFetch;
+  }
+
+  /** The {@link SqlState} of the running statement ({@code IN_SQL}), or null. */
+  public SqlState stepSql() {
+    return stepSql;
+  }
+
+  /** The raw path or operation of the current outgoing call ({@code IN_HTTP}), or null. */
+  public String stepPath() {
+    return stepPath;
+  }
+
+  /** The HTTP method of the current outgoing call, or null. */
+  public String stepMethod() {
+    return stepMethod;
   }
 
   /** The {@code ACTIVE_*} state (proto {@code ActiveState} number). */
@@ -382,6 +521,28 @@ public final class Transaction implements QueueItem {
   /** {@code xlog.flags} bits of ADR-0007 C-69 ({@link TraceContext#flags()}). */
   public int flags() {
     return context.flags();
+  }
+
+  /**
+   * The JDBC resource state of this transaction (10 §20.1); created when {@code create} and none
+   * exists (any thread of the transaction; one wins a race), else null when none.
+   */
+  public JdbcTxState jdbc(boolean create) {
+    JdbcTxState state = jdbc;
+    if (state != null || !create) {
+      return state;
+    }
+    state = new JdbcTxState();
+    if (JdbcStates.UPDATER.compareAndSet(this, null, state)) {
+      return state;
+    }
+    return jdbc;
+  }
+
+  /** {@code TransactionRecord.jdbc_issue_flags} (10 §20.1, C-310); 0 when none. */
+  public int jdbcIssueFlags() {
+    JdbcTxState state = jdbc;
+    return state == null ? 0 : state.flags();
   }
 
   /**

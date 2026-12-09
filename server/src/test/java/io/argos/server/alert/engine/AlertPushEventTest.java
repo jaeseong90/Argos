@@ -63,11 +63,14 @@ class AlertPushEventTest {
             "target",
             "rule",
             "severity",
+            "from_state",
             "state",
             "value",
             "threshold",
             "duration_s",
             "reason",
+            "held_by_maintenance",
+            "inhibited_by",
             "deeplink");
     assertThat(e.path("ts").asString()).isEqualTo("2026-11-22T00:00:00Z");
     assertThat(e.path("target").path("id").asString())
@@ -111,5 +114,80 @@ class AlertPushEventTest {
     JsonNode e = JSON.readTree(event("FIRING", null, 1.0).toJson());
     assertThat(e.has("reason")).isTrue();
     assertThat(e.path("reason").isNull()).isTrue();
+  }
+
+  private static AlertPushEvent held(
+      String from, AlertPushEvent.HeldByMaintenance window, AlertPushEvent.InhibitedBy source) {
+    AlertPushEvent base = event("FIRING", AlertReason.CONDITION.wire(), 0.12);
+    return new AlertPushEvent(
+        base.eventId(),
+        base.tsMs(),
+        base.appId(),
+        base.appName(),
+        base.env(),
+        base.targetType(),
+        base.targetId(),
+        base.targetName(),
+        base.ruleId(),
+        base.ruleName(),
+        base.ruleMetric(),
+        base.severity(),
+        base.state(),
+        base.value(),
+        base.threshold(),
+        base.durationS(),
+        base.reason(),
+        base.deeplink(),
+        from,
+        window,
+        source);
+  }
+
+  @Test
+  @Tag("req:C-313")
+  @DisplayName(
+      "T-SV-381 the push names the previous state and the hold of the transition like the REST"
+          + " event (ADR-0011 C-313, 12 §5.14.3): held_by_maintenance {id, name},"
+          + " inhibited_by {event_id, rule_id, rule_name}, both null when nothing holds it")
+  void holdFields() {
+    JsonNode free = JSON.readTree(held("PENDING", null, null).toJson());
+    assertThat(free.path("from_state").asString()).isEqualTo("PENDING");
+    assertThat(free.has("held_by_maintenance")).isTrue();
+    assertThat(free.path("held_by_maintenance").isNull()).isTrue();
+    assertThat(free.has("inhibited_by")).isTrue();
+    assertThat(free.path("inhibited_by").isNull()).isTrue();
+
+    JsonNode maintenance =
+        JSON.readTree(
+            held("OK", new AlertPushEvent.HeldByMaintenance(new UUID(5, 6), "Deploy"), null)
+                .toJson());
+    assertThat(maintenance.path("held_by_maintenance").propertyNames())
+        .containsExactly("id", "name");
+    assertThat(maintenance.path("held_by_maintenance").path("id").asString())
+        .isEqualTo(new UUID(5, 6).toString());
+    assertThat(maintenance.path("held_by_maintenance").path("name").asString()).isEqualTo("Deploy");
+    assertThat(maintenance.path("inhibited_by").isNull()).isTrue();
+
+    JsonNode inhibited =
+        JSON.readTree(
+            held(
+                    "PENDING",
+                    null,
+                    new AlertPushEvent.InhibitedBy(new UUID(7, 8), new UUID(9, 10), "Host down"))
+                .toJson());
+    assertThat(inhibited.path("inhibited_by").propertyNames())
+        .containsExactly("event_id", "rule_id", "rule_name");
+    assertThat(inhibited.path("inhibited_by").path("event_id").asString())
+        .isEqualTo(new UUID(7, 8).toString());
+    assertThat(inhibited.path("inhibited_by").path("rule_id").asString())
+        .isEqualTo(new UUID(9, 10).toString());
+    assertThat(inhibited.path("inhibited_by").path("rule_name").asString()).isEqualTo("Host down");
+
+    JsonNode unknownSource =
+        JSON.readTree(
+            held("PENDING", null, new AlertPushEvent.InhibitedBy(new UUID(7, 8), null, null))
+                .toJson());
+    assertThat(unknownSource.path("inhibited_by").path("rule_id").isNull()).isTrue();
+    assertThat(unknownSource.path("inhibited_by").path("rule_name").isNull()).isTrue();
   }
 }

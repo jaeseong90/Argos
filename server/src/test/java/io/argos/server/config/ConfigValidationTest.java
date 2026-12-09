@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.argos.server.bootstrap.StartupPhaseException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
@@ -144,6 +145,102 @@ class ConfigValidationTest {
   }
 
   @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-SV-390a,b the liveness rules of 12 §4.2: the defaults pass; each of the 5 rules refuses the"
+          + " start alone")
+  void livenessRules() {
+    Map<String, Object> settings = validSettings(dir);
+    assertThat(violations(settings)).isEmpty();
+    ArgosProperties defaults = bind(environment(true, Map.of(), file(settings)));
+    assertThat(defaults.collector().heartbeatInterval()).isEqualTo(Duration.ofSeconds(5));
+    assertThat(defaults.collector().suspectAfter()).isEqualTo(Duration.ofSeconds(12));
+    assertThat(defaults.collector().downAfter()).isEqualTo(Duration.ofSeconds(20));
+    assertThat(defaults.collector().downAfterClose()).isEqualTo(Duration.ofSeconds(15));
+    assertThat(defaults.collector().busyMax()).isEqualTo(Duration.ofSeconds(60));
+    assertThat(defaults.collector().busyEvidenceWindow()).isEqualTo(Duration.ofMinutes(10));
+    assertThat(defaults.collector().startupGrace()).isEqualTo(Duration.ofSeconds(60));
+    assertThat(defaults.collector().sessionIdleTimeout()).isEqualTo(Duration.ofSeconds(90));
+    assertThat(defaults.collector().outageMin()).isEqualTo(Duration.ofSeconds(10));
+    assertThat(defaults.collector().byeGrace()).isEqualTo(Duration.ofMinutes(5));
+
+    assertThat(only(settings, Map.of("argos.collector.heartbeat-interval", "1s")))
+        .anyMatch(s -> s.startsWith("argos.collector.heartbeat-interval: must be at least 2s"));
+    assertThat(only(settings, Map.of("argos.collector.heartbeat-interval", "7s")))
+        .anyMatch(
+            s -> s.startsWith("argos.collector.suspect-after: must be at least twice heartbeat"));
+    assertThat(only(settings, Map.of("argos.collector.suspect-after", "20s")))
+        .singleElement()
+        .satisfies(
+            v ->
+                assertThat(v)
+                    .startsWith("argos.collector.down-after: must be longer than suspect"));
+    assertThat(only(settings, Map.of("argos.collector.down-after-close", "4s")))
+        .anyMatch(
+            s -> s.startsWith("argos.collector.down-after-close: must be between 5s and down"));
+    assertThat(only(settings, Map.of("argos.collector.down-after-close", "21s")))
+        .anyMatch(
+            s -> s.startsWith("argos.collector.down-after-close: must be between 5s and down"));
+    assertThat(only(settings, Map.of("argos.collector.busy-max", "20s")))
+        .anyMatch(s -> s.startsWith("argos.collector.busy-max: must be longer than down-after"));
+    assertThat(only(settings, Map.of("argos.collector.session-idle-timeout", "60s")))
+        .anyMatch(
+            s ->
+                s.startsWith("argos.collector.session-idle-timeout: must be longer than busy-max"));
+    assertThat(only(settings, Map.of("argos.collector.startup-grace", "29s")))
+        .anyMatch(s -> s.startsWith("argos.collector.startup-grace: must be at least 30s"));
+    assertThat(
+            only(
+                settings,
+                Map.of(
+                    "argos.collector.heartbeat-interval", "2s",
+                    "argos.collector.suspect-after", "4s",
+                    "argos.collector.down-after", "5s",
+                    "argos.collector.down-after-close", "5s",
+                    "argos.collector.busy-max", "6s",
+                    "argos.collector.session-idle-timeout", "7s",
+                    "argos.collector.startup-grace", "30s")))
+        .as("the smallest values every rule allows")
+        .isEmpty();
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-SV-390c argos.collector.stale-after is the alias of suspect-after: used when suspect-after"
+          + " is not set (with a warning), ignored when it is")
+  void staleAfterAlias() {
+    Map<String, Object> settings = validSettings(dir);
+    settings.put("argos.collector.stale-after", "15s");
+    ConfigurableEnvironment e = environment(true, Map.of(), file(settings));
+    ArgosProperties p = bind(e);
+    assertThat(p.collector().suspectAfter()).isEqualTo(Duration.ofSeconds(15));
+    assertThat(new ConfigKeyWarnings(e, p, new EffectiveServerConfig(e, p)).renamedKeyWarning())
+        .contains("former name of argos.collector.suspect-after")
+        .contains("used as its value");
+    settings.put("argos.collector.suspect-after", "13s");
+    ConfigurableEnvironment both = environment(true, Map.of(), file(settings));
+    ArgosProperties q = bind(both);
+    assertThat(q.collector().suspectAfter()).isEqualTo(Duration.ofSeconds(13));
+    assertThat(
+            new ConfigKeyWarnings(both, q, new EffectiveServerConfig(both, q)).renamedKeyWarning())
+        .contains("ignored because suspect-after is set");
+    Map<String, Object> plain = validSettings(dir);
+    ConfigurableEnvironment none = environment(true, Map.of(), file(plain));
+    ArgosProperties r = bind(none);
+    assertThat(
+            new ConfigKeyWarnings(none, r, new EffectiveServerConfig(none, r)).renamedKeyWarning())
+        .isNull();
+  }
+
+  /** The violations of {@code settings} with {@code changes} on top. */
+  private List<String> only(Map<String, Object> settings, Map<String, String> changes) {
+    Map<String, Object> copy = new java.util.LinkedHashMap<>(settings);
+    copy.putAll(changes);
+    return violations(copy);
+  }
+
+  @Test
   @DisplayName("cross-key rules: durations, retention days, thresholds, cron, CIDRs, SMTP")
   void crossKeyRules() {
     Map<String, Object> settings = validSettings(dir);
@@ -163,7 +260,8 @@ class ConfigValidationTest {
     settings.put("argos.clickhouse.url", "clickhouse:8123");
     List<String> v = violations(settings);
     assertThat(v)
-        .anyMatch(s -> s.startsWith("argos.collector.down-after: must be longer than stale-after"))
+        .anyMatch(
+            s -> s.startsWith("argos.collector.down-after: must be longer than suspect-after"))
         .anyMatch(s -> s.startsWith("argos.retention.xlog: must be a whole number of days"))
         .anyMatch(s -> s.startsWith("argos.alert.group-window: must be a positive duration"))
         .anyMatch(s -> s.startsWith("argos.wal.segment-bytes: must not exceed max-bytes"))

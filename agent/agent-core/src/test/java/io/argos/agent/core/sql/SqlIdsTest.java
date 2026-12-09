@@ -11,6 +11,9 @@ import io.argos.agent.core.trace.Dictionary;
 import io.argos.agent.core.trace.TracerImpl;
 import io.argos.agent.core.trace.Transaction;
 import io.argos.agent.core.trace.TxIdGenerator;
+import io.argos.sql.NormalizerFaultInjection;
+import io.argos.sql.SqlDialect;
+import io.argos.sql.SqlNormalizer;
 import java.lang.ref.WeakReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -183,7 +186,10 @@ class SqlIdsTest {
     Dictionary dictionary = new Dictionary();
     AgentCounters counters = new AgentCounters();
     TracerImpl tracer =
-        tracer(dictionary, counters, new SqlNormalizer(true, SqlNormalizer.MAX_LENGTH, false, 0));
+        tracer(
+            dictionary,
+            counters,
+            NormalizerFaultInjection.withBudget(true, SqlNormalizer.MAX_LENGTH, false, 0));
     String raw = "select * from customer where rrn = '900101-1234567' and email = 'kim@x.com'";
     long id = tracer.sqlId(raw, 0L);
     assertThat(id).isEqualTo(Dictionary.hash64(SqlNormalizer.UNPARSED));

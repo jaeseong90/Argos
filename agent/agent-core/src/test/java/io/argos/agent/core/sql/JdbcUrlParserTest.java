@@ -5,8 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.core.trace.Dictionary;
+import io.argos.sql.SqlDialect;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -600,5 +608,46 @@ class JdbcUrlParserTest {
       identity.id("jdbc:postgresql://pg" + i + "/shop");
     }
     assertThat(identity.size()).isLessThanOrEqualTo(DbIdentity.MAX_TARGETS);
+  }
+
+  @Test
+  @Tag("req:D-22")
+  @DisplayName(
+      "SqlDialect.of (shared :sql-normalizer, ADR-0011 C-297) knows every JdbcUrlParser vendor"
+          + " name: the two lists cannot drift apart")
+  void dialectOfEveryVendorConstant() throws IllegalAccessException {
+    Map<String, Integer> expected = new HashMap<String, Integer>();
+    expected.put("ORACLE", SqlDialect.ORACLE);
+    expected.put("TIBERO", SqlDialect.ORACLE);
+    expected.put("MYSQL", SqlDialect.MYSQL);
+    expected.put("MARIADB", SqlDialect.MYSQL);
+    expected.put("POSTGRESQL", SqlDialect.POSTGRESQL);
+    expected.put("SQLSERVER", SqlDialect.SQLSERVER);
+    expected.put("ALTIBASE", SqlDialect.ANSI);
+    expected.put("DB2", SqlDialect.ANSI);
+    expected.put("H2", SqlDialect.ANSI);
+    expected.put("CUBRID", SqlDialect.CUBRID);
+    expected.put("UNKNOWN", SqlDialect.UNKNOWN);
+    Set<String> seen = new HashSet<String>();
+    for (Field field : JdbcUrlParser.class.getFields()) {
+      int modifiers = field.getModifiers();
+      if (field.getType() != String.class
+          || !Modifier.isStatic(modifiers)
+          || !Modifier.isFinal(modifiers)) {
+        continue;
+      }
+      String vendor = (String) field.get(null);
+      assertThat(expected)
+          .as("a dialect is decided for JdbcUrlParser.%s", field.getName())
+          .containsKey(field.getName());
+      assertThat(SqlDialect.of(vendor))
+          .as("SqlDialect.of(JdbcUrlParser.%s)", field.getName())
+          .isEqualTo(expected.get(field.getName()));
+      assertThat(SqlDialect.of(vendor.toUpperCase(Locale.ROOT)))
+          .as("any case: %s", vendor)
+          .isEqualTo(expected.get(field.getName()));
+      seen.add(field.getName());
+    }
+    assertThat(seen).containsExactlyInAnyOrderElementsOf(expected.keySet());
   }
 }

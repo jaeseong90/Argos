@@ -72,8 +72,8 @@ class DeployConfigTest {
   @Test
   @Tag("req:SEC-76")
   @DisplayName(
-      "C-60 the writer's grants are INSERT on the eight raw tables (logs: C-280, gc_events: C-282,"
-          + " metric_point: ADR-0011 C-290);"
+      "C-60 the writer's grants are INSERT on the thirteen raw tables (logs: C-280, gc_events:"
+          + " C-282, metric_point: ADR-0011 C-290, dbm_*: C-306);"
           + " the migrator reads"
           + " system.mutations")
   void writerAndMigratorGrants() throws Exception {
@@ -91,7 +91,15 @@ class DeployConfigTest {
             "GRANT INSERT ON argos.ext_stat_raw",
             "GRANT INSERT ON argos.logs",
             "GRANT INSERT ON argos.gc_events",
-            "GRANT INSERT ON argos.metric_point");
+            "GRANT INSERT ON argos.metric_point",
+            "GRANT INSERT ON argos.dbm_query_stat",
+            "GRANT INSERT ON argos.dbm_procedure_stat",
+            "GRANT INSERT ON argos.dbm_activity",
+            "GRANT INSERT ON argos.dbm_plan",
+            "GRANT INSERT ON argos.dbm_plan_sample",
+            "GRANT INSERT ON argos.dbm_deadlock",
+            "GRANT INSERT ON argos.ndm_trap",
+            "GRANT INSERT ON argos.ndm_event");
     assertThat(writer.stream().map(g -> g.substring("GRANT INSERT ON argos.".length())).toList())
         .containsExactlyElementsOf(SchemaParameters.RAW_TABLES);
     List<String> migrator =

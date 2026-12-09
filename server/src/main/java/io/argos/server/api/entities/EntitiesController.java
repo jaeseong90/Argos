@@ -97,7 +97,16 @@ public class EntitiesController {
   public ResponseEnvelope<List<EntityDtos.Entity>> list(
       @Parameter(
               description = "service, instance, host or database",
-              schema = @Schema(allowableValues = {"service", "instance", "host", "database"}))
+              schema =
+                  @Schema(
+                      allowableValues = {
+                        "service",
+                        "instance",
+                        "host",
+                        "database",
+                        "network_device",
+                        "network_interface"
+                      }))
           @RequestParam(value = "kind", required = false)
           String kind,
       @Parameter(description = "Part of the name or identity, ignoring case")

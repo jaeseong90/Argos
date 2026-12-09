@@ -5,6 +5,7 @@ import io.argos.server.alert.engine.AlertEngine;
 import io.argos.server.alert.rule.RuleCodec;
 import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.alert.rule.RuleTargetCheck;
+import io.argos.server.alert.templates.DefaultTemplates;
 import io.argos.server.alert.templates.TemplateDiff;
 import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.api.error.ApiException;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -175,6 +177,25 @@ public class AlertRuleService {
       reload();
     }
     return r;
+  }
+
+  /**
+   * Creates the server rules of chosen server templates (network device monitoring's recommended
+   * rules, ADR-0011 C-307 (8)) and reloads the engine.
+   */
+  public TemplateService.ApplyResult applyServerTemplates(
+      List<String> keys, Predicate<DefaultTemplates.Template> eligible, UUID actor) {
+    TemplateService.ApplyResult r = templates.applyServer(keys, eligible, actor);
+    if (!r.created().isEmpty()) {
+      reload();
+    }
+    return r;
+  }
+
+  /** The server templates {@code eligible} accepts and whether their rules exist. */
+  public List<TemplateService.ServerTemplateState> serverTemplateStates(
+      Predicate<DefaultTemplates.Template> eligible) {
+    return templates.serverStates(eligible);
   }
 
   /**

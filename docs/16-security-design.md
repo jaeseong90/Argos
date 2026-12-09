@@ -817,6 +817,7 @@ AES-256-GCM, nonce는 CSPRNG 12바이트(행마다 새로), AAD = `<table>:<colu
 JVM 비정상 종료 로그(ADR-0010 C-282 (2)): `crash_reports.body_enc`는 명령 결과와 같은 봉투(gzip 후 암호화, AAD `crash_reports:body_enc:<id>`, `SecretField.CRASH_REPORT`)다. 에이전트는 hs_err 파일에서 허용 구획만 읽고(레지스터·스택 상단·명령어·메모리 맵·환경 변수·동적 라이브러리·이벤트 로그·스레드 목록 제외) 남는 줄을 SEC-20 환경 덤프 규칙으로 마스킹한 뒤 보낸다(대시 없는 `key=value`도 키 규칙). 파일은 심볼릭 링크를 따라가지 않고(`NOFOLLOW_LINKS`) 읽기만 한다. 서버는 본문을 운영자 이상에게만 복호화해 주고 `SENSITIVE_VIEW`(type `crash_report`)로 감사하며 목록(오류 첫 줄·파일 이름)은 viewer 이상·앱 범위다. 보존 90일.
 
 - DB 모니터링 계정 비밀번호(ADR-0011 C-295 (4), SEC-100): `integration_targets.password_enc`, AAD `integration_targets:password_enc:<대상 id>`(`SecretField.INTEGRATION_PASSWORD`). `secrets rekey`·`secrets verify` 대상. 쓰기 전용이며 연결 때만 복호화해 드라이버 속성으로 넘기고, 입력된 목적지에만 보낸다.
+- SNMP 자격 증명(ADR-0011 C-307 (2), SEC-120): `ndm_credentials.community_enc`·`auth_key_enc`·`priv_key_enc`, AAD `ndm_credentials:<열>:<자격 증명 id>`(`SecretField.NDM_COMMUNITY`·`NDM_AUTH_KEY`·`NDM_PRIV_KEY`). `secrets rekey`·`secrets verify` 대상. 쓰기 전용(응답은 `*_set` 표시만), 폴링·연결 시험·발견 때만 복호화해 SNMP 엔진에 넘기고(v3 원 비밀번호는 현지화 키 계산 뒤 0으로 덮음), `scope_cidrs` 밖 주소로는 보내지 않는다.
 
 ### 8.4 웹훅 HMAC 서명
 
@@ -825,6 +826,51 @@ JVM 비정상 종료 로그(ADR-0010 C-282 (2)): `crash_reports.body_enc`는 명
 ### 8.5 SMTP
 
 `argos.alert.smtp.*`: `host`, `port`(587), `username`, `password_enc`, `starttls: required`(기본), `ssl.check-server-identity: true`, `insecure: false`. `insecure=true`면 평문·검증 생략 허용 + 기동 WARN + 채널 화면 경고 배지. 수신자 도메인 허용 목록 `allowed-recipient-domains`(비어 있으면 전부). 테스트 전송은 관리자만.
+
+### 8.6 새 채널의 비밀값 (JENNIFER P0, SEC-125, C-315·C-316)
+
+| 종류 | 비밀(★, `config_enc`) | 마스킹 표시 | 따로 지킬 것 |
+|---|---|---|---|
+| Teams | URL 전체(서명 쿼리 포함) | `https://<host>/****` | |
+| Telegram | 봇 토큰 | `****`(chat id·API 주소 호스트는 표시) | 토큰이 URL 경로에 들어가므로 요청 URL을 로그·예외·전송 기록에 쓰지 않는다. HTTP 클라이언트 로그 끔, 예외 메시지에서 토큰 문자열을 `****`로 바꾼 뒤 기록 |
+| SNMP | v2c 커뮤니티, v3 인증·암호화 암호 | `****` | v3 지역화 키는 메모리에서만 만든다. 로컬 엔진 ID·부트 횟수는 비밀 아님(화면 표시) |
+| 웹훅(본문 템플릿) | URL 전체, `secret` 표시한 헤더 값, 서명 키(8.4) | URL `https://<host>/****`, 비밀 헤더 `****` | 비밀 아닌 헤더 값·본문 템플릿은 평문 저장(운영자 입력, 내보내기·감사에 보임). 화면에 "토큰은 비밀 헤더에" 안내 |
+
+모두 `secrets rekey`·`secrets verify` 대상(같은 열 `notification_channels.config_enc`). 감사는 기존 `CHANNEL_CREATED`·`CHANNEL_UPDATED`·`CHANNEL_DELETED`(변경 필드 이름만, 값 없음).
+
+### 8.7 새 채널의 목적지 검증 (SEC-126, C-316)
+
+- HTTP 종류(Teams·Telegram·본문 템플릿)는 8.1을 그대로 쓴다: 저장·수정·시험 전송·실제 전송 네 시점, 해석 IP 고정, 리다이렉트 미추종, 응답 본문 64KB까지 읽고 버림. Telegram은 `ok` 값만, 본문 템플릿은 `success_match` 포함 여부만 보고 버린다. Telegram `api_base`도 같은 검증을 받는다.
+- SNMP는 UDP 목적지에 4·5단계(해석·금지 대역·allow-cidrs)를 같은 코드로 적용하고, 매 송신 직전 다시 해석해 고정한다(리바인딩 방지).
+- 허용 대역 키는 `argos.alert.allow-cidrs`(공통). 이전 `argos.alert.webhook.allow-cidrs`는 별칭으로 계속 읽는다(둘 다 있으면 합집합, 기동 INFO 1줄). 사내 EMS·SMS 중계기를 쓰려면 운영자가 그 대역을 명시해야 한다(기본 거부 유지).
+- 변수는 본문에만 들어간다. URL·헤더·SNMP 목적지에는 변수가 없다(템플릿으로 목적지나 헤더를 바꿀 수 없음).
+- SNMP v3 기본: `authPriv`, 인증 SHA-256, 암호화 AES-128. MD5·DES·`noAuthNoPriv` 거부(422). SHA-1과 v2c는 허용하되 저장 응답 `warnings[]`와 채널 화면 경고. 수신 쪽 SNMP 포트를 열지 않는다(보내기만, inform 응답은 보낸 소켓으로만 받는다).
+
+### 8.8 본문 템플릿 규칙 (SEC-127, C-318)
+
+| 항목 | 규칙 |
+|---|---|
+| 문법 | `{{이름}}`, `{{이름\|N}}`(N자로 자름, 1~4,096, 코드 포인트 기준)만. 괄호 안 공백 허용. 조건·반복·함수·식·포함·원문 출력 없음. 글자 `{{`를 그대로 내보내는 방법은 두지 않는다(짝이 안 맞거나 이름 규칙 `[a-z_][a-z0-9_.]{0,63}`에 맞지 않는 `{{…}}`는 저장 422) |
+| 변수 | SEC-39 목록(12 §5.5) + `title`, `text`(한 줄 요약), `kind`(`firing`·`resolved`·`renotify`·`test`), `state`, `event_id`, `items_count`, `omitted`, `items_text`(항목 요약 여러 줄 ≤ 2KiB). 모르는 이름은 저장 422 |
+| JSON | 값은 JSON 문자열 이스케이프(`"`·`\`, U+0000~U+001F는 `\uXXXX`, U+2028·U+2029, `<`·`>`·`&`도 `<`·`>`·`&`). 변수는 JSON 문자열 리터럴 안에만 둘 수 있다: 저장 때 변수마다 표지 문자열을 넣어 렌더한 결과를 파싱해 표지가 문자열 값 안에만 있는지 본다(아니면 422 `variable_outside_string`) |
+| form | 값은 UTF-8 퍼센트 인코딩(RFC 3986 비예약 문자 밖 전부) |
+| text | C0 제어 문자(줄바꿈·탭 제외)와 CR 제거, 양방향 제어 문자(U+202A~U+202E, U+2066~U+2069) 제거 |
+| 저장 검사 | 악성 견본 값(따옴표·역슬래시·줄바꿈·`{{x}}`·`</script>`·U+2028·U+202E·4KiB 문자열)으로 렌더해 형식(JSON 파싱·form 파싱)과 크기(≤ 16KiB)를 확인 |
+| 다른 채널 | Teams Adaptive Card 텍스트는 마크다운 특수 문자(`\ * _ ~ [ ] ( ) # > - + ! \| `` ` ``)를 역슬래시로 이스케이프하고 링크는 `Action.OpenUrl`로만. Telegram은 `parse_mode` 없이 평문이라 제어 문자만 지운다. SNMP 문자열은 C0 제어 문자 제거 |
+
+값의 출처: 앱·인스턴스 이름은 에이전트가 보고한 문자열(신뢰 안 함), 규칙 이름·라벨은 운영자 입력이다. 수집 원문(SQL·URL·예외 메시지)은 변수가 아니다(SEC-39).
+
+### 8.9 브라우저 알림·소리와 JDBC·액티브 상세의 개인정보 (SEC-128, SEC-129, C-313·C-319·C-310)
+
+| 대상 | 규칙 |
+|---|---|
+| 데스크톱 알림 | `Notification`에 텍스트만(HTML·외부 이미지 없음, 아이콘은 번들 파비콘), 본문 ≤ 200자. 서비스 워커·push 구독·외부 push 중계 없음. 내용은 WS `alert` push 그대로라 사용자 앱 범위(C-276) 밖 알림은 오지 않는다 |
+| 소리 | Web Audio 합성. 오디오 파일·외부 요청 없음, CSP 변경 없음 |
+| 저장 | 서버 `user_preferences`에 비밀 없음(소리·통지 설정만). 브라우저 `localStorage`에는 기기 음소거 표식과 중복 방지용 `event_id`(30초)만, 알림 내용은 두지 않는다 |
+| JDBC 자원 문제 | 새 수집 값은 종류·개수·시간·sql_id·풀 이름·DB 대상·획득 스택 프레임(코드 위치, FRAME 사전)뿐이다. `JDBC_ISSUE` step의 `detail`은 비우고 바인드 값·원문 SQL을 싣지 않는다. 에이전트 이벤트 detail은 풀 이름·초·수만 |
+| 액티브 세부 | 바인드는 `capture.sql-parameters` ≠ masked이고 단계 경과 ≥ 1초일 때만 스냅샷에 실린다. 서버는 스냅샷을 저장하지 않고, WS push·목록에서 바인드를 빼며 단건 REST에서만 준다(`full`은 `pii.view`, 열람 감사 `SENSITIVE_VIEW` type `active_binds`). HTTP 세부는 쿼리 없는 경로, xlog `url_path`와 같은 마스킹 |
+| 부분 프로파일 | 운영자 이상, 요청 감사 `COMMAND_REQUESTED`, 결과는 `command_results` 봉투 암호화·30일, 열람 감사 `COMMAND_RESULT_VIEWED`(`full` 바인드면 `SENSITIVE_VIEW` 추가). step detail은 트랜잭션 종료 때와 같은 모드·마스킹을 이미 거친 값 |
+| 생존 판정 | 서버는 앱 호스트로 연결·탐침하지 않는다(DSN-02-22, TCP 탐침 기각, C-320). 새 heartbeat 필드는 JVM 통계뿐 |
 
 ## 9. UI 렌더링 보안
 
@@ -1009,6 +1055,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 | 내보내기 | EXPORT_CSV(view, filters, rows, `format`은 csv 또는 json: 목록·단건 내보내기 전부, 별도 EXPORT 이름 없음), AUDIT_LOG_VIEWED, AUDIT_LOG_EXPORTED | G2 | |
 | 힙 덤프(C-282 (3), 5.8) | HEAP_DUMP_REQUESTED, HEAP_DUMP_DOWNLOADED(bytes), HEAP_DUMP_DELETED | M | heap_dump(command id), instance, app |
 | DB 모니터링 대상(ADR-0011 C-295 (4), SEC-100) | INTEGRATION_TARGET_CREATED(after: 업체·variant·주소·계정·TLS 모드·드라이버 선택·CA 번들 SHA-256), INTEGRATION_TARGET_UPDATED(바뀐 필드의 before/after, 비밀번호는 `password_changed` 표시만), INTEGRATION_TARGET_DELETED(before: 필드), INTEGRATION_TARGET_TESTED(reason = 결과 상태·이유 코드, target = 주소. 저장 안 한 값의 시험도 기록) | M | integration_target(id, 이름). 비밀번호·DB가 돌려준 메시지는 넣지 않음 |
+| 네트워크 장비 모니터링(ADR-0011 C-307, SEC-120, SEC-122) | NDM_DEVICE_CREATED/UPDATED/DELETED(장비 필드 before/after, 비밀값 없음), NDM_DEVICE_IMPORTED(CSV 행 수·생성·거부 사유별, dry_run 포함), NDM_DEVICE_TESTED(reason = 실패 단계 사유 코드, target = 주소, 저장 안 한 값의 시험도), NDM_CREDENTIAL_CREATED/UPDATED/DELETED(이름·버전·용도·프로토콜·범위·우선순위·비밀 설정 여부만, 비밀은 `*_changed` 표시), NDM_INTERFACE_OVERRIDE, NDM_DEPENDENCY_CHANGED(상위 장비 before/after), NDM_PROFILE_RELOADED(적재 수·오류 파일 수), NDM_DISCOVERY_RANGE_CREATED/UPDATED/DELETED, NDM_DISCOVERY_RUN(시작·끝, 주소 수·찾음·새 장비), NDM_TRAP_SETTINGS_CHANGED(트랩 리스너 켜기·끄기, 보존 일수, 심각도 재정의(OID·심각도·무시), 트랩 varbind 개인정보 모드 before/after) | M | network_device(id, 이름)·ndm_credential(id, 이름)·ndm_discovery_range(id, 이름)·setting(id `ndm.trap` 이름 `SNMP traps`, id `ndm.trap_overrides` 이름 `SNMP trap overrides`: 덮어쓰기는 행 수와 앞 100행 `oid=severity[,ignored]`). 커뮤니티·v3 비밀번호·현지화 키는 넣지 않음(SEC-120) |
 | 엔터티 카탈로그(ADR-0011 C-295 (1)·C-301) | TEAM_ENTITIES_CHANGED(before/after: `entity_ids` 부호 없는 10진 문자열), ENTITY_TAGS_CHANGED(before/after: 운영자 태그 `tags`), ENTITY_ALIAS_ADDED(after: `alias`, 합쳐진 엔터티 `merged`), ENTITY_ALIAS_REMOVED(before: `alias`) | M | 조직 배정은 team, 그 밖은 entity(id = 부호 없는 10진, 이름) |
 | 시스템 | SETUP_COMPLETED, TLS_RELOADED, MASTER_KEY_ROTATED, SERVER_STARTED(version), MIGRATION_APPLIED(version) | M | |
 | 운영(argos-admin·야간 잡) | ROLLUP_REBUILT(date, tables, digests), CONSISTENCY_CHECKED, APDEX_REAPPLIED(C-220 (3)), ADMIN_COMMAND_EXECUTED(전용 이벤트가 없는 argos-admin 서브커맨드, target 유형 `cli`·이름 = 서브커맨드. 읽기 전용 `version`·`retention show`는 감사 생략, C-238 (10)) | M | |
@@ -1210,6 +1257,11 @@ Gradle 소스셋 `securityTest`(서버)·`ui/e2e/security/`(UI). 매 PR 실행, 
 | SEC-91 | 1장 | 이 문서, 18 | ST-91-1 ArchUnit(동적 로딩 API 금지), 수동 리뷰 | M·G2 |
 | SEC-92 | 12.2 | 18 | 수동 체크리스트 | G2 |
 | SEC-93 | 12.6, 12.7 | 18, 19 | 스위트 전체·ZAP 리포트 | G2 |
+| SEC-125 | 8.6 | 12, 13 | T-SEC-121 새 채널 비밀값 평문 부재·마스킹·rekey, T-SEC-122 로그·오류·전송 기록에 토큰·커뮤니티·암호 0 | G2(구현 뒤 M, 06 G4) |
+| SEC-126 | 8.7 | 12 | T-SEC-123 새 채널 4종 목적지 검증 4지점·금지 대역·리다이렉트, T-SEC-124 SNMP v3 기본 authPriv·약한 알고리즘 거부 | G2(구현 뒤 M) |
+| SEC-127 | 8.8 | 12, 15 | T-SEC-125 본문 템플릿 이스케이프·문법·저장 검사(악성 견본 값) | G2(구현 뒤 M) |
+| SEC-128 | 8.9 | 10, 12, 14 | T-SEC-126 액티브 바인드 권한·감사·WS 부재, T-SEC-127 부분 프로파일 권한·암호화·감사, T-SEC-128 JDBC 자원 문제 데이터에 바인드·원문 SQL 0 | G2(구현 뒤 M) |
+| SEC-129 | 8.9 | 15 | T-SEC-129 데스크톱 알림·소리: 텍스트만·외부 요청 0·서비스 워커 없음·볼 수 있는 앱만, T-SEC-130 생존 판정이 앱 호스트로 연결하지 않음 | G2(구현 뒤 M) |
 
 03 문서 3.5 매핑: 3.5의 각 불릿은 위 그룹(12.6)과 1:1이다.
 

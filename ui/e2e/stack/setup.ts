@@ -12,7 +12,11 @@
 //   6. seed (e) a real FIRING alert of the alert engine on the primary app (e2e/stack/seed/alerts.ts,
 //      WO-25: a rule made by the operator, its FIRING event and the template rules of the app;
 //      recorded in the manifest as `alert`)
-//   7. the server's CSP violation counter at the start (one-sided run-level check,
+//   7. side by side with steps 4 to 6 (own administrator session): seed (f) a monitored PostgreSQL
+//      target of database monitoring (e2e/stack/seed/dbmTarget.ts, ADR-0011 C-306) and seed (g)
+//      three simulated SNMP devices with traps (e2e/stack/seed/ndmDevices.ts, C-307); recorded in
+//      the manifest as `dbm` and `ndm` (missing_optional dbm_target / ndm_devices with the reason)
+//   8. the server's CSP violation counter at the start (one-sided run-level check,
 //      e2e/stack/cspCounter.ts: a growth beyond the positive controls' reports fails the run; no
 //      growth makes no claim, ADR-0010 C-188)
 // A new stack holds the working tree's server-it lock (e2e/stack/lock.ts, ADR-0010 C-235 (8)) from
@@ -23,6 +27,7 @@
 //                        ui/e2e/.stack, e.g. from `node e2e/stack/cli.ts up`); never torn down here
 //   ARGOS_E2E_MGMT_URL   management URL of a reused stack (CSP counter); default from run.json
 //   ARGOS_E2E_KEEP=1     leave the stack running after the run (debugging; cli.ts down removes it)
+import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -36,6 +41,7 @@ import {
   type CspVerdict,
 } from './cspCounter.ts';
 import { removeRun } from './docker.ts';
+import { stackImages } from './images.ts';
 import {
   acquireLock,
   inheritedTokenVariable,
@@ -49,9 +55,12 @@ import {
   readManifest,
   recordAlert,
   recordOutage,
+  recordTargets,
+  type ManifestDbm,
+  type ManifestNdm,
   type SeedManifest,
 } from './manifest.ts';
-import { runDir, secretsDir } from './paths.ts';
+import { runDir, secretsDir, targetsDir } from './paths.ts';
 import {
   DETACHED_OWNER,
   newRunId,
@@ -60,6 +69,8 @@ import {
   type RunState,
 } from './runState.ts';
 import { seedAlert, type SeedAlert } from './seed/alerts.ts';
+import { seedDbmTarget } from './seed/dbmTarget.ts';
+import { seedNdmDevices } from './seed/ndmDevices.ts';
 import { runOutage, type SeedOutage } from './seed/outage.ts';
 import { loadQueryData } from './seed/querydata.ts';
 import { resolveManifest } from './seed/resolve.ts';
@@ -177,6 +188,8 @@ export async function setUpStack(
     // polling never shares the administrator's rate limit buckets with the resolution.
     const watcher = new ApiSession(state.stack_url);
     await watcher.login(USERNAMES.operator, rolePassword(runId, 'operator'));
+    // Seeds (f) and (g) run beside the traffic, the resolution and the alert seed (own session).
+    const targets = seedTargets(runId, state, log);
     const postgresContainer = state.containers.postgres;
     const stackUrl = state.stack_url;
     let outage: SeedOutage | null = null;
@@ -252,6 +265,13 @@ export async function setUpStack(
       alertProblem,
     );
     timings.seed_alert_s = (Date.now() - phase) / 1000;
+    phase = Date.now();
+    const seeded = await targets;
+    recordTargets(seeded);
+    timings.seed_dbm_s = seeded.dbmSeconds;
+    timings.seed_ndm_s = seeded.ndmSeconds;
+    // What the two seeds added to the setup beyond the steps they overlapped.
+    timings.seed_targets_extra_s = (Date.now() - phase) / 1000;
     await watcher.logout();
     await api.logout();
 
@@ -292,6 +312,107 @@ export async function setUpStack(
     }
     throw error;
   }
+}
+
+interface SeededTargets {
+  readonly dbm: ManifestDbm | null;
+  readonly dbmProblem: string | null;
+  readonly dbmSeconds: number;
+  readonly ndm: ManifestNdm | null;
+  readonly ndmProblem: string | null;
+  readonly ndmSeconds: number;
+}
+
+/** Letters and digits only (psql, snmpsim and the API take them without quoting). */
+function targetPassword(): string {
+  return randomBytes(16).toString('hex');
+}
+
+/**
+ * Seeds (f) and (g) side by side with their own administrator session: never throws (a seed that
+ * fails leaves its reason for missing_optional).
+ */
+async function seedTargets(runId: string, state: RunState, log: Log): Promise<SeededTargets> {
+  const containers = state.containers;
+  if (containers === null) {
+    const problem = 'stack state incomplete';
+    return {
+      dbm: null,
+      dbmProblem: problem,
+      dbmSeconds: 0,
+      ndm: null,
+      ndmProblem: problem,
+      ndmSeconds: 0,
+    };
+  }
+  const api = new ApiSession(state.stack_url);
+  try {
+    await api.login(USERNAMES.admin, rolePassword(runId, 'admin'));
+  } catch (error) {
+    const problem = `administrator login for the target seeds: ${String(error)}`;
+    return {
+      dbm: null,
+      dbmProblem: problem,
+      dbmSeconds: 0,
+      ndm: null,
+      ndmProblem: problem,
+      ndmSeconds: 0,
+    };
+  }
+  const dir = targetsDir(runId);
+  const started = Date.now();
+  const dbm = (async () => {
+    try {
+      const value = await seedDbmTarget({
+        runId,
+        network: containers.network,
+        image: stackImages().postgres,
+        secretsDir: dir,
+        api,
+        newPassword: targetPassword,
+        log,
+      });
+      return { value, problem: null, seconds: (Date.now() - started) / 1000 };
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error);
+      log(`database target not made (specs/dbm.spec.ts fails with it): ${problem}`);
+      return { value: null, problem, seconds: (Date.now() - started) / 1000 };
+    }
+  })();
+  const ndm = (async () => {
+    try {
+      const value = await seedNdmDevices({
+        runId,
+        network: containers.network,
+        serverContainer: containers.server,
+        secretsDir: dir,
+        workDir: dir,
+        api,
+        newPassphrase: targetPassword,
+        randomBytes: () => randomBytes(8),
+        log,
+      });
+      return {
+        value: { ...value, devices: [...value.devices] },
+        problem: null,
+        seconds: (Date.now() - started) / 1000,
+      };
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error);
+      log(`network devices not made (the network specs fail with it): ${problem}`);
+      return { value: null, problem, seconds: (Date.now() - started) / 1000 };
+    }
+  })();
+  const [d, n] = await Promise.all([dbm, ndm]);
+  await api.logout().catch(() => undefined);
+  return {
+    dbm: d.value,
+    dbmProblem: d.problem,
+    dbmSeconds: d.seconds,
+    ndm: n.value,
+    ndmProblem: n.problem,
+    ndmSeconds: n.seconds,
+  };
 }
 
 /** The token of the server-it lock a stack run holds (the teardown releases it by its run id). */

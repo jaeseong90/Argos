@@ -4,15 +4,17 @@
 // C-205 (2)). The seeded agent reaches the server through e2e/stack/seed/grpcProxy.ts; after the
 // seed traffic is queryable the setup freezes the proxy, so the server hears nothing from the
 // agent while the agent process keeps running. The setup watches the instance through the REST API
-// until the server's state machine marks it STALE (12 §4.2: no heartbeat for `stale-after`, a
-// transition event with reason session_lost), then thaws the proxy: the same process (the same
-// instance row) is heard again and the instance is UP. The outage of the API (meta.outages of
+// until the server's state machine marks it STALE (12 §4.2: no heartbeat for `suspect-after`, a
+// transition event with reason session_lost), keeps the cut a little longer (a suspicion shorter
+// than `outage-min`, 10 s, is no outage; ADR-0011 C-321) and then thaws the proxy: the same process
+// (the same instance row, after its fast reconnect when the server closed the silent session at
+// DOWN, C-320) is heard again and the instance is UP. The outage of the API (meta.outages of
 // GET /apps/{app}/xlog, built from those state events, api/events/Outages) is checked and recorded
 // in the seed manifest, so the XLog check of 05 §2.1-10 compares the shaded band with it.
 //
-// It never waits a fixed time: the cut lasts until the API reports STALE (with the E2E stack's
-// 20 s stale-after and 5 s heartbeat, ADR-0010 C-216 (1), that is about 15 to 25 s after the cut;
-// with the server defaults of 60 s and 30 s it would be 30 to 70 s).
+// The cut lasts until the API reports STALE (the server defaults since ADR-0011 C-320: 5 s heartbeat,
+// 12 s suspect-after, so about 12 to 14 s after the cut; the E2E stack sets nothing special any
+// more) plus `holdAfterStaleMs` (11 s) so that the abnormal period outlasts the 10 s outage-min.
 import { isoSeconds } from './traffic.ts';
 
 /** The part of ApiSession the outage seed uses. */
@@ -60,6 +62,11 @@ export interface OutageOptions {
   readonly staleTimeoutMs?: number;
   /** Longest wait for UP after the thaw (default 90 s). */
   readonly upTimeoutMs?: number;
+  /**
+   * How long the cut lasts after STALE was seen (default 11 s): the period must reach the server's
+   * outage-min of 10 s to be an outage (ADR-0011 C-321).
+   */
+  readonly holdAfterStaleMs?: number;
   readonly pollMs?: number;
   /** Allowed difference between the host clock and the server's event times (default 5 s). */
   readonly clockToleranceMs?: number;
@@ -132,11 +139,12 @@ export async function runOutage(options: OutageOptions): Promise<SeedOutage> {
   );
   try {
     const staleSeen = await waitState(DOWN_STATES, options.staleTimeoutMs ?? 150_000, 'STALE');
+    await sleep(options.holdAfterStaleMs ?? 11_000);
     proxy.thaw();
     frozen = false;
     const thawedAt = now();
     log(
-      `collection outage: STALE ${((staleSeen - cutAt) / 1000).toFixed(1)} s after the cut, proxy thawed`,
+      `collection outage: STALE ${((staleSeen - cutAt) / 1000).toFixed(1)} s after the cut, proxy thawed ${((thawedAt - staleSeen) / 1000).toFixed(1)} s later`,
     );
     const upSeen = await waitState(LIVE_STATES, options.upTimeoutMs ?? 90_000, 'UP again');
     log(`collection outage: UP ${((upSeen - thawedAt) / 1000).toFixed(1)} s after the thaw`);

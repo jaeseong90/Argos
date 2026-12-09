@@ -56,6 +56,14 @@ public interface SessionRegistry {
    */
   int closeAll(SessionClose close, Status status, Metadata trailers);
 
+  /**
+   * Whether {@link #closeAll} ran (the server is stopping, 12 §3.9): the instance states then hold
+   * (a stream that the server itself ended is no sign of a dead instance, ADR-0011 C-320).
+   */
+  default boolean closingAll() {
+    return false;
+  }
+
   /** The live sessions of {@code appId}. */
   Collection<AgentSession> byApp(int appId);
 

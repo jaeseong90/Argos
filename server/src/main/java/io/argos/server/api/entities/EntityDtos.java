@@ -109,7 +109,14 @@ final class EntityDtos {
       @Schema(requiredMode = RequiredMode.REQUIRED, pattern = ID_PATTERN) String id,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
-              allowableValues = {"service", "instance", "host", "database"})
+              allowableValues = {
+                "service",
+                "instance",
+                "host",
+                "database",
+                "network_device",
+                "network_interface"
+              })
           String kind,
       @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name,
       @Schema(
@@ -125,7 +132,8 @@ final class EntityDtos {
               requiredMode = RequiredMode.REQUIRED,
               description =
                   "Current tags: computed reserved keys (env, team, service, instance, host,"
-                      + " db_instance, db_vendor, version; several teams joined with ', ') and"
+                      + " db_instance, db_vendor, version, device, device_namespace, device_vendor, device_type,"
+                      + " interface; several teams joined with ', ') and"
                       + " producer and operator tags")
           @ArgosUntrusted
           Map<String, String> tags,
@@ -211,7 +219,14 @@ final class EntityDtos {
       @Schema(requiredMode = RequiredMode.REQUIRED, pattern = ID_PATTERN) String id,
       @Schema(
               requiredMode = RequiredMode.REQUIRED,
-              allowableValues = {"service", "instance", "host", "database"})
+              allowableValues = {
+                "service",
+                "instance",
+                "host",
+                "database",
+                "network_device",
+                "network_interface"
+              })
           String kind,
       @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("identity_key") @ArgosUntrusted

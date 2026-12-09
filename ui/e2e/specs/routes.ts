@@ -84,9 +84,21 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // that may not exist: the page's not-found state).
   { pattern: '/databases', kind: 'screen', role: 'viewer' },
   { pattern: '/databases/:entityId', kind: 'screen', role: 'viewer' },
+  // Database monitoring screens (ADR-0011 C-306): one normalized query and one activity sample of
+  // a database (well-formed values that may not exist: the pages' not-found states).
+  { pattern: '/databases/:entityId/queries/:signature', kind: 'screen', role: 'viewer' },
+  { pattern: '/databases/:entityId/samples/:sampleId', kind: 'screen', role: 'viewer' },
   // The metrics explorer (C-295 (2)) and database monitoring (C-295 (4)).
   { pattern: '/metrics', kind: 'screen', role: 'viewer' },
   { pattern: '/admin/integrations', kind: 'screen', role: 'admin' },
+  // Network devices (ADR-0011 C-307): the list, one device and one interface (well-formed entity
+  // ids that may not exist: the pages' not-found states), traps, profiles and their administration.
+  { pattern: '/network', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/devices/:entityId', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/interfaces/:entityId', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/traps', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/profiles', kind: 'screen', role: 'viewer' },
+  { pattern: '/admin/network', kind: 'screen', role: 'admin' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -113,6 +125,9 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     incidentId: '5e0a0000-0000-4000-8000-000000000000',
     // A well-formed entity id (unsigned 64-bit decimal) that does not exist: not found.
     entityId: '18446744073709551615',
+    // A well-formed query signature and session sample id (C-306) that do not exist.
+    signature: '1',
+    sampleId: '1',
   };
   return pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => values[name] ?? '1');
 }

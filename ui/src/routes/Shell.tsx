@@ -17,6 +17,7 @@ import { useDocumentTitle } from '../app/useDocumentTitle';
 import { DemoBanner } from '../components/DemoBanner';
 import { EmptyState } from '../components/EmptyState';
 import { SafeText } from '../components/SafeText';
+import { AlertSoundController, KioskSoundBadge } from '../features/alerts/sound';
 import { useSecondsSinceMessage } from '../realtime/hooks';
 import { useAuthStore } from '../state/authStore';
 import { rememberRecentApp } from '../state/preferences';
@@ -96,6 +97,8 @@ function KioskBadge() {
           {t('shell:kiosk.expiring', { count: minutes })}
         </span>
       )}
+      {/* Sound state and unacknowledged critical alerts (ADR-0011 C-314). */}
+      <KioskSoundBadge />
       <span className="visually-hidden" role="status">
         {minutes !== null &&
           t('shell:kiosk.expiringAnnounce', { count: KIOSK_EXPIRY_WARNING_MINUTES })}
@@ -129,7 +132,13 @@ export function Shell() {
     shellLiveSubscription({ screen, appId, live: state.live, kiosk, env: state.env }),
   );
   if (kiosk) {
-    return <KioskLayout />;
+    return (
+      <>
+        {/* Alert sound and desktop notifications (ADR-0011 C-313, C-314). */}
+        <AlertSoundController kiosk urlSound={state.alertSound} />
+        <KioskLayout />
+      </>
+    );
   }
   return (
     <div
@@ -152,6 +161,7 @@ export function Shell() {
         </FilterLabelProvider>
       </main>
       <GlobalShortcuts />
+      <AlertSoundController kiosk={false} />
     </div>
   );
 }

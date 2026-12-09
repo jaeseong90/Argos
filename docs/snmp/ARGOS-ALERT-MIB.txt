@@ -1,0 +1,256 @@
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- ARGOS-ALERT-MIB: the notifications of the Argos SNMP trap channel (ADR-0011 C-317,
+-- docs/12-server-design.md section 5.14.2). The object identifiers are the constants of
+-- io.argos.server.alert.channel.SnmpTrapOids (test T-SV-376 compares both).
+--
+-- 32473 is the enterprise number RFC 5612 reserves for documentation. It is a temporary
+-- choice until the project has its own number from IANA; then this module and the default
+-- base OID of new channels change. A channel may use another base OID (under
+-- enterprises or experimental): the arcs below it stay the same.
+
+ARGOS-ALERT-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE,
+    Unsigned32, enterprises
+        FROM SNMPv2-SMI
+    SnmpAdminString
+        FROM SNMP-FRAMEWORK-MIB
+    MODULE-COMPLIANCE, OBJECT-GROUP, NOTIFICATION-GROUP
+        FROM SNMPv2-CONF;
+
+argosAlertMIB MODULE-IDENTITY
+    LAST-UPDATED "202612080000Z"
+    ORGANIZATION "Argos APM project"
+    CONTACT-INFO
+        "Argos APM project, see the SECURITY.md and CONTRIBUTING.md files
+         of the source repository."
+    DESCRIPTION
+        "Notifications of the Argos APM alert engine sent by an SNMP trap
+         notification channel: one SNMPv2-Trap or InformRequest per alert
+         item (at most 20 per notification; a larger notification sends one
+         summary). Strings are UTF-8, at most 255 octets each, cut at a
+         character boundary; control characters are removed."
+    REVISION "202612080000Z"
+    DESCRIPTION
+        "First version (ADR-0011 C-317)."
+    ::= { enterprises 32473 1 }
+
+argosAlertNotifications OBJECT IDENTIFIER ::= { argosAlertMIB 0 }
+argosAlertObjects       OBJECT IDENTIFIER ::= { argosAlertMIB 1 }
+argosAlertConformance   OBJECT IDENTIFIER ::= { argosAlertMIB 2 }
+
+-- Objects (accessible for notifications only)
+
+argosAlertEventId OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The identifier of the alert transition (a UUID); empty for a
+         summary of a notification without items."
+    ::= { argosAlertObjects 1 }
+
+argosAlertSeverity OBJECT-TYPE
+    SYNTAX      INTEGER { warn(1), critical(2) }
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The severity of the alert."
+    ::= { argosAlertObjects 2 }
+
+argosAlertState OBJECT-TYPE
+    SYNTAX      INTEGER { firing(1), resolved(2), renotify(3) }
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The transition: firing (also an escalation, a server self alert
+         and a test notification), resolved, or a renotification of a
+         still firing alert."
+    ::= { argosAlertObjects 3 }
+
+argosAlertApp OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The application name as its agent reported it."
+    ::= { argosAlertObjects 4 }
+
+argosAlertEnv OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The environment (for example prod)."
+    ::= { argosAlertObjects 5 }
+
+argosAlertTarget OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "What the alert is about: the instance, service, host or metric
+         group."
+    ::= { argosAlertObjects 6 }
+
+argosAlertRule OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The name of the alert rule."
+    ::= { argosAlertObjects 7 }
+
+argosAlertMetric OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The metric of the rule."
+    ::= { argosAlertObjects 8 }
+
+argosAlertValue OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The observed value with its unit."
+    ::= { argosAlertObjects 9 }
+
+argosAlertThreshold OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The threshold of the rule with its unit."
+    ::= { argosAlertObjects 10 }
+
+argosAlertStartedAt OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "When the alert started firing, ISO 8601 with its UTC offset."
+    ::= { argosAlertObjects 11 }
+
+argosAlertTitle OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The one-line title of the notification. Shortened first when the
+         PDU would exceed 1,400 octets."
+    ::= { argosAlertObjects 12 }
+
+argosAlertLink OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The deep link to the alert in Argos (empty without a public URL)."
+    ::= { argosAlertObjects 13 }
+
+argosAlertLabels OBJECT-TYPE
+    SYNTAX      SnmpAdminString (SIZE (0..255))
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The labels of the alert as key=value pairs separated by
+         semicolons, sorted by key."
+    ::= { argosAlertObjects 14 }
+
+argosAlertItemCount OBJECT-TYPE
+    SYNTAX      Unsigned32
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The number of alert items of the notification this PDU belongs
+         to, those left out included."
+    ::= { argosAlertObjects 15 }
+
+argosAlertEscalationStep OBJECT-TYPE
+    SYNTAX      Unsigned32 (0..3)
+    MAX-ACCESS  accessible-for-notify
+    STATUS      current
+    DESCRIPTION
+        "The escalation step (1 to 3) of an escalation notice, 0 otherwise."
+    ::= { argosAlertObjects 16 }
+
+-- Notifications
+
+argosAlertFiring NOTIFICATION-TYPE
+    OBJECTS {
+        argosAlertEventId, argosAlertSeverity, argosAlertState,
+        argosAlertApp, argosAlertEnv, argosAlertTarget, argosAlertRule,
+        argosAlertMetric, argosAlertValue, argosAlertThreshold,
+        argosAlertStartedAt, argosAlertTitle, argosAlertLink,
+        argosAlertLabels, argosAlertItemCount, argosAlertEscalationStep
+    }
+    STATUS      current
+    DESCRIPTION
+        "An alert fires, escalates or is still firing."
+    ::= { argosAlertNotifications 1 }
+
+argosAlertResolved NOTIFICATION-TYPE
+    OBJECTS {
+        argosAlertEventId, argosAlertSeverity, argosAlertState,
+        argosAlertApp, argosAlertEnv, argosAlertTarget, argosAlertRule,
+        argosAlertMetric, argosAlertValue, argosAlertThreshold,
+        argosAlertStartedAt, argosAlertTitle, argosAlertLink,
+        argosAlertLabels, argosAlertItemCount, argosAlertEscalationStep
+    }
+    STATUS      current
+    DESCRIPTION
+        "An alert resolved."
+    ::= { argosAlertNotifications 2 }
+
+argosAlertTest NOTIFICATION-TYPE
+    OBJECTS {
+        argosAlertEventId, argosAlertSeverity, argosAlertState,
+        argosAlertApp, argosAlertEnv, argosAlertTarget, argosAlertRule,
+        argosAlertMetric, argosAlertValue, argosAlertThreshold,
+        argosAlertStartedAt, argosAlertTitle, argosAlertLink,
+        argosAlertLabels, argosAlertItemCount, argosAlertEscalationStep
+    }
+    STATUS      current
+    DESCRIPTION
+        "A test send of the channel with fixed sample values; no alert is
+         firing."
+    ::= { argosAlertNotifications 3 }
+
+-- Conformance
+
+argosAlertGroups      OBJECT IDENTIFIER ::= { argosAlertConformance 1 }
+argosAlertCompliances OBJECT IDENTIFIER ::= { argosAlertConformance 2 }
+
+argosAlertObjectGroup OBJECT-GROUP
+    OBJECTS {
+        argosAlertEventId, argosAlertSeverity, argosAlertState,
+        argosAlertApp, argosAlertEnv, argosAlertTarget, argosAlertRule,
+        argosAlertMetric, argosAlertValue, argosAlertThreshold,
+        argosAlertStartedAt, argosAlertTitle, argosAlertLink,
+        argosAlertLabels, argosAlertItemCount, argosAlertEscalationStep
+    }
+    STATUS      current
+    DESCRIPTION
+        "The objects of the notifications."
+    ::= { argosAlertGroups 1 }
+
+argosAlertNotificationGroup NOTIFICATION-GROUP
+    NOTIFICATIONS { argosAlertFiring, argosAlertResolved, argosAlertTest }
+    STATUS      current
+    DESCRIPTION
+        "The notifications of the trap channel."
+    ::= { argosAlertGroups 2 }
+
+argosAlertCompliance MODULE-COMPLIANCE
+    STATUS      current
+    DESCRIPTION
+        "A receiver of Argos alert notifications."
+    MODULE
+        MANDATORY-GROUPS { argosAlertObjectGroup, argosAlertNotificationGroup }
+    ::= { argosAlertCompliances 1 }
+
+END

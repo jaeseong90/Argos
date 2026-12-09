@@ -29,6 +29,9 @@ export const NAV_ICON_NAMES = [
   'databases',
   'metrics',
   'admin-integrations',
+  // The Infrastructure area (ADR-0011 C-307): network devices and their administration.
+  'network',
+  'admin-network',
   'alerts',
   'slos',
   'incidents',
@@ -72,6 +75,16 @@ export const NAV_ICON_NAMES = [
   'chevron-right',
   // Copy a value (ids, URLs) next to it (CopyValueButton, design round 5).
   'copy',
+  // Database monitoring (docs/21 §8, ADR-0011 C-306): plan node kinds (table scan, index access,
+  // join, sort, aggregate, other) and a blocking session.
+  'plan-scan',
+  'plan-index',
+  'plan-join',
+  'plan-sort',
+  'plan-aggregate',
+  'plan-other',
+  'lock',
+  'chevron-down',
 ] as const;
 
 export type NavIconName = (typeof NAV_ICON_NAMES)[number];

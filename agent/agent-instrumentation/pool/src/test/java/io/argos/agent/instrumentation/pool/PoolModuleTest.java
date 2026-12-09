@@ -58,7 +58,10 @@ class PoolModuleTest {
         rules.get(1),
         org.apache.tomcat.jdbc.pool.ConnectionPool.class,
         org.apache.tomcat.jdbc.pool.DataSource.class,
-        TomcatJdbcPoolAdvice.class);
+        TomcatJdbcPoolAdvice.class,
+        // 10 §20.1, ADR-0011 C-309: the lent JDK proxy and its return.
+        TomcatJdbcLendAdvice.class,
+        TomcatJdbcReturnAdvice.class);
     assertMatches(
         rules.get(2),
         org.apache.commons.dbcp2.BasicDataSource.class,
@@ -89,7 +92,7 @@ class PoolModuleTest {
   }
 
   private static void assertMatches(
-      TypeInstrumentation rule, Class<?> matched, Class<?> notMatched, Class<?> advice) {
+      TypeInstrumentation rule, Class<?> matched, Class<?> notMatched, Class<?>... advice) {
     assertThat(rule.typeMatcher().matches(TypeDescription.ForLoadedType.of(matched))).isTrue();
     assertThat(rule.typeMatcher().matches(TypeDescription.ForLoadedType.of(notMatched))).isFalse();
     final List<String> advices = new ArrayList<String>();
@@ -101,7 +104,11 @@ class PoolModuleTest {
             advices.add(adviceClassName);
           }
         });
-    assertThat(advices).containsExactly(advice.getName());
+    List<String> expected = new ArrayList<String>();
+    for (Class<?> type : advice) {
+      expected.add(type.getName());
+    }
+    assertThat(advices).containsExactlyElementsOf(expected);
   }
 
   private static List<ElementMatcher<? super MethodDescription>> methods(TypeInstrumentation rule) {

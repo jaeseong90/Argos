@@ -1,0 +1,590 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Network screens (docs/24 §12, docs/15 §9.25): summary tiles, the device table, the device and
+   interface pages, profiles and the administration tabs. */
+
+.ndm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ndm-muted {
+  color: var(--color-text-muted);
+}
+
+/* A second line of a confirmation's impact (the dialog wraps the impact in one paragraph). */
+.ndm-confirm-line {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.ndm-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ndm-num--warn {
+  color: var(--status-warn-text);
+  font-weight: 600;
+}
+
+.ndm-num--critical {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.ndm-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* Summary tiles: one row of counts, red or yellow when they are a problem. */
+.ndm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+
+.ndm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+}
+
+button.ndm-tile {
+  cursor: pointer;
+}
+
+button.ndm-tile:hover {
+  border-color: var(--color-text-muted);
+}
+
+button.ndm-tile:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+button.ndm-tile[aria-pressed='true'] {
+  box-shadow: inset 0 -3px 0 var(--color-primary);
+}
+
+.ndm-tile__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ndm-tile__value {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ndm-tile__note {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.ndm-tile--down {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+}
+
+.ndm-tile--down .ndm-tile__value {
+  color: var(--status-down-text);
+}
+
+.ndm-tile--warn {
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+}
+
+.ndm-tile--warn .ndm-tile__value {
+  color: var(--status-warn-text);
+}
+
+/* The devices down right now, as links. */
+.ndm-down-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--status-down-border);
+  border-radius: var(--radius);
+  background: var(--status-down-bg);
+}
+
+.ndm-down-now__label {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.ndm-down-now__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ndm-down-now__list li {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-width: 0;
+  max-width: 320px;
+}
+
+/* Toolbar of a list card. */
+.ndm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ndm-input {
+  min-height: var(--control-h, 32px);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.ndm-input:hover {
+  border-color: var(--color-text-muted);
+}
+
+.ndm-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-selected);
+  outline: none;
+}
+
+.ndm-search {
+  flex: 1 1 200px;
+  width: 240px;
+  min-width: 140px;
+  max-width: 280px;
+}
+
+.ndm-notice {
+  margin: var(--space-2) var(--space-4);
+}
+
+.ndm-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.ndm-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ndm-name-cell .pill {
+  flex: none;
+}
+
+.ndm-name-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ndm-vendor-model {
+  display: inline-flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ndm-teams {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ndm-cell-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+/* Header facts and availability of the device and interface pages. */
+.ndm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+}
+
+.ndm-fact {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ndm-fact__label {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ndm-availability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.ndm-availability__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ndm-availability__item dt {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ndm-availability__item dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ndm-availability__item--low dd {
+  color: var(--status-warn-text);
+}
+
+.ndm-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Tabs (role=tablist). */
+.ndm-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: thin;
+}
+
+.ndm-tab {
+  flex: none;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ndm-tab:hover {
+  color: var(--color-text);
+}
+
+.ndm-tab[aria-selected='true'] {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.ndm-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.ndm-tab__count {
+  margin-left: var(--space-1);
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ndm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ndm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: var(--space-3);
+}
+
+.ndm-chart {
+  min-height: 180px;
+}
+
+/* Hardware tree. */
+.ndm-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ndm-tree li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  padding: 4px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ndm-tree__class {
+  flex: none;
+  min-width: 88px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Collection items. */
+.ndm-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ndm-reason__hint {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* State timeline of an interface: one row of coloured spans over the range. */
+.ndm-timeline {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.ndm-timeline__span {
+  height: 100%;
+}
+
+.ndm-timeline__span--up {
+  background: var(--status-up);
+}
+
+.ndm-timeline__span--down {
+  background: var(--status-down);
+}
+
+.ndm-timeline__span--warn {
+  background: var(--status-warn);
+}
+
+.ndm-timeline__span--stale {
+  background: var(--status-stale);
+}
+
+.ndm-timeline__span--unknown {
+  background: var(--status-unknown);
+  opacity: 0.4;
+}
+
+.ndm-timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Administration forms. */
+.ndm-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ndm-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.ndm-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ndm-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+}
+
+.ndm-csv {
+  width: 100%;
+  min-height: 140px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.ndm-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.ndm-back:hover {
+  color: var(--color-primary);
+}
+
+.ndm-back__icon {
+  display: inline-flex;
+  width: 16px;
+}
+
+.ndm-toolbar--start {
+  justify-content: flex-start;
+  margin-bottom: var(--space-2);
+}
+
+.ndm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ndm-field > span:first-child {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.ndm-field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ndm-field__error {
+  color: var(--status-down-text);
+  font-size: var(--fs-sm);
+}
+
+.ndm-event-change {
+  min-width: 0;
+}
+
+.ndm-descr {
+  margin: var(--space-2) 0 0;
+}
+
+.ndm-chart-empty {
+  margin: var(--space-4) 0;
+  text-align: center;
+}
+
+.ndm-simple-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.ndm-simple-table th,
+.ndm-simple-table td {
+  padding: 6px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.ndm-simple-table th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+/* Administration drawer body and footer. */
+.ndm-drawer__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ndm-drawer .admin-actions {
+  justify-content: flex-end;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.ndm-step--ok {
+  color: var(--status-up-text);
+}
+
+.ndm-step--fail {
+  color: var(--status-down-text);
+}
+
+.ndm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.ndm-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ndm-engine-id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}

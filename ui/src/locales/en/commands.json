@@ -9,7 +9,8 @@
     "heap_histogram": "Heap histogram",
     "gc_run": "Run GC",
     "loaded_classes": "Loaded classes",
-    "heap_dump": "Heap dump"
+    "heap_dump": "Heap dump",
+    "active_profile": "Profile so far"
   },
   "impact": {
     "thread_dump": "The agent pauses the application's threads briefly (usually a few milliseconds, longer with thousands of threads) to record every thread's state, locks and up to 64 frames.",
@@ -20,7 +21,8 @@
     "heap_histogram": "The JVM counts the objects of every class on the heap and the agent sends the 100 classes that take the most memory. The JVM runs a full garbage collection first.",
     "gc_run": "The agent asks the JVM for one explicit garbage collection and reports the heap before and after it.",
     "loaded_classes": "The agent counts the classes the JVM has loaded and lists their names, optionally only those under a package prefix (at most 5,000). The application is not affected.",
-    "heap_dump": "The JVM writes every live object of the heap to a file (a full garbage collection first) and the agent uploads it compressed. The application stops for seconds to tens of seconds."
+    "heap_dump": "The JVM writes every live object of the heap to a file (a full garbage collection first) and the agent uploads it compressed. The application stops for seconds to tens of seconds.",
+    "active_profile": "The agent copies the steps a running transaction has recorded so far. The application is not paused."
   },
   "visibility": {
     "thread_dump": "Only you and administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
@@ -31,7 +33,8 @@
     "heap_histogram": "Only administrators can read the result. It is stored encrypted for 30 days and every view is audited.",
     "gc_run": "Only administrators can read the result. The request is audited.",
     "loaded_classes": "Only you and administrators can read the result. It is stored encrypted for 30 days.",
-    "heap_dump": "Only administrators can download it. It is stored encrypted and every download is audited."
+    "heap_dump": "Only administrators can download it. It is stored encrypted and every download is audited.",
+    "active_profile": "Only you and administrators can read the result. It is stored encrypted for 30 days and every view is audited. Full bind values are shown only to administrators with the pii.view permission."
   },
   "status": {
     "queued": "Waiting to be sent",
@@ -54,7 +57,9 @@
     "unknown": "reason not known to this version",
     "unsupported": "this JVM cannot run it",
     "disabled": "heap dumps are off in the agent's configuration",
-    "insufficient_space": "not enough free disk space on the application server"
+    "insufficient_space": "not enough free disk space on the application server",
+    "not_active": "the transaction had already finished",
+    "not_found": "the agent does not know this transaction"
   },
   "error": {
     "instance_offline": "The instance is not connected. Commands can be sent only while its agent is online.",

@@ -16,6 +16,7 @@ import java.util.Objects;
  * @param error {@code error}
  * @param httpStatus stored {@code http_status} (BATCH: 1 failure, 0 success, C-143 (3))
  * @param errorGroupId {@code error_group_id} (C-131), 0 without an error
+ * @param jdbcIssues stored {@code jdbc_issues} (ADR-0011 C-310): JdbcIssueKind bits, 0 when none
  */
 public record XlogPoint(
     long txId,
@@ -25,10 +26,24 @@ public record XlogPoint(
     long serviceId,
     boolean error,
     int httpStatus,
-    long errorGroupId) {
+    long errorGroupId,
+    int jdbcIssues) {
 
   /** Validates the kind. */
   public XlogPoint {
     Objects.requireNonNull(kind, "kind");
+  }
+
+  /** A point without JDBC resource issues (the fields before ADR-0011 C-310). */
+  public XlogPoint(
+      long txId,
+      long tsMs,
+      int elapsedMs,
+      TransactionKind kind,
+      long serviceId,
+      boolean error,
+      int httpStatus,
+      long errorGroupId) {
+    this(txId, tsMs, elapsedMs, kind, serviceId, error, httpStatus, errorGroupId, 0);
   }
 }

@@ -141,6 +141,68 @@ public enum AuditEvent {
    */
   INTEGRATION_TARGET_TESTED,
   /**
+   * A network device was registered (ADR-0011 C-307); after: namespace, address, port, name,
+   * credential selection, profile pin, items, ping, source; never a secret.
+   */
+  NDM_DEVICE_CREATED,
+  /** A network device's settings changed; before and after: the changed fields. */
+  NDM_DEVICE_UPDATED,
+  /** A network device was deleted with its inventory; before: its fields. */
+  NDM_DEVICE_DELETED,
+  /**
+   * A CSV import of network devices ran (dry run or not); after: rows read, created, refused by
+   * reason.
+   */
+  NDM_DEVICE_IMPORTED,
+  /**
+   * A connection test of a network device ran (saved or not); reason: the failed step's reason
+   * code, target: the address.
+   */
+  NDM_DEVICE_TESTED,
+  /**
+   * An SNMP credential was created; after: name, version, usage, protocols, scope, priority, and
+   * which secrets are set (never their values).
+   */
+  NDM_CREDENTIAL_CREATED,
+  /**
+   * An SNMP credential changed; before and after: changed fields, secrets as {@code *_changed}
+   * flags only.
+   */
+  NDM_CREDENTIAL_UPDATED,
+  /** An SNMP credential was deleted with its encrypted secrets; before: its fields. */
+  NDM_CREDENTIAL_DELETED,
+  /**
+   * An operator override of a network interface changed (monitoring, speeds, critical, metric
+   * groups); before and after.
+   */
+  NDM_INTERFACE_OVERRIDE,
+  /**
+   * The upstream devices of a network device changed (topology inhibition); before and after: the
+   * parents.
+   */
+  NDM_DEPENDENCY_CHANGED,
+  /** Network device profiles were reloaded; after: profiles loaded, files with errors. */
+  NDM_PROFILE_RELOADED,
+  /**
+   * A network discovery range was created; after: ranges, exclusions, rate, schedule, credentials.
+   */
+  NDM_DISCOVERY_RANGE_CREATED,
+  /** A network discovery range changed; before and after. */
+  NDM_DISCOVERY_RANGE_UPDATED,
+  /** A network discovery range was deleted; before: its fields. */
+  NDM_DISCOVERY_RANGE_DELETED,
+  /**
+   * A network discovery run started (manual or scheduled) or finished; after: addresses, found,
+   * new, duration.
+   */
+  NDM_DISCOVERY_RUN,
+  /**
+   * The SNMP trap settings changed (docs/24 section 8, ADR-0011 C-307): before and after the
+   * listener switch, retention days, severity overrides (OID, severity, ignored) or the trap
+   * varbind privacy mode; never a community, password or key (SEC-120).
+   */
+  NDM_TRAP_SETTINGS_CHANGED,
+  /**
    * A user's personal alert subscriptions changed (C-284 (6)); target user, before and after: the
    * subscriptions ({@code kind}, {@code app_id}, {@code app_group}, {@code min_severity}, {@code
    * include_resolved}), never an address.

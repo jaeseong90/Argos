@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.apps;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.argos.server.api.openapi.ArgosUntrusted;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -106,8 +107,9 @@ public final class AppViews {
    * @param name stored name (names over 128 characters are stored shortened, C-157 (4))
    * @param host host name
    * @param pid process id
-   * @param state {@code UP}, {@code STALE}, {@code DOWN} or {@code WARN} from the server's instance
-   *     state machine (12 §4.2)
+   * @param state {@code UP}, {@code WARN}, {@code BUSY}, {@code STALE} or {@code DOWN} from the
+   *     server's instance state machine (12 §4.2; {@code STALE} is shown as "Suspected down",
+   *     {@code BUSY} is additive, ADR-0011 C-320 and C-321)
    * @param agentVersion agent version
    * @param compat {@code ok}, {@code old} or {@code unsupported} against the server's accepted
    *     agent versions
@@ -138,6 +140,13 @@ public final class AppViews {
    * @param lastSeenAt last connection, or null
    * @param archivedAt archive time, or null
    * @param version application version (F-A21)
+   * @param stateCause why the instance is {@code STALE}, {@code BUSY} or {@code DOWN} ({@code
+   *     stream_closed}, {@code heartbeat_missed}, {@code gc_pressure}, {@code stall}, {@code
+   *     command}, {@code busy_timeout}, {@code no_reconnect_after_restart}, {@code agent_bye};
+   *     additive, ADR-0011 C-320); absent while {@code UP} or {@code WARN} or when unknown
+   * @param stateSince when the instance entered its state, absent when unknown
+   * @param liveness the busy evidence and heartbeat interval of a tracked instance, absent for an
+   *     instance the state machine does not track
    */
   @Schema(name = "Instance")
   public record Instance(
@@ -171,5 +180,27 @@ public final class AppViews {
       @JsonProperty("first_seen_at") Instant firstSeenAt,
       @JsonProperty("last_seen_at") @Nullable Instant lastSeenAt,
       @JsonProperty("archived_at") @Nullable Instant archivedAt,
-      @ArgosUntrusted @Nullable String version) {}
+      @ArgosUntrusted @Nullable String version,
+      @JsonProperty("state_cause") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable String stateCause,
+      @JsonProperty("state_since") @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable Instant stateSince,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Liveness liveness) {}
+
+  /**
+   * The liveness values of an instance (14 §4.3, ADR-0011 C-320, DSN-14-21): each null when
+   * unknown.
+   *
+   * @param gcPauseMax10mMs the longest GC pause of the last 10 minutes, ms
+   * @param heapAfterGcPct the last heap usage after GC, percent
+   * @param stallMax10mMs the longest delay of the agent's 1-second watch tick in the last 10
+   *     minutes, ms
+   * @param heartbeatIntervalS the heartbeat interval the server asks of agents, seconds
+   */
+  @Schema(name = "InstanceLiveness")
+  public record Liveness(
+      @JsonProperty("gc_pause_max_ms_10m") @Nullable Long gcPauseMax10mMs,
+      @JsonProperty("heap_after_gc_pct") @Nullable Double heapAfterGcPct,
+      @JsonProperty("stall_max_ms_10m") @Nullable Long stallMax10mMs,
+      @JsonProperty("heartbeat_interval_s") @Nullable Integer heartbeatIntervalS) {}
 }

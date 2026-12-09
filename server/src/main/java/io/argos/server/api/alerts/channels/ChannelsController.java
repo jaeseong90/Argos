@@ -72,8 +72,7 @@ public class ChannelsController {
     }
     ChannelService.Created created =
         channels.create(
-            new ChannelService.CreateCommand(
-                body.type(), body.name(), body.target(), body.secret(), body.allowHttp()),
+            new ChannelService.CreateCommand(body.type(), body.name(), body.input()),
             actor(request));
     return Envelope.of(
         new ChannelDtos.CreatedChannelView(
@@ -96,9 +95,28 @@ public class ChannelsController {
         ChannelDtos.ChannelView.of(
             channels.update(
                 channelId,
-                new ChannelService.UpdateCommand(
-                    body.name(), body.target(), body.allowHttp(), body.enabled()),
+                new ChannelService.UpdateCommand(body.name(), body.enabled(), body.input()),
                 actor(request))));
+  }
+
+  /**
+   * Renders a body template with the fixed sample values after the save check (C-318, 16 §8.8):
+   * nothing is sent and nothing is stored. A template that would not be saved answers like the save
+   * (400 or 422 with the {@code body_template} detail).
+   */
+  @PostMapping("/template-preview")
+  @RequiresRole(Role.ADMIN)
+  @RateLimited(RateLimitBucket.HEAVY)
+  @ArgosAudit(none = "renders a template with sample values; sends and stores nothing")
+  public Envelope<ChannelDtos.TemplatePreviewView> preview(
+      @RequestBody(required = false) ChannelDtos.TemplatePreviewRequest body) {
+    if (body == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("body_template", "required");
+    }
+    ChannelService.Preview preview =
+        channels.preview(body.contentType(), body.bodyTemplate(), body.perItem());
+    return Envelope.of(
+        new ChannelDtos.TemplatePreviewView(preview.rendered(), preview.format(), preview.bytes()));
   }
 
   /** Deletes a channel; 409 while a rule refers to it. */
@@ -126,7 +144,10 @@ public class ChannelsController {
             result.delivered(), result.statusCode(), result.durationMs(), result.error()));
   }
 
-  /** Rotates a webhook signing key: the new secret is shown once, the old one signs 7 more days. */
+  /**
+   * Rotates the signing key of a webhook or templated webhook: the new secret is shown once, the
+   * old one signs 7 more days.
+   */
   @PostMapping("/{id}/signing-key/rotate")
   @RequiresRole(Role.ADMIN)
   @ArgosAudit(AuditEvent.CHANNEL_SIGNING_KEY_ROTATED)

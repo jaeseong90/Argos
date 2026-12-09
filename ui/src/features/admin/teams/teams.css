@@ -106,3 +106,15 @@
 .admin-team-services__list > li {
   min-width: 0;
 }
+
+/* The team's network devices under its databases (read only, ADR-0011 C-307 PD-5). */
+.admin-team-devices {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.admin-team-devices p {
+  margin: 0;
+}

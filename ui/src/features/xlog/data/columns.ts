@@ -19,6 +19,8 @@ export interface XLogPointColumns {
   readonly instance_id: readonly number[];
   readonly service_id: readonly string[];
   readonly kind: readonly number[];
+  /** JDBC resource issue bits per point (ADR-0011 C-310), absent when no point has any. */
+  readonly jdbc_issues?: readonly number[];
 }
 
 export interface AppendStats {

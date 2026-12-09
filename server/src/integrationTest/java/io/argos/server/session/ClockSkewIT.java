@@ -48,8 +48,11 @@ class ClockSkewIT {
   }
 
   @Test
+  @Tag("req:C-320")
   @DisplayName(
-      "T-ACC-02 server 3 s ahead: offset median about +3000 ms (C-139 sign), WARN clock_skew, clock_offset_ms stored, argos_clock_offset_ms; no skew stays UP")
+      "T-ACC-02, T-SV-397a,b server 3 s ahead: offset median of the last 5 rounds (C-320: 5 s"
+          + " heartbeats, a 25 s window) about +3000 ms (C-139 sign), WARN clock_skew without"
+          + " flapping, clock_offset_ms stored, argos_clock_offset_ms; no skew stays UP")
   void serverAhead() throws Exception {
     AgentTokens.IssuedToken token = stack.token("skew-app");
     try (FakeAgent skewed = stack.agent(token, "skew-app", "host-s:8080", Duration.ofSeconds(-3));
@@ -74,6 +77,12 @@ class ClockSkewIT {
       HeartbeatAck exactAck = exact.heartbeatRound(Duration.ofSeconds(5)).orElseThrow();
       assertThat(Math.abs(exactAck.getClockOffsetMs())).isLessThan(1_000);
       assertThat(exactAck.getState()).isEqualTo(io.argos.proto.v1.InstanceState.UP);
+      // T-SV-397b: further rounds keep WARN (the median of 5 does not flap at 5 s heartbeats).
+      for (int i = 0; i < 5; i++) {
+        assertThat(skewed.heartbeatRound(Duration.ofSeconds(5)).orElseThrow().getState())
+            .isEqualTo(io.argos.proto.v1.InstanceState.WARN);
+        assertThat(exact.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      }
 
       stack.tick();
       stack.flush();
@@ -83,6 +92,11 @@ class ClockSkewIT {
       assertThat(stored.clockOffsetMs()).isNotNull();
       assertThat(stored.clockOffsetMs().longValue()).isBetween(2_500L, 3_500L);
       assertThat(stack.stored(exact.instanceId()).status()).isEqualTo("UP");
+      assertThat(stack.events(id))
+          .filteredOn(e -> e.type().equals("state"))
+          .extracting(e -> e.from() + ">" + e.to())
+          .as("T-SV-397b no flapping")
+          .doesNotContain("WARN>UP");
 
       JsonNode instance = null;
       for (JsonNode i : stack.get("/api/v1/apps/" + token.appId() + "/instances")) {
@@ -94,7 +108,10 @@ class ClockSkewIT {
       assertThat(instance.path("state").asString()).isEqualTo("WARN");
       assertThat(instance.path("clock_skew_ms").asLong()).isBetween(2_500L, 3_500L);
 
-      // the dashboard instance tiles carry the WARN reasons (ADR-0010 C-216 (2))
+      // the dashboard instance tiles carry the WARN reasons (ADR-0010 C-216 (2)); fresh heartbeats
+      // first, so that the 12 s suspicion (C-320) never meets a slow dashboard query
+      assertThat(skewed.heartbeatRound(Duration.ofSeconds(5))).isPresent();
+      assertThat(exact.heartbeatRound(Duration.ofSeconds(5))).isPresent();
       java.time.Instant now =
           java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
       JsonNode dashboard =

@@ -269,14 +269,14 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     const user = userEvent.setup();
     await shellAt('/overview', ['admin']);
     const fold = (group: string) => screen.getByTestId(`side-menu-fold-${group}`);
-    // One-screen areas (overview, databases, logs) have no heading to fold (ADR-0011 C-293); APM
-    // and dashboards start open; alerts and administration start folded.
-    for (const single of ['overview', 'databases', 'logs']) {
+    // One-screen areas (overview, databases, infrastructure, logs) have no heading to fold
+    // (ADR-0011 C-293, C-307); APM starts open; alerts, dashboards (since the Network item, C-307)
+    // and administration start folded.
+    for (const single of ['overview', 'databases', 'infrastructure', 'logs']) {
       expect(screen.queryByTestId(`side-menu-fold-${single}`)).toBeNull();
     }
-    for (const group of ['apm', 'dashboards']) {
-      expect(fold(group)).toHaveAttribute('aria-expanded', 'true');
-    }
+    expect(fold('apm')).toHaveAttribute('aria-expanded', 'true');
+    expect(fold('dashboards')).toHaveAttribute('aria-expanded', 'false');
     expect(fold('alerts')).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('side-menu-alert-rules')).not.toBeVisible();
     // Shorter menu labels where the screen name does not fit; the item is still the screen.
@@ -303,7 +303,10 @@ describe('shell: side menu (docs/15 §3.3)', () => {
   it('T-UI-097f the current area opens even when folded by choice (areaFolded)', () => {
     expect(areaFolded('admin', 'apm', {}, null)).toBe(true);
     expect(areaFolded('alerts', 'apm', {}, null)).toBe(true);
-    expect(areaFolded('dashboards', 'apm', {}, null)).toBe(false);
+    // Dashboards fold by default since the Network item took its place (ADR-0011 C-307, T-UI-157).
+    expect(areaFolded('dashboards', 'apm', {}, null)).toBe(true);
+    expect(areaFolded('dashboards', 'dashboards', {}, null)).toBe(false);
+    expect(areaFolded('databases', 'apm', {}, null)).toBe(false);
     expect(areaFolded('apm', 'apm', { apm: true }, null)).toBe(false);
     expect(areaFolded('apm', 'apm', {}, { area: 'apm', folded: true })).toBe(true);
     expect(areaFolded('admin', 'apm', { admin: false }, null)).toBe(false);

@@ -99,6 +99,7 @@ import org.springframework.util.unit.DataSize;
  * @param logs the log intake of collected application log lines (ADR-0010 C-280)
  * @param artifacts stored heap dumps (ADR-0010 C-282 (3))
  * @param integrations the server-embedded integrations runner (ADR-0011 C-295 (4))
+ * @param ndm network device monitoring (SNMP polling, ADR-0011 C-307)
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -136,6 +137,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Logs logs,
     @Valid @DefaultValue Artifacts artifacts,
     @Valid @DefaultValue Integrations integrations,
+    @Valid @DefaultValue Ndm ndm,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -217,6 +219,8 @@ public record ArgosProperties(
         + artifacts
         + ", integrations="
         + integrations
+        + ", ndm="
+        + ndm
         + ", testing="
         + testing
         + "]";
@@ -476,6 +480,34 @@ public record ArgosProperties(
       @NotBlank @DefaultValue("/data/drivers") String driverDir,
       @NotBlank @DefaultValue("data/integrations") String workDir) {}
 
+  /**
+   * Network device monitoring: SNMP polling of the server-embedded runner (ADR-0011 C-307, docs/24
+   * sections 2.3, 2.4, 4.5).
+   *
+   * @param enabled whether devices are polled (registration and the API work either way)
+   * @param workers polling worker threads (platform threads; SNMP4J's synchronous waits pin virtual
+   *     threads, docs/24 section 2.3), 1 to 128
+   * @param sockets shared polling UDP sockets, 1 to 4
+   * @param receiveBufferBytes the receive buffer requested per socket
+   * @param profileDir the operator's profile directory (docs/24 section 4.5)
+   * @param maxDevices registered devices at most
+   * @param trapDir the operator's trap definition directory (docs/24 section 8.5)
+   * @param trapBind the IP address the SNMP trap listener binds (docs/24 section 8.1; the listener
+   *     itself is switched on in the trap settings, default off)
+   * @param trapPort the UDP port of the trap listener (9162 in the container: unprivileged; the
+   *     Compose overlay publishes the host's 162; 0 = any free port, tests)
+   */
+  public record Ndm(
+      @DefaultValue("true") boolean enabled,
+      @Min(1) @Max(128) @DefaultValue("32") int workers,
+      @Min(1) @Max(4) @DefaultValue("1") int sockets,
+      @Min(65536) @Max(67108864) @DefaultValue("4194304") int receiveBufferBytes,
+      @NotBlank @DefaultValue("/data/ndm/profiles") String profileDir,
+      @Min(1) @Max(20000) @DefaultValue("5000") int maxDevices,
+      @NotBlank @DefaultValue("/data/ndm/traps") String trapDir,
+      @NotBlank @DefaultValue("0.0.0.0") String trapBind,
+      @Min(0) @Max(65535) @DefaultValue("9162") int trapPort) {}
+
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------
 
@@ -501,14 +533,26 @@ public record ArgosProperties(
    * @param quota per-instance quotas
    * @param session session limits
    * @param authFail authentication failure blocking
-   * @param heartbeatInterval heartbeat interval sent to agents
-   * @param staleAfter instance STALE after this silence (F-S28)
-   * @param downAfter instance DOWN after this silence
+   * @param heartbeatInterval heartbeat interval sent to agents (5 s, ADR-0011 C-320)
+   * @param staleAfter the former name of {@code suspect-after} (an alias, used only when {@code
+   *     suspect-after} is not set; a start warning names it)
+   * @param downAfter instance DOWN after this silence without busy evidence (20 s)
    * @param byeGrace grace period after AgentBye
    * @param publicAddress the collector address agents use ({@code host:port}) when it differs from
    *     the host the browser reaches the UI on (a reverse proxy, NAT): returned with an issued
    *     agent token for the setup snippet (ADR-0010 C-231 (9)); none by default (the UI then uses
    *     its own host and port 9100)
+   * @param suspectAfter instance STALE (suspected down) or BUSY after this silence (12 s, F-S28,
+   *     C-320)
+   * @param downAfterClose instance DOWN this long after its session stream ended without AgentBye
+   *     (15 s)
+   * @param busyMax instance DOWN after this silence while BUSY (60 s)
+   * @param busyEvidenceWindow how long GC and stall evidence makes a silent instance BUSY (10 min)
+   * @param startupGrace after a server start, how long an instance without a session keeps its
+   *     stored state before it is DOWN (60 s)
+   * @param sessionIdleTimeout a session without any agent message for this long is closed ({@code
+   *     IDLE_TIMEOUT}, 90 s, independent of the heartbeat interval, 11 §15 #6)
+   * @param outageMin shorter abnormal periods are no collection outage (10 s, C-321)
    */
   public record Collector(
       @Min(1) @Max(65535) @DefaultValue("9100") int port,
@@ -521,11 +565,18 @@ public record ArgosProperties(
       @Valid @DefaultValue Quota quota,
       @Valid @DefaultValue Session session,
       @Valid @DefaultValue AuthFail authFail,
-      @DefaultValue("30s") Duration heartbeatInterval,
-      @DefaultValue("60s") Duration staleAfter,
-      @DefaultValue("180s") Duration downAfter,
+      @DefaultValue("5s") Duration heartbeatInterval,
+      Duration staleAfter,
+      @DefaultValue("20s") Duration downAfter,
       @DefaultValue("5m") Duration byeGrace,
-      @Pattern(regexp = "[A-Za-z0-9.:\\[\\]-]{1,255}") String publicAddress) {
+      @Pattern(regexp = "[A-Za-z0-9.:\\[\\]-]{1,255}") String publicAddress,
+      Duration suspectAfter,
+      @DefaultValue("15s") Duration downAfterClose,
+      @DefaultValue("60s") Duration busyMax,
+      @DefaultValue("10m") Duration busyEvidenceWindow,
+      @DefaultValue("60s") Duration startupGrace,
+      @DefaultValue("90s") Duration sessionIdleTimeout,
+      @DefaultValue("10s") Duration outageMin) {
 
     /**
      * Largest {@code argos.collector.max-message-bytes} (63 MiB): every accepted batch is one WAL
@@ -536,9 +587,16 @@ public record ArgosProperties(
      */
     public static final int MAX_MESSAGE_BYTES_UPPER = 63 * 1024 * 1024;
 
+    /** Default of {@code argos.collector.suspect-after} (ADR-0011 C-320). */
+    public static final Duration DEFAULT_SUSPECT_AFTER = Duration.ofSeconds(12);
+
     public Collector {
       bind = blankToNull(bind) == null ? "0.0.0.0" : bind.strip();
       publicAddress = blankToNull(publicAddress) == null ? null : publicAddress.strip();
+      // suspect-after wins; the former stale-after is its alias (12 §4.2)
+      if (suspectAfter == null) {
+        suspectAfter = staleAfter != null ? staleAfter : DEFAULT_SUSPECT_AFTER;
+      }
     }
 
     /**
@@ -872,6 +930,11 @@ public record ArgosProperties(
    * @param webhook webhook destination rules (SEC-51)
    * @param smtp mail server of the e-mail channel (SEC-54, 16 §8.5)
    * @param recommendedRules recommended default rules (F-S24)
+   * @param allowCidrs address ranges every notification destination may resolve to although they
+   *     are blocked otherwise (16 §8.7, ADR-0011 C-316): webhook, Slack, Teams, Telegram, templated
+   *     webhook and SNMP trap receivers (empty: none). The former key {@code
+   *     argos.alert.webhook.allow-cidrs} is still read; both lists apply together
+   * @param snmp the SNMP trap channel's sending socket (C-317)
    */
   public record Alert(
       @DefaultValue("10s") Duration evaluationInterval,
@@ -879,13 +942,46 @@ public record ArgosProperties(
       @DefaultValue("15m") Duration windowRetention,
       @Valid @DefaultValue Webhook webhook,
       @Valid @DefaultValue Smtp smtp,
-      @Valid @DefaultValue RecommendedRules recommendedRules) {
+      @Valid @DefaultValue RecommendedRules recommendedRules,
+      List<String> allowCidrs,
+      @Valid @DefaultValue Snmp snmp) {
+
+    public Alert {
+      allowCidrs = allowCidrs == null ? List.of() : List.copyOf(allowCidrs);
+    }
+
+    /**
+     * Every allowed destination range: {@code argos.alert.allow-cidrs} followed by the former
+     * {@code argos.alert.webhook.allow-cidrs} (16 §8.7: the union of both).
+     */
+    public List<String> destinationAllowCidrs() {
+      if (webhook == null || webhook.allowCidrs().isEmpty()) {
+        return allowCidrs;
+      }
+      java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>(allowCidrs);
+      all.addAll(webhook.allowCidrs());
+      return List.copyOf(all);
+    }
+
+    /**
+     * The sending socket of the SNMP trap channel (12 §5.14.2, C-317): UDP only, an ephemeral port;
+     * the server never listens for SNMP because of a channel.
+     *
+     * @param bindAddress local address of the sending socket (none: every address)
+     */
+    public record Snmp(String bindAddress) {
+
+      public Snmp {
+        bindAddress = blankToNull(bindAddress);
+      }
+    }
 
     /**
      * Webhook destination rules (SEC-51).
      *
      * @param allowHttp allow plain http destinations
-     * @param allowCidrs private ranges allowed as destinations (empty: none)
+     * @param allowCidrs private ranges allowed as destinations (empty: none); the former name of
+     *     {@code argos.alert.allow-cidrs} (C-316), still read and warned about at start
      * @param timeout delivery timeout
      */
     public record Webhook(
@@ -1303,7 +1399,8 @@ public record ArgosProperties(
       List<Duration> notifyRetryDelays,
       String alertCaFile,
       String diskUsageFile,
-      String ingestFaultFile) {
+      String ingestFaultFile,
+      @DefaultValue("false") boolean ndmAllowLoopback) {
 
     public Testing {
       holdFile = blankToNull(holdFile);
@@ -1320,7 +1417,8 @@ public record ArgosProperties(
           || !notifyRetryDelays.isEmpty()
           || alertCaFile != null
           || diskUsageFile != null
-          || ingestFaultFile != null;
+          || ingestFaultFile != null
+          || ndmAllowLoopback;
     }
   }
 }

@@ -52,6 +52,8 @@ function statusClass(status: AppMapNode['status']): string {
       return ' map-node--warn';
     case 'STALE':
       return ' map-node--stale';
+    case 'BUSY':
+      return ' map-node--busy';
     default:
       return '';
   }

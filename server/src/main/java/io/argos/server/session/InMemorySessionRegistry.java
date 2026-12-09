@@ -40,6 +40,7 @@ public final class InMemorySessionRegistry implements SessionRegistry {
   private final Map<UUID, Integer> perToken = new HashMap<>();
   private final Object lock = new Object();
   private final List<SessionEndListener> endListeners = new CopyOnWriteArrayList<>();
+  private volatile boolean closingAll;
 
   /** Adds a listener told about every session that leaves the registry (startup wiring). */
   public void addEndListener(SessionEndListener listener) {
@@ -133,6 +134,7 @@ public final class InMemorySessionRegistry implements SessionRegistry {
   @Override
   public int closeAll(SessionClose close, Status status, Metadata trailers) {
     List<AgentSession> closed;
+    closingAll = true;
     synchronized (lock) {
       closed = new ArrayList<>(byInstance.values());
       byInstance.clear();
@@ -143,6 +145,11 @@ public final class InMemorySessionRegistry implements SessionRegistry {
       ended(s);
     }
     return closed.size();
+  }
+
+  @Override
+  public boolean closingAll() {
+    return closingAll;
   }
 
   @Override

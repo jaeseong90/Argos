@@ -147,6 +147,22 @@ export const TRANSACTION_TABS = ['timeline', 'tree', 'sql', 'ext', 'error', 'sta
 /** The instance detail tabs (src/features/instances/InstanceTabs.tsx INSTANCE_TABS). */
 export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling', 'crashes'];
 
+/** The database tabs (src/state/urlState.ts DATABASE_TABS, ADR-0011 C-306). */
+export const DATABASE_TABS = [
+  'overview',
+  'queries',
+  'activity',
+  'blocking',
+  'waits',
+  'metrics',
+  'plans',
+  'deadlocks',
+  'callers',
+  'settings',
+  'recommendations',
+  'collection',
+];
+
 /** What the sweep does on every shell route (e2e/specs/routes.ts SHELL_ROUTES). */
 export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/login': { scope: 'once' },
@@ -214,10 +230,27 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // discovered databases are collected strings) and the first database the administrator sees, or
   // the not-found state when there is none.
   '/databases': { scope: 'once' },
-  '/databases/:entityId': { scope: 'once' },
+  // Database monitoring (ADR-0011 C-306): every tab of that database (query texts, users,
+  // application and client names, wait events, setting values and plan nodes are collected
+  // strings), its busiest query and a session sample of its activity, or the not-found states.
+  '/databases/:entityId': { scope: 'once', tabs: DATABASE_TABS },
+  '/databases/:entityId/queries/:signature': { scope: 'once' },
+  '/databases/:entityId/samples/:sampleId': { scope: 'once' },
   // The metrics explorer (C-295 (2)) and database monitoring (C-295 (4)).
   '/metrics': { scope: 'once' },
   '/admin/integrations': { scope: 'once' },
+  // Network devices (ADR-0011 C-307, T-SEC-120a): the list, one device and one interface (the
+  // not-found states until the stack seeds SNMP devices with the payload in their strings), the
+  // traps, the profiles and every tab of the administration (credential, range and device names).
+  '/network': { scope: 'once' },
+  '/network/devices/:entityId': { scope: 'once' },
+  '/network/interfaces/:entityId': { scope: 'once' },
+  '/network/traps': { scope: 'once' },
+  '/network/profiles': { scope: 'once' },
+  '/admin/network': {
+    scope: 'once',
+    tabs: ['devices', 'credentials', 'discovery', 'traps', 'rules'],
+  },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -257,6 +290,10 @@ export interface RouteParams {
   readonly sloId: string;
   /** The first database entity the administrator sees, or a well-formed id of none (C-295 (5)). */
   readonly entityId: string;
+  /** The busiest query signature of that database, or a well-formed one of none (C-306). */
+  readonly signature: string;
+  /** A session of that database's current activity, or a well-formed id of none (C-306). */
+  readonly sampleId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -282,6 +319,8 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     incidentId: p.incidentId,
     sloId: p.sloId,
     entityId: p.entityId,
+    signature: p.signature,
+    sampleId: p.sampleId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

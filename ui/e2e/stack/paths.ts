@@ -35,6 +35,15 @@ export function secretsDir(runId: string): string {
   return join(runDir(runId), 'secrets');
 }
 
+/**
+ * Env files of the database target and the SNMP devices (passwords and passphrases, 0600) and the
+ * generated XSS recording (e2e/stack/seed/dbmTarget.ts, ndmDevices.ts). Not mounted into the
+ * server; deleted at teardown.
+ */
+export function targetsDir(runId: string): string {
+  return join(runDir(runId), 'targets');
+}
+
 /** Copies of the jars one run started with (e2e/stack/jars.ts snapshotJars). Deleted at teardown. */
 export function jarsDir(runId: string): string {
   return join(runDir(runId), 'jars');

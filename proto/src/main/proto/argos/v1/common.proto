@@ -51,6 +51,11 @@ enum StepType {
   // Aggregated step of the summary mode (10 §9.1, C-69 flag 4). Field reuse (status, rows,
   // fetch_us, repeat_count): the proto/README.md profile_step table is normative (ADR-0010 C-141).
   SUMMARY = 11;
+  // Additive (JENNIFER P0, C-310, 10 §20.1): one JDBC resource issue. Field reuse: the
+  // ProfileStep comment in data.proto and the proto/README.md profile_step table. The agent sends
+  // it only when ServerHello.features contains "jdbc_issue_step" (an older server drops unknown
+  // values of a required enum with the whole item, 11 §4.4).
+  JDBC_ISSUE = 12;
 }
 
 // Outgoing call failure classification (F-A05). Agent constants: io.argos.agent.bootstrap.FailureKind.
@@ -65,6 +70,25 @@ enum FailureKind {
   CONNECT_FAIL = 2;
   HTTP_5XX = 3;
   OTHER_ERROR = 4;
+}
+
+// Additive (JENNIFER P0, C-310, 10 §20.1): JDBC resource issue kinds. The value is the
+// ProfileStep.status of a JDBC_ISSUE step; TransactionRecord.jdbc_issue_flags carries the bit
+// 1 << (value - 1). The values extend the unprefixed 11 §4 naming of this file.
+enum JdbcIssueKind {
+  JDBC_ISSUE_KIND_UNSPECIFIED = 0;
+  // The transaction ended while a connection it borrowed was not returned.
+  CONNECTION_NOT_CLOSED = 1;
+  // A Statement was still open when its connection was returned.
+  STATEMENT_NOT_CLOSED = 2;
+  // A Statement and its ResultSet were still open when the connection was returned.
+  RESULTSET_NOT_CLOSED = 3;
+  // autocommit=false, a write SQL, then the connection was returned without commit or rollback.
+  COMMIT_MISSING = 4;
+  // One Statement fetched at least the configured number of rows.
+  FETCH_EXCESS = 5;
+  // A connection was held longer than the configured time (also outside a transaction).
+  CONNECTION_HELD_LONG = 6;
 }
 
 // Dictionary kinds (DSN-02-10). Every hash is xxh3_64 of the UTF-8 text and is never 0.
@@ -166,6 +190,10 @@ enum CommandType {
   // AgentService.UploadArtifact (ADR-0010 C-282 (3)). Administrator, 30-minute cooldown. The agent
   // refuses it unless its local diagnostics.heap-dump.enabled is true (never remotely settable).
   HEAP_DUMP = 13;
+  // Additive (JENNIFER P0, C-319, 11 §8.2): the profile so far of a running transaction (arg:
+  // "tx_id", decimal). Operator or above, 1-second cooldown. An approximate copy read by another
+  // thread; JSON result (11 §8.2). An older agent answers REJECTED.
+  ACTIVE_PROFILE = 14;
 }
 
 // key <= 128 B, value <= 1 KiB.

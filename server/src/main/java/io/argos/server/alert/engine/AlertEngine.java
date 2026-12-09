@@ -302,6 +302,9 @@ public final class AlertEngine implements SmartLifecycle {
   /** The notification policies and inhibition rules in effect (engine thread). */
   private RoutingConfig routing = RoutingConfig.EMPTY;
 
+  /** The network device dependencies of the topology inhibition (docs/24 section 10), or null. */
+  private volatile RoutingConfig.DeviceRelation deviceRelation;
+
   /** Per unit key: the last renotify per policy with its own renotify interval (C-274 (2)). */
   private final Map<String, Map<UUID, Long>> policyRenotify = new HashMap<>();
 
@@ -745,6 +748,14 @@ public final class AlertEngine implements SmartLifecycle {
         });
   }
 
+  /**
+   * Sets the network device dependencies the topology inhibition rule needs (docs/24 section 10,
+   * PD-4; network device monitoring calls it once at start). The relation answers from memory.
+   */
+  public void useDeviceRelation(RoutingConfig.DeviceRelation relation) {
+    this.deviceRelation = relation;
+  }
+
   /** Reloads the notification policies and inhibition rules after a change (C-274). */
   public void reloadRouting() {
     call(
@@ -763,7 +774,7 @@ public final class AlertEngine implements SmartLifecycle {
     return call(
         () ->
             routing
-                .inhibition(labels, null, activeLabels())
+                .inhibition(labels, null, activeLabels(), deviceRelation)
                 .map(
                     i -> {
                       LoadedRule lr = rules.get(i.source().ruleId());
@@ -982,6 +993,12 @@ public final class AlertEngine implements SmartLifecycle {
       }
     }
     try {
+      firePendingEvents(now);
+    } catch (RuntimeException e) {
+      evaluationErrors.increment();
+      logError("The waiting instance state alerts could not be evaluated", e);
+    }
+    try {
       expireAcks(now);
     } catch (RuntimeException e) {
       evaluationErrors.increment();
@@ -1134,11 +1151,21 @@ public final class AlertEngine implements SmartLifecycle {
 
   // --- event-driven rules ---------------------------------------------------------------------
 
+  /**
+   * The event rules of an instance state transition (12 §4.2, §5.3; ADR-0011 C-320, C-321): {@code
+   * instance_state} fires on DOWN and resolves on UP or WARN; {@code instance_busy} fires on BUSY
+   * and resolves when the instance leaves BUSY. A rule with a {@code for} waits PENDING first and
+   * fires from the evaluation loop when the event still holds ({@link #firePendingEvents}); the end
+   * of the event during the wait clears it without a notification. STALE fires nothing. A RESOLVED
+   * notification carries the confirmed cause of the recovery as its notice.
+   */
   private void handleInstanceState(InstanceStateChange c) {
     long now = clock.millis();
     boolean down = c.to() == InstanceState.DOWN;
     boolean up = c.to().up();
-    if (!down && !up) {
+    boolean busy = c.to() == InstanceState.BUSY;
+    boolean leftBusy = c.from() == InstanceState.BUSY && !busy;
+    if (!down && !up && !busy && !leftBusy) {
       return;
     }
     if (down) {
@@ -1146,10 +1173,15 @@ public final class AlertEngine implements SmartLifecycle {
     }
     for (LoadedRule lr : List.copyOf(rules.values())) {
       RuleSpec r = lr.spec;
-      if (lr.metric != AlertMetric.INSTANCE_STATE
+      if ((lr.metric != AlertMetric.INSTANCE_STATE && lr.metric != AlertMetric.INSTANCE_BUSY)
           || !r.enabled()
           || !Objects.equals(r.target().appId(), c.appId())
           || (r.target().env() != null && !r.target().env().equals(c.env()))) {
+        continue;
+      }
+      boolean fire = lr.metric == AlertMetric.INSTANCE_STATE ? down : busy;
+      boolean end = lr.metric == AlertMetric.INSTANCE_STATE ? up : leftBusy;
+      if (!fire && !end) {
         continue;
       }
       String id = Integer.toString(c.instanceId());
@@ -1161,29 +1193,60 @@ public final class AlertEngine implements SmartLifecycle {
       Unit u = Unit.of(TargetType.INSTANCE, id);
       UnitState s = units.computeIfAbsent(key(lr.row.id(), u.key), k -> newUnit(lr, u, c.env()));
       List<Change> changes;
-      if (down) {
+      String notice = null;
+      if (fire) {
         var local = Instant.ofEpochMilli(now).atZone(zone);
         if (!Gates.active(r, local) || Gates.scheduleMuted(r, local)) {
           continue;
         }
         Severity sev = r.condition().critical() != null ? Severity.CRITICAL : Severity.WARN;
+        Double threshold = StateMachine.threshold(r.condition(), sev);
         changes =
-            StateMachine.fireNow(
-                s,
-                sev,
-                1.0,
-                StateMachine.threshold(r.condition(), sev),
-                AlertNotification.Kind.FIRING,
-                now);
+            r.forDuration().isZero()
+                ? StateMachine.fireNow(s, sev, 1.0, threshold, AlertNotification.Kind.FIRING, now)
+                : StateMachine.pendNow(s, sev, 1.0, threshold, now);
+      } else if (s.state == AlertState.PENDING) {
+        changes = StateMachine.clearPending(s, now);
       } else {
         changes = StateMachine.resolveNow(s, 0.0, AlertNotification.Kind.RESOLVED, now);
+        notice = AlertNotification.Item.confirmedNotice(c.confirmedCause());
       }
       if (!changes.isEmpty()) {
-        apply(lr, s, changes, now);
+        if (notice == null) {
+          apply(lr, s, changes, now);
+        } else {
+          applyWithNotice(lr, s, changes, now, notice);
+        }
       }
       markCovered(lr, s);
     }
     refreshActive(now);
+  }
+
+  /**
+   * Fires the PENDING units of event rules ({@code instance_state}, {@code instance_busy}) whose
+   * {@code for} has passed: their event did not end meanwhile (that would have cleared them).
+   */
+  private void firePendingEvents(long now) {
+    for (UnitState s : List.copyOf(units.values())) {
+      if (s.state != AlertState.PENDING) {
+        continue;
+      }
+      LoadedRule lr = rules.get(s.ruleId);
+      if (lr == null
+          || !lr.spec.enabled()
+          || (lr.metric != AlertMetric.INSTANCE_STATE && lr.metric != AlertMetric.INSTANCE_BUSY)) {
+        continue;
+      }
+      var local = Instant.ofEpochMilli(now).atZone(zone);
+      if (!Gates.active(lr.spec, local) || Gates.scheduleMuted(lr.spec, local)) {
+        continue;
+      }
+      List<Change> changes = StateMachine.firePending(lr.spec, s, now);
+      if (!changes.isEmpty()) {
+        apply(lr, s, changes, now);
+      }
+    }
   }
 
   /**
@@ -1194,10 +1257,11 @@ public final class AlertEngine implements SmartLifecycle {
    * restart). The {@code alert} push of the RESOLVED transition carries {@code reason:
    * target_gone}.
    *
-   * <p>The instance units of the event rule {@code instance_down} ({@link
-   * AlertMetric#INSTANCE_STATE}) are resolved the same way when their instance is archived or
-   * deleted (ADR-0010 C-236 (2), 12 §4.2), found by the housekeeping pass only; a DOWN transition
-   * or a stored DOWN is what fires them and never resolves them.
+   * <p>The instance units of the event rules {@code instance_down} ({@link
+   * AlertMetric#INSTANCE_STATE}) and {@code instance_busy} ({@link AlertMetric#INSTANCE_BUSY},
+   * ADR-0011 C-320) are resolved the same way when their instance is archived or deleted (ADR-0010
+   * C-236 (2), 12 §4.2), found by the housekeeping pass only; a DOWN transition or a stored DOWN is
+   * what fires {@code instance_down} and never resolves it.
    *
    * @param down instances that just became DOWN, or null to look up every candidate's instance
    */
@@ -1215,8 +1279,11 @@ public final class AlertEngine implements SmartLifecycle {
       }
       int id = s.targetId.intValue();
       if (lr.metric.source() == AlertMetric.Source.EVENT) {
-        // instance_down: only an archived or deleted instance is gone (C-236 (2)).
-        if (lr.metric == AlertMetric.INSTANCE_STATE && down == null && !registry.live(id)) {
+        // instance_down and instance_busy (C-320): only an archived or deleted instance is gone
+        // (C-236 (2)); a BUSY alert otherwise ends with the instance's next transition.
+        if ((lr.metric == AlertMetric.INSTANCE_STATE || lr.metric == AlertMetric.INSTANCE_BUSY)
+            && down == null
+            && !registry.live(id)) {
           downCandidates.computeIfAbsent(id, k -> new ArrayList<>()).add(s);
         }
         continue;
@@ -1290,6 +1357,34 @@ public final class AlertEngine implements SmartLifecycle {
 
   private void apply(LoadedRule lr, UnitState s, List<Change> changes, long now) {
     apply(lr, s, changes, now, null);
+  }
+
+  /**
+   * {@link #apply} whose RESOLVED notifications carry {@code notice} (the confirmed cause of an
+   * instance recovery, ADR-0011 C-320).
+   */
+  private void applyWithNotice(
+      LoadedRule lr, UnitState s, List<Change> changes, long now, String notice) {
+    if (s.targetName == null) {
+      s.targetName = targetName(s);
+    }
+    for (Change c : changes) {
+      Hold hold = c.notification() == null ? Hold.NONE : hold(lr, s, c, now);
+      persist(lr, s, c, now, hold);
+      if (c.notification() != null && !hold.held()) {
+        notifyChange(
+            lr,
+            s,
+            c,
+            now,
+            null,
+            null,
+            false,
+            c.notification() == AlertNotification.Kind.RESOLVED ? notice : null,
+            0);
+      }
+      afterTransition(lr, s, c, now, hold);
+    }
   }
 
   private void apply(LoadedRule lr, UnitState s, List<Change> changes, long now, UUID selfChannel) {
@@ -1483,7 +1578,7 @@ public final class AlertEngine implements SmartLifecycle {
     if (routing.inhibitionsTargeting(labels).isEmpty()) {
       return Optional.empty();
     }
-    return routing.inhibition(labels, key(s.ruleId, s.unitKey), activeLabels());
+    return routing.inhibition(labels, key(s.ruleId, s.unitKey), activeLabels(), deviceRelation);
   }
 
   /** The labels of every FIRING or ACKED unit (the possible inhibition sources). */
@@ -2031,7 +2126,7 @@ public final class AlertEngine implements SmartLifecycle {
       logError("An alert transition could not be stored", e);
     }
     if (c.persist()) {
-      publish(lr, s, c, now);
+      publish(lr, s, c, now, hold);
     }
   }
 
@@ -2285,7 +2380,13 @@ public final class AlertEngine implements SmartLifecycle {
     };
   }
 
-  private void publish(LoadedRule lr, UnitState s, Change c, long now) {
+  /**
+   * Pushes one stored transition on the {@code alert} topic. The push names the hold of the
+   * transition's notification like its {@code alert_events} row (held by a maintenance window or
+   * inhibited by a firing), so the browser does not sound or notify a held alert (ADR-0011 C-313,
+   * 12 §5.14.3).
+   */
+  private void publish(LoadedRule lr, UnitState s, Change c, long now, Hold hold) {
     RealtimeBus b = bus.getIfAvailable();
     if (b == null) {
       return;
@@ -2320,11 +2421,44 @@ public final class AlertEngine implements SmartLifecycle {
                   s.targetType,
                   s.targetId,
                   Instant.ofEpochMilli(firing),
-                  c.eventId()));
+                  c.eventId()),
+              c.from().name(),
+              heldBy(hold),
+              inhibitedBy(hold));
       b.publishAlert(s.appId, s.env, now, e.toJson());
     } catch (RuntimeException ex) {
       LOG.debug("The alert push failed: {}", ex.toString());
     }
+  }
+
+  /** The maintenance window of a held transition with its name while it is active, or null. */
+  private AlertPushEvent.HeldByMaintenance heldBy(Hold hold) {
+    if (hold.maintenanceId() == null) {
+      return null;
+    }
+    String name = null;
+    for (MaintenanceWindow w : coverage.active()) {
+      if (w.id().equals(hold.maintenanceId())) {
+        name = w.name();
+        break;
+      }
+    }
+    return new AlertPushEvent.HeldByMaintenance(hold.maintenanceId(), name);
+  }
+
+  /** The inhibiting firing of a held transition with its rule while it is known, or null. */
+  private AlertPushEvent.InhibitedBy inhibitedBy(Hold hold) {
+    if (hold.source() == null) {
+      return null;
+    }
+    for (UnitState u : units.values()) {
+      if (hold.source().equals(u.eventId)) {
+        LoadedRule source = rules.get(u.ruleId);
+        return new AlertPushEvent.InhibitedBy(
+            hold.source(), u.ruleId, source == null ? null : source.spec.name());
+      }
+    }
+    return new AlertPushEvent.InhibitedBy(hold.source(), null, null);
   }
 
   private void refreshActive(long now) {

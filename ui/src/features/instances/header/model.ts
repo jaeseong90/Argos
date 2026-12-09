@@ -10,7 +10,7 @@ import type { ChartMarker, MarkerType } from '../../../charts/chartModel';
 export const CLOCK_SKEW_WARN_MS = 1000;
 
 /** States in which the process runs, so that an uptime means something. */
-const RUNNING_STATES: ReadonlySet<string> = new Set(['UP', 'WARN', 'STALE']);
+const RUNNING_STATES: ReadonlySet<string> = new Set(['UP', 'WARN', 'STALE', 'BUSY']);
 
 /**
  * Milliseconds since the process started (agent clock `started_at`), while the instance runs;

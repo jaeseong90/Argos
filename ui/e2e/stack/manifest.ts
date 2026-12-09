@@ -159,6 +159,66 @@ export const ManifestAlert = z.object({
 });
 export type ManifestAlert = z.infer<typeof ManifestAlert>;
 
+/**
+ * The monitored PostgreSQL target of database monitoring (ADR-0011 C-306, e2e/stack/seed/
+ * dbmTarget.ts): a container on the stack network registered through the administration API, with
+ * the workload's busiest statement (its signature as GET /databases/{id}/dbm/queries answered) and
+ * the times it was registered and found collected.
+ */
+export const ManifestDbm = z.object({
+  target_id: z.string().min(1),
+  entity_id: Id64,
+  name: z.string(),
+  vendor: z.literal('postgresql'),
+  database: z.string(),
+  container: z.string(),
+  monitor_user: z.string(),
+  busy_signature: z.string().min(1),
+  registered_at: Iso,
+  ready_at: Iso,
+});
+export type ManifestDbm = z.infer<typeof ManifestDbm>;
+
+/** One simulated SNMP device (e2e/stack/seed/ndmDevices.ts DEVICES). */
+export const ManifestNdmDevice = z.object({
+  key: z.enum(['router', 'firewall', 'xss']),
+  entity_id: Id64,
+  device_id: z.string().min(1),
+  name: z.string(),
+  address: z.string(),
+  port: z.number().int().positive(),
+  recording: z.string(),
+  version: z.enum(['v2c', 'v3']),
+  container: z.string(),
+  credential_id: z.string().min(1),
+  /** The first monitored interface (by ifIndex) with an entity, or null. */
+  interface_entity_id: Id64.nullable(),
+});
+export type ManifestNdmDevice = z.infer<typeof ManifestNdmDevice>;
+
+/**
+ * The SNMP devices of network device monitoring (ADR-0011 C-307, e2e/stack/seed/ndmDevices.ts):
+ * snmpsim containers on the stack network registered through the administration API and polled,
+ * and the traps sent from the firewall (null when the setup sent none).
+ */
+export const ManifestNdm = z.object({
+  subnet: z.string(),
+  server_trap_target: z.string(),
+  devices: z.array(ManifestNdmDevice).min(1),
+  traps: z
+    .object({
+      sent_at: Iso,
+      from: z.enum(['router', 'firewall', 'xss']),
+      cold_start: z.number().int().nonnegative(),
+      link_down: z.number().int().nonnegative(),
+      enterprise: z.number().int().nonnegative(),
+      unmatched_source: z.string().nullable(),
+    })
+    .nullable(),
+  ready_at: Iso,
+});
+export type ManifestNdm = z.infer<typeof ManifestNdm>;
+
 /** Categories every stack run must resolve; the setup fails with a message when one is missing. */
 export const MANDATORY_CATEGORIES = [
   'captured_sql_stack',
@@ -236,6 +296,17 @@ export const SeedManifest = z.object({
    * the setup records it after the resolution (recordAlert), and in a manifest written before WO-25.
    */
   alert: ManifestAlert.nullable().optional(),
+  /**
+   * The monitored database target (ADR-0011 C-306), or null when the setup could not make it
+   * (missing_optional category dbm_target names why; specs/dbm.spec.ts then fails with it). Absent
+   * in a manifest written before the seed existed.
+   */
+  dbm: ManifestDbm.nullable().optional(),
+  /**
+   * The SNMP devices (ADR-0011 C-307), or null when the setup could not make them
+   * (missing_optional category ndm_devices names why; the network specs then fail with it).
+   */
+  ndm: ManifestNdm.nullable().optional(),
   /** Optional categories that were not found, with the work order that needs them. */
   missing_optional: z.array(
     z.object({ category: z.string(), owner: z.string(), reason: z.string() }),
@@ -309,6 +380,100 @@ export function recordAlert(
   const next = SeedManifest.parse({ ...manifest, alert, missing_optional: missing });
   writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
   return next;
+}
+
+/**
+ * Records the database target (C-306) and the SNMP devices (C-307) in the manifest. A missing one
+ * goes to missing_optional with its problem (categories dbm_target and ndm_devices; a run without
+ * traps also ndm_traps).
+ */
+export function recordTargets(
+  targets: {
+    readonly dbm: ManifestDbm | null;
+    readonly dbmProblem: string | null;
+    readonly ndm: ManifestNdm | null;
+    readonly ndmProblem: string | null;
+  },
+  file: string = MANIFEST_FILE,
+): SeedManifest {
+  const manifest = readManifest(file);
+  const missing = manifest.missing_optional.filter(
+    (m) => !['dbm_target', 'ndm_devices', 'ndm_traps'].includes(m.category),
+  );
+  if (targets.dbm === null) {
+    missing.push({
+      category: 'dbm_target',
+      owner: 'C-306',
+      reason: targets.dbmProblem ?? 'the setup made no database target',
+    });
+  }
+  if (targets.ndm === null) {
+    missing.push({
+      category: 'ndm_devices',
+      owner: 'C-307',
+      reason: targets.ndmProblem ?? 'the setup made no network device',
+    });
+  } else if (targets.ndm.traps === null) {
+    missing.push({
+      category: 'ndm_traps',
+      owner: 'C-307',
+      reason: 'the setup sent no trap (no trap sender device)',
+    });
+  }
+  const next = SeedManifest.parse({
+    ...manifest,
+    dbm: targets.dbm,
+    ndm: targets.ndm,
+    missing_optional: missing,
+  });
+  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  return next;
+}
+
+/** The database target (C-306), or a failure naming why the setup has none. */
+export function manifestDbm(manifest: SeedManifest): ManifestDbm {
+  if (manifest.dbm === undefined || manifest.dbm === null) {
+    const reason =
+      manifest.missing_optional.find((m) => m.category === 'dbm_target')?.reason ??
+      'the manifest has no dbm target (written before the seed existed)';
+    throw new Error(`no monitored database target in this stack: ${reason}`);
+  }
+  return manifest.dbm;
+}
+
+/** The SNMP devices (C-307), or a failure naming why the setup has none. */
+export function manifestNdm(manifest: SeedManifest): ManifestNdm {
+  if (manifest.ndm === undefined || manifest.ndm === null) {
+    const reason =
+      manifest.missing_optional.find((m) => m.category === 'ndm_devices')?.reason ??
+      'the manifest has no network devices (written before the seed existed)';
+    throw new Error(`no network devices in this stack: ${reason}`);
+  }
+  return manifest.ndm;
+}
+
+/** The seeded device `key` (C-307). */
+export function manifestDevice(
+  manifest: SeedManifest,
+  key: ManifestNdmDevice['key'],
+): ManifestNdmDevice {
+  const device = manifestNdm(manifest).devices.find((d) => d.key === key);
+  if (device === undefined) {
+    throw new Error(`device ${key} is not in the seed manifest`);
+  }
+  return device;
+}
+
+/** The traps the setup sent (C-307), or a failure naming why it sent none. */
+export function manifestTraps(manifest: SeedManifest): NonNullable<ManifestNdm['traps']> {
+  const traps = manifestNdm(manifest).traps;
+  if (traps === null) {
+    const reason =
+      manifest.missing_optional.find((m) => m.category === 'ndm_traps')?.reason ??
+      'the setup sent no traps';
+    throw new Error(`no seeded traps in this stack: ${reason}`);
+  }
+  return traps;
 }
 
 /** The seed alert (WO-25), or a failure naming why the setup has none. */

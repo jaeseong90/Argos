@@ -45,7 +45,8 @@ SELECT app_id,
        late,
        flags,
        url_path,
-       headers
+       headers,
+       jdbc_issues
 FROM {db}.{p}xlog
 WHERE ({app:UInt32} = 0 OR app_id = {app:UInt32})
   AND toDate(ts) BETWEEN toDate({t0:DateTime64(3, 'UTC')}) - 1 AND toDate({t0:DateTime64(3, 'UTC')})

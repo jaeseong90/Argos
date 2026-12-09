@@ -17,6 +17,7 @@ import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { supportedLanguages } from '../../i18n';
 import { useLanguage } from '../../i18n/useLanguage';
 import { useAuthStore } from '../../state/authStore';
+import { AlertSoundSettings } from '../alerts/sound/AlertSoundSettings';
 
 import { AccountEmailForm } from './AccountEmailForm';
 import './auth.css';
@@ -124,6 +125,8 @@ export function AccountPage() {
         </div>
       </div>
       <MyNotifications />
+      {/* Browser alert sound and desktop notifications (ADR-0011 C-313, C-314). */}
+      <AlertSoundSettings />
       <OwnSessions />
     </div>
   );

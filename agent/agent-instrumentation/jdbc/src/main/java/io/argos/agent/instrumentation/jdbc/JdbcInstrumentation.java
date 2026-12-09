@@ -108,11 +108,12 @@ final class JdbcInstrumentation implements TypeInstrumentation {
 
   /**
    * {@code Connection.prepareStatement/prepareCall(String, ..)}, {@code commit()}, {@code
-   * rollback()}, {@code setAutoCommit(boolean)} (nesting only).
+   * rollback()}, {@code setAutoCommit(boolean)} (nesting, the borrow's mode), and for the JDBC
+   * resource tracking of 10 §20.1 {@code createStatement(..)} and {@code close()}.
    */
   static JdbcInstrumentation connection() {
     return new JdbcInstrumentation(
-        declaresMethod(prepare().or(commitOrRollback()))
+        declaresMethod(prepare().or(commitOrRollback()).or(createStatement()).or(close()))
             .and(not(isInterface()))
             .and(notExcluded())
             .and(SafeMatchers.safeImplements(named("java.sql.Connection"))),
@@ -128,7 +129,8 @@ final class JdbcInstrumentation implements TypeInstrumentation {
                     .or(addBatchSql())
                     .or(statementState())
                     .or(getResultSet())
-                    .or(setParameter()))
+                    .or(setParameter())
+                    .or(close()))
             .and(not(isInterface()))
             .and(notExcluded())
             .and(SafeMatchers.safeImplements(named("java.sql.Statement"))),
@@ -170,6 +172,13 @@ final class JdbcInstrumentation implements TypeInstrumentation {
   /** {@code commit()} and {@code rollback()} without arguments, concrete. */
   static ElementMatcher.Junction<MethodDescription> commitOrRollback() {
     return named("commit").or(named("rollback")).and(takesArguments(0)).and(not(isAbstract()));
+  }
+
+  /** {@code createStatement()}, {@code createStatement(int, int[, int])}, concrete (10 §20.1). */
+  static ElementMatcher.Junction<MethodDescription> createStatement() {
+    return named("createStatement")
+        .and(takesArguments(0).or(takesArguments(2)).or(takesArguments(3)))
+        .and(not(isAbstract()));
   }
 
   /** {@code setAutoCommit(boolean)}, concrete. */
@@ -236,7 +245,9 @@ final class JdbcInstrumentation implements TypeInstrumentation {
     return named("next").and(takesArguments(0)).and(returns(boolean.class)).and(not(isAbstract()));
   }
 
-  /** {@code ResultSet.close()}. */
+  /**
+   * {@code close()} without arguments ({@code ResultSet}, {@code Statement}, {@code Connection}).
+   */
   static ElementMatcher.Junction<MethodDescription> close() {
     return named("close").and(takesArguments(0)).and(not(isAbstract()));
   }
@@ -262,6 +273,8 @@ final class JdbcInstrumentation implements TypeInstrumentation {
         transformer.applyAdvice(prepare(), PrepareStatementAdvice.class.getName());
         transformer.applyAdvice(commitOrRollback(), CommitRollbackAdvice.class.getName());
         transformer.applyAdvice(setAutoCommit(), AutoCommitGuardAdvice.class.getName());
+        transformer.applyAdvice(createStatement(), CreateStatementAdvice.class.getName());
+        transformer.applyAdvice(close(), ConnectionCloseAdvice.class.getName());
         break;
       case STATEMENT:
         transformer.applyAdvice(preparedExecute(), PreparedStatementExecuteAdvice.class.getName());
@@ -270,6 +283,7 @@ final class JdbcInstrumentation implements TypeInstrumentation {
         transformer.applyAdvice(statementState(), StatementStateAdvice.class.getName());
         transformer.applyAdvice(getResultSet(), GetResultSetAdvice.class.getName());
         transformer.applyAdvice(setParameter(), SetParameterAdvice.class.getName());
+        transformer.applyAdvice(close(), StatementCloseAdvice.class.getName());
         break;
       default:
         transformer.applyAdvice(next(), ResultSetNextAdvice.class.getName());
@@ -284,9 +298,9 @@ final class JdbcInstrumentation implements TypeInstrumentation {
       case DATA_SOURCE:
         return "jdbc(DataSource.getConnection)";
       case CONNECTION:
-        return "jdbc(Connection.prepare*/commit/rollback/setAutoCommit)";
+        return "jdbc(Connection.prepare*/createStatement/commit/rollback/setAutoCommit/close)";
       case STATEMENT:
-        return "jdbc(Statement.execute*/batch/set*)";
+        return "jdbc(Statement.execute*/batch/set*/close)";
       default:
         return "jdbc(ResultSet.next/close)";
     }

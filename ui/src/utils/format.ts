@@ -12,6 +12,7 @@ export type ValueUnit =
   | 'ms'
   | 'bytes'
   | 'bytesPerSecond'
+  | 'bitsPerSecond'
   | 'percent'
   | 'ratio'
   | 'rate'
@@ -138,6 +139,25 @@ export function formatBytes(bytes: number, locale: string): string {
   return `${sign}${text}${BYTE_UNITS[unit] ?? 'B'}`;
 }
 
+const BIT_RATE_UNITS = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps', 'Pbps'] as const;
+
+/**
+ * Formats a bit rate with decimal (SI) units the way network equipment states them, no space
+ * before the unit: "0bps", "950bps", "12.5Kbps", "1.24Gbps" (network interfaces, ADR-0011 C-307).
+ */
+export function formatBitRate(bitsPerSecond: number, locale: string): string {
+  const sign = bitsPerSecond < 0 ? '-' : '';
+  let value = Math.abs(bitsPerSecond);
+  let unit = 0;
+  while (value >= 1000 && unit < BIT_RATE_UNITS.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  const digits = unit === 0 ? 0 : value < 10 ? 2 : value < 100 ? 1 : 0;
+  const text = numberFormat(locale, { maximumFractionDigits: digits }).format(value);
+  return `${sign}${text}${BIT_RATE_UNITS[unit] ?? 'bps'}`;
+}
+
 /**
  * Fraction digits of a percentage by magnitude: 2 below 10 %, 1 below 100 %, none above, so the
  * error rates of one column read "0.99%", "1.20%", "1.06%" (never "1%" next to "1.06%").
@@ -260,6 +280,8 @@ export function formatValue(value: number, unit: ValueUnit, locale: string): str
       return formatBytes(value, locale);
     case 'bytesPerSecond':
       return `${formatBytes(value, locale)}/s`;
+    case 'bitsPerSecond':
+      return formatBitRate(value, locale);
     case 'percent':
       return formatPercent(value / 100, locale);
     case 'ratio':

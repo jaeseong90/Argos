@@ -8,7 +8,7 @@ import io.argos.agent.core.guard.AgentCounters;
 import io.argos.agent.core.hash.Xxh3;
 import io.argos.agent.core.sql.JdbcUrlParser;
 import io.argos.agent.core.sql.SqlIds;
-import io.argos.agent.core.sql.SqlNormalizer;
+import io.argos.sql.SqlNormalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

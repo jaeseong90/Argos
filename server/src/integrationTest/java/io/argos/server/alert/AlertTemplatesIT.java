@@ -95,11 +95,12 @@ class AlertTemplatesIT {
 
   @Test
   @DisplayName(
-      "T-SV-033, T-SV-084a apply recommended rules: an application created without the API gets"
-          + " the 10 application templates (11 rules, the stuck request of ADR-0010 C-285 (7)"
-          + " included) and recommended_rules_applied = true; the batch template follows its first"
-          + " BATCH transaction; 15 template keys in all; no duplicates on a second run or an"
-          + " explicit apply")
+      "T-SV-033, T-SV-084a, T-SV-362b apply recommended rules: an application created without the"
+          + " API gets the 13 application templates (14 rules, the stuck request of ADR-0010 C-285"
+          + " (7), the instance busy of ADR-0011 C-320 and the JDBC connection leak and missing"
+          + " commit of C-310 included) and recommended_rules_applied = true; the batch template"
+          + " follows its first BATCH transaction; 18 template keys in all; no duplicates on a"
+          + " second run or an explicit apply")
   void recommendedRules() throws Exception {
     AgentTokens.IssuedToken token = stack.app("tmpl-shop");
     int appId = token.appId();
@@ -110,12 +111,15 @@ class AlertTemplatesIT {
     assertThat(app)
         .containsExactlyInAnyOrder(
             "instance_down/instance_state",
+            "instance_busy/instance_busy",
             "error_rate/error_rate",
             "p95_latency/response_time_p95",
             "active_transactions/active_ratio_to_max_threads",
             "connection_pool/jdbc_pool_waiting",
             "connection_pool/jdbc_pool_usage_ratio",
             "stuck_request/active_longest_ms",
+            "jdbc_connection_leak/jdbc_connection_leaks",
+            "jdbc_commit_missing/jdbc_commit_missing",
             "heap/jvm_heap_used_ratio",
             "gc_pause/jvm_gc_pause_ratio",
             "ext_timeout/ext_call_timeout_ratio",
@@ -126,7 +130,7 @@ class AlertTemplatesIT {
         .containsExactly(List.of("prod"));
     stack.engine().housekeepingNow();
     assertThat(stack.rows("SELECT count(*) FROM argos.alert_rules WHERE app_id = ?", appId))
-        .containsExactly(List.of(11L));
+        .containsExactly(List.of(14L));
 
     try (FakeAgent a = stack.agent(token, "tmpl-shop", "batch-host:1")) {
       assertThat(a.connect().accepted()).isTrue();
@@ -152,9 +156,10 @@ class AlertTemplatesIT {
             appId)) {
       keys.add((String) r.get(0));
     }
-    // The 15 recommended templates (the stuck request of C-285 (7) included); the JVM crash
-    // template (C-282 (2)) is applied only when chosen.
-    assertThat(keys).hasSize(15);
+    // The 18 recommended templates (the stuck request of C-285 (7), the instance busy of
+    // ADR-0011 C-320 and the two JDBC templates of C-310 included); the JVM crash template (C-282
+    // (2)) and the two other JDBC templates are applied only when chosen.
+    assertThat(keys).hasSize(18);
     assertThat(keys)
         .containsExactlyInAnyOrderElementsOf(
             DefaultTemplates.standard().all().stream()

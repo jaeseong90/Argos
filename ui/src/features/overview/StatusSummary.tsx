@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Status summary of the overview header (docs/15 §9.13 "머리 줄에 상태 요약 알약"): applications,
-// up, warning, down and not responding (stale) applications, and instances up of total, over the
+// up, warning, down, suspected down (stale) and busy applications, and instances up of total, over the
 // rows on screen (the same environment and group filter). A status pill takes its tone only when
 // its count is above 0 (colour for signals only, docs/15 §13.1); an unknown status is listed only
 // when some application has one. Each pill keeps its number in `data-value` for tests.
@@ -19,7 +19,7 @@ export interface StatusSummaryProps {
 }
 
 interface PillSpec {
-  readonly id: 'apps' | 'up' | 'warn' | 'down' | 'stale' | 'unknown' | 'instances';
+  readonly id: 'apps' | 'up' | 'warn' | 'down' | 'stale' | 'busy' | 'unknown' | 'instances';
   readonly tone: PillTone;
   readonly label: string;
   readonly value: string;
@@ -31,7 +31,7 @@ export function StatusSummary({ summary, className }: StatusSummaryProps) {
   const format = useFormat();
   const toned = (count: number, tone: PillTone): PillTone => (count > 0 ? tone : 'neutral');
   const status = (
-    id: 'up' | 'warn' | 'down' | 'stale' | 'unknown',
+    id: 'up' | 'warn' | 'down' | 'stale' | 'busy' | 'unknown',
     count: number,
     label: string,
   ): PillSpec => ({
@@ -53,6 +53,9 @@ export function StatusSummary({ summary, className }: StatusSummaryProps) {
     status('warn', summary.warn, t(STATUS_LABEL_KEYS.WARN)),
     status('down', summary.down, t(STATUS_LABEL_KEYS.DOWN)),
     status('stale', summary.stale, t(STATUS_LABEL_KEYS.STALE)),
+    // ADR-0011 C-321: listed when some application is BUSY (like unknown), so the usual header
+    // keeps its pills.
+    ...(summary.busy > 0 ? [status('busy', summary.busy, t(STATUS_LABEL_KEYS.BUSY))] : []),
     ...(summary.unknown > 0
       ? [status('unknown', summary.unknown, t(STATUS_LABEL_KEYS.UNKNOWN))]
       : []),

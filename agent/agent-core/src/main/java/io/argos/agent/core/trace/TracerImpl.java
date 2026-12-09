@@ -3,8 +3,10 @@ package io.argos.agent.core.trace;
 
 import io.argos.agent.bootstrap.AgentControl;
 import io.argos.agent.bootstrap.CaptureConfig;
+import io.argos.agent.bootstrap.ConnTrack;
 import io.argos.agent.bootstrap.DictKind;
 import io.argos.agent.bootstrap.FailureKind;
+import io.argos.agent.bootstrap.FetchState;
 import io.argos.agent.bootstrap.Kind;
 import io.argos.agent.bootstrap.ModuleHealth;
 import io.argos.agent.bootstrap.Scope;
@@ -12,12 +14,17 @@ import io.argos.agent.bootstrap.SqlState;
 import io.argos.agent.bootstrap.StepType;
 import io.argos.agent.bootstrap.TraceContext;
 import io.argos.agent.bootstrap.Tracer;
+import io.argos.agent.core.config.AgentConfig;
+import io.argos.agent.core.config.RuntimeConfig;
 import io.argos.agent.core.context.Propagation;
 import io.argos.agent.core.context.PropagationSettings;
 import io.argos.agent.core.context.ThreadNames;
 import io.argos.agent.core.context.TraceStateCodec;
 import io.argos.agent.core.context.VirtualThreads;
 import io.argos.agent.core.guard.AgentCounters;
+import io.argos.agent.core.jdbc.JdbcLeakSettings;
+import io.argos.agent.core.jdbc.JdbcLeakTracker;
+import io.argos.agent.core.jdbc.JdbcTxState;
 import io.argos.agent.core.log.AgentLogger;
 import io.argos.agent.core.logs.ConsoleCapture;
 import io.argos.agent.core.logs.LogCollector;
@@ -29,11 +36,11 @@ import io.argos.agent.core.metric.TomcatRegistry;
 import io.argos.agent.core.sql.BindParameterCapturer;
 import io.argos.agent.core.sql.DbIdentity;
 import io.argos.agent.core.sql.SqlIds;
-import io.argos.agent.core.sql.SqlNormalizer;
 import io.argos.agent.core.stats.PoolWaitCounters;
 import io.argos.agent.core.stats.StatsAggregator;
 import io.argos.agent.core.transport.AgentSession;
 import io.argos.agent.core.transport.Queues;
+import io.argos.sql.SqlNormalizer;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -192,6 +199,15 @@ public final class TracerImpl implements Tracer {
 
   private final AtomicReference<PoolWaitCounters> poolWaits =
       new AtomicReference<PoolWaitCounters>();
+
+  /**
+   * JDBC resource tracking (JENNIFER P0, 10 §20.1, ADR-0011 C-309), created by its first use like
+   * the registries above (never on premain, C-79); {@link #jdbcStartConfig} is the configuration it
+   * starts from until a running one exists.
+   */
+  private final AtomicReference<JdbcLeakTracker> jdbcLeaks = new AtomicReference<JdbcLeakTracker>();
+
+  private volatile AgentConfig jdbcStartConfig;
 
   /** {@code stats.window-seconds} and {@code stats.max-keys} of the aggregator created later. */
   private final int statsWindowSeconds;
@@ -640,6 +656,8 @@ public final class TracerImpl implements Tracer {
     if (error != null) {
       errorStack(tx, steps, errorType, error, endNanos);
     }
+    // 10 §20.1: CONNECTION_NOT_CLOSED and pending issues of this transaction, before sealing.
+    jdbcAtEnd(ctx, tx, endNanos);
     steps.seal();
     if (steps.summarized()) {
       ctx.addFlags(TraceContext.FLAG_SUMMARIZED);
@@ -648,6 +666,10 @@ public final class TracerImpl implements Tracer {
     tx.finish(errorType, message, endNanos, clock.currentTimeMillis(), cpu, allocated, now);
     int reason =
         sampler.decide(ctx.error, Math.max(0L, endNanos - ctx.startNanos), ctx.serviceName);
+    if (reason == Sampler.NONE && tx.jdbcIssueFlags() != 0 && jdbcProfileAllowed()) {
+      // C-310: a transaction with a JDBC resource issue sends its profile like an error one.
+      reason = Sampler.JDBC_ISSUE;
+    }
     tx.sampled(reason);
     ProfileRecord profile =
         reason != Sampler.NONE && queues != null
@@ -738,6 +760,23 @@ public final class TracerImpl implements Tracer {
 
   @Override
   public int stepStart(TraceContext ctx, int type, long nameId, long targetId, long startNanos) {
+    return step(ctx, type, nameId, targetId, startNanos, null);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>The statement's state becomes the active detail of the SQL step (10 §20.2): the snapshot
+   * thread reads the bind values already rendered in it, nothing is built here.
+   */
+  @Override
+  public int sqlStepStart(
+      TraceContext ctx, SqlState state, long sqlId, long dbId, long startNanos) {
+    return step(ctx, StepType.SQL, sqlId, dbId, startNanos, state);
+  }
+
+  private int step(
+      TraceContext ctx, int type, long nameId, long targetId, long startNanos, SqlState sql) {
     try {
       Transaction tx = open(ctx);
       if (tx == null) {
@@ -751,15 +790,47 @@ public final class TracerImpl implements Tracer {
         scope.push(seq);
       }
       if (type == StepType.SQL) {
-        tx.active(Transaction.ACTIVE_IN_SQL, nameId);
+        tx.active(Transaction.ACTIVE_IN_SQL, nameId, startNanos, targetId, sql, null, null);
       } else if (type == StepType.DBC) {
-        tx.active(Transaction.ACTIVE_IN_DBC_WAIT, targetId);
+        tx.active(Transaction.ACTIVE_IN_DBC_WAIT, targetId, startNanos, targetId, null, null, null);
         tx.dbcOpened(seq, nameId, startNanos);
       }
       return seq;
     } catch (Throwable t) {
       AgentLogger.warnOnce("tracer.step", "step start failed: {}", t.toString());
       return -1;
+    }
+  }
+
+  /** {@inheritDoc} ({@link Transaction#fetching}: one volatile write, C-319) */
+  @Override
+  public void fetchStart(TraceContext ctx, FetchState fetch, long startNanos) {
+    if (fetch == null) {
+      return;
+    }
+    try {
+      Transaction tx = open(ctx);
+      if (tx != null && tx.activeState() == Transaction.ACTIVE_IN_SQL) {
+        tx.fetching(fetch, startNanos);
+      }
+    } catch (Throwable t) {
+      // The active state is informative only; the application call is unaffected.
+    }
+  }
+
+  /** {@inheritDoc} ({@link Transaction#fetchDone}) */
+  @Override
+  public void fetchEnd(TraceContext ctx, FetchState fetch) {
+    if (fetch == null) {
+      return;
+    }
+    try {
+      Transaction tx = open(ctx);
+      if (tx != null) {
+        tx.fetchDone(fetch);
+      }
+    } catch (Throwable t) {
+      // The active state is informative only; the application call is unaffected.
     }
   }
 
@@ -1199,13 +1270,19 @@ public final class TracerImpl implements Tracer {
   /** {@inheritDoc} ({@link Transaction#activeState()}) */
   @Override
   public void connectionWait(TraceContext ctx, boolean waiting) {
+    connectionWait(ctx, waiting, waiting ? System.nanoTime() : 0L);
+  }
+
+  /** {@inheritDoc} ({@link Transaction#activeState()}, the wait's start for 10 §20.2) */
+  @Override
+  public void connectionWait(TraceContext ctx, boolean waiting, long startNanos) {
     try {
       Transaction tx = open(ctx);
       if (tx == null) {
         return;
       }
       if (waiting) {
-        tx.active(Transaction.ACTIVE_IN_DBC_WAIT, 0L);
+        tx.active(Transaction.ACTIVE_IN_DBC_WAIT, 0L, startNanos, 0L, null, null, null);
       } else {
         tx.leave(Transaction.ACTIVE_IN_DBC_WAIT);
       }
@@ -1368,7 +1445,15 @@ public final class TracerImpl implements Tracer {
       if (seq >= 0 && seq < StepBuffer.SUMMARY_SEQ_BASE) {
         steps.detail(seq, Propagation.detail(method, hostPort, rawPath, preservedTraceparent));
       }
-      tx.active(Transaction.ACTIVE_IN_HTTP, hostId);
+      // 10 §20.2: the raw path by reference; the snapshot thread drops its query and renders it.
+      tx.active(
+          Transaction.ACTIVE_IN_HTTP,
+          hostId,
+          startNanos,
+          hostId,
+          null,
+          rawPath,
+          method == null || method.isEmpty() ? "GET" : method);
       return seq;
     } catch (Throwable t) {
       AgentLogger.warnOnce("tracer.http-step", "HTTP step start failed: {}", t.getClass());
@@ -1435,7 +1520,7 @@ public final class TracerImpl implements Tracer {
       if (seq >= 0 && seq < StepBuffer.SUMMARY_SEQ_BASE && operation != null) {
         steps.detail(seq, operation);
       }
-      tx.active(Transaction.ACTIVE_IN_HTTP, hostId);
+      tx.active(Transaction.ACTIVE_IN_HTTP, hostId, startNanos, hostId, null, operation, null);
       return seq;
     } catch (Throwable t) {
       AgentLogger.warnOnce("tracer.call-step", "outgoing call step start failed: {}", t.getClass());
@@ -1642,6 +1727,215 @@ public final class TracerImpl implements Tracer {
     PoolRegistry registry = pools.get();
     if (registry != null) {
       registry.noteAcquired(dataSourceOrPool);
+    }
+  }
+
+  // --- JDBC resource tracking (JENNIFER P0, 10 §20.1, ADR-0011 C-309 to C-312) --------------
+
+  /**
+   * The configuration the JDBC resource tracker starts from ({@code TraceRuntime.create}) while no
+   * running configuration exists; kept as a reference, nothing is built on the premain thread.
+   */
+  public void jdbcStartConfig(AgentConfig config) {
+    jdbcStartConfig = config;
+  }
+
+  /** Installs new {@code jdbc.*} settings ({@code RuntimeApplier}, no retransformation). */
+  public void jdbcSettings(JdbcLeakSettings settings) {
+    if (settings != null) {
+      jdbcLeaks().settings(settings);
+    }
+  }
+
+  /**
+   * The JDBC resource tracker, created by its first use (a borrow, the {@code argos-watch} sweep or
+   * the metrics thread) from the configuration in force.
+   */
+  public JdbcLeakTracker jdbcLeaks() {
+    JdbcLeakTracker current = jdbcLeaks.get();
+    if (current != null) {
+      return current;
+    }
+    RuntimeConfig running = RuntimeConfig.current();
+    AgentConfig config = running != null ? running.config() : jdbcStartConfig;
+    JdbcLeakSettings settings =
+        config == null ? JdbcLeakSettings.DEFAULTS : JdbcLeakSettings.of(config);
+    JdbcLeakTracker created =
+        new JdbcLeakTracker(
+            new JdbcRecorder(),
+            settings,
+            clock,
+            new java.util.function.LongSupplier() {
+              @Override
+              public long getAsLong() {
+                return io.argos.agent.core.metric.ProcessCpu.nanos();
+              }
+            },
+            new JdbcEvents());
+    return jdbcLeaks.compareAndSet(null, created) ? created : jdbcLeaks.get();
+  }
+
+  @Override
+  public ConnTrack jdbcBorrow(
+      TraceContext ctx,
+      Object dataSource,
+      Object connection,
+      long poolId,
+      long targetId,
+      int dbcSeq,
+      long borrowNanos) {
+    try {
+      TraceContext open = ctx != null && open(ctx) != null ? ctx : null;
+      return jdbcLeaks()
+          .borrow(open, dataSource, connection, poolId, targetId, dbcSeq, borrowNanos);
+    } catch (Throwable t) {
+      AgentLogger.warnOnce("tracer.jdbc-borrow", "JDBC borrow tracking failed: {}", t.getClass());
+      return null;
+    }
+  }
+
+  @Override
+  public void jdbcReturn(ConnTrack track) {
+    try {
+      jdbcLeaks().returned(track, current());
+    } catch (Throwable t) {
+      AgentLogger.warnOnce("tracer.jdbc-return", "JDBC return tracking failed: {}", t.getClass());
+    }
+  }
+
+  @Override
+  public void jdbcExecuted(SqlState state, int seq) {
+    try {
+      if (state != null) {
+        jdbcLeaks().executed(state, seq);
+      }
+    } catch (Throwable t) {
+      // The borrow stays clean: no COMMIT_MISSING for it.
+    }
+  }
+
+  @Override
+  public void jdbcFetchExcess(TraceContext ctx, FetchState fetch, long nowNanos) {
+    try {
+      jdbcLeaks().fetchExcess(ctx, fetch, nowNanos);
+    } catch (Throwable t) {
+      // Not counted this time.
+    }
+  }
+
+  @Override
+  public void jdbcPoolLent(Object pooledConnection, Object proxy) {
+    try {
+      jdbcLeaks().lent(pooledConnection, proxy);
+    } catch (Throwable t) {
+      // The proxy's borrow is still tracked; its statements are not.
+    }
+  }
+
+  @Override
+  public void jdbcPoolReturned(Object pooledConnection) {
+    try {
+      jdbcLeaks().poolReturned(pooledConnection, current());
+    } catch (Throwable t) {
+      // The borrow is found by the sweep (collected) or stays until its slot is reused.
+    }
+  }
+
+  /** {@link JdbcLeakTracker#atEnd} of {@code tx} when it borrowed connections. */
+  private void jdbcAtEnd(TraceContext ctx, Transaction tx, long endNanos) {
+    JdbcTxState state = tx.jdbc(false);
+    if (state == null) {
+      return;
+    }
+    try {
+      jdbcLeaks().atEnd(ctx, state, endNanos);
+    } catch (Throwable t) {
+      AgentLogger.warnOnce("tracer.jdbc-end", "JDBC end judgment failed: {}", t.getClass());
+    }
+  }
+
+  private boolean jdbcProfileAllowed() {
+    try {
+      return jdbcLeaks().allowProfile();
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  /** The tracer side of the JDBC resource tracker: steps, ids and pool facts. */
+  private final class JdbcRecorder implements JdbcLeakTracker.Recorder {
+    @Override
+    public JdbcTxState state(TraceContext ctx, boolean create) {
+      Transaction tx = ctx == null ? null : transaction(ctx);
+      return tx == null ? null : tx.jdbc(create);
+    }
+
+    @Override
+    public void step(
+        TraceContext ctx,
+        int kind,
+        int parentSeq,
+        long nameId,
+        long targetId,
+        long startNanos,
+        long endNanos,
+        long rows,
+        long[] frames) {
+      Transaction tx = ctx == null ? null : transaction(ctx);
+      StepBuffer steps = tx == null ? null : tx.steps();
+      if (steps == null) {
+        return;
+      }
+      int seq =
+          steps.startRecorded(
+              StepType.JDBC_ISSUE,
+              nameId,
+              targetId,
+              Math.max(startNanos, ctx.startNanos),
+              parentSeq,
+              Thread.currentThread());
+      if (seq < 0) {
+        return;
+      }
+      if (frames != null) {
+        steps.stack(seq, frames);
+      }
+      steps.end(seq, kind, false, rows, Math.max(endNanos, ctx.startNanos));
+    }
+
+    @Override
+    public long sqlId(String rawSql, long dbId) {
+      return TracerImpl.this.sqlId(rawSql, dbId);
+    }
+
+    @Override
+    public long frameId(StackTraceElement frame) {
+      return dictionary.id(DictKind.FRAME, frameText(frame, true));
+    }
+
+    @Override
+    public String text(long id) {
+      return dictionary.text(id);
+    }
+
+    @Override
+    public int poolDefaultAutoCommit(Object dataSource, String poolName) {
+      return pools().defaultAutoCommit(dataSource, poolName);
+    }
+  }
+
+  /** {@code AgentEvent JDBC_LEAK_SUSPECTED} to the collector session (none without one). */
+  private static final class JdbcEvents implements JdbcLeakTracker.Events {
+    @Override
+    public void leakSuspected(String detail) {
+      try {
+        AgentSession session = AgentSession.current();
+        if (session != null) {
+          session.event(io.argos.proto.v1.AgentEventType.JDBC_LEAK_SUSPECTED, "jdbc", detail);
+        }
+      } catch (LinkageError e) {
+        // A build without the gRPC transport: the metrics still count the borrow.
+      }
     }
   }
 

@@ -39,8 +39,10 @@ class MigrationRefusalIT {
   static void start() throws Exception {
     env = ServerTestEnvironment.start();
     try (ConfigurableApplicationContext ctx = MigrationApps.start(env)) {
-      // The bundled scripts: V001, V002 (ADR-0010 C-144) and V003 (instance_stat_1h, C-212 (1)).
-      assertThat(ctx.getBean(ClickHouseMigrationPhase.class).lastResult().applied()).hasSize(3);
+      // Every bundled script of deploy/clickhouse/schema applied on the empty database (a fixed
+      // count went stale with every schema version that followed V003).
+      assertThat(ctx.getBean(ClickHouseMigrationPhase.class).lastResult().applied())
+          .hasSize(MigrationApps.bundledSchemaScripts());
     }
     chHistory = history();
   }
@@ -164,7 +166,9 @@ class MigrationRefusalIT {
         e,
         PhaseOrder.CLICKHOUSE_MIGRATION,
         "nothing was applied",
-        "schema/V004__fixture_not_idempotent.sql statement 2: CREATE without IF NOT EXISTS");
+        "schema/"
+            + MigrationApps.fixtureVersion()
+            + "__fixture_not_idempotent.sql statement 2: CREATE without IF NOT EXISTS");
     assertThat(
             MigrationApps.chCount(
                 env,
@@ -179,7 +183,9 @@ class MigrationRefusalIT {
     assertRefused(
         MigrationApps.refused(env, MigrationApps.withFixture("bad-placeholder-v004"), Map.of()),
         PhaseOrder.CLICKHOUSE_MIGRATION,
-        "schema/V004__fixture_unknown_placeholder.sql: unknown placeholders [codec.default]");
+        "schema/"
+            + MigrationApps.fixtureVersion()
+            + "__fixture_unknown_placeholder.sql: unknown placeholders [codec.default]");
   }
 
   @Test

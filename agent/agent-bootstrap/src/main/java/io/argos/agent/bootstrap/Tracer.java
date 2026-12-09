@@ -512,4 +512,99 @@ public interface Tracer {
    * collection has already, and is not captured again. Calls nest.
    */
   default void consoleAppender(boolean entering) {}
+
+  // --- active detail (JENNIFER P0 (5), C-319, 10 §20.2; additions to 10 §3) ------------------
+
+  /**
+   * {@link #stepStart} of the SQL step of {@code state}'s execution: the same step, and the active
+   * snapshot may read the bind values the core already rendered into {@code state} (only when
+   * {@code capture.sql-parameters} is not {@code masked}; never on this thread). The state is kept
+   * by reference while the step runs, no string is built here.
+   */
+  default int sqlStepStart(
+      TraceContext ctx, SqlState state, long sqlId, long dbId, long startNanos) {
+    return stepStart(ctx, StepType.SQL, sqlId, dbId, startNanos);
+  }
+
+  /**
+   * {@link #connectionWait(TraceContext, boolean)} with the time the wait began ({@code
+   * System.nanoTime()}), so the active snapshot can tell how long the connection wait has lasted.
+   */
+  default void connectionWait(TraceContext ctx, boolean waiting, long startNanos) {
+    connectionWait(ctx, waiting);
+  }
+
+  /**
+   * The execution of the SQL step behind {@code fetch} returned its result set at {@code
+   * startNanos}: the transaction now reads rows ({@code ActiveState.IN_FETCH}, C-319) until {@link
+   * #fetchEnd}, the next execution of the statement or another step. Call it before {@link
+   * #stepEnd} of that SQL step.
+   */
+  default void fetchStart(TraceContext ctx, FetchState fetch, long startNanos) {}
+
+  /**
+   * The result set of {@code fetch} was closed (directly or by its statement): the transaction no
+   * longer reads it. Idempotent; ignored when the transaction reads another result set now.
+   */
+  default void fetchEnd(TraceContext ctx, FetchState fetch) {}
+
+  // --- JDBC resource tracking (JENNIFER P0 (2), C-309 to C-312, 10 §20.1; additions to 10 §3) --
+
+  /**
+   * A connection handed out by the outermost {@code DataSource.getConnection()} (10 §20.1): the
+   * core lists a new {@link ConnTrack} in its borrow registry (1,024 slots; a full registry only
+   * counts {@code argos_agent_jdbc_track_overflow_total}) and returns it, or null when nothing is
+   * tracked ({@code jdbc.leak.enabled=false}, no registry slot). {@code ctx} is the transaction of
+   * the borrow (null outside one); {@code poolId} the {@code POOL} id of the DBC step; {@code
+   * dbcSeq} its sequence number (-1 when none). The caller attaches the result to the connection
+   * ({@link DbInfo#track}). The core reads the pool's default auto-commit through the pool registry
+   * (getter, once per pool) and may capture the acquisition stack ({@code
+   * jdbc.leak.capture-stack}). Never blocks, never throws.
+   */
+  default ConnTrack jdbcBorrow(
+      TraceContext ctx,
+      Object dataSource,
+      Object connection,
+      long poolId,
+      long targetId,
+      int dbcSeq,
+      long borrowNanos) {
+    return null;
+  }
+
+  /**
+   * The first {@code close()} of the connection of {@code track} (any wrapper level, DSN-10-21):
+   * the core judges the return (STATEMENT_NOT_CLOSED, RESULTSET_NOT_CLOSED, COMMIT_MISSING, a
+   * pending CONNECTION_HELD_LONG or FETCH_EXCESS of an open statement) and frees the registry slot.
+   * Steps go to the current transaction when it is the borrow's. Never blocks, never throws.
+   */
+  default void jdbcReturn(ConnTrack track) {}
+
+  /**
+   * An execution of {@code state} (SQL step {@code seq}) on a borrow with auto-commit off that is
+   * not dirty yet: the core classifies the SQL ({@code sql_id}, first keyword, 10 §20.1) and marks
+   * the borrow dirty for a write. Never blocks, never throws.
+   */
+  default void jdbcExecuted(SqlState state, int seq) {}
+
+  /**
+   * The rows of {@code fetch} reached {@code jdbc.fetch.excess-rows} and are reported now in {@code
+   * ctx} (FETCH_EXCESS, once per execution). Never blocks, never throws.
+   */
+  default void jdbcFetchExcess(TraceContext ctx, FetchState fetch, long nowNanos) {}
+
+  /**
+   * Tomcat JDBC lends {@code pooledConnection} ({@code org.apache.tomcat.jdbc.pool
+   * .PooledConnection}) as the JDK proxy {@code proxy} ({@code ConnectionPool.setupConnection}
+   * exit): the borrow of the proxy is also attached to the pooled physical connection, which the
+   * statement, auto-commit and commit calls reach. Never blocks, never throws.
+   */
+  default void jdbcPoolLent(Object pooledConnection, Object proxy) {}
+
+  /**
+   * Tomcat JDBC takes {@code pooledConnection} back ({@code ConnectionPool.returnConnection}
+   * enter): the close of its proxy, which the agent cannot see (JDK proxies are never
+   * instrumented). Never blocks, never throws.
+   */
+  default void jdbcPoolReturned(Object pooledConnection) {}
 }

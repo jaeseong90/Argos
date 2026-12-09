@@ -14,6 +14,7 @@ import { EmptyState } from '../../../components/EmptyState';
 import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import { ValueText } from '../../../components/ValueText';
+import { useDbmQueryHrefs } from '../../databases/dbm/apmLinks';
 import type { TransactionDetail } from '../data/transactionApi';
 import { hasSteps, maskedByRole, stepParamsModes } from '../data/transactionModel';
 import { poolWaits, sqlRows, type PoolWait, type SqlRow } from '../model/calls';
@@ -34,6 +35,12 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
   const rows = sqlRows(steps);
   const pools = poolWaits(steps);
   const modes = stepParamsModes(steps);
+  // The DB query page of the statements database monitoring knows (ADR-0011 C-306).
+  const dbmHrefs = useDbmQueryHrefs(
+    links.appId,
+    rows.map((r) => r.sqlId),
+    links.context.state,
+  );
   const columns: DataTableColumn<SqlRow>[] = [
     {
       id: 'type',
@@ -118,6 +125,28 @@ export function SqlTab({ detail, links, onNavigate, onSelect }: SqlTabProps) {
           </SafeLink>
         ),
     },
+    ...(dbmHrefs.size === 0
+      ? []
+      : [
+          {
+            id: 'dbm',
+            header: t('tx:sql.colDbm'),
+            value: (r: SqlRow) => (r.sqlId !== null && dbmHrefs.has(r.sqlId) ? 1 : 0),
+            width: 96,
+            render: (r: SqlRow) => {
+              const href = r.sqlId === null ? undefined : dbmHrefs.get(r.sqlId);
+              return href === undefined ? null : (
+                <SafeLink
+                  href={href}
+                  onNavigate={onNavigate}
+                  data-testid="transaction-sql-dbm-link"
+                >
+                  {t('tx:sql.dbmShort')}
+                </SafeLink>
+              );
+            },
+          } satisfies DataTableColumn<SqlRow>,
+        ]),
   ];
   const poolColumns: DataTableColumn<PoolWait>[] = [
     { id: 'pool', header: t('tx:sql.pool'), value: (p) => p.pool, width: 200 },

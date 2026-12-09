@@ -10,7 +10,8 @@
 #   argos-env-init.sh --ram-mb 8192 -> a throwaway self-signed gRPC certificate (wizard mode:
 #   argos-env-init.sh --self-signed-tls localhost,127.0.0.1, ADR-0010 C-172 (1), WO-43; unattended
 #   mode: openssl in a container; never committed) -> compose.override.yaml with small memory limits and the test label ->
-#   argos-compose.sh up (project argos-wo40-smoke) -> smoke.sh -> mode-specific checks ->
+#   argos-compose.sh up (project argos-wo40-smoke) -> startup check (/data/wal and /data/artifacts
+#   10001 0700, no WARN or ERROR line of the server start) -> smoke.sh -> mode-specific checks ->
 #   argos-compose.sh down --volumes.
 # Wizard mode adds: smoke.sh --complete-setup; argos-compose.sh token create, a real agent (the
 # shop-boot3 sample app) connecting over TLS with the printed token (issued by argos-admin token
@@ -277,6 +278,25 @@ audit_job_check() {
   log "ok: audit partition job wired: no 'job is off' log, argos_audit (secret, scram) created $part"
 }
 
+# startup_check <label>: the server started cleanly in its container (17 section 3.2). The
+# directories it creates at start lie on the data volume, owned by uid 10001 with mode 0700, and
+# the start logged no WARN or ERROR line. The e2e stack cannot see this, since it runs the server
+# jar on the host: a relative path default resolved against the image's root-owned working directory
+# /opt/argos, so heap dumps (ADR-0010 C-282 (3)) failed on the first Compose installation that used
+# them ("The heap dump directory could not be prepared").
+startup_check() {
+  local dirs warn
+  dirs=$(./argos-compose.sh compose exec -T server sh -c 'stat -c "%n %u %a" /data/wal /data/artifacts' | tr -d '\r')
+  [[ "$dirs" == $'/data/wal 10001 700\n/data/artifacts 10001 700' ]] \
+    || fail "$1: server directories on the data volume (path uid mode): $(tr '\n' ';' <<<"$dirs")"
+  warn=$(./argos-compose.sh logs server --no-color 2>&1 | grep -E '"level":"(WARN|ERROR)"' || true)
+  if [[ -n "$warn" ]]; then
+    redact <<<"$warn" | sed 's/^/  | /' >&2
+    fail "$1: the server start logged WARN or ERROR lines (above)"
+  fi
+  log "ok: $1: /data/wal and /data/artifacts are 10001 0700; the server start logged no WARN or ERROR"
+}
+
 wizard_extra() {
   local t0 token token_hash prefix rows audit refused app_id
   # --- token create (C-173) ---------------------------------------------------------------------
@@ -520,6 +540,7 @@ for mode in $MODES; do
     wizard)
       prepare wizard --self-signed-tls localhost,127.0.0.1
       up wizard
+      startup_check wizard
       # The setup token of this start, for the diagnostic bundle check (memory only).
       smoke_setup_token=$(./argos-compose.sh compose exec -T server cat /data/setup-token | tr -d '\r\n')
       [[ -n "$smoke_setup_token" ]] || fail "no setup token in /data/setup-token"
@@ -535,6 +556,7 @@ for mode in $MODES; do
     unattended)
       prepare unattended --unattended --ip-mode masked
       up unattended
+      startup_check unattended
       run_smoke unattended --check-admin-login
       sample_stats "unattended after smoke"
       audit_job_check

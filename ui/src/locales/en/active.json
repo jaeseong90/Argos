@@ -105,6 +105,7 @@
   },
   "state": {
     "SQL": "Running SQL",
+    "FETCH": "Reading rows",
     "HTTP": "Calling",
     "DBC": "Connection wait",
     "METHOD": "Running method",
@@ -146,11 +147,77 @@
     "finished": "No longer running in the latest snapshot",
     "clear": "Clear selection"
   },
+  "view": {
+    "label": "View",
+    "all": "All",
+    "sql": "Running SQL",
+    "http": "Running external calls",
+    "groupSql": "Group by statement",
+    "groupHost": "Group by host",
+    "groupCount": "Running",
+    "groupLongest": "Longest step",
+    "oldAgent": "Step time, target and SQL count appear with agents that send them (this release or later)."
+  },
+  "running": {
+    "stepElapsed": "Step time",
+    "txElapsed": "Request time",
+    "stage": {
+      "header": "Stage",
+      "exec": "Executing",
+      "fetch_one": "Reading {{count, number}} row",
+      "fetch_other": "Reading {{count, number}} rows",
+      "wait": "Waiting for a connection"
+    },
+    "statement": "SQL",
+    "database": "Database",
+    "sqlCount": "SQL so far",
+    "nPlusOne": "N+1 suspected",
+    "nPlusOneTitle": "This request has run {{count, number}} SQL statements so far.",
+    "host": "Host",
+    "call": "Call"
+  },
+  "detail": {
+    "title": "Running transaction detail",
+    "gone": "This transaction is no longer in the latest snapshot.",
+    "stepFor": "Current step for {{duration}}",
+    "sql": "SQL",
+    "binds": "Bind values",
+    "mode": {
+      "masked": "masked",
+      "partial": "partial",
+      "full": "full",
+      "maskedByRole": "masked by role"
+    },
+    "restricted": "The agent sent bind values, but viewing them needs the pii.view permission.",
+    "maskedMode": "This instance does not collect bind values (masked).",
+    "noBinds": "No bind values yet: they are sent once a step has run 1 second.",
+    "profile": "Profile so far",
+    "profileHint": "Ask the agent for the steps this transaction has recorded so far."
+  },
+  "profile": {
+    "title": "Profile so far",
+    "approximate": "Approximate copy taken while the transaction ran.",
+    "approximateAge": "Approximate copy taken while the transaction ran, as of {{seconds, number}}s ago.",
+    "totals_one": "{{elapsed}} so far, {{count, number}} step started.",
+    "totals_other": "{{elapsed}} so far, {{count, number}} steps started.",
+    "summarized": "The transaction passed its step limit: later steps are aggregated and not listed here.",
+    "truncated": "The copy was cut at 1 MiB; later steps are not listed.",
+    "empty": "No steps recorded yet.",
+    "repeat_one": "×{{count, number}}",
+    "repeat_other": "×{{count, number}}",
+    "running": "Running",
+    "ended": "The transaction has finished.",
+    "openDetail": "Open its detail",
+    "notFound": "The agent does not know this transaction.",
+    "unreadable": "The agent's answer could not be read.",
+    "refetch": "Fetch again"
+  },
   "guide": {
     "title": "How to read this screen",
     "what": "Every 5 seconds each agent reports the requests that are still running. They are grouped by how long they have been running: green is short, red is long (change the bands above the bars). Each request also shows what it is doing:",
     "state": {
       "SQL": "Waiting for a database query to return.",
+      "FETCH": "Reading the rows a query returned (a large result, or slow work for each row).",
       "HTTP": "Waiting for an external host it called (HTTP or another service).",
       "DBC": "Waiting for a free database connection from the pool. Many of these mean the pool is too small or connections are not returned.",
       "METHOD": "Running application code, with no database or external call at the moment.",

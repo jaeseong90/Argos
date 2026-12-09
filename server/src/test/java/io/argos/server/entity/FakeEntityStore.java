@@ -62,6 +62,26 @@ final class FakeEntityStore implements EntityStore {
   }
 
   @Override
+  public Set<UUID> replaceEntityTeams(long entityId, Set<UUID> teamIds, @Nullable UUID actor) {
+    Set<UUID> known = new java.util.HashSet<>();
+    for (TeamInfo t : context.teams()) {
+      known.add(t.id());
+    }
+    Set<UUID> missing = new java.util.TreeSet<>(teamIds);
+    missing.removeAll(known);
+    if (missing.isEmpty()) {
+      calls.add("entity-teams " + entityId + " " + new java.util.TreeSet<>(teamIds));
+    }
+    return missing;
+  }
+
+  @Override
+  public List<TeamInfo> teams(int max) {
+    List<TeamInfo> out = new ArrayList<>(context.teams());
+    return List.copyOf(out.subList(0, Math.min(max, out.size())));
+  }
+
+  @Override
   public void addAlias(
       EntityKind kind,
       String aliasKey,

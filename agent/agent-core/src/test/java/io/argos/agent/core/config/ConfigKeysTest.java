@@ -107,6 +107,8 @@ class ConfigKeysTest {
     {"stats.window-seconds", "10", "N"},
     {"stats.max-keys", "5000", "N"},
     {"active.snapshot-interval-seconds", "5", "Y"},
+    // ADR-0011 C-319: the active detail.
+    {"active.detail-min-ms", "1000", "Y"},
     {"sql.max-length", "65536", "N"},
     {"sql.backslash-escape", "true", "N"},
     {"sql.keep-hints", "false", "N"},
@@ -133,12 +135,21 @@ class ConfigKeysTest {
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
+          + " active.detail-min-ms,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
           + " metrics.micrometer.enabled, metrics.gc-events.enabled,"
-          + " diagnostics.crash-log.enabled",
+          + " diagnostics.crash-log.enabled, jdbc.leak.**, jdbc.fetch.*",
       "-"
     },
+    // 10 §20.4 (JENNIFER P0, ADR-0011 C-312): JDBC resource tracking.
+    {"jdbc.leak.enabled", "true", "Y"},
+    {"jdbc.leak.held-threshold-ms", "60000", "Y"},
+    {"jdbc.leak.capture-stack", "on-leak", "Y"},
+    {"jdbc.leak.commit-missing.enabled", "true", "Y"},
+    {"jdbc.leak.commit-missing.ignore-pools", "", "Y"},
+    {"jdbc.leak.profile-per-minute", "60", "Y"},
+    {"jdbc.fetch.excess-rows", "10000", "Y"},
     {"log.level", "INFO", "Y"},
     {"log.dir", null, "-"},
     {"log.max-file-mb", "10", "-"},

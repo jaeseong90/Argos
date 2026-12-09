@@ -183,6 +183,7 @@ public final class V1Protocol implements CollectorProtocol {
               "version",
               "flags",
               "xlog_flags",
+              "jdbc_issue_flags",
               "profile_captured",
               "truncated",
               "total_steps",
@@ -745,7 +746,9 @@ public final class V1Protocol implements CollectorProtocol {
             .setStatWindowS(STAT_WINDOW_S)
             .setLimits(ProtocolLimits.defaults())
             .putAllConfig(answer.config())
-            .setUserIdSalt(answer.userIdSalt());
+            .setUserIdSalt(answer.userIdSalt())
+            // ADR-0011 C-310: like the current server, the fake stores JDBC_ISSUE steps.
+            .addFeatures("jdbc_issue_step");
       } else {
         hello
             .setRejectReason(RejectReason.valueOf(answer.rejectReason()))
@@ -993,6 +996,7 @@ public final class V1Protocol implements CollectorProtocol {
     }
     f.put("flags", flags);
     f.put("xlog_flags", Integer.toUnsignedLong(bits));
+    f.put("jdbc_issue_flags", Integer.toUnsignedLong(r.getJdbcIssueFlags()));
     f.put("profile_captured", r.getProfileCaptured());
     f.put("truncated", profile != null && profile.getTruncated());
     if (profile != null) {
@@ -1298,7 +1302,13 @@ public final class V1Protocol implements CollectorProtocol {
                 item.getThreadId(),
                 item.getVirtualThread(),
                 emptyToNull(item.getUserId()),
-                ip(item.getRemoteIp())));
+                ip(item.getRemoteIp()),
+                Integer.toUnsignedLong(item.getStepElapsedMs()),
+                item.getStepTargetId(),
+                text(dictionary, item.getStepTargetId()),
+                Integer.toUnsignedLong(item.getStepRows()),
+                emptyToNull(item.getStepDetail()),
+                Integer.toUnsignedLong(item.getSqlCount())));
       }
       snapshots.add(
           new Collected.ActiveSnapshot(

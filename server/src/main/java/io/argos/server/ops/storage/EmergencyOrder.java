@@ -11,20 +11,37 @@ import java.util.regex.Pattern;
 
 /**
  * Which partition the emergency retention drops next (13 §8; PM question 1 assumption): the raw
- * tables in three groups, {@code logs} (ADR-0010 C-280) and {@code profile_step} first, then {@code
- * metric}, {@code gc_events} (ADR-0010 C-282 (1)), {@code metric_point} (ADR-0011 C-290), {@code
- * sql_stat_raw} and {@code ext_stat_raw}, then {@code xlog}. The first group that still has a
- * droppable partition gives its oldest day partition (within a group the oldest day wins, ties in
- * the order above). Droppable means a day partition ({@code yyyyMMdd}) strictly before today (UTC):
- * today's partition, future days and every other table (rollups) are never chosen.
+ * tables in three groups, {@code logs} (ADR-0010 C-280), {@code profile_step} and the DBM session
+ * samples, plan observations and deadlocks ({@code dbm_activity}, {@code dbm_plan_sample}, {@code
+ * dbm_deadlock}, ADR-0011 C-306) first, then {@code metric}, {@code gc_events} (ADR-0010 C-282
+ * (1)), {@code metric_point} (ADR-0011 C-290), {@code dbm_query_stat}, {@code dbm_procedure_stat},
+ * {@code sql_stat_raw}, {@code ext_stat_raw} and the network state events ({@code ndm_event},
+ * C-307), then {@code xlog}. The first group that still has a droppable partition gives its oldest
+ * day partition (within a group the oldest day wins, ties in the order above). Droppable means a
+ * day partition ({@code yyyyMMdd}) strictly before today (UTC): today's partition, future days and
+ * every other table (rollups) are never chosen.
  */
 public final class EmergencyOrder {
 
   /** The tables in drop order, by group. */
   public static final List<List<String>> GROUPS =
       List.of(
-          List.of("logs", "profile_step"),
-          List.of("metric", "gc_events", "metric_point", "sql_stat_raw", "ext_stat_raw"),
+          List.of(
+              "logs",
+              "profile_step",
+              "dbm_activity",
+              "dbm_plan_sample",
+              "dbm_deadlock",
+              "ndm_trap"),
+          List.of(
+              "metric",
+              "gc_events",
+              "metric_point",
+              "dbm_query_stat",
+              "dbm_procedure_stat",
+              "sql_stat_raw",
+              "ext_stat_raw",
+              "ndm_event"),
           List.of("xlog"));
 
   private static final Pattern DAY = Pattern.compile("[0-9]{8}");

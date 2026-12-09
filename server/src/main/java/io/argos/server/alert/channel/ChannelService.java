@@ -54,6 +54,7 @@ public class ChannelService {
   private final AuditService audit;
   private final Clock clock;
   private final String publicUrl;
+  private final ChannelSettings settings;
 
   public ChannelService(
       ChannelRepository channels,
@@ -70,6 +71,7 @@ public class ChannelService {
     this.audit = audit;
     this.clock = clock;
     this.publicUrl = properties.web().publicUrl();
+    this.settings = new ChannelSettings(validator);
   }
 
   /**
@@ -84,10 +86,14 @@ public class ChannelService {
    * @param lastSuccessAt last successful delivery
    * @param lastFailureAt last failed delivery
    * @param consecutiveFailures failed deliveries since the last success
-   * @param signingEnabled whether requests are signed (webhook with a valid key)
+   * @param signingEnabled whether requests are signed (webhook with a valid key, templated webhook
+   *     with {@code sign} and a valid key)
    * @param allowHttp whether the channel asked for plain http
    * @param createdAt creation
    * @param updatedAt last change
+   * @param settings the settings that are not secret (14 §4.13, C-315), or null
+   * @param warnings the save warnings ({@code snmp_v2c}, {@code snmp_sha1}, {@code
+   *     snmp_auth_no_priv})
    */
   public record Summary(
       UUID id,
@@ -102,19 +108,50 @@ public class ChannelService {
       boolean signingEnabled,
       boolean allowHttp,
       Instant createdAt,
-      Instant updatedAt) {}
+      Instant updatedAt,
+      JsonNode settings,
+      List<String> warnings) {
+
+    public Summary {
+      warnings = warnings == null ? List.of() : List.copyOf(warnings);
+    }
+  }
 
   /**
    * {@code POST /alerts/channels}.
    *
-   * @param type {@code email}, {@code slack} or {@code webhook}
+   * @param type a {@link ChannelType} wire value
    * @param name channel name
-   * @param target URL (webhook, Slack) or recipients (e-mail, comma separated)
-   * @param secret a signing secret of the caller's choice (webhook only), or null to generate one
-   * @param allowHttp ask for a plain http URL (only with {@code argos.alert.webhook.allow-http})
+   * @param input the type's fields: the URL (webhook, Slack, Teams, templated webhook) or the
+   *     recipients (e-mail), a webhook signing secret of the caller's choice (null to generate one)
+   *     or the Telegram bot token, {@code allow_http}, and the fields of C-315
    */
-  public record CreateCommand(
-      String type, String name, String target, String secret, Boolean allowHttp) {
+  public record CreateCommand(String type, String name, ChannelInput input) {
+
+    public CreateCommand {
+      input = input == null ? ChannelInput.basic(null, null, null) : input;
+    }
+
+    /** A webhook, Slack or e-mail channel (WO-25 fields). */
+    public CreateCommand(
+        String type, String name, String target, String secret, Boolean allowHttp) {
+      this(type, name, ChannelInput.basic(target, secret, allowHttp));
+    }
+
+    /** The URL or recipients. */
+    public String target() {
+      return input.target();
+    }
+
+    /** The webhook signing secret or Telegram bot token. */
+    public String secret() {
+      return input.secret();
+    }
+
+    /** {@code allow_http}. */
+    public Boolean allowHttp() {
+      return input.allowHttp();
+    }
 
     @Override
     public String toString() {
@@ -132,13 +169,42 @@ public class ChannelService {
   }
 
   /** {@code PUT /alerts/channels/{id}}: only the re-entered fields; null keeps the value. */
-  public record UpdateCommand(String name, String target, Boolean allowHttp, Boolean enabled) {
+  public record UpdateCommand(String name, Boolean enabled, ChannelInput input) {
+
+    public UpdateCommand {
+      input = input == null ? ChannelInput.basic(null, null, null) : input;
+    }
+
+    /** A change of the WO-25 fields. */
+    public UpdateCommand(String name, String target, Boolean allowHttp, Boolean enabled) {
+      this(name, enabled, ChannelInput.basic(target, null, allowHttp));
+    }
+
+    /** The re-entered URL or recipients. */
+    public String target() {
+      return input.target();
+    }
+
+    /** {@code allow_http}. */
+    public Boolean allowHttp() {
+      return input.allowHttp();
+    }
 
     @Override
     public String toString() {
       return "UpdateCommand[name=" + name + ", enabled=" + enabled + "]";
     }
   }
+
+  /**
+   * {@code POST /alerts/channels/template-preview}: a body template rendered with the fixed sample
+   * values, never sent.
+   *
+   * @param rendered the rendered body (the first request's with {@code per_item})
+   * @param format {@code json}, {@code form} or {@code text}
+   * @param bytes its UTF-8 length
+   */
+  public record Preview(String rendered, String format, int bytes) {}
 
   /** The outcome of a test send: never the response body. */
   public record TestResult(boolean delivered, Integer statusCode, long durationMs, String error) {}
@@ -155,22 +221,30 @@ public class ChannelService {
   /** The channels, by name. */
   public List<Summary> list() {
     Instant now = clock.instant();
-    return channels.list(now, MAX_CHANNELS + 1).stream().map(ChannelService::summary).toList();
+    String engineId = senders.snmpLocalEngineId();
+    return channels.list(now, MAX_CHANNELS + 1).stream().map(r -> summary(r, engineId)).toList();
   }
 
   /** Creates a channel. */
   public Created create(CreateCommand command, Actor actor) {
+    if (command.type() == null || command.type().isBlank()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "required");
+    }
+    // An unknown type (a script runner among them, C-315) is a refused value: 422 (18 A.28).
     ChannelType type =
         ChannelType.of(command.type())
-            .orElseThrow(
-                () -> new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "invalid"));
+            .orElseThrow(() -> ChannelSettings.invalid("type", "invalid"));
     String name = name(command.name(), true);
-    boolean allowHttp = Boolean.TRUE.equals(command.allowHttp());
-    ChannelConfig config = config(type, command.target(), allowHttp);
-    if (command.secret() != null && type != ChannelType.WEBHOOK) {
+    ChannelInput input = command.input();
+    if (!type.classifiedRetry() && input.hasTypeFields()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "fields_not_supported");
+    }
+    ChannelSettings.Parsed parsed = parse(type, input, null);
+    ChannelConfig config = parsed.config();
+    if (input.secret() != null && type != ChannelType.WEBHOOK && type != ChannelType.TELEGRAM) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("secret", "not_supported");
     }
-    if (command.secret() != null && !validSecret(command.secret())) {
+    if (type == ChannelType.WEBHOOK && input.secret() != null && !validSecret(input.secret())) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("secret", "invalid");
     }
     requireKey();
@@ -182,15 +256,29 @@ public class ChannelService {
     String generated = null;
     SigningKeyRow key = null;
     if (type == ChannelType.WEBHOOK) {
-      String secret = command.secret();
+      String secret = input.secret();
       if (secret == null) {
         generated = vault.newSecret();
         secret = generated;
       }
       key = vault.newKey(id, secret, now);
+    } else if (type == ChannelType.TEMPLATED_WEBHOOK) {
+      // Every templated webhook has a key, so that turning signing on later needs no new one; it is
+      // shown once when signing is on from the start, otherwise through a rotation.
+      String secret = vault.newSecret();
+      key = vault.newKey(id, secret, now);
+      if (config.template().sign()) {
+        generated = secret;
+      }
     }
     channels.insert(
-        id, name, type.wire(), vault.encryptConfig(id, config), config.maskedJson(type), now, key);
+        id,
+        name,
+        type.wire(),
+        vault.encryptConfig(id, config),
+        config.maskedJson(type, parsed.warnings()),
+        now,
+        key);
     Summary created = summary(channels.find(id, now).orElseThrow());
     audit.record(
         AuditEvent.CHANNEL_CREATED,
@@ -202,12 +290,35 @@ public class ChannelService {
     return new Created(created, generated);
   }
 
+  /**
+   * Renders a body template with the fixed sample values ({@link ChannelMessage#sample}) after the
+   * save check (16 §8.8); nothing is sent.
+   */
+  public Preview preview(String contentType, String bodyTemplate, Boolean perItem) {
+    if (contentType == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("content_type", "required");
+    }
+    BodyTemplate.Format format =
+        BodyTemplate.Format.of(contentType)
+            .orElseThrow(() -> ChannelSettings.invalid("content_type", "invalid"));
+    BodyTemplate template = ChannelSettings.checkTemplate(bodyTemplate, format);
+    String rendered =
+        TemplatedWebhookChannel.bodies(
+                template, Boolean.TRUE.equals(perItem), ChannelMessage.sample(null, publicUrl))
+            .get(0);
+    return new Preview(
+        rendered, format.wire(), rendered.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+  }
+
   /** Changes the re-entered fields of a channel. */
   public Summary update(UUID id, UpdateCommand command, Actor actor) {
+    ChannelInput input = command.input();
     if (command.name() == null
         && command.target() == null
         && command.allowHttp() == null
-        && command.enabled() == null) {
+        && command.enabled() == null
+        && input.secret() == null
+        && !input.hasTypeFields()) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "The request changes nothing");
     }
     Instant now = clock.instant();
@@ -217,7 +328,26 @@ public class ChannelService {
     String envelope = null;
     String masked = null;
     Map<String, Object> changed = new LinkedHashMap<>();
-    if (command.target() != null || command.allowHttp() != null) {
+    if (type.classifiedRetry()) {
+      if (input.secret() != null
+          || input.target() != null
+          || input.allowHttp() != null
+          || input.hasTypeFields()) {
+        requireKey();
+        ChannelConfig current = vault.decryptConfig(row);
+        ChannelSettings.Parsed parsed = parse(type, input, current);
+        envelope = vault.encryptConfig(id, parsed.config());
+        masked = parsed.config().maskedJson(type, parsed.warnings());
+        changed.put("fields", changedFields(input));
+        if (type == ChannelType.TEMPLATED_WEBHOOK
+            && parsed.config().template().sign()
+            && row.signingKeys() == 0) {
+          channels.rotateKey(id, vault.newKey(id, vault.newSecret(), now), now, now);
+        }
+      }
+    } else if (input.secret() != null || input.hasTypeFields()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "fields_not_supported");
+    } else if (command.target() != null || command.allowHttp() != null) {
       requireKey();
       ChannelConfig config;
       if (command.target() != null) {
@@ -302,8 +432,11 @@ public class ChannelService {
     long start = System.nanoTime();
     TestResult result;
     try {
-      NotificationChannel.Outcome outcome =
-          senders.of(open.type()).send(open, ChannelMessage.test(row.name(), publicUrl));
+      ChannelMessage message =
+          open.type().classifiedRetry()
+              ? ChannelMessage.sample(row.name(), publicUrl)
+              : ChannelMessage.test(row.name(), publicUrl);
+      NotificationChannel.Outcome outcome = senders.of(open.type()).send(open, message);
       result = new TestResult(true, outcome.statusCode(), outcome.durationMs(), null);
     } catch (DestinationBlockedException e) {
       audit.record(
@@ -326,11 +459,14 @@ public class ChannelService {
     return result;
   }
 
-  /** Rotates the signing key of a webhook channel (16 §8.4; PM question 4 path). */
+  /**
+   * Rotates the signing key of a webhook or templated webhook channel (16 §8.4; PM question 4
+   * path).
+   */
   public Rotated rotateSigningKey(UUID id, Actor actor) {
     Instant now = clock.instant();
     ChannelRow row = find(id, now);
-    if (ChannelType.of(row.type()).orElseThrow() != ChannelType.WEBHOOK) {
+    if (!ChannelType.of(row.type()).orElseThrow().signable()) {
       throw new ApiException(ErrorCode.INVALID_STATE, "Only webhook channels have a signing key")
           .detail("type", "not_webhook");
     }
@@ -358,6 +494,87 @@ public class ChannelService {
     if (!vault.available()) {
       throw new SecretUnavailableException("no_master_key");
     }
+  }
+
+  /** The validated configuration of a create ({@code current} null) or change. */
+  private ChannelSettings.Parsed parse(
+      ChannelType type, ChannelInput input, ChannelConfig current) {
+    return switch (type) {
+      case TEAMS -> settings.teams(input, current);
+      case TELEGRAM -> settings.telegram(input, current);
+      case SNMP_TRAP -> settings.snmp(input, current);
+      case TEMPLATED_WEBHOOK -> settings.template(input, current);
+      case EMAIL, SLACK, WEBHOOK ->
+          new ChannelSettings.Parsed(
+              config(type, input.target(), Boolean.TRUE.equals(input.allowHttp())), List.of());
+    };
+  }
+
+  /** The names of the fields a change gives (audit: names only, never values, 16 §8.6). */
+  private static List<String> changedFields(ChannelInput in) {
+    List<String> f = new java.util.ArrayList<>();
+    String[] names = {
+      "target",
+      "secret",
+      "allow_http",
+      "chat_id",
+      "api_base",
+      "silent_warn",
+      "host",
+      "port",
+      "version",
+      "pdu",
+      "community",
+      "user",
+      "security_level",
+      "auth_protocol",
+      "auth_passphrase",
+      "priv_protocol",
+      "priv_passphrase",
+      "context_name",
+      "base_oid",
+      "method",
+      "content_type",
+      "headers",
+      "body_template",
+      "per_item",
+      "success_match",
+      "sign"
+    };
+    Object[] values = {
+      in.target(),
+      in.secret(),
+      in.allowHttp(),
+      in.chatId(),
+      in.apiBase(),
+      in.silentWarn(),
+      in.host(),
+      in.port(),
+      in.version(),
+      in.pdu(),
+      in.community(),
+      in.user(),
+      in.securityLevel(),
+      in.authProtocol(),
+      in.authPassphrase(),
+      in.privProtocol(),
+      in.privPassphrase(),
+      in.contextName(),
+      in.baseOid(),
+      in.method(),
+      in.contentType(),
+      in.headers(),
+      in.bodyTemplate(),
+      in.perItem(),
+      in.successMatch(),
+      in.sign()
+    };
+    for (int i = 0; i < names.length; i++) {
+      if (values[i] != null) {
+        f.add(names[i]);
+      }
+    }
+    return f;
   }
 
   /** The configuration of a target, validated (422 for a blocked URL, 400 for bad recipients). */
@@ -408,17 +625,49 @@ public class ChannelService {
     return new Target("channel", s.id().toString(), s.name());
   }
 
-  static Summary summary(ChannelRow row) {
+  private Summary summary(ChannelRow row) {
+    return summary(row, senders.snmpLocalEngineId());
+  }
+
+  /**
+   * The API form of a stored channel: the masked copy only, never the envelope.
+   *
+   * @param localEngineId this server's SNMP engine ID shown with an SNMP trap channel, or null
+   */
+  static Summary summary(ChannelRow row, String localEngineId) {
     String masked = "****";
     boolean allowHttp = false;
+    JsonNode settings = null;
+    List<String> warnings = new java.util.ArrayList<>();
     try {
       JsonNode node = JSON.readTree(row.configMasked() == null ? "{}" : row.configMasked());
       masked = node.path("target").asString("****");
       allowHttp = node.path("allow_http").asBoolean(false);
+      if (node.path("settings").isObject()) {
+        settings = node.path("settings");
+      }
+      for (JsonNode w : node.path("warnings")) {
+        warnings.add(w.asString());
+      }
     } catch (RuntimeException e) {
       // a masked copy that does not parse shows as ****
     }
     ChannelType type = ChannelType.of(row.type()).orElse(ChannelType.WEBHOOK);
+    if (type == ChannelType.SNMP_TRAP
+        && settings instanceof tools.jackson.databind.node.ObjectNode o) {
+      o = o.deepCopy();
+      if (localEngineId != null) {
+        o.put("local_engine_id", localEngineId);
+      }
+      settings = o;
+    }
+    boolean signing =
+        switch (type) {
+          case WEBHOOK -> row.signingKeys() > 0;
+          case TEMPLATED_WEBHOOK ->
+              row.signingKeys() > 0 && settings != null && settings.path("sign").asBoolean(false);
+          default -> false;
+        };
     return new Summary(
         row.id(),
         type,
@@ -429,9 +678,11 @@ public class ChannelService {
         row.lastSuccessAt(),
         row.lastFailureAt(),
         row.consecutiveFailures(),
-        type == ChannelType.WEBHOOK && row.signingKeys() > 0,
+        signing,
         allowHttp,
         row.createdAt(),
-        row.updatedAt());
+        row.updatedAt(),
+        settings,
+        warnings);
   }
 }

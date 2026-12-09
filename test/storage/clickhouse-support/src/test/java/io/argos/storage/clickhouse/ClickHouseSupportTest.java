@@ -72,23 +72,46 @@ class ClickHouseSupportTest {
 
   @Test
   @Tag("req:SEC-76")
-  @DisplayName(
-      "C-60 test-only writer grants: the five raw tables of each extra prefix, nothing else")
+  @DisplayName("C-60 test-only writer grants: the raw tables of each extra prefix, nothing else")
   void writerPrefixGrants() {
     String xml = ArgosClickHouse.writerPrefixGrants(new TreeSet<>(Set.of("mv_", "ci_")));
     List<String> grants = xml.lines().filter(l -> l.contains("GRANT")).map(String::strip).toList();
-    assertThat(grants)
-        .containsExactly(
-            "<query argos-test-prefix=\"ci_\">GRANT INSERT ON argos.ci_xlog</query>",
-            "<query argos-test-prefix=\"ci_\">GRANT INSERT ON argos.ci_profile_step</query>",
-            "<query argos-test-prefix=\"ci_\">GRANT INSERT ON argos.ci_metric</query>",
-            "<query argos-test-prefix=\"ci_\">GRANT INSERT ON argos.ci_sql_stat_raw</query>",
-            "<query argos-test-prefix=\"ci_\">GRANT INSERT ON argos.ci_ext_stat_raw</query>",
-            "<query argos-test-prefix=\"mv_\">GRANT INSERT ON argos.mv_xlog</query>",
-            "<query argos-test-prefix=\"mv_\">GRANT INSERT ON argos.mv_profile_step</query>",
-            "<query argos-test-prefix=\"mv_\">GRANT INSERT ON argos.mv_metric</query>",
-            "<query argos-test-prefix=\"mv_\">GRANT INSERT ON argos.mv_sql_stat_raw</query>",
-            "<query argos-test-prefix=\"mv_\">GRANT INSERT ON argos.mv_ext_stat_raw</query>");
+    // The raw tables: V001's five, V004 logs (C-280), V005 gc_events (C-282 (1)), V006
+    // metric_point (ADR-0011 C-290), V007's six dbm_* tables (C-306), V009 ndm_trap and V010
+    // ndm_event (C-307). No rollup table.
+    List<String> rawTables =
+        List.of(
+            "xlog",
+            "profile_step",
+            "metric",
+            "sql_stat_raw",
+            "ext_stat_raw",
+            "logs",
+            "gc_events",
+            "metric_point",
+            "dbm_query_stat",
+            "dbm_procedure_stat",
+            "dbm_activity",
+            "dbm_plan",
+            "dbm_plan_sample",
+            "dbm_deadlock",
+            "ndm_trap",
+            "ndm_event");
+    List<String> expected =
+        List.of("ci_", "mv_").stream()
+            .flatMap(
+                p ->
+                    rawTables.stream()
+                        .map(
+                            t ->
+                                "<query argos-test-prefix=\""
+                                    + p
+                                    + "\">GRANT INSERT ON argos."
+                                    + p
+                                    + t
+                                    + "</query>"))
+            .toList();
+    assertThat(grants).containsExactlyElementsOf(expected).hasSize(2 * 16);
     assertThat(xml).startsWith("<!-- SPDX-License-Identifier: Apache-2.0 -->\n");
     assertThatThrownBy(() -> ArgosClickHouse.builder().writerTablePrefixes("x.y_"))
         .isInstanceOf(IllegalArgumentException.class);

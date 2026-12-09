@@ -333,6 +333,8 @@ function channels(): Schemas['ChannelView'][] {
     allow_http: false,
     created_at: iso(NOW - 90 * DAY),
     updated_at: iso(NOW - 2 * DAY),
+    settings: null,
+    warnings: [],
   }));
 }
 

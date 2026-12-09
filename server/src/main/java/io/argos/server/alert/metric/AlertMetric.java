@@ -97,6 +97,30 @@ public enum AlertMetric {
   AGENT_TOKEN_EXPIRY_DAYS(Source.SELF, Unit.DAYS, false, Aggregation.MIN, Targets.SERVER),
   /** Instance DOWN (12 §4.2): decided by the instance state transitions, not by evaluation. */
   INSTANCE_STATE(Source.EVENT, Unit.STATE, false, Aggregation.MAX, Targets.APP_INSTANCE),
+  /**
+   * Instance BUSY (12 §4.2, ADR-0011 C-320, additive): heartbeats stopped while GC or stall
+   * evidence says the JVM is alive and paused; decided by the instance state transitions (BUSY =
+   * 1).
+   */
+  INSTANCE_BUSY(Source.EVENT, Unit.STATE, false, Aggregation.MAX, Targets.APP_INSTANCE),
+  /**
+   * JDBC connection leaks in the window (12 §5.14.1, ADR-0011 C-310): the increase of the agent's
+   * {@code jdbc_resource_issues_total} of the kinds {@code connection_not_closed} and {@code
+   * connection_held_long}; 0 for an instance that reports metrics without such an issue.
+   */
+  JDBC_CONNECTION_LEAKS(Source.COUNTER, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /** Writes returned to the pool without commit or rollback in the window (C-310, C-311). */
+  JDBC_COMMIT_MISSING(Source.COUNTER, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /** Statements and result sets left open at the return in the window (C-310). */
+  JDBC_STATEMENT_LEAKS(Source.COUNTER, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /** Statement executions that read at least {@code jdbc.fetch.excess-rows} rows (C-310). */
+  JDBC_FETCH_EXCESS(Source.COUNTER, Unit.COUNT, false, Aggregation.SUM, Targets.APP_INSTANCE),
+  /**
+   * Connections held over {@code jdbc.leak.held-threshold-ms} now (C-310): the agent's gauge {@code
+   * jdbc_connections_held_long{pool}}, the largest pool.
+   */
+  JDBC_CONNECTIONS_HELD_LONG(
+      Source.COUNTER, Unit.COUNT, false, Aggregation.MAX, Targets.APP_INSTANCE),
   /** A new error group appeared (S, not in this version: no value). */
   ERROR_GROUP_NEW(Source.NONE, Unit.COUNT, false, Aggregation.SUM, Targets.APP_ONLY),
   /**

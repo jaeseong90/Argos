@@ -44,6 +44,19 @@ public final class ChannelMasking {
     }
   }
 
+  /**
+   * The host of a URL, lower case ({@code api.telegram.org}), or {@code ****} when the URL does not
+   * parse: the part of a Telegram API address that is shown (16 §8.6).
+   */
+  public static String hostOf(String url) {
+    try {
+      URI uri = new URI(url);
+      return uri.getHost() == null ? "****" : uri.getHost().toLowerCase(Locale.ROOT);
+    } catch (URISyntaxException | RuntimeException e) {
+      return "****";
+    }
+  }
+
   /** The masked recipients, comma separated. */
   public static String maskRecipients(List<String> recipients) {
     List<String> masked = new ArrayList<>(recipients.size());

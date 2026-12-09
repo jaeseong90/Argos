@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.argos.proto.v1.AgentEvent;
 import io.argos.proto.v1.AgentEventType;
+import io.argos.proto.v1.Heartbeat;
 import io.argos.server.session.InstanceStateStore.EventRow;
 import io.argos.server.session.InstanceStateStore.OpenInstance;
 import io.argos.server.session.InstanceStateStore.StateRow;
@@ -37,6 +38,16 @@ class InstanceStateTrackerTest {
     return f.connect(f.session(instance, 1, "1.4.0", "0123456789abcdef"));
   }
 
+  /** The detail JSON of the newest state event of {@code instance}. */
+  private String lastEvent(int instance) {
+    List<EventRow> events =
+        f.events().stream()
+            .filter(e -> e.type().equals("state") && e.instanceId() == instance)
+            .toList();
+    assertThat(events).isNotEmpty();
+    return events.get(events.size() - 1).detailJson();
+  }
+
   /**
    * The newest state row written for {@code instance}, after flushing the writer on this thread.
    *
@@ -55,19 +66,21 @@ class InstanceStateTrackerTest {
 
   @Test
   @DisplayName(
-      "T-SV-022 Hello UP, no heartbeat: STALE at 60 s, DOWN at 180 s, each a state event with session_lost; a reconnect is UP")
+      "T-SV-022, T-SV-386c,d Hello UP, no heartbeat: STALE at 12 s, DOWN at 20 s (C-320), each a"
+          + " state event with session_lost and cause heartbeat_missed; a reconnect is UP")
   void silenceTransitions() {
     AgentSession s = up(21);
     f.tracker.onHeartbeat(s, f.clock.millis(), 0);
     assertThat(lastRow(21).status()).isEqualTo("UP");
-    f.clock.advance(Duration.ofSeconds(59));
+    f.clock.advance(Duration.ofSeconds(11));
     f.tracker.tick();
     assertThat(f.tracker.state(21)).isEqualTo(InstanceState.UP);
     f.clock.advance(Duration.ofSeconds(1));
     f.tracker.tick();
     assertThat(f.tracker.state(21)).isEqualTo(InstanceState.STALE);
     assertThat(lastRow(21).status()).isEqualTo("STALE");
-    f.clock.advance(Duration.ofMinutes(2));
+    assertThat(lastRow(21).statusCause()).isEqualTo("heartbeat_missed");
+    f.clock.advance(Duration.ofSeconds(8));
     f.tracker.tick();
     assertThat(f.tracker.state(21)).isEqualTo(InstanceState.DOWN);
     assertThat(lastRow(21).status()).isEqualTo("DOWN");
@@ -82,7 +95,8 @@ class InstanceStateTrackerTest {
     assertThat(events).extracting(EventRow::type).containsOnly("state");
     assertThat(events.get(1).detailJson())
         .isEqualTo(
-            "{\"from\":\"UP\",\"to\":\"STALE\",\"reason\":\"session_lost\",\"reasons\":[\"session_lost\"]}");
+            "{\"from\":\"UP\",\"to\":\"STALE\",\"reason\":\"session_lost\",\"reasons\":[\"session_lost\"],"
+                + "\"cause\":\"heartbeat_missed\"}");
     assertThat(events.get(1).instanceId()).isEqualTo(21);
     assertThat(events.get(1).appId()).isEqualTo(7);
     assertThat(events.get(1).env()).isEqualTo("prod");
@@ -91,15 +105,35 @@ class InstanceStateTrackerTest {
   }
 
   @Test
-  @DisplayName("T-SV-022 a heartbeat of a STALE instance makes it UP at once")
+  @DisplayName(
+      "T-SV-022, T-SV-386h a heartbeat of a STALE instance makes it UP at once; its event says"
+          + " recovered_after_ms and confirmed_cause (gc_pause when the heartbeat's longest pause"
+          + " covers 60% of the gap, else unknown)")
   void heartbeatRecovers() {
     AgentSession s = up(22);
-    f.clock.advance(Duration.ofSeconds(70));
+    f.clock.advance(Duration.ofSeconds(14));
     f.tracker.tick();
     assertThat(f.tracker.state(22)).isEqualTo(InstanceState.STALE);
-    InstanceState ack = f.tracker.onHeartbeat(s, f.clock.millis(), 0);
+    f.clock.advance(Duration.ofSeconds(2));
+    InstanceState ack =
+        f.tracker.onHeartbeat(
+            s, f.clock.millis(), Heartbeat.newBuilder().setGcPauseMaxMs(9_600).build());
     assertThat(ack).isEqualTo(InstanceState.UP);
-    assertThat(f.changes.get(f.changes.size() - 1).from()).isEqualTo(InstanceState.STALE);
+    InstanceStateChange back = f.changes.get(f.changes.size() - 1);
+    assertThat(back.from()).isEqualTo(InstanceState.STALE);
+    assertThat(back.confirmedCause()).isEqualTo("gc_pause");
+    assertThat(lastEvent(22))
+        .contains("\"recovered_after_ms\":2000")
+        .contains("\"confirmed_cause\":\"gc_pause\"")
+        .contains("\"max_pause_ms\":9600");
+    // the 9.6 s pause is busy evidence now: the next silence is BUSY; a short pause recovers it
+    f.clock.advance(Duration.ofSeconds(13));
+    f.tracker.tick();
+    assertThat(f.tracker.state(22)).isEqualTo(InstanceState.BUSY);
+    f.clock.advance(Duration.ofSeconds(1));
+    f.tracker.onHeartbeat(s, f.clock.millis(), Heartbeat.newBuilder().setGcPauseMaxMs(100).build());
+    assertThat(f.changes.get(f.changes.size() - 1).confirmedCause()).isEqualTo("unknown");
+    assertThat(lastEvent(22)).contains("\"confirmed_cause\":\"unknown\"");
   }
 
   @Test
@@ -201,7 +235,9 @@ class InstanceStateTrackerTest {
 
   @Test
   @DisplayName(
-      "WO-22 restore: instances left UP by the previous run count as last seen at the start, STALE 60 s and DOWN 180 s later")
+      "T-SV-389a,b,c restore: instances left UP by the previous run keep their stored state for the"
+          + " 60 s startup grace and are DOWN (no_reconnect_after_restart) after it, never STALE;"
+          + " a reconnect inside the grace is UP")
   void restore() {
     long start = f.clock.millis();
     f.tracker.restore(
@@ -213,14 +249,20 @@ class InstanceStateTrackerTest {
     assertThat(f.tracker.state(41)).isEqualTo(InstanceState.UP);
     assertThat(f.tracker.state(42)).isEqualTo(InstanceState.WARN);
     assertThat(f.tracker.state(43)).isEqualTo(InstanceState.DOWN);
-    f.clock.advance(Duration.ofMinutes(1));
+    f.clock.advance(Duration.ofSeconds(59));
     f.tracker.tick();
-    assertThat(f.tracker.state(41)).isEqualTo(InstanceState.STALE);
+    assertThat(f.tracker.state(41)).as("held for the startup grace").isEqualTo(InstanceState.UP);
+    assertThat(f.tracker.state(42)).isEqualTo(InstanceState.WARN);
     f.connect(f.session(42, 1, "1.4.0", "0123456789abcdef"));
     assertThat(f.tracker.state(42)).isEqualTo(InstanceState.UP);
-    f.clock.advance(Duration.ofMinutes(2));
+    f.clock.advance(Duration.ofSeconds(1));
     f.tracker.tick();
     assertThat(f.tracker.state(41)).isEqualTo(InstanceState.DOWN);
+    assertThat(f.changes)
+        .filteredOn(c -> c.instanceId() == 41)
+        .extracting(c -> c.from() + ">" + c.to() + ":" + c.cause())
+        .containsExactly("UP>DOWN:no_reconnect_after_restart");
+
     assertThat(f.rows())
         .filteredOn(r -> r.instanceId() == 41)
         .extracting(StateRow::lastSeenAt)
@@ -234,7 +276,7 @@ class InstanceStateTrackerTest {
   void storeOutage() {
     f.store.failing = true;
     AgentSession s = up(51);
-    f.clock.advance(Duration.ofMinutes(1));
+    f.clock.advance(Duration.ofSeconds(12));
     f.tracker.tick();
     assertThat(f.writer.flush()).isFalse();
     assertThat(f.tracker.state(51)).isEqualTo(InstanceState.STALE);

@@ -22,6 +22,9 @@ dependencies {
   testImplementation(project(":agent:agent-bootstrap"))
   // Advice tests run against the real tracer and pool registry.
   testImplementation(project(":agent:agent-core"))
+  // JDBC resource tracking over the real pools (10 §20.1, T-AG-112): the JDBC module's advice is
+  // inlined next to the pool module's (JdbcResourcePoolTest).
+  testImplementation(project(":agent:agent-instrumentation:jdbc"))
   testImplementation(platform(libs.sample.boot2.bom))
   testImplementation(libs.sample.hikari)
   testImplementation(libs.sample.tomcat.jdbc)
@@ -29,3 +32,18 @@ dependencies {
   testImplementation(libs.sample.h2)
   testRuntimeOnly(libs.sample.spring.jcl)
 }
+
+// T-AG-112 (10 §20.1): the JDBC resource tracking over the real pools also on JDK 17.
+val testJdk17 =
+  tasks.register<Test>("testJdk17") {
+    description = "Runs JdbcResourcePoolTest on JDK 17 (T-AG-112)."
+    group = "verification"
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    filter { includeTestsMatching("*JdbcResourcePoolTest") }
+    shouldRunAfter(tasks.named("test"))
+  }
+
+tasks.named("check") { dependsOn(testJdk17) }

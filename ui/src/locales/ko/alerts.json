@@ -35,7 +35,11 @@
     "channelType": {
       "webhook": "웹훅",
       "slack": "Slack",
-      "email": "이메일"
+      "email": "이메일",
+      "teams": "Microsoft Teams",
+      "telegram": "Telegram",
+      "snmpTrap": "SNMP 트랩",
+      "webhookTemplate": "웹훅(본문 템플릿)"
     },
     "deliveryError": {
       "connectTimeout": "연결 시간 초과",
@@ -54,7 +58,14 @@
       "destinationBlocked": "차단된 목적지",
       "secretUnavailable": "비밀값 사용 불가(마스터 키 없음)",
       "noSigningKey": "서명 키 없음",
-      "other": "실패({{code}})"
+      "other": "실패({{code}})",
+      "unexpectedStatus": "예상하지 않은 응답 상태",
+      "telegramNotOk": "Telegram이 메시지를 받지 않았습니다",
+      "successMatchFailed": "응답에 성공 문자열이 없습니다",
+      "renderedTooLong": "렌더한 본문이 16KiB를 넘습니다",
+      "informTimeout": "SNMP 수신기가 inform에 응답하지 않았습니다",
+      "informError": "SNMP 수신기가 inform에 오류로 응답했습니다",
+      "snmpUnavailable": "이 서버에서 SNMP 송신을 쓸 수 없습니다"
     },
     "metricTarget": "메트릭 쿼리"
   },
@@ -236,7 +247,7 @@
     },
     "empty": {
       "title": "알림 채널이 아직 없습니다.",
-      "descriptionAdmin": "웹훅·Slack·이메일 채널을 추가한 뒤 알림 규칙에서 고르세요.",
+      "descriptionAdmin": "웹훅·Slack·이메일·Teams·Telegram·SNMP 트랩·본문 템플릿 웹훅 채널을 추가한 뒤 알림 규칙에서 고르세요.",
       "descriptionReadOnly": "관리자에게 알림 채널 추가를 요청하세요."
     },
     "test": {
@@ -283,7 +294,22 @@
       "target": "목적지가 올바르지 않습니다.",
       "name": "올바른 이름을 입력하세요.",
       "secret": "비밀값은 출력 가능한 문자 32~256자여야 합니다.",
-      "allowHttp": "이 채널 종류는 평문 http를 쓸 수 없습니다."
+      "allowHttp": "이 채널 종류는 평문 http를 쓸 수 없습니다.",
+      "required": "필수 항목입니다.",
+      "notAllowed": "허용하지 않는 설정입니다(보안이 약함).",
+      "invalidJson": "템플릿이 JSON으로 렌더되지 않습니다.",
+      "invalidForm": "템플릿이 form 본문(name=value&...)으로 렌더되지 않습니다.",
+      "invalidSyntax": "{{plain}}와 {{cut}}만 쓸 수 있고, 여는 중괄호 두 개는 항상 변수를 열어야 합니다.",
+      "variableOutsideString": "JSON에서는 변수를 문자열(\"...\") 안에 두세요.",
+      "unknownVariable": "알 수 없는 변수: {{name}}",
+      "templateTooLong": "템플릿이 8KiB를 넘습니다.",
+      "renderedTooLong": "가장 긴 값으로 렌더하면 본문이 16KiB를 넘습니다. |N으로 변수를 줄이세요.",
+      "tooManyHeaders": "헤더는 10개까지입니다.",
+      "forbiddenHeader": "설정할 수 없는 헤더입니다: {{name}}",
+      "variableNotAllowed": "URL과 헤더에는 변수를 쓸 수 없습니다.",
+      "header": "헤더 {{name}}을(를) 확인하세요.",
+      "passphraseShort": "8자 이상으로 입력하세요.",
+      "value": "올바르지 않은 값입니다."
     },
     "blocked": {
       "scheme": "거부됨: https URL을 쓰세요(http는 서버가 허용할 때만).",
@@ -297,7 +323,8 @@
       "uniqueLocal": "거부됨: IPv6 고유 로컬 주소는 차단됩니다.",
       "sharedAddress": "거부됨: 공유 주소 대역(100.64.0.0/10)은 차단됩니다.",
       "specialPurpose": "거부됨: 특수 목적 주소는 차단됩니다.",
-      "other": "거부됨: 허용되지 않은 목적지입니다."
+      "other": "거부됨: 허용되지 않은 목적지입니다.",
+      "invalidHost": "거부됨: 호스트나 포트가 올바르지 않습니다."
     },
     "secret": {
       "title": "서명 비밀값",
@@ -309,7 +336,75 @@
       "close": "완료",
       "previousValid": "이전 키는 {{time}}까지 함께 서명합니다."
     },
-    "description": "알림을 보낼 곳(웹훅·Slack·이메일)입니다. 실제 알림이 나기 전에 테스트 전송으로 확인하세요."
+    "description": "알림을 보낼 곳(웹훅·Slack·이메일·Teams·Telegram·SNMP 트랩·문자·메신저 중계기)입니다. 실제 알림이 오기 전에 테스트 전송으로 확인하세요.",
+    "warning": {
+      "short": "경고",
+      "snmpV2c": "SNMPv2c는 커뮤니티를 네트워크에 평문으로 보냅니다. authPriv SNMPv3를 권장합니다.",
+      "snmpSha1": "SHA-1은 약한 인증 방식입니다. SHA-256 이상을 권장합니다.",
+      "snmpAuthNoPriv": "authNoPriv는 알림 내용을 암호화하지 않고 보냅니다. authPriv를 권장합니다.",
+      "other": "경고: {{code}}"
+    },
+    "form": {
+      "teamsHelp": "Teams 워크플로(또는 이전 커넥터)의 웹훅 URL을 붙여 넣으세요. https만 됩니다.",
+      "botToken": "봇 토큰",
+      "botTokenHelp": "봇의 토큰입니다. 암호화해 저장하고 다시 보여 주지 않습니다.",
+      "secretKeepHelp": "비워 두면 저장된 값을 그대로 씁니다.",
+      "chatId": "채팅 ID",
+      "chatIdHelp": "숫자 채팅 ID(그룹은 -100으로 시작) 또는 @채널이름.",
+      "apiBase": "Bot API 주소(고급)",
+      "apiBaseHelp": "비워 두면 공식 주소를 씁니다. 자체 Bot API 서버도 같은 목적지 검사를 받습니다.",
+      "silentWarn": "경고는 알림음 없이 보내기",
+      "host": "수신기 호스트",
+      "port": "UDP 포트",
+      "version": "SNMP 버전",
+      "pdu": "통지 방식",
+      "pduTrap": "트랩",
+      "pduInform": "인폼(수신 확인)",
+      "community": "커뮤니티",
+      "user": "사용자",
+      "securityLevel": "보안 수준",
+      "authPriv": "인증과 암호화(authPriv)",
+      "authNoPriv": "인증만(authNoPriv)",
+      "authProtocol": "인증 방식",
+      "authPassphrase": "인증 암호",
+      "privProtocol": "암호화 방식",
+      "privPassphrase": "암호화 암호",
+      "passphraseHelp": "8자 이상.",
+      "weak": "{{name}}(약함)",
+      "contextName": "컨텍스트 이름(선택)",
+      "baseOid": "기준 OID(고급)",
+      "baseOidHelp": "통지와 변수가 이 OID 아래에 정의됩니다(MIB 참고).",
+      "engineId": "이 서버의 SNMP 엔진 ID",
+      "engineIdAfterSave": "채널을 저장하면 표시됩니다.",
+      "engineIdCopy": "엔진 ID",
+      "engineIdHelp": "SNMPv3 트랩을 받으려면 수신기에 이 엔진 ID로 사용자를 등록하세요.",
+      "mibDownload": "MIB 내려받기",
+      "method": "메서드",
+      "contentType": "본문 형식",
+      "contentTypeForm": "form(name=value)",
+      "contentTypeText": "일반 텍스트",
+      "headers": "헤더",
+      "headerName": "헤더 이름",
+      "headerValue": "헤더 값",
+      "headerSecret": "비밀",
+      "headerRemove": "삭제",
+      "headerAdd": "헤더 추가",
+      "headersHelp": "10개까지. 토큰은 '비밀'로 표시한 헤더에 넣으세요. 암호화해 저장하고 다시 보여 주지 않습니다. 헤더에는 변수를 쓸 수 없습니다.",
+      "secretKept": "저장됨(비워 두면 유지)",
+      "bodyTemplate": "본문 템플릿",
+      "bodyTemplateHelp": "값은 {{plain}}, N자로 자르려면 {{cut}}을 씁니다. 값은 고른 형식에 맞게 이스케이프됩니다.",
+      "insertVariable": "변수 넣기:",
+      "relayHelpTitle": "문자·메신저 중계기 연결",
+      "relayHelp": "대부분의 문자·메신저 중계기는 받는 사람과 본문을 담은 JSON 또는 form 요청을 받습니다. 중계기 API의 형식을 옮기고, API 키는 비밀 헤더에 넣고, 미리보기로 결과를 확인하세요.",
+      "exampleJson": "예시(JSON):",
+      "exampleForm": "예시(form):",
+      "preview": "미리보기",
+      "previewHelp": "견본 값으로 렌더했고 보내지 않았습니다({{bytes}}바이트):",
+      "perItem": "알림마다 요청 1건(통지당 최대 20건)",
+      "successMatch": "성공 문자열(선택)",
+      "successMatchHelp": "넣으면 응답에 이 문자열이 있을 때만 전송 성공으로 셉니다.",
+      "sign": "X-Argos-Signature로 요청 서명"
+    }
   },
   "rules": {
     "list": {
@@ -481,6 +576,12 @@
       "argos_server_tls_cert_expiry_days": "수집기 인증서 만료",
       "agent_token_expiry_days": "에이전트 토큰 만료",
       "instance_state": "인스턴스 장애",
+      "instance_busy": "인스턴스 바쁨",
+      "jdbc_connection_leaks": "JDBC 커넥션 누수",
+      "jdbc_commit_missing": "커밋 없이 반납된 쓰기",
+      "jdbc_statement_leaks": "닫지 않은 JDBC Statement",
+      "jdbc_fetch_excess": "과다 JDBC fetch",
+      "jdbc_connections_held_long": "오래 쥔 JDBC 커넥션",
       "error_group_new": "새 에러 그룹",
       "log_errors": "분당 에러 로그 수",
       "jvm_crashes": "JVM 비정상 종료 수",

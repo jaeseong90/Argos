@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  SIGNABLE_CHANNEL_TYPES,
   deleteChannel,
   isConflict,
   rotateSigningKey,
@@ -35,7 +36,7 @@ import { useFormat } from '../../../i18n/format';
 import { useCan } from '../../../state/permissions';
 import { MISSING_DASH } from '../../../utils/missing';
 import { AlertDialog } from '../common/AlertDialog';
-import { channelTypeLabel, deliveryErrorLabel } from '../common/labels';
+import { channelTypeLabel, channelWarningLabel, deliveryErrorLabel } from '../common/labels';
 import { useChannelsQuery } from '../history/data';
 
 import { ChannelEditor } from './ChannelEditor';
@@ -152,7 +153,7 @@ export function AlertChannelsPage() {
       id: 'type',
       header: t('alerts:channels.column.type'),
       value: (row) => row.type,
-      width: 88,
+      width: 112,
       render: (row) => channelTypeLabel(t, row.type),
     },
     {
@@ -170,7 +171,22 @@ export function AlertChannelsPage() {
       width: 200,
       grow: 1,
       render: (row) => (
-        <SafeText value={row.target_masked} mono data-testid="alert-channel-target-masked" />
+        <span className="alerts-target-cell">
+          <SafeText value={row.target_masked} mono data-testid="alert-channel-target-masked" />
+          {row.warnings.map((code) => (
+            // Save warnings (docs/16 §8.7): an SNMP v2c community travels in clear text, SHA-1,
+            // authNoPriv.
+            <span
+              key={code}
+              className="alerts-warning-chip"
+              title={channelWarningLabel(t, code)}
+              data-testid="alert-channel-warning"
+              data-code={code}
+            >
+              {t('alerts:channels.warning.short')}
+            </span>
+          ))}
+        </span>
       ),
     },
     {
@@ -229,7 +245,7 @@ export function AlertChannelsPage() {
                 },
                 'data-testid': 'alert-channel-edit',
               },
-              ...(row.type === 'webhook'
+              ...(SIGNABLE_CHANNEL_TYPES.includes(row.type)
                 ? [
                     {
                       label: t('alerts:channels.action.rotate'),

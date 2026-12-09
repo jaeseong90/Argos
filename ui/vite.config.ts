@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import react from '@vitejs/plugin-react';
-import type { Plugin } from 'vite';
+import { searchForWorkspaceRoot, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // SemVer 2.0.0 (DSN-19-10: one version for agent, server and UI).
@@ -139,6 +140,17 @@ export default defineConfig({
   preview: {
     headers: { 'Content-Security-Policy': PREVIEW_CSP },
   },
+  server: {
+    fs: {
+      // The SNMP trap channel's MIB (docs/snmp, ADR-0011 C-317) is bundled as text from the
+      // repository (NewChannelFields, `?raw`): the dev server and Vitest may read that one folder
+      // outside ui/ as well (the build reads it anyway).
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        fileURLToPath(new URL('../docs/snmp', import.meta.url)),
+      ],
+    },
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -156,6 +168,10 @@ export default defineConfig({
     },
   },
   test: {
+    // No file-system module cache: it keys transformed modules by their own source, so an
+    // import.meta.glob over the locale folders (src/i18n/eagerResources.ts, lazyBackend.ts) keeps a
+    // stale expansion after a locale file is added or removed (ADR-0011 C-306, DBM-UI follow-up).
+    fsModuleCache: false,
     // The JUnit file feeds the traceability report (WO-53, test/README.md section 6): classname is
     // the test file path, name the describe/test titles. Built into Vitest (no extra dependency).
     // Vitest adds its GitHub Actions annotations only when no reporter is configured; keep them.
@@ -172,12 +188,17 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.{ts,tsx}'],
           setupFiles: ['./test/setup.ts'],
+          // Page tests render a whole screen in jsdom; with some 4,000 tests on all cores a few of
+          // them (dashboard, transaction actions, configuration) passed alone but ran past the
+          // 5 s default. Only the time limit changes, no assertion (ADR-0011 C-307, NDM-UI).
+          testTimeout: 15_000,
         },
       },
       {
         test: {
           name: 'tooling',
           environment: 'node',
+          fsModuleCache: false,
           // perf/ and e2e/: helpers of the Playwright suites (trace analysis, statistics, server).
           include: [
             'scripts/**/*.test.mjs',

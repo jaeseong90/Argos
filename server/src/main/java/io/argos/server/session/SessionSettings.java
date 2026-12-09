@@ -38,10 +38,11 @@ public record SessionSettings(
   public static final Duration HELLO_TIMEOUT = Duration.ofSeconds(10);
 
   /**
-   * Heartbeat intervals without any agent message after which the server closes a session with
-   * {@code IDLE_TIMEOUT} (11 open item 6, ADR-0002 C-19: 3 × 30 s = 90 s).
+   * The default {@code argos.collector.session-idle-timeout}: a session without any agent message
+   * this long is closed with {@code IDLE_TIMEOUT} (11 open item 6, C-19; fixed since ADR-0011
+   * C-320, no longer 3 heartbeat intervals: it must outlast {@code busy-max}).
    */
-  public static final int IDLE_HEARTBEATS = 3;
+  public static final java.time.Duration DEFAULT_IDLE_TIMEOUT = java.time.Duration.ofSeconds(90);
 
   /** The environment of a Hello with an empty {@code env} (11 §4.2). */
   public static final String DEFAULT_ENV = "default";

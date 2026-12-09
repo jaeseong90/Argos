@@ -29,16 +29,23 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiresRole(Role.VIEWER)
 public class AppsController {
 
-  private static final Set<String> STATES = Set.of("UP", "DOWN", "STALE", "WARN");
+  private static final Set<String> STATES = Set.of("UP", "DOWN", "STALE", "WARN", "BUSY");
 
   private static final String STATE_NOTE =
-      " Instance state (12 §4.2): UP while heartbeats arrive, STALE after 60 s without a"
-          + " heartbeat, DOWN after 180 s without one, 5 minutes after the agent's shutdown"
-          + " message without a reconnect, or when never connected since the server started; WARN"
-          + " while up with a clock offset of 1 s or more, drops in the last 5 minutes, the lowest"
-          + " accepted agent version, a disabled module, the kill switch on, a configuration hash"
-          + " that differs from the application's majority or a leaked-context count in the last"
-          + " 5 minutes. instances_up counts the instances in UP or WARN.";
+      " Instance state (12 §4.2, ADR-0011 C-320): UP while heartbeats arrive; STALE (shown as"
+          + " 'Suspected down') at once when the session stream ends without the agent's shutdown"
+          + " message, or after 12 s without a heartbeat and without busy evidence; BUSY after 12 s"
+          + " without a heartbeat while a long GC pause, a full heap after GC, a high GC time"
+          + " share, a stalled watch tick or a heap dump or GC command shows the JVM is paused;"
+          + " DOWN 15 s after the stream end, after 20 s without a heartbeat (60 s while BUSY),"
+          + " 5 minutes after the agent's shutdown message without a reconnect, or 60 s after a"
+          + " server start without a reconnect; WARN while up with a clock offset of 1 s or more,"
+          + " drops in the last 5 minutes, the lowest accepted agent version, a disabled module,"
+          + " the kill switch on, a configuration hash that differs from the application's"
+          + " majority, a leaked-context count in the last 5 minutes or 5 suspected-down or busy"
+          + " periods within 10 minutes. state_cause names the cause of STALE, BUSY and DOWN."
+          + " Worst first: DOWN > STALE > BUSY > WARN > UP; instances_up counts the instances in UP"
+          + " or WARN.";
 
   private final AppsService apps;
   private final AppScope scope;
@@ -105,7 +112,7 @@ public class AppsController {
       summary = "The instances of an application",
       description =
           "At most 1,000 instances by name; archived ones only with archived=true. state filters"
-              + " by UP, DOWN, STALE or WARN. drops_24h is the agent's argos_agent_dropped_total"
+              + " by UP, DOWN, STALE, WARN or BUSY. drops_24h is the agent's argos_agent_dropped_total"
               + " increase of the last 24 h (null when the agent reported no such series or"
               + " ClickHouse cannot answer); modules_disabled lists the modules the agent"
               + " reported disabled since it started (null for an instance the server has not"
@@ -115,7 +122,7 @@ public class AppsController {
   @ArgosSource({"postgres:instances", "memory:sessions", "metric", "metric_1m"})
   public ResponseEnvelope<List<AppViews.Instance>> instances(
       @PathVariable("appId") int appId,
-      @Parameter(description = "UP, DOWN, STALE or WARN")
+      @Parameter(description = "UP, DOWN, STALE, WARN or BUSY")
           @RequestParam(value = "state", required = false)
           String state,
       @RequestParam(value = "archived", required = false, defaultValue = "false")

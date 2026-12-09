@@ -309,11 +309,23 @@ public interface EntityStore {
   void replaceAdminTags(long entityId, Map<String, String> tags, Instant now);
 
   /**
-   * Replaces the database entities of a team, in one transaction.
+   * Replaces the database entities of a team, in one transaction. Only rows of database entities
+   * are removed: the team's network devices (assigned on the device, ADR-0011 C-307 PD-5) stay.
    *
    * @return false when the team does not exist
    */
   boolean replaceTeamEntities(UUID teamId, Set<Long> entityIds, @Nullable UUID actor);
+
+  /**
+   * Replaces the teams one entity is assigned to (a network device, ADR-0011 C-307 PD-5), in one
+   * transaction: rows of other teams are removed, the new ones added (when the entity row exists).
+   *
+   * @return the requested teams that do not exist; nothing is written when it is not empty
+   */
+  Set<UUID> replaceEntityTeams(long entityId, Set<UUID> teamIds, @Nullable UUID actor);
+
+  /** Every team's id and name (at most {@code max}, by name ignoring case). */
+  List<TeamInfo> teams(int max);
 
   /**
    * Adds (or moves) an alias and, when an entity existed under the alias key, moves its relations

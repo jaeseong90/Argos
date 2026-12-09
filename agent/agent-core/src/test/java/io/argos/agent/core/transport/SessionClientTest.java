@@ -314,7 +314,9 @@ class SessionClientTest {
   }
 
   @Test
-  @DisplayName("10 §10.2: a lost stream reconnects at 1 s, 2 s, 4 s ...; a new session resets it")
+  @DisplayName(
+      "10 §10.2: failed connects retry at 1 s, 2 s, 4 s ... 30 s; a new session resets it and its"
+          + " loss starts the fast steps (T-AG-125a, C-320)")
   void reconnectBackoff() {
     started();
     long[] delays = {1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000};
@@ -327,7 +329,108 @@ class SessionClientTest {
     opener.last().server(accepted(7, "session-1"));
     opener.last().close(Status.UNAVAILABLE);
     assertThat(lost).isEqualTo(1);
-    assertThat(loop.nextDelay()).isEqualTo(1_000);
+    // ADR-0011 C-320 (10 §20.3): the loss of an established session starts the fast steps (was
+    // 1,000 ms, the first normal step, before the liveness change).
+    assertThat(loop.nextDelay()).isEqualTo(500);
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-AG-125a,b an established session that ends unexpectedly reconnects at 0.5, 1, 2, 4, 8 s,"
+          + " then every 8 s for 10 minutes of waits, then 16 s and the 30 s cap; a new session"
+          + " resets it")
+  void fastReconnect() {
+    establishedClient();
+    opener.last().close(Status.UNAVAILABLE);
+    long[] first = {500, 1_000, 2_000, 4_000, 8_000, 8_000, 8_000};
+    long waited = 0;
+    for (int i = 0; i < first.length; i++) {
+      assertThat(loop.nextDelay()).as("attempt %d", i).isEqualTo(first[i]);
+      loop.advance(first[i]);
+      waited += first[i];
+      opener.last().close(Status.UNAVAILABLE);
+    }
+    while (waited < Backoff.FAST_WINDOW_MILLIS) {
+      assertThat(loop.nextDelay()).isEqualTo(8_000);
+      loop.advance(8_000);
+      waited += 8_000;
+      opener.last().close(Status.UNAVAILABLE);
+    }
+    assertThat(loop.nextDelay()).as("after 10 minutes").isEqualTo(16_000);
+    loop.advance(16_000);
+    opener.last().close(Status.UNAVAILABLE);
+    assertThat(loop.nextDelay()).isEqualTo(30_000);
+    loop.advance(30_000);
+    opener.last().server(accepted(7, "session-2"));
+    opener.last().close(Status.UNAVAILABLE);
+    assertThat(loop.nextDelay()).as("a new session's loss starts over").isEqualTo(500);
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-AG-125d SessionClose LIVENESS_TIMEOUT (the server judged the instance DOWN) reconnects on"
+          + " the fast steps; T-AG-125c SERVER_SHUTDOWN keeps retry_after and the normal step")
+  void livenessTimeoutClose() {
+    SessionClient client = establishedClient();
+    opener.last().server(close(CloseReason.LIVENESS_TIMEOUT, 0));
+    assertThat(client.established()).isFalse();
+    assertThat(stoppedCalls).isZero();
+    assertThat(loop.nextDelay()).isEqualTo(500);
+    loop.advance(500);
+    assertThat(opener.streams).hasSize(2);
+    opener.last().server(accepted(7, "session-2"));
+    opener.last().server(close(CloseReason.SERVER_SHUTDOWN, 0));
+    assertThat(loop.nextDelay()).as("normal step, not the fast one").isEqualTo(1_000);
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-AG-121a,b the heartbeat follows heartbeat_interval_s: 5 s from a current server, 30 s from"
+          + " an older one")
+  void heartbeatInterval() {
+    started();
+    FakeStream stream = opener.last();
+    stream.server(accepted(7, "session-1", 30));
+    loop.advance(29_999);
+    assertThat(stream.sentOf(AgentMessage.BodyCase.HEARTBEAT)).isEmpty();
+    loop.advance(1);
+    assertThat(stream.sentOf(AgentMessage.BodyCase.HEARTBEAT)).hasSize(1);
+    stream.close(Status.UNAVAILABLE);
+    loop.advance(500);
+    FakeStream next = opener.last();
+    next.server(accepted(7, "session-2", 5));
+    loop.advance(5_000);
+    assertThat(next.sentOf(AgentMessage.BodyCase.HEARTBEAT)).hasSize(1);
+  }
+
+  @Test
+  @Tag("req:C-320")
+  @DisplayName(
+      "T-AG-124a,c heartbeatNow sends a heartbeat with early = true on the loop and restarts the"
+          + " period; nothing without a session")
+  void earlyHeartbeat() {
+    SessionClient client = started();
+    client.heartbeatNow();
+    loop.run();
+    FakeStream stream = opener.last();
+    assertThat(stream.sentOf(AgentMessage.BodyCase.HEARTBEAT)).as("no session yet").isEmpty();
+    stream.server(accepted(7, "session-1", 5));
+    loop.advance(3_000);
+    client.heartbeatNow();
+    loop.run();
+    java.util.List<AgentMessage> sent = stream.sentOf(AgentMessage.BodyCase.HEARTBEAT);
+    assertThat(sent).hasSize(1);
+    assertThat(sent.get(0).getHeartbeat().getEarly()).isTrue();
+    assertThat(sent.get(0).getHeartbeat().getActiveTransactions()).isEqualTo(3);
+    loop.advance(4_999);
+    assertThat(stream.sentOf(AgentMessage.BodyCase.HEARTBEAT)).as("period restarted").hasSize(1);
+    loop.advance(1);
+    java.util.List<AgentMessage> after = stream.sentOf(AgentMessage.BodyCase.HEARTBEAT);
+    assertThat(after).hasSize(2);
+    assertThat(after.get(1).getHeartbeat().getEarly()).isFalse();
   }
 
   @Test

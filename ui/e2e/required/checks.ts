@@ -34,6 +34,7 @@ import { ALERTS_CHECKS } from './alertsChecks';
 import { DASHBOARD_CHECKS } from './dashboardChecks';
 import { DUMPS_CHECKS } from './dumpsChecks';
 import { INSTANCE_CHECKS } from './instanceChecks';
+import { NDM_CHECKS } from './ndmChecks';
 import { OVERVIEW_CHECKS } from './overviewChecks';
 import { SEARCH_CHECKS } from './searchChecks';
 import { STATS_CHECKS } from './statsChecks';
@@ -377,4 +378,6 @@ export const CHECKS: Readonly<Record<string, Check>> = {
   // §9.12.
   ...ADMIN_CHECKS,
   ...SEARCH_CHECKS,
+  // The network device screens (ADR-0011 C-307): docs/05 §2.12 (proposed), docs/24 §12.
+  ...NDM_CHECKS,
 };

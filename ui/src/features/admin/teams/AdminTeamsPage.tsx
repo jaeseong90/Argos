@@ -3,11 +3,12 @@
 // Teams `/admin/teams` (docs/15 §9.10, docs/14 §4.14, ADR-0010 C-284): the teams with their member
 // and service counts; create, rename, delete; the selected team's members (a user may be in several
 // teams), its services (applications and application groups, as the grants of a user with selected
-// access) and its notification settings (the notification lane's tab). A member with selected
-// access sees its personal grants plus the services of its teams; a change of members or services
-// ends the sessions of the members whose applications change (the server decides). Administrators
-// only (`users.manage`). Team names, descriptions, user names and group names are typed strings:
-// SafeText only, never a `title` attribute (ADR-0010 C-283 (3)).
+// access), its databases with the number of its network devices (read only: a device names its
+// teams, ADR-0011 C-307 PD-5) and its notification settings (the notification lane's tab). A
+// member with selected access sees its personal grants plus the services of its teams; a change of
+// members or services ends the sessions of the members whose applications change (the server
+// decides). Administrators only (`users.manage`). Team names, descriptions, user names and group
+// names are typed strings: SafeText only, never a `title` attribute (ADR-0010 C-283 (3)).
 //
 // Look (docs/15 §13.1, ADR-0010 C-271, C-283): the shared page header, the team table in a card
 // with the name search in its toolbar, the selected team in a second card with WAI-ARIA tabs.
@@ -52,6 +53,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { AppAccessField, type AccessDraft } from '../users/AppAccessField';
 
 import { TeamDatabasesTab } from './TeamDatabasesTab';
+import { TeamNetworkDevices } from './TeamNetworkDevices';
 import { TeamNotificationsTab } from './TeamNotificationsTab';
 
 import '../../../components/controls.css';
@@ -584,7 +586,10 @@ function TeamDetailCard({
           ) : tab === 'services' ? (
             <ServicesTab detail={detail} onEdit={onEditServices} />
           ) : tab === 'databases' ? (
-            <TeamDatabasesTab teamId={team.id} />
+            <>
+              <TeamDatabasesTab teamId={team.id} />
+              <TeamNetworkDevices team={team} />
+            </>
           ) : (
             <TeamNotificationsTab teamId={team.id} />
           )}

@@ -211,8 +211,9 @@ public final class MetricCollector {
 
   /**
    * The GC events of this collection ({@link GcEvents}): the listener is installed at the first
-   * collection with {@code metrics.gc-events.enabled} (read from the configuration in force each
-   * time), the waiting events go through the minute cap. Never throws.
+   * collection whatever {@code metrics.gc-events.enabled} says (it also feeds the heartbeat's
+   * liveness signals, 10 §20.3, ADR-0011 C-320); events are queued only with that setting on (read
+   * from the configuration in force each time) and go through the minute cap. Never throws.
    */
   private List<GcEvent> gcEvents(long gridTsMs) {
     try {
@@ -220,14 +221,11 @@ public final class MetricCollector {
       boolean enabled = config == null || config.gcEventsEnabled();
       GcEvents events = gc;
       if (events == null) {
-        if (!enabled) {
-          return new ArrayList<GcEvent>(0);
-        }
         events = new GcEvents(gcNames);
         gc = events;
       }
       events.enabled(enabled);
-      if (enabled && !events.installed() && !events.unavailable()) {
+      if (!events.installed() && !events.unavailable()) {
         events.install();
       }
       long intervalMs =
@@ -300,6 +298,13 @@ public final class MetricCollector {
           long max = Math.max(pool.active(), peak == null ? -1L : peak.longValue());
           positive(POOL_ACTIVE_MAX, "pool", name, max);
         }
+      } catch (Throwable ignored) {
+        // Missing this time.
+      }
+      try {
+        // 10 §20.1, C-310: jdbc_resource_issues_total{kind,pool}, jdbc_connections_held_long{pool}
+        // and the tracker's own counters (argos_agent_jdbc_track_overflow_total, ...).
+        values(tracer.jdbcLeaks().metrics());
       } catch (Throwable ignored) {
         // Missing this time.
       }

@@ -95,7 +95,11 @@ public final class Reconciler {
       String source = ConsistencyChecks.physical(spec.source(), aliases);
       if (!existing.contains(table) || !existing.contains(source)) {
         skipped.add(table + ": table missing");
-      } else if (!covered(day, spec.retentionKey())) {
+      } else if (!covered(day, spec.retentionKey())
+          || (spec.bucket() == ConsistencyChecks.Bucket.MINUTE
+              && spec.source().startsWith("dbm_")
+              && !coveredDays(day, RollupRebuilder.DBM_RAW_DAYS))) {
+        // DBM raw tables keep a fixed 15-day TTL whatever raw-days says (ADR-0011 C-306).
         skipped.add(table + ": outside retention." + spec.retentionKey());
       } else {
         specs.add(spec);
@@ -181,11 +185,12 @@ public final class Reconciler {
   }
 
   private boolean covered(LocalDate day, String retentionKey) {
+    return coveredDays(day, params.retention(retentionKey));
+  }
+
+  private boolean coveredDays(LocalDate day, int days) {
     Instant now = clock.instant();
-    return day.plusDays(params.retention(retentionKey))
-        .atStartOfDay(ZoneOffset.UTC)
-        .toInstant()
-        .isAfter(now);
+    return day.plusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().isAfter(now);
   }
 
   private Set<String> mismatching(Map<Spec, Map<Integer, Mismatch>> results) {

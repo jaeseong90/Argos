@@ -33,7 +33,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>Rules besides the annotations: {@code web.public-url} is an absolute http(s) URL without user
  * information; {@code clickhouse.url} is an http(s) URL; every duration is positive; retention
- * values are whole days; {@code collector.heartbeat-interval < stale-after < down-after}; {@code
+ * values are whole days; the collector liveness rules of 12 §4.2 ({@link #livenessRules}); {@code
  * wal.segment-bytes <= max-bytes}; {@code writer.flush-rows <= queue-rows}; {@code
  * auth.password.min-length <= max-length}; {@code auth.refresh-idle-ttl <= refresh-max-ttl}; {@code
  * ops.disk.warn-ratio < emergency-ratio < stop-ratio}; {@code ops.emergency.target-ratio <
@@ -54,6 +54,15 @@ public class ConfigValidation implements StartupPhase {
 
   /** Shortest audit retention (ADR-0010 C-116; {@code audit_logs_maintain_partitions}, V014). */
   public static final int MIN_AUDIT_RETENTION_DAYS = 90;
+
+  /** 12 §4.2: the smallest heartbeat interval. */
+  static final Duration MIN_HEARTBEAT_INTERVAL = Duration.ofSeconds(2);
+
+  /** 12 §4.2: the smallest {@code down-after-close}. */
+  static final Duration MIN_DOWN_AFTER_CLOSE = Duration.ofSeconds(5);
+
+  /** 12 §4.2: the smallest {@code startup-grace} (an older agent's backoff cap plus jitter). */
+  static final Duration MIN_STARTUP_GRACE = Duration.ofSeconds(30);
 
   private final ArgosProperties properties;
   private final Validator validator;
@@ -176,14 +185,7 @@ public class ConfigValidation implements StartupPhase {
           new Violation(
               "argos.privacy.deletion.max-range", "must be whole days between 1d and 31d"));
     }
-    var c = p.collector();
-    if (!(c.heartbeatInterval().compareTo(c.staleAfter()) < 0)) {
-      out.add(
-          new Violation("argos.collector.stale-after", "must be longer than heartbeat-interval"));
-    }
-    if (!(c.staleAfter().compareTo(c.downAfter()) < 0)) {
-      out.add(new Violation("argos.collector.down-after", "must be longer than stale-after"));
-    }
+    livenessRules(p.collector(), out);
     if (p.wal().segmentBytes().toBytes() <= 0 || p.wal().maxBytes().toBytes() <= 0) {
       out.add(new Violation("argos.wal.max-bytes", "sizes must be positive"));
     } else if (p.wal().segmentBytes().compareTo(p.wal().maxBytes()) > 0) {
@@ -245,6 +247,12 @@ public class ConfigValidation implements StartupPhase {
     }
     cidrs("argos.metrics.allow-cidrs", p.metrics().allowCidrs(), out);
     cidrs("argos.alert.webhook.allow-cidrs", p.alert().webhook().allowCidrs(), out);
+    cidrs("argos.alert.allow-cidrs", p.alert().allowCidrs(), out);
+    String snmpBind = p.alert().snmp().bindAddress();
+    if (snmpBind != null && CidrRange.literal(snmpBind).isEmpty()) {
+      out.add(
+          new Violation("argos.alert.snmp.bind-address", "must be an IP address literal (C-317)"));
+    }
     var smtp = p.alert().smtp();
     if (smtp.starttls() == ArgosProperties.Alert.Smtp.StartTls.OPTIONAL && !smtp.insecure()) {
       out.add(
@@ -301,6 +309,46 @@ public class ConfigValidation implements StartupPhase {
             new Violation(
                 key + "[" + i + "]", "is not an IP address range (" + e.getMessage() + ")"));
       }
+    }
+  }
+
+  /**
+   * The liveness rules of 12 §4.2 (ADR-0011 C-320): {@code 2s <= heartbeat-interval}, {@code 2 ×
+   * heartbeat-interval <= suspect-after < down-after}, {@code 5s <= down-after-close <=
+   * down-after}, {@code down-after < busy-max < session-idle-timeout}, {@code startup-grace >=
+   * 30s}.
+   */
+  private static void livenessRules(ArgosProperties.Collector c, List<Violation> out) {
+    Duration hb = c.heartbeatInterval();
+    Duration suspect = c.suspectAfter();
+    Duration down = c.downAfter();
+    Duration close = c.downAfterClose();
+    Duration busy = c.busyMax();
+    Duration idle = c.sessionIdleTimeout();
+    if (hb.compareTo(MIN_HEARTBEAT_INTERVAL) < 0) {
+      out.add(new Violation("argos.collector.heartbeat-interval", "must be at least 2s"));
+    }
+    if (suspect.compareTo(hb.multipliedBy(2)) < 0) {
+      out.add(
+          new Violation(
+              "argos.collector.suspect-after", "must be at least twice heartbeat-interval"));
+    }
+    if (suspect.compareTo(down) >= 0) {
+      out.add(new Violation("argos.collector.down-after", "must be longer than suspect-after"));
+    }
+    if (close.compareTo(MIN_DOWN_AFTER_CLOSE) < 0 || close.compareTo(down) > 0) {
+      out.add(
+          new Violation("argos.collector.down-after-close", "must be between 5s and down-after"));
+    }
+    if (down.compareTo(busy) >= 0) {
+      out.add(new Violation("argos.collector.busy-max", "must be longer than down-after"));
+    }
+    if (busy.compareTo(idle) >= 0) {
+      out.add(
+          new Violation("argos.collector.session-idle-timeout", "must be longer than busy-max"));
+    }
+    if (c.startupGrace().compareTo(MIN_STARTUP_GRACE) < 0) {
+      out.add(new Violation("argos.collector.startup-grace", "must be at least 30s"));
     }
   }
 }

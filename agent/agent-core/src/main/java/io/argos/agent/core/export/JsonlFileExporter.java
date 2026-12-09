@@ -158,7 +158,9 @@ public final class JsonlFileExporter implements Exporter {
         .field("thread", tx.threadName())
         .field("thread_name", tx.threadNameNormalized())
         .field("thread_name_id", Long.toUnsignedString(tx.threadNameId()))
-        .field("virtual_thread", ctx.virtualThread);
+        .field("virtual_thread", ctx.virtualThread)
+        // ADR-0011 C-310: JdbcIssueKind bits (0: none).
+        .field("jdbc_issue_flags", (long) tx.jdbcIssueFlags());
     int flags = tx.flags();
     json.beginArray("flags");
     if ((flags & TraceContext.FLAG_VIRTUAL_THREAD) != 0) {

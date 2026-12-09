@@ -65,6 +65,7 @@ const STATIC_REFRESH_MS = 60_000;
 
 const STATE_KEYS = {
   SQL: 'dashboard:activePanel.state.SQL',
+  FETCH: 'dashboard:activePanel.state.FETCH',
   HTTP: 'dashboard:activePanel.state.HTTP',
   DBC: 'dashboard:activePanel.state.DBC',
   METHOD: 'dashboard:activePanel.state.METHOD',

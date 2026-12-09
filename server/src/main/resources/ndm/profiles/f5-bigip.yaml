@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: F5 technical documentation "Monitoring BIG-IP system traffic with SNMP" (techdocs.f5.com),
+# public OID references for F5-BIGIP-SYSTEM-MIB (https://oidref.com/1.3.6.1.4.1.3375.2.1) and
+# F5-BIGIP-LOCAL-MIB (https://oidref.com/1.3.6.1.4.1.3375.2.2.10.13.2.1); IANA PEN 3375; LLDP-MIB.
+# Numeric OIDs only; MIB object names appear only as attribution. No MIB text is included.
+profile: f5-bigip
+version: 1
+description: >-
+  F5 BIG-IP application delivery controllers (TMOS): host and TMM CPU, TMM and host memory, client and
+  server connections, chassis temperature, fans, power supplies, failover state, sync, virtual
+  server availability.
+extends: [base, if-mib, ip-mib, lldp]
+match:
+  sys_object_id: ["1.3.6.1.4.1.3375.*"]
+device:
+  vendor: f5
+  type: load_balancer
+metadata:
+  os_name:
+    value: BIG-IP
+  os_version:
+    oid: 1.3.6.1.4.1.3375.2.1.4.2.0              # sysProductVersion
+  model:
+    oid: 1.3.6.1.4.1.3375.2.1.3.5.2.0            # sysPlatformInfoMarketingName
+  serial:
+    oid: 1.3.6.1.4.1.3375.2.1.3.3.3.0            # sysGeneralChassisSerialNum
+metrics:
+  - name: snmp_cpu_utilization_percent
+    source: "F5-BIGIP-SYSTEM-MIB::sysGlobalHostCpuUsageRatio1m"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.20.29
+    scalar: 1.3.6.1.4.1.3375.2.1.1.2.20.29.0
+    kind: gauge
+    unit: percent
+    labels:
+      cpu:
+        value: host
+  - name: snmp_f5_tmm_cpu_utilization_percent
+    source: "F5-BIGIP-SYSTEM-MIB::sysGlobalTmmStatTmUsageRatio1m"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.21.35
+    scalar: 1.3.6.1.4.1.3375.2.1.1.2.21.35.0
+    kind: gauge
+    unit: percent
+  # The global statistics group is a set of scalars; read as a one-row table (row index 0).
+  - name: snmp_memory_total_bytes
+    source: "F5-BIGIP-SYSTEM-MIB::sysStatMemoryTotal"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.1.44
+    table: 1.3.6.1.4.1.3375.2.1.1.2.1
+    column: 1.3.6.1.4.1.3375.2.1.1.2.1.44
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: tmm
+  - name: snmp_memory_used_bytes
+    source: "F5-BIGIP-SYSTEM-MIB::sysStatMemoryUsed"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.1.45
+    table: 1.3.6.1.4.1.3375.2.1.1.2.1
+    column: 1.3.6.1.4.1.3375.2.1.1.2.1.45
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: tmm
+  - name: snmp_memory_utilization_percent
+    source: "F5-BIGIP-SYSTEM-MIB::sysStatMemoryUsed / sysStatMemoryTotal"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.1.45
+    table: 1.3.6.1.4.1.3375.2.1.1.2.1
+    column: 1.3.6.1.4.1.3375.2.1.1.2.1.45
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.3375.2.1.1.2.1.44, used: 1.3.6.1.4.1.3375.2.1.1.2.1.45 }
+    labels:
+      pool:
+        value: tmm
+  # Host (control plane, without TMM) memory: the same metrics with pool=host.
+  - name: snmp_memory_total_bytes
+    source: "F5-BIGIP-SYSTEM-MIB::sysHostMemoryTotal"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.7.1.1
+    table: 1.3.6.1.4.1.3375.2.1.7.1
+    column: 1.3.6.1.4.1.3375.2.1.7.1.1
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: host
+  - name: snmp_memory_used_bytes
+    source: "F5-BIGIP-SYSTEM-MIB::sysHostMemoryUsed"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.7.1.2
+    table: 1.3.6.1.4.1.3375.2.1.7.1
+    column: 1.3.6.1.4.1.3375.2.1.7.1.2
+    kind: gauge
+    unit: bytes
+    labels:
+      pool:
+        value: host
+  - name: snmp_memory_utilization_percent
+    source: "F5-BIGIP-SYSTEM-MIB::sysHostMemoryUsed / sysHostMemoryTotal"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.7.1
+    table: 1.3.6.1.4.1.3375.2.1.7.1
+    column: 1.3.6.1.4.1.3375.2.1.7.1.2
+    kind: gauge
+    unit: percent
+    transform: percent_of
+    percent_of: { total: 1.3.6.1.4.1.3375.2.1.7.1.1, used: 1.3.6.1.4.1.3375.2.1.7.1.2 }
+    labels:
+      pool:
+        value: host
+  - name: snmp_f5_client_connections
+    source: "F5-BIGIP-SYSTEM-MIB::sysStatClientCurConns"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.1.8
+    scalar: 1.3.6.1.4.1.3375.2.1.1.2.1.8.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_f5_server_connections
+    source: "F5-BIGIP-SYSTEM-MIB::sysStatServerCurConns"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.1.2.1.15
+    scalar: 1.3.6.1.4.1.3375.2.1.1.2.1.15.0
+    kind: gauge
+    unit: "1"
+  - name: snmp_temperature_celsius
+    source: "F5-BIGIP-SYSTEM-MIB::sysChassisTempTemperature"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.3.2.3.2.1.2
+    table: 1.3.6.1.4.1.3375.2.1.3.2.3.2
+    column: 1.3.6.1.4.1.3375.2.1.3.2.3.2.1.2
+    kind: gauge
+    unit: celsius
+    labels:
+      sensor:
+        index: true
+  # Fan and power supply status: bad(0), good(1), notpresent(2).
+  - name: snmp_fan_status
+    source: "F5-BIGIP-SYSTEM-MIB::sysChassisFanStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.3.2.1.2.1.2
+    table: 1.3.6.1.4.1.3375.2.1.3.2.1.2
+    column: 1.3.6.1.4.1.3375.2.1.3.2.1.2.1.2
+    kind: gauge
+    status_map: { 0: critical, 1: ok, 2: absent }
+    labels:
+      fan:
+        index: true
+  - name: snmp_fan_speed_rpm
+    source: "F5-BIGIP-SYSTEM-MIB::sysChassisFanSpeed"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.3.2.1.2.1.3
+    table: 1.3.6.1.4.1.3375.2.1.3.2.1.2
+    column: 1.3.6.1.4.1.3375.2.1.3.2.1.2.1.3
+    kind: gauge
+    unit: rpm
+    labels:
+      fan:
+        index: true
+  - name: snmp_psu_status
+    source: "F5-BIGIP-SYSTEM-MIB::sysChassisPowerSupplyStatus"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.3.2.2.2.1.2
+    table: 1.3.6.1.4.1.3375.2.1.3.2.2.2
+    column: 1.3.6.1.4.1.3375.2.1.3.2.2.2.1.2
+    kind: gauge
+    status_map: { 0: critical, 1: ok, 2: absent }
+    labels:
+      psu:
+        index: true
+  # sysCmFailoverStatusId: unknown(0) offline(1) forcedOffline(2) standby(3) active(4)
+  - name: snmp_ha_role
+    source: "F5-BIGIP-SYSTEM-MIB::sysCmFailoverStatusId"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.14.3.1
+    scalar: 1.3.6.1.4.1.3375.2.1.14.3.1.0
+    kind: gauge
+    unit: "1"
+    value_map: { 4: 1, 3: 2, default: 0 }
+  - name: snmp_ha_failovers
+    source: "F5-BIGIP-SYSTEM-MIB::sysCmFailoverStatusId"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.14.3.1
+    scalar: 1.3.6.1.4.1.3375.2.1.14.3.1.0
+    kind: counter
+    unit: "1"
+    transform: change_count
+  # sysCmSyncStatusId: unknown(0) syncing(1) needManualSync(2) inSync(3) syncFailed(4)
+  # syncDisconnected(5) standalone(6) awaitingInitialSync(7) incompatibleVersion(8) partialSync(9)
+  - name: snmp_ha_sync_ok
+    source: "F5-BIGIP-SYSTEM-MIB::sysCmSyncStatusId"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.1.14.1.1
+    scalar: 1.3.6.1.4.1.3375.2.1.14.1.1.0
+    kind: gauge
+    unit: "1"
+    value_map: { 3: 1, 6: 1, default: 0 }
+  # ltmVsStatusAvailState: none(0) green(1) yellow(2) red(3) blue(4) gray(5); green = available.
+  - name: snmp_lb_vs_available
+    source: "F5-BIGIP-LOCAL-MIB::ltmVsStatusAvailState"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.2.10.13.2.1.2
+    table: 1.3.6.1.4.1.3375.2.2.10.13.2
+    column: 1.3.6.1.4.1.3375.2.2.10.13.2.1.2
+    kind: gauge
+    unit: "1"
+    value_map: { 1: 1, default: 0 }
+    labels:
+      virtual_server:
+        column: 1.3.6.1.4.1.3375.2.2.10.13.2.1.1      # ltmVsStatusName
+  - name: snmp_f5_vs_avail_state
+    source: "F5-BIGIP-LOCAL-MIB::ltmVsStatusAvailState"
+    ref: https://oidref.com/1.3.6.1.4.1.3375.2.2.10.13.2.1.2
+    table: 1.3.6.1.4.1.3375.2.2.10.13.2
+    column: 1.3.6.1.4.1.3375.2.2.10.13.2.1.2
+    kind: gauge
+    unit: "1"
+    labels:
+      virtual_server:
+        column: 1.3.6.1.4.1.3375.2.2.10.13.2.1.1

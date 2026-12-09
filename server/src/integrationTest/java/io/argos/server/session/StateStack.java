@@ -178,8 +178,8 @@ final class StateStack implements AutoCloseable {
     try (Connection c = env.connect(PgAccount.APP);
         PreparedStatement ps =
             c.prepareStatement(
-                "SELECT status, warn_flags, clock_offset_ms, last_seen_at FROM argos.instances"
-                    + " WHERE id = ?")) {
+                "SELECT status, warn_flags, clock_offset_ms, last_seen_at, status_cause"
+                    + " FROM argos.instances WHERE id = ?")) {
       ps.setInt(1, instanceId);
       try (ResultSet rs = ps.executeQuery()) {
         assertThat(rs.next()).isTrue();
@@ -191,7 +191,8 @@ final class StateStack implements AutoCloseable {
             rs.getString(1),
             flags == null ? List.of() : Arrays.asList((String[]) flags.getArray()),
             clockOffset,
-            seen == null ? null : seen.toInstant());
+            seen == null ? null : seen.toInstant(),
+            rs.getString(5));
       }
     }
   }
@@ -201,8 +202,9 @@ final class StateStack implements AutoCloseable {
     try (Connection c = env.connect(PgAccount.APP);
         PreparedStatement ps =
             c.prepareStatement(
-                "SELECT type, detail->>'from', detail->>'to', detail->>'reason', ts, app_id, env"
-                    + " FROM argos.events WHERE instance_id = ? ORDER BY ts, type")) {
+                "SELECT type, detail->>'from', detail->>'to', detail->>'reason', ts, app_id, env,"
+                    + " detail->>'cause', detail::text FROM argos.events WHERE instance_id = ?"
+                    + " ORDER BY ts, type")) {
       ps.setInt(1, instanceId);
       List<Event> out = new ArrayList<>();
       try (ResultSet rs = ps.executeQuery()) {
@@ -215,7 +217,9 @@ final class StateStack implements AutoCloseable {
                   rs.getString(4),
                   rs.getTimestamp(5).toInstant(),
                   rs.getInt(6),
-                  rs.getString(7)));
+                  rs.getString(7),
+                  rs.getString(8),
+                  rs.getString(9)));
         }
       }
       return out;
@@ -234,7 +238,15 @@ final class StateStack implements AutoCloseable {
         while (rs.next()) {
           out.add(
               new Event(
-                  rs.getString(1), null, null, null, rs.getTimestamp(2).toInstant(), 0, null));
+                  rs.getString(1),
+                  null,
+                  null,
+                  null,
+                  rs.getTimestamp(2).toInstant(),
+                  0,
+                  null,
+                  null,
+                  null));
         }
       }
       return out;
@@ -252,10 +264,23 @@ final class StateStack implements AutoCloseable {
     }
   }
 
-  /** Stored state columns. */
-  record Stored(String status, List<String> warnFlags, Integer clockOffsetMs, Instant lastSeenAt) {}
+  /** Stored state columns ({@code status_cause}: V038, ADR-0011 C-320). */
+  record Stored(
+      String status,
+      List<String> warnFlags,
+      Integer clockOffsetMs,
+      Instant lastSeenAt,
+      String statusCause) {}
 
-  /** An {@code events} row. */
+  /** An {@code events} row ({@code cause}: the liveness cause of the detail, C-320). */
   record Event(
-      String type, String from, String to, String reason, Instant ts, int appId, String env) {}
+      String type,
+      String from,
+      String to,
+      String reason,
+      Instant ts,
+      int appId,
+      String env,
+      String cause,
+      String detail) {}
 }

@@ -47,7 +47,19 @@ public enum SecretField {
    * {@code integration_targets.password_enc}: the password of a monitored database's account
    * (ADR-0011 C-295 (4), SEC-100); row id the target id (UUID).
    */
-  INTEGRATION_PASSWORD("integration_targets", "password_enc");
+  INTEGRATION_PASSWORD("integration_targets", "password_enc"),
+
+  /**
+   * {@code ndm_credentials.community_enc}: an SNMP v2c community (ADR-0011 C-307 (2), SEC-120); row
+   * id the credential id (UUID).
+   */
+  NDM_COMMUNITY("ndm_credentials", "community_enc"),
+
+  /** {@code ndm_credentials.auth_key_enc}: an SNMPv3 authentication passphrase (SEC-120). */
+  NDM_AUTH_KEY("ndm_credentials", "auth_key_enc"),
+
+  /** {@code ndm_credentials.priv_key_enc}: an SNMPv3 privacy passphrase (SEC-120). */
+  NDM_PRIV_KEY("ndm_credentials", "priv_key_enc");
 
   private final String table;
   private final String column;

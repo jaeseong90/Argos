@@ -310,9 +310,13 @@ export function raw(value: unknown): string {
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'null';
 }
 
-/** The four states of docs/14 §4.2 (anything else the UI shows as UNKNOWN). */
+/** The five states of docs/14 §4.2 (BUSY since ADR-0011 C-321; anything else is UNKNOWN). */
 export function normalStatus(status: string | null | undefined): string {
-  return status === 'UP' || status === 'WARN' || status === 'STALE' || status === 'DOWN'
+  return status === 'UP' ||
+    status === 'WARN' ||
+    status === 'BUSY' ||
+    status === 'STALE' ||
+    status === 'DOWN'
     ? status
     : 'UNKNOWN';
 }
@@ -443,11 +447,21 @@ export interface SortSpec {
   readonly desc: boolean;
 }
 
-/** Worst first: DOWN > STALE > WARN > (unknown) > UP (docs/14 §4.2 "최악 기준"). */
-const RANK: Readonly<Record<string, number>> = { DOWN: 0, STALE: 1, WARN: 2, UNKNOWN: 3, UP: 4 };
+/**
+ * Worst first: DOWN > STALE > BUSY > WARN > (unknown) > UP (docs/14 §4.2 "최악 기준", BUSY since
+ * ADR-0011 C-320).
+ */
+const RANK: Readonly<Record<string, number>> = {
+  DOWN: 0,
+  STALE: 1,
+  BUSY: 2,
+  WARN: 3,
+  UNKNOWN: 4,
+  UP: 5,
+};
 
 export function rankOf(status: string): number {
-  return RANK[normalStatus(status)] ?? 3;
+  return RANK[normalStatus(status)] ?? 4;
 }
 
 /** The worse of two statuses. */

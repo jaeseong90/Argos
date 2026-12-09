@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sources: public OID references for CISCO-CONFIG-MAN-MIB, CISCO-ENVMON-MIB,
+# CISCO-ENTITY-FRU-CONTROL-MIB, CISCO-SYSLOG-MIB and CISCO-BGP4-MIB notifications
+# (https://oidref.com/1.3.6.1.4.1.9.9), Cisco's published MIB index (https://github.com/cisco/cisco-mibs).
+# Numeric OIDs only; names and MIB names are attribution. No MIB text is included.
+traps_version: 1
+group: cisco
+traps:
+  - oid: 1.3.6.1.4.1.9.9.43.2.0.1
+    name: ciscoConfigManEvent
+    mib: CISCO-CONFIG-MAN-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.43.2.0.1
+    severity: info
+    description: The running or startup configuration was read or written.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.43.1.1.6.1.3, name: ccmHistoryEventCommandSource }
+      - { oid: 1.3.6.1.4.1.9.9.43.1.1.6.1.4, name: ccmHistoryEventConfigSource }
+      - { oid: 1.3.6.1.4.1.9.9.43.1.1.6.1.5, name: ccmHistoryEventConfigDestination }
+  - oid: 1.3.6.1.4.1.9.9.13.3.0.1
+    name: ciscoEnvMonShutdownNotification
+    mib: CISCO-ENVMON-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.3.0.1
+    severity: critical
+    description: An environmental condition is about to shut the device down.
+  - oid: 1.3.6.1.4.1.9.9.13.3.0.2
+    name: ciscoEnvMonVoltageNotification
+    mib: CISCO-ENVMON-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.3.0.2
+    severity: warning
+    description: A voltage test point is outside its normal range.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.13.1.2.1.2, name: ciscoEnvMonVoltageStatusDescr }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.2.1.3, name: ciscoEnvMonVoltageStatusValue }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.2.1.7, name: ciscoEnvMonVoltageState }
+  - oid: 1.3.6.1.4.1.9.9.13.3.0.3
+    name: ciscoEnvMonTemperatureNotification
+    mib: CISCO-ENVMON-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.3.0.3
+    severity: warning
+    description: A temperature test point is outside its normal range.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.13.1.3.1.2, name: ciscoEnvMonTemperatureStatusDescr }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.3.1.3, name: ciscoEnvMonTemperatureStatusValue }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.3.1.6, name: ciscoEnvMonTemperatureState }
+  - oid: 1.3.6.1.4.1.9.9.13.3.0.4
+    name: ciscoEnvMonFanNotification
+    mib: CISCO-ENVMON-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.3.0.4
+    severity: warning
+    description: A fan in a fan array failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.13.1.4.1.2, name: ciscoEnvMonFanStatusDescr }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.4.1.3, name: ciscoEnvMonFanState }
+  - oid: 1.3.6.1.4.1.9.9.13.3.0.5
+    name: ciscoEnvMonRedundantSupplyNotification
+    mib: CISCO-ENVMON-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.13.3.0.5
+    severity: warning
+    description: A redundant power supply failed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.13.1.5.1.2, name: ciscoEnvMonSupplyStatusDescr }
+      - { oid: 1.3.6.1.4.1.9.9.13.1.5.1.3, name: ciscoEnvMonSupplyState }
+  - oid: 1.3.6.1.4.1.9.9.117.2.0.1
+    name: cefcModuleStatusChange
+    mib: CISCO-ENTITY-FRU-CONTROL-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.117.2.0.1
+    severity: warning
+    description: The operational status of a module changed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.117.1.2.1.1.2, name: cefcModuleOperStatus }
+      - { oid: 1.3.6.1.4.1.9.9.117.1.2.1.1.4, name: cefcModuleStatusLastChangeTime }
+  - oid: 1.3.6.1.4.1.9.9.117.2.0.2
+    name: cefcPowerStatusChange
+    mib: CISCO-ENTITY-FRU-CONTROL-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.117.2.0.2
+    severity: warning
+    description: The power status of a field-replaceable unit changed.
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.117.1.1.2.1.2, name: cefcFRUPowerOperStatus }
+      - { oid: 1.3.6.1.4.1.9.9.117.1.1.2.1.1, name: cefcFRUPowerAdminStatus }
+  - oid: 1.3.6.1.4.1.9.9.117.2.0.3
+    name: cefcFRUInserted
+    mib: CISCO-ENTITY-FRU-CONTROL-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.117.2.0.3
+    severity: info
+    description: A field-replaceable unit was inserted.
+    varbinds:
+      - { oid: 1.3.6.1.2.1.47.1.1.1.1.4, name: entPhysicalContainedIn }
+  - oid: 1.3.6.1.4.1.9.9.117.2.0.4
+    name: cefcFRURemoved
+    mib: CISCO-ENTITY-FRU-CONTROL-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.117.2.0.4
+    severity: warning
+    description: A field-replaceable unit was removed.
+    varbinds:
+      - { oid: 1.3.6.1.2.1.47.1.1.1.1.4, name: entPhysicalContainedIn }
+  - oid: 1.3.6.1.4.1.9.9.41.2.0.1
+    name: clogMessageGenerated
+    mib: CISCO-SYSLOG-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.41.2.0.1
+    severity: info
+    description: A syslog message was generated (message text is masked; it can carry user names and addresses).
+    varbinds:
+      - { oid: 1.3.6.1.4.1.9.9.41.1.2.3.1.2, name: clogHistFacility }
+      - { oid: 1.3.6.1.4.1.9.9.41.1.2.3.1.3, name: clogHistSeverity }
+      - { oid: 1.3.6.1.4.1.9.9.41.1.2.3.1.4, name: clogHistMsgName }
+      - { oid: 1.3.6.1.4.1.9.9.41.1.2.3.1.5, name: clogHistMsgText, sensitive: true }
+      - { oid: 1.3.6.1.4.1.9.9.41.1.2.3.1.6, name: clogHistTimestamp }
+  - oid: 1.3.6.1.4.1.9.9.187.0.1
+    name: cbgpFsmStateChange
+    mib: CISCO-BGP4-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.187.0.1
+    severity: info
+    description: A BGP peer's finite state machine changed state.
+    varbinds:
+      - { oid: 1.3.6.1.2.1.15.3.1.14, name: bgpPeerLastError }
+      - { oid: 1.3.6.1.2.1.15.3.1.2, name: bgpPeerState }
+  - oid: 1.3.6.1.4.1.9.9.187.0.2
+    name: cbgpBackwardTransition
+    mib: CISCO-BGP4-MIB
+    ref: https://oidref.com/1.3.6.1.4.1.9.9.187.0.2
+    severity: warning
+    description: A BGP peer moved from a higher to a lower state.
+    varbinds:
+      - { oid: 1.3.6.1.2.1.15.3.1.14, name: bgpPeerLastError }
+      - { oid: 1.3.6.1.2.1.15.3.1.2, name: bgpPeerState }

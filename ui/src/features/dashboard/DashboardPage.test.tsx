@@ -613,7 +613,7 @@ describe('dashboard: header, key metrics card and second row (docs/15 §9.13, C-
     const header = screen.getByTestId('dashboard-header');
     const status = await within(header).findByTestId('dashboard-header-status', {}, FIND);
     expect(status).toHaveAttribute('data-value', 'STALE');
-    expect(status).toHaveTextContent('Not responding');
+    expect(status).toHaveTextContent('Suspected down');
     const instances = within(header).getByTestId('dashboard-header-instances');
     expect(instances).toHaveTextContent('Instances 1/2 up');
     // One click to the answer: the fact focuses the first instance tile that is not up.

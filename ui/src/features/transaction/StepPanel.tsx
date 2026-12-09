@@ -17,6 +17,7 @@ import { SafeText } from '../../components/SafeText';
 import { ValueText } from '../../components/ValueText';
 import { shareOf } from '../../components/waterfall';
 import { formatDuration, formatPercent } from '../../utils/format';
+import { useDbmQueryHrefs } from '../databases/dbm/apmLinks';
 
 import type { TransactionDetail, TransactionStep } from './data/transactionApi';
 import { stepParamsMode } from './data/transactionModel';
@@ -51,6 +52,8 @@ function SqlLinks({
   readonly onNavigate: (path: string) => void;
 }) {
   const { t } = useTranslation(['common', 'tx']);
+  // The DB query page when database monitoring knows the statement (ADR-0011 C-306).
+  const dbmHref = useDbmQueryHrefs(links.appId, [sqlId], links.context.state).get(sqlId ?? '');
   if (sqlId === undefined) {
     return null;
   }
@@ -70,6 +73,11 @@ function SqlLinks({
       >
         {t('tx:panel.exploreSql')}
       </SafeLink>
+      {dbmHref === undefined ? null : (
+        <SafeLink href={dbmHref} onNavigate={onNavigate} data-testid="transaction-step-panel-dbm">
+          {t('tx:sql.dbmLink')}
+        </SafeLink>
+      )}
     </div>
   );
 }
@@ -186,6 +194,22 @@ export function StepPanel({
             <span>{t('tx:panel.repeatValue', { count: step.repeat })}</span>
           </Field>
         ) : null}
+        {type === 'JDBC_ISSUE' ? (
+          <Field label={t('tx:jdbc.kindLabel')}>
+            <span data-testid="transaction-step-panel-jdbc-kind" data-kind={step.jdbc_issue ?? ''}>
+              {t(`common:term.jdbcIssue.kind.${step.jdbc_issue ?? 'unknown'}`)}
+            </span>
+          </Field>
+        ) : null}
+        {type === 'JDBC_ISSUE' && step.rows !== undefined ? (
+          <Field label={t('tx:jdbc.count')}>
+            <ValueText
+              value={step.rows}
+              unit="count"
+              data-testid="transaction-step-panel-jdbc-count"
+            />
+          </Field>
+        ) : null}
         {type === 'SQL' ? (
           <>
             <Field label={t('tx:panel.db')}>
@@ -259,7 +283,8 @@ export function StepPanel({
           <ParamsView step={step} />
         </div>
       ) : null}
-      {type === 'SQL' || (type === 'SUMMARY' && step.sql !== undefined) ? (
+      {type === 'SQL' ||
+      ((type === 'SUMMARY' || type === 'JDBC_ISSUE') && step.sql !== undefined) ? (
         <SqlLinks sqlId={step.sql_id} links={links} onNavigate={onNavigate} />
       ) : null}
       {(type === 'HTTP' || type === 'MESSAGE') && step.name_id !== undefined ? (
@@ -278,6 +303,13 @@ export function StepPanel({
         <div className="tx-panel__block">
           <h4 className="tx-panel__subtitle">{t('tx:panel.frames')}</h4>
           <FrameList source={step} data-testid="transaction-step-panel-frames" />
+        </div>
+      ) : null}
+      {type === 'JDBC_ISSUE' && (step.frames?.length ?? 0) > 0 ? (
+        // The acquisition stack of a JDBC resource issue (jdbc.leak.capture-stack, C-310).
+        <div className="tx-panel__block">
+          <h4 className="tx-panel__subtitle">{t('tx:jdbc.acquisitionStack')}</h4>
+          <FrameList source={step} data-testid="transaction-step-panel-jdbc-stack" />
         </div>
       ) : null}
     </aside>

@@ -109,7 +109,7 @@ PG·MySQL은 계획 해시가 없으므로 정규화한 계획 JSON(비용·행 
   | 엔진 | 계정에 거는 제한 |
   |---|---|
   | PostgreSQL | `statement_timeout` 5초, `lock_timeout` 100ms, `idle_in_transaction_session_timeout` |
-  | MySQL | `max_execution_time`(5.7.8+), `lock_wait_timeout` |
+  | MySQL | 계정 변수가 없어 계정에는 `MAX_USER_CONNECTIONS 3`만. `max_execution_time`(5.7.8+)·`lock_wait_timeout`·`innodb_lock_wait_timeout`·읽기 전용 트랜잭션은 실행기가 세션마다 건다(C-306 MySQL 갈래 정정) |
   | SQL Server | `SET LOCK_TIMEOUT`, `READ UNCOMMITTED`(카탈로그 조인), `MAXDOP 1`, `DEADLOCK_PRIORITY LOW` |
   | Oracle | 프로파일 `CPU_PER_CALL`·`LOGICAL_READS_PER_CALL`·`SESSIONS_PER_USER` |
 
@@ -209,17 +209,92 @@ PG·MySQL은 계획 해시가 없으므로 정규화한 계획 JSON(비용·행 
 
 | 항목 | PostgreSQL | MySQL | SQL Server | Oracle |
 |---|---|---|---|---|
-| 쿼리 지표 | 9.6+ (열 이름 13·17 변경, 런타임 확인) | 5.6+ (5.6·5.7은 백분위 없음, 8.0.19 미만은 샘플 텍스트 없음) | 2012+ | 11g+ |
+| 쿼리 지표 | 9.6+ (열 이름 13·17 변경, 런타임 확인) | 5.6+ (5.6·5.7은 백분위 없음, 8.0.3 미만은 샘플 텍스트 없음) | 2012+ | 11g+ |
 | 활성 세션·차단 | 9.6+ (`query_id` 연결 14+) | 5.6+ (`data_locks` 8.0+, 5.6·5.7은 `innodb_lock_waits`) | 2012+ | 11g+ |
 | 실행 계획 | 9.6+ (정규화 텍스트 직접 계획 `GENERIC_PLAN` 16+, 그 전은 샘플 텍스트 필요) | 5.6+ (JSON 계획, 샘플 텍스트 필요) | 2012+ (캐시 계획) | 11g+ (`V$SQL_PLAN`) |
 | 서버 쪽 타임아웃 | 전 버전 | `max_execution_time` 5.7.8+ (5.6은 JDBC 타임아웃만) | 전 버전 | 프로파일, 전 버전 |
 | 성능 상태 권한 | `pg_monitor` 10+ (9.6은 개별 권한) | 전 버전 | 2022는 `VIEW SERVER PERFORMANCE STATE` | 명시적 `V_$` |
 
+PostgreSQL 세부(C-306, 전체 표·메트릭 대응표는 `server/src/main/java/io/argos/server/integrations/collectors/postgres/README.md`):
+
+| 능력 | 9.6 | 10·11 | 12 | 13 | 14·15 | 16 | 17·18 |
+|---|---|---|---|---|---|---|---|
+| 모든 세션·문장 보기 | 설치 SQL의 SECURITY DEFINER 함수(`argos.pg_stat_activity()`, `argos.pg_stat_statements(boolean)`) | `pg_monitor` | = | = | = | = | = |
+| 쿼리 지표 열 | `total_time`·블록·I/O 시간 | = | = | `total_exec_time`·WAL·계획 | + 최상위만·`pg_stat_statements_info`(재설정 시각·축출) | = | + `stats_since`(항목 시작) |
+| 축출 감지 | 뷰가 `pg_stat_statements.max`의 95% 이상 6회 | = | = | = | `dealloc` 증가 6회 | = | = |
+| 세션 ↔ 쿼리 연결(`sourceId`) | 없음 | 없음 | 없음 | 없음 | `query_id` | = | = |
+| 계획 | 실행 중 문장(리터럴 포함)만 | = | = | = | = | + 정규화 텍스트 `GENERIC_PLAN` | = |
+| EXPLAIN 역할의 표 읽기 | 스키마별 `GRANT SELECT` | = | = | = | `pg_read_all_data` | = | = |
+| 체크포인트 지표 | `pg_stat_bgwriter` | = | = | = | = | = | `pg_stat_checkpointer`(17+) |
+| WAL 지표 | LSN 위치(`pg_xlog_*`) | LSN 위치·WAL 파일 수 | = | = | `pg_stat_wal` | = | = |
+| 슈퍼유저 전용 설정 보기 | 안 됨 | `pg_read_all_settings` | = | = | = | = | = |
+
+- 항목: `pg_query_metrics`(10초)·`pg_activity`(10초, 하한 5초)·`pg_plans`(30초)·`pg_metrics`(15초, 하한 10초)·`pg_settings`(10분)·`pg_indexes`(1시간). 권한·설정이 모자라면 실패가 아니라 경고 + 이유 코드 + 고칠 SQL이다(`pg_stat_statements_missing`·`_not_loaded`·`_not_in_path`·`_untrusted`·`_evicting`, `pg_monitor_missing`, `pg_query_size_small`, `pg_explain_function_missing`·`_unsafe`).
+- 대상 보호: 실행기 연결 하나(읽기 전용·문장 5초·잠금 100ms, 계정 역할 기본값으로도 같은 제한), 고정 SQL, 행·텍스트 상한, 대상 시간의 1%(5분에 3초)를 넘으면 주기를 최대 8배까지 늘리고 `collection_throttled`.
+- EXPLAIN 함수(`argos.explain_statement(text)`, 소유자 `argos_explain` = 로그인 불가·읽기만): 렉서 수준으로 읽어 문장 둘 이상, 평범한 SELECT/WITH/VALUES가 아닌 것, `INSERT`·`UPDATE`·`DELETE`·`MERGE`·`INTO`, `pg_catalog` 밖 비확장 함수·연산자 이름, 그런 함수를 쓰는 뷰·행 보안 표, 사용자 정의 캐스트, `standard_conforming_strings` 꺼짐을 거부한다(`SQLSTATE P0001`, `argos: refused (<이유>)`, 문장은 메시지에 없음). 수집기는 슈퍼유저 소유·SECURITY DEFINER 아님·`search_path` 미고정·PUBLIC 실행 가능 함수를 부르지 않는다.
+- 시험: 공식 이미지 9.6·12·14·16·17·18(다이제스트 고정, 기본 실행은 9.6·17·18, `-Pdbm.pg.versions=all`), Aurora·RDS는 `ARGOS_TEST_AURORA_PG_*`·`ARGOS_TEST_RDS_PG_*`(사람 확인).
+
+SQL Server 세부(C-306, 전체 표는 `server/src/main/java/io/argos/server/integrations/collectors/sqlserver/README.md`):
+
+| 능력 | 2012 | 2014 | 2016 | 2017·2019 | 2022·2025 |
+|---|---|---|---|---|---|
+| 서버 상태 권한 | `VIEW SERVER STATE` | = | = | = | `VIEW SERVER PERFORMANCE STATE`(이전 권한도 인정) |
+| 모든 DB 접속 | DB마다 `CREATE USER` | `CONNECT ANY DATABASE` | = | = | = |
+| 메모리 승인 열 | SP3 | SP2 | 있음 | = | = |
+| 스필 열 | 없음 | 없음 | SP2 | 있음 | = |
+| 가용성 그룹 지연 | 큐·속도 | = | + `secondary_lag_seconds` | = | = |
+| 데드락 원천 | `argos_deadlocks`(설치 SQL 선택 단계) → `system_health` 링 버퍼 → 이벤트 파일 | = | = | = | = |
+
+- 항목: `sqlserver_query_metrics`(60초, 하한 30초, 계획 캐시 `dm_exec_query_stats`, Query Store 안 씀)·`sqlserver_activity`(10초, 하한 5초)·`sqlserver_plans`(60초, 캐시 Showplan XML, 컴파일·실행 없음)·`sqlserver_deadlocks`(10분, `xml_deadlock_report`, 서버 XQuery가 분해)·`sqlserver_metrics`(15초)·`sqlserver_settings`(10분)·`sqlserver_indexes`(1시간, 누락 인덱스 제안은 사실 상위 8개).
+- 열은 버전 번호가 아니라 카탈로그로 런타임 확인한다. 권한이 모자라면 경고 + 이유 코드 + 고칠 SQL(`sqlserver_server_state_missing`·`sqlserver_definition_missing`·`sqlserver_xe_session_missing`). 권한 없는 로그인에게 SQL Server는 오류 없이 자기 세션만 보여 주므로 프로브가 권한을 명시적으로 확인한다.
+- 시험: Microsoft 이미지 2017·2019·2022·2025(다이제스트 고정, 기본 2022, `-Pdbm.mssql.versions=all`), 2012~2016·RDS는 `ARGOS_TEST_MSSQL_*`(사람 확인).
+
+Oracle 세부(C-306, 전체 표는 `server/src/main/java/io/argos/server/integrations/collectors/oracle/README.md`):
+
+| 능력 | 11.2 | 12.1 | 12.2 | 18·19 | 21·23ai |
+|---|---|---|---|---|---|
+| 컨테이너(`CON_ID`·`V$CONTAINERS`) | 없음 | 있음 | = | = | = |
+| 파라미터 기본값(`DEFAULT_VALUE`) | 없음 | 없음 | 있음 | = | = |
+| 공통 사용자 `C##`(루트에서 모든 PDB, `CONTAINER_DATA = ALL`) | 없음 | 있음 | = | = | = |
+| 프로파일 제한 적용 | `RESOURCE_LIMIT = TRUE` 필요 | 기본 켜짐 | = | = | = |
+
+- 항목: `oracle_query_metrics`(60초, `V$SQLSTATS`, 대기 클래스별 시간·파싱·IO 바이트 포함)·`oracle_activity`(10초, 자체 `V$SESSION` 표본, ASH 아님, 세션 id `SID,SERIAL#`)·`oracle_plans`(60초, `V$SQL_PLAN` 행 JSON, EXPLAIN 없음)·`oracle_metrics`(15초, 기본 뷰만, 메트릭 뷰·AWR 없음)·`oracle_settings`(10분)·`oracle_indexes`(1시간, `DBA_*` 없으면 `ALL_*`로 줄여 `oracle_index_scope_limited`, 사용 횟수 없음).
+- 뷰 허용 목록(`OracleViews`, C-298): `V$` 16개·`DBA_` 5개·공개 뷰만, 하나씩 GRANT. 자체 운영 설치 SQL은 `SYS AS SYSDBA`로 실행한다(DBA의 `GRANT ANY OBJECT PRIVILEGE`는 SYS 객체에 닿지 않아 ORA-01031, 실서버 시험에서 확인). RDS는 `rdsadmin_util.grant_sys_object`. ASH·AWR(`DBA_HIST_*`)·SQL Monitor·메트릭 뷰·`DBMS_*`·`SELECT_CATALOG_ROLE` 금지. archTest(T-SEC-112a~c)가 `OracleSql`의 문장 전수를 허용 목록과 대조하고, 패키지의 다른 클래스가 Oracle SQL을 만들지 못하게 한다.
+- Oracle 데드락은 추적 파일에만 남으므로 보고서 없이 `db_deadlocks`(`enqueue deadlocks`)만 센다.
+- 시험: gvenzl 이미지 Free 23ai·XE 21·XE 18·XE 11(다이제스트 고정, 기본 23ai, `-Pdbm.oracle.versions=all`, ojdbc11은 개발 전용 드라이버 디렉터리), 19c·RDS는 `ARGOS_TEST_ORACLE_*`(사람 확인).
+- 두 엔진 모두 문장 텍스트의 비밀번호(SQL Server `PASSWORD = '...'`·`SECRET`, Oracle `IDENTIFIED BY`)를 수집기에서 `****`로 바꾼 뒤 코어에 넘긴다(코어 마스킹 전 2차 방어).
+
+
+MySQL 세부(C-306, 전체 표·메트릭 목록은 `server/src/main/java/io/argos/server/integrations/collectors/mysql/README.md`):
+
+| 능력 | 5.6 | 5.7 | 8.0 | 8.4 LTS | 9.x | MariaDB 11.4(범위 밖) |
+|---|---|---|---|---|---|---|
+| 드라이버(Connector/J, 배포 안 함) | 8.0.x | 8.0.x | 9.x | = | = | 9.x |
+| 계정 제한 | `GRANT USAGE ... WITH MAX_USER_CONNECTIONS 3` | `CREATE USER ... WITH MAX_USER_CONNECTIONS 3` | = (`caching_sha2_password`: TLS 필요) | = | = | = (`BINLOG MONITOR`·`REPLICA MONITOR`) |
+| 세션 제한(실행기) | JDBC 타임아웃·잠금 타임아웃·읽기 전용 | + `max_execution_time` | = | = | = | `max_execution_time` 없음 |
+| 쿼리 지표 텍스트 | 정규화 digest 텍스트 | = | 리터럴 있는 샘플 문장(8.0.3+), CPU 시간(8.0.28+) | = | = | digest 텍스트 |
+| 행 잠금 차단자 | `INNODB_LOCK_WAITS` | = | `data_lock_waits` | = | = | `INNODB_LOCK_WAITS` |
+| 메타데이터 잠금 차단자 | 없음 | 설치 SQL이 계기를 켬 | 기본 켜짐 | = | = | 5.7과 같음 |
+| 활성 세션 | threads·현재 문장·대기(중첩 수준 없음, 스레드당 1행) | + 저장 프로그램의 바깥 문장 | + 실행 중 문장의 digest | = | = | 5.7과 같음 |
+| 계획 | JSON(비용 없음), 세션별 최근 문장 | + `query_cost` | + 샘플 문장 계획 | = | = (절차가 JSON 형식 1을 요청, 9.x 기본은 2) | MariaDB JSON(모양 다름) |
+| 데드락(`db_deadlocks`) | `lock_deadlocks` + `SHOW ENGINE INNODB STATUS`의 최근 데드락 시각 | = | `lock_deadlocks` | = | = | `Innodb_deadlocks` 상태 변수 |
+| 설정 출처·재시작 대기 | 없음 | 없음 | `variables_info`·`persisted_variables` | = | = | 없음 |
+| 복제 상태 | `SHOW SLAVE STATUS` | = | `SHOW REPLICA STATUS`(8.0.22+) | = | = | `SHOW REPLICA STATUS`(10.5.1+) |
+
+- 항목: `mysql_query_metrics`(10초, digest 표, 첫 폴링은 전체·이후는 `LAST_SEEN`이 지난 폴링 뒤인 행만, DB 시계 기준 15초 여유)·`mysql_activity`(10초, 하한 5초)·`mysql_plans`(1분, 하한 30초)·`mysql_metrics`(15초, 하한 10초)·`mysql_settings`(10분)·`mysql_indexes`(1시간, 하한 5분). 권한·설정이 모자라면 경고 + 이유 코드 + 고칠 SQL(`mysql_performance_schema_off`·`mysql_consumer_disabled`·`mysql_process_missing`·`mysql_explain_procedure_missing`·`mysql_text_length_short`·`mysql_metadata_hidden`·`mysql_digest_table_full`). PROCESS가 없으면 MySQL은 오류 없이 남의 트랜잭션·잠금·InnoDB 지표를 숨기므로 프로브가 권한을 확인한다.
+- digest 표가 가득 차면(NULL digest 행) 경고 `mysql_digest_table_full` + `truncated` + 그 행을 `QueryStatPoll.overflow`로 넘긴다(코어가 "기타" 행에 합침). `statsResetAt`은 서버 기동 시각(Argos 시계 − `Uptime`), `TRUNCATE`는 `FIRST_SEEN`이 새로워져 코어가 행 재생성으로 본다.
+- EXPLAIN: 설치 SQL의 라우터 `argos.explain_statement(schema, statement)`(SQL SECURITY INVOKER) → 스키마별 `explain_statement`(DEFINER = 잠긴 `argos_explain`, 그 스키마 SELECT·SHOW VIEW만, RDS·Aurora는 마스터 사용자). SELECT 하나만, 세미콜론·주석(버전 주석 포함)·`INTO`·부작용 내장 함수·저장 함수·뷰(뷰는 정의자 권한으로 돌고 상수 조회 계획 때 함수가 평가될 수 있다)·16,384자 초과를 거부하고 메타데이터 잠금 1초로 계획만 만든다. `EXPLAIN FOR CONNECTION`은 쓰지 않는다(남의 연결은 PROCESS가 있어도 거부, 5.6은 문법 없음).
+  - 뷰 거부의 실측 근거: 함수를 부르는 뷰를 정의자가 `EXPLAIN`하면 5.6·5.7·MariaDB 11.4에서 함수가 실제로 실행됐다(8.0·8.4·9.x는 실행 안 됨, `MysqlCollectorIT` `[mysql-sec]`).
+  - MySQL 9.x의 `EXPLAIN FORMAT=JSON` 기본은 형식 2(`json_schema_version` 2.0, `query_block`·`cost_info` 없음)라 계획 화면이 읽지 못한다. 스키마 절차가 EXPLAIN 앞에서 `explain_json_format_version = 1`(8.3+)을 준비문으로 요청하고, 변수가 없는 서버(5.6~8.2)는 그 단계를 건너뛴다(오류 1193·1243 처리기). 그래서 8.0용으로 만든 절차도 9.x 업그레이드 뒤 형식 1을 낸다. MariaDB 절차에는 넣지 않는다.
+- 데드락: 5.6·5.7의 `INNODB_METRICS` `lock_deadlocks`는 순환을 닫은(희생된) 트랜잭션 쪽 데드락을 세지 않는다(흔한 경우, 시험에서 확인). 그래서 5.6·5.7은 폴링마다 `lock_deadlocks` 증가분과, 그것이 0이어도 `SHOW ENGINE INNODB STATUS`의 "LATEST DETECTED DEADLOCK" 시각 줄이 바뀌었으면 1 중 큰 값을 Argos가 누적해 `db_deadlocks`로 낸다(한 폴링 안에 놓친 데드락이 여럿이면 1로 센다: 하한). 출력에서는 시각 줄만 읽고 나머지(트랜잭션의 문장)는 바로 버린다. MariaDB는 `INNODB_METRICS`에 `STATUS` 열이 없으므로 `Innodb_deadlocks`·`Innodb_history_list_length` 상태 변수를 쓴다(잠금 타임아웃 카운터는 없음). `mysql_innodb_deadlocks`는 서버 카운터 그대로다.
+- 문장 텍스트의 비밀번호 리터럴(`IDENTIFIED BY`·`PASSWORD()`·`SET PASSWORD`·`MASTER_PASSWORD`·`SOURCE_PASSWORD`)은 수집기에서 `'****'`로 바꾼다(5.6·5.7·MariaDB는 P_S가 다시 쓰지 않을 수 있다). 비밀 같은 설정 변수는 값 없이 넘긴다.
+- 시험: 공식 이미지 5.6·5.7·8.0·8.4·9.x와 MariaDB 11.4(다이제스트 고정, 기본 실행은 8.4·5.7, `-Pdbm.mysql.versions=all`), Connector/J는 개발 전용 드라이버 디렉터리. RDS·Aurora는 사람 확인.
+
 시험 계획:
 - 컨테이너로 띄울 수 있는 버전은 통합 시험으로 확인한다.
-  - PostgreSQL 9.6·12·14·16
-  - MySQL 5.6·5.7·8.0·8.4
-  - SQL Server 2017·2022
+  - PostgreSQL 9.6·12·14·16·17·18
+  - MySQL 5.6·5.7·8.0·8.4·9.x, MariaDB 11.4
+  - SQL Server 2017·2019·2022·2025
   - Oracle XE 11g·18c·21c·Free 23ai
 - 컨테이너가 없는 버전(SQL Server 2012~2016, Windows 전용)과 관리형 DB(Aurora·RDS)는 `ARGOS_TEST_<DB>_*` 환경변수로 실서버에서 확인한다. 사람이 확인하고, 결과는 공개 저장소가 아니라 운영 기록에 남긴다.
 

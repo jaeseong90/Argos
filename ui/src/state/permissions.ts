@@ -16,6 +16,8 @@ const ROLE_PERMISSIONS = {
   'commands.thread-stack': 'operator',
   'commands.self-diagnosis': 'operator',
   'commands.loaded-classes': 'operator',
+  // The steps of a running transaction so far (ADR-0011 C-319, docs/14 §7.1).
+  'commands.active-profile': 'operator',
   // Profiling sessions of an instance (ADR-0010 C-279 (6)): operators read them.
   'profiling.view': 'operator',
   // The body of a JVM crash report (stack, VM arguments; ADR-0010 C-282 (2)).
@@ -54,6 +56,9 @@ const ROLE_PERMISSIONS = {
   // Database monitoring targets (ADR-0011 C-295 (4)): listing, registering, changing, testing and
   // removing them (Administration > Database monitoring).
   'integrations.manage': 'admin',
+  // Network devices (ADR-0011 C-307): registering devices, SNMP credentials, discovery ranges, the
+  // trap listener and overrides, interface overrides, profile reload (Administration > Network).
+  'network.manage': 'admin',
   // Deleting an incident with its notes and links (C-285 (8)).
   'incidents.delete': 'admin',
 } as const satisfies Record<string, Role>;
