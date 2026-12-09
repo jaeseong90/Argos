@@ -88,6 +88,11 @@ export const RUNNING_OWNERS: ReadonlySet<string> = new Set([
   'WO-38',
   'WO-39',
   'C-307',
+  // The database monitoring screens (ADR-0011 C-306 and C-323): required/dbm.yaml on the stack's
+  // monitored PostgreSQL target (e2e/stack/seed/dbmTarget.ts).
+  'C-306',
+  // The topology and facility views (ADR-0011 C-322): required/topology.yaml and facility.yaml.
+  'C-322',
 ]);
 
 export const RequiredItem = z

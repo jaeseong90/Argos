@@ -129,7 +129,20 @@
     "sqlserver_xe_session_missing": "데드락 출처 없음: system_health 또는 argos_deadlocks 세션이 실행 중이 아님",
     "oracle_view_access_missing": "Argos가 읽는 뷰에 SELECT 권한 없음",
     "oracle_timed_statistics_off": "문장 시간이 0: TIMED_STATISTICS 꺼짐",
-    "oracle_index_scope_limited": "계정이 접근할 수 있는 테이블의 인덱스만: DBA_INDEXES 권한 없음"
+    "oracle_index_scope_limited": "계정이 접근할 수 있는 테이블의 인덱스만: DBA_INDEXES 권한 없음",
+    "aws_auth_failed": "AWS가 액세스 키를 받지 않음",
+    "aws_access_denied": "IAM 정책이 호출을 허용하지 않음",
+    "aws_throttled": "AWS가 요청을 제한함",
+    "aws_region_unreachable": "AWS 엔드포인트에 연결할 수 없음",
+    "aws_credentials_expired": "AWS 자격 증명 만료",
+    "aws_clock_skew": "서버 시계가 AWS와 다름",
+    "aws_instance_not_found": "이 리전에 DB 인스턴스가 없음",
+    "aws_credentials_unavailable": "서버에 AWS 자격 증명이 없음",
+    "aws_assume_role_failed": "역할을 맡을 수 없음",
+    "aws_cost_limit": "하루 CloudWatch 지표 한도에 도달",
+    "aws_no_data": "CloudWatch가 값을 주지 않음",
+    "aws_service_error": "AWS 서비스 오류",
+    "aws_configuration": "CloudWatch 설정이 덜 됨"
   },
   "warning": {
     "cluster_endpoint_host": "이 호스트는 클러스터·리더·사용자 지정 엔드포인트입니다. 지표는 인스턴스마다 다르므로 인스턴스 엔드포인트로 접속하고, 클러스터 엔드포인트는 아래에 입력하세요.",
@@ -199,7 +212,10 @@
       "too_many_certificates": "인증서가 500개보다 많습니다.",
       "interval_out_of_range": "허용 주기 밖입니다.",
       "required_item": "이 항목은 끌 수 없습니다.",
-      "unknown_item": "알 수 없는 항목입니다."
+      "unknown_item": "알 수 없는 항목입니다.",
+      "not_applicable": "RDS·Aurora 데이터베이스에서만 쓸 수 있습니다.",
+      "partition_unsupported": "이 AWS 파티션은 지원하지 않습니다.",
+      "required_for_key_change": "새 액세스 키 ID에 맞게 비밀 액세스 키를 다시 입력하세요."
     },
     "caBundlePlaceholder": "-----BEGIN CERTIFICATE-----",
     "awsRegionPlaceholder": "ap-northeast-2"
@@ -280,5 +296,55 @@
       "limit_reached": "jar가 32개보다 많음"
     },
     "error": "드라이버를 읽지 못했습니다."
+  },
+  "cloudwatch": {
+    "title": "CloudWatch 지표",
+    "help": "Argos가 이 인스턴스의 AWS/RDS 지표(CPU·메모리·저장 공간·디스크 대기열·I/O)를 GetMetricData로 1분마다 읽고, 장애 조치 같은 RDS 이벤트도 읽습니다. 위 리전의 AWS 엔드포인트만 호출합니다. CloudWatch는 GetMetricData를 요청한 지표 수만큼 과금합니다(한 번에 약 20개).",
+    "mode": "자격 증명",
+    "modes": {
+      "off": "끔",
+      "access_key": "IAM 사용자 액세스 키",
+      "instance_role": "서버 자체 역할"
+    },
+    "modeHelp": {
+      "off": "이 데이터베이스는 CloudWatch 지표를 읽지 않습니다.",
+      "access_key": "마스터 키로 암호화해 저장하고 다시 보여 주지 않습니다. 아래 정책만 가진 사용자를 쓰세요.",
+      "instance_role": "Argos 서버 자신의 자격 증명(EKS 서비스 계정 웹 ID, ECS 작업 역할, EC2 인스턴스 프로파일)을 씁니다. 키를 저장하지 않습니다."
+    },
+    "accessKeyId": "액세스 키 ID",
+    "accessKeyIdPlaceholder": "AKIA…",
+    "accessKeyIdStored": "저장된 키가 있습니다(가려서 표시). 비워 두면 그대로 씁니다.",
+    "secretAccessKey": "비밀 액세스 키",
+    "secretHelp": "40자. 쓰기 전용이라 다시 보여 주지 않습니다.",
+    "secretStored": "저장됨(표시 안 함). 비워 두면 그대로 쓰고, 액세스 키 ID를 바꾸면 다시 입력해야 합니다.",
+    "roleArn": "맡을 역할(선택)",
+    "roleArnHelp": "위 자격 증명으로 sts:AssumeRole을 호출합니다. 키와 다른 계정을 볼 때 씁니다.",
+    "externalId": "외부 ID",
+    "instanceIdentifier": "DB 인스턴스 식별자",
+    "instanceIdentifierHelp": "비워 두면 RDS 인스턴스 엔드포인트 호스트의 첫 부분을 씁니다.",
+    "interval": "주기(초)",
+    "intervalHelp": "{{min}}~{{max}}초.",
+    "removeNote": "저장하면 CloudWatch 설정과 저장된 키를 지웁니다.",
+    "policy": "IAM 정책 예",
+    "policyHelp": "읽기 전용입니다. IAM 사용자나 Argos가 맡는 역할에 붙이세요.",
+    "test": "CloudWatch 접근 시험",
+    "testing": "시험 중…",
+    "testTitle": "CloudWatch 접근",
+    "step": {
+      "credentials": "자격 증명",
+      "instance": "DB 인스턴스",
+      "metrics": "지표",
+      "events": "이벤트"
+    },
+    "fact": {
+      "account": "AWS 계정",
+      "principal": "로그인 주체",
+      "instance_class": "인스턴스 클래스",
+      "engine": "엔진",
+      "instance_status": "인스턴스 상태",
+      "multi_az": "다중 AZ",
+      "cluster": "클러스터",
+      "cpu_points_15m": "CPU 값 수(15분)"
+    }
   }
 }

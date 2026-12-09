@@ -37,6 +37,7 @@ import {
   xssFired,
 } from '../../../components/testing/xssPayloads';
 import enDbm from '../../../locales/en/dbm.json';
+import { callingService } from '../testing/dbmC323Fixtures';
 import {
   activityAnswer,
   activitySession,
@@ -131,17 +132,22 @@ describe(
       const view = await open(`/databases/${DB_ORDERS}`);
       expect(view).toHaveAttribute('data-tab', 'overview');
       const tabs = within(screen.getByTestId('dbm-tabs')).getAllByRole('tab');
-      // PostgreSQL: no deadlock tab; no recommendations from this server.
+      // PostgreSQL: no deadlock tab. Recommendations are always there, even when the server found
+      // none (they then say when they were computed), with the sample explorer and the events
+      // (ADR-0011 C-323).
       expect(tabs.map((tab) => tab.getAttribute('data-testid'))).toEqual([
         'dbm-tab-overview',
         'dbm-tab-queries',
         'dbm-tab-activity',
+        'dbm-tab-samples',
         'dbm-tab-blocking',
         'dbm-tab-waits',
         'dbm-tab-metrics',
         'dbm-tab-plans',
         'dbm-tab-callers',
         'dbm-tab-settings',
+        'dbm-tab-recommendations',
+        'dbm-tab-events',
         'dbm-tab-collection',
       ]);
       expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
@@ -636,14 +642,14 @@ describe(
     it('T-UI-dbm-29 callers: an application known only by its relation has no statement counts', async () => {
       stub.on(`GET ${DB}/services`, () =>
         envelope([
-          {
-            app_id: 7,
-            app_name: untrusted('shop'),
-            queries: 12,
-            calls: 3400,
-            relation_only: false,
-          },
-          { app_id: 9, app_name: untrusted('billing'), queries: 0, calls: 0, relation_only: true },
+          callingService(7, 'shop'),
+          callingService(9, 'billing', {
+            queries: 0,
+            calls: 0,
+            calls_per_second: 0,
+            relation_only: true,
+            last_deploy: null,
+          }),
         ]),
       );
       await open(`/databases/${DB_ORDERS}?tab=callers`);

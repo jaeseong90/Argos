@@ -394,6 +394,76 @@ class OracleCollectorUnitTest {
     assertThat(OracleItem.redact(replace)).isEqualTo(replace);
   }
 
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-432b Oracle db_role = V$DATABASE.DATABASE_ROLE in lower case with underscores"
+          + " (PRIMARY, PHYSICAL STANDBY, SNAPSHOT STANDBY, LOGICAL STANDBY, FAR SYNC); none"
+          + " when unknown")
+  void dbRole() {
+    assertThat(OracleMetricsItem.dbRole("PRIMARY")).isEqualTo("primary");
+    assertThat(OracleMetricsItem.dbRole("PHYSICAL STANDBY")).isEqualTo("physical_standby");
+    assertThat(OracleMetricsItem.dbRole("SNAPSHOT STANDBY")).isEqualTo("snapshot_standby");
+    assertThat(OracleMetricsItem.dbRole("LOGICAL STANDBY")).isEqualTo("logical_standby");
+    assertThat(OracleMetricsItem.dbRole(" FAR  SYNC ")).isEqualTo("far_sync");
+    assertThat(OracleMetricsItem.dbRole(null)).isNull();
+    assertThat(OracleMetricsItem.dbRole(" ")).isNull();
+  }
+
+  @Test
+  @Tag("req:C-298")
+  @Tag("req:C-306")
+  @DisplayName(
+      "T-SV-434a Oracle index usage tracking: DBA_INDEX_USAGE and V$INDEX_USAGE_INFO are on the"
+          + " allow list (no pack) and granted from 12.2 (SYSDBA and RDS paths), not on 11.2 or"
+          + " 12.1; the statements pass the allow list; an index without a use row is 0 only"
+          + " when tracking is on and the instance ran 7 days, else unknown; no MONITORING USAGE")
+  void indexUsageTracking() {
+    assertThat(OracleViews.ALLOWED).contains("DBA_INDEX_USAGE", "V$INDEX_USAGE_INFO");
+    assertThat(OracleViews.DICTIONARY_VIEWS.get("DBA_INDEX_USAGE")).contains("no pack");
+    assertThat(OracleInstallSql.views(11, 2)).doesNotContain("DBA_INDEX_USAGE");
+    assertThat(OracleInstallSql.views(12, 1))
+        .doesNotContain("DBA_INDEX_USAGE", "V$INDEX_USAGE_INFO")
+        .contains("V$CONTAINERS");
+    assertThat(OracleInstallSql.views(12, 2)).contains("DBA_INDEX_USAGE", "V$INDEX_USAGE_INFO");
+    assertThat(OracleInstallSql.views(19)).contains("DBA_INDEX_USAGE", "V$INDEX_USAGE_INFO");
+    OracleInstallSql provider = new OracleInstallSql();
+    assertThat(sql(provider.script(Variant.SELF_HOSTED, "19.0", "argos", List.of())))
+        .contains("GRANT SELECT ON SYS.DBA_INDEX_USAGE TO ARGOS;")
+        .contains("GRANT SELECT ON SYS.V_$INDEX_USAGE_INFO TO ARGOS;");
+    assertThat(sql(provider.script(Variant.AWS_RDS, "19.0", "argos", List.of())))
+        .contains("grant_sys_object('DBA_INDEX_USAGE', 'ARGOS', 'SELECT')")
+        .contains("grant_sys_object('V_$INDEX_USAGE_INFO', 'ARGOS', 'SELECT')");
+    assertThat(sql(provider.script(Variant.SELF_HOSTED, "12.1.0.2", "argos", List.of())))
+        .doesNotContain("INDEX_USAGE");
+    assertThat(sql(provider.script(Variant.SELF_HOSTED, "11.2", "argos", List.of())))
+        .doesNotContain("INDEX_USAGE");
+    for (var statement :
+        List.of(OracleSql.INDEX_USAGE, OracleSql.INDEX_USAGE_INFO, OracleSql.INSTANCE_AGE)) {
+      assertThat(OracleViews.violations(statement.text())).as(statement.text()).isEmpty();
+      assertThat(statement.text().toUpperCase(Locale.ROOT))
+          .doesNotContain("MONITORING")
+          .doesNotContain("ALTER ");
+    }
+    assertThat(OracleSql.INDEX_USAGE.text()).contains("total_access_count");
+
+    long week = Duration.ofDays(7).toSeconds();
+    assertThat(OracleIndexesItem.usageState(1L, week)).isEqualTo("tracked");
+    assertThat(OracleIndexesItem.usageState(null, week + 1)).isEqualTo("tracked");
+    assertThat(OracleIndexesItem.usageState(1L, week - 1)).isEqualTo("tracking_too_short");
+    assertThat(OracleIndexesItem.usageState(1L, null)).isEqualTo("tracking_too_short");
+    assertThat(OracleIndexesItem.usageState(0L, week * 4)).isEqualTo("tracking_off");
+
+    OracleIndexesItem.Usage tracked =
+        new OracleIndexesItem.Usage(Map.of("APP.IX_USED", 42L, "APP.IX_ZERO", 0L), true);
+    assertThat(tracked.scans("APP.IX_USED")).isEqualTo(42L);
+    assertThat(tracked.scans("APP.IX_ZERO")).isZero();
+    assertThat(tracked.scans("APP.IX_NEVER")).as("no row after a week = unused").isZero();
+    OracleIndexesItem.Usage young = new OracleIndexesItem.Usage(Map.of("APP.IX_USED", 3L), false);
+    assertThat(young.scans("APP.IX_USED")).isEqualTo(3L);
+    assertThat(young.scans("APP.IX_NEVER")).as("too early to call it unused").isNull();
+  }
+
   private static String sql(InstallScript s) {
     return s.steps().stream().map(InstallScript.Step::sql).collect(Collectors.joining("\n"));
   }

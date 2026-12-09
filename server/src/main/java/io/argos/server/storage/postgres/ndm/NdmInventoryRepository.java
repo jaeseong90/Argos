@@ -13,6 +13,8 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,6 +77,28 @@ public class NdmInventoryRepository {
         "SELECT " + IF_COLUMNS + " FROM argos.ndm_interfaces WHERE device_id = ? ORDER BY if_index",
         (rs, n) -> interfaceRow(rs),
         deviceId);
+  }
+
+  /**
+   * The interfaces of the given devices in ifIndex order (the topology graph, docs/25 section 2:
+   * one query for every device in scope).
+   */
+  public Map<UUID, List<InterfaceRecord>> interfacesOf(Collection<UUID> deviceIds) {
+    Map<UUID, List<InterfaceRecord>> out = new HashMap<>();
+    if (deviceIds.isEmpty()) {
+      return out;
+    }
+    jdbc.query(
+        "SELECT device_id AS owner, "
+            + IF_COLUMNS
+            + " FROM argos.ndm_interfaces WHERE device_id = ANY (?) ORDER BY device_id, if_index",
+        (PreparedStatement ps) ->
+            ps.setArray(1, ps.getConnection().createArrayOf("uuid", deviceIds.toArray())),
+        (ResultSet rs) -> {
+          out.computeIfAbsent(rs.getObject("owner", UUID.class), k -> new ArrayList<>())
+              .add(interfaceRow(rs));
+        });
+    return out;
   }
 
   /** The interface of a NETWORK_INTERFACE entity. */
@@ -300,6 +324,40 @@ public class NdmInventoryRepository {
               rs.getTimestamp("last_seen").toInstant());
         },
         deviceId);
+  }
+
+  /**
+   * The neighbours of the given devices (the topology graph, docs/25 section 2), by observing
+   * device.
+   */
+  public Map<UUID, List<NeighborRecord>> neighborsOf(Collection<UUID> deviceIds) {
+    Map<UUID, List<NeighborRecord>> out = new HashMap<>();
+    if (deviceIds.isEmpty()) {
+      return out;
+    }
+    jdbc.query(
+        "SELECT device_id, protocol, local_if_index, remote_chassis_id, remote_port_id,"
+            + " remote_sys_name, remote_port_desc, host(remote_mgmt_addr) AS mgmt,"
+            + " matched_device_id, last_seen FROM argos.ndm_neighbors WHERE device_id = ANY (?)"
+            + " ORDER BY device_id, local_if_index, protocol, remote_chassis_id, remote_port_id",
+        (PreparedStatement ps) ->
+            ps.setArray(1, ps.getConnection().createArrayOf("uuid", deviceIds.toArray())),
+        (ResultSet rs) -> {
+          String mgmt = rs.getString("mgmt");
+          out.computeIfAbsent(rs.getObject("device_id", UUID.class), k -> new ArrayList<>())
+              .add(
+                  new NeighborRecord(
+                      rs.getString("protocol"),
+                      rs.getLong("local_if_index"),
+                      rs.getString("remote_chassis_id"),
+                      rs.getString("remote_port_id"),
+                      rs.getString("remote_sys_name"),
+                      rs.getString("remote_port_desc"),
+                      mgmt == null ? null : address(mgmt),
+                      rs.getObject("matched_device_id", UUID.class),
+                      rs.getTimestamp("last_seen").toInstant()));
+        });
+    return out;
   }
 
   /**

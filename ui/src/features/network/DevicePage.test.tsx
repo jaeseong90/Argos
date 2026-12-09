@@ -28,6 +28,7 @@ import {
 } from '../../../test/renderApp';
 import { findInjectedMarkup, XSS_PAYLOADS, xssFired } from '../../components/testing/xssPayloads';
 import enNetwork from '../../locales/en/network.json';
+import { locationAnswer, RACK_ID, ITEM_ROUTER } from '../facility/testing/wireFixtures';
 
 import {
   adminDevice,
@@ -676,5 +677,39 @@ describe('T-UI-ndm one network device', () => {
     expect(screen.getByTestId('ndm-device-not-found')).toHaveTextContent(
       enNetwork.device.notFound.title,
     );
+  });
+
+  it('T-UI-428 the header links to the device on the topology map and says where it is mounted', async () => {
+    answerDevice();
+    stub.on('GET /api/v1/facility/locate', () => envelope(locationAnswer()));
+    const { page } = await openDevice();
+    expect(within(page).getByTestId('ndm-device-map-link')).toHaveAttribute(
+      'href',
+      `/network/topology?node=${DEV_CORE}`,
+    );
+    const rack = await within(page).findByTestId('ndm-device-rack', {}, FIND);
+    expect(rack).toHaveTextContent('Seoul / Room A / A-01');
+    expect(rack).toHaveTextContent('U40–U41');
+    expect(within(rack).getByTestId('ndm-device-rack-link')).toHaveAttribute(
+      'href',
+      `/network/facility/racks/${RACK_ID}?item=${ITEM_ROUTER}`,
+    );
+    expect(stub.calls('GET /api/v1/facility/locate')[0]?.query.get('entity')).toBe(DEV_CORE);
+  });
+
+  it('T-UI-428 a device in no rack says so; a refused location read shows nothing', async () => {
+    answerDevice();
+    stub.on('GET /api/v1/facility/locate', () => envelope([]));
+    const first = await openDevice();
+    expect(await within(first.page).findByTestId('ndm-device-rack', {}, FIND)).toHaveTextContent(
+      'Not placed in a rack',
+    );
+    first.app.unmount();
+    stub.on('GET /api/v1/facility/locate', () => errorBody(500, 'internal'));
+    const second = await openDevice();
+    await waitFor(() => {
+      expect(stub.calls('GET /api/v1/facility/locate').length).toBeGreaterThan(1);
+    });
+    expect(within(second.page).queryByTestId('ndm-device-rack')).toBeNull();
   });
 });

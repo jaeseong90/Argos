@@ -52,6 +52,13 @@ export type DbmWire = Pick<
   | 'DbmInstallSql'
   | 'DbmSummary'
   | 'DbmSqlLink'
+  | 'DbmQueryGroup'
+  | 'DbmSampleExplorer'
+  | 'DbmCluster'
+  | 'DbmClusterMember'
+  | 'DbmEvent'
+  | 'DbmDeadlockGraph'
+  | 'DbmCallingService'
 >;
 
 export type MonitoringView = Schemas['MonitoringView'];
@@ -166,16 +173,64 @@ export type DbmDeadlockProcess = Schemas['DbmDeadlockProcess'];
 export type DbmDeadlock = Omit<Schemas['DbmDeadlock'], 'ts'> & { readonly ts: number };
 export type DbmRecommendation = Schemas['DbmRecommendation'];
 export type DbmRecommendationKind = DbmRecommendation['kind'];
-export type DbmCallingService = Schemas['DbmCallingService'];
+export type DbmCallingService = Omit<Schemas['DbmCallingService'], 'last_deploy'> & {
+  readonly last_deploy: DbmCallingServiceDeploy | null;
+};
 export type DbmProcedure = Schemas['DbmProcedure'];
 export type DbmInstallSql = Schemas['DbmInstallSql'];
 export type DbmInstallStep = Schemas['DbmInstallStep'];
 export type DbmLinkRow = Schemas['DbmSqlLink'];
+export type DbmQueryGroup = Schemas['DbmQueryGroup'];
+export type DbmDeadlockGraph = Schemas['DbmDeadlockGraph'];
+export type DbmDeadlockGraphProcess = Schemas['DbmDeadlockGraphProcess'];
+export type DbmDeadlockGraphResource = Schemas['DbmDeadlockGraphResource'];
+export type DbmCallingServiceDeploy = Omit<Schemas['DbmCallingServiceDeploy'], 'ts'> & {
+  readonly ts: number;
+};
+/** A role a database instance plays in its cluster or replication (ADR-0011 C-323). */
+export type DbmReplicationRole = NonNullable<Schemas['DbmSummary']['replication_role']>;
+/** One event of a database: a role change (failover), a plan cost change, a cloud event. */
+/**
+ * A database event (role change, plan cost change, cloud event; ADR-0011 C-323). `type` is kept
+ * open: a kind the screen does not know yet is listed by its name, never dropped. `category` and
+ * `message` come with cloud events (RDS events of the AWS integration).
+ */
+export type DbmEvent = Omit<Schemas['DbmEvent'], 'ts' | 'type'> & {
+  readonly ts: number;
+  readonly type: DbmEventType | (string & {});
+};
+export type DbmEventType = Schemas['DbmEvent']['type'];
+export type DbmClusterMember = Omit<
+  Schemas['DbmClusterMember'],
+  'role_changed_at' | 'role_seen_at'
+> & {
+  readonly role_changed_at: number | null;
+  readonly role_seen_at: number | null;
+};
+export type DbmCluster = Omit<Schemas['DbmCluster'], 'members' | 'role_changes'> & {
+  readonly members: DbmClusterMember[];
+  readonly role_changes: DbmEvent[];
+};
+export type DbmSampleFacetValue = Schemas['DbmSampleFacetValue'];
+export type DbmSampleFacets = Schemas['DbmSampleFacets'];
+export type DbmSampleTop = Schemas['DbmSampleTop'];
+export type DbmSampleTopValue = Schemas['DbmSampleTopValue'];
+export type DbmSampleElapsed = Schemas['DbmSampleElapsed'];
+export type DbmSampleSeries = Omit<Schemas['DbmSampleSeries'], 'buckets'> & {
+  readonly buckets: number[];
+};
+export type DbmSampleExplorer = Omit<Schemas['DbmSampleExplorer'], 'samples' | 'series'> & {
+  readonly samples: DbmSample[];
+  readonly series: DbmSampleSeries;
+};
 
 /** The recommendation kinds of the server (DbmRecommendation.kind), in the tab's order. */
 export const DBM_RECOMMENDATION_KINDS = [
   'high_impact_blocker',
   'long_running',
+  // RDS and Aurora with CloudWatch collection (docs/21 §5.4): a disk running full or saturated.
+  'low_storage',
+  'disk_queue_depth',
   'query_regression',
   'missing_index',
   'many_rows',
@@ -213,6 +268,7 @@ export const DBM_RANGE_MAX = {
   procedures: 15 * DAY,
   deadlocks: 30 * DAY,
   settingsHistory: 400 * DAY,
+  events: 90 * DAY,
 } as const;
 
 /** The newest part of `range` no longer than `max` (the same range when it fits). */
@@ -361,6 +417,41 @@ export interface DbmQueryParams {
   readonly database?: string | null;
   readonly user?: string | null;
   readonly search?: string | null;
+  /**
+   * The grouping keys (`database`, `user`; at most 3 distinct, in order): one row per query and
+   * group, the grouping fields set. Empty or absent: no grouping.
+   */
+  readonly groupBy?: readonly string[];
+}
+
+/** The grouping keys of the statistics (`DbmQueryRow.database`, `.user`; docs/21 §1: up to 3). */
+export const DBM_QUERY_GROUP_KEYS = ['database', 'user'] as const;
+export type DbmQueryGroupKey = (typeof DBM_QUERY_GROUP_KEYS)[number];
+/** Most grouping keys the API takes (docs/21 §1 "태그 3개까지 그룹"). */
+export const DBM_GROUP_BY_MAX = 3;
+
+/** The `group_by` value of keys (distinct, at most 3), or null for no grouping. */
+export function groupByParam(keys: readonly string[] | undefined): string | null {
+  const distinct = [...new Set(keys ?? [])].slice(0, DBM_GROUP_BY_MAX);
+  return distinct.length === 0 ? null : distinct.join(',');
+}
+
+function filterQuery(params: DbmQueryParams): {
+  database?: string;
+  user?: string;
+  search?: string;
+} {
+  const out: { database?: string; user?: string; search?: string } = {};
+  if (params.database !== undefined && params.database !== null && params.database !== '') {
+    out.database = params.database;
+  }
+  if (params.user !== undefined && params.user !== null && params.user !== '') {
+    out.user = params.user;
+  }
+  if (params.search !== undefined && params.search !== null && params.search !== '') {
+    out.search = params.search;
+  }
+  return out;
 }
 
 export async function getDbmQueries(
@@ -377,18 +468,14 @@ export async function getDbmQueries(
     database?: string;
     user?: string;
     search?: string;
-  } = { ...rangeQuery(range), limit: 200 };
+    group_by?: string;
+  } = { ...rangeQuery(range), limit: 200, ...filterQuery(params) };
   if (params.sort !== undefined && params.sort !== '') {
     query.sort = params.sort;
   }
-  if (params.database !== undefined && params.database !== null && params.database !== '') {
-    query.database = params.database;
-  }
-  if (params.user !== undefined && params.user !== null && params.user !== '') {
-    query.user = params.user;
-  }
-  if (params.search !== undefined && params.search !== null && params.search !== '') {
-    query.search = params.search;
+  const groupBy = groupByParam(params.groupBy);
+  if (groupBy !== null) {
+    query.group_by = groupBy;
   }
   const answer = await unwrap<EnvelopeOf<'/api/v1/databases/{entityId}/dbm/queries', 'get'>>(
     api().client.GET('/api/v1/databases/{entityId}/dbm/queries', {
@@ -397,6 +484,57 @@ export async function getDbmQueries(
     }),
   );
   return answerOf(answer.meta, listOf(answer));
+}
+
+/**
+ * `GET /databases/{entityId}/dbm/query-groups`: the queries grouped by up to three keys, each group
+ * with its sums, its share of the database time and its top queries (`per_group`), the
+ * other-queries group last.
+ */
+export async function getDbmQueryGroups(
+  entityId: string,
+  range: DbmRange,
+  groupBy: readonly string[],
+  params: Omit<DbmQueryParams, 'groupBy'> & { readonly perGroup?: number; readonly limit?: number },
+  signal?: AbortSignal,
+): Promise<DbmAnswer<DbmQueryGroup[]>> {
+  const groups = groupByParam(groupBy);
+  if (groups === null) {
+    throw new Error('no grouping key');
+  }
+  const query: {
+    from: string;
+    to: string;
+    group_by: string;
+    limit: number;
+    per_group: number;
+    sort?: string;
+    database?: string;
+    user?: string;
+    search?: string;
+  } = {
+    ...rangeQuery(range),
+    group_by: groups,
+    limit: params.limit ?? 20,
+    per_group: params.perGroup ?? 5,
+    ...filterQuery(params),
+  };
+  if (params.sort !== undefined && params.sort !== '') {
+    query.sort = params.sort;
+  }
+  const answer = await unwrap<EnvelopeOf<'/api/v1/databases/{entityId}/dbm/query-groups', 'get'>>(
+    api().client.GET('/api/v1/databases/{entityId}/dbm/query-groups', {
+      params: { path: { entityId }, query },
+      ...signalOf(signal),
+    }),
+  );
+  const rows = listOf(answer);
+  for (const group of rows) {
+    if (!Array.isArray((group as { top?: unknown }).top)) {
+      throw invalid();
+    }
+  }
+  return answerOf(answer.meta, rows);
 }
 
 export async function getDbmQuery(
@@ -651,7 +789,167 @@ export async function getDbmServices(
       ...signalOf(signal),
     }),
   );
-  return answerOf(answer.meta, listOf(answer));
+  return answerOf(
+    answer.meta,
+    listOf(answer).map((s) => ({
+      ...s,
+      last_deploy: s.last_deploy === null ? null : { ...s.last_deploy, ts: ms(s.last_deploy.ts) },
+    })),
+  );
+}
+
+/** The filters of the sample explorer (docs/21 §1 "샘플 탐색"; null or absent: any value). */
+export interface DbmSampleFilters {
+  readonly wait_group?: string | null;
+  readonly state?: string | null;
+  readonly user?: string | null;
+  readonly database?: string | null;
+  readonly application?: string | null;
+  readonly client?: string | null;
+  readonly signature?: string | null;
+}
+
+/** The facet dimensions of the sample explorer, in the screen's order. */
+export const DBM_SAMPLE_DIMENSIONS = [
+  'wait_group',
+  'state',
+  'user',
+  'database',
+  'application',
+  'client',
+  'signature',
+] as const;
+export type DbmSampleDimension = (typeof DBM_SAMPLE_DIMENSIONS)[number];
+
+export interface DbmSampleExplorerParams extends DbmSampleFilters {
+  /** The top list's dimension (none: no top list). */
+  readonly top?: DbmSampleDimension | null;
+  readonly topBy?: 'count' | 'avg_elapsed' | 'max_elapsed';
+  readonly sort?: 'ts' | 'elapsed';
+  readonly limit?: number;
+}
+
+/**
+ * `GET /databases/{entityId}/dbm/samples`: the sampled sessions of the range (at most 24 h, the
+ * newest part of a longer range) with their facets, the elapsed percentiles, the count series by
+ * wait group and an optional top list.
+ */
+export async function getDbmSampleExplorer(
+  entityId: string,
+  range: DbmRange,
+  params: DbmSampleExplorerParams,
+  signal?: AbortSignal,
+): Promise<DbmAnswer<DbmSampleExplorer>> {
+  const read = clampRange(range, DBM_RANGE_MAX.samples);
+  const query: Record<string, string | number> = {
+    ...rangeQuery(read),
+    limit: params.limit ?? 100,
+    sort: params.sort ?? 'ts',
+  };
+  for (const key of DBM_SAMPLE_DIMENSIONS) {
+    const value = params[key];
+    if (value !== undefined && value !== null && value !== '') {
+      query[key] = value;
+    }
+  }
+  if (params.top !== undefined && params.top !== null) {
+    query.top = params.top;
+    query.top_by = params.topBy ?? 'count';
+    query.top_limit = 10;
+  }
+  const answer = await unwrap<EnvelopeOf<'/api/v1/databases/{entityId}/dbm/samples', 'get'>>(
+    api().client.GET('/api/v1/databases/{entityId}/dbm/samples', {
+      params: { path: { entityId }, query },
+      ...signalOf(signal),
+    }),
+  );
+  const data = objectOf(answer, ['samples']);
+  const facets: unknown = data.facets;
+  const series: unknown = data.series;
+  const elapsed: unknown = data.elapsed;
+  if (
+    typeof facets !== 'object' ||
+    facets === null ||
+    typeof series !== 'object' ||
+    series === null ||
+    !Array.isArray((series as { buckets?: unknown }).buckets) ||
+    !Array.isArray((series as { counts?: unknown }).counts) ||
+    typeof elapsed !== 'object' ||
+    elapsed === null
+  ) {
+    throw invalid();
+  }
+  for (const key of DBM_SAMPLE_DIMENSIONS) {
+    if (!Array.isArray((facets as Record<string, unknown>)[key])) {
+      throw invalid();
+    }
+  }
+  if (data.top !== null && !Array.isArray(data.top.values)) {
+    throw invalid();
+  }
+  return answerOf(
+    answer.meta,
+    {
+      ...data,
+      samples: data.samples.map(sampleOf),
+      series: { ...data.series, buckets: times(data.series.buckets) },
+    },
+    clampedOf(range, read),
+  );
+}
+
+function eventOf(event: Schemas['DbmEvent']): DbmEvent {
+  return { ...event, ts: ms(event.ts) };
+}
+
+/** `GET /databases/{entityId}/dbm/cluster`: the cluster, its members' roles, recent role changes. */
+export async function getDbmCluster(
+  entityId: string,
+  signal?: AbortSignal,
+): Promise<DbmAnswer<DbmCluster>> {
+  const answer = await unwrap<EnvelopeOf<'/api/v1/databases/{entityId}/dbm/cluster', 'get'>>(
+    api().client.GET('/api/v1/databases/{entityId}/dbm/cluster', {
+      params: { path: { entityId } },
+      ...signalOf(signal),
+    }),
+  );
+  const data = objectOf(answer, ['members', 'role_changes']);
+  return answerOf(answer.meta, {
+    ...data,
+    members: data.members.map((m) => ({
+      ...m,
+      role_changed_at: msOrNull(m.role_changed_at),
+      role_seen_at: msOrNull(m.role_seen_at),
+    })),
+    role_changes: data.role_changes.map(eventOf),
+  });
+}
+
+/**
+ * `GET /databases/{entityId}/dbm/events`: role changes (failovers), plan cost changes and cloud
+ * events of the database and its cluster's members, newest first (range at most 90 days).
+ */
+export async function getDbmEvents(
+  entityId: string,
+  range: DbmRange,
+  type: string | null,
+  signal?: AbortSignal,
+): Promise<DbmAnswer<DbmEvent[]>> {
+  const read = clampRange(range, DBM_RANGE_MAX.events);
+  const query: { from: string; to: string; limit: number; type?: string } = {
+    ...rangeQuery(read),
+    limit: 200,
+  };
+  if (type !== null && type !== '') {
+    query.type = type;
+  }
+  const answer = await unwrap<EnvelopeOf<'/api/v1/databases/{entityId}/dbm/events', 'get'>>(
+    api().client.GET('/api/v1/databases/{entityId}/dbm/events', {
+      params: { path: { entityId }, query },
+      ...signalOf(signal),
+    }),
+  );
+  return answerOf(answer.meta, listOf(answer).map(eventOf), clampedOf(range, read));
 }
 
 /** SQL Server stored procedures, functions and triggers as whole modules (docs/21 §1). */

@@ -120,7 +120,7 @@ public final class TemplateService {
         if (p.scope() != Scope.APP) {
           continue;
         }
-        if (rules.templateRuleExists(appId, t.key(), p.spec().metric())) {
+        if (exists(appId, t, p)) {
           continue;
         }
         created.add(create(t, p, appId, env, actor));
@@ -176,8 +176,7 @@ public final class TemplateService {
           continue;
         }
         for (Part p : t.parts()) {
-          if (p.scope() == Scope.SERVER
-              && !rules.templateRuleExists(null, t.key(), p.spec().metric())) {
+          if (p.scope() == Scope.SERVER && !exists(null, t, p)) {
             create(t, p, null, null, null);
             n++;
           }
@@ -209,8 +208,7 @@ public final class TemplateService {
       }
       boolean all = true;
       for (Part p : t.parts()) {
-        if (p.scope() == Scope.SERVER
-            && !rules.templateRuleExists(null, t.key(), p.spec().metric())) {
+        if (p.scope() == Scope.SERVER && !exists(null, t, p)) {
           all = false;
         }
       }
@@ -248,7 +246,7 @@ public final class TemplateService {
           continue;
         }
         serverPart = true;
-        if (rules.templateRuleExists(null, t.key(), p.spec().metric())) {
+        if (exists(null, t, p)) {
           continue;
         }
         created.add(create(t, p, null, null, actor));
@@ -276,12 +274,21 @@ public final class TemplateService {
     }
     boolean created = false;
     for (Part p : t.parts()) {
-      if (!rules.templateRuleExists(appId, t.key(), p.spec().metric())) {
+      if (!exists(appId, t, p)) {
         create(t, p, appId, env, null);
         created = true;
       }
     }
     return created;
+  }
+
+  /**
+   * Whether the rule of a template part exists; the parts of a template with several metric query
+   * parts are told apart by their query metric (ADR-0011 C-323).
+   */
+  private boolean exists(Integer appId, Template t, Part p) {
+    RuleSpec.MetricQuerySpec q = p.spec().query();
+    return rules.templateRuleExists(appId, t.key(), p.spec().metric(), q == null ? null : q.name());
   }
 
   private UUID create(Template t, Part p, Integer appId, String env, UUID actor) {

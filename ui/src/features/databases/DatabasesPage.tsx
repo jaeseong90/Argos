@@ -8,6 +8,9 @@
 // the search goes to the server (`q`, name or address), the vendor and monitoring filters apply to
 // the loaded rows. Pages of 200 load on demand up to 1,000 rows, then the screen says to search.
 // Administrators get the way to Administration › Database monitoring (register, settings).
+// Clusters (Aurora, RDS; ADR-0011 C-301, C-323) are one row with a toggle that opens their loaded
+// members right under them, each with its replication role (writer, reader, primary, replica) and
+// its own monitoring state; the role column says the same for every monitored instance.
 //
 // States (docs/15 §6.7): loading, empty with the next step (how databases appear; administrators
 // can register one), empty because of the team filter (show all teams) or of the search and
@@ -32,7 +35,13 @@ import { useDbmSummary, type DbmSummaryRow } from '../../api/dbm';
 import { errorInfo } from '../../api/errors';
 import { untrusted } from '../../api/untrusted';
 import { Card } from '../../components/Card';
-import { COLUMN_WIDTH, DataTable, type DataTableColumn } from '../../components/DataTable';
+import {
+  COLUMN_WIDTH,
+  compareCellValues,
+  DataTable,
+  type DataTableColumn,
+  type SortSpec,
+} from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Hint } from '../../components/Hint';
@@ -52,6 +61,13 @@ import { useUrlState } from '../../state/useUrlState';
 import { formatPercent } from '../../utils/format';
 import { MISSING_DASH } from '../../utils/missing';
 
+import {
+  isWriterRole,
+  nestClusters,
+  roleCounts,
+  valueComparator,
+  type NestedRow,
+} from './dbm/clusters';
 import {
   callerApps,
   connectionUsage,
@@ -74,6 +90,8 @@ import './databases.css';
 export const DATABASE_LIST_SEARCH_DEBOUNCE_MS = 300;
 
 type VendorFilter = 'all' | DatabaseVendor;
+/** A row of the list: a database with its place under its cluster. */
+type ListRow = NestedRow<DatabaseEntity>;
 type MonitoringFilter = 'all' | 'monitored' | 'unmonitored';
 
 /** The rows the vendor and monitoring filters keep. */
@@ -118,6 +136,20 @@ export function DatabasesPage() {
   const { apps } = useApps();
   const now = useClock(30_000);
   const q = state.q === undefined ? null : String(state.q);
+  // Clusters start closed; the open ones and the column sort stay while the screen is open.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [sortSpec, setSortSpec] = useState<SortSpec | null>(null);
+  // Column choices of the user (id -> shown). Columns that appear later (the role column once
+  // the summary names a role) are shown unless the user hid them.
+  const [columnChoice, setColumnChoice] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const toggleCluster = (id: string): void => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   // The search box writes `q` to the URL 300 ms after the last key (one request per pause).
   const [typed, setTyped] = useState(q ?? '');
@@ -226,6 +258,10 @@ export function DatabasesPage() {
     return max > 0 ? max : null;
   }, [summaryById]);
   const showSummary = summaryIds.length > 0;
+  // The role column when a monitored instance reports a role or a cluster is listed.
+  const showRole =
+    base.some((row) => row.memberCount > 0) ||
+    [...summaryById.values()].some((row) => row.replication_role !== null);
   const summaryFailed = summary.isError && !notOffered(summary.error);
   const filtered = vendor !== 'all' || monitoring !== 'all' || tag !== null || caller !== null;
   const searched = q !== null;
@@ -249,7 +285,7 @@ export function DatabasesPage() {
     return { monitored, unmonitored };
   }, [loaded]);
 
-  const columns: DataTableColumn<DatabaseEntity>[] = [
+  const columns: DataTableColumn<ListRow>[] = [
     {
       id: 'name',
       header: t('databases:list.col.name'),
@@ -258,7 +294,27 @@ export function DatabasesPage() {
       grow: 2,
       minWidth: 160,
       render: (row) => (
-        <span className="db-name-cell">
+        <span
+          className={`db-name-cell${row.listDepth === 1 ? ' db-name-cell--member' : ''}`}
+          data-testid={row.listDepth === 1 ? 'db-cluster-member' : undefined}
+        >
+          {row.listMembers.length > 0 && (
+            <button
+              type="button"
+              className="db-cluster-toggle"
+              aria-expanded={expanded.has(row.id)}
+              aria-label={t(
+                expanded.has(row.id) ? 'dbm:list.clusterClose' : 'dbm:list.clusterOpen',
+                {
+                  count: row.listMembers.length,
+                },
+              )}
+              onClick={() => {
+                toggleCluster(row.id);
+              }}
+              data-testid="db-cluster-toggle"
+            />
+          )}
           <Link
             className="db-name-link"
             to={hrefWithState(databasePath(row.id), state)}
@@ -299,6 +355,7 @@ export function DatabasesPage() {
       width: 150,
       render: (row) => <MonitoringBadge database={row} data-testid="db-monitoring" />,
     },
+    ...(showRole ? [roleColumn()] : []),
     ...(showSummary ? summaryColumns() : []),
     {
       id: 'usedBy',
@@ -332,7 +389,7 @@ export function DatabasesPage() {
             header: t('databases:list.col.actions'),
             value: () => null,
             width: 170,
-            render: (row: DatabaseEntity) => (
+            render: (row: ListRow) => (
               <Link
                 className="db-muted-link"
                 to={INTEGRATIONS_PATH}
@@ -343,13 +400,59 @@ export function DatabasesPage() {
                   : t('databases:list.setUp')}
               </Link>
             ),
-          } satisfies DataTableColumn<DatabaseEntity>,
+          } satisfies DataTableColumn<ListRow>,
         ]
       : []),
   ];
+  const visibleColumns = columns
+    .filter((column) => columnChoice.get(column.id) ?? column.defaultHidden !== true)
+    .map((column) => column.id);
+  const changeVisibleColumns = (ids: string[]): void => {
+    setColumnChoice((prev) => {
+      const next = new Map(prev);
+      for (const column of columns) next.set(column.id, ids.includes(column.id));
+      return next;
+    });
+  };
 
-  function summaryColumns(): DataTableColumn<DatabaseEntity>[] {
-    const of = (row: DatabaseEntity): DbmSummaryRow | undefined => summaryById.get(row.id);
+  function roleColumn(): DataTableColumn<ListRow> {
+    return {
+      id: 'role',
+      header: t('dbm:list.col.role'),
+      value: (row) => summaryById.get(row.id)?.replication_role ?? null,
+      sortable: true,
+      width: 120,
+      render: (row) => {
+        if (row.memberCount > 0) {
+          const counts = roleCounts(
+            row.listMembers.map((id) => summaryById.get(id)?.replication_role ?? null),
+          );
+          return counts.length === 0 ? (
+            <span className="db-muted">{MISSING_DASH}</span>
+          ) : (
+            <span className="db-role-counts" data-testid="db-cluster-roles">
+              {counts.map(([role, count]) => t(`dbm:role.count.${role}`, { count })).join(' · ')}
+            </span>
+          );
+        }
+        const role = summaryById.get(row.id)?.replication_role ?? null;
+        return role === null ? (
+          <span className="db-muted">{MISSING_DASH}</span>
+        ) : (
+          <span
+            className={`dbm-role${isWriterRole(role) ? ' dbm-role--writer' : ''}`}
+            data-testid="db-role"
+            data-role={role}
+          >
+            {t(`dbm:role.${role}`)}
+          </span>
+        );
+      },
+    };
+  }
+
+  function summaryColumns(): DataTableColumn<ListRow>[] {
+    const of = (row: ListRow): DbmSummaryRow | undefined => summaryById.get(row.id);
     return [
       {
         id: 'load',
@@ -453,6 +556,24 @@ export function DatabasesPage() {
         },
       },
     ];
+  }
+
+  /** The rows in the sort of the table, each cluster's members under it when open. */
+  function listRows(cols: readonly DataTableColumn<ListRow>[]): ListRow[] {
+    const column = sortSpec === null ? undefined : cols.find((c) => c.id === sortSpec.id);
+    const plain = rows.map((row): ListRow => ({
+      ...row,
+      listDepth: 0,
+      listParent: null,
+      listMembers: [],
+    }));
+    return nestClusters(
+      plain,
+      expanded,
+      column === undefined || sortSpec === null
+        ? null
+        : valueComparator<ListRow>(column.value, sortSpec.desc, compareCellValues),
+    );
   }
 
   const toolbar = (
@@ -655,9 +776,12 @@ export function DatabasesPage() {
               tableId="databases"
               caption={t('databases:list.caption')}
               columns={columns}
-              rows={rows}
+              rows={listRows(columns)}
               rowKey={(row) => row.id}
-              dataComplete
+              sort={sortSpec}
+              onSortChange={setSortSpec}
+              visibleColumns={visibleColumns}
+              onVisibleColumnsChange={changeVisibleColumns}
               empty={{
                 title: t('databases:list.noMatch.title'),
                 description: t('databases:list.noMatch.description'),
@@ -666,6 +790,8 @@ export function DatabasesPage() {
               rowAttributes={(row) => ({
                 'data-entity-id': row.id,
                 'data-monitoring': row.monitoring,
+                'data-depth': String(row.listDepth),
+                'data-parent': row.listParent ?? undefined,
               })}
             />
             {list.isFetchNextPageError && (

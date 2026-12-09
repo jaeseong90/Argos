@@ -211,6 +211,10 @@ public final class SoakReport {
       b.append('\n');
     }
 
+    if (f.dbm != null) {
+      b.append(DbmVerdicts.section(f.dbm, o.dbmInvalidReason().orElse(null)));
+    }
+
     b.append("## End of the run\n\n| | |\n|---|---|\n");
     row(b, "Load requests sent", Long.toString(f.loadSent) + " in " + f.loadSegments + " segments");
     row(
@@ -308,6 +312,14 @@ public final class SoakReport {
     root.put("durationSeconds", f.options.duration().toSeconds());
     root.put("tps", f.options.tps());
     root.put("virtualThreads", f.options.virtualThreads());
+    if (!f.options.dbm().isEmpty()) {
+      root.put("dbm", String.join(",", f.options.dbm()));
+      String dbmInvalid = f.options.dbmInvalidReason().orElse(null);
+      root.put("dbmValid", dbmInvalid == null);
+      if (dbmInvalid != null) {
+        root.put("dbmInvalidReason", dbmInvalid);
+      }
+    }
     String invalid = f.options.invalidReason().orElse(null);
     root.put("valid", invalid == null);
     if (invalid != null) {

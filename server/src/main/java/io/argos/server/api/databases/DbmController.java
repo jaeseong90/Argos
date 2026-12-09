@@ -190,8 +190,11 @@ public class DbmController {
           "Normalized statements (signature) with the sums of the range, sorted by total_time_ms,"
               + " calls, avg_ms, rows or errors (:asc or :desc), at most 200 rows plus the other"
               + " queries row (signature 0) last. Filters: database, user, search (text substring,"
-              + " at most 1,000 matching statements), procedure (module name), group_by none,"
-              + " database or user. meta.truncated when more groups matched than the limit.")
+              + " at most 1,000 matching statements), procedure (module name), group_by none or"
+              + " a comma list of at most 3 distinct grouping keys (database, user; the keys the"
+              + " statistics hold): one row per query and group with the grouping fields set."
+              + " meta.truncated when more rows matched than the limit. The collapsible groups"
+              + " themselves are GET .../dbm/query-groups.")
   @ArgosLimits(rangeMax = "366d", rowsMax = DbmQueries.MAX_QUERIES + 1, timeoutS = 10)
   @ArgosSource({
     "dbm_query_stat",
@@ -210,7 +213,9 @@ public class DbmController {
       @RequestParam(value = "user", required = false) String user,
       @RequestParam(value = "search", required = false) String search,
       @RequestParam(value = "procedure", required = false) String procedure,
-      @Parameter(description = "none (default), database or user")
+      @Parameter(
+              description =
+                  "none (default) or a comma list of at most 3 distinct keys: database, user")
           @RequestParam(value = "group_by", required = false)
           String groupBy,
       HttpServletRequest request) {
@@ -218,10 +223,7 @@ public class DbmController {
     SourcePlan plan = statPlan(from, to, null, request);
     QueryLimits.Sort s = QueryLimits.sort(sort, QUERY_SORTS, DEFAULT_SORT);
     int n = QueryLimits.limit("limit", limit, 50, DbmQueries.MAX_QUERIES);
-    String g = groupBy == null || groupBy.isBlank() ? "none" : groupBy.strip();
-    if (!Set.of("none", "database", "user").contains(g)) {
-      throw new ApiException(ErrorCode.FILTER_INVALID).detail("group_by", "unsupported_value");
-    }
+    Set<String> g = DbmQueryGroups.groupBy(groupBy, true);
     DbmQueries.Page<DbmViews.QueryRow> page =
         queries.queries(
             entity,
@@ -484,7 +486,11 @@ public class DbmController {
   @Operation(
       operationId = "dbm_deadlock_get",
       summary = "One deadlock of a database",
-      description = "The deadlock with its masked report (cut at 64 KiB). 404 after 30 days.")
+      description =
+          "The deadlock with its masked report (cut at 64 KiB) and, for SQL Server, the wait-for"
+              + " graph read from it (victims, survivors, processes, lock resources with owners"
+              + " and waiters, waiter-resource-owner edges; at most 32 processes, 64 resources"
+              + " and 256 edges; null when the report is cut or unreadable). 404 after 30 days.")
   @ArgosLimits(rangeMax = "30d", rowsMax = 1, timeoutS = 10)
   @ArgosSource({"dbm_deadlock", "postgres:dbm_query_text"})
   public Envelope<DbmViews.Deadlock> deadlock(
@@ -515,16 +521,24 @@ public class DbmController {
       description =
           "Findings of the last 24 h: long-running queries, high-impact blockers, queries reading"
               + " many rows, queries without a usable index, temporary spills, regressions against"
-              + " the 7 days before, unused or duplicate indexes (last index snapshot) and the"
-              + " optimizer's missing index suggestions (SQL Server, last index snapshot).")
+              + " the 7 days before, unused or duplicate indexes (last index snapshot), the"
+              + " optimizer's missing index suggestions (SQL Server, last index snapshot) and"
+              + " missing indexes from sequential scans with a selective filter on large tables"
+              + " (PostgreSQL plans of the last 24 h and table statistics, detail.source"
+              + " seq_scan); for RDS with CloudWatch collection a sustained disk queue"
+              + " (disk_queue_depth) and low free storage (low_storage) from the last hour"
+              + " (detail.source cloudwatch).")
   @ArgosLimits(rangeMax = "8d", rowsMax = 500, timeoutS = 10)
   @ArgosSource({
+    "metric_point",
     "dbm_query_stat",
     "dbm_query_stat_1m",
     "dbm_query_stat_1h",
     "dbm_activity",
+    "dbm_plan",
     "postgres:dbm_indexes",
     "postgres:dbm_missing_indexes",
+    "postgres:dbm_table_stats",
     "postgres:dbm_query_text"
   })
   public Envelope<List<DbmViews.Recommendation>> recommendations(
@@ -535,33 +549,75 @@ public class DbmController {
     return Envelope.of(truncated ? List.copyOf(rows.subList(0, 500)) : rows, truncated);
   }
 
-  /** The applications calling a database. */
-  @GetMapping("/api/v1/databases/{entityId}/dbm/services")
+  /** Events listed per request at most. */
+  static final int MAX_EVENTS = 500;
+
+  /** How far back events are kept and listed (V041). */
+  static final Duration EVENT_RANGE = Duration.ofDays(90);
+
+  /** The cluster of a database: members, their roles and the role changes. */
+  @GetMapping("/api/v1/databases/{entityId}/dbm/cluster")
   @Operation(
-      operationId = "dbm_services_list",
-      summary = "Applications calling a database",
+      operationId = "dbm_cluster",
+      summary = "Cluster members and replication roles of a database",
       description =
-          "Applications the caller may see whose SQL statements link to queries of the database"
-              + " (with the database-side calls of the range), and applications whose services use"
-              + " the database per the agent's db_target without a linked statement"
-              + " (relation_only).")
-  @ArgosLimits(rangeMax = "366d", rowsMax = 5000, timeoutS = 10)
-  @ArgosSource({
-    "dbm_query_stat",
-    "dbm_query_stat_1m",
-    "dbm_query_stat_1h",
-    "postgres:dbm_apm_links",
-    "postgres:entity_relations"
-  })
-  public ResponseEnvelope<List<DbmViews.CallingService>> services(
+          "The cluster entity of the database (itself when it is a cluster entity, the one it is a"
+              + " member of otherwise; null when in none), the members the caller may see (the"
+              + " database itself when in no cluster, at most 64) with the replication role the"
+              + " metrics item last read (primary, replica, writer, reader, mixed) and when it last"
+              + " changed, and the role changes of the members of the last 30 days (failovers,"
+              + " newest first, at most 50).")
+  @ArgosLimits(rangeMax = "30d", rowsMax = 64, timeoutS = 10)
+  @ArgosSource({"postgres:dbm_roles", "postgres:dbm_events", "postgres:entity_relations"})
+  public Envelope<DbmViews.Cluster> cluster(@PathVariable("entityId") String entityId) {
+    long entity = database(entityId);
+    ArgosPrincipal principal = principal();
+    return Envelope.of(
+        queries.cluster(entity, clock.instant(), id -> visible(principal, id).isPresent()));
+  }
+
+  /** The Database Monitoring events of a database and its cluster. */
+  @GetMapping("/api/v1/databases/{entityId}/dbm/events")
+  @Operation(
+      operationId = "dbm_events_list",
+      summary = "Role changes, plan cost changes and RDS events of a database",
+      description =
+          "Events of the database and of the members of its cluster the caller may see, newest"
+              + " first: role_change (from_role, to_role: a failover or a promoted replica) and"
+              + " plan_cost_change (signature with its masked text, the new plan_signature, the"
+              + " previous_plan_signature = the cheapest known plan, cost, previous_cost,"
+              + " cost_ratio, database) and aws_event (an RDS event of the instance or its cluster"
+              + " read from AWS: category, message). type filters to one kind. Ranges up to 90"
+              + " days (the"
+              + " retention), at most 500.")
+  @ArgosLimits(rangeMax = "90d", rowsMax = MAX_EVENTS, timeoutS = 10)
+  @ArgosSource({"postgres:dbm_events", "postgres:dbm_query_text", "postgres:entity_relations"})
+  public Envelope<List<DbmViews.Event>> events(
       @PathVariable("entityId") String entityId,
+      @RequestParam(value = "type", required = false) String type,
       @RequestParam(value = "from", required = false) String from,
       @RequestParam(value = "to", required = false) String to,
-      HttpServletRequest request) {
+      @RequestParam(value = "limit", required = false) Integer limit) {
     long entity = database(entityId);
-    SourcePlan plan = statPlan(from, to, null, request);
-    return ResponseEnvelope.builder(queries.services(entity, plan, principal())).plan(plan).build();
+    if (type != null
+        && !type.equals("role_change")
+        && !type.equals("plan_cost_change")
+        && !type.equals("aws_event")) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("type", "invalid");
+    }
+    Instant t = to == null ? clock.instant() : QueryLimits.time("to", to);
+    Instant f = from == null ? t.minus(Duration.ofDays(7)) : QueryLimits.time("from", from);
+    QueryLimits.range(f, t, EVENT_RANGE);
+    int n = QueryLimits.limit("limit", limit, 100, MAX_EVENTS);
+    ArgosPrincipal principal = principal();
+    List<DbmViews.Event> rows =
+        queries.events(entity, type, f, t, n + 1, id -> visible(principal, id).isPresent());
+    boolean truncated = rows.size() > n;
+    return Envelope.of(truncated ? List.copyOf(rows.subList(0, n)) : rows, truncated);
   }
+
+  // The applications calling a database (GET .../dbm/services) are served by
+  // DbmExploreController with their APM side (DbmCallingServices).
 
   /** The stored procedures of a database. */
   @GetMapping("/api/v1/databases/{entityId}/dbm/procedures")

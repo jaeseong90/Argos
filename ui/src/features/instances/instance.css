@@ -361,11 +361,19 @@
   min-width: 0;
 }
 
+/* The tab's options as a 40 px strip panel above the charts (v2 round 2, docs/15 §13.2), not a
+   loose row between the tabs and the panels. */
 .instance-metrics__toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .instance-metrics__grid {
@@ -592,9 +600,9 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--color-text-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  line-height: var(--lh-xs);
+  line-height: var(--lh-sm);
 }
 
 .instance-vitals__tone {
@@ -609,10 +617,12 @@
   color: var(--color-error-text);
 }
 
+/* Key-figure type of v2 (docs/15 §13.2 "2차 정돈"): label 13px 600, value 20px 700 tabular. */
 .instance-vitals__value {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-xl);
   font-weight: 700;
-  line-height: var(--lh-lg);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 
@@ -639,4 +649,46 @@
 
 .instance-vitals__pool > span + span::before {
   content: '· ';
+}
+
+/* v2 header band (visual language v2 round 2, docs/15 §13.2 "구성"): the panel's title row
+   reaches its edges at the band height with a hairline below. */
+.instance-metrics__panel > .instance-metrics__title,
+.instance-metrics__panel > .gc-events__header,
+.instance-section > .instance-section__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Crash tab (visual language v2 round 2, docs/15 §13.2 "구성"): the report list and the chosen
+   report are cards with a header band, like the metrics tab's panels; a table inside keeps only
+   its hairline. */
+.crashes-tab > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.crashes-tab > section > .instance-metrics__title:first-child {
+  display: flex;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.crashes-tab > section .data-table__scroll {
+  box-shadow: none;
 }

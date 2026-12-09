@@ -19,6 +19,9 @@ import io.argos.server.integrations.TargetRules;
 import io.argos.server.integrations.TargetSpec;
 import io.argos.server.integrations.TlsMode;
 import io.argos.server.integrations.Variant;
+import io.argos.server.integrations.aws.CloudWatchSettings;
+import io.argos.server.integrations.aws.CloudWatchTester;
+import io.argos.server.integrations.embedded.aws.CloudWatchService;
 import io.argos.server.integrations.jdbc.DriverRegistry;
 import io.argos.server.integrations.jdbc.DriverSupport;
 import io.argos.server.integrations.jdbc.TrustFiles;
@@ -85,6 +88,7 @@ public class IntegrationTargetService implements DisposableBean {
   private final TrustFiles trust;
   private final AuditService audit;
   private final Clock clock;
+  private final CloudWatchService cloudWatch;
   private final ThreadPoolExecutor tests;
 
   public IntegrationTargetService(
@@ -95,7 +99,8 @@ public class IntegrationTargetService implements DisposableBean {
       DriverRegistry drivers,
       TrustFiles trust,
       AuditService audit,
-      Clock clock) {
+      Clock clock,
+      CloudWatchService cloudWatch) {
     this.repository = repository;
     this.vault = vault;
     this.runner = runner;
@@ -104,6 +109,7 @@ public class IntegrationTargetService implements DisposableBean {
     this.trust = trust;
     this.audit = audit;
     this.clock = clock;
+    this.cloudWatch = cloudWatch;
     AtomicInteger n = new AtomicInteger();
     this.tests =
         new ThreadPoolExecutor(
@@ -125,6 +131,8 @@ public class IntegrationTargetService implements DisposableBean {
    * @param password write-only; on update null keeps the stored one
    * @param caBundle PEM; on update null keeps the stored one and an empty text removes it
    * @param driver {@code auto} (or null), {@code shipped} or a jar file name
+   * @param cloudwatch the CloudWatch settings of an AWS-hosted target (docs/21 section 5.4); null
+   *     keeps the stored ones (they are removed when the target leaves AWS)
    */
   public record Command(
       @Nullable String vendor,
@@ -144,7 +152,8 @@ public class IntegrationTargetService implements DisposableBean {
       @Nullable String clusterEndpoint,
       @Nullable String readerEndpoint,
       @Nullable Map<String, ItemInput> items,
-      @Nullable Boolean enabled) {
+      @Nullable Boolean enabled,
+      CloudWatchService.@Nullable Input cloudwatch) {
 
     @Override
     public String toString() {
@@ -155,24 +164,32 @@ public class IntegrationTargetService implements DisposableBean {
   /** One item setting as the API gives it. */
   public record ItemInput(@Nullable Boolean enabled, @Nullable Integer intervalSeconds) {}
 
-  /** A target with the runner's health and the placement warnings. */
-  public record View(IntegrationTarget target, TargetHealth health, List<String> warnings) {}
+  /**
+   * A target with the runner's health (the {@code cloudwatch} item included), the placement
+   * warnings and the CloudWatch settings.
+   */
+  public record View(
+      IntegrationTarget target,
+      TargetHealth health,
+      List<String> warnings,
+      @Nullable CloudWatchSettings cloudwatch) {}
 
   /** The targets, by name. */
   public List<View> list() {
     Map<UUID, TargetHealth> health = runner.healthAll();
+    Map<UUID, CloudWatchSettings> cw = cloudWatch.all();
     return repository.list(TargetRules.MAX_TARGETS + 1).stream()
-        .map(t -> view(t, health.get(t.id())))
+        .map(t -> view(t, health.get(t.id()), cw.get(t.id())))
         .toList();
   }
 
   /** One target. */
   public View get(UUID id) {
     IntegrationTarget t = find(id);
-    return view(t, runner.health(id).orElse(null));
+    return view(t, runner.health(id).orElse(null), cloudWatch.settings(id).orElse(null));
   }
 
-  /** The runner's health of a target. */
+  /** The runner's health of a target (the {@code cloudwatch} item included). */
   public TargetHealth health(UUID id) {
     IntegrationTarget t = find(id);
     Optional<TargetHealth> h = runner.health(id);
@@ -180,7 +197,10 @@ public class IntegrationTargetService implements DisposableBean {
       runner.refresh(null);
       h = runner.health(id);
     }
-    return h.orElseGet(() -> pending(t));
+    TargetHealth base = h.orElseGet(() -> pending(t));
+    return CloudWatchService.merge(
+        base,
+        cloudWatch.health(id, cloudWatch.settings(id).orElse(null), t.enabled()).orElse(null));
   }
 
   /**
@@ -190,13 +210,14 @@ public class IntegrationTargetService implements DisposableBean {
    */
   public List<View> monitoring(long entityId) {
     Map<UUID, TargetHealth> health = runner.healthAll();
+    Map<UUID, CloudWatchSettings> cw = cloudWatch.all();
     return repository.list(TargetRules.MAX_TARGETS).stream()
         .filter(
             t -> {
               Long cluster = t.placement().clusterEntityId(t.spec().vendor());
               return t.spec().entityId() == entityId || (cluster != null && cluster == entityId);
             })
-        .map(t -> view(t, health.get(t.id())))
+        .map(t -> view(t, health.get(t.id()), cw.get(t.id())))
         .toList();
   }
 
@@ -223,6 +244,7 @@ public class IntegrationTargetService implements DisposableBean {
     String name = valid(() -> TargetRules.name(c.name()));
     String password = valid(() -> TargetRules.password(c.password()));
     Map<String, ItemSetting> items = items(c.items(), vendor);
+    CloudWatchService.Change cw = cloudWatch.prepare(c.cloudwatch(), placement, spec.host(), null);
     if (repository.count() >= TargetRules.MAX_TARGETS) {
       throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "At most 200 monitored databases")
           .detail("targets", "max_" + TargetRules.MAX_TARGETS);
@@ -250,6 +272,7 @@ public class IntegrationTargetService implements DisposableBean {
     } catch (IntegrationTargetRepository.Conflict e) {
       throw conflict(e);
     }
+    cloudWatch.apply(id, cw, userId);
     runner.refresh(id);
     View created = get(id);
     audit.record(
@@ -258,7 +281,7 @@ public class IntegrationTargetService implements DisposableBean {
         target(created.target()),
         AuditResult.success(),
         null,
-        fields(created.target()));
+        fields(created));
     return created;
   }
 
@@ -270,6 +293,8 @@ public class IntegrationTargetService implements DisposableBean {
     Placement placement = placement(c, vendor);
     String name = valid(() -> TargetRules.name(c.name()));
     Map<String, ItemSetting> items = items(c.items(), vendor);
+    CloudWatchService.Change cw = cloudWatch.prepare(c.cloudwatch(), placement, spec.host(), id);
+    CloudWatchSettings cwBefore = cloudWatch.settings(id).orElse(null);
     String envelope = null;
     if (c.password() != null && !c.password().isEmpty()) {
       envelope = vault.seal(id, valid(() -> TargetRules.password(c.password())));
@@ -300,11 +325,16 @@ public class IntegrationTargetService implements DisposableBean {
     } catch (IntegrationTargetRepository.Conflict e) {
       throw conflict(e);
     }
+    cloudWatch.apply(id, cw, userId);
+    if (cw == null) {
+      cloudWatch.targetChanged(id);
+    }
     retainTrustFiles();
     runner.refresh(id);
     View updated = get(id);
     Map<String, Object> b = fields(before);
-    Map<String, Object> a = fields(updated.target());
+    b.putAll(CloudWatchService.fields(cwBefore));
+    Map<String, Object> a = fields(updated);
     Map<String, Object> changedBefore = new LinkedHashMap<>();
     Map<String, Object> changedAfter = new LinkedHashMap<>();
     for (Map.Entry<String, Object> e : a.entrySet()) {
@@ -314,6 +344,9 @@ public class IntegrationTargetService implements DisposableBean {
       }
     }
     changedAfter.put("password_changed", envelope != null);
+    if (cw != null && cw.newSecret() != null) {
+      changedAfter.put("cloudwatch_secret_changed", true);
+    }
     audit.record(
         AuditEvent.INTEGRATION_TARGET_UPDATED,
         actor,
@@ -327,17 +360,19 @@ public class IntegrationTargetService implements DisposableBean {
   /** Deletes a target (its encrypted password goes with the row). */
   public void delete(UUID id, Actor actor) {
     IntegrationTarget before = find(id);
+    CloudWatchSettings cwBefore = cloudWatch.settings(id).orElse(null);
     if (!repository.delete(id)) {
       throw new ApiException(ErrorCode.NOT_FOUND);
     }
     retainTrustFiles();
     runner.refresh(null);
+    cloudWatch.targetChanged(id);
     audit.record(
         AuditEvent.INTEGRATION_TARGET_DELETED,
         actor,
         target(before),
         AuditResult.success(),
-        fields(before),
+        fields(new View(before, pending(before), List.of(), cwBefore)),
         null);
   }
 
@@ -427,14 +462,39 @@ public class IntegrationTargetService implements DisposableBean {
     return report;
   }
 
+  /**
+   * A dry CloudWatch access test (docs/21 section 5.4) of unsaved settings: {@code
+   * GetCallerIdentity}, {@code DescribeDBInstances}, one {@code GetMetricData} and {@code
+   * DescribeEvents} in the target's region. With {@code targetId} and no secret, the stored secret
+   * of that target is used for the same access key id.
+   */
+  public CloudWatchTester.Report testCloudWatch(Command c, @Nullable UUID targetId, Actor actor) {
+    Vendor vendor = vendor(c);
+    Placement placement = placement(c, vendor);
+    String host = valid(() -> TargetRules.host(c.host()));
+    CloudWatchService.Input input = c.cloudwatch();
+    if (input == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("cloudwatch", "required");
+    }
+    if (targetId != null) {
+      find(targetId);
+    }
+    return cloudWatch.test(input, placement, host, targetId, actor);
+  }
+
   @Override
   public void destroy() {
     tests.shutdownNow();
   }
 
-  private View view(IntegrationTarget t, @Nullable TargetHealth health) {
+  private View view(
+      IntegrationTarget t, @Nullable TargetHealth health, @Nullable CloudWatchSettings cw) {
+    TargetHealth base = health == null ? pending(t) : health;
     return new View(
-        t, health == null ? pending(t) : health, TargetRules.warnings(t.spec(), t.placement()));
+        t,
+        CloudWatchService.merge(base, cloudWatch.health(t.id(), cw, t.enabled()).orElse(null)),
+        TargetRules.warnings(t.spec(), t.placement()),
+        cw);
   }
 
   private TargetHealth pending(IntegrationTarget t) {
@@ -571,6 +631,13 @@ public class IntegrationTargetService implements DisposableBean {
   private static Target testTarget(TargetSpec spec, @Nullable UUID targetId) {
     return new Target(
         "integration_target", targetId == null ? null : targetId.toString(), spec.destination());
+  }
+
+  /** The audited fields of a target and its CloudWatch settings (never a secret). */
+  static Map<String, Object> fields(View v) {
+    Map<String, Object> m = fields(v.target());
+    m.putAll(CloudWatchService.fields(v.cloudwatch()));
+    return m;
   }
 
   /** The audited fields of a target (never the password). */

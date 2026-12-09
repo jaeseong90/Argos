@@ -59,6 +59,12 @@ public class DbmJobs {
   /** The agent statements a link run reads: those seen in the last day. */
   static final Duration AGENT_SQL_WINDOW = Duration.ofDays(1);
 
+  /** Events kept (V041, ADR-0011 C-323); also the roles of targets not read since. */
+  public static final Duration EVENT_RETENTION = Duration.ofDays(90);
+
+  /** Plan cost baselines not written since this long are deleted (the plan retention). */
+  public static final Duration BASELINE_RETENTION = Duration.ofDays(30);
+
   /** Rows of one cleanup statement. */
   static final int CLEANUP_BATCH = 10_000;
 
@@ -131,6 +137,17 @@ public class DbmJobs {
       texts = rounds(() -> r.cleanupTexts(now.minus(TEXT_RETENTION), CLEANUP_BATCH));
       history = rounds(() -> r.cleanupHistory(now.minus(HISTORY_RETENTION), CLEANUP_BATCH));
       links = r.cleanupLinks(now.minus(LINK_RETENTION));
+      long events = rounds(() -> r.cleanupEvents(now.minus(EVENT_RETENTION), CLEANUP_BATCH));
+      long baselines =
+          rounds(() -> r.cleanupBaselines(now.minus(BASELINE_RETENTION), CLEANUP_BATCH));
+      long roles = r.cleanupRoles(now.minus(EVENT_RETENTION));
+      if (events + baselines + roles > 0) {
+        LOG.info(
+            "Database Monitoring cleanup deleted {} events, {} plan baselines and {} roles",
+            events,
+            baselines,
+            roles);
+      }
     } catch (RuntimeException e) {
       LOG.warn("Database Monitoring cleanup failed: {}", e.getClass().getSimpleName());
     }

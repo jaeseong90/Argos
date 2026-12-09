@@ -29,9 +29,19 @@ import org.jspecify.annotations.Nullable;
  *   <li>With SELECT on {@code DBA_INDEXES}, {@code DBA_IND_COLUMNS} and {@code DBA_CONSTRAINTS}
  *       every index is listed; without, only those of tables the account may access ({@code ALL_*}
  *       views) and the result warns ({@code oracle_index_scope_limited}).
- *   <li>Use counts are not read: Oracle tracks index use only through {@code ALTER INDEX ...
- *       MONITORING USAGE} (a DDL) or 12.2's {@code DBA_INDEX_USAGE}, which Argos leaves out until
- *       its licensing is confirmed; the unused index recommendation is not given for Oracle.
+ *   <li>Use counts (12.2 and later) come from index usage tracking: {@code
+ *       DBA_INDEX_USAGE.TOTAL_ACCESS_COUNT}, kept by the database on its own (on by default,
+ *       sampled) and part of no management pack: the Licensing Information User Manual lists the
+ *       Diagnostics and Tuning Pack views (ASH, {@code DBA_HIST_*}, {@code DBA_ADDM_*}, {@code
+ *       DBA_ADVISOR_*}, SQL Monitor) and names neither {@code DBA_INDEX_USAGE} nor {@code
+ *       V$INDEX_USAGE_INFO}. Argos never runs {@code ALTER INDEX ... MONITORING USAGE} (a DDL).
+ *   <li>An index without a row was not used since tracking began; it counts as 0 only when tracking
+ *       is on ({@code V$INDEX_USAGE_INFO}) and the instance has run {@value #MIN_TRACKING_DAYS}
+ *       days or more, else its count stays unknown (null), so the unused index recommendation needs
+ *       a week of evidence. Fact {@code index_usage}: {@code tracked}, {@code tracking_too_short},
+ *       {@code tracking_off} or {@code oracle_index_usage_unavailable} (before 12.2 or without
+ *       SELECT on {@code DBA_INDEX_USAGE}; counts unknown); fact {@code index_usage_collection}:
+ *       {@code sampled} (the default) or {@code all}.
  * </ul>
  */
 public final class OracleIndexesItem extends OracleItem {
@@ -44,6 +54,12 @@ public final class OracleIndexesItem extends OracleItem {
 
   private static final List<String> DBA =
       List.of("DBA_INDEXES", "DBA_IND_COLUMNS", "DBA_CONSTRAINTS");
+
+  /** Days of instance uptime after which an index without a use row counts as unused. */
+  static final int MIN_TRACKING_DAYS = 7;
+
+  /** The fact value when the use counts cannot be read. */
+  static final String USAGE_UNAVAILABLE = "oracle_index_usage_unavailable";
 
   /** A new item on {@code shared}. */
   public OracleIndexesItem(OracleShared shared) {
@@ -104,6 +120,8 @@ public final class OracleIndexesItem extends OracleItem {
         }
       }
     }
+    Map<String, String> facts = new LinkedHashMap<>();
+    Usage usage = runningOut(context) ? null : usage(sql, probe, facts);
     String database = probe.containerName();
     List<IndexInfo> out = new ArrayList<>(read.size());
     for (Ix ix : read) {
@@ -117,14 +135,13 @@ public final class OracleIndexesItem extends OracleItem {
               keyColumns.getOrDefault(ix.owner + "." + ix.name, List.of()),
               ix.unique,
               ix.primary,
-              null,
+              usage == null ? null : usage.scans(ix.owner + "." + ix.name),
               ix.leafBlocks == null ? null : ix.leafBlocks * probe.blockSize()));
     }
     boolean truncated = read.size() >= MAX_INDEXES;
     context
         .dbm()
         .indexes(context.target(), new IndexSnapshot(context.clock().instant(), out, truncated));
-    Map<String, String> facts = new LinkedHashMap<>();
     facts.put("indexes", Integer.toString(out.size()));
     facts.put("scope", dba ? "dba" : "all");
     if (truncated) {
@@ -138,6 +155,110 @@ public final class OracleIndexesItem extends OracleItem {
           facts);
     }
     return ItemResult.ok(facts);
+  }
+
+  /**
+   * The use counts of index usage tracking by {@code OWNER.INDEX_NAME}, and whether an index
+   * without a row counts as unused (0) or unknown (null).
+   */
+  record Usage(Map<String, Long> counts, boolean absentIsUnused) {
+
+    /** The use count of an index, 0 without a row when tracking ran long enough, else null. */
+    @Nullable Long scans(String ownerDotName) {
+      Long n = counts.get(ownerDotName);
+      if (n != null) {
+        return Math.max(0, n);
+      }
+      return absentIsUnused ? 0L : null;
+    }
+  }
+
+  /**
+   * Reads index usage tracking (12.2 and later), or null when it cannot be read; the facts say
+   * which.
+   */
+  private static @Nullable Usage usage(SqlSession sql, OracleProbe probe, Map<String, String> facts)
+      throws SQLException {
+    boolean v122 = probe.major() > 12 || (probe.major() == 12 && probe.minor() >= 2);
+    if (!v122 || !probe.canRead("DBA_INDEX_USAGE")) {
+      facts.put("index_usage", USAGE_UNAVAILABLE);
+      return null;
+    }
+    Map<String, Long> counts = new HashMap<>();
+    try {
+      for (Object[] r :
+          sql.query(
+              OracleSql.INDEX_USAGE,
+              MAX_INDEXES,
+              x -> new Object[] {x.getString(1), x.getString(2), Cols.longOrNull(x, 3)},
+              MAX_INDEXES)) {
+        if (r[0] != null && r[1] != null) {
+          counts.put(r[0] + "." + r[1], r[2] == null ? 0L : (Long) r[2]);
+        }
+      }
+    } catch (SQLException e) {
+      if (e.getErrorCode() != ORA_942 && e.getErrorCode() != ORA_1031) {
+        throw e;
+      }
+      facts.put("index_usage", USAGE_UNAVAILABLE);
+      return null;
+    }
+    Long enabled = null;
+    Long collection = null;
+    Long ageSeconds = null;
+    if (probe.canRead("V$INDEX_USAGE_INFO")) {
+      try {
+        List<Long[]> info =
+            sql.query(
+                OracleSql.INDEX_USAGE_INFO,
+                1,
+                x ->
+                    new Long[] {
+                      Cols.longOrNull(x, 1), Cols.longOrNull(x, 2), Cols.longOrNull(x, 3)
+                    });
+        if (!info.isEmpty()) {
+          enabled = info.get(0)[0];
+          collection = info.get(0)[1];
+          ageSeconds = info.get(0)[2];
+        }
+      } catch (SQLException e) {
+        if (e.getErrorCode() != ORA_942 && e.getErrorCode() != ORA_1031) {
+          throw e;
+        }
+      }
+    }
+    if (ageSeconds == null) {
+      List<Long> age = sql.query(OracleSql.INSTANCE_AGE, 1, x -> Cols.longOrNull(x, 1));
+      ageSeconds = age.isEmpty() ? null : age.get(0);
+    }
+    if (collection != null) {
+      facts.put("index_usage_collection", collection == 0 ? "all" : "sampled");
+    }
+    facts.put("index_usage_rows", Integer.toString(counts.size()));
+    String state = usageState(enabled, ageSeconds);
+    facts.put("index_usage", state);
+    // A cut list may miss the row of a used index: then an index without a row is unknown.
+    boolean cut = counts.size() >= MAX_INDEXES;
+    if (cut) {
+      facts.put("index_usage_truncated", "true");
+    }
+    return new Usage(counts, state.equals("tracked") && !cut);
+  }
+
+  /**
+   * {@code tracked} when an index without a use row counts as unused: tracking on (or its state not
+   * readable, on by default) and the instance up {@value #MIN_TRACKING_DAYS} days or more; {@code
+   * tracking_off} when it is off; else {@code tracking_too_short}.
+   */
+  static String usageState(@Nullable Long enabled, @Nullable Long instanceAgeSeconds) {
+    if (enabled != null && enabled == 0) {
+      return "tracking_off";
+    }
+    if (instanceAgeSeconds == null
+        || instanceAgeSeconds < Duration.ofDays(MIN_TRACKING_DAYS).toSeconds()) {
+      return "tracking_too_short";
+    }
+    return "tracked";
   }
 
   /** One index row. */

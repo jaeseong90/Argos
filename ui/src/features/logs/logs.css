@@ -398,3 +398,33 @@
 .logs-more {
   align-self: center;
 }
+
+/* Visual language v2 round 2 (docs/15 §13.2 "구성"): the Logs screen is panels on the canvas, not
+   loose rows. The filters are a strip panel, the level toggles and range facts a 40 px strip, the
+   bars a card and the lines (or the empty, error or loading state in their place) a card whose
+   rows run edge to edge. Scoped to the screen: the Logs
+   tabs of the transaction and instance pages already sit inside a card. */
+.logs-page > .logs-filters,
+.logs-page > .logs-toolbar,
+.logs-page > .logs-histogram,
+.logs-page > .state,
+.logs-page .log-list {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.logs-page > .logs-filters,
+.logs-page > .logs-histogram {
+  padding: var(--space-3) var(--space-4);
+}
+
+.logs-page > .logs-toolbar {
+  min-height: 40px;
+  padding: var(--space-1) var(--space-4);
+}
+
+.logs-page .log-list > .log-row:last-child {
+  border-bottom: 0;
+}

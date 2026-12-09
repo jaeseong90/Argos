@@ -147,11 +147,12 @@ export const TRANSACTION_TABS = ['timeline', 'tree', 'sql', 'ext', 'error', 'sta
 /** The instance detail tabs (src/features/instances/InstanceTabs.tsx INSTANCE_TABS). */
 export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling', 'crashes'];
 
-/** The database tabs (src/state/urlState.ts DATABASE_TABS, ADR-0011 C-306). */
+/** The database tabs (src/state/urlState.ts DATABASE_TABS, ADR-0011 C-306, C-323). */
 export const DATABASE_TABS = [
   'overview',
   'queries',
   'activity',
+  'samples',
   'blocking',
   'waits',
   'metrics',
@@ -160,6 +161,7 @@ export const DATABASE_TABS = [
   'callers',
   'settings',
   'recommendations',
+  'events',
   'collection',
 ];
 
@@ -216,6 +218,8 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // not-found state); the collected names reach them through the widgets of a saved dashboard.
   '/dashboards': { scope: 'once' },
   '/dashboards/:dashboardId': { scope: 'once' },
+  // The wall display (C-322) of the payload dashboard: its title and widgets as text.
+  '/dashboards/tv': { scope: 'once' },
   // Transaction explorer (C-265) and period comparison (C-266) show collected names per app.
   '/apps/:appId/explore': { scope: 'per-app' },
   '/apps/:appId/compare': { scope: 'per-app' },
@@ -251,6 +255,14 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
     scope: 'once',
     tabs: ['devices', 'credentials', 'discovery', 'traps', 'rules'],
   },
+  // Topology and facility views (ADR-0011 C-322, SEC-131): the map of every visible device (the
+  // payload sysName and LLDP neighbour names of the xss SNMP device), a saved map, and a site, room,
+  // rack and mounted item made by the sweep with the payload in their names, labels and notes.
+  '/network/topology': { scope: 'once' },
+  '/network/topology/:mapId': { scope: 'once' },
+  '/network/facility': { scope: 'once' },
+  '/network/facility/rooms/:roomId': { scope: 'once' },
+  '/network/facility/racks/:rackId': { scope: 'once' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -294,6 +306,11 @@ export interface RouteParams {
   readonly signature: string;
   /** A session of that database's current activity, or a well-formed id of none (C-306). */
   readonly sampleId: string;
+  /** A saved topology map whose name carries a payload (C-322). */
+  readonly mapId: string;
+  /** A room and a rack of a site made by the sweep, names, labels and notes with a payload. */
+  readonly roomId: string;
+  readonly rackId: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -321,6 +338,9 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     entityId: p.entityId,
     signature: p.signature,
     sampleId: p.sampleId,
+    mapId: p.mapId,
+    roomId: p.roomId,
+    rackId: p.rackId,
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

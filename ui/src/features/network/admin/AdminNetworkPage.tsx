@@ -45,7 +45,7 @@ export function AdminNetworkPage() {
         tabs={tabs}
         value={tab}
         onChange={(next) => {
-          set({ tab: next, edit: undefined }, { replace: false });
+          set({ tab: next, edit: undefined, register: undefined }, { replace: false });
         }}
         label={t('network:admin.tabs')}
         idPrefix="ndm-admin"
@@ -61,7 +61,11 @@ export function AdminNetworkPage() {
           <DevicesAdmin
             editId={state.edit}
             onEdit={(id) => {
-              set({ tab: 'devices', edit: id }, { replace: false });
+              set({ tab: 'devices', edit: id, register: undefined }, { replace: false });
+            }}
+            register={state.register}
+            onRegisterClosed={() => {
+              set({ register: undefined }, { replace: true });
             }}
           />
         )}

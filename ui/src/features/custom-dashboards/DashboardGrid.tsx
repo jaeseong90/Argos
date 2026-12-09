@@ -17,8 +17,11 @@ import { applyKeyAction, cellsOf, keyAction, layoutRows, moveItem, resizeItem } 
 /** Height of one grid row in px and the gap between cards (docs/15 §13.1: 12px between cards). */
 export const ROW_PX = 148;
 export const GAP_PX = 12;
-/** Card chrome: padding (12 × 2) and the title row (28). */
-const CHROME_PX = 52;
+/**
+ * Card chrome: the header band (40, visual language v2 docs/15 §13.2), the gap under it (8), the
+ * bottom padding (12) and the two borders (2).
+ */
+const CHROME_PX = 62;
 
 /** Height in px a widget body has at `rows` rows. */
 export function bodyHeight(rows: number): number {

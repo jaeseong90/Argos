@@ -119,17 +119,18 @@ const TREND_HEIGHT = 24;
 
 /**
  * SVG paths of a cell trend: the series and its baseline on one shared scale (so the two are
- * comparable), null breaking either line (D-09, D-16). Empty strings when there is nothing to draw.
+ * comparable), null breaking either line (D-09, D-16), and the soft fill under each run of the
+ * series (`area`, visual language v2, docs/15 §13.2). Empty strings when there is nothing to draw.
  */
 export function trendPaths(
   values: SeriesValues,
   baseline: SeriesValues | null,
-): { readonly line: string; readonly base: string } {
+): { readonly line: string; readonly base: string; readonly area: string } {
   const all = [...values, ...(baseline ?? [])].filter(
     (v): v is number => v !== null && Number.isFinite(v),
   );
   if (all.length === 0) {
-    return { line: '', base: '' };
+    return { line: '', base: '', area: '' };
   }
   const min = Math.min(...all);
   const max = Math.max(...all);
@@ -155,7 +156,39 @@ export function trendPaths(
     });
     return out;
   };
-  return { line: path(values), base: baseline === null ? '' : path(baseline) };
+  // Each run of present values closed down to the bottom edge (a gap stays empty, D-09).
+  const area = (list: SeriesValues): string => {
+    const step = list.length > 1 ? TREND_WIDTH / (list.length - 1) : 0;
+    const bottom = String(TREND_HEIGHT);
+    let out = '';
+    let run: string[] = [];
+    const close = (): void => {
+      if (run.length > 1) {
+        const first = run[0]?.split(' ')[0] ?? '0';
+        const last = run[run.length - 1]?.split(' ')[0] ?? '0';
+        out += `M${first} ${bottom}L${run.join('L')}L${last} ${bottom}Z`;
+      }
+      run = [];
+    };
+    list.forEach((value, index) => {
+      if (value === null || !Number.isFinite(value)) {
+        close();
+        return;
+      }
+      const y =
+        max === min
+          ? TREND_HEIGHT / 2
+          : TREND_HEIGHT - 1 - ((value - min) / span) * (TREND_HEIGHT - 2);
+      run.push(`${(index * step).toFixed(2)} ${y.toFixed(2)}`);
+    });
+    close();
+    return out;
+  };
+  return {
+    line: path(values),
+    base: baseline === null ? '' : path(baseline),
+    area: area(values),
+  };
 }
 
 export interface DashboardTilesProps {
@@ -294,6 +327,9 @@ export function DashboardTiles({ model, onOpenPanel }: DashboardTilesProps) {
                   aria-hidden="true"
                   data-testid="stat-tile-sparkline"
                 >
+                  {paths.area === '' ? null : (
+                    <path className="dashboard-kpi__area" d={paths.area} />
+                  )}
                   {paths.base === '' ? null : (
                     <path
                       className="dashboard-kpi__baseline"

@@ -3,7 +3,7 @@
 // T-UI-034 (F-U15, docs/15 §9.14, ADR-0010 C-266): the dashboard definition this UI reads and
 // writes follows the server's rules (DashboardDefinitions.java): strict parsing (unknown fields,
 // types and data choices outside the closed lists refuse the definition), the minimal JSON it sends,
-// the variables a widget's references resolve to, and the three templates are valid definitions.
+// the variables a widget's references resolve to, and the templates are valid definitions.
 // Requirements (test/README.md §5): { type: 'req', description: 'F-U15' }
 import { describe, expect, it } from 'vitest';
 
@@ -223,7 +223,8 @@ describe('T-UI-034 dashboard definition (docs/15 §9.14)', () => {
       expect(parsed?.widgets.length).toBeGreaterThan(0);
       for (const widget of parsed?.widgets ?? []) {
         if ('app' in widget.options) {
-          expect(widget.options.app).toBe(APPS_VARIABLE);
+          // The network operations template lists every open alert (no application, docs/25 §4.1).
+          expect(widget.options.app).toBe(kind === 'network' ? null : APPS_VARIABLE);
         }
       }
     },
@@ -243,5 +244,115 @@ describe('template widget titles in the screen language (ADR-0010 C-271 round 3)
     expect(templateTitleKey('TPS', resource)).toBe('tps');
     expect(templateTitleKey('Throughput of checkout', resource)).toBeNull();
     expect(templateTitleKey('', resource)).toBeNull();
+  });
+});
+
+// T-UI-415 (docs/25 §4.1, ADR-0011 C-322): the four view widgets follow the server's rules
+// (DashboardDefinitions VIEW_MIN_SIZE, VIEW_MAX_HEIGHT and the option checks): their smallest size,
+// up to 8 rows, map `all` or a saved map id, 1 to 4 distinct racks, the status board's kinds, filters
+// and the device type filter only for network devices. A reference that no longer exists still
+// parses (the widget shows "Deleted").
+describe('T-UI-415 view widgets (docs/25 §4.1)', () => {
+  const MAP = '0f0e0d0c-0b0a-4090-8070-605040302010';
+  const ROOM = '1f0e0d0c-0b0a-4090-8070-605040302010';
+  const RACK = '2f0e0d0c-0b0a-4090-8070-605040302010';
+  const RACK2 = '3f0e0d0c-0b0a-4090-8070-605040302010';
+
+  function view(widget: Record<string, unknown>): unknown {
+    return { version: 1, widgets: [{ id: 'v1', title: null, x: 0, y: 0, ...widget }] };
+  }
+
+  it('T-UI-415 parses the four view widgets at their smallest size and up to 8 rows', () => {
+    const valid = [
+      { type: 'network_topology', w: 6, h: 4, options: { map: 'all' } },
+      {
+        type: 'network_topology',
+        w: 12,
+        h: 8,
+        options: { map: MAP, labels: 'never', problems_only: true },
+      },
+      { type: 'facility_room', w: 4, h: 3, options: { room: ROOM } },
+      { type: 'facility_rack', w: 3, h: 4, options: { racks: [RACK], face: 'both' } },
+      { type: 'facility_rack', w: 6, h: 8, options: { racks: [RACK, RACK2] } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host' } },
+      {
+        type: 'status_grid',
+        w: 6,
+        h: 2,
+        options: {
+          kind: 'network_device',
+          team: ['net'],
+          namespace: ['dc1'],
+          type: ['switch'],
+          tag: ['role:core'],
+          sort: 'name',
+        },
+      },
+    ];
+    for (const widget of valid) {
+      expect(parseDefinition(view(widget)), JSON.stringify(widget)).not.toBeNull();
+    }
+  });
+
+  it('T-UI-415 refuses sizes below the smallest one, more than 8 rows and 5 rows for others', () => {
+    const invalid = [
+      { type: 'network_topology', w: 5, h: 4, options: { map: 'all' } },
+      { type: 'network_topology', w: 6, h: 3, options: { map: 'all' } },
+      { type: 'network_topology', w: 6, h: 9, options: { map: 'all' } },
+      { type: 'facility_room', w: 3, h: 3, options: { room: ROOM } },
+      { type: 'facility_rack', w: 3, h: 3, options: { racks: [RACK] } },
+      { type: 'status_grid', w: 2, h: 2, options: { kind: 'host' } },
+      { type: 'status_grid', w: 3, h: 1, options: { kind: 'host' } },
+      { type: 'note', w: 4, h: 5, options: { text: 'x' } },
+    ];
+    for (const widget of invalid) {
+      expect(parseDefinition(view(widget)), JSON.stringify(widget)).toBeNull();
+    }
+  });
+
+  it('T-UI-415 refuses options outside the server rules', () => {
+    const invalid = [
+      { type: 'network_topology', w: 6, h: 4, options: { map: 'everything' } },
+      { type: 'network_topology', w: 6, h: 4, options: { map: MAP.toUpperCase() } },
+      { type: 'network_topology', w: 6, h: 4, options: { map: 'all', labels: 'some' } },
+      { type: 'facility_room', w: 4, h: 3, options: {} },
+      { type: 'facility_rack', w: 3, h: 4, options: { racks: [] } },
+      { type: 'facility_rack', w: 3, h: 4, options: { racks: [RACK, RACK] } },
+      {
+        type: 'facility_rack',
+        w: 3,
+        h: 4,
+        options: { racks: [RACK, RACK2, MAP, ROOM, '4f0e0d0c-0b0a-4090-8070-605040302010'] },
+      },
+      { type: 'facility_rack', w: 3, h: 4, options: { racks: [RACK], face: 'side' } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'service' } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host', type: ['switch'] } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host', team: [' '] } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host', tag: ['a\u0007'] } },
+      {
+        type: 'status_grid',
+        w: 3,
+        h: 2,
+        options: { kind: 'host', namespace: Array.from({ length: 21 }, (_, i) => `n${String(i)}`) },
+      },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host', sort: 'state' } },
+      { type: 'status_grid', w: 3, h: 2, options: { kind: 'host', extra: 1 } },
+    ];
+    for (const widget of invalid) {
+      expect(parseDefinition(view(widget)), JSON.stringify(widget)).toBeNull();
+    }
+  });
+
+  it('T-UI-415 round-trips a view widget through the JSON the API takes', () => {
+    const definition = parseDefinition(
+      view({
+        type: 'facility_rack',
+        title: 'Racks',
+        w: 4,
+        h: 6,
+        options: { racks: [RACK], face: 'rear' },
+      }),
+    ) as Definition;
+    expect(parseDefinition(serializeDefinition(definition))?.widgets).toEqual(definition.widgets);
   });
 });

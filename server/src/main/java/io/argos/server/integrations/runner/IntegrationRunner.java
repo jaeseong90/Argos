@@ -14,6 +14,7 @@ import io.argos.server.integrations.spi.ItemResult;
 import io.argos.server.integrations.spi.ItemStatus;
 import io.argos.server.integrations.spi.SqlSession;
 import io.argos.server.integrations.spi.TargetInfo;
+import io.argos.server.integrations.spi.dbm.DbRoles;
 import io.argos.server.integrations.spi.dbm.DbmSink;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
@@ -80,6 +81,9 @@ public final class IntegrationRunner implements AutoCloseable {
 
   /** The metric of the item health. */
   public static final String STATUS_METRIC = "argos_integration_status";
+
+  /** The item fact that carries the replication role (ADR-0011 C-323). */
+  public static final String ROLE_FACT = "db_role";
 
   /** The longest budget of one item run. */
   static final Duration MAX_BUDGET = Duration.ofSeconds(30);
@@ -297,7 +301,7 @@ public final class IntegrationRunner implements AutoCloseable {
       if (s == null) {
         s = new Slot(t, clock.instant());
         slots.put(t.id(), s);
-        s.aliases = entities.register(t);
+        s.aliases = entities.register(t, s.role).aliases();
       } else if (!s.target.updatedAt().equals(t.updatedAt()) || s.target.enabled() != t.enabled()) {
         IntegrationTarget old = s.target;
         s.target = t;
@@ -308,7 +312,11 @@ public final class IntegrationRunner implements AutoCloseable {
         s.nextRunAt = clock.instant();
         s.failures.set(0);
         List<String> before = s.aliases;
-        s.aliases = entities.register(t);
+        if (!old.spec().equals(t.spec())) {
+          // The role belonged to the database the target pointed at.
+          s.role = null;
+        }
+        s.aliases = entities.register(t, s.role).aliases();
         List<String> gone = new ArrayList<>(before);
         gone.removeAll(s.aliases);
         entities.unregisterAliases(gone);
@@ -411,6 +419,7 @@ public final class IntegrationRunner implements AutoCloseable {
     }
     List<MetricPoint> points = new ArrayList<>();
     boolean broken = false;
+    String roleRead = null;
     for (CollectionItem item : due) {
       Instant itemStart = clock.instant();
       Duration interval = interval(item, target);
@@ -464,6 +473,10 @@ public final class IntegrationRunner implements AutoCloseable {
         }
       }
       long durationMs = Duration.between(itemStart, clock.instant()).toMillis();
+      String role = DbRoles.normalize(result.facts().get(ROLE_FACT));
+      if (role != null) {
+        roleRead = role;
+      }
       record(s, item.id(), result, itemStart, durationMs, itemStart.plus(interval));
       s.itemNext.put(item.id(), itemStart.plus(interval));
       points.add(point(info.entityId(), item.id(), result.status(), itemStart));
@@ -473,7 +486,18 @@ public final class IntegrationRunner implements AutoCloseable {
       // Every item runs again with the new connection, after the first backoff step.
       s.itemNext.clear();
     }
-    s.aliases = entities.register(target);
+    if (roleRead != null) {
+      s.role = roleRead;
+    }
+    EntityPublisher.Registration registration = entities.register(target, s.role);
+    s.aliases = registration.aliases();
+    if (roleRead != null) {
+      try {
+        dbm.role(info, roleRead, registration.clusterId(), start);
+      } catch (RuntimeException e) {
+        LOG.debug("Recording the role of a database failed: {}", e.getClass().getSimpleName());
+      }
+    }
     write(points);
     s.lastCheckAt = clock.instant();
     s.nextRunAt = broken ? clock.instant().plus(Backoff.FIRST) : nextDue(s, target, start);
@@ -557,7 +581,7 @@ public final class IntegrationRunner implements AutoCloseable {
     if (driverId != null) {
       s.driverId = driverId;
     }
-    s.aliases = entities.register(target);
+    s.aliases = entities.register(target, s.role).aliases();
     write(points);
     s.lastCheckAt = clock.instant();
     s.nextRunAt = next;
@@ -714,6 +738,9 @@ public final class IntegrationRunner implements AutoCloseable {
     volatile @Nullable String driverId;
     volatile @Nullable String driverVersion;
     volatile List<String> aliases = List.of();
+
+    /** The last replication role the metrics item read (ADR-0011 C-323), or null. */
+    volatile @Nullable String role;
 
     Slot(IntegrationTarget target, Instant now) {
       this.target = target;

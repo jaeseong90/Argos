@@ -3,6 +3,7 @@ package io.argos.server.dbm;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.server.api.databases.DbmRecommendationMonitor;
 import io.argos.server.auth.Role;
 import io.argos.server.config.IntegrationLogs;
 import io.argos.server.dbm.text.PlanDocuments;
@@ -818,6 +819,344 @@ class DbmCoreIT {
           .contains("TTL")
           .contains("toIntervalDay(" + e.getValue() + ")");
     }
+  }
+
+  // --- ADR-0011 C-323: roles, events, plan baselines, table statistics ------------------------
+
+  /** A time a few minutes ago: the events of these tests are in the past of every range. */
+  private static Instant recent() {
+    return Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(300);
+  }
+
+  private static List<List<Object>> pg(String sql) throws Exception {
+    List<List<Object>> out = new ArrayList<>();
+    try (Connection c = env.connect(PgAccount.OWNER);
+        Statement st = c.createStatement();
+        ResultSet rs = st.executeQuery(sql)) {
+      int n = rs.getMetaData().getColumnCount();
+      while (rs.next()) {
+        List<Object> row = new ArrayList<>();
+        for (int i = 1; i <= n; i++) {
+          row.add(rs.getObject(i));
+        }
+        out.add(row);
+      }
+    }
+    return out;
+  }
+
+  private static void awaitMetric(long entity, String name, String condition) {
+    Awaitility.await()
+        .atMost(60, TimeUnit.SECONDS)
+        .until(
+            () ->
+                ch().scalarLong(
+                            "SELECT count() FROM argos.metric_point WHERE entity_id = "
+                                + Long.toUnsignedString(entity)
+                                + " AND name = '"
+                                + name
+                                + "' AND "
+                                + condition)
+                    > 0);
+  }
+
+  @Test
+  @Order(9)
+  @DisplayName(
+      "T-SV-428 replication roles on real PostgreSQL (V041): the first roles are the baseline;"
+          + " after the core forgets the targets (a restart) the roles are read back from"
+          + " dbm_roles, so a failover between the two reads is one role_change event per member"
+          + " with the cluster, db_role_changes 1; the events, cluster and summary APIs show the"
+          + " roles and the changes of both members")
+  void roles() throws Exception {
+    TargetInfo cluster = database("cluster.dbm-it.test");
+    TargetInfo writer = database("writer.dbm-it.test");
+    TargetInfo reader = database("reader.dbm-it.test");
+    long cid = cluster.entityId();
+    entities.relate(writer.entityId(), RelationKind.MEMBER_OF, cid, "integration");
+    entities.relate(reader.entityId(), RelationKind.MEMBER_OF, cid, "integration");
+    Instant t0 = recent();
+    sink.role(writer, "writer", cid, t0);
+    sink.role(reader, "reader", cid, t0);
+    awaitPostgres();
+    assertThat(
+            pg(
+                "SELECT count(*) FROM argos.dbm_events WHERE entity_id IN ("
+                    + writer.entityId()
+                    + ", "
+                    + reader.entityId()
+                    + ")"))
+        .containsExactly(List.of(0L));
+    sink.forget(writer.id());
+    sink.forget(reader.id());
+    sink.role(writer, "reader", cid, t0.plusSeconds(60));
+    sink.role(reader, "writer", cid, t0.plusSeconds(60));
+    awaitPostgres();
+    assertThat(
+            pg(
+                "SELECT entity_id, cluster_entity_id, from_role, to_role FROM argos.dbm_events"
+                    + " WHERE type = 'role_change' AND cluster_entity_id = "
+                    + cid
+                    + " ORDER BY entity_id"))
+        .containsExactly(
+            List.of(writer.entityId(), cid, "writer", "reader"),
+            List.of(reader.entityId(), cid, "reader", "writer"));
+    assertThat(pg("SELECT role FROM argos.dbm_roles WHERE entity_id = " + writer.entityId()))
+        .containsExactly(List.of("reader"));
+    awaitMetric(writer.entityId(), "db_role_changes", "value = 1");
+
+    String r = range(t0.minusSeconds(3600), t0.plusSeconds(3600));
+    JsonNode events = data(base(writer) + "/events?type=role_change&" + r);
+    assertThat(events).hasSize(2);
+    List<String> moves = new ArrayList<>();
+    for (JsonNode e : events) {
+      assertThat(e.path("type").asString()).isEqualTo("role_change");
+      assertThat(e.path("cluster_entity_id").asString()).isEqualTo(Long.toUnsignedString(cid));
+      moves.add(
+          e.path("entity_name").asString()
+              + ":"
+              + e.path("from_role").asString()
+              + ">"
+              + e.path("to_role").asString());
+    }
+    assertThat(moves)
+        .containsExactlyInAnyOrder(
+            "writer.dbm-it.test:writer>reader", "reader.dbm-it.test:reader>writer");
+
+    JsonNode c = data(base(reader) + "/cluster");
+    assertThat(c.path("cluster_entity_id").asString()).isEqualTo(Long.toUnsignedString(cid));
+    assertThat(c.path("cluster_name").asString()).isEqualTo("cluster.dbm-it.test");
+    Map<String, String> roles = new LinkedHashMap<>();
+    for (JsonNode m : c.path("members")) {
+      roles.put(m.path("name").asString(), m.path("replication_role").asString());
+      assertThat(m.path("role_changed_at").isNull()).isFalse();
+    }
+    assertThat(roles)
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of("writer.dbm-it.test", "reader", "reader.dbm-it.test", "writer"));
+    assertThat(c.path("role_changes")).hasSize(2);
+    // The cluster entity itself lists the same members.
+    assertThat(data(base(cluster) + "/cluster").path("members")).hasSize(2);
+
+    JsonNode summary =
+        data(
+            "/api/v1/databases/dbm/summary?entity_ids="
+                + Long.toUnsignedString(writer.entityId())
+                + ","
+                + Long.toUnsignedString(cid)
+                + "&"
+                + r);
+    Map<String, JsonNode> byId = new LinkedHashMap<>();
+    for (JsonNode s : summary) {
+      byId.put(s.path("entity_id").asString(), s);
+    }
+    JsonNode w = byId.get(Long.toUnsignedString(writer.entityId()));
+    assertThat(w.path("replication_role").asString()).isEqualTo("reader");
+    assertThat(w.path("cluster_entity_id").asString()).isEqualTo(Long.toUnsignedString(cid));
+    assertThat(w.path("role_changed_at").isNull()).isFalse();
+    assertThat(byId.get(Long.toUnsignedString(cid)).path("replication_role").isNull()).isTrue();
+    // Unknown type: 400.
+    assertThat(get(base(writer) + "/events?type=failover").status()).isEqualTo(400);
+  }
+
+  private static final String CHEAP =
+      "[{\"Plan\": {\"Node Type\": \"Index Scan\", \"Relation Name\": \"orders\", \"Index"
+          + " Name\": \"orders_customer_idx\", \"Index Cond\": \"(customer_id = 7)\", \"Total"
+          + " Cost\": 10, \"Plan Rows\": 3}}]";
+
+  private static final String SCAN =
+      "[{\"Plan\": {\"Node Type\": \"Seq Scan\", \"Relation Name\": \"orders\", \"Filter\":"
+          + " \"(customer_id = 7)\", \"Total Cost\": 50, \"Plan Rows\": 3}}]";
+
+  @Test
+  @Order(10)
+  @DisplayName(
+      "T-SV-428 plan cost baseline on real PostgreSQL (V041): the cheapest plan of a query is"
+          + " kept in dbm_plan_baselines, so a plan five times as costly after a restart is a"
+          + " plan_cost_change event (query, both plan signatures, costs, ratio) and the tagged"
+          + " db_plan_cost_change_ratio; the events API lists it")
+  void planBaseline() throws Exception {
+    TargetInfo db = database("baseline.dbm-it.test");
+    String text = "SELECT * FROM orders WHERE customer_id = 7";
+    Instant t0 = recent();
+    sink.plan(
+        db, new PlanSample(t0, null, text, PlanFormat.POSTGRESQL_JSON, CHEAP, null, 10.0, 3.0));
+    awaitPostgres();
+    int dialect = SqlSignatures.dialect(DatabaseIdentity.Vendor.POSTGRESQL);
+    long sig = SqlSignatures.sign(text, dialect, false, "x").signature();
+    assertThat(
+            pg(
+                "SELECT cheapest_cost, cardinality(plan_signatures) FROM argos.dbm_plan_baselines"
+                    + " WHERE entity_id = "
+                    + db.entityId()))
+        .containsExactly(List.of(10.0, 1));
+    sink.forget(db.id());
+    sink.plan(
+        db,
+        new PlanSample(
+            t0.plusSeconds(60), null, text, PlanFormat.POSTGRESQL_JSON, SCAN, null, 50.0, 3.0));
+    awaitPostgres();
+    long cheap =
+        PlanDocuments.signature(
+            PlanFormat.POSTGRESQL_JSON,
+            PlanDocuments.mask(PlanFormat.POSTGRESQL_JSON, CHEAP, dialect),
+            null);
+    long scan =
+        PlanDocuments.signature(
+            PlanFormat.POSTGRESQL_JSON,
+            PlanDocuments.mask(PlanFormat.POSTGRESQL_JSON, SCAN, dialect),
+            null);
+    assertThat(
+            pg(
+                "SELECT query_signature, plan_signature, previous_plan_signature, cost,"
+                    + " previous_cost, cost_ratio FROM argos.dbm_events WHERE type ="
+                    + " 'plan_cost_change' AND entity_id = "
+                    + db.entityId()))
+        .containsExactly(List.of(sig, scan, cheap, 50.0, 10.0, 5.0));
+    awaitMetric(db.entityId(), "db_plan_cost_change_ratio", "value = 5");
+    JsonNode events =
+        data(
+            base(db)
+                + "/events?type=plan_cost_change&"
+                + range(t0.minusSeconds(3600), t0.plusSeconds(3600)));
+    assertThat(events).hasSize(1);
+    JsonNode e = events.get(0);
+    assertThat(e.path("signature").asString()).isEqualTo(SqlSignatures.format(sig));
+    assertThat(e.path("plan_signature").asString()).isEqualTo(SqlSignatures.format(scan));
+    assertThat(e.path("previous_plan_signature").asString()).isEqualTo(SqlSignatures.format(cheap));
+    assertThat(e.path("cost_ratio").asDouble()).isEqualTo(5.0);
+    assertThat(e.path("from_role").isNull()).isTrue();
+  }
+
+  @Test
+  @Order(11)
+  @DisplayName(
+      "T-SV-428 sequential scan missing index on real PostgreSQL and ClickHouse (V041): the"
+          + " table statistics of the index read are kept in dbm_table_stats; a stored plan with"
+          + " a filtered Seq Scan on the large table is a missing_index recommendation (source"
+          + " seq_scan); the recommendation monitor writes db_recommendations and, for every"
+          + " kind, db_recommendations_new")
+  void seqScanRecommendation() throws Exception {
+    TargetInfo db = database("seqscan.dbm-it.test");
+    String text = "SELECT * FROM orders WHERE customer_id = 7";
+    Instant t0 = recent();
+    sink.queryStats(db, new QueryStatPoll(t0, null, List.of(stat("q1", text, 1, 1.0, 1)), false));
+    sink.indexes(
+        db,
+        new IndexSnapshot(
+            t0,
+            List.of(),
+            false,
+            List.of(),
+            List.of(
+                new io.argos.server.integrations.spi.dbm.TableStat(
+                    "shop", "public", "orders", 300_000L, 900L, 270_000_000L, 100L, 64_000_000L),
+                new io.argos.server.integrations.spi.dbm.TableStat(
+                    "shop", "public", "tiny", 40L, 5_000L, 200_000L, 0L, 8_192L))));
+    sink.plan(
+        db, new PlanSample(t0, "q1", text, PlanFormat.POSTGRESQL_JSON, SCAN, null, 50.0, 3.0));
+    awaitPostgres();
+    assertThat(
+            pg(
+                "SELECT table_name, live_rows FROM argos.dbm_table_stats WHERE entity_id = "
+                    + db.entityId()
+                    + " ORDER BY table_name"))
+        .containsExactly(List.of("orders", 300_000L), List.of("tiny", 40L));
+    JsonNode recs =
+        await(
+            base(db) + "/recommendations",
+            n -> {
+              for (JsonNode x : n) {
+                if (x.path("detail").path("source").asString().equals("seq_scan")) {
+                  return true;
+                }
+              }
+              return false;
+            });
+    JsonNode rec = null;
+    for (JsonNode x : recs) {
+      if (x.path("detail").path("source").asString().equals("seq_scan")) {
+        rec = x;
+      }
+    }
+    assertThat(rec).isNotNull();
+    assertThat(rec.path("kind").asString()).isEqualTo("missing_index");
+    assertThat(rec.path("severity").asString()).isEqualTo("warning");
+    assertThat(rec.path("table").asString()).isEqualTo("orders");
+    assertThat(rec.path("detail").path("equality_columns").get(0).asString())
+        .isEqualTo("customer_id");
+    assertThat(rec.path("detail").path("live_rows").asLong()).isEqualTo(300_000L);
+
+    DbmRecommendationMonitor monitor = server.bean(DbmRecommendationMonitor.class);
+    DbmRecommendationMonitor.Run run = monitor.run();
+    assertThat(run.databases()).isGreaterThanOrEqualTo(1);
+    awaitMetric(db.entityId(), "db_recommendations", "value >= 1");
+    Awaitility.await()
+        .atMost(60, TimeUnit.SECONDS)
+        .until(
+            () ->
+                ch().scalarLong(
+                            "SELECT count() FROM argos.metric_point WHERE entity_id = "
+                                + Long.toUnsignedString(db.entityId())
+                                + " AND name = 'db_recommendations_new'")
+                    // The scheduled run (every 5 minutes) may have written one more set.
+                    >= DbmRecommendationMonitor.KINDS.size());
+  }
+
+  @Test
+  @Order(12)
+  @DisplayName(
+      "T-SV-429 recommended database alert rules: an administrator lists the db_* templates and"
+          + " applies the recommended ones (one server rule per part, the plan cost change and"
+          + " new recommendation templates left out), a second apply creates nothing; a viewer"
+          + " gets 403")
+  void recommendedRules() throws Exception {
+    TestUsers.TestUser admin =
+        new TestUsers(env).create(Role.ADMIN, o -> o.mustChangePassword(false));
+    ApiTestClient a = server.client();
+    assertThat(a.login(admin.username(), admin.password()).status()).isEqualTo(200);
+    String path = "/api/v1/admin/databases/recommended-rules";
+    assertThat(viewer.get(path).status()).isEqualTo(403);
+    ApiResponse before = a.get(path);
+    assertThat(before.status()).as(before.body()).isEqualTo(200);
+    JsonNode templates = before.json().path("data").path("templates");
+    Map<String, Boolean> recommended = new LinkedHashMap<>();
+    for (JsonNode t : templates) {
+      assertThat(t.path("key").asString()).startsWith("db_");
+      assertThat(t.path("created").asBoolean()).isFalse();
+      recommended.put(t.path("key").asString(), t.path("recommended").asBoolean());
+    }
+    assertThat(recommended)
+        .containsEntry("db_replication_stopped", true)
+        .containsEntry("db_role_change", true)
+        .containsEntry("db_sqlserver_availability_group", true)
+        .containsEntry("db_plan_regression", false)
+        .containsEntry("db_recommendations", false);
+    assertThat(before.json().path("data").path("missing").asInt())
+        .isEqualTo(recommended.values().stream().filter(v -> v).count());
+
+    ApiResponse applied = a.post(path + "/apply", Map.of());
+    assertThat(applied.status()).as(applied.body()).isEqualTo(200);
+    assertThat(applied.json().path("data").path("created").size()).isGreaterThan(12);
+    assertThat(
+            pg(
+                "SELECT count(*) FROM argos.alert_rules WHERE app_id IS NULL AND template_key ="
+                    + " 'db_replication_stopped'"))
+        .containsExactly(List.of(5L));
+    assertThat(
+            pg(
+                "SELECT count(*) FROM argos.alert_rules WHERE template_key IN"
+                    + " ('db_plan_regression', 'db_recommendations')"))
+        .containsExactly(List.of(0L));
+    JsonNode after = a.get(path).json().path("data");
+    assertThat(after.path("missing").asInt()).isZero();
+    for (JsonNode t : after.path("templates")) {
+      assertThat(t.path("created").asBoolean())
+          .as(t.path("key").asString())
+          .isEqualTo(t.path("recommended").asBoolean());
+    }
+    ApiResponse again = a.post(path + "/apply", Map.of());
+    assertThat(again.json().path("data").path("created")).isEmpty();
   }
 
   // --- privacy --------------------------------------------------------------------------------

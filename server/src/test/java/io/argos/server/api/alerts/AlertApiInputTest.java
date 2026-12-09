@@ -182,10 +182,12 @@ class AlertApiInputTest {
     // Catalogue owners (shared memo, 2026-12-08): 16 recommended and server templates (01
     // Appendix A, the stuck request C-285 (7)), the JVM crash template (C-282 (2)), four JDBC
     // templates (JP0, ADR-0011 C-310), the database status template (C-295 (3)), seven database
-    // monitoring templates (DBM, C-306) and the network device templates (NDM, C-307 (8)). The
+    // monitoring templates (DBM, C-306), six database templates of C-323 and the network device
+    // templates (NDM, C-307 (8)). The
     // manual ones apply only when chosen.
     assertThat(templates).extracting(AlertRuleDtos.Template::key).doesNotHaveDuplicates();
-    assertThat(templates).hasSize(29 + NetworkTemplates.all().size());
+    // Two CloudWatch templates of managed databases (docs/21 section 5.4).
+    assertThat(templates).hasSize(37 + NetworkTemplates.all().size());
     assertThat(
             templates.stream()
                 .filter(tpl -> tpl.appliesWhen().equals("manual"))
@@ -202,7 +204,15 @@ class AlertApiInputTest {
             "db_long_query",
             "db_idle_in_transaction",
             "db_deadlocks",
-            "db_plan_regression");
+            "db_plan_regression",
+            "db_replication_stopped",
+            "db_sqlserver_database",
+            "db_sqlserver_availability_group",
+            "db_sqlserver_activity",
+            "db_role_change",
+            "db_recommendations",
+            "db_aws_resources",
+            "db_aws_events");
     assertThat(templates.stream().filter(tpl -> tpl.key().startsWith("ndm_")))
         .hasSize(NetworkTemplates.all().size())
         .allSatisfy(tpl -> assertThat(tpl.appliesWhen()).isEqualTo("manual"));

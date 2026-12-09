@@ -15,6 +15,7 @@ import {
   colorTokens,
   darkColorTokens,
   canvasFont,
+  fontFamilies,
   fontSizeTokens,
   layout,
   lineHeightTokens,
@@ -338,7 +339,9 @@ describe('design tokens (docs/15 §13)', () => {
     expect(css.get('focus-ring-w')).toBe('2px');
     expect(css.get('control-h')).toBe('32px');
     expect(fontSizeTokens['fs-title']).toBe(15);
-    expect(fontSizeTokens['fs-kpi']).toBe(24);
+    // Visual language v2 (ADR-0011 C-324): screen title 20px, key figures 26px.
+    expect(fontSizeTokens['fs-xl']).toBe(20);
+    expect(fontSizeTokens['fs-kpi']).toBe(26);
     expect(layout).toMatchObject({
       topBarHeight: 48,
       menuWidth: 200,
@@ -450,10 +453,29 @@ describe('design tokens (docs/15 §13)', () => {
     },
   );
 
-  it('uses system fonts only: no bundled or remote font (C-169, O-P03)', () => {
+  it('uses installed fonts only: no bundled or remote font (C-169, O-P03)', () => {
     expect(tokensCss).not.toMatch(/@font-face|url\(|https?:\/\//i);
-    expect(css.get('font-sans')).toMatch(/^system-ui,/);
     expect(globalCss).not.toMatch(/@font-face|url\(|https?:\/\//i);
+  });
+
+  it('T-UI-461 sets Korean UI text in a Korean-first stack of installed fonts (v2, C-324)', () => {
+    const stack = (value: string | undefined): string[] =>
+      (value ?? '').split(',').map((family) => family.trim().replace(/^['"]|['"]$/g, ''));
+    const families = stack(css.get('font-sans'));
+    // The CSS stack and the one Ant Design gets are the same list.
+    expect(families).toEqual(stack(fontFamilies.sans));
+    expect(families[0]).toBe('Pretendard Variable');
+    expect(families.at(-1)).toBe('sans-serif');
+    // Every platform's Korean face is named, after the Latin UI faces and before system-ui
+    // (system-ui is Malgun Gothic on Korean Windows: its Latin and figures would win otherwise).
+    const at = (family: string): number => families.indexOf(family);
+    for (const korean of ['Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic']) {
+      expect(at(korean), korean).toBeGreaterThan(at('Segoe UI'));
+      expect(at(korean), korean).toBeLessThan(at('system-ui'));
+    }
+    expect(css.get('tracking-body')).toBe('-0.01em');
+    expect(css.get('tracking-title')).toBe('-0.02em');
+    expect(globalCss).toMatch(/:lang\(ko\) body \{[^}]*letter-spacing: var\(--tracking-body\)/);
   });
 
   it.each(THEMES)(

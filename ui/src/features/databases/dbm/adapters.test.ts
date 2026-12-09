@@ -141,6 +141,46 @@ describe('T-UI-dbm-25 recommendations', () => {
       { key: 'size_bytes', kind: 'bytes', value: 1024 },
     ]);
   });
+
+  it('T-UI-450d a full disk ranks right after long running statements of the same severity', () => {
+    const sorted = sortRecommendations([
+      recommendation('query_regression', { severity: 'warning' }),
+      recommendation('disk_queue_depth', { severity: 'warning' }),
+      recommendation('low_storage', { severity: 'warning' }),
+      recommendation('long_running', { severity: 'warning' }),
+    ]);
+    expect(sorted.map((r) => r.kind)).toEqual([
+      'long_running',
+      'low_storage',
+      'disk_queue_depth',
+      'query_regression',
+    ]);
+  });
+
+  it('T-UI-450d the CloudWatch evidence of the managed database recommendations by its kind', () => {
+    const details = recommendationDetails({
+      source: 'cloudwatch',
+      storage_autoscaling: true,
+      max_allocated_storage_bytes: 4096,
+      allocated_storage_bytes: 2048,
+      free_storage_bytes: 1024,
+      free_storage_percent: 12.5,
+      minutes: 60,
+      max_disk_queue_depth: 12,
+      avg_disk_queue_depth: 6.1,
+    });
+    expect(details.map((d) => [d.key, d.kind])).toEqual([
+      ['source', 'text'],
+      ['avg_disk_queue_depth', 'number'],
+      ['max_disk_queue_depth', 'number'],
+      ['minutes', 'count'],
+      ['free_storage_percent', 'percent'],
+      ['free_storage_bytes', 'bytes'],
+      ['allocated_storage_bytes', 'bytes'],
+      ['max_allocated_storage_bytes', 'bytes'],
+      ['storage_autoscaling', 'text'],
+    ]);
+  });
 });
 
 function node(id: number, parent: number | null, operation: string): PlanNodeRow {

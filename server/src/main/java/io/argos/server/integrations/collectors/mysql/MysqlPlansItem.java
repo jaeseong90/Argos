@@ -40,6 +40,11 @@ import org.jspecify.annotations.Nullable;
  *       rate limit (one per second on average) has a token.
  *   <li>A failed EXPLAIN (a refused statement, a dropped table, a timeout) is noted by its error
  *       code only: MySQL's message can quote the statement with its literals.
+ *   <li>The plan is kept in the JSON format the server gives: the setup SQL asks for version 1 on
+ *       8.3 and later, but a procedure made without that step (MariaDB's, an older Argos's, or one
+ *       an administrator changed) on a server whose {@code explain_json_format_version} is 2 (the
+ *       default of 9.x) gives version 2; both are read ({@link MysqlPlanJson}: cost of both, row
+ *       estimate of version 2).
  * </ul>
  */
 final class MysqlPlansItem extends MysqlItem {
@@ -197,6 +202,7 @@ final class MysqlPlansItem extends MysqlItem {
         continue;
       }
       String json = plan.get(0);
+      MysqlPlanJson.Estimates estimates = MysqlPlanJson.estimates(json);
       sink.plan(
           target,
           new PlanSample(
@@ -206,8 +212,8 @@ final class MysqlPlansItem extends MysqlItem {
               PlanFormat.MYSQL_JSON,
               json,
               null,
-              queryCost(json),
-              null));
+              estimates.cost(),
+              estimates.rows()));
       explained++;
     }
 

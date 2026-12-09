@@ -2352,6 +2352,13 @@ public final class AlertEngine implements SmartLifecycle {
 
   private String link(UnitState s, long firingMs) {
     UUID id = s.eventId != null ? s.eventId : UUID.randomUUID();
+    if (s.targetType == TargetType.METRIC && s.group != null && s.group.containsKey("db_entity")) {
+      // ADR-0011 C-323: a database metric alert opens its database (or query) screen.
+      String db = DeepLinks.database(publicUrl, s.group, Instant.ofEpochMilli(firingMs), id);
+      if (db != null) {
+        return db;
+      }
+    }
     return DeepLinks.alert(
         publicUrl, s.appId, s.env, s.targetType, s.targetId, Instant.ofEpochMilli(firingMs), id);
   }

@@ -10,6 +10,7 @@ import io.argos.server.integrations.spi.ItemResult;
 import io.argos.server.integrations.spi.SqlSession;
 import io.argos.server.integrations.spi.dbm.IndexInfo;
 import io.argos.server.integrations.spi.dbm.IndexSnapshot;
+import io.argos.server.integrations.spi.dbm.TableStat;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +25,12 @@ import java.util.Map;
  * counts its own) and the size from {@code pg_class.relpages} (as of the last VACUUM or ANALYZE; no
  * file is read). The core finds unused and duplicate indexes. Catalogs are readable by every
  * account: no privilege is needed.
+ *
+ * <p>With the indexes it reads the scan statistics of the largest {@value #MAX_TABLES} user tables
+ * ({@code pg_stat_user_tables}: live rows, sequential scans and the rows they read, index scans,
+ * and the size from {@code relpages}), the evidence of the missing index recommendation besides the
+ * stored plans (ADR-0011 C-323, Datadog DBM "Missing Index"). The statistics view is readable by
+ * every account.
  */
 public final class PostgresIndexesItem extends PostgresItem {
 
@@ -32,6 +39,17 @@ public final class PostgresIndexesItem extends PostgresItem {
 
   /** Most indexes per snapshot. */
   public static final int MAX_INDEXES = 5_000;
+
+  /** Most tables with scan statistics per snapshot. */
+  public static final int MAX_TABLES = 5_000;
+
+  /** The scan statistics of the user tables, largest first (ADR-0011 C-323). */
+  static final FixedSql TABLES =
+      FixedSql.of(
+          "SELECT s.schemaname::text, s.relname::text, s.n_live_tup, s.seq_scan, s.seq_tup_read,"
+              + " s.idx_scan, c.relpages::bigint * current_setting('block_size')::bigint"
+              + " FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid"
+              + " ORDER BY c.relpages DESC, c.oid LIMIT 5001");
 
   private static final String COLUMNS =
       "SELECT n.nspname::text, t.relname::text, c.relname::text, i.indisunique, i.indisprimary,"
@@ -108,10 +126,30 @@ public final class PostgresIndexesItem extends PostgresItem {
     if (truncated) {
       indexes = indexes.subList(0, MAX_INDEXES);
     }
-    context.dbm().indexes(context.target(), new IndexSnapshot(at, indexes, truncated));
+    List<TableStat> tables =
+        sql.query(
+            TABLES,
+            MAX_TABLES + 1,
+            r ->
+                new TableStat(
+                    database,
+                    r.getString(1),
+                    r.getString(2),
+                    Cols.longOrNull(r, 3),
+                    Cols.longOrNull(r, 4),
+                    Cols.longOrNull(r, 5),
+                    Cols.longOrNull(r, 6),
+                    Cols.longOrNull(r, 7)));
+    if (tables.size() > MAX_TABLES) {
+      tables = tables.subList(0, MAX_TABLES);
+    }
+    context
+        .dbm()
+        .indexes(context.target(), new IndexSnapshot(at, indexes, truncated, List.of(), tables));
     return ItemResult.ok(
         Map.of(
             "indexes", Integer.toString(indexes.size()),
+            "tables", Integer.toString(tables.size()),
             "database", database,
             "truncated", Boolean.toString(truncated)));
   }

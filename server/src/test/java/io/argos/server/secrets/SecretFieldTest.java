@@ -53,7 +53,8 @@ class SecretFieldTest {
             "integration_targets.password_enc",
             "ndm_credentials.community_enc",
             "ndm_credentials.auth_key_enc",
-            "ndm_credentials.priv_key_enc");
+            "ndm_credentials.priv_key_enc",
+            "integration_cloudwatch.secret_enc");
     assertThat(SecretField.HEAP_DUMP_KEY.aad(id.toString())).isEqualTo("heap_dumps:key_enc:" + id);
     // ADR-0010 C-282 (2): a crash report body, row id the report id.
     assertThat(SecretField.CRASH_REPORT.aad("42")).isEqualTo("crash_reports:body_enc:42");
@@ -67,6 +68,9 @@ class SecretFieldTest {
         .isEqualTo("ndm_credentials:auth_key_enc:" + id);
     assertThat(SecretField.NDM_PRIV_KEY.aad(id.toString()))
         .isEqualTo("ndm_credentials:priv_key_enc:" + id);
+    // docs/21 section 5.4: the AWS secret access key of the CloudWatch settings, row id the target.
+    assertThat(SecretField.INTEGRATION_AWS_SECRET.aad(id.toString()))
+        .isEqualTo("integration_cloudwatch:secret_enc:" + id);
   }
 
   @Test

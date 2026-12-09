@@ -55,6 +55,15 @@ public final class EntityPublisher {
 
   /** The upsert of the instance entity. */
   public static EntityUpsert instance(IntegrationTarget target) {
+    return instance(target, null);
+  }
+
+  /**
+   * The upsert of the instance entity with its replication role tag {@code db_role} (ADR-0011
+   * C-323: primary, replica, writer, reader or mixed, the last role the metrics item read; none
+   * before the first read).
+   */
+  public static EntityUpsert instance(IntegrationTarget target, @Nullable String role) {
     TargetSpec spec = target.spec();
     Placement p = target.placement();
     Map<String, String> tags = new LinkedHashMap<>();
@@ -64,6 +73,9 @@ public final class EntityPublisher {
     }
     if (p.clusterIdentifier() != null) {
       tags.put("db_cluster", p.clusterIdentifier());
+    }
+    if (role != null) {
+      tags.put("db_role", role);
     }
     return new EntityUpsert(
         EntityKind.DATABASE, spec.identityKey(), target.name(), null, tags, SOURCE);
@@ -90,16 +102,34 @@ public final class EntityPublisher {
    * @return the alias identities registered (for {@link #unregisterAliases} later)
    */
   public List<String> register(IntegrationTarget target) {
+    return register(target, null).aliases();
+  }
+
+  /**
+   * What a registration did.
+   *
+   * @param aliases the alias identities registered
+   * @param clusterId the cluster entity of the instance, or null
+   */
+  public record Registration(List<String> aliases, @Nullable Long clusterId) {}
+
+  /**
+   * Registers (or refreshes) the target's entities with its last replication role ({@link
+   * #instance(IntegrationTarget, String)}).
+   */
+  public Registration register(IntegrationTarget target, @Nullable String role) {
     List<String> added = new ArrayList<>();
+    Long clusterEntity = null;
     EntityRegistry r = registry;
     if (r == null) {
-      return added;
+      return new Registration(added, null);
     }
     try {
-      long instanceId = r.upsert(instance(target));
+      long instanceId = r.upsert(instance(target, role));
       EntityUpsert cluster = cluster(target);
       if (cluster != null) {
         long clusterId = r.upsert(cluster);
+        clusterEntity = clusterId;
         r.relate(instanceId, RelationKind.MEMBER_OF, clusterId, SOURCE);
         EntityAliases a = aliases;
         if (a != null) {
@@ -116,7 +146,7 @@ public final class EntityPublisher {
           target.id(),
           e.getClass().getSimpleName());
     }
-    return added;
+    return new Registration(added, clusterEntity);
   }
 
   /** Removes aliases this producer added (the endpoints changed or the target was deleted). */

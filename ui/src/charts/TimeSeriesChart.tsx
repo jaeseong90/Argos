@@ -58,6 +58,8 @@ import {
   baselineDifference,
   clickMenuRange,
   downsampleIndices,
+  LINE_FILL_TOP,
+  lineFillApplies,
   markerColorToken,
   markerLegend,
   markerShape,
@@ -66,6 +68,7 @@ import {
   seriesDrawOrder,
   seriesPaints,
   toChartValues,
+  verticalFill,
   type ChartBaseline,
   type ChartMarker,
   type ChartOutage,
@@ -210,6 +213,9 @@ const MIN_BAR_PX = 3;
 /** Fill and outline opacity of bars: translucent, so the lines drawn after them stay visible. */
 const BAR_FILL_ALPHA = 0.3;
 const BAR_STROKE_ALPHA = 0.6;
+/** Area series: a top-to-bottom fill, stronger than the soft fill of lines (docs/15 §13.2). */
+const AREA_FILL_TOP = 0.28;
+const AREA_FILL_BOTTOM = 0.06;
 /** Height of the x axis in CSS px (uPlot's default), for the plot height before the first layout. */
 const X_AXIS_SIZE = 50;
 /**
@@ -705,6 +711,8 @@ export function TimeSeriesChart({
         return axis;
       }),
     ];
+    // The soft fill under lines when the chart has one or two solid lines (docs/15 §13.2).
+    const filledLines = lineFillApplies(series, paints);
     const uSeries: uPlot.Series[] = [
       {},
       ...order.map((index): uPlot.Series => {
@@ -722,7 +730,13 @@ export function TimeSeriesChart({
           ...(paint.dashed ? { dash: [...SERIES_DASH] } : {}),
         };
         if (item.kind === 'area') {
-          return { ...base, fill: () => withAlpha(color(), 0.2) };
+          return {
+            ...base,
+            fill: (u: uPlot) => verticalFill(u, color(), AREA_FILL_TOP, AREA_FILL_BOTTOM),
+          };
+        }
+        if (item.kind !== 'bar' && !paint.dashed && filledLines) {
+          return { ...base, fill: (u: uPlot) => verticalFill(u, color(), LINE_FILL_TOP, 0) };
         }
         if (item.kind === 'bar') {
           // Thin translucent bars behind the lines (they are drawn first). When the buckets are

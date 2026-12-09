@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# docs/21 §8 "화면 (데이터베이스 영역)" (database monitoring stage 2, ADR-0011 C-306; screen design in
-# docs/15 §9.22.1) as data-driven E2E items (docs/18 §13, DSN-18-10). Every item is owned by the
-# decision C-306 (no work order yet), so the engine declares each as a test.fixme naming where it
-# is proven until the E2E stack seeds a monitored database target: the Vitest component and screen
-# tests T-UI-dbm-* and the end-to-end spec specs/dbm.spec.ts (T-E2E-dbm-1 .. 6, which skip with the
-# reason while the stack has no target). Numbered from 30 (dbm.spec.ts uses 1 .. 6). When a work
-# order takes these items it adds itself to RUNNING_OWNERS, a route and assertions.
+# docs/21 §8 "화면 (데이터베이스 영역)" (database monitoring stage 2, ADR-0011 C-306, and its
+# additions of C-323; screen design in docs/15 §9.22.1) as data-driven E2E items (docs/18 §13,
+# DSN-18-10). The E2E stack seeds a monitored PostgreSQL 16 target (e2e/stack/seed/dbmTarget.ts,
+# manifest `dbm`: pg_stat_statements, a pgbench workload, one session holding a row lock in an open
+# transaction and one session it blocks, deadlock_timeout=200ms), so the items owned by C-306 run on
+# the real stack (C-306 is a running owner of schema.ts). Each names checks of required/dbmChecks.ts
+# that compare the screen with the answer the page received and the API asked the same question;
+# the coverage names the component tests and the end-to-end specs (specs/dbm.spec.ts, T-E2E-dbm-1 ..
+# 14). Two parts the stack cannot produce stay owned by C-323 (not running: a test.fixme naming
+# their coverage): a failover of a cluster member (the target is one PostgreSQL instance) and the
+# SQL Server deadlock graph (the target is PostgreSQL); both are proven by component tests on
+# contract-typed fixtures. Numbered from 30 (dbm.spec.ts uses 1 .. 14).
 screen: dbm
 title: Database monitoring screens
 source: docs/21 §8
@@ -17,73 +22,210 @@ items:
     owner: C-306
     coverage: component T-UI-dbm-20 (DatabasesPage.dbm.test.tsx), unit T-UI-dbm-8 (model.test.ts); E2E T-E2E-dbm-1
     route: /databases
+    assert:
+      - visible: db-list
+      - check: dbmListRow
 
   - id: 8.1-2
     title: the list filters by engine, team, tag and calling application; clusters keep their member links
     owner: C-306
     coverage: component T-UI-dbm-21 and T-UI-153; unit T-UI-dbm-8
     route: /databases
+    assert:
+      - visible: db-search
+      - check: dbmListFilters
+
+  - id: 8.1-3
+    title: a cluster is one row that opens on its members, each with its role and its own state; the role column names each instance's role
+    owner: C-306
+    coverage: component T-UI-435 (DatabaseC323.test.tsx), unit T-UI-430 and T-UI-431 (c323.test.ts)
+    route: /databases
+    assert:
+      - visible: db-list
+      - check: dbmListRole
 
   - id: 8.2-1
     title: a monitored database opens on its tabs with the facts line (version, address, hosting, collection state)
     owner: C-306
     coverage: component T-UI-dbm-14 (DatabaseDbmView.test.tsx); E2E T-E2E-dbm-2
+    route: /databases/{dbm.entity_id}
+    assert:
+      - visible: dbm-view
+      - check: dbmTabs
 
   - id: 8.2-2
     title: overview shows the key figures and the load (stacked by wait group), connections, throughput, latency and blocked charts; a load column opens its snapshot
     owner: C-306
     coverage: component T-UI-dbm-14 and T-UI-dbm-10; E2E T-E2E-dbm-2
+    route: /databases/{dbm.entity_id}
+    assert:
+      - visible: dbm-overview-load
+      - visible: dbm-overview-connections
+      - visible: dbm-kpi-load
 
   - id: 8.2-3
     title: the queries tab lists the top statements with engine columns and links each to its query page; the other bucket has none
     req: [SEC-60]
     owner: C-306
     coverage: component T-UI-dbm-16, unit T-UI-dbm-4; E2E T-E2E-dbm-3
+    route: /databases/{dbm.entity_id}?tab=queries
+    assert:
+      - check: dbmQueriesTab
 
   - id: 8.2-4
     title: active sessions put the lock chains (root blocker first) above the session table
     req: [SEC-60]
     owner: C-306
     coverage: component T-UI-dbm-11 and T-UI-dbm-17, unit T-UI-dbm-2 and T-UI-dbm-7
+    route: /databases/{dbm.entity_id}?tab=activity
+    assert:
+      - check: dbmLockChains
 
   - id: 8.2-5
     title: blocking, waits, metrics, plans, deadlocks, callers, settings and recommendations render their reads and say when the server does not offer one
     owner: C-306
-    coverage: component T-UI-dbm-15 and T-UI-dbm-19, unit T-UI-dbm-3, T-UI-dbm-5 and T-UI-dbm-6
+    coverage: component T-UI-dbm-15 and T-UI-dbm-19, unit T-UI-dbm-3, T-UI-dbm-5 and T-UI-dbm-6; E2E T-E2E-dbm-7, 8 and 10
+    route: /databases/{dbm.entity_id}?tab=blocking
+    assert:
+      - visible: dbm-root-blockers
+      - check: dbmBlockingTab
+      - check: dbmPlansTab
+      - check: dbmSettingsTab
 
   - id: 8.2-6
     title: the collection tab shows each item's capability and reason, the fix SQL of a reduced item for administrators and who to ask for the others
     owner: C-306
     coverage: component T-UI-dbm-18, T-UI-dbm-13; E2E T-E2E-dbm-5
+    route: /databases/{dbm.entity_id}?tab=collection
+    assert:
+      - visible: dbm-collection-tab
+      - check: dbmCollectionTab
+
+  - id: 8.2-7
+    title: the header names the instance's role and its cluster with the members and their roles, as the cluster read answers
+    owner: C-306
+    coverage: component T-UI-436 (DatabaseC323.test.tsx), unit T-UI-431
+    route: /databases/{dbm.entity_id}
+    assert:
+      - visible: dbm-view
+      - check: dbmHeaderCluster
+
+  - id: 8.2-8
+    title: the newest role change of the cluster is in the header and opens the events tab on the role changes
+    owner: C-323
+    coverage: component T-UI-436 and T-UI-437 (DatabaseC323.test.tsx), unit T-UI-431 and T-UI-434; the stack's target is one PostgreSQL instance and cannot fail over
+
+  - id: 8.2-9
+    title: top queries group by up to three tags (database, user) with each group's totals and top statements; a group's "all queries" filters the list; SQL Server keeps its stored-procedure view
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-438 and T-UI-439 (DatabaseC323.test.tsx), unit T-UI-434 and T-UI-445
+    route: /databases/{dbm.entity_id}?tab=queries
+    assert:
+      - visible: dbm-queries-group
+      - check: dbmQueryGroups
+
+  - id: 8.2-10
+    title: the sample explorer filters by facets with counts (in the URL) and shows the samples as a list, over time, as top values and as percentiles; a sample opens its page
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-441 (DatabaseC323.test.tsx), unit T-UI-434 and T-UI-445; E2E T-E2E-dbm-12
+    route: /databases/{dbm.entity_id}?tab=samples
+    assert:
+      - visible: dbm-facets
+      - check: dbmSampleExplorer
+
+  - id: 8.2-11
+    title: calling services show the APM request rate, error rate and latency, the queries and calls, the last deploy and links to the service screen
+    owner: C-306
+    coverage: component T-UI-440 (DatabaseC323.test.tsx) and T-UI-dbm-29, unit T-UI-445; E2E T-E2E-dbm-9 (the seeded target serves no APM application, so the stack proves the empty answer)
+    route: /databases/{dbm.entity_id}?tab=callers
+    assert:
+      - check: dbmCallersTab
+
+  - id: 8.2-12
+    title: a SQL Server deadlock is drawn as a graph of its sessions and resources (who waits for and who holds which lock, the victim marked) next to its tables
+    req: [SEC-60]
+    owner: C-323
+    coverage: component T-UI-442 (DatabaseC323.test.tsx), unit T-UI-432 (c323.test.ts); the stack's target is PostgreSQL, which reports no deadlock graph
+
+  - id: 8.2-13
+    title: recommendations are a tab even with none; it says when the server last computed them, and each names its source, its evidence and the queries behind it
+    owner: C-306
+    coverage: component T-UI-443 (DatabaseC323.test.tsx), unit T-UI-433; E2E T-E2E-dbm-11
+    route: /databases/{dbm.entity_id}?tab=recommendations
+    assert:
+      - visible: dbm-tab-recommendations
+      - check: dbmRecommendationsTab
+
+  - id: 8.2-14
+    title: the events tab lists role changes, plan cost changes (with the new plan's link) and cloud events, filtered by type
+    req: [SEC-60]
+    owner: C-306
+    coverage: component T-UI-437 (DatabaseC323.test.tsx), unit T-UI-434 and T-UI-445
+    route: /databases/{dbm.entity_id}?tab=events
+    assert:
+      - visible: dbm-events-type
+      - check: dbmEventsTab
 
   - id: 8.3-1
     title: the query page shows the statement, totals, charts, breakdown, plans with the plan tree, samples and the services that run it (APM links)
     req: [SEC-60]
     owner: C-306
     coverage: component T-UI-dbm-16 and T-UI-dbm-12; E2E T-E2E-dbm-3
+    route: /databases/{dbm.entity_id}/queries/{dbm.busy_signature}
+    assert:
+      - visible: dbm-query-page
+      - check: dbmQueryPage
 
   - id: 8.3-2
     title: APM screens (SQL statistics, transaction SQL steps) link to the query page only when database monitoring knows the statement
     owner: C-306
-    coverage: component T-UI-dbm-22 (apmLinks.test.tsx)
+    coverage: component T-UI-dbm-22 (apmLinks.test.tsx); E2E T-E2E-dbm-13
+    route: /apps/{primary_app_id}/stats/sql?from={range_from}&to={range_to}
+    assert:
+      - check: dbmApmLinks
+
+  - id: 8.3-3
+    title: the query page opened from a database alert says so and leads back to the alert
+    owner: C-306
+    coverage: component T-UI-444 (DatabaseC323.test.tsx); E2E T-E2E-dbm-14
+    route: /databases/{dbm.entity_id}/queries/{dbm.busy_signature}
+    assert:
+      - check: dbmAlertLink
 
   - id: 8.4-1
     title: the sample page shows the session of its snapshot, its statement, its query link and the plan; a session gone says so
     owner: C-306
-    coverage: component T-UI-dbm-16
+    coverage: component T-UI-dbm-16; E2E T-E2E-dbm-12
+    route: /databases/{dbm.entity_id}?tab=samples
+    assert:
+      - check: dbmSamplePage
 
   - id: 8.5-1
     title: active sessions "now" refresh every 10 s and say when; a failing or stale refresh says the data is old; a past snapshot stays put
     owner: C-306
     coverage: component T-UI-dbm-9 and T-UI-dbm-17; E2E T-E2E-dbm-4
+    route: /databases/{dbm.entity_id}?tab=activity
+    assert:
+      - visible: dbm-refresh
+      - check: dbmActivityRefresh
 
   - id: 8.5-2
     title: the registration form offers the setup SQL of its engine and hosting (variant, version, per-step reasons, copy) and never asks for the password
     owner: C-306
+    role: admin
     coverage: component T-UI-dbm-23 (AdminIntegrationsPage.test.tsx) and T-UI-dbm-13; E2E T-E2E-dbm-5
+    route: /databases/{dbm.entity_id}?tab=collection
+    assert:
+      - visible: dbm-collection-install
+      - check: dbmInstallSql
 
   - id: 8.5-3
     title: 1366×768 without horizontal scroll on every tab, both themes, en and ko
     req: [F-U16]
     owner: C-306
     coverage: E2E T-E2E-dbm-6; i18n check:i18n
+    route: /databases
+    assert:
+      - check: dbmNoHorizontalScroll

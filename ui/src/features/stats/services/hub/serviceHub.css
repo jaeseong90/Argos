@@ -119,9 +119,10 @@
   min-width: 0;
 }
 
+/* The panel side padding of v2 (16 px), so the header band reaches the card's edges. */
 .hub-signal {
   gap: var(--space-1);
-  padding: var(--space-3) 14px var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2);
 }
 
 .hub-signal__title {
@@ -877,4 +878,17 @@
   margin-left: -1px;
   border-radius: 1px;
   background: var(--color-text);
+}
+
+/* v2 header band (visual language v2 round 2, docs/15 §13.2 "구성"): the panel's title row
+   reaches its edges at the band height with a hairline below. */
+.hub-card > .hub-card__head:first-child,
+.hub-card > .hub-card__title:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }

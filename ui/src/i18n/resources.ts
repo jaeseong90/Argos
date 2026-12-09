@@ -25,6 +25,7 @@ import type enSearch from '../locales/en/search.json';
 import enShell from '../locales/en/shell.json';
 import type enSlos from '../locales/en/slos.json';
 import type enStats from '../locales/en/stats.json';
+import type enTopology from '../locales/en/topology.json';
 import type enTrace from '../locales/en/trace.json';
 import type enTx from '../locales/en/tx.json';
 import type enXlog from '../locales/en/xlog.json';
@@ -94,6 +95,7 @@ interface LazyCatalogs {
   entities: typeof enEntities;
   metrics: typeof enMetrics;
   integrations: typeof enIntegrations;
+  topology: typeof enTopology;
 }
 
 /** Screen namespaces, loaded with the route that renders them (routeNamespaces.ts). */
@@ -126,6 +128,7 @@ export const lazyNamespaces = [
   'entities',
   'metrics',
   'integrations',
+  'topology',
 ] as const satisfies readonly LazyNamespace[];
 
 /** English source catalogs of every namespace: the typed keys of i18next.d.ts. */

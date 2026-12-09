@@ -131,12 +131,20 @@ export function DashboardCharts({
   const panels = dashboardPanels(model, seriesLabel);
   return (
     <div className="dashboard-charts" role="group" aria-label={t('dashboard:charts.label')}>
-      <ChartMarkerLegend
-        markers={markers}
-        range={range}
-        className="dashboard-charts__markers"
-        data-testid="dashboard-chart-markers"
-      />
+      {/* The section bar of the nine charts (visual language v2 round 2, docs/15 §13.2): the
+          group's name on the left, the event types of all charts on the right (audit X-02), so
+          the legend is not a loose line between panels. The name is the group's label already. */}
+      <div className="dashboard-charts__head">
+        <span className="dashboard-charts__heading" aria-hidden="true">
+          {t('dashboard:charts.label')}
+        </span>
+        <ChartMarkerLegend
+          markers={markers}
+          range={range}
+          className="dashboard-charts__markers"
+          data-testid="dashboard-chart-markers"
+        />
+      </div>
       {panels.map((panel) => (
         <section
           key={panel.id}

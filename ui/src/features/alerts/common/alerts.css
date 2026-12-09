@@ -18,12 +18,20 @@
   min-width: 0;
 }
 
+/* The filter bar is a strip panel on the canvas (visual language v2 round 2, docs/15 §13.2 "2차
+   정돈": no loose rows between panels), like the explorer's condition bar. */
 .alerts-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   min-width: 0;
+  min-height: var(--panel-head-h);
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 .alerts-filters__app {

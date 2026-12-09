@@ -129,7 +129,8 @@ final class SoakRunner {
     f.consistency = List.copyOf(consistency);
     f.oomFindings = oomChecked ? oom.findings() : null;
     f.oomUnavailable = oom.unavailable();
-    List<Criterion> criteria =
+    List<Criterion> criteria = new ArrayList<>();
+    criteria.addAll(
         SoakVerdicts.evaluate(
             new SoakVerdicts.Inputs(
                 samples.agent(),
@@ -141,7 +142,10 @@ final class SoakRunner {
                 f.settingsViolations,
                 SoakOptions.size(o.serverHeap()),
                 SoakVerdicts.DEFAULT_WAL_SEGMENT_BYTES,
-                o.invalidReason().orElse(null)));
+                o.invalidReason().orElse(null))));
+    if (f.dbm != null) {
+      criteria.addAll(DbmVerdicts.evaluate(f.dbm, o.dbmInvalidReason().orElse(null)));
+    }
     boolean fails = f.aborted || SoakVerdicts.fails(criteria);
     int exit = fails ? 1 : 0;
     files(out);
@@ -208,13 +212,34 @@ final class SoakRunner {
         f.note("ClickHouse settings could not be read: " + e);
       }
       String dmesgBefore = dmesg();
+      // Database Monitoring targets (--dbm, docs/21 §9): started before the server, whose
+      // integrations runner gets their driver directory.
+      DbmSoak dbm = o.dbm().isEmpty() ? null : new DbmSoak(o, work.resolve("dbm"), o.out(), f);
+      if (dbm != null) {
+        log("starting the Database Monitoring targets " + o.dbm());
+        f.dbm = dbm.results;
+        dbm.startTargets();
+      }
       log("starting the server (" + o.bootJar().getFileName() + ", -Xmx" + o.serverHeap() + ")");
-      LoadServerJvm server =
-          LoadServerJvm.start(
-              env,
-              work.resolve("server"),
-              new LoadServerJvm.Options(
-                  o.bootJar(), o.serverHeap(), "512m", false, Map.of(), Duration.ofMinutes(5)));
+      LoadServerJvm server;
+      try {
+        server =
+            LoadServerJvm.start(
+                env,
+                work.resolve("server"),
+                new LoadServerJvm.Options(
+                    o.bootJar(),
+                    o.serverHeap(),
+                    "512m",
+                    false,
+                    dbm == null ? Map.of() : dbm.serverProperties(),
+                    Duration.ofMinutes(5)));
+      } catch (Exception | Error e) {
+        if (dbm != null) {
+          dbm.close();
+        }
+        throw e;
+      }
       Process extStub = null;
       RunningApp shop = null;
       RunningApp batch = null;
@@ -265,13 +290,20 @@ final class SoakRunner {
         String applied = alerts.applyTemplates(appIds[0]);
         f.endState.put("Alert templates of " + SHOP_APP + " at the start", applied);
         log("templates of " + SHOP_APP + ": " + applied);
-        measure(env, server, shop, batch, alerts, appIds, work);
+        if (dbm != null) {
+          dbm.register(env, server.baseUrl());
+          dbm.startWorkload();
+        }
+        measure(env, server, shop, batch, alerts, appIds, work, dbm);
       } finally {
         try {
           oomChecks(env, server, shop, batch, chId, pgId, work, dmesgBefore);
         } finally {
           closeQuietly(batch);
           closeQuietly(shop);
+          if (dbm != null) {
+            dbm.close();
+          }
           if (extStub != null) {
             extStub.destroy();
             extStub.waitFor(15, TimeUnit.SECONDS);
@@ -330,12 +362,16 @@ final class SoakRunner {
       RunningApp batch,
       AlertWatch alerts,
       int[] appIds,
-      Path work)
+      Path work,
+      DbmSoak dbm)
       throws Exception {
     Instant loadStart = Instant.now();
     Instant windowStart = loadStart.plus(schedule.warmUp());
     Instant deadline = windowStart.plus(o.duration());
     samples.windowStart(windowStart);
+    if (dbm != null) {
+      dbm.windowStart(windowStart);
+    }
     f.windowStart = windowStart.truncatedTo(ChronoUnit.SECONDS);
     LoadSegments load =
         new LoadSegments(
@@ -354,7 +390,7 @@ final class SoakRunner {
         new ConsistencyCheck(o.bootJar(), env.springProperties(), work.resolve("consistency"));
     ScheduledExecutorService ses =
         Executors.newScheduledThreadPool(
-            3,
+            dbm == null ? 3 : 5,
             r -> {
               Thread t = new Thread(r, "soak-sampler");
               t.setDaemon(true);
@@ -386,6 +422,20 @@ final class SoakRunner {
               untilWindow + schedule.hourly().toMillis() / 2,
               schedule.batch().toMillis(),
               TimeUnit.MILLISECONDS));
+      if (dbm != null) {
+        tasks.add(
+            ses.scheduleAtFixedRate(
+                guarded("dbm target sample", dbm::sampleTargets),
+                untilWindow,
+                schedule.tenMinute().toMillis(),
+                TimeUnit.MILLISECONDS));
+        tasks.add(
+            ses.scheduleAtFixedRate(
+                guarded("dbm server sample", () -> dbm.sampleServer(server.pid())),
+                untilWindow,
+                schedule.hourly().toMillis(),
+                TimeUnit.MILLISECONDS));
+      }
       watch(server, shop, batch, deadline, check);
       f.windowEnd = Instant.now().truncatedTo(ChronoUnit.SECONDS);
       for (ScheduledFuture<?> t : tasks) {
@@ -405,6 +455,9 @@ final class SoakRunner {
       batches.finish(f);
       log("load stopped: " + f.loadSent + " requests sent; waiting for the rows");
       drain(env, appIds);
+      if (dbm != null) {
+        dbm.finish(env);
+      }
       for (LocalDate day = utcDate(f.started); !day.isAfter(utcDate(Instant.now())); ) {
         if (!checkedDays.contains(day)) {
           consistency(check, day);

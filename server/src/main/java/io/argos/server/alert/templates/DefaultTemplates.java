@@ -164,11 +164,88 @@ public final class DefaultTemplates {
   public static final String DB_DEADLOCKS = "db_deadlocks";
 
   /**
-   * Plan cost change (C-306, docs/21 §7 "계획 비용 변화"): {@code db_plan_cost_regressions}, counted by
-   * the DBM core when a query gets a new plan that costs at least twice its cheapest known plan,
-   * warn at 1 within 15 minutes. Manual.
+   * Plan cost change (C-306, C-323, docs/21 §7 "계획 비용 변화"): {@code db_plan_cost_change_ratio},
+   * written by the DBM core when a query gets a plan it had not used before that costs at least
+   * twice its cheapest known plan (the baseline is kept in PostgreSQL across restarts): the ratio
+   * of the new cost to that cheapest cost, then 0 at every statistics poll for an hour, so the
+   * alert resolves after its window; labels {@code query_signature}, {@code database} and {@code
+   * db_entity} name the query and link the alert to its query screen. Warn at 2, critical at 10,
+   * maximum over 15 minutes, one alert per query. Version 2 (version 1 counted an untagged {@code
+   * db_plan_cost_regressions}, still written for rules made from it). Manual.
    */
   public static final String DB_PLAN_REGRESSION = "db_plan_regression";
+
+  /**
+   * Replication stopped (ADR-0011 C-323, docs/21 §7 "복제 중단"): one part per engine signal, each
+   * evaluated only where the series exists (a primary or a server without replication writes none,
+   * so it never alerts): the MySQL replica I/O and SQL threads ({@code mysql_replica_io_running},
+   * {@code mysql_replica_sql_running} per channel, 0 stopped), the PostgreSQL standby's WAL
+   * receiver ({@code postgresql_wal_receiver_connected}), SQL Server Always On data movement
+   * ({@code sqlserver_ao_synchronization_state} 0 = not synchronizing) and a disconnected
+   * availability replica ({@code sqlserver_ao_replica_connected}). Critical when the last value of
+   * 2 minutes is below 1, for 2 minutes. Manual.
+   */
+  public static final String DB_REPLICATION_STOPPED = "db_replication_stopped";
+
+  /**
+   * SQL Server database state (C-323, Datadog's {@code sqlserver_db_not_online} and {@code
+   * sqlserver_db_not_sync} monitors): {@code sqlserver_database_state} (0 online, 1 restoring, 2
+   * recovering, 3 recovery pending, 4 suspect, 5 emergency, 6 offline, 7 copying, 10 offline
+   * secondary) averaged over 5 minutes above 0 per database, and {@code
+   * sqlserver_database_sync_with_backup} below 1 (written only for published, merge-published and
+   * distribution databases). Critical. Manual.
+   */
+  public static final String DB_SQLSERVER_DATABASE = "db_sqlserver_database";
+
+  /**
+   * SQL Server availability groups (C-323, Datadog's {@code sqlserver_ao_not_healthy} and {@code
+   * sqlserver_ao_failover}): {@code sqlserver_ao_ag_sync_health} (0 not healthy, 1 partially
+   * healthy, 2 healthy) averaged over 5 minutes, warn below 2, critical below 1; and a failover:
+   * more than one primary replica of an availability group within 5 minutes (the sum per {@code ag}
+   * of the 5-minute maximum of {@code sqlserver_ao_is_primary_replica}). Manual.
+   */
+  public static final String DB_SQLSERVER_AVAILABILITY_GROUP = "db_sqlserver_availability_group";
+
+  /**
+   * SQL Server activity (C-323, Datadog's {@code sqlserver_high_number_failed_auto_param} and
+   * {@code sqlserver_high_processes_blocked}): failed auto-parameterization attempts over 5 minutes
+   * above 3,000 (a counter of increases: 10 per second on average, the Datadog threshold), blocked
+   * processes averaged over 5 minutes above 50. Critical. Manual.
+   */
+  public static final String DB_SQLSERVER_ACTIVITY = "db_sqlserver_activity";
+
+  /**
+   * Role change, failover (C-323, docs/21 §5.4): {@code db_role_changes}, 1 when the replication
+   * role of a monitored instance changed (primary, replica, writer, reader) since the previous
+   * read, 0 otherwise; above 0 within 5 minutes is critical, one alert per instance; the database
+   * screen shows the changes of the other members of its cluster together. Manual.
+   */
+  public static final String DB_ROLE_CHANGE = "db_role_change";
+
+  /**
+   * New high-impact recommendation (C-323, docs/21 §5.5): {@code db_recommendations_new}, written
+   * by the recommendation monitor every 5 minutes per database: the warning and critical
+   * recommendations that were not in its previous run (the same computation as the recommendations
+   * tab); above 0 within 10 minutes is a warning per database and kind. Manual.
+   */
+  public static final String DB_RECOMMENDATIONS = "db_recommendations";
+
+  /**
+   * Managed database resources (docs/21 §5.4 and §7, CloudWatch): over 15 minutes per instance,
+   * {@code aws_rds_cpu_utilization} average above 80 % warning, above 90 % critical; the freeable
+   * memory below 10 % of the instance class's memory warning, below 5 % critical; the free storage
+   * below 20 % of the allocated storage warning, below 10 % critical. Only databases with
+   * CloudWatch collection have the series; grouped by {@code db_entity} too, the alerts link to the
+   * database screen. Manual.
+   */
+  public static final String DB_AWS_RESOURCES = "db_aws_resources";
+
+  /**
+   * RDS events (docs/21 §5.4, CloudWatch): {@code aws_rds_events} of the categories failover,
+   * failure and low storage within 10 minutes, critical per instance and category; the event text
+   * is on the database's events. Manual.
+   */
+  public static final String DB_AWS_EVENTS = "db_aws_events";
 
   /** The metric of the integration health checks (ADR-0011 C-295 (4)). */
   public static final String INTEGRATION_STATUS_METRIC = "argos_integration_status";
@@ -718,14 +795,277 @@ public final class DefaultTemplates {
             Duration.ofMinutes(5),
             Duration.ZERO,
             new Condition(Operator.GTE, 1.0, 5.0)),
-        database(
+        new Template(
             DB_PLAN_REGRESSION,
             "Database plan cost change",
-            "db_plan_cost_regressions",
-            Aggregation.SUM,
-            Duration.ofMinutes(15),
-            Duration.ZERO,
-            new Condition(Operator.GTE, 1.0, null)));
+            2,
+            "manual",
+            List.of(
+                dbPart(
+                    "Database plan cost change",
+                    "db_plan_cost_change_ratio",
+                    Aggregation.MAX,
+                    Aggregation.MAX,
+                    List.of("db_instance", "database", "query_signature", "db_entity"),
+                    Duration.ofMinutes(15),
+                    Duration.ZERO,
+                    new Condition(Operator.GTE, 2.0, 10.0)))),
+        new Template(
+            DB_REPLICATION_STOPPED,
+            "Database replication stopped",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "MySQL replica I/O thread stopped",
+                    "mysql_replica_io_running",
+                    Aggregation.LAST,
+                    Aggregation.MIN,
+                    List.of("db_instance", "channel"),
+                    Duration.ofMinutes(2),
+                    Duration.ofMinutes(2),
+                    new Condition(Operator.LT, null, 1.0)),
+                dbPart(
+                    "MySQL replica SQL thread stopped",
+                    "mysql_replica_sql_running",
+                    Aggregation.LAST,
+                    Aggregation.MIN,
+                    List.of("db_instance", "channel"),
+                    Duration.ofMinutes(2),
+                    Duration.ofMinutes(2),
+                    new Condition(Operator.LT, null, 1.0)),
+                dbPart(
+                    "PostgreSQL WAL receiver disconnected",
+                    "postgresql_wal_receiver_connected",
+                    Aggregation.LAST,
+                    Aggregation.MIN,
+                    List.of("db_instance"),
+                    Duration.ofMinutes(2),
+                    Duration.ofMinutes(2),
+                    new Condition(Operator.LT, null, 1.0)),
+                dbPart(
+                    "SQL Server availability database not synchronizing",
+                    "sqlserver_ao_synchronization_state",
+                    Aggregation.LAST,
+                    Aggregation.MIN,
+                    List.of("db_instance", "ag", "replica", "db"),
+                    Duration.ofMinutes(2),
+                    Duration.ofMinutes(2),
+                    new Condition(Operator.LT, null, 1.0)),
+                dbPart(
+                    "SQL Server availability replica disconnected",
+                    "sqlserver_ao_replica_connected",
+                    Aggregation.LAST,
+                    Aggregation.MIN,
+                    List.of("db_instance", "ag", "replica"),
+                    Duration.ofMinutes(2),
+                    Duration.ofMinutes(2),
+                    new Condition(Operator.LT, null, 1.0)))),
+        new Template(
+            DB_SQLSERVER_DATABASE,
+            "SQL Server database state",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "SQL Server database not online",
+                    "sqlserver_database_state",
+                    Aggregation.AVG,
+                    Aggregation.MAX,
+                    List.of("db_instance", "db"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 0.0)),
+                dbPart(
+                    "SQL Server database not in sync with backup",
+                    "sqlserver_database_sync_with_backup",
+                    Aggregation.AVG,
+                    Aggregation.MIN,
+                    List.of("db_instance", "db"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.LT, null, 1.0)))),
+        new Template(
+            DB_SQLSERVER_AVAILABILITY_GROUP,
+            "SQL Server availability group",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "SQL Server availability group not healthy",
+                    "sqlserver_ao_ag_sync_health",
+                    Aggregation.AVG,
+                    Aggregation.MIN,
+                    List.of("db_instance", "ag"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.LT, 2.0, 1.0)),
+                dbPart(
+                    "SQL Server availability group failover",
+                    "sqlserver_ao_is_primary_replica",
+                    Aggregation.MAX,
+                    Aggregation.SUM,
+                    List.of("ag"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 1.0)))),
+        new Template(
+            DB_SQLSERVER_ACTIVITY,
+            "SQL Server activity",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "SQL Server failed auto-parameterization",
+                    "sqlserver_failed_auto_param_attempts",
+                    Aggregation.SUM,
+                    Aggregation.MAX,
+                    List.of("db_instance"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 3000.0)),
+                dbPart(
+                    "SQL Server blocked processes",
+                    "sqlserver_processes_blocked",
+                    Aggregation.AVG,
+                    Aggregation.MAX,
+                    List.of("db_instance"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 50.0)))),
+        new Template(
+            DB_ROLE_CHANGE,
+            "Database role change (failover)",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "Database role change (failover)",
+                    "db_role_changes",
+                    Aggregation.SUM,
+                    Aggregation.SUM,
+                    List.of("db_instance", "db_entity"),
+                    Duration.ofMinutes(5),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 0.0)))),
+        new Template(
+            DB_RECOMMENDATIONS,
+            "New high-impact database recommendation",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "New high-impact database recommendation",
+                    "db_recommendations_new",
+                    Aggregation.SUM,
+                    Aggregation.SUM,
+                    List.of("db_instance", "kind", "db_entity"),
+                    Duration.ofMinutes(10),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, 0.0, null)))),
+        new Template(
+            DB_AWS_RESOURCES,
+            "Managed database resources (CloudWatch)",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "Managed database CPU high",
+                    "aws_rds_cpu_utilization",
+                    Aggregation.AVG,
+                    Aggregation.MAX,
+                    List.of("db_instance", "db_entity"),
+                    Duration.ofMinutes(15),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, 80.0, 90.0)),
+                dbPart(
+                    "Managed database freeable memory low",
+                    "aws_rds_freeable_memory_percent",
+                    Aggregation.AVG,
+                    Aggregation.MIN,
+                    List.of("db_instance", "db_entity"),
+                    Duration.ofMinutes(15),
+                    Duration.ZERO,
+                    new Condition(Operator.LT, 10.0, 5.0)),
+                dbPart(
+                    "Managed database free storage low",
+                    "aws_rds_free_storage_space_percent",
+                    Aggregation.MIN,
+                    Aggregation.MIN,
+                    List.of("db_instance", "db_entity"),
+                    Duration.ofMinutes(15),
+                    Duration.ZERO,
+                    new Condition(Operator.LT, 20.0, 10.0)))),
+        new Template(
+            DB_AWS_EVENTS,
+            "RDS failover and failure events (CloudWatch)",
+            1,
+            "manual",
+            List.of(
+                dbPart(
+                    "RDS failover or failure event",
+                    "aws_rds_events",
+                    java.util.Map.of("category", List.of("failover", "failure", "low_storage")),
+                    Aggregation.SUM,
+                    Aggregation.SUM,
+                    List.of("db_instance", "category", "db_entity"),
+                    Duration.ofMinutes(10),
+                    Duration.ZERO,
+                    new Condition(Operator.GT, null, 0.0)))));
+  }
+
+  /**
+   * One server-scope metric query part of a database template (ADR-0011 C-323): no application,
+   * {@code no_data} ignore (a database without the series is not evaluated), the 3-minute warm-up.
+   */
+  private static Part dbPart(
+      String name,
+      String metric,
+      Aggregation timeAggregation,
+      Aggregation spaceAggregation,
+      List<String> groupBy,
+      Duration window,
+      Duration forDuration,
+      Condition condition) {
+    return dbPart(
+        name,
+        metric,
+        java.util.Map.of(),
+        timeAggregation,
+        spaceAggregation,
+        groupBy,
+        window,
+        forDuration,
+        condition);
+  }
+
+  /** {@link #dbPart} with label filters (an RDS event category). */
+  private static Part dbPart(
+      String name,
+      String metric,
+      java.util.Map<String, List<String>> filters,
+      Aggregation timeAggregation,
+      Aggregation spaceAggregation,
+      List<String> groupBy,
+      Duration window,
+      Duration forDuration,
+      Condition condition) {
+    return new Part(
+        Scope.SERVER,
+        spec(
+                name,
+                "metric_query",
+                new Target(null, null, TargetType.METRIC, List.of()),
+                Kind.HTTP,
+                EvaluationUnit.APP,
+                window,
+                forDuration,
+                condition,
+                null,
+                0)
+            .withQuery(
+                new RuleSpec.MetricQuerySpec(
+                    metric, filters, timeAggregation, spaceAggregation, groupBy)));
   }
 
   /**

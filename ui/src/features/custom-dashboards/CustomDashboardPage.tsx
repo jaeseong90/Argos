@@ -48,6 +48,7 @@ import {
   newWidgetId,
   parseDefinition,
   serializeDefinition,
+  sizeLimits,
   type Definition,
   type Variables,
   type Widget,
@@ -55,17 +56,28 @@ import {
 import { Dialog } from './Dialog';
 import { firstFreeSlot } from './layout';
 import { SettingsDialog, type SettingsValue } from './SettingsDialog';
-import { templateTitleKey } from './templates';
+import { isTvSearch, tvDashboardHref } from './tv';
+import { TvDashboard } from './TvBoard';
 import { VariablesBar } from './VariablesBar';
 import { WidgetPanel, type WidgetContent } from './WidgetPanel';
 import type { WidgetEnv } from './widgets/data';
 import { WidgetBody } from './widgets/WidgetBody';
+import { useWidgetTitle } from './widgetTitle';
 
 import './customDashboards.css';
 
 export function CustomDashboardPage() {
-  const { t } = useTranslation(['common', 'dashboards']);
   const { dashboardId = '' } = useParams();
+  const location = useLocation();
+  // The wall display (TV) mode of this dashboard (docs/25 §4.2): the shell is hidden (TvLayout).
+  if (isTvSearch(location.search)) {
+    return <TvDashboard dashboardId={dashboardId} />;
+  }
+  return <DashboardView dashboardId={dashboardId} />;
+}
+
+function DashboardView({ dashboardId }: { readonly dashboardId: string }) {
+  const { t } = useTranslation(['common', 'dashboards']);
   const { state } = useUrlState();
   const carried = carriedQuery(state);
   const listHref = `/dashboards${carried === '' ? '' : `?${carried}`}`;
@@ -187,7 +199,7 @@ interface EditorProps {
 }
 
 function DashboardEditor({ dashboard, definition, carried, listHref }: EditorProps) {
-  const { t, i18n } = useTranslation(['common', 'dashboards']);
+  const { t } = useTranslation(['common', 'dashboards']);
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -247,17 +259,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
   const announce = (message: string): void => {
     setAnnouncement(message);
   };
-  const titleOf = (widget: Widget): string => {
-    const own = widget.title?.trim() ?? '';
-    if (own === '') {
-      return t(`dashboards:types.${widget.type}`);
-    }
-    // A template's default title is shown in the screen language (round 3).
-    const key = templateTitleKey(own, (language, path) =>
-      i18n.getResource(language, 'dashboards', path),
-    );
-    return key === null ? own : t(`dashboards:templates.widgets.${key}`);
-  };
+  const titleOf = useWidgetTitle();
   const env: WidgetEnv = {
     range: queryRange,
     kind: state.kind,
@@ -340,7 +342,7 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
       return;
     }
     const size = DEFAULT_SIZE[content.type];
-    const rect = firstFreeSlot(widgets, size.w, size.h);
+    const rect = firstFreeSlot(widgets, size.w, size.h, sizeLimits(content.type));
     const widget = { ...content, id: newWidgetId(widgets), ...rect } as Widget;
     setWidgets([...widgets, widget]);
     announce(t('dashboards:grid.added', { title: titleOf(widget), x: rect.x + 1, y: rect.y + 1 }));
@@ -453,6 +455,15 @@ function DashboardEditor({ dashboard, definition, carried, listHref }: EditorPro
             {editing ? null : (
               <Link to={listHref} className="cdash-link" data-testid="cdash-back">
                 {t('dashboards:view.back')}
+              </Link>
+            )}
+            {editing ? null : (
+              <Link
+                to={`${tvDashboardHref(dashboard.dashboard_id)}${carried === '' ? '' : `&${carried}`}`}
+                className="control-button"
+                data-testid="cdash-tv"
+              >
+                {t('dashboards:tv.open')}
               </Link>
             )}
             <button

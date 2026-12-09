@@ -40,6 +40,7 @@ declare function CodeBlock(props: { value: string; lang?: string }): ReactElemen
 declare function InstanceName(props: { name: string | null }): ReactElement;
 declare function QualifiedName(props: { name: string | null }): ReactElement;
 declare function CopyValueButton(props: { value: string; label: string }): ReactElement;
+declare function SafeSvgText(props: { value: string; x: number; y: number }): ReactElement;
 declare function Input(props: { value: string }): ReactElement;
 declare function Trans(props: { i18nKey: string; components?: Record<string, ReactElement> }): ReactElement;
 declare function t(key: string, options?: Record<string, unknown>): string;
@@ -75,6 +76,7 @@ ruleTester.run('argos/untrusted-text (T-SEC-60)', untrustedText, {
     tsx('export const a = <InstanceName name={maybe} />;'),
     tsx('export const a = <QualifiedName name={name} />;'),
     tsx('export const a = <CopyValueButton value={url} label={label} />;'),
+    tsx('export const a = <svg><SafeSvgText value={name} x={1} y={2} /></svg>;'),
     tsx('export const a = <ul>{names.map((n) => <li key={n}><SafeText value={n} /></li>)}</ul>;'),
     tsx('export const a = <span title={label}>{label}{count}</span>;'),
     tsx('export const a = <span>{name.length}</span>;'),

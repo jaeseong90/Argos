@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The body of a widget card by its type (docs/15 §9.14): every renderer reuses the shared screens'
-// components and API wrappers (TimeSeriesChart, ValueText, DataTable, XLogCanvas, InstanceBars).
+// components and API wrappers (TimeSeriesChart, ValueText, DataTable, XLogCanvas, InstanceBars, the
+// topology canvas, floor plan and rack elevation of the network views).
 import type { Widget } from '../definition';
 
 import { ActiveWidget } from './ActiveWidget';
@@ -12,6 +13,7 @@ import { NoteWidget } from './NoteWidget';
 import { NumberWidget } from './NumberWidget';
 import { TableWidget, TopListWidget } from './StatsWidgets';
 import { TimeseriesWidget } from './TimeseriesWidget';
+import { RackWidget, RoomWidget, StatusGridWidget, TopologyWidget } from './ViewWidgets';
 import { XLogWidget } from './XLogWidget';
 
 export interface WidgetBodyProps {
@@ -59,5 +61,15 @@ export function WidgetBody({ widget, title, env, height }: WidgetBodyProps) {
           height={Math.max(60, height - 56)}
         />
       );
+    case 'network_topology':
+      return <TopologyWidget options={widget.options} height={height} />;
+    case 'facility_room':
+      return <RoomWidget room={widget.options.room} height={height} />;
+    case 'facility_rack':
+      return <RackWidget options={widget.options} height={height} />;
+    case 'status_grid':
+      return <StatusGridWidget options={widget.options} />;
+    default:
+      return null;
   }
 }

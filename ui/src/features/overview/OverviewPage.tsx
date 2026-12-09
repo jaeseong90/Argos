@@ -438,6 +438,7 @@ export function OverviewPage() {
                 {t('overview:page.description')}
               </span>
             }
+            inlineDescription
           />
           {data !== undefined ? (
             <OverviewKpis

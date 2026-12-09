@@ -1184,6 +1184,11 @@ export function adminRoutes(): Route[] {
         firings: [
           { ts_start: iso(NOW - 6 * HOUR), ts_end: iso(NOW - 5.6 * HOUR), peak_value: 0.0241 },
         ],
+        // Per-group preview and unit of a metric query rule (ADR-0011 C-295): not this rule.
+        group_count: null,
+        groups: null,
+        groups_truncated: null,
+        unit: null,
       });
     }),
     route('GET /api/v1/alerts/templates', () => ok(templates())),
@@ -1255,6 +1260,10 @@ export function adminRoutes(): Route[] {
               { channel_id: CHANNELS[2]?.id ?? '', policy_id: 'pol-1', source: 'policy' },
               { channel_id: CHANNELS[0]?.id ?? '', policy_id: null, source: 'rule' },
             ],
+            // Team and user recipients (ADR-0010 C-284 (5)): none in this world.
+            teams: [],
+            users: [],
+            users_omitted: 0,
             inhibited_by: null,
             inhibition_rules: [],
           },

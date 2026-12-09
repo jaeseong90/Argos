@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/05 §2.13 "네트워크 토폴로지" (proposed by the VIEWS-UI lane, ADR-0011 C-322; screen design in
+# docs/25 §2, §4 and §5) as data-driven E2E items (docs/18 §13, DSN-18-10). The E2E stack seeds
+# three SNMP devices (e2e/stack/seed/ndmDevices.ts): a router and a firewall that see each other
+# over LLDP on two ports (one link of two members on the map) and a device whose strings are the
+# XSS seed payloads. The items run on the real stack under the decision C-322 (a running owner of
+# schema.ts). Each names one check of required/viewsChecks.ts that compares the screen with the
+# answer the page received and with the API asked the same question; what a check creates (a
+# saved map, a site) it deletes at the end. The coverage names the component tests and the
+# end-to-end specs (specs/topology.spec.ts, T-E2E-topo-1 .. 4). Numbered from 40.
+screen: topology
+title: Network topology
+source: docs/05 §2.13, docs/25 §2
+first_number: 40
+items:
+  - id: 2.13-1
+    title: the map draws every visible device and link of the answer (state as colour, mark and word, parallel links as one bundle), with the counts, the last update and the legend
+    owner: C-322
+    coverage: component T-UI-417, T-UI-419 and T-UI-425; E2E T-E2E-topology-40
+    route: /network/topology
+    assert:
+      - visible: topo-view
+      - check: topologyMapEqualsAnswer
+
+  - id: 2.13-2
+    title: the keyboard selects a device or a link and opens the side panel; a link lists each member's two ends as the link answer
+    owner: C-322
+    coverage: component T-UI-418 and T-UI-425; E2E T-E2E-topology-41
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: topologyPanelKeyboard
+
+  - id: 2.13-3
+    title: finding a device moves to it and Enter opens it; problems only keeps the problems; both stay in the URL
+    owner: C-322
+    coverage: component T-UI-417 (TopologyView.test.tsx); E2E T-E2E-topology-42
+    route: /network/topology
+    assert:
+      - visible: topo-search
+      - check: topologySearchProblems
+
+  - id: 2.13-4
+    title: a saved map draws only the devices of its scope, asked by map id, and the map choice names it
+    owner: C-322
+    coverage: component T-UI-425 (TopologyPage.test.tsx), unit T-UI-423; E2E T-E2E-topology-43
+    route: /network/topology
+    assert:
+      - visible: topo-map-select
+      - check: topologySavedMapScope
+
+  - id: 2.13-5
+    title: an operator moves a device with the keyboard and saves the layout with the map version; a newer version is not overwritten and the screen says so
+    owner: C-322
+    role: operator
+    coverage: component T-UI-417 and T-UI-425; E2E T-E2E-topology-44
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: topologyEditLayout
+
+  - id: 2.13-6
+    title: the device header says where the device is mounted (site, room, rack, U) with a link to the rack and leads to its node on the map
+    owner: C-322
+    coverage: component T-UI-428 (DevicePage.test.tsx); E2E T-E2E-topology-45
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: deviceLocationAndMap
+
+  - id: 2.13-7
+    title: at 1366×768 in Korean on the dark theme the map fits without a horizontal scroll, every text is translated and device strings are text only
+    owner: C-322
+    req: [SEC-131]
+    coverage: component T-UI-417 and T-UI-425; E2E T-E2E-topology-46, T-E2E-topo-3
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: topologyLayoutAndText

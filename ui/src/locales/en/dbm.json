@@ -1,7 +1,9 @@
 {
   "common": {
     "notOffered": "This server does not provide this view yet. It appears when database monitoring collects it.",
-    "clamped": "From {{from}}: this view covers at most the newest part of the selected range."
+    "clamped": "From {{from}}: this view covers at most the newest part of the selected range.",
+    "fromAlert": "Opened from an alert: the time range is the alert’s.",
+    "alertHistory": "Open the alert"
   },
   "tab": {
     "label": "Database views",
@@ -16,7 +18,9 @@
     "callers": "Callers",
     "settings": "Settings",
     "recommendations": "Recommendations",
-    "collection": "Collection"
+    "collection": "Collection",
+    "samples": "Samples",
+    "events": "Events"
   },
   "header": {
     "address": "Address",
@@ -282,7 +286,27 @@
     "resource": "Waiting for",
     "victimPill": "Victim",
     "report": "Deadlock report (masked)",
-    "reportTruncated": "The report was cut at its size limit."
+    "reportTruncated": "The report was cut at its size limit.",
+    "graphTitle_one": "Deadlock graph: {{processes, number}} session and {{resources, number}} resources",
+    "graphTitle_other": "Deadlock graph: {{processes, number}} sessions and {{resources, number}} resources",
+    "legendWaits": "Dashed arrow: waits for the resource",
+    "legendHolds": "Solid arrow: the resource is held by",
+    "graphTruncated": "The graph was cut at its size limit (32 sessions, 64 resources).",
+    "processes": "Sessions in the deadlock",
+    "outcome": "Outcome",
+    "login": "Login",
+    "waitResource": "Waiting for",
+    "waitTime": "Waited",
+    "isolation": "Isolation",
+    "survivor": "Survived",
+    "inCycle": "In the cycle",
+    "resourceType": "Resource",
+    "object": "Object",
+    "index": "Index",
+    "heldBy": "Held by",
+    "waitedBy": "Waited for by",
+    "noGraph": "The report could not be read as a graph; the sessions below come from the report's summary.",
+    "noGraphTruncated": "The report was cut at its size limit, so it is not drawn as a graph; the sessions below come from its summary."
   },
   "callers": {
     "title": "Calling services",
@@ -292,7 +316,17 @@
     "calls": "Calls",
     "open": "In APM",
     "sqlStats": "SQL statistics",
-    "relationOnly": "Connects to this database; no statement of it matched in this range."
+    "relationOnly": "Connects to this database; no statement of it matched in this range.",
+    "hint": "Request rate, error rate and latency come from the application's APM statistics; queries and calls from this database's statistics of its linked statements.",
+    "requests": "Requests/s",
+    "errorRate": "Error rate",
+    "latency": "Avg latency",
+    "callsPerSecond": "Calls/s",
+    "lastDeploy": "Last deploy",
+    "noDeploy": "None in range",
+    "deploy": "Deploy",
+    "perSecond": "{{value}}/s",
+    "services": "Services"
   },
   "settings": {
     "title": "Server settings",
@@ -328,7 +362,9 @@
       "unused_index": "Unused index",
       "duplicate_index": "Duplicate index",
       "temp_spill": "Spills to disk",
-      "query_regression": "Slower than the week before"
+      "query_regression": "Slower than the week before",
+      "disk_queue_depth": "Disk queue depth",
+      "low_storage": "Low free storage"
     },
     "window": "Found over the last 24 hours, most severe first, each with the numbers behind it.",
     "filter": "Kind",
@@ -360,7 +396,22 @@
       "improvement_measure": "Improvement measure",
       "size_bytes": "Size",
       "covered_by": "Covered by",
-      "columns": "Columns"
+      "columns": "Columns",
+      "avg_disk_queue_depth": "Average disk queue",
+      "max_disk_queue_depth": "Maximum disk queue",
+      "minutes": "Minutes",
+      "free_storage_percent": "Free storage",
+      "free_storage_bytes": "Free storage (bytes)",
+      "allocated_storage_bytes": "Allocated storage",
+      "max_allocated_storage_bytes": "Maximum allocated storage",
+      "storage_autoscaling": "Storage autoscaling",
+      "live_rows": "Rows in the table",
+      "estimated_rows": "Estimated rows",
+      "seq_scans": "Sequential scans",
+      "seq_rows_read": "Rows read by sequential scans",
+      "index_scans": "Index scans",
+      "seq_scan_share": "Share of scans that are sequential",
+      "queries": "Queries that scan it"
     },
     "hint": {
       "long_running": "A statement ran for a long time. Check its plan and what it waited for, and set a statement timeout if it should never run this long.",
@@ -370,7 +421,16 @@
       "unused_index": "No read used this index since the engine's counters started. Confirm over a full business cycle before dropping it: every write still pays for it.",
       "duplicate_index": "Another index starts with the same columns and serves the same reads. This one only adds write cost.",
       "temp_spill": "The statement wrote temporary data to disk (sort, hash or temporary table). Give it more working memory or sort fewer rows.",
-      "query_regression": "Its average time is at least twice that of the week before. Look for a plan change on the Plans tab, data growth or new lock waits."
+      "query_regression": "Its average time is at least twice that of the week before. Look for a plan change on the Plans tab, data growth or new lock waits.",
+      "disk_queue_depth": "I/O requests waited for the volume for the last hour (CloudWatch DiskQueueDepth). Raise the provisioned IOPS or throughput (gp3, io1/io2), or reduce what the top queries read.",
+      "low_storage": "The free storage of the instance is low (CloudWatch FreeStorageSpace). Enable storage autoscaling or raise the allocated storage, and remove old data or logs."
+    },
+    "computedAt": "Last computed {{at}}.",
+    "queryN": "Query {{n}}",
+    "source": {
+      "optimizer": "From the optimizer",
+      "seq_scan": "From sequential scans",
+      "cloudwatch": "From CloudWatch"
     }
   },
   "collection": {
@@ -506,7 +566,8 @@
       "throughput": "Queries/s",
       "blocked": "Blocked",
       "connections": "Connections",
-      "collection": "Collection"
+      "collection": "Collection",
+      "role": "Role"
     },
     "connectionsOf": "({{used}} of {{max}})",
     "collection": {
@@ -520,6 +581,136 @@
     "callerLabel": "Calling application",
     "callerAll": "All applications",
     "summaryError": "The load, latency and connection columns could not be read. The list itself is current.",
-    "callerPartial": "The calling-application filter only covers databases whose calling services are already read; others are left out."
+    "callerPartial": "The calling-application filter only covers databases whose calling services are already read; others are left out.",
+    "clusterOpen_one": "Show {{count, number}} member",
+    "clusterOpen_other": "Show {{count, number}} members",
+    "clusterClose_one": "Hide {{count, number}} member",
+    "clusterClose_other": "Hide {{count, number}} members"
+  },
+  "cloudwatch": {
+    "hint": "CloudWatch (AWS/RDS), read every minute.",
+    "cpu": "CPU (CloudWatch)",
+    "average": "Average",
+    "maximum": "Maximum",
+    "freeableMemory": "Freeable memory",
+    "diskQueue": "Disk queue depth",
+    "freeStorage": "Free storage",
+    "freeStoragePercent": "Free storage (%)"
+  },
+  "role": {
+    "primary": "Primary",
+    "replica": "Replica",
+    "writer": "Writer",
+    "reader": "Reader",
+    "mixed": "Mixed",
+    "count": {
+      "primary_one": "{{count, number}} primary",
+      "primary_other": "{{count, number}} primaries",
+      "replica_one": "{{count, number}} replica",
+      "replica_other": "{{count, number}} replicas",
+      "writer_one": "{{count, number}} writer",
+      "writer_other": "{{count, number}} writers",
+      "reader_one": "{{count, number}} reader",
+      "reader_other": "{{count, number}} readers",
+      "mixed_one": "{{count, number}} mixed",
+      "mixed_other": "{{count, number}} mixed"
+    }
+  },
+  "cluster": {
+    "role": "Role",
+    "cluster": "Cluster",
+    "members_one": "{{count, number}} member",
+    "members_other": "{{count, number}} members",
+    "unnamed": "Unnamed cluster",
+    "memberList": "Cluster members and their roles",
+    "more_one": "and {{count, number}} more",
+    "more_other": "and {{count, number}} more",
+    "lastRoleChange": "Last role change",
+    "roleChange": "{{from}} → {{to}}, {{when}}"
+  },
+  "events": {
+    "type": {
+      "role_change": "Role change",
+      "plan_cost_change": "Plan cost change",
+      "aws_event": "Cloud event"
+    },
+    "filter": "Event type",
+    "truncated": "Showing the newest {{count, number}} events of this range.",
+    "none": "No role changes, plan cost changes or cloud events in this range.",
+    "noneOfType": "No events of this type in this range.",
+    "time": "Time",
+    "typeColumn": "Type",
+    "instance": "Instance",
+    "change": "Change",
+    "query": "Query",
+    "thisInstance": "This instance",
+    "openQuery": "Open the query"
+  },
+  "explorer": {
+    "title": "Sampled sessions",
+    "facets": "Filter samples",
+    "dim": {
+      "wait_group": "Wait group",
+      "state": "Session state",
+      "user": "User",
+      "database": "Database",
+      "application": "Application",
+      "client": "Client",
+      "signature": "Query"
+    },
+    "noWait": "No wait",
+    "noQuery": "No known query",
+    "empty": "(empty)",
+    "view": "View",
+    "views": {
+      "list": "List",
+      "series": "Over time",
+      "top": "Top values",
+      "percentiles": "Percentiles"
+    },
+    "total_one": "{{count, number}} sample",
+    "total_other": "{{count, number}} samples",
+    "clear": "Clear filters",
+    "sort": "Order",
+    "newest": "Newest first",
+    "longest": "Longest first",
+    "firstN": "Showing {{count, number}} of {{total, number}}.",
+    "none": "No sample matches in this range.",
+    "topOf": "Top values of",
+    "topBy": "Rank by",
+    "by": {
+      "count": "Samples",
+      "avg_elapsed": "Average time",
+      "max_elapsed": "Longest time"
+    },
+    "topCaption": "Top values of {{dimension}}",
+    "count": "Samples",
+    "share": "Share",
+    "avg": "Average",
+    "p90": "p90",
+    "max": "Longest",
+    "elapsedOf": "Statement time of {{count, number}} samples with a known time (of {{total, number}}).",
+    "seriesSummary": "Samples over {{buckets, number}} steps: {{total, number}} in all, at most {{peak, number}} per step",
+    "peak": "At most {{count, number}} per step ({{step}})",
+    "legend": "Wait groups",
+    "p50": "p50",
+    "p75": "p75",
+    "p99": "p99"
+  },
+  "groups": {
+    "groupBy": "Group queries by",
+    "none": "No grouping",
+    "key": {
+      "database": "Database",
+      "user": "User"
+    },
+    "databaseUser": "Database and user",
+    "group": "Group",
+    "queries": "Queries",
+    "open": "Show the group's queries",
+    "close": "Hide the group's queries",
+    "all_one": "List the {{count, number}} query of this group",
+    "all_other": "List all {{count, number}} queries of this group",
+    "truncated": "Showing the first {{count, number}} groups."
   }
 }

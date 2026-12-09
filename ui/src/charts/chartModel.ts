@@ -267,6 +267,62 @@ export function markerShape(type: MarkerType): MarkerShape {
   }
 }
 
+/**
+ * Soft fill under lines (visual language v2, ADR-0011 C-324, docs/15 §13.2 "차트"): a chart with
+ * at most this many solid lines fills under each one, top to bottom from LINE_FILL_TOP to nothing,
+ * so a single metric reads as a volume. Busier charts keep bare lines (fills would muddy each
+ * other); area series keep their stronger fill; dashed limits and baselines are never filled.
+ */
+export const LINE_FILL_MAX_SERIES = 2;
+export const LINE_FILL_TOP = 0.16;
+
+/**
+ * Whether the chart's solid lines get the soft fill: at least one and at most LINE_FILL_MAX_SERIES
+ * line series that are not dashed (bars, areas and dashed limits or baselines do not count).
+ */
+export function lineFillApplies(
+  series: readonly { readonly kind?: SeriesKind }[],
+  paints: readonly ({ readonly dashed: boolean } | undefined)[],
+): boolean {
+  let solid = 0;
+  series.forEach((item, index) => {
+    if ((item.kind ?? 'line') === 'line' && paints[index]?.dashed !== true) {
+      solid += 1;
+    }
+  });
+  return solid > 0 && solid <= LINE_FILL_MAX_SERIES;
+}
+
+/** The parts of a plot a vertical fill needs (uPlot's instance has both). */
+export interface FillPlot {
+  readonly ctx: CanvasRenderingContext2D | undefined;
+  readonly bbox: { readonly top: number; readonly height: number };
+}
+
+/**
+ * A top-to-bottom fill of a series colour over the plot box (alpha `top` at the top edge, `bottom`
+ * at the base line). One translucent colour when the context draws no gradients (tests).
+ */
+export function verticalFill(
+  plot: FillPlot,
+  color: string,
+  top: number,
+  bottom: number,
+): string | CanvasGradient {
+  const ctx = plot.ctx;
+  const gradient =
+    ctx !== undefined && typeof ctx.createLinearGradient === 'function'
+      ? (ctx.createLinearGradient(0, plot.bbox.top, 0, plot.bbox.top + plot.bbox.height) as
+          CanvasGradient | undefined)
+      : undefined;
+  if (gradient === undefined || typeof gradient.addColorStop !== 'function') {
+    return withAlpha(color, (top + bottom) / 2);
+  }
+  gradient.addColorStop(0, withAlpha(color, top));
+  gradient.addColorStop(1, withAlpha(color, bottom));
+  return gradient;
+}
+
 /** A translucent fill of a series colour: `#rrggbb` gets an alpha byte, other notations stay. */
 export function withAlpha(color: string, alpha: number): string {
   if (!/^#[0-9a-f]{6}$/i.test(color)) {

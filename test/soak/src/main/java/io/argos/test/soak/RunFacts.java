@@ -46,6 +46,9 @@ public final class RunFacts {
   List<String> oomUnavailable = List.of();
   List<String> settingsViolations;
 
+  /** The Database Monitoring targets of {@code --dbm} (null without). */
+  DbmVerdicts.Results dbm;
+
   /** Notes with how often each came (a probe that fails every 10 minutes is one line). */
   private final Map<String, Integer> notes = new LinkedHashMap<>();
 

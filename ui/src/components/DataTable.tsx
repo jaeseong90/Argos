@@ -956,12 +956,25 @@ export function DataTable<Row extends object>({
     onSortChange?.(next);
   };
 
-  // Visible columns: controlled by `visibleColumns` when given, otherwise local.
-  const defaultVisible = useMemo(
-    () => columns.filter((column) => column.defaultHidden !== true).map((column) => column.id),
-    [columns],
+  // Visible columns: controlled by `visibleColumns` when given, otherwise local. Locally the table
+  // keeps the user's last choice and the columns that existed then: a column that appears later
+  // (for example once a summary names it) is shown unless it is defaultHidden; it is not hidden just
+  // because it was missing from the first render.
+  const [localChoice, setLocalChoice] = useState<{
+    readonly visible: ReadonlySet<string>;
+    readonly known: ReadonlySet<string>;
+  } | null>(null);
+  const localVisible = useMemo(
+    () =>
+      columns
+        .filter((column) =>
+          localChoice !== null && localChoice.known.has(column.id)
+            ? localChoice.visible.has(column.id)
+            : column.defaultHidden !== true,
+        )
+        .map((column) => column.id),
+    [columns, localChoice],
   );
-  const [localVisible, setLocalVisible] = useState<readonly string[]>(defaultVisible);
   const visible = useMemo(() => {
     const requested = visibleColumns ?? localVisible;
     // Columns that cannot be hidden are always shown.
@@ -971,7 +984,7 @@ export function DataTable<Row extends object>({
   }, [columns, visibleColumns, localVisible]);
   const changeVisible = (ids: string[]): void => {
     if (visibleColumns === undefined) {
-      setLocalVisible(ids);
+      setLocalChoice({ visible: new Set(ids), known: new Set(columns.map((column) => column.id)) });
     }
     onVisibleColumnsChange?.(ids);
   };

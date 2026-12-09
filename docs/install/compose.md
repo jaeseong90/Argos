@@ -1375,6 +1375,53 @@ The server sees that directory read-only at `/data/drivers`.
   SHA-256; compare it with the vendor's published checksum. Changes are picked up within 30
   seconds, no restart needed.
 
+### Amazon RDS and Aurora: CloudWatch metrics
+
+SQL cannot read the host figures of a managed database (CPU, memory, disk queue, free storage,
+IOPS). For a target of type Amazon RDS or Aurora, the "CloudWatch metrics" part of the form makes
+Argos read them from CloudWatch every minute, with the RDS events (Multi-AZ failovers among them).
+
+1. Create a read-only IAM policy (the same text is on the form):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ArgosCloudWatchRead",
+         "Effect": "Allow",
+         "Action": [
+           "cloudwatch:GetMetricData",
+           "rds:DescribeDBInstances",
+           "rds:DescribeDBClusters",
+           "rds:DescribeEvents"
+         ],
+         "Resource": "*"
+       }
+     ]
+   }
+   ```
+
+2. Attach it to an IAM user and create an access key for that user ("Access key of an IAM user"), or attach it to
+   the role of the EC2 instance or ECS task Argos runs on ("Server's own role"). With a
+   role to assume, attach the policy to that role, let the key's user or the instance role call
+   `sts:AssumeRole` on it, and give its ARN and, if its trust policy requires one, the external ID.
+3. Give the RDS instance identifier when the host is not the instance endpoint (cluster, reader or
+   proxy endpoints) and press "Test CloudWatch access" before saving.
+
+- The secret access key is write-only: it is stored encrypted with the master key and never shown
+  again; to keep it when editing, leave both key fields empty.
+- Argos calls only `monitoring`, `rds` and `sts` of the target's region over HTTPS (port 443).
+  Through a proxy, add `-Dargos.integrations.cloudwatch.proxy=http://proxy.example.com:3128` to
+  `ARGOS_SERVER_JAVA_OPTS` in `.env` (without it, the JVM's `https.proxyHost` and `https.proxyPort`
+  apply). The `HTTPS_PROXY` environment variable is not used.
+- `GetMetricData` is billed per metric: one instance read every minute is about 30,000 metrics a
+  day. Argos stops a database at 50,000 metrics a day and the server at 1,000,000
+  (`argos.integrations.cloudwatch.max-metrics-per-target-per-day`, `.max-metrics-per-day`); a
+  longer interval on the form costs less.
+- Problems show on the database's collection status as the `cloudwatch` item with a reason and a
+  hint, for example the missing IAM action.
+
 ## 17. Kiosk displays and alert sound
 
 A wall display opens a supported screen with `?kiosk=1` (overview, dashboard, active transactions).

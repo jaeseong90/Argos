@@ -35,6 +35,18 @@ body {
   overflow-wrap: break-word;
   /* Korean prose reads better with more leading (C-283 (3): >= 1.5). */
   line-height: var(--lh-prose);
+  /* Hangul slightly tightened at UI sizes (visual language v2, docs/15 §13.2). */
+  letter-spacing: var(--tracking-body);
+}
+
+/* Titles and key figures a step tighter in Korean (v2); code and collected monospace text keep
+   their natural spacing in every language. */
+:lang(ko) :is(h1, h2, h3, .card__title, .section__title, .kpi-value__number) {
+  letter-spacing: var(--tracking-title);
+}
+
+:lang(ko) :is(code, kbd, pre, samp, .mono, .safe-text--mono) {
+  letter-spacing: 0;
 }
 
 /* Under the shell the page is canvas too (overscroll, short screens at large window heights). */
@@ -160,7 +172,7 @@ table.visually-hidden {
 .argos-shell__content h1 {
   font-size: var(--fs-xl);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   line-height: var(--lh-tight);
 }
 
@@ -174,6 +186,8 @@ table.visually-hidden {
 .argos-kiosk {
   min-height: 100vh;
   padding: var(--layout-content-pad);
+  /* The canvas under the cards, as in the shell (visual language v2, docs/15 §13.2). */
+  background: var(--color-canvas);
 }
 
 /* Pre-shell start page (src/app/App.tsx) until the shell replaces it. */

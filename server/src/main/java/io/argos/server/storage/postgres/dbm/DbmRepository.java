@@ -722,4 +722,397 @@ public class DbmRepository {
         });
     return out;
   }
+
+  // --- events, roles, plan baselines and table statistics (V041, ADR-0011 C-323) ----------------
+
+  /**
+   * One Database Monitoring event.
+   *
+   * @param id the event id (ignored on insert)
+   * @param entityId the database entity
+   * @param clusterEntityId the cluster entity the instance is a member of, or null
+   * @param ts when it happened
+   * @param type {@code role_change} or {@code plan_cost_change}
+   * @param fromRole the previous role (role_change)
+   * @param toRole the new role (role_change)
+   * @param querySignature the query (plan_cost_change)
+   * @param planSignature the new plan (plan_cost_change)
+   * @param previousPlanSignature the cheapest known plan before (plan_cost_change)
+   * @param cost the new plan's cost
+   * @param previousCost the cheapest known cost before
+   * @param costRatio cost / previous cost
+   * @param database the database the statement ran in ('' when unknown)
+   */
+  public record EventRow(
+      long id,
+      long entityId,
+      @Nullable Long clusterEntityId,
+      Instant ts,
+      String type,
+      @Nullable String fromRole,
+      @Nullable String toRole,
+      @Nullable Long querySignature,
+      @Nullable Long planSignature,
+      @Nullable Long previousPlanSignature,
+      @Nullable Double cost,
+      @Nullable Double previousCost,
+      @Nullable Double costRatio,
+      String database,
+      @Nullable String awsCategory,
+      @Nullable String awsMessage) {
+
+    /** An event of Argos itself (role and plan changes): no RDS event fields. */
+    public EventRow(
+        long id,
+        long entityId,
+        @Nullable Long clusterEntityId,
+        Instant ts,
+        String type,
+        @Nullable String fromRole,
+        @Nullable String toRole,
+        @Nullable Long querySignature,
+        @Nullable Long planSignature,
+        @Nullable Long previousPlanSignature,
+        @Nullable Double cost,
+        @Nullable Double previousCost,
+        @Nullable Double costRatio,
+        String database) {
+      this(
+          id,
+          entityId,
+          clusterEntityId,
+          ts,
+          type,
+          fromRole,
+          toRole,
+          querySignature,
+          planSignature,
+          previousPlanSignature,
+          cost,
+          previousCost,
+          costRatio,
+          database,
+          null,
+          null);
+    }
+  }
+
+  /** Inserts one event ({@code id} is assigned). */
+  public void insertEvent(EventRow e) {
+    jdbc.update(
+        "INSERT INTO argos.dbm_events (entity_id, cluster_entity_id, ts, type, from_role, to_role,"
+            + " query_signature, plan_signature, previous_plan_signature, cost, previous_cost,"
+            + " cost_ratio, database) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ps -> {
+          ps.setLong(1, e.entityId());
+          setLong(ps, 2, e.clusterEntityId());
+          ps.setTimestamp(3, Timestamp.from(e.ts()));
+          ps.setString(4, e.type());
+          ps.setString(5, e.fromRole());
+          ps.setString(6, e.toRole());
+          setLong(ps, 7, e.querySignature());
+          setLong(ps, 8, e.planSignature());
+          setLong(ps, 9, e.previousPlanSignature());
+          setDouble(ps, 10, e.cost());
+          setDouble(ps, 11, e.previousCost());
+          setDouble(ps, 12, e.costRatio());
+          ps.setString(13, e.database());
+        });
+  }
+
+  /**
+   * The events of {@code entityIds} (as the instance or as its cluster), newest first.
+   *
+   * @param type one type, or null for every type
+   */
+  public List<EventRow> events(
+      Collection<Long> entityIds, @Nullable String type, Instant from, Instant to, int limit) {
+    if (entityIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.query(
+        con -> {
+          var ps =
+              con.prepareStatement(
+                  "SELECT id, entity_id, cluster_entity_id, ts, type, from_role, to_role,"
+                      + " query_signature, plan_signature, previous_plan_signature, cost,"
+                      + " previous_cost, cost_ratio, database, aws_category, aws_message"
+                      + " FROM argos.dbm_events"
+                      + " WHERE (entity_id = ANY (?) OR cluster_entity_id = ANY (?))"
+                      + " AND (CAST(? AS text) IS NULL OR type = ?) AND ts >= ? AND ts < ?"
+                      + " ORDER BY ts DESC, id DESC LIMIT ?");
+          Array ids = con.createArrayOf("bigint", entityIds.toArray());
+          ps.setArray(1, ids);
+          ps.setArray(2, ids);
+          ps.setString(3, type);
+          ps.setString(4, type);
+          ps.setTimestamp(5, Timestamp.from(from));
+          ps.setTimestamp(6, Timestamp.from(to));
+          ps.setInt(7, limit);
+          return ps;
+        },
+        (rs, i) ->
+            new EventRow(
+                rs.getLong("id"),
+                rs.getLong("entity_id"),
+                longOrNull(rs, "cluster_entity_id"),
+                rs.getTimestamp("ts").toInstant(),
+                rs.getString("type"),
+                rs.getString("from_role"),
+                rs.getString("to_role"),
+                longOrNull(rs, "query_signature"),
+                longOrNull(rs, "plan_signature"),
+                longOrNull(rs, "previous_plan_signature"),
+                doubleOrNull(rs, "cost"),
+                doubleOrNull(rs, "previous_cost"),
+                doubleOrNull(rs, "cost_ratio"),
+                rs.getString("database"),
+                rs.getString("aws_category"),
+                rs.getString("aws_message")));
+  }
+
+  /** Deletes events older than {@code before} (at most {@code batch} rows). */
+  public int cleanupEvents(Instant before, int batch) {
+    return jdbc.update(
+        "DELETE FROM argos.dbm_events WHERE id IN (SELECT id FROM argos.dbm_events"
+            + " WHERE ts < ? LIMIT ?)",
+        Timestamp.from(before),
+        batch);
+  }
+
+  /**
+   * The last replication role of a database entity.
+   *
+   * @param entityId the database entity
+   * @param role primary, replica, writer, reader, mixed or resolving
+   * @param changedAt when it last changed, or null (never seen changing)
+   * @param seenAt last read
+   */
+  public record RoleRow(long entityId, String role, @Nullable Instant changedAt, Instant seenAt) {}
+
+  /** The last roles of {@code entityIds}. */
+  public Map<Long, RoleRow> roles(Collection<Long> entityIds) {
+    Map<Long, RoleRow> out = new HashMap<>();
+    if (entityIds.isEmpty()) {
+      return out;
+    }
+    jdbc.query(
+        con -> {
+          var ps =
+              con.prepareStatement(
+                  "SELECT entity_id, role, changed_at, seen_at FROM argos.dbm_roles"
+                      + " WHERE entity_id = ANY (?)");
+          ps.setArray(1, con.createArrayOf("bigint", entityIds.toArray()));
+          return ps;
+        },
+        rs -> {
+          Timestamp changed = rs.getTimestamp("changed_at");
+          out.put(
+              rs.getLong("entity_id"),
+              new RoleRow(
+                  rs.getLong("entity_id"),
+                  rs.getString("role"),
+                  changed == null ? null : changed.toInstant(),
+                  rs.getTimestamp("seen_at").toInstant()));
+        });
+    return out;
+  }
+
+  /** Stores the last role of a database entity. */
+  public void upsertRole(RoleRow r) {
+    jdbc.update(
+        "INSERT INTO argos.dbm_roles (entity_id, role, changed_at, seen_at) VALUES (?, ?, ?, ?)"
+            + " ON CONFLICT (entity_id) DO UPDATE SET role = EXCLUDED.role,"
+            + " changed_at = EXCLUDED.changed_at, seen_at = EXCLUDED.seen_at",
+        r.entityId(),
+        r.role(),
+        r.changedAt() == null ? null : Timestamp.from(r.changedAt()),
+        Timestamp.from(r.seenAt()));
+  }
+
+  /** Deletes roles not read since {@code before} (a target removed long ago). */
+  public int cleanupRoles(Instant before) {
+    return jdbc.update("DELETE FROM argos.dbm_roles WHERE seen_at < ?", Timestamp.from(before));
+  }
+
+  /**
+   * The plan cost baseline of one query.
+   *
+   * @param querySignature the query
+   * @param cheapestPlan the cheapest plan seen
+   * @param cheapestCost its cost (positive)
+   * @param plans the plans known for the query, oldest first (at most 32)
+   * @param seenAt last written
+   */
+  public record BaselineRow(
+      long querySignature,
+      long cheapestPlan,
+      double cheapestCost,
+      List<Long> plans,
+      Instant seenAt) {
+
+    /** Copies. */
+    public BaselineRow {
+      plans = List.copyOf(plans);
+    }
+  }
+
+  /** The plan cost baseline of a query, or null. */
+  public @Nullable BaselineRow baseline(long entityId, long querySignature) {
+    List<BaselineRow> rows =
+        jdbc.query(
+            "SELECT query_signature, cheapest_plan_signature, cheapest_cost, plan_signatures,"
+                + " seen_at FROM argos.dbm_plan_baselines WHERE entity_id = ?"
+                + " AND query_signature = ?",
+            (rs, i) -> {
+              List<Long> plans = new ArrayList<>();
+              Array a = rs.getArray("plan_signatures");
+              if (a != null) {
+                for (Object o : (Object[]) a.getArray()) {
+                  plans.add(((Number) o).longValue());
+                }
+              }
+              return new BaselineRow(
+                  rs.getLong("query_signature"),
+                  rs.getLong("cheapest_plan_signature"),
+                  rs.getDouble("cheapest_cost"),
+                  plans,
+                  rs.getTimestamp("seen_at").toInstant());
+            },
+            entityId,
+            querySignature);
+    return rows.isEmpty() ? null : rows.get(0);
+  }
+
+  /** Stores the plan cost baseline of a query. */
+  public void upsertBaseline(long entityId, BaselineRow r) {
+    jdbc.update(
+        con -> {
+          var ps =
+              con.prepareStatement(
+                  "INSERT INTO argos.dbm_plan_baselines (entity_id, query_signature,"
+                      + " cheapest_plan_signature, cheapest_cost, plan_signatures, seen_at)"
+                      + " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (entity_id, query_signature)"
+                      + " DO UPDATE SET cheapest_plan_signature ="
+                      + " EXCLUDED.cheapest_plan_signature, cheapest_cost = EXCLUDED.cheapest_cost,"
+                      + " plan_signatures = EXCLUDED.plan_signatures, seen_at = EXCLUDED.seen_at");
+          ps.setLong(1, entityId);
+          ps.setLong(2, r.querySignature());
+          ps.setLong(3, r.cheapestPlan());
+          ps.setDouble(4, r.cheapestCost());
+          ps.setArray(5, con.createArrayOf("bigint", r.plans().toArray()));
+          ps.setTimestamp(6, Timestamp.from(r.seenAt()));
+          return ps;
+        });
+  }
+
+  /** Deletes baselines not written since {@code before} (at most {@code batch} rows). */
+  public int cleanupBaselines(Instant before, int batch) {
+    return jdbc.update(
+        "DELETE FROM argos.dbm_plan_baselines WHERE ctid IN (SELECT ctid FROM"
+            + " argos.dbm_plan_baselines WHERE seen_at < ? LIMIT ?)",
+        Timestamp.from(before),
+        batch);
+  }
+
+  /**
+   * The scan statistics of one table as last read.
+   *
+   * @param database the database ('' for the connection's)
+   * @param schema the schema
+   * @param table the table
+   * @param liveRows estimated live rows, or null
+   * @param seqScans sequential scans since the statistics reset, or null
+   * @param seqRowsRead rows read by sequential scans, or null
+   * @param indexScans index scans, or null
+   * @param sizeBytes table size, or null
+   * @param readAt when it was read
+   */
+  public record TableStatRow(
+      String database,
+      String schema,
+      String table,
+      @Nullable Long liveRows,
+      @Nullable Long seqScans,
+      @Nullable Long seqRowsRead,
+      @Nullable Long indexScans,
+      @Nullable Long sizeBytes,
+      Instant readAt) {}
+
+  /** Replaces the table statistics of a database entity with {@code rows}. */
+  public void replaceTableStats(long entityId, List<TableStatRow> rows) {
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.update("DELETE FROM argos.dbm_table_stats WHERE entity_id = ?", entityId);
+          for (int from = 0; from < rows.size(); from += BATCH) {
+            List<TableStatRow> part = rows.subList(from, Math.min(rows.size(), from + BATCH));
+            jdbc.batchUpdate(
+                "INSERT INTO argos.dbm_table_stats (entity_id, database, schema_name, table_name,"
+                    + " live_rows, seq_scans, seq_rows_read, index_scans, size_bytes, read_at)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                part,
+                part.size(),
+                (ps, r) -> {
+                  ps.setLong(1, entityId);
+                  ps.setString(2, r.database());
+                  ps.setString(3, r.schema());
+                  ps.setString(4, r.table());
+                  setLong(ps, 5, r.liveRows());
+                  setLong(ps, 6, r.seqScans());
+                  setLong(ps, 7, r.seqRowsRead());
+                  setLong(ps, 8, r.indexScans());
+                  setLong(ps, 9, r.sizeBytes());
+                  ps.setTimestamp(10, Timestamp.from(r.readAt()));
+                });
+          }
+        });
+  }
+
+  /** The table statistics of a database entity, most rows read by sequential scans first. */
+  public List<TableStatRow> tableStats(long entityId, int limit) {
+    return jdbc.query(
+        "SELECT database, schema_name, table_name, live_rows, seq_scans, seq_rows_read,"
+            + " index_scans, size_bytes, read_at FROM argos.dbm_table_stats WHERE entity_id = ?"
+            + " ORDER BY seq_rows_read DESC NULLS LAST, schema_name, table_name LIMIT ?",
+        (rs, i) ->
+            new TableStatRow(
+                rs.getString("database"),
+                rs.getString("schema_name"),
+                rs.getString("table_name"),
+                longOrNull(rs, "live_rows"),
+                longOrNull(rs, "seq_scans"),
+                longOrNull(rs, "seq_rows_read"),
+                longOrNull(rs, "index_scans"),
+                longOrNull(rs, "size_bytes"),
+                rs.getTimestamp("read_at").toInstant()),
+        entityId,
+        limit);
+  }
+
+  private static void setLong(PreparedStatement ps, int i, @Nullable Long v) throws SQLException {
+    if (v == null) {
+      ps.setNull(i, Types.BIGINT);
+    } else {
+      ps.setLong(i, v);
+    }
+  }
+
+  private static void setDouble(PreparedStatement ps, int i, @Nullable Double v)
+      throws SQLException {
+    if (v == null || !Double.isFinite(v)) {
+      ps.setNull(i, Types.DOUBLE);
+    } else {
+      ps.setDouble(i, v);
+    }
+  }
+
+  private static @Nullable Long longOrNull(ResultSet rs, String column) throws SQLException {
+    long v = rs.getLong(column);
+    return rs.wasNull() ? null : v;
+  }
+
+  private static @Nullable Double doubleOrNull(ResultSet rs, String column) throws SQLException {
+    double v = rs.getDouble(column);
+    return rs.wasNull() ? null : v;
+  }
 }

@@ -12,6 +12,8 @@ import io.argos.server.dbm.DbmJobs;
 import io.argos.server.dbm.text.PlanDocuments;
 import io.argos.server.dbm.text.SqlSignatures;
 import io.argos.server.entity.api.EntityRegistry;
+import io.argos.server.entity.api.EntityView;
+import io.argos.server.entity.api.RelationKind;
 import io.argos.server.integrations.embedded.IntegrationTargetService;
 import io.argos.server.integrations.spi.ItemStatus;
 import io.argos.server.integrations.spi.dbm.PlanFormat;
@@ -239,18 +241,12 @@ public class DbmQueries {
         calls / seconds);
   }
 
-  /** {@code GET /databases/{entityId}/dbm/queries}. */
-  public Page<DbmViews.QueryRow> queries(
-      long entity,
-      SourcePlan plan,
-      String sort,
-      boolean descending,
-      int limit,
-      @Nullable String database,
-      @Nullable String user,
-      @Nullable String search,
-      @Nullable String procedure,
-      String groupBy) {
+  /**
+   * The signatures a text search and a module filter select (both: the intersection), null when
+   * neither is given; an empty set when nothing matches.
+   */
+  @Nullable Collection<Long> signatureFilter(
+      long entity, @Nullable String search, @Nullable String procedure) {
     DbmRepository r = repo();
     Collection<Long> filter = null;
     if (search != null && !search.isBlank()) {
@@ -266,6 +262,27 @@ public class DbmQueries {
         filter.retainAll(p);
       }
     }
+    return filter;
+  }
+
+  /**
+   * {@code GET /databases/{entityId}/dbm/queries}.
+   *
+   * @param groupBy the grouping keys ({@code database}, {@code user}; empty: by signature only)
+   */
+  public Page<DbmViews.QueryRow> queries(
+      long entity,
+      SourcePlan plan,
+      String sort,
+      boolean descending,
+      int limit,
+      @Nullable String database,
+      @Nullable String user,
+      @Nullable String search,
+      @Nullable String procedure,
+      Set<String> groupBy) {
+    DbmRepository r = repo();
+    Collection<Long> filter = signatureFilter(entity, search, procedure);
     if (filter != null && filter.isEmpty()) {
       return new Page<>(List.of(), false);
     }
@@ -275,8 +292,8 @@ public class DbmQueries {
             plan,
             new StatFilter(
                 filter,
-                "database".equals(groupBy),
-                "user".equals(groupBy),
+                groupBy.contains("database"),
+                groupBy.contains("user"),
                 database == null ? "" : database,
                 user == null ? "" : user,
                 sort,
@@ -313,12 +330,12 @@ public class DbmQueries {
     return new Page<>(out, regular > limit);
   }
 
-  private static DbmViews.QueryRow row(
+  static DbmViews.QueryRow row(
       Stat s,
       DbmRepository.@Nullable TextRow text,
       double total,
       Map<Long, Integer> services,
-      String groupBy) {
+      Set<String> groupBy) {
     boolean other = s.signature() == 0;
     return new DbmViews.QueryRow(
         SqlSignatures.format(s.signature()),
@@ -326,8 +343,8 @@ public class DbmQueries {
         text != null && text.truncated(),
         text == null ? null : text.command(),
         text == null ? null : text.procedure(),
-        "database".equals(groupBy) ? s.database() : null,
-        "user".equals(groupBy) ? s.user() : null,
+        groupBy.contains("database") ? s.database() : null,
+        groupBy.contains("user") ? s.user() : null,
         s.calls(),
         s.totalTimeMs(),
         s.avgMs(),
@@ -361,7 +378,7 @@ public class DbmQueries {
             ? new Stat(signature, "", "", 0, 0, 0, 0, 0, Map.of(), 0)
             : totalRows.get(0);
     Map<Long, Integer> services = r.linkedAppsBySignature(entity, List.of(signature));
-    DbmViews.QueryRow totals = row(total, text, all.totalTimeMs(), services, "none");
+    DbmViews.QueryRow totals = row(total, text, all.totalTimeMs(), services, Set.of());
     // Series of this query and the share of the database time.
     QueryParams p =
         QueryParams.create()
@@ -558,7 +575,7 @@ public class DbmQueries {
     return samples(entity, rows, null, Map.of());
   }
 
-  private List<DbmViews.Sample> samples(
+  List<DbmViews.Sample> samples(
       long entity,
       List<QueryRow> rows,
       @Nullable Instant at,
@@ -1066,14 +1083,17 @@ public class DbmQueries {
                 s == 0 ? null : SqlSignatures.format(s),
                 text(texts.get(s))));
       }
+      String report = id == null ? null : r.getString("report");
+      boolean reportTruncated = id != null && r.getLong("report_truncated") != 0;
       out.add(
           new DbmViews.Deadlock(
               r.getString("id"),
               r.getInstant("at"),
               r.getString("victim"),
               processes,
-              id == null ? null : r.getString("report"),
-              id == null ? null : r.getLong("report_truncated") != 0));
+              report,
+              id == null ? null : reportTruncated,
+              id == null ? null : DeadlockGraphs.parse(report, reportTruncated, processes)));
     }
     return out;
   }
@@ -1167,16 +1187,32 @@ public class DbmQueries {
       }
       out.add(
           new DbmViews.CallingService(
-              e.getKey(), names.get(e.getKey()), e.getValue().size(), sum, false));
+              e.getKey(),
+              names.get(e.getKey()),
+              e.getValue().size(),
+              sum,
+              false,
+              perSecond(sum, plan),
+              null,
+              null,
+              null,
+              null));
     }
     for (int app : relationOnly) {
-      out.add(new DbmViews.CallingService(app, names.get(app), 0, 0, true));
+      out.add(
+          new DbmViews.CallingService(app, names.get(app), 0, 0, true, 0, null, null, null, null));
     }
     out.sort(
         Comparator.comparingLong(DbmViews.CallingService::calls)
             .reversed()
             .thenComparingInt(DbmViews.CallingService::appId));
     return out;
+  }
+
+  /** A count over the plan's range per second. */
+  static double perSecond(long count, SourcePlan plan) {
+    long seconds = Math.max(1, Duration.between(plan.from(), plan.to()).toSeconds());
+    return (double) count / seconds;
   }
 
   Map<Integer, String> appNames(Collection<Integer> ids) {
@@ -1222,6 +1258,8 @@ public class DbmQueries {
       stats.put(r.getLong("en"), new long[] {r.getLong("c")});
       times.put(r.getLong("en"), r.getDouble("t"));
     }
+    DbmRepository roleRepo = repository.getIfAvailable();
+    Map<Long, DbmRepository.RoleRow> roles = roleRepo == null ? Map.of() : roleRepo.roles(entities);
     // The activity part reads at most the last 6 hours of the range (raw samples).
     Instant activityFrom =
         from.isBefore(to.minus(SourceSelector.RAW_MAX)) ? to.minus(SourceSelector.RAW_MAX) : from;
@@ -1280,6 +1318,8 @@ public class DbmQueries {
       Double u = used.get(e);
       Double m = max.get(e);
       int calling = Math.max(linked.getOrDefault(e, 0), relatedApps(e).size());
+      DbmRepository.RoleRow role = roles.get(e);
+      Long cluster = clusterOf(e);
       out.add(
           new DbmViews.Summary(
               Long.toUnsignedString(e),
@@ -1292,7 +1332,179 @@ public class DbmQueries {
               m,
               u != null && m != null && m > 0 ? u / m : null,
               collectionStatus(e),
-              calling));
+              calling,
+              role == null ? null : role.role(),
+              role == null ? null : role.changedAt(),
+              cluster == null ? null : Long.toUnsignedString(cluster)));
+    }
+    return out;
+  }
+
+  /** The cluster entity {@code entity} is a member of, or null. */
+  private @Nullable Long clusterOf(long entity) {
+    EntityRegistry reg = registry.getIfAvailable();
+    if (reg == null) {
+      return null;
+    }
+    for (EntityRegistry.Relation rel : reg.relations(entity)) {
+      if (rel.relation() == RelationKind.MEMBER_OF && rel.fromId() == entity) {
+        return rel.toId();
+      }
+    }
+    return null;
+  }
+
+  /** Members of a cluster listed at most. */
+  static final int MAX_CLUSTER_MEMBERS = 64;
+
+  /** Role changes listed with a cluster at most. */
+  static final int MAX_CLUSTER_EVENTS = 50;
+
+  /** How far back the role changes of a cluster are listed. */
+  static final Duration CLUSTER_EVENTS_RANGE = Duration.ofDays(30);
+
+  /**
+   * The cluster of a database (ADR-0011 C-323): the cluster entity (the entity itself when it is a
+   * cluster, the one it is a MEMBER_OF otherwise), its members with their last replication role,
+   * and the role changes of the members (30 days, newest first). A database in no cluster lists
+   * itself. Members the caller may not see are left out ({@code visible}).
+   */
+  public DbmViews.Cluster cluster(
+      long entity, Instant now, java.util.function.LongPredicate visible) {
+    EntityRegistry reg = registry.getIfAvailable();
+    Long cluster = null;
+    Set<Long> members = new LinkedHashSet<>();
+    if (reg != null) {
+      cluster = clusterOf(entity);
+      long root = cluster == null ? entity : cluster;
+      for (EntityRegistry.Relation rel : reg.relations(root)) {
+        if (rel.relation() == RelationKind.MEMBER_OF
+            && rel.toId() == root
+            && members.size() < MAX_CLUSTER_MEMBERS
+            && visible.test(rel.fromId())) {
+          members.add(rel.fromId());
+        }
+      }
+      if (cluster == null && !members.isEmpty()) {
+        cluster = entity;
+      }
+    }
+    if (members.isEmpty()) {
+      members.add(entity);
+    }
+    Map<Long, EntityView> views = reg == null ? Map.of() : reg.findAll(members);
+    String clusterName = null;
+    if (reg != null && cluster != null) {
+      clusterName = reg.find(cluster).map(EntityView::name).orElse(null);
+    }
+    DbmRepository r = repository.getIfAvailable();
+    Map<Long, DbmRepository.RoleRow> roles = r == null ? Map.of() : r.roles(members);
+    List<DbmViews.ClusterMember> out = new ArrayList<>();
+    for (long m : members) {
+      DbmRepository.RoleRow role = roles.get(m);
+      EntityView v = views.get(m);
+      out.add(
+          new DbmViews.ClusterMember(
+              Long.toUnsignedString(m),
+              v == null ? Long.toUnsignedString(m) : v.name(),
+              role == null ? null : role.role(),
+              role == null ? null : role.changedAt(),
+              role == null ? null : role.seenAt()));
+    }
+    List<DbmViews.Event> changes = new ArrayList<>();
+    if (r != null) {
+      Set<Long> keys = new LinkedHashSet<>(members);
+      if (cluster != null) {
+        keys.add(cluster);
+      }
+      List<DbmRepository.EventRow> rows =
+          r.events(
+              keys,
+              "role_change",
+              now.minus(CLUSTER_EVENTS_RANGE),
+              now.plusSeconds(1),
+              MAX_CLUSTER_EVENTS);
+      changes = events(rows, views, Map.of(), visible);
+    }
+    return new DbmViews.Cluster(
+        Long.toUnsignedString(entity),
+        cluster == null ? null : Long.toUnsignedString(cluster),
+        clusterName,
+        out,
+        changes);
+  }
+
+  /**
+   * The events of a database and the members of its cluster (ADR-0011 C-323), newest first.
+   *
+   * @param type role_change, plan_cost_change or null for both
+   */
+  public List<DbmViews.Event> events(
+      long entity,
+      @Nullable String type,
+      Instant from,
+      Instant to,
+      int limit,
+      java.util.function.LongPredicate visible) {
+    DbmRepository r = repository.getIfAvailable();
+    if (r == null) {
+      return List.of();
+    }
+    Set<Long> keys = new LinkedHashSet<>();
+    keys.add(entity);
+    Long cluster = clusterOf(entity);
+    if (cluster != null) {
+      keys.add(cluster);
+    }
+    List<DbmRepository.EventRow> rows = r.events(keys, type, from, to, limit);
+    Set<Long> entities = new HashSet<>();
+    Set<Long> signatures = new HashSet<>();
+    for (DbmRepository.EventRow e : rows) {
+      entities.add(e.entityId());
+      if (e.querySignature() != null && e.entityId() == entity) {
+        signatures.add(e.querySignature());
+      }
+    }
+    EntityRegistry reg = registry.getIfAvailable();
+    Map<Long, EntityView> views = reg == null ? Map.of() : reg.findAll(entities);
+    Map<Long, DbmRepository.TextRow> texts =
+        signatures.isEmpty() ? Map.of() : r.texts(entity, signatures);
+    return events(rows, views, texts, visible);
+  }
+
+  private static List<DbmViews.Event> events(
+      List<DbmRepository.EventRow> rows,
+      Map<Long, EntityView> views,
+      Map<Long, DbmRepository.TextRow> texts,
+      java.util.function.LongPredicate visible) {
+    List<DbmViews.Event> out = new ArrayList<>();
+    for (DbmRepository.EventRow e : rows) {
+      if (!visible.test(e.entityId())) {
+        continue;
+      }
+      EntityView v = views.get(e.entityId());
+      out.add(
+          new DbmViews.Event(
+              Long.toString(e.id()),
+              e.ts(),
+              e.type(),
+              Long.toUnsignedString(e.entityId()),
+              v == null ? null : v.name(),
+              e.clusterEntityId() == null ? null : Long.toUnsignedString(e.clusterEntityId()),
+              e.fromRole(),
+              e.toRole(),
+              e.querySignature() == null ? null : SqlSignatures.format(e.querySignature()),
+              e.querySignature() == null ? null : text(texts.get(e.querySignature())),
+              e.planSignature() == null ? null : SqlSignatures.format(e.planSignature()),
+              e.previousPlanSignature() == null
+                  ? null
+                  : SqlSignatures.format(e.previousPlanSignature()),
+              finite(e.cost()),
+              finite(e.previousCost()),
+              finite(e.costRatio()),
+              e.database().isEmpty() ? null : e.database(),
+              e.awsCategory(),
+              e.awsMessage()));
     }
     return out;
   }
@@ -1457,7 +1669,68 @@ public class DbmQueries {
     }
     indexRecommendations(r.indexes(entity, 20_000), out);
     missingIndexRecommendations(r.missingIndexes(entity, 200), out);
+    seqScanRecommendations(r, entity, from, to, out);
+    managedRecommendations(entity, to, out);
     return out;
+  }
+
+  /**
+   * The managed database recommendations from the CloudWatch figures of the last hour ({@link
+   * ManagedRecommendations}, docs/21 section 5.4): nothing for a database without them.
+   */
+  private void managedRecommendations(long entity, Instant to, List<DbmViews.Recommendation> out) {
+    QueryParams p =
+        QueryParams.create()
+            .uint64("entity", entity)
+            .dateTime("from", to.minus(ManagedRecommendations.WINDOW))
+            .dateTime("to", to);
+    Map<String, ManagedRecommendations.Figure> figures = new HashMap<>();
+    for (QueryRow row : time.run("dbm/aws_resources", p)) {
+      ManagedRecommendations.Figure f =
+          ManagedRecommendations.figure(
+              row.getDoubleOrNull("avg_v"),
+              row.getDoubleOrNull("max_v"),
+              row.getDoubleOrNull("last_v"),
+              row.getLong("points"));
+      if (f != null) {
+        figures.put(row.getString("name"), f);
+      }
+    }
+    ManagedRecommendations.add(figures, out);
+  }
+
+  /** Plans read for the sequential scan recommendation at most. */
+  static final int MAX_SEQ_SCAN_PLANS = 100;
+
+  /**
+   * The PostgreSQL missing index recommendations from sequential scans (ADR-0011 C-323, {@link
+   * SeqScanIndexes}): only for a database with table statistics (PostgreSQL index reads).
+   */
+  private void seqScanRecommendations(
+      DbmRepository r, long entity, Instant from, Instant to, List<DbmViews.Recommendation> out) {
+    List<DbmRepository.TableStatRow> tables = r.tableStats(entity, 20_000);
+    if (tables.isEmpty()) {
+      return;
+    }
+    QueryParams p =
+        QueryParams.create()
+            .uint64("entity", entity)
+            .dateTime("from", from)
+            .dateTime("to", to)
+            .uint32("limit", MAX_SEQ_SCAN_PLANS);
+    List<SeqScanIndexes.Plan> plans = new ArrayList<>();
+    for (QueryRow row : time.run("dbm/seq_scan_plans", p)) {
+      plans.add(new SeqScanIndexes.Plan(row.getLong("s"), row.getString("doc")));
+    }
+    List<SeqScanIndexes.Scan> scans = SeqScanIndexes.scans(plans);
+    if (scans.isEmpty()) {
+      return;
+    }
+    Set<Long> signatures = new HashSet<>();
+    for (SeqScanIndexes.Scan s : scans) {
+      signatures.add(s.querySignature());
+    }
+    out.addAll(SeqScanIndexes.recommendations(tables, scans, r.texts(entity, signatures)));
   }
 
   /**

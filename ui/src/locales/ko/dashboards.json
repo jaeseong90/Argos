@@ -57,6 +57,10 @@
       "name": "외부 호출",
       "description": "외부 호출 시간, 가장 느린 호스트와 그 에러·타임아웃을 봅니다."
     },
+    "network": {
+      "name": "네트워크 관제",
+      "description": "장비 상태판, 토폴로지 지도, 열린 알림, 사용률이 높은 인터페이스. 관제 화면용입니다."
+    },
     "widgets": {
       "tps": "TPS",
       "p95": "p95 응답시간",
@@ -73,7 +77,11 @@
       "slowSql": "느린 SQL(p95)",
       "extTime": "외부 호출 시간과 에러",
       "slowHosts": "느린 호스트(p95)",
-      "hostErrors": "에러 많은 호스트"
+      "hostErrors": "에러 많은 호스트",
+      "deviceStatus": "장비 상태",
+      "networkMap": "네트워크 지도",
+      "openAlerts": "열린 알림",
+      "interfaceUtil": "인터페이스 사용률(최대)"
     }
   },
   "settings": {
@@ -166,7 +174,11 @@
     "active": "액티브 막대",
     "alerts": "알림 상태",
     "note": "메모",
-    "metric_query": "메트릭 쿼리"
+    "metric_query": "메트릭 쿼리",
+    "network_topology": "네트워크 지도",
+    "facility_room": "전산실",
+    "facility_rack": "랙",
+    "status_grid": "상태판"
   },
   "display": {
     "line": "선",
@@ -227,11 +239,56 @@
       "series": "시리즈를 하나 이상 고르세요.",
       "metrics": "지표를 하나 이상 고르세요.",
       "thresholds": "경고 임계가 위험 임계보다 먼저 도달해야 합니다.",
-      "metricQuery": "쿼리마다 메트릭을 고르세요. 필터 키는 최대 20개, 그룹 키는 최대 4개입니다."
+      "metricQuery": "쿼리마다 메트릭을 고르세요. 필터 키는 최대 20개, 그룹 키는 최대 4개입니다.",
+      "room": "전산실을 고르세요.",
+      "racks": "서로 다른 랙을 1~4개 고르세요.",
+      "filters": "필터마다 값은 최대 20개, 값마다 160자 이하이고 제어 문자를 넣을 수 없습니다."
     },
     "metricsSearch": "지표 찾기",
     "metricsNone": "맞는 지표가 없습니다.",
-    "instanceId": "인스턴스 {{id}}"
+    "instanceId": "인스턴스 {{id}}",
+    "view": {
+      "map": "지도",
+      "allDevices": "볼 수 있는 모든 장비",
+      "labels": "장비 이름",
+      "labelsOptions": {
+        "always": "항상",
+        "auto": "확대했을 때",
+        "never": "표시 안 함"
+      },
+      "problemsOnly": "문제만",
+      "room": "전산실",
+      "racks": "랙(최대 {{max}}개)",
+      "addRack": "랙 추가",
+      "removeRack": "{{name}} 빼기",
+      "face": "랙 면",
+      "faces": {
+        "front": "앞면",
+        "rear": "뒷면",
+        "both": "앞면과 뒷면"
+      },
+      "kind": "대상",
+      "kinds": {
+        "network_device": "네트워크 장비",
+        "host": "호스트",
+        "database": "데이터베이스"
+      },
+      "team": "팀",
+      "namespace": "네임스페이스",
+      "deviceType": "장비 유형",
+      "tag": "태그(키 또는 키:값)",
+      "filterHint": "쉼표로 나눠 최대 {{max}}개. 비워 두면 볼 수 있는 전부를 보입니다.",
+      "gridSort": "순서",
+      "gridSorts": {
+        "problems_first": "문제 먼저",
+        "name": "이름순"
+      },
+      "loading": "목록을 불러오는 중…",
+      "failed": "목록을 불러오지 못했습니다.",
+      "noMaps": "저장한 지도가 아직 없습니다. 위젯은 모든 장비를 보일 수 있습니다.",
+      "noRooms": "전산실이 아직 없습니다. 네트워크 > 전산실에서 추가하세요.",
+      "deleted": "삭제됨({{id}})"
+    }
   },
   "series": {
     "tps": "TPS",
@@ -326,6 +383,27 @@
     "noAccess": {
       "title": "접근 권한 없음",
       "description": "이 위젯은 볼 수 없는 애플리케이션을 보여 줍니다."
+    },
+    "statusGrid": {
+      "label": "{{kind}} 상태",
+      "counts": "상태별 개수",
+      "state": {
+        "down": "다운",
+        "warning": "경고",
+        "unknown": "알 수 없음",
+        "ok": "정상",
+        "disabled": "사용 안 함"
+      },
+      "stateSuffix": ", {{state}}",
+      "alerts_other": "열린 알림 {{count, number}}개",
+      "more_other": "표시하지 않은 {{count, number}}개 더",
+      "empty": "이 조건으로 보일 항목이 없습니다."
+    },
+    "deleted": {
+      "title": "삭제됨",
+      "map": "이 위젯의 저장 지도가 삭제되었거나 볼 수 없는 지도입니다. 위젯 설정에서 다른 지도를 고르세요.",
+      "room": "이 위젯의 전산실이 삭제되었습니다. 위젯 설정에서 다른 전산실을 고르세요.",
+      "rack": "이 위젯의 랙 가운데 삭제된 것이 있습니다. 위젯 설정에서 랙을 다시 고르세요."
     }
   },
   "picker": {
@@ -335,5 +413,20 @@
     "none": "맞는 앱이 없습니다.",
     "full": "앱은 최대 {{max}}개까지 고를 수 있습니다.",
     "chosen_other": "{{count, number}}개 선택"
+  },
+  "tv": {
+    "rotation": "{{total}}개 중 {{position}}번째, {{next}}초 뒤 다음",
+    "waiting": "첫 갱신을 기다리는 중",
+    "updated": "{{time}} 갱신",
+    "fullscreen": "전체 화면",
+    "exitFullscreen": "전체 화면 끝내기",
+    "exit": "관제 모드 끝내기",
+    "disconnected": "연결 끊김: 최근 두 번의 갱신이 실패했습니다.",
+    "lastGood": "마지막 정상 데이터 {{time}}.",
+    "open": "관제 모드",
+    "noIds": {
+      "title": "보여 줄 대시보드가 없습니다",
+      "description": "대시보드에서 관제 모드를 열거나 주소에 대시보드 id를 적으세요: /dashboards/tv?ids=<id>,<id>&interval=60."
+    }
   }
 }

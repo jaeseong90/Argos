@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The deep link of an alert (14 §6 "알림 딥링크 생성 규약", URL grammar of ADR-0010 C-166 and C-189 (1)):
@@ -23,6 +25,57 @@ public final class DeepLinks {
   public static final Duration AROUND = Duration.ofMinutes(15);
 
   private DeepLinks() {}
+
+  /**
+   * The link of a metric query alert whose group names a database entity (ADR-0011 C-323): the
+   * database screen {@code <public-url>/databases/{db_entity}?from=..&to=..&alert=<eventId>}, its
+   * query screen {@code /databases/{db_entity}/queries/{query_signature}} when the group names a
+   * query too; null when the group has no valid {@code db_entity} (unsigned decimal) or a {@code
+   * query_signature} that is not one.
+   *
+   * @param publicUrl {@code argos.web.public-url}, or null for a path
+   * @param group the unit's group-by values
+   * @param firingAt the firing time
+   * @param eventId the event the UI highlights
+   */
+  public static @Nullable String database(
+      @Nullable String publicUrl, Map<String, String> group, Instant firingAt, UUID eventId) {
+    String entity = group.get("db_entity");
+    if (!unsignedDecimal(entity)) {
+      return null;
+    }
+    String base = publicUrl == null ? "" : publicUrl.replaceAll("/+$", "");
+    StringBuilder b = new StringBuilder(base).append("/databases/").append(entity);
+    String signature = group.get("query_signature");
+    if (signature != null && !signature.isEmpty()) {
+      if (!unsignedDecimal(signature)) {
+        return null;
+      }
+      b.append("/queries/").append(signature);
+    }
+    Instant at = firingAt.truncatedTo(ChronoUnit.SECONDS);
+    b.append("?from=").append(enc(at.minus(AROUND).toString()));
+    b.append("&to=").append(enc(at.plus(AROUND).toString()));
+    b.append("&alert=").append(eventId);
+    return b.toString();
+  }
+
+  private static boolean unsignedDecimal(@Nullable String s) {
+    if (s == null || s.isEmpty() || s.length() > 20) {
+      return false;
+    }
+    for (int i = 0; i < s.length(); i++) {
+      if (s.charAt(i) < '0' || s.charAt(i) > '9') {
+        return false;
+      }
+    }
+    try {
+      Long.parseUnsignedLong(s);
+      return true;
+    } catch (NumberFormatException e) {
+      return false;
+    }
+  }
 
   /**
    * The link of an alert.

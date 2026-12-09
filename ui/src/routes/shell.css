@@ -415,6 +415,7 @@
 .side-menu__link {
   /* scrollIntoView stops above the sticky "Collapse menu" bar and its fade. */
   scroll-margin-bottom: calc(36px + var(--space-6));
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -437,13 +438,30 @@
   outline-offset: -2px;
 }
 
-/* The current screen: lighter row with an accent edge, so it holds when the icons are alone. No
-   bold: the label keeps its width ("Instance management" fits) and the row stays calm. */
+/* The current screen: a lighter rounded row with a short rounded accent bar inside its left edge
+   (visual language v2 round 2, docs/15 §13.2 "셸"), so it holds when the icons are alone. No bold:
+   the label keeps its width ("Instance management" fits) and the row stays calm. */
 .side-menu__link--active,
 .side-menu__link--active:hover {
   background: var(--color-ink-active);
-  box-shadow: inset 3px 0 0 var(--color-ink-accent);
   color: var(--color-ink-text-strong);
+}
+
+.side-menu__link--active::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--color-ink-accent);
+}
+
+@media (forced-colors: active) {
+  .side-menu__link--active::before {
+    background: Highlight;
+  }
 }
 
 .side-menu__icon {

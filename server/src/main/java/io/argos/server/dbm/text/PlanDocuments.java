@@ -35,6 +35,13 @@ import tools.jackson.databind.node.ObjectNode;
  *       costs and no row counts, so that the same plan with other estimates keeps its signature.
  *   <li>{@link #nodes}: the plan as a flat node table for the plan view.
  * </ul>
+ *
+ * <p>MySQL plans come in two JSON formats: version 1 ({@code query_block}, {@code table}, {@code
+ * cost_info}) and version 2 (8.3 and later with {@code explain_json_format_version = 2}, the
+ * default of 9.x: {@code query_plan} with {@code operation}, {@code access_type}, {@code
+ * table_name}, {@code index_name}, {@code estimated_rows}, {@code estimated_total_cost} and child
+ * {@code inputs}). In version 2 the {@code operation} text carries the conditions with their
+ * literals, so it is masked like a condition (and then is part of the signature).
  */
 public final class PlanDocuments {
 
@@ -73,6 +80,14 @@ public final class PlanDocuments {
           "used_key_parts",
           "used_columns",
           "select_type",
+          // MySQL JSON format 2 (8.3 and later; "operation" carries conditions and is masked)
+          "index_name",
+          "schema_name",
+          "alias",
+          "join_type",
+          "join_algorithm",
+          "query_type",
+          "json_schema_version",
           // Oracle
           "OPERATION",
           "OPTIONS",
@@ -101,6 +116,10 @@ public final class PlanDocuments {
           "access_type",
           "key",
           "select_id",
+          "operation",
+          "index_name",
+          "join_type",
+          "join_algorithm",
           "OPERATION",
           "OPTIONS",
           "OBJECT_OWNER",
@@ -297,7 +316,15 @@ public final class PlanDocuments {
             pgNode(plan, null, 0, out);
           }
         }
-        case MYSQL_JSON -> mysqlNodes(JSON.readTree(maskedPlan), null, 0, out);
+        case MYSQL_JSON -> {
+          JsonNode root = JSON.readTree(maskedPlan);
+          JsonNode v2 = mysqlV2Plan(root);
+          if (v2 != null) {
+            mysqlV2Nodes(v2, null, 0, out);
+          } else {
+            mysqlNodes(root, null, 0, out);
+          }
+        }
         case ORACLE_ROWS_JSON -> oracleNodes(JSON.readTree(maskedPlan), out);
         case SQLSERVER_XML -> sqlServerNodes(maskedPlan, out);
       }
@@ -354,6 +381,80 @@ public final class PlanDocuments {
             detail.length() == 0 ? null : detail.toString()));
     for (JsonNode child : n.path("Plans").values()) {
       pgNode(child, id, depth + 1, out);
+    }
+  }
+
+  /**
+   * The root operation of a MySQL JSON plan of format version 2 ({@code explain_json_format_version
+   * = 2}, 8.3 and later, the default of 9.x): {@code query_plan} of a document with {@code
+   * json_schema_version} 2.x, or the document itself when it is an operation without the wrapper;
+   * null for a version 1 document ({@code query_block}).
+   */
+  static @Nullable JsonNode mysqlV2Plan(JsonNode root) {
+    if (root == null || !root.isObject() || root.has("query_block")) {
+      return null;
+    }
+    JsonNode plan = root.path("query_plan");
+    if (plan.isObject()) {
+      return plan;
+    }
+    String version = text(root, "json_schema_version");
+    if ((version != null && version.startsWith("2")) || root.has("operation")) {
+      return root;
+    }
+    return null;
+  }
+
+  /**
+   * The nodes of a format 2 plan: each object with an {@code operation} is a node (its table,
+   * index, estimated rows and total cost), its {@code inputs} (and any other nested operations) its
+   * children.
+   */
+  private static void mysqlV2Nodes(
+      JsonNode n, @Nullable Integer parent, int depth, List<PlanNode> out) {
+    if (out.size() >= MAX_NODES) {
+      return;
+    }
+    if (n.isArray()) {
+      for (JsonNode v : n.values()) {
+        mysqlV2Nodes(v, parent, depth, out);
+      }
+      return;
+    }
+    if (!n.isObject()) {
+      return;
+    }
+    Integer here = parent;
+    int nextDepth = depth;
+    String operation = text(n, "operation");
+    if (operation != null) {
+      int id = out.size();
+      String detail = text(n, "condition");
+      if (detail == null) {
+        detail = text(n, "lookup_condition");
+      }
+      out.add(
+          new PlanNode(
+              id,
+              parent,
+              depth,
+              operation,
+              text(n, "table_name"),
+              text(n, "index_name"),
+              number(n, "estimated_rows"),
+              number(n, "estimated_total_cost"),
+              detail));
+      here = id;
+      nextDepth = depth + 1;
+    }
+    JsonNode inputs = n.path("inputs");
+    if (inputs.isContainer()) {
+      mysqlV2Nodes(inputs, here, nextDepth, out);
+    }
+    for (Map.Entry<String, JsonNode> e : n.properties()) {
+      if (!e.getKey().equals("inputs") && e.getValue().isContainer()) {
+        mysqlV2Nodes(e.getValue(), here, nextDepth, out);
+      }
     }
   }
 

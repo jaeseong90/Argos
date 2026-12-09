@@ -447,6 +447,30 @@ describe('DataTable columns and widths', () => {
     expect(screen.getByTestId('data-table-sort-link')).toBeInTheDocument();
   });
 
+  it('T-UI-004c shows a column that appears after the first render unless it is hidden', async () => {
+    const user = userEvent.setup();
+    const first = COLUMNS.filter((column) => column.id !== 'link');
+    const { rerender } = render(
+      <DataTable tableId="t" caption="S" columns={first} rows={ROWS} rowKey={rowKey} />,
+      { wrapper },
+    );
+    expect(screen.queryByTestId('data-table-sort-link')).toBeNull();
+    // A column added later (a summary names it) is shown: not hidden for missing the first render.
+    const later = COLUMNS.map((column) =>
+      column.id === 'link' ? { ...column, defaultHidden: false } : column,
+    );
+    rerender(<DataTable tableId="t" caption="S" columns={later} rows={ROWS} rowKey={rowKey} />);
+    expect(screen.getByTestId('data-table-sort-link')).toBeInTheDocument();
+    // The user's choice holds for the columns that existed then.
+    await user.click(screen.getByTestId('column-chooser'));
+    await user.click(screen.getByTestId('column-chooser-link'));
+    expect(screen.queryByTestId('data-table-sort-link')).toBeNull();
+    rerender(
+      <DataTable tableId="t" caption="S" columns={[...later]} rows={ROWS} rowKey={rowKey} />,
+    );
+    expect(screen.queryByTestId('data-table-sort-link')).toBeNull();
+  });
+
   it('shows exactly the controlled columns (URL cols=)', () => {
     render(
       <DataTable

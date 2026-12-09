@@ -19,9 +19,10 @@ class AlertTemplateDtoTest {
   void partsNameTheirTemplate() {
     // 16 of 01 Appendix A with the stuck request (ADR-0010 C-285 (7)), the JVM crash template
     // (C-282 (2)), four JDBC templates (ADR-0011 C-310), the database status template (C-295
-    // (3)), the seven database monitoring templates (C-306) and the network device monitoring
-    // templates (C-307 (8)).
-    assertThat(DefaultTemplates.standard().all()).hasSize(29 + NetworkTemplates.all().size());
+    // (3)), the seven database monitoring templates (C-306), the six of the database monitoring
+    // stage 2 (C-323), the two CloudWatch templates of managed databases (docs/21 §5.4 and §7) and
+    // the network device monitoring templates (C-307 (8)).
+    assertThat(DefaultTemplates.standard().all()).hasSize(37 + NetworkTemplates.all().size());
     for (DefaultTemplates.Template t : DefaultTemplates.standard().all()) {
       AlertRuleDtos.Template dto = AlertRuleDtos.Template.of(t);
       assertThat(dto.defaults()).as(t.key()).isNotEmpty();

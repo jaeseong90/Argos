@@ -85,7 +85,9 @@ public final class OracleInstallSql implements InstallSqlProvider {
           Map.entry("DBA_IND_COLUMNS", List.of(I)),
           Map.entry("DBA_CONSTRAINTS", List.of(I)),
           Map.entry("DBA_TABLESPACES", List.of(M)),
-          Map.entry("DBA_TABLESPACE_USAGE_METRICS", List.of(M)));
+          Map.entry("DBA_TABLESPACE_USAGE_METRICS", List.of(M)),
+          Map.entry("DBA_INDEX_USAGE", List.of(I)),
+          Map.entry("V$INDEX_USAGE_INFO", List.of(I)));
 
   /** The setup SQL provider. */
   public OracleInstallSql() {}
@@ -105,12 +107,13 @@ public final class OracleInstallSql implements InstallSqlProvider {
     int parsed = OracleProbe.number(serverVersion, 1);
     boolean known = parsed >= 11;
     int major = known ? parsed : NEWEST;
+    int minor = known ? OracleProbe.number(serverVersion, 2) : 0;
     boolean rds = variant == Variant.AWS_RDS;
     String user = username.toUpperCase(Locale.ROOT);
     boolean common = !rds && major >= 12 && user.startsWith("C##");
     String profile = common ? "C##" + PROFILE : PROFILE;
     String all = common ? " CONTAINER = ALL" : "";
-    List<String> views = views(major);
+    List<String> views = views(major, minor);
 
     List<Step> steps = new ArrayList<>();
     List<String> notes = new ArrayList<>();
@@ -241,16 +244,31 @@ public final class OracleInstallSql implements InstallSqlProvider {
     return new InstallScript(steps, notes);
   }
 
-  /** The views to grant on this release (V$CONTAINERS from 12c). */
+  /** {@link #views(int, int)} of the first release of a major version. */
   static List<String> views(int major) {
+    return views(major, 0);
+  }
+
+  /**
+   * The views to grant on this release: V$CONTAINERS from 12c, the index usage tracking views
+   * ({@code DBA_INDEX_USAGE}, {@code V$INDEX_USAGE_INFO}) from 12.2.
+   */
+  static List<String> views(int major, int minor) {
+    boolean v122 = major > 12 || (major == 12 && minor >= 2);
     List<String> out = new ArrayList<>();
     for (String v : OracleViews.PERFORMANCE_VIEWS.keySet()) {
-      if (major < 12 && v.equals("V$CONTAINERS")) {
+      if ((major < 12 && v.equals("V$CONTAINERS"))
+          || (!v122 && OracleViews.FROM_12_2.contains(v))) {
         continue;
       }
       out.add(v);
     }
-    out.addAll(OracleViews.DICTIONARY_VIEWS.keySet());
+    for (String v : OracleViews.DICTIONARY_VIEWS.keySet()) {
+      if (!v122 && OracleViews.FROM_12_2.contains(v)) {
+        continue;
+      }
+      out.add(v);
+    }
     return out;
   }
 

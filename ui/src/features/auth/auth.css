@@ -155,7 +155,7 @@ html:has(.auth-page) {
 .auth-section h2 {
   margin: 0 0 var(--space-4);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .auth-section h3 {
@@ -681,4 +681,13 @@ html:has(.auth-page) {
 .auth-page__panel > .auth-form__error,
 .auth-page__panel > .auth-form__info {
   margin-top: var(--space-4);
+}
+
+/* v2 header band (visual language v2 round 2, docs/15 §13.2 "구성"): the brand header reaches the
+   card's edges with a hairline under it, matching the footer's hairline above, so the card reads
+   header, form, footer. */
+.auth-page__panel > .auth-page__header:first-child {
+  margin: -32px -32px 0;
+  padding: var(--space-6) 32px var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }

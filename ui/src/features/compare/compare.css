@@ -19,11 +19,20 @@
 
 /* The two periods under the title: a solid swatch for the base, a dashed one for the comparison
    (the same lines as the charts). */
+/* The two periods and their line styles as a thin strip panel (visual language v2 round 2,
+   docs/15 §13.2 "2차 정돈": no loose line between the header and the panels), 36 px high. */
 .compare-periods {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1) var(--space-4);
-  margin: calc(-1 * var(--space-1)) 0 0;
+  min-height: 36px;
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
@@ -281,6 +290,7 @@
 .compare-kpi__label {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .compare-kpi__other {

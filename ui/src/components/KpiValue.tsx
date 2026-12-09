@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A key figure (docs/15 §13.1 "핵심 수치는 22px 700"): the number at --fs-kpi bold, the unit after
-// it at 14px muted ("286" + "ms", "1.02" + "%", "110.5" + "/s"). A missing value is the muted dash
-// with the "No data" tooltip of ValueText (D-23); 0 is a value. Durations with two parts ("3m 12s")
-// and other texts without a single trailing unit stay one piece at the figure size.
+// A key figure (docs/15 §13.1, §13.2 "핵심 수치는 26px 700"): the number at --fs-kpi bold, the
+// unit after it at 14px muted ("286" + "ms", "1.02" + "%", "110.5" + "/s"). A missing value is the
+// muted dash with the "No data" tooltip of ValueText (D-23); 0 is a value. Durations with two parts
+// ("3m 12s") and other texts without a single trailing unit stay one piece at the figure size.
 //
 //   <KpiValue value={tile.p95_ms} unit="ms" />
 //   <KpiValue text="5/7" />                     // a pre-formatted figure

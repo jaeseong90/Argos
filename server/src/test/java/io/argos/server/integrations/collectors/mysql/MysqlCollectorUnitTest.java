@@ -801,4 +801,61 @@ class MysqlCollectorUnitTest {
           .doesNotContain(".getMessage()");
     }
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-433b MySQL plan estimates of both JSON formats: version 1 query_cost (no row"
+          + " estimate), version 2 estimated_total_cost and estimated_rows of the root operation"
+          + " (members of nested inputs skipped), with or without the query_plan wrapper;"
+          + " nothing from a document that cannot be read")
+  void planEstimates() {
+    String v2 =
+        "{\"query\": \"select 1\", \"inputs\": [{\"operation\": \"Table scan on orders\","
+            + " \"estimated_rows\": 5.0, \"estimated_total_cost\": 0.75, \"inputs\": [{\"x\":"
+            + " \"a}]\\\"b\", \"estimated_total_cost\": 99}]}], \"condition\": \"(orders.note ="
+            + " 'x')\", \"operation\": \"Filter: (orders.note = 'x')\", \"access_type\":"
+            + " \"filter\", \"estimated_rows\": 1.0000000149011612, \"estimated_total_cost\":"
+            + " 0.75}";
+    MysqlPlanJson.Estimates e = MysqlPlanJson.estimates(v2);
+    assertThat(e.cost()).isEqualTo(0.75);
+    assertThat(e.rows()).isEqualTo(1.0000000149011612);
+    String wrapped =
+        "{\"query\": \"select 1\", \"query_plan\": {\"inputs\": [{\"estimated_rows\": 7,"
+            + " \"estimated_total_cost\": 3}], \"operation\": \"Nested loop inner join\","
+            + " \"estimated_rows\": 12.5, \"estimated_total_cost\": 4.25e1}, \"query_type\":"
+            + " \"select\", \"json_schema_version\": \"2.0\"}";
+    e = MysqlPlanJson.estimates(wrapped);
+    assertThat(e.cost()).isEqualTo(42.5);
+    assertThat(e.rows()).isEqualTo(12.5);
+    String v1 =
+        "{\"query_block\": {\"select_id\": 1, \"cost_info\": {\"query_cost\": \"0.35\"},"
+            + " \"table\": {\"table_name\": \"orders\", \"rows_examined_per_scan\": 1}}}";
+    e = MysqlPlanJson.estimates(v1);
+    assertThat(e.cost()).isEqualTo(0.35);
+    assertThat(e.rows()).isNull();
+    for (String bad : List.of("", "[1, 2]", "{\"estimated_total_cost\": ", "{\"a\": tru")) {
+      e = MysqlPlanJson.estimates(bad);
+      assertThat(e.cost()).as(bad).isNull();
+      assertThat(e.rows()).as(bad).isNull();
+    }
+    assertThat(MysqlPlanJson.estimates(null).cost()).isNull();
+  }
+
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-432a MySQL db_role: Aurora writer for the MASTER_SESSION_ID row of"
+          + " REPLICA_HOST_STATUS, reader for any other session; the Aurora query reads the"
+          + " instance's own row (@@aurora_server_id) with its session")
+  void auroraRole() {
+    assertThat(MysqlMetricsItem.auroraRole("MASTER_SESSION_ID")).isEqualTo("writer");
+    assertThat(MysqlMetricsItem.auroraRole(" master_session_id ")).isEqualTo("writer");
+    assertThat(MysqlMetricsItem.auroraRole("2a3c1e0f-1d11-4b9e-9f00-55e3b1a0c0de"))
+        .isEqualTo("reader");
+    assertThat(MysqlMetricsItem.auroraRole(null)).isEqualTo("reader");
+    assertThat(MysqlMetricsItem.AURORA_LAG.text())
+        .contains("SESSION_ID")
+        .contains("REPLICA_LAG_IN_MILLISECONDS")
+        .contains("SERVER_ID = @@aurora_server_id");
+  }
 }

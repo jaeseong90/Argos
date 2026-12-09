@@ -8,6 +8,7 @@
 // Requirements (test/README.md §5): { type: 'req', description: 'F-U15' }
 import { describe, expect, it } from 'vitest';
 
+import { sizeLimits } from './definition';
 import {
   applyKeyAction,
   cellsOf,
@@ -107,5 +108,42 @@ describe('T-UI-033 layout grid (docs/15 §9.14)', () => {
     expect(cellsOf(160, 100)).toBe(2);
     expect(cellsOf(-140, 100)).toBe(-1);
     expect(cellsOf(50, 0)).toBe(0);
+  });
+});
+
+// T-UI-415 (docs/25 §4.1): a view widget keeps its own smallest size and may grow to 8 rows, in
+// the editor's moves, resizes and new slots as in the definition.
+describe('T-UI-415 view widget sizes in the layout grid', () => {
+  it('T-UI-415 clamps to the limits of the widget type', () => {
+    const items: Placed[] = [
+      { id: 'map', type: 'network_topology', x: 0, y: 0, w: 6, h: 4 },
+      { id: 'note', type: 'note', x: 6, y: 0, w: 4, h: 1 },
+    ];
+    // A map does not shrink below 6 × 4 nor grow past 8 rows; a note stays within 1 to 4 rows.
+    expect(resizeItem(items, 'map', 2, 1).find((i) => i.id === 'map')).toMatchObject({
+      w: 6,
+      h: 4,
+    });
+    expect(resizeItem(items, 'map', 6, 12).find((i) => i.id === 'map')).toMatchObject({ h: 8 });
+    expect(resizeItem(items, 'note', 4, 8).find((i) => i.id === 'note')).toMatchObject({ h: 4 });
+    // A rack keeps 3 columns at the right edge.
+    expect(
+      moveItem([{ id: 'r', type: 'facility_rack', x: 0, y: 0, w: 3, h: 4 }], 'r', 11, 0)[0],
+    ).toMatchObject({ x: 9, w: 3 });
+  });
+
+  it('T-UI-415 places a new view widget at its smallest size in the first free slot', () => {
+    expect(firstFreeSlot(LAYOUT, 2, 1, sizeLimits('status_grid'))).toEqual({
+      x: 4,
+      y: 2,
+      w: 3,
+      h: 2,
+    });
+    expect(clampRect({ x: 0, y: 0, w: 12, h: 10 }, sizeLimits('facility_room'))).toEqual({
+      x: 0,
+      y: 0,
+      w: 12,
+      h: 8,
+    });
   });
 });

@@ -59,7 +59,13 @@ public enum SecretField {
   NDM_AUTH_KEY("ndm_credentials", "auth_key_enc"),
 
   /** {@code ndm_credentials.priv_key_enc}: an SNMPv3 privacy passphrase (SEC-120). */
-  NDM_PRIV_KEY("ndm_credentials", "priv_key_enc");
+  NDM_PRIV_KEY("ndm_credentials", "priv_key_enc"),
+
+  /**
+   * {@code integration_cloudwatch.secret_enc}: the AWS secret access key of a monitored database's
+   * CloudWatch collection (docs/21 section 5.4, SEC-100); row id the target id (UUID).
+   */
+  INTEGRATION_AWS_SECRET("integration_cloudwatch", "secret_enc");
 
   private final String table;
   private final String column;

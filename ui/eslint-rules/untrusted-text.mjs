@@ -5,7 +5,8 @@ import ts from 'typescript';
  * argos/untrusted-text (SEC-60, docs/15 §6.6, docs/16 §9.3, T-SEC-60): collected strings reach
  * the DOM only through SafeText, SafeLink or CodeBlock (and InstanceName and QualifiedName, which
  * render an instance or class name as text nodes inside a SafeText-styled element, readability
- * audit X-01 and A-08; CopyValueButton's `value` goes to the clipboard only, never to the DOM).
+ * audit X-01 and A-08; CopyValueButton's `value` goes to the clipboard only, never to the DOM;
+ * SafeSvgText renders a name as the one text node of an SVG <text>, docs/25 SEC-131).
  *
  * The generated API types mark collected strings with the `Untrusted` brand
  * (src/api/untrusted.ts, scripts/gen-api.mjs). This type-aware rule reports an expression whose
@@ -63,6 +64,7 @@ const untrustedText = {
           InstanceName: ['name'],
           QualifiedName: ['name'],
           CopyValueButton: ['value'],
+          SafeSvgText: ['value'],
         },
       },
     ],
@@ -91,6 +93,7 @@ const untrustedText = {
       InstanceName: ['name'],
       QualifiedName: ['name'],
       CopyValueButton: ['value'],
+      SafeSvgText: ['value'],
     };
     const services = /** @type {any} */ (context.sourceCode.parserServices);
     if (services?.program == null || services.esTreeNodeToTSNodeMap == null) {

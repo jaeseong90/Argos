@@ -474,11 +474,42 @@ public record ArgosProperties(
    * @param driverDir the operator's JDBC driver directory: MySQL Connector/J and Oracle ojdbc
    *     (never shipped), and older pgjdbc or mssql-jdbc jars as overrides
    * @param workDir the runner's own files (the CA bundle trust stores of targets)
+   * @param cloudwatch the CloudWatch collection of AWS-hosted targets (docs/21 section 5.4)
    */
   public record Integrations(
       @DefaultValue("true") boolean enabled,
       @NotBlank @DefaultValue("/data/drivers") String driverDir,
-      @NotBlank @DefaultValue("data/integrations") String workDir) {}
+      @NotBlank @DefaultValue("data/integrations") String workDir,
+      @Valid @DefaultValue Cloudwatch cloudwatch) {}
+
+  /**
+   * The CloudWatch collection of AWS-hosted monitored databases (docs/21 section 5.4, ADR-0011
+   * C-301): {@code GetMetricData}, {@code DescribeDBInstances}, {@code DescribeDBClusters} and
+   * {@code DescribeEvents} of the targets' own regions only.
+   *
+   * @param enabled whether CloudWatch settings are polled (also needs {@code
+   *     argos.integrations.enabled}); settings can be stored and tested either way
+   * @param maxMetricsPerDay the metrics all targets together may request per UTC day: CloudWatch
+   *     bills {@code GetMetricData} per metric requested (one target at the default interval
+   *     requests about 16 to 22 metrics a minute, 23,000 to 32,000 a day)
+   * @param maxMetricsPerTargetPerDay the same for one target
+   * @param proxy an HTTPS proxy URL ({@code http://host:port}, no credentials) for the AWS calls;
+   *     empty: the JVM's {@code https.proxyHost} properties, if any
+   * @param connectTimeout TCP and TLS connect timeout of an AWS call
+   * @param requestTimeout one AWS call including the SDK's retries
+   */
+  public record Cloudwatch(
+      @DefaultValue("true") boolean enabled,
+      @Positive @DefaultValue("1000000") int maxMetricsPerDay,
+      @Positive @DefaultValue("50000") int maxMetricsPerTargetPerDay,
+      String proxy,
+      @DefaultValue("5s") Duration connectTimeout,
+      @DefaultValue("30s") Duration requestTimeout) {
+
+    public Cloudwatch {
+      proxy = blankToNull(proxy);
+    }
+  }
 
   /**
    * Network device monitoring: SNMP polling of the server-embedded runner (ADR-0011 C-307, docs/24
@@ -1391,6 +1422,10 @@ public record ArgosProperties(
    * @param ingestFaultFile a file whose content ({@code UNAVAILABLE|INTERNAL|RESOURCE_EXHAUSTED|
    *     QUOTA}{@code [:ratio]}) makes the collector refuse or quota-trim data batches while it
    *     exists (chaos tests 18 §11.1 T-CH-004, {@code IngestFaultInjector}; WO-52)
+   * @param ndmAllowLoopback SNMP polls of loopback addresses (the fake agents of the NDM tests)
+   * @param awsEndpoint a base URL ({@code http://127.0.0.1:<port>}) that the CloudWatch, RDS and
+   *     STS clients call instead of the regional AWS endpoints (the fake AWS endpoint of the tests,
+   *     docs/21 section 5.4)
    */
   public record Testing(
       PhaseOrder holdBeforePhase,
@@ -1400,7 +1435,8 @@ public record ArgosProperties(
       String alertCaFile,
       String diskUsageFile,
       String ingestFaultFile,
-      @DefaultValue("false") boolean ndmAllowLoopback) {
+      @DefaultValue("false") boolean ndmAllowLoopback,
+      String awsEndpoint) {
 
     public Testing {
       holdFile = blankToNull(holdFile);
@@ -1408,6 +1444,7 @@ public record ArgosProperties(
       alertCaFile = blankToNull(alertCaFile);
       diskUsageFile = blankToNull(diskUsageFile);
       ingestFaultFile = blankToNull(ingestFaultFile);
+      awsEndpoint = blankToNull(awsEndpoint);
     }
 
     /** Whether any hook is configured. */
@@ -1418,7 +1455,8 @@ public record ArgosProperties(
           || alertCaFile != null
           || diskUsageFile != null
           || ingestFaultFile != null
-          || ndmAllowLoopback;
+          || ndmAllowLoopback
+          || awsEndpoint != null;
     }
   }
 }

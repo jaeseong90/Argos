@@ -141,7 +141,7 @@ export function DatabaseSamplePage() {
                   titleId="dbm-sample-title"
                   meta={<span className="pill">{format.dateTime(at)}</span>}
                 />
-                <div className="dbm-facts">
+                <div className="dbm-facts dbm-facts--bar">
                   {fact(
                     t('dbm:activity.state'),
                     t(`dbm:sessionState.${session.state}`),

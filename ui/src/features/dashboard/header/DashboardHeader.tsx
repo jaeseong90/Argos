@@ -251,6 +251,7 @@ export function DashboardHeader({ appId, model, historyHref, controls }: Dashboa
       }
       actions={<div className="dashboard-header__controls">{controls}</div>}
       description={t('dashboard:page.description')}
+      inlineDescription
     />
   );
 }

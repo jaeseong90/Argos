@@ -142,7 +142,12 @@ class NetworkApiContractTest {
     assertThat(ops).hasSizeGreaterThan(30);
     Map<String, String> wrongRole = new TreeMap<>();
     for (OpenApiSpec.Operation op : ops) {
-      String expected = op.path().startsWith(ADMIN) ? "admin" : "viewer";
+      // Saved topology maps are edited by operators (docs/25 section 6, SEC-133); the rest of
+      // the read side is for viewers and the management side for administrators.
+      String expected =
+          op.path().startsWith(ADMIN)
+              ? "admin"
+              : op.unsafe() && op.path().startsWith(READ + "topology/maps") ? "operator" : "viewer";
       String role = op.role().orElse("(none)");
       if (!role.equals(expected)) {
         wrongRole.put(op.key(), role);

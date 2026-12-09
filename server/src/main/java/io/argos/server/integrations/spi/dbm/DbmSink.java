@@ -2,8 +2,10 @@
 package io.argos.server.integrations.spi.dbm;
 
 import io.argos.server.integrations.spi.TargetInfo;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where an engine collector puts Database Monitoring data (docs/21 sections 2 and 3, C-306).
@@ -91,4 +93,14 @@ public interface DbmSink {
    * its retention ends.
    */
   default void forget(UUID targetId) {}
+
+  /**
+   * The replication role a target's metrics item read in this cycle (ADR-0011 C-323): the raw
+   * {@code db_role} fact (primary, standby, replica, secondary, writer, reader, mixed, resolving,
+   * physical_standby, ...). Called by the runner, never by an item; the core keeps the last role,
+   * records a change as an event and writes {@code db_role_changes}.
+   *
+   * @param clusterEntityId the cluster entity the instance is a member of, or null
+   */
+  default void role(TargetInfo target, String role, @Nullable Long clusterEntityId, Instant at) {}
 }

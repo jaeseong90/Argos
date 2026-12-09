@@ -123,6 +123,7 @@ public final class StoredSecretScan {
           case HEAP_DUMP_KEY -> "command_id::text";
           case CRASH_REPORT -> "id::text";
           case INTEGRATION_PASSWORD, NDM_COMMUNITY, NDM_AUTH_KEY, NDM_PRIV_KEY -> "id::text";
+          case INTEGRATION_AWS_SECRET -> "target_id::text";
         };
     String value = field.column();
     return "SELECT k, v FROM (SELECT "

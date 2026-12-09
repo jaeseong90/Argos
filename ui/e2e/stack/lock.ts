@@ -18,6 +18,10 @@
 //   host and a PID that is not alive. A lock without a readable owner file, of another host or of
 //   another PID kind is never stale: the acquirer waits (bounded) and then fails with a message that
 //   names the owner and how to remove the lock by hand.
+// - A holder that died between writing the temporary owner file and renaming it leaves only
+//   owner.json.tmp-<token>. When owner.json is missing and exactly one such file is complete (its
+//   token is the suffix), it is the owner file: a dead PID of this host makes the lock stale, a live
+//   one is a holder that is still starting. A partly written file is not readable (held).
 // - A stale lock is renamed to <name>.reap.<random> first (atomic) and deleted only when the renamed
 //   owner file still has the token that was judged stale; otherwise it is renamed back.
 // - Release deletes the lock only when its owner file has the caller's token. Never another run's.
@@ -30,6 +34,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -124,18 +129,44 @@ export function newLockToken(): string {
 
 /** The owner file of a lock directory: the owner, or null with the reason it is not usable. */
 export function readOwner(dir: string): { owner: LockOwner | null; problem: string | null } {
-  const file = join(dir, OWNER_FILE);
   let text: string;
   try {
-    text = readFileSync(file, 'utf8');
+    text = readFileSync(join(dir, OWNER_FILE), 'utf8');
   } catch {
-    return { owner: null, problem: `no ${OWNER_FILE}` };
+    return readTemporaryOwner(dir);
   }
   try {
     return { owner: LockOwner.parse(JSON.parse(text)), problem: null };
   } catch {
     return { owner: null, problem: `${OWNER_FILE} is not readable` };
   }
+}
+
+/**
+ * Without owner.json: the one temporary owner file of a holder that died before the rename
+ * (`owner.json.tmp-<token>`), when it is complete (its token is its suffix).
+ */
+function readTemporaryOwner(dir: string): { owner: LockOwner | null; problem: string | null } {
+  const prefix = `${OWNER_FILE}.tmp-`;
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((name) => name.startsWith(prefix));
+  } catch {
+    return { owner: null, problem: `no ${OWNER_FILE}` };
+  }
+  const [only] = names;
+  if (only === undefined || names.length !== 1) {
+    return { owner: null, problem: `no ${OWNER_FILE}` };
+  }
+  try {
+    const owner = LockOwner.parse(JSON.parse(readFileSync(join(dir, only), 'utf8')));
+    if (only === `${prefix}${owner.token}`) {
+      return { owner, problem: null };
+    }
+  } catch {
+    // A partly written temporary file: not readable, as without one.
+  }
+  return { owner: null, problem: `no ${OWNER_FILE}` };
 }
 
 export interface StaleVerdict {

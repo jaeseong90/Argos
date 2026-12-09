@@ -808,3 +808,330 @@
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
+
+/* Replication roles (ADR-0011 C-323): a writer stands out, the role named in text. */
+.dbm-role {
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.dbm-role--writer {
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.dbm-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+
+.dbm-cluster__members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dbm-cluster__member {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.dbm-failover {
+  padding: 2px var(--space-2);
+  border-radius: 6px;
+  background: var(--status-warn-pill-bg);
+  color: var(--status-warn-text);
+  font-size: var(--fs-xs);
+}
+
+/* Query groups (docs/21 §1 "태그 3개까지 그룹"). */
+.dbm-groups {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dbm-group {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dbm-group__head {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) repeat(5, minmax(72px, 1fr));
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+.dbm-group__key {
+  display: inline-flex;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dbm-group__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.dbm-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2) calc(20px + var(--space-3));
+}
+
+.dbm-group__query {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) repeat(3, minmax(72px, 1fr));
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--fs-xs);
+}
+
+/* Sample explorer (docs/21 §1 "샘플 탐색"): facets left, the view right. */
+.dbm-explorer {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.dbm-facets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dbm-facet {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dbm-facet__title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.dbm-facet__value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 1px var(--space-1);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dbm-facet__value[aria-pressed='true'] {
+  background: var(--color-selected);
+  font-weight: 600;
+}
+
+.dbm-facet__value:hover {
+  background: var(--color-hover);
+}
+
+.dbm-facet__value:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+.dbm-facet__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbm-pcts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--space-2);
+}
+
+/* Deadlock graph (SQL Server): processes and resources, wait and hold edges. */
+.dbm-deadlock-graph {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.dbm-dl-node rect {
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+  fill: var(--color-surface);
+}
+
+.dbm-dl-node--victim rect {
+  stroke: var(--status-down);
+  stroke-width: 2;
+}
+
+.dbm-dl-node--resource rect {
+  fill: var(--color-surface-muted);
+}
+
+.dbm-dl-node text {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+}
+
+.dbm-dl-node .dbm-dl-sub {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.dbm-dl-edge {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.dbm-dl-edge--wait {
+  stroke: var(--status-down);
+  stroke-dasharray: 4 3;
+}
+
+.dbm-dl-edge--hold {
+  stroke: var(--color-text-muted);
+}
+
+.dbm-dl-arrow--wait {
+  fill: var(--status-down);
+}
+
+.dbm-dl-arrow--hold {
+  fill: var(--color-text-muted);
+}
+
+.dbm-dl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* Events (role changes, plan cost changes). */
+.dbm-event-change {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* Sample count over time (the sample explorer's series view). */
+.dbm-series {
+  display: block;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dbm-wait--none {
+  fill: var(--color-border-strong);
+}
+
+.dbm-wait-bg--none {
+  background: var(--color-border-strong);
+}
+
+.dbm-series-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+
+@media (width < 1100px) {
+  .dbm-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Visual language v2 round 2 (ADR-0011 C-324, docs/15 §13.2 "구성"): the database screens stand
+   on the canvas like the other screens. Key figures are key-figure cards (label 13 px 600, value
+   20 px 700); the header facts and a tab's own filter rows are strip panels; findings and the
+   collection status of each instance are cards (the instance's facts are its header band); the
+   sample explorer's facets are a card. Nested boxes inside cards stay as they are. */
+.dbm-kpi {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.dbm-kpi__label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-sm);
+}
+
+.dbm-kpi__value {
+  font-size: var(--fs-xl);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.dbm-facts--bar,
+.dbm-tabpanel > .dbm-panel > .dbm-toolbar {
+  align-items: center;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.dbm-facts--bar {
+  min-height: 40px;
+}
+
+.dbm-tabpanel > .dbm-panel > .dbm-toolbar {
+  min-height: var(--panel-head-h);
+}
+
+.dbm-rec,
+.dbm-card,
+.dbm-facets {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.dbm-card > .dbm-facts:first-child {
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}

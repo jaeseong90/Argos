@@ -137,6 +137,75 @@ describe('tryAcquireLock', () => {
     expect(readFileSync(join(r, 'server-it', OWNER_FILE), 'utf8')).toContain('"mine"');
   });
 
+  it('reaps a lock whose holder died before renaming its temporary owner file', () => {
+    const r = root();
+    const dir = plant(r, null);
+    writeFileSync(
+      join(dir, `${OWNER_FILE}.tmp-dead-tmp`),
+      `${JSON.stringify(owner({ token: 'dead-tmp' }), null, 2)}\n`,
+    );
+    const result = tryAcquireLock('server-it', {
+      root: r,
+      env,
+      probe: probe({ 4242: false }),
+      purpose: 'mine',
+      token: 'mine',
+    });
+    expect(result.acquired).toBe(true);
+    expect(readFileSync(join(r, 'server-it', OWNER_FILE), 'utf8')).toContain('"mine"');
+  });
+
+  it('keeps a lock whose holder is alive and still has only its temporary owner file', () => {
+    const r = root();
+    const dir = plant(r, null);
+    writeFileSync(
+      join(dir, `${OWNER_FILE}.tmp-live-tmp`),
+      `${JSON.stringify(owner({ token: 'live-tmp' }), null, 2)}\n`,
+    );
+    const result = tryAcquireLock('server-it', {
+      root: r,
+      env,
+      probe: probe({ 4242: true }),
+      purpose: 'mine',
+      token: 'mine',
+    });
+    expect(result.acquired).toBe(false);
+    if (!result.acquired) {
+      expect(result.inspection.owner?.token).toBe('live-tmp');
+      expect(result.inspection.verdict.stale).toBe(false);
+    }
+  });
+
+  it.each([
+    ['whose token is not its suffix', [['other-suffix', owner({ token: 'inner' })]]],
+    ['partly written', [['dead-tmp', '{"version": 1, "token": "dead-tmp", "pid": ']]],
+    [
+      'next to another one',
+      [
+        ['first', owner({ token: 'first' })],
+        ['second', owner({ token: 'second' })],
+      ],
+    ],
+  ] as const)('never treats a lock with a temporary owner file %s as stale', (_what, files) => {
+    const r = root();
+    const dir = plant(r, null);
+    for (const [suffix, file] of files) {
+      writeFileSync(
+        join(dir, `${OWNER_FILE}.tmp-${suffix}`),
+        typeof file === 'string' ? file : `${JSON.stringify(file, null, 2)}\n`,
+      );
+    }
+    const result = tryAcquireLock('server-it', {
+      root: r,
+      env,
+      probe: probe({}),
+      purpose: 'mine',
+      token: 'mine',
+    });
+    expect(result.acquired).toBe(false);
+    expect(existsSync(dir)).toBe(true);
+  });
+
   it.each([
     ['without an owner file', null],
     ['with an unreadable owner file', '{"pid": '],

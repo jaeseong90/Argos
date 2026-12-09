@@ -349,6 +349,13 @@
   padding: 0 var(--space-4);
 }
 
+/* As the card's own top strip it takes the v2 band height (docs/15 §13.2 "2차 정돈"), like a
+   titled card's band; rendered into a filter row (toolbarTarget) it keeps the row's height. */
+.admin-table-card .data-table__toolbar:not(.data-table__toolbar--embedded) {
+  min-height: var(--panel-head-h);
+  padding: var(--space-1) var(--space-4);
+}
+
 .admin-table-card .data-table__scroll {
   border: 0;
   border-top: 1px solid var(--color-border);
@@ -741,4 +748,15 @@
   align-items: center;
   color: var(--color-text-muted);
   font-size: var(--fs-md);
+}
+
+/* v2 header band (visual language v2 round 2, docs/15 §13.2 "구성"): the panel's title row
+   reaches its edges at the band height with a hairline below, on every admin screen. */
+.admin-panel > .admin-panel__title:first-child {
+  display: flex;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }

@@ -924,6 +924,7 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-UI-002 | 시간 범위 상태 리듀서(드래그·프리셋·이동·실시간 해제) | 05 §2.0 |
 | T-UI-003 | URL ↔ 상태 직렬화·스키마 검증·1KB 상한 | F-U14, SEC-64 |
 | T-UI-004 | 표 공통(정렬·열 필터·값 클릭 필터·CSV 접두) | F-U16, SEC-63 |
+| T-UI-004c | (2026-12-10 PM 수정) 표 공통 비제어 열 보임: 첫 렌더 뒤에 생긴 열(요약이 알려 준 열 등)은 `defaultHidden`이 아니면 보이고, 사용자가 고른 열 보임은 그때 있던 열에 대해 유지(전에는 첫 렌더의 열만 보여 나중 열이 숨었다, DBM 목록 역할 열 결함의 공통 원인) | F-U16 |
 | T-UI-005 | 수집 데이터 렌더 컴포넌트 XSS 페이로드 → 텍스트 | SEC-61 |
 | T-UI-006 | 하드코딩 문자열 린트, en 키 누락 0, ko 용어표 적용 | F-U13 |
 | T-UI-007 | 결측 표시(`—`/"측정 불가")가 0과 구분 | D-23 |
@@ -1631,7 +1632,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-SV-165 | (C-306) 데드락 종단: 같은 보고서 2번 → 1건, 참여자 SQL 마스킹·서명, 단건의 마스킹 보고서, 없는 id 404 | 통합 | C-306 |
 | T-SV-166 | (C-306) APM 연결 종단: USES 관계가 있는 앱의 SQL 사전 문장 → 같은 서명의 쿼리로 연결(관계 없는 앱은 없음), `/apps/{appId}/sql/dbm-links`·호출 서비스·쿼리 상세 services | 통합 | C-306 |
 | T-SV-167 | (C-306) 정리·보존: 90일 미사용 텍스트·400일 지난 설정 이력·7일 미확인 연결 삭제(정리 잡), 원본 테이블 TTL 15·30일 | 통합 | C-306 |
-| T-SV-168a~f | (C-306) PostgreSQL 종단(`dbm/DbmPostgresEndToEndIT`, PostgreSQL 17 컨테이너 + 실제 서버·CH·PG): a API의 설치 SQL을 슈퍼유저로 실행, API로 대상 등록 → 실행기의 `pg_*` 항목 ok / b 앱의 준비문이 상위 쿼리 행(`$1` → `?`, DB·사용자별 분해) / c 계획 항목의 추정 계획이 쿼리 상세·계획 보기(노드 표)에 / d 행 잠금 사슬 → 활성 세션 스냅숏의 차단 1·근원 차단자 트리·차단 요약·대기 `lock` / e 설정(기본값과 다른 `track_io_timing`)·개요 시리즈·DB 목록 열 / f 작업량 리터럴의 센티널이 API 응답·CH dbm String 열·PG dbm 행·서버 로그에 0, 감시 비밀번호 0 | 통합 | C-306, SEC-30 |
+| T-SV-168a~f | (C-306) PostgreSQL 종단(`dbm/DbmPostgresEndToEndIT`, PostgreSQL 17 컨테이너 + 실제 서버·CH·PG): a API의 설치 SQL을 슈퍼유저로 실행, API로 대상 등록 → 실행기의 `pg_*` 항목 ok / b 앱의 준비문이 상위 쿼리 행(`$1` → `?`, DB·사용자별 분해) / c 계획 항목의 추정 계획이 쿼리 상세·계획 보기(노드 표)에 / d 행 잠금 사슬 → 활성 세션 스냅숏의 차단 1·근원 차단자 트리·차단 요약·대기 `lock` / e 설정(기본값과 다른 `track_io_timing`)·개요 시리즈·DB 목록 열, 복제 역할 `primary`(첫 읽기는 기준선이라 `role_changed_at` null, C-323) / f 작업량 리터럴의 센티널이 API 응답·CH dbm String 열·PG dbm 행·서버 로그에 0, 감시 비밀번호 0 | 통합 | C-306, SEC-30 |
 | T-SEC-101 | (C-306, 21 §6) 저장소: 싱크에 넣은 PII 센티널(SQL 리터럴·계획 필터·데드락 문장과 보고서·인덱스 식·비밀 설정)이 CH dbm 테이블의 모든 String 열과 PG dbm 행에 0 | 통합 | C-306, SEC-30 |
 | T-SEC-102 | (C-306) API: 이 시험이 읽은 DBM API 응답 전부에 센티널 0 | 통합 | C-306, SEC-30 |
 | T-SEC-103 | (C-306) 로그: 그 실행의 서버 로그에 센티널 0 | 통합 | C-306, SEC-30 |
@@ -1653,7 +1654,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-SV-199 | 쿼리 지표 = `pg_stat_statements`: 두 사용자의 같은 문장 = 같은 queryid 두 행, 호출·시간·행·블록 값 일치, 정규화 텍스트(리터럴·센티널 없음), 많은 행·느린 문장, `statsResetAt`(14+)·`entrySince`(17+), 텍스트는 한 번만 읽음, 유틸리티 문장의 비밀번호 가림 | 통합 | C-306 |
 | T-SV-200 | 활동: 세 세션 잠금 사슬(`blockedBy`·Lock 대기·대기자 먼저), 트랜잭션 중 유휴 차단자, 잠자는 문장(14+ `sourceId` = 그 쿼리 행), 시각 = `pg_stat_activity` + 측정한 시계 차, 활동 게이지 | 통합 | C-306 |
 | T-SV-201 | 계획: 실행 중 문장 계획 비용 = 슈퍼유저 EXPLAIN, CREATE INDEX + ANALYZE 뒤 Seq Scan → 인덱스, 실행당 최대 5개, 16+ 정규화 텍스트(`$1`, GENERIC_PLAN)와 쿼리 행 `sourceId` | 통합 | C-306 |
-| T-SV-202 | 설정·인덱스 = `pg_settings`·`pg_index`: 인스턴스 값 일치, `primary_conninfo` 비밀번호 가림(12+), 기본 키·표현식 인덱스·INCLUDE 인덱스(11+ 키 열만)·스캔·크기 | 통합 | C-306, SEC-100 |
+| T-SV-202 | 설정·인덱스 = `pg_settings`·`pg_index`: 인스턴스 값 일치, `primary_conninfo` 비밀번호 가림(12+), 기본 키·표현식 인덱스·INCLUDE 인덱스(11+ 키 열만)·스캔·크기, 사용자 테이블 통계 = `pg_stat_user_tables`(살아 있는 행·크기, C-323 순차 스캔 권장의 입력) | 통합 | C-306, C-323, SEC-100 |
 | T-SV-203 | 메트릭 = 서버 뷰: 데드락 1건(`db_deadlocks`·DB별), `max_connections`·`db_connections_*`, 잡힌 잠금 모드, 물리 슬롯, 죽은·산 행, WAL 파일(10+), 가동 시간, DB 크기, 실패 그룹 없음·카운터 음수 없음 | 통합 | C-306 |
 | T-SV-204 | 수집 중 권한 회수: 숨은 행·세션, 경고 + GRANT 힌트, 오류 아님(10+ `pg_monitor`, 9.6 함수 EXECUTE, EXPLAIN 함수 EXECUTE), 다시 GRANT하면 전 항목 사용 가능 | 통합 | C-306 |
 | T-SV-205 | `pg_stat_statements_reset()`: 다음 폴링의 새 `statsResetAt`(14+)·행 감소, 카운터 음수 없음 | 통합 | C-306 |
@@ -1729,7 +1730,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 
 ### A.26 데이터베이스 영역 화면 (ADR-0011 C-306)
 
-데이터베이스 모니터링 2단계 화면(21 §8, 15 §9.22.1)의 시험. Vitest(`pnpm -C ui test`, HTTP 경계는 `test/apiStub.ts`, 응답은 생성 타입(`DbmWire`, `docs/api/openapi.yaml`)으로 타입을 맞춘 `features/databases/testing/dbmFixtures.ts`), E2E는 `ui/e2e/specs/dbm.spec.ts`(T-E2E-dbm-1~6)와 필수 요소 `ui/e2e/required/dbm.yaml`(T-E2E-dbm-30~43, 소유 C-306이라 `test.fixme` + 대체 근거). E2E 스택 시드 (f)(`ui/e2e/stack/seed/dbmTarget.ts`)가 감시 대상을 만든다: 스택 PostgreSQL과 같은 다이제스트 고정 이미지의 대상 컨테이너(`shared_preload_libraries=pg_stat_statements`, 스택 라벨·접두·네트워크, 게시 포트 없음, 메모리 192MiB, 슈퍼유저 비밀번호는 실행마다 무작위로 0600 env 파일에만), 관리 API `GET /admin/integrations/install-sql`이 낸 설치 SQL을 슈퍼유저로 실행해 읽기 전용 감시 계정(무작위 비밀번호, psql 표준 입력과 등록 본문으로만)을 만들고 `POST /admin/integrations/targets`로 컨테이너 이름 주소로 등록, 부하는 pgbench(준비된 문장 2개, 초당 10건)와 `lock_demo` 행 잠금 보유 세션 1개 + 대기 세션 1개. 수집 항목이 ok가 되고 가장 바쁜 문장·활동 스냅숏이 보일 때까지 기다린 뒤 매니페스트 `dbm`에 적고, 못 만들면 missing_optional `dbm_target`(사유)으로 남기며 dbm.spec.ts는 그 사유로 실패한다(skip 없음).
+데이터베이스 모니터링 2단계 화면(21 §8, 15 §9.22.1)의 시험. Vitest(`pnpm -C ui test`, HTTP 경계는 `test/apiStub.ts`, 응답은 생성 타입(`DbmWire`, `docs/api/openapi.yaml`)으로 타입을 맞춘 `features/databases/testing/dbmFixtures.ts`), E2E는 `ui/e2e/specs/dbm.spec.ts`(T-E2E-dbm-1~6)와 필수 요소 `ui/e2e/required/dbm.yaml`(T-E2E-dbm-30~53, C-323부터 실행, A.33). E2E 스택 시드 (f)(`ui/e2e/stack/seed/dbmTarget.ts`)가 감시 대상을 만든다: 스택 PostgreSQL과 같은 다이제스트 고정 이미지의 대상 컨테이너(`shared_preload_libraries=pg_stat_statements`, 스택 라벨·접두·네트워크, 게시 포트 없음, 메모리 192MiB, 슈퍼유저 비밀번호는 실행마다 무작위로 0600 env 파일에만), 관리 API `GET /admin/integrations/install-sql`이 낸 설치 SQL을 슈퍼유저로 실행해 읽기 전용 감시 계정(무작위 비밀번호, psql 표준 입력과 등록 본문으로만)을 만들고 `POST /admin/integrations/targets`로 컨테이너 이름 주소로 등록, 부하는 pgbench(준비된 문장 2개, 초당 10건)와 `lock_demo` 행 잠금 보유 세션 1개 + 대기 세션 1개. 수집 항목이 ok가 되고 가장 바쁜 문장·활동 스냅숏이 보일 때까지 기다린 뒤 매니페스트 `dbm`에 적고, 못 만들면 missing_optional `dbm_target`(사유)으로 남기며 dbm.spec.ts는 그 사유로 실패한다(skip 없음).
 
 | ID | 내용 | 계층 | 요구 |
 |---|---|---|---|
@@ -1769,7 +1770,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-dbm-4 | (C-306) 활성 세션 "지금" 갱신 줄·과거 스냅숏 유지 | E2E | C-306 |
 | T-E2E-dbm-5 | (C-306) 관리자 수집 상태 탭 설치 SQL·비밀번호 안내, 조회자는 없음 | E2E | C-306 |
 | T-E2E-dbm-6 | (C-306) 1366×768 모든 탭 가로 스크롤 없음 | E2E | C-306, F-U16 |
-| T-E2E-dbm-30~43 | (C-306) 필수 요소 `required/dbm.yaml`(21 §8 (1)~(5) 14항목, 소유 C-306 → `test.fixme`, 대체 근거는 위 T-UI-dbm·T-E2E-dbm) | E2E | C-306 |
+| T-E2E-dbm-30~53 | (C-306, C-323) 필수 요소 `required/dbm.yaml`(21 §8 (1)~(5) 24항목). C-306을 실행 소유자로 올려(C-323, A.33) 22항목이 스택의 감시 대상에서 실행되고, 스택이 못 만드는 2항목(클러스터 장애 조치, SQL Server 교착 그래프)은 소유 C-323 → `test.fixme` + 컴포넌트 근거(A.33) | E2E | C-306, C-323 |
 
 ### A.27 네트워크 장비 모니터링 (ADR-0011 C-307 초안, SEC-120~124, `docs/24`)
 
@@ -1806,6 +1807,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-SV-326a~d | (C-307) PG V034~V036(`MigrationStartupIT` 확장, V037은 TRAP의 T-SV-346): a 테이블·고유 제약 / b 비밀 열은 봉투만(평문 열 없음) / c `ndm_dependencies`(V035) 순환·깊이 거부 / d 멱등 재실행 | 통합 | C-307 |
 | T-SV-327a~d | (C-307) CH V010 `ndm_event`(`ndm/NetworkApiIT`·`ndm/NdmEventWriterTest`): a 상태 변화마다 한 행(재부팅 1회 = 1행) / b TTL 90일 / c 정렬 키 (장비, 시각)·이벤트 API가 그 테이블을 최신순으로 읽음 / d 기록기: 테이블 머리 한 블록·실패한 삽입은 같은 중복 제거 토큰으로 재시도·큐 가득 참 드롭 계수(단위) | 통합·단위 | C-307 |
 | T-SV-328a~j | (C-307) 조회 API(`ndm/NetworkApiIT`, 실제 서버·PG·CH): a `/network/summary` / b `/network/devices` 필터·정렬·커서·`limit` ≤ 200 / c 인터페이스 / d 하드웨어 / e 이웃 / f 이벤트 / g `/monitoring` 항목별 상태·사유·힌트 / h 가용률 = 1 − `snmp_device_down` 1분 롤업 평균 / i 인터페이스 `rates`(카운터 두 번 뒤, 4분 신선도)·정렬 utilization·traffic·errors·잘못된 정렬 400, 인터페이스 가용률, events `interface` 필터 / j 요약 `traps_1h`: 트랩 수신 꺼짐 null, 켜면 지난 1시간 `ndm_trap` `repeat_count` 합(묶음 요약 행은 반복 수, 1시간 밖 제외)·미매칭은 관리자만·`all` 조회자는 미매칭 제외·장비 없는 조회자 0, 다시 끄면 null | 통합 | C-307 |
+| T-SV-328k | (C-307, 2026-12-10 PM 수정) 장비·인터페이스 가용률 조회의 step은 자동(메트릭 저장소가 고름)이거나 지원 값이다(24시간·7일·30일). 창 길이(7일·30일)를 step으로 넘겨 조회가 실패하고 7일·30일 값이 늘 비던 결함의 회귀 시험(`api/network/NetworkAvailabilityQueryTest`) | 단위 | C-307 |
 | T-SV-329a~f | (C-307) 관리 API(`ndm/NetworkAdminApiIT`, 팀 배정은 T-SV-323): a 장비 CRUD / b CSV `dry_run`·500행 상한 / c 자격 증명 쓰기 전용 / d 인터페이스 덮어쓰기 / e 의존 관계 순환 거부 / f 감사 `NDM_*` | 통합 | C-307 |
 | T-SV-330a~b | (C-307) OpenAPI(`api/openapi/NetworkApiContractTest`, 실행 중 웹 계층의 문서): a 장비가 보고한 문자열(sysName·sysDescr·ifName·ifDescr·ifAlias·하드웨어·LLDP/CDP·`facts`, 연결 시험·탐색 결과의 sysName·sysDescr) `x-argos-untrusted`, 네트워크 목록 GET 전부 `x-argos-limits.rows_max`(장비·인터페이스 200, 하드웨어 2,000, 이웃 2,048, 이벤트 500·90d) / b 조회 viewer·관리 admin, 관리 쓰기마다 감사 이벤트(docs/14 표), 네트워크 연산만의 권한 매트릭스(익명·역할마다 허용은 핸들러 도달, 거부는 그 전 401·403, `server/build/reports/permission-matrix-network.md`) | 계약 | C-307 |
 | T-SV-331a~d | (C-307) 도달성·ping(`ndm/items/ReachabilityTest`): a `snmp_device_down` 판정 표 / b `snmp_device_snmp_unresponsive` 2회 연속 / c `ping.method=auto`: ICMP 불가면 UNKNOWN `icmp_unavailable` / d TCP 방식 RST = 도달, 운영자 포트만 | 단위 | C-307 |
@@ -1988,3 +1990,227 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-active-detail-1~3 | (C-319) 액티브 세그먼트·실행 중 SQL·부분 프로파일(실제 에이전트, 호스트 JVM 시험은 e2e:docker 안 skip) | E2E | F-U04, C-319 |
 | T-E2E-instance-liveness-1~4 | (C-321) 1 실제 에이전트 강제 종료 → '다운 의심' 즉시·DOWN ≤ 20초 / 2 시드 프록시 정지 → 12초 안 '다운 의심' / 3 BUSY 스텁 WS 표시·빗금 띠 / 4 T-E2E-dashboard-5 갱신 라벨 | E2E | F-S28, C-321 |
 | T-E2E-ops-visual-30~33 | 시각 기준 이미지(e2e:docker 전용): 채널 폼·자원 문제 탭·액티브 세그먼트·상태 배지 | E2E | C-308 |
+
+### A.29 토폴로지 지도·전산실 뷰 서버 (ADR-0011 C-322, SEC-131~133, `docs/25`)
+
+예약 범위: T-SV-400~419, T-SEC-131~133. 마이그레이션 T-SV-400, 그래프 단위 T-SV-401, 토폴로지 통합 T-SV-402~405, 전산실 규칙 단위 T-SV-406·407, 전산실 통합 T-SV-408~414·417, 위젯 T-SV-415, 상태 규칙 단위 T-SV-416, API 계약 T-SV-418. 화면 시험 T-UI-400~429·E2E는 VIEWS-UI 갈래.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-400 | (C-322) V040(`ops/migration/MigrationStartupIT`, 실제 PG): 표 6개·인덱스, 사이트 삭제가 전산실·랙·구조물·항목으로 이어짐, 이름 대소문자 무시 유일, 같은 랙·면·U 시작 유일, 엔터티 삭제 트리거가 항목을 남기고 `deleted_entity_id`·라벨(마지막 이름)을 채움, argos_app 권한 | 통합 | C-322 |
+| T-SV-401a~j | (C-322) 그래프 조립(`ndm/topology/TopologyGraphTest`): a 양쪽 관측 합치기(both_sides, 링크 하나·멤버 하나, 안정된 id) / b 같은 장비 쌍의 인터페이스 쌍 여럿 = 링크 하나·멤버 여럿 / c 상태 우선순위 down > high_util > ok > unknown(감시하는 끝만) / d 미등록 이웃(include_unmanaged일 때만, 섀시 id당 노드 하나) / e 볼 수 없는 장비는 노드·링크가 아니고 `hidden_devices`로만 / f 풀리지 않은 원격 포트(MAC 포트 id)를 상대 장비의 관측에 합침 / g 신선도(모든 관측자의 이웃 표가 낡았을 때만 stale) / h 의존 관계(그려진 두 장비 사이, 물리 링크가 없을 때만) / i 상한(장비 500개 이름순·미등록 100개, `truncated`) / j 범위 밖 장비·자기 자신의 이웃 행은 그리지 않음 | 단위 | C-322 |
+| T-SV-402a | (C-322) 그래프 종단(`ndm/TopologyFacilityIT`, 실제 서버·PG·CH·루프백 가짜 SNMP 에이전트 2대 + 무응답 장비 1대): `ndm_neighbors` 행(LLDP 양쪽·CDP 한쪽·2시간 지난 미등록 이웃)과 관리자 의존 관계 → 노드 4·링크 2(멤버 2, one_side, ok, 속도)·미등록 노드 이름·주소·섀시·unknown·stale·의존 관계 1, 15초 캐시·무효화 뒤 같은 id | 통합 | C-322 |
+| T-SV-402b | (C-322) 범위 필터(`ndm/TopologyFacilityIT`): device·namespace·type, include_unmanaged·include_dependencies 끄기, 임계값 반영, 잘못된 매개변수 400(`util_threshold: out_of_range`·장비 id·종류) | 통합 | C-322 |
+| T-SV-403a | (C-322) 실제 카운터의 high_util(`ndm/TopologyFacilityIT`): 1 Mbit/s 업링크의 ifHCInOctets를 초당 120,000바이트로 움직임 → 멤버·링크 high_util·사용률 80~100%, 링크 상세의 끝별 in_bps·사용률, 임계값 99면 ok | 통합 | C-322 |
+| T-SV-403b | (C-322) 실제 상태의 down(`ndm/TopologyFacilityIT`): 한쪽 ifOperStatus down → 링크 down·`members_down` 1(down이 high_util보다 우선) | 통합 | C-322 |
+| T-SV-404 | (C-322) 링크 상세(`ndm/TopologyFacilityIT`): 모르는 링크 404, 형식 오류 400, 미등록 끝의 광고 포트·monitored false·stale | 통합 | C-322 |
+| T-SV-405 | (C-322) 저장 지도(`ndm/TopologyFacilityIT`): 생성·목록·단건·지도 그래프와 배치, 읽은 version으로 교체, 낡은 version 409 `version_conflict`(`version: stale`), 대소문자만 다른 이름 409 `already_exists`(`name: taken`), 잘못된 배치 400, 삭제·삭제 뒤 404, 감사 `TOPOLOGY_MAP_CHANGED` 3행 | 통합 | C-322 |
+| T-SV-406a~d | (C-322) 상면 규칙(`facility/FacilityRulesTest`): a 격자 칸 겹침(변이 닿는 것은 겹침 아님)·격자 안 / b 랙 U 충돌(같은 면, full은 양면)·랙 안 / c 최악 상태(빈 랙은 없음) / d 가져온 랙의 첫 빈 칸(행 순서, 랙·구조물 피함) | 단위 | C-322 |
+| T-SV-407a~e | (C-322) 랙 규칙(`facility/FacilityRulesTest`): (CSV) a 머리글 대소문자·순서 무관, 따옴표 안 쉼표·겹따옴표 / b 모르는·중복·필수 누락 열 거부 / c 닫히지 않은 따옴표 거부, 행 상한 / d 1,024자 넘는 필드는 1,025자로 잘라 행 규칙이 거부 / e 열 9개(`docs/25` 3.4) | 단위 | C-322 |
+| T-SV-408a | (C-322) 사이트·전산실·랙·구조물(`ndm/TopologyFacilityIT`): 생성, 대소문자 무시 유일, 격자 상한, 랙·구조물 겹침 금지(`x: overlap`)·격자 밖(`outside_grid`), 격자 축소 검증, version 필수·409, 상위 id 변경 불가(`immutable`) | 통합 | C-322 |
+| T-SV-408b | (C-322) 랙 항목(`ndm/TopologyFacilityIT`): 엔터티 또는 라벨, 면별 U 범위(full은 양면), 랙 안(`outside_rack`), 모르는 엔터티 `entity_not_found`, 항목 아래로 랙 높이 축소 거부 | 통합 | C-322 |
+| T-SV-409 | (C-322) 상한(`ndm/TopologyFacilityIT`): 랙당 항목 120(`limit_exceeded`, `items_per_rack: too_many`), 사이트 삭제가 아래 전부를 지움 | 통합 | C-322 |
+| T-SV-410 | (C-322) 종류별 상태·지표(`ndm/TopologyFacilityIT`): 장비 상태 = 장비 API 상태·활성 알림, 인터페이스 수·온도 없음 null / 호스트 CPU·메모리·가장 찬 디스크(메트릭 저장소), 인스턴스 없으면 unknown / DB 활성·차단 세션, 수집 대상 없음 `not_monitored` / 원천 없는 지표 null / 랙·전산실·사이트 최악 상태와 개수 | 통합 | C-322 |
+| T-SV-411 | (C-322) 엔터티 삭제(`ndm/TopologyFacilityIT`): 항목이 `deleted` 대상으로 남고 마지막 이름이 라벨, 랙 개수 `deleted`, 상태에서 빠짐 | 통합 | C-322 |
+| T-SV-412 | (C-322) `locate`(`ndm/TopologyFacilityIT`): 사이트·전산실·랙·U·면, 모르는 엔터티 404, 형식 오류 400, 토폴로지 노드의 첫 위치 | 통합 | C-322 |
+| T-SV-413 | (C-322) CSV 가져오기(`ndm/TopologyFacilityIT`): dry run 줄별 결과(만들기·갱신·`duplicate_row`·`outside_rack`·`invalid_face`·`entity_not_found`·`label_required`·`overlap`)와 쓰기 0, 적용이 사이트·전산실·랙을 만들고 같은 랙·면·U 항목을 갱신, 모르는 열 400, 2,000행 초과 `limit_exceeded`, 감사 `FACILITY_IMPORTED` 2행(dry_run·applied) | 통합 | C-322 |
+| T-SV-414 | (C-322) 상태 격자(`ndm/TopologyFacilityIT`): 종류별 보이는 엔터티 전부·랙 항목과 같은 상태·문제 먼저·개수·이름 정렬, 팀·namespace 필터, type·namespace는 장비만(`not_applicable`), 모르는 종류 400 | 통합 | C-322 |
+| T-SV-415a~e | (C-322) 대시보드 뷰 위젯 정의(`customdashboard/DashboardViewWidgetsTest`): a 위젯 4종이 옵션·높이 8·지도·전산실·랙 id와 함께 통과 / b 최소 크기(토폴로지 6×4·전산실 4×3·랙 3×4·격자 3×2)·최대 높이 8 / c 토폴로지·전산실 옵션(지도 UUID 또는 all, 불리언) / d 랙 옵션(서로 다른 랙 1~4개, 면 front·rear·both) / e 상태 격자 옵션(kind 필수, type·namespace는 장비만 `not_for_source`) | 단위 | C-322 |
+| T-SV-415f | (C-322) 위젯 4종이 있는 대시보드 저장, 지도·전산실·랙이 없어도 저장(`ndm/TopologyFacilityIT`) | 통합 | C-322 |
+| T-SV-416a~d | (C-322) 엔터티 상태 규칙(`api/facility/EntityStatusRulesTest`): a 장비(down = down, unresponsive = warning, up + 활성 알림 = warning) / b 호스트(인스턴스 없음 unknown, 전부 DOWN이면 down, UP 아닌 것이 있으면 warning) / c DB(연결 불가·critical 대상 down, warning 대상 warning) / d 상태 격자 필터(필터 사이 AND·안 OR, 팀 이름 대소문자 무시) | 단위 | C-322 |
+| T-SV-417 | (C-322) 엔터티 병합(`ndm/TopologyFacilityIT`): 관리자 별칭으로 발견 DB가 다른 DB에 병합되면 랙 항목이 살아남는 엔터티를 따라감(`deleted` 아님) | 통합 | C-322 |
+| T-SV-418a | (C-322) 뷰 API 계약(`api/openapi/TopologyFacilityApiContractTest`, contractTest): 스키마 17종의 사용자·장비 문자열 `x-argos-untrusted`, 목록 `x-argos-limits` 행 상한(지도 100·사이트 50·locate 50·상태 격자 500·가져오기 2,000) | 계약 | C-322, SEC-131 |
+| T-SV-418b | (C-322) 뷰 API 권한 매트릭스: 28개 연산의 역할(읽기 viewer·쓰기 operator)과 감사 이벤트, 16 §7.10 매트릭스(익명·역할별 허용·거부가 핸들러 전에), 보고서 `server/build/reports/permission-matrix-views.md`. NDM 계약 T-SV-330b는 저장 지도 쓰기의 operator를 받아들이도록 기대값을 넓힘 | 계약 | C-322, SEC-133 |
+| T-SV-419 | 예약 | - | - |
+| T-SEC-131a | (SEC-131) 마크업 시드 LLDP 이름·사이트 이름이 JSON 문자열로 바이트 그대로, 새 스키마 11종의 문자열 필드에 `x-argos-untrusted`(`security/views/TopologyFacilitySecurityTest`) | 보안 | SEC-131 |
+| T-SEC-131b | (SEC-131) 이름·라벨·메모·지도 이름의 제어 문자 400 `control_character`(메모는 줄바꿈 허용) | 보안 | SEC-131 |
+| T-SEC-132a | (SEC-132) 팀이 다른 두 운영자: 지도에서 상대 장비 제외·`hidden_devices` 1·링크 상세 404, 저장 지도의 그래프·단건·목록에서 상대 장비 id 제외, 운영자의 교체 뒤에도 상대 장비 범위·좌표 유지, 응답에 시드 센티널 0 | 보안 | SEC-132 |
+| T-SEC-132b | (SEC-132) 랙의 `hidden` 블록(엔터티·라벨·메모·상태·지표 없음, U만)·개수 `hidden`, `locate` 404, 바꾸기·지우기 404, 실장 `entity_not_found`(모르는 id와 같은 답) | 보안 | SEC-132 |
+| T-SEC-132c | (SEC-132) CSV 가져오기의 숨은 장비(이름·id) `entity_not_found`·숨은 항목 자리 `hidden_item`, 상태 격자는 보이는 장비만 | 보안 | SEC-132 |
+| T-SEC-133a | (SEC-133) VIEWER 읽기 200·쓰기 19개 403, 아무것도 바뀌지 않음 | 보안 | SEC-133 |
+| T-SEC-133b | (SEC-133) 감사: `TOPOLOGY_MAP_CHANGED`·`FACILITY_CHANGED`(대상 종류·created/updated/deleted·바뀐 필드만)·`FACILITY_IMPORTED`(dry_run·개수)의 행위자·대상·요청 id, 거부된 쓰기는 행 없음 | 보안 | SEC-133 |
+| T-SEC-133c | (SEC-133) 서버 상한: 이름·메모 길이, 배치 600개·좌표 0~10,000, 가져오기 2,000행, 본문 1MB(`payload_too_large`) | 보안 | SEC-133 |
+
+### A.30 토폴로지 지도·전산실 뷰 화면 (ADR-0011 C-322, SEC-131·133 UI 몫, `docs/25`)
+
+예약 범위: T-UI-400~429, T-E2E-topo-1~4, T-E2E-topology-40~46, T-E2E-facility-1~4, T-E2E-facility-40~47. 모델 단위 T-UI-400~409, 부품 T-UI-410~422, 응답 변환 T-UI-423·424, 화면(라우트·API 스텁) T-UI-425~428, 등록 T-UI-429. E2E는 실제 스택(시드 SNMP 장비 3대: 서로 LLDP로 보는 라우터·방화벽, XSS 문자열 장비)에서 화면 = 페이지가 받은 응답 = 같은 질문의 API를 비교하고, 만든 사이트·지도·대시보드는 끝에 지운다. 체크리스트(`docs/05` §2.13·§2.14)는 `ui/e2e/required/topology.yaml`·`facility.yaml`(T-E2E-topology-40~·T-E2E-facility-40~), 나머지는 `ui/e2e/specs/topology.spec.ts`·`facility.spec.ts`. 시각 기준 이미지는 이번에 두지 않는다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-400 | (C-322) 링크 상태와 모양(색 클래스·점선·가운데 기호·속도별 굵기, 색만으로 전하지 않음), 평행 링크 묶음(그린 선 하나·멤버 수·최악 상태·속도 합), 자동 배치의 층(유형 순서·의존 깊이·순환 끊기)(`topology/model/graph.test.ts`) | 단위 | C-322 |
+| T-UI-401 | (C-322) "문제만"(다운·무응답·알림·임계값 초과와 그런 링크의 양 끝), 이름·주소 찾기(가장 맞는 것 먼저), 범례 개수 | 단위 | C-322 |
+| T-UI-402 | (C-322) 자동 배치: 입력 순서와 무관한 같은 그림, 위에서 아래로 층, 자리 겹침 없음, 무게중심 정렬, 넓은 층 줄바꿈, 200노드 초과는 네임스페이스 블록(`topology/model/layout.test.ts`) | 단위 | C-322 |
+| T-UI-403 | (C-322) 수동 좌표: 저장 좌표 격자 맞춤·우선, 새 장비는 저장 좌표와 겹치지 않는 자동 자리 + "새로" 표시, 저장 배치 상한 600·형식 오류 무시, 맞춤·초점 보기 | 단위 | C-322 |
+| T-UI-404 | (C-322) 상면도 편집 검사: 전산실 안·겹침 금지(이동·키보드·1×2 랙 돌리기), 새 랙의 첫 빈 칸, 항목에서 랙 상태(down > warning > unknown > ok, 빈 랙 회색), 앞면 표시, 칸 크기(`facility/model/floor.test.ts`) | 단위 | C-322 |
+| T-UI-405 | (C-322) U 번호 두 방향(bottom_up·top_down)과 같은 U에 그리기, 앞·뒤·전체 깊이 항목, 점유(`facility/model/rack.test.ts`) | 단위 | C-322 |
+| T-UI-406 | (C-322) 랙 편집 검사: 랙 안(U1~최상단), 크기 1~20, 같은 면 겹침 금지(full은 양면), U·화살표 이동(번호 방향과 무관하게 위는 위), 새 항목의 빈 시작 U, 항목 이름(엔터티·라벨·삭제됨·숨김, SEC-132) | 단위 | C-322 |
+| T-UI-407 | (C-322) 포트 패널: ifIndex 순서(홀수 위 줄·짝수 아래 줄), up·down·관리 down·미감시를 색 + 기호로, 96칸 상한과 "+n"(`facility/model/ports.test.ts`) | 단위 | C-322 |
+| T-UI-408 | (C-322) 상태 격자: 문제 먼저(down·warning·unknown·ok·disabled, 다음 이름) 또는 이름순, 상태별 개수, 500칸 상한과 넘친 수, 장비·DB·호스트 상태를 한 어휘로(`custom-dashboards/tv.test.ts`) | 단위 | C-322 |
+| T-UI-409 | (C-322) TV 모드: `ids`(유효·중복 없음·≤ 20)·`interval`(30~600초, 기본 60) 순환, 갱신 두 번 연속 실패면 끊김 띠, 3초 움직임 없으면 커서 숨김 | 단위 | C-322 |
+| T-UI-410 | (C-322, SEC-131) 토폴로지 캔버스: 유형별 노드 모양·상태 클래스·기호, 묶음 선·"×n", 알림 수·"새로", 이름은 SVG 텍스트로만, 노드·링크는 키보드 버튼(Enter = 패널), 확대·이동·맞춤, 편집 중 끌기·Shift + 화살표(`topology/TopologyCanvas.test.tsx`) | 컴포넌트 | C-322, SEC-131 |
+| T-UI-411 | (C-322, SEC-131) 상면도: 랙마다 상태 클래스·기호·다운·경고 배지, 구조물 라벨, 이름은 텍스트로만, Enter = 랙 선택, 편집 중 화살표 이동·R 돌리기·밖이나 겹치는 이동 거부(`facility/FacilityViews.test.tsx`) | 컴포넌트 | C-322, SEC-131 |
+| T-UI-412 | (C-322, SEC-131·132) 랙 실장도: U 두 방향, 전체 깊이 항목 두 열·뒷면 항목 뒷열만, 핵심 지표(임계 초과 표시), 숨김 항목은 이름·지표 없이 "숨김", 삭제 항목은 마지막 이름과 "삭제됨", 화살표로 U 이동 | 컴포넌트 | C-322 |
+| T-UI-413 | (C-322) 포트 패널: 감시 포트의 인터페이스 링크, 상태를 클래스·기호·접근 이름으로, 인터페이스 이름은 텍스트로만 | 컴포넌트 | C-322 |
+| T-UI-414 | (C-322) TV 모드 화면(API 스텁): `?tv=1` 읽기 전용 위젯·제목 텍스트·시계·마지막 갱신·같은 대시보드로 나가기, 두 번 실패 끊김 띠와 회복, 커서 숨김, `/dashboards/tv` 순환(`custom-dashboards/TvBoard.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-415 | (C-322) 뷰 위젯 4종 정의: 서버 규칙과 같은 옵션·최소 크기·최대 높이 8, 직렬화(`custom-dashboards/definition.test.ts`·`layout.test.ts`) | 단위 | C-322 |
+| T-UI-416 | (C-322, SEC-131) 상태 격자 보드: 상태별 개수(기호·글자), 순서대로 엔터티 링크(글자에 상태), 알림 수, "+n", 빈 안내, 이름은 텍스트로만(`custom-dashboards/widgets/StatusGridBoard.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-417 | (C-322) 토폴로지 화면 본체: 찾기(가장 맞는 것으로 이동·Enter 열기·다음·없음), 문제만(편집 중 꺼짐), 개수·마지막 갱신·"갱신 안 됨" 띠, 숨김·잘림 안내, 빈 상태, 저장 지도 편집(조회자·전체 지도 없음, 초안 끌기·자동으로 되돌리기·version 저장·저장됨·충돌과 다시 읽기·실패), ko 누락 키 없음(`topology/TopologyView.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-418 | (C-322, SEC-131) 옆 패널: 장비(상태 기호·글자·주소·벤더·알림·위치와 전산실·랙 링크·링크 목록·장비 화면), 미등록 이웃(관리자에게만 등록 바로가기), 링크(멤버마다 양 끝·인터페이스 링크·속도·트래픽·사용률·오류·down 수·한쪽 관측·감시하는 끝의 1시간 차트), 읽는 중·실패, 이름은 텍스트로만 | 컴포넌트 | C-322, SEC-131 |
+| T-UI-419 | (C-322) 노드·묶음을 말로(유형·상태·알림·평행·down 멤버·한쪽 관측·오래됨, 한쪽 관측은 모든 멤버가 그럴 때만)와 범례(상태마다 기호·선과 지도 위 개수) | 컴포넌트 | C-322 |
+| T-UI-420 | (C-322, SEC-131) 사이트 나무(전산실 상태 기호·글자·랙 수·다운·경고 수·현재 전산실·링크)와 항목 패널(제목·상태·U·면·지표·메모·장비 화면)(`facility/FacilityParts.test.tsx`) | 컴포넌트 | C-322, SEC-131 |
+| T-UI-421 | (C-322) 전산실 폼: 서버 전 검사(필수·정수 범위·길이·제어 문자), 서버 필드 거부(이름 중복 `taken`·겹침·격자 밖·랙 밖·폼에 없는 필드도 한 줄), 버전 충돌과 다시 읽기·실패, 묻고 나서 지우기, 장착할 장비 찾기(결과 이름은 텍스트로만) | 컴포넌트 | C-322 |
+| T-UI-422 | (C-322) CSV 가져오기: 먼저 확인(dry run) 개수·줄별 결과와 사유, 할 일이 있는 확인 뒤에만 적용, 1MB 넘는 파일 거부, 요청 실패, 모든 거부 사유를 말로(모르는 것도), 409 `version_conflict`·필드 거부의 결과 변환 | 컴포넌트 | C-322 |
+| T-UI-423 | (C-322) 토폴로지 응답 변환: 노드(종류·상태·위치·이웃 수집 시각)·링크(끝·상태·한쪽 관측·멤버·down 수)·지도 참조·임계값·링크 상세(`topology/model/wire.test.ts`) | 단위 | C-322 |
+| T-UI-424 | (C-322) 전산실 응답 변환: 랙 앞면 방향·상면도(랙·구조물·버전)·지표 → 핵심 수치·랙 항목(대상 entity·label·hidden·deleted)(`facility/model/wire.test.ts`) | 단위 | C-322 |
+| T-UI-425 | (C-322, SEC-131·133) 토폴로지 라우트(API 스텁): 조회자 개수·편집 없음, `?node=`·`?link=` 패널과 링크 상세, 배치 저장 PUT(이름·설명·범위·version 유지, 배치 키), `version_conflict` 안내, 없는·형식 오류 지도, 새 지도 POST 본문, 설정의 범위 표시·묻고 지우기(DELETE `?version=`), 이름 중복, 이름은 텍스트로만(`topology/TopologyPage.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-426 | (C-322, SEC-131) 전산실 라우트(API 스텁): 사이트 나무와 가장 나쁜 전산실 미리보기(조회자 편집 없음), 새 사이트 POST 본문(빈 값 없음), 묻고 사이트 지우기(`?version=`), 전산실 이름·개수·상태·`?rack=` 옆 패널, 키보드 랙 이동 PUT(번호 방향·메모 유지, 랙 version), 충돌 안내, 묻고 전산실 지우기 후 개요로, 랙 화면(항목 패널·장착 POST 본문·묻고 항목 빼기), 없는 전산실·형식 오류 랙, 이름은 텍스트로만(`facility/FacilityPages.test.tsx`) | 컴포넌트 | C-322, SEC-131 |
+| T-UI-427 | (C-322) 뷰 위젯(API 스텁): 토폴로지(전체·문제만·지도 id로 묻기·지운 지도 "삭제됨"), 상면도(지운 전산실 "삭제됨"), 랙 여러 개(지운 랙만 "삭제됨"), 상태 격자(종류·필터·정렬을 질문에, 종류 이름), 위젯 패널의 지도·전산실("사이트 / 전산실")·랙 고르기(전산실별, 중복 없음, 최대 4, 이름으로 빼기)(`custom-dashboards/widgets/ViewWidgets.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-428 | (C-322) 장비 화면 헤더의 위치 줄(사이트/전산실/랙·U 범위·랙 화면 링크, 없으면 "랙에 없음", 읽기 실패면 표시 없음)과 "지도에서 보기"(`network/DevicePage.test.tsx`), 미등록 이웃 등록 바로가기 `?register=` 주소 미리 채우기·닫으면 주소에서 지움·잘못된 값 무시(`network/admin/AdminNetworkPage.test.tsx`) | 컴포넌트 | C-322 |
+| T-UI-429 | (C-322, SEC-133) 등록: 라우트 5개의 경로·소유·viewer 권한·메뉴 밖·지연 로드와 텍스트 묶음, 대시보드·TV의 topology 묶음, 지도·전산실 바꾸기 = operator, 감사 이벤트 3종·대상 종류 6종의 en·ko 말, topology 텍스트 en·ko 키 같음(`topology/registration.test.ts`) | 단위 | C-322 |
+| T-E2E-topo-1 | (C-322) 운영자가 폼으로 저장 지도(이름으로 찾은 장비 2대, 미등록 이웃 끔)를 만들고 그 지도로 옮겨 가며, 그림 = 그 지도의 응답, 저장된 범위 = API, 묻고 지우면 404(`ui/e2e/specs/topology.spec.ts`) | E2E | C-322 |
+| T-E2E-topo-2 | (SEC-133 UI 몫) 조회자: 전체·저장 지도 어디에도 편집·새 지도·설정 없음, 서버도 쓰기 403 | E2E | SEC-133 |
+| T-E2E-topo-3 | (SEC-131 UI 몫) XSS 장비와 그 LLDP 이웃 이름이 지도·옆 패널·찾기에서 텍스트로만(주입 요소·실행 0) | E2E | SEC-131 |
+| T-E2E-topo-4 | (C-322) 옆 패널을 연 지도의 axe 치명 위반·대비 0, 밝은·어두운 테마 | E2E | C-322 |
+| T-E2E-topology-40~46 | (C-322) `docs/05` §2.13 항목 1~7(`ui/e2e/required/topology.yaml`, 확인 `required/viewsChecks.ts`): 그림 = 받은 응답 = 같은 질문의 API·라우터–방화벽 묶음 멤버 2, 키보드로 장비·링크 패널과 링크 상세 = API, 찾기·문제만이 URL에, 저장 지도 범위만, 운영자 키보드 이동·version 저장·충돌 안내, 장비 헤더 위치·지도에서 보기, 1366×768·ko·어두운 테마·XSS 장비 | E2E | C-322, SEC-131 |
+| T-E2E-facility-1 | (SEC-133 UI 몫) 조회자: 개요·전산실·랙에 추가·가져오기·편집·설정 없음, 키보드로 항목이 움직이지 않음, 서버도 쓰기 403(`ui/e2e/specs/facility.spec.ts`) | E2E | SEC-133 |
+| T-E2E-facility-2 | (SEC-131 UI 몫) 사이트·전산실·랙·항목의 이름·라벨·메모가 마크업 시드여도 개요·전산실·랙·랙 위젯에서 텍스트로만 | E2E | SEC-131 |
+| T-E2E-facility-3 | (C-322) 랙을 옆에 연 전산실과 랙 화면의 axe 치명 위반·대비 0, 밝은·어두운 테마 | E2E | C-322 |
+| T-E2E-facility-4 | (C-322) 운영자가 설정에서 랙과 사이트를 묻고 나서만 지우고(묻는 동안 그대로), API에서 사라짐 | E2E | C-322 |
+| T-E2E-facility-40~47 | (C-322) `docs/05` §2.14 항목 1~8(`ui/e2e/required/facility.yaml`): 나무 = 사이트 응답·미리보기, 상면도 = 전산실 응답·옆 실장도, 실장도 = 랙 응답·항목 패널·포트, 운영자가 화면으로 사이트·전산실·랙을 만들고 장비를 찾아 장착(상태 = API), CSV 확인(쓰기 0)·적용, 위젯 4종 = API·지운 랙 "삭제됨", TV 모드(셸 없음·시계·갱신)·`/dashboards/tv`, 1366×768·ko·어두운 테마 | E2E | C-322 |
+
+### A.31 DBM v1 빈 곳 (ADR-0011 C-323)
+
+예약 범위: T-SV-420~449, T-SV-169, T-SOAK-002. 서버 코어·API·템플릿 T-SV-420~429, 수집기 T-SV-430~439(438·439 미사용), APM 연결 T-SV-169·T-SV-440(441~444 미사용, 예약 해제), 화면용 조회 API T-SV-445~449, DBM soak T-SOAK-002a~e.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-420 | (C-323) DB 알림 템플릿 6종 + 계획 비용 변화 버전 2(`alert/templates/DefaultTemplatesTest`): 복제 중단(MySQL I/O·SQL 스레드, PG WAL 수신, SQL Server 데이터 이동·복제본 연결)·SQL Server DB 상태·가용성 그룹·활동(Datadog SQL Server 권장 모니터 6종)·역할 변경·새 고영향 권장 사항의 부분마다 수동·서버 범위·no_data 무시·임계값·시간/공간 집계·묶음, 부분 전수. 템플릿 수 35 + NDM(`AlertApiInputTest`) | 단위 | C-323 |
+| T-SV-421 | (C-323) 부분이 여럿인 서버 템플릿(`alert/AlertTemplatesIT`, 실제 PG): 부분마다 규칙 1개(쿼리 메트릭으로 구분, 이전에는 첫 부분만 만들어짐), 다시 적용하면 `exists`, 서버 템플릿 상태 created | 통합 | C-323 |
+| T-SV-422 | (C-323) 계획 비용 변화 시리즈(`dbm/DbmCoreTest`): 비율 점의 `query_signature`·`database`(그 쿼리 통계의 DB)·`db_entity`, 다음 1시간의 통계 폴링은 0, 그 뒤 없음. T-SV-157d는 옛 카운터와 비율 점을 함께 단언 | 단위 | C-323 |
+| T-SV-423 | (C-323) 복제 역할(`dbm/DbmCoreTest`): 첫 역할 기준선(0), 바뀌면 새 역할로 `db_role_changes` 1, 다음 0, standby·secondary = replica, 모르는 역할 무시 | 단위 | C-323 |
+| T-SV-424 | (C-323) DB 알림 링크(`alert/template/DeepLinksDatabaseTest`): `db_entity` 묶음 → DB 화면, `query_signature`도 → 쿼리 화면, ±15분·`alert=`, 부호 없는 10진이 아니면 링크 없음 | 단위 | C-323 |
+| T-SV-425 | (C-323) 역할 이름 정규화(`integrations/spi/dbm/DbRolesTest`): primary·master·source / standby·replica·secondary·slave·Oracle STANDBY 3종 / writer·reader·mixed / 그 밖 null | 단위 | C-323 |
+| T-SV-426 | (C-323) PostgreSQL 순차 스캔 누락 인덱스(`api/databases/SeqScanIndexesTest`): 1만 행 이상·추정 행 10% 이하인 Filter Seq Scan → `missing_index`(source `seq_scan`), 등호 열 먼저, 테이블·열 조합별 쿼리 묶음, 10만 행·순차 비율 0.5 이상 warning, 작은 테이블·비선택적 필터·필터 없는 스캔·인덱스 스캔 없음. Filter 열 추출(형 변환·괄호·별칭·LIKE·IN·IS) | 단위 | C-323 |
+| T-SV-427 | (C-323) 권장 사항 모니터(`api/databases/DbmRecommendationMonitorTest`): 종류·심각도별 개수, 사라진 조합 0 한 번, 새 warning·critical 수(첫 실행 기준선, info 제외), 종류마다 매 실행, 권장 사항 정체 | 단위 | C-323 |
+| T-SV-428 | (C-323) V041 종단(`dbm/DbmCoreIT`, 실제 서버·CH·PG): 역할 기준선이 `dbm_roles`에서 이어져 재기동(코어 forget) 뒤 장애 조치 = 구성원별 `role_change` 이벤트(클러스터), `db_role_changes` 1, `/dbm/events`·`/dbm/cluster`·`/dbm/summary`의 역할·클러스터 / 계획 기준선 `dbm_plan_baselines` → 재기동 뒤 5배 계획 = `plan_cost_change` 이벤트(서명·두 계획·비용·비율), 태그 비율 점, 이벤트 API / `dbm_table_stats` + Filter Seq Scan 계획 → 권장 사항 `seq_scan`, 모니터 실행 → `db_recommendations`·`db_recommendations_new` | 통합 | C-323 |
+| T-SV-429 | (C-323) DB 권장 규칙(`dbm/DbmCoreIT`): 관리자 목록(db_* 템플릿, 계획 비용 변화·새 권장 사항은 recommended=false)·적용(부분마다 규칙, 복제 중단 5개)·재적용 0, 조회자 403 | 통합 | C-323 |
+| T-SV-430a | (C-323) SQL Server 가용성·복제 시리즈(`integrations/collectors/sqlserver/SqlServerCollectorUnitTest`): 그룹별 AG 동기화 건강 `sqlserver_ao_ag_sync_health{ag}`(dm_hadr_availability_group_states), 복제본별 주 복제본 표지 `sqlserver_ao_is_primary_replica{ag,replica}`, `sqlserver_database_sync_with_backup`은 게시·병합 게시·배포 DB만, `Failed Auto-Params/sec`(SQL Statistics 카운터), 로컬 복제본의 `db_role`(primary·secondary·resolving·mixed, 로컬 복제본 없으면 사실 없음) | 단위 | C-321, C-323 |
+| T-SV-430b | (C-323) 단독 SQL Server(`SqlServerCollectorIT`, SQL Server 2022): `sqlserver_ao_*`·`db_role`·`sync_with_backup` 없음, DB 상태·차단 프로세스 그대로, `sqlserver_failed_auto_param_attempts` 증가 ≥ 0이고 단순 매개변수화가 거절한 문장 7종에 대한 서버 자체 증가 이상 | 통합 | C-321, C-323 |
+| T-SV-431a | (C-323) SQL Server 누락 인덱스 행 → DBM 코어 제안(`SqlServerCollectorUnitTest`): `[db].[schema].[table]`에서 DB·스키마·표, 대괄호 목록에서 등호·부등호·포함 열(`]]`는 `]`), seeks·scans·비용·영향, 표나 키 열이 없는 행 제외, 사실 문장 불변 | 단위 | C-306, C-323 |
+| T-SV-431b | (C-323) 누락 인덱스 종단(`SqlServerCollectorIT`): `dbo.orders(amount)` 인덱스가 필요한 조회 → 스냅숏 제안(DB shop·dbo·orders·등호 amount·포함 status·seeks·비용·영향 0~100), 모든 제안이 표·키 열을 가짐, 개선 척도(비용 × 영향 × 사용) 큰 순 → 권장 사항 `missing_index`(`detail.source = optimizer`) | 통합 | C-306, C-323 |
+| T-SV-432a~d | (C-323) 엔진별 `db_role` 사실: a MySQL(`MysqlCollectorUnitTest`) Aurora `REPLICA_HOST_STATUS` 자기 행(`@@aurora_server_id`)이 `MASTER_SESSION_ID`면 writer, 아니면 reader / b Oracle(`OracleCollectorUnitTest`) `V$DATABASE.DATABASE_ROLE` 소문자·밑줄(PRIMARY·PHYSICAL/SNAPSHOT/LOGICAL STANDBY·FAR SYNC), 모르면 없음 / c MySQL 8.4·5.7(`MysqlCollectorIT`) 복제본 상태 행 없는 서버 primary / d Oracle 23ai(`OracleCollectorIT`) primary | 단위·통합 | C-321, C-323 |
+| T-SV-433a~c | (C-323) MySQL JSON 계획 형식 2(8.3+, 9.x 기본): a(`dbm/text/PlanDocumentsTest`, 8.4 실캡처) 연산·조건·쿼리 문장의 리터럴 마스킹, 리터럴·비용·추정 행이 달라도 같은 서명·접근 경로가 바뀌면 다른 서명, 중첩 조인 노드 표(연산·표·인덱스·행·비용), `query_plan` 감싸개 유무 / b(`MysqlCollectorUnitTest`) 추정치: 형식 1 `query_cost`(행 없음), 형식 2 루트의 `estimated_total_cost`·`estimated_rows`(중첩 입력 무시), 못 읽는 문서는 없음 / c(`MysqlCollectorIT`, 8.4) 서버의 형식 2 문서 마스킹·노드, 형식 1 단계 없는 절차 + 전역 `explain_json_format_version = 2`에서 수집기 계획 표본의 비용·행·노드 | 단위·통합 | C-306, C-323 |
+| T-SV-434a·b | (C-323) Oracle 인덱스 사용 추적(팩 아님, `ALTER INDEX … MONITORING USAGE` 안 씀): a(`OracleCollectorUnitTest`) `DBA_INDEX_USAGE`·`V$INDEX_USAGE_INFO` 허용 목록·12.2부터 GRANT(SYSDBA·RDS, 11.2·12.1 없음), 사용 행 없는 인덱스는 추적 켜짐 + 가동 7일 이상 + 목록 미절단일 때만 0 아니면 모름 / b(`OracleCollectorIT`, 23ai) 추적 횟수·상태 사실, 사용 행 있는 인덱스의 횟수, 젊은 인스턴스는 모름(거짓 미사용 권장 없음), 11g는 `oracle_index_usage_unavailable`, 계정은 인덱스를 바꾸지 않음 | 단위·통합 | C-298, C-306, C-323 |
+| T-SV-435 | (C-323) MySQL 대상 다운·회복(`MysqlCollectorIT`, 8.4·5.7, 공용 단언 `collectors/DbmRestart`): 옛 세션은 끊긴 연결 또는 시간 초과 뒤 무효 세션(실행기가 어느 쪽이든 재연결), 다운 중 접속은 연결 단계 실패(백오프), 비밀번호 없음, 기동 뒤 소비자가 다시 켜지면(설치 SQL 이벤트, 그 전엔 `mysql_consumer_disabled`) 항목 상태가 이전과 같음, 음수 증가·중복 시리즈 없음, uptime 재시작, digest당 1행 | 통합 | C-295, C-306, C-323 |
+| T-SV-436 | (C-323) SQL Server 2022 다운·회복(`SqlServerCollectorIT`): T-SV-435와 같은 판정, 기동 뒤 모든 항목 사용 가능, 쿼리 지표는 문장당 1행 | 통합 | C-295, C-306, C-323 |
+| T-SV-437 | (C-323) Oracle 23ai 다운·회복(`OracleCollectorIT`): T-SV-435와 같은 판정, 모든 항목 사용 가능, `db_role` 유지 | 통합 | C-295, C-306, C-323 |
+| T-SV-169 | (C-306, C-323) APM ↔ DBM 연결률(`dbm/DbmApmLinkIT`, 실제 서버·CH·PG + PostgreSQL 17 대상 + 실제 에이전트를 단 shop-boot3 2개): 두 앱의 요청 묶음과 연결 잡 뒤 `db_target`이 그 DB인 에이전트 문장의 90% 이상이 그 DB의 쿼리 서명에 연결, `[c306-link-rate] rate= linked= total= causes=`(원인은 not_in_db_stats·unparsed·truncated·normalization_mismatch·other 이름과 수만) | 통합 | C-306, C-323 |
+| T-SV-169a | (C-323) 연결률 사슬 전제(`DbmApmLinkIT`): API로 등록한 대상(설치 SQL은 superuser)이 앱 시작 전 `pg_query_metrics` ok, 두 앱 접속, 에이전트가 보는 주소를 별칭으로 병합하면 두 서비스가 같은 대상 | 통합 | C-306 |
+| T-SV-440 | (C-323, T-SV-166 보강) 두 앱 한 쿼리(`DbmApmLinkIT`): 두 앱이 부르는 문장은 서명 하나, 쿼리 상세 services에 두 앱(각자 sql_id), `/dbm/services`에 둘 다(관계만 아님·queries·calls > 0), 앱마다 `dbm-links`가 같은 서명 | 통합 | C-306 |
+| T-SV-445a·b | (C-323) 쿼리 묶음: a(`api/databases/DbmExploreParamsTest`) `group_by` none·없음은 평평한 목록, 서로 다른 키 최대 3개(database·user), 400 `filter_invalid` detail unsupported_value·duplicate_key·too_many_keys / b(`dbm/DbmExploreIT`, 실제 CH·PG) 묶은 평평한 목록은 쿼리·묶음당 1행, `dbm/query-groups`의 합계·서로 다른 쿼리 수·share·top(per_group)·more·기타 묶음(마지막)·정렬·limit·`meta.truncated`, 나쁜 값 400 | 단위·통합 | C-306, C-323 |
+| T-SV-446a·b | (C-323) 샘플 탐색(`dbm/samples`): a(`DbmExploreParamsTest`) wait_group·state 닫힌 목록, top·top_by·sort 검증, 시계열 step(최대 120칸, 10초 배수, 10초 이상) / b(`DbmExploreIT`) 두 스냅숏의 total, 경과 p50·p75·p90·p99 정확값, 패싯 7종(client 마스킹), top, 필터, series 합 = total | 단위·통합 | C-306, C-323 |
+| T-SV-447 | (C-323) 호출 서비스 가산(`DbmExploreIT`): 연결된 앱의 DB 쪽 calls/s, 앱 요청/초·오류율·평균 지연, 기간 안 최신 배포, 관계만 있는 앱은 APM 값 null | 통합 | C-306, C-323 |
+| T-SV-448 | (C-323) 교착 그래프 종단(`DbmExploreIT`): SQL Server `xml_deadlock_report` → 단건 상세의 `graph`(목록은 null), MySQL 텍스트 보고서는 null, 응답에 센티널 원문 0 | 통합 | C-306, C-323 |
+| T-SV-449a~d | (C-323) 교착 그래프 해석(`api/databases/DeadlockGraphsTest`): a 2 프로세스 그래프(희생자·생존자·자원의 소유·대기·waiter → 자원 → owner 간선) / b 잘린 보고서·깨진 문서·다른 엔진 문서는 예외 없이 null / c XXE(외부·매개변수 엔터티·엔터티 확장이 있는 DOCTYPE)는 null, 외부 접근 없음 / d 상한 프로세스 32·자원 64·간선 256과 `truncated` | 단위 | C-306, C-323 |
+| T-SOAK-002a~e | (C-306, C-323) DBM soak(`soakTest -Psoak.dbm=postgres,mysql`, `test/soak` `DbmSoak`·`DbmVerdicts`): a(매 실행 불변식) 대상마다 API 등록·수집·표본·통계 행 / b 감시 계정 세션 ≤ 계정 상한(PG 5·MySQL 3)이고 마지막 1/3 최대 ≤ 처음 1/3 최대 / c 서버 `io.argos.server.dbm.`·`integrations.` 히스토그램 기울기 ≤ +50 KB/h / d 감시 문장 시간 ≤ 벽시계 1%(한 코어 CPU 몫의 상한 근사). b~d는 전용 장비 24시간 이상만 PASS/FAIL, 그 밖은 값과 함께 INVALID. e(`DbmVerdictsTest`, 단위) 옵션 파싱·유효 실행 PASS·누수 FAIL·짧은 실행 INVALID | soak·단위 | N-18, C-306, C-323 |
+
+### A.32 DBM CloudWatch: Aurora·RDS 호스트 지표·RDS 이벤트 (`docs/21` §5.4, SEC-100)
+
+예약 범위: T-SV-450~469, T-UI-450. 자동 시험은 실제 AWS를 부르지 않는다(testFixtures `io.argos.server.testing.aws.FakeAwsServer`: SigV4 서명을 검증하는 127.0.0.1 가짜, CloudWatch RPC v2 CBOR·RDS/STS Query, 결함 주입).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-450a~d | (`integrations/aws/AwsRulesTest`) a 액세스 키 id는 AKIA만(임시 ASIA 거부)·비밀 40자·오류에 비밀 없음 / b 역할 ARN은 리전 파티션, external id는 역할과만, auth·간격 60~3600 / c 인스턴스 식별자는 RDS 인스턴스 엔드포인트에서, 클러스터·프록시 엔드포인트면 직접 입력 / d DSN-02-22 대상 리전 엔드포인트만(aws·aws-cn·aws-us-gov), isolated 파티션 거부 | 단위 | SEC-100 |
+| T-SV-451a·b | (`AwsFailureTest`) AWS 오류 코드 → 이유 코드(스로틀·만료·시계·인증·거부·AssumeRole·없음·기타), 상세 한 줄 200자·키 id 가림, 이유마다 영어 힌트와 상태 | 단위 | SEC-100 |
+| T-SV-452 | (`CloudWatchPollerTest`) 지표 계획: RDS PostgreSQL은 저장 공간·복제 지연·PG 지표, Aurora는 로컬 저장 공간·ms 복제 지연, db.t*는 크레딧, 클래스 메모리 | 단위 | C-301 |
+| T-SV-453a·b | (`CloudWatchPollerTest`) 창의 분마다 지표당 게이지 1점(배율, 여유 저장 공간·메모리 %·용량 게이지, `db_entity` 라벨)과 사실 / 늦게 온 분은 다음 주기에, 같은 분은 두 번 쓰지 않음, 재기동 뒤 저장된 마지막 점이 채우기 한계 | 단위 | C-301 |
+| T-SV-454a·b | (`CloudWatchPollerTest`) RDS 이벤트는 엔터티마다 한 번 저장 + 분류 카운터, 다시 읽어도 중복 없음 / Aurora 클러스터 담당이 클러스터 볼륨 지표·writer 사실, 다른 구성원은 인스턴스 지표만 | 단위 | C-301 |
+| T-SV-455 | (`CloudWatchPollerTest`) DescribeDBInstances·DescribeEvents 거부는 경고이고 지표는 계속, 데이터 없음 경고, 인스턴스 없음·GetMetricData 실패는 실패 | 단위 | C-301 |
+| T-SV-456a·b | (`CloudWatchRunnerTest`) 정상 주기: 점 쓰기, 항목 `cloudwatch` ok·사실, `argos_integration_status{item=cloudwatch}` 0, 자기 리전 접근 / 실패: 위험·이유·힌트·게이지 2, 간격과 백오프 중 긴 쪽 뒤 재시도, 클라이언트 다시 열기, 회복, 비밀 없으면 `secret_unavailable` | 단위 | C-301, SEC-100 |
+| T-SV-457 | (`CloudWatchRunnerTest`) 비용 상한: 대상·서버 하루 지표 상한을 넘으면 다음 UTC 날까지 요청 없이 `aws_cost_limit` 경고 | 단위 | C-301 |
+| T-SV-458 | (`CloudWatchRunnerTest`) Aurora 클러스터마다 클러스터 지표 담당 하나, 멈춘 설정은 폴링·건강 없음 | 단위 | C-301 |
+| T-SV-459a·b | (`CloudWatchTesterTest`) 접속 시험 4단계 ok(계정·ARN, 인스턴스 사실, CPU 15분, 이벤트) / 자격 증명 실패면 나머지 SKIPPED, 이벤트 거부·데이터 없음 경고, 인스턴스 없음 실패 | 단위 | C-301 |
+| T-SV-460a·b | (`testing/aws/FakeAwsCodecTest`) 가짜의 SigV4 서명 키(AWS 문서 예시 벡터)·Authorization 해석 / CBOR RFC 8949 벡터·무한 길이·왕복·태그 1 시각 | 단위 | C-301 |
+| T-SV-461 | (`integrations/embedded/aws/SdkAwsGatewayIT`, 실제 SDK 대 가짜) 호출자 신원·DescribeDBInstances·DescribeDBClusters(Query XML)·GetMetricData(RPC v2 CBOR, 페이지)·DescribeEvents, 요청마다 대상 리전·서비스의 SigV4, 비밀은 전송 안 함 | 통합 | C-301, SEC-100 |
+| T-SV-461r | (`RealAwsAccountIT`, 사람 확인) `ARGOS_TEST_AWS_REGION`·`_DB_INSTANCE`·`_ACCESS_KEY_ID`·`_SECRET_ACCESS_KEY`(또는 `_AUTH=instance_role`, 선택 `_ROLE_ARN`·`_EXTERNAL_ID`·`_PROXY`)가 있을 때만 실제 계정에 접속 시험 4단계 ok·warning, 없으면 사유와 skip | 통합(사람) | C-301 |
+| T-SV-462 | (`SdkAwsGatewayIT`) 스로틀은 SDK 재시도(시도 3회) 뒤 `aws_throttled`, 거부·무효 키·틀린 비밀·5xx·닫힌 포트가 각 이유로(작업·AWS 코드만) | 통합 | C-301 |
+| T-SV-463 | (`SdkAwsGatewayIT`) external id가 있는 AssumeRole: 세션 자격 증명(세션 토큰 전송)으로 CloudWatch·RDS 서명, 틀린 external id `aws_assume_role_failed`, 만료 세션 `aws_credentials_expired` 뒤 새 클라이언트 | 통합 | C-301, SEC-100 |
+| T-SV-464 | (`CloudWatchCollectionIT`, 실제 서버·PG·CH + 가짜, `argos.testing.aws-endpoint`) CloudWatch 대상 생성 201(`secret_set`·가린 키 id, `secret_enc` `v1:` 봉투), 1분 안에 `aws_rds_*`가 DB 엔터티의 범용 메트릭(중복 0), 항목 `cloudwatch` ok·사실, DB 접속은 실패해도 CloudWatch는 계속 | 통합 | C-301, SEC-100 |
+| T-SV-465 | (`CloudWatchCollectionIT`) RDS 이벤트 → `/dbm/events?type=aws_event`(category·message) 한 번 | 통합 | C-301 |
+| T-SV-466a~c | (`CloudWatchCollectionIT`) a 검증 400(자체 운영·리전 없음·비밀 없음·키 id 형식·인스턴스 못 정함) / b `POST /targets/test-cloudwatch` ok 4단계·계정, 틀린 비밀 `aws_auth_failed`·힌트, 감사 / c 같은 키 id면 저장 비밀 유지·새 키 id는 `required_for_key_change`, GetMetricData 거부 → 위험 `aws_access_denied`·힌트에 권한 이름, 제거 → 행·항목 없음. 끝에 로그·감사·가짜 요청에 비밀 0 | 통합 | C-301, SEC-100 |
+| T-SV-467a~c | (`api/databases/ManagedRecommendationsTest`) `disk_queue_depth` 1시간 평균 ≥ 5 warning·≥ 20 critical(10분 이상) / `low_storage` 여유 < 20% warning·< 10% critical, 자동 조정 여유면 한 단계 낮춤 / CloudWatch 수치 없는 DB는 없음 | 단위 | C-306 |
+| T-SV-468a·b | (`alert/templates/AwsTemplatesTest`) `db_aws_resources` CPU 80/90%·여유 메모리 10/5%·여유 저장 공간 20/10%(15분, `db_instance`·`db_entity`) / `db_aws_events` failover·failure·low_storage 10분 > 0 위험. 템플릿 수 37 + NDM(`AlertApiInputTest`), 키 목록(`DefaultTemplatesTest`) | 단위 | C-306 |
+| T-SV-469a·b | (archTest `integrations/aws/AwsSdkRulesTest`) SDK는 `integrations.embedded.aws`에만, 클라이언트 메서드는 읽기 호출(GetMetricData·Describe 3종·GetCallerIdentity)만 / 위반 픽스처(어댑터 밖 SDK, `RdsClient.rebootDBInstance`)가 잡힘 | 아키텍처 | SEC-100, DSN-02-22 |
+| T-UI-450a~d | (`ui/src/features/admin/integrations/AdminIntegrationsPage.test.tsx`) a 새 RDS 대상 폼의 CloudWatch 묶음(방식 선택·비밀 type=password·IAM 정책·접속 시험 단계·사실·이유) / b 수정: 저장 비밀 유지(키 id 안 보냄), 새 키 id면 비밀 없이 저장 막음, 끄면 `remove` / c 요청 본문(빈 값 안 보냄, 자체 운영엔 없음) / d 관리형 DB 권장 사항 근거 키의 표시 종류(`features/databases/dbm/adapters.test.ts`) | 컴포넌트·단위 | C-301, SEC-100 |
+| T-SEC-100e~h | (`security/integrations/CloudWatchCredentialSecurityTest`, 실제 로그인 세션) e 조회자·운영자 403·익명 401(test-cloudwatch, AWS 요청 0) / f 비밀 키 쓰기 전용: 응답(키 id는 가린 형태만)·`integration_cloudwatch` 열·감사·서버 로그·AWS 요청에 시드 0, 열은 `v1:` 봉투 / g 다른 대상 행으로 복사한 봉투는 열리지 않음 → 409 `secret_unavailable`, 서명 0 / h 저장 비밀은 자기 키 id로만: 다른 키 id + 비밀 없음 → 400 `required_for_key_change`, AWS 요청 0 | 보안 | SEC-100 |
+
+### A.33 DBM 화면 빈 곳과 E2E 실행 전환 (ADR-0011 C-323, `docs/21` §8·§9)
+
+예약 범위: T-UI-430~449(쓴 것 430~445), T-E2E-dbm-7~29(쓴 것 7~14), 필수 요소 T-E2E-dbm-30~53. Vitest의 HTTP 경계는 `test/apiStub.ts`, 응답은 생성 타입(`DbmWire`)으로 맞춘 `features/databases/testing/dbmC323Fixtures.ts`(클러스터·역할 변경·이벤트·쿼리 묶음·샘플 탐색·호출 서비스·교착 그래프). E2E는 스택 시드 (f)의 PostgreSQL 대상(A.26)에서 화면 = 페이지가 받은 응답 = 같은 질문의 API(`ui/e2e/required/dbmChecks.ts`). 시드가 못 만드는 것(SQL Server 교착 그래프, 클러스터 장애 조치·역할 변경, 발화한 DB 알림)은 사유와 함께 컴포넌트 시험으로 증명한다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-430 | (`features/databases/dbm/c323.test.ts`) 목록 클러스터 묶음 `nestClusters`: 닫힘은 클러스터 한 행(구성원 숨김), 열면 구성원이 바로 아래(깊이 1·부모 id), 정렬은 최상위끼리·구성원끼리, 값 없는 행은 끝 | 단위 | C-323 |
+| T-UI-431 | (`c323.test.ts`) 역할 개수(writer·reader 등, 모름 제외)·쓰기 역할 판정·구성원 순서(쓰기 먼저)·최근 역할 변경(24시간, 자기 또는 클러스터) | 단위 | C-323 |
+| T-UI-432 | (`c323.test.ts`) 교착 그래프 배치 `layoutDeadlock`: 프로세스·자원 노드 위치, 간선 순서(대기 프로세스 → 자원, 자원 → 소유 프로세스, 잠금 모드), 중복 간선 제거, 모르는 노드 간선 버림, 순환 프로세스 | 단위 | C-323, SEC-60 |
+| T-UI-433 | (`c323.test.ts`) 권장 사항 근거: 순차 스캔 키(살아 있는 행·추정 행·순차 스캔 수·읽은 행·인덱스 스캔·순차 비율은 백분율·쿼리 서명 목록), 출처(`optimizer`·`seq_scan`·`cloudwatch`), 있는 종류만(`presentKinds`, 모르는 새 종류 포함) | 단위 | C-323 |
+| T-UI-434 | (`c323.test.ts`) 묶음 키 URL 값 해석(최대 3개·중복·모르는 키), 이벤트 종류 필터(최신 먼저), 샘플 필터 유무 | 단위 | C-323 |
+| T-UI-435 | (`dbm/DatabaseC323.test.tsx`, 앱 전체 + API 스텁) DB 목록: 클러스터 한 행 + 역할 개수(`1 writer · 1 reader`), 펼치면 구성원 행(깊이 1·부모)과 각자 역할 배지, 다시 접힘 | 컴포넌트 | C-323 |
+| T-UI-436 | (`DatabaseC323.test.tsx`) DB 머리: 역할·클러스터 링크·구성원(쓰기 먼저, 현재 인스턴스 표시)·최근 역할 변경 → 이벤트 탭 `etype=role_change`. 클러스터 없는 인스턴스는 역할만. XSS 클러스터 이름은 텍스트 | 컴포넌트 | C-323, SEC-60 |
+| T-UI-437 | (`DatabaseC323.test.tsx`) 이벤트 탭: 계획 비용 변화(이전 → 새 비용·×비율, 새 계획의 쿼리 링크 `plan=`)·역할 변경(다른 구성원 링크)·클라우드 이벤트(범주·메시지 텍스트), 종류 필터는 URL에 두고 다시 묻지 않음 | 컴포넌트 | C-323, SEC-60 |
+| T-UI-438 | (`DatabaseC323.test.tsx`) 상위 쿼리 묶음: `group=database,user` → `query-groups`(group_by·sort), 묶음 합계·쿼리 수·기타 묶음(펼침 없음), 펼친 상위 문장 링크, "모든 쿼리" → 목록이 database·user로 걸러지고 칩·지우기 | 컴포넌트 | C-323, SEC-60 |
+| T-UI-439 | (`DatabaseC323.test.tsx`) SQL Server 저장 프로시저 보기는 묶음과 함께 남고, 프로시저 보기에서는 태그 묶음이 비켜남 | 컴포넌트 | C-323 |
+| T-UI-440 | (`DatabaseC323.test.tsx`) 호출 서비스: 요청/초·오류율(5% 이상 경고)·지연·초당 호출·최근 배포(버전, 서비스 화면 링크 `/apps/{id}/stats/services`), 모르는 APM 값은 0이 아니라 줄표, 배포 없음 문구 | 컴포넌트 | C-323, SEC-60 |
+| T-UI-441 | (`DatabaseC323.test.tsx`) 샘플 탐색: 패싯 7종·개수, 패싯 클릭 → URL `wait=` + 요청 `wait_group`, 목록(최신 먼저, 샘플 페이지 링크 `ts=`), 시간별 막대·범례, 백분위(p90), 상위 값(`top`·`top_by`, 값 클릭 → 필터) | 컴포넌트 | C-323, SEC-60 |
+| T-UI-442 | (`DatabaseC323.test.tsx`) SQL Server 교착 그래프: 프로세스(희생자 표시)·자원 노드, 대기·소유 간선, 수집 문자열은 SVG `<text>`의 텍스트 노드(foreignObject 0), 프로세스·자원 표(순환 표시·쿼리 링크) | 컴포넌트 | C-323, SEC-60 |
+| T-UI-443 | (`DatabaseC323.test.tsx`) 권장 사항 탭은 0건이어도 있고 "없음 + 마지막 계산 시각", 순차 스캔 누락 인덱스의 출처·근거(백분율)·쿼리 링크, 새 종류(`disk_queue_depth`, CloudWatch 출처)와 종류 필터 | 컴포넌트 | C-323 |
+| T-UI-444 | (`DatabaseC323.test.tsx`) DB 알림 링크(`alert=`)로 연 쿼리 화면: 알림에서 왔다는 줄과 `/alerts?alert=` 링크 | 컴포넌트 | C-323 |
+| T-UI-445 | (`api/dbmC323.test.ts`) 조회 래퍼: `group_by`(서로 다른 키 최대 3개), `query-groups` 매개변수·top, 샘플 탐색(24시간 상한·필터·top·ms 시각, 패싯 없는 응답은 `invalid_response`), 클러스터·이벤트(90일 상한·ms 시각), 호출 서비스 최근 배포 시각 | 단위 | C-323 |
+| T-UI-446 | (`DatabaseC323.test.tsx`) 클러스터 없는 단일 인스턴스: 표를 먼저 그린 뒤 요약이 역할(`primary`)을 알려도 역할 열이 나타난다(나중에 생긴 열은 사용자가 숨기지 않았으면 보임) | 컴포넌트 | C-323 |
+| T-UI-447 | (`DatabaseC323.test.tsx`) 지표 탭: 엔진 지표 묶음이 6개를 넘으면 버튼 줄이 아니라 검색되는 목록 하나(1366 폭에서 가로 스크롤 없음) | 컴포넌트 | C-323 |
+| T-E2E-dbm-7 | (실서버, `specs/dbm.spec.ts`) 차단 요약의 근원 차단자 = 페이지가 받은 `/dbm/blocking`, 시드의 잠금 보유 세션이 같은 질문의 API에도 근원 차단자 | E2E | C-306, C-323 |
+| T-E2E-dbm-8 | 계획 탭이 목록의 문장으로 열리고 그 상세 응답의 계획 목록·첫 계획 트리 | E2E | C-306, C-323 |
+| T-E2E-dbm-9 | 호출 서비스 탭 = `/dbm/services` 응답(시드 대상은 APM 앱이 없어 빈 응답 → 없음 문구, APM 열은 T-UI-440) | E2E | C-306, C-323 |
+| T-E2E-dbm-10 | 설정 탭: 기본값과 다른 설정 행 수 = 응답, 시드의 `deadlock_timeout=200ms`가 다름 표시와 값, 같은 질문의 API 값 | E2E | C-306, C-323 |
+| T-E2E-dbm-11 | 권장 사항 탭: 0건이어도 탭·계산 시각, 항목 수·종류 = 응답, 같은 질문의 종류 집합 | E2E | C-306, C-323 |
+| T-E2E-dbm-12 | 샘플 탐색: 대기 묶음 패싯 = 응답, 대기 세션의 `lock` 클릭 → URL `wait=lock`·응답 샘플이 모두 lock, 시간별·백분위 보기, 첫 샘플 → 같은 세션의 샘플 페이지 | E2E | C-306, C-323, SEC-60 |
+| T-E2E-dbm-13 | APM SQL 통계의 쿼리 화면 링크 = `/apps/{id}/sql/dbm-links` 응답(시드 앱 문장은 DBM이 모르므로 0개, 있으면 그 서명만) | E2E | C-306, C-323 |
+| T-E2E-dbm-14 | 서버 DeepLinks 형식의 DB 알림 링크(`from`·`to`·`alert=`)로 연 쿼리 화면에 알림 줄·`/alerts?alert=` 링크. 스택은 DB 알림 규칙을 만들지 않으므로 발화는 서버 T-SV-424·T-SV-421과 T-UI-444 | E2E | C-306, C-323 |
+| T-E2E-dbm-30~53 | `required/dbm.yaml` 24항목(A.26 행 갱신): 목록 행·필터·역할 열, 탭·머리 역할·클러스터, 개요, 쿼리·묶음, 잠금 사슬, 차단·계획·설정, 수집 상태, 샘플 탐색, 호출 서비스, 권장 사항, 이벤트, 쿼리 화면, APM 링크, 알림 링크, 샘플 페이지, "지금" 갱신, 설치 SQL(관리자), 1366×768(목록 + 모든 탭). 8.2-8(장애 조치)·8.2-12(교착 그래프)는 소유 C-323 → `test.fixme`(T-UI-436·437·442) | E2E | C-306, C-323, SEC-60, F-U16 |
+
+### A.34 DESIGN-KR 시각 언어 v2 (ADR-0011 C-324, `docs/15` §13.2)
+
+예약 범위: T-UI-460~489(쓴 것 460~489, 2차는 471~489). 시각 회귀 기준 이미지는 이 절에 없다(PM이 `e2e:docker --update-snapshots`로 따로 만든다).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-460 | (`ui/src/styles/visualLanguage.test.ts`) 두 테마에서 바탕(`--color-canvas`)과 카드(`--color-bg`)가 구별(> 1.05:1)·경계 헤어라인 > 1.1:1, 이웃한 계열 1~7의 색상각 ≥ 30°, 주색 = 계열 1 색상, 어두운 테마의 바탕·카드·떠 있는 층·경계가 남색(색상각 200~235°, 파랑 > 빨강), 밝은 테마 크롬 잉크도 같은 남색. 글자 4.5:1·비텍스트 3:1·층 순서는 `styles/tokens.test.ts`가 두 테마 모두 | 단위 | F-U16 |
+| T-UI-461 | (`styles/tokens.test.ts`) 글꼴 스택: CSS `--font-sans` = `fontFamilies.sans`(Ant Design), 맨 앞 `Pretendard Variable`, 끝 `sans-serif`, 한글 글꼴(Apple SD Gothic Neo·Noto Sans KR·Malgun Gothic)은 `Segoe UI` 뒤·`system-ui` 앞, 한국어 자간 토큰(-0.01em·-0.02em)과 `:lang(ko) body`의 자간, `@font-face`·`url(`·원격 주소 0(C-169). 화면 제목 20px·KPI 26px | 단위 | F-U16, O-P03 |
+| T-UI-462 | (`visualLanguage.test.ts`) 패널 머리 띠: `.card__header`·`.dashboard-panel__head`·`.dashboard-charts__title`가 `min-height: var(--panel-head-h)`(44px)·아래 1px `--color-border`·좌우 `--panel-pad-x`, 촘촘한 카드·위젯 머리 40px, 제목은 모두 `--fs-title` | 단위 | F-U16 |
+| T-UI-463 | (`components/surfaces.test.tsx`) `PageHeader inlineDescription`: 제목 줄 한 줄 설명(`page-header--inline-description`), 글자 설명은 전체가 DOM과 `title`에, 노드 설명은 자기 툴팁, 기본 머리는 그대로 | 컴포넌트 | F-U16 |
+| T-UI-464 | (`charts/chartModel.test.ts`) `verticalFill`: 그림 상자 위→아래 그라데이션(위 알파 → 아래 알파), 그라데이션 없는 컨텍스트는 평균 알파 한 색 | 단위 | F-U16 |
+| T-UI-465 | (`chartModel.test.ts`) `lineFillApplies`: 실선 1~2개만 채움, 점선(한도·기준선)은 세지 않음, 막대·영역은 자기 채움, 실선 3개 이상·없음은 채우지 않음 | 단위 | F-U16 |
+| T-UI-466 | (`features/dashboard/tiles/DashboardTiles.test.tsx`) KPI 추이 `trendPaths().area`: 값이 이어진 구간마다 아래 끝까지 닫힌 모양(빈 분은 빈칸, D-09), 기준선은 채우지 않음, 점 하나는 채움 없음, 모든 칸에 채움이 선보다 먼저 그려짐 | 컴포넌트 | F-U01 |
+| T-UI-467 | (`state/theme.test.ts`) 벽 화면(키오스크·TV): 선택이 "시스템"이면 어둡게, 고른 밝게·어둡게는 그대로, 저장 값 불변, 끝나면 원래대로(두 번 끝내도 다른 화면에 영향 없음) | 단위 | F-U16, F-U21 |
+| T-UI-468 | (`visualLanguage.test.ts`) 리포트 인쇄 블록의 색 = 밝은 토큰(`colorTokens`), 바탕만 종이 흰색, 카드 경계 = `--color-border` | 단위 | F-U16 |
+| T-UI-469 | (`visualLanguage.test.ts`) 사용자 대시보드 위젯 본문 높이 = 행 높이 − (머리 40 + 간격 8 + 아래 여백 12 + 경계 2) | 단위 | F-U16 |
+| T-UI-470 | (`visualLanguage.test.ts`) TV·TV 레이아웃 바탕 `--color-canvas`, 대시보드 SLO 줄은 36px 띠 패널(경계·흰 바탕) | 단위 | F-U16 |
+| T-UI-471 | (`ui/src/styles/visualLanguageScreens.test.ts`, 2차) 대시보드 머리 두 줄: `.dashboard-header.page-header`의 줄 간격 0, `::after`가 `flex: 0 0 100%`·`order: 1`(줄 나눔), 설명 `order: 2`, 컨트롤 `order: 3` | 단위 | F-U16 |
+| T-UI-472 | (`features/dashboard/DashboardPage.test.tsx`) 차트 묶음의 첫 행이 구역 막대(`.dashboard-charts__head`): 이벤트 범례가 그 안에, 묶음 이름 글자("Time series")는 `aria-hidden`(묶음의 접근 이름과 중복 방지) | 컴포넌트 | F-U01 |
+| T-UI-473 | (`visualLanguageScreens.test.ts`) 좌측 메뉴 현재 항목: 바탕 `--color-ink-active`, inset 그림자 없음, `::before` 3px·반경 `0 2px 2px 0`·`--color-ink-accent`, 링크 `position: relative`, `forced-colors`에서 `Highlight` | 단위 | F-U16 |
+| T-UI-474 | (`visualLanguageScreens.test.ts`) XLog 선택 요약·목록 머리: 40px 띠, 아래 헤어라인, 음수 바깥 여백 = `.xlog-page__panel` 안쪽 여백, 좌우 안쪽 여백 같음, 제목 15px 700 | 단위 | F-U16 |
+| T-UI-475 | (`visualLanguageScreens.test.ts`) 트랜잭션 비교 카드·단계 옆 패널 머리 띠(같은 규칙), 옆 패널 띠는 `sticky`·`top: 0`·흰 바탕 | 단위 | F-U16 |
+| T-UI-476 | (`visualLanguageScreens.test.ts`) 트레이스 노드 패널 머리 띠 | 단위 | F-U16 |
+| T-UI-477 | (`visualLanguageScreens.test.ts`) 인스턴스 메트릭 패널 제목·GC 이벤트 머리·환경 구역 제목 띠 | 단위 | F-U16 |
+| T-UI-478 | (`visualLanguageScreens.test.ts`) 인스턴스 명령 패널: 카드 반경·그림자, 제목 15px, 제목·머리 띠 | 단위 | F-U16 |
+| T-UI-479 | (`visualLanguageScreens.test.ts`) 서비스 허브 카드의 첫 머리·첫 제목 띠 | 단위 | F-U16 |
+| T-UI-480 | (`visualLanguageScreens.test.ts`) 알림 규칙 편집기 구역·미리보기: 흰 바탕·카드 반경·그림자(회색 상자 아님), 첫 제목 띠 | 단위 | F-U16 |
+| T-UI-481 | (`visualLanguageScreens.test.ts`) 관리 패널의 첫 자식 제목 띠, 표 카드 자체 도구줄 높이 `--panel-head-h`(필터 줄 안에 넣은 표 도구는 32px 그대로) | 단위 | F-U16 |
+| T-UI-482 | (`visualLanguageScreens.test.ts`) 서비스 맵 옆 패널 머리 띠, `sticky`·흰 바탕 | 단위 | F-U16 |
+| T-UI-483 | (`visualLanguageScreens.test.ts`) 핵심 수치 라벨 13px 600: 액티브·통계 머리·통계 상세·비교·리포트·네트워크 요약·SLO 타일·인시던트 통계·데이터베이스 핵심 수치·인스턴스 요약 타일 | 단위 | F-U16 |
+| T-UI-484 | (`visualLanguageScreens.test.ts`) 네트워크 요약 타일·SLO 타일·데이터베이스 핵심 수치가 카드(반경·그림자), 값 700(네트워크 26px, SLO·데이터베이스 20px), 눌린 타일은 파랑 밑줄 + 카드 그림자, 인시던트 통계·인스턴스 요약 타일 값 20px 700 | 단위 | F-U16 |
+| T-UI-485 | (`visualLanguageScreens.test.ts`) 로그 화면: 필터·레벨 줄·막대·줄 목록이 카드(흰 바탕·경계·반경·그림자), 레벨 줄 40px, 화면 밖 로그 탭의 목록은 윗선만(그대로) | 단위 | F-U16 |
+| T-UI-486 | (`visualLanguageScreens.test.ts`) 메트릭 탐색기 쿼리 편집기·차트 카드: 카드 그림자, 안쪽 여백 12px 16px | 단위 | F-U16 |
+| T-UI-487 | (`visualLanguageScreens.test.ts`) 머리와 패널 사이 한 줄 막대는 띠 패널: 알림 이력·규칙 목록 필터(44px)·비교 기간(36px)·인스턴스 메트릭 탭 옵션(40px)·데이터베이스 머리 사실 줄(40px)·데이터베이스 탭의 필터 줄(44px)이 흰 바탕·경계·카드 반경·그림자·좌우 16px | 단위 | F-U16 |
+| T-UI-488 | (`visualLanguageScreens.test.ts`) 화면 바탕에 바로 놓인 빈·오류·로딩 상태(화면 뿌리의 자식)는 카드(흰 바탕·경계·카드 반경·그림자, 로딩은 좌우 16px), 기본 상태 규칙은 테두리 없음(카드 안 상태는 그대로), 빈 대시보드는 카드, 스레드 덤프 탭의 목록·본문 카드와 목록 제목·뷰어 요약 줄·비교 제목 띠, 비정상 종료 탭 구역 카드와 띠, 데이터베이스 권고·인스턴스별 수집 상태(사실 줄이 띠)·샘플 패싯 카드 | 단위 | F-U16 |
+| T-UI-489 | (`visualLanguageScreens.test.ts`) 로그인·설정 마법사 카드의 브랜드 머리는 카드 가장자리까지 닿는 띠(음수 여백 = 카드 안쪽 여백 32px, 아래 헤어라인, 바닥글 윗선과 짝), 선택이 없을 때 XLog 요약 제목이 40px 띠 | 단위 | F-U16 |

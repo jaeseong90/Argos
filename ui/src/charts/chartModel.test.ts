@@ -9,12 +9,16 @@ import {
   downsampleIndices,
   groupMarkers,
   isBandMarker,
+  LINE_FILL_MAX_SERIES,
+  LINE_FILL_TOP,
+  lineFillApplies,
   markerShape,
   nearestIndex,
   outageRects,
   partialBucketIndex,
   seriesDrawOrder,
   toChartValues,
+  verticalFill,
   withAlpha,
   type ChartMarker,
 } from './chartModel';
@@ -327,5 +331,53 @@ describe('cursor sync and the accessible table (docs/15 §6.1)', () => {
     expect(rows[rows.length - 1]).toBe(719);
     expect([...rows].sort((a, b) => a - b)).toEqual(rows);
     expect(new Set(rows).size).toBe(rows.length);
+  });
+});
+
+describe('soft fill under lines (visual language v2, ADR-0011 C-324, docs/15 §13.2)', () => {
+  it('T-UI-464 fills top to bottom from the given alpha, one translucent colour without gradients', () => {
+    const stops: [number, string][] = [];
+    const gradient = {
+      addColorStop: (offset: number, color: string) => {
+        stops.push([offset, color]);
+      },
+    };
+    const createLinearGradient = vi.fn(() => gradient);
+    const plot = {
+      ctx: { createLinearGradient } as unknown as CanvasRenderingContext2D,
+      bbox: { top: 10, height: 200 },
+    };
+    expect(verticalFill(plot, '#2b67ee', LINE_FILL_TOP, 0)).toBe(gradient);
+    // Over the plot box, top edge to base line.
+    expect(createLinearGradient).toHaveBeenCalledWith(0, 10, 0, 210);
+    expect(stops).toEqual([
+      [0, withAlpha('#2b67ee', LINE_FILL_TOP)],
+      [1, withAlpha('#2b67ee', 0)],
+    ]);
+    // A context without gradients (the tests' recording canvas): the mean alpha.
+    expect(verticalFill({ ctx: undefined, bbox: plot.bbox }, '#2b67ee', 0.28, 0.06)).toBe(
+      withAlpha('#2b67ee', 0.17),
+    );
+    const noGradient = {
+      ctx: { createLinearGradient: () => undefined } as unknown as CanvasRenderingContext2D,
+      bbox: plot.bbox,
+    };
+    expect(verticalFill(noGradient, '#2b67ee', 0.16, 0)).toBe(withAlpha('#2b67ee', 0.08));
+  });
+
+  it('T-UI-465 fills one or two solid lines only: not bars, areas, dashed limits or busy charts', () => {
+    const solid = { dashed: false };
+    const dashed = { dashed: true };
+    expect(LINE_FILL_MAX_SERIES).toBe(2);
+    expect(lineFillApplies([{}], [solid])).toBe(true);
+    expect(lineFillApplies([{ kind: 'line' }, { kind: 'line' }], [solid, solid])).toBe(true);
+    // A limit or baseline drawn dashed does not count.
+    expect(lineFillApplies([{}, {}, {}], [solid, solid, dashed])).toBe(true);
+    // Three solid lines: fills would muddy each other.
+    expect(lineFillApplies([{}, {}, {}], [solid, solid, solid])).toBe(false);
+    // Bars and areas have their own fill.
+    expect(lineFillApplies([{ kind: 'bar' }, { kind: 'area' }], [solid, solid])).toBe(false);
+    expect(lineFillApplies([{ kind: 'bar' }, {}], [solid, solid])).toBe(true);
+    expect(lineFillApplies([], [])).toBe(false);
   });
 });

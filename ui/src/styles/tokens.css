@@ -18,90 +18,90 @@
 
   /* Surfaces and text */
   --color-bg: #ffffff;
-  --color-surface: #f7f8fa;
-  --color-surface-muted: #f4f6f8;
+  --color-surface: #f6f8fb;
+  --color-surface-muted: #f2f5f9;
   /* Elevation levels above a card: a raised part inside it (the chosen segment, a switch thumb)
      and overlays above the page (popups, tooltips, dialogs, drawers, the sign-in panel). White in
      the light theme, where shadows carry the elevation; lighter steps in the dark theme. */
   --color-raised: #ffffff;
   --color-overlay: #ffffff;
-  --color-border: #e2e5ea;
+  --color-border: #e1e6ee;
   /* control boundaries: >= 3:1 on --color-bg and --color-surface (WCAG 1.4.11, ADR-0010 C-192) */
-  --color-border-strong: #878e99;
-  --color-text: #1f2328;
-  --color-text-muted: #5f6774;
-  --color-primary: #2f6feb;
-  --color-primary-text: #1f5bd1;
+  --color-border-strong: #848ea0;
+  --color-text: #18212f;
+  --color-text-muted: #586377;
+  --color-primary: #2b67ee;
+  --color-primary-text: #1d56d6;
   /* A filled primary button under the pointer (white text stays >= 4.5:1). */
-  --color-primary-hover: #1f5bd1;
+  --color-primary-hover: #1d56d6;
   --color-on-primary: #ffffff;
-  --color-focus: #2f6feb;
-  --color-hover: #eef2f7;
-  --color-selected: #e6eefc;
+  --color-focus: #2b67ee;
+  --color-hover: #eef3fa;
+  --color-selected: #e6eeff;
   /* Disabled controls: a filled grey face, so disabled never looks like an enabled white control
      (WCAG 1.4.3 exempts inactive controls; the face, not the text, carries the difference). */
-  --color-disabled-bg: #f1f3f5;
-  --color-disabled-border: #d5d9df;
-  --color-disabled-text: #8c939d;
+  --color-disabled-bg: #f1f3f7;
+  --color-disabled-border: #d4d9e2;
+  --color-disabled-text: #8a92a0;
   /* Inverse surfaces: dark tooltips on the XLog canvas. */
-  --color-inverse-bg: #1f2328;
+  --color-inverse-bg: #18212f;
   --color-inverse-text: #ffffff;
-  --color-inverse-muted: #c3c7cf;
+  --color-inverse-muted: #c3c9d4;
   /* Page canvas behind the shell's cards */
-  --color-canvas: #eef1f5;
+  --color-canvas: #edf0f5;
   /* The document's own background (pages without the shell: sign-in, kiosk, session expired) */
   --color-page: #ffffff;
   /* Backdrop of the sign-in and setup pages (a vertical gradient behind the panel) */
-  --color-backdrop-start: #f7f8fa;
-  --color-backdrop-end: #eef2f7;
+  --color-backdrop-start: #f6f8fb;
+  --color-backdrop-end: #e8eef7;
   /* Navigation chrome (brand block and side menu) */
-  --color-ink: #15233d;
-  --color-ink-hover: #1f3050;
-  --color-ink-active: #273e66;
-  --color-ink-border: #2a3a5c;
-  --color-ink-text: #c9d2e1;
+  --color-ink: #121d33;
+  --color-ink-hover: #1b2944;
+  --color-ink-active: #233a63;
+  --color-ink-border: #26365a;
+  --color-ink-text: #c5cfe0;
   --color-ink-text-strong: #ffffff;
-  --color-ink-muted: #8f9cb3;
-  --color-ink-accent: #79a6ff;
+  --color-ink-muted: #8c9ab3;
+  --color-ink-accent: #6fa0ff;
 
   /* Notices */
-  --color-info-bg: #eef4ff;
-  --color-info-text: #1f4fae;
-  --color-warning-bg: #fff8e1;
-  --color-warning-text: #6f5400;
-  --color-error-bg: #fdecea;
-  --color-error-text: #a61b1b;
-  --color-info-border: #c5d6f7;
-  --color-warning-border: #ead9a0;
-  --color-error-border: #f0b4ae;
+  --color-info-bg: #edf3ff;
+  --color-info-text: #1d4bb0;
+  --color-warning-bg: #fff7e0;
+  --color-warning-text: #6b5000;
+  --color-error-bg: #fdedeb;
+  --color-error-text: #a41d1d;
+  --color-info-border: #c2d4f8;
+  --color-warning-border: #ebd79a;
+  --color-error-border: #f2b3ac;
 
   /* Instance status (docs/15 §6.4, C-8): dot = base colour, label = -text colour */
-  --status-up: #1a7f37;
-  --status-up-text: #1a7f37;
-  --status-stale: #b58900;
-  --status-stale-text: #6f5400;
+  --status-up: #1f9d55;
+  --status-up-text: #157a3d;
+  --status-stale: #b98400;
+  --status-stale-text: #6b5000;
   /* BUSY (ADR-0011 C-320, docs/15 §6.4): alive but paused, purple with an hourglass */
-  --status-busy: #7b3fb5;
-  --status-busy-text: #5e2d91;
-  --status-down: #c62828;
-  --status-down-text: #c62828;
-  --status-warn: #e65100;
-  --status-warn-text: #a33a00;
-  --status-unknown: #6b7280;
-  --status-unknown-text: #4b5563;
+  --status-busy: #8146c7;
+  --status-busy-text: #6131a0;
+  --status-down: #d92d20;
+  --status-down-text: #c42b22;
+  --status-warn: #e8620c;
+  --status-warn-text: #a63d00;
+  --status-unknown: #6b7385;
+  --status-unknown-text: #4c5566;
   /* Status tints (docs/15 §13.1 "상태 강조"): the faint face and border of a card, row or pill in
      that status. No left colour stripe; the status pill (dot + label) names the state. */
-  --status-up-bg: #edf7f0;
-  --status-up-border: #b7d9c1;
-  --status-warn-bg: #fffaf5;
-  --status-warn-border: #f3c9a8;
-  --status-warn-pill-bg: #fff3e8;
-  --status-stale-bg: #fffdf5;
-  --status-stale-border: #ead9a0;
-  --status-busy-bg: #f8f4fd;
-  --status-busy-border: #d6c2ee;
-  --status-down-bg: #fff6f5;
-  --status-down-border: #f0b4ae;
+  --status-up-bg: #effaf3;
+  --status-up-border: #b3dfc3;
+  --status-warn-bg: #fff8f2;
+  --status-warn-border: #f5c9a5;
+  --status-warn-pill-bg: #fff1e5;
+  --status-stale-bg: #fffcf0;
+  --status-stale-border: #ecd896;
+  --status-busy-bg: #f7f2fd;
+  --status-busy-border: #d5c1ef;
+  --status-down-bg: #fff5f4;
+  --status-down-border: #f3b5ae;
 
   /* XLog points */
   --point-normal: #3b82f6;
@@ -110,14 +110,14 @@
 
   /* Alert severity */
   --sev-warn: #d97706;
-  --sev-warn-text: #9c4a00;
+  --sev-warn-text: #9a4800;
   /* Solid warning badge face under --color-on-primary text (a count of warning alerts) */
-  --sev-warn-solid: #9c4a00;
-  --sev-critical: #b91c1c;
-  --sev-critical-text: #b91c1c;
+  --sev-warn-solid: #9a4800;
+  --sev-critical: #d92d20;
+  --sev-critical-text: #c42b22;
 
   /* Profile step types */
-  --step-sql: #2563eb;
+  --step-sql: #2b67ee;
   --step-dbc: #0ea5e9;
   --step-http: #7c3aed;
   --step-method: #64748b;
@@ -125,23 +125,23 @@
   --step-error: #dc2626;
 
   /* Deltas (always with arrow and sign) */
-  --delta-good: #1a7f37;
-  --delta-bad: #c62828;
-  --delta-neutral: #4b5563;
+  --delta-good: #157a3d;
+  --delta-bad: #c42b22;
+  --delta-neutral: #4c5566;
 
   /* Collection outages (C-5, D-18) */
-  --outage-hatch: #8b929c;
-  --outage-bg: #f1f2f4;
+  --outage-hatch: #8a93a1;
+  --outage-bg: #f1f3f6;
 
   /* Chart series (legend always names the series) */
-  --series-1: #2f6feb;
-  --series-2: #c2410c;
-  --series-3: #15803d;
-  --series-4: #7c3aed;
-  --series-5: #0f8f8a;
-  --series-6: #be185d;
-  --series-7: #a16207;
-  --series-8: #475569;
+  --series-1: #2b67ee;
+  --series-2: #e8620c;
+  --series-3: #13a05f;
+  --series-4: #7a4be8;
+  --series-5: #0e9aa7;
+  --series-6: #db2f78;
+  --series-7: #c17d06;
+  --series-8: #5f6d84;
 
   /* XLog colour-by-instance / top-services palette (12 + grey, Gate 0 C-9; legend names each) */
   --xlog-cat-1: #2a78d6;
@@ -157,17 +157,17 @@
   --xlog-cat-11: #7c9c00;
   --xlog-cat-12: #b54bc4;
   --xlog-cat-other: #9ca3af;
-  --chart-grid: #eceef1;
-  --chart-axis: #5f6774;
+  --chart-grid: #edf0f4;
+  --chart-axis: #586377;
   /* XLog canvas chrome (xlog/renderer.ts): axis labels, axis lines and the hover ring. */
-  --xlog-axis-text: #6b7280;
-  --xlog-axis-line: #c3c7cf;
+  --xlog-axis-text: #6b7385;
+  --xlog-axis-line: #c5cbd6;
   --xlog-hover-ring: #111827;
   /* Comparison baselines (grey dashed, docs/15 §13.1) and the custom dashboard editing canvas. */
-  --chart-baseline: #b8c0cc;
-  --color-edit-canvas: #e7ebf1;
-  --color-edit-handle: #9aa4b2;
-  --color-drop-target: #9fb6e8;
+  --chart-baseline: #b6bfcc;
+  --color-edit-canvas: #e6eaf1;
+  --color-edit-handle: #98a2b3;
+  --color-drop-target: #9db5ea;
 
   /* Code highlighting (CodeBlock) */
   --code-keyword: #7239c9;
@@ -183,12 +183,20 @@
   --space-4: 16px;
   --space-6: 24px;
 
-  /* Type */
+  /* Type (visual language v2, ADR-0011 C-324, docs/15 §13.2): installed fonts only, Korean first.
+     Pretendard (when installed) sets Hangul and Latin in one family; otherwise Latin and figures
+     take the platform UI face and Hangul the platform Korean face. system-ui comes last (on Korean
+     Windows it is Malgun Gothic, whose Latin and figures sit unevenly next to Segoe UI). */
   --font-sans:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans KR', 'Apple SD Gothic Neo',
-    'Malgun Gothic', sans-serif;
+    'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', Roboto, system-ui,
+    sans-serif;
   --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'D2Coding', monospace;
+    ui-monospace, SFMono-Regular, Menlo, Consolas, 'D2Coding', 'Liberation Mono', monospace;
+  /* Korean tracking (v2): Hangul at UI sizes reads tidier slightly tightened; titles and key
+     figures more. Monospace text keeps 0. */
+  --tracking-body: -0.01em;
+  --tracking-title: -0.02em;
   /* Type scale (ADR-0010 C-283 (3)): nothing below 12px anywhere (chart axes included), body and
      table body 14px. xs labels, captions, badges and chart axes; sm secondary text, table headers
      and meta lines; md body, table body and controls; lg emphasised lines; xl the screen title. */
@@ -196,11 +204,11 @@
   --fs-sm: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
-  --fs-xl: 22px;
-  /* Section and card titles (15px 700), key figures (KPI, 24px 700) and the large single number of
-     a big-number widget (36px 700), docs/15 §13.1. */
+  --fs-xl: 20px;
+  /* Section and card titles (15px 700), key figures (KPI, 26px 700) and the large single number of
+     a big-number widget (36px 700), docs/15 §13.1, §13.2 (v2: screen title 20px, KPI 26px). */
   --fs-title: 15px;
-  --fs-kpi: 24px;
+  --fs-kpi: 26px;
   --fs-display: 36px;
   /* Line heights (C-283 (3)): single-line boxes take the px heights (a pill, a table cell), wrapping
      text the ratios. Korean prose >= 1.5, tables >= 1.4. */
@@ -218,7 +226,11 @@
   --radius-sm: 4px;
   --radius: 6px;
   --radius-card: 8px;
-  --shadow-card: 0 1px 2px rgb(16 24 40 / 5%);
+  /* Panels (v2, docs/15 §13.2 "패널 머리"): every titled card, dashboard panel and widget has a
+     header band of one height with a hairline under it; the body starts below the line. */
+  --panel-head-h: 44px;
+  --panel-pad-x: 16px;
+  --shadow-card: 0 1px 2px rgb(18 33 51 / 6%), 0 1px 3px rgb(18 33 51 / 4%);
   /* Elevation: raised pill (segmented choice), top bar, popovers (tooltips, menus, popups), dialogs
      and drawers, the sign-in panel, the edge of a sticky table column, and the dialog scrim. */
   --shadow-raised: 0 1px 2px rgb(31 35 40 / 14%);
@@ -256,76 +268,76 @@
     color-scheme: dark;
 
     /* Surfaces and text */
-    --color-bg: #161a20;
-    --color-surface: #1c2128;
-    --color-surface-muted: #1a1f25;
-    --color-raised: #2a313b;
-    --color-overlay: #1f242c;
-    --color-border: #2b313a;
-    --color-border-strong: #6c7583;
-    --color-text: #e2e6ec;
-    --color-text-muted: #9aa3b0;
-    --color-primary: #2f6feb;
-    --color-primary-text: #7aaaff;
-    --color-primary-hover: #2459c4;
+    --color-bg: #111a29;
+    --color-surface: #162132;
+    --color-surface-muted: #141e2e;
+    --color-raised: #243149;
+    --color-overlay: #172234;
+    --color-border: #233049;
+    --color-border-strong: #68748c;
+    --color-text: #e4e9f2;
+    --color-text-muted: #99a5ba;
+    --color-primary: #2b67ee;
+    --color-primary-text: #7eaaff;
+    --color-primary-hover: #2257d0;
     --color-on-primary: #ffffff;
-    --color-focus: #5b9bff;
-    --color-hover: #242a33;
-    --color-selected: #1c2c48;
-    --color-disabled-bg: #1f242b;
-    --color-disabled-border: #323944;
-    --color-disabled-text: #6b7380;
-    --color-inverse-bg: #2d3440;
-    --color-inverse-text: #f1f4f8;
-    --color-inverse-muted: #b6bec9;
-    --color-canvas: #0e1116;
-    --color-page: #0e1116;
-    --color-backdrop-start: #0e1116;
-    --color-backdrop-end: #131820;
-    --color-ink: #111a2b;
-    --color-ink-hover: #1a2439;
-    --color-ink-active: #22314d;
-    --color-ink-border: #233049;
-    --color-ink-text: #b9c3d3;
-    --color-ink-text-strong: #f1f4f9;
-    --color-ink-muted: #8592a8;
-    --color-ink-accent: #79a6ff;
+    --color-focus: #5d97ff;
+    --color-hover: #1d2a40;
+    --color-selected: #1a2f57;
+    --color-disabled-bg: #172131;
+    --color-disabled-border: #2a3650;
+    --color-disabled-text: #69758b;
+    --color-inverse-bg: #26324a;
+    --color-inverse-text: #f1f5fb;
+    --color-inverse-muted: #b5c0d2;
+    --color-canvas: #0a101c;
+    --color-page: #0a101c;
+    --color-backdrop-start: #0a101c;
+    --color-backdrop-end: #0f1828;
+    --color-ink: #0d1527;
+    --color-ink-hover: #17233b;
+    --color-ink-active: #1f3459;
+    --color-ink-border: #1d2a44;
+    --color-ink-text: #b6c2d6;
+    --color-ink-text-strong: #f2f6fc;
+    --color-ink-muted: #8291ab;
+    --color-ink-accent: #6fa0ff;
 
     /* Notices */
-    --color-info-bg: #142139;
-    --color-info-text: #9bbcff;
-    --color-warning-bg: #28210f;
+    --color-info-bg: #12213d;
+    --color-info-text: #9fc0ff;
+    --color-warning-bg: #261f0e;
     --color-warning-text: #efc860;
-    --color-error-bg: #2d1618;
-    --color-error-text: #ff9a93;
-    --color-info-border: #2b4373;
-    --color-warning-border: #5a4a1d;
-    --color-error-border: #6b2d2e;
+    --color-error-bg: #2b1519;
+    --color-error-text: #ff9b94;
+    --color-info-border: #284375;
+    --color-warning-border: #574719;
+    --color-error-border: #682b30;
 
     /* Instance status */
-    --status-up: #3fb86a;
-    --status-up-text: #5dcf88;
-    --status-stale: #d2a630;
-    --status-stale-text: #e6c35c;
-    --status-busy: #b07ee8;
-    --status-busy-text: #c9a3f2;
-    --status-down: #d63a40;
-    --status-down-text: #ff8a84;
-    --status-warn: #ef7a2c;
-    --status-warn-text: #ffa064;
-    --status-unknown: #858d9a;
-    --status-unknown-text: #a8b0bc;
-    --status-up-bg: #14241b;
-    --status-up-border: #285a3c;
-    --status-warn-bg: #271b12;
-    --status-warn-border: #6b3e1f;
-    --status-warn-pill-bg: #33210f;
-    --status-stale-bg: #242010;
-    --status-stale-border: #5f501d;
-    --status-busy-bg: #1f1729;
-    --status-busy-border: #4e3570;
-    --status-down-bg: #2a1719;
-    --status-down-border: #702d30;
+    --status-up: #34c274;
+    --status-up-text: #5fd68f;
+    --status-stale: #d9ad32;
+    --status-stale-text: #e9c65e;
+    --status-busy: #b283ee;
+    --status-busy-text: #cba8f4;
+    --status-down: #d8393a;
+    --status-down-text: #ff8c86;
+    --status-warn: #f5822f;
+    --status-warn-text: #ffa366;
+    --status-unknown: #8590a3;
+    --status-unknown-text: #a9b3c4;
+    --status-up-bg: #122523;
+    --status-up-border: #25583f;
+    --status-warn-bg: #241c1c;
+    --status-warn-border: #6b3f22;
+    --status-warn-pill-bg: #30221a;
+    --status-stale-bg: #1f1f1c;
+    --status-stale-border: #5d4f20;
+    --status-busy-bg: #1b1832;
+    --status-busy-border: #4c3771;
+    --status-down-bg: #251723;
+    --status-down-border: #6d2c34;
 
     /* XLog points */
     --point-normal: #4f94f8;
@@ -336,11 +348,11 @@
     --sev-warn: #e8962e;
     --sev-warn-text: #f5b25f;
     --sev-warn-solid: #a64f05;
-    --sev-critical: #cf3238;
-    --sev-critical-text: #ff8a84;
+    --sev-critical: #d6343a;
+    --sev-critical-text: #ff8c86;
 
     /* Profile step types */
-    --step-sql: #5b9bff;
+    --step-sql: #5b95ff;
     --step-dbc: #38bdf8;
     --step-http: #a78bfa;
     --step-method: #5f6b7d;
@@ -348,23 +360,23 @@
     --step-error: #f0505a;
 
     /* Deltas */
-    --delta-good: #5dcf88;
-    --delta-bad: #ff8a84;
-    --delta-neutral: #a8b0bc;
+    --delta-good: #5fd68f;
+    --delta-bad: #ff8c86;
+    --delta-neutral: #a9b3c4;
 
     /* Collection outages */
-    --outage-hatch: #6a7380;
-    --outage-bg: #1d2128;
+    --outage-hatch: #66728a;
+    --outage-bg: #172131;
 
     /* Chart series */
-    --series-1: #5b9bff;
-    --series-2: #f0884a;
-    --series-3: #4cc38a;
-    --series-4: #b18cff;
-    --series-5: #36c2c8;
-    --series-6: #f06da6;
-    --series-7: #dcb03c;
-    --series-8: #97a3b6;
+    --series-1: #5b95ff;
+    --series-2: #ff8a3d;
+    --series-3: #3ecf8e;
+    --series-4: #a685ff;
+    --series-5: #2ec5d3;
+    --series-6: #ff6aa8;
+    --series-7: #f2b93b;
+    --series-8: #9aa7bd;
 
     /* XLog colour-by-instance / top-services palette */
     --xlog-cat-1: #4f97ec;
@@ -379,16 +391,16 @@
     --xlog-cat-10: #d0844a;
     --xlog-cat-11: #a6c23a;
     --xlog-cat-12: #cf77dc;
-    --xlog-cat-other: #5d6573;
-    --chart-grid: #232932;
-    --chart-axis: #959eab;
-    --xlog-axis-text: #959eab;
-    --xlog-axis-line: #3a414c;
-    --xlog-hover-ring: #f1f4f8;
-    --chart-baseline: #5a6370;
-    --color-edit-canvas: #0b0e12;
-    --color-edit-handle: #5c6573;
-    --color-drop-target: #3b5d9e;
+    --xlog-cat-other: #56637a;
+    --chart-grid: #1a2539;
+    --chart-axis: #99a5ba;
+    --xlog-axis-text: #99a5ba;
+    --xlog-axis-line: #34415a;
+    --xlog-hover-ring: #f1f5fb;
+    --chart-baseline: #56637a;
+    --color-edit-canvas: #070c16;
+    --color-edit-handle: #5a6880;
+    --color-drop-target: #3a5ca0;
 
     /* Code highlighting */
     --code-keyword: #c4a1ff;
@@ -416,76 +428,76 @@
   color-scheme: dark;
 
   /* Surfaces and text */
-  --color-bg: #161a20;
-  --color-surface: #1c2128;
-  --color-surface-muted: #1a1f25;
-  --color-raised: #2a313b;
-  --color-overlay: #1f242c;
-  --color-border: #2b313a;
-  --color-border-strong: #6c7583;
-  --color-text: #e2e6ec;
-  --color-text-muted: #9aa3b0;
-  --color-primary: #2f6feb;
-  --color-primary-text: #7aaaff;
-  --color-primary-hover: #2459c4;
+  --color-bg: #111a29;
+  --color-surface: #162132;
+  --color-surface-muted: #141e2e;
+  --color-raised: #243149;
+  --color-overlay: #172234;
+  --color-border: #233049;
+  --color-border-strong: #68748c;
+  --color-text: #e4e9f2;
+  --color-text-muted: #99a5ba;
+  --color-primary: #2b67ee;
+  --color-primary-text: #7eaaff;
+  --color-primary-hover: #2257d0;
   --color-on-primary: #ffffff;
-  --color-focus: #5b9bff;
-  --color-hover: #242a33;
-  --color-selected: #1c2c48;
-  --color-disabled-bg: #1f242b;
-  --color-disabled-border: #323944;
-  --color-disabled-text: #6b7380;
-  --color-inverse-bg: #2d3440;
-  --color-inverse-text: #f1f4f8;
-  --color-inverse-muted: #b6bec9;
-  --color-canvas: #0e1116;
-  --color-page: #0e1116;
-  --color-backdrop-start: #0e1116;
-  --color-backdrop-end: #131820;
-  --color-ink: #111a2b;
-  --color-ink-hover: #1a2439;
-  --color-ink-active: #22314d;
-  --color-ink-border: #233049;
-  --color-ink-text: #b9c3d3;
-  --color-ink-text-strong: #f1f4f9;
-  --color-ink-muted: #8592a8;
-  --color-ink-accent: #79a6ff;
+  --color-focus: #5d97ff;
+  --color-hover: #1d2a40;
+  --color-selected: #1a2f57;
+  --color-disabled-bg: #172131;
+  --color-disabled-border: #2a3650;
+  --color-disabled-text: #69758b;
+  --color-inverse-bg: #26324a;
+  --color-inverse-text: #f1f5fb;
+  --color-inverse-muted: #b5c0d2;
+  --color-canvas: #0a101c;
+  --color-page: #0a101c;
+  --color-backdrop-start: #0a101c;
+  --color-backdrop-end: #0f1828;
+  --color-ink: #0d1527;
+  --color-ink-hover: #17233b;
+  --color-ink-active: #1f3459;
+  --color-ink-border: #1d2a44;
+  --color-ink-text: #b6c2d6;
+  --color-ink-text-strong: #f2f6fc;
+  --color-ink-muted: #8291ab;
+  --color-ink-accent: #6fa0ff;
 
   /* Notices */
-  --color-info-bg: #142139;
-  --color-info-text: #9bbcff;
-  --color-warning-bg: #28210f;
+  --color-info-bg: #12213d;
+  --color-info-text: #9fc0ff;
+  --color-warning-bg: #261f0e;
   --color-warning-text: #efc860;
-  --color-error-bg: #2d1618;
-  --color-error-text: #ff9a93;
-  --color-info-border: #2b4373;
-  --color-warning-border: #5a4a1d;
-  --color-error-border: #6b2d2e;
+  --color-error-bg: #2b1519;
+  --color-error-text: #ff9b94;
+  --color-info-border: #284375;
+  --color-warning-border: #574719;
+  --color-error-border: #682b30;
 
   /* Instance status */
-  --status-up: #3fb86a;
-  --status-up-text: #5dcf88;
-  --status-stale: #d2a630;
-  --status-stale-text: #e6c35c;
-  --status-busy: #b07ee8;
-  --status-busy-text: #c9a3f2;
-  --status-down: #d63a40;
-  --status-down-text: #ff8a84;
-  --status-warn: #ef7a2c;
-  --status-warn-text: #ffa064;
-  --status-unknown: #858d9a;
-  --status-unknown-text: #a8b0bc;
-  --status-up-bg: #14241b;
-  --status-up-border: #285a3c;
-  --status-warn-bg: #271b12;
-  --status-warn-border: #6b3e1f;
-  --status-warn-pill-bg: #33210f;
-  --status-stale-bg: #242010;
-  --status-stale-border: #5f501d;
-  --status-busy-bg: #1f1729;
-  --status-busy-border: #4e3570;
-  --status-down-bg: #2a1719;
-  --status-down-border: #702d30;
+  --status-up: #34c274;
+  --status-up-text: #5fd68f;
+  --status-stale: #d9ad32;
+  --status-stale-text: #e9c65e;
+  --status-busy: #b283ee;
+  --status-busy-text: #cba8f4;
+  --status-down: #d8393a;
+  --status-down-text: #ff8c86;
+  --status-warn: #f5822f;
+  --status-warn-text: #ffa366;
+  --status-unknown: #8590a3;
+  --status-unknown-text: #a9b3c4;
+  --status-up-bg: #122523;
+  --status-up-border: #25583f;
+  --status-warn-bg: #241c1c;
+  --status-warn-border: #6b3f22;
+  --status-warn-pill-bg: #30221a;
+  --status-stale-bg: #1f1f1c;
+  --status-stale-border: #5d4f20;
+  --status-busy-bg: #1b1832;
+  --status-busy-border: #4c3771;
+  --status-down-bg: #251723;
+  --status-down-border: #6d2c34;
 
   /* XLog points */
   --point-normal: #4f94f8;
@@ -496,11 +508,11 @@
   --sev-warn: #e8962e;
   --sev-warn-text: #f5b25f;
   --sev-warn-solid: #a64f05;
-  --sev-critical: #cf3238;
-  --sev-critical-text: #ff8a84;
+  --sev-critical: #d6343a;
+  --sev-critical-text: #ff8c86;
 
   /* Profile step types */
-  --step-sql: #5b9bff;
+  --step-sql: #5b95ff;
   --step-dbc: #38bdf8;
   --step-http: #a78bfa;
   --step-method: #5f6b7d;
@@ -508,23 +520,23 @@
   --step-error: #f0505a;
 
   /* Deltas */
-  --delta-good: #5dcf88;
-  --delta-bad: #ff8a84;
-  --delta-neutral: #a8b0bc;
+  --delta-good: #5fd68f;
+  --delta-bad: #ff8c86;
+  --delta-neutral: #a9b3c4;
 
   /* Collection outages */
-  --outage-hatch: #6a7380;
-  --outage-bg: #1d2128;
+  --outage-hatch: #66728a;
+  --outage-bg: #172131;
 
   /* Chart series */
-  --series-1: #5b9bff;
-  --series-2: #f0884a;
-  --series-3: #4cc38a;
-  --series-4: #b18cff;
-  --series-5: #36c2c8;
-  --series-6: #f06da6;
-  --series-7: #dcb03c;
-  --series-8: #97a3b6;
+  --series-1: #5b95ff;
+  --series-2: #ff8a3d;
+  --series-3: #3ecf8e;
+  --series-4: #a685ff;
+  --series-5: #2ec5d3;
+  --series-6: #ff6aa8;
+  --series-7: #f2b93b;
+  --series-8: #9aa7bd;
 
   /* XLog colour-by-instance / top-services palette */
   --xlog-cat-1: #4f97ec;
@@ -539,16 +551,16 @@
   --xlog-cat-10: #d0844a;
   --xlog-cat-11: #a6c23a;
   --xlog-cat-12: #cf77dc;
-  --xlog-cat-other: #5d6573;
-  --chart-grid: #232932;
-  --chart-axis: #959eab;
-  --xlog-axis-text: #959eab;
-  --xlog-axis-line: #3a414c;
-  --xlog-hover-ring: #f1f4f8;
-  --chart-baseline: #5a6370;
-  --color-edit-canvas: #0b0e12;
-  --color-edit-handle: #5c6573;
-  --color-drop-target: #3b5d9e;
+  --xlog-cat-other: #56637a;
+  --chart-grid: #1a2539;
+  --chart-axis: #99a5ba;
+  --xlog-axis-text: #99a5ba;
+  --xlog-axis-line: #34415a;
+  --xlog-hover-ring: #f1f5fb;
+  --chart-baseline: #56637a;
+  --color-edit-canvas: #070c16;
+  --color-edit-handle: #5a6880;
+  --color-drop-target: #3a5ca0;
 
   /* Code highlighting */
   --code-keyword: #c4a1ff;

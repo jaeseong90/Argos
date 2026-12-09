@@ -32,6 +32,10 @@ hdrhistogram = "2.2.2"
 # no runtime dependencies, Java 9+). SNMP4J-SMI-PRO, AgentX, Model, CLT and SNMP4J-Agent are never a
 # dependency (server/build.gradle.kts rejects every other org.snmp4j module and com.agentpp).
 snmp4j = "3.13.2"
+# DBM CloudWatch collection (docs/21 section 5.4, ADR-0011 C-301): AWS SDK for Java v2 (Apache-2.0),
+# the CloudWatch, RDS and STS clients on the JDK HTTP stack only (url-connection-client); the same
+# release as the sample apps (sample-aws-sdk) so the core modules are shared.
+aws-sdk = "2.57.3"
 # --- tests ---
 # JUnit stays on the 5.x line: JUnit 6 requires Java 17, but agent tests run on Java 8
 # (DSN-19-02). Projects that import the Spring Boot BOM get the Boot-managed JUnit version.
@@ -162,6 +166,13 @@ server-hdrhistogram = { module = "org.hdrhistogram:HdrHistogram", version.ref = 
 # ADR-0011 C-307: SNMP polling and trap reception (version above). org.snmp4j is imported only below
 # io.argos.server.ndm.snmp4j (ArchUnit, T-SEC-116).
 server-snmp4j = { module = "org.snmp4j:snmp4j", version.ref = "snmp4j" }
+# DBM CloudWatch (version above). software.amazon.awssdk is imported only below
+# io.argos.server.integrations.embedded.aws (ArchUnit); the services' runtime HTTP clients
+# (apache5-client, netty-nio-client) are excluded in server/build.gradle.kts.
+server-aws-cloudwatch = { module = "software.amazon.awssdk:cloudwatch", version.ref = "aws-sdk" }
+server-aws-rds = { module = "software.amazon.awssdk:rds", version.ref = "aws-sdk" }
+server-aws-sts = { module = "software.amazon.awssdk:sts", version.ref = "aws-sdk" }
+server-aws-url-connection-client = { module = "software.amazon.awssdk:url-connection-client", version.ref = "aws-sdk" }
 # ADR-0011 C-295 (4): the SQL Server JDBC driver of the integrations runner (MIT; version from
 # spring-boot-bom, 13.4.0.jre11; every dependency of its POM is optional, provided or test). MySQL
 # Connector/J (GPLv2 + FOSS exception) and Oracle ojdbc (FUTC) are never shipped: operators put them

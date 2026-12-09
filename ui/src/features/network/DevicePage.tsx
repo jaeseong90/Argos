@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
 import { errorInfo, isApiError } from '../../api/errors';
+import { useEntityLocation, type FacilityLocation } from '../../api/facility';
 import {
   getNetworkMonitoring,
   useNetworkDevice,
@@ -51,7 +52,7 @@ import {
 import { addressText, formatSpeed } from './model';
 import { DeviceType } from './NetworkListPage';
 import { Ago, AvailabilityFigures, DeviceStateBadge, Fact, NetworkTabs, useReason } from './parts';
-import { NETWORK_PATH, TRAPS_PATH } from './paths';
+import { facilityRackPath, NETWORK_PATH, topologyNodePath, TRAPS_PATH } from './paths';
 
 import '../../components/controls.css';
 import './network.css';
@@ -213,6 +214,53 @@ export function deviceTrapsHref(base: string, entityId: string): string {
   return `${base}${base.includes('?') ? '&' : '?'}device=${encodeURIComponent(entityId)}`;
 }
 
+/**
+ * Where the device is mounted (docs/25 §3.4): site / room / rack and its units, a link to the rack
+ * with the item selected; one line per place (a device may be listed in more than one rack).
+ */
+function RackLocation({ entityId }: { readonly entityId: string }) {
+  const { t } = useTranslation(['common', 'network']);
+  const query = useEntityLocation(entityId);
+  const places: readonly FacilityLocation[] | null = query.data?.data ?? null;
+  if (places === null) {
+    return null;
+  }
+  return (
+    <Fact label={t('network:device.rack')}>
+      {places.length === 0 ? (
+        <span className="ndm-muted" data-testid="ndm-device-rack">
+          {t('network:device.notInRack')}
+        </span>
+      ) : (
+        <span className="ndm-rack-places" data-testid="ndm-device-rack">
+          {places.map((place) => (
+            <span key={place.item_id} className="ndm-rack-place">
+              <Link
+                to={facilityRackPath(place.rack_id, place.item_id)}
+                data-testid="ndm-device-rack-link"
+              >
+                <SafeText value={place.site} />
+                {' / '}
+                <SafeText value={place.room} />
+                {' / '}
+                <SafeText value={place.rack} />
+              </Link>{' '}
+              <span className="ndm-num">
+                {place.u_size > 1
+                  ? t('network:device.rackUnits', {
+                      start: place.u_start,
+                      end: place.u_start + place.u_size - 1,
+                    })
+                  : t('network:device.rackUnit', { start: place.u_start })}
+              </span>
+            </span>
+          ))}
+        </span>
+      )}
+    </Fact>
+  );
+}
+
 function DeviceHeader({
   detail,
   now,
@@ -241,9 +289,18 @@ function DeviceHeader({
           </>
         }
         actions={
-          <Link className="control-button" to={trapsHref} data-testid="ndm-device-traps-link">
-            {t('network:device.traps')}
-          </Link>
+          <>
+            <Link
+              className="control-button"
+              to={topologyNodePath(device.entity_id)}
+              data-testid="ndm-device-map-link"
+            >
+              {t('network:device.viewOnMap')}
+            </Link>
+            <Link className="control-button" to={trapsHref} data-testid="ndm-device-traps-link">
+              {t('network:device.traps')}
+            </Link>
+          </>
         }
         data-testid="ndm-device-header"
       />
@@ -320,6 +377,7 @@ function DeviceHeader({
                 <SafeText value={detail.sys_location} />
               </Fact>
             )}
+            <RackLocation entityId={device.entity_id} />
             {detail.sys_contact !== null && (
               <Fact label={t('network:device.contact')}>
                 <SafeText value={detail.sys_contact} />

@@ -1,0 +1,641 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Facility views (docs/25 §3, ADR-0011 C-322): the floor plan, the rack elevation and the port
+   panel. Colour only for signals and always with a glyph; theme tokens only (light and dark). */
+
+.facility-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.facility-page > .page-header {
+  margin: 0;
+}
+
+.facility-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.facility-body--room {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+}
+
+.facility-card {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.facility-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.facility-tree ul {
+  margin: 0;
+  padding: 0 0 0 var(--space-3);
+  list-style: none;
+}
+
+.facility-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  min-width: 0;
+}
+
+.facility-tree__counts {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.facility-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.facility-message {
+  margin: 0 0 var(--space-2);
+  color: var(--color-warning-text);
+  font-size: var(--fs-sm);
+}
+
+/* Floor plan. */
+.floor-plan {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+
+.floor-plan__svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.floor-plan__room {
+  fill: var(--color-canvas);
+  stroke: var(--color-border-strong);
+  stroke-width: 2;
+}
+
+.floor-plan__grid line {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+.floor-structure rect {
+  fill: var(--color-surface-muted);
+  stroke: var(--color-border-strong);
+}
+
+.floor-structure--aisle rect {
+  fill: none;
+}
+
+.floor-structure--pillar rect {
+  fill: var(--color-border-strong);
+}
+
+.floor-structure--door rect {
+  fill: none;
+  stroke-dasharray: 4 3;
+}
+
+.floor-structure__label {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.floor-plan--editing .floor-structure,
+.floor-plan--editing .floor-rack {
+  cursor: move;
+}
+
+.floor-rack {
+  cursor: pointer;
+  outline: none;
+}
+
+.floor-rack__body {
+  stroke-width: 2;
+}
+
+.floor-rack--ok .floor-rack__body {
+  fill: var(--status-up-bg);
+  stroke: var(--status-up);
+}
+
+.floor-rack--warning .floor-rack__body {
+  fill: var(--status-warn-bg);
+  stroke: var(--status-warn);
+}
+
+.floor-rack--down .floor-rack__body {
+  fill: var(--status-down-bg);
+  stroke: var(--status-down);
+  stroke-width: 3;
+}
+
+.floor-rack--unknown .floor-rack__body,
+.floor-rack--empty .floor-rack__body {
+  fill: var(--color-surface-muted);
+  stroke: var(--status-unknown);
+}
+
+.floor-rack--empty .floor-rack__body {
+  stroke-dasharray: 4 3;
+}
+
+.floor-rack__front {
+  stroke: var(--color-text);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.floor-rack__glyph {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.floor-rack--down .floor-rack__glyph,
+.floor-rack--down .floor-rack__badges {
+  fill: var(--status-down-text);
+}
+
+.floor-rack--warning .floor-rack__glyph,
+.floor-rack--warning .floor-rack__badges {
+  fill: var(--status-warn-text);
+}
+
+.floor-rack--ok .floor-rack__glyph {
+  fill: var(--status-up-text);
+}
+
+.floor-rack--unknown .floor-rack__glyph {
+  fill: var(--status-unknown-text);
+}
+
+.floor-rack__name {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.floor-rack__badges {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.floor-rack--selected .floor-rack__body,
+.floor-rack:focus-visible .floor-rack__body,
+.floor-structure:focus-visible rect {
+  stroke: var(--color-focus);
+  stroke-width: 4;
+}
+
+.floor-item--refused rect {
+  stroke: var(--status-down);
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+
+/* Rack elevation. */
+.rack-elevation {
+  min-width: 0;
+  overflow: auto;
+}
+
+.rack-elevation__svg {
+  display: block;
+}
+
+.rack-elevation__head {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.rack-elevation__frame {
+  fill: var(--color-canvas);
+  stroke: var(--color-border-strong);
+  stroke-width: 2;
+}
+
+.rack-elevation__unit line {
+  stroke: var(--chart-grid);
+}
+
+.rack-elevation__unit text {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.rack-item {
+  cursor: pointer;
+  outline: none;
+}
+
+.rack-item__body {
+  fill: var(--color-surface);
+  stroke: var(--color-border-strong);
+}
+
+.rack-item__band {
+  fill: var(--status-unknown);
+}
+
+.rack-item--ok .rack-item__band {
+  fill: var(--status-up);
+}
+
+.rack-item--warning .rack-item__band {
+  fill: var(--status-warn);
+}
+
+.rack-item--down .rack-item__band {
+  fill: var(--status-down);
+}
+
+.rack-item--down .rack-item__body {
+  fill: var(--status-down-bg);
+  stroke: var(--status-down);
+}
+
+.rack-item--empty .rack-item__band {
+  fill: var(--color-surface-muted);
+}
+
+.rack-item--blank .rack-item__body,
+.rack-item--cable_manager .rack-item__body {
+  fill: var(--color-surface-muted);
+}
+
+.rack-item--hidden .rack-item__body {
+  fill: var(--color-surface-muted);
+  stroke-dasharray: 4 3;
+}
+
+.rack-item--deleted .rack-item__body {
+  stroke: var(--status-warn);
+  stroke-dasharray: 4 3;
+}
+
+.rack-item--refused .rack-item__body {
+  stroke: var(--status-down);
+  stroke-dasharray: 3 3;
+}
+
+.rack-item--selected .rack-item__body,
+.rack-item:focus-visible .rack-item__body {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
+
+.rack-item__glyph {
+  fill: var(--color-on-primary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.rack-item__name {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.rack-item__name--deleted {
+  fill: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.rack-item__tag {
+  fill: var(--status-warn-text);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.rack-item__figures {
+  fill: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.rack-item__figures--warn {
+  fill: var(--status-warn-text);
+  font-weight: 600;
+}
+
+/* Port panel. */
+.port-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Port cells 26 × 30 px: the state glyph over the port number, both 12 px (C-283 (3)). */
+.port-panel__face {
+  display: grid;
+  grid-auto-rows: 30px;
+  gap: 3px;
+  width: max-content;
+  max-width: 100%;
+  padding: var(--space-2);
+  overflow-x: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-canvas);
+}
+
+.port-panel__slot--group {
+  margin-left: var(--space-2);
+}
+
+.port-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  width: 26px;
+  height: 30px;
+  border: 1px solid var(--status-unknown);
+  border-radius: 3px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.port-cell:focus-visible {
+  outline: 3px solid var(--color-selected);
+  outline-offset: 1px;
+}
+
+.port-cell--up {
+  border-color: var(--status-up);
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+}
+
+.port-cell--down {
+  border-color: var(--status-down);
+  background: var(--status-down);
+  color: var(--color-on-primary);
+}
+
+.port-cell--degraded {
+  border-color: var(--status-warn);
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.port-cell--admin_down {
+  border-style: dashed;
+  color: var(--status-unknown-text);
+}
+
+.port-cell--unmonitored {
+  border-color: var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+.port-panel__glyph {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 12px;
+}
+
+.port-panel__num {
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+}
+
+.port-cell--swatch {
+  width: 18px;
+  height: 18px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+}
+
+.port-panel__more,
+.port-panel__hint,
+.port-panel__info-index {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.port-panel__info {
+  min-height: 1.5em;
+  font-size: var(--fs-sm);
+}
+
+.port-panel__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+
+.port-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Site tree, state marks, item panel, edit forms and the CSV import (C-322). */
+.facility-tree__site + .facility-tree__site {
+  margin-top: var(--space-3);
+}
+
+.facility-tree__site-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.facility-tree__site-name {
+  min-width: 0;
+}
+
+.facility-tree__room {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.facility-tree__room:hover,
+.facility-tree__room:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.facility-tree__room--current {
+  border-color: var(--color-selected);
+  background: var(--color-surface-muted);
+}
+
+.facility-tree__room-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--fs-xs);
+}
+
+.facility-tree__count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.facility-tree__count--down {
+  color: var(--status-down-text);
+}
+
+.facility-tree__count--warn {
+  color: var(--status-warn-text);
+}
+
+.facility-health {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.facility-health--up {
+  color: var(--status-up-text);
+}
+
+.facility-health--down {
+  color: var(--status-down-text);
+}
+
+.facility-health--warn {
+  color: var(--status-warn-text);
+}
+
+.facility-health--unknown {
+  color: var(--status-unknown-text);
+}
+
+.facility-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.facility-item__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+
+.facility-item__figures {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.facility-item__figure--warn {
+  color: var(--status-warn-text);
+}
+
+.facility-item__ports h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+}
+
+.facility-entity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.facility-entity__results {
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+
+.facility-entity__choice {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.facility-entity__choice:hover,
+.facility-entity__choice:focus-visible {
+  background: var(--color-surface-muted);
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.facility-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.facility-import__text {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-xs);
+}
+
+.facility-import__table {
+  max-height: 280px;
+  overflow: auto;
+}
+
+.facility-import__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

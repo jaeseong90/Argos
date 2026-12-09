@@ -373,6 +373,32 @@ final class OracleSql {
   /** Index key columns (ALL views), 12c and later. Parameter: row limit. */
   static final FixedSql INDEX_COLUMNS_ALL_12 = FixedSql.of(columns("all", NOT_SYSTEM_12));
 
+  /**
+   * The use counts of index usage tracking (12.2 and later; part of no management pack, docs/21
+   * section 5.4): every index of an application schema that was used since tracking began, with how
+   * often. Parameter: row limit.
+   */
+  static final FixedSql INDEX_USAGE =
+      FixedSql.of(
+          "SELECT * FROM (SELECT u.owner, u.name, u.total_access_count FROM dba_index_usage u"
+              + " WHERE u.owner"
+              + NOT_SYSTEM_12.replace("%s", "u.owner")
+              + " ORDER BY u.owner, u.name) WHERE ROWNUM <= ?");
+
+  /**
+   * Whether index usage tracking is on (1) for every container row, whether it samples (1) or
+   * counts every execution (0), and the instance's age in seconds.
+   */
+  static final FixedSql INDEX_USAGE_INFO =
+      FixedSql.of(
+          "SELECT MIN(u.index_stats_enabled), MAX(u.index_stats_collection_type),"
+              + " MAX(ROUND((SYSDATE - i.startup_time) * 86400))"
+              + " FROM v$index_usage_info u CROSS JOIN v$instance i");
+
+  /** The instance's age in seconds. */
+  static final FixedSql INSTANCE_AGE =
+      FixedSql.of("SELECT ROUND((SYSDATE - i.startup_time) * 86400) FROM v$instance i");
+
   private static String quotedGrantNames() {
     StringBuilder sb = new StringBuilder();
     for (String v : OracleViews.PERFORMANCE_VIEWS.keySet()) {

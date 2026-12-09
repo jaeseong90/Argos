@@ -21,13 +21,42 @@
 // - T-E2E-dbm-5: the collection tab of an administrator shows the setup SQL of the target's
 //   engine (GET /admin/integrations/install-sql) with the password notice; a viewer is told to ask.
 // - T-E2E-dbm-6: 1366×768: the database page has no horizontal scroll on any tab.
+//
+// Parity rows of ADR-0011 C-323 (docs/21 §9: one E2E per row at least), each a check of
+// required/dbmChecks.ts that compares the screen with the page's own answer and the API asked again:
+// - T-E2E-dbm-7: the blocking summary's root blockers (the seed's lock holder among them).
+// - T-E2E-dbm-8: the plans tab's plan list of a statement of its list.
+// - T-E2E-dbm-9: the calling services tab (the seeded target serves no APM application: the
+//   answer is empty and the tab says so; the APM columns are component test T-UI-440).
+// - T-E2E-dbm-10: the settings tab: the seed's deadlock_timeout=200ms as a changed setting.
+// - T-E2E-dbm-11: recommendations: a tab even with none, with the time they were computed.
+// - T-E2E-dbm-12: the sample explorer's facets (lock wait from the blocked session) and a sample
+//   opening its page on the same session.
+// - T-E2E-dbm-13: APM SQL statistics link to a query page exactly as the dbm-links answer says.
+// - T-E2E-dbm-14: the query page opened by a database alert's link (the server's DeepLinks form)
+//   says so and links back to the alert. The stack seeds no database alert rule, so the firing
+//   itself is the server's (AlertTemplatesIT) and the component test T-UI-444.
+// Not seedable on a single PostgreSQL target, so component tests on contract-typed fixtures: the
+// SQL Server deadlock graph (T-UI-442) and a cluster failover with its role change (T-UI-436, 437).
 import type { Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/stack';
 import { expectShell } from '../fixtures/ui';
+import {
+  dbmAlertLink,
+  dbmApmLinks,
+  dbmBlockingTab,
+  dbmCallersTab,
+  dbmPlansTab,
+  dbmRecommendationsTab,
+  dbmSampleExplorer,
+  dbmSamplePage,
+  dbmSettingsTab,
+} from '../required/dbmChecks';
 import { manifestDbm, type SeedManifest } from '../stack/manifest';
 
 const REQ = { type: 'req', description: 'C-306' };
+const C323 = { type: 'req', description: 'C-323' };
 
 interface Target {
   readonly id: string;
@@ -210,6 +239,71 @@ test.describe('database monitoring screens (ADR-0011 C-306)', () => {
         await tab.click();
         await noHorizontalScroll(page);
       }
+    },
+  );
+
+  test(
+    'T-E2E-dbm-7 the blocking summary lists the root blockers of the blocking API, the lock holder among them',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmBlockingTab({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-8 the plans tab lists the plans of a statement of its list as the query detail answers',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmPlansTab({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-9 the calling services tab shows the services API answer',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmCallersTab({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-10 the settings tab shows the changed settings, deadlock_timeout as the API answers',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmSettingsTab({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-11 recommendations stay a tab and name when they were computed',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmRecommendationsTab({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-12 the sample explorer filters on the lock wait; a sample opens its page',
+    { annotation: [REQ, C323, { type: 'req', description: 'SEC-60' }] },
+    async ({ page, seed, apiAs }) => {
+      await dbmSampleExplorer({ page, seed, apiAs, role: 'viewer' });
+      await dbmSamplePage({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-13 APM SQL statistics link to query pages exactly as the dbm-links API answers',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmApmLinks({ page, seed, apiAs, role: 'viewer' });
+    },
+  );
+
+  test(
+    'T-E2E-dbm-14 a database alert link opens the query page with the alert note',
+    { annotation: [REQ, C323] },
+    async ({ page, seed, apiAs }) => {
+      await dbmAlertLink({ page, seed, apiAs, role: 'viewer' });
     },
   );
 });

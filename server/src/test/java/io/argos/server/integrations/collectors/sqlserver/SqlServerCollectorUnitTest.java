@@ -442,6 +442,113 @@ class SqlServerCollectorUnitTest {
     assertThat(SqlServerRows.redact(null)).isNull();
   }
 
+  @Test
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-430a SQL Server availability and replication series for the alert templates:"
+          + " AG health per group from dm_hadr_availability_group_states, the primary flag per"
+          + " replica from dm_hadr_availability_replica_states, sync with backup only for"
+          + " published, merge published or distribution databases, Failed Auto-Params/sec read"
+          + " with the SQL Statistics counters; db_role from the local replicas (primary,"
+          + " secondary, resolving, mixed, none without a local replica)")
+  void availabilityAndReplicationSeries() {
+    assertThat(SqlServerSql.AVAILABILITY_GROUPS.text())
+        .contains("sys.dm_hadr_availability_group_states")
+        .contains("synchronization_health")
+        .contains("JOIN sys.availability_groups");
+    assertThat(SqlServerSql.AVAILABILITY_REPLICAS.text())
+        .contains("sys.dm_hadr_availability_replica_states")
+        .contains("ars.role")
+        .contains("ars.is_local")
+        .contains("ar.replica_server_name");
+    assertThat(SqlServerSql.SYNC_WITH_BACKUP.text())
+        .contains("is_sync_with_backup")
+        .contains("d.is_published = 1 OR d.is_merge_published = 1 OR d.is_distributor = 1");
+    assertThat(SqlServerSql.PERFORMANCE_COUNTERS.text())
+        .contains("N'Failed Auto-Params/sec'")
+        .contains("N'Processes blocked'");
+    for (var sql :
+        List.of(
+            SqlServerSql.AVAILABILITY_GROUPS,
+            SqlServerSql.AVAILABILITY_REPLICAS,
+            SqlServerSql.SYNC_WITH_BACKUP)) {
+      assertThat(sql.text()).startsWith("SELECT TOP (").doesNotContainIgnoringCase("INSERT");
+    }
+
+    assertThat(SqlServerMetricsItem.dbRole(List.of())).isNull();
+    assertThat(SqlServerMetricsItem.dbRole(List.of(1L))).isEqualTo("primary");
+    assertThat(SqlServerMetricsItem.dbRole(List.of(1L, 1L))).isEqualTo("primary");
+    assertThat(SqlServerMetricsItem.dbRole(List.of(2L))).isEqualTo("secondary");
+    assertThat(SqlServerMetricsItem.dbRole(List.of(0L))).isEqualTo("resolving");
+    List<Long> unknown = new ArrayList<>();
+    unknown.add(null);
+    assertThat(SqlServerMetricsItem.dbRole(unknown)).isEqualTo("resolving");
+    assertThat(SqlServerMetricsItem.dbRole(List.of(1L, 2L))).isEqualTo("mixed");
+  }
+
+  @Test
+  @Tag("req:C-306")
+  @DisplayName(
+      "T-SV-431a SQL Server missing index rows become suggestions for the DBM core: database,"
+          + " schema and table from [db].[schema].[table], equality, inequality and included"
+          + " columns from the bracketed lists (]] is ]), seeks, scans, cost and impact; a row"
+          + " without a table or key columns is left out; the fact text is unchanged")
+  void missingIndexSuggestions() {
+    assertThat(SqlServerIndexesItem.bracketed("[customer_id], [status]"))
+        .containsExactly("customer_id", "status");
+    assertThat(SqlServerIndexesItem.bracketed("[shop].[dbo].[odd]]name]"))
+        .containsExactly("shop", "dbo", "odd]name");
+    assertThat(SqlServerIndexesItem.bracketed("[a], [unclosed")).containsExactly("a");
+    assertThat(SqlServerIndexesItem.bracketed(null)).isEmpty();
+
+    var row =
+        new SqlServerIndexesItem.MissingRow(
+            "shop",
+            "[shop].[dbo].[orders]",
+            "[customer_id]",
+            "[created_at], [amount]",
+            "[note]",
+            12,
+            3,
+            0.65,
+            87.5);
+    var m = row.suggestion();
+    assertThat(m).isNotNull();
+    assertThat(m.database()).isEqualTo("shop");
+    assertThat(m.schema()).isEqualTo("dbo");
+    assertThat(m.table()).isEqualTo("orders");
+    assertThat(m.equalityColumns()).containsExactly("customer_id");
+    assertThat(m.inequalityColumns()).containsExactly("created_at", "amount");
+    assertThat(m.includedColumns()).containsExactly("note");
+    assertThat(m.seeks()).isEqualTo(12);
+    assertThat(m.scans()).isEqualTo(3);
+    assertThat(m.avgTotalUserCost()).isEqualTo(0.65);
+    assertThat(m.avgUserImpact()).isEqualTo(87.5);
+
+    var twoPart =
+        new SqlServerIndexesItem.MissingRow(
+            "shop", "[dbo].[orders]", null, "[id]", null, 1, 0, null, null);
+    assertThat(twoPart.suggestion()).isNotNull();
+    assertThat(twoPart.suggestion().database()).isEqualTo("shop");
+    assertThat(twoPart.suggestion().equalityColumns()).isEmpty();
+    assertThat(
+            new SqlServerIndexesItem.MissingRow(
+                    "shop", "[orders]", "[a]", null, null, 1, 0, 1.0, 1.0)
+                .suggestion())
+        .as("no schema")
+        .isNull();
+    assertThat(
+            new SqlServerIndexesItem.MissingRow(
+                    "shop", "[shop].[dbo].[orders]", null, null, "[x]", 1, 0, 1.0, 1.0)
+                .suggestion())
+        .as("no key columns")
+        .isNull();
+    assertThat(SqlServerSql.MISSING_INDEXES.text())
+        .contains("sys.dm_db_missing_index_details")
+        .contains("gs.avg_total_user_cost")
+        .contains("gs.avg_user_impact");
+  }
+
   private static String sql(InstallScript s) {
     return s.steps().stream().map(InstallScript.Step::sql).collect(Collectors.joining("\n"));
   }

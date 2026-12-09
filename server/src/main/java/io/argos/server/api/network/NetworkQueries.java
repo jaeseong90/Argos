@@ -51,6 +51,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -133,7 +135,7 @@ public class NetworkQueries {
     return out;
   }
 
-  private Set<Long> visibleIds(ArgosPrincipal principal, Collection<Long> ids) {
+  Set<Long> visibleIds(ArgosPrincipal principal, Collection<Long> ids) {
     EntityAccess a = access.getIfAvailable();
     if (a == null) {
       return principal.hasRole(Role.ADMIN) ? Set.copyOf(ids) : Set.of();
@@ -268,11 +270,7 @@ public class NetworkQueries {
       }
     }
     String profile = runner.profiles().getOrDefault(d.id(), d.profileName());
-    String type = null;
-    if (profile != null) {
-      type =
-          profiles.catalog().get(profile).map(ResolvedProfile::type).map(t -> t.key()).orElse(null);
-    }
+    String type = deviceType(profile);
     List<String> teams = teams(view);
     return new NetworkDtos.DeviceRow(
         EntityIds.format(d.entityId()),
@@ -352,18 +350,7 @@ public class NetworkQueries {
       Instant from,
       Instant to) {
     try {
-      MetricQueryResult r =
-          q.query(
-              new MetricQuery(
-                  metric,
-                  filters,
-                  Aggregation.AVG,
-                  Aggregation.AVG,
-                  List.of(),
-                  from,
-                  to,
-                  Duration.between(from, to)),
-              principal);
+      MetricQueryResult r = q.query(availabilityQuery(metric, filters, from, to), principal);
       if (r == null || r.series().isEmpty()) {
         return null;
       }
@@ -377,7 +364,35 @@ public class NetworkQueries {
       }
       return n == 0 ? null : Math.max(0, Math.min(1, 1 - sum / n));
     } catch (RuntimeException e) {
+      warnAvailabilityFailure(metric, e);
       return null;
+    }
+  }
+
+  /**
+   * The metric query of an availability figure. The step is left to the metric store (automatic
+   * step, at most {@code MetricStoreLimits.AUTO_MAX_STEPS} buckets): the window itself (7 or 30
+   * days) is not a supported step, and such a query failed, so the 7-day and 30-day figures were
+   * always empty. The figure is the average of the bucket averages that have data.
+   */
+  static MetricQuery availabilityQuery(
+      String metric, Map<String, List<String>> filters, Instant from, Instant to) {
+    return new MetricQuery(
+        metric, filters, Aggregation.AVG, Aggregation.AVG, List.of(), from, to, null);
+  }
+
+  private static final AtomicLong LAST_AVAILABILITY_WARN = new AtomicLong();
+
+  /** At most one WARN a minute: a failing availability query shows as an empty figure. */
+  private static void warnAvailabilityFailure(String metric, RuntimeException e) {
+    long now = System.nanoTime();
+    long last = LAST_AVAILABILITY_WARN.get();
+    if ((last == 0 || now - last >= TimeUnit.MINUTES.toNanos(1))
+        && LAST_AVAILABILITY_WARN.compareAndSet(last, now)) {
+      LOG.warn(
+          "An availability query of {} failed, the figure is shown empty: {}",
+          metric,
+          e.getClass().getSimpleName());
     }
   }
 
@@ -728,6 +743,19 @@ public class NetworkQueries {
         state(d));
   }
 
+  /** The device type key of a profile, or null. */
+  @Nullable String deviceType(@Nullable String profile) {
+    if (profile == null) {
+      return null;
+    }
+    return profiles
+        .catalog()
+        .get(profile)
+        .map(ResolvedProfile::type)
+        .map(t -> t.key())
+        .orElse(null);
+  }
+
   String state(NdmDevice d) {
     if (!d.enabled()) {
       return "disabled";
@@ -735,7 +763,7 @@ public class NetworkQueries {
     return runner.state(d.id()).orElse(d.state());
   }
 
-  private Map<Long, EntityView> views(Collection<Long> ids) {
+  Map<Long, EntityView> views(Collection<Long> ids) {
     EntityRegistry r = registry.getIfAvailable();
     if (r == null || ids.isEmpty()) {
       return Map.of();
@@ -744,7 +772,7 @@ public class NetworkQueries {
     return v == null ? Map.of() : v;
   }
 
-  private static List<String> teams(@Nullable EntityView view) {
+  static List<String> teams(@Nullable EntityView view) {
     if (view == null || view.tags() == null) {
       return List.of();
     }

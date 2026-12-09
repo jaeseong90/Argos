@@ -63,6 +63,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // User-defined dashboards (C-266, F-U15): the list and one dashboard.
   { pattern: '/dashboards', kind: 'screen', role: 'viewer' },
   { pattern: '/dashboards/:dashboardId', kind: 'screen', role: 'viewer' },
+  // The wall display rotation of dashboards (ADR-0011 C-322, docs/25 §4.2).
+  { pattern: '/dashboards/tv', kind: 'screen', role: 'viewer' },
   // Transaction explorer (C-265) and period comparison (C-266, F-U12).
   { pattern: '/apps/:appId/explore', kind: 'screen', role: 'viewer' },
   { pattern: '/apps/:appId/compare', kind: 'screen', role: 'viewer' },
@@ -99,6 +101,13 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/network/traps', kind: 'screen', role: 'viewer' },
   { pattern: '/network/profiles', kind: 'screen', role: 'viewer' },
   { pattern: '/admin/network', kind: 'screen', role: 'admin' },
+  // Topology map and facility views (ADR-0011 C-322): every visible device, a saved map, the sites
+  // and rooms, one room and one rack (well-formed ids that may not exist: the not-found states).
+  { pattern: '/network/topology', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/topology/:mapId', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/facility', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/facility/rooms/:roomId', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/facility/racks/:rackId', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -128,6 +137,10 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     // A well-formed query signature and session sample id (C-306) that do not exist.
     signature: '1',
     sampleId: '1',
+    // Well-formed saved map, room and rack ids (C-322) that do not exist: the not-found states.
+    mapId: '7a0a0000-0000-4000-8000-000000000000',
+    roomId: '7b0a0000-0000-4000-8000-000000000000',
+    rackId: '7c0a0000-0000-4000-8000-000000000000',
   };
   return pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => values[name] ?? '1');
 }

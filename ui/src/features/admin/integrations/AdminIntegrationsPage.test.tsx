@@ -672,3 +672,176 @@ describe('T-UI-dbm-23 setup SQL in the registration form and the details drawer 
     expect(request?.query.get('version')).toBe('16');
   });
 });
+
+describe('CloudWatch credentials (docs/21 §5.4, SEC-100)', () => {
+  const KEY_ID = 'AKIAIOSFODNN7EXAMPLE';
+  const SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+  const RDS = 'orders-1.abcdefghij12.ap-northeast-2.rds.amazonaws.com';
+
+  it('T-UI-450a an RDS target offers CloudWatch: off by default, an access key needs the id and the secret, the test sends them and shows the steps and the account', async () => {
+    const user = userEvent.setup();
+    stub.on('POST /api/v1/admin/integrations/targets/test-cloudwatch', () =>
+      envelope({
+        status: 'warning',
+        reason: 'aws_access_denied',
+        hint: 'Attach a read-only policy with cloudwatch:GetMetricData.',
+        duration_ms: 420,
+        steps: [
+          { step: 'credentials', status: 'ok', reason: null, detail: null, duration_ms: 100 },
+          { step: 'instance', status: 'ok', reason: null, detail: null, duration_ms: 100 },
+          { step: 'metrics', status: 'ok', reason: null, detail: '15 points', duration_ms: 100 },
+          {
+            step: 'events',
+            status: 'warning',
+            reason: 'aws_access_denied',
+            detail: 'DescribeEvents: HTTP 403 AccessDenied',
+            duration_ms: 120,
+          },
+        ],
+        facts: { account: '123456789012', instance_class: 'db.m6g.large' },
+      }),
+    );
+    renderPage();
+    await ready();
+    await user.click(screen.getByTestId('integrations-add'));
+    const form = await screen.findByTestId('integrations-form', {}, FIND);
+    expect(within(form).queryByTestId('integrations-cloudwatch')).toBeNull();
+    fireEvent.change(within(form).getByTestId('integrations-variant'), {
+      target: { value: 'aws_rds' },
+    });
+    const cw = await within(form).findByTestId('integrations-cloudwatch', {}, FIND);
+    expect(within(cw).getByTestId('integrations-cloudwatch-mode')).toHaveValue('off');
+    expect(within(cw).queryByTestId('integrations-cloudwatch-test')).toBeNull();
+    await user.type(within(form).getByTestId('integrations-host'), RDS);
+    await user.type(within(form).getByTestId('integrations-aws-region'), 'ap-northeast-2');
+    fireEvent.change(within(cw).getByTestId('integrations-cloudwatch-mode'), {
+      target: { value: 'access_key' },
+    });
+    expect(within(cw).getByTestId('integrations-cloudwatch-test')).toBeDisabled();
+    expect(within(cw).getByTestId('integrations-cloudwatch-policy')).toHaveTextContent(
+      'cloudwatch:GetMetricData',
+    );
+    await user.type(within(cw).getByTestId('integrations-cloudwatch-key-id'), KEY_ID);
+    await user.type(within(cw).getByTestId('integrations-cloudwatch-secret'), SECRET);
+    expect(within(cw).getByTestId('integrations-cloudwatch-secret')).toHaveAttribute(
+      'type',
+      'password',
+    );
+    await user.click(within(cw).getByTestId('integrations-cloudwatch-test'));
+    const result = await within(cw).findByTestId('integrations-cloudwatch-result', {}, FIND);
+    expect(result).toHaveAttribute('data-status', 'warning');
+    expect(result).toHaveTextContent('123456789012');
+    expect(result).toHaveTextContent('IAM policy does not allow the call');
+    const sent = stub.calls('POST /api/v1/admin/integrations/targets/test-cloudwatch')[0]
+      ?.body as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      variant: 'aws_rds',
+      host: RDS,
+      aws_region: 'ap-northeast-2',
+      cloudwatch: { auth: 'access_key', access_key_id: KEY_ID, secret_access_key: SECRET },
+    });
+    expect(sent).not.toHaveProperty('target_id');
+  });
+
+  it('T-UI-450b editing keeps the stored key: the secret is never shown, an untouched form sends no key, a new key id needs the secret again, off removes the settings', async () => {
+    const user = userEvent.setup();
+    stub.on('GET /api/v1/admin/integrations/targets', () =>
+      envelope([
+        target({
+          variant: 'aws_rds',
+          host: RDS,
+          aws_region: 'ap-northeast-2',
+          cloudwatch: {
+            enabled: true,
+            auth: 'access_key',
+            access_key_id: '****************MPLE',
+            secret_set: true,
+            role_arn: null,
+            external_id: null,
+            instance_identifier: null,
+            interval_seconds: 60,
+            updated_at: '2026-12-07T00:00:00.000Z',
+          },
+        }),
+      ]),
+    );
+    stub.on('PUT /api/v1/admin/integrations/targets/' + ID, () => envelope(target()));
+    renderPage();
+    await ready();
+    await user.click(screen.getByTestId('integrations-edit'));
+    const form = await screen.findByTestId('integrations-form', {}, FIND);
+    const cw = await within(form).findByTestId('integrations-cloudwatch', {}, FIND);
+    expect(within(cw).getByTestId('integrations-cloudwatch-mode')).toHaveValue('access_key');
+    expect(within(cw).getByTestId('integrations-cloudwatch-secret')).toHaveValue('');
+    expect(within(cw).getByTestId('integrations-cloudwatch-key-id')).toHaveAttribute(
+      'placeholder',
+      '****************MPLE',
+    );
+    await user.click(within(form).getByTestId('integrations-save'));
+    await waitFor(() => {
+      expect(stub.calls('PUT /api/v1/admin/integrations/targets/' + ID)).toHaveLength(1);
+    }, FIND);
+    const kept = stub.calls('PUT /api/v1/admin/integrations/targets/' + ID)[0]?.body as {
+      cloudwatch: Record<string, unknown>;
+    };
+    expect(kept.cloudwatch).toMatchObject({ auth: 'access_key', interval_seconds: 60 });
+    expect(kept.cloudwatch).not.toHaveProperty('access_key_id');
+    expect(kept.cloudwatch).not.toHaveProperty('secret_access_key');
+
+    await user.click(screen.getByTestId('integrations-edit'));
+    const again = await screen.findByTestId('integrations-cloudwatch', {}, FIND);
+    await user.type(
+      within(again).getByTestId('integrations-cloudwatch-key-id'),
+      'AKIA0FAKEARGOS000009',
+    );
+    expect(screen.getByTestId('integrations-save')).toBeDisabled();
+    fireEvent.change(within(again).getByTestId('integrations-cloudwatch-mode'), {
+      target: { value: 'off' },
+    });
+    expect(within(again).getByTestId('integrations-cloudwatch-remove')).toBeInTheDocument();
+    await user.click(screen.getByTestId('integrations-save'));
+    await waitFor(() => {
+      expect(stub.calls('PUT /api/v1/admin/integrations/targets/' + ID)).toHaveLength(2);
+    }, FIND);
+    const removed = stub.calls('PUT /api/v1/admin/integrations/targets/' + ID)[1]?.body as {
+      cloudwatch: Record<string, unknown>;
+    };
+    expect(removed.cloudwatch).toEqual({ auth: 'access_key', remove: true });
+  });
+
+  it('T-UI-450c requestBody sends no cloudwatch object for a self-hosted target or a connection test', () => {
+    const input: TargetInput = {
+      vendor: 'postgresql',
+      variant: 'aws_rds',
+      name: 'x',
+      host: RDS,
+      port: null,
+      oracleService: '',
+      database: '',
+      username: 'u',
+      password: '',
+      tlsMode: 'verify_full',
+      caBundle: null,
+      driver: 'auto',
+      awsRegion: 'ap-northeast-2',
+      clusterIdentifier: '',
+      clusterEndpoint: '',
+      readerEndpoint: '',
+      items: {},
+      enabled: true,
+      cloudwatch: {
+        mode: 'instance_role',
+        stored: false,
+        accessKeyId: '',
+        secretAccessKey: '',
+        roleArn: '',
+        externalId: '',
+        instanceIdentifier: '',
+        intervalSeconds: null,
+      },
+    };
+    expect(requestBody(input).cloudwatch).toEqual({ auth: 'instance_role' });
+    expect(requestBody(input, {})).not.toHaveProperty('cloudwatch');
+    expect(requestBody({ ...input, variant: 'self_hosted' })).not.toHaveProperty('cloudwatch');
+  });
+});

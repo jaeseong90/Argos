@@ -530,6 +530,42 @@ paths:
       - postgres:config_changes
       - postgres:config_change_results
       - memory:sessions
+  /api/v1/admin/databases/recommended-rules:
+    get:
+      description: The database alert templates (server rules, created only when chosen) and whether their rules exist; show_hint is true when database targets are registered and a recommended template has no rule yet.
+      operationId: databases_admin_recommended_rules_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeDatabaseRecommendedRules'
+          description: OK
+      summary: Recommended database alert rules
+      tags:
+      - database-recommended-rules-controller
+      x-argos-role: admin
+  /api/v1/admin/databases/recommended-rules/apply:
+    post:
+      description: 'Creates the server alert rules of the given db_* templates (absent: every recommended one, not the plan cost change and new recommendation templates), one rule per template part. A template whose rules exist or existed is skipped (exists); a key that is not a database template is skipped (unknown_template).'
+      operationId: databases_admin_recommended_rules_apply
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseRecommendedApplyRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeDatabaseRecommendedRulesApplied'
+          description: OK
+      summary: Apply recommended database alert rules
+      tags:
+      - database-recommended-rules-controller
+      x-argos-audit: RULE_CREATED
+      x-argos-role: admin
   /api/v1/admin/entities/{entityId}/aliases:
     delete:
       description: 'alias: the alias as listed. The address no longer counts as this database (a later db_target of it registers a database of its own). 404 not_found for an unknown alias, 409 invalid_state (alias: owned_by_integration) for an alias of a monitoring target. Recorded as ENTITY_ALIAS_REMOVED.'
@@ -730,6 +766,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EnvelopeTestResultView'
+          description: OK
+      tags:
+      - integrations-controller
+      x-argos-audit: INTEGRATION_TARGET_TESTED
+      x-argos-role: admin
+  /api/v1/admin/integrations/targets/test-cloudwatch:
+    post:
+      operationId: integrations_test_cloud_watch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloudWatchTestRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeCloudWatchTestResultView'
           description: OK
       tags:
       - integrations-controller
@@ -5511,6 +5566,35 @@ paths:
       x-argos-source:
       - dbm_activity
       - postgres:dbm_query_text
+  /api/v1/databases/{entityId}/dbm/cluster:
+    get:
+      description: The cluster entity of the database (itself when it is a cluster entity, the one it is a member of otherwise; null when in none), the members the caller may see (the database itself when in no cluster, at most 64) with the replication role the metrics item last read (primary, replica, writer, reader, mixed) and when it last changed, and the role changes of the members of the last 30 days (failovers, newest first, at most 50).
+      operationId: dbm_cluster
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeDbmCluster'
+          description: OK
+      summary: Cluster members and replication roles of a database
+      tags:
+      - dbm-controller
+      x-argos-limits:
+        range_max: 30d
+        rows_max: 64
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:dbm_roles
+      - postgres:dbm_events
+      - postgres:entity_relations
   /api/v1/databases/{entityId}/dbm/deadlocks:
     get:
       description: Deadlocks with their participants (masked), newest first, ranges up to 30 days, at most 200.
@@ -5557,7 +5641,7 @@ paths:
       - postgres:dbm_query_text
   /api/v1/databases/{entityId}/dbm/deadlocks/{deadlockId}:
     get:
-      description: The deadlock with its masked report (cut at 64 KiB). 404 after 30 days.
+      description: The deadlock with its masked report (cut at 64 KiB) and, for SQL Server, the wait-for graph read from it (victims, survivors, processes, lock resources with owners and waiters, waiter-resource-owner edges; at most 32 processes, 64 resources and 256 edges; null when the report is cut or unreadable). 404 after 30 days.
       operationId: dbm_deadlock_get
       parameters:
       - in: path
@@ -5588,6 +5672,56 @@ paths:
       x-argos-source:
       - dbm_deadlock
       - postgres:dbm_query_text
+  /api/v1/databases/{entityId}/dbm/events:
+    get:
+      description: 'Events of the database and of the members of its cluster the caller may see, newest first: role_change (from_role, to_role: a failover or a promoted replica) and plan_cost_change (signature with its masked text, the new plan_signature, the previous_plan_signature = the cheapest known plan, cost, previous_cost, cost_ratio, database) and aws_event (an RDS event of the instance or its cluster read from AWS: category, message). type filters to one kind. Ranges up to 90 days (the retention), at most 500.'
+      operationId: dbm_events_list
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: type
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListDbmEvent'
+          description: OK
+      summary: Role changes, plan cost changes and RDS events of a database
+      tags:
+      - dbm-controller
+      x-argos-limits:
+        range_max: 90d
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:dbm_events
+      - postgres:dbm_query_text
+      - postgres:entity_relations
   /api/v1/databases/{entityId}/dbm/overview:
     get:
       description: 'Series on the plan''s grid: load by wait group and blocked sessions (activity samples, raw 15 days), calls, latency, rows and errors (query statistics), connections used and maximum (db_connections_* metrics); range totals; stats_truncated when the last statistics poll hit the collector''s row limit.'
@@ -5722,7 +5856,7 @@ paths:
       - dbm_procedure_stat
   /api/v1/databases/{entityId}/dbm/queries:
     get:
-      description: 'Normalized statements (signature) with the sums of the range, sorted by total_time_ms, calls, avg_ms, rows or errors (:asc or :desc), at most 200 rows plus the other queries row (signature 0) last. Filters: database, user, search (text substring, at most 1,000 matching statements), procedure (module name), group_by none, database or user. meta.truncated when more groups matched than the limit.'
+      description: 'Normalized statements (signature) with the sums of the range, sorted by total_time_ms, calls, avg_ms, rows or errors (:asc or :desc), at most 200 rows plus the other queries row (signature 0) last. Filters: database, user, search (text substring, at most 1,000 matching statements), procedure (module name), group_by none or a comma list of at most 3 distinct grouping keys (database, user; the keys the statistics hold): one row per query and group with the grouping fields set. meta.truncated when more rows matched than the limit. The collapsible groups themselves are GET .../dbm/query-groups.'
       operationId: dbm_queries_list
       parameters:
       - in: path
@@ -5771,7 +5905,7 @@ paths:
         required: false
         schema:
           type: string
-      - description: none (default), database or user
+      - description: 'none (default) or a comma list of at most 3 distinct keys: database, user'
         in: query
         name: group_by
         required: false
@@ -5900,9 +6034,95 @@ paths:
       x-argos-source:
       - dbm_activity
       - postgres:dbm_query_text
+  /api/v1/databases/{entityId}/dbm/query-groups:
+    get:
+      description: 'The groups of the range by group_by (a comma list of at most 3 distinct keys: database, user; the keys the statistics hold), sorted by total_time_ms, calls, avg_ms, rows or errors (:asc or :desc), at most 50 groups (limit) plus the other-queries group last (other: the queries outside a poll''s top 200). Each group: its key values, sums, share of the database time, number of distinct queries and its top queries (per_group, at most 20, same sort, same row shape as dbm/queries); more when the group has more queries. Filters as dbm/queries (database, user, search, procedure); a group''s full list is dbm/queries with its key values as filters. meta.truncated when more groups matched than the limit.'
+      operationId: dbm_query_groups_list
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      - description: 'Comma list of at most 3 distinct keys: database, user'
+        in: query
+        name: group_by
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: sort
+        required: false
+        schema:
+          type: string
+      - description: Groups, 1 to 50 (default 20)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - description: Top queries per group, 1 to 20 (default 5)
+        in: query
+        name: per_group
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - in: query
+        name: database
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: user
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: search
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: procedure
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListDbmQueryGroup'
+          description: OK
+      summary: Top queries of a database in groups
+      tags:
+      - dbm-explore-controller
+      x-argos-limits:
+        range_max: 366d
+        rows_max: 51
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - dbm_query_stat
+      - dbm_query_stat_1m
+      - dbm_query_stat_1h
+      - postgres:dbm_query_text
+      - postgres:dbm_apm_links
   /api/v1/databases/{entityId}/dbm/recommendations:
     get:
-      description: 'Findings of the last 24 h: long-running queries, high-impact blockers, queries reading many rows, queries without a usable index, temporary spills, regressions against the 7 days before, unused or duplicate indexes (last index snapshot) and the optimizer''s missing index suggestions (SQL Server, last index snapshot).'
+      description: 'Findings of the last 24 h: long-running queries, high-impact blockers, queries reading many rows, queries without a usable index, temporary spills, regressions against the 7 days before, unused or duplicate indexes (last index snapshot), the optimizer''s missing index suggestions (SQL Server, last index snapshot) and missing indexes from sequential scans with a selective filter on large tables (PostgreSQL plans of the last 24 h and table statistics, detail.source seq_scan); for RDS with CloudWatch collection a sustained disk queue (disk_queue_depth) and low free storage (low_storage) from the last hour (detail.source cloudwatch).'
       operationId: dbm_recommendations_list
       parameters:
       - in: path
@@ -5926,16 +6146,124 @@ paths:
         timeout_s: 10
       x-argos-role: viewer
       x-argos-source:
+      - metric_point
       - dbm_query_stat
       - dbm_query_stat_1m
       - dbm_query_stat_1h
       - dbm_activity
+      - dbm_plan
       - postgres:dbm_indexes
       - postgres:dbm_missing_indexes
+      - postgres:dbm_table_stats
       - postgres:dbm_query_text
+  /api/v1/databases/{entityId}/dbm/samples:
+    get:
+      description: 'The activity samples of the range (up to 24 h) matching the filters wait_group (none, cpu, io, lock, commit_log, network, other), state (active, idle_in_transaction, idle, other), user, database, application, client (the address as stored) and signature: the samples (latest first, or sort=elapsed for the longest running statement first, at most 200), their total, the statement elapsed time percentiles p50, p75, p90, p99 with max and average (milliseconds the statement had run when sampled), the facets (the 20 most frequent values of wait_group, state, user, database, application, client and signature with counts), the top list of one dimension (top=..., top_by count, avg_elapsed or max_elapsed, at most 50 values) and the counts per bucket (at most 120) and wait group.'
+      operationId: dbm_samples_explore
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: wait_group
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: state
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: user
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: database
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: application
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: client
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: signature
+        required: false
+        schema:
+          type: string
+      - description: 'Top list dimension: wait_group, state, user, database, application, client or signature (none by default)'
+        in: query
+        name: top
+        required: false
+        schema:
+          type: string
+      - description: count (default), avg_elapsed or max_elapsed
+        in: query
+        name: top_by
+        required: false
+        schema:
+          type: string
+      - description: Top list values, 1 to 50 (default 10)
+        in: query
+        name: top_limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      - description: 'ts (default: latest first) or elapsed (longest running first)'
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeDbmSampleExplorer'
+          description: OK
+      summary: Sample explorer of a database
+      tags:
+      - dbm-explore-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - dbm_activity
+      - postgres:dbm_query_text
+      - postgres:dbm_apm_links
   /api/v1/databases/{entityId}/dbm/services:
     get:
-      description: Applications the caller may see whose SQL statements link to queries of the database (with the database-side calls of the range), and applications whose services use the database per the agent's db_target without a linked statement (relation_only).
+      description: 'Applications the caller may see whose SQL statements link to queries of the database (with the number of linked queries and their database-side calls of the range, also per second), and applications whose services use the database per the agent''s db_target without a linked statement (relation_only); busiest first. For the 50 busiest: the application''s transactions per second (every kind), error rate and average time over the range from the APM statistics, and its latest deploy marker in the range; null when unknown.'
       operationId: dbm_services_list
       parameters:
       - in: path
@@ -5962,7 +6290,7 @@ paths:
           description: OK
       summary: Applications calling a database
       tags:
-      - dbm-controller
+      - dbm-explore-controller
       x-argos-limits:
         range_max: 366d
         rows_max: 5000
@@ -5972,8 +6300,12 @@ paths:
       - dbm_query_stat
       - dbm_query_stat_1m
       - dbm_query_stat_1h
+      - xlog
+      - app_stat_1m
+      - app_stat_1h
       - postgres:dbm_apm_links
       - postgres:entity_relations
+      - postgres:events
   /api/v1/databases/{entityId}/dbm/settings:
     get:
       description: The last settings snapshot (at most 5,000; secret values as ****), changed=true for the ones that differ from the default.
@@ -6280,6 +6612,492 @@ paths:
       - events-write-controller
       x-argos-audit: EVENT_DELETED
       x-argos-role: admin
+  /api/v1/facility/import:
+    post:
+      description: 'Header site,room,rack,u_start,u_size,face,entity,label,kind. Missing sites, rooms (20 x 10 cells) and racks (42U, the first free cell) are created; a row whose rack already holds an item at the same u_start and face updates it. Rows are checked one by one and the valid ones are applied together (dry_run: none); every row gets an action and, on error, a reason. An entity the user may not see answers entity_not_found as an unknown one. At most 2,000 rows (limit_exceeded) and 1 MB (payload_too_large).'
+      operationId: facility_import
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityImportRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityImportResult'
+          description: OK
+      summary: Import rack items from CSV
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_IMPORTED
+      x-argos-limits:
+        rows_max: 2000
+      x-argos-role: operator
+  /api/v1/facility/items:
+    post:
+      description: 'rack_id, u_start and u_size inside the rack, face (front and rear items may share a U; full takes both), kind, entity_id (a network device, host or database the user may see) and/or label (required without an entity), notes. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_items_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityItemRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRackItem'
+          description: Created
+      summary: Mount an item
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/items/{itemId}:
+    delete:
+      description: 'version: the version read. 404 for an item whose entity the user may not see.'
+      operationId: facility_items_delete
+      parameters:
+      - in: path
+        name: itemId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Remove an item
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+    put:
+      description: 'As for create (the rack cannot change), plus version. 404 for an item whose entity the user may not see. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_items_update
+      parameters:
+      - in: path
+        name: itemId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityItemRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRackItem'
+          description: OK
+      summary: Replace an item
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/locate:
+    get:
+      description: The racks an entity is mounted in (an empty list when none). 404 for an entity the user may not see.
+      operationId: facility_locate
+      parameters:
+      - in: query
+        name: entity
+        required: false
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListFacilityLocation'
+          description: OK
+      summary: Where an entity is mounted
+      tags:
+      - facility-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:facility_rack_items
+  /api/v1/facility/racks:
+    post:
+      description: 'room_id, name 1 to 32 (unique in the room), u_height 1 to 60 (default 42), numbering, x, y, w and h (1 or 2 cells) inside the grid and not over another rack or a structure, facing. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_racks_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityRackRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRack'
+          description: Created
+      summary: Create a rack
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/racks/{rackId}:
+    delete:
+      description: 'With its items. version: the version read.'
+      operationId: facility_racks_delete
+      parameters:
+      - in: path
+        name: rackId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a rack
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+    get:
+      description: 'A rack and its items: U position, face, kind, the entity (network device, host or database) with its status and key figures, or the label. An entity the user may not see is a hidden item (no name, label, notes, status or figures); a deleted entity is a deleted item carrying its last name. 404 for an unknown rack.'
+      operationId: facility_racks_get
+      parameters:
+      - in: path
+        name: rackId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRack'
+          description: OK
+      summary: Facility rack
+      tags:
+      - facility-controller
+      x-argos-limits:
+        rows_max: 120
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:facility_racks
+      - postgres:facility_rack_items
+      - memory:ndm_runner
+    put:
+      description: 'As for create (the room cannot change), plus version; u_height cannot shrink below an item (outside_rack). 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_racks_update
+      parameters:
+      - in: path
+        name: rackId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityRackRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRack'
+          description: OK
+      summary: Replace a rack
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/rooms:
+    post:
+      description: 'site_id, name 1 to 64 (unique in the site), grid_cols 4 to 60, grid_rows 4 to 40, notes at most 256. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_rooms_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityRoomRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRoom'
+          description: Created
+      summary: Create a room
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/rooms/{roomId}:
+    delete:
+      description: 'With its racks, structures and items. version: the version read.'
+      operationId: facility_rooms_delete
+      parameters:
+      - in: path
+        name: roomId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a room
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+    get:
+      description: The grid, the racks (position, facing, status, counts) and the structures of a room; 404 for an unknown room.
+      operationId: facility_rooms_get
+      parameters:
+      - in: path
+        name: roomId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRoom'
+          description: OK
+      summary: Facility room
+      tags:
+      - facility-controller
+      x-argos-limits:
+        rows_max: 2400
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:facility_rooms
+      - postgres:facility_racks
+      - postgres:facility_structures
+    put:
+      description: 'As for create (the site cannot change), plus version; the grid cannot shrink below a rack or a structure (outside_grid). 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_rooms_update
+      parameters:
+      - in: path
+        name: roomId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityRoomRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityRoom'
+          description: OK
+      summary: Replace a room
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/sites:
+    get:
+      description: 'Every site by name with its rooms: the racks of each room and the status of its visible mounted entities (worst first: down, warning, unknown, ok; empty without one) with counts by status, hidden and deleted.'
+      operationId: facility_sites_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListFacilitySite'
+          description: OK
+      summary: Facility sites
+      tags:
+      - facility-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:facility_sites
+      - postgres:facility_rooms
+      - postgres:facility_racks
+    post:
+      description: 'name 1 to 64 characters (unique), description at most 256. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_sites_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilitySiteRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilitySite'
+          description: Created
+      summary: Create a site
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/sites/{siteId}:
+    delete:
+      description: 'With its rooms, racks, structures and items. version: the version read (409 version_conflict).'
+      operationId: facility_sites_delete
+      parameters:
+      - in: path
+        name: siteId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a site
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+    put:
+      description: 'As for create, plus version. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_sites_update
+      parameters:
+      - in: path
+        name: siteId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilitySiteRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilitySite'
+          description: OK
+      summary: Replace a site
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/structures:
+    post:
+      description: 'room_id, kind, label at most 32, x, y, w, h inside the grid and not over a rack or another structure. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_structures_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityStructureRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityStructure'
+          description: Created
+      summary: Create a structure
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+  /api/v1/facility/structures/{structureId}:
+    delete:
+      description: 'version: the version read.'
+      operationId: facility_structures_delete
+      parameters:
+      - in: path
+        name: structureId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a structure
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
+    put:
+      description: 'As for create (the room cannot change), plus version. 400 invalid_request with one detail per field (overlap, outside_grid, outside_rack, entity_not_found, ...), limit_exceeded beyond the limits (sites 50, rooms 200, racks 2,000, structures 2,000, items 20,000 and 120 per rack); 409 already_exists (name: taken) and version_conflict (version: stale); 404 for an unknown parent.'
+      operationId: facility_structures_update
+      parameters:
+      - in: path
+        name: structureId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FacilityStructureRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeFacilityStructure'
+          description: OK
+      summary: Replace a structure
+      tags:
+      - facility-controller
+      x-argos-audit: FACILITY_CHANGED
+      x-argos-role: operator
   /api/v1/heap-dumps/{commandId}:
     delete:
       description: Deletes the stored file and its data key of an available, too_large or failed heap dump; the record stays as deleted. 409 invalid_state while it is requested, dumping or uploading, or when already deleted or expired. Recorded as HEAP_DUMP_DELETED.
@@ -7872,6 +8690,259 @@ paths:
       tags:
       - network-controller
       x-argos-role: viewer
+  /api/v1/network/topology:
+    get:
+      description: 'Nodes (the visible devices of the scope and, with include_unmanaged, the LLDP and CDP neighbours that are not Argos devices), physical links (both sides merged, parallel links bundled) with their status, and administrator dependencies between devices without a link. map: a saved map (its scope and positions; 404 for an unknown map); otherwise the filters team, namespace, type, tag (key or key:value) and device (entity id), each repeatable (values of one filter are alternatives, filters combine), and include_unmanaged, include_dependencies (default true) and util_threshold (50 to 99, default 80). Devices the user may not see are left out with their links (hidden_devices counts them). At most 500 devices, 100 unmanaged nodes and 2,000 links, cut by name (truncated). Cached for 15 seconds per visibility and scope.'
+      operationId: network_topology_get
+      parameters:
+      - description: A saved map id
+        in: query
+        name: map
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: team
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: namespace
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: type
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: tag
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: device
+        required: false
+        schema:
+          pattern: ^[0-9]{1,20}$
+          type: string
+      - in: query
+        name: include_unmanaged
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - in: query
+        name: include_dependencies
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - in: query
+        name: util_threshold
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeNetworkTopology'
+          description: OK
+      summary: Topology graph
+      tags:
+      - topology-controller
+      x-argos-limits:
+        rows_max: 2000
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:ndm_neighbors
+      - postgres:ndm_interfaces
+      - postgres:ndm_dependencies
+      - memory:ndm_runner
+  /api/v1/network/topology/links/{linkId}:
+    get:
+      description: 'The two nodes and the members of a link (a bundle of parallel links): per end the interface, whether it is monitored, its status, admin and oper status, speed, in and out bit/s, utilisation and error percent of the last poll (the values of the interface tab). map (its util_threshold) or util_threshold (50 to 99, default 80). 404 for an unknown link and for a link to a device the user may not see.'
+      operationId: network_topology_link_get
+      parameters:
+      - in: path
+        name: linkId
+        required: true
+        schema:
+          pattern: ^[0-9a-f]{16}$
+          type: string
+      - in: query
+        name: map
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: util_threshold
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTopologyLinkDetail'
+          description: OK
+      summary: Topology link
+      tags:
+      - topology-controller
+      x-argos-limits:
+        rows_max: 64
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:ndm_neighbors
+      - postgres:ndm_interfaces
+      - memory:ndm_runner
+  /api/v1/network/topology/maps:
+    get:
+      description: Every saved map by name (at most 100); the scope and the count of positions. Devices you may not see are left out of the scope and only counted (hidden_devices).
+      operationId: network_topology_maps_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListTopologyMapSummary'
+          description: OK
+      summary: Saved topology maps
+      tags:
+      - topology-controller
+      x-argos-limits:
+        rows_max: 100
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:topology_maps
+    post:
+      description: 'name (1 to 64 characters, unique: 409 already_exists), description (at most 256), scope (teams, namespaces, device_types, tags, devices at most 500, include_unmanaged, include_dependencies, util_threshold 50 to 99), layout_mode (auto or manual), layout (node id to [x, y], integers 0 to 10,000, at most 600). 400 invalid_request with one detail per field, limit_exceeded (maps: too_many) beyond 100 maps.'
+      operationId: network_topology_maps_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopologyMapRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTopologyMapDetail'
+          description: Created
+      summary: Save a topology map
+      tags:
+      - topology-controller
+      x-argos-audit: TOPOLOGY_MAP_CHANGED
+      x-argos-role: operator
+  /api/v1/network/topology/maps/{mapId}:
+    delete:
+      description: 'version: the version read (409 version_conflict when the map changed since). Widgets that show the map then show that it was deleted.'
+      operationId: network_topology_maps_delete
+      parameters:
+      - in: path
+        name: mapId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: version
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a topology map
+      tags:
+      - topology-controller
+      x-argos-audit: TOPOLOGY_MAP_CHANGED
+      x-argos-role: operator
+    get:
+      description: The map with its scope and node positions; 404 for an unknown map. Devices you may not see are left out of the scope and the layout and only counted (hidden_devices).
+      operationId: network_topology_maps_get
+      parameters:
+      - in: path
+        name: mapId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTopologyMapDetail'
+          description: OK
+      summary: One saved topology map
+      tags:
+      - topology-controller
+      x-argos-limits:
+        rows_max: 600
+      x-argos-role: viewer
+      x-argos-source:
+      - postgres:topology_maps
+    put:
+      description: 'The whole map as for create plus version (the version read): 409 version_conflict when the map changed since, 404 for an unknown map. The devices of the map you may not see stay in its scope and layout.'
+      operationId: network_topology_maps_update
+      parameters:
+      - in: path
+        name: mapId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopologyMapRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTopologyMapDetail'
+          description: OK
+      summary: Replace a topology map
+      tags:
+      - topology-controller
+      x-argos-audit: TOPOLOGY_MAP_CHANGED
+      x-argos-role: operator
   /api/v1/network/traps:
     get:
       description: 'Stored traps and informs, newest first; a repeat within 60 seconds is one dedup_summary row at the end of its window. from and to (ISO-8601, default the last 24 hours, at most 90 days); device (NETWORK_DEVICE entity); severity (info, warning, critical); q (a numeric OID: that OID and below, else a name substring); match (engine_id, agent_addr, trap_address, source, unmatched); unmatched=true for unmatched traps only (administrators, else 403). limit 1 to 500 (default 100), cursor from meta.next_cursor. Unmatched traps are listed to administrators only.'
@@ -8774,6 +9845,81 @@ paths:
       - app_stat_1m
       - service_stat_1h
       - service_stat_1m
+  /api/v1/status-grid:
+    get:
+      description: 'The visible entities of a kind (network_device, host or database) with their status (down, warning, unknown, ok: the rules of the facility views) and counts by status. team, namespace, type (device type of network devices) and tag (key or key:value) narrow the entities, each repeatable (values of one filter are alternatives). sort problems_first (default: down, warning, unknown, ok, then name) or name. At most 500 tiles (more: the rest).'
+      operationId: status_grid_get
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          enum:
+          - network_device
+          - host
+          - database
+          type: string
+      - in: query
+        name: team
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: namespace
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: type
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: tag
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: sort
+        required: false
+        schema:
+          enum:
+          - problems_first
+          - name
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeStatusGrid'
+          description: OK
+      summary: Status grid
+      tags:
+      - status-grid-controller
+      x-argos-limits:
+        rows_max: 500
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:ndm_runner
+      - postgres:entities
+      - memory:instance_state
   /api/v1/teams:
     get:
       description: 'Every team (at most 200) by name: its member count, whether the caller belongs to it (mine) and the applications of its services that the caller may see (app_ids, groups resolved now). The team=<id>|mine parameter of the overview, the application list, the alert history of every application and the report list narrows those lists to the team''s applications.'
@@ -13312,6 +14458,204 @@ components:
       - instance_id
       - skew_ms
       type: object
+    CloudWatchRequest:
+      properties:
+        access_key_id:
+          description: 'access_key only: AKIA followed by 16 characters; absent keeps the stored key id (answers show it masked)'
+          maxLength: 20
+          type: string
+        auth:
+          description: 'access_key: an IAM user''s access key stored encrypted; instance_role: the server''s own credentials (web identity, container or EC2 instance profile)'
+          enum:
+          - access_key
+          - instance_role
+          type: string
+        enabled:
+          description: Poll CloudWatch (default true)
+          type: boolean
+        external_id:
+          description: The external id of the role (needs role_arn)
+          maxLength: 1224
+          type: string
+        instance_identifier:
+          description: 'The DB instance identifier; absent: the first label of an RDS instance endpoint host'
+          maxLength: 63
+          type: string
+        interval_seconds:
+          description: 60 to 3600 (default 60)
+          format: int32
+          type: integer
+        remove:
+          description: true removes the settings and the stored secret
+          type: boolean
+        role_arn:
+          description: A role to assume with these credentials (same partition)
+          maxLength: 2048
+          type: string
+        secret_access_key:
+          description: Write-only (40 characters). Required on create and when the access key id changes; absent keeps the stored one
+          maxLength: 40
+          type: string
+      required:
+      - auth
+      type: object
+    CloudWatchTestRequest:
+      properties:
+        aws_region:
+          type: string
+        cloudwatch:
+          $ref: '#/components/schemas/CloudWatchRequest'
+        cluster_identifier:
+          type: string
+        host:
+          maxLength: 253
+          type: string
+        target_id:
+          description: A saved target whose secret is used when none is given
+          type: string
+        variant:
+          enum:
+          - aws_rds
+          - aws_aurora
+          type: string
+        vendor:
+          enum:
+          - postgresql
+          - mysql
+          - sqlserver
+          - oracle
+          type: string
+      required:
+      - aws_region
+      - cloudwatch
+      - host
+      - variant
+      - vendor
+      type: object
+    CloudWatchTestResultView:
+      properties:
+        duration_ms:
+          format: int64
+          type: integer
+        facts:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: account, principal (the caller's ARN), instance_class, engine, instance_status, multi_az, cluster, cpu_points_15m
+          type: object
+          x-argos-untrusted: true
+        hint:
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - failed
+          type: string
+        steps:
+          items:
+            $ref: '#/components/schemas/CloudWatchTestStepView'
+          type: array
+      required:
+      - duration_ms
+      - facts
+      - hint
+      - reason
+      - status
+      - steps
+      type: object
+    CloudWatchTestStepView:
+      properties:
+        detail:
+          description: The AWS error code and HTTP status, scrubbed
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        duration_ms:
+          format: int64
+          type: integer
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - failed
+          - skipped
+          type: string
+        step:
+          enum:
+          - credentials
+          - instance
+          - metrics
+          - events
+          type: string
+      required:
+      - detail
+      - duration_ms
+      - reason
+      - status
+      - step
+      type: object
+    CloudWatchView:
+      properties:
+        access_key_id:
+          description: The last four characters, the rest masked
+          type:
+          - string
+          - 'null'
+        auth:
+          enum:
+          - access_key
+          - instance_role
+          type: string
+        enabled:
+          type: boolean
+        external_id:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        instance_identifier:
+          description: As stored; null when it is taken from the host
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        interval_seconds:
+          format: int32
+          type: integer
+        role_arn:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        secret_set:
+          description: Whether a secret access key is stored (it is write-only)
+          type: boolean
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - access_key_id
+      - auth
+      - enabled
+      - external_id
+      - instance_identifier
+      - interval_seconds
+      - role_arn
+      - secret_set
+      - updated_at
+      type: object
     CollectionHealth:
       properties:
         agent_drops:
@@ -14755,6 +16099,87 @@ components:
       - p99_ms
       - tps
       type: object
+    DatabaseRecommendedApplyRequest:
+      properties:
+        keys:
+          description: 'Template keys (db_*); absent: every recommended template'
+          items:
+            type: string
+          type: array
+      type: object
+    DatabaseRecommendedRule:
+      properties:
+        created:
+          description: 'Its rules exist (or existed: a deleted rule counts, it is not created again)'
+          type: boolean
+        key:
+          description: Template key (db_*); the UI translates by key
+          type: string
+        name:
+          description: English name
+          type: string
+        recommended:
+          description: Part of 'apply all' (the plan cost change and new recommendation templates are not)
+          type: boolean
+      required:
+      - created
+      - key
+      - name
+      - recommended
+      type: object
+    DatabaseRecommendedRuleSkipped:
+      properties:
+        key:
+          type: string
+        reason:
+          description: Why it was not created
+          enum:
+          - exists
+          - unknown_template
+          - app_scope
+          type: string
+      required:
+      - key
+      - reason
+      type: object
+    DatabaseRecommendedRules:
+      properties:
+        missing:
+          description: Recommended templates whose rules were never created
+          format: int32
+          type: integer
+        show_hint:
+          description: 'targets > 0 and missing > 0: offer ''apply recommended rules'''
+          type: boolean
+        targets:
+          description: Registered database targets
+          format: int32
+          type: integer
+        templates:
+          items:
+            $ref: '#/components/schemas/DatabaseRecommendedRule'
+          type: array
+      required:
+      - missing
+      - show_hint
+      - targets
+      - templates
+      type: object
+    DatabaseRecommendedRulesApplied:
+      properties:
+        created:
+          description: The new server alert rules
+          items:
+            type: string
+          type: array
+        skipped:
+          items:
+            $ref: '#/components/schemas/DatabaseRecommendedRuleSkipped'
+          type: array
+      required:
+      - created
+      - skipped
+      type: object
     DbTarget:
       properties:
         db_id:
@@ -14890,10 +16315,31 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        avg_latency_ms:
+          description: Average transaction time in milliseconds; null when unknown
+          format: double
+          type:
+          - number
+          - 'null'
         calls:
           description: Database-side calls of those queries in the range
           format: int64
           type: integer
+        calls_per_second:
+          description: Database-side calls of the linked queries per second over the range (calls divided by the range seconds)
+          format: double
+          type: number
+        error_rate:
+          description: Share of those transactions that failed, 0 to 1; null when unknown
+          format: double
+          type:
+          - number
+          - 'null'
+        last_deploy:
+          anyOf:
+          - $ref: '#/components/schemas/DbmCallingServiceDeploy'
+          - type: 'null'
+          description: The application's latest deploy marker in the range, else null
         queries:
           description: Linked query signatures of this database
           format: int32
@@ -14901,18 +16347,123 @@ components:
         relation_only:
           description: Whether the link comes from the agent's db_target only (no statement)
           type: boolean
+        requests_per_second:
+          description: The application's transactions of every kind (HTTP, batch, message) per second over the range from the APM statistics; null when unknown (not among the 50 busiest callers, or no transaction in the range)
+          format: double
+          type:
+          - number
+          - 'null'
       required:
       - app_id
       - app_name
+      - avg_latency_ms
       - calls
+      - calls_per_second
+      - error_rate
+      - last_deploy
       - queries
       - relation_only
+      - requests_per_second
+      type: object
+    DbmCallingServiceDeploy:
+      properties:
+        title:
+          description: The marker's title
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        ts:
+          format: date-time
+          type: string
+        version:
+          description: The version of the marker, null when it has none
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - title
+      - ts
+      - version
+      type: object
+    DbmCluster:
+      properties:
+        cluster_entity_id:
+          description: The cluster entity, or null when the database is in none
+          type:
+          - string
+          - 'null'
+        cluster_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        entity_id:
+          description: The entity asked for (unsigned decimal)
+          type: string
+        members:
+          description: The members (the instance itself when in no cluster), at most 64
+          items:
+            $ref: '#/components/schemas/DbmClusterMember'
+          type: array
+        role_changes:
+          description: The role changes of the members, newest first, at most 50 (30 days)
+          items:
+            $ref: '#/components/schemas/DbmEvent'
+          type: array
+      required:
+      - cluster_entity_id
+      - cluster_name
+      - entity_id
+      - members
+      - role_changes
+      type: object
+    DbmClusterMember:
+      properties:
+        entity_id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        replication_role:
+          enum:
+          - primary
+          - replica
+          - writer
+          - reader
+          - mixed
+          - null
+          type:
+          - string
+          - 'null'
+        role_changed_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        role_seen_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+      required:
+      - entity_id
+      - name
+      - replication_role
+      - role_changed_at
+      - role_seen_at
       type: object
     DbmDeadlock:
       properties:
         deadlock_id:
           type: string
           x-argos-untrusted: true
+        graph:
+          anyOf:
+          - $ref: '#/components/schemas/DbmDeadlockGraph'
+          - type: 'null'
+          description: The wait-for graph read from the masked report (SQL Server); only on the single deadlock, null when the report is cut or not a SQL Server deadlock document
         processes:
           items:
             $ref: '#/components/schemas/DbmDeadlockProcess'
@@ -14935,11 +16486,225 @@ components:
           x-argos-untrusted: true
       required:
       - deadlock_id
+      - graph
       - processes
       - report
       - report_truncated
       - ts
       - victim_session
+      type: object
+    DbmDeadlockGraph:
+      properties:
+        edges:
+          description: waiter waits on resource, which owner holds
+          items:
+            $ref: '#/components/schemas/DbmDeadlockGraphEdge'
+          type: array
+        processes:
+          items:
+            $ref: '#/components/schemas/DbmDeadlockGraphProcess'
+          type: array
+        resources:
+          items:
+            $ref: '#/components/schemas/DbmDeadlockGraphResource'
+          type: array
+        survivors:
+          description: Process ids of the processes that went on
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        truncated:
+          description: True when a cap (32 processes, 64 resources, 256 edges) cut the graph
+          type: boolean
+        victims:
+          description: Process ids of the victims (killed to break the deadlock)
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+      required:
+      - edges
+      - processes
+      - resources
+      - survivors
+      - truncated
+      - victims
+      type: object
+    DbmDeadlockGraphEdge:
+      properties:
+        owner:
+          type: string
+          x-argos-untrusted: true
+        owner_mode:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        resource:
+          type: string
+          x-argos-untrusted: true
+        waiter:
+          type: string
+          x-argos-untrusted: true
+        waiter_mode:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - owner
+      - owner_mode
+      - resource
+      - waiter
+      - waiter_mode
+      type: object
+    DbmDeadlockGraphHolder:
+      properties:
+        mode:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        process:
+          type: string
+          x-argos-untrusted: true
+        request_type:
+          description: 'Waiters: wait or convert'
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - mode
+      - process
+      - request_type
+      type: object
+    DbmDeadlockGraphProcess:
+      properties:
+        application:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        database:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          description: The report's process id (process1a2b...), the key of the edges
+          type: string
+          x-argos-untrusted: true
+        isolation_level:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        lock_mode:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        login:
+          description: Login name as stored in the report
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        session_id:
+          description: The session (spid)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        signature:
+          description: The query signature when the participant's statement is known
+          type:
+          - string
+          - 'null'
+        text:
+          description: The masked statement (normalized text, or the report's input buffer)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        transaction_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        victim:
+          type: boolean
+        wait_resource:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        wait_time_ms:
+          format: int64
+          type:
+          - integer
+          - 'null'
+      required:
+      - application
+      - database
+      - id
+      - isolation_level
+      - lock_mode
+      - login
+      - session_id
+      - signature
+      - text
+      - transaction_name
+      - victim
+      - wait_resource
+      - wait_time_ms
+      type: object
+    DbmDeadlockGraphResource:
+      properties:
+        id:
+          description: The report's resource id, or r<n> when it has none
+          type: string
+          x-argos-untrusted: true
+        index:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        mode:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        object:
+          description: database.schema.object as the report names it
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        owners:
+          items:
+            $ref: '#/components/schemas/DbmDeadlockGraphHolder'
+          type: array
+        type:
+          description: 'The report''s element name: keylock, pagelock, objectlock, ridlock, hobtlock, databaselock, filelock, metadatalock, exchangeEvent, threadpool, ...'
+          type: string
+          x-argos-untrusted: true
+        waiters:
+          items:
+            $ref: '#/components/schemas/DbmDeadlockGraphHolder'
+          type: array
+      required:
+      - id
+      - index
+      - mode
+      - object
+      - owners
+      - type
+      - waiters
       type: object
     DbmDeadlockProcess:
       properties:
@@ -14982,6 +16747,108 @@ components:
       - user
       - victim
       - wait_resource
+      type: object
+    DbmEvent:
+      properties:
+        category:
+          description: 'aws_event: the RDS event category (failover, failure, maintenance, notification, availability, low storage, ...)'
+          maxLength: 32
+          type:
+          - string
+          - 'null'
+        cluster_entity_id:
+          type:
+          - string
+          - 'null'
+        cost:
+          format: double
+          type:
+          - number
+          - 'null'
+        cost_ratio:
+          format: double
+          type:
+          - number
+          - 'null'
+        database:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        entity_id:
+          type: string
+        entity_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        from_role:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        message:
+          description: 'aws_event: the RDS event message'
+          maxLength: 512
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        plan_signature:
+          type:
+          - string
+          - 'null'
+        previous_cost:
+          format: double
+          type:
+          - number
+          - 'null'
+        previous_plan_signature:
+          type:
+          - string
+          - 'null'
+        signature:
+          type:
+          - string
+          - 'null'
+        text:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        to_role:
+          type:
+          - string
+          - 'null'
+        ts:
+          format: date-time
+          type: string
+        type:
+          enum:
+          - role_change
+          - plan_cost_change
+          - aws_event
+          type: string
+      required:
+      - category
+      - cluster_entity_id
+      - cost
+      - cost_ratio
+      - database
+      - entity_id
+      - entity_name
+      - from_role
+      - id
+      - message
+      - plan_signature
+      - previous_cost
+      - previous_plan_signature
+      - signature
+      - text
+      - to_role
+      - ts
+      - type
       type: object
     DbmInstallSql:
       properties:
@@ -15365,6 +17232,74 @@ components:
       - totals
       - truncated
       type: object
+    DbmQueryGroup:
+      properties:
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        calls:
+          format: int64
+          type: integer
+        database:
+          description: The database of the group (null when not grouped by database)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        errors:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        more:
+          description: Whether the group has more queries than listed
+          type: boolean
+        other:
+          description: 'True for the other-queries group (signature 0: the queries outside a poll''s top 200), last, without top queries'
+          type: boolean
+        queries:
+          description: Distinct queries of the group in the range
+          format: int32
+          type: integer
+        rows:
+          format: int64
+          type: integer
+        share:
+          description: Share of the total time of the database in the range, 0 to 1
+          format: double
+          type:
+          - number
+          - 'null'
+        top:
+          description: The group's top queries (per_group at most), by the same sort
+          items:
+            $ref: '#/components/schemas/DbmQueryRow'
+          type: array
+        total_time_ms:
+          format: double
+          type: number
+        user:
+          description: The user of the group (null when not grouped by user)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - avg_ms
+      - calls
+      - database
+      - errors
+      - more
+      - other
+      - queries
+      - rows
+      - share
+      - top
+      - total_time_ms
+      - user
+      type: object
     DbmQueryRow:
       properties:
         avg_ms:
@@ -15524,7 +17459,7 @@ components:
         detail:
           additionalProperties:
             x-argos-untrusted: true
-          description: The numbers behind the recommendation (kind-specific keys); missing_index from the optimizer also lists equality_columns, inequality_columns and included_columns (collected names, text only)
+          description: The numbers behind the recommendation (kind-specific keys); missing_index from the optimizer (source optimizer) also lists equality_columns, inequality_columns and included_columns; missing_index from sequential scans (source seq_scan, PostgreSQL) lists equality_columns, inequality_columns, live_rows, seq_scans, seq_rows_read, index_scans, seq_scan_share, size_bytes, estimated_rows and queries (signatures); disk_queue_depth and low_storage (source cloudwatch, managed databases) list avg_disk_queue_depth, max_disk_queue_depth, minutes or free_storage_percent, free_storage_bytes, allocated_storage_bytes, max_allocated_storage_bytes, storage_autoscaling (collected names, text only)
           type: object
           x-argos-untrusted: true
         index:
@@ -15542,6 +17477,8 @@ components:
           - duplicate_index
           - temp_spill
           - query_regression
+          - disk_queue_depth
+          - low_storage
           type: string
         schema:
           type:
@@ -15739,6 +17676,238 @@ components:
       - wait_event
       - wait_group
       type: object
+    DbmSampleElapsed:
+      properties:
+        avg:
+          format: double
+          type:
+          - number
+          - 'null'
+        count:
+          description: Samples with a known statement elapsed time
+          format: int64
+          type: integer
+        max:
+          format: double
+          type:
+          - number
+          - 'null'
+        p50:
+          format: double
+          type:
+          - number
+          - 'null'
+        p75:
+          format: double
+          type:
+          - number
+          - 'null'
+        p90:
+          format: double
+          type:
+          - number
+          - 'null'
+        p99:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - avg
+      - count
+      - max
+      - p50
+      - p75
+      - p90
+      - p99
+      type: object
+    DbmSampleExplorer:
+      properties:
+        elapsed:
+          $ref: '#/components/schemas/DbmSampleElapsed'
+        facets:
+          $ref: '#/components/schemas/DbmSampleFacets'
+        samples:
+          description: The matching samples, latest first (or longest running first)
+          items:
+            $ref: '#/components/schemas/DbmSample'
+          type: array
+        series:
+          $ref: '#/components/schemas/DbmSampleSeries'
+        top:
+          anyOf:
+          - $ref: '#/components/schemas/DbmSampleTop'
+          - type: 'null'
+          description: The top list of the dimension asked for (top=...), else null
+        total:
+          description: Matching samples in the range
+          format: int64
+          type: integer
+      required:
+      - elapsed
+      - facets
+      - samples
+      - series
+      - top
+      - total
+      type: object
+    DbmSampleFacetValue:
+      properties:
+        count:
+          format: int64
+          type: integer
+        text:
+          description: The masked text of a signature value
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        value:
+          description: 'The value (signature: unsigned decimal, 0 = no known query)'
+          type: string
+          x-argos-untrusted: true
+      required:
+      - count
+      - text
+      - value
+      type: object
+    DbmSampleFacets:
+      properties:
+        application:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        client:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        database:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        signature:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        state:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        user:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+        wait_group:
+          items:
+            $ref: '#/components/schemas/DbmSampleFacetValue'
+          type: array
+      required:
+      - application
+      - client
+      - database
+      - signature
+      - state
+      - user
+      - wait_group
+      type: object
+    DbmSampleSeries:
+      properties:
+        buckets:
+          items:
+            format: date-time
+            type: string
+          type: array
+        by_wait_group:
+          additionalProperties:
+            items:
+              format: int64
+              type: integer
+            type: array
+          description: Counts per wait group (none, cpu, io, lock, commit_log, network, other)
+          type: object
+        counts:
+          items:
+            format: int64
+            type: integer
+          type: array
+        step_seconds:
+          format: int64
+          type: integer
+      required:
+      - buckets
+      - by_wait_group
+      - counts
+      - step_seconds
+      type: object
+    DbmSampleTop:
+      properties:
+        by:
+          enum:
+          - count
+          - avg_elapsed
+          - max_elapsed
+          type: string
+        dimension:
+          enum:
+          - wait_group
+          - state
+          - user
+          - database
+          - application
+          - client
+          - signature
+          type: string
+        values:
+          items:
+            $ref: '#/components/schemas/DbmSampleTopValue'
+          type: array
+      required:
+      - by
+      - dimension
+      - values
+      type: object
+    DbmSampleTopValue:
+      properties:
+        avg_elapsed_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        count:
+          format: int64
+          type: integer
+        max_elapsed_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        p90_elapsed_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        share:
+          description: Share of the matching samples, 0 to 1
+          format: double
+          type: number
+        text:
+          description: The masked text of a signature value
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        value:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - avg_elapsed_ms
+      - count
+      - max_elapsed_ms
+      - p90_elapsed_ms
+      - share
+      - text
+      - value
+      type: object
     DbmServiceLink:
       properties:
         app_id:
@@ -15900,6 +18069,11 @@ components:
           type:
           - number
           - 'null'
+        cluster_entity_id:
+          description: The cluster entity the instance is a member of (unsigned decimal)
+          type:
+          - string
+          - 'null'
         collection_status:
           enum:
           - ok
@@ -15935,11 +18109,30 @@ components:
             format: double
             type: number
           type: object
+        replication_role:
+          description: 'The replication role the metrics item last read (ADR-0011 C-323): primary, replica, writer, reader or mixed; null before the first read or for a cluster entity'
+          enum:
+          - primary
+          - replica
+          - writer
+          - reader
+          - mixed
+          - null
+          type:
+          - string
+          - 'null'
+        role_changed_at:
+          description: When the role last changed, or null
+          format: date-time
+          type:
+          - string
+          - 'null'
       required:
       - avg_latency_ms
       - blocked_ratio
       - calling_services
       - calls_per_second
+      - cluster_entity_id
       - collection_status
       - connection_usage
       - connections_max
@@ -15947,6 +18140,8 @@ components:
       - entity_id
       - load
       - load_by_wait_group
+      - replication_role
+      - role_changed_at
       type: object
     DbmTotals:
       properties:
@@ -16857,6 +19052,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeCloudWatchTestResultView:
+      properties:
+        data:
+          $ref: '#/components/schemas/CloudWatchTestResultView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeCommandCooldowns:
       properties:
         data:
@@ -16957,10 +19162,40 @@ components:
       - data
       - meta
       type: object
+    EnvelopeDatabaseRecommendedRules:
+      properties:
+        data:
+          $ref: '#/components/schemas/DatabaseRecommendedRules'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeDatabaseRecommendedRulesApplied:
+      properties:
+        data:
+          $ref: '#/components/schemas/DatabaseRecommendedRulesApplied'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeDbmActivity:
       properties:
         data:
           $ref: '#/components/schemas/DbmActivity'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeDbmCluster:
+      properties:
+        data:
+          $ref: '#/components/schemas/DbmCluster'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -17031,6 +19266,66 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/EventCreated'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilityImportResult:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityImportResult'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilityRack:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityRack'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilityRackItem:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityRackItem'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilityRoom:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityRoom'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilitySite:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilitySite'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeFacilityStructure:
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityStructure'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -17307,6 +19602,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListDbmEvent:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/DbmEvent'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListDbmRecommendation:
       properties:
         data:
@@ -17348,6 +19655,30 @@ components:
         data:
           items:
             $ref: '#/components/schemas/EffectiveConfigEntry'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListFacilityLocation:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/FacilityLocation'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListFacilitySite:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/FacilitySite'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -17607,6 +19938,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListTopologyMapSummary:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/TopologyMapSummary'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeLoginResponse:
       properties:
         data:
@@ -17771,6 +20114,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/NetworkTestResult'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeNetworkTopology:
+      properties:
+        data:
+          $ref: '#/components/schemas/NetworkTopology'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -17987,6 +20340,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeStatusGrid:
+      properties:
+        data:
+          $ref: '#/components/schemas/StatusGrid'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeTargetView:
       properties:
         data:
@@ -18031,6 +20394,26 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/TlsReloadView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeTopologyLinkDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/TopologyLinkDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeTopologyMapDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/TopologyMapDetail'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -18485,6 +20868,884 @@ components:
       - path_pattern
       - sum_ms
       - timeouts
+      type: object
+    FacilityCounts:
+      properties:
+        deleted:
+          description: Items whose entity was deleted
+          format: int32
+          type: integer
+        down:
+          format: int32
+          type: integer
+        hidden:
+          description: Mounted entities the user may not see (no status)
+          format: int32
+          type: integer
+        ok:
+          format: int32
+          type: integer
+        unknown:
+          format: int32
+          type: integer
+        warning:
+          format: int32
+          type: integer
+      required:
+      - deleted
+      - down
+      - hidden
+      - ok
+      - unknown
+      - warning
+      type: object
+    FacilityEntity:
+      properties:
+        address:
+          description: The management address of a device
+          type:
+          - string
+          - 'null'
+        device_type:
+          description: The device type of a network device (router, switch, ...)
+          type:
+          - string
+          - 'null'
+        id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        kind:
+          enum:
+          - network_device
+          - host
+          - database
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        state:
+          description: The state of a network device as in /network/devices
+          enum:
+          - unknown
+          - up
+          - unresponsive
+          - down
+          - disabled
+          - null
+          type:
+          - string
+          - 'null'
+      required:
+      - address
+      - device_type
+      - id
+      - kind
+      - name
+      - state
+      type: object
+    FacilityImportRequest:
+      properties:
+        csv:
+          description: CSV with the header site,room,rack,u_start,u_size,face,entity,label,kind (RFC 4180 quoting); entity is a device name or address, a host name, a database name or an entity id; at most 2,000 data rows and 1 MB
+          type: string
+        dry_run:
+          description: Validate only (default false)
+          type: boolean
+      required:
+      - csv
+      type: object
+    FacilityImportResult:
+      properties:
+        created:
+          format: int32
+          type: integer
+        dry_run:
+          type: boolean
+        failed:
+          format: int32
+          type: integer
+        racks_created:
+          format: int32
+          type: integer
+        results:
+          items:
+            $ref: '#/components/schemas/FacilityImportRow'
+          type: array
+        rooms_created:
+          format: int32
+          type: integer
+        rows:
+          format: int32
+          type: integer
+        sites_created:
+          format: int32
+          type: integer
+        updated:
+          format: int32
+          type: integer
+      required:
+      - created
+      - dry_run
+      - failed
+      - racks_created
+      - results
+      - rooms_created
+      - rows
+      - sites_created
+      - updated
+      type: object
+    FacilityImportRow:
+      properties:
+        action:
+          enum:
+          - create
+          - update
+          - error
+          type: string
+        item_id:
+          description: The item created or updated (null on a dry run create)
+          type:
+          - string
+          - 'null'
+        line:
+          description: The data row number (1 = the first row after the header)
+          format: int32
+          type: integer
+        reason:
+          description: 'The reason of an error: entity_not_found, entity_ambiguous, overlap, outside_rack, invalid_u_start, invalid_u_size, invalid_face, invalid_kind, invalid_label, label_required, invalid_name, room_full, duplicate_row, limit_exceeded, hidden_item, extra_columns'
+          type:
+          - string
+          - 'null'
+      required:
+      - action
+      - item_id
+      - line
+      - reason
+      type: object
+    FacilityItemRequest:
+      properties:
+        entity_id:
+          description: 'A visible network_device, host or database entity (unsigned decimal); 400 entity_id: entity_not_found otherwise'
+          pattern: ^[0-9]{1,20}$
+          type: string
+        face:
+          description: Default full
+          enum:
+          - front
+          - rear
+          - full
+          type: string
+        kind:
+          description: Default device with an entity, other without
+          enum:
+          - device
+          - patch_panel
+          - blank
+          - pdu
+          - other
+          type: string
+        label:
+          description: At most 64 characters; required without entity
+          type: string
+        notes:
+          description: At most 256 characters
+          type: string
+        rack_id:
+          description: Required to create; cannot change
+          type: string
+        u_size:
+          description: 1 to 20, default 1
+          format: int32
+          type: integer
+        u_start:
+          description: The lowest U it occupies, from 1
+          format: int32
+          type: integer
+        version:
+          description: Required to replace (409 version_conflict)
+          format: int32
+          type: integer
+      required:
+      - face
+      - u_start
+      type: object
+    FacilityLocation:
+      properties:
+        face:
+          enum:
+          - front
+          - rear
+          - full
+          type: string
+        item_id:
+          type: string
+        rack:
+          type: string
+          x-argos-untrusted: true
+        rack_id:
+          type: string
+        room:
+          type: string
+          x-argos-untrusted: true
+        room_id:
+          type: string
+        site:
+          type: string
+          x-argos-untrusted: true
+        site_id:
+          type: string
+        u_size:
+          format: int32
+          type: integer
+        u_start:
+          format: int32
+          type: integer
+      required:
+      - face
+      - item_id
+      - rack
+      - rack_id
+      - room
+      - room_id
+      - site
+      - site_id
+      - u_size
+      - u_start
+      type: object
+    FacilityMetrics:
+      properties:
+        active_sessions:
+          description: Active sessions of a database (DB load)
+          format: double
+          type:
+          - number
+          - 'null'
+        blocked_sessions:
+          description: Blocked sessions of a database
+          format: double
+          type:
+          - number
+          - 'null'
+        collection_status:
+          description: The collection status of a database
+          enum:
+          - ok
+          - warning
+          - critical
+          - unknown
+          - not_monitored
+          - null
+          type:
+          - string
+          - 'null'
+        cpu_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        disk_max_percent:
+          description: The fullest disk of a host, percent
+          format: double
+          type:
+          - number
+          - 'null'
+        instances:
+          description: Agent instances on a host
+          format: int32
+          type:
+          - integer
+          - 'null'
+        interfaces_total:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        interfaces_up:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        memory_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        open_alerts:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        temperature_max_c:
+          description: The highest temperature sensor of a device, Celsius
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - active_sessions
+      - blocked_sessions
+      - collection_status
+      - cpu_percent
+      - disk_max_percent
+      - instances
+      - interfaces_total
+      - interfaces_up
+      - memory_percent
+      - open_alerts
+      - temperature_max_c
+      type: object
+    FacilityRack:
+      properties:
+        as_of:
+          format: date-time
+          type: string
+        counts:
+          $ref: '#/components/schemas/FacilityCounts'
+        facing:
+          enum:
+          - N
+          - E
+          - S
+          - W
+          type: string
+        h:
+          format: int32
+          type: integer
+        id:
+          type: string
+        items:
+          description: By u_start, then face
+          items:
+            $ref: '#/components/schemas/FacilityRackItem'
+          type: array
+        name:
+          type: string
+          x-argos-untrusted: true
+        notes:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        numbering:
+          description: 'bottom_up: U1 at the bottom; top_down: U1 at the top'
+          enum:
+          - bottom_up
+          - top_down
+          type: string
+        room_id:
+          type: string
+        room_name:
+          type: string
+          x-argos-untrusted: true
+        site_id:
+          type: string
+        site_name:
+          type: string
+          x-argos-untrusted: true
+        status:
+          description: down > warning > unknown > ok (the worst of the visible mounted entities); empty for a rack without a visible entity
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          - empty
+          type: string
+        u_height:
+          format: int32
+          type: integer
+        version:
+          format: int32
+          type: integer
+        w:
+          format: int32
+          type: integer
+        x:
+          format: int32
+          type: integer
+        y:
+          format: int32
+          type: integer
+      required:
+      - as_of
+      - counts
+      - facing
+      - h
+      - id
+      - items
+      - name
+      - notes
+      - numbering
+      - room_id
+      - room_name
+      - site_id
+      - site_name
+      - status
+      - u_height
+      - version
+      - w
+      - x
+      - y
+      type: object
+    FacilityRackCell:
+      properties:
+        counts:
+          $ref: '#/components/schemas/FacilityCounts'
+        facing:
+          description: The direction the front faces
+          enum:
+          - N
+          - E
+          - S
+          - W
+          type: string
+        h:
+          format: int32
+          type: integer
+        id:
+          type: string
+        items:
+          format: int32
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        status:
+          description: down > warning > unknown > ok (the worst of the visible mounted entities); empty for a rack without a visible entity
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          - empty
+          type: string
+        u_height:
+          format: int32
+          type: integer
+        version:
+          format: int32
+          type: integer
+        w:
+          format: int32
+          type: integer
+        x:
+          format: int32
+          type: integer
+        y:
+          format: int32
+          type: integer
+      required:
+      - counts
+      - facing
+      - h
+      - id
+      - items
+      - name
+      - status
+      - u_height
+      - version
+      - w
+      - x
+      - y
+      type: object
+    FacilityRackItem:
+      properties:
+        entity:
+          anyOf:
+          - $ref: '#/components/schemas/FacilityEntity'
+          - type: 'null'
+          description: The entity of an entity item
+        face:
+          enum:
+          - front
+          - rear
+          - full
+          type: string
+        id:
+          type: string
+        kind:
+          enum:
+          - device
+          - patch_panel
+          - blank
+          - pdu
+          - other
+          type: string
+        label:
+          description: The operator label (null for hidden items)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        metrics:
+          anyOf:
+          - $ref: '#/components/schemas/FacilityMetrics'
+          - type: 'null'
+          description: Key figures of an entity item, null otherwise
+        notes:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        status:
+          description: The entity status; null for label, hidden and deleted items
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          - null
+          type:
+          - string
+          - 'null'
+        target:
+          description: 'entity: a visible entity; label: a labelled item without entity; hidden: an entity the user may not see (no name, label, notes, status or metrics); deleted: the entity was deleted (label holds its last name)'
+          enum:
+          - entity
+          - label
+          - hidden
+          - deleted
+          type: string
+          x-argos-untrusted: true
+        u_size:
+          format: int32
+          type: integer
+        u_start:
+          format: int32
+          type: integer
+        version:
+          format: int32
+          type: integer
+      required:
+      - entity
+      - face
+      - id
+      - kind
+      - label
+      - metrics
+      - notes
+      - status
+      - target
+      - u_size
+      - u_start
+      - version
+      type: object
+    FacilityRackRequest:
+      properties:
+        facing:
+          description: Default S
+          enum:
+          - N
+          - E
+          - S
+          - W
+          type: string
+        h:
+          description: 1 or 2 cells, default 1
+          format: int32
+          type: integer
+        name:
+          description: 1 to 32 characters, unique in the room
+          type: string
+        notes:
+          description: At most 256 characters
+          type: string
+        numbering:
+          description: Default bottom_up
+          enum:
+          - bottom_up
+          - top_down
+          type: string
+        room_id:
+          description: Required to create; cannot change
+          type: string
+        u_height:
+          description: 1 to 60, default 42
+          format: int32
+          type: integer
+        version:
+          description: Required to replace (409 version_conflict)
+          format: int32
+          type: integer
+        w:
+          description: 1 or 2 cells, default 1
+          format: int32
+          type: integer
+        x:
+          description: Column, 0-based
+          format: int32
+          type: integer
+        y:
+          description: Row, 0-based
+          format: int32
+          type: integer
+      required:
+      - name
+      - x
+      - y
+      type: object
+    FacilityRoom:
+      properties:
+        as_of:
+          format: date-time
+          type: string
+        counts:
+          $ref: '#/components/schemas/FacilityCounts'
+        grid_cols:
+          format: int32
+          type: integer
+        grid_rows:
+          format: int32
+          type: integer
+        id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        notes:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        racks:
+          items:
+            $ref: '#/components/schemas/FacilityRackCell'
+          type: array
+        site_id:
+          type: string
+        site_name:
+          type: string
+          x-argos-untrusted: true
+        status:
+          description: down > warning > unknown > ok (the worst of the visible mounted entities); empty for a rack without a visible entity
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          - empty
+          type: string
+        structures:
+          items:
+            $ref: '#/components/schemas/FacilityStructure'
+          type: array
+        version:
+          format: int32
+          type: integer
+      required:
+      - as_of
+      - counts
+      - grid_cols
+      - grid_rows
+      - id
+      - name
+      - notes
+      - racks
+      - site_id
+      - site_name
+      - status
+      - structures
+      - version
+      type: object
+    FacilityRoomRequest:
+      properties:
+        grid_cols:
+          description: 4 to 60 cells
+          format: int32
+          type: integer
+        grid_rows:
+          description: 4 to 40 cells
+          format: int32
+          type: integer
+        name:
+          description: 1 to 64 characters, unique in the site
+          type: string
+        notes:
+          description: At most 256 characters
+          type: string
+        site_id:
+          description: Required to create; cannot change
+          type: string
+        version:
+          description: Required to replace (409 version_conflict)
+          format: int32
+          type: integer
+      required:
+      - grid_cols
+      - grid_rows
+      - name
+      type: object
+    FacilityRoomSummary:
+      properties:
+        counts:
+          $ref: '#/components/schemas/FacilityCounts'
+        grid_cols:
+          format: int32
+          type: integer
+        grid_rows:
+          format: int32
+          type: integer
+        id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        racks:
+          format: int32
+          type: integer
+        status:
+          description: down > warning > unknown > ok (the worst of the visible mounted entities); empty for a rack without a visible entity
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          - empty
+          type: string
+        version:
+          format: int32
+          type: integer
+      required:
+      - counts
+      - grid_cols
+      - grid_rows
+      - id
+      - name
+      - racks
+      - status
+      - version
+      type: object
+    FacilitySite:
+      properties:
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        id:
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        rooms:
+          items:
+            $ref: '#/components/schemas/FacilityRoomSummary'
+          type: array
+        updated_at:
+          format: date-time
+          type: string
+        version:
+          format: int32
+          type: integer
+      required:
+      - description
+      - id
+      - name
+      - rooms
+      - updated_at
+      - version
+      type: object
+    FacilitySiteRequest:
+      properties:
+        description:
+          description: At most 256 characters
+          type: string
+        name:
+          description: 1 to 64 characters, unique
+          type: string
+        version:
+          description: Required to replace (409 version_conflict)
+          format: int32
+          type: integer
+      required:
+      - name
+      type: object
+    FacilityStructure:
+      properties:
+        h:
+          format: int32
+          type: integer
+        id:
+          type: string
+        kind:
+          enum:
+          - aisle
+          - door
+          - ups
+          - cooling
+          - pillar
+          - pdu
+          - other
+          type: string
+        label:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+        w:
+          format: int32
+          type: integer
+        x:
+          format: int32
+          type: integer
+        y:
+          format: int32
+          type: integer
+      required:
+      - h
+      - id
+      - kind
+      - label
+      - version
+      - w
+      - x
+      - y
+      type: object
+    FacilityStructureRequest:
+      properties:
+        h:
+          description: At least 1, inside the grid
+          format: int32
+          type: integer
+        kind:
+          enum:
+          - aisle
+          - door
+          - ups
+          - cooling
+          - pillar
+          - pdu
+          - other
+          type: string
+        label:
+          description: At most 32 characters
+          type: string
+        room_id:
+          description: Required to create; cannot change
+          type: string
+        version:
+          description: Required to replace (409 version_conflict)
+          format: int32
+          type: integer
+        w:
+          description: At least 1, inside the grid
+          format: int32
+          type: integer
+        x:
+          format: int32
+          type: integer
+        y:
+          format: int32
+          type: integer
+      required:
+      - h
+      - kind
+      - w
+      - x
+      - y
       type: object
     FiringCounts:
       properties:
@@ -22947,6 +26208,50 @@ components:
       - reason
       - step
       type: object
+    NetworkTopology:
+      properties:
+        as_of:
+          description: When the graph was computed
+          format: date-time
+          type: string
+        dependencies:
+          items:
+            $ref: '#/components/schemas/TopologyDependency'
+          type: array
+        hidden_devices:
+          description: Devices of the scope (or linked to its devices) the user may not see; they and their links are left out
+          format: int32
+          type: integer
+        links:
+          items:
+            $ref: '#/components/schemas/TopologyLink'
+          type: array
+        map:
+          anyOf:
+          - $ref: '#/components/schemas/TopologyMapRef'
+          - type: 'null'
+          description: The saved map, when map named one
+        nodes:
+          items:
+            $ref: '#/components/schemas/TopologyNode'
+          type: array
+        truncated:
+          description: Nodes beyond 600 (500 devices, 100 unmanaged) or links beyond 2,000 were cut by name
+          type: boolean
+        util_threshold:
+          description: The utilisation threshold of high_util, percent
+          format: int32
+          type: integer
+      required:
+      - as_of
+      - dependencies
+      - hidden_devices
+      - links
+      - map
+      - nodes
+      - truncated
+      - util_threshold
+      type: object
     NetworkTrap:
       properties:
         device:
@@ -25166,6 +28471,16 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeDbmSampleExplorer:
+      properties:
+        data:
+          $ref: '#/components/schemas/DbmSampleExplorer'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeDbmWaits:
       properties:
         data:
@@ -25335,6 +28650,18 @@ components:
         data:
           items:
             $ref: '#/components/schemas/DbmProcedure'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeListDbmQueryGroup:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/DbmQueryGroup'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -27093,6 +30420,74 @@ components:
       - p95_ms
       - ts
       type: object
+    StatusGrid:
+      properties:
+        as_of:
+          format: date-time
+          type: string
+        counts:
+          $ref: '#/components/schemas/FacilityCounts'
+        kind:
+          enum:
+          - network_device
+          - host
+          - database
+          type: string
+        more:
+          description: total - tiles shown
+          format: int32
+          type: integer
+        tiles:
+          description: At most 500 tiles
+          items:
+            $ref: '#/components/schemas/StatusGridTile'
+          type: array
+        total:
+          description: Matching visible entities
+          format: int32
+          type: integer
+      required:
+      - as_of
+      - counts
+      - kind
+      - more
+      - tiles
+      - total
+      type: object
+    StatusGridTile:
+      properties:
+        entity_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+        kind:
+          enum:
+          - network_device
+          - host
+          - database
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        open_alerts:
+          description: Open alerts of a network device
+          format: int32
+          type:
+          - integer
+          - 'null'
+        status:
+          enum:
+          - down
+          - warning
+          - unknown
+          - ok
+          type: string
+      required:
+      - entity_id
+      - kind
+      - name
+      - open_alerts
+      - status
+      type: object
     StatusView:
       properties:
         connected_since:
@@ -27348,6 +30743,9 @@ components:
         ca_bundle:
           description: 'PEM CA bundle (verify_full only). On update: absent keeps it, an empty text removes it'
           type: string
+        cloudwatch:
+          $ref: '#/components/schemas/CloudWatchRequest'
+          description: AWS variants only. Absent keeps the stored settings (removed when the variant becomes self_hosted)
         cluster_endpoint:
           description: AWS variants only; needs cluster_identifier
           type: string
@@ -27429,6 +30827,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/CaBundleView'
           - type: 'null'
+        cloudwatch:
+          anyOf:
+          - $ref: '#/components/schemas/CloudWatchView'
+          - type: 'null'
+          description: 'AWS variants: the CloudWatch settings, or null'
         cluster_endpoint:
           type:
           - string
@@ -27551,6 +30954,7 @@ components:
       required:
       - aws_region
       - ca_bundle
+      - cloudwatch
       - cluster_endpoint
       - cluster_entity_id
       - cluster_identifier
@@ -27922,6 +31326,690 @@ components:
       - not_after
       - reloaded
       - serial
+      type: object
+    TopologyDependency:
+      properties:
+        from:
+          description: The child (dependent) node
+          pattern: ^([0-9]{1,20}|u:[0-9a-f]{16})$
+          type: string
+        to:
+          description: The upstream node it depends on
+          pattern: ^([0-9]{1,20}|u:[0-9a-f]{16})$
+          type: string
+      required:
+      - from
+      - to
+      type: object
+    TopologyLink:
+      properties:
+        a:
+          $ref: '#/components/schemas/TopologyLinkEnd'
+        b:
+          $ref: '#/components/schemas/TopologyLinkEnd'
+        id:
+          description: 'Stable id: 16 hex digits of the sorted node pair'
+          pattern: ^[0-9a-f]{16}$
+          type: string
+        members:
+          description: Parallel links between the two nodes (LAG members); 1 for one link
+          format: int32
+          type: integer
+        members_down:
+          description: Members whose status is down
+          format: int32
+          type: integer
+        observed:
+          description: 'both_sides when both devices report the link, one_side when one does (for a bundle: one_side when any member is one-sided)'
+          enum:
+          - both_sides
+          - one_side
+          type: string
+        protocols:
+          description: lldp and/or cdp
+          items:
+            type: string
+          type: array
+        speed_bps:
+          description: The highest speed of the members' ends, bit/s
+          format: int64
+          type:
+          - integer
+          - 'null'
+        stale:
+          description: Every observing device's neighbour table is stale
+          type: boolean
+        status:
+          description: 'The worst member status: down (an admin-up monitored end is oper-down) > high_util (an end at or above the map''s util_threshold in or out) > ok (a monitored end without a problem) > unknown (no monitored end)'
+          enum:
+          - down
+          - high_util
+          - ok
+          - unknown
+          type: string
+        utilization_percent:
+          description: The highest in or out utilisation of the members' ends, percent
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - a
+      - b
+      - id
+      - members
+      - members_down
+      - observed
+      - protocols
+      - speed_bps
+      - stale
+      - status
+      - utilization_percent
+      type: object
+    TopologyLinkDetail:
+      properties:
+        a:
+          $ref: '#/components/schemas/TopologyNode'
+        b:
+          $ref: '#/components/schemas/TopologyNode'
+        id:
+          pattern: ^[0-9a-f]{16}$
+          type: string
+        members:
+          description: At most 64, ordered by the first end's ifIndex
+          items:
+            $ref: '#/components/schemas/TopologyLinkMember'
+          type: array
+        status:
+          enum:
+          - down
+          - high_util
+          - ok
+          - unknown
+          type: string
+        util_threshold:
+          format: int32
+          type: integer
+      required:
+      - a
+      - b
+      - id
+      - members
+      - status
+      - util_threshold
+      type: object
+    TopologyLinkEnd:
+      properties:
+        if_index:
+          description: The ifIndex on an Argos device
+          format: int64
+          type:
+          - integer
+          - 'null'
+        interface:
+          description: The interface name (ifName, ifDescr or the port id the neighbour advertised)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        interface_entity_id:
+          description: The NETWORK_INTERFACE entity of a monitored interface
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        node:
+          pattern: ^([0-9]{1,20}|u:[0-9a-f]{16})$
+          type: string
+      required:
+      - if_index
+      - interface
+      - interface_entity_id
+      - node
+      type: object
+    TopologyLinkEndDetail:
+      properties:
+        admin_status:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        if_index:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        in_bps:
+          format: double
+          type:
+          - number
+          - 'null'
+        in_error_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        in_utilization_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        interface:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        interface_entity_id:
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        monitored:
+          description: The interface is monitored on an Argos device
+          type: boolean
+        node:
+          pattern: ^([0-9]{1,20}|u:[0-9a-f]{16})$
+          type: string
+        node_name:
+          type: string
+          x-argos-untrusted: true
+        oper_status:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        out_bps:
+          format: double
+          type:
+          - number
+          - 'null'
+        out_error_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        out_utilization_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        rates_at:
+          description: 'When the rates were computed (fresh: the last 4 minutes)'
+          format: date-time
+          type:
+          - string
+          - 'null'
+        speed_bps:
+          description: bit/s
+          format: int64
+          type:
+          - integer
+          - 'null'
+        status:
+          description: The interface status (docs/24 6.4), null when unknown
+          enum:
+          - up
+          - degraded
+          - down
+          - 'off'
+          - absent
+          - unknown
+          - null
+          type:
+          - string
+          - 'null'
+      required:
+      - admin_status
+      - if_index
+      - in_bps
+      - in_error_percent
+      - in_utilization_percent
+      - interface
+      - interface_entity_id
+      - monitored
+      - node
+      - node_name
+      - oper_status
+      - out_bps
+      - out_error_percent
+      - out_utilization_percent
+      - rates_at
+      - speed_bps
+      - status
+      type: object
+    TopologyLinkMember:
+      properties:
+        a:
+          $ref: '#/components/schemas/TopologyLinkEndDetail'
+        b:
+          $ref: '#/components/schemas/TopologyLinkEndDetail'
+        id:
+          description: 'Stable id: 16 hex digits of the sorted interface pair'
+          pattern: ^[0-9a-f]{16}$
+          type: string
+        last_seen:
+          description: The latest time a neighbour row of this link was seen
+          format: date-time
+          type:
+          - string
+          - 'null'
+        observed:
+          enum:
+          - both_sides
+          - one_side
+          type: string
+        protocols:
+          items:
+            type: string
+          type: array
+        stale:
+          type: boolean
+        status:
+          enum:
+          - down
+          - high_util
+          - ok
+          - unknown
+          type: string
+      required:
+      - a
+      - b
+      - id
+      - last_seen
+      - observed
+      - protocols
+      - stale
+      - status
+      type: object
+    TopologyLocation:
+      properties:
+        rack:
+          type: string
+          x-argos-untrusted: true
+        rack_id:
+          type: string
+        room:
+          type: string
+          x-argos-untrusted: true
+        room_id:
+          type: string
+        site:
+          type: string
+          x-argos-untrusted: true
+        site_id:
+          type: string
+        u_start:
+          format: int32
+          type: integer
+      required:
+      - rack
+      - rack_id
+      - room
+      - room_id
+      - site
+      - site_id
+      - u_start
+      type: object
+    TopologyMapDetail:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        hidden_devices:
+          description: 'Devices the map names (scope or layout) that you may not see: left out of scope.devices and layout, kept when the map is replaced (SEC-132)'
+          format: int32
+          type: integer
+        id:
+          type: string
+        layout:
+          additionalProperties:
+            items:
+              format: int32
+              type: integer
+            type: array
+          description: Node id to [x, y] (grid units, 0 to 10,000), at most 600
+          type: object
+        layout_mode:
+          enum:
+          - auto
+          - manual
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        scope:
+          $ref: '#/components/schemas/TopologyScope'
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+      required:
+      - created_at
+      - description
+      - hidden_devices
+      - id
+      - layout
+      - layout_mode
+      - name
+      - scope
+      - updated_at
+      - updated_by
+      - version
+      type: object
+    TopologyMapRef:
+      properties:
+        id:
+          type: string
+        layout:
+          additionalProperties:
+            items:
+              format: int32
+              type: integer
+            type: array
+          description: 'Saved node positions: node id to [x, y] (grid units)'
+          type: object
+        layout_mode:
+          enum:
+          - auto
+          - manual
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+      required:
+      - id
+      - layout
+      - layout_mode
+      - name
+      - version
+      type: object
+    TopologyMapRequest:
+      properties:
+        description:
+          description: At most 256 characters
+          type: string
+        layout:
+          additionalProperties:
+            items:
+              format: int32
+              type: integer
+            type: array
+          description: Node id to [x, y] (integers 0 to 10,000), at most 600
+          type: object
+        layout_mode:
+          description: Default auto
+          enum:
+          - auto
+          - manual
+          type: string
+        name:
+          description: 1 to 64 characters, unique
+          type: string
+        scope:
+          $ref: '#/components/schemas/TopologyScopeRequest'
+        version:
+          description: 'Required to replace: the version read (409 version_conflict)'
+          format: int32
+          type: integer
+      required:
+      - name
+      type: object
+    TopologyMapSummary:
+      properties:
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        hidden_devices:
+          description: 'Devices the map names (scope or layout) that you may not see: left out of scope.devices and layout, kept when the map is replaced (SEC-132)'
+          format: int32
+          type: integer
+        id:
+          type: string
+        layout_mode:
+          enum:
+          - auto
+          - manual
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+        positions:
+          description: Saved node positions
+          format: int32
+          type: integer
+        scope:
+          $ref: '#/components/schemas/TopologyScope'
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        version:
+          format: int32
+          type: integer
+      required:
+      - description
+      - hidden_devices
+      - id
+      - layout_mode
+      - name
+      - positions
+      - scope
+      - updated_at
+      - updated_by
+      - version
+      type: object
+    TopologyNode:
+      properties:
+        address:
+          description: The management address (device) or the advertised address
+          type:
+          - string
+          - 'null'
+        chassis_id:
+          description: The chassis id an unmanaged neighbour advertises
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        device_type:
+          description: The device type of the profile (router, switch, firewall, ...)
+          enum:
+          - router
+          - switch
+          - firewall
+          - load_balancer
+          - wireless
+          - server
+          - storage
+          - ups
+          - printer
+          - other
+          - null
+          type:
+          - string
+          - 'null'
+        entity_id:
+          description: The NETWORK_DEVICE entity of a device node
+          pattern: ^[0-9]{1,20}$
+          type:
+          - string
+          - 'null'
+        id:
+          description: 'The node id: the NETWORK_DEVICE entity (unsigned decimal) or u: and 16 hex digits of the neighbour''s chassis id (unmanaged)'
+          pattern: ^([0-9]{1,20}|u:[0-9a-f]{16})$
+          type: string
+        kind:
+          enum:
+          - device
+          - unmanaged
+          type: string
+        location:
+          anyOf:
+          - $ref: '#/components/schemas/TopologyLocation'
+          - type: 'null'
+          description: Where the device is mounted, or null
+        name:
+          description: The display name of a device, the LLDP or CDP system name (or chassis id) of an unmanaged neighbour
+          type: string
+          x-argos-untrusted: true
+        namespace:
+          type:
+          - string
+          - 'null'
+        neighbors_collected_at:
+          description: When the device's LLDP and CDP neighbours were last read (snmp_topology), or null
+          format: date-time
+          type:
+          - string
+          - 'null'
+        neighbors_stale:
+          description: The neighbour table is older than three snmp_topology intervals (its links are stale)
+          type: boolean
+        open_alerts:
+          description: Active (FIRING or ACKED) alerts whose device label is this device's name
+          format: int32
+          type: integer
+        state:
+          description: The device state as in /network/devices; unknown for unmanaged nodes
+          enum:
+          - unknown
+          - up
+          - unresponsive
+          - down
+          - disabled
+          type: string
+        teams:
+          description: Assigned teams by name
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        vendor:
+          description: Vendor key
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - address
+      - chassis_id
+      - device_type
+      - entity_id
+      - id
+      - kind
+      - location
+      - name
+      - namespace
+      - neighbors_collected_at
+      - neighbors_stale
+      - open_alerts
+      - state
+      - teams
+      - vendor
+      type: object
+    TopologyScope:
+      properties:
+        device_types:
+          description: Device types (any of)
+          items:
+            type: string
+          type: array
+        devices:
+          description: NETWORK_DEVICE entities (unsigned decimal, any of, at most 500)
+          items:
+            type: string
+          type: array
+        include_dependencies:
+          type: boolean
+        include_unmanaged:
+          type: boolean
+        namespaces:
+          description: Namespaces (any of)
+          items:
+            type: string
+          type: array
+        tags:
+          description: Tags key or key:value (any of)
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        teams:
+          description: Team names (any of)
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        util_threshold:
+          description: high_util threshold, 50 to 99 percent
+          format: int32
+          type: integer
+      required:
+      - device_types
+      - devices
+      - include_dependencies
+      - include_unmanaged
+      - namespaces
+      - tags
+      - teams
+      - util_threshold
+      type: object
+    TopologyScopeRequest:
+      properties:
+        device_types:
+          items:
+            type: string
+          type: array
+        devices:
+          items:
+            type: string
+          type: array
+        include_dependencies:
+          description: Default true
+          type: boolean
+        include_unmanaged:
+          description: Default true
+          type: boolean
+        namespaces:
+          items:
+            type: string
+          type: array
+        tags:
+          items:
+            type: string
+          type: array
+        teams:
+          items:
+            type: string
+          type: array
+        util_threshold:
+          description: 50 to 99, default 80
+          format: int32
+          type: integer
       type: object
     Trace:
       properties:

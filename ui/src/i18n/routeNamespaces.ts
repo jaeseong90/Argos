@@ -19,7 +19,9 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   // widgets draw with the XLog canvas and the active bars (their texts are in xlog and active).
   dashboards: ['dashboards'],
   // The metric query widget (ADR-0011 C-295 (2)) uses the metrics texts.
-  'custom-dashboard': ['dashboards', 'xlog', 'active', 'metrics'],
+  'custom-dashboard': ['dashboards', 'xlog', 'active', 'metrics', 'topology'],
+  // The wall display rotation (docs/25 §4.2) draws the same widgets.
+  'dashboards-tv': ['dashboards', 'xlog', 'active', 'metrics', 'topology'],
   // The XLog panel of the dashboard (docs/15 §9.13) draws with the XLog canvas and its texts.
   // The SLO line of the dashboard (ADR-0010 C-285 (9)) uses the SLO texts.
   // The Related panel (ADR-0011 C-295 (1)) uses the entity texts.
@@ -109,6 +111,12 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'network-traps': ['network'],
   'network-profiles': ['network'],
   'admin-network': ['admin', 'network'],
+  // Topology map and facility views (ADR-0011 C-322): tabs of the Network screen.
+  'network-topology': ['topology', 'network'],
+  'network-topology-map': ['topology', 'network'],
+  'network-facility': ['topology', 'network'],
+  'network-facility-room': ['topology', 'network'],
+  'network-facility-rack': ['topology', 'network'],
   // Global search (WO-39 lane B).
   search: ['search'],
   // /tx/:txId deep-link alias (routeTree.tsx), before it redirects to the transaction screen.

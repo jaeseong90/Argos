@@ -519,7 +519,8 @@ class DbmPostgresEndToEndIT {
   @DisplayName(
       "T-SV-168e settings, overview and the database list: the settings item's values with the"
           + " ones changed from the default (track_io_timing on); the overview series and totals;"
-          + " the list columns (load, calls per second, collection status)")
+          + " the list columns (load, calls per second, collection status) and the replication role"
+          + " the metrics item read (primary, the first reading is the baseline: no change, C-323)")
   void settingsOverviewSummary() {
     JsonNode changed = await(base() + "/settings?changed=true", d -> d.size() > 0);
     JsonNode io = null;
@@ -546,12 +547,17 @@ class DbmPostgresEndToEndIT {
     JsonNode summary =
         await(
             "/api/v1/databases/dbm/summary?entity_ids=" + entityId + "&" + range(),
-            d -> d.size() == 1 && d.get(0).path("calls_per_second").isNumber());
+            d ->
+                d.size() == 1
+                    && d.get(0).path("calls_per_second").isNumber()
+                    && d.get(0).path("replication_role").isString());
     JsonNode s = summary.get(0);
     assertThat(s.path("entity_id").asString()).isEqualTo(entityId);
     assertThat(s.path("load").isNumber()).isTrue();
     assertThat(s.path("collection_status").asString()).isIn("ok", "warning");
     assertThat(s.path("connections_used").isNumber()).isTrue();
+    assertThat(s.path("replication_role").asString()).isEqualTo("primary");
+    assertThat(s.path("role_changed_at").isNull()).isTrue();
   }
 
   @Test

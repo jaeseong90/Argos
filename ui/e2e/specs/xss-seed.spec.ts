@@ -31,7 +31,7 @@ import { expect as baseExpect, type Page } from '@playwright/test';
 import { ensureCommandFeed, SKIP_NO_COMMAND_FEED, stopCommandFeed } from '../fixtures/commandFeed';
 import { chart } from '../fixtures/dashboardOracle';
 import { apiAs as loginAs, expect, test } from '../fixtures/stack';
-import { expectShell, rendered } from '../fixtures/ui';
+import { expectRouteFrame, expectShell, rendered } from '../fixtures/ui';
 import { ensureXssApps, xssAppsProblem, type XssApp, type XssApps } from '../fixtures/xssApps';
 import {
   INJECTED_SELECTOR,
@@ -742,6 +742,89 @@ function payloadSlo(seed: SeedManifest, api: ApiSession): Promise<string> {
 }
 
 /**
+ * One saved topology map and one site with a room, a rack and a labelled item per sweep run
+ * (ADR-0011 C-322, SEC-131) whose names, labels and notes carry the payload: the map choice, the
+ * site tree, the floor plan, the rack elevation and the item panel render them as text. Names are
+ * unique per run (a reused stack sweeps again).
+ */
+const views = new Map<
+  string,
+  Promise<{ readonly mapId: string; readonly roomId: string; readonly rackId: string }>
+>();
+
+function payloadViews(
+  seed: SeedManifest,
+  api: ApiSession,
+): Promise<{ readonly mapId: string; readonly roomId: string; readonly rackId: string }> {
+  const existing = views.get(seed.run_id);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const payload = '<img src=x onerror="window.__xss=1">ARGOS_SEED';
+  const tag = Date.now().toString(36);
+  // Rack names and structure labels take at most 32 characters (FacilityRackRequest).
+  const short = '<svg onload=__xss=1>ARGOS_SEED';
+  const idOf = (response: { body?: { data: { id: string } } | null }, what: string): string => {
+    const id = response.body?.data.id;
+    if (id === undefined) {
+      throw new Error(`POST ${what}: no id in the response`);
+    }
+    return id;
+  };
+  const created = (async () => {
+    const map = await api.request<{ data: { id: string } }>('POST', '/network/topology/maps', {
+      body: {
+        name: `${payload} map ${tag}`,
+        description: `${payload} description`,
+        layout_mode: 'auto',
+      },
+    });
+    const site = await api.request<{ data: { id: string } }>('POST', '/facility/sites', {
+      body: { name: `${payload} site ${tag}`, description: `${payload} description` },
+    });
+    const room = await api.request<{ data: { id: string } }>('POST', '/facility/rooms', {
+      body: {
+        site_id: idOf(site, '/facility/sites'),
+        name: `${payload} room`,
+        grid_cols: 8,
+        grid_rows: 6,
+        notes: `${payload} notes`,
+      },
+    });
+    const roomId = idOf(room, '/facility/rooms');
+    const rack = await api.request<{ data: { id: string } }>('POST', '/facility/racks', {
+      body: { room_id: roomId, name: short, x: 1, y: 1, w: 1, h: 2, u_height: 42 },
+    });
+    const rackId = idOf(rack, '/facility/racks');
+    const aisle = await api.request('POST', '/facility/structures', {
+      body: { room_id: roomId, kind: 'aisle', label: short, x: 3, y: 0, w: 1, h: 6 },
+    });
+    const item = await api.request('POST', '/facility/items', {
+      body: {
+        rack_id: rackId,
+        u_start: 10,
+        u_size: 2,
+        face: 'front',
+        kind: 'patch_panel',
+        label: `${payload} panel`,
+        notes: `${payload} <script>window.__xss=1</script>`,
+      },
+    });
+    for (const [response, what] of [
+      [aisle, '/facility/structures'],
+      [item, '/facility/items'],
+    ] as const) {
+      if (response.status >= 300) {
+        throw new Error(`POST ${what}: ${String(response.status)} ${response.text}`);
+      }
+    }
+    return { mapId: idOf(map, '/network/topology/maps'), roomId, rackId };
+  })();
+  views.set(seed.run_id, created);
+  return created;
+}
+
+/**
  * The first database entity the administrator sees (ADR-0011 C-295 (5)), or a well-formed id of
  * none (the database page's not-found state) when the catalog has no database or cannot be read.
  */
@@ -858,6 +941,7 @@ async function routeParams(
     reportId: await payloadReport(seed, api, app.app_id),
     incidentId: await payloadIncident(seed, api),
     sloId: await payloadSlo(seed, api),
+    ...(await payloadViews(seed, api)),
     entityId: database,
     ...(await databaseSamples(api, database)),
     from: app.from,
@@ -874,6 +958,10 @@ function extraQuery(
 ): string {
   if (pattern === '/alerts' && seed.alert != null) {
     return `alert=${encodeURIComponent(seed.alert.event_id)}`;
+  }
+  if (pattern === '/dashboards/tv') {
+    // The wall display of the payload dashboard (C-322).
+    return `ids=${encodeURIComponent(p.dashboardId)}`;
   }
   if (pattern === '/search') {
     // A payload as the search text (it is echoed in the box and the empty state), over the sweep
@@ -960,7 +1048,7 @@ test.describe('XSS seed sweep of every route', () => {
             }
             await page.goto(url);
             if (pattern !== '/login' && pattern !== '/setup') {
-              await expectShell(page);
+              await expectRouteFrame(page, pattern);
             }
             await settle(page);
             await expectNothingInjected(page, url);

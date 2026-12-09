@@ -75,9 +75,14 @@ export const CSV_MAX_ROWS = 500;
 export function DevicesAdmin({
   editId,
   onEdit,
+  register,
+  onRegisterClosed,
 }: {
   readonly editId: string | undefined;
   readonly onEdit: (id: string | undefined) => void;
+  /** Open the registration form: an address to fill in, or '1' for an empty form (C-322). */
+  readonly register?: string | undefined;
+  readonly onRegisterClosed?: () => void;
 }) {
   const { t } = useTranslation(['common', 'admin', 'network']);
   const client = useQueryClient();
@@ -87,7 +92,7 @@ export function DevicesAdmin({
   const credentials = useNetworkAdminRead<NetworkCredential[]>('credentials', '', (signal) =>
     listNetworkCredentials(signal),
   );
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(register !== undefined);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState<NetworkDeviceSettings | null>(null);
   const [search, setSearch] = useState('');
@@ -295,8 +300,12 @@ export function DevicesAdmin({
           device={editing}
           devices={all}
           credentials={credentials.data?.data ?? []}
+          address={editing === null && register !== undefined && register !== '1' ? register : ''}
           onClose={() => {
             setCreating(false);
+            if (register !== undefined) {
+              onRegisterClosed?.();
+            }
             onEdit(undefined);
           }}
         />
@@ -506,18 +515,23 @@ function DeviceDrawer({
   device,
   devices,
   credentials,
+  address = '',
   onClose,
 }: {
   readonly device: NetworkDeviceSettings | null;
   readonly devices: readonly NetworkDeviceSettings[];
   readonly credentials: readonly NetworkCredential[];
+  /** The address a new device's form starts with (a neighbour of the topology map). */
+  readonly address?: string;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation(['common', 'admin', 'network']);
   const client = useQueryClient();
   const itemName = useItemName();
   const profiles = useNetworkProfiles();
-  const [form, setForm] = useState<DeviceFormState>(() => initialForm(device));
+  const [form, setForm] = useState<DeviceFormState>(() =>
+    device === null && address !== '' ? { ...initialForm(null), address } : initialForm(device),
+  );
   const [touched, setTouched] = useState(false);
   const errors = deviceFormErrors(form);
   const valid = Object.keys(errors).length === 0;

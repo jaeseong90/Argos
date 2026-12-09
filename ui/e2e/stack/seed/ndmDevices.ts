@@ -13,6 +13,11 @@
 //   xss       a per-run copy of the cisco-ios recording whose device strings (sysDescr, sysName,
 //             sysContact, sysLocation, ifAlias, LLDP remote names) carry the XSS seed payloads
 //             (T-SEC-120a), served as community e2e-xss
+// The router and the firewall serve per-run copies of their recordings whose LLDP remote rows point
+// at each other (lldpPeerRecording, ADR-0011 C-322, docs/25 §2.1): the router's ports 1 and 2 see
+// the firewall's port1 and port2 and the other way round, so the topology map has one link of two
+// parallel members between two Argos devices, seen from both sides; the XSS device keeps the
+// original rows (two unmanaged neighbours, one with an XSS system name).
 // Before the devices it turns trap reception on and the privacy modes of device strings to plain
 // (PUT /admin/network/traps/settings; masked ifAlias and varbinds would hide the payloads). It
 // creates one credential per device (scope = the stack network's subnet), registers the devices
@@ -208,6 +213,73 @@ export function snmpSecrets(secretsDir: string): string[] {
     .filter((value) => value !== '');
 }
 
+/** LLDP remote rows each of the router and firewall copies rewrites (local ports 1 and 2). */
+export const LLDP_PEER_PORTS = [1, 2] as const;
+
+const LLDP_REM = '1.0.8802.1.1.2.1.4.1.1';
+const LLDP_LOC_CHASSIS_ID = '1.0.8802.1.1.2.1.3.2.0';
+const SYS_NAME = '1.3.6.1.2.1.1.5.0';
+const IF_NAME = '1.3.6.1.2.1.31.1.1.1.1';
+
+/** The decoded value of `oid` in an snmprec text (`4` plain or `4x` hex), or undefined. */
+export function snmprecValue(recording: string, oid: string): string | undefined {
+  const line = recording.split(/\r?\n/).find((l) => l.startsWith(`${oid}|`));
+  if (line === undefined) {
+    return undefined;
+  }
+  const [, type = '', ...rest] = line.split('|');
+  const raw = rest.join('|');
+  return type.endsWith('x') ? Buffer.from(raw, 'hex').toString('utf8') : raw;
+}
+
+/** The raw hex of `oid` (a `4x` value), or the plain value hex-encoded. */
+function snmprecHex(recording: string, oid: string): string | undefined {
+  const line = recording.split(/\r?\n/).find((l) => l.startsWith(`${oid}|`));
+  if (line === undefined) {
+    return undefined;
+  }
+  const [, type = '', ...rest] = line.split('|');
+  const raw = rest.join('|');
+  return type.endsWith('x') ? raw : Buffer.from(raw, 'utf8').toString('hex');
+}
+
+/**
+ * `own` with its LLDP remote rows of local ports 1 and 2 pointing at `peer`'s ports 1 and 2:
+ * the peer's chassis id (lldpLocChassisId), its interface names as port ids (the server matches
+ * the remote port by ifName or ifDescr) and its sysName as the remote system name (the server
+ * matches the device by management address, else by sysName). Throws when a row is missing.
+ */
+export function lldpPeerRecording(own: string, peer: string): string {
+  const peerName = snmprecValue(peer, SYS_NAME);
+  const peerChassis = snmprecHex(peer, LLDP_LOC_CHASSIS_ID);
+  const peerPorts = LLDP_PEER_PORTS.map((n) => snmprecValue(peer, `${IF_NAME}.${String(n)}`));
+  if (peerName === undefined || peerChassis === undefined || peerPorts.includes(undefined)) {
+    throw new Error('the peer recording has no sysName, lldpLocChassisId or ifName 1 and 2');
+  }
+  const rows = new Map<string, string>();
+  LLDP_PEER_PORTS.forEach((n, i) => {
+    const index = `0.${String(n)}.1`;
+    rows.set(`${LLDP_REM}.5.${index}`, `${LLDP_REM}.5.${index}|4x|${peerChassis}`);
+    rows.set(`${LLDP_REM}.7.${index}`, snmprecString(`${LLDP_REM}.7.${index}`, peerPorts[i] ?? ''));
+    rows.set(`${LLDP_REM}.9.${index}`, snmprecString(`${LLDP_REM}.9.${index}`, peerName));
+  });
+  const replaced = new Set<string>();
+  const out = own.split(/\r?\n/).map((line) => {
+    const oid = line.slice(0, line.indexOf('|'));
+    const next = rows.get(oid);
+    if (next === undefined) {
+      return line;
+    }
+    replaced.add(oid);
+    return next;
+  });
+  const missing = [...rows.keys()].filter((oid) => !replaced.has(oid));
+  if (missing.length > 0) {
+    throw new Error(`the recording has no LLDP remote row ${missing.join(', ')}`);
+  }
+  return out.join('\n');
+}
+
 /** `docker run` arguments of a device container (passphrases through `envFile` only). */
 export function snmpContainerArgs(
   runId: string,
@@ -235,7 +307,7 @@ export function snmpContainerArgs(
       ? []
       : [
           '--mount',
-          `type=bind,source=${recordingFile},target=/usr/local/share/argos-snmpsim/data/${XSS_RECORDING}.snmprec,readonly`,
+          `type=bind,source=${recordingFile},target=/usr/local/share/argos-snmpsim/data/${spec.recording}.snmprec,readonly`,
         ]),
     SNMPSIM_IMAGE,
   ];
@@ -249,6 +321,17 @@ export function snmptrapArgs(
   varbinds: readonly string[] = [],
 ): string[] {
   return ['snmptrap', '-v', '2c', '-c', community, target, '', oid, ...varbinds];
+}
+
+/** How often the open trap listener reloads the credentials (TrapService.checkCredentials). */
+export const TRAP_CREDENTIAL_RELOAD_MS = 5000;
+
+/**
+ * How long to wait before sending traps so that the listener has the credentials written at
+ * `writtenAt`: one reload period and a second of margin after the last write, 0 once past it.
+ */
+export function trapCredentialWaitMs(writtenAt: number, now: number): number {
+  return Math.max(0, writtenAt + TRAP_CREDENTIAL_RELOAD_MS + 1000 - now);
 }
 
 /** The varbinds of the repeated linkDown (ifIndex 1, admin up, oper down: identical each time). */
@@ -363,7 +446,7 @@ export interface NdmSeedOptions {
   readonly serverContainer: string;
   /** Directory of the run's target secrets (0600 files, deleted at teardown). */
   readonly secretsDir: string;
-  /** Directory of the generated recording (deleted at teardown). */
+  /** Directory of the generated recordings (deleted at teardown). */
   readonly workDir: string;
   readonly api: NdmSeedApi;
   /** A random passphrase (letters and digits, 16 or more). */
@@ -479,14 +562,27 @@ export async function seedNdmDevices(options: NdmSeedOptions): Promise<SeedNdm> 
   mkdirSync(options.workDir, { recursive: true });
   const keys = { auth: options.newPassphrase(), priv: options.newPassphrase() };
   const secrets = [keys.auth, keys.priv];
-  const recording = join(options.workDir, `${XSS_RECORDING}.snmprec`);
-  writeFileSync(
-    recording,
-    xssRecording(
-      readFileSync(join(REPO_ROOT, 'test', 'ndm', 'recordings', 'cisco-ios.snmprec'), 'utf8'),
-    ),
-    { encoding: 'utf8', mode: 0o644 },
-  );
+  // Per-run recordings: the XSS device's payloads, and the router and firewall seeing each other
+  // over LLDP (the topology map's link between two Argos devices, docs/25 §2.1).
+  const original = (name: string): string =>
+    readFileSync(join(REPO_ROOT, 'test', 'ndm', 'recordings', `${name}.snmprec`), 'utf8');
+  const cisco = original('cisco-ios');
+  const fortigate = original('fortinet-fortigate');
+  const generated = new Map<DeviceKey, string>([
+    ['router', lldpPeerRecording(cisco, fortigate)],
+    ['firewall', lldpPeerRecording(fortigate, cisco)],
+    ['xss', xssRecording(cisco)],
+  ]);
+  const recordings = new Map<DeviceKey, string>();
+  for (const spec of DEVICES) {
+    const text = generated.get(spec.key);
+    if (text === undefined) {
+      continue;
+    }
+    const file = join(options.workDir, `${spec.recording}.snmprec`);
+    writeFileSync(file, text, { encoding: 'utf8', mode: 0o644 });
+    recordings.set(spec.key, file);
+  }
   const subnet = ipv4Subnet(
     await docker([
       'network',
@@ -519,13 +615,7 @@ export async function seedNdmDevices(options: NdmSeedOptions): Promise<SeedNdm> 
     }
     writeFileSync(envFile, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
     await docker(
-      snmpContainerArgs(
-        runId,
-        network,
-        spec,
-        envFile,
-        spec.recording === XSS_RECORDING ? recording : null,
-      ),
+      snmpContainerArgs(runId, network, spec, envFile, recordings.get(spec.key) ?? null),
     );
   }
   for (const spec of DEVICES) {
@@ -538,6 +628,7 @@ export async function seedNdmDevices(options: NdmSeedOptions): Promise<SeedNdm> 
   );
 
   const devices: SeedNdmDevice[] = [];
+  let credentialsWrittenAt = Date.now();
   for (const spec of DEVICES) {
     const address = addresses.get(spec.key) ?? '';
     const credential = await api
@@ -554,6 +645,7 @@ export async function seedNdmDevices(options: NdmSeedOptions): Promise<SeedNdm> 
     if (credentialId === undefined) {
       throw new Error(`POST /admin/network/credentials answered no id for e2e-${spec.key}`);
     }
+    credentialsWrittenAt = Date.now();
     const created = await api.request('POST', '/admin/network/devices', {
       body: deviceRequest(spec, address, credentialId),
       expect: [201],
@@ -616,6 +708,12 @@ export async function seedNdmDevices(options: NdmSeedOptions): Promise<SeedNdm> 
       },
       { timeoutMs: 30_000, what: 'the trap listener' },
     );
+    // The open listener takes new credentials on its next check (TrapService, every 5 s): a trap
+    // sent before it counts as unknown_community and is not stored.
+    const reload = trapCredentialWaitMs(credentialsWrittenAt, Date.now());
+    if (reload > 0) {
+      await new Promise((resolve) => setTimeout(resolve, reload));
+    }
     const send = async (oid: string, varbinds: readonly string[] = []): Promise<void> => {
       await run(
         'docker',

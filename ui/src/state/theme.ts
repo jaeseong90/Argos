@@ -8,7 +8,7 @@
 // Before this module runs, tokens.css follows prefers-color-scheme on its own (no flash on a dark
 // system; inline scripts are forbidden by the CSP, so nothing can run earlier). main.tsx installs
 // it before the first render; the account menu and the account page change it (useTheme).
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 import { DARK_SCHEME_QUERY } from '../charts/themeWatch';
 import type { ColorScheme } from '../styles/tokens';
@@ -40,10 +40,18 @@ export function readThemePreference(): ThemePreference {
   return parseThemePreference(readThemePreferenceRaw());
 }
 
-/** The theme in effect for a preference and the system's scheme. */
-export function resolveColorScheme(preference: ThemePreference, systemDark: boolean): ColorScheme {
+/**
+ * The theme in effect for a preference and the system's scheme. A wall display (kiosk or TV
+ * layout, visual language v2 ADR-0011 C-324, docs/15 §13.2 "관제 표현") turns "system" into dark:
+ * a control-room screen reads best dark, and a fixed choice of the viewer still wins.
+ */
+export function resolveColorScheme(
+  preference: ThemePreference,
+  systemDark: boolean,
+  wallDisplay = false,
+): ColorScheme {
   if (preference === 'system') {
-    return systemDark ? 'dark' : 'light';
+    return systemDark || wallDisplay ? 'dark' : 'light';
   }
   return preference;
 }
@@ -60,13 +68,15 @@ const listeners = new Set<() => void>();
 let state: ThemeState = { preference: 'system', scheme: 'light' };
 let media: MediaQueryList | null = null;
 let root: HTMLElement | null = null;
+/** Mounted wall-display layouts (kiosk, TV); dark replaces "system" while any is mounted. */
+let wallDisplays = 0;
 
 function systemDark(): boolean {
   return media?.matches === true;
 }
 
 function apply(preference: ThemePreference): void {
-  const scheme = resolveColorScheme(preference, systemDark());
+  const scheme = resolveColorScheme(preference, systemDark(), wallDisplays > 0);
   const target = root ?? (typeof document === 'undefined' ? null : document.documentElement);
   if (target !== null && target.getAttribute(THEME_ATTRIBUTE) !== scheme) {
     target.setAttribute(THEME_ATTRIBUTE, scheme);
@@ -116,6 +126,29 @@ export function installTheme(win: ThemeWindow = window): () => void {
 export function setThemePreference(preference: ThemePreference): void {
   writeThemePreferenceRaw(preference);
   apply(preference);
+}
+
+/**
+ * Marks a wall display as shown (kiosk or TV layout): while one is, the "system" preference
+ * resolves to dark. Returns the function that ends it (the page goes back to the preference).
+ */
+export function enterWallDisplay(): () => void {
+  wallDisplays += 1;
+  apply(state.preference);
+  let ended = false;
+  return () => {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    wallDisplays = Math.max(0, wallDisplays - 1);
+    apply(state.preference);
+  };
+}
+
+/** Shows the dark theme on a wall display unless the viewer fixed one (before the first paint). */
+export function useWallDisplayTheme(): void {
+  useLayoutEffect(() => enterWallDisplay(), []);
 }
 
 /** The current preference and theme in effect. */

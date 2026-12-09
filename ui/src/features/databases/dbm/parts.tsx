@@ -6,6 +6,7 @@
 // and a clear warning when refreshes stop: the data on screen is then old, never silently).
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { isApiError, errorInfo } from '../../../api/errors';
 import { ErrorState } from '../../../components/ErrorState';
@@ -233,5 +234,24 @@ export function ClampNote({
     <span className="dbm-muted" data-testid={testId} data-from={clamped.from}>
       {t('dbm:common.clamped', { from: format.dateTime(clamped.from) })}
     </span>
+  );
+}
+
+/**
+ * The page was opened from an alert's link (`alert=`, docs/14 §6: a database alert leads to the
+ * database or to the query it is about, ADR-0011 C-323): says so, with the way back to the alert.
+ */
+export function AlertNote({ alertId }: { readonly alertId: string | undefined }) {
+  const { t } = useTranslation(['common', 'dbm']);
+  if (alertId === undefined) {
+    return null;
+  }
+  return (
+    <p className="dbm-muted" role="status" data-testid="dbm-alert-note">
+      {t('dbm:common.fromAlert')}{' '}
+      <Link to={`/alerts?alert=${encodeURIComponent(alertId)}`} data-testid="dbm-alert-history">
+        {t('dbm:common.alertHistory')}
+      </Link>
+    </p>
   );
 }

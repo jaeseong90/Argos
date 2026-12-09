@@ -17,6 +17,19 @@ export async function expectShell(page: Page): Promise<void> {
   await expect(page.getByTestId('topbar')).toBeVisible();
 }
 
+/** Route patterns shown without the top bar and side menu: TV mode (docs/25 §4.2, ADR-0011 C-322). */
+export const SHELLLESS_PATTERNS: ReadonlySet<string> = new Set(['/dashboards/tv']);
+
+/** Waits for the frame of the route `pattern`: the TV board for TV mode, else the shell. */
+export async function expectRouteFrame(page: Page, pattern: string): Promise<void> {
+  if (SHELLLESS_PATTERNS.has(pattern)) {
+    await expect(page.getByTestId('tv-board')).toBeVisible();
+    await expect(page.getByTestId('topbar')).toHaveCount(0);
+    return;
+  }
+  await expectShell(page);
+}
+
 /** Opens `path` and waits for the shell. */
 export async function openShell(page: Page, path: string): Promise<void> {
   await page.goto(path);

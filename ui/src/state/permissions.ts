@@ -29,6 +29,10 @@ const ROLE_PERMISSIONS = {
   'reports.schedules.edit': 'operator',
   // SLOs and their burn-rate alert rules (ADR-0010 C-285 (9)): viewers read, operators change.
   'slos.edit': 'operator',
+  // Saved topology maps and their layout, and the facility views (sites, rooms, racks, mounted
+  // items, CSV import; ADR-0011 C-322): viewers read them, operators change them.
+  'topology.edit': 'operator',
+  'facility.edit': 'operator',
   // Incidents (ADR-0010 C-285 (8)): operators declare, change, write notes and link alerts.
   'incidents.manage': 'operator',
   'instances.archive': 'operator',

@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  enterWallDisplay,
   getThemeState,
   installTheme,
   parseThemePreference,
@@ -170,5 +171,33 @@ describe('colour theme preference (ADR-0010 C-271)', () => {
     });
     expect(theme.result.current).toMatchObject({ preference: 'system', scheme: 'dark' });
     expect(scheme.result.current).toBe('dark');
+  });
+
+  it('T-UI-467 shows a wall display (kiosk, TV) dark while the preference is "system" (v2, C-324)', () => {
+    expect(resolveColorScheme('system', false, true)).toBe('dark');
+    expect(resolveColorScheme('light', false, true)).toBe('light');
+    expect(resolveColorScheme('dark', false, true)).toBe('dark');
+
+    const system = systemScheme(false);
+    stop = installTheme(system.win);
+    expect(attribute()).toBe('light');
+    const leave = enterWallDisplay();
+    expect(attribute()).toBe('dark');
+    expect(getThemeState()).toEqual({ preference: 'system', scheme: 'dark' });
+    // Nothing is stored: the preference stays "system".
+    expect(localStorage.getItem('argos.ui.theme')).toBeNull();
+    // A theme the viewer fixed wins on the wall display too.
+    setThemePreference('light');
+    expect(attribute()).toBe('light');
+    setThemePreference('system');
+    expect(attribute()).toBe('dark');
+    leave();
+    expect(attribute()).toBe('light');
+    // Ending twice does not end another display.
+    const second = enterWallDisplay();
+    leave();
+    expect(attribute()).toBe('dark');
+    second();
+    expect(attribute()).toBe('light');
   });
 });

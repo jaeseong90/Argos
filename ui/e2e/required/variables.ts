@@ -74,6 +74,14 @@ export function manifestVariables(seed: SeedManifest): Record<string, string> {
       vars[`ndm.${device.key}.interface_entity_id`] = device.interface_entity_id;
     }
   }
+  // The monitored database target (ADR-0011 C-306 and C-323, required/dbm.yaml): dbm.entity_id,
+  // its name and the busiest statement; absent when the setup made none (the item then names the
+  // variable).
+  if (seed.dbm !== undefined && seed.dbm !== null) {
+    vars['dbm.entity_id'] = seed.dbm.entity_id;
+    vars['dbm.name'] = seed.dbm.name;
+    vars['dbm.busy_signature'] = seed.dbm.busy_signature;
+  }
   for (const window of seed.windows) {
     vars[`window.${window.name}.from`] = window.from;
     vars[`window.${window.name}.to`] = window.to;

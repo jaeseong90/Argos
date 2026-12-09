@@ -129,7 +129,20 @@
     "sqlserver_xe_session_missing": "No deadlock source: system_health or the argos_deadlocks session is not running",
     "oracle_view_access_missing": "SELECT missing on views Argos reads",
     "oracle_timed_statistics_off": "Statement times are zero: TIMED_STATISTICS is off",
-    "oracle_index_scope_limited": "Indexes of tables the account may access only: DBA_INDEXES not granted"
+    "oracle_index_scope_limited": "Indexes of tables the account may access only: DBA_INDEXES not granted",
+    "aws_auth_failed": "AWS did not accept the access key",
+    "aws_access_denied": "IAM policy does not allow the call",
+    "aws_throttled": "AWS throttled the requests",
+    "aws_region_unreachable": "AWS endpoint not reachable",
+    "aws_credentials_expired": "AWS credentials expired",
+    "aws_clock_skew": "Server clock differs from AWS",
+    "aws_instance_not_found": "DB instance not found in this region",
+    "aws_credentials_unavailable": "No AWS credentials on the server",
+    "aws_assume_role_failed": "Role could not be assumed",
+    "aws_cost_limit": "Daily CloudWatch metric limit reached",
+    "aws_no_data": "CloudWatch returned no data",
+    "aws_service_error": "AWS service error",
+    "aws_configuration": "CloudWatch settings incomplete"
   },
   "warning": {
     "cluster_endpoint_host": "This host is a cluster, reader or custom endpoint. Metrics differ per instance: connect to the instance endpoint and enter the cluster endpoints below.",
@@ -199,7 +212,10 @@
       "too_many_certificates": "More than 500 certificates.",
       "interval_out_of_range": "Outside the allowed interval.",
       "required_item": "This item cannot be turned off.",
-      "unknown_item": "Unknown item."
+      "unknown_item": "Unknown item.",
+      "not_applicable": "Only for RDS and Aurora databases.",
+      "partition_unsupported": "This AWS partition is not supported.",
+      "required_for_key_change": "Enter the secret access key again for the new access key id."
     },
     "caBundlePlaceholder": "-----BEGIN CERTIFICATE-----",
     "awsRegionPlaceholder": "us-east-1"
@@ -280,5 +296,55 @@
       "limit_reached": "More than 32 jars"
     },
     "error": "The drivers could not be read."
+  },
+  "cloudwatch": {
+    "title": "CloudWatch metrics",
+    "help": "Argos reads the AWS/RDS metrics of this instance (CPU, memory, storage, disk queue, I/O) every minute with GetMetricData, and RDS events such as failovers. Argos calls only the AWS endpoints of the region above. CloudWatch bills GetMetricData per metric requested (about 20 metrics per poll).",
+    "mode": "Credentials",
+    "modes": {
+      "off": "Off",
+      "access_key": "Access key of an IAM user",
+      "instance_role": "Server's own role"
+    },
+    "modeHelp": {
+      "off": "No CloudWatch metrics for this database.",
+      "access_key": "Stored encrypted with the master key and never shown again. Use a user with only the policy below.",
+      "instance_role": "The credentials of the Argos server itself: an EKS service account (web identity), an ECS task role or an EC2 instance profile. No key is stored."
+    },
+    "accessKeyId": "Access key ID",
+    "accessKeyIdPlaceholder": "AKIA…",
+    "accessKeyIdStored": "A key is stored (shown masked). Leave empty to keep it.",
+    "secretAccessKey": "Secret access key",
+    "secretHelp": "40 characters. Write-only: it is never shown again.",
+    "secretStored": "Stored, never shown. Leave empty to keep it; a new access key ID needs it again.",
+    "roleArn": "Role to assume (optional)",
+    "roleArnHelp": "Argos calls sts:AssumeRole with the credentials above, for an account other than the key's own.",
+    "externalId": "External ID",
+    "instanceIdentifier": "DB instance identifier",
+    "instanceIdentifierHelp": "Empty: the first label of an RDS instance endpoint host.",
+    "interval": "Interval (seconds)",
+    "intervalHelp": "{{min}} to {{max}} seconds.",
+    "removeNote": "Saving removes the CloudWatch settings and the stored key.",
+    "policy": "IAM policy example",
+    "policyHelp": "Read-only. Attach it to the IAM user or to the role Argos assumes.",
+    "test": "Test CloudWatch access",
+    "testing": "Testing…",
+    "testTitle": "CloudWatch access",
+    "step": {
+      "credentials": "Credentials",
+      "instance": "DB instance",
+      "metrics": "Metrics",
+      "events": "Events"
+    },
+    "fact": {
+      "account": "AWS account",
+      "principal": "Signed in as",
+      "instance_class": "Instance class",
+      "engine": "Engine",
+      "instance_status": "Instance status",
+      "multi_az": "Multi-AZ",
+      "cluster": "Cluster",
+      "cpu_points_15m": "CPU values (15 min)"
+    }
   }
 }

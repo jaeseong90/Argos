@@ -154,6 +154,12 @@
     "networkInterface": "네트워크 인터페이스",
     "networkTraps": "SNMP 트랩",
     "networkProfiles": "장비 프로필",
+    "networkTopology": "네트워크 토폴로지",
+    "networkTopologyMap": "토폴로지 지도",
+    "networkFacility": "전산실",
+    "networkFacilityRoom": "전산실 상면",
+    "networkFacilityRack": "랙",
+    "tvDashboards": "관제 화면",
     "adminNetwork": "네트워크 장비"
   },
   "pending": {

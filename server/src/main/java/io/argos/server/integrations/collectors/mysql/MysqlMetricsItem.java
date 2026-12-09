@@ -2,6 +2,7 @@
 package io.argos.server.integrations.collectors.mysql;
 
 import io.argos.server.integrations.Reasons;
+import io.argos.server.integrations.collectors.Cols;
 import io.argos.server.integrations.collectors.CounterDeltas;
 import io.argos.server.integrations.collectors.Points;
 import io.argos.server.integrations.spi.Capability;
@@ -37,6 +38,11 @@ import org.jspecify.annotations.Nullable;
  * lock timeouts, history list length), the replica status (REPLICATION CLIENT; one series per
  * channel), and on Aurora MySQL the instance's replica lag ({@code
  * information_schema.REPLICA_HOST_STATUS}).
+ *
+ * <p>The fact {@code db_role}: on Aurora MySQL {@code writer} or {@code reader} (the row of {@code
+ * REPLICA_HOST_STATUS} for {@code @@aurora_server_id}; the writer's session is {@code
+ * MASTER_SESSION_ID}); elsewhere {@code replica} when the replica status has a row and {@code
+ * primary} when it has none. Without REPLICATION CLIENT (or when the read fails) there is no fact.
  *
  * <p>Deadlocks ({@code db_deadlocks}) by version: MySQL 8.0+ counts every deadlock in {@code
  * lock_deadlocks}. MySQL 5.6 and 5.7 leave out the deadlocks whose victim is the transaction that
@@ -92,10 +98,14 @@ final class MysqlMetricsItem extends MysqlItem {
           "\\nLATEST DETECTED DEADLOCK\\n-+\\n"
               + "(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}[ 0-9a-fA-Fx]{0,24})");
 
+  /** The instance's own row of the Aurora cluster: replica lag and session (the writer's). */
   static final FixedSql AURORA_LAG =
       FixedSql.of(
-          "SELECT REPLICA_LAG_IN_MILLISECONDS FROM information_schema.REPLICA_HOST_STATUS WHERE"
-              + " SERVER_ID = @@aurora_server_id");
+          "SELECT REPLICA_LAG_IN_MILLISECONDS, SESSION_ID FROM"
+              + " information_schema.REPLICA_HOST_STATUS WHERE SERVER_ID = @@aurora_server_id");
+
+  /** The {@code SESSION_ID} of the Aurora writer in {@code REPLICA_HOST_STATUS}. */
+  static final String AURORA_WRITER_SESSION = "MASTER_SESSION_ID";
 
   /** Status counters: variable, metric, unit, label key and value (or null). */
   private static final String[][] COUNTERS = {
@@ -218,7 +228,7 @@ final class MysqlMetricsItem extends MysqlItem {
       group("replica", failed, () -> replica(sql, probe, points, facts));
     }
     if (probe.version().isAurora()) {
-      group("aurora", failed, () -> aurora(sql, points));
+      group("aurora", failed, () -> aurora(sql, points, facts));
     }
     // The alert templates watch one metric: the share of the connection limit in use (0 to 1).
     Double used = value(points, "db_connections_used");
@@ -340,11 +350,18 @@ final class MysqlMetricsItem extends MysqlItem {
             probe.version().replicaStatus() ? MysqlProbe.REPLICA_STATUS : MysqlProbe.SLAVE_STATUS,
             64,
             MysqlMetricsItem::columns);
+    boolean aurora = probe.version().isAurora();
     if (rows.isEmpty()) {
       facts.put("replica", "false");
+      if (!aurora) {
+        facts.put("db_role", "primary");
+      }
       return;
     }
     facts.put("replica", "true");
+    if (!aurora) {
+      facts.put("db_role", "replica");
+    }
     Double worst = null;
     boolean stopped = false;
     for (Map<String, String> r : rows) {
@@ -373,12 +390,26 @@ final class MysqlMetricsItem extends MysqlItem {
     }
   }
 
-  private static void aurora(SqlSession sql, Points points) throws SQLException {
-    List<Double> lag = sql.query(AURORA_LAG, 1, r -> r.getDouble(1));
-    if (!lag.isEmpty() && lag.get(0) != null) {
-      points.gauge("db_replication_lag_seconds", "s", lag.get(0) / 1000.0);
-      points.gauge("mysql_aurora_replica_lag_seconds", "s", lag.get(0) / 1000.0);
+  private static void aurora(SqlSession sql, Points points, Map<String, String> facts)
+      throws SQLException {
+    List<Object[]> rows =
+        sql.query(AURORA_LAG, 1, r -> new Object[] {Cols.doubleOrNull(r, 1), r.getString(2)});
+    if (rows.isEmpty()) {
+      return;
     }
+    Double lag = (Double) rows.get(0)[0];
+    if (lag != null) {
+      points.gauge("db_replication_lag_seconds", "s", lag / 1000.0);
+      points.gauge("mysql_aurora_replica_lag_seconds", "s", lag / 1000.0);
+    }
+    facts.put("db_role", auroraRole((String) rows.get(0)[1]));
+  }
+
+  /** {@code writer} for the writer's session id, else {@code reader}. */
+  static String auroraRole(@Nullable String sessionId) {
+    return sessionId != null && AURORA_WRITER_SESSION.equalsIgnoreCase(sessionId.strip())
+        ? "writer"
+        : "reader";
   }
 
   /** All columns of a row by lower-case label (the replica status has 50 to 60). */

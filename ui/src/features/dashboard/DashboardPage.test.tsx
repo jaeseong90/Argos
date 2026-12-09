@@ -280,6 +280,22 @@ describe('dashboard: charts (05 §2.3-2, docs/15 §6.1)', () => {
     expect(screen.queryByTestId('dashboard-chart-cpu-note')).toBeNull();
   });
 
+  it('T-UI-472 the charts open with one section bar: the group name and the event legend, not a loose line', async () => {
+    answerDashboard();
+    await openDashboard(RANGE_QUERY);
+    await ready();
+    const legend = screen.getByTestId('dashboard-chart-markers');
+    const bar = legend.closest('.dashboard-charts__head');
+    expect(bar).not.toBeNull();
+    // The bar is the first row of the chart group, before the nine panels.
+    const group = screen.getByRole('group', { name: 'Time series' });
+    expect(group.firstElementChild).toBe(bar);
+    // Its name repeats the group's accessible name for sighted users only.
+    const heading = bar?.querySelector('.dashboard-charts__heading');
+    expect(heading).toHaveTextContent('Time series');
+    expect(heading).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('T-ACC-18 shades the outage on all nine charts with the "1 collection gap" legend', async () => {
     answerDashboard();
     await openDashboard(RANGE_QUERY);

@@ -18,6 +18,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.GZIPOutputStream;
@@ -51,6 +52,8 @@ import java.util.zip.GZIPOutputStream;
  * @param ndmV3CredentialId the SNMPv3 credential of {@link #ndmAuthKey} and {@link #ndmPrivKey}
  * @param ndmAuthKey the v3 authentication passphrase
  * @param ndmPrivKey the v3 privacy passphrase
+ * @param awsSecretAccessKey the AWS secret access key of the CloudWatch settings of {@link
+ *     #integrationTargetId} (docs/21 section 5.4)
  */
 public record SecretRows(
     int appId,
@@ -72,7 +75,8 @@ public record SecretRows(
     String ndmCommunity,
     UUID ndmV3CredentialId,
     String ndmAuthKey,
-    String ndmPrivKey) {
+    String ndmPrivKey,
+    String awsSecretAccessKey) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -244,6 +248,19 @@ public record SecretRows(
             SecretField.NDM_AUTH_KEY.encryptString(cipher, authKey, ndmV3.toString())),
         SecretField.stored(
             SecretField.NDM_PRIV_KEY.encryptString(cipher, privKey, ndmV3.toString())));
+    // A 40-character AWS-like secret access key (random, base64 alphabet).
+    String awsSecret = (token() + token() + token()).replace('-', '+').replace('_', '/');
+    awsSecret = awsSecret.substring(0, 40);
+    String awsKeyId = "AKIA" + HexFormat.of().formatHex(randomBytes(8)).toUpperCase(Locale.ROOT);
+    update(
+        app,
+        "INSERT INTO argos.integration_cloudwatch (target_id, auth, access_key_id, secret_enc)"
+            + " VALUES (?, 'access_key', ?, ?)",
+        integrationTargetId,
+        awsKeyId,
+        SecretField.stored(
+            SecretField.INTEGRATION_AWS_SECRET.encryptString(
+                cipher, awsSecret, integrationTargetId.toString())));
     return new SecretRows(
         appId,
         instanceId,
@@ -264,7 +281,8 @@ public record SecretRows(
         community,
         ndmV3,
         authKey,
-        privKey);
+        privKey,
+        awsSecret);
   }
 
   /** The application's salt. */
@@ -284,6 +302,7 @@ public record SecretRows(
         ndmCommunity,
         ndmAuthKey,
         ndmPrivKey,
+        awsSecretAccessKey,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -330,6 +349,12 @@ public record SecretRows(
     out.put(
         SecretField.NDM_PRIV_KEY,
         text(c, "SELECT priv_key_enc FROM argos.ndm_credentials WHERE id = ?", ndmV3CredentialId));
+    out.put(
+        SecretField.INTEGRATION_AWS_SECRET,
+        text(
+            c,
+            "SELECT secret_enc FROM argos.integration_cloudwatch WHERE target_id = ?",
+            integrationTargetId));
     return out;
   }
 
@@ -345,6 +370,7 @@ public record SecretRows(
       case INTEGRATION_PASSWORD -> integrationTargetId.toString();
       case NDM_COMMUNITY -> ndmV2cCredentialId.toString();
       case NDM_AUTH_KEY, NDM_PRIV_KEY -> ndmV3CredentialId.toString();
+      case INTEGRATION_AWS_SECRET -> integrationTargetId.toString();
     };
   }
 

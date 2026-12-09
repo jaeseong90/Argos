@@ -150,6 +150,9 @@ class AdminCliSecretsIT {
               assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.ndmAuthKey());
           case NDM_PRIV_KEY ->
               assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.ndmPrivKey());
+          case INTEGRATION_AWS_SECRET ->
+              assertThat(new String(plain, StandardCharsets.UTF_8))
+                  .isEqualTo(rows.awsSecretAccessKey());
         }
       }
     }
@@ -297,6 +300,7 @@ class AdminCliSecretsIT {
               case INTEGRATION_PASSWORD -> "id = '" + other.integrationTargetId() + "'";
               case NDM_COMMUNITY -> "id = '" + other.ndmV2cCredentialId() + "'";
               case NDM_AUTH_KEY, NDM_PRIV_KEY -> "id = '" + other.ndmV3CredentialId() + "'";
+              case INTEGRATION_AWS_SECRET -> "target_id = '" + other.integrationTargetId() + "'";
             };
         try (PreparedStatement ps =
             c.prepareStatement(

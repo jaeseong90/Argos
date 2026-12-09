@@ -106,6 +106,12 @@ argos.commands.ttl	duration	1m
 argos.demo.enabled	boolean	false
 argos.instance.archive-after	duration	7d
 argos.instance.purge-after	duration	30d
+argos.integrations.cloudwatch.connect-timeout	duration	5s
+argos.integrations.cloudwatch.enabled	boolean	true
+argos.integrations.cloudwatch.max-metrics-per-day	int	1000000
+argos.integrations.cloudwatch.max-metrics-per-target-per-day	int	50000
+argos.integrations.cloudwatch.proxy	string	(none)
+argos.integrations.cloudwatch.request-timeout	duration	30s
 argos.integrations.driver-dir	string	/data/drivers
 argos.integrations.enabled	boolean	true
 argos.integrations.work-dir	string	data/integrations
@@ -186,6 +192,7 @@ argos.security.master-key.previous	string	(none)
 argos.security.master-key.previous-file	string	(none)
 argos.server.timezone	time-zone	UTC
 argos.testing.alert-ca-file	string	(none)
+argos.testing.aws-endpoint	string	(none)
 argos.testing.disk-usage-file	string	(none)
 argos.testing.hold-before-phase	enum(config|keys|postgres-migration|clickhouse-migration|wal-recovery|listeners)	(none)
 argos.testing.hold-file	string	(none)

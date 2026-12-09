@@ -40,7 +40,7 @@ import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 
 import { engineValues, planViewOf, sessionWaitGroup, textOrNull } from './adapters';
-import { ClampNote, Kpi, ReadState } from './parts';
+import { AlertNote, ClampNote, Kpi, ReadState } from './parts';
 import { databaseSamplePath, withParam } from './paths';
 import { PlanTreeView } from './PlanTreeView';
 import {
@@ -100,6 +100,7 @@ export function DatabaseQueryPage() {
           <SafeText value={database.data.name} />
         )}
       </Link>
+      <AlertNote alertId={state.alert} />
       {notFound ? (
         <>
           <h1 id="dbm-query-title" className="visually-hidden">
@@ -336,7 +337,7 @@ function QueryDetailView({
         />
       </div>
       {shownEngine.length > 0 && (
-        <div className="dbm-facts" data-testid="dbm-query-engine">
+        <div className="dbm-facts dbm-facts--bar" data-testid="dbm-query-engine">
           {shownEngine.map((c) => {
             const v = engineColumnValue(c, engine[c] ?? null);
             const unit = engineColumnUnit(c);

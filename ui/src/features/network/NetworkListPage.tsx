@@ -54,6 +54,7 @@ import { formatPercent } from '../../utils/format';
 import { MISSING_DASH } from '../../utils/missing';
 
 import { addressText } from './model';
+import { NetworkSections } from './NetworkSections';
 import { Ago, DeviceStateBadge } from './parts';
 import { ADMIN_NETWORK_PATH, devicePath, PROFILES_PATH, TRAPS_PATH } from './paths';
 
@@ -345,6 +346,7 @@ export function NetworkListPage() {
           </>
         }
       />
+      <NetworkSections current="devices" />
       <SummaryTiles
         summary={summary.data?.data ?? null}
         failed={summary.isError}

@@ -94,7 +94,7 @@ export function CollectionStatusPanel({
         return (
           <section
             key={instance.entity_id}
-            className="dbm-panel"
+            className="dbm-panel dbm-card"
             aria-label={t('dbm:collection.instance')}
             data-testid={`${testId}-instance`}
             data-state={instance.state}

@@ -7,11 +7,14 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.DynamicContainer.dynamicContainer;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
+import io.argos.server.dbm.text.PlanDocuments;
+import io.argos.server.dbm.text.SqlSignatures;
 import io.argos.server.entity.api.DatabaseIdentity.Vendor;
 import io.argos.server.integrations.Reasons;
 import io.argos.server.integrations.TargetSpec;
 import io.argos.server.integrations.TlsMode;
 import io.argos.server.integrations.Variant;
+import io.argos.server.integrations.collectors.DbmRestart;
 import io.argos.server.integrations.jdbc.DriverRegistry;
 import io.argos.server.integrations.jdbc.TrustFiles;
 import io.argos.server.integrations.runner.Connector;
@@ -61,6 +64,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -133,6 +137,11 @@ class MysqlCollectorIT {
     boolean mysql80() {
       return !mariadb && !key.startsWith("5.");
     }
+
+    /** MySQL 8.3 and later: {@code explain_json_format_version} (JSON plan format 2). */
+    boolean jsonFormat2() {
+      return !mariadb && (key.equals("8.4") || key.equals("9"));
+    }
   }
 
   static final List<Server> ALL =
@@ -188,6 +197,7 @@ class MysqlCollectorIT {
 
   private static final FixedSql READ_ONLY = FixedSql.of("SELECT @@session.transaction_read_only");
   private static final FixedSql READ_ONLY_OLD = FixedSql.of("SELECT @@session.tx_read_only");
+  private static final FixedSql PING = FixedSql.of("SELECT 1");
 
   private static final String SENTINEL = "ARGOS_SEED_mysql_it";
 
@@ -377,6 +387,7 @@ class MysqlCollectorIT {
     MysqlTargets targets = new MysqlTargets(clock);
     Map<String, CollectionItem> items = Map.of();
     boolean ready;
+    int port = -1;
 
     Scenario(Server s) {
       this.s = s;
@@ -469,6 +480,33 @@ class MysqlCollectorIT {
                     + " metrics, performance_schema -> privilege_missing warnings without"
                     + " exception or message, recovery after the grant",
                 this::revokeDuringCollection));
+      }
+      t.add(
+          test(
+              "T-SV-432c db_role of the metrics item: primary on a server without a replica"
+                  + " status row (REPLICATION CLIENT granted), as a fact of the result",
+              this::dbRole));
+      if (s.jsonFormat2()) {
+        t.add(
+            test(
+                "T-SV-433c JSON plan format 2: the server's own format 2 document (masked: no"
+                    + " literal; nodes with operation, table, index, rows, cost) and the collector"
+                    + " through a procedure without the format 1 step while the global"
+                    + " explain_json_format_version is 2: cost and row estimate of the root,"
+                    + " nodes, the literal masked",
+                this::planFormat2));
+      }
+      if (!s.mariadb()) {
+        t.add(
+            test(
+                "T-SV-435 target down and back: the old session's failure is a broken connection"
+                    + " or a timeout after which the session is invalid (the runner reconnects"
+                    + " either way), a connection while the server is down fails at connect"
+                    + " (backoff), no password; after the start the items check as before once"
+                    + " the consumers are on again (the setup SQL's event; until then"
+                    + " mysql_consumer_disabled), no negative increase, no series twice, uptime"
+                    + " starts again, one query row per digest",
+                this::targetRestart));
       }
       t.add(
           test(
@@ -1343,6 +1381,230 @@ class MysqlCollectorIT {
       }
     }
 
+    void dbRole() throws Exception {
+      ItemResult r = collect(MysqlMetricsItem.ID);
+      assertThat(r.status()).as(r.toString()).isEqualTo(ItemStatus.OK);
+      assertThat(r.facts()).containsEntry("replica", "false").containsEntry("db_role", "primary");
+    }
+
+    void planFormat2() throws Exception {
+      Connection r = root();
+      exec(
+          r,
+          "CREATE TABLE fmt2_orders (id INT PRIMARY KEY, customer_id INT NOT NULL,"
+              + " note VARCHAR(64), KEY ix_fmt2_customer (customer_id)) ENGINE=InnoDB");
+      exec(r, "INSERT INTO fmt2_orders SELECT id, customer_id, note FROM orders WHERE id <= 2000");
+      exec(r, "ANALYZE TABLE fmt2_orders");
+      String statement =
+          "SELECT * FROM fmt2_orders WHERE customer_id = 4242 AND note = '" + SENTINEL + "'";
+      int dialect = SqlSignatures.dialect(Vendor.MYSQL);
+
+      // the server's own document
+      exec(r, "SET SESSION explain_json_format_version = 2");
+      String doc = stringOf(r, "EXPLAIN FORMAT=JSON " + statement);
+      exec(r, "SET SESSION explain_json_format_version = 1");
+      assertThat(doc).isNotNull().doesNotContain("\"query_block\"").contains("\"operation\"");
+      System.out.println("[T-SV-433c] " + s.label() + " format 2 root keys: " + shorten(doc));
+      MysqlPlanJson.Estimates own = MysqlPlanJson.estimates(doc);
+      assertThat(own.cost()).isNotNull().isPositive();
+      assertThat(own.rows()).isNotNull().isNotNegative();
+      String masked = PlanDocuments.mask(PlanFormat.MYSQL_JSON, doc, dialect);
+      assertThat(masked).isNotNull().doesNotContain(SENTINEL).doesNotContain("4242");
+      List<PlanDocuments.PlanNode> nodes = PlanDocuments.nodes(PlanFormat.MYSQL_JSON, masked);
+      assertThat(nodes).isNotEmpty();
+      PlanDocuments.PlanNode lookup =
+          nodes.stream()
+              .filter(n -> "fmt2_orders".equals(n.object()))
+              .findFirst()
+              .orElseThrow(() -> new AssertionError("no table node: " + nodes));
+      assertThat(lookup.index()).isEqualTo("ix_fmt2_customer");
+      assertThat(lookup.operation()).contains("ix_fmt2_customer").doesNotContain(SENTINEL);
+      assertThat(lookup.estimatedRows()).isNotNull();
+      assertThat(lookup.totalCost()).isNotNull().isPositive();
+      assertThat(nodes.get(0).totalCost()).isEqualTo(own.cost());
+
+      // the collector through a procedure without the format 1 step
+      String u = MysqlInstallSql.literal("argos_mon") + "@'%'";
+      runAsRoot(MysqlInstallSql.schemaProcedure("shop", u, false, false));
+      exec(r, "SET GLOBAL explain_json_format_version = 2");
+      Connector.Session v2 = open();
+      try {
+        for (int i = 0; i < 3; i++) {
+          exec(r, statement);
+        }
+        dbm.wanted = t -> t.contains("fmt2_orders");
+        Instant now = clock.instant();
+        ItemResult res =
+            items
+                .get(MysqlPlansItem.ID)
+                .collect(
+                    new Ctx(
+                        target,
+                        v2,
+                        metrics,
+                        dbm,
+                        clock,
+                        Duration.ofSeconds(30),
+                        now.plusSeconds(30)));
+        outputs.add(res);
+        assertThat(res.status()).as(res.toString()).isEqualTo(ItemStatus.OK);
+        assertThat(res.facts()).doesNotContainKey("explain_errors");
+        PlanSample p = last(dbm.plans);
+        assertThat(p.statementText()).contains("fmt2_orders");
+        assertThat(p.plan()).doesNotContain("\"query_block\"").contains("\"operation\"");
+        assertThat(p.totalCost()).isNotNull().isPositive();
+        assertThat(p.estimatedRows()).isNotNull().isNotNegative();
+        String pm = PlanDocuments.mask(PlanFormat.MYSQL_JSON, p.plan(), dialect);
+        assertThat(pm).isNotNull().doesNotContain(SENTINEL);
+        List<PlanDocuments.PlanNode> pn = PlanDocuments.nodes(PlanFormat.MYSQL_JSON, pm);
+        assertThat(pn)
+            .anySatisfy(
+                n -> {
+                  assertThat(n.object()).isEqualTo("fmt2_orders");
+                  assertThat(n.index()).isEqualTo("ix_fmt2_customer");
+                  assertThat(n.estimatedRows()).isNotNull();
+                  assertThat(n.totalCost()).isNotNull();
+                  assertThat(n.operation()).isNotBlank();
+                });
+        assertThat(PlanDocuments.signature(PlanFormat.MYSQL_JSON, pm, null))
+            .as("same plan, other literal: same signature")
+            .isEqualTo(
+                PlanDocuments.signature(
+                    PlanFormat.MYSQL_JSON,
+                    Objects.requireNonNull(
+                        PlanDocuments.mask(
+                            PlanFormat.MYSQL_JSON, p.plan().replace(SENTINEL, "other"), dialect)),
+                    null));
+      } finally {
+        v2.close();
+        exec(r, "SET GLOBAL explain_json_format_version = 1");
+        runAsRoot(MysqlInstallSql.schemaProcedure("shop", u, false));
+      }
+    }
+
+    void targetRestart() throws Exception {
+      Connector.Session old = session();
+      Map<String, Capability> before = new LinkedHashMap<>();
+      for (CollectionItem i : items.values()) {
+        before.put(i.id(), i.check(old, target));
+      }
+      collect(MysqlMetricsItem.ID);
+      collect(MysqlMetricsItem.ID);
+      double uptimeBefore = value(metrics.last(), "mysql_uptime_seconds");
+
+      DbmRestart.stop(Objects.requireNonNull(db), Duration.ofMinutes(1));
+      SQLException broken = null;
+      try {
+        old.query(PING, 1, rs -> rs.getInt(1));
+      } catch (SQLException e) {
+        broken = e;
+      }
+      assertThat((Throwable) broken).as("the old session fails").isNotNull();
+      outputs.add(DbmRestart.assertLost(broken, Vendor.MYSQL, monPassword, old));
+      try {
+        open().close();
+        throw new AssertionError("a connection while the server is down");
+      } catch (Connector.OpenFailure down) {
+        outputs.add(DbmRestart.assertDown(down, monPassword));
+      }
+      old.close();
+      session = null;
+      try {
+        root().close();
+      } catch (SQLException e) {
+        // the server went away
+      }
+
+      port = DbmRestart.start(Objects.requireNonNull(db), 3306);
+      await(
+          Duration.ofMinutes(2),
+          () -> {
+            try (Connection probe = connect("root", rootPassword, "")) {
+              return probe.isValid(5);
+            } catch (SQLException e) {
+              return false;
+            }
+          });
+      Connection r = connect("root", rootPassword, "shop");
+      root = r;
+      // the runner keeps the items and their state (counter baselines, probe) across the
+      // reconnect and checks every item on the new session: a check pass reads the probe again
+      clock.advance(MysqlTargets.CHECK_FRESH.plusSeconds(10));
+      Connector.Session fresh = session();
+      List<String> waiting = new ArrayList<>();
+      for (CollectionItem i : items.values()) {
+        Capability c = i.check(fresh, target);
+        outputs.add(c);
+        if (c.state() != before.get(i.id()).state()) {
+          // performance_schema consumers are runtime settings: they come back with the
+          // setup SQL's event (every 10 minutes) or my.cnf
+          assertThat(c.reason()).as(i.id()).isEqualTo(Reasons.MYSQL_CONSUMER_DISABLED);
+          waiting.add(i.id());
+        }
+      }
+      System.out.println(
+          "[T-SV-435] "
+              + s.label()
+              + " items waiting for the consumers after the start: "
+              + waiting);
+      exec(
+          r,
+          "UPDATE performance_schema.setup_consumers SET ENABLED = 'YES' WHERE NAME IN ('"
+              + String.join("', '", MysqlInstallSql.CONSUMERS)
+              + "') AND ENABLED = 'NO'");
+      if (!s.mariadb() && !s.mysql80()) {
+        exec(
+            r,
+            "UPDATE performance_schema.setup_instruments SET ENABLED = 'YES', TIMED = 'YES'"
+                + " WHERE NAME = '"
+                + MysqlProbe.MDL_INSTRUMENT
+                + "'");
+      }
+      clock.advance(MysqlTargets.CHECK_FRESH.plusSeconds(10));
+      for (CollectionItem i : items.values()) {
+        Capability c = i.check(fresh, target);
+        assertThat(c.state()).as(i.id() + " " + c.reason()).isEqualTo(before.get(i.id()).state());
+      }
+
+      ItemResult m1 = collect(MysqlMetricsItem.ID);
+      assertThat(m1.status()).as(m1.toString()).isEqualTo(ItemStatus.OK);
+      DbmRestart.assertCleanBatch(metrics.last());
+      assertThat(value(metrics.last(), "mysql_uptime_seconds"))
+          .isLessThan(Math.min(uptimeBefore, 600.0));
+      exec(r, "SELECT COUNT(*) FROM items");
+      ItemResult m2 = collect(MysqlMetricsItem.ID);
+      assertThat(m2.status()).as(m2.toString()).isEqualTo(ItemStatus.OK);
+      DbmRestart.assertCleanBatch(metrics.last());
+      assertThat(metrics.last()).anyMatch(p -> p.name().equals("mysql_commands"));
+
+      for (int i = 0; i < 3; i++) {
+        exec(r, "SELECT * FROM orders WHERE customer_id = 77");
+      }
+      ItemResult q = collect(MysqlQueryMetricsItem.ID);
+      assertThat(q.status()).as(q.toString()).isIn(ItemStatus.OK, ItemStatus.WARNING);
+      QueryStatPoll poll = last(dbm.polls);
+      Set<String> keys = new HashSet<>();
+      for (QueryStatRow row : poll.rows()) {
+        assertThat(keys.add(row.sourceId())).as("one row per digest " + row.sourceId()).isTrue();
+        assertThat(row.calls()).isNotNegative();
+      }
+    }
+
+    /** Runs a setup SQL text (DELIMITER, procedures) as root in the server's mysql client. */
+    private void runAsRoot(String sql) throws Exception {
+      GenericContainer<?> c = Objects.requireNonNull(db);
+      c.copyFileToContainer(
+          Transferable.of(sql.getBytes(StandardCharsets.UTF_8)), "/tmp/argos-step.sql");
+      Container.ExecResult result =
+          c.execInContainer(
+              "sh",
+              "-c",
+              "C=$(command -v mysql || command -v mariadb); \"$C\" --user=root"
+                  + " --password=\"$MYSQL_ROOT_PASSWORD\" < /tmp/argos-step.sql > /dev/null;"
+                  + " rc=$?; rm -f /tmp/argos-step.sql; exit $rc");
+      assertThat(result.getExitCode()).as(scrub(result.getStderr())).isZero();
+    }
+
     void noSecrets() throws Exception {
       Connection r = root();
       // A statement with the monitoring password, as an administrator would run it.
@@ -1396,15 +1658,7 @@ class MysqlCollectorIT {
           .open(
               null,
               new TargetSpec(
-                  Vendor.MYSQL,
-                  "127.0.0.1",
-                  Objects.requireNonNull(db).getMappedPort(3306),
-                  null,
-                  null,
-                  "argos_mon",
-                  s.tls(),
-                  null,
-                  null),
+                  Vendor.MYSQL, "127.0.0.1", port(), null, null, "argos_mon", s.tls(), null, null),
               monPassword,
               s.version());
     }
@@ -1420,6 +1674,11 @@ class MysqlCollectorIT {
       return Objects.requireNonNull(root);
     }
 
+    /** The host port of the server (it changes when the container is started again). */
+    private int port() {
+      return port > 0 ? port : Objects.requireNonNull(db).getMappedPort(3306);
+    }
+
     Connection connect(String user, String pw, String database) throws SQLException {
       Properties p = new Properties();
       p.setProperty("user", user);
@@ -1430,12 +1689,7 @@ class MysqlCollectorIT {
       p.setProperty("socketTimeout", "120000");
       Connection c =
           Objects.requireNonNull(driver)
-              .connect(
-                  "jdbc:mysql://127.0.0.1:"
-                      + Objects.requireNonNull(db).getMappedPort(3306)
-                      + "/"
-                      + database,
-                  p);
+              .connect("jdbc:mysql://127.0.0.1:" + port() + "/" + database, p);
       if (c == null) {
         throw new SQLException("driver refused the URL");
       }

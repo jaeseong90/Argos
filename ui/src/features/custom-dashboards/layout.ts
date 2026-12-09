@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The layout grid of a user-defined dashboard (docs/15 §9.14): 12 columns, widgets 2 to 12 columns
-// wide and 1 to 4 rows high. Pure functions shared by the pointer and keyboard editing: a move or
+// wide and 1 to 4 rows high (the view widgets of docs/25 §4.1 have their own smallest size and up to
+// 8 rows, definition.ts sizeLimits). Pure functions shared by the pointer and keyboard editing: a move or
 // resize is clamped into the grid and the widgets it now overlaps are pushed down (recursively), so
 // widgets never overlap. There is no automatic upward compaction: a widget stays where the user put
 // it, and an arrow key moves it exactly one cell.
-import { GRID_COLUMNS, MAX_HEIGHT, MAX_ROW, MIN_HEIGHT, MIN_WIDTH, type Rect } from './definition';
+import {
+  DEFAULT_LIMITS,
+  GRID_COLUMNS,
+  MAX_ROW,
+  sizeLimits,
+  type Rect,
+  type SizeLimits,
+} from './definition';
 
-/** A placed item: an id and its rectangle. */
+/** A placed item: an id and its rectangle (and the widget type, for its size limits). */
 export interface Placed extends Rect {
   readonly id: string;
+  readonly type?: string;
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -17,9 +26,9 @@ function clampNumber(value: number, min: number, max: number): number {
 }
 
 /** The rectangle clamped into the grid (size first, then position). */
-export function clampRect(rect: Rect): Rect {
-  const w = clampNumber(rect.w, MIN_WIDTH, GRID_COLUMNS);
-  const h = clampNumber(rect.h, MIN_HEIGHT, MAX_HEIGHT);
+export function clampRect(rect: Rect, limits: SizeLimits = DEFAULT_LIMITS): Rect {
+  const w = clampNumber(rect.w, limits.minW, GRID_COLUMNS);
+  const h = clampNumber(rect.h, limits.minH, limits.maxH);
   return {
     x: clampNumber(rect.x, 0, GRID_COLUMNS - w),
     y: clampNumber(rect.y, 0, MAX_ROW),
@@ -67,7 +76,7 @@ export function moveItem<T extends Placed>(
   x: number,
   y: number,
 ): T[] {
-  return place(items, id, (item) => clampRect({ ...item, x, y }));
+  return place(items, id, (item) => clampRect({ ...item, x, y }, sizeLimits(item.type)));
 }
 
 /** Resizes item `id` to w × h, clamped (the left edge stays), pushing the items below down. */
@@ -78,8 +87,9 @@ export function resizeItem<T extends Placed>(
   h: number,
 ): T[] {
   return place(items, id, (item) => {
-    const width = clampNumber(w, MIN_WIDTH, GRID_COLUMNS - item.x);
-    return clampRect({ ...item, w: Math.max(MIN_WIDTH, width), h });
+    const limits = sizeLimits(item.type);
+    const width = clampNumber(w, limits.minW, GRID_COLUMNS - item.x);
+    return clampRect({ ...item, w: Math.max(limits.minW, width), h }, limits);
   });
 }
 
@@ -100,8 +110,13 @@ function place<T extends Placed>(items: readonly T[], id: string, next: (item: T
  * The top-left free position of a w × h rectangle (rows top to bottom, columns left to right), or
  * below everything when no gap fits.
  */
-export function firstFreeSlot(items: readonly Rect[], w: number, h: number): Rect {
-  const size = clampRect({ x: 0, y: 0, w, h });
+export function firstFreeSlot(
+  items: readonly Rect[],
+  w: number,
+  h: number,
+  limits: SizeLimits = DEFAULT_LIMITS,
+): Rect {
+  const size = clampRect({ x: 0, y: 0, w, h }, limits);
   const bottom = layoutRows(items);
   for (let y = 0; y <= bottom; y += 1) {
     for (let x = 0; x + size.w <= GRID_COLUMNS; x += 1) {

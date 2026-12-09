@@ -21,8 +21,13 @@ export const GRID_COLUMNS = 12;
 export const MIN_WIDTH = 2;
 export const MIN_HEIGHT = 1;
 export const MAX_HEIGHT = 4;
+/**
+ * Highest view widget (network_topology, facility_room, facility_rack, status_grid; docs/25 §4.1):
+ * a map or a rack needs the height (server DashboardDefinitions.VIEW_MAX_HEIGHT).
+ */
+export const VIEW_MAX_HEIGHT = 8;
 export const MAX_WIDGETS = 50;
-export const MAX_ROW = MAX_WIDGETS * MAX_HEIGHT - 1;
+export const MAX_ROW = MAX_WIDGETS * VIEW_MAX_HEIGHT - 1;
 export const MAX_TITLE_CHARS = 120;
 export const MAX_DESCRIPTION_CHARS = 500;
 export const MAX_WIDGET_TITLE_CHARS = 120;
@@ -35,6 +40,13 @@ export const MAX_TOPLIST_ROWS = 20;
 export const MAX_TABLE_ROWS = 50;
 /** Queries of a metric query widget (ADR-0011 C-295 (2)). */
 export const MAX_METRIC_QUERIES = 4;
+/** Racks of a facility_rack widget (docs/25 §4.1). */
+export const MAX_WIDGET_RACKS = 4;
+/** Values of one status_grid filter, and characters of one value (server limits). */
+export const MAX_GRID_FILTER_VALUES = 20;
+export const MAX_GRID_FILTER_VALUE_CHARS = 160;
+/** The map of a network_topology widget that shows every visible device. */
+export const ALL_DEVICES_MAP = 'all';
 
 /** The application variable: the applications chosen in the variables bar. */
 export const APPS_VARIABLE = '$apps';
@@ -51,8 +63,53 @@ export const WIDGET_TYPES = [
   'alerts',
   'note',
   'metric_query',
+  'network_topology',
+  'facility_room',
+  'facility_rack',
+  'status_grid',
 ] as const;
 export type WidgetType = (typeof WIDGET_TYPES)[number];
+
+/** The view widgets of docs/25 §4.1 (maps, rooms, racks, status boards). */
+export const VIEW_WIDGET_TYPES = [
+  'network_topology',
+  'facility_room',
+  'facility_rack',
+  'status_grid',
+] as const satisfies readonly WidgetType[];
+export type ViewWidgetType = (typeof VIEW_WIDGET_TYPES)[number];
+
+/** Size limits of a widget type: columns and rows at least, rows at most. */
+export interface SizeLimits {
+  readonly minW: number;
+  readonly minH: number;
+  readonly maxH: number;
+}
+
+/** The smallest size of the view widgets (docs/25 §4.1, server VIEW_MIN_SIZE). */
+export const VIEW_MIN_SIZE: Readonly<
+  Record<ViewWidgetType, { readonly w: number; readonly h: number }>
+> = {
+  network_topology: { w: 6, h: 4 },
+  facility_room: { w: 4, h: 3 },
+  facility_rack: { w: 3, h: 4 },
+  status_grid: { w: 3, h: 2 },
+};
+
+export const DEFAULT_LIMITS: SizeLimits = { minW: MIN_WIDTH, minH: MIN_HEIGHT, maxH: MAX_HEIGHT };
+
+/** The size limits of a widget type (other types and none: 2 × 1 up to 12 × 4). */
+export function sizeLimits(type: string | null | undefined): SizeLimits {
+  const min = (VIEW_MIN_SIZE as Readonly<Record<string, { w: number; h: number } | undefined>>)[
+    type ?? ''
+  ];
+  return min === undefined ? DEFAULT_LIMITS : { minW: min.w, minH: min.h, maxH: VIEW_MAX_HEIGHT };
+}
+
+/** Whether a widget type is one of the view widgets. */
+export function isViewWidget(type: WidgetType): type is ViewWidgetType {
+  return (VIEW_WIDGET_TYPES as readonly string[]).includes(type);
+}
 
 /** Series of `GET /apps/{appId}/dashboard` (`data.series`, docs/14 §4.4) with their units. */
 export const APP_SERIES = {
@@ -164,6 +221,35 @@ export interface MetricQueryOptions {
   readonly display?: 'line' | 'area' | 'bars' | null;
 }
 
+/** A topology widget: a saved map (UUID) or every device ('all'). */
+export interface NetworkTopologyOptions {
+  readonly map: string;
+  readonly labels?: 'always' | 'auto' | 'never' | null;
+  readonly problems_only?: boolean | null;
+}
+
+export interface FacilityRoomOptions {
+  readonly room: string;
+}
+
+export interface FacilityRackOptions {
+  readonly racks: readonly string[];
+  readonly face?: 'front' | 'rear' | 'both' | null;
+}
+
+export const STATUS_GRID_KINDS = ['network_device', 'host', 'database'] as const;
+export type StatusGridKind = (typeof STATUS_GRID_KINDS)[number];
+
+/** A status board: one entity kind, filters (lists of values), problems first or by name. */
+export interface StatusGridOptions {
+  readonly kind: StatusGridKind;
+  readonly team?: readonly string[] | null;
+  readonly namespace?: readonly string[] | null;
+  readonly type?: readonly string[] | null;
+  readonly tag?: readonly string[] | null;
+  readonly sort?: 'problems_first' | 'name' | null;
+}
+
 export interface StatsOptions<S extends StatsList = StatsList> {
   readonly app: AppRef;
   readonly stats: S;
@@ -198,7 +284,11 @@ export type Widget =
       readonly options: { readonly app?: AppRef | null };
     })
   | (WidgetBase & { readonly type: 'note'; readonly options: { readonly text: string } })
-  | (WidgetBase & { readonly type: 'metric_query'; readonly options: MetricQueryOptions });
+  | (WidgetBase & { readonly type: 'metric_query'; readonly options: MetricQueryOptions })
+  | (WidgetBase & { readonly type: 'network_topology'; readonly options: NetworkTopologyOptions })
+  | (WidgetBase & { readonly type: 'facility_room'; readonly options: FacilityRoomOptions })
+  | (WidgetBase & { readonly type: 'facility_rack'; readonly options: FacilityRackOptions })
+  | (WidgetBase & { readonly type: 'status_grid'; readonly options: StatusGridOptions });
 
 export interface Definition {
   readonly version: typeof DEFINITION_VERSION;
@@ -326,6 +416,41 @@ const MetricQueryOptionsSchema = z.strictObject({
   display: z.enum(['line', 'area', 'bars']).nullish(),
 });
 
+/** A facility object id or a saved map id (lower-case UUID, the server's ids). */
+const UuidText = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+const NetworkTopologyOptionsSchema = z.strictObject({
+  map: z.union([z.literal(ALL_DEVICES_MAP), UuidText]),
+  labels: z.enum(['always', 'auto', 'never']).nullish(),
+  problems_only: z.boolean().nullish(),
+});
+
+const FacilityRackOptionsSchema = z.strictObject({
+  racks: z
+    .array(UuidText)
+    .min(1)
+    .max(MAX_WIDGET_RACKS)
+    .refine((racks) => new Set(racks).size === racks.length),
+  face: z.enum(['front', 'rear', 'both']).nullish(),
+});
+
+const GridFilter = z
+  .array(Text(MAX_GRID_FILTER_VALUE_CHARS).refine((value) => value.trim() !== ''))
+  .max(MAX_GRID_FILTER_VALUES)
+  .nullish();
+
+const StatusGridOptionsSchema = z
+  .strictObject({
+    kind: z.enum(STATUS_GRID_KINDS),
+    team: GridFilter,
+    namespace: GridFilter,
+    type: GridFilter,
+    tag: GridFilter,
+    sort: z.enum(['problems_first', 'name']).nullish(),
+  })
+  // The device type filter applies to network devices only (the server refuses it elsewhere).
+  .refine((o) => o.kind === 'network_device' || o.type === null || o.type === undefined);
+
 function statsOptions(lists: readonly StatsList[], maxRows: number) {
   return z
     .strictObject({
@@ -348,6 +473,12 @@ const Base = {
   y: z.number().int().min(0).max(MAX_ROW),
   w: z.number().int().min(MIN_WIDTH).max(GRID_COLUMNS),
   h: z.number().int().min(MIN_HEIGHT).max(MAX_HEIGHT),
+};
+
+/** The base of a view widget: taller (up to VIEW_MAX_HEIGHT rows); its smallest size is refined. */
+const ViewBase = {
+  ...Base,
+  h: z.number().int().min(MIN_HEIGHT).max(VIEW_MAX_HEIGHT),
 };
 
 const WidgetSchema = z
@@ -389,8 +520,33 @@ const WidgetSchema = z
       type: z.literal('metric_query'),
       options: MetricQueryOptionsSchema,
     }),
+    z.strictObject({
+      ...ViewBase,
+      type: z.literal('network_topology'),
+      options: NetworkTopologyOptionsSchema,
+    }),
+    z.strictObject({
+      ...ViewBase,
+      type: z.literal('facility_room'),
+      options: z.strictObject({ room: UuidText }),
+    }),
+    z.strictObject({
+      ...ViewBase,
+      type: z.literal('facility_rack'),
+      options: FacilityRackOptionsSchema,
+    }),
+    z.strictObject({
+      ...ViewBase,
+      type: z.literal('status_grid'),
+      options: StatusGridOptionsSchema,
+    }),
   ])
-  .refine((widget) => widget.x + widget.w <= GRID_COLUMNS);
+  .refine((widget) => widget.x + widget.w <= GRID_COLUMNS)
+  // Other widgets keep 1 to 4 rows; a view widget has its own smallest size (docs/25 §4.1).
+  .refine((widget) => {
+    const limits = sizeLimits(widget.type);
+    return widget.w >= limits.minW && widget.h >= limits.minH && widget.h <= limits.maxH;
+  });
 
 const DefinitionSchema = z.strictObject({
   version: z.literal(DEFINITION_VERSION),
@@ -479,6 +635,10 @@ export const DEFAULT_SIZE: Readonly<
   alerts: { w: 4, h: 2 },
   note: { w: 4, h: 1 },
   metric_query: { w: 6, h: 2 },
+  network_topology: { w: 6, h: 4 },
+  facility_room: { w: 6, h: 4 },
+  facility_rack: { w: 4, h: 6 },
+  status_grid: { w: 6, h: 2 },
 };
 
 /** The applications an application reference stands for (the variable's choice or the id). */

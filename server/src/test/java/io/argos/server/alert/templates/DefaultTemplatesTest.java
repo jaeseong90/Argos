@@ -67,6 +67,15 @@ class DefaultTemplatesTest {
             "db_idle_in_transaction",
             "db_deadlocks",
             "db_plan_regression",
+            "db_replication_stopped",
+            "db_sqlserver_database",
+            "db_sqlserver_availability_group",
+            "db_sqlserver_activity",
+            "db_role_change",
+            "db_recommendations",
+            // CloudWatch (docs/21 section 5.4, T-SV-468).
+            "db_aws_resources",
+            "db_aws_events",
             // Network device monitoring (ADR-0011 C-307 (8), T-SV-336a).
             "ndm_device_down",
             "ndm_snmp_unresponsive",
@@ -100,6 +109,15 @@ class DefaultTemplatesTest {
             "db_idle_in_transaction",
             "db_deadlocks",
             "db_plan_regression",
+            "db_replication_stopped",
+            "db_sqlserver_database",
+            "db_sqlserver_availability_group",
+            "db_sqlserver_activity",
+            "db_role_change",
+            "db_recommendations",
+            // CloudWatch (docs/21 section 5.4, T-SV-468).
+            "db_aws_resources",
+            "db_aws_events",
             // Network device monitoring (ADR-0011 C-307 (8), T-SV-336a).
             "ndm_device_down",
             "ndm_snmp_unresponsive",
@@ -122,7 +140,9 @@ class DefaultTemplatesTest {
     java.util.Set<String> captureTemplates =
         java.util.Set.of("p95_latency", "active_transactions", "connection_pool");
     for (Template t : all) {
-      assertThat(t.version()).as(t.key()).isEqualTo(captureTemplates.contains(t.key()) ? 2 : 1);
+      // The plan cost change template is at version 2: the tagged ratio (ADR-0011 C-323).
+      boolean v2 = captureTemplates.contains(t.key()) || t.key().equals("db_plan_regression");
+      assertThat(t.version()).as(t.key()).isEqualTo(v2 ? 2 : 1);
       for (Part p : t.parts()) {
         RuleSpec r = DefaultTemplates.instantiate(t, p, p.scope() == Scope.APP ? 5 : null, "prod");
         assertThat(r.templateKey()).isEqualTo(t.key());
@@ -215,16 +235,7 @@ class DefaultTemplatesTest {
                 Duration.ZERO,
                 RuleSpec.Operator.GTE,
                 1.0,
-                5.0),
-            new Expect(
-                "db_plan_regression",
-                "db_plan_cost_regressions",
-                Aggregation.SUM,
-                Duration.ofMinutes(15),
-                Duration.ZERO,
-                RuleSpec.Operator.GTE,
-                1.0,
-                null));
+                5.0));
     for (Expect e : expected) {
       Template t = DefaultTemplates.standard().get(e.key()).orElseThrow();
       assertThat(t.appliesWhen()).as(e.key()).isEqualTo("manual");
@@ -244,6 +255,219 @@ class DefaultTemplatesTest {
       assertThat(r.query().spaceAggregation()).as(e.key()).isEqualTo(Aggregation.MAX);
       assertThat(r.query().groupBy()).as(e.key()).containsExactly("db_instance");
     }
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-420 the database templates of ADR-0011 C-323: replication stopped (MySQL I/O and SQL"
+          + " threads, PostgreSQL WAL receiver, SQL Server data movement and replica connection),"
+          + " SQL Server database state, availability group and activity (Datadog's six SQL Server"
+          + " monitors), role change and new high-impact recommendation: manual server-scope"
+          + " metric query parts with no_data ignore (no series, no evaluation), the documented"
+          + " thresholds and group-by; the plan cost change template (version 2) reads the tagged"
+          + " ratio")
+  void dbmGapTemplates() {
+    record Expect(
+        String template,
+        String metric,
+        Aggregation time,
+        Aggregation space,
+        List<String> groupBy,
+        Duration window,
+        Duration forDuration,
+        RuleSpec.Operator op,
+        Double warn,
+        Double critical) {}
+    Duration m2 = Duration.ofMinutes(2);
+    Duration m5 = Duration.ofMinutes(5);
+    List<Expect> expected =
+        List.of(
+            new Expect(
+                "db_replication_stopped",
+                "mysql_replica_io_running",
+                Aggregation.LAST,
+                Aggregation.MIN,
+                List.of("db_instance", "channel"),
+                m2,
+                m2,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_replication_stopped",
+                "mysql_replica_sql_running",
+                Aggregation.LAST,
+                Aggregation.MIN,
+                List.of("db_instance", "channel"),
+                m2,
+                m2,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_replication_stopped",
+                "postgresql_wal_receiver_connected",
+                Aggregation.LAST,
+                Aggregation.MIN,
+                List.of("db_instance"),
+                m2,
+                m2,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_replication_stopped",
+                "sqlserver_ao_synchronization_state",
+                Aggregation.LAST,
+                Aggregation.MIN,
+                List.of("db_instance", "ag", "replica", "db"),
+                m2,
+                m2,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_replication_stopped",
+                "sqlserver_ao_replica_connected",
+                Aggregation.LAST,
+                Aggregation.MIN,
+                List.of("db_instance", "ag", "replica"),
+                m2,
+                m2,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_sqlserver_database",
+                "sqlserver_database_state",
+                Aggregation.AVG,
+                Aggregation.MAX,
+                List.of("db_instance", "db"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                null,
+                0.0),
+            new Expect(
+                "db_sqlserver_database",
+                "sqlserver_database_sync_with_backup",
+                Aggregation.AVG,
+                Aggregation.MIN,
+                List.of("db_instance", "db"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.LT,
+                null,
+                1.0),
+            new Expect(
+                "db_sqlserver_availability_group",
+                "sqlserver_ao_ag_sync_health",
+                Aggregation.AVG,
+                Aggregation.MIN,
+                List.of("db_instance", "ag"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.LT,
+                2.0,
+                1.0),
+            new Expect(
+                "db_sqlserver_availability_group",
+                "sqlserver_ao_is_primary_replica",
+                Aggregation.MAX,
+                Aggregation.SUM,
+                List.of("ag"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                null,
+                1.0),
+            new Expect(
+                "db_sqlserver_activity",
+                "sqlserver_failed_auto_param_attempts",
+                Aggregation.SUM,
+                Aggregation.MAX,
+                List.of("db_instance"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                null,
+                3000.0),
+            new Expect(
+                "db_sqlserver_activity",
+                "sqlserver_processes_blocked",
+                Aggregation.AVG,
+                Aggregation.MAX,
+                List.of("db_instance"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                null,
+                50.0),
+            new Expect(
+                "db_role_change",
+                "db_role_changes",
+                Aggregation.SUM,
+                Aggregation.SUM,
+                List.of("db_instance", "db_entity"),
+                m5,
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                null,
+                0.0),
+            new Expect(
+                "db_recommendations",
+                "db_recommendations_new",
+                Aggregation.SUM,
+                Aggregation.SUM,
+                List.of("db_instance", "kind", "db_entity"),
+                Duration.ofMinutes(10),
+                Duration.ZERO,
+                RuleSpec.Operator.GT,
+                0.0,
+                null),
+            new Expect(
+                "db_plan_regression",
+                "db_plan_cost_change_ratio",
+                Aggregation.MAX,
+                Aggregation.MAX,
+                List.of("db_instance", "database", "query_signature", "db_entity"),
+                Duration.ofMinutes(15),
+                Duration.ZERO,
+                RuleSpec.Operator.GTE,
+                2.0,
+                10.0));
+    java.util.Map<String, Integer> parts = new java.util.LinkedHashMap<>();
+    for (Expect e : expected) {
+      parts.merge(e.template(), 1, Integer::sum);
+      Template t = DefaultTemplates.standard().get(e.template()).orElseThrow();
+      assertThat(t.appliesWhen()).as(e.template()).isEqualTo("manual");
+      Part p =
+          t.parts().stream()
+              .filter(x -> x.spec().query().name().equals(e.metric()))
+              .findFirst()
+              .orElseThrow();
+      assertThat(p.scope()).isEqualTo(Scope.SERVER);
+      RuleSpec r = DefaultTemplates.instantiate(t, p, null, null);
+      assertThat(r.metric()).isEqualTo("metric_query");
+      assertThat(r.noData()).as(e.metric()).isEqualTo(RuleSpec.NoData.IGNORE);
+      assertThat(r.window()).as(e.metric()).isEqualTo(e.window());
+      assertThat(r.forDuration()).as(e.metric()).isEqualTo(e.forDuration());
+      assertThat(r.condition().operator()).as(e.metric()).isEqualTo(e.op());
+      assertThat(r.condition().warn()).as(e.metric()).isEqualTo(e.warn());
+      assertThat(r.condition().critical()).as(e.metric()).isEqualTo(e.critical());
+      assertThat(r.query().timeAggregation()).as(e.metric()).isEqualTo(e.time());
+      assertThat(r.query().spaceAggregation()).as(e.metric()).isEqualTo(e.space());
+      assertThat(r.query().groupBy()).as(e.metric()).isEqualTo(e.groupBy());
+      assertThat(r.query().filters()).as(e.metric()).isEmpty();
+    }
+    // Every part of these templates is listed above: nothing untested.
+    parts.forEach(
+        (key, n) ->
+            assertThat(DefaultTemplates.standard().get(key).orElseThrow().parts())
+                .as(key)
+                .hasSize(n));
+    assertThat(DefaultTemplates.standard().get("db_plan_regression").orElseThrow().version())
+        .isEqualTo(2);
   }
 
   @Test

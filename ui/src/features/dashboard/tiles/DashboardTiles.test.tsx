@@ -12,7 +12,7 @@ import { withI18n } from '../../../components/testing/withI18n';
 import { dashboardModel } from '../data/model';
 import { dashboardBody, dashboardMeta } from '../testing/fixtures';
 
-import { DashboardTiles } from './DashboardTiles';
+import { DashboardTiles, trendPaths } from './DashboardTiles';
 
 /** Requirement of every titled test in this file (test/README.md §5). */
 export const REQ = { type: 'req', description: 'F-U01' };
@@ -69,5 +69,54 @@ describe('dashboard tile deltas (ADR-0010 C-211 (3))', () => {
     expect(tooltip).toHaveTextContent('Previous period: 0.00234/s');
     expect(deltaOf('p95')).toHaveTextContent('−5%');
     expect(screen.getByTestId('dashboard-tile-p95-delta')).toHaveAttribute('data-clamped', 'false');
+  });
+});
+
+describe('tile trends (visual language v2, ADR-0011 C-324, docs/15 §13.2)', () => {
+  it('T-UI-466 fills under each run of the trend, a gap stays empty, the baseline is not filled', () => {
+    expect(trendPaths([], null)).toEqual({ line: '', base: '', area: '' });
+    expect(trendPaths([null, null], [null])).toEqual({ line: '', base: '', area: '' });
+    const { line, base, area } = trendPaths([1, 2, null, 3, 4], [2, 2, 2, 2, 2]);
+    // Two runs: two closed shapes, each down to the bottom edge (24) at its own first and last x.
+    expect(area.match(/Z/g)).toHaveLength(2);
+    expect(area.startsWith('M0.00 24L0.00 ')).toBe(true);
+    expect(area).toContain('L25.00 24Z');
+    expect(area).toContain('M75.00 24L75.00 ');
+    expect(area.endsWith('L100.00 24Z')).toBe(true);
+    // The line breaks at the gap; the baseline is a line only.
+    expect(line.match(/M/g)).toHaveLength(2);
+    expect(base).not.toBe('');
+    // A lone point has no area (nothing to fill), only its line move.
+    expect(trendPaths([null, 5, null], null).area).toBe('');
+  });
+
+  it('T-UI-466 draws the filled trend in every key figure cell', () => {
+    render(
+      <DashboardTiles
+        model={model({ tps: 0.1, p95_ms: 0.1, error_rate: 0.1 })}
+        onOpenPanel={() => undefined}
+      />,
+      {
+        wrapper: withI18n('en'),
+      },
+    );
+    const trends = screen.getAllByTestId('stat-tile-sparkline');
+    expect(trends.length).toBeGreaterThan(0);
+    for (const trend of trends) {
+      const area = trend.querySelector('path.dashboard-kpi__area');
+      const lineEl = trend.querySelector('path.dashboard-kpi__line');
+      expect(lineEl).not.toBeNull();
+      if (!(lineEl?.getAttribute('d') ?? '').includes('L')) {
+        // A single point has nothing to fill.
+        continue;
+      }
+      expect(area).not.toBeNull();
+      // The fill is drawn under the line (earlier in the SVG).
+      expect(
+        area !== null &&
+          lineEl !== null &&
+          area.compareDocumentPosition(lineEl) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
   });
 });

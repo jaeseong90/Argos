@@ -236,6 +236,12 @@
     "updated": "Updated {{ago}}",
     "refreshError": "The list could not be refreshed; showing the last data."
   },
+  "sections": {
+    "label": "Network sections",
+    "devices": "Devices",
+    "topology": "Topology",
+    "facility": "Facilities"
+  },
   "device": {
     "back": "Network devices",
     "facts": "Device facts",
@@ -265,6 +271,11 @@
     "counterBits": "{{bits}}-bit",
     "teams": "Teams",
     "traps": "Traps of this device",
+    "viewOnMap": "View on map",
+    "rack": "Rack",
+    "rackUnits": "U{{start, number}}–U{{end, number}}",
+    "rackUnit": "U{{start, number}}",
+    "notInRack": "Not placed in a rack",
     "collectionFailing": "Collection is failing",
     "collectionWarning": "Collection has problems",
     "moreItems_one": "and {{count, number}} more item",

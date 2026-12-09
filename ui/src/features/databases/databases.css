@@ -271,3 +271,52 @@ a.db-link-button.control-button--primary:hover {
 .db-tags td:first-child {
   width: 35%;
 }
+
+/* Clusters in the list (ADR-0011 C-301, C-323): the toggle, members indented under the cluster. */
+.db-cluster-toggle {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.db-cluster-toggle::before {
+  content: '▸';
+}
+
+.db-cluster-toggle[aria-expanded='true']::before {
+  content: '▾';
+}
+
+.db-cluster-toggle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.db-cluster-toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.db-name-cell--member {
+  padding-left: calc(20px + var(--space-2));
+}
+
+.db-name-cell--member .db-name-link {
+  font-weight: 400;
+}
+
+.db-role-counts {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -23,6 +23,8 @@ import {
   firstPollDone,
   ipv4Subnet,
   LINK_DOWN_VARBINDS,
+  LLDP_PEER_PORTS,
+  lldpPeerRecording,
   SERVER_TRAP_PORT,
   SNMPSIM_IMAGE,
   SNMPSIM_MEMORY_BYTES,
@@ -31,9 +33,12 @@ import {
   snmpContainerName,
   snmpEnvFile,
   snmprecString,
+  snmprecValue,
   snmpSecrets,
   snmptrapArgs,
+  TRAP_CREDENTIAL_RELOAD_MS,
   TRAP_OIDS,
+  trapCredentialWaitMs,
   XSS_DEVICE_STRINGS,
   XSS_RECORDING,
   XSS_TRAP_PAYLOAD,
@@ -107,10 +112,76 @@ describe('the devices', () => {
     );
   });
 
+  it('mount the router and firewall copies over their recordings', () => {
+    const args = snmpContainerArgs(
+      RUN,
+      NETWORK,
+      spec('firewall'),
+      '/x/f.env',
+      '/x/targets/fortinet-fortigate.snmprec',
+    );
+    expect(args[args.indexOf('--mount') + 1]).toBe(
+      'type=bind,source=/x/targets/fortinet-fortigate.snmprec,target=/usr/local/share/argos-snmpsim/data/fortinet-fortigate.snmprec,readonly',
+    );
+  });
+
   it('get a random engine ID under the documentation enterprise number', () => {
     const id = engineId(() => Buffer.from('0102030405060708', 'hex'));
     expect(id).toBe('80007ed905010203040506');
     expect(id).toMatch(/^[0-9a-f]{10,64}$/);
+  });
+});
+
+// T-E2E-topo-1 seed (ADR-0011 C-322, docs/25 §2.1): the router and the firewall see each other
+// over LLDP on two ports, so the map has a link of two members between two Argos devices.
+describe('the LLDP peer recordings', () => {
+  const read = (name: string) =>
+    readFileSync(join(REPO_ROOT, 'test', 'ndm', 'recordings', `${name}.snmprec`), 'utf8');
+  const cisco = read('cisco-ios');
+  const fortigate = read('fortinet-fortigate');
+  const router = lldpPeerRecording(cisco, fortigate);
+  const firewall = lldpPeerRecording(fortigate, cisco);
+  const rem = '1.0.8802.1.1.2.1.4.1.1';
+
+  it('point the router ports 1 and 2 at the firewall ports by name and system name', () => {
+    for (const n of LLDP_PEER_PORTS) {
+      expect(snmprecValue(router, `${rem}.9.0.${String(n)}.1`)).toBe(
+        snmprecValue(fortigate, '1.3.6.1.2.1.1.5.0'),
+      );
+      expect(snmprecValue(router, `${rem}.7.0.${String(n)}.1`)).toBe(
+        snmprecValue(fortigate, `1.3.6.1.2.1.31.1.1.1.1.${String(n)}`),
+      );
+      expect(snmprecValue(firewall, `${rem}.9.0.${String(n)}.1`)).toBe(
+        snmprecValue(cisco, '1.3.6.1.2.1.1.5.0'),
+      );
+      expect(snmprecValue(firewall, `${rem}.7.0.${String(n)}.1`)).toBe(
+        snmprecValue(cisco, `1.3.6.1.2.1.31.1.1.1.1.${String(n)}`),
+      );
+    }
+  });
+
+  it('use the peer chassis id and keep every other line', () => {
+    const chassis = (text: string, oid: string) =>
+      text
+        .split('\n')
+        .find((l) => l.startsWith(`${oid}|`))
+        ?.split('|')[2];
+    expect(chassis(router, `${rem}.5.0.1.1`)).toBe(chassis(fortigate, '1.0.8802.1.1.2.1.3.2.0'));
+    expect(router.split('\n')).toHaveLength(cisco.split(/\r?\n/).length);
+    expect(snmprecValue(router, '1.3.6.1.2.1.1.5.0')).toBe(
+      snmprecValue(cisco, '1.3.6.1.2.1.1.5.0'),
+    );
+    // The XSS device keeps the original neighbours (unmanaged nodes of the map).
+    expect(snmprecValue(xssRecording(cisco), `${rem}.9.0.2.1`)).toBe(
+      snmprecValue(cisco, `${rem}.9.0.2.1`),
+    );
+  });
+
+  it('refuse a recording without the rows', () => {
+    expect(() => lldpPeerRecording('1.3.6.1.2.1.1.5.0|4|x', fortigate)).toThrow(
+      /no LLDP remote row/,
+    );
+    expect(() => lldpPeerRecording(cisco, '1.3.6.1.2.1.1.5.0|4|x')).toThrow(/peer recording/);
   });
 });
 
@@ -248,5 +319,15 @@ describe('the SNMP secrets', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('trapCredentialWaitMs', () => {
+  it('waits one reload period and a second after the last credential write, then nothing', () => {
+    const written = 1_000_000;
+    expect(trapCredentialWaitMs(written, written)).toBe(TRAP_CREDENTIAL_RELOAD_MS + 1000);
+    expect(trapCredentialWaitMs(written, written + 2000)).toBe(TRAP_CREDENTIAL_RELOAD_MS - 1000);
+    expect(trapCredentialWaitMs(written, written + TRAP_CREDENTIAL_RELOAD_MS + 1000)).toBe(0);
+    expect(trapCredentialWaitMs(written, written + 60_000)).toBe(0);
   });
 });

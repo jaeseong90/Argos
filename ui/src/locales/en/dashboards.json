@@ -58,6 +58,10 @@
       "name": "External calls",
       "description": "Time spent in external calls, the slowest hosts and their errors and timeouts."
     },
+    "network": {
+      "name": "Network operations",
+      "description": "Device status board, the topology map, open alerts and the busiest interfaces, for a wall display."
+    },
     "widgets": {
       "tps": "TPS",
       "p95": "p95 response time",
@@ -74,7 +78,11 @@
       "slowSql": "Slowest SQL (p95)",
       "extTime": "External call time and errors",
       "slowHosts": "Slowest hosts (p95)",
-      "hostErrors": "Hosts by errors"
+      "hostErrors": "Hosts by errors",
+      "deviceStatus": "Device status",
+      "networkMap": "Network map",
+      "openAlerts": "Open alerts",
+      "interfaceUtil": "Interface utilization (max)"
     }
   },
   "settings": {
@@ -167,7 +175,11 @@
     "active": "Active bars",
     "alerts": "Alert status",
     "note": "Note",
-    "metric_query": "Metric query"
+    "metric_query": "Metric query",
+    "network_topology": "Network map",
+    "facility_room": "Equipment room",
+    "facility_rack": "Racks",
+    "status_grid": "Status board"
   },
   "display": {
     "line": "Lines",
@@ -228,11 +240,56 @@
       "series": "Choose at least one series.",
       "metrics": "Choose at least one metric.",
       "thresholds": "The warning threshold must be reached before the critical one.",
-      "metricQuery": "Choose a metric for every query, with at most 20 filter keys and 4 group-by keys."
+      "metricQuery": "Choose a metric for every query, with at most 20 filter keys and 4 group-by keys.",
+      "room": "Choose an equipment room.",
+      "racks": "Choose one to four different racks.",
+      "filters": "Each filter takes up to 20 values of up to 160 characters, without control characters."
     },
     "metricsSearch": "Search metrics",
     "metricsNone": "No metric matches.",
-    "instanceId": "Instance {{id}}"
+    "instanceId": "Instance {{id}}",
+    "view": {
+      "map": "Map",
+      "allDevices": "All devices I can see",
+      "labels": "Device names",
+      "labelsOptions": {
+        "always": "Always",
+        "auto": "When zoomed in",
+        "never": "Never"
+      },
+      "problemsOnly": "Problems only",
+      "room": "Equipment room",
+      "racks": "Racks (up to {{max}})",
+      "addRack": "Add rack",
+      "removeRack": "Remove {{name}}",
+      "face": "Rack face",
+      "faces": {
+        "front": "Front",
+        "rear": "Rear",
+        "both": "Front and rear"
+      },
+      "kind": "Show",
+      "kinds": {
+        "network_device": "Network devices",
+        "host": "Hosts",
+        "database": "Databases"
+      },
+      "team": "Teams",
+      "namespace": "Namespaces",
+      "deviceType": "Device types",
+      "tag": "Tags (key or key:value)",
+      "filterHint": "Comma-separated, up to {{max}} values. Empty shows everything you can see.",
+      "gridSort": "Order",
+      "gridSorts": {
+        "problems_first": "Problems first",
+        "name": "By name"
+      },
+      "loading": "Loading the list…",
+      "failed": "The list could not be loaded.",
+      "noMaps": "No saved map yet. The widget can show all devices.",
+      "noRooms": "No equipment room yet. Add one under Network, Facilities.",
+      "deleted": "Deleted ({{id}})"
+    }
   },
   "series": {
     "tps": "TPS",
@@ -330,6 +387,29 @@
     "noAccess": {
       "title": "No access",
       "description": "This widget shows an application you may not see."
+    },
+    "statusGrid": {
+      "label": "Status of {{kind}}",
+      "counts": "Count by state",
+      "state": {
+        "down": "Down",
+        "warning": "Warning",
+        "unknown": "Unknown",
+        "ok": "OK",
+        "disabled": "Disabled"
+      },
+      "stateSuffix": ", {{state}}",
+      "alerts_one": "{{count, number}} open alert",
+      "alerts_other": "{{count, number}} open alerts",
+      "more_one": "+{{count, number}} more not shown",
+      "more_other": "+{{count, number}} more not shown",
+      "empty": "Nothing to show with these filters."
+    },
+    "deleted": {
+      "title": "Deleted",
+      "map": "The saved map of this widget was deleted or you cannot see it. Choose another map in the widget settings.",
+      "room": "The equipment room of this widget was deleted. Choose another room in the widget settings.",
+      "rack": "A rack of this widget was deleted. Choose the racks again in the widget settings."
     }
   },
   "picker": {
@@ -342,5 +422,20 @@
     "full": "At most {{max}} applications.",
     "chosen_one": "{{count, number}} chosen",
     "chosen_other": "{{count, number}} chosen"
+  },
+  "tv": {
+    "rotation": "{{position}} of {{total}}, next in {{next}} s",
+    "waiting": "Waiting for the first update",
+    "updated": "Updated {{time}}",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Leave full screen",
+    "exit": "Exit TV mode",
+    "disconnected": "Disconnected: the last two refreshes failed.",
+    "lastGood": "Last good data at {{time}}.",
+    "open": "TV mode",
+    "noIds": {
+      "title": "No dashboards to show",
+      "description": "Open the TV mode from a dashboard, or list dashboard ids in the address: /dashboards/tv?ids=<id>,<id>&interval=60."
+    }
   }
 }

@@ -14,6 +14,7 @@ import io.argos.server.integrations.collectors.DbmCollectorHarness.LogCapture;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.RecordingDbm;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.RecordingMetrics;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.Run;
+import io.argos.server.integrations.collectors.DbmRestart;
 import io.argos.server.integrations.jdbc.DriverRegistry;
 import io.argos.server.integrations.jdbc.TrustFiles;
 import io.argos.server.integrations.runner.Connector;
@@ -25,6 +26,8 @@ import io.argos.server.integrations.spi.ItemStatus;
 import io.argos.server.integrations.spi.TargetInfo;
 import io.argos.server.integrations.spi.dbm.DeadlockReport;
 import io.argos.server.integrations.spi.dbm.IndexInfo;
+import io.argos.server.integrations.spi.dbm.IndexSnapshot;
+import io.argos.server.integrations.spi.dbm.MissingIndex;
 import io.argos.server.integrations.spi.dbm.PlanFormat;
 import io.argos.server.integrations.spi.dbm.PlanSample;
 import io.argos.server.integrations.spi.dbm.ProcedureStatRow;
@@ -35,7 +38,9 @@ import io.argos.server.integrations.spi.dbm.ServerSetting;
 import io.argos.server.integrations.spi.dbm.SessionSample;
 import io.argos.server.integrations.spi.dbm.SessionState;
 import io.argos.server.integrations.spi.dbm.WaitGroup;
+import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -61,6 +66,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -148,6 +154,7 @@ class SqlServerCollectorIT {
   }
 
   private static final SecureRandom RANDOM = new SecureRandom();
+  private static final FixedSql PING = FixedSql.of("SELECT 1");
   private static final String MONITOR = "argos_mon";
   private static final long ENTITY = 4343L;
 
@@ -856,7 +863,221 @@ class SqlServerCollectorIT {
   }
 
   @Test
-  @Order(9)
+  @Order(10)
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-430b a standalone server (no Always On, no replication): no sqlserver_ao_* series,"
+          + " no db_role fact and no sqlserver_database_sync_with_backup; database state and"
+          + " blocked processes as before; sqlserver_failed_auto_param_attempts is a counter"
+          + " increase >= 0 and >= the server's own increase over statements simple"
+          + " parameterization refuses")
+  void standaloneSeriesAndAutoParams() throws Exception {
+    assertThat(
+            saQuery(
+                "master",
+                "SELECT CAST(ISNULL(SERVERPROPERTY('IsHadrEnabled'), 0) AS INT)",
+                rs -> rs.getInt(1)))
+        .containsExactly(0);
+    assertThat(
+            saQuery(
+                "master",
+                "SELECT COUNT(*) FROM sys.databases WHERE is_published = 1"
+                    + " OR is_merge_published = 1 OR is_distributor = 1",
+                rs -> rs.getInt(1)))
+        .containsExactly(0);
+    Run first = run(SqlServerMetricsItem.ID);
+    assertThat(first.ok()).as(first.toString()).isTrue();
+    assertThat(first.result().facts()).doesNotContainKey("db_role");
+    assertThat(first.result().facts()).doesNotContainKey("failed_groups");
+    List<MetricPoint> p1 = metrics.last();
+    assertThat(p1).noneMatch(p -> p.name().startsWith("sqlserver_ao_"));
+    assertThat(p1).noneMatch(p -> p.name().equals("sqlserver_database_sync_with_backup"));
+    assertThat(metrics.value("sqlserver_database_state", Map.of("db", "shop"))).isEqualTo(0.0);
+    assertThat(metrics.last("sqlserver_processes_blocked")).hasSize(1);
+
+    // statements simple parameterization may try and give up on, each with new literals; the
+    // server's own counter says which ones fail on this version
+    Map<String, IntFunction<String>> kinds = new LinkedHashMap<>();
+    kinds.put(
+        "in_list",
+        i -> "SELECT id FROM dbo.orders WHERE customer_id IN (" + i + ", " + (i + 7) + ")");
+    kinds.put(
+        "top", i -> "SELECT TOP (" + (i + 1) + ") id FROM dbo.orders WHERE customer_id = " + i);
+    kinds.put("distinct", i -> "SELECT DISTINCT status FROM dbo.orders WHERE customer_id = " + i);
+    kinds.put(
+        "or", i -> "SELECT id FROM dbo.orders WHERE customer_id = " + i + " OR amount = " + i);
+    kinds.put("like", i -> "SELECT id FROM dbo.orders WHERE status LIKE N'p" + i + "%'");
+    kinds.put(
+        "join",
+        i ->
+            "SELECT o.id FROM dbo.orders AS o JOIN dbo.lock_a AS a ON a.id = o.id"
+                + " WHERE o.customer_id = "
+                + i);
+    kinds.put("safe", i -> "SELECT v FROM dbo.lock_a WHERE id = " + i);
+    long before = failedAutoParams();
+    Map<String, Long> byKind = new LinkedHashMap<>();
+    try (Connection c = sa("shop");
+        Statement st = c.createStatement()) {
+      for (Map.Entry<String, IntFunction<String>> k : kinds.entrySet()) {
+        long start = failedAutoParams();
+        for (int i = 0; i < 10; i++) {
+          try (ResultSet rs = st.executeQuery(k.getValue().apply(1000 + i))) {
+            while (rs.next()) {
+              rs.getObject(1);
+            }
+          }
+        }
+        byKind.put(k.getKey(), failedAutoParams() - start);
+      }
+    }
+    long after = failedAutoParams();
+    Run second = run(SqlServerMetricsItem.ID);
+    assertThat(second.ok()).as(second.toString()).isTrue();
+    List<MetricPoint> fa = metrics.last("sqlserver_failed_auto_param_attempts");
+    System.out.println(
+        "[T-SV-430b] SQL Server "
+            + version
+            + " failed auto-params: server increase "
+            + (after - before)
+            + " "
+            + byKind
+            + ", collected "
+            + (fa.isEmpty() ? "none" : fa.get(0).value()));
+    assertThat(fa).hasSize(1);
+    assertThat(fa.get(0).kind()).isEqualTo(MetricKind.COUNTER);
+    assertThat(fa.get(0).labels()).isEmpty();
+    assertThat(fa.get(0).value())
+        .isGreaterThanOrEqualTo(0.0)
+        .isGreaterThanOrEqualTo((double) (after - before));
+    if (after > before) {
+      assertThat(fa.get(0).value()).as("statements that failed were counted").isPositive();
+    }
+    assertThat(metrics.last()).noneMatch(p -> p.name().startsWith("sqlserver_ao_"));
+    assertThat(second.result().facts()).doesNotContainKey("db_role");
+  }
+
+  @Test
+  @Order(11)
+  @DisplayName(
+      "T-SV-431b missing index: lookups the optimizer would serve with an index on"
+          + " dbo.orders(amount) reach the DBM core as a suggestion of the snapshot"
+          + " (database shop, schema dbo, table orders, equality amount, included status,"
+          + " seeks, cost, impact 0 to 100); every suggestion names a table and a key column,"
+          + " in the order of the improvement measure (cost x impact x uses, largest first)")
+  void missingIndexSuggestion() throws Exception {
+    try (Connection c = sa("shop");
+        PreparedStatement ps =
+            c.prepareStatement(
+                "SELECT /* it_mi_"
+                    + suffix()
+                    + " */ id, status FROM dbo.orders WHERE amount = ?")) {
+      for (int i = 0; i < 20; i++) {
+        ps.setBigDecimal(1, BigDecimal.valueOf(i + 3));
+        try (ResultSet rs = ps.executeQuery()) {
+          while (rs.next()) {
+            rs.getInt(1);
+          }
+        }
+      }
+    }
+    Run ix = run(SqlServerIndexesItem.ID);
+    assertThat(ix.ok()).as(ix.toString()).isTrue();
+    IndexSnapshot snap = rec.indexes.get(rec.indexes.size() - 1);
+    assertThat(snap.missing()).isNotEmpty();
+    MissingIndex m =
+        snap.missing().stream()
+            .filter(x -> x.table().equals("orders") && x.equalityColumns().contains("amount"))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("no suggestion for orders: " + snap.missing()));
+    assertThat(m.database()).isEqualTo("shop");
+    assertThat(m.schema()).isEqualTo("dbo");
+    assertThat(m.equalityColumns()).containsExactly("amount");
+    assertThat(m.inequalityColumns()).isEmpty();
+    assertThat(m.includedColumns()).contains("status");
+    assertThat(m.seeks() + m.scans()).isPositive();
+    assertThat(m.avgTotalUserCost()).isNotNull().isPositive();
+    assertThat(m.avgUserImpact()).isNotNull().isBetween(0.0, 100.0);
+    assertThat(Integer.parseInt(ix.result().facts().get("missing_index_suggestions")))
+        .isEqualTo(snap.missing().size());
+    double previous = Double.MAX_VALUE;
+    for (MissingIndex x : snap.missing()) {
+      assertThat(x.table()).as(x.toString()).isNotBlank();
+      assertThat(x.equalityColumns().size() + x.inequalityColumns().size())
+          .as(x.toString())
+          .isPositive();
+      double measure =
+          (x.avgTotalUserCost() == null ? 0 : x.avgTotalUserCost())
+              * (x.avgUserImpact() == null ? 0 : x.avgUserImpact())
+              * (x.seeks() + x.scans());
+      assertThat(measure).as("improvement order " + snap.missing()).isLessThanOrEqualTo(previous);
+      previous = measure;
+    }
+  }
+
+  @Test
+  @Order(12)
+  @Tag("req:C-295")
+  @DisplayName(
+      "T-SV-436 target down and back: a query on the old session after the server stopped is a"
+          + " broken connection, or a timeout after which the session is invalid (the runner"
+          + " reconnects either way), a connection while it is down fails at connect"
+          + " (backoff), no password in either; after the start a new session finds every item"
+          + " available, the first metrics have no negative increase and no series twice, uptime"
+          + " starts again and query metrics keep one row per statement")
+  void targetRestart() throws Exception {
+    run(SqlServerMetricsItem.ID);
+    run(SqlServerMetricsItem.ID);
+    Double uptimeBefore = metrics.value("sqlserver_uptime_seconds", Map.of());
+    assertThat(uptimeBefore).isNotNull();
+
+    DbmRestart.stop(mssql, Duration.ofSeconds(30));
+    SQLException broken = null;
+    try {
+      session.query(PING, 1, rs -> rs.getInt(1));
+    } catch (SQLException e) {
+      broken = e;
+    }
+    assertThat((Throwable) broken).as("the old session fails").isNotNull();
+    var lost = DbmRestart.assertLost(broken, Vendor.SQLSERVER, monPassword, session);
+    DbmCollectorHarness.OUTPUTS.add("restart " + lost);
+    try {
+      open().close();
+      throw new AssertionError("a connection while the server is down");
+    } catch (Connector.OpenFailure down) {
+      DbmCollectorHarness.OUTPUTS.add("down " + DbmRestart.assertDown(down, monPassword));
+    }
+    session.close();
+
+    port = DbmRestart.start(mssql, 1433);
+    waitForLogin();
+    session = open();
+    for (CollectionItem item : items.values()) {
+      Capability c = item.check(session, target);
+      assertThat(c.state()).as(item.id() + " " + c.reason()).isEqualTo(Capability.State.AVAILABLE);
+    }
+    Run m1 = run(SqlServerMetricsItem.ID);
+    assertThat(m1.ok()).as(m1.toString()).isTrue();
+    DbmRestart.assertCleanBatch(metrics.last());
+    Double uptimeAfter = metrics.value("sqlserver_uptime_seconds", Map.of());
+    assertThat(uptimeAfter).isNotNull().isLessThan(Math.min(uptimeBefore, 600.0));
+    lookups("it_rs_" + suffix());
+    Run m2 = run(SqlServerMetricsItem.ID);
+    assertThat(m2.ok()).as(m2.toString()).isTrue();
+    DbmRestart.assertCleanBatch(metrics.last());
+    assertThat(metrics.last("sqlserver_batch_requests")).hasSize(1);
+
+    Run q = run(SqlServerQueryMetricsItem.ID);
+    assertThat(q.ok()).as(q.toString()).isTrue();
+    QueryStatPoll poll = rec.polls.get(rec.polls.size() - 1);
+    Set<String> keys = new HashSet<>();
+    for (QueryStatRow row : poll.rows()) {
+      assertThat(keys.add(row.sourceId())).as("one row per statement: " + row.sourceId()).isTrue();
+      assertThat(row.calls()).isNotNegative();
+    }
+  }
+
+  @Test
+  @Order(20)
   @DisplayName(
       "T-SEC-113 (SQL Server) no password (monitoring login, sa) in any item result, failure,"
           + " DBM record or log line, and the raw-SQL sentinel only in the statement texts handed"
@@ -909,6 +1130,16 @@ class SqlServerCollectorIT {
               + " WHERE status = @status; END");
       st.execute("UPDATE STATISTICS dbo.orders");
     }
+  }
+
+  private static long failedAutoParams() throws SQLException {
+    return saQuery(
+            "master",
+            "SELECT cntr_value FROM sys.dm_os_performance_counters"
+                + " WHERE object_name LIKE N'%:SQL Statistics%'"
+                + " AND counter_name = N'Failed Auto-Params/sec'",
+            rs -> rs.getLong(1))
+        .get(0);
   }
 
   private static String slowSql(String marker) {

@@ -12,8 +12,10 @@ import { createQueryClient } from '../../../api/queryClient';
 import { installDomStubs } from '../../../components/testing/dom';
 import { createI18n, type SupportedLanguage } from '../../../i18n';
 import { CommonQ } from '../../../state/urlState';
+import { CustomDashboardQ, TvQ } from '../../../state/viewsUrlState';
 import { CustomDashboardPage } from '../CustomDashboardPage';
 import { CustomDashboardsPage } from '../CustomDashboardsPage';
+import { TvRotationPage } from '../TvBoard';
 
 /** The dashboard screens at `path`; the test renders `element`. */
 export function dashboardsApp(
@@ -29,9 +31,14 @@ export function dashboardsApp(
         handle: { urlSchema: CommonQ, screen: { live: false } },
       },
       {
+        path: '/dashboards/tv',
+        element: <TvRotationPage />,
+        handle: { urlSchema: TvQ, screen: { live: false } },
+      },
+      {
         path: '/dashboards/:dashboardId',
         element: <CustomDashboardPage />,
-        handle: { urlSchema: CommonQ, screen: { live: true } },
+        handle: { urlSchema: CustomDashboardQ, screen: { live: true } },
       },
       { path: '/alerts', element: <p data-testid="alerts-stub" /> },
       { path: '/apps/:appId/*', element: <p data-testid="app-screen-stub" /> },

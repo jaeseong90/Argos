@@ -217,4 +217,45 @@ class AlertTemplatesIT {
         .containsExactly("window", "min_samples");
     assertThat(Duration.ofMinutes(1)).isEqualTo(detail.rule().spec().window());
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-421 a server template with several metric query parts (ADR-0011 C-323) creates one"
+          + " rule per part, told apart by the query metric; applying it again creates nothing"
+          + " (exists), and the server template states show it created")
+  void multiPartServerTemplates() throws Exception {
+    AlertRuleService rules = stack.server.bean(AlertRuleService.class);
+    List<String> keys =
+        List.of(
+            DefaultTemplates.DB_REPLICATION_STOPPED,
+            DefaultTemplates.DB_SQLSERVER_AVAILABILITY_GROUP);
+    TemplateService.ApplyResult first = rules.applyServerTemplates(keys, t -> true, null);
+    assertThat(first.skipped()).isEmpty();
+    assertThat(first.created()).hasSize(7);
+    Set<String> names = new TreeSet<>();
+    for (List<Object> r :
+        stack.rows(
+            "SELECT template_key, spec->'query'->>'name' FROM argos.alert_rules WHERE app_id IS"
+                + " NULL AND template_key IN (?, ?)",
+            keys.get(0),
+            keys.get(1))) {
+      names.add(r.get(0) + "/" + r.get(1));
+    }
+    assertThat(names)
+        .containsExactlyInAnyOrder(
+            "db_replication_stopped/mysql_replica_io_running",
+            "db_replication_stopped/mysql_replica_sql_running",
+            "db_replication_stopped/postgresql_wal_receiver_connected",
+            "db_replication_stopped/sqlserver_ao_synchronization_state",
+            "db_replication_stopped/sqlserver_ao_replica_connected",
+            "db_sqlserver_availability_group/sqlserver_ao_ag_sync_health",
+            "db_sqlserver_availability_group/sqlserver_ao_is_primary_replica");
+    TemplateService.ApplyResult again = rules.applyServerTemplates(keys, t -> true, null);
+    assertThat(again.created()).isEmpty();
+    assertThat(again.skipped())
+        .extracting(TemplateService.Skipped::reason)
+        .containsExactly("exists", "exists");
+    assertThat(rules.serverTemplateStates(t -> keys.contains(t.key())))
+        .allSatisfy(st -> assertThat(st.created()).as(st.key()).isTrue());
+  }
 }

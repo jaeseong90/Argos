@@ -1172,13 +1172,15 @@ export type DatabasesState = UrlStateOf<typeof DatabasesQ>;
 /**
  * The tabs of one database `/databases/:entityId` (docs/21 §8 (2), ADR-0011 C-293): overview (load
  * by wait group, connections, throughput, latency), top queries, active sessions (now or a past
- * snapshot, the lock chains), blocking summary, wait events, engine metrics, plans, deadlocks
- * (SQL Server), calling services, server settings, recommendations and collection status.
+ * snapshot, the lock chains), the sample explorer, blocking summary, wait events, engine metrics,
+ * plans, deadlocks (SQL Server), calling services, server settings, recommendations, events (role
+ * changes, plan cost changes; ADR-0011 C-323) and collection status.
  */
 export const DATABASE_TABS = [
   'overview',
   'queries',
   'activity',
+  'samples',
   'blocking',
   'waits',
   'metrics',
@@ -1187,6 +1189,7 @@ export const DATABASE_TABS = [
   'callers',
   'settings',
   'recommendations',
+  'events',
   'collection',
 ] as const;
 
@@ -1218,6 +1221,28 @@ export const DatabaseQ = {
   user: textField('user'),
   q: textField('q'),
   settings: enumField('settings', ['changed', 'all'], 'changed'),
+  /** Top queries grouped by up to three keys, `database,user` (docs/21 §1, ADR-0011 C-323). */
+  group: stringField('group', z.string().regex(/^[a-z_]{1,32}(,[a-z_]{1,32}){0,2}$/)),
+  /** Sample explorer filters (docs/21 §1 "샘플 탐색"): wait group, session state, client, query. */
+  wait: enumField(
+    'wait',
+    ['all', 'none', 'cpu', 'io', 'lock', 'commit_log', 'network', 'other'],
+    'all',
+  ),
+  sstate: enumField('sstate', ['all', 'active', 'idle_in_transaction', 'idle', 'other'], 'all'),
+  appname: textField('appname'),
+  client: textField('client'),
+  sig: stringField('sig', z.string().regex(QUERY_SIGNATURE_PATTERN)),
+  /** The sample explorer's view: list, count series, top values or elapsed percentiles. */
+  view: enumField('view', ['list', 'series', 'top', 'percentiles'], 'list'),
+  top: enumField(
+    'top',
+    ['wait_group', 'state', 'user', 'database', 'application', 'client', 'signature'],
+    'signature',
+  ),
+  by: enumField('by', ['count', 'avg_elapsed', 'max_elapsed'], 'count'),
+  /** The events tab's type (ADR-0011 C-323). */
+  etype: enumField('etype', ['all', 'role_change', 'plan_cost_change', 'aws_event'], 'all'),
 } as const satisfies UrlSchema;
 
 export type DatabaseState = UrlStateOf<typeof DatabaseQ>;

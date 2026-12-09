@@ -22,10 +22,35 @@ statement of `OracleSql` against it and that no other class of the package build
 | `oracle_plans` | 60 s (30 s) | `V$SQLSTATS`, `V$SQL_PLAN` | the plan the statement ran with (never `EXPLAIN PLAN` or `DBMS_XPLAN`) as a JSON array of `V$SQL_PLAN` rows (`ORACLE_ROWS_JSON`), plan hash, root cost and cardinality; at most 10 per run, 1 per second, only those the core wants |
 | `oracle_metrics` | 15 s (10 s) | `V$SYSSTAT`, `V$SYSTEM_WAIT_CLASS`, `V$RESOURCE_LIMIT`, `V$SESSION`, `V$INSTANCE`, `V$DATABASE`, `V$SGA`, `V$PGASTAT`, `DBA_TABLESPACE_USAGE_METRICS`, `V$DATAGUARD_STATS` | `oracle_*` counters and gauges (commits, rollbacks, reads, writes, executions, parses, redo, sorts, CPU and DB time, deadlocks, enqueue waits, logons, network bytes, buffer cache hit ratio, wait time per class, sessions and processes against their limits, active, blocked and idle-in-transaction sessions, uptime, open mode, SGA, PGA, the 50 fullest tablespaces, Data Guard lag) and the common `db_connections_used`, `db_connections_max`, `db_connection_usage`, `db_deadlocks`, `db_replication_lag_seconds`; a pluggable database shows no `V$RESOURCE_LIMIT` rows, so there the sessions of `V$SESSION` count against the `SESSIONS` parameter; a group whose view is not granted is skipped (`skipped_groups`) |
 | `oracle_settings` | 10 min (60 s) | `V$PARAMETER`, `V$SPPARAMETER` | every parameter (displayed value; source `default`, `alter_system` or `parameter_file`; the default from `DEFAULT_VALUE` on 12.2 and later; a static parameter whose server parameter file value differs is pending a restart) |
-| `oracle_indexes` | 1 h (5 min) | `DBA_INDEXES`, `DBA_IND_COLUMNS`, `DBA_CONSTRAINTS` (else the `ALL_*` views) | the indexes of the non-Oracle-maintained schemas (key columns, unique, primary, size from leaf blocks); at most 5,000; no use counts (index monitoring needs `ALTER INDEX ... MONITORING USAGE`, a change on the target; `DBA_INDEX_USAGE` of 12.2 and later is not on the allow list until its licensing is confirmed) |
+| `oracle_indexes` | 1 h (5 min) | `DBA_INDEXES`, `DBA_IND_COLUMNS`, `DBA_CONSTRAINTS` (else the `ALL_*` views); 12.2 and later `DBA_INDEX_USAGE`, `V$INDEX_USAGE_INFO`, `V$INSTANCE` | the indexes of the non-Oracle-maintained schemas (key columns, unique, primary, size from leaf blocks); at most 5,000; use counts from index usage tracking (below) |
 
 Oracle has no deadlock report outside trace files: deadlocks show as `db_deadlocks`
 (`enqueue deadlocks`), not as `DbmSink.deadlocks` reports.
+
+The fact `db_role` of `oracle_metrics` is `V$DATABASE.DATABASE_ROLE` in lower case with
+underscores: `primary`, `physical_standby`, `logical_standby`, `snapshot_standby`, `far_sync`.
+
+### Index use (index usage tracking)
+
+From 12.2 the database tracks index use by itself (index usage tracking: on by default, sampled
+by default, flushed to `DBA_INDEX_USAGE` every 15 minutes). It is part of the database, not of a
+pack: the Licensing Information User Manual lists the views and packages of the Diagnostics Pack
+and the Tuning Pack, and neither `DBA_INDEX_USAGE` nor `V$INDEX_USAGE_INFO` is on those lists
+([19c Licensing Information](https://docs.oracle.com/en/database/oracle/oracle-database/19/dblic/Licensing-Information.html),
+[DBA_INDEX_USAGE](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/DBA_INDEX_USAGE.html),
+[V$INDEX_USAGE_INFO](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/V-INDEX_USAGE_INFO.html)).
+Both views are on the allow list and in the setup SQL for 12.2 and later (SYSDBA `GRANT SELECT ON
+SYS.DBA_INDEX_USAGE`, `SYS.V_$INDEX_USAGE_INFO`; RDS `grant_sys_object`).
+
+`IndexInfo.scans` is `TOTAL_ACCESS_COUNT` of the index's row. An index without a row is unused (0)
+only when its absence means something: tracking is on (`INDEX_STATS_ENABLED`) and the instance has
+been up 7 days or more (the counts live in memory until the flush and restart with the instance)
+and the list was not cut at 5,000 rows; otherwise its use is unknown (null), so a young instance
+never yields an unused index recommendation. Sampled tracking can miss a rarely used index; the
+fact `index_usage_collection` (`sampled` or `all`) says which mode the database uses. Facts:
+`index_usage` (`tracked`, `tracking_too_short`, `tracking_off`, or `oracle_index_usage_unavailable`
+before 12.2 or without the grants), `index_usage_rows`, `index_usage_truncated`. The collector never
+runs `ALTER INDEX ... MONITORING USAGE` (a change on the target).
 
 ## Driver and character sets
 
@@ -46,6 +71,7 @@ Oracle has no deadlock report outside trace files: deadlocks show as `db_deadloc
 | Containers (`CON_ID`, `V$CONTAINERS`) | no | yes | = | = | = | = | = |
 | Parameter defaults (`V$PARAMETER.DEFAULT_VALUE`) | no | no | yes | = | = | = | = |
 | Full version (`VERSION_FULL`) | no | no | no | yes | = | = | = |
+| Index use (`DBA_INDEX_USAGE`, `V$INDEX_USAGE_INFO`) | no (`oracle_index_usage_unavailable`) | no | yes | = | = | = | = |
 | Common user `C##...` from the root (`CONTAINER_DATA = ALL`) | no | yes | = | = | = | = | = |
 | Profile limits enforced | `RESOURCE_LIMIT = TRUE` needed | default on | = | = | = | = | = |
 | Allowed views, server-side timeouts | = | = | = | = | = | = | = |
@@ -101,11 +127,22 @@ The probe also lists roles and privileges beyond what the collectors need (`DBA`
   BY` (and the old one of `REPLACE`) is replaced by `****` in every text before it leaves the
   collector. The core masks all other literals (docs/21 section 6).
 
+## Restarts
+
+When the database stops, the old session's next statement fails as a broken connection (or, when
+nothing reaches the client, times out and the session fails the runner's one-second validity check
+before the next run) and the runner reconnects after its backoff (5 s, doubling up to 5 minutes); a
+connection while it is down fails at connect, without the password in the reason. Counters read
+lower than before give no increase (never a negative one), uptime starts again, and the index use
+counts not yet flushed are gone (one more reason for the 7-day rule above). `OracleCollectorIT`
+T-SV-437 stops and starts the container to check this.
+
 ## Tests
 
-- Unit: `OracleCollectorUnitTest` (T-SV-254 to T-SV-257, T-SEC-113b, T-SEC-114b); archTest
-  `OracleViewAllowListTest` (T-SEC-112a to T-SEC-112c).
-- Integration: `OracleCollectorIT` (T-SV-270 to T-SV-276, T-SEC-111, T-SEC-113) on the
+- Unit: `OracleCollectorUnitTest` (T-SV-254 to T-SV-257, T-SV-432b, T-SV-434a, T-SEC-113b,
+  T-SEC-114b); archTest `OracleViewAllowListTest` (T-SEC-112a to T-SEC-112c).
+- Integration: `OracleCollectorIT` (T-SV-270 to T-SV-276, T-SV-432d, T-SV-434b, T-SV-437,
+  T-SEC-111, T-SEC-113) on the
   digest-pinned gvenzl images: Free 23ai by default, `-Pdbm.oracle.versions=all` for 23ai, XE 21, XE 18
   and XE 11 (3 to 4 GiB per container, one at a time; ojdbc11 from the Gradle task
   `itOracleDrivers`, dev-only):

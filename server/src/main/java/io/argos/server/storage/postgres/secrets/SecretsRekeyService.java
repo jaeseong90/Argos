@@ -401,6 +401,13 @@ public final class SecretsRekeyService {
                 "priv_key_enc",
                 "UPDATE argos.ndm_credentials SET priv_key_enc = ? WHERE id = ?::uuid AND"
                     + " priv_key_enc = ?");
+        case INTEGRATION_AWS_SECRET ->
+            new Column(
+                field,
+                "target_id::text",
+                "secret_enc",
+                "UPDATE argos.integration_cloudwatch SET secret_enc = ? WHERE target_id = ?::uuid"
+                    + " AND secret_enc = ?");
       };
     }
 

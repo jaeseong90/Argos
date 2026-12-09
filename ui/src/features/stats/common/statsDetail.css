@@ -47,6 +47,7 @@
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
   line-height: var(--lh-sm);
   white-space: nowrap;
 }

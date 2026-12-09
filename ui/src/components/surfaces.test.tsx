@@ -104,6 +104,39 @@ describe('PageHeader', () => {
     expect(findInjectedMarkup(document.body)).toEqual([]);
     expect(xssFired()).toBe(false);
   });
+
+  it('T-UI-463 puts the description on the title row of a monitoring screen (v2, C-324)', () => {
+    const { unmount } = render(
+      <PageHeader
+        title="Overview"
+        actions={<button type="button">Tiles</button>}
+        description="Values are the last five minutes."
+        inlineDescription
+        className="overview-header"
+        data-testid="header"
+      />,
+      { wrapper },
+    );
+    const header = screen.getByTestId('header');
+    expect(header).toHaveClass('page-header', 'page-header--inline-description', 'overview-header');
+    const description = header.querySelector('.page-header__description');
+    // The whole text stays in the page and in the tooltip of the one-line (ellipsis) display.
+    expect(description).toHaveTextContent('Values are the last five minutes.');
+    expect(description).toHaveAttribute('title', 'Values are the last five minutes.');
+    unmount();
+    // A node description brings its own tooltip; the default header keeps the line under the title.
+    render(
+      <PageHeader
+        title="Services"
+        description={<span title="Basis">Source: 1-minute rollup</span>}
+        data-testid="plain"
+      />,
+      { wrapper },
+    );
+    const plain = screen.getByTestId('plain');
+    expect(plain).not.toHaveClass('page-header--inline-description');
+    expect(plain.querySelector('.page-header__description')).not.toHaveAttribute('title');
+  });
 });
 
 describe('Notice (one style for every tone, no stripe)', () => {

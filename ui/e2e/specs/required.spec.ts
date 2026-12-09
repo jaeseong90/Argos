@@ -20,3 +20,5 @@ defineRequiredTests('admin');
 defineRequiredTests('search');
 defineRequiredTests('dbm');
 defineRequiredTests('ndm');
+defineRequiredTests('topology');
+defineRequiredTests('facility');

@@ -12,7 +12,7 @@ and the app's p99, collects OOM evidence and writes a report. Development-only, 
 | Gradle project | `:test:soak` |
 | Task | `soakTest` (not part of `check` or `build`) |
 | Work order | WO-52 (chaos and 72-hour soak), docs/04 |
-| Tests | T-SOAK-001 (heap slope and the 18 §11.2 table), T-NFR-18 (OOM 0, ClickHouse settings); unit tests T-SOAK-001a and T-NFR-18b (proposed ids) |
+| Tests | T-SOAK-001 (heap slope and the 18 §11.2 table), T-NFR-18 (OOM 0, ClickHouse settings); unit tests T-SOAK-001a and T-NFR-18b (proposed ids); with `-Psoak.dbm` T-SOAK-002a to d (Database Monitoring targets, docs/21 §9) and unit test T-SOAK-002e (proposed ids) |
 | Runs on | self-hosted `argos-bench-app` (18 §2.3), `.github/workflows/soak.yml`, before Gate 1 and Gate 2 |
 
 ## Running
@@ -35,6 +35,7 @@ soak -- ./gradlew soakTest ...`, test/README.md) and never run it next to anothe
 | `-Psoak.vt` | `false` | `true`: shop-boot3 with `SAMPLE_VT=true` on JDK 21 (virtual threads, ADR-0010 C-232 (9)); the virtual thread overhead itself (T-NFR-28) is the bench's (WO-51) |
 | `-Psoak.publish` | `false` | `true`: copies the report to `docs/bench/soak-<date>.md` |
 | `-Psoak.args` | | more options: `--ch-memory=6g`, `--pg-memory=1g`, `--server-heap=2g`, `--app-heap=1g`, `--mix=bench`, `--dedicated-profiles=argos-bench-app*` |
+| `-Psoak.dbm` | | `postgres`, `mysql` or `postgres,mysql`: Database Monitoring targets besides the run (below, "Database Monitoring targets"); `--dbm=` in `-Psoak.args` works too |
 
 Stack sizes: a run of 24 hours or more uses ClickHouse 6 GiB, PostgreSQL 1 GiB, server `-Xmx2g`
 and apps `-Xmx1g` (the 16 GB soak machine); a shorter run uses ClickHouse 3 GiB, server `-Xmx1g`
@@ -111,6 +112,52 @@ and starts shop-batch's job 7 times. The warm-up is 10 minutes for a run of a da
 a run with fewer than 12. The nightly consistency check is not scaled. The report states the
 scaling.
 
+## Database Monitoring targets (`-Psoak.dbm`)
+
+The 24-hour soak of [docs/21 §9](../../docs/21-database-monitoring.md) (ADR-0011 C-306: memory and
+connection leaks 0, target CPU below 1 % measured) rides on the same run:
+
+```
+./gradlew soakTest -Pbench.machine-profile=argos-bench-app -Psoak.duration=24h -Psoak.dbm=postgres,mysql
+./gradlew soakTest -Pbench.machine-profile=dev-laptop -Psoak.duration=15m -Psoak.dbm=postgres,mysql   # chain only, INVALID
+```
+
+- Targets: PostgreSQL 17 (`postgres:17-alpine`, `shared_preload_libraries=pg_stat_statements`,
+  512 MiB) and MySQL 8.4 (1 GiB), pinned by digest like the collector tests, label
+  `io.argos.test`, started before the server and removed at the end. MySQL Connector/J is
+  dev-only (docs/licenses/dev-only.md): the task depends on `:server:itMysqlDrivers` and passes
+  its directory (`--dbm-driver-dir`); the runner loads the driver in a class loader of its own and
+  copies the jar into the server's `argos.integrations.driver-dir` (as an operator does).
+- Registration as an operator: an administrator user, the install SQL of `GET
+  /api/v1/admin/integrations/install-sql` run as the superuser (MySQL: the `mysql` client inside
+  the container), `POST /api/v1/admin/integrations/targets` with the default items, then the
+  query statistics item must report ok or a warning within 3 minutes.
+- Workload: the runner's own JDBC client on each target (one connection; a lookup, an update and
+  an insert every 100 ms, an aggregate every second, the oldest 100 rows deleted every 10 s).
+- Samples, at the ten-minute and hourly points (scaled like the others), in
+  `dbm-samples.tsv`: the monitoring account's sessions (`pg_stat_activity`,
+  `information_schema.PROCESSLIST`), its cumulative statement time (`pg_stat_statements`
+  total_exec_time + total_plan_time of the role; `performance_schema`
+  `events_statements_summary_by_user_by_event_name` SUM_TIMER_WAIT), the container's cgroup CPU
+  time (`cpu.stat` usage_usec), and hourly a class histogram of the server (`jcmd
+  GC.class_histogram`): the bytes of `io.argos.server.dbm.` and `io.argos.server.integrations.`.
+
+| ID | Criterion | Limit | Kind |
+|---|---|---|---|
+| T-SOAK-002a | each target registered, collecting, sampled, query statistics stored | all four | invariant (every run) |
+| T-SOAK-002b | monitoring sessions on the target | <= the account limit (PostgreSQL `CONNECTION LIMIT 5`, MySQL `MAX_USER_CONNECTIONS 3`) and the last third's maximum <= the first third's | resource |
+| T-SOAK-002c | server heap of the Database Monitoring classes | slope <= +50 KB/h (the agent's limit of 18 §11.2) | resource |
+| T-SOAK-002d | monitoring statement time over the wall time | <= 1 % (docs/21 §3.3, the server's `CostBudget`) | resource |
+
+The resource rows are PASS or FAIL only for a run of at least 24 hours on the dedicated machine
+(the load rate does not matter for them); any other run reports them INVALID with the value and
+its side of the limit. Limits of the method: statement time includes I/O and lock waits, so the
+time share is an upper bound of the CPU share of one core; a statistics reset or eviction drops
+that interval; the histogram counts the instances of those packages (shallow sizes), not the
+arrays and maps they hold; the container CPU includes the workload and is a reference only; the
+DBM containers are not part of the OOM evidence. The 24-hour run on the dedicated machine is a
+person's.
+
 ## Output
 
 `test/soak/build/reports/soak/`:
@@ -122,6 +169,8 @@ scaling.
 - `results.json`: one row per criterion (`id`, `requirement`, `criterion`, `limit`, `measured`,
   `invariant`, `verdict`, `reason`) and the run's validity.
 - `samples.tsv`: every sample (`ts`, `elapsed_s`, `series`, `name`, `value`), written as it comes.
+- `dbm-samples.tsv` (with `-Psoak.dbm`): every Database Monitoring sample (`ts`, `seconds`, `kind`,
+  `engine`, `sessions`, `monitor_ms`, `cpu_us`, `dbm_bytes`, `integrations_bytes`; -1 = not read).
 - `work/`: the server's console and GC log, each app's run directory (agent log, stdout, stderr),
   the generator's summaries and log, the consistency check outputs.
 
@@ -144,6 +193,8 @@ the release notes keep saying that the 72-hour soak has not run (ADR-0010 C-246 
 flatness, noise band, interval scaling, options and the INVALID rule, the N-19 formula, every
 verdict (valid pass and fail, INVALID, invariants, not measured), OOM evidence (logs, crash files,
 `dmesg` difference, non-UTF-8 logs), the parsers (generator summary, consistency check output,
-alert events, batch state, handle count, TSV) and the report and `results.json`.
+alert events, batch state, handle count, TSV) and the report and `results.json`;
+`DbmVerdictsTest` (T-SOAK-002e): the `--dbm` options and the 24-hour rule, every DBM verdict (valid
+pass, leaks, a broken chain, a short run) and the report section.
 
 See [test/README.md](../README.md) for every test layer and how to run it.

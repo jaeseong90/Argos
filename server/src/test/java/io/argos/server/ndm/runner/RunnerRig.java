@@ -184,7 +184,7 @@ final class RunnerRig {
                     null,
                     null,
                     1));
-    when(inventory.interfaces(any()))
+    when(inventory.interfaces(any(UUID.class)))
         .thenAnswer(inv -> stored.getOrDefault(inv.<UUID>getArgument(0), List.of()));
     doAnswer(
             inv -> {

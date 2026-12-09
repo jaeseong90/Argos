@@ -39,6 +39,13 @@ import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
 import { InstallSqlFormStep } from '../../databases/dbm/InstallSqlSection';
 
+import {
+  CloudWatchSection,
+  cloudWatchInput,
+  cloudWatchProblems,
+  initialCloudWatch,
+  type CloudWatchForm,
+} from './CloudWatchSection';
 import { Drawer, StatusPill, useReasonText } from './parts';
 
 /** The API field of the item settings. */
@@ -63,6 +70,8 @@ interface FormState {
   readerEndpoint: string;
   items: Record<string, { enabled: boolean; interval: string }>;
   enabled: boolean;
+  /** AWS variants: the CloudWatch fields (docs/21 §5.4). */
+  cloudwatch: CloudWatchForm;
 }
 
 function initial(target: Target | null): FormState {
@@ -86,6 +95,7 @@ function initial(target: Target | null): FormState {
       readerEndpoint: '',
       items: {},
       enabled: true,
+      cloudwatch: initialCloudWatch(null),
     };
   }
   const items: FormState['items'] = {};
@@ -114,11 +124,12 @@ function initial(target: Target | null): FormState {
     readerEndpoint: target.readerEndpoint ?? '',
     items,
     enabled: target.enabled,
+    cloudwatch: initialCloudWatch(target),
   };
 }
 
 /** The request input of the form (the port parsed; empty means the vendor default). */
-export function toInput(s: FormState): TargetInput {
+export function toInput(s: FormState, target: Target | null = null): TargetInput {
   const port = s.port.trim() === '' ? null : Number(s.port);
   const items: Record<string, { enabled: boolean; intervalSeconds: number | null }> = {};
   for (const [id, v] of Object.entries(s.items)) {
@@ -146,6 +157,7 @@ export function toInput(s: FormState): TargetInput {
     readerEndpoint: s.readerEndpoint,
     items,
     enabled: s.enabled,
+    ...(s.variant === 'self_hosted' ? {} : { cloudwatch: cloudWatchInput(s.cloudwatch, target) }),
   };
 }
 
@@ -250,6 +262,8 @@ export function TargetForm({
       : null;
 
   const needsPasswordAgain = target !== null && s.password === '' && destinationChanged(target, s);
+  const cloudWatchBlocked =
+    s.variant !== 'self_hosted' && Object.keys(cloudWatchProblems(s.cloudwatch, target)).length > 0;
   const items = catalog.filter((i) => i.vendors.includes(s.vendor));
   const candidates = driverChoices(drivers, s.vendor);
   const clusterHost = s.variant !== 'self_hosted' && looksLikeClusterEndpoint(s.host);
@@ -285,9 +299,13 @@ export function TargetForm({
       if (target === null) {
         await createTarget(toInput(s));
       } else {
-        await updateTarget(target.id, toInput(s));
+        await updateTarget(target.id, toInput(s, target));
       }
-      setS((prev) => ({ ...prev, password: '' }));
+      setS((prev) => ({
+        ...prev,
+        password: '',
+        cloudwatch: { ...prev.cloudwatch, secretAccessKey: '' },
+      }));
       onSaved();
     } catch (failure) {
       setError(failure);
@@ -339,7 +357,7 @@ export function TargetForm({
           <button
             type="button"
             className="control-button control-button--primary"
-            disabled={saving || testing || needsPasswordAgain}
+            disabled={saving || testing || needsPasswordAgain || cloudWatchBlocked}
             onClick={() => {
               void save();
             }}
@@ -694,6 +712,17 @@ export function TargetForm({
             </Field>
           </div>
         </fieldset>
+      )}
+      {s.variant === 'self_hosted' ? null : (
+        <CloudWatchSection
+          value={s.cloudwatch}
+          onChange={(patch) => {
+            setS((prev) => ({ ...prev, cloudwatch: { ...prev.cloudwatch, ...patch } }));
+          }}
+          target={target}
+          input={() => toInput(s, target)}
+          fieldError={fieldError}
+        />
       )}
       {clusterHost ? (
         <Notice tone="warn" data-testid="integrations-cluster-warning">

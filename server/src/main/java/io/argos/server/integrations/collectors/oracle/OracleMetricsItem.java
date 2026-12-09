@@ -37,7 +37,9 @@ import org.jspecify.annotations.Nullable;
  *       out).
  *   <li>{@code limits}: sessions, processes and transactions against their limits.
  *   <li>{@code sessions}: user sessions, active, blocked, idle in transaction.
- *   <li>{@code instance}: uptime, open mode, role; SGA and PGA.
+ *   <li>{@code instance}: uptime, open mode, role; SGA and PGA. The fact {@code db_role} is {@code
+ *       V$DATABASE.DATABASE_ROLE} in lower case with underscores ({@code primary}, {@code
+ *       physical_standby}, ...).
  *   <li>{@code tablespaces}: used and total bytes and percent of the 50 fullest.
  *   <li>{@code dataguard}: transport and apply lag on a standby.
  * </ul>
@@ -134,7 +136,7 @@ public final class OracleMetricsItem extends OracleItem {
     Map<String, String> facts = new LinkedHashMap<>();
 
     group("sysstat", failed, () -> sysstat(sql, points, counters));
-    group("instance", failed, () -> instance(sql, probe, points, skippedGroups));
+    group("instance", failed, () -> instance(sql, probe, points, skippedGroups, facts));
     run(probe, "waits", "V$SYSTEM_WAIT_CLASS", failed, skippedGroups, () -> waits(sql, points));
     run(
         probe,
@@ -254,7 +256,12 @@ public final class OracleMetricsItem extends OracleItem {
   }
 
   private static void instance(
-      SqlSession sql, OracleProbe probe, Points points, List<String> skipped) throws SQLException {
+      SqlSession sql,
+      OracleProbe probe,
+      Points points,
+      List<String> skipped,
+      Map<String, String> facts)
+      throws SQLException {
     List<Object[]> rows =
         sql.query(
             OracleSql.INSTANCE,
@@ -269,6 +276,10 @@ public final class OracleMetricsItem extends OracleItem {
           "oracle_database_read_write",
           "1",
           openMode != null && openMode.startsWith("READ WRITE") ? 1 : 0);
+      String role = dbRole((String) i[2]);
+      if (role != null) {
+        facts.put("db_role", role);
+      }
     }
     if (probe.canRead("V$SGA") && probe.canRead("V$PGASTAT")) {
       List<Object[]> memory =
@@ -283,6 +294,18 @@ public final class OracleMetricsItem extends OracleItem {
     } else {
       skipped.add("memory");
     }
+  }
+
+  /**
+   * The fact {@code db_role}: {@code V$DATABASE.DATABASE_ROLE} in lower case with underscores
+   * ({@code primary}, {@code physical_standby}, {@code logical_standby}, {@code snapshot_standby},
+   * {@code far_sync}), or null when it is not known.
+   */
+  static @Nullable String dbRole(@Nullable String databaseRole) {
+    if (databaseRole == null || databaseRole.isBlank()) {
+      return null;
+    }
+    return databaseRole.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "_");
   }
 
   private static void waits(SqlSession sql, Points points) throws SQLException {

@@ -35,6 +35,10 @@ import java.util.regex.Pattern;
  * @param serverHeap server {@code -Xmx}
  * @param appHeap {@code -Xmx} of shop-boot3 and shop-batch
  * @param mix load generator mix ({@code bench}, 18 §7.2)
+ * @param dbm Database Monitoring targets of the run ({@code --dbm=postgres,mysql}, docs/21 §9,
+ *     ADR-0011 C-306): empty for none
+ * @param dbmDriverDir directory with the dev-only MySQL Connector/J jar for a {@code mysql} target
+ *     ({@code --dbm-driver-dir}, the server's {@code it-drivers/mysql})
  */
 public record SoakOptions(
     Duration duration,
@@ -54,7 +58,9 @@ public record SoakOptions(
     long postgresMemoryBytes,
     String serverHeap,
     String appHeap,
-    String mix) {
+    String mix,
+    List<String> dbm,
+    Path dbmDriverDir) {
 
   /** The duration of 18 §11.2. */
   public static final Duration FULL_DURATION = Duration.ofDays(3);
@@ -64,6 +70,12 @@ public record SoakOptions(
 
   /** Runs at least this long size the stack for the dedicated machine (16 GB, 18 §2.3). */
   static final Duration LONG_RUN = Duration.ofHours(24);
+
+  /** The Database Monitoring soak of docs/21 §9 (24 hours on the dedicated machine). */
+  public static final Duration DBM_DURATION = Duration.ofHours(24);
+
+  /** The engines of {@code --dbm}. */
+  public static final List<String> DBM_ENGINES = List.of("postgres", "mysql");
 
   private static final long MIB = 1024L * 1024;
   private static final long GIB = 1024 * MIB;
@@ -79,6 +91,15 @@ public record SoakOptions(
       throw new IllegalArgumentException("--tps must be positive: " + tps);
     }
     dedicatedProfiles = List.copyOf(dedicatedProfiles);
+    dbm = List.copyOf(dbm);
+    for (String engine : dbm) {
+      if (!DBM_ENGINES.contains(engine)) {
+        throw new IllegalArgumentException("--dbm: unknown engine " + engine + " " + DBM_ENGINES);
+      }
+    }
+    if (dbm.contains("mysql") && dbmDriverDir == null) {
+      throw new IllegalArgumentException("--dbm=mysql needs --dbm-driver-dir");
+    }
   }
 
   /** Parses {@code --key=value} arguments; unknown keys fail. */
@@ -110,7 +131,9 @@ public record SoakOptions(
             "pg-memory",
             "server-heap",
             "app-heap",
-            "mix");
+            "mix",
+            "dbm",
+            "dbm-driver-dir");
     for (String key : v.keySet()) {
       if (!known.contains(key)) {
         throw new IllegalArgumentException("Unknown option --" + key + " (known: " + known + ")");
@@ -125,6 +148,16 @@ public record SoakOptions(
       }
     }
     String publish = v.getOrDefault("publish", "");
+    List<String> dbm = new ArrayList<>();
+    for (String e : v.getOrDefault("dbm", "").split(",", -1)) {
+      String engine = e.strip().toLowerCase(Locale.ROOT);
+      if (engine.equals("postgresql")) {
+        engine = "postgres";
+      }
+      if (!engine.isEmpty() && !engine.equals("none") && !dbm.contains(engine)) {
+        dbm.add(engine);
+      }
+    }
     return new SoakOptions(
         duration,
         Integer.parseInt(v.getOrDefault("tps", Integer.toString(FULL_TPS)).strip()),
@@ -143,7 +176,9 @@ public record SoakOptions(
         size(v.getOrDefault("pg-memory", "1g")),
         v.getOrDefault("server-heap", longRun ? "2g" : "1g"),
         v.getOrDefault("app-heap", longRun ? "1g" : "512m"),
-        v.getOrDefault("mix", "bench"));
+        v.getOrDefault("mix", "bench"),
+        dbm,
+        path(v.get("dbm-driver-dir")));
   }
 
   /** Whether {@link #machineProfile} names the dedicated soak machine. */
@@ -171,6 +206,26 @@ public record SoakOptions(
     }
     if (tps < FULL_TPS) {
       reasons.add("load " + tps + " TPS < " + FULL_TPS + " TPS");
+    }
+    if (!dedicatedMachine()) {
+      reasons.add(
+          "machine profile '"
+              + machineProfile
+              + "' is not a dedicated soak machine ("
+              + String.join(", ", dedicatedProfiles)
+              + ")");
+    }
+    return reasons.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", reasons));
+  }
+
+  /**
+   * Why the Database Monitoring verdicts of this run are INVALID (docs/21 §9: 24 hours on the
+   * dedicated machine), or empty for a valid run. The load rate does not matter for them.
+   */
+  public Optional<String> dbmInvalidReason() {
+    List<String> reasons = new ArrayList<>();
+    if (duration.compareTo(DBM_DURATION) < 0) {
+      reasons.add("duration " + format(duration) + " < 24h");
     }
     if (!dedicatedMachine()) {
       reasons.add(

@@ -39,6 +39,10 @@
 #   a PID that is not alive. Missing or unreadable owner file, another host, another PID kind or an
 #   unknown liveness: not stale. The acquirer then waits (bounded) and fails with a message naming
 #   the owner and the manual removal (rm -rf <dir>, after checking that the owner is gone).
+# - A holder that died between writing the temporary owner file and renaming it leaves only
+#   owner.json.tmp-<token>. When owner.json is missing and exactly one such file is complete (its
+#   token is the suffix), it is the owner file: a dead PID of this host makes the lock stale, a live
+#   one is a holder that is still starting. A partly written file is not readable (held).
 # - A stale lock is renamed to <name>.reap.<random> first and deleted only when the renamed owner
 #   file still has the judged token (otherwise it is moved back).
 #
@@ -120,11 +124,28 @@ json_get() {
     tr -d '\r' | sed -e 's/[[:space:]]*,[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/'
 }
 
+# owner_file <lock dir>: prints owner.json, or else the one temporary owner file of a holder that
+# died before the rename (owner.json.tmp-<token>); 1 when there is neither or more than one.
+owner_file() {
+  local f found=''
+  if [[ -f "$1/$OWNER_FILE" ]]; then
+    printf '%s' "$1/$OWNER_FILE"
+    return 0
+  fi
+  for f in "$1/$OWNER_FILE".tmp-*; do
+    [[ -f "$f" ]] || continue
+    [[ -z "$found" ]] || return 1
+    found=$f
+  done
+  [[ -n "$found" ]] || return 1
+  printf '%s' "$found"
+}
+
 # read_owner <lock dir>: sets O_TOKEN O_PID O_KIND O_HOST O_START O_PURPOSE; 1 when not usable.
 read_owner() {
-  local file=$1/$OWNER_FILE
+  local file
   O_TOKEN='' O_PID='' O_KIND='' O_HOST='' O_START='' O_PURPOSE=''
-  [[ -f "$file" ]] || return 1
+  file=$(owner_file "$1") || return 1
   O_TOKEN=$(json_get "$file" token)
   O_PID=$(json_get "$file" pid)
   O_KIND=$(json_get "$file" pid_kind)
@@ -133,6 +154,8 @@ read_owner() {
   O_PURPOSE=$(json_get "$file" purpose)
   [[ -n "$O_TOKEN" && "$O_PID" =~ ^[0-9]+$ && -n "$O_HOST" ]] || return 1
   [[ "$O_KIND" == windows || "$O_KIND" == posix ]] || return 1
+  # A temporary owner file counts only when it is complete: its token is its own suffix.
+  [[ "$file" == "$1/$OWNER_FILE" || "$file" == "$1/$OWNER_FILE.tmp-$O_TOKEN" ]] || return 1
 }
 
 # judge <lock dir>: sets VERDICT (free, held, stale), REASON and the O_* owner fields.

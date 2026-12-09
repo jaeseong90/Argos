@@ -76,6 +76,11 @@ public enum ErrorCode {
    * encrypted it is not loaded (a key rotation or a restore without the key, 16 §8.3; WO-25).
    */
   SECRET_UNAVAILABLE(409, "The secret is unavailable; check the master key configuration"),
+  /**
+   * The resource changed since the client read it: the request named an older {@code version}
+   * (optimistic locking of topology maps and facility objects, docs/25 section 1).
+   */
+  VERSION_CONFLICT(409, "The resource changed since it was read; reload and try again"),
 
   /** The request body has a media type the endpoint does not accept. */
   UNSUPPORTED_MEDIA_TYPE(415, "The media type is not supported"),

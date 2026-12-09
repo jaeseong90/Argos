@@ -185,3 +185,18 @@
   padding: 0;
   list-style: none;
 }
+
+/* Screen-level states (visual language v2 round 2, docs/15 §13.2 "빈·로딩"): an empty, error or
+   loading block standing straight on the screen's grey canvas (a child of the screen's root) is a
+   card like the panels around it, so it never floats as bare text or bare bars. States inside a
+   card, a table or a panel keep no frame. */
+.argos-shell__content > * > .state {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.argos-shell__content > * > .state--loading {
+  padding: var(--space-3) var(--space-4);
+}

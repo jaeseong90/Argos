@@ -2,12 +2,13 @@
 //
 // Shell of every authenticated screen (docs/15 §3): top bar, side menu, notices, filter chips and
 // the screen. With ?kiosk=1 the kiosk layout replaces it on the screens that support it (overview,
-// dashboard, active; docs/15 §3.4). AppLayout and GlobalLayout below it add the application
-// context (docs/15 §3.1).
+// dashboard, active; docs/15 §3.4); the wall display (TV) mode of user-defined dashboards shows the
+// screen alone (docs/25 §4.2). AppLayout and GlobalLayout below it add the application context
+// (docs/15 §3.1).
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 
 import { getApp, type App } from '../api/apps';
 import { isApiError } from '../api/errors';
@@ -21,6 +22,7 @@ import { AlertSoundController, KioskSoundBadge } from '../features/alerts/sound'
 import { useSecondsSinceMessage } from '../realtime/hooks';
 import { useAuthStore } from '../state/authStore';
 import { rememberRecentApp } from '../state/preferences';
+import { useWallDisplayTheme } from '../state/theme';
 import { useUiStore } from '../state/uiStore';
 import { useClock } from '../state/useTimeRange';
 import { useUrlState } from '../state/useUrlState';
@@ -29,7 +31,7 @@ import { FilterLabelProvider } from './filterLabels';
 import { shellLiveSubscription, useShellLiveSubscription } from './liveStatus';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
 import { UrlFilterChips, UrlNotices } from './Notices';
-import { kioskApplies, screenById } from './screens';
+import { kioskApplies, screenById, tvApplies } from './screens';
 import { SideMenu } from './SideMenu';
 import { TopBar, useApps } from './TopBar';
 import './shell.css';
@@ -107,8 +109,12 @@ function KioskBadge() {
   );
 }
 
-/** Kiosk layout (F-U21, docs/15 §3.4): no top bar or menu, the badge and the screen only. */
+/**
+ * Kiosk layout (F-U21, docs/15 §3.4): no top bar or menu, the badge and the screen only. Dark
+ * unless the viewer fixed a theme (wall display, docs/15 §13.2).
+ */
 export function KioskLayout() {
+  useWallDisplayTheme();
   return (
     <div className="argos-kiosk" data-testid="app-shell" data-kiosk="1">
       <KioskBadge />
@@ -119,9 +125,26 @@ export function KioskLayout() {
   );
 }
 
+/**
+ * Wall display (TV) layout (docs/25 §4.2, ADR-0011 C-322): no top bar, menu or notices; the
+ * dashboard draws its own corner bar (clock, last update, disconnection band). Dark unless the
+ * viewer fixed a theme (wall display, docs/15 §13.2).
+ */
+export function TvLayout() {
+  useWallDisplayTheme();
+  return (
+    <div className="argos-tv" data-testid="app-shell" data-tv="1">
+      <main id="argos-main" className="argos-tv__content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
 export function Shell() {
   const { t } = useTranslation(['common', 'shell']);
   const { state } = useUrlState();
+  const location = useLocation();
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const screen = useCurrentScreen();
   // ?kiosk=1 on a screen without kiosk support (statistics, administration, ...) is ignored: the
@@ -131,6 +154,9 @@ export function Shell() {
   useShellLiveSubscription(
     shellLiveSubscription({ screen, appId, live: state.live, kiosk, env: state.env }),
   );
+  if (tvApplies(location.search, screen)) {
+    return <TvLayout />;
+  }
   if (kiosk) {
     return (
       <>

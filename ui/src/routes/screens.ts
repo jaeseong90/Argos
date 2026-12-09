@@ -53,6 +53,14 @@ import {
   XLogQ,
   type UrlSchema,
 } from '../state/urlState';
+import {
+  CustomDashboardQ,
+  FacilityQ,
+  FacilityRackQ,
+  FacilityRoomQ,
+  TopologyQ,
+  TvQ,
+} from '../state/viewsUrlState';
 
 import type { Area } from './areas';
 
@@ -117,6 +125,12 @@ export type ScreenLabel =
   | 'networkInterface'
   | 'networkTraps'
   | 'networkProfiles'
+  | 'networkTopology'
+  | 'networkTopologyMap'
+  | 'networkFacility'
+  | 'networkFacilityRoom'
+  | 'networkFacilityRack'
+  | 'tvDashboards'
   | 'adminNetwork';
 
 /**
@@ -198,12 +212,26 @@ export const SCREENS: readonly ScreenDef[] = [
         (m) => m.CustomDashboardsPage,
       ),
   },
+  // The wall display rotation (docs/25 §4.2, ADR-0011 C-322): the shell is hidden (TvLayout).
+  {
+    id: 'dashboards-tv',
+    path: 'dashboards/tv',
+    scope: 'global',
+    label: 'tvDashboards',
+    schema: TvQ,
+    area: 'dashboards',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/custom-dashboards/TvBoard').then((m) => m.TvRotationPage),
+  },
   {
     id: 'custom-dashboard',
     path: 'dashboards/:dashboardId',
     scope: 'global',
     label: 'customDashboard',
-    schema: CommonQ,
+    schema: CustomDashboardQ,
     area: 'dashboards',
     menu: false,
     permission: 'view',
@@ -748,6 +776,74 @@ export const SCREENS: readonly ScreenDef[] = [
     unusedControls: NO_SCOPE,
     load: () => import('../features/network/ProfilesPage').then((m) => m.ProfilesPage),
   },
+  // Topology map and facility views (docs/25 §5, ADR-0011 C-322): tabs of the Network screen (no
+  // menu line of their own, the 1366 × 768 menu rule of C-307 NDM-UI (1)). The current state with a
+  // 15-second refresh: no time range, environment or kind.
+  {
+    id: 'network-topology',
+    path: 'network/topology',
+    scope: 'global',
+    label: 'networkTopology',
+    schema: TopologyQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/topology/TopologyPage').then((m) => m.TopologyPage),
+  },
+  {
+    id: 'network-topology-map',
+    path: 'network/topology/:mapId',
+    scope: 'global',
+    label: 'networkTopologyMap',
+    schema: TopologyQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/topology/TopologyPage').then((m) => m.TopologyPage),
+  },
+  {
+    id: 'network-facility',
+    path: 'network/facility',
+    scope: 'global',
+    label: 'networkFacility',
+    schema: FacilityQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/facility/FacilityPage').then((m) => m.FacilityPage),
+  },
+  {
+    id: 'network-facility-room',
+    path: 'network/facility/rooms/:roomId',
+    scope: 'global',
+    label: 'networkFacilityRoom',
+    schema: FacilityRoomQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/facility/RoomPage').then((m) => m.RoomPage),
+  },
+  {
+    id: 'network-facility-rack',
+    path: 'network/facility/racks/:rackId',
+    scope: 'global',
+    label: 'networkFacilityRack',
+    schema: FacilityRackQ,
+    area: 'infrastructure',
+    menu: false,
+    permission: 'view',
+    owner: 'C-322',
+    unusedControls: NO_SCOPE,
+    load: () => import('../features/facility/RackPage').then((m) => m.RackPage),
+  },
   // Application screens (AppLayout, /apps/:appId/...).
   {
     id: 'dashboard',
@@ -1023,6 +1119,21 @@ const KIOSK_SCREEN_IDS: ReadonlySet<string> = new Set(['overview', 'dashboard', 
  */
 export function kioskApplies(kiosk: boolean, screen: ScreenDef | null): boolean {
   return kiosk && screen !== null && KIOSK_SCREEN_IDS.has(screen.id);
+}
+
+/**
+ * True when the wall display (TV) layout applies (docs/25 §4.2, ADR-0011 C-322): the rotation
+ * screen always, one user-defined dashboard with `?tv=1`. Unlike the kiosk it changes nothing of
+ * the session: a signed-out wall display gets the sign-in page and comes back to the same address.
+ */
+export function tvApplies(search: string, screen: ScreenDef | null): boolean {
+  if (screen === null) {
+    return false;
+  }
+  if (screen.id === 'dashboards-tv') {
+    return true;
+  }
+  return screen.id === 'custom-dashboard' && new URLSearchParams(search).get('tv') === '1';
 }
 
 /** The URL path of an app screen (`/apps/3/xlog`) or a global one (`/overview`). */

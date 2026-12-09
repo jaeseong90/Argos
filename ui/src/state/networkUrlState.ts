@@ -144,10 +144,13 @@ export type AdminNetworkTab = (typeof ADMIN_NETWORK_TABS)[number];
 
 /**
  * Administration › Network devices `/admin/network`: the tab and the device whose form is open
- * (`edit`: a device id, so the device page's settings tab links straight to its form).
+ * (`edit`: a device id, so the device page's settings tab links straight to its form), and the
+ * registration form to open (`register`: an address to fill in, or 1 for an empty form; the
+ * topology map's shortcut for a neighbour Argos does not monitor, ADR-0011 C-322).
  */
 export const AdminNetworkQ = {
   ...CommonQ,
   tab: enumField('tab', ADMIN_NETWORK_TABS, 'devices'),
   edit: stringField('edit', z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)),
+  register: stringField('register', z.string().regex(/^(1|[0-9a-fA-F:.]{2,45})$/)),
 } as const satisfies UrlSchema;

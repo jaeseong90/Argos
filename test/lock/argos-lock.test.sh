@@ -7,7 +7,8 @@
 # the owner file, run/acquire/release, the stale rule (only a dead PID of this host and PID kind),
 # never deleting another run's lock (live owner, no owner file, another host), the bounded wait
 # with the owner and the manual removal in the message, nesting through ARGOS_LOCK_TOKEN_<NAME>,
-# and an owner file in the format of ui/e2e/stack/lock.ts. Runs on Linux, macOS and Git Bash.
+# an owner file in the format of ui/e2e/stack/lock.ts, and a holder that died before renaming its
+# temporary owner file. Runs on Linux, macOS and Git Bash.
 #   bash test/lock/argos-lock.test.sh   (also run by .github/scripts/test/run-all.sh)
 set -euo pipefail
 
@@ -102,6 +103,28 @@ expect_exit 0 "acquire reaps the stale lock and prints its own token" token_is "
 expect_exit 0 "release with the own token deletes the lock" bash "$lock" release server-it --token "${token:-none}"
 expect_exit 1 "the lock is gone after the release" has_dir
 expect_exit 0 "release of a lock that is not held is a no-op" bash "$lock" release server-it --token x
+
+# A holder that died between writing owner.json.tmp-<token> and the rename (2026-12-09): only the
+# complete temporary file is the owner file; a dead PID is stale, a live one is held.
+plant_tmp() { # plant_tmp <host> <kind> <pid> <token> [file suffix]
+  plant "$1" "$2" "$3" "$4"
+  mv "$dir/owner.json" "$dir/owner.json.tmp-${5:-$4}"
+}
+plant_tmp "$host" "$kind" "$gone" dead-tmp
+expect_exit 3 "a lock with only the temporary owner file of a dead PID is stale" bash "$lock" status server-it
+token=$(bash "$lock" acquire server-it --purpose "takes the half-written stale lock" --pid $$ --wait-seconds 0 2>/dev/null) || token=
+expect_exit 0 "acquire reaps the lock with only a dead temporary owner file and takes it" token_is "${token:-none}"
+expect_exit 0 "release of the taken lock" bash "$lock" release server-it --token "${token:-none}"
+plant_tmp "$host" "$kind" "$live" live-tmp
+expect_exit 1 "a lock with only the temporary owner file of a live PID is held" bash "$lock" status server-it
+expect_output "PID $live ($kind)" "the message names the starting owner from its temporary file" \
+  bash "$lock" acquire server-it --purpose t --pid $$ --wait-seconds 0
+plant_tmp "$host" "$kind" "$gone" inner-token other-suffix
+expect_exit 1 "a temporary owner file whose token is not its suffix is not readable (held)" bash "$lock" status server-it
+plant_tmp "$host" "$kind" "$gone" first-tmp
+cp "$dir/owner.json.tmp-first-tmp" "$dir/owner.json.tmp-second-tmp"
+expect_exit 1 "two temporary owner files are not readable (held)" bash "$lock" status server-it
+expect_exit 0 "the lock with two temporary files is still there" has_dir
 
 # Never stale: no owner file, another host, another PID kind (even with a dead PID).
 rm -rf "$dir" && mkdir -p "$dir"

@@ -45,6 +45,11 @@ Why these and no others (checked for the 2026-11 dependency set of the server):
   PerfMark, the Prometheus Java client and SNMP4J (in its release distribution). ClickHouse Java, Guava, Gson, HikariCP, Bucket4j,
   RoaringBitmap, lz4-java, SnakeYAML, Flyway and proto-google-common-protos
   (googleapis/sdk-platform-java) have none at the bundled tags.
+- The AWS SDK for Java v2 modules of CloudWatch collection (docs/21 section 5.4: `cloudwatch`,
+  `rds`, `sts`, `url-connection-client` and their `software.amazon.awssdk` dependencies,
+  including the relocated `third-party-jackson-core` and `third-party-jackson-dataformat-cbor`,
+  all Apache-2.0) carry their `META-INF/NOTICE.txt` and `META-INF/LICENSE.txt`; nothing is
+  added here.
 - Netty's NOTICE names third-party code it contains. The texts of the components under a license
   other than Apache-2.0 or public domain that the shipped Netty modules contain (SLF4J, Webbit,
   jbzip2, libdivsufsort, jfastlz, hyper-hpack, nghttp2) are appended to the Netty NOTICE.

@@ -4,6 +4,7 @@ package io.argos.server.dbm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.argos.server.auth.AuthTestProperties;
+import io.argos.server.dbm.text.SqlSignatures;
 import io.argos.server.entity.api.DatabaseIdentity;
 import io.argos.server.integrations.spi.TargetInfo;
 import io.argos.server.integrations.spi.dbm.ActivitySnapshot;
@@ -196,7 +197,8 @@ class DbmCoreTest {
   @Test
   @DisplayName(
       "T-SV-157d plan cost change: the first plan of a query is the baseline; a new plan costing"
-          + " at least twice the cheapest one adds 1 to db_plan_cost_regressions, once")
+          + " at least twice the cheapest one adds 1 to db_plan_cost_regressions and writes the"
+          + " tagged db_plan_cost_change_ratio (ADR-0011 C-323), once")
   void planRegression() {
     String text = "SELECT * FROM orders WHERE customer_id = 5";
     String cheap =
@@ -221,6 +223,93 @@ class DbmCoreTest {
               assertThat(p.value()).isEqualTo(1.0);
               assertThat(p.entityId()).isEqualTo(77L);
             });
+    assertThat(points)
+        .filteredOn(p -> p.name().equals("db_plan_cost_change_ratio"))
+        .singleElement()
+        .satisfies(
+            p -> {
+              assertThat(p.value()).isEqualTo(2.5);
+              assertThat(p.labels())
+                  .containsEntry("db_entity", "77")
+                  .containsKey("query_signature")
+                  .doesNotContainKey("database");
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-422 plan cost change series (ADR-0011 C-323): the ratio point carries the query"
+          + " signature, the database of the query's statistics and the entity; the statistics"
+          + " polls of the next hour write 0 for it (so the alert resolves), later ones nothing")
+  void planChangeTail() {
+    String text = "SELECT * FROM orders WHERE customer_id = 5";
+    core.queryStats(target, new QueryStatPoll(T0, null, List.of(row("q1", text, 1, 1)), false));
+    String cheap =
+        "[{\"Plan\": {\"Node Type\": \"Index Scan\", \"Relation Name\": \"orders\","
+            + " \"Total Cost\": 10, \"Plan Rows\": 3}}]";
+    String scan =
+        "[{\"Plan\": {\"Node Type\": \"Seq Scan\", \"Relation Name\": \"orders\", \"Total"
+            + " Cost\": 300, \"Plan Rows\": 3}}]";
+    core.plan(
+        target, new PlanSample(T0, "q1", text, PlanFormat.POSTGRESQL_JSON, cheap, null, 10.0, 3.0));
+    core.plan(
+        target, new PlanSample(T0, "q1", text, PlanFormat.POSTGRESQL_JSON, scan, null, 300.0, 3.0));
+    List<MetricPoint> ratio =
+        points.stream().filter(p -> p.name().equals("db_plan_cost_change_ratio")).toList();
+    assertThat(ratio)
+        .singleElement()
+        .satisfies(
+            p -> {
+              assertThat(p.value()).isEqualTo(30.0);
+              assertThat(p.labels())
+                  .containsEntry("database", "shop")
+                  .containsEntry("db_entity", "77");
+            });
+    String signature = ratio.get(0).labels().get("query_signature");
+    assertThat(signature)
+        .isEqualTo(SqlSignatures.format(core.known(target.id()).iterator().next().signature()));
+    points.clear();
+    core.queryStats(
+        target,
+        new QueryStatPoll(T0.plusSeconds(600), null, List.of(row("q1", null, 2, 2)), false));
+    assertThat(points)
+        .filteredOn(p -> p.name().equals("db_plan_cost_change_ratio"))
+        .singleElement()
+        .satisfies(
+            p -> {
+              assertThat(p.value()).isZero();
+              assertThat(p.labels()).containsEntry("query_signature", signature);
+            });
+    points.clear();
+    core.queryStats(
+        target,
+        new QueryStatPoll(T0.plusSeconds(4_000), null, List.of(row("q1", null, 3, 3)), false));
+    assertThat(points).noneMatch(p -> p.name().equals("db_plan_cost_change_ratio"));
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-423 replication roles (ADR-0011 C-323): the first role is the baseline (0), a change"
+          + " writes db_role_changes 1 with the new role, the next cycles 0; standby and"
+          + " secondary read as replica, an unknown role is ignored")
+  void roleChanges() {
+    core.role(target, "primary", null, T0);
+    core.role(target, "master", null, T0.plusSeconds(60));
+    core.role(target, "standby", 900L, T0.plusSeconds(120));
+    core.role(target, "secondary", 900L, T0.plusSeconds(180));
+    core.role(target, "resolving", 900L, T0.plusSeconds(240));
+    assertThat(points)
+        .filteredOn(p -> p.name().equals("db_role_changes"))
+        .extracting(p -> p.labels().get("role") + "=" + (int) p.value())
+        .containsExactly("primary=0", "primary=0", "replica=1", "replica=0");
+    assertThat(points)
+        .filteredOn(p -> p.name().equals("db_role_changes"))
+        .allSatisfy(
+            p -> {
+              assertThat(p.entityId()).isEqualTo(77L);
+              assertThat(p.labels()).containsEntry("db_entity", "77");
+            });
+    assertThat(core.lastRole(target.id())).isEqualTo("replica");
   }
 
   @Test

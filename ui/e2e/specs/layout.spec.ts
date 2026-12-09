@@ -5,7 +5,7 @@
 // (document scrollWidth <= clientWidth). Placeholders show the route-pending empty state and no data.
 import { t } from '../fixtures/i18n';
 import { expect, test } from '../fixtures/stack';
-import { expectShell, horizontalOverflow } from '../fixtures/ui';
+import { expectRouteFrame, horizontalOverflow } from '../fixtures/ui';
 
 import { routePath, SHELL_ROUTES } from './routes';
 
@@ -31,7 +31,7 @@ for (const role of ['viewer', 'operator', 'admin', 'anonymous'] as const) {
           } else if (route.role === 'anonymous') {
             await expect(page.getByTestId('login-form')).toBeVisible();
           } else {
-            await expectShell(page);
+            await expectRouteFrame(page, route.pattern);
             if (route.kind === 'placeholder') {
               await expect(page.getByTestId('route-pending'), path).toBeVisible();
             }

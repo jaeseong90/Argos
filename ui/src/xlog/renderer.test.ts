@@ -960,19 +960,21 @@ describe('colour mappings (docs/05 §2.1: status / instance / top N services)', 
 });
 
 describe('overlay colours (ADR-0010 C-271)', () => {
-  it("keeps the light theme's overlay exactly as before the themes", () => {
+  // Pinned to the light palette of the visual language v2 (ADR-0011 C-324): the overlay chrome
+  // follows the light tokens; the point colours (--point-*) did not change.
+  it("keeps the light theme's overlay on the light palette (C-324)", () => {
     expect(LIGHT_OVERLAY_COLORS).toEqual({
-      axisText: '#6b7280',
-      grid: '#eceef1',
-      axis: '#c3c7cf',
+      axisText: '#6b7385',
+      grid: '#edf0f4',
+      axis: '#c5cbd6',
       threshold: '#d97706',
       labelPlate: 'rgba(255, 255, 255, 0.85)',
-      selectionFill: 'rgba(47, 111, 235, 0.12)',
-      selectionStroke: '#2f6feb',
+      selectionFill: 'rgba(43, 103, 238, 0.12)',
+      selectionStroke: '#2b67ee',
       hover: '#111827',
-      outageFill: 'rgba(139, 146, 156, 0.16)',
-      outageHatch: '#8b929c',
-      bandFill: 'rgba(47, 111, 235, 0.1)',
+      outageFill: 'rgba(138, 147, 161, 0.16)',
+      outageHatch: '#8a93a1',
+      bandFill: 'rgba(43, 103, 238, 0.1)',
     });
   });
 

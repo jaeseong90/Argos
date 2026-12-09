@@ -234,6 +234,12 @@
     "updated": "{{ago}} 갱신",
     "refreshError": "목록을 갱신하지 못해 마지막 데이터를 보여 줍니다."
   },
+  "sections": {
+    "label": "네트워크 구역",
+    "devices": "장비",
+    "topology": "토폴로지",
+    "facility": "전산실"
+  },
   "device": {
     "back": "네트워크 장비",
     "facts": "장비 정보",
@@ -263,6 +269,11 @@
     "counterBits": "{{bits}}비트",
     "teams": "팀",
     "traps": "이 장비의 트랩",
+    "viewOnMap": "지도에서 보기",
+    "rack": "랙",
+    "rackUnits": "U{{start, number}}–U{{end, number}}",
+    "rackUnit": "U{{start, number}}",
+    "notInRack": "랙에 배치하지 않음",
     "collectionFailing": "수집 실패",
     "collectionWarning": "수집 문제",
     "moreItems_other": "외 {{count, number}}개 항목",

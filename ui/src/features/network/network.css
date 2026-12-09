@@ -53,10 +53,11 @@
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--color-bg);
+  box-shadow: var(--shadow-card);
   color: var(--color-text);
   font: inherit;
   text-align: start;
@@ -76,18 +77,23 @@ button.ndm-tile:focus-visible {
 }
 
 button.ndm-tile[aria-pressed='true'] {
-  box-shadow: inset 0 -3px 0 var(--color-primary);
+  box-shadow:
+    inset 0 -3px 0 var(--color-primary),
+    var(--shadow-card);
 }
 
+/* The key-figure type of v2 (docs/15 §13.2): label 13px 600, value 26px 700 tabular. */
 .ndm-tile__label {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .ndm-tile__value {
-  font-size: 24px;
-  font-weight: 600;
+  font-size: var(--fs-kpi);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
@@ -120,9 +126,9 @@ button.ndm-tile[aria-pressed='true'] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--status-down-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--status-down-bg);
 }
 
@@ -218,6 +224,18 @@ button.ndm-tile[aria-pressed='true'] {
   display: inline-flex;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* Where the device is mounted (docs/25 §3.4): one line per place. */
+.ndm-rack-places {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ndm-rack-place {
+  overflow-wrap: anywhere;
 }
 
 .ndm-teams {
@@ -587,4 +605,38 @@ button.ndm-tile[aria-pressed='true'] {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* Section tabs of the Network screens (Devices, Topology, Facility). */
+.network-sections {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.network-sections__link {
+  display: inline-block;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.network-sections__link:hover {
+  color: var(--color-text);
+}
+
+.network-sections__link[aria-current='page'] {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.network-sections__link:focus-visible {
+  outline: 3px solid var(--color-selected);
+  outline-offset: -3px;
 }

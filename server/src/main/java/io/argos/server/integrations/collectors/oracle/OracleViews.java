@@ -24,6 +24,9 @@ import java.util.TreeMap;
 public final class OracleViews {
   private OracleViews() {}
 
+  /** The views that exist from 12.2 on (index usage tracking). */
+  public static final Set<String> FROM_12_2 = Set.of("V$INDEX_USAGE_INFO", "DBA_INDEX_USAGE");
+
   /**
    * The dynamic performance views (public synonyms {@code V$x} of {@code SYS.V_$x}) with what they
    * are read for.
@@ -46,7 +49,10 @@ public final class OracleViews {
               Map.entry("V$RESOURCE_LIMIT", "sessions and processes against their limits"),
               Map.entry("V$SGA", "SGA size"),
               Map.entry("V$PGASTAT", "PGA allocated"),
-              Map.entry("V$DATAGUARD_STATS", "transport and apply lag on a standby")));
+              Map.entry("V$DATAGUARD_STATS", "transport and apply lag on a standby"),
+              Map.entry(
+                  "V$INDEX_USAGE_INFO",
+                  "whether index usage tracking is on and how it samples (12.2 and later)")));
 
   /** The dictionary views with what they are read for. */
   public static final Map<String, String> DICTIONARY_VIEWS =
@@ -56,7 +62,10 @@ public final class OracleViews {
               Map.entry("DBA_IND_COLUMNS", "index key columns"),
               Map.entry("DBA_CONSTRAINTS", "which index enforces a primary key"),
               Map.entry("DBA_TABLESPACES", "block size of each tablespace"),
-              Map.entry("DBA_TABLESPACE_USAGE_METRICS", "tablespace use")));
+              Map.entry("DBA_TABLESPACE_USAGE_METRICS", "tablespace use"),
+              Map.entry(
+                  "DBA_INDEX_USAGE",
+                  "index use counts of index usage tracking (12.2 and later, part of no pack)")));
 
   /**
    * Views every account can read (no grant needed); {@code PRODUCT_COMPONENT_VERSION} is read by

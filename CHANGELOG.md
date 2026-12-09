@@ -13,6 +13,55 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Network topology map and server-room views (docs/25, ADR-0011 C-322). The Network screen gets
+  Topology and Facility tabs. The topology map (`GET /api/v1/network/topology`) draws physical links
+  from LLDP and CDP neighbours, merged from both ends, with one-sided links, parallel bundles,
+  unmanaged neighbours and operator-defined dependencies; a link shows down, high utilisation
+  (threshold 50 to 99 percent, default 80) or ok from the interface state and rates, never by colour
+  alone. Saved maps (up to 100) keep their scope and node positions with optimistic versions (409
+  `version_conflict`); devices a viewer may not see are left out and only counted. The server-room
+  view models sites, rooms on a grid, racks (1 to 60U) with structures and rack items (U position,
+  face, linked device, host or database) with live status and metrics, a port panel, a locate API
+  and a CSV import of up to 2,000 rows with a dry run. Four dashboard widgets (`network_topology`,
+  `facility_room`, `facility_rack`, `status_grid`, the last backed by `GET /api/v1/status-grid`) and
+  a TV mode (`?tv=1`, `/dashboards/tv?ids=&interval=`) for wall displays. Reading needs a viewer,
+  editing an operator; changes are audited (`TOPOLOGY_MAP_CHANGED`, `FACILITY_CHANGED`,
+  `FACILITY_IMPORTED`). New tables (PG V040).
+- Database Monitoring v1 completion (ADR-0011 C-323). Replication roles (`db_role`: primary,
+  replica, writer, reader) for PostgreSQL, MySQL, SQL Server and Oracle, with role changes
+  (failovers) as events that survive a server restart; clusters expand to their members in the
+  database list. Six alert templates (replication stopped; SQL Server database state, availability
+  group health and failover, blocked processes and failed auto-parameterisation; role change; new
+  high-impact recommendation) and a recommended-rules endpoint (`GET` and `POST .../apply` under
+  `/api/v1/admin/databases/recommended-rules`). Plan cost change alerts per query signature with a
+  link to the query. Index recommendations: SQL Server missing indexes, PostgreSQL missing
+  indexes behind expensive sequential scans, Oracle 12.2+ unused indexes. MySQL JSON plan format 2.
+  Screens: an events tab (role changes, plan cost changes, cloud events), top queries grouped by up
+  to three tags, caller services with request rate, error rate, latency and recent deploys, a sample
+  explorer with facets, a SQL Server deadlock graph with an equivalent table, and a recommendations
+  tab that is always shown. New tables (PG V041).
+- CloudWatch collection for Amazon RDS and Aurora databases (docs/21 section 5.4). A database
+  target of variant `aws_rds` or `aws_aurora` takes a `cloudwatch` object: an IAM access key
+  (`access_key`, the secret access key write-only in a master key envelope, never in an answer, an
+  audit row or a log line, the key id shown masked) or the server's instance profile or container
+  credentials (`instance_role`, only when chosen), an optional role to assume with an external id,
+  the RDS instance identifier and the interval (60 to 3600 seconds, default 60). The server reads
+  the AWS/RDS metrics (CPU, freeable memory, swap, disk queue depth, free storage, IOPS, latency,
+  throughput, network, connections, replica lag, burst and CPU credits, transaction IDs, Aurora
+  cluster volume) with `GetMetricData` into the generic metric store as `aws_rds_*` of the database
+  entity, and the RDS events with `DescribeEvents` as Database Monitoring events (`type=aws_event`
+  with category and message, Multi-AZ failovers included). It calls only the AWS endpoints of the
+  target's region, only read operations, through the configured proxy. Failures show as the
+  `cloudwatch` item of the collection status with a reason code and a hint (missing permissions
+  named). `POST /admin/integrations/targets/test-cloudwatch` tests access before saving (caller
+  identity, instance, one metric, events). New settings `argos.integrations.cloudwatch.enabled`,
+  `.max-metrics-per-day` (default 1,000,000), `.max-metrics-per-target-per-day` (default 50,000),
+  `.proxy`, `.connect-timeout` and `.request-timeout`; new table `integration_cloudwatch` (V042).
+  Two managed database recommendations (`disk_queue_depth`, `low_storage`) and two manual alert
+  templates (`db_aws_resources`: CPU, freeable memory and free storage; `db_aws_events`: failover,
+  failure and low storage events). The server bundles the AWS SDK for Java v2 (Apache-2.0): the
+  CloudWatch, RDS and STS clients on the JDK HTTP client.
+
 - Notification channels for Microsoft Teams, Telegram, SNMP traps and templated webhooks
   (ADR-0011 C-315 to C-318). Teams receives an Adaptive Card 1.4 (title colored by severity,
   facts, up to 10 alert lines, buttons to open and acknowledge, at most 28 KB). Telegram sends
@@ -1907,6 +1956,14 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   still run an older version) and `--rollback`.
 ### Changed
 
+- Visual language v2 for every screen (docs/15 section 13.2, ADR-0011 C-324): a new light palette
+  (white cards on a blue-grey canvas, one brand blue, eight chart colours checked for contrast and
+  neighbour hue) and a control-room navy dark theme, a Korean-first font stack that uses Pretendard,
+  Apple SD Gothic Neo, Noto Sans KR or Malgun Gothic when installed (no font is bundled or
+  downloaded), uniform 44px panel header bands, one-line summary strips instead of loose text rows,
+  a light fill under one- and two-line time series, screen titles at 20px and key figures at 26px,
+  and wall displays (kiosk and TV mode) that open dark when the theme follows the system. Data,
+  behaviour, links and the XLog point and step colours are unchanged.
 - Notification destinations: the allowed private ranges are now `argos.alert.allow-cidrs`, for
   every channel type including SNMP receivers (ADR-0011 C-316). `argos.alert.webhook.allow-cidrs`
   still applies together with it and logs one warning at start; rename it. An unknown channel
@@ -2216,6 +2273,12 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- Network device and interface availability over 7 and 30 days was always empty: the query passed
+  the window as its step, which the metric store does not support. It now uses the automatic step,
+  and a failing availability query logs one WARN a minute.
+- A working-tree lock (`test/lock/argos-lock.sh`, `ui/e2e/stack/lock.ts`) whose holder died between
+  writing its temporary owner file and renaming it blocked every waiter until the wait ran out. Such
+  a lock is now judged by that file: stale when its PID is dead.
 - Heap dumps could not be stored by a server running from the container image: the default
   directory `data/artifacts` resolved against the read-only working directory `/opt/argos`, so the
   server logged "The heap dump directory could not be prepared" at start and refused uploads. The

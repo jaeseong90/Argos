@@ -212,14 +212,29 @@ public class AlertRuleRepository {
    * appId} is null), deleted ones included (a deleted default rule is not created again).
    */
   public boolean templateRuleExists(Integer appId, String templateKey, String metric) {
+    return templateRuleExists(appId, templateKey, metric, null);
+  }
+
+  /**
+   * Whether a rule of the template part exists (deleted ones included); a {@code metric_query} part
+   * is told apart from the template's other parts by its query's metric name (ADR-0011 C-323:
+   * templates with several metric query parts).
+   *
+   * @param queryName the part's query metric, or null when the part is not a metric query
+   */
+  public boolean templateRuleExists(
+      Integer appId, String templateKey, String metric, String queryName) {
     Integer n =
         jdbc.queryForObject(
             "SELECT count(*) FROM argos.alert_rules WHERE app_id IS NOT DISTINCT FROM ?"
-                + " AND template_key = ? AND spec->>'metric' = ?",
+                + " AND template_key = ? AND spec->>'metric' = ?"
+                + " AND (CAST(? AS text) IS NULL OR spec->'query'->>'name' = ?)",
             Integer.class,
             appId,
             templateKey,
-            metric);
+            metric,
+            queryName,
+            queryName);
     return n != null && n > 0;
   }
 

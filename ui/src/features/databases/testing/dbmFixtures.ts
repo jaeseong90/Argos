@@ -398,6 +398,7 @@ export function deadlockAnswer(
         text: null,
       },
     ],
+    graph: null,
     ...overrides,
   };
 }
@@ -484,6 +485,9 @@ export function summaryRow(
     connection_usage: null,
     collection_status: 'warning',
     calling_services: 3,
+    replication_role: null,
+    role_changed_at: null,
+    cluster_entity_id: null,
     ...overrides,
   };
 }

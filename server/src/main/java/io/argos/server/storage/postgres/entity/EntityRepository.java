@@ -477,6 +477,11 @@ public class EntityRepository implements EntityStore {
                 m);
             jdbc.update(
                 "UPDATE argos.entity_aliases SET entity_id = ? WHERE entity_id = ?", entityId, m);
+            // Rack items follow the merge (V040; the delete trigger would mark them deleted).
+            jdbc.update(
+                "UPDATE argos.facility_rack_items SET entity_id = ? WHERE entity_id = ?",
+                entityId,
+                m);
             jdbc.update(DELETE_ENTITY, m);
           }
           jdbc.update(

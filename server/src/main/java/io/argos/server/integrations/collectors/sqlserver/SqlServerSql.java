@@ -322,7 +322,8 @@ final class SqlServerSql {
               + " RTRIM(pc.counter_name), RTRIM(pc.instance_name), pc.cntr_value"
               + " FROM sys.dm_os_performance_counters AS pc WHERE"
               + " (pc.object_name LIKE N'%:SQL Statistics%' AND pc.counter_name IN"
-              + " (N'Batch Requests/sec', N'SQL Compilations/sec', N'SQL Re-Compilations/sec'))"
+              + " (N'Batch Requests/sec', N'SQL Compilations/sec', N'SQL Re-Compilations/sec',"
+              + " N'Failed Auto-Params/sec'))"
               + " OR (pc.object_name LIKE N'%:General Statistics%' AND pc.counter_name IN"
               + " (N'User Connections', N'Processes blocked', N'Logins/sec'))"
               + " OR (pc.object_name LIKE N'%:Buffer Manager%' AND pc.counter_name IN"
@@ -401,6 +402,39 @@ final class SqlServerSql {
   /** Always On availability databases with the secondary lag (2016 and later). */
   static final FixedSql AVAILABILITY_LAG =
       FixedSql.of(AVAILABILITY_HEAD + "drs.secondary_lag_seconds" + AVAILABILITY_TAIL);
+
+  /**
+   * The synchronization health of each availability group as the local replica sees it (0 not
+   * healthy, 1 partially healthy, 2 healthy; a rollup of its replicas): every group with a replica
+   * on this instance.
+   */
+  static final FixedSql AVAILABILITY_GROUPS =
+      FixedSql.of(
+          "SELECT TOP (100) ag.name, ags.synchronization_health"
+              + " FROM sys.dm_hadr_availability_group_states AS ags"
+              + " JOIN sys.availability_groups AS ag ON ag.group_id = ags.group_id");
+
+  /**
+   * The role of each availability replica this instance knows (the primary knows every replica, a
+   * secondary only itself): 0 resolving, 1 primary, 2 secondary, and whether it is the local one.
+   */
+  static final FixedSql AVAILABILITY_REPLICAS =
+      FixedSql.of(
+          "SELECT TOP (500) ag.name, ar.replica_server_name, ars.role, ars.is_local"
+              + " FROM sys.dm_hadr_availability_replica_states AS ars"
+              + " JOIN sys.availability_replicas AS ar ON ar.replica_id = ars.replica_id"
+              + " JOIN sys.availability_groups AS ag ON ag.group_id = ars.group_id");
+
+  /**
+   * Whether each replicated database (published, merge published, or the distribution database) is
+   * marked to keep its log until it is backed up ({@code is_sync_with_backup}); databases without
+   * replication are not listed (catalog; visible to every login).
+   */
+  static final FixedSql SYNC_WITH_BACKUP =
+      FixedSql.of(
+          "SELECT TOP (100) d.name, CAST(d.is_sync_with_backup AS INT) FROM sys.databases AS d"
+              + " WHERE d.is_published = 1 OR d.is_merge_published = 1 OR d.is_distributor = 1"
+              + " ORDER BY d.database_id");
 
   /** The cumulative waits (more than zero) since the start or the last clear. */
   static final FixedSql WAIT_STATS =

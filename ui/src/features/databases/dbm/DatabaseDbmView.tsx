@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A monitored database's tabs (docs/21 §8 (2), docs/15 §9.22, ADR-0011 C-306): a facts line (server
-// version, address, collection state with a link to the collection tab when it is reduced) and the
-// twelve tabs, the tab in the URL (`tab=`) so a link opens the same view. Overview carries the
-// stage-1 summary cards (identity, related services, tags) under its charts. Deadlocks is a SQL
-// Server tab (shown elsewhere only when linked to), recommendations appear when the server has
-// some. Everything runs on the global time range; the activity tab has its own "now" and
-// snapshot time (`at=`).
+// A monitored database's tabs (docs/21 §8 (2), docs/15 §9.22, ADR-0011 C-306, C-323): a facts line
+// (server version, address, collection state with a link to the collection tab when it is
+// reduced, the replication role, the cluster with its members and the newest failover) and the
+// tabs, the tab in the URL (`tab=`) so a link opens the same view. Overview carries the stage-1
+// summary cards (identity, related services, tags) under its charts. Deadlocks is a SQL Server tab
+// (shown elsewhere only when linked to); recommendations are always there, saying when the server
+// last computed them when it found nothing. Everything runs on the global time range; the activity
+// tab has its own "now" and snapshot time (`at=`), the sample explorer its filters and view, the
+// events tab its type.
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { DatabaseEntity } from '../../../api/databases';
-import { getDbmRecommendations, useDatabaseMonitoring, useDbmRead } from '../../../api/dbm';
+import {
+  getDbmRecommendations,
+  useDatabaseMonitoring,
+  useDbmRead,
+  type DbmSampleDimension,
+  type DbmSampleFilters,
+} from '../../../api/dbm';
 import { untrusted } from '../../../api/untrusted';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
@@ -22,8 +30,10 @@ import { useClock, useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 
 import { ActivityTab } from './ActivityTab';
+import { ClusterFacts } from './ClusterFacts';
 import { capabilityOf, worstCapability } from './collection';
 import { collectionItemsOf } from './CollectionStatusPanel';
+import { EventsTab } from './EventsTab';
 import {
   CallersTab,
   CollectionTab,
@@ -33,9 +43,10 @@ import {
   SettingsTab,
 } from './InfoTabs';
 import { OverviewTab } from './OverviewTab';
-import { DbmTabs, type DbmTab } from './parts';
-import { databaseQueryPath } from './paths';
+import { AlertNote, DbmTabs, type DbmTab } from './parts';
+import { databaseQueryPath, databaseSamplePath, withParam } from './paths';
 import { BlockingTab, PlansTab, QueriesTab, WaitsTab } from './QueryTabs';
+import { SamplesTab } from './SamplesTab';
 
 import './dbm.css';
 
@@ -73,12 +84,11 @@ export function DatabaseDbmView({
   }).length;
   const tab: DatabaseTab = state.tab;
   const showDeadlocks = database.vendor === 'sqlserver' || tab === 'deadlocks';
-  const showRecommendations =
-    (recommendations.data?.data.length ?? 0) > 0 || tab === 'recommendations';
   const tabs: DbmTab<DatabaseTab>[] = [
     { id: 'overview', label: t('dbm:tab.overview') },
     { id: 'queries', label: t('dbm:tab.queries') },
     { id: 'activity', label: t('dbm:tab.activity') },
+    { id: 'samples', label: t('dbm:tab.samples') },
     { id: 'blocking', label: t('dbm:tab.blocking') },
     { id: 'waits', label: t('dbm:tab.waits') },
     { id: 'metrics', label: t('dbm:tab.metrics') },
@@ -86,19 +96,53 @@ export function DatabaseDbmView({
     ...(showDeadlocks ? [{ id: 'deadlocks' as const, label: t('dbm:tab.deadlocks') }] : []),
     { id: 'callers', label: t('dbm:tab.callers') },
     { id: 'settings', label: t('dbm:tab.settings') },
-    ...(showRecommendations
-      ? [
-          {
-            id: 'recommendations' as const,
-            label: t('dbm:tab.recommendations'),
-            count: recommendations.data?.data.length ?? null,
-          },
-        ]
-      : []),
+    {
+      id: 'recommendations',
+      label: t('dbm:tab.recommendations'),
+      count: recommendations.data?.data.length ?? null,
+    },
+    { id: 'events', label: t('dbm:tab.events') },
     { id: 'collection', label: t('dbm:tab.collection'), count: reducedCount },
   ];
   const queryHref = (signature: string): string =>
     hrefWithState(databaseQueryPath(database.id, signature), state);
+  const hrefOf = (path: string): string => hrefWithState(path, state);
+  // The sample explorer's filters (URL keys wait, sstate, user, db, appname, client, sig).
+  const sampleFilters: DbmSampleFilters = {
+    wait_group: state.wait === 'all' ? null : state.wait,
+    state: state.sstate === 'all' ? null : state.sstate,
+    user: state.user ?? null,
+    database: state.db ?? null,
+    application: state.appname ?? null,
+    client: state.client ?? null,
+    signature: state.sig ?? null,
+  };
+  const setSampleFilter = (dimension: DbmSampleDimension, value: string | null): void => {
+    const text = value === null || value === '' ? undefined : untrusted(value);
+    switch (dimension) {
+      case 'wait_group':
+        set({ wait: (value ?? 'all') as typeof state.wait });
+        break;
+      case 'state':
+        set({ sstate: (value ?? 'all') as typeof state.sstate });
+        break;
+      case 'user':
+        set({ user: text });
+        break;
+      case 'database':
+        set({ db: text });
+        break;
+      case 'application':
+        set({ appname: text });
+        break;
+      case 'client':
+        set({ client: text });
+        break;
+      case 'signature':
+        set({ sig: value ?? undefined });
+        break;
+    }
+  };
   const openTab = (next: DatabaseTab, extra: Partial<typeof state> = {}): void => {
     set({ ...extra, tab: next });
   };
@@ -134,6 +178,19 @@ export function DatabaseDbmView({
           queryHref={queryHref}
           vendor={database.vendor}
           q={q}
+          group={state.group ?? null}
+          onGroupChange={(group) => {
+            set({ group: group ?? undefined });
+          }}
+          db={dbFilter}
+          user={userFilter}
+          onFilterChange={(filter) => {
+            set({
+              db: filter.db === null ? undefined : untrusted(filter.db),
+              user: filter.user === null ? undefined : untrusted(filter.user),
+              ...(filter.group === null ? { group: undefined } : {}),
+            });
+          }}
         />
       );
       break;
@@ -161,6 +218,47 @@ export function DatabaseDbmView({
         />
       );
       break;
+    case 'samples':
+      panel = (
+        <SamplesTab
+          entityId={database.id}
+          range={range}
+          filters={sampleFilters}
+          onFilter={setSampleFilter}
+          onClear={() => {
+            set({
+              wait: 'all',
+              sstate: 'all',
+              user: undefined,
+              db: undefined,
+              appname: undefined,
+              client: undefined,
+              sig: undefined,
+            });
+          }}
+          view={state.view}
+          onView={(view) => {
+            set({ view });
+          }}
+          top={state.top}
+          onTop={(top) => {
+            set({ top });
+          }}
+          by={state.by}
+          onBy={(by) => {
+            set({ by });
+          }}
+          sampleHref={(sample) =>
+            withParam(
+              hrefWithState(databaseSamplePath(database.id, sample.session_id), state),
+              'ts',
+              String(sample.ts),
+            )
+          }
+          queryHref={queryHref}
+        />
+      );
+      break;
     case 'blocking':
       panel = <BlockingTab entityId={database.id} range={range} queryHref={queryHref} />;
       break;
@@ -177,7 +275,7 @@ export function DatabaseDbmView({
       panel = <DeadlocksTab entityId={database.id} range={range} queryHref={queryHref} />;
       break;
     case 'callers':
-      panel = <CallersTab entityId={database.id} range={range} />;
+      panel = <CallersTab entityId={database.id} range={range} now={now} />;
       break;
     case 'settings':
       panel = (
@@ -195,6 +293,20 @@ export function DatabaseDbmView({
     case 'recommendations':
       panel = <RecommendationsTab entityId={database.id} queryHref={queryHref} />;
       break;
+    case 'events':
+      panel = (
+        <EventsTab
+          entityId={database.id}
+          range={range}
+          type={state.etype}
+          onTypeChange={(etype) => {
+            set({ etype });
+          }}
+          queryHref={queryHref}
+          hrefOf={hrefOf}
+        />
+      );
+      break;
     case 'collection':
       panel = (
         <CollectionTab
@@ -209,7 +321,8 @@ export function DatabaseDbmView({
   }
   return (
     <div className="dbm-panel" data-testid="dbm-view" data-tab={tab}>
-      <div className="dbm-facts" data-testid="dbm-facts">
+      <AlertNote alertId={state.alert} />
+      <div className="dbm-facts dbm-facts--bar" data-testid="dbm-facts">
         <span className="dbm-fact">
           <span className="dbm-fact__label">{t('dbm:header.address')}</span>
           <SafeText value={database.address} mono />
@@ -253,6 +366,14 @@ export function DatabaseDbmView({
             <span>{format.relative(Date.parse(instance.last_check_at), now)}</span>
           </span>
         )}
+        <ClusterFacts
+          database={database}
+          now={now}
+          hrefOf={hrefOf}
+          onOpenRoleChanges={() => {
+            openTab('events', { etype: 'role_change' });
+          }}
+        />
       </div>
       <DbmTabs
         tabs={tabs}
@@ -263,7 +384,12 @@ export function DatabaseDbmView({
         label={t('dbm:tab.label')}
         idPrefix="dbm"
       />
-      <div role="tabpanel" id="dbm-panel" aria-labelledby={`dbm-tab-${tab}`} className="dbm-panel">
+      <div
+        role="tabpanel"
+        id="dbm-panel"
+        aria-labelledby={`dbm-tab-${tab}`}
+        className="dbm-panel dbm-tabpanel"
+      >
         {panel}
       </div>
     </div>

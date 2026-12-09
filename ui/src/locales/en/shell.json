@@ -158,6 +158,12 @@
     "networkInterface": "Network interface",
     "networkTraps": "SNMP traps",
     "networkProfiles": "Device profiles",
+    "networkTopology": "Network topology",
+    "networkTopologyMap": "Topology map",
+    "networkFacility": "Facilities",
+    "networkFacilityRoom": "Equipment room",
+    "networkFacilityRack": "Rack",
+    "tvDashboards": "Wall display",
     "adminNetwork": "Network devices"
   },
   "pending": {

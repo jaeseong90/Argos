@@ -104,6 +104,16 @@ dependencies {
   // Network device monitoring (ADR-0011 C-307 (11), docs/24 section 15): SNMP4J core (Apache-2.0,
   // no dependencies) for polling and traps. Only io.argos.server.ndm.snmp4j imports it (T-SEC-116).
   implementation(libs.server.snmp4j)
+  // DBM CloudWatch collection (docs/21 section 5.4, ADR-0011 C-301): AWS SDK for Java v2
+  // (Apache-2.0), the CloudWatch, RDS and STS clients only, on the JDK's HttpURLConnection
+  // (url-connection-client). The runtime HTTP clients of the service POMs (apache5-client,
+  // netty-nio-client) are excluded below: one HTTP stack and no second Netty. Only
+  // io.argos.server.integrations.embedded.aws imports software.amazon.awssdk, and only read calls
+  // (ArchUnit, T-SV-469).
+  implementation(libs.server.aws.cloudwatch)
+  implementation(libs.server.aws.rds)
+  implementation(libs.server.aws.sts)
+  implementation(libs.server.aws.url.connection.client)
 
   testFixturesImplementation(platform(libs.spring.boot.bom))
   testFixturesApi(project(":test:storage:clickhouse-support"))
@@ -144,6 +154,11 @@ configurations.configureEach {
       reject("forbidden SNMP4J module (ADR-0011 C-307 (11)): only org.snmp4j:snmp4j is allowed")
     }
   }
+  // docs/21 section 5.4: the AWS clients use url-connection-client only (see the dependencies).
+  exclude(group = "software.amazon.awssdk", module = "apache5-client")
+  exclude(group = "software.amazon.awssdk", module = "apache-client")
+  exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+  exclude(group = "software.amazon.awssdk", module = "aws-crt-client")
 }
 
 testing {
@@ -409,6 +424,20 @@ tasks.named<Test>("securityTest") {
     CommandLineArgumentProvider { jarFiles.map { (key, files) -> "-Dargos.test.$key=" + files.singleFile.absolutePath } }
   )
   systemProperty("argos.test.piiRequests", providers.gradleProperty("security.pii.requests").getOrElse("10000"))
+}
+
+// T-SV-169 and T-SV-440 (ADR-0011 C-306, dbm.DbmApmLinkIT): the real agent jar on two shop-boot3 on a
+// PostgreSQL target of Database Monitoring. The same jar configurations as the PII seed grep;
+// integrationTest is not part of check, and the agent is already built for its download tarball.
+tasks.named<Test>("integrationTest") {
+  val jarFiles: Map<String, FileCollection> =
+    securityTestJars.filterKeys { it != "smokeJar" }.mapValues { it.value.get() }
+  jarFiles.forEach { (key, files) ->
+    inputs.files(files).withPropertyName("integrationTest-$key").withNormalizer(ClasspathNormalizer::class.java)
+  }
+  jvmArgumentProviders.add(
+    CommandLineArgumentProvider { jarFiles.map { (key, files) -> "-Dargos.test.$key=" + files.singleFile.absolutePath } }
+  )
 }
 
 // --- Query test data for a running installation (WO-23, development only) -------------------------

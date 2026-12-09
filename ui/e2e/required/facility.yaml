@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/05 §2.14 "전산실 보기와 관제 모드" (proposed by the VIEWS-UI lane, ADR-0011 C-322; screen
+# design in docs/25 §3 and §4) as data-driven E2E items (docs/18 §13, DSN-18-10). Each check builds
+# its own site through the API as an operator (a room, two racks, the seeded router mounted and a
+# labelled patch panel, required/viewsChecks.ts withFacility) or through the screens, compares the
+# screen with the answer the page received and with the API, and deletes the site at the end. The
+# items run on the real stack under the decision C-322 (a running owner of schema.ts). The
+# coverage names the component tests and the end-to-end specs (specs/facility.spec.ts,
+# T-E2E-facility-1 .. 4). Numbered from 40.
+screen: facility
+title: Facilities and TV mode
+source: docs/05 §2.14, docs/25 §3, §4
+first_number: 40
+items:
+  - id: 2.14-1
+    title: the site tree lists the sites and rooms of the answer; a chosen room shows its floor plan and the link to the room
+    owner: C-322
+    coverage: component T-UI-421 and T-UI-426; E2E T-E2E-facility-40
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityOverviewTree
+
+  - id: 2.14-2
+    title: the room's floor plan shows each rack with its state as the room answer; a rack opens its elevation beside the plan
+    owner: C-322
+    coverage: component T-UI-420 and T-UI-426, unit T-UI-424; E2E T-E2E-facility-41
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityRoomPlan
+
+  - id: 2.14-3
+    title: the rack elevation shows each item at its U with its state as the rack answer, the item panel with the device link and the device's ports
+    owner: C-322
+    coverage: component T-UI-412, T-UI-413 and T-UI-426; E2E T-E2E-facility-42
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityRackElevation
+
+  - id: 2.14-4
+    title: an operator adds a site, a room and a rack and mounts a device found by name through the screens; what they show = the API
+    owner: C-322
+    role: operator
+    coverage: component T-UI-422 and T-UI-426; E2E T-E2E-facility-43
+    route: /network/facility
+    assert:
+      - visible: facility-add-site
+      - check: facilityCreateAndMount
+
+  - id: 2.14-5
+    title: the CSV import checks first (each row's action and reason as the dry run answer), writes nothing, then applies
+    owner: C-322
+    role: operator
+    coverage: component T-UI-422 (FacilityViews.test.tsx); E2E T-E2E-facility-44
+    route: /network/facility
+    assert:
+      - visible: facility-import-open
+      - check: facilityImportCsv
+
+  - id: 2.14-6
+    title: the dashboard's topology, floor plan, rack and status board widgets show the API's answers; a deleted rack reads "Deleted"
+    owner: C-322
+    coverage: component T-UI-427 (ViewWidgets.test.tsx); E2E T-E2E-facility-45
+    route: /dashboards
+    assert:
+      - check: facilityWidgets
+
+  - id: 2.14-7
+    title: TV mode shows the board without the shell, with a clock and the last update, and the rotation route opens it
+    owner: C-322
+    coverage: component TvBoard.test.tsx and tv.test.ts; E2E T-E2E-facility-46
+    route: /dashboards
+    assert:
+      - check: facilityTvMode
+
+  - id: 2.14-8
+    title: at 1366×768 in Korean on the dark theme the room, the rack and the overview fit without a horizontal scroll and every text is translated
+    owner: C-322
+    coverage: component T-UI-420 and T-UI-426; E2E T-E2E-facility-47, T-E2E-facility-3
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityLayoutAndText

@@ -229,6 +229,7 @@
 .report-kpi__label {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .report-kpi__change {
@@ -465,39 +466,40 @@
 }
 
 @media print {
-  /* Light values of the tokens the report uses, whatever the screen theme. */
+  /* Light values of the tokens the report uses, whatever the screen theme: tokens.ts colorTokens
+     (visualLanguage.test checks they match), except the canvas, which is paper white. */
   .report-view {
     color-scheme: light;
     --color-bg: #ffffff;
-    --color-surface: #f7f8fa;
-    --color-surface-muted: #f4f6f8;
+    --color-surface: #f6f8fb;
+    --color-surface-muted: #f2f5f9;
     --color-canvas: #ffffff;
-    --color-border: #e2e5ea;
-    --color-border-strong: #878e99;
-    --color-text: #1f2328;
-    --color-text-muted: #5f6774;
-    --color-primary: #2f6feb;
-    --color-primary-text: #1f5bd1;
-    --color-info-bg: #eef4ff;
-    --color-info-text: #1f4fae;
-    --color-info-border: #c5d6f7;
-    --color-warning-bg: #fff8e1;
-    --color-warning-text: #6f5400;
-    --color-warning-border: #ead9a0;
-    --status-up: #1a7f37;
-    --status-down: #c62828;
-    --status-down-text: #c62828;
-    --status-down-border: #f0b4ae;
-    --status-warn: #e65100;
-    --status-warn-text: #a33a00;
-    --status-warn-border: #f3c9a8;
-    --delta-good: #1a7f37;
-    --delta-bad: #c62828;
-    --delta-neutral: #4b5563;
-    --series-1: #2f6feb;
-    --series-5: #0f8f8a;
-    --chart-grid: #eceef1;
-    --chart-axis: #5f6774;
+    --color-border: #e1e6ee;
+    --color-border-strong: #848ea0;
+    --color-text: #18212f;
+    --color-text-muted: #586377;
+    --color-primary: #2b67ee;
+    --color-primary-text: #1d56d6;
+    --color-info-bg: #edf3ff;
+    --color-info-text: #1d4bb0;
+    --color-info-border: #c2d4f8;
+    --color-warning-bg: #fff7e0;
+    --color-warning-text: #6b5000;
+    --color-warning-border: #ebd79a;
+    --status-up: #1f9d55;
+    --status-down: #d92d20;
+    --status-down-text: #c42b22;
+    --status-down-border: #f3b5ae;
+    --status-warn: #e8620c;
+    --status-warn-text: #a63d00;
+    --status-warn-border: #f5c9a5;
+    --delta-good: #157a3d;
+    --delta-bad: #c42b22;
+    --delta-neutral: #4c5566;
+    --series-1: #2b67ee;
+    --series-5: #0e9aa7;
+    --chart-grid: #edf0f4;
+    --chart-axis: #586377;
     --shadow-card: none;
 
     color: var(--color-text);
@@ -531,7 +533,7 @@
   }
 
   .report-view .card {
-    border-color: #e2e5ea;
+    border-color: #e1e6ee;
     background: #ffffff;
     box-shadow: none;
   }

@@ -44,6 +44,39 @@ export const TLS_MODES = ['verify_full', 'require', 'native_encryption', 'disabl
 export type TlsMode = (typeof TLS_MODES)[number];
 
 /** Default ports (DatabaseIdentity.Vendor). */
+/** CloudWatch credentials (docs/21 section 5.4): off, an IAM user's access key, the server's own role. */
+export const CLOUDWATCH_MODES = ['off', 'access_key', 'instance_role'] as const;
+export type CloudWatchMode = (typeof CLOUDWATCH_MODES)[number];
+/** CloudWatch poll interval bounds in seconds (CloudWatchSettings). */
+export const CLOUDWATCH_INTERVAL_MIN = 60;
+export const CLOUDWATCH_INTERVAL_MAX = 3600;
+/** AWS key formats (AwsRules): checked again by the server. */
+export const ACCESS_KEY_ID_PATTERN = /^AKIA[A-Z0-9]{16}$/;
+export const SECRET_ACCESS_KEY_PATTERN = /^[A-Za-z0-9/+=]{40}$/;
+export const ROLE_ARN_PATTERN =
+  /^arn:(aws|aws-cn|aws-us-gov):iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/;
+
+/**
+ * The read-only IAM policy the CloudWatch collection needs (the form shows it to copy). AssumeRole
+ * is needed only on the role side when a role ARN is set.
+ */
+export const CLOUDWATCH_IAM_POLICY = `{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ArgosCloudWatchRead",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:GetMetricData",
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBClusters",
+        "rds:DescribeEvents"
+      ],
+      "Resource": "*"
+    }
+  ]
+}`;
+
 export const DEFAULT_PORT: Readonly<Record<Vendor, number>> = {
   postgresql: 5432,
   mysql: 3306,
@@ -81,6 +114,18 @@ const StatusDto = z.object({
   last_check_at: Instant.nullable(),
   next_check_at: Instant.nullable(),
   consecutive_failures: z.number().int().min(0),
+});
+
+const CloudWatchDto = z.object({
+  enabled: z.boolean(),
+  auth: z.enum(['access_key', 'instance_role']),
+  access_key_id: z.string().max(32).nullable(),
+  secret_set: z.boolean(),
+  role_arn: Text.nullable(),
+  external_id: Text.nullable(),
+  instance_identifier: Text.nullable(),
+  interval_seconds: z.number().int(),
+  updated_at: Instant,
 });
 
 const TargetDto = z.object({
@@ -133,6 +178,26 @@ const TargetDto = z.object({
   created_by: Text.nullable(),
   updated_at: Instant,
   updated_by: Text.nullable(),
+  cloudwatch: CloudWatchDto.nullable().optional(),
+});
+
+const CloudWatchTestDto = z.object({
+  status: z.enum(['ok', 'warning', 'failed']),
+  reason: Text.nullable(),
+  hint: Text.nullable(),
+  duration_ms: z.number(),
+  steps: z
+    .array(
+      z.object({
+        step: z.enum(['credentials', 'instance', 'metrics', 'events']),
+        status: z.enum(['ok', 'warning', 'failed', 'skipped']),
+        reason: Text.nullable(),
+        detail: Text.nullable(),
+        duration_ms: z.number(),
+      }),
+    )
+    .max(8),
+  facts: z.record(z.string().max(64), Text),
 });
 
 const HealthDto = z.object({
@@ -299,6 +364,54 @@ export interface Target {
   readonly createdBy: Untrusted | null;
   readonly updatedAt: string;
   readonly updatedBy: Untrusted | null;
+  /** The CloudWatch settings of an AWS target, or null (docs/21 section 5.4). */
+  readonly cloudwatch: CloudWatch | null;
+}
+
+/** CloudWatch settings as answered: the secret access key never, only `secretSet`. */
+export interface CloudWatch {
+  readonly enabled: boolean;
+  readonly auth: 'access_key' | 'instance_role';
+  /** The last four characters, the rest masked. */
+  readonly accessKeyId: string | null;
+  readonly secretSet: boolean;
+  readonly roleArn: Untrusted | null;
+  readonly externalId: Untrusted | null;
+  readonly instanceIdentifier: Untrusted | null;
+  readonly intervalSeconds: number;
+  readonly updatedAt: string;
+}
+
+/** The CloudWatch fields of the form. */
+export interface CloudWatchInput {
+  readonly mode: CloudWatchMode;
+  /** Whether the target has stored settings (off then removes them). */
+  readonly stored: boolean;
+  /** Empty with a stored secret: keep it (the masked id is not sent back). */
+  readonly accessKeyId: string;
+  /** Empty: keep the stored secret (same key id) or none (rejected). */
+  readonly secretAccessKey: string;
+  readonly roleArn: string;
+  readonly externalId: string;
+  readonly instanceIdentifier: string;
+  readonly intervalSeconds: number | null;
+}
+
+export interface CloudWatchTestStep {
+  readonly step: 'credentials' | 'instance' | 'metrics' | 'events';
+  readonly status: 'ok' | 'warning' | 'failed' | 'skipped';
+  readonly reason: string | null;
+  readonly detail: Untrusted | null;
+  readonly durationMs: number;
+}
+
+export interface CloudWatchTestResult {
+  readonly status: 'ok' | 'warning' | 'failed';
+  readonly reason: string | null;
+  readonly hint: Untrusted | null;
+  readonly durationMs: number;
+  readonly steps: readonly CloudWatchTestStep[];
+  readonly facts: readonly (readonly [string, Untrusted])[];
 }
 
 export interface ItemHealth {
@@ -408,6 +521,8 @@ export interface TargetInput {
   readonly readerEndpoint: string;
   readonly items: Readonly<Record<string, { enabled: boolean; intervalSeconds: number | null }>>;
   readonly enabled: boolean;
+  /** AWS variants: the CloudWatch fields; absent keeps the stored settings. */
+  readonly cloudwatch?: CloudWatchInput | undefined;
 }
 
 function u(value: string): Untrusted {
@@ -469,7 +584,54 @@ function target(t: z.infer<typeof TargetDto>): Target {
     createdBy: un(t.created_by),
     updatedAt: t.updated_at,
     updatedBy: un(t.updated_by),
+    cloudwatch:
+      t.cloudwatch === null || t.cloudwatch === undefined
+        ? null
+        : {
+            enabled: t.cloudwatch.enabled,
+            auth: t.cloudwatch.auth,
+            accessKeyId: t.cloudwatch.access_key_id,
+            secretSet: t.cloudwatch.secret_set,
+            roleArn: un(t.cloudwatch.role_arn),
+            externalId: un(t.cloudwatch.external_id),
+            instanceIdentifier: un(t.cloudwatch.instance_identifier),
+            intervalSeconds: t.cloudwatch.interval_seconds,
+            updatedAt: t.cloudwatch.updated_at,
+          },
   };
+}
+
+/**
+ * The `cloudwatch` object of a request, or undefined to send none (keep the stored settings).
+ * The masked key id of a stored key is never sent back: an empty key id keeps the stored key id
+ * and its secret.
+ */
+export function cloudwatchBody(c: CloudWatchInput): Record<string, unknown> | undefined {
+  if (c.mode === 'off') {
+    return c.stored ? { auth: 'access_key', remove: true } : undefined;
+  }
+  const body: Record<string, unknown> = { auth: c.mode };
+  if (c.mode === 'access_key') {
+    if (c.accessKeyId.trim() !== '') {
+      body.access_key_id = c.accessKeyId.trim();
+    }
+    if (c.secretAccessKey !== '') {
+      body.secret_access_key = c.secretAccessKey;
+    }
+  }
+  for (const [key, value] of [
+    ['role_arn', c.roleArn],
+    ['external_id', c.externalId],
+    ['instance_identifier', c.instanceIdentifier],
+  ] as const) {
+    if (value.trim() !== '') {
+      body[key] = value.trim();
+    }
+  }
+  if (c.intervalSeconds !== null) {
+    body.interval_seconds = c.intervalSeconds;
+  }
+  return body;
 }
 
 function jar(j: z.infer<typeof JarDto>): DriverJar {
@@ -535,6 +697,12 @@ export function requestBody(
   }
   if (Object.keys(items).length > 0) {
     body.items = items;
+  }
+  if (input.variant !== 'self_hosted' && input.cloudwatch !== undefined && test === undefined) {
+    const cw = cloudwatchBody(input.cloudwatch);
+    if (cw !== undefined) {
+      body.cloudwatch = cw;
+    }
   }
   if (test !== undefined) {
     delete body.name;
@@ -680,6 +848,51 @@ export async function testConnection(input: TargetInput, targetId?: string): Pro
     unsupportedSettings: r.unsupported_settings.map(u),
     refusedSettings: r.refused_settings.map(u),
     warnings: r.warnings,
+  };
+}
+
+/**
+ * The CloudWatch access test (credentials, instance, one metric, events) of the form's fields;
+ * with `targetId` and no secret the stored one is used when the key id is unchanged.
+ */
+export async function testCloudWatch(
+  input: TargetInput,
+  cloudwatch: CloudWatchInput,
+  targetId?: string,
+): Promise<CloudWatchTestResult> {
+  const body: Record<string, unknown> = {
+    vendor: input.vendor,
+    variant: input.variant,
+    host: input.host.trim(),
+    aws_region: input.awsRegion.trim(),
+    cloudwatch: cloudwatchBody({
+      ...cloudwatch,
+      mode: cloudwatch.mode === 'off' ? 'access_key' : cloudwatch.mode,
+    }),
+  };
+  if (input.clusterIdentifier.trim() !== '') {
+    body.cluster_identifier = input.clusterIdentifier.trim();
+  }
+  if (targetId !== undefined) {
+    body.target_id = targetId;
+  }
+  const r = (await request('POST', `${BASE}/targets/test-cloudwatch`, CloudWatchTestDto, body))
+    .data;
+  return {
+    status: r.status,
+    reason: r.reason,
+    hint: un(r.hint),
+    durationMs: r.duration_ms,
+    steps: r.steps.map((s) => ({
+      step: s.step,
+      status: s.status,
+      reason: s.reason,
+      detail: un(s.detail),
+      durationMs: s.duration_ms,
+    })),
+    facts: Object.entries(r.facts)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => [k, u(v)] as const),
   };
 }
 

@@ -203,6 +203,23 @@ public enum AuditEvent {
    */
   NDM_TRAP_SETTINGS_CHANGED,
   /**
+   * A saved topology map was created, replaced or deleted (docs/25 section 2.4, ADR-0011 C-322,
+   * SEC-133); target the map, before and after: name, description, scope, layout mode and the count
+   * of positions.
+   */
+  TOPOLOGY_MAP_CHANGED,
+  /**
+   * A facility site, room, rack, structure or rack item was created, changed or deleted (docs/25
+   * section 3.4, SEC-133); target type {@code facility_<kind>} and the object, before and after:
+   * the changed fields (names, labels, positions, the mounted entity id).
+   */
+  FACILITY_CHANGED,
+  /**
+   * A facility CSV import ran, dry run or not (docs/25 section 3.4, SEC-133); after: rows, created,
+   * updated, failed and the sites, rooms and racks created; never the CSV text.
+   */
+  FACILITY_IMPORTED,
+  /**
    * A user's personal alert subscriptions changed (C-284 (6)); target user, before and after: the
    * subscriptions ({@code kind}, {@code app_id}, {@code app_group}, {@code min_severity}, {@code
    * include_resolved}), never an address.

@@ -4,8 +4,9 @@
    Every colour, size and shadow is a token (styles/tokens.css), so a theme redefines them in one
    place. Classes only, no inline style attributes (CSP, docs/16 §9.9). */
 
-/* Card: a white block on the page canvas. Title 14px 700, one muted line under it, actions on the
-   right, an optional toolbar row, then the body. */
+/* Card: a white block on the page canvas. A header band (visual language v2, docs/15 §13.2 "패널
+   머리"): one height on every screen (--panel-head-h), the title 15px 700 with one muted line under
+   it, actions on the right, a hairline under the band; then an optional toolbar row and the body. */
 .card {
   display: flex;
   flex-direction: column;
@@ -21,8 +22,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
-  padding: var(--space-3) var(--space-4) 0;
+  min-height: var(--panel-head-h);
+  padding: var(--space-2) var(--panel-pad-x);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .card__heading {
@@ -88,8 +90,14 @@
   padding: var(--space-3) 0 0;
 }
 
+/* Under a header band the band's hairline is the table's top edge: no second line 12px lower. */
+.card--flush:has(> .card__header) .data-table__scroll {
+  border-top-width: 0;
+}
+
 .card--compact > .card__header {
-  padding: var(--space-3) var(--space-3) 0;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
 }
 
 .card--compact > .card__toolbar {
@@ -164,7 +172,7 @@
   color: var(--color-text);
   font-size: var(--fs-xl);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   line-height: 32px;
 }
 
@@ -194,6 +202,24 @@
   color: var(--color-text-muted);
   font-size: var(--fs-md);
   line-height: var(--lh-md);
+}
+
+/* Monitoring screens (v2, docs/15 §13.2 "화면 머리"): the description is one muted line on the
+   title row, between the title (and its pills) and the actions; it takes the room that is left and
+   ends in an ellipsis. When the actions wrap to a second row it stays on their left. */
+.page-header--inline-description > .page-header__description {
+  order: 1;
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-header--inline-description > .page-header__actions {
+  order: 2;
 }
 
 /* Notice: one style for info, warning, error and success; a muted line for routine facts. */
@@ -310,7 +336,7 @@
 .kpi-value__number {
   font-size: var(--fs-kpi);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .kpi-value__unit {

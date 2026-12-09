@@ -178,7 +178,7 @@ class AuditCatalogTest {
   void enumEqualsSnapshot() throws IOException {
     List<String> names = Arrays.stream(AuditEvent.values()).map(Enum::name).toList();
     assertThat(names).containsExactlyElementsOf(snapshot().catalog());
-    assertThat(names).hasSize(120).doesNotHaveDuplicates();
+    assertThat(names).hasSize(123).doesNotHaveDuplicates();
   }
 
   @Test

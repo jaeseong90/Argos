@@ -357,3 +357,41 @@
 .dump-compare__list li {
   align-items: center;
 }
+
+/* v2 cards (visual language v2 round 2, docs/15 §13.2 "구성"): the dump list and the chosen dump
+   (or the comparison) are cards; the list's title, the viewer's summary line and the comparison's
+   title are their header bands. The boxes inside (deadlock, locks, stacks) stay nested boxes. */
+.dump-tab__list,
+.dump-tab__main {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.dump-tab__list {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: var(--space-2);
+}
+
+.dump-tab__list > .dump-panel__title:first-child,
+.dump-tab__main > .dump-compare > .dump-panel__title:first-child {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: var(--lh-title);
+}
+
+.dump-tab__list > .dump-panel__title:first-child,
+.dump-tab__main > .dump-viewer > .dump-summary:first-child,
+.dump-tab__main > .dump-compare > .dump-panel__title:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}

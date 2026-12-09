@@ -36,7 +36,74 @@ public final class DbmViews {
       @Schema(allowableValues = {"ok", "warning", "critical", "unknown"})
           @JsonProperty("collection_status")
           String collectionStatus,
-      @JsonProperty("calling_services") int callingServices) {}
+      @JsonProperty("calling_services") int callingServices,
+      @Schema(
+              description =
+                  "The replication role the metrics item last read (ADR-0011 C-323): primary,"
+                      + " replica, writer, reader or mixed; null before the first read or for a"
+                      + " cluster entity",
+              allowableValues = {"primary", "replica", "writer", "reader", "mixed"})
+          @JsonProperty("replication_role")
+          @Nullable String replicationRole,
+      @Schema(description = "When the role last changed, or null") @JsonProperty("role_changed_at")
+          @Nullable Instant roleChangedAt,
+      @Schema(description = "The cluster entity the instance is a member of (unsigned decimal)")
+          @JsonProperty("cluster_entity_id")
+          @Nullable String clusterEntityId) {}
+
+  /** One member of a cluster (ADR-0011 C-323). */
+  @Schema(name = "DbmClusterMember")
+  public record ClusterMember(
+      @JsonProperty("entity_id") String entityId,
+      @ArgosUntrusted String name,
+      @Schema(allowableValues = {"primary", "replica", "writer", "reader", "mixed"})
+          @JsonProperty("replication_role")
+          @Nullable String replicationRole,
+      @JsonProperty("role_changed_at") @Nullable Instant roleChangedAt,
+      @JsonProperty("role_seen_at") @Nullable Instant roleSeenAt) {}
+
+  /** {@code GET /databases/{entityId}/dbm/cluster} (ADR-0011 C-323). */
+  @Schema(name = "DbmCluster")
+  public record Cluster(
+      @Schema(description = "The entity asked for (unsigned decimal)") @JsonProperty("entity_id")
+          String entityId,
+      @Schema(description = "The cluster entity, or null when the database is in none")
+          @JsonProperty("cluster_entity_id")
+          @Nullable String clusterEntityId,
+      @ArgosUntrusted @JsonProperty("cluster_name") @Nullable String clusterName,
+      @Schema(description = "The members (the instance itself when in no cluster), at most 64")
+          List<ClusterMember> members,
+      @Schema(description = "The role changes of the members, newest first, at most 50 (30 days)")
+          @JsonProperty("role_changes")
+          List<Event> roleChanges) {}
+
+  /** One Database Monitoring event (ADR-0011 C-323). */
+  @Schema(name = "DbmEvent")
+  public record Event(
+      String id,
+      Instant ts,
+      @Schema(allowableValues = {"role_change", "plan_cost_change", "aws_event"}) String type,
+      @JsonProperty("entity_id") String entityId,
+      @ArgosUntrusted @JsonProperty("entity_name") @Nullable String entityName,
+      @JsonProperty("cluster_entity_id") @Nullable String clusterEntityId,
+      @JsonProperty("from_role") @Nullable String fromRole,
+      @JsonProperty("to_role") @Nullable String toRole,
+      @Nullable String signature,
+      @ArgosUntrusted @Nullable String text,
+      @JsonProperty("plan_signature") @Nullable String planSignature,
+      @JsonProperty("previous_plan_signature") @Nullable String previousPlanSignature,
+      @Nullable Double cost,
+      @JsonProperty("previous_cost") @Nullable Double previousCost,
+      @JsonProperty("cost_ratio") @Nullable Double costRatio,
+      @ArgosUntrusted @Nullable String database,
+      @Schema(
+              description =
+                  "aws_event: the RDS event category (failover, failure, maintenance,"
+                      + " notification, availability, low storage, ...)",
+              maxLength = 32)
+          @Nullable String category,
+      @Schema(description = "aws_event: the RDS event message", maxLength = 512) @ArgosUntrusted
+          @Nullable String message) {}
 
   /** The totals of a range. */
   @Schema(name = "DbmTotals")
@@ -358,7 +425,13 @@ public final class DbmViews {
       @Schema(description = "The masked report (XML text); only on the single deadlock")
           @ArgosUntrusted
           @Nullable String report,
-      @JsonProperty("report_truncated") @Nullable Boolean reportTruncated) {}
+      @JsonProperty("report_truncated") @Nullable Boolean reportTruncated,
+      @Schema(
+              description =
+                  "The wait-for graph read from the masked report (SQL Server); only on the single"
+                      + " deadlock, null when the report is cut or not a SQL Server deadlock"
+                      + " document")
+          DeadlockGraphs.@Nullable Graph graph) {}
 
   /** One recommendation. */
   @Schema(name = "DbmRecommendation")
@@ -372,7 +445,9 @@ public final class DbmViews {
                 "unused_index",
                 "duplicate_index",
                 "temp_spill",
-                "query_regression"
+                "query_regression",
+                "disk_queue_depth",
+                "low_storage"
               })
           String kind,
       @Schema(allowableValues = {"info", "warning", "critical"}) String severity,
@@ -385,8 +460,16 @@ public final class DbmViews {
       @Schema(
               description =
                   "The numbers behind the recommendation (kind-specific keys); missing_index from"
-                      + " the optimizer also lists equality_columns, inequality_columns and"
-                      + " included_columns (collected names, text only)")
+                      + " the optimizer (source optimizer) also lists equality_columns,"
+                      + " inequality_columns and included_columns; missing_index from sequential"
+                      + " scans (source seq_scan, PostgreSQL) lists equality_columns,"
+                      + " inequality_columns, live_rows, seq_scans, seq_rows_read, index_scans,"
+                      + " seq_scan_share, size_bytes, estimated_rows and queries (signatures);"
+                      + " disk_queue_depth and low_storage (source cloudwatch, managed databases)"
+                      + " list avg_disk_queue_depth, max_disk_queue_depth, minutes or"
+                      + " free_storage_percent, free_storage_bytes, allocated_storage_bytes,"
+                      + " max_allocated_storage_bytes, storage_autoscaling"
+                      + " (collected names, text only)")
           @ArgosUntrusted
           Map<String, Object> detail) {}
 
@@ -399,7 +482,38 @@ public final class DbmViews {
       @Schema(description = "Database-side calls of those queries in the range") long calls,
       @Schema(description = "Whether the link comes from the agent's db_target only (no statement)")
           @JsonProperty("relation_only")
-          boolean relationOnly) {}
+          boolean relationOnly,
+      @Schema(
+              description =
+                  "Database-side calls of the linked queries per second over the range (calls"
+                      + " divided by the range seconds)")
+          @JsonProperty("calls_per_second")
+          double callsPerSecond,
+      @Schema(
+              description =
+                  "The application's transactions of every kind (HTTP, batch, message) per second"
+                      + " over the range from the APM statistics; null when unknown (not among"
+                      + " the 50 busiest callers, or no transaction in the range)")
+          @JsonProperty("requests_per_second")
+          @Nullable Double requestsPerSecond,
+      @Schema(description = "Share of those transactions that failed, 0 to 1; null when unknown")
+          @JsonProperty("error_rate")
+          @Nullable Double errorRate,
+      @Schema(description = "Average transaction time in milliseconds; null when unknown")
+          @JsonProperty("avg_latency_ms")
+          @Nullable Double avgLatencyMs,
+      @Schema(description = "The application's latest deploy marker in the range, else null")
+          @JsonProperty("last_deploy")
+          @Nullable Deploy lastDeploy) {
+
+    /** A deploy marker of a calling application. */
+    @Schema(name = "DbmCallingServiceDeploy")
+    public record Deploy(
+        Instant ts,
+        @Schema(description = "The version of the marker, null when it has none") @ArgosUntrusted
+            @Nullable String version,
+        @Schema(description = "The marker's title") @ArgosUntrusted @Nullable String title) {}
+  }
 
   /** One stored procedure (SQL Server module). */
   @Schema(name = "DbmProcedure")

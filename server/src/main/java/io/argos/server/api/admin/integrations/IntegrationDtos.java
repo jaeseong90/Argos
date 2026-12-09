@@ -10,7 +10,11 @@ import io.argos.server.integrations.IntegrationTarget;
 import io.argos.server.integrations.Placement;
 import io.argos.server.integrations.Reasons;
 import io.argos.server.integrations.TargetSpec;
+import io.argos.server.integrations.aws.AwsReasons;
+import io.argos.server.integrations.aws.CloudWatchSettings;
+import io.argos.server.integrations.aws.CloudWatchTester;
 import io.argos.server.integrations.embedded.IntegrationTargetService;
+import io.argos.server.integrations.embedded.aws.CloudWatchService;
 import io.argos.server.integrations.jdbc.DriverRegistry;
 import io.argos.server.integrations.runner.ConnectionTester;
 import io.argos.server.integrations.runner.TargetHealth;
@@ -40,6 +44,11 @@ final class IntegrationDtos {
     return instant == null ? null : instant.truncatedTo(ChronoUnit.MILLIS);
   }
 
+  /** The hint of a reason code (the CloudWatch codes start with {@code aws_}). */
+  static String hint(String reason) {
+    return reason.startsWith("aws_") ? AwsReasons.hint(reason) : Reasons.hint(reason);
+  }
+
   /** One item setting of a request. */
   record ItemSettingRequest(
       @Schema(description = "Collect the item; the connection item cannot be turned off")
@@ -47,6 +56,73 @@ final class IntegrationDtos {
       @Schema(description = "Interval in seconds (at least the item's minimum, at most 86400)")
           @JsonProperty("interval_seconds")
           Integer intervalSeconds) {}
+
+  /**
+   * The CloudWatch settings of an AWS-hosted target (docs/21 section 5.4). The secret access key is
+   * write-only: no response carries it ({@code secret_set} only).
+   */
+  record CloudWatchRequest(
+      @Schema(description = "Poll CloudWatch (default true)") Boolean enabled,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              allowableValues = {"access_key", "instance_role"},
+              description =
+                  "access_key: an IAM user's access key stored encrypted; instance_role: the"
+                      + " server's own credentials (web identity, container or EC2 instance"
+                      + " profile)")
+          String auth,
+      @Schema(
+              description =
+                  "access_key only: AKIA followed by 16 characters; absent keeps the stored key"
+                      + " id (answers show it masked)",
+              maxLength = 20)
+          @JsonProperty("access_key_id")
+          String accessKeyId,
+      @Schema(
+              description =
+                  "Write-only (40 characters). Required on create and when the access key id"
+                      + " changes; absent keeps the stored one",
+              maxLength = 40)
+          @JsonProperty("secret_access_key")
+          @Sensitive
+          String secretAccessKey,
+      @Schema(
+              description = "A role to assume with these credentials (same partition)",
+              maxLength = 2048)
+          @JsonProperty("role_arn")
+          String roleArn,
+      @Schema(description = "The external id of the role (needs role_arn)", maxLength = 1224)
+          @JsonProperty("external_id")
+          String externalId,
+      @Schema(
+              description =
+                  "The DB instance identifier; absent: the first label of an RDS instance"
+                      + " endpoint host",
+              maxLength = 63)
+          @JsonProperty("instance_identifier")
+          String instanceIdentifier,
+      @Schema(description = "60 to 3600 (default 60)") @JsonProperty("interval_seconds")
+          Integer intervalSeconds,
+      @Schema(description = "true removes the settings and the stored secret") Boolean remove) {
+
+    CloudWatchService.Input input() {
+      return new CloudWatchService.Input(
+          enabled,
+          auth,
+          accessKeyId,
+          secretAccessKey,
+          roleArn,
+          externalId,
+          instanceIdentifier,
+          intervalSeconds,
+          remove);
+    }
+
+    @Override
+    public String toString() {
+      return "CloudWatchRequest[auth=" + auth + "]";
+    }
+  }
 
   /** {@code POST /targets} and {@code PUT /targets/{id}}: the target's fields. */
   record TargetRequest(
@@ -96,7 +172,12 @@ final class IntegrationDtos {
           @JsonProperty("reader_endpoint")
           String readerEndpoint,
       @Schema(description = "Per collection item id") Map<String, ItemSettingRequest> items,
-      Boolean enabled) {
+      Boolean enabled,
+      @Schema(
+              description =
+                  "AWS variants only. Absent keeps the stored settings (removed when the variant"
+                      + " becomes self_hosted)")
+          CloudWatchRequest cloudwatch) {
 
     IntegrationTargetService.Command command() {
       return IntegrationDtos.command(
@@ -117,7 +198,8 @@ final class IntegrationDtos {
           clusterEndpoint,
           readerEndpoint,
           items,
-          enabled);
+          enabled,
+          cloudwatch == null ? null : cloudwatch.input());
     }
 
     @Override
@@ -173,12 +255,60 @@ final class IntegrationDtos {
           clusterEndpoint,
           readerEndpoint,
           null,
+          null,
           null);
     }
 
     @Override
     public String toString() {
       return "TestRequest[vendor=" + vendor + ", host=" + host + "]";
+    }
+  }
+
+  /** {@code POST /targets/test-cloudwatch}: CloudWatch settings to test, optionally of a target. */
+  record CloudWatchTestRequest(
+      @Schema(description = "A saved target whose secret is used when none is given")
+          @JsonProperty("target_id")
+          String targetId,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              allowableValues = {"postgresql", "mysql", "sqlserver", "oracle"})
+          String vendor,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              allowableValues = {"aws_rds", "aws_aurora"})
+          String variant,
+      @Schema(requiredMode = RequiredMode.REQUIRED, maxLength = 253) String host,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("aws_region") String awsRegion,
+      @JsonProperty("cluster_identifier") String clusterIdentifier,
+      @Schema(requiredMode = RequiredMode.REQUIRED) CloudWatchRequest cloudwatch) {
+
+    IntegrationTargetService.Command command() {
+      return IntegrationDtos.command(
+          vendor,
+          variant,
+          "test",
+          host,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          awsRegion,
+          clusterIdentifier,
+          null,
+          null,
+          null,
+          null,
+          cloudwatch == null ? null : cloudwatch.input());
+    }
+
+    @Override
+    public String toString() {
+      return "CloudWatchTestRequest[variant=" + variant + ", host=" + host + "]";
     }
   }
 
@@ -201,7 +331,8 @@ final class IntegrationDtos {
       String clusterEndpoint,
       String readerEndpoint,
       @Nullable Map<String, ItemSettingRequest> items,
-      Boolean enabled) {
+      Boolean enabled,
+      CloudWatchService.@Nullable Input cloudwatch) {
     Map<String, IntegrationTargetService.ItemInput> in = null;
     if (items != null) {
       in = new LinkedHashMap<>();
@@ -232,7 +363,8 @@ final class IntegrationDtos {
         clusterEndpoint,
         readerEndpoint,
         in,
-        enabled);
+        enabled,
+        cloudwatch);
   }
 
   /** A CA bundle without its text. */
@@ -275,11 +407,46 @@ final class IntegrationDtos {
           h.state().key(),
           h.overall().key(),
           h.reason(),
-          h.reason() == null ? null : Reasons.hint(h.reason()),
+          h.reason() == null ? null : IntegrationDtos.hint(h.reason()),
           millis(h.connectedSince()),
           millis(h.lastCheckAt()),
           millis(h.nextCheckAt()),
           h.consecutiveFailures());
+    }
+  }
+
+  /** The CloudWatch settings of a target, without the secret. */
+  record CloudWatchView(
+      boolean enabled,
+      @Schema(allowableValues = {"access_key", "instance_role"}) String auth,
+      @Schema(description = "The last four characters, the rest masked")
+          @JsonProperty("access_key_id")
+          @Nullable String accessKeyId,
+      @Schema(description = "Whether a secret access key is stored (it is write-only)")
+          @JsonProperty("secret_set")
+          boolean secretSet,
+      @JsonProperty("role_arn") @ArgosUntrusted @Nullable String roleArn,
+      @JsonProperty("external_id") @ArgosUntrusted @Nullable String externalId,
+      @Schema(description = "As stored; null when it is taken from the host")
+          @JsonProperty("instance_identifier")
+          @ArgosUntrusted
+          @Nullable String instanceIdentifier,
+      @JsonProperty("interval_seconds") int intervalSeconds,
+      @JsonProperty("updated_at") Instant updatedAt) {
+
+    static @Nullable CloudWatchView of(@Nullable CloudWatchSettings s) {
+      return s == null
+          ? null
+          : new CloudWatchView(
+              s.enabled(),
+              s.auth().key(),
+              s.maskedKeyId(),
+              s.secretSet(),
+              s.roleArn(),
+              s.externalId(),
+              s.instanceIdentifier(),
+              s.intervalSeconds(),
+              millis(s.updatedAt()));
     }
   }
 
@@ -327,7 +494,9 @@ final class IntegrationDtos {
       @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("created_by") @ArgosUntrusted @Nullable String createdBy,
       @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by") @ArgosUntrusted @Nullable String updatedBy) {
+      @JsonProperty("updated_by") @ArgosUntrusted @Nullable String updatedBy,
+      @Schema(description = "AWS variants: the CloudWatch settings, or null")
+          @Nullable CloudWatchView cloudwatch) {
 
     static TargetView of(IntegrationTargetService.View v, List<CollectionItem> catalog) {
       IntegrationTarget t = v.target();
@@ -383,7 +552,8 @@ final class IntegrationDtos {
           millis(t.createdAt()),
           t.createdBy(),
           millis(t.updatedAt()),
-          t.updatedBy());
+          t.updatedBy(),
+          CloudWatchView.of(v.cloudwatch()));
     }
   }
 
@@ -488,6 +658,45 @@ final class IntegrationDtos {
           r.unsupportedSettings(),
           r.refusedSettings(),
           r.warnings());
+    }
+  }
+
+  /** One step of a CloudWatch access test. */
+  record CloudWatchTestStepView(
+      @Schema(allowableValues = {"credentials", "instance", "metrics", "events"}) String step,
+      @Schema(allowableValues = {"ok", "warning", "failed", "skipped"}) String status,
+      @Nullable String reason,
+      @Schema(description = "The AWS error code and HTTP status, scrubbed") @ArgosUntrusted
+          @Nullable String detail,
+      @JsonProperty("duration_ms") long durationMs) {}
+
+  /** {@code POST /targets/test-cloudwatch}. */
+  record CloudWatchTestResultView(
+      @Schema(allowableValues = {"ok", "warning", "failed"}) String status,
+      @Nullable String reason,
+      @Nullable String hint,
+      @JsonProperty("duration_ms") long durationMs,
+      List<CloudWatchTestStepView> steps,
+      @Schema(
+              description =
+                  "account, principal (the caller's ARN), instance_class, engine,"
+                      + " instance_status, multi_az, cluster, cpu_points_15m")
+          @ArgosUntrusted
+          Map<String, String> facts) {
+
+    static CloudWatchTestResultView of(CloudWatchTester.Report r) {
+      return new CloudWatchTestResultView(
+          r.status().key(),
+          r.reason(),
+          r.hint(),
+          r.durationMs(),
+          r.steps().stream()
+              .map(
+                  s ->
+                      new CloudWatchTestStepView(
+                          s.id(), s.status().key(), s.reason(), s.detail(), s.durationMs()))
+              .toList(),
+          r.facts());
     }
   }
 

@@ -19,6 +19,7 @@ import { LoadingState } from '../../../components/LoadingState';
 import { useFormat } from '../../../i18n/format';
 
 import { waitLoadFromOverview } from './adapters';
+import { CloudWatchCharts } from './CloudWatchCharts';
 import { lastPoint, loadOf, maxValue, OVERVIEW_IDS, overviewRequest, resultOf } from './overview';
 import { Kpi, ReadState } from './parts';
 import { summarizeLoad } from './waitGroups';
@@ -180,6 +181,7 @@ export function OverviewTab({
           )
         }
       </ReadState>
+      <CloudWatchCharts address={address} range={range} refetchMs={refetchMs} />
     </div>
   );
 }

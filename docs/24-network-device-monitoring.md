@@ -27,7 +27,7 @@
 - 하지 않는 것(v1):
   - SET, 장비 설정 변경, 설정 백업·비교(NCM)
   - NetFlow·sFlow·IPFIX, syslog 수신(로그 관리 `docs/23`과 묶어 v1.x)
-  - Network Path, 지도(Geomap), 토폴로지 지도 화면
+  - Network Path, 지도(Geomap). 토폴로지 지도와 전산실 보기는 `docs/25`(C-322)로 v1에 당겼다
   - SNMP v1 폴링(트랩 수신은 v1도 받는다)
   - MIB 파일 업로드·컴파일, 임의 OID walk 도구
   - IPv6 대역 스윕(IPv6 장비 개별 등록은 된다)
@@ -1030,7 +1030,7 @@ CH V010 `ndm_event`(상태 이벤트, 착지 순서 번호):
 
 | v1 | v1.x |
 |---|---|
-| 1장 "Argos v1" 열 전부 | syslog 수신, NetFlow·sFlow, NCM, Network Path, Geomap, 토폴로지 지도 |
+| 1장 "Argos v1" 열 전부, 토폴로지 지도·전산실 보기(`docs/25`, C-322) | syslog 수신, NetFlow·sFlow, NCM, Network Path, Geomap |
 | | LLDP 이웃 자동 추가, ifAlias 구문 해석(회선·고객 태그) |
 | | MAC·ARP·라우팅 테이블, PoE·LAG 멤버·OSPF·VPN 터널 상세 |
 | | 원격 수집기(namespace 단위)·수집기 이중화 |

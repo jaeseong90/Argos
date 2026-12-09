@@ -843,4 +843,31 @@ describe('T-UI-ndm administration of network devices', () => {
     );
     expect(drawer).toHaveTextContent("teams is optional: team names separated by ';'");
   });
+  it('T-UI-428 the topology map shortcut opens the registration form with the neighbour address', async () => {
+    stub.on('GET /api/v1/admin/network/devices', () => envelope([]));
+    stub.on('GET /api/v1/network/profiles', () => envelope(profilesBody()));
+    const { app } = await openAdmin('?tab=devices&register=10.20.30.40');
+    const form = await screen.findByTestId('ndm-device-form', {}, FIND);
+    expect(within(form).getByTestId('ndm-device-form-address')).toHaveValue('10.20.30.40');
+    fireEvent.click(within(form).getByTestId('ndm-device-form-cancel'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('ndm-device-form')).toBeNull();
+    }, FIND);
+    // Closing drops the shortcut from the address (a reload does not open the form again).
+    await waitFor(() => {
+      expect(new URL(app.url(), 'http://x').searchParams.get('register')).toBeNull();
+    }, FIND);
+  });
+
+  it('T-UI-428 register=1 opens an empty registration form; a value that is not an address is ignored', async () => {
+    stub.on('GET /api/v1/admin/network/devices', () => envelope([]));
+    stub.on('GET /api/v1/network/profiles', () => envelope(profilesBody()));
+    const first = await openAdmin('?tab=devices&register=1');
+    const form = await screen.findByTestId('ndm-device-form', {}, FIND);
+    expect(within(form).getByTestId('ndm-device-form-address')).toHaveValue('');
+    first.app.unmount();
+    await openAdmin('?tab=devices&register=%3Cimg%3E');
+    await screen.findByTestId('ndm-admin-panel-devices', {}, FIND);
+    expect(screen.queryByTestId('ndm-device-form')).toBeNull();
+  });
 });

@@ -678,6 +678,9 @@ function summaryRow(overrides: Partial<DbmSummaryRow> = {}): DbmSummaryRow {
     connection_usage: null,
     collection_status: 'unknown',
     calling_services: 0,
+    replication_role: null,
+    role_changed_at: null,
+    cluster_entity_id: null,
     ...overrides,
   };
 }

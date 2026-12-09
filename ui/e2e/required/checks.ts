@@ -32,6 +32,7 @@ import { ACTIVE_CHECKS } from './activeChecks';
 import { ADMIN_CHECKS } from './adminChecks';
 import { ALERTS_CHECKS } from './alertsChecks';
 import { DASHBOARD_CHECKS } from './dashboardChecks';
+import { DBM_CHECKS } from './dbmChecks';
 import { DUMPS_CHECKS } from './dumpsChecks';
 import { INSTANCE_CHECKS } from './instanceChecks';
 import { NDM_CHECKS } from './ndmChecks';
@@ -41,6 +42,7 @@ import { STATS_CHECKS } from './statsChecks';
 import { TRACE_CHECKS } from './traceChecks';
 import { TRANSACTION_CHECKS } from './transactionChecks';
 import { manifestVariables } from './variables';
+import { FACILITY_CHECKS, TOPOLOGY_CHECKS } from './viewsChecks';
 import { XLOG_CHECKS } from './xlogChecks';
 
 export interface CheckContext {
@@ -380,4 +382,9 @@ export const CHECKS: Readonly<Record<string, Check>> = {
   ...SEARCH_CHECKS,
   // The network device screens (ADR-0011 C-307): docs/05 §2.12 (proposed), docs/24 §12.
   ...NDM_CHECKS,
+  // The topology and facility views (ADR-0011 C-322): docs/05 §2.13 and §2.14 (proposed), docs/25.
+  ...TOPOLOGY_CHECKS,
+  ...FACILITY_CHECKS,
+  // The database monitoring screens (ADR-0011 C-306 and C-323): docs/21 §8.
+  ...DBM_CHECKS,
 };

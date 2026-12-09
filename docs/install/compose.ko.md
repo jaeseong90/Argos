@@ -1282,6 +1282,39 @@ Argos는 PostgreSQL·MySQL·SQL Server·Oracle(자체 운영, Amazon RDS·Aurora
 - jar는 호스트의 다른 사용자가 바꿀 수 없어야 한다(`chmod 644`, 폴더 `755`). 다른 사용자가 바꿀 수 있는 jar는 읽지 않는다.
 - 관리 > 데이터베이스 모니터링의 드라이버 카드가 jar마다 버전과 SHA-256을 보여 주므로 공급사가 공개한 체크섬과 비교한다. 바뀐 내용은 30초 안에 반영되며 재시작은 필요 없다.
 
+### Amazon RDS·Aurora: CloudWatch 지표
+
+관리형 DB의 호스트 수치(CPU·메모리·디스크 대기열·여유 저장 공간·IOPS)는 SQL로 읽을 수 없다. Amazon RDS·Aurora 유형의 대상에서 폼의 "CloudWatch 지표" 부분을 채우면 Argos가 이것을 1분마다 CloudWatch에서 읽고, RDS 이벤트(Multi-AZ 장애 조치 포함)도 함께 읽는다.
+
+1. 읽기 전용 IAM 정책을 만든다(폼에도 같은 문장이 있다).
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ArgosCloudWatchRead",
+         "Effect": "Allow",
+         "Action": [
+           "cloudwatch:GetMetricData",
+           "rds:DescribeDBInstances",
+           "rds:DescribeDBClusters",
+           "rds:DescribeEvents"
+         ],
+         "Resource": "*"
+       }
+     ]
+   }
+   ```
+
+2. 정책을 IAM 사용자에 붙이고 그 사용자의 액세스 키를 만들거나("IAM 사용자 액세스 키"), Argos가 도는 EC2 인스턴스·ECS 태스크의 역할에 붙인다("서버 자체 역할"). 맡을 역할을 쓰면 정책을 그 역할에 붙이고, 키의 사용자나 인스턴스 역할이 그 역할에 `sts:AssumeRole`을 할 수 있게 한 뒤 역할 ARN과(신뢰 정책이 요구하면) external ID를 넣는다.
+3. 호스트가 인스턴스 엔드포인트가 아니면(클러스터·리더·프록시 엔드포인트) RDS 인스턴스 식별자를 넣고, 저장하기 전에 "CloudWatch 접근 시험"을 누른다.
+
+- 비밀 액세스 키는 쓰기 전용이다. 마스터 키로 암호화해 저장하고 다시 보여 주지 않는다. 고칠 때 유지하려면 키 두 칸을 비워 둔다.
+- Argos는 대상 리전의 `monitoring`·`rds`·`sts`만 HTTPS(443)로 부른다. 프록시를 거치려면 `.env`의 `ARGOS_SERVER_JAVA_OPTS`에 `-Dargos.integrations.cloudwatch.proxy=http://proxy.example.com:3128`을 더한다(없으면 JVM의 `https.proxyHost`·`https.proxyPort`). 환경 변수 `HTTPS_PROXY`는 쓰지 않는다.
+- `GetMetricData`는 지표 수로 과금된다. 인스턴스 하나를 1분마다 읽으면 하루 약 30,000개다. Argos는 DB 하나가 하루 50,000개, 서버 전체가 1,000,000개를 넘으면 멈춘다(`argos.integrations.cloudwatch.max-metrics-per-target-per-day`·`.max-metrics-per-day`). 폼에서 간격을 늘리면 비용이 준다.
+- 문제는 DB의 수집 상태에 `cloudwatch` 항목으로 이유와 힌트(예: 빠진 IAM 작업)와 함께 보인다.
+
 ## 17. 상황판 화면과 알림 소리
 
 벽면 화면은 지원하는 화면(전체 현황, 대시보드, 액티브 트랜잭션)을 `?kiosk=1`로 연다. 로그인한 계정의 알림 소리 설정(내 계정 > 알림 소리·데스크톱 알림)을 따르며, URL에 `alert_sound=on` 또는 `alert_sound=off`를 붙이면 그 화면만 소리 켜기를 바꾼다. 예: `https://argos.example.com/overview?kiosk=1&alert_sound=on`. 확인 안 한 심각 알림은 누군가 확인할 때까지 계정의 반복 간격마다 다시 울린다.

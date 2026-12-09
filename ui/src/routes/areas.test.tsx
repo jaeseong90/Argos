@@ -127,6 +127,12 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'network-interface',
       'network-traps',
       'network-profiles',
+      // Tabs of the Network screen (docs/25 §5, ADR-0011 C-322): no menu line of their own.
+      'network-topology',
+      'network-topology-map',
+      'network-facility',
+      'network-facility-room',
+      'network-facility-rack',
     ]);
     // Network administration is an administrator's item of the administration area.
     expect(menuOf('operator').admin).not.toContain('admin-network');
@@ -203,6 +209,11 @@ describe('T-UI-151 area and entity selector of every route', () => {
     'network-interface': 'infrastructure',
     'network-traps': 'infrastructure',
     'network-profiles': 'infrastructure',
+    'network-topology': 'infrastructure',
+    'network-topology-map': 'infrastructure',
+    'network-facility': 'infrastructure',
+    'network-facility-room': 'infrastructure',
+    'network-facility-rack': 'infrastructure',
     logs: 'logs',
     alerts: 'alerts',
     incident: 'alerts',
@@ -210,6 +221,7 @@ describe('T-UI-151 area and entity selector of every route', () => {
     'alert-rule': 'alerts',
     dashboards: 'dashboards',
     'custom-dashboard': 'dashboards',
+    'dashboards-tv': 'dashboards',
     metrics: 'dashboards',
     'admin-apps': 'admin',
     'admin-integrations': 'admin',

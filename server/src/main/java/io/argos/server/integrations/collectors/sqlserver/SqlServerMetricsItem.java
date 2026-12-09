@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,11 +38,18 @@ import org.jspecify.annotations.Nullable;
  *       store and tempdb.
  *   <li>{@code instance}: the connection limit, uptime, CPUs and memory.
  *   <li>{@code databases}: the state of each database (no server state needed).
+ *   <li>{@code replication}: whether each replicated database (published, merge published or the
+ *       distribution database) keeps its log until a backup ({@code
+ *       sqlserver_database_sync_with_backup}); other databases have no such series.
  *   <li>{@code backups}: the age of the newest full, differential and log backup per database
  *       ({@code msdb.dbo.backupset}, when the login may read it).
  *   <li>{@code availability}: Always On (2012 and later, when enabled) per availability group,
  *       replica and database: synchronization state and health, log send and redo queues and rates
- *       and (2016 and later) the secondary lag ({@code sqlserver_ao_*}).
+ *       and (2016 and later) the secondary lag ({@code sqlserver_ao_*}); per group its
+ *       synchronization health ({@code sqlserver_ao_ag_sync_health}) and per replica whether it is
+ *       the primary ({@code sqlserver_ao_is_primary_replica}); the fact {@code db_role} is the role
+ *       of the local replicas ({@code primary}, {@code secondary}, {@code resolving}, or {@code
+ *       mixed} when the local replicas of several groups differ), absent without Always On.
  *   <li>{@code waits}: cumulative wait time per wait group (benign waits left out).
  *   <li>{@code file_io}: cumulative IO per database and file type (data, log).
  * </ul>
@@ -119,6 +127,7 @@ public final class SqlServerMetricsItem extends SqlServerItem {
     } catch (SQLException e) {
       failed.add("databases");
     }
+    group("replication", failed, () -> syncWithBackup(sql, points));
     if (probe.serverState()) {
       long[] connections = {-1, -1};
       group("counters", failed, () -> counters(sql, points, kept, connections));
@@ -130,6 +139,7 @@ public final class SqlServerMetricsItem extends SqlServerItem {
       group("file_io", failed, () -> fileIo(sql, points, kept));
       if (probe.hadr()) {
         group("availability", failed, () -> availability(sql, probe, points, facts));
+        group("availability_groups", failed, () -> availabilityGroups(sql, points, facts));
       }
     }
     if (probe.msdbBackups()) {
@@ -241,6 +251,8 @@ public final class SqlServerMetricsItem extends SqlServerItem {
             case "SQL Compilations/sec" -> points.counter("sqlserver_sql_compilations", "1", v);
             case "SQL Re-Compilations/sec" ->
                 points.counter("sqlserver_sql_recompilations", "1", v);
+            case "Failed Auto-Params/sec" ->
+                points.counter("sqlserver_failed_auto_param_attempts", "1", v);
             default -> {}
           }
         }
@@ -561,6 +573,86 @@ public final class SqlServerMetricsItem extends SqlServerItem {
       points.gauge("db_replication_lag_seconds", "s", localLag);
     }
     facts.put("availability_rows", Integer.toString(rows.size()));
+  }
+
+  /** The health of each availability group and the role of each replica the instance knows. */
+  private static void availabilityGroups(SqlSession sql, Points points, Map<String, String> facts)
+      throws SQLException {
+    for (Object[] g :
+        sql.query(
+            SqlServerSql.AVAILABILITY_GROUPS,
+            100,
+            r -> new Object[] {r.getString(1), Cols.longOrNull(r, 2)})) {
+      String ag = (String) g[0];
+      if (ag != null) {
+        points.gauge("sqlserver_ao_ag_sync_health", "1", (Long) g[1], "ag", ag);
+      }
+    }
+    record ReplicaRole(String ag, String replica, @Nullable Long role, boolean local) {}
+    List<ReplicaRole> replicas =
+        sql.query(
+            SqlServerSql.AVAILABILITY_REPLICAS,
+            500,
+            r ->
+                new ReplicaRole(
+                    nz(r.getString(1)),
+                    nz(r.getString(2)),
+                    Cols.longOrNull(r, 3),
+                    r.getBoolean(4)));
+    List<@Nullable Long> localRoles = new ArrayList<>();
+    for (ReplicaRole r : replicas) {
+      if (r.role != null) {
+        points.gauge(
+            "sqlserver_ao_is_primary_replica",
+            "1",
+            r.role == 1 ? 1 : 0,
+            "ag",
+            r.ag,
+            "replica",
+            r.replica);
+      }
+      if (r.local) {
+        localRoles.add(r.role);
+      }
+    }
+    String role = dbRole(localRoles);
+    if (role != null) {
+      facts.put("db_role", role);
+    }
+  }
+
+  /**
+   * The role of the instance from the roles of its local availability replicas (1 primary, 2
+   * secondary, anything else or null resolving): one role for all, {@code mixed} when they differ,
+   * null without a local replica.
+   */
+  static @Nullable String dbRole(List<@Nullable Long> localRoles) {
+    Set<String> roles = new TreeSet<>();
+    for (Long r : localRoles) {
+      roles.add(r == null ? "resolving" : r == 1 ? "primary" : r == 2 ? "secondary" : "resolving");
+    }
+    if (roles.isEmpty()) {
+      return null;
+    }
+    return roles.size() == 1 ? roles.iterator().next() : "mixed";
+  }
+
+  // ---------------------------------------------------------------- replication
+
+  /**
+   * {@code sqlserver_database_sync_with_backup} (1 or 0) of each replicated database: a published
+   * database (or the distribution database) not marked {@code sync with backup} can lose
+   * transactions the subscribers have not received when it is restored from a backup.
+   */
+  private static void syncWithBackup(SqlSession sql, Points points) throws SQLException {
+    for (Object[] d :
+        sql.query(
+            SqlServerSql.SYNC_WITH_BACKUP, 100, r -> new Object[] {r.getString(1), r.getInt(2)})) {
+      if (d[0] != null) {
+        points.gauge(
+            "sqlserver_database_sync_with_backup", "1", (Integer) d[1], "db", (String) d[0]);
+      }
+    }
   }
 
   private static @Nullable Long kib(@Nullable Long kb) {

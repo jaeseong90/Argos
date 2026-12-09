@@ -14,6 +14,7 @@ import io.argos.server.integrations.collectors.DbmCollectorHarness.LogCapture;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.RecordingDbm;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.RecordingMetrics;
 import io.argos.server.integrations.collectors.DbmCollectorHarness.Run;
+import io.argos.server.integrations.collectors.DbmRestart;
 import io.argos.server.integrations.jdbc.DriverRegistry;
 import io.argos.server.integrations.jdbc.TrustFiles;
 import io.argos.server.integrations.runner.Connector;
@@ -165,6 +166,7 @@ class OracleCollectorIT {
   private static final FixedSql SESSION_PRIVS =
       FixedSql.of("SELECT privilege FROM session_privs ORDER BY privilege");
   private static final FixedSql SESSION_ROLES = FixedSql.of("SELECT role FROM session_roles");
+  private static final FixedSql PING = FixedSql.of("SELECT 1 FROM dual");
 
   // T-SEC-111: what the monitoring account must not be able to do (all through the runner session).
   private static final List<FixedSql> WRITES =
@@ -543,7 +545,8 @@ class OracleCollectorIT {
     assertThat(status.columns()).containsExactly("STATUS");
     assertThat(status.unique()).isFalse();
     assertThat(status.sizeBytes()).isPositive();
-    assertThat(status.scans()).as("no index use without a license pack").isNull();
+    // index use only from index usage tracking (DBA_INDEX_USAGE, 12.2+, no pack): T-SV-434b
+    assertThat(status.scans()).as("a young instance: no counted use yet").isNull();
     IndexInfo pk =
         indexes.stream()
             .filter(i -> i.table().equals("ORDERS") && i.primary())
@@ -771,7 +774,136 @@ class OracleCollectorIT {
   }
 
   @Test
-  @Order(9)
+  @Order(10)
+  @Tag("req:C-321")
+  @DisplayName(
+      "T-SV-432d db_role of the metrics item: primary for the database's own role"
+          + " (V$DATABASE.DATABASE_ROLE PRIMARY), lower case")
+  void dbRole() throws Exception {
+    Run m = run(OracleMetricsItem.ID);
+    assertThat(m.ok()).as(m.toString()).isTrue();
+    String role = systemQuery("SELECT database_role FROM v$database", rs -> rs.getString(1)).get(0);
+    assertThat(role).isEqualTo("PRIMARY");
+    assertThat(m.result().facts()).containsEntry("db_role", "primary");
+  }
+
+  @Test
+  @Order(11)
+  @DisplayName(
+      "T-SV-434b index use from index usage tracking (DBA_INDEX_USAGE, no license pack): from"
+          + " 12.2 the item reads the tracked counts and the tracking state (V$INDEX_USAGE_INFO);"
+          + " an index with a use row has its count as scans, one without a row is unknown on an"
+          + " instance up less than 7 days (no false unused index); 11g says"
+          + " oracle_index_usage_unavailable; the account never alters an index")
+  void indexUsage() throws Exception {
+    for (int i = 0; i < 20; i++) {
+      try (Connection c = shop();
+          PreparedStatement ps =
+              c.prepareStatement("SELECT COUNT(*) FROM orders WHERE status = ?")) {
+        ps.setString(1, "paid");
+        try (ResultSet rs = ps.executeQuery()) {
+          rs.next();
+        }
+      }
+    }
+    Map<String, Long> before = usageRows();
+    Run ix = run(OracleIndexesItem.ID);
+    Map<String, Long> after = usageRows();
+    assertThat(ix.ok()).as(ix.toString()).isTrue();
+    Map<String, String> facts = ix.result().facts();
+    List<IndexInfo> indexes = rec.indexes.get(rec.indexes.size() - 1).indexes();
+    System.out.println(
+        "[T-SV-434b] Oracle " + version + " facts " + facts + " usage rows " + after);
+    if (version.major() < 12) {
+      assertThat(facts).containsEntry("index_usage", "oracle_index_usage_unavailable");
+      assertThat(indexes).allSatisfy(i -> assertThat(i.scans()).isNull());
+      return;
+    }
+    assertThat(facts.get("index_usage")).isIn("tracking_too_short", "tracking_off");
+    assertThat(facts).containsKey("index_usage_rows");
+    if (facts.containsKey("index_usage_collection")) {
+      assertThat(facts.get("index_usage_collection")).isIn("all", "sampled");
+    }
+    int compared = 0;
+    for (IndexInfo i : indexes) {
+      String key = i.schema() + "." + i.index();
+      if (before.containsKey(key) != after.containsKey(key)
+          || (before.containsKey(key) && !before.get(key).equals(after.get(key)))) {
+        continue; // a flush (every 15 minutes) between the reads
+      }
+      if (after.containsKey(key)) {
+        assertThat(i.scans()).as(key).isEqualTo(after.get(key));
+      } else {
+        assertThat(i.scans()).as(key + ": unknown, not unused").isNull();
+      }
+      compared++;
+    }
+    assertThat(compared).isPositive();
+    assertThat(
+            systemQuery(
+                "SELECT COUNT(*) FROM dba_indexes WHERE owner = 'SHOP'"
+                    + " AND index_name IN (SELECT index_name FROM dba_object_usage"
+                    + " WHERE owner = 'SHOP' AND monitoring = 'YES')",
+                rs -> rs.getLong(1)))
+        .as("no ALTER INDEX ... MONITORING USAGE")
+        .containsExactly(0L);
+  }
+
+  @Test
+  @Order(12)
+  @Tag("req:C-295")
+  @DisplayName(
+      "T-SV-437 target down and back: a query on the old session after the database stopped"
+          + " is a broken connection, or a timeout after which the session is invalid (the runner"
+          + " reconnects either way), a connection while it is down fails at"
+          + " connect (backoff), no password in either; after the start a new session finds"
+          + " every item available, the first metrics have no negative increase and no series"
+          + " twice, uptime starts again")
+  void targetRestart() throws Exception {
+    run(OracleMetricsItem.ID);
+    Run warm = run(OracleMetricsItem.ID);
+    assertThat(warm.ok()).as(warm.toString()).isTrue();
+    Double uptimeBefore = metrics.value("oracle_uptime_seconds", Map.of());
+    assertThat(uptimeBefore).isNotNull();
+
+    DbmRestart.stop(oracle, Duration.ofMinutes(2));
+    SQLException broken = null;
+    try {
+      session.query(PING, 1, rs -> rs.getInt(1));
+    } catch (SQLException e) {
+      broken = e;
+    }
+    assertThat((Throwable) broken).as("the old session fails").isNotNull();
+    var lost = DbmRestart.assertLost(broken, Vendor.ORACLE, monPassword, session);
+    DbmCollectorHarness.OUTPUTS.add("restart " + lost);
+    try {
+      open().close();
+      throw new AssertionError("a connection while the database is down");
+    } catch (Connector.OpenFailure down) {
+      DbmCollectorHarness.OUTPUTS.add("down " + DbmRestart.assertDown(down, monPassword));
+    }
+    session.close();
+
+    port = DbmRestart.start(oracle, 1521);
+    waitForLogin(Duration.ofMinutes(8));
+    session = open();
+    for (CollectionItem item : items.values()) {
+      Capability c = item.check(session, target);
+      assertThat(c.state()).as(item.id() + " " + c.reason()).isEqualTo(Capability.State.AVAILABLE);
+    }
+    Run m1 = run(OracleMetricsItem.ID);
+    assertThat(m1.ok()).as(m1.toString()).isTrue();
+    DbmRestart.assertCleanBatch(metrics.last());
+    Double uptimeAfter = metrics.value("oracle_uptime_seconds", Map.of());
+    assertThat(uptimeAfter).isNotNull().isLessThan(Math.min(uptimeBefore, 900.0));
+    Run m2 = run(OracleMetricsItem.ID);
+    assertThat(m2.ok()).as(m2.toString()).isTrue();
+    DbmRestart.assertCleanBatch(metrics.last());
+    assertThat(m2.result().facts()).containsEntry("db_role", "primary");
+  }
+
+  @Test
+  @Order(20)
   @DisplayName(
       "T-SEC-113 (Oracle) no password (monitoring, application, SYSTEM) in any item result,"
           + " failure, DBM record or log line, though the shared pool holds the CREATE USER"
@@ -1062,8 +1194,27 @@ class OracleCollectorIT {
     }
   }
 
+  /** Tracked index use as SYSTEM reads it: owner.name to total_access_count. */
+  private static Map<String, Long> usageRows() throws SQLException {
+    if (current.major() < 12) {
+      return Map.of();
+    }
+    Map<String, Long> out = new LinkedHashMap<>();
+    for (Object[] r :
+        systemQuery(
+            "SELECT owner, name, total_access_count FROM dba_index_usage WHERE owner = 'SHOP'",
+            rs -> new Object[] {rs.getString(1), rs.getString(2), rs.getLong(3)})) {
+      out.put(r[0] + "." + r[1], (Long) r[2]);
+    }
+    return out;
+  }
+
   private static void waitForLogin() throws Exception {
-    long until = System.nanoTime() + Duration.ofMinutes(3).toNanos();
+    waitForLogin(Duration.ofMinutes(3));
+  }
+
+  private static void waitForLogin(Duration timeout) throws Exception {
+    long until = System.nanoTime() + timeout.toNanos();
     while (true) {
       try (Connection c = system();
           Statement st = c.createStatement()) {

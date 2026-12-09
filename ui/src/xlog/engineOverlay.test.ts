@@ -144,7 +144,7 @@ describe('XLogEngine overlay marks (WO-33)', () => {
     // The light fill covers exactly the band (plot px 80..160) over the full plot height.
     const fill = ctx
       .named('fillRect')
-      .find((call) => call.fillStyle.startsWith('rgba(139, 146, 156'));
+      .find((call) => call.fillStyle.startsWith('rgba(138, 147, 161'));
     expect(fill?.args).toEqual([PLOT_MARGIN.left + 80, PLOT_MARGIN.top, 80, PLOT_H]);
     // Hatch lines stay inside the band.
     const moves = ctx.named('moveTo').slice(0, 5);
@@ -164,7 +164,7 @@ describe('XLogEngine overlay marks (WO-33)', () => {
     const fill = h
       .overlayCtx()
       .named('fillRect')
-      .find((call) => call.fillStyle.startsWith('rgba(139, 146, 156'));
+      .find((call) => call.fillStyle.startsWith('rgba(138, 147, 161'));
     expect(fill?.args).toEqual([PLOT_MARGIN.left, PLOT_MARGIN.top, PLOT_W, PLOT_H]);
   });
 
@@ -300,7 +300,7 @@ describe('XLogEngine colour theme (ADR-0010 C-271)', () => {
     const lightFill = h
       .overlayCtx()
       .named('fillRect')
-      .find((call) => call.fillStyle.startsWith('rgba(139, 146, 156'));
+      .find((call) => call.fillStyle.startsWith('rgba(138, 147, 161'));
     expect(lightFill).toBeDefined();
     h.overlayCtx().reset();
     // jsdom has no stylesheet: resolveColor falls back to the theme named on <html>.

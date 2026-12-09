@@ -40,6 +40,7 @@ import io.argos.server.integrations.spi.dbm.ServerSetting;
 import io.argos.server.integrations.spi.dbm.SessionSample;
 import io.argos.server.integrations.spi.dbm.SessionState;
 import io.argos.server.integrations.spi.dbm.SettingsSnapshot;
+import io.argos.server.integrations.spi.dbm.TableStat;
 import io.argos.server.integrations.spi.dbm.WaitGroup;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
@@ -873,7 +874,8 @@ class PostgresCollectorIT {
   @DisplayName(
       "T-SV-202 settings and indexes = pg_settings and pg_index: every instance-level value"
           + " equal, primary_conninfo's password masked (12+), the primary key, an expression"
-          + " index, an INCLUDE index (11+: key columns only), scans and sizes from the catalog")
+          + " index, an INCLUDE index (11+: key columns only), scans and sizes from the catalog;"
+          + " the scan statistics of the user tables = pg_stat_user_tables (C-323)")
   void settingsAndIndexes() throws Exception {
     ItemResult r = collect(PostgresSettingsItem.ID);
     assertThat(r.status()).isIn(ItemStatus.OK, ItemStatus.WARNING);
@@ -967,6 +969,24 @@ class PostgresCollectorIT {
         assertThat(cat).containsKey(i.index());
       }
     }
+    // C-323: the table statistics behind the sequential scan recommendation, user tables only.
+    assertThat(idx.tables()).noneMatch(t -> t.schema().startsWith("pg_"));
+    TableStat orders =
+        idx.tables().stream()
+            .filter(t -> t.schema().equals("public") && t.table().equals("orders"))
+            .findFirst()
+            .orElseThrow();
+    Object[] stat =
+        adminQuery(
+                "SELECT s.n_live_tup, c.relpages::bigint * current_setting('block_size')::bigint"
+                    + " FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid"
+                    + " WHERE s.schemaname = 'public' AND s.relname = 'orders'",
+                rs -> new Object[] {rs.getLong(1), rs.getLong(2)})
+            .get(0);
+    assertThat(orders.liveRows()).isEqualTo(stat[0]);
+    assertThat(orders.sizeBytes()).isEqualTo(stat[1]);
+    assertThat(orders.seqScans()).isNotNull().isNotNegative();
+    assertThat(orders.indexScans()).isNotNull().isPositive();
   }
 
   @Test

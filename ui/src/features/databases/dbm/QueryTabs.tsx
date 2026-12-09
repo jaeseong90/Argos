@@ -34,6 +34,7 @@ import { useFormat } from '../../../i18n/format';
 import { planViewOf, queryRowsOf, textOrNull } from './adapters';
 import { ClampNote, ReadState } from './parts';
 import { PlanTreeView } from './PlanTreeView';
+import { groupKeysOf, QueryGroups } from './QueryGroups';
 import type { QuerySortKey } from './queryMetrics';
 import { QueryMetricsTable } from './QueryMetricsTable';
 import { parseWaitGroup, WAIT_GROUPS, type WaitGroupKey, type WaitLoad } from './waitGroups';
@@ -59,8 +60,29 @@ export function QueriesTab({
   queryHref,
   vendor,
   q,
-}: TabBase & { readonly vendor: DatabaseVendor; readonly q: string | null }) {
+  group = null,
+  onGroupChange,
+  db = null,
+  user = null,
+  onFilterChange,
+}: TabBase & {
+  readonly vendor: DatabaseVendor;
+  readonly q: string | null;
+  /** The grouping keys in the URL (`database,user`), or null for the plain list. */
+  readonly group?: string | null;
+  readonly onGroupChange?: (group: string | null) => void;
+  /** The list's database and user filters (a group's "all queries"). */
+  readonly db?: string | null;
+  readonly user?: string | null;
+  /** Sets the list's filters; `group: null` also leaves the grouping (one URL change). */
+  readonly onFilterChange?: (filter: {
+    db: string | null;
+    user: string | null;
+    group?: null;
+  }) => void;
+}) {
   const { t } = useTranslation(['common', 'dbm']);
+  const groupKeys = groupKeysOf(group);
   const [sort, setSort] = useState<{ key: QuerySortKey; desc: boolean }>({
     key: 'total_time',
     desc: true,
@@ -70,8 +92,16 @@ export function QueriesTab({
   const queries = useDbmRead(
     entityId,
     'queries',
-    { from: String(range.from), to: String(range.to), sort: apiSort },
-    (id, signal) => getDbmQueries(id, range, { sort: `${apiSort}:desc` }, signal),
+    {
+      from: String(range.from),
+      to: String(range.to),
+      sort: apiSort,
+      db: db ?? '',
+      user: user ?? '',
+    },
+    (id, signal) =>
+      getDbmQueries(id, range, { sort: `${apiSort}:desc`, database: db, user }, signal),
+    { enabled: groupKeys.length === 0 || byProcedure },
   );
   const rows = useMemo(
     () => (queries.data === undefined ? [] : queryRowsOf(queries.data.data)),
@@ -80,8 +110,55 @@ export function QueriesTab({
   const hasProcedures = rows.some((r) => r.procedure !== null);
   // SQL Server keeps statistics per stored procedure, function and trigger as a whole module.
   const moduleStats = vendor === 'sqlserver';
+  const grouped = groupKeys.length > 0 && !byProcedure;
+  const groupValue = groupKeys.join(',');
   return (
     <div className="dbm-panel" data-testid="dbm-queries">
+      <div className="dbm-toolbar">
+        {onGroupChange !== undefined && !byProcedure && (
+          <Segmented
+            ariaLabel={t('dbm:groups.groupBy')}
+            value={groupValue === '' ? 'none' : groupValue}
+            options={[
+              { value: 'none', label: t('dbm:groups.none') },
+              { value: 'database', label: t('dbm:groups.key.database') },
+              { value: 'user', label: t('dbm:groups.key.user') },
+              { value: 'database,user', label: t('dbm:groups.databaseUser') },
+            ]}
+            onChange={(v) => {
+              onGroupChange(v === 'none' ? null : v);
+            }}
+            dense
+            data-testid="dbm-queries-group"
+          />
+        )}
+        {(db !== null || user !== null) && onFilterChange !== undefined && !grouped && (
+          <span className="dbm-legend-item" data-testid="dbm-queries-filter">
+            {db !== null && (
+              <span>
+                <span className="dbm-group__label">{t('dbm:groups.key.database')} </span>
+                <SafeText value={db} mono />
+              </span>
+            )}
+            {user !== null && (
+              <span>
+                <span className="dbm-group__label">{t('dbm:groups.key.user')} </span>
+                <SafeText value={user} mono />
+              </span>
+            )}
+            <button
+              type="button"
+              className="dbm-text-button"
+              onClick={() => {
+                onFilterChange({ db: null, user: null });
+              }}
+              data-testid="dbm-queries-filter-clear"
+            >
+              {t('dbm:explorer.clear')}
+            </button>
+          </span>
+        )}
+      </div>
       {(moduleStats || hasProcedures) && (
         <div className="dbm-toolbar">
           <Segmented
@@ -104,20 +181,33 @@ export function QueriesTab({
         </div>
       )}
       {byProcedure && moduleStats && <ProceduresTable entityId={entityId} range={range} />}
-      <ReadState query={queries} variant="table" data-testid="dbm-queries">
-        {() => (
-          <QueryMetricsTable
-            rows={rows}
-            vendor={vendor}
-            sort={sort}
-            onSortChange={setSort}
-            q={q ?? ''}
-            byProcedure={byProcedure}
-            queryHref={queryHref}
-            truncated={queries.data?.truncated ?? false}
-          />
-        )}
-      </ReadState>
+      {grouped ? (
+        <QueryGroups
+          entityId={entityId}
+          range={range}
+          keys={groupKeys}
+          apiSort={apiSort}
+          queryHref={queryHref}
+          onOpenGroup={(filter) => {
+            onFilterChange?.({ db: filter.database, user: filter.user, group: null });
+          }}
+        />
+      ) : (
+        <ReadState query={queries} variant="table" data-testid="dbm-queries">
+          {() => (
+            <QueryMetricsTable
+              rows={rows}
+              vendor={vendor}
+              sort={sort}
+              onSortChange={setSort}
+              q={q ?? ''}
+              byProcedure={byProcedure}
+              queryHref={queryHref}
+              truncated={queries.data?.truncated ?? false}
+            />
+          )}
+        </ReadState>
+      )}
     </div>
   );
 }

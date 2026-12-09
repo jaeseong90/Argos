@@ -12,25 +12,31 @@ import type { App } from '../../api/apps';
 import { useInstances, useMetricNames } from '../../api/instances';
 import { SafeText } from '../../components/SafeText';
 import { Select } from '../../components/Select';
+import { hasControlCharacter } from '../../state/urlState';
 import { MetricQueryEditor } from '../metrics/MetricQueryEditor';
 import { emptySpec, QUERY_LABELS, specProblem } from '../metrics/model';
 
 import {
+  ALL_DEVICES_MAP,
   APP_SERIES_KEYS,
   APPS_VARIABLE,
   INSTANCE_VARIABLE,
   MAX_APP_SERIES,
+  MAX_GRID_FILTER_VALUE_CHARS,
+  MAX_GRID_FILTER_VALUES,
   MAX_METRIC_QUERIES,
   MAX_INSTANCE_METRICS,
   MAX_NOTE_CHARS,
   MAX_TABLE_ROWS,
   MAX_TOPLIST_ROWS,
+  MAX_WIDGET_RACKS,
   MAX_WIDGET_TITLE_CHARS,
   NUMBER_METRIC_KEYS,
   NUMBER_METRICS,
   resolveApps,
   resolveInstance,
   statsSorts,
+  STATUS_GRID_KINDS,
   TABLE_STATS,
   TOPLIST_STATS,
   WIDGET_TYPES,
@@ -42,12 +48,15 @@ import {
   type NumberOptions,
   type StatsList,
   type StatsOptions,
+  type StatusGridKind,
+  type StatusGridOptions,
   type TimeseriesAppOptions,
   type TimeseriesInstanceOptions,
   type Variables,
   type Widget,
   type WidgetType,
 } from './definition';
+import { RackFields, RoomFields, TopologyFields } from './ViewWidgetFields';
 import { specOfWidgetQuery, widgetQueryOfSpec } from './widgets/MetricQueryWidget';
 
 type ContentOf<W> = W extends Widget
@@ -58,7 +67,8 @@ type ContentOf<W> = W extends Widget
 export type WidgetContent = ContentOf<Widget>;
 
 /** Problems that keep a widget from being added (keys of dashboards:panel.invalid.*). */
-export type ContentProblem = 'series' | 'metrics' | 'thresholds' | 'metricQuery';
+export type ContentProblem =
+  'series' | 'metrics' | 'thresholds' | 'metricQuery' | 'room' | 'racks' | 'filters';
 
 /** The content of an existing widget. */
 export function contentOf(widget: Widget): WidgetContent {
@@ -87,7 +97,33 @@ export function defaultContent(type: WidgetType, title = ''): WidgetContent {
       return { type, title, options: { text: '' } };
     case 'metric_query':
       return { type, title, options: { queries: [{ name: '' }], display: 'line' } };
+    // The view widgets of docs/25 §4.1: every device, or a room and racks still to choose.
+    case 'network_topology':
+      return { type, title, options: { map: ALL_DEVICES_MAP } };
+    case 'facility_room':
+      return { type, title, options: { room: '' } };
+    case 'facility_rack':
+      return { type, title, options: { racks: [], face: 'front' } };
+    case 'status_grid':
+      return { type, title, options: { kind: 'network_device', sort: 'problems_first' } };
   }
+}
+
+/** Whether every value of a status board filter is one the server takes. */
+function filtersValid(options: StatusGridOptions): boolean {
+  return [options.team, options.namespace, options.type, options.tag].every(
+    (values) =>
+      values === null ||
+      values === undefined ||
+      (values.length <= MAX_GRID_FILTER_VALUES &&
+        values.every(
+          (v) =>
+            v.trim() !== '' &&
+            Array.from(v).length <= MAX_GRID_FILTER_VALUE_CHARS &&
+            // Control characters are refused by the server.
+            !hasControlCharacter(v),
+        )),
+  );
 }
 
 /** Why the content cannot be added yet (a key of dashboards:panel.invalid.*), or null. */
@@ -112,6 +148,18 @@ export function contentProblem(content: WidgetContent): ContentProblem | null {
         content.options.queries.some((q) => specProblem(specOfWidgetQuery(q)) !== null)
         ? 'metricQuery'
         : null;
+    case 'facility_room':
+      return content.options.room === '' ? 'room' : null;
+    case 'facility_rack': {
+      const racks = content.options.racks;
+      return racks.length === 0 ||
+        racks.length > MAX_WIDGET_RACKS ||
+        new Set(racks).size !== racks.length
+        ? 'racks'
+        : null;
+    }
+    case 'status_grid':
+      return filtersValid(content.options) ? null : 'filters';
     default:
       return null;
   }
@@ -130,6 +178,11 @@ const TYPE_ICONS: Readonly<Record<WidgetType, string>> = {
   alerts: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z',
   note: 'M5 4h14v16H5zM8 9h8M8 13h6',
   metric_query: 'M4 18l4-5 4 2 4-6 4 3M4 6h6',
+  network_topology:
+    'M6 7a2 2 0 1 0 0-.1M18 7a2 2 0 1 0 0-.1M12 19a2 2 0 1 0 0-.1M8 7h8M7 9l4 8M17 9l-4 8',
+  facility_room: 'M4 4h16v16H4zM7 7h3v10H7zM14 7h3v10h-3z',
+  facility_rack: 'M7 3h10v18H7zM9 7h6M9 11h6M9 15h6',
+  status_grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
 };
 
 export interface WidgetPanelProps {
@@ -684,7 +737,156 @@ function DataFields({ content, apps, variables, onChange, ids }: DataFieldsProps
         </>
       );
     }
+    case 'network_topology':
+      return (
+        <TopologyFields
+          options={content.options}
+          ids={ids}
+          onChange={(options) => {
+            onChange({ ...content, options });
+          }}
+        />
+      );
+    case 'facility_room':
+      return (
+        <RoomFields
+          options={content.options}
+          onChange={(options) => {
+            onChange({ ...content, options });
+          }}
+        />
+      );
+    case 'facility_rack':
+      return (
+        <RackFields
+          options={content.options}
+          onChange={(options) => {
+            onChange({ ...content, options });
+          }}
+        />
+      );
+    case 'status_grid': {
+      const o = content.options;
+      const set = (options: StatusGridOptions): void => {
+        onChange({ ...content, options });
+      };
+      const lists = [
+        ['team', o.team],
+        ['namespace', o.namespace],
+        ['type', o.type],
+        ['tag', o.tag],
+      ] as const;
+      return (
+        <>
+          <Field label={t('dashboards:panel.view.kind')}>
+            <Select<StatusGridKind>
+              ariaLabel={t('dashboards:panel.view.kind')}
+              value={o.kind}
+              options={STATUS_GRID_KINDS.map((kind) => ({
+                value: kind,
+                label: t(`dashboards:panel.view.kinds.${kind}`),
+                'data-testid': `cdash-panel-grid-kind-${kind}`,
+              }))}
+              width="md"
+              data-testid="cdash-panel-grid-kind"
+              onChange={(kind) => {
+                // The device type filter only applies to network devices.
+                set({ ...o, kind, type: kind === 'network_device' ? o.type : null });
+              }}
+            />
+          </Field>
+          {lists
+            .filter(([key]) => key !== 'type' || o.kind === 'network_device')
+            .map(([key, values]) => (
+              <ListField
+                key={key}
+                id={`${ids}-grid-${key}`}
+                label={t(GRID_FILTER_LABELS[key])}
+                values={values ?? []}
+                data-testid={`cdash-panel-grid-${key}`}
+                onChange={(next) => {
+                  set({ ...o, [key]: next.length === 0 ? null : next });
+                }}
+              />
+            ))}
+          <span className="cdash-muted">
+            {t('dashboards:panel.view.filterHint', { max: MAX_GRID_FILTER_VALUES })}
+          </span>
+          <Field label={t('dashboards:panel.view.gridSort')}>
+            <Select<'problems_first' | 'name'>
+              ariaLabel={t('dashboards:panel.view.gridSort')}
+              value={o.sort ?? 'problems_first'}
+              options={(['problems_first', 'name'] as const).map((sort) => ({
+                value: sort,
+                label: t(`dashboards:panel.view.gridSorts.${sort}`),
+              }))}
+              width="sm"
+              data-testid="cdash-panel-grid-sort"
+              onChange={(sort) => {
+                set({ ...o, sort });
+              }}
+            />
+          </Field>
+        </>
+      );
+    }
+    default:
+      return null;
   }
+}
+
+const GRID_FILTER_LABELS = {
+  team: 'dashboards:panel.view.team',
+  namespace: 'dashboards:panel.view.namespace',
+  type: 'dashboards:panel.view.deviceType',
+  tag: 'dashboards:panel.view.tag',
+} as const;
+
+/**
+ * A list of values typed comma-separated (status board filters): the text stays as typed, the
+ * values are its parts without blanks and repeats.
+ */
+function ListField({
+  id,
+  label,
+  values,
+  onChange,
+  'data-testid': testId,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly values: readonly string[];
+  readonly onChange: (values: string[]) => void;
+  readonly 'data-testid': string;
+}) {
+  const [text, setText] = useState(() => values.join(', '));
+  return (
+    <Field label={label} htmlFor={id}>
+      <input
+        id={id}
+        type="text"
+        className="cdash-input"
+        value={text}
+        data-testid={testId}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(splitValues(event.target.value));
+        }}
+      />
+    </Field>
+  );
+}
+
+/** "a, b ,, a" → ["a", "b"]. */
+export function splitValues(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.split(',')) {
+    const value = part.trim();
+    if (value !== '' && !out.includes(value)) {
+      out.push(value);
+    }
+  }
+  return out;
 }
 
 const ALL = '';

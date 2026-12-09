@@ -13,6 +13,32 @@
 }
 
 /* Header: the shared PageHeader (title, meta pills and facts, controls on the right). */
+
+/* Two rows at every width (visual language v2 round 2, docs/15 §13.2 "화면 머리"): the title, its
+   pills and facts on the first; the description (one line, ellipsis) and the compare controls on
+   the second. The controls no longer drop alone onto a line of their own at 1366 px, and the facts
+   keep the whole first row. A zero-height item breaks the line (the header's row gap moves to the
+   second row's margin so the break adds no space). */
+.dashboard-header.page-header {
+  row-gap: 0;
+}
+
+.dashboard-header.page-header::after {
+  content: '';
+  order: 1;
+  flex: 0 0 100%;
+  height: 0;
+}
+
+.dashboard-header.page-header > .page-header__description {
+  order: 2;
+  margin-top: var(--space-2);
+}
+
+.dashboard-header.page-header > .page-header__actions {
+  order: 3;
+  margin-top: var(--space-2);
+}
 .dashboard-header__facts {
   display: inline-flex;
   flex-wrap: wrap;
@@ -144,10 +170,16 @@
 }
 
 .dashboard-page__loading,
+/* The empty dashboard is one card (v2 round 2): the message and the excluded-requests line. */
 .dashboard-page__empty {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
 }
 
 /* Key metrics: one card, six cells separated by vertical rules (docs/15 §9.13). */
@@ -209,9 +241,11 @@
   font-size: var(--fs-sm);
 }
 
+/* Labels a weight above the body (visual language v2, docs/15 §13.2 "KPI 타일"). */
 .dashboard-kpi__label {
   min-width: 0;
   overflow: hidden;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -223,7 +257,7 @@
 .dashboard-kpi__value {
   font-size: var(--fs-kpi);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   white-space: nowrap;
@@ -236,31 +270,43 @@
 .dashboard-kpi__trend {
   display: block;
   width: 100%;
-  height: 24px;
+  height: 28px;
+}
+
+/* The trend line with a soft fill under it (visual language v2, docs/15 §13.2 "차트": a single
+   series reads as a volume). The metric's colour is one custom property per cell. */
+.dashboard-kpi {
+  --kpi-trend: var(--series-1);
 }
 
 .dashboard-kpi__line {
   fill: none;
-  stroke: var(--series-1);
+  stroke: var(--kpi-trend);
   stroke-width: 1.5;
+}
+
+.dashboard-kpi__area {
+  fill: var(--kpi-trend);
+  fill-opacity: 0.12;
+  stroke: none;
 }
 
 /* Series colours of docs/15 §13.1 (charts/metricColors.ts): TPS and average --series-1, p95
    --series-5, p99 --series-4, error rate --status-down; active --series-3. */
-.dashboard-kpi--p95 .dashboard-kpi__line {
-  stroke: var(--series-5);
+.dashboard-kpi--p95 {
+  --kpi-trend: var(--series-5);
 }
 
-.dashboard-kpi--p99 .dashboard-kpi__line {
-  stroke: var(--series-4);
+.dashboard-kpi--p99 {
+  --kpi-trend: var(--series-4);
 }
 
-.dashboard-kpi--error-rate .dashboard-kpi__line {
-  stroke: var(--status-down);
+.dashboard-kpi--error-rate {
+  --kpi-trend: var(--status-down);
 }
 
-.dashboard-kpi--active .dashboard-kpi__line {
-  stroke: var(--series-3);
+.dashboard-kpi--active {
+  --kpi-trend: var(--series-3);
 }
 
 .dashboard-kpi__baseline {
@@ -351,25 +397,51 @@
   min-width: 0;
 }
 
-/* The event types of all nine charts, once, on the line above them (audit X-02). */
-.dashboard-charts__markers {
+/* The section bar of the nine charts (v2 round 2, docs/15 §13.2 "구성"): the group's name at the
+   panel title size on the left, the event types of all charts once on the right (audit X-02). */
+.dashboard-charts__head {
+  display: flex;
+  flex-wrap: wrap;
   grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  min-height: 32px;
   margin-bottom: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+}
+
+.dashboard-charts__heading {
+  color: var(--color-text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: var(--lh-title);
+}
+
+.dashboard-charts__markers {
+  margin-left: auto;
 }
 
 .dashboard-charts__panel {
   min-width: 0;
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-bg);
   box-shadow: var(--shadow-card);
 }
 
+/* The chart's title as the shared header band (docs/15 §13.2): one height, hairline under it. */
 .dashboard-charts__title {
-  margin: 0 0 var(--space-2);
+  display: flex;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: 0 calc(-1 * var(--space-3)) var(--space-2);
+  padding: 0 var(--panel-pad-x);
+  border-bottom: 1px solid var(--color-border);
   font-size: var(--fs-title);
   font-weight: 700;
+  line-height: var(--lh-title);
 }
 
 @media (max-width: 1180px) {

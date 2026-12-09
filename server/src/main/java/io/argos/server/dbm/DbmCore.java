@@ -9,6 +9,7 @@ import io.argos.server.dbm.text.XmlMasker;
 import io.argos.server.ingest.hash.Xxh3;
 import io.argos.server.integrations.spi.TargetInfo;
 import io.argos.server.integrations.spi.dbm.ActivitySnapshot;
+import io.argos.server.integrations.spi.dbm.DbRoles;
 import io.argos.server.integrations.spi.dbm.DbmSink;
 import io.argos.server.integrations.spi.dbm.DeadlockReport;
 import io.argos.server.integrations.spi.dbm.IndexInfo;
@@ -23,6 +24,7 @@ import io.argos.server.integrations.spi.dbm.ServerSetting;
 import io.argos.server.integrations.spi.dbm.SessionSample;
 import io.argos.server.integrations.spi.dbm.SessionState;
 import io.argos.server.integrations.spi.dbm.SettingsSnapshot;
+import io.argos.server.integrations.spi.dbm.TableStat;
 import io.argos.server.integrations.spi.dbm.WaitGroup;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
@@ -112,6 +114,24 @@ public class DbmCore implements DbmSink, DisposableBean {
 
   /** A new plan at least this many times the cheapest known cost of its query is a regression. */
   static final double PLAN_REGRESSION_FACTOR = 2.0;
+
+  /** Tables with scan statistics kept per database entity (ADR-0011 C-323). */
+  static final int MAX_TABLE_STATS = 20_000;
+
+  /**
+   * How long after a plan cost change its ratio series is written as 0 at every statistics poll, so
+   * a plan cost change alert resolves after its window (C-323).
+   */
+  static final Duration PLAN_CHANGE_TAIL = Duration.ofHours(1);
+
+  /** Queries with a recent plan cost change remembered per target. */
+  static final int MAX_RECENT_PLAN_CHANGES = 200;
+
+  /** How often a plan baseline row is written again while its plans are read. */
+  static final Duration BASELINE_TOUCH = Duration.ofDays(1);
+
+  /** How often the last role of a database is written again while unchanged. */
+  static final Duration ROLE_TOUCH = Duration.ofHours(1);
 
   /** Deadlock ids remembered per target. */
   static final int MAX_DEADLOCK_IDS = 2_000;
@@ -246,6 +266,7 @@ public class DbmCore implements DbmSink, DisposableBean {
 
   private void doQueryStats(TargetInfo target, QueryStatPoll poll) {
     TargetState st = state(target);
+    planChangeTail(st, target.entityId(), poll.at());
     int dialect = SqlSignatures.dialect(target.vendor());
     long entityId = target.entityId();
     Instant at = poll.at();
@@ -274,7 +295,10 @@ public class DbmCore implements DbmSink, DisposableBean {
           SqlSignatures.Signed s =
               SqlSignatures.sign(
                   r.text(), dialect, r.textTruncated(), entityId + ":" + r.sourceId());
-          st.known.put(r.sourceId(), new Known(s.signature(), s.truncated() || s.unparsed()));
+          st.known.put(
+              r.sourceId(),
+              new Known(
+                  s.signature(), s.truncated() || s.unparsed(), Identifiers.clean(r.database())));
           if (st.textDue(s.signature(), at)) {
             texts.add(textRow(entityId, s, procedureName(r.procedure()), at));
           }
@@ -679,10 +703,11 @@ public class DbmCore implements DbmSink, DisposableBean {
     long planSignature = PlanDocuments.signature(plan.format(), masked, plan.vendorPlanHash());
     boolean writeDocument;
     boolean textDue;
-    boolean regression;
+    String database;
     synchronized (st) {
       Known k = plan.sourceId() == null ? null : st.known.get(plan.sourceId());
       querySignature = k != null && !k.truncated() ? k.signature() : s.signature();
+      database = k == null ? "" : k.database();
       long key = Xxh3.hash64(querySignature + ":" + planSignature);
       if (!st.planSamples.allow(key, now, SAMPLES_PER_PLAN_HOUR)) {
         drop("plan", "cap");
@@ -694,11 +719,8 @@ public class DbmCore implements DbmSink, DisposableBean {
         st.planWritten.put(key, now);
       }
       textDue = querySignature == s.signature() && st.textDue(s.signature(), at);
-      regression = st.planCost(querySignature, planSignature, plan.totalCost());
     }
-    if (regression) {
-      planRegression(entityId, at);
-    }
+    planCost(st, entityId, querySignature, planSignature, plan.totalCost(), database, at);
     double cost = plan.totalCost() == null ? Double.NaN : plan.totalCost();
     double estimated = plan.estimatedRows() == null ? Double.NaN : plan.estimatedRows();
     long tsSeconds = at.getEpochSecond();
@@ -734,14 +756,260 @@ public class DbmCore implements DbmSink, DisposableBean {
     }
   }
 
-  /** One new plan whose cost regressed: the counter of the plan cost change template. */
-  private void planRegression(long entityId, Instant at) {
+  /**
+   * The plan cost change check of one plan sample (ADR-0011 C-323) on the PostgreSQL worker: the
+   * query's baseline (cheapest plan and the plans known) is read from {@code dbm_plan_baselines}
+   * the first time after a start, so a restart keeps it; without PostgreSQL it runs here, in
+   * memory.
+   */
+  private void planCost(
+      TargetState st,
+      long entityId,
+      long querySignature,
+      long planSignature,
+      @Nullable Double cost,
+      String database,
+      Instant at) {
+    if (repository == null) {
+      checkPlanCost(null, st, entityId, querySignature, planSignature, cost, database, at);
+      return;
+    }
+    pg(
+        "plan_baseline",
+        r -> checkPlanCost(r, st, entityId, querySignature, planSignature, cost, database, at));
+  }
+
+  /** Compares a plan with its query's baseline; a change writes an event and the ratio series. */
+  void checkPlanCost(
+      @Nullable DbmRepository r,
+      TargetState st,
+      long entityId,
+      long querySignature,
+      long planSignature,
+      @Nullable Double cost,
+      String database,
+      Instant at) {
+    PlanCosts c;
+    synchronized (st) {
+      c = st.planCosts.get(querySignature);
+    }
+    if (c == null) {
+      PlanCosts loaded = new PlanCosts();
+      DbmRepository.BaselineRow row = r == null ? null : r.baseline(entityId, querySignature);
+      if (row != null) {
+        loaded.plans.addAll(row.plans());
+        loaded.cheapest = row.cheapestCost();
+        loaded.cheapestPlan = row.cheapestPlan();
+        loaded.writtenAtMs = row.seenAt().toEpochMilli();
+      }
+      synchronized (st) {
+        c = st.planCosts.computeIfAbsent(querySignature, k -> loaded);
+      }
+    }
+    PlanCosts.Change change;
+    DbmRepository.BaselineRow write = null;
+    long now = at.toEpochMilli();
+    synchronized (st) {
+      change = c.record(planSignature, cost);
+      if (c.dirty || now - c.writtenAtMs >= BASELINE_TOUCH.toMillis()) {
+        if (Double.isFinite(c.cheapest)) {
+          write =
+              new DbmRepository.BaselineRow(
+                  querySignature, c.cheapestPlan, c.cheapest, List.copyOf(c.plans), at);
+        }
+        c.dirty = false;
+        c.writtenAtMs = now;
+      }
+      if (change != null) {
+        st.recentPlanChanges.put(querySignature, new RecentPlanChange(database, now));
+      }
+    }
+    if (r != null && write != null) {
+      r.upsertBaseline(entityId, write);
+    }
+    if (change == null) {
+      return;
+    }
+    if (r != null) {
+      r.insertEvent(
+          new DbmRepository.EventRow(
+              0,
+              entityId,
+              null,
+              at,
+              "plan_cost_change",
+              null,
+              null,
+              querySignature,
+              planSignature,
+              change.previousPlan(),
+              change.cost(),
+              change.previousCost(),
+              change.ratio(),
+              database));
+    }
     MetricSink sink = metrics.getIfAvailable();
     if (sink != null) {
       sink.write(
           List.of(
+              planChangePoint(entityId, querySignature, database, at, change.ratio()),
+              // Version 1 of the plan cost change template counted this untagged series.
               new MetricPoint(
                   entityId, "db_plan_cost_regressions", Map.of(), MetricKind.COUNTER, "1", at, 1)));
+    }
+  }
+
+  private static MetricPoint planChangePoint(
+      long entityId, long querySignature, String database, Instant at, double ratio) {
+    Map<String, String> labels = new LinkedHashMap<>();
+    labels.put("query_signature", SqlSignatures.format(querySignature));
+    labels.put("db_entity", Long.toUnsignedString(entityId));
+    if (!database.isEmpty()) {
+      labels.put("database", database);
+    }
+    return new MetricPoint(
+        entityId, "db_plan_cost_change_ratio", labels, MetricKind.GAUGE, "1", at, ratio);
+  }
+
+  /**
+   * The 0 points of the plan cost change series of a target's recent changes (an hour after each),
+   * written at every statistics poll so the alert's window empties and it resolves.
+   */
+  private void planChangeTail(TargetState st, long entityId, Instant at) {
+    List<MetricPoint> points = new ArrayList<>();
+    long now = at.toEpochMilli();
+    synchronized (st) {
+      if (st.recentPlanChanges.isEmpty()) {
+        return;
+      }
+      var it = st.recentPlanChanges.entrySet().iterator();
+      while (it.hasNext()) {
+        Map.Entry<Long, RecentPlanChange> e = it.next();
+        long age = now - e.getValue().atMs();
+        if (age > PLAN_CHANGE_TAIL.toMillis()) {
+          it.remove();
+        } else if (age > 0) {
+          points.add(planChangePoint(entityId, e.getKey(), e.getValue().database(), at, 0));
+        }
+      }
+    }
+    MetricSink sink = metrics.getIfAvailable();
+    if (sink != null && !points.isEmpty()) {
+      sink.write(points);
+    }
+  }
+
+  // --- replication roles --------------------------------------------------------------------
+
+  /**
+   * The replication role a target's metrics item read this cycle (ADR-0011 C-323): compared with
+   * the last one ({@code dbm_roles}, so a failover while the server was down still counts), a
+   * change is a {@code role_change} event; {@code db_role_changes} is 1 then and 0 otherwise, so
+   * the role change alert resolves after its window. An unknown role is ignored.
+   */
+  @Override
+  public void role(TargetInfo target, String role, @Nullable Long clusterEntityId, Instant at) {
+    try {
+      String normalized = DbRoles.normalize(role);
+      if (normalized == null) {
+        return;
+      }
+      TargetState st = state(target);
+      long entityId = target.entityId();
+      if (repository == null) {
+        checkRole(null, st, entityId, normalized, clusterEntityId, at);
+        return;
+      }
+      pg("role", r -> checkRole(r, st, entityId, normalized, clusterEntityId, at));
+    } catch (RuntimeException e) {
+      failed("role", e);
+    }
+  }
+
+  void checkRole(
+      @Nullable DbmRepository r,
+      TargetState st,
+      long entityId,
+      String role,
+      @Nullable Long clusterEntityId,
+      Instant at) {
+    String before;
+    boolean loaded;
+    synchronized (st) {
+      before = st.role;
+      loaded = st.roleLoaded;
+    }
+    Instant changedAt = null;
+    if (!loaded) {
+      DbmRepository.RoleRow row = r == null ? null : r.roles(List.of(entityId)).get(entityId);
+      before = row == null ? null : row.role();
+      changedAt = row == null ? null : row.changedAt();
+    }
+    boolean changed = before != null && !before.equals(role);
+    long now = at.toEpochMilli();
+    boolean write;
+    synchronized (st) {
+      if (!loaded) {
+        st.roleChangedAt = changedAt;
+        st.roleLoaded = true;
+      }
+      if (changed) {
+        st.roleChangedAt = at;
+      }
+      write = changed || !loaded || now - st.roleWrittenAtMs >= ROLE_TOUCH.toMillis();
+      if (write) {
+        st.roleWrittenAtMs = now;
+      }
+      st.role = role;
+      changedAt = st.roleChangedAt;
+    }
+    if (r != null && write) {
+      r.upsertRole(new DbmRepository.RoleRow(entityId, role, changedAt, at));
+    }
+    if (r != null && changed) {
+      r.insertEvent(
+          new DbmRepository.EventRow(
+              0,
+              entityId,
+              clusterEntityId,
+              at,
+              "role_change",
+              before,
+              role,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              ""));
+    }
+    MetricSink sink = metrics.getIfAvailable();
+    if (sink != null) {
+      Map<String, String> labels = new LinkedHashMap<>();
+      labels.put("db_entity", Long.toUnsignedString(entityId));
+      labels.put("role", role);
+      sink.write(
+          List.of(
+              new MetricPoint(
+                  entityId,
+                  "db_role_changes",
+                  labels,
+                  MetricKind.COUNTER,
+                  "1",
+                  at,
+                  changed ? 1 : 0)));
+    }
+  }
+
+  /** The last role of a target this server read, or null. */
+  public @Nullable String lastRole(UUID targetId) {
+    TargetState st = states.get(targetId);
+    if (st == null) {
+      return null;
+    }
+    synchronized (st) {
+      return st.role;
     }
   }
 
@@ -881,15 +1149,57 @@ public class DbmCore implements DbmSink, DisposableBean {
                 indexes.at()));
       }
       List<DbmRepository.MissingIndexRow> missing = missingIndexes(indexes);
+      List<DbmRepository.TableStatRow> tables = tableStats(indexes);
       pg(
           "indexes",
           r -> {
             r.replaceIndexes(entityId, rows);
             r.replaceMissingIndexes(entityId, missing);
+            if (!tables.isEmpty()) {
+              r.replaceTableStats(entityId, tables);
+            }
           });
     } catch (RuntimeException e) {
       failed("indexes", e);
     }
+  }
+
+  /**
+   * The table scan statistics of a snapshot (ADR-0011 C-323): names cleaned, negative numbers
+   * dropped, duplicates dropped, at most {@value #MAX_TABLE_STATS}.
+   */
+  List<DbmRepository.TableStatRow> tableStats(IndexSnapshot indexes) {
+    List<DbmRepository.TableStatRow> out = new ArrayList<>();
+    Set<List<String>> keys = new HashSet<>();
+    for (TableStat t : indexes.tables()) {
+      if (out.size() >= MAX_TABLE_STATS) {
+        drop("indexes", "row_cap");
+        break;
+      }
+      String database = Identifiers.clean(t.database());
+      String schema = Identifiers.clean(t.schema());
+      String table = Identifiers.clean(t.table());
+      if (table.isEmpty() || !keys.add(List.of(database, schema, table))) {
+        drop("indexes", "invalid");
+        continue;
+      }
+      out.add(
+          new DbmRepository.TableStatRow(
+              database,
+              schema,
+              table,
+              nonNegative(t.liveRows()),
+              nonNegative(t.seqScans()),
+              nonNegative(t.seqRowsRead()),
+              nonNegative(t.indexScans()),
+              nonNegative(t.sizeBytes()),
+              indexes.at()));
+    }
+    return out;
+  }
+
+  private static @Nullable Long nonNegative(@Nullable Long v) {
+    return v == null || v < 0 ? null : v;
   }
 
   /** The optimizer's suggestions of a snapshot: names cleaned, numbers checked, at most 200. */
@@ -1277,7 +1587,12 @@ public class DbmCore implements DbmSink, DisposableBean {
   }
 
   /** What the core keeps of a statement row key. */
-  record Known(long signature, boolean truncated) {}
+  record Known(long signature, boolean truncated, String database) {
+
+    Known(long signature, boolean truncated) {
+      this(signature, truncated, "");
+    }
+  }
 
   /** A per-key hourly allowance. */
   static final class HourlyCap {
@@ -1330,8 +1645,13 @@ public class DbmCore implements DbmSink, DisposableBean {
     final HourlyCap planSamples = new HourlyCap(MAX_PLAN_KEYS);
     final Map<Long, Long> planWritten = lru(MAX_PLAN_KEYS);
     final Map<Long, PlanCosts> planCosts = lru(MAX_PLAN_KEYS);
+    final Map<Long, RecentPlanChange> recentPlanChanges = lru(MAX_RECENT_PLAN_CHANGES);
     final LinkedHashSet<String> deadlockIds = new LinkedHashSet<>();
     boolean lastTruncated;
+    @Nullable String role;
+    boolean roleLoaded;
+    @Nullable Instant roleChangedAt;
+    long roleWrittenAtMs = Long.MIN_VALUE / 2;
     volatile long usedMs;
 
     /** Whether the text of {@code signature} is to be stored now (first time or stale). */
@@ -1356,26 +1676,6 @@ public class DbmCore implements DbmSink, DisposableBean {
       return true;
     }
 
-    /**
-     * Records a plan of a query; true when the plan is new for the query and costs at least {@link
-     * #PLAN_REGRESSION_FACTOR} times the cheapest plan seen before (the first plan of a query after
-     * a server start is the baseline, never a regression).
-     */
-    boolean planCost(long querySignature, long planSignature, @Nullable Double cost) {
-      PlanCosts c = planCosts.computeIfAbsent(querySignature, k -> new PlanCosts());
-      boolean known = !c.plans.add(planSignature);
-      if (c.plans.size() > MAX_PLANS_PER_QUERY) {
-        c.plans.remove(c.plans.iterator().next());
-      }
-      if (cost == null || !Double.isFinite(cost) || cost <= 0) {
-        return false;
-      }
-      boolean regression =
-          !known && Double.isFinite(c.cheapest) && cost >= c.cheapest * PLAN_REGRESSION_FACTOR;
-      c.cheapest = Math.min(c.cheapest, cost);
-      return regression;
-    }
-
     void trimDeadlockIds() {
       while (deadlockIds.size() > MAX_DEADLOCK_IDS) {
         deadlockIds.remove(deadlockIds.iterator().next());
@@ -1394,10 +1694,58 @@ public class DbmCore implements DbmSink, DisposableBean {
     }
   }
 
-  /** The plans of one query: the signatures seen and the cheapest cost. */
+  /** A recent plan cost change of a query: its database and when. */
+  record RecentPlanChange(String database, long atMs) {}
+
+  /**
+   * The plans of one query: the signatures seen (oldest first, at most {@link
+   * #MAX_PLANS_PER_QUERY}) and the cheapest plan with its cost; the baseline row of {@code
+   * dbm_plan_baselines}.
+   */
   static final class PlanCosts {
     final LinkedHashSet<Long> plans = new LinkedHashSet<>();
     double cheapest = Double.POSITIVE_INFINITY;
+    long cheapestPlan;
+    boolean dirty;
+    long writtenAtMs = Long.MIN_VALUE / 2;
+
+    /**
+     * A plan cost change.
+     *
+     * @param previousPlan the cheapest plan before
+     * @param previousCost its cost
+     * @param cost the new plan's cost
+     * @param ratio cost / previous cost
+     */
+    record Change(long previousPlan, double previousCost, double cost, double ratio) {}
+
+    /**
+     * Records a plan of the query; a change when the plan is new for the query and costs at least
+     * {@link #PLAN_REGRESSION_FACTOR} times the cheapest plan seen before (the first plan of a
+     * query is the baseline, never a change).
+     */
+    @Nullable Change record(long planSignature, @Nullable Double cost) {
+      boolean known = !plans.add(planSignature);
+      if (!known) {
+        dirty = true;
+        if (plans.size() > MAX_PLANS_PER_QUERY) {
+          plans.remove(plans.iterator().next());
+        }
+      }
+      if (cost == null || !Double.isFinite(cost) || cost <= 0) {
+        return null;
+      }
+      Change change = null;
+      if (!known && Double.isFinite(cheapest) && cost >= cheapest * PLAN_REGRESSION_FACTOR) {
+        change = new Change(cheapestPlan, cheapest, cost, cost / cheapest);
+      }
+      if (cost < cheapest) {
+        cheapest = cost;
+        cheapestPlan = planSignature;
+        dirty = true;
+      }
+      return change;
+    }
   }
 
   /** Used by tests: the signatures of the known rows of a target. */

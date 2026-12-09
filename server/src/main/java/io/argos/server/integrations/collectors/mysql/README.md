@@ -17,8 +17,8 @@ the runner picks by server version.
 |---|---|---|---|
 | `mysql_query_metrics` | 10 s (10 s) | `performance_schema.events_statements_summary_by_digest`: every row on the first poll, then the rows whose `LAST_SEEN` falls in the window since the previous poll (database clock, 15 s margin); `Uptime` | one row per schema and digest (`sourceId` = `schema:digest`): calls, time, errors, rows (sent + affected), first seen, and the counters lock time, rows sent, affected and examined, temporary tables and disk tables, sort rows and merge passes, no index and no good index used, full scans and joins, warnings, CPU time (8.0.28+); texts at most 1,000 per poll in batches of 50: the sample statement with its literals (8.0.3+, when the server kept it whole) or the digest text, cut at 16,384 characters, password literals redacted; server start as the statistics reset time; the NULL-digest row of a full table as the poll's overflow row; counter `mysql_digest_overflow_calls` |
 | `mysql_activity` | 10 s (5 s) | `performance_schema.threads`, `events_statements_current`, `events_waits_current`, `session_connect_attrs`; `information_schema.INNODB_TRX`; on a lock wait `performance_schema.data_lock_waits` (8.0+) or `information_schema.INNODB_LOCK_WAITS` (5.6, 5.7, MariaDB); on a metadata lock wait `performance_schema.metadata_locks` | busy sessions and sessions idle in a transaction (at most 1,000): state, wait event and group, blockers (row locks and metadata locks), transaction and statement start, program name, client host, statement text (password literals redacted) and its digest (8.0+). Without the Performance Schema: `information_schema.PROCESSLIST` |
-| `mysql_plans` | 1 min (30 s) | sample statements of the digests seen in the last hour (8.0.3+), else the recent statements of `events_statements_history` | JSON plans (`EXPLAIN FORMAT=JSON`) through the setup SQL's procedures `argos.explain_statement(schema, statement)` for the statements the core wants: one SELECT only, at most 1 per second with bursts of 5, at most 10 per run, a failed statement retried after an hour; total cost (`query_cost`, 5.7+) |
-| `mysql_metrics` | 15 s (10 s) | `SHOW GLOBAL STATUS`, a few global variables, `information_schema.INNODB_METRICS` (PROCESS), `SHOW REPLICA STATUS`/`SHOW SLAVE STATUS`, Aurora `information_schema.REPLICA_HOST_STATUS` | `mysql_*` metrics (below) and the common `db_connections_used`, `db_connections_max`, `db_connection_usage`, `db_deadlocks`, `db_replication_lag_seconds` |
+| `mysql_plans` | 1 min (30 s) | sample statements of the digests seen in the last hour (8.0.3+), else the recent statements of `events_statements_history` | JSON plans (`EXPLAIN FORMAT=JSON`) through the setup SQL's procedures `argos.explain_statement(schema, statement)` for the statements the core wants: one SELECT only, at most 1 per second with bursts of 5, at most 10 per run, a failed statement retried after an hour; total cost (`query_cost`, 5.7+); a plan in JSON format version 2 (8.3+, when `explain_json_format_version = 2` and a procedure without the version 1 step) gives the cost and row estimate of its root operation (`estimated_total_cost`, `estimated_rows`) |
+| `mysql_metrics` | 15 s (10 s) | `SHOW GLOBAL STATUS`, a few global variables, `information_schema.INNODB_METRICS` (PROCESS), `SHOW REPLICA STATUS`/`SHOW SLAVE STATUS`, Aurora `information_schema.REPLICA_HOST_STATUS` | `mysql_*` metrics (below) and the common `db_connections_used`, `db_connections_max`, `db_connection_usage`, `db_deadlocks`, `db_replication_lag_seconds`; the fact `db_role` |
 | `mysql_settings` | 10 min (1 min) | `SHOW GLOBAL VARIABLES`; 8.0+: `performance_schema.variables_info`, `persisted_variables` | every variable (at most 4,000); `init_connect`, `init_file`, `init_slave`/`init_replica` and names ending in a password word or holding secret, token or credential are listed without their value; 8.0+: source (`compiled`, `persisted`, `command_line`, ...) and pending restart (`SET PERSIST_ONLY` of a read-only variable) |
 | `mysql_indexes` | 1 h (5 min) | `information_schema.STATISTICS` (with key part expressions on 8.0.13+), `performance_schema.table_io_waits_summary_by_index_usage`, `mysql.innodb_index_stats` (optional grant) | indexes of the application schemas (at most 10,000 key parts): key columns, unique, primary, scans since the server started, size in bytes |
 
@@ -32,6 +32,11 @@ lock timeouts, history list length; gauges threads connected and running, open t
 statements, max used connections, uptime, buffer pool pages (total, free, dirty) and usage percent,
 max connections, buffer pool size, read-only (`read_only` or `super_read_only`), replica lag, IO and
 SQL thread state per channel, Aurora replica lag.
+
+The fact `db_role` of `mysql_metrics` is the server's role: on Aurora `writer` (its own row of
+`REPLICA_HOST_STATUS` has `SESSION_ID = 'MASTER_SESSION_ID'`) or `reader`; elsewhere `replica`
+when `SHOW REPLICA STATUS` (or `SHOW SLAVE STATUS`) returns a row and `primary` when it returns
+none. Without `REPLICATION CLIENT` (the status is not readable) the fact is absent.
 
 `db_deadlocks` counts every deadlock on each version, from a different source:
 
@@ -58,7 +63,7 @@ SQL thread state per channel, Aurora replica lag.
 | Running sessions, waits | threads, current statement and wait (no nesting level: one row per thread) | + outermost statement of a stored program | + digest of the running statement | = | = | as 5.7 |
 | Row lock blockers | `INNODB_LOCK_WAITS` | = | `data_lock_waits` | = | = | `INNODB_LOCK_WAITS` |
 | Metadata lock blockers | no (`metadata_locks` from 5.7) | instrument turned on by the setup SQL | on by default | = | = | as 5.7 |
-| Plans | `EXPLAIN FORMAT=JSON` without cost, recent statements of each session | + `query_cost` | + plans of sample statements | = | = (JSON format version 1, asked by the procedure: 9.x defaults to 2) | MariaDB JSON (different shape) |
+| Plans | `EXPLAIN FORMAT=JSON` without cost, recent statements of each session | + `query_cost` | + plans of sample statements | = (format version 2 also read: root `estimated_total_cost`, `estimated_rows`, operation nodes) | = (JSON format version 1, asked by the procedure: 9.x defaults to 2; version 2 read as in 8.4) | MariaDB JSON (different shape) |
 | Deadlocks (`db_deadlocks`) | `lock_deadlocks` + latest deadlock time of `SHOW ENGINE INNODB STATUS` | = | `lock_deadlocks` | = | = | `Innodb_deadlocks` |
 | Settings source and pending restart | no | no | `variables_info`, `persisted_variables` | = | = | no |
 | Replica status | `SHOW SLAVE STATUS` | = | `SHOW REPLICA STATUS` from 8.0.22 | = | = | `SHOW REPLICA STATUS` from 10.5.1 |
@@ -108,6 +113,20 @@ Each item's `check` reports what it can do and, when it cannot, the reason code 
 | `mysql_digest_table_full` | the digest table is full: new statement shapes are counted together | raise `performance_schema_digests_size`, or `TRUNCATE` the digest table |
 | `privilege_missing` | a SELECT, PROCESS or EXECUTE was revoked while collecting | the GRANT named in the hint |
 | `query_stats_truncated`, `metrics_partial`, `collection_throttled` | more than 10,000 statements; a metric group could not be read (the others are kept); the 1% cost budget made the interval longer | as the hint says |
+
+## Restarts
+
+When the server goes away, the old session's next statement fails as a broken connection (or, when
+nothing reaches the client, times out and the session no longer answers the runner's one-second
+validity check before the next run) and the runner reconnects after its backoff (5 s, doubling up to
+5 minutes); a connection while the server is down fails at connect, without the password in the
+reason. The items keep their state: the first counter reading after the restart is lower than the
+last one, so it gives no increase (never a negative one), and the server start (`Uptime`) moves.
+Performance Schema consumers are runtime settings: after a restart only the defaults are on
+(`events_waits_current` is off) until the setup SQL's event `argos.enable_consumers` (every 10
+minutes, `event_scheduler = ON`) or `my.cnf` turns them on again; until then the affected items
+report `mysql_consumer_disabled`. `MysqlCollectorIT` T-SV-435 stops and starts the container to
+check this.
 
 ## Target protection
 

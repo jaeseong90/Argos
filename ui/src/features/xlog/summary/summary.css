@@ -19,7 +19,9 @@
 
 .xlog-summary__title {
   margin: 0;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: var(--lh-title);
 }
 
 .xlog-summary__counts {

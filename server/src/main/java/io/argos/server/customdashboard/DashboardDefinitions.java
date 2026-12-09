@@ -10,6 +10,7 @@ import io.argos.server.api.stats.SqlStatsService;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -72,8 +73,52 @@ public final class DashboardDefinitions {
   /** Highest widget, in rows. */
   public static final int MAX_HEIGHT = 4;
 
-  /** Largest top row (50 widgets of the largest height stacked fit). */
+  /**
+   * Highest view widget ({@code network_topology}, {@code facility_room}, {@code facility_rack},
+   * {@code status_grid}: docs/25 section 4.1), in rows: a map or a rack needs the height.
+   */
+  public static final int VIEW_MAX_HEIGHT = 8;
+
+  /**
+   * Largest top row (50 widgets of the ordinary largest height stacked fit; a view widget may reach
+   * {@link #VIEW_MAX_HEIGHT} - 1 rows below it). Kept at 199 (docs/14 section 4.18: y 0-199).
+   */
   public static final int MAX_ROW = MAX_WIDGETS * MAX_HEIGHT - 1;
+
+  /** Racks of a {@code facility_rack} widget at most. */
+  public static final int MAX_WIDGET_RACKS = 4;
+
+  /**
+   * The smallest size of the view widgets (docs/25 section 4.1): {@code {columns, rows}}; other
+   * widgets keep {@link #MIN_WIDTH} by {@link #MIN_HEIGHT}.
+   */
+  public static final Map<String, int[]> VIEW_MIN_SIZE =
+      Map.of(
+          "network_topology", new int[] {6, 4},
+          "facility_room", new int[] {4, 3},
+          "facility_rack", new int[] {3, 4},
+          "status_grid", new int[] {3, 2});
+
+  /** The entity kinds of a {@code status_grid} widget. */
+  public static final Set<String> STATUS_GRID_KINDS = Set.of("network_device", "host", "database");
+
+  /** Label modes of a {@code network_topology} widget. */
+  public static final Set<String> TOPOLOGY_LABELS = Set.of("always", "auto", "never");
+
+  /** Faces of a {@code facility_rack} widget. */
+  public static final Set<String> RACK_FACES = Set.of("front", "rear", "both");
+
+  /** Sorts of a {@code status_grid} widget. */
+  public static final Set<String> STATUS_GRID_SORTS = Set.of("problems_first", "name");
+
+  /** The {@code map} of a {@code network_topology} widget that shows every device. */
+  public static final String ALL_DEVICES_MAP = "all";
+
+  /** Values of one {@code status_grid} filter at most. */
+  public static final int MAX_GRID_FILTER_VALUES = 20;
+
+  /** Characters of one {@code status_grid} filter value. */
+  public static final int MAX_GRID_FILTER_VALUE_CHARS = 160;
 
   /** Characters of a widget title. */
   public static final int MAX_WIDGET_TITLE_CHARS = 120;
@@ -131,7 +176,11 @@ public final class DashboardDefinitions {
           "active",
           "alerts",
           "note",
-          "metric_query");
+          "metric_query",
+          "network_topology",
+          "facility_room",
+          "facility_rack",
+          "status_grid");
 
   /** Time aggregations of a metric query (POST /metrics/query). */
   public static final Set<String> METRIC_TIME_AGGREGATIONS =
@@ -191,16 +240,20 @@ public final class DashboardDefinitions {
   private static final Set<String> WIDGET_FIELDS =
       Set.of("id", "type", "title", "x", "y", "w", "h", "options");
   private static final Map<String, Set<String>> OPTION_FIELDS =
-      Map.of(
-          "timeseries", Set.of("source", "app", "series", "instance", "metrics"),
-          "number", Set.of("app", "metric", "warn", "critical", "direction"),
-          "toplist", Set.of("app", "stats", "sort", "limit"),
-          "table", Set.of("app", "stats", "sort", "limit"),
-          "xlog", Set.of("app"),
-          "active", Set.of("app"),
-          "alerts", Set.of("app"),
-          "note", Set.of("text"),
-          "metric_query", Set.of("queries", "display"));
+      Map.ofEntries(
+          Map.entry("timeseries", Set.of("source", "app", "series", "instance", "metrics")),
+          Map.entry("number", Set.of("app", "metric", "warn", "critical", "direction")),
+          Map.entry("toplist", Set.of("app", "stats", "sort", "limit")),
+          Map.entry("table", Set.of("app", "stats", "sort", "limit")),
+          Map.entry("xlog", Set.of("app")),
+          Map.entry("active", Set.of("app")),
+          Map.entry("alerts", Set.of("app")),
+          Map.entry("note", Set.of("text")),
+          Map.entry("metric_query", Set.of("queries", "display")),
+          Map.entry("network_topology", Set.of("map", "labels", "problems_only")),
+          Map.entry("facility_room", Set.of("room")),
+          Map.entry("facility_rack", Set.of("racks", "face")),
+          Map.entry("status_grid", Set.of("kind", "team", "namespace", "type", "tag", "sort")));
 
   private static final Set<String> METRIC_QUERY_FIELDS =
       Set.of("name", "filters", "time_aggregation", "space_aggregation", "group_by");
@@ -208,6 +261,8 @@ public final class DashboardDefinitions {
   private static final Pattern TAG_KEY = Pattern.compile("[a-z_][a-z0-9_]{0,31}");
 
   private static final Pattern WIDGET_ID = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+  private static final Pattern UUID_TEXT =
+      Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
   private static final Pattern ENV = Pattern.compile("[A-Za-z0-9._-]{1,32}");
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -423,10 +478,17 @@ public final class DashboardDefinitions {
       type = typeNode.asString();
     }
     text(node, "title", path, MAX_WIDGET_TITLE_CHARS, false, false, e);
+    int[] min = type == null ? null : VIEW_MIN_SIZE.get(type);
     Integer x = integer(node, "x", path, 0, GRID_COLUMNS - 1, e);
     integer(node, "y", path, 0, MAX_ROW, e);
-    Integer w = integer(node, "w", path, MIN_WIDTH, GRID_COLUMNS, e);
-    integer(node, "h", path, MIN_HEIGHT, MAX_HEIGHT, e);
+    Integer w = integer(node, "w", path, min == null ? MIN_WIDTH : min[0], GRID_COLUMNS, e);
+    integer(
+        node,
+        "h",
+        path,
+        min == null ? MIN_HEIGHT : min[1],
+        min == null ? MAX_HEIGHT : VIEW_MAX_HEIGHT,
+        e);
     if (x != null && w != null && x + w > GRID_COLUMNS) {
       e.add(path + ".w", "outside_grid");
     }
@@ -453,8 +515,114 @@ public final class DashboardDefinitions {
       case "alerts" -> appRef(options, "app", optionsPath, false, e);
       case "note" -> text(options, "text", optionsPath, MAX_NOTE_CHARS, true, true, e);
       case "metric_query" -> metricQuery(options, optionsPath, e);
+      case "network_topology" -> networkTopology(options, optionsPath, e);
+      case "facility_room" -> uuidRef(options, "room", optionsPath, e);
+      case "facility_rack" -> facilityRack(options, optionsPath, e);
+      case "status_grid" -> statusGrid(options, optionsPath, e);
       default -> throw new IllegalStateException("unhandled widget type " + type);
     }
+  }
+
+  /**
+   * A topology widget (docs/25 section 4.1): {@code map} a saved map id or {@code "all"} (every
+   * device), {@code labels} always, auto (default) or never, {@code problems_only} (default false).
+   * A map that does not exist (deleted) still saves: the widget shows that it was deleted.
+   */
+  private static void networkTopology(JsonNode o, String path, Errors e) {
+    JsonNode map = o.get("map");
+    if (map == null || map.isNull()) {
+      e.add(path + ".map", "required");
+    } else if (!map.isString()
+        || !(map.asString().equals(ALL_DEVICES_MAP)
+            || UUID_TEXT.matcher(map.asString()).matches())) {
+      e.add(path + ".map", "invalid_id");
+    }
+    choice(o, "labels", path, TOPOLOGY_LABELS, e);
+    JsonNode p = o.get("problems_only");
+    if (p != null && !p.isNull() && !p.isBoolean()) {
+      e.add(path + ".problems_only", "not_a_boolean");
+    }
+  }
+
+  /** A required facility object id (lower-case UUID); a deleted object still saves. */
+  private static void uuidRef(JsonNode o, String field, String path, Errors e) {
+    JsonNode v = o.get(field);
+    if (v == null || v.isNull()) {
+      e.add(path + "." + field, "required");
+    } else if (!v.isString() || !UUID_TEXT.matcher(v.asString()).matches()) {
+      e.add(path + "." + field, "invalid_id");
+    }
+  }
+
+  /** A rack widget: 1 to 4 distinct rack ids, {@code face} front (default), rear or both. */
+  private static void facilityRack(JsonNode o, String path, Errors e) {
+    JsonNode racks = o.get("racks");
+    String p = path + ".racks";
+    if (racks == null || racks.isNull()) {
+      e.add(p, "required");
+    } else if (!racks.isArray()) {
+      e.add(p, "not_an_array");
+    } else if (racks.isEmpty()) {
+      e.add(p, "required");
+    } else if (racks.size() > MAX_WIDGET_RACKS) {
+      e.add(p, "too_many");
+    } else {
+      Set<String> seen = new HashSet<>();
+      for (JsonNode r : racks) {
+        if (!r.isString() || !UUID_TEXT.matcher(r.asString()).matches()) {
+          e.add(p, "invalid_id");
+          break;
+        }
+        if (!seen.add(r.asString())) {
+          e.add(p, "duplicate");
+          break;
+        }
+      }
+    }
+    choice(o, "face", path, RACK_FACES, e);
+  }
+
+  /**
+   * A status grid widget: {@code kind} network_device, host or database (required), the filters
+   * {@code team}, {@code namespace} and {@code type} (both network devices only) and {@code tag}:
+   * lists of at most {@value #MAX_GRID_FILTER_VALUES} values, {@code sort} problems_first (default)
+   * or name.
+   */
+  private static void statusGrid(JsonNode o, String path, Errors e) {
+    JsonNode kind = o.get("kind");
+    if (kind == null || kind.isNull()) {
+      e.add(path + ".kind", "required");
+    } else if (!kind.isString() || !STATUS_GRID_KINDS.contains(kind.asString())) {
+      e.add(path + ".kind", "invalid");
+    } else if (!kind.asString().equals("network_device")) {
+      forbidden(o, "type", path, e);
+      forbidden(o, "namespace", path, e);
+    }
+    for (String f : List.of("team", "namespace", "type", "tag")) {
+      JsonNode v = o.get(f);
+      String p = path + "." + f;
+      if (v == null || v.isNull()) {
+        continue;
+      }
+      if (!v.isArray()) {
+        e.add(p, "not_an_array");
+        continue;
+      }
+      if (v.size() > MAX_GRID_FILTER_VALUES) {
+        e.add(p, "too_many");
+        continue;
+      }
+      for (JsonNode s : v) {
+        if (!s.isString()
+            || s.asString().isBlank()
+            || s.asString().length() > MAX_GRID_FILTER_VALUE_CHARS
+            || hasControl(s.asString(), false)) {
+          e.add(p, "invalid_value");
+          break;
+        }
+      }
+    }
+    choice(o, "sort", path, STATUS_GRID_SORTS, e);
   }
 
   private static void timeseries(JsonNode o, String path, Errors e) {

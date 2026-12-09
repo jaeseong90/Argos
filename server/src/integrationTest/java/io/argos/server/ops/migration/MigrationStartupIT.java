@@ -117,7 +117,15 @@ class MigrationStartupIT {
           // V038: instances.status_cause, the liveness cause (ADR-0011 C-320, JP0-DOWN).
           "038",
           // V039: user_preferences, alert sound and desktop notification settings (C-313).
-          "039");
+          "039",
+          // V040: facility sites, rooms, racks, structures, rack items and saved topology maps
+          // (ADR-0011 C-322, docs/25).
+          "040",
+          // V041: Database Monitoring events, replication roles, plan cost baselines and table
+          // statistics (ADR-0011 C-323).
+          "041",
+          // V042: CloudWatch settings of AWS-hosted targets and RDS events (docs/21 section 5.4).
+          "042");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -173,12 +181,17 @@ class MigrationStartupIT {
           "dashboards",
           // V032 (ADR-0011 C-306): Database Monitoring.
           "dbm_apm_links",
+          // V041 (ADR-0011 C-323): events, plan baselines, roles and table statistics.
+          "dbm_events",
           "dbm_indexes",
           // V033 (C-306): the optimizer's missing index suggestions.
           "dbm_missing_indexes",
+          "dbm_plan_baselines",
           "dbm_query_text",
+          "dbm_roles",
           "dbm_settings",
           "dbm_settings_history",
+          "dbm_table_stats",
           "dictionary",
           // V028 (ADR-0011 C-295 (1), C-301): the entity catalog.
           "entities",
@@ -190,6 +203,12 @@ class MigrationStartupIT {
           "error_issue_history",
           "error_issue_status",
           "events",
+          // V040 (ADR-0011 C-322): the facility views.
+          "facility_rack_items",
+          "facility_racks",
+          "facility_rooms",
+          "facility_sites",
+          "facility_structures",
           "heap_dumps",
           "incident_alerts",
           "incident_apps",
@@ -199,6 +218,8 @@ class MigrationStartupIT {
           "inhibition_rules",
           "instances",
           // V030 (ADR-0011 C-295 (4)): database monitoring targets.
+          // V042 (docs/21 section 5.4): the CloudWatch settings of AWS-hosted targets.
+          "integration_cloudwatch",
           "integration_targets",
           "login_failures_unknown",
           // V025 (C-285 (2)): maintenance windows; the V007 mutes table moved into it.
@@ -239,6 +260,8 @@ class MigrationStartupIT {
           "team_notification_channels",
           "team_notification_settings",
           "teams",
+          // V040 (ADR-0011 C-322): saved network topology maps.
+          "topology_maps",
           "user_alert_subscriptions",
           "user_app_grants",
           "user_permissions",
@@ -312,6 +335,7 @@ class MigrationStartupIT {
       assertAlertEventReason();
       assertInstanceStatusCause();
       assertUserPreferences();
+      assertFacilityTopology();
       assertClickHouseSchema();
       assertConnections(ctx);
       flywayBefore = flywayHistory();
@@ -437,6 +461,11 @@ class MigrationStartupIT {
             "ix_dashboards_shared_updated",
             // V032 (ADR-0011 C-306): Database Monitoring links, query texts and settings history.
             "ix_dbm_apm_links_signature",
+            // V041 (C-323): DBM events by entity, cluster and time, plan baselines by last seen.
+            "ix_dbm_events_cluster",
+            "ix_dbm_events_entity",
+            "ix_dbm_events_ts",
+            "ix_dbm_plan_baselines_seen",
             "ix_dbm_query_text_last_seen",
             "ix_dbm_settings_history_changed",
             "ix_dbm_settings_history_entity",
@@ -454,6 +483,10 @@ class MigrationStartupIT {
             "ix_error_issue_history_group",
             "ix_error_issue_status_app_status",
             "ix_events_app_ts",
+            // V040 (ADR-0011 C-322): rack items of a rack and of an entity, structures of a room.
+            "ix_facility_rack_items_entity",
+            "ix_facility_rack_items_rack",
+            "ix_facility_structures_room",
             // V022 (C-282 (3)): heap dumps per instance and the open ones.
             "ix_heap_dumps_instance",
             "ix_heap_dumps_open",
@@ -667,6 +700,139 @@ class MigrationStartupIT {
                     + " WHERE user_id = '00000000-0000-4000-8000-000000000046'")) {
           assertThat(rs.next()).isTrue();
           assertThat(rs.getInt(1)).as("deleted with the user").isZero();
+        }
+      } finally {
+        c.rollback();
+      }
+    }
+  }
+
+  /**
+   * V040 (T-SV-400, ADR-0011 C-322): the five facility tables cascade from the site down, names are
+   * unique ignoring case within their parent, the grid, U and JSON limits are CHECKs (23514),
+   * argos_app may write and argos_backup read every table, deleting an entity keeps its rack item
+   * as a deleted target (entity_id cleared, deleted_entity_id and the last name kept), and running
+   * the script again changes nothing. The probe rows are rolled back.
+   */
+  private static void assertFacilityTopology() throws Exception {
+    for (String t :
+        List.of(
+            "facility_sites",
+            "facility_rooms",
+            "facility_racks",
+            "facility_structures",
+            "facility_rack_items",
+            "topology_maps")) {
+      assertThat(
+              pgScalar(
+                  env,
+                  PgAccount.OWNER,
+                  "SELECT has_table_privilege('argos_app', 'argos."
+                      + t
+                      + "',"
+                      + " 'SELECT,INSERT,UPDATE,DELETE') AND has_table_privilege('argos_backup',"
+                      + " 'argos."
+                      + t
+                      + "', 'SELECT') AND NOT has_table_privilege('argos_backup',"
+                      + " 'argos."
+                      + t
+                      + "', 'INSERT')"))
+          .as(t + " grants")
+          .isEqualTo("t");
+    }
+    assertThat(
+            pg(
+                env,
+                PgAccount.OWNER,
+                "SELECT r.relname::text || ' ' || c.confdeltype::text FROM pg_constraint c"
+                    + " JOIN pg_class r ON r.oid = c.conrelid JOIN pg_class f ON f.oid = c.confrelid"
+                    + " WHERE c.contype = 'f' AND f.relname LIKE 'facility\\_%' ORDER BY 1"))
+        .as("rooms, racks, structures and items go with their parent")
+        .containsExactly(
+            "facility_rack_items c",
+            "facility_racks c",
+            "facility_rooms c",
+            "facility_structures c");
+    String script;
+    try (var in =
+        MigrationStartupIT.class.getResourceAsStream("/db/pg/V040__facility_topology.sql")) {
+      assertThat(in).isNotNull();
+      script = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+    String site = "00000000-0000-4000-8000-000000000400";
+    String room = "00000000-0000-4000-8000-000000000401";
+    String rack = "00000000-0000-4000-8000-000000000402";
+    try (Connection c = env.connect(PgAccount.OWNER)) {
+      c.setAutoCommit(false);
+      try (Statement st = c.createStatement()) {
+        st.execute(script);
+        st.executeUpdate(
+            "INSERT INTO argos.facility_sites (id, name) VALUES ('" + site + "', 'Seoul DC')");
+        st.executeUpdate(
+            "INSERT INTO argos.facility_rooms (id, site_id, name, grid_cols, grid_rows) VALUES ('"
+                + room
+                + "', '"
+                + site
+                + "', 'Hall A', 20, 10)");
+        st.executeUpdate(
+            "INSERT INTO argos.facility_racks (id, room_id, name, x, y) VALUES ('"
+                + rack
+                + "', '"
+                + room
+                + "', 'A01', 0, 0)");
+        st.executeUpdate(
+            "INSERT INTO argos.entities (entity_id, kind, identity_key, name) VALUES"
+                + " (400400400, 'host', 'v040-probe', 'db-host-01')");
+        st.executeUpdate(
+            "INSERT INTO argos.facility_rack_items (id, rack_id, u_start, u_size, face, kind,"
+                + " entity_id) VALUES ('00000000-0000-4000-8000-000000000403', '"
+                + rack
+                + "', 10, 2, 'front', 'device', 400400400)");
+        for (String bad :
+            List.of(
+                "INSERT INTO argos.facility_sites (id, name) VALUES"
+                    + " ('00000000-0000-4000-8000-000000000409', 'SEOUL dc')",
+                "INSERT INTO argos.facility_rooms (id, site_id, name, grid_cols, grid_rows) VALUES"
+                    + " ('00000000-0000-4000-8000-000000000409', '"
+                    + site
+                    + "', 'Hall B', 61, 10)",
+                "INSERT INTO argos.facility_racks (id, room_id, name, x, y, u_height) VALUES"
+                    + " ('00000000-0000-4000-8000-000000000409', '"
+                    + room
+                    + "', 'A02', 1, 0, 61)",
+                "INSERT INTO argos.facility_rack_items (id, rack_id, u_start, u_size, face, kind)"
+                    + " VALUES ('00000000-0000-4000-8000-000000000409', '"
+                    + rack
+                    + "', 1, 1, 'front', 'blank')",
+                "INSERT INTO argos.topology_maps (id, name, scope) VALUES"
+                    + " ('00000000-0000-4000-8000-000000000409', 'Core', '[]')")) {
+          st.execute("SAVEPOINT bad");
+          try {
+            st.executeUpdate(bad);
+            throw new AssertionError("stored: " + bad);
+          } catch (java.sql.SQLException e) {
+            assertThat(e.getSQLState()).as(bad).isIn("23505", "23514");
+            st.execute("ROLLBACK TO SAVEPOINT bad");
+          }
+        }
+        st.executeUpdate("DELETE FROM argos.entities WHERE entity_id = 400400400");
+        try (ResultSet rs =
+            st.executeQuery(
+                "SELECT entity_id IS NULL, deleted_entity_id, label FROM"
+                    + " argos.facility_rack_items WHERE id = '00000000-0000-4000-8000-000000000403'")) {
+          assertThat(rs.next()).isTrue();
+          assertThat(rs.getBoolean(1)).as("entity_id cleared").isTrue();
+          assertThat(rs.getLong(2)).isEqualTo(400400400L);
+          assertThat(rs.getString(3)).as("the last name kept").isEqualTo("db-host-01");
+        }
+        st.executeUpdate("DELETE FROM argos.facility_sites WHERE id = '" + site + "'");
+        try (ResultSet rs =
+            st.executeQuery(
+                "SELECT (SELECT count(*) FROM argos.facility_rooms)"
+                    + " + (SELECT count(*) FROM argos.facility_racks)"
+                    + " + (SELECT count(*) FROM argos.facility_rack_items)")) {
+          assertThat(rs.next()).isTrue();
+          assertThat(rs.getInt(1)).as("deleted with the site").isZero();
         }
       } finally {
         c.rollback();

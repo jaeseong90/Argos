@@ -142,6 +142,29 @@ public class IntegrationsController {
             service.test(body.command(), targetId, Actor.user(principal(), request))));
   }
 
+  /**
+   * Tests CloudWatch access with settings that are not saved (docs/21 section 5.4): the caller
+   * identity, the DB instance, one metric and the events, in the target's region only. AWS errors
+   * are reported as reason codes and scrubbed AWS error codes; no secret is returned or logged.
+   */
+  @PostMapping("/targets/test-cloudwatch")
+  @RateLimited(RateLimitBucket.HEAVY)
+  @ArgosAudit(AuditEvent.INTEGRATION_TARGET_TESTED)
+  public Envelope<IntegrationDtos.CloudWatchTestResultView> testCloudWatch(
+      @RequestBody(required = false) IntegrationDtos.CloudWatchTestRequest body,
+      HttpServletRequest request) {
+    if (body == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("cloudwatch", "required");
+    }
+    UUID targetId =
+        body.targetId() == null || body.targetId().isBlank()
+            ? null
+            : ObjectAccessPolicy.requireUuidV4(body.targetId(), "target_id");
+    return Envelope.of(
+        IntegrationDtos.CloudWatchTestResultView.of(
+            service.testCloudWatch(body.command(), targetId, Actor.user(principal(), request))));
+  }
+
   /** The runner's health of a database, per collection item. */
   @GetMapping("/targets/{id}/health")
   public Envelope<IntegrationDtos.HealthView> health(@PathVariable("id") String id) {

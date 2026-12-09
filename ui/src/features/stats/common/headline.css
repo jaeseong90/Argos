@@ -103,6 +103,7 @@
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

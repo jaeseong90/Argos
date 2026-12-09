@@ -531,12 +531,19 @@
   box-shadow: var(--shadow-popover);
 }
 
+/* The widget's head is the shared header band (visual language v2, docs/15 §13.2 "패널 머리"):
+   edge to edge across the widget, 40 px (the compact panel height), a hairline under it. The grid's
+   body height (DashboardGrid CHROME_PX) counts it. */
 .cdash-widget__head {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
-  min-height: 24px;
+  min-height: 40px;
   min-width: 0;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .cdash-grid--editing .cdash-widget__head {
@@ -572,8 +579,12 @@
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  font-size: var(--fs-md);
+  overflow: hidden;
+  font-size: var(--fs-title);
   font-weight: 700;
+  line-height: var(--lh-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cdash-widget__type {
@@ -1165,4 +1176,267 @@
   .cdash-widget {
     transition: box-shadow 150ms ease;
   }
+}
+
+/* Wall display (TV) mode (docs/25 §4.2, ADR-0011 C-322): the dashboard fills the window without
+   the shell; a thin corner bar with the title, rotation, clock and last update; a band when two
+   refreshes in a row failed; the cursor hides when idle. */
+.tv-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 100vh;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  /* The canvas under the widgets (visual language v2, docs/15 §13.2 "관제 표현"): the cards stand
+     off it in both themes; dark is the default on a wall display (state/theme.ts). */
+  background: var(--color-canvas);
+}
+
+.tv-board--idle,
+.tv-board--idle * {
+  cursor: none;
+}
+
+.tv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 40px;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-bar__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-bar__spacer {
+  flex: 1 1 auto;
+}
+
+.tv-bar__clock {
+  color: var(--color-text);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}
+
+.tv-bar__button {
+  text-decoration: none;
+}
+
+.tv-band {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--status-down-border);
+  border-radius: var(--radius-card);
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.tv-board__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The TV layout replaces the shell (routes/Shell.tsx TvLayout). */
+.argos-tv {
+  min-height: 100vh;
+  background: var(--color-canvas);
+}
+
+/* Status board widget (docs/25 §4.1): counts by state, then tiles; colour, glyph and word. */
+.status-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  height: 100%;
+}
+
+.status-grid__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--status-unknown-border);
+  border-radius: var(--radius-card);
+  background: var(--status-unknown-bg);
+  color: var(--status-unknown-text);
+  font-size: var(--fs-sm);
+}
+
+.status-count__value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-count--up {
+  border-color: var(--status-up-border);
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+}
+
+.status-count--down {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+}
+
+.status-count--warn {
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.status-grid__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  min-height: 0;
+  list-style: none;
+}
+
+.status-grid__slot {
+  min-width: 0;
+}
+
+.status-tile {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--status-unknown-border);
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: var(--status-unknown-bg);
+  color: var(--status-unknown-text);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.status-tile:hover,
+.status-tile:focus-visible {
+  filter: brightness(0.96);
+  outline-offset: 1px;
+}
+
+.status-tile--up {
+  border-color: var(--status-up-border);
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+}
+
+.status-tile--down {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.status-tile--warn {
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.status-tile--disabled {
+  border-style: dashed;
+  opacity: 0.8;
+}
+
+.status-tile__glyph {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.status-tile__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-tile__alerts {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--status-down);
+  /* White on the alarm red: 4.5:1 in both themes (the dark page colour was 4.3:1 on the v2 red). */
+  color: var(--color-on-primary);
+  font-size: var(--fs-xs, 11px);
+  font-weight: 600;
+}
+
+/* View widgets (docs/25 §4.1): topology map, floor plan, racks side by side. */
+.cdash-view {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cdash-view--racks {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  overflow-x: auto;
+}
+
+.cdash-view__rack {
+  flex: 0 0 auto;
+}
+
+.cdash-chosen-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.cdash-chosen {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.cdash-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
 }

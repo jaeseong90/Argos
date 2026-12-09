@@ -123,9 +123,11 @@
   line-height: var(--lh-xs);
 }
 
+/* Labels a weight above the body (visual language v2, docs/15 §13.2 "KPI 타일"). */
 .overview-kpi__label {
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .overview-kpi__figure {
@@ -152,6 +154,19 @@
 
 .overview-page__main {
   grid-area: main;
+}
+
+/* An empty, error or loading overview is a card on the canvas like every screen-level state
+   (visual language v2 round 2, components/states.css). */
+.overview-page__main > .state {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.overview-page__main > .state--loading {
+  padding: var(--space-3) var(--space-4);
 }
 
 .overview-page__side {
@@ -824,6 +839,19 @@
 .overview-page[data-view='cards'] .overview-panel {
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
+}
+
+/* Tile view: the side panels' titles as the shared header band (visual language v2, docs/15 §13.2
+   "패널 머리"). The table view keeps its compact titles: its side column shares the 768 px height
+   with the 30-row table (T-E2E-090). */
+.overview-page[data-view='cards'] .overview-panel > .overview-panel__title,
+.overview-page[data-view='cards'] .overview-panel > .overview-panel__head {
+  display: flex;
+  align-items: center;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0;
+  padding: 0 var(--panel-pad-x);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .overview-panel__head {

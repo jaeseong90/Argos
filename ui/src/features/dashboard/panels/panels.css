@@ -16,12 +16,18 @@
   box-shadow: var(--shadow-card);
 }
 
+/* The panel head is the shared header band (docs/15 §13.2 "패널 머리"): edge to edge across the
+   card, one height, a hairline under it. */
 .dashboard-panel__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--space-3);
   min-width: 0;
+  min-height: var(--panel-head-h);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-1);
+  padding: var(--space-2) var(--panel-pad-x);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .dashboard-panel__title {
@@ -44,7 +50,7 @@
 }
 
 .dashboard-panel__head .dashboard-panel__link {
-  align-self: baseline;
+  align-self: center;
   color: var(--color-primary-text);
   font-size: var(--fs-sm);
 }
@@ -76,7 +82,7 @@
 
 /* Active panel. */
 .dashboard-active__total {
-  font-size: 18px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
