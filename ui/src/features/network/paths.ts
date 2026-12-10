@@ -3,6 +3,11 @@
 // The paths of the Network screens (docs/24 §12, routes/screens.ts).
 
 export const NETWORK_PATH = '/network';
+/** The network area's screens (docs/26 §3.1): the overview is NETWORK_PATH. */
+export const DEVICES_PATH = '/network/devices';
+export const INTERFACES_PATH = '/network/interfaces';
+export const EVENTS_PATH = '/network/events';
+export const PERFORMANCE_PATH = '/network/performance';
 export const PROFILES_PATH = '/network/profiles';
 export const TRAPS_PATH = '/network/traps';
 export const ADMIN_NETWORK_PATH = '/admin/network';

@@ -35,6 +35,8 @@ export interface NoticeProps {
   readonly live?: 'polite' | 'assertive';
   readonly className?: string;
   readonly 'data-testid'?: string;
+  /** The step of a notice that guides through steps (e.g. picking two devices on the map). */
+  readonly 'data-step'?: string;
 }
 
 const ICONS: Readonly<Record<NoticeTone, NavIconName>> = {
@@ -55,6 +57,7 @@ export function Notice({
   live,
   className,
   'data-testid': testId,
+  'data-step': step,
 }: NoticeProps) {
   const { t } = useTranslation();
   const role = live === 'assertive' ? 'alert' : live === 'polite' ? 'status' : undefined;
@@ -64,6 +67,7 @@ export function Notice({
       role={role}
       data-tone={tone}
       data-testid={testId}
+      data-step={step}
     >
       <span className="notice__icon" aria-hidden="true">
         <NavIcon name={ICONS[tone]} />

@@ -164,7 +164,10 @@ describe('T-UI-ndm one network device', () => {
       'href',
       `/network/traps?from=now-6h&device=${DEV_CORE}`,
     );
-    expect(screen.getByTestId('ndm-device-back')).toHaveAttribute('href', '/network?from=now-6h');
+    expect(screen.getByTestId('ndm-device-back')).toHaveAttribute(
+      'href',
+      '/network/devices?from=now-6h',
+    );
     // Overview: busiest monitored interfaces (server sort) and the last day's events.
     const busiest = await screen.findAllByTestId('ndm-device-busiest-row', {}, FIND);
     expect(busiest).toHaveLength(INTERFACES.length);
@@ -348,7 +351,7 @@ describe('T-UI-ndm one network device', () => {
 
   it('T-UI-ndm-14 events: types in words, interface changes in words, one type from the URL, the interface link', async () => {
     answerDevice();
-    const { app } = await openDevice('?tab=events');
+    const { app } = await openDevice('?tab=events&evsource=state');
     const table = await screen.findByTestId('ndm-events', {}, FIND);
     await waitFor(() => {
       expect(table.querySelectorAll('tr[data-type]')).toHaveLength(3);
@@ -371,7 +374,7 @@ describe('T-UI-ndm one network device', () => {
     stub = installApiStub();
     stub.on('GET /api/v1/teams', () => envelope([]));
     answerDevice();
-    await openDevice('?tab=events&event=if_state');
+    await openDevice('?tab=events&evsource=state&event=if_state');
     const filtered = await screen.findByTestId('ndm-events', {}, FIND);
     await waitFor(() => {
       expect(filtered.querySelectorAll('tr[data-type]')).toHaveLength(1);

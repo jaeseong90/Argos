@@ -39,40 +39,6 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
   }
 }
 
-/**
- * Side menu groups the user opened or folded (readability audit O-03): group id → true when folded.
- * Unknown ids and values are ignored; an unreadable value is no choice.
- */
-export function readSidebarGroups(): Readonly<Record<string, boolean>> {
-  try {
-    const raw = localStorage.getItem('argos.ui.sidebar.groups');
-    if (raw === null) {
-      return {};
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return {};
-    }
-    const out: Record<string, boolean> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (/^[a-z]{1,16}$/.test(key) && typeof value === 'boolean') {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-export function writeSidebarGroups(groups: Readonly<Record<string, boolean>>): void {
-  try {
-    localStorage.setItem('argos.ui.sidebar.groups', JSON.stringify(groups));
-  } catch {
-    // Storage unavailable: the groups fold for this page only.
-  }
-}
-
 /** UI language chosen in the account menu (docs/15 §12): 'en', 'ko' or null if never chosen. */
 export function readLanguagePreference(): string | null {
   try {

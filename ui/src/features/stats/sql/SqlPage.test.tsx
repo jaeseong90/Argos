@@ -333,7 +333,10 @@ describe('T-UI-053 running now (docs/15 §9.13, ADR-0010 C-265 (4))', () => {
     expect(rows.map((row) => row.getAttribute('data-lock-wait'))).toEqual(['true', 'false']);
     const badge = within(rows[0] as HTMLElement).getByTestId('stats-sql-lock-wait');
     expect(badge).toHaveTextContent('Possible lock wait');
-    expect(badge).toHaveTextContent('not shown by Argos');
+    // No monitored database is called (the fleet status read answers 404 here): the tooltip
+    // says the locks are not collected and the badge is not a link (docs/26 §2.4, C-326).
+    expect(badge).toHaveTextContent('locks inside the database are not collected');
+    expect(badge.tagName).not.toBe('A');
     expect(within(rows[1] as HTMLElement).queryByTestId('stats-sql-lock-wait')).toBeNull();
     expect(
       within(rows[0] as HTMLElement).getByTestId('stats-sql-running-instances'),
@@ -398,5 +401,48 @@ describe('T-UI-053 running now (docs/15 §9.13, ADR-0010 C-265 (4))', () => {
     const error = await screen.findByTestId('stats-sql-running-error', {}, FIND);
     expect(error).toHaveTextContent('req-active');
     expect(screen.getByTestId('stats-sql')).toHaveAttribute('data-state', 'ready');
+  });
+});
+
+describe('T-UI-503 lock wait badge to the live sessions (docs/26 §2.4, ADR-0011 C-326)', () => {
+  it('T-UI-503 opens the live sessions of the monitored databases the application calls', async () => {
+    stub.on(LIST, () => envelope(sqlRows()));
+    stub.on(ACTIVE, () =>
+      envelope(runningSnapshot(), { generated_at: '2026-11-23T10:00:02.000Z' }),
+    );
+    stub.on('GET /api/v1/databases/dbm/fleet/status', () =>
+      envelope({
+        monitored: 2,
+        statuses: { critical: 0, warning: 1, ok: 1, collection_failed: 0 },
+        unmonitored: 0,
+        truncated: false,
+        longest_blocking_seconds: 42,
+        longest_blocking_entity_id: '5',
+        longest_blocking_name: 'orders-db',
+        changes: {
+          from: '2026-11-22T10:00:00Z',
+          to: '2026-11-23T10:00:00Z',
+          role_changes: 0,
+          plan_cost_changes: 0,
+          setting_changes: 0,
+          deadlocks: 0,
+          cloud_events: 0,
+        },
+      }),
+    );
+    await open(RANGE_QUERY);
+    const card = screen.getByTestId('stats-sql-running');
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-state', 'ready');
+    }, FIND);
+    await waitFor(() => {
+      expect(
+        within(runningRows()[0] as HTMLElement).getByTestId('stats-sql-lock-wait'),
+      ).toHaveAttribute('data-live', 'true');
+    }, FIND);
+    const badge = within(runningRows()[0] as HTMLElement).getByTestId('stats-sql-lock-wait');
+    expect(badge.getAttribute('href')).toBe('/databases/live?caller=1');
+    expect(badge).toHaveTextContent('Open the live sessions');
+    expect(stub.calls('GET /api/v1/databases/dbm/fleet/status')[0]?.query.get('caller')).toBe('1');
   });
 });

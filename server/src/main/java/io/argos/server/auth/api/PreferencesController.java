@@ -72,7 +72,10 @@ public class PreferencesController {
               + " updated_at may be sent back and is ignored. 400 invalid_request with one detail"
               + " per field: <key>: unknown_field (only the documented keys are stored),"
               + " not_an_object, not_a_boolean, invalid (min_severity, repeat_s 0|30|60|300,"
-              + " alert_scope) or out_of_range (volume 0 to 100). 400 payload_too_large"
+              + " alert_scope) or out_of_range (volume 0 to 100); network_device_views (saved"
+              + " views of the network device list, the whole list replaced, at most 10 of"
+              + " {name 1 to 40 characters, query at most 300}): not_an_array, too_many,"
+              + " <path>.name: invalid or duplicate, <path>.query: invalid. 400 payload_too_large"
               + " (body: too_large) above 4 KiB. Answers the stored settings.")
   public Envelope<PreferencesDtos.PreferencesView> update(
       @io.swagger.v3.oas.annotations.parameters.RequestBody(

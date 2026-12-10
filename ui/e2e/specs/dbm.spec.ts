@@ -168,7 +168,7 @@ test.describe('database monitoring screens (ADR-0011 C-306)', () => {
     async ({ page, apiAs, seed }) => {
       const admin = await apiAs('admin');
       const target = monitoredDatabase(seed);
-      await page.goto(`/databases/${target.id}?tab=activity`);
+      await page.goto(`/databases/${target.id}?tab=sessions`);
       await expect(page.getByTestId('dbm-activity')).toHaveAttribute('data-mode', 'now');
       await expect(page.getByTestId('dbm-refresh')).toHaveAttribute('data-state', 'ok');
       let past: { ts: string } | undefined;
@@ -191,7 +191,7 @@ test.describe('database monitoring screens (ADR-0011 C-306)', () => {
         )
         .not.toBeNull();
       if (past === undefined) throw new Error('no stored snapshot');
-      await page.goto(`/databases/${target.id}?tab=activity&at=${String(Date.parse(past.ts))}`);
+      await page.goto(`/databases/${target.id}?tab=sessions&at=${String(Date.parse(past.ts))}`);
       await expect(page.getByTestId('dbm-activity')).toHaveAttribute('data-mode', 'past');
       await expect(page.getByTestId('dbm-activity-at')).toBeVisible();
       await expect(page.getByTestId('dbm-refresh')).toHaveCount(0);

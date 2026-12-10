@@ -69,7 +69,12 @@ const TEST_TIMEOUT_MS = 20_000;
 const DB = `/api/v1/databases/${DB_ORDERS}/dbm`;
 const PAYLOAD = XSS_PAYLOADS[0] ?? '<img src=x onerror=window.__xss=1>';
 
-beforeAll(preloadRoutes, PRELOAD_TIMEOUT_MS);
+beforeAll(async () => {
+  await preloadRoutes();
+  // The database screen is a lazy route; transform it once here so the first test's 5 s waits
+  // measure the page, not the cold module graph (the overview tab grew with ADR-0011 C-326).
+  await import('../DatabasePage');
+}, PRELOAD_TIMEOUT_MS);
 
 const ORDERS = dbEntity(DB_ORDERS, 'postgresql://pg-orders:5432', {
   name: 'orders-db',
@@ -132,22 +137,21 @@ describe(
       const view = await open(`/databases/${DB_ORDERS}`);
       expect(view).toHaveAttribute('data-tab', 'overview');
       const tabs = within(screen.getByTestId('dbm-tabs')).getAllByRole('tab');
-      // PostgreSQL: no deadlock tab. Recommendations are always there, even when the server found
-      // none (they then say when they were computed), with the sample explorer and the events
-      // (ADR-0011 C-323).
+      // Twelve tabs in incident order (docs/26 §2.2, ADR-0011 C-326): sessions and locks holds the
+      // former blocking and deadlocks tabs, plan changes replaces plans. Recommendations are always
+      // there, even when the server found none (they then say when they were computed).
       expect(tabs.map((tab) => tab.getAttribute('data-testid'))).toEqual([
         'dbm-tab-overview',
+        'dbm-tab-sessions',
         'dbm-tab-queries',
-        'dbm-tab-activity',
-        'dbm-tab-samples',
-        'dbm-tab-blocking',
         'dbm-tab-waits',
-        'dbm-tab-metrics',
-        'dbm-tab-plans',
+        'dbm-tab-plan-changes',
+        'dbm-tab-samples',
         'dbm-tab-callers',
+        'dbm-tab-metrics',
+        'dbm-tab-events',
         'dbm-tab-settings',
         'dbm-tab-recommendations',
-        'dbm-tab-events',
         'dbm-tab-collection',
       ]);
       expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
@@ -178,11 +182,11 @@ describe(
       expect(screen.getByTestId('dbm-view')).toHaveAttribute('data-tab', 'queries');
       const queries = screen.getByTestId('dbm-tab-queries');
       expect(queries).toHaveAttribute('tabindex', '0');
-      fireEvent.keyDown(queries, { key: 'ArrowRight' });
+      fireEvent.keyDown(queries, { key: 'ArrowLeft' });
       await waitFor(() => {
-        expect(screen.getByTestId('dbm-view')).toHaveAttribute('data-tab', 'activity');
+        expect(screen.getByTestId('dbm-view')).toHaveAttribute('data-tab', 'sessions');
       }, FIND);
-      expect(document.activeElement).toBe(screen.getByTestId('dbm-tab-activity'));
+      expect(document.activeElement).toBe(screen.getByTestId('dbm-tab-sessions'));
     });
   },
 );
@@ -197,7 +201,7 @@ describe(
         enDbm.common.notOffered,
       );
       stub.on(`GET ${DB}/queries`, () => errorBody(500, 'internal'));
-      fireEvent.click(screen.getByTestId('dbm-tab-activity'));
+      fireEvent.click(screen.getByTestId('dbm-tab-sessions'));
       fireEvent.click(await screen.findByTestId('dbm-tab-queries', {}, FIND));
       const before = stub.calls(`GET ${DB}/queries`).length;
       const failed = await screen.findByTestId('dbm-queries-error', {}, FIND);
@@ -323,7 +327,7 @@ describe(
       stub.on(`GET ${DB}/activity/snapshots`, () =>
         envelope(snapshotsAnswer([T0 - 60_000, T0 - 30_000])),
       );
-      await open(`/databases/${DB_ORDERS}?tab=activity`);
+      await open(`/databases/${DB_ORDERS}?tab=sessions`);
       const tab = await screen.findByTestId('dbm-activity', {}, FIND);
       expect(tab).toHaveAttribute('data-mode', 'now');
       // "Now" asks for the newest snapshot (no `at`) and says when it refreshed.
@@ -344,7 +348,7 @@ describe(
         envelope(activityAnswer([activitySession('12')], new Date(at).toISOString())),
       );
       stub.on(`GET ${DB}/activity/snapshots`, () => envelope(snapshotsAnswer([T0 - 60_000, at])));
-      await open(`/databases/${DB_ORDERS}?tab=activity&at=${String(at)}`);
+      await open(`/databases/${DB_ORDERS}?tab=sessions&at=${String(at)}`);
       const tab = await screen.findByTestId('dbm-activity', {}, FIND);
       expect(tab).toHaveAttribute('data-mode', 'past');
       expect(await screen.findByTestId('dbm-activity-at', {}, FIND)).toBeInTheDocument();
@@ -598,7 +602,7 @@ describe(
         application: untrusted(''),
       }));
       stub.on(`GET ${DB}/blocking`, () => envelope({ ...answer, root_blockers: blockers }));
-      await open(`/databases/${DB_ORDERS}?tab=blocking&range=30d`);
+      await open(`/databases/${DB_ORDERS}?tab=sessions&view=history&range=30d`);
       const blocker = await screen.findByTestId('dbm-root-blocker', {}, FIND);
       expect(blocker).toHaveAttribute('data-active', 'true');
       expect(within(blocker).getByTestId('dbm-root-blocker-active')).toHaveTextContent(
@@ -628,7 +632,7 @@ describe(
       stub.on(`GET ${DB}/deadlocks/dl-1`, () =>
         envelope(deadlockAnswer('dl-1', { report: untrusted(`<deadlock>${PAYLOAD}</deadlock>`) })),
       );
-      await open(`/databases/${DB_ORDERS}?tab=deadlocks`);
+      await open(`/databases/${DB_ORDERS}?tab=sessions&view=history&focus=deadlocks`);
       const row = await screen.findByTestId('dbm-deadlock', {}, FIND);
       expect(row).toHaveTextContent('61');
       fireEvent.click(within(row).getByRole('button'));

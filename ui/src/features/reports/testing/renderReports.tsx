@@ -195,6 +195,8 @@ export function bodyOf(patch: Record<string, unknown> = {}): Record<string, unkn
       services_truncated: false,
       trend_unavailable: false,
     },
+    // An application report has no network section (docs/26 3.1.7).
+    network: null,
     ...patch,
   };
 }

@@ -52,8 +52,22 @@ const VIEWER_MENU = [
   // metrics explorer (C-295 (2)), query screens of every role.
   'databases',
   'metrics',
-  // ADR-0011 C-307: the network devices (device visibility decides what the screens list).
+  // ADR-0011 C-326: the database area's screens over several databases (SEC-134: database
+  // visibility decides what they list).
+  'databases-live',
+  'databases-queries',
+  'databases-events',
+  'databases-analysis',
+  'databases-recommendations',
+  // ADR-0011 C-307, C-327: the network area (device visibility decides what the screens list,
+  // SEC-135): overview, devices, interfaces, topology, events, server rooms and performance.
   'network',
+  'network-devices',
+  'network-interfaces',
+  'network-topology',
+  'network-events',
+  'network-facility',
+  'network-performance',
 ] as const;
 
 /** Menu areas in order (ADR-0011 C-293; infrastructure opened with the network screens, C-307). */

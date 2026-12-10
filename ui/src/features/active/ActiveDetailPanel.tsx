@@ -21,6 +21,7 @@ import { useFormat } from '../../i18n/format';
 import { useCan } from '../../state/permissions';
 import { useCommandRun } from '../instances/commands/useCommands';
 
+import { ActiveDbSessions } from './ActiveDbSessions';
 import { ActiveProfileModal } from './ActiveProfileModal';
 import { activeState } from './labels';
 
@@ -95,6 +96,9 @@ export function ActiveDetailPanel({ appId, item, running }: ActiveDetailPanelPro
             label={t('active:detail.sql')}
             data-testid="active-detail-sql"
           />
+        ) : null}
+        {sqlRow ? (
+          <ActiveDbSessions appId={appId} txId={item.tx_id} instanceId={item.instance_id} />
         ) : null}
         {sqlRow ? (
           <div

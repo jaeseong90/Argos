@@ -63,6 +63,7 @@ beforeEach(() => {
       alert_sound: { ...stored.alert_sound, ...body.alert_sound },
       desktop_notify: { ...stored.desktop_notify, ...body.desktop_notify },
       alert_scope: body.alert_scope ?? stored.alert_scope,
+      network_device_views: stored.network_device_views,
       updated_at: '2026-12-08T01:00:00.000Z',
     };
     return envelope(stored);

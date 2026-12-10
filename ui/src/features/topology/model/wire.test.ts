@@ -12,6 +12,7 @@ import {
   linkDetailAnswer,
   MAP_ID,
   NEIGHBOUR_ID,
+  NO_WIRE_ANNOTATIONS,
   wireLink,
   wireNode,
 } from '../testing/wireFixtures';
@@ -83,6 +84,8 @@ describe('T-UI-423 topology answers on the map', () => {
           layout_mode: 'manual',
           layout: { '501': [10, 20], '502': [1], '503': [Number.NaN, 2] },
           version: 7,
+          annotations: NO_WIRE_ANNOTATIONS,
+          submaps: [],
         },
       }),
     );

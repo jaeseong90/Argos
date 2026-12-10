@@ -42,10 +42,15 @@ import { LoadingState } from '../../components/LoadingState';
 import { Notice } from '../../components/Notice';
 import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
+import { Segmented } from '../../components/Segmented';
 import { Select } from '../../components/Select';
 import { useFormat } from '../../i18n/format';
 import { hrefWithState } from '../../routes/navigation';
-import { NETWORK_STATE_FILTERS, NetworkListQ } from '../../state/networkUrlState';
+import {
+  NETWORK_LIST_GROUPS,
+  NETWORK_STATE_FILTERS,
+  NetworkListQ,
+} from '../../state/networkUrlState';
 import { useCan } from '../../state/permissions';
 import { useTeamFilter } from '../../state/teamFilter';
 import { useClock } from '../../state/useTimeRange';
@@ -53,10 +58,12 @@ import { useUrlState } from '../../state/useUrlState';
 import { formatPercent } from '../../utils/format';
 import { MISSING_DASH } from '../../utils/missing';
 
+import { DeviceGroups, groupDevices } from './DeviceGroups';
+import { LocationText, SeverityTag } from './fleetParts';
 import { addressText } from './model';
-import { NetworkSections } from './NetworkSections';
 import { Ago, DeviceStateBadge } from './parts';
-import { ADMIN_NETWORK_PATH, devicePath, PROFILES_PATH, TRAPS_PATH } from './paths';
+import { ADMIN_NETWORK_PATH, devicePath, PROFILES_PATH } from './paths';
+import { SavedViews } from './SavedViews';
 
 import '../../components/controls.css';
 import './network.css';
@@ -76,6 +83,8 @@ const SERVER_SORTS: Readonly<Record<string, { readonly key: string; readonly des
   response: { key: 'response', desc: true },
   uptime: { key: 'uptime', desc: true },
   lastPoll: { key: 'last_poll', desc: true },
+  alerts: { key: 'alerts', desc: true },
+  location: { key: 'location', desc: false },
 };
 
 /** The default order: worst state first (down, SNMP not responding, unknown, up). */
@@ -303,6 +312,20 @@ export function NetworkListPage() {
           data-testid="ndm-filter-namespace"
         />
       )}
+      <Segmented
+        ariaLabel={t('network:area.devices.group')}
+        value={state.group}
+        options={NETWORK_LIST_GROUPS.map((value) => ({
+          value,
+          label: t(`network:area.devices.groups.${value}`),
+          'data-testid': `netarea-group-${value}`,
+        }))}
+        dense
+        onChange={(next) => {
+          set({ group: next }, { replace: false });
+        }}
+        data-testid="netarea-group"
+      />
     </span>
   );
 
@@ -322,13 +345,6 @@ export function NetworkListPage() {
           <>
             <Link
               className="control-button"
-              to={hrefWithState(TRAPS_PATH, state)}
-              data-testid="ndm-traps-link"
-            >
-              {t('network:list.traps')}
-            </Link>
-            <Link
-              className="control-button"
               to={hrefWithState(PROFILES_PATH, state)}
               data-testid="ndm-profiles-link"
             >
@@ -346,7 +362,6 @@ export function NetworkListPage() {
           </>
         }
       />
-      <NetworkSections current="devices" />
       <SummaryTiles
         summary={summary.data?.data ?? null}
         failed={summary.isError}
@@ -361,6 +376,7 @@ export function NetworkListPage() {
           hrefOf={(id) => hrefWithState(devicePath(id), state)}
         />
       )}
+      <SavedViews />
       <Card
         title={t('network:list.caption')}
         description={
@@ -431,43 +447,53 @@ export function NetworkListPage() {
                 {t('network:list.refreshError')}
               </Notice>
             )}
-            <DataTable
-              tableId="network-devices"
-              caption={t('network:list.caption')}
-              columns={columns}
-              rows={rows}
-              rowKey={(row) => row.entity_id}
-              sort={{ id: sortColumn, desc: serverSort.desc }}
-              onSortChange={(next: SortSpec | null) => {
-                const id = next?.id ?? DEFAULT_SORT;
-                const target = SERVER_SORTS[id];
-                set(
-                  {
-                    sort:
-                      target === undefined || id === DEFAULT_SORT
-                        ? undefined
-                        : `${target.key}:${target.desc ? 'desc' : 'asc'}`,
-                  },
-                  { replace: false },
-                );
-              }}
-              visibleColumns={state.cols?.split(',')}
-              onVisibleColumnsChange={(ids) => {
-                set({ cols: ids.join(',') }, { replace: true });
-              }}
-              onRowOpen={(row) => {
-                void navigate(hrefWithState(devicePath(row.entity_id), state));
-              }}
-              empty={{
-                title: t('network:list.noMatch.title'),
-                description: t('network:list.noMatch.description'),
-                onClearFilters: clearFilters,
-              }}
-              rowAttributes={(row) => ({
-                'data-entity-id': row.entity_id,
-                'data-state': row.state,
-              })}
-            />
+            {state.group !== 'none' ? (
+              <DeviceGroups
+                groups={groupDevices(rows, state.group)}
+                columns={columns}
+                onOpen={(row) => {
+                  void navigate(hrefWithState(devicePath(row.entity_id), state));
+                }}
+              />
+            ) : (
+              <DataTable
+                tableId="network-devices"
+                caption={t('network:list.caption')}
+                columns={columns}
+                rows={rows}
+                rowKey={(row) => row.entity_id}
+                sort={{ id: sortColumn, desc: serverSort.desc }}
+                onSortChange={(next: SortSpec | null) => {
+                  const id = next?.id ?? DEFAULT_SORT;
+                  const target = SERVER_SORTS[id];
+                  set(
+                    {
+                      sort:
+                        target === undefined || id === DEFAULT_SORT
+                          ? undefined
+                          : `${target.key}:${target.desc ? 'desc' : 'asc'}`,
+                    },
+                    { replace: false },
+                  );
+                }}
+                visibleColumns={state.cols?.split(',')}
+                onVisibleColumnsChange={(ids) => {
+                  set({ cols: ids.join(',') }, { replace: true });
+                }}
+                onRowOpen={(row) => {
+                  void navigate(hrefWithState(devicePath(row.entity_id), state));
+                }}
+                empty={{
+                  title: t('network:list.noMatch.title'),
+                  description: t('network:list.noMatch.description'),
+                  onClearFilters: clearFilters,
+                }}
+                rowAttributes={(row) => ({
+                  'data-entity-id': row.entity_id,
+                  'data-state': row.state,
+                })}
+              />
+            )}
             {list.isFetchNextPageError && (
               <Notice tone="error" className="ndm-notice" data-testid="ndm-more-error">
                 {t('network:list.moreError')}
@@ -604,6 +630,31 @@ function useDeviceColumns(
           )}
         </span>
       ),
+    },
+    {
+      id: 'alerts',
+      header: t('network:area.col.alerts'),
+      value: (row) => row.open_alerts,
+      sortable: true,
+      width: 128,
+      render: (row) =>
+        row.open_alerts === 0 ? (
+          <span className="ndm-muted">{MISSING_DASH}</span>
+        ) : (
+          <span className="ndm-name-cell" data-testid="netarea-row-alerts">
+            <span className="ndm-num">{row.open_alerts}</span>
+            {row.alert_severity !== null && <SeverityTag severity={row.alert_severity} />}
+          </span>
+        ),
+    },
+    {
+      id: 'location',
+      header: t('network:area.col.location'),
+      value: (row) => row.location?.rack ?? null,
+      sortable: true,
+      grow: 1,
+      minWidth: 160,
+      render: (row) => <LocationText location={row.location ?? null} />,
     },
     {
       id: 'address',

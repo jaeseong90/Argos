@@ -2093,6 +2093,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/apps/{appId}/active/{txId}/db-sessions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Database sessions of a running transaction
+     * @description For a running transaction in SQL (or fetch): the database it runs on (its JDBC target, else the database its statement links to; a database the caller may not see is reported as no_database) and the sessions of that database's latest activity snapshot (at most 60 s old) whose program or application name is the application's name or whose statement is the one linked to the transaction's SQL, best match first (at most 20). 404 when the transaction is not running.
+     */
+    get: operations['active_db_sessions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/apps/{appId}/collection-health': {
     parameters: {
       query?: never;
@@ -2675,7 +2695,7 @@ export interface paths {
     get: operations['auth_preferences_get'];
     /**
      * Change my alert sound and desktop notification settings
-     * @description Any part of the settings: the keys given replace the stored values, the others stay; updated_at may be sent back and is ignored. 400 invalid_request with one detail per field: <key>: unknown_field (only the documented keys are stored), not_an_object, not_a_boolean, invalid (min_severity, repeat_s 0|30|60|300, alert_scope) or out_of_range (volume 0 to 100). 400 payload_too_large (body: too_large) above 4 KiB. Answers the stored settings.
+     * @description Any part of the settings: the keys given replace the stored values, the others stay; updated_at may be sent back and is ignored. 400 invalid_request with one detail per field: <key>: unknown_field (only the documented keys are stored), not_an_object, not_a_boolean, invalid (min_severity, repeat_s 0|30|60|300, alert_scope) or out_of_range (volume 0 to 100); network_device_views (saved views of the network device list, the whole list replaced, at most 10 of {name 1 to 40 characters, query at most 300}): not_an_array, too_many, <path>.name: invalid or duplicate, <path>.query: invalid. 400 payload_too_large (body: too_large) above 4 KiB. Answers the stored settings.
      */
     put: operations['auth_preferences_update'];
     post?: never;
@@ -2885,6 +2905,206 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/databases/dbm/fleet/analysis/compare': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare two periods of databases
+     * @description [from, to) against [base_from, base_to) (each at most 7 days; the default base is the same range a week earlier) for the first 10 visible monitored databases of the scope: load per wait group and database time per database, the top 50 queries by database time of either period per database (new, gone, up, down, same; rank and ratios of database time, average latency and calls), and the calls of every calling application the caller may see.
+     */
+    get: operations['dbm_fleet_analysis_compare'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/analysis/day': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Day summary of databases
+     * @description Per hour of [from, to) (at most 25 hours) for the first 10 visible monitored databases of the scope (data.scope_truncated when more matched): average active sessions per wait group and blocked sessions (snapshots, kept 15 days; data.activity_retention_exceeded when part of the day is older), database time and calls (statistics), and the busiest hour (data.peak).
+     */
+    get: operations['dbm_fleet_analysis_day'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/analysis/plan-changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Plan change history across databases
+     * @description The queries of the visible monitored databases of the scope that began a new plan in [from, to) (at most 30 days; plans are kept 30 days) after another plan of the same query (looked for up to 7 days before from): the latest change per query, latest first, with the plans' cost and row estimates and the calls, rows and average latency of the 24 hours before and after the change. At most limit (default 200, at most 500) rows (meta.truncated).
+     */
+    get: operations['dbm_fleet_plan_changes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Changes and events across databases
+     * @description In [from, to) (at most 30 days), latest first, for the visible monitored databases of the scope (engine, tag, team, caller, cluster, db; at most 500 databases): replication role changes, plan cost changes and RDS events (dbm_events), setting changes, deadlocks, collection status changes (worst item per minute), deploys of the calling applications the caller may see, and the alert transitions of database metric groups. Severity: role change and RDS failover or failure critical; plan cost change, deadlock, collection status turning critical or unknown, a firing warn alert and RDS low storage, availability or recovery warning; a firing critical alert critical; the rest info. type and severity filter (comma-separated). data.density counts every filtered event per bucket of data.step_s seconds; at most limit (default 500, at most 1,000) rows (meta.truncated).
+     */
+    get: operations['dbm_fleet_events_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/live': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Live sessions of the monitored databases
+     * @description Per monitored database in scope its newest activity snapshot at or before at (now when absent; none when older than 60 s): active sessions by statement elapsed time (thresholds, default the operator's argos.ui.active-thresholds-ms), sessions waiting on a lock, the longest statement and wait, idle in transaction; and across them the root blockers (at most 100), the longest running statements and the oldest idle transactions (at most 50 each). Sorted by lock waits, then the last bucket, then active sessions.
+     */
+    get: operations['dbm_fleet_live'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/load': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Load of the most loaded databases
+     * @description The 10 monitored databases in scope with the highest average load (average active sessions, db_active_sessions) over the range, their load per bucket with their alert intervals (firing or acknowledged alerts of their metric groups), and the load of those 10 summed per wait group.
+     */
+    get: operations['dbm_fleet_load'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/queries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Top queries across the monitored databases
+     * @description The query statistics of the monitored databases in scope over the range (the source plan of the DB query list: raw, 1-minute, 1-hour), per signature (split=db: per signature and database), filtered by logical database, user, signature or text; at most limit rows (≤ 200) and an other-queries row. group (≤ 3 of engine, db, database, user) answers groups instead: at most 50 by total time, 5 queries each.
+     */
+    get: operations['dbm_fleet_queries'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/recommendations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recommendations across databases
+     * @description The recommendations the 5-minute monitor stored (docs/26 section 2.6) for the visible monitored databases of the scope: kind, severity, target, evidence (detail), first seen, last seen and state (open; resolved, kept 90 days). Incident-related kinds (long_running, high_impact_blocker, disk_queue_depth, low_storage) first, then by severity and last seen. kind and severity filter (comma-separated); state open (default), resolved or all; at most limit (default 500, at most 1,000) rows (meta.truncated). data.open_by_kind counts the scope's open recommendations.
+     */
+    get: operations['dbm_fleet_recommendations_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/samples': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Activity samples across the monitored databases
+     * @description The activity samples of the monitored databases in scope over the range (up to 24 h) matching the filters of the sample explorer of one database (wait_group, state, user, database, application, client, signature): the samples (latest first, or sort=elapsed for the longest running statement first, at most 200) with their database, their total and the databases they came from, the statement elapsed time percentiles p50, p75, p90, p99 with max and average, and the facets (the 20 most frequent values of db, wait_group, state, user, database, application, client and signature with counts). docs/26 section 2.1.3, ADR-0011 C-326.
+     */
+    get: operations['dbm_fleet_samples'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/dbm/fleet/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Status and recent changes of the monitored databases
+     * @description Of the monitored databases in scope the caller may see (at most 500): the number per status (critical and warning: the highest severity of their firing alerts; without one, collection_failed when collection stopped, warning when it is reduced, else ok), the unmonitored databases in scope, the longest blocking now (newest point within 60 s) and the changes of the last 24 hours: role changes, plan cost changes, setting changes, deadlocks the engines counted, cloud events.
+     */
+    get: operations['dbm_fleet_status'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/databases/dbm/summary': {
     parameters: {
       query?: never;
@@ -2894,7 +3114,7 @@ export interface paths {
     };
     /**
      * Database Monitoring columns of the database list
-     * @description Per visible DATABASE entity (at most 200; ids the caller may not see are left out): load (average active sessions, by wait group, last 6 h of the range at most), average latency and calls per second of the range, blocked session ratio, connections (latest within 15 min of to), collection status and calling applications.
+     * @description Per visible DATABASE entity (at most 200; ids the caller may not see are left out): load (average active sessions, by wait group, last 6 h of the range at most), average latency and calls per second of the range, blocked session ratio, connections (latest within 15 min of to), collection status and calling applications; and the area columns (docs/26 section 2.1.1): status, firing alerts, the longest running statement and blocking now, replication lag and the load in 24 steps of the range.
      */
     get: operations['dbm_summary'];
     put?: never;
@@ -2925,6 +3145,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/databases/{entityId}/dbm/activity/most-blocked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The most blocked snapshot of a range
+     * @description The activity snapshot of [from, to) (at most 1 day) with the most blocked sessions, the latest of equals (a range without blocking gives its latest snapshot); null when the range has none. Snapshots are kept 15 days (data.retention_exceeded).
+     */
+    get: operations['dbm_activity_most_blocked'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/databases/{entityId}/dbm/activity/snapshots': {
     parameters: {
       query?: never;
@@ -2937,6 +3177,26 @@ export interface paths {
      * @description Snapshot times and counts, oldest first, ranges up to 24 h, at most 1,000.
      */
     get: operations['dbm_activity_snapshots'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/alert-bands': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Alert intervals of a database
+     * @description The intervals of the range in which an alert rule fired on the database (FIRING or ACKED, by severity), oldest first; an interval still firing has no end when the range reaches now and ends at the range's end otherwise (docs/26 section 2.2, ADR-0011 C-326).
+     */
+    get: operations['dbm_alert_bands'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3065,6 +3325,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/databases/{entityId}/dbm/plan-changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Queries of a database whose plan changed
+     * @description The queries whose newest plan was first seen in the range after another plan (plan samples, 30 days), newest change first, at most 100: the plan before and after with their cost, the average latency in the window before and after the change (as long as the range, at most 24 h each side) and the plan cost change event.
+     */
+    get: operations['dbm_plan_changes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/databases/{entityId}/dbm/plans/{planSignature}': {
     parameters: {
       query?: never;
@@ -3125,6 +3405,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/databases/{entityId}/dbm/queries/previous': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Previous period of a database's queries
+     * @description For [from, to) the period of the same length just before it: the database's total database time and calls, and for each given signature (at most 200) its calls, database time, average latency and rows (a query without statistics there is left out). The queries tab derives the change of share and latency from it.
+     */
+    get: operations['dbm_queries_previous'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/databases/{entityId}/dbm/queries/{signature}': {
     parameters: {
       query?: never;
@@ -3137,6 +3437,26 @@ export interface paths {
      * @description The masked text, range totals, series on the plan's grid (share = this query's part of the database time), the split by database and user (at most 50), its plans (at most 50, with the cost relative to the cheapest) and the application statements linked to it that the caller may see. 404 when neither text nor statistics exist.
      */
     get: operations['dbm_query_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/queries/{signature}/blocking': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Blocking history of a query
+     * @description The activity samples of [from, to) (at most 15 days) in which the query waited for another session (blocked) or held others waiting (blocking): counts, longest wait, the queries on the other side (at most 50) and the samples (latest first, at most 200).
+     */
+    get: operations['dbm_query_blocking'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3194,7 +3514,7 @@ export interface paths {
     };
     /**
      * Recommendations for a database
-     * @description Findings of the last 24 h: long-running queries, high-impact blockers, queries reading many rows, queries without a usable index, temporary spills, regressions against the 7 days before, unused or duplicate indexes (last index snapshot), the optimizer's missing index suggestions (SQL Server, last index snapshot) and missing indexes from sequential scans with a selective filter on large tables (PostgreSQL plans of the last 24 h and table statistics, detail.source seq_scan); for RDS with CloudWatch collection a sustained disk queue (disk_queue_depth) and low free storage (low_storage) from the last hour (detail.source cloudwatch).
+     * @description Findings of the last 24 h: long-running queries, high-impact blockers, queries reading many rows, queries without a usable index, temporary spills, regressions against the 7 days before, unused or duplicate indexes (last index snapshot), the optimizer's missing index suggestions (SQL Server, last index snapshot) and missing indexes from sequential scans with a selective filter on large tables (PostgreSQL plans of the last 24 h and table statistics, detail.source seq_scan); for RDS with CloudWatch collection a sustained disk queue (disk_queue_depth) and low free storage (low_storage) from the last hour (detail.source cloudwatch). Each open finding carries the first_seen and last_seen the 5-minute monitor stored (null until it stores it); state=resolved lists the stored recommendations no longer found (kept 90 days, resolved_at), state=all both (docs/26 section 2.6).
      */
     get: operations['dbm_recommendations_list'];
     put?: never;
@@ -3237,6 +3557,46 @@ export interface paths {
      * @description Applications the caller may see whose SQL statements link to queries of the database (with the number of linked queries and their database-side calls of the range, also per second), and applications whose services use the database per the agent's db_target without a linked statement (relation_only); busiest first. For the 50 busiest: the application's transactions per second (every kind), error rate and average time over the range from the APM statistics, and its latest deploy marker in the range; null when unknown.
      */
     get: operations['dbm_services_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/services/jdbc': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Connection pools of the calling applications
+     * @description For each application calling the database that the caller may see: its connection pools in [from, to) (at most 90 days; the agent's minute rollup: reporting instances, average and peak active, average idle, maximum, peak usage, peak waiting threads, waits) and its JDBC resource issues (C-310) of the newest 7 days of the range (data[].issues.from). The agent does not tell which database a pool connects to: every pool of the application is listed.
+     */
+    get: operations['dbm_services_jdbc'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/databases/{entityId}/dbm/sessions/{sessionId}/around': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A database session around a time
+     * @description The session's rows in the activity snapshots of [at - 1 min, at + 1 min] (oldest first), and in the snapshot at or before at the sessions it waits for (nearest first, up to the root blocker) and the sessions waiting for it (directly or not, with the depth). Snapshots are kept 15 days.
+     */
+    get: operations['dbm_session_around'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3553,6 +3913,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/facility/racks/{rackId}/batch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Save a rack edit session
+     * @description Every change of the items of a rack at once (docs/26 section 4.2): ops (at most 200: create, update or delete of an item with the fields of the single writes; update and delete name id and the version read), dry_run. One transaction, all or nothing. 409 version_conflict (ops[i].version: stale, ops[i].id: gone, also for an item whose entity you may not see); 400 invalid_request with details ops[i].<field> (outside_rack, overlap, entity_not_found, ...), limit_exceeded beyond 200 ops or 120 items per rack. One FACILITY_CHANGED record with the counts.
+     */
+    post: operations['facility_racks_batch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/facility/rooms': {
     parameters: {
       query?: never;
@@ -3596,6 +3976,46 @@ export interface paths {
      * @description With its racks, structures and items. version: the version read.
      */
     delete: operations['facility_rooms_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/facility/rooms/{roomId}/batch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Save a floor plan edit session
+     * @description Every change of an edit session at once (docs/26 section 4.2): room (name, grid, notes and the version read), ops (at most 500: create, update or delete of a rack or a structure with the fields of the single writes; update and delete name id and the version read), dry_run. One transaction, all or nothing. 409 version_conflict when anything changed since it was read (details ops[i].version: stale, ops[i].id: gone, room.version: stale; read the room again to see what); then the final layout is checked whatever the order of the ops: 400 invalid_request with details ops[i].<field> (outside_grid, overlap, taken, ...), limit_exceeded beyond the limits (ops 500, racks 2,000, structures 2,000); 409 already_exists (room.name: taken). One FACILITY_CHANGED record with the counts.
+     */
+    post: operations['facility_rooms_batch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/facility/search': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find in the facility
+     * @description Where things are (docs/26 section 3.1.6): mounted entities you may see whose name or address holds q, items whose label holds q (not items of entities you may not see) and racks whose name holds q, each with its site, room, rack and U. q: 1 to 64 characters, case ignored. At most 50.
+     */
+    get: operations['facility_search'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3688,6 +4108,26 @@ export interface paths {
      * @description version: the version read.
      */
     delete: operations['facility_structures_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/facility/unplaced': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Entities no rack holds
+     * @description The monitored network devices, hosts and databases you may see that are mounted in no rack, by name (docs/26 section 4.6): kind (network_device, host or database), q (part of the name or address, at most 64 characters). Pages of 200: meta.next_cursor and truncated when there are more.
+     */
+    get: operations['facility_unplaced_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3999,7 +4439,7 @@ export interface paths {
     };
     /**
      * Incident timeline
-     * @description In time order: notes and the incident's own changes, with, read-only, the transitions of its linked alerts, the events of its applications and of the server, the commands sent to their instances (type, actor and status only, never a result) and the evidence captured at a critical firing, in [start - 30 min, resolution (or now) + 10 min] (meta.range_from, range_to), as far as the caller may see the applications. At most 5,000 entries (meta.truncated).
+     * @description In time order: notes and the incident's own changes, with, read-only, the transitions of its linked alerts, the events of its applications and of the server, the commands sent to their instances (type, actor and status only, never a result) and the evidence captured at a critical firing, in [start - 30 min, resolution (or now) + 10 min] (meta.range_from, range_to), as far as the caller may see the applications; type database: the changes of the databases the applications call and the linked alerts name, as far as the caller may see them (at most 20): role_change, plan_cost_change, aws_event, setting_change, deadlock and the alert transitions of database metric groups (kind alert), with the database's name as title (docs/26 section 2.4). At most 5,000 entries (meta.truncated).
      */
     get: operations['incidents_timeline_get'];
     put?: never;
@@ -4371,7 +4811,7 @@ export interface paths {
     };
     /**
      * List network devices
-     * @description Filters: q (name, address or sysName substring), namespace, vendor, type, state, team, tag (key or key:value). sort: name (default), state, address, cpu, memory, response, uptime, last_poll. limit 1 to 200 (default 50), cursor from meta.next_cursor.
+     * @description Filters: q (name, address or sysName substring), namespace, vendor, type, state, team, tag (key or key:value). sort: name (default), state, address, cpu, memory, response, uptime, last_poll, alerts (critical open alerts first, then the most), location (site, room, rack, U). limit 1 to 200 (default 50), cursor from meta.next_cursor. Each row carries its open network alerts (count and highest severity) and where it is mounted (docs/26 3.1.2).
      */
     get: operations['network_devices_list'];
     put?: never;
@@ -4394,6 +4834,26 @@ export interface paths {
      * @description Basic information, state, profile, the last values of the list and the availability (1 - average of snmp_device_down) over 24 hours, 7 and 30 days.
      */
     get: operations['network_devices_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/devices/{entityId}/context': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Context of a network device
+     * @description For the device overview (docs/26 3.2): since when it is in its state, its open network alerts (at most 50), where it is mounted, its last state events (7 days, at most 10) and the states of its LLDP and CDP neighbours.
+     */
+    get: operations['network_device_context'];
     put?: never;
     post?: never;
     delete?: never;
@@ -4502,6 +4962,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/network/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network events across devices
+     * @description State events, traps (the 60-second repeat summaries) and network alert firing and resolution of the devices the caller may see, newest first (docs/26 3.1.5). from and to (ISO-8601, default the last 24 hours, at most 30 days); kind (repeatable: state, trap, alert); severity (repeatable: critical, warning, info); device (repeatable NETWORK_DEVICE entities, at most 50); site and room (facility ids: the devices mounted there); critical=true (critical lines and the lines of critical interfaces); team. Unmatched traps (no device) are for administrators without a device, site, room or team filter. limit 1 to 1,000 (default 200), cursor from meta.next_cursor. A device that does not exist or that the caller may not see is 404.
+     */
+    get: operations['network_fleet_events_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/events/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network event counts
+     * @description The lines of GET /network/events with the same filters, counted per time bucket (a step of 1, 5, 15 or 30 minutes, 1, 3, 6 or 12 hours or 1 day: the smallest with at most 360 buckets; every bucket of the range, with critical lines apart) and per device (the 50 with the most lines; device null counts unmatched traps). A device that does not exist or that the caller may not see is 404.
+     */
+    get: operations['network_fleet_events_stats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/interfaces': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Monitored interfaces of every device
+     * @description The monitored interfaces of the devices the caller may see (docs/26 3.1.3), with the last computed rates (the device screens' source), the state changes of 24 hours and the last change. Filters: q (interface name, alias, description or device name substring), device (a NETWORK_DEVICE entity), filter (repeatable, all must hold: down, critical, util (at least 80 %), errors (errors or discards at least 0.1 %), speed (below the expected speed), flapping (at least 4 changes in 24 hours)), team. sort: problem (default: down, utilisation 90 %, errors 5 %, utilisation 80 %, errors 0.1 %, normal), utilization, errors, traffic, changes, name, device. At most 2,000 rows: above that meta.truncated is true and meta.total_rows tells how many matched (narrow the filter).
+     */
+    get: operations['network_fleet_interfaces_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/network/interfaces/{entityId}': {
     parameters: {
       query?: never;
@@ -4514,6 +5034,66 @@ export interface paths {
      * @description The interface (monitored ones have an entity), its device and its availability (1 - the average of snmp_if_link_down over 24 hours, 7 and 30 days).
      */
     get: operations['network_interfaces_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network overview
+     * @description What is wrong now on the devices the caller may see (docs/26 3.1.1): tiles (devices, down, SNMP not responding, warning, critical links down, traps in the last hour, collection errors, open alerts), the devices down or not responding with their location (at most 50), critical links down (at most 50), open network alerts (at most 50), interfaces over a threshold (utilisation at least 80 %, errors or discards at least 0.1 %; at most 10) and devices over a threshold (CPU or memory at least 80 %, a hardware warning; at most 10), the event stream of the last hour (at most 20 lines) and the devices of the problem map (at most 50). Polled every 15 seconds by the screen.
+     */
+    get: operations['network_overview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/performance/capacity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Interface capacity forecast
+     * @description Per monitored interface of the devices the caller may see (docs/26 3.1.7, at most 5,000 interfaces): the daily p95 of the hourly utilisation (the larger direction) of the last 30 whole UTC days, a least-squares line with its slope (points a day) and R², and the days it reaches 80 % and 90 % (today when already above). Fewer than 14 days with data: insufficient_data; slope at or below 0: not_rising; 80 % more than a year away: beyond_horizon. Sorted by date_80, then date_90; limit 1 to 500 (default 200), team.
+     */
+    get: operations['network_performance_capacity'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/performance/top': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Network performance ranking
+     * @description One ranking of the period over the devices the caller may see (docs/26 3.1.7), read from the metric rollups with the source selection of /metrics/query: if_util_max and if_util_avg (interface utilisation, the larger direction), if_errors, if_discards (percent), if_traffic (bit/s), dev_cpu, dev_memory (percent), dev_temperature (highest sensor, Celsius), dev_response (ms), dev_availability (lowest first: 1 - the average of snmp_device_down), dev_traps (traps received). from and to (ISO-8601, default the last 24 hours, at most 31 days), limit 1 to 50 (default 10), team.
+     */
+    get: operations['network_performance_top'];
     put?: never;
     post?: never;
     delete?: never;
@@ -4582,6 +5162,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/network/topology/impact': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Impact of a device
+     * @description What the network loses if the device goes down, whatever its state now (docs/26 section 3.3). The whole network is read (at most 5,000 devices by name, LLDP and CDP links, manual links, administrator dependencies from the upstream device to the dependent one); the root is the top of the dependencies of the device's connected part, else the device with the most links (of the map when map is given). Affected: what the root no longer reaches without the device, and its dependents (8 levels); when the device is the root, its whole connected part. Devices you may not see are only counted (hidden_affected); 404 for an unknown device or one you may not see. Cached for 15 seconds.
+     */
+    get: operations['network_topology_impact'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/network/topology/links/{linkId}': {
     parameters: {
       query?: never;
@@ -4602,6 +5202,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/network/topology/manual-links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Manual links
+     * @description The links operators drew (oldest first, at most 5,000): the two devices with the chosen interfaces and their state, the status (from the chosen interfaces, unknown without a monitored one), observed when LLDP or CDP reports the same connection, and the id of the link in GET /network/topology. device: only the links of that device (404 for an unknown device or one you may not see). Links with an end you may not see are left out (hidden_links counts them).
+     */
+    get: operations['network_topology_manual_links_list'];
+    put?: never;
+    /**
+     * Draw a manual link
+     * @description a_device and b_device (NETWORK_DEVICE entity ids you may see: 400 entity_not_found otherwise, b_device same_device when equal), a_if_index and b_if_index (an interface of each, optional: interface_not_found), description (at most 128 characters). 409 already_exists for the same devices and interfaces, limit_exceeded (manual_links: too_many) beyond 5,000.
+     */
+    post: operations['network_topology_manual_links_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/network/topology/manual-links/{linkId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace a manual link
+     * @description The whole link as for create plus version (the version read): 409 version_conflict when it changed since; 404 for an unknown link or one with an end you may not see.
+     */
+    put: operations['network_topology_manual_links_update'];
+    post?: never;
+    /**
+     * Delete a manual link
+     * @description version: the version read (409 version_conflict when it changed since).
+     */
+    delete: operations['network_topology_manual_links_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/network/topology/maps': {
     parameters: {
       query?: never;
@@ -4617,7 +5265,7 @@ export interface paths {
     put?: never;
     /**
      * Save a topology map
-     * @description name (1 to 64 characters, unique: 409 already_exists), description (at most 256), scope (teams, namespaces, device_types, tags, devices at most 500, include_unmanaged, include_dependencies, util_threshold 50 to 99), layout_mode (auto or manual), layout (node id to [x, y], integers 0 to 10,000, at most 600). 400 invalid_request with one detail per field, limit_exceeded (maps: too_many) beyond 100 maps.
+     * @description name (1 to 64 characters, unique: 409 already_exists), description (at most 256), scope (teams, namespaces, device_types, tags, devices at most 500, include_unmanaged, include_dependencies, util_threshold 50 to 99), layout_mode (auto or manual), layout (node id to [x, y], integers 0 to 10,000, at most 600), annotations (docs/26 section 3.3: areas with name 1 to 64 and one of six colours, notes 1 to 256 characters, submaps naming a saved map, at most 50 of each, utilization_labels). 400 invalid_request with one detail per field, limit_exceeded (maps: too_many) beyond 100 maps (annotations.areas, .notes or .submaps: too_many beyond 50).
      */
     post: operations['network_topology_maps_create'];
     delete?: never;
@@ -7536,10 +8184,54 @@ export interface components {
       target: Untrusted;
       vendor: Untrusted | null;
     };
+    DbmActiveDbSessions: {
+      engine: string | null;
+      entity_id: string | null;
+      entity_name: Untrusted | null;
+      /** @description Best match first, at most 20 */
+      sessions: components['schemas']['DbmMatchedSession'][];
+      /** @description The DBM signature linked to the transaction's SQL, when known */
+      signature: string | null;
+      /** Format: date-time */
+      snapshot_ts: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'not_sql' | 'no_database' | 'not_monitored' | 'no_snapshot' | 'no_match';
+    };
     DbmActivity: {
       blocking_tree: components['schemas']['DbmTreeNode'][];
       sessions: components['schemas']['DbmSample'][];
       snapshot: components['schemas']['DbmSnapshot'] | null;
+    };
+    DbmAlertBand: {
+      /** Format: date-time */
+      from: string;
+      rule_id: string;
+      /** @enum {string} */
+      severity: 'warn' | 'critical';
+      /**
+       * Format: date-time
+       * @description The end, or null while it still fires
+       */
+      to: string | null;
+    };
+    DbmAppChange: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted | null;
+      /** Format: int64 */
+      base_calls: number;
+      /** Format: double */
+      calls_ratio: number | null;
+      /** Format: int64 */
+      current_calls: number;
+    };
+    DbmBlockedSession: {
+      /**
+       * Format: int32
+       * @description 1: waits for the session itself; 2 and more: through others
+       */
+      depth: number;
+      session: components['schemas']['DbmSample'];
     };
     DbmBlocking: {
       /**
@@ -7560,6 +8252,57 @@ export interface components {
       step_seconds: number;
       waiting_queries: components['schemas']['DbmWaitingQuery'][];
     };
+    DbmBlockingCounterpart: {
+      /** Format: date-time */
+      last_seen: string;
+      /**
+       * @description blocker: it blocked this query; blocked: this query blocked it
+       * @enum {string}
+       */
+      role: 'blocker' | 'blocked';
+      /** Format: int64 */
+      samples: number;
+      signature: string | null;
+      text: Untrusted | null;
+    };
+    DbmBlockingEpisode: {
+      /** Format: int32 */
+      blocking_count: number;
+      other_sessions: Untrusted[];
+      other_signatures: string[];
+      /** @enum {string} */
+      role: 'blocked' | 'blocking';
+      session_id: Untrusted;
+      /** Format: date-time */
+      ts: string;
+      wait_event: Untrusted | null;
+      /** Format: int64 */
+      wait_ms: number | null;
+    };
+    DbmBlockingSide: {
+      /** Format: date-time */
+      last_seen: string | null;
+      /**
+       * Format: int32
+       * @description Most sessions blocked by one sample (blocking side)
+       */
+      max_blocked: number;
+      /**
+       * Format: int64
+       * @description Longest wait (blocked) or statement time (blocking), ms
+       */
+      max_ms: number | null;
+      /**
+       * Format: int64
+       * @description Distinct minutes with a sample
+       */
+      minutes: number;
+      /**
+       * Format: int64
+       * @description Session samples on this side
+       */
+      samples: number;
+    };
     DbmBreakdown: {
       /** Format: double */
       avg_ms: number | null;
@@ -7569,6 +8312,14 @@ export interface components {
       /** Format: double */
       total_time_ms: number;
       user: Untrusted;
+    };
+    DbmCallingJdbc: {
+      /** Format: int32 */
+      app_id: number;
+      app_name: Untrusted | null;
+      issues: components['schemas']['DbmJdbcIssues'] | null;
+      /** @description The application's connection pools (every pool of the application: the agent does not tell which database a pool connects to) */
+      pools: components['schemas']['DbmJdbcPool'][];
     };
     DbmCallingService: {
       /** Format: int32 */
@@ -7637,6 +8388,36 @@ export interface components {
       role_changed_at: string | null;
       /** Format: date-time */
       role_seen_at: string | null;
+    };
+    DbmDayDatabase: {
+      /** @description Average blocked sessions per hour; null: no snapshot */
+      blocked: (number | null)[];
+      calls: (number | null)[];
+      /** @description Database time (ms) of every statement per hour; null: none */
+      db_time_ms: (number | null)[];
+      entity_id: string;
+      /** @description Average active sessions per wait group (cpu, io, lock, commit_log, network, other) per hour; null: no snapshot in that hour */
+      load: {
+        [key: string]: (number | null)[];
+      };
+    };
+    DbmDayPeak: {
+      entity_id: string;
+      /** Format: double */
+      load: number;
+      /** Format: date-time */
+      ts: string;
+    };
+    DbmDaySummary: {
+      /** @description Part of the day is older than the snapshots (15 days): load and blocked are null there, database time comes from the statistics */
+      activity_retention_exceeded: boolean;
+      databases: components['schemas']['DbmFleetDatabase'][];
+      /** @description The start of each hour */
+      hours: string[];
+      /** @description The hour with the highest load (active sessions) of any database */
+      peak: components['schemas']['DbmDayPeak'] | null;
+      scope_truncated: boolean;
+      series: components['schemas']['DbmDayDatabase'][];
     };
     DbmDeadlock: {
       deadlock_id: Untrusted;
@@ -7746,6 +8527,396 @@ export interface components {
       /** @enum {string} */
       type: 'role_change' | 'plan_cost_change' | 'aws_event';
     };
+    DbmFleetChanges: {
+      /** Format: int64 */
+      cloud_events: number;
+      /**
+       * Format: int64
+       * @description Deadlocks the engines counted (db_deadlocks)
+       */
+      deadlocks: number;
+      /** Format: date-time */
+      from: string;
+      /** Format: int64 */
+      plan_cost_changes: number;
+      /** Format: int64 */
+      role_changes: number;
+      /** Format: int64 */
+      setting_changes: number;
+      /** Format: date-time */
+      to: string;
+    };
+    DbmFleetDatabase: {
+      /** @enum {string} */
+      engine: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle' | 'other';
+      entity_id: string;
+      name: Untrusted;
+    };
+    DbmFleetEvent: {
+      /** Format: int32 */
+      app_id: number | null;
+      app_name: Untrusted | null;
+      /** @description The RDS event category */
+      category: Untrusted | null;
+      /** Format: double */
+      cost_ratio: number | null;
+      deadlock_id: Untrusted | null;
+      engine: string;
+      entity_id: string;
+      entity_name: Untrusted;
+      /** @description Replication role before a role change, or collection status before */
+      from_state: string | null;
+      /** @description Stable id: the source and the source's key */
+      id: string;
+      new_value: Untrusted | null;
+      old_value: Untrusted | null;
+      plan_signature: string | null;
+      previous_plan_signature: string | null;
+      rule_id: string | null;
+      rule_name: Untrusted | null;
+      /** @description The setting of a setting change */
+      setting: Untrusted | null;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+      /** @description The query of a plan cost change */
+      signature: string | null;
+      /** @description The RDS event message, the deploy title */
+      text: Untrusted | null;
+      /** @description Replication role after, collection status after, alert state */
+      to_state: string | null;
+      /** Format: date-time */
+      ts: string;
+      /** @enum {string} */
+      type:
+        | 'role_change'
+        | 'plan_cost_change'
+        | 'aws_event'
+        | 'setting_change'
+        | 'deadlock'
+        | 'collection_status'
+        | 'deploy'
+        | 'alert';
+      version: Untrusted | null;
+    };
+    DbmFleetEventBucket: {
+      /** Format: int32 */
+      critical: number;
+      /** Format: int32 */
+      info: number;
+      /** Format: int32 */
+      total: number;
+      /** Format: date-time */
+      ts: string;
+      /** Format: int32 */
+      warning: number;
+    };
+    DbmFleetEvents: {
+      /** Format: int32 */
+      databases: number;
+      /** @description The density band: every event of the range per bucket (non-empty) */
+      density: components['schemas']['DbmFleetEventBucket'][];
+      items: components['schemas']['DbmFleetEvent'][];
+      /** @description More than 500 databases matched; the first 500 by name were read */
+      scope_truncated: boolean;
+      /**
+       * Format: int64
+       * @description Bucket width of the density band in seconds (60 or more)
+       */
+      step_s: number;
+      /**
+       * Format: int32
+       * @description Events of the range before the row limit (each source capped)
+       */
+      total: number;
+    };
+    DbmFleetFacetValue: {
+      /** Format: int64 */
+      count: number;
+      /** @description The database name (db) or the masked text (signature), else null */
+      label: Untrusted | null;
+      /** @description The value: the database entity id for db, the signature (unsigned decimal, 0 = no known query) for signature, else the stored value */
+      value: Untrusted;
+    };
+    DbmFleetLive: {
+      /**
+       * Format: date-time
+       * @description The time asked for (now when absent)
+       */
+      at: string;
+      databases: components['schemas']['DbmLiveDatabase'][];
+      /** @description The operator's default thresholds (argos.ui.active-thresholds-ms, the APM active screen's) */
+      default_thresholds_ms: number[];
+      idle_in_transaction: components['schemas']['DbmLiveSession'][];
+      long_running: components['schemas']['DbmLiveSession'][];
+      /**
+       * Format: int32
+       * @description Seconds a statement runs before it is highlighted (30)
+       */
+      long_running_seconds: number;
+      root_blockers: components['schemas']['DbmLiveSession'][];
+      /** @description The elapsed thresholds of the buckets in milliseconds */
+      thresholds_ms: number[];
+    };
+    DbmFleetLoad: {
+      buckets: string[];
+      /** @description The most loaded databases, at most 10, most loaded first */
+      databases: components['schemas']['DbmFleetLoadSeries'][];
+      /** @description The load of those databases summed per wait group (cpu, io, lock, commit_log, network, other) per bucket */
+      load_by_wait_group: {
+        [key: string]: (number | null)[];
+      };
+      /**
+       * Format: int32
+       * @description Monitored databases in scope with load data
+       */
+      ranked: number;
+      /** Format: int64 */
+      step_seconds: number;
+    };
+    DbmFleetLoadSeries: {
+      alert_bands: components['schemas']['DbmAlertBand'][];
+      /** @enum {string} */
+      engine: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle' | 'other';
+      entity_id: string;
+      /**
+       * Format: double
+       * @description Average active sessions over the range
+       */
+      load: number | null;
+      name: Untrusted;
+      /**
+       * Format: double
+       * @description The largest bucket
+       */
+      peak: number | null;
+      /** @description Average active sessions per bucket (null: no sample) */
+      values: (number | null)[];
+    };
+    DbmFleetPlanChange: {
+      /** @description The 24 hours (at most) after the change */
+      after: components['schemas']['DbmFleetPlanSide'];
+      /** Format: double */
+      avg_ratio: number | null;
+      /** @description The 24 hours (at most) before the change */
+      before: components['schemas']['DbmFleetPlanSide'];
+      /** Format: date-time */
+      changed_at: string;
+      /** Format: double */
+      cost_ratio: number | null;
+      engine: string;
+      entity_id: string;
+      entity_name: Untrusted;
+      plan_signature: string;
+      previous_plan_signature: string;
+      signature: string;
+      text: Untrusted | null;
+    };
+    DbmFleetPlanChanges: {
+      /** Format: int32 */
+      databases: number;
+      items: components['schemas']['DbmFleetPlanChange'][];
+      scope_truncated: boolean;
+    };
+    DbmFleetPlanSide: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** Format: double */
+      cost: number | null;
+      /** Format: double */
+      estimated_rows: number | null;
+      /** Format: int64 */
+      rows: number;
+    };
+    DbmFleetQueries: {
+      /** Format: int64 */
+      calls: number;
+      /**
+       * Format: int32
+       * @description Monitored databases read
+       */
+      databases: number;
+      /** @description The groups when group is given, at most 50, else empty */
+      groups: components['schemas']['DbmFleetQueryGroup'][];
+      /** @description The rows, at most limit, then the other-queries row when not empty */
+      rows: components['schemas']['DbmFleetQuery'][];
+      /**
+       * Format: int64
+       * @description Distinct signatures of the range
+       */
+      signatures: number;
+      /** Format: double */
+      total_time_ms: number;
+    };
+    DbmFleetQuery: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** Format: double */
+      calls_per_second: number | null;
+      database: Untrusted | null;
+      /**
+       * Format: int32
+       * @description Databases this signature ran on in the range
+       */
+      databases: number;
+      /** @enum {string|null} */
+      engine: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle' | 'other' | null;
+      /** @description The database (split or grouped by database), else null */
+      entity_id: string | null;
+      entity_name: Untrusted | null;
+      /**
+       * Format: int64
+       * @description Errors, null when no engine of the row counts them
+       */
+      errors: number | null;
+      /** @description One database the signature ran on (the row link when databases = 1) */
+      first_entity_id: string | null;
+      /** @description The rows of every other query of the range */
+      other: boolean;
+      /** Format: int64 */
+      rows: number;
+      /**
+       * Format: double
+       * @description This row's share of the time of every query of the scope, 0 to 1
+       */
+      share: number | null;
+      /** @description The query signature; 0 on the other-queries row */
+      signature: string;
+      text: Untrusted | null;
+      text_truncated: boolean;
+      /** Format: double */
+      total_time_ms: number;
+      user: Untrusted | null;
+    };
+    DbmFleetQueryGroup: {
+      /** Format: int64 */
+      calls: number;
+      entity_name: Untrusted | null;
+      /** @description The group key: engine, db (entity id), database and user values */
+      key: {
+        [key: string]: string;
+      };
+      /**
+       * Format: int32
+       * @description Queries of the group beyond the 5 shown
+       */
+      more: number;
+      /** @description The queries of the group, at most 5 */
+      queries: components['schemas']['DbmFleetQuery'][];
+      /** Format: double */
+      share: number | null;
+      /** Format: double */
+      total_time_ms: number;
+    };
+    DbmFleetRecommendation: {
+      database: Untrusted | null;
+      detail: {
+        [key: string]: unknown;
+      };
+      engine: string;
+      entity_id: string;
+      entity_name: Untrusted;
+      /** Format: date-time */
+      first_seen: string;
+      /** @description An incident-related kind (long_running, high_impact_blocker, disk_queue_depth, low_storage): listed first */
+      incident_related: boolean;
+      index: Untrusted | null;
+      kind: string;
+      /** Format: date-time */
+      last_seen: string;
+      /** Format: date-time */
+      resolved_at: string | null;
+      schema: Untrusted | null;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+      signature: string | null;
+      /** @enum {string} */
+      state: 'open' | 'resolved';
+      table: Untrusted | null;
+      text: Untrusted | null;
+    };
+    DbmFleetRecommendations: {
+      /** Format: int32 */
+      databases: number;
+      /**
+       * Format: int32
+       * @description Databases of the scope the monitor has evaluated
+       */
+      evaluated: number;
+      items: components['schemas']['DbmFleetRecommendation'][];
+      /** @description Open recommendations of the scope per kind (before the filters) */
+      open_by_kind: {
+        [key: string]: number;
+      };
+      scope_truncated: boolean;
+      /**
+       * Format: int32
+       * @description Databases of the scope not evaluated yet (new, or no statistics)
+       */
+      unevaluated: number;
+    };
+    DbmFleetSample: {
+      entity_id: string;
+      entity_name: Untrusted;
+      sample: components['schemas']['DbmSample'];
+    };
+    DbmFleetSampleFacets: {
+      application: components['schemas']['DbmFleetFacetValue'][];
+      client: components['schemas']['DbmFleetFacetValue'][];
+      database: components['schemas']['DbmFleetFacetValue'][];
+      db: components['schemas']['DbmFleetFacetValue'][];
+      signature: components['schemas']['DbmFleetFacetValue'][];
+      state: components['schemas']['DbmFleetFacetValue'][];
+      user: components['schemas']['DbmFleetFacetValue'][];
+      wait_group: components['schemas']['DbmFleetFacetValue'][];
+    };
+    DbmFleetSamples: {
+      /**
+       * Format: int64
+       * @description Databases the matching samples came from
+       */
+      databases: number;
+      elapsed: components['schemas']['DbmSampleElapsed'];
+      facets: components['schemas']['DbmFleetSampleFacets'];
+      /** @description The matching samples, latest first (or longest running first) */
+      samples: components['schemas']['DbmFleetSample'][];
+      /**
+       * Format: int64
+       * @description Matching samples in the range
+       */
+      total: number;
+    };
+    DbmFleetStatus: {
+      /** @description The changes of the last 24 hours (the recent change band) */
+      changes: components['schemas']['DbmFleetChanges'];
+      /** @description The database of the longest blocking, or null */
+      longest_blocking_entity_id: string | null;
+      longest_blocking_name: Untrusted | null;
+      /**
+       * Format: double
+       * @description The longest blocking now (newest snapshot within 60 s), or null
+       */
+      longest_blocking_seconds: number | null;
+      /**
+       * Format: int32
+       * @description Monitored databases in scope the caller may see (at most 500 counted)
+       */
+      monitored: number;
+      /** @description Per status the number of monitored databases: critical and warning are the highest severity of their firing alerts; without one, collection_failed is a collection that stopped and warning a reduced collection */
+      statuses: {
+        [key: string]: number;
+      };
+      /** @description More than 500 monitored databases matched; the rest are not counted */
+      truncated: boolean;
+      /**
+       * Format: int32
+       * @description Visible databases in scope that are not monitored
+       */
+      unmonitored: number;
+    };
     DbmInstallSql: {
       notes: string[];
       steps: components['schemas']['DbmInstallStep'][];
@@ -7758,6 +8929,150 @@ export interface components {
       purpose: string;
       required_for: string[];
       sql: Untrusted;
+    };
+    DbmJdbcIssues: {
+      /** @description Transactions per issue kind (C-310) */
+      by_kind: {
+        [key: string]: number;
+      };
+      /**
+       * Format: date-time
+       * @description The issue range: the newest 7 days of the request range at most
+       */
+      from: string;
+      /** Format: date-time */
+      to: string;
+      /** Format: int64 */
+      total: number;
+    };
+    DbmJdbcPool: {
+      /** Format: double */
+      active_avg: number | null;
+      /** Format: double */
+      active_max: number | null;
+      /** Format: double */
+      idle_avg: number | null;
+      /** Format: int32 */
+      instances: number;
+      /** Format: double */
+      max: number | null;
+      pool: Untrusted;
+      /**
+       * Format: double
+       * @description Peak active / pool maximum, 0 to 1
+       */
+      usage_max: number | null;
+      /** Format: double */
+      wait_count: number;
+      /** Format: double */
+      wait_seconds: number;
+      /** Format: double */
+      waiting_max: number | null;
+    };
+    DbmLiveDatabase: {
+      /**
+       * Format: int32
+       * @description Active client sessions
+       */
+      active: number;
+      /** @description Active client sessions by statement elapsed time: below the first threshold, below the second, below the third, the rest */
+      buckets: number[];
+      /** @enum {string} */
+      engine: 'postgresql' | 'mysql' | 'sqlserver' | 'oracle' | 'other';
+      entity_id: string;
+      /**
+       * Format: int64
+       * @description Seconds between the snapshot and at, or null
+       */
+      gap_seconds: number | null;
+      /** Format: int32 */
+      idle_in_transaction: number;
+      /** Format: double */
+      idle_in_transaction_seconds: number | null;
+      /**
+       * Format: int32
+       * @description Sessions waiting on a lock
+       */
+      lock_waits: number;
+      /** Format: double */
+      longest_running_seconds: number | null;
+      /** Format: double */
+      longest_wait_seconds: number | null;
+      name: Untrusted;
+      /**
+       * Format: int32
+       * @description Sessions of the snapshot (every state)
+       */
+      sessions: number;
+      /**
+       * Format: date-time
+       * @description The snapshot shown (the newest at or before at), or null when none
+       */
+      snapshot_at: string | null;
+      /** @description The snapshot hit the collector's session limit */
+      truncated: boolean;
+    };
+    DbmLiveSession: {
+      application: Untrusted | null;
+      /**
+       * Format: int32
+       * @description Root blockers: the sessions it blocks directly
+       */
+      blocked: number | null;
+      client: Untrusted | null;
+      database: Untrusted | null;
+      entity_id: string;
+      entity_name: Untrusted;
+      /**
+       * Format: double
+       * @description Root blockers: the longest wait of a session it blocks
+       */
+      longest_wait_seconds: number | null;
+      session_id: Untrusted;
+      signature: string | null;
+      /** Format: date-time */
+      snapshot_at: string;
+      state: string;
+      /** Format: double */
+      statement_seconds: number | null;
+      text: Untrusted | null;
+      /** Format: double */
+      transaction_seconds: number | null;
+      user: Untrusted | null;
+      wait_group: string;
+      /** @description The session waits on another's lock */
+      waiting: boolean;
+    };
+    DbmLoadChange: {
+      base: {
+        [key: string]: number;
+      } | null;
+      /** Format: int64 */
+      base_calls: number;
+      /** Format: double */
+      base_db_time_ms: number;
+      /** @description Average active sessions per wait group; null: no snapshot */
+      current: {
+        [key: string]: number;
+      } | null;
+      /** Format: int64 */
+      current_calls: number;
+      /** Format: double */
+      current_db_time_ms: number;
+      entity_id: string;
+    };
+    DbmMatchedSession: {
+      /**
+       * @description both: the application name and the statement match; signature: the statement (linked to the transaction's SQL) matches; application: the program or application name is the application's name
+       * @enum {string}
+       */
+      match: 'both' | 'signature' | 'application';
+      session: components['schemas']['DbmSample'];
+    };
+    DbmMostBlocked: {
+      /** @description The range is older than the snapshots (15 days) */
+      retention_exceeded: boolean;
+      snapshot: components['schemas']['DbmSnapshot'] | null;
     };
     DbmNode: {
       /** Format: int32 */
@@ -7793,6 +9108,34 @@ export interface components {
       step_seconds: number;
       totals: components['schemas']['DbmTotals'];
     };
+    DbmPeriodCompare: {
+      activity_retention_exceeded: boolean;
+      apps: components['schemas']['DbmAppChange'][];
+      /** Format: date-time */
+      base_from: string;
+      /** Format: date-time */
+      base_to: string;
+      databases: components['schemas']['DbmFleetDatabase'][];
+      load: components['schemas']['DbmLoadChange'][];
+      /** @description Top queries of either period, by database time of the current one */
+      queries: components['schemas']['DbmQueryChange'][];
+      scope_truncated: boolean;
+    };
+    DbmPeriodQuery: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /**
+       * Format: int32
+       * @description 1-based rank by database time in the period
+       */
+      rank: number;
+      /** Format: int64 */
+      rows: number;
+      /** Format: double */
+      total_time_ms: number;
+    };
     DbmPlan: {
       /** Format: double */
       estimated_rows: number | null;
@@ -7807,6 +9150,63 @@ export interface components {
       signature: string;
       /** Format: double */
       total_cost: number | null;
+    };
+    DbmPlanChange: {
+      /**
+       * Format: double
+       * @description Average latency in the window after the change
+       */
+      after_avg_ms: number | null;
+      /** Format: int64 */
+      after_calls: number;
+      after_plan: components['schemas']['DbmPlanChangePlan'];
+      /**
+       * Format: double
+       * @description Average latency in the window before the change
+       */
+      before_avg_ms: number | null;
+      /** Format: int64 */
+      before_calls: number;
+      before_plan: components['schemas']['DbmPlanChangePlan'];
+      /**
+       * Format: date-time
+       * @description When the new plan was first seen
+       */
+      changed_at: string;
+      /**
+       * Format: double
+       * @description After cost over before cost, or null
+       */
+      cost_ratio: number | null;
+      /** @description The plan cost change event of this change, or null */
+      event_id: string | null;
+      /**
+       * Format: double
+       * @description After average latency over before, or null
+       */
+      latency_ratio: number | null;
+      /** @description The plans of the query in the range, newest first, at most 10 */
+      plans: components['schemas']['DbmPlanChangePlan'][];
+      signature: string;
+      text: Untrusted | null;
+      /**
+       * Format: int64
+       * @description The window before and after the change, seconds
+       */
+      window_seconds: number;
+    };
+    DbmPlanChangePlan: {
+      /** Format: double */
+      cost: number | null;
+      /** Format: double */
+      estimated_rows: number | null;
+      /** Format: date-time */
+      first_seen: string;
+      /** Format: date-time */
+      last_seen: string;
+      plan_signature: string;
+      /** Format: int64 */
+      samples: number;
     };
     DbmPlanSummary: {
       /** Format: double */
@@ -7827,6 +9227,28 @@ export interface components {
       /** Format: double */
       total_cost: number | null;
     };
+    DbmPreviousPeriod: {
+      /** Format: int64 */
+      calls: number;
+      /** Format: date-time */
+      from: string;
+      queries: components['schemas']['DbmPreviousQuery'][];
+      /** Format: date-time */
+      to: string;
+      /** Format: double */
+      total_time_ms: number;
+    };
+    DbmPreviousQuery: {
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      calls: number;
+      /** Format: int64 */
+      rows: number;
+      signature: string;
+      /** Format: double */
+      total_time_ms: number;
+    };
     DbmProcedure: {
       /** Format: double */
       avg_ms: number | null;
@@ -7841,6 +9263,34 @@ export interface components {
       /** Format: double */
       total_time_ms: number;
       type: string | null;
+    };
+    DbmQueryBlocking: {
+      blocked: components['schemas']['DbmBlockingSide'];
+      blocking: components['schemas']['DbmBlockingSide'];
+      counterparts: components['schemas']['DbmBlockingCounterpart'][];
+      /** @description Latest first, at most 200 */
+      episodes: components['schemas']['DbmBlockingEpisode'][];
+      retention_exceeded: boolean;
+    };
+    DbmQueryChange: {
+      /** Format: double */
+      avg_ratio: number | null;
+      base: components['schemas']['DbmPeriodQuery'] | null;
+      /** Format: double */
+      calls_ratio: number | null;
+      /** @enum {string} */
+      change: 'new' | 'gone' | 'up' | 'down' | 'same';
+      current: components['schemas']['DbmPeriodQuery'] | null;
+      entity_id: string;
+      /**
+       * Format: int32
+       * @description base rank - current rank (positive: moved up)
+       */
+      rank_delta: number | null;
+      signature: string;
+      text: Untrusted | null;
+      /** Format: double */
+      total_time_ratio: number | null;
     };
     DbmQueryDetail: {
       breakdown: components['schemas']['DbmBreakdown'][];
@@ -7946,6 +9396,11 @@ export interface components {
       detail: {
         [key: string]: unknown;
       };
+      /**
+       * Format: date-time
+       * @description When the recommendation monitor (every 5 minutes) first found it, this occurrence (docs/26 section 2.6); null when it was found by this read and the monitor has not stored it yet
+       */
+      first_seen: string | null;
       index: Untrusted | null;
       /** @enum {string} */
       kind:
@@ -7959,10 +9414,25 @@ export interface components {
         | 'query_regression'
         | 'disk_queue_depth'
         | 'low_storage';
+      /**
+       * Format: date-time
+       * @description The last monitor run that found it; null as first_seen
+       */
+      last_seen: string | null;
+      /**
+       * Format: date-time
+       * @description When the monitor no longer found it; null while open
+       */
+      resolved_at: string | null;
       schema: Untrusted | null;
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
       signature: string | null;
+      /**
+       * @description open: found by the last evaluation; resolved: the monitor no longer finds it (kept 90 days)
+       * @enum {string|null}
+       */
+      state: 'open' | 'resolved' | null;
       table: Untrusted | null;
       text: Untrusted | null;
     };
@@ -8108,6 +9578,23 @@ export interface components {
       app_name: Untrusted | null;
       sql_id: string;
     };
+    DbmSessionAround: {
+      /** Format: date-time */
+      at: string;
+      /** @description The sessions waiting for it, directly (depth 1) or not */
+      blocked: components['schemas']['DbmBlockedSession'][];
+      /** @description The sessions it waits for, nearest first, up to the root blocker */
+      blockers: components['schemas']['DbmSample'][];
+      retention_exceeded: boolean;
+      /** @description The session in the snapshots of [at - 1 min, at + 1 min], oldest first */
+      samples: components['schemas']['DbmSample'][];
+      session_id: Untrusted;
+      /**
+       * Format: date-time
+       * @description The snapshot at or before at (the blocker lists are of it)
+       */
+      snapshot_ts: string | null;
+    };
     DbmSessionService: {
       /** Format: int32 */
       app_id: number;
@@ -8151,6 +9638,18 @@ export interface components {
       sql_id: string;
     };
     DbmSummary: {
+      /** @description The alert event of the most severe firing alert, or null */
+      alert_event_id: string | null;
+      /**
+       * @description The highest severity of its firing alerts, or null
+       * @enum {string|null}
+       */
+      alert_severity: 'warn' | 'critical' | null;
+      /**
+       * Format: int32
+       * @description Its firing or acknowledged alerts
+       */
+      alerts_firing: number;
       /** Format: double */
       avg_latency_ms: number | null;
       /**
@@ -8181,6 +9680,23 @@ export interface components {
       load_by_wait_group: {
         [key: string]: number;
       };
+      /** @description Average active sessions over the range in 24 steps (null: no sample) */
+      load_trend: (number | null)[];
+      /**
+       * Format: double
+       * @description The longest blocking now (newest point within 60 s)
+       */
+      longest_blocking_seconds: number | null;
+      /**
+       * Format: double
+       * @description The longest running statement now (newest point within 60 s)
+       */
+      longest_running_seconds: number | null;
+      /**
+       * Format: double
+       * @description The largest replication lag of its replicas (newest within 15 min)
+       */
+      replication_lag_seconds: number | null;
       /**
        * @description The replication role the metrics item last read (ADR-0011 C-323): primary, replica, writer, reader or mixed; null before the first read or for a cluster entity
        * @enum {string|null}
@@ -8191,6 +9707,11 @@ export interface components {
        * @description When the role last changed, or null
        */
       role_changed_at: string | null;
+      /**
+       * @description The status of the database list (docs/26 section 2.1.1, ADR-0011 C-326): the highest severity of its firing alerts, else collection_failed (collection stopped), warning (reduced collection) or ok
+       * @enum {string|null}
+       */
+      status: 'critical' | 'warning' | 'ok' | 'collection_failed' | null;
     };
     DbmTotals: {
       /** Format: double */
@@ -8601,6 +10122,10 @@ export interface components {
       data: components['schemas']['DatabaseRecommendedRulesApplied'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeDbmActiveDbSessions: {
+      data: components['schemas']['DbmActiveDbSessions'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeDbmActivity: {
       data: components['schemas']['DbmActivity'];
       meta: components['schemas']['QueryMeta'];
@@ -8645,12 +10170,20 @@ export interface components {
       data: components['schemas']['FacilityRack'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeFacilityRackBatchResult: {
+      data: components['schemas']['FacilityRackBatchResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeFacilityRackItem: {
       data: components['schemas']['FacilityRackItem'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeFacilityRoom: {
       data: components['schemas']['FacilityRoom'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeFacilityRoomBatchResult: {
+      data: components['schemas']['FacilityRoomBatchResult'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeFacilitySite: {
@@ -8781,6 +10314,10 @@ export interface components {
       data: components['schemas']['FacilityLocation'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListFacilitySearchHit: {
+      data: components['schemas']['FacilitySearchHit'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListFacilitySite: {
       data: components['schemas']['FacilitySite'][];
       meta: components['schemas']['QueryMeta'];
@@ -8889,6 +10426,10 @@ export interface components {
       data: components['schemas']['MonitoringView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeNetworkCapacity: {
+      data: components['schemas']['NetworkCapacity'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeNetworkCredential: {
       data: components['schemas']['NetworkCredential'];
       meta: components['schemas']['QueryMeta'];
@@ -8897,12 +10438,20 @@ export interface components {
       data: components['schemas']['NetworkDependencies'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeNetworkDeviceContext: {
+      data: components['schemas']['NetworkDeviceContext'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeNetworkDeviceDetail: {
       data: components['schemas']['NetworkDeviceDetail'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeNetworkDeviceSettings: {
       data: components['schemas']['NetworkDeviceSettings'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkEventStats: {
+      data: components['schemas']['NetworkEventStats'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeNetworkImportResult: {
@@ -8919,6 +10468,10 @@ export interface components {
     };
     EnvelopeNetworkMonitoring: {
       data: components['schemas']['NetworkMonitoring'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkOverview: {
+      data: components['schemas']['NetworkOverview'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeNetworkProfiles: {
@@ -8939,6 +10492,10 @@ export interface components {
     };
     EnvelopeNetworkTestResult: {
       data: components['schemas']['NetworkTestResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeNetworkTop: {
+      data: components['schemas']['NetworkTop'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeNetworkTopology: {
@@ -9053,8 +10610,20 @@ export interface components {
       data: components['schemas']['TlsReloadView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeTopologyImpact: {
+      data: components['schemas']['TopologyImpact'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeTopologyLinkDetail: {
       data: components['schemas']['TopologyLinkDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeTopologyManualLink: {
+      data: components['schemas']['TopologyManualLink'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeTopologyManualLinks: {
+      data: components['schemas']['TopologyManualLinks'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTopologyMapDetail: {
@@ -9207,6 +10776,27 @@ export interface components {
       sum_ms: number;
       /** Format: int64 */
       timeouts: number;
+    };
+    FacilityBatchCounts: {
+      /** Format: int32 */
+      created: number;
+      /** Format: int32 */
+      deleted: number;
+      /** Format: int32 */
+      updated: number;
+    };
+    FacilityBatchCreated: {
+      /** @description The new id */
+      id: string;
+      /**
+       * Format: int32
+       * @description The op's index
+       */
+      op: number;
+      /** @description The op's ref */
+      ref: string | null;
+      /** @enum {string} */
+      target: 'rack' | 'structure' | 'item';
     };
     FacilityCounts: {
       /**
@@ -9410,6 +11000,56 @@ export interface components {
       /** Format: int32 */
       y: number;
     };
+    FacilityRackBatchOp: {
+      /** @description A visible network_device, host or database entity */
+      entity_id?: string;
+      /** @enum {string} */
+      face?: 'front' | 'rear' | 'full';
+      /** @description The item (update, delete) */
+      id?: string;
+      /**
+       * @description Default device with an entity, other without
+       * @enum {string}
+       */
+      kind?: 'device' | 'patch_panel' | 'blank' | 'pdu' | 'other';
+      /** @description At most 64 characters; required without entity */
+      label?: string;
+      /** @description At most 256 characters */
+      notes?: string;
+      /** @enum {string} */
+      op: 'create' | 'update' | 'delete';
+      /** @description A client reference of a created item, echoed in created[] with its new id */
+      ref?: string;
+      /**
+       * Format: int32
+       * @description 1 to 20, default 1
+       */
+      u_size?: number;
+      /**
+       * Format: int32
+       * @description The lowest U it occupies, from 1
+       */
+      u_start?: number;
+      /**
+       * Format: int32
+       * @description The version read (update, delete)
+       */
+      version?: number;
+    };
+    FacilityRackBatchRequest: {
+      /** @description Validate only (default false) */
+      dry_run?: boolean;
+      /** @description At most 200 */
+      ops: components['schemas']['FacilityRackBatchOp'][];
+    };
+    FacilityRackBatchResult: {
+      counts: components['schemas']['FacilityBatchCounts'];
+      /** @description Empty on a dry run */
+      created: components['schemas']['FacilityBatchCreated'][];
+      dry_run: boolean;
+      /** @description The rack after the batch; null on a dry run */
+      rack: components['schemas']['FacilityRack'] | null;
+    };
     FacilityRackCell: {
       counts: components['schemas']['FacilityCounts'];
       /**
@@ -9423,6 +11063,12 @@ export interface components {
       /** Format: int32 */
       items: number;
       name: Untrusted;
+      notes: Untrusted | null;
+      /**
+       * @description The U numbering (the floor plan editor keeps it, docs/26 4.4)
+       * @enum {string}
+       */
+      numbering: 'bottom_up' | 'top_down';
       /**
        * @description down > warning > unknown > ok (the worst of the visible mounted entities); empty for a rack without a visible entity
        * @enum {string}
@@ -9540,6 +11186,104 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    FacilityRoomBatchOp: {
+      /**
+       * @description Rack: default S
+       * @enum {string}
+       */
+      facing?: 'N' | 'E' | 'S' | 'W';
+      /**
+       * Format: int32
+       * @description Rack: 1 or 2 (default 1); structure: 1 to 40
+       */
+      h?: number;
+      /** @description The rack or structure (update, delete) */
+      id?: string;
+      /**
+       * @description Structure: required
+       * @enum {string}
+       */
+      kind?: 'aisle' | 'wall' | 'door' | 'ups' | 'cooling' | 'pillar' | 'pdu' | 'other';
+      /** @description Structure: at most 32 characters */
+      label?: string;
+      /** @description Rack: 1 to 32 characters, unique in the room */
+      name?: string;
+      /** @description Rack: at most 256 characters */
+      notes?: string;
+      /**
+       * @description Rack: default bottom_up
+       * @enum {string}
+       */
+      numbering?: 'bottom_up' | 'top_down';
+      /** @enum {string} */
+      op: 'create' | 'update' | 'delete';
+      /** @description A client reference of a created object, echoed in created[] with its new id */
+      ref?: string;
+      /** @enum {string} */
+      target: 'rack' | 'structure';
+      /**
+       * Format: int32
+       * @description Rack: 1 to 60, default 42
+       */
+      u_height?: number;
+      /**
+       * Format: int32
+       * @description The version read (update, delete)
+       */
+      version?: number;
+      /**
+       * Format: int32
+       * @description Rack: 1 or 2 (default 1); structure: 1 to 60
+       */
+      w?: number;
+      /**
+       * Format: int32
+       * @description Column, 0-based
+       */
+      x?: number;
+      /**
+       * Format: int32
+       * @description Row, 0-based
+       */
+      y?: number;
+    };
+    FacilityRoomBatchRequest: {
+      /** @description Validate only (default false) */
+      dry_run?: boolean;
+      /** @description At most 500 */
+      ops: components['schemas']['FacilityRoomBatchOp'][];
+      /** @description Replace the room's name, grid and notes too */
+      room?: components['schemas']['FacilityRoomPatch'];
+    };
+    FacilityRoomBatchResult: {
+      counts: components['schemas']['FacilityBatchCounts'];
+      /** @description Empty on a dry run */
+      created: components['schemas']['FacilityBatchCreated'][];
+      dry_run: boolean;
+      /** @description The room after the batch; null on a dry run */
+      room: components['schemas']['FacilityRoom'] | null;
+    };
+    FacilityRoomPatch: {
+      /**
+       * Format: int32
+       * @description 4 to 60 cells
+       */
+      grid_cols: number;
+      /**
+       * Format: int32
+       * @description 4 to 40 cells
+       */
+      grid_rows: number;
+      /** @description 1 to 64 characters, unique in the site */
+      name: string;
+      /** @description At most 256 characters */
+      notes?: string;
+      /**
+       * Format: int32
+       * @description The room version read
+       */
+      version: number;
+    };
     FacilityRoomRequest: {
       /**
        * Format: int32
@@ -9581,6 +11325,31 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    FacilitySearchHit: {
+      /** @description The mounted entity (match entity) */
+      entity: components['schemas']['FacilityEntity'] | null;
+      /** @enum {string|null} */
+      face: 'front' | 'rear' | 'full' | null;
+      /** @description The item (match entity or label) */
+      item_id: string | null;
+      /** @description The item's label */
+      label: Untrusted | null;
+      /**
+       * @description entity: a mounted entity's name or address; label: an item's label; rack: a rack's name
+       * @enum {string}
+       */
+      match: 'entity' | 'label' | 'rack';
+      rack: Untrusted;
+      rack_id: string;
+      room: Untrusted;
+      room_id: string;
+      site: Untrusted;
+      site_id: string;
+      /** Format: int32 */
+      u_size: number | null;
+      /** Format: int32 */
+      u_start: number | null;
+    };
     FacilitySite: {
       description: Untrusted | null;
       id: string;
@@ -9607,7 +11376,7 @@ export interface components {
       h: number;
       id: string;
       /** @enum {string} */
-      kind: 'aisle' | 'door' | 'ups' | 'cooling' | 'pillar' | 'pdu' | 'other';
+      kind: 'aisle' | 'wall' | 'door' | 'ups' | 'cooling' | 'pillar' | 'pdu' | 'other';
       label: Untrusted | null;
       /** Format: int32 */
       version: number;
@@ -9625,7 +11394,7 @@ export interface components {
        */
       h: number;
       /** @enum {string} */
-      kind: 'aisle' | 'door' | 'ups' | 'cooling' | 'pillar' | 'pdu' | 'other';
+      kind: 'aisle' | 'wall' | 'door' | 'ups' | 'cooling' | 'pillar' | 'pdu' | 'other';
       /** @description At most 32 characters */
       label?: string;
       /** @description Required to create; cannot change */
@@ -9644,6 +11413,11 @@ export interface components {
       x: number;
       /** Format: int32 */
       y: number;
+    };
+    FacilityUnplacedEntity: {
+      entity: components['schemas']['FacilityEntity'];
+      /** @enum {string} */
+      status: 'down' | 'warning' | 'unknown' | 'ok';
     };
     FiringCounts: {
       /** Format: int32 */
@@ -9997,7 +11771,7 @@ export interface components {
       /** Format: int32 */
       instance_id: number | null;
       instance_name: Untrusted | null;
-      /** @description incident: declared, status, severity, commander, apps, alert_attached, alert_detached or notification; alert: the state led to (lower case); event: the stored event type; command: the command type; evidence: what was captured */
+      /** @description incident: declared, status, severity, commander, apps, alert_attached, alert_detached or notification; alert: the state led to (lower case); event: the stored event type; command: the command type; evidence: what was captured; database: role_change, plan_cost_change, aws_event, setting_change, deadlock or alert (docs/26 section 2.4) */
       kind: string;
       rule_id: string | null;
       rule_name: Untrusted | null;
@@ -10013,7 +11787,7 @@ export interface components {
       /** Format: date-time */
       ts: string;
       /** @enum {string} */
-      type: 'note' | 'incident' | 'alert' | 'event' | 'command' | 'evidence';
+      type: 'note' | 'incident' | 'alert' | 'event' | 'command' | 'evidence' | 'database';
       /** @description A deploy's version */
       version: Untrusted | null;
     };
@@ -10697,6 +12471,54 @@ export interface components {
        */
       h24: number | null;
     };
+    NetworkCapacity: {
+      /** Format: date-time */
+      from: string;
+      /**
+       * Format: int32
+       * @description Monitored interfaces considered
+       */
+      interfaces: number;
+      /** @description Forecasts by date_80, then date_90, then the others */
+      rows: components['schemas']['NetworkCapacityRow'][];
+      /** Format: date-time */
+      to: string;
+      /** Format: int32 */
+      with_forecast: number;
+    };
+    NetworkCapacityRow: {
+      /** @description The p95 per day of the window, oldest first, null without data */
+      daily: (number | null)[];
+      /** @description The day the line reaches 80 % (today when already above) */
+      date_80: string | null;
+      date_90: string | null;
+      /**
+       * Format: int32
+       * @description Days with data in the window
+       */
+      days: number;
+      device: components['schemas']['NetworkDeviceRef'];
+      if_alias: Untrusted | null;
+      interface: Untrusted;
+      interface_entity_id: string;
+      /**
+       * Format: double
+       * @description The p95 of the last day with data, percent
+       */
+      last_p95: number | null;
+      /** Format: double */
+      r_squared: number | null;
+      /**
+       * Format: double
+       * @description Percentage points a day
+       */
+      slope: number | null;
+      /**
+       * @description forecast when a date is given; insufficient_data below 14 days of data; not_rising for a slope at or below 0; beyond_horizon when 80 % is more than a year away
+       * @enum {string}
+       */
+      status: 'forecast' | 'insufficient_data' | 'not_rising' | 'beyond_horizon';
+    };
     NetworkCredential: {
       auth_passphrase_set: boolean;
       auth_protocol: string | null;
@@ -10767,6 +12589,18 @@ export interface components {
       /** @description Upstream device ids (at most 8) */
       parents: string[];
     };
+    NetworkDeviceContext: {
+      location: components['schemas']['NetworkLocation'] | null;
+      neighbors: components['schemas']['NetworkNeighborSummary'];
+      open_alerts: components['schemas']['NetworkOpenAlert'][];
+      /** @description The last state events (7 days, at most 10) */
+      recent_changes: components['schemas']['NetworkEvent'][];
+      /**
+       * Format: date-time
+       * @description Since when the device is in its state, when known
+       */
+      since: string | null;
+    };
     NetworkDeviceDetail: {
       availability: components['schemas']['NetworkAvailability'];
       /** Format: int32 */
@@ -10836,6 +12670,11 @@ export interface components {
     NetworkDeviceRow: {
       address: string;
       /**
+       * @description The highest severity of the open alerts, null without any
+       * @enum {string|null}
+       */
+      alert_severity: 'warn' | 'critical' | null;
+      /**
        * @description The worst status of the device's enabled items
        * @enum {string}
        */
@@ -10852,11 +12691,18 @@ export interface components {
       interfaces_up: number;
       /** Format: date-time */
       last_poll_at: string | null;
+      /** @description Where the device is mounted (its first placement), or null */
+      location: components['schemas']['NetworkLocation'] | null;
       /** Format: double */
       memory_percent: number | null;
       model: Untrusted | null;
       name: Untrusted;
       namespace: string;
+      /**
+       * Format: int32
+       * @description Open alerts of network rules that name the device (docs/26 3.1.2)
+       */
+      open_alerts: number;
       os_version: Untrusted | null;
       /** Format: int32 */
       port: number;
@@ -10929,6 +12775,129 @@ export interface components {
         | 'discovered'
         | 'missing';
     };
+    NetworkEventBucket: {
+      /** Format: int32 */
+      alert: number;
+      /** Format: int32 */
+      critical: number;
+      /** Format: int32 */
+      state: number;
+      /** Format: int32 */
+      trap: number;
+      /** Format: date-time */
+      ts: string;
+    };
+    NetworkEventDeviceCount: {
+      /** Format: int32 */
+      alert: number;
+      /** @description Null for the unmatched traps (administrators only) */
+      device: components['schemas']['NetworkDeviceRef'] | null;
+      /** Format: int32 */
+      state: number;
+      /** Format: int32 */
+      total: number;
+      /** Format: int32 */
+      trap: number;
+    };
+    NetworkEventStats: {
+      /** Format: int32 */
+      alert: number;
+      /** @description Every bucket of the range, oldest first */
+      buckets: components['schemas']['NetworkEventBucket'][];
+      /** @description The devices with the most lines, at most 50 */
+      devices: components['schemas']['NetworkEventDeviceCount'][];
+      /** Format: int32 */
+      state: number;
+      /** Format: int32 */
+      step_seconds: number;
+      /** Format: int32 */
+      trap: number;
+      /** @description Whether trap reception is on */
+      traps_enabled: boolean;
+    };
+    NetworkFleetEvent: {
+      alert_event_id: string | null;
+      detail: Untrusted | null;
+      /** @description The device; null for an unmatched trap (administrators only) */
+      device: components['schemas']['NetworkDeviceRef'] | null;
+      from: string | null;
+      /** @description The interface name, when the line is about one */
+      interface: Untrusted | null;
+      interface_entity_id: string | null;
+      /** @description A key of the line, unique in a response */
+      key: string;
+      /** @enum {string} */
+      kind: 'state' | 'trap' | 'alert';
+      /**
+       * Format: int32
+       * @description Notifications the 60-second trap summary counts
+       */
+      repeat_count: number | null;
+      rule_name: Untrusted | null;
+      /** @enum {string} */
+      severity: 'critical' | 'warning' | 'info';
+      /** @description The source address of an unmatched trap */
+      source: Untrusted | null;
+      to: string | null;
+      trap_id: string | null;
+      trap_name: Untrusted | null;
+      trap_oid: Untrusted | null;
+      /** Format: date-time */
+      ts: string;
+      /** @description The state event type (docs/24 9.3), trap for a trap, firing or resolved for an alert */
+      type: string;
+    };
+    NetworkFleetInterface: {
+      /**
+       * Format: int32
+       * @description State changes seen in the last 24 hours; null without event data
+       */
+      changes_24h: number | null;
+      critical: boolean;
+      device: components['schemas']['NetworkDeviceRef'];
+      /**
+       * Format: double
+       * @description The larger direction
+       */
+      discard_percent: number | null;
+      entity_id: string | null;
+      /**
+       * Format: double
+       * @description The larger direction
+       */
+      error_percent: number | null;
+      /** Format: int64 */
+      expected_speed: number | null;
+      /** @description ifAlias per the privacy mode (masked by default) */
+      if_alias: Untrusted | null;
+      /** Format: int64 */
+      if_index: number;
+      /** Format: double */
+      in_bps: number | null;
+      /** Format: double */
+      in_utilization: number | null;
+      /**
+       * Format: date-time
+       * @description The last state change seen (30 days)
+       */
+      last_change: string | null;
+      name: Untrusted;
+      /** Format: double */
+      out_bps: number | null;
+      /** Format: double */
+      out_utilization: number | null;
+      /**
+       * Format: int32
+       * @description Problem rank of the default order: 0 down, 1 utilisation at least 90 %, 2 errors or discards at least 5 %, 3 utilisation at least 80 %, 4 errors or discards at least 0.1 %, 5 normal
+       */
+      rank: number;
+      /** Format: int64 */
+      speed_bps: number | null;
+      /** @description Up below the expected (or 30-day highest) speed */
+      speed_degraded: boolean;
+      /** @enum {string} */
+      status: 'up' | 'degraded' | 'down' | 'off' | 'absent' | 'unknown';
+    };
     NetworkHardware: {
       /** @description chassis, backplane, container, power_supply, fan, sensor, module, port, stack, cpu or other */
       class: string;
@@ -10947,6 +12916,46 @@ export interface components {
       parent_index: number;
       serial: Untrusted | null;
       software: Untrusted | null;
+    };
+    NetworkHardwareIssue: {
+      /** @enum {string} */
+      kind: 'temperature' | 'fan' | 'psu' | 'module';
+      /** @enum {string} */
+      status: 'warning' | 'critical';
+    };
+    NetworkHotDevice: {
+      /** Format: double */
+      cpu_percent: number | null;
+      device: components['schemas']['NetworkDeviceRef'];
+      hardware: components['schemas']['NetworkHardwareIssue'][];
+      /**
+       * @description critical from 90 % CPU or memory or a critical hardware status
+       * @enum {string}
+       */
+      level: 'warning' | 'critical';
+      /** Format: double */
+      memory_percent: number | null;
+    };
+    NetworkHotInterface: {
+      critical: boolean;
+      device: components['schemas']['NetworkDeviceRef'];
+      /** Format: double */
+      discard_percent: number | null;
+      /** Format: double */
+      error_percent: number | null;
+      if_alias: Untrusted | null;
+      interface_entity_id: string | null;
+      /**
+       * @description critical from 90 % utilisation or 5 % errors or discards
+       * @enum {string}
+       */
+      level: 'warning' | 'critical';
+      name: Untrusted;
+      /**
+       * Format: double
+       * @description The larger direction, percent
+       */
+      utilization_percent: number | null;
     };
     NetworkImportRequest: {
       /** @description CSV with a header: address, port, namespace, name, credential (name or id), profile, tags (k=v;k=v), teams (team names a;b, at most 16; an unknown team refuses the row: team_not_found); at most 500 rows */
@@ -11135,6 +13144,32 @@ export interface components {
        */
       interval_seconds?: number;
     };
+    NetworkLinkDown: {
+      device: components['schemas']['NetworkDeviceRef'];
+      if_alias: Untrusted | null;
+      interface_entity_id: string | null;
+      name: Untrusted;
+      /**
+       * Format: date-time
+       * @description The last down transition seen, when known
+       */
+      since: string | null;
+    };
+    NetworkLocation: {
+      rack: Untrusted;
+      rack_id: string;
+      room: Untrusted;
+      room_id: string;
+      site: Untrusted;
+      site_id: string;
+      /** Format: int32 */
+      u_size: number;
+      /**
+       * Format: int32
+       * @description The lowest U it takes
+       */
+      u_start: number;
+    };
     NetworkMonitoring: {
       entity_id: string;
       items: components['schemas']['NetworkItemHealth'][];
@@ -11161,6 +13196,96 @@ export interface components {
       remote_port_desc: Untrusted | null;
       remote_port_id: Untrusted;
       remote_sys_name: Untrusted | null;
+    };
+    NetworkNeighborSummary: {
+      /** @description Neighbours that are Argos devices the caller may see, by state */
+      by_state: {
+        [key: string]: number;
+      };
+      /** Format: int32 */
+      total: number;
+      /**
+       * Format: int32
+       * @description Neighbours that are not (visible) Argos devices
+       */
+      unmanaged: number;
+    };
+    NetworkOpenAlert: {
+      /** @description The device of the alert group, when the caller may see it */
+      device: components['schemas']['NetworkDeviceRef'] | null;
+      event_id: string;
+      /** @description The interface label of the alert group, when any */
+      interface: Untrusted | null;
+      rule_name: Untrusted;
+      /** @enum {string} */
+      severity: 'warn' | 'critical';
+      /**
+       * Format: date-time
+       * @description When it fired
+       */
+      since: string;
+      /** @enum {string} */
+      state: 'FIRING' | 'ACKED';
+      /** Format: double */
+      threshold: number | null;
+      /** Format: double */
+      value: number | null;
+    };
+    NetworkOverview: {
+      /** Format: date-time */
+      as_of: string;
+      /** @description At most 50 */
+      critical_links_down: components['schemas']['NetworkLinkDown'][];
+      /** @description Worst first, at most 10 */
+      hot_devices: components['schemas']['NetworkHotDevice'][];
+      /** @description Worst first, at most 10 */
+      hot_interfaces: components['schemas']['NetworkHotInterface'][];
+      /**
+       * Format: date-time
+       * @description The newest poll of a visible device
+       */
+      last_check: string | null;
+      /** @description The devices of the problem map (NETWORK_DEVICE entity ids, worst first, at most 50) */
+      map_devices: string[];
+      /** Format: int32 */
+      map_devices_total: number;
+      /** @description Critical first, newest first, at most 50 */
+      open_alerts: components['schemas']['NetworkOpenAlert'][];
+      /** @description Down first, newest first, at most 50 */
+      problem_devices: components['schemas']['NetworkProblemDevice'][];
+      /** @description The last hour, newest first, at most 20 */
+      recent_events: components['schemas']['NetworkFleetEvent'][];
+      tiles: components['schemas']['NetworkOverviewTiles'];
+    };
+    NetworkOverviewTiles: {
+      /** Format: int32 */
+      collection_errors: number;
+      /** Format: int32 */
+      critical_links_down: number;
+      /**
+       * Format: int32
+       * @description Visible devices
+       */
+      devices: number;
+      /** Format: int32 */
+      down: number;
+      /** Format: int32 */
+      open_alerts: number;
+      /**
+       * Format: int64
+       * @description Traps in the last hour; null while trap reception is off
+       */
+      traps_1h: number | null;
+      /**
+       * Format: int32
+       * @description SNMP not responding
+       */
+      unresponsive: number;
+      /**
+       * Format: int32
+       * @description Devices up with a value over a threshold (CPU or memory at least 80 %, a hardware warning, an interface at least 80 % utilised or with at least 0.1 % errors or discards)
+       */
+      warning: number;
     };
     NetworkPing: {
       /** @enum {string} */
@@ -11195,6 +13320,17 @@ export interface components {
       sys_location?: 'off' | 'masked' | 'plain';
       /** @enum {string} */
       trap_varbinds?: 'masked' | 'plain';
+    };
+    NetworkProblemDevice: {
+      device: components['schemas']['NetworkDeviceRef'];
+      location: components['schemas']['NetworkLocation'] | null;
+      /** Format: int32 */
+      open_alerts: number;
+      /**
+       * Format: date-time
+       * @description Since when it is in this state, when known
+       */
+      since: string | null;
     };
     NetworkProfile: {
       /** @description The profile and its ancestors, nearest first */
@@ -11332,6 +13468,36 @@ export interface components {
       reason: string | null;
       /** @enum {string} */
       step: 'address' | 'scope' | 'engine' | 'system' | 'profile' | 'sample';
+    };
+    NetworkTop: {
+      metric: string;
+      rows: components['schemas']['NetworkTopRow'][];
+      /** @description The storage level the period was read from */
+      source: string;
+      /** @description percent, bits_per_second, celsius, ms, ratio or count */
+      unit: string;
+    };
+    NetworkTopRow: {
+      /**
+       * Format: double
+       * @description The average of the period (largest series)
+       */
+      avg: number | null;
+      device: components['schemas']['NetworkDeviceRef'];
+      interface: Untrusted | null;
+      interface_entity_id: string | null;
+      /**
+       * Format: double
+       * @description The highest value of the period
+       */
+      max: number | null;
+      /** Format: int32 */
+      rank: number;
+      /**
+       * Format: double
+       * @description The ranked value in the unit of the ranking
+       */
+      value: number | null;
     };
     NetworkTopology: {
       /**
@@ -11958,6 +14124,7 @@ export interface components {
       /** @enum {string} */
       kind: 'daily' | 'weekly';
       kpis: components['schemas']['ReportKpis'];
+      network: components['schemas']['ReportNetwork'] | null;
       notes: components['schemas']['ReportNotes'];
       period: components['schemas']['ReportPeriod'];
       previous: components['schemas']['ReportPeriod'];
@@ -12069,6 +14236,38 @@ export interface components {
       outage_minutes: components['schemas']['ReportValue'];
       p95_ms: components['schemas']['ReportValue'];
       requests: components['schemas']['ReportCount'];
+    };
+    ReportNetwork: {
+      /** Format: double */
+      critical_link_availability: number | null;
+      /** Format: int32 */
+      critical_links: number;
+      /** Format: double */
+      device_availability: number | null;
+      /** Format: int64 */
+      device_downs: number;
+      /** Format: int32 */
+      devices: number;
+      lowest_availability: components['schemas']['ReportNetworkDevice'][];
+      most_downs: components['schemas']['ReportNetworkDevice'][];
+      top_utilization: components['schemas']['ReportNetworkLink'][];
+    };
+    ReportNetworkDevice: {
+      /** Format: double */
+      availability: number | null;
+      /** Format: int64 */
+      downs: number;
+      entity_id: string;
+      name: Untrusted;
+    };
+    ReportNetworkLink: {
+      /** Format: double */
+      avg_utilization: number | null;
+      device: Untrusted;
+      entity_id: string;
+      /** Format: double */
+      max_utilization: number | null;
+      name: Untrusted;
     };
     ReportNotes: {
       apps_truncated: boolean;
@@ -12237,8 +14436,60 @@ export interface components {
       data: components['schemas']['DbmBlocking'];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeDbmDaySummary: {
+      data: components['schemas']['DbmDaySummary'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetEvents: {
+      data: components['schemas']['DbmFleetEvents'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetLive: {
+      data: components['schemas']['DbmFleetLive'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetLoad: {
+      data: components['schemas']['DbmFleetLoad'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetPlanChanges: {
+      data: components['schemas']['DbmFleetPlanChanges'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetQueries: {
+      data: components['schemas']['DbmFleetQueries'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetRecommendations: {
+      data: components['schemas']['DbmFleetRecommendations'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetSamples: {
+      data: components['schemas']['DbmFleetSamples'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmFleetStatus: {
+      data: components['schemas']['DbmFleetStatus'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmMostBlocked: {
+      data: components['schemas']['DbmMostBlocked'];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeDbmOverview: {
       data: components['schemas']['DbmOverview'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmPeriodCompare: {
+      data: components['schemas']['DbmPeriodCompare'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmPreviousPeriod: {
+      data: components['schemas']['DbmPreviousPeriod'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmQueryBlocking: {
+      data: components['schemas']['DbmQueryBlocking'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeDbmQueryDetail: {
@@ -12247,6 +14498,10 @@ export interface components {
     };
     ResponseEnvelopeDbmSampleExplorer: {
       data: components['schemas']['DbmSampleExplorer'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeDbmSessionAround: {
+      data: components['schemas']['DbmSessionAround'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeDbmWaits: {
@@ -12301,12 +14556,24 @@ export interface components {
       data: components['schemas']['ConfigChange'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListDbmAlertBand: {
+      data: components['schemas']['DbmAlertBand'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmCallingJdbc: {
+      data: components['schemas']['DbmCallingJdbc'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListDbmCallingService: {
       data: components['schemas']['DbmCallingService'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListDbmDeadlock: {
       data: components['schemas']['DbmDeadlock'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListDbmPlanChange: {
+      data: components['schemas']['DbmPlanChange'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListDbmProcedure: {
@@ -12357,6 +14624,10 @@ export interface components {
       data: components['schemas']['ExternalStats'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListFacilityUnplacedEntity: {
+      data: components['schemas']['FacilityUnplacedEntity'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListIncidentChange: {
       data: components['schemas']['IncidentChange'][];
       meta: components['schemas']['QueryMeta'];
@@ -12403,6 +14674,14 @@ export interface components {
     };
     ResponseEnvelopeListNetworkEvent: {
       data: components['schemas']['NetworkEvent'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkFleetEvent: {
+      data: components['schemas']['NetworkFleetEvent'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeListNetworkFleetInterface: {
+      data: components['schemas']['NetworkFleetInterface'][];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeListNetworkInterface: {
@@ -12623,6 +14902,16 @@ export interface components {
       status: 'running' | 'done' | 'failed' | 'cancelled';
       /** @enum {string} */
       trigger: 'manual' | 'schedule';
+    };
+    SavedListView: {
+      /** @description The name the user gave it, 1 to 40 characters */
+      name: string;
+      /** @description The list's URL query without '?', at most 300 characters */
+      query: string;
+    };
+    SavedListViewRequest: {
+      name: string;
+      query: string;
     };
     SearchMatch: {
       label: Untrusted;
@@ -13329,17 +15618,130 @@ export interface components {
       /** @description Serial number of the certificate, lower-case hex */
       serial: string | null;
     };
+    TopologyAnnotations: {
+      /** @description At most 50 */
+      areas: components['schemas']['TopologyAreaBox'][];
+      /** @description At most 50 */
+      notes: components['schemas']['TopologyTextNote'][];
+      /** @description At most 50 */
+      submaps: components['schemas']['TopologySubmapNode'][];
+      /** @description Show the utilisation percent on the links */
+      utilization_labels: boolean;
+    };
+    TopologyAnnotationsRequest: {
+      areas?: components['schemas']['TopologyAreaBoxRequest'][];
+      notes?: components['schemas']['TopologyTextNoteRequest'][];
+      submaps?: components['schemas']['TopologySubmapNodeRequest'][];
+      /** @description Default false */
+      utilization_labels?: boolean;
+    };
+    TopologyAreaBox: {
+      /** @enum {string} */
+      color: 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'gray';
+      /** Format: int32 */
+      h: number;
+      id: string;
+      /** @description 1 to 64 characters */
+      name: Untrusted;
+      /**
+       * Format: int32
+       * @description Grid units, 1 to 10,000
+       */
+      w: number;
+      /**
+       * Format: int32
+       * @description Grid units, 0 to 10,000
+       */
+      x: number;
+      /** Format: int32 */
+      y: number;
+    };
+    TopologyAreaBoxRequest: {
+      /** @enum {string} */
+      color: 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'gray';
+      /** Format: int32 */
+      h: number;
+      id: string;
+      name: string;
+      /** Format: int32 */
+      w: number;
+      /** Format: int32 */
+      x: number;
+      /** Format: int32 */
+      y: number;
+    };
     TopologyDependency: {
       /** @description The child (dependent) node */
       from: string;
       /** @description The upstream node it depends on */
       to: string;
     };
+    TopologyImpact: {
+      /** @description Affected nodes you may see, worst state first, then by name; at most 2,000 */
+      affected: components['schemas']['TopologyImpactNode'][];
+      /**
+       * Format: int32
+       * @description Affected devices you may see
+       */
+      affected_devices: number;
+      /**
+       * Format: int32
+       * @description Affected unmanaged neighbours
+       */
+      affected_unmanaged: number;
+      /** Format: date-time */
+      as_of: string;
+      /** @description The device (NETWORK_DEVICE entity) the impact is of */
+      device: string;
+      /**
+       * Format: int32
+       * @description Affected devices you may not see, and unmanaged neighbours only they report: counted only (SEC-135)
+       */
+      hidden_affected: number;
+      /** @description The ids of the links between the device and the affected nodes (as in GET /network/topology) */
+      links: string[];
+      /** @description The root (the first when there are several), null when there is none or you may not see it */
+      root: components['schemas']['TopologyImpactRoot'] | null;
+      /**
+       * @description dependency: the top of the administrator dependencies; core: the device with the most links (of the map when map is given); self: the device is the root, so its whole connected part is affected; none: no link and no dependency
+       * @enum {string}
+       */
+      root_basis: 'dependency' | 'core' | 'self' | 'none';
+      /** @enum {string} */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+      /** @description The list was cut at 2,000 nodes, or the network has more than 5,000 devices (the first 5,000 by name were used) */
+      truncated: boolean;
+    };
+    TopologyImpactNode: {
+      id: string;
+      /** @enum {string} */
+      kind: 'device' | 'unmanaged';
+      name: Untrusted;
+      /**
+       * @description dependency: it depends on the device (administrator dependencies); path: every path from the root to it goes through the device
+       * @enum {string}
+       */
+      reason: 'dependency' | 'path';
+      /**
+       * @description The device state as in /network/devices; unknown for unmanaged nodes
+       * @enum {string}
+       */
+      state: 'unknown' | 'up' | 'unresponsive' | 'down' | 'disabled';
+    };
+    TopologyImpactRoot: {
+      id: string;
+      name: Untrusted;
+    };
     TopologyLink: {
       a: components['schemas']['TopologyLinkEnd'];
       b: components['schemas']['TopologyLinkEnd'];
       /** @description Stable id: 16 hex digits of the sorted node pair */
       id: string;
+      /**
+       * Format: int32
+       * @description Manual links between the two nodes, those an LLDP or CDP observation supersedes included (they are listed as observed by GET .../manual-links)
+       */
+      manual_links: number;
       /**
        * Format: int32
        * @description Parallel links between the two nodes (LAG members); 1 for one link
@@ -13351,11 +15753,11 @@ export interface components {
        */
       members_down: number;
       /**
-       * @description both_sides when both devices report the link, one_side when one does (for a bundle: one_side when any member is one-sided)
+       * @description both_sides when both devices report the link, one_side when one does (for a bundle: one_side when any observed member is one-sided), manual when every member is a manual link an operator drew (docs/26 section 3.3)
        * @enum {string}
        */
-      observed: 'both_sides' | 'one_side';
-      /** @description lldp and/or cdp */
+      observed: 'both_sides' | 'one_side' | 'manual';
+      /** @description lldp and/or cdp, and manual for the members operators drew */
       protocols: string[];
       /**
        * Format: int64
@@ -13449,8 +15851,13 @@ export interface components {
        * @description The latest time a neighbour row of this link was seen
        */
       last_seen: string | null;
-      /** @enum {string} */
-      observed: 'both_sides' | 'one_side';
+      /** @description The manual link a manual member is (GET .../manual-links) */
+      manual_link_id: string | null;
+      /**
+       * @description manual: a manual link an operator drew (protocols [manual])
+       * @enum {string}
+       */
+      observed: 'both_sides' | 'one_side' | 'manual';
       protocols: string[];
       stale: boolean;
       /** @enum {string} */
@@ -13466,7 +15873,82 @@ export interface components {
       /** Format: int32 */
       u_start: number;
     };
+    TopologyManualLink: {
+      a: components['schemas']['TopologyManualLinkEnd'];
+      b: components['schemas']['TopologyManualLinkEnd'];
+      /** Format: date-time */
+      created_at: string;
+      created_by: Untrusted | null;
+      description: Untrusted | null;
+      id: string;
+      /** @description The id of the link of the two devices in GET /network/topology */
+      link_id: string;
+      /** @description An LLDP or CDP observation reports the same connection; the map draws the observation */
+      observed: boolean;
+      /**
+       * @description From the chosen interfaces as for an observed link (threshold 80): unknown without a monitored one
+       * @enum {string}
+       */
+      status: 'down' | 'high_util' | 'ok' | 'unknown';
+      /** Format: date-time */
+      updated_at: string;
+      updated_by: Untrusted | null;
+      /** Format: int32 */
+      version: number;
+    };
+    TopologyManualLinkEnd: {
+      /** @description The NETWORK_DEVICE entity */
+      device: string;
+      device_name: Untrusted;
+      /**
+       * Format: int64
+       * @description Its current ifIndex, null when it is gone from the inventory
+       */
+      if_index: number | null;
+      /** @description The chosen interface's name, null without one */
+      interface: Untrusted | null;
+      /** @description Its NETWORK_INTERFACE entity when monitored */
+      interface_entity_id: string | null;
+      /**
+       * @description Its status (docs/24 6.4) when monitored
+       * @enum {string|null}
+       */
+      interface_status: 'up' | 'degraded' | 'down' | 'off' | 'absent' | 'unknown' | null;
+    };
+    TopologyManualLinkRequest: {
+      /** @description A NETWORK_DEVICE entity you may see */
+      a_device: string;
+      /**
+       * Format: int64
+       * @description An interface of the first device (ifIndex), optional
+       */
+      a_if_index?: number;
+      /** @description Another NETWORK_DEVICE entity you may see */
+      b_device: string;
+      /**
+       * Format: int64
+       * @description An interface of the second device (ifIndex), optional
+       */
+      b_if_index?: number;
+      /** @description At most 128 characters */
+      description?: string;
+      /**
+       * Format: int32
+       * @description Required to replace: the version read (409 version_conflict)
+       */
+      version?: number;
+    };
+    TopologyManualLinks: {
+      /**
+       * Format: int32
+       * @description Links with an end you may not see: left out, counted only
+       */
+      hidden_links: number;
+      /** @description Oldest first, at most 5,000 */
+      links: components['schemas']['TopologyManualLink'][];
+    };
     TopologyMapDetail: {
+      annotations: components['schemas']['TopologyAnnotations'];
       /** Format: date-time */
       created_at: string;
       description: Untrusted | null;
@@ -13491,6 +15973,7 @@ export interface components {
       version: number;
     };
     TopologyMapRef: {
+      annotations: components['schemas']['TopologyAnnotations'];
       id: string;
       /** @description Saved node positions: node id to [x, y] (grid units) */
       layout: {
@@ -13499,10 +15982,14 @@ export interface components {
       /** @enum {string} */
       layout_mode: 'auto' | 'manual';
       name: Untrusted;
+      /** @description The state of each sub-map node's map: its worst device state as you see it */
+      submaps: components['schemas']['TopologySubmapStatus'][];
       /** Format: int32 */
       version: number;
     };
     TopologyMapRequest: {
+      /** @description Area boxes, text notes and sub-map nodes; absent: none */
+      annotations?: components['schemas']['TopologyAnnotationsRequest'];
       /** @description At most 256 characters */
       description?: string;
       /** @description Node id to [x, y] (integers 0 to 10,000), at most 600 */
@@ -13634,6 +16121,58 @@ export interface components {
        * @description 50 to 99, default 80
        */
       util_threshold?: number;
+    };
+    TopologySubmapNode: {
+      id: string;
+      /** @description The saved map it opens */
+      map_id: string;
+      /** Format: int32 */
+      x: number;
+      /** Format: int32 */
+      y: number;
+    };
+    TopologySubmapNodeRequest: {
+      id: string;
+      map_id: string;
+      /** Format: int32 */
+      x: number;
+      /** Format: int32 */
+      y: number;
+    };
+    TopologySubmapStatus: {
+      /** Format: int32 */
+      devices: number;
+      /** Format: int32 */
+      down: number;
+      /** @description The sub-map node id */
+      id: string;
+      map_id: string;
+      /** @description The map's name, null when it was deleted */
+      name: Untrusted | null;
+      /**
+       * @description The worst state of the map's devices you may see: down (a device down), warning (unresponsive or with an open alert), ok, unknown (no device or none known), deleted (the map is gone)
+       * @enum {string}
+       */
+      status: 'down' | 'warning' | 'ok' | 'unknown' | 'deleted';
+      /** Format: int32 */
+      warning: number;
+    };
+    TopologyTextNote: {
+      id: string;
+      /** @description 1 to 256 characters */
+      text: Untrusted;
+      /** Format: int32 */
+      x: number;
+      /** Format: int32 */
+      y: number;
+    };
+    TopologyTextNoteRequest: {
+      id: string;
+      text: string;
+      /** Format: int32 */
+      x: number;
+      /** Format: int32 */
+      y: number;
     };
     Trace: {
       critical_path: string[];
@@ -14018,6 +16557,8 @@ export interface components {
       alert_scope: 'all_visible' | 'my_teams';
       alert_sound: components['schemas']['AlertSoundPreferences'];
       desktop_notify: components['schemas']['DesktopNotifyPreferences'];
+      /** @description The saved views of the network device list (at most 10, docs/26 3.1.2) */
+      network_device_views: components['schemas']['SavedListView'][];
       /**
        * Format: date-time
        * @description The last change; null while the defaults apply (never saved)
@@ -14029,6 +16570,8 @@ export interface components {
       alert_scope?: 'all_visible' | 'my_teams';
       alert_sound?: components['schemas']['AlertSoundPreferencesRequest'];
       desktop_notify?: components['schemas']['DesktopNotifyPreferencesRequest'];
+      /** @description Replaces every saved view of the network device list (at most 10) */
+      network_device_views?: components['schemas']['SavedListViewRequest'][];
     };
     UserView: {
       id: string;
@@ -17594,6 +20137,32 @@ export interface operations {
       };
     };
   };
+  active_db_sessions: {
+    parameters: {
+      query: {
+        /** @description The instance that runs it (required) */
+        instance: number;
+      };
+      header?: never;
+      path: {
+        appId: number;
+        txId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeDbmActiveDbSessions'];
+        };
+      };
+    };
+  };
   collection_health_get: {
     parameters: {
       query: {
@@ -18785,6 +21354,341 @@ export interface operations {
       };
     };
   };
+  dbm_fleet_analysis_compare: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        base_from?: string;
+        base_to?: string;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmPeriodCompare'];
+        };
+      };
+    };
+  };
+  dbm_fleet_analysis_day: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmDaySummary'];
+        };
+      };
+    };
+  };
+  dbm_fleet_plan_changes: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetPlanChanges'];
+        };
+      };
+    };
+  };
+  dbm_fleet_events_list: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        /** @description Event types (comma-separated): role_change, plan_cost_change, aws_event, setting_change, deadlock, collection_status, deploy, alert */
+        type?: string;
+        /** @description Severities (comma-separated): critical, warning, info */
+        severity?: string;
+        limit?: number;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetEvents'];
+        };
+      };
+    };
+  };
+  dbm_fleet_live: {
+    parameters: {
+      query?: {
+        /** @description The point in time (ISO-8601 UTC); absent: now */
+        at?: string;
+        /** @description Three ascending elapsed thresholds in milliseconds, comma-separated */
+        thresholds?: string;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetLive'];
+        };
+      };
+    };
+  };
+  dbm_fleet_load: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        step?: string;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetLoad'];
+        };
+      };
+    };
+  };
+  dbm_fleet_queries: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        /** @description total_time_ms, calls, avg_ms, rows or errors, :asc or :desc */
+        sort?: string;
+        limit?: number;
+        /** @description Logical database (exact) */
+        database?: string;
+        /** @description User (exact) */
+        user?: string;
+        /** @description One query signature */
+        sig?: string;
+        /** @description Text contained in the statement */
+        q?: string;
+        /** @description db: one row per signature and database */
+        split?: string;
+        /** @description Up to three of engine, db, database, user, comma-separated */
+        group?: string;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetQueries'];
+        };
+      };
+    };
+  };
+  dbm_fleet_recommendations_list: {
+    parameters: {
+      query?: {
+        /** @description Kinds (comma-separated) */
+        kind?: string;
+        /** @description Severities (comma-separated): critical, warning, info */
+        severity?: string;
+        /** @description open (default), resolved or all */
+        state?: string;
+        limit?: number;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetRecommendations'];
+        };
+      };
+    };
+  };
+  dbm_fleet_samples: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        wait_group?: string;
+        state?: string;
+        user?: string;
+        database?: string;
+        application?: string;
+        client?: string;
+        signature?: string;
+        /** @description ts (default: latest first) or elapsed (longest running first) */
+        sort?: string;
+        limit?: number;
+        engine?: string;
+        tag?: string[];
+        team?: string;
+        caller?: number;
+        cluster?: string;
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetSamples'];
+        };
+      };
+    };
+  };
+  dbm_fleet_status: {
+    parameters: {
+      query?: {
+        /** @description Engines: postgresql, mysql, sqlserver, oracle, other (≤ 5) */
+        engine?: string;
+        /** @description Tag filters key:value (≤ 10, an empty value: any) */
+        tag?: string[];
+        /** @description A team id or mine */
+        team?: string;
+        /** @description An application id: the databases it calls */
+        caller?: number;
+        /** @description A cluster entity: the cluster and its members */
+        cluster?: string;
+        /** @description DATABASE entity ids (≤ 500) */
+        db?: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmFleetStatus'];
+        };
+      };
+    };
+  };
   dbm_summary: {
     parameters: {
       query?: {
@@ -18834,6 +21738,31 @@ export interface operations {
       };
     };
   };
+  dbm_activity_most_blocked: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmMostBlocked'];
+        };
+      };
+    };
+  };
   dbm_activity_snapshots: {
     parameters: {
       query?: {
@@ -18856,6 +21785,31 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListDbmSnapshot'];
+        };
+      };
+    };
+  };
+  dbm_alert_bands: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmAlertBand'];
         };
       };
     };
@@ -19010,6 +21964,31 @@ export interface operations {
       };
     };
   };
+  dbm_plan_changes: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmPlanChange'];
+        };
+      };
+    };
+  };
   dbm_plan_get: {
     parameters: {
       query?: {
@@ -19095,6 +22074,33 @@ export interface operations {
       };
     };
   };
+  dbm_queries_previous: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+        /** @description Query signatures (16 hexadecimal digits, comma-separated) */
+        signature?: string[];
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmPreviousPeriod'];
+        };
+      };
+    };
+  };
   dbm_query_get: {
     parameters: {
       query?: {
@@ -19118,6 +22124,32 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeDbmQueryDetail'];
+        };
+      };
+    };
+  };
+  dbm_query_blocking: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+        signature: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmQueryBlocking'];
         };
       };
     };
@@ -19187,7 +22219,10 @@ export interface operations {
   };
   dbm_recommendations_list: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description open (default), resolved or all */
+        state?: string;
+      };
       header?: never;
       path: {
         entityId: string;
@@ -19269,6 +22304,56 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListDbmCallingService'];
+        };
+      };
+    };
+  };
+  dbm_services_jdbc: {
+    parameters: {
+      query?: {
+        from?: string;
+        to?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListDbmCallingJdbc'];
+        };
+      };
+    };
+  };
+  dbm_session_around: {
+    parameters: {
+      query?: {
+        at?: string;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+        sessionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeDbmSessionAround'];
         };
       };
     };
@@ -19710,6 +22795,32 @@ export interface operations {
       };
     };
   };
+  facility_racks_batch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        rackId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['FacilityRackBatchRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeFacilityRackBatchResult'];
+        };
+      };
+    };
+  };
   facility_rooms_create: {
     parameters: {
       query?: never;
@@ -19801,6 +22912,54 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  facility_rooms_batch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        roomId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['FacilityRoomBatchRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeFacilityRoomBatchResult'];
+        };
+      };
+    };
+  };
+  facility_search: {
+    parameters: {
+      query?: {
+        q?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListFacilitySearchHit'];
+        };
       };
     };
   };
@@ -19965,6 +23124,30 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  facility_unplaced_list: {
+    parameters: {
+      query?: {
+        kind?: 'network_device' | 'host' | 'database';
+        q?: string | null;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListFacilityUnplacedEntity'];
+        };
       };
     };
   };
@@ -20964,6 +24147,28 @@ export interface operations {
       };
     };
   };
+  network_device_context: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkDeviceContext'];
+        };
+      };
+    };
+  };
   network_events_list: {
     parameters: {
       query?: {
@@ -21086,6 +24291,94 @@ export interface operations {
       };
     };
   };
+  network_fleet_events_list: {
+    parameters: {
+      query?: {
+        from?: string | null;
+        to?: string | null;
+        kind?: ('state' | 'trap' | 'alert')[];
+        severity?: ('critical' | 'warning' | 'info')[];
+        device?: string[];
+        site?: string | null;
+        room?: string | null;
+        critical?: boolean | null;
+        team?: string[] | null;
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkFleetEvent'];
+        };
+      };
+    };
+  };
+  network_fleet_events_stats: {
+    parameters: {
+      query?: {
+        from?: string | null;
+        to?: string | null;
+        kind?: ('state' | 'trap' | 'alert')[];
+        severity?: ('critical' | 'warning' | 'info')[];
+        device?: string[];
+        site?: string | null;
+        room?: string | null;
+        critical?: boolean | null;
+        team?: string[] | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkEventStats'];
+        };
+      };
+    };
+  };
+  network_fleet_interfaces_list: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        device?: string;
+        filter?: ('down' | 'critical' | 'util' | 'errors' | 'speed' | 'flapping')[];
+        team?: string[] | null;
+        sort?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListNetworkFleetInterface'];
+        };
+      };
+    };
+  };
   network_interfaces_get: {
     parameters: {
       query?: never;
@@ -21104,6 +24397,88 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeNetworkInterfaceDetail'];
+        };
+      };
+    };
+  };
+  network_overview: {
+    parameters: {
+      query?: {
+        team?: string[] | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkOverview'];
+        };
+      };
+    };
+  };
+  network_performance_capacity: {
+    parameters: {
+      query?: {
+        limit?: number;
+        team?: string[] | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkCapacity'];
+        };
+      };
+    };
+  };
+  network_performance_top: {
+    parameters: {
+      query: {
+        metric:
+          | 'if_util_max'
+          | 'if_util_avg'
+          | 'if_errors'
+          | 'if_discards'
+          | 'if_traffic'
+          | 'dev_cpu'
+          | 'dev_memory'
+          | 'dev_temperature'
+          | 'dev_response'
+          | 'dev_availability'
+          | 'dev_traps';
+        from?: string | null;
+        to?: string | null;
+        limit?: number;
+        team?: string[] | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeNetworkTop'];
         };
       };
     };
@@ -21179,6 +24554,31 @@ export interface operations {
       };
     };
   };
+  network_topology_impact: {
+    parameters: {
+      query: {
+        /** @description The NETWORK_DEVICE entity id */
+        device: string;
+        /** @description A saved map id (the core is chosen among its devices) */
+        map?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTopologyImpact'];
+        };
+      };
+    };
+  };
   network_topology_link_get: {
     parameters: {
       query?: {
@@ -21201,6 +24601,100 @@ export interface operations {
         content: {
           'application/json': components['schemas']['EnvelopeTopologyLinkDetail'];
         };
+      };
+    };
+  };
+  network_topology_manual_links_list: {
+    parameters: {
+      query?: {
+        device?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTopologyManualLinks'];
+        };
+      };
+    };
+  };
+  network_topology_manual_links_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TopologyManualLinkRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTopologyManualLink'];
+        };
+      };
+    };
+  };
+  network_topology_manual_links_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        linkId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TopologyManualLinkRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTopologyManualLink'];
+        };
+      };
+    };
+  };
+  network_topology_manual_links_delete: {
+    parameters: {
+      query?: {
+        version?: number | null;
+      };
+      header?: never;
+      path: {
+        linkId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

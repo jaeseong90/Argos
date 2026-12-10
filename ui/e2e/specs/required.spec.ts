@@ -22,3 +22,5 @@ defineRequiredTests('dbm');
 defineRequiredTests('ndm');
 defineRequiredTests('topology');
 defineRequiredTests('facility');
+defineRequiredTests('network-area');
+defineRequiredTests('dbm-area');

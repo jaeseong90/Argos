@@ -71,7 +71,7 @@ describe('T-UI-ndm-1 (overview) network line', () => {
     );
     expect(screen.getByTestId('overview-network-link')).toHaveAttribute(
       'href',
-      '/network?state=down',
+      '/network/devices?state=down',
     );
   });
 

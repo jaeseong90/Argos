@@ -147,21 +147,19 @@ export const TRANSACTION_TABS = ['timeline', 'tree', 'sql', 'ext', 'error', 'sta
 /** The instance detail tabs (src/features/instances/InstanceTabs.tsx INSTANCE_TABS). */
 export const INSTANCE_TABS = ['metrics', 'env', 'commands', 'dumps', 'profiling', 'crashes'];
 
-/** The database tabs (src/state/urlState.ts DATABASE_TABS, ADR-0011 C-306, C-323). */
+/** The database tabs (src/state/urlState.ts DATABASE_TABS, ADR-0011 C-306, C-323, C-326). */
 export const DATABASE_TABS = [
   'overview',
+  'sessions',
   'queries',
-  'activity',
-  'samples',
-  'blocking',
   'waits',
-  'metrics',
-  'plans',
-  'deadlocks',
+  'plan-changes',
+  'samples',
   'callers',
+  'metrics',
+  'events',
   'settings',
   'recommendations',
-  'events',
   'collection',
 ];
 
@@ -234,6 +232,15 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // discovered databases are collected strings) and the first database the administrator sees, or
   // the not-found state when there is none.
   '/databases': { scope: 'once' },
+  // The database area (ADR-0011 C-326, SEC-134): live sessions (users, application and client
+  // names, statements and wait events of every database), the queries across databases (query
+  // texts), the changes stream (event details, setting names and values, alert rule names), the
+  // analysis day view (top query texts) and the stored recommendations (database names, evidence).
+  '/databases/live': { scope: 'once' },
+  '/databases/queries': { scope: 'once' },
+  '/databases/events': { scope: 'once' },
+  '/databases/analysis': { scope: 'once' },
+  '/databases/recommendations': { scope: 'once' },
   // Database monitoring (ADR-0011 C-306): every tab of that database (query texts, users,
   // application and client names, wait events, setting values and plan nodes are collected
   // strings), its busiest query and a session sample of its activity, or the not-found states.
@@ -247,6 +254,14 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // not-found states until the stack seeds SNMP devices with the payload in their strings), the
   // traps, the profiles and every tab of the administration (credential, range and device names).
   '/network': { scope: 'once' },
+  // The network area (ADR-0011 C-327, SEC-135): the overview (problem lists and the problem map
+  // name devices and interfaces), the device list, the interfaces of every device, the merged
+  // event stream (trap varbinds, alert rule names) and both performance tabs (rankings name
+  // devices and interfaces).
+  '/network/devices': { scope: 'once' },
+  '/network/interfaces': { scope: 'once' },
+  '/network/events': { scope: 'once' },
+  '/network/performance': { scope: 'once', tabs: ['top', 'capacity'] },
   '/network/devices/:entityId': { scope: 'once' },
   '/network/interfaces/:entityId': { scope: 'once' },
   '/network/traps': { scope: 'once' },

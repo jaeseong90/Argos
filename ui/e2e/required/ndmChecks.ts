@@ -74,8 +74,9 @@ export const DEVICE_CHARTS = ['cpu', 'memory', 'response', 'ping'] as const;
 export const VIEWER_DEVICE_TABS = [
   'overview',
   'interfaces',
+  'ports',
   'hardware',
-  'neighbors',
+  'connection',
   'events',
   'metrics',
   'collection',
@@ -275,7 +276,7 @@ export async function openNetworkList(page: Page, search = ''): Promise<ListAnsw
   const summary = trackAnswers<NetworkSummary>(page, `${API}/network/summary`);
   const devices = trackAnswers<NetworkDeviceRow[]>(page, `${API}/network/devices`);
   const devicesWait = answerOf(page, `${API}/network/devices`);
-  await page.goto(`/network${search}`);
+  await page.goto(`/network/devices${search}`);
   await expectShell(page);
   const [devicesAnswer] = await Promise.all([devicesWait, summary.first, devices.first]);
   await expect(page.getByTestId('ndm-list-page')).toHaveAttribute('data-state', /^(ready|empty)$/, {
@@ -700,7 +701,7 @@ export async function expectNeighborsTab(
   device: ManifestNdmDevice,
 ): Promise<NetworkNeighbor[]> {
   const wait = answerOf(page, `${API}/network/devices/${device.entity_id}/neighbors`);
-  await openDevice(page, device.entity_id, '?tab=neighbors');
+  await openDevice(page, device.entity_id, '?tab=connection');
   const neighbors = await dataOf<NetworkNeighbor[]>(await wait);
   const table = page.getByTestId('ndm-neighbors');
   await expect
@@ -737,7 +738,7 @@ export async function expectEventsTab(
   await openDevice(
     page,
     device.entity_id,
-    `?tab=events&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`,
+    `?tab=events&evsource=state&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`,
   );
   const events = await dataOf<NetworkEvent[]>(await wait);
   const table = page.getByTestId('ndm-events');
@@ -1118,7 +1119,7 @@ const ndmOverviewLine: NdmCheck = async (ctx) => {
         (await line.getAttribute('data-collection-errors')) === String(s.collection_errors),
         (await line.getAttribute('data-tone')) === networkLineTone(s),
         (await page.getByTestId('overview-network-link').getAttribute('href')) ===
-          (down > 0 ? '/network?state=down' : '/network'),
+          (down > 0 ? '/network/devices?state=down' : '/network'),
       ];
     })
     .toEqual([true, true, true, true, true]);

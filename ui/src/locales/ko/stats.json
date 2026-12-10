@@ -476,12 +476,13 @@
     "moreInstances_other": "+{{count}}",
     "signal": "신호",
     "lockWait": "락 대기 의심",
-    "lockWaitTip": "같은 SQL에서 요청 3건 이상이 3초 이상 기다리고 있습니다. 데이터베이스 내부의 락·세션은 데이터베이스 모니터링 범위라 Argos에서 보여 주지 않습니다.",
+    "lockWaitTip": "같은 SQL에서 요청 3건 이상이 3초 이상 기다리고 있습니다. 이 앱이 쓰는 DB 중 감시 중인 DB가 없어 DB 내부 잠금은 수집되지 않습니다. 관리 › DB 모니터링에 DB를 등록하면 누가 누구를 막는지 볼 수 있습니다.",
     "noText": "(SQL 문장 없음)",
     "emptyTitle": "지금 실행 중인 SQL이 없습니다.",
     "emptyDescription": "5초 스냅샷보다 오래 실행되는 SQL이 여기에 나타납니다. 실행 중인 모든 요청은 액티브 트랜잭션에서 보세요.",
     "moreStatements_other": "액티브 트랜잭션 화면에 SQL {{count}}개 더 있음",
-    "asOfNow_other": "SQL 실행 중 요청 {{requests}}건 · 방금 기준"
+    "asOfNow_other": "SQL 실행 중 요청 {{requests}}건 · 방금 기준",
+    "lockWaitLiveTip": "같은 SQL에서 요청 3건 이상이 3초 이상 기다리고 있습니다. 눌러서 이 앱이 쓰는 감시 중인 DB의 실시간 세션에서 누가 누구를 막는지 보세요."
   },
   "share": {
     "ofTotal": "목록 전체 시간의 {{share}}"

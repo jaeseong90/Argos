@@ -68,7 +68,9 @@ describe('T-UI-404 floor plan model', () => {
     expect(placeProblem({ x: 5, y: 3, w: 1, h: 1 }, room, items)).toBeNull();
     expect(placeProblem({ x: 5, y: 3, w: 2, h: 1 }, room, items)).toBe('outside');
     expect(placeProblem({ x: -1, y: 0, w: 1, h: 1 }, room, items)).toBe('outside');
-    expect(placeProblem({ x: 0, y: 0, w: 3, h: 1 }, room, items)).toBe('outside');
+    // A rack is at most two cells wide (a structure may be wider: T-UI-540b).
+    expect(placeProblem({ x: 0, y: 2, w: 3, h: 1, kind: 'rack' }, room, items)).toBe('size');
+    expect(placeProblem({ x: 0, y: 2, w: 3, h: 1, kind: 'structure' }, room, items)).toBeNull();
     expect(placeProblem({ x: 4, y: 1, w: 1, h: 1 }, room, items)).toBe('overlap');
     // The moved item itself does not count.
     expect(placeProblem({ x: 0, y: 0, w: 1, h: 1 }, room, items, 'r1')).toBeNull();

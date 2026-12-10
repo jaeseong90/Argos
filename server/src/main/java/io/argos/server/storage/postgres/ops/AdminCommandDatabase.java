@@ -294,6 +294,18 @@ public final class AdminCommandDatabase implements AutoCloseable {
             + DIAGNOSTIC_ROWS);
   }
 
+  /**
+   * The stored Database Monitoring recommendations as counts only (docs/26 section 2.6, ADR-0011
+   * C-326): per kind, severity and state ({@code open} or {@code resolved}) the rows and the
+   * databases. No schema, table, index or query names.
+   */
+  public List<Map<String, Object>> dbmRecommendationCounts() {
+    return rows(
+        "SELECT kind, severity, CASE WHEN resolved_at IS NULL THEN 'open' ELSE 'resolved' END"
+            + " AS state, count(*) AS recommendations, count(DISTINCT entity_id) AS databases"
+            + " FROM argos.dbm_recommendations GROUP BY 1, 2, 3 ORDER BY 1, 2, 3");
+  }
+
   private List<Map<String, Object>> rows(String sql) {
     return jdbc.query(
         sql,

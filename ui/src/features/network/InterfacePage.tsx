@@ -45,7 +45,7 @@ import {
   InterfaceStateBadge,
   ReadState,
 } from './parts';
-import { devicePath, NETWORK_PATH } from './paths';
+import { devicePath, DEVICES_PATH } from './paths';
 
 import '../../components/controls.css';
 import './network.css';
@@ -58,7 +58,7 @@ export function InterfacePage() {
   const query = useNetworkInterface(entityId);
   const deviceId = query.data?.data.device.entity_id;
   const backHref = hrefWithState(
-    deviceId === undefined ? NETWORK_PATH : devicePath(deviceId),
+    deviceId === undefined ? DEVICES_PATH : devicePath(deviceId),
     state,
   );
   const notFound =
@@ -97,7 +97,7 @@ export function InterfacePage() {
                 label: t('network:device.back'),
                 primary: true,
                 onClick: () => {
-                  void navigate(hrefWithState(NETWORK_PATH, state));
+                  void navigate(hrefWithState(DEVICES_PATH, state));
                 },
               },
             ]}

@@ -3,8 +3,10 @@
 // "Running now" card above the SQL Top N (docs/15 §9.13 "SQL 통계", ADR-0010 C-265 (4)): the
 // requests of the application's latest active snapshot that are running a SQL statement, grouped by
 // statement (runningSql.ts), with how many run it, the longest elapsed time and the instances, and
-// the "possible lock wait" badge (≥ 3 concurrent requests and ≥ 3 s) whose tooltip says that
-// database-internal locks are database monitoring and not shown by Argos. Data as on the active
+// the "possible lock wait" badge (≥ 3 concurrent requests and ≥ 3 s). When database monitoring
+// covers a database the application calls, the badge opens the live sessions of those databases
+// (who blocks whom, docs/26 §2.4, ADR-0011 C-326); otherwise its tooltip says the locks inside the
+// database are not collected. Data as on the active
 // screen (useActiveSnapshot): `GET /apps/{appId}/active?kind=ALL` first, then every `active` push
 // replaces it (5 s), REST polling while the socket is silent. A group opens the active screen
 // filtered to state SQL. The statement is collected text: SafeText only.
@@ -12,8 +14,9 @@
 // state, so the Top N stays near the top (ADR-0010 C-271).
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
+import { useDbmFleetStatus } from '../../../api/dbmFleet';
 import { errorInfo } from '../../../api/errors';
 import { untrusted } from '../../../api/untrusted';
 import { Card } from '../../../components/Card';
@@ -59,6 +62,11 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
   const href = activeStateHref(appId, carried, RUNNING_SQL_STATE);
   const groups = running.groups.slice(0, RUNNING_SQL_MAX_GROUPS);
   const more = running.groups.length - groups.length;
+  // Monitored databases this application calls: the badge then opens their live sessions.
+  const dbScope = useMemo(() => ({ caller: appId }), [appId]);
+  const anyLockWait = running.groups.some((g) => g.lockWait);
+  const monitoredDbs = useDbmFleetStatus(dbScope, anyLockWait).data?.data.monitored ?? 0;
+  const liveHref = `/databases/live?caller=${String(appId)}`;
 
   const columns = useMemo<DataTableColumn<RunningSqlGroup>[]>(
     () => [
@@ -116,19 +124,39 @@ export function RunningSqlCard({ appId, carried }: RunningSqlCardProps) {
         width: 170,
         render: (group) =>
           group.lockWait ? (
-            <Hint title={t('stats:sqlRunning.lockWaitTip')}>
-              <span className="running-sql__lock" data-testid="stats-sql-lock-wait">
-                <StatusPill
-                  tone="warn"
-                  label={t('stats:sqlRunning.lockWait')}
-                  description={t('stats:sqlRunning.lockWaitTip')}
-                />
-              </span>
-            </Hint>
+            monitoredDbs > 0 ? (
+              <Hint title={t('stats:sqlRunning.lockWaitLiveTip')}>
+                <Link
+                  className="running-sql__lock"
+                  to={liveHref}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                  }}
+                  data-testid="stats-sql-lock-wait"
+                  data-live="true"
+                >
+                  <StatusPill
+                    tone="warn"
+                    label={t('stats:sqlRunning.lockWait')}
+                    description={t('stats:sqlRunning.lockWaitLiveTip')}
+                  />
+                </Link>
+              </Hint>
+            ) : (
+              <Hint title={t('stats:sqlRunning.lockWaitTip')}>
+                <span className="running-sql__lock" data-testid="stats-sql-lock-wait">
+                  <StatusPill
+                    tone="warn"
+                    label={t('stats:sqlRunning.lockWait')}
+                    description={t('stats:sqlRunning.lockWaitTip')}
+                  />
+                </span>
+              </Hint>
+            )
           ) : null,
       },
     ],
-    [t],
+    [t, monitoredDbs, liveHref],
   );
 
   let state: 'loading' | 'error' | 'empty' | 'ready';

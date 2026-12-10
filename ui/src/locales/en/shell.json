@@ -78,7 +78,7 @@
       "overview": "Overview",
       "apm": "APM",
       "databases": "Databases",
-      "infrastructure": "Infrastructure",
+      "infrastructure": "Network",
       "logs": "Logs",
       "alerts": "Alerts",
       "dashboards": "Dashboards",
@@ -91,12 +91,25 @@
     "healthBadge_other": "{{count}} alert setup problems"
   },
   "menuLabel": {
+    "networkOverview": "Overview",
+    "networkDevices": "Devices",
+    "networkInterfaces": "Interfaces",
+    "networkTopology": "Topology",
+    "networkEvents": "Events",
+    "networkFacility": "Server rooms",
+    "networkPerformance": "Performance",
     "adminPending": "Approvals",
     "adminInstances": "Agent instances",
     "adminIntegrations": "DB monitoring",
     "alertRouting": "Routing",
     "alertChannels": "Channels",
-    "alertMaintenance": "Maintenance"
+    "alertMaintenance": "Maintenance",
+    "databases": "Overview",
+    "databaseLive": "Live sessions",
+    "databaseQueries": "Queries",
+    "databaseEvents": "Changes",
+    "databaseAnalysis": "Analysis",
+    "databaseRecommendations": "Recommendations"
   },
   "screen": {
     "overview": "$t(common:term.overview)",
@@ -154,6 +167,11 @@
     "metrics": "Metrics explorer",
     "adminIntegrations": "Database monitoring",
     "network": "Network",
+    "networkOverview": "Network overview",
+    "networkDevices": "Network devices",
+    "networkInterfaces": "Network interfaces",
+    "networkEvents": "Network events",
+    "networkPerformance": "Network performance",
     "networkDevice": "Network device",
     "networkInterface": "Network interface",
     "networkTraps": "SNMP traps",
@@ -164,7 +182,12 @@
     "networkFacilityRoom": "Equipment room",
     "networkFacilityRack": "Rack",
     "tvDashboards": "Wall display",
-    "adminNetwork": "Network devices"
+    "adminNetwork": "Network devices",
+    "databaseLive": "Database live sessions",
+    "databaseQueries": "Database queries",
+    "databaseEvents": "Database changes and events",
+    "databaseAnalysis": "Database analysis",
+    "databaseRecommendations": "Database recommendations"
   },
   "pending": {
     "title": "{{screen}} is not available yet",

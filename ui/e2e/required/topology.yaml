@@ -78,3 +78,24 @@ items:
     assert:
       - visible: topo-canvas
       - check: topologyLayoutAndText
+
+  # The map tools (ADR-0011 C-327, docs/26 §3.3 and §3.4; checks in required/topologyV2Checks.ts,
+  # flows in specs/topology-v2.spec.ts, T-E2E-topo-v2-1 .. 3).
+  - id: 2.13-8
+    title: a device's impact marks on the map and lists in the panel exactly the affected nodes and links of the answer (rings and a dashed halo, not colour alone), the same as the API asked the same question; a viewer cannot draw links
+    owner: C-327
+    coverage: component T-UI-544 (TopologyTools.test.tsx, model/impact.test.ts); E2E T-E2E-topology-47, T-E2E-topo-v2-1
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: topologyImpactEqualsApi
+
+  - id: 2.13-9
+    title: an operator edits a saved map with the keyboard (a note, Ctrl + Z, Ctrl + Y); leaving with unsaved changes asks in the screen, never the browser, and staying keeps them
+    owner: C-327
+    role: operator
+    coverage: component T-UI-547, T-UI-548 and T-UI-549 (TopologyTools.test.tsx, TopologyEditorPage.test.tsx); E2E T-E2E-topology-48, T-E2E-topo-v2-3
+    route: /network/topology
+    assert:
+      - visible: topo-canvas
+      - check: topologyEditorUndoLeave

@@ -4,6 +4,7 @@
 // switches, a firewall and a neighbour Argos does not monitor), its saved map and one link's detail.
 import type {
   NetworkTopology,
+  TopologyAnnotations,
   TopologyLinkDetailWire,
   TopologyLinkEndDetailWire,
   TopologyLinkWire,
@@ -56,6 +57,7 @@ export function wireLink(
     b: { node: b, interface: untrusted('Gi0/24'), if_index: 24, interface_entity_id: null },
     members: 1,
     members_down: 0,
+    manual_links: 0,
     observed: 'both_sides',
     protocols: ['lldp'],
     speed_bps: 1_000_000_000,
@@ -109,6 +111,14 @@ export function campusAnswer(overrides: Partial<NetworkTopology> = {}): NetworkT
   };
 }
 
+/** A saved map without annotations (docs/14 §4.28: the lists are empty, never absent). */
+export const NO_WIRE_ANNOTATIONS: TopologyAnnotations = {
+  areas: [],
+  notes: [],
+  submaps: [],
+  utilization_labels: false,
+};
+
 export function mapSummary(overrides: Partial<TopologyMapSummary> = {}): TopologyMapSummary {
   return {
     id: MAP_ID,
@@ -142,6 +152,7 @@ export function mapDetail(overrides: Partial<TopologyMapDetail> = {}): TopologyM
     ...(summary as Omit<TopologyMapSummary, 'positions'>),
     created_at: '2026-12-01T09:00:00Z',
     layout: { '501': [0, 0], '502': [200, 0], '503': [0, 200] },
+    annotations: NO_WIRE_ANNOTATIONS,
     ...overrides,
   };
 }
@@ -191,6 +202,7 @@ export function linkDetailAnswer(): TopologyLinkDetailWire {
         a: endDetail('501', 'core-1'),
         b: endDetail('502', 'access-1', { interface: untrusted('Gi0/24'), if_index: 24 }),
         observed: 'both_sides',
+        manual_link_id: null,
         protocols: ['lldp'],
         stale: false,
         status: 'ok',

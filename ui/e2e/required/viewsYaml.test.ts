@@ -19,19 +19,27 @@ import {
 } from '../../src/features/topology/testing/wireFixtures';
 import type { SeedManifest } from '../stack/manifest';
 
+import { FACILITY_V2_CHECKS } from './facilityV2Checks';
 import { parseRequiredFile, RUNNING_OWNERS, templateVariables, testTitle } from './schema';
 import { expectedDrawing, FACILITY_CHECKS, TOPOLOGY_CHECKS, uniqueName } from './viewsChecks';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 
 const FILES = [
-  { name: 'topology', section: '2.13', count: 7, checks: TOPOLOGY_CHECKS, operator: ['2.13-5'] },
+  {
+    name: 'topology',
+    section: '2.13',
+    count: 9,
+    checks: TOPOLOGY_CHECKS,
+    operator: ['2.13-5', '2.13-9'],
+  },
   {
     name: 'facility',
     section: '2.14',
-    count: 8,
-    checks: FACILITY_CHECKS,
-    operator: ['2.14-4', '2.14-5'],
+    count: 10,
+    // 2.14-9 and 2.14-10: the edit sessions (C-328), checks in facilityV2Checks.ts.
+    checks: { ...FACILITY_CHECKS, ...FACILITY_V2_CHECKS },
+    operator: ['2.14-4', '2.14-5', '2.14-9', '2.14-10'],
   },
 ] as const;
 
@@ -52,8 +60,10 @@ describe.each(FILES)('required/$name.yaml (docs/05 §$section, ADR-0011 C-322)',
   it('runs under C-322: a fixed route and one existing check per item, the component tests named', () => {
     expect(RUNNING_OWNERS.has('C-322')).toBe(true);
     for (const item of spec.items) {
-      expect(item.owner).toBe('C-322');
-      expect(item.coverage, item.id).toMatch(/T-UI-4[0-2]\d|TvBoard/);
+      // The map tools (2.13-8 and 2.13-9) run under C-327, also a running owner.
+      expect(['C-322', 'C-327'], item.id).toContain(item.owner);
+      expect(RUNNING_OWNERS.has(item.owner)).toBe(true);
+      expect(item.coverage, item.id).toMatch(/T-UI-4[0-2]\d|T-UI-54\d|TvBoard/);
       expect(item.route, item.id).toBeDefined();
       expect(templateVariables(item.route ?? ''), `${item.id}: no seed variables`).toEqual([]);
       const checks = item.assert.flatMap((a) => ('check' in a ? [a.check] : []));

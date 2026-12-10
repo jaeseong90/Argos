@@ -26,7 +26,7 @@ import enShell from '../locales/en/shell.json';
 import type { AppAccess, Role } from '../state/authStore';
 import { can } from '../state/permissions';
 
-import { AREAS, DEFAULT_FOLDED_AREAS, entitySelectorOf, HIDDEN_AREAS, type Area } from './areas';
+import { AREAS, entitySelectorOf, HIDDEN_AREAS, type Area } from './areas';
 import { SCREENS, screenById } from './screens';
 import { fallbackApp, menuAreas } from './SideMenu';
 
@@ -63,8 +63,26 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'compare',
     'reports',
   ],
-  databases: ['databases'],
-  infrastructure: ['network'],
+  // The database area (docs/26 §2.1, ADR-0011 C-326): overview, live sessions, queries, changes
+  // and events, analysis, recommendations.
+  databases: [
+    'databases',
+    'databases-live',
+    'databases-queries',
+    'databases-events',
+    'databases-analysis',
+    'databases-recommendations',
+  ],
+  // The network area (docs/26 §3, ADR-0011 C-327).
+  infrastructure: [
+    'network',
+    'network-devices',
+    'network-interfaces',
+    'network-topology',
+    'network-events',
+    'network-facility',
+    'network-performance',
+  ],
   logs: ['logs'],
   alerts: ['alerts', 'incidents', 'slos', 'alert-routing', 'alert-maintenance'],
   dashboards: ['dashboards', 'metrics'],
@@ -118,21 +136,24 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
     expect(Object.keys(menuOf(role))).toEqual(AREAS.filter((area) => expected[area] !== undefined));
   });
 
-  it('T-UI-150 infrastructure is open with the network screens, one menu item "Network" (C-307 PD-6)', () => {
+  it('T-UI-150 infrastructure is open with the network screens: the seven menu items of the network area (C-327), the rest without a menu line', () => {
     expect(HIDDEN_AREAS.has('infrastructure')).toBe(false);
-    expect(menuOf('viewer').infrastructure).toEqual(['network']);
     expect(SCREENS.filter((s) => s.area === 'infrastructure').map((s) => s.id)).toEqual([
       'network',
+      'network-devices',
+      'network-interfaces',
       'network-device',
       'network-interface',
+      // The earlier trap list is the trap view of the events screen (a redirect, docs/26 §3.1.5).
       'network-traps',
       'network-profiles',
-      // Tabs of the Network screen (docs/25 §5, ADR-0011 C-322): no menu line of their own.
       'network-topology',
       'network-topology-map',
+      'network-events',
       'network-facility',
       'network-facility-room',
       'network-facility-rack',
+      'network-performance',
     ]);
     // Network administration is an administrator's item of the administration area.
     expect(menuOf('operator').admin).not.toContain('admin-network');
@@ -164,12 +185,13 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'dashboards',
       'admin',
     ]);
-    for (const area of ['overview', 'databases', 'infrastructure', 'logs']) {
+    // Databases and network have several screens since C-326 and C-327 (docs/26 §1).
+    for (const area of ['overview', 'logs']) {
       const group = groups.find((g) => g.dataset.area === area);
       expect(group?.querySelector('.side-menu__heading')).toBeNull();
       expect(group?.querySelectorAll('a.side-menu__link')).toHaveLength(1);
     }
-    for (const area of ['apm', 'alerts', 'dashboards', 'admin']) {
+    for (const area of ['apm', 'databases', 'infrastructure', 'alerts', 'dashboards', 'admin']) {
       const section = groups.find((g) => g.dataset.area === area);
       expect(section?.tagName).toBe('SECTION');
       const heading = within(section as HTMLElement).getByRole('heading', { level: 2 });
@@ -450,9 +472,9 @@ describe('T-UI-155 keyboard and screen readers in the area menu', () => {
     await user.keyboard('{ArrowLeft}');
     expect(alerts).toHaveAttribute('aria-expanded', 'false');
     // Left on a one-screen area's item stays (it has no heading).
-    screen.getByTestId('side-menu-databases').focus();
+    screen.getByTestId('side-menu-logs').focus();
     await user.keyboard('{ArrowLeft}');
-    expect(screen.getByTestId('side-menu-databases')).toHaveFocus();
+    expect(screen.getByTestId('side-menu-logs')).toHaveFocus();
   });
 
   it('T-UI-155 the current item has aria-current and its area heading says it is the current area', async () => {
@@ -491,6 +513,8 @@ describe('T-UI-156 application screens on a route without an application', () =>
     localStorage.setItem('argos.ui.recentApps', JSON.stringify([99, 3, 1]));
     renderApp('/alerts?from=now-1h');
     await screen.findByTestId('side-menu', {}, FIND);
+    // APM is not the current area of the alert history: its heading opens it (C-325).
+    fireEvent.click(screen.getByTestId('side-menu-fold-apm'));
     const xlog = await screen.findByTestId('side-menu-xlog', {}, FIND);
     expect(xlog).toHaveAttribute('href', '/apps/3/xlog?from=now-1h');
     expect(screen.getByTestId('side-menu-logs')).toHaveAttribute(
@@ -507,6 +531,7 @@ describe('T-UI-156 application screens on a route without an application', () =>
     localStorage.setItem('argos.ui.recentApps', JSON.stringify([99]));
     renderApp('/overview');
     await screen.findByTestId('side-menu', {}, FIND);
+    fireEvent.click(screen.getByTestId('side-menu-fold-apm'));
     expect(await screen.findByTestId('side-menu-xlog-unavailable', {}, FIND)).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -527,7 +552,8 @@ describe('T-UI-156 application screens on a route without an application', () =>
 
 describe('T-UI-157 1366×768 layout of the area menu', () => {
   // shell.css and tokens.css: 48px top bar, 8px menu padding, 36px pinned collapse button; 28px
-  // items with 1px between them, 28px headings, 4px between areas, hint lines of 18px + 4px.
+  // items with 1px between them, 28px headings (a folded heading is a 28px row too), 4px between
+  // areas, hint lines of 18px + 4px.
   const VIEWPORT = 768;
   const AVAILABLE = VIEWPORT - 48 - 8 - 36;
   const ROW = 28;
@@ -536,27 +562,34 @@ describe('T-UI-157 1366×768 layout of the area menu', () => {
   const AREA_GAP = 4;
   const HINT_LINE = 18;
 
-  function menuHeight(role: Role, hintLines: number): number {
-    const folded = DEFAULT_FOLDED_AREAS;
+  /** The menu's height with only `current` open (C-325) and the APM hint when it is open. */
+  function menuHeight(role: Role, current: Area, hintLines: number): number {
     const areas = menuAreas((s) => can(s.permission, role, [], ALL));
     let height = 0;
     areas.forEach(({ area, items }, index) => {
       if (index > 0) height += AREA_GAP;
       const single = items.length === 1;
       if (!single) height += HEADING;
-      if (single || !folded.has(area)) {
+      if (single || area === current) {
         height += items.length * ROW + (items.length - 1) * GAP;
       }
-      if (area === 'apm' && hintLines > 0) height += hintLines * HINT_LINE + 4;
+      if (area === 'apm' && area === current && hintLines > 0) height += hintLines * HINT_LINE + 4;
     });
     return height;
   }
 
   it.each(['viewer', 'operator', 'admin'] as const)(
-    'T-UI-157 %s: every item above administration fits without scrolling, with the two-line hint',
+    'T-UI-157 T-UI-522 %s: with the current area open and the others folded, every area fits without scrolling (APM with the two-line hint, C-325)',
     (role) => {
-      expect(menuHeight(role, 2)).toBeLessThanOrEqual(AVAILABLE);
-      expect(menuHeight(role, 1)).toBeLessThanOrEqual(AVAILABLE);
+      const areas = menuAreas((s) => can(s.permission, role, [], ALL));
+      // The longest area of the menu is APM (twelve items).
+      const longest = [...areas].sort((a, b) => b.items.length - a.items.length)[0];
+      expect(longest?.area).toBe('apm');
+      expect(longest?.items).toHaveLength(12);
+      for (const { area } of areas) {
+        expect(menuHeight(role, area, 2), `${area} open`).toBeLessThanOrEqual(AVAILABLE);
+        expect(menuHeight(role, area, 1), `${area} open`).toBeLessThanOrEqual(AVAILABLE);
+      }
     },
   );
 

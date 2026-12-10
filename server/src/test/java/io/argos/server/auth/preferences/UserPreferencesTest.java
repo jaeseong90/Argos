@@ -84,7 +84,7 @@ class UserPreferencesTest {
     // The stored text round-trips and names only the known keys.
     JsonNode stored = json(q.toJson());
     assertThat(stored.propertyNames())
-        .containsExactly("alert_sound", "desktop_notify", "alert_scope");
+        .containsExactly("alert_sound", "desktop_notify", "alert_scope", "network_device_views");
     assertThat(stored.path("alert_sound").propertyNames())
         .containsExactly("enabled", "min_severity", "repeat_s", "volume", "resolved_chime");
     assertThat(stored.path("desktop_notify").propertyNames())
@@ -159,5 +159,91 @@ class UserPreferencesTest {
     assertThat(p.alertSound())
         .isEqualTo(new UserPreferences.AlertSound(true, "critical", 60, 70, false));
     assertThat(p.alertScope()).isEqualTo("all_visible");
+  }
+
+  @Test
+  @Tag("req:C-327")
+  @DisplayName(
+      "T-SV-512 saved device list views (docs/26 §3.1.2): at most 10, name 1 to 40 characters and"
+          + " unique, query at most 300 characters without a leading '?', the whole list replaced;"
+          + " every refusal is one detail; a stored list out of range keeps the default")
+  void networkDeviceViews() {
+    UserPreferences d = UserPreferences.DEFAULTS;
+    assertThat(d.networkDeviceViews()).isEmpty();
+    UserPreferences p =
+        d.apply(
+            json(
+                "{\"network_device_views\": [{\"name\": \" Core down \", \"query\":"
+                    + " \"?state=down&tag=role%3Acore\"}, {\"name\": \"Seoul\", \"query\": \"\"}]}"));
+    assertThat(p.networkDeviceViews())
+        .containsExactly(
+            new UserPreferences.SavedView("Core down", "state=down&tag=role%3Acore"),
+            new UserPreferences.SavedView("Seoul", ""));
+    assertThat(p.alertScope()).isEqualTo(d.alertScope());
+    // The list is replaced as a whole; other keys keep the saved views.
+    assertThat(p.apply(json("{\"alert_scope\": \"my_teams\"}")).networkDeviceViews())
+        .isEqualTo(p.networkDeviceViews());
+    assertThat(p.apply(json("{\"network_device_views\": []}")).networkDeviceViews()).isEmpty();
+    assertThat(UserPreferences.fromStored(p.toJson())).isEqualTo(p);
+
+    StringBuilder eleven = new StringBuilder("{\"network_device_views\": [");
+    for (int i = 0; i < 11; i++) {
+      eleven
+          .append(i == 0 ? "" : ",")
+          .append("{\"name\": \"v")
+          .append(i)
+          .append("\", \"query\": \"\"}");
+    }
+    assertThat(details(eleven + "]}")).containsExactly("network_device_views: too_many");
+    assertThat(details("{\"network_device_views\": {}}"))
+        .containsExactly("network_device_views: not_an_array");
+    assertThat(details("{\"network_device_views\": [1]}"))
+        .containsExactly("network_device_views[0]: not_an_object");
+    assertThat(
+            details(
+                "{\"network_device_views\": [{\"name\": \"a\", \"query\": \"\", \"url\": \"x\"}]}"))
+        .containsExactly("network_device_views[0].url: unknown_field");
+    assertThat(details("{\"network_device_views\": [{\"name\": \"  \", \"query\": \"\"}]}"))
+        .containsExactly("network_device_views[0].name: invalid");
+    assertThat(
+            details(
+                "{\"network_device_views\": [{\"name\": \""
+                    + "n".repeat(41)
+                    + "\", \"query\": \"\"}]}"))
+        .containsExactly("network_device_views[0].name: invalid");
+    assertThat(
+            details(
+                "{\"network_device_views\": [{\"name\": \"a\", \"query\": \"\"},"
+                    + " {\"name\": \"a\", \"query\": \"state=down\"}]}"))
+        .containsExactly("network_device_views[1].name: duplicate");
+    assertThat(
+            details(
+                "{\"network_device_views\": [{\"name\": \"a\", \"query\": \""
+                    + "q".repeat(301)
+                    + "\"}]}"))
+        .containsExactly("network_device_views[0].query: invalid");
+    assertThat(details("{\"network_device_views\": [{\"name\": \"a\\u0007\", \"query\": \"\"}]}"))
+        .containsExactly("network_device_views[0].name: invalid");
+    assertThat(details("{\"network_device_views\": [{\"name\": \"a\", \"query\": 3}]}"))
+        .containsExactly("network_device_views[0].query: invalid");
+    // Ten views of the longest name and query stay under the 4 KiB of the whole object.
+    StringBuilder ten = new StringBuilder("{\"network_device_views\": [");
+    for (int i = 0; i < 10; i++) {
+      ten.append(i == 0 ? "" : ",")
+          .append("{\"name\": \"")
+          .append(String.valueOf(i).repeat(40))
+          .append("\", \"query\": \"")
+          .append("q".repeat(300))
+          .append("\"}");
+    }
+    UserPreferences full = d.apply(json(ten + "]}"));
+    assertThat(full.networkDeviceViews()).hasSize(10);
+    assertThat(full.toJson().length()).isLessThan(UserPreferences.MAX_BYTES);
+    // A hand-edited stored list that is out of range keeps the default (no views).
+    assertThat(
+            UserPreferences.fromStored(
+                    "{\"network_device_views\": [{\"name\": \"\", \"query\": \"\"}]}")
+                .networkDeviceViews())
+        .isEmpty();
   }
 }

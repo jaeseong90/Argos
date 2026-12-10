@@ -42,6 +42,7 @@ import { useFormat } from '../../i18n/format';
 import { useAuthStore } from '../../state/authStore';
 import { useCan } from '../../state/permissions';
 
+import { DatabaseEntryText } from './DatabaseEntryText';
 import {
   charCount,
   countByType,
@@ -296,6 +297,8 @@ function EntryText({ entry }: { readonly entry: IncidentTimelineEntry }) {
           {t('incidents:timeline.entry.command', { kind: entry.kind, status: entry.status ?? '' })}
         </span>
       );
+    case 'database':
+      return <DatabaseEntryText entry={entry} />;
     case 'evidence':
       return (
         <span>

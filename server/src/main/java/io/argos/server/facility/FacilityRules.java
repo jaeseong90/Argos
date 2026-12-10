@@ -46,7 +46,7 @@ public final class FacilityRules {
   public static final Set<String> NUMBERINGS = Set.of("bottom_up", "top_down");
   public static final Set<String> FACINGS = Set.of("N", "E", "S", "W");
   public static final Set<String> STRUCTURE_KINDS =
-      Set.of("aisle", "door", "ups", "cooling", "pillar", "pdu", "other");
+      Set.of("aisle", "wall", "door", "ups", "cooling", "pillar", "pdu", "other");
   public static final Set<String> FACES = Set.of("front", "rear", "full");
   public static final Set<String> ITEM_KINDS =
       Set.of("device", "patch_panel", "blank", "pdu", "other");

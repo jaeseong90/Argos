@@ -69,8 +69,8 @@ describe('T-UI-ndm-39 the network devices of a team', () => {
     expect(query?.get('team')).toBe('Network ops');
     expect(query?.get('limit')).toBe('1');
     const link = screen.getByTestId('team-network-devices-link');
-    expect(link).toHaveAttribute('href', '/network?team=Network%20ops');
-    expect(teamDevicesPath('a&b=c')).toBe('/network?team=a%26b%3Dc');
+    expect(link).toHaveAttribute('href', '/network/devices?team=Network%20ops');
+    expect(teamDevicesPath('a&b=c')).toBe('/network/devices?team=a%26b%3Dc');
     // Read only: no control changes a device's teams here.
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
@@ -101,7 +101,7 @@ describe('T-UI-ndm-39 the network devices of a team', () => {
     );
     const { container } = renderDevices(XSS);
     const link = await screen.findByTestId('team-network-devices-link', {}, FIND);
-    expect(link).toHaveAttribute('href', `/network?team=${encodeURIComponent(XSS)}`);
+    expect(link).toHaveAttribute('href', `/network/devices?team=${encodeURIComponent(XSS)}`);
     expect(link.textContent).toContain(XSS);
     expect(findInjectedMarkup(container)).toEqual([]);
   });

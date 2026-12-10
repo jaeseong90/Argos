@@ -36,6 +36,11 @@ import org.jspecify.annotations.Nullable;
  *       one, else the member stays {@code one_side}.
  *   <li>Members between the same two nodes form one link (parallel links, LAG members), with the
  *       worst member status, in the order down, high_util, ok, unknown.
+ *   <li>A manual link (docs/26 section 3.3) between two devices in scope is one more member ({@code
+ *       manual}), unless an observation already joins the two devices on the interfaces it names
+ *       (any interface of an end it does not name): the observation wins and the manual link is
+ *       {@code observed}. Its status comes from the interfaces it names ({@code unknown} without a
+ *       monitored one).
  *   <li>At most {@value #MAX_DEVICES} devices, {@value #MAX_UNMANAGED} unmanaged nodes and {@value
  *       #MAX_LINKS} links, cut by name ({@code truncated}).
  * </ul>
@@ -160,7 +165,53 @@ public final class TopologyGraph {
       List<UUID[]> dependencies,
       boolean includeUnmanaged,
       boolean includeDependencies,
-      int utilThreshold) {}
+      int utilThreshold,
+      List<ManualLink> manualLinks) {
+
+    /** Without manual links. */
+    public Input(
+        List<Device> devices,
+        Set<UUID> hidden,
+        Set<UUID> hiddenInScope,
+        Map<UUID, List<Iface>> interfaces,
+        List<Neighbor> neighbors,
+        List<UUID[]> dependencies,
+        boolean includeUnmanaged,
+        boolean includeDependencies,
+        int utilThreshold) {
+      this(
+          devices,
+          hidden,
+          hiddenInScope,
+          interfaces,
+          neighbors,
+          dependencies,
+          includeUnmanaged,
+          includeDependencies,
+          utilThreshold,
+          List.of());
+    }
+  }
+
+  /**
+   * A link an operator drew (docs/26 section 3.4).
+   *
+   * @param id its id
+   * @param a the first device
+   * @param aBasis the interface identity basis on the first device, or null
+   * @param aName the interface name chosen on the first device, or null
+   * @param b the second device
+   * @param bBasis the interface identity basis on the second device, or null
+   * @param bName the interface name chosen on the second device, or null
+   */
+  public record ManualLink(
+      UUID id,
+      UUID a,
+      @Nullable String aBasis,
+      @Nullable String aName,
+      UUID b,
+      @Nullable String bBasis,
+      @Nullable String bName) {}
 
   /**
    * An unmanaged node.
@@ -196,8 +247,9 @@ public final class TopologyGraph {
    * @param status its status
    * @param bothSides both devices report it
    * @param stale every observer's neighbour table is stale
-   * @param protocols lldp and/or cdp
+   * @param protocols lldp and/or cdp, or manual
    * @param lastSeen the latest neighbour row time
+   * @param manualLinkId the manual link it is, or null (an observation)
    */
   public record Member(
       String id,
@@ -207,7 +259,14 @@ public final class TopologyGraph {
       boolean bothSides,
       boolean stale,
       List<String> protocols,
-      @Nullable Instant lastSeen) {}
+      @Nullable Instant lastSeen,
+      @Nullable UUID manualLinkId) {
+
+    /** Whether an operator drew it. */
+    public boolean manual() {
+      return manualLinkId != null;
+    }
+  }
 
   /**
    * A link: the members between two nodes.
@@ -217,12 +276,13 @@ public final class TopologyGraph {
    * @param b the second node id
    * @param members the members by the first end's interface
    * @param status the worst member status
-   * @param bothSides every member is reported by both devices
-   * @param stale every member is stale
+   * @param bothSides every observed member is reported by both devices
+   * @param stale every observed member is stale
    * @param membersDown members whose status is down
    * @param speedBps the highest end speed, or null
    * @param utilizationPercent the highest end utilisation, or null
-   * @param protocols lldp and/or cdp
+   * @param protocols lldp and/or cdp, and manual
+   * @param manualLinks the manual links between the two nodes (those an observation wins included)
    */
   public record Link(
       String id,
@@ -235,7 +295,19 @@ public final class TopologyGraph {
       int membersDown,
       @Nullable Long speedBps,
       @Nullable Double utilizationPercent,
-      List<String> protocols) {}
+      List<String> protocols,
+      int manualLinks) {
+
+    /** Whether every member is a manual link. */
+    public boolean manual() {
+      for (Member m : members) {
+        if (!m.manual()) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
 
   /**
    * The graph.
@@ -246,6 +318,7 @@ public final class TopologyGraph {
    * @param dependencies child node id, parent node id
    * @param hiddenDevices hidden devices of the scope or linked to its devices
    * @param truncated a limit cut nodes or links
+   * @param manualObserved per manual link between two drawn devices: whether an observation wins
    */
   public record Result(
       List<Device> devices,
@@ -253,7 +326,8 @@ public final class TopologyGraph {
       List<Link> links,
       List<String[]> dependencies,
       int hiddenDevices,
-      boolean truncated) {}
+      boolean truncated,
+      Map<UUID, Boolean> manualObserved) {}
 
   /** The unmanaged node id of a chassis id. */
   public static String unmanagedId(String chassisId) {
@@ -348,6 +422,49 @@ public final class TopologyGraph {
       d.observe(local, n);
     }
     mergeUnresolved(drafts, byId);
+    Map<UUID, Boolean> manualObserved = new LinkedHashMap<>();
+    Map<String, Integer> manualByPair = new HashMap<>();
+    Map<UUID, List<Neighbor>> rowsByDevice = new HashMap<>();
+    if (!in.manualLinks().isEmpty()) {
+      for (Neighbor n : in.neighbors()) {
+        rowsByDevice.computeIfAbsent(n.deviceId(), k -> new ArrayList<>()).add(n);
+      }
+    }
+    for (ManualLink ml : in.manualLinks()) {
+      Device a = byId.get(ml.a());
+      Device b = byId.get(ml.b());
+      if (a == null || b == null) {
+        if (a != null && in.hidden().contains(ml.b())) {
+          hiddenLinked.add(ml.b());
+        } else if (b != null && in.hidden().contains(ml.a())) {
+          hiddenLinked.add(ml.a());
+        }
+        continue;
+      }
+      if (a.id().equals(b.id())) {
+        continue;
+      }
+      manualByPair.merge(pairKey(a.nodeId(), b.nodeId()), 1, Integer::sum);
+      boolean observed =
+          observed(
+              ml,
+              rowsByDevice.getOrDefault(a.id(), List.of()),
+              rowsByDevice.getOrDefault(b.id(), List.of()),
+              in.interfaces());
+      manualObserved.put(ml.id(), observed);
+      if (observed) {
+        continue;
+      }
+      Iface ia = byBasis(in.interfaces().get(a.id()), ml.aBasis());
+      Iface ib = byBasis(in.interfaces().get(b.id()), ml.bBasis());
+      End ea = new End(a.nodeId(), ia != null ? ia.name() : ml.aName(), ia);
+      End eb = new End(b.nodeId(), ib != null ? ib.name() : ml.bName(), ib);
+      String key = "manual:" + ml.id();
+      Draft d = new Draft(key, key + "#a", ea, key + "#b", eb);
+      d.manualLinkId = ml.id();
+      d.protocols.add("manual");
+      drafts.put(key, d);
+    }
     // Unmanaged nodes: cut by name.
     List<Unmanaged> nodesU = new ArrayList<>(unmanaged.values());
     nodesU.sort(
@@ -375,8 +492,8 @@ public final class TopologyGraph {
       byPair.computeIfAbsent(pair, k -> new ArrayList<>()).add(m);
     }
     List<Link> links = new ArrayList<>();
-    for (List<Member> members : byPair.values()) {
-      links.add(link(members));
+    for (Map.Entry<String, List<Member>> e : byPair.entrySet()) {
+      links.add(link(e.getValue(), manualByPair.getOrDefault(e.getKey(), 0)));
     }
     links.sort(
         Comparator.comparing((Link l) -> names.get(l.a()).toLowerCase(Locale.ROOT))
@@ -421,7 +538,69 @@ public final class TopologyGraph {
     }
     Set<UUID> hidden = new HashSet<>(in.hiddenInScope());
     hidden.addAll(hiddenLinked);
-    return new Result(devices, nodesU, links, deps, hidden.size(), truncated);
+    return new Result(
+        devices, nodesU, links, deps, hidden.size(), truncated, Map.copyOf(manualObserved));
+  }
+
+  /**
+   * Whether an LLDP or CDP observation joins the two devices of a manual link on the interfaces it
+   * names (any interface of an end it does not name): a neighbour row of either device whose remote
+   * end is the other device, its local interface and the remote port resolved to interfaces by
+   * ifIndex and by ifName or ifDescr. An observation wins over the manual link (docs/26 section
+   * 3.3).
+   *
+   * @param ml the manual link
+   * @param rowsOfA the neighbour rows the first device reports
+   * @param rowsOfB the neighbour rows the second device reports
+   * @param interfaces the interfaces by device
+   */
+  public static boolean observed(
+      ManualLink ml,
+      List<Neighbor> rowsOfA,
+      List<Neighbor> rowsOfB,
+      Map<UUID, List<Iface>> interfaces) {
+    return seenFrom(ml.a(), ml.aBasis(), ml.b(), ml.bBasis(), rowsOfA, interfaces)
+        || seenFrom(ml.b(), ml.bBasis(), ml.a(), ml.aBasis(), rowsOfB, interfaces);
+  }
+
+  private static boolean seenFrom(
+      UUID local,
+      @Nullable String localBasis,
+      UUID remote,
+      @Nullable String remoteBasis,
+      List<Neighbor> rows,
+      Map<UUID, List<Iface>> interfaces) {
+    for (Neighbor n : rows) {
+      if (!local.equals(n.deviceId()) || !remote.equals(n.matched())) {
+        continue;
+      }
+      if (localBasis != null) {
+        Iface i = byIndex(interfaces.get(local), n.localIfIndex());
+        if (i == null || !localBasis.equals(i.basis())) {
+          continue;
+        }
+      }
+      if (remoteBasis != null) {
+        Iface i = byPort(interfaces.get(remote), n.portId());
+        if (i == null || !remoteBasis.equals(i.basis())) {
+          continue;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private static @Nullable Iface byBasis(@Nullable Collection<Iface> ifs, @Nullable String basis) {
+    if (ifs == null || basis == null) {
+      return null;
+    }
+    for (Iface i : ifs) {
+      if (basis.equals(i.basis())) {
+        return i;
+      }
+    }
+    return null;
   }
 
   /**
@@ -482,7 +661,7 @@ public final class TopologyGraph {
     }
   }
 
-  private static Link link(List<Member> members) {
+  private static Link link(List<Member> members, int manualLinks) {
     members.sort(
         Comparator.comparingLong(
                 (Member m) -> m.a().info() == null ? Long.MAX_VALUE : m.a().info().ifIndex())
@@ -490,6 +669,7 @@ public final class TopologyGraph {
     Status worst = Status.UNKNOWN;
     boolean both = true;
     boolean stale = true;
+    boolean observed = false;
     int down = 0;
     Long speed = null;
     Double util = null;
@@ -498,8 +678,11 @@ public final class TopologyGraph {
       if (m.status().compareTo(worst) < 0) {
         worst = m.status();
       }
-      both &= m.bothSides();
-      stale &= m.stale();
+      if (!m.manual()) {
+        observed = true;
+        both &= m.bothSides();
+        stale &= m.stale();
+      }
       if (m.status() == Status.DOWN) {
         down++;
       }
@@ -523,16 +706,17 @@ public final class TopologyGraph {
         b,
         List.copyOf(members),
         worst,
-        both,
-        stale,
+        observed && both,
+        observed && stale,
         down,
         speed,
         util,
-        List.copyOf(protocols));
+        List.copyOf(protocols),
+        manualLinks);
   }
 
   /** The status of a member from its ends (docs/25 2.1, in priority order). */
-  static Status status(End a, End b, int threshold) {
+  public static Status status(End a, End b, int threshold) {
     boolean watched = false;
     boolean high = false;
     for (End e : List.of(a, b)) {
@@ -628,6 +812,7 @@ public final class TopologyGraph {
     final Map<String, Boolean> observers = new LinkedHashMap<>();
     final Set<String> protocols = new TreeSet<>();
     @Nullable Instant lastSeen;
+    @Nullable UUID manualLinkId;
 
     Draft(String key, String localKey, End localEnd, String remoteKey, End remoteEnd) {
       this.key = key;
@@ -682,7 +867,8 @@ public final class TopologyGraph {
           both,
           stale,
           List.copyOf(protocols),
-          lastSeen);
+          lastSeen,
+          manualLinkId);
     }
   }
 }

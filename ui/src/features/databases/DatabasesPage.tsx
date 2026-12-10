@@ -56,11 +56,14 @@ import { useApps } from '../../routes/TopBar';
 import { useCan } from '../../state/permissions';
 import { useTeamFilter } from '../../state/teamFilter';
 import { DatabasesQ } from '../../state/urlState';
-import { useClock } from '../../state/useTimeRange';
+import { useClock, useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { formatPercent } from '../../utils/format';
 import { MISSING_DASH } from '../../utils/missing';
 
+import { areaScopeOf } from './area/areaScope';
+import { FleetOverview, type FleetStatusFilter } from './area/FleetOverview';
+import { LoadSparkline } from './area/LoadSparkline';
 import {
   isWriterRole,
   nestClusters,
@@ -73,7 +76,7 @@ import {
   connectionUsage,
   hasTag,
   LIST_SUMMARY_MAX,
-  LIST_SUMMARY_WINDOW_MS,
+  listDefaultOrder,
   loadByGroup,
   loadTotal,
   tagOptions,
@@ -123,6 +126,14 @@ const COLLECTION_CAP = {
   unknown: 'unknown',
 } as const;
 
+/** The alert column's order: critical, warning, none. */
+function alertRank(row: DbmSummaryRow): number {
+  if (row.alerts_firing === 0) {
+    return 0;
+  }
+  return row.alert_severity === 'critical' ? 2 : 1;
+}
+
 /** The admin screen of monitoring targets (ADR-0011 C-295 (4)). */
 export const INTEGRATIONS_PATH = '/admin/integrations';
 
@@ -135,6 +146,7 @@ export function DatabasesPage() {
   const canManage = useCan('integrations.manage');
   const { apps } = useApps();
   const now = useClock(30_000);
+  const time = useTimeRange();
   const q = state.q === undefined ? null : String(state.q);
   // Clusters start closed; the open ones and the column sort stay while the screen is open.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -205,7 +217,7 @@ export function DatabasesPage() {
   const usedBy = useUsedBy(base);
   // The calling-application filter keeps the rows whose services are read and include it; rows
   // still loading or beyond the looked-up ones are left out (and a notice says so).
-  const rows = useMemo(() => {
+  const byCaller = useMemo(() => {
     if (caller === null) {
       return base;
     }
@@ -242,10 +254,9 @@ export function DatabasesPage() {
         .map((row) => row.id),
     [base],
   );
-  const summaryRange = useMemo(() => {
-    const to = Math.floor(now / 60_000) * 60_000;
-    return { from: to - LIST_SUMMARY_WINDOW_MS, to };
-  }, [now]);
+  // The list follows the global time range (docs/26 §2.1.1); the "now" columns are the newest
+  // points whatever the range.
+  const summaryRange = time.queryRange;
   const summary = useDbmSummary(summaryIds, summaryRange, summaryIds.length > 0);
   const summaryById = useMemo(() => {
     const out = new Map<string, DbmSummaryRow>();
@@ -257,13 +268,46 @@ export function DatabasesPage() {
     for (const row of summaryById.values()) max = Math.max(max, loadTotal(loadByGroup(row)) ?? 0);
     return max > 0 ? max : null;
   }, [summaryById]);
+  const trendScale = useMemo(() => {
+    let max = 0;
+    for (const row of summaryById.values()) {
+      for (const v of row.load_trend) {
+        if (v !== null) {
+          max = Math.max(max, v);
+        }
+      }
+    }
+    return max;
+  }, [summaryById]);
+  // The status band's filter (docs/26 §2.1.1): a summary status, or the unmonitored rows.
+  const statusFilter: FleetStatusFilter = state.status;
+  const rows = useMemo(
+    () =>
+      statusFilter === 'all'
+        ? byCaller
+        : byCaller.filter((row) =>
+            statusFilter === 'unmonitored'
+              ? row.monitoring === 'unmonitored'
+              : row.monitoring === 'monitored' && summaryById.get(row.id)?.status === statusFilter,
+          ),
+    [byCaller, statusFilter, summaryById],
+  );
+  const fleetScope = useMemo(
+    () => areaScopeOf({ vendor, tag: state.tag, caller: state.caller }, team.param),
+    [vendor, state.tag, state.caller, team.param],
+  );
   const showSummary = summaryIds.length > 0;
   // The role column when a monitored instance reports a role or a cluster is listed.
   const showRole =
     base.some((row) => row.memberCount > 0) ||
     [...summaryById.values()].some((row) => row.replication_role !== null);
   const summaryFailed = summary.isError && !notOffered(summary.error);
-  const filtered = vendor !== 'all' || monitoring !== 'all' || tag !== null || caller !== null;
+  const filtered =
+    vendor !== 'all' ||
+    monitoring !== 'all' ||
+    tag !== null ||
+    caller !== null ||
+    statusFilter !== 'all';
   const searched = q !== null;
 
   const screenState: 'loading' | 'error' | 'empty' | 'ready' =
@@ -453,7 +497,94 @@ export function DatabasesPage() {
 
   function summaryColumns(): DataTableColumn<ListRow>[] {
     const of = (row: ListRow): DbmSummaryRow | undefined => summaryById.get(row.id);
+    const seconds = (v: number | null | undefined) =>
+      v === null || v === undefined ? (
+        <span className="db-muted">{MISSING_DASH}</span>
+      ) : (
+        <span className="dbm-num">{format.duration(v * 1000)}</span>
+      );
     return [
+      {
+        id: 'alerts',
+        header: t('dbm:list.col.alerts'),
+        value: (row) => {
+          const s = of(row);
+          return s === undefined ? null : alertRank(s) * 1000 + s.alerts_firing;
+        },
+        sortable: true,
+        width: 150,
+        render: (row) => {
+          const s = of(row);
+          if (s === undefined || s.alerts_firing === 0) {
+            return <span className="db-muted">{MISSING_DASH}</span>;
+          }
+          const severity = s.alert_severity === 'critical' ? 'critical' : 'warn';
+          const label = t('dbm:list.alertsFiring', {
+            count: s.alerts_firing,
+            severity: t(`dbm:area.severity.${severity}`),
+          });
+          const href = hrefWithState(databasePath(row.id), state);
+          return (
+            <Link
+              className={`pill pill--${severity === 'critical' ? 'down' : 'warn'}`}
+              to={
+                s.alert_event_id === null
+                  ? href
+                  : `${href}${href.includes('?') ? '&' : '?'}alert=${encodeURIComponent(s.alert_event_id)}`
+              }
+              data-testid="db-alerts"
+              data-severity={severity}
+            >
+              {label}
+            </Link>
+          );
+        },
+      },
+      {
+        id: 'running',
+        header: t('dbm:list.col.longestRunning'),
+        value: (row) => of(row)?.longest_running_seconds ?? null,
+        sortable: true,
+        width: COLUMN_WIDTH.number + 20,
+        render: (row) => seconds(of(row)?.longest_running_seconds),
+      },
+      {
+        id: 'blocking',
+        header: t('dbm:list.col.longestBlocking'),
+        value: (row) => of(row)?.longest_blocking_seconds ?? null,
+        sortable: true,
+        width: COLUMN_WIDTH.number + 20,
+        render: (row) => {
+          const v = of(row)?.longest_blocking_seconds;
+          return v === null || v === undefined || v <= 0 ? (
+            <span className="db-muted">{MISSING_DASH}</span>
+          ) : (
+            <span className="dbm-num dbm-num--warn" data-testid="db-blocking">
+              {format.duration(v * 1000)}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'lag',
+        header: t('dbm:list.col.lag'),
+        value: (row) => of(row)?.replication_lag_seconds ?? null,
+        sortable: true,
+        width: COLUMN_WIDTH.number + 10,
+        render: (row) => seconds(of(row)?.replication_lag_seconds),
+      },
+      {
+        id: 'trend',
+        header: t('dbm:list.col.trend'),
+        value: () => null,
+        width: 110,
+        render: (row) =>
+          row.monitoring === 'monitored' ? (
+            <LoadSparkline values={of(row)?.load_trend ?? []} max={trendScale} />
+          ) : (
+            <span className="db-muted">{MISSING_DASH}</span>
+          ),
+      },
       {
         id: 'load',
         header: t('dbm:list.col.load'),
@@ -571,7 +702,11 @@ export function DatabasesPage() {
       plain,
       expanded,
       column === undefined || sortSpec === null
-        ? null
+        ? (a, b) =>
+            listDefaultOrder(
+              { monitoring: a.monitoring, summary: summaryById.get(a.id), name: a.name },
+              { monitoring: b.monitoring, summary: summaryById.get(b.id), name: b.name },
+            )
         : valueComparator<ListRow>(column.value, sortSpec.desc, compareCellValues),
     );
   }
@@ -657,7 +792,14 @@ export function DatabasesPage() {
   const clearFilters = (): void => {
     setTyped('');
     set(
-      { q: undefined, vendor: 'all', monitoring: 'all', tag: undefined, caller: undefined },
+      {
+        q: undefined,
+        vendor: 'all',
+        monitoring: 'all',
+        tag: undefined,
+        caller: undefined,
+        status: 'all',
+      },
       { replace: false },
     );
   };
@@ -686,6 +828,18 @@ export function DatabasesPage() {
           ) : undefined
         }
       />
+      {screenState === 'ready' && counts.monitored > 0 && (
+        <FleetOverview
+          scope={fleetScope}
+          range={time.queryRange}
+          enabled={team.ready}
+          status={statusFilter}
+          onStatus={(next) => {
+            set({ status: next }, { replace: false });
+          }}
+          unmonitored={hasMore ? null : counts.unmonitored}
+        />
+      )}
       {screenState === 'ready' && loaded.length > 0 && (
         <p className="db-summary" data-testid="db-summary">
           <span>{t('databases:list.summary.total', { count: loaded.length })}</span>

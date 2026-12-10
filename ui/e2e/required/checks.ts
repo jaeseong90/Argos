@@ -32,10 +32,14 @@ import { ACTIVE_CHECKS } from './activeChecks';
 import { ADMIN_CHECKS } from './adminChecks';
 import { ALERTS_CHECKS } from './alertsChecks';
 import { DASHBOARD_CHECKS } from './dashboardChecks';
+import { DBM_ANALYSIS_CHECKS } from './dbmAnalysisChecks';
+import { DBM_AREA_CHECKS } from './dbmAreaChecks';
 import { DBM_CHECKS } from './dbmChecks';
 import { DUMPS_CHECKS } from './dumpsChecks';
+import { FACILITY_V2_CHECKS } from './facilityV2Checks';
 import { INSTANCE_CHECKS } from './instanceChecks';
 import { NDM_CHECKS } from './ndmChecks';
+import { NETWORK_AREA_CHECKS } from './networkAreaChecks';
 import { OVERVIEW_CHECKS } from './overviewChecks';
 import { SEARCH_CHECKS } from './searchChecks';
 import { STATS_CHECKS } from './statsChecks';
@@ -61,7 +65,17 @@ const MINUTE = 60_000;
 
 /** Clicks the side-menu link of screen `id` (side-menu-<id>) and waits for its path. */
 export async function menuTo(page: Page, id: string, pathSuffix: string): Promise<void> {
-  await page.getByTestId(`side-menu-${id}`).click();
+  const item = page.getByTestId(`side-menu-${id}`);
+  // Only the current area shows its items (ADR-0011 C-325): open another area from its heading.
+  if (!(await item.isVisible())) {
+    const area = await item.evaluate(
+      (el) => el.closest('[data-area]')?.getAttribute('data-area') ?? null,
+    );
+    if (area !== null) {
+      await page.getByTestId(`side-menu-fold-${area}`).click();
+    }
+  }
+  await item.click();
   await expectUrl(page, (s) => s.path.endsWith(pathSuffix), `navigated to …${pathSuffix}`);
 }
 
@@ -385,6 +399,14 @@ export const CHECKS: Readonly<Record<string, Check>> = {
   // The topology and facility views (ADR-0011 C-322): docs/05 §2.13 and §2.14 (proposed), docs/25.
   ...TOPOLOGY_CHECKS,
   ...FACILITY_CHECKS,
+  // The facility edit sessions (ADR-0011 C-328): items 2.14-9 and 2.14-10.
+  ...FACILITY_V2_CHECKS,
   // The database monitoring screens (ADR-0011 C-306 and C-323): docs/21 §8.
   ...DBM_CHECKS,
+  // The database monitoring area (ADR-0011 C-326): required/dbm-area.yaml.
+  ...DBM_AREA_CHECKS,
+  // DB-ANALYSIS (ADR-0011 C-326): changes, analysis, recommendations and one database's P1 additions.
+  ...DBM_ANALYSIS_CHECKS,
+  // The network area (ADR-0011 C-327): required/network-area.yaml.
+  ...NETWORK_AREA_CHECKS,
 };

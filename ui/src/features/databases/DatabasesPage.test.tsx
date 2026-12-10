@@ -10,7 +10,7 @@
 // Requirements (test/README.md §5): { type: 'req', description: 'C-293' }, { type: 'req', description: 'SEC-60' }
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   envelope,
@@ -41,6 +41,11 @@ import {
   relation,
   serviceRef,
 } from './testing/fixtures';
+
+// The area overview above the list draws its load chart with uPlot (ADR-0011 C-326).
+await vi.hoisted(async () => {
+  (await import('../../charts/testing/uplotDom')).installUplotDom();
+});
 
 let stub: ApiStub;
 const FIND = { timeout: 5000 };
@@ -187,7 +192,7 @@ describe('T-UI-153 database list states', () => {
     }, FIND);
   });
 
-  it('T-UI-153 data: vendor, address, monitoring state, used by and last seen, by name', async () => {
+  it('T-UI-153 data: vendor, address, monitoring state, used by and last seen, in the default order', async () => {
     stub.on('GET /api/v1/entities', () => envelope(ROWS));
     stub.on('POST /api/v1/metrics/query', () =>
       envelope(healthAnswer([['pg-orders:5432', [0, 0, 2]]])),
@@ -205,11 +210,12 @@ describe('T-UI-153 database list states', () => {
     await waitFor(() => {
       expect(page).toHaveAttribute('data-state', 'ready');
     }, FIND);
-    // Sorted by name: billing-db, orders-db, reports-db.
+    // The default order (docs/26 §2.1.1, ADR-0011 C-326; listDefaultOrder, T-UI-493): monitored
+    // databases before unmonitored ones, then the name: orders-db, then billing-db and reports-db.
     const ids = [...document.querySelectorAll<HTMLElement>('[data-entity-id]')].map(
       (row) => row.dataset.entityId,
     );
-    expect(ids).toEqual([DB_BILLING, DB_ORDERS, DB_REPORTS]);
+    expect(ids).toEqual([DB_ORDERS, DB_BILLING, DB_REPORTS]);
     const orders = rowOf(DB_ORDERS);
     expect(within(orders).getByTestId('db-row-link')).toHaveAttribute(
       'href',

@@ -398,6 +398,58 @@
   line-height: 16px;
 }
 
+/* A folded area (docs/26 §1, ADR-0011 C-325): its heading is a row like an item (28px, the area's
+   icon, its name in the item font, its status badge and a right chevron), so the areas other than
+   the current one read as a short list of places to go. */
+.side-menu__heading--folded {
+  padding: 0 var(--space-2);
+  color: var(--color-ink-text);
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: inherit;
+}
+
+.side-menu__heading--folded .side-menu__fold {
+  justify-content: flex-start;
+  gap: 10px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+}
+
+.side-menu__heading--folded .side-menu__fold:hover {
+  background: var(--color-ink-hover);
+}
+
+.side-menu__heading--folded .side-menu__fold:hover .side-menu__icon {
+  color: var(--color-ink-text-strong);
+}
+
+.side-menu__heading--folded .side-menu__fold:focus-visible {
+  outline-offset: -2px;
+}
+
+.side-menu__fold-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-menu__heading--folded .side-menu__badge {
+  margin-left: auto;
+}
+
+.side-menu__heading--folded .side-menu__fold-mark {
+  flex: none;
+  margin-left: auto;
+}
+
+.side-menu__heading--folded .side-menu__badge + .side-menu__fold-mark {
+  margin-left: var(--space-2);
+}
+
 /* `hidden` must win over the flex display (a folded group shows no items). */
 .side-menu__list[hidden] {
   display: none;

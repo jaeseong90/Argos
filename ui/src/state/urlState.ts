@@ -1165,35 +1165,192 @@ export const DatabasesQ = {
   tag: textField('tag'),
   /** An application calling the database, by id (ADR-0011 C-306). */
   caller: stringField('caller', z.string().regex(/^[1-9]\d{0,9}$/)),
+  /** The status band's filter (docs/26 §2.1.1, ADR-0011 C-326). */
+  status: enumField(
+    'status',
+    ['all', 'critical', 'warning', 'ok', 'collection_failed', 'unmonitored'],
+    'all',
+  ),
 } as const satisfies UrlSchema;
 
 export type DatabasesState = UrlStateOf<typeof DatabasesQ>;
 
 /**
- * The tabs of one database `/databases/:entityId` (docs/21 §8 (2), ADR-0011 C-293): overview (load
- * by wait group, connections, throughput, latency), top queries, active sessions (now or a past
- * snapshot, the lock chains), the sample explorer, blocking summary, wait events, engine metrics,
- * plans, deadlocks (SQL Server), calling services, server settings, recommendations, events (role
- * changes, plan cost changes; ADR-0011 C-323) and collection status.
+ * The scope of the Database Monitoring area screens (docs/26 §2.1, ADR-0011 C-326): engine, tag,
+ * calling application, cluster and one database (the team is the shell's team filter). The same
+ * keys on the overview, live sessions and queries screens, so a scope carries between them.
+ */
+const DatabaseAreaScopeQ = {
+  vendor: DatabasesQ.vendor,
+  tag: DatabasesQ.tag,
+  caller: DatabasesQ.caller,
+  cluster: stringField('cluster', z.string().regex(/^[1-9]\d{0,19}$/)),
+  db: stringField('db', z.string().regex(/^[1-9]\d{0,19}$/)),
+} as const satisfies UrlSchema;
+
+/** Live sessions across the databases `/databases/live` (docs/26 §2.1.2). */
+export const DatabasesLiveQ = {
+  ...CommonQ,
+  ...DatabaseAreaScopeQ,
+  /** A past point: each database's newest snapshot at or before it (absent: now). */
+  at: instantField('at'),
+} as const satisfies UrlSchema;
+
+export type DatabasesLiveState = UrlStateOf<typeof DatabasesLiveQ>;
+
+/** The query statistics of every database `/databases/queries` (docs/26 §2.1.3). */
+export const DatabasesQueriesQ = {
+  ...CommonQ,
+  ...DatabaseAreaScopeQ,
+  view: enumField('view', ['metrics', 'samples'], 'metrics'),
+  q: textField('q'),
+  database: textField('database'),
+  user: textField('user'),
+  /** Up to three of engine, db, database, user (the grouped view). */
+  group: stringField('group', z.string().regex(/^[a-z]{1,16}(,[a-z]{1,16}){0,2}$/)),
+  /** One row per query and database ("by database"). */
+  split: flagField('split'),
+  /** The samples view's filters (the sample explorer's keys of DatabaseQ) and its order. */
+  wait: enumField(
+    'wait',
+    ['all', 'none', 'cpu', 'io', 'lock', 'commit_log', 'network', 'other'],
+    'all',
+  ),
+  sstate: enumField('sstate', ['all', 'active', 'idle_in_transaction', 'idle', 'other'], 'all'),
+  appname: textField('appname'),
+  client: textField('client'),
+  // QUERY_SIGNATURE_PATTERN, spelled out: that constant is declared further down the module.
+  sig: stringField('sig', z.string().regex(/^(0|[1-9]\d{0,19}|[0-9a-f]{16})$/)),
+  ssort: enumField('ssort', ['ts', 'elapsed'], 'ts'),
+} as const satisfies UrlSchema;
+
+export type DatabasesQueriesState = UrlStateOf<typeof DatabasesQueriesQ>;
+
+// DB-ANALYSIS (docs/26 §2.1.4 to §2.1.6, ADR-0011 C-326): changes and events, analysis and
+// comparison, recommendations.
+
+/** The event types of the changes screen (the server's DbmFleetEvent types). */
+export const DATABASE_EVENT_TYPES = [
+  'role_change',
+  'plan_cost_change',
+  'aws_event',
+  'setting_change',
+  'deadlock',
+  'collection_status',
+  'deploy',
+  'alert',
+] as const;
+
+/** Changes and events of every database `/databases/events` (docs/26 §2.1.4). */
+export const DatabasesEventsQ = {
+  ...CommonQ,
+  ...DatabaseAreaScopeQ,
+  type: enumField('type', ['all', ...DATABASE_EVENT_TYPES], 'all'),
+  sev: enumField('sev', ['all', 'critical', 'warning', 'info'], 'all'),
+} as const satisfies UrlSchema;
+
+export type DatabasesEventsState = UrlStateOf<typeof DatabasesEventsQ>;
+
+/**
+ * Analysis and comparison `/databases/analysis` (docs/26 §2.1.5): the day summary (`hour` picks an
+ * hour), the period comparison (base: the same time last week, yesterday, or from `bat` with the
+ * range's length) and the plan change history (`pc` = `<entity>:<signature>` opens the two plans).
+ */
+export const DatabasesAnalysisQ = {
+  ...CommonQ,
+  ...DatabaseAreaScopeQ,
+  view: enumField('view', ['day', 'compare', 'plans'], 'day'),
+  hour: instantField('hour'),
+  base: enumField('base', ['week', 'day', 'custom'], 'week'),
+  bat: instantField('bat'),
+  pc: stringField('pc', z.string().regex(/^[1-9]\d{0,19}:(0|[1-9]\d{0,19}|[0-9a-f]{16})$/)),
+} as const satisfies UrlSchema;
+
+export type DatabasesAnalysisState = UrlStateOf<typeof DatabasesAnalysisQ>;
+
+/** The recommendation kinds (the server's DbmRecommendationMonitor.KINDS). */
+export const DATABASE_RECOMMENDATION_KINDS = [
+  'long_running',
+  'high_impact_blocker',
+  'disk_queue_depth',
+  'low_storage',
+  'query_regression',
+  'missing_index',
+  'many_rows',
+  'temp_spill',
+  'unused_index',
+  'duplicate_index',
+] as const;
+
+/** Recommendations of every database `/databases/recommendations` (docs/26 §2.1.6). */
+export const DatabasesRecommendationsQ = {
+  ...CommonQ,
+  ...DatabaseAreaScopeQ,
+  rkind: enumField('rkind', ['all', ...DATABASE_RECOMMENDATION_KINDS], 'all'),
+  sev: enumField('sev', ['all', 'critical', 'warning', 'info'], 'all'),
+  rstate: enumField('rstate', ['open', 'resolved', 'all'], 'open'),
+} as const satisfies UrlSchema;
+
+export type DatabasesRecommendationsState = UrlStateOf<typeof DatabasesRecommendationsQ>;
+
+/**
+ * The tabs of one database `/databases/:entityId` (docs/26 §2.2, ADR-0011 C-326, before that
+ * docs/21 §8 (2), C-293): overview, sessions and locks (now or a past snapshot with the lock
+ * chains; the history of blocking and deadlocks), top queries, wait events, plan changes, the
+ * sample explorer, calling services, engine metrics, changes and events (role changes, plan cost
+ * changes, setting changes, deadlocks, cloud events), settings, recommendations and collection
+ * status.
  */
 export const DATABASE_TABS = [
   'overview',
+  'sessions',
   'queries',
-  'activity',
-  'samples',
-  'blocking',
   'waits',
-  'metrics',
-  'plans',
-  'deadlocks',
+  'plan-changes',
+  'samples',
   'callers',
+  'metrics',
+  'events',
   'settings',
   'recommendations',
-  'events',
   'collection',
 ] as const;
 
 export type DatabaseTab = (typeof DATABASE_TABS)[number];
+
+/**
+ * Database tab links from before the area round (docs/26 §2.2): the old tab names open the tab
+ * that replaced them (blocking and deadlocks the history view of sessions and locks); the loader
+ * then rewrites the URL to the canonical form, so a bookmark keeps working.
+ */
+const LEGACY_DATABASE_TABS: ReadonlyMap<
+  string,
+  { readonly tab: DatabaseTab; readonly view?: 'history'; readonly focus?: 'deadlocks' }
+> = new Map([
+  ['activity', { tab: 'sessions' }],
+  ['blocking', { tab: 'sessions', view: 'history' }],
+  ['deadlocks', { tab: 'sessions', view: 'history', focus: 'deadlocks' }],
+  ['plans', { tab: 'plan-changes' }],
+] as const);
+
+function legacyDatabaseTab(params: URLSearchParams) {
+  const values = params.getAll('tab');
+  return values.length === 1 ? LEGACY_DATABASE_TABS.get(values[0] ?? '') : undefined;
+}
+
+/** A field that reads an old spelling first (`legacy` returns undefined when there is none). */
+function withLegacy<T>(
+  field: UrlField<T>,
+  legacy: (params: URLSearchParams) => T | undefined,
+): UrlField<T> {
+  return {
+    ...field,
+    parse(params) {
+      const mapped = legacy(params);
+      return mapped === undefined ? field.parse(params) : ok(mapped);
+    },
+  };
+}
 
 /** A query signature (docs/21 §2: xxh3_64 of the normalised text, unsigned decimal or hex). */
 export const QUERY_SIGNATURE_PATTERN = /^(0|[1-9]\d{0,19}|[0-9a-f]{16})$/;
@@ -1208,14 +1365,16 @@ export const PLAN_SIGNATURE_PATTERN = /^[0-9A-Za-z_-]{1,64}$/;
 export const SAMPLE_ID_PATTERN = /^[0-9A-Za-z_.:,-]{1,128}$/;
 
 /**
- * One database `/databases/:entityId` (docs/15 §9.22, docs/21 §8): the tab, the activity snapshot
- * (`at`, absent = now with a 10-second refresh), the logical database and user filters of the
- * query and session lists, the text filter of the query list and the settings view (only the
- * values that differ from the default, or all of them).
+ * One database `/databases/:entityId` (docs/15 §9.22, docs/21 §8, docs/26 §2.2): the tab, the
+ * activity snapshot (`at`, absent = now with a 10-second refresh), the logical database and user
+ * filters of the query and session lists, the text filter of the query list and the settings view
+ * (only the values that differ from the default, or all of them). `view` is the sample explorer's
+ * view on the samples tab and `now` or `history` on the sessions tab; `focus=deadlocks` scrolls
+ * the history view to its deadlocks.
  */
 export const DatabaseQ = {
   ...CommonQ,
-  tab: enumField('tab', DATABASE_TABS, 'overview'),
+  tab: withLegacy(enumField('tab', DATABASE_TABS, 'overview'), (p) => legacyDatabaseTab(p)?.tab),
   at: instantField('at'),
   db: textField('db'),
   user: textField('user'),
@@ -1233,16 +1392,32 @@ export const DatabaseQ = {
   appname: textField('appname'),
   client: textField('client'),
   sig: stringField('sig', z.string().regex(QUERY_SIGNATURE_PATTERN)),
-  /** The sample explorer's view: list, count series, top values or elapsed percentiles. */
-  view: enumField('view', ['list', 'series', 'top', 'percentiles'], 'list'),
+  /**
+   * The sample explorer's view (list, count series, top values or elapsed percentiles), or the
+   * sessions tab's (now, the default, or history).
+   */
+  view: withLegacy(
+    enumField('view', ['list', 'series', 'top', 'percentiles', 'now', 'history'], 'list'),
+    (p) => (p.has('view') ? undefined : legacyDatabaseTab(p)?.view),
+  ),
+  /** What the sessions history view scrolls to (docs/26 §2.2). */
+  focus: withLegacy(enumField('focus', ['none', 'deadlocks'], 'none'), (p) =>
+    p.has('focus') ? undefined : legacyDatabaseTab(p)?.focus,
+  ),
   top: enumField(
     'top',
     ['wait_group', 'state', 'user', 'database', 'application', 'client', 'signature'],
     'signature',
   ),
   by: enumField('by', ['count', 'avg_elapsed', 'max_elapsed'], 'count'),
-  /** The events tab's type (ADR-0011 C-323). */
-  etype: enumField('etype', ['all', 'role_change', 'plan_cost_change', 'aws_event'], 'all'),
+  /** The events tab's type (ADR-0011 C-323; setting changes and deadlocks C-326). */
+  etype: enumField(
+    'etype',
+    ['all', 'role_change', 'plan_cost_change', 'setting_change', 'deadlock', 'aws_event'],
+    'all',
+  ),
+  /** The overview's previous-period overlay: same time yesterday or last week (C-326). */
+  cmp: enumField('cmp', ['none', 'day', 'week'], 'none'),
 } as const satisfies UrlSchema;
 
 export type DatabaseState = UrlStateOf<typeof DatabaseQ>;
@@ -1254,6 +1429,8 @@ export type DatabaseState = UrlStateOf<typeof DatabaseQ>;
 export const DatabaseQueryQ = {
   ...CommonQ,
   plan: stringField('plan', z.string().regex(PLAN_SIGNATURE_PATTERN)),
+  /** The previous-period comparison line: same time yesterday or last week (docs/26 §2.3). */
+  cmp: enumField('cmp', ['none', 'day', 'week'], 'none'),
 } as const satisfies UrlSchema;
 
 export type DatabaseQueryState = UrlStateOf<typeof DatabaseQueryQ>;

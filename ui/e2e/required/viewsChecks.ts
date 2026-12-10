@@ -30,6 +30,9 @@ import { expectShell } from '../fixtures/ui';
 import type { ApiSession } from '../stack/api';
 import { manifestDevice, type Role, type SeedManifest } from '../stack/manifest';
 
+// The editor helpers of the facility edit sessions (ADR-0011 C-328). That file uses the helpers
+// below too; both only call each other's functions (never read while the modules load).
+import { dragCells, openRoomEditor, saveOnce } from './facilityV2Checks';
 import {
   expectNoHorizontalScroll,
   expectNoInjection,
@@ -37,6 +40,9 @@ import {
   trackAnswers,
   type Answers,
 } from './ndmChecks';
+// The map tools' checks (ADR-0011 C-327). That file uses the helpers below; its checks are called
+// through (never read while this module loads), so the two may import each other.
+import { topologyEditorUndoLeave, topologyImpactEqualsApi } from './topologyV2Checks';
 
 /** The check context of checks.ts (structurally; this file does not import it). */
 export interface ViewsCheckContext {
@@ -620,6 +626,9 @@ export const TOPOLOGY_CHECKS: Readonly<Record<string, ViewsCheck>> = {
   topologyEditLayout,
   deviceLocationAndMap,
   topologyLayoutAndText,
+  // 2.13-8 and 2.13-9: the map tools (ADR-0011 C-327, required/topologyV2Checks.ts).
+  topologyImpactEqualsApi: (ctx) => topologyImpactEqualsApi(ctx),
+  topologyEditorUndoLeave: (ctx) => topologyEditorUndoLeave(ctx),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -740,7 +749,8 @@ async function fill(page: Page, form: string, key: string, value: string): Promi
 }
 
 /** 2.14-4: an operator builds a site, a room and a rack and mounts the router through the
- * screens; what the screens show = the API. */
+ * screens; what the screens show = the API. The room and the rack are edit sessions (ADR-0011
+ * C-328): the rack is drawn and the device mounted in a draft, each saved with one batch call. */
 const facilityCreateAndMount: ViewsCheck = async (ctx) => {
   const { page, seed } = ctx;
   const router = manifestDevice(seed, 'router');
@@ -773,19 +783,20 @@ const facilityCreateAndMount: ViewsCheck = async (ctx) => {
     await page.getByTestId('facility-preview').getByTestId('facility-open-room').click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/network/facility/rooms/${roomId}`);
 
-    await page.getByTestId('facility-edit').click();
-    await page.getByTestId('facility-add-rack').click();
-    await fill(page, 'facility-rack-form', 'name', 'R01');
-    const rackResponse = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'POST' && new URL(r.url()).pathname === `${API}/facility/racks`,
-    );
-    await page.getByTestId('facility-rack-form-save').click();
-    const rackId = ((await (await rackResponse).json()) as { data: FacilityRack }).data.id;
+    // The room's edit session: draw one rack (1 × 2 cells) with the rack tool, save once.
+    const editor = await openRoomEditor(page, roomId);
+    await page.getByTestId('facility-tool-rack').click();
+    await dragCells(page, editor, [1, 1], [1, 2]);
+    const roomSaved = await saveOnce(page, roomId);
+    const rackId = roomSaved.created.find((c) => c.target === 'rack')?.id;
+    expect(rackId, 'the batch created the drawn rack').toBeDefined();
+    if (rackId === undefined) return;
+    await page.getByTestId('facility-edit-done').click();
     await page.locator(`[data-testid="floor-rack"][data-id="${rackId}"]`).click();
     await page.getByTestId('facility-rack-side').getByTestId('facility-open-rack').click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`/network/facility/racks/${rackId}`);
 
+    // The rack's edit session: mount the router found by name in the draft, save once.
     await page.getByTestId('facility-edit').click();
     await page.getByTestId('facility-add-item').click();
     const form = page.getByTestId('facility-item-form');
@@ -795,12 +806,16 @@ const facilityCreateAndMount: ViewsCheck = async (ctx) => {
       .click();
     await fill(page, 'facility-item-form', 'u_start', '20');
     await fill(page, 'facility-item-form', 'u_size', '2');
-    const itemResponse = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'POST' && new URL(r.url()).pathname === `${API}/facility/items`,
-    );
     await page.getByTestId('facility-item-form-save').click();
-    expect((await itemResponse).status()).toBe(201);
+    await expect(form).toBeHidden();
+    const rackBatch = `${API}/facility/racks/${rackId}/batch`;
+    const itemResponse = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === rackBatch,
+    );
+    await page.getByTestId('facility-save').click();
+    expect((await itemResponse).status(), 'the rack batch is accepted').toBe(200);
+    await expect(page.getByTestId('facility-saved')).toBeVisible();
+    await page.getByTestId('facility-edit-done').click();
 
     const rack = await asOperator(ctx, (api) =>
       api.data<FacilityRack>(`/facility/racks/${rackId}`),

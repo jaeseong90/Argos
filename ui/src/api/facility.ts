@@ -288,3 +288,103 @@ export async function importFacility(
     api().client.POST('/api/v1/facility/import', { body: { csv, dry_run: dryRun } }),
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Edit sessions, unplaced entities and find (docs/26 4.2, 4.6, 3.1.6, ADR-0011 C-328)
+// ---------------------------------------------------------------------------------------------
+
+export type FacilityRoomBatchOp = Schemas['FacilityRoomBatchOp'];
+export type FacilityRoomBatchRequest = Schemas['FacilityRoomBatchRequest'];
+export type FacilityRoomPatch = Schemas['FacilityRoomPatch'];
+export type FacilityRoomBatchResult = Schemas['FacilityRoomBatchResult'];
+export type FacilityRackBatchOp = Schemas['FacilityRackBatchOp'];
+export type FacilityRackBatchRequest = Schemas['FacilityRackBatchRequest'];
+export type FacilityRackBatchResult = Schemas['FacilityRackBatchResult'];
+export type FacilityBatchCreated = Schemas['FacilityBatchCreated'];
+export type FacilityEntity = Schemas['FacilityEntity'];
+export type FacilityUnplacedEntity = Schemas['FacilityUnplacedEntity'];
+export type FacilitySearchHit = Schemas['FacilitySearchHit'];
+export type FacilityEntityKind = FacilityEntity['kind'];
+
+/**
+ * `POST /facility/rooms/{roomId}/batch`: every change of a floor plan edit session in one
+ * transaction (at most 500 operations); `dry_run` checks the final layout and changes nothing.
+ */
+export async function batchFacilityRoom(
+  roomId: string,
+  body: FacilityRoomBatchRequest,
+): Promise<Enveloped<FacilityRoomBatchResult>> {
+  return unwrap<EnvelopeOf<'/api/v1/facility/rooms/{roomId}/batch', 'post'>>(
+    api().client.POST('/api/v1/facility/rooms/{roomId}/batch', {
+      params: { path: { roomId } },
+      body,
+    }),
+  );
+}
+
+/** `POST /facility/racks/{rackId}/batch`: every change of a rack edit session (at most 200). */
+export async function batchFacilityRack(
+  rackId: string,
+  body: FacilityRackBatchRequest,
+): Promise<Enveloped<FacilityRackBatchResult>> {
+  return unwrap<EnvelopeOf<'/api/v1/facility/racks/{rackId}/batch', 'post'>>(
+    api().client.POST('/api/v1/facility/racks/{rackId}/batch', {
+      params: { path: { rackId } },
+      body,
+    }),
+  );
+}
+
+/**
+ * `GET /facility/unplaced`: the monitored entities no rack holds, by name, a page of 200 at a time
+ * (`meta.next_cursor` while there are more).
+ */
+export async function listUnplacedEntities(
+  query: {
+    readonly kind?: FacilityEntityKind | null;
+    readonly q?: string;
+    readonly cursor?: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<Enveloped<FacilityUnplacedEntity[]>> {
+  return unwrap<EnvelopeOf<'/api/v1/facility/unplaced', 'get'>>(
+    api().client.GET('/api/v1/facility/unplaced', {
+      params: {
+        query: {
+          ...(query.kind === null || query.kind === undefined ? {} : { kind: query.kind }),
+          ...(query.q === undefined || query.q === '' ? {} : { q: query.q }),
+          ...(query.cursor === null || query.cursor === undefined ? {} : { cursor: query.cursor }),
+        },
+      },
+      ...signalOf(signal),
+    }),
+  );
+}
+
+/** `GET /facility/search?q=`: where a device, a label or a rack is (at most 50 hits). */
+export async function searchFacility(
+  q: string,
+  signal?: AbortSignal,
+): Promise<Enveloped<FacilitySearchHit[]>> {
+  return unwrap<EnvelopeOf<'/api/v1/facility/search', 'get'>>(
+    api().client.GET('/api/v1/facility/search', {
+      params: { query: { q } },
+      ...signalOf(signal),
+    }),
+  );
+}
+
+/** Most characters of a facility search (docs/14 §4.28). */
+export const FACILITY_SEARCH_MAX = 64;
+
+export function useFacilitySearch(q: string): UseQueryResult<Enveloped<FacilitySearchHit[]>> {
+  const text = q.trim().slice(0, FACILITY_SEARCH_MAX);
+  return useQuery({
+    queryKey: [...facilityKeys.all(), 'search', text] as const,
+    queryFn: ({ signal }) => searchFacility(text, signal),
+    enabled: text !== '',
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}

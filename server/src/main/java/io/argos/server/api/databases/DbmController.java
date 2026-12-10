@@ -82,12 +82,17 @@ public class DbmController {
   private final AppAccessPolicy apps;
   private final Clock clock;
 
+  /** The area columns of the list (DB-FLEET lane, docs/26 section 2.1.1, ADR-0011 C-326). */
+  private final ObjectProvider<DbmFleetQueries> fleet;
+
   public DbmController(
       DbmQueries queries,
       ObjectProvider<EntityRegistry> registry,
       ObjectProvider<EntityAccess> access,
       AppAccessPolicy apps,
-      Clock clock) {
+      Clock clock,
+      ObjectProvider<DbmFleetQueries> fleet) {
+    this.fleet = fleet;
     this.queries = queries;
     this.registry = registry;
     this.access = access;
@@ -107,7 +112,10 @@ public class DbmController {
           "Per visible DATABASE entity (at most 200; ids the caller may not see are left out): load"
               + " (average active sessions, by wait group, last 6 h of the range at most), average"
               + " latency and calls per second of the range, blocked session ratio, connections"
-              + " (latest within 15 min of to), collection status and calling applications.")
+              + " (latest within 15 min of to), collection status and calling applications;"
+              + " and the area columns (docs/26 section 2.1.1): status, firing alerts, the"
+              + " longest running statement and blocking now, replication lag and the load in"
+              + " 24 steps of the range.")
   @ArgosLimits(rangeMax = "366d", rowsMax = MAX_SUMMARY_ENTITIES, timeoutS = 10)
   @ArgosSource({
     "dbm_query_stat",
@@ -115,7 +123,10 @@ public class DbmController {
     "dbm_query_stat_1h",
     "dbm_activity",
     "metric_point",
-    "postgres:dbm_apm_links"
+    "metric_point_1m",
+    "metric_point_1h",
+    "postgres:dbm_apm_links",
+    "postgres:alert_states"
   })
   public ResponseEnvelope<List<DbmViews.Summary>> summary(
       @Parameter(description = "DATABASE entity ids (unsigned decimals, comma-separated)")
@@ -144,6 +155,10 @@ public class DbmController {
     SourcePlan plan = queries.plan(f, t, null, request);
     List<DbmViews.Summary> rows =
         queries.summary(new ArrayList<>(visible), plan, plan.from(), plan.to());
+    DbmFleetQueries area = fleet.getIfAvailable();
+    if (area != null) {
+      rows = area.enrich(rows, plan.from(), plan.to(), request);
+    }
     return ResponseEnvelope.builder(rows).plan(plan).counts(rows.size(), rows.size()).build();
   }
 
@@ -513,41 +528,7 @@ public class DbmController {
     return Envelope.of(rows.get(0));
   }
 
-  /** The recommendations of a database. */
-  @GetMapping("/api/v1/databases/{entityId}/dbm/recommendations")
-  @Operation(
-      operationId = "dbm_recommendations_list",
-      summary = "Recommendations for a database",
-      description =
-          "Findings of the last 24 h: long-running queries, high-impact blockers, queries reading"
-              + " many rows, queries without a usable index, temporary spills, regressions against"
-              + " the 7 days before, unused or duplicate indexes (last index snapshot), the"
-              + " optimizer's missing index suggestions (SQL Server, last index snapshot) and"
-              + " missing indexes from sequential scans with a selective filter on large tables"
-              + " (PostgreSQL plans of the last 24 h and table statistics, detail.source"
-              + " seq_scan); for RDS with CloudWatch collection a sustained disk queue"
-              + " (disk_queue_depth) and low free storage (low_storage) from the last hour"
-              + " (detail.source cloudwatch).")
-  @ArgosLimits(rangeMax = "8d", rowsMax = 500, timeoutS = 10)
-  @ArgosSource({
-    "metric_point",
-    "dbm_query_stat",
-    "dbm_query_stat_1m",
-    "dbm_query_stat_1h",
-    "dbm_activity",
-    "dbm_plan",
-    "postgres:dbm_indexes",
-    "postgres:dbm_missing_indexes",
-    "postgres:dbm_table_stats",
-    "postgres:dbm_query_text"
-  })
-  public Envelope<List<DbmViews.Recommendation>> recommendations(
-      @PathVariable("entityId") String entityId, HttpServletRequest request) {
-    long entity = database(entityId);
-    List<DbmViews.Recommendation> rows = queries.recommendations(entity, clock.instant(), request);
-    boolean truncated = rows.size() > 500;
-    return Envelope.of(truncated ? List.copyOf(rows.subList(0, 500)) : rows, truncated);
-  }
+  // GET /databases/{entityId}/dbm/recommendations: DbmAnalysisController (stored results, C-326)
 
   /** Events listed per request at most. */
   static final int MAX_EVENTS = 500;

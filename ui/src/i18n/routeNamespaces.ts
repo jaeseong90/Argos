@@ -100,13 +100,26 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   database: ['databases', 'dbm', 'integrations', 'metrics'],
   'database-query': ['dbm'],
   'database-sample': ['dbm'],
+  // DB-FLEET (docs/26 §2.1.2, §2.1.3, ADR-0011 C-326): live sessions and queries of every database
+  // in scope (engine names from the entity texts).
+  'databases-live': ['databases', 'dbm'],
+  'databases-queries': ['databases', 'dbm'],
+  // DB-ANALYSIS (docs/26 §2.1.4 to §2.1.6, ADR-0011 C-326): changes and events, analysis and
+  // comparison, recommendations of every database in scope (engine names from the entity texts).
+  'databases-events': ['databases', 'dbm'],
+  'databases-analysis': ['databases', 'dbm'],
+  'databases-recommendations': ['databases', 'dbm'],
   // The metrics explorer (ADR-0011 C-295 (2)).
   metrics: ['metrics'],
   // Network devices (ADR-0011 C-307): the list, one device (its metrics tab is the metrics
   // explorer's result view), one interface, traps and profiles; the administration page's
   // confirmation dialogs use the admin texts.
-  network: ['network'],
-  'network-device': ['network', 'metrics'],
+  network: ['network', 'topology'],
+  'network-devices': ['network'],
+  'network-interfaces': ['network'],
+  'network-events': ['network'],
+  'network-performance': ['network'],
+  'network-device': ['network', 'metrics', 'topology'],
   'network-interface': ['network'],
   'network-traps': ['network'],
   'network-profiles': ['network'],

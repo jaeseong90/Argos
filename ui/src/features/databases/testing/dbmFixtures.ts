@@ -418,6 +418,10 @@ export function recommendation(
     signature: null,
     text: null,
     detail: {},
+    first_seen: null,
+    last_seen: null,
+    state: null,
+    resolved_at: null,
     ...overrides,
   };
 }
@@ -488,6 +492,14 @@ export function summaryRow(
     replication_role: null,
     role_changed_at: null,
     cluster_entity_id: null,
+    status: null,
+    alert_severity: null,
+    alerts_firing: 0,
+    alert_event_id: null,
+    longest_running_seconds: null,
+    longest_blocking_seconds: null,
+    replication_lag_seconds: null,
+    load_trend: [],
     ...overrides,
   };
 }

@@ -151,7 +151,8 @@
       "alert": "Alerts",
       "event": "Events",
       "command": "Commands",
-      "evidence": "Evidence"
+      "evidence": "Evidence",
+      "database": "Databases"
     },
     "empty": "No entries.",
     "truncated": "Only the first 5,000 entries are shown.",
@@ -170,6 +171,14 @@
       "command": "Command {{kind}} ({{status}})",
       "evidence": "Captured {{kind}}",
       "evidenceSkipped": "Capture of {{kind}} skipped: {{reason}}"
+    },
+    "database": {
+      "role_change": "Role changed from {{from}} to {{to}}",
+      "plan_cost_change": "Plan cost changed {{factor}}",
+      "aws_event": "Cloud event",
+      "setting_change": "Setting changed",
+      "deadlock": "Deadlock",
+      "alert": "Database alert {{state}}"
     },
     "event": {
       "deploy": "Deploy",

@@ -237,14 +237,24 @@ final class IncidentDtos {
   record TimelineEntry(
       @JsonProperty("entry_id") String entryId,
       Instant ts,
-      @Schema(allowableValues = {"note", "incident", "alert", "event", "command", "evidence"})
+      @Schema(
+              allowableValues = {
+                "note",
+                "incident",
+                "alert",
+                "event",
+                "command",
+                "evidence",
+                "database"
+              })
           String type,
       @Schema(
               description =
                   "incident: declared, status, severity, commander, apps, alert_attached,"
                       + " alert_detached or notification; alert: the state led to (lower case);"
                       + " event: the stored event type; command: the command type; evidence: what"
-                      + " was captured")
+                      + " was captured; database: role_change, plan_cost_change, aws_event,"
+                      + " setting_change, deadlock or alert (docs/26 section 2.4)")
           String kind,
       @Schema(description = "The note text (operator text, plain); null for other types")
           @Nullable String text,

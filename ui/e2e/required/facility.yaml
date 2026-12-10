@@ -84,3 +84,25 @@ items:
     assert:
       - visible: facility-page
       - check: facilityLayoutAndText
+
+  # The edit sessions (ADR-0011 C-328 on the views of C-322, docs/26 4; checks in
+  # required/facilityV2Checks.ts, flows in specs/facility-v2.spec.ts, T-E2E-facility-v2-1 .. 4).
+  - id: 2.14-9
+    title: an operator's room template (4 × 10 racks, hot and cold aisles) is saved with one batch call; after saving the floor plan = the save's answer = the API
+    owner: C-322
+    role: operator
+    coverage: component T-UI-426, T-UI-536, T-UI-537 and T-UI-541 (FacilityPages.test.tsx, FacilityEditor.test.tsx, model/template.test.ts, model/batch.test.ts); E2E T-E2E-facility-48, T-E2E-facility-v2-1
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityEditorTemplateEqualsApi
+
+  - id: 2.14-10
+    title: leaving the edit session with unsaved changes asks in the screen, never the browser, and staying keeps them; a save refused because the room changed meanwhile shows the comparison and reapplying saves on top, so the API holds both changes
+    owner: C-322
+    role: operator
+    coverage: component T-UI-426, T-UI-538 and T-UI-542 (FacilityPages.test.tsx, FacilityEditor.test.tsx, model/conflict.test.ts); E2E T-E2E-facility-49, T-E2E-facility-v2-2
+    route: /network/facility
+    assert:
+      - visible: facility-page
+      - check: facilityEditorLeaveAndConflict

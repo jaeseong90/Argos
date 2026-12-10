@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.databases;
 
+import io.argos.server.dbm.text.SqlSignatures;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricPoint;
 import io.argos.server.metricstore.api.MetricSink;
+import io.argos.server.storage.postgres.dbm.DbmRecommendationStore;
 import io.argos.server.storage.postgres.dbm.DbmRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,6 +43,12 @@ import org.springframework.stereotype.Component;
  * A recommendation is identified by its kind, database, schema, table, index, query signature and
  * evidence source. At most {@value #MAX_DATABASES} databases and {@link #BUDGET} per run; a failure
  * of one database is one DEBUG line and the next database runs.
+ *
+ * <p>Every evaluation is also stored ({@link DbmRecommendationStore}, V043, docs/26 section 2.6,
+ * ADR-0011 C-326): new recommendations are inserted with their first-seen time, found ones move
+ * their last-seen time, ones no longer found are resolved (deleted 90 days later by the nightly
+ * clean-up). The fleet list and the database detail read those times. A failure to store is one
+ * DEBUG line; the metrics of the run are written anyway.
  */
 @Component
 public class DbmRecommendationMonitor {
@@ -73,6 +81,7 @@ public class DbmRecommendationMonitor {
   private final DbmQueries queries;
   private final ObjectProvider<DbmRepository> repository;
   private final ObjectProvider<MetricSink> metrics;
+  private final ObjectProvider<DbmRecommendationStore> store;
   private final Clock clock;
   private final Map<Long, Previous> previous = new HashMap<>();
 
@@ -93,10 +102,12 @@ public class DbmRecommendationMonitor {
       DbmQueries queries,
       ObjectProvider<DbmRepository> repository,
       ObjectProvider<MetricSink> metrics,
+      ObjectProvider<DbmRecommendationStore> store,
       Clock clock) {
     this.queries = queries;
     this.repository = repository;
     this.metrics = metrics;
+    this.store = store;
     this.clock = clock;
   }
 
@@ -117,6 +128,7 @@ public class DbmRecommendationMonitor {
     if (r == null || sink == null) {
       return new Run(0, 0, 0, 0);
     }
+    DbmRecommendationStore stored = store.getIfAvailable();
     Instant start = clock.instant();
     int databases = 0;
     int counted = 0;
@@ -144,6 +156,16 @@ public class DbmRecommendationMonitor {
       fresh += ev.fresh();
       previous.put(entity, ev.next());
       sink.write(ev.points());
+      if (stored != null) {
+        try {
+          stored.apply(entity, current(recs), now);
+        } catch (RuntimeException e) {
+          LOG.debug(
+              "The recommendations of database {} could not be stored: {}",
+              Long.toUnsignedString(entity),
+              e.getClass().getSimpleName());
+        }
+      }
     }
     if (previous.size() > MAX_DATABASES * 2) {
       previous.clear();
@@ -214,8 +236,40 @@ public class DbmRecommendationMonitor {
     return new Evaluation(points, new Previous(highImpact, written), fresh);
   }
 
+  /** The recommendations of one run as the store keeps them (at most {@value #MAX_KEYS}). */
+  static List<DbmRecommendationStore.Current> current(List<DbmViews.Recommendation> recs) {
+    List<DbmRecommendationStore.Current> out = new ArrayList<>();
+    for (DbmViews.Recommendation rec : recs) {
+      if (out.size() >= MAX_KEYS) {
+        break;
+      }
+      Object source = rec.detail() == null ? null : rec.detail().get("source");
+      Long signature = null;
+      if (rec.signature() != null) {
+        try {
+          signature = SqlSignatures.parse(rec.signature());
+        } catch (IllegalArgumentException e) {
+          signature = null;
+        }
+      }
+      out.add(
+          new DbmRecommendationStore.Current(
+              rec.kind(),
+              rec.severity(),
+              key(rec),
+              rec.database(),
+              rec.schema(),
+              rec.table(),
+              rec.index(),
+              signature,
+              source == null ? null : source.toString(),
+              rec.detail() == null ? Map.of() : rec.detail()));
+    }
+    return out;
+  }
+
   /** The identity of a recommendation. */
-  static String key(DbmViews.Recommendation r) {
+  public static String key(DbmViews.Recommendation r) {
     Object source = r.detail() == null ? null : r.detail().get("source");
     return String.join(
         "\u0000",

@@ -148,7 +148,8 @@
       "alert": "알림",
       "event": "이벤트",
       "command": "명령",
-      "evidence": "증거"
+      "evidence": "증거",
+      "database": "DB"
     },
     "empty": "항목이 없습니다.",
     "truncated": "처음 5,000개 항목만 보입니다.",
@@ -167,6 +168,14 @@
       "command": "명령 {{kind}} ({{status}})",
       "evidence": "{{kind}} 수집",
       "evidenceSkipped": "{{kind}} 수집 건너뜀: {{reason}}"
+    },
+    "database": {
+      "role_change": "역할 전환 {{from}} → {{to}}",
+      "plan_cost_change": "계획 비용 변화 {{factor}}",
+      "aws_event": "클라우드 이벤트",
+      "setting_change": "설정 변경",
+      "deadlock": "데드락",
+      "alert": "DB 알림 {{state}}"
     },
     "event": {
       "deploy": "배포",

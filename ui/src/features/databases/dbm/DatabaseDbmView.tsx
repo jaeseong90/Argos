@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A monitored database's tabs (docs/21 §8 (2), docs/15 §9.22, ADR-0011 C-306, C-323): a facts line
-// (server version, address, collection state with a link to the collection tab when it is
-// reduced, the replication role, the cluster with its members and the newest failover) and the
-// tabs, the tab in the URL (`tab=`) so a link opens the same view. Overview carries the stage-1
-// summary cards (identity, related services, tags) under its charts. Deadlocks is a SQL Server tab
-// (shown elsewhere only when linked to); recommendations are always there, saying when the server
-// last computed them when it found nothing. Everything runs on the global time range; the activity
-// tab has its own "now" and snapshot time (`at=`), the sample explorer its filters and view, the
-// events tab its type.
+// A monitored database's tabs (docs/26 §2.2, docs/21 §8 (2), docs/15 §9.22, ADR-0011 C-306, C-323,
+// C-326): a facts line (server version, address, collection state with a link to the collection
+// tab when it is reduced, the replication role, the cluster with its members and the newest
+// failover) and twelve tabs in incident order, the tab in the URL (`tab=`) so a link opens the
+// same view (the old tab names open their replacement, urlState LEGACY_DATABASE_TABS). Overview
+// carries the stage-1 summary cards (identity, related services, tags) under its charts. Sessions
+// and locks holds the former sessions, blocking and deadlocks tabs (now or a snapshot; history);
+// plan changes replaces plans; changes and events lists setting changes and deadlocks with the
+// role, plan cost and cloud events. Recommendations are always there, saying when the server last
+// computed them when it found nothing. Everything runs on the global time range; the sessions tab
+// has its own "now" and snapshot time (`at=`) and view, the sample explorer its filters and view,
+// the events tab its type.
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -29,24 +32,24 @@ import { DatabaseQ, type DatabaseTab } from '../../../state/urlState';
 import { useClock, useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
 
-import { ActivityTab } from './ActivityTab';
 import { ClusterFacts } from './ClusterFacts';
 import { capabilityOf, worstCapability } from './collection';
 import { collectionItemsOf } from './CollectionStatusPanel';
 import { EventsTab } from './EventsTab';
 import {
-  CallersTab,
+  CallersWithPools,
   CollectionTab,
-  DeadlocksTab,
   MetricsTab,
   RecommendationsTab,
   SettingsTab,
 } from './InfoTabs';
 import { OverviewTab } from './OverviewTab';
 import { AlertNote, DbmTabs, type DbmTab } from './parts';
-import { databaseQueryPath, databaseSamplePath, withParam } from './paths';
-import { BlockingTab, PlansTab, QueriesTab, WaitsTab } from './QueryTabs';
+import { databasePath, databaseQueryPath, databaseSamplePath, withParam } from './paths';
+import { PlanChangesTab } from './PlanChangesTab';
+import { QueriesTab, WaitsTab } from './QueryTabs';
 import { SamplesTab } from './SamplesTab';
+import { SessionsTab } from './SessionsTab';
 
 import './dbm.css';
 
@@ -83,25 +86,23 @@ export function DatabaseDbmView({
     return c === 'reduced' || c === 'unavailable';
   }).length;
   const tab: DatabaseTab = state.tab;
-  const showDeadlocks = database.vendor === 'sqlserver' || tab === 'deadlocks';
+  // Incident order (docs/26 §0.3): now, cause, change, after the fact, prevention.
   const tabs: DbmTab<DatabaseTab>[] = [
     { id: 'overview', label: t('dbm:tab.overview') },
+    { id: 'sessions', label: t('dbm:tab.sessions') },
     { id: 'queries', label: t('dbm:tab.queries') },
-    { id: 'activity', label: t('dbm:tab.activity') },
-    { id: 'samples', label: t('dbm:tab.samples') },
-    { id: 'blocking', label: t('dbm:tab.blocking') },
     { id: 'waits', label: t('dbm:tab.waits') },
-    { id: 'metrics', label: t('dbm:tab.metrics') },
-    { id: 'plans', label: t('dbm:tab.plans') },
-    ...(showDeadlocks ? [{ id: 'deadlocks' as const, label: t('dbm:tab.deadlocks') }] : []),
+    { id: 'plan-changes', label: t('dbm:tab.planChanges') },
+    { id: 'samples', label: t('dbm:tab.samples') },
     { id: 'callers', label: t('dbm:tab.callers') },
+    { id: 'metrics', label: t('dbm:tab.metrics') },
+    { id: 'events', label: t('dbm:tab.events') },
     { id: 'settings', label: t('dbm:tab.settings') },
     {
       id: 'recommendations',
       label: t('dbm:tab.recommendations'),
       count: recommendations.data?.data.length ?? null,
     },
-    { id: 'events', label: t('dbm:tab.events') },
     { id: 'collection', label: t('dbm:tab.collection'), count: reducedCount },
   ];
   const queryHref = (signature: string): string =>
@@ -143,9 +144,22 @@ export function DatabaseDbmView({
         break;
     }
   };
+  // A tab's own keys do not follow to another tab: `view` is the sample explorer's on samples and
+  // now/history on sessions, `focus` only scrolls the sessions history.
   const openTab = (next: DatabaseTab, extra: Partial<typeof state> = {}): void => {
-    set({ ...extra, tab: next });
+    const keepView =
+      (next === 'samples' && state.view !== 'now' && state.view !== 'history') ||
+      (next === 'sessions' && (state.view === 'now' || state.view === 'history'));
+    set({
+      ...(keepView ? {} : { view: 'list' }),
+      focus: 'none',
+      ...extra,
+      tab: next,
+    });
   };
+  const sessionsView = state.view === 'history' ? 'history' : 'now';
+  const sampleView =
+    state.view === 'now' || state.view === 'history' ? ('list' as const) : state.view;
   // The address and the URL filters as plain text props: the tabs query with them and render
   // them only through SafeText or as input values.
   const address: string = database.address;
@@ -163,7 +177,14 @@ export function DatabaseDbmView({
             range={range}
             refetchMs={time.live ? 10_000 : false}
             onPickSnapshot={(ts) => {
-              openTab('activity', { at: ts });
+              openTab('sessions', { at: ts });
+            }}
+            compare={state.cmp}
+            onCompareChange={(cmp) => {
+              set({ cmp }, { replace: true });
+            }}
+            onOpenEvents={(etype) => {
+              openTab('events', { etype });
             }}
           />
           {summary}
@@ -194,9 +215,19 @@ export function DatabaseDbmView({
         />
       );
       break;
-    case 'activity':
+    case 'sessions':
       panel = (
-        <ActivityTab
+        <SessionsTab
+          view={sessionsView}
+          onView={(view) => {
+            set({ view: view === 'now' ? 'list' : view, focus: 'none' });
+          }}
+          onOpenSnapshot={(ts) => {
+            set({ view: 'list', focus: 'none', at: ts });
+          }}
+          focus={state.focus}
+          vendor={database.vendor}
+          address={address}
           entityId={database.id}
           range={range}
           at={state.at ?? null}
@@ -236,7 +267,7 @@ export function DatabaseDbmView({
               sig: undefined,
             });
           }}
-          view={state.view}
+          view={sampleView}
           onView={(view) => {
             set({ view });
           }}
@@ -259,23 +290,17 @@ export function DatabaseDbmView({
         />
       );
       break;
-    case 'blocking':
-      panel = <BlockingTab entityId={database.id} range={range} queryHref={queryHref} />;
-      break;
     case 'waits':
       panel = <WaitsTab entityId={database.id} range={range} queryHref={queryHref} />;
       break;
     case 'metrics':
       panel = <MetricsTab address={address} vendor={database.vendor} range={range} />;
       break;
-    case 'plans':
-      panel = <PlansTab entityId={database.id} range={range} queryHref={queryHref} />;
-      break;
-    case 'deadlocks':
-      panel = <DeadlocksTab entityId={database.id} range={range} queryHref={queryHref} />;
+    case 'plan-changes':
+      panel = <PlanChangesTab entityId={database.id} range={range} queryHref={queryHref} />;
       break;
     case 'callers':
-      panel = <CallersTab entityId={database.id} range={range} now={now} />;
+      panel = <CallersWithPools entityId={database.id} range={range} now={now} />;
       break;
     case 'settings':
       panel = (
@@ -297,6 +322,8 @@ export function DatabaseDbmView({
       panel = (
         <EventsTab
           entityId={database.id}
+          vendor={database.vendor}
+          address={address}
           range={range}
           type={state.etype}
           onTypeChange={(etype) => {
@@ -304,6 +331,15 @@ export function DatabaseDbmView({
           }}
           queryHref={queryHref}
           hrefOf={hrefOf}
+          deadlocksHref={withParam(
+            withParam(
+              withParam(hrefOf(databasePath(database.id)), 'tab', 'sessions'),
+              'view',
+              'history',
+            ),
+            'focus',
+            'deadlocks',
+          )}
         />
       );
       break;

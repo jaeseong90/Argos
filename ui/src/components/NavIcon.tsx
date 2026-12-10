@@ -27,11 +27,25 @@ export const NAV_ICON_NAMES = [
   'overview',
   // Areas of ADR-0011 C-293: the database list, the metrics explorer, database monitoring.
   'databases',
+  // The database area menu (docs/26 §2.1, ADR-0011 C-326): live sessions and queries.
+  'databases-live',
+  'databases-queries',
+  // DB-ANALYSIS (docs/26 §2.1.4 to §2.1.6): changes, analysis and recommendations.
+  'databases-events',
+  'databases-analysis',
+  'databases-recommendations',
   'metrics',
   'admin-integrations',
   // The Infrastructure area (ADR-0011 C-307): network devices and their administration.
   'network',
   'admin-network',
+  // The network area menu (docs/26 §3, ADR-0011 C-327).
+  'network-devices',
+  'network-interfaces',
+  'network-topology',
+  'network-events',
+  'network-facility',
+  'network-performance',
   'alerts',
   'slos',
   'incidents',
@@ -50,6 +64,10 @@ export const NAV_ICON_NAMES = [
   'admin-privacy',
   'licenses',
   'about',
+  // Headings of folded areas (docs/26 §1, ADR-0011 C-325): APM and administration; the other
+  // areas use their first screen's icon.
+  'area-apm',
+  'area-admin',
   'menu-collapse',
   'menu-expand',
   // Shell and shared components (docs/15 §13.1: 16px line icons, no emoji).

@@ -177,6 +177,20 @@ public final class ReportMessages {
     textList(sb, "SQL with the most time", body.topSql(), ReportMessages::sqlLine);
     textList(sb, "Most frequent errors", body.topErrors(), ReportMessages::errorLine);
     textList(sb, "Outgoing calls", body.topHosts(), ReportMessages::hostLine);
+    ReportBody.Network network = body.network();
+    if (network != null) {
+      sb.append("\nNetwork\n");
+      for (String line : networkLines(network)) {
+        sb.append(line).append('\n');
+      }
+      textList(
+          sb,
+          "Lowest device availability",
+          network.lowestAvailability(),
+          ReportMessages::deviceLine);
+      textList(sb, "Busiest links", network.topUtilization(), ReportMessages::linkLine);
+      textList(sb, "Most device downs", network.mostDowns(), ReportMessages::downsLine);
+    }
     sb.append('\n').append(alertsLine(body.alerts())).append('\n');
     sb.append(deploysLine(body)).append('\n');
     for (ReportBody.Deploy d : first(body.deploys(), DEPLOYS)) {
@@ -245,6 +259,47 @@ public final class ReportMessages {
         + ReportFormat.count(h.count())
         + " calls, total "
         + ReportFormat.duration((double) h.sumMs());
+  }
+
+  /** The network section's figures (docs/26 3.1.7): availability of devices and critical links. */
+  static List<String> networkLines(ReportBody.Network n) {
+    return List.of(
+        "Devices: "
+            + ReportFormat.count(n.devices())
+            + ", availability "
+            + ReportFormat.percent(n.deviceAvailability())
+            + ", "
+            + ReportFormat.count(n.deviceDowns())
+            + " device downs",
+        "Critical links: "
+            + ReportFormat.count(n.criticalLinks())
+            + ", availability "
+            + ReportFormat.percent(n.criticalLinkAvailability()));
+  }
+
+  static String deviceLine(ReportBody.NetworkDevice d) {
+    return clip(d.name())
+        + ": availability "
+        + ReportFormat.percent(d.availability())
+        + ", "
+        + ReportFormat.count(d.downs())
+        + " downs";
+  }
+
+  static String downsLine(ReportBody.NetworkDevice d) {
+    return clip(d.name()) + ": " + ReportFormat.count(d.downs()) + " downs";
+  }
+
+  static String linkLine(ReportBody.NetworkLink l) {
+    Double max = l.maxUtilization();
+    Double avg = l.avgUtilization();
+    return clip(l.device())
+        + " "
+        + clip(l.name())
+        + ": peak "
+        + ReportFormat.percent(max == null ? null : max / 100)
+        + ", average "
+        + ReportFormat.percent(avg == null ? null : avg / 100);
   }
 
   static String alertsLine(ReportBody.Alerts a) {
@@ -358,6 +413,20 @@ public final class ReportMessages {
     htmlList(h, "SQL with the most time", body.topSql(), ReportMessages::sqlLine);
     htmlList(h, "Most frequent errors", body.topErrors(), ReportMessages::errorLine);
     htmlList(h, "Outgoing calls", body.topHosts(), ReportMessages::hostLine);
+    ReportBody.Network network = body.network();
+    if (network != null) {
+      h.append(sectionTitle("Network"));
+      for (String line : networkLines(network)) {
+        h.append("<p style=\"margin:0 0 4px\">").append(esc(line)).append("</p>");
+      }
+      htmlList(
+          h,
+          "Lowest device availability",
+          network.lowestAvailability(),
+          ReportMessages::deviceLine);
+      htmlList(h, "Busiest links", network.topUtilization(), ReportMessages::linkLine);
+      htmlList(h, "Most device downs", network.mostDowns(), ReportMessages::downsLine);
+    }
 
     h.append(sectionTitle("Alerts and deploys"));
     h.append("<p style=\"margin:0 0 4px\">").append(esc(alertsLine(body.alerts()))).append("</p>");

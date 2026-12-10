@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import { SafeSvgText } from '../../components/SafeSvgText';
 
+import { structureName } from './editorText';
 import {
   cellSize,
   frontMarker,
@@ -22,6 +23,7 @@ import {
   rotateRack,
   type FloorItem,
   type FloorRack,
+  type PlaceProblem,
   type Room,
 } from './model/floor';
 
@@ -33,8 +35,10 @@ export interface FloorPlanProps {
   readonly editable?: boolean;
   /** A moved or turned item (already checked against the room and the other items). */
   readonly onChange?: (item: FloorItem) => void;
-  /** A move refused by the checks (outside or overlap), for the editor's message. */
-  readonly onRefused?: (reason: 'outside' | 'overlap') => void;
+  /** A move refused by the checks (outside, overlap or size), for the editor's message. */
+  readonly onRefused?: (reason: PlaceProblem) => void;
+  /** A rack to point out (find), drawn with a marker ring. */
+  readonly foundId?: string | null;
   /** Largest cell size in px (a widget draws smaller). */
   readonly maxCell?: number;
   /** Height the plan may take (px); the width is the container's. */
@@ -81,6 +85,7 @@ export function FloorPlan({
   editable = false,
   onChange,
   onRefused,
+  foundId = null,
   maxCell = 56,
   maxHeight = 520,
   label,
@@ -240,11 +245,12 @@ export function FloorPlan({
                 transform={`translate(${String(x)} ${String(y)})`}
                 data-testid="floor-structure"
                 data-kind={s.structure}
+                data-place={`${String(s.x)},${String(s.y)},${String(s.w)},${String(s.h)}`}
                 {...(editable
                   ? {
                       role: 'button',
                       tabIndex: 0,
-                      'aria-label': t(`topology:facility.structure.${s.structure}`),
+                      'aria-label': structureName(t, s.structure),
                       onPointerDown: onItemDown(s),
                       onPointerMove: onItemMove,
                       onPointerUp: onItemUp,
@@ -261,11 +267,7 @@ export function FloorPlan({
                   y={(s.h * cell) / 2}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  value={
-                    String(s.label) === ''
-                      ? t(`topology:facility.structure.${s.structure}`)
-                      : s.label
-                  }
+                  value={String(s.label) === '' ? structureName(t, s.structure) : s.label}
                   maxChars={Math.max(3, Math.floor((s.w * cell) / 7))}
                 />
               </g>
@@ -282,7 +284,7 @@ export function FloorPlan({
             return (
               <g
                 key={rack.id}
-                className={`floor-rack floor-rack--${rack.health}${selected ? ' floor-rack--selected' : ''}${moving && !preview.ok ? ' floor-item--refused' : ''}`}
+                className={`floor-rack floor-rack--${rack.health}${selected ? ' floor-rack--selected' : ''}${moving && !preview.ok ? ' floor-item--refused' : ''}${rack.id === foundId ? ' floor-item--found' : ''}`}
                 transform={`translate(${String(x)} ${String(y)})`}
                 role="button"
                 tabIndex={0}
@@ -292,6 +294,8 @@ export function FloorPlan({
                 data-id={rack.id}
                 data-health={rack.health}
                 data-facing={rack.facing}
+                data-place={`${String(rack.x)},${String(rack.y)},${String(rack.w)},${String(rack.h)}`}
+                data-found={rack.id === foundId ? 'true' : undefined}
                 onPointerDown={onItemDown(rack)}
                 onPointerMove={onItemMove}
                 onPointerUp={onItemUp}

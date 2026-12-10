@@ -484,14 +484,15 @@
     "moreInstances_other": "+{{count}}",
     "signal": "Signal",
     "lockWait": "Possible lock wait",
-    "lockWaitTip": "3 or more requests wait on the same statement for 3s or more. Locks and sessions inside the database are database monitoring and are not shown by Argos.",
+    "lockWaitTip": "3 or more requests wait on the same statement for 3 s or more. None of the databases this application calls is monitored, so the locks inside the database are not collected. Register the database under Administration › Database monitoring to see who blocks whom.",
     "noText": "(statement text not reported)",
     "emptyTitle": "No SQL statement is running right now.",
     "emptyDescription": "Statements that run longer than the 5-second snapshot show here. Open the active transactions to see every running request.",
     "moreStatements_one": "{{count}} more statement on the active transactions screen",
     "moreStatements_other": "{{count}} more statements on the active transactions screen",
     "asOfNow_one": "{{requests}} request running SQL · as of now",
-    "asOfNow_other": "{{requests}} requests running SQL · as of now"
+    "asOfNow_other": "{{requests}} requests running SQL · as of now",
+    "lockWaitLiveTip": "3 or more requests wait on the same statement for 3 s or more. Open the live sessions of the monitored databases this application calls to see who blocks whom."
   },
   "share": {
     "ofTotal": "{{share}} of the listed total time"

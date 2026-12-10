@@ -39,6 +39,22 @@ final class TopologyRequests {
   /** Characters of a filter value. */
   static final int MAX_VALUE = 160;
 
+  /** Area boxes, text notes and sub-map nodes of a map at most, each (docs/26 section 3.4). */
+  static final int MAX_ANNOTATIONS = 50;
+
+  /** Characters of an area box name. */
+  static final int MAX_AREA_NAME = 64;
+
+  /** Characters of a text note. */
+  static final int MAX_NOTE_TEXT = 256;
+
+  /** Characters of a manual link description. */
+  static final int MAX_LINK_DESCRIPTION = 128;
+
+  /** The colours of an area box. */
+  static final Set<String> AREA_COLORS = Set.of("blue", "green", "orange", "red", "purple", "gray");
+
+  private static final Pattern ANNOTATION_ID = Pattern.compile(TopologyDtos.ANNOTATION_ID_PATTERN);
   private static final Pattern NODE_ID = Pattern.compile(TopologyDtos.NODE_ID_PATTERN);
   private static final Set<String> TYPES = deviceTypes();
 
@@ -51,6 +67,7 @@ final class TopologyRequests {
    * @param layoutMode auto or manual
    * @param layout node id to [x, y]
    * @param version the version read (replace), or null (create)
+   * @param annotations the area boxes, notes and sub-map nodes
    */
   record MapDraft(
       String name,
@@ -58,6 +75,25 @@ final class TopologyRequests {
       TopologyScope scope,
       String layoutMode,
       Map<String, int[]> layout,
+      @Nullable Integer version,
+      TopologyDtos.Annotations annotations) {}
+
+  /**
+   * A validated manual link request.
+   *
+   * @param aDevice the first NETWORK_DEVICE entity
+   * @param aIfIndex the interface of the first device, or null
+   * @param bDevice the second NETWORK_DEVICE entity
+   * @param bIfIndex the interface of the second device, or null
+   * @param description the description, or null
+   * @param version the version read (replace), or null (create)
+   */
+  record LinkDraft(
+      long aDevice,
+      @Nullable Long aIfIndex,
+      long bDevice,
+      @Nullable Long bIfIndex,
+      @Nullable String description,
       @Nullable Integer version) {}
 
   /** The scope of the graph's query parameters. */
@@ -163,8 +199,167 @@ final class TopologyRequests {
     if (replace && body.version() == null) {
       e.add("version", "required");
     }
+    TopologyDtos.Annotations annotations = annotations(body.annotations(), e);
     e.throwIfAny();
-    return new MapDraft(name, description, scope, mode, layout, body.version());
+    return new MapDraft(name, description, scope, mode, layout, body.version(), annotations);
+  }
+
+  /** The annotations of a map request (docs/26 section 3.3). */
+  static TopologyDtos.Annotations annotations(
+      TopologyDtos.@Nullable AnnotationsRequest a, Errors e) {
+    if (a == null) {
+      return TopologyDtos.Annotations.NONE;
+    }
+    Set<String> ids = new LinkedHashSet<>();
+    List<TopologyDtos.AreaBox> areas = new ArrayList<>();
+    if (a.areas() != null) {
+      if (a.areas().size() > MAX_ANNOTATIONS) {
+        throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "A map holds at most 50 area boxes")
+            .detail("annotations.areas", "too_many");
+      }
+      for (int i = 0; i < a.areas().size(); i++) {
+        TopologyDtos.AreaBoxRequest r = a.areas().get(i);
+        String f = "annotations.areas[" + i + "]";
+        if (r == null) {
+          e.add(f, "required");
+          continue;
+        }
+        String id = annotationId(r.id(), f + ".id", ids, e);
+        int x = coordinate(r.x(), f + ".x", 0, e);
+        int y = coordinate(r.y(), f + ".y", 0, e);
+        int w = coordinate(r.w(), f + ".w", 1, e);
+        int h = coordinate(r.h(), f + ".h", 1, e);
+        String n = name(r.name(), f + ".name", MAX_AREA_NAME, e);
+        String color = r.color() == null ? "blue" : r.color();
+        if (!AREA_COLORS.contains(color)) {
+          e.add(f + ".color", "invalid");
+        }
+        areas.add(new TopologyDtos.AreaBox(id, x, y, w, h, n, color));
+      }
+    }
+    List<TopologyDtos.TextNote> notes = new ArrayList<>();
+    if (a.notes() != null) {
+      if (a.notes().size() > MAX_ANNOTATIONS) {
+        throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "A map holds at most 50 text notes")
+            .detail("annotations.notes", "too_many");
+      }
+      for (int i = 0; i < a.notes().size(); i++) {
+        TopologyDtos.TextNoteRequest r = a.notes().get(i);
+        String f = "annotations.notes[" + i + "]";
+        if (r == null) {
+          e.add(f, "required");
+          continue;
+        }
+        String id = annotationId(r.id(), f + ".id", ids, e);
+        int x = coordinate(r.x(), f + ".x", 0, e);
+        int y = coordinate(r.y(), f + ".y", 0, e);
+        String text = r.text() == null ? null : r.text().strip();
+        if (text == null || text.isEmpty() || text.length() > MAX_NOTE_TEXT) {
+          e.add(f + ".text", text == null ? "required" : "length");
+          text = "";
+        } else if (controlMultiline(text)) {
+          e.add(f + ".text", "control_character");
+        }
+        notes.add(new TopologyDtos.TextNote(id, x, y, text));
+      }
+    }
+    List<TopologyDtos.SubmapNode> submaps = new ArrayList<>();
+    if (a.submaps() != null) {
+      if (a.submaps().size() > MAX_ANNOTATIONS) {
+        throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "A map holds at most 50 sub-map nodes")
+            .detail("annotations.submaps", "too_many");
+      }
+      for (int i = 0; i < a.submaps().size(); i++) {
+        TopologyDtos.SubmapNodeRequest r = a.submaps().get(i);
+        String f = "annotations.submaps[" + i + "]";
+        if (r == null) {
+          e.add(f, "required");
+          continue;
+        }
+        String id = annotationId(r.id(), f + ".id", ids, e);
+        int x = coordinate(r.x(), f + ".x", 0, e);
+        int y = coordinate(r.y(), f + ".y", 0, e);
+        String mapId = r.mapId() == null ? "" : r.mapId().strip();
+        try {
+          if (mapId.length() != 36) {
+            throw new IllegalArgumentException("map_id");
+          }
+          mapId = java.util.UUID.fromString(mapId).toString();
+        } catch (IllegalArgumentException ex) {
+          e.add(f + ".map_id", "invalid");
+        }
+        submaps.add(new TopologyDtos.SubmapNode(id, x, y, mapId));
+      }
+    }
+    return new TopologyDtos.Annotations(
+        List.copyOf(areas),
+        List.copyOf(notes),
+        List.copyOf(submaps),
+        Boolean.TRUE.equals(a.utilizationLabels()));
+  }
+
+  private static String annotationId(@Nullable String id, String field, Set<String> ids, Errors e) {
+    if (id == null || !ANNOTATION_ID.matcher(id).matches()) {
+      e.add(field, "invalid");
+      return id == null ? "" : id;
+    }
+    if (!ids.add(id)) {
+      e.add(field, "duplicate");
+    }
+    return id;
+  }
+
+  private static int coordinate(@Nullable Integer v, String field, int min, Errors e) {
+    if (v == null) {
+      e.add(field, "required");
+      return min;
+    }
+    if (v < min || v > MAX_COORDINATE) {
+      e.add(field, "out_of_range");
+      return min;
+    }
+    return v;
+  }
+
+  /** A manual link request; {@code replace} requires the version. */
+  static LinkDraft link(TopologyDtos.@Nullable ManualLinkRequest body, boolean replace) {
+    if (body == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("body", "required");
+    }
+    Errors e = new Errors();
+    long a = device(body.aDevice(), "a_device", e);
+    long b = device(body.bDevice(), "b_device", e);
+    if (body.aIfIndex() != null && body.aIfIndex() < 0) {
+      e.add("a_if_index", "invalid");
+    }
+    if (body.bIfIndex() != null && body.bIfIndex() < 0) {
+      e.add("b_if_index", "invalid");
+    }
+    String description = optionalText(body.description(), "description", MAX_LINK_DESCRIPTION, e);
+    if (description != null && control(description)) {
+      e.add("description", "control_character");
+    }
+    if (replace && body.version() == null) {
+      e.add("version", "required");
+    }
+    e.throwIfAny();
+    if (a == b) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("b_device", "same_device");
+    }
+    return new LinkDraft(a, body.aIfIndex(), b, body.bIfIndex(), description, body.version());
+  }
+
+  private static long device(@Nullable String id, String field, Errors e) {
+    if (id == null || id.isBlank()) {
+      e.add(field, "required");
+      return -1;
+    }
+    try {
+      return EntityIds.parse(id.strip());
+    } catch (IllegalArgumentException ex) {
+      e.add(field, "invalid");
+      return -1;
+    }
   }
 
   private static TopologyScope scope(

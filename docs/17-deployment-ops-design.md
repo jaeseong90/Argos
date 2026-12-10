@@ -672,6 +672,7 @@ log:
 | 에러 그룹 정리 | 매일 03:45(`argos.ops.error-group-cleanup.cron` 기본 `0 45 3 * * *`, `.enabled` 기본 true) | `last_seen` 90일 넘게 발생하지 않은 `error_groups` 삭제. 이후 재발생하면 새 그룹으로 다시 만든다 |
 | 명령 결과 만료 | 매일 04:00 | 30일 초과 `command_results` 삭제(SEC-22) |
 | 리포트 정리 | 매일 04:10(`argos.ops.report-cleanup.cron` 기본 `0 10 4 * * *`, `.enabled` 기본 true) | `argos.retention.reports`(기본 365일)보다 오래 전에 만든 `reports` 삭제, 발송 기록 `report_deliveries`는 CASCADE(C-275) |
+| DBM 권장 사항 정리 | 매일 04:20(`argos.ops.dbm-recommendation-cleanup.cron` 기본 `0 20 4 * * *`, `.enabled` 기본 true) | 해소된 지 90일 넘은 `dbm_recommendations`와 90일 동안 평가되지 않은 DB(감시 해제·삭제)의 열린 행을 5,000행씩 삭제, 남은 행 없는 평가 표지(`dbm_recommendation_runs`) 삭제(ADR-0011 C-326, `docs/26` §2.6) |
 | 리포트 예약 발송 | 매분(정각 + 5초, 설정 키 없음) | 활성 예약의 발송 시각이 지난 기간을 기간당 한 번 만들어 보낸다. 서버가 꺼져 놓친 발송은 발송 시각 뒤 24시간 안에 다시 켜지면 한 번 보내고, 더 늦으면 그 기간은 건너뛴다(12 §5.7) |
 | 감사 로그 만료 | 매일 04:30 | 보존(기본 1년) 초과 삭제, 별도 계정(SEC-82) |
 | 알림 이력 정리 | 매일 05:00 | 1년 초과 `alert_events` 삭제 |

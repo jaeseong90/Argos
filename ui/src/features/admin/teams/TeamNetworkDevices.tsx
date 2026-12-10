@@ -16,7 +16,7 @@ import { SafeText } from '../../../components/SafeText';
 
 /** The device list filtered by one team (the list's `team` URL key). */
 export function teamDevicesPath(teamName: string): string {
-  return `/network?team=${encodeURIComponent(teamName)}`;
+  return `/network/devices?team=${encodeURIComponent(teamName)}`;
 }
 
 export interface TeamNetworkDevicesProps {

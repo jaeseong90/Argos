@@ -35,6 +35,13 @@ export interface LinkMemberDetail {
   readonly b: LinkEndDetail;
   readonly state: LinkState;
   readonly oneSide: boolean;
+  /** A manual link no observation reports (docs/26 §3.3); default false. */
+  readonly manual?: boolean;
+  /**
+   * The manual link of this connection (the manual member itself, or the manual link an
+   * observation supersedes: then the member is observed and the manual link is marked so).
+   */
+  readonly manualLinkId?: string | null;
   readonly stale: boolean;
   readonly protocols: readonly string[];
   /** The latest neighbour row of this member (ISO), or null. */

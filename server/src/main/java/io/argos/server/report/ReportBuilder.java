@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
@@ -101,6 +102,7 @@ public class ReportBuilder {
   private final ErrorStatsService errors;
   private final ExternalStatsService external;
   private final ReportRepository repository;
+  private final ObjectProvider<NetworkReportSection> network;
   private final Clock clock;
 
   public ReportBuilder(
@@ -112,6 +114,7 @@ public class ReportBuilder {
       ErrorStatsService errors,
       ExternalStatsService external,
       ReportRepository repository,
+      ObjectProvider<NetworkReportSection> network,
       Clock clock) {
     this.queries = queries;
     this.tx = tx;
@@ -121,6 +124,7 @@ public class ReportBuilder {
     this.errors = errors;
     this.external = external;
     this.repository = repository;
+    this.network = network;
     this.clock = clock;
   }
 
@@ -145,7 +149,12 @@ public class ReportBuilder {
 
   /** Builds the snapshot. */
   public ReportBody build(Request r) {
-    return r.app() == null ? buildAll(r) : buildApp(r, r.app());
+    if (r.app() != null) {
+      return buildApp(r, r.app());
+    }
+    ReportBody body = buildAll(r);
+    NetworkReportSection section = network.getIfAvailable();
+    return section == null ? body : body.withNetwork(section.build(r.period()));
   }
 
   // --- one application -------------------------------------------------------------------------

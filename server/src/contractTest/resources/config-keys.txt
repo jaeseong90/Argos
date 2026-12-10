@@ -139,6 +139,8 @@ argos.ndm.trap-bind	string	0.0.0.0
 argos.ndm.trap-dir	string	/data/ndm/traps
 argos.ndm.trap-port	int	9162
 argos.ndm.workers	int	32
+argos.ops.dbm-recommendation-cleanup.cron	string	0 20 4 * * *
+argos.ops.dbm-recommendation-cleanup.enabled	boolean	true
 argos.ops.dictionary-cleanup.cron	string	0 30 3 * * *
 argos.ops.dictionary-cleanup.enabled	boolean	true
 argos.ops.disk.emergency-ratio	double	0.9

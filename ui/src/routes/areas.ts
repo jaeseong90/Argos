@@ -30,17 +30,19 @@ export type Area = (typeof AREAS)[number];
 export const HIDDEN_AREAS: ReadonlySet<Area> = new Set<Area>([]);
 
 /**
- * Areas folded until the user opens them (readability audit O-03; the current screen's area is
- * always open): alerts (the top bar's bell leads to the alert history), dashboards (custom
- * dashboards and the metrics explorer; folded since the Network item of the infrastructure area
- * took its 32px, ADR-0011 C-307) and administration, so that at 1366×768 every other item and the
- * administration heading show without scrolling the menu (T-UI-157).
+ * The icon of an area's heading in the side menu (docs/26 §1, ADR-0011 C-325): a folded area shows
+ * its heading only (icon, name and status badge). Areas of one menu screen have no heading.
  */
-export const DEFAULT_FOLDED_AREAS: ReadonlySet<Area> = new Set<Area>([
-  'alerts',
-  'dashboards',
-  'admin',
-]);
+export const AREA_ICONS = {
+  overview: 'overview',
+  apm: 'area-apm',
+  databases: 'databases',
+  infrastructure: 'network',
+  logs: 'logs',
+  alerts: 'alerts',
+  dashboards: 'dashboards',
+  admin: 'area-admin',
+} as const satisfies Record<Area, string>;
 
 /** The entity selector of the top bar: the application, the database instance or none. */
 export type EntitySelector = 'app' | 'database' | null;

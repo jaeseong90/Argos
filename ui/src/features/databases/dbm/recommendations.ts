@@ -38,7 +38,9 @@ export function presentKinds(rows: readonly { readonly kind: string }[]): string
   ];
 }
 
-export function sortRecommendations(rows: readonly DbmRecommendation[]): DbmRecommendation[] {
+export function sortRecommendations<
+  R extends Pick<DbmRecommendation, 'severity' | 'kind'> = DbmRecommendation,
+>(rows: readonly R[]): R[] {
   const kindRank = (kind: string): number => {
     const i = (DBM_RECOMMENDATION_KINDS as readonly string[]).indexOf(kind);
     return i < 0 ? DBM_RECOMMENDATION_KINDS.length : i;

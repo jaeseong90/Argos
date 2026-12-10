@@ -1092,6 +1092,7 @@ function report(request: MockRequest): Schemas['Report'] {
         retention_exceeded: false,
         trend_unavailable: false,
       },
+      network: null,
     },
   };
 }

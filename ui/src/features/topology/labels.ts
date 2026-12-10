@@ -79,7 +79,9 @@ export function useTopologyWords(): TopologyWords {
             );
           }
         }
-        if (bundle.oneSide) {
+        if (bundle.manual) {
+          words.push(t('topology:topologyEditor.manual.describe'));
+        } else if (bundle.oneSide) {
           words.push(t('topology:link.oneSide'));
         }
         if (bundle.stale) {

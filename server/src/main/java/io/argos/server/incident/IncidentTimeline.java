@@ -35,7 +35,7 @@ public final class IncidentTimeline {
 
   /** The entry types (the filter of the screen). */
   public static final List<String> TYPES =
-      List.of("note", "incident", "alert", "event", "command", "evidence");
+      List.of("note", "incident", "alert", "event", "command", "evidence", "database");
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -49,8 +49,9 @@ public final class IncidentTimeline {
    *
    * @param id the source row's id
    * @param ts the time
-   * @param type {@code note}, {@code incident}, {@code alert}, {@code event}, {@code command} or
-   *     {@code evidence}
+   * @param type {@code note}, {@code incident}, {@code alert}, {@code event}, {@code command},
+   *     {@code evidence} or {@code database} (database changes, added by the incident timeline
+   *     endpoint, docs/26 section 2.4)
    * @param kind the kind within the type: the automatic row kind ({@code declared}, {@code status},
    *     ...), the alert state led to (lower case), the stored event type, the command type or the
    *     captured kind

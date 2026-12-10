@@ -1052,6 +1052,7 @@
       "incident": "장애",
       "slo": "SLO",
       "topology_map": "토폴로지 지도",
+      "manual_link": "수동 토폴로지 링크",
       "facility_site": "사이트",
       "facility_room": "전산실",
       "facility_rack": "랙",

@@ -2,7 +2,10 @@
 //
 // The topology API's answers mapped onto the drawing's own types (docs/25 §2.4, ADR-0011 C-322):
 // nodes, links (one per pair with its member count), dependencies, the saved map's layout, and the
-// detail of one link. Unknown states become unknown; missing numbers stay null (never 0).
+// detail of one link. Unknown states become unknown; missing numbers stay null (never 0). Since
+// C-327 (docs/26 §3.3) also manual links (observed `manual`, the member's manual link id) and the
+// saved map's annotations with the state of its sub-map nodes; answers of older servers without
+// them read as none.
 import type {
   NetworkTopology,
   TopologyLinkDetailWire,
@@ -12,6 +15,12 @@ import type {
 } from '../../../api/topology';
 import type { Untrusted } from '../../../api/untrusted';
 
+import {
+  toAnnotations,
+  toSubmapStates,
+  type MapAnnotations,
+  type SubmapState,
+} from './annotations';
 import type { LinkEndDetail, LinkMemberDetail, TopoLinkDetail } from './detail';
 import {
   linkStateOf,
@@ -65,19 +74,26 @@ function toEnd(end: TopologyLinkWire['a']) {
   };
 }
 
+function observedOf(observed: string): TopoLink['observed'] {
+  return observed === 'one_side' ? 'one_side' : observed === 'manual' ? 'manual' : 'both';
+}
+
 /** A link of the answer (the server sends one link per pair with its member count). */
 export function toTopoLink(link: TopologyLinkWire): TopoLink {
+  // Answers of servers before C-327 carry no manual_links.
+  const manual = (link as Partial<TopologyLinkWire>).manual_links;
   return {
     id: link.id,
     a: toEnd(link.a),
     b: toEnd(link.b),
     state: linkStateOf(link.status),
-    observed: link.observed === 'one_side' ? 'one_side' : 'both',
+    observed: observedOf(link.observed),
     speedBps: link.speed_bps ?? null,
     utilization: link.utilization_percent ?? null,
     stale: link.stale,
     members: Math.max(1, link.members),
     membersDown: Math.max(0, link.members_down),
+    manualLinks: Math.max(0, manual ?? 0),
   };
 }
 
@@ -88,6 +104,10 @@ export interface TopologyMapRefModel {
   readonly layoutMode: 'auto' | 'manual';
   readonly layout: ReadonlyMap<string, Point>;
   readonly version: number;
+  /** Area boxes, text notes, sub-map nodes and the utilisation labels switch (C-327). */
+  readonly annotations: MapAnnotations;
+  /** The state of each sub-map node's map, by sub-map node id. */
+  readonly submaps: ReadonlyMap<string, SubmapState>;
 }
 
 export interface TopologyModel {
@@ -102,7 +122,11 @@ export function toTopologyModel(answer: NetworkTopology): TopologyModel {
     from: d.from,
     to: d.to,
   }));
-  const map = answer.map ?? null;
+  // Answers of servers before C-327 carry no annotations or sub-map states.
+  const map = (answer.map ?? null) as
+    | (Omit<NonNullable<NetworkTopology['map']>, 'annotations' | 'submaps'> &
+        Partial<Pick<NonNullable<NetworkTopology['map']>, 'annotations' | 'submaps'>>)
+    | null;
   return {
     graph: {
       nodes: answer.nodes.map(toTopoNode),
@@ -121,6 +145,8 @@ export function toTopologyModel(answer: NetworkTopology): TopologyModel {
             layoutMode: map.layout_mode === 'manual' ? 'manual' : 'auto',
             layout: savedPositions(map.layout),
             version: map.version,
+            annotations: toAnnotations(map.annotations),
+            submaps: toSubmapStates(map.submaps),
           },
     utilThreshold: answer.util_threshold,
   };
@@ -157,6 +183,9 @@ export function toLinkDetail(answer: TopologyLinkDetailWire): TopoLinkDetail {
       b: toEndDetail(m.b),
       state: linkStateOf(m.status),
       oneSide: m.observed === 'one_side',
+      manual: m.observed === 'manual',
+      // Answers of servers before C-327 carry no manual_link_id.
+      manualLinkId: (m as Partial<typeof m>).manual_link_id ?? null,
       stale: m.stale,
       protocols: m.protocols,
       lastSeen: m.last_seen ?? null,

@@ -18,7 +18,7 @@ items:
     title: the network list summary tiles (total, down, not answering SNMP, critical links down, collection errors, traps in the last hour) filter by state; down devices are shortcuts
     owner: C-307
     coverage: component T-UI-ndm-1 (NetworkListPage.test.tsx); E2E T-E2E-ndm-1
-    route: /network
+    route: /network/devices
     assert:
       - visible: ndm-summary
       - check: ndmSummaryTiles
@@ -27,7 +27,7 @@ items:
     title: the device table shows state, name, address, vendor and model, type, profile, CPU, memory, uptime, interfaces down of all, response, last poll and teams, worst first; filters and sort live in the URL
     owner: C-307
     coverage: component T-UI-ndm-2, T-UI-ndm-3 and T-UI-ndm-4 (NetworkListPage.test.tsx); E2E T-E2E-ndm-1
-    route: /network
+    route: /network/devices
     assert:
       - visible: ndm-list
       - check: ndmDeviceTable

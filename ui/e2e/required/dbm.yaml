@@ -77,7 +77,7 @@ items:
     req: [SEC-60]
     owner: C-306
     coverage: component T-UI-dbm-11 and T-UI-dbm-17, unit T-UI-dbm-2 and T-UI-dbm-7
-    route: /databases/{dbm.entity_id}?tab=activity
+    route: /databases/{dbm.entity_id}?tab=sessions
     assert:
       - check: dbmLockChains
 
@@ -85,7 +85,7 @@ items:
     title: blocking, waits, metrics, plans, deadlocks, callers, settings and recommendations render their reads and say when the server does not offer one
     owner: C-306
     coverage: component T-UI-dbm-15 and T-UI-dbm-19, unit T-UI-dbm-3, T-UI-dbm-5 and T-UI-dbm-6; E2E T-E2E-dbm-7, 8 and 10
-    route: /databases/{dbm.entity_id}?tab=blocking
+    route: /databases/{dbm.entity_id}?tab=sessions&view=history
     assert:
       - visible: dbm-root-blockers
       - check: dbmBlockingTab
@@ -206,7 +206,7 @@ items:
     title: active sessions "now" refresh every 10 s and say when; a failing or stale refresh says the data is old; a past snapshot stays put
     owner: C-306
     coverage: component T-UI-dbm-9 and T-UI-dbm-17; E2E T-E2E-dbm-4
-    route: /databases/{dbm.entity_id}?tab=activity
+    route: /databases/{dbm.entity_id}?tab=sessions
     assert:
       - visible: dbm-refresh
       - check: dbmActivityRefresh

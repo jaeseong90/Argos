@@ -65,8 +65,11 @@ export interface TopoLink {
   readonly a: LinkEnd;
   readonly b: LinkEnd;
   readonly state: LinkState;
-  /** `one_side`: only one of the two devices reports the other. */
-  readonly observed: 'both' | 'one_side';
+  /**
+   * `one_side`: only one of the two devices reports the other; `manual`: an operator drew it and
+   * no LLDP or CDP observation reports it (docs/26 §3.3).
+   */
+  readonly observed: 'both' | 'one_side' | 'manual';
   /** Link speed in bits per second (the larger end), null when unknown. */
   readonly speedBps: number | null;
   /** Highest in/out utilisation of either end in percent, null when unknown. */
@@ -80,6 +83,11 @@ export interface TopoLink {
   readonly members?: number;
   /** Of them, the members that are down (default: 1 when the link is down, else 0). */
   readonly membersDown?: number;
+  /**
+   * Manual links of the pair, those an observation supersedes included (GET /network/topology
+   * `manual_links`); default 0.
+   */
+  readonly manualLinks?: number;
 }
 
 /** A dependency drawn where no physical link exists (`from` depends on `to`). */
@@ -124,6 +132,9 @@ export function linkStateOf(value: string): LinkState {
   return (LINK_STATES as readonly string[]).includes(value) ? (value as LinkState) : 'unknown';
 }
 
+/** The dash of a manual link (dash-dot): the state stays in the colour and the mid glyph. */
+export const MANUAL_DASH = '12 4 2 4';
+
 /** How a link is drawn: colour class, dash pattern, mid glyph and width (never colour alone). */
 export interface LinkLook {
   readonly className: string;
@@ -146,7 +157,17 @@ export function linkWidth(speedBps: number | null): number {
   return 1.75;
 }
 
-export function linkLook(link: Pick<TopoLink, 'state' | 'speedBps' | 'stale'>): LinkLook {
+export function linkLook(
+  link: Pick<TopoLink, 'state' | 'speedBps' | 'stale'> & { readonly manual?: boolean },
+): LinkLook {
+  const look = stateLook(link);
+  // A manual link (no observation behind it) is dash-dotted whatever its state (docs/26 §3.3).
+  return link.manual === true
+    ? { ...look, className: `${look.className} topo-link--manual`, dash: MANUAL_DASH }
+    : look;
+}
+
+function stateLook(link: Pick<TopoLink, 'state' | 'speedBps' | 'stale'>): LinkLook {
   const width = linkWidth(link.speedBps);
   const stale = link.stale ? ' topo-link--stale' : '';
   switch (link.state) {
@@ -189,6 +210,10 @@ export interface LinkBundle {
   readonly stale: boolean;
   /** Every member was seen from one side only. */
   readonly oneSide: boolean;
+  /** Every member is a manual link no observation reports (drawn dash-dotted). */
+  readonly manual: boolean;
+  /** Manual links of the pair, those an observation supersedes included. */
+  readonly manualLinks: number;
 }
 
 function compareText(a: string, b: string): number {
@@ -232,7 +257,9 @@ export function bundleLinks(links: readonly TopoLink[]): LinkBundle[] {
     let util: number | null = null;
     let count = 0;
     let countDown = 0;
+    let manualLinks = 0;
     for (const m of members) {
+      manualLinks += Math.max(0, m.manualLinks ?? 0);
       count += Math.max(1, m.members ?? 1);
       countDown += m.membersDown ?? (m.state === 'down' ? 1 : 0);
       if (m.speedBps !== null && Number.isFinite(m.speedBps)) {
@@ -254,6 +281,8 @@ export function bundleLinks(links: readonly TopoLink[]): LinkBundle[] {
       utilization: util,
       stale: members.some((m) => m.stale),
       oneSide: members.every((m) => m.observed === 'one_side'),
+      manual: members.every((m) => m.observed === 'manual'),
+      manualLinks,
     });
   }
   return out.sort((x, y) => compareText(x.key, y.key));

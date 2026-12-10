@@ -60,7 +60,8 @@ class PreferencesContractTest {
   @Test
   @DisplayName(
       "T-API-362 GET·PUT /auth/me/preferences: viewer, PUT without audit event (none), the"
-          + " response is UserPreferences with alert_sound, desktop_notify, alert_scope and"
+          + " response is UserPreferences with alert_sound, desktop_notify, alert_scope,"
+          + " network_device_views and"
           + " updated_at, closed value sets as 14 §4.1")
   void preferencesContract() {
     JsonNode path = document.path("paths").path("/api/v1/auth/me/preferences");
@@ -82,7 +83,8 @@ class PreferencesContractTest {
                   .path("schema"));
       JsonNode data = resolve(envelope.path("properties").path("data"));
       assertThat(names(data.path("properties")))
-          .containsExactlyInAnyOrder("alert_sound", "desktop_notify", "alert_scope", "updated_at");
+          .containsExactlyInAnyOrder(
+              "alert_sound", "desktop_notify", "alert_scope", "network_device_views", "updated_at");
       assertThat(strings(data.path("properties").path("alert_scope").path("enum")))
           .containsExactly("all_visible", "my_teams");
     }
@@ -100,7 +102,8 @@ class PreferencesContractTest {
     JsonNode request =
         resolve(put.path("requestBody").path("content").path("application/json").path("schema"));
     assertThat(names(request.path("properties")))
-        .containsExactlyInAnyOrder("alert_sound", "desktop_notify", "alert_scope");
+        .containsExactlyInAnyOrder(
+            "alert_sound", "desktop_notify", "alert_scope", "network_device_views");
     assertThat(request.path("required").isMissingNode() || request.path("required").isEmpty())
         .as("every request field is optional (absent keys keep their value)")
         .isTrue();

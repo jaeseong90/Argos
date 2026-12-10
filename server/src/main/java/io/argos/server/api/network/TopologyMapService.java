@@ -163,6 +163,7 @@ public class TopologyMapService {
       throw new ApiException(ErrorCode.LIMIT_EXCEEDED, "At most 100 topology maps")
           .detail("maps", "too_many");
     }
+    checkSubmaps(d.annotations(), null);
     UUID id = UUID.randomUUID();
     try {
       repository.insert(
@@ -171,6 +172,7 @@ public class TopologyMapService {
           d.description(),
           scopeJson(d.scope()),
           layoutJson(d.layout()),
+          annotationsJson(d.annotations()),
           d.layoutMode(),
           p.userId(),
           clock.instant());
@@ -192,6 +194,7 @@ public class TopologyMapService {
       UUID id, TopologyRequests.MapDraft request, ArgosPrincipal p, Actor actor) {
     StoredMap old = stored(id);
     TopologyRequests.MapDraft d = keepHidden(request, old, p);
+    checkSubmaps(d.annotations(), id);
     boolean changed;
     try {
       changed =
@@ -202,6 +205,7 @@ public class TopologyMapService {
               d.description(),
               scopeJson(d.scope()),
               layoutJson(d.layout()),
+              annotationsJson(d.annotations()),
               d.layoutMode(),
               p.userId(),
               clock.instant());
@@ -276,7 +280,26 @@ public class TopologyMapService {
         withDevices(d.scope(), devices),
         d.layoutMode(),
         layout,
-        d.version());
+        d.version(),
+        d.annotations());
+  }
+
+  /** Every sub-map node names a saved map (another one, or this one: {@code self}). */
+  private void checkSubmaps(TopologyDtos.Annotations a, @Nullable UUID self) {
+    ApiException e = null;
+    for (int i = 0; i < a.submaps().size(); i++) {
+      String mapId = a.submaps().get(i).mapId();
+      UUID id = UUID.fromString(mapId);
+      if (!id.equals(self) && repository.find(id).isEmpty()) {
+        if (e == null) {
+          e = new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+        e.detail("annotations.submaps[" + i + "].map_id", "not_found");
+      }
+    }
+    if (e != null) {
+      throw e;
+    }
   }
 
   void delete(UUID id, int version, Actor actor) {
@@ -316,6 +339,11 @@ public class TopologyMapService {
     f.put("scope", scope(m).key());
     f.put("layout_mode", m.layoutMode());
     f.put("positions", layout(m).size());
+    TopologyDtos.Annotations a = annotations(m);
+    f.put("areas", a.areas().size());
+    f.put("notes", a.notes().size());
+    f.put("submaps", a.submaps().size());
+    f.put("utilization_labels", a.utilizationLabels());
     return f;
   }
 
@@ -330,15 +358,31 @@ public class TopologyMapService {
         seen.layout(),
         seen.hidden().size(),
         m.version(),
+        annotations(m),
         m.createdAt(),
         m.updatedAt(),
         m.updatedBy());
   }
 
-  /** The map of a graph answer: the positions the reader may see. */
-  TopologyDtos.MapRef ref(StoredMap m, ArgosPrincipal p) {
+  /** The map of a graph answer: the positions the reader may see, and its sub-map states. */
+  TopologyDtos.MapRef ref(StoredMap m, ArgosPrincipal p, List<TopologyDtos.SubmapStatus> submaps) {
     return new TopologyDtos.MapRef(
-        m.id().toString(), m.name(), m.layoutMode(), seen(m, p).layout(), m.version());
+        m.id().toString(),
+        m.name(),
+        m.layoutMode(),
+        seen(m, p).layout(),
+        m.version(),
+        annotations(m),
+        submaps);
+  }
+
+  /** The stored map of a sub-map node, or null when it is gone. */
+  @Nullable StoredMap submap(String mapId) {
+    try {
+      return repository.find(UUID.fromString(mapId)).orElse(null);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 
   static TopologyDtos.Scope scopeDto(TopologyScope s) {
@@ -354,6 +398,126 @@ public class TopologyMapService {
   }
 
   // --- JSON of the stored columns ---
+
+  static String annotationsJson(TopologyDtos.Annotations a) {
+    ObjectNode o = JSON.createObjectNode();
+    ArrayNode areas = o.putArray("areas");
+    for (TopologyDtos.AreaBox b : a.areas()) {
+      ObjectNode n = areas.addObject();
+      n.put("id", b.id());
+      n.put("x", b.x());
+      n.put("y", b.y());
+      n.put("w", b.w());
+      n.put("h", b.h());
+      n.put("name", b.name());
+      n.put("color", b.color());
+    }
+    ArrayNode notes = o.putArray("notes");
+    for (TopologyDtos.TextNote t : a.notes()) {
+      ObjectNode n = notes.addObject();
+      n.put("id", t.id());
+      n.put("x", t.x());
+      n.put("y", t.y());
+      n.put("text", t.text());
+    }
+    ArrayNode submaps = o.putArray("submaps");
+    for (TopologyDtos.SubmapNode m : a.submaps()) {
+      ObjectNode n = submaps.addObject();
+      n.put("id", m.id());
+      n.put("x", m.x());
+      n.put("y", m.y());
+      n.put("map_id", m.mapId());
+    }
+    o.put("utilization_labels", a.utilizationLabels());
+    return JSON.writeValueAsString(o);
+  }
+
+  /** The stored annotations (entries that do not read are left out). */
+  static TopologyDtos.Annotations annotations(StoredMap m) {
+    JsonNode o;
+    try {
+      o = m.annotationsJson() == null ? null : JSON.readTree(m.annotationsJson());
+    } catch (RuntimeException e) {
+      o = null;
+    }
+    if (o == null || !o.isObject()) {
+      return TopologyDtos.Annotations.NONE;
+    }
+    List<TopologyDtos.AreaBox> areas = new ArrayList<>();
+    for (JsonNode n : array(o.get("areas"))) {
+      if (ints(n, "x", "y", "w", "h") && texts(n, "id", "name", "color")) {
+        areas.add(
+            new TopologyDtos.AreaBox(
+                n.get("id").asString(),
+                n.get("x").asInt(),
+                n.get("y").asInt(),
+                n.get("w").asInt(),
+                n.get("h").asInt(),
+                n.get("name").asString(),
+                n.get("color").asString()));
+      }
+    }
+    List<TopologyDtos.TextNote> notes = new ArrayList<>();
+    for (JsonNode n : array(o.get("notes"))) {
+      if (ints(n, "x", "y") && texts(n, "id", "text")) {
+        notes.add(
+            new TopologyDtos.TextNote(
+                n.get("id").asString(),
+                n.get("x").asInt(),
+                n.get("y").asInt(),
+                n.get("text").asString()));
+      }
+    }
+    List<TopologyDtos.SubmapNode> submaps = new ArrayList<>();
+    for (JsonNode n : array(o.get("submaps"))) {
+      if (ints(n, "x", "y") && texts(n, "id", "map_id")) {
+        submaps.add(
+            new TopologyDtos.SubmapNode(
+                n.get("id").asString(),
+                n.get("x").asInt(),
+                n.get("y").asInt(),
+                n.get("map_id").asString()));
+      }
+    }
+    JsonNode util = o.get("utilization_labels");
+    return new TopologyDtos.Annotations(
+        List.copyOf(areas),
+        List.copyOf(notes),
+        List.copyOf(submaps),
+        util != null && util.isBoolean() && util.asBoolean());
+  }
+
+  private static List<JsonNode> array(@Nullable JsonNode a) {
+    List<JsonNode> out = new ArrayList<>();
+    if (a != null && a.isArray()) {
+      for (JsonNode n : a) {
+        if (n.isObject()) {
+          out.add(n);
+        }
+      }
+    }
+    return out;
+  }
+
+  private static boolean ints(JsonNode n, String... fields) {
+    for (String f : fields) {
+      JsonNode v = n.get(f);
+      if (v == null || !v.isInt()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean texts(JsonNode n, String... fields) {
+    for (String f : fields) {
+      JsonNode v = n.get(f);
+      if (v == null || !v.isString()) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   static String scopeJson(TopologyScope s) {
     ObjectNode o = JSON.createObjectNode();

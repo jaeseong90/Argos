@@ -37,17 +37,16 @@ const WAIT = 60_000;
 /** The tabs of a monitored PostgreSQL database (DatabaseDbmView; deadlocks are SQL Server's). */
 export const POSTGRES_TABS = [
   'overview',
+  'sessions',
   'queries',
-  'activity',
-  'samples',
-  'blocking',
   'waits',
-  'metrics',
-  'plans',
+  'plan-changes',
+  'samples',
   'callers',
+  'metrics',
+  'events',
   'settings',
   'recommendations',
-  'events',
   'collection',
 ] as const;
 
@@ -291,12 +290,12 @@ export const dbmQueryGroups: DbmCheck = async ({ page, seed, apiAs, role }) => {
   expect(again.map((g) => [g.database, g.user])).toEqual(groups.map((g) => [g.database, g.user]));
 };
 
-/** 8.2-4: the lock holder of the workload is a root of the activity tab's lock chains. */
+/** 8.2-4: the lock holder of the workload is a root of the sessions tab's lock chains. */
 const dbmLockChains: DbmCheck = async ({ page, seed }) => {
   const { id } = target(seed);
   const response = await openWith(
     page,
-    `/databases/${id}?tab=activity`,
+    `/databases/${id}?tab=sessions`,
     dbPath(seed, '/dbm/activity'),
   );
   const activity = record(await dataOf<unknown>(response));
@@ -318,7 +317,7 @@ export const dbmBlockingTab: DbmCheck = async ({ page, seed, apiAs, role }) => {
   const { id } = target(seed);
   const response = await openWith(
     page,
-    `/databases/${id}?tab=blocking&from=now-1h`,
+    `/databases/${id}?tab=sessions&view=history&from=now-1h`,
     dbPath(seed, '/dbm/blocking'),
   );
   const blocking = record(await dataOf<unknown>(response));
@@ -336,8 +335,8 @@ export const dbmBlockingTab: DbmCheck = async ({ page, seed, apiAs, role }) => {
 };
 
 /**
- * 8.2-5 (plans): the plans tab opens on a statement of the queries answer and lists the plans of
- * that statement's detail answer, the first one drawn as a tree.
+ * 8.2-5 (plans): the plan picker of the plan changes tab opens on a statement of the queries
+ * answer and lists the plans of that statement's detail answer, the first one drawn as a tree.
  */
 export const dbmPlansTab: DbmCheck = async ({ page, seed }) => {
   const { id } = target(seed);
@@ -354,7 +353,7 @@ export const dbmPlansTab: DbmCheck = async ({ page, seed }) => {
     { timeout: WAIT },
   );
   const queries = answerOf(page, dbPath(seed, '/dbm/queries'));
-  await page.goto(`/databases/${id}?tab=plans&from=now-1h`);
+  await page.goto(`/databases/${id}?tab=plan-changes&from=now-1h`);
   const signatures = list(await dataOf<unknown>(await queries)).map((q) => text(q.signature));
   const chosen = await detail;
   expect(signatures, 'the tab opens on a statement of its list').toContain(
@@ -657,7 +656,7 @@ const dbmActivityRefresh: DbmCheck = async ({ page, seed }) => {
   const { id } = target(seed);
   const first = await openWith(
     page,
-    `/databases/${id}?tab=activity`,
+    `/databases/${id}?tab=sessions`,
     dbPath(seed, '/dbm/activity'),
   );
   await dataOf<unknown>(first);

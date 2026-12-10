@@ -125,7 +125,11 @@ class MigrationStartupIT {
           // statistics (ADR-0011 C-323).
           "041",
           // V042: CloudWatch settings of AWS-hosted targets and RDS events (docs/21 section 5.4).
-          "042");
+          "042",
+          // V043: stored Database Monitoring recommendations (ADR-0011 C-326, docs/26 2.6).
+          "043",
+          // V044: manual topology links and saved map annotations (ADR-0011 C-327, docs/26 3.4).
+          "044");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -188,6 +192,9 @@ class MigrationStartupIT {
           "dbm_missing_indexes",
           "dbm_plan_baselines",
           "dbm_query_text",
+          // V043 (C-326): stored recommendations and the last evaluation per database.
+          "dbm_recommendation_runs",
+          "dbm_recommendations",
           "dbm_roles",
           "dbm_settings",
           "dbm_settings_history",
@@ -260,6 +267,8 @@ class MigrationStartupIT {
           "team_notification_channels",
           "team_notification_settings",
           "teams",
+          // V044 (ADR-0011 C-327): manual topology links.
+          "topology_manual_links",
           // V040 (ADR-0011 C-322): saved network topology maps.
           "topology_maps",
           "user_alert_subscriptions",
@@ -467,6 +476,9 @@ class MigrationStartupIT {
             "ix_dbm_events_ts",
             "ix_dbm_plan_baselines_seen",
             "ix_dbm_query_text_last_seen",
+            // V043 (C-326): open recommendations by database, resolved ones by resolution time.
+            "ix_dbm_recommendations_open",
+            "ix_dbm_recommendations_resolved",
             "ix_dbm_settings_history_changed",
             "ix_dbm_settings_history_entity",
             "ix_deliveries_channel_sent",
@@ -534,6 +546,9 @@ class MigrationStartupIT {
             "ix_team_members_user",
             // V024 (C-284 (5)): the teams that use a channel.
             "ix_team_notification_channels_channel",
+            // V044 (ADR-0011 C-327): the manual topology links of a device, either end.
+            "ix_topology_manual_links_a",
+            "ix_topology_manual_links_b",
             "ix_user_sessions_family",
             "ix_user_sessions_user");
     assertThat(

@@ -44,7 +44,7 @@ import { Switch } from '../../components/Switch';
 import { useFormat } from '../../i18n/format';
 import { hrefWithState } from '../../routes/navigation';
 import {
-  NetworkTrapsQ,
+  NetworkEventsQ,
   TRAP_MATCH_FILTERS,
   TRAP_SEVERITY_FILTERS,
 } from '../../state/networkUrlState';
@@ -85,9 +85,14 @@ export function SeverityBadge({ severity }: { readonly severity: string }) {
   );
 }
 
-export function TrapsPage() {
+/**
+ * The trap list: the trap view of the events screen (docs/26 §3.1.5; `embedded` leaves the page
+ * header to that screen). The keys are the events screen's (the earlier `/network/traps` address
+ * goes on there with its query).
+ */
+export function TrapsPage({ embedded = false }: { readonly embedded?: boolean } = {}) {
   const { t } = useTranslation(['common', 'network']);
-  const { state, set } = useUrlState(NetworkTrapsQ);
+  const { state, set } = useUrlState(NetworkEventsQ);
   const isAdmin = useCan('network.manage');
   const time = useTimeRange();
   const now = useClock(10_000);
@@ -154,13 +159,15 @@ export function TrapsPage() {
     unmatched;
   const columns = useTrapColumns(state, now);
   return (
-    <section className="ndm" aria-labelledby="ndm-traps-title" data-testid="ndm-traps-page">
-      <PageHeader
-        title={t('network:traps.title')}
-        titleId="ndm-traps-title"
-        description={t('network:traps.description')}
-        actions={
-          isAdmin ? (
+    <section
+      className="ndm"
+      aria-labelledby={embedded ? undefined : 'ndm-traps-title'}
+      aria-label={embedded ? t('network:traps.title') : undefined}
+      data-testid="ndm-traps-page"
+    >
+      {embedded ? (
+        isAdmin && (
+          <p className="netarea-actions">
             <Link
               className="control-button"
               to={`${ADMIN_NETWORK_PATH}?tab=traps`}
@@ -168,9 +175,26 @@ export function TrapsPage() {
             >
               {t('network:traps.settings')}
             </Link>
-          ) : undefined
-        }
-      />
+          </p>
+        )
+      ) : (
+        <PageHeader
+          title={t('network:traps.title')}
+          titleId="ndm-traps-title"
+          description={t('network:traps.description')}
+          actions={
+            isAdmin ? (
+              <Link
+                className="control-button"
+                to={`${ADMIN_NETWORK_PATH}?tab=traps`}
+                data-testid="ndm-traps-settings"
+              >
+                {t('network:traps.settings')}
+              </Link>
+            ) : undefined
+          }
+        />
+      )}
       {isAdmin && settings.data !== undefined && <ListenerLine settings={settings.data.data} />}
       {from > time.queryRange.from && (
         <Notice tone="info" data-testid="ndm-traps-clamped">
@@ -588,12 +612,9 @@ function UnmatchedSources() {
   );
 }
 
-/** One trap: its fields, the definition's description and reference, and the varbinds. */
+/** One trap in a dialog (the trap view). */
 function TrapDetailDialog({ id, onClose }: { readonly id: string; readonly onClose: () => void }) {
   const { t } = useTranslation(['common', 'network']);
-  const format = useFormat();
-  const query = useNetworkTrap(id);
-  const detail = query.data?.data;
   return (
     <AlertDialog
       open
@@ -611,6 +632,22 @@ function TrapDetailDialog({ id, onClose }: { readonly id: string; readonly onClo
         </button>
       }
     >
+      <TrapDetailBody id={id} />
+    </AlertDialog>
+  );
+}
+
+/**
+ * One trap: its fields, the definition's description and reference, and the varbinds (the trap
+ * dialog and the events stream's side panel, docs/26 §3.1.5).
+ */
+export function TrapDetailBody({ id }: { readonly id: string }) {
+  const { t } = useTranslation(['common', 'network']);
+  const format = useFormat();
+  const query = useNetworkTrap(id);
+  const detail = query.data?.data;
+  return (
+    <>
       {detail === undefined ? (
         query.isPending ? (
           <LoadingState variant="block" slowHint="wait" />
@@ -717,7 +754,7 @@ function TrapDetailDialog({ id, onClose }: { readonly id: string; readonly onClo
           <VarbindTable varbinds={detail.varbinds} />
         </div>
       )}
-    </AlertDialog>
+    </>
   );
 }
 

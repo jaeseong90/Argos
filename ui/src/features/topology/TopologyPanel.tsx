@@ -8,10 +8,17 @@
 // state, speed, traffic, utilisation and errors (links to the interface screens), the protocols,
 // and the traffic of the last hour of a monitored end. Every name is collected or typed text
 // (SafeText only, SEC-131).
+//
+// Since C-327 (docs/26 §3.3): a device shows "If this device stops" (the impact section the screen
+// passes in) and, for operators, the way to draw a manual link from it; a link marks its manual
+// members, marks an observed member that supersedes a manual link ("observed"), and lists the
+// manual links of the pair with their description, ends and state, each with "Change" for
+// operators (the form also deletes).
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { useManualLinks } from '../../api/topology';
 import { SafeText } from '../../components/SafeText';
 import { useFormat } from '../../i18n/format';
 import { useClock } from '../../state/useTimeRange';
@@ -46,6 +53,7 @@ import {
   type TopoLink,
   type TopoNode,
 } from './model/graph';
+import { toManualLink, type ManualLinkModel } from './model/manualLinks';
 import type { TopoSelection } from './TopologyCanvas';
 
 /** The link detail as read (loading, failed or there). */
@@ -63,6 +71,14 @@ export interface TopologyPanelProps {
   /** Administrators may register an unmanaged neighbour. */
   readonly canRegister: boolean;
   readonly onSelect: (selection: TopoSelection | null) => void;
+  /** Shown under a device's facts (the impact section). */
+  readonly nodeExtra?: ReactNode;
+  /** Operators draw, change and delete manual links. */
+  readonly canEditLinks?: boolean;
+  /** Starts drawing a manual link from the device. */
+  readonly onDrawLinkFrom?: (node: TopoNode) => void;
+  /** Opens the form of a manual link. */
+  readonly onEditManualLink?: (link: ManualLinkModel) => void;
 }
 
 const HOUR_MS = 3_600_000;
@@ -118,13 +134,20 @@ export function TopologyPanel(props: TopologyPanelProps) {
           links={props.links}
           canRegister={props.canRegister}
           onSelect={onSelect}
+          extra={props.nodeExtra}
+          onDrawLink={props.canEditLinks === true ? props.onDrawLinkFrom : undefined}
         />
       );
   } else {
     const bundle = props.bundles.get(selection.key);
     body =
       bundle === undefined ? null : (
-        <LinkDetail bundle={bundle} nodes={props.nodes} read={props.linkDetail} />
+        <LinkDetail
+          bundle={bundle}
+          nodes={props.nodes}
+          read={props.linkDetail}
+          onEditManual={props.canEditLinks === true ? props.onEditManualLink : undefined}
+        />
       );
   }
   return (
@@ -157,12 +180,16 @@ function NodeDetail({
   links,
   canRegister,
   onSelect,
+  extra,
+  onDrawLink,
 }: {
   readonly node: TopoNode;
   readonly nodes: ReadonlyMap<string, TopoNode>;
   readonly links: readonly TopoLink[];
   readonly canRegister: boolean;
   readonly onSelect: (selection: TopoSelection | null) => void;
+  readonly extra?: ReactNode;
+  readonly onDrawLink?: (node: TopoNode) => void;
 }) {
   const { t } = useTranslation(['common', 'topology']);
   const words = useTopologyWords();
@@ -257,7 +284,20 @@ function NodeDetail({
             >
               {t('topology:panel.openDevice')}
             </Link>
+            {onDrawLink === undefined ? null : (
+              <button
+                type="button"
+                className="control-button"
+                onClick={() => {
+                  onDrawLink(node);
+                }}
+                data-testid="topo-panel-draw-link"
+              >
+                {t('topology:topologyEditor.manual.drawFrom')}
+              </button>
+            )}
           </div>
+          {extra}
         </>
       )}
       <section className="topo-panel__section" aria-labelledby="topo-panel-links">
@@ -291,6 +331,11 @@ function NodeDetail({
                       {local.interfaceName === null ? null : (
                         <SafeText value={local.interfaceName} />
                       )}
+                      {link.observed === 'manual' ? (
+                        <span className="topo-badge topo-badge--manual">
+                          {t('topology:topologyEditor.manual.badge')}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="visually-hidden">{words.linkState(link.state)}</span>
                   </button>
@@ -370,10 +415,12 @@ function LinkDetail({
   bundle,
   nodes,
   read,
+  onEditManual,
 }: {
   readonly bundle: LinkBundle;
   readonly nodes: ReadonlyMap<string, TopoNode>;
   readonly read: LinkDetailRead | null;
+  readonly onEditManual?: (link: ManualLinkModel) => void;
 }) {
   const { t } = useTranslation(['common', 'topology']);
   const words = useTopologyWords();
@@ -401,7 +448,13 @@ function LinkDetail({
           ? ` · ${t('topology:link.membersDown', { down: bundle.countDown, count: bundle.count })}`
           : ''}
       </p>
-      {bundle.oneSide ? <p className="topo-panel__note">{t('topology:link.oneSide')}</p> : null}
+      {bundle.manual ? (
+        <p className="topo-panel__note" data-testid="topo-panel-manual">
+          {t('topology:topologyEditor.manual.bundleNote')}
+        </p>
+      ) : bundle.oneSide ? (
+        <p className="topo-panel__note">{t('topology:link.oneSide')}</p>
+      ) : null}
       {bundle.stale ? <p className="topo-panel__warn">{t('topology:link.stale')}</p> : null}
       {read === null || read.status === 'loading' ? (
         <p className="ndm-muted" role="status">
@@ -414,7 +467,117 @@ function LinkDetail({
       ) : (
         <LinkMembers detail={read.detail} preferNode={bundle.a} />
       )}
+      {bundle.manual || bundle.manualLinks > 0 ? (
+        <ManualLinksOfPair bundle={bundle} onEdit={onEditManual} />
+      ) : null}
     </>
+  );
+}
+
+/** The manual links of a pair of devices (read from one end's list, kept to this pair). */
+function ManualLinksOfPair({
+  bundle,
+  onEdit,
+}: {
+  readonly bundle: LinkBundle;
+  readonly onEdit?: (link: ManualLinkModel) => void;
+}) {
+  const { t } = useTranslation(['common', 'topology']);
+  const words = useTopologyWords();
+  const query = useManualLinks(bundle.a);
+  const links = useMemo(
+    () =>
+      (query.data?.data.links ?? []).map(toManualLink).filter((link) => link.key === bundle.key),
+    [query.data, bundle.key],
+  );
+  return (
+    <section className="topo-panel__section" aria-labelledby="topo-panel-manual-links">
+      <h3 id="topo-panel-manual-links">{t('topology:topologyEditor.manual.title')}</h3>
+      {query.data === undefined ? (
+        query.isError ? (
+          <p className="topo-panel__warn" role="alert" data-testid="topo-manual-links-error">
+            {t('topology:topologyEditor.manual.listFailed')}
+          </p>
+        ) : (
+          <p className="ndm-muted" role="status">
+            {t('topology:panel.loading')}
+          </p>
+        )
+      ) : links.length === 0 ? (
+        <p className="ndm-muted">{t('topology:topologyEditor.manual.none')}</p>
+      ) : (
+        <ul className="topo-panel__list" data-testid="topo-manual-links">
+          {links.map((link) => (
+            <li
+              key={link.id}
+              className="topo-manual"
+              data-testid="topo-manual-link"
+              data-id={link.id}
+              data-state={link.state}
+              data-observed={link.observed ? 'true' : 'false'}
+            >
+              <p className="topo-manual__badges">
+                <span className="topo-badge topo-badge--manual">
+                  {t('topology:topologyEditor.manual.badge')}
+                </span>
+                {link.observed ? (
+                  <span className="topo-badge" data-testid="topo-manual-observed">
+                    {t('topology:topologyEditor.manual.observed')}
+                  </span>
+                ) : null}
+                <span className={linkBadgeClass(link.state)}>{words.linkState(link.state)}</span>
+              </p>
+              <p className="topo-manual__ends">
+                <ManualEnd end={link.a} />
+                {' ↔ '}
+                <ManualEnd end={link.b} />
+              </p>
+              {link.description === null ? null : (
+                <p className="topo-manual__description" data-testid="topo-manual-link-description">
+                  <SafeText value={link.description} maxLines={3} />
+                </p>
+              )}
+              {link.observed ? (
+                <p className="ndm-muted">{t('topology:topologyEditor.manual.observedNote')}</p>
+              ) : null}
+              {onEdit === undefined ? null : (
+                <button
+                  type="button"
+                  className="control-button"
+                  onClick={() => {
+                    onEdit(link);
+                  }}
+                  data-testid="topo-manual-edit"
+                >
+                  {t('topology:topologyEditor.manual.change')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ManualEnd({ end }: { readonly end: ManualLinkModel['a'] }) {
+  const { t } = useTranslation(['common', 'topology']);
+  return (
+    <span className="topo-manual__end-name">
+      <Link to={devicePath(end.device)}>
+        <SafeText value={end.deviceName} />
+      </Link>
+      {' · '}
+      {end.interfaceName === null ? (
+        <span className="ndm-muted">{t('topology:topologyEditor.manual.anyInterface')}</span>
+      ) : end.interfaceId !== null ? (
+        <Link to={interfacePath(end.interfaceId)}>
+          <SafeText value={end.interfaceName} />
+        </Link>
+      ) : (
+        <SafeText value={end.interfaceName} />
+      )}
+    </span>
   );
 }
 
@@ -466,10 +629,29 @@ function LinkMembers({
               <p className={linkBadgeClass(member.state)}>
                 {words.linkState(member.state)}
                 {member.protocols.length > 0
-                  ? ` · ${member.protocols.join(', ').toUpperCase()}`
+                  ? ` · ${member.protocols
+                      .map((p) =>
+                        p === 'manual'
+                          ? t('topology:topologyEditor.manual.badge')
+                          : p.toUpperCase(),
+                      )
+                      .join(', ')}`
                   : ''}
                 {member.oneSide ? ` · ${t('topology:link.oneSide')}` : ''}
               </p>
+              {member.manual === true ? (
+                <p className="topo-member__manual" data-testid="topo-link-member-manual">
+                  <span className="topo-badge topo-badge--manual">
+                    {t('topology:topologyEditor.manual.badge')}
+                  </span>{' '}
+                  {t('topology:topologyEditor.manual.memberNote')}
+                </p>
+              ) : member.manualLinkId !== undefined && member.manualLinkId !== null ? (
+                <p className="topo-member__manual" data-testid="topo-link-member-observed">
+                  <span className="topo-badge">{t('topology:topologyEditor.manual.observed')}</span>{' '}
+                  {t('topology:topologyEditor.manual.supersededNote')}
+                </p>
+              ) : null}
               <div className="topo-member__ends">
                 <div>
                   <EndCell end={member.a} />

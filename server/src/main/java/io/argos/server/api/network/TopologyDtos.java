@@ -12,9 +12,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The JSON of the topology map API ({@code /api/v1/network/topology}; docs/25 sections 2.1 to 2.4,
- * ADR-0011 C-322). Names a device reports (sysName of a neighbour, interface names) and operator
- * text (map names and descriptions) are {@code x-argos-untrusted}: render as text only (SEC-131).
- * Request and response records are separate (the contract lint refuses a schema used both ways).
+ * ADR-0011 C-322; impact, manual links and annotations of docs/26 sections 3.3 and 3.4, C-327).
+ * Names a device reports (sysName of a neighbour, interface names) and operator text (map names and
+ * descriptions, manual link descriptions, annotation names and texts) are {@code
+ * x-argos-untrusted}: render as text only (SEC-131). Request and response records are separate (the
+ * contract lint refuses a schema used both ways).
  */
 final class TopologyDtos {
 
@@ -25,6 +27,9 @@ final class TopologyDtos {
 
   /** A link id: 16 hex digits. */
   static final String LINK_ID_PATTERN = "^[0-9a-f]{16}$";
+
+  /** An annotation id: 1 to 32 letters, digits, underscores or hyphens (chosen by the client). */
+  static final String ANNOTATION_ID_PATTERN = "^[A-Za-z0-9_-]{1,32}$";
 
   // --- graph ---
 
@@ -155,8 +160,9 @@ final class TopologyDtos {
       @Schema(
               description =
                   "both_sides when both devices report the link, one_side when one does (for a"
-                      + " bundle: one_side when any member is one-sided)",
-              allowableValues = {"both_sides", "one_side"},
+                      + " bundle: one_side when any observed member is one-sided), manual when"
+                      + " every member is a manual link an operator drew (docs/26 section 3.3)",
+              allowableValues = {"both_sides", "one_side", "manual"},
               requiredMode = RequiredMode.REQUIRED)
           String observed,
       @Schema(
@@ -176,8 +182,17 @@ final class TopologyDtos {
       @Schema(description = "The highest in or out utilisation of the members' ends, percent")
           @JsonProperty("utilization_percent")
           @Nullable Double utilizationPercent,
-      @Schema(description = "lldp and/or cdp", requiredMode = RequiredMode.REQUIRED)
-          List<String> protocols) {}
+      @Schema(
+              description = "lldp and/or cdp, and manual for the members operators drew",
+              requiredMode = RequiredMode.REQUIRED)
+          List<String> protocols,
+      @Schema(
+              description =
+                  "Manual links between the two nodes, those an LLDP or CDP observation supersedes"
+                      + " included (they are listed as observed by GET .../manual-links)",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("manual_links")
+          int manualLinks) {}
 
   /** An administrator dependency between two devices without a physical link (dashed arrow). */
   @Schema(name = "TopologyDependency")
@@ -207,7 +222,13 @@ final class TopologyDtos {
               description = "Saved node positions: node id to [x, y] (grid units)",
               requiredMode = RequiredMode.REQUIRED)
           Map<String, List<Integer>> layout,
-      @Schema(requiredMode = RequiredMode.REQUIRED) int version) {}
+      @Schema(requiredMode = RequiredMode.REQUIRED) int version,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Annotations annotations,
+      @Schema(
+              description =
+                  "The state of each sub-map node's map: its worst device state as you see it",
+              requiredMode = RequiredMode.REQUIRED)
+          List<SubmapStatus> submaps) {}
 
   /** {@code GET /network/topology}. */
   @Schema(name = "NetworkTopology")
@@ -286,14 +307,18 @@ final class TopologyDtos {
               requiredMode = RequiredMode.REQUIRED)
           String status,
       @Schema(
-              allowableValues = {"both_sides", "one_side"},
+              description = "manual: a manual link an operator drew (protocols [manual])",
+              allowableValues = {"both_sides", "one_side", "manual"},
               requiredMode = RequiredMode.REQUIRED)
           String observed,
       @Schema(requiredMode = RequiredMode.REQUIRED) boolean stale,
       @Schema(requiredMode = RequiredMode.REQUIRED) List<String> protocols,
       @Schema(description = "The latest time a neighbour row of this link was seen")
           @JsonProperty("last_seen")
-          @Nullable Instant lastSeen) {}
+          @Nullable Instant lastSeen,
+      @Schema(description = "The manual link a manual member is (GET .../manual-links)")
+          @JsonProperty("manual_link_id")
+          @Nullable String manualLinkId) {}
 
   /** {@code GET /network/topology/links/{linkId}}. */
   @Schema(name = "TopologyLinkDetail")
@@ -392,6 +417,7 @@ final class TopologyDtos {
           @JsonProperty("hidden_devices")
           int hiddenDevices,
       @Schema(requiredMode = RequiredMode.REQUIRED) int version,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Annotations annotations,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("created_at") Instant createdAt,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("updated_at") Instant updatedAt,
       @JsonProperty("updated_by") @ArgosUntrusted @Nullable String updatedBy) {}
@@ -425,6 +451,306 @@ final class TopologyDtos {
           @Nullable String layoutMode,
       @Schema(description = "Node id to [x, y] (integers 0 to 10,000), at most 600")
           @Nullable Map<String, List<Integer>> layout,
+      @Schema(description = "Required to replace: the version read (409 version_conflict)")
+          @Nullable Integer version,
+      @Schema(description = "Area boxes, text notes and sub-map nodes; absent: none")
+          @Nullable AnnotationsRequest annotations) {}
+
+  // --- annotations (docs/26 section 3.3) ---
+
+  /** An area box drawn behind the nodes. */
+  @Schema(name = "TopologyAreaBox")
+  record AreaBox(
+      @Schema(pattern = ANNOTATION_ID_PATTERN, requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(description = "Grid units, 0 to 10,000", requiredMode = RequiredMode.REQUIRED) int x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int y,
+      @Schema(description = "Grid units, 1 to 10,000", requiredMode = RequiredMode.REQUIRED) int w,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int h,
+      @Schema(description = "1 to 64 characters", requiredMode = RequiredMode.REQUIRED)
+          @ArgosUntrusted
+          String name,
+      @Schema(
+              allowableValues = {"blue", "green", "orange", "red", "purple", "gray"},
+              requiredMode = RequiredMode.REQUIRED)
+          String color) {}
+
+  /** A text note on the map. */
+  @Schema(name = "TopologyTextNote")
+  record TextNote(
+      @Schema(pattern = ANNOTATION_ID_PATTERN, requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int y,
+      @Schema(description = "1 to 256 characters", requiredMode = RequiredMode.REQUIRED)
+          @ArgosUntrusted
+          String text) {}
+
+  /** A node that opens another saved map. */
+  @Schema(name = "TopologySubmapNode")
+  record SubmapNode(
+      @Schema(pattern = ANNOTATION_ID_PATTERN, requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int y,
+      @Schema(description = "The saved map it opens", requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("map_id")
+          String mapId) {}
+
+  /** The annotations of a saved map. */
+  @Schema(name = "TopologyAnnotations")
+  record Annotations(
+      @Schema(description = "At most 50", requiredMode = RequiredMode.REQUIRED) List<AreaBox> areas,
+      @Schema(description = "At most 50", requiredMode = RequiredMode.REQUIRED)
+          List<TextNote> notes,
+      @Schema(description = "At most 50", requiredMode = RequiredMode.REQUIRED)
+          List<SubmapNode> submaps,
+      @Schema(
+              description = "Show the utilisation percent on the links",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("utilization_labels")
+          boolean utilizationLabels) {
+
+    static final Annotations NONE = new Annotations(List.of(), List.of(), List.of(), false);
+  }
+
+  /** The state of the map a sub-map node opens. */
+  @Schema(name = "TopologySubmapStatus")
+  record SubmapStatus(
+      @Schema(description = "The sub-map node id", requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("map_id") String mapId,
+      @Schema(description = "The map's name, null when it was deleted") @ArgosUntrusted
+          @Nullable String name,
+      @Schema(
+              description =
+                  "The worst state of the map's devices you may see: down (a device down),"
+                      + " warning (unresponsive or with an open alert), ok, unknown (no device"
+                      + " or none known), deleted (the map is gone)",
+              allowableValues = {"down", "warning", "ok", "unknown", "deleted"},
+              requiredMode = RequiredMode.REQUIRED)
+          String status,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int devices,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int down,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int warning) {}
+
+  /** An area box of a map request. */
+  @Schema(name = "TopologyAreaBoxRequest")
+  record AreaBoxRequest(
+      @Schema(requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer y,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer w,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer h,
+      @Schema(requiredMode = RequiredMode.REQUIRED) String name,
+      @Schema(
+              allowableValues = {"blue", "green", "orange", "red", "purple", "gray"},
+              requiredMode = RequiredMode.REQUIRED)
+          String color) {}
+
+  /** A text note of a map request. */
+  @Schema(name = "TopologyTextNoteRequest")
+  record TextNoteRequest(
+      @Schema(requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer y,
+      @Schema(requiredMode = RequiredMode.REQUIRED) String text) {}
+
+  /** A sub-map node of a map request. */
+  @Schema(name = "TopologySubmapNodeRequest")
+  record SubmapNodeRequest(
+      @Schema(requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer x,
+      @Schema(requiredMode = RequiredMode.REQUIRED) Integer y,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("map_id") String mapId) {}
+
+  /** The annotations of a map request; absent lists are empty. */
+  @Schema(name = "TopologyAnnotationsRequest")
+  record AnnotationsRequest(
+      @Nullable List<AreaBoxRequest> areas,
+      @Nullable List<TextNoteRequest> notes,
+      @Nullable List<SubmapNodeRequest> submaps,
+      @Schema(description = "Default false") @JsonProperty("utilization_labels")
+          @Nullable Boolean utilizationLabels) {}
+
+  // --- impact (docs/26 section 3.3) ---
+
+  /** A node the failed device takes down. */
+  @Schema(name = "TopologyImpactNode")
+  record ImpactNode(
+      @Schema(pattern = NODE_ID_PATTERN, requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(
+              allowableValues = {"device", "unmanaged"},
+              requiredMode = RequiredMode.REQUIRED)
+          String kind,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name,
+      @Schema(
+              description = "The device state as in /network/devices; unknown for unmanaged nodes",
+              allowableValues = {"unknown", "up", "unresponsive", "down", "disabled"},
+              requiredMode = RequiredMode.REQUIRED)
+          String state,
+      @Schema(
+              description =
+                  "dependency: it depends on the device (administrator dependencies); path: every"
+                      + " path from the root to it goes through the device",
+              allowableValues = {"dependency", "path"},
+              requiredMode = RequiredMode.REQUIRED)
+          String reason) {}
+
+  /** The root the impact was computed from. */
+  @Schema(name = "TopologyImpactRoot")
+  record ImpactRoot(
+      @Schema(pattern = NODE_ID_PATTERN, requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name) {}
+
+  /** {@code GET /network/topology/impact}. */
+  @Schema(name = "TopologyImpact")
+  record Impact(
+      @Schema(
+              description = "The device (NETWORK_DEVICE entity) the impact is of",
+              pattern = "^[0-9]{1,20}$",
+              requiredMode = RequiredMode.REQUIRED)
+          String device,
+      @Schema(
+              allowableValues = {"unknown", "up", "unresponsive", "down", "disabled"},
+              requiredMode = RequiredMode.REQUIRED)
+          String state,
+      @Schema(
+              description =
+                  "The root (the first when there are several), null when there is none or you"
+                      + " may not see it")
+          @Nullable ImpactRoot root,
+      @Schema(
+              description =
+                  "dependency: the top of the administrator dependencies; core: the device with"
+                      + " the most links (of the map when map is given); self: the device is the"
+                      + " root, so its whole connected part is affected; none: no link and no"
+                      + " dependency",
+              allowableValues = {"dependency", "core", "self", "none"},
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("root_basis")
+          String rootBasis,
+      @Schema(
+              description =
+                  "Affected nodes you may see, worst state first, then by name; at most 2,000",
+              requiredMode = RequiredMode.REQUIRED)
+          List<ImpactNode> affected,
+      @Schema(description = "Affected devices you may see", requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("affected_devices")
+          int affectedDevices,
+      @Schema(description = "Affected unmanaged neighbours", requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("affected_unmanaged")
+          int affectedUnmanaged,
+      @Schema(
+              description =
+                  "Affected devices you may not see, and unmanaged neighbours only they report:"
+                      + " counted only (SEC-135)",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("hidden_affected")
+          int hiddenAffected,
+      @Schema(
+              description =
+                  "The ids of the links between the device and the affected nodes (as in GET"
+                      + " /network/topology)",
+              requiredMode = RequiredMode.REQUIRED)
+          List<String> links,
+      @Schema(
+              description =
+                  "The list was cut at 2,000 nodes, or the network has more than 5,000 devices"
+                      + " (the first 5,000 by name were used)",
+              requiredMode = RequiredMode.REQUIRED)
+          boolean truncated,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("as_of") Instant asOf) {}
+
+  // --- manual links (docs/26 sections 3.3 and 3.4) ---
+
+  /** One end of a manual link. */
+  @Schema(name = "TopologyManualLinkEnd")
+  record ManualLinkEnd(
+      @Schema(
+              description = "The NETWORK_DEVICE entity",
+              pattern = "^[0-9]{1,20}$",
+              requiredMode = RequiredMode.REQUIRED)
+          String device,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("device_name") @ArgosUntrusted
+          String deviceName,
+      @Schema(description = "The chosen interface's name, null without one")
+          @JsonProperty("interface")
+          @ArgosUntrusted
+          @Nullable String iface,
+      @Schema(description = "Its current ifIndex, null when it is gone from the inventory")
+          @JsonProperty("if_index")
+          @Nullable Long ifIndex,
+      @Schema(
+              description = "Its NETWORK_INTERFACE entity when monitored",
+              pattern = "^[0-9]{1,20}$")
+          @JsonProperty("interface_entity_id")
+          @Nullable String interfaceEntityId,
+      @Schema(
+              description = "Its status (docs/24 6.4) when monitored",
+              allowableValues = {"up", "degraded", "down", "off", "absent", "unknown"})
+          @JsonProperty("interface_status")
+          @Nullable String interfaceStatus) {}
+
+  /** A link an operator drew between two devices. */
+  @Schema(name = "TopologyManualLink")
+  record ManualLink(
+      @Schema(requiredMode = RequiredMode.REQUIRED) String id,
+      @Schema(requiredMode = RequiredMode.REQUIRED) ManualLinkEnd a,
+      @Schema(requiredMode = RequiredMode.REQUIRED) ManualLinkEnd b,
+      @ArgosUntrusted @Nullable String description,
+      @Schema(
+              description =
+                  "From the chosen interfaces as for an observed link (threshold 80): unknown"
+                      + " without a monitored one",
+              allowableValues = {"down", "high_util", "ok", "unknown"},
+              requiredMode = RequiredMode.REQUIRED)
+          String status,
+      @Schema(
+              description =
+                  "An LLDP or CDP observation reports the same connection; the map draws the"
+                      + " observation",
+              requiredMode = RequiredMode.REQUIRED)
+          boolean observed,
+      @Schema(
+              description = "The id of the link of the two devices in GET /network/topology",
+              pattern = LINK_ID_PATTERN,
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("link_id")
+          String linkId,
+      @Schema(requiredMode = RequiredMode.REQUIRED) int version,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("created_by") @ArgosUntrusted @Nullable String createdBy,
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("updated_at") Instant updatedAt,
+      @JsonProperty("updated_by") @ArgosUntrusted @Nullable String updatedBy) {}
+
+  /** {@code GET /network/topology/manual-links}. */
+  @Schema(name = "TopologyManualLinks")
+  record ManualLinks(
+      @Schema(description = "Oldest first, at most 5,000", requiredMode = RequiredMode.REQUIRED)
+          List<ManualLink> links,
+      @Schema(
+              description = "Links with an end you may not see: left out, counted only",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("hidden_links")
+          int hiddenLinks) {}
+
+  /** {@code POST /network/topology/manual-links} and {@code PUT .../manual-links/{id}}. */
+  @Schema(name = "TopologyManualLinkRequest")
+  record ManualLinkRequest(
+      @Schema(
+              description = "A NETWORK_DEVICE entity you may see",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("a_device")
+          String aDevice,
+      @Schema(description = "An interface of the first device (ifIndex), optional")
+          @JsonProperty("a_if_index")
+          @Nullable Long aIfIndex,
+      @Schema(
+              description = "Another NETWORK_DEVICE entity you may see",
+              requiredMode = RequiredMode.REQUIRED)
+          @JsonProperty("b_device")
+          String bDevice,
+      @Schema(description = "An interface of the second device (ifIndex), optional")
+          @JsonProperty("b_if_index")
+          @Nullable Long bIfIndex,
+      @Schema(description = "At most 128 characters") @Nullable String description,
       @Schema(description = "Required to replace: the version read (409 version_conflict)")
           @Nullable Integer version) {}
 }

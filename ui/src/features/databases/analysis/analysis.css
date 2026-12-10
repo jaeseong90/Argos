@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Database analysis screens (docs/26 §2.1.4 to §2.1.6, ADR-0011 C-326): the events density band,
+ * the day summary's hourly bars, the comparison tables and the side-by-side plan comparison. The
+ * critical part of a density bucket is also hatched and every status is written out, so the
+ * meaning never rests on colour alone. Theme tokens only (styles/tokens.css): both themes follow.
+ */
+
+.db-density {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 56px;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.db-density__bucket {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.db-density__bucket:disabled {
+  cursor: default;
+}
+
+.db-density__bucket:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.db-density__bucket[aria-pressed='true'] .db-density__bar {
+  outline: 2px solid var(--color-text);
+}
+
+.db-density__bar {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  background: var(--color-info-border);
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+}
+
+.db-density__part {
+  display: block;
+  width: 100%;
+}
+
+.db-density__part--critical {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-error-text),
+    var(--color-error-text) 2px,
+    var(--color-error-border) 2px,
+    var(--color-error-border) 4px
+  );
+}
+
+.db-density__part--warning {
+  background: var(--color-warning-border);
+}
+
+.db-events-table td,
+.db-recs-table td,
+.db-compare-table td {
+  vertical-align: top;
+}
+
+.db-analysis-hours {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: var(--space-1) var(--space-2);
+  align-items: end;
+}
+
+.db-analysis-hours__name {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-analysis-hours__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 72px;
+}
+
+.db-analysis-hour {
+  flex: 1 1 0;
+  min-width: 4px;
+  height: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.db-analysis-hour:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.db-analysis-hour[aria-pressed='true'] {
+  outline: 2px solid var(--color-text);
+}
+
+.db-analysis-hour--none {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 3px,
+    var(--color-border) 3px,
+    var(--color-border) 4px
+  );
+}
+
+.db-analysis-hour__part {
+  display: block;
+  width: 100%;
+}
+
+.db-change {
+  font-weight: 600;
+}
+
+.db-change--worse {
+  color: var(--color-error-text);
+}
+
+.db-change--better {
+  color: var(--color-text);
+}
+
+.plan-cmp__table {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) 72px 72px minmax(180px, 2fr) 72px 72px 64px minmax(
+      96px,
+      1fr
+    );
+  font-size: var(--fs-sm);
+  overflow-x: auto;
+}
+
+.plan-cmp__row {
+  display: contents;
+}
+
+.plan-cmp__row > span {
+  padding: 2px var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.plan-cmp__row--head > span {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.plan-cmp__node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.plan-cmp__row--changed > span,
+.plan-cmp__row--estimate > span {
+  background: var(--color-warning-bg);
+}
+
+.plan-cmp__row--added > span {
+  background: var(--color-info-bg);
+}
+
+.plan-cmp__row--removed > span {
+  background: var(--color-error-bg);
+}
+
+.plan-cmp__row--removed .plan-cmp__node {
+  text-decoration: line-through;
+}
+
+.plan-cmp__status {
+  font-weight: 600;
+}
+
+.plan-cmp__sig {
+  font-family: var(--font-mono);
+  font-weight: 400;
+}

@@ -154,6 +154,22 @@ public class NetworkQueries {
     return d;
   }
 
+  /**
+   * Every NETWORK_DEVICE entity named as a filter exists and is visible to the caller, or 404 like
+   * an unknown id (SEC-135: a hidden device is not told apart from a missing one).
+   */
+  void requireVisible(ArgosPrincipal principal, List<Long> entityIds) {
+    if (entityIds.isEmpty()) {
+      return;
+    }
+    Set<Long> visible = visibleIds(principal, entityIds);
+    for (Long id : entityIds) {
+      if (!visible.contains(id) || devices.findByEntity(id).isEmpty()) {
+        throw new ApiException(ErrorCode.NOT_FOUND);
+      }
+    }
+  }
+
   static long entityId(String text) {
     try {
       return EntityIds.parse(text);
@@ -295,7 +311,10 @@ public class NetworkQueries {
         monitored,
         millis(d.lastPollAt()),
         teams,
-        runner.worst(d.id()).orElse(ItemStatus.UNKNOWN).key());
+        runner.worst(d.id()).orElse(ItemStatus.UNKNOWN).key(),
+        0,
+        null,
+        null);
   }
 
   NetworkDtos.DeviceDetail detail(ArgosPrincipal principal, NdmDevice d) {
@@ -783,7 +802,7 @@ public class NetworkQueries {
     return Arrays.stream(joined.split(", ", -1)).filter(s -> !s.isBlank()).toList();
   }
 
-  private static Comparator<NetworkDtos.DeviceRow> comparator(String sort) {
+  static Comparator<NetworkDtos.DeviceRow> comparator(String sort) {
     Comparator<NetworkDtos.DeviceRow> byName =
         Comparator.comparing(NetworkDtos.DeviceRow::name, String.CASE_INSENSITIVE_ORDER)
             .thenComparing(NetworkDtos.DeviceRow::entityId);

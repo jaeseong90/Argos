@@ -75,7 +75,7 @@
       "overview": "전체 현황",
       "apm": "APM",
       "databases": "데이터베이스",
-      "infrastructure": "인프라",
+      "infrastructure": "네트워크",
       "logs": "로그",
       "alerts": "알림",
       "dashboards": "대시보드",
@@ -87,12 +87,25 @@
     "healthBadge_other": "알림 설정 문제 {{count}}건"
   },
   "menuLabel": {
+    "networkOverview": "현황",
+    "networkDevices": "장비",
+    "networkInterfaces": "인터페이스",
+    "networkTopology": "토폴로지",
+    "networkEvents": "이벤트",
+    "networkFacility": "전산실",
+    "networkPerformance": "성능 분석",
     "adminPending": "승인 대기",
     "adminInstances": "인스턴스 관리",
     "adminIntegrations": "DB 모니터링",
     "alertRouting": "알림 라우팅",
     "alertChannels": "알림 채널",
-    "alertMaintenance": "점검 시간"
+    "alertMaintenance": "점검 시간",
+    "databases": "현황",
+    "databaseLive": "실시간 세션",
+    "databaseQueries": "쿼리",
+    "databaseEvents": "변경·이벤트",
+    "databaseAnalysis": "분석·비교",
+    "databaseRecommendations": "권장 사항"
   },
   "screen": {
     "overview": "$t(common:term.overview)",
@@ -150,6 +163,11 @@
     "metrics": "메트릭 탐색",
     "adminIntegrations": "데이터베이스 모니터링",
     "network": "네트워크",
+    "networkOverview": "네트워크 현황",
+    "networkDevices": "네트워크 장비",
+    "networkInterfaces": "네트워크 인터페이스",
+    "networkEvents": "네트워크 이벤트",
+    "networkPerformance": "네트워크 성능 분석",
     "networkDevice": "네트워크 장비",
     "networkInterface": "네트워크 인터페이스",
     "networkTraps": "SNMP 트랩",
@@ -160,7 +178,12 @@
     "networkFacilityRoom": "전산실 상면",
     "networkFacilityRack": "랙",
     "tvDashboards": "관제 화면",
-    "adminNetwork": "네트워크 장비"
+    "adminNetwork": "네트워크 장비",
+    "databaseLive": "DB 실시간 세션",
+    "databaseQueries": "DB 쿼리",
+    "databaseEvents": "DB 변경·이벤트",
+    "databaseAnalysis": "DB 분석·비교",
+    "databaseRecommendations": "DB 권장 사항"
   },
   "pending": {
     "title": "{{screen}} 화면은 아직 없습니다",

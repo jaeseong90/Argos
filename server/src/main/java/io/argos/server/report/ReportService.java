@@ -176,23 +176,24 @@ public class ReportService {
       ReportBody.Notes n = body.notes();
       out =
           new ReportBody(
-              body.schemaVersion(),
-              body.kind(),
-              body.scope(),
-              body.period(),
-              body.previous(),
-              body.transactionKind(),
-              body.kpis(),
-              body.trend(),
-              apps,
-              body.topServices(),
-              body.topSql(),
-              body.topErrors(),
-              body.topHosts(),
-              body.alerts(),
-              body.deploys(),
-              new ReportBody.Notes(
-                  n.retentionExceeded(), true, n.servicesTruncated(), n.trendUnavailable()));
+                  body.schemaVersion(),
+                  body.kind(),
+                  body.scope(),
+                  body.period(),
+                  body.previous(),
+                  body.transactionKind(),
+                  body.kpis(),
+                  body.trend(),
+                  apps,
+                  body.topServices(),
+                  body.topSql(),
+                  body.topErrors(),
+                  body.topHosts(),
+                  body.alerts(),
+                  body.deploys(),
+                  new ReportBody.Notes(
+                      n.retentionExceeded(), true, n.servicesTruncated(), n.trendUnavailable()))
+              .withNetwork(body.network());
     }
     return out;
   }

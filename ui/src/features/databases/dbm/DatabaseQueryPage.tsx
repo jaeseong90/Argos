@@ -33,15 +33,24 @@ import { NavIcon } from '../../../components/NavIcon';
 import { Notice } from '../../../components/Notice';
 import { PageHeader } from '../../../components/PageHeader';
 import { SafeText } from '../../../components/SafeText';
+import { Segmented } from '../../../components/Segmented';
 import { useFormat } from '../../../i18n/format';
 import { hrefWithState, useEntityId } from '../../../routes/navigation';
 import { DatabaseQueryQ, QUERY_SIGNATURE_PATTERN } from '../../../state/urlState';
 import { useTimeRange } from '../../../state/useTimeRange';
 import { useUrlState } from '../../../state/useUrlState';
+import { QueryBlockingHistory, QueryPlanCompare } from '../analysis/DetailBlocks';
+import {
+  alignPrevious,
+  COMPARE_OFFSET_MS,
+  COMPARE_PERIODS,
+  previousRange,
+  type ComparePeriod,
+} from '../area/previousPeriod';
 
 import { engineValues, planViewOf, sessionWaitGroup, textOrNull } from './adapters';
 import { AlertNote, ClampNote, Kpi, ReadState } from './parts';
-import { databaseSamplePath, withParam } from './paths';
+import { databaseQueryPath, databaseSamplePath, withParam } from './paths';
 import { PlanTreeView } from './PlanTreeView';
 import {
   engineColumns,
@@ -52,6 +61,7 @@ import {
 import { PlanList } from './QueryTabs';
 import { parseSessionState } from './sessions';
 
+import '../area/area.css';
 import '../databases.css';
 import './dbm.css';
 
@@ -125,11 +135,23 @@ export function DatabaseQueryPage() {
                 onPlanChange={(plan) => {
                   set({ plan });
                 }}
+                compare={state.cmp}
+                onCompareChange={(cmp) => {
+                  set({ cmp }, { replace: true });
+                }}
                 sampleHref={(sample) =>
                   withParam(
                     hrefWithState(databaseSamplePath(entityId, sample.session_id), state),
                     'ts',
                     String(sample.ts),
+                  )
+                }
+                queryHref={(sig) => hrefWithState(databaseQueryPath(entityId, sig), state)}
+                sessionHref={(sessionId, ts) =>
+                  withParam(
+                    hrefWithState(databaseSamplePath(entityId, sessionId), state),
+                    'ts',
+                    String(ts),
                   )
                 }
               />
@@ -149,6 +171,10 @@ function QueryDetailView({
   planSignature,
   onPlanChange,
   sampleHref,
+  compare = 'none',
+  onCompareChange,
+  queryHref,
+  sessionHref,
 }: {
   readonly entityId: string;
   readonly detail: DbmQueryDetail;
@@ -157,6 +183,12 @@ function QueryDetailView({
   readonly planSignature: string | null;
   readonly onPlanChange: (plan: string) => void;
   readonly sampleHref: (sample: DbmSample) => string;
+  /** The previous-period comparison line (docs/26 §2.3, ADR-0011 C-326; URL `cmp`). */
+  readonly compare?: ComparePeriod;
+  readonly onCompareChange?: (compare: ComparePeriod) => void;
+  /** Another query's page and a session sample's page (the blocking history, docs/26 §2.3). */
+  readonly queryHref?: (signature: string) => string;
+  readonly sessionHref?: (sessionId: string, ts: number) => string;
 }) {
   const { t } = useTranslation(['common', 'dbm']);
   const format = useFormat();
@@ -184,6 +216,44 @@ function QueryDetailView({
     (id, signal) => getDbmQuerySamples(id, detail.signature, range, signal),
   );
   const series = detail.series;
+  // The same query at the same time yesterday or last week, moved onto this range's buckets.
+  const prevRange = previousRange(range, compare);
+  const previous = useDbmRead(
+    entityId,
+    'query',
+    {
+      signature: detail.signature,
+      from: String(prevRange?.from ?? 0),
+      to: String(prevRange?.to ?? 0),
+    },
+    (id, signal) => getDbmQuery(id, detail.signature, prevRange ?? range, signal),
+    { enabled: prevRange !== null },
+  );
+  const prevData = prevRange === null ? undefined : previous.data?.data;
+  const prevLabel = compare === 'none' ? '' : t(`dbm:overview.compare.${compare}`);
+  const prevSeries = (
+    key: string,
+    label: string,
+    unit: 'count' | 'ms',
+    pick: (d: DbmQueryDetail) => readonly (number | null)[],
+  ) =>
+    prevData === undefined || compare === 'none'
+      ? []
+      : [
+          {
+            key: `${key}-prev`,
+            label: t('dbm:overview.compare.series', { name: label, period: prevLabel }),
+            unit,
+            values: alignPrevious(
+              detail.buckets,
+              prevData.buckets,
+              pick(prevData),
+              COMPARE_OFFSET_MS[compare],
+            ),
+            colorToken: 'series-8' as const,
+            dash: true,
+          },
+        ];
   const sampleColumns: DataTableColumn<DbmSample>[] = [
     {
       id: 'ts',
@@ -358,6 +428,25 @@ function QueryDetailView({
           })}
         </div>
       )}
+      {onCompareChange !== undefined && (
+        <div className="dbm-query-compare" data-testid="dbm-query-compare-bar">
+          <Segmented<ComparePeriod>
+            ariaLabel={t('dbm:overview.compare.label')}
+            value={compare}
+            options={COMPARE_PERIODS.map((p) => ({
+              value: p,
+              label: t(`dbm:overview.compare.${p}`),
+            }))}
+            onChange={onCompareChange}
+            data-testid="dbm-query-compare"
+          />
+          {compare !== 'none' && previous.isError && (
+            <span className="dbm-muted" data-testid="dbm-query-compare-error">
+              {t('dbm:query.compareError')}
+            </span>
+          )}
+        </div>
+      )}
       <div className="dbm-grid-2">
         <Card title={t('dbm:query.vsRest')} compact data-testid="dbm-query-share-chart">
           <TimeSeriesChart
@@ -390,7 +479,9 @@ function QueryDetailView({
                 values: series.calls,
                 colorToken: 'series-1',
               },
+              ...prevSeries('calls', t('dbm:queries.calls'), 'count', (d) => d.series.calls),
             ]}
+            data-testid="dbm-query-calls-chart"
           />
         </Card>
         <Card title={t('dbm:queries.avgTime')} compact>
@@ -407,7 +498,9 @@ function QueryDetailView({
                 values: series.avg_ms,
                 colorToken: 'series-2',
               },
+              ...prevSeries('avg', t('dbm:queries.avgTime'), 'ms', (d) => d.series.avg_ms),
             ]}
+            data-testid="dbm-query-avg-chart"
           />
         </Card>
         <Card title={t('dbm:queries.rows')} compact>
@@ -501,6 +594,9 @@ function QueryDetailView({
           </div>
         )}
       </Card>
+      {detail.plans.length > 1 && (
+        <QueryPlanCompare entityId={entityId} signature={detail.signature} plans={detail.plans} />
+      )}
       <Card title={t('dbm:samples.title')} data-testid="dbm-query-samples">
         <ClampNote clamped={samples.data?.clamped ?? null} />
         <ReadState query={samples} variant="table">
@@ -516,6 +612,15 @@ function QueryDetailView({
           )}
         </ReadState>
       </Card>
+      {queryHref !== undefined && sessionHref !== undefined && (
+        <QueryBlockingHistory
+          entityId={entityId}
+          signature={detail.signature}
+          range={range}
+          queryHref={queryHref}
+          sampleHref={sessionHref}
+        />
+      )}
       <Card title={t('dbm:query.services')} data-testid="dbm-query-services">
         {detail.services.length === 0 ? (
           <p className="dbm-muted">{t('dbm:query.noServices')}</p>

@@ -77,7 +77,7 @@ function answerList(rows: readonly Record<string, unknown>[] = ROWS, nextCursor?
   );
 }
 
-async function openList(path = '/network', roles: string[] = ['viewer']) {
+async function openList(path = '/network/devices', roles: string[] = ['viewer']) {
   signedIn(stub, { roles });
   const app = renderApp(path);
   const page = await screen.findByTestId('ndm-list-page', {}, FIND);
@@ -169,7 +169,7 @@ describe('T-UI-ndm network device list', () => {
 
   it('T-UI-ndm-2 table: state, name link, address with its port, model, CPU colour, interfaces up of total', async () => {
     answerList();
-    const { page } = await openList('/network?from=now-6h');
+    const { page } = await openList('/network/devices?from=now-6h');
     await ready(page);
     await waitFor(() => {
       expect(row(DEV_CORE)).toBeInTheDocument();
@@ -186,11 +186,9 @@ describe('T-UI-ndm network device list', () => {
     expect(cell(DEV_EDGE, 'cpu')).toHaveTextContent('—');
     expect(within(row(DEV_CORE)).getByTestId('ndm-row-interfaces')).toHaveTextContent('5 / 52');
     expect(cell(DEV_UPS, 'interfaces')).toHaveTextContent('—');
-    // The traps and profiles screens keep the global keys; viewers get no register action.
-    expect(screen.getByTestId('ndm-traps-link')).toHaveAttribute(
-      'href',
-      '/network/traps?from=now-6h',
-    );
+    // The profiles screen keeps the global keys; viewers get no register action. The traps are
+    // the events menu item now (docs/26 §3.1.5), not a link of the list.
+    expect(screen.queryByTestId('ndm-traps-link')).toBeNull();
     expect(screen.getByTestId('ndm-profiles-link')).toHaveAttribute(
       'href',
       '/network/profiles?from=now-6h',
@@ -203,7 +201,7 @@ describe('T-UI-ndm network device list', () => {
   it('T-UI-ndm-3 filters and sort from the URL go to the request; the search waits for the last key', async () => {
     answerList();
     const { app, page } = await openList(
-      '/network?state=unresponsive&vendor=Cisco&namespace=dc2&tag=site%3Aseoul&sort=cpu%3Adesc',
+      '/network/devices?state=unresponsive&vendor=Cisco&namespace=dc2&tag=site%3Aseoul&sort=cpu%3Adesc',
     );
     await ready(page);
     let query = lastDevicesQuery();
@@ -332,7 +330,7 @@ describe('T-UI-ndm network device list', () => {
 
   it('T-UI-ndm-6 empty for an administrator: the register action opens the administration', async () => {
     answerList([]);
-    const { app, page } = await openList('/network', ['admin']);
+    const { app, page } = await openList('/network/devices', ['admin']);
     await waitFor(() => {
       expect(page).toHaveAttribute('data-state', 'empty');
     }, FIND);
@@ -385,7 +383,7 @@ describe('T-UI-ndm network device list', () => {
       ]),
     );
     answerList();
-    const { page } = await openList(`/network?team=${encodeURIComponent('Core & edge')}`, [
+    const { page } = await openList(`/network/devices?team=${encodeURIComponent('Core & edge')}`, [
       'admin',
     ]);
     await ready(page);

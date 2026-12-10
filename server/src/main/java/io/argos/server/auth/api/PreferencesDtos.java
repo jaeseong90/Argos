@@ -6,6 +6,7 @@ import io.argos.server.auth.preferences.PreferencesService;
 import io.argos.server.auth.preferences.UserPreferences;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -50,6 +51,19 @@ final class PreferencesDtos {
           @JsonProperty("min_severity")
           String minSeverity) {}
 
+  /** A saved view of a list (docs/26 3.1.2). */
+  @Schema(name = "SavedListView")
+  record SavedViewView(
+      @Schema(description = "The name the user gave it, 1 to 40 characters") String name,
+      @Schema(description = "The list's URL query without '?', at most 300 characters")
+          String query) {}
+
+  /** A saved view of a request. */
+  @Schema(name = "SavedListViewRequest")
+  record SavedViewRequest(
+      @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
+      @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String query) {}
+
   /** {@code GET·PUT /auth/me/preferences}. */
   @Schema(name = "UserPreferences")
   record PreferencesView(
@@ -62,6 +76,11 @@ final class PreferencesDtos {
                       + " or only those of its teams' applications")
           @JsonProperty("alert_scope")
           String alertScope,
+      @Schema(
+              description =
+                  "The saved views of the network device list (at most 10, docs/26 3.1.2)")
+          @JsonProperty("network_device_views")
+          List<SavedViewView> networkDeviceViews,
       @Schema(description = "The last change; null while the defaults apply (never saved)")
           @JsonProperty("updated_at")
           @Nullable Instant updatedAt) {
@@ -77,6 +96,7 @@ final class PreferencesDtos {
               p.alertSound().resolvedChime()),
           new DesktopNotifyView(p.desktopNotify().enabled(), p.desktopNotify().minSeverity()),
           p.alertScope(),
+          p.networkDeviceViews().stream().map(v -> new SavedViewView(v.name(), v.query())).toList(),
           AuthDtos.millis(view.updatedAt()));
     }
   }
@@ -104,5 +124,8 @@ final class PreferencesDtos {
       @JsonProperty("alert_sound") @Nullable AlertSoundRequest alertSound,
       @JsonProperty("desktop_notify") @Nullable DesktopNotifyRequest desktopNotify,
       @Schema(allowableValues = {"all_visible", "my_teams"}) @JsonProperty("alert_scope")
-          @Nullable String alertScope) {}
+          @Nullable String alertScope,
+      @Schema(description = "Replaces every saved view of the network device list (at most 10)")
+          @JsonProperty("network_device_views")
+          @Nullable List<SavedViewRequest> networkDeviceViews) {}
 }

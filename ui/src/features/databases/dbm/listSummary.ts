@@ -8,7 +8,10 @@ import type { DbmSummaryRow } from '../../../api/dbm';
 
 import { parseWaitGroup, WAIT_GROUPS, type WaitGroupKey } from './waitGroups';
 
-/** The window the list columns summarize, ending now. */
+/**
+ * The window the list columns summarized before the area overview (ADR-0011 C-306); since docs/26
+ * §2.1.1 (C-326) the list follows the global time range. Kept for the stage-1 callers.
+ */
 export const LIST_SUMMARY_WINDOW_MS = 15 * 60_000;
 
 /** At most this many databases are summarized in one request (the server's cap). */
@@ -90,4 +93,44 @@ export function callerApps(services: readonly EntityRef[]): number[] {
     }
   }
   return [...ids].sort((a, b) => a - b);
+}
+
+/** The default order rank of a list row's status (docs/26 §2.1.1, ADR-0011 C-326). */
+const STATUS_RANK: Readonly<Record<string, number>> = {
+  critical: 0,
+  warning: 1,
+  collection_failed: 2,
+  ok: 3,
+};
+
+/** A row as the default order reads it. */
+export interface OrderedRow {
+  readonly monitoring: string;
+  readonly summary: DbmSummaryRow | undefined;
+  readonly name: string;
+}
+
+/**
+ * The list's default order (docs/26 §2.1.1): alert severity first (critical, warning; a stopped
+ * collection after them), then load, highest first, then the name; monitored rows without a
+ * summary yet after those, and the unmonitored databases at the bottom.
+ */
+export function listDefaultOrder(a: OrderedRow, b: OrderedRow): number {
+  const rank = (r: OrderedRow): number => {
+    if (r.monitoring !== 'monitored') {
+      return 6;
+    }
+    const status = r.summary?.status ?? null;
+    return status === null ? 5 : (STATUS_RANK[status] ?? 4);
+  };
+  const byRank = rank(a) - rank(b);
+  if (byRank !== 0) {
+    return byRank;
+  }
+  const la = loadTotal(loadByGroup(a.summary)) ?? -1;
+  const lb = loadTotal(loadByGroup(b.summary)) ?? -1;
+  if (la !== lb) {
+    return lb - la;
+  }
+  return a.name.localeCompare(b.name);
 }

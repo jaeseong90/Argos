@@ -25,6 +25,9 @@ const VIEW_ROUTES = {
   'network-facility-rack': 'network/facility/racks/:rackId',
 } as const;
 
+/** Of these, the screens in the side menu (ADR-0011 C-325, C-327). */
+const MENU_ITEMS: ReadonlySet<string> = new Set(['network-topology', 'network-facility']);
+
 function keysOf(value: unknown, prefix = ''): string[] {
   if (typeof value !== 'object' || value === null) {
     return [prefix];
@@ -49,7 +52,9 @@ describe('T-UI-429 registration of the topology and facility screens', () => {
       expect(screen?.path).toBe(path);
       expect(screen?.owner).toBe('C-322');
       expect(screen?.permission).toBe('view');
-      expect(screen?.menu).toBe(false);
+      // The two lists are items of the network area menu since C-325 and C-327 (docs/15 §3.3,
+      // docs/26 chapter 1); one map, room or rack opens from them.
+      expect(screen?.menu, id).toBe(MENU_ITEMS.has(id));
       expect(typeof screen?.load).toBe('function');
       expect(routeNamespaces(id)).toEqual(expect.arrayContaining(['topology', 'network']));
     }
@@ -71,6 +76,7 @@ describe('T-UI-429 registration of the topology and facility screens', () => {
     const codes = ['TOPOLOGY_MAP_CHANGED', 'FACILITY_CHANGED', 'FACILITY_IMPORTED'];
     const targets = [
       'topology_map',
+      'manual_link',
       'facility_site',
       'facility_room',
       'facility_rack',

@@ -181,5 +181,17 @@
     "criticalLinks_other": "중요 링크 {{count, number}}개 다운",
     "collection_other": "수집 문제 장비 {{count, number}}대",
     "allUp_other": "장비 {{count, number}}대, 문제 없음"
+  },
+  "database": {
+    "label": "DB",
+    "critical_one": "위험 {{count, number}}",
+    "critical_other": "위험 {{count, number}}",
+    "warning_one": "경고 {{count, number}}",
+    "warning_other": "경고 {{count, number}}",
+    "collection_one": "수집 실패 {{count, number}}",
+    "collection_other": "수집 실패 {{count, number}}",
+    "allOk_one": "감시 중인 DB {{count, number}}개, 문제 없음",
+    "allOk_other": "감시 중인 DB {{count, number}}개, 문제 없음",
+    "blocking": "지금 최장 차단 {{time}}:"
   }
 }

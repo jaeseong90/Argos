@@ -2214,3 +2214,216 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-UI-487 | (`visualLanguageScreens.test.ts`) 머리와 패널 사이 한 줄 막대는 띠 패널: 알림 이력·규칙 목록 필터(44px)·비교 기간(36px)·인스턴스 메트릭 탭 옵션(40px)·데이터베이스 머리 사실 줄(40px)·데이터베이스 탭의 필터 줄(44px)이 흰 바탕·경계·카드 반경·그림자·좌우 16px | 단위 | F-U16 |
 | T-UI-488 | (`visualLanguageScreens.test.ts`) 화면 바탕에 바로 놓인 빈·오류·로딩 상태(화면 뿌리의 자식)는 카드(흰 바탕·경계·카드 반경·그림자, 로딩은 좌우 16px), 기본 상태 규칙은 테두리 없음(카드 안 상태는 그대로), 빈 대시보드는 카드, 스레드 덤프 탭의 목록·본문 카드와 목록 제목·뷰어 요약 줄·비교 제목 띠, 비정상 종료 탭 구역 카드와 띠, 데이터베이스 권고·인스턴스별 수집 상태(사실 줄이 띠)·샘플 패싯 카드 | 단위 | F-U16 |
 | T-UI-489 | (`visualLanguageScreens.test.ts`) 로그인·설정 마법사 카드의 브랜드 머리는 카드 가장자리까지 닿는 띠(음수 여백 = 카드 안쪽 여백 32px, 아래 헤어라인, 바닥글 윗선과 짝), 선택이 없을 때 XLog 요약 제목이 40px 띠 | 단위 | F-U16 |
+
+### A.35 네트워크 영역 (ADR-0011 C-325·C-327, SEC-135, `docs/26` 1장·3장)
+
+예약 범위: T-SV-500~514, T-UI-520~534, T-SEC-135a~c(영향 범위·미배치·찾기 T-SEC-135i·u·s는 토폴로지·전산실 갈래), T-E2E-netarea-1~6, T-E2E-network-area-1~8. 서버 통합은 실제 PG·CH와 루프백 가짜 SNMP 에이전트(`NetworkAreaIT`), 상태 이벤트·트랩·롤업은 수집기가 쓰는 형태로 CH에 직접 쓴다. E2E는 시드 SNMP 장비 3대(라우터·방화벽·XSS 문자열 장비)에서 화면 = 페이지가 받은 응답 = 같은 질문의 API를 비교한다(`ui/e2e/specs/network-area.spec.ts`, 필수 요소 `ui/e2e/required/network-area.yaml`, 확인 `required/networkAreaChecks.ts`).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-500 | (`NetworkFleetRulesTest`) 인터페이스 문제 순위: down(0) → 사용률 ≥ 90 % → 오류 ≥ 5 % → 사용률 ≥ 80 % → 오류 ≥ 0.1 % → 나머지 | 단위 | C-327 |
+| T-SV-501 | (`NetworkFleetRulesTest`) 인터페이스 빠른 필터 down·critical·util(≥ 80 %)·errors(오류·폐기 ≥ 0.1 %)·speed(기대 속도 미만)·flapping(24시간 변경 ≥ 4)의 판정, 여러 개는 모두 만족 | 단위 | C-327 |
+| T-SV-502 | (`NetworkFleetRulesTest`) 상태 이벤트 심각도: device_down·중요 인터페이스 down = critical, SNMP 무응답·재부팅·속도 변경·엔진 id 변경·사라짐·그 밖 down = warning, 나머지 info | 단위 | C-327 |
+| T-SV-503 | (`NetworkFleetRulesTest`) 이벤트 막대 단계: 1·5·15·30분, 1·3·6·12시간, 1일 중 칸 ≤ 360인 가장 작은 것, 최대 하루 | 단위 | C-327 |
+| T-SV-504 | (`NetworkFleetRulesTest`) 용량 예측: 데이터 14일 미만 insufficient_data, 빈 날 건너뜀, 기울기 ≤ 0 not_rising, 80 %·90 % 도달일(첫날 + ⌈x⌉), 이미 넘었으면 오늘, 365일 넘으면 beyond_horizon | 단위 | C-327 |
+| T-SV-505 | (`NetworkAreaIT`) 개요: 타일 = 요약과 같은 질문(장비·down·무응답·중요 링크·수집 오류), 응답 없는 장비가 문제 장비·문제 지도에, `listed` 팀 없는 viewer는 0, 모르는 팀 필터는 비어 있음 | 통합 | C-327, SEC-135 |
+| T-SV-506 | (`NetworkAreaIT`) 모든 장비 인터페이스: 행 = 장비별 감시 인터페이스, 문제 먼저, `device`·`filter`·`q`가 좁힘, 잘못된 filter·sort 400, 숨긴 장비 404 | 통합 | C-327, SEC-135 |
+| T-SV-506a | (`NetworkAreaIT`) 장비 목록 행마다 `open_alerts`·`location`, `sort=alerts`·`location` 허용 | 통합 | C-327 |
+| T-SV-507 | (`NetworkAreaIT`) 합친 이벤트: 상태 이벤트·트랩이 최신 먼저, 페이지 사이 반복 없음, severity·kind·device 필터, 미매칭 트랩은 관리자만, 30일 넘는 범위·limit 1,001·잘못된 커서 400 | 통합 | C-327, SEC-135 |
+| T-SV-508 | (`NetworkAreaIT`) 이벤트 개수: 칸 합 = 출처별 합계 = 목록 줄 수, 장비별 합(미매칭 = 장비 없는 행) = 줄 수 | 통합 | C-327 |
+| T-SV-509 | (`NetworkAreaIT`) 순위: 응답 시간 순위에 응답하는 스위치(값 ≤ 원본 최댓값), 트래픽 순위, 모르는 메트릭·limit 51·31일 넘는 범위 400, 장비 못 보는 사용자는 빈 순위 | 통합 | C-327, SEC-135 |
+| T-SV-510 | (`NetworkAreaIT`) 용량 예측: 시간 롤업에 하루 1포인트씩 오르는 20일(큰 방향) → 80 %·90 % 도달일, 기울기 1, 마지막 p95, 일별 30칸 | 통합 | C-327 |
+| T-SV-511 | (`NetworkAreaIT`) 장비 맥락: 최근 변경 = 7일 상태 이벤트, LLDP 이웃 1(관리 밖), 위치·열린 알림 없음, 숨긴·없는 장비 404 | 통합 | C-327, SEC-135 |
+| T-SV-512 | (`UserPreferencesTest`) 저장한 장비 목록 보기: 다듬기·앞 `?` 제거·목록 전체 교체, too_many·not_an_array·not_an_object·unknown_field·이름 invalid(빈·41자·제어 문자)·duplicate·질의 invalid(301자·숫자), 10개가 4KiB 안, 저장된 잘못된 목록은 빈 목록으로 읽음 | 단위 | C-327 |
+| T-SV-513 | (`NetworkAreaIT`) 저장한 보기가 선호 설정에 저장·그대로 읽힘(앞 `?` 제거), 11개 400이고 저장된 목록 불변 | 통합 | C-327 |
+| T-SV-514 | (`NetworkAreaIT`) 모든 앱 일간 리포트의 `network`: 장비 수, 기간 안 장비 down 수와 가장 많이 down된 장비, 가장 바쁜 링크(원본 최댓값, 장비 이름), 가용률 0~1 | 통합 | C-327 |
+| T-SV-514a | (`ReportMessagesTest`) 메일 본문(텍스트·HTML)의 네트워크 절: 장비·중요 링크 수치, 가용률 낮은 장비·가장 바쁜 링크·가장 많이 down된 장비, 이름은 HTML에서 이스케이프, 절 없는 리포트는 없음 | 단위 | C-327, SEC-60 |
+| T-SEC-135a | (`NetworkFleetVisibilitySecurityTest`) 개요 타일·문제 목록·지도, 모든 장비 인터페이스, 장비 맥락: 관리자·`all` viewer는 전부, 팀 장비만 보는 operator는 자기 팀 장비만, 팀 밖 viewer는 0이고 숨긴 장비는 이름·개수에 없고 `device`·맥락은 404 | 보안 | SEC-135 |
+| T-SEC-135b | (`NetworkFleetVisibilitySecurityTest`) 합친 이벤트와 개수: 숨긴 장비의 상태 이벤트·트랩이 줄·막대·장비별 개수에 없음, 미매칭 트랩은 관리자만, 개수 = 줄 수 | 보안 | SEC-135 |
+| T-SEC-135c | (`NetworkFleetVisibilitySecurityTest`) 순위 11종·용량 예측: 숨긴 장비·그 인터페이스가 행에 없음 | 보안 | SEC-135 |
+| T-UI-520 | (`routes/shell.test.tsx`) 다른 영역 머리를 누르면 그 영역이 열리고 그 영역 화면에서도 열린 채, 현재 영역만 열림·다른 하나는 잠시 열림·저장 없음 | 컴포넌트 | C-325 |
+| T-UI-521 | (`shell.test.tsx`) `areaOpen`·`toggleArea`·`foldsOn`: 현재 영역 열림, 다른 하나 잠시, 영역이 바뀌면 닫힘 | 단위 | C-325 |
+| T-UI-522 | (`routes/areas.test.tsx`) 1366×768: 현재 영역만 열고 나머지 접은 메뉴가 역할마다 스크롤 없이 들어감(APM 두 줄 안내 포함) | 단위·컴포넌트 | C-325 |
+| T-UI-523 | (`features/network/NetworkArea.test.tsx`) 네트워크 개요: 타일 = API 수, 필터된 목록 링크, 문제 장비(위치)·중요 링크 down, 문제 없으면 "정상" + 마지막 확인, 트랩 꺼짐은 대시 + 안내, 수집 문자열은 텍스트 | 컴포넌트 | C-327, SEC-131 |
+| T-UI-524 | (`NetworkArea.test.tsx`) 장비 목록 묶기(사이트별 표·상태별 개수 글자, 사이트 없음은 끝), 저장한 보기 저장(목록 전체 PUT, 소리 설정 안 보냄) | 컴포넌트 | C-327 |
+| T-UI-525 | (`NetworkArea.test.tsx`) 모든 장비 인터페이스: 장비 열·속도 저하·중요 표시, 빠른 필터가 요청과 URL에 | 컴포넌트 | C-327, SEC-131 |
+| T-UI-526 | (`NetworkArea.test.tsx`) 이벤트: 목록과 개수가 같은 필터(kind·severity 이상), 막대 범례 = 개수, 트랩을 열면 옆 패널(URL), 닫으면 빠짐 | 컴포넌트 | C-327, SEC-131 |
+| T-UI-527 | (`NetworkArea.test.tsx`) 성능: 메트릭마다 순위 요청 11개, 값 = 응답, 용량 탭 예측 날짜 | 컴포넌트 | C-327 |
+| T-UI-528 | (`NetworkArea.test.tsx`) 장비 맥락 띠: 열린 알림·최근 변경·위치(전산실 링크)·이웃 상태별 수와 연결 탭 링크 | 컴포넌트 | C-327, SEC-131 |
+| T-UI-529 | (`NetworkArea.test.tsx`) 연결 탭: 옛 `tab=neighbors`가 연결 탭으로, 영향 범위(장비·관리 밖·숨김 수), 수동 링크, 이웃 표 | 컴포넌트 | C-327 |
+| T-UI-530 | (`NetworkArea.test.tsx`) 장비 이벤트 탭: 전체 = 그 장비의 합친 이벤트, `evsource=state`는 상태 이벤트 표 | 컴포넌트 | C-327 |
+| T-UI-531 | (`NetworkArea.test.tsx`) 포트 탭: 장비의 모든 인터페이스(`monitored=all`, 200개)를 포트 패널에 | 컴포넌트 | C-327 |
+| T-UI-532 | (`NetworkArea.test.tsx`) 옛 주소: `/network?<목록 키>` → `/network/devices?…`, `/network/traps?…` → 이벤트 화면 트랩 보기 | 컴포넌트 | C-327 |
+| T-UI-533 | (`NetworkArea.test.tsx`) 리포트 네트워크 절: 모든 앱 리포트의 수치·목록(이름은 텍스트), 앱 리포트는 절 없음 | 컴포넌트 | C-327, SEC-131 |
+| T-UI-534 | (`NetworkArea.test.tsx`) 네트워크 영역 메뉴 7개(개요·장비·인터페이스·토폴로지·이벤트·전산실·성능), 현재 화면 표시 | 컴포넌트 | C-325, C-327 |
+| T-E2E-netarea-1 | (`specs/network-area.spec.ts`) 개요 타일 = 페이지가 받은 개요 응답(15초 갱신의 마지막), 장비 수 = 요약 같은 질문, 문제 장비 행 수 | E2E | C-327, SEC-135 |
+| T-E2E-netarea-2 | 종류별 묶음 = 장비 응답 전체, 모든 장비 인터페이스 = 응답 순서·같은 질문, 시드 장비 첫 인터페이스 포함, `device` 필터 | E2E | C-327, SEC-135 |
+| T-E2E-netarea-3 | 합친 이벤트 = 응답 순서, 막대 단계·칸 합 = 개수 응답, 같은 질문, 트랩 출처 = 시드 트랩 | E2E | C-327, SEC-135 |
+| T-E2E-netarea-4 | 응답 시간 순위 = 응답 순서 | E2E | C-327, SEC-135 |
+| T-E2E-netarea-5 | 라우터 맥락 띠 = 맥락 응답(변경 수·이웃 합), 연결 탭이 그 장비의 영향 범위를 물음 | E2E | C-327 |
+| T-E2E-netarea-6 | 옛 주소 3종이 새 화면으로, 1366×768 메뉴 7개 스크롤 없음·현재 표시·화면 가로 스크롤 없음, 메뉴로 각 화면 | E2E | C-325, C-327 |
+| T-E2E-network-area-1~8 | (C-327) 필수 요소 `required/network-area.yaml`(docs/26 3장 8항목): C-327을 실행 소유자로 두고 항목마다 경로 + `networkAreaChecks.ts` 검사 1개. YAML 검증은 `required/networkAreaYaml.test.ts` | E2E | C-327, SEC-135 |
+
+### A.36 데이터베이스 영역 현황·실시간 세션·쿼리 (ADR-0011 C-326, SEC-134, `docs/26` 2.1.1~2.1.3·2.2·2.3·2.4)
+
+예약 범위(DB-FLEET 갈래): T-SV-470~484(사용 470~477), T-UI-490~504, T-SEC-134a~d(c·d는 DB-ANALYSIS 읽기, 같은 클래스), T-E2E-dbarea-1~4, 필수 요소 `required/dbm-area.yaml`의 DB-FLEET 행(T-E2E-dbm-area-1~9). 서버 통합은 실제 PG·CH, 가시성은 실제 로그인 세션.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-470 | (`DbmFleetIT`) 상태 띠: 감시 DB 상태별 수(발화 알림의 critical·warning, ok), 미감시 수, 지금 가장 긴 차단과 그 DB, 24시간 변경(역할·설정), 엔진·앱·id 필터가 좁힘, 잘못된 필터 400 | 통합 | C-326 |
+| T-SV-471 | (`DbmFleetIT`) 모든 DB 실시간 세션: DB마다 스냅숏·세션·경과 구간별 활성 세션(기본·지정 경계)·잠금 대기·가장 긴 문장·idle 트랜잭션, 근원 차단자와 막은 세션, 30초 넘는 문장, idle 트랜잭션, 15일 넘는 `at`·잘못된 값 400 | 통합 | C-326 |
+| T-SV-472 | (`DbmFleetIT`) 부하 상위 DB: 평균 활성 세션 순위와 칸별 값·알림 구간, 대기 묶음별 합, 미감시 DB는 순위 밖 | 통합 | C-326 |
+| T-SV-473 | (`DbmFleetIT`) 여러 DB 쿼리: 서명당 한 행(돈 DB 목록·합계·범위 대비 점유율), limit 밖 "기타" 행, `split=db`면 서명·DB당 한 행, 논리 DB·사용자·서명·문장 필터, 정렬, `group=db` 묶음, 잘못된 split·group 400 | 통합 | C-326 |
+| T-SV-474 | (`DbmFleetIT`) 여러 DB 샘플: 범위 안 모든 DB 행(최신·경과순), 합계와 경과 백분위, 이름 붙은 db 패싯 포함 패싯, 패싯 필터, 24시간 넘는 범위·limit 200 초과 400 | 통합 | C-326 |
+| T-SV-475 | (`DbmFleetIT`) 한 DB 계획 변경: 범위 안 계획이 바뀐 쿼리의 바뀐 시각·전후 계획과 비용·비율, 계획 최신순, 변경 없는 범위는 빈 목록, 모르는 DB 404, 30일 넘는 범위 400 | 통합 | C-326 |
+| T-SV-476 | (`DbmFleetIT`) 한 DB 알림 구간: 발화·해소 구간, 범위가 지금까지면 끝 없는 발화 중 구간, 아니면 범위 끝에서 자름, 범위 전에 발화한 구간은 범위 시작부터, 다른 DB 알림은 없음 | 통합 | C-326 |
+| T-SV-477 | (`DbmFleetIT`) DB 목록 영역 열: 상태와 최고 알림 심각도, 발화 알림과 가장 심한 것의 이벤트, 지금 가장 긴 문장·차단, 24개 부하 추세 점, 미감시 DB는 빈 열 | 통합 | C-326 |
+| T-SEC-134a | (`DbmFleetVisibilitySecurityTest`) 여러 DB 상태·실시간 세션·쿼리·샘플: 주체마다 볼 수 있는 시드 DB만, 숨긴 DB는 행·개수·차단자·합계·패싯·"기타" 행 어디에도 없음(실제 로그인 세션) | 보안 | SEC-134 |
+| T-SEC-134b | (`DbmFleetVisibilitySecurityTest`) 숨긴 DB를 지목하면 모르는 DB와 같음: `db=<숨김>` 여러 DB 읽기는 빈 답, 그 DB의 계획 변경·알림 구간은 모르는 id와 같은 본문의 404, 목록 요약에서 빠짐 | 보안 | SEC-134 |
+| T-SEC-134c | (`DbmFleetVisibilitySecurityTest`) 변경·이벤트·하루 요약·비교·권장·계획 변경 읽기의 범위·수 = 볼 수 있는 DB만(DB-ANALYSIS 읽기) | 보안 | SEC-134 |
+| T-SEC-134d | (`DbmFleetVisibilitySecurityTest`) 숨긴 DB의 DB별 새 읽기 6종은 모르는 id와 같은 404(DB-ANALYSIS 읽기) | 보안 | SEC-134 |
+| T-UI-490 | (`area/area.test.ts`) 옛 DB 탭 주소 activity·blocking·deadlocks·plans가 바꾼 탭(세션·잠금 지금·이력·데드락 구획, 계획 변경)으로 | 단위 | C-326 |
+| T-UI-491 | (`area.test.ts`) 실시간 세션: 경과 구간 경계·폭, 스냅숏 현재·늦음·없음, 머리 합계 | 단위 | C-326 |
+| T-UI-492 | (`area.test.ts`) 계획 변경 판정: 1.5배 느리면 나빠짐, 1.5배 빠르면 좋아짐, 그 밖 같음 | 단위 | C-326 |
+| T-UI-493 | (`area.test.ts`) DB 목록 기본 정렬: critical·warning·수집 실패·ok·요약 없음·미감시, 다음 부하와 이름 | 단위 | C-326 |
+| T-UI-494 | (`area.test.ts`) 이전 기간 선: 앞선 범위, 반 칸 안 가장 가까운 칸 맞춤, 쌓은 합계 | 단위 | C-326 |
+| T-UI-495 | (`area.test.ts`) 알림 띠 구간: 범위로 자름, 열린 구간은 지금까지, 범위 밖은 null | 단위 | C-326 |
+| T-UI-496 | (`area.test.ts`) 목록 부하 스파크라인: 빠진 점은 선을 끊음, 열 최대값으로 비례 | 단위 | C-326 |
+| T-UI-497 | (`area.test.ts`) 영역 범위: 엔진·태그·팀·호출 앱·클러스터·DB가 API 매개변수로 | 단위 | C-326 |
+| T-UI-498 | (`area.test.ts`) 쿼리·샘플 화면: URL 정렬·묶음 키, 한 DB에서 돈 행만 그 DB로 링크("기타" 행은 링크 없음), 샘플 필터와 패싯 링크 | 단위 | C-326 |
+| T-UI-499 | (`area/areaScreens.test.tsx`) 모든 DB 실시간 세션: 경과 구간, 근원 차단자와 트랜잭션 나이, 요청 시 잠금 사슬 | 컴포넌트 | C-326, SEC-134 |
+| T-UI-500 | (`areaScreens.test.tsx`) DB 현황: 상태가 목록을 거름, 변경 수가 이벤트 화면을 엶 | 컴포넌트 | C-326 |
+| T-UI-501 | (`areaScreens.test.tsx`) 쿼리 화면 샘플 보기: 합계, 모든 DB 행, DB 패싯이 읽기를 좁힘 | 컴포넌트 | C-326, SEC-134 |
+| T-UI-502 | (`areaScreens.test.tsx`) DB 개요: `cmp=day`가 하루 앞 같은 범위를 읽어 그림, 알림 띠가 구간을 보임 | 컴포넌트 | C-326 |
+| T-UI-503 | (`stats/sql/SqlPage.test.tsx`) APM SQL 잠금 대기 표지: 앱이 부르는 감시 DB의 실시간 세션을 엶, 아니면 "잠금 미수집" 툴팁 | 컴포넌트 | C-326 |
+| T-UI-504 | (`area.test.ts`) 전체 현황 DB 줄은 가장 나쁜 상태로 거른 현황으로, 영역 메뉴는 현황·실시간 세션·쿼리가 먼저 | 단위 | C-326 |
+| T-E2E-dbarea-1 | (`specs/dbm-area.spec.ts`) 상태 띠·변경 띠·전체 현황 DB 줄 = 상태 응답 | E2E | C-326, SEC-134 |
+| T-E2E-dbarea-2 | 실시간 세션에서 시드 잠금 보유자가 live 응답의 근원 차단자 | E2E | C-326 |
+| T-E2E-dbarea-3 | 옛 탭 주소가 새 탭으로, 모든 DB 쿼리 = 쿼리 응답 | E2E | C-326 |
+| T-E2E-dbarea-4 | 1366×768에서 현황·실시간 세션·쿼리 가로 스크롤 없음, 영역 메뉴로 각 화면 | E2E | C-326 |
+| T-E2E-dbm-area-1~9 | (C-326) 필수 요소 `required/dbm-area.yaml` DB-FLEET 행 9개(2.1-1~2.1-6·2.2-1·2.3-1·2.4-1): 항목마다 경로 + `dbmAreaChecks.ts` 검사 1개. YAML 검증은 `required/dbmAreaYaml.test.ts` | E2E | C-326 |
+
+### A.37 데이터베이스 영역 분석 (ADR-0011 C-326, SEC-134, `docs/26` 2.1.4~2.1.6·2.2~2.4·2.6)
+
+예약 범위(DB-ANALYSIS 갈래): T-SV-485~499, T-UI-505~519, T-E2E-dbanalysis-1~4, 필수 요소 `required/dbm-area.yaml`의 C-326 DB-ANALYSIS 행(T-E2E-dbm-area-10~18). 가시성 T-SEC-134c·d는 DB-FLEET의 `DbmFleetVisibilitySecurityTest` 안 메서드(SEC-134 행은 DB 영역 절). 서버 통합은 실제 PG(V043)·CH(`DbmAnalysisIT`), 세션 스냅숏·문장 통계·계획 표본은 수집기가 쓰는 형태로 CH에 직접 쓰고, 액티브 연결은 FakeAgent 트랜잭션. E2E는 시드 PostgreSQL 대상(pgbench 부하 + 끝나지 않는 트랜잭션의 행 잠금 1개가 세션 1개를 막음)에서 화면 = 페이지가 받은 응답 = 같은 질문의 API(`ui/e2e/specs/dbm-analysis.spec.ts`, 확인 `required/dbmAnalysisChecks.ts`).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-485 | (`DbmAnalysisIT`) 권장 저장소(V043): 새 항목은 처음·마지막 발견과 함께 저장, 다음 실행은 마지막 발견만 옮김, 더 이상 안 나오면 그 실행에 해소, 다시 나오면 새 처음 발견으로 다시 열림, 옛 실행은 마지막 발견을 되돌리지 않음, 4 KiB 넘는 근거는 수치만 + truncated, 평가 표지는 최신 평가·열린 수 | 통합 | C-326 |
+| T-SV-486 | (`DbmAnalysisIT`) 야간 정리: 해소 90일 넘은 행 삭제, 열린 행·최근 해소 행 유지, 90일 동안 평가되지 않은 DB의 열린 행 삭제, 행 없는 낡은 평가 표지 삭제, 두 번째 실행은 0건, 스케줄 기본값 | 통합 | C-326 |
+| T-SV-487 | (`DbmAnalysisIT`) 모니터가 찾은 것을 저장: 순차 스캔 누락 인덱스가 열린 행, DB 권장 API가 저장된 first_seen·last_seen·state=open과 함께, 사라진 행은 state=resolved·all에 resolved_at과 함께, 모르는 state 400, 진단 번들은 개수만 | 통합 | C-326 |
+| T-SV-488 | (`DbmAnalysisIT`) 영역 권장: 범위 DB의 저장 행, 열린 것 먼저·장애 관련 종류 먼저·심각도순, open_by_kind·평가/미평가 DB 수, kind·severity·state 필터, 모르는 kind 400 | 통합 | C-326, SEC-134 |
+| T-SV-489 | (`DbmAnalysisIT`) 변경·이벤트: 역할 전환·RDS failover·설정 변경·데드락·수집 상태 변화·호출 앱 배포·DB 알림 발화·해소가 한 목록(최신순)에 심각도와 함께, type·severity 필터, 밀도 띠 합 = total, 행 상한에도 total 유지, 30일 초과·모르는 type 400 | 통합 | C-326, SEC-134 |
+| T-SV-490 | (`DbmAnalysisIT`) 하루 요약과 최다 차단 스냅숏: 시간별 대기 묶음 평균 활성 세션·막힌 세션·DB 시간·호출, 피크, 스냅숏 없는 시간 null, 분의 most-blocked는 막힌 세션 최다 스냅숏, 25시간 초과 400 | 통합 | C-326 |
+| T-SV-491 | (`DbmAnalysisIT`) 기간 비교: DB별 두 기간 부하·DB 시간, 두 기간 상위 쿼리의 순위·호출·시간·평균과 변화(up·new·gone 등)·비율, 호출 앱, 쿼리 탭용 이전 기간 API가 같은 수 | 통합 | C-326 |
+| T-SV-492 | (`DbmAnalysisIT`) 계획 변경 이력: 바뀐 시각·두 계획 서명·두 비용·전후 24시간 통계(호출·평균·비율), 변경 없는 범위는 빈 목록 | 통합 | C-326 |
+| T-SV-493 | (`DbmAnalysisIT`) 쿼리의 블로킹 이력과 세션 주변: 막힌 쿼리의 대기 표본·최장 대기·막은 쪽 쿼리, 막은 쿼리의 최다 대기 세션·막은 쿼리, 세션의 ±1분 행·루트까지 막은 사슬·그 세션을 기다리는 세션과 깊이 | 통합 | C-326 |
+| T-SV-494 | (`DbmAnalysisIT`) 호출 앱 JDBC 풀: DB에 연결된 앱의 풀마다 보고 인스턴스·평균/최대 활성·최대·최대 사용률·대기 스레드·대기(1m 롤업)와 JDBC 이슈 수 | 통합 | C-326 |
+| T-SV-495 | (`DbmAnalysisIT`) 실행 중 SQL 트랜잭션의 DB 세션: FakeAgent 트랜잭션 SQL이 감시 DB에 연결되면 최신 스냅숏에서 같은 문장 또는 앱 이름 세션(가장 잘 맞는 것 먼저), 메서드 실행 중 not_sql, 연결 없는 SQL no_database, 모르는 트랜잭션 404 | 통합 | C-326 |
+| T-SV-496 | (`DbmAnalysisIT`) 인시던트 타임라인 DB 행: 앱 인시던트에 그 앱이 부르는 DB의 역할 전환·설정 변경·데드락과 DB 알림 전이가 type database로(제목 = DB 이름, detail.entity_id), 부르지 않는 DB는 없음 | 통합 | C-326 |
+| T-SV-497 | (`DbmAnalysisUnitTest`) 대상 키 = 식별 문자열 SHA-256 앞 32자리 16진(수집 문자열을 키로 저장하지 않음), 4 KiB 이하 근거는 그대로, 넘으면 수치·불리언·짧은 문자열만 + truncated, 4 KiB를 넘지 않음 | 단위 | C-326 |
+| T-SV-498 | (`DbmAnalysisUnitTest`) 이벤트 밀도 칸 = 분 단위 정수, 최대 720칸, 클라우드 이벤트 심각도(failover·failure critical, 저장 부족·가용성·복구 warning, 그 밖 info), 범위 밖 상태 코드 unknown | 단위 | C-326 |
+| T-SV-498b | (`DbmAnalysisUnitTest`) 기간 비교 쿼리 변화: new·gone·순위 up/down(순위 차)·상위 진입 up·이탈 down·same, 비율 = 지금/이전(이전 0이면 없음) | 단위 | C-326 |
+| T-SV-499 | (`DbmAnalysisUnitTest`) 정리 기준 = 실행 시각 − 90일(더 오래된 것 삭제, 기준과 같은 것 유지), cron 기본 `0 20 4 * * *`·enabled true, 잘못된 cron은 키 이름과 함께 기동 거부 | 단위 | C-326 |
+| T-UI-505 | (`planCompare.test.ts`) 두 계획 노드 정렬: 같은 계획은 전부 same·추정 변화 없음·총 비율 1, 한쪽이 없으면 전부 added/removed | 단위 | C-326 |
+| T-UI-506 | (`planCompare.test.ts`) 같은 테이블의 테이블 스캔 → 인덱스 스캔은 changed 한 행, 자식은 연산·테이블·인덱스로 먼저 맞추고 나머지는 순서대로 | 단위 | C-326 |
+| T-UI-507 | (`planCompare.test.ts`) 비용·행 추정 2배 이상 이동 표시, 총 비율 = 후/전, 차이만 보기는 경로와 함께 | 단위 | C-326 |
+| T-UI-508 | (`analysisModel.test.ts`) 비교 기간(1주·1일 전·고른 시작, 같은 길이), 시간별 묶음 합·스냅숏 없는 시간 빈칸·피크, 비율 방향(1.2 이상 up)·부호 백분율 | 단위 | C-326 |
+| T-UI-509 | (`analysisModel.test.ts`) 이전 기간 열(비중 변화 %p·평균 지연 비율·new), 최다 차단 분 순서(같으면 최신)·빈 분 제외, 기본 계획 쌍(최신과 그 직전) | 단위 | C-326 |
+| T-UI-510 | (`analysisScreens.test.tsx`) 변경·이벤트 화면: URL type이 읽기에 전달, 밀도 칸이 목록을 좁힘, 행마다 제자리로 링크, 수집 문자열은 텍스트 | 단위 | C-326 |
+| T-UI-511 | (`analysisScreens.test.tsx`) 권장 화면: 저장 행의 처음·마지막 발견, 상태 필터가 읽기에 전달 | 단위 | C-326 |
+| T-UI-512 | (`analysisScreens.test.tsx`) 하루 요약: 시간마다 막대 하나·피크 표시, 시간을 고르면 상위 쿼리와 최다 차단 스냅숏 | 단위 | C-326 |
+| T-UI-513 | (`analysisScreens.test.tsx`) 기간 비교: 기본 1주 전, 변화를 말로(색만 아님) | 단위 | C-326 |
+| T-UI-514 | (`analysisScreens.test.tsx`) 계획 변경: 변경 쿼리마다 전후 수치, 계획 나란히 보기 | 단위 | C-326 |
+| T-UI-515 | (`detailScreens.test.tsx`) DB 상세 권장 탭: 열린 항목의 처음·마지막 발견, 해소 항목은 요청 시(state 읽기) | 단위 | C-326 |
+| T-UI-516 | (`detailScreens.test.tsx`) 호출 서비스 탭: 앱의 풀마다 사용률·활성·대기·JDBC 이슈 수 | 단위 | C-326 |
+| T-UI-517 | (`detailScreens.test.tsx`) 세션 이력의 최다 차단 분: 막힌 세션 많은 분 먼저, 고르면 그 분의 최다 차단 스냅숏, 열기는 그 시점 세션 보기 | 단위 | C-326 |
+| T-UI-518 | (`detailScreens.test.tsx`) 쿼리 탭 이전 기간 열(비중 %p·new), 쿼리 상세의 계획 나란히·블로킹 이력(상대편 역할·에피소드) | 단위 | C-326 |
+| T-UI-519 | (`ActiveDbSessions.test.tsx`) 액티브 IN_SQL → DB 세션(맞은 세션 → 샘플, DB → 스냅숏 시점 세션 탭, 숨긴·모르는 DB는 링크 없이 사유), 인시던트 타임라인 DB 행의 링크·문구, 수집 문자열은 텍스트 | 단위 | C-326 |
+| T-E2E-dbanalysis-1 | 변경·이벤트 = 영역 events 응답(행·밀도), type이 서버 필터, 권장 = 저장 권장 응답(열린 종류 수·평가 범위) | E2E | C-326 |
+| T-E2E-dbanalysis-2 | 하루 요약 = day 응답(시간 합·피크·피크 시간 상위 쿼리), 비교 = 1주 전 기준 compare 응답, 계획 변경 = plan-changes 응답 | E2E | C-326 |
+| T-E2E-dbanalysis-3 | DB 하나: 시드 막힘의 분 목록 = blocking 응답, 분 → 최다 차단 스냅숏 → 그 시점 세션 보기, 권장 open·all, 바쁜 문장의 블로킹 이력 | E2E | C-326 |
+| T-E2E-dbanalysis-4 | 1366×768에서 세 화면 가로 스크롤 없음, 영역 메뉴로 각 화면 | E2E | C-326 |
+| T-E2E-dbm-area-10~18 | (C-326) 필수 요소 `required/dbm-area.yaml` DB-ANALYSIS 행 9개(2.1-7~2.1-12·2.2-2·2.2-3·2.3-2): 항목마다 경로 + `dbmAnalysisChecks.ts` 검사 1개 | E2E | C-326 |
+
+### A.38 토폴로지 도구·전산실 편집기 v2 (ADR-0011 C-327 3.3·3.4, C-328, SEC-135 일부·SEC-136, `docs/26` 3.3·3.4·4장)
+
+예약 범위(TOPO-FACILITY 갈래): T-SV-515~529(516 미사용), T-UI-535~549, T-SEC-136a~h, 네트워크 영역 가시성 중 영향 범위·미배치·찾기 T-SEC-135i·u·s, T-E2E-facility-v2-1~4, T-E2E-topo-v2-1~3, 필수 요소 `required/topology.yaml` 2.13-8·2.13-9(C-327, T-E2E-topology-47·48)와 `required/facility.yaml` 2.14-9·2.14-10(T-E2E-facility-48·49). 서버 통합은 실제 PG·CH.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-515 | (`TopologyImpactTest`) 영향 범위 계산: 뿌리(의존 상위·코어·자기)·근거, 영향·비관리 이웃·숨김 수, 결정적, 5,000대 상한 | 단위 | C-327 |
+| T-SV-515a~h | (분할) (`TopologyImpactTest`) 의존 없으면 링크 최다 코어(a), 업링크 많은 코어(b), 이중 경로 장비 유지(c), 뿌리 자신 down = 연결 부분 전체(self, d), 관리자 의존의 최상위가 뿌리(e), 비관리 이웃은 영향 노드이지만 뿌리 아님·지도 범위 코어(f), 입력 순서 무관(g), 5,000대·20,000 링크 ≤ 1초(h) | 단위 | C-327 |
+| T-SV-517 | (`TopologyGraphManualLinkTest`) 수동 링크가 그래프에 들어가는 규칙 | 단위 | C-327 |
+| T-SV-517a~e | (분할) (`TopologyGraphManualLinkTest`) 관측 없는 두 장비의 수동 링크는 자기 링크(a), 같은 연결 LLDP 관측이 이김(observed, b), 다른 인터페이스 수동 링크는 링크의 구성원 하나 더(c), 수동 구성원 상태는 그 인터페이스에서(d), 볼 수 없는 장비로의 수동 링크는 그리지 않고 숨긴 장비 수만(e) | 단위 | C-327, SEC-135 |
+| T-SV-517s | (`TopologyFacilityV2IT`) 같은 연결의 LLDP 관측이 이김: 수동 링크는 observed, 그래프 링크는 관측 링크(lldp)이고 수동 링크 수는 셈 | 통합 | C-327 |
+| T-SV-518 | (`TopologyFacilityV2IT`) 수동 링크: 운영자가 두 인터페이스 사이 링크 추가(201, 이름과 감시 인터페이스 엔터티를 가진 양 끝, 인터페이스에서 온 상태, 쌍의 link_id), 전체·장비별 목록, 읽은 버전으로 설명 교체(낡은 버전 409), 삭제, 그래프의 manual 링크, 쓰기마다 대상 `manual_link`의 `TOPOLOGY_MAP_CHANGED` 1건, viewer는 못 씀 | 통합 | C-327, SEC-136 |
+| T-SV-519 | (`TopologyFacilityV2IT`) 수동 링크 검증: 같은 장비·모르는 장비·모르는 인터페이스·128자 초과나 제어 문자 설명·양방향 중복(409 `already_exists`)·버전 없음 거부, 아무것도 저장 안 됨 | 통합 | C-327, SEC-136 |
+| T-SV-520 | (`TopologyFacilityV2IT`) 영향 범위 API: 코어 A(링크 최다), B down이면 D·E와 E 뒤 전화기(근거 path)와 그 사이 링크(그래프 id), A down은 자기 뿌리(self)로 전부, 말단은 없음, 모르는 장비 404·빠진 매개변수 400 | 통합 | C-327, SEC-135 |
+| T-SV-521 | (`TopologyFacilityV2IT`) 지도 주석: 영역 상자·글 상자·하위 지도 노드가 지도와 함께 저장되고 그대로 읽힘, 그린 지도(GET ?map=)에 장비로 계산한 하위 지도 상태, 50개 초과·잘못된 색·모르는 지도·긴 글 거부, 지운 대상 지도는 deleted | 통합 | C-327, SEC-136 |
+| T-SV-522 | (`TopologyFacilityV2IT`) 전산실 템플릿 한 번 저장: 4열 × 10랙(앞면 번갈아)·냉·온 통로·벽·냉방기·UPS, 먼저 dry run은 저장 없음, 저장은 46개를 한 트랜잭션으로 만들고 ref별 id와 다시 읽은 전산실을 답함, 전산실의 `FACILITY_CHANGED` 1건(수 포함) | 통합 | C-328, SEC-136 |
+| T-SV-523 | (`TopologyFacilityV2IT`) 두 세션: 읽은 뒤 다른 세션이 바꾸거나 지운 것이 있으면 저장 전체가 409 `version_conflict`, 낡은 작업마다 세부 하나(`version: stale`·`id: gone`·`room.version: stale`, 현재 값 없음), 낡은 저장은 아무것도 저장 안 됨 | 통합 | C-328 |
+| T-SV-524 | (`TopologyFacilityV2IT`) 작업 순서가 아니라 최종 배치: 한 저장에서 두 랙의 자리·이름 맞바꾸기(update는 안 보낸 필드 유지), 겹침·격자 밖 칸·쓰인 이름(대소문자 무시)·예약 이름·항목보다 낮은 랙·객체를 자르는 격자는 그 작업이나 전산실에서 거부 | 통합 | C-328 |
+| T-SV-525 | (`TopologyFacilityV2IT`) 랙 일괄: 엔터티 장비와 라벨 패치 패널을 한 번에 저장, 읽은 버전으로 옮기기·내리기, 같은 면 겹침(full 항목은 양면)·랙 밖·모르는 엔터티·200개 초과·낡은 버전은 거부하고 저장 없음, 랙의 `FACILITY_CHANGED` 1건 | 통합 | C-328, SEC-136 |
+| T-SV-526 | (`TopologyFacilityV2IT`) 미배치 엔터티: 어느 랙에도 없는 볼 수 있는 장착 가능 엔터티, 종류·글 필터, 이름순 한 쪽 200개와 정확히 이어지는 커서, 잘못된 종류·커서 거부 | 통합 | C-328, SEC-135 |
+| T-SV-527 | (`TopologyFacilityV2IT`) 상면 찾기: 장착된 엔터티 이름으로 랙과 U, 항목 라벨과 랙 이름도 찾음, `q` 필수·64자 이하 | 통합 | C-328, SEC-135 |
+| T-SV-528 | (`TopologyFacilityV2IT`) 구조물 종류 `wall`과 큰 구조물: 단건 쓰기의 벽, 60 × 40 전산실 전체를 덮는 60 × 40 구조물(일괄), 격자 상한보다 넓으면 `out_of_range` | 통합 | C-328 |
+| T-SV-529 | (`TopologyFacilityApiContractTest`) OpenAPI: 영향 범위·수동 링크·지도 주석·전산실 일괄·미배치·찾기 operation의 x-argos-untrusted·상한·권한(읽기 viewer, 쓰기 operator)·감사 이벤트, 16 §7.10 권한 행렬 | 계약 | C-327, C-328, SEC-136 |
+| T-SEC-135i | (`TopologyFacilityEditSecurityTest`) 영향 범위: 팀 1 운영자는 볼 수 있는 영향 장비와 링크만, 숨은 장비는 `hidden_affected` 수로만 | 보안 | SEC-135 |
+| T-SEC-135u | (`TopologyFacilityEditSecurityTest`) 미배치 엔터티: 팀 1 운영자는 볼 수 있는 미장착 장비만 | 보안 | SEC-135 |
+| T-SEC-135s | (`TopologyFacilityEditSecurityTest`) 상면 찾기: 숨은 장비 이름과 그 항목 라벨로는 아무것도 찾지 못함 | 보안 | SEC-135 |
+| T-SEC-136a | (`TopologyFacilityEditSecurityTest`) 역할: viewer는 수동 링크·영향 범위·미배치·찾기를 읽고 쓰기는 403, operator·admin은 씀 | 보안 | SEC-136 |
+| T-SEC-136b | (`TopologyFacilityEditSecurityTest`) 서버 상한: 전산실 501 작업·랙 201 작업·종류별 51 주석 거부 | 보안 | SEC-136 |
+| T-SEC-136c | (`TopologyFacilityEditSecurityTest`) 쓰기마다 감사(행위자 = 운영자): 수동 링크 생성·수정·삭제, 일괄 저장 1행, dry run도 | 보안 | SEC-136 |
+| T-SEC-136d | (`TopologyFacilityEditSecurityTest`) 숨은 엔터티: 볼 수 없는 장비로의 수동 링크, 숨은 엔터티 장착은 `entity_not_found`(존재를 알리지 않음), 숨은 항목은 `gone` | 보안 | SEC-136 |
+| T-SEC-136e | (`TopologyFacilityEditSecurityTest`) 운영자 입력은 데이터: 링크 설명·영역 이름·글 상자의 마크업이 그대로 저장·응답(실행 없음) | 보안 | SEC-136, SEC-131 |
+| T-SEC-136f | (`TopologyFacilityEditSecurityTest`) 수동 링크 5,000개 상한은 서버가: 5,000개 저장 상태에서 다음 생성 거부 | 보안 | SEC-136 |
+| T-SEC-136g | (`facility/FacilityEditor.test.tsx`) 랙 이름·메모·구조물 라벨·전산실 메모·붙여넣은 배치·미배치 장비·찾기 결과의 마크업은 텍스트로 | 컴포넌트 | SEC-136, SEC-131 |
+| T-SEC-136h | (`topology/TopologyTools.test.tsx`) 영역 이름·글 상자·링크 설명의 마크업은 어디서나 텍스트로 | 컴포넌트 | SEC-136, SEC-131 |
+| T-UI-535 | (`facility/model/naming.test.ts`) 랙 이름 규칙과 랙 열 도구 | 단위 | C-328 |
+| T-UI-535a~b | (분할) (`naming.test.ts`) 랙 이름 접두·열·번호·자리수와 다음 번호(a), 랙 열 도구의 대수·방향·앞면·깊이·겹침 미리보기(b) | 단위 | C-328 |
+| T-UI-536 | (`facility/model/template.test.ts`) 전산실 템플릿: 열 × 랙, 냉·온 통로와 앞면 방향, 벽 쪽 설비, 방 크기 60 × 40까지 | 단위 | C-328 |
+| T-UI-537 | (`facility/model/batch.test.ts`) 초안 → 일괄 요청 | 단위 | C-328 |
+| T-UI-537a~b | (분할) (`batch.test.ts`) 전산실 일괄(생성·수정·삭제와 버전, 방 패치, ≤ 500)(a), 랙 일괄(≤ 200)(b) | 단위 | C-328 |
+| T-UI-538 | (`facility/model/conflict.test.ts`) 충돌 차이와 다시 적용: 객체별 내 것 대 지금 저장된 것, 양쪽 변경 표시, 내 변경을 새 버전 위에 | 단위 | C-328 |
+| T-UI-539 | (`facility/model/layoutCsv.test.ts`) 배치 CSV: 머리 줄·탭 붙여넣기·내보내기 왕복·병합·교체·수식처럼 보이는 칸 앞 아포스트로피·2,000행 | 단위 | C-328 |
+| T-UI-540 | (`facility/model/history.test.ts`) 편집 이력과 그리기 상한 | 단위 | C-328 |
+| T-UI-540a~b | (분할) (`history.test.ts`) 실행 취소·다시 실행 100단계(a), 구조물 1~60 × 1~40·랙 1~2 그리기·크기 손잡이 상한(b) | 단위 | C-328 |
+| T-UI-541 | (`facility/FacilityEditor.test.tsx`) 키보드로 상면 편집 | 컴포넌트 | C-328 |
+| T-UI-541a~b | (분할) (`FacilityEditor.test.tsx`) 선택·1·5칸 이동·회전·실행 취소·다시 실행·다음 이름 복제·지우기·도구 키(a), 키보드로 그린 10칸 통로가 일괄 1회의 생성 하나·3칸 랙 거부(b) | 컴포넌트 | C-328 |
+| T-UI-542 | (`FacilityEditor.test.tsx`) 이탈·충돌·거부 | 컴포넌트 | C-328 |
+| T-UI-542a~c | (분할) (`FacilityEditor.test.tsx`) 저장 안 한 변경으로 떠나면 화면 안에서 묻기(머물기·저장 후 떠나기·버리고 떠나기)(a), 낡은 저장은 내 것 대 저장된 것·"내 변경 다시 적용"(b), 서버가 거부한 작업을 그 객체에 사유와 표시(c) | 컴포넌트 | C-328 |
+| T-UI-543 | (`FacilityEditor.test.tsx`) 랙 세션과 찾기 | 컴포넌트 | C-328 |
+| T-UI-543a~c | (분할) (`FacilityEditor.test.tsx`) 미배치 장비 쪽·종류 필터·키보드 배치·랙 일괄 1회(a), 장비 유형 첫 빈 U에 추가·U에 놓기·거부 사유·R·Delete(b), 찾기 결과가 위치를 말하고 랙·항목을 가리켜 전산실을 엶(c) | 컴포넌트 | C-328 |
+| T-UI-544 | 영향 범위 모델과 지도 표시 | 단위·컴포넌트 | C-327 |
+| T-UI-544a~f | (분할) (`topology/model/impact.test.ts` a~d, `TopologyTools.test.tsx` e·f) 강조 = 영향 노드와 지도 위 링크 묶음(a), 목록은 최악 상태 먼저·이름순·숨김은 수만(b), 모르는 근거·음수 안전·뿌리 없음 null(c), down·무응답 장비만 저절로 보임(d), down 장비는 고리·후광·흐림·범례 바로(e), 다른 장비는 요청 시·숨기면 지움(f) | 단위·컴포넌트 | C-327, SEC-135 |
+| T-UI-545 | 수동 링크 모델과 화면 | 단위·컴포넌트 | C-327 |
+| T-UI-545a~k | (분할) (`impact.test.ts` a~d, `TopologyTools.test.tsx` e~k) 두 다른 장비·설명 ≤ 128(a), 요청은 준 인터페이스·설명과 읽은 버전(b), 쌍 키·관측·수정 초안(c), 서버 거부 문장(d), 두 장비·인터페이스·설명 고르기 POST 1회(e), 128자 초과는 보내기 전 거부·Esc(f), 일점쇄선·패널 목록·읽은 버전으로 수정(g), 지우기 전 묻기·읽은 버전(h), 관측이 이긴 링크는 실선·observed(i), 거부 문장·버전 충돌 다시 읽기(j), 중복 거부·viewer는 못 그림(k) | 단위·컴포넌트 | C-327, SEC-136 |
+| T-UI-546 | 지도 주석 모델과 화면 | 단위·컴포넌트 | C-327 |
+| T-UI-546a~j | (분할) (`topology/model/annotations.test.ts` a~h, `TopologyTools.test.tsx` i·j) 영역 이름 1~64·제어 문자 없음(a), 글 1~256·줄바꿈·탭 허용(b), 주석 없는 옛 응답·모르는 색(c), 좌표 0~10,000·다듬기·비면 null(d), 새 id 유일·서버 형식(e), 문제 목록·50 초과(f), 글 최대 8줄·말줄임(g), 하위 지도 상태와 기호(h), 영역·글·하위 지도 그림(i), 하위 지도 열기·지운 지도는 링크 아님(j) | 단위·컴포넌트 | C-327, SEC-131 |
+| T-UI-547 | 지도 편집기 선택·함께 옮기기 | 단위·컴포넌트 | C-327 |
+| T-UI-547a~k | (분할) (`topology/model/editor.test.ts` a~h, `TopologyTools.test.tsx` i~k) 클릭·Shift·Ctrl 선택(a), 범위 선택(b), 끌기 미리보기·놓으면 격자·한 단계(c), Esc 되돌림·제자리 끌기 기록 없음(d), 묶음 이동 0~10,000 안(e), 키보드 한 격자씩(f), 모서리 크기 조절 격자·한 단계(g), 키 종류(h), 영역·글 추가와 패널 편집(i), Shift+Enter·Shift+화살표(j), Ctrl+A·Delete는 주석만(k) | 단위·컴포넌트 | C-327 |
+| T-UI-548 | 지도 편집기 실행 취소·다시 실행 | 단위·컴포넌트 | C-327 |
+| T-UI-548a~g | (분할) (`editor.test.ts` a~e, `TopologyTools.test.tsx` f·g) 50단계 이상 되돌림·다시(a), 최근 100단계 유지(b), 되돌린 뒤 새 변경은 다시 실행 버림(c), 한 칸 입력 = 한 단계(d), 되돌림·지우기 뒤 남은 선택만(e), Ctrl+Z·Ctrl+Y·Ctrl+Shift+Z와 단계 수 버튼(f), 입력 칸의 Ctrl+Z는 칸에 맡김(g) | 단위·컴포넌트 | C-327 |
+| T-UI-549 | 지도 저장과 이탈 | 컴포넌트 | C-327 |
+| T-UI-549a~h | (분할) (`TopologyTools.test.tsx` a~d, `TopologyEditorPage.test.tsx` e~h) 저장 1회에 배치·주석·버전, 편집기 닫힘(a), 문제가 저장을 막고 항목·칸 선택(b), 하위 지도 노드의 다른 지도 고르기·거부된 저장(c), 다른 지도 없으면 하위 지도 불가와 이유(d), PUT 1회·나머지 지도 유지(e), 버전 충돌은 다시 읽기 제안·거부된 부분(f), 저장 안 한 변경으로 떠나면 화면 안에서 묻기(g), 변경 없으면 묻지 않음(h) | 컴포넌트 | C-327 |
+| T-E2E-topo-v2-1 | (`specs/topology-v2.spec.ts`) 지도와 패널의 영향 범위 = 영향 응답 = API | E2E | C-327, SEC-135 |
+| T-E2E-topo-v2-2 | 지도에 그린 수동 링크 = 토폴로지·수동 링크 응답, 묻고 지움 | E2E | C-327, SEC-136 |
+| T-E2E-topo-v2-3 | 영역·글·하위 지도를 한 번 저장하고 다시 읽음 = 지도 API, 하위 지도 상태·열기 | E2E | C-327 |
+| T-E2E-topology-47·48 | (C-327) 필수 요소 `required/topology.yaml` 2.13-8(영향 범위 = 응답, 색만 아님)·2.13-9(키보드 편집·Ctrl+Z·Ctrl+Y·화면 안 이탈 확인), 검사 `required/topologyV2Checks.ts` | E2E | C-327 |
+| T-E2E-facility-v2-1 | (`specs/facility-v2.spec.ts`) 4 × 10 템플릿을 일괄 1회로 저장, 상면도 = 응답 = API(`[c328-editor-actions]` 조작 수) | E2E | C-328 |
+| T-E2E-facility-v2-2 | 두 세션이 한 전산실을 고침: 나중 저장은 비교를 보이고 다시 적용하면 두 변경 모두 | E2E | C-328 |
+| T-E2E-facility-v2-3 | 10칸 끌어 그린 통로 = 일괄 1회의 생성 하나, 그린 자리 | E2E | C-328 |
+| T-E2E-facility-v2-4 | CSV로 내보낸 배치를 빈 전산실에 가져와 확인·불러오기·한 번 저장, 배치 같음 | E2E | C-328 |
+| T-E2E-facility-48·49 | (C-322 화면, C-328 편집 세션) 필수 요소 `required/facility.yaml` 2.14-9(템플릿 저장 1회 = 응답 = API)·2.14-10(화면 안 이탈 확인·충돌 비교·다시 적용), 검사 `required/facilityV2Checks.ts` | E2E | C-328 |
+
+### A.39 통합 동기화 (2026-12-10, ADR-0011 C-325~C-328 통합)
+
+`checkTraceability`가 찾은 미등록 ID(이번 갈래 전부터 시험 소스·로컬 결과에 쓰였으나 위 표에 없던 것)를 등록한다. 필수 요소 YAML의 ID는 엔진(`required/engine.ts`)이 파일 안 순번으로 붙인다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-114 | (C-309) 자원 문제 종단의 조합별 동적 시험 이름(`T-AG-114 <앱@JDK>`, `JdbcResourceIssuesTest`): 항목은 위 T-AG-114a~f | 통합 | F-A03, C-309 |
+| T-E2E-overview-1~12 | (WO-31·WO-25·WO-28) 필수 요소 `required/overview.yaml` 12항목(05 §2.10-1~2.10-6): 항목마다 경로 + 검사 1개 | E2E | F-U17 |
+| T-E2E-dashboard-1~4 | (WO-32·WO-22) 필수 요소 `required/dashboard.yaml` 1~4번째 항목(05 §2.3-1, 2.3-2 두 항목, 2.3-3): 항목마다 경로 + 검사 1개(5번째는 위 T-E2E-dashboard-5) | E2E | F-U01 |
+| T-E2E-dashboard-6~11 | (WO-32·WO-25·WO-22) 필수 요소 `required/dashboard.yaml` 6~11번째 항목(05 §2.3-4, 2.3-5 두 항목(알림 패널 포함), 2.3-6, 2.3-7 두 항목) | E2E | F-U01 |

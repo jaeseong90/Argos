@@ -28,9 +28,14 @@ import tools.jackson.databind.node.ObjectNode;
  * web layer (docs/14 section 4.28, docs/25, ADR-0011 C-322): user-typed and device-reported strings
  * are x-argos-untrusted (SEC-131), lists carry their row caps, reads are for viewers and writes for
  * operators with their audit event (SEC-133), and the permission matrix of 16 section 7.10 holds
- * over these operations before any handler runs.
+ * over these operations before any handler runs. T-SV-529: the same for the impact, manual link,
+ * map annotation, facility batch, unplaced and find operations of docs/26 sections 3.3, 3.4 and
+ * chapter 4 (ADR-0011 C-327, C-328; SEC-135, SEC-136).
  */
 @Tag("req:C-322")
+@Tag("req:C-327")
+@Tag("req:C-328")
+@Tag("req:SEC-136")
 @Tag("req:SEC-131")
 @Tag("req:SEC-133")
 class TopologyFacilityApiContractTest {
@@ -51,13 +56,21 @@ class TopologyFacilityApiContractTest {
           Map.entry("FacilitySite", Set.of("name", "description")),
           Map.entry("FacilityRoomSummary", Set.of("name")),
           Map.entry("FacilityRoom", Set.of("site_name", "name", "notes")),
-          Map.entry("FacilityRackCell", Set.of("name")),
+          Map.entry("FacilityRackCell", Set.of("name", "notes")),
           Map.entry("FacilityStructure", Set.of("label")),
           Map.entry("FacilityRack", Set.of("room_name", "site_name", "name", "notes")),
           Map.entry("FacilityRackItem", Set.of("label", "notes")),
           Map.entry("FacilityEntity", Set.of("name")),
           Map.entry("FacilityLocation", Set.of("site", "room", "rack")),
-          Map.entry("StatusGridTile", Set.of("name")));
+          Map.entry("StatusGridTile", Set.of("name")),
+          Map.entry("TopologyAreaBox", Set.of("name")),
+          Map.entry("TopologyTextNote", Set.of("text")),
+          Map.entry("TopologySubmapStatus", Set.of("name")),
+          Map.entry("TopologyImpactNode", Set.of("name")),
+          Map.entry("TopologyImpactRoot", Set.of("name")),
+          Map.entry("TopologyManualLinkEnd", Set.of("device_name", "interface")),
+          Map.entry("TopologyManualLink", Set.of("description", "created_by", "updated_by")),
+          Map.entry("FacilitySearchHit", Set.of("label", "site", "room", "rack")));
 
   private static ContractServer server;
   private static OpenApiSpec spec;
@@ -100,7 +113,11 @@ class TopologyFacilityApiContractTest {
             "GET /api/v1/facility/sites", 50,
             "GET /api/v1/facility/locate", 50,
             "GET /api/v1/status-grid", 500,
-            "POST /api/v1/facility/import", 2_000);
+            "POST /api/v1/facility/import", 2_000,
+            "GET /api/v1/network/topology/impact", 2_000,
+            "GET /api/v1/network/topology/manual-links", 5_000,
+            "GET /api/v1/facility/unplaced", 200,
+            "GET /api/v1/facility/search", 50);
     rows.forEach(
         (key, max) ->
             assertThat(operation(key).node().path("x-argos-limits").path("rows_max").asInt())
@@ -115,7 +132,9 @@ class TopologyFacilityApiContractTest {
           + " on every operation are allowed or refused before the handler as the document says")
   void permissions() {
     List<OpenApiSpec.Operation> ops = views();
-    assertThat(ops).hasSize(28);
+    // 28 of C-322, and impact, manual links (4), unplaced, search, room and rack batch (C-327,
+    // C-328).
+    assertThat(ops).hasSize(37);
     Map<String, String> wrong = new TreeMap<>();
     for (OpenApiSpec.Operation op : ops) {
       String role = op.role().orElse("(none)");
@@ -125,6 +144,7 @@ class TopologyFacilityApiContractTest {
           !op.unsafe()
               ? "(none)"
               : op.path().startsWith("/api/v1/network/topology/maps")
+                      || op.path().startsWith("/api/v1/network/topology/manual-links")
                   ? "TOPOLOGY_MAP_CHANGED"
                   : op.path().equals("/api/v1/facility/import")
                       ? "FACILITY_IMPORTED"

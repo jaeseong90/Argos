@@ -9,7 +9,7 @@
 // Items are buttons: click, Enter or Space selects one. In edit mode an item is dragged by units
 // (a preview shows where it lands and whether it fits) or moved with the arrow keys; overlaps and
 // the rack height are checked before the server is asked.
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SafeSvgText } from '../../components/SafeSvgText';
@@ -48,6 +48,13 @@ export interface RackElevationProps {
   /** Width of one column in px. */
   readonly columnPx?: number;
   readonly figureLabels: FigureLabels;
+  /** An item to point out (find), drawn with a marker ring. */
+  readonly foundId?: string | null;
+  /**
+   * Something dropped on the elevation (an unplaced entity, a device type): the unit row under the
+   * pointer (0 = top row) and the column. Without it the elevation takes no drops.
+   */
+  readonly onDropAt?: (row: number, side: Side, transfer: DataTransfer) => void;
   readonly 'data-testid'?: string;
 }
 
@@ -82,6 +89,8 @@ export function RackElevation({
   unitPx = 16,
   columnPx = 230,
   figureLabels,
+  foundId = null,
+  onDropAt,
   'data-testid': testId = 'rack-elevation',
 }: RackElevationProps) {
   const { t } = useTranslation(['common', 'topology']);
@@ -145,6 +154,27 @@ export function RackElevation({
   const columnX = (side: Side): number =>
     LABEL_COL + (sides.indexOf(side) === 1 ? columnPx + GAP : 0);
 
+  const dropProps =
+    onDropAt === undefined
+      ? {}
+      : {
+          onDragOver: (event: DragEvent<SVGSVGElement>) => {
+            event.preventDefault();
+          },
+          onDrop: (event: DragEvent<SVGSVGElement>) => {
+            event.preventDefault();
+            const box = event.currentTarget.getBoundingClientRect();
+            const measured = Math.floor((event.clientY - box.top - HEAD) / unitPx);
+            const row = Number.isFinite(measured) ? measured : 0;
+            const x = event.clientX - box.left;
+            const side: Side =
+              sides.length === 2 && x >= columnX(sides[1] ?? 'rear')
+                ? (sides[1] ?? 'rear')
+                : (sides[0] ?? 'front');
+            onDropAt(Math.max(0, Math.min(rack.uHeight - 1, row)), side, event.dataTransfer);
+          },
+        };
+
   return (
     <div className="rack-elevation" data-testid={testId} data-numbering={rack.numbering}>
       <svg
@@ -154,6 +184,7 @@ export function RackElevation({
         viewBox={`0 0 ${String(width)} ${String(height + HEAD + 8)}`}
         role="group"
         aria-label={t('topology:rack.elevationLabel', { height: rack.uHeight })}
+        {...dropProps}
       >
         {sides.map((side) => (
           <text
@@ -222,7 +253,7 @@ export function RackElevation({
               return (
                 <g
                   key={`${side}-${item.id}`}
-                  className={`rack-item rack-item--${health} rack-item--${item.kind}${item.hidden ? ' rack-item--hidden' : ''}${item.deleted ? ' rack-item--deleted' : ''}${selected ? ' rack-item--selected' : ''}${moving && !preview.ok ? ' rack-item--refused' : ''}`}
+                  className={`rack-item rack-item--${health} rack-item--${item.kind}${item.hidden ? ' rack-item--hidden' : ''}${item.deleted ? ' rack-item--deleted' : ''}${selected ? ' rack-item--selected' : ''}${moving && !preview.ok ? ' rack-item--refused' : ''}${item.id === foundId ? ' rack-item--found' : ''}`}
                   transform={`translate(${String(x)} ${String(y)})`}
                   role="button"
                   tabIndex={side === 'rear' && item.face === 'full' ? -1 : 0}
@@ -234,6 +265,7 @@ export function RackElevation({
                   data-u-start={item.uStart}
                   data-u-size={item.uSize}
                   data-health={health}
+                  data-found={item.id === foundId ? 'true' : undefined}
                   onPointerDown={onDown(item)}
                   onPointerMove={onDrag}
                   onPointerUp={onUp}

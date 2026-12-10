@@ -38,12 +38,12 @@ import org.springframework.stereotype.Component;
  * auth.password.min-length <= max-length}; {@code auth.refresh-idle-ttl <= refresh-max-ttl}; {@code
  * ops.disk.warn-ratio < emergency-ratio < stop-ratio}; {@code ops.emergency.target-ratio <
  * ops.disk.emergency-ratio}; {@code ops.reconcile.cron}, {@code ops.dictionary-cleanup.cron},
- * {@code ops.error-group-cleanup.cron} and {@code ops.report-cleanup.cron} are Spring cron
- * expressions; every entry of {@code metrics.allow-cidrs} and {@code alert.webhook.allow-cidrs} is
- * an IP range ({@link CidrRange}); SMTP {@code starttls: optional} needs {@code insecure: true};
- * {@code retention.audit} is at least {@value #MIN_AUDIT_RETENTION_DAYS} days (ADR-0010 C-116, the
- * floor that PostgreSQL also enforces); {@code privacy.deletion.max-range} is whole days between 1
- * and 31.
+ * {@code ops.error-group-cleanup.cron}, {@code ops.report-cleanup.cron} and {@code
+ * ops.dbm-recommendation-cleanup.cron} are Spring cron expressions; every entry of {@code
+ * metrics.allow-cidrs} and {@code alert.webhook.allow-cidrs} is an IP range ({@link CidrRange});
+ * SMTP {@code starttls: optional} needs {@code insecure: true}; {@code retention.audit} is at least
+ * {@value #MIN_AUDIT_RETENTION_DAYS} days (ADR-0010 C-116, the floor that PostgreSQL also
+ * enforces); {@code privacy.deletion.max-range} is whole days between 1 and 31.
  */
 @Component
 @Order(ConfigValidation.ORDER)
@@ -244,6 +244,15 @@ public class ConfigValidation implements StartupPhase {
           new Violation(
               "argos.ops.report-cleanup.cron",
               "must be a cron expression of six fields (0 10 4 * * *)"));
+    }
+    String dbmRecommendationCron = p.ops().dbmRecommendationCleanup().cron();
+    if (dbmRecommendationCron != null
+        && !dbmRecommendationCron.isBlank()
+        && !CronExpression.isValidExpression(dbmRecommendationCron)) {
+      out.add(
+          new Violation(
+              "argos.ops.dbm-recommendation-cleanup.cron",
+              "must be a cron expression of six fields (0 20 4 * * *)"));
     }
     cidrs("argos.metrics.allow-cidrs", p.metrics().allowCidrs(), out);
     cidrs("argos.alert.webhook.allow-cidrs", p.alert().webhook().allowCidrs(), out);

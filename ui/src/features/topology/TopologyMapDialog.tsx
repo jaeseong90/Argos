@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { listNetworkDevices } from '../../api/network';
 import {
+  annotationsRequest,
   createTopologyMap,
   deleteTopologyMap,
   getTopologyMap,
@@ -105,6 +106,7 @@ function valuesOf(text: string): string[] {
 }
 
 function requestOf(draft: Draft, detail: TopologyMapDetail | null): TopologyMapRequest {
+  const kept = detail === null ? null : annotationsRequest(detail.annotations);
   return {
     name: draft.name.trim(),
     ...(draft.description.trim() === '' ? {} : { description: draft.description }),
@@ -118,10 +120,12 @@ function requestOf(draft: Draft, detail: TopologyMapDetail | null): TopologyMapR
       include_dependencies: draft.includeDependencies,
       util_threshold: Number(draft.utilThreshold),
     },
-    // The layout stays as it is: the map screen arranges it.
+    // The layout and the annotations stay as they are: the map screen arranges them (the request
+    // replaces the map whole, so annotations left out would be none).
     layout_mode: detail?.layout_mode ?? 'auto',
     layout: detail?.layout ?? {},
     ...(detail === null ? {} : { version: detail.version }),
+    ...(kept === null ? {} : { annotations: kept }),
   };
 }
 

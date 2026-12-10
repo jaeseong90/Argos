@@ -14,9 +14,16 @@ export const ROOM_COLS_MIN = 4;
 export const ROOM_COLS_MAX = 60;
 export const ROOM_ROWS_MIN = 4;
 export const ROOM_ROWS_MAX = 40;
-/** A rack or structure is one or two cells wide and deep. */
-export const ITEM_CELLS_MIN = 1;
-export const ITEM_CELLS_MAX = 2;
+/** A rack is one or two cells wide and deep (V040 `facility_racks`). */
+export const RACK_CELLS_MIN = 1;
+export const RACK_CELLS_MAX = 2;
+/**
+ * A structure (aisle, wall, cooling unit, ...) is 1 to 60 cells wide and 1 to 40 deep, the room
+ * grid's own limits (V040 `facility_structures`, docs/26 4.3). The editor used to cap every item
+ * at two cells, which made a long aisle or wall impossible to draw (ADR-0011 C-328).
+ */
+export const STRUCTURE_COLS_MAX = ROOM_COLS_MAX;
+export const STRUCTURE_ROWS_MAX = ROOM_ROWS_MAX;
 
 /** Where a rack's front faces on the plan. */
 export const FACINGS = ['N', 'E', 'S', 'W'] as const;
@@ -25,6 +32,7 @@ export type Facing = (typeof FACINGS)[number];
 /** Structure kinds (V040 `facility_structures.kind`). */
 export const STRUCTURE_KINDS = [
   'aisle',
+  'wall',
   'door',
   'ups',
   'cooling',
@@ -77,15 +85,39 @@ export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-/** True when the rectangle lies on the room grid with a valid size. */
+/** What a rectangle is, for its size limits: a rack, or anything else (a structure). */
+export type SizedRect = Rect & { readonly kind?: 'rack' | 'structure' };
+
+/** The largest width and depth of a rack or a structure (cells). */
+export function maxSize(kind: 'rack' | 'structure' | undefined): {
+  readonly w: number;
+  readonly h: number;
+} {
+  return kind === 'rack'
+    ? { w: RACK_CELLS_MAX, h: RACK_CELLS_MAX }
+    : { w: STRUCTURE_COLS_MAX, h: STRUCTURE_ROWS_MAX };
+}
+
+/** True when the size is a whole number of cells within the limits of its kind. */
+export function sizeAllowed(rect: SizedRect): boolean {
+  const max = maxSize(rect.kind);
+  return (
+    Number.isInteger(rect.w) &&
+    Number.isInteger(rect.h) &&
+    rect.w >= 1 &&
+    rect.h >= 1 &&
+    rect.w <= max.w &&
+    rect.h <= max.h
+  );
+}
+
+/** True when the rectangle lies on the room grid (whole cells, inside the walls). */
 export function insideRoom(rect: Rect, room: Room): boolean {
   return (
     Number.isInteger(rect.x) &&
     Number.isInteger(rect.y) &&
-    rect.w >= ITEM_CELLS_MIN &&
-    rect.w <= ITEM_CELLS_MAX &&
-    rect.h >= ITEM_CELLS_MIN &&
-    rect.h <= ITEM_CELLS_MAX &&
+    rect.w >= 1 &&
+    rect.h >= 1 &&
     rect.x >= 0 &&
     rect.y >= 0 &&
     rect.x + rect.w <= room.cols &&
@@ -93,18 +125,23 @@ export function insideRoom(rect: Rect, room: Room): boolean {
   );
 }
 
-export type PlaceProblem = 'outside' | 'overlap';
+export type PlaceProblem = 'outside' | 'overlap' | 'size';
 
 /**
- * Why a rectangle cannot go there (null: it can): outside the room or on another item (the item
- * `exceptId` itself, the one being moved, does not count).
+ * Why a rectangle cannot go there (null: it can): a size outside its kind's limits (a rack 1 to 2
+ * cells, a structure 1 to 60 × 1 to 40), outside the room, or on another item (the item `exceptId`
+ * itself, the one being moved, does not count). A rectangle without a kind has a structure's
+ * limits.
  */
 export function placeProblem(
-  rect: Rect,
+  rect: SizedRect,
   room: Room,
   items: readonly (Rect & { readonly id: string })[],
   exceptId: string | null = null,
 ): PlaceProblem | null {
+  if (!sizeAllowed(rect)) {
+    return 'size';
+  }
   if (!insideRoom(rect, room)) {
     return 'outside';
   }

@@ -2,6 +2,7 @@
 package io.argos.server.api.incidents;
 
 import io.argos.server.api.Envelope;
+import io.argos.server.api.databases.DbmIncidentTimeline;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
@@ -18,6 +19,7 @@ import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.incident.IncidentRules;
 import io.argos.server.incident.IncidentService;
+import io.argos.server.incident.IncidentTimeline;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -29,12 +31,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -67,10 +71,15 @@ public class IncidentsController {
 
   private final IncidentService service;
   private final AppAccessPolicy access;
+  private final ObjectProvider<DbmIncidentTimeline> databases;
 
-  public IncidentsController(IncidentService service, AppAccessPolicy access) {
+  public IncidentsController(
+      IncidentService service,
+      AppAccessPolicy access,
+      ObjectProvider<DbmIncidentTimeline> databases) {
     this.service = service;
     this.access = access;
+    this.databases = databases;
   }
 
   // --- list
@@ -335,23 +344,55 @@ public class IncidentsController {
               + " commands sent to their instances (type, actor and status only, never a result)"
               + " and the evidence captured at a critical firing, in [start - 30 min, resolution"
               + " (or now) + 10 min] (meta.range_from, range_to), as far as the caller may see the"
-              + " applications. At most 5,000 entries (meta.truncated).")
+              + " applications; type database: the changes of the databases the applications"
+              + " call and the linked alerts name, as far as the caller may see them (at most 20):"
+              + " role_change, plan_cost_change, aws_event, setting_change, deadlock and the alert"
+              + " transitions of database metric groups (kind alert), with the database's name as"
+              + " title (docs/26 section 2.4). At most 5,000 entries (meta.truncated).")
   @ArgosLimits(rangeMax = "31d", rowsMax = 5_000, timeoutS = 10)
   @ArgosSource({
     "postgres:incident_timeline",
     "postgres:alert_events",
     "postgres:events",
     "postgres:commands",
-    "postgres:alert_event_captures"
+    "postgres:alert_event_captures",
+    "postgres:dbm_events",
+    "postgres:dbm_settings_history",
+    "dbm_deadlock"
   })
   public ResponseEnvelope<List<IncidentDtos.TimelineEntry>> timeline(
       @PathVariable("incidentId") String incidentId) {
-    IncidentService.TimelineView t = service.timeline(principal(), id(incidentId));
-    List<IncidentDtos.TimelineEntry> out = new ArrayList<>(t.entries().size());
-    t.entries().forEach(e -> out.add(IncidentDtos.TimelineEntry.of(e, t.appNames())));
+    ArgosPrincipal p = principal();
+    UUID id = id(incidentId);
+    IncidentService.TimelineView t = service.timeline(p, id);
+    List<IncidentTimeline.Entry> entries = t.entries();
+    boolean truncated = t.truncated();
+    DbmIncidentTimeline db = databases.getIfAvailable();
+    if (db != null) {
+      List<Integer> apps = new ArrayList<>();
+      service.get(p, id).apps().forEach(a -> apps.add(a.id()));
+      DbmIncidentTimeline.Result rows =
+          db.rows(p, id, apps, t.window().from(), t.window().to(), entries);
+      if (!rows.rows().isEmpty()) {
+        List<IncidentTimeline.Entry> merged = new ArrayList<>(entries);
+        merged.addAll(rows.rows());
+        merged.sort(
+            Comparator.comparing(IncidentTimeline.Entry::ts)
+                .thenComparingInt(e -> IncidentTimeline.TYPES.indexOf(e.type()))
+                .thenComparing(IncidentTimeline.Entry::id));
+        if (merged.size() > IncidentTimeline.MAX_ENTRIES) {
+          merged = List.copyOf(merged.subList(0, IncidentTimeline.MAX_ENTRIES));
+          truncated = true;
+        }
+        entries = merged;
+      }
+      truncated |= rows.truncated();
+    }
+    List<IncidentDtos.TimelineEntry> out = new ArrayList<>(entries.size());
+    entries.forEach(e -> out.add(IncidentDtos.TimelineEntry.of(e, t.appNames())));
     return ResponseEnvelope.builder(out)
         .range(t.window().from(), t.window().to())
-        .truncated(t.truncated())
+        .truncated(truncated)
         .build();
   }
 

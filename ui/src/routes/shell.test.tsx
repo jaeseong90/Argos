@@ -49,7 +49,7 @@ import { shellLiveSubscription } from './liveStatus';
 import { hrefWithState, screenForAppSwitch } from './navigation';
 import { kioskApplies, screenById, SCREENS, screenPath } from './screens';
 import { KioskLayout } from './Shell';
-import { areaFolded } from './SideMenu';
+import { areaOpen, foldsOn, NO_FOLDS, toggleArea } from './SideMenu';
 import { StaleBadge } from './TopBar';
 
 let sockets: FakeSockets;
@@ -237,8 +237,12 @@ describe('shell: side menu (docs/15 §3.3)', () => {
   });
 
   it('says "choose an application" once on a global route, and on the dimmed items (C-271)', async () => {
+    const user = userEvent.setup();
     await shellAt('/overview');
     const menu = screen.getByTestId('side-menu');
+    // APM is not the current area of the overview: its heading opens it (C-325).
+    expect(menu.querySelectorAll('[data-testid^="side-menu-hint-"]')).toHaveLength(0);
+    await user.click(screen.getByTestId('side-menu-fold-apm'));
     const hints = menu.querySelectorAll('[data-testid^="side-menu-hint-"]');
     expect(hints).toHaveLength(1);
     expect(hints[0]).toHaveTextContent(enShell.menu.appRequired);
@@ -248,7 +252,7 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     );
   });
 
-  it('folds administration outside administration screens and opens it on one (round 3)', async () => {
+  it('T-UI-520 opens another area from its heading and keeps it open on one of its screens (C-325)', async () => {
     const user = userEvent.setup();
     await shellAt('/overview', ['admin']);
     const fold = screen.getByTestId('side-menu-fold-admin');
@@ -265,52 +269,83 @@ describe('shell: side menu (docs/15 §3.3)', () => {
     expect(screen.getByTestId('side-menu-fold-admin')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('T-UI-097f folds alerts and administration by default, keeps the current group open and remembers choices (O-03)', async () => {
+  it('T-UI-520 only the current area is open; one other opens for a while and closes with the area; nothing is stored (C-325)', async () => {
     const user = userEvent.setup();
-    await shellAt('/overview', ['admin']);
-    const fold = (group: string) => screen.getByTestId(`side-menu-fold-${group}`);
-    // One-screen areas (overview, databases, infrastructure, logs) have no heading to fold
-    // (ADR-0011 C-293, C-307); APM starts open; alerts, dashboards (since the Network item, C-307)
-    // and administration start folded.
-    for (const single of ['overview', 'databases', 'infrastructure', 'logs']) {
+    localStorage.setItem('argos.ui.sidebar.groups', JSON.stringify({ admin: false, apm: true }));
+    await shellAt('/apps/1/dashboard', ['admin']);
+    const fold = (area: string) => screen.getByTestId(`side-menu-fold-${area}`);
+    const headings = () =>
+      [...screen.getByTestId('side-menu').querySelectorAll('button.side-menu__fold')].map(
+        (b) => [b.getAttribute('data-area'), b.getAttribute('aria-expanded')] as const,
+      );
+    // One-screen areas (overview, logs) have no heading to fold (ADR-0011 C-293). On an APM screen
+    // only APM is open; the old stored choices are ignored (C-325 replaces them).
+    for (const single of ['overview', 'logs']) {
       expect(screen.queryByTestId(`side-menu-fold-${single}`)).toBeNull();
     }
-    expect(fold('apm')).toHaveAttribute('aria-expanded', 'true');
-    expect(fold('dashboards')).toHaveAttribute('aria-expanded', 'false');
+    for (const [area, expanded] of headings()) {
+      expect(expanded, `${String(area)} on an APM screen`).toBe(area === 'apm' ? 'true' : 'false');
+    }
+    // A folded area's heading is a row with the area's icon (the open one is a caption).
+    expect(fold('alerts').closest('h2')).toHaveClass('side-menu__heading--folded');
+    expect(fold('apm').closest('h2')).not.toHaveClass('side-menu__heading--folded');
+    // One other area at a time: alerts, then administration (alerts closes).
+    await user.click(fold('alerts'));
+    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('side-menu-alert-rules')).toBeVisible();
+    await user.click(fold('admin'));
+    expect(fold('admin')).toHaveAttribute('aria-expanded', 'true');
     expect(fold('alerts')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByTestId('side-menu-alert-rules')).not.toBeVisible();
+    expect(fold('apm')).toHaveAttribute('aria-expanded', 'true');
+    // A second click closes it.
+    await user.click(fold('admin'));
+    expect(fold('admin')).toHaveAttribute('aria-expanded', 'false');
+    // The current area folds in place.
+    await user.click(fold('apm'));
+    expect(fold('apm')).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fold('apm'));
     // Shorter menu labels where the screen name does not fit; the item is still the screen.
+    await user.click(fold('alerts'));
     expect(screen.getByTestId('side-menu-alert-channels')).toHaveTextContent(
       enShell.menuLabel.alertChannels,
     );
-    await user.click(fold('alerts'));
-    await user.click(fold('apm'));
-    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
-    expect(fold('apm')).toHaveAttribute('aria-expanded', 'false');
-    expect(JSON.parse(localStorage.getItem('argos.ui.sidebar.groups') ?? '{}')).toEqual({
-      alerts: false,
-      apm: true,
-    });
-    // On a screen of a folded group, that group opens (the current item stays in view).
+    // On a screen of the opened area that area is the current one; APM closes.
     await user.click(screen.getByTestId('side-menu-alert-rules'));
     await waitFor(() => {
       expect(screen.getByTestId('side-menu-alert-rules')).toHaveClass('side-menu__link--active');
     }, FIND);
-    expect(fold('alerts')).toHaveAttribute('aria-expanded', 'true');
-    expect(fold('apm')).toHaveAttribute('aria-expanded', 'false');
+    for (const [area, expanded] of headings()) {
+      expect(expanded, `${String(area)} on an alert screen`).toBe(
+        area === 'alerts' ? 'true' : 'false',
+      );
+    }
+    // Nothing per user: no new stored choice.
+    expect(JSON.parse(localStorage.getItem('argos.ui.sidebar.groups') ?? '{}')).toEqual({
+      admin: false,
+      apm: true,
+    });
   });
 
-  it('T-UI-097f the current area opens even when folded by choice (areaFolded)', () => {
-    expect(areaFolded('admin', 'apm', {}, null)).toBe(true);
-    expect(areaFolded('alerts', 'apm', {}, null)).toBe(true);
-    // Dashboards fold by default since the Network item took its place (ADR-0011 C-307, T-UI-157).
-    expect(areaFolded('dashboards', 'apm', {}, null)).toBe(true);
-    expect(areaFolded('dashboards', 'dashboards', {}, null)).toBe(false);
-    expect(areaFolded('databases', 'apm', {}, null)).toBe(false);
-    expect(areaFolded('apm', 'apm', { apm: true }, null)).toBe(false);
-    expect(areaFolded('apm', 'apm', {}, { area: 'apm', folded: true })).toBe(true);
-    expect(areaFolded('admin', 'apm', { admin: false }, null)).toBe(false);
-    expect(areaFolded('alerts', null, { alerts: false }, null)).toBe(false);
+  it('T-UI-521 areaOpen, toggleArea and foldsOn: current area open, one other for a while, lapsing with the area (C-325)', () => {
+    expect(areaOpen('apm', 'apm', NO_FOLDS)).toBe(true);
+    expect(areaOpen('admin', 'apm', NO_FOLDS)).toBe(false);
+    expect(areaOpen('alerts', null, NO_FOLDS)).toBe(false);
+    let folds = toggleArea(NO_FOLDS, 'apm', 'alerts', true);
+    expect(areaOpen('alerts', 'apm', folds)).toBe(true);
+    // One at a time.
+    folds = toggleArea(folds, 'apm', 'admin', true);
+    expect(areaOpen('alerts', 'apm', folds)).toBe(false);
+    expect(areaOpen('admin', 'apm', folds)).toBe(true);
+    // Folding another area than the one opened changes nothing.
+    expect(toggleArea(folds, 'apm', 'alerts', false)).toEqual(folds);
+    // The current area folds in place; the other stays open.
+    folds = toggleArea(folds, 'apm', 'apm', false);
+    expect(areaOpen('apm', 'apm', folds)).toBe(false);
+    expect(areaOpen('admin', 'apm', folds)).toBe(true);
+    // Another current area: every choice lapses.
+    expect(foldsOn(folds, 'admin')).toEqual({ ...NO_FOLDS, on: 'admin' });
+    expect(areaOpen('admin', 'admin', folds)).toBe(true);
+    expect(areaOpen('apm', 'admin', folds)).toBe(false);
   });
 
   it('moves About and the licences to the account menu (round 3)', async () => {

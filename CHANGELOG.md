@@ -13,6 +13,81 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Database area screens (docs/26, ADR-0011 C-326). Databases (`/databases`) becomes the area's
+  overview: a status band (critical, warning, collection failed, ok, not monitored) that filters
+  the list, a shortcut to the longest blocking lock, the ten busiest databases by database or wait
+  group with their alert bands, and a 24-hour change band. The list follows the global time range
+  and adds alert, status, long-running and blocked columns and a load trend. Live sessions
+  (`/databases/live`) shows every database's elapsed-time buckets, snapshot age, root blockers with
+  their lock chain, statements running over 30 seconds and idle-in-transaction sessions, paused or
+  at a past moment up to 15 days back. Queries (`/databases/queries`) lists normalized queries across
+  databases (split by database, grouped by engine, server, database name or user, the rest in one
+  "Other" row) and a samples view across databases with facets and percentiles. One database's
+  overview gets its alert band, a previous day or week comparison line (`cmp`), a change button and
+  a replication lag figure; a plan changes tab shows each changed query's plans before and after
+  with a latency verdict. The overview screen gets a database line, and the SQL lock wait marker of
+  an application that calls a monitored database opens its live sessions. New reads
+  `GET /api/v1/databases/dbm/fleet/{status,load,live,queries,samples}` and
+  `GET /api/v1/databases/{id}/dbm/{plan-changes,alert-bands}`; hidden databases are left out of
+  every row, count and total.
+- Network area screens (docs/26, ADR-0011 C-327). The Network area has seven menu items: Overview
+  (`/network`: tiles for devices, down, not answering SNMP, critical links down, collection errors
+  and traps, problem devices with their location, problem links and maps, refreshed every 15
+  seconds), Devices (`/network/devices`: grouped by site or type, open alert and location columns,
+  up to 10 saved views per user), Interfaces (`/network/interfaces`: every device's interfaces,
+  problems first, quick filters down, critical, utilization, errors, slow speed, flapping), Topology,
+  Events (`/network/events`: state events, traps and network alerts in one stream with an "at
+  least" severity filter, a bar whose bins add up to the listed rows, and a trap view with its
+  varbind side panel), Server rooms and Performance (`/network/performance`: top 11 metrics and a
+  capacity tab with the expected day each interface reaches 80% and 90%, from a least-squares fit
+  of daily p95). A device gets a context band (open alerts, recent changes, rack position, neighbour
+  states), a Connection tab (impact, mini map, neighbours, manual links, dependencies), a Ports tab
+  and one merged events stream. The all-applications daily and weekly reports (screen and mail) get
+  a network section (device and critical link availability, down counts, least available devices,
+  busiest links). New reads under `/api/v1/network/` (`overview`, `interfaces`, `events`,
+  `events/stats`, `performance/top`, `performance/capacity`, `devices/{id}/context`); an events
+  `device` filter naming a hidden or unknown device answers 404.
+- Topology tools (docs/26 section 3.3, ADR-0011 C-327). Pick a device to see what it takes down
+  (`GET /api/v1/network/topology/impact`: the root, the reason, affected and unmanaged devices, a
+  hidden count and the links to highlight). Operators draw manual links between devices and
+  interfaces for connections without LLDP or CDP (`/api/v1/network/topology/manual-links`, up to
+  5,000, audited, an observed link wins and the manual link shows "Observed"). Saved maps take area
+  boxes in six colours, text boxes, sub-map nodes that show the other map's worst state, and a
+  per-map utilization label switch; the map editor selects by range, undoes 100 steps and saves once
+  (PG V044).
+- Server-room editor v2 (docs/26 chapter 4, ADR-0011 C-328). Editing a room or a rack is a session:
+  changes collect in a draft with 100 steps of undo and are saved at once with
+  `POST /api/v1/facility/rooms/{id}/batch` (up to 500 operations) or
+  `POST /api/v1/facility/racks/{id}/batch` (up to 200), in one transaction that checks the final
+  layout and writes one audit row; "Check" is a dry run and a conflict shows mine against the
+  stored object with "Apply mine again" or "Discard". New drawing tools: rack rows with name
+  patterns, room templates, drag-to-draw aisles, walls, cooling, UPS, pillars, doors and PDUs,
+  resize handles (structures 1 to 60 by 1 to 40 cells), multi-select with keyboard moves, copy and
+  duplicate with numbering, and a property panel. A layout CSV (export, file or pasted table, up to
+  2,000 rows) goes into the draft. Built-in device types, an unplaced entities panel
+  (`GET /api/v1/facility/unplaced`) and a find that highlights the rack and unit
+  (`GET /api/v1/facility/search`).
+- Database area analysis (docs/26, ADR-0011 C-326). Three new screens under Databases: Changes
+  (`/databases/events`: role changes, plan cost changes, setting changes, deadlocks, collection
+  status, cloud events, deployments of calling applications and database alerts of every database
+  in scope, newest first, with a severity density band that narrows the list), Analysis
+  (`/databases/analysis`: a day hour by hour with the peak and an hour's top queries and most
+  blocked snapshot, this period against the same time last week, yesterday or another period by
+  database, query and calling application, and the queries whose plan changed with both plans side
+  by side) and Recommendations (`/databases/recommendations`). Recommendations are now stored
+  (PG V043): each check result keeps when it was first and last seen, open ones until they stop
+  applying, resolved ones for 90 days; a nightly job deletes older resolved rows
+  (`argos.ops.dbm-recommendation-cleanup.cron`, default `0 20 4 * * *`, and `.enabled`, default
+  true). One database's screens add the previous period of its queries list (share and average
+  latency change), the most blocked minutes of the sessions history, the calling applications'
+  JDBC pools and issues, a query's plans side by side and its blocking history, and a session's
+  neighbouring snapshots with the sessions it waits for and those waiting for it. A running
+  transaction in SQL opens its database sessions, and an incident's timeline lists the events of
+  the databases it touches. New reads under `/api/v1/databases/dbm/fleet/` (`events`,
+  `recommendations`, `analysis/day`, `analysis/compare`, `analysis/plan-changes`) and per database
+  (`dbm/activity/most-blocked`, `dbm/queries/previous`, `dbm/queries/{signature}/blocking`,
+  `dbm/sessions/{sessionId}/around`, `dbm/services/jdbc`), plus
+  `GET /api/v1/apps/{appId}/active/{txId}/db-sessions`; all follow database visibility.
 - Network topology map and server-room views (docs/25, ADR-0011 C-322). The Network screen gets
   Topology and Facility tabs. The topology map (`GET /api/v1/network/topology`) draws physical links
   from LLDP and CDP neighbours, merged from both ends, with one-sided links, parallel bundles,
@@ -1955,6 +2030,21 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   touching a jar a running JVM has open, keep the last 3 versions, and offer `--status` (JVMs that
   still run an older version) and `--rollback`.
 ### Changed
+
+- The left menu opens only the current area (docs/26 chapter 1, ADR-0011 C-325). Clicking another
+  area's heading opens it for a while (one at a time) and it closes when the current area changes;
+  nothing is stored per user any more, and the default folded areas are gone. The infrastructure
+  area's heading is Network.
+- Network addresses (ADR-0011 C-327): `/network` is now the area overview and the device list moved
+  to `/network/devices`; the trap screen joined the events screen as its trap view; a device's
+  Neighbors tab is now the Connection tab. Old addresses (`/network?...`, `/network/traps[/:id]`,
+  `tab=neighbors`) open the new screens and keep working until 1.0.
+- One database's tabs (ADR-0011 C-326): Sessions, Blocking and Deadlocks are one Sessions and locks
+  tab (now and history views, a deadlocks section) and Plans is Plan changes. Old `tab=activity`,
+  `blocking`, `deadlocks` and `plans` addresses open the new tabs and keep working until 1.0.
+- Server-room editing saves once per session instead of on every change (ADR-0011 C-328); see the
+  editor v2 entry under Added. A side-mounted 0U PDU is not modelled; use the 1U horizontal PDU
+  type.
 
 - Visual language v2 for every screen (docs/15 section 13.2, ADR-0011 C-324): a new light palette
   (white cards on a blue-grey canvas, one brand blue, eight chart colours checked for contrast and

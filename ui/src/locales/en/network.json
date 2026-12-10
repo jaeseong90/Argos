@@ -291,8 +291,9 @@
     "tab": {
       "overview": "Overview",
       "interfaces": "Interfaces",
+      "ports": "Ports",
       "hardware": "Hardware",
-      "neighbors": "Neighbours",
+      "connection": "Connection",
       "events": "Events",
       "metrics": "Metrics",
       "settings": "Settings",
@@ -1029,5 +1030,267 @@
     "oidInvalid": "Enter a numeric OID (for example 1.3.6.1.6.3.1.1.5.3).",
     "oidDuplicate": "This OID is in the list already.",
     "overridesMax": "At most {{max}} overrides."
+  },
+  "area": {
+    "acked": "Acknowledged",
+    "alertFiring": "Alert",
+    "alertResolved": "Alert resolved",
+    "kind": {
+      "state": "State",
+      "trap": "Trap",
+      "alert": "Alert"
+    },
+    "unmatchedFrom": "From unknown source",
+    "noLocation": "Not placed",
+    "unit": "U{{u}}",
+    "quick": "Quick filters",
+    "speedDegraded": "Below expected speed",
+    "mapUnavailable": "The map could not be loaded.",
+    "mapLoading": "Loading the map…",
+    "mapEmpty": "None of these devices is on the map.",
+    "mapLabel": "Map of the devices with problems",
+    "mapCapped_one": "Showing the first {{count}} device.",
+    "mapCapped_other": "Showing the first {{count}} devices.",
+    "mapFull": "Open the full map",
+    "hardware": {
+      "temperature": "Temperature",
+      "fan": "Fan",
+      "psu": "Power supply",
+      "module": "Module",
+      "warning": "warning",
+      "critical": "critical"
+    },
+    "col": {
+      "ago": "When",
+      "alerts": "Alerts",
+      "changes": "Changes (24h)",
+      "device": "Device",
+      "errors": "Errors",
+      "interface": "Interface",
+      "lastChange": "Last change",
+      "location": "Location",
+      "severity": "Severity",
+      "since": "Since",
+      "speed": "Speed",
+      "total": "Total",
+      "traffic": "Traffic",
+      "utilization": "Utilization",
+      "value": "Value",
+      "what": "What happened"
+    },
+    "overview": {
+      "title": "Network overview",
+      "description": "What is wrong in the network now, worst first.",
+      "tiles": "Network state",
+      "warning": "Warnings",
+      "openAlerts": "Open alerts",
+      "ok": "All devices are up and no link needs attention.",
+      "noDevices": "No network devices are monitored yet.",
+      "lastCheck": "Last check {{time}}",
+      "manage": "Manage devices",
+      "problemDevices": "Devices down or not answering",
+      "linksDown": "Critical links down",
+      "alerts": "Open alerts",
+      "hotInterfaces": "Busy or erroring interfaces",
+      "hotDevices": "Devices under load",
+      "util": "Utilization {{value}}",
+      "errors": "Errors {{value}}",
+      "discards": "Discards {{value}}",
+      "cpuMem": "CPU {{cpu}} · memory {{memory}}",
+      "recent": "Latest events",
+      "allEvents": "All events",
+      "map": "Problem map",
+      "mapHint_one": "{{count}} device with a problem and its neighbours.",
+      "mapHint_other": "{{count}} devices with a problem and their neighbours."
+    },
+    "devices": {
+      "group": "Group by",
+      "groups": {
+        "none": "No grouping",
+        "site": "Site",
+        "type": "Type",
+        "vendor": "Vendor",
+        "team": "Team"
+      },
+      "ungrouped": "Not set"
+    },
+    "views": {
+      "label": "Saved views",
+      "open": "Open a saved view",
+      "none_one": "{{count}} saved view",
+      "none_other": "{{count}} saved views",
+      "name": "View name",
+      "namePlaceholder": "Name this view",
+      "save": "Save view",
+      "delete": "Delete view",
+      "full_one": "You can keep at most {{count}} view. Delete one first.",
+      "full_other": "You can keep at most {{count}} views. Delete one first.",
+      "tooLong": "These filters are too long to save as a view.",
+      "error": "The view was not saved ({{code}})."
+    },
+    "interfaces": {
+      "title": "Network interfaces",
+      "description": "Monitored interfaces of every device you can see, problems first.",
+      "caption": "Interfaces",
+      "search": "Search interfaces",
+      "searchPlaceholder": "Interface, alias or device",
+      "filter": {
+        "down": "Down",
+        "critical": "Critical",
+        "util": "Utilization ≥ 80%",
+        "errors": "Errors or discards",
+        "speed": "Below expected speed",
+        "flapping": "Flapping (24h)"
+      },
+      "none": "No monitored interfaces",
+      "noneHint": "Interfaces appear here once a device is polled and its interfaces are monitored.",
+      "noMatch": "No interface matches these filters",
+      "truncated": "Showing {{shown}} of {{total}} interfaces. Narrow the filters to see the rest."
+    },
+    "events": {
+      "title": "Network events",
+      "description": "State changes, traps and alerts of network devices in one stream.",
+      "view": "View",
+      "views": {
+        "stream": "All events",
+        "traps": "Traps"
+      },
+      "source": "Source",
+      "sources": {
+        "all": "All",
+        "state": "State changes",
+        "trap": "Traps",
+        "alert": "Alerts"
+      },
+      "severityAtLeast": {
+        "all": "Any severity",
+        "critical": "Critical",
+        "warning": "Warning or worse",
+        "info": "Info"
+      },
+      "place": "Site or room",
+      "allPlaces": "All sites and rooms",
+      "criticalOnly": "Critical devices and links only",
+      "group": "Group",
+      "groups": {
+        "none": "List",
+        "device": "By device"
+      },
+      "caption": "Network events",
+      "byDevice": "Events by device",
+      "none": "No network events in this time range",
+      "noneHint": "Device and interface state changes, traps and alerts appear here.",
+      "noMatch": "No event matches these filters",
+      "cap_one": "Showing at most {{count}} event. Narrow the time range or the filters.",
+      "cap_other": "Showing at most {{count}} events. Narrow the time range or the filters.",
+      "clamped": "Events are read over at most the last 30 days of the time range.",
+      "trapsOff": "Trap reception is off, so no traps are listed.",
+      "unmatchedHint": "Traps from unknown sources are shown to administrators only.",
+      "perBucket": "Events per {{duration}}",
+      "barsLabel_one": "{{count}} event over time; choose a bar to narrow the time range",
+      "barsLabel_other": "{{count}} events over time; choose a bar to narrow the time range",
+      "bar_one": "{{time}}: {{count}} event, {{critical}} critical",
+      "bar_other": "{{time}}: {{count}} events, {{critical}} critical"
+    },
+    "performance": {
+      "title": "Network performance",
+      "description": "Rankings over the time range and the capacity forecast of busy links.",
+      "part": "Part",
+      "tabs": {
+        "top": "Rankings",
+        "capacity": "Capacity forecast"
+      },
+      "clamped": "Rankings are read over at most the last 31 days of the time range.",
+      "noData": "No data in this time range",
+      "metric": {
+        "if_util_max": "Peak interface utilization",
+        "if_util_avg": "Average interface utilization",
+        "if_errors": "Interface errors",
+        "if_discards": "Interface discards",
+        "if_traffic": "Interface traffic",
+        "dev_cpu": "Device CPU",
+        "dev_memory": "Device memory",
+        "dev_temperature": "Device temperature",
+        "dev_response": "Device response time",
+        "dev_availability": "Lowest availability",
+        "dev_traps": "Most traps"
+      }
+    },
+    "capacity": {
+      "title": "Capacity forecast",
+      "hint": "When busy interfaces will reach 80% and 90% at the current growth.",
+      "summary": "{{forecasts}} of {{interfaces}} monitored interfaces have a forecast.",
+      "daily": "Daily p95 (30 days)",
+      "lastP95": "Last p95",
+      "slope": "Growth",
+      "perDay": "{{value}} pt/day",
+      "r2": "Fit (R²)",
+      "date80": "Reaches 80%",
+      "date90": "Reaches 90%",
+      "status": "Forecast",
+      "statuses": {
+        "forecast": "Forecast",
+        "insufficient_data": "Less than 14 days of data",
+        "not_rising": "Not rising",
+        "beyond_horizon": "Not within a year"
+      },
+      "none": "No interface to forecast",
+      "noneHint": "Monitored interfaces with at least 14 days of utilization appear here."
+    },
+    "device": {
+      "alerts_one": "Open alerts ({{count}})",
+      "alerts_other": "Open alerts ({{count}})",
+      "noAlerts": "No open alert on this device.",
+      "changes": "Recent changes (7 days)",
+      "noChanges": "No state change in the last 7 days.",
+      "location": "Location",
+      "notPlaced": "This device is not placed in a rack.",
+      "openRoom": "Open the server room",
+      "neighbors": "Neighbours",
+      "openConnection": "Connection details",
+      "unmanaged": "Unmanaged"
+    },
+    "connection": {
+      "impact": "What goes down with this device",
+      "impactHint": "Devices that lose their path when this device is down.",
+      "basis": {
+        "dependency": "From the dependencies an administrator set.",
+        "core": "Seen from the device with the most links.",
+        "self": "This device is the root, so everything connected to it is affected.",
+        "none": "This device has no link and no dependency."
+      },
+      "affectedDevices": "Affected devices",
+      "hidden_one": "{{count}} more you may not see",
+      "hidden_other": "{{count}} more you may not see",
+      "root": "Seen from",
+      "truncated": "The list is cut at 2,000 nodes.",
+      "reason": "Why",
+      "reasons": {
+        "dependency": "Depends on it",
+        "path": "Only path through it"
+      },
+      "noImpact": "Nothing else goes down with this device.",
+      "map": "Around this device",
+      "manual": "Manual links",
+      "manualHint": "Links an administrator drew where LLDP or CDP sees nothing.",
+      "description": "Description",
+      "linkStatus": {
+        "down": "Down",
+        "high_util": "Busy",
+        "ok": "OK",
+        "unknown": "Unknown"
+      },
+      "noManual": "No manual link on this device.",
+      "hiddenLinks_one": "{{count}} link to a device you may not see is left out.",
+      "hiddenLinks_other": "{{count}} links to devices you may not see are left out.",
+      "dependencies": "Dependencies",
+      "dependsOn": "Depends on",
+      "dependents": "Depended on by",
+      "noDependencies": "No dependency is set for this device."
+    },
+    "ports": {
+      "title": "Ports",
+      "hint": "Every port by state; choose a monitored port to open its interface."
+    }
   }
 }

@@ -6,23 +6,45 @@
 // (pick a step to open its activity snapshot), connections against the limit, throughput and
 // average latency. Figures come from the derived metrics (`db_*`, metrics API); the charts from the
 // database overview read. Each part fails on its own: a missing read leaves the rest.
+// Since docs/26 §2.2 (ADR-0011 C-326) also the alert intervals of the database over the load
+// chart, the same time of yesterday or last week drawn over the charts (dashed), the changes of
+// the last 24 hours (each opens the events tab on its type) and the replication role and lag.
 import type { TFunction } from 'i18next';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getDbmOverview, useDbmRead, type DbmOverview, type DbmRange } from '../../../api/dbm';
+import {
+  getDbmOverview,
+  useDbmRead,
+  useDbmSummary,
+  type DbmOverview,
+  type DbmRange,
+} from '../../../api/dbm';
+import { useDbmAlertBands, useDbmFleetStatus } from '../../../api/dbmFleet';
 import { useMetricQuery } from '../../../api/metrics';
 import type { ChartSeries } from '../../../charts/chartModel';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { Card } from '../../../components/Card';
 import { LoadingState } from '../../../components/LoadingState';
+import { Segmented } from '../../../components/Segmented';
 import { useFormat } from '../../../i18n/format';
+import { AlertStrip } from '../area/AlertStrip';
+import { CHANGE_TYPES, type ChangeType } from '../area/changes';
+import {
+  alignPrevious,
+  COMPARE_OFFSET_MS,
+  COMPARE_PERIODS,
+  previousRange,
+  totalOf,
+  type ComparePeriod,
+} from '../area/previousPeriod';
 
 import { waitLoadFromOverview } from './adapters';
 import { CloudWatchCharts } from './CloudWatchCharts';
+import { useRoleLabel } from './ClusterFacts';
 import { lastPoint, loadOf, maxValue, OVERVIEW_IDS, overviewRequest, resultOf } from './overview';
 import { Kpi, ReadState } from './parts';
-import { summarizeLoad } from './waitGroups';
+import { summarizeLoad, WAIT_GROUPS } from './waitGroups';
 import { WaitLoadChart } from './WaitLoadChart';
 
 /** Blocked-session and long-query thresholds of the figures' warning tone (docs/21 §7 defaults). */
@@ -36,7 +58,15 @@ export interface OverviewTabProps {
   readonly refetchMs?: number | false;
   /** Opens the activity snapshot of a step (epoch ms). */
   readonly onPickSnapshot: (ts: number) => void;
+  /** The previous-period overlay (URL `cmp`). */
+  readonly compare?: ComparePeriod;
+  readonly onCompareChange?: (compare: ComparePeriod) => void;
+  /** Opens the events tab on a change type. */
+  readonly onOpenEvents?: (type: ChangeType) => void;
 }
+
+/** Replication lag above which the figure takes the warning tone (seconds). */
+const LAG_WARN_S = 30;
 
 export function OverviewTab({
   entityId,
@@ -44,9 +74,32 @@ export function OverviewTab({
   range,
   refetchMs = false,
   onPickSnapshot,
+  compare = 'none',
+  onCompareChange,
+  onOpenEvents,
 }: OverviewTabProps) {
   const { t } = useTranslation(['common', 'dbm']);
   const format = useFormat();
+  const roleLabel = useRoleLabel();
+  const alertBands = useDbmAlertBands(entityId, range, refetchMs);
+  const fleetScope = useMemo(() => ({ db: [entityId] }), [entityId]);
+  const changes = useDbmFleetStatus(fleetScope).data?.data.changes;
+  const summaryRow = useDbmSummary([entityId], range).data?.data.find(
+    (r) => r.entity_id === entityId,
+  );
+  const prevRange = useMemo(() => previousRange(range, compare), [range, compare]);
+  const offset = compare === 'none' ? 0 : COMPARE_OFFSET_MS[compare];
+  const prevParams = useMemo(
+    () => ({ from: String(prevRange?.from ?? 0), to: String(prevRange?.to ?? 0) }),
+    [prevRange],
+  );
+  const previous = useDbmRead(
+    entityId,
+    'overview',
+    prevParams,
+    (id, signal) => getDbmOverview(id, prevRange ?? range, signal),
+    { enabled: prevRange !== null },
+  );
   const params = useMemo(
     () => ({ from: String(range.from), to: String(range.to) }),
     [range.from, range.to],
@@ -74,6 +127,52 @@ export function OverviewTab({
   const idleTx = maxValue(resultOf(results, OVERVIEW_IDS.idleInTx));
   const seconds = (v: number | null): string => (v === null ? '—' : format.duration(v * 1000));
   const data = overview.data?.data;
+  const prev = prevRange === null ? undefined : previous.data?.data;
+  const prevLabel = compare === 'none' ? '' : t(`dbm:overview.compare.${compare}`);
+  // The earlier series moved onto the current buckets (dashed, same colour family).
+  const overlay = (
+    key: string,
+    label: string,
+    unit: ChartSeries['unit'],
+    pick: (d: DbmOverview) => readonly (number | null)[],
+  ): ChartSeries[] =>
+    data === undefined || prev === undefined
+      ? []
+      : [
+          {
+            key: `${key}-prev`,
+            label: t('dbm:overview.compare.series', { name: label, period: prevLabel }),
+            unit,
+            values: alignPrevious(data.buckets, prev.buckets, pick(prev), offset),
+            colorToken: 'series-8',
+            dash: true,
+          },
+        ];
+  const loadCompare = useMemo(() => {
+    if (prev === undefined || load.ts.length === 0) {
+      return null;
+    }
+    const prevLoad = waitLoadFromOverview(prev);
+    return {
+      current: totalOf(
+        load.ts.length,
+        WAIT_GROUPS.map((g) => load.groups[g]),
+      ),
+      previous: alignPrevious(
+        load.ts,
+        prevLoad.ts,
+        totalOf(
+          prevLoad.ts.length,
+          WAIT_GROUPS.map((g) => prevLoad.groups[g]),
+        ),
+        offset,
+      ),
+    };
+  }, [prev, load, offset]);
+  const role = summaryRow?.replication_role ?? null;
+  const lag = summaryRow?.replication_lag_seconds ?? null;
+  // An open alert band ends when the bands were read (not Date.now() in render, react-hooks/purity).
+  const now = alertBands.dataUpdatedAt > 0 ? alertBands.dataUpdatedAt : range.to;
   const chart = (title: string, series: ChartSeries[], testId: string) =>
     data === undefined ? null : (
       <Card key={testId} title={title} compact data-testid={testId}>
@@ -123,12 +222,82 @@ export function OverviewTab({
           tone={idleTx !== null && idleTx > IDLE_TX_WARN_S ? 'warn' : 'default'}
           data-testid="dbm-kpi-idle-tx"
         />
+        {(role !== null || lag !== null) && (
+          <Kpi
+            label={t('dbm:overview.replication')}
+            value={
+              role === null
+                ? seconds(lag)
+                : lag === null
+                  ? roleLabel(role)
+                  : t('dbm:overview.replicationValue', { role: roleLabel(role), lag: seconds(lag) })
+            }
+            tone={lag !== null && lag > LAG_WARN_S ? 'warn' : 'default'}
+            data-testid="dbm-kpi-replication"
+          />
+        )}
+      </div>
+      <div
+        className="db-change-band"
+        role="group"
+        aria-label={t('dbm:area.changes.label')}
+        data-testid="dbm-overview-changes"
+      >
+        <span className="db-change-band__title">{t('dbm:area.changes.title')}</span>
+        {CHANGE_TYPES.map(([field, type]) => {
+          const n = changes?.[field] ?? null;
+          return (
+            <button
+              key={type}
+              type="button"
+              className="db-change-band__item dbm-text-button"
+              disabled={onOpenEvents === undefined}
+              onClick={() => {
+                onOpenEvents?.(type);
+              }}
+              data-testid={`dbm-overview-change-${type}`}
+              data-count={n ?? undefined}
+            >
+              <span className="dbm-num">{n === null ? '—' : format.number(n)}</span>{' '}
+              {t(`dbm:area.changes.${type}`)}
+            </button>
+          );
+        })}
       </div>
       <Card
         title={t('dbm:overview.load')}
         description={t('dbm:overview.loadHint')}
+        actions={
+          onCompareChange === undefined ? undefined : (
+            <Segmented<ComparePeriod>
+              ariaLabel={t('dbm:overview.compare.label')}
+              value={compare}
+              options={COMPARE_PERIODS.map((p) => ({
+                value: p,
+                label: t(`dbm:overview.compare.${p}`),
+              }))}
+              onChange={onCompareChange}
+              data-testid="dbm-overview-compare"
+            />
+          )
+        }
         data-testid="dbm-overview-load"
       >
+        <div className="dbm-overview-alerts" data-testid="dbm-overview-alerts">
+          <span className="dbm-fact__label">{t('dbm:overview.alerts')}</span>
+          {alertBands.data === undefined ? (
+            <span className="dbm-muted">
+              {alertBands.isError ? t('dbm:overview.alertsError') : '…'}
+            </span>
+          ) : (
+            <AlertStrip
+              bands={alertBands.data.data}
+              range={range}
+              now={now}
+              data-testid="dbm-overview-alert-strip"
+            />
+          )}
+        </div>
         {overview.data === undefined &&
         figures.data === undefined &&
         (overview.isPending || figures.isPending) ? (
@@ -139,6 +308,32 @@ export function OverviewTab({
             load={load}
             range={range}
             onSelect={onPickSnapshot}
+          />
+        )}
+        {loadCompare !== null && (
+          <TimeSeriesChart
+            title={t('dbm:overview.compare.loadTitle', { period: prevLabel })}
+            ts={load.ts}
+            range={range}
+            height={120}
+            series={[
+              {
+                key: 'load',
+                label: t('dbm:overview.compare.current'),
+                unit: 'count',
+                values: loadCompare.current,
+                colorToken: 'series-1',
+              },
+              {
+                key: 'load-prev',
+                label: prevLabel,
+                unit: 'count',
+                values: loadCompare.previous,
+                colorToken: 'series-8',
+                dash: true,
+              },
+            ]}
+            data-testid="dbm-overview-load-compare"
           />
         )}
       </Card>
@@ -175,7 +370,21 @@ export function OverviewTab({
                 </p>
               )}
               <div className="dbm-grid-2">
-                {overviewCharts(data, t).map((c) => chart(c.title, c.series, c.testId))}
+                {overviewCharts(data, t).map((c) =>
+                  chart(
+                    c.title,
+                    [
+                      ...c.series,
+                      ...overlay(
+                        c.testId,
+                        c.series[0]?.label ?? '',
+                        c.series[0]?.unit ?? 'count',
+                        c.previous,
+                      ),
+                    ],
+                    c.testId,
+                  ),
+                )}
               </div>
             </>
           )
@@ -199,6 +408,8 @@ interface OverviewChart {
   readonly title: string;
   readonly series: ChartSeries[];
   readonly testId: string;
+  /** The series the previous-period overlay draws (the chart's first one). */
+  readonly previous: (d: DbmOverview) => readonly (number | null)[];
 }
 
 /** The four overview charts after the load: connections, throughput, latency and blocked sessions. */
@@ -207,6 +418,7 @@ function overviewCharts(data: DbmOverview, t: TFunction<['common', 'dbm']>): Ove
     {
       title: t('dbm:overview.connections'),
       testId: 'dbm-overview-connections',
+      previous: (d) => d.connections_used,
       series: [
         {
           key: 'used',
@@ -228,6 +440,7 @@ function overviewCharts(data: DbmOverview, t: TFunction<['common', 'dbm']>): Ove
     {
       title: t('dbm:overview.throughput'),
       testId: 'dbm-overview-throughput',
+      previous: (d) => d.calls_per_second,
       series: [
         {
           key: 'calls',
@@ -248,6 +461,7 @@ function overviewCharts(data: DbmOverview, t: TFunction<['common', 'dbm']>): Ove
     {
       title: t('dbm:overview.latency'),
       testId: 'dbm-overview-latency',
+      previous: (d) => d.avg_latency_ms,
       series: [
         {
           key: 'latency',
@@ -261,6 +475,7 @@ function overviewCharts(data: DbmOverview, t: TFunction<['common', 'dbm']>): Ove
     {
       title: t('dbm:overview.blocked'),
       testId: 'dbm-overview-blocked',
+      previous: (d) => d.blocked_sessions,
       series: [
         {
           key: 'blocked',

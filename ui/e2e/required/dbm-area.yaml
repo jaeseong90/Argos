@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/26 chapter 2 "데이터베이스 영역" (ADR-0011 C-326) as data-driven E2E items (docs/18 §13,
+# DSN-18-10). The E2E stack seeds a monitored PostgreSQL 16 target (e2e/stack/seed/dbmTarget.ts,
+# manifest `dbm`: pg_stat_statements, a pgbench workload, one session holding a row lock inside a
+# transaction that never ends and one session it blocks), so the items run on the real stack under
+# C-326 (a running owner of schema.ts). Each names checks of required/dbmAreaChecks.ts that compare
+# the screen with the answer the page received and the API asked the same question. The items of
+# DB-FLEET (2.1.1 to 2.1.3, 2.2, 2.3, 2.4) come first; DB-ANALYSIS adds its own (2.1.4 to 2.1.6).
+# The lock wait badge of the SQL statistics (2.4) needs an APM application calling a monitored
+# database, which the stack does not seed: component test T-UI-503 covers it.
+screen: dbm-area
+title: Database monitoring area screens
+source: docs/26 §2
+first_number: 1
+items:
+  - id: 2.1-1
+    title: the overview's status band and recent change band are the fleet status answer; a change opens the events screen of its type
+    owner: C-326
+    coverage: component T-UI-500, unit T-UI-493; E2E T-E2E-dbarea-1
+    route: /databases
+    assert:
+      - visible: db-status-band
+      - check: dbAreaStatusBand
+
+  - id: 2.1-2
+    title: the most loaded databases are the load answer in its order; a status filters the list in the URL
+    owner: C-326
+    coverage: component T-UI-500, unit T-UI-496
+    route: /databases
+    assert:
+      - visible: db-load-card
+      - check: dbAreaLoadAndFilter
+
+  - id: 2.1-3
+    title: live sessions list every database of the live answer; the seed's lock holder is a root blocker with its blocked count and opens its lock chain
+    req: [SEC-60]
+    owner: C-326
+    coverage: component T-UI-499, unit T-UI-491; E2E T-E2E-dbarea-2
+    route: /databases/live
+    assert:
+      - visible: db-live-page
+      - check: dbAreaLiveBlocker
+
+  - id: 2.1-4
+    title: queries of every database are the queries answer in its order with the seed's busiest statement opening its query page; split by database keeps one row per statement and database
+    req: [SEC-60]
+    owner: C-326
+    coverage: component T-UI-501, unit T-UI-498
+    route: /databases/queries
+    assert:
+      - visible: db-queries-page
+      - check: dbAreaQueries
+
+  - id: 2.1-5
+    title: the samples view's totals and database facet are the samples answer; a database in the facet narrows the read to it
+    owner: C-326
+    coverage: component T-UI-501, unit T-UI-498
+    route: /databases/queries?view=samples
+    assert:
+      - visible: db-queries-samples
+      - check: dbAreaSamples
+
+  - id: 2.1-6
+    title: at 1366×768 the database overview, live sessions and queries screens have no horizontal scroll
+    owner: C-326
+    coverage: E2E T-E2E-dbarea-4
+    route: /databases
+    assert:
+      - check: dbAreaNoScroll
+
+  - id: 2.2-1
+    title: the old tab links open the sessions and plan changes tabs that replaced them; plan changes show the plan-changes answer
+    owner: C-326
+    coverage: unit T-UI-490 and T-UI-492; E2E T-E2E-dbarea-3
+    route: /databases/{dbm.entity_id}
+    assert:
+      - visible: dbm-view
+      - check: dbAreaTabLinks
+
+  - id: 2.3-1
+    title: the previous-period comparison reads the same range a day earlier and draws it; the alert strip answers for the range
+    owner: C-326
+    coverage: component T-UI-502, unit T-UI-494 and T-UI-495
+    route: /databases/{dbm.entity_id}
+    assert:
+      - visible: dbm-view
+      - check: dbAreaCompare
+
+  - id: 2.4-1
+    title: the overview's databases line is the fleet status answer and links the database overview filtered to the worst status
+    owner: C-326
+    coverage: unit T-UI-504
+    route: /overview
+    assert:
+      - visible: overview-database
+      - check: dbAreaOverviewLine
+
+  # DB-ANALYSIS (docs/26 §2.1.4 to §2.1.6, §2.2, §2.3): checks in required/dbmAnalysisChecks.ts.
+  # The incident timeline's database rows and a running SQL transaction's database sessions (§2.4)
+  # need an APM application calling the monitored database, which the stack does not seed:
+  # component test T-UI-519 covers them.
+  - id: 2.1-7
+    title: changes are the events answer in its order with its density buckets; a type in the URL asks the server for that type only
+    owner: C-326
+    coverage: component T-UI-510; server T-SV-488; E2E T-E2E-dbanalysis-1
+    route: /databases/events
+    assert:
+      - visible: db-events-page
+      - check: dbAnalysisEvents
+
+  - id: 2.1-8
+    title: recommendations are the stored recommendations answer with its open counts by kind and evaluation coverage
+    owner: C-326
+    coverage: component T-UI-511; server T-SV-487 and T-SV-489; E2E T-E2E-dbanalysis-1
+    route: /databases/recommendations
+    assert:
+      - visible: db-recs-page
+      - check: dbAnalysisRecommendations
+
+  - id: 2.1-9
+    title: the day summary is the day answer with each hour the sum of its wait groups and the peak marked; the peak hour lists that hour's top queries
+    owner: C-326
+    coverage: component T-UI-512, unit T-UI-508; server T-SV-490; E2E T-E2E-dbanalysis-2
+    route: /databases/analysis
+    assert:
+      - visible: db-analysis-page
+      - check: dbAnalysisDay
+
+  - id: 2.1-10
+    title: the period compare reads the same length a week earlier and lists the compare answer's databases and queries with their change
+    owner: C-326
+    coverage: component T-UI-513; server T-SV-491; E2E T-E2E-dbanalysis-2
+    route: /databases/analysis?view=compare
+    assert:
+      - visible: db-analysis-page
+      - check: dbAnalysisCompare
+
+  - id: 2.1-11
+    title: plan changes are the plan-changes answer or the screen says there is none
+    owner: C-326
+    coverage: component T-UI-514, unit T-UI-505 to T-UI-507; server T-SV-492; E2E T-E2E-dbanalysis-2
+    route: /databases/analysis?view=plans
+    assert:
+      - visible: db-analysis-page
+      - check: dbAnalysisPlans
+
+  - id: 2.2-2
+    title: the sessions history lists the seed's blocked minutes from the blocking answer, most first; one opens its most blocked snapshot
+    owner: C-326
+    coverage: component T-UI-517, unit T-UI-509; server T-SV-493; E2E T-E2E-dbanalysis-3
+    route: /databases/{dbm.entity_id}?tab=sessions&view=history
+    assert:
+      - visible: dbm-view
+      - check: dbAnalysisBlockedMinutes
+
+  - id: 2.2-3
+    title: one database's recommendations are the recommendations answer, open ones first and all of them on request
+    owner: C-326
+    coverage: component T-UI-515; server T-SV-489; E2E T-E2E-dbanalysis-3
+    route: /databases/{dbm.entity_id}?tab=recommendations
+    assert:
+      - visible: dbm-view
+      - check: dbAnalysisDbRecommendations
+
+  - id: 2.3-2
+    title: the busy statement's blocking history is the blocking answer, or the page says it took part in none
+    owner: C-326
+    coverage: component T-UI-518; server T-SV-494; E2E T-E2E-dbanalysis-3
+    route: /databases/{dbm.entity_id}/queries/{dbm.busy_signature}
+    assert:
+      - visible: dbm-query-blocking
+      - check: dbAnalysisQueryBlocking
+
+  - id: 2.1-12
+    title: at 1366×768 the changes, analysis and recommendations screens have no horizontal scroll
+    owner: C-326
+    coverage: E2E T-E2E-dbanalysis-4
+    route: /databases/analysis
+    assert:
+      - check: dbAnalysisNoScroll

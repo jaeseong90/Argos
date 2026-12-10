@@ -1,0 +1,404 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Database Monitoring area screens (docs/26 §2.1, ADR-0011 C-326): overview status and change
+ * bands, the load legend's alert strips, the live sessions bars and the queries screen. Elapsed
+ * buckets use the APM active screen's band colours (features/active/activePage.css); the slowest
+ * bucket and critical alert bands are also hatched, so the meaning never rests on colour alone.
+ * Theme tokens only (styles/tokens.css): both themes follow.
+ */
+
+.db-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.db-area-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.db-area-at {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
+}
+
+.db-area-at input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 2px var(--space-1);
+}
+
+.db-area-scope,
+.db-area-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.db-area-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.db-area-chip__clear {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.db-area-chip__clear::before {
+  content: '×';
+}
+
+.db-area-status {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
+}
+
+.db-area-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: var(--space-3);
+}
+
+.db-area-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+}
+
+.db-area-text {
+  width: 160px;
+}
+
+.db-area-search input {
+  width: 240px;
+}
+
+.db-area-sort,
+.db-area-link-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.db-area-link-button {
+  color: var(--color-primary-text);
+}
+
+.db-area-sort:focus-visible,
+.db-area-link-button:focus-visible,
+.db-status-band__item:focus-visible,
+.db-change-band__item:focus-visible,
+.db-live-bar:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Overview: status band */
+.db-fleet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.db-status-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.db-status-band__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 112px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-start-width: 4px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.db-status-band__item[aria-pressed='true'] {
+  background: var(--color-selected);
+  border-color: var(--color-border-strong);
+}
+
+.db-status-band__count {
+  font-size: var(--fs-lg, 1.25rem);
+  font-weight: 600;
+}
+
+.db-status-band__label {
+  font-size: var(--fs-sm);
+  color: var(--color-text-muted);
+}
+
+.db-status-band__item--critical {
+  border-inline-start-color: var(--sev-critical);
+}
+
+.db-status-band__item--warning {
+  border-inline-start-color: var(--sev-warn);
+}
+
+.db-status-band__item--ok {
+  border-inline-start-color: var(--status-up);
+}
+
+.db-status-band__item--collection_failed {
+  border-inline-start-color: var(--status-down);
+  border-inline-start-style: dashed;
+}
+
+.db-status-band__item--unmonitored {
+  border-inline-start-color: var(--status-unknown);
+  border-inline-start-style: dotted;
+}
+
+.db-status-band__blocking {
+  align-self: center;
+  font-size: var(--fs-sm);
+}
+
+/* Overview: change band */
+.db-change-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
+}
+
+.db-change-band__title {
+  color: var(--color-text-muted);
+}
+
+/* Overview: alert strips of the load legend */
+.db-alert-strip-cell {
+  min-width: 200px;
+}
+
+.db-alert-strip {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--color-surface-muted);
+}
+
+.db-alert-strip__band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.db-alert-strip__band--warn {
+  background: var(--sev-warn);
+}
+
+.db-alert-strip__band--critical {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--sev-critical) 0 3px,
+    var(--sev-critical-text) 3px 5px
+  );
+}
+
+/* Live sessions */
+.db-live-totals {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+.db-live-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+}
+
+.db-live-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.db-live-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.db-live-bar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 180px;
+  height: 16px;
+  text-decoration: none;
+}
+
+.db-live-bar__count {
+  margin-inline-start: var(--space-1);
+  color: var(--color-text);
+}
+
+.db-live-seg {
+  display: block;
+  height: 100%;
+}
+
+.db-live-seg--b0 .db-live-swatch,
+.db-live-seg.db-live-seg--b0 {
+  background: var(--status-up);
+}
+
+.db-live-seg--b1 .db-live-swatch,
+.db-live-seg.db-live-seg--b1 {
+  background: var(--status-stale);
+}
+
+.db-live-seg--b2 .db-live-swatch,
+.db-live-seg.db-live-seg--b2 {
+  background: var(--status-warn);
+}
+
+.db-live-seg--b3 .db-live-swatch,
+.db-live-seg.db-live-seg--b3 {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--status-down) 0 3px,
+    var(--status-down-text) 3px 5px
+  );
+}
+
+.db-live-long td {
+  background: var(--status-warn-bg);
+}
+
+.db-live-sessions .pill {
+  margin-inline-start: var(--space-1);
+}
+
+/* Queries */
+.db-queries-group {
+  margin-block-end: var(--space-3);
+}
+
+.db-queries-group__title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.db-queries-choose {
+  margin-block-start: var(--space-1);
+  font-size: var(--fs-sm);
+}
+
+.db-queries-choose__list {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+}
+
+/* Database overview tab: the alert strip over the load chart */
+.dbm-overview-alerts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.db-sparkline {
+  color: var(--color-primary);
+  vertical-align: middle;
+}
+
+/* Query detail: the previous-period comparison control */
+.dbm-query-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+/* Queries: the samples view */
+.db-samples-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.db-samples-facet {
+  margin-block-end: var(--space-2);
+}
+
+.db-samples-facet__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.db-samples-facet__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.db-samples-facet__list .db-area-link-button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.db-samples-facet__list .db-area-link-button[aria-pressed='true'] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.db-live-statement {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

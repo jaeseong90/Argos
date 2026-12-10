@@ -48,6 +48,7 @@ import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 
 import { BatchPanel } from './BatchPanel';
+import { DatabaseStatusLine } from './DatabaseStatusLine';
 import { firingAlerts } from './firingAlerts';
 import { FiringPanel } from './FiringPanel';
 import { GroupSelect } from './GroupSelect';
@@ -517,6 +518,7 @@ export function OverviewPage() {
             {t('overview:page.basis')}
           </p>
         ) : null}
+        <DatabaseStatusLine />
         <NetworkStatusLine />
         {data === undefined ? (
           query.isError ? null : (

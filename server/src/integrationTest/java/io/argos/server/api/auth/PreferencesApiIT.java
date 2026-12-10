@@ -101,7 +101,8 @@ class PreferencesApiIT {
 
   private static void assertDefaults(JsonNode data) {
     assertThat(data.propertyNames())
-        .containsExactlyInAnyOrder("alert_sound", "desktop_notify", "alert_scope", "updated_at");
+        .containsExactlyInAnyOrder(
+            "alert_sound", "desktop_notify", "alert_scope", "network_device_views", "updated_at");
     JsonNode sound = data.path("alert_sound");
     assertThat(sound.propertyNames())
         .containsExactlyInAnyOrder(
@@ -184,7 +185,8 @@ class PreferencesApiIT {
 
     JsonNode row = JSON.readTree(stored(u.id()));
     assertThat(row.propertyNames())
-        .containsExactlyInAnyOrder("alert_sound", "desktop_notify", "alert_scope");
+        .containsExactlyInAnyOrder(
+            "alert_sound", "desktop_notify", "alert_scope", "network_device_views");
     assertThat(row.path("alert_sound").propertyNames())
         .containsExactlyInAnyOrder(
             "enabled", "min_severity", "repeat_s", "volume", "resolved_chime");

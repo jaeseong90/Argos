@@ -101,7 +101,49 @@ final class NetworkDtos {
       @Schema(
               description = "The worst status of the device's enabled items",
               allowableValues = {"ok", "warning", "critical", "unknown"})
-          String collection) {}
+          String collection,
+      @Schema(description = "Open alerts of network rules that name the device (docs/26 3.1.2)")
+          @JsonProperty("open_alerts")
+          int openAlerts,
+      @Schema(
+              allowableValues = {"warn", "critical"},
+              description = "The highest severity of the open alerts, null without any")
+          @JsonProperty("alert_severity")
+          @Nullable String alertSeverity,
+      @Schema(description = "Where the device is mounted (its first placement), or null")
+          NetworkFleetDtos.@Nullable Location location) {
+
+    /** The row with its alert and location columns. */
+    DeviceRow with(int alerts, @Nullable String severity, NetworkFleetDtos.@Nullable Location at) {
+      return new DeviceRow(
+          entityId,
+          deviceId,
+          name,
+          address,
+          port,
+          namespace,
+          state,
+          vendor,
+          model,
+          type,
+          profile,
+          osVersion,
+          sysName,
+          cpuPercent,
+          memoryPercent,
+          uptimeSeconds,
+          responseMs,
+          interfacesUp,
+          interfacesTotal,
+          interfacesMonitored,
+          lastPollAt,
+          teams,
+          collection,
+          alerts,
+          severity,
+          at);
+    }
+  }
 
   // --- viewer: one device ---
 

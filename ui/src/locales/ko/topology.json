@@ -79,8 +79,6 @@
     "edit": {
       "start": "편집",
       "done": "완료",
-      "hint": "끌어서 옮기고, 화살표 키로 고른 것을 옮기며, R로 랙을 돌립니다. 바꾸면 바로 저장합니다.",
-      "rackHint": "항목을 유닛 단위로 끌거나 화살표 키로 옮깁니다. 바꾸면 바로 저장합니다.",
       "saved": "저장했습니다.",
       "conflict": "편집하는 동안 다른 사람이 바꿨습니다. 덮어쓰지 않았습니다. 다시 불러와 지금 상태를 보세요.",
       "reload": "다시 불러오기",
@@ -414,5 +412,528 @@
     "failed": "링크 상세를 불러오지 못했습니다.",
     "notMonitored": "감시 안 함",
     "memberLimit": "처음 64개만 보입니다."
+  },
+  "facilityEditor": {
+    "action": {
+      "edit": "편집",
+      "undo": "실행 취소",
+      "redo": "다시 실행",
+      "template": "전산실 템플릿",
+      "csv": "배치 CSV",
+      "discard": "변경 버리기",
+      "check": "검사",
+      "save": "저장",
+      "done": "완료",
+      "deleteRoom": "전산실 삭제",
+      "rotate": "돌리기",
+      "duplicate": "복제",
+      "extendRow": "열 늘리기",
+      "delete": "삭제",
+      "face": "면 바꾸기",
+      "remove": "빼기"
+    },
+    "tool": {
+      "label": "도구",
+      "select": "선택",
+      "rack": "랙",
+      "row": "랙 열",
+      "draw": "구조물 그리기",
+      "actions": "편집 동작",
+      "session": "변경"
+    },
+    "toolHint": {
+      "select": "클릭하거나 상자를 끌어 고릅니다(Shift 추가, Ctrl 토글). 끌어서 옮기고 모서리 핸들을 끌어 크기를 바꿉니다.",
+      "rack": "한두 칸을 끌어 랙을 놓습니다. 다음 빈 이름이 붙습니다.",
+      "row": "한 줄로 끌어 랙 열을 놓거나, 패널에서 열을 정하고 추가합니다.",
+      "draw": "구조물이 차지할 칸을 끌어 그립니다.",
+      "rackSession": "장비 유형을 누르면 첫 빈 유닛에 추가되고, 장비 유형이나 미배치 장비를 유닛으로 끌어 놓을 수도 있습니다. 항목은 유닛 단위로 끌고, R은 면을 바꾸며 Delete는 뺍니다. 저장하면 모든 변경을 한 번에 보냅니다."
+    },
+    "status": {
+      "cell": "칸 {{x}}, {{y}}",
+      "cellItem": "칸 {{x}}, {{y}}: {{name}}",
+      "changes_other": "저장하지 않은 변경 {{count}}개",
+      "clean": "저장하지 않은 변경 없음",
+      "checking": "검사하는 중…",
+      "saving": "저장하는 중…",
+      "changedElsewhere": "편집을 시작한 뒤 다른 사람이 저장했습니다. 저장하면 그 버전과 비교하며, 거부되면 내 변경을 그 위에 다시 적용할 수 있습니다.",
+      "copied_other": "{{count}}개를 복사했습니다."
+    },
+    "refused": {
+      "name": "이 전산실에 같은 이름이 있습니다.",
+      "place": "놓지 못했습니다. {{reason}}",
+      "noRoom": "복사본을 놓을 빈 자리가 없습니다.",
+      "notRow": "열을 늘리려면 한 줄로 늘어선 랙을 고르세요.",
+      "mount": "장착하지 못했습니다. {{reason}}",
+      "rackFull": "랙에 그만큼 빈 유닛이 없습니다."
+    },
+    "reason": {
+      "outside": "전산실 밖입니다.",
+      "overlap": "이미 차지한 자리입니다.",
+      "size": "크기가 허용 범위를 벗어납니다.",
+      "taken": "이미 쓰는 이름입니다.",
+      "invalid": "올바른 값이 아닙니다.",
+      "required": "값이 필요합니다.",
+      "tooLong": "글자가 너무 깁니다.",
+      "tilde": "이름에 ~를 쓸 수 없습니다.",
+      "control": "제어 문자는 쓸 수 없습니다.",
+      "stale": "그사이 다른 사람이 바꿨습니다.",
+      "gone": "그사이 다른 사람이 삭제했습니다.",
+      "outside_grid": "전산실 밖입니다.",
+      "out_of_range": "값이 허용 범위를 벗어납니다.",
+      "outside_rack": "랙 밖입니다.",
+      "entity_not_found": "그 장비가 더 이상 없습니다.",
+      "length": "글자가 너무 깁니다.",
+      "control_character": "제어 문자는 쓸 수 없습니다.",
+      "tooMany": "개체가 너무 많습니다.",
+      "below": "첫 유닛보다 아래에서 시작합니다.",
+      "above": "맨 위 유닛보다 위로 넘칩니다.",
+      "hidden": "볼 수 없는 장비라 바꿀 수 없습니다.",
+      "name": "이미 쓰는 이름입니다.",
+      "refused": "서버가 거부했습니다."
+    },
+    "field": {
+      "name": "이름",
+      "x": "X(가로 칸)",
+      "y": "Y(세로 칸)",
+      "w": "가로(칸)",
+      "h": "세로(칸)",
+      "facing": "앞면 방향",
+      "u_height": "높이(U)",
+      "numbering": "유닛 번호",
+      "notes": "메모",
+      "kind": "종류",
+      "label": "라벨",
+      "version": "버전",
+      "id": "개체",
+      "grid_cols": "전산실 가로",
+      "grid_rows": "전산실 세로",
+      "u_start": "시작 유닛",
+      "u_size": "유닛 수",
+      "face": "면",
+      "entity_id": "장비",
+      "other": "값"
+    },
+    "props": {
+      "title": "속성",
+      "room": "전산실",
+      "nothingSelected": "고른 것이 없어 전산실 설정을 보여 줍니다.",
+      "objects_other": "{{count}}개 선택",
+      "mixedKinds": "랙과 구조물을 함께 골랐습니다. 공통 동작만 쓸 수 있습니다.",
+      "racks_other": "랙 {{count}}개",
+      "structures_other": "구조물 {{count}}개",
+      "mixed": "여러 값",
+      "problems_other": "문제 {{count}}개",
+      "nextName": "다음 랙 이름:"
+    },
+    "row": {
+      "title": "랙 열",
+      "hint": "랙 이름은 접두어, 열 문자, 번호로 붙습니다(A01, A02, …). 배치도에서 끌어 시작점과 방향을 정하거나 여기에 입력합니다.",
+      "prefix": "이름 접두어",
+      "row": "열 문자",
+      "digits": "번호 자릿수",
+      "start": "첫 번호",
+      "count": "랙 수",
+      "uHeight": "높이(U)",
+      "x": "시작 X",
+      "y": "시작 Y",
+      "direction": "방향",
+      "horizontal": "왼쪽에서 오른쪽",
+      "vertical": "위에서 아래",
+      "facing": "앞면 방향",
+      "depth": "랙 깊이",
+      "depthCells_other": "{{count}}칸",
+      "fit_other": "랙 {{count}}개 중 {{fit}}개가 들어갑니다.",
+      "add_other": "랙 {{count}}개 추가"
+    },
+    "plan": {
+      "label": "배치도 편집기",
+      "role": "배치도 편집기",
+      "legend": "!가 붙은 점선 테두리는 거부되었거나 충돌한 것이고, 점 테두리는 아직 저장하지 않은 새 개체입니다.",
+      "keysTitle": "키보드",
+      "help": "화살표 키는 커서를 옮기고, 선택 도구로 고른 것이 있으면 그것을 옮깁니다(Shift: 5칸). Enter나 Space는 커서 아래 개체를 고르고(Shift+Enter 추가), 그리기 도구에서는 Enter로 한 모서리, 다시 Enter로 맞은편 모서리를 정합니다. R은 돌리기, Delete는 삭제, Ctrl+A는 모두 선택, Esc는 선택 해제입니다. Ctrl+C·Ctrl+V·Ctrl+D는 복사·붙여 넣기·복제, Ctrl+Z는 실행 취소, Ctrl+Y나 Ctrl+Shift+Z는 다시 실행입니다. V·K·W는 선택·랙·랙 열 도구입니다. 정확한 위치와 크기는 속성 패널에서 정합니다."
+    },
+    "save": {
+      "nothing": "저장할 것이 없습니다.",
+      "layout_other": "{{count}}개가 전산실 밖에 있거나 다른 개체와 겹칩니다. 저장하기 전에 고치세요.",
+      "mount_other": "{{count}}개 항목이 다른 항목과 겹치거나 랙 밖으로 나갑니다. 저장하기 전에 고치세요.",
+      "tooMany_other": "이번 저장은 변경 {{count}}개를 보냅니다. 한 번에 최대 {{max}}개까지 저장할 수 있으니 일부를 먼저 저장하세요.",
+      "checked": "검사 통과: 추가 {{created}}, 변경 {{updated}}, 삭제 {{deleted}}. 아직 저장하지 않았습니다.",
+      "saved": "저장했습니다: 추가 {{created}}, 변경 {{updated}}, 삭제 {{deleted}}.",
+      "limit": "저장하지 못했습니다. {{reason}}",
+      "refused_other": "저장하지 못했습니다. 서버가 {{count}}개를 거부했고, 아래와 그림에 표시했습니다.",
+      "failed": "변경을 저장하지 못했습니다. 변경은 그대로 있으니 다시 시도하세요."
+    },
+    "conflict": {
+      "title": "다른 사람이 이 전산실을 바꿨습니다",
+      "notice": "저장하지 못했습니다. 편집하는 동안 다른 사람이 이 전산실을 저장했습니다. 덮어쓰지 않았습니다.",
+      "rackNotice": "저장하지 못했습니다. 편집하는 동안 다른 사람이 이 랙을 바꿨습니다. 덮어쓰지 않았습니다.",
+      "later": "나중에 정하기",
+      "discard": "내 변경 버리기",
+      "reapply": "내 변경 다시 적용",
+      "lead": "덮어쓴 것은 없습니다. 개체마다 한 줄로, 내 변경과 지금 저장된 내용을 나란히 보여 줍니다.",
+      "summary_other": "{{count}}개가 다르고, 그중 {{clashes}}개는 양쪽에서 바꿨습니다.",
+      "object": "개체",
+      "field": "항목",
+      "mine": "내 변경",
+      "current": "지금 저장된 내용",
+      "clash": "양쪽에서 바꿈",
+      "reapplyHint": "다시 적용하면 지금 저장된 내용에서 시작해 내 변경을 그 위에 얹습니다. 같은 항목을 양쪽에서 바꿨으면 내 변경을 따릅니다. 배치도를 확인한 뒤 저장하세요.",
+      "reapplied": "지금 저장된 내용 위에 내 변경을 다시 적용했습니다. 확인한 뒤 저장하세요.",
+      "dropped_other": "내 변경 중 {{count}}개는 다른 사람이 삭제한 개체에 대한 것이라 뺐습니다.",
+      "discarded": "내 변경을 버렸습니다. 지금 저장된 내용입니다.",
+      "change": {
+        "created": "추가",
+        "updated": "변경",
+        "deleted": "삭제",
+        "unchanged": "변경 없음"
+      },
+      "target": {
+        "room": "전산실",
+        "rack": "랙",
+        "structure": "구조물"
+      },
+      "fields": {
+        "name": "이름",
+        "place": "위치",
+        "size": "크기",
+        "facing": "앞면 방향",
+        "uHeight": "높이",
+        "numbering": "유닛 번호",
+        "notes": "메모",
+        "kind": "종류",
+        "label": "라벨",
+        "grid": "전산실 크기"
+      }
+    },
+    "leave": {
+      "title": "저장하지 않고 나갈까요?",
+      "text_other": "저장하지 않은 변경이 {{count}}개 있습니다. 저장하거나, 버리거나, 머물러 계속 편집하세요.",
+      "stay": "머무르기",
+      "discard": "버리고 나가기",
+      "save": "저장하고 나가기"
+    },
+    "template": {
+      "title": "전산실 템플릿",
+      "cancel": "취소",
+      "apply": "적용",
+      "rackRows": "랙 열 수",
+      "racksPerRow": "열당 랙 수",
+      "cooling": "항온항습기 수",
+      "ups": "UPS 수",
+      "digits": "번호 자릿수",
+      "uHeight": "랙 높이(U)",
+      "aisle": "통로",
+      "aisleModes": {
+        "hotCold": "열복도·냉복도",
+        "same": "앞면 한 방향",
+        "none": "통로 없음"
+      },
+      "aisleHelp": {
+        "hotCold": "냉복도를 사이에 두고 앞면끼리 마주 보고, 열복도를 사이에 두고 뒷면끼리 맞댑니다.",
+        "same": "모든 열이 같은 방향을 보고, 열 사이에 통로가 있습니다.",
+        "none": "열을 통로 없이 붙여 놓습니다."
+      },
+      "aisleWidth": "통로 폭(칸)",
+      "depth": "랙 깊이(칸)",
+      "door": "출입문",
+      "prefix": "이름 접두어",
+      "problem": {
+        "tooLarge": "이 배치는 60 × 40칸을 넘습니다.",
+        "invalid": "숫자를 확인하세요. 각 값은 허용 범위 안이어야 합니다."
+      },
+      "summary_other": "{{cols}} × {{rows}}칸, 랙 {{count}}개, 첫 이름 {{first}}.",
+      "replace_other": "적용하면 배치도의 개체 {{count}}개를 대신합니다(실행 취소로 되돌릴 수 있습니다).",
+      "cold": "냉복도",
+      "hot": "열복도",
+      "aisleLabel": "통로",
+      "applied_other": "템플릿을 적용해 랙 {{count}}개를 놓았습니다. 저장해야 남습니다."
+    },
+    "csv": {
+      "title": "배치 CSV",
+      "cancel": "닫기",
+      "check": "검사",
+      "load": "배치도에 불러오기",
+      "exportHelp": "저장하지 않은 변경을 포함한 지금 배치도를 type, name, x, y, w, h, facing, u_height, kind, label 열로 내보냅니다.",
+      "export": "CSV 내보내기",
+      "importHelp": "CSV 파일을 고르거나 스프레드시트에서 복사한 행(탭 구분)을 붙여 넣습니다. 이름이 있는 랙은 갱신합니다. 최대 {{max}}행.",
+      "file": "CSV 파일",
+      "paste": "또는 행 붙여 넣기",
+      "replace": "배치도 바꾸기: 파일에 없는 개체는 지웁니다",
+      "fileProblem": {
+        "tooLong": "글자가 너무 깁니다(최대 1MB).",
+        "empty": "행이 없습니다.",
+        "tooManyRows": "{{max}}행을 넘습니다."
+      },
+      "summary": "추가 {{create}}, 갱신 {{update}}, 그대로 {{unchanged}}, 삭제 {{remove}}, 거부 {{refused}}.",
+      "onlyRefused": "거부된 행만 보기",
+      "line": "줄",
+      "object": "개체",
+      "action": "결과",
+      "reasons": "이유",
+      "actions": {
+        "create": "추가",
+        "update": "갱신",
+        "unchanged": "그대로",
+        "refused": "거부"
+      },
+      "reason": {
+        "type": "type은 rack이나 구조물 종류여야 합니다.",
+        "columns": "열 개수가 맞지 않습니다.",
+        "name": "랙에는 이름이 필요합니다.",
+        "nameTooLong": "이름이 32자를 넘습니다.",
+        "nameTilde": "이름에 ~가 있습니다.",
+        "control": "제어 문자가 있습니다.",
+        "duplicate": "파일에 같은 이름이 두 번 있습니다.",
+        "number": "x, y, w, h, u_height는 정수여야 합니다.",
+        "facing": "facing은 N, E, S, W 중 하나여야 합니다.",
+        "uHeight": "u_height는 1에서 60 사이여야 합니다.",
+        "kind": "알 수 없는 구조물 종류입니다.",
+        "label": "라벨이 32자를 넘습니다.",
+        "size": "크기가 허용 범위를 벗어납니다.",
+        "outside": "전산실 밖입니다.",
+        "overlap": "다른 개체와 겹칩니다."
+      },
+      "loaded": "배치도에 불러왔습니다: 추가 {{create}}, 갱신 {{update}}, 삭제 {{remove}}, 거부된 행 {{refused}}. 저장해야 남습니다."
+    },
+    "device": {
+      "title": "장비 유형",
+      "server1": "서버",
+      "server2": "서버",
+      "server4": "서버",
+      "switch1": "스위치",
+      "switch2": "스위치",
+      "patchPanel1": "패치 패널",
+      "blank1": "블랭크 패널",
+      "pdu1": "수평 PDU",
+      "storage2": "스토리지",
+      "storage4": "스토리지",
+      "pduNote": "수직(0U) PDU는 그릴 수 없습니다. PDU는 수평 1U PDU로 기록하세요."
+    },
+    "find": {
+      "label": "전산실에서 찾기",
+      "placeholder": "장비, 주소, 라벨, 랙 찾기",
+      "searching": "찾는 중…",
+      "count_other": "{{count}}건",
+      "none": "맞는 것이 없습니다.",
+      "failed": "찾지 못했습니다. 다시 시도하세요.",
+      "match": {
+        "entity": "장비",
+        "label": "라벨",
+        "rack": "랙"
+      },
+      "shown": "찾은 랙을 배치도에 표시했습니다."
+    },
+    "unplaced": {
+      "title": "미배치 장비",
+      "hint": "어느 랙에도 없는 모니터링 장비·호스트·데이터베이스입니다. 유닛으로 끌어 놓거나 '배치'를 누르세요.",
+      "search": "이름이나 주소로 찾기",
+      "kindLabel": "종류",
+      "kind": {
+        "all": "모든 종류",
+        "network_device": "네트워크 장비",
+        "host": "호스트",
+        "database": "데이터베이스"
+      },
+      "failed": "목록을 불러오지 못했습니다.",
+      "none": "맞는 미배치 장비가 없습니다.",
+      "loading": "불러오는 중…",
+      "more": "더 불러오기",
+      "place": "배치",
+      "at": "위치",
+      "confirm": "랙에 배치",
+      "full": "빈 유닛 없음"
+    },
+    "structure": {
+      "aisle": "통로",
+      "wall": "벽",
+      "door": "출입문",
+      "ups": "UPS",
+      "cooling": "항온항습기",
+      "pillar": "기둥",
+      "pdu": "PDU",
+      "other": "기타 구조물"
+    }
+  },
+  "topologyEditor": {
+    "hint": "클릭해 선택하고, Shift 또는 Ctrl + 클릭으로 더합니다. 빈 곳을 끌면 영역 안을 선택하고, Alt + 끌기로 화면을 옮깁니다. Shift + 화살표로 선택한 것을 옮기고, Ctrl + Z로 되돌리고 Ctrl + Y로 다시 합니다. Delete는 선택한 주석을 지웁니다.",
+    "count": "{{value, number}} / {{max, number}}",
+    "invalid_other": "저장하기 전에 주석 {{count, number}}개를 고쳐야 합니다.",
+    "refused": "맵을 저장하지 못했습니다. 서버가 일부를 거부했습니다(그사이 하위 맵이 삭제되었을 수 있습니다). 다시 불러와 시도하세요.",
+    "tools": {
+      "label": "맵 편집 도구",
+      "addArea": "영역 추가",
+      "addNote": "메모 추가",
+      "addSubmap": "하위 맵 추가",
+      "noOtherMap": "먼저 다른 맵을 저장해야 여기에 연결할 수 있습니다.",
+      "utilizationLabels": "링크에 사용률 표시",
+      "undo": "되돌리기",
+      "redo": "다시 하기"
+    },
+    "selection": {
+      "count_other": "{{count, number}}개 선택",
+      "delete_other": "주석 {{count, number}}개 삭제"
+    },
+    "panel": {
+      "label": "선택한 주석",
+      "keys": "Shift + 화살표로 선택한 것을 격자 한 칸씩 옮깁니다. 장비는 맵에 남고 주석만 삭제됩니다."
+    },
+    "problem": {
+      "required": "값을 입력하세요.",
+      "length": "{{max, number}}자 이하로 입력하세요.",
+      "control": "제어 문자를 지우세요(탭과 줄바꿈은 메모에만 쓸 수 있습니다).",
+      "map": "이 노드가 열 맵을 고르세요.",
+      "mapGone": "이 노드가 열던 맵이 삭제되었습니다. 다른 맵을 고르거나 노드를 지우세요.",
+      "tooMany": "맵 하나에는 종류마다 주석을 50개까지 둘 수 있습니다."
+    },
+    "color": {
+      "blue": "파랑",
+      "green": "초록",
+      "orange": "주황",
+      "red": "빨강",
+      "purple": "보라",
+      "gray": "회색"
+    },
+    "area": {
+      "title": "영역",
+      "kind": "영역, {{color}}:",
+      "name": "이름",
+      "color": "색",
+      "width": "너비(px)",
+      "height": "높이(px)",
+      "defaultName": "영역 {{n}}"
+    },
+    "note": {
+      "title": "메모",
+      "kind": "메모:",
+      "text": "내용",
+      "defaultText": "메모"
+    },
+    "submap": {
+      "title": "하위 맵",
+      "help": "하위 맵 노드는 저장된 다른 맵을 열고, 그 맵 장비의 가장 나쁜 상태를 보여 줍니다.",
+      "map": "열 맵",
+      "choose": "맵 고르기",
+      "gone": "삭제된 맵",
+      "deletedName": "삭제된 맵",
+      "describe": "하위 맵, {{state}}: 장비 {{devices}}대, 다운 {{down}}, 경고 {{warning}}",
+      "describeNew": "하위 맵, 상태는 저장 뒤에 보입니다",
+      "state": {
+        "down": "다운",
+        "warning": "경고",
+        "ok": "정상",
+        "unknown": "알 수 없음",
+        "deleted": "맵 삭제됨"
+      }
+    },
+    "legend": {
+      "impact": "장비가 멈추면",
+      "impactOrigin": "멈추는 장비",
+      "impactAffected": "연결을 잃음",
+      "impactLink": "끊기는 경로의 링크",
+      "impactDimmed": "흐리게: 영향 없음",
+      "manual": "수동으로 그림(LLDP·CDP 관측 없음)"
+    },
+    "impact": {
+      "title": "이 장비가 멈추면",
+      "show": "영향 범위 보기",
+      "hide": "영향 범위 숨기기",
+      "offer": "이 장비가 멈추면 연결을 잃는 장비와 이웃을 봅니다.",
+      "loading": "영향 범위를 계산하는 중…",
+      "failed": "영향 범위를 읽지 못했습니다. 다음 새로 고침 때 다시 시도합니다.",
+      "notFound": "이 장비는 더 이상 볼 수 없습니다.",
+      "stale": "마지막 새로 고침이 실패했습니다. 마지막으로 읽은 영향 범위입니다.",
+      "none": "다른 장비는 연결을 잃지 않습니다.",
+      "summary": "{{devices}}와 {{neighbours}}가 연결을 잃습니다.",
+      "devices_other": "장비 {{count, number}}대",
+      "neighbours_other": "감시하지 않는 이웃 {{count, number}}개",
+      "hidden_other": "볼 수 없는 영향 장비가 {{count, number}}대 더 있습니다.",
+      "truncated": "네트워크가 커서 영향 범위를 다 읽지 못했습니다. 목록이 빠졌을 수 있습니다.",
+      "unmanaged": "감시 안 함",
+      "originWord": "멈추는 장비",
+      "affectedWord": "연결을 잃음",
+      "basis": {
+        "dependency": "의존 관계의 맨 위에서 계산:",
+        "core": "코어 장비(링크가 가장 많은 장비)에서 계산:",
+        "self": "이 장비가 연결된 구간의 루트입니다. 연결된 전부가 영향을 받습니다.",
+        "none": "루트를 찾지 못했습니다. 이 장비에 의존하는 장비만 나열합니다."
+      },
+      "reason": {
+        "dependency": "이 장비에 의존",
+        "path": "모든 경로가 이 장비를 지남"
+      },
+      "all_other": "{{count, number}}개 모두 보기",
+      "fewer": "줄여 보기"
+    },
+    "manual": {
+      "title": "수동 링크",
+      "badge": "수동",
+      "describe": "수동으로 그림",
+      "draw": "링크 그리기",
+      "drawFrom": "여기서 링크 그리기",
+      "pickFirst": "링크 그리기: 맵에서 첫 장비를 고르세요.",
+      "pickSecond": "링크 그리기: 연결할 장비를 고르세요. 시작 장비",
+      "pick": {
+        "unmanaged": "감시하는 장비만 연결할 수 있습니다.",
+        "same": "다른 장비를 고르세요."
+      },
+      "newTitle": "링크 그리기",
+      "editTitle": "링크 바꾸기",
+      "intro": "방화벽, 로드 밸런서, 회선처럼 LLDP·CDP가 보지 못하는 연결을 그립니다. 두 장비가 있는 모든 맵에 보입니다.",
+      "endA": "시작",
+      "endB": "끝",
+      "interfaceOf": "{{end}} 인터페이스",
+      "noInterface": "인터페이스 없음",
+      "ifIndex": "인터페이스 {{index}}",
+      "interfacesFailed": "인터페이스를 읽지 못했습니다. 인터페이스 없이 링크를 그릴 수 있습니다.",
+      "interfacesMore_other": "이름순으로 처음 {{count, number}}개만 보입니다.",
+      "stateFromInterfaces": "링크 상태는 고른 인터페이스를 따릅니다. 감시하는 인터페이스가 없으면 알 수 없음입니다.",
+      "description": "설명(선택)",
+      "cancel": "취소",
+      "create": "링크 그리기",
+      "save": "저장",
+      "delete": "링크 삭제",
+      "keep": "유지",
+      "change": "바꾸기",
+      "reload": "다시 불러오기",
+      "deleteQuestion": "이 링크를 삭제할까요? 모든 맵에서 사라집니다.",
+      "problem": {
+        "aDevice": "첫 장비를 고르세요.",
+        "bDevice": "두 번째 장비를 고르세요.",
+        "sameDevice": "링크에는 서로 다른 장비 두 대가 필요합니다.",
+        "descriptionLength": "{{max, number}}자 이하로 입력하세요.",
+        "descriptionControl": "제어 문자를 지우세요."
+      },
+      "refused": {
+        "deviceGone": "장비 하나가 없어졌거나 더 이상 볼 수 없습니다.",
+        "sameDevice": "링크에는 서로 다른 장비 두 대가 필요합니다.",
+        "interfaceGone": "고른 인터페이스가 더 이상 없습니다. 다른 인터페이스를 고르세요.",
+        "descriptionLength": "{{max, number}}자 이하로 입력하세요.",
+        "descriptionControl": "제어 문자를 지우세요.",
+        "duplicate": "이 장비와 인터페이스는 이미 연결되어 있습니다.",
+        "versionConflict": "그사이 다른 사람이 이 링크를 바꿨습니다. 다시 불러와 확인하세요.",
+        "tooMany": "네트워크에 수동 링크가 이미 5,000개 있습니다.",
+        "forbidden": "수동 링크를 바꿀 권한이 없습니다.",
+        "notFound": "이 링크는 더 이상 없습니다.",
+        "failed": "링크를 저장하지 못했습니다. 다시 시도하세요."
+      },
+      "done": {
+        "saved": "링크를 저장했습니다. 두 장비가 있는 모든 맵에 보입니다.",
+        "deleted": "링크를 삭제했습니다."
+      },
+      "none": "이 장비 사이에 수동 링크가 없습니다.",
+      "listFailed": "수동 링크를 읽지 못했습니다.",
+      "anyInterface": "인터페이스 지정 없음",
+      "observed": "관측됨",
+      "observedNote": "이제 LLDP·CDP가 이 연결을 보고하므로 맵은 관측된 링크를 그립니다. 수동 링크는 남아 있습니다.",
+      "bundleNote": "수동으로 그린 링크: 이 연결을 보고하는 LLDP·CDP 관측이 없습니다.",
+      "memberNote": "운영자가 그림",
+      "supersededNote": "수동으로 그린 연결을 LLDP·CDP가 보고해 관측된 링크를 보여 줍니다."
+    },
+    "leave": {
+      "title": "저장하지 않고 나갈까요?",
+      "body": "맵에 저장하지 않은 변경이 있습니다. 나가면 버려집니다.",
+      "stay": "머무르기",
+      "go": "버리고 나가기"
+    }
   }
 }

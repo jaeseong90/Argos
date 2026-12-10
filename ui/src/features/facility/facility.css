@@ -639,3 +639,429 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+
+/* Edit sessions (docs/26 4, ADR-0011 C-328): the floor plan editor, its properties panel, the rack
+   editor's device palette and unplaced equipment, the conflict table and find. A refused or marked
+   object is dashed, hatched and carries "!" (never colour alone); a new object is dotted. */
+
+.facility-editor,
+.facility-rack-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.facility-editor__tools {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+.facility-editor__group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+  border-right: 1px solid var(--color-border);
+}
+
+.facility-editor__group:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.facility-tool--on {
+  border-color: var(--color-primary);
+  background: var(--color-selected);
+  font-weight: 600;
+}
+
+.facility-editor__hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+
+.facility-editor__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.facility-editor__plan {
+  min-width: 0;
+  overflow: auto;
+  max-height: calc(100vh - 220px);
+}
+
+.facility-editor__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+}
+
+.facility-editor__legend {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-xs);
+}
+
+.facility-editor__keys summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+}
+
+.floor-editor {
+  min-width: 0;
+  outline: none;
+  border-radius: var(--radius-sm);
+}
+
+.floor-editor:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.floor-editor__svg {
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+
+.floor-editor--select .floor-rack,
+.floor-editor--select .floor-structure {
+  cursor: move;
+}
+
+.floor-editor--draw .floor-editor__svg {
+  cursor: crosshair;
+}
+
+.floor-structure__body {
+  fill: var(--color-surface-muted);
+  stroke: var(--color-border-strong);
+}
+
+.floor-structure--aisle .floor-structure__body {
+  fill: none;
+  stroke-dasharray: 2 4;
+}
+
+.floor-structure--wall .floor-structure__body {
+  fill: var(--color-text-muted);
+}
+
+.floor-structure--wall .floor-structure__label {
+  fill: var(--color-bg);
+}
+
+.floor-item--selected .floor-rack__body,
+.floor-item--selected .floor-structure__body {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
+
+.floor-item--new .floor-rack__body,
+.floor-item--new .floor-structure__body {
+  stroke-dasharray: 1 3;
+}
+
+.floor-item--problem .floor-rack__body,
+.floor-item--problem .floor-structure__body,
+.floor-item--refused .floor-rack__body,
+.floor-item--refused .floor-structure__body {
+  stroke: var(--status-down);
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+}
+
+.floor-item__mark {
+  fill: var(--status-down-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.floor-item--found .floor-rack__body,
+.rack-item--found .rack-item__body {
+  stroke: var(--color-primary);
+  stroke-width: 4;
+}
+
+.floor-ghost rect {
+  fill: var(--color-selected);
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-dasharray: 4 2;
+  opacity: 0.8;
+}
+
+.floor-ghost--refused rect {
+  fill: var(--status-down-bg);
+  stroke: var(--status-down);
+}
+
+.floor-ghost__label {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+}
+
+.floor-marquee {
+  fill: var(--color-selected);
+  stroke: var(--color-primary);
+  stroke-dasharray: 3 2;
+  opacity: 0.5;
+}
+
+.floor-handle {
+  fill: var(--color-bg);
+  stroke: var(--color-focus);
+  stroke-width: 2;
+  cursor: nwse-resize;
+}
+
+.floor-cursor {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0;
+}
+
+.floor-editor:focus-visible .floor-cursor {
+  opacity: 1;
+}
+
+.floor-cursor--anchored {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  opacity: 1;
+}
+
+.facility-props {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.facility-props__title {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.facility-props__hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+
+.facility-props__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.facility-prop .ndm-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.facility-props__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.facility-props__refusals,
+.facility-props__problems ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--status-down-text);
+}
+
+.facility-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.facility-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.facility-palette__type {
+  cursor: grab;
+}
+
+.facility-palette__u {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+}
+
+.facility-unplaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.facility-unplaced__filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+}
+
+.facility-unplaced__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.facility-unplaced__entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.facility-unplaced__drag {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  cursor: grab;
+}
+
+.facility-unplaced__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+
+.facility-unplaced__form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1);
+  align-items: center;
+  width: 100%;
+  font-size: var(--fs-xs);
+}
+
+.facility-change {
+  font-weight: 600;
+}
+
+.facility-change--deleted {
+  color: var(--status-down-text);
+}
+
+.facility-conflict__fields {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.facility-conflict__clash th {
+  border-left: 3px solid var(--status-warn);
+}
+
+.facility-conflict__flag {
+  color: var(--status-warn-text);
+  font-weight: 700;
+}
+
+.facility-csv__export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.facility-find {
+  position: relative;
+  flex: 1 1 280px;
+  max-width: 480px;
+  min-width: 0;
+}
+
+.facility-find__input {
+  width: 100%;
+}
+
+.facility-find__results {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.facility-find__results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.facility-find__hit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.facility-find__hit:hover,
+.facility-find__hit:focus-visible {
+  background: var(--color-surface-muted);
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.facility-find__where {
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.facility-found {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--color-primary);
+}
+
+@media (max-width: 1100px) {
+  .facility-editor__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

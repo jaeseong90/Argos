@@ -74,6 +74,8 @@ function savedMapGraph() {
       layout_mode: 'manual',
       layout: map.layout,
       version: 3,
+      annotations: map.annotations,
+      submaps: [],
     },
   });
 }

@@ -46,7 +46,14 @@ function screenRoute(screen: ScreenDef): RouteObject {
     id: screen.id,
     path: screen.path,
     handle,
-    loader: urlLoader(screen.schema),
+    loader:
+      screen.redirect === undefined
+        ? urlLoader(screen.schema)
+        : ({ request }: { request: Request }) => {
+            // An earlier address of the screen goes on to where it lives now (docs/26 §3.1).
+            const target = screen.redirect?.(new URL(request.url)) ?? null;
+            return target === null ? urlLoader(screen.schema)({ request }) : redirect(target);
+          },
     lazy: async () => {
       // The screen's catalogs load with its component (ADR-0010 C-209): no render before its texts.
       const [{ ScreenRoute }, Body] = await Promise.all([

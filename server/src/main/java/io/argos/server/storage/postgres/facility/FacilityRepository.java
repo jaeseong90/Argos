@@ -7,11 +7,14 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -361,6 +364,130 @@ public class FacilityRepository {
     return out;
   }
 
+  /** The entity ids mounted in any rack (the unplaced panel of docs/26 section 4.6). */
+  public Set<Long> mountedEntityIds() {
+    Set<Long> out = new HashSet<>();
+    jdbc.query(
+        "SELECT DISTINCT entity_id FROM argos.facility_rack_items WHERE entity_id IS NOT NULL",
+        (ResultSet rs) -> {
+          out.add(rs.getLong(1));
+        });
+    return out;
+  }
+
+  /** Every place the entities are mounted, by site, room, rack and U, at most {@code max}. */
+  public List<Placement> placementsOf(Collection<Long> entityIds, int max) {
+    if (entityIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.query(
+        "SELECT "
+            + PLACEMENT_COLUMNS
+            + PLACEMENT_FROM
+            + " WHERE i.entity_id = ANY (?) ORDER BY lower(s.name), lower(r.name), lower(k.name),"
+            + " i.u_start LIMIT ?",
+        (PreparedStatement ps) -> {
+          ps.setArray(1, ps.getConnection().createArrayOf("bigint", entityIds.toArray()));
+          ps.setInt(2, max);
+        },
+        (rs, n) -> placement(rs));
+  }
+
+  /**
+   * A rack or a labelled item whose name or label contains a text (facility find, docs/26 section
+   * 3.1.6).
+   *
+   * @param itemId the item, or null for a rack
+   * @param entityId the item's entity, or null
+   * @param label the item's label, or null
+   * @param uStart its first U (0 for a rack)
+   * @param uSize its size (0 for a rack)
+   * @param face its face, or null for a rack
+   */
+  public record TextHit(
+      UUID siteId,
+      String siteName,
+      UUID roomId,
+      String roomName,
+      UUID rackId,
+      String rackName,
+      @Nullable UUID itemId,
+      @Nullable Long entityId,
+      @Nullable String label,
+      int uStart,
+      int uSize,
+      @Nullable String face) {}
+
+  /**
+   * Racks whose name and items whose label contains {@code text} (case ignored, LIKE wildcards
+   * taken literally), racks first, at most {@code max} of each.
+   */
+  public List<TextHit> textHits(String text, int max) {
+    String like =
+        "%"
+            + text.toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            + "%";
+    List<TextHit> out = new ArrayList<>();
+    jdbc.query(
+        "SELECT s.id AS site_id, s.name AS site_name, r.id AS room_id, r.name AS room_name, k.id AS"
+            + " rack_id, k.name AS rack_name FROM argos.facility_racks k JOIN argos.facility_rooms"
+            + " r ON r.id = k.room_id JOIN argos.facility_sites s ON s.id = r.site_id WHERE"
+            + " lower(k.name) LIKE ? ORDER BY lower(s.name), lower(r.name), lower(k.name) LIMIT ?",
+        (PreparedStatement ps) -> {
+          ps.setString(1, like);
+          ps.setInt(2, max);
+        },
+        (ResultSet rs) -> {
+          out.add(
+              new TextHit(
+                  rs.getObject("site_id", UUID.class),
+                  rs.getString("site_name"),
+                  rs.getObject("room_id", UUID.class),
+                  rs.getString("room_name"),
+                  rs.getObject("rack_id", UUID.class),
+                  rs.getString("rack_name"),
+                  null,
+                  null,
+                  null,
+                  0,
+                  0,
+                  null));
+        });
+    jdbc.query(
+        "SELECT i.entity_id, s.id AS site_id, s.name AS site_name, r.id AS room_id, r.name AS"
+            + " room_name, k.id AS rack_id, k.name AS rack_name, i.id AS item_id, i.u_start,"
+            + " i.u_size, i.face, i.label"
+            + PLACEMENT_FROM
+            + " WHERE i.label IS NOT NULL AND lower(i.label) LIKE ? ORDER BY lower(s.name),"
+            + " lower(r.name), lower(k.name), i.u_start LIMIT ?",
+        (PreparedStatement ps) -> {
+          ps.setString(1, like);
+          ps.setInt(2, max);
+        },
+        (ResultSet rs) -> {
+          long e = rs.getLong("entity_id");
+          Long entity = rs.wasNull() ? null : e;
+          out.add(
+              new TextHit(
+                  rs.getObject("site_id", UUID.class),
+                  rs.getString("site_name"),
+                  rs.getObject("room_id", UUID.class),
+                  rs.getString("room_name"),
+                  rs.getObject("rack_id", UUID.class),
+                  rs.getString("rack_name"),
+                  rs.getObject("item_id", UUID.class),
+                  entity,
+                  rs.getString("label"),
+                  rs.getInt("u_start"),
+                  rs.getInt("u_size"),
+                  rs.getString("face")));
+        });
+    return out;
+  }
+
   public int count(String table) {
     String t =
         switch (table) {
@@ -568,6 +695,14 @@ public class FacilityRepository {
               ps.setInt(12, version);
             })
         == 1;
+  }
+
+  /**
+   * Gives a rack a name without a new version (a batch frees the names it moves around before it
+   * writes the final ones; the batch's own update then bumps the version once).
+   */
+  public void renameRack(UUID id, String name) {
+    jdbc.update("UPDATE argos.facility_racks SET name = ? WHERE id = ?", name, id);
   }
 
   /**

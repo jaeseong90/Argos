@@ -39,20 +39,19 @@ import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { MISSING_DASH } from '../../utils/missing';
 
+import { ConnectionTab, DeviceContextBand, DeviceEventsTab, PortsTab } from './deviceAreaTabs';
 import {
   CollectionTab,
-  EventsTab,
   HardwareTab,
   InterfacesTab,
   MetricsTab,
-  NeighborsTab,
   OverviewTab,
   SettingsTab,
 } from './deviceTabs';
 import { addressText, formatSpeed } from './model';
 import { DeviceType } from './NetworkListPage';
 import { Ago, AvailabilityFigures, DeviceStateBadge, Fact, NetworkTabs, useReason } from './parts';
-import { facilityRackPath, NETWORK_PATH, topologyNodePath, TRAPS_PATH } from './paths';
+import { DEVICES_PATH, facilityRackPath, topologyNodePath, TRAPS_PATH } from './paths';
 
 import '../../components/controls.css';
 import './network.css';
@@ -63,7 +62,7 @@ export function DevicePage() {
   const entityId = useEntityId();
   const { state } = useUrlState(NetworkDeviceQ);
   const query = useNetworkDevice(entityId);
-  const listHref = hrefWithState(NETWORK_PATH, state);
+  const listHref = hrefWithState(DEVICES_PATH, state);
   const notFound =
     entityId === null || (query.isError && isApiError(query.error) && query.error.status === 404);
   const screenState: 'loading' | 'not_found' | 'error' | 'ready' = notFound
@@ -146,8 +145,9 @@ function DeviceView({
     () => [
       { id: 'overview' as const, label: t('network:device.tab.overview') },
       { id: 'interfaces' as const, label: t('network:device.tab.interfaces') },
+      { id: 'ports' as const, label: t('network:device.tab.ports') },
       { id: 'hardware' as const, label: t('network:device.tab.hardware') },
-      { id: 'neighbors' as const, label: t('network:device.tab.neighbors') },
+      { id: 'connection' as const, label: t('network:device.tab.connection') },
       { id: 'events' as const, label: t('network:device.tab.events') },
       { id: 'metrics' as const, label: t('network:device.tab.metrics') },
       ...(canManage ? [{ id: 'settings' as const, label: t('network:device.tab.settings') }] : []),
@@ -196,11 +196,17 @@ function DeviceView({
         aria-labelledby={`ndm-device-tab-${tab}`}
         data-testid={`ndm-device-panel-${tab}`}
       >
-        {tab === 'overview' && <OverviewTab detail={detail} entityId={entityId} />}
+        {tab === 'overview' && (
+          <>
+            <OverviewTab detail={detail} entityId={entityId} />
+            <DeviceContextBand entityId={entityId} />
+          </>
+        )}
         {tab === 'interfaces' && <InterfacesTab detail={detail} entityId={entityId} />}
+        {tab === 'ports' && <PortsTab entityId={entityId} />}
         {tab === 'hardware' && <HardwareTab entityId={entityId} />}
-        {tab === 'neighbors' && <NeighborsTab entityId={entityId} />}
-        {tab === 'events' && <EventsTab entityId={entityId} />}
+        {tab === 'connection' && <ConnectionTab entityId={entityId} />}
+        {tab === 'events' && <DeviceEventsTab entityId={entityId} />}
         {tab === 'metrics' && <MetricsTab detail={detail} />}
         {tab === 'settings' && canManage && <SettingsTab detail={detail} />}
         {tab === 'collection' && <CollectionTab query={monitoring} />}

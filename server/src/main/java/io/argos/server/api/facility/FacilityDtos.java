@@ -142,14 +142,22 @@ final class FacilityDtos {
           String status,
       @Schema(requiredMode = RequiredMode.REQUIRED) Counts counts,
       @Schema(requiredMode = RequiredMode.REQUIRED) int items,
-      @Schema(requiredMode = RequiredMode.REQUIRED) int version) {}
+      @Schema(requiredMode = RequiredMode.REQUIRED) int version,
+      @Schema(
+              description = "The U numbering (the floor plan editor keeps it, docs/26 4.4)",
+              allowableValues = {"bottom_up", "top_down"},
+              requiredMode = RequiredMode.REQUIRED)
+          String numbering,
+      @ArgosUntrusted @Nullable String notes) {}
 
   /** A structure on the floor plan (no status). */
   @Schema(name = "FacilityStructure")
   record Structure(
       @Schema(requiredMode = RequiredMode.REQUIRED) String id,
       @Schema(
-              allowableValues = {"aisle", "door", "ups", "cooling", "pillar", "pdu", "other"},
+              allowableValues = {
+                "aisle", "wall", "door", "ups", "cooling", "pillar", "pdu", "other"
+              },
               requiredMode = RequiredMode.REQUIRED)
           String kind,
       @ArgosUntrusted @Nullable String label,
@@ -336,7 +344,9 @@ final class FacilityDtos {
       @Schema(description = "Required to create; cannot change") @JsonProperty("room_id")
           @Nullable String roomId,
       @Schema(
-              allowableValues = {"aisle", "door", "ups", "cooling", "pillar", "pdu", "other"},
+              allowableValues = {
+                "aisle", "wall", "door", "ups", "cooling", "pillar", "pdu", "other"
+              },
               requiredMode = RequiredMode.REQUIRED)
           String kind,
       @Schema(description = "At most 32 characters") @Nullable String label,

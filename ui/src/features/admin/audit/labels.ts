@@ -176,6 +176,7 @@ export const AUDIT_TARGET_TYPES = [
   'incident',
   'slo',
   'topology_map',
+  'manual_link',
   'facility_site',
   'facility_room',
   'facility_rack',

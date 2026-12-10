@@ -247,7 +247,9 @@ public class FacilityService {
               statusKey(st),
               counts(kc),
               r.itemsByRack().getOrDefault(k.id(), List.of()).size(),
-              k.version()));
+              k.version(),
+              k.numbering(),
+              k.notes()));
     }
     List<FacilityDtos.Structure> structures = new ArrayList<>();
     for (StructureRow t : repo.structuresOfRoom(id)) {

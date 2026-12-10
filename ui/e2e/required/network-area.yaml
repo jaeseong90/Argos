@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# docs/26 chapter 3 "네트워크 영역" (ADR-0011 C-327) as data-driven E2E items (docs/18 §13,
+# DSN-18-10). The E2E stack seeds three SNMP devices (e2e/stack/seed/ndmDevices.ts: snmpsim
+# containers of the synthetic recordings, a router over SNMPv3, a firewall over SNMPv2c that sent
+# the seed's traps and a device whose strings are the XSS seed payloads), so the items run on the
+# real stack under C-327 (a running owner of schema.ts). Each names a check of
+# required/networkAreaChecks.ts that compares the screen with the answer the page received and the
+# API asked the same question. The topology and server room screens of the area are
+# required/topology.yaml and facility.yaml (C-322, TOPO-FACILITY).
+screen: network-area
+title: Network area screens
+source: docs/26 §3
+first_number: 1
+items:
+  - id: 3.1-1
+    title: the overview's tiles (devices, down, not answering, warning, critical links down, traps in the last hour, open alerts, collection errors) are the overview answer and lead to the filtered lists; the problem devices are its rows
+    req: [SEC-135]
+    owner: C-327
+    coverage: component T-UI-523 (NetworkArea.test.tsx); E2E T-E2E-netarea-1
+    route: /network
+    assert:
+      - visible: netarea-tiles
+      - check: netAreaOverviewTiles
+
+  - id: 3.1-2
+    title: the device list grouped by type puts every row of the device answer under one section per type with its counts per state
+    owner: C-327
+    coverage: component T-UI-524 (NetworkArea.test.tsx); E2E T-E2E-netarea-2
+    route: /network/devices?group=type
+    assert:
+      - check: netAreaDeviceGroups
+
+  - id: 3.1-3
+    title: the interfaces of every device are the interfaces answer in its order, with each seeded device's first interface; the device filter narrows the request and the rows
+    req: [SEC-135]
+    owner: C-327
+    coverage: component T-UI-525 (NetworkArea.test.tsx), unit T-SV-500 and T-SV-501; E2E T-E2E-netarea-2
+    route: /network/interfaces
+    assert:
+      - check: netAreaInterfaces
+
+  - id: 3.1-4
+    title: the events stream merges state events, traps and alerts as the events answer in its order; the counts above it are the stats answer of the same filter; the trap source lists the seed's traps
+    req: [SEC-135]
+    owner: C-327
+    coverage: component T-UI-526 (NetworkArea.test.tsx), unit T-SV-502 and T-SV-503; E2E T-E2E-netarea-3
+    route: /network/events
+    assert:
+      - check: netAreaEvents
+
+  - id: 3.1-5
+    title: the performance rankings show each ranking's answer in its order (response time of the seeded devices)
+    req: [SEC-135]
+    owner: C-327
+    coverage: component T-UI-527 (NetworkArea.test.tsx), unit T-SV-504; E2E T-E2E-netarea-4
+    route: /network/performance
+    assert:
+      - check: netAreaRankings
+
+  - id: 3.2-1
+    title: the device overview's context band is the context answer (open alerts, recent changes, where it is, neighbours by state) and opens the connection tab with the device's impact
+    owner: C-327
+    coverage: component T-UI-528, T-UI-529, T-UI-530 and T-UI-531 (NetworkArea.test.tsx); E2E T-E2E-netarea-5
+    route: /network/devices/{ndm.router.entity_id}
+    assert:
+      - check: netAreaDeviceContext
+
+  - id: 3.1-6
+    title: the earlier addresses (the list under /network, the trap list, the neighbours tab) open the screens that replaced them
+    owner: C-327
+    coverage: component T-UI-532 (NetworkArea.test.tsx); E2E T-E2E-netarea-6
+    route: /network
+    assert:
+      - check: netAreaRedirects
+
+  - id: 3.1-7
+    title: at 1366×768 the side menu lists the seven network screens without scrolling, the current one marked, and the area screens do not scroll sideways
+    owner: C-327
+    coverage: component T-UI-520, T-UI-522 and T-UI-534; E2E T-E2E-netarea-6
+    route: /network
+    assert:
+      - check: netAreaMenuFits

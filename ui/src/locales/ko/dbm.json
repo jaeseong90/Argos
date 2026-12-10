@@ -9,18 +9,16 @@
     "label": "데이터베이스 보기",
     "overview": "개요",
     "queries": "쿼리",
-    "activity": "세션",
-    "blocking": "차단",
     "waits": "대기",
     "metrics": "메트릭",
-    "plans": "계획",
-    "deadlocks": "데드락",
     "callers": "호출 서비스",
     "settings": "설정",
     "recommendations": "권장 사항",
     "collection": "수집 상태",
     "samples": "샘플",
-    "events": "이벤트"
+    "events": "변경·이벤트",
+    "sessions": "세션·잠금",
+    "planChanges": "계획 변경"
   },
   "header": {
     "address": "주소",
@@ -75,7 +73,20 @@
     "totalCalls": "문장 실행",
     "totalErrors": "오류",
     "totalRows": "행",
-    "statsTruncated": "마지막 통계 수집이 수집기의 행 한도에 닿았습니다. 가장 적게 실행된 문장은 실행 수·지연·오류에서 빠집니다."
+    "statsTruncated": "마지막 통계 수집이 수집기의 행 한도에 닿았습니다. 가장 적게 실행된 문장은 실행 수·지연·오류에서 빠집니다.",
+    "compare": {
+      "label": "비교 기간",
+      "none": "끄기",
+      "day": "어제",
+      "week": "지난주",
+      "series": "{{name}} ({{period}})",
+      "loadTitle": "같은 시간 부하 비교({{period}})",
+      "current": "이 기간"
+    },
+    "replication": "복제",
+    "replicationValue": "{{role}} · 지연 {{lag}}",
+    "alerts": "알림",
+    "alertsError": "알림 구간을 읽지 못했습니다"
   },
   "locks": {
     "title": "잠금 사슬",
@@ -530,7 +541,8 @@
     "breakdown": "데이터베이스·사용자별",
     "services": "호출 서비스",
     "noServices": "이 쿼리와 맞는 애플리케이션 문장이 없습니다.",
-    "apmSql": "APM SQL 통계"
+    "apmSql": "APM SQL 통계",
+    "compareError": "이전 기간을 읽지 못했습니다"
   },
   "samples": {
     "title": "이 쿼리의 샘플",
@@ -556,7 +568,12 @@
       "blocked": "차단",
       "connections": "연결",
       "collection": "수집",
-      "role": "역할"
+      "role": "역할",
+      "alerts": "알림",
+      "longestRunning": "지금 최장 실행",
+      "longestBlocking": "지금 최장 차단",
+      "lag": "복제 지연",
+      "trend": "부하 추이"
     },
     "connectionsOf": "({{used}}/{{max}})",
     "collection": {
@@ -574,7 +591,9 @@
     "clusterOpen_one": "구성원 {{count, number}}개 보기",
     "clusterOpen_other": "구성원 {{count, number}}개 보기",
     "clusterClose_one": "구성원 {{count, number}}개 숨기기",
-    "clusterClose_other": "구성원 {{count, number}}개 숨기기"
+    "clusterClose_other": "구성원 {{count, number}}개 숨기기",
+    "alertsFiring_one": "{{severity}} · 알림 {{count}}",
+    "alertsFiring_other": "{{severity}} · 알림 {{count}}"
   },
   "cloudwatch": {
     "hint": "CloudWatch(AWS/RDS), 1분마다 읽음.",
@@ -621,11 +640,13 @@
     "type": {
       "role_change": "역할 변경",
       "plan_cost_change": "실행 계획 비용 변화",
-      "aws_event": "클라우드 이벤트"
+      "aws_event": "클라우드 이벤트",
+      "setting_change": "설정 변경",
+      "deadlock": "데드락"
     },
     "filter": "이벤트 종류",
     "truncated": "이 범위의 최근 이벤트 {{count, number}}개를 보여 줍니다.",
-    "none": "이 범위에 역할 변경, 실행 계획 비용 변화, 클라우드 이벤트가 없습니다.",
+    "none": "이 범위에 역할 변경, 계획 비용 변화, 설정 변경, 데드락, 클라우드 이벤트가 없습니다.",
     "noneOfType": "이 범위에 이 종류의 이벤트가 없습니다.",
     "time": "시각",
     "typeColumn": "종류",
@@ -633,7 +654,12 @@
     "change": "변화",
     "query": "쿼리",
     "thisInstance": "이 인스턴스",
-    "openQuery": "쿼리 열기"
+    "openQuery": "쿼리 열기",
+    "partial": "이 목록의 일부 출처를 읽지 못했습니다. 빠진 항목이 있을 수 있습니다.",
+    "deadlockReport_one": "세션 {{count, number}}개의 데드락",
+    "deadlockReport_other": "세션 {{count, number}}개의 데드락",
+    "deadlockCount_one": "엔진이 센 데드락 {{count, number}}건",
+    "deadlockCount_other": "엔진이 센 데드락 {{count, number}}건"
   },
   "explorer": {
     "title": "샘플링된 세션",
@@ -701,5 +727,433 @@
     "all_one": "이 묶음의 쿼리 {{count, number}}개 목록 보기",
     "all_other": "이 묶음의 쿼리 {{count, number}}개 전부 목록 보기",
     "truncated": "앞의 묶음 {{count, number}}개를 보여 줍니다."
+  },
+  "sessions": {
+    "view": "세션 보기",
+    "now": "지금·시점",
+    "history": "이력",
+    "deadlockTotal": "범위 안 데드락",
+    "countOnly": "이 엔진은 데드락 수만 셉니다. 각 데드락의 세션과 문장은 데이터베이스 서버 로그에 있습니다.",
+    "deadlockBuckets": "구간별 데드락",
+    "deadlockCount": "데드락",
+    "deadlockReports": "데드락 보고서"
+  },
+  "planChanges": {
+    "title": "계획이 바뀐 쿼리",
+    "none": "이 기간에 계획이 바뀐 쿼리가 없습니다.",
+    "changedAt": "바뀐 시각",
+    "query": "쿼리",
+    "plans": "계획 전 → 후",
+    "planPair": "…{{before}} → …{{after}}",
+    "cost": "비용 전 → 후",
+    "latency": "평균 지연 전 → 후",
+    "calls": "(호출 {{before}} → {{after}})",
+    "verdict": "결과",
+    "verdict_worse": "느려짐 ×{{ratio}}",
+    "verdict_better": "빨라짐 ×{{ratio}}",
+    "verdict_same": "비슷함 (×{{ratio}})",
+    "verdict_unknown": "비교할 호출이 부족함"
+  },
+  "area": {
+    "col": {
+      "database": "DB"
+    },
+    "truncated": "감시 중인 DB가 500개를 넘습니다. 이름순 500개만 셉니다. 범위를 좁히세요.",
+    "none": "이 범위에 감시 중인 DB가 없습니다",
+    "noneHint": "DB 모니터링이 수집하면 여기에 나타납니다. 엔진·앱·팀 필터를 바꿔 범위를 넓히세요.",
+    "trend": "부하 추이: 최근 {{latest}}, 최고 {{peak}} 평균 활성 세션",
+    "severity": {
+      "warn": "경고",
+      "critical": "위험"
+    },
+    "scope": {
+      "label": "범위",
+      "engine": "엔진",
+      "engineAll": "모든 엔진",
+      "caller": "호출 앱",
+      "callerAll": "모든 앱",
+      "tag": "태그",
+      "clearTag": "태그 필터 지우기",
+      "cluster": "클러스터",
+      "clearCluster": "클러스터 필터 지우기",
+      "db": "DB",
+      "openDb": "이 DB 상세로",
+      "clearDb": "DB 필터 지우기"
+    },
+    "status": {
+      "label": "상태별 DB",
+      "critical": "위험",
+      "warning": "경고",
+      "ok": "정상",
+      "collection_failed": "수집 실패",
+      "unmonitored": "미감시",
+      "longestBlocking": "지금 최장 차단 {{time}}:"
+    },
+    "load": {
+      "title": "부하 상위 10 DB",
+      "view": "부하 보기",
+      "byDatabase": "DB별",
+      "byWait": "대기 묶음별",
+      "byWaitTitle_one": "DB {{count}}개의 대기 묶음별 부하",
+      "byWaitTitle_other": "DB {{count}}개의 대기 묶음별 부하",
+      "none": "이 기간에 수집된 부하가 없습니다.",
+      "legend": "부하 차트의 DB",
+      "avg": "평균 부하",
+      "peak": "최고",
+      "alerts": "기간 안 알림",
+      "noAlerts": "없음",
+      "band": "{{severity}} {{from}} ~ {{to}}",
+      "ongoing": "지금"
+    },
+    "changes": {
+      "label": "지난 24시간 변경",
+      "title": "지난 24시간:",
+      "role_change": "역할 변경",
+      "plan_cost_change": "계획 비용 변화",
+      "setting_change": "설정 변경",
+      "deadlock": "데드락",
+      "aws_event": "클라우드 이벤트"
+    },
+    "live": {
+      "title": "실시간 세션",
+      "description": "감시 중인 모든 DB에서 누가 누구를 막고 무엇이 오래 도는지 봅니다. DB마다 가장 최근 스냅숏(10초 간격)을 씁니다.",
+      "at": "과거 시점",
+      "now": "지금으로",
+      "pause": "멈춤",
+      "resume": "다시 갱신",
+      "pastPoint": "{{time}} 이하의 스냅숏",
+      "paused": "멈춤: 화면을 갱신하지 않습니다",
+      "updated": "{{time}} 갱신 · 10초마다 갱신",
+      "databases": "DB별 활성 세션",
+      "totals": "스냅숏 있는 DB {{dbs}}개 · 활성 세션 {{active}} · 잠금 대기 {{lockWaits}} · {{above}}초 이상 실행 {{slowest}}",
+      "legend": "문장 경과 시간",
+      "bucketBelow": "{{s}}초 미만",
+      "bucketBetween": "{{from}}–{{to}}초",
+      "bucketAbove": "{{s}}초 이상",
+      "barLabel": "활성 세션 {{active}}: {{buckets}}. 이 스냅숏의 세션 보기",
+      "lockWaits_one": "잠금 대기 {{count}}",
+      "lockWaits_other": "잠금 대기 {{count}}",
+      "idleCount_one": "{{count}} (최장 {{age}})",
+      "idleCount_other": "{{count}} (최장 {{age}})",
+      "noSnapshot": "스냅숏 없음",
+      "gap": "{{s}}초 전",
+      "snapshotTruncated": "일부",
+      "blockers": "근원 차단자",
+      "noBlockers": "다른 세션을 막는 세션이 없습니다.",
+      "longRunning": "장기 실행 문장",
+      "noLong": "실행 중인 문장이 없습니다.",
+      "idle": "idle in transaction",
+      "noIdle": "트랜잭션 안에서 쉬는 세션이 없습니다.",
+      "waiting": "잠금 대기",
+      "long": "장기",
+      "chain": "잠금 사슬 보기",
+      "col": {
+        "active": "활성 세션",
+        "lockWaits": "잠금 대기",
+        "longest": "최장 실행",
+        "idle": "idle in transaction",
+        "snapshot": "스냅숏",
+        "session": "세션",
+        "blocked": "막은 세션",
+        "txAge": "트랜잭션 나이",
+        "elapsed": "실행 시간",
+        "longestWait": "최장 대기",
+        "statement": "문장",
+        "app": "앱",
+        "client": "클라이언트"
+      }
+    },
+    "queries": {
+      "title": "쿼리",
+      "description": "감시 중인 모든 DB의 쿼리를 기간 안 총 시간순으로 봅니다. DB별로 나누면 몫보다 많이 받는 복제본·샤드가 보입니다.",
+      "view": "보기",
+      "metrics": "지표",
+      "samples": "샘플",
+      "filters": "쿼리 필터",
+      "search": "문장에 포함",
+      "database": "논리 DB",
+      "user": "사용자",
+      "split": "DB별 분해",
+      "group": "묶음",
+      "groupNone": "묶지 않음",
+      "groupKey": {
+        "engine": "엔진",
+        "db": "DB",
+        "database": "논리 DB",
+        "user": "사용자"
+      },
+      "groupEngineDatabase": "엔진, 논리 DB",
+      "groupDbUser": "DB, 사용자",
+      "truncated_one": "이 범위에서 쿼리 {{count}}개가 돌았습니다. 앞 행과 나머지 쿼리를 보입니다.",
+      "truncated_other": "이 범위에서 쿼리 {{count}}개가 돌았습니다. 앞 행과 나머지 쿼리를 보입니다.",
+      "top": "상위 쿼리",
+      "none": "이 기간에 쿼리 통계가 없습니다",
+      "noneHint": "기간이나 범위를 넓히거나 필터를 지우세요.",
+      "groupTotals": "{{time}} · 시간의 {{share}}%",
+      "groupMore_one": "이 묶음에 쿼리 {{count}}개 더",
+      "groupMore_other": "이 묶음에 쿼리 {{count}}개 더",
+      "summary": "DB {{dbs}}개의 쿼리 {{signatures}}개 · 합계 {{time}}",
+      "other": "나머지 쿼리 전부",
+      "choose_one": "이 쿼리는 DB {{count}}개에서 돌았습니다. 고르세요:",
+      "choose_other": "이 쿼리는 DB {{count}}개에서 돌았습니다. 하나를 고르세요:",
+      "chooseRow": "{{time}} · 호출 {{calls}}",
+      "col": {
+        "query": "쿼리",
+        "total": "총 시간",
+        "share": "비중",
+        "calls": "호출",
+        "avg": "평균 지연",
+        "rows": "행",
+        "errors": "오류",
+        "databases": "DB 수"
+      }
+    },
+    "samples": {
+      "clipped": "샘플은 기간의 마지막 24시간({{from}}부터)만 읽습니다.",
+      "summary": "DB {{dbs}}개의 샘플 {{total}}개",
+      "percentiles": "샘플 시점 문장 실행 시간 p50 {{p50}}, p75 {{p75}}, p90 {{p90}}, p99 {{p99}}, 최장 {{max}}",
+      "clearFacet": "{{facet}} 필터 지우기"
+    }
+  },
+  "analysis": {
+    "title": "DB 분석·비교",
+    "description": "범위 안 DB의 하루 시간대별 부하, 이번 기간과 이전 기간 비교, 실행 계획이 바뀐 쿼리를 봅니다.",
+    "view": "보기",
+    "views": {
+      "day": "하루 요약",
+      "compare": "기간 비교",
+      "plans": "계획 변경 이력"
+    },
+    "scopeTruncated": "범위에 맞는 DB가 한 번에 읽는 수보다 많습니다. 나머지를 보려면 범위를 좁히세요.",
+    "severity": "심각도",
+    "severityAll": "모든 심각도",
+    "noDatabases": "범위 안에 모니터링 중인 DB가 없습니다.",
+    "clamped": "{{from}} ~ {{to}}만 표시합니다. 이 보기는 긴 범위의 최근 부분만 읽습니다.",
+    "worse": "나빠짐",
+    "better": "좋아짐",
+    "col": {
+      "time": "시각",
+      "severity": "심각도",
+      "type": "유형",
+      "what": "내용",
+      "kind": "권장 사항",
+      "target": "대상",
+      "evidence": "근거",
+      "firstSeen": "처음 발견",
+      "lastSeen": "마지막 발견",
+      "state": "상태"
+    },
+    "events": {
+      "title": "변경·이벤트",
+      "description": "범위 안 DB의 역할 전환, 계획 비용 변화, 설정 변경, 데드락, 수집 상태, 클라우드 이벤트, 호출 앱 배포, 알림을 최신순으로 봅니다.",
+      "filters": "이벤트 필터",
+      "type": "이벤트 유형",
+      "typeAll": "모든 유형",
+      "types": {
+        "role_change": "역할 전환",
+        "plan_cost_change": "계획 비용 변화",
+        "aws_event": "클라우드 이벤트",
+        "setting_change": "설정 변경",
+        "deadlock": "데드락",
+        "collection_status": "수집 상태",
+        "deploy": "배포",
+        "alert": "알림"
+      },
+      "list": "이벤트",
+      "none": "이 범위에 이벤트가 없습니다",
+      "noneHint_other": "이 범위 동안 범위 안 DB {{count, number}}개에 아무 일도 없었습니다.",
+      "summary": "DB {{databases}}개의 이벤트 {{total}}건 중 {{shown}}건",
+      "clearBucket": "{{at}} 필터 지우기",
+      "truncated": "이벤트 {{total}}건 중 최근 {{shown}}건만 표시합니다. 이전 이벤트는 범위나 필터를 좁혀 보세요.",
+      "density": "시간대별 이벤트",
+      "bucket": "{{at}}: 이벤트 {{total}}건, 심각 {{critical}}건, 경고 {{warning}}건",
+      "what": {
+        "role_change": "역할",
+        "collection_status": "수집",
+        "plan_cost_change": "계획 비용 변화 {{factor}}",
+        "deadlock": "데드락 감지",
+        "deploy": "배포"
+      },
+      "alertState": {
+        "firing": "발생",
+        "resolved": "해소",
+        "acknowledged": "확인함",
+        "pending": "대기"
+      }
+    },
+    "recs": {
+      "title": "DB 권장 사항",
+      "description": "범위 안 DB에 대해 5분마다 평가해 저장한 권장 사항입니다. 열린 항목은 더 이상 해당하지 않을 때까지, 해소된 항목은 90일 동안 남습니다.",
+      "filters": "권장 사항 필터",
+      "kindAll": "모든 권장 사항",
+      "state": "상태",
+      "states": {
+        "open": "열림",
+        "resolved": "해소",
+        "all": "전체"
+      },
+      "list": "권장 사항",
+      "coverage": "DB {{databases}}개 중 {{evaluated}}개 평가, {{unevaluated}}개 아직 평가 안 됨.",
+      "none": "권장 사항이 없습니다",
+      "noneHint": "범위 안 DB에서 조치할 항목을 찾지 못했습니다.",
+      "truncated_other": "앞의 권장 사항 {{count, number}}건만 표시합니다. 나머지는 필터를 좁혀 보세요.",
+      "incident": "열린 인시던트",
+      "resolvedAt": "{{at}} 해소"
+    },
+    "day": {
+      "title": "하루 시간대별",
+      "peak": "최고 {{at}}, 부하 평균 활성 세션 {{load}}",
+      "retention": "세션 스냅숏은 15일 보관합니다. 그보다 오래된 시간대는 DB 시간만 보입니다.",
+      "rowLabel": "시간대별 부하",
+      "hour": "{{at}}: 부하 {{load}}, 대기 {{blocked}}",
+      "hourNone": "{{at}}: 데이터 없음",
+      "peakMark": "(최고)",
+      "hourTitle": "{{at}} 시간대,",
+      "noQueries": "이 시간대의 문장 통계가 없습니다.",
+      "topQueries": "이 시간대의 상위 쿼리",
+      "mostBlocked": "이 시간대에 가장 많이 막힌 스냅숏",
+      "outOfRetention": "보관 중인 세션 스냅숏보다 오래되었습니다.",
+      "noSnapshot": "막힌 세션이 있는 스냅숏이 없습니다.",
+      "snapshotAt": "스냅숏",
+      "blocked": "막힌 세션",
+      "active": "활성 세션",
+      "openSnapshot": "이 시각의 세션·락 열기"
+    },
+    "compare": {
+      "base": "비교 대상",
+      "bases": {
+        "week": "지난주 같은 시간",
+        "day": "어제 같은 시간",
+        "custom": "다른 기간"
+      },
+      "baseStart": "다른 기간 시작",
+      "periods": "이번 기간 {{from}} ~ {{to}} 대 {{baseFrom}} ~ {{baseTo}}",
+      "pickBase": "다른 기간의 시작을 고르세요.",
+      "retention": "다른 기간의 일부가 보관 기간보다 오래되었습니다.",
+      "load": "DB별 부하",
+      "queries": "쿼리",
+      "apps": "호출 앱",
+      "filter": "변화",
+      "filters": {
+        "all": "전체",
+        "new": "새로 나타남",
+        "gone": "사라짐",
+        "up": "증가",
+        "down": "감소"
+      },
+      "change": {
+        "new": "새로 나타남",
+        "gone": "사라짐",
+        "up": "증가",
+        "down": "감소",
+        "same": "비슷함"
+      },
+      "noQueries": "두 기간 모두 문장 통계가 없습니다.",
+      "noApps": "두 기간 모두 이 DB를 호출한 앱이 없습니다.",
+      "col": {
+        "aas": "평균 활성 세션",
+        "aasBase": "이전",
+        "dbTime": "DB 시간",
+        "dbTimeChange": "DB 시간 변화",
+        "calls": "호출 수",
+        "callsBase": "이전 호출 수",
+        "callsChange": "호출 수 변화",
+        "change": "변화",
+        "total": "총 시간",
+        "totalBase": "이전 총 시간",
+        "totalChange": "총 시간 변화",
+        "avgChange": "평균 지연 변화",
+        "app": "앱"
+      }
+    },
+    "plans": {
+      "title": "실행 계획이 바뀐 쿼리",
+      "none": "이 범위에 계획 변경이 없습니다",
+      "noneHint": "쿼리가 서명이 다른 계획으로 실행되기 시작하면 계획 변경으로 기록합니다.",
+      "col": {
+        "changedAt": "바뀐 시각",
+        "avg": "평균 지연 전 → 후",
+        "calls": "호출 수 전 → 후",
+        "rows": "호출당 행 수 전 → 후",
+        "cost": "비용 전 → 후",
+        "compare": "계획"
+      },
+      "show": "계획 비교",
+      "hide": "계획 숨기기"
+    },
+    "detail": {
+      "points": "{{value}}%p",
+      "shareChange": "비중 변화",
+      "avgChange": "평균 지연 변화",
+      "blockedMinutes": "가장 많이 막힌 분",
+      "blockedMinutesHint": "범위에서 막힌 세션이 가장 많았던 분입니다. 하나를 고르면 그 분의 가장 많이 막힌 스냅숏을 봅니다.",
+      "noBlockedMinutes": "이 범위에 막힌 세션이 없었습니다.",
+      "minute": "{{at}} · 막힘 {{blocked}}",
+      "jdbc": "호출 앱의 커넥션 풀",
+      "jdbcHint": "범위 동안 이 DB를 호출한 앱의 JDBC 풀 사용량과 대기, 최근 7일 JDBC 이슈 수입니다.",
+      "jdbcNone": "이 범위에 JDBC 커넥션 풀을 보고한 호출 앱이 없습니다.",
+      "pool": "풀",
+      "active": "활성 평균 / 최대 / 크기",
+      "usage": "최대 사용률",
+      "waiting": "최대 대기 스레드",
+      "waits": "대기 횟수 · 대기 시간",
+      "issues": "JDBC 이슈(7일)",
+      "notStoredYet": "이번 평가에서 찾았고 아직 저장 전입니다.",
+      "sighting": "처음 발견 {{first}}, 마지막 발견 {{last}}",
+      "planCompareHint": "이 쿼리의 두 계획을 나란히 봅니다. 추가·삭제·변경된 연산과 예상 행 수가 두 배 넘게 바뀐 곳을 표시합니다.",
+      "planOption": "계획 {{plan}}(마지막 {{at}})",
+      "samePlan": "비교할 서로 다른 계획 두 개를 고르세요.",
+      "blocking": "블로킹 이력",
+      "blockingHint": "범위의 샘플 세션에서 이 쿼리가 다른 세션을 기다린 때와 다른 세션을 막은 때입니다.",
+      "blockingNone": "이 범위의 샘플 세션에서 이 쿼리는 다른 세션을 기다리지도 막지도 않았습니다.",
+      "wasBlocked": "다른 세션을 기다림",
+      "blockedOthers": "다른 세션을 막음",
+      "side": "{{minutes}}분 동안 샘플 {{samples}}건, 최장 대기 {{max}}",
+      "blockingSide": "{{minutes}}분 동안 샘플 {{samples}}건, 최대 {{most}}개 세션 대기",
+      "counterparts": "상대편 쿼리",
+      "role": "역할",
+      "roles": {
+        "blocker": "이 쿼리를 막음",
+        "blocked": "이 쿼리를 기다림"
+      },
+      "samples": "샘플",
+      "noStatement": "문장 없음(트랜잭션 유휴 또는 샘플 없음)",
+      "episodes": "발생 기록",
+      "others": "상대 세션",
+      "wait": "대기",
+      "episodeRoles": {
+        "blocked": "기다림",
+        "blocking": "막음"
+      },
+      "around": "이 세션 ±1분",
+      "aroundHint": "이웃 스냅숏의 같은 세션, 이 세션이 기다린 세션, 이 세션을 기다린 세션입니다.",
+      "timeline": "스냅숏",
+      "blockers": "기다린 세션",
+      "noBlockers": "이 세션은 다른 세션을 기다리지 않았습니다.",
+      "blockedList": "이 세션을 기다린 세션",
+      "noBlocked": "이 세션을 기다린 세션이 없습니다.",
+      "direct": "직접",
+      "indirect": "간접({{depth}}단계)"
+    }
+  },
+  "planCompare": {
+    "title": "계획 나란히 보기",
+    "before": "이전",
+    "after": "이후",
+    "totalBefore": "이전 총비용",
+    "totalAfter": "이후 총비용",
+    "costFactor": "비용 변화",
+    "differences": "차이",
+    "counts": "변경 {{changed}}, 추가 {{added}}, 삭제 {{removed}}, 예상 행 수 변화 {{estimates}}",
+    "onlyDiff": "차이만",
+    "noPlans": "계획 중 하나가 더 이상 저장되어 있지 않습니다.",
+    "statusCol": "변화",
+    "status": {
+      "same": "같음",
+      "changed": "변경",
+      "added": "추가",
+      "removed": "삭제",
+      "estimate": "예상 행 수 변화"
+    }
   }
 }

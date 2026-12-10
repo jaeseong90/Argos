@@ -39,8 +39,11 @@ import { alarmPlayer, useAlertSoundStore } from './store';
 
 import './sound.css';
 
-/** The editable settings (the response without updated_at). */
-export type PreferencesDraft = Omit<UserPreferences, 'updated_at'>;
+/**
+ * The editable settings (the response without updated_at and without the saved network views,
+ * which the network device list keeps: a save here must not replace them).
+ */
+export type PreferencesDraft = Omit<UserPreferences, 'updated_at' | 'network_device_views'>;
 
 function draftOf(prefs: UserPreferences): PreferencesDraft {
   return {

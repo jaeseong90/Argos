@@ -225,5 +225,23 @@
     },
     "whenTitle": "When does the list fill up?",
     "when": "An empty list is the healthy normal: fast requests finish between two snapshots. Rows appear when requests are slow or pile up, for example a slow query, a hung external call or an exhausted connection pool. Create an alert rule to be told when that happens."
+  },
+  "dbSessions": {
+    "title": "Database session",
+    "error": "The database side could not be read.",
+    "openSnapshot": "Sessions and locks at {{at}}",
+    "status": {
+      "ok": "Matched",
+      "not_sql": "Not running SQL now.",
+      "no_database": "The database of this SQL is not known or not visible to you.",
+      "not_monitored": "Database monitoring is not set up for this database.",
+      "no_snapshot": "No session snapshot of this database in the last minute.",
+      "no_match": "No session of the latest snapshot matches this transaction."
+    },
+    "match": {
+      "both": "application and query",
+      "signature": "same query",
+      "application": "same application"
+    }
   }
 }

@@ -170,10 +170,11 @@ describe('T-UI-435 the database list groups clusters', { timeout: TEST_TIMEOUT_M
         r.dataset.entityId,
         r.dataset.depth,
       ]);
-    // Closed: the cluster once, its members out of the list.
+    // Closed: the cluster once, its members out of the list; the unmonitored database last (the
+    // default order of docs/26 §2.1.1, ADR-0011 C-326).
     expect(listed()).toEqual([
-      ['80', '0'],
       [CLUSTER, '0'],
+      ['80', '0'],
     ]);
     const cluster = rowOf(CLUSTER);
     await waitFor(() => {
@@ -186,10 +187,10 @@ describe('T-UI-435 the database list groups clusters', { timeout: TEST_TIMEOUT_M
     fireEvent.click(toggle);
     await waitFor(() => {
       expect(listed()).toEqual([
-        ['80', '0'],
         [CLUSTER, '0'],
         ['78', '1'],
         ['79', '1'],
+        ['80', '0'],
       ]);
     }, FIND);
     const writer = rowOf('78');
@@ -592,7 +593,7 @@ describe('T-UI-442 the SQL Server deadlock graph', { timeout: TEST_TIMEOUT_MS },
         }),
       ),
     );
-    await open(`/databases/${DB_ORDERS}?tab=deadlocks`);
+    await open(`/databases/${DB_ORDERS}?tab=sessions&view=history&focus=deadlocks`);
     const row = await screen.findByTestId('dbm-deadlock', {}, FIND);
     fireEvent.click(within(row).getByRole('button'));
     const svg = await screen.findByTestId('dbm-deadlock-svg', {}, FIND);

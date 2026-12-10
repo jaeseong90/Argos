@@ -621,3 +621,403 @@
 .topo-end__if {
   color: var(--color-text-muted);
 }
+
+/* Map tools (docs/26 §3.3 and §3.4, ADR-0011 C-327). */
+
+/* Impact range: rings and a dashed halo (patterns, not colours alone); the rest is dimmed. */
+.topo-node__impact {
+  fill: none;
+  stroke: var(--status-down);
+  stroke-width: 2.5;
+}
+
+.topo-node__impact--origin {
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.topo-link__impact {
+  fill: none;
+  stroke: var(--status-down);
+  stroke-width: 12;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+
+.topo-canvas--impact .topo-bundle--dimmed,
+.topo-canvas--impact .topo-node--dimmed {
+  opacity: 0.22;
+}
+
+/* Manual links: dash-dotted (set inline), the state stays in the colour and the mid glyph. */
+.topo-link--manual {
+  stroke-linecap: butt;
+}
+
+.topo-link__util rect {
+  fill: var(--color-bg);
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.topo-link__util text {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Picking the devices of a manual link. */
+.topo-canvas--picking .topo-node {
+  cursor: crosshair;
+}
+
+.topo-node__pick {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2.5;
+}
+
+/* Area boxes behind the links; the name says what the colour groups. */
+.topo-area__box {
+  fill: color-mix(in srgb, var(--area-color) 9%, transparent);
+  stroke: color-mix(in srgb, var(--area-color) 65%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.topo-area__name {
+  fill: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.topo-area--blue {
+  --area-color: var(--series-1);
+}
+
+.topo-area--green {
+  --area-color: var(--series-3);
+}
+
+.topo-area--orange {
+  --area-color: var(--series-2);
+}
+
+.topo-area--red {
+  --area-color: var(--status-down);
+}
+
+.topo-area--purple {
+  --area-color: var(--series-4);
+}
+
+.topo-area--gray {
+  --area-color: var(--series-8);
+}
+
+.topo-area__handle {
+  fill: var(--color-bg);
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+  cursor: nwse-resize;
+}
+
+/* Text notes over the links. */
+.topo-note__box {
+  fill: var(--color-surface-muted);
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.topo-note__line {
+  fill: var(--color-text);
+  font-size: var(--fs-xs);
+}
+
+/* Sub-map nodes: a stacked square with the state mark of the map they open. */
+.topo-submap {
+  cursor: pointer;
+  outline: none;
+}
+
+.topo-submap__back {
+  fill: var(--color-surface-muted);
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+}
+
+.topo-submap__shape {
+  fill: var(--color-bg);
+  stroke: var(--status-unknown);
+  stroke-width: 2;
+}
+
+.topo-submap--ok .topo-submap__shape {
+  stroke: var(--status-up);
+}
+
+.topo-submap--warning .topo-submap__shape {
+  stroke: var(--status-warn);
+}
+
+.topo-submap--down .topo-submap__shape {
+  stroke: var(--status-down);
+  stroke-width: 3;
+}
+
+.topo-submap--deleted .topo-submap__shape {
+  stroke-dasharray: 4 3;
+}
+
+.topo-submap__glyph {
+  fill: var(--color-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.topo-submap--down .topo-submap__glyph {
+  fill: var(--status-down-text);
+}
+
+.topo-submap--warning .topo-submap__glyph {
+  fill: var(--status-warn-text);
+}
+
+.topo-submap--ok .topo-submap__glyph {
+  fill: var(--status-up-text);
+}
+
+.topo-submap__count circle {
+  fill: var(--status-warn);
+}
+
+.topo-submap__count--down circle {
+  fill: var(--status-down);
+}
+
+.topo-submap__count text {
+  fill: var(--color-on-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.topo-submap:focus-visible .topo-submap__shape {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
+
+/* The editor: selected items, marquee and the properties panel. */
+.topo-canvas--editing .topo-item {
+  cursor: move;
+}
+
+.topo-item {
+  outline: none;
+}
+
+.topo-item--selected .topo-area__box,
+.topo-item--selected .topo-note__box {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+
+.topo-item:focus-visible .topo-area__box,
+.topo-item:focus-visible .topo-note__box {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
+
+.topo-marquee {
+  fill: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  stroke: var(--color-primary);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+
+.topo-editor-tools {
+  padding-top: 0;
+}
+
+.topo-editor-panel__keys {
+  margin-top: var(--space-3, 12px);
+  font-size: var(--fs-xs);
+}
+
+.topo-editor-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.topo-editor__count {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.topo-editor__count--over {
+  color: var(--status-down-text);
+  font-weight: 600;
+}
+
+.topo-editor__colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.topo-editor__colors legend {
+  margin-bottom: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.topo-editor__color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topo-editor__swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--area-color);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--area-color) 25%, transparent);
+}
+
+.topo-editor__size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.topo-editor__size label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.topo-editor__text {
+  min-height: 96px;
+  resize: vertical;
+}
+
+/* Impact section and manual links in the side panel. */
+.topo-impact__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.topo-impact__summary {
+  font-weight: 600;
+}
+
+.topo-impact__row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 0 6px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+
+.topo-impact__why {
+  grid-column: 2;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.topo-impact__name {
+  overflow: hidden;
+}
+
+.topo-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+}
+
+.topo-badge--manual {
+  border-style: dashed;
+  color: var(--color-text);
+}
+
+.topo-manual {
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.topo-manual__badges,
+.topo-manual__ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.topo-manual__description {
+  margin: 4px 0;
+}
+
+.topo-member__manual {
+  margin: 2px 0 6px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* The manual link form. */
+.topo-manual__ends {
+  margin-bottom: 8px;
+}
+
+.topo-manual__end {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.topo-manual__label {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.topo-manual__device {
+  font-weight: 600;
+}
+
+.topo-manual__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.topo-manual__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.topo-manual__delete {
+  margin-right: auto;
+}
+
+.topo-draw__problem {
+  font-weight: 600;
+}

@@ -251,5 +251,22 @@
     "5": "Friday",
     "6": "Saturday",
     "7": "Sunday"
+  },
+  "network": {
+    "title": "Network",
+    "hint": "Availability of the network devices and critical links, and the busiest links of the period.",
+    "devices": "Devices",
+    "deviceAvailability": "Device availability",
+    "criticalLinks": "Critical links",
+    "linkAvailability": "Critical link availability",
+    "downs": "Device downs",
+    "lowest": "Lowest device availability",
+    "busiest": "Busiest links",
+    "device": "Device",
+    "availability": "Availability",
+    "downCount": "Downs",
+    "link": "Link",
+    "peak": "Peak",
+    "average": "Average"
   }
 }

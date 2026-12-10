@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Side menu (docs/15 §3.3, ADR-0011 C-293, C-295 (5)): the areas of the integrated monitoring UI,
-// in order overview, APM, databases, infrastructure (network devices, ADR-0011 C-307), logs,
-// alerts, dashboards and administration (routes/areas.ts). An area with one menu screen is that
-// screen's item alone (no heading: "Overview", "Databases", "Network", "Logs"); an area with more
-// has a heading that folds it (readability audit O-03): the area of the current screen (detail
-// screens included) is always open, alerts, dashboards and administration start folded, and the
-// areas the user opened or folded stay so in this browser ('argos.ui.sidebar.groups'); at
-// 1366×768 every item above administration fits without scrolling. A few long names have a shorter menu label (shell:menuLabel.*); the page title
-// keeps the full name. About and the open-source licences are in the account menu.
+// Side menu (docs/15 §3.3, docs/26 §1, ADR-0011 C-293, C-295 (5), C-325): the areas of the
+// integrated monitoring UI, in order overview, APM, databases, infrastructure (the Network area),
+// logs, alerts, dashboards and administration (routes/areas.ts). An area with one menu screen is
+// that screen's item alone (no heading: "Overview", "Logs"); an area with more has a heading.
+// Only the current screen's area (detail screens included) shows its items; every other area shows
+// its heading alone (icon, name and status badge, a row like an item). A click on another area's
+// heading opens it for a while, one at a time (a second click, or a click on another heading,
+// closes it); the opened area closes when the route moves to another area, which then is the
+// current one. The current area's heading folds it until the route moves to another area. Nothing
+// is remembered per user: the menu is the same on every visit (C-325 replaces the folded-by-default
+// areas and the stored choices of C-307 NDM-UI (1) and O-03). At 1366×768 the longest area (APM,
+// twelve items) fits open without scrolling the menu (T-UI-157). A few long names have a shorter
+// menu label (shell:menuLabel.*); the page title keeps the full name. About and the open-source
+// licences are in the account menu.
 //
 // Application screens keep their place on routes without an application: they open the same
 // screen of the most recently used application the user can still see (as the g shortcuts do),
-// named once above the first area of them; without one they are shown unavailable, with the hint
-// to open an application from the overview (ADR-0010 C-271). The current item is scrolled into
-// view on every route change and marked by its background and accent edge (not bold) and by
-// aria-current; the heading of the current area says so to screen readers.
+// named once above the first area of them while it is open; without one they are shown
+// unavailable, with the hint to open an application from the overview (ADR-0010 C-271). The
+// current item is scrolled into view on every route change and marked by its background and
+// accent edge (not bold) and by aria-current; the heading of the current area says so to screen
+// readers.
 //
 // Keyboard (WAI-ARIA disclosure navigation): Tab moves through the items and area headings as
 // usual; Up/Down move between them, Home/End to the first and last; Right opens a folded area,
@@ -37,16 +43,29 @@ import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { SafeText } from '../components/SafeText';
 import { useAuthStore } from '../state/authStore';
 import { can } from '../state/permissions';
-import { readRecentApps, readSidebarGroups, writeSidebarGroups } from '../state/preferences';
+import { readRecentApps } from '../state/preferences';
 import { useUiStore } from '../state/uiStore';
 
-import { AREAS, DEFAULT_FOLDED_AREAS, HIDDEN_AREAS, type Area } from './areas';
+import { AREA_ICONS, AREAS, HIDDEN_AREAS, type Area } from './areas';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
 import { SCREENS, type ScreenDef } from './screens';
 import { useApps } from './TopBar';
 
 /** Shorter menu labels for names that do not fit the 200px menu (O-03); others use the screen's. */
 const MENU_LABELS = {
+  databases: 'shell:menuLabel.databases',
+  databaseLive: 'shell:menuLabel.databaseLive',
+  databaseQueries: 'shell:menuLabel.databaseQueries',
+  databaseEvents: 'shell:menuLabel.databaseEvents',
+  databaseAnalysis: 'shell:menuLabel.databaseAnalysis',
+  databaseRecommendations: 'shell:menuLabel.databaseRecommendations',
+  networkOverview: 'shell:menuLabel.networkOverview',
+  networkDevices: 'shell:menuLabel.networkDevices',
+  networkInterfaces: 'shell:menuLabel.networkInterfaces',
+  networkTopology: 'shell:menuLabel.networkTopology',
+  networkEvents: 'shell:menuLabel.networkEvents',
+  networkFacility: 'shell:menuLabel.networkFacility',
+  networkPerformance: 'shell:menuLabel.networkPerformance',
   adminPending: 'shell:menuLabel.adminPending',
   adminInstances: 'shell:menuLabel.adminInstances',
   adminIntegrations: 'shell:menuLabel.adminIntegrations',
@@ -73,19 +92,56 @@ const AREA_KEYS = {
 } as const satisfies Record<Area, string>;
 
 /**
- * Whether an area is folded: the current screen's area never (unless the user just folded it on
- * this screen), the others by the user's stored choice, else by default (alerts, administration).
+ * What the user opened or folded in the menu (C-325): another area opened for a while (one at a
+ * time) and whether the current area is folded. Both last while the current area stays the same.
  */
-export function areaFolded(
-  area: Area,
-  currentArea: Area | null,
-  stored: Readonly<Record<string, boolean>>,
-  transient: { readonly area: Area; readonly folded: boolean } | null,
-): boolean {
+export interface MenuFolds {
+  /** The area that was current when the user chose; the choices lapse when it changes. */
+  readonly on: Area | null;
+  /** The other area the user opened, if any. */
+  readonly peek: Area | null;
+  /** The user folded the current area. */
+  readonly currentFolded: boolean;
+}
+
+export const NO_FOLDS: MenuFolds = { on: null, peek: null, currentFolded: false };
+
+/** The choices that still hold on `currentArea` (none once the current area changed). */
+export function foldsOn(folds: MenuFolds, currentArea: Area | null): MenuFolds {
+  return folds.on === currentArea ? folds : { ...NO_FOLDS, on: currentArea };
+}
+
+/**
+ * Whether an area shows its items (C-325): the current screen's area unless the user folded it,
+ * and the one other area the user opened; every other area shows its heading only.
+ */
+export function areaOpen(area: Area, currentArea: Area | null, folds: MenuFolds): boolean {
+  const now = foldsOn(folds, currentArea);
   if (area === currentArea) {
-    return transient !== null && transient.area === area ? transient.folded : false;
+    return !now.currentFolded;
   }
-  return stored[area] ?? DEFAULT_FOLDED_AREAS.has(area);
+  return now.peek === area;
+}
+
+/**
+ * The choices after the user opens (`open` true) or folds an area's heading: the current area
+ * folds and opens in place; another area becomes the one opened for a while (replacing the one
+ * opened before) or closes.
+ */
+export function toggleArea(
+  folds: MenuFolds,
+  currentArea: Area | null,
+  area: Area,
+  open: boolean,
+): MenuFolds {
+  const now = foldsOn(folds, currentArea);
+  if (area === currentArea) {
+    return { ...now, currentFolded: !open };
+  }
+  if (open) {
+    return { ...now, peek: area };
+  }
+  return now.peek === area ? { ...now, peek: null } : now;
 }
 
 /**
@@ -173,26 +229,12 @@ export function SideMenu() {
   const fallback = appId === null ? fallbackApp(recentIds, apps) : null;
   const linkAppId = appId ?? fallback?.app_id ?? null;
 
-  // Folded areas (O-03): the user's choices are kept per browser; folding the current screen's
-  // area lasts until the route moves to another area.
+  // Open areas (C-325): the current area, and one other the user opened for a while.
   const currentArea = current?.area ?? null;
-  const [stored, setStored] = useState<Readonly<Record<string, boolean>>>(readSidebarGroups);
-  const [transient, setTransient] = useState<{
-    readonly area: Area;
-    readonly folded: boolean;
-    readonly on: Area | null;
-  } | null>(null);
-  const transientNow = transient !== null && transient.on === currentArea ? transient : null;
-  const folded = (area: Area): boolean =>
-    !collapsed && areaFolded(area, currentArea, stored, transientNow);
+  const [choices, setChoices] = useState<MenuFolds>(NO_FOLDS);
+  const folded = (area: Area): boolean => !collapsed && !areaOpen(area, currentArea, choices);
   const setFolded = (area: Area, next: boolean): void => {
-    if (area === currentArea) {
-      setTransient({ area, folded: next, on: currentArea });
-      return;
-    }
-    const choices = { ...stored, [area]: next };
-    setStored(choices);
-    writeSidebarGroups(choices);
+    setChoices((prev) => toggleArea(prev, currentArea, area, !next));
   };
   const areas = menuAreas(allowed);
   const foldKey = areas.map(({ area }) => (folded(area) ? '1' : '0')).join('');
@@ -318,6 +360,7 @@ export function SideMenu() {
                 area={single ? undefined : area}
                 appId={screen.scope === 'app' ? linkAppId : appId}
                 collapsed={collapsed}
+                badge={screen.id === 'alerts' && !isFolded}
                 hrefFor={hrefFor}
                 onKeyDown={onKeyDown}
               />
@@ -340,27 +383,43 @@ export function SideMenu() {
             data-area={area}
             data-current={isCurrent}
           >
-            <h2 id={`side-menu-${area}`} className="side-menu__heading">
+            <h2
+              id={`side-menu-${area}`}
+              className={
+                isFolded ? 'side-menu__heading side-menu__heading--folded' : 'side-menu__heading'
+              }
+            >
               {collapsed ? (
                 // The icon rail shows every item: no fold button to land on while it is hidden.
                 <span>{areaName}</span>
               ) : (
+                // Open: a caption over the items. Folded: a row like an item, with the area's
+                // icon and its status badge (C-325).
                 <button
                   type="button"
                   className="side-menu__fold"
                   aria-expanded={!isFolded}
                   aria-controls={`side-menu-list-${area}`}
                   data-area={area}
+                  data-folded={isFolded}
                   onClick={() => {
                     setFolded(area, !isFolded);
                   }}
                   onKeyDown={onKeyDown}
                   data-testid={`side-menu-fold-${area}`}
                 >
-                  <span>{areaName}</span>
+                  {isFolded && (
+                    <span className="side-menu__icon" aria-hidden="true">
+                      <NavIcon name={AREA_ICONS[area]} />
+                    </span>
+                  )}
+                  <span className="side-menu__fold-name">{areaName}</span>
                   {isCurrent && (
                     <span className="visually-hidden">{t('shell:menu.currentArea')}</span>
                   )}
+                  {isFolded && area === 'alerts' && items.some((s) => s.id === 'alerts') ? (
+                    <HealthBadge />
+                  ) : null}
                   <span
                     className="side-menu__fold-mark"
                     data-folded={isFolded}
@@ -403,6 +462,7 @@ function MenuItem({
   area,
   appId,
   collapsed,
+  badge,
   hrefFor,
   onKeyDown,
 }: {
@@ -412,6 +472,8 @@ function MenuItem({
   /** The application the item opens (application screens), or the route's. */
   readonly appId: number | null;
   readonly collapsed: boolean;
+  /** Shows the alert setup health badge (the item of an open area; a folded one has it on its heading). */
+  readonly badge: boolean;
   readonly hrefFor: (screen: ScreenDef, appId?: number | null) => string;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
@@ -456,7 +518,7 @@ function MenuItem({
       >
         {icon}
         <span className="side-menu__label">{label}</span>
-        {screen.id === 'alerts' ? <HealthBadge /> : null}
+        {badge ? <HealthBadge /> : null}
       </NavLink>
     </li>
   );

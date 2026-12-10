@@ -45,16 +45,29 @@ public class NetworkController {
   static final Duration MAX_EVENT_RANGE = Duration.ofDays(90);
 
   private static final Set<String> DEVICE_SORTS =
-      Set.of("name", "state", "address", "cpu", "memory", "response", "uptime", "last_poll");
+      Set.of(
+          "name",
+          "state",
+          "address",
+          "cpu",
+          "memory",
+          "response",
+          "uptime",
+          "last_poll",
+          "alerts",
+          "location");
   private static final Set<String> INTERFACE_SORTS =
       Set.of("index", "name", "status", "utilization", "traffic", "errors");
 
   private final NetworkQueries queries;
+  private final NetworkFleetQueries fleet;
   private final ArgosProperties properties;
   private final Clock clock;
 
-  public NetworkController(NetworkQueries queries, ArgosProperties properties, Clock clock) {
+  public NetworkController(
+      NetworkQueries queries, NetworkFleetQueries fleet, ArgosProperties properties, Clock clock) {
     this.queries = queries;
+    this.fleet = fleet;
     this.properties = properties;
     this.clock = clock;
   }
@@ -80,8 +93,10 @@ public class NetworkController {
       description =
           "Filters: q (name, address or sysName substring), namespace, vendor, type, state,"
               + " team, tag (key or key:value). sort: name (default), state, address, cpu,"
-              + " memory, response, uptime, last_poll. limit 1 to 200 (default 50), cursor from"
-              + " meta.next_cursor.")
+              + " memory, response, uptime, last_poll, alerts (critical open alerts first, then"
+              + " the most), location (site, room, rack, U). limit 1 to 200 (default 50), cursor"
+              + " from meta.next_cursor. Each row carries its open network alerts (count and"
+              + " highest severity) and where it is mounted (docs/26 3.1.2).")
   public ResponseEnvelope<List<NetworkDtos.DeviceRow>> devices(
       @RequestParam(value = "q", required = false) @Nullable String q,
       @RequestParam(value = "namespace", required = false) @Nullable String namespace,
@@ -110,7 +125,7 @@ public class NetworkController {
       tagValue = colon < 0 ? null : tag.substring(colon + 1).strip();
     }
     NetworkQueries.Page<NetworkDtos.DeviceRow> page =
-        queries.list(
+        fleet.devices(
             principal(),
             new NetworkQueries.Filter(
                 blank(q),

@@ -1200,6 +1200,8 @@ public record ArgosProperties(
    * @param dictionaryCleanup nightly dictionary clean-up (SEC-13, 17 §9.3; WO-29)
    * @param errorGroupCleanup nightly error group clean-up (13 §12.4 table; ADR-0010 C-255 (5))
    * @param reportCleanup nightly report clean-up ({@code argos.retention.reports}; ADR-0010 C-275)
+   * @param dbmRecommendationCleanup nightly clean-up of resolved database recommendations (docs/26
+   *     section 2.6; ADR-0011 C-326)
    */
   public record Ops(
       @Valid @DefaultValue Reconcile reconcile,
@@ -1208,7 +1210,20 @@ public record ArgosProperties(
       @Valid @DefaultValue Emergency emergency,
       @Valid @DefaultValue DictionaryCleanup dictionaryCleanup,
       @Valid @DefaultValue ErrorGroupCleanup errorGroupCleanup,
-      @Valid @DefaultValue ReportCleanup reportCleanup) {
+      @Valid @DefaultValue ReportCleanup reportCleanup,
+      @Valid @DefaultValue DbmRecommendationCleanup dbmRecommendationCleanup) {
+
+    /**
+     * Nightly clean-up of the stored database recommendations (V043, docs/26 section 2.6, ADR-0011
+     * C-326): recommendations resolved more than 90 days ago are deleted.
+     *
+     * @param cron Spring cron expression (six fields), server time zone; the default 04:20 runs
+     *     after the other nightly jobs
+     * @param enabled false: the nightly job is not scheduled
+     */
+    public record DbmRecommendationCleanup(
+        @NotBlank @DefaultValue("0 20 4 * * *") String cron,
+        @DefaultValue("true") boolean enabled) {}
 
     /**
      * Nightly report clean-up (ADR-0010 C-275): reports older than {@code argos.retention.reports}

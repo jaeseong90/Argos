@@ -19,6 +19,7 @@ import io.argos.server.ndm.runner.SnmpRunner;
 import io.argos.server.ndm.topology.TopologyGraph;
 import io.argos.server.ndm.topology.TopologyScope;
 import io.argos.server.storage.postgres.facility.FacilityRepository;
+import io.argos.server.storage.postgres.ndm.ManualLinkRepository;
 import io.argos.server.storage.postgres.ndm.NdmDeviceRepository;
 import io.argos.server.storage.postgres.ndm.NdmInventoryRepository;
 import io.argos.server.storage.postgres.ndm.TopologyMapRepository.StoredMap;
@@ -43,9 +44,10 @@ import org.springframework.stereotype.Service;
 /**
  * The topology graph of docs/25 section 2: reads the devices, interfaces, neighbour rows and
  * administrator dependencies, keeps what the user may see (SEC-132), and builds the graph with
- * {@link TopologyGraph}. A computed graph is kept for {@value #CACHE_SECONDS} seconds per
+ * {@link TopologyGraph}. Manual links (docs/26 section 3.3) join the graph as members of their pair
+ * unless an observation wins. A computed graph is kept for {@value #CACHE_SECONDS} seconds per
  * visibility set and scope (two users who see the same devices share it; a team change makes a new
- * key).
+ * key); a manual link write drops the cache.
  */
 @Service
 public class TopologyService {
@@ -77,6 +79,7 @@ public class TopologyService {
   private final TopologyMapService maps;
   private final ObjectProvider<AlertStatusService> alerts;
   private final ObjectProvider<FacilityRepository> facility;
+  private final ManualLinkRepository manualLinks;
   private final Clock clock;
   private final Map<String, Computed> cache = new ConcurrentHashMap<>();
 
@@ -88,6 +91,7 @@ public class TopologyService {
       TopologyMapService maps,
       ObjectProvider<AlertStatusService> alerts,
       ObjectProvider<FacilityRepository> facility,
+      ManualLinkRepository manualLinks,
       Clock clock) {
     this.devices = devices;
     this.inventory = inventory;
@@ -96,6 +100,7 @@ public class TopologyService {
     this.maps = maps;
     this.alerts = alerts;
     this.facility = facility;
+    this.manualLinks = manualLinks;
     this.clock = clock;
   }
 
@@ -124,7 +129,66 @@ public class TopologyService {
         g.truncated(),
         g.asOf(),
         g.utilThreshold(),
-        maps.ref(m, principal));
+        maps.ref(m, principal, submaps(principal, TopologyMapService.annotations(m))));
+  }
+
+  /**
+   * The state of the maps the sub-map nodes open: per map, its devices the reader may see by state
+   * (docs/26 section 3.3): down when one is down, warning when one is unresponsive or has an open
+   * alert, ok when every one is up, unknown otherwise; deleted for a map that is gone.
+   */
+  List<TopologyDtos.SubmapStatus> submaps(ArgosPrincipal p, TopologyDtos.Annotations a) {
+    if (a.submaps().isEmpty()) {
+      return List.of();
+    }
+    List<NdmDevice> all = devices.list();
+    Set<Long> visible = queries.visibleIds(p, all.stream().map(NdmDevice::entityId).toList());
+    Map<Long, EntityView> views = queries.views(all.stream().map(NdmDevice::entityId).toList());
+    Map<UUID, String> profileNames = runner.profiles();
+    Map<String, Integer> open = openAlertsByDevice();
+    List<TopologyDtos.SubmapStatus> out = new ArrayList<>();
+    for (TopologyDtos.SubmapNode node : a.submaps()) {
+      StoredMap target = maps.submap(node.mapId());
+      if (target == null) {
+        out.add(new TopologyDtos.SubmapStatus(node.id(), node.mapId(), null, "deleted", 0, 0, 0));
+        continue;
+      }
+      TopologyScope scope = TopologyMapService.scope(target);
+      int count = 0;
+      int down = 0;
+      int warning = 0;
+      int up = 0;
+      for (NdmDevice d : all) {
+        if (!visible.contains(d.entityId())) {
+          continue;
+        }
+        EntityView v = views.get(d.entityId());
+        String type = queries.deviceType(profileNames.getOrDefault(d.id(), d.profileName()));
+        Map<String, String> tags = new HashMap<>();
+        if (v != null && v.tags() != null) {
+          tags.putAll(v.tags());
+        }
+        tags.putAll(d.tags());
+        if (!scope.matches(d.entityId(), d.namespace(), type, NetworkQueries.teams(v), tags)) {
+          continue;
+        }
+        count++;
+        String state = queries.state(d);
+        if ("down".equals(state)) {
+          down++;
+        } else if ("unresponsive".equals(state) || openAlerts(open, d) > 0) {
+          warning++;
+        } else if ("up".equals(state)) {
+          up++;
+        }
+      }
+      String status =
+          down > 0 ? "down" : warning > 0 ? "warning" : count > 0 && up == count ? "ok" : "unknown";
+      out.add(
+          new TopologyDtos.SubmapStatus(
+              node.id(), node.mapId(), target.name(), status, count, down, warning));
+    }
+    return out;
   }
 
   TopologyDtos.LinkDetail link(
@@ -167,10 +231,11 @@ public class TopologyService {
               endDetail(c, m.a()),
               endDetail(c, m.b()),
               m.status().key(),
-              m.bothSides() ? "both_sides" : "one_side",
+              m.manual() ? "manual" : m.bothSides() ? "both_sides" : "one_side",
               m.stale(),
               m.protocols(),
-              NetworkQueries.millis(m.lastSeen())));
+              NetworkQueries.millis(m.lastSeen()),
+              m.manualLinkId() == null ? null : m.manualLinkId().toString()));
     }
     return new TopologyDtos.LinkDetail(
         link.id(),
@@ -362,6 +427,12 @@ public class TopologyService {
         deps.add(new UUID[] {dep.childDeviceId(), dep.parentDeviceId()});
       }
     }
+    List<TopologyGraph.ManualLink> manual = new ArrayList<>();
+    for (ManualLinkRepository.StoredLink l : manualLinks.list()) {
+      manual.add(
+          new TopologyGraph.ManualLink(
+              l.id(), l.aDevice(), l.aBasis(), l.aName(), l.bDevice(), l.bBasis(), l.bName()));
+    }
     TopologyGraph.Result result =
         TopologyGraph.build(
             new TopologyGraph.Input(
@@ -373,7 +444,8 @@ public class TopologyService {
                 deps,
                 scope.includeUnmanaged(),
                 scope.includeDependencies(),
-                scope.utilThreshold()));
+                scope.utilThreshold(),
+                manual));
     // Nodes.
     Map<String, Integer> openAlerts = openAlertsByDevice();
     Map<Long, TopologyDtos.Location> locations =
@@ -430,13 +502,14 @@ public class TopologyService {
               end(first.a()),
               end(first.b()),
               l.status().key(),
-              l.bothSides() ? "both_sides" : "one_side",
+              l.manual() ? "manual" : l.bothSides() ? "both_sides" : "one_side",
               l.stale(),
               l.members().size(),
               l.membersDown(),
               l.speedBps(),
               l.utilizationPercent(),
-              l.protocols()));
+              l.protocols(),
+              l.manualLinks()));
     }
     List<TopologyDtos.Dependency> dependencies = new ArrayList<>();
     for (String[] d : result.dependencies()) {

@@ -17,6 +17,7 @@ export const TIMELINE_TYPES = [
   'event',
   'command',
   'evidence',
+  'database',
 ] as const;
 
 export type TimelineType = (typeof TIMELINE_TYPES)[number];
@@ -103,6 +104,7 @@ export function countByType(
     event: 0,
     command: 0,
     evidence: 0,
+    database: 0,
   };
   for (const e of entries) {
     if ((TIMELINE_TYPES as readonly string[]).includes(e.type)) {

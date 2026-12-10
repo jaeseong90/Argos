@@ -249,5 +249,22 @@
     "5": "금요일",
     "6": "토요일",
     "7": "일요일"
+  },
+  "network": {
+    "title": "네트워크",
+    "hint": "기간 동안 네트워크 장비와 핵심 링크의 가용성, 가장 바쁜 링크.",
+    "devices": "장비",
+    "deviceAvailability": "장비 가용성",
+    "criticalLinks": "핵심 링크",
+    "linkAvailability": "핵심 링크 가용성",
+    "downs": "장비 다운",
+    "lowest": "가용성 낮은 장비",
+    "busiest": "가장 바쁜 링크",
+    "device": "장비",
+    "availability": "가용성",
+    "downCount": "다운",
+    "link": "링크",
+    "peak": "최대",
+    "average": "평균"
   }
 }

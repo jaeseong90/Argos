@@ -14,8 +14,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * {@code argos.topology_maps} (V040, docs/25 section 1): saved topology maps with optimistic
- * locking. A write names the version it read; the row's version goes up by one.
+ * {@code argos.topology_maps} (V040, docs/25 section 1; annotations V044, docs/26 section 3.4):
+ * saved topology maps with optimistic locking. A write names the version it read; the row's version
+ * goes up by one.
  */
 @Repository
 public class TopologyMapRepository {
@@ -24,7 +25,8 @@ public class TopologyMapRepository {
 
   private static final String COLUMNS =
       "m.id, m.name, m.description, m.scope::text AS scope, m.layout::text AS layout,"
-          + " m.layout_mode, m.version, m.created_at, m.updated_at, u.username AS updated_by";
+          + " m.annotations::text AS annotations, m.layout_mode, m.version, m.created_at,"
+          + " m.updated_at, u.username AS updated_by";
 
   private static final String FROM =
       " FROM argos.topology_maps m LEFT JOIN argos.users u ON u.id = m.updated_by";
@@ -37,6 +39,7 @@ public class TopologyMapRepository {
    * @param description the description, or null
    * @param scopeJson the scope object as JSON text
    * @param layoutJson the layout object as JSON text
+   * @param annotationsJson the annotations object as JSON text (V044)
    * @param layoutMode auto or manual
    * @param version the version
    * @param createdAt created
@@ -49,6 +52,7 @@ public class TopologyMapRepository {
       @Nullable String description,
       String scopeJson,
       String layoutJson,
+      String annotationsJson,
       String layoutMode,
       int version,
       Instant createdAt,
@@ -94,19 +98,21 @@ public class TopologyMapRepository {
       @Nullable String description,
       String scopeJson,
       String layoutJson,
+      String annotationsJson,
       String layoutMode,
       @Nullable UUID userId,
       Instant now) {
     Timestamp at = Timestamp.from(now);
     jdbc.update(
-        "INSERT INTO argos.topology_maps (id, name, description, scope, layout, layout_mode,"
-            + " version, created_at, updated_at, updated_by) VALUES (?, ?, ?, CAST(? AS jsonb),"
-            + " CAST(? AS jsonb), ?, 1, ?, ?, ?)",
+        "INSERT INTO argos.topology_maps (id, name, description, scope, layout, annotations,"
+            + " layout_mode, version, created_at, updated_at, updated_by) VALUES (?, ?, ?,"
+            + " CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?, 1, ?, ?, ?)",
         id,
         name,
         description,
         scopeJson,
         layoutJson,
+        annotationsJson,
         layoutMode,
         at,
         at,
@@ -126,17 +132,20 @@ public class TopologyMapRepository {
       @Nullable String description,
       String scopeJson,
       String layoutJson,
+      String annotationsJson,
       String layoutMode,
       @Nullable UUID userId,
       Instant now) {
     return jdbc.update(
             "UPDATE argos.topology_maps SET name = ?, description = ?, scope = CAST(? AS jsonb),"
-                + " layout = CAST(? AS jsonb), layout_mode = ?, version = version + 1,"
-                + " updated_at = ?, updated_by = ? WHERE id = ? AND version = ?",
+                + " layout = CAST(? AS jsonb), annotations = CAST(? AS jsonb), layout_mode = ?,"
+                + " version = version + 1, updated_at = ?, updated_by = ? WHERE id = ? AND"
+                + " version = ?",
             name,
             description,
             scopeJson,
             layoutJson,
+            annotationsJson,
             layoutMode,
             Timestamp.from(now),
             userId,
@@ -162,6 +171,7 @@ public class TopologyMapRepository {
         rs.getString("description"),
         rs.getString("scope"),
         rs.getString("layout"),
+        rs.getString("annotations"),
         rs.getString("layout_mode"),
         rs.getInt("version"),
         rs.getTimestamp("created_at").toInstant(),

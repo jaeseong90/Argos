@@ -206,6 +206,8 @@ function ReportView({ report, listHref }: { readonly report: Report; readonly li
         </div>
       )}
 
+      {body.network === null ? null : <NetworkSection network={body.network} />}
+
       <div className="report-grid">
         <AlertsCard body={body} />
         <DeploysCard body={body} />
@@ -670,6 +672,126 @@ function AlertsCard({ body }: { readonly body: ReportBody }) {
           </tbody>
         </table>
       )}
+    </Card>
+  );
+}
+
+/**
+ * Network availability and link utilisation (docs/26 §3.1.7, ADR-0011 C-327): in the reports of
+ * all applications only; device and interface names are collected strings (SafeText).
+ */
+function NetworkSection({ network }: { readonly network: NonNullable<ReportBody['network']> }) {
+  const { t } = useTranslation(['common', 'reports']);
+  return (
+    <Card
+      title={t('reports:network.title')}
+      description={t('reports:network.hint')}
+      data-testid="report-network"
+    >
+      <dl className="report-network-figures">
+        <div>
+          <dt>{t('reports:network.devices')}</dt>
+          <dd data-testid="report-network-devices">
+            <ValueText value={network.devices} unit="count" />
+          </dd>
+        </div>
+        <div>
+          <dt>{t('reports:network.deviceAvailability')}</dt>
+          <dd data-testid="report-network-availability">
+            <ValueText value={network.device_availability ?? null} unit="ratio" />
+          </dd>
+        </div>
+        <div>
+          <dt>{t('reports:network.criticalLinks')}</dt>
+          <dd>
+            <ValueText value={network.critical_links} unit="count" />
+          </dd>
+        </div>
+        <div>
+          <dt>{t('reports:network.linkAvailability')}</dt>
+          <dd data-testid="report-network-link-availability">
+            <ValueText value={network.critical_link_availability ?? null} unit="ratio" />
+          </dd>
+        </div>
+        <div>
+          <dt>{t('reports:network.downs')}</dt>
+          <dd data-testid="report-network-downs">
+            <ValueText value={network.device_downs} unit="count" />
+          </dd>
+        </div>
+      </dl>
+      <div className="report-grid">
+        <table className="report-table" data-testid="report-network-lowest">
+          <caption>{t('reports:network.lowest')}</caption>
+          <thead>
+            <tr>
+              <th>{t('reports:network.device')}</th>
+              <th className="report-num">{t('reports:network.availability')}</th>
+              <th className="report-num">{t('reports:network.downCount')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {network.lowest_availability.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="report-muted">
+                  {t('reports:top.none')}
+                </td>
+              </tr>
+            ) : (
+              network.lowest_availability.map((d) => (
+                <tr key={d.entity_id}>
+                  <td className="report-name">
+                    <Link to={`/network/devices/${encodeURIComponent(d.entity_id)}`}>
+                      <SafeText value={d.name} />
+                    </Link>
+                  </td>
+                  <td className="report-num">
+                    <ValueText value={d.availability ?? null} unit="ratio" />
+                  </td>
+                  <td className="report-num">
+                    <ValueText value={d.downs} unit="count" />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+        <table className="report-table" data-testid="report-network-links">
+          <caption>{t('reports:network.busiest')}</caption>
+          <thead>
+            <tr>
+              <th>{t('reports:network.link')}</th>
+              <th className="report-num">{t('reports:network.peak')}</th>
+              <th className="report-num">{t('reports:network.average')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {network.top_utilization.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="report-muted">
+                  {t('reports:top.none')}
+                </td>
+              </tr>
+            ) : (
+              network.top_utilization.map((l) => (
+                <tr key={l.entity_id}>
+                  <td className="report-name">
+                    <Link to={`/network/interfaces/${encodeURIComponent(l.entity_id)}`}>
+                      <SafeText value={l.device} /> <SafeText value={l.name} />
+                    </Link>
+                  </td>
+                  <td className="report-num">
+                    <ValueText value={l.max_utilization ?? null} unit="percent" />
+                  </td>
+                  <td className="report-num">
+                    <ValueText value={l.avg_utilization ?? null} unit="percent" />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

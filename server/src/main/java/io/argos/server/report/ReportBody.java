@@ -38,6 +38,8 @@ import org.jspecify.annotations.Nullable;
  * @param alerts the alerts of the period
  * @param deploys the deploy markers of the period, newest first, at most 50
  * @param notes what the figures could not cover
+ * @param network the network availability and link utilisation of the period (all-applications
+ *     reports with network devices; docs/26 3.1.7, ADR-0011 C-325), or null
  */
 @Schema(name = "ReportBody")
 public record ReportBody(
@@ -56,7 +58,8 @@ public record ReportBody(
     @JsonProperty("top_hosts") List<HostRow> topHosts,
     Alerts alerts,
     List<Deploy> deploys,
-    Notes notes) {
+    Notes notes,
+    @Nullable Network network) {
 
   /** The current snapshot version. */
   public static final int SCHEMA_VERSION = 1;
@@ -72,6 +75,131 @@ public record ReportBody(
     topHosts = List.copyOf(topHosts);
     deploys = List.copyOf(deploys);
   }
+
+  /** A snapshot without the network section. */
+  public ReportBody(
+      int schemaVersion,
+      String kind,
+      Scope scope,
+      Period period,
+      Period previous,
+      String transactionKind,
+      Kpis kpis,
+      Trend trend,
+      List<AppRow> apps,
+      List<ServiceRow> topServices,
+      List<SqlRow> topSql,
+      List<ErrorRow> topErrors,
+      List<HostRow> topHosts,
+      Alerts alerts,
+      List<Deploy> deploys,
+      Notes notes) {
+    this(
+        schemaVersion,
+        kind,
+        scope,
+        period,
+        previous,
+        transactionKind,
+        kpis,
+        trend,
+        apps,
+        topServices,
+        topSql,
+        topErrors,
+        topHosts,
+        alerts,
+        deploys,
+        notes,
+        null);
+  }
+
+  /** The snapshot with a network section. */
+  public ReportBody withNetwork(@Nullable Network value) {
+    return new ReportBody(
+        schemaVersion,
+        kind,
+        scope,
+        period,
+        previous,
+        transactionKind,
+        kpis,
+        trend,
+        apps,
+        topServices,
+        topSql,
+        topErrors,
+        topHosts,
+        alerts,
+        deploys,
+        notes,
+        value);
+  }
+
+  /**
+   * The network section (docs/26 3.1.7, ADR-0011 C-325): every network device, because an
+   * all-applications report is only for users that see every device (PD-5).
+   *
+   * @param devices the network devices
+   * @param deviceAvailability the mean availability of the devices with data (1 - the average of
+   *     {@code snmp_device_down}), 0.0 to 1.0, or null
+   * @param criticalLinks the critical interfaces
+   * @param criticalLinkAvailability the mean availability of the critical interfaces with data (1 -
+   *     the average of {@code snmp_if_link_down}), or null
+   * @param deviceDowns the device down events of the period
+   * @param lowestAvailability the devices with the lowest availability, at most 5
+   * @param topUtilization the interfaces with the highest utilisation, at most 5
+   * @param mostDowns the devices that went down most often, at most 5
+   */
+  @Schema(name = "ReportNetwork")
+  public record Network(
+      int devices,
+      @JsonProperty("device_availability") @Nullable Double deviceAvailability,
+      @JsonProperty("critical_links") int criticalLinks,
+      @JsonProperty("critical_link_availability") @Nullable Double criticalLinkAvailability,
+      @JsonProperty("device_downs") long deviceDowns,
+      @JsonProperty("lowest_availability") List<NetworkDevice> lowestAvailability,
+      @JsonProperty("top_utilization") List<NetworkLink> topUtilization,
+      @JsonProperty("most_downs") List<NetworkDevice> mostDowns) {
+
+    public Network {
+      lowestAvailability = List.copyOf(lowestAvailability);
+      topUtilization = List.copyOf(topUtilization);
+      mostDowns = List.copyOf(mostDowns);
+    }
+  }
+
+  /**
+   * A device of the network section.
+   *
+   * @param entityId the NETWORK_DEVICE entity
+   * @param name its name
+   * @param availability its availability of the period, or null
+   * @param downs its down events of the period
+   */
+  @Schema(name = "ReportNetworkDevice")
+  public record NetworkDevice(
+      @JsonProperty("entity_id") String entityId,
+      @ArgosUntrusted String name,
+      @Nullable Double availability,
+      long downs) {}
+
+  /**
+   * An interface of the network section.
+   *
+   * @param entityId the NETWORK_INTERFACE entity
+   * @param device its device's name
+   * @param name the interface name
+   * @param maxUtilization the highest utilisation of the period, percent
+   * @param avgUtilization the average utilisation, percent (the larger direction)
+   */
+  @Schema(name = "ReportNetworkLink")
+  public record NetworkLink(
+      @JsonProperty("entity_id") String entityId,
+      @ArgosUntrusted String device,
+      @ArgosUntrusted String name,
+      @JsonProperty("max_utilization") @Nullable Double maxUtilization,
+      @JsonProperty("avg_utilization") @Nullable Double avgUtilization) {}
 
   /**
    * What a report covers.

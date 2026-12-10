@@ -16,6 +16,7 @@ import { DataTable, type DataTableColumn, type SortSpec } from '../../../compone
 import type { ApiErrorInfo } from '../../../components/ErrorState';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
+import { previousTableColumns, type PreviousCell } from '../analysis/DetailBlocks';
 
 import {
   engineColumnUnit,
@@ -54,6 +55,11 @@ export interface QueryMetricsTableProps {
   readonly onRetry?: () => void;
   /** The window had more statements than the top 200 (the Other row carries them). */
   readonly truncated?: boolean;
+  /**
+   * The change of each listed query against the previous period of the same length (docs/26
+   * §2.2): adds the share change and average latency change columns.
+   */
+  readonly previous?: ReadonlyMap<string, PreviousCell> | null;
 }
 
 export function QueryMetricsTable({
@@ -68,6 +74,7 @@ export function QueryMetricsTable({
   error = null,
   onRetry,
   truncated = false,
+  previous = null,
 }: QueryMetricsTableProps) {
   const { t } = useTranslation(['common', 'dbm']);
   const format = useFormat();
@@ -187,6 +194,12 @@ export function QueryMetricsTable({
       align: 'end',
       hideable: true,
     },
+    ...(previous === null
+      ? []
+      : previousTableColumns<QueryMetricView>(previous, {
+          share: t('dbm:analysis.detail.shareChange'),
+          avg: t('dbm:analysis.detail.avgChange'),
+        })),
     ...engine.map((column): DataTableColumn<QueryMetricView> => ({
       id: column,
       header: t(`dbm:queries.engine.${column}`),

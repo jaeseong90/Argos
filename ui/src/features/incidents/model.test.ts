@@ -63,8 +63,9 @@ describe('T-UI-110 incident model', () => {
       entry('alert', 'y'),
       entry('event'),
       entry('odd'),
+      entry('database', 'deadlock'),
     ];
-    expect(filterTimeline(entries, new Set())).toHaveLength(5);
+    expect(filterTimeline(entries, new Set())).toHaveLength(6);
     expect(filterTimeline(entries, new Set(['alert'] as const)).map((e) => e.kind)).toEqual([
       'x',
       'y',
@@ -77,6 +78,7 @@ describe('T-UI-110 incident model', () => {
       event: 1,
       command: 0,
       evidence: 0,
+      database: 1,
     });
   });
 

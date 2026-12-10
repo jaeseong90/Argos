@@ -93,6 +93,11 @@ export const RUNNING_OWNERS: ReadonlySet<string> = new Set([
   'C-306',
   // The topology and facility views (ADR-0011 C-322): required/topology.yaml and facility.yaml.
   'C-322',
+  // The database monitoring area (ADR-0011 C-326): required/dbm-area.yaml on the same monitored
+  // PostgreSQL target.
+  'C-326',
+  // The network area (ADR-0011 C-327): required/network-area.yaml on the stack's SNMP devices.
+  'C-327',
 ]);
 
 export const RequiredItem = z

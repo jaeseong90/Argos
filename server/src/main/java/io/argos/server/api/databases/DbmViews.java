@@ -49,7 +49,113 @@ public final class DbmViews {
           @Nullable Instant roleChangedAt,
       @Schema(description = "The cluster entity the instance is a member of (unsigned decimal)")
           @JsonProperty("cluster_entity_id")
-          @Nullable String clusterEntityId) {}
+          @Nullable String clusterEntityId,
+      @Schema(
+              description =
+                  "The status of the database list (docs/26 section 2.1.1, ADR-0011 C-326): the"
+                      + " highest severity of its firing alerts, else collection_failed (collection"
+                      + " stopped), warning (reduced collection) or ok",
+              allowableValues = {"critical", "warning", "ok", "collection_failed"})
+          @Nullable String status,
+      @Schema(
+              description = "The highest severity of its firing alerts, or null",
+              allowableValues = {"warn", "critical"})
+          @JsonProperty("alert_severity")
+          @Nullable String alertSeverity,
+      @Schema(description = "Its firing or acknowledged alerts") @JsonProperty("alerts_firing")
+          int alertsFiring,
+      @Schema(description = "The alert event of the most severe firing alert, or null")
+          @JsonProperty("alert_event_id")
+          @Nullable String alertEventId,
+      @Schema(description = "The longest running statement now (newest point within 60 s)")
+          @JsonProperty("longest_running_seconds")
+          @Nullable Double longestRunningSeconds,
+      @Schema(description = "The longest blocking now (newest point within 60 s)")
+          @JsonProperty("longest_blocking_seconds")
+          @Nullable Double longestBlockingSeconds,
+      @Schema(description = "The largest replication lag of its replicas (newest within 15 min)")
+          @JsonProperty("replication_lag_seconds")
+          @Nullable Double replicationLagSeconds,
+      @Schema(description = "Average active sessions over the range in 24 steps (null: no sample)")
+          @JsonProperty("load_trend")
+          List<@Nullable Double> loadTrend) {
+
+    /** The list columns without the area additions (ADR-0011 C-306, C-323). */
+    public Summary(
+        String entityId,
+        @Nullable Double load,
+        Map<String, Double> loadByWaitGroup,
+        @Nullable Double avgLatencyMs,
+        @Nullable Double callsPerSecond,
+        @Nullable Double blockedRatio,
+        @Nullable Double connectionsUsed,
+        @Nullable Double connectionsMax,
+        @Nullable Double connectionUsage,
+        String collectionStatus,
+        int callingServices,
+        @Nullable String replicationRole,
+        @Nullable Instant roleChangedAt,
+        @Nullable String clusterEntityId) {
+      this(
+          entityId,
+          load,
+          loadByWaitGroup,
+          avgLatencyMs,
+          callsPerSecond,
+          blockedRatio,
+          connectionsUsed,
+          connectionsMax,
+          connectionUsage,
+          collectionStatus,
+          callingServices,
+          replicationRole,
+          roleChangedAt,
+          clusterEntityId,
+          null,
+          null,
+          0,
+          null,
+          null,
+          null,
+          null,
+          List.of());
+    }
+
+    /** This row with the area columns (DbmFleetQueries#enrich, ADR-0011 C-326). */
+    public Summary withArea(
+        String status,
+        @Nullable String alertSeverity,
+        int alertsFiring,
+        @Nullable String alertEventId,
+        @Nullable Double longestRunningSeconds,
+        @Nullable Double longestBlockingSeconds,
+        @Nullable Double replicationLagSeconds,
+        List<@Nullable Double> loadTrend) {
+      return new Summary(
+          entityId,
+          load,
+          loadByWaitGroup,
+          avgLatencyMs,
+          callsPerSecond,
+          blockedRatio,
+          connectionsUsed,
+          connectionsMax,
+          connectionUsage,
+          collectionStatus,
+          callingServices,
+          replicationRole,
+          roleChangedAt,
+          clusterEntityId,
+          status,
+          alertSeverity,
+          alertsFiring,
+          alertEventId,
+          longestRunningSeconds,
+          longestBlockingSeconds,
+          replicationLagSeconds,
+          loadTrend);
+    }
+  }
 
   /** One member of a cluster (ADR-0011 C-323). */
   @Schema(name = "DbmClusterMember")
@@ -471,7 +577,51 @@ public final class DbmViews {
                       + " max_allocated_storage_bytes, storage_autoscaling"
                       + " (collected names, text only)")
           @ArgosUntrusted
-          Map<String, Object> detail) {}
+          Map<String, Object> detail,
+      @Schema(
+              description =
+                  "When the recommendation monitor (every 5 minutes) first found it, this"
+                      + " occurrence (docs/26 section 2.6); null when it was found by this read"
+                      + " and the monitor has not stored it yet")
+          @JsonProperty("first_seen")
+          @Nullable Instant firstSeen,
+      @Schema(description = "The last monitor run that found it; null as first_seen")
+          @JsonProperty("last_seen")
+          @Nullable Instant lastSeen,
+      @Schema(
+              description =
+                  "open: found by the last evaluation; resolved: the monitor no longer finds it"
+                      + " (kept 90 days)",
+              allowableValues = {"open", "resolved"})
+          @Nullable String state,
+      @Schema(description = "When the monitor no longer found it; null while open")
+          @JsonProperty("resolved_at")
+          @Nullable Instant resolvedAt) {
+
+    /** A recommendation as computed, without the stored times (state open). */
+    public Recommendation(
+        String kind,
+        String severity,
+        @Nullable String database,
+        @Nullable String schema,
+        @Nullable String table,
+        @Nullable String index,
+        @Nullable String signature,
+        @Nullable String text,
+        Map<String, Object> detail) {
+      this(
+          kind, severity, database, schema, table, index, signature, text, detail, null, null,
+          "open", null);
+    }
+
+    /** This recommendation with the stored times of its occurrence. */
+    public Recommendation withStored(
+        @Nullable Instant first, @Nullable Instant last, String st, @Nullable Instant resolved) {
+      return new Recommendation(
+          kind, severity, database, schema, table, index, signature, text, detail, first, last, st,
+          resolved);
+    }
+  }
 
   /** An application calling the database. */
   @Schema(name = "DbmCallingService")

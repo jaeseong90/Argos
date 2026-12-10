@@ -24,18 +24,20 @@ import {
   type DbmProcedure,
   type DbmRange,
 } from '../../../api/dbm';
+import { getDbmQueriesPrevious, useDbmAnalysisRead } from '../../../api/dbmAnalysis';
 import { TimeSeriesChart } from '../../../charts/TimeSeriesChart';
 import { Card } from '../../../components/Card';
 import { SafeText } from '../../../components/SafeText';
 import { Segmented } from '../../../components/Segmented';
 import { Select } from '../../../components/Select';
 import { useFormat } from '../../../i18n/format';
+import { previousColumns } from '../analysis/DetailBlocks';
 
 import { planViewOf, queryRowsOf, textOrNull } from './adapters';
 import { ClampNote, ReadState } from './parts';
 import { PlanTreeView } from './PlanTreeView';
 import { groupKeysOf, QueryGroups } from './QueryGroups';
-import type { QuerySortKey } from './queryMetrics';
+import { OTHER_SIGNATURE, type QuerySortKey } from './queryMetrics';
 import { QueryMetricsTable } from './QueryMetricsTable';
 import { parseWaitGroup, WAIT_GROUPS, type WaitGroupKey, type WaitLoad } from './waitGroups';
 import { WaitLoadChart } from './WaitLoadChart';
@@ -53,6 +55,9 @@ const API_SORT: Partial<Record<QuerySortKey, string>> = {
   rows: 'rows',
   errors: 'errors',
 };
+
+/** The statements of the list whose previous period is read (the server's limit). */
+const PREVIOUS_SIGNATURES_MAX = 200;
 
 export function QueriesTab({
   entityId,
@@ -108,6 +113,26 @@ export function QueriesTab({
     [queries.data],
   );
   const hasProcedures = rows.some((r) => r.procedure !== null);
+  // The previous period of the same length for the listed statements (docs/26 §2.2).
+  const signatures = useMemo(
+    () =>
+      rows
+        .filter((r) => r.signature !== OTHER_SIGNATURE)
+        .slice(0, PREVIOUS_SIGNATURES_MAX)
+        .map((r) => r.signature),
+    [rows],
+  );
+  const previous = useDbmAnalysisRead(
+    entityId,
+    'queries-previous',
+    { from: String(range.from), to: String(range.to), sigs: signatures.join(',') },
+    (id, signal) => getDbmQueriesPrevious(id, range, signatures, signal),
+    signatures.length > 0 && !(groupKeys.length > 0 && !byProcedure),
+  );
+  const previousCells = useMemo(
+    () => (previous.data === undefined ? null : previousColumns(rows, previous.data.data)),
+    [rows, previous.data],
+  );
   // SQL Server keeps statistics per stored procedure, function and trigger as a whole module.
   const moduleStats = vendor === 'sqlserver';
   const grouped = groupKeys.length > 0 && !byProcedure;
@@ -204,6 +229,7 @@ export function QueriesTab({
               byProcedure={byProcedure}
               queryHref={queryHref}
               truncated={queries.data?.truncated ?? false}
+              previous={previousCells}
             />
           )}
         </ReadState>

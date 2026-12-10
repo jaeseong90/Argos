@@ -10,10 +10,16 @@ import type { ComponentType } from 'react';
 
 import {
   AdminNetworkQ,
+  networkDevicesRedirect,
   NetworkDeviceQ,
+  NetworkEventsQ,
   NetworkInterfaceQ,
+  NetworkInterfacesQ,
   NetworkListQ,
+  NetworkOverviewQ,
+  NetworkPerformanceQ,
   NetworkTrapsQ,
+  networkTrapsRedirect,
 } from '../state/networkUrlState';
 import type { Permission } from '../state/permissions';
 import {
@@ -35,7 +41,12 @@ import {
   DatabaseQ,
   DatabaseQueryQ,
   DatabaseSampleQ,
+  DatabasesLiveQ,
   DatabasesQ,
+  DatabasesQueriesQ,
+  DatabasesAnalysisQ,
+  DatabasesEventsQ,
+  DatabasesRecommendationsQ,
   ErrorsQ,
   InstanceQ,
   LogsQ,
@@ -115,12 +126,22 @@ export type ScreenLabel =
   | 'incidents'
   | 'incident'
   | 'databases'
+  | 'databaseLive'
+  | 'databaseQueries'
+  | 'databaseEvents'
+  | 'databaseAnalysis'
+  | 'databaseRecommendations'
   | 'database'
   | 'databaseQuery'
   | 'databaseSample'
   | 'metrics'
   | 'adminIntegrations'
   | 'network'
+  | 'networkOverview'
+  | 'networkDevices'
+  | 'networkInterfaces'
+  | 'networkEvents'
+  | 'networkPerformance'
   | 'networkDevice'
   | 'networkInterface'
   | 'networkTraps'
@@ -179,6 +200,11 @@ export interface ScreenDef {
    * this line; without it the route shows the placeholder (route-pending).
    */
   readonly load?: () => Promise<ComponentType>;
+  /**
+   * An earlier address of the screen that now lives elsewhere (docs/26 §3.1, ADR-0011 C-327): the
+   * target path with its query for a URL that should go on, or null to open this screen.
+   */
+  readonly redirect?: (url: URL) => string | null;
 }
 
 export const SCREENS: readonly ScreenDef[] = [
@@ -645,9 +671,10 @@ export const SCREENS: readonly ScreenDef[] = [
     unusedControls: NO_SCOPE,
     load: () => import('../features/auth/AccountPage').then((m) => m.AccountPage),
   },
-  // The Databases area (ADR-0011 C-293, C-295 (5)): the list of the database instances the user
-  // may see (discovered from the agents' connections and registered for monitoring) and one
-  // database's summary (stage 2 adds the DBM tabs, docs/21 §8). Not time-bound in stage 1.
+  // The Databases area (ADR-0011 C-293, C-295 (5), docs/26 §2.1 C-326): the overview (status
+  // band, load of the most loaded databases, recent changes and the list of the database
+  // instances the user may see, on the global time range), the live sessions of every database,
+  // the queries of every database, then one database's screens (the DBM tabs, docs/21 §8).
   {
     id: 'databases',
     path: 'databases',
@@ -657,9 +684,88 @@ export const SCREENS: readonly ScreenDef[] = [
     area: 'databases',
     menu: true,
     permission: 'view',
-    owner: 'C-295 (5)',
-    unusedControls: ['time', 'kind'],
+    owner: 'C-326',
+    unusedControls: ['kind'],
     load: () => import('../features/databases/DatabasesPage').then((m) => m.DatabasesPage),
+  },
+  {
+    id: 'databases-live',
+    path: 'databases/live',
+    scope: 'global',
+    label: 'databaseLive',
+    schema: DatabasesLiveQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-326',
+    // "Now" with a 10-second refresh, or a past point of its own (not the time range).
+    unusedControls: ['time', 'kind'],
+    load: () =>
+      import('../features/databases/area/DatabasesLivePage').then((m) => m.DatabasesLivePage),
+  },
+  {
+    id: 'databases-queries',
+    path: 'databases/queries',
+    scope: 'global',
+    label: 'databaseQueries',
+    schema: DatabasesQueriesQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-326',
+    unusedControls: ['kind'],
+    load: () =>
+      import('../features/databases/area/DatabasesQueriesPage').then((m) => m.DatabasesQueriesPage),
+  },
+  // DB-ANALYSIS: databases-events, databases-analysis, databases-recommendations (docs/26 2.1 order)
+  {
+    id: 'databases-events',
+    path: 'databases/events',
+    scope: 'global',
+    label: 'databaseEvents',
+    schema: DatabasesEventsQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-326',
+    unusedControls: ['kind'],
+    load: () =>
+      import('../features/databases/analysis/DatabasesEventsPage').then(
+        (m) => m.DatabasesEventsPage,
+      ),
+  },
+  {
+    id: 'databases-analysis',
+    path: 'databases/analysis',
+    scope: 'global',
+    label: 'databaseAnalysis',
+    schema: DatabasesAnalysisQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-326',
+    unusedControls: ['kind'],
+    load: () =>
+      import('../features/databases/analysis/DatabasesAnalysisPage').then(
+        (m) => m.DatabasesAnalysisPage,
+      ),
+  },
+  {
+    id: 'databases-recommendations',
+    path: 'databases/recommendations',
+    scope: 'global',
+    label: 'databaseRecommendations',
+    schema: DatabasesRecommendationsQ,
+    area: 'databases',
+    menu: true,
+    permission: 'view',
+    owner: 'C-326',
+    // The stored state of the newest evaluation (every 5 minutes): not a time range.
+    unusedControls: ['time', 'kind'],
+    load: () =>
+      import('../features/databases/analysis/DatabasesRecommendationsPage').then(
+        (m) => m.DatabasesRecommendationsPage,
+      ),
   },
   {
     id: 'database',
@@ -705,20 +811,50 @@ export const SCREENS: readonly ScreenDef[] = [
     load: () =>
       import('../features/databases/dbm/DatabaseSamplePage').then((m) => m.DatabaseSamplePage),
   },
-  // The Infrastructure area: network devices over SNMP (docs/24 §12, ADR-0011 C-307).
+  // The Infrastructure area: network devices over SNMP (docs/24 §12, ADR-0011 C-307), with the
+  // menu of docs/26 §3.1 (ADR-0011 C-327): overview, devices, interfaces, topology, events, server
+  // rooms, performance. The overview takes `/network`; an earlier device list address
+  // (`/network?state=…`) goes on to `/network/devices` with its query.
   {
     id: 'network',
     path: 'network',
     scope: 'global',
-    label: 'network',
+    label: 'networkOverview',
+    schema: NetworkOverviewQ,
+    area: 'infrastructure',
+    menu: true,
+    permission: 'view',
+    owner: 'C-327',
+    // The current state (15-second refresh); environments are not a device notion.
+    unusedControls: ['time', 'kind', 'env'],
+    redirect: networkDevicesRedirect,
+    load: () => import('../features/network/OverviewPage').then((m) => m.NetworkOverviewPage),
+  },
+  {
+    id: 'network-devices',
+    path: 'network/devices',
+    scope: 'global',
+    label: 'networkDevices',
     schema: NetworkListQ,
     area: 'infrastructure',
     menu: true,
     permission: 'view',
-    owner: 'C-307',
-    // The device list is the current state (15-second refresh); environments are not a device notion.
+    owner: 'C-327',
     unusedControls: ['time', 'kind', 'env'],
     load: () => import('../features/network/NetworkListPage').then((m) => m.NetworkListPage),
+  },
+  {
+    id: 'network-interfaces',
+    path: 'network/interfaces',
+    scope: 'global',
+    label: 'networkInterfaces',
+    schema: NetworkInterfacesQ,
+    area: 'infrastructure',
+    menu: true,
+    permission: 'view',
+    owner: 'C-327',
+    unusedControls: ['time', 'kind', 'env'],
+    load: () => import('../features/network/InterfacesPage').then((m) => m.NetworkInterfacesPage),
   },
   {
     id: 'network-device',
@@ -761,7 +897,9 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-307',
     unusedControls: ['env', 'kind'],
     live: true,
-    load: () => import('../features/network/TrapsPage').then((m) => m.TrapsPage),
+    // The traps joined the events screen (docs/26 §3.1.5): the address goes on to its trap view.
+    redirect: networkTrapsRedirect,
+    load: () => import('../features/network/EventsPage').then((m) => m.NetworkEventsPage),
   },
   {
     id: 'network-profiles',
@@ -776,8 +914,8 @@ export const SCREENS: readonly ScreenDef[] = [
     unusedControls: NO_SCOPE,
     load: () => import('../features/network/ProfilesPage').then((m) => m.ProfilesPage),
   },
-  // Topology map and facility views (docs/25 §5, ADR-0011 C-322): tabs of the Network screen (no
-  // menu line of their own, the 1366 × 768 menu rule of C-307 NDM-UI (1)). The current state with a
+  // Topology map and facility views (docs/25 §5, ADR-0011 C-322): menu items of the Network area
+  // since the menu shows the current area only (docs/26 §1, C-325). The current state with a
   // 15-second refresh: no time range, environment or kind.
   {
     id: 'network-topology',
@@ -786,7 +924,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkTopology',
     schema: TopologyQ,
     area: 'infrastructure',
-    menu: false,
+    menu: true,
     permission: 'view',
     owner: 'C-322',
     unusedControls: NO_SCOPE,
@@ -805,6 +943,22 @@ export const SCREENS: readonly ScreenDef[] = [
     unusedControls: NO_SCOPE,
     load: () => import('../features/topology/TopologyPage').then((m) => m.TopologyPage),
   },
+  // Events across the devices (docs/26 §3.1.5): state events, traps and network alerts in one
+  // stream over the global range (at most 30 days).
+  {
+    id: 'network-events',
+    path: 'network/events',
+    scope: 'global',
+    label: 'networkEvents',
+    schema: NetworkEventsQ,
+    area: 'infrastructure',
+    menu: true,
+    permission: 'view',
+    owner: 'C-327',
+    unusedControls: ['env', 'kind'],
+    live: true,
+    load: () => import('../features/network/EventsPage').then((m) => m.NetworkEventsPage),
+  },
   {
     id: 'network-facility',
     path: 'network/facility',
@@ -812,7 +966,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkFacility',
     schema: FacilityQ,
     area: 'infrastructure',
-    menu: false,
+    menu: true,
     permission: 'view',
     owner: 'C-322',
     unusedControls: NO_SCOPE,
@@ -843,6 +997,20 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-322',
     unusedControls: NO_SCOPE,
     load: () => import('../features/facility/RackPage').then((m) => m.RackPage),
+  },
+  // Rankings and capacity over the global range (docs/26 §3.1.7).
+  {
+    id: 'network-performance',
+    path: 'network/performance',
+    scope: 'global',
+    label: 'networkPerformance',
+    schema: NetworkPerformanceQ,
+    area: 'infrastructure',
+    menu: true,
+    permission: 'view',
+    owner: 'C-327',
+    unusedControls: ['env', 'kind'],
+    load: () => import('../features/network/PerformancePage').then((m) => m.NetworkPerformancePage),
   },
   // Application screens (AppLayout, /apps/:appId/...).
   {

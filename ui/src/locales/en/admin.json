@@ -1068,6 +1068,7 @@
       "incident": "Incident",
       "slo": "SLO",
       "topology_map": "Topology map",
+      "manual_link": "Manual topology link",
       "facility_site": "Site",
       "facility_room": "Equipment room",
       "facility_rack": "Rack",

@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// One rack (`/network/facility/racks/:rackId`, docs/25 §3.2, §3.3, ADR-0011 C-322): where it is
-// (site / room links), its elevation (both faces, or one), the selected item's panel (what it is
-// monitored as, units, side, key figures, notes, the ports of a network device) and, for operators,
-// the editor: mount equipment (search) or a labelled item, drag an item by units (saved at once
-// with its version), item and rack settings, remove. Refreshes every 15 seconds; a failed refresh
-// keeps the last data under a stale band.
+// One rack (`/network/facility/racks/:rackId`, docs/25 §3.2, §3.3, docs/26 4.6, ADR-0011 C-322,
+// C-328): where it is (site / room links), its elevation (both faces, or one), the selected item's
+// panel (what it is monitored as, units, side, key figures, notes, the ports of a network device)
+// and, for operators, the edit session (RackEditor: device types, unplaced equipment, mount by
+// search, move, resize, remove; one batch per save) and the rack's own settings (saved at once).
+// Refreshes every 15 seconds; a failed refresh keeps the last data under a stale band.
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { listEntities } from '../../api/entities';
 import { errorInfo, isApiError } from '../../api/errors';
 import {
-  createFacilityItem,
-  deleteFacilityItem,
   deleteFacilityRack,
   facilityKeys,
-  updateFacilityItem,
   updateFacilityRack,
   useFacilityRack,
   type FacilityRack,
@@ -27,7 +24,6 @@ import { listNetworkDevices, useNetworkInterfaces } from '../../api/network';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { LoadingState } from '../../components/LoadingState';
-import { Notice } from '../../components/Notice';
 import { PageHeader } from '../../components/PageHeader';
 import { SafeText } from '../../components/SafeText';
 import { Segmented } from '../../components/Segmented';
@@ -38,15 +34,17 @@ import { FacilityRackQ, RACK_FACES, VIEW_UUID } from '../../state/viewsUrlState'
 import { NetworkSections } from '../network/NetworkSections';
 import { FACILITY_PATH, facilityRoomPath } from '../network/paths';
 
-import { FacilityForm, type EntityChoice, type FormValues } from './FacilityForm';
+import { foundOf } from './FacilityFind';
+import { FacilityForm, type EntityChoice } from './FacilityForm';
 import { HealthMark, ItemPanel } from './FacilityParts';
-import { entityChoiceOf, itemValues, rackValues } from './formValues';
+import { rackValues } from './formValues';
 import { useFigureLabels } from './labels';
 import { healthOf } from './model/floor';
-import { freeStarts, ITEM_KINDS, type RackItem } from './model/rack';
+import type { RackItem } from './model/rack';
 import { toRack } from './model/wire';
 import { toFormOutcome } from './outcome';
 import { PortPanel } from './PortPanel';
+import { RackEditor } from './RackEditor';
 import { RackElevation } from './RackElevation';
 
 import './facility.css';
@@ -113,12 +111,6 @@ function DevicePorts({ entityId }: { readonly entityId: string }) {
     />
   );
 }
-
-type Dialog =
-  | { readonly kind: 'mount' }
-  | { readonly kind: 'item'; readonly item: RackItem }
-  | { readonly kind: 'rack' }
-  | null;
 
 export function RackPage() {
   const { t } = useTranslation(['common', 'topology', 'network']);
@@ -193,104 +185,31 @@ function RackView({
 }) {
   const { t } = useTranslation(['common', 'topology']);
   const format = useFormat();
+  const location = useLocation();
   const figureLabels = useFigureLabels();
   const canEdit = useCan('facility.edit');
   const { state, set } = useUrlState(FacilityRackQ);
   const model = useMemo(() => toRack(rack), [rack]);
   const [editing, setEditing] = useState(false);
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [rackForm, setRackForm] = useState(false);
+  const found = foundOf(location.state);
   const itemId = state.item ?? null;
   const selected = model.items.find((i) => i.id === itemId) ?? null;
-  const unitsText = (item: RackItem): string => {
-    const first = item.uStart;
-    const last = item.uStart + item.uSize - 1;
-    return t('topology:rack.units', { start: first, end: last });
-  };
+  const unitsText = (item: RackItem): string =>
+    t('topology:rack.units', { start: item.uStart, end: item.uStart + item.uSize - 1 });
 
-  const move = async (item: RackItem, uStart: number) => {
-    try {
-      await updateFacilityItem(item.id, {
-        rack_id: rack.id,
-        u_start: uStart,
-        u_size: item.uSize,
-        face: item.face,
-        kind: item.kind,
-        entity_id: item.entity?.id ?? null,
-        label: item.label === null ? null : String(item.label),
-        notes: item.notes === null ? null : String(item.notes),
-        version: item.version,
-      });
-      setNotice('saved');
-    } catch (error) {
-      const outcome = toFormOutcome(error);
-      setNotice(outcome.kind === 'conflict' ? 'conflict' : 'failed');
-    }
-    await onChanged();
-  };
-
-  const itemFields = (forEntity: boolean) => [
-    {
-      key: 'kind',
-      kind: 'select' as const,
-      label: t('topology:facility.form.kind'),
-      options: ITEM_KINDS.map((k) => ({ value: k, label: t(`topology:rack.kind.${k}`) })),
-    },
-    ...(forEntity
-      ? [
-          {
-            key: 'entity_id',
-            kind: 'entity' as const,
-            label: t('topology:facility.form.entity'),
-            search: searchEquipment,
-          },
-        ]
-      : []),
-    { key: 'label', kind: 'text' as const, label: t('topology:facility.form.label'), maxChars: 64 },
-    {
-      key: 'u_start',
-      kind: 'int' as const,
-      label: t('topology:facility.form.uStart'),
-      min: 1,
-      max: rack.u_height,
-    },
-    {
-      key: 'u_size',
-      kind: 'int' as const,
-      label: t('topology:facility.form.uSize'),
-      min: 1,
-      max: 20,
-    },
-    {
-      key: 'face',
-      kind: 'select' as const,
-      label: t('topology:facility.form.face'),
-      options: (['front', 'rear', 'full'] as const).map((f) => ({
-        value: f,
-        label: t(`topology:rack.face.${f}`),
-      })),
-    },
-    {
-      key: 'notes',
-      kind: 'textarea' as const,
-      label: t('topology:facility.form.notes'),
-      maxChars: 256,
-    },
-  ];
-
-  const itemBody = (values: FormValues, version: number | null) => ({
-    rack_id: rack.id,
-    u_start: Number(values.u_start),
-    u_size: Number(values.u_size),
-    face: values.face as 'front' | 'rear' | 'full',
-    kind: values.kind as RackItem['kind'],
-    entity_id: values.entity_id === undefined || values.entity_id === '' ? null : values.entity_id,
-    label: values.label?.trim() === '' ? null : (values.label ?? null),
-    notes: values.notes?.trim() === '' ? null : (values.notes ?? null),
-    version,
-  });
-
-  const firstFree = freeStarts(model.rack, model.items, 'front', 1)[0] ?? 1;
+  const settings = (
+    <button
+      type="button"
+      className="control-button control-button--dense"
+      onClick={() => {
+        setRackForm(true);
+      }}
+      data-testid="facility-rack-settings"
+    >
+      {t('topology:facility.edit.rename')}
+    </button>
+  );
 
   return (
     <div className="facility-rack" data-testid="facility-rack">
@@ -334,184 +253,70 @@ function RackView({
           data-testid="facility-rack-face"
         />
         <span className="topo-toolbar__spacer" />
-        {canEdit ? (
-          editing ? (
-            <>
-              <button
-                type="button"
-                className="control-button"
-                onClick={() => {
-                  setDialog({ kind: 'mount' });
-                }}
-                data-testid="facility-add-item"
-              >
-                {t('topology:facility.edit.addItem')}
-              </button>
-              <button
-                type="button"
-                className="control-button"
-                onClick={() => {
-                  setDialog({ kind: 'rack' });
-                }}
-                data-testid="facility-rack-settings"
-              >
-                {t('topology:facility.edit.rename')}
-              </button>
-              <button
-                type="button"
-                className="control-button control-button--primary"
-                onClick={() => {
-                  setEditing(false);
-                  setNotice(null);
-                }}
-                data-testid="facility-edit-done"
-              >
-                {t('topology:facility.edit.done')}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="control-button"
-              onClick={() => {
-                setEditing(true);
-              }}
-              data-testid="facility-edit"
-            >
-              {t('topology:facility.edit.start')}
-            </button>
-          )
+        {canEdit && !editing ? (
+          <button
+            type="button"
+            className="control-button"
+            onClick={() => {
+              setEditing(true);
+            }}
+            data-testid="facility-edit"
+          >
+            {t('topology:facilityEditor.action.edit')}
+          </button>
         ) : null}
       </div>
-      {editing ? <Notice tone="info">{t('topology:facility.edit.rackHint')}</Notice> : null}
-      {notice === 'conflict' ? (
-        <Notice tone="error" live="assertive" data-testid="facility-conflict">
-          {t('topology:facility.edit.conflict')}
-        </Notice>
-      ) : notice === 'failed' ? (
-        <Notice tone="error" live="assertive" data-testid="facility-failed">
-          {t('topology:facility.edit.failed')}
-        </Notice>
-      ) : notice !== null && notice !== 'saved' ? (
-        <Notice tone="warn" live="polite" data-testid="facility-refused">
-          {notice}
-        </Notice>
-      ) : null}
-      <div className="facility-body facility-body--room">
-        <div className="facility-card">
-          <RackElevation
-            rack={model.rack}
-            items={model.items}
-            faces={state.face}
-            selectedId={itemId}
-            onSelect={(item) => {
-              set({ item: item.id }, { replace: true });
-            }}
-            editable={editing}
-            onMove={(item, uStart) => {
-              void move(item, uStart);
-            }}
-            onRefused={(reason) => {
-              setNotice(t(`topology:facility.edit.refused.${reason}`));
-            }}
-            figureLabels={figureLabels}
-          />
-        </div>
-        <aside className="facility-card" aria-label={t('topology:facility.item.title')}>
-          {selected === null ? (
-            <p className="ndm-muted">{t('topology:facility.item.none')}</p>
-          ) : (
-            <ItemPanel
-              item={selected}
-              units={unitsText(selected)}
-              ports={
-                selected.entity !== null && selected.entity.kind === 'network_device' ? (
-                  <DevicePorts entityId={selected.entity.id} />
-                ) : null
-              }
-              actions={
-                editing && !selected.hidden ? (
-                  <button
-                    type="button"
-                    className="control-button"
-                    onClick={() => {
-                      setDialog({ kind: 'item', item: selected });
-                    }}
-                    data-testid="facility-item-settings"
-                  >
-                    {t('topology:facility.edit.rename')}
-                  </button>
-                ) : null
-              }
-            />
-          )}
-        </aside>
-      </div>
-      <FacilityForm
-        open={dialog?.kind === 'mount'}
-        title={t('topology:facility.edit.addItem')}
-        fields={itemFields(true)}
-        initial={{
-          kind: 'device',
-          entity_id: '',
-          label: '',
-          u_start: String(firstFree),
-          u_size: '1',
-          face: 'front',
-          notes: '',
-        }}
-        onSubmit={async (values) => {
-          try {
-            await createFacilityItem(itemBody(values, null));
-            await onChanged();
-            return { kind: 'saved' };
-          } catch (error) {
-            return toFormOutcome(error);
-          }
-        }}
-        onClose={() => {
-          setDialog(null);
-        }}
-        data-testid="facility-item-form"
-      />
-      {dialog?.kind === 'item' ? (
-        <FacilityForm
-          open
-          title={t('topology:facility.edit.rename')}
-          fields={itemFields(dialog.item.entity !== null)}
-          initial={itemValues(dialog.item)}
-          initialEntity={entityChoiceOf(dialog.item.entity)}
-          onSubmit={async (values) => {
-            try {
-              await updateFacilityItem(dialog.item.id, itemBody(values, dialog.item.version));
-              await onChanged();
-              return { kind: 'saved' };
-            } catch (error) {
-              return toFormOutcome(error);
-            }
-          }}
-          onReload={() => {
-            void onChanged();
-          }}
-          deleteText={t('topology:facility.edit.deleteItemConfirm')}
-          onDelete={async () => {
-            try {
-              await deleteFacilityItem(dialog.item.id, dialog.item.version);
-              set({ item: undefined }, { replace: true });
-              await onChanged();
-              return { kind: 'saved' };
-            } catch (error) {
-              return toFormOutcome(error);
-            }
+      {editing ? (
+        <RackEditor
+          rack={rack}
+          faces={state.face}
+          selectedId={itemId}
+          onSelect={(id) => {
+            set({ item: id ?? undefined }, { replace: true });
           }}
           onClose={() => {
-            setDialog(null);
+            setEditing(false);
           }}
-          data-testid="facility-item-form"
+          onSaved={onChanged}
+          figureLabels={figureLabels}
+          search={searchEquipment}
+          settings={settings}
         />
-      ) : null}
+      ) : (
+        <div className="facility-body facility-body--room">
+          <div className="facility-card">
+            <RackElevation
+              rack={model.rack}
+              items={model.items}
+              faces={state.face}
+              selectedId={itemId}
+              foundId={found?.rackId === rack.id ? found.itemId : null}
+              onSelect={(item) => {
+                set({ item: item.id }, { replace: true });
+              }}
+              figureLabels={figureLabels}
+            />
+          </div>
+          <aside className="facility-card" aria-label={t('topology:facility.item.title')}>
+            {selected === null ? (
+              <p className="ndm-muted">{t('topology:facility.item.none')}</p>
+            ) : (
+              <ItemPanel
+                item={selected}
+                units={unitsText(selected)}
+                ports={
+                  selected.entity !== null && selected.entity.kind === 'network_device' ? (
+                    <DevicePorts entityId={selected.entity.id} />
+                  ) : null
+                }
+                actions={null}
+              />
+            )}
+          </aside>
+        </div>
+      )}
       <FacilityForm
-        open={dialog?.kind === 'rack'}
+        open={rackForm}
         title={t('topology:facility.edit.rename')}
         fields={[
           {
@@ -590,7 +395,7 @@ function RackView({
           }
         }}
         onClose={() => {
-          setDialog(null);
+          setRackForm(false);
         }}
         data-testid="facility-rack-form"
       />

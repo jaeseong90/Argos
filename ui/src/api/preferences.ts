@@ -32,6 +32,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   },
   desktop_notify: { enabled: false, min_severity: 'critical' },
   alert_scope: 'all_visible',
+  network_device_views: [],
   updated_at: null,
 };
 

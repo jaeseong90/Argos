@@ -49,7 +49,10 @@ export function NetworkStatusLine() {
       data-collection-errors={summary.collection_errors}
     >
       <span className="overview-network__label">{t('overview:network.label')}</span>
-      <Link to={down > 0 ? '/network?state=down' : '/network'} data-testid="overview-network-link">
+      <Link
+        to={down > 0 ? '/network/devices?state=down' : '/network'}
+        data-testid="overview-network-link"
+      >
         {parts.length === 0
           ? t('overview:network.allUp', { count: summary.devices_total })
           : parts.join(' · ')}

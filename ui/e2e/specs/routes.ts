@@ -85,6 +85,13 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // The Databases area (ADR-0011 C-295 (5)): the database list and one database (a well-formed id
   // that may not exist: the page's not-found state).
   { pattern: '/databases', kind: 'screen', role: 'viewer' },
+  // DB-FLEET (ADR-0011 C-326): live sessions and queries of every database in scope.
+  { pattern: '/databases/live', kind: 'screen', role: 'viewer' },
+  { pattern: '/databases/queries', kind: 'screen', role: 'viewer' },
+  // DB-ANALYSIS (ADR-0011 C-326): changes, analysis and recommendations of every database in scope.
+  { pattern: '/databases/events', kind: 'screen', role: 'viewer' },
+  { pattern: '/databases/analysis', kind: 'screen', role: 'viewer' },
+  { pattern: '/databases/recommendations', kind: 'screen', role: 'viewer' },
   { pattern: '/databases/:entityId', kind: 'screen', role: 'viewer' },
   // Database monitoring screens (ADR-0011 C-306): one normalized query and one activity sample of
   // a database (well-formed values that may not exist: the pages' not-found states).
@@ -96,6 +103,12 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // Network devices (ADR-0011 C-307): the list, one device and one interface (well-formed entity
   // ids that may not exist: the pages' not-found states), traps, profiles and their administration.
   { pattern: '/network', kind: 'screen', role: 'viewer' },
+  // The network area (ADR-0011 C-327): the device list, every device's interfaces, the merged
+  // events and the performance analysis.
+  { pattern: '/network/devices', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/interfaces', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/events', kind: 'screen', role: 'viewer' },
+  { pattern: '/network/performance', kind: 'screen', role: 'viewer' },
   { pattern: '/network/devices/:entityId', kind: 'screen', role: 'viewer' },
   { pattern: '/network/interfaces/:entityId', kind: 'screen', role: 'viewer' },
   { pattern: '/network/traps', kind: 'screen', role: 'viewer' },

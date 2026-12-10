@@ -202,5 +202,17 @@
     "collection_other": "{{count, number}} devices with collection problems",
     "allUp_one": "{{count, number}} device, no problems",
     "allUp_other": "{{count, number}} devices, no problems"
+  },
+  "database": {
+    "label": "Databases",
+    "critical_one": "{{count, number}} critical",
+    "critical_other": "{{count, number}} critical",
+    "warning_one": "{{count, number}} warning",
+    "warning_other": "{{count, number}} warning",
+    "collection_one": "{{count, number}} with failed collection",
+    "collection_other": "{{count, number}} with failed collection",
+    "allOk_one": "{{count, number}} monitored database, no problems",
+    "allOk_other": "{{count, number}} monitored databases, no problems",
+    "blocking": "longest blocking now {{time}} on"
   }
 }

@@ -575,3 +575,27 @@
     text-decoration: none;
   }
 }
+
+/* The network section (docs/26 §3.1.7): its figures in one row. */
+.report-network-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0 0 var(--space-3);
+}
+
+.report-network-figures dt {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.report-network-figures dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.report-table caption {
+  padding: 0 0 var(--space-1);
+  font-weight: 600;
+  text-align: left;
+}

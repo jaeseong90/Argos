@@ -33,6 +33,7 @@ import { FacilityQ } from '../../state/viewsUrlState';
 import { NetworkSections } from '../network/NetworkSections';
 import { FACILITY_PATH, facilityRoomPath } from '../network/paths';
 
+import { FacilityFind } from './FacilityFind';
 import { FacilityForm, type FormValues } from './FacilityForm';
 import { FacilityImport } from './FacilityImport';
 import { SiteTree, type TreeSite } from './FacilityParts';
@@ -162,6 +163,9 @@ export function FacilityPage() {
         description={t('topology:facility.page.description')}
       />
       <NetworkSections current="facility" />
+      <div className="facility-toolbar">
+        <FacilityFind data-testid="facility-find" />
+      </div>
       {canEdit ? (
         <div className="facility-toolbar">
           <button

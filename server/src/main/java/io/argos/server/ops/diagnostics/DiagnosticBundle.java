@@ -60,6 +60,8 @@ import tools.jackson.databind.node.ObjectNode;
  *       table, busiest partitions, merges, mutations, insert counters);
  *   <li>{@code inventory/instances.json}, {@code inventory/tokens.json}: instances (application,
  *       name, host, versions, status, last heartbeat) and agent tokens (prefix only);
+ *   <li>{@code inventory/dbm_recommendations.json}: the stored database recommendations as counts
+ *       per kind, severity and state (no schema, table, index or query names, docs/26 2.6);
  *   <li>{@code system/info.json}: operating system, JVM, processors, memory, the file systems of
  *       the data, WAL and log directories.
  * </ul>
@@ -398,12 +400,16 @@ public final class DiagnosticBundle {
       texts.put("inventory/instances.json", JSON.writeValueAsBytes(instances));
       List<Map<String, Object>> tokens = db.tokenSummary();
       texts.put("inventory/tokens.json", JSON.writeValueAsBytes(tokens));
+      List<Map<String, Object>> recommendations = db.dbmRecommendationCounts();
+      texts.put("inventory/dbm_recommendations.json", JSON.writeValueAsBytes(recommendations));
       return history.size()
           + " schema versions, "
           + instances.size()
           + " instances, "
           + tokens.size()
-          + " tokens";
+          + " tokens, "
+          + recommendations.size()
+          + " recommendation groups";
     }
   }
 

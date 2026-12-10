@@ -23,10 +23,11 @@ import { useFormat } from '../../../i18n/format';
 import { hrefWithState, useEntityId } from '../../../routes/navigation';
 import { DatabaseSampleQ, SAMPLE_ID_PATTERN } from '../../../state/urlState';
 import { useUrlState } from '../../../state/useUrlState';
+import { SessionAroundPanel } from '../analysis/DetailBlocks';
 
 import { planViewOf, sessionsOf } from './adapters';
 import { ReadState } from './parts';
-import { databaseQueryPath, withParam } from './paths';
+import { databaseQueryPath, databaseSamplePath, withParam } from './paths';
 import { PlanTreeView } from './PlanTreeView';
 import { elapsedMs } from './sessions';
 
@@ -97,7 +98,7 @@ export function DatabaseSamplePage() {
     <section className="database" aria-labelledby="dbm-sample-title" data-testid="dbm-sample-page">
       <Link
         className="db-back"
-        to={withParam(dbHref, 'tab', 'activity')}
+        to={withParam(dbHref, 'tab', 'sessions')}
         data-testid="dbm-sample-back"
       >
         <span className="db-back__icon" aria-hidden="true">
@@ -253,6 +254,18 @@ export function DatabaseSamplePage() {
                     <PlanTreeView plan={view} />
                   </Card>
                 )}
+                <SessionAroundPanel
+                  entityId={entityId}
+                  sessionId={sampleId}
+                  at={at}
+                  sampleHref={(s) =>
+                    withParam(
+                      hrefWithState(databaseSamplePath(entityId, s.session_id), state),
+                      'ts',
+                      String(s.ts),
+                    )
+                  }
+                />
               </div>
             )
           }

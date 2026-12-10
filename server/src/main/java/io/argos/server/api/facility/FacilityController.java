@@ -7,6 +7,7 @@ import io.argos.server.api.error.ErrorCode;
 import io.argos.server.api.openapi.ArgosAudit;
 import io.argos.server.api.openapi.ArgosLimits;
 import io.argos.server.api.openapi.ArgosSource;
+import io.argos.server.api.query.ResponseEnvelope;
 import io.argos.server.audit.Actor;
 import io.argos.server.audit.AuditEvent;
 import io.argos.server.auth.ArgosPrincipal;
@@ -40,7 +41,9 @@ import org.springframework.web.bind.annotation.RestController;
  * Status rolls up from the mounted entities the user may see (SEC-132: a hidden entity is a {@code
  * hidden} item without name, label or status). Viewers read; operators and administrators write
  * (SEC-133, audit {@code FACILITY_CHANGED} and {@code FACILITY_IMPORTED}); every write but create
- * names the {@code version} it read (409 {@code version_conflict}).
+ * names the {@code version} it read (409 {@code version_conflict}). The editor v2 of docs/26
+ * chapter 4 (ADR-0011 C-328) saves an edit session in one batch, lists the unplaced entities and
+ * finds where things are (SEC-135, SEC-136).
  */
 @RestController
 @RequestMapping("/api/v1/facility")
@@ -53,9 +56,14 @@ public class FacilityController {
           + " taken) and version_conflict (version: stale); 404 for an unknown parent.";
 
   private final FacilityService facility;
+  private final FacilityBatchService batches;
+  private final FacilityLookupService lookup;
 
-  public FacilityController(FacilityService facility) {
+  public FacilityController(
+      FacilityService facility, FacilityBatchService batches, FacilityLookupService lookup) {
     this.facility = facility;
+    this.batches = batches;
+    this.lookup = lookup;
   }
 
   // --- reads ---
@@ -134,6 +142,97 @@ public class FacilityController {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("entity", "invalid");
     }
     return Envelope.of(facility.locate(principal(), id));
+  }
+
+  @GetMapping("/unplaced")
+  @RequiresRole(Role.VIEWER)
+  @ArgosLimits(rowsMax = FacilityLookupService.MAX_UNPLACED)
+  @ArgosSource({"postgres:facility_rack_items", "postgres:entities", "memory:ndm_runner"})
+  @Operation(
+      operationId = "facility_unplaced_list",
+      summary = "Entities no rack holds",
+      description =
+          "The monitored network devices, hosts and databases you may see that are mounted in no"
+              + " rack, by name (docs/26 section 4.6): kind (network_device, host or database),"
+              + " q (part of the name or address, at most 64 characters). Pages of 200:"
+              + " meta.next_cursor and truncated when there are more.")
+  public ResponseEnvelope<List<FacilityBatchDtos.Unplaced>> unplaced(
+      @Parameter(schema = @Schema(allowableValues = {"network_device", "host", "database"}))
+          @RequestParam(value = "kind", required = false)
+          @Nullable String kind,
+      @RequestParam(value = "q", required = false) @Nullable String q,
+      @RequestParam(value = "cursor", required = false) @Nullable String cursor) {
+    return lookup.unplaced(principal(), kind, q, cursor);
+  }
+
+  @GetMapping("/search")
+  @RequiresRole(Role.VIEWER)
+  @ArgosLimits(rowsMax = FacilityLookupService.MAX_HITS)
+  @ArgosSource({"postgres:facility_rack_items", "postgres:facility_racks", "postgres:entities"})
+  @Operation(
+      operationId = "facility_search",
+      summary = "Find in the facility",
+      description =
+          "Where things are (docs/26 section 3.1.6): mounted entities you may see whose name or"
+              + " address holds q, items whose label holds q (not items of entities you may not"
+              + " see) and racks whose name holds q, each with its site, room, rack and U. q: 1"
+              + " to 64 characters, case ignored. At most 50.")
+  public Envelope<List<FacilityBatchDtos.SearchHit>> search(
+      @RequestParam(value = "q", required = false) @Nullable String q) {
+    return Envelope.of(lookup.search(principal(), q));
+  }
+
+  // --- batches (edit sessions) ---
+
+  @PostMapping("/rooms/{roomId}/batch")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.FACILITY_CHANGED)
+  @Operation(
+      operationId = "facility_rooms_batch",
+      summary = "Save a floor plan edit session",
+      description =
+          "Every change of an edit session at once (docs/26 section 4.2): room (name, grid,"
+              + " notes and the version read), ops (at most 500: create, update or delete of a"
+              + " rack or a structure with the fields of the single writes; update and delete"
+              + " name id and the version read), dry_run. One transaction, all or nothing. 409"
+              + " version_conflict when anything changed since it was read (details ops[i].version:"
+              + " stale, ops[i].id: gone, room.version: stale; read the room again to see what);"
+              + " then the final layout is checked whatever the order of the ops: 400"
+              + " invalid_request with details ops[i].<field> (outside_grid, overlap, taken,"
+              + " ...), limit_exceeded beyond the limits (ops 500, racks 2,000, structures"
+              + " 2,000); 409 already_exists (room.name: taken). One FACILITY_CHANGED record with"
+              + " the counts.")
+  public Envelope<FacilityBatchDtos.RoomBatchResult> roomBatch(
+      @PathVariable("roomId") String roomId,
+      @RequestBody(required = false) FacilityBatchDtos.@Nullable RoomBatchRequest body,
+      HttpServletRequest request) {
+    UUID id = uuid(roomId, "roomId");
+    ArgosPrincipal p = principal();
+    return Envelope.of(batches.roomBatch(p, id, body, Actor.user(p, request)));
+  }
+
+  @PostMapping("/racks/{rackId}/batch")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.FACILITY_CHANGED)
+  @Operation(
+      operationId = "facility_racks_batch",
+      summary = "Save a rack edit session",
+      description =
+          "Every change of the items of a rack at once (docs/26 section 4.2): ops (at most 200:"
+              + " create, update or delete of an item with the fields of the single writes;"
+              + " update and delete name id and the version read), dry_run. One transaction, all"
+              + " or nothing. 409 version_conflict (ops[i].version: stale, ops[i].id: gone, also"
+              + " for an item whose entity you may not see); 400 invalid_request with details"
+              + " ops[i].<field> (outside_rack, overlap, entity_not_found, ...), limit_exceeded"
+              + " beyond 200 ops or 120 items per rack. One FACILITY_CHANGED record with the"
+              + " counts.")
+  public Envelope<FacilityBatchDtos.RackBatchResult> rackBatch(
+      @PathVariable("rackId") String rackId,
+      @RequestBody(required = false) FacilityBatchDtos.@Nullable RackBatchRequest body,
+      HttpServletRequest request) {
+    UUID id = uuid(rackId, "rackId");
+    ArgosPrincipal p = principal();
+    return Envelope.of(batches.rackBatch(p, id, body, Actor.user(p, request)));
   }
 
   // --- sites ---

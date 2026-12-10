@@ -14,7 +14,6 @@ import type { DatabaseVendor } from '../../../api/databases';
 import {
   getDbmDeadlock,
   getDbmDeadlocks,
-  getDbmRecommendations,
   getDbmServices,
   getDbmSettings,
   getDbmSettingsHistory,
@@ -23,6 +22,11 @@ import {
   useInstallSql,
   type DbmRange,
 } from '../../../api/dbm';
+import {
+  getDbmStoredRecommendations,
+  useDbmAnalysisRead,
+  type DbmRecommendationState,
+} from '../../../api/dbmAnalysis';
 import { metricRequest, useCatalogNames, useMetricQuery } from '../../../api/metrics';
 import { untrusted } from '../../../api/untrusted';
 import { Card } from '../../../components/Card';
@@ -32,6 +36,7 @@ import { Segmented } from '../../../components/Segmented';
 import { Select } from '../../../components/Select';
 import { useFormat } from '../../../i18n/format';
 import { MetricResultsView } from '../../metrics/MetricResultsView';
+import { CallingJdbcSection, StoredSighting } from '../analysis/DetailBlocks';
 
 import { installScriptOf, settingChangesOf, settingsOf, textOrNull } from './adapters';
 import { CollectionStatusPanel } from './CollectionStatusPanel';
@@ -511,6 +516,20 @@ export function CallersTab({
   );
 }
 
+/** The calling services and, below them, their JDBC pools and issues (docs/26 §2.2). */
+export function CallersWithPools(props: {
+  readonly entityId: string;
+  readonly range: DbmRange;
+  readonly now: number;
+}) {
+  return (
+    <>
+      <CallersTab {...props} />
+      <CallingJdbcSection entityId={props.entityId} range={props.range} />
+    </>
+  );
+}
+
 export function SettingsTab({
   entityId,
   range,
@@ -559,8 +578,11 @@ export function RecommendationsTab({
   const { t, i18n } = useTranslation(['common', 'dbm']);
   const format = useFormat();
   const [kind, setKind] = useState<string>('all');
-  const recs = useDbmRead(entityId, 'recommendations', {}, (id, signal) =>
-    getDbmRecommendations(id, signal),
+  // Stored results (docs/26 §2.6): the open ones carry when they were first and last seen, the
+  // resolved ones stay for 90 days.
+  const [state, setState] = useState<DbmRecommendationState>('open');
+  const recs = useDbmAnalysisRead(entityId, 'recommendations', { state }, (id, signal) =>
+    getDbmStoredRecommendations(id, state, signal),
   );
   const kindLabel = (k: string): string =>
     i18n.exists(`dbm:recommendations.kind.${k}`) ? t(`dbm:recommendations.kind.${k}` as never) : k;
@@ -630,9 +652,25 @@ export function RecommendationsTab({
     <ReadState query={recs} variant="table" data-testid="dbm-recommendations">
       {() => {
         const all = sortRecommendations(recs.data?.data ?? []);
+        const stateToggle = (
+          <div className="dbm-toolbar">
+            <Segmented
+              ariaLabel={t('dbm:analysis.recs.state')}
+              value={state}
+              options={(['open', 'resolved', 'all'] as const).map((s) => ({
+                value: s,
+                label: t(`dbm:analysis.recs.states.${s}`),
+              }))}
+              onChange={setState}
+              dense
+              data-testid="dbm-recommendations-state"
+            />
+          </div>
+        );
         if (all.length === 0) {
           return (
             <div className="dbm-panel">
+              {stateToggle}
               <p className="dbm-muted" data-testid="dbm-recommendations-none">
                 {t('dbm:recommendations.none')}
               </p>
@@ -649,6 +687,7 @@ export function RecommendationsTab({
           kind === 'all' || !counts.has(kind) ? all : all.filter((r) => r.kind === kind);
         return (
           <div className="dbm-panel" data-testid="dbm-recommendations">
+            {stateToggle}
             {computedLine()}
             {kinds.length > 1 && (
               <div className="dbm-toolbar">
@@ -683,6 +722,7 @@ export function RecommendationsTab({
                     data-testid="dbm-recommendation"
                     data-kind={r.kind}
                     data-severity={r.severity}
+                    data-state={r.state ?? 'open'}
                   >
                     <div className="dbm-rec__head">
                       <span
@@ -744,6 +784,7 @@ export function RecommendationsTab({
                         {hint}
                       </p>
                     )}
+                    <StoredSighting rec={r} />
                   </li>
                 );
               })}

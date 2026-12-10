@@ -4,11 +4,13 @@ package io.argos.server.auth.preferences;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -30,14 +32,44 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li>{@code desktop_notify.min_severity}: {@code warn} or {@code critical}, default {@code
  *       critical}
  *   <li>{@code alert_scope}: {@code all_visible} or {@code my_teams}, default {@code all_visible}
+ *   <li>{@code network_device_views}: the saved views of the network device list (docs/26 3.1.2,
+ *       ADR-0011 C-325): at most {@value #MAX_VIEWS} objects {@code {"name", "query"}}, a name of 1
+ *       to {@value #MAX_VIEW_NAME} characters (unique, no control characters) and the list's URL
+ *       query of at most {@value #MAX_VIEW_QUERY} characters; a request replaces the whole list;
+ *       default empty
  * </ul>
  *
  * @param alertSound the sound settings
  * @param desktopNotify the desktop notification settings
  * @param alertScope {@code all_visible} or {@code my_teams}
+ * @param networkDeviceViews the saved views of the network device list
  */
 public record UserPreferences(
-    AlertSound alertSound, DesktopNotify desktopNotify, String alertScope) {
+    AlertSound alertSound,
+    DesktopNotify desktopNotify,
+    String alertScope,
+    List<SavedView> networkDeviceViews) {
+
+  public UserPreferences {
+    networkDeviceViews = List.copyOf(networkDeviceViews);
+  }
+
+  /** Saved views of a list at most. */
+  public static final int MAX_VIEWS = 10;
+
+  /** Longest saved view name, characters. */
+  public static final int MAX_VIEW_NAME = 40;
+
+  /** Longest saved view query, characters. */
+  public static final int MAX_VIEW_QUERY = 300;
+
+  /**
+   * A saved view of a list: a name and the list's URL query (filters, sort, grouping).
+   *
+   * @param name the name the user gave it
+   * @param query the URL query without the leading {@code ?}
+   */
+  public record SavedView(String name, String query) {}
 
   /** Largest request body and stored object, in bytes (14 §4.1, 13 §3.9). */
   public static final int MAX_BYTES = 4096;
@@ -52,7 +84,8 @@ public record UserPreferences(
   public static final Set<String> SCOPES = Set.of("all_visible", "my_teams");
 
   /** Top-level keys of a request ({@code updated_at} is read-only: accepted and ignored). */
-  static final Set<String> TOP_KEYS = Set.of("alert_sound", "desktop_notify", "alert_scope");
+  static final Set<String> TOP_KEYS =
+      Set.of("alert_sound", "desktop_notify", "alert_scope", "network_device_views");
 
   static final Set<String> SOUND_KEYS =
       Set.of("enabled", "min_severity", "repeat_s", "volume", "resolved_chime");
@@ -87,7 +120,8 @@ public record UserPreferences(
       new UserPreferences(
           new AlertSound(false, "critical", 60, 70, false),
           new DesktopNotify(false, "critical"),
-          "all_visible");
+          "all_visible",
+          List.of());
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -104,6 +138,10 @@ public record UserPreferences(
     desktop.put("enabled", desktopNotify.enabled());
     desktop.put("min_severity", desktopNotify.minSeverity());
     root.put("alert_scope", alertScope);
+    ArrayNode views = root.putArray("network_device_views");
+    for (SavedView v : networkDeviceViews) {
+      views.addObject().put("name", v.name()).put("query", v.query());
+    }
     return JSON.writeValueAsString(root);
   }
 
@@ -168,6 +206,7 @@ public record UserPreferences(
     private boolean desktopEnabled;
     private String desktopMin;
     private String scope;
+    private List<SavedView> views;
 
     Merge(UserPreferences base, boolean strict) {
       this.strict = strict;
@@ -179,13 +218,15 @@ public record UserPreferences(
       this.desktopEnabled = base.desktopNotify.enabled();
       this.desktopMin = base.desktopNotify.minSeverity();
       this.scope = base.alertScope;
+      this.views = base.networkDeviceViews;
     }
 
     UserPreferences result() {
       return new UserPreferences(
           new AlertSound(soundEnabled, soundMin, repeat, volume, chime),
           new DesktopNotify(desktopEnabled, desktopMin),
-          scope);
+          scope,
+          views);
     }
 
     private void error(String field, String reason) {
@@ -206,6 +247,7 @@ public record UserPreferences(
               scope = s;
             }
           }
+          case "network_device_views" -> views(v);
           case UPDATED_AT -> {
             // Read-only: a client may send back the object it read.
           }
@@ -286,6 +328,72 @@ public record UserPreferences(
           default -> error(field, "unknown_field");
         }
       }
+    }
+
+    private void views(JsonNode v) {
+      String field = "network_device_views";
+      if (v == null || !v.isArray()) {
+        error(field, "not_an_array");
+        return;
+      }
+      if (v.size() > MAX_VIEWS) {
+        error(field, "too_many");
+        return;
+      }
+      List<SavedView> out = new ArrayList<>();
+      Set<String> names = new HashSet<>();
+      int i = 0;
+      for (JsonNode item : v) {
+        String at = field + "[" + i++ + "]";
+        if (item == null || !item.isObject()) {
+          error(at, "not_an_object");
+          return;
+        }
+        for (String key : item.propertyNames()) {
+          if (!key.equals("name") && !key.equals("query")) {
+            error(at + "." + key, "unknown_field");
+            return;
+          }
+        }
+        JsonNode name = item.get("name");
+        JsonNode query = item.get("query");
+        if (name == null || !name.isString()) {
+          error(at + ".name", "invalid");
+          return;
+        }
+        String n = name.asString().strip();
+        if (n.isEmpty() || n.length() > MAX_VIEW_NAME || hasControl(n)) {
+          error(at + ".name", "invalid");
+          return;
+        }
+        if (!names.add(n)) {
+          error(at + ".name", "duplicate");
+          return;
+        }
+        if (query == null || !query.isString()) {
+          error(at + ".query", "invalid");
+          return;
+        }
+        String q = query.asString();
+        if (q.startsWith("?")) {
+          q = q.substring(1);
+        }
+        if (q.length() > MAX_VIEW_QUERY || hasControl(q)) {
+          error(at + ".query", "invalid");
+          return;
+        }
+        out.add(new SavedView(n, q));
+      }
+      views = out;
+    }
+
+    private static boolean hasControl(String s) {
+      for (int k = 0; k < s.length(); k++) {
+        if (Character.isISOControl(s.charAt(k))) {
+          return true;
+        }
+      }
+      return false;
     }
 
     private Boolean bool(JsonNode f, String field) {

@@ -6,10 +6,15 @@
 // link, and writes a manual layout with the map's version (409 version_conflict: nothing is
 // overwritten). The address holds the search, "problems only" and the selected node or link, so a
 // device's "View on map" link and a shared address open the same view.
+//
+// Since C-327 (docs/26 §3.3): the map editor saves the layout and the annotations in one request
+// with the version read, and leaving the screen with unsaved changes asks first in the screen's
+// own dialog (the router's blocker for links and the back button, the browser's own prompt only
+// when the tab is closed or reloaded).
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { useBlocker, useNavigate, useParams } from 'react-router';
 
 import { errorInfo, isApiError } from '../../api/errors';
 import {
@@ -29,6 +34,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { useCan } from '../../state/permissions';
 import { useUrlState } from '../../state/useUrlState';
 import { TopologyQ, VIEW_UUID } from '../../state/viewsUrlState';
+import { Dialog } from '../custom-dashboards/Dialog';
 import { NetworkSections } from '../network/NetworkSections';
 import { topologyMapPath } from '../network/paths';
 
@@ -54,6 +60,26 @@ export function TopologyPage() {
   const canRegister = useCan('network.manage');
   const [mapForm, setMapForm] = useState<'new' | 'edit' | null>(null);
 
+  // Unsaved changes of the map editor: leaving asks first (C-327).
+  const [dirty, setDirty] = useState(false);
+  const skipGuard = useRef(false);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && !skipGuard.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!dirty) return undefined;
+    // New unsaved changes are guarded again (after a confirmed leave to another map).
+    skipGuard.current = false;
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [dirty]);
+
   const query = useTopology(mapId, !badMapId);
   const maps = useTopologyMaps();
   const model = useMemo(
@@ -72,16 +98,19 @@ export function TopologyPage() {
   }, [state.node, state.link, model]);
   const onSelect = useCallback(
     (next: TopoSelection | null) => {
-      if (next === null) {
-        set({ node: undefined, link: undefined }, { replace: true });
-      } else if (next.kind === 'node') {
-        set({ node: next.id, link: undefined }, { replace: true });
-      } else {
-        const link = model?.graph.links.find((l) => pairKey(l.a.node, l.b.node) === next.key);
-        set({ node: undefined, link: link?.id }, { replace: true });
+      let node: string | undefined;
+      let link: string | undefined;
+      if (next?.kind === 'node') {
+        node = next.id;
+      } else if (next !== null) {
+        link = model?.graph.links.find((l) => pairKey(l.a.node, l.b.node) === next.key)?.id;
       }
+      // The same selection is no navigation (an editor action that clears a selection the URL
+      // does not hold would otherwise replace the entry and cancel a leave the guard has caught).
+      if (node === state.node && link === state.link) return;
+      set({ node, link }, { replace: true });
     },
-    [set, model],
+    [set, model, state.node, state.link],
   );
 
   const linkQuery = useTopologyLink(
@@ -102,15 +131,25 @@ export function TopologyPage() {
       if (mapId === null) return 'failed';
       try {
         const detail = await getTopologyMap(mapId);
+        // One request: the layout and the annotations as the editor leaves them (absent: none).
         await updateTopologyMap(
           mapId,
-          layoutRequest(detail.data, save.layoutMode, save.layout, save.version),
+          layoutRequest(
+            detail.data,
+            save.layoutMode,
+            save.layout,
+            save.version,
+            save.annotations ?? null,
+          ),
         );
         await queryClient.invalidateQueries({ queryKey: topologyKeys.all() });
         return 'saved';
       } catch (error) {
         if (isApiError(error) && error.status === 409 && error.code === 'version_conflict') {
           return 'conflict';
+        }
+        if (isApiError(error) && error.status === 400) {
+          return 'invalid';
         }
         return 'failed';
       }
@@ -164,6 +203,8 @@ export function TopologyPage() {
         )
       ) : (
         <TopologyView
+          // Another map is another screen: an editing session never carries over (C-327).
+          key={mapId ?? 'all'}
           graph={model.graph}
           map={model.map}
           maps={mapChoices}
@@ -189,6 +230,7 @@ export function TopologyPage() {
           onReload={() => {
             void queryClient.invalidateQueries({ queryKey: topologyKeys.all() });
           }}
+          onDirtyChange={setDirty}
           actions={
             canEdit ? (
               <>
@@ -238,6 +280,43 @@ export function TopologyPage() {
           }}
         />
       )}
+      <Dialog
+        open={blocker.state === 'blocked'}
+        size="narrow"
+        title={t('topology:topologyEditor.leave.title')}
+        onClose={() => {
+          blocker.reset?.();
+        }}
+        data-testid="topo-leave-dialog"
+        footer={
+          <>
+            <button
+              type="button"
+              className="control-button"
+              onClick={() => {
+                blocker.reset?.();
+              }}
+              data-testid="topo-leave-stay"
+            >
+              {t('topology:topologyEditor.leave.stay')}
+            </button>
+            <button
+              type="button"
+              className="control-button control-button--danger"
+              onClick={() => {
+                skipGuard.current = true;
+                setDirty(false);
+                blocker.proceed?.();
+              }}
+              data-testid="topo-leave-go"
+            >
+              {t('topology:topologyEditor.leave.go')}
+            </button>
+          </>
+        }
+      >
+        <p>{t('topology:topologyEditor.leave.body')}</p>
+      </Dialog>
     </section>
   );
 }

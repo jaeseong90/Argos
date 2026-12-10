@@ -12,6 +12,7 @@ import io.argos.server.audit.AuditEvent;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.entity.api.EntityIds;
 import io.argos.server.ndm.topology.TopologyScope;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,8 +37,10 @@ import org.springframework.web.bind.annotation.RestController;
  * The topology map: {@code /api/v1/network/topology} (docs/25 section 2, ADR-0011 C-322). The graph
  * is built from the LLDP and CDP neighbours, the interfaces and the administrator dependencies of
  * the devices the user may see (SEC-132: hidden devices and their links are left out, counted in
- * {@code hidden_devices}); saved maps hold a scope and node positions. Viewers read; operators and
- * administrators write maps (SEC-133, audit {@code TOPOLOGY_MAP_CHANGED}).
+ * {@code hidden_devices}); saved maps hold a scope, node positions and annotations. The impact of a
+ * device and manual links are of docs/26 sections 3.3 and 3.4 (ADR-0011 C-327). Viewers read;
+ * operators and administrators write maps and manual links (SEC-133, audit {@code
+ * TOPOLOGY_MAP_CHANGED}).
  */
 @RestController
 @RequestMapping("/api/v1/network/topology")
@@ -45,10 +48,18 @@ public class TopologyController {
 
   private final TopologyService topology;
   private final TopologyMapService maps;
+  private final TopologyImpactService impact;
+  private final ManualLinkService manualLinks;
 
-  public TopologyController(TopologyService topology, TopologyMapService maps) {
+  public TopologyController(
+      TopologyService topology,
+      TopologyMapService maps,
+      TopologyImpactService impact,
+      ManualLinkService manualLinks) {
     this.topology = topology;
     this.maps = maps;
+    this.impact = impact;
+    this.manualLinks = manualLinks;
   }
 
   /** The graph of a saved map or of a filter. */
@@ -141,6 +152,132 @@ public class TopologyController {
     return Envelope.of(topology.link(p, linkId, mapId, threshold));
   }
 
+  /** What goes when a device goes down. */
+  @GetMapping("/impact")
+  @RequiresRole(Role.VIEWER)
+  @ArgosLimits(rowsMax = TopologyImpactService.MAX_AFFECTED)
+  @ArgosSource({
+    "postgres:ndm_neighbors",
+    "postgres:topology_manual_links",
+    "postgres:ndm_dependencies",
+    "memory:ndm_runner"
+  })
+  @Operation(
+      operationId = "network_topology_impact",
+      summary = "Impact of a device",
+      description =
+          "What the network loses if the device goes down, whatever its state now (docs/26"
+              + " section 3.3). The whole network is read (at most 5,000 devices by name, LLDP and"
+              + " CDP links, manual links, administrator dependencies from the upstream device to"
+              + " the dependent one); the root is the top of the dependencies of the device's"
+              + " connected part, else the device with the most links (of the map when map is"
+              + " given). Affected: what the root no longer reaches without the device, and its"
+              + " dependents (8 levels); when the device is the root, its whole connected part."
+              + " Devices you may not see are only counted (hidden_affected); 404 for an unknown"
+              + " device or one you may not see. Cached for 15 seconds.")
+  public Envelope<TopologyDtos.Impact> impact(
+      @Parameter(
+              description = "The NETWORK_DEVICE entity id",
+              schema = @Schema(pattern = "^[0-9]{1,20}$"),
+              required = true)
+          @RequestParam(value = "device", required = false)
+          @Nullable String device,
+      @Parameter(description = "A saved map id (the core is chosen among its devices)")
+          @RequestParam(value = "map", required = false)
+          @Nullable String map) {
+    long id = entityId(device, "device");
+    UUID mapId = map == null || map.isBlank() ? null : uuid(map, "map");
+    TopologyDtos.Impact r = impact.impact(NetworkController.principal(), id, mapId);
+    return Envelope.of(r, r.truncated());
+  }
+
+  /** The manual links. */
+  @GetMapping("/manual-links")
+  @RequiresRole(Role.VIEWER)
+  @ArgosLimits(rowsMax = ManualLinkService.MAX_LINKS)
+  @ArgosSource({"postgres:topology_manual_links", "postgres:ndm_interfaces", "memory:ndm_runner"})
+  @Operation(
+      operationId = "network_topology_manual_links_list",
+      summary = "Manual links",
+      description =
+          "The links operators drew (oldest first, at most 5,000): the two devices with the"
+              + " chosen interfaces and their state, the status (from the chosen interfaces,"
+              + " unknown without a monitored one), observed when LLDP or CDP reports the same"
+              + " connection, and the id of the link in GET /network/topology. device: only the"
+              + " links of that device (404 for an unknown device or one you may not see). Links"
+              + " with an end you may not see are left out (hidden_links counts them).")
+  public Envelope<TopologyDtos.ManualLinks> listManualLinks(
+      @Parameter(schema = @Schema(pattern = "^[0-9]{1,20}$"))
+          @RequestParam(value = "device", required = false)
+          @Nullable String device) {
+    Long id = device == null || device.isBlank() ? null : entityId(device, "device");
+    return Envelope.of(manualLinks.list(NetworkController.principal(), id));
+  }
+
+  /** Draws a manual link. */
+  @PostMapping("/manual-links")
+  @ResponseStatus(HttpStatus.CREATED)
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.TOPOLOGY_MAP_CHANGED)
+  @Operation(
+      operationId = "network_topology_manual_links_create",
+      summary = "Draw a manual link",
+      description =
+          "a_device and b_device (NETWORK_DEVICE entity ids you may see: 400 entity_not_found"
+              + " otherwise, b_device same_device when equal), a_if_index and b_if_index (an"
+              + " interface of each, optional: interface_not_found), description (at most 128"
+              + " characters). 409 already_exists for the same devices and interfaces,"
+              + " limit_exceeded (manual_links: too_many) beyond 5,000.")
+  public Envelope<TopologyDtos.ManualLink> createManualLink(
+      @RequestBody(required = false) TopologyDtos.@Nullable ManualLinkRequest body,
+      HttpServletRequest request) {
+    ArgosPrincipal p = NetworkController.principal();
+    return Envelope.of(
+        manualLinks.create(TopologyRequests.link(body, false), p, Actor.user(p, request)));
+  }
+
+  /** Replaces a manual link. */
+  @PutMapping("/manual-links/{linkId}")
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.TOPOLOGY_MAP_CHANGED)
+  @Operation(
+      operationId = "network_topology_manual_links_update",
+      summary = "Replace a manual link",
+      description =
+          "The whole link as for create plus version (the version read): 409 version_conflict"
+              + " when it changed since; 404 for an unknown link or one with an end you may not"
+              + " see.")
+  public Envelope<TopologyDtos.ManualLink> updateManualLink(
+      @PathVariable("linkId") String linkId,
+      @RequestBody(required = false) TopologyDtos.@Nullable ManualLinkRequest body,
+      HttpServletRequest request) {
+    UUID id = uuid(linkId, "linkId");
+    ArgosPrincipal p = NetworkController.principal();
+    return Envelope.of(
+        manualLinks.update(id, TopologyRequests.link(body, true), p, Actor.user(p, request)));
+  }
+
+  /** Deletes a manual link. */
+  @DeleteMapping("/manual-links/{linkId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @RequiresRole(Role.OPERATOR)
+  @ArgosAudit(AuditEvent.TOPOLOGY_MAP_CHANGED)
+  @Operation(
+      operationId = "network_topology_manual_links_delete",
+      summary = "Delete a manual link",
+      description = "version: the version read (409 version_conflict when it changed since).")
+  public void deleteManualLink(
+      @PathVariable("linkId") String linkId,
+      @RequestParam(value = "version", required = false) @Nullable Integer version,
+      HttpServletRequest request) {
+    UUID id = uuid(linkId, "linkId");
+    if (version == null) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("version", "required");
+    }
+    ArgosPrincipal p = NetworkController.principal();
+    manualLinks.delete(id, version, p, Actor.user(p, request));
+  }
+
   /** The saved maps. */
   @GetMapping("/maps")
   @RequiresRole(Role.VIEWER)
@@ -185,8 +322,11 @@ public class TopologyController {
               + " scope (teams, namespaces, device_types, tags, devices at most 500,"
               + " include_unmanaged, include_dependencies, util_threshold 50 to 99), layout_mode"
               + " (auto or manual), layout (node id to [x, y], integers 0 to 10,000, at most"
-              + " 600). 400 invalid_request with one detail per field, limit_exceeded (maps:"
-              + " too_many) beyond 100 maps.")
+              + " 600), annotations (docs/26 section 3.3: areas with name 1 to 64 and one of six"
+              + " colours, notes 1 to 256 characters, submaps naming a saved map, at most 50 of"
+              + " each, utilization_labels). 400 invalid_request with one detail per field,"
+              + " limit_exceeded (maps: too_many) beyond 100 maps (annotations.areas, .notes or"
+              + " .submaps: too_many beyond 50).")
   public Envelope<TopologyDtos.MapDetail> createMap(
       @RequestBody(required = false) TopologyDtos.@Nullable MapRequest body,
       HttpServletRequest request) {
@@ -236,6 +376,17 @@ public class TopologyController {
     }
     ArgosPrincipal p = NetworkController.principal();
     maps.delete(id, version, Actor.user(p, request));
+  }
+
+  static long entityId(@Nullable String text, String field) {
+    if (text == null || text.isBlank()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail(field, "required");
+    }
+    try {
+      return EntityIds.parse(text.strip());
+    } catch (IllegalArgumentException e) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail(field, "invalid");
+    }
   }
 
   static UUID uuid(String text, String field) {

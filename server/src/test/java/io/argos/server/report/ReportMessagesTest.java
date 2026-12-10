@@ -3,6 +3,7 @@ package io.argos.server.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -142,5 +143,44 @@ class ReportMessagesTest {
     assertThat(all.path("report").path("app").isNull()).isTrue();
     assertThat(all.path("report").path("kpis").path("p95_ms").path("current").isNull()).isTrue();
     assertThat(all.path("link").isNull()).isTrue();
+  }
+
+  @Test
+  @Tag("req:C-327")
+  @DisplayName(
+      "T-SV-514a network section of an all-applications report in the mails: device and critical"
+          + " link figures, lowest availability, busiest links and most downs, names escaped;"
+          + " none without the section")
+  void networkSection() {
+    ReportBody.Network network =
+        new ReportBody.Network(
+            12,
+            0.9991,
+            4,
+            0.95,
+            7,
+            List.of(new ReportBody.NetworkDevice("501", "edge<b>fw</b>", 0.9, 5)),
+            List.of(new ReportBody.NetworkLink("601", "core-sw-1", "Gi1/0/1<i>", 73.5, 20.0)),
+            List.of(new ReportBody.NetworkDevice("501", "edge<b>fw</b>", null, 5)));
+    ReportBody body = ReportSamples.all().withNetwork(network);
+
+    String text = ReportMessages.mailText(body, LINK);
+    assertThat(text).contains("Network");
+    assertThat(text).contains("Devices: 12, availability 99.9%, 7 device downs");
+    assertThat(text).contains("Critical links: 4, availability 95.0%");
+    assertThat(text).contains("Lowest device availability");
+    assertThat(text).contains("edge<b>fw</b>: availability 90.0%, 5 downs");
+    assertThat(text).contains("Busiest links");
+    assertThat(text).contains("core-sw-1 Gi1/0/1<i>: peak 73.5%");
+    assertThat(text).contains("Most device downs");
+
+    String html = ReportMessages.mailHtml(body, LINK);
+    assertThat(html).contains("edge&lt;b&gt;fw&lt;/b&gt;");
+    assertThat(html).contains("Gi1/0/1&lt;i&gt;");
+    assertThat(html).doesNotContain("<b>fw</b>");
+    assertThat(html).doesNotContain("Gi1/0/1<i>");
+
+    assertThat(ReportMessages.mailText(ReportSamples.all(), LINK)).doesNotContain("Busiest links");
+    assertThat(ReportMessages.mailHtml(ReportSamples.all(), LINK)).doesNotContain("Busiest links");
   }
 }

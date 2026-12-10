@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// T-UI-426 (ADR-0011 C-322): the facility screens over the API (the shell, the routes and the
+// T-UI-426 (ADR-0011 C-322, C-328): the facility screens over the API (the shell, the routes and the
 // generated client): the site tree with the worst room shown first, a new site, a site deleted
-// after asking, a room with its rack side panel, a rack moved on the floor plan (the rack's own
-// numbering and notes kept), a room deleted after asking, a rack with its items, equipment mounted
-// and removed after asking, a missing room, and collected names as text.
+// after asking, a room with its rack side panel, a rack moved in the edit session and saved as one
+// batch (only the changed place, the rack's numbering and notes untouched), a stale save opening
+// the comparison, a room deleted after asking, a rack with its items, equipment mounted and removed
+// in one rack batch, a missing room, and collected names as text.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,9 +67,9 @@ afterEach(() => {
   Reflect.deleteProperty(window, '__xss');
 });
 
-function rackNode(container: HTMLElement, id: string): Element {
-  const node = container.querySelector(`[data-testid="floor-rack"][data-id="${id}"]`);
-  if (node === null) throw new Error(`rack ${id} not drawn`);
+function editorRack(key: string): Element {
+  const node = document.querySelector(`[data-testid="editor-rack"][data-key="${key}"]`);
+  if (node === null) throw new Error(`rack ${key} not drawn in the editor`);
   return node;
 }
 
@@ -151,62 +152,104 @@ describe('T-UI-426 facility screens', () => {
     expect(screen.queryByTestId('facility-edit')).toBeNull();
   });
 
-  it('T-UI-426 moving a rack keeps its numbering and notes and sends the rack version', async () => {
+  it('T-UI-426 moving a rack in the edit session saves one batch with only the place and the rack version', async () => {
     signedIn(stub, { roles: ['operator'] });
-    stub.on(`PUT /api/v1/facility/racks/${RACK_ID}`, () => envelope(rackAnswer({ version: 7 })));
-    const view = renderApp(`/network/facility/rooms/${ROOM_ID}`);
+    const BATCH = `POST /api/v1/facility/rooms/${ROOM_ID}/batch`;
+    stub.on(BATCH, () =>
+      envelope({
+        counts: { created: 0, updated: 1, deleted: 0 },
+        created: [],
+        dry_run: false,
+        room: roomAnswer({ version: 5 }),
+      }),
+    );
+    renderApp(`/network/facility/rooms/${ROOM_ID}`);
     fireEvent.click(await screen.findByTestId('facility-edit', {}, FIND));
-    // A-01 at (1, 1) 1×2 moves one cell left (A-02 is to its right).
-    fireEvent.keyDown(rackNode(view.container, RACK_ID), { key: 'ArrowLeft' });
+    const plan = await screen.findByTestId('floor-editor', {}, FIND);
+    // The cursor starts at (0, 0); A-01 is at (1, 1) 1×2. Select it and move it one cell left.
+    fireEvent.keyDown(plan, { key: 'ArrowRight' });
+    fireEvent.keyDown(plan, { key: 'ArrowDown' });
+    fireEvent.keyDown(plan, { key: 'Enter' });
+    fireEvent.keyDown(plan, { key: 'ArrowLeft' });
+    expect(editorRack(RACK_ID)).toHaveAttribute('data-place', '0,1,1,2');
+    // Nothing is sent before Save.
+    expect(stub.calls(`PUT /api/v1/facility/racks/${RACK_ID}`)).toHaveLength(0);
+    expect(stub.calls(BATCH)).toHaveLength(0);
+    expect(screen.getByTestId('facility-changes')).toHaveTextContent('1 unsaved change');
+    fireEvent.click(screen.getByTestId('facility-save'));
     await waitFor(() => {
-      expect(stub.calls(`PUT /api/v1/facility/racks/${RACK_ID}`)).toHaveLength(1);
+      expect(stub.calls(BATCH)).toHaveLength(1);
     });
-    expect(stub.calls(`PUT /api/v1/facility/racks/${RACK_ID}`)[0]?.body).toEqual({
-      room_id: ROOM_ID,
-      name: 'A-01',
-      u_height: 42,
-      numbering: 'bottom_up',
-      notes: 'Top of row',
-      x: 0,
-      y: 1,
-      w: 1,
-      h: 2,
-      facing: 'S',
-      version: 6,
+    // Only the changed field with the version read: the rack's numbering and notes are untouched.
+    expect(stub.calls(BATCH)[0]?.body).toEqual({
+      ops: [{ op: 'update', target: 'rack', id: RACK_ID, version: 6, x: 0 }],
     });
+    expect(await screen.findByTestId('facility-saved', {}, FIND)).toHaveTextContent(
+      'Saved: 0 added, 1 changed, 0 deleted.',
+    );
   });
 
-  it('T-UI-426 a refused move says why; a room is deleted only after asking', async () => {
+  it('T-UI-426 a save refused as stale opens the comparison; a room is deleted only after asking', async () => {
     signedIn(stub, { roles: ['operator'] });
-    stub.on(`PUT /api/v1/facility/racks/${RACK_ID}`, () =>
-      errorBody(409, 'version_conflict', { details: [{ field: 'version', reason: 'stale' }] }),
+    const BATCH = `POST /api/v1/facility/rooms/${ROOM_ID}/batch`;
+    stub.on(BATCH, () =>
+      errorBody(409, 'version_conflict', {
+        details: [{ field: 'ops[0].version', reason: 'stale' }],
+      }),
     );
     stub.on(`DELETE /api/v1/facility/rooms/${ROOM_ID}`, () => noContent());
     const view = renderApp(`/network/facility/rooms/${ROOM_ID}`);
     fireEvent.click(await screen.findByTestId('facility-edit', {}, FIND));
-    fireEvent.keyDown(rackNode(view.container, RACK_ID), { key: 'ArrowLeft' });
-    expect(await screen.findByTestId('facility-notice', {}, FIND)).toHaveTextContent(
-      'Someone else changed this',
+    const plan = await screen.findByTestId('floor-editor', {}, FIND);
+    fireEvent.keyDown(plan, { key: 'ArrowRight' });
+    fireEvent.keyDown(plan, { key: 'ArrowDown' });
+    fireEvent.keyDown(plan, { key: 'Enter' });
+    fireEvent.keyDown(plan, { key: 'ArrowLeft' });
+    // The room as saved now: someone moved A-01 down meanwhile.
+    stub.on(ROOM, () =>
+      envelope(
+        roomAnswer({
+          version: 5,
+          racks: roomAnswer().racks.map((r) => (r.id === RACK_ID ? { ...r, y: 4, version: 7 } : r)),
+        }),
+      ),
     );
-    fireEvent.click(screen.getByTestId('facility-room-settings'));
-    const form = await screen.findByTestId('facility-room-form', {}, FIND);
-    fireEvent.click(within(form).getByTestId('facility-room-form-delete'));
-    expect(within(form).getByTestId('facility-room-form-delete-warning')).toHaveTextContent(
-      'Room A: Delete this room?',
-    );
-    fireEvent.click(within(form).getByTestId('facility-room-form-delete-confirm'));
+    fireEvent.click(screen.getByTestId('facility-save'));
+    const dialog = await screen.findByTestId('facility-conflict-dialog', {}, FIND);
+    expect(screen.getByTestId('facility-conflict')).toHaveTextContent('Nothing was overwritten');
+    const row = within(dialog).getByTestId('facility-conflict-row');
+    expect(row).toHaveAttribute('data-key', RACK_ID);
+    expect(row).toHaveAttribute('data-clash', 'true');
+    fireEvent.click(within(dialog).getByTestId('facility-conflict-discard'));
+    expect(await screen.findByTestId('facility-conflict-discarded', {}, FIND)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('facility-room-delete'));
+    const ask = await screen.findByTestId('facility-room-delete-dialog', {}, FIND);
+    expect(ask).toHaveTextContent('Delete this room?');
+    expect(stub.calls(`DELETE /api/v1/facility/rooms/${ROOM_ID}`)).toHaveLength(0);
+    fireEvent.click(within(ask).getByTestId('facility-room-delete-confirm'));
     await waitFor(() => {
       expect(view.url()).toBe('/network/facility');
     });
+    // The version of the room as it is now (after discarding, the session holds version 5).
     expect(stub.calls(`DELETE /api/v1/facility/rooms/${ROOM_ID}`)[0]?.query.get('version')).toBe(
-      '4',
+      '5',
     );
   });
 
-  it('T-UI-426 a rack: crumbs, the selected item, mounting and removing equipment', async () => {
+  it('T-UI-426 a rack: crumbs, the selected item, mounting and removing equipment in one batch', async () => {
     signedIn(stub, { roles: ['operator'] });
-    stub.on('POST /api/v1/facility/items', () => envelope({}, {}, 201));
-    stub.on(`DELETE /api/v1/facility/items/${ITEM_ROUTER}`, () => noContent());
+    const BATCH = `POST /api/v1/facility/racks/${RACK_ID}/batch`;
+    const NEW_ITEM = '7f0a0000-0000-4000-8000-0000000000aa';
+    stub.on(BATCH, () =>
+      envelope({
+        counts: { created: 1, updated: 0, deleted: 1 },
+        created: [{ id: NEW_ITEM, op: 1, ref: 'new-1', target: 'item' }],
+        dry_run: false,
+        rack: rackAnswer({ version: 6 }),
+      }),
+    );
+    stub.on('GET /api/v1/facility/unplaced', () => envelope([], { next_cursor: null }));
     const view = renderApp(`/network/facility/racks/${RACK_ID}?item=${ITEM_ROUTER}`);
     const rack = await screen.findByTestId('facility-rack', {}, FIND);
     expect(within(rack).getByTestId('facility-rack-name')).toHaveTextContent('A-01');
@@ -222,6 +265,11 @@ describe('T-UI-426 facility screens', () => {
     );
 
     fireEvent.click(within(rack).getByTestId('facility-edit'));
+    // Remove the selected router (a draft change: nothing is sent yet).
+    fireEvent.click(await screen.findByTestId('facility-item-remove', {}, FIND));
+    await waitFor(() => {
+      expect(view.url()).toBe(`/network/facility/racks/${RACK_ID}`);
+    });
     fireEvent.click(within(rack).getByTestId('facility-add-item'));
     const mount = await screen.findByTestId('facility-item-form', {}, FIND);
     fireEvent.change(within(mount).getByTestId('facility-item-form-kind'), {
@@ -235,32 +283,33 @@ describe('T-UI-426 facility screens', () => {
     });
     fireEvent.click(within(mount).getByTestId('facility-item-form-save'));
     await waitFor(() => {
-      expect(stub.calls('POST /api/v1/facility/items')).toHaveLength(1);
+      expect(screen.queryByTestId('facility-item-form')).toBeNull();
     });
-    expect(stub.calls('POST /api/v1/facility/items')[0]?.body).toEqual({
-      rack_id: RACK_ID,
-      u_start: 12,
-      u_size: 1,
-      face: 'front',
-      kind: 'patch_panel',
-      label: 'Patch 2',
-    });
+    expect(stub.calls('POST /api/v1/facility/items')).toHaveLength(0);
+    expect(stub.calls(`DELETE /api/v1/facility/items/${ITEM_ROUTER}`)).toHaveLength(0);
+    expect(screen.getByTestId('facility-changes')).toHaveTextContent('2 unsaved changes');
 
-    fireEvent.click(await screen.findByTestId('facility-item-settings', {}, FIND));
-    const settings = await screen.findByTestId('facility-item-form', {}, FIND);
-    fireEvent.click(within(settings).getByTestId('facility-item-form-delete'));
-    expect(within(settings).getByTestId('facility-item-form-delete-warning')).toHaveTextContent(
-      'Remove this item from the rack?',
-    );
-    fireEvent.click(within(settings).getByTestId('facility-item-form-delete-confirm'));
+    fireEvent.click(screen.getByTestId('facility-save'));
     await waitFor(() => {
-      expect(stub.calls(`DELETE /api/v1/facility/items/${ITEM_ROUTER}`)).toHaveLength(1);
+      expect(stub.calls(BATCH)).toHaveLength(1);
     });
-    expect(
-      stub.calls(`DELETE /api/v1/facility/items/${ITEM_ROUTER}`)[0]?.query.get('version'),
-    ).toBe('3');
+    expect(stub.calls(BATCH)[0]?.body).toEqual({
+      ops: [
+        { op: 'delete', id: ITEM_ROUTER, version: 3 },
+        {
+          op: 'create',
+          ref: 'new-1',
+          u_start: 12,
+          u_size: 1,
+          face: 'front',
+          kind: 'patch_panel',
+          label: 'Patch 2',
+        },
+      ],
+    });
+    // The new item keeps its selection under the id the server gave it.
     await waitFor(() => {
-      expect(view.url()).toBe(`/network/facility/racks/${RACK_ID}`);
+      expect(view.url()).toBe(`/network/facility/racks/${RACK_ID}?item=${NEW_ITEM}`);
     });
   });
 
